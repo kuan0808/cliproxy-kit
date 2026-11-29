@@ -412,11 +412,17 @@ func codexSays(headers http.Header, body []byte) (cwd string, texts []string, or
 }
 
 // claudeSays reads a Messages API request as Claude Code sends it: the folder in its system
-// prompt, the texts of its first message, and how it was run from its User-Agent
+// prompt or, from 2.1.328, in a system message among its messages, the texts of its first message, and how it was run from its User-Agent
 // ("claude-cli/2.1.288 (external, sdk-ts)"), "" for the interactive CLI.
 func claudeSays(headers http.Header, body []byte) (cwd string, texts []string, origin string) {
-	system := strings.Join(textsOf(gjson.GetBytes(body, "system")), "\n")
-	if m := promptCwd.FindStringSubmatch(system); m != nil {
+	system := textsOf(gjson.GetBytes(body, "system"))
+	gjson.GetBytes(body, "messages").ForEach(func(_, message gjson.Result) bool {
+		if message.Get("role").String() == "system" {
+			system = append(system, textsOf(message.Get("content"))...)
+		}
+		return true
+	})
+	if m := promptCwd.FindStringSubmatch(strings.Join(system, "\n")); m != nil {
 		cwd = cleanPath(m[1])
 	}
 	if first := gjson.GetBytes(body, "messages.0"); first.Get("role").String() == "user" {
