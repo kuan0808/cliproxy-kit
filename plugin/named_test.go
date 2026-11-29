@@ -309,6 +309,34 @@ func TestAClaudeCodeSessionIsNamedByItsRequests(t *testing.T) {
 	}
 }
 
+// Claude Code 2.1.328 moves the folder out of the system prompt into a system message after the
+// first user message; the session is still named from it.
+func TestAClaudeCodeSessionIsNamedFromItsSystemMessage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	resetNamed()
+	raw, _ := json.Marshal(map[string]any{
+		"system": []map[string]string{{"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.328.593; cc_entrypoint=sdk-cli;"}, {"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."}},
+		"messages": []any{
+			map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": "<system-reminder>notes</system-reminder>"}, {"type": "text", "text": "Fix the flaky test"}}},
+			map[string]any{"role": "system", "content": []map[string]any{{"type": "text", "text": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: /home/me/dev/web-app\n - Is a git repository: true\n - Platform: linux", "cache_control": map[string]string{"type": "ephemeral"}}}},
+		},
+		"tools": make([]map[string]string, 23),
+	})
+	id := "6d046b54-c7fe-46a0-bea9-fa5a79155703"
+	request, _ := json.Marshal(pluginapi.RequestInterceptRequest{
+		SourceFormat: "claude",
+		Headers:      http.Header{"X-Claude-Code-Session-Id": {id}, "User-Agent": {"claude-cli/2.1.328 (external, sdk-cli)"}, "X-Forwarded-For": {"100.64.0.9"}},
+		Body:         raw,
+		Metadata:     map[string]any{"canonical_session_id": "claude:" + id},
+	})
+	if _, errHandle := handleMethod(pluginabi.MethodRequestInterceptAfter, request); errHandle != nil {
+		t.Fatal(errHandle)
+	}
+	if info := sessionMeta(id); info.Project != "web-app" || info.Title != "Fix the flaky test" || info.Origin != "sdk-cli" {
+		t.Fatalf("claude code 2.1.328 session = %+v", info)
+	}
+}
+
 // A first request in string form names its session too; a later one adds a folder still missing
 // but keeps the first request's title.
 func TestACodexSessionKeepsItsFirstTitle(t *testing.T) {
