@@ -376,8 +376,9 @@ Each session has one record (`usage/sessions.json`, kept as long as the log), fi
 source knows it. Its title is the current one, from its transcript on the proxy's machine (the
 user's rename, else Claude Code's title) or from the band on any device; until it has one, its
 first request. The folder it started in, how it was run and its first request also come from its
-own requests: Claude Code's system prompt and User-Agent, Codex's environment context and
-originator. What a transcript said stays after Claude Code deletes it (30 days by default).
+own requests: Claude Code's system prompt (from 2.1.328, a system message) and User-Agent, Codex's
+environment context and originator. What a transcript said stays after Claude Code deletes it (30
+days by default).
 
 A request came from another device when the last `X-Forwarded-For` entry (which a reverse proxy
 such as Tailscale Serve appends, so a client cannot forge it) is not one of this machine's
