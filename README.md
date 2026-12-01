@@ -484,6 +484,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   From 0.1.19 to 0.1.20, updating the band is enough; the proxy plugin's behaviour is unchanged.
   `quota-pool` and its skill update when you run their two install lines again.
+- **From 0.2.2:** a Claude Code 2.1.328 session through the proxy shows its project again, not
+  "Unsorted": update quota-pilot from the Plugin Store. Nothing changes for the band.
 - **From 0.2.1:** agents can read the pooled quota with [`quota-pool`](#for-agents): update
   quota-pilot from the Plugin Store, then install the command and its skill. Nothing changes for
   the band or the page.
