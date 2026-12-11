@@ -1,12 +1,13 @@
 /**
  * Forecast view: each provider's quota left over time, pooled over its accounts, and that line
- * continued at a chosen pace, with when the pool runs out and when it serves again. Figures come
- * from quota-pilot's timeline route; the dashed line is a pace continued, not a prediction, and
- * the view says how it is made at the bottom.
+ * continued at a chosen pace, with when the week runs out, when it serves again and when no account
+ * can serve. Figures come from quota-pilot's timeline route; the dashed line is a pace continued,
+ * not a prediction, and the view says how it is made at the bottom.
  */
 
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,6 +34,7 @@ import {
   accountsAt,
   areaPath,
   dayTicks,
+  labelAt,
   linePath,
   marksAt,
   marksIn,
@@ -42,6 +44,7 @@ import {
   paceOf,
   percentTicks,
   refillsAt,
+  servesAgainOf,
   sourceOf,
   spansOf,
   stepAt,
@@ -222,6 +225,7 @@ function ProviderForecast({
   const view = provider.views.find((v) => v.kind === kind) ?? provider.views[0];
   const model = view.kind === '7d' ? '' : modelOf(view.kind);
   const run = paceOf(view, pace);
+  const servesAgain = run ? servesAgainOf(run) : null;
   const held = view.accounts.filter((a) => a.counted && !a.removed).length;
   const marks = marksIn(view, timeline.fromMs, now);
   const resets = marks.filter((m) => m.mark === 'reset').length;
@@ -283,16 +287,14 @@ function ProviderForecast({
                 ? t('quota_forecast.burn', { value: formatShare(run.burn) })
                 : t('quota_forecast.idle')}
             </dd>
-            <dd data-tone={run.emptyAtMs ? 'empty' : undefined}>
-              {run.emptyAtMs
-                ? t('quota_forecast.runs_out', { when: formatDayTime(run.emptyAtMs, locale) })
+            <dd data-tone={run.weekEmptyAtMs ? 'empty' : undefined}>
+              {run.weekEmptyAtMs
+                ? t('quota_forecast.runs_out', { when: formatDayTime(run.weekEmptyAtMs, locale) })
                 : t('quota_forecast.lasts', { when: formatDayTime(timeline.untilMs, locale) })}
             </dd>
-            {run.emptyAtMs && run.backAtMs && (
+            {servesAgain && (
               <dd>
-                {t('quota_forecast.serves_again', {
-                  when: formatDayTime(run.backAtMs, locale),
-                })}
+                {t('quota_forecast.serves_again', { when: formatDayTime(servesAgain, locale) })}
               </dd>
             )}
           </dl>
@@ -446,7 +448,20 @@ function ForecastChart({
   const capacityLine = view.pooled.map((p) => [p[0], p[2]]);
   const stop: Stop | undefined = stops[shown];
   const nowX = xOf(f, now);
+  // When no account can serve: marked on the forecast line, its label kept inside the plot.
   const empty = run?.emptyAtMs ?? null;
+  const emptyText =
+    empty === null
+      ? ''
+      : `${t('quota_forecast.empty_mark')} ${formatDay(empty, locale)} ${formatTime(empty, locale)}`;
+  const emptyRef = useRef<SVGTextElement>(null);
+  const [emptyWidth, setEmptyWidth] = useState(0);
+  useLayoutEffect(() => {
+    setEmptyWidth(emptyRef.current?.getComputedTextLength() ?? 0);
+  }, [emptyText]);
+  const emptyX = empty === null ? 0 : xOf(f, empty);
+  const emptyY = run && empty !== null ? yOf(f, stepAt(run.points, empty) ?? 0) : 0;
+  const emptyLabel = labelAt(f, emptyX, emptyY, emptyWidth);
 
   const card = stop ? cardOf(stop) : null;
   function cardOf(s: Stop) {
@@ -594,13 +609,9 @@ function ForecastChart({
           ))}
           {empty !== null && (
             <g className={styles.empty}>
-              <circle cx={xOf(f, empty)} cy={yOf(f, 0)} r={4} />
-              <text
-                x={xOf(f, empty)}
-                y={yOf(f, 0) - 9}
-                textAnchor={xOf(f, empty) > width - 90 ? 'end' : 'middle'}
-              >
-                {`${t('quota_forecast.empty_mark')} ${formatDay(empty, locale)} ${formatTime(empty, locale)}`}
+              <circle cx={emptyX} cy={emptyY} r={4} />
+              <text ref={emptyRef} x={emptyLabel.x} y={emptyLabel.y} textAnchor="middle">
+                {emptyText}
               </text>
             </g>
           )}

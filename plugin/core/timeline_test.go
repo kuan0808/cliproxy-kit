@@ -304,16 +304,16 @@ func futures(points []FuturePoint) string {
 }
 
 // The forecast uses the soonest weekly reset first, runs out when no account can serve, and comes
-// back at the next reset: the saw-tooth.
+// back at the next reset: the saw-tooth. With every week used up, the pooled figure is nothing then.
 func TestTheForecastUsesTheSoonestResetFirstAndComesBackAtTheNextReset(t *testing.T) {
 	week := func(left float64, reset int64) map[string]*Stock {
 		return map[string]*Stock{KindWeekly: {Left: left, Reset: reset, Period: weekMs, Fixed: true}}
 	}
 	accounts := []Account{{ID: "b", Stocks: week(0.5, 30*hourMs)}, {ID: "a", Stocks: week(0.2, 10*hourMs)}}
 	rate := map[string]float64{KindWeekly: 0.1 / float64(hourMs)}
-	points, empty, back := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 12*hourMs)
-	if empty != 7*hourMs || back != 10*hourMs {
-		t.Fatalf("empty at %dh, back at %dh", empty/hourMs, back/hourMs)
+	points, empty, back, drained := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 12*hourMs)
+	if empty != 7*hourMs || back != 10*hourMs || drained != 7*hourMs {
+		t.Fatalf("empty at %dh, back at %dh, drained at %dh", empty/hourMs, back/hourMs, drained/hourMs)
 	}
 	// A refill is a step: the line stays at nothing until the reset, then stands up.
 	if got, want := futures(points), "0:70 2:50 7:0 10:0 10:100 12:80"; got != want {
@@ -326,30 +326,30 @@ func TestTheForecastUsesTheSoonestResetFirstAndComesBackAtTheNextReset(t *testin
 }
 
 // A 5-hour window starts at its first use and refills five hours later; while it is used up the
-// account cannot serve, though its week has quota.
+// account cannot serve, though its week has quota, so the week does not run out.
 func TestAFiveHourWindowRefillsFiveHoursAfterItsFirstUse(t *testing.T) {
 	accounts := []Account{{ID: "a", Stocks: map[string]*Stock{
 		KindWeekly:   {Left: 1, Reset: 100 * hourMs, Period: weekMs, Fixed: true},
 		KindFiveHour: {Left: 1, Period: FiveMs},
 	}}}
 	rate := map[string]float64{KindWeekly: 0.01 / float64(hourMs), KindFiveHour: 0.5 / float64(hourMs)}
-	_, empty, back := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 10*hourMs)
-	if empty != 2*hourMs || back != 5*hourMs {
-		t.Fatalf("empty at %dh, back at %dh", empty/hourMs, back/hourMs)
+	_, empty, back, drained := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 10*hourMs)
+	if empty != 2*hourMs || back != 5*hourMs || drained != 0 {
+		t.Fatalf("empty at %dh, back at %dh, drained at %dh", empty/hourMs, back/hourMs, drained/hourMs)
 	}
 }
 
 // An account whose week is used up does not serve when its 5-hour window refills: the pool comes
-// back at the week's reset.
+// back at the week's reset. Its week, the pooled figure, ran out when it stopped serving.
 func TestARefillThatLeavesAWindowUsedUpDoesNotBringThePoolBack(t *testing.T) {
 	accounts := []Account{{ID: "a", Stocks: map[string]*Stock{
 		KindWeekly:   {Left: 0.08, Reset: 10 * hourMs, Period: weekMs, Fixed: true},
 		KindFiveHour: {Left: 1, Period: FiveMs},
 	}}}
 	rate := map[string]float64{KindWeekly: 0.05 / float64(hourMs), KindFiveHour: 0.5 / float64(hourMs)}
-	_, empty, back := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 20*hourMs)
-	if empty != hourMs*8/5 || back != 10*hourMs {
-		t.Fatalf("empty at %vh, back at %vh", float64(empty)/float64(hourMs), float64(back)/float64(hourMs))
+	_, empty, back, drained := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 20*hourMs)
+	if empty != hourMs*8/5 || back != 10*hourMs || drained != empty {
+		t.Fatalf("empty at %vh, back at %vh, drained at %vh", float64(empty)/float64(hourMs), float64(back)/float64(hourMs), float64(drained)/float64(hourMs))
 	}
 }
 
@@ -357,18 +357,18 @@ func TestARefillThatLeavesAWindowUsedUpDoesNotBringThePoolBack(t *testing.T) {
 func TestAForecastAtATinyRateReachesItsEnd(t *testing.T) {
 	now := int64(1_800_000_000_000)
 	accounts := []Account{{ID: "a", Stocks: map[string]*Stock{KindWeekly: {Left: 1, Reset: now + 50*hourMs, Period: weekMs, Fixed: true}}}}
-	points, empty, _ := Forecast(accounts, map[string]float64{KindWeekly: 1e-24}, KindWeekly, []string{KindWeekly}, now, now+40*hourMs)
+	points, empty, _, _ := Forecast(accounts, map[string]float64{KindWeekly: 1e-24}, KindWeekly, []string{KindWeekly}, now, now+40*hourMs)
 	if n := len(points); n > 3 || points[n-1].T != now+40*hourMs || empty != 0 {
 		t.Fatalf("%d points, the last %vh from now, empty at %d", n, float64(points[n-1].T-now)/float64(hourMs), empty)
 	}
 }
 
-// A pool that lasts past the horizon has no empty time.
+// A pool that lasts past the horizon has no empty time, and its week does not run out.
 func TestAPoolThatLastsHasNoEmptyTime(t *testing.T) {
 	accounts := []Account{{ID: "a", Stocks: map[string]*Stock{KindWeekly: {Left: 1, Reset: 50 * hourMs, Period: weekMs, Fixed: true}}}}
-	_, empty, back := Forecast(accounts, map[string]float64{KindWeekly: 0.01 / float64(hourMs)}, KindWeekly, []string{KindWeekly}, 0, 40*hourMs)
-	if empty != 0 || back != 0 {
-		t.Fatalf("empty %d, back %d", empty, back)
+	_, empty, back, drained := Forecast(accounts, map[string]float64{KindWeekly: 0.01 / float64(hourMs)}, KindWeekly, []string{KindWeekly}, 0, 40*hourMs)
+	if empty != 0 || back != 0 || drained != 0 {
+		t.Fatalf("empty %d, back %d, drained %d", empty, back, drained)
 	}
 }
 

@@ -458,10 +458,18 @@ export interface QuotaPilotTimelinePace {
   pace: QuotaPilotPace;
   /** Per hour, in parts of one account's window. */
   burn: number;
-  /** When no account can serve, within the forecast; null when it lasts. */
+  /**
+   * When no account can serve, within the forecast; null when one always can. A used-up 5-hour
+   * window can bring it while the week has quota left.
+   */
   emptyAtMs: number | null;
   /** When an account can serve again after that, within the forecast; null when none can. */
   backAtMs: number | null;
+  /**
+   * When the week runs out: the pooled left first reaches nothing, within the forecast; null when
+   * it lasts.
+   */
+  weekEmptyAtMs: number | null;
   /** [time, pooled left, then each forecast account's left], straight lines between. */
   points: number[][];
 }

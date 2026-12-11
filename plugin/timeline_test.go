@@ -153,8 +153,44 @@ func TestTheTimelinePoolsTheWeekAndForecastsWhenItRunsOut(t *testing.T) {
 	if day.BackAt != n+144*hour {
 		t.Fatalf("back %v h from now", float64(day.BackAt-n)/float64(hour))
 	}
+	// Neither has any of its week left then: the week runs out when the pool does.
+	if day.WeekEmptyAt != day.EmptyAt {
+		t.Fatalf("the week runs out %v h from now", float64(day.WeekEmptyAt-n)/float64(hour))
+	}
 	if len(v.Forecast) != 2 || len(day.Points[0]) != 4 {
 		t.Fatalf("forecast runs %v, point %v", v.Forecast, day.Points[0])
+	}
+}
+
+// One account has 60% of its week left until it resets in four days and 20% of its 5-hour window
+// until it resets in two and a half hours, after 2.65 windows' worth in the last day. At that pace
+// the 5-hour window is used up in 0.2 / (2.65 / 24) hours and no account can serve until it resets,
+// while the week keeps quota left through the forecast: the week does not run out.
+func TestAUsedUpFiveHourWindowStopsThePoolButNotTheWeek(t *testing.T) {
+	now := time.Now()
+	n := now.UnixMilli()
+	hour := int64(time.Hour / time.Millisecond)
+	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	t.Cleanup(resetLogIndex)
+	saved := state
+	state = core.New(newBootID(), nil)
+	t.Cleanup(func() { state = saved })
+	const a = "claude-ada@example.com.json"
+	state.UpdateInventory([]core.CredInfo{{ID: a, Index: "1", Provider: "claude", Email: "ada@example.com"}})
+	at := func(h float64) int64 { return n + int64(h*float64(hour)) }
+	read := func(h, week, five, fiveReset float64) core.LogEntry {
+		return core.LogEntry{T: at(h), Account: a, Provider: "claude", Poll: true, Used7d: &week, Reset7: at(96), Used5h: &five, Reset5: at(fiveReset)}
+	}
+	// Three 5-hour windows in the last day, 95, 90 and 80 points used, the last running now.
+	appendLines([]core.LogEntry{read(-23, 0.28, 0, -18), read(-19, 0.33, 0.95, -18), read(-12, 0.36, 0.90, -7), read(-2.5, 0.40, 0.80, 2.5)})
+	day := paceOf(viewOf(t, buildTimeline(n, "7d"), "7d"), "24h")
+	minute := int64(60 * 1000)
+	if d := day.EmptyAt - at(0.2/2.65*24); d < -minute || d > minute {
+		t.Fatalf("empty %v h from now", float64(day.EmptyAt-n)/float64(hour))
+	}
+	if day.BackAt != at(2.5) || day.WeekEmptyAt != 0 {
+		t.Fatalf("back %v h from now, the week runs out %v h from now", float64(day.BackAt-n)/float64(hour), float64(day.WeekEmptyAt-n)/float64(hour))
 	}
 }
 

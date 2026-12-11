@@ -435,11 +435,12 @@ type FuturePoint struct {
 // part of one account's window per millisecond), in the order a pick takes them, the soonest reset
 // of rankKind first among those that can serve (every window with something left); a window
 // refills at its reset, a week a period later each time, a 5-hour window at the first use after
-// it ended. It returns the pooled figure over show (each account's
-// least of those kinds), when no account can serve first, and when one can again after that (0
-// when none can before until): a refill that leaves every account short of another window does
-// not bring the pool back.
-func Forecast(accounts []Account, rate map[string]float64, rankKind string, show []string, now, until int64) (points []FuturePoint, emptyAt, backAt int64) {
+// it ended. It returns the pooled figure over show (each account's least of those kinds); when no
+// account can serve first, and when one can again after that (a refill that leaves every account
+// short of another window does not bring the pool back); and when the pooled figure first reaches
+// nothing, which a used-up 5-hour window can leave well after the pool first stops serving. Each
+// time is 0 when it does not come before until.
+func Forecast(accounts []Account, rate map[string]float64, rankKind string, show []string, now, until int64) (points []FuturePoint, emptyAt, backAt, drainedAt int64) {
 	accts := make([]Account, len(accounts))
 	for i, a := range accounts {
 		accts[i] = Account{ID: a.ID, Stocks: map[string]*Stock{}}
@@ -517,6 +518,9 @@ func Forecast(accounts []Account, rate map[string]float64, rankKind string, show
 			if emptyAt == 0 {
 				emptyAt = t
 			}
+			if drainedAt == 0 && points[len(points)-1].Left <= 1e-9 {
+				drainedAt = t
+			}
 			t = next
 			snapshot(t)
 			continue
@@ -548,7 +552,7 @@ func Forecast(accounts []Account, rate map[string]float64, rankKind string, show
 		t = next
 		snapshot(t)
 	}
-	return points, emptyAt, backAt
+	return points, emptyAt, backAt, drainedAt
 }
 
 // Thin keeps at most four points of each of n equal stretches of [from, to]: the first, the

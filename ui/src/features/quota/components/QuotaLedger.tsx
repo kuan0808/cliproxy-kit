@@ -287,7 +287,7 @@ interface ProviderSummaryProps {
 
 /**
  * One column of the overview: the weekly pool, one segment per account, the next reset, and when
- * the pool runs out at the last 24 hours' pace, which opens the Forecast view.
+ * the week runs out at the last 24 hours' pace, which opens the Forecast view.
  */
 function ProviderSummary({
   group,
@@ -352,13 +352,13 @@ function ProviderSummary({
         <button
           type="button"
           className={styles.lasting}
-          data-tone={lasting.emptyAtMs ? 'empty' : undefined}
+          data-tone={lasting.weekEmptyAtMs ? 'empty' : undefined}
           onClick={onOpenForecast}
           disabled={!onOpenForecast}
         >
-          {lasting.emptyAtMs
+          {lasting.weekEmptyAtMs
             ? t('quota_forecast.ledger_runs_out', {
-                when: formatDayTime(lasting.emptyAtMs, locale),
+                when: formatDayTime(lasting.weekEmptyAtMs, locale),
               })
             : t('quota_forecast.ledger_lasts', { when: formatDayTime(lasting.untilMs, locale) })}
         </button>

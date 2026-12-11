@@ -38,18 +38,25 @@ export function stepAt(points: number[][], t: number): number | null {
 export const paceOf = (view: QuotaPilotTimelineView, pace: QuotaPilotPace) =>
   view.paces.find((p) => p.pace === pace) ?? null;
 
-/** When a provider's weekly pool runs out at the pace the view opens on; null when it lasts. */
-export type Lasting = { emptyAtMs: number | null; untilMs: number };
+/** When a provider's week runs out at the pace the view opens on; null when it lasts. */
+export type Lasting = { weekEmptyAtMs: number | null; untilMs: number };
 
-/** Each provider's weekly pool at the opening pace, for those with accounts to forecast. */
+/** Each provider's week at the opening pace, for those with accounts to forecast. */
 export function lastingOf(timeline: QuotaPilotTimeline | null): Record<string, Lasting> {
   const out: Record<string, Lasting> = {};
   timeline?.providers.forEach((p) => {
     const week = p.views.find((v) => v.kind === '7d');
     const run = week && week.forecast.length > 0 ? paceOf(week, DEFAULT_PACE) : null;
-    if (run) out[p.provider] = { emptyAtMs: run.emptyAtMs, untilMs: timeline.untilMs };
+    if (run) out[p.provider] = { weekEmptyAtMs: run.weekEmptyAtMs, untilMs: timeline.untilMs };
   });
   return out;
+}
+
+/** After the week runs out, the first time the pace's pooled left is above nothing again. */
+export function servesAgainOf(pace: QuotaPilotTimelinePace): number | null {
+  const out = pace.weekEmptyAtMs;
+  if (out === null) return null;
+  return pace.points.find(([t, left]) => t > out && left > 0)?.[0] ?? null;
 }
 
 /** A point the chart's card can speak for: one the pool was at, or one the forecast reaches. */
@@ -281,19 +288,34 @@ const r = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * A step series between `from` and `to` as an SVG path: level until the next point, then straight
- * up or down to it. Empty where the series has no value.
+ * up or down to it, a point at `to` included. Empty where the series has no value.
  */
 export function stepPath(f: Frame, points: number[][], from: number, to: number): string {
   if (to <= from) return '';
   const start = stepAt(points, from);
-  const inside = points.filter(([t]) => t > from && t < to);
+  const inside = points.filter(([t]) => t > from && t <= to);
   if (start === null && inside.length === 0) return '';
   const [t0, v0] = start === null ? inside.shift()! : [from, start];
+  if (t0 >= to) return '';
   let d = `M${r(xOf(f, t0))} ${r(yOf(f, v0))}`;
   inside.forEach(([t, v]) => {
     d += `H${r(xOf(f, t))}V${r(yOf(f, v))}`;
   });
   return `${d}H${r(xOf(f, to))}`;
+}
+
+/**
+ * Where a label `width` pixels wide goes for a marker at (x, y): centred above it, below it where
+ * the plot's top is too near, and moved in to stay inside the plot with its halo.
+ */
+export function labelAt(f: Frame, x: number, y: number, width: number): { x: number; y: number } {
+  const half = width / 2 + 4;
+  const lo = f.pad.left + half;
+  const hi = f.width - f.pad.right - half;
+  return {
+    x: lo > hi ? (f.pad.left + f.width - f.pad.right) / 2 : Math.min(hi, Math.max(lo, x)),
+    y: y - f.pad.top < 18 ? y + 16 : y - 9,
+  };
 }
 
 /** The area under a step path, down to 0. */

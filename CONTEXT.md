@@ -147,11 +147,12 @@ What the pool used per hour at a pace, in parts of one account's window.
 _Avoid_: velocity, consumption
 
 **Runs out**:
-When the forecast, a pace continued, leaves no account able to serve.
+When the forecast, a pace continued, leaves the week with nothing left in the pool. A used-up 5-hour
+window can leave no account able to serve before that; the Forecast view marks that time apart.
 _Avoid_: depleted, empty (in prose)
 
 **Serves again**:
-When an account can serve again after the pool runs out.
+When the pool has quota left again after its week runs out.
 _Avoid_: back (the end of a route), recovers
 
 **Used up**:

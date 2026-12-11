@@ -95,11 +95,15 @@ type timelineMark struct {
 }
 
 type timelinePace struct {
-	Pace    string      `json:"pace"`
-	Burn    float64     `json:"burn"`               // per hour
-	EmptyAt int64       `json:"empty_at,omitempty"` // when no account can serve, within the forecast
-	BackAt  int64       `json:"back_at,omitempty"`  // when one can again after that, within the forecast
-	Points  [][]float64 `json:"points"`             // [t, left, then each forecast account's left]
+	Pace    string  `json:"pace"`
+	Burn    float64 `json:"burn"`               // per hour
+	EmptyAt int64   `json:"empty_at,omitempty"` // when no account can serve, within the forecast
+	BackAt  int64   `json:"back_at,omitempty"`  // when one can again after that, within the forecast
+	// WeekEmptyAt is when the week runs out: the pooled figure (for a model's view, the lesser one it
+	// shows) first reaches nothing, within the forecast. A used-up 5-hour window can bring EmptyAt
+	// first while the week has quota left.
+	WeekEmptyAt int64       `json:"week_empty_at,omitempty"`
+	Points      [][]float64 `json:"points"` // [t, left, then each forecast account's left]
 }
 
 func timelineResponse(query url.Values) ([]byte, error) {
@@ -333,8 +337,8 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 			}
 		}
 		p.Burn = fine(p.Burn / float64(pace.hours))
-		points, emptyAt, backAt := core.Forecast(forecast, rate, rankKind, show, now, doc.Until)
-		p.EmptyAt, p.BackAt = emptyAt, backAt
+		points, emptyAt, backAt, weekEmptyAt := core.Forecast(forecast, rate, rankKind, show, now, doc.Until)
+		p.EmptyAt, p.BackAt, p.WeekEmptyAt = emptyAt, backAt, weekEmptyAt
 		for _, fp := range points {
 			point := []float64{float64(fp.T), fine(fp.Left)}
 			for _, left := range fp.Accounts {
