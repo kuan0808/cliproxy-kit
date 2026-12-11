@@ -458,6 +458,21 @@ func TestAUnifiedRateLimitRejectionLeavesTheAccountOutForEveryModel(t *testing.T
 	}
 }
 
+// What host.routing.reset_cooldown calls, the manager's ResetQuota, puts an account a unified
+// rejection left out for every model back at once: quota-pilot relies on it after a reset in place.
+func TestResettingTheCooldownPutsARejectedAccountBack(t *testing.T) {
+	s := startContractService(t, 0, map[string][]upstreamReply{"A": {unifiedRejection}})
+	s.post(t, contractModel, 0)
+	if _, _, err := s.manager.ResetQuota(coreauth.WithSkipPersist(context.Background()), s.id("A")); err != nil {
+		t.Fatal(err)
+	}
+	before := len(s.scheduler.requests())
+	s.post(t, contractOtherModel, 0)
+	if got := s.offered(s.scheduler.requests()[before]); got != "ABC" {
+		t.Fatalf("the next pick for %s after the reset offered %s", contractOtherModel, got)
+	}
+}
+
 // Point 8: what the failure record of a broken stream carries, and that its ttft tells a broken
 // answer from a hang.
 func TestABrokenStreamsRecordTellsABrokenAnswerFromAHang(t *testing.T) {

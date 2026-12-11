@@ -105,6 +105,10 @@ type Cred struct {
 	credits     Credits
 	creditsAt   time.Time
 	readFailure string
+	readStatus  int // the HTTP status of that failure, 0 for none
+	// resetInPlace is the window kind that last started over in place back to nothing used, until
+	// the proxy is asked to clear its own cooldown on the account (TakeCooldownClears).
+	resetInPlace string
 }
 
 // CredInfo is the inventory the host reports for a credential.
@@ -316,7 +320,10 @@ type State struct {
 	acks         []Ack
 	lastActivity time.Time
 	dirty        bool
-	lastError    string
+	// lastError is the plugin's own last error, and lastErrorAt when it happened; a read that works
+	// again clears the error it left (ClearError).
+	lastError   string
+	lastErrorAt time.Time
 	// inventoryLoaded is false until the host's credential list arrived; until then a
 	// provider is never reported as used up, because unseen credentials may still serve.
 	inventoryLoaded bool
@@ -400,8 +407,19 @@ func (s *State) NoteError(msg string) {
 }
 
 func (s *State) noteErrorLocked(msg string) {
-	s.lastError = s.now().UTC().Format(time.RFC3339) + " " + msg
+	s.lastError, s.lastErrorAt = msg, s.now()
 	s.dirty = true
+}
+
+// ClearError drops the last error when it is the one a read named by prefix left, now that the read
+// worked: an old error no longer reads as a current one.
+func (s *State) ClearError(prefix string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastError != "" && strings.HasPrefix(s.lastError, prefix) {
+		s.lastError, s.lastErrorAt = "", time.Time{}
+		s.dirty = true
+	}
 }
 
 // Persisted is the part of the state that survives a proxy restart.
@@ -736,12 +754,52 @@ func (s *State) SetCredits(authID, provider string, credits Credits, at time.Tim
 	}
 }
 
-// NoteRead keeps what an account's last quota read came to: a poll failure code, "" when it read.
-func (s *State) NoteRead(authID, failure string) {
+// NoteRead keeps what an account's last quota read came to: a poll failure code and its HTTP
+// status, "" and 0 when it read.
+func (s *State) NoteRead(authID, failure string, status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.creds[authID]; c != nil {
-		c.readFailure = failure
+		c.readFailure, c.readStatus = failure, status
+	}
+}
+
+// CooldownClear is an account whose window reset in place, Kind: the cooldown the proxy set on it
+// from the refusals before the reset no longer holds, and the proxy cannot see the reset itself.
+type CooldownClear struct {
+	ID, Index, Provider, Kind string
+}
+
+// TakeCooldownClears returns, once each, the accounts whose window reset in place since the last
+// call, whether a confirming reading took the reset or the wait did.
+func (s *State) TakeCooldownClears() []CooldownClear {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	var out []CooldownClear
+	for id, c := range s.creds {
+		for kind := range c.tracks {
+			c.settle(kind, now)
+		}
+		if c.resetInPlace != "" {
+			out = append(out, CooldownClear{ID: id, Index: c.Index, Provider: c.Provider, Kind: c.resetInPlace})
+			c.resetInPlace = ""
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// NoteCooldownCleared logs a clear asked of the proxy: the models whose state it cleared, or,
+// when it failed, the plugin's error.
+func (s *State) NoteCooldownCleared(cl CooldownClear, models []string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	s.log = append(s.log, LogEntry{T: now.UnixMilli(), Account: cl.ID, Provider: cl.Provider, Poll: true,
+		Ev: EventCooldown, Kind: cl.Kind, Models: models, OK: err == nil})
+	if err != nil {
+		s.noteErrorLocked("reset cooldown " + cl.Index + ": " + err.Error())
 	}
 }
 
@@ -1388,6 +1446,30 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	return PickResult{Handled: true, AuthID: best.ID, Reason: reason}, nil
 }
 
+// NeedsQuotaRead tells whether a pick would choose blind, so the quota is worth reading first: the
+// ranking decides it (the thread is unbound, or idle past its cache and not where the user put it),
+// and no account offered is known to be ready while one's quota is unknown, as after a quiet spell
+// in which every reading went stale.
+func (s *State) NeedsQuotaRead(in PickInput) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if in.Canonical == "" || len(in.Candidates) == 0 {
+		return false
+	}
+	for _, c := range in.Candidates {
+		if !Supported(strings.ToLower(c.Provider)) {
+			return false
+		}
+	}
+	now := s.now()
+	_, b := s.boundLocked(pickProviders(in), in.Canonical, RootSession(in.Canonical, in.Parent))
+	if b != nil && (b.Reason == switchedReason || now.Sub(b.LastUsed) < cacheGone) {
+		return false
+	}
+	best := s.rankLocked(in.Candidates, in.Model, now, true)[0]
+	return best.Tier == 2 && best.Reason == "quota unknown"
+}
+
 // leftOutLocked is why a pick did not offer a bound account: removed from the proxy, disabled, or
 // for a reason the proxy did not tell.
 func (s *State) leftOutLocked(id string) leaving {
@@ -1468,6 +1550,10 @@ type Ranked struct {
 	Resting bool      // it rests: it serves only when nothing else can
 	BackAt  time.Time // when the window that limits it resets; zero when none or unknown
 	reset   time.Time
+	// spent, on an account whose quota is unknown, says a stale reading still proves it cannot serve
+	// a new session: within a window use only grows, so one read used up or low before its reset
+	// still is.
+	spent bool
 }
 
 // rankLocked orders candidates for a model: by tier, an account that can serve before one that
@@ -1501,7 +1587,14 @@ func (s *State) rankLocked(cands []Candidate, model string, now time.Time, offer
 		if a.Blocked != b.Blocked {
 			return b.Blocked
 		}
+		if a.Tier == 2 && a.spent != b.spent {
+			return b.spent
+		}
 		if a.Tier == 1 && !a.reset.Equal(b.reset) {
+			// A window that names no reset is not about to expire: a known reset comes first.
+			if a.reset.IsZero() != b.reset.IsZero() {
+				return b.reset.IsZero()
+			}
 			return a.reset.Before(b.reset)
 		}
 		return a.ID < b.ID
@@ -1563,6 +1656,10 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	}
 	weekly, weeklyReset, weeklyPresent, weeklyFresh := s.effective(c, KindWeekly, now)
 	five, fiveReset, fivePresent, fiveFresh := s.effective(c, KindFiveHour, now)
+	// Too little of the 5-hour window left to start a session on, and not refilled soon.
+	fiveLow := fivePresent && math.Round(five*1e4)/100 < s.cfg.MinFiveHourLeftPercent && (fiveReset.IsZero() || fiveReset.Sub(now) > fiveRefillSoon)
+	// What a reading, fresh or not, proves before its reset: a window whose reset passed reads full.
+	r.spent = weeklyPresent && weekly <= 0 || fivePresent && five <= 0 || fiveLow
 	// A fresh window at zero blocks on its own, whatever the other windows say.
 	switch {
 	case weeklyPresent && weeklyFresh && weekly <= 0:
@@ -1577,7 +1674,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	ready, readyReset := "weekly quota resets soonest", weeklyReset
 	if bucket := ModelBucket(model); bucket != "" && c.Provider == "claude" {
 		if rem, reset, present, fresh := s.effective(c, bucket, now); present && !fresh {
-			r.Tier, r.Reason = 2, "quota unknown"
+			r.Tier, r.Reason, r.spent = 2, "quota unknown", r.spent || rem <= 0
 			return r
 		} else if present {
 			if rem <= 0 {
@@ -1597,8 +1694,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	case !weeklyPresent || !weeklyFresh || (needFive && (!fivePresent || !fiveFresh)):
 		r.Tier, r.Reason = 2, "quota unknown"
 		return r
-	case fivePresent && math.Round(five*1e4)/100 < s.cfg.MinFiveHourLeftPercent && (fiveReset.IsZero() || fiveReset.Sub(now) > fiveRefillSoon):
-		// Too little left to start a session on, and not refilled soon.
+	case fiveLow:
 		r.Tier, r.Reason, r.BackAt = 3, "5-hour quota low", fiveReset
 		return r
 	}

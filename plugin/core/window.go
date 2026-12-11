@@ -15,19 +15,24 @@ import (
 //     when it was sent, can arrive after a poll);
 //   - a later reset begins the next window;
 //   - a fall of more than resetDrop below the window's highest starts it over in place (a plan
-//     change, a reset the user asked for) when it settles: the last of the window's readings
-//     within lateReading after it is nearer the fall than the highest, or none comes. One that
-//     settles back up was a late reading (50, 40, 50). The readings in between wait for that
-//     decision; after a start-over, those nearer the old highest are late readings of the window
-//     before (26, 0, 26, 0);
+//     change, a reset the user asked for) when it settles: a reading at least confirmAfter after
+//     it is nearer the fall than the highest, or else the last of the window's readings within
+//     lateReading after it is, or none comes. One that settles back up was a late reading (50,
+//     40, 50). The readings in between wait for that decision; after a start-over, those nearer
+//     the old highest are late readings of the window before (26, 0, 26, 0);
 //   - after the plan changes, any fall that settles starts the window over.
 //
-// A fall waits at most lateReading, so the live state takes a start-over that late, and the report
-// leaves one read within lateReading of its end undecided, as the live state does then.
+// A fall waits at most lateReading, so the live state takes a start-over that late unless a second
+// reading confirms it, and the report leaves one read within lateReading of its end undecided
+// unless confirmed, as the live state does then.
 
 // lateReading is how far readings trail each other: the usage endpoint and the response headers by
 // seconds, a reading in flight across a reset by a request's length.
 const lateReading = 5 * 60 * 1000
+
+// confirmAfter is how long after a fall a reading that agrees with it takes it at once: two
+// readings that far apart are no late reading.
+const confirmAfter = 60 * 1000
 
 // planChange is how long after a plan change a fall of any size counts as a start-over.
 const planChange = 60 * 60 * 1000
@@ -99,10 +104,14 @@ func (k *track[T]) add(s sample, tag T) {
 		k.emit(tag, begins)
 	case k.fall != nil:
 		// Only what was read after the fall tells where it settled.
-		if s.t >= k.fall.s.t && s.t >= k.fall.lastT {
-			k.fall.last, k.fall.lastT, k.fall.seen = s.u, s.t, true
+		f := k.fall
+		if s.t >= f.s.t && s.t >= f.lastT {
+			f.last, f.lastT, f.seen = s.u, s.t, true
 		}
-		k.fall.held = append(k.fall.held, held[T]{s, tag})
+		f.held = append(f.held, held[T]{s, tag})
+		if f.seen && f.lastT-f.s.t >= confirmAfter && f.last <= (f.peak+f.s.u)/2 {
+			k.decide() // a reading a minute on agrees: no late reading trails that far
+		}
 	default:
 		k.same(s, tag)
 	}
@@ -190,6 +199,9 @@ func (c *Cred) apply(w Window, v verdict) {
 	case begins, restart:
 		if v == restart {
 			c.startedOver = w.ObservedAt
+			if w.Remaining >= 1-resetDrop {
+				c.resetInPlace = w.Kind // a reset in place: the proxy's cooldown is to be cleared
+			}
 		}
 	case counts:
 		if old, ok := c.Windows[w.Kind]; ok {
@@ -213,6 +225,14 @@ func (c *Cred) settle(kind string, now time.Time) {
 	if k := c.tracks[kind]; k != nil {
 		k.settle(now.UnixMilli())
 	}
+}
+
+// waiting is the fall of a window kind that waits for the readings after it, if one does.
+func (c *Cred) waiting(kind string) (Window, bool) {
+	if k := c.tracks[kind]; k != nil && k.fall != nil {
+		return k.fall.tag, true
+	}
+	return Window{}, false
 }
 
 // planChanged lets a fall of any size start the account's windows over for a while.

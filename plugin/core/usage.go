@@ -30,10 +30,13 @@ type LogEntry struct {
 	Reset5     int64    `json:"r5,omitempty"`   // when that 5-hour window resets (unix milliseconds), when the reading says
 	Used7d     *float64 `json:"u7,omitempty"`   // part of the weekly window used
 	Reset7     int64    `json:"r7,omitempty"`   // when that weekly window resets (unix milliseconds), when the reading says
-	TierAsked  string   `json:"ta,omitempty"`   // the speed asked for: a service tier (Codex's Fast is "priority"), "fast" for Claude's fast mode, "auto" for none
-	TierServed string   `json:"ts,omitempty"`   // the service tier the provider reported serving it at
-	Remote     bool     `json:"rm,omitempty"`   // it reached the proxy from another device
-	Plan       string   `json:"pl,omitempty"`   // a line of its own: the account's plan changed to this
+	// X holds each model's own weekly window the reading names (7d_fable, 7d_opus): the part used
+	// and when it resets in unix milliseconds, 0 when the reading does not say.
+	X          map[string][2]float64 `json:"x,omitempty"`
+	TierAsked  string                `json:"ta,omitempty"` // the speed asked for: a service tier (Codex's Fast is "priority"), "fast" for Claude's fast mode, "auto" for none
+	TierServed string                `json:"ts,omitempty"` // the service tier the provider reported serving it at
+	Remote     bool                  `json:"rm,omitempty"` // it reached the proxy from another device
+	Plan       string                `json:"pl,omitempty"` // a line of its own: the account's plan changed to this
 	// A failed attempt: its kind (core.Fail*), status, how long it waited in ms, and its time to
 	// the first response in ms as the proxy gave it (for Codex the first packet when no token came).
 	// A successful request line carries its own ttft too, and fw, the client's wait in ms from the
@@ -54,22 +57,30 @@ type LogEntry struct {
 	From  string `json:"from,omitempty"`
 	Move  string `json:"mv,omitempty"`
 	Cause *Cause `json:"c,omitempty"`
+	// A cooldown event (EventCooldown): the window kind that reset in place, and the models whose
+	// state the proxy cleared, as it answered; OK is false when the clear failed.
+	Kind   string   `json:"k,omitempty"`
+	Models []string `json:"ms,omitempty"`
 }
 
 // EventMove is a binding event: a thread moved to another account.
 const EventMove = "move"
 
+// EventCooldown is an account event: after a reset in place, quota-pilot asked the proxy to clear
+// its own cooldown on the account.
+const EventCooldown = "cooldown"
+
 // Counts tells whether a report counts the line: not an event, nor a failure with neither tokens
 // nor a reading, so neither adds an account, a provider or coverage.
 func (e LogEntry) Counts() bool {
-	return e.Ev == "" && !(e.F != "" && e.Poll && e.Used5h == nil && e.Used7d == nil)
+	return e.Ev == "" && !(e.F != "" && e.Poll && e.Used5h == nil && e.Used7d == nil && len(e.X) == 0)
 }
 
 // DayOf names the calendar day, in loc, of a unix-millisecond time.
 var DayOf = func(ms int64, loc *time.Location) string { return time.UnixMilli(ms).In(loc).Format("2006-01-02") }
 
-// readingOf is a log line holding what observed windows read: the used part of the 5-hour and
-// weekly windows, and when each resets.
+// readingOf is a log line holding what observed windows read: the used part of the 5-hour, weekly
+// and each model's own weekly window, and when each resets.
 func readingOf(windows []Window) (LogEntry, bool) {
 	var e LogEntry
 	for _, w := range windows {
@@ -85,9 +96,18 @@ func readingOf(windows []Window) (LogEntry, bool) {
 			if !w.ResetAt.IsZero() {
 				e.Reset7 = w.ResetAt.UnixMilli()
 			}
+		default:
+			var reset int64
+			if !w.ResetAt.IsZero() {
+				reset = w.ResetAt.UnixMilli()
+			}
+			if e.X == nil {
+				e.X = map[string][2]float64{}
+			}
+			e.X[w.Kind] = [2]float64{used, float64(reset)}
 		}
 	}
-	return e, e.Used5h != nil || e.Used7d != nil
+	return e, e.Used5h != nil || e.Used7d != nil || len(e.X) > 0
 }
 
 // TakeLog returns the log lines gathered since the last call.
@@ -686,6 +706,9 @@ func (a *Attribution) share(session string) *Share {
 // across the span's counting start, with no request to tell when it happened, is not placed; one
 // read across midnight counts on no day.
 func (a *Attribution) outside(x float64, from, at int64, s Span) {
+	if x <= 0 {
+		return // nothing was used: no day it may lie on
+	}
 	switch {
 	case at < s.CountFrom:
 	case from < s.CountFrom:

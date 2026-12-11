@@ -194,6 +194,7 @@ type Snapshot struct {
 	Acks          []Ack                    `json:"acks"`
 	Contexts      map[string]int           `json:"context_lengths"`
 	LastError     string                   `json:"last_error,omitempty"`
+	LastErrorAt   time.Time                `json:"last_error_at,omitzero"`
 	// Expected is, for a band or a Codex hook, the account a new session of each provider gets for
 	// the model it names ("" for none), as a pick ranks them.
 	Expected map[string]string `json:"expected,omitempty"`
@@ -246,6 +247,10 @@ type CredView struct {
 	SameAs string `json:"same_as,omitempty"`
 	// Rest is its rest and trial (rest.go), while it has one.
 	Rest *RestView `json:"rest,omitempty"`
+	// ReadFailure is why its last quota read failed (pollOutcome's codes), with the HTTP status;
+	// absent once a read worked.
+	ReadFailure string `json:"read_failure,omitempty"`
+	ReadStatus  int    `json:"read_status,omitempty"`
 }
 
 // WindowView is one window as displayed.
@@ -256,6 +261,15 @@ type WindowView struct {
 	ResetAt    time.Time `json:"reset_at,omitempty"`
 	ObservedAt time.Time `json:"observed_at"`
 	Stale      bool      `json:"stale"`
+	// Confirming is a fall of the window that waits for the readings after it (window.go): a reset
+	// in place, or a late reading. Remaining stays the figure in force until it is taken.
+	Confirming *Confirming `json:"confirming,omitempty"`
+}
+
+// Confirming is a fall waiting to be taken: what it reads, and when it is decided at the latest.
+type Confirming struct {
+	Remaining float64   `json:"remaining"`
+	By        time.Time `json:"by"`
 }
 
 type FallbackOffer struct {
@@ -400,11 +414,12 @@ func (s *State) buildLocked() Snapshot {
 			MinFiveHourLeftPercent: s.cfg.MinFiveHourLeftPercent,
 			IdlePollMinutes:        s.cfg.IdlePollMinutes,
 		},
-		Providers: map[string]*ProviderView{},
-		Sessions:  map[string]*SessionView{},
-		Acks:      append([]Ack{}, s.acks...),
-		Contexts:  s.contextsLocked(),
-		LastError: s.lastError,
+		Providers:   map[string]*ProviderView{},
+		Sessions:    map[string]*SessionView{},
+		Acks:        append([]Ack{}, s.acks...),
+		Contexts:    s.contextsLocked(),
+		LastError:   s.lastError,
+		LastErrorAt: s.lastErrorAt,
 	}
 	// Each session first, so the accounts can count the sessions whose next turn they serve.
 	sessions := map[string]*SessionView{}
@@ -439,7 +454,8 @@ func (s *State) buildLocked() Snapshot {
 			c := s.creds[r.ID]
 			v := &CredView{ID: c.ID, Index: c.Index, Label: masked[c.ID], Email: c.Email, Plan: c.Plan, Order: i + 1,
 				Tier: r.Tier, Reason: r.Reason, Sessions: sessionsPerCred[c.ID],
-				Unavailable: c.Disabled || r.Blocked, Disabled: c.Disabled, BackAt: r.BackAt, Rest: c.health.view(now)}
+				Unavailable: c.Disabled || r.Blocked, Disabled: c.Disabled, BackAt: r.BackAt, Rest: c.health.view(now),
+				ReadFailure: c.readFailure, ReadStatus: c.readStatus}
 			v.Windows = s.windowViewsLocked(c, now)
 			for kind := range c.Absent {
 				v.Absent = append(v.Absent, kind)
@@ -611,7 +627,11 @@ func (s *State) windowViewsLocked(c *Cred, now time.Time) []WindowView {
 	for _, k := range kinds {
 		rem, reset, _, fresh := s.effective(c, k, now)
 		w := c.Windows[k]
-		out = append(out, WindowView{Kind: k, Label: windowLabel(k), Remaining: rem, ResetAt: reset, ObservedAt: w.ObservedAt, Stale: !fresh})
+		v := WindowView{Kind: k, Label: windowLabel(k), Remaining: rem, ResetAt: reset, ObservedAt: w.ObservedAt, Stale: !fresh}
+		if f, ok := c.waiting(k); ok {
+			v.Confirming = &Confirming{Remaining: f.Remaining, By: f.ObservedAt.Add(lateReading * time.Millisecond)}
+		}
+		out = append(out, v)
 	}
 	return out
 }
@@ -697,7 +717,7 @@ func (s *State) BuildForBand(session, model, client string) Snapshot {
 	for p, id := range snap.Expected {
 		snap.Expected[p] = opaqueID(id)
 	}
-	snap.LastError = ""
+	snap.LastError, snap.LastErrorAt = "", time.Time{}
 	acks := []Ack{}
 	for _, a := range snap.Acks {
 		if a.Session == session {

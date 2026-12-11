@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -25,6 +26,10 @@ type poolHost struct {
 	files []pluginapi.HostAuthFileEntry
 	usage map[string]func() (int, string) // by account id: the status and body of its usage answer
 	reads map[string]int
+	// cleared lists the auth indexes whose cooldown the plugin asked to clear; clearFails makes
+	// that call fail.
+	cleared    []string
+	clearFails bool
 }
 
 func (h *poolHost) call(method string, payload any) (json.RawMessage, error) {
@@ -42,6 +47,13 @@ func (h *poolHost) call(method string, payload any) (json.RawMessage, error) {
 	case pluginabi.MethodHostAuthGet:
 		index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
 		return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `"}`)})
+	case pluginabi.MethodHostRoutingResetCooldown:
+		index := payload.(pluginapi.HostRoutingResetCooldownRequest).AuthIndex
+		h.cleared = append(h.cleared, index)
+		if h.clearFails {
+			return nil, errors.New("auth not found for auth_index " + index)
+		}
+		return json.Marshal(pluginapi.HostRoutingResetCooldownResponse{AuthIndex: index, Models: []string{"claude-opus-5-5"}})
 	case pluginabi.MethodHostHTTPOperationOpen:
 		return json.RawMessage(`{"operation_id":"op"}`), nil
 	case pluginabi.MethodHostHTTPDo:
@@ -83,15 +95,15 @@ func usageResetting(provider, credits string, weekly time.Duration) func() (int,
 // fake host, and the poll's memory cleared; it puts all back after.
 func withPoolHost(t *testing.T, f func(t *testing.T, h *poolHost)) {
 	savedState, savedHost, savedPoll := state, callHost, pollTurn
-	savedPolled, savedPlan, savedEmpty, savedPoolRead := polledAt, planReadAt, emptiedSince, poolReadAt
+	savedPolled, savedPlan, savedEmpty, savedPoolRead, savedPickRead := polledAt, planReadAt, emptiedSince, poolReadAt, pickReadAt
 	defer func() {
 		state, callHost, pollTurn = savedState, savedHost, savedPoll
-		polledAt, planReadAt, emptiedSince, poolReadAt = savedPolled, savedPlan, savedEmpty, savedPoolRead
+		polledAt, planReadAt, emptiedSince, poolReadAt, pickReadAt = savedPolled, savedPlan, savedEmpty, savedPoolRead, savedPickRead
 	}()
 	synctest.Test(t, func(t *testing.T) {
 		state = core.New("pool-test", nil)
 		pollTurn = make(chan struct{}, 1)
-		polledAt, planReadAt, emptiedSince, poolReadAt = map[string]time.Time{}, map[string]time.Time{}, time.Time{}, time.Time{}
+		polledAt, planReadAt, emptiedSince, poolReadAt, pickReadAt = map[string]time.Time{}, map[string]time.Time{}, time.Time{}, time.Time{}, time.Time{}
 		h := &poolHost{
 			files: []pluginapi.HostAuthFileEntry{
 				{ID: "claude-a.json", AuthIndex: "1", Provider: "claude", Email: "ada@example.com"},
@@ -101,6 +113,7 @@ func withPoolHost(t *testing.T, f func(t *testing.T, h *poolHost)) {
 			reads: map[string]int{},
 		}
 		callHost = h.call
+		polledAll.Store(0)
 		f(t, h)
 	})
 }

@@ -1,9 +1,11 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -421,6 +423,24 @@ func TestARiseReadAcrossTheRangeStartIsNotPlaced(t *testing.T) {
 	}
 }
 
+// A window's first reading of 0, on a later day than the window began, used nothing: the days
+// between are not use read across midnight.
+func TestAFirstReadingOfNothingLeavesNoDayUndated(t *testing.T) {
+	start := time.Date(2026, 12, 7, 22, 0, 0, 0, time.UTC)
+	reset := start.Add(7 * 24 * time.Hour).UnixMilli()
+	at := func(d time.Duration) int64 { return start.Add(d).UnixMilli() }
+	entries := []LogEntry{
+		{T: at(11 * time.Hour), Account: "a", Provider: "claude", Poll: true, Used7d: f(0), Reset7: reset},
+		{T: at(12 * time.Hour), Account: "a", Provider: "claude", Session: "s", Model: "claude-opus-5-5", Output: 1000},
+		{T: at(13 * time.Hour), Account: "a", Provider: "claude", Poll: true, Used7d: f(0.04), Reset7: reset},
+	}
+	r := Attribute(entries, "a", Span{From: start.UnixMilli() - WindowJitter, To: at(40 * time.Hour),
+		CountFrom: start.UnixMilli() - WindowJitter, LogStart: at(-30 * 24 * time.Hour), WindowStart: start.UnixMilli(), Loc: time.UTC})
+	if r.Undated != 0 || len(r.UndatedDays) != 0 {
+		t.Fatalf("undated %v on %v, want none: the first reading used nothing", r.Undated, r.UndatedDays)
+	}
+}
+
 // The walk's first reading in a window that began before the walk is not a rise from zero.
 func TestAWindowBegunBeforeTheWalkIsNotRead(t *testing.T) {
 	entries := []LogEntry{
@@ -732,6 +752,52 @@ func TestAFallAtTheEndOfTheSpanWaits(t *testing.T) {
 	}
 	if a := Attribute(entries, "A", Span{To: 2001 + lateReading}); !near(a.Used, 0.01) || a.Restart == 0 {
 		t.Fatalf("settled: used %v restart %v", a.Used, a.Restart)
+	}
+}
+
+// A model's own week is kept on the reading's line, used share and reset, and a line that reads
+// only that week still counts.
+func TestAModelsOwnWeekIsLoggedWithItsReading(t *testing.T) {
+	s, c := newTestState()
+	s.UpdateInventory([]CredInfo{{ID: "claude-a", Index: "1", Provider: "claude", Email: "a@example.com"}})
+	reset := time.UnixMilli(1797465600000)
+	s.MergePoll("claude-a", "claude", []Window{
+		{Kind: KindWeekly, Remaining: 0.7, ResetAt: reset, ObservedAt: c.t, Source: "poll"},
+		{Kind: "7d_fable", Remaining: 0.4, ResetAt: reset, ObservedAt: c.t, Source: "poll"},
+	}, true)
+	s.MergeWindows("claude-a", "claude", []Window{{Kind: "7d_fable", Remaining: 0.39, ObservedAt: c.t, Source: "header"}})
+	log := s.TakeLog()
+	if len(log) != 2 {
+		t.Fatalf("log = %+v", log)
+	}
+	line, _ := json.Marshal(log[0])
+	if !strings.Contains(string(line), `"x":{"7d_fable":[0.6,1797465600000]}`) {
+		t.Fatalf("poll line = %s", line)
+	}
+	if log[1].Used5h != nil || log[1].Used7d != nil || !near(log[1].X["7d_fable"][0], 0.61) || log[1].X["7d_fable"][1] != 0 || !log[1].Counts() {
+		t.Fatalf("a line reading only the model's week = %+v, counts %v", log[1], log[1].Counts())
+	}
+}
+
+// A second reading that agrees with a fall, a minute on, takes it at once: the end of the span no
+// longer holds it, and what came back up before that second reading does not undo it.
+func TestAFallConfirmedAMinuteOnIsTakenAtOnce(t *testing.T) {
+	entries := []LogEntry{
+		{T: 1000, Account: "A", Poll: true, Used7d: f(0.90)},
+		{T: 2000, Account: "A", Poll: true, Used7d: f(0.01)},
+		{T: 2000 + confirmAfter, Account: "A", Poll: true, Used7d: f(0.01)},
+	}
+	if a := Attribute(entries, "A", Span{To: 2000 + confirmAfter}); !near(a.Used, 0.01) || a.Restart == 0 {
+		t.Fatalf("confirmed: used %v restart %v", a.Used, a.Restart)
+	}
+	early := []LogEntry{entries[0], entries[1], {T: 2000 + confirmAfter - 1, Account: "A", Poll: true, Used7d: f(0.01)}}
+	if a := Attribute(early, "A", Span{To: 2000 + confirmAfter}); !near(a.Used, 0.90) || a.Restart != 0 {
+		t.Fatalf("under a minute: used %v restart %v", a.Used, a.Restart)
+	}
+	// A late reading of the window before, read after the confirmation, stays a late reading.
+	after := append(entries[:3:3], LogEntry{T: 2000 + confirmAfter + 1000, Account: "A", Poll: true, Used7d: f(0.90)})
+	if a := Attribute(after, "A", Span{To: 2000 + confirmAfter + 1000}); !near(a.Used, 0.01) || a.Restart == 0 {
+		t.Fatalf("late after: used %v restart %v", a.Used, a.Restart)
 	}
 }
 

@@ -254,7 +254,7 @@ func TestPoolDocumentForUnread(t *testing.T) {
 	p.header("echo", win("7d", 64, ts("2026-01-13T19:00:00Z")))
 	p.c.t = ts("2026-01-10T11:58:41Z")
 	p.full("bravo", win("5h", 55, ts("2026-01-10T14:00:00Z")), win("7d", 9, ts("2026-01-15T03:00:00Z")), win("7d_fable", 30, ts("2026-01-14T08:00:00Z")))
-	p.s.NoteRead("echo", "login")
+	p.s.NoteRead("echo", "login", 0)
 	p.c.t = poolNow
 	sameJSON(t, p.read(floor(15), fable), `{
   "schema_version": 1,

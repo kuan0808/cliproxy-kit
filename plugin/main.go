@@ -70,6 +70,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -319,6 +320,10 @@ func pick(raw []byte) (out []byte, err error) {
 		if infos, ok := readInventory(); ok && len(infos) > 0 {
 			state.UpdateInventory(infos)
 		}
+	}
+	// After a quiet spell every reading is stale: a pick that would choose blind reads them first.
+	if state.NeedsQuotaRead(in) {
+		readForPick()
 	}
 	result := state.Pick(in)
 	switch {
@@ -788,6 +793,31 @@ func readDueForPool() {
 	pollOnce(ctx, 2*time.Duration(state.Config().IdlePollMinutes)*time.Minute, false)
 }
 
+// pickReadMu holds pickReadAt, when a pick last had the providers read: at most once a minute
+// however many picks ask, and one asking meanwhile waits for that read.
+var (
+	pickReadMu sync.Mutex
+	pickReadAt time.Time
+)
+
+// pickReadWait is how long a pick waits for the quota it reads first: a usage read answers in well
+// under a second, and a request should not wait on a slow one.
+const pickReadWait = 2 * time.Second
+
+// readForPick reads, within pickReadWait, the accounts not read in the last minute, for a pick that
+// would otherwise choose blind (core.State.NeedsQuotaRead).
+func readForPick() {
+	pickReadMu.Lock()
+	defer pickReadMu.Unlock()
+	if !pickReadAt.IsZero() && time.Since(pickReadAt) < minRepoll {
+		return
+	}
+	pickReadAt = time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), pickReadWait)
+	defer cancel()
+	pollOnce(ctx, minRepoll, false)
+}
+
 // readRegistry reads the model names the host's registry holds for every credential it holds;
 // false when it did not answer.
 func readRegistry() ([]core.Registered, bool) {
@@ -801,6 +831,7 @@ func readRegistry() ([]core.Registered, bool) {
 		state.NoteError("auth models decode: " + errDecode.Error())
 		return nil, false
 	}
+	state.ClearError("auth models")
 	out := make([]core.Registered, 0, len(answer.Credentials))
 	for _, c := range answer.Credentials {
 		out = append(out, core.Registered{ID: c.ID, Provider: c.Provider, Models: c.Models})
@@ -860,9 +891,9 @@ func stopLoops() {
 }
 
 // pollLoop polls every account once at start, then every idle_poll_minutes while the proxy
-// sees traffic. It pauses when idle because a disabled plugin is never told so.
+// sees traffic. It pauses when idle because a disabled plugin is never told so, and goes on at the
+// first pick after. An account read in the last minute, by a refresh or a pick, is not read again.
 func pollLoop(ctx context.Context) {
-	var last time.Time
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
 	// The host loads credentials after plugins register; give it a moment.
@@ -873,10 +904,18 @@ func pollLoop(ctx context.Context) {
 	}
 	for {
 		interval := time.Duration(state.Config().IdlePollMinutes) * time.Minute
-		if last.IsZero() || (!state.Idle() && time.Since(last) >= interval) {
-			if complete, _ := pollOnce(ctx, 0, false); complete {
-				last = time.Now()
-			}
+		// Any whole poll counts, a refresh's or a pick's too: the first pick of a quiet spell may
+		// have read every account already.
+		last := time.Unix(0, polledAll.Load())
+		switch {
+		case polledAll.Load() == 0 || (!state.Idle() && time.Since(last) >= interval):
+			pollOnce(ctx, minRepoll, false)
+		case len(state.Confirming()) > 0:
+			// A fall waits for a reading that agrees: read the accounts it waits on, the others
+			// only when due anyway, idle or not.
+			pollOnce(ctx, interval, false)
+		default:
+			clearCooldowns() // a fall the wait took
 		}
 		select {
 		case <-ctx.Done():
@@ -885,6 +924,9 @@ func pollLoop(ctx context.Context) {
 		}
 	}
 }
+
+// polledAll is when a poll last read the host's whole list, in Unix nanoseconds; 0 before one did.
+var polledAll atomic.Int64
 
 // One poll at a time, the loop's or one asked for (a refresh waits for a running one only as long as
 // its deadline lets it), when each account's quota and Claude plan were last read, and since when
@@ -987,10 +1029,12 @@ func readInventory() ([]core.CredInfo, bool) {
 		infos = append(infos, core.CredInfo{ID: f.ID, Index: f.AuthIndex, Provider: provider, Email: email,
 			Disabled: f.Disabled, Unavailable: f.Unavailable, NextRetryAfter: f.NextRetryAfter})
 	}
+	state.ClearError("auth list")
 	return infos, true
 }
 
-// pollOnce skips quota read within fresh unless a weekly reset passed and minRepoll elapsed. It
+// pollOnce skips quota read within fresh unless a weekly reset passed or a fall waits to be
+// confirmed (core.State.Confirming), and minRepoll elapsed. It
 // reports whether the inventory was complete (else retried soon) and each quota read's outcome.
 // A refresh asks for each Claude plan too, read within `fresh` of the last plan read only once.
 func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bool, outcomes []pollOutcome) {
@@ -1036,12 +1080,15 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bo
 		}
 	}
 	var jobs []pollJob
+	confirming := state.Confirming()
 	for _, info := range infos {
 		if info.Disabled || !core.Supported(info.Provider) {
 			continue
 		}
-		// A weekly window whose reset passed since it was read shows full until it is read again.
-		usage := due(polledAt[info.ID], now, fresh) || state.ResetPassed(info.ID) && due(polledAt[info.ID], now, minRepoll)
+		// A weekly window whose reset passed since it was read shows full until it is read again, and
+		// a fall waiting a minute is taken by a reading that agrees.
+		again := state.ResetPassed(info.ID) || slices.Contains(confirming, info.ID)
+		usage := due(polledAt[info.ID], now, fresh) || again && due(polledAt[info.ID], now, minRepoll)
 		j := pollJob{info: info, usage: usage, planReadAt: planReadAt[info.ID], plan: asked && due(planReadAt[info.ID], now, fresh)}
 		if j.usage || info.Provider != "codex" && planDue(j.planReadAt, state.StartedOver(info.ID), now, j.plan) {
 			jobs = append(jobs, j)
@@ -1078,10 +1125,27 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bo
 		if f := r.outcome.Failure; f == "" || f == "limited" {
 			polledAt[r.outcome.ID] = r.at
 		}
-		state.NoteRead(r.outcome.ID, r.outcome.Failure)
+		state.NoteRead(r.outcome.ID, r.outcome.Failure, r.outcome.Status)
 		outcomes = append(outcomes, r.outcome)
 	}
+	clearCooldowns()
+	polledAll.Store(now.UnixNano())
 	return true, outcomes
+}
+
+// clearCooldowns asks the proxy to clear its own cooldown on each account whose window reset in
+// place (core.State.TakeCooldownClears): the one change quota-pilot makes to the proxy's state.
+// The refusals before the reset set it, and the proxy does not see the reset, so it would go on
+// refusing the account for every model until the cooldown ran out.
+func clearCooldowns() {
+	for _, cl := range state.TakeCooldownClears() {
+		raw, err := callHost(pluginabi.MethodHostRoutingResetCooldown, pluginapi.HostRoutingResetCooldownRequest{AuthIndex: cl.Index})
+		var answer pluginapi.HostRoutingResetCooldownResponse
+		if err == nil {
+			err = json.Unmarshal(raw, &answer)
+		}
+		state.NoteCooldownCleared(cl, answer.Models, err)
+	}
 }
 
 // pollJob is one account to read: its quota when usage is set, its Claude plan when that is due or
@@ -1131,25 +1195,25 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 			r.outcome.Failure = "unreadable"
 		}
 	}()
-	fail := func(failure string, status int, note string) {
+	// A failed read is its account's (NoteRead), shown on its row until it reads again.
+	fail := func(failure string, status int) {
 		r.outcome.Failure, r.outcome.Status = failure, status
-		state.NoteError(fmt.Sprintf("usage %s %s: %s", info.Provider, info.Index, note))
 	}
 	raw, errGet := callHost(pluginabi.MethodHostAuthGet, pluginapi.HostAuthGetRequest{AuthIndex: info.Index})
 	if errGet != nil {
-		fail("login", 0, "auth get: "+errGet.Error())
+		fail("login", 0)
 		return r
 	}
 	var got pluginapi.HostAuthGetResponse
 	var file map[string]any
 	if json.Unmarshal(raw, &got) != nil || json.Unmarshal(got.JSON, &file) != nil {
-		fail("login", 0, "unreadable login")
+		fail("login", 0)
 		return r
 	}
 	state.SetIdentity(info.ID, accountOf(info.Provider, file))
 	token, _ := file["access_token"].(string)
 	if token == "" {
-		fail("login", 0, "no access token")
+		fail("login", 0)
 		return r
 	}
 	headers := map[string][]string{"Authorization": {"Bearer " + token}}
@@ -1170,13 +1234,13 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 		r.at = time.Now()
 		switch {
 		case errDo != nil:
-			fail("network", 0, errDo.Error())
+			fail("network", 0)
 		case status == http.StatusUnauthorized || status == http.StatusForbidden:
-			fail("refused", status, fmt.Sprintf("HTTP %d", status))
+			fail("refused", status)
 		case status == http.StatusTooManyRequests:
-			fail("limited", status, "HTTP 429")
+			fail("limited", status)
 		case status != http.StatusOK:
-			fail("http", status, fmt.Sprintf("HTTP %d", status))
+			fail("http", status)
 		default:
 			if windows, full, scoped := core.WindowsFromUsageBody(info.Provider, body, r.at); full {
 				state.MergePoll(info.ID, info.Provider, windows, scoped)
@@ -1185,7 +1249,7 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 					state.SetCredits(info.ID, info.Provider, core.CodexCredits(body), r.at)
 				}
 			} else {
-				fail("unreadable", 0, "unreadable answer")
+				fail("unreadable", 0)
 			}
 		}
 	}
@@ -1311,7 +1375,9 @@ func saveState() {
 	}
 	if errWrite := writeAtomic(statePath(), body); errWrite != nil {
 		state.NoteError("state file: " + errWrite.Error())
+		return
 	}
+	state.ClearError("state file: ")
 }
 
 func kitDir() string {

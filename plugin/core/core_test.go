@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -316,6 +317,55 @@ func TestUnknownAndStaleQuotaRankAfterKnown(t *testing.T) {
 	c.add(2 * time.Hour)
 	if got := pick(s, "claude:s3", "m", both); got.AuthID != "claude-a" {
 		t.Fatalf("stale data counts as unknown: got %s", got.AuthID)
+	}
+}
+
+// A ready account whose weekly reading names no reset is not the soonest to reset: one whose reset
+// is known comes first, whichever id sorts first.
+func TestAReadyWeekWithNoResetRanksAfterAKnownReset(t *testing.T) {
+	for _, untouched := range []string{"claude-a", "claude-b"} {
+		s, c := newTestState()
+		for _, id := range []string{"claude-a", "claude-b"} {
+			if id == untouched {
+				s.MergeWindows(id, "claude", []Window{
+					{Kind: KindFiveHour, Remaining: 0.9, ResetAt: c.t.Add(3 * time.Hour), ObservedAt: c.t},
+					{Kind: KindWeekly, Remaining: 1, ObservedAt: c.t},
+				})
+				continue
+			}
+			setQuota(s, c, id, 0.9, 0.5, 6*time.Hour)
+		}
+		want := "claude-a"
+		if untouched == "claude-a" {
+			want = "claude-b"
+		}
+		if got := pick(s, "claude:s1", "claude-opus-5-5", both); got.AuthID != want {
+			t.Fatalf("%s's week names no reset: pick = %+v, want %s, which resets in 6h", untouched, got, want)
+		}
+	}
+}
+
+// After a quiet spell every reading is stale and every account's quota unknown, but a stale reading
+// still proves what its window cannot have regained before its reset: an account read as used up,
+// or low on its 5-hour window, ranks after the others whose quota is unknown.
+func TestAStaleReadingStillRanksAUsedUpAccountLast(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		aFive, aWeek float64
+	}{
+		{"a used up for the week", 0.9, 0},
+		{"a at 2% of its 5-hour window", 0.02, 0.5},
+	} {
+		s, c := newTestState()
+		setQuota(s, c, "claude-a", tc.aFive, tc.aWeek, 6*24*time.Hour)
+		setQuota(s, c, "claude-b", 0.9, 0.8, 24*time.Hour)
+		if got := pick(s, "claude:fresh", "claude-opus-5-5", both); got.AuthID != "claude-b" {
+			t.Fatalf("%s, fresh readings: pick = %+v, want claude-b", tc.name, got)
+		}
+		c.add(26 * time.Minute) // past staleAfter: no request came, so no reading either
+		if got := pick(s, "claude:stale", "claude-opus-5-5", both); got.AuthID != "claude-b" {
+			t.Fatalf("%s, 26 min later: pick = %+v, want claude-b", tc.name, got)
+		}
 	}
 }
 
@@ -1167,6 +1217,97 @@ func TestAWindowThatStartsOverIsMarked(t *testing.T) {
 	}
 	if v := s.Build().Providers["claude"].Credentials[0]; v.Windows[1].Remaining != 1 {
 		t.Fatalf("weekly window = %+v", v.Windows)
+	}
+}
+
+// A reset in place first reads as a fall that may be a late reading. While it waits the snapshot
+// shows it being confirmed and asks for a confirming read a minute on; a reading that agrees, a
+// minute after the fall, takes it at once.
+func TestASecondReadingAMinuteOnConfirmsAResetInPlace(t *testing.T) {
+	s, c := newTestState()
+	s.UpdateInventory([]CredInfo{{ID: "claude-a", Index: "1", Provider: "claude", Email: "a@example.com"}})
+	reset := c.t.Add(3 * 24 * time.Hour)
+	poll := func(weekly float64) {
+		s.MergePoll("claude-a", "claude", []Window{
+			{Kind: KindFiveHour, Remaining: 0.9, ResetAt: c.t.Add(3 * time.Hour), ObservedAt: c.t, Source: "poll"},
+			{Kind: KindWeekly, Remaining: weekly, ResetAt: reset, ObservedAt: c.t, Source: "poll"},
+		}, true)
+	}
+	weekly := func() (WindowView, bool) {
+		v := s.Build().Providers["claude"].Credentials[0]
+		for _, w := range v.Windows {
+			if w.Kind == KindWeekly {
+				return w, v.Unavailable
+			}
+		}
+		t.Fatalf("no weekly window: %+v", v.Windows)
+		return WindowView{}, false
+	}
+	poll(0) // used up
+	c.add(10 * time.Minute)
+	poll(1) // the owner reset it in place: the provider keeps the reset time
+	fell := c.t
+	if w, blocked := weekly(); w.Remaining != 0 || !blocked || w.Confirming == nil ||
+		w.Confirming.Remaining != 1 || !w.Confirming.By.Equal(fell.Add(lateReading*time.Millisecond)) {
+		t.Fatalf("held fall: %+v confirming %+v blocked %v", w, w.Confirming, blocked)
+	}
+	if len(s.Confirming()) != 0 {
+		t.Fatal("a confirming read asked for before a minute passed")
+	}
+	c.add(30 * time.Second)
+	poll(1)
+	if w, _ := weekly(); w.Remaining != 0 {
+		t.Fatalf("a reading 30 s on took the fall: %+v", w)
+	}
+	c.add(30 * time.Second)
+	if got := s.Confirming(); !slices.Equal(got, []string{"claude-a"}) {
+		t.Fatalf("confirming reads asked for a minute on: %v", got)
+	}
+	poll(1) // the confirming read, or Refresh
+	if w, blocked := weekly(); w.Remaining != 1 || blocked || w.Confirming != nil || !s.StartedOver("claude-a").Equal(fell) {
+		t.Fatalf("after the confirming read: %+v blocked %v started over %v", w, blocked, s.StartedOver("claude-a"))
+	}
+	if len(s.Confirming()) != 0 {
+		t.Fatal("still asks for a confirming read")
+	}
+}
+
+// A reset in place, once taken, asks once for the proxy's own cooldown on the account to be
+// cleared, whether a confirming reading or the wait took it; a fall to a figure still well used
+// asks nothing.
+func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
+	s, c := newTestState()
+	s.UpdateInventory([]CredInfo{
+		{ID: "claude-a", Index: "1", Provider: "claude", Email: "a@example.com"},
+		{ID: "claude-b", Index: "2", Provider: "claude", Email: "b@example.com"},
+		{ID: "claude-c", Index: "3", Provider: "claude", Email: "c@example.com"},
+	})
+	reset := c.t.Add(3 * 24 * time.Hour)
+	poll := func(id string, weekly float64) {
+		s.MergePoll(id, "claude", []Window{{Kind: KindWeekly, Remaining: weekly, ResetAt: reset, ObservedAt: c.t, Source: "poll"}}, true)
+	}
+	poll("claude-a", 0)
+	poll("claude-b", 0.2)
+	poll("claude-c", 0)
+	c.add(10 * time.Minute)
+	poll("claude-a", 1)   // reset in place
+	poll("claude-b", 0.5) // a fall, yet half used
+	poll("claude-c", 1)   // reset in place, never read again
+	if got := s.TakeCooldownClears(); len(got) != 0 {
+		t.Fatalf("clears asked for before a fall was taken: %+v", got)
+	}
+	c.add(time.Minute)
+	poll("claude-a", 1)
+	poll("claude-b", 0.5)
+	if got, want := s.TakeCooldownClears(), []CooldownClear{{ID: "claude-a", Index: "1", Provider: "claude", Kind: KindWeekly}}; !slices.Equal(got, want) {
+		t.Fatalf("clears after the confirming reading = %+v, want %+v", got, want)
+	}
+	c.add(5 * time.Minute)
+	if got, want := s.TakeCooldownClears(), []CooldownClear{{ID: "claude-c", Index: "3", Provider: "claude", Kind: KindWeekly}}; !slices.Equal(got, want) {
+		t.Fatalf("clears after the wait = %+v, want %+v", got, want)
+	}
+	if got := s.TakeCooldownClears(); len(got) != 0 {
+		t.Fatalf("a clear asked for twice: %+v", got)
 	}
 }
 
