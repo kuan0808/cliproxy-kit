@@ -303,7 +303,7 @@ export const LABEL_LINE = 13;
 /**
  * Where a label of `lines` lines, `width` pixels wide, goes for a marker at (x, y): its first
  * baseline centred above the marker, below it where the plot's top is too near, and moved in to
- * stay inside the plot with its halo.
+ * stay inside the plot with the plate behind it.
  */
 export function labelAt(
   f: Frame,

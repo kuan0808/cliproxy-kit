@@ -463,13 +463,17 @@ function ForecastChart({
         ];
   const emptyText = emptyLines.join('\n');
   const emptyRef = useRef<SVGTextElement>(null);
-  const [emptyWidth, setEmptyWidth] = useState(0);
+  // The label's measured size, its top from its first baseline, for the plate behind it.
+  const [emptyBox, setEmptyBox] = useState({ width: 0, top: 0, height: 0 });
   useLayoutEffect(() => {
-    setEmptyWidth(emptyRef.current?.getBBox().width ?? 0);
+    const text = emptyRef.current;
+    if (!text) return;
+    const box = text.getBBox();
+    setEmptyBox({ width: box.width, top: box.y - text.y.baseVal[0].value, height: box.height });
   }, [emptyText]);
   const emptyX = empty === null ? 0 : xOf(f, empty);
   const emptyY = run && empty !== null ? yOf(f, stepAt(run.points, empty) ?? 0) : 0;
-  const emptyLabel = labelAt(f, emptyX, emptyY, emptyWidth, emptyLines.length);
+  const emptyLabel = labelAt(f, emptyX, emptyY, emptyBox.width, emptyLines.length);
 
   const card = stop ? cardOf(stop) : null;
   function cardOf(s: Stop) {
@@ -617,6 +621,13 @@ function ForecastChart({
           ))}
           {empty !== null && (
             <g className={styles.empty}>
+              <rect
+                x={emptyLabel.x - emptyBox.width / 2 - 4}
+                y={emptyLabel.y + emptyBox.top - 2}
+                width={emptyBox.width + 8}
+                height={emptyBox.height + 4}
+                rx={3}
+              />
               <circle cx={emptyX} cy={emptyY} r={4} />
               <text ref={emptyRef} x={emptyLabel.x} y={emptyLabel.y} textAnchor="middle">
                 {emptyLines.map((line, i) => (

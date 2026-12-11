@@ -441,7 +441,7 @@ describe('timeline chart model', () => {
     };
     const inside = (x: number, width: number) =>
       x - width / 2 - 4 >= phone.pad.left && x + width / 2 + 4 <= phone.width - phone.pad.right;
-    // 190 px of label for a marker 10 px from the plot's right edge, halo and all.
+    // 190 px of label for a marker 10 px from the plot's right edge, plate and all.
     const right = labelAt(phone, 296, 120, 190, 1);
     expect(inside(right.x, 190)).toBe(true);
     expect(right.y).toBeLessThan(120);
@@ -553,7 +553,8 @@ describe('Forecast view', () => {
       `Serves again ${formatDay(back, 'en')} ${formatTime(back, 'en')}`
     );
     // On the dashed line at 110% of a 200% axis, not at 0%: 20 px of top padding, 188 px of plot.
-    const cy = Number(markup.match(/class="empty"><circle cx="[^"]+" cy="([^"]+)"/)?.[1]);
+    const mark = markup.slice(markup.indexOf('class="empty"'));
+    const cy = Number(mark.match(/<circle cx="[^"]+" cy="([^"]+)"/)?.[1]);
     expect(cy).toBeCloseTo(20 + (1 - 1.1 / 2) * 188, 5);
   });
 
