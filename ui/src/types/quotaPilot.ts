@@ -460,7 +460,7 @@ export interface QuotaPilotTimelinePace {
   burn: number;
   /** When no account can serve, within the forecast; null when it lasts. */
   emptyAtMs: number | null;
-  /** The next reset after it, within the forecast. */
+  /** When an account can serve again after that, within the forecast; null when none can. */
   backAtMs: number | null;
   /** [time, pooled left, then each forecast account's left], straight lines between. */
   points: number[][];
