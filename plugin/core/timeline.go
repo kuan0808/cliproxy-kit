@@ -431,16 +431,26 @@ type FuturePoint struct {
 	Accounts []float64
 }
 
+// Outage is when a forecast's pool stops serving and when it serves again, each 0 when it does not
+// come before the forecast's end. EmptyAt is when no account can serve first and BackAt when one
+// can again after that: a refill that leaves every account short of another window does not bring
+// the pool back. WeekEmptyAt is when the week runs out, the pooled figure first reaching nothing,
+// which a used-up 5-hour window can leave well after EmptyAt, and WeekBackAt when an account can
+// serve again after that.
+type Outage struct {
+	EmptyAt     int64 `json:"empty_at,omitempty"`
+	BackAt      int64 `json:"back_at,omitempty"`
+	WeekEmptyAt int64 `json:"week_empty_at,omitempty"`
+	WeekBackAt  int64 `json:"week_back_at,omitempty"`
+}
+
 // Forecast continues a pace from now until: the accounts are used, at rate (by window kind, the
 // part of one account's window per millisecond), in the order a pick takes them, the soonest reset
 // of rankKind first among those that can serve (every window with something left); a window
 // refills at its reset, a week a period later each time, a 5-hour window at the first use after
-// it ended. It returns the pooled figure over show (each account's least of those kinds); when no
-// account can serve first, and when one can again after that (a refill that leaves every account
-// short of another window does not bring the pool back); and when the pooled figure first reaches
-// nothing, which a used-up 5-hour window can leave well after the pool first stops serving. Each
-// time is 0 when it does not come before until.
-func Forecast(accounts []Account, rate map[string]float64, rankKind string, show []string, now, until int64) (points []FuturePoint, emptyAt, backAt, drainedAt int64) {
+// it ended. It returns the pooled figure over show (each account's least of those kinds), and when
+// the pool stops serving and serves again.
+func Forecast(accounts []Account, rate map[string]float64, rankKind string, show []string, now, until int64) (points []FuturePoint, at Outage) {
 	accts := make([]Account, len(accounts))
 	for i, a := range accounts {
 		accts[i] = Account{ID: a.ID, Stocks: map[string]*Stock{}}
@@ -515,18 +525,21 @@ func Forecast(accounts []Account, rate map[string]float64, rankKind string, show
 			}
 		}
 		if serving == nil {
-			if emptyAt == 0 {
-				emptyAt = t
+			if at.EmptyAt == 0 {
+				at.EmptyAt = t
 			}
-			if drainedAt == 0 && points[len(points)-1].Left <= 1e-9 {
-				drainedAt = t
+			if at.WeekEmptyAt == 0 && points[len(points)-1].Left <= 1e-9 {
+				at.WeekEmptyAt = t
 			}
 			t = next
 			snapshot(t)
 			continue
 		}
-		if emptyAt > 0 && backAt == 0 {
-			backAt = t
+		if at.EmptyAt > 0 && at.BackAt == 0 {
+			at.BackAt = t
+		}
+		if at.WeekEmptyAt > 0 && at.WeekBackAt == 0 {
+			at.WeekBackAt = t
 		}
 		for k, s := range serving.Stocks {
 			if r := rate[k]; r > 0 {
@@ -552,7 +565,7 @@ func Forecast(accounts []Account, rate map[string]float64, rankKind string, show
 		t = next
 		snapshot(t)
 	}
-	return points, emptyAt, backAt, drainedAt
+	return points, at
 }
 
 // Thin keeps at most four points of each of n equal stretches of [from, to]: the first, the

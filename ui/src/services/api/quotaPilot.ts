@@ -605,6 +605,7 @@ const normalizePace = (value: unknown): QuotaPilotTimelinePace | null => {
     emptyAtMs: asMs(value.empty_at),
     backAtMs: asMs(value.back_at),
     weekEmptyAtMs: asMs(value.week_empty_at),
+    weekBackAtMs: asMs(value.week_back_at),
     points: asPoints<number[]>(value.points, 2),
   };
 };

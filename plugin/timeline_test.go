@@ -153,9 +153,10 @@ func TestTheTimelinePoolsTheWeekAndForecastsWhenItRunsOut(t *testing.T) {
 	if day.BackAt != n+144*hour {
 		t.Fatalf("back %v h from now", float64(day.BackAt-n)/float64(hour))
 	}
-	// Neither has any of its week left then: the week runs out when the pool does.
-	if day.WeekEmptyAt != day.EmptyAt {
-		t.Fatalf("the week runs out %v h from now", float64(day.WeekEmptyAt-n)/float64(hour))
+	// Neither has any of its week left then: the week runs out when the pool does, and serves again
+	// with it.
+	if day.WeekEmptyAt != day.EmptyAt || day.WeekBackAt != day.BackAt {
+		t.Fatalf("the week runs out %v h from now, back %v h", float64(day.WeekEmptyAt-n)/float64(hour), float64(day.WeekBackAt-n)/float64(hour))
 	}
 	if len(v.Forecast) != 2 || len(day.Points[0]) != 4 {
 		t.Fatalf("forecast runs %v, point %v", v.Forecast, day.Points[0])
@@ -189,7 +190,7 @@ func TestAUsedUpFiveHourWindowStopsThePoolButNotTheWeek(t *testing.T) {
 	if d := day.EmptyAt - at(0.2/2.65*24); d < -minute || d > minute {
 		t.Fatalf("empty %v h from now", float64(day.EmptyAt-n)/float64(hour))
 	}
-	if day.BackAt != at(2.5) || day.WeekEmptyAt != 0 {
+	if day.BackAt != at(2.5) || day.WeekEmptyAt != 0 || day.WeekBackAt != 0 {
 		t.Fatalf("back %v h from now, the week runs out %v h from now", float64(day.BackAt-n)/float64(hour), float64(day.WeekEmptyAt-n)/float64(hour))
 	}
 }

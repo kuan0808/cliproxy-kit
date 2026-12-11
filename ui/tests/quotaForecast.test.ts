@@ -9,6 +9,7 @@ import {
 import { QuotaLedgerView } from '@/features/quota/components/QuotaLedger';
 import {
   DAY_MS,
+  LABEL_LINE,
   accountsAt,
   dayTicks,
   labelAt,
@@ -35,7 +36,7 @@ import {
   normalizeQuotaPilotTimeline,
   quotaPilotApi,
 } from '@/services/api/quotaPilot';
-import type { QuotaPilotTimeline } from '@/types';
+import type { QuotaPilotTimeline, QuotaPilotTimelinePace } from '@/types';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -122,6 +123,7 @@ const rawTimeline = {
               empty_at: NOW + 132 * H,
               back_at: NOW + 144 * H,
               week_empty_at: NOW + 132 * H,
+              week_back_at: NOW + 144 * H,
               points: [
                 [NOW, 1.2, 0.7, 0.5],
                 [NOW + 48 * H, 0.4, 0, 0.4],
@@ -170,36 +172,46 @@ const run = paceOf(week, '24h');
 const stops = stopsOf(week, run, NOW);
 const stopAt = (t: number) => stops.findIndex((s) => s.t === t);
 
-// The same week where a 5-hour window stalls the pool for three hours from two hours on, while the
-// week keeps quota left past the forecast's end.
-const stall: QuotaPilotTimeline = {
+// The same week with only its 24-hour pace, as given.
+const withPace = (pace: QuotaPilotTimelinePace): QuotaPilotTimeline => ({
   ...timeline,
-  providers: [
-    {
-      ...timeline.providers[0],
-      views: [
-        {
-          ...week,
-          paces: [
-            {
-              pace: '24h',
-              burn: 0.1,
-              emptyAtMs: NOW + 2 * H,
-              backAtMs: NOW + 5 * H,
-              weekEmptyAtMs: null,
-              points: [
-                [NOW, 1.2, 0.7, 0.5],
-                [NOW + 2 * H, 1.1, 0.6, 0.5],
-                [NOW + 5 * H, 1.1, 0.6, 0.5],
-                [NOW + 168 * H, 0.5, 0.2, 0.3],
-              ],
-            },
-          ],
-        },
-      ],
-    },
+  providers: [{ ...timeline.providers[0], views: [{ ...week, paces: [pace] }] }],
+});
+
+// A 5-hour window stalls the pool from two hours on until it refills at two and a half, while the
+// week keeps quota left past the forecast's end.
+const stall = withPace({
+  pace: '24h',
+  burn: 0.1,
+  emptyAtMs: NOW + 2 * H,
+  backAtMs: NOW + 2.5 * H,
+  weekEmptyAtMs: null,
+  weekBackAtMs: null,
+  points: [
+    [NOW, 1.2, 0.7, 0.5],
+    [NOW + 2 * H, 1.1, 0.6, 0.5],
+    [NOW + 2.5 * H, 1.1, 0.6, 0.5],
+    [NOW + 168 * H, 0.5, 0.2, 0.3],
   ],
-};
+});
+
+// Every week is used up now; a's refills in two hours while its 5-hour window, used up too, refills
+// only in four: no account can serve until then.
+const besideFive = withPace({
+  pace: '24h',
+  burn: 0.1,
+  emptyAtMs: NOW,
+  backAtMs: NOW + 4 * H,
+  weekEmptyAtMs: NOW,
+  weekBackAtMs: NOW + 4 * H,
+  points: [
+    [NOW, 0, 0, 0],
+    [NOW + 2 * H, 0, 0, 0],
+    [NOW + 2 * H, 1, 1, 0],
+    [NOW + 4 * H, 1, 1, 0],
+    [NOW + 168 * H, 0.6, 0.6, 0],
+  ],
+});
 
 beforeAll(async () => {
   await i18n.changeLanguage('en');
@@ -221,11 +233,17 @@ describe('timeline document', () => {
     ]);
     // A pace the page does not know is left out; one that lasts has no empty time.
     expect(week.paces.map((p) => p.pace)).toEqual(['24h', '1h']);
-    expect(run).toMatchObject({ emptyAtMs: NOW + 132 * H, weekEmptyAtMs: NOW + 132 * H });
+    expect(run).toMatchObject({
+      emptyAtMs: NOW + 132 * H,
+      backAtMs: NOW + 144 * H,
+      weekEmptyAtMs: NOW + 132 * H,
+      weekBackAtMs: NOW + 144 * H,
+    });
     expect(paceOf(week, '1h')).toMatchObject({
       emptyAtMs: null,
       backAtMs: null,
       weekEmptyAtMs: null,
+      weekBackAtMs: null,
     });
     expect(fable.estimated).toEqual([{ fromMs: NOW - 12 * H, toMs: NOW - 2 * H }]);
   });
@@ -424,13 +442,19 @@ describe('timeline chart model', () => {
     const inside = (x: number, width: number) =>
       x - width / 2 - 4 >= phone.pad.left && x + width / 2 + 4 <= phone.width - phone.pad.right;
     // 190 px of label for a marker 10 px from the plot's right edge, halo and all.
-    const right = labelAt(phone, 296, 120, 190);
+    const right = labelAt(phone, 296, 120, 190, 1);
     expect(inside(right.x, 190)).toBe(true);
     expect(right.y).toBeLessThan(120);
-    expect(inside(labelAt(phone, 50, 120, 190).x, 190)).toBe(true);
+    expect(inside(labelAt(phone, 50, 120, 190, 1).x, 190)).toBe(true);
     // With room on both sides it stays centred on the marker.
-    expect(labelAt(phone, 180, 120, 100).x).toBe(180);
-    expect(labelAt(phone, 180, 24, 100).y).toBeGreaterThan(24);
+    expect(labelAt(phone, 180, 120, 100, 1).x).toBe(180);
+    expect(labelAt(phone, 180, 24, 100, 1).y).toBeGreaterThan(24);
+    // Two lines stand wholly above the marker and inside the plot, or below it near the top.
+    const two = labelAt(phone, 180, 120, 100, 2);
+    expect(two.y + LABEL_LINE).toBeLessThan(120 - 4);
+    expect(two.y - 8).toBeGreaterThanOrEqual(phone.pad.top);
+    expect(labelAt(phone, 180, 40, 100, 1).y).toBeLessThan(40);
+    expect(labelAt(phone, 180, 40, 100, 2).y).toBeGreaterThan(40 + 4);
   });
 });
 
@@ -447,6 +471,11 @@ const props: QuotaForecastViewProps = {
 const render = (over: Partial<QuotaForecastViewProps> = {}) =>
   renderToStaticMarkup(createElement(QuotaForecastView, { ...props, ...over }));
 const text = (markup: string) => markup.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'");
+/** The pace panel under the headline, and the chart's mark where no account can serve. */
+const paceText = (markup: string) =>
+  text(markup.slice(markup.indexOf('class="pace"')).split('</dl>')[0]);
+const markText = (markup: string) =>
+  text(markup.slice(markup.indexOf('class="empty"')).split('</g>')[0]);
 
 describe('Forecast view', () => {
   test('says what is left, the pace, when it runs out and when it serves again', () => {
@@ -459,11 +488,14 @@ describe('Forecast view', () => {
     expect(words).toContain('of 200%');
     expect(words).toContain("At the last 24 h's pace");
     expect(words).toContain('10% an hour');
-    expect(words).toContain(`Runs out ${formatDayTime(NOW + 132 * H, 'en')}`);
-    expect(words).toContain(`Serves again ${formatDayTime(NOW + 144 * H, 'en')}`);
-    const empty = NOW + 132 * H;
-    expect(words).toContain(
+    expect(paceText(markup)).toContain(`Runs out ${formatDayTime(NOW + 132 * H, 'en')}`);
+    expect(paceText(markup)).toContain(`Serves again ${formatDayTime(NOW + 144 * H, 'en')}`);
+    const [empty, back] = [NOW + 132 * H, NOW + 144 * H];
+    expect(markText(markup)).toContain(
       `No account can serve ${formatDay(empty, 'en')} ${formatTime(empty, 'en')}`
+    );
+    expect(markText(markup)).toContain(
+      `Serves again ${formatDay(back, 'en')} ${formatTime(back, 'en')}`
     );
     // The view counts what is left; nothing on it reads as used.
     expect(words).not.toMatch(/\d% used|Weekly used/);
@@ -508,17 +540,31 @@ describe('Forecast view', () => {
     const markup = render({
       state: { status: 'ready', timeline: stall, failure: null, latest: stall },
     });
-    const words = text(markup);
-    expect(words).toContain(`Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`);
-    expect(words).not.toContain('Runs out');
-    expect(words).not.toContain('Serves again');
-    const stop = NOW + 2 * H;
-    expect(words).toContain(
+    const pace = paceText(markup);
+    expect(pace).toContain(`Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`);
+    expect(pace).not.toContain('Runs out');
+    expect(pace).not.toContain('Serves again');
+    // The mark tells the stall and its end, as the plugin gives them.
+    const [stop, back] = [NOW + 2 * H, NOW + 2.5 * H];
+    expect(markText(markup)).toContain(
       `No account can serve ${formatDay(stop, 'en')} ${formatTime(stop, 'en')}`
+    );
+    expect(markText(markup)).toContain(
+      `Serves again ${formatDay(back, 'en')} ${formatTime(back, 'en')}`
     );
     // On the dashed line at 110% of a 200% axis, not at 0%: 20 px of top padding, 188 px of plot.
     const cy = Number(markup.match(/class="empty"><circle cx="[^"]+" cy="([^"]+)"/)?.[1]);
     expect(cy).toBeCloseTo(20 + (1 - 1.1 / 2) * 188, 5);
+  });
+
+  test('a week that refills beside a used-up 5-hour window serves again only when both have', () => {
+    const markup = render({
+      state: { status: 'ready', timeline: besideFive, failure: null, latest: besideFive },
+    });
+    const pace = paceText(markup);
+    expect(pace).toContain(`Runs out ${formatDayTime(NOW, 'en')}`);
+    expect(pace).toContain(`Serves again ${formatDayTime(NOW + 4 * H, 'en')}`);
+    expect(pace).not.toContain(formatDayTime(NOW + 2 * H, 'en'));
   });
 
   test('a pace that lasts says so, and how little it used', () => {

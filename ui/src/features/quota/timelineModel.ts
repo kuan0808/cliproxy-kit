@@ -52,13 +52,6 @@ export function lastingOf(timeline: QuotaPilotTimeline | null): Record<string, L
   return out;
 }
 
-/** After the week runs out, the first time the pace's pooled left is above nothing again. */
-export function servesAgainOf(pace: QuotaPilotTimelinePace): number | null {
-  const out = pace.weekEmptyAtMs;
-  if (out === null) return null;
-  return pace.points.find(([t, left]) => t > out && left > 0)?.[0] ?? null;
-}
-
 /** A point the chart's card can speak for: one the pool was at, or one the forecast reaches. */
 export interface Stop {
   t: number;
@@ -304,17 +297,28 @@ export function stepPath(f: Frame, points: number[][], from: number, to: number)
   return `${d}H${r(xOf(f, to))}`;
 }
 
+/** The space from one line of a marker's label to the next. */
+export const LABEL_LINE = 13;
+
 /**
- * Where a label `width` pixels wide goes for a marker at (x, y): centred above it, below it where
- * the plot's top is too near, and moved in to stay inside the plot with its halo.
+ * Where a label of `lines` lines, `width` pixels wide, goes for a marker at (x, y): its first
+ * baseline centred above the marker, below it where the plot's top is too near, and moved in to
+ * stay inside the plot with its halo.
  */
-export function labelAt(f: Frame, x: number, y: number, width: number): { x: number; y: number } {
+export function labelAt(
+  f: Frame,
+  x: number,
+  y: number,
+  width: number,
+  lines: number
+): { x: number; y: number } {
   const half = width / 2 + 4;
   const lo = f.pad.left + half;
   const hi = f.width - f.pad.right - half;
+  const above = y - 9 - LABEL_LINE * (lines - 1);
   return {
     x: lo > hi ? (f.pad.left + f.width - f.pad.right) / 2 : Math.min(hi, Math.max(lo, x)),
-    y: y - f.pad.top < 18 ? y + 16 : y - 9,
+    y: above - 9 < f.pad.top ? y + 16 : above,
   };
 }
 

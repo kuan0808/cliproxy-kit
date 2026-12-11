@@ -30,6 +30,7 @@ import { QUOTA_TAB_ORDER, type QuotaTabId } from '../constants';
 import { useQuotaPilotTimeline, type QuotaPilotTimelineResult } from '../hooks/useQuotaPilotUsage';
 import {
   DEFAULT_PACE,
+  LABEL_LINE,
   PACES,
   accountsAt,
   areaPath,
@@ -44,7 +45,6 @@ import {
   paceOf,
   percentTicks,
   refillsAt,
-  servesAgainOf,
   sourceOf,
   spansOf,
   stepAt,
@@ -225,7 +225,6 @@ function ProviderForecast({
   const view = provider.views.find((v) => v.kind === kind) ?? provider.views[0];
   const model = view.kind === '7d' ? '' : modelOf(view.kind);
   const run = paceOf(view, pace);
-  const servesAgain = run ? servesAgainOf(run) : null;
   const held = view.accounts.filter((a) => a.counted && !a.removed).length;
   const marks = marksIn(view, timeline.fromMs, now);
   const resets = marks.filter((m) => m.mark === 'reset').length;
@@ -292,9 +291,11 @@ function ProviderForecast({
                 ? t('quota_forecast.runs_out', { when: formatDayTime(run.weekEmptyAtMs, locale) })
                 : t('quota_forecast.lasts', { when: formatDayTime(timeline.untilMs, locale) })}
             </dd>
-            {servesAgain && (
+            {run.weekEmptyAtMs && run.weekBackAtMs && (
               <dd>
-                {t('quota_forecast.serves_again', { when: formatDayTime(servesAgain, locale) })}
+                {t('quota_forecast.serves_again', {
+                  when: formatDayTime(run.weekBackAtMs, locale),
+                })}
               </dd>
             )}
           </dl>
@@ -448,20 +449,27 @@ function ForecastChart({
   const capacityLine = view.pooled.map((p) => [p[0], p[2]]);
   const stop: Stop | undefined = stops[shown];
   const nowX = xOf(f, now);
-  // When no account can serve: marked on the forecast line, its label kept inside the plot.
+  // When no account can serve and when one can again: marked on the forecast line, its label
+  // kept inside the plot.
   const empty = run?.emptyAtMs ?? null;
-  const emptyText =
+  const back = run?.backAtMs ?? null;
+  const dayTime = (ms: number) => `${formatDay(ms, locale)} ${formatTime(ms, locale)}`;
+  const emptyLines =
     empty === null
-      ? ''
-      : `${t('quota_forecast.empty_mark')} ${formatDay(empty, locale)} ${formatTime(empty, locale)}`;
+      ? []
+      : [
+          `${t('quota_forecast.empty_mark')} ${dayTime(empty)}`,
+          ...(back === null ? [] : [t('quota_forecast.serves_again', { when: dayTime(back) })]),
+        ];
+  const emptyText = emptyLines.join('\n');
   const emptyRef = useRef<SVGTextElement>(null);
   const [emptyWidth, setEmptyWidth] = useState(0);
   useLayoutEffect(() => {
-    setEmptyWidth(emptyRef.current?.getComputedTextLength() ?? 0);
+    setEmptyWidth(emptyRef.current?.getBBox().width ?? 0);
   }, [emptyText]);
   const emptyX = empty === null ? 0 : xOf(f, empty);
   const emptyY = run && empty !== null ? yOf(f, stepAt(run.points, empty) ?? 0) : 0;
-  const emptyLabel = labelAt(f, emptyX, emptyY, emptyWidth);
+  const emptyLabel = labelAt(f, emptyX, emptyY, emptyWidth, emptyLines.length);
 
   const card = stop ? cardOf(stop) : null;
   function cardOf(s: Stop) {
@@ -611,7 +619,11 @@ function ForecastChart({
             <g className={styles.empty}>
               <circle cx={emptyX} cy={emptyY} r={4} />
               <text ref={emptyRef} x={emptyLabel.x} y={emptyLabel.y} textAnchor="middle">
-                {emptyText}
+                {emptyLines.map((line, i) => (
+                  <tspan key={line} x={emptyLabel.x} dy={i ? LABEL_LINE : 0}>
+                    {line}
+                  </tspan>
+                ))}
               </text>
             </g>
           )}

@@ -470,6 +470,8 @@ export interface QuotaPilotTimelinePace {
    * it lasts.
    */
   weekEmptyAtMs: number | null;
+  /** When an account can serve again after the week runs out, within the forecast; else null. */
+  weekBackAtMs: number | null;
   /** [time, pooled left, then each forecast account's left], straight lines between. */
   points: number[][];
 }

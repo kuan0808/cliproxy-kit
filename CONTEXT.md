@@ -152,7 +152,8 @@ window can leave no account able to serve before that; the Forecast view marks t
 _Avoid_: depleted, empty (in prose)
 
 **Serves again**:
-When the pool has quota left again after its week runs out.
+When an account can serve again after the pool stops serving or its week runs out: a refill that
+leaves every account short of another window does not count.
 _Avoid_: back (the end of a route), recovers
 
 **Used up**:

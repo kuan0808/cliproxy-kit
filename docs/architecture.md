@@ -466,8 +466,9 @@ asks no provider.
   week after, a 5-hour window five hours after its first use. `empty_at` is when no account can
   serve, and `back_at` when one can again: a 5-hour window refilling while every week is used up
   does not count. `week_empty_at` is when the week runs out, the pooled figure (for a model's view
-  the lesser figure it shows) first reaching nothing; a used-up 5-hour window can bring `empty_at`
-  well before it, or without it. It is the pace continued, not a guess at the work ahead.
+  the lesser figure it shows) first reaching nothing, and `week_back_at` when an account can serve
+  again after that; a used-up 5-hour window can bring `empty_at` well before it, or without it.
+  It is the pace continued, not a guess at the work ahead.
 - **Lines are thinned** to 360 equal stretches, each keeping its first, lowest, highest and last
   point, so every rise and reset a chart can show stays; figures keep four places.
 
@@ -478,8 +479,8 @@ next), `unread` (`{from, to, read, of}`: how many of the counted accounts were r
 `accounts`, `forecast` (the ids each forecast point lists) and `paces`. An account has `id`,
 `label`, `plan`, `counted` (false without a reading of the window), `removed` and `until` (its last
 line), `left`, `reset_at`, `points` (`[t, left]`) and `marks` (`{t, mark, before, after}`). A pace
-has `pace`, `burn` (per hour), `empty_at`, `back_at`, `week_empty_at` and `points` (`[t, left, then
-each forecast account's left]`). Times are unix milliseconds.
+has `pace`, `burn` (per hour), `empty_at`, `back_at`, `week_empty_at`, `week_back_at` and `points`
+(`[t, left, then each forecast account's left]`). Times are unix milliseconds.
 
 ### The pool
 
@@ -612,14 +613,31 @@ follows the panel's theme, language and width.
 Its Forecast view draws `timeline` each minute, a card per provider and a chip per view: the pooled
 line solid where every account was read, faded and dashed where some were not, dotted where it is
 estimated, then the chosen pace's forecast dashed, with a mark on it where no account can serve
-(`empty_at`). Its headline says when the week runs out (`week_empty_at`) and, after that, when it
-serves again: the first forecast point with quota left. Each account has a thin line of its own; a
-search keeps only the accounts it matches, in the list and as stronger lines. The chart is one
-keyboard stop (a slider): the arrow keys step a reading, Page Up and Page Down a day, Home and End
-the ends; a point picked stays on its time as the chart refreshes. The pace opens on 24 hours and
-the range on 7 days, for each opening of the page. The Ledger reads the same document for a line
-under each provider, when its week runs out at the 24-hour pace (`week_empty_at`) or that it lasts
-the week, which opens the Forecast view.
+(`empty_at`), labelled with when one can again (`back_at`). Its headline says when the week runs
+out (`week_empty_at`) and when it serves again after that (`week_back_at`). Each account has a thin
+line of its own; a search keeps only the accounts it matches, in the list and as stronger lines.
+The chart is one keyboard stop (a slider): the arrow keys step a reading, Page Up and Page Down a
+day, Home and End the ends; a point picked stays on its time as the chart refreshes. The pace opens
+on 24 hours and the range on 7 days, for each opening of the page. The Ledger reads the same
+document for a line under each provider, when its week runs out at the 24-hour pace
+(`week_empty_at`) or that it lasts the week, which opens the Forecast view.
+
+### Stand-in screenshots
+
+The README's Forecast pictures come from fictional stand-in data, never a real log. To shoot them
+again, from the repository's root:
+
+1. `bun run build` in `ui/`, which writes `plugin/page/index.html`.
+2. `STANDIN_OUT=$(mktemp -d) go test -run TestStandIn .` in `plugin/` (skipped without
+   `STANDIN_OUT`): the plugin's own code reads an invented log, every time in it set from now, and
+   writes the timeline at each range and a snapshot there. Grep that folder for any identity that is
+   not `@example.com` before going on.
+3. `STANDIN_OUT=<that folder> bun scripts/dev/serve-standin.ts` serves the page and that data.
+4. Open it in a browser at 1100x1096 CSS px, device scale 2 and a dark colour scheme, with
+   `localStorage` `quota-pilot.uiState` set to `{"view":"forecast","tab":"claude"}` and
+   `cli-proxy-language` to `{"state":{"language":"en"}}` (or `zh-TW`), and any key in
+   `sessionStorage` `quota-pilot.managementKey`; reload, and shoot the viewport into
+   `docs/images/forecast.png` (or `docs/images/zh-TW/forecast.png`).
 
 ## quota-band
 

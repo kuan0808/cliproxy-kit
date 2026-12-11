@@ -366,9 +366,9 @@ ticked, else it asks for the management key once per tab.
 - **Forecast:** each provider's weekly quota left over the last 7, 14 or 38 days, then a week ahead
   at the pace you pick (the last 1, 3, 6 or 24 hours, or 7 days; it opens on 24 hours): how fast it
   goes, when the week runs out and when it serves again. The chart marks when no account can serve,
-  which a used-up 5-hour window can bring before the week runs out. Each account has a line of its
-  own, Fable's own week has a chip, and the line fades where no reading came. Pick a point, or step
-  with the arrow keys, to see the accounts, resets and source behind it.
+  which a used-up 5-hour window can bring before the week runs out, and when one can again. Each
+  account has a line of its own, Fable's own week has a chip, and the line fades where no reading
+  came. Pick a point, or step with the arrow keys, to see the accounts, resets and source behind it.
 - **Refresh:** reads every account's quota now, and names any it could not read and why.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
   each with its time and model; a session whose every request failed still gets a row, `no
