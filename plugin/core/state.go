@@ -106,8 +106,8 @@ type Cred struct {
 	creditsAt   time.Time
 	readFailure string
 	readStatus  int // the HTTP status of that failure, 0 for none
-	// resetInPlace is set when a window started over in place back to nothing used, until the proxy
-	// is asked to clear its own cooldown on the account (TakeCooldownClears).
+	// resetInPlace is set when a window started over in place before its reset, leaving quota, until
+	// the proxy is asked to clear its own cooldown on the account (TakeCooldownClears).
 	resetInPlace bool
 }
 

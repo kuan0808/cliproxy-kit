@@ -199,7 +199,7 @@ func (c *Cred) apply(w Window, v verdict) {
 	case begins, restart:
 		if v == restart {
 			c.startedOver = w.ObservedAt
-			if w.Remaining >= 1-resetDrop {
+			if c.inPlace(w) {
 				c.resetInPlace = true // a reset in place: the proxy's cooldown is to be cleared
 			}
 		}
@@ -227,12 +227,20 @@ func (c *Cred) settle(kind string, now time.Time) {
 	}
 }
 
-// waiting is the fall of a window kind that waits for the readings after it, if one does.
+// waiting is the fall in place of a window kind that waits for the readings after it, if one does.
 func (c *Cred) waiting(kind string) (Window, bool) {
-	if k := c.tracks[kind]; k != nil && k.fall != nil {
+	if k := c.tracks[kind]; k != nil && k.fall != nil && c.inPlace(k.fall.tag) {
 		return k.fall.tag, true
 	}
 	return Window{}, false
+}
+
+// inPlace tells whether a reading was read before the reset of the window in force of its kind: a
+// fall then starts that window over in place, where a fall read at or after it, naming no reset, is
+// the window ending.
+func (c *Cred) inPlace(w Window) bool {
+	old, ok := c.Windows[w.Kind]
+	return ok && w.ObservedAt.Before(old.ResetAt)
 }
 
 // planChanged lets a fall of any size start the account's windows over for a while.

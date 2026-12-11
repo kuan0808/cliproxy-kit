@@ -404,7 +404,7 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
 
 - **A window that starts over** before its reset, as after a plan change, counts from then; the use
   before stays in the 7- and 30-day views.
-- **A reset before its time,** such as one you asked the provider for, counts once a reading a
+- **A reset before its time,** such as one you asked the provider for or a plan change, counts once a reading a
   minute later agrees (**Refresh** on the page, or a request through that account), and otherwise
   after 5 minutes; until then the page and the band say when it counts. quota-pilot then clears the proxy's own cooldown on that account, which the refusals before the
   reset set, so the proxy takes it again at once. It is the one change quota-pilot makes to the

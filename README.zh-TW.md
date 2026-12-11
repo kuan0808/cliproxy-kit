@@ -322,7 +322,7 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 ### 值得知道
 
 - **額度提前重新計算時**（例如變更方案），從那一刻重新計算；之前的用量仍在近 7、30 天的檢視裡。
-- **額度提前重置時**（例如你請供應商重置），一分鐘後的讀數吻合就計入（在頁面按**重新整理**，或經由那個帳號送出請求），否則五分鐘後計入；在那之前，頁面和額度列會顯示何時計入（額度列寫 `counted in 3 min`）。確認後，quota-pilot 會解除 proxy 因重置前的拒絕而對那個帳號設下的冷卻，proxy 就會立刻再用它。這是 quota-pilot 唯一會改動 proxy 狀態的地方。
+- **額度提前重置時**（例如你請供應商重置，或換了方案），一分鐘後的讀數吻合就計入（在頁面按**重新整理**，或經由那個帳號送出請求），否則五分鐘後計入；在那之前，頁面和額度列會顯示何時計入（額度列寫 `counted in 3 min`）。確認後，quota-pilot 會解除 proxy 因重置前的拒絕而對那個帳號設下的冷卻，proxy 就會立刻再用它。這是 quota-pilot 唯一會改動 proxy 狀態的地方。
 - **Fast 模式：** Codex 的 Fast（`service_tier = "fast"`）以 2.5 倍速度消耗方案額度，也照這個比例計算。Claude Code 的 `/fast` 計入用量點數，不計入方案額度，所以不算進帳號的額度；經過 proxy 時，要設定 `CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK=1`，Claude Code 才會提供 `/fast`。
 - **多個 Codex 帳號**會像 Claude 帳號一樣分配 session；改用另一個供應商只適用於 Claude Code 的 session。
 

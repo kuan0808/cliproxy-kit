@@ -1264,8 +1264,8 @@ func TestASecondReadingAMinuteOnConfirmsAResetInPlace(t *testing.T) {
 }
 
 // A reset in place, once taken, asks once for the proxy's own cooldown on the account to be
-// cleared, whether a confirming reading or the wait took it; a fall to a figure still well used
-// asks nothing.
+// cleared, whether a confirming reading or the wait took it, and whatever its first reading has
+// used, as after a plan change.
 func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory([]CredInfo{
@@ -1278,19 +1278,19 @@ func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
 		s.MergePoll(id, "claude", []Window{{Kind: KindWeekly, Remaining: weekly, ResetAt: reset, ObservedAt: c.t, Source: "poll"}}, true)
 	}
 	poll("claude-a", 0)
-	poll("claude-b", 0.2)
+	poll("claude-b", 0)
 	poll("claude-c", 0)
 	c.add(10 * time.Minute)
 	poll("claude-a", 1)   // reset in place
-	poll("claude-b", 0.5) // a fall, yet half used
+	poll("claude-b", 0.8) // a plan change: the week starts over with 20% already used
 	poll("claude-c", 1)   // reset in place, never read again
 	if got := s.TakeCooldownClears(); len(got) != 0 {
 		t.Fatalf("clears asked for before a fall was taken: %+v", got)
 	}
 	c.add(time.Minute)
 	poll("claude-a", 1)
-	poll("claude-b", 0.5)
-	if got, want := s.TakeCooldownClears(), []string{"1"}; !slices.Equal(got, want) {
+	poll("claude-b", 0.8)
+	if got, want := s.TakeCooldownClears(), []string{"1", "2"}; !slices.Equal(got, want) {
 		t.Fatalf("clears after the confirming reading = %+v, want %+v", got, want)
 	}
 	c.add(5 * time.Minute)
@@ -1299,6 +1299,52 @@ func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
 	}
 	if got := s.TakeCooldownClears(); len(got) != 0 {
 		t.Fatalf("a clear asked for twice: %+v", got)
+	}
+}
+
+// A window that ends at its reset time and is next read less used, naming no reset, simply ended:
+// the cooldown the proxy holds on the account (here for a week still used up) stays, and the
+// snapshot shows no reset being confirmed.
+func TestAWindowThatEndsAtItsResetAsksNoClear(t *testing.T) {
+	s, c := newTestState()
+	s.UpdateInventory([]CredInfo{
+		{ID: "claude-a", Index: "1", Provider: "claude", Email: "a@example.com"},
+		{ID: "claude-b", Index: "2", Provider: "claude", Email: "b@example.com"},
+	})
+	ends, week := c.t.Add(time.Hour), c.t.Add(3*24*time.Hour)
+	poll := func(id string, five, weekly Window) {
+		five.Kind, five.ObservedAt, five.Source = KindFiveHour, c.t, "poll"
+		weekly.Kind, weekly.ObservedAt, weekly.Source = KindWeekly, c.t, "poll"
+		s.MergePoll(id, "claude", []Window{five, weekly}, true)
+	}
+	poll("claude-a", Window{Remaining: 0.4, ResetAt: ends}, Window{Remaining: 0, ResetAt: week})
+	poll("claude-b", Window{Remaining: 0.9, ResetAt: week}, Window{Remaining: 0.4, ResetAt: ends})
+	confirming := func() []string {
+		var out []string
+		for _, v := range s.Build().Providers["claude"].Credentials {
+			for _, w := range v.Windows {
+				if w.Confirming != nil {
+					out = append(out, v.ID+" "+w.Kind)
+				}
+			}
+		}
+		return out
+	}
+	c.add(70 * time.Minute)
+	for _, wait := range []time.Duration{0, time.Minute} { // the second reading agrees a minute on
+		c.add(wait)
+		poll("claude-a", Window{Remaining: 1}, Window{Remaining: 0, ResetAt: week})   // the 5-hour window ended
+		poll("claude-b", Window{Remaining: 0.9, ResetAt: week}, Window{Remaining: 1}) // and this week
+		if got := confirming(); len(got) != 0 {
+			t.Fatalf("a window that ended shown as a reset being confirmed: %v", got)
+		}
+	}
+	if !s.StartedOver("claude-a").Equal(c.t.Add(-time.Minute)) {
+		t.Fatalf("the fall was not taken: started over %v", s.StartedOver("claude-a"))
+	}
+	c.add(6 * time.Minute)
+	if got := s.TakeCooldownClears(); len(got) != 0 {
+		t.Fatalf("clears asked for after windows that ended at their reset: %v", got)
 	}
 }
 

@@ -314,7 +314,8 @@ The live state and the report follow one set of window rules (`core/window.go`):
 
 While a fall waits, the figure before it stands, and the snapshot says so on its window
 (`confirming`: what the newer reading leaves, and `by`, when the fall counts at the latest); the
-page and the band say when it counts. No read is made to confirm it: a reading a minute or more
+page and the band say when it counts. A fall read at or after the window's reset time, naming no
+reset, is the window ending, and has no `confirming`. No read is made to confirm it: a reading a minute or more
 after the fall (the page's Refresh, a request's response headers, or a poll while the proxy sees
 traffic) confirms it at once, and with none it counts after 5 minutes.
 
@@ -324,11 +325,13 @@ The proxy turns a refusal's `retry-after` and quota headers into a cooldown of i
 account, which a later success does not end and a restart keeps. A reset in place, which the proxy
 cannot see, does not end it either: after a manual reset the proxy went on refusing every request
 for a model on every account for days, while quota-pilot read them as having quota. So when a
-window starts over in place to at most 5 points used, quota-pilot asks the host to clear that
-account's cooldown (`host.routing.reset_cooldown` with its auth index, the reset the management
-panel's cooldown reset performs), once, whether a confirming reading or the wait settled the fall.
-A clear that fails is the plugin's last error until a clear of that account works. A window that
-starts over at its reset time needs no clear: the cooldown the refusals set ends then.
+window starts over in place, read before its reset time, whatever it reads then (a plan change can
+leave part of the window used), quota-pilot asks the host to clear that account's cooldown
+(`host.routing.reset_cooldown` with its auth index, the reset the management panel's cooldown reset
+performs), once, whether a confirming reading or the wait settled the fall. A clear that fails is
+the plugin's last error until a clear of that account works. A window that starts over at its reset
+time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
+the refusals set ends then, or holds for another window that has not reset.
 
 ### Where quota went
 
