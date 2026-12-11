@@ -22,8 +22,8 @@ const (
 )
 
 // Point is a reading the series keeps: the part of the window used from T on, its reset, and why
-// it is kept. From is the reading of its window before a rise, which the rise is spread from (the
-// point before when earlier or not known).
+// it is kept. From is where its rise is spread from: the reading of its window before it, or for a
+// window's first reading the window's start (the point before when earlier or not known).
 type Point struct {
 	T     int64
 	Used  float64
@@ -138,7 +138,13 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 		switch {
 		case r.v == begins:
 			cur, curReset = r.u, r.reset
-			out.Points = append(out.Points, Point{T: r.t, Used: cur, Reset: curReset, Mark: MarkBegin})
+			// Its use is spread from where the window began when the reading names it, as a 5-hour
+			// window begun at its first use after a quiet night does; else from the point before.
+			from := int64(0)
+			if start := r.reset - period; r.reset > 0 && start < r.t {
+				from = start
+			}
+			out.Points = append(out.Points, Point{T: r.t, Used: cur, Reset: curReset, Mark: MarkBegin, From: from})
 		case r.v == restart && startsOverInPlace(time.UnixMilli(r.t), time.UnixMilli(curReset)):
 			cur = r.u
 			mark := MarkLimit
@@ -281,7 +287,6 @@ func Burn(s Series, now, h int64) float64 {
 // Member is one account of a pooled series: its series and until when it counts (now while the
 // proxy holds it, else its last reading).
 type Member struct {
-	ID     string
 	Series Series
 	Until  int64
 }

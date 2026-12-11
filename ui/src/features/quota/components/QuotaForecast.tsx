@@ -26,7 +26,7 @@ import type {
   QuotaPilotTimelineView,
   ResolvedTheme,
 } from '@/types';
-import { QUOTA_TAB_ORDER, type QuotaTabId } from '../constants';
+import { providerRank, type QuotaTabId } from '../constants';
 import { useQuotaPilotTimeline, type QuotaPilotTimelineResult } from '../hooks/useQuotaPilotUsage';
 import {
   DEFAULT_PACE,
@@ -71,11 +71,6 @@ import { BarCard } from './QuotaUsageBars';
 import styles from './QuotaForecast.module.scss';
 
 const RANGES: QuotaPilotTimelineRange[] = ['7d', '14d', '38d'];
-
-const rank = (provider: string) => {
-  const index = QUOTA_TAB_ORDER.indexOf(provider);
-  return index === -1 ? QUOTA_TAB_ORDER.length : index;
-};
 
 export interface QuotaForecastProps {
   tab: QuotaTabId;
@@ -124,7 +119,10 @@ export function QuotaForecastView({
   const now = timeline?.toMs ?? 0;
   const providers = (timeline?.providers ?? [])
     .filter((p) => p.views.length > 0 && (tab === 'all' || p.provider === tab))
-    .sort((a, b) => rank(a.provider) - rank(b.provider) || a.provider.localeCompare(b.provider));
+    .sort(
+      (a, b) =>
+        providerRank(a.provider) - providerRank(b.provider) || a.provider.localeCompare(b.provider)
+    );
 
   return (
     <section className={styles.forecast} aria-label={t('quota_forecast.title')}>

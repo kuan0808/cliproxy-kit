@@ -129,6 +129,30 @@ func TestBurnSpreadsARiseFromTheReadingBeforeIt(t *testing.T) {
 	}
 }
 
+// A 5-hour window begins at its first use: its first reading's use is spread from that start, not
+// from the window before's reset. 10% and 60% read on day 1 (09:00, 13:00, reset 14:00); nothing
+// overnight; on day 2 a request at 09:00:30 reads 4% of a window begun at 09:00, then 9% at 09:20.
+// At 09:30 all 9 points were used within the last half hour.
+func TestBurnSpreadsAWindowsFirstReadingFromItsStart(t *testing.T) {
+	t0 := int64(1_800_000_000_000) // day 1, 09:00
+	min := int64(60 * 1000)
+	five := func(t int64, used float64, reset int64) LogEntry {
+		return LogEntry{T: t, Account: "a", Provider: "claude", Poll: true, Used5h: &used, Reset5: reset}
+	}
+	day2 := t0 + 24*hourMs
+	lines := []LogEntry{
+		five(t0, 0.10, t0+5*hourMs), five(t0+4*hourMs, 0.60, t0+5*hourMs),
+		five(day2+min/2, 0.04, day2+5*hourMs), five(day2+20*min, 0.09, day2+5*hourMs),
+	}
+	now := day2 + 30*min
+	s := AccountSeries(lines, "a", KindFiveHour, now)
+	for _, h := range []int64{1, 3, 6} {
+		if got := Burn(s, now, h*hourMs); math.Abs(got-0.09) > 1e-9 {
+			t.Errorf("burn over %dh = %v, want 0.09", h, got)
+		}
+	}
+}
+
 // A stretch with no reading for longer than the proxy can go unwatched is told, to the end too,
 // from just after the reading before it: that reading was read.
 func TestASeriesNamesItsUnreadStretches(t *testing.T) {
@@ -262,7 +286,7 @@ func TestBurnCountsRisesNotFalls(t *testing.T) {
 // An account held to the end of the pool counts at its end too: a reading at that very moment
 // does not drop it.
 func TestThePoolCountsAnAccountHeldToItsEnd(t *testing.T) {
-	a := Member{ID: "a", Until: 10 * hourMs, Series: Series{Points: []Point{{T: 0, Used: 0.5}, {T: 10 * hourMs, Used: 0.6}}}}
+	a := Member{Until: 10 * hourMs, Series: Series{Points: []Point{{T: 0, Used: 0.5}, {T: 10 * hourMs, Used: 0.6}}}}
 	var got []string
 	for _, p := range Pooled([]Member{a}, 0, 10*hourMs) {
 		got = append(got, fmt.Sprintf("%d:%.0f/%d", p.T/hourMs, p.Left*100, p.Capacity))
@@ -275,8 +299,8 @@ func TestThePoolCountsAnAccountHeldToItsEnd(t *testing.T) {
 // The pool adds what each account has left while it counts: from its first reading until it is
 // gone, so the capacity steps as accounts come and go.
 func TestThePoolCountsEachAccountWhileItIsThere(t *testing.T) {
-	a := Member{ID: "a", Until: 6 * hourMs, Series: Series{Points: []Point{{T: 0, Used: 0.5}, {T: 4 * hourMs, Used: 0.6}}}}
-	b := Member{ID: "b", Until: 10 * hourMs, Series: Series{Points: []Point{{T: 2 * hourMs, Used: 0.1}}}}
+	a := Member{Until: 6 * hourMs, Series: Series{Points: []Point{{T: 0, Used: 0.5}, {T: 4 * hourMs, Used: 0.6}}}}
+	b := Member{Until: 10 * hourMs, Series: Series{Points: []Point{{T: 2 * hourMs, Used: 0.1}}}}
 	var got []string
 	for _, p := range Pooled([]Member{a, b}, hourMs, 10*hourMs) {
 		got = append(got, fmt.Sprintf("%d:%.0f/%d", p.T/hourMs, p.Left*100, p.Capacity))
@@ -288,8 +312,8 @@ func TestThePoolCountsEachAccountWhileItIsThere(t *testing.T) {
 
 // Where an account counted but was not read, the pool says how many of them were read.
 func TestThePoolNamesWhereAccountsWentUnread(t *testing.T) {
-	a := Member{ID: "a", Until: 10 * hourMs, Series: Series{Points: []Point{{T: 0}}, Unread: []Stretch{{From: 2 * hourMs, To: 6 * hourMs}}}}
-	b := Member{ID: "b", Until: 10 * hourMs, Series: Series{Points: []Point{{T: 0}}, Unread: []Stretch{{From: 4 * hourMs, To: 8 * hourMs}}}}
+	a := Member{Until: 10 * hourMs, Series: Series{Points: []Point{{T: 0}}, Unread: []Stretch{{From: 2 * hourMs, To: 6 * hourMs}}}}
+	b := Member{Until: 10 * hourMs, Series: Series{Points: []Point{{T: 0}}, Unread: []Stretch{{From: 4 * hourMs, To: 8 * hourMs}}}}
 	got := fmt.Sprint(PooledUnread([]Member{a, b}, 0, 10*hourMs))
 	if want := "[{{7200000 14400000} 1 2} {{14400000 21600000} 0 2} {{21600000 28800000} 1 2}]"; got != want {
 		t.Fatalf("unread %s, want %s", got, want)

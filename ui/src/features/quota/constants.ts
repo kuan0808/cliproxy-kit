@@ -9,6 +9,12 @@ export const QUOTA_TAB_ORDER: readonly string[] = [
   'meta',
 ];
 
+/** Where a provider goes in that order; one not in it goes after them all. */
+export const providerRank = (provider: string) => {
+  const index = QUOTA_TAB_ORDER.indexOf(provider);
+  return index === -1 ? QUOTA_TAB_ORDER.length : index;
+};
+
 export type QuotaTabId = string;
 
 /**

@@ -460,7 +460,8 @@ asks no provider.
   use is spread over that account's requests for the model, weighted as the report weighs them;
   with none, the week begins at that reading. Earlier weeks stay empty.
 - **The burn rate** at a pace (the last 1, 3, 6 or 24 hours, or 7 days) is the use within it, each
-  rise spread evenly since the reading before; a fall is not use.
+  rise spread evenly since the reading before, and a window's first reading since the window began
+  when the reading names it (a 5-hour window begins at its first use); a fall is not use.
 - **The forecast** continues each pace for a week. Accounts are used in the order a pick takes them,
   the soonest reset first among those that can serve (something left of every window a request
   draws on: the week, the 5-hour window and the model's week); a week refills at its reset and each

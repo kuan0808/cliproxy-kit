@@ -6,7 +6,7 @@
  */
 
 import type { QuotaPilotFallback, QuotaPilotHealth, QuotaPilotSnapshot } from '@/types';
-import { QUOTA_TAB_ORDER, type QuotaTabId } from './constants';
+import { providerRank, type QuotaTabId } from './constants';
 
 /** The window the pooled sum and the next-reset column are computed from. */
 export const LEDGER_WEEKLY_KIND = '7d';
@@ -116,11 +116,6 @@ const kindRank = (kind: string) => (kind === '5h' ? 0 : kind === LEDGER_WEEKLY_K
 export function compareKinds(a: string, b: string): number {
   return kindRank(a) - kindRank(b) || (a < b ? -1 : a > b ? 1 : 0);
 }
-
-const providerRank = (provider: string) => {
-  const index = QUOTA_TAB_ORDER.indexOf(provider as (typeof QUOTA_TAB_ORDER)[number]);
-  return index === -1 ? QUOTA_TAB_ORDER.length : index;
-};
 
 const compareProviders = (a: string, b: string) =>
   providerRank(a) - providerRank(b) || (a < b ? -1 : a > b ? 1 : 0);

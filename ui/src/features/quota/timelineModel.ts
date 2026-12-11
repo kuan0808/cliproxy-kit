@@ -331,10 +331,8 @@ export function areaPath(f: Frame, points: number[][], from: number, to: number)
 }
 
 /** Points joined by straight lines. */
-export function linePath(f: Frame, points: number[][], column = 1): string {
-  return points
-    .map((p, i) => `${i ? 'L' : 'M'}${r(xOf(f, p[0]))} ${r(yOf(f, p[column] ?? 0))}`)
-    .join('');
+export function linePath(f: Frame, points: number[][]): string {
+  return points.map((p, i) => `${i ? 'L' : 'M'}${r(xOf(f, p[0]))} ${r(yOf(f, p[1]))}`).join('');
 }
 
 /** The top of the percent axis and its ticks: whole accounts, at most five ticks. */

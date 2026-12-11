@@ -14,7 +14,7 @@ import { submitKey, useKeyRefused, useManagementKey } from '@/services/api';
 import { QuotaForecast } from '@/features/quota/components/QuotaForecast';
 import { QuotaLedger } from '@/features/quota/components/QuotaLedger';
 import { QuotaUsage } from '@/features/quota/components/QuotaUsage';
-import { QUOTA_TAB_ORDER, QUOTA_VIEWS, type QuotaView } from '@/features/quota/constants';
+import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/constants';
 import { useQuotaPilotSnapshot } from '@/features/quota/hooks/useQuotaPilotSnapshot';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
 import { refreshUsage } from '@/features/quota/usageRefresh';
@@ -32,11 +32,6 @@ export function App() {
     </main>
   );
 }
-
-const tabRank = (provider: string) => {
-  const index = QUOTA_TAB_ORDER.indexOf(provider);
-  return index === -1 ? QUOTA_TAB_ORDER.length : index;
-};
 
 function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const { t } = useTranslation();
@@ -59,7 +54,9 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     return {
       types: [
         'all',
-        ...providers.map(([name]) => name).sort((a, b) => tabRank(a) - tabRank(b) || a.localeCompare(b)),
+        ...providers
+          .map(([name]) => name)
+          .sort((a, b) => providerRank(a) - providerRank(b) || a.localeCompare(b)),
       ],
       counts: tabCounts,
       accounts: credentials.length,

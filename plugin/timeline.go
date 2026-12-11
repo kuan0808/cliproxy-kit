@@ -252,7 +252,7 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 		}
 		in = append(in, m)
 		if s := shown[m.id]; len(s.Points) > 0 {
-			pool = append(pool, core.Member{ID: m.id, Series: s, Until: m.until})
+			pool = append(pool, core.Member{Series: s, Until: m.until})
 		}
 	}
 	members = in
