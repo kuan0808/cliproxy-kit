@@ -129,13 +129,14 @@ func TestBurnSpreadsARiseFromTheReadingBeforeIt(t *testing.T) {
 	}
 }
 
-// A stretch with no reading for longer than the proxy can go unwatched is told, to the end too.
+// A stretch with no reading for longer than the proxy can go unwatched is told, to the end too,
+// from just after the reading before it: that reading was read.
 func TestASeriesNamesItsUnreadStretches(t *testing.T) {
 	t0 := int64(1_800_000_000_000)
 	reset := t0 + 100*hourMs
 	lines := []LogEntry{weekly(t0, 0.1, reset), weekly(t0+10*60*1000, 0.1, reset), weekly(t0+3*hourMs, 0.2, reset)}
 	got := AccountSeries(lines, "a", KindWeekly, t0+5*hourMs).Unread
-	want := []Stretch{{From: t0 + 10*60*1000, To: t0 + 3*hourMs}, {From: t0 + 3*hourMs, To: t0 + 5*hourMs}}
+	want := []Stretch{{From: t0 + 10*60*1000 + 1, To: t0 + 3*hourMs}, {From: t0 + 3*hourMs + 1, To: t0 + 5*hourMs}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("unread %v, want %v", got, want)
 	}

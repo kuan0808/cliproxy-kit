@@ -334,6 +334,11 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 			}
 		}
 		p.Burn = fine(p.Burn / float64(pace.hours))
+		// With no account to forecast there is nothing to continue: no line ahead and no outage.
+		if len(forecast) == 0 {
+			v.Paces = append(v.Paces, p)
+			continue
+		}
 		var points []core.FuturePoint
 		points, p.Outage = core.Forecast(forecast, rate, rankKind, show, now, doc.Until)
 		for _, fp := range points {

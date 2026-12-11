@@ -42,7 +42,8 @@ type Stretch struct {
 type Series struct {
 	Points []Point
 	// Unread are the stretches longer than unwatched with no reading of the kind: the line there is
-	// the last reading kept, not a known one.
+	// the last reading kept, not a known one. Each begins just after the reading before it, which was
+	// read, and ends at the next reading or the end.
 	Unread []Stretch
 	// Estimated is where the points are spread over requests rather than read (see Estimate).
 	Estimated *Stretch
@@ -101,7 +102,7 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 			continue
 		}
 		if last > 0 && e.T-last > unwatched {
-			out.Unread = append(out.Unread, Stretch{From: last, To: e.T})
+			out.Unread = append(out.Unread, Stretch{From: last + 1, To: e.T})
 		}
 		last = max(last, e.T)
 		w := k.w
@@ -112,7 +113,7 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 		k.add(sample{e.T, w, *used}, len(readings)-1)
 	}
 	if last > 0 && until-last > unwatched {
-		out.Unread = append(out.Unread, Stretch{From: last, To: until})
+		out.Unread = append(out.Unread, Stretch{From: last + 1, To: until})
 	}
 	k.settle(until)
 	// cur is the window in force's highest use, curReset its reset, seen when it was last read.

@@ -446,8 +446,9 @@ asks no provider.
   begins a window or rises, a fall once it settles as a reset in place, and a window whose reset
   passed starts again with nothing used. A reset in place that leaves at most 5 points used is a
   reset asked for (`reset`); one that leaves more is a changed limit (`limit`). Past 30 minutes
-  without a reading the line is the last reading, not a known figure, and the stretch is `unread`;
-  polling pauses while the proxy is idle, so a quiet night is unread.
+  without a reading the line is the last reading, not a known figure, and the stretch from just
+  after that reading to the next is `unread`; polling pauses while the proxy is idle, so a quiet
+  night is unread.
 - **The pool** of a provider adds its accounts' figures, in parts of one account's window: 2.5 of 4
   is two and a half accounts' worth left of four. It counts the accounts the proxy holds and uses,
   each provider account once, and one it no longer holds until its last line, at that line's figure.
@@ -468,7 +469,8 @@ asks no provider.
   does not count. `week_empty_at` is when the week runs out, the pooled figure (for a model's view
   the lesser figure it shows) first reaching nothing, and `week_back_at` when an account can serve
   again after that; a used-up 5-hour window can bring `empty_at` well before it, or without it.
-  It is the pace continued, not a guess at the work ahead.
+  It is the pace continued, not a guess at the work ahead. A view with no account to forecast (no
+  account the proxy holds has a reading of it) has none: no points ahead and no outage.
 - **Lines are thinned** to 360 equal stretches, each keeping its first, lowest, highest and last
   point, so every rise and reset a chart can show stays; figures keep four places.
 

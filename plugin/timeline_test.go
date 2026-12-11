@@ -195,6 +195,31 @@ func TestAUsedUpFiveHourWindowStopsThePoolButNotTheWeek(t *testing.T) {
 	}
 }
 
+// The proxy holds only an account not read yet, and the one it replaced has a reading in range: the
+// view has no account to forecast, so no pace says when it runs out or draws a line ahead.
+func TestAViewWithNoAccountToForecastForecastsNothing(t *testing.T) {
+	now := time.Now()
+	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	t.Cleanup(resetLogIndex)
+	saved := state
+	state = core.New(newBootID(), nil)
+	t.Cleanup(func() { state = saved })
+	const a, c = "claude-ada@example.com.json", "claude-cy@example.com.json"
+	state.UpdateInventory([]core.CredInfo{{ID: a, Index: "1", Provider: "claude", Email: "ada@example.com"}})
+	used := 0.4
+	appendLines([]core.LogEntry{{T: now.Add(-48 * time.Hour).UnixMilli(), Account: c, Provider: "claude", Poll: true, Used7d: &used, Reset7: now.Add(72 * time.Hour).UnixMilli()}})
+	v := viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d")
+	if len(v.Forecast) != 0 || !timelineAccountOf(t, v, "c•••").Counted {
+		t.Fatalf("forecast runs %v; accounts %+v", v.Forecast, v.Accounts)
+	}
+	for _, p := range v.Paces {
+		if len(p.Points) != 0 || p.Outage != (core.Outage{}) {
+			t.Fatalf("%s pace: %+v", p.Pace, p)
+		}
+	}
+}
+
 // Fable's view is each account's lesser figure from where every held account's is known, its week
 // before the first reading estimated from its requests, and the account gone before then left out.
 func TestFablesViewStartsWhereEveryAccountsFigureIsKnown(t *testing.T) {

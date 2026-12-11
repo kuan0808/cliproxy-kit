@@ -154,7 +154,8 @@ export function QuotaForecastView({
           </div>
         </div>
       </div>
-      {state.status === 'ready' && state.failure && (
+      {/* A failed read with a chart still drawn: this range's last one, or another range's. */}
+      {state.status !== 'loading' && timeline && state.failure && (
         <p className={styles.notUpdated} role="status">
           {t('quota_pilot.not_updated', { why: failureText(t, state.failure) })}
         </p>

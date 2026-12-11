@@ -322,6 +322,13 @@ describe('timeline chart model', () => {
     // A stretch still open at now leaves now unread.
     const open = { ...week, unread: [{ fromMs: NOW - H, toMs: NOW, read: 1, of: 2 }] };
     expect(sourceOf(open, stops[stopAt(NOW)], NOW)).toEqual({ kind: 'unread', read: 1, of: 2 });
+    // A stretch begins just after the reading before it, as the plugin tells it: that one was read.
+    const opening = stops[stopAt(NOW - 6 * DAY_MS)];
+    const after = {
+      ...week,
+      unread: [{ fromMs: opening.t + 1, toMs: opening.t + 10 * H, read: 0, of: 1 }],
+    };
+    expect(sourceOf(after, opening, NOW)).toEqual({ kind: 'read' });
     const fableStops = stopsOf(fable, null, NOW);
     expect(sourceOf(fable, fableStops[0], NOW)).toEqual({ kind: 'estimated' });
   });
@@ -597,6 +604,14 @@ describe('Forecast view', () => {
     ).toContain('No quota readings to chart');
     expect(render({ state: { status: 'loading', latest: null } })).not.toContain('role="slider"');
     expect(render({ tab: 'codex' })).toContain('No quota readings to chart');
+  });
+
+  test('says a range it could not read, while the chart read before stays', () => {
+    const markup = render({
+      state: { status: 'unavailable', failure: { kind: 'unreachable' }, latest: timeline },
+    });
+    expect(markup).toContain('role="slider"');
+    expect(text(markup)).toContain('Not updated:');
   });
 });
 
