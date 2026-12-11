@@ -58,6 +58,18 @@ for name in ('http_proxy', 'ALL_PROXY', 'all_proxy'):
         assert [auth for _, auth in seen] == ['Bearer ' + KEY] * 2, (name, address, seen)
         assert KEY not in out and KEY not in err, (out, err)
 
+# A .curlrc that prints headers or writes a trace is not read: the key shows nowhere.
+home = tempfile.mkdtemp(dir=tmp)
+trace = os.path.join(tmp, 'trace.txt')
+with open(os.path.join(home, '.curlrc'), 'w') as f:
+    f.write(f'verbose\ntrace-ascii = "{trace}"\n')
+seen.clear()
+env = {'PATH': bin_dir + os.pathsep + os.environ['PATH'], 'HOME': home}
+p = subprocess.run(['bash', SCRIPT, f'http://127.0.0.1:{port}'], env=env, input=(KEY + '\n').encode(), capture_output=True, timeout=60)
+out, err = p.stdout.decode(), p.stderr.decode()
+assert p.returncode == 0 and 'answers to the key' in out, (p.returncode, out, err)
+assert KEY not in out and KEY not in err and 'Authorization' not in err and not os.path.exists(trace), (out, err)
+
 for server in servers:
     server.shutdown()
 shutil.rmtree(tmp)

@@ -97,7 +97,7 @@ entry = ((json.load(sys.stdin).get("plugins") or {}).get("configs") or {}).get("
 print(json.dumps(entry) if "store" in entry else "")')
 if [ -n "$settings" ]; then
   (umask 077 && mkdir -p "$backup" && printf '%s\n' "$settings" > "$backup/quota-pilot.json")
-  undo+=$(printf "\n  curl -X PUT -H 'Authorization: Bearer <management key>' --data @%q %q" \
+  undo+=$(printf "\n  curl -q --noproxy '*' -X PUT -H 'Authorization: Bearer <management key>' --data @%q %q" \
     "$backup/quota-pilot.json" "$mgmt/config/plugins/configs/quota-pilot")
 fi
 
@@ -118,8 +118,9 @@ api -o /dev/null -X PATCH -H 'Content-Type: application/json' "$mgmt/config" \
 
 restart=${CPA_RESTART_CMD:-}
 if [ -z "$restart" ] && [ "$(uname -s)" = Darwin ]; then
-  # Homebrew's service, restarted in place: brew services restart writes its launch file anew.
-  label=$(launchctl list 2>/dev/null | awk '$3 ~ /^(sh\.brew|homebrew\.mxcl)\.cliproxyapi$/ { print $3; exit }') || true
+  # Homebrew's service while it runs (a PID, not "-"), restarted in place: brew services restart
+  # writes its launch file anew.
+  label=$(launchctl list 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $3 ~ /^(sh\.brew|homebrew\.mxcl)\.cliproxyapi$/ { print $3; exit }') || true
   [ -z "$label" ] || restart="launchctl kickstart -k gui/$(id -u)/$label"
 fi
 if [ -z "$restart" ] && command -v systemctl >/dev/null && systemctl --user is-active --quiet cliproxyapi 2>/dev/null; then
