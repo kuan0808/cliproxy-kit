@@ -128,8 +128,18 @@ var proxy struct {
 	names    map[string]string // auth id to account name
 }
 
+// hostDir names, in the test process that start begins, the folder holding the built plugin and
+// that process's HOME.
+const hostDir = "QUOTA_PILOT_HOST_CONTRACT_DIR"
+
 func TestMain(m *testing.M) {
-	code, err := run(m)
+	var code int
+	var err error
+	if dir := os.Getenv(hostDir); dir != "" {
+		code, err = run(m, dir)
+	} else {
+		code, err = start()
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "host contract:", err)
 		os.Exit(1)
@@ -137,7 +147,10 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func run(m *testing.M) (int, error) {
+// start builds the plugin, then runs this test binary again with HOME in a temporary folder from
+// the start. The plugin keeps its files under $HOME/.cache/cliproxy-kit, and its runtime reads the
+// environment the process began with: a HOME set after that would leave its files in the real one.
+func start() (int, error) {
 	dir, err := os.MkdirTemp("", "quota-pilot-host-contract-")
 	if err != nil {
 		return 0, err
@@ -166,12 +179,17 @@ func run(m *testing.M) (int, error) {
 			return 0, fmt.Errorf("build the plugin: %v\n%s", err, out)
 		}
 	}
-	// The plugin keeps its files under $HOME/.cache/cliproxy-kit; its runtime reads the environment
-	// when the host loads it, after this.
-	if err := os.Setenv("HOME", filepath.Join(dir, "home")); err != nil {
+	tests := exec.Command(os.Args[0], os.Args[1:]...)
+	tests.Env = append(os.Environ(), hostDir+"="+dir, "HOME="+filepath.Join(dir, "home"))
+	tests.Stdin, tests.Stdout, tests.Stderr = os.Stdin, os.Stdout, os.Stderr
+	var exit *exec.ExitError
+	if err := tests.Run(); !errors.As(err, &exit) {
 		return 0, err
 	}
+	return exit.ExitCode(), nil
+}
 
+func run(m *testing.M, dir string) (int, error) {
 	u := &upstream{script: map[string][]func(http.ResponseWriter){}}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
