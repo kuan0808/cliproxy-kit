@@ -314,10 +314,10 @@ The live state and the report follow one set of window rules (`core/window.go`):
 
 While a fall waits, the figure before it stands, and the snapshot says so on its window
 (`confirming`: what the newer reading leaves, and `by`, when the fall counts at the latest); the
-page and the band say when it counts. A fall read at or after the window's reset time, naming no
-reset, is the window ending, and has no `confirming`. No read is made to confirm it: a reading a minute or more
+page and the band say when it counts. No read is made to confirm it: a reading a minute or more
 after the fall (the page's Refresh, a request's response headers, or a poll while the proxy sees
-traffic) confirms it at once, and with none it counts after 5 minutes.
+traffic) confirms it at once, and with none it counts after 5 minutes. A fall read at or after the
+window's reset time, naming no reset, is the window ending, and has no `confirming`.
 
 #### The proxy's cooldown after a reset in place
 
@@ -358,10 +358,9 @@ response, which covers every failed attempt before it: a lower bound, as the att
 before it is sent is not measured. `ttft` is what the proxy records: for Claude the first response
 bytes, an error body included; for Codex the first token event, else the first packet. Each change
 of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to). A
-quota reading's line also keeps
-each model's own weekly window, such as Fable's, as `x` (by kind, the used share and the reset in
-ms: `"x":{"7d_fable":[0.6,1797465600000]}`), so its use can be followed later; no report reads it
-yet.
+quota reading's line also keeps each model's own weekly window, such as Fable's, as `x` (by kind,
+the used share and the reset in ms: `"x":{"7d_fable":[0.6,1797465600000]}`), so its use can be
+followed later; no report reads it yet.
 Failure lines with neither tokens nor a reading, and event lines, are left out of every report's
 numbers, so no total or share changes by them. A session with failure or event lines in the range
 and no request line (every attempt failed, as in a provider outage) gets a row of its own all the
@@ -533,11 +532,10 @@ last read failure (`read_failure`, `read_status`) and the plugin's own last erro
 (`last_error`, `last_error_at`); what failed clears its error once it works again (a read of the
 host's account list or registry, the state file's write, the usage log's read or write, a clear of
 an account's cooldown), and a quota read of one account fails on that account alone, not as the
-plugin's error. Four resources, which CLIProxyAPI
-serves without authentication under `/v0/resource/plugins/quota-pilot/`: `ui`, the page (it carries
-no data and asks the management routes for everything); `band`, the snapshot for the band; `codex`,
-the notices for Codex hooks; and `pool`, the [pool document](#the-pool) for agents. Any other path
-answers 404 with no data.
+plugin's error. Four resources, which CLIProxyAPI serves without authentication under
+`/v0/resource/plugins/quota-pilot/`: `ui`, the page (it carries no data and asks the management
+routes for everything); `band`, the snapshot for the band; `codex`, the notices for Codex hooks; and
+`pool`, the [pool document](#the-pool) for agents. Any other path answers 404 with no data.
 
 `band`, `codex` and `pool` need a client key the proxy accepted for a request in the last week: a
 usage record names the key the proxy let in, and the plugin keeps its SHA-256, never the key. A
@@ -633,7 +631,10 @@ Each read, `/band` and the model list a full refresh reads first, gives up after
 `no answer within 3s`. If a model-list read gives up, the band keeps its last list; without one the
 switch menu offers accounts only. The next read goes on as usual. A command-bearing request holds
 the outbox until its HTTP call actually answers or fails, even after the deadline; reads without
-commands continue meanwhile.
+commands continue meanwhile. When that call ends without a snapshot (it failed, or met no
+quota-pilot), the command goes back to the outbox for the next read while its minute lasts; the
+plugin acknowledges by `command_id`, so one sent twice is applied once. A Switch now press keeps
+its own 5 s wait and is not sent again.
 At most three HTTP calls per URL remain open, including command-bearing calls. When all three are unanswered, refreshes
 report the same deadline error without another fetch; a completed or failed call frees its slot
 for the next refresh. One or two unanswered calls do not hold up a newer read.

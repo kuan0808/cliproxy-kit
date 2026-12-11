@@ -404,11 +404,11 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
 
 - **A window that starts over** before its reset, as after a plan change, counts from then; the use
   before stays in the 7- and 30-day views.
-- **A reset before its time,** such as one you asked the provider for or a plan change, counts once a reading a
-  minute later agrees (**Refresh** on the page, or a request through that account), and otherwise
-  after 5 minutes; until then the page and the band say when it counts. quota-pilot then clears the proxy's own cooldown on that account, which the refusals before the
-  reset set, so the proxy takes it again at once. It is the one change quota-pilot makes to the
-  proxy's state.
+- **A reset before its time,** such as one you asked the provider for or a plan change, counts once
+  a reading a minute later agrees (**Refresh** on the page, or a request through that account), and
+  otherwise after 5 minutes; until then the page and the band say when it counts. quota-pilot then
+  clears the proxy's own cooldown on that account, which the refusals before the reset set, so the
+  proxy takes it again at once. It is the one change quota-pilot makes to the proxy's state.
 - **Fast modes:** Codex's Fast (`service_tier = "fast"`) uses included limits 2.5 times as fast, and
   counts so. Claude Code's `/fast` is billed to usage credits, not plan limits, so it counts for
   nothing; through a proxy Claude Code offers it only with `CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK=1`.
@@ -495,13 +495,12 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 - **From 0.2.3:** update quota-pilot from the Plugin Store and the band with `claude plugin update
   quota-band@cliproxy-kit`. A reset before its time counts once a reading a minute later agrees
   (**Refresh** on the page reads one), and at most five minutes after it shows, and the proxy no
-  longer refuses that account until its old cooldown ends. A new session after a
-  quiet spell no longer lands on an account last read as used up. A switch pressed on the band while
-  a read of the proxy fails goes with the next read, not lost. The page's plugin error shows when it
-  happened and clears once what failed works again. `scripts/install-plugin.sh` now asks before it
-  restarts the proxy (`--yes` does not ask), and the scripts never send a key through `http_proxy`
-  to a local proxy; copy the Codex hooks of the [quick start](#quick-start) again for them to do the
-  same.
+  longer refuses that account until its old cooldown ends. A new session after a quiet spell no
+  longer lands on an account last read as used up. A switch pressed on the band while a read of the
+  proxy fails goes with the next read, not lost. The page's plugin error shows when it happened and
+  clears once what failed works again. `scripts/install-plugin.sh` now asks before it restarts the
+  proxy (`--yes` does not ask), and the scripts never send a key through `http_proxy` to a local
+  proxy; copy the Codex hooks of the [quick start](#quick-start) again for them to do the same.
 - **From 0.2.2:** a Claude Code 2.1.328 session through the proxy shows its project again, not
   "Unsorted": update quota-pilot from the Plugin Store. Nothing changes for the band.
 - **From 0.2.1:** agents can read the pooled quota with [`quota-pool`](#for-agents): update
