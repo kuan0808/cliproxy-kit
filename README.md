@@ -38,6 +38,8 @@ page in the management panel, and a band in Claude Code (**quota-band**).
   cache. Codex sessions and reviews too.
 - 📊 **Where the quota went.** A page in the management panel splits each account's 5-hour window,
   week, or last 7 or 30 days by project and session.
+- 📈 **When it runs out.** The same page charts each provider's weekly quota left, how fast it goes
+  at the pace you pick, and when it runs out and serves again at that pace.
 - 🎛️ **The quota where you work.** A band above the Claude Code prompt, in the terminal and the
   desktop app, shows the account, its use, the context and the prompt cache, with one-press
   switching.
@@ -58,6 +60,12 @@ page in the management panel, and a band in Claude Code (**quota-band**).
   <tr>
     <td><img src="docs/images/usage.png" alt="The usage page"></td>
     <td><img src="docs/images/ledger.png" alt="The ledger"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><b>Forecast</b>: each provider's quota left, how fast it goes and when it runs out</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/forecast.png" alt="The Forecast view: Claude's weekly quota left over the last 7 days, then a week ahead at the last 24 hours' pace, with each account's line and what is left of it"></td>
   </tr>
 </table>
 
@@ -237,6 +245,7 @@ own too.
 | --- | :---: | :---: | :---: |
 | An account for each session, kept with its prompt cache | ✅ | ✅ | |
 | The usage page: accounts, projects, sessions | ✅ | ✅ | |
+| Quota left over time, and when it runs out | ✅ | ✅ | |
 | A session's name on the usage page | its first message¹ | Claude Code's title, renames included, from any device | |
 | One project per repository across devices | by folder | ✅ | |
 | Account, quota, context and cache above the prompt | | ✅ | the signed-in account's own quota |
@@ -350,9 +359,15 @@ Open **quota-pilot** under **Plugins**. The page uses the panel's login when "re
 ticked, else it asks for the management key once per tab.
 
 - **Ledger:** every account in the order new sessions get them, each window, what limits it, and
-  why its last quota read failed.
+  why its last quota read failed; under each provider, when its week runs out at the last 24 hours'
+  pace.
 - **Usage:** each account's 5-hour window, week, or 7 or 30 days, by project and session, with tokens
   and the cache hit rate. Days follow your time zone.
+- **Forecast:** each provider's weekly quota left over the last 7, 14 or 38 days, then a week ahead
+  at the pace you pick (the last 1, 3, 6 or 24 hours, or 7 days; it opens on 24 hours): how fast it
+  goes, when it runs out and when it serves again. Each account has a line of its own, Fable's own
+  week has a chip, and the line fades where no reading came. Pick a point, or step with the arrow
+  keys, to see the accounts, resets and source behind it.
 - **Refresh:** reads every account's quota now, and names any it could not read and why.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
   each with its time and model; a session whose every request failed still gets a row, `no
@@ -409,6 +424,11 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
   otherwise after 5 minutes; until then the page and the band say when it counts. quota-pilot then
   clears the proxy's own cooldown on that account, which the refusals before the reset set, so the
   proxy takes it again at once. It is the one change quota-pilot makes to the proxy's state.
+- **The forecast is the pace continued,** not a guess at your week: it spends first the account
+  whose week resets soonest, as new sessions do, refills each window at its reset, and counts every
+  account as 100% whatever its plan. Fable's week before quota-pilot 0.2.3 recorded it is estimated
+  from Fable requests and drawn dotted. See
+  [quota left over time](docs/architecture.md#quota-left-over-time).
 - **Fast modes:** Codex's Fast (`service_tier = "fast"`) uses included limits 2.5 times as fast, and
   counts so. Claude Code's `/fast` is billed to usage credits, not plan limits, so it counts for
   nothing; through a proxy Claude Code offers it only with `CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK=1`.
@@ -492,6 +512,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   From 0.1.19 to 0.1.20, updating the band is enough; the proxy plugin's behaviour is unchanged.
   `quota-pool` and its skill update when you run their two install lines again.
+- **From 0.2.4:** the page gets a third view, [Forecast](#in-the-management-panel): each provider's
+  weekly quota left over time, how fast it goes and when it runs out, and the Ledger says when under
+  each provider. Update quota-pilot from the Plugin Store; nothing changes for the band.
 - **From 0.2.3:** update quota-pilot from the Plugin Store and the band with `claude plugin update
   quota-band@cliproxy-kit`. A reset before its time counts once a reading a minute later agrees
   (**Refresh** on the page reads one), and at most five minutes after it shows, and the proxy no
@@ -539,6 +562,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | Claude Code gives a message back with "held by quota-band" | Holding is on and the next turn would start cold: **Enter** sends it, `/hold-cold off` stops holding. A program that types into Claude Code starts it with `QUOTA_BAND_UNATTENDED=1`. |
 | The page or the band is slow while the Mac is busy | Homebrew runs the proxy as a low-priority service. Add `ProcessType` `Interactive` to `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` (`plutil -replace ProcessType -string Interactive <file>`), then load it again with `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` and `launchctl bootstrap gui/$(id -u) <file>`. `brew services restart` writes the file anew. |
 | Codex sessions are missing from the page | Codex does not use the proxy yet (step 4). |
+| The Forecast line is faded and dashed overnight | No reading came: polling pauses after 15 minutes without requests, and the line keeps each account's last reading until the next one. Nothing to do. |
 | Codex says a hook exited with code 7 or 22 | No proxy answers at the hook's address (7), or quota-pilot is not on it (22). |
 | An account has no 5-hour window | Its plan has none (a Codex plan, a Claude plan without the 5-hour limit), and the account is ranked by its week alone. See [band quota tiles](#in-claude-code) for the band's display and [quota readings](docs/architecture.md#reading-quota) for the page's no-limit notes. |
 | The band has no `Weekly Fable` tile | From 0.1.19 a proxied Claude account with no 5-hour limit shows Fable in the freed place for every model, regardless of which limit has less left. Plans with a 5-hour limit keep the existing two tiles and show the model's weekly limit only when tighter. Codex accounts and direct logins have no separate Fable tile; Claude Code reports no Fable limit for direct logins. |

@@ -361,8 +361,8 @@ before it is sent is not measured. `ttft` is what the proxy records: for Claude 
 bytes, an error body included; for Codex the first token event, else the first packet. Each change
 of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to). A
 quota reading's line also keeps each model's own weekly window, such as Fable's, as `x` (by kind,
-the used share and the reset in ms: `"x":{"7d_fable":[0.6,1797465600000]}`), so its use can be
-followed later; no report reads it yet.
+the used share and the reset in ms: `"x":{"7d_fable":[0.6,1797465600000]}`), which
+[quota left over time](#quota-left-over-time) reads.
 Failure lines with neither tokens nor a reading, and event lines, are left out of every report's
 numbers, so no total or share changes by them. A session with failure or event lines in the range
 and no request line (every attempt failed, as in a provider outage) gets a row of its own all the
@@ -434,6 +434,50 @@ never looked up: its project is the repository root its device named, else its f
 repository known by no remote on another device stays that device's own; one path on two devices is
 told apart by the repository's remote, else the device's name. Codex counts only what goes
 through the proxy, as Claude does, so Codex should be set up to use it (see the README).
+
+### Quota left over time
+
+`timeline` answers what each provider's accounts had left over the last 7, 14 or 38 days (38 is all
+the report holds in memory), how fast it went, and that pace continued a week ahead. It reads the
+same log through the same [window rules](#reading-quota) as the report (`core/timeline.go`), and
+asks no provider.
+
+- **An account's line** is its readings of one window, in time order: a reading is kept when it
+  begins a window or rises, a fall once it settles as a reset in place, and a window whose reset
+  passed starts again with nothing used. A reset in place that leaves at most 5 points used is a
+  reset asked for (`reset`); one that leaves more is a changed limit (`limit`). Past 30 minutes
+  without a reading the line is the last reading, not a known figure, and the stretch is `unread`;
+  polling pauses while the proxy is idle, so a quiet night is unread.
+- **The pool** of a provider adds its accounts' figures, in parts of one account's window: 2.5 of 4
+  is two and a half accounts' worth left of four. It counts the accounts the proxy holds and uses,
+  each provider account once, and one it no longer holds until its last line, at that line's figure.
+  Accounts on different plans add unlike sizes; the page says so.
+- **A model's own week** (Fable's, from `x`) has a view of its own: each account's figure is the
+  lesser of its week and the model's, as a pick judges it, and the pooled line begins where every
+  account it holds has a figure of the model. The week in force at a model's first reading is
+  estimated before it: it began a week before its reset with nothing used, and the first reading's
+  use is spread over that account's requests for the model, weighted as the report weighs them.
+  Earlier weeks stay empty.
+- **The burn rate** at a pace (the last 1, 3, 6 or 24 hours, or 7 days) is the use within it, each
+  rise spread evenly since the reading before; a fall is not use.
+- **The forecast** continues each pace for a week. Accounts are used in the order a pick takes them,
+  the soonest reset first among those that can serve (something left of every window a request
+  draws on: the week, the 5-hour window and the model's week); a week refills at its reset and each
+  week after, a 5-hour window five hours after its first use. `empty_at` is when no account can
+  serve, and `back_at` when one can again: a 5-hour window refilling while every week is used up
+  does not count. It is the pace continued, not a guess at the work ahead.
+- **Lines are thinned** to 360 equal stretches, each keeping its first, lowest, highest and last
+  point, so every rise and reset a chart can show stays; figures keep four places.
+
+The document: `generated_at`, `range`, `from` (the chart's start), `to` (now), `until` (the
+forecast's end) and `providers`, each `{provider, views}`, its week first and then each model's.
+A view has `kind`, `label`, `since`, `left`, `capacity`, `pooled` (`[t, left, capacity]`, a step
+to the next), `unread` (`{from, to, read, of}`: how many of the counted accounts were read),
+`estimated`, `accounts`, `forecast` (the ids each forecast point lists) and `paces`. An account has
+`id`, `label`, `plan`, `counted` (false without a reading of the window), `removed` and `until`
+(its last line), `left`, `reset_at`, `points` (`[t, left]`), `marks` (`{t, mark, before, after}`),
+`unread` and `estimated`. A pace has `pace`, `burn` (per hour), `empty_at`, `back_at` and `points`
+(`[t, left, then each forecast account's left]`). Times are unix milliseconds.
 
 ### The pool
 
@@ -524,7 +568,8 @@ this folder, or a restart loses the log and the state.
 
 ### Management routes and the page
 
-Under `/v0/management/quota-pilot/`, behind the management key: `snapshot`, `usage` and
+Under `/v0/management/quota-pilot/`, behind the management key: `snapshot`, `timeline` (with
+`range`, `7d`, `14d` or `38d`: [quota left over time](#quota-left-over-time)), `usage` and
 `usage/session` (each with `tz`, the page's time zone; `usage/session` also answers `events`, the
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
@@ -561,6 +606,16 @@ frame; only the panel's origin may frame it (`frame-ancestors 'self'`). It uses 
 key the panel saved when "remember password" was ticked, else one typed into the page and kept for
 the tab; a refused key is not retried, since five wrong keys ban the address for 30 minutes. It
 follows the panel's theme, language and width.
+
+Its Forecast view draws `timeline` each minute, a card per provider and a chip per view: the pooled
+line solid where every account was read, faded and dashed where some were not, dotted where it is
+estimated, then the chosen pace's forecast dashed to where it runs out. Each account has a thin line
+of its own; a search keeps only the accounts it matches, in the list and as stronger lines. The
+chart is one keyboard stop (a slider): the arrow keys step a reading, Page Up and Page Down a day,
+Home and End the ends; a point picked stays on its time as the chart refreshes. The pace opens on 24
+hours and the range on 7 days, for each opening of the page. The Ledger reads the same document for
+a line under each provider, when its week runs out at the 24-hour pace or that it lasts the week,
+which opens the Forecast view.
 
 ## quota-band
 

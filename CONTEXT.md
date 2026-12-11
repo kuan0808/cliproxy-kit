@@ -1,7 +1,7 @@
 # cliproxy-kit
 
 A Claude Code and Codex kit around CLIProxyAPI: quota-pilot chooses which account serves each session's
-requests and records where quota went; quota-band and the usage page show it.
+requests and records where quota went; quota-band and the page show it.
 
 ## Language
 
@@ -128,6 +128,32 @@ for, a plan change). It counts once a second reading confirms it, or after 5 min
 is being confirmed. [Reading quota](docs/architecture.md#reading-quota) has the rule.
 _Avoid_: early reset, manual reset (in prose)
 
+**Limit change**:
+A reset in place that leaves more than 5 points of the window used, as a changed plan or limit does;
+the Forecast view marks it apart from a reset in place to nothing used.
+_Avoid_: plan change (one cause of it)
+
+**Left**:
+The part of a window not yet used. The Forecast view and the Ledger's runs-out line speak in left;
+the Ledger's meters, the Usage view and the band speak in used.
+_Avoid_: remaining (in prose), available
+
+**Pace**:
+How far back a burn rate is measured from now: 1, 3, 6 or 24 hours, or 7 days.
+_Avoid_: window (a provider's), period
+
+**Burn rate**:
+What the pool used per hour at a pace, in parts of one account's window.
+_Avoid_: velocity, consumption
+
+**Runs out**:
+When the forecast, a pace continued, leaves no account able to serve.
+_Avoid_: depleted, empty (in prose)
+
+**Serves again**:
+When an account can serve again after the pool runs out.
+_Avoid_: back (the end of a route), recovers
+
 **Used up**:
 A window with nothing left in its latest reading; freshness and reset rules live in
 [Choosing an account](docs/architecture.md#choosing-an-account).
@@ -181,6 +207,10 @@ _Avoid_: dashboard, accounts page
 The page's view of where quota went, by project and session.
 _Avoid_: report (the report is the data behind it), analytics
 
+**Forecast view**:
+The page's view of each provider's quota left over time, its burn rate and when it runs out.
+_Avoid_: timeline (the data behind it), projection, chart
+
 **Band**:
 quota-band's rows above the Claude Code prompt: one row of words over a row of tiles.
 _Avoid_: status bar, banner
@@ -217,5 +247,8 @@ One word per thing in every zh-TW text (the page's locale, `README.zh-TW.md`):
 | quota | 額度 | 配額 |
 | account | 帳號 | 憑證 |
 | window (of quota) | 時段 | 視窗 |
+| left (of quota) | 剩餘 | 剩下、可用 |
+| pace | 速度 | 步調 |
+| runs out | 用完 | 耗盡 |
 
 A name the panel itself shows is quoted as the panel shows it.
