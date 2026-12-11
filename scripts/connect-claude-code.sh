@@ -39,8 +39,12 @@ if ! $local_proxy && [[ $base == http://* ]] && [ "${ALLOW_HTTP:-}" != 1 ]; then
 fi
 
 read -rsp 'Client key for the proxy: ' key; echo
-# The key reaches curl on stdin, so no process listing shows it.
-status() { printf 'Authorization: Bearer %s\n' "$key" | curl -s -o /dev/null -w '%{http_code}' -m 10 -H @- "$1" || true; }
+# -q first: curl reads no .curlrc. The key reaches curl on stdin, so no process listing shows it;
+# to this machine it goes straight there, as a proxy named by http_proxy or ALL_PROXY would get it
+# in clear text.
+direct=()
+! $local_proxy || direct=(--noproxy '*')
+status() { printf 'Authorization: Bearer %s\n' "$key" | curl -q ${direct[@]+"${direct[@]}"} -s -o /dev/null -w '%{http_code}' -m 10 -H @- "$1" || true; }
 case $(status "$base/v1/models") in
   200) echo "The proxy at $base answers to the key." ;;
   401) echo "The proxy at $base refused the key." >&2; exit 1 ;;

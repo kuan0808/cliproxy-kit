@@ -5,6 +5,11 @@
 # is moved aside into ~/.cache/cliproxy-kit, and the plugin's settings stay.
 # To use a released build instead, install quota-pilot from the plugin store (see README).
 #
+#   scripts/install-plugin.sh [--yes]
+#
+# A restart interrupts every request in flight through the proxy, so it is asked for first; --yes
+# restarts without asking, and with nobody at a terminal to ask and no --yes there is no restart.
+#
 #   CPA_URL             the proxy on this machine, default http://127.0.0.1:8317
 #   CPA_MANAGEMENT_KEY  its management key; else the macOS Keychain item cliproxyapi-management;
 #                       else asked for
@@ -12,6 +17,13 @@
 #                       absolute or under ~
 #   CPA_RESTART_CMD     how to restart it; else Homebrew's or systemd's service, when one runs it
 set -euo pipefail
+yes=false
+for arg in "$@"; do
+  case $arg in
+    --yes) yes=true ;;
+    *) echo "Usage: scripts/install-plugin.sh [--yes]" >&2; exit 2 ;;
+  esac
+done
 kit=$(cd "$(dirname "$0")/.." && pwd)
 url=${CPA_URL:-http://127.0.0.1:8317}
 # Trailing slashes would start every route below with //.
@@ -30,8 +42,10 @@ if [ -z "$key" ] && command -v security >/dev/null; then
   key=$(security find-generic-password -s cliproxyapi-management -w 2>/dev/null || true)
 fi
 if [ -z "$key" ]; then read -rsp 'Management key: ' key; echo; fi
-# The key reaches curl as a header file, so no process listing shows it.
-api() { curl -sf -m 10 -H @<(printf 'Authorization: Bearer %s\n' "$key") "$@"; }
+# -q first: curl reads no .curlrc. The key reaches curl as a header file, so no process listing
+# shows it, and straight to this machine: a proxy named by http_proxy or ALL_PROXY would get it in
+# clear text.
+api() { curl -q --noproxy '*' -sf -m 10 -H @<(printf 'Authorization: Bearer %s\n' "$key") "$@"; }
 
 config=$(api "$mgmt/config") || { echo "No answer from $mgmt with that key." >&2; exit 1; }
 dir=${CPA_PLUGINS_DIR:-$(printf '%s' "$config" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("plugins") or {}).get("dir") or "")')}
@@ -88,7 +102,9 @@ if [ -n "$settings" ]; then
 fi
 
 mkdir -p "$dir"
-cp "$build/quota-pilot.$ext" "$dir/.quota-pilot.tmp" && mv -f "$dir/.quota-pilot.tmp" "$dir/quota-pilot.$ext"
+# Under set -e a failure before the last command of an && list goes on, so it is caught here.
+{ cp "$build/quota-pilot.$ext" "$dir/.quota-pilot.tmp" && mv -f "$dir/.quota-pilot.tmp" "$dir/quota-pilot.$ext"; } ||
+  fail "Could not install $dir/quota-pilot.$ext: nothing is enabled or restarted."
 echo "Installed $dir/quota-pilot.$ext"
 if [ -n "$settings" ]; then
   api -o /dev/null -X DELETE "$mgmt/config/plugins/configs/quota-pilot/store" ||
@@ -100,17 +116,30 @@ api -o /dev/null -X PATCH -H 'Content-Type: application/json' "$mgmt/config" \
   -d '{"plugins":{"enabled":true,"configs":{"quota-pilot":{"enabled":true}}}}' ||
   fail "The proxy did not enable quota-pilot."
 
-if [ -n "${CPA_RESTART_CMD:-}" ]; then
-  sh -c "$CPA_RESTART_CMD"
-elif command -v brew >/dev/null && brew services list 2>/dev/null | grep -Eq '^cliproxyapi +started'; then
-  brew services restart cliproxyapi >/dev/null
-elif command -v systemctl >/dev/null && systemctl --user is-active --quiet cliproxyapi 2>/dev/null; then
-  systemctl --user restart cliproxyapi
-else
+restart=${CPA_RESTART_CMD:-}
+if [ -z "$restart" ] && [ "$(uname -s)" = Darwin ]; then
+  # Homebrew's service, restarted in place: brew services restart writes its launch file anew.
+  label=$(launchctl list 2>/dev/null | awk '$3 ~ /^(sh\.brew|homebrew\.mxcl)\.cliproxyapi$/ { print $3; exit }') || true
+  [ -z "$label" ] || restart="launchctl kickstart -k gui/$(id -u)/$label"
+fi
+if [ -z "$restart" ] && command -v systemctl >/dev/null && systemctl --user is-active --quiet cliproxyapi 2>/dev/null; then
+  restart="systemctl --user restart cliproxyapi"
+fi
+if [ -z "$restart" ]; then
   echo "Restart CLIProxyAPI now to load it, or set CPA_RESTART_CMD to how you restart it."
   echo "The panel's Plugins page then shows quota-pilot $stamp."
   exit 0
 fi
+if ! $yes; then
+  answer=
+  if [ -t 0 ]; then read -rp "Restart CLIProxyAPI now? It interrupts every request in flight through it. [y/N] " answer || true; fi
+  if [[ $answer != [yY]* ]]; then
+    echo "Restart CLIProxyAPI to load it ($restart), or run this again with --yes."
+    echo "The panel's Plugins page then shows quota-pilot $stamp."
+    exit 0
+  fi
+fi
+sh -c "$restart" >/dev/null || fail "The restart ($restart) failed: restart CLIProxyAPI to load $dir/quota-pilot.$ext."
 # The proxy lists the version of the library it registered: this build's, or the check fails.
 plugins=
 for _ in $(seq 60); do

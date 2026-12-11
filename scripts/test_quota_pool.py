@@ -146,6 +146,31 @@ assert status == 0 and seen == [(POOL, '', 'Bearer ' + KEY)], (status, err, seen
 got = run(env={'QUOTA_POOL_URL': 'https://remote.example:9', 'QUOTA_POOL_KEY': KEY, 'CURL_STOP': '1'})
 assert got[3] != '' and json.loads(got[1])['code'] == 'PROXY_UNREACHABLE', got
 
+# A proxy named in the environment never sees a loopback request, key and all: curl would send it
+# there in clear text.
+forwarded = []
+
+
+class Forward(BaseHTTPRequestHandler):
+    def do_GET(self):
+        forwarded.append((self.path, self.headers.get('Authorization')))
+        self.send_response(502)
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+forward = ThreadingHTTPServer(('127.0.0.1', 0), Forward)
+threading.Thread(target=forward.serve_forever, daemon=True).start()
+for name in ('http_proxy', 'ALL_PROXY', 'all_proxy'):
+    for address in (url, f'http://localhost:{port}'):
+        status, out, err, _ = run(env={'QUOTA_POOL_URL': address, 'QUOTA_POOL_KEY': KEY, name: f'http://127.0.0.1:{forward.server_address[1]}'})
+        assert (status, out) == (0, DOC.encode()) and forwarded == [], (name, address, status, err, forwarded)
+        assert seen == [(POOL, '', 'Bearer ' + KEY)], (name, address, seen)
+forward.shutdown()
+
 # A body that is no reading still comes out as it was, with exit 0: the reader's parse fails.
 for body in (b'<!doctype html><title>Sign in</title>\n', b'{"schema_version":1,"mod', b''):
     reply['body'] = body

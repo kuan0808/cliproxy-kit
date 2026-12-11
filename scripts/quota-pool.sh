@@ -113,14 +113,18 @@ if [ "$scheme" = http ] && ! [[ $scheme://$(lower "$authority") =~ ^http://(127\
 fi
 
 # -q first: curl reads no .curlrc, which could print the header or follow a redirect with it. The
-# key reaches curl on stdin, as a header file, so no process listing shows it. No -L.
+# key reaches curl on stdin, as a header file, so no process listing shows it. No -L. A request to
+# this machine goes straight there: a proxy named by http_proxy or ALL_PROXY would get it, key and
+# all, in clear text.
+direct=()
+[[ $host =~ ^(127\.0\.0\.1|localhost)(:[0-9]+)?$ ]] && direct=(--noproxy '*')
 query=()
 for m in ${models[@]+"${models[@]}"}; do query+=(--data-urlencode "model=$m"); done
 $floor_given && query+=(--data-urlencode "floor=$floor")
 # ponytail: the body goes through a shell variable, so a NUL byte in it is dropped; a JSON document
 # has none, and a temporary file would put the balance on disk.
 reply=$({ [ -z "$key" ] || printf 'Authorization: Bearer %s\n' "$key"; } |
-  curl -q -g -s -m 20 -G -H @- -w '\n%{http_code}' ${query[@]+"${query[@]}"} "$base/v0/resource/plugins/quota-pilot/pool" 2>/dev/null) ||
+  curl -q ${direct[@]+"${direct[@]}"} -g -s -m 20 -G -H @- -w '\n%{http_code}' ${query[@]+"${query[@]}"} "$base/v0/resource/plugins/quota-pilot/pool" 2>/dev/null) ||
   fail "the proxy did not answer at $shown" PROXY_UNREACHABLE "start CLIProxyAPI, or set QUOTA_POOL_URL and QUOTA_POOL_KEY"
 status=${reply##*$'\n'}
 body=${reply%$'\n'*}
