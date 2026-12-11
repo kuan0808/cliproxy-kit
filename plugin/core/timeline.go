@@ -259,8 +259,8 @@ func Least(week, model Series) Series {
 }
 
 // Burn is how much of one account's window the series used within (now-h, now]: each rise spread
-// evenly over the time since the reading before it. A fall (a reset in place, a rolled window) is
-// not use.
+// evenly since its point's From (the reading before it, or for a window's first reading the
+// window's start). A fall (a reset in place, a rolled window) is not use.
 func Burn(s Series, now, h int64) float64 {
 	total := 0.0
 	for i, p := range s.Points {
