@@ -67,6 +67,42 @@ func TestAWindowThatEndsAtItsResetRollsThere(t *testing.T) {
 	}
 }
 
+// Readings of one window name resets a moment apart: the window ends at the latest named, once, so
+// a reading between two of them is no roll, and a rise read past the earlier one still counts.
+func TestAWindowEndsOnceAtTheLatestResetItsReadingsName(t *testing.T) {
+	t0 := int64(1_800_000_000_000)
+	r0 := t0 + 100*hourMs
+	next := weekly(r0+hourMs, 0.02, r0+weekMs)
+	at := func(t int64) string { return fmt.Sprintf("%g", float64(t-t0)/float64(hourMs)) }
+	burns := func(lines []LogEntry) (float64, float64) {
+		s := AccountSeries(lines, "a", KindWeekly, r0+2*hourMs)
+		return Burn(s, r0+2*hourMs, 24*hourMs), Burn(s, r0+2*hourMs, weekMs)
+	}
+	plain := []LogEntry{weekly(t0, 0.10, r0), weekly(t0+90*hourMs, 0.80, r0+400), next}
+	gap := []LogEntry{plain[0], plain[1], weekly(r0+100, 0.80, r0+400), next}
+	got := marks(AccountSeries(gap, "a", KindWeekly, r0+2*hourMs), t0)
+	if want := "begin@0:10 read@90:80 rolled@" + at(r0+400) + ":0 begin@101:2"; got != want {
+		t.Fatalf("series\n got %s\nwant %s", got, want)
+	}
+	// 70 points over 90 h, 12 of them in the last day, and 2 since the reset; all of it in the week.
+	day, week := burns(gap)
+	if math.Abs(day-(0.7*12/90+0.02)) > 1e-9 || math.Abs(week-0.72) > 1e-9 {
+		t.Fatalf("burn %v over the day, %v over the week", day, week)
+	}
+	if d, w := burns(plain); d != day || w != week {
+		t.Fatalf("burn %v, %v without the reading between the resets, %v, %v with it", d, w, day, week)
+	}
+	// 90% read 200 ms before the reset first named, naming one 400 ms before it.
+	late := []LogEntry{plain[0], weekly(t0+90*hourMs, 0.80, r0), weekly(r0-200, 0.90, r0-400), next}
+	got = marks(AccountSeries(late, "a", KindWeekly, r0+2*hourMs), t0)
+	if want := "begin@0:10 read@90:80 read@" + at(r0-200) + ":90 rolled@100:0 begin@101:2"; got != want {
+		t.Fatalf("series\n got %s\nwant %s", got, want)
+	}
+	if _, week := burns(late); math.Abs(week-0.82) > 1e-9 {
+		t.Fatalf("burn %v over the week, want 0.82", week)
+	}
+}
+
 // A stretch with no reading for longer than the proxy can go unwatched is told, to the end too.
 func TestASeriesNamesItsUnreadStretches(t *testing.T) {
 	t0 := int64(1_800_000_000_000)

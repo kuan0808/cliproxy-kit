@@ -122,8 +122,14 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 	}
 	for _, r := range readings {
 		v, ok := verdicts[r.i]
-		if !ok || v == late || r.reset > 0 && r.t >= r.reset {
-			continue // a late reading, a fall still waiting at the end, or one of a window already ended
+		if !ok || v == late {
+			continue // a late reading, or a fall still waiting at the end
+		}
+		if v != begins && curReset > 0 {
+			curReset = max(curReset, r.reset) // readings of one window name resets a moment apart
+		}
+		if r.reset > 0 && r.t >= max(r.reset, curReset) {
+			continue // a reading of a window already ended
 		}
 		if rolled(r.t) && v == restart {
 			v = counts // the window ended at its reset: this fall is the next window's first reading
@@ -134,7 +140,7 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 			out.Points = append(out.Points, Point{T: r.t, Used: cur, Reset: curReset, Mark: MarkBegin})
 		case restart:
 			cur = r.u
-			if r.reset > 0 {
+			if curReset == 0 {
 				curReset = r.reset
 			}
 			mark := MarkLimit
