@@ -452,7 +452,9 @@ asks no provider.
 - **The pool** of a provider adds its accounts' figures, in parts of one account's window: 2.5 of 4
   is two and a half accounts' worth left of four. It counts the accounts the proxy holds and uses,
   each provider account once, and one it no longer holds until its last line, at that line's figure.
-  Accounts on different plans add unlike sizes; the page says so.
+  A disabled account is left out over the whole range, as the pool leaves it out: its line, its
+  share of the pooled history and its use in every pace go with it, while a removed one counts
+  until its last line. Accounts on different plans add unlike sizes; the page says so.
 - **A model's own week** (Fable's, from `x`) has a view of its own: each account's figure is the
   lesser of its week and the model's, as a pick judges it, and the pooled line begins where every
   account it holds has a figure of the model. The week in force at a model's first reading is
