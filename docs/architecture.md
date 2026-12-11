@@ -456,8 +456,8 @@ asks no provider.
   lesser of its week and the model's, as a pick judges it, and the pooled line begins where every
   account it holds has a figure of the model. The week in force at a model's first reading is
   estimated before it: it began a week before its reset with nothing used, and the first reading's
-  use is spread over that account's requests for the model, weighted as the report weighs them.
-  Earlier weeks stay empty.
+  use is spread over that account's requests for the model, weighted as the report weighs them;
+  with none, the week begins at that reading. Earlier weeks stay empty.
 - **The burn rate** at a pace (the last 1, 3, 6 or 24 hours, or 7 days) is the use within it, each
   rise spread evenly since the reading before; a fall is not use.
 - **The forecast** continues each pace for a week. Accounts are used in the order a pick takes them,

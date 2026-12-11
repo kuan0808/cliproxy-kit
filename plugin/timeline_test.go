@@ -185,6 +185,34 @@ func TestFablesViewStartsWhereEveryAccountsFigureIsKnown(t *testing.T) {
 	}
 }
 
+// a's week was read from twenty hours ago and its Fable week first ten hours ago, with no Fable
+// request logged: Fable's view begins at that reading, with nothing estimated and nothing used.
+func TestAModelsWeekWithNoRequestBeginsAtItsFirstReading(t *testing.T) {
+	now := time.Now()
+	n := now.UnixMilli()
+	hour := int64(time.Hour / time.Millisecond)
+	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	t.Cleanup(resetLogIndex)
+	saved := state
+	state = core.New(newBootID(), nil)
+	t.Cleanup(func() { state = saved })
+	const a = "claude-ada@example.com.json"
+	state.UpdateInventory([]core.CredInfo{{ID: a, Index: "1", Provider: "claude", Email: "ada@example.com"}})
+	reset := now.Add(72 * time.Hour).UnixMilli()
+	week := func(d time.Duration) core.LogEntry {
+		used := 0.30
+		return core.LogEntry{T: now.Add(d).UnixMilli(), Account: a, Provider: "claude", Poll: true, Used7d: &used, Reset7: reset}
+	}
+	first := week(-10 * time.Hour)
+	first.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: 0.60, Reset: reset}}
+	appendLines([]core.LogEntry{week(-20 * time.Hour), first})
+	v := viewOf(t, buildTimeline(n, "7d"), "7d_fable")
+	if v.Since != n-10*hour || len(v.Estimated) != 0 || paceOf(v, "24h").Burn != 0 {
+		t.Fatalf("since %v h ago, estimated %+v, burn %v", float64(n-v.Since)/float64(hour), v.Estimated, paceOf(v, "24h").Burn)
+	}
+}
+
 // A's Fable week ran from 40 days ago and was first read in the index 37 days ago, after a request.
 // Where the log holds a line from before the index's 38 days, that week may have been read in
 // lines aged out since, so it is not estimated; where the log began within the index, it is, from

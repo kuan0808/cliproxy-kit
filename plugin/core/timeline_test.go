@@ -184,6 +184,27 @@ func TestAModelsWeekBeforeItsFirstReadingIsEstimatedFromItsRequests(t *testing.T
 	}
 }
 
+// A model's week with no request of the model before its first reading has nothing to spread: the
+// series begins at that reading, and the 60% read there, used before, is no use since. Nor is the
+// step from the week's 30% to it in the lesser figure.
+func TestAModelsWeekWithNoRequestIsNotEstimated(t *testing.T) {
+	t0 := int64(1_800_000_000_000)
+	reset := t0 + 10*hourMs + 3*24*hourMs
+	week := weekly(t0, 0.30, t0+5*24*hourMs)
+	first := weekly(t0+10*hourMs, 0.30, t0+5*24*hourMs)
+	first.X = ModelWeeks{{Kind: unique.Make("7d_fable"), Used: 0.60, Reset: reset}}
+	lines := []LogEntry{week, first}
+	now := t0 + 11*hourMs
+	s := Estimate(AccountSeries(lines, "a", "7d_fable", now), lines, "a", "7d_fable", 0)
+	if got := marks(s, t0); s.Estimated != nil || got != "begin@10:60" {
+		t.Fatalf("series %s, estimated %v", got, s.Estimated)
+	}
+	least := Least(AccountSeries(lines, "a", KindWeekly, now), s)
+	if b, l := Burn(s, now, 24*hourMs), Burn(least, now, 24*hourMs); b != 0 || l != 0 {
+		t.Fatalf("burn %v, of the lesser figure %v", b, l)
+	}
+}
+
 // The estimate ends at the first reading's figure exactly, so the first reading is no rise: 1% read
 // after Fable requests of 100 and 2200 output tokens, whose spread by weight lands a float residue
 // off 1% when the parts are multiplied before they are divided.

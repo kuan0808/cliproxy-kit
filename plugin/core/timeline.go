@@ -164,10 +164,11 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 // Estimate fills a model's own week (kind) before its first reading, which a log written before
 // such readings were kept lacks: the window in force began a week before its reset with nothing
 // used, and its first reading's use is spread over the account's requests for that model between,
-// by weight. Its ends are read; only the shape between is estimated. Earlier windows stay empty:
-// without a reading to anchor them an estimate would rest on a rate that differs between accounts
-// several times over. The lines are the log's whole from kept on; a window that began before kept
-// may have been read in lines aged out since, so it is not estimated.
+// by weight; with none, there is nothing to spread and the series begins at its first reading. Its
+// ends are read; only the shape between is estimated. Earlier windows stay empty: without a reading
+// to anchor them an estimate would rest on a rate that differs between accounts several times over.
+// The lines are the log's whole from kept on; a window that began before kept may have been read in
+// lines aged out since, so it is not estimated.
 func Estimate(s Series, lines []LogEntry, account, kind string, kept int64) Series {
 	if len(s.Points) == 0 || s.Points[0].Mark != MarkBegin || s.Points[0].Reset == 0 {
 		return s
@@ -185,10 +186,13 @@ func Estimate(s Series, lines []LogEntry, account, kind string, kept int64) Seri
 			total += e.Weight()
 		}
 	}
+	if total <= 0 {
+		return s
+	}
 	points := []Point{{T: start, Reset: first.Reset, Mark: MarkEstimated}}
 	sum := 0.0
 	for _, e := range requests {
-		if w := e.Weight(); w > 0 && total > 0 {
+		if w := e.Weight(); w > 0 {
 			sum += w
 			points = append(points, Point{T: e.T, Used: first.Used * (sum / total), Reset: first.Reset, Mark: MarkEstimated})
 		}
