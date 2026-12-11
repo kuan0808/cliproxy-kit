@@ -19,6 +19,8 @@ export interface LedgerWindow {
   remaining: number;
   resetAtMs: number | null;
   stale: boolean;
+  /** A fall held until a reading confirms it: percent used it reads, when it is decided at the latest. */
+  confirming: { used: number; byMs: number } | null;
 }
 
 export interface LedgerRow {
@@ -48,6 +50,8 @@ export interface LedgerRow {
   twin: { fileName: string; email: string } | null;
   /** While it rests: when it is tried again and after how many failures; null otherwise. */
   resting: { untilMs: number; moments: number } | null;
+  /** Why its last quota read failed, with the HTTP status (0 for none); null once one worked. */
+  readFailure: { why: string; status: number } | null;
 }
 
 export interface LedgerGroup {
@@ -237,6 +241,10 @@ export function buildLedger(
             remaining: toPercent(window.remaining),
             resetAtMs: window.resetAtMs,
             stale: window.stale,
+            confirming: window.confirming && {
+              used: 100 - toPercent(window.confirming.remaining),
+              byMs: window.confirming.byMs,
+            },
           })),
           absent: cred.absent,
           sameAs: cred.sameAs,
@@ -244,6 +252,7 @@ export function buildLedger(
             ? { fileName: cred.sameAs, email: byId.get(cred.sameAs)?.email ?? '' }
             : null,
           resting: cred.rest && cred.rest.untilMs > nowMs ? cred.rest : null,
+          readFailure: cred.readFailure ? { why: cred.readFailure, status: cred.readStatus } : null,
         }));
       return buildGroup(provider, view.health, rows, view.fallbacks, nowMs);
     })

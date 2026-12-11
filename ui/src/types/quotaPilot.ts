@@ -15,6 +15,11 @@ export interface QuotaPilotWindow {
   resetAtMs: number | null;
   observedAtMs: number | null;
   stale: boolean;
+  /**
+   * A fall the plugin holds until a reading confirms it (a reset in place, or a late reading):
+   * what it reads, and when it is decided at the latest. `remaining` stays the figure in force.
+   */
+  confirming: { remaining: number; byMs: number } | null;
 }
 
 export interface QuotaPilotCredential {
@@ -40,6 +45,10 @@ export interface QuotaPilotCredential {
   sameAs: string;
   /** Its rest after failures in a row, while it has one: when it is tried again, after how many. */
   rest: QuotaPilotRest | null;
+  /** Why its last quota read failed (`login`, `refused`, `limited`…), '' once one worked. */
+  readFailure: string;
+  /** That failure's HTTP status, 0 for none. */
+  readStatus: number;
 }
 
 export interface QuotaPilotRest {
@@ -76,6 +85,8 @@ export interface QuotaPilotSnapshot {
   config: QuotaPilotConfig;
   providers: Record<string, QuotaPilotProvider>;
   lastError: string;
+  /** When that error happened; null when none, or from a plugin older than 0.2.3. */
+  lastErrorAtMs: number | null;
 }
 
 /** Token counts summed over requests. */

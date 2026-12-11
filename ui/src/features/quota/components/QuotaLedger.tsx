@@ -182,7 +182,12 @@ export function QuotaLedgerView({
         <footer className={styles.foot}>
           {live.lastError && (
             <p className={styles.lastError} role="status">
-              {t('quota_ledger.last_error', { message: live.lastError })}
+              {live.lastErrorAtMs === null
+                ? t('quota_ledger.last_error', { message: live.lastError })
+                : t('quota_ledger.last_error_at', {
+                    message: live.lastError,
+                    when: `${formatRelativeInstant(live.lastErrorAtMs, now, locale)} · ${formatInstantShort(live.lastErrorAtMs)}`,
+                  })}
             </p>
           )}
           {Object.entries(live.config.fallbackMap).map(([from, to]) => {
@@ -472,6 +477,17 @@ function LedgerRowItem({ row, kinds, groupKinds, soleAccount, now, locale, ident
             {t('quota_ledger.next')}
           </span>
         ) : null}
+        {row.readFailure && (
+          // Its figures are the last ones read; the next poll tries again.
+          <span className={styles.readFailed}>
+            {t('quota_ledger.read_failed', {
+              why: t(`quota_pilot.refresh_why_${row.readFailure.why}`, {
+                status: row.readFailure.status,
+                defaultValue: row.readFailure.why,
+              }),
+            })}
+          </span>
+        )}
         {row.serving && (
           <span title={t('quota_ledger.serving_title', { sessions: row.sessions })}>
             {t('quota_ledger.serving_count', { count: row.sessions })}
@@ -485,6 +501,16 @@ function LedgerRowItem({ row, kinds, groupKinds, soleAccount, now, locale, ident
 function LedgerMeter({ quotaWindow, now, locale }: { quotaWindow: LedgerWindow; now: number; locale?: string }) {
   const { t } = useTranslation();
   const reset = resetLine(quotaWindow.resetAtMs, now, locale);
+  const confirming =
+    quotaWindow.confirming && quotaWindow.confirming.byMs > now ? quotaWindow.confirming : null;
+  const confirmed = confirming && {
+    value: confirming.used,
+    time: new Date(confirming.byMs).toLocaleTimeString(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }),
+  };
   return (
     <div
       className={styles.meter}
@@ -512,7 +538,17 @@ function LedgerMeter({ quotaWindow, now, locale }: { quotaWindow: LedgerWindow; 
           style={{ width: `${usedOf(quotaWindow.remaining)}%` }}
         />
       </div>
-      <span className={styles.meterReset}>{reset ?? t('quota_ledger.no_reset')}</span>
+      {confirmed ? (
+        <span
+          className={styles.meterReset}
+          data-confirming="true"
+          title={t('quota_ledger.reset_confirming_title', confirmed)}
+        >
+          {t('quota_ledger.reset_confirming', confirmed)}
+        </span>
+      ) : (
+        <span className={styles.meterReset}>{reset ?? t('quota_ledger.no_reset')}</span>
+      )}
     </div>
   );
 }

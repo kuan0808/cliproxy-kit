@@ -62,7 +62,16 @@ const normalizeWindow = (value: unknown): QuotaPilotWindow | null => {
     resetAtMs: asInstantMs(value.reset_at),
     observedAtMs: asInstantMs(value.observed_at),
     stale: value.stale === true,
+    confirming: normalizeConfirming(value.confirming),
   };
+};
+
+const normalizeConfirming = (value: unknown): QuotaPilotWindow['confirming'] => {
+  if (!isRecord(value)) return null;
+  const byMs = asInstantMs(value.by);
+  return byMs === null
+    ? null
+    : { remaining: Math.min(1, Math.max(0, asNumber(value.remaining))), byMs };
 };
 
 const normalizeCredential = (value: unknown): QuotaPilotCredential | null => {
@@ -88,6 +97,8 @@ const normalizeCredential = (value: unknown): QuotaPilotCredential | null => {
     absent: asStrings(value.absent),
     sameAs: asString(value.same_as),
     rest: normalizeRest(value.rest),
+    readFailure: asString(value.read_failure),
+    readStatus: asNumber(value.read_status),
   };
 };
 
@@ -150,6 +161,7 @@ export function normalizeQuotaPilotSnapshot(value: unknown): QuotaPilotSnapshot 
     config: normalizeConfig(value.config),
     providers,
     lastError: asString(value.last_error),
+    lastErrorAtMs: asInstantMs(value.last_error_at),
   };
 }
 

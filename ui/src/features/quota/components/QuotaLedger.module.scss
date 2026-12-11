@@ -344,6 +344,14 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   color: var(--rest-color);
 }
 
+/* A read that failed: the figures are the last ones read, so a warning, not the red of an account
+   that cannot serve. */
+.readFailed {
+  color: var(--rest-color);
+  // Chinese wraps at its punctuation, not inside a word.
+  word-break: keep-all;
+}
+
 /* Window columns sit in the row grid directly, so every row lines up. */
 .meters {
   display: contents;
@@ -390,6 +398,11 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+
+  // Quota on its way back: the success text colour, readable in both themes.
+  &[data-confirming='true'] {
+    color: var(--success-badge-text);
+  }
 }
 
 .meterEmpty {

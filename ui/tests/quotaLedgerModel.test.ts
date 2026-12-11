@@ -115,6 +115,7 @@ describe('ledger', () => {
             resetAtMs: NOW_MS + 86_400_000,
             observedAtMs: NOW_MS,
             stale: false,
+            confirming: null,
           },
         ];
         reporting.absent = ['7d_absent'];

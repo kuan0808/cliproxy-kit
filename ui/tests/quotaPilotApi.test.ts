@@ -65,6 +65,8 @@ describe('quota-pilot snapshot API', () => {
   test('normalizes wire fields and drops unusable values', () => {
     const snapshot = normalizeQuotaPilotSnapshot({
       ...rawSnapshot,
+      last_error: 'auth list: host busy',
+      last_error_at: '2026-10-03T23:55:00Z',
       providers: {
         Claude: {
           health: 'on fire',
@@ -76,8 +78,12 @@ describe('quota-pilot snapshot API', () => {
               order: 1,
               tier: 1,
               sessions: -1,
+              read_failure: 'refused',
+              read_status: 403,
               windows: [
                 { kind: '7d', remaining: 1.4, reset_at: '0001-01-01T00:00:00Z' },
+                { kind: '5h', confirming: { remaining: 1, by: '2026-10-04T00:04:00Z' } },
+                { kind: '7d_fable', confirming: { remaining: 1 } },
                 { label: 'no kind' },
               ],
             },
@@ -97,15 +103,29 @@ describe('quota-pilot snapshot API', () => {
     expect(claude.health).toBe('unknown');
     expect(claude.credentials).toHaveLength(1);
     expect(claude.credentials[0].sessions).toBe(0);
-    expect(claude.credentials[0].windows).toEqual([
-      {
-        kind: '7d',
-        label: '7d',
-        remaining: 1,
-        resetAtMs: null,
-        observedAtMs: null,
-        stale: false,
-      },
+    expect(claude.credentials[0].windows.map((window) => [window.kind, window.confirming])).toEqual(
+      [
+        ['7d', null],
+        ['5h', { remaining: 1, byMs: Date.parse('2026-10-04T00:04:00Z') }],
+        ['7d_fable', null], // no time to be decided by: nothing to show
+      ]
+    );
+    expect(claude.credentials[0].windows[0]).toEqual({
+      kind: '7d',
+      label: '7d',
+      remaining: 1,
+      resetAtMs: null,
+      observedAtMs: null,
+      stale: false,
+      confirming: null,
+    });
+    expect([claude.credentials[0].readFailure, claude.credentials[0].readStatus]).toEqual([
+      'refused',
+      403,
+    ]);
+    expect([snapshot.lastError, snapshot.lastErrorAtMs]).toEqual([
+      'auth list: host busy',
+      Date.parse('2026-10-03T23:55:00Z'),
     ]);
     expect(normalizeQuotaPilotSnapshot(null)).toBeNull();
     expect(normalizeQuotaPilotSnapshot({ providers: [] })).toBeNull();

@@ -72,6 +72,7 @@ describe('QuotaLedger rendering', () => {
         resetAtMs: NOW_MS + 86_400_000,
         observedAtMs: NOW_MS,
         stale: false,
+        confirming: null,
       },
     ];
     twin.absent = ['5h'];
@@ -184,5 +185,51 @@ describe('a resting account', () => {
       now: NOW_MS + 5 * 60_000,
     });
     expect(later).not.toContain('resting after');
+  });
+});
+
+describe('what the plugin is still confirming or could not read', () => {
+  const variant = (change: (raw: typeof rawSnapshot) => void) => {
+    const raw = structuredClone(rawSnapshot) as typeof rawSnapshot;
+    change(raw);
+    return render({
+      snapshot: { status: 'live', snapshot: normalizeQuotaPilotSnapshot(raw)!, failure: null },
+    });
+  };
+  const bobOf = (raw: typeof rawSnapshot) =>
+    (
+      raw.providers as Record<string, { credentials: Record<string, unknown>[] }>
+    ).claude!.credentials.find((c) => c.id === 'claude-bob@example.com.json')!;
+
+  test('a reset in place being confirmed shows on its meter, with the figure in force until then', () => {
+    const markup = variant((raw) => {
+      const weekly = (bobOf(raw).windows as Record<string, unknown>[]).find(
+        (w) => w.kind === '7d'
+      )!;
+      weekly.confirming = { remaining: 1, by: new Date(NOW_MS + 3.5 * 60_000).toISOString() };
+    });
+    expect(markup).toContain('>37% used<');
+    expect(markup).toMatch(/>Confirming reset · \d\d:0[34]</);
+    expect(markup).toContain('A reading fell to 0% used with its reset time unchanged');
+  });
+
+  test('an account whose last read failed says why on its row', () => {
+    const markup = variant((raw) => {
+      Object.assign(bobOf(raw), { read_failure: 'refused', read_status: 403 });
+    });
+    expect(markup).toContain('Last quota read failed: login refused, HTTP 403');
+    expect(render()).not.toContain('Last quota read failed');
+  });
+
+  test('the plugin error says when it happened', () => {
+    const markup = variant((raw) => {
+      Object.assign(raw, {
+        last_error: 'auth list: host busy',
+        last_error_at: new Date(NOW_MS - 5 * 60_000).toISOString(),
+      });
+    });
+    expect(markup).toMatch(
+      /Last plugin error: auth list: host busy \(5 minutes ago · 10\/0\d, \d\d:55\)/
+    );
   });
 });
