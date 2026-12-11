@@ -4,7 +4,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
-import { CONFIRMING, blockedOthers, confirming, fmtDuration, kindLabel, missingText, restingNow, sevIn, untilIso, type Palette, type SessionAccount } from './logic'
+import { blockedOthers, countedIn, countedText, fmtDuration, kindLabel, missingText, restingNow, sevIn, untilIso, type Palette, type SessionAccount } from './logic'
 import type { SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
@@ -40,10 +40,12 @@ export function quotaPane(els: Els, P: Palette, head: RenderChildren[], items: S
 export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAccount | null, now: number, bodyColumns: number, bar: BarOf): { rows: RenderChildren[]; items: SettingRow[] } {
   const { Box, Text } = els
   const cols = Math.max(36, bodyColumns - 1)
-  // label, percent, bar, time to reset: the bar takes what is left, up to 24 cells.
+  // label, percent, bar, time to reset: the bar takes what is left, up to 24 cells, and leaves
+  // "counted in N min" whole while a reset in place waits.
   const LABEL = 14
   const PCT = 5
-  const RESET = 8
+  const waits = Object.values(snap.providers).some(v => v.credentials.some(c => c.windows.some(w => countedIn(w, now))))
+  const RESET = waits ? countedText(5).length : 8
   const barCells = Math.max(6, Math.min(24, cols - LABEL - PCT - RESET - 2))
   const title = (provider: string) => provider.charAt(0).toUpperCase() + provider.slice(1)
   const rows: RenderChildren[] = []
@@ -79,12 +81,13 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
         const left = w ? Math.round(w.remaining * 100) : 0
         const tone = !w || w.stale ? P.dim : sevIn(P, left)
         const label = w?.label ?? kindLabel(kind)
+        const counted = countedIn(w, now)
         rows.push(
           <Box key={`w-${c.id}-${kind}`} width={cols} alignItems="center">
             <Box width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>
             <Box width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone}>{w ? `${100 - left}%${w.stale ? '~' : ''}` : '—'}</Text></Box>
             <Box width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w ? 1 - w.remaining : 0, barCells, tone)}</Box>
-            <Text color={P.dim} wrap="truncate-end">{!w ? missingText(c, kind) : confirming(w, now) ? CONFIRMING : untilIso(w.reset_at, now)}</Text>
+            <Text color={P.dim} wrap="truncate-end">{!w ? missingText(c, kind) : counted ? countedText(counted) : untilIso(w.reset_at, now)}</Text>
           </Box>,
         )
       }

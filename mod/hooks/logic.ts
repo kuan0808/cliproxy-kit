@@ -326,22 +326,27 @@ export function blockedOthers(view: SnapProvider, current: string, now: number):
 /** A model as the band names it: "opus-5-5" for "claude-opus-5-5". */
 export const shortModel = (model: string) => model.replace(/^claude-/, '')
 
-/** "resets in 3h 20m", "resetting now", or "no reset pending". */
-/** Whether a window's newer, lower reading is still waiting for a second one to confirm it. */
-export function confirming(w: SnapWindow | undefined, now: number): boolean {
-  return Date.parse(w?.confirming?.by ?? '') > now
+/**
+ * In how many minutes a window's newer, lower reading counts at the latest, while it waits for a
+ * second reading to confirm it (a reset in place, or a late reading); undefined when none waits.
+ */
+export function countedIn(w: SnapWindow | undefined, now: number): number | undefined {
+  const left = Date.parse(w?.confirming?.by ?? '') - now
+  return left > 0 ? Math.ceil(left / 60_000) : undefined
 }
 
+/** "counted in 3 min": when a reset in place counts at the latest. */
+export const countedText = (minutes: number) => `counted in ${minutes} min`
+
+/** "resets in 3h 20m", "resetting now", or "no reset pending". */
 export function resetText(reset: string): string {
   if (!reset) return 'no reset pending'
   return reset === 'now' ? 'resetting now' : `resets in ${reset}`
 }
 
-export const CONFIRMING = 'confirming reset'
-
-/** A meter's caption: its reset, or that a reset in place waits for a second reading. */
-export function captionOf(m: { reset: string; confirming?: true }): string {
-  return m.confirming ? CONFIRMING : resetText(m.reset)
+/** A meter's caption: when a reset in place counts, or else its reset. */
+export function captionOf(m: { reset: string; countedIn?: number }): string {
+  return m.countedIn ? countedText(m.countedIn) : resetText(m.reset)
 }
 
 /** Accounts the switch list offers: same provider, another account, able to serve the session's next model. */

@@ -138,8 +138,12 @@ function inTime<T>($: $T, call: Promise<T>, late: () => T): Promise<T> {
 const MAX_FETCHES = 3
 const fetchesInFlight = new Map<string, number>()
 
-/** A read of the proxy that rejects as a network error once it outlasts the deadline. */
-async function fetchInTime($: $T, url: string, headers: Record<string, string>) {
+/**
+ * A read of the proxy that rejects as a network error once it outlasts the deadline. A command it
+ * carries whose request, still open when the read gave up, ends without a snapshot goes with the
+ * next read, as one whose read ends so in time does (refreshOnce).
+ */
+async function fetchInTime($: $T, url: string, headers: Record<string, string>, command?: Command) {
   const active = fetchesInFlight.get(url) ?? 0
   if (active >= MAX_FETCHES) throw new Error(W.readGaveUp(READ_DEADLINE_MS))
   fetchesInFlight.set(url, active + 1)
@@ -148,16 +152,38 @@ async function fetchInTime($: $T, url: string, headers: Record<string, string>) 
     if (left) fetchesInFlight.set(url, left)
     else fetchesInFlight.delete(url)
   })
-  if (headers['X-Band-Command']) {
+  let gaveUp = false
+  if (command) {
     commandInFlight = true
-    call = call.finally(() => {
-      commandInFlight = false
-      if (outbox.length) void refresh($, false)
-    })
+    call = call
+      .then(
+        r => {
+          if (gaveUp && !readBand(r.status, r.text).snap) putBack(command)
+          return r
+        },
+        err => {
+          if (gaveUp) putBack(command)
+          throw err
+        }
+      )
+      .finally(() => {
+        commandInFlight = false
+        if (outbox.length) void refresh($, false)
+      })
   }
   return inTime($, call, () => {
+    gaveUp = true
     throw new Error(W.readGaveUp(READ_DEADLINE_MS))
   })
+}
+
+/**
+ * Puts a command whose read ended without a snapshot (it failed, or met no quota-pilot) back for
+ * the next read: the plugin acknowledges a command by its id, so one sent twice is applied once.
+ * A Switch now press keeps its own 5 s rule and is not sent again.
+ */
+function putBack(command: Command) {
+  if (command.waited_ms === undefined) outbox.unshift(command)
 }
 
 // One refresh runs at a time, so a slow one never writes over the result of a newer one, and at
@@ -168,7 +194,8 @@ let waiting: Promise<Snap | null> | null = null
 let waitingFull = false
 // Commands for a proxy read over the network, each sent with the next read of /band (see
 // sendCommand): plugin resources are read-only routes.
-const outbox: { command_id: string; session: string; waited_ms?: number }[] = []
+type Command = { command_id: string; session: string; waited_ms?: number }
+const outbox: Command[] = []
 let commandInFlight = false
 let pressGeneration = 0
 let sendingPress: { press: Press; generation: number } | null = null
@@ -253,7 +280,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     }
     for (const [name, value] of said) if (value) headers[name] = encodeURIComponent(value)
     const bandUrl = `${url}/v0/resource/plugins/quota-pilot/band`
-    let command: (typeof outbox)[number] | undefined
+    let command: Command | undefined
     if (!commandInFlight && (fetchesInFlight.get(bandUrl) ?? 0) < MAX_FETCHES && outbox.length) {
       // A command goes only while its pending entry waits: one that met no answer in its time is
       // not sent later.
@@ -276,17 +303,16 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     if (command) headers['X-Band-Command'] = encodeURIComponent(JSON.stringify(command))
     let error: BandError | null = null
     try {
-      const r = await fetchInTime($, bandUrl, headers)
+      const r = await fetchInTime($, bandUrl, headers, command)
       ;({ snap, error } = readBand(r.status, r.text))
     } catch (err) {
       error = { kind: 'network', message: networkReason(err instanceof Error ? err.message : String(err)) }
     }
     if (snap) answeredBy = url
-    // A command whose read ended without a snapshot (it failed, or met no quota-pilot) goes with
-    // the next read: the plugin acknowledges a command by its id, so one sent twice is applied
-    // once. One whose read gave up while its request is still open may yet arrive, and a Switch
-    // now press keeps its own 5 s rule: neither is sent again.
-    if (command && !snap && !commandInFlight && command.waited_ms === undefined) outbox.unshift(command)
+    // A command whose read ended without a snapshot goes with the next read. One whose read gave up
+    // while its request is still open may yet arrive: it goes back only if that request ends so
+    // (fetchInTime).
+    if (command && !snap && !commandInFlight) putBack(command)
     pressInput.bandError = error
     await settlePress($, snap, await $.clock.now())
     if (snap) pressInput.snap = snap

@@ -501,16 +501,13 @@ function LedgerRowItem({ row, kinds, groupKinds, soleAccount, now, locale, ident
 function LedgerMeter({ quotaWindow, now, locale }: { quotaWindow: LedgerWindow; now: number; locale?: string }) {
   const { t } = useTranslation();
   const reset = resetLine(quotaWindow.resetAtMs, now, locale);
-  const confirming =
-    quotaWindow.confirming && quotaWindow.confirming.byMs > now ? quotaWindow.confirming : null;
-  const confirmed = confirming && {
-    value: confirming.used,
-    time: new Date(confirming.byMs).toLocaleTimeString(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }),
-  };
+  // A fall held until a reading confirms it: when it counts at the latest.
+  const { confirming } = quotaWindow;
+  const counted = confirming &&
+    confirming.byMs > now && {
+      value: confirming.used,
+      minutes: Math.ceil((confirming.byMs - now) / 60_000),
+    };
   return (
     <div
       className={styles.meter}
@@ -538,13 +535,13 @@ function LedgerMeter({ quotaWindow, now, locale }: { quotaWindow: LedgerWindow; 
           style={{ width: `${usedOf(quotaWindow.remaining)}%` }}
         />
       </div>
-      {confirmed ? (
+      {counted ? (
         <span
           className={styles.meterReset}
           data-confirming="true"
-          title={t('quota_ledger.reset_confirming_title', confirmed)}
+          title={t('quota_ledger.reset_counted_title', counted)}
         >
-          {t('quota_ledger.reset_confirming', confirmed)}
+          {t('quota_ledger.reset_counted', counted)}
         </span>
       ) : (
         <span className={styles.meterReset}>{reset ?? t('quota_ledger.no_reset')}</span>

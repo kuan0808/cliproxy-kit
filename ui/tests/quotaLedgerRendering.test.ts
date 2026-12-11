@@ -201,7 +201,7 @@ describe('what the plugin is still confirming or could not read', () => {
       raw.providers as Record<string, { credentials: Record<string, unknown>[] }>
     ).claude!.credentials.find((c) => c.id === 'claude-bob@example.com.json')!;
 
-  test('a reset in place being confirmed shows on its meter, with the figure in force until then', () => {
+  test('a reset in place waiting for a second reading shows when it counts, with the figure in force until then', () => {
     const markup = variant((raw) => {
       const weekly = (bobOf(raw).windows as Record<string, unknown>[]).find(
         (w) => w.kind === '7d'
@@ -209,8 +209,9 @@ describe('what the plugin is still confirming or could not read', () => {
       weekly.confirming = { remaining: 1, by: new Date(NOW_MS + 3.5 * 60_000).toISOString() };
     });
     expect(markup).toContain('>37% used<');
-    expect(markup).toMatch(/>Confirming reset · \d\d:0[34]</);
+    expect(markup).toContain('>Counted in 4 min<');
     expect(markup).toContain('A reading fell to 0% used with its reset time unchanged');
+    expect(markup).toContain('in 4 min at the latest');
   });
 
   test('an account whose last read failed says why on its row', () => {
@@ -221,15 +222,18 @@ describe('what the plugin is still confirming or could not read', () => {
     expect(render()).not.toContain('Last quota read failed');
   });
 
-  test('the plugin error says when it happened', () => {
-    const markup = variant((raw) => {
-      Object.assign(raw, {
-        last_error: 'auth list: host busy',
-        last_error_at: new Date(NOW_MS - 5 * 60_000).toISOString(),
+  test('the plugin error says when it happened, on a 24-hour clock', () => {
+    const failedAt = (at: number) =>
+      variant((raw) => {
+        Object.assign(raw, {
+          last_error: 'auth list: host busy',
+          last_error_at: new Date(at).toISOString(),
+        });
       });
-    });
-    expect(markup).toMatch(
-      /Last plugin error: auth list: host busy \(5 minutes ago · 10\/0\d, \d\d:55\)/
+    expect(failedAt(NOW_MS - 5 * 60_000)).toMatch(
+      /Last plugin error: auth list: host busy \(5 minutes ago · [^)]*23:55\)/
     );
+    // Five past midnight reads 00:05, never 24:05.
+    expect(failedAt(NOW_MS - 24 * 60 * 60_000 + 5 * 60_000)).toMatch(/ · [^)]*\b00:05\)/);
   });
 });

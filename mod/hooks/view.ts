@@ -10,7 +10,7 @@ import {
   cannotTake,
   coldConfirmed,
   coldTurn,
-  confirming,
+  countedIn,
   fmtDuration,
   fmtTokens,
   fmtUsd,
@@ -46,8 +46,8 @@ import {
   type Settings,
 } from './logic'
 
-/** `confirming`: a reset in place waits for a second reading, and `remaining` is the figure before it. */
-export type Meter = { remaining: number; reset: string; stale: boolean; label: string; confirming?: true }
+/** `countedIn`: minutes until a reset in place counts, while `remaining` is the figure before it. */
+export type Meter = { remaining: number; reset: string; stale: boolean; label: string; countedIn?: number }
 
 /**
  * A quota window the band shows: its reading, or in `missing` why it has none. `label` names its
@@ -201,7 +201,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const longContext = !route && /\[1m\]$/.test(sess.model) ? ' 1M' : ''
 
   const meterOf = (w: SnapWindow | undefined): Meter | undefined =>
-    w ? { remaining: w.remaining * 100, reset: untilIso(w.reset_at, now), stale: w.stale, label: w.label, ...(confirming(w, now) && { confirming: true as const }) } : undefined
+    w ? { remaining: w.remaining * 100, reset: untilIso(w.reset_at, now), stale: w.stale, label: w.label, countedIn: countedIn(w, now) } : undefined
   let five: Meter | undefined
   let week: Meter | undefined
   let account = ''

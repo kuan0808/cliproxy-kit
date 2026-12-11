@@ -580,6 +580,37 @@ test('a switch whose read fails goes with the next read, and not after its wait 
   expect(commands).toHaveLength(sent)
 })
 
+for (const ending of ['fails', 'answers without a snapshot'] as const) {
+  test(`a switch whose read gives up while its request stays open, which then ${ending}, goes with the next read`, async ($, on) => {
+    const clock = stubSession(on, SNAP)
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    // The read that carries the switch meets a proxy that takes the request and stays silent.
+    let end: (reply: OpEventResult<'http.fetch'>) => void = () => undefined
+    duringFetch = async url => {
+      if (url.endsWith('/band') && commands.length === 1 && !failure) failure = new Promise(resolve => { end = resolve })
+    }
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+    await ui.press({ key: 'switch' })
+    await ui.press({ key: 'to-claude-k' })
+    await ui.unmount()
+    expect(commands).toHaveLength(1)
+    duringFetch = undefined
+    await clock.advance(3_000) // the read gives up; its request stays open
+    failure = undefined
+    await clock.advance(10_000) // the reads meanwhile do not send it again
+    expect(commands).toHaveLength(1)
+    end(ending === 'fails' ? { deny: 'connection closed' } : { value: { status: 502, ok: false, headers: {}, text: 'Bad Gateway' } })
+    await clock.settle()
+    expect(commands).toHaveLength(2)
+    expect(commands[1]!.command_id).toBe(commands[0]!.command_id)
+    snapshot = { ...SNAP, acks: [{ command_id: commands[0]!.command_id!, session: 's1', status: 'applied', at: new Date().toISOString() }] }
+    await clock.advance(10_000)
+    const after = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+    expect((await after.find({ key: 'notice' }))?.text).toMatch(/Switch to k•••: done/)
+    await after.unmount()
+  })
+}
+
 test('band forgets the conversation it leaves, on a resume as on a clear', async ($, on) => {
   stubSession(on, SNAP)
   // A reply that wrote and read the prompt cache, as the engine reports it.
@@ -658,9 +689,10 @@ test('band on another device names a session Claude Code has not titled by its f
   expect(sent['X-Band-Title']).toBe('Greeting%20and%20setup')
 })
 
-test('a reset in place being confirmed shows on the tile and in the pane, until its time to confirm has passed', async ($, on) => {
+test('a reset in place waiting for a second reading shows on the tile and in the pane when it counts', async ($, on) => {
   // d•••'s weekly reading fell with its reset time unchanged: the plugin holds the figure before
-  // it until a second reading confirms the fall. k•••'s wait is over: what it shows is what counts.
+  // it until a second reading confirms the fall, in 3 minutes at the latest. k•••'s wait is over:
+  // what it shows is what counts.
   const confirming = (id: string, by: number) => (c: SnapCred) => c.id === id
     ? { ...c, windows: c.windows.map(w => (w.kind === '7d' ? { ...w, confirming: { remaining: 1, by: iso(by) } } : w)) }
     : c
@@ -678,16 +710,18 @@ test('a reset in place being confirmed shows on the tile and in the pane, until 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     expect(await ui.find({ text: /^42%$/ })).toBeDefined()
-    expect(await ui.find({ text: /^confirming reset$/ })).toBeDefined()
+    expect(await ui.find({ text: /^counted in 3 min$/ })).toBeDefined()
     expect(await ui.find({ text: /^resets in 1d 3h$/ })).toBeUndefined()
     await ui.unmount()
-    const pane = await $.ui.mount({
-      plugin: 'quota-band', surface, component: 'Pane', requestId: 'quota',
-      props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 72, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-    } as never)
-    expect((await pane.findAll({ text: /^confirming reset$/ })).length).toBe(1)
-    expect(await pane.find({ text: /^4d 2h$/ })).toBeDefined()
-    await pane.unmount()
+    for (const bodyColumns of [72, 56]) {
+      const pane = await $.ui.mount({
+        plugin: 'quota-band', surface, component: 'Pane', requestId: 'quota',
+        props: { title: 'Accounts and quota', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+      } as never)
+      expect((await pane.findAll({ text: /^counted in 3 min$/ })).length).toBe(1)
+      expect(await pane.find({ text: /^4d 2h$/ })).toBeDefined()
+      await pane.unmount()
+    }
   }
 })
 
@@ -3420,7 +3454,8 @@ for (const [first, second] of [['switch', 'route'], ['route', 'unroute'], ['unro
         ? { deny: 'connection closed' }
         : { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(snapshot) } })
       await clock.settle()
-      expect(commands.map(c => c.action)).toEqual([first, second])
+      // One whose request failed goes again, still ahead of the next.
+      expect(commands.map(c => c.action)).toEqual(outcome === 'failed' ? [first, first, second] : [first, second])
     })
   }
 }
