@@ -40,12 +40,11 @@ func timelineRange(rng string) (string, int64) {
 }
 
 type timelineDoc struct {
-	GeneratedAt int64              `json:"generated_at"`
-	Range       string             `json:"range"`
-	From        int64              `json:"from"`  // the chart's start
-	To          int64              `json:"to"`    // now
-	Until       int64              `json:"until"` // the forecast's end
-	Providers   []timelineProvider `json:"providers"`
+	Range     string             `json:"range"`
+	From      int64              `json:"from"`  // the chart's start
+	To        int64              `json:"to"`    // now
+	Until     int64              `json:"until"` // the forecast's end
+	Providers []timelineProvider `json:"providers"`
 }
 
 type timelineProvider struct {
@@ -142,7 +141,7 @@ func (m *timelineMember) of(kind string) core.Series {
 
 func buildTimeline(now int64, asked string) timelineDoc {
 	rng, back := timelineRange(asked)
-	doc := timelineDoc{GeneratedAt: now, Range: rng, From: now - back, To: now, Until: now + timelineHorizon, Providers: []timelineProvider{}}
+	doc := timelineDoc{Range: rng, From: now - back, To: now, Until: now + timelineHorizon, Providers: []timelineProvider{}}
 	since := now - usageDays*day
 	view, _, logStart, done := logView(since)
 	defer done()
@@ -233,21 +232,29 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 	// shown is each account's figure in this view: its week, or for a model's own week the lesser of
 	// the two (its week alone where the provider says the model has no separate limit).
 	shown := map[string]core.Series{}
-	var pool []core.Member
 	for _, m := range members {
 		s := m.of(core.KindWeekly)
 		if model && !m.absent[kind] {
 			s = core.Least(s, m.of(kind))
 		}
 		shown[m.id] = s
-		if len(s.Points) == 0 {
-			continue
-		}
-		pool = append(pool, core.Member{ID: m.id, Series: s, Until: m.until})
-		if model && !m.removed {
+		if model && !m.removed && len(s.Points) > 0 {
 			v.Since = max(v.Since, s.Points[0].T)
 		}
 	}
+	// An account gone by the time the view begins takes no part in it.
+	var in []*timelineMember
+	var pool []core.Member
+	for _, m := range members {
+		if m.removed && m.until <= v.Since {
+			continue
+		}
+		in = append(in, m)
+		if s := shown[m.id]; len(s.Points) > 0 {
+			pool = append(pool, core.Member{ID: m.id, Series: s, Until: m.until})
+		}
+	}
+	members = in
 	pooled := core.Pooled(pool, v.Since, now)
 	if n := len(pooled); n > 0 {
 		v.Left, v.Capacity = pooled[n-1].Left, pooled[n-1].Capacity

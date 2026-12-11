@@ -631,7 +631,6 @@ export function normalizeQuotaPilotTimeline(value: unknown): QuotaPilotTimeline 
   if (!isRecord(value) || !Array.isArray(value.providers)) return null;
   const range = asString(value.range);
   return {
-    generatedAtMs: asNumber(value.generated_at),
     range: (TIMELINE_RANGES.has(range) ? range : '7d') as QuotaPilotTimelineRange,
     fromMs: asNumber(value.from),
     toMs: asNumber(value.to),

@@ -240,7 +240,13 @@ func (c *Cred) waiting(kind string) (Window, bool) {
 // the window ending.
 func (c *Cred) inPlace(w Window) bool {
 	old, ok := c.Windows[w.Kind]
-	return ok && w.ObservedAt.Before(old.ResetAt)
+	return ok && startsOverInPlace(w.ObservedAt, old.ResetAt)
+}
+
+// startsOverInPlace tells whether a fall read at t starts over in place a window that resets at
+// reset: one read at or after it, or with no reset known, is the window ending.
+func startsOverInPlace(t, reset time.Time) bool {
+	return t.Before(reset)
 }
 
 // planChanged lets a fall of any size start the account's windows over for a while.

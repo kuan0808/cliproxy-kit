@@ -47,7 +47,6 @@ const C = 'claude-c@example.com.json';
 // left the proxy two days ago after a limit change; a night went partly unread. Fable's week is
 // known for every account only from twelve hours ago, estimated until two hours ago.
 const rawTimeline = {
-  generated_at: NOW,
   range: '7d',
   from: NOW - 7 * DAY_MS,
   to: NOW,
@@ -330,6 +329,9 @@ describe('timeline chart model', () => {
     expect(stepPath(f, points, 60, 100)).toBe('M80 50H120');
     expect(stepPath(f, [[50, 1]], 0, 100)).toBe('M70 50H120');
     expect(stepPath(f, [], 0, 100)).toBe('');
+    // An account gone before the stretch begins draws nothing, not a line back to it.
+    expect(stepPath(f, points, 60, 30)).toBe('');
+    expect(stepPath(f, points, 60, 60)).toBe('');
   });
 
   test('the percent axis counts whole accounts, at most five ticks', () => {

@@ -103,6 +103,32 @@ func TestAWindowEndsOnceAtTheLatestResetItsReadingsName(t *testing.T) {
 	}
 }
 
+// As in the live state, a fall in a window that names no reset is no reset in place: the window
+// may as well have ended.
+func TestAFallInAWindowWithNoResetKnownIsNoResetInPlace(t *testing.T) {
+	t0 := int64(1_800_000_000_000)
+	lines := []LogEntry{weekly(t0, 0.60, 0), weekly(t0+hourMs, 0, 0), weekly(t0+hourMs+2*60*1000, 0, 0)}
+	if got, want := marks(AccountSeries(lines, "a", KindWeekly, t0+2*hourMs), t0), "begin@0:60 read@1:0"; got != want {
+		t.Fatalf("series\n got %s\nwant %s", got, want)
+	}
+}
+
+// A rise is spread from the reading before it, though that one read no rise: after a quiet night
+// (50% at 22:50, then 50% at 09:00 and 53% at 09:20) the 3 points all fall after 09:00.
+func TestBurnSpreadsARiseFromTheReadingBeforeIt(t *testing.T) {
+	t0 := int64(1_800_000_000_000) // 22:50
+	reset := t0 + 100*hourMs
+	min := int64(60 * 1000)
+	lines := []LogEntry{weekly(t0, 0.50, reset), weekly(t0+610*min, 0.50, reset), weekly(t0+630*min, 0.53, reset)}
+	now := t0 + 640*min // 09:30
+	s := AccountSeries(lines, "a", KindWeekly, now)
+	for _, h := range []int64{1, 3, 6} {
+		if got := Burn(s, now, h*hourMs); math.Abs(got-0.03) > 1e-9 {
+			t.Errorf("burn over %dh = %v, want 0.03", h, got)
+		}
+	}
+}
+
 // A stretch with no reading for longer than the proxy can go unwatched is told, to the end too.
 func TestASeriesNamesItsUnreadStretches(t *testing.T) {
 	t0 := int64(1_800_000_000_000)

@@ -469,8 +469,8 @@ asks no provider.
 - **Lines are thinned** to 360 equal stretches, each keeping its first, lowest, highest and last
   point, so every rise and reset a chart can show stays; figures keep four places.
 
-The document: `generated_at`, `range`, `from` (the chart's start), `to` (now), `until` (the
-forecast's end) and `providers`, each `{provider, views}`, its week first and then each model's.
+The document: `range`, `from` (the chart's start), `to` (now), `until` (the forecast's end) and
+`providers`, each `{provider, views}`, its week first and then each model's.
 A view has `kind`, `since`, `left`, `capacity`, `pooled` (`[t, left, capacity]`, a step to the
 next), `unread` (`{from, to, read, of}`: how many of the counted accounts were read), `estimated`,
 `accounts`, `forecast` (the ids each forecast point lists) and `paces`. An account has `id`,

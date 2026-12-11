@@ -284,6 +284,7 @@ const r = (n: number) => Math.round(n * 10) / 10;
  * up or down to it. Empty where the series has no value.
  */
 export function stepPath(f: Frame, points: number[][], from: number, to: number): string {
+  if (to <= from) return '';
   const start = stepAt(points, from);
   const inside = points.filter(([t]) => t > from && t < to);
   if (start === null && inside.length === 0) return '';

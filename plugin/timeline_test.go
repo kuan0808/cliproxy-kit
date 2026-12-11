@@ -159,7 +159,7 @@ func TestTheTimelinePoolsTheWeekAndForecastsWhenItRunsOut(t *testing.T) {
 }
 
 // Fable's view is each account's lesser figure from where every held account's is known, its week
-// before the first reading estimated from its requests, and the account gone has none.
+// before the first reading estimated from its requests, and the account gone before then left out.
 func TestFablesViewStartsWhereEveryAccountsFigureIsKnown(t *testing.T) {
 	now := time.Now()
 	seedTimeline(t, now)
@@ -173,14 +173,14 @@ func TestFablesViewStartsWhereEveryAccountsFigureIsKnown(t *testing.T) {
 	if math.Abs(v.Left-0.85) > 1e-9 || v.Capacity != 2 {
 		t.Fatalf("left %v of %d", v.Left, v.Capacity)
 	}
-	if timelineAccountOf(t, v, "c•••").Counted {
-		t.Fatal("c read no Fable week and counts")
+	if len(v.Accounts) != 2 {
+		t.Fatalf("accounts %+v", v.Accounts)
 	}
 	if len(v.Estimated) != 1 || v.Estimated[0] != (core.Stretch{From: n - 12*hour, To: n - 2*hour}) {
 		t.Fatalf("estimated %+v", v.Estimated)
 	}
-	// Over the last day a's lesser figure rose 5 points over 46 h, 23 of them in the day; b's 10.
-	if got := paceOf(v, "24h").Burn; math.Abs(got-0.125/24) > 1e-9 {
+	// Over the last day a's lesser figure rose 5 points since its Fable reading two hours ago; b's 10.
+	if got := paceOf(v, "24h").Burn; math.Abs(got-0.15/24) > 1e-9 {
 		t.Fatalf("24h burn %v", got)
 	}
 }
@@ -225,6 +225,39 @@ func TestAModelsWeekIsNotEstimatedWhereOlderLinesAgedOut(t *testing.T) {
 	want := core.Stretch{From: at(-37*day - 12*time.Hour), To: at(-37 * day)}
 	if got := estimated(inIndex); len(got) != 1 || got[0] != want {
 		t.Fatalf("estimated %+v, want %+v", got, want)
+	}
+}
+
+// x left the proxy two days ago and a came twelve hours ago: Fable's view, which begins where a's
+// figure is known, leaves x out, while the week's view counts x until its last line.
+func TestAnAccountGoneBeforeAModelsViewBeginsIsLeftOut(t *testing.T) {
+	now := time.Now()
+	n := now.UnixMilli()
+	hour := int64(time.Hour / time.Millisecond)
+	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	t.Cleanup(resetLogIndex)
+	saved := state
+	state = core.New(newBootID(), nil)
+	t.Cleanup(func() { state = saved })
+	const a, x = "claude-ada@example.com.json", "claude-xu@example.com.json"
+	state.UpdateInventory([]core.CredInfo{{ID: a, Index: "1", Provider: "claude", Email: "ada@example.com"}})
+	reset := now.Add(72 * time.Hour).UnixMilli()
+	read := func(id string, d time.Duration, week, fable float64) core.LogEntry {
+		return core.LogEntry{T: now.Add(d).UnixMilli(), Account: id, Provider: "claude", Poll: true, Used7d: &week, Reset7: reset,
+			X: core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: fable, Reset: reset}}}
+	}
+	appendLines([]core.LogEntry{read(x, -72*time.Hour, 0.2, 0.3), read(x, -48*time.Hour, 0.3, 0.4), read(a, -12*time.Hour, 0.1, 0.2)})
+	doc := buildTimeline(n, "7d")
+	v := viewOf(t, doc, "7d_fable")
+	if v.Since != n-12*hour || len(v.Accounts) != 1 || v.Accounts[0].ID != a {
+		t.Fatalf("since %v h ago, accounts %+v", float64(n-v.Since)/float64(hour), v.Accounts)
+	}
+	if len(v.Pooled) == 0 || v.Pooled[0] != [3]float64{float64(n - 12*hour), 0.8, 1} {
+		t.Fatalf("pooled %v", v.Pooled)
+	}
+	if w := viewOf(t, doc, "7d"); len(w.Accounts) != 2 {
+		t.Fatalf("the week's accounts %+v", w.Accounts)
 	}
 }
 

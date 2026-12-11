@@ -491,7 +491,6 @@ export interface QuotaPilotTimelineProvider {
 
 /** quota-pilot's `timeline` route: each provider's quota left over time, and its forecast. */
 export interface QuotaPilotTimeline {
-  generatedAtMs: number;
   range: QuotaPilotTimelineRange;
   fromMs: number;
   toMs: number;

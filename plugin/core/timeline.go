@@ -3,6 +3,7 @@ package core
 import (
 	"math"
 	"sort"
+	"time"
 )
 
 // The timeline: an account's readings of one window kind over time, its provider's accounts
@@ -21,12 +22,14 @@ const (
 )
 
 // Point is a reading the series keeps: the part of the window used from T on, its reset, and why
-// it is kept.
+// it is kept. From is the reading of its window before a rise, which the rise is spread from (the
+// point before when earlier or not known).
 type Point struct {
 	T     int64
 	Used  float64
 	Reset int64
 	Mark  string
+	From  int64
 }
 
 // Stretch is a span of time in unix milliseconds.
@@ -76,16 +79,17 @@ func KindPeriod(kind string) int64 {
 // once it settles as a reset in place, and a window whose reset passed rolls to nothing used.
 func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 	type reading struct {
-		i, t, reset int64
-		u           float64
+		t, reset int64
+		u        float64
+		v        verdict
+		decided  bool
 	}
-	var readings []reading
-	verdicts := map[int64]verdict{}
-	k := track[int64]{emit: func(i int64, v verdict) { verdicts[i] = v }}
+	readings := make([]reading, 0, len(lines))
+	k := track[int]{emit: func(i int, v verdict) { readings[i].v, readings[i].decided = v, true }}
 	period := KindPeriod(kind)
 	var out Series
 	last := int64(0)
-	for i, e := range lines {
+	for _, e := range lines {
 		if e.Account != account || e.T > until {
 			continue
 		}
@@ -104,59 +108,54 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 		if reset > 0 {
 			w = reset - period
 		}
-		k.add(sample{e.T, w, *used}, int64(i))
-		readings = append(readings, reading{i: int64(i), t: e.T, reset: reset, u: *used})
+		readings = append(readings, reading{t: e.T, reset: reset, u: *used})
+		k.add(sample{e.T, w, *used}, len(readings)-1)
 	}
 	if last > 0 && until-last > unwatched {
 		out.Unread = append(out.Unread, Stretch{From: last, To: until})
 	}
 	k.settle(until)
-	cur, curReset := -1.0, int64(0)
-	rolled := func(t int64) bool {
+	// cur is the window in force's highest use, curReset its reset, seen when it was last read.
+	cur, curReset, seen := -1.0, int64(0), int64(0)
+	rolled := func(t int64) {
 		if cur >= 0 && curReset > 0 && t >= curReset {
 			out.Points = append(out.Points, Point{T: curReset, Mark: MarkRolled})
-			cur, curReset = 0, 0
-			return true
+			cur, curReset, seen = 0, 0, curReset
 		}
-		return false
 	}
 	for _, r := range readings {
-		v, ok := verdicts[r.i]
-		if !ok || v == late {
+		if !r.decided || r.v == late {
 			continue // a late reading, or a fall still waiting at the end
 		}
-		if v != begins && curReset > 0 {
+		if r.v != begins && curReset > 0 {
 			curReset = max(curReset, r.reset) // readings of one window name resets a moment apart
 		}
 		if r.reset > 0 && r.t >= max(r.reset, curReset) {
 			continue // a reading of a window already ended
 		}
-		if rolled(r.t) && v == restart {
-			v = counts // the window ended at its reset: this fall is the next window's first reading
-		}
-		switch v {
-		case begins:
+		rolled(r.t)
+		switch {
+		case r.v == begins:
 			cur, curReset = r.u, r.reset
 			out.Points = append(out.Points, Point{T: r.t, Used: cur, Reset: curReset, Mark: MarkBegin})
-		case restart:
+		case r.v == restart && startsOverInPlace(time.UnixMilli(r.t), time.UnixMilli(curReset)):
 			cur = r.u
-			if curReset == 0 {
-				curReset = r.reset
-			}
 			mark := MarkLimit
 			if r.u <= resetDrop {
 				mark = MarkReset
 			}
 			out.Points = append(out.Points, Point{T: r.t, Used: cur, Reset: curReset, Mark: mark})
-		case counts:
+		default:
+			// A reading of the window in force, or a fall of one that ended: the next one's first reading.
 			if curReset == 0 {
 				curReset = r.reset
 			}
-			if r.u > cur {
+			if r.u > cur || r.v == restart && r.u < cur {
 				cur = r.u
-				out.Points = append(out.Points, Point{T: r.t, Used: cur, Reset: curReset, Mark: MarkRead})
+				out.Points = append(out.Points, Point{T: r.t, Used: cur, Reset: curReset, Mark: MarkRead, From: seen})
 			}
 		}
+		seen = r.t
 	}
 	rolled(until)
 	return out
@@ -211,6 +210,7 @@ func Least(week, model Series) Series {
 	var out Series
 	i, j := 0, 0
 	a, b := -1.0, -1.0
+	fa, fb := int64(0), int64(0)
 	for i < len(week.Points) || j < len(model.Points) {
 		var t int64
 		switch {
@@ -222,10 +222,10 @@ func Least(week, model Series) Series {
 		// Its rises and falls are the lesser figure's, so a point says only whether it was estimated.
 		mark := MarkRead
 		for ; i < len(week.Points) && week.Points[i].T == t; i++ {
-			a = week.Points[i].Used
+			a, fa = week.Points[i].Used, week.Points[i].From
 		}
 		for ; j < len(model.Points) && model.Points[j].T == t; j++ {
-			b = model.Points[j].Used
+			b, fb = model.Points[j].Used, model.Points[j].From
 			if model.Points[j].Mark == MarkEstimated {
 				mark = MarkEstimated
 			}
@@ -233,11 +233,14 @@ func Least(week, model Series) Series {
 		if t < from || a < 0 || b < 0 {
 			continue
 		}
-		used := max(a, b)
+		used, from := a, fa
+		if b > a {
+			used, from = b, fb
+		}
 		if n := len(out.Points); n > 0 && out.Points[n-1].Used == used {
 			continue
 		}
-		out.Points = append(out.Points, Point{T: t, Used: used, Mark: mark})
+		out.Points = append(out.Points, Point{T: t, Used: used, Mark: mark, From: from})
 	}
 	out.Unread = model.Unread
 	out.Estimated = model.Estimated
@@ -245,8 +248,8 @@ func Least(week, model Series) Series {
 }
 
 // Burn is how much of one account's window the series used within (now-h, now]: each rise spread
-// evenly over the time since the point before it. A fall (a reset in place, a rolled window) is not
-// use.
+// evenly over the time since the reading before it. A fall (a reset in place, a rolled window) is
+// not use.
 func Burn(s Series, now, h int64) float64 {
 	total := 0.0
 	for i, p := range s.Points {
@@ -258,12 +261,13 @@ func Burn(s Series, now, h int64) float64 {
 		if p.Mark == MarkBegin {
 			rise = p.Used // a new window, from nothing used
 		}
-		if rise <= 0 || p.T <= prev.T {
+		start := max(prev.T, p.From)
+		if rise <= 0 || p.T <= start {
 			continue
 		}
-		lo, hi := max(prev.T, now-h), min(p.T, now)
+		lo, hi := max(start, now-h), min(p.T, now)
 		if hi > lo {
-			total += rise * float64(hi-lo) / float64(p.T-prev.T)
+			total += rise * float64(hi-lo) / float64(p.T-start)
 		}
 	}
 	return total
