@@ -60,8 +60,8 @@ _Avoid_: probation, half-open
 
 **Cooldown**:
 CLIProxyAPI's own pause of one model on one account after a failure, during which the proxy does not
-offer that account.
-_Avoid_: rest
+offer that account. quota-pilot clears it in one case only: after a confirmed reset in place.
+_Avoid_: rest, hold (in prose)
 
 **Refusal**:
 A 429 from an account read as used up.
@@ -121,6 +121,12 @@ _Avoid_: bucket, period
 **Reading**:
 A window's used share as the provider last reported it, with the time it was read.
 _Avoid_: poll, sample
+
+**Reset in place**:
+A window that starts over before its reset time, its reset time unchanged (a reset the user asked
+for, a plan change). It counts once a second reading confirms it, or after 5 minutes; until then it
+is being confirmed. [Reading quota](docs/architecture.md#reading-quota) has the rule.
+_Avoid_: early reset, manual reset (in prose)
 
 **Used up**:
 A window with nothing left in its latest reading; freshness and reset rules live in

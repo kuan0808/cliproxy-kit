@@ -46,14 +46,21 @@ takes, in order:
 2. accounts with weekly quota left for the model and enough of their 5-hour window: at least
    `min_five_hour_left_percent` (25 by default) left, or a reset within 30 minutes. An account whose
    plan has no 5-hour window, as its usage reading says, needs none. Among these the soonest weekly
-   reset comes first, so quota that would expire unused is used first; a model with a weekly window
-   of its own (Fable) goes by that window's reset;
-3. accounts whose quota is not known yet, a Claude account's 5-hour window not read yet included;
+   reset comes first, so quota that would expire unused is used first, and a window that names no
+   reset comes after every one that does; a model with a weekly window of its own (Fable) goes by
+   that window's reset;
+3. accounts whose quota is not known yet, a Claude account's 5-hour window not read yet included.
+   Among them an account whose last reading, however old, shows it used up or low on its 5-hour
+   window before that window's reset comes last: within a window use only grows;
 4. accounts low on their 5-hour window, or used up.
 
 Within each, an account that can serve the model comes before one that cannot (its own weekly
 window used up, as Opus's), and ties break by account id. The threshold is compared after rounding
-to the whole percent the provider reports. A binding moves only after a success elsewhere: when its
+to the whole percent the provider reports. A pick that would choose blind reads quota first: when
+the ranking decides it (a new binding, or one idle past its cache that the user did not choose) and
+no account offered is known to be ready while one's quota is unknown, as after a quiet spell in
+which every reading went stale, it reads the accounts not read in the last minute, waiting at most
+2 seconds, at most once a minute. A binding moves only after a success elsewhere: when its
 account stops being offered (removed, used up), not on a failed retry, a side request or a
 subagent; a cooldown the host already took into account when it offered the candidates does not
 count again. Only a 429 is a quota refusal. A failure marks only its model, but the success
@@ -73,8 +80,10 @@ route and prompt cache. Expiry also clears that binding's retry marks and failur
 
 ### When an account fails
 
-quota-pilot never changes the proxy's own state: the proxy's cooldown decides which accounts are
-offered, and quota-pilot chooses among them. What it adds:
+quota-pilot changes the proxy's own state in one case only: once a reset in place is confirmed, it
+clears the proxy's cooldown on that account ([The proxy's cooldown after a reset in
+place](#the-proxys-cooldown-after-a-reset-in-place)). Otherwise the proxy's cooldown decides which
+accounts are offered, and quota-pilot chooses among them. What it adds:
 
 1. **Classify.** Each failed attempt gets a kind from its status, error body, time to first
    response and wait (see [Where quota went](#where-quota-went)).
@@ -298,8 +307,29 @@ The live state and the report follow one set of window rules (`core/window.go`):
 - A fall of more than 5 points waits up to 5 minutes. It is the window starting over in place (a
   plan change, a reset the user asked for; Claude keeps the reset time) when the last reading of the
   window within those 5 minutes is nearer the fall than the highest, or none comes; otherwise it was
-  a late reading. After a start-over, readings nearer the old highest within 5 minutes are late.
+  a late reading. A reading at least a minute after the fall that is nearer the fall than the
+  highest confirms the start-over at once. After a start-over, readings nearer the old highest
+  within 5 minutes are late.
 - For an hour after a plan change any fall starts the window over.
+
+While a fall waits, the figure before it stands, and the snapshot says so on its window
+(`confirming`: what the newer reading leaves, and `by`, when the fall counts at the latest); the
+page and the band say a reset is being confirmed. A minute after the fall the poll loop reads that
+account again, idle or not, and so does the page's Refresh, so a reset in place counts about a
+minute after the first reading that shows it.
+
+#### The proxy's cooldown after a reset in place
+
+The proxy turns a refusal's `retry-after` and quota headers into a cooldown of its own on the
+account, which a later success does not end and a restart keeps. A reset in place, which the proxy
+cannot see, does not end it either: after a manual reset the proxy went on refusing every request
+for a model on every account for days, while quota-pilot read them as having quota. So when a
+window starts over in place to at most 5 points used, quota-pilot asks the host to clear that
+account's cooldown (`host.routing.reset_cooldown` with its auth index, the reset the management
+panel's cooldown reset performs), once, whether a confirming reading or the wait settled the fall.
+Each clear is logged as an account event (`ev: cooldown`, `k` the window, `ms` the models whose
+state the proxy cleared, `ok`); a clear that fails is the plugin's last error. A window that starts
+over at its reset time needs no clear: the cooldown the refusals set ends then.
 
 ### Where quota went
 
@@ -325,7 +355,11 @@ quota reading when it carried one, else as a line of its own. A successful reque
 response, which covers every failed attempt before it: a lower bound, as the attempt's own time
 before it is sent is not measured. `ttft` is what the proxy records: for Claude the first response
 bytes, an error body included; for Codex the first token event, else the first packet. Each change
-of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to).
+of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to), and
+each clear of the proxy's cooldown as one too (`ev: cooldown`). A quota reading's line also keeps
+each model's own weekly window, such as Fable's, as `x` (by kind, the used share and the reset in
+ms: `"x":{"7d_fable":[0.6,1797465600000]}`), so its use can be followed later; no report reads it
+yet.
 Failure lines with neither tokens nor a reading, and event lines, are left out of every report's
 numbers, so no total or share changes by them. A session with failure or event lines in the range
 and no request line (every attempt failed, as in a provider outage) gets a row of its own all the
@@ -492,7 +526,10 @@ Under `/v0/management/quota-pilot/`, behind the management key: `snapshot`, `usa
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
 one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers
-`{read, failed: [{account, label, failure, status}], complete}`. Four resources, which CLIProxyAPI
+`{read, failed: [{account, label, failure, status}], complete}`. The snapshot gives each account's
+last read failure (`read_failure`, `read_status`) and the plugin's own last error with its time
+(`last_error`, `last_error_at`); a read that works again clears the error it left, and a quota read
+of one account fails on that account alone, not as the plugin's error. Four resources, which CLIProxyAPI
 serves without authentication under `/v0/resource/plugins/quota-pilot/`: `ui`, the page (it carries
 no data and asks the management routes for everything); `band`, the snapshot for the band; `codex`,
 the notices for Codex hooks; and `pool`, the [pool document](#the-pool) for agents. Any other path
@@ -553,6 +590,10 @@ The quota cards are the account's windows, each with its reset (`view.ts`, `quot
   Fable then draws on the week alone. A Codex account has no such card. Neither does a direct
   login: Claude Code reports only the 5-hour and weekly windows there. Plans with a 5-hour limit
   keep the existing two quota cards.
+
+While a window's lower reading waits to be confirmed (its `confirming`), its card's caption reads
+`confirming reset` in place of its reset, over the figure before the fall, and the quota pane says
+the same in the window's row.
 
 In a terminal the tiles are Account, these, Context, Cache and Accounts: all in a row when they fit
 (a tile that carries a name is at least 24 columns, a meter's 22), else in a row without Accounts,
@@ -830,6 +871,8 @@ that changes any of this fails that test:
   connection error or a bare deadline not at all; an account cooling for one model is still listed
   for another; an Anthropic 429 with a unified rate-limit rejection leaves it out for every model
   (`TestAUnifiedRateLimitRejectionLeavesTheAccountOutForEveryModel`, through the real executor).
+  `host.routing.reset_cooldown` runs the reset that puts such an account back for the next pick
+  (`TestResettingTheCooldownPutsARejectedAccountBack`).
 - Intercept sees the model the pick names, for a model alias (`team-opus`, which the record names
   `claude-opus-5-5`) and for a request routed to another provider (whose record's `Alias` is the
   client's model), and every usage record of the request carries the trace id Intercept saw
