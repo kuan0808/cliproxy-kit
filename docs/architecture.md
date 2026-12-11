@@ -314,9 +314,9 @@ The live state and the report follow one set of window rules (`core/window.go`):
 
 While a fall waits, the figure before it stands, and the snapshot says so on its window
 (`confirming`: what the newer reading leaves, and `by`, when the fall counts at the latest); the
-page and the band say a reset is being confirmed. A minute after the fall the poll loop reads that
-account again, idle or not, and so does the page's Refresh, so a reset in place counts about a
-minute after the first reading that shows it.
+page and the band say when it counts. No read is made to confirm it: a reading a minute or more
+after the fall (the page's Refresh, a request's response headers, or a poll while the proxy sees
+traffic) confirms it at once, and with none it counts after 5 minutes.
 
 #### The proxy's cooldown after a reset in place
 
@@ -327,9 +327,8 @@ for a model on every account for days, while quota-pilot read them as having quo
 window starts over in place to at most 5 points used, quota-pilot asks the host to clear that
 account's cooldown (`host.routing.reset_cooldown` with its auth index, the reset the management
 panel's cooldown reset performs), once, whether a confirming reading or the wait settled the fall.
-Each clear is logged as an account event (`ev: cooldown`, `k` the window, `ms` the models whose
-state the proxy cleared, `ok`); a clear that fails is the plugin's last error. A window that starts
-over at its reset time needs no clear: the cooldown the refusals set ends then.
+A clear that fails is the plugin's last error until a clear of that account works. A window that
+starts over at its reset time needs no clear: the cooldown the refusals set ends then.
 
 ### Where quota went
 
@@ -355,8 +354,8 @@ quota reading when it carried one, else as a line of its own. A successful reque
 response, which covers every failed attempt before it: a lower bound, as the attempt's own time
 before it is sent is not measured. `ttft` is what the proxy records: for Claude the first response
 bytes, an error body included; for Codex the first token event, else the first packet. Each change
-of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to), and
-each clear of the proxy's cooldown as one too (`ev: cooldown`). A quota reading's line also keeps
+of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to). A
+quota reading's line also keeps
 each model's own weekly window, such as Fable's, as `x` (by kind, the used share and the reset in
 ms: `"x":{"7d_fable":[0.6,1797465600000]}`), so its use can be followed later; no report reads it
 yet.
@@ -528,8 +527,10 @@ to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move
 one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers
 `{read, failed: [{account, label, failure, status}], complete}`. The snapshot gives each account's
 last read failure (`read_failure`, `read_status`) and the plugin's own last error with its time
-(`last_error`, `last_error_at`); a read that works again clears the error it left, and a quota read
-of one account fails on that account alone, not as the plugin's error. Four resources, which CLIProxyAPI
+(`last_error`, `last_error_at`); what failed clears its error once it works again (a read of the
+host's account list or registry, the state file's write, the usage log's read or write, a clear of
+an account's cooldown), and a quota read of one account fails on that account alone, not as the
+plugin's error. Four resources, which CLIProxyAPI
 serves without authentication under `/v0/resource/plugins/quota-pilot/`: `ui`, the page (it carries
 no data and asks the management routes for everything); `band`, the snapshot for the band; `codex`,
 the notices for Codex hooks; and `pool`, the [pool document](#the-pool) for agents. Any other path
@@ -592,8 +593,9 @@ The quota cards are the account's windows, each with its reset (`view.ts`, `quot
   keep the existing two quota cards.
 
 While a window's lower reading waits to be confirmed (its `confirming`), its card's caption reads
-`confirming reset` in place of its reset, over the figure before the fall, and the quota pane says
-the same in the window's row.
+`counted in N min`, the minutes to its `by`, in place of its reset, over the figure before the fall,
+and the quota pane says the same in the window's row, its bar giving up the room the words need.
+The page's meter says the same in its own words.
 
 In a terminal the tiles are Account, these, Context, Cache and Accounts: all in a row when they fit
 (a tile that carries a name is at least 24 columns, a meter's 22), else in a row without Accounts,

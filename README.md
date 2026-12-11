@@ -192,12 +192,12 @@ passed 80% or ran out.
 [[hooks.SessionStart]]
 [[hooks.SessionStart.hooks]]
 type = "command"
-command = '''id=$(sed -n 's/.*[{,]"session_id":"\([^"]*\)".*/\1/p'); printf 'Authorization: Bearer %s\nX-Codex-Session: %s\n' '<a client key of the proxy>' "$id" | curl -fs -m 3 -H @- "http://127.0.0.1:8317/v0/resource/plugins/quota-pilot/codex?event=SessionStart"'''
+command = '''id=$(sed -n 's/.*[{,]"session_id":"\([^"]*\)".*/\1/p'); printf 'Authorization: Bearer %s\nX-Codex-Session: %s\n' '<a client key of the proxy>' "$id" | curl -q --noproxy '*' -fs -m 3 -H @- "http://127.0.0.1:8317/v0/resource/plugins/quota-pilot/codex?event=SessionStart"'''
 
 [[hooks.Stop]]
 [[hooks.Stop.hooks]]
 type = "command"
-command = '''id=$(sed -n 's/.*[{,]"session_id":"\([^"]*\)".*/\1/p'); printf 'Authorization: Bearer %s\nX-Codex-Session: %s\n' '<a client key of the proxy>' "$id" | curl -fs -m 3 -H @- "http://127.0.0.1:8317/v0/resource/plugins/quota-pilot/codex?event=Stop"'''
+command = '''id=$(sed -n 's/.*[{,]"session_id":"\([^"]*\)".*/\1/p'); printf 'Authorization: Bearer %s\nX-Codex-Session: %s\n' '<a client key of the proxy>' "$id" | curl -q --noproxy '*' -fs -m 3 -H @- "http://127.0.0.1:8317/v0/resource/plugins/quota-pilot/codex?event=Stop"'''
 ```
 
 It needs only `curl`, and Codex asks once to trust the two hooks. Codex shows each line as a notice;
@@ -404,9 +404,9 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
 
 - **A window that starts over** before its reset, as after a plan change, counts from then; the use
   before stays in the 7- and 30-day views.
-- **A reset before its time,** such as one you asked the provider for, counts once a second reading
-  a minute later agrees; until then the page and the band say the reset is being confirmed.
-  quota-pilot then clears the proxy's own cooldown on that account, which the refusals before the
+- **A reset before its time,** such as one you asked the provider for, counts once a reading a
+  minute later agrees (**Refresh** on the page, or a request through that account), and otherwise
+  after 5 minutes; until then the page and the band say when it counts. quota-pilot then clears the proxy's own cooldown on that account, which the refusals before the
   reset set, so the proxy takes it again at once. It is the one change quota-pilot makes to the
   proxy's state.
 - **Fast modes:** Codex's Fast (`service_tier = "fast"`) uses included limits 2.5 times as fast, and
@@ -493,13 +493,15 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   From 0.1.19 to 0.1.20, updating the band is enough; the proxy plugin's behaviour is unchanged.
   `quota-pool` and its skill update when you run their two install lines again.
 - **From 0.2.3:** update quota-pilot from the Plugin Store and the band with `claude plugin update
-  quota-band@cliproxy-kit`. A reset before its time counts about a minute after it shows, not five,
-  and the proxy no longer refuses that account until its old cooldown ends. A new session after a
+  quota-band@cliproxy-kit`. A reset before its time counts once a reading a minute later agrees
+  (**Refresh** on the page reads one), and at most five minutes after it shows, and the proxy no
+  longer refuses that account until its old cooldown ends. A new session after a
   quiet spell no longer lands on an account last read as used up. A switch pressed on the band while
   a read of the proxy fails goes with the next read, not lost. The page's plugin error shows when it
-  happened and clears once that read works again. `scripts/install-plugin.sh` now asks before it
+  happened and clears once what failed works again. `scripts/install-plugin.sh` now asks before it
   restarts the proxy (`--yes` does not ask), and the scripts never send a key through `http_proxy`
-  to a local proxy.
+  to a local proxy; copy the Codex hooks of the [quick start](#quick-start) again for them to do the
+  same.
 - **From 0.2.2:** a Claude Code 2.1.328 session through the proxy shows its project again, not
   "Unsorted": update quota-pilot from the Plugin Store. Nothing changes for the band.
 - **From 0.2.1:** agents can read the pooled quota with [`quota-pool`](#for-agents): update
@@ -532,7 +534,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | The store install fails | The panel waits 30 seconds for the 2 MB download from GitHub: install by hand (step 1). |
 | The band in the desktop app shows no quota yet | The app's session reports its limits with its first reply. |
 | No quota-pilot page under Plugins | Refresh the panel, and check `plugins.enabled: true`. |
-| After a reset you asked for, the proxy still refuses the account (`All credentials for model … are cooling down`) | quota-pilot 0.2.3 or newer clears that cooldown once the reset is confirmed, about a minute after a reading shows it; **Refresh** on the page reads it sooner. An older one leaves the cooldown until the time the proxy names. |
+| After a reset you asked for, the proxy still refuses the account (`All credentials for model … are cooling down`) | quota-pilot 0.2.3 or newer clears that cooldown once the reset counts: when a reading a minute after the one that shows it agrees (**Refresh** on the page reads one), or 5 minutes after it. An older one leaves the cooldown until the time the proxy names. |
 | The proxy's log says `plugin schema version 10 is not supported` | CLIProxyAPI 8.0.48 or older does not load this quota-pilot: update CLIProxyAPI to 8.0.66 or newer and restart it. |
 | The band says quota data comes once this key has sent a request | Send one prompt: the proxy has not accepted that key for a request in the last week. |
 | Claude Code gives a message back with "held by quota-band" | Holding is on and the next turn would start cold: **Enter** sends it, `/hold-cold off` stops holding. A program that types into Claude Code starts it with `QUOTA_BAND_UNATTENDED=1`. |
@@ -587,8 +589,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   keep the wait bounded when that address does not answer.
 - **Behind keys.** The page carries no data: it reads everything through management routes, behind
   the management key. The band's, the Codex hooks' and `quota-pool`'s routes need a client key the
-  proxy accepted. The scripts send a key to a proxy at `127.0.0.1` or `localhost` directly, never
-  through `http_proxy` or `ALL_PROXY`.
+  proxy accepted. The scripts and the commands here send a key to a proxy at `127.0.0.1` or
+  `localhost` directly, never through `http_proxy` or `ALL_PROXY`, and read no `.curlrc`.
 
 ## Develop
 
