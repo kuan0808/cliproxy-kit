@@ -4,7 +4,7 @@
 // are its native buttons.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
-import { DESK, fmtDuration, fmtTokens, resetText } from './logic'
+import { DESK, captionOf, fmtDuration, fmtTokens } from './logic'
 import type { BarOf } from './pane'
 import { cacheCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
@@ -204,7 +204,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
         </Box>,
       ]))
     } else {
-      gauges.push(gauge(key, name, meterRing(m), `${name} quota: ${m ? `${usedPct(m)} used` : 'no reading'}`, usedText(m), m ? resetText(m.reset) : missing))
+      gauges.push(gauge(key, name, meterRing(m), `${name} quota: ${m ? `${usedPct(m)} used` : 'no reading'}`, usedText(m), m ? captionOf(m) : missing))
     }
   }
   const ctx = f.ctx

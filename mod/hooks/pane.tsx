@@ -4,7 +4,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
-import { blockedOthers, fmtDuration, kindLabel, missingText, restingNow, sevIn, untilIso, type Palette, type SessionAccount } from './logic'
+import { CONFIRMING, blockedOthers, confirming, fmtDuration, kindLabel, missingText, restingNow, sevIn, untilIso, type Palette, type SessionAccount } from './logic'
 import type { SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
@@ -84,7 +84,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
             <Box width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>
             <Box width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone}>{w ? `${100 - left}%${w.stale ? '~' : ''}` : '—'}</Text></Box>
             <Box width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w ? 1 - w.remaining : 0, barCells, tone)}</Box>
-            <Text color={P.dim} wrap="truncate-end">{w ? untilIso(w.reset_at, now) : missingText(c, kind)}</Text>
+            <Text color={P.dim} wrap="truncate-end">{!w ? missingText(c, kind) : confirming(w, now) ? CONFIRMING : untilIso(w.reset_at, now)}</Text>
           </Box>,
         )
       }

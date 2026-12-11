@@ -327,9 +327,21 @@ export function blockedOthers(view: SnapProvider, current: string, now: number):
 export const shortModel = (model: string) => model.replace(/^claude-/, '')
 
 /** "resets in 3h 20m", "resetting now", or "no reset pending". */
+/** Whether a window's newer, lower reading is still waiting for a second one to confirm it. */
+export function confirming(w: SnapWindow | undefined, now: number): boolean {
+  return Date.parse(w?.confirming?.by ?? '') > now
+}
+
 export function resetText(reset: string): string {
   if (!reset) return 'no reset pending'
   return reset === 'now' ? 'resetting now' : `resets in ${reset}`
+}
+
+export const CONFIRMING = 'confirming reset'
+
+/** A meter's caption: its reset, or that a reset in place waits for a second reading. */
+export function captionOf(m: { reset: string; confirming?: true }): string {
+  return m.confirming ? CONFIRMING : resetText(m.reset)
 }
 
 /** Accounts the switch list offers: same provider, another account, able to serve the session's next model. */

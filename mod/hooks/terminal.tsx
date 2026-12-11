@@ -1,7 +1,7 @@
 // The band in a terminal: character cells, so every width is counted.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
-import { C, barFill, fmtDuration, resetText, sev, spanOf, tiling } from './logic'
+import { C, barFill, captionOf, fmtDuration, sev, spanOf, tiling } from './logic'
 import type { BarOf } from './pane'
 import { cacheCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
@@ -205,7 +205,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
         </Box>,
       )
     } else {
-      tiles.push(tile(q.key, q.meter?.label ?? q.label, used(q.meter), meterBar(q.meter), caption(q.meter ? resetText(q.meter.reset) : q.missing)))
+      tiles.push(tile(q.key, q.meter?.label ?? q.label, used(q.meter), meterBar(q.meter), caption(q.meter ? captionOf(q.meter) : q.missing)))
     }
   }
   tiles.push(tile('ctx', 'Context', ctxLeft != null ? figure(ctxLeft) : dim('—'),

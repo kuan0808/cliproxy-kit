@@ -539,6 +539,47 @@ test('band on another device reads the snapshot over the network and sends its c
   await after.unmount()
 })
 
+test('a switch whose read fails goes with the next read, and not after its wait ends', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  // The read that carries the switch fails, as across a proxy restart; the reads after it work.
+  duringFetch = async url => {
+    if (url.endsWith('/band') && commands.length === 1 && !failure) failure = { deny: 'connection closed' }
+  }
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+  await ui.press({ key: 'switch' })
+  await ui.press({ key: 'to-claude-k' })
+  await ui.unmount()
+  expect(commands).toHaveLength(1)
+  duringFetch = undefined
+  failure = undefined
+  await clock.advance(10_000)
+  expect(commands).toHaveLength(2)
+  expect(commands[1]!.command_id).toBe(commands[0]!.command_id)
+  snapshot = { ...SNAP, acks: [{ command_id: commands[0]!.command_id!, session: 's1', status: 'applied', at: new Date().toISOString() }] }
+  await clock.advance(10_000)
+  const after = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+  expect((await after.find({ key: 'notice' }))?.text).toMatch(/Switch to k•••: done/)
+  await after.unmount()
+
+  // A switch whose reads fail until its wait ends is not sent once the proxy answers again.
+  snapshot = SNAP
+  const again = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+  duringFetch = async url => {
+    if (url.endsWith('/band') && commands.length === 3 && !failure) failure = { deny: 'connection closed' }
+  }
+  await again.press({ key: 'switch' })
+  await again.press({ key: 'to-claude-k' })
+  await again.unmount()
+  for (let i = 0; i < 7; i++) await clock.advance(10_000) // past its minute's wait, every read failing
+  const sent = commands.length
+  expect(sent).toBeGreaterThan(3) // it went with the failing reads meanwhile
+  duringFetch = undefined
+  failure = undefined
+  for (let i = 0; i < 3; i++) await clock.advance(10_000)
+  expect(commands).toHaveLength(sent)
+})
+
 test('band forgets the conversation it leaves, on a resume as on a clear', async ($, on) => {
   stubSession(on, SNAP)
   // A reply that wrote and read the prompt cache, as the engine reports it.
@@ -615,6 +656,39 @@ test('band on another device names a session Claude Code has not titled by its f
   transcript = '"aiTitle":"Greeting and setup"\n' + requests
   await clock.advance(60_000)
   expect(sent['X-Band-Title']).toBe('Greeting%20and%20setup')
+})
+
+test('a reset in place being confirmed shows on the tile and in the pane, until its time to confirm has passed', async ($, on) => {
+  // d•••'s weekly reading fell with its reset time unchanged: the plugin holds the figure before
+  // it until a second reading confirms the fall. k•••'s wait is over: what it shows is what counts.
+  const confirming = (id: string, by: number) => (c: SnapCred) => c.id === id
+    ? { ...c, windows: c.windows.map(w => (w.kind === '7d' ? { ...w, confirming: { remaining: 1, by: iso(by) } } : w)) }
+    : c
+  const snap: Snap = {
+    ...SNAP,
+    providers: {
+      claude: {
+        ...SNAP.providers.claude!,
+        credentials: SNAP.providers.claude!.credentials.map(confirming('claude-d', 3 * 60_000)).map(confirming('claude-k', -1_000)),
+      },
+    },
+  }
+  stubSession(on, snap)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
+    expect(await ui.find({ text: /^42%$/ })).toBeDefined()
+    expect(await ui.find({ text: /^confirming reset$/ })).toBeDefined()
+    expect(await ui.find({ text: /^resets in 1d 3h$/ })).toBeUndefined()
+    await ui.unmount()
+    const pane = await $.ui.mount({
+      plugin: 'quota-band', surface, component: 'Pane', requestId: 'quota',
+      props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 72, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+    } as never)
+    expect((await pane.findAll({ text: /^confirming reset$/ })).length).toBe(1)
+    expect(await pane.find({ text: /^4d 2h$/ })).toBeDefined()
+    await pane.unmount()
+  }
 })
 
 test('quota pane lists every window kind for every account and says what the settings do', async ($, on) => {

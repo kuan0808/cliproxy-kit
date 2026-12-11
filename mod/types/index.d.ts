@@ -7,6 +7,11 @@ export type SnapWindow = {
   reset_at?: string
   observed_at: string
   stale: boolean
+  /**
+   * A fall the plugin holds until a second reading confirms it (a reset in place, or a late
+   * reading): what the newer reading says is left, and when the fall counts at the latest.
+   */
+  confirming?: { remaining: number; by: string }
 }
 
 export type SnapCred = {

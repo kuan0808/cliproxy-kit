@@ -255,9 +255,12 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     const bandUrl = `${url}/v0/resource/plugins/quota-pilot/band`
     let command: (typeof outbox)[number] | undefined
     if (!commandInFlight && (fetchesInFlight.get(bandUrl) ?? 0) < MAX_FETCHES && outbox.length) {
+      // A command goes only while its pending entry waits: one that met no answer in its time is
+      // not sent later.
+      const waiting = new Set((await read($, uiA)).pending.map(p => p.id))
       while (outbox.length) {
         const next = outbox.shift()!
-        if (next.session !== id) continue
+        if (next.session !== id || !waiting.has(next.command_id)) continue
         const at = await $.clock.now()
         if (next.waited_ms !== undefined) {
           if (sendingPress?.press.id !== next.command_id || sendingPress.generation !== pressGeneration || at - sendingPress.press.sentAt >= PRESS_WAIT_MS) continue
@@ -279,6 +282,11 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
       error = { kind: 'network', message: networkReason(err instanceof Error ? err.message : String(err)) }
     }
     if (snap) answeredBy = url
+    // A command whose read ended without a snapshot (it failed, or met no quota-pilot) goes with
+    // the next read: the plugin acknowledges a command by its id, so one sent twice is applied
+    // once. One whose read gave up while its request is still open may yet arrive, and a Switch
+    // now press keeps its own 5 s rule: neither is sent again.
+    if (command && !snap && !commandInFlight && command.waited_ms === undefined) outbox.unshift(command)
     pressInput.bandError = error
     await settlePress($, snap, await $.clock.now())
     if (snap) pressInput.snap = snap

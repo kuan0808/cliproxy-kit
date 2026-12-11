@@ -1,6 +1,6 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
 // cards read the same facts and the same row above them, with the same actions behind them.
-import type { Auto, BandError, CacheInfo, Live, ModelInfo, Move, Press, SessionInfo, Snap, UiState } from '../types'
+import type { Auto, BandError, CacheInfo, Live, ModelInfo, Move, Press, SessionInfo, Snap, SnapWindow, UiState } from '../types'
 import { W, type Words } from './wording'
 import {
   answeredSince,
@@ -10,6 +10,7 @@ import {
   cannotTake,
   coldConfirmed,
   coldTurn,
+  confirming,
   fmtDuration,
   fmtTokens,
   fmtUsd,
@@ -45,7 +46,8 @@ import {
   type Settings,
 } from './logic'
 
-export type Meter = { remaining: number; reset: string; stale: boolean; label: string }
+/** `confirming`: a reset in place waits for a second reading, and `remaining` is the figure before it. */
+export type Meter = { remaining: number; reset: string; stale: boolean; label: string; confirming?: true }
 
 /**
  * A quota window the band shows: its reading, or in `missing` why it has none. `label` names its
@@ -198,8 +200,8 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     : null
   const longContext = !route && /\[1m\]$/.test(sess.model) ? ' 1M' : ''
 
-  const meterOf = (w: { remaining: number; reset_at?: string; stale: boolean; label: string } | undefined): Meter | undefined =>
-    w ? { remaining: w.remaining * 100, reset: untilIso(w.reset_at, now), stale: w.stale, label: w.label } : undefined
+  const meterOf = (w: SnapWindow | undefined): Meter | undefined =>
+    w ? { remaining: w.remaining * 100, reset: untilIso(w.reset_at, now), stale: w.stale, label: w.label, ...(confirming(w, now) && { confirming: true as const }) } : undefined
   let five: Meter | undefined
   let week: Meter | undefined
   let account = ''
