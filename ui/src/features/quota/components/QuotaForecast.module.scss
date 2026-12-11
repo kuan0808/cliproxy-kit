@@ -351,14 +351,15 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
     fill: var(--error-color);
   }
 
-  // Haloed in the card's colour, so the forecast line beneath does not cross it out.
+  // Haloed in the card's colour, wide enough to fill the space between words, so neither the
+  // forecast line beneath nor a refill line beside it crosses the label.
   text {
     font-size: 10.5px;
     font-weight: 600;
     fill: var(--error-color);
     paint-order: stroke;
     stroke: var(--bg-primary);
-    stroke-width: 4px;
+    stroke-width: 8px;
     stroke-linejoin: round;
   }
 }
