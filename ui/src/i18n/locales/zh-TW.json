@@ -56,7 +56,7 @@
     "updated_minutes": "{{minutes}} 分鐘前更新",
     "plugin_settings": "插件設定",
     "last_error": "插件最近錯誤：{{message}}",
-    "last_error_at": "外掛最近錯誤：{{message}}（{{when}}）",
+    "last_error_at": "插件最近錯誤：{{message}}（{{when}}）",
     "read_failed": "上次讀取額度失敗：{{why}}",
     "reset_counted": "{{minutes}} 分鐘後計入",
     "reset_counted_title": "讀數降到已用 {{value}}%，但重置時間不變：可能是原地重置，也可能是較晚送達的讀數。一分鐘後的讀數若吻合（按「重新整理」，或經由這個帳號送出請求）就計入，最晚 {{minutes}} 分鐘後；在那之前沿用原本的數字。",

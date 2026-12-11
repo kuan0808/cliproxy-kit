@@ -331,7 +331,9 @@ leave part of the window used), quota-pilot asks the host to clear that account'
 performs), once, whether a confirming reading or the wait settled the fall. A clear that fails is
 the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
-the refusals set ends then, or holds for another window that has not reset.
+the refusals set ends then, or holds for another window that has not reset. Why quota-pilot makes
+this one change to the proxy's state:
+[ADR-0012](adr/0012-quota-pilot-clears-the-proxys-cooldown-after-a-reset-in-place.md).
 
 ### Where quota went
 
