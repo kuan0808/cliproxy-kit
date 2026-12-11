@@ -195,6 +195,20 @@ func TestAFiveHourWindowRefillsFiveHoursAfterItsFirstUse(t *testing.T) {
 	}
 }
 
+// An account whose week is used up does not serve when its 5-hour window refills: the pool comes
+// back at the week's reset.
+func TestARefillThatLeavesAWindowUsedUpDoesNotBringThePoolBack(t *testing.T) {
+	accounts := []Account{{ID: "a", Stocks: map[string]*Stock{
+		KindWeekly:   {Left: 0.08, Reset: 10 * hourMs, Period: weekMs, Fixed: true},
+		KindFiveHour: {Left: 1, Period: FiveMs},
+	}}}
+	rate := map[string]float64{KindWeekly: 0.05 / float64(hourMs), KindFiveHour: 0.5 / float64(hourMs)}
+	_, empty, back := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 20*hourMs)
+	if empty != hourMs*8/5 || back != 10*hourMs {
+		t.Fatalf("empty at %vh, back at %vh", float64(empty)/float64(hourMs), float64(back)/float64(hourMs))
+	}
+}
+
 // A pool that lasts past the horizon has no empty time.
 func TestAPoolThatLastsHasNoEmptyTime(t *testing.T) {
 	accounts := []Account{{ID: "a", Stocks: map[string]*Stock{KindWeekly: {Left: 1, Reset: 50 * hourMs, Period: weekMs, Fixed: true}}}}

@@ -423,8 +423,9 @@ type FuturePoint struct {
 // of rankKind first among those that can serve (every window with something left); a window
 // refills at its reset, a week a period later each time, a 5-hour window at the first use after
 // it ended. It returns the pooled figure over show (each account's
-// least of those kinds), when no account can serve first, and the next reset after that (0 when
-// none comes before until).
+// least of those kinds), when no account can serve first, and when one can again after that (0
+// when none can before until): a refill that leaves every account short of another window does
+// not bring the pool back.
 func Forecast(accounts []Account, rate map[string]float64, rankKind string, show []string, now, until int64) (points []FuturePoint, emptyAt, backAt int64) {
 	accts := make([]Account, len(accounts))
 	for i, a := range accounts {
@@ -501,14 +502,14 @@ func Forecast(accounts []Account, rate map[string]float64, rankKind string, show
 		}
 		if serving == nil {
 			if emptyAt == 0 {
-				emptyAt, backAt = t, next
-				if next >= until {
-					backAt = 0 // nothing comes back before the horizon
-				}
+				emptyAt = t
 			}
 			t = next
 			snapshot(t)
 			continue
+		}
+		if emptyAt > 0 && backAt == 0 {
+			backAt = t
 		}
 		for k, s := range serving.Stocks {
 			if r := rate[k]; r > 0 {

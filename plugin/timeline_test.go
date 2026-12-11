@@ -29,7 +29,8 @@ func seedTimeline(t *testing.T, now time.Time) {
 	})
 	at := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
 	const a, b, c = "claude-ada@example.com.json", "claude-bo@example.com.json", "claude-cy@example.com.json"
-	resetA, resetB, resetC := at(48*time.Hour), at(144*time.Hour), at(24*time.Hour)
+	state.SetPlan(a, "claude", "max")
+	resetA, resetB, resetC := at(48*time.Hour), at(144*time.Hour), at(-24*time.Hour)
 	week := func(id string, d time.Duration, used float64, reset int64) core.LogEntry {
 		return core.LogEntry{T: at(d), Account: id, Provider: "claude", Poll: true, Used7d: &used, Reset7: reset}
 	}
@@ -42,6 +43,7 @@ func seedTimeline(t *testing.T, now time.Time) {
 	}
 	const day = 24 * time.Hour
 	appendLines([]core.LogEntry{
+		{T: at(-7 * day), Account: c, Provider: "claude", Poll: true, Plan: "pro"},
 		week(c, -6*day, 0.70, resetC),
 		week(a, -4*day, 0.20, resetA),
 		fable(a, -3*day, 100),
@@ -107,10 +109,25 @@ func TestTheTimelinePoolsTheWeekAndForecastsWhenItRunsOut(t *testing.T) {
 	if math.Abs(v.Left-1.2) > 1e-9 || v.Capacity != 2 {
 		t.Fatalf("left %v of %d", v.Left, v.Capacity)
 	}
-	if c := timelineAccountOf(t, v, "c•••"); !c.Removed || !c.Counted {
+	// Each says its plan as last read, so the page can tell when the pool adds unlike sizes.
+	if c := timelineAccountOf(t, v, "c•••"); !c.Removed || !c.Counted || c.Plan != "pro" || c.Until != n-48*hour {
 		t.Fatalf("c = %+v", c)
 	}
+	// c's week reset a day after it left; what it had left stays as last read.
+	if c := timelineAccountOf(t, v, "c•••"); math.Abs(c.Left-0.1) > 1e-9 {
+		t.Fatalf("c's left %v", c.Left)
+	}
+	// Points keep four places: c's 90% used is 10% left, not 1-0.9's 0.09999999999999998.
+	if c := timelineAccountOf(t, v, "c•••"); c.Points[len(c.Points)-1][1] != 0.1 {
+		t.Fatalf("c's last point %v", c.Points[len(c.Points)-1])
+	}
+	if b := timelineAccountOf(t, v, "b•••"); b.Plan != "" {
+		t.Fatalf("b's plan %q", b.Plan)
+	}
 	a := timelineAccountOf(t, v, "a•••")
+	if a.Plan != "max" {
+		t.Fatalf("a's plan %q", a.Plan)
+	}
 	if len(a.Marks) != 1 || a.Marks[0].Mark != core.MarkReset || a.Marks[0].T != n-24*hour || a.Marks[0].Before != 0.5 || a.Marks[0].After != 1 {
 		t.Fatalf("a's marks %+v", a.Marks)
 	}
