@@ -1,0 +1,223 @@
+package core
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+	"unique"
+)
+
+const hourMs = int64(3600 * 1000)
+
+// marks prints a series as mark@hour:used%, hours from t0.
+func marks(s Series, t0 int64) string {
+	var out []string
+	for _, p := range s.Points {
+		out = append(out, fmt.Sprintf("%s@%g:%.0f", p.Mark, float64(p.T-t0)/float64(hourMs), p.Used*100))
+	}
+	return strings.Join(out, " ")
+}
+
+func weekly(t int64, used float64, reset int64) LogEntry {
+	return LogEntry{T: t, Account: "a", Provider: "claude", Poll: true, Used7d: &used, Reset7: reset}
+}
+
+// A reset in place to nothing used is a reset; one that leaves more used is a changed limit; a
+// window whose reset passes rolls to nothing used before the next begins.
+func TestASeriesTellsAResetInPlaceFromALimitChange(t *testing.T) {
+	t0 := int64(1_800_000_000_000)
+	reset := t0 + 100*hourMs
+	min := int64(60 * 1000)
+	lines := []LogEntry{
+		weekly(t0, 0.10, reset),
+		weekly(t0+hourMs, 0.80, reset),
+		weekly(t0+2*hourMs, 0.40, reset), // a fall of 40 points, confirmed two minutes on
+		weekly(t0+2*hourMs+2*min, 0.40, reset),
+		weekly(t0+3*hourMs, 0.60, reset),
+		weekly(t0+4*hourMs, 0.00, reset), // reset by hand
+		weekly(t0+4*hourMs+2*min, 0.01, reset),
+		weekly(reset+hourMs, 0.02, reset+weekMs),
+	}
+	got := marks(AccountSeries(lines, "a", KindWeekly, reset+2*hourMs), t0)
+	want := "begin@0:10 read@1:80 limit@2:40 read@3:60 reset@4:0 read@4.033333333333333:1 rolled@100:0 begin@101:2"
+	if got != want {
+		t.Fatalf("series\n got %s\nwant %s", got, want)
+	}
+}
+
+// A stretch with no reading for longer than the proxy can go unwatched is told, to the end too.
+func TestASeriesNamesItsUnreadStretches(t *testing.T) {
+	t0 := int64(1_800_000_000_000)
+	reset := t0 + 100*hourMs
+	lines := []LogEntry{weekly(t0, 0.1, reset), weekly(t0+10*60*1000, 0.1, reset), weekly(t0+3*hourMs, 0.2, reset)}
+	got := AccountSeries(lines, "a", KindWeekly, t0+5*hourMs).Unread
+	want := []Stretch{{From: t0 + 10*60*1000, To: t0 + 3*hourMs}, {From: t0 + 3*hourMs, To: t0 + 5*hourMs}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("unread %v, want %v", got, want)
+	}
+}
+
+// A model's week before its first reading is spread over that model's requests by weight, from
+// nothing used where the window began.
+func TestAModelsWeekBeforeItsFirstReadingIsEstimatedFromItsRequests(t *testing.T) {
+	t0 := int64(1_800_000_000_000)
+	reset := t0 + weekMs
+	fable := func(t int64, used float64) LogEntry {
+		return LogEntry{T: t, Account: "a", Provider: "claude", Poll: true, X: ModelWeeks{{Kind: unique.Make("7d_fable"), Used: used, Reset: reset}}}
+	}
+	request := func(t int64, model string, output int64) LogEntry {
+		return LogEntry{T: t, Account: "a", Provider: "claude", Session: "s", Model: model, Output: output}
+	}
+	lines := []LogEntry{
+		request(t0+hourMs, "claude-fable-5-2", 100),
+		request(t0+2*hourMs, "claude-opus-5-5", 5000), // another model's request is no part of it
+		request(t0+3*hourMs, "claude-fable-5-2", 300),
+		fable(t0+10*hourMs, 0.40),
+		fable(t0+11*hourMs, 0.45),
+	}
+	s := Estimate(AccountSeries(lines, "a", "7d_fable", t0+12*hourMs), lines, "a", "7d_fable")
+	if got, want := marks(s, t0), "estimated@0:0 estimated@1:10 estimated@3:40 read@10:40 read@11:45"; got != want {
+		t.Fatalf("series\n got %s\nwant %s", got, want)
+	}
+	if s.Estimated == nil || *s.Estimated != (Stretch{From: t0, To: t0 + 10*hourMs}) {
+		t.Fatalf("estimated %v", s.Estimated)
+	}
+	// The first reading goes on from the estimate: over the last two hours only its 5 points rose.
+	if got := Burn(s, t0+11*hourMs, 2*hourMs); math.Abs(got-0.05) > 1e-9 {
+		t.Fatalf("burn after the estimate = %v, want 0.05", got)
+	}
+	// A window that began with a reading needs no estimate.
+	read := append([]LogEntry{fable(t0+10*60*1000, 0)}, lines...)
+	if s := Estimate(AccountSeries(read, "a", "7d_fable", t0+12*hourMs), read, "a", "7d_fable"); s.Estimated != nil {
+		t.Fatalf("estimated %v", marks(s, t0))
+	}
+}
+
+// For a model with a week of its own the account has what is less: its week's or the model's.
+func TestAModelsFigureIsTheLesserOfTheTwoWeeks(t *testing.T) {
+	t0 := int64(0)
+	week := Series{Points: []Point{{T: 0, Used: 0.2, Mark: MarkBegin}, {T: 2 * hourMs, Used: 0.7, Mark: MarkRead}}}
+	model := Series{Points: []Point{{T: hourMs, Used: 0.5, Mark: MarkBegin}, {T: 3 * hourMs, Used: 0.9, Mark: MarkRead}}}
+	if got, want := marks(Least(week, model), t0), "read@1:50 read@2:70 read@3:90"; got != want {
+		t.Fatalf("least %s, want %s", got, want)
+	}
+}
+
+// The burn rate spreads each rise over the time since the point before it; a reset is no use.
+func TestBurnCountsRisesNotFalls(t *testing.T) {
+	s := Series{Points: []Point{
+		{T: 0, Used: 0, Mark: MarkBegin},
+		{T: 2 * hourMs, Used: 0.10, Mark: MarkRead},
+		{T: 3 * hourMs, Used: 0, Mark: MarkReset},
+		{T: 4 * hourMs, Used: 0.02, Mark: MarkRead},
+	}}
+	for _, c := range []struct {
+		now, h int64
+		want   float64
+	}{
+		{2 * hourMs, hourMs, 0.05},     // half of a rise read two hours after the point before
+		{2 * hourMs, 3 * hourMs, 0.10}, // all of it
+		{4 * hourMs, hourMs, 0.02},     // after the reset: only the new rise
+		{4 * hourMs, 10 * hourMs, 0.12},
+	} {
+		if got := Burn(s, c.now, c.h); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("burn over %dh at %dh = %v, want %v", c.h/hourMs, c.now/hourMs, got, c.want)
+		}
+	}
+}
+
+// The pool adds what each account has left while it counts: from its first reading until it is
+// gone, so the capacity steps as accounts come and go.
+func TestThePoolCountsEachAccountWhileItIsThere(t *testing.T) {
+	a := Member{ID: "a", Until: 6 * hourMs, Series: Series{Points: []Point{{T: 0, Used: 0.5}, {T: 4 * hourMs, Used: 0.6}}}}
+	b := Member{ID: "b", Until: 10 * hourMs, Series: Series{Points: []Point{{T: 2 * hourMs, Used: 0.1}}}}
+	var got []string
+	for _, p := range Pooled([]Member{a, b}, hourMs, 10*hourMs) {
+		got = append(got, fmt.Sprintf("%d:%.0f/%d", p.T/hourMs, p.Left*100, p.Capacity))
+	}
+	if strings.Join(got, " ") != "1:50/1 2:140/2 4:130/2 6:90/1" {
+		t.Fatalf("pool %v", got)
+	}
+}
+
+// Where an account counted but was not read, the pool says how many of them were read.
+func TestThePoolNamesWhereAccountsWentUnread(t *testing.T) {
+	a := Member{ID: "a", Until: 10 * hourMs, Series: Series{Points: []Point{{T: 0}}, Unread: []Stretch{{From: 2 * hourMs, To: 6 * hourMs}}}}
+	b := Member{ID: "b", Until: 10 * hourMs, Series: Series{Points: []Point{{T: 0}}, Unread: []Stretch{{From: 4 * hourMs, To: 8 * hourMs}}}}
+	got := fmt.Sprint(PooledUnread([]Member{a, b}, 0, 10*hourMs))
+	if want := "[{{7200000 14400000} 1 2} {{14400000 21600000} 0 2} {{21600000 28800000} 1 2}]"; got != want {
+		t.Fatalf("unread %s, want %s", got, want)
+	}
+}
+
+func futures(points []FuturePoint) string {
+	var out []string
+	for _, p := range points {
+		out = append(out, fmt.Sprintf("%g:%.0f", float64(p.T)/float64(hourMs), p.Left*100))
+	}
+	return strings.Join(out, " ")
+}
+
+// The forecast uses the soonest weekly reset first, runs out when no account can serve, and comes
+// back at the next reset: the saw-tooth.
+func TestTheForecastUsesTheSoonestResetFirstAndComesBackAtTheNextReset(t *testing.T) {
+	week := func(left float64, reset int64) map[string]*Stock {
+		return map[string]*Stock{KindWeekly: {Left: left, Reset: reset, Period: weekMs, Fixed: true}}
+	}
+	accounts := []Account{{ID: "b", Stocks: week(0.5, 30*hourMs)}, {ID: "a", Stocks: week(0.2, 10*hourMs)}}
+	rate := map[string]float64{KindWeekly: 0.1 / float64(hourMs)}
+	points, empty, back := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 12*hourMs)
+	if empty != 7*hourMs || back != 10*hourMs {
+		t.Fatalf("empty at %dh, back at %dh", empty/hourMs, back/hourMs)
+	}
+	// A refill is a step: the line stays at nothing until the reset, then stands up.
+	if got, want := futures(points), "0:70 2:50 7:0 10:0 10:100 12:80"; got != want {
+		t.Fatalf("forecast %s, want %s", got, want)
+	}
+	// The accounts given are left as they were.
+	if accounts[1].Stocks[KindWeekly].Left != 0.2 {
+		t.Fatal("the forecast used up the accounts it was given")
+	}
+}
+
+// A 5-hour window starts at its first use and refills five hours later; while it is used up the
+// account cannot serve, though its week has quota.
+func TestAFiveHourWindowRefillsFiveHoursAfterItsFirstUse(t *testing.T) {
+	accounts := []Account{{ID: "a", Stocks: map[string]*Stock{
+		KindWeekly:   {Left: 1, Reset: 100 * hourMs, Period: weekMs, Fixed: true},
+		KindFiveHour: {Left: 1, Period: FiveMs},
+	}}}
+	rate := map[string]float64{KindWeekly: 0.01 / float64(hourMs), KindFiveHour: 0.5 / float64(hourMs)}
+	_, empty, back := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 10*hourMs)
+	if empty != 2*hourMs || back != 5*hourMs {
+		t.Fatalf("empty at %dh, back at %dh", empty/hourMs, back/hourMs)
+	}
+}
+
+// A pool that lasts past the horizon has no empty time.
+func TestAPoolThatLastsHasNoEmptyTime(t *testing.T) {
+	accounts := []Account{{ID: "a", Stocks: map[string]*Stock{KindWeekly: {Left: 1, Reset: 50 * hourMs, Period: weekMs, Fixed: true}}}}
+	_, empty, back := Forecast(accounts, map[string]float64{KindWeekly: 0.01 / float64(hourMs)}, KindWeekly, []string{KindWeekly}, 0, 40*hourMs)
+	if empty != 0 || back != 0 {
+		t.Fatalf("empty %d, back %d", empty, back)
+	}
+}
+
+// Thinning keeps each stretch's first, lowest, highest and last point.
+func TestThinningKeepsEachStretchsExtremes(t *testing.T) {
+	var points []PoolPoint
+	for i := int64(0); i < 100; i++ {
+		points = append(points, PoolPoint{T: i, Left: float64((i * 37) % 11)})
+	}
+	got := Thin(points, func(p PoolPoint) int64 { return p.T }, func(p PoolPoint) float64 { return p.Left }, 0, 100, 2)
+	var left []string
+	for _, p := range got {
+		left = append(left, fmt.Sprintf("%d:%g", p.T, p.Left))
+	}
+	// (i*37)%11: 0..49 is first 0, highest 10 at 8, last 9 at 49; 50..99 is first 2 at 50, highest
+	// 10 at 52, lowest 0 at 55, last 0 at 99.
+	if want := "0:0 8:10 49:9 50:2 52:10 55:0 99:0"; strings.Join(left, " ") != want {
+		t.Fatalf("thinned %v, want %s", left, want)
+	}
+}

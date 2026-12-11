@@ -1661,10 +1661,10 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 			return r
 		} else if present {
 			if rem <= 0 {
-				r.Tier, r.Reason, r.Blocked, r.BackAt = 3, windowLabel(bucket)+" quota used up", true, reset
+				r.Tier, r.Reason, r.Blocked, r.BackAt = 3, WindowLabel(bucket)+" quota used up", true, reset
 				return r
 			}
-			ready, readyReset = windowLabel(bucket)+" quota resets soonest", reset
+			ready, readyReset = WindowLabel(bucket)+" quota resets soonest", reset
 		}
 	}
 	// A Claude account's 5-hour window is waited for until it is read, or the provider says the plan

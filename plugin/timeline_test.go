@@ -1,0 +1,184 @@
+package main
+
+import (
+	"encoding/json"
+	"math"
+	"net/http"
+	"net/url"
+	"testing"
+	"time"
+	"unique"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/core"
+)
+
+// seedTimeline writes a stand-in log around now: a reads a reset in place a day ago, then nothing
+// through the night, and its Fable week only from two hours ago; b is added twelve hours ago; c,
+// which the proxy no longer holds, was last read two days ago. The proxy holds a and b.
+func seedTimeline(t *testing.T, now time.Time) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	t.Cleanup(resetLogIndex)
+	saved := state
+	state = core.New(newBootID(), nil)
+	t.Cleanup(func() { state = saved })
+	state.UpdateInventory([]core.CredInfo{
+		{ID: "claude-ada@example.com.json", Index: "1", Provider: "claude", Email: "ada@example.com"},
+		{ID: "claude-bo@example.com.json", Index: "2", Provider: "claude", Email: "bo@example.com"},
+	})
+	at := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
+	const a, b, c = "claude-ada@example.com.json", "claude-bo@example.com.json", "claude-cy@example.com.json"
+	resetA, resetB, resetC := at(48*time.Hour), at(144*time.Hour), at(24*time.Hour)
+	week := func(id string, d time.Duration, used float64, reset int64) core.LogEntry {
+		return core.LogEntry{T: at(d), Account: id, Provider: "claude", Poll: true, Used7d: &used, Reset7: reset}
+	}
+	withFable := func(e core.LogEntry, used float64, reset int64) core.LogEntry {
+		e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: used, Reset: reset}}
+		return e
+	}
+	fable := func(id string, d time.Duration, output int64) core.LogEntry {
+		return core.LogEntry{T: at(d), Account: id, Provider: "claude", Session: "s", Model: "claude-fable-5-2", Output: output}
+	}
+	const day = 24 * time.Hour
+	appendLines([]core.LogEntry{
+		week(c, -6*day, 0.70, resetC),
+		week(a, -4*day, 0.20, resetA),
+		fable(a, -3*day, 100),
+		week(a, -2*day, 0.50, resetA),
+		week(c, -2*day, 0.90, resetC),
+		fable(a, -2*day+time.Hour, 300),
+		week(a, -day, 0, resetA), // reset by hand, confirmed two minutes on
+		week(a, -day+2*time.Minute, 0, resetA),
+		withFable(week(b, -12*time.Hour, 0.40, resetB), 0.10, resetB),
+		withFable(week(a, -2*time.Hour, 0.30, resetA), 0.60, resetA),
+		withFable(week(a, -time.Hour, 0.30, resetA), 0.65, resetA),
+		withFable(week(b, -30*time.Minute, 0.50, resetB), 0.20, resetB),
+	})
+}
+
+func viewOf(t *testing.T, doc timelineDoc, kind string) timelineView {
+	t.Helper()
+	for _, p := range doc.Providers {
+		for _, v := range p.Views {
+			if p.Provider == "claude" && v.Kind == kind {
+				return v
+			}
+		}
+	}
+	t.Fatalf("no claude %s view in %+v", kind, doc)
+	return timelineView{}
+}
+
+func timelineAccountOf(t *testing.T, v timelineView, label string) timelineAccount {
+	t.Helper()
+	for _, a := range v.Accounts {
+		if a.Label == label {
+			return a
+		}
+	}
+	t.Fatalf("no account %s in %+v", label, v.Accounts)
+	return timelineAccount{}
+}
+
+func paceOf(v timelineView, name string) timelinePace {
+	for _, p := range v.Paces {
+		if p.Pace == name {
+			return p
+		}
+	}
+	return timelinePace{}
+}
+
+// The week's view pools the accounts while the proxy holds them, marks the reset seen, tells the
+// night no reading came, and continues the last day's pace: the soonest reset first, empty when
+// neither account has any left, back at b's reset.
+func TestTheTimelinePoolsTheWeekAndForecastsWhenItRunsOut(t *testing.T) {
+	now := time.Now()
+	seedTimeline(t, now)
+	n := now.UnixMilli()
+	hour := int64(time.Hour / time.Millisecond)
+	doc := buildTimeline(n, "")
+	if doc.Range != "7d" || doc.From != n-7*24*hour || doc.Until != n+7*24*hour {
+		t.Fatalf("range %s from %d until %d", doc.Range, doc.From, doc.Until)
+	}
+	v := viewOf(t, doc, "7d")
+	// a has 70% left, b 50%; c is gone since its last line.
+	if math.Abs(v.Left-1.2) > 1e-9 || v.Capacity != 2 {
+		t.Fatalf("left %v of %d", v.Left, v.Capacity)
+	}
+	if c := timelineAccountOf(t, v, "c•••"); !c.Removed || !c.Counted {
+		t.Fatalf("c = %+v", c)
+	}
+	a := timelineAccountOf(t, v, "a•••")
+	if len(a.Marks) != 1 || a.Marks[0].Mark != core.MarkReset || a.Marks[0].T != n-24*hour || a.Marks[0].Before != 0.5 || a.Marks[0].After != 1 {
+		t.Fatalf("a's marks %+v", a.Marks)
+	}
+	// a was read four, two and one days ago, then two and one hours ago: every stretch between,
+	// and the hour since, went unread.
+	if len(a.Unread) != 5 || a.Unread[2] != (core.Stretch{From: n - 24*hour + 2*60*1000, To: n - 2*hour}) {
+		t.Fatalf("a unread %+v", a.Unread)
+	}
+	// The night a went unread, of the two accounts then held only b was read after it came.
+	night := false
+	for _, u := range v.Unread {
+		night = night || u.From <= n-12*hour && n-13*hour < u.To && u.Of == 1 && u.Read == 0
+	}
+	if !night {
+		t.Fatalf("pooled unread %+v", v.Unread)
+	}
+	// The last day: a used 30 points since its reset, b 10 since its first reading.
+	day := paceOf(v, "24h")
+	if math.Abs(day.Burn-0.4/24) > 1e-9 {
+		t.Fatalf("24h burn %v", day.Burn)
+	}
+	// a's 70 points last 42 h, b serves to a's reset at 48 h, then its 40 points to 72 h; a's full
+	// week to 132 h, when neither has any; b resets at 144 h.
+	minute := int64(60 * 1000)
+	if d := day.EmptyAt - (n + 132*hour); d < -minute || d > minute {
+		t.Fatalf("empty %v h from now", float64(day.EmptyAt-n)/float64(hour))
+	}
+	if day.BackAt != n+144*hour {
+		t.Fatalf("back %v h from now", float64(day.BackAt-n)/float64(hour))
+	}
+	if len(v.Forecast) != 2 || len(day.Points[0]) != 4 {
+		t.Fatalf("forecast runs %v, point %v", v.Forecast, day.Points[0])
+	}
+}
+
+// Fable's view is each account's lesser figure from where every held account's is known, its week
+// before the first reading estimated from its requests, and the account gone has none.
+func TestFablesViewStartsWhereEveryAccountsFigureIsKnown(t *testing.T) {
+	now := time.Now()
+	seedTimeline(t, now)
+	n := now.UnixMilli()
+	hour := int64(time.Hour / time.Millisecond)
+	v := viewOf(t, buildTimeline(n, "7d"), "7d_fable")
+	if v.Since != n-12*hour {
+		t.Fatalf("since %v h ago", float64(n-v.Since)/float64(hour))
+	}
+	// a: Fable 65% used beside a week 30% used; b: a week 50% used beside Fable 20%.
+	if math.Abs(v.Left-0.85) > 1e-9 || v.Capacity != 2 {
+		t.Fatalf("left %v of %d", v.Left, v.Capacity)
+	}
+	if timelineAccountOf(t, v, "c•••").Counted {
+		t.Fatal("c read no Fable week and counts")
+	}
+	if len(v.Estimated) != 1 || v.Estimated[0] != (core.Stretch{From: n - 12*hour, To: n - 2*hour}) {
+		t.Fatalf("estimated %+v", v.Estimated)
+	}
+	// Over the last day a's lesser figure rose 5 points over 46 h, 23 of them in the day; b's 10.
+	if got := paceOf(v, "24h").Burn; math.Abs(got-0.125/24) > 1e-9 {
+		t.Fatalf("24h burn %v", got)
+	}
+}
+
+// The page reads the timeline as a management route, with its range.
+func TestTheTimelineIsAManagementRoute(t *testing.T) {
+	seedTimeline(t, time.Now())
+	status, body := resourceGet(t, "/v0/management/quota-pilot/timeline", nil, url.Values{"range": {"14d"}})
+	var doc timelineDoc
+	if status != http.StatusOK || json.Unmarshal(body, &doc) != nil || doc.Range != "14d" || len(doc.Providers) != 1 {
+		t.Fatalf("timeline = %d %s", status, body)
+	}
+}

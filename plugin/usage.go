@@ -907,28 +907,8 @@ func rangeDays(rng string) int {
 // The caller calls the reading's done once it no longer reads its lines.
 func readUsage(now time.Time, rng string, keep func(string) bool) *reading {
 	view, events, logStart, done := logView(now.AddDate(0, 0, -usageDays).UnixMilli())
-	// One provider account read under two credentials (logged in again under a new one) is one
-	// account: its lines count under one, read with the snapshot so the two agree. Only those
-	// lines are copied, to name that account; the rest are read where the index keeps them.
 	snap, canonical := state.BuildWithCanonical()
-	lines := make(map[string][]core.LogEntry, len(view))
-	moved := map[string][]core.LogEntry{}
-	for id, ls := range view {
-		to, ok := canonical[id]
-		if !ok || to == id {
-			lines[id] = ls
-			continue
-		}
-		for _, e := range ls {
-			e.Account = to
-			moved[to] = append(moved[to], e)
-		}
-	}
-	for to, ls := range moved {
-		all := append(append([]core.LogEntry(nil), lines[to]...), ls...)
-		sort.Slice(all, func(i, j int) bool { return byTime(all[i], all[j]) })
-		lines[to] = all
-	}
+	lines := countedLines(view, canonical)
 	// An account is watched from its first line: an account added later counts what it had used
 	// by then as used before logging.
 	firstSeen := map[string]int64{}
@@ -1089,6 +1069,32 @@ func readUsage(now time.Time, rng string, keep func(string) bool) *reading {
 }
 
 const day = 24 * 3600 * 1000
+
+// countedLines are each account's lines as a report counts them: one provider account read under
+// two credentials (logged in again under a new one) is one account, its lines under the one
+// canonical names, read with the snapshot so the two agree. Only those lines are copied, to name
+// that account; the rest are read where the index keeps them.
+func countedLines(view map[string][]core.LogEntry, canonical map[string]string) map[string][]core.LogEntry {
+	lines := make(map[string][]core.LogEntry, len(view))
+	moved := map[string][]core.LogEntry{}
+	for id, ls := range view {
+		to, ok := canonical[id]
+		if !ok || to == id {
+			lines[id] = ls
+			continue
+		}
+		for _, e := range ls {
+			e.Account = to
+			moved[to] = append(moved[to], e)
+		}
+	}
+	for to, ls := range moved {
+		all := append(append([]core.LogEntry(nil), lines[to]...), ls...)
+		sort.Slice(all, func(i, j int) bool { return byTime(all[i], all[j]) })
+		lines[to] = all
+	}
+	return lines
+}
 
 // each calls fn with every line a scope counts (see covers), account by account: an account's
 // lines before its counting starts are passed over at once.

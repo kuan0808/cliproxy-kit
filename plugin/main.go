@@ -201,6 +201,7 @@ func handleMethod(method string, request []byte) (out []byte, err error) {
 				{"Method": http.MethodGet, "Path": "/quota-pilot/snapshot"},
 				{"Method": http.MethodGet, "Path": "/quota-pilot/usage"},
 				{"Method": http.MethodGet, "Path": "/quota-pilot/usage/session"},
+				{"Method": http.MethodGet, "Path": "/quota-pilot/timeline"},
 				{"Method": http.MethodPost, "Path": "/quota-pilot/refresh"},
 			},
 			"resources": []map[string]string{
@@ -689,6 +690,9 @@ func managementResponse(raw []byte) ([]byte, error) {
 	}
 	if strings.HasSuffix(req.Path, "/usage") {
 		return usageResponse(req.Query)
+	}
+	if strings.HasSuffix(req.Path, "/timeline") {
+		return timelineResponse(req.Query)
 	}
 	if strings.HasSuffix(req.Path, pageResource["Path"]) {
 		return pageResponse()
