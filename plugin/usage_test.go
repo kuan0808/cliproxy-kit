@@ -325,9 +325,15 @@ func TestAccountsOffTheProxyAreMaskedLikeItsOwn(t *testing.T) {
 	}
 }
 
-// Lines the disk refuses come back to be written on the next pass.
+// Lines the disk refuses come back to be written on the next pass. The refusal is the plugin's
+// error until a write works, and a read of the log that works leaves it.
 func TestLinesTheDiskRefusesComeBack(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	defer resetLogIndex()
+	saved := state
+	state = core.New(newBootID(), nil)
+	defer func() { state = saved }()
 	dir := usageDir()
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
@@ -337,9 +343,17 @@ func TestLinesTheDiskRefusesComeBack(t *testing.T) {
 	if failed := appendLines(lines); len(failed) != 2 {
 		t.Fatalf("a refused write kept %d of 2 lines", len(failed))
 	}
+	_, _, _, done := logView(0)
+	done()
+	if got := state.Build().LastError; !strings.HasPrefix(got, "usage log write: ") {
+		t.Fatalf("after a refused write and a read that worked, the error = %q", got)
+	}
 	_ = os.Chmod(dir, 0o700)
 	if failed := appendLines(lines); len(failed) != 0 {
 		t.Fatalf("a write that went through returned %d lines", len(failed))
+	}
+	if got := state.Build().LastError; got != "" {
+		t.Fatalf("a write went through, yet the error stays: %q", got)
 	}
 }
 
@@ -767,6 +781,9 @@ func TestAFileOutOfReachIsReadAgain(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	resetLogIndex()
 	defer resetLogIndex()
+	saved := state
+	state = core.New(newBootID(), nil)
+	defer func() { state = saved }()
 	now := time.Now()
 	appendLines([]core.LogEntry{{T: now.Add(-time.Hour).UnixMilli(), Account: "a", Output: 1}})
 	file := filepath.Join(usageDir(), now.Add(-time.Hour).Format("2006-01")+".jsonl")
@@ -778,12 +795,18 @@ func TestAFileOutOfReachIsReadAgain(t *testing.T) {
 	if n != 0 {
 		t.Skip("this user reads files it may not") // root
 	}
+	if got := state.Build().LastError; !strings.HasPrefix(got, "usage log read: ") {
+		t.Fatalf("a file out of reach left the error %q", got)
+	}
 	os.Chmod(file, 0o600)
 	lines, _, _, done = logView(0)
 	n = len(lines["a"])
 	done()
 	if n != 1 {
 		t.Fatalf("after the file came back: %d lines", n)
+	}
+	if got := state.Build().LastError; got != "" {
+		t.Fatalf("the log reads whole again, yet the error stays: %q", got)
 	}
 }
 

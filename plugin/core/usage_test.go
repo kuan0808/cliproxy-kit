@@ -774,8 +774,17 @@ func TestAModelsOwnWeekIsLoggedWithItsReading(t *testing.T) {
 	if !strings.Contains(string(line), `"x":{"7d_fable":[0.6,1797465600000]}`) {
 		t.Fatalf("poll line = %s", line)
 	}
-	if log[1].Used5h != nil || log[1].Used7d != nil || !near(log[1].X["7d_fable"][0], 0.61) || log[1].X["7d_fable"][1] != 0 || !log[1].Counts() {
+	x := log[1].X
+	if log[1].Used5h != nil || log[1].Used7d != nil || len(x) != 1 || x[0].Kind.Value() != "7d_fable" || !near(x[0].Used, 0.61) || x[0].Reset != 0 || !log[1].Counts() {
 		t.Fatalf("a line reading only the model's week = %+v, counts %v", log[1], log[1].Counts())
+	}
+	// A line read back from the log holds what was written.
+	var back LogEntry
+	if err := json.Unmarshal(line, &back); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := json.Marshal(back); string(again) != string(line) {
+		t.Fatalf("read back: %s, written: %s", again, line)
 	}
 }
 

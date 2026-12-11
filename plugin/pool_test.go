@@ -113,7 +113,6 @@ func withPoolHost(t *testing.T, f func(t *testing.T, h *poolHost)) {
 			reads: map[string]int{},
 		}
 		callHost = h.call
-		polledAll.Store(0)
 		f(t, h)
 	})
 }

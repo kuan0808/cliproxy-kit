@@ -200,7 +200,7 @@ func (c *Cred) apply(w Window, v verdict) {
 		if v == restart {
 			c.startedOver = w.ObservedAt
 			if w.Remaining >= 1-resetDrop {
-				c.resetInPlace = w.Kind // a reset in place: the proxy's cooldown is to be cleared
+				c.resetInPlace = true // a reset in place: the proxy's cooldown is to be cleared
 			}
 		}
 	case counts:

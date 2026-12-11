@@ -1251,24 +1251,15 @@ func TestASecondReadingAMinuteOnConfirmsAResetInPlace(t *testing.T) {
 		w.Confirming.Remaining != 1 || !w.Confirming.By.Equal(fell.Add(lateReading*time.Millisecond)) {
 		t.Fatalf("held fall: %+v confirming %+v blocked %v", w, w.Confirming, blocked)
 	}
-	if len(s.Confirming()) != 0 {
-		t.Fatal("a confirming read asked for before a minute passed")
-	}
 	c.add(30 * time.Second)
 	poll(1)
 	if w, _ := weekly(); w.Remaining != 0 {
 		t.Fatalf("a reading 30 s on took the fall: %+v", w)
 	}
 	c.add(30 * time.Second)
-	if got := s.Confirming(); !slices.Equal(got, []string{"claude-a"}) {
-		t.Fatalf("confirming reads asked for a minute on: %v", got)
-	}
-	poll(1) // the confirming read, or Refresh
+	poll(1) // Refresh, or a response's headers
 	if w, blocked := weekly(); w.Remaining != 1 || blocked || w.Confirming != nil || !s.StartedOver("claude-a").Equal(fell) {
 		t.Fatalf("after the confirming read: %+v blocked %v started over %v", w, blocked, s.StartedOver("claude-a"))
-	}
-	if len(s.Confirming()) != 0 {
-		t.Fatal("still asks for a confirming read")
 	}
 }
 
@@ -1299,11 +1290,11 @@ func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
 	c.add(time.Minute)
 	poll("claude-a", 1)
 	poll("claude-b", 0.5)
-	if got, want := s.TakeCooldownClears(), []CooldownClear{{ID: "claude-a", Index: "1", Provider: "claude", Kind: KindWeekly}}; !slices.Equal(got, want) {
+	if got, want := s.TakeCooldownClears(), []string{"1"}; !slices.Equal(got, want) {
 		t.Fatalf("clears after the confirming reading = %+v, want %+v", got, want)
 	}
 	c.add(5 * time.Minute)
-	if got, want := s.TakeCooldownClears(), []CooldownClear{{ID: "claude-c", Index: "3", Provider: "claude", Kind: KindWeekly}}; !slices.Equal(got, want) {
+	if got, want := s.TakeCooldownClears(), []string{"3"}; !slices.Equal(got, want) {
 		t.Fatalf("clears after the wait = %+v, want %+v", got, want)
 	}
 	if got := s.TakeCooldownClears(); len(got) != 0 {

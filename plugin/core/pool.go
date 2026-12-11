@@ -138,26 +138,6 @@ func (s *State) ResetPassed(authID string) bool {
 	return false
 }
 
-// Confirming lists the accounts with a fall that has waited confirmAfter for the readings after it:
-// a read of each now takes a reset in place at once, instead of after lateReading.
-func (s *State) Confirming() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.now()
-	var ids []string
-	for id, c := range s.creds {
-		for kind := range c.tracks {
-			c.settle(kind, now)
-			if f, ok := c.waiting(kind); ok && now.Sub(f.ObservedAt) >= confirmAfter*time.Millisecond {
-				ids = append(ids, id)
-				break
-			}
-		}
-	}
-	slices.Sort(ids)
-	return ids
-}
-
 // Pool builds the pool document from the ledger and what this call read from the host.
 func (s *State) Pool(in PoolInput) Pool {
 	s.mu.Lock()

@@ -70,7 +70,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -894,6 +893,7 @@ func stopLoops() {
 // sees traffic. It pauses when idle because a disabled plugin is never told so, and goes on at the
 // first pick after. An account read in the last minute, by a refresh or a pick, is not read again.
 func pollLoop(ctx context.Context) {
+	var last time.Time
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
 	// The host loads credentials after plugins register; give it a moment.
@@ -904,18 +904,12 @@ func pollLoop(ctx context.Context) {
 	}
 	for {
 		interval := time.Duration(state.Config().IdlePollMinutes) * time.Minute
-		// Any whole poll counts, a refresh's or a pick's too: the first pick of a quiet spell may
-		// have read every account already.
-		last := time.Unix(0, polledAll.Load())
-		switch {
-		case polledAll.Load() == 0 || (!state.Idle() && time.Since(last) >= interval):
-			pollOnce(ctx, minRepoll, false)
-		case len(state.Confirming()) > 0:
-			// A fall waits for a reading that agrees: read the accounts it waits on, the others
-			// only when due anyway, idle or not.
-			pollOnce(ctx, interval, false)
-		default:
-			clearCooldowns() // a fall the wait took
+		if last.IsZero() || (!state.Idle() && time.Since(last) >= interval) {
+			if complete, _ := pollOnce(ctx, minRepoll, false); complete {
+				last = time.Now()
+			}
+		} else {
+			clearCooldowns() // a fall its wait took, with no reading to bring it
 		}
 		select {
 		case <-ctx.Done():
@@ -924,9 +918,6 @@ func pollLoop(ctx context.Context) {
 		}
 	}
 }
-
-// polledAll is when a poll last read the host's whole list, in Unix nanoseconds; 0 before one did.
-var polledAll atomic.Int64
 
 // One poll at a time, the loop's or one asked for (a refresh waits for a running one only as long as
 // its deadline lets it), when each account's quota and Claude plan were last read, and since when
@@ -1033,8 +1024,7 @@ func readInventory() ([]core.CredInfo, bool) {
 	return infos, true
 }
 
-// pollOnce skips quota read within fresh unless a weekly reset passed or a fall waits to be
-// confirmed (core.State.Confirming), and minRepoll elapsed. It
+// pollOnce skips quota read within fresh unless a weekly reset passed and minRepoll elapsed. It
 // reports whether the inventory was complete (else retried soon) and each quota read's outcome.
 // A refresh asks for each Claude plan too, read within `fresh` of the last plan read only once.
 func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bool, outcomes []pollOutcome) {
@@ -1080,15 +1070,12 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bo
 		}
 	}
 	var jobs []pollJob
-	confirming := state.Confirming()
 	for _, info := range infos {
 		if info.Disabled || !core.Supported(info.Provider) {
 			continue
 		}
-		// A weekly window whose reset passed since it was read shows full until it is read again, and
-		// a fall waiting a minute is taken by a reading that agrees.
-		again := state.ResetPassed(info.ID) || slices.Contains(confirming, info.ID)
-		usage := due(polledAt[info.ID], now, fresh) || again && due(polledAt[info.ID], now, minRepoll)
+		// A weekly window whose reset passed since it was read shows full until it is read again.
+		usage := due(polledAt[info.ID], now, fresh) || state.ResetPassed(info.ID) && due(polledAt[info.ID], now, minRepoll)
 		j := pollJob{info: info, usage: usage, planReadAt: planReadAt[info.ID], plan: asked && due(planReadAt[info.ID], now, fresh)}
 		if j.usage || info.Provider != "codex" && planDue(j.planReadAt, state.StartedOver(info.ID), now, j.plan) {
 			jobs = append(jobs, j)
@@ -1129,22 +1116,22 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bo
 		outcomes = append(outcomes, r.outcome)
 	}
 	clearCooldowns()
-	polledAll.Store(now.UnixNano())
 	return true, outcomes
 }
 
 // clearCooldowns asks the proxy to clear its own cooldown on each account whose window reset in
 // place (core.State.TakeCooldownClears): the one change quota-pilot makes to the proxy's state.
 // The refusals before the reset set it, and the proxy does not see the reset, so it would go on
-// refusing the account for every model until the cooldown ran out.
+// refusing the account for every model until the cooldown ran out. A failed clear is the plugin's
+// error until a clear of that account works.
 func clearCooldowns() {
-	for _, cl := range state.TakeCooldownClears() {
-		raw, err := callHost(pluginabi.MethodHostRoutingResetCooldown, pluginapi.HostRoutingResetCooldownRequest{AuthIndex: cl.Index})
-		var answer pluginapi.HostRoutingResetCooldownResponse
-		if err == nil {
-			err = json.Unmarshal(raw, &answer)
+	for _, index := range state.TakeCooldownClears() {
+		failed := "reset cooldown " + index + ": "
+		if _, err := callHost(pluginabi.MethodHostRoutingResetCooldown, pluginapi.HostRoutingResetCooldownRequest{AuthIndex: index}); err != nil {
+			state.NoteError(failed + err.Error())
+			continue
 		}
-		state.NoteCooldownCleared(cl, answer.Models, err)
+		state.ClearError(failed)
 	}
 }
 

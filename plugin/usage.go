@@ -52,7 +52,8 @@ func appendLog(entries []core.LogEntry) {
 }
 
 // appendLines writes lines to their month's file, and to the index once read (see logIndex), and
-// returns the lines of each month it could not write.
+// returns the lines of each month it could not write. A failed write is the plugin's error until
+// a write works whole.
 func appendLines(entries []core.LogEntry) (failed []core.LogEntry) {
 	logMu.Lock()
 	defer logMu.Unlock()
@@ -61,6 +62,7 @@ func appendLines(entries []core.LogEntry) (failed []core.LogEntry) {
 		month := time.UnixMilli(e.T).Format("2006-01")
 		byMonth[month] = append(byMonth[month], e)
 	}
+	wrote := len(byMonth) > 0
 	for month, lines := range byMonth {
 		var body []byte
 		for _, e := range lines {
@@ -78,14 +80,24 @@ func appendLines(entries []core.LogEntry) (failed []core.LogEntry) {
 				logIndex.pending = append(logIndex.pending, e)
 			}
 		case errWrite != nil:
-			state.NoteError("usage log: " + errWrite.Error())
+			state.NoteError(logWriteFailed + errWrite.Error())
+			wrote = false
 			if !errors.Is(errWrite, errUndone) {
 				failed = append(failed, lines...)
 			}
 		}
 	}
+	if wrote {
+		state.ClearError(logWriteFailed)
+	}
 	return failed
 }
+
+// The prefixes of the plugin's error after a failed write and a failed read of the usage log.
+const (
+	logWriteFailed = "usage log write: "
+	logReadFailed  = "usage log read: "
+)
 
 // errUndone is a write that failed part way and could not be cut back: retrying it could write a
 // line twice, so its lines are let go.
@@ -195,7 +207,7 @@ func loadLogLocked(since time.Time) {
 		}
 		entries, errRead := readEntries(f)
 		if errRead != nil {
-			state.NoteError("usage log: " + errRead.Error())
+			state.NoteError(logReadFailed + errRead.Error())
 			whole = false
 		}
 		for _, e := range entries {
@@ -216,6 +228,9 @@ func loadLogLocked(since time.Time) {
 	}
 	sort.Slice(logIndex.events, func(i, j int) bool { return byTime(logIndex.events[i], logIndex.events[j]) })
 	logIndex.loaded = whole
+	if whole {
+		state.ClearError(logReadFailed)
+	}
 }
 
 // byTime orders lines by time, and lines of one time in the order they were written.

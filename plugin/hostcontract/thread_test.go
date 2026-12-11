@@ -255,7 +255,6 @@ func TestAContinuationOfADisabledThreadIsSentAgainWithoutItsThread(t *testing.T)
 		proxy.manager.MarkResult(context.Background(), coreauth.Result{AuthID: authID, Provider: "claude", Model: model, Success: true})
 	}
 	session, bound, id := startThread(t)
-	time.Sleep(6 * time.Second)
 	auth, ok := proxy.manager.GetByID(idOf(bound))
 	if !ok {
 		t.Fatalf("thread account %s is missing", bound)
@@ -270,6 +269,9 @@ func TestAContinuationOfADisabledThreadIsSentAgainWithoutItsThread(t *testing.T)
 			t.Error(err)
 		}
 	})
+	// The plugin reads the host's list again for a continuation once it is 5 s old; one its poll
+	// loop reads meanwhile is read after the disable too.
+	time.Sleep(6 * time.Second)
 	status, body, _ := turn(t, session, continuing(id))
 	if attempts := proxy.upstream.take(); !threadUnsupported(status, body) || len(attempts) != 0 {
 		t.Fatalf("disabled thread continuation: %d %s, attempts %v; want 400 thread_unsupported_request before any attempt", status, body, attempts)

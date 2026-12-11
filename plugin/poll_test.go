@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -155,9 +157,50 @@ func TestAPickAfterAQuietSpellReadsTheQuotaFirst(t *testing.T) {
 	})
 }
 
-// A reset in place that Refresh reads is confirmed by a read of its own a minute on, while the poll
-// loop otherwise rests for want of requests; meanwhile the account shows it being confirmed.
-func TestAResetInPlaceIsConfirmedByAReadAMinuteOn(t *testing.T) {
+// While the proxy sees traffic the poll loop reads every account each idle_poll_minutes: a read
+// for /pool between its polls, which reads only the accounts due, does not put its poll off.
+func TestAReadForThePoolDoesNotPutTheLoopsPollOff(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		twoClaudeAccounts(h)
+		acceptKey("sk-made-up")
+		reads := func() map[string]int {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return maps.Clone(h.reads)
+		}
+		busy := func() {
+			state.Observe(core.Usage{Provider: "claude", Model: "claude-opus-5-5", SessionID: "claude:busy", AuthID: "claude-b.json", RequestedAt: time.Now()})
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer synctest.Wait()
+		defer cancel()
+		busy()
+		go pollLoop(ctx)
+		time.Sleep(6 * time.Second) // the loop's first poll
+		synctest.Wait()
+		if got := reads(); got["claude-a.json"] != 1 || got["claude-b.json"] != 1 {
+			t.Fatalf("first poll read %v", got)
+		}
+		time.Sleep(9 * time.Minute)
+		busy()
+		if status, body := poolGet(t, "sk-made-up", url.Values{"model": {"claude-opus-5-5"}}); status != http.StatusOK {
+			t.Fatalf("pool = %d %s", status, body)
+		}
+		if got := reads(); got["claude-a.json"] != 1 || got["claude-b.json"] != 1 {
+			t.Fatalf("the pool read accounts read 9 minutes ago: %v", got)
+		}
+		time.Sleep(90 * time.Second) // the loop's poll falls due 10 minutes after its last
+		synctest.Wait()
+		if got := reads(); got["claude-a.json"] != 2 || got["claude-b.json"] != 2 {
+			t.Fatalf("10 minutes on, the loop read %v, want each account again", got)
+		}
+	})
+}
+
+// A reset in place that Refresh reads waits for a reading that agrees, a minute on. While the
+// proxy is quiet the poll loop reads nothing for it: Refresh a minute on confirms it, and with no
+// reading the wait takes it. Either way the proxy's cooldown on the account is cleared then.
+func TestAResetInPlaceIsConfirmedByTheNextReadingAMinuteOn(t *testing.T) {
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		twoClaudeAccounts(h)
 		reset := time.Now().Add(3 * 24 * time.Hour).UTC().Format(time.RFC3339)
@@ -165,6 +208,11 @@ func TestAResetInPlaceIsConfirmedByAReadAMinuteOn(t *testing.T) {
 		h.usage["claude-a.json"] = func() (int, string) {
 			return http.StatusOK, fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%q},"seven_day":{"utilization":%d,"resets_at":%q}}`,
 				time.Now().Add(time.Hour).UTC().Format(time.RFC3339), used, reset)
+		}
+		setUsed := func(u int) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			used = u
 		}
 		weekly := func() core.WindowView {
 			t.Helper()
@@ -181,6 +229,11 @@ func TestAResetInPlaceIsConfirmedByAReadAMinuteOn(t *testing.T) {
 			defer h.mu.Unlock()
 			return h.reads["claude-a.json"]
 		}
+		cleared := func() []string {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return slices.Clone(h.cleared)
+		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer synctest.Wait()
 		defer cancel()
@@ -190,10 +243,8 @@ func TestAResetInPlaceIsConfirmedByAReadAMinuteOn(t *testing.T) {
 		if w := weekly(); w.Remaining != 0 {
 			t.Fatalf("a's week before the reset: %+v", w)
 		}
-		time.Sleep(10 * time.Minute) // no request: the loop rests
-		h.mu.Lock()
-		used = 0 // the owner reset it in place: the provider keeps the reset time
-		h.mu.Unlock()
+		time.Sleep(10 * time.Minute)   // no request: the loop rests
+		setUsed(0)                     // the owner reset it in place: the provider keeps the reset time
 		pollOnce(ctx, minRepoll, true) // Refresh
 		if w := weekly(); w.Remaining != 0 || w.Confirming == nil || w.Confirming.Remaining != 1 {
 			t.Fatalf("right after Refresh: %+v confirming %+v", w, w.Confirming)
@@ -201,17 +252,39 @@ func TestAResetInPlaceIsConfirmedByAReadAMinuteOn(t *testing.T) {
 		before := readsOfA()
 		time.Sleep(90 * time.Second)
 		synctest.Wait()
-		if w := weekly(); w.Remaining != 1 || w.Confirming != nil {
-			t.Fatalf("90 s after Refresh: %+v confirming %+v", w, w.Confirming)
+		if got := readsOfA() - before; got != 0 {
+			t.Fatalf("the loop read a %d times while the proxy was quiet", got)
 		}
-		if got := readsOfA() - before; got != 1 {
-			t.Fatalf("a read %d times to confirm, want 1", got)
+		if w := weekly(); w.Remaining != 0 || w.Confirming == nil || len(cleared()) != 0 {
+			t.Fatalf("90 s on with no reading: %+v confirming %+v, cleared %v", w, w.Confirming, cleared())
+		}
+		pollOnce(ctx, minRepoll, true) // Refresh again confirms it
+		if w := weekly(); w.Remaining != 1 || w.Confirming != nil || !slices.Equal(cleared(), []string{"1"}) {
+			t.Fatalf("after the second Refresh: %+v confirming %+v, cleared %v", w, w.Confirming, cleared())
+		}
+
+		// The week is used again, then reset in place again, and no reading follows the fall.
+		setUsed(30)
+		time.Sleep(time.Minute)
+		pollOnce(ctx, minRepoll, true)
+		time.Sleep(time.Minute)
+		setUsed(0)
+		pollOnce(ctx, minRepoll, true)
+		before = readsOfA()
+		time.Sleep(6 * time.Minute)
+		synctest.Wait()
+		if got := readsOfA() - before; got != 0 {
+			t.Fatalf("the loop read a %d times while the proxy was quiet", got)
+		}
+		if w := weekly(); w.Remaining != 1 || w.Confirming != nil || !slices.Equal(cleared(), []string{"1", "1"}) {
+			t.Fatalf("after the wait: %+v confirming %+v, cleared %v", w, w.Confirming, cleared())
 		}
 	})
 }
 
 // Once a reset in place is taken, the plugin asks the proxy to clear its own cooldown on that
-// account, once, and logs what it asked and what came of it; a failed clear is the plugin's error.
+// account, once, and writes no line of it to the usage log. A failed clear is the plugin's error
+// until a clear of that account works.
 func TestAResetInPlaceClearsTheProxysCooldownOnThatAccount(t *testing.T) {
 	for _, fails := range []bool{false, true} {
 		withPoolHost(t, func(t *testing.T, h *poolHost) {
@@ -223,6 +296,11 @@ func TestAResetInPlaceClearsTheProxysCooldownOnThatAccount(t *testing.T) {
 				return http.StatusOK, fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%q},"seven_day":{"utilization":%d,"resets_at":%q}}`,
 					time.Now().Add(time.Hour).UTC().Format(time.RFC3339), used, reset)
 			}
+			setUsed := func(u int) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				used = u
+			}
 			cleared := func() []string {
 				h.mu.Lock()
 				defer h.mu.Unlock()
@@ -230,9 +308,7 @@ func TestAResetInPlaceClearsTheProxysCooldownOnThatAccount(t *testing.T) {
 			}
 			pollOnce(t.Context(), 0, false)
 			time.Sleep(10 * time.Minute)
-			h.mu.Lock()
-			used = 0 // the owner reset it in place
-			h.mu.Unlock()
+			setUsed(0)                             // the owner reset it in place
 			pollOnce(t.Context(), minRepoll, true) // Refresh reads the fall
 			if got := cleared(); len(got) != 0 {
 				t.Fatalf("cleared %v before the reset was confirmed", got)
@@ -243,23 +319,10 @@ func TestAResetInPlaceClearsTheProxysCooldownOnThatAccount(t *testing.T) {
 			if got := cleared(); !slices.Equal(got, []string{"1"}) {
 				t.Fatalf("cleared %v, want a's index 1", got)
 			}
-			var events []core.LogEntry
 			for _, e := range state.TakeLog() {
-				if e.Ev == core.EventCooldown {
-					events = append(events, e)
+				if e.Ev != "" {
+					t.Fatalf("the clear wrote an event line to the usage log: %+v", e)
 				}
-			}
-			want := core.LogEntry{Account: "claude-a.json", Provider: "claude", Poll: true, Ev: core.EventCooldown, Kind: core.KindWeekly,
-				Models: []string{"claude-opus-5-5"}, OK: true}
-			if fails {
-				want.Models, want.OK = nil, false
-			}
-			if len(events) != 1 || events[0].T == 0 {
-				t.Fatalf("cooldown events = %+v", events)
-			}
-			events[0].T = 0
-			if got, _ := json.Marshal(events[0]); string(got) != string(must(json.Marshal(want))) {
-				t.Fatalf("cooldown event = %s, want %s", got, must(json.Marshal(want)))
 			}
 			if lastError := state.Build().LastError; fails != strings.HasPrefix(lastError, "reset cooldown 1: ") {
 				t.Fatalf("fails %v, last error %q", fails, lastError)
@@ -268,6 +331,25 @@ func TestAResetInPlaceClearsTheProxysCooldownOnThatAccount(t *testing.T) {
 			pollOnce(t.Context(), minRepoll, true)
 			if got := cleared(); len(got) != 1 {
 				t.Fatalf("cleared again: %v", got)
+			}
+
+			// The next clear of that account works: the error of the failed one goes.
+			h.mu.Lock()
+			h.clearFails = false
+			h.mu.Unlock()
+			setUsed(30)
+			time.Sleep(61 * time.Second)
+			pollOnce(t.Context(), minRepoll, true)
+			setUsed(0)
+			time.Sleep(61 * time.Second)
+			pollOnce(t.Context(), minRepoll, true)
+			time.Sleep(61 * time.Second)
+			pollOnce(t.Context(), minRepoll, true)
+			if got := cleared(); !slices.Equal(got, []string{"1", "1"}) {
+				t.Fatalf("cleared %v after the second reset, want a's index twice", got)
+			}
+			if lastError := state.Build().LastError; lastError != "" {
+				t.Fatalf("a clear of a worked, yet the error stays: %q", lastError)
 			}
 		})
 	}

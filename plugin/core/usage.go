@@ -1,11 +1,13 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
 	"time"
+	"unique"
 )
 
 // The usage log keeps one line per request served through the proxy and one per quota poll, so
@@ -30,13 +32,12 @@ type LogEntry struct {
 	Reset5     int64    `json:"r5,omitempty"`   // when that 5-hour window resets (unix milliseconds), when the reading says
 	Used7d     *float64 `json:"u7,omitempty"`   // part of the weekly window used
 	Reset7     int64    `json:"r7,omitempty"`   // when that weekly window resets (unix milliseconds), when the reading says
-	// X holds each model's own weekly window the reading names (7d_fable, 7d_opus): the part used
-	// and when it resets in unix milliseconds, 0 when the reading does not say.
-	X          map[string][2]float64 `json:"x,omitempty"`
-	TierAsked  string                `json:"ta,omitempty"` // the speed asked for: a service tier (Codex's Fast is "priority"), "fast" for Claude's fast mode, "auto" for none
-	TierServed string                `json:"ts,omitempty"` // the service tier the provider reported serving it at
-	Remote     bool                  `json:"rm,omitempty"` // it reached the proxy from another device
-	Plan       string                `json:"pl,omitempty"` // a line of its own: the account's plan changed to this
+	TierAsked  string   `json:"ta,omitempty"`   // the speed asked for: a service tier (Codex's Fast is "priority"), "fast" for Claude's fast mode, "auto" for none
+	TierServed string   `json:"ts,omitempty"`   // the service tier the provider reported serving it at
+	Remote     bool     `json:"rm,omitempty"`   // it reached the proxy from another device
+	Plan       string   `json:"pl,omitempty"`   // a line of its own: the account's plan changed to this
+	// X is each model's own weekly window the reading names.
+	X ModelWeeks `json:"x,omitempty"`
 	// A failed attempt: its kind (core.Fail*), status, how long it waited in ms, and its time to
 	// the first response in ms as the proxy gave it (for Codex the first packet when no token came).
 	// A successful request line carries its own ttft too, and fw, the client's wait in ms from the
@@ -57,18 +58,42 @@ type LogEntry struct {
 	From  string `json:"from,omitempty"`
 	Move  string `json:"mv,omitempty"`
 	Cause *Cause `json:"c,omitempty"`
-	// A cooldown event (EventCooldown): the window kind that reset in place, and the models whose
-	// state the proxy cleared, as it answered; OK is false when the clear failed.
-	Kind   string   `json:"k,omitempty"`
-	Models []string `json:"ms,omitempty"`
+}
+
+// ModelWeek is a model's own weekly window as a reading names it (7d_fable, 7d_opus): the part
+// used, and when it resets in unix milliseconds, 0 when the reading does not say. The log index
+// holds many lines naming the same few kinds, so each kind is held once.
+type ModelWeek struct {
+	Kind  unique.Handle[string]
+	Used  float64
+	Reset int64
+}
+
+// ModelWeeks are a reading's model windows, written as {"7d_fable":[0.6,1797465600000]}.
+type ModelWeeks []ModelWeek
+
+func (x ModelWeeks) MarshalJSON() ([]byte, error) {
+	m := make(map[string][2]float64, len(x))
+	for _, w := range x {
+		m[w.Kind.Value()] = [2]float64{w.Used, float64(w.Reset)}
+	}
+	return json.Marshal(m)
+}
+
+func (x *ModelWeeks) UnmarshalJSON(b []byte) error {
+	var m map[string][2]float64
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	*x = nil
+	for kind, v := range m {
+		*x = append(*x, ModelWeek{Kind: unique.Make(kind), Used: v[0], Reset: int64(v[1])})
+	}
+	return nil
 }
 
 // EventMove is a binding event: a thread moved to another account.
 const EventMove = "move"
-
-// EventCooldown is an account event: after a reset in place, quota-pilot asked the proxy to clear
-// its own cooldown on the account.
-const EventCooldown = "cooldown"
 
 // Counts tells whether a report counts the line: not an event, nor a failure with neither tokens
 // nor a reading, so neither adds an account, a provider or coverage.
@@ -101,10 +126,7 @@ func readingOf(windows []Window) (LogEntry, bool) {
 			if !w.ResetAt.IsZero() {
 				reset = w.ResetAt.UnixMilli()
 			}
-			if e.X == nil {
-				e.X = map[string][2]float64{}
-			}
-			e.X[w.Kind] = [2]float64{used, float64(reset)}
+			e.X = append(e.X, ModelWeek{Kind: unique.Make(w.Kind), Used: used, Reset: reset})
 		}
 	}
 	return e, e.Used5h != nil || e.Used7d != nil || len(e.X) > 0

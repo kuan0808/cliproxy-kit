@@ -106,9 +106,9 @@ type Cred struct {
 	creditsAt   time.Time
 	readFailure string
 	readStatus  int // the HTTP status of that failure, 0 for none
-	// resetInPlace is the window kind that last started over in place back to nothing used, until
-	// the proxy is asked to clear its own cooldown on the account (TakeCooldownClears).
-	resetInPlace string
+	// resetInPlace is set when a window started over in place back to nothing used, until the proxy
+	// is asked to clear its own cooldown on the account (TakeCooldownClears).
+	resetInPlace bool
 }
 
 // CredInfo is the inventory the host reports for a credential.
@@ -764,43 +764,26 @@ func (s *State) NoteRead(authID, failure string, status int) {
 	}
 }
 
-// CooldownClear is an account whose window reset in place, Kind: the cooldown the proxy set on it
-// from the refusals before the reset no longer holds, and the proxy cannot see the reset itself.
-type CooldownClear struct {
-	ID, Index, Provider, Kind string
-}
-
-// TakeCooldownClears returns, once each, the accounts whose window reset in place since the last
-// call, whether a confirming reading took the reset or the wait did.
-func (s *State) TakeCooldownClears() []CooldownClear {
+// TakeCooldownClears returns, once each, the auth indexes of the accounts whose window reset in
+// place since the last call, whether a confirming reading took the reset or the wait did: the
+// cooldown the proxy set on each from the refusals before the reset no longer holds, and the proxy
+// cannot see the reset itself.
+func (s *State) TakeCooldownClears() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	var out []CooldownClear
-	for id, c := range s.creds {
+	var out []string
+	for _, c := range s.creds {
 		for kind := range c.tracks {
 			c.settle(kind, now)
 		}
-		if c.resetInPlace != "" {
-			out = append(out, CooldownClear{ID: id, Index: c.Index, Provider: c.Provider, Kind: c.resetInPlace})
-			c.resetInPlace = ""
+		if c.resetInPlace {
+			out = append(out, c.Index)
+			c.resetInPlace = false
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	sort.Strings(out)
 	return out
-}
-
-// NoteCooldownCleared logs a clear asked of the proxy: the models whose state it cleared, or,
-// when it failed, the plugin's error.
-func (s *State) NoteCooldownCleared(cl CooldownClear, models []string, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.now()
-	s.log = append(s.log, LogEntry{T: now.UnixMilli(), Account: cl.ID, Provider: cl.Provider, Poll: true,
-		Ev: EventCooldown, Kind: cl.Kind, Models: models, OK: err == nil})
-	if err != nil {
-		s.noteErrorLocked("reset cooldown " + cl.Index + ": " + err.Error())
-	}
 }
 
 // AccountInfo is what the usage view shows about one credential.
