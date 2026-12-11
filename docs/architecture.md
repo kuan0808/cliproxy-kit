@@ -471,13 +471,13 @@ asks no provider.
 
 The document: `generated_at`, `range`, `from` (the chart's start), `to` (now), `until` (the
 forecast's end) and `providers`, each `{provider, views}`, its week first and then each model's.
-A view has `kind`, `label`, `since`, `left`, `capacity`, `pooled` (`[t, left, capacity]`, a step
-to the next), `unread` (`{from, to, read, of}`: how many of the counted accounts were read),
-`estimated`, `accounts`, `forecast` (the ids each forecast point lists) and `paces`. An account has
-`id`, `label`, `plan`, `counted` (false without a reading of the window), `removed` and `until`
-(its last line), `left`, `reset_at`, `points` (`[t, left]`), `marks` (`{t, mark, before, after}`),
-`unread` and `estimated`. A pace has `pace`, `burn` (per hour), `empty_at`, `back_at` and `points`
-(`[t, left, then each forecast account's left]`). Times are unix milliseconds.
+A view has `kind`, `since`, `left`, `capacity`, `pooled` (`[t, left, capacity]`, a step to the
+next), `unread` (`{from, to, read, of}`: how many of the counted accounts were read), `estimated`,
+`accounts`, `forecast` (the ids each forecast point lists) and `paces`. An account has `id`,
+`label`, `plan`, `counted` (false without a reading of the window), `removed` and `until` (its last
+line), `left`, `reset_at`, `points` (`[t, left]`) and `marks` (`{t, mark, before, after}`). A pace
+has `pace`, `burn` (per hour), `empty_at`, `back_at` and `points` (`[t, left, then each forecast
+account's left]`). Times are unix milliseconds.
 
 ### The pool
 

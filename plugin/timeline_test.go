@@ -131,11 +131,6 @@ func TestTheTimelinePoolsTheWeekAndForecastsWhenItRunsOut(t *testing.T) {
 	if len(a.Marks) != 1 || a.Marks[0].Mark != core.MarkReset || a.Marks[0].T != n-24*hour || a.Marks[0].Before != 0.5 || a.Marks[0].After != 1 {
 		t.Fatalf("a's marks %+v", a.Marks)
 	}
-	// a was read four, two and one days ago, then two and one hours ago: every stretch between,
-	// and the hour since, went unread.
-	if len(a.Unread) != 5 || a.Unread[2] != (core.Stretch{From: n - 24*hour + 2*60*1000, To: n - 2*hour}) {
-		t.Fatalf("a unread %+v", a.Unread)
-	}
 	// The night a went unread, of the two accounts then held only b was read after it came.
 	night := false
 	for _, u := range v.Unread {
@@ -187,6 +182,49 @@ func TestFablesViewStartsWhereEveryAccountsFigureIsKnown(t *testing.T) {
 	// Over the last day a's lesser figure rose 5 points over 46 h, 23 of them in the day; b's 10.
 	if got := paceOf(v, "24h").Burn; math.Abs(got-0.125/24) > 1e-9 {
 		t.Fatalf("24h burn %v", got)
+	}
+}
+
+// A's Fable week ran from 40 days ago and was first read in the index 37 days ago, after a request.
+// Where the log holds a line from before the index's 38 days, that week may have been read in
+// lines aged out since, so it is not estimated; where the log began within the index, it is, from
+// where a's week is known to that first reading.
+func TestAModelsWeekIsNotEstimatedWhereOlderLinesAgedOut(t *testing.T) {
+	now := time.Now()
+	n := now.UnixMilli()
+	const day = 24 * time.Hour
+	at := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
+	const a = "claude-ada@example.com.json"
+	reset := at(-33 * day)
+	read := func(d time.Duration, week, fable float64) core.LogEntry {
+		e := core.LogEntry{T: at(d), Account: a, Provider: "claude", Poll: true, Used7d: &week, Reset7: reset}
+		if fable >= 0 {
+			e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: fable, Reset: reset}}
+		}
+		return e
+	}
+	estimated := func(lines []core.LogEntry) []core.Stretch {
+		t.Setenv("HOME", t.TempDir())
+		resetLogIndex()
+		t.Cleanup(resetLogIndex)
+		saved := state
+		state = core.New(newBootID(), nil)
+		t.Cleanup(func() { state = saved })
+		state.UpdateInventory([]core.CredInfo{{ID: a, Index: "1", Provider: "claude", Email: "ada@example.com"}})
+		appendLines(lines)
+		return viewOf(t, buildTimeline(n, "38d"), "7d_fable").Estimated
+	}
+	inIndex := []core.LogEntry{
+		read(-37*day-12*time.Hour, 0.10, -1),
+		{T: at(-37*day - 6*time.Hour), Account: a, Provider: "claude", Session: "s", Model: "claude-fable-5-2", Output: 100},
+		read(-37*day, 0.20, 0.30),
+	}
+	if got := estimated(append([]core.LogEntry{read(-39*day, 0.05, 0.10)}, inIndex...)); len(got) != 0 {
+		t.Fatalf("estimated %+v where older lines aged out", got)
+	}
+	want := core.Stretch{From: at(-37*day - 12*time.Hour), To: at(-37 * day)}
+	if got := estimated(inIndex); len(got) != 1 || got[0] != want {
+		t.Fatalf("estimated %+v, want %+v", got, want)
 	}
 }
 

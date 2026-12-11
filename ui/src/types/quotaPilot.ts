@@ -451,8 +451,6 @@ export interface QuotaPilotTimelineAccount {
   /** [time, left], a step from each to the next. */
   points: [number, number][];
   marks: QuotaPilotTimelineMark[];
-  unread: QuotaPilotStretch[];
-  estimated: QuotaPilotStretch | null;
 }
 
 /** A pace's burn rate and that pace continued. */
@@ -471,7 +469,6 @@ export interface QuotaPilotTimelinePace {
 /** One window kind's pool: the accounts' week (`7d`) or a model's own week (`7d_fable`). */
 export interface QuotaPilotTimelineView {
   kind: string;
-  label: string;
   /** Where the pooled line begins: the chart's start, or for a model's week where every account's figure is known. */
   sinceMs: number;
   /** The pooled part left now, in parts of one account's window, and of how many accounts. */

@@ -56,8 +56,7 @@ type timelineProvider struct {
 // timelineView is one window kind's pool. Figures are parts of one account's window: 2.5 is two
 // and a half accounts' worth left.
 type timelineView struct {
-	Kind  string `json:"kind"`
-	Label string `json:"label"`
+	Kind string `json:"kind"`
 	// Since is where the pooled line begins: the chart's start, or for a model's week the first time
 	// every account counted has a figure of it.
 	Since     int64                `json:"since"`
@@ -80,13 +79,11 @@ type timelineAccount struct {
 	// Plan is its subscription as last read: the pool adds unlike sizes when its accounts' differ.
 	Plan string `json:"plan,omitempty"`
 	// Counted is false for an account with no reading of the kind: it is not in the pool.
-	Counted   bool           `json:"counted"`
-	Left      float64        `json:"left"`
-	ResetAt   int64          `json:"reset_at,omitempty"`
-	Points    [][2]float64   `json:"points"` // [t, left]
-	Marks     []timelineMark `json:"marks"`
-	Unread    []core.Stretch `json:"unread"`
-	Estimated *core.Stretch  `json:"estimated,omitempty"`
+	Counted bool           `json:"counted"`
+	Left    float64        `json:"left"`
+	ResetAt int64          `json:"reset_at,omitempty"`
+	Points  [][2]float64   `json:"points"` // [t, left]
+	Marks   []timelineMark `json:"marks"`
 }
 
 // timelineMark is a reset in place seen in the chart's stretch: "reset" (one asked for, to nothing
@@ -123,6 +120,7 @@ type timelineMember struct {
 	id, label, plan string
 	removed         bool
 	until           int64
+	kept            int64 // the log's lines are all there from kept on (see core.Estimate)
 	absent          map[string]bool
 	lines           []core.LogEntry
 	series          map[string]core.Series // by kind, as read
@@ -136,7 +134,7 @@ func (m *timelineMember) of(kind string) core.Series {
 	}
 	s := core.AccountSeries(m.lines, m.id, kind, m.until)
 	if kind != core.KindWeekly && kind != core.KindFiveHour {
-		s = core.Estimate(s, m.lines, m.id, kind)
+		s = core.Estimate(s, m.lines, m.id, kind, m.kept)
 	}
 	m.series[kind] = s
 	return s
@@ -145,8 +143,13 @@ func (m *timelineMember) of(kind string) core.Series {
 func buildTimeline(now int64, asked string) timelineDoc {
 	rng, back := timelineRange(asked)
 	doc := timelineDoc{GeneratedAt: now, Range: rng, From: now - back, To: now, Until: now + timelineHorizon, Providers: []timelineProvider{}}
-	view, _, _, done := logView(now - usageDays*day)
+	since := now - usageDays*day
+	view, _, logStart, done := logView(since)
 	defer done()
+	kept := int64(0)
+	if logStart < since {
+		kept = since // older lines aged out of the index
+	}
 	snap, canonical := state.BuildWithCanonical()
 	lines := countedLines(view, canonical)
 	known := map[string]bool{}
@@ -173,7 +176,7 @@ func buildTimeline(now int64, asked string) timelineDoc {
 			for _, kind := range cv.Absent {
 				absent[kind] = true
 			}
-			members = append(members, &timelineMember{id: cv.ID, plan: cv.Plan, until: now, absent: absent, lines: lines[cv.ID]})
+			members = append(members, &timelineMember{id: cv.ID, plan: cv.Plan, until: now, kept: kept, absent: absent, lines: lines[cv.ID]})
 			emails[cv.ID] = cv.Email
 		}
 		var gone []*timelineMember
@@ -191,7 +194,7 @@ func buildTimeline(now int64, asked string) timelineDoc {
 				}
 			}
 			if provider == name {
-				gone = append(gone, &timelineMember{id: id, plan: plan, removed: true, until: ls[len(ls)-1].T, lines: ls})
+				gone = append(gone, &timelineMember{id: id, plan: plan, removed: true, until: ls[len(ls)-1].T, kept: kept, lines: ls})
 				emails[id] = offProxyEmail(id)
 			}
 		}
@@ -224,7 +227,7 @@ func buildTimeline(now int64, asked string) timelineDoc {
 // timelineOf is one window kind's view of a provider's accounts.
 func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelineView {
 	now := doc.To
-	v := timelineView{Kind: kind, Label: core.WindowLabel(kind), Since: doc.From, Accounts: []timelineAccount{},
+	v := timelineView{Kind: kind, Since: doc.From, Accounts: []timelineAccount{},
 		Pooled: [][3]float64{}, Unread: []core.UnreadStretch{}, Estimated: []core.Stretch{}, Forecast: []string{}, Paces: []timelinePace{}}
 	model := kind != core.KindWeekly
 	// shown is each account's figure in this view: its week, or for a model's own week the lesser of
@@ -261,7 +264,7 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 	for _, m := range members {
 		s := shown[m.id]
 		a := timelineAccount{ID: m.id, Label: m.label, Removed: m.removed, Plan: m.plan, Counted: len(s.Points) > 0,
-			Points: [][2]float64{}, Marks: []timelineMark{}, Unread: []core.Stretch{}}
+			Points: [][2]float64{}, Marks: []timelineMark{}}
 		if m.removed {
 			a.Until = m.until
 		}
@@ -270,14 +273,8 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 			for _, p := range core.Thin(clipped(s.Points, v.Since), func(p core.Point) int64 { return p.T }, func(p core.Point) float64 { return p.Used }, v.Since, now, timelineBuckets) {
 				a.Points = append(a.Points, [2]float64{float64(p.T), fine(1 - p.Used)})
 			}
-			for _, u := range s.Unread {
-				if u.To > v.Since {
-					a.Unread = append(a.Unread, core.Stretch{From: max(u.From, v.Since), To: u.To})
-				}
-			}
 			if e := s.Estimated; e != nil && e.To > v.Since {
-				a.Estimated = &core.Stretch{From: max(e.From, v.Since), To: e.To}
-				v.Estimated = append(v.Estimated, *a.Estimated)
+				v.Estimated = append(v.Estimated, core.Stretch{From: max(e.From, v.Since), To: e.To})
 			}
 		}
 		// The marks of the kind's own window.

@@ -627,7 +627,7 @@ func (s *State) windowViewsLocked(c *Cred, now time.Time) []WindowView {
 	for _, k := range kinds {
 		rem, reset, _, fresh := s.effective(c, k, now)
 		w := c.Windows[k]
-		v := WindowView{Kind: k, Label: WindowLabel(k), Remaining: rem, ResetAt: reset, ObservedAt: w.ObservedAt, Stale: !fresh}
+		v := WindowView{Kind: k, Label: windowLabel(k), Remaining: rem, ResetAt: reset, ObservedAt: w.ObservedAt, Stale: !fresh}
 		if f, ok := c.waiting(k); ok {
 			v.Confirming = &Confirming{Remaining: f.Remaining, By: f.ObservedAt.Add(lateReading * time.Millisecond)}
 		}

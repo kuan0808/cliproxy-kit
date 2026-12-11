@@ -26,8 +26,8 @@ type Window struct {
 	Source     string    `json:"source"` // "header" or "poll"
 }
 
-// WindowLabel is the human label shown by the band and the panel.
-func WindowLabel(kind string) string {
+// windowLabel is the human label shown by the band and the panel.
+func windowLabel(kind string) string {
 	switch kind {
 	case KindFiveHour:
 		return "5-hour"

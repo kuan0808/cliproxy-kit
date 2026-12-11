@@ -112,19 +112,21 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 	}
 	k.settle(until)
 	cur, curReset := -1.0, int64(0)
-	rolled := func(t int64) {
+	rolled := func(t int64) bool {
 		if cur >= 0 && curReset > 0 && t >= curReset {
 			out.Points = append(out.Points, Point{T: curReset, Mark: MarkRolled})
 			cur, curReset = 0, 0
+			return true
 		}
+		return false
 	}
 	for _, r := range readings {
 		v, ok := verdicts[r.i]
-		if !ok || v == late {
-			continue // a late reading, or a fall still waiting at the end
+		if !ok || v == late || r.reset > 0 && r.t >= r.reset {
+			continue // a late reading, a fall still waiting at the end, or one of a window already ended
 		}
-		if v == begins {
-			rolled(r.t)
+		if rolled(r.t) && v == restart {
+			v = counts // the window ended at its reset: this fall is the next window's first reading
 		}
 		switch v {
 		case begins:
@@ -159,19 +161,15 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 // used, and its first reading's use is spread over the account's requests for that model between,
 // by weight. Its ends are read; only the shape between is estimated. Earlier windows stay empty:
 // without a reading to anchor them an estimate would rest on a rate that differs between accounts
-// several times over.
-func Estimate(s Series, lines []LogEntry, account, kind string) Series {
+// several times over. The lines are the log's whole from kept on; a window that began before kept
+// may have been read in lines aged out since, so it is not estimated.
+func Estimate(s Series, lines []LogEntry, account, kind string, kept int64) Series {
 	if len(s.Points) == 0 || s.Points[0].Mark != MarkBegin || s.Points[0].Reset == 0 {
 		return s
 	}
-	for _, p := range s.Points[1:] {
-		if p.Mark == MarkBegin || p.Mark == MarkRolled {
-			return s // the first window ended: the window in force began with a reading
-		}
-	}
 	first := s.Points[0]
 	start := first.Reset - KindPeriod(kind)
-	if first.T <= start+unwatched {
+	if first.T <= start+unwatched || start < kept {
 		return s
 	}
 	var requests []LogEntry

@@ -209,7 +209,7 @@ export function accountsAt(
     }));
   }
   return view.accounts.flatMap((a) => {
-    if (!a.counted || (a.untilMs !== null && stop.t > a.untilMs)) return [];
+    if (!a.counted || (a.untilMs !== null && stop.t >= a.untilMs)) return [];
     const left = stepAt(a.points, stop.t);
     return left === null ? [] : [{ id: a.id, label: a.label, left }];
   });

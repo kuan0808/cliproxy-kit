@@ -592,8 +592,6 @@ const normalizeTimelineAccount = (value: unknown): QuotaPilotTimelineAccount | n
     resetAtMs: asMs(value.reset_at),
     points: asPoints<[number, number]>(value.points, 2),
     marks: listOf(value.marks, normalizeMark),
-    unread: listOf(value.unread, normalizeStretch),
-    estimated: normalizeStretch(value.estimated),
   };
 };
 
@@ -616,7 +614,6 @@ const normalizeTimelineView = (value: unknown): QuotaPilotTimelineView | null =>
   if (!kind) return null;
   return {
     kind,
-    label: asString(value.label) || kind,
     sinceMs: asNumber(value.since),
     left: Math.max(0, asNumber(value.left)),
     capacity: Math.max(0, asNumber(value.capacity)),

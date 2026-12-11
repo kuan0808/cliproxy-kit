@@ -46,6 +46,27 @@ func TestASeriesTellsAResetInPlaceFromALimitChange(t *testing.T) {
 	}
 }
 
+// A window that ends at its reset and is next read less used, naming no reset, simply ended: it
+// rolls at its reset, no reset in place, and a reading a moment past the reset that still names it
+// (the clocks differ) is of the window that ended.
+func TestAWindowThatEndsAtItsResetRollsThere(t *testing.T) {
+	t0 := int64(1_800_000_000_000)
+	reset := t0 + hourMs
+	min := int64(60 * 1000)
+	none := func(t int64, used float64) LogEntry { return weekly(t, used, 0) }
+	lines := []LogEntry{
+		weekly(t0, 0.60, reset),
+		weekly(reset+5000, 0.60, reset),
+		none(reset+10*min, 0),
+		none(reset+11*min, 0),
+		none(reset+30*min, 0.02),
+	}
+	got := marks(AccountSeries(lines, "a", KindWeekly, reset+hourMs), t0)
+	if want := "begin@0:60 rolled@1:0 read@1.5:2"; got != want {
+		t.Fatalf("series\n got %s\nwant %s", got, want)
+	}
+}
+
 // A stretch with no reading for longer than the proxy can go unwatched is told, to the end too.
 func TestASeriesNamesItsUnreadStretches(t *testing.T) {
 	t0 := int64(1_800_000_000_000)
@@ -76,7 +97,7 @@ func TestAModelsWeekBeforeItsFirstReadingIsEstimatedFromItsRequests(t *testing.T
 		fable(t0+10*hourMs, 0.40),
 		fable(t0+11*hourMs, 0.45),
 	}
-	s := Estimate(AccountSeries(lines, "a", "7d_fable", t0+12*hourMs), lines, "a", "7d_fable")
+	s := Estimate(AccountSeries(lines, "a", "7d_fable", t0+12*hourMs), lines, "a", "7d_fable", 0)
 	if got, want := marks(s, t0), "estimated@0:0 estimated@1:10 estimated@3:40 read@10:40 read@11:45"; got != want {
 		t.Fatalf("series\n got %s\nwant %s", got, want)
 	}
@@ -89,8 +110,15 @@ func TestAModelsWeekBeforeItsFirstReadingIsEstimatedFromItsRequests(t *testing.T
 	}
 	// A window that began with a reading needs no estimate.
 	read := append([]LogEntry{fable(t0+10*60*1000, 0)}, lines...)
-	if s := Estimate(AccountSeries(read, "a", "7d_fable", t0+12*hourMs), read, "a", "7d_fable"); s.Estimated != nil {
+	if s := Estimate(AccountSeries(read, "a", "7d_fable", t0+12*hourMs), read, "a", "7d_fable", 0); s.Estimated != nil {
 		t.Fatalf("estimated %v", marks(s, t0))
+	}
+	// The estimate stays once that week has ended and the next is read.
+	next := LogEntry{T: reset + hourMs, Account: "a", Provider: "claude", Poll: true, X: ModelWeeks{{Kind: unique.Make("7d_fable"), Used: 0.05, Reset: reset + weekMs}}}
+	later := append(lines, next)
+	s = Estimate(AccountSeries(later, "a", "7d_fable", reset+2*hourMs), later, "a", "7d_fable", 0)
+	if got, want := marks(s, t0), "estimated@0:0 estimated@1:10 estimated@3:40 read@10:40 read@11:45 rolled@168:0 begin@169:5"; got != want {
+		t.Fatalf("series after the week\n got %s\nwant %s", got, want)
 	}
 }
 

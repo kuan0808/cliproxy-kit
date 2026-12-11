@@ -58,7 +58,6 @@ const rawTimeline = {
       views: [
         {
           kind: '7d',
-          label: 'Weekly',
           since: NOW - 7 * DAY_MS,
           left: 1.2,
           capacity: 2,
@@ -86,7 +85,6 @@ const rawTimeline = {
                 [NOW - 2 * H, 0.7],
               ],
               marks: [{ t: NOW - DAY_MS, mark: 'reset', before: 0.5, after: 1 }],
-              unread: [],
             },
             {
               id: B,
@@ -100,7 +98,6 @@ const rawTimeline = {
                 [NOW - H / 2, 0.5],
               ],
               marks: [],
-              unread: [],
             },
             {
               id: C,
@@ -115,7 +112,6 @@ const rawTimeline = {
                 [NOW - 2 * DAY_MS, 0.1],
               ],
               marks: [{ t: NOW - 3 * DAY_MS, mark: 'limit', before: 0.2, after: 0.4 }],
-              unread: [],
             },
           ],
           forecast: [A, B],
@@ -148,7 +144,6 @@ const rawTimeline = {
         },
         {
           kind: '7d_fable',
-          label: 'Weekly Fable',
           since: NOW - 12 * H,
           left: 0.85,
           capacity: 2,
@@ -283,6 +278,12 @@ describe('timeline chart model', () => {
     expect(at(NOW - 6 * DAY_MS)).toEqual(['a••• 0.8', 'c••• 0.3']);
     expect(at(NOW - DAY_MS)).toEqual(['a••• 1']);
     expect(at(NOW + 48 * H)).toEqual(['a••• 1', 'b••• 0.4']);
+    // At c's last line the pool drops it, and so does the list.
+    const pooled = [...week.pooled, [NOW - 2 * DAY_MS, 0.8, 1] as [number, number, number]];
+    const gone = { ...week, pooled: pooled.sort((p, q) => p[0] - q[0]) };
+    const goneStops = stopsOf(gone, run, NOW);
+    const until = goneStops.find((s) => s.t === NOW - 2 * DAY_MS)!;
+    expect(accountsAt(gone, run, until).map((a) => `${a.label} ${a.left}`)).toEqual(['a••• 0.8']);
     const marks = (t: number) => marksAt(week, stops, stopAt(t)).map((m) => `${m.label} ${m.mark}`);
     expect(marks(NOW - 6 * DAY_MS)).toEqual([]);
     expect(marks(NOW - 2.5 * DAY_MS)).toEqual(['c••• limit']);
