@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { failureOf, quotaPilotApi, useManagementKey, type ReadFailure } from '@/services/api';
-import type { QuotaPilotUsage, QuotaPilotUsageRange, QuotaPilotUsageSessionDetail } from '@/types';
+import type {
+  QuotaPilotTimeline,
+  QuotaPilotTimelineRange,
+  QuotaPilotUsage,
+  QuotaPilotUsageRange,
+  QuotaPilotUsageSessionDetail,
+} from '@/types';
 import { useUsageVersion } from '../usageRefresh';
 
 export const QUOTA_PILOT_USAGE_POLL_MS = 60_000;
@@ -128,4 +134,27 @@ export function useQuotaPilotUsageSession(
   return result.value
     ? { status: 'ready', detail: result.value, failure: result.failure }
     : { status: 'unavailable', failure: result.failure ?? { kind: 'missing' } };
+}
+
+export type QuotaPilotTimelineResult = (
+  | { status: 'loading' }
+  | { status: 'ready'; timeline: QuotaPilotTimeline; failure: ReadFailure | null }
+  | { status: 'unavailable'; failure: ReadFailure }
+) & {
+  /** The latest timeline for any range, so the chart stays while another range loads. */
+  latest: QuotaPilotTimeline | null;
+};
+
+const loadTimeline = (range: string) => quotaPilotApi.getTimeline(range as QuotaPilotTimelineRange);
+
+/** Each provider's quota left over `range` and its forecast. */
+export function useQuotaPilotTimeline(range: QuotaPilotTimelineRange): QuotaPilotTimelineResult {
+  const { connected, managementKey, result } = usePolled(range, loadTimeline);
+  const [latest, setLatest] = useState<{ auth: string; timeline: QuotaPilotTimeline } | null>(null);
+  const value = result?.value ?? null;
+  if (value && value !== latest?.timeline) setLatest({ auth: managementKey, timeline: value });
+  const shown = connected && latest?.auth === managementKey ? latest.timeline : null;
+  if (!connected || result?.key !== range) return { status: 'loading', latest: shown };
+  if (value) return { status: 'ready', timeline: value, failure: result.failure, latest: shown };
+  return { status: 'unavailable', failure: result.failure ?? { kind: 'missing' }, latest: shown };
 }

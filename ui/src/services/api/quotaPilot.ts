@@ -27,12 +27,22 @@ import type {
   QuotaPilotUsageTotals,
   QuotaPilotUsageWindow,
   QuotaPilotWindow,
+  QuotaPilotPace,
+  QuotaPilotStretch,
+  QuotaPilotTimeline,
+  QuotaPilotTimelineAccount,
+  QuotaPilotTimelineMark,
+  QuotaPilotTimelinePace,
+  QuotaPilotTimelineRange,
+  QuotaPilotTimelineView,
+  QuotaPilotUnreadStretch,
 } from '@/types';
 
 export const QUOTA_PILOT_SNAPSHOT_PATH = '/v0/management/quota-pilot/snapshot';
 export const QUOTA_PILOT_USAGE_PATH = '/v0/management/quota-pilot/usage';
 export const QUOTA_PILOT_USAGE_SESSION_PATH = '/v0/management/quota-pilot/usage/session';
 export const QUOTA_PILOT_REFRESH_PATH = '/v0/management/quota-pilot/refresh';
+export const QUOTA_PILOT_TIMELINE_PATH = '/v0/management/quota-pilot/timeline';
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
@@ -524,6 +534,118 @@ export function normalizeQuotaPilotRefresh(value: unknown): QuotaPilotRefreshRes
   };
 }
 
+const TIMELINE_RANGES = new Set<string>(['7d', '14d', '38d']);
+const PACES = new Set<string>(['1h', '3h', '6h', '24h', '7d']);
+
+/** A list of numbers: each finite one kept, anything else read as 0, so a point keeps its shape. */
+const asNumbers = (value: unknown): number[] =>
+  Array.isArray(value)
+    ? value.map((n) => (typeof n === 'number' && Number.isFinite(n) ? n : 0))
+    : [];
+
+/** Points of at least `width` numbers, in time order. */
+const asPoints = <T extends number[]>(value: unknown, width: number): T[] =>
+  (Array.isArray(value) ? value : [])
+    .filter((item) => Array.isArray(item) && item.length >= width)
+    .map((item) => asNumbers(item) as T)
+    .sort((a, b) => a[0] - b[0]);
+
+const normalizeStretch = (value: unknown): QuotaPilotStretch | null => {
+  if (!isRecord(value)) return null;
+  const fromMs = asNumber(value.from);
+  const toMs = asNumber(value.to);
+  return toMs > fromMs ? { fromMs, toMs } : null;
+};
+
+const normalizeUnread = (value: unknown): QuotaPilotUnreadStretch | null => {
+  const stretch = normalizeStretch(value);
+  if (!stretch || !isRecord(value)) return null;
+  return {
+    ...stretch,
+    read: Math.max(0, asNumber(value.read)),
+    of: Math.max(0, asNumber(value.of)),
+  };
+};
+
+const normalizeMark = (value: unknown): QuotaPilotTimelineMark | null => {
+  if (!isRecord(value) || (value.mark !== 'reset' && value.mark !== 'limit')) return null;
+  return {
+    atMs: asNumber(value.t),
+    mark: value.mark,
+    before: fraction(value.before),
+    after: fraction(value.after),
+  };
+};
+
+const normalizeTimelineAccount = (value: unknown): QuotaPilotTimelineAccount | null => {
+  if (!isRecord(value)) return null;
+  const id = asString(value.id);
+  if (!id) return null;
+  return {
+    id,
+    label: asString(value.label) || id,
+    removed: value.removed === true,
+    untilMs: asMs(value.until),
+    plan: asString(value.plan),
+    counted: value.counted === true,
+    left: fraction(value.left),
+    resetAtMs: asMs(value.reset_at),
+    points: asPoints<[number, number]>(value.points, 2),
+    marks: listOf(value.marks, normalizeMark),
+    unread: listOf(value.unread, normalizeStretch),
+    estimated: normalizeStretch(value.estimated),
+  };
+};
+
+const normalizePace = (value: unknown): QuotaPilotTimelinePace | null => {
+  if (!isRecord(value)) return null;
+  const pace = asString(value.pace);
+  if (!PACES.has(pace)) return null;
+  return {
+    pace: pace as QuotaPilotPace,
+    burn: Math.max(0, asNumber(value.burn)),
+    emptyAtMs: asMs(value.empty_at),
+    backAtMs: asMs(value.back_at),
+    points: asPoints<number[]>(value.points, 2),
+  };
+};
+
+const normalizeTimelineView = (value: unknown): QuotaPilotTimelineView | null => {
+  if (!isRecord(value)) return null;
+  const kind = asString(value.kind);
+  if (!kind) return null;
+  return {
+    kind,
+    label: asString(value.label) || kind,
+    sinceMs: asNumber(value.since),
+    left: Math.max(0, asNumber(value.left)),
+    capacity: Math.max(0, asNumber(value.capacity)),
+    pooled: asPoints<[number, number, number]>(value.pooled, 3),
+    unread: listOf(value.unread, normalizeUnread),
+    estimated: listOf(value.estimated, normalizeStretch),
+    accounts: listOf(value.accounts, normalizeTimelineAccount),
+    forecast: asStrings(value.forecast),
+    paces: listOf(value.paces, normalizePace),
+  };
+};
+
+/** Null when the payload is not a timeline at all. */
+export function normalizeQuotaPilotTimeline(value: unknown): QuotaPilotTimeline | null {
+  if (!isRecord(value) || !Array.isArray(value.providers)) return null;
+  const range = asString(value.range);
+  return {
+    generatedAtMs: asNumber(value.generated_at),
+    range: (TIMELINE_RANGES.has(range) ? range : '7d') as QuotaPilotTimelineRange,
+    fromMs: asNumber(value.from),
+    toMs: asNumber(value.to),
+    untilMs: asNumber(value.until),
+    providers: value.providers.filter(isRecord).map((item) => ({
+      provider: asString(item.provider).toLowerCase(),
+      views: listOf(item.views, normalizeTimelineView),
+    })),
+  };
+}
+
 /** The page's time zone, so a report's days are the reader's. */
 const timeZone = () => {
   try {
@@ -555,6 +677,15 @@ export const quotaPilotApi = {
     const usage = normalizeQuotaPilotUsage(await apiClient.get(url));
     if (!usage) throw new Error('quota-pilot returned a malformed usage report');
     return usage;
+  },
+
+  /** Each provider's quota left over the range, and its forecast at every pace. */
+  async getTimeline(range: QuotaPilotTimelineRange): Promise<QuotaPilotTimeline> {
+    const timeline = normalizeQuotaPilotTimeline(
+      await apiClient.get(`${QUOTA_PILOT_TIMELINE_PATH}?range=${range}`)
+    );
+    if (!timeline) throw new Error('quota-pilot returned a malformed timeline');
+    return timeline;
   },
 
   /** One session within a scope and range; id '' is the requests that came without a session. */

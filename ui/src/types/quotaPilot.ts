@@ -405,3 +405,99 @@ export interface QuotaPilotRefreshResult {
   failed: QuotaPilotRefreshFailure[];
   complete: boolean;
 }
+
+/** How far back the Forecast view's chart reaches. */
+export type QuotaPilotTimelineRange = '7d' | '14d' | '38d';
+
+/** A pace the burn rate is measured over, shortest first. */
+export type QuotaPilotPace = '1h' | '3h' | '6h' | '24h' | '7d';
+
+export interface QuotaPilotStretch {
+  fromMs: number;
+  toMs: number;
+}
+
+/** A stretch in which only `read` of the `of` accounts that counted were read. */
+export interface QuotaPilotUnreadStretch extends QuotaPilotStretch {
+  read: number;
+  of: number;
+}
+
+/**
+ * A reset in place seen in the chart's stretch: `reset` (one asked for, to nothing used) or
+ * `limit` (a changed limit), with the part of the window left before and after it.
+ */
+export interface QuotaPilotTimelineMark {
+  atMs: number;
+  mark: 'reset' | 'limit';
+  before: number;
+  after: number;
+}
+
+export interface QuotaPilotTimelineAccount {
+  id: string;
+  label: string;
+  /** The proxy no longer holds it: it counts until its last line. */
+  removed: boolean;
+  /** That last line, for an account removed. */
+  untilMs: number | null;
+  /** Its subscription as last read, '' when not known: the pool adds unlike sizes when these differ. */
+  plan: string;
+  /** False for an account with no reading of the view's window: it is not in the pool. */
+  counted: boolean;
+  /** The part of its window left now, 0..1. */
+  left: number;
+  resetAtMs: number | null;
+  /** [time, left], a step from each to the next. */
+  points: [number, number][];
+  marks: QuotaPilotTimelineMark[];
+  unread: QuotaPilotStretch[];
+  estimated: QuotaPilotStretch | null;
+}
+
+/** A pace's burn rate and that pace continued. */
+export interface QuotaPilotTimelinePace {
+  pace: QuotaPilotPace;
+  /** Per hour, in parts of one account's window. */
+  burn: number;
+  /** When no account can serve, within the forecast; null when it lasts. */
+  emptyAtMs: number | null;
+  /** The next reset after it, within the forecast. */
+  backAtMs: number | null;
+  /** [time, pooled left, then each forecast account's left], straight lines between. */
+  points: number[][];
+}
+
+/** One window kind's pool: the accounts' week (`7d`) or a model's own week (`7d_fable`). */
+export interface QuotaPilotTimelineView {
+  kind: string;
+  label: string;
+  /** Where the pooled line begins: the chart's start, or for a model's week where every account's figure is known. */
+  sinceMs: number;
+  /** The pooled part left now, in parts of one account's window, and of how many accounts. */
+  left: number;
+  capacity: number;
+  /** [time, left, capacity], a step from each to the next. */
+  pooled: [number, number, number][];
+  unread: QuotaPilotUnreadStretch[];
+  estimated: QuotaPilotStretch[];
+  accounts: QuotaPilotTimelineAccount[];
+  /** The accounts the forecast runs, in the order of each forecast point's figures. */
+  forecast: string[];
+  paces: QuotaPilotTimelinePace[];
+}
+
+export interface QuotaPilotTimelineProvider {
+  provider: string;
+  views: QuotaPilotTimelineView[];
+}
+
+/** quota-pilot's `timeline` route: each provider's quota left over time, and its forecast. */
+export interface QuotaPilotTimeline {
+  generatedAtMs: number;
+  range: QuotaPilotTimelineRange;
+  fromMs: number;
+  toMs: number;
+  untilMs: number;
+  providers: QuotaPilotTimelineProvider[];
+}

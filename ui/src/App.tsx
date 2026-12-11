@@ -1,7 +1,8 @@
 /**
- * quota-pilot's page in the management panel: the ledger (each account's quota in routing order)
- * and the usage report (what each session used), under one header with provider tabs, a search
- * and a refresh. Without a management key it asks for one.
+ * quota-pilot's page in the management panel: the ledger (each account's quota in routing order),
+ * the usage report (what each session used) and the forecast (quota left over time, continued at
+ * a pace), under one header with provider tabs, a search and a refresh. Without a management key
+ * it asks for one.
  */
 
 import { useMemo, useRef, useState, type FormEvent } from 'react';
@@ -10,6 +11,7 @@ import { ProviderTabs } from '@/components/ProviderTabs';
 import { IconRefreshCw, IconSearch, IconX } from '@/components/ui/icons';
 import { useResolvedTheme, type ResolvedTheme } from '@/host';
 import { submitKey, useKeyRefused, useManagementKey } from '@/services/api';
+import { QuotaForecast } from '@/features/quota/components/QuotaForecast';
 import { QuotaLedger } from '@/features/quota/components/QuotaLedger';
 import { QuotaUsage } from '@/features/quota/components/QuotaUsage';
 import { QUOTA_TAB_ORDER, QUOTA_VIEWS, type QuotaView } from '@/features/quota/constants';
@@ -245,8 +247,16 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             onClearSearch={() => setSearch('')}
             resolvedTheme={resolvedTheme}
           />
+        ) : view === 'forecast' ? (
+          <QuotaForecast tab={tab} search={search} resolvedTheme={resolvedTheme} />
         ) : (
-          <QuotaLedger snapshot={snapshot} tab={tab} search={search} resolvedTheme={resolvedTheme} />
+          <QuotaLedger
+            snapshot={snapshot}
+            tab={tab}
+            search={search}
+            resolvedTheme={resolvedTheme}
+            onOpenForecast={() => pickView('forecast')}
+          />
         )}
       </section>
     </div>

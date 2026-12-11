@@ -11,8 +11,11 @@ export const QUOTA_TAB_ORDER: readonly string[] = [
 
 export type QuotaTabId = string;
 
-/** ledger = one dense row per credential in routing order; usage = what each session used. */
-export const QUOTA_VIEWS = ['ledger', 'usage'] as const;
+/**
+ * ledger = one dense row per credential in routing order; usage = what each session used;
+ * forecast = each provider's quota left over time, and that line continued at a pace.
+ */
+export const QUOTA_VIEWS = ['ledger', 'usage', 'forecast'] as const;
 
 export type QuotaView = (typeof QUOTA_VIEWS)[number];
 

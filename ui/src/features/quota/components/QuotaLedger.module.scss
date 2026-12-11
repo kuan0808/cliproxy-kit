@@ -210,6 +210,43 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   font-variant-numeric: tabular-nums;
 }
 
+// When the pool runs out at the last day's pace; it opens the Forecast view.
+.lasting {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+
+  &[data-tone='empty'] {
+    color: var(--error-color);
+  }
+
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 1px;
+    border-radius: 2px;
+  }
+
+  &:disabled {
+    cursor: default;
+    text-decoration: none;
+  }
+}
+
 .summaryFoot {
   display: flex;
   align-items: baseline;

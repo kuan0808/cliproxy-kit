@@ -34,7 +34,9 @@ import {
   type LedgerWindow,
 } from '../ledgerModel';
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
-import { failureText } from '../usageFormat';
+import { useQuotaPilotTimeline } from '../hooks/useQuotaPilotUsage';
+import { lastingOf, type Lasting } from '../timelineModel';
+import { failureText, formatDayTime } from '../usageFormat';
 import { readQuotaUiState, writeQuotaUiState } from '../uiState';
 import { QUOTA_PROGRESS_HIGH_THRESHOLD, QUOTA_PROGRESS_MEDIUM_THRESHOLD } from '../constants';
 import styles from './QuotaLedger.module.scss';
@@ -57,14 +59,18 @@ export interface QuotaLedgerProps {
   tab: QuotaTabId;
   search: string;
   resolvedTheme: ResolvedTheme;
+  /** Opens the Forecast view, from a provider's "runs out" line. */
+  onOpenForecast?: () => void;
 }
 
 export function QuotaLedger(props: QuotaLedgerProps) {
   const [showEmails, setShowEmails] = useState(() => readQuotaUiState()?.showEmails ?? false);
+  const timeline = useQuotaPilotTimeline('7d');
 
   return (
     <QuotaLedgerView
       {...props}
+      lasting={lastingOf(timeline.status === 'ready' ? timeline.timeline : timeline.latest)}
       showEmails={showEmails}
       onShowEmailsChange={(value) => {
         setShowEmails(value);
@@ -75,6 +81,8 @@ export function QuotaLedger(props: QuotaLedgerProps) {
 }
 
 export interface QuotaLedgerViewProps extends QuotaLedgerProps {
+  /** By provider: when its weekly pool runs out at the last 24 hours' pace. */
+  lasting?: Record<string, Lasting>;
   showEmails: boolean;
   onShowEmailsChange: (value: boolean) => void;
   /** Injectable for tests and screenshots; defaults to the real clock. */
@@ -88,6 +96,8 @@ export function QuotaLedgerView({
   snapshot,
   showEmails,
   onShowEmailsChange,
+  lasting,
+  onOpenForecast,
   now: nowProp,
 }: QuotaLedgerViewProps) {
   const { t, i18n } = useTranslation();
@@ -162,6 +172,8 @@ export function QuotaLedgerView({
                 locale={locale}
                 resolvedTheme={resolvedTheme}
                 identityOf={identityOf}
+                lasting={lasting?.[group.provider]}
+                onOpenForecast={onOpenForecast}
               />
             ))}
           </div>
@@ -269,10 +281,23 @@ interface ProviderSummaryProps {
   locale?: string;
   resolvedTheme: ResolvedTheme;
   identityOf: (row: Pick<LedgerRow, 'fileName' | 'email'>) => string;
+  lasting?: Lasting;
+  onOpenForecast?: () => void;
 }
 
-/** One column of the overview: the weekly pool, one segment per account, the next reset. */
-function ProviderSummary({ group, now, locale, resolvedTheme, identityOf }: ProviderSummaryProps) {
+/**
+ * One column of the overview: the weekly pool, one segment per account, the next reset, and when
+ * the pool runs out at the last 24 hours' pace, which opens the Forecast view.
+ */
+function ProviderSummary({
+  group,
+  now,
+  locale,
+  resolvedTheme,
+  identityOf,
+  lasting,
+  onOpenForecast,
+}: ProviderSummaryProps) {
   const { t } = useTranslation();
   // One segment per provider account, as the pool counts them.
   const segments = accountRows(group.rows).map((row) => ({ row, weekly: weeklyWindowOf(row) }));
@@ -323,6 +348,21 @@ function ProviderSummary({ group, now, locale, resolvedTheme, identityOf }: Prov
         ))}
       </div>
       <span className={styles.reset}>{reset ?? t('quota_ledger.no_reset')}</span>
+      {lasting && (
+        <button
+          type="button"
+          className={styles.lasting}
+          data-tone={lasting.emptyAtMs ? 'empty' : undefined}
+          onClick={onOpenForecast}
+          disabled={!onOpenForecast}
+        >
+          {lasting.emptyAtMs
+            ? t('quota_forecast.ledger_runs_out', {
+                when: formatDayTime(lasting.emptyAtMs, locale),
+              })
+            : t('quota_forecast.ledger_lasts', { when: formatDayTime(lasting.untilMs, locale) })}
+        </button>
+      )}
       {group.fiveHour && (
         <div className={styles.summaryFoot}>
           <span className={styles.muted}>{t('quota_ledger.five_used')}</span>
