@@ -102,7 +102,7 @@ type timelinePace struct {
 	Pace    string      `json:"pace"`
 	Burn    float64     `json:"burn"`               // per hour
 	EmptyAt int64       `json:"empty_at,omitempty"` // when no account can serve, within the forecast
-	BackAt  int64       `json:"back_at,omitempty"`  // the next reset after it, within the forecast
+	BackAt  int64       `json:"back_at,omitempty"`  // when one can again after that, within the forecast
 	Points  [][]float64 `json:"points"`             // [t, left, then each forecast account's left]
 }
 
