@@ -110,8 +110,8 @@ func timelineResponse(query url.Values) ([]byte, error) {
 	return httpResponse(http.StatusOK, body)
 }
 
-// fine keeps a point's figure to four places, a hundredth of a percent: finer than any reading, and
-// a third of the bytes of 1-0.9's 0.09999999999999998.
+// fine keeps a figure to four places, a hundredth of a percent: finer than any reading, a third of
+// the bytes of 1-0.9's 0.09999999999999998, and no float residue read as use.
 func fine(left float64) float64 { return math.Round(left*1e4) / 1e4 }
 
 // timelineMember is an account as one provider's views read it.
@@ -257,7 +257,7 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 	members = in
 	pooled := core.Pooled(pool, v.Since, now)
 	if n := len(pooled); n > 0 {
-		v.Left, v.Capacity = pooled[n-1].Left, pooled[n-1].Capacity
+		v.Left, v.Capacity = fine(pooled[n-1].Left), pooled[n-1].Capacity
 	}
 	for _, p := range core.Thin(pooled, func(p core.PoolPoint) int64 { return p.T }, func(p core.PoolPoint) float64 { return p.Left }, v.Since, now, timelineBuckets) {
 		v.Pooled = append(v.Pooled, [3]float64{float64(p.T), fine(p.Left), float64(p.Capacity)})
@@ -276,7 +276,7 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 			a.Until = m.until
 		}
 		if a.Counted {
-			a.Left = 1 - s.Points[len(s.Points)-1].Used
+			a.Left = fine(1 - s.Points[len(s.Points)-1].Used)
 			for _, p := range core.Thin(clipped(s.Points, v.Since), func(p core.Point) int64 { return p.T }, func(p core.Point) float64 { return p.Used }, v.Since, now, timelineBuckets) {
 				a.Points = append(a.Points, [2]float64{float64(p.T), fine(1 - p.Used)})
 			}
@@ -332,7 +332,7 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 				}
 			}
 		}
-		p.Burn /= float64(pace.hours)
+		p.Burn = fine(p.Burn / float64(pace.hours))
 		points, emptyAt, backAt := core.Forecast(forecast, rate, rankKind, show, now, doc.Until)
 		p.EmptyAt, p.BackAt = emptyAt, backAt
 		for _, fp := range points {

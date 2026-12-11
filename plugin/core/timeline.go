@@ -190,7 +190,7 @@ func Estimate(s Series, lines []LogEntry, account, kind string, kept int64) Seri
 	for _, e := range requests {
 		if w := e.Weight(); w > 0 && total > 0 {
 			sum += w
-			points = append(points, Point{T: e.T, Used: first.Used * sum / total, Reset: first.Reset, Mark: MarkEstimated})
+			points = append(points, Point{T: e.T, Used: first.Used * (sum / total), Reset: first.Reset, Mark: MarkEstimated})
 		}
 	}
 	// The first reading goes on from the estimate: no new window begins there.
@@ -290,7 +290,8 @@ type PoolPoint struct {
 }
 
 // Pooled adds the members' figures from from on: an account counts from its first point until its
-// Until, with its last point kept between readings, so the capacity steps as accounts come and go.
+// Until (through until when it is held that long), with its last point kept between readings, so the
+// capacity steps as accounts come and go.
 func Pooled(members []Member, from, until int64) []PoolPoint {
 	var times []int64
 	for _, m := range members {
@@ -315,7 +316,7 @@ func Pooled(members []Member, from, until int64) []PoolPoint {
 				used[i] = m.Series.Points[at[i]].Used
 				at[i]++
 			}
-			if at[i] > 0 && t < m.Until {
+			if at[i] > 0 && (t < m.Until || m.Until >= until) {
 				left += 1 - used[i]
 				capacity++
 			}
@@ -521,7 +522,9 @@ func Forecast(accounts []Account, rate map[string]float64, rankKind string, show
 		}
 		for k, s := range serving.Stocks {
 			if r := rate[k]; r > 0 {
-				next = min(next, t+int64(math.Ceil(s.Left/r-1e-6))) // to the millisecond, past float error
+				if d := s.Left / r; d < float64(next-t) {
+					next = t + int64(math.Ceil(d-1e-6)) // to the millisecond, past float error
+				}
 			}
 		}
 		if next <= t {

@@ -139,9 +139,9 @@ func TestTheTimelinePoolsTheWeekAndForecastsWhenItRunsOut(t *testing.T) {
 	if !night {
 		t.Fatalf("pooled unread %+v", v.Unread)
 	}
-	// The last day: a used 30 points since its reset, b 10 since its first reading.
+	// The last day: a used 30 points since its reset, b 10 since its first reading; to four places.
 	day := paceOf(v, "24h")
-	if math.Abs(day.Burn-0.4/24) > 1e-9 {
+	if math.Abs(day.Burn-0.4/24) > 5e-5 {
 		t.Fatalf("24h burn %v", day.Burn)
 	}
 	// a's 70 points last 42 h, b serves to a's reset at 48 h, then its 40 points to 72 h; a's full
@@ -180,7 +180,7 @@ func TestFablesViewStartsWhereEveryAccountsFigureIsKnown(t *testing.T) {
 		t.Fatalf("estimated %+v", v.Estimated)
 	}
 	// Over the last day a's lesser figure rose 5 points since its Fable reading two hours ago; b's 10.
-	if got := paceOf(v, "24h").Burn; math.Abs(got-0.15/24) > 1e-9 {
+	if got := paceOf(v, "24h").Burn; math.Abs(got-0.15/24) > 5e-5 {
 		t.Fatalf("24h burn %v", got)
 	}
 }

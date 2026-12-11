@@ -184,6 +184,26 @@ func TestAModelsWeekBeforeItsFirstReadingIsEstimatedFromItsRequests(t *testing.T
 	}
 }
 
+// The estimate ends at the first reading's figure exactly, so the first reading is no rise: 1% read
+// after Fable requests of 100 and 2200 output tokens, whose spread by weight lands a float residue
+// off 1% when the parts are multiplied before they are divided.
+func TestAnEstimateMeetsTheFirstReadingExactly(t *testing.T) {
+	t0 := int64(1_800_000_000_000)
+	reset := t0 + weekMs
+	request := func(t int64, output int64) LogEntry {
+		return LogEntry{T: t, Account: "a", Provider: "claude", Session: "s", Model: "claude-fable-5-2", Output: output}
+	}
+	first := LogEntry{T: t0 + 10*hourMs, Account: "a", Provider: "claude", Poll: true, X: ModelWeeks{{Kind: unique.Make("7d_fable"), Used: 0.010000000000000009, Reset: reset}}}
+	lines := []LogEntry{request(t0+hourMs, 100), request(t0+3*hourMs, 2200), first}
+	s := Estimate(AccountSeries(lines, "a", "7d_fable", t0+10*hourMs), lines, "a", "7d_fable", 0)
+	if s.Estimated == nil {
+		t.Fatalf("no estimate: %s", marks(s, t0))
+	}
+	if got := Burn(s, t0+10*hourMs, 5*hourMs); got != 0 {
+		t.Fatalf("burn after the last request = %v, want 0", got)
+	}
+}
+
 // For a model with a week of its own the account has what is less: its week's or the model's.
 func TestAModelsFigureIsTheLesserOfTheTwoWeeks(t *testing.T) {
 	t0 := int64(0)
@@ -214,6 +234,19 @@ func TestBurnCountsRisesNotFalls(t *testing.T) {
 		if got := Burn(s, c.now, c.h); math.Abs(got-c.want) > 1e-9 {
 			t.Errorf("burn over %dh at %dh = %v, want %v", c.h/hourMs, c.now/hourMs, got, c.want)
 		}
+	}
+}
+
+// An account held to the end of the pool counts at its end too: a reading at that very moment
+// does not drop it.
+func TestThePoolCountsAnAccountHeldToItsEnd(t *testing.T) {
+	a := Member{ID: "a", Until: 10 * hourMs, Series: Series{Points: []Point{{T: 0, Used: 0.5}, {T: 10 * hourMs, Used: 0.6}}}}
+	var got []string
+	for _, p := range Pooled([]Member{a}, 0, 10*hourMs) {
+		got = append(got, fmt.Sprintf("%d:%.0f/%d", p.T/hourMs, p.Left*100, p.Capacity))
+	}
+	if strings.Join(got, " ") != "0:50/1 10:40/1" {
+		t.Fatalf("pool %v", got)
 	}
 }
 
@@ -296,6 +329,16 @@ func TestARefillThatLeavesAWindowUsedUpDoesNotBringThePoolBack(t *testing.T) {
 	_, empty, back := Forecast(accounts, rate, KindWeekly, []string{KindWeekly}, 0, 20*hourMs)
 	if empty != hourMs*8/5 || back != 10*hourMs {
 		t.Fatalf("empty at %vh, back at %vh", float64(empty)/float64(hourMs), float64(back)/float64(hourMs))
+	}
+}
+
+// A pace that uses next to nothing lasts: the forecast steps to its end, not a millisecond at a time.
+func TestAForecastAtATinyRateReachesItsEnd(t *testing.T) {
+	now := int64(1_800_000_000_000)
+	accounts := []Account{{ID: "a", Stocks: map[string]*Stock{KindWeekly: {Left: 1, Reset: now + 50*hourMs, Period: weekMs, Fixed: true}}}}
+	points, empty, _ := Forecast(accounts, map[string]float64{KindWeekly: 1e-24}, KindWeekly, []string{KindWeekly}, now, now+40*hourMs)
+	if n := len(points); n > 3 || points[n-1].T != now+40*hourMs || empty != 0 {
+		t.Fatalf("%d points, the last %vh from now, empty at %d", n, float64(points[n-1].T-now)/float64(hourMs), empty)
 	}
 }
 
