@@ -1353,3 +1353,57 @@ func TestASessionsDetailForAModelsOwnWeek(t *testing.T) {
 		t.Fatalf("models: weekly %v, Fable's week %v", models(all), models(fable))
 	}
 }
+
+// Fable's own week lists what was asked of Fable alone: s2's failed Opus attempt beside its Opus
+// requests that ran, s3's Opus request that ran and failed, and s1's Opus retry make no row there
+// and no event in a detail, while a Fable failure is both, as in the weekly report.
+func TestAModelsOwnWeekListsThatModelsFailuresAlone(t *testing.T) {
+	now := time.Now()
+	at := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
+	used := 0.4
+	const opus, fable = "claude-opus-5-5", "claude-fable-5-2"
+	failed := func(d time.Duration, session, model string) core.LogEntry {
+		return core.LogEntry{T: at(d), Account: "claude-a", Provider: "claude", Session: session, Model: model, Poll: true,
+			F: core.FailOverloaded, St: 529, W: 900}
+	}
+	retry := failed(-40*time.Hour+4*time.Minute, "s1", opus)
+	retry.Ev, retry.Try = core.EventRetry, 1
+	extra := []core.LogEntry{
+		{T: at(-100 * time.Hour), Account: "claude-b", Provider: "claude", Poll: true, Used7d: &used, Reset7: at(60 * time.Hour)},
+		failed(-40*time.Hour, "s2", opus),
+		{T: at(-40*time.Hour + time.Minute), Account: "claude-a", Provider: "claude", Session: "s3", Model: opus, Output: 100,
+			F: core.FailConnection, W: 300},
+		failed(-40*time.Hour+2*time.Minute, "s5", fable),
+		failed(-40*time.Hour+3*time.Minute, "s1", fable),
+		retry,
+	}
+	rows := func(doc map[string]any) map[string]map[string]any {
+		out := map[string]map[string]any{}
+		for _, p := range doc["projects"].([]any) {
+			for _, x := range p.(map[string]any)["sessions"].([]any) {
+				out[x.(map[string]any)["id"].(string)] = x.(map[string]any)
+			}
+		}
+		return out
+	}
+	models := func(doc map[string]any) []string {
+		var out []string
+		for _, e := range doc["events"].([]any) {
+			out = append(out, e.(map[string]any)["model"].(string))
+		}
+		return out
+	}
+	weekly := rows(fableWeekRoute(t, usageResponse, url.Values{"account": {"provider:claude"}}, extra...))
+	if weekly["s5"]["no_success"] != true || weekly["s2"] == nil || weekly["s2"]["no_success"] != nil || weekly["s3"]["no_success"] != nil {
+		t.Fatalf("the weekly report: s2 %v, s3 %v, s5 %v", weekly["s2"], weekly["s3"], weekly["s5"])
+	}
+	own := rows(fableWeekRoute(t, usageResponse, url.Values{"account": {"provider:claude"}, "kind": {"7d_fable"}}, extra...))
+	if own["s2"] != nil || own["s3"] != nil || own["s5"]["no_success"] != true || own["s1"]["no_success"] != nil {
+		t.Fatalf("Fable's week: s1 %v, s2 %v, s3 %v, s5 %v", own["s1"], own["s2"], own["s3"], own["s5"])
+	}
+	all := models(fableWeekRoute(t, usageSessionResponse, url.Values{"id": {"s1"}}, extra...))
+	fableOnly := models(fableWeekRoute(t, usageSessionResponse, url.Values{"id": {"s1"}, "kind": {"7d_fable"}}, extra...))
+	if fmt.Sprint(all) != fmt.Sprint([]string{fable, opus}) || fmt.Sprint(fableOnly) != fmt.Sprint([]string{fable}) {
+		t.Fatalf("s1's events: weekly %v, Fable's week %v", all, fableOnly)
+	}
+}

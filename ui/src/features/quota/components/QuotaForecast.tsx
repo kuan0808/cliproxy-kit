@@ -73,6 +73,8 @@ import {
   formatDay,
   formatDayTime,
   formatShare,
+  kindLabel,
+  modelOf,
   providerColour,
   providerTitle,
 } from '../usageFormat';
@@ -233,8 +235,6 @@ export function QuotaForecastView({
 }
 
 /** A model's name from its week's kind: `7d_fable` is Fable. */
-const modelOf = (kind: string) => providerTitle(kind.replace(/^7d_/, ''));
-
 function ProviderForecast({
   provider,
   timeline,
@@ -303,7 +303,7 @@ function ProviderForecast({
                 aria-pressed={v.kind === view.kind}
                 onClick={() => onKind(v.kind)}
               >
-                {t(`quota_ledger.kind_${v.kind}`, { defaultValue: modelOf(v.kind) })}
+                {kindLabel(t, v.kind)}
               </button>
             ))}
           </span>

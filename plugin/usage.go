@@ -918,6 +918,13 @@ func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading
 	lines := countedLines(view, canonical)
 	if kind != "" {
 		lines = kindLines(lines, kind)
+		own := []core.LogEntry{}
+		for _, e := range events {
+			if core.ModelBucket(e.Model) == kind {
+				own = append(own, e)
+			}
+		}
+		events = own
 	}
 	// An account is watched from its first line: an account added later counts what it had used
 	// by then as used before logging.
@@ -1106,7 +1113,7 @@ func kindLines(lines map[string][]core.LogEntry, kind string) map[string][]core.
 		for i, e := range ls {
 			e.Used7d, e.Reset7 = core.KindReading(e, kind)
 			if core.ModelBucket(e.Model) != kind {
-				e.Poll = true
+				e.Poll, e.F = true, ""
 			}
 			own[i] = e
 		}

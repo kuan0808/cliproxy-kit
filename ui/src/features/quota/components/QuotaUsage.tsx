@@ -18,27 +18,16 @@ import {
   getThemeSurfaceIconBackground,
   isThemeSurfaceIconProvider,
 } from '@/utils/providers';
-import {
-  QUOTA_PROGRESS_HIGH_THRESHOLD,
-  QUOTA_PROGRESS_MEDIUM_THRESHOLD,
-  type QuotaTabId,
-} from '../constants';
+import { levelOf, type QuotaTabId } from '../constants';
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotUsage, type QuotaPilotUsageResult } from '../hooks/useQuotaPilotUsage';
 import { buildLedger } from '../ledgerModel';
 import { USAGE_PERIODS, readQuotaUiState, writeQuotaUiState, type UsagePeriod } from '../uiState';
 import { ALL_SCOPE, lensCards, providerScope, usageQuery, type LensCard } from '../usageLens';
-import { failureText, isWindowRange, providerTitle, windowKey } from '../usageFormat';
+import { failureText, isWindowRange, kindLabel, providerTitle, windowKey } from '../usageFormat';
 import { UsageChart, UsageTokens } from './QuotaUsageSummary';
 import { UsageTable } from './QuotaUsageTable';
 import styles from './QuotaUsage.module.scss';
-
-const levelOf = (remaining: number) =>
-  remaining >= QUOTA_PROGRESS_HIGH_THRESHOLD
-    ? 'high'
-    : remaining >= QUOTA_PROGRESS_MEDIUM_THRESHOLD
-      ? 'medium'
-      : 'low';
 
 export interface QuotaUsageProps {
   snapshot: QuotaPilotSnapshotState;
@@ -158,7 +147,6 @@ export function QuotaUsageView({
   const report = usage ?? state.latest;
   // The clock ticks by the minute; a report read since is newer, and nothing in it is in the future.
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
-  const kindLabel = (kind: string) => t(`quota_ledger.kind_${kind}`, { defaultValue: kind });
 
   return (
     <section className={styles.usage} aria-label={t('quota_usage.title')}>
@@ -177,8 +165,8 @@ export function QuotaUsageView({
         <div className={styles.lens} role="group" aria-label={t('quota_usage.lens_label')}>
           {cards.map((card) => {
             const name = card.provider
-              ? `${providerTitle(card.provider)} ${kindLabel(card.kind)}`
-              : kindLabel(card.kind);
+              ? `${providerTitle(card.provider)} ${kindLabel(t, card.kind)}`
+              : kindLabel(t, card.kind);
             const body = (
               <>
                 <span className={styles.lensName}>{name}</span>
@@ -242,7 +230,7 @@ export function QuotaUsageView({
           <UsageTable
             usage={usage}
             windowLabel={t(`quota_usage.col_share_${usage.mode === 'all' ? '7d' : lens}`, {
-              defaultValue: t('quota_usage.col_share', { window: kindLabel(lens) }),
+              defaultValue: t('quota_usage.col_share', { window: kindLabel(t, lens) }),
             })}
             controls={
               lens !== '5h' && (
@@ -275,7 +263,7 @@ export function QuotaUsageView({
             <p>{t('quota_usage.method_quota')}</p>
             {cards.length > 0 && <p>{t('quota_usage.method_cards')}</p>}
             {usage.kind && (
-              <p>{t('quota_usage.method_model', { window: kindLabel(usage.kind) })}</p>
+              <p>{t('quota_usage.method_model', { window: kindLabel(t, usage.kind) })}</p>
             )}
             {usage.mode !== 'account' && isWindowRange(usage.range) && (
               <p>{t(windowKey('method_total', usage.range))}</p>

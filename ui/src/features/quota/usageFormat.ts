@@ -128,6 +128,13 @@ export function modelName(id: string): string {
 export const providerTitle = (provider: string) =>
   provider.charAt(0).toUpperCase() + provider.slice(1);
 
+/** The model of a model's own week: `7d_fable` is "Fable". */
+export const modelOf = (kind: string) => providerTitle(kind.replace(/^7d_/, ''));
+
+/** A window's name (`5h`, `7d`, `7d_fable`), the same in every view: "Weekly Fable". */
+export const kindLabel = (t: TFunction, kind: string) =>
+  t(`quota_ledger.kind_${kind}`, { defaultValue: kind });
+
 /** Meter colour by how much is used. */
 export const usedLevel = (used: number) => (used >= 0.9 ? 'high' : used >= 0.7 ? 'mid' : undefined);
 
@@ -321,15 +328,9 @@ export function coveredFrom(accounts: QuotaPilotUsageAccount[]): number | null {
   return times.length ? Math.min(...times) : null;
 }
 
-/** The i18n key naming a range. */
+/** The i18n key naming a range as the period control does: the current window, or its days. */
 export const rangeKey = (range: string) =>
-  range === '5h'
-    ? 'quota_usage.range_5h'
-    : range === '7d'
-      ? 'quota_usage.range_7d'
-      : range === '30d'
-        ? 'quota_usage.range_30d'
-        : 'quota_usage.range_week';
+  range === '7d' || range === '30d' ? `quota_usage.period_${range}` : 'quota_usage.period_now';
 
 /** Whether a range is each account's current window (week or 5-hour), not a run of days. */
 export const isWindowRange = (range: string) => range === 'week' || range === '5h';

@@ -1,10 +1,9 @@
 // Serves the built page with what plugin/standin_lab_test.go wrote into LAB_OUT: the snapshot, the
-// timelines, and every usage report and session detail the page asks for. PAGE serves another page
-// build on the same data.
-//   LAB_OUT=<dir> [PORT=18441] [PAGE=<index.html>] bun scripts/dev/serve-lab.ts
+// timelines, and every usage report and session detail the page asks for, on this machine alone.
+//   LAB_OUT=<dir> [PORT=18441] bun scripts/dev/serve-lab.ts
 const out = process.env.LAB_OUT;
 if (!out) throw new Error('LAB_OUT names the folder plugin/standin_lab_test.go wrote');
-const page = process.env.PAGE ?? `${import.meta.dir}/../../plugin/page/index.html`;
+const page = `${import.meta.dir}/../../plugin/page/index.html`;
 const json = (name: string) =>
   new Response(Bun.file(`${out}/${name}`), { headers: { 'content-type': 'application/json' } });
 // Read on every request, so the stand-in can be written again while this runs.
@@ -15,6 +14,7 @@ const answer = (doc: unknown) =>
     : new Response('{"error":"not in this stand-in"}', { status: 404 });
 
 const server = Bun.serve({
+  hostname: '127.0.0.1',
   port: Number(process.env.PORT ?? 18441),
   async fetch(req) {
     const url = new URL(req.url);
@@ -32,8 +32,6 @@ const server = Bun.serve({
       return Response.json({ read: 5, failed: [], complete: true });
     if (url.pathname.startsWith('/v0/management/'))
       return new Response('{"error":"not in this stand-in"}', { status: 404 });
-    if (url.pathname.startsWith('/lab/'))
-      return new Response(Bun.file(`${out}/..${url.pathname.slice(4)}`));
     return new Response(Bun.file(page), { headers: { 'content-type': 'text/html' } });
   },
 });

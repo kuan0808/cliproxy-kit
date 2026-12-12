@@ -28,3 +28,11 @@ export type QuotaView = (typeof QUOTA_VIEWS)[number];
 /** Remaining-quota levels, as the panel's quota meters colour them: high from 70%, medium from 30%. */
 export const QUOTA_PROGRESS_HIGH_THRESHOLD = 70;
 export const QUOTA_PROGRESS_MEDIUM_THRESHOLD = 30;
+
+/** A quota meter's level by what is left, in percent. */
+export const levelOf = (remaining: number) =>
+  remaining >= QUOTA_PROGRESS_HIGH_THRESHOLD
+    ? 'high'
+    : remaining >= QUOTA_PROGRESS_MEDIUM_THRESHOLD
+      ? 'medium'
+      : 'low';

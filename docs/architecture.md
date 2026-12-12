@@ -367,10 +367,11 @@ known only from readings inside it, so an account without one shows as unknown, 
 
 Asked for a model's own week (`kind=7d_fable`; never with the 5-hour range), the report runs the same
 split over that window: each line's weekly reading is its `x` reading of that kind, and only a
-request to that model is a request, any other a reading alone. The window is watched from an
-account's first `x` reading (logged from 0.2.3), so what that reading showed is reported apart, as
-used before the first reading, and never split. Its figures are parts of one account's Fable week:
-a Fable request counts in both windows, so they never add to the weekly ones.
+request to that model is a request, any other a reading alone; the failures, retries and moves it
+lists are that model's alone. The window is watched from an account's first `x` reading (logged
+from 0.2.3), so what that reading showed is reported apart, as used before the first reading, and
+never split. Its figures are parts of one account's Fable week: a Fable request counts in both
+windows, so they never add to the weekly ones.
 
 A failed attempt is logged too, once, with its kind (`f`: request, model, quota, sign-in, hang,
 connection, timeout, overloaded, server, rate, other), its status (`st`), how long it waited (`w`,

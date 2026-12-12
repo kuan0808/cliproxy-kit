@@ -74,7 +74,7 @@ export function PickableBars({
         role="group"
         aria-label={label}
         onKeyDown={walk}
-        onMouseLeave={() => setHovered(null)}
+        onPointerLeave={() => setHovered(null)}
       >
         {bars.map((bar, i) => (
           <button
@@ -84,7 +84,7 @@ export function PickableBars({
             aria-label={bar.label}
             aria-pressed={chosen === i}
             tabIndex={i === stop ? 0 : -1}
-            onMouseEnter={() => setHovered(i)}
+            onPointerEnter={(e) => e.pointerType !== 'touch' && setHovered(i)}
             onFocus={() => setFocused(i)}
             onBlur={() => setFocused(null)}
             onClick={() => {

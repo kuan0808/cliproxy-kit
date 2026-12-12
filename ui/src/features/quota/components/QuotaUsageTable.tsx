@@ -46,6 +46,7 @@ import {
   projectLabel,
   projectSources,
   providerColour,
+  modelOf,
   providerTitle,
   rangeKey,
   ranLine,
@@ -752,6 +753,7 @@ function SessionDetail({
         project={project}
         sources={sources}
         range={range}
+        kind={kind}
         locale={locale}
       />
     </>
@@ -779,6 +781,7 @@ export function SessionDetailView({
   project,
   sources,
   range,
+  kind,
   locale,
 }: {
   detail: QuotaPilotUsageSessionDetail;
@@ -787,6 +790,8 @@ export function SessionDetailView({
   /** Where the session ran and what ran it, said in plain words; none for Claude Code run here. */
   sources: SessionSource[];
   range: QuotaPilotUsageRange;
+  /** A model's own week the detail counts (`7d_fable`); '' for the window itself. */
+  kind: string;
   locale?: string;
 }) {
   const { t } = useTranslation();
@@ -814,7 +819,10 @@ export function SessionDetailView({
     if (parts.length === 0) return { text: t('quota_usage.stretch_unsettled'), quiet: true };
     if (parts.length === 1 && oneProvider)
       return {
-        text: t(windowKey('day_used', range), { value: formatShare(parts[0][1]) }),
+        text: t(kind ? 'quota_usage.day_used_model' : windowKey('day_used', range), {
+          value: formatShare(parts[0][1]),
+          model: modelOf(kind),
+        }),
         quiet: false,
       };
     return {

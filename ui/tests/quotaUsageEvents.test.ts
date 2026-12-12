@@ -43,6 +43,7 @@ const detailOf = (id: keyof typeof fixture, locale: string) =>
       project: '',
       sources: [],
       range: 'week',
+      kind: '',
       locale,
     })
   );
@@ -174,6 +175,7 @@ describe('Failures and moves', () => {
         project: '',
         sources: [],
         range: 'week',
+        kind: '',
         locale: 'en',
       })
     );

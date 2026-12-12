@@ -28,6 +28,7 @@ import {
   normalizeQuotaPilotUsageSession,
   quotaPilotApi,
 } from '@/services/api/quotaPilot';
+import type { QuotaPilotUsageRange } from '@/types';
 import { NOW_MS as SNAPSHOT_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
 import { mount, withDom } from './setup/dom';
 
@@ -945,6 +946,27 @@ describe('usage view', () => {
     expect(markup).not.toContain('class="barCard"');
   });
 
+  test("under a model's own week a day is a share of that week, and the period keeps its name", () => {
+    const fable = report({
+      range: '7d',
+      kind: '7d_fable',
+      from: NOW_MS - 6 * 24 * H,
+      known: true,
+      used: 0.4,
+      daily: { claude: week7('claude') },
+    });
+    const markup = render({
+      lens: '7d_fable',
+      period: '7d',
+      state: { status: 'ready', usage: fable, failure: null, latest: fable },
+    });
+    expect(markup).toContain('Share of weekly Fable quota');
+    expect(markup).toMatch(/aria-label="[^"]+: 16% of a weekly Fable quota · /);
+    expect(markup).not.toMatch(/aria-label="[^"]+: 16% of a weekly quota · /);
+    // The folded tokens name the period as its control does.
+    expect(markup).toContain('Tokens<span>7 days</span>');
+  });
+
   test('a known 0% stays 0%, an account off the proxy says so, and Codex via the proxy is named in all providers', () => {
     const off = providers.map((p) =>
       p.provider === 'codex'
@@ -1334,6 +1356,7 @@ describe('session detail', () => {
           { kind: 'auto', key: 'why_claude_code' },
         ],
         range: 'week',
+        kind: '',
         locale: 'en',
       })
     );
@@ -1367,6 +1390,29 @@ describe('session detail', () => {
     expect(markup).not.toContain('Service tier');
   });
 
+  test("a stretch's quota names the window the detail counts, and its period its name", () => {
+    const detail = bandDetail();
+    const render = (range: QuotaPilotUsageRange, kind: string) =>
+      renderToStaticMarkup(
+        createElement(SessionDetailView, {
+          detail: { ...detail, accounts: [detail.accounts[0]] },
+          title: 'Band redesign',
+          project: '',
+          sources: [],
+          range,
+          kind,
+          locale: 'en',
+        })
+      );
+    const hour = (ms: number) => formatTime(ms, 'en');
+    const at = `${formatDate(NOW_MS - 2 * H, 'en')} ${hour(NOW_MS - 2 * H)}–${hour(NOW_MS - H)}`;
+    expect(render('week', '')).toContain(`${at}: 0.4% of a weekly quota · `);
+    expect(render('week', '7d_fable')).toContain(`${at}: 0.4% of a weekly Fable quota · `);
+    expect(render('5h', '')).toContain(`${at}: 0.4% of a 5-hour window · `);
+    expect(render('week', '')).toContain('Tokens<span>Current window</span>');
+    expect(render('30d', '7d_fable')).toContain('Tokens<span>30 days</span>');
+  });
+
   test('the service tier asked for and the one reported', () => {
     const detail = normalizeQuotaPilotUsageSession({
       id: 'codex:01a1',
@@ -1383,6 +1429,7 @@ describe('session detail', () => {
           project: '',
           sources: [],
           range: 'week',
+          kind: '',
           locale: 'en',
         })
       );
@@ -1478,8 +1525,16 @@ describe("a bar's card and the view's controls", () => {
       daily: { claude: week7('claude') },
     });
   const pop = (host: HTMLElement) => host.querySelector('.chartPop');
-  const point = (bar: Element, type: 'mouseover' | 'mouseout') =>
-    bar.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body }));
+  const point = (bar: Element, type: 'pointerover' | 'pointerout', pointerType = 'mouse') =>
+    bar.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, pointerType, relatedTarget: document.body })
+    );
+  // A tap points at the bar as a touch, then as the mouse a browser makes of it, then clicks.
+  const tap = (bar: HTMLElement) => {
+    point(bar, 'pointerover', 'touch');
+    bar.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }));
+    bar.click();
+  };
 
   test('a day shows its card while focused or pointed at, and keeps it while picked', async () => {
     const usage = ranged();
@@ -1511,9 +1566,9 @@ describe("a bar's card and the view's controls", () => {
     await view.run(() => stop.blur());
     expect(pop(view.host)).toBeNull();
     // Pointed at, a day floats its card; the pointer gone, the card goes.
-    await view.run(() => point(days[3], 'mouseover'));
+    await view.run(() => point(days[3], 'pointerover'));
     expect(pop(view.host)?.textContent).toContain('Fri, 10/2');
-    await view.run(() => point(days[3], 'mouseout'));
+    await view.run(() => point(days[3], 'pointerout'));
     expect(pop(view.host)).toBeNull();
     // Picked, the card takes its place in the page; Escape, or the same pick again, lets it go.
     await view.run(() => days[4].click());
@@ -1526,6 +1581,11 @@ describe("a bar's card and the view's controls", () => {
     await view.run(() => days[4].click());
     await view.run(() => days[4].click());
     expect(pop(view.host)).toBeNull();
+    // On a touch screen a tap picks the day, and the same tap again lets its card go.
+    await view.run(() => tap(days[2]));
+    expect(pop(view.host)?.getAttribute('data-pinned')).toBe('');
+    await view.run(() => tap(days[2]));
+    expect(pop(view.host)).toBeNull();
     view.unmount();
   });
 
@@ -1537,6 +1597,7 @@ describe("a bar's card and the view's controls", () => {
         project: 'cliproxy-kit',
         sources: [],
         range: 'week',
+        kind: '',
         locale: 'en',
       })
     );

@@ -306,7 +306,7 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 
 - **額度提前重新計算時**（例如變更方案），從那一刻重新計算；之前的用量仍在近 7、30 天的檢視裡。
 - **額度提前重置時**（例如你請供應商重置，或換了方案），一分鐘後的讀數吻合就計入（在頁面按**重新整理**，或經由那個帳號送出請求），否則五分鐘後計入；在那之前，頁面和額度列會顯示何時計入（額度列寫 `counted in 3 min`）。確認後，quota-pilot 會解除 proxy 因重置前的拒絕而對那個帳號設下的冷卻，proxy 就會立刻再用它。這是 quota-pilot 唯一會改動 proxy 狀態的地方。
-- **預測是同樣的速度延續下去**，不是猜你這一週會怎麼用：先用每週額度最快重置的帳號，和新 session 的分配方式一樣；每種額度在重置時補滿；不論方案，每個帳號都算 100%。quota-pilot 0.2.3 開始記錄 Fable 週額度之前的那一週，依 Fable 的請求估算，打開**詳細資訊**時畫成點線。詳見[額度隨時間的剩餘](docs/architecture.md#quota-left-over-time)。
+- **預測是同樣的速度延續下去**，不是猜你這一週會怎麼用：先用每週額度最快重置的帳號，和新 session 的分配方式一樣；每種額度在重置時補滿；不論方案，每個帳號都算 100%。quota-pilot 0.2.3 開始記錄 Fable 週額度之前的那一週，依 Fable 的請求估算，打開**細節**時畫成點線。詳見[額度隨時間的剩餘](docs/architecture.md#quota-left-over-time)。
 - **Fast 模式：** Codex 的 Fast（`service_tier = "fast"`）以 2.5 倍速度消耗方案額度，也照這個比例計算。Claude Code 的 `/fast` 計入用量點數，不計入方案額度，所以不算進帳號的額度；經過 proxy 時，要設定 `CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK=1`，Claude Code 才會提供 `/fast`。
 - **多個 Codex 帳號**會像 Claude 帳號一樣分配 session；改用另一個供應商只適用於 Claude Code 的 session。
 
@@ -419,7 +419,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 額度列說這把 key 送出請求後才有額度資料 | 送出一個 prompt：proxy 最近一週還沒接受過這把 key 的請求。 |
 | Mac 很忙時，頁面或額度列變慢 | Homebrew 把 proxy 當成低優先的服務執行。在 `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` 加上 `ProcessType` `Interactive`（`plutil -replace ProcessType -string Interactive <檔案>`），再用 `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` 和 `launchctl bootstrap gui/$(id -u) <檔案>` 重新載入。`brew services restart` 會重寫這個檔案。 |
 | 用量頁看不到 Codex 的 session | Codex 還沒經過 proxy（步驟 4）。 |
-| 打開**詳細資訊**時，預測的線在夜裡變淡、變成虛線 | 那段時間沒有讀數：15 分鐘沒有請求，輪詢就會暫停，線會沿用每個帳號上一次的讀數，直到下一次讀取。不用處理。 |
+| 打開**細節**時，預測的線在夜裡變淡、變成虛線 | 那段時間沒有讀數：15 分鐘沒有請求，輪詢就會暫停，線會沿用每個帳號上一次的讀數，直到下一次讀取。不用處理。 |
 | Codex 說 hook 以代碼 7 或 22 結束 | quota-pilot 0.3.0 沒有 Codex hook 了：從 `~/.codex/config.toml` 刪掉那兩個 hook。 |
 | 帳號沒有 5 小時時段 | 它的方案本來就沒有（Codex 的方案、沒有 5 小時限制的 Claude 方案），排序時只看每週額度。額度列的顯示方式見[額度方塊](#在-claude-code-裡)，頁面標示沒有限制的規則見[額度讀取規則](docs/architecture.md#reading-quota)。 |
 | 額度列沒有 `Weekly Fable` 這一格 | 從 0.1.19 起，經過 proxy 的 Claude 帳號沒有 5 小時限制時，所有模型都會在空出的位置顯示 Fable，不受哪個額度剩得較少影響。有 5 小時限制的方案維持原本兩格，模型自己的每週額度只有剩得比整週少時才會顯示。Codex 帳號與直接登入 Claude 的 session 都沒有獨立的 Fable 格；Claude Code 不會回報直接登入帳號的 Fable 額度。 |

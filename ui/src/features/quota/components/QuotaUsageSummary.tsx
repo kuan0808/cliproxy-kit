@@ -31,6 +31,7 @@ import {
   formatTime,
   formatTokens,
   isWindowRange,
+  modelOf,
   projectColours,
   projectLabel,
   providerColour,
@@ -447,6 +448,11 @@ function DailyChart({
   // A day some use read across midnight may lie on shows what it holds at least, or that its use is
   // not known when it holds nothing else.
   const unknown = (i: number) => days[i].undated && totals[i] === 0;
+  const used = (key: string, i: number) =>
+    t(`quota_usage.${key}${usage.kind ? '_model' : ''}`, {
+      value: formatShare(totals[i]),
+      model: modelOf(usage.kind),
+    });
   const figureOf = (i: number) =>
     !block.known
       ? t('quota_usage.day_no_reading')
@@ -455,8 +461,8 @@ function DailyChart({
         : unknown(i)
           ? t('quota_usage.day_unknown')
           : days[i].undated
-            ? t('quota_usage.day_used_partial', { value: formatShare(totals[i]) })
-            : t('quota_usage.day_used', { value: formatShare(totals[i]) });
+            ? used('day_used_partial', i)
+            : used('day_used', i);
   // The day's projects largest first; the other projects and what no request explains last.
   const projectsOf = (d: QuotaPilotUsageDay) => {
     const segments = segmentsOf(d);

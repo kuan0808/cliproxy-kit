@@ -21,7 +21,7 @@ import {
   getTypeLabel,
   isThemeSurfaceIconProvider,
 } from '@/utils/providers';
-import type { QuotaTabId } from '../constants';
+import { levelOf, type QuotaTabId } from '../constants';
 import {
   accountRows,
   buildLedger,
@@ -35,10 +35,9 @@ import {
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotTimeline } from '../hooks/useQuotaPilotUsage';
 import { lastingOf, type Lasting } from '../timelineModel';
-import { failureText, formatDayTime } from '../usageFormat';
+import { failureText, formatDayTime, kindLabel } from '../usageFormat';
 import { DAY_MS } from '../timelineModel';
 import { readQuotaUiState, writeQuotaUiState } from '../uiState';
-import { QUOTA_PROGRESS_HIGH_THRESHOLD, QUOTA_PROGRESS_MEDIUM_THRESHOLD } from '../constants';
 import styles from './QuotaLedger.module.scss';
 
 const SKELETON_ROW_COUNT = 4;
@@ -46,13 +45,6 @@ const SKELETON_ROW_COUNT = 4;
 // The ledger reads as used, as the band and the usage view do: a meter fills as quota goes, and
 // its colour still warns as what is left runs low.
 const usedOf = (remaining: number) => 100 - remaining;
-
-const levelOf = (remaining: number) =>
-  remaining >= QUOTA_PROGRESS_HIGH_THRESHOLD
-    ? 'high'
-    : remaining >= QUOTA_PROGRESS_MEDIUM_THRESHOLD
-      ? 'medium'
-      : 'low';
 
 export interface QuotaLedgerProps {
   snapshot: QuotaPilotSnapshotState;
@@ -292,7 +284,6 @@ function ProviderCard({
   const style = { '--ledger-kinds': Math.max(1, kinds.length) } as CSSProperties;
   // Kinds some account of this provider reports: another account missing one says so.
   const groupKinds = new Set(group.rows.flatMap((row) => row.windows.map((window) => window.kind)));
-  const kindLabel = (kind: string) => t(`quota_ledger.kind_${kind}`, { defaultValue: kind });
   const accounts = accountRows(group.rows);
 
   return (
@@ -323,7 +314,9 @@ function ProviderCard({
         // Said once for the provider: a limit none of its accounts has gets no column of dashes.
         <p className={styles.groupNote}>
           {t('quota_ledger.no_limits', {
-            list: group.noLimit.map(kindLabel).join(t('quota_usage.list_separator')),
+            list: group.noLimit
+              .map((kind) => kindLabel(t, kind))
+              .join(t('quota_usage.list_separator')),
           })}
         </p>
       )}
@@ -332,7 +325,7 @@ function ProviderCard({
       <div className={`${styles.row} ${styles.headRow}`} aria-hidden="true">
         <span>{t('quota_ledger.col_used')}</span>
         {kinds.map((kind) => (
-          <span key={kind}>{groupKinds.has(kind) ? kindLabel(kind) : ''}</span>
+          <span key={kind}>{groupKinds.has(kind) ? kindLabel(t, kind) : ''}</span>
         ))}
         <span />
       </div>
@@ -351,7 +344,7 @@ function ProviderCard({
               <PoolCell
                 key={kind}
                 kind={kind}
-                label={kindLabel(kind)}
+                label={kindLabel(t, kind)}
                 pool={pool}
                 accounts={accounts}
                 identityOf={identityOf}
@@ -528,7 +521,6 @@ function LedgerRowItem({
 }: LedgerRowItemProps) {
   const { t } = useTranslation();
   const reason = reasonText(row.reason, t);
-  const kindLabel = (kind: string) => t(`quota_ledger.kind_${kind}`, { defaultValue: kind });
 
   // Only what needs attention: an account that cannot serve, the one new sessions get, the
   // sessions on it. Its routing order is the order of the rows.
@@ -551,7 +543,7 @@ function LedgerRowItem({
           return (
             <LedgerMeter
               key={kind}
-              label={kindLabel(kind)}
+              label={kindLabel(t, kind)}
               quotaWindow={quotaWindow}
               now={now}
               locale={locale}
@@ -570,7 +562,12 @@ function LedgerRowItem({
         }
         // A window another account of the provider has: this one has none, or it was not read.
         return groupKinds.has(kind) ? (
-          <div key={kind} className={styles.meter} data-missing="true" data-label={kindLabel(kind)}>
+          <div
+            key={kind}
+            className={styles.meter}
+            data-missing="true"
+            data-label={kindLabel(t, kind)}
+          >
             <div className={styles.meterHead}>
               <span className={styles.meterValue}>—</span>
               <span className={styles.meterReset}>
