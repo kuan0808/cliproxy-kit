@@ -237,6 +237,34 @@ describe('when a pool runs out', () => {
     expect(render({ lasting, search: 'bob@' })).not.toContain('Runs out Tue, 10/6');
   });
 
+  test("a total of some of the provider's accounts does not say when all of them run out", () => {
+    const raw = structuredClone(rawSnapshot) as typeof rawSnapshot;
+    const claude = (raw.providers as Record<string, { credentials: Record<string, unknown>[] }>)
+      .claude!;
+    const bob = claude.credentials.find((c) => c.id === 'claude-bob@example.com.json')!;
+    claude.credentials.push({
+      ...bob,
+      id: 'claude-dana@example.org.json',
+      auth_index: 'd1',
+      label: 'd•••',
+      email: 'dana@example.org',
+      order: 3,
+    });
+    const three = {
+      status: 'live' as const,
+      snapshot: normalizeQuotaPilotSnapshot(raw)!,
+      failure: null,
+    };
+    const all = render({ lasting, snapshot: three });
+    expect(all).toContain('>3 accounts<');
+    expect(all).toContain('>Runs out Tue, 10/6, 12:00<');
+    // A search that keeps two of the three: their total, without the provider's run-out.
+    const two = render({ lasting, snapshot: three, search: 'example.com' });
+    expect(two).toContain('>2 accounts<');
+    expect(two).not.toContain('Runs out Tue, 10/6');
+    expect(two).not.toContain('Lasts past Sun, 10/11');
+  });
+
   describe('pressed', () => {
     withDom();
 

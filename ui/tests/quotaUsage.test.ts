@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, mock, test } from 'bun:test';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
 import { QuotaUsageView, type QuotaUsageViewProps } from '@/features/quota/components/QuotaUsage';
@@ -14,6 +14,7 @@ import {
   formatShare,
   formatTime,
   formatTokens,
+  kindLabel,
   modelName,
   projectSources,
   sessionSources,
@@ -1153,10 +1154,23 @@ describe('usage view', () => {
     expect(markup.slice(0, markup.indexOf('role="table"'))).toContain('Band redesign 10%');
   });
 
-  test('while another scope loads, the picker stays', () => {
+  test('while another report loads, the picker and the last report stay, marked busy', () => {
     const markup = render({ state: { status: 'loading', latest: usage } });
     expect(markup).toContain('All providers');
-    expect(markup).not.toContain('Cache hit rate');
+    expect(markup).toContain('aria-busy="true"');
+    expect(markup).not.toContain('class="skeleton"');
+    // With no report read yet, there is nothing to keep.
+    const first = render({ state: { status: 'loading', latest: null } });
+    expect(first).toContain('class="skeleton"');
+    expect(first).not.toContain('aria-busy');
+  });
+
+  test('a model week the locales do not name is named as every window is', () => {
+    const markup = render({ cards: [{ kind: '7d_haiku', used: 12, capacity: 100, segments: [] }] });
+    expect(markup).toContain('>Weekly Haiku<');
+    expect(markup).not.toContain('7d_haiku');
+    expect(kindLabel(i18n.getFixedT('zh-TW'), '7d_claude_haiku')).toBe('每週 Claude Haiku');
+    expect(kindLabel(i18n.getFixedT('en'), '7d_fable')).toBe('Weekly Fable');
   });
 
   test('with no report read it says why: not answering in time is not a missing plugin', () => {
@@ -1609,6 +1623,31 @@ describe("a bar's card and the view's controls", () => {
       `${formatDate(NOW_MS, 'en')} ${hour(NOW_MS)}–${hour(NOW_MS + H)}`
     );
     expect([...card.querySelectorAll('dt')].map((dt) => dt.textContent)).toContain('Accounts');
+    view.unmount();
+  });
+
+  test('the period pressed keeps its place and focus while its report loads', async () => {
+    function Page() {
+      const [period, setPeriod] = useState<QuotaUsageViewProps['period']>('now');
+      const state: QuotaUsageViewProps['state'] =
+        period === 'now'
+          ? { status: 'ready', usage, failure: null, latest: usage }
+          : { status: 'loading', latest: usage };
+      return createElement(QuotaUsageView, { ...baseProps, period, onPeriod: setPeriod, state });
+    }
+    const view = await mount(createElement(Page));
+    const seven = () =>
+      [...view.host.querySelectorAll<HTMLButtonElement>('[aria-label="Time range"] button')].find(
+        (b) => b.textContent === '7 days'
+      );
+    const pressed = seven()!;
+    pressed.focus();
+    await view.run(() => pressed.click());
+    expect(seven()).toBe(pressed);
+    expect(pressed.getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(pressed);
+    expect(view.host.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(view.host.querySelector('.skeleton')).toBeNull();
     view.unmount();
   });
 

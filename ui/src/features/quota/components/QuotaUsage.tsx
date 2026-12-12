@@ -143,7 +143,8 @@ export function QuotaUsageView({
 }: QuotaUsageViewProps) {
   const { t } = useTranslation();
   const tick = useNow(nowProp === undefined);
-  const usage = state.status === 'ready' ? state.usage : null;
+  const loading = state.status === 'loading';
+  const usage = state.status === 'ready' ? state.usage : loading ? state.latest : null;
   const report = usage ?? state.latest;
   // The clock ticks by the minute; a report read since is newer, and nothing in it is in the future.
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
@@ -210,18 +211,13 @@ export function QuotaUsageView({
           })}
         </div>
       )}
-      {state.status === 'loading' ? (
-        <div className={styles.skeleton} aria-hidden="true">
-          <Skeleton height={220} rounded={12} />
-          <Skeleton height={260} rounded={12} />
-        </div>
-      ) : state.status === 'unavailable' ? (
+      {state.status === 'unavailable' ? (
         <EmptyState
           title={t('quota_usage.unavailable_title')}
           description={t('quota_usage.unavailable_desc', { why: failureText(t, state.failure) })}
         />
       ) : usage ? (
-        <>
+        <div className={styles.report} aria-busy={loading || undefined}>
           {state.status === 'ready' && state.failure && (
             <p className={styles.notUpdated} role="status">
               {t('quota_pilot.not_updated', { why: failureText(t, state.failure) })}
@@ -275,8 +271,15 @@ export function QuotaUsageView({
               <p>{`${t('quota_usage.outside')}: ${t('quota_usage.outside_hint')}`}</p>
             )}
           </details>
-        </>
-      ) : null}
+        </div>
+      ) : (
+        loading && (
+          <div className={styles.skeleton} aria-hidden="true">
+            <Skeleton height={220} rounded={12} />
+            <Skeleton height={260} rounded={12} />
+          </div>
+        )
+      )}
     </section>
   );
 }

@@ -234,7 +234,6 @@ export function QuotaForecastView({
   );
 }
 
-/** A model's name from its week's kind: `7d_fable` is Fable. */
 function ProviderForecast({
   provider,
   timeline,

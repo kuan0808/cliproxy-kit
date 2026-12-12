@@ -13,8 +13,6 @@ export const LEDGER_WEEKLY_KIND = '7d';
 
 export interface LedgerWindow {
   kind: string;
-  /** Source label, used when the kind has no translation. */
-  label: string;
   /** Remaining percent, rounded, 0..100. */
   remaining: number;
   resetAtMs: number | null;
@@ -225,7 +223,6 @@ export function buildLedger(
           unavailable: cred.unavailable,
           windows: cred.windows.map((window) => ({
             kind: window.kind,
-            label: window.label,
             remaining: toPercent(window.remaining),
             resetAtMs: window.resetAtMs,
             stale: window.stale,

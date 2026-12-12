@@ -66,6 +66,22 @@ $selected: color-mix(in srgb, var(--text-primary) 72%, transparent);
   gap: 12px;
 }
 
+// The report shown; while the next one loads, the last one stays, dimmed, under its controls.
+.report {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+
+  &[aria-busy='true'] {
+    .tableBlock > :not(.tableBar),
+    > :not(.tableBlock) {
+      opacity: 0.5;
+      transition: opacity 160ms ease;
+    }
+  }
+}
+
 .hatch {
   background: var(--usage-hatch) !important;
 }

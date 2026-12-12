@@ -128,12 +128,15 @@ export function modelName(id: string): string {
 export const providerTitle = (provider: string) =>
   provider.charAt(0).toUpperCase() + provider.slice(1);
 
-/** The model of a model's own week: `7d_fable` is "Fable". */
-export const modelOf = (kind: string) => providerTitle(kind.replace(/^7d_/, ''));
+/** The model of a model's own week: `7d_fable` is "Fable", `7d_claude_haiku` "Claude Haiku". */
+export const modelOf = (kind: string) =>
+  kind.replace(/^7d_/, '').split('_').map(providerTitle).join(' ');
 
 /** A window's name (`5h`, `7d`, `7d_fable`), the same in every view: "Weekly Fable". */
 export const kindLabel = (t: TFunction, kind: string) =>
-  t(`quota_ledger.kind_${kind}`, { defaultValue: kind });
+  kind.startsWith('7d_')
+    ? t('quota_ledger.kind_model', { model: modelOf(kind) })
+    : t(`quota_ledger.kind_${kind}`);
 
 /** Meter colour by how much is used. */
 export const usedLevel = (used: number) => (used >= 0.9 ? 'high' : used >= 0.7 ? 'mid' : undefined);

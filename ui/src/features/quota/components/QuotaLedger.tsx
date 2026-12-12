@@ -348,7 +348,7 @@ function ProviderCard({
                 pool={pool}
                 accounts={accounts}
                 identityOf={identityOf}
-                lasting={lasting?.[kind]}
+                lasting={accounts.length === group.accounts ? lasting?.[kind] : undefined}
                 locale={locale}
                 onOpenForecast={onOpenForecast}
               />
