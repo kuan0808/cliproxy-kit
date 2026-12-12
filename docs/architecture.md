@@ -653,14 +653,15 @@ is one choice for the whole page, and a run-out line on the Ledger opens the For
 The view, the provider, the window, the Usage period and each Forecast card's Details are kept in
 the browser (`quota-pilot.uiState`), so the page opens as it was left.
 
-The Ledger has a card per provider. Its first row adds the accounts up for each window they report
-(5-hour, Weekly, a model's week): what they used, out of 100% for each account that has the window,
-with a segment per account; an account not read yet is named, not taken as 0%. Under the Weekly
-and each model's week stands when that window runs out at the 24-hour pace (`week_empty_at` of
-[quota left over time](#quota-left-over-time)) or that it lasts the week, which opens the Forecast
-on that window. A row per account follows, each reset in one form: how long until it under a day,
-its date beyond, the other form on hover. A provider with one account has no total row; its
-run-out line is in that account's row. The fallback rules close the page.
+The Ledger has a card per provider. Its first row adds the accounts shown up for each window they
+report (5-hour, Weekly, a model's week): what they used, out of 100% for each account that has the
+window, with a segment per account; an account not read yet is named, not taken as 0%. Under the
+Weekly and each model's week stands when that window runs out at the 24-hour pace (`week_empty_at`
+of [quota left over time](#quota-left-over-time)) or that it lasts the week, which opens the
+Forecast on that window; that line is about every account, so a search that hides some drops it. A
+row per account follows, each reset in one form: how long until it under a day, its date beyond,
+the other form on hover. With fewer than two accounts shown there is no total row; a provider with
+one account has its run-out line in that account's row. The fallback rules close the page.
 
 The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
 (dashed once the proxy no longer holds it) and, with every provider shown, all providers. The
