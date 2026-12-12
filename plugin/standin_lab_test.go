@@ -1,12 +1,14 @@
 package main
 
-// Stand-in data for the README's Usage pictures and for checking the page by hand without a proxy:
-// fictional accounts as in standin_test.go, with requests spread over invented projects, sessions
-// and models, Fable's own week read, and every usage report and session detail the page can ask for
-// written beside the timelines and the snapshot (usage.json by `account|range[|kind]`,
+// Stand-in data for the README's screenshots and for checking the page by hand without a proxy,
+// made by the plugin's own code from an invented usage log: fictional accounts with requests spread
+// over invented projects, sessions and models, Fable's own week read, and a fallback rule. It writes
+// the snapshot, the timelines (timeline-7d.json, timeline-14d.json, timeline-38d.json) and every
+// usage report and session detail the page can ask for (usage.json by `account|range[|kind]`,
 // sessions.json by `id|account|range[|kind]`). Every email is @example.com. It runs only when
 // LAB_OUT names a directory; scripts/dev/serve-lab.ts serves it with the built page (see "Stand-in
-// screenshots" in docs/architecture.md).
+// screenshots" in docs/architecture.md). Every time is set from now, so each run draws the same
+// picture whatever the hour.
 
 import (
 	"encoding/json"
@@ -48,10 +50,10 @@ func TestStandInLab(t *testing.T) {
 	const day = 24 * time.Hour
 	type acct struct {
 		id, email, provider, plan string
-		rate                      float64
-		next                      time.Duration
-		from, until               time.Duration
-		fable                     float64
+		rate                      float64       // weekly part used per active hour
+		next                      time.Duration // next weekly reset from now
+		from, until               time.Duration // first and last line, from now
+		fable                     float64       // Fable's part of the week used per active hour, 0 for none
 	}
 	accounts := []acct{
 		{"claude-ada@example.com.json", "ada@example.com", "claude", "max", 0.0105, 58 * time.Hour, -38 * day, 0, 0.012},
@@ -66,7 +68,7 @@ func TestStandInLab(t *testing.T) {
 		eve, fay         = "codex-eve@example.com.json", "codex-fay@example.com.json"
 		fableM, opusM    = "claude-fable-5-2", "claude-opus-5-5"
 		sonnetM, haikuM  = "claude-sonnet-5-5", "claude-haiku-5-5"
-		gptM             = "gpt-5.5-codex"
+		gptM             = "gpt-6.2-sol"
 	)
 	sessions := []labSession{
 		{"s-limit", "Rate-limit the public API", "trading-engine", fableM, "", false, 1.6, 0.35, []string{ada, cy}},
@@ -104,6 +106,18 @@ func TestStandInLab(t *testing.T) {
 		}
 	}
 	state.UpdateInventory(held)
+	// A fallback to another provider, whose target the Codex accounts serve: the ledger's footer
+	// names it with the band's offer.
+	state.SetConfig(core.Config{FallbackMap: map[string]string{"claude": "codex:" + gptM}})
+	var served []core.Registered
+	for _, c := range held {
+		models := []string{fableM, opusM, sonnetM, haikuM}
+		if c.Provider == "codex" {
+			models = []string{gptM, "gpt-6.3-astra"}
+		}
+		served = append(served, core.Registered{ID: c.ID, Provider: c.Provider, Models: models})
+	}
+	state.UpdateRegistry(served)
 
 	var lines []core.LogEntry
 	last := map[string][3]float64{}    // weekly, 5-hour and Fable used at the last reading
@@ -117,6 +131,7 @@ func TestStandInLab(t *testing.T) {
 		for reset.After(now.Add(a.from)) {
 			reset = reset.Add(-7 * day)
 		}
+		// Read every ten minutes while in use, as the plugin polls; the hour's use spread over them.
 		const step = 10 * time.Minute
 		n := 0
 		for h := now.Add(a.from); !h.After(now.Add(a.until)); h = h.Add(step) {
@@ -124,6 +139,8 @@ func TestStandInLab(t *testing.T) {
 				reset, used, fableUsed = reset.Add(7*day), 0, 0
 			}
 			ago := now.Sub(h)
+			// Each day the 8 hours ending 10 hours before now go unread, as a night does: nothing is
+			// used and nothing polls.
 			if ago%day >= 10*time.Hour && ago%day < 18*time.Hour {
 				continue
 			}
@@ -145,6 +162,8 @@ func TestStandInLab(t *testing.T) {
 				fiveEnd, five = h.Add(5*time.Hour), 0
 			}
 			five = math.Round(math.Min(1, five+5*a.rate*wave)*1e4) / 1e4
+			// ada was reset by hand at the first reading from 26 hours ago, confirmed two minutes on; bo's
+			// limit changed at the first from 90 hours ago.
 			if a.id == ada && !reset0 && !h.Before(now.Add(-26*time.Hour)) {
 				used, reset0 = 0, true
 				u, u5 := used, five
@@ -158,6 +177,7 @@ func TestStandInLab(t *testing.T) {
 			if a.provider == "codex" {
 				e.Used5h, e.Reset5 = nil, 0
 			}
+			// Fable's own week is read from two days ago, as from the release that logs it.
 			if a.fable > 0 && h.After(now.Add(-2*day)) {
 				e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: fableUsed, Reset: reset.UnixMilli()}}
 			}
@@ -176,6 +196,7 @@ func TestStandInLab(t *testing.T) {
 	}
 	appendLines(lines)
 
+	// The live readings the snapshot shows, the same as each held account's last line.
 	for _, a := range accounts {
 		if a.until != 0 {
 			continue

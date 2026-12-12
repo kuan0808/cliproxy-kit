@@ -1232,8 +1232,9 @@ func fableLog(now time.Time) []core.LogEntry {
 	}
 }
 
-// fableWeekRoute answers one of the usage routes over fableLog, as the page asks it.
-func fableWeekRoute(t *testing.T, route func(url.Values) ([]byte, error), query url.Values) map[string]any {
+// fableWeekRoute answers one of the usage routes over fableLog, as the page asks it; extra lines are
+// a second account's.
+func fableWeekRoute(t *testing.T, route func(url.Values) ([]byte, error), query url.Values, extra ...core.LogEntry) map[string]any {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	resetLogIndex()
@@ -1241,8 +1242,12 @@ func fableWeekRoute(t *testing.T, route func(url.Values) ([]byte, error), query 
 	saved := state
 	t.Cleanup(func() { state = saved })
 	state = core.New(newBootID(), nil)
-	state.UpdateInventory([]core.CredInfo{{ID: "claude-a", Provider: "claude", Email: "dana@example.com"}})
-	appendLines(fableLog(time.Now()))
+	creds := []core.CredInfo{{ID: "claude-a", Provider: "claude", Email: "dana@example.com"}}
+	if len(extra) > 0 {
+		creds = append(creds, core.CredInfo{ID: extra[0].Account, Provider: "claude", Email: "eli@example.com"})
+	}
+	state.UpdateInventory(creds)
+	appendLines(append(fableLog(time.Now()), extra...))
 	query.Set("tz", "UTC")
 	raw, err := route(query)
 	if err != nil {
@@ -1284,6 +1289,28 @@ func TestAModelsOwnWeekChargesOnlyThatModelsRequests(t *testing.T) {
 	}
 	if _, s2 := got["s2"]; s2 || !near(got["s1"], 0.2) || got["s0"] != 0 {
 		t.Fatalf("sessions charged %v, want s1 alone with 0.2", got)
+	}
+}
+
+// An account with no reading of Fable's week was never watched in it: the report gives it no start
+// there, so the days before the first reading are dated by the accounts that have one.
+func TestAnAccountWithoutTheModelsReadingsHasNoStartInIt(t *testing.T) {
+	used, now := 0.4, time.Now()
+	b := core.LogEntry{T: now.Add(-100 * time.Hour).UnixMilli(), Account: "claude-b", Provider: "claude", Poll: true, Used7d: &used, Reset7: now.Add(60 * time.Hour).UnixMilli()}
+	covered := func(doc map[string]any) map[string]float64 {
+		out := map[string]float64{}
+		for _, p := range doc["providers"].([]any) {
+			for _, a := range p.(map[string]any)["accounts"].([]any) {
+				row := a.(map[string]any)
+				out[row["id"].(string)] = row["covered_from"].(float64)
+			}
+		}
+		return out
+	}
+	weekly := covered(fableWeekRoute(t, usageResponse, url.Values{"account": {"provider:claude"}}, b))
+	fable := covered(fableWeekRoute(t, usageResponse, url.Values{"account": {"provider:claude"}, "kind": {"7d_fable"}}, b))
+	if weekly["claude-b"] == 0 || fable["claude-b"] != 0 || fable["claude-a"] <= weekly["claude-a"] {
+		t.Fatalf("watched from: weekly %v, Fable %v", weekly, fable)
 	}
 }
 
