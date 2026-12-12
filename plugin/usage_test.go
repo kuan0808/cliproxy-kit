@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 func TestRequestsWithoutASessionShareOneRow(t *testing.T) {
@@ -622,6 +624,62 @@ func TestDeviceNamesFallBackToSystemDNS(t *testing.T) {
 				t.Fatalf("device %q via %q, want office-mac via %q", name, servers, tc.servers)
 			}
 		})
+	}
+}
+
+// A lookup sent to a named server, as MagicDNS lookups are, reaches that server as the RFC 1035
+// PTR question for the address and returns its answer, even in a cgo build.
+func TestAReverseLookupAsksTheNamedServer(t *testing.T) {
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	questions := make(chan dnsmessage.Question, 8)
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := conn.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var p dnsmessage.Parser
+			h, err := p.Start(buf[:n])
+			if err != nil {
+				continue
+			}
+			q, err := p.Question()
+			if err != nil {
+				continue
+			}
+			questions <- q
+			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, Authoritative: true})
+			b.StartQuestions()
+			b.Question(q)
+			b.StartAnswers()
+			b.PTRResource(
+				dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 60},
+				dnsmessage.PTRResource{PTR: dnsmessage.MustNewName("laptop.tail1234.ts.net.")},
+			)
+			if msg, err := b.Finish(); err == nil {
+				conn.WriteTo(msg, from)
+			}
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	names, err := reverseLookup(ctx, "100.64.0.7", conn.LocalAddr().String())
+	if err != nil || !slices.Equal(names, []string{"laptop.tail1234.ts.net."}) {
+		t.Fatalf("names %q, %v; want the server's answer", names, err)
+	}
+	select {
+	case q := <-questions:
+		if q.Name.String() != "7.0.64.100.in-addr.arpa." || q.Type != dnsmessage.TypePTR {
+			t.Fatalf("server was asked %s %s", q.Name, q.Type)
+		}
+	default:
+		t.Fatal("the server was never asked")
 	}
 }
 

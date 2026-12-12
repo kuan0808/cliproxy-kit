@@ -421,7 +421,9 @@ type deviceLookup struct {
 
 var tailnetRange = netip.MustParsePrefix("100.64.0.0/10")
 
-var lookupAddr = func(ctx context.Context, addr, server string) ([]string, error) {
+var lookupAddr = reverseLookup
+
+func reverseLookup(ctx context.Context, addr, server string) ([]string, error) {
 	if server == "" {
 		return net.DefaultResolver.LookupAddr(ctx, addr)
 	}
