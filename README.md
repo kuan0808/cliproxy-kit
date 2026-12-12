@@ -36,8 +36,9 @@ page in the management panel, and a band in Claude Code (**quota-band**).
 - 🧭 **The right account for each session.** A new session gets the account whose weekly quota resets
   soonest, so quota that would expire unused goes first; then it stays there and keeps its prompt
   cache. Codex sessions and reviews too.
-- 📊 **Where the quota went.** A page in the management panel splits each account's 5-hour window,
-  week, or last 7 or 30 days by project and session.
+- 📊 **Where the quota went.** A page in the management panel splits a window by project and
+  session: the 5-hour window, the week, or a model's own week such as Fable's, over its current run
+  or the last 7 or 30 days.
 - 📈 **When it runs out.** The same page charts each provider's weekly quota left, how fast it goes
   at the pace you pick, and when it runs out and serves again at that pace.
 - 🎛️ **The quota where you work.** A band above the Claude Code prompt, in the terminal and the
@@ -53,12 +54,12 @@ page in the management panel, and a band in Claude Code (**quota-band**).
 
 <table>
   <tr>
-    <td width="50%"><b>Usage</b>: each account's week, by project and day</td>
-    <td width="50%"><b>Ledger</b>: every account in routing order</td>
+    <td width="50%"><b>Usage</b>: each window, by project, session and day</td>
+    <td width="50%"><b>Ledger</b>: every account, and when the week runs out</td>
   </tr>
   <tr>
-    <td><img src="docs/images/usage.png" alt="The usage page"></td>
-    <td><img src="docs/images/ledger.png" alt="The ledger"></td>
+    <td valign="top"><img src="docs/images/usage.png" alt="The Usage view: Claude's 5-hour, weekly and weekly Fable windows as cards, then the week split by project and session, by day"></td>
+    <td valign="top"><img src="docs/images/ledger.png" alt="The Ledger: each provider's accounts added up for each window, when the week runs out, then every account's use and reset"></td>
   </tr>
   <tr>
     <td colspan="2"><b>Forecast</b>: each provider's quota left, how fast it goes and when it runs out</td>
@@ -323,27 +324,32 @@ own quota (see [without the proxy](#with-and-without-the-band)):
 ### In the management panel
 
 Open **quota-pilot** under **Plugins**. The page uses the panel's login when "remember password" is
-ticked, else it asks for the management key once per tab.
+ticked, else it asks for the management key once per tab. Its three views share the provider
+filter, the search and the window you look at, and it opens as you left it.
 
 - **Ledger:** every account in the order new sessions get them, each window, what limits it, and
-  why its last quota read failed; under each provider, when its week runs out at the last 24 hours'
-  pace.
-- **Usage:** each account's 5-hour window, week, or 7 or 30 days, by project and session, with tokens
-  and the cache hit rate. Days follow your time zone.
+  why its last quota read failed. Above them, each provider's accounts added up for each window,
+  with when the week and each model's week run out at the last 24 hours' pace; pick that line to
+  open the Forecast on it.
+- **Usage:** the 5-hour window, the week and each model's own week as cards, added up as the Ledger
+  does. Pick one to split it by project and session, over its current run or the last 7 or 30
+  days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.
+  Point at a bar, or pick it, for its figures. Days follow your time zone.
 - **Forecast:** each provider's weekly quota left over the last 7, 14 or 38 days as one pooled line,
   then dashed a week ahead at the pace you pick (the last 1, 3, 6 or 24 hours, or 7 days; it opens
   on 24 hours), with how fast it goes and when the week runs out in one line above it. A point on
   the line says when no account can serve, which a used-up 5-hour window can bring before the week
   runs out; pick it to see when one can again. Pick any point, or step with the arrow keys, to see
   the accounts, resets and source behind it. **Details** on a card adds each account's line, every
-  account full, resets in place and limit changes, and fades the line where no reading came; the
-  page remembers it. Fable's own week has a chip.
+  account full, resets in place, limit changes and the accounts' list, and fades the line where no
+  reading came; the page remembers it. Each card switches between the week and each model's own
+  week, such as Fable's.
 - **Refresh:** reads every account's quota now, and names any it could not read and why.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
   each with its time and model; a session whose every request failed still gets a row, `no
   successful request`.
 
-![Projects and sessions behind an account's week, tagged by device and by what ran them](docs/images/projects.png)
+![Projects and sessions behind Claude's Fable week, tagged by device and by what ran them, with what Fable had used before its first reading](docs/images/projects.png)
 
 ### For agents
 
@@ -500,6 +506,20 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   From 0.1.19 to 0.1.20, updating the band is enough; the proxy plugin's behaviour is unchanged.
   `quota-pool` and its skill update when you run their two install lines again.
+- **From 0.4.0:** the page is plainer, and Usage splits any window. Update quota-pilot from the
+  Plugin Store; nothing changes for the band.
+  - **New:** on Usage the 5-hour window, the week and each model's own week are cards; pick one to
+    split it by project and session. **Weekly Fable** splits Fable's own week; what Fable had used
+    by its first reading is one `Used before the first reading` row. The Ledger adds each
+    provider's accounts up for every window, and a run-out line opens the Forecast on its window.
+    The page keeps the provider, the window and the Usage period for your next visit.
+  - **Renamed:** the title `Usage ledger` is `Quota Pilot`; Usage's `This quota week`,
+    `Last 7 days` and `Last 30 days` are `Current window`, `7 days` and `30 days`; the Forecast's
+    `All models` is `Weekly`; the Ledger's search says `Search accounts`. In 繁體中文 the page uses
+    this README's words (額度, 帳號, 時段, 外掛, session, 用完).
+  - **Gone:** Usage's big total and its legend, which the window cards replace; the `5-hour window`
+    range, now the 5-hour card; the Usage table's Accounts column, now in a session's detail.
+  - **To undo:** install quota-pilot 0.3.0 by hand from its release (step 1).
 - **From 0.3.0:** update quota-pilot from the Plugin Store and the band with `claude plugin update
   quota-band@cliproxy-kit` together.
   - **Gone:** `switch to k•••` on a waiting turn; `/hold-cold`, `/keep-warm`, their `/config`
@@ -568,6 +588,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | An account has no 5-hour window | Its plan has none (a Codex plan, a Claude plan without the 5-hour limit), and the account is ranked by its week alone. See [band quota tiles](#in-claude-code) for the band's display and [quota readings](docs/architecture.md#reading-quota) for the page's no-limit notes. |
 | The band has no `Weekly Fable` tile | From 0.1.19 a proxied Claude account with no 5-hour limit shows Fable in the freed place for every model, regardless of which limit has less left. Plans with a 5-hour limit keep the existing two tiles and show the model's weekly limit only when tighter. Codex accounts and direct logins have no separate Fable tile; Claude Code reports no Fable limit for direct logins. |
 | A session on Fable stops when Fable's weekly limit runs out | Add `claude-fable: claude-opus-5-5` to `fallback_map`, and set `upstream.claude.model-level-cooling: true` in the proxy's config: without it CLIProxyAPI holds the whole account back, for every model, until the limit resets. |
+| Usage's `Weekly Fable` is mostly `Used before the first reading` | quota-pilot logs Fable's readings from 0.2.3 on. What Fable had used by an account's first reading cannot be split by project or session; it stays one row, and its days hatched, until that account's Fable week resets. Nothing to do. |
 | The ledger has no `Weekly Fable` meter | Press **Refresh** and check any read failures. A no-limit note naming Fable means the displayed accounts report no separate Fable quota, so Fable uses their week. Without that note, its limit may still be unread. See [quota readings](docs/architecture.md#reading-quota). |
 | The band says `Switched d••• → k••• · reason not recorded` | quota-pilot is older than the band and does not record why a session moved: update it from the panel's Plugin Store. |
 | A fallback rule says `no account serves it` | No enabled account has registered the target model: sign in an account whose plan serves it, or change the rule. `not checked` means the proxy has not listed the accounts' models yet, or an account lists none. |

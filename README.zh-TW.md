@@ -29,10 +29,10 @@
   <img src="docs/images/band.png" alt="Claude Code 輸入框上方的額度列：下一輪會冷啟動的提醒和費用，以及帳號、5 小時與每週用量、context、快取與所有帳號">
 </p>
 
-給透過 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 使用多個訂閱帳號跑 Claude Code 和 Codex 的人：一個 proxy 插件（**quota-pilot**），附帶管理面板裡的用量頁，以及 Claude Code 裡的額度列（**quota-band**）。
+給透過 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 使用多個訂閱帳號跑 Claude Code 和 Codex 的人：一個 proxy 外掛（**quota-pilot**），附帶管理面板裡的用量頁，以及 Claude Code 裡的額度列（**quota-band**）。
 
 - 🧭 **每個 session 分到對的帳號。** 新的 session 分到每週額度最快重置的帳號，快過期的額度先用掉；之後就留在那個帳號，prompt 快取也跟著保留。Codex 的 session 和 review 也一樣。
-- 📊 **額度用到哪裡去。** 管理面板裡的頁面，把每個帳號的 5 小時視窗、這一週、近 7 或 30 天，依專案和 session 拆開。
+- 📊 **額度用到哪裡去。** 管理面板裡的頁面，把一個時段依專案和 session 拆開：5 小時時段、這一週，或某個模型自己的一週（例如 Fable），看目前這一段或近 7、30 天。
 - 📈 **額度什麼時候用完。** 同一個頁面畫出每個供應商的每週額度剩餘、照你選的速度消耗得多快，以及照這個速度什麼時候用完、什麼時候恢復服務。
 - 🎛️ **在工作的地方看額度。** Claude Code 輸入框上方的額度列，終端機和桌面版都有，顯示帳號、用量、context 和 prompt 快取，一鍵就能切換。
 - 🧊 **不再意外冷啟動。** 下一輪要重寫 prompt 快取之前（快取過期，或 session 換了帳號或模型），額度列會說要重寫多少、以 API 價格計算要花多少，也能交接到從摘要開始的新 session。
@@ -41,12 +41,12 @@
 
 <table>
   <tr>
-    <td width="50%"><b>用量</b>：每個帳號這一週，依專案和日期</td>
-    <td width="50%"><b>帳本</b>：依分配順序列出每個帳號</td>
+    <td width="50%"><b>用量</b>：每個時段，依專案、session 和日期</td>
+    <td width="50%"><b>帳本</b>：依分配順序列出每個帳號，以及這一週什麼時候用完</td>
   </tr>
   <tr>
-    <td><img src="docs/images/zh-TW/usage.png" alt="用量頁"></td>
-    <td><img src="docs/images/zh-TW/ledger.png" alt="帳本"></td>
+    <td valign="top"><img src="docs/images/zh-TW/usage.png" alt="用量頁：Claude 的 5 小時、每週和每週 Fable 時段各是一張卡片，下面把這一週依專案、session 和日期拆開"></td>
+    <td valign="top"><img src="docs/images/zh-TW/ledger.png" alt="帳本：每個供應商的帳號在每個時段加總、這一週什麼時候用完，再列出每個帳號的用量和重置時間"></td>
   </tr>
   <tr>
     <td colspan="2"><b>預測</b>：每個供應商的額度剩餘、消耗得多快、什麼時候用完</td>
@@ -67,9 +67,9 @@
 > 先更新 CLIProxyAPI，再更新 quota-pilot。CLIProxyAPI 8.0.48 以前的版本不會載入 quota-pilot；8.0.49 到 8.0.65 會載入，但重試沒辦法留在同一個請求裡（[原因](docs/adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)）。
 
 > [!WARNING]
-> 想知道跑的是哪一版 CLIProxyAPI，問 Homebrew（`brew list --versions cliproxyapi`）或看面板。千萬不要為了查版本啟動 `cliproxyapi` 執行檔：它沒有版本參數，多開的那個行程會載入插件，並從正在執行的 proxy 的插件資料夾刪掉舊版插件程式庫。
+> 想知道跑的是哪一版 CLIProxyAPI，問 Homebrew（`brew list --versions cliproxyapi`）或看面板。千萬不要為了查版本啟動 `cliproxyapi` 執行檔：它沒有版本參數，多開的那個行程會載入外掛，並從正在執行的 proxy 的外掛資料夾刪掉舊版外掛程式庫。
 
-**1. 安裝 quota-pilot。** 在 CLIProxyAPI 的 `config.yaml` 開啟插件，並加入這個商店：
+**1. 安裝 quota-pilot。** 在 CLIProxyAPI 的 `config.yaml` 開啟外掛，並加入這個商店：
 
 ```yaml
 plugins:
@@ -83,7 +83,7 @@ plugins:
 <details>
 <summary>手動安裝，或從原始碼安裝</summary>
 
-- **手動：** 從 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 下載你的系統的 zip（Apple 晶片選 `darwin_arm64`，大多數伺服器選 `linux_amd64`），把裡面的程式庫放進 CLIProxyAPI 的插件資料夾（`plugins.dir`），設定 `plugins.configs.quota-pilot.enabled: true`，再重新啟動 CLIProxyAPI。
+- **手動：** 從 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 下載你的系統的 zip（Apple 晶片選 `darwin_arm64`，大多數伺服器選 `linux_amd64`），把裡面的程式庫放進 CLIProxyAPI 的外掛資料夾（`plugins.dir`），設定 `plugins.configs.quota-pilot.enabled: true`，再重新啟動 CLIProxyAPI。
 - **從原始碼：** 需要 [`plugin/go.mod`](plugin/go.mod) 指定的 Go 版本、Bun 和 C 編譯器。`scripts/install-plugin.sh` 會建置、測試並安裝；proxy 由 launchd（Homebrew）或 systemd 執行時，重新啟動前會先問（加上 `--yes` 就不問），最後確認 proxy 跑的就是這個版本。其他執行方式請指定位置和重啟方式：`CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" scripts/install-plugin.sh`。
 
 </details>
@@ -99,7 +99,7 @@ plugins:
 <details>
 <summary>也可以請 Claude 裝、用終端機，或從 clone 下來的資料夾執行</summary>
 
-- **請 Claude 裝：**「從 kuan0808/cliproxy-kit marketplace 安裝 quota-band 插件，然後重新載入插件。」
+- **請 Claude 裝：**「從 kuan0808/cliproxy-kit marketplace 安裝 quota-band 外掛，然後重新載入外掛。」
 - **終端機：** `claude plugin marketplace add kuan0808/cliproxy-kit && claude plugin install quota-band@cliproxy-kit`
 - **從 clone：** `claude --plugin-dir ./cliproxy-kit/mod`，或把這個資料夾寫進 `~/.claude/settings.json` 的 `env` 底下的 `CLAUDE_CODE_PLUGIN_DIRS`。
 
@@ -261,15 +261,15 @@ Claude 的訊息執行緒也遵守同樣規則。續接請求無法安全留在�
 
 ### 在管理面板裡
 
-打開**插件**底下的 **quota-pilot**。登入面板時勾選了「記住密碼」，頁面就直接沿用；否則每個分頁會詢問一次 management key。
+打開**插件**底下的 **quota-pilot**。登入面板時勾選了「記住密碼」，頁面就直接沿用；否則每個分頁會詢問一次 management key。三個檢視共用供應商篩選、搜尋和正在看的時段，下次打開時會停在你離開時的樣子。
 
-- **帳本：** 依新 session 分配順序列出每個帳號、各額度週期、限制它的原因，以及上次讀取額度失敗的原因；每個供應商底下也會寫出依過去 24 小時的速度，這一週的額度什麼時候用完。
-- **用量：** 每個帳號的 5 小時視窗、這一週，或近 7、30 天，依專案和 session 拆開，附上 token 和快取命中率。日期依你的時區劃分。
-- **預測：** 每個供應商近 7、14 或 38 天的每週額度剩餘合成一條線，接著照你選的速度（過去 1、3、6、24 小時或 7 天；預設 24 小時）用虛線往後推一週，上方一行寫出消耗得多快、這一週的額度什麼時候用完。線上的一個點標出什麼時候沒有帳號能服務，5 小時額度用完時，這可能比每週額度用完還早；點它就看得到什麼時候恢復服務。點任何一個位置，或用方向鍵逐一移動，就能看到那個時間點的帳號、重置和資料來源。打開卡片上的**詳細資訊**，會加上每個帳號的線、每個帳號都滿的位置、原地重置和上限變更，沒有讀數的地方線會變淡；頁面會記住這個設定。Fable 自己的週額度另有一個選項。
+- **帳本：** 依新 session 分配順序列出每個帳號、各時段、限制它的原因，以及上次讀取額度失敗的原因。上方是每個供應商的帳號在每個時段的加總，寫出依過去 24 小時的速度，這一週和每個模型自己的一週什麼時候用完；點那一行就會在預測裡打開那個時段。
+- **用量：** 5 小時時段、這一週和每個模型自己的一週各是一張卡片，加總方式和帳本相同。點一張卡片，就把它依專案和 session 拆開，看目前這一段或近 7、30 天，附上 token 和快取命中率。**每週 Fable** 算的是佔 Fable 自己每週額度的比例。指向或點一根長條就看得到它的數字。日期依你的時區劃分。
+- **預測：** 每個供應商近 7、14 或 38 天的每週額度剩餘合成一條線，接著照你選的速度（過去 1、3、6、24 小時或 7 天；預設 24 小時）用虛線往後推一週，上方一行寫出消耗得多快、這一週的額度什麼時候用完。線上的一個點標出什麼時候沒有帳號能服務，5 小時額度用完時，這可能比每週額度用完還早；點它就看得到什麼時候恢復服務。點任何一個位置，或用方向鍵逐一移動，就能看到那個時間點的帳號、重置和資料來源。打開卡片上的**細節**，會加上每個帳號的線、每個帳號都滿的位置、原地重置、上限變更和帳號清單，沒有讀數的地方線會變淡；頁面會記住這個設定。每張卡片都能在這一週和每個模型自己的一週之間切換，例如 Fable。
 - **重新整理：** 立刻讀取每個帳號的額度，讀不到的帳號會列出來並說明原因。
 - **失敗與切換：** session 的詳細資料列出它失敗的請求、重試和帳號切換，每一筆附上時間和模型；所有請求都失敗的 session 也有自己的一列，寫著「沒有成功的請求」。
 
-![某個帳號這一週背後的專案和 session，依裝置和執行方式加上標籤](docs/images/zh-TW/projects.png)
+![Claude 的 Fable 這一週背後的專案和 session，依裝置和執行方式加上標籤，以及 Fable 第一次讀數之前已經用掉的部分](docs/images/zh-TW/projects.png)
 
 ### 給 agent 用
 
@@ -316,7 +316,7 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 
 | 設定 | 預設 | 作用 |
 | --- | --- | --- |
-| `min_five_hour_left_percent` | `25` | 新的 session 不會分到 5 小時額度剩不到這個百分比的帳號，除非它 30 分鐘內就重置。方案沒有 5 小時視窗的帳號只看每週額度排序。 |
+| `min_five_hour_left_percent` | `25` | 新的 session 不會分到 5 小時額度剩不到這個百分比的帳號，除非它 30 分鐘內就重置。方案沒有 5 小時時段的帳號只看每週額度排序。 |
 | `fallback_map` | 無 | 模型在所有帳號都用完時改用什麼，寫成 `鍵: 目標`。鍵是供應商，或模型 id 的開頭（取最長相符者）。目標可以是能推知供應商的模型 id，或 `供應商:模型`；名稱無法辨識供應商時，需要用後者，例如 `claude:team-opus`。範例：`claude-fable: claude-opus-5-5`、`claude: codex:gpt-6.1-sol`。同一個供應商的目標會自動套用，等原模型恢復且 session 閒置滿一小時後自動換回，也可以在額度列按 `back` 立刻換回。其他供應商的目標會出現在額度列上，按一下就切換。沒有任何帳號提供的目標不會執行，額度列和頁面都會說明。 |
 | `idle_poll_minutes` | `10` | 多久讀一次閒置帳號的額度。 |
 | `context_lengths` | 內建表 | 各模型的 context 大小，用來判斷對話放不放得進另一個模型。 |
@@ -377,7 +377,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | CLIProxyAPI 的 `config.yaml` | 開啟 `plugins:`、加入商店，以及 quota-pilot 的設定 | 刪掉這些設定。 |
 | proxy 使用者的 `~/.cache/cliproxy-kit/` | 狀態、請求記錄，以及每個 session 的資料（權限 0600；client key 只存雜湊） | 刪掉這個資料夾。 |
 | 每台跑 Claude Code 的 `~/.claude/settings.json` | 步驟 3 的 `env` 設定，以及 `extraKnownMarketplaces` 底下的 `cliproxy-kit` | 從 `env` 拿掉 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_PROMPT_CACHE_TTL`、`ENABLE_TOOL_SEARCH` 和 `ENABLE_CLAUDEAI_MCP_SERVERS`，再從 `extraKnownMarketplaces` 拿掉 `cliproxy-kit`。`settings.json.bak-<時間>` 是某一次執行腳本前的檔案：放回去也會撤銷之後的所有變更。 |
-| Claude Code 的插件 | `cliproxy-kit` marketplace 和 `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`，再執行 `claude plugin marketplace remove cliproxy-kit` |
+| Claude Code 的外掛 | `cliproxy-kit` marketplace 和 `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`，再執行 `claude plugin marketplace remove cliproxy-kit` |
 | 額度列那台的 `~/.cache/cliproxy-kit/handoff/` | 交接寫的筆記 | 刪掉這個資料夾。 |
 | `~/.codex/config.toml`（選用） | 步驟 4 的 model provider，以及 quota-pilot 0.2.x 的 hook | 刪掉這些設定。 |
 | `~/.local/bin/quota-pool`（選用） | [給 agent 用的指令](#給-agent-用) | 刪掉這個檔案。 |
@@ -387,6 +387,11 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 ## 更新與移除
 
 - **更新：** 面板的插件商店會提供 quota-pilot 的新版本，商店一裝好，proxy 就改跑新版，不必重新啟動。手動用同一個檔名蓋掉舊的程式庫，要等 proxy 重新啟動才會跑新版，重新啟動會中斷所有正在經過它的請求。額度列用 `claude plugin update quota-band@cliproxy-kit` 更新，或在 `/plugin` 的 **Marketplaces** 開啟自動更新；執行中的 session 用 `/reload-plugins` 載入新版。從 0.1.19 升到 0.1.20 只要更新額度列，proxy 外掛的行為沒有變更。`quota-pool` 和它的 skill 只要再跑一次那兩行安裝指令就會更新。
+- **升到 0.4.0：** 頁面更簡潔，用量可以拆開任何一個時段。到插件商店更新 quota-pilot；額度列沒有變更。
+  - **新功能：** 用量把 5 小時時段、這一週和每個模型自己的一週各做成一張卡片；點一張就把它依專案和 session 拆開。**每週 Fable** 拆的是 Fable 自己的一週；Fable 第一次讀數之前已經用掉的部分是一列 `首次讀數前已用`。帳本把每個供應商的帳號在每個時段加總，點用完時間那一行就會在預測裡打開那個時段。頁面會記住供應商、時段和用量的期間，下次打開時沿用。
+  - **改名：** 標題 `用量帳本` 改成 `Quota Pilot`；用量的 `本週額度` 改成 `目前時段`；預測的 `所有模型` 改成 `每週`，`詳細資訊` 改成 `細節`；帳本的搜尋改成 `搜尋帳號`。頁面的中文用詞和這份 README 一致：外掛、額度、帳號、時段、session、用完。
+  - **移除：** 用量的大數字和圖例，由時段卡片取代；`5 小時視窗` 這個範圍，改成 5 小時卡片；用量表格的帳號欄，移到 session 的細節裡。
+  - **還原方式：** 從 release 手動安裝 quota-pilot 0.3.0（步驟 1）。
 - **升到 0.3.0：** 到插件商店更新 quota-pilot，同時用 `claude plugin update quota-band@cliproxy-kit` 更新額度列。
   - **移除：** 等待中的那一輪上的 `switch to k•••`；`/hold-cold`、`/keep-warm`、它們在 `/config` 的設定和 `QUOTA_BAND_UNATTENDED`；`cross_provider: auto`；以及 Codex hook。還寫著這些的設定照樣能載入，只是會被忽略。請從 `~/.codex/config.toml` 刪掉那兩個 Codex hook：它們現在會以代碼 22 結束。
   - **預設行為的改變：** 連線中斷、逾時或沒有回應時，立刻重試一次；帶狀態碼的失敗之後，session 立刻換帳號，不再等 proxy 的暫停結束。沒有狀態碼、一秒內就結束的失敗不再讓帳號暫停。沒有任何帳號提供的 fallback 目標不會執行，額度列和頁面都會說明。
@@ -394,11 +399,11 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   - **還原：** 從 0.2.5 的 release 手動安裝 quota-pilot（步驟 1）。這個額度列可以搭配它使用，只是少了上面移除的功能。
 - **升到 0.2.5：** 預測的圖更簡潔：一條合計的線，往後用虛線，用完的地方一個點加一行字，速度在上方寫成一行。每個帳號的線、每個帳號都滿的位置和各種標記，改放到每張卡片的**詳細資訊**開關後面。到插件商店更新 quota-pilot；額度列沒有變更。
 - **升到 0.2.4：** 頁面多了第三個檢視[預測](#在管理面板裡)：每個供應商的每週額度隨時間的剩餘、消耗得多快、什麼時候用完，帳本也會在每個供應商底下寫出用完的時間。到插件商店更新 quota-pilot；額度列沒有變更。
-- **升到 0.2.3：** 到插件商店更新 quota-pilot，再用 `claude plugin update quota-band@cliproxy-kit` 更新額度列。額度提前重置後，一分鐘後的讀數吻合就計入（在頁面按**重新整理**就會讀取），最晚五分鐘，proxy 也不會在舊的冷卻結束前一直拒絕那個帳號。安靜一段時間後開的新 session，不會再分到上次讀到已用完的帳號。讀取 proxy 失敗時在額度列按下的切換，會跟著下一次讀取送出，不會遺失。頁面上的插件錯誤會顯示發生時間，失敗的那項操作恢復後就消失。`scripts/install-plugin.sh` 重新啟動 proxy 前會先問（`--yes` 不問），腳本也不會再透過 `http_proxy` 把 key 送往本機 proxy。
+- **升到 0.2.3：** 到插件商店更新 quota-pilot，再用 `claude plugin update quota-band@cliproxy-kit` 更新額度列。額度提前重置後，一分鐘後的讀數吻合就計入（在頁面按**重新整理**就會讀取），最晚五分鐘，proxy 也不會在舊的冷卻結束前一直拒絕那個帳號。安靜一段時間後開的新 session，不會再分到上次讀到已用完的帳號。讀取 proxy 失敗時在額度列按下的切換，會跟著下一次讀取送出，不會遺失。頁面上的外掛錯誤會顯示發生時間，失敗的那項操作恢復後就消失。`scripts/install-plugin.sh` 重新啟動 proxy 前會先問（`--yes` 不問），腳本也不會再透過 `http_proxy` 把 key 送往本機 proxy。
 - **升到 0.2.2：** 經 proxy 的 Claude Code 2.1.328 session 會再顯示專案，不再是「未歸類」：到插件商店更新 quota-pilot。額度列沒有變更。
 - **升到 0.2.1：** agent 可以用 [`quota-pool`](#給-agent-用) 讀取所有帳號加起來的額度：先到插件商店更新 quota-pilot，再安裝指令和 skill。額度列和頁面都沒有變更。
 - **升到 0.2.0：** quota-pilot 需要 CLIProxyAPI 8.0.66 以上。先更新並重新啟動 proxy，再更新 quota-pilot：現在跑的 quota-pilot 在新版 proxy 上照常運作，重試也一樣；新版 quota-pilot 則不會在 CLIProxyAPI 8.0.48 以前的版本載入。
-- **從 0.1.16 升級：** 失敗的請求會先在 session 原本的帳號上重試，一直失敗的帳號會暫停使用，每次切換都會說明原因。額度列和 quota-pilot 請一起更新，額度列的文字兩邊都要新版：舊版額度列會把新版插件的每次切換都寫成 `was unavailable`，新版額度列則把舊版插件做的切換寫成 `reason not recorded`。
+- **從 0.1.16 升級：** 失敗的請求會先在 session 原本的帳號上重試，一直失敗的帳號會暫停使用，每次切換都會說明原因。額度列和 quota-pilot 請一起更新，額度列的文字兩邊都要新版：舊版額度列會把新版外掛的每次切換都寫成 `was unavailable`，新版額度列則把舊版外掛做的切換寫成 `reason not recorded`。
 - **從 0.1.6 升級：** 額度列改成全部走網路，用 Claude Code 本來就在用的 key，所以 `band_tokens` 不再讀取，可以從 `config.yaml` 刪掉。session、專案和記住的資料夾會自動移進 `usage/sessions.json`。
 - **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，其餘照上表還原。
 
@@ -416,10 +421,11 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 用量頁看不到 Codex 的 session | Codex 還沒經過 proxy（步驟 4）。 |
 | 打開**詳細資訊**時，預測的線在夜裡變淡、變成虛線 | 那段時間沒有讀數：15 分鐘沒有請求，輪詢就會暫停，線會沿用每個帳號上一次的讀數，直到下一次讀取。不用處理。 |
 | Codex 說 hook 以代碼 7 或 22 結束 | quota-pilot 0.3.0 沒有 Codex hook 了：從 `~/.codex/config.toml` 刪掉那兩個 hook。 |
-| 帳號沒有 5 小時視窗 | 它的方案本來就沒有（Codex 的方案、沒有 5 小時限制的 Claude 方案），排序時只看每週額度。額度列的顯示方式見[額度方塊](#在-claude-code-裡)，頁面標示沒有限制的規則見[額度讀取規則](docs/architecture.md#reading-quota)。 |
+| 帳號沒有 5 小時時段 | 它的方案本來就沒有（Codex 的方案、沒有 5 小時限制的 Claude 方案），排序時只看每週額度。額度列的顯示方式見[額度方塊](#在-claude-code-裡)，頁面標示沒有限制的規則見[額度讀取規則](docs/architecture.md#reading-quota)。 |
 | 額度列沒有 `Weekly Fable` 這一格 | 從 0.1.19 起，經過 proxy 的 Claude 帳號沒有 5 小時限制時，所有模型都會在空出的位置顯示 Fable，不受哪個額度剩得較少影響。有 5 小時限制的方案維持原本兩格，模型自己的每週額度只有剩得比整週少時才會顯示。Codex 帳號與直接登入 Claude 的 session 都沒有獨立的 Fable 格；Claude Code 不會回報直接登入帳號的 Fable 額度。 |
 | Fable 的每週額度用完時，用 Fable 的 session 就停住 | 在 `fallback_map` 加上 `claude-fable: claude-opus-5-5`，並在 proxy 的設定裡把 `upstream.claude.model-level-cooling` 設為 `true`：否則 CLIProxyAPI 會讓整個帳號的所有模型一起停用，直到那個額度重置。 |
-| 帳本裡沒有 `每週 Fable` 的量表 | 按 **Refresh**，確認是否有讀取失敗。供應商下方若列出 Fable 沒有獨立額度，表示畫面中的帳號回報沒有另設 Fable 額度，Fable 用的是整週額度。沒有這段說明時，也可能是還沒讀到額度。詳見[額度讀取規則](docs/architecture.md#reading-quota)。 |
+| 用量的 `每週 Fable` 大多是 `首次讀數前已用` | quota-pilot 從 0.2.3 起才記錄 Fable 的讀數。帳號第一次讀到 Fable 額度時已經用掉的部分，沒辦法依專案或 session 拆開；它會一直是一列，那幾天也一直畫斜線，直到那個帳號的 Fable 週額度重置。不用處理。 |
+| 帳本裡沒有 `每週 Fable` 的量表 | 按 **重新整理**，確認是否有讀取失敗。供應商下方若列出 Fable 沒有獨立額度，表示畫面中的帳號回報沒有另設 Fable 額度，Fable 用的是整週額度。沒有這段說明時，也可能是還沒讀到額度。詳見[額度讀取規則](docs/architecture.md#reading-quota)。 |
 | 額度列顯示 `Switched d••• → k••• · reason not recorded` | quota-pilot 比額度列舊，不會記錄 session 換帳號的原因：到面板的插件商店更新它。 |
 | fallback 規則寫著 `no account serves it` | 沒有任何啟用中的帳號登記了目標模型：登入方案有提供它的帳號，或改掉這條規則。`not checked` 表示 proxy 還沒列出帳號的模型，或有帳號一個模型也沒列。 |
 | 這台機器斷網後，session 被換離原本的帳號 | quota-pilot 0.2.x 會因沒有狀態碼的失敗讓帳號暫停；0.3.0 不再計入一秒內就結束的這種失敗。請更新 quota-pilot。 |
@@ -451,7 +457,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 ## 開發
 
 ```sh
-cd plugin && go test ./...                                   # 插件
+cd plugin && go test ./...                                   # 外掛
 cd ui && bun install && bun run verify                       # 頁面：測試、lint、型別、建置
 cd mod && claude plugin test . && claude plugin validate .   # 額度列
 python3 scripts/test_quota_pool.py                           # 獨立 CLI，從專案根目錄執行

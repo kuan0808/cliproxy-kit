@@ -644,45 +644,77 @@ key the panel saved when "remember password" was ticked, else one typed into the
 the tab; a refused key is not retried, since five wrong keys ban the address for 30 minutes. It
 follows the panel's theme, language and width.
 
-Its Forecast view draws `timeline` each minute, a card per provider and a chip per view: the pooled
-line, then the chosen pace's forecast dashed, on an axis of every account full, half of it and
-nothing, with a point where no account can serve (`empty_at`) and one line of words, called the
-week running out when `empty_at` is `week_empty_at`. The words go to the place nearest the point
-that crosses neither line nor any point, right of now by preference. A place across now (now's
-line breaks around the words) wins when it is more than 40 px nearer the point than the nearest
-clear place right of now; one over the past only when nothing else is clear. One line beside the
-headline gives the pace's burn
-and when the week runs out (`week_empty_at`) or that it lasts. Picking the point where no account
-can serve, or where the week runs out, tells when one can again (`back_at`, `week_back_at`). A
-**Details** switch on each card, off at first and kept in the browser like the page's other choices,
-adds each account's thin line, every account full, resets in place and limit changes, and draws the
-pooled line faded and dashed where some account was not read and dotted where it is estimated, with
-a legend of only what is drawn; those fainter lines break around the words. A search keeps only the
-accounts it matches, in the list and, with Details on, as stronger lines. The chart is one keyboard
-stop (a slider): the arrow keys step a reading, Page Up and Page Down a day, Home and End the ends;
-a point picked stays on its time as the chart refreshes. The pace opens on 24 hours and the range
-on 7 days, for each opening of the page. The Ledger reads the same
-document for a line under each provider, when its week runs out at the 24-hour pace
-(`week_empty_at`) or that it lasts the week, which opens the Forecast view.
+The page is titled Quota Pilot. One line under the title says how many sessions are in use, how
+many accounts need attention or rest, and how old the snapshot is; beside it, **Refresh**. Below
+are the three views as tabs (Ledger, Usage, Forecast), the provider filter and the search. The
+quota window looked at (Weekly, a model's week such as Weekly Fable, and on Usage the 5-hour one)
+is one choice for the whole page, and a run-out line on the Ledger opens the Forecast on its own.
+The view, the provider, the window, the Usage period and each Forecast card's Details are kept in
+the browser (`quota-pilot.uiState`), so the page opens as it was left.
+
+The Ledger has a card per provider. Its first row adds the accounts up for each window they report
+(5-hour, Weekly, a model's week): what they used, out of 100% for each account that has the window,
+with a segment per account; an account not read yet is named, not taken as 0%. Under the Weekly
+and each model's week stands when that window runs out at the 24-hour pace (`week_empty_at` of
+[quota left over time](#quota-left-over-time)) or that it lasts the week, which opens the Forecast
+on that window. A row per account follows, each reset in one form: how long until it under a day,
+its date beyond, the other form on hover. A provider with one account has no total row; its
+run-out line is in that account's row. The fallback rules close the page.
+
+The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
+(dashed once the proxy no longer holds it) and, with every provider shown, all providers. The
+scope's windows stand as cards, added up as the Ledger adds them; the one picked is the window the
+chart and the table split by project and session, over its current run or the last 7 or 30 days
+(the 5-hour window over its current run only). Weekly Fable asks the report for
+`kind=7d_fable` ([where quota went](#where-quota-went)), so each share is of Fable's own week, and
+what it had used by its first reading is one row, never spread over projects. Among all providers
+the cards are each provider's week, side by side, and only tell: the split is of the week. A bar's
+figures show while it is pointed at or has the keyboard's focus, and stay in the page while it is
+picked; picking it again, or Escape, lets it go. The cards read the accounts the proxy holds now:
+one it no longer holds still counts in the chart and the table, and a note under the chart names
+it. What the tokens were, and how the numbers are made, are folded below.
+
+Its Forecast view draws `timeline` each minute, a card per provider with a switch of its windows
+(Weekly, then each model's week): the pooled line, then the chosen pace's forecast dashed, on an
+axis of every account full, half of it and nothing, with a point where no account can serve
+(`empty_at`) and one line of words, called the week running out when `empty_at` is `week_empty_at`.
+The words go to the place nearest the point that crosses neither line nor any point, right of now by
+preference. A place across now (now's line breaks around the words) wins when it is more than 40 px
+nearer the point than the nearest clear place right of now; one over the past only when nothing else
+is clear. One line beside the headline gives the pace's burn and when the week runs out
+(`week_empty_at`) or that it lasts. Picking the point where no account can serve, or where the week
+runs out, tells when one can again (`back_at`, `week_back_at`). A **Details** switch on each card,
+off at first and kept in the browser like the page's other choices, adds each account's thin line,
+every account full, resets in place and limit changes, and draws the pooled line faded and dashed
+where some account was not read and dotted where it is estimated, with a legend of only what is
+drawn; those fainter lines break around the words. A search keeps only the accounts it matches, in
+the list and, with Details on, as stronger lines. The chart is one keyboard stop (a slider): the
+arrow keys step a reading, Page Up and Page Down a day, Home and End the ends; a point picked stays
+on its time as the chart refreshes. A point's figures show in a card while it is pointed at or has
+the keyboard's focus, floating over what follows so nothing moves, and stay in the page while it is
+picked; Escape, or picking it again, lets it go. The accounts and how often each reset in place or
+changed its limit are listed with Details on, or to answer a search. The pace opens on 24 hours and
+the range on 7 days, for each opening of the page.
 
 ### Stand-in screenshots
 
-The README's Forecast and ledger pictures come from fictional stand-in data, never a real log. To
-shoot them again, from the repository's root:
+The README's pictures of the page come from fictional stand-in data, never a real log. The same
+data checks the page by hand without a proxy. To shoot them again, from the repository's root:
 
 1. `bun run build` in `ui/`, which writes `plugin/page/index.html`.
-2. `STANDIN_OUT=$(mktemp -d) go test -run TestStandIn .` in `plugin/` (skipped without
-   `STANDIN_OUT`): the plugin's own code reads an invented log, every time in it set from now, and
-   writes the timeline at each range and a snapshot there. Grep that folder for any identity that is
-   not `@example.com` before going on.
-3. `STANDIN_OUT=<that folder> bun scripts/dev/serve-standin.ts` serves the page and that data.
-4. Open it in a browser at 1100x1096 CSS px, device scale 2 and a dark colour scheme, with
-   `localStorage` `quota-pilot.uiState` set to `{"view":"forecast","tab":"claude"}` and
-   `cli-proxy-language` to `{"state":{"language":"en"}}` (or `zh-TW`), and any key in
-   `sessionStorage` `quota-pilot.managementKey`; reload, and shoot the viewport into
-   `docs/images/forecast.png` (or `docs/images/zh-TW/forecast.png`).
-5. For the ledger, `{"view":"ledger","tab":"all"}` at 1100x1177, into `docs/images/ledger.png` (or
-   `docs/images/zh-TW/ledger.png`).
+2. `LAB_OUT=$(mktemp -d) go test -run TestStandInLab .` in `plugin/` (skipped without `LAB_OUT`):
+   the plugin's own code reads an invented log, every time in it set from now, and writes the
+   snapshot, the timelines and every usage report and session detail the page can ask for. Grep
+   that folder for any identity that is not `@example.com` before going on.
+3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and that data.
+4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
+   `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
+   `all`, `forecast` with `claude`), `cli-proxy-language` to `{"state":{"language":"en"}}` (or
+   `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}` with the browser's colour scheme
+   dark too, and any key in `sessionStorage` `quota-pilot.managementKey`; reload, fit the viewport's
+   height to the page's content, and shoot it into `docs/images/usage.png`, `ledger.png` or
+   `forecast.png` (or `docs/images/zh-TW/`). For `projects.png`, open Usage on Claude, pick the
+   Weekly Fable card and shoot only the Projects and sessions card below it.
 
 ## quota-band
 
