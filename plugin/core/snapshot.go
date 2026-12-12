@@ -161,7 +161,6 @@ type Snapshot struct {
 
 // SnapshotConfig exposes the settings the band and panel display.
 type SnapshotConfig struct {
-	CrossProvider          string            `json:"cross_provider"`
 	FallbackMap            map[string]string `json:"fallback_map"`
 	MinFiveHourLeftPercent float64           `json:"min_five_hour_left_percent"`
 	IdlePollMinutes        int               `json:"idle_poll_minutes"`
@@ -364,7 +363,6 @@ func (s *State) buildLocked() Snapshot {
 		Sequence:      s.sequence,
 		GeneratedAt:   now.UTC(),
 		Config: SnapshotConfig{
-			CrossProvider:          s.cfg.CrossProvider,
 			FallbackMap:            s.cfg.FallbackMap,
 			MinFiveHourLeftPercent: s.cfg.MinFiveHourLeftPercent,
 			IdlePollMinutes:        s.cfg.IdlePollMinutes,

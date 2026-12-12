@@ -266,7 +266,7 @@ func TestRestLivesInMemoryAndIsNoQuotaLimit(t *testing.T) {
 	if h := s.Health("claude", "claude-opus-5-5"); h == "exhausted" {
 		t.Fatal("every account resting reads exhausted")
 	}
-	s.SetConfig(Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude": "codex:gpt-6-sol"}})
+	s.SetConfig(Config{FallbackMap: map[string]string{"claude-opus": "claude-sonnet-5-5"}})
 	if d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 3000, Available: []string{"claude", "codex"}, Turn: true}); d.Handled {
 		t.Fatalf("routed for rest: %+v", d)
 	}

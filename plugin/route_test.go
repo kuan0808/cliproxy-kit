@@ -48,6 +48,31 @@ func fableRoute(t *testing.T, body string) pluginapi.ModelRouteResponse {
 	return env.Result
 }
 
+// A settings file written before 0.3.0 may still name cross_provider: it loads, the rest of it
+// applies, and a fallback to another provider still runs only from the band's offer.
+func TestASettingsFileNamingCrossProviderStillLoads(t *testing.T) {
+	saved := state
+	defer func() { state = saved }()
+	state = fallbackState()
+	raw, err := json.Marshal(map[string]any{"config_yaml": []byte("cross_provider: auto\nfallback_map:\n  claude-fable: codex:gpt-6-sol\nidle_poll_minutes: 7\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := configure(raw); err != nil {
+		t.Fatalf("configure: %v", err)
+	}
+	if cfg := state.Config(); cfg.FallbackMap["claude-fable"] != "codex:gpt-6-sol" || cfg.IdlePollMinutes != 7 {
+		t.Fatalf("config %+v", cfg)
+	}
+	state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "x", Provider: "codex"}})
+	if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); d.Handled {
+		t.Fatalf("crossed to another provider by itself: %+v", d)
+	}
+	if v := state.Build().Sessions["s1"]; v == nil || v.Fallback == nil || *v.Fallback != (core.FallbackOffer{Provider: "codex", Model: "gpt-6-sol"}) {
+		t.Fatalf("offer %+v", v)
+	}
+}
+
 func TestThreadContinuationsCreateFallbackRoutes(t *testing.T) {
 	saved := state
 	defer func() { state = saved }()
@@ -289,64 +314,50 @@ func TestFailedQuotaReadsKeepServingTheRoute(t *testing.T) {
 func TestInventoryRecheckCanRequestABoundedQuotaRefresh(t *testing.T) {
 	savedState, savedHost, savedPoll := state, callHost, pollTurn
 	defer func() { state, callHost, pollTurn = savedState, savedHost, savedPoll }()
-	for _, provider := range []string{"claude", "codex"} {
-		t.Run(provider, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				model := "claude-opus-5-5"
-				if provider == "codex" {
-					model = "gpt-6-sol"
-				}
-				state = fallbackState()
-				state.SetConfig(core.Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude-fable": provider + ":" + model}})
-				state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "x", Provider: "codex"}})
-				if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled || d.TargetModel != model {
-					t.Fatalf("initial route = %+v", d)
-				}
-				time.Sleep(61 * time.Minute)
-				for _, id := range []string{"a", "b"} {
-					now := time.Now()
-					state.MergePoll(id, "claude", []core.Window{
-						{Kind: "7d", Remaining: 0.5, ObservedAt: now},
-						{Kind: "7d_fable", Remaining: 0, ObservedAt: now},
-						{Kind: "7d_opus", Remaining: 0, ObservedAt: now},
-					}, true)
-				}
-				state.MergePoll("x", "codex", []core.Window{{Kind: "7d", Remaining: 0, ObservedAt: time.Now()}}, false)
-				files := []pluginapi.HostAuthFileEntry{
-					{ID: "a", AuthIndex: "1", Provider: "claude"}, {ID: "b", AuthIndex: "2", Provider: "claude"},
-					{ID: "x", AuthIndex: "3", Provider: "codex"}, {ID: "c", AuthIndex: "4", Provider: "claude"},
-				}
-				if provider == "codex" {
-					files = append(files, pluginapi.HostAuthFileEntry{ID: "y", AuthIndex: "5", Provider: "codex"})
-				}
-				var calls []string
-				callHost = func(method string, _ any) (json.RawMessage, error) {
-					calls = append(calls, method)
-					return json.Marshal(map[string]any{"files": files})
-				}
-				pollTurn = make(chan struct{}, 1)
-				pollTurn <- struct{}{}
-				defer func() { <-pollTurn }()
-				started := time.Now()
-				d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`)
-				if !d.Handled || d.Target != provider || d.TargetModel != model || time.Since(started) != 2*time.Second {
-					t.Fatalf("route after inventory added an unread account = %+v, elapsed %s", d, time.Since(started))
-				}
-				synctest.Wait()
-				if len(calls) != 1 || calls[0] != pluginabi.MethodHostAuthList {
-					t.Fatalf("host calls = %v, want one inventory recheck", calls)
-				}
-				if r := state.Build().Sessions["s1"].Route; r == nil || r.Model != model || !r.At.Equal(time.Now()) {
-					t.Fatalf("unconfirmed route did not stay active: %+v", r)
-				}
-				if d := state.Intercept(core.InterceptInput{Session: "s1", RequestedModel: "claude-fable-5-2", Model: d.TargetModel}); d.Terminate {
-					t.Fatalf("whole-history request was stopped: %+v", d)
-				}
-				started = time.Now()
-				if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled || time.Since(started) != 0 || len(calls) != 1 {
-					t.Fatalf("ordinary routed request repeated a read: %+v, calls %v", d, calls)
-				}
-			})
-		})
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const model = "claude-opus-5-5"
+		state = fallbackState()
+		if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled || d.TargetModel != model {
+			t.Fatalf("initial route = %+v", d)
+		}
+		time.Sleep(61 * time.Minute)
+		for _, id := range []string{"a", "b"} {
+			now := time.Now()
+			state.MergePoll(id, "claude", []core.Window{
+				{Kind: "7d", Remaining: 0.5, ObservedAt: now},
+				{Kind: "7d_fable", Remaining: 0, ObservedAt: now},
+				{Kind: "7d_opus", Remaining: 0, ObservedAt: now},
+			}, true)
+		}
+		files := []pluginapi.HostAuthFileEntry{
+			{ID: "a", AuthIndex: "1", Provider: "claude"}, {ID: "b", AuthIndex: "2", Provider: "claude"}, {ID: "c", AuthIndex: "4", Provider: "claude"},
+		}
+		var calls []string
+		callHost = func(method string, _ any) (json.RawMessage, error) {
+			calls = append(calls, method)
+			return json.Marshal(map[string]any{"files": files})
+		}
+		pollTurn = make(chan struct{}, 1)
+		pollTurn <- struct{}{}
+		defer func() { <-pollTurn }()
+		started := time.Now()
+		d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`)
+		if !d.Handled || d.Target != "claude" || d.TargetModel != model || time.Since(started) != 2*time.Second {
+			t.Fatalf("route after inventory added an unread account = %+v, elapsed %s", d, time.Since(started))
+		}
+		synctest.Wait()
+		if len(calls) != 1 || calls[0] != pluginabi.MethodHostAuthList {
+			t.Fatalf("host calls = %v, want one inventory recheck", calls)
+		}
+		if r := state.Build().Sessions["s1"].Route; r == nil || r.Model != model || !r.At.Equal(time.Now()) {
+			t.Fatalf("unconfirmed route did not stay active: %+v", r)
+		}
+		if d := state.Intercept(core.InterceptInput{Session: "s1", RequestedModel: "claude-fable-5-2", Model: d.TargetModel}); d.Terminate {
+			t.Fatalf("whole-history request was stopped: %+v", d)
+		}
+		started = time.Now()
+		if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled || time.Since(started) != 0 || len(calls) != 1 {
+			t.Fatalf("ordinary routed request repeated a read: %+v, calls %v", d, calls)
+		}
+	})
 }

@@ -193,14 +193,14 @@ func fallbackTarget(value string) (provider, model string) {
 // fallbackLocked follows the fallback map from a model that is used up on every account to the
 // first model that can serve: what the map names for it, and for that in turn when it is used up
 // too. It gives the route to take, or why there is none; neither when an automatic step would cross
-// to another provider without cross_provider auto.
+// to another provider, which only the user's press on the band's offer does.
 func (s *State) fallbackLocked(from, requested string, available map[string]bool, now time.Time, automatic bool) (Route, string) {
 	seen := map[string]bool{from + ":" + modelKey(requested): true}
 	for source, model := from, requested; ; {
 		provider, target := s.fallbackOf(source, model)
 		crossing := provider != from
 		switch {
-		case automatic && crossing && s.cfg.CrossProvider != "auto":
+		case automatic && crossing:
 			return Route{}, ""
 		case target == "" || provider == "" || seen[provider+":"+modelKey(target)]:
 			if model == requested {

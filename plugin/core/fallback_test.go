@@ -30,117 +30,113 @@ func fableLeft(s *State, c *clock, id string, left float64) {
 func routeOf(s *State) *Route { return s.Build().Sessions["s1"].Route }
 
 func TestSnapshotResolvesManualFallbackOffersWithZeroResets(t *testing.T) {
-	for _, mode := range []string{"off", "auto"} {
-		for _, tc := range []struct{ source, sourceKind, target, kind string }{
-			{fable, "7d_fable", "claude-opus-5-5", "5h"},
-			{fable, "7d_fable", "claude-opus-5-5", "7d"},
-			{fable, "7d_fable", "claude-opus-5-5", "7d_opus"},
-			{fable, "7d_fable", "claude-sonnet-5-5", "7d_sonnet"},
-			{"claude-opus-5-5", "7d_opus", fable, "7d_fable"},
-		} {
-			t.Run(mode+"/"+tc.kind, func(t *testing.T) {
-				s, c := newTestState()
-				s.UpdateInventory(inventory)
-				s.SetConfig(Config{CrossProvider: mode, FallbackMap: map[string]string{
-					tc.source: tc.target, tc.target: "codex:gpt-6-sol",
-				}})
-				for _, id := range []string{"claude-a", "claude-b"} {
-					s.MergePoll(id, "claude", []Window{{Kind: "7d", Remaining: 0.5, ObservedAt: c.t}}, false)
-				}
-				s.MergePoll("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0.5, ObservedAt: c.t}}, false)
-				in := RouteInput{Session: "s1", RequestedModel: tc.source, Available: []string{"claude", "codex"}, Turn: true}
-				if d := s.Route(in); d.Handled {
-					t.Fatalf("a healthy source was routed: %+v", d)
-				}
-				for _, id := range []string{"claude-a", "claude-b"} {
-					s.MergeWindows(id, "claude", []Window{{Kind: tc.sourceKind, Remaining: 0, ObservedAt: c.t}})
-				}
-				if v := s.Build().Sessions["s1"]; v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "claude", Model: tc.target}) {
-					t.Fatalf("skipped a target that can still serve: %+v", v.Fallback)
-				}
-				for _, id := range []string{"claude-a", "claude-b"} {
-					s.MergeWindows(id, "claude", []Window{{Kind: tc.kind, Remaining: 0, ObservedAt: c.t}})
-				}
-				raw, err := json.Marshal(s.BuildForBand("s1", tc.source, ""))
-				if err != nil {
-					t.Fatal(err)
-				}
-				var wire struct {
-					Sessions map[string]struct {
-						Fallback *FallbackOffer `json:"fallback"`
-						Route    *Route         `json:"route"`
-					} `json:"sessions"`
-					Providers map[string]struct {
-						Credentials []struct {
-							Windows []struct {
-								Kind    string `json:"kind"`
-								ResetAt string `json:"reset_at"`
-							} `json:"windows"`
-						} `json:"credentials"`
-					} `json:"providers"`
-				}
-				if err := json.Unmarshal(raw, &wire); err != nil {
-					t.Fatal(err)
-				}
-				v := wire.Sessions["s1"]
-				if v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "codex", Model: "gpt-6-sol"}) || v.Route != nil {
-					t.Fatalf("manual offer with %s: %s", mode, raw)
-				}
-				zeroes := 0
-				for _, cred := range wire.Providers["claude"].Credentials {
-					for _, w := range cred.Windows {
-						if w.Kind == tc.kind && w.ResetAt == "0001-01-01T00:00:00Z" {
-							zeroes++
-						}
+	for _, tc := range []struct{ source, sourceKind, target, kind string }{
+		{fable, "7d_fable", "claude-opus-5-5", "5h"},
+		{fable, "7d_fable", "claude-opus-5-5", "7d"},
+		{fable, "7d_fable", "claude-opus-5-5", "7d_opus"},
+		{fable, "7d_fable", "claude-sonnet-5-5", "7d_sonnet"},
+		{"claude-opus-5-5", "7d_opus", fable, "7d_fable"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			s, c := newTestState()
+			s.UpdateInventory(inventory)
+			s.SetConfig(Config{FallbackMap: map[string]string{
+				tc.source: tc.target, tc.target: "codex:gpt-6-sol",
+			}})
+			for _, id := range []string{"claude-a", "claude-b"} {
+				s.MergePoll(id, "claude", []Window{{Kind: "7d", Remaining: 0.5, ObservedAt: c.t}}, false)
+			}
+			s.MergePoll("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0.5, ObservedAt: c.t}}, false)
+			in := RouteInput{Session: "s1", RequestedModel: tc.source, Available: []string{"claude", "codex"}, Turn: true}
+			if d := s.Route(in); d.Handled {
+				t.Fatalf("a healthy source was routed: %+v", d)
+			}
+			for _, id := range []string{"claude-a", "claude-b"} {
+				s.MergeWindows(id, "claude", []Window{{Kind: tc.sourceKind, Remaining: 0, ObservedAt: c.t}})
+			}
+			if v := s.Build().Sessions["s1"]; v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "claude", Model: tc.target}) {
+				t.Fatalf("skipped a target that can still serve: %+v", v.Fallback)
+			}
+			for _, id := range []string{"claude-a", "claude-b"} {
+				s.MergeWindows(id, "claude", []Window{{Kind: tc.kind, Remaining: 0, ObservedAt: c.t}})
+			}
+			raw, err := json.Marshal(s.BuildForBand("s1", tc.source, ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire struct {
+				Sessions map[string]struct {
+					Fallback *FallbackOffer `json:"fallback"`
+					Route    *Route         `json:"route"`
+				} `json:"sessions"`
+				Providers map[string]struct {
+					Credentials []struct {
+						Windows []struct {
+							Kind    string `json:"kind"`
+							ResetAt string `json:"reset_at"`
+						} `json:"windows"`
+					} `json:"credentials"`
+				} `json:"providers"`
+			}
+			if err := json.Unmarshal(raw, &wire); err != nil {
+				t.Fatal(err)
+			}
+			v := wire.Sessions["s1"]
+			if v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "codex", Model: "gpt-6-sol"}) || v.Route != nil {
+				t.Fatalf("manual offer: %s", raw)
+			}
+			zeroes := 0
+			for _, cred := range wire.Providers["claude"].Credentials {
+				for _, w := range cred.Windows {
+					if w.Kind == tc.kind && w.ResetAt == "0001-01-01T00:00:00Z" {
+						zeroes++
 					}
 				}
-				if zeroes != 2 {
-					t.Fatalf("serialized snapshot lost unset %s resets: %s", tc.kind, raw)
-				}
-				if d := s.Route(in); d.Handled != (mode == "auto") || d.Handled && (d.Provider != "codex" || d.Model != "gpt-6-sol") {
-					t.Fatalf("manual offer changed automatic policy: %+v", d)
-				}
-			})
-		}
+			}
+			if zeroes != 2 {
+				t.Fatalf("serialized snapshot lost unset %s resets: %s", tc.kind, raw)
+			}
+			if d := s.Route(in); d.Handled {
+				t.Fatalf("a fallback to another provider ran by itself: %+v", d)
+			}
+		})
 	}
 }
 
 func TestSnapshotOmitsUnavailableManualFallbacks(t *testing.T) {
-	for _, mode := range []string{"off", "auto"} {
-		for _, reason := range []string{"healthy", "one account available", "unknown", "all targets exhausted", "no account", "no map", "cycle"} {
-			t.Run(mode+"/"+reason, func(t *testing.T) {
-				cfg := Config{CrossProvider: mode, FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5", "claude": "codex:gpt-6-sol"}}
-				s, c, in := fableSetup(t, cfg)
-				s.Route(in)
-				if reason != "healthy" && reason != "unknown" {
-					fableLeft(s, c, "claude-a", 0)
-					if reason != "one account available" {
-						fableLeft(s, c, "claude-b", 0)
-					}
+	for _, reason := range []string{"healthy", "one account available", "unknown", "all targets exhausted", "no account", "no map", "cycle"} {
+		t.Run(reason, func(t *testing.T) {
+			cfg := Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5", "claude": "codex:gpt-6-sol"}}
+			s, c, in := fableSetup(t, cfg)
+			s.Route(in)
+			if reason != "healthy" && reason != "unknown" {
+				fableLeft(s, c, "claude-a", 0)
+				if reason != "one account available" {
+					fableLeft(s, c, "claude-b", 0)
 				}
-				switch reason {
-				case "unknown":
-					c.add(26 * time.Minute)
-				case "all targets exhausted", "no account", "cycle":
-					for _, id := range []string{"claude-a", "claude-b"} {
-						weeklyOnly(s, c, id, 0, 3*24*time.Hour)
-					}
-					if reason == "all targets exhausted" {
-						s.MergeWindows("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0, ObservedAt: c.t}})
-					} else if reason == "no account" {
-						s.UpdateInventory([]CredInfo{{ID: "claude-a", Provider: "claude"}, {ID: "claude-b", Provider: "claude"}})
-					} else {
-						cfg.FallbackMap["claude"] = fable
-						s.SetConfig(cfg)
-					}
-				case "no map":
-					s.SetConfig(Config{CrossProvider: mode})
+			}
+			switch reason {
+			case "unknown":
+				c.add(26 * time.Minute)
+			case "all targets exhausted", "no account", "cycle":
+				for _, id := range []string{"claude-a", "claude-b"} {
+					weeklyOnly(s, c, id, 0, 3*24*time.Hour)
 				}
-				if v := s.Build().Sessions["s1"]; v.Fallback != nil {
-					t.Fatalf("%s offered a fallback: %+v", reason, v.Fallback)
+				if reason == "all targets exhausted" {
+					s.MergeWindows("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0, ObservedAt: c.t}})
+				} else if reason == "no account" {
+					s.UpdateInventory([]CredInfo{{ID: "claude-a", Provider: "claude"}, {ID: "claude-b", Provider: "claude"}})
+				} else {
+					cfg.FallbackMap["claude"] = fable
+					s.SetConfig(cfg)
 				}
-			})
-		}
+			case "no map":
+				s.SetConfig(Config{})
+			}
+			if v := s.Build().Sessions["s1"]; v.Fallback != nil {
+				t.Fatalf("%s offered a fallback: %+v", reason, v.Fallback)
+			}
+		})
 	}
 }
 
@@ -168,10 +164,17 @@ func TestManualOfferLeavesContextFitToTheRoute(t *testing.T) {
 func TestExplicitProviderAliasesPassTheRouteIntercept(t *testing.T) {
 	for _, provider := range []string{"claude", "codex"} {
 		t.Run(provider, func(t *testing.T) {
-			s, c, in := fableSetup(t, Config{CrossProvider: "auto",
+			s, c, in := fableSetup(t, Config{
 				FallbackMap: map[string]string{"claude-fable": provider + ":team-opus"}, ContextLengths: map[string]int{"team-opus": 1000000}})
 			fableLeft(s, c, "claude-a", 0)
 			fableLeft(s, c, "claude-b", 0)
+			if provider == "codex" { // another provider's fallback runs from the band's offer
+				s.Route(in)
+				s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t})
+				if a := s.Apply(Command{CommandID: "offer", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: provider, Model: "team-opus"}); a.Status != "applied" {
+					t.Fatalf("route command = %+v", a)
+				}
+			}
 			if d := s.Route(in); !d.Handled || d.Provider != provider || d.Model != "team-opus" {
 				t.Fatalf("alias route = %+v", d)
 			}
@@ -228,44 +231,53 @@ func TestAModelUsedUpOnEveryAccountRunsItsFallback(t *testing.T) {
 	}
 }
 
-// The map is followed again when what it names is used up too; a step to another provider happens
-// by itself only under cross_provider auto.
+// The map is followed again when what it names is used up too, within the provider; a step to
+// another provider never happens by itself: it is offered, one press away.
 func TestTheFallbackMapIsFollowedUntilAModelCanServe(t *testing.T) {
-	chain := map[string]string{"claude-fable": "claude-opus-5-5", "claude": "codex:gpt-6-sol"}
-	weeksGone := func(s *State, c *clock) {
+	chain := map[string]string{"claude-fable": "claude-opus-5-5", "claude-opus": "claude-sonnet-5-5", "claude": "codex:gpt-6-sol"}
+	opusGone := func(s *State, c *clock) {
 		for _, id := range []string{"claude-a", "claude-b"} {
-			weeklyOnly(s, c, id, 0, 3*24*time.Hour)
+			s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ResetAt: c.t.Add(3 * 24 * time.Hour), ObservedAt: c.t}})
 		}
 	}
 	s, c, in := fableSetup(t, Config{FallbackMap: chain})
-	weeksGone(s, c)
-	if d := s.Route(in); d.Handled || s.Build().Sessions["s1"].RouteNote != "" {
-		t.Fatalf("cross_provider off crossed providers, or noted it: %+v %q", d, s.Build().Sessions["s1"].RouteNote)
+	fableLeft(s, c, "claude-a", 0)
+	fableLeft(s, c, "claude-b", 0)
+	opusGone(s, c)
+	if d := s.Route(in); !d.Handled || d.Provider != "claude" || d.Model != "claude-sonnet-5-5" {
+		t.Fatalf("route = %+v, want Sonnet past the used-up Opus", d)
 	}
-	s, c, in = fableSetup(t, Config{CrossProvider: "auto", FallbackMap: chain})
-	weeksGone(s, c)
-	if d := s.Route(in); !d.Handled || d.Provider != "codex" || d.Model != "gpt-6-sol" {
-		t.Fatalf("route = %+v, want codex past the used-up Opus", d)
-	}
-	if r := routeOf(s); r == nil || r.From != "" {
-		t.Fatalf("a route to another provider stands in for every model: %+v", r)
+	if r := routeOf(s); r == nil || r.From != fable {
+		t.Fatalf("the route stands in for Fable alone: %+v", r)
 	}
 	// A route whose own target runs out is decided again.
-	s, c, in = fableSetup(t, Config{CrossProvider: "auto", FallbackMap: chain})
+	s, c, in = fableSetup(t, Config{FallbackMap: chain})
 	fableLeft(s, c, "claude-a", 0)
 	fableLeft(s, c, "claude-b", 0)
 	if d := s.Route(in); d.Model != "claude-opus-5-5" {
 		t.Fatalf("first route = %+v", d)
 	}
-	weeksGone(s, c)
-	if d := s.Route(in); !d.Handled || d.Model != "gpt-6-sol" {
+	opusGone(s, c)
+	if d := s.Route(in); !d.Handled || d.Model != "claude-sonnet-5-5" {
 		t.Fatalf("after Opus ran out too: %+v", d)
+	}
+	// With every Claude week gone the next step is Codex: offered, never taken by itself.
+	s, c, in = fableSetup(t, Config{FallbackMap: chain})
+	s.Route(in)
+	for _, id := range []string{"claude-a", "claude-b"} {
+		weeklyOnly(s, c, id, 0, 3*24*time.Hour)
+	}
+	if d := s.Route(in); d.Handled || s.Build().Sessions["s1"].RouteNote != "" {
+		t.Fatalf("crossed providers by itself, or noted it: %+v %q", d, s.Build().Sessions["s1"].RouteNote)
+	}
+	if v := s.Build().Sessions["s1"]; v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "codex", Model: "gpt-6-sol"}) {
+		t.Fatalf("offer %+v", v.Fallback)
 	}
 }
 
 func TestChangingModelsEvaluatesItsOwnFallback(t *testing.T) {
-	s, c, in := fableSetup(t, Config{CrossProvider: "auto", FallbackMap: map[string]string{
-		"claude-fable": "claude-opus-5-5", "claude": "codex:gpt-6-sol",
+	s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{
+		"claude-fable": "claude-opus-5-5", "claude-opus": "claude-sonnet-5-5",
 	}})
 	fableLeft(s, c, "claude-a", 0)
 	fableLeft(s, c, "claude-b", 0)
@@ -273,7 +285,7 @@ func TestChangingModelsEvaluatesItsOwnFallback(t *testing.T) {
 		t.Fatalf("initial Fable fallback = %+v", d)
 	}
 	for _, id := range []string{"claude-a", "claude-b"} {
-		weeklyOnly(s, c, id, 0, 3*24*time.Hour)
+		s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ResetAt: c.t.Add(3 * 24 * time.Hour), ObservedAt: c.t}})
 	}
 	in.RequestedModel, in.Turn = "claude-opus-5-5", false
 	if d := s.Route(in); d.Handled || d.Refresh {
@@ -283,195 +295,186 @@ func TestChangingModelsEvaluatesItsOwnFallback(t *testing.T) {
 		t.Fatalf("the side request discarded the Fable route: %+v", r)
 	}
 	in.Turn = true
-	if d := s.Route(in); !d.Handled || d.Provider != "codex" || d.Model != "gpt-6-sol" {
+	if d := s.Route(in); !d.Handled || d.Provider != "claude" || d.Model != "claude-sonnet-5-5" {
 		t.Fatalf("Opus after /model = %+v", d)
 	}
-	if v := s.Build().Sessions["s1"]; v.Route == nil || v.Route.From != "" || v.Model != "gpt-6-sol" || v.RequestedModel != in.RequestedModel {
+	if v := s.Build().Sessions["s1"]; v.Route == nil || v.Route.From != "claude-opus-5-5" || v.Model != "claude-sonnet-5-5" || v.RequestedModel != in.RequestedModel {
 		t.Fatalf("the new model's route is not visible: %+v", v)
 	}
-	if d := s.Intercept(InterceptInput{Session: in.Session, Model: "gpt-6-sol", RequestedModel: in.RequestedModel, Thread: "continue"}); !d.Terminate || d.ErrorCode != threadUnsupported {
+	if d := s.Intercept(InterceptInput{Session: in.Session, Model: "claude-sonnet-5-5", RequestedModel: in.RequestedModel, Thread: "continue"}); !d.Terminate || d.ErrorCode != threadUnsupported {
 		t.Fatalf("the new route did not request a whole-history replay: %+v", d)
 	}
-	if d := s.Intercept(InterceptInput{Session: in.Session, Model: "gpt-6-sol", RequestedModel: in.RequestedModel}); d.Terminate {
+	if d := s.Intercept(InterceptInput{Session: in.Session, Model: "claude-sonnet-5-5", RequestedModel: in.RequestedModel}); d.Terminate {
 		t.Fatalf("the new route stopped its stateless replay: %+v", d)
 	}
 }
 
 func TestFallbackChainsKeepExplicitProviders(t *testing.T) {
-	for _, mode := range []string{"off", "auto"} {
-		t.Run(mode, func(t *testing.T) {
-			s, c, in := fableSetup(t, Config{CrossProvider: mode, FallbackMap: map[string]string{
-				"claude-fable": "codex:proxy-model", "codex": "claude-opus-5-5",
-			}})
-			s.Route(in)
-			s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t})
-			for _, id := range []string{"claude-a", "claude-b"} {
-				fableLeft(s, c, id, 0)
-			}
-			s.MergePoll("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0, ObservedAt: c.t}}, false)
-			if v := s.BuildForBand("s1", fable, "").Sessions["s1"]; v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "claude", Model: "claude-opus-5-5"}) {
-				t.Fatalf("manual offer lost the intermediate provider: %+v", v.Fallback)
-			}
-			if d := s.Route(in); d.Handled != (mode == "auto") || d.Handled && (d.Provider != "claude" || d.Model != "claude-opus-5-5") {
-				t.Fatalf("automatic chain lost the intermediate provider: %+v", d)
-			}
-			if a := s.Apply(Command{CommandID: "custom", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "proxy-model"}); a.Status != "applied" {
-				t.Fatalf("custom route = %+v", a)
-			}
-			if v := s.BuildForBand("s1", fable, "").Sessions["s1"]; v.Provider != "codex" || v.Model != "proxy-model" || v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "claude", Model: "claude-opus-5-5"}) {
-				t.Fatalf("snapshot lost its known provider: %+v", v)
-			}
-		})
+	s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{
+		"claude-fable": "codex:proxy-model", "codex": "claude-opus-5-5",
+	}})
+	s.Route(in)
+	s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t})
+	for _, id := range []string{"claude-a", "claude-b"} {
+		fableLeft(s, c, id, 0)
+	}
+	s.MergePoll("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0, ObservedAt: c.t}}, false)
+	if v := s.BuildForBand("s1", fable, "").Sessions["s1"]; v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "claude", Model: "claude-opus-5-5"}) {
+		t.Fatalf("manual offer lost the intermediate provider: %+v", v.Fallback)
+	}
+	if d := s.Route(in); d.Handled {
+		t.Fatalf("a chain through another provider ran by itself: %+v", d)
+	}
+	if a := s.Apply(Command{CommandID: "custom", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "proxy-model"}); a.Status != "applied" {
+		t.Fatalf("custom route = %+v", a)
+	}
+	if v := s.BuildForBand("s1", fable, "").Sessions["s1"]; v.Provider != "codex" || v.Model != "proxy-model" || v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "claude", Model: "claude-opus-5-5"}) {
+		t.Fatalf("snapshot lost its known provider: %+v", v)
 	}
 }
 
 func TestAttemptedRouteReadsAlwaysFinalize(t *testing.T) {
-	for _, target := range []string{"claude-opus-5-5", "codex:gpt-6-sol"} {
-		for _, inventoryFirst := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/inventoryFirst=%t", target, inventoryFirst), func(t *testing.T) {
-				s, c, in := fableSetup(t, Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude-fable": target}})
-				for _, id := range []string{"claude-a", "claude-b"} {
-					fableLeft(s, c, id, 0)
+	const target = "claude-opus-5-5"
+	for _, inventoryFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("inventoryFirst=%t", inventoryFirst), func(t *testing.T) {
+			s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": target}})
+			for _, id := range []string{"claude-a", "claude-b"} {
+				fableLeft(s, c, id, 0)
+			}
+			initial := s.Route(in)
+			if !initial.Handled {
+				t.Fatalf("initial route = %+v", initial)
+			}
+			c.add(61 * time.Minute)
+			if inventoryFirst {
+				weeklyOnly(s, c, "claude-a", 0.5, 7*24*time.Hour)
+				fableLeft(s, c, "claude-a", 1)
+				if d := s.Route(in); !d.Recheck || d.Refresh {
+					t.Fatalf("first read = %+v, want inventory", d)
 				}
-				initial := s.Route(in)
-				if !initial.Handled {
-					t.Fatalf("initial route = %+v", initial)
+				list := append([]CredInfo{}, inventory...)
+				list[0].Disabled = true
+				list = append(list, CredInfo{ID: "new-account", Provider: "claude"})
+				s.UpdateInventory(list)
+				in.InventoryRead = "done"
+				if d := s.Route(in); !d.Refresh || d.Recheck {
+					t.Fatalf("second read = %+v, want quota", d)
 				}
-				c.add(61 * time.Minute)
-				if inventoryFirst {
-					weeklyOnly(s, c, "claude-a", 0.5, 7*24*time.Hour)
-					fableLeft(s, c, "claude-a", 1)
-					if d := s.Route(in); !d.Recheck || d.Refresh {
-						t.Fatalf("first read = %+v, want inventory", d)
-					}
-					list := append([]CredInfo{}, inventory...)
-					list[0].Disabled = true
-					list = append(list, CredInfo{ID: "new-account", Provider: "claude"})
-					s.UpdateInventory(list)
-					in.InventoryRead = "done"
-					if d := s.Route(in); !d.Refresh || d.Recheck {
-						t.Fatalf("second read = %+v, want quota", d)
-					}
-					in.QuotaRead = "failed"
-				} else {
-					if d := s.Route(in); !d.Refresh || d.Recheck {
-						t.Fatalf("first read = %+v, want quota", d)
-					}
-					weeklyOnly(s, c, "claude-a", 0.5, 7*24*time.Hour)
-					fableLeft(s, c, "claude-a", 1)
-					in.QuotaRead = "done"
-					if d := s.Route(in); !d.Recheck || d.Refresh {
-						t.Fatalf("second read = %+v, want inventory", d)
-					}
-					in.InventoryRead = "failed"
+				in.QuotaRead = "failed"
+			} else {
+				if d := s.Route(in); !d.Refresh || d.Recheck {
+					t.Fatalf("first read = %+v, want quota", d)
 				}
-				if d := s.Route(in); !d.Handled || d.Refresh || d.Recheck || d.Provider != initial.Provider || d.Model != initial.Model {
-					t.Fatalf("attempted reads left an unfinished route: %+v", d)
+				weeklyOnly(s, c, "claude-a", 0.5, 7*24*time.Hour)
+				fableLeft(s, c, "claude-a", 1)
+				in.QuotaRead = "done"
+				if d := s.Route(in); !d.Recheck || d.Refresh {
+					t.Fatalf("second read = %+v, want inventory", d)
 				}
-				if r := routeOf(s); r == nil || !r.At.Equal(c.t) {
-					t.Fatalf("kept route did not advance: %+v", r)
-				}
-				if d := s.Intercept(InterceptInput{Session: "s1", RequestedModel: fable, Model: initial.Model}); d.Terminate {
-					t.Fatalf("kept route stopped the whole-history request: %+v", d)
-				}
-			})
-		}
+				in.InventoryRead = "failed"
+			}
+			if d := s.Route(in); !d.Handled || d.Refresh || d.Recheck || d.Provider != initial.Provider || d.Model != initial.Model {
+				t.Fatalf("attempted reads left an unfinished route: %+v", d)
+			}
+			if r := routeOf(s); r == nil || !r.At.Equal(c.t) {
+				t.Fatalf("kept route did not advance: %+v", r)
+			}
+			if d := s.Intercept(InterceptInput{Session: "s1", RequestedModel: fable, Model: initial.Model}); d.Terminate {
+				t.Fatalf("kept route stopped the whole-history request: %+v", d)
+			}
+		})
 	}
 }
 
 func TestIdleAutomaticRoutesRefreshUnknownQuota(t *testing.T) {
-	for _, target := range []string{"claude-opus-5-5", "codex:gpt-6-sol"} {
-		for _, recovered := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/recovered=%t", target, recovered), func(t *testing.T) {
-				s, c, in := fableSetup(t, Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude-fable": target}})
-				fableLeft(s, c, "claude-a", 0)
-				fableLeft(s, c, "claude-b", 0)
-				if d := s.Route(in); !d.Handled || d.Refresh {
-					t.Fatalf("initial fallback = %+v", d)
-				}
-				c.add(10 * time.Minute)
-				if d := s.Route(in); !d.Handled || d.Refresh {
-					t.Fatalf("an ordinary turn requested polling: %+v", d)
-				}
-				at := routeOf(s).At
-				c.add(61 * time.Minute)
-				if d := s.Route(in); d.Handled || !d.Refresh {
-					t.Fatalf("stale quota after rest = %+v", d)
-				}
-				if r := routeOf(s); r == nil || !r.At.Equal(at) {
-					t.Fatalf("route finalized before reading quota: %+v", r)
-				}
-				left := 0.0
-				if recovered {
-					left = 1
-				}
-				for _, id := range []string{"claude-a", "claude-b"} {
-					weeklyOnly(s, c, id, 0.5, 3*24*time.Hour)
-					fableLeft(s, c, id, left)
-				}
-				in.QuotaRead = "done"
-				s.UpdateInventory(inventory)
-				d := s.Route(in)
-				if d.Refresh || d.Handled == recovered {
-					t.Fatalf("after refreshed quota, recovered=%t: %+v", recovered, d)
-				}
-				if r := routeOf(s); recovered && r != nil || !recovered && (r == nil || !r.At.Equal(c.t)) {
-					t.Fatalf("route after refreshed quota = %+v", r)
-				}
-			})
-		}
+	const target = "claude-opus-5-5"
+	for _, recovered := range []bool{true, false} {
+		t.Run(fmt.Sprintf("recovered=%t", recovered), func(t *testing.T) {
+			s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": target}})
+			fableLeft(s, c, "claude-a", 0)
+			fableLeft(s, c, "claude-b", 0)
+			if d := s.Route(in); !d.Handled || d.Refresh {
+				t.Fatalf("initial fallback = %+v", d)
+			}
+			c.add(10 * time.Minute)
+			if d := s.Route(in); !d.Handled || d.Refresh {
+				t.Fatalf("an ordinary turn requested polling: %+v", d)
+			}
+			at := routeOf(s).At
+			c.add(61 * time.Minute)
+			if d := s.Route(in); d.Handled || !d.Refresh {
+				t.Fatalf("stale quota after rest = %+v", d)
+			}
+			if r := routeOf(s); r == nil || !r.At.Equal(at) {
+				t.Fatalf("route finalized before reading quota: %+v", r)
+			}
+			left := 0.0
+			if recovered {
+				left = 1
+			}
+			for _, id := range []string{"claude-a", "claude-b"} {
+				weeklyOnly(s, c, id, 0.5, 3*24*time.Hour)
+				fableLeft(s, c, id, left)
+			}
+			in.QuotaRead = "done"
+			s.UpdateInventory(inventory)
+			d := s.Route(in)
+			if d.Refresh || d.Handled == recovered {
+				t.Fatalf("after refreshed quota, recovered=%t: %+v", recovered, d)
+			}
+			if r := routeOf(s); recovered && r != nil || !recovered && (r == nil || !r.At.Equal(c.t)) {
+				t.Fatalf("route after refreshed quota = %+v", r)
+			}
+		})
 	}
 }
 
 func TestActiveFallbacksSurviveQuotaReadTimeoutsAndRestarts(t *testing.T) {
-	for _, target := range []string{"claude-opus-5-5", "codex:gpt-6-sol"} {
-		t.Run(target, func(t *testing.T) {
-			s, c, in := fableSetup(t, Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude-fable": target}})
-			fableLeft(s, c, "claude-a", 0)
-			fableLeft(s, c, "claude-b", 0)
-			if d := s.Route(in); !d.Handled {
-				t.Fatalf("initial route = %+v", d)
-			}
-			for range 26 {
-				c.add(61 * time.Minute)
-				if d := s.Route(in); !d.Refresh {
-					t.Fatalf("idle route did not request a reading: %+v", d)
-				}
-				s.TakeDirty()
-				in.QuotaRead = "failed"
-				if d := s.Route(in); !d.Handled || d.Refresh {
-					t.Fatalf("timeout did not finalize the routed request: %+v", d)
-				}
-				in.QuotaRead = ""
-				if !s.TakeDirty() {
-					t.Fatal("route activity was not marked for saving")
-				}
-				s.Sweep()
-				if r := routeOf(s); r == nil || !r.At.Equal(c.t) {
-					t.Fatalf("Sweep discarded active fallback: %+v", r)
-				}
-				next := New("restarted", c.now)
-				next.SetConfig(s.Config())
-				next.Import(s.Export())
-				s = next
-				s.UpdateInventory(inventory)
-				if r := routeOf(s); r == nil || !r.At.Equal(c.t) {
-					t.Fatalf("Import discarded active fallback: %+v", r)
-				}
-			}
-			saved := s.Export()
-			c.add(24*time.Hour + time.Second)
-			s.Sweep()
-			if r, ok := s.Export().Routes["claude:s1"]; ok {
-				t.Fatalf("unused automatic route did not expire: %+v", r)
-			}
-			next := New("expired", c.now)
-			next.SetConfig(s.Config())
-			next.Import(saved)
-			if r, ok := next.Export().Routes["claude:s1"]; ok {
-				t.Fatalf("Import restored an expired automatic route: %+v", r)
-			}
-		})
+	const target = "claude-opus-5-5"
+	s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": target}})
+	fableLeft(s, c, "claude-a", 0)
+	fableLeft(s, c, "claude-b", 0)
+	if d := s.Route(in); !d.Handled {
+		t.Fatalf("initial route = %+v", d)
+	}
+	for range 26 {
+		c.add(61 * time.Minute)
+		if d := s.Route(in); !d.Refresh {
+			t.Fatalf("idle route did not request a reading: %+v", d)
+		}
+		s.TakeDirty()
+		in.QuotaRead = "failed"
+		if d := s.Route(in); !d.Handled || d.Refresh {
+			t.Fatalf("timeout did not finalize the routed request: %+v", d)
+		}
+		in.QuotaRead = ""
+		if !s.TakeDirty() {
+			t.Fatal("route activity was not marked for saving")
+		}
+		s.Sweep()
+		if r := routeOf(s); r == nil || !r.At.Equal(c.t) {
+			t.Fatalf("Sweep discarded active fallback: %+v", r)
+		}
+		next := New("restarted", c.now)
+		next.SetConfig(s.Config())
+		next.Import(s.Export())
+		s = next
+		s.UpdateInventory(inventory)
+		if r := routeOf(s); r == nil || !r.At.Equal(c.t) {
+			t.Fatalf("Import discarded active fallback: %+v", r)
+		}
+	}
+	saved := s.Export()
+	c.add(24*time.Hour + time.Second)
+	s.Sweep()
+	if r, ok := s.Export().Routes["claude:s1"]; ok {
+		t.Fatalf("unused automatic route did not expire: %+v", r)
+	}
+	next := New("expired", c.now)
+	next.SetConfig(s.Config())
+	next.Import(saved)
+	if r, ok := next.Export().Routes["claude:s1"]; ok {
+		t.Fatalf("Import restored an expired automatic route: %+v", r)
 	}
 }
 
@@ -504,53 +507,49 @@ func TestAnAutomaticRouteEndsOnceItCostsNothing(t *testing.T) {
 }
 
 func TestAutomaticRouteChangesWaitForFreshInventory(t *testing.T) {
-	for _, target := range []string{"claude-opus-5-5", "codex:gpt-6-sol"} {
-		for _, replace := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/replace=%t", target, replace), func(t *testing.T) {
-				s, c, in := fableSetup(t, Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude-fable": target}})
-				for _, id := range []string{"claude-a", "claude-b"} {
-					fableLeft(s, c, id, 0)
+	const target = "claude-opus-5-5"
+	for _, replace := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replace=%t", replace), func(t *testing.T) {
+			s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": target}})
+			for _, id := range []string{"claude-a", "claude-b"} {
+				fableLeft(s, c, id, 0)
+			}
+			if d := s.Route(in); !d.Handled {
+				t.Fatalf("initial route = %+v", d)
+			}
+			before := *routeOf(s)
+			c.add(time.Minute)
+			if !replace {
+				c.add(time.Hour)
+			}
+			for _, id := range []string{"claude-a", "claude-b"} {
+				weeklyOnly(s, c, id, 0.5, 3*24*time.Hour)
+				left := 0.0
+				if !replace && id == "claude-a" {
+					left = 1
 				}
-				if d := s.Route(in); !d.Handled {
-					t.Fatalf("initial route = %+v", d)
-				}
-				before := *routeOf(s)
-				c.add(time.Minute)
-				if !replace {
-					c.add(time.Hour)
-				}
-				for _, id := range []string{"claude-a", "claude-b"} {
-					weeklyOnly(s, c, id, 0.5, 3*24*time.Hour)
-					left := 0.0
-					if !replace && id == "claude-a" {
-						left = 1
-					}
-					fableLeft(s, c, id, left)
-					if replace && before.Provider == "claude" {
-						s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ObservedAt: c.t}})
-					}
-				}
-				list := append([]CredInfo{}, inventory...)
+				fableLeft(s, c, id, left)
 				if replace {
-					if before.Provider == "codex" {
-						s.MergePoll("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0, ObservedAt: c.t}}, false)
-					}
-					list = append(list, CredInfo{ID: "new-account", Provider: before.Provider})
-				} else {
-					list[0].Disabled = true
+					s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ObservedAt: c.t}})
 				}
-				if d := s.Route(in); !d.Recheck || d.Handled || d.Refresh {
-					t.Fatalf("stale inventory did not stop route change: %+v", d)
-				}
-				if r := routeOf(s); r == nil || *r != before {
-					t.Fatalf("route changed before inventory was read: %+v", r)
-				}
-				s.UpdateInventory(list)
-				if d := s.Route(in); !d.Handled || d.Recheck || d.Refresh || d.Model != before.Model || d.Provider != before.Provider {
-					t.Fatalf("fresh inventory did not preserve the working route: %+v", d)
-				}
-			})
-		}
+			}
+			list := append([]CredInfo{}, inventory...)
+			if replace {
+				list = append(list, CredInfo{ID: "new-account", Provider: before.Provider})
+			} else {
+				list[0].Disabled = true
+			}
+			if d := s.Route(in); !d.Recheck || d.Handled || d.Refresh {
+				t.Fatalf("stale inventory did not stop route change: %+v", d)
+			}
+			if r := routeOf(s); r == nil || *r != before {
+				t.Fatalf("route changed before inventory was read: %+v", r)
+			}
+			s.UpdateInventory(list)
+			if d := s.Route(in); !d.Handled || d.Recheck || d.Refresh || d.Model != before.Model || d.Provider != before.Provider {
+				t.Fatalf("fresh inventory did not preserve the working route: %+v", d)
+			}
+		})
 	}
 }
 

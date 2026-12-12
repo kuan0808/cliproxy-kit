@@ -742,27 +742,34 @@ func TestMaskEmail(t *testing.T) {
 	}
 }
 
-func TestRouteOverrideAndAuto(t *testing.T) {
+// Another provider's model runs only from the user's route: the fallback map names it, the band
+// offers it, and the route stays until the user ends it.
+func TestAnotherProviderRunsOnlyFromTheUsersRoute(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory(inventory)
+	s.SetConfig(Config{FallbackMap: map[string]string{"claude": "codex:gpt-6-sol"}})
 	avail := []string{"claude", "codex"}
 	setQuota(s, c, "claude-a", 0, 0.5, 24*time.Hour)
 	setQuota(s, c, "claude-b", 0.9, 0, 24*time.Hour)
 	in := RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 30000, Available: avail, Turn: true}
 	if d := s.Route(in); d.Handled {
-		t.Fatalf("cross_provider off routed: %+v", d)
+		t.Fatalf("routed to another provider by itself: %+v", d)
 	}
-	s.SetConfig(Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude": "codex:gpt-6-sol"}})
+	if v := s.Build().Sessions["s1"]; v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "codex", Model: "gpt-6-sol"}) {
+		t.Fatalf("offer %+v", v.Fallback)
+	}
+	s.Observe(Usage{Provider: "claude", Model: "claude-opus-5-5", SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t})
+	if ack := s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"}); ack.Status != "applied" {
+		t.Fatalf("route ack = %+v", ack)
+	}
 	if d := s.Route(in); !d.Handled || d.Provider != "codex" || d.Model != "gpt-6-sol" {
-		t.Fatalf("auto route = %+v", d)
+		t.Fatalf("user route = %+v", d)
 	}
 	// The route sticks after Claude recovers, until the user ends it.
 	setQuota(s, c, "claude-b", 0.9, 0.5, 25*time.Hour)
 	if d := s.Route(in); !d.Handled {
 		t.Fatalf("route dropped mid-session: %+v", d)
 	}
-	// The routed turn is answered, so the session is its key's to command.
-	s.Observe(Usage{Provider: "codex", Model: "gpt-6-sol", SessionID: "claude:s1", AuthID: "codex-a", RequestedAt: c.t})
 	cmd := Command{CommandID: "u1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "unroute"}
 	if ack := s.Apply(cmd); ack.Status != "applied" {
 		t.Fatalf("unroute ack = %+v", ack)
@@ -775,13 +782,15 @@ func TestRouteOverrideAndAuto(t *testing.T) {
 func TestAutoRouteNeedsExhaustedAndFit(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory(inventory)
-	s.SetConfig(Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude": "codex:gpt-6-sol"}})
-	in := RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 30000, Available: []string{"claude", "codex"}, Turn: true}
-	setQuota(s, c, "claude-a", 0, 0.5, 24*time.Hour) // claude-b unknown
+	s.SetConfig(Config{FallbackMap: map[string]string{"claude-fable": "claude-haiku-4-5"}})
+	in := RouteInput{Session: "s1", RequestedModel: fable, BodyBytes: 30000, Available: []string{"claude", "codex"}, Turn: true}
+	weeklyOnly(s, c, "claude-a", 0.5, 3*24*time.Hour)
+	fableLeft(s, c, "claude-a", 0) // claude-b unknown
 	if d := s.Route(in); d.Handled {
 		t.Fatalf("unknown health routed: %+v", d)
 	}
-	setQuota(s, c, "claude-b", 0, 0.5, 24*time.Hour)
+	weeklyOnly(s, c, "claude-b", 0.5, 3*24*time.Hour)
+	fableLeft(s, c, "claude-b", 0)
 	big := in
 	big.BodyBytes = 3 * 300000
 	if d := s.Route(big); d.Handled {
@@ -790,7 +799,7 @@ func TestAutoRouteNeedsExhaustedAndFit(t *testing.T) {
 	if v := s.Build().Sessions["s1"]; v.RouteNote == "" {
 		t.Fatalf("no handoff note for over-long request")
 	}
-	if d := s.Route(in); !d.Handled {
+	if d := s.Route(in); !d.Handled || d.Model != "claude-haiku-4-5" {
 		t.Fatalf("fitting request not routed: %+v", d)
 	}
 }
@@ -1436,12 +1445,10 @@ func TestASideRequestDoesNotMoveTheConversation(t *testing.T) {
 }
 
 func TestRouteNotesClearOnceTheReasonIsGone(t *testing.T) {
-	s, c := newTestState()
-	s.UpdateInventory(inventory)
-	s.SetConfig(Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude": "codex:gpt-6-sol"}})
-	setQuota(s, c, "claude-a", 0, 0.5, 24*time.Hour)
-	setQuota(s, c, "claude-b", 0, 0.5, 24*time.Hour)
-	long := RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 3 * 300000, Available: []string{"claude", "codex"}, Turn: true}
+	s, c, long := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-haiku-4-5"}})
+	fableLeft(s, c, "claude-a", 0)
+	fableLeft(s, c, "claude-b", 0)
+	long.BodyBytes = 3 * 300000
 	s.Route(long)
 	if s.Build().Sessions["s1"].RouteNote == "" {
 		t.Fatalf("no note for a conversation too long to route")
@@ -1452,11 +1459,12 @@ func TestRouteNotesClearOnceTheReasonIsGone(t *testing.T) {
 	if s.Build().Sessions["s1"].RouteNote == "" {
 		t.Fatalf("a side request cleared the note")
 	}
-	setQuota(s, c, "claude-b", 0.9, 0.5, 25*time.Hour)
-	c.add(6 * time.Minute) // its 5-hour window's fall settles
+	fableLeft(s, c, "claude-b", 0.5)
+	c.add(2 * time.Minute) // a week that started over early counts once a later reading agrees
+	fableLeft(s, c, "claude-b", 0.5)
 	s.Route(long)
 	if note := s.Build().Sessions["s1"].RouteNote; note != "" {
-		t.Fatalf("note kept after Claude recovered: %q", note)
+		t.Fatalf("note kept after Fable recovered: %q", note)
 	}
 }
 
@@ -1698,18 +1706,15 @@ func TestALateRecordDoesNotBringARemovedAccountBack(t *testing.T) {
 
 // An automatic takeover acts on the host's list as it is now: an old list asks to be read again.
 func TestATakeoverWaitsForAFreshAccountList(t *testing.T) {
-	s, c := newTestState()
-	s.UpdateInventory(inventory)
-	s.SetConfig(Config{CrossProvider: "auto", FallbackMap: map[string]string{"claude": "codex:gpt-6-sol"}})
-	setQuota(s, c, "claude-a", 0.9, 0, 24*time.Hour)
-	setQuota(s, c, "claude-b", 0.9, 0, 24*time.Hour)
+	s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5"}})
+	fableLeft(s, c, "claude-a", 0)
+	fableLeft(s, c, "claude-b", 0)
 	c.add(time.Minute)
-	in := RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 30000, Available: []string{"claude", "codex"}, Turn: true}
 	if d := s.Route(in); d.Handled || !d.Recheck {
 		t.Fatalf("with a minute-old list: %+v", d)
 	}
 	s.UpdateInventory(inventory)
-	if d := s.Route(in); !d.Handled || d.Provider != "codex" {
+	if d := s.Route(in); !d.Handled || d.Model != "claude-opus-5-5" {
 		t.Fatalf("with a fresh list: %+v", d)
 	}
 }

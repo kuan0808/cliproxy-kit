@@ -34,7 +34,6 @@ const (
 
 // Config is the plugin configuration, edited on the official panel's Plugins page.
 type Config struct {
-	CrossProvider          string            // "off" or "auto"
 	FallbackMap            map[string]string // a provider, or the start of a model id -> "model" or "provider:model"
 	MinFiveHourLeftPercent float64
 	IdlePollMinutes        int
@@ -43,9 +42,6 @@ type Config struct {
 
 // Normalized fills defaults and drops invalid values.
 func (c Config) Normalized() Config {
-	if c.CrossProvider != "auto" {
-		c.CrossProvider = "off"
-	}
 	if c.MinFiveHourLeftPercent <= 0 || c.MinFiveHourLeftPercent >= 100 {
 		c.MinFiveHourLeftPercent = 25
 	}
