@@ -619,8 +619,10 @@ Its Forecast view draws `timeline` each minute, a card per provider and a chip p
 line, then the chosen pace's forecast dashed, on an axis of every account full, half of it and
 nothing, with a point where no account can serve (`empty_at`) and one line of words, called the
 week running out when `empty_at` is `week_empty_at`. The words go to the place nearest the point
-that crosses neither line nor any point, right of now where there is room, across now next (now's
-line breaks around them), over the past last. One line beside the headline gives the pace's burn
+that crosses neither line nor any point, right of now by preference. A place across now (now's
+line breaks around the words) wins when it is more than 40 px nearer the point than the nearest
+clear place right of now; one over the past only when nothing else is clear. One line beside the
+headline gives the pace's burn
 and when the week runs out (`week_empty_at`) or that it lasts. Picking the point where no account
 can serve, or where the week runs out, tells when one can again (`back_at`, `week_back_at`). A
 **Details** switch on each card, off at first and kept in the browser like the page's other choices,

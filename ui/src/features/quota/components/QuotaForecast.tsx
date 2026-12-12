@@ -675,6 +675,7 @@ function ForecastChart({
                 x2={width - PAD.right}
                 y1={yOf(f, v)}
                 y2={yOf(f, v)}
+                mask={faint}
               />
               <text className={styles.axis} x={PAD.left - 6} y={yOf(f, v) + 3.5} textAnchor="end">
                 {`${Math.round(v * 100)}%`}

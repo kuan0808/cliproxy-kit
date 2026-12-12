@@ -584,6 +584,31 @@ describe('the label where the pool stops serving', () => {
     expect(box.y + box.height + LABEL_GAP).toBeLessThanOrEqual(40);
   });
 
+  test('reaches across now only when that is more than 40 px nearer than room right of now', () => {
+    // A refill rises at 360 in a week ahead 406 px wide: with the gap, room right of now starts
+    // at 365, and room across now ends at 355 and sits 10 px above the marker, clear of its dot.
+    const f = frame(720);
+    const wall = [
+      [
+        [360, 20],
+        [360, 208],
+      ],
+    ];
+    // At 330 the room right of now is 35 px away, across now 10: 25 px nearer is not enough.
+    const near = placeLabel(f, 330, 120, 100, 13, wall, [dot(330, 120)], 300);
+    expect(near.x).toBeGreaterThanOrEqual(300);
+    expect(touches(near, wall)).toBe(false);
+    expect(apart(near, dot(330, 120))).toBe(true);
+    expect(gapTo(near, 330, 120)).toBeLessThan(40);
+    // At 310 the room right of now is 55 px away, across now 10: 45 px nearer wins.
+    const far = placeLabel(f, 310, 120, 100, 13, wall, [dot(310, 120)], 300);
+    expect(far.x).toBeLessThan(300);
+    expect(far.x + far.width).toBeGreaterThan(300);
+    expect(touches(far, wall)).toBe(false);
+    expect(apart(far, dot(310, 120))).toBe(true);
+    expect(gapTo(far, 310, 120)).toBeLessThan(16);
+  });
+
   test("now's line breaks where it would run through the label", () => {
     const label = { x: 100, y: 50, width: 80, height: 13 };
     expect(around(140, 14, 208, label)).toEqual([
@@ -692,10 +717,12 @@ describe('Forecast view', () => {
     expect(chart).toContain('class="lineUnread"');
     expect(count(chart, 'class="markReset"')).toBe(1);
     expect(count(chart, 'class="markLimit"')).toBe(1);
-    // Their fainter lines break where the label is; the pool's own line never does.
+    // Their fainter lines and the grid's break where the label is; the pool's own line never does.
     const mask = chart.match(/<mask id="([^"]+)"/)?.[1];
     expect(chart).toContain('fill="black"');
-    expect(count(chart, `mask="url(#${mask})"`)).toBe(3 + 2);
+    expect(count(chart, `mask="url(#${mask})"`)).toBe(3 + 2 + 3);
+    expect(count(chart, 'class="grid"')).toBe(3);
+    expect(chart).not.toMatch(/class="grid"(?![^>]*mask=)/);
     expect(chart).not.toMatch(/class="line\w+"[^>]*mask=/);
     // Only what is drawn: no stretch here is estimated.
     const legend = inside(markup, 'class="legend"', '</ul>');

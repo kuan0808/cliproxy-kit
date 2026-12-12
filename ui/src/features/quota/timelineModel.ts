@@ -374,9 +374,9 @@ export const LABEL_GAP = 5;
  * Where a label `width` by `height` pixels goes for a marker at (x, y): the place inside the plot
  * nearest the marker, above it rather than below and centred rather than aside, that keeps
  * LABEL_GAP from every line (each a list of corners running left to right) and every box. A label
- * of the week ahead keeps right of `ahead`, now's x, where it can; across it next, where the week
- * ahead is too narrow; over the past only when nothing else is clear. Where the plot has no such
- * place, centred above the marker.
+ * of the week ahead keeps right of `ahead`, now's x, by preference: a place across it wins when it
+ * is more than 40 px nearer the marker than the nearest clear place right of it, and one over the
+ * past only when nothing else is clear. Where the plot has no such place, centred above the marker.
  */
 export function placeLabel(
   f: Frame,
