@@ -206,7 +206,6 @@ func handleMethod(method string, request []byte) (out []byte, err error) {
 			},
 			"resources": []map[string]string{
 				{"Path": "/band", "Description": "Snapshot for quota-band, and its commands; needs a client key the proxy accepted"},
-				{"Path": "/codex", "Description": "Quota notices for Codex hooks; needs a client key the proxy accepted"},
 				{"Path": "/pool", "Description": "Pooled quota per model for agents, read by quota-pool; needs a client key the proxy accepted"},
 				pageResource,
 			},
@@ -673,8 +672,8 @@ func sessionOf(headers http.Header, metadata map[string]any) string {
 
 // managementResponse serves the full snapshot on the management route (management key checked
 // by the host), and on the resource routes, which the host does not authenticate, the email-free
-// band snapshot, the Codex hooks' notices and the pool, each behind a client key the proxy
-// accepted. A path it does not know gets no snapshot.
+// band snapshot and the pool, each behind a client key the proxy accepted. A path it does not know
+// gets no snapshot.
 func managementResponse(raw []byte) ([]byte, error) {
 	var req pluginapi.ManagementRequest
 	if len(raw) > 0 {
@@ -696,9 +695,6 @@ func managementResponse(raw []byte) ([]byte, error) {
 	}
 	if strings.HasSuffix(req.Path, pageResource["Path"]) {
 		return pageResponse()
-	}
-	if strings.HasSuffix(req.Path, "/codex") {
-		return codexHookResponse(req)
 	}
 	if strings.HasSuffix(req.Path, "/pool") {
 		return poolResponse(req)

@@ -984,15 +984,15 @@ func TestASessionsEventsAreReadBackFromTheLog(t *testing.T) {
 		{T: at(-30 * time.Minute), Account: "claude-a", Provider: "claude", Session: "s8", Model: opus, Poll: true, F: core.FailModel, St: 404, W: 200},
 		{T: at(-30*time.Minute + time.Second), Account: "claude-b", Provider: "claude", Session: "s8", Model: opus, Poll: true, Ev: core.EventMove,
 			From: "claude-a", Move: core.MoveModel, Cause: &core.Cause{Kind: core.FailModel, Status: 404, Model: opus}},
-		// s9: two retries cancelled at 45 s, one before any answer and one after; then a press of
-		// switch to k•••, and a retry that worked.
+		// s9: two retries cancelled at 45 s, one before any answer and one after; then a switch to
+		// k•••, and a retry that worked.
 		{T: at(-20 * time.Minute), Account: "claude-a", Provider: "claude", Session: "s9", Model: opus, Output: 100},
 		{T: at(-19 * time.Minute), Account: "claude-a", Provider: "claude", Session: "s9", Model: opus, Poll: true, Ev: core.EventRetry, Try: 1, Since: 2_000,
 			F: core.FailRequest, St: 499, W: 45_000},
 		{T: at(-10 * time.Minute), Account: "claude-a", Provider: "claude", Session: "s9", Model: opus, Poll: true, Ev: core.EventRetry, Try: 1, Since: 2_000,
 			F: core.FailRequest, St: 499, W: 45_000, Answered: true},
 		{T: at(-9 * time.Minute), Account: "claude-b", Provider: "claude", Session: "s9", Model: opus, Poll: true, Ev: core.EventMove, From: "claude-a",
-			Move: core.MoveUser, Cause: &core.Cause{Kind: core.FailHang, WaitMs: 135_000, Retries: 1, WaitedMs: 175_000}},
+			Move: core.MoveUser, Cause: &core.Cause{Kind: core.FailHang, WaitMs: 135_000, Retries: 1}},
 		{T: at(-5 * time.Minute), Account: "claude-b", Provider: "claude", Session: "s9", Model: opus, Poll: true, Ev: core.EventRetry, Try: 1, Since: 61_000, OK: true},
 		{T: at(-5 * time.Minute), Account: "claude-b", Provider: "claude", Session: "s9", Model: opus, Output: 100},
 	})
@@ -1044,7 +1044,7 @@ func TestASessionsEventsAreReadBackFromTheLog(t *testing.T) {
 		t.Fatalf("s8 events %v", ev)
 	}
 	if ev := events(s9); len(ev) != 4 || ev[0]["answered"] != nil || ev[1]["answered"] != true || ev[0]["wait_ms"].(float64) != 45_000 ||
-		ev[2]["why"].(map[string]any)["waited_ms"].(float64) != 175_000 || ev[3]["ok"] != true {
+		ev[2]["why"].(map[string]any)["retries"].(float64) != 1 || ev[3]["ok"] != true {
 		t.Fatalf("s9 events %v", ev)
 	}
 	// The page's fixture: the details with their times moved to a fixed epoch.

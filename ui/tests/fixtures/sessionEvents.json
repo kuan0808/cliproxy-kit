@@ -212,8 +212,7 @@
         "why": {
           "kind": "hang",
           "retries": 1,
-          "wait_ms": 135000,
-          "waited_ms": 175000
+          "wait_ms": 135000
         }
       },
       {

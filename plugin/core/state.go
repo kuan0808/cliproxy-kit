@@ -245,7 +245,7 @@ const (
 	MoveGone    = "gone"     // the account was removed or disabled
 	MoveSignIn  = "sign-in"  // the account refused its sign-in
 	MoveModel   = "model"    // the account does not serve the model
-	MoveLeftOut = "left-out" // the proxy left it out, and no failure of it was seen
+	MoveLeftOut = "left-out" // the proxy left it out: after the account's recent refusal (its cause), or for no failure seen
 	MoveFailed  = "failed"   // it failed
 	MoveRest    = "rest"     // it kept failing, and rests
 	MoveHung    = "hung"     // a pick skipped it: its retry after a hang got no answer
@@ -269,8 +269,6 @@ type Cause struct {
 	Retries   int    `json:"retries,omitempty"`
 	LastRetry *Cause `json:"last_retry,omitempty"`
 	Answered  bool   `json:"answered,omitempty"`
-	// WaitedMs, on the user's own switch from a waiting turn (Switch now), is how long it had waited.
-	WaitedMs int64 `json:"waited_ms,omitempty"`
 }
 
 // leaving is why a pick did not answer a binding's account for a model: a move kind and reason.
@@ -305,15 +303,19 @@ type State struct {
 	// model. In memory only.
 	listed   map[string]map[string]time.Time
 	failedAt map[string]time.Time
+	// refusals holds, per account, its last refusal: a failure with a status that is the account's,
+	// not the request's, from any session, until a request sent after it succeeds there. The proxy
+	// cools an account after one, so a recent one is why the proxy left the account out of a pick.
+	// In memory only.
+	refusals map[string]refusal
 	// The retry rule (retry.go), by binding and model: the episodes running; the bindings marked
 	// `hung`, whose account a pick skips; when a pick last answered another account (the takeover
-	// boundary); when a pick last answered the bound account with no record of that attempt yet;
-	// the try running when the user switched away, whose record is still to come. In memory only.
+	// boundary); when a pick last answered the bound account with no record of that attempt yet.
+	// In memory only.
 	episodes  map[episodeKey]*episode
 	hung      map[episodeKey]bool
 	elsewhere map[episodeKey]time.Time
 	inflight  map[episodeKey]time.Time
-	stopped   map[episodeKey]stoppedTry
 	// recorded is closed at each usage record and made anew: a pick waiting for one wakes.
 	recorded     chan struct{}
 	log          []LogEntry // usage log lines not yet written to disk
@@ -357,11 +359,11 @@ func New(bootID string, now func() time.Time) *State {
 		failures:   map[string]map[string]*Cause{},
 		listed:     map[string]map[string]time.Time{},
 		failedAt:   map[string]time.Time{},
+		refusals:   map[string]refusal{},
 		episodes:   map[episodeKey]*episode{},
 		hung:       map[episodeKey]bool{},
 		elsewhere:  map[episodeKey]time.Time{},
 		inflight:   map[episodeKey]time.Time{},
-		stopped:    map[episodeKey]stoppedTry{},
 		recorded:   make(chan struct{}),
 		identities: map[string]Identity{},
 		clients:    map[string]time.Time{},
@@ -698,6 +700,7 @@ func (s *State) UpdateInventory(list []CredInfo) {
 			delete(s.creds, id)
 			delete(s.listed, id)
 			delete(s.failedAt, id)
+			delete(s.refusals, id)
 		}
 	}
 	s.inventoryLoaded, s.inventoryAt = true, s.now()
@@ -957,9 +960,6 @@ func (s *State) Observe(u Usage) {
 	if u.Failed && u.AuthID != "" && supported {
 		kind = s.failedLocked(u, provider, root, model, tr.Compact, at, now)
 	}
-	if u.SessionID == root && u.AuthID != "" && supported {
-		s.stoppedTryLocked(episodeKey{provider + "|" + root, modelKey(model)}, root, u, kind, at)
-	}
 	// The binding the request's pick resolved to: its episode hears of a success on its account.
 	if u.SessionID != "" && u.AuthID != "" && supported {
 		if key, b := s.boundLocked([]string{provider}, u.SessionID, root); b != nil && b.AuthID == u.AuthID {
@@ -979,6 +979,9 @@ func (s *State) Observe(u Usage) {
 		if c := s.creds[u.AuthID]; supported && c != nil {
 			if !u.Failed {
 				c.health.succeeded()
+				if r, ok := s.refusals[u.AuthID]; ok && !at.Before(r.at) {
+					delete(s.refusals, u.AuthID)
+				}
 			}
 			switch {
 			case !u.Failed || ran:
@@ -1062,7 +1065,10 @@ func (s *State) failedLocked(u Usage, provider, root, model string, compact bool
 	if end.After(s.failedAt[u.AuthID]) {
 		s.failedAt[u.AuthID] = end
 	}
-	if c != nil && restCounts(kind) {
+	if u.StatusCode != 0 && healthFailure(kind) && !end.Before(s.refusals[u.AuthID].at) {
+		s.refusals[u.AuthID] = refusal{kind: kind, status: u.StatusCode, at: end}
+	}
+	if c != nil && restCounts(kind, u.StatusCode, u.Latency) {
 		c.health.failed(kind, u.StatusCode, u.Latency, end)
 	}
 	if u.SessionID == "" || c == nil {
@@ -1166,8 +1172,8 @@ func (s *State) commitLocked(provider, canonical, root, authID, model string, th
 }
 
 // moveCauseLocked says why a binding left its account, from what quota-pilot saw: what the pick
-// that left it out knew (a refusal, an idle move, an account gone), else the account's failure,
-// else nothing, which says so.
+// that left it out knew (a refusal, an idle move, an account gone), else the account's failure in
+// this binding, else its recent refusal in any session, else nothing, which says so.
 func (s *State) moveCauseLocked(key, m, from string, why leaving, displaced bool, model string, now time.Time) (string, *Cause) {
 	if displaced && why.kind != "" && why.kind != MoveLeftOut && why.kind != MoveRest && why.kind != MoveHung {
 		return why.kind, &Cause{Reason: why.reason}
@@ -1178,7 +1184,7 @@ func (s *State) moveCauseLocked(key, m, from string, why leaving, displaced bool
 	f := s.failures[key][m]
 	switch {
 	case f == nil:
-		return MoveLeftOut, nil
+		return MoveLeftOut, s.refusalLocked(from, now)
 	case f.Kind == FailSignIn:
 		return MoveSignIn, f
 	case f.Kind == FailModel:
@@ -1188,6 +1194,26 @@ func (s *State) moveCauseLocked(key, m, from string, why leaving, displaced bool
 		return MoveQuota, &Cause{Reason: s.classifyLocked(s.creds[from], model, now).Reason}
 	}
 	return MoveFailed, f
+}
+
+// refusal is an account's last refusal (State.refusals).
+type refusal struct {
+	kind   string
+	status int
+	at     time.Time // when it ended
+}
+
+// refusalLookback is how long before a left-out move an account's refusal still says why: the
+// proxy's cooldown after a refused sign-in, longer than most of its others.
+const refusalLookback = 30 * time.Minute
+
+// refusalLocked is a left-out move's cause: the account's last refusal, when recent.
+func (s *State) refusalLocked(id string, now time.Time) *Cause {
+	r, ok := s.refusals[id]
+	if !ok || now.Sub(r.at) > refusalLookback {
+		return nil
+	}
+	return &Cause{Kind: r.kind, Status: r.status}
 }
 
 // movedLocked records a binding that changed account: an event line for the thread, and for the
@@ -1380,7 +1406,7 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	if bound && !refused && !resting && !hung && !s.moveIdleLocked(b, best, in.Model, now) {
 		b.LastUsed = now
 		delete(s.displaced[key], modelKey(in.Model))
-		if e != nil && e.tryAt.IsZero() && e.tries < e.budget {
+		if e != nil && e.tryAt.IsZero() && e.tries < retries {
 			e.tries++
 			e.tryAt = now
 		}
@@ -1389,7 +1415,7 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	}
 	if b != nil && !bound {
 		// The episode keeps the request on its account until it is offered again.
-		if e != nil && e.tries < e.budget && now.Before(e.giveUp()) {
+		if e != nil && e.tries < retries && now.Before(e.giveUp()) {
 			return PickResult{Handled: true, Reject: true, Reason: s.declineLocked(e, in.Model, now)}, nil
 		}
 		// The attempt just answered with it may have failed: its record decides.
@@ -1733,11 +1759,6 @@ func (s *State) forgetBindingLocked(key string) {
 			if ek.binding == key {
 				delete(times, ek)
 			}
-		}
-	}
-	for ek := range s.stopped {
-		if ek.binding == key {
-			delete(s.stopped, ek)
 		}
 	}
 }

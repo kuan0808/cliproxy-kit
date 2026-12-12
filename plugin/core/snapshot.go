@@ -22,12 +22,6 @@ type Command struct {
 	AuthID    string    `json:"auth_id,omitempty"`
 	Provider  string    `json:"provider,omitempty"`
 	Model     string    `json:"model,omitempty"`
-	// A press of the band's `switch to k•••` (Switch now) says how long the turn had waited, and the
-	// session's generation and the main step's start, on the proxy's clock, as the band saw them:
-	// quota-pilot checks them again before it switches.
-	WaitedMs      int64     `json:"waited_ms,omitempty"`
-	Generation    uint64    `json:"generation,omitempty"`
-	StepStartedAt time.Time `json:"step_started_at,omitzero"`
 	// Client is who sent it, as the proxy knows its key (see State.Client); never the band's say.
 	Client string `json:"-"`
 }
@@ -91,13 +85,6 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 			return "account cannot serve now: " + r.Reason
 		}
 		key := c.Provider + "|" + root
-		var cause *Cause
-		if !cmd.StepStartedAt.IsZero() {
-			var refused string
-			if cause, refused = s.pressLocked(cmd, root, sess, key, s.lookupModelLocked(sess, model), now); refused != "" {
-				return refused
-			}
-		}
 		from := ""
 		if b := s.bindings[key]; b != nil {
 			from = b.AuthID
@@ -108,7 +95,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		if b := s.bindings[key]; b != nil {
 			thread = b.threadAuth()
 		}
-		s.bindings[key] = &Binding{AuthID: c.ID, Reason: switchedReason, LastUsed: now, At: now, Kind: MoveUser, Cause: cause,
+		s.bindings[key] = &Binding{AuthID: c.ID, Reason: switchedReason, LastUsed: now, At: now, Kind: MoveUser,
 			ThreadAuth: thread}
 		delete(s.failures, key)
 		// A switch ends any retry episode and mark, and a record sent before it says nothing of them.
@@ -117,7 +104,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		// The switch record is written when the switch is applied, not at the new account's first
 		// answer, so it says when and why it was made.
 		if from != "" && from != c.ID {
-			s.movedLocked(c.Provider, root, root, from, c.ID, model, switchedReason, MoveUser, cause, now)
+			s.movedLocked(c.Provider, root, root, from, c.ID, model, switchedReason, MoveUser, nil, now)
 		}
 	case "route":
 		if cmd.Provider == "" || cmd.Model == "" {
@@ -145,34 +132,6 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 
 // switchedReason marks a binding the user chose.
 const switchedReason = "switched by user"
-
-// pressLocked checks again, under the lock, what the band saw when the user pressed `switch to k•••`
-// while a turn waited (Switch now): the session has not moved since the main step began, no pick of
-// its binding for the model has answered another account since (the step's request may be there
-// already), and the target is still the account that would take over. It gives the switch's cause:
-// the wait, and the retry episode running, whose running try is kept so that its record, when it
-// comes, says how it ended (stoppedTryLocked).
-func (s *State) pressLocked(cmd Command, root string, sess *session, key, model string, now time.Time) (*Cause, string) {
-	label := s.labelsLocked()[cmd.AuthID]
-	ek := episodeKey{key, modelKey(model)}
-	b := s.bindings[key]
-	switch {
-	case sess.Generation != cmd.Generation:
-		return nil, "the session moved meanwhile"
-	case !s.elsewhere[ek].Before(cmd.StepStartedAt.Add(-time.Second)):
-		return nil, "the request may already be on " + label
-	case b == nil || s.creds[b.AuthID] == nil || s.takeoverLocked(s.creds[b.AuthID], model, now) != cmd.AuthID:
-		return nil, label + " cannot take the session now"
-	}
-	cause := &Cause{WaitedMs: max(0, cmd.WaitedMs)}
-	if e := s.episodeLocked(ek, root, b, now); e != nil {
-		cause.Kind, cause.Status, cause.WaitMs, cause.Retries = e.cause.Kind, e.cause.Status, e.cause.WaitMs, e.tries
-		if !e.tryAt.IsZero() {
-			s.stopped[ek] = stoppedTry{e: e, at: now}
-		}
-	}
-	return cause, ""
-}
 
 func (s *State) addAckLocked(a Ack) {
 	s.acks = append(s.acks, a)
@@ -299,14 +258,10 @@ type SessionView struct {
 	// SwitchBack is the account the session last moved off, while it can take the session's model
 	// again (State.canTakeLocked); absent after the user's own switch.
 	SwitchBack string `json:"switch_back,omitempty"`
-	// Generation advances whenever where the session's next turn goes changes.
-	Generation uint64 `json:"generation"`
 	// Takeover is the account a failover of the session would take now, by evidence only
-	// (State.takeoverLocked); ElsewhereAt when a pick of its binding for its model last answered
-	// another account. Retry is its retry episode while one runs, RetryOutcome the last that kept
-	// it on its account (retry.go).
+	// (State.takeoverLocked). Retry is its retry episode while one runs, RetryOutcome the last that
+	// kept it on its account (retry.go).
 	Takeover       string        `json:"takeover,omitempty"`
-	ElsewhereAt    time.Time     `json:"elsewhere_at,omitzero"`
 	Retry          *RetryView    `json:"retry,omitempty"`
 	RetryOutcome   *RetryOutcome `json:"retry_outcome,omitempty"`
 	SwitchImminent bool          `json:"switch_imminent"`
@@ -507,7 +462,7 @@ func (s *State) routeOfLocked(root string, sess *session) (Route, bool) {
 func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 	v := &SessionView{ServedAuthID: sess.ServedAuth,
 		RequestedModel: sess.RequestedModel, RouteNote: sess.RouteNote,
-		LastSwitch: sess.LastSwitch, Totals: sess.Totals, Last: sess.Last, LastSeen: sess.LastSeen, Generation: sess.Generation}
+		LastSwitch: sess.LastSwitch, Totals: sess.Totals, Last: sess.Last, LastSeen: sess.LastSeen}
 	v.Provider, v.Model = s.nextLocked(root, sess)
 	now := s.now()
 	model := s.lookupModelLocked(sess, v.Model)
@@ -515,7 +470,6 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 		v.SwitchBack = sw.From
 	}
 	v.Retry, v.RetryOutcome = s.retryViewLocked(v.Provider, root, model, now), sess.RetryOutcome
-	v.ElsewhereAt = s.elsewhere[episodeKey{v.Provider + "|" + root, modelKey(model)}]
 	if r, ok := s.routeOfLocked(root, sess); ok {
 		v.Route = &r
 	}

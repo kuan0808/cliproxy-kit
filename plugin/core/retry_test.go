@@ -125,18 +125,13 @@ func TestAHangGetsOneRetry(t *testing.T) {
 			}
 		})
 	}
-	t.Run("a hang that ends with a 503 waits for a large session only", func(t *testing.T) {
-		for _, tc := range []struct {
-			tokens int64
-			reject bool
-		}{{160_000, true}, {40_000, false}} {
-			s, c := retrySetup(t, tc.tokens)
-			pk(s, both...)
-			c.add(135 * time.Second)
-			failed(s, c, "claude-a", "", 503, `{"error":{"message":"timed out"}}`, 135*time.Second, 135*time.Second)
-			if r := pk(s, credB); r.Reject != tc.reject {
-				t.Fatalf("%d tokens: pick %+v", tc.tokens, r)
-			}
+	t.Run("a hang that ends with a status fails over at once", func(t *testing.T) {
+		s, c := retrySetup(t, 160_000)
+		pk(s, both...)
+		c.add(135 * time.Second)
+		failed(s, c, "claude-a", "", 503, `{"error":{"message":"timed out"}}`, 135*time.Second, 135*time.Second)
+		if r := pk(s, credB); r.Reject {
+			t.Fatalf("pick %+v", r)
 		}
 	})
 	t.Run("a hang that ends with a bare deadline is retried for any size", func(t *testing.T) {
@@ -151,20 +146,7 @@ func TestAHangGetsOneRetry(t *testing.T) {
 			t.Fatalf("retry pick %+v", r)
 		}
 	})
-	t.Run("a 529 episode's retry that hangs ends the episode", func(t *testing.T) {
-		s, c := retrySetup(t, 160_000)
-		failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
-		c.add(61 * time.Second)
-		pk(s, both...)
-		c.add(40 * time.Second)
-		failed(s, c, "claude-a", "", 0, "EOF", 40*time.Second, 0)
-		if v := s.Build().Sessions["s1"]; v.Retry != nil {
-			t.Fatalf("retry %+v", v.Retry)
-		}
-		if r := pk(s, credB); r.Reject {
-			t.Fatalf("declined after the retry hung: %+v", r)
-		}
-	})
+
 }
 
 func TestADroppedConnectionIsRetriedInTheSameRequest(t *testing.T) {
@@ -199,32 +181,53 @@ func TestADroppedConnectionIsRetriedInTheSameRequest(t *testing.T) {
 	}
 }
 
-func TestA529WaitsForItsAccountInALargeSession(t *testing.T) {
-	s, c := retrySetup(t, 160_000)
-	failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
-	c.add(10 * time.Second)
-	if r := pk(s, credB); !r.Reject || r.Reason != "quota-pilot: d••• returned HTTP 529; retrying it in about 50s; k••• is next if needed" {
-		t.Fatalf("pick %+v", r)
+// After a failure with a status the proxy cools the account, so a retry there would wait for the
+// cooldown: the request fails over at once, whatever the session's size, and no episode starts.
+func TestAFailureWithAStatusFailsOverAtOnce(t *testing.T) {
+	for _, f := range []struct {
+		name   string
+		status int
+		header http.Header
+	}{{"a 529", 529, nil}, {"a 502", 502, nil}, {"a 504", 504, nil}, {"a 429 with quota left", 429, nil},
+		{"a 503 with a short Retry-After", 503, http.Header{"Retry-After": {"2"}}}} {
+		t.Run(f.name, func(t *testing.T) {
+			s, c := retrySetup(t, 160_000)
+			pk(s, both...)
+			s.Observe(Usage{Provider: "claude", Model: opus, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t.Add(-time.Second), Failed: true,
+				StatusCode: f.status, Latency: time.Second, TTFT: time.Second, ResponseHeader: f.header})
+			if r := pk(s, credB); r.Reject || r.AuthID != "claude-b" {
+				t.Fatalf("pick %+v", r)
+			}
+			if v := s.Build().Sessions["s1"]; v.Retry != nil {
+				t.Fatalf("retry %+v", v.Retry)
+			}
+		})
 	}
-	c.add(50 * time.Second)
-	if r := pk(s, credB); !r.Reject {
-		t.Fatalf("pick at 60 s %+v", r)
+}
+
+// The decline names what failed, says the retry runs now, and who takes over if it fails.
+func TestTheDeclineSaysWhatHappens(t *testing.T) {
+	for _, f := range []struct {
+		name, text string
+		wait       time.Duration
+		want       string
+	}{{"a lost connection", "unexpected EOF", time.Second, "quota-pilot: d••• lost its connection; retrying it now; k••• is next if needed"},
+		{"a bare deadline", "context deadline exceeded", 20 * time.Second, "quota-pilot: d••• timed out; retrying it now; k••• is next if needed"},
+		{"a hang", "EOF", 135 * time.Second, "quota-pilot: d••• hung for 2m 15s; retrying it now; k••• is next if needed"}} {
+		t.Run(f.name, func(t *testing.T) {
+			s, c := retrySetup(t, 4_000)
+			pk(s, both...)
+			c.add(f.wait)
+			failed(s, c, "claude-a", "", 0, f.text, f.wait, 0)
+			if r := pk(s, credB); !r.Reject || r.Reason != f.want {
+				t.Fatalf("pick %+v", r)
+			}
+		})
 	}
-	if r := pk(s, both...); r.AuthID != "claude-a" {
-		t.Fatalf("pick once offered %+v", r)
-	}
-	t.Run("a pause past the give-up promises no retry", func(t *testing.T) {
-		s, c := retrySetup(t, 160_000)
-		s.Observe(Usage{Provider: "claude", Model: opus, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t.Add(-time.Second), Failed: true,
-			StatusCode: 503, Latency: time.Second, TTFT: time.Second, ResponseHeader: http.Header{"Retry-After": {"120"}}})
-		if r := pk(s, credB); r.Reason != "quota-pilot: d••• returned HTTP 503; waiting up to 75s for it; k••• is next if needed" {
-			t.Fatalf("pick %+v", r)
-		}
-	})
 	t.Run("another account, when none is known to take over", func(t *testing.T) {
-		s, c := retrySetup(t, 160_000)
+		s, c := retrySetup(t, 4_000)
 		s.UpdateInventory([]CredInfo{{ID: "claude-a", Provider: "claude", Email: "dana@example.com"}, {ID: "claude-b", Provider: "claude", Email: "kim@example.com", Disabled: true}})
-		failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
+		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
 		if r := pk(s, credB); !strings.HasSuffix(r.Reason, "; another account is next if needed") {
 			t.Fatalf("pick %+v", r)
 		}
@@ -232,13 +235,6 @@ func TestA529WaitsForItsAccountInALargeSession(t *testing.T) {
 }
 
 func TestWhatIsNeverDeclined(t *testing.T) {
-	t.Run("a small session's 529 fails over at once", func(t *testing.T) {
-		s, c := retrySetup(t, 40_000)
-		failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
-		if r := pk(s, credB); r.Reject || r.AuthID != "claude-b" {
-			t.Fatalf("pick %+v", r)
-		}
-	})
 	for _, f := range []struct {
 		name   string
 		status int
@@ -268,39 +264,41 @@ func TestWhatIsNeverDeclined(t *testing.T) {
 }
 
 func TestAnEpisodeEnds(t *testing.T) {
-	t.Run("its retries spent", func(t *testing.T) {
+	t.Run("its one retry spent", func(t *testing.T) {
 		s, c := retrySetup(t, 4_000)
 		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
-		for try := 1; try <= 2; try++ {
-			if r := pk(s, credB); !r.Reject {
-				t.Fatalf("before try %d: %+v", try, r)
-			}
-			pk(s, both...)
-			c.add(time.Second)
-			failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
+		if r := pk(s, credB); !r.Reject {
+			t.Fatalf("before the retry: %+v", r)
 		}
+		pk(s, both...)
+		c.add(time.Second)
+		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
 		if resting(s, "claude-a") {
-			t.Fatal("retries within 10 s of the first failure rested the account")
+			t.Fatal("a retry within 10 s of the first failure rested the account")
 		}
 		if r := pk(s, credB); r.Reject {
-			t.Fatalf("declined with its retries spent: %+v", r)
+			t.Fatalf("declined with its retry spent: %+v", r)
 		}
-		if lines := eventLines(s, EventRetry); len(lines) != 2 || lines[1].Try != 2 || lines[1].F != FailConnection || lines[1].OK {
+		if lines := eventLines(s, EventRetry); len(lines) != 1 || lines[0].Try != 1 || lines[0].F != FailConnection || lines[0].OK {
 			t.Fatalf("retry lines %+v", lines)
 		}
 	})
-	t.Run("75 s with no retry started", func(t *testing.T) {
+	t.Run("10 s with no retry started", func(t *testing.T) {
 		s, c := retrySetup(t, 160_000)
-		failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
-		c.add(76 * time.Second)
+		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
+		c.add(9 * time.Second)
+		if r := pk(s, credB); !r.Reject {
+			t.Fatalf("pick at 9 s %+v", r)
+		}
+		c.add(time.Second)
 		if r := pk(s, credB); r.Reject {
-			t.Fatalf("pick %+v", r)
+			t.Fatalf("pick at 10 s %+v", r)
 		}
 	})
 	t.Run("a sign-in failure, and the refreshed request answers there", func(t *testing.T) {
 		s, c := retrySetup(t, 160_000)
-		failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
-		c.add(61 * time.Second)
+		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
+		c.add(time.Second)
 		pk(s, both...)
 		failed(s, c, "claude-a", "", 401, "", time.Second, time.Second)
 		if r := pk(s, credB); r.Reject {
@@ -313,11 +311,11 @@ func TestAnEpisodeEnds(t *testing.T) {
 	})
 	t.Run("the account starting to rest", func(t *testing.T) {
 		s, c := retrySetup(t, 160_000)
-		failed(s, c, "claude-a", "", 502, "", time.Second, time.Second)
-		c.add(61 * time.Second)
+		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
+		c.add(5 * time.Second)
 		pk(s, both...)
-		c.add(time.Second)
-		failed(s, c, "claude-a", "", 502, "", time.Second, time.Second)
+		c.add(6 * time.Second)
+		failed(s, c, "claude-a", "", 0, "EOF", 6*time.Second, 0)
 		if !resting(s, "claude-a") {
 			t.Fatal("not resting")
 		}
@@ -332,7 +330,7 @@ func TestAnEpisodeEnds(t *testing.T) {
 		{"the account disabled", []CredInfo{{ID: "claude-a", Provider: "claude", Email: "dana@example.com", Disabled: true}, {ID: "claude-b", Provider: "claude", Email: "kim@example.com"}}}} {
 		t.Run(gone.name, func(t *testing.T) {
 			s, c := retrySetup(t, 160_000)
-			failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
+			failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
 			in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: []Candidate{credB}}
 			c.add(6 * time.Second)
 			if !s.NeedsAccountList(in) {
@@ -356,13 +354,8 @@ func TestAnEpisodeEnds(t *testing.T) {
 
 func TestEndingStopsTheDeclinesAndNothingMore(t *testing.T) {
 	s, c := retrySetup(t, 160_000)
-	failed(s, c, "claude-a", "", 429, "", time.Second, time.Second) // rate-limited: never rests
-	for range 2 {
-		c.add(30 * time.Second)
-		pk(s, both...)
-		failed(s, c, "claude-a", "", 429, "", time.Second, time.Second)
-	}
-	c.add(16 * time.Second) // 76 s after the first failure
+	failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
+	c.add(11 * time.Second) // the window passed with no retry started
 	if r := pk(s, both...); r.AuthID != "claude-a" {
 		t.Fatalf("A and B offered: %+v", r)
 	}
@@ -372,27 +365,27 @@ func TestEndingStopsTheDeclinesAndNothingMore(t *testing.T) {
 }
 
 func TestTheWindowBoundsWhenARetryStartsNotHowLongItRuns(t *testing.T) {
-	t.Run("a retry that starts at 61 s and works at 120 s keeps the session", func(t *testing.T) {
+	t.Run("a retry that starts at 5 s and works at 120 s keeps the session", func(t *testing.T) {
 		s, c := retrySetup(t, 160_000)
-		failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
-		c.add(61 * time.Second)
+		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
+		c.add(5 * time.Second)
 		pk(s, both...)
 		sent := c.t
-		c.add(59 * time.Second)
+		c.add(115 * time.Second)
 		s.Observe(Usage{Provider: "claude", Model: opus, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: sent, CacheRead: 160_000, Output: 5})
 		if v := s.Build().Sessions["s1"]; v.RetryOutcome == nil || v.Retry != nil || boundTo(s) != "claude-a" {
 			t.Fatalf("view %+v", v)
 		}
 	})
-	t.Run("another request answered elsewhere at 80 s moves it, and the retry's later success does not move it back", func(t *testing.T) {
+	t.Run("another request answered elsewhere while the retry runs moves it, and the retry's later success does not move it back", func(t *testing.T) {
 		s, c := retrySetup(t, 160_000)
-		failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
-		c.add(61 * time.Second)
+		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
+		c.add(5 * time.Second)
 		pk(s, both...)
 		sent := c.t
-		c.add(19 * time.Second)
+		c.add(15 * time.Second)
 		if r := pk(s, credB); r.Reject {
-			t.Fatalf("declined after 75 s: %+v", r)
+			t.Fatalf("declined with its retry running: %+v", r)
 		}
 		answered(s, c, "claude:s1", "claude-b")
 		c.add(40 * time.Second)
@@ -420,7 +413,7 @@ func TestAnEpisodeFollowsThePicksModel(t *testing.T) {
 		c.add(time.Second)
 		s.Intercept(InterceptInput{Session: "s1", TraceID: "t2", Format: "claude", Model: "team-opus", RequestedModel: "team-opus", Tools: 3})
 		sent := c.t
-		c.add(76 * time.Second)
+		c.add(11 * time.Second)
 		pick(s, "claude:s1", "team-opus", []Candidate{credB}) // the episode over: another account
 		s.Observe(Usage{Provider: "claude", Model: opus, SessionID: "claude:s1", TraceID: "t2", AuthID: "claude-a", RequestedAt: sent,
 			Failed: true, ErrorText: "EOF", Latency: time.Second})
@@ -499,7 +492,7 @@ func TestTheHungMark(t *testing.T) {
 	t.Run("a retry that hung marks it, whatever began the episode", func(t *testing.T) {
 		s, c := retrySetup(t, 160_000)
 		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
-		c.add(20 * time.Second)
+		c.add(5 * time.Second)
 		answered(s, c, "claude:other", "claude-a") // another session: A's failure moments start over
 		pk(s, both...)
 		c.add(40 * time.Second)
@@ -524,10 +517,10 @@ func TestWhatEscDoes(t *testing.T) {
 			t.Fatalf("pick %+v", r)
 		}
 	})
-	t.Run("a cancel while Claude Code waits between retries leaves the episode running", func(t *testing.T) {
+	t.Run("a cancel while Claude Code waits to retry leaves the episode running", func(t *testing.T) {
 		s, c := retrySetup(t, 160_000)
-		failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
-		c.add(30 * time.Second) // Esc: no attempt was upstream, so no record
+		failed(s, c, "claude-a", "", 0, "context deadline exceeded", 20*time.Second, 0)
+		c.add(3 * time.Second) // Esc: no attempt was upstream, so no record
 		if r := pk(s, credB); !r.Reject {
 			t.Fatalf("pick %+v", r)
 		}
@@ -537,7 +530,7 @@ func TestWhatEscDoes(t *testing.T) {
 	})
 	t.Run("a switch ends the episode", func(t *testing.T) {
 		s, c := retrySetup(t, 160_000)
-		failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
+		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
 		s.Apply(Command{CommandID: "w1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "switch", AuthID: "claude-b"})
 		if r := pk(s, both...); r.AuthID != "claude-b" || s.Build().Sessions["s1"].Retry != nil {
 			t.Fatalf("pick %+v", r)
@@ -587,13 +580,13 @@ func TestTheTakeoverIsOfferedForTheSessionsModel(t *testing.T) {
 
 func TestEveryRequestOfTheBindingTakesPart(t *testing.T) {
 	s, c := retrySetup(t, 160_000)
-	failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
+	failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
 	if r := pick(s, "claude:s1:agent:x", opus, []Candidate{credB}); !r.Reject {
 		t.Fatalf("a subagent's pick %+v", r)
 	}
 	// A side request's success on A ends it kept.
 	s.Intercept(InterceptInput{Session: "s1", TraceID: "side", Format: "claude", Model: opus, RequestedModel: opus})
-	c.add(61 * time.Second)
+	c.add(time.Second)
 	pk(s, both...)
 	s.Observe(Usage{Provider: "claude", Model: opus, SessionID: "claude:s1", TraceID: "side", AuthID: "claude-a", RequestedAt: c.t, Output: 5})
 	if v := s.Build().Sessions["s1"]; v.Retry != nil || v.RetryOutcome == nil {

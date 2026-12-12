@@ -19,6 +19,12 @@ func failed(s *State, c *clock, authID, trace string, status int, text string, w
 		RequestedAt: c.t.Add(-wait), Failed: true, StatusCode: status, ErrorText: text, Latency: wait, TTFT: ttft})
 }
 
+// elsewhereFailed records a failure of claude-a by another session, s2, that ended now.
+func elsewhereFailed(s *State, c *clock, status int, text string) {
+	s.Observe(Usage{Provider: "claude", Model: "claude-opus-5-5", SessionID: "claude:s2", AuthID: "claude-a",
+		RequestedAt: c.t.Add(-time.Second), Failed: true, StatusCode: status, ErrorText: text, Latency: time.Second, TTFT: time.Second})
+}
+
 func moveLines(log []LogEntry) []LogEntry {
 	var out []LogEntry
 	for _, e := range log {
@@ -240,7 +246,7 @@ func TestTheSwitchRecordIsWrittenWhereTheBindingMoves(t *testing.T) {
 		if sw == nil || sw.Kind != MoveLeftOut || !sw.At.Equal(c.t) || len(moveLines(s.TakeLog())) != 1 {
 			t.Fatalf("record = %+v", sw)
 		}
-		if gen := s.Build().Sessions["s1"].Generation; gen != 1 {
+		if gen := s.sessions["claude:s1"].Generation; gen != 1 {
 			t.Fatalf("generation %d", gen)
 		}
 	})
@@ -284,11 +290,11 @@ func TestTheSwitchRecordIsWrittenWhereTheBindingMoves(t *testing.T) {
 	t.Run("a route to a provider with no binding yet, then its first routed reply", func(t *testing.T) {
 		s, c := twoAccounts(t)
 		served(s, c, "claude:s1", pick(s, "claude:s1", "claude-opus-5-5", both).AuthID, true)
-		before := s.Build().Sessions["s1"].Generation
+		before := s.sessions["claude:s1"].Generation
 		s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"})
 		s.Observe(Usage{Provider: "codex", Model: "gpt-6-sol", SessionID: "claude:s1", AuthID: "codex-a", RequestedAt: c.t, Output: 5})
 		v := s.Build().Sessions["s1"]
-		if v.LastSwitch != nil || v.Generation != before+1 || len(moveLines(s.TakeLog())) != 0 {
+		if v.LastSwitch != nil || s.sessions["claude:s1"].Generation != before+1 || len(moveLines(s.TakeLog())) != 0 {
 			t.Fatalf("view = %+v", v)
 		}
 	})
@@ -334,7 +340,7 @@ func TestAMoveSaysWhy(t *testing.T) {
 		// once its retry window passed.
 		{"a hang", func(s *State, c *clock) {
 			failed(s, c, "claude-a", "", 0, "EOF", 135*time.Second, 0)
-			c.add(76 * time.Second)
+			c.add(11 * time.Second)
 		}, MoveFailed, Cause{Kind: FailHang, WaitMs: 135000, Count: 1}},
 		{"two 529s", func(s *State, c *clock) {
 			failed(s, c, "claude-a", "", 529, "", time.Second, time.Second)
@@ -346,6 +352,25 @@ func TestAMoveSaysWhy(t *testing.T) {
 			failed(s, c, "claude-a", "", 404, `{"error":{"message":"model_not_supported"}}`, time.Second, time.Second)
 		}, MoveModel, Cause{Kind: FailModel, Status: 404, WaitMs: 1000, Count: 1, Model: "claude-opus-5-5"}},
 		{"no failure seen", func(*State, *clock) {}, MoveLeftOut, Cause{}},
+		// The proxy cools an account after a refusal, whichever request it was: another session's
+		// recent refusal is why the proxy left the account out.
+		{"another session's refused sign-in", func(s *State, c *clock) {
+			c.add(6 * time.Minute)
+			elsewhereFailed(s, c, 403, "")
+		}, MoveLeftOut, Cause{Kind: FailSignIn, Status: 403}},
+		{"another session's 429", func(s *State, c *clock) { elsewhereFailed(s, c, 429, "") },
+			MoveLeftOut, Cause{Kind: FailRate, Status: 429}},
+		{"another session's refusal 31 minutes before", func(s *State, c *clock) {
+			elsewhereFailed(s, c, 403, "")
+			c.add(31 * time.Minute)
+		}, MoveLeftOut, Cause{}},
+		{"another session's refusal, then a success on the account", func(s *State, c *clock) {
+			elsewhereFailed(s, c, 403, "")
+			c.add(time.Second)
+			s.Observe(Usage{Provider: "claude", Model: "claude-opus-5-5", SessionID: "claude:s2", AuthID: "claude-a", RequestedAt: c.t, Output: 5})
+		}, MoveLeftOut, Cause{}},
+		{"another session's lost connection", func(s *State, c *clock) { elsewhereFailed(s, c, 0, "EOF") },
+			MoveLeftOut, Cause{}},
 		{"a cancel is not the account's", func(s *State, c *clock) { failed(s, c, "claude-a", "", 499, "context canceled", 45*time.Second, 0) },
 			MoveLeftOut, Cause{}},
 		{"a removed account", func(s *State, c *clock) {

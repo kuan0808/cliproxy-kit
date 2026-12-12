@@ -91,6 +91,43 @@ func TestFailureMomentsAndRests(t *testing.T) {
 	})
 }
 
+// A failure with no status that ended in under a second is this machine's network, not the
+// account: a lost network fails every account at once, and resting them would move their sessions
+// onto cold caches. It does not count toward rest; one that waited a second or more still does.
+func TestAnInstantFailureWithNoStatusDoesNotCount(t *testing.T) {
+	for _, f := range []struct{ name, text string }{{"a refused connection", "dial tcp: connect: connection refused"},
+		{"an unreachable network", "dial tcp: connect: network is unreachable"}, {"a failed lookup", "dial tcp: lookup api.anthropic.com: no such host"}} {
+		t.Run(f.name, func(t *testing.T) {
+			s, c := twoAccounts(t)
+			for range 3 {
+				attemptEnds(s, c, "claude:s1", "claude-a", 0, f.text, 300*time.Millisecond, 0)
+				c.add(time.Minute)
+			}
+			if resting(s, "claude-a") || s.creds["claude-a"].health.moments != 0 {
+				t.Fatalf("moments %d", s.creds["claude-a"].health.moments)
+			}
+		})
+	}
+	t.Run("one that waited a second still counts", func(t *testing.T) {
+		s, c := twoAccounts(t)
+		attemptEnds(s, c, "claude:s1", "claude-a", 0, "connection reset by peer", time.Second, 0)
+		c.add(time.Minute)
+		attemptEnds(s, c, "claude:s1", "claude-a", 0, "connection reset by peer", time.Second, 0)
+		if !resting(s, "claude-a") {
+			t.Fatal("two moments of a connection lost after a second did not rest the account")
+		}
+	})
+	t.Run("a quick failure with a status still counts", func(t *testing.T) {
+		s, c := twoAccounts(t)
+		attemptEnds(s, c, "claude:s1", "claude-a", 529, "", 200*time.Millisecond, 200*time.Millisecond)
+		c.add(time.Minute)
+		attemptEnds(s, c, "claude:s1", "claude-a", 529, "", 200*time.Millisecond, 200*time.Millisecond)
+		if !resting(s, "claude-a") {
+			t.Fatal("two quick 529s did not rest the account")
+		}
+	})
+}
+
 // Only the failures the proxy holds no account back for count toward rest.
 func TestOnlyFailuresTheProxyDoesNotCoolCount(t *testing.T) {
 	cases := []struct {

@@ -31,9 +31,14 @@ type health struct {
 	until    time.Time // the current or last rest's end
 }
 
-// restCounts tells whether a failure kind counts toward rest: the failures the proxy cools no account
-// for, or only briefly.
-func restCounts(kind string) bool {
+// restCounts tells whether a failure counts toward rest: the kinds the proxy cools no account for,
+// or only briefly, except a failure with no status that ended in under a second. That one is this
+// machine's network more often than the account (a lost network fails every account at once), and
+// resting the accounts would only move their sessions onto cold caches.
+func restCounts(kind string, status int, wait time.Duration) bool {
+	if status == 0 && wait < time.Second {
+		return false
+	}
 	switch kind {
 	case FailHang, FailConnection, FailTimeout, FailOverloaded, FailServer:
 		return true
