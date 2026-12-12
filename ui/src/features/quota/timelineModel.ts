@@ -234,6 +234,20 @@ export function refillsAt(
     .map((id) => labels.get(id) ?? id);
 }
 
+/**
+ * When the pool serves again after a stop where it stops: the first time no account can serve, or
+ * the week running out. Undefined at any other stop; null when it does not before the forecast ends.
+ */
+export function servesAgainAt(
+  pace: QuotaPilotTimelinePace | null,
+  stop: Stop
+): number | null | undefined {
+  if (!pace) return undefined;
+  if (stop.t === pace.emptyAtMs) return pace.backAtMs;
+  if (stop.t === pace.weekEmptyAtMs) return pace.weekBackAtMs;
+  return undefined;
+}
+
 export type AccountMark = QuotaPilotTimelineMark & { label: string };
 
 /** Every account's resets in place within [from, to], in time order. */
@@ -280,46 +294,143 @@ export const tOf = (f: Frame, x: number) =>
 const r = (n: number) => Math.round(n * 10) / 10;
 
 /**
- * A step series between `from` and `to` as an SVG path: level until the next point, then straight
- * up or down to it, a point at `to` included. Empty where the series has no value.
+ * A step series between `from` and `to` as the corners of its line, in pixels: level until the next
+ * point, then straight up or down to it, a point at `to` included. Empty where the series has no
+ * value.
  */
-export function stepPath(f: Frame, points: number[][], from: number, to: number): string {
-  if (to <= from) return '';
+export function stepPoints(f: Frame, points: number[][], from: number, to: number): number[][] {
+  if (to <= from) return [];
   const start = stepAt(points, from);
   const inside = points.filter(([t]) => t > from && t <= to);
-  if (start === null && inside.length === 0) return '';
+  if (start === null && inside.length === 0) return [];
   const [t0, v0] = start === null ? inside.shift()! : [from, start];
-  if (t0 >= to) return '';
-  let d = `M${r(xOf(f, t0))} ${r(yOf(f, v0))}`;
+  if (t0 >= to) return [];
+  const corners = [[r(xOf(f, t0)), r(yOf(f, v0))]];
   inside.forEach(([t, v]) => {
-    d += `H${r(xOf(f, t))}V${r(yOf(f, v))}`;
+    corners.push([r(xOf(f, t)), corners[corners.length - 1][1]], [r(xOf(f, t)), r(yOf(f, v))]);
   });
-  return `${d}H${r(xOf(f, to))}`;
+  corners.push([r(xOf(f, to)), corners[corners.length - 1][1]]);
+  return corners;
 }
 
-/** The space from one line of a marker's label to the next. */
-export const LABEL_LINE = 13;
+/** A step line's corners as an SVG path: each corner after the first is level, then up or down. */
+export const stepD = (corners: number[][]) =>
+  corners.map(([x, y], i) => (i === 0 ? `M${x} ${y}` : i % 2 ? `H${x}` : `V${y}`)).join('');
+
+/** A step series between `from` and `to` as an SVG path. */
+export const stepPath = (f: Frame, points: number[][], from: number, to: number) =>
+  stepD(stepPoints(f, points, from, to));
+
+/** A rectangle on the chart, in pixels. */
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** Whether the segment from `a` to `b` passes through the box (Liang-Barsky clipping). */
+function crosses(box: Box, [x1, y1]: number[], [x2, y2]: number[]): boolean {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let lo = 0;
+  let hi = 1;
+  const sides = [
+    [-dx, x1 - box.x],
+    [dx, box.x + box.width - x1],
+    [-dy, y1 - box.y],
+    [dy, box.y + box.height - y1],
+  ];
+  for (const [p, q] of sides) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else if (p < 0) lo = Math.max(lo, q / p);
+    else hi = Math.min(hi, q / p);
+    if (lo > hi) return false;
+  }
+  return true;
+}
+
+/** Whether a line, its corners running left to right, passes through the box. */
+function hits(box: Box, line: number[][]): boolean {
+  // Skip to the first segment that reaches the box's left edge.
+  let lo = 0;
+  let hi = line.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (line[mid + 1][0] < box.x) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < line.length - 1 && line[i][0] <= box.x + box.width; i += 1) {
+    if (crosses(box, line[i], line[i + 1])) return true;
+  }
+  return false;
+}
+
+/** The space a label keeps from every line and mark around it. */
+export const LABEL_GAP = 5;
 
 /**
- * Where a label of `lines` lines, `width` pixels wide, goes for a marker at (x, y): its first
- * baseline centred above the marker, below it where the plot's top is too near, and moved in to
- * stay inside the plot with the plate behind it.
+ * Where a label `width` by `height` pixels goes for a marker at (x, y): the place inside the plot
+ * nearest the marker, above it rather than below and centred rather than aside, that keeps
+ * LABEL_GAP from every line (each a list of corners running left to right) and every box. A label
+ * of the week ahead keeps right of `ahead`, now's x, where it can; across it next, where the week
+ * ahead is too narrow; over the past only when nothing else is clear. Where the plot has no such
+ * place, centred above the marker.
  */
-export function labelAt(
+export function placeLabel(
   f: Frame,
   x: number,
   y: number,
   width: number,
-  lines: number
-): { x: number; y: number } {
-  const half = width / 2 + 4;
-  const lo = f.pad.left + half;
-  const hi = f.width - f.pad.right - half;
-  const above = y - 9 - LABEL_LINE * (lines - 1);
-  return {
-    x: lo > hi ? (f.pad.left + f.width - f.pad.right) / 2 : Math.min(hi, Math.max(lo, x)),
-    y: above - 9 < f.pad.top ? y + 16 : above,
+  height: number,
+  lines: number[][][],
+  boxes: Box[],
+  ahead = f.pad.left
+): Box {
+  const [left, right] = [f.pad.left, f.width - f.pad.right];
+  const [top, bottom] = [f.pad.top, f.height - f.pad.bottom];
+  const free = (b: Box) => {
+    const room = {
+      x: b.x - LABEL_GAP,
+      y: b.y - LABEL_GAP,
+      width: b.width + 2 * LABEL_GAP,
+      height: b.height + 2 * LABEL_GAP,
+    };
+    return !boxes.some((o) => overlaps(room, o)) && !lines.some((l) => hits(room, l));
   };
+  const places: { box: Box; cost: number }[] = [];
+  for (let bx = left; bx + width <= right; bx += 3) {
+    for (let by = top; by + height <= bottom; by += 2) {
+      const dx = Math.max(bx - x, 0, x - bx - width);
+      const dy = Math.max(by - y, 0, y - by - height);
+      const behind = bx >= ahead ? 0 : bx + width > ahead ? 40 : 1000;
+      const cost =
+        Math.hypot(dx, dy) + (by > y ? 6 : 0) + Math.abs(bx + width / 2 - x) * 0.05 + behind;
+      places.push({ box: { x: bx, y: by, width, height }, cost });
+    }
+  }
+  places.sort((a, b) => a.cost - b.cost);
+  const found = places.find((p) => free(p.box));
+  if (found) return found.box;
+  const bx = Math.min(Math.max(x - width / 2, left), Math.max(left, right - width));
+  return { x: bx, y: Math.max(top, y - 8 - height), width, height };
+}
+
+/**
+ * A vertical line at `x` from `y1` down to `y2` as the stretches drawn of it: broken, with
+ * LABEL_GAP either side, where it would run through the label.
+ */
+export function around(x: number, y1: number, y2: number, label: Box | null): number[][] {
+  if (!label || x <= label.x - LABEL_GAP || x >= label.x + label.width + LABEL_GAP)
+    return [[y1, y2]];
+  return [
+    [y1, Math.min(y2, label.y - LABEL_GAP)],
+    [Math.max(y1, label.y + label.height + LABEL_GAP), y2],
+  ].filter(([a, b]) => b > a);
 }
 
 /** The area under a step path, down to 0. */
@@ -330,19 +441,18 @@ export function areaPath(f: Frame, points: number[][], from: number, to: number)
   return `${line}V${r(yOf(f, 0))}H${startX}Z`;
 }
 
-/** Points joined by straight lines. */
-export function linePath(f: Frame, points: number[][]): string {
-  return points.map((p, i) => `${i ? 'L' : 'M'}${r(xOf(f, p[0]))} ${r(yOf(f, p[1]))}`).join('');
-}
+/** Points joined by straight lines, as corners in pixels. */
+export const linePoints = (f: Frame, points: number[][]) =>
+  points.map((p) => [r(xOf(f, p[0])), r(yOf(f, p[1]))]);
 
-/** The top of the percent axis and its ticks: whole accounts, at most five ticks. */
+/** Corners joined by straight lines, as an SVG path. */
+export const lineD = (corners: number[][]) =>
+  corners.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join('');
+
+/** The percent axis: every account full at the top, half of it, and nothing. */
 export function percentTicks(capacity: number): { max: number; ticks: number[] } {
-  if (capacity <= 1) return { max: 1, ticks: [0, 0.5, 1] };
-  const step = Math.ceil(capacity / 4);
-  const max = Math.ceil(capacity / step) * step;
-  const ticks: number[] = [];
-  for (let v = 0; v <= max; v += step) ticks.push(v);
-  return { max, ticks };
+  const max = Math.max(1, capacity);
+  return { max, ticks: [0, max / 2, max] };
 }
 
 /** Local midnights within [from, to], spaced at least `minGap` pixels apart. */

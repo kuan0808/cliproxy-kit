@@ -1,7 +1,8 @@
 /* ============================================================
  * Forecast view: a card per provider with its pooled quota left,
  * the pace's burn and when it runs out, a chart of the past and
- * the pace continued, the picked point's card, and its accounts.
+ * the pace continued (more of it with Details on), the picked
+ * point's card, and its accounts.
  * Layout answers to the view's own width (container queries).
  * ============================================================ */
 
@@ -160,11 +161,11 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 }
 
-// The pool's figure on the left, the pace's on the right.
+// The pool's figure on the left, the pace's line on the right, on the caption's baseline.
 .headline {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
   gap: 10px 24px;
   margin: 14px 0 6px;
@@ -197,30 +198,11 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
 .pace {
-  display: grid;
-  gap: 2px;
   margin: 0;
   font-size: 13px;
+  color: var(--text-secondary);
   text-align: right;
   font-variant-numeric: tabular-nums;
-
-  dt {
-    color: var(--text-secondary);
-  }
-
-  dd {
-    margin: 0;
-    color: var(--text-primary);
-  }
-
-  dd[data-tone='empty'] {
-    color: var(--error-color);
-    font-weight: 600;
-  }
-}
-
-.burn {
-  font-weight: 600;
 }
 
 .note {
@@ -346,21 +328,19 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   stroke: var(--forecast-limit);
 }
 
-.empty {
+// Where no account can serve: a point on the forecast line, its words placed clear of every line.
+.runOut {
   circle {
-    fill: var(--error-color);
-  }
-
-  // A plate in the card's colour behind the label, so no line of the chart shows through it:
-  // neither the forecast line beneath nor a refill line beside it, between its words or its lines.
-  rect {
-    fill: var(--bg-primary);
+    fill: var(--text-primary);
+    stroke: var(--bg-primary);
+    stroke-width: 2;
   }
 
   text {
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
-    fill: var(--error-color);
+    fill: var(--text-primary);
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -378,11 +358,34 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 }
 
+// The legend, with Details on, and the Details switch at the row's end.
+// The switch first, at the right; the legend beside it where it fits, else on its own line below,
+// so the switch stays put as it turns the legend on.
+.chartFoot {
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+.detailsSwitch {
+  display: flex;
+  font-size: 12.5px;
+}
+
+.detailsLabel {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
 .legend {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   gap: 4px 14px;
-  margin: 8px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   font-size: 11.5px;

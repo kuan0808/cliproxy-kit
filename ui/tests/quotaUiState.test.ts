@@ -1,7 +1,7 @@
 /**
  * The page's remembered choices. The merge-on-write case is the one that matters: the tabs, the
- * view switch and the email toggle each write one field, so a whole-object write would drop the
- * others.
+ * view switch, the email toggle and the Forecast's Details switches each write one field, so a
+ * whole-object write would drop the others.
  */
 
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
@@ -47,7 +47,13 @@ describe('quota ui state', () => {
     writeQuotaUiState({ tab: 'claude' });
     writeQuotaUiState({ view: 'usage' });
     writeQuotaUiState({ showEmails: true });
-    expect(readQuotaUiState()).toEqual({ tab: 'claude', view: 'usage', showEmails: true });
+    writeQuotaUiState({ forecastDetails: ['claude'] });
+    expect(readQuotaUiState()).toEqual({
+      tab: 'claude',
+      view: 'usage',
+      showEmails: true,
+      forecastDetails: ['claude'],
+    });
   });
 
   test('keeps any provider tab; the page checks it against the providers it shows', () => {
@@ -56,8 +62,19 @@ describe('quota ui state', () => {
   });
 
   test('drops values outside the contract', () => {
-    storage.setItem(KEY, JSON.stringify({ tab: 7, view: 'cards', showEmails: 'yes' }));
-    expect(readQuotaUiState()).toEqual({ tab: undefined, view: undefined, showEmails: undefined });
+    storage.setItem(
+      KEY,
+      JSON.stringify({ tab: 7, view: 'cards', showEmails: 'yes', forecastDetails: 'claude' })
+    );
+    expect(readQuotaUiState()).toEqual({
+      tab: undefined,
+      view: undefined,
+      showEmails: undefined,
+      forecastDetails: undefined,
+    });
+    // A list keeps only the providers it names.
+    storage.setItem(KEY, JSON.stringify({ forecastDetails: ['codex', 3, null] }));
+    expect(readQuotaUiState()?.forecastDetails).toEqual(['codex']);
   });
 
   test('survives absent, malformed and non-object payloads', () => {

@@ -616,14 +616,21 @@ the tab; a refused key is not retried, since five wrong keys ban the address for
 follows the panel's theme, language and width.
 
 Its Forecast view draws `timeline` each minute, a card per provider and a chip per view: the pooled
-line solid where every account was read, faded and dashed where some were not, dotted where it is
-estimated, then the chosen pace's forecast dashed, with a mark on it where no account can serve
-(`empty_at`), labelled with when one can again (`back_at`). Its headline says when the week runs
-out (`week_empty_at`) and when it serves again after that (`week_back_at`). Each account has a thin
-line of its own; a search keeps only the accounts it matches, in the list and as stronger lines.
-The chart is one keyboard stop (a slider): the arrow keys step a reading, Page Up and Page Down a
-day, Home and End the ends; a point picked stays on its time as the chart refreshes. The pace opens
-on 24 hours and the range on 7 days, for each opening of the page. The Ledger reads the same
+line, then the chosen pace's forecast dashed, on an axis of every account full, half of it and
+nothing, with a point where no account can serve (`empty_at`) and one line of words, called the
+week running out when `empty_at` is `week_empty_at`. The words go to the place nearest the point
+that crosses neither line nor any point, right of now where there is room, across now next (now's
+line breaks around them), over the past last. One line beside the headline gives the pace's burn
+and when the week runs out (`week_empty_at`) or that it lasts. Picking the point where no account
+can serve, or where the week runs out, tells when one can again (`back_at`, `week_back_at`). A
+**Details** switch on each card, off at first and kept in the browser like the page's other choices,
+adds each account's thin line, every account full, resets in place and limit changes, and draws the
+pooled line faded and dashed where some account was not read and dotted where it is estimated, with
+a legend of only what is drawn; those fainter lines break around the words. A search keeps only the
+accounts it matches, in the list and, with Details on, as stronger lines. The chart is one keyboard
+stop (a slider): the arrow keys step a reading, Page Up and Page Down a day, Home and End the ends;
+a point picked stays on its time as the chart refreshes. The pace opens on 24 hours and the range
+on 7 days, for each opening of the page. The Ledger reads the same
 document for a line under each provider, when its week runs out at the 24-hour pace
 (`week_empty_at`) or that it lasts the week, which opens the Forecast view.
 
