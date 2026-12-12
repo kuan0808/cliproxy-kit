@@ -236,16 +236,13 @@ export function refillsAt(
 
 /**
  * When the pool serves again after a stop where it stops: the first time no account can serve, or
- * the week running out. Undefined at any other stop; null when it does not before the forecast ends.
+ * the week running out. Null at any other stop, and when it does not before the forecast ends.
  */
-export function servesAgainAt(
-  pace: QuotaPilotTimelinePace | null,
-  stop: Stop
-): number | null | undefined {
-  if (!pace) return undefined;
+export function servesAgainAt(pace: QuotaPilotTimelinePace | null, stop: Stop): number | null {
+  if (!pace) return null;
   if (stop.t === pace.emptyAtMs) return pace.backAtMs;
   if (stop.t === pace.weekEmptyAtMs) return pace.weekBackAtMs;
-  return undefined;
+  return null;
 }
 
 export type AccountMark = QuotaPilotTimelineMark & { label: string };

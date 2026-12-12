@@ -381,7 +381,6 @@
     "pace_lasts": "lasts past {{when}}",
     "runs_out": "Runs out {{when}}",
     "serves_again": "Serves again",
-    "serves_again_none": "Not before {{when}}",
     "no_readings": "No account of this provider has a weekly reading in this range.",
     "no_readings_model": "No account has a reading of its {{model}} week in this range.",
     "seen": "Seen in these {{days}} days: {{list}}.",
@@ -427,7 +426,7 @@
     "search_placeholder_usage": "Search projects or sessions",
     "search_label_usage": "Search usage",
     "search_placeholder_forecast": "Search accounts",
-    "search_label_forecast": "Search accounts on the chart"
+    "search_label_forecast": "Search accounts"
   },
   "auth_files": {
     "filter_all": "All",

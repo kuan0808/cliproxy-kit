@@ -419,7 +419,6 @@
     "pace_lasts": "хватит дольше {{when}}",
     "runs_out": "Кончится {{when}}",
     "serves_again": "Снова доступна",
-    "serves_again_none": "Не раньше {{when}}",
     "no_readings": "Ни у одного аккаунта этого провайдера нет недельных показаний за этот период.",
     "no_readings_model": "Ни у одного аккаунта нет показаний недели {{model}} за этот период.",
     "seen": "За эти {{days}} дн.: {{list}}.",
@@ -469,7 +468,7 @@
     "search_placeholder_usage": "Поиск по проектам и сессиям",
     "search_label_usage": "Поиск по использованию",
     "search_placeholder_forecast": "Поиск аккаунтов",
-    "search_label_forecast": "Поиск аккаунтов на графике"
+    "search_label_forecast": "Поиск аккаунтов"
   },
   "auth_files": {
     "filter_all": "Все",

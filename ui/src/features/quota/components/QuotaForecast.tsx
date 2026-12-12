@@ -603,14 +603,7 @@ function ForecastChart({
       sourceText,
       accounts,
       events: events.join(t('quota_usage.list_separator')),
-      back:
-        back === undefined
-          ? null
-          : back === null
-            ? t('quota_forecast.serves_again_none', {
-                when: formatDayTime(timeline.untilMs, locale),
-              })
-            : formatDayTime(back, locale),
+      back: back === null ? null : formatDayTime(back, locale),
     };
   }
 

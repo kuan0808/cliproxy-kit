@@ -443,8 +443,8 @@ describe('timeline chart model', () => {
   test('a stop where the pool stops serving says when it serves again', () => {
     const at = (t: number) => servesAgainAt(run, stops[stopAt(t)]);
     expect(at(NOW + 132 * H)).toBe(NOW + 144 * H);
-    expect(at(NOW + 48 * H)).toBeUndefined();
-    expect(at(NOW)).toBeUndefined();
+    expect(at(NOW + 48 * H)).toBeNull();
+    expect(at(NOW)).toBeNull();
     // A 5-hour stall first, then the week running out: each says its own.
     const later: QuotaPilotTimelinePace = {
       ...run!,
@@ -457,7 +457,7 @@ describe('timeline chart model', () => {
     const laterStop = (t: number) => laterStops.find((s) => s.t === t)!;
     expect(servesAgainAt(later, laterStop(NOW + 48 * H))).toBe(NOW + 50 * H);
     expect(servesAgainAt(later, laterStop(NOW + 132 * H))).toBeNull();
-    expect(servesAgainAt(null, stops[0])).toBeUndefined();
+    expect(servesAgainAt(null, stops[0])).toBeNull();
   });
 });
 

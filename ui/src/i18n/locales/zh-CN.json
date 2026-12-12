@@ -362,7 +362,6 @@
     "pace_lasts": "撑过 {{when}}",
     "runs_out": "{{when}} 用完",
     "serves_again": "恢复服务",
-    "serves_again_none": "{{when}} 之前不会",
     "no_readings": "这段时间内，这个供应商没有账号有每周读数。",
     "no_readings_model": "这段时间内，没有账号有 {{model}} 周额度的读数。",
     "seen": "近 {{days}} 天看到：{{list}}。",
@@ -406,7 +405,7 @@
     "search_placeholder_usage": "搜索项目或 session",
     "search_label_usage": "搜索用量",
     "search_placeholder_forecast": "搜索账号",
-    "search_label_forecast": "在图上搜索账号"
+    "search_label_forecast": "搜索账号"
   },
   "auth_files": {
     "filter_all": "全部",

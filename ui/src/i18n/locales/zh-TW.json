@@ -362,7 +362,6 @@
     "pace_lasts": "撐過 {{when}}",
     "runs_out": "{{when}} 用完",
     "serves_again": "恢復服務",
-    "serves_again_none": "{{when}} 之前不會",
     "no_readings": "這段時間內，這個供應商沒有帳號有每週讀數。",
     "no_readings_model": "這段時間內，沒有帳號有 {{model}} 週額度的讀數。",
     "seen": "近 {{days}} 天看到：{{list}}。",
@@ -406,7 +405,7 @@
     "search_placeholder_usage": "搜尋專案或 session",
     "search_label_usage": "搜尋用量",
     "search_placeholder_forecast": "搜尋帳號",
-    "search_label_forecast": "在圖上搜尋帳號"
+    "search_label_forecast": "搜尋帳號"
   },
   "auth_files": {
     "filter_all": "全部",
