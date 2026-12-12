@@ -67,6 +67,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -418,16 +419,46 @@ type deviceLookup struct {
 	at   time.Time
 }
 
-var lookupAddr = net.DefaultResolver.LookupAddr
+var tailnetRange = netip.MustParsePrefix("100.64.0.0/10")
 
-func lookupDevice(lookup func(context.Context, string) ([]string, error), addr, known string) {
+var lookupAddr = func(ctx context.Context, addr, server string) ([]string, error) {
+	if server == "" {
+		return net.DefaultResolver.LookupAddr(ctx, addr)
+	}
+	resolver := net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, server)
+		},
+	}
+	return resolver.LookupAddr(ctx, addr)
+}
+
+func lookupDevice(lookup func(context.Context, string, string) ([]string, error), addr, known string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	name := known
-	if names, errLookup := lookup(ctx, addr); errLookup == nil && len(names) > 0 {
-		if label, _, _ := strings.Cut(names[0], "."); label != "" {
-			name = label
+	label := func(ctx context.Context, server string) string {
+		names, err := lookup(ctx, addr, server)
+		if err != nil || len(names) == 0 {
+			return ""
 		}
+		first, _, _ := strings.Cut(names[0], ".")
+		return first
+	}
+
+	// The system resolver may not send reverse lookups to MagicDNS even on a tailnet.
+	// Leave the rest of the five seconds for the system if Tailscale has no answer.
+	var name string
+	if ip, err := netip.ParseAddr(addr); err == nil && tailnetRange.Contains(ip) {
+		short, stop := context.WithTimeout(ctx, time.Second)
+		name = label(short, "100.100.100.100:53")
+		stop()
+	}
+	if name == "" {
+		name = label(ctx, "")
+	}
+	if name == "" {
+		name = known
 	}
 	devices.Lock()
 	devices.names[addr] = deviceLookup{name: name, at: time.Now()}

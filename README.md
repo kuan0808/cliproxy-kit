@@ -209,9 +209,10 @@ in a container, or on a server that runs no client at all.
 bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/scripts/connect-claude-code.sh) https://proxy.example.ts.net:8317
 ```
 
-- **Devices.** With a reverse proxy such as Tailscale Serve in front, which tells the proxy where a
-  request came from, sessions from other devices show on the page under the device's name
-  (MagicDNS), else as "Other device". A client that reaches the port directly is not told apart.
+- **Devices.** When a reverse proxy such as Tailscale Serve forwards the client's address, Usage
+  shows the device's short name or "Other device" if DNS has no name. For `100.64.0.0/10`,
+  quota-pilot asks Tailscale's MagicDNS first, then the system resolver if needed. Other addresses
+  use only the system resolver. A client that reaches the port directly is not told apart.
 - **Names.** The proxy reads Claude Code's transcripts only beside them, as the same user. Elsewhere
   the band names each session; without it a session keeps the title of its first request.
 - **Plain http.** The script refuses an `http://` address on another machine; set `ALLOW_HTTP=1`
@@ -506,6 +507,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   From 0.1.19 to 0.1.20, updating the band is enough; the proxy plugin's behaviour is unchanged.
   `quota-pool` and its skill update when you run their two install lines again.
+- **0.4.1** restores device names in Usage when only MagicDNS knows them. Update quota-pilot in
+  the Plugin Store. The same library works on CLIProxyAPI 8.0.69 and 8.1.23. The band is unchanged.
 - **From 0.4.0:** the page is plainer, and Usage splits any window. Update quota-pilot from the
   Plugin Store; nothing changes for the band.
   - **New:** on Usage the 5-hour window, the week and each model's own week are cards; pick one to

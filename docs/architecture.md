@@ -448,9 +448,12 @@ days by default).
 
 A request came from another device when the last `X-Forwarded-For` entry (which a reverse proxy
 such as Tailscale Serve appends, so a client cannot forge it) is not one of this machine's
-addresses; a container on this machine that reaches the port directly is not told apart. That
-device is named by the name DNS gives its address (MagicDNS on a tailnet), looked up apart from the
-request. A session's device and what ran it are two tags on the page.
+addresses; a container on this machine that reaches the port directly is not told apart.
+quota-pilot looks up the address apart from the request and shows the first DNS label. For
+`100.64.0.0/10` it asks Tailscale's MagicDNS at `100.100.100.100` for up to one second because the
+system resolver can miss those reverse lookups. If that yields no name, the system resolver gets
+the rest of the five-second limit. All other addresses go straight to the system resolver. A
+failed refresh keeps the last known name. A session's device and what ran it are two tags on the page.
 
 Sessions are placed in projects by their repository. The band names it by its remote
 (`github.com/owner/name`), the same on every device and in every worktree, and a session no band

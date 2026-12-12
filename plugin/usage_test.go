@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -560,10 +561,14 @@ func TestASessionIsNamedAfterItsDevice(t *testing.T) {
 	devices.names = map[string]deviceLookup{}
 	devices.Unlock()
 	saved := lookupAddr
-	lookupAddr = func(_ context.Context, addr string) ([]string, error) {
-		if addr == "100.64.0.7" {
+	lookupAddr = func(ctx context.Context, addr, server string) ([]string, error) {
+		if addr == "100.64.0.7" && server == "100.100.100.100:53" {
+			if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > time.Second {
+				t.Error("MagicDNS lookup has no short timeout")
+			}
 			return []string{"laptop.tail1234.ts.net."}, nil
 		}
+		t.Errorf("unexpected lookup of %s via %q", addr, server)
 		return nil, errors.New("no name")
 	}
 	defer func() { lookupAddr = saved }()
@@ -579,6 +584,44 @@ func TestASessionIsNamedAfterItsDevice(t *testing.T) {
 	}
 	if info := sessionMeta(id); !info.Remote || info.Device != "laptop" {
 		t.Fatalf("after the lookup = %+v", info)
+	}
+}
+
+func TestDeviceNamesFallBackToSystemDNS(t *testing.T) {
+	const magic = "100.100.100.100:53"
+	for _, tc := range []struct {
+		addr    string
+		answer  []string
+		err     error
+		servers []string
+	}{
+		{"100.64.0.0", nil, context.DeadlineExceeded, []string{magic, ""}},
+		{"100.127.255.255", nil, nil, []string{magic, ""}},
+		{"100.97.0.1", []string{"."}, nil, []string{magic, ""}},
+		{"100.63.255.255", nil, nil, []string{""}},
+		{"100.128.0.0", nil, nil, []string{""}},
+		{"2001:db8::1", nil, nil, []string{""}},
+	} {
+		t.Run(tc.addr, func(t *testing.T) {
+			var servers []string
+			lookup := func(ctx context.Context, addr, server string) ([]string, error) {
+				servers = append(servers, server)
+				if addr != tc.addr {
+					t.Fatalf("looked up %s", addr)
+				}
+				if server == magic {
+					return tc.answer, tc.err
+				}
+				if ctx.Err() != nil {
+					t.Fatalf("system lookup started with %v", ctx.Err())
+				}
+				return []string{"office-mac.example."}, nil
+			}
+			lookupDevice(lookup, tc.addr, "")
+			if name := deviceName(tc.addr); name != "office-mac" || !slices.Equal(servers, tc.servers) {
+				t.Fatalf("device %q via %q, want office-mac via %q", name, servers, tc.servers)
+			}
+		})
 	}
 }
 

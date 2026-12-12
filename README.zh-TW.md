@@ -171,7 +171,7 @@ api_key_model_discovery = true   # Codex 0.156 起需要
 bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/scripts/connect-claude-code.sh) https://proxy.example.ts.net:8317
 ```
 
-- **裝置。** 前面有 Tailscale Serve 這類反向代理時，proxy 才知道請求從哪裡來：其他裝置的 session 會在用量頁標上裝置名稱（MagicDNS），查不到名稱時標成「其他裝置」。直接連到 port 的 client 無法區分。
+- **裝置。** Tailscale Serve 這類反向代理轉送 client 位址時，用量頁會標出裝置的短名稱，查不到名稱時顯示「其他裝置」。位址在 `100.64.0.0/10` 範圍內時，quota-pilot 會先問 Tailscale 的 MagicDNS，查不到再問系統的 DNS。其他位址只問系統的 DNS。直接連到 port 的 client 無法區分。
 - **名稱。** proxy 只有和 Claude Code 在同一台、用同一個使用者執行時，才會讀它的對話記錄。其他情況由額度列替每個 session 命名；沒裝額度列時，session 會沿用第一個請求當標題。
 - **純 http。** 其他機器上的 `http://` 位址會被腳本拒絕；網路本身已經加密時（例如 VPN），可以設定 `ALLOW_HTTP=1`。
 
@@ -387,6 +387,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 ## 更新與移除
 
 - **更新：** 面板的插件商店會提供 quota-pilot 的新版本，商店一裝好，proxy 就改跑新版，不必重新啟動。手動用同一個檔名蓋掉舊的程式庫，要等 proxy 重新啟動才會跑新版，重新啟動會中斷所有正在經過它的請求。額度列用 `claude plugin update quota-band@cliproxy-kit` 更新，或在 `/plugin` 的 **Marketplaces** 開啟自動更新；執行中的 session 用 `/reload-plugins` 載入新版。從 0.1.19 升到 0.1.20 只要更新額度列，proxy 外掛的行為沒有變更。`quota-pool` 和它的 skill 只要再跑一次那兩行安裝指令就會更新。
+- **升到 0.4.1** 後，只有 MagicDNS 查得到的裝置名稱也會顯示在用量頁。到插件商店更新 quota-pilot 即可。CLIProxyAPI 8.0.69 和 8.1.23 都能用同一個程式庫。額度列沒有變更。
 - **升到 0.4.0：** 頁面更簡潔，用量可以拆開任何一個時段。到插件商店更新 quota-pilot；額度列沒有變更。
   - **新功能：** 用量把 5 小時時段、這一週和每個模型自己的一週各做成一張卡片；點一張就把它依專案和 session 拆開。**每週 Fable** 拆的是 Fable 自己的一週；Fable 第一次讀數之前已經用掉的部分是一列 `首次讀數前已用`。帳本把每個供應商的帳號在每個時段加總，點用完時間那一行就會在預測裡打開那個時段。頁面會記住供應商、時段和用量的期間，下次打開時沿用。
   - **改名：** 標題 `用量帳本` 改成 `Quota Pilot`；用量的 `本週額度` 改成 `目前時段`；預測的 `所有模型` 改成 `每週`，`詳細資訊` 改成 `細節`；帳本的搜尋改成 `搜尋帳號`。頁面的中文用詞和這份 README 一致：外掛、額度、帳號、時段、session、用完。

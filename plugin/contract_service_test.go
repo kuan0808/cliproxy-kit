@@ -173,6 +173,8 @@ var sharedProxy struct {
 }
 
 func TestMain(m *testing.M) {
+	// Forwarded addresses in the fixtures must never reach a real DNS server.
+	lookupAddr = func(context.Context, string, string) ([]string, error) { return nil, nil }
 	code := m.Run()
 	if sharedProxy.stop != nil {
 		sharedProxy.stop()
