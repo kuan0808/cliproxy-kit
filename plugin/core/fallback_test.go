@@ -140,6 +140,68 @@ func TestSnapshotOmitsUnavailableManualFallbacks(t *testing.T) {
 	}
 }
 
+// A fallback whose target no account of its provider serves cannot run (docs/adr/0008): it stops
+// with a note before any session is sent to it, the band offers nothing, and the ledger marks the
+// rule. Before the host's registry is read, or while it names no account of the provider, the rule
+// is not checked and runs.
+func TestAFallbackToAModelNoAccountServesSaysSo(t *testing.T) {
+	s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5", "claude": "codex:gpt-6.3-astra", "claude-haiku": "gemini:gemini-3-pro"}})
+	stops := func() map[string]string { return s.Build().Config.FallbackStops }
+	if got := stops(); got["claude-fable"] != "unchecked" || got["claude"] != "unchecked" {
+		t.Fatalf("before the registry is read: %v", got)
+	}
+	served := func(opusOn ...string) {
+		var list []Registered
+		for _, id := range []string{"claude-a", "claude-b"} {
+			models := []string{"claude-fable-5-2", "claude-sonnet-5-5"}
+			for _, on := range opusOn {
+				if on == id {
+					models = append(models, "Claude-Opus-5-5")
+				}
+			}
+			list = append(list, Registered{ID: id, Provider: "claude", Models: models})
+		}
+		s.UpdateRegistry(append(list, Registered{ID: "codex-a", Provider: "codex", Models: []string{"gpt-6-sol"}}))
+	}
+	served()
+	if got := stops(); got["claude-fable"] != "unserved" || got["claude"] != "unserved" || got["claude-haiku"] != "unchecked" {
+		t.Fatalf("no account serves either target, and none is Gemini's: %v", got)
+	}
+	fableLeft(s, c, "claude-a", 0)
+	fableLeft(s, c, "claude-b", 0)
+	if d := s.Route(in); d.Handled {
+		t.Fatalf("routed to a model no account serves: %+v", d)
+	}
+	v := s.Build().Sessions["s1"]
+	if v.RouteNote != "claude is used up and no account serves its fallback claude-opus-5-5" || v.Fallback != nil {
+		t.Fatalf("note %q, offer %+v", v.RouteNote, v.Fallback)
+	}
+	// Served by a disabled account only: still none.
+	served("claude-b")
+	s.UpdateInventory([]CredInfo{{ID: "claude-a", Provider: "claude"}, {ID: "claude-b", Provider: "claude", Disabled: true}, {ID: "codex-a", Provider: "codex"}})
+	if got := stops(); got["claude-fable"] != "unserved" {
+		t.Fatalf("a disabled account serves it: %v", got)
+	}
+	// An enabled account the registry lists with no models yet: not known not to serve it.
+	s.UpdateInventory(inventory)
+	s.UpdateRegistry([]Registered{{ID: "claude-a", Provider: "claude"}, {ID: "claude-b", Provider: "claude", Models: []string{"claude-sonnet-5-5"}}})
+	if got := stops(); got["claude-fable"] != "unchecked" {
+		t.Fatalf("an account with no models yet: %v", got)
+	}
+	served("claude-a")
+	if got := stops(); got["claude-fable"] != "" || got["claude"] != "unserved" {
+		t.Fatalf("claude-a serves Opus: %v", got)
+	}
+	if d := s.Route(in); !d.Handled || d.Model != "claude-opus-5-5" {
+		t.Fatalf("route once served = %+v", d)
+	}
+	// An account the registry does not list leaves its provider's rules unchecked.
+	s.UpdateRegistry([]Registered{{ID: "claude-a", Provider: "claude", Models: []string{"claude-opus-5-5"}}})
+	if got := stops(); got["claude"] != "unchecked" {
+		t.Fatalf("no Codex account in the registry: %v", got)
+	}
+}
+
 func TestManualOfferLeavesContextFitToTheRoute(t *testing.T) {
 	s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "codex:proxy-model"}})
 	s.Route(in)

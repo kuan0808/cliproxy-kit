@@ -304,6 +304,9 @@ type State struct {
 	// cools an account after one, so a recent one is why the proxy left the account out of a pick.
 	// In memory only.
 	refusals map[string]refusal
+	// registry is host.auth.models' last answer, by account: the models each serves. Nil until
+	// read. In memory only.
+	registry map[string][]string
 	// The retry rule (retry.go), by binding and model: the episodes running; the bindings marked
 	// `hung`, whose account a pick skips; when a pick last answered another account (the takeover
 	// boundary); when a pick last answered the bound account with no record of that attempt yet.

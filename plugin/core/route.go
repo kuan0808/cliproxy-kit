@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -211,6 +212,8 @@ func (s *State) fallbackLocked(from, requested string, available map[string]bool
 			return Route{}, from + " is used up, and so is what it falls back to"
 		case !available[provider]:
 			return Route{}, from + " is used up and its fallback " + provider + " has no account on the proxy"
+		case s.targetLocked(provider, target) == StopUnserved:
+			return Route{}, from + " is used up and no account serves its fallback " + target
 		}
 		seen[provider+":"+modelKey(target)] = true
 		if s.healthLocked(provider, target, now) == "exhausted" {
@@ -223,6 +226,67 @@ func (s *State) fallbackLocked(from, requested string, available map[string]bool
 		}
 		return to, ""
 	}
+}
+
+// The two stops a fallback rule can carry: no enabled account of its provider serves the target,
+// or the host's registry does not say (the provider has no account, or an enabled one the registry
+// lists with no models or not at all).
+const (
+	StopUnserved  = "unserved"
+	StopUnchecked = "unchecked"
+)
+
+// UpdateRegistry keeps host.auth.models' answer: the models each account serves.
+func (s *State) UpdateRegistry(list []Registered) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.registry = map[string][]string{}
+	for _, r := range list {
+		s.registry[r.ID] = r.Models
+	}
+	s.dirty = true
+}
+
+// targetLocked is the stop a fallback to model on provider carries: "" when an enabled account
+// serves it.
+func (s *State) targetLocked(provider, model string) string {
+	key, seen, unknown := modelKey(model), false, false
+	for _, c := range s.creds {
+		if c.Provider != provider {
+			continue
+		}
+		seen = true
+		models := s.registry[c.ID]
+		switch {
+		case c.Disabled:
+		case slices.ContainsFunc(models, func(m string) bool { return modelKey(m) == key }):
+			return ""
+		case len(models) == 0:
+			unknown = true
+		}
+	}
+	if !seen || unknown {
+		return StopUnchecked
+	}
+	return StopUnserved
+}
+
+// stopsLocked is, per fallback map entry, the stop its target carries; nil when none does.
+func (s *State) stopsLocked() map[string]string {
+	var stops map[string]string
+	for key, value := range s.cfg.FallbackMap {
+		provider, target := fallbackTarget(value)
+		if target == "" {
+			continue
+		}
+		if stop := s.targetLocked(provider, target); stop != "" {
+			if stops == nil {
+				stops = map[string]string{}
+			}
+			stops[key] = stop
+		}
+	}
+	return stops
 }
 
 // routeLineLocked writes a route's start or end: who did it (note), the route, and the model a

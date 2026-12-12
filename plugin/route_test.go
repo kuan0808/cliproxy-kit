@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -360,4 +362,38 @@ func TestInventoryRecheckCanRequestABoundedQuotaRefresh(t *testing.T) {
 			t.Fatalf("ordinary routed request repeated a read: %+v, calls %v", d, calls)
 		}
 	})
+}
+
+// quota-pilot reads the models each account serves from the host (docs/adr/0008) on its loop's
+// poll, on a refresh and on a pool read: a fallback rule whose target no account serves is marked
+// before a session is sent to it.
+func TestTheHostsRegistryMarksAFallbackNoAccountServes(t *testing.T) {
+	for _, read := range []string{"poll", "refresh", "pool"} {
+		t.Run(read, func(t *testing.T) {
+			withPoolHost(t, func(t *testing.T, h *poolHost) {
+				state.SetConfig(core.Config{FallbackMap: map[string]string{"claude-fable": "claude-sonnet-5-5", "claude-opus": "codex:gpt-6-sol"}})
+				switch read {
+				case "poll":
+					ctx, cancel := context.WithCancel(t.Context())
+					defer synctest.Wait()
+					defer cancel()
+					go pollLoop(ctx)
+					time.Sleep(6 * time.Second) // the loop's first poll
+					synctest.Wait()
+				case "refresh":
+					if _, err := refreshResponse(); err != nil {
+						t.Fatal(err)
+					}
+				case "pool":
+					acceptKey("sk-made-up")
+					if status, body := poolGet(t, "sk-made-up", nil); status != http.StatusOK {
+						t.Fatalf("pool = %d %s", status, body)
+					}
+				}
+				if got := state.Build().Config.FallbackStops; !maps.Equal(got, map[string]string{"claude-fable": core.StopUnserved}) {
+					t.Fatalf("stops after a %s = %v", read, got)
+				}
+			})
+		})
+	}
 }

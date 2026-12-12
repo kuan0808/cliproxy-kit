@@ -171,6 +171,9 @@ type SnapshotConfig struct {
 	FallbackMap            map[string]string `json:"fallback_map"`
 	MinFiveHourLeftPercent float64           `json:"min_five_hour_left_percent"`
 	IdlePollMinutes        int               `json:"idle_poll_minutes"`
+	// FallbackStops marks the fallback map's entries whose target cannot be checked or that no
+	// account serves (docs/adr/0008), by key: StopUnchecked or StopUnserved.
+	FallbackStops map[string]string `json:"fallback_stops,omitempty"`
 }
 
 // ProviderView lists a provider's credentials in routing order.
@@ -373,6 +376,7 @@ func (s *State) buildLocked() Snapshot {
 			FallbackMap:            s.cfg.FallbackMap,
 			MinFiveHourLeftPercent: s.cfg.MinFiveHourLeftPercent,
 			IdlePollMinutes:        s.cfg.IdlePollMinutes,
+			FallbackStops:          s.stopsLocked(),
 		},
 		Providers:   map[string]*ProviderView{},
 		Sessions:    map[string]*SessionView{},

@@ -759,6 +759,9 @@ func poolResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 		state.UpdateInventory(in.List)
 	}
 	in.Registry, in.RegistryRead = readRegistry()
+	if in.RegistryRead {
+		state.UpdateRegistry(in.Registry)
+	}
 	body, errMarshal := json.Marshal(state.Pool(in))
 	if errMarshal != nil {
 		return nil, errMarshal
@@ -813,6 +816,14 @@ func readForPick(in core.PickInput) {
 	complete, _ := pollOnce(ctx, minRepoll, false)
 	state.Note(core.LogEntry{Session: core.RawSession(core.RootSession(in.Canonical, in.Parent)), Provider: in.Provider, Model: in.Model,
 		Ev: core.EventPickRead, OK: complete})
+}
+
+// readServed keeps the models each account serves, which a fallback rule is checked against
+// (docs/adr/0008).
+func readServed() {
+	if registry, ok := readRegistry(); ok {
+		state.UpdateRegistry(registry)
+	}
 }
 
 // readRegistry reads the model names the host's registry holds for every credential it holds;
@@ -905,6 +916,7 @@ func pollLoop(ctx context.Context) {
 		if last.IsZero() || (!state.Idle() && time.Since(last) >= interval) {
 			if complete, _ := pollOnce(ctx, minRepoll, false); complete {
 				last = time.Now()
+				readServed()
 			}
 		} else {
 			clearCooldowns() // a fall its wait took, with no reading to bring it
@@ -968,6 +980,7 @@ func refreshResponse() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	complete, outcomes := pollOnce(ctx, minRepoll, true)
+	readServed()
 	appendLog(state.TakeLog())
 	read, failed := 0, []pollOutcome{}
 	for _, o := range outcomes {
