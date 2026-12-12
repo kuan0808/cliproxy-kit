@@ -118,6 +118,9 @@ function blocksOf(usage: QuotaPilotUsage): Block[] {
   ];
 }
 
+/** Under a model's own week a note's start is that model's first reading, not the log's. */
+const noteKey = (key: string, kind: string) => `quota_usage.${key}${kind ? '_model' : ''}`;
+
 const periodText = (from: number, to: number, locale?: string) =>
   `${formatDay(from, locale)} → ${formatDay(to, locale)}`;
 
@@ -153,7 +156,9 @@ export function UsageTokens({ usage }: { usage: QuotaPilotUsage }) {
           composition={usage.composition}
           note={
             isWindowRange(usage.range) && anyBefore
-              ? t(windowKey('composition_week', usage.range))
+              ? usage.kind
+                ? t('quota_usage.composition_week_model', { model: modelOf(usage.kind) })
+                : t(windowKey('composition_week', usage.range))
               : t(rangeKey(usage.range))
           }
           cacheWrites={cacheWritesOf(
@@ -215,7 +220,8 @@ function WindowBlock({
   const covered = coveredFrom(before);
   if (before.length > 0 && covered) {
     notes.push(
-      t('quota_usage.before_note', {
+      t(noteKey('before_note', usage.kind), {
+        model: modelOf(usage.kind),
         when: formatDayTime(covered, locale),
         value: formatShare(before.reduce((sum, a) => sum + a.beforeLog, 0)),
         accounts: before
@@ -323,8 +329,12 @@ function RangeBlock({
     late.length === 0
       ? ''
       : late.length === block.accounts.length && minutes.size === 1
-        ? t('quota_usage.range_since', { when: formatDayTime(late[0].coveredFromMs ?? 0, locale) })
-        : t('quota_usage.range_since_accounts', {
+        ? t(noteKey('range_since', usage.kind), {
+            model: modelOf(usage.kind),
+            when: formatDayTime(late[0].coveredFromMs ?? 0, locale),
+          })
+        : t(noteKey('range_since_accounts', usage.kind), {
+            model: modelOf(usage.kind),
             list: late
               .map((a) => `${a.label} ${formatDayTime(a.coveredFromMs ?? 0, locale)}`)
               .join(t('quota_usage.list_separator')),
@@ -334,10 +344,15 @@ function RangeBlock({
   if (!block.known) notes.push(t('quota_usage.range_unknown_note'));
   else if (anyUnread && covered) {
     const when = formatDayTime(covered, locale);
+    const model = modelOf(usage.kind);
     notes.push(
       block.beforeLog > 0
-        ? t('quota_usage.range_unread_before_note', { when, value: formatShare(block.beforeLog) })
-        : t('quota_usage.range_unread_note', { when })
+        ? t(noteKey('range_unread_before_note', usage.kind), {
+            when,
+            model,
+            value: formatShare(block.beforeLog),
+          })
+        : t(noteKey('range_unread_note', usage.kind), { when, model })
     );
   }
   if (block.known && block.unread.length > 0) {
@@ -449,7 +464,7 @@ function DailyChart({
   // not known when it holds nothing else.
   const unknown = (i: number) => days[i].undated && totals[i] === 0;
   const used = (key: string, i: number) =>
-    t(`quota_usage.${key}${usage.kind ? '_model' : ''}`, {
+    t(noteKey(key, usage.kind), {
       value: formatShare(totals[i]),
       model: modelOf(usage.kind),
     });
@@ -457,7 +472,7 @@ function DailyChart({
     !block.known
       ? t('quota_usage.day_no_reading')
       : unread(days[i].day)
-        ? t('quota_usage.day_unread')
+        ? t(noteKey('day_unread', usage.kind), { model: modelOf(usage.kind) })
         : unknown(i)
           ? t('quota_usage.day_unknown')
           : days[i].undated

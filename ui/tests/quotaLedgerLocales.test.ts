@@ -26,3 +26,11 @@ for (const section of SECTIONS) describe(`${section} translations`, () => {
     });
   }
 });
+
+describe('zh-TW words', () => {
+  test("a name the panel shows is quoted as the panel shows it; the page's own words are its own", () => {
+    // The panel's section is 插件; this page calls a plugin 外掛 (CONTEXT.md, Words in zh-TW).
+    expect(zhTW.quota_pilot.failure_missing).toContain('「插件」');
+    expect(zhTW.quota_ledger.last_error).toContain('外掛');
+  });
+});

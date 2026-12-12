@@ -782,6 +782,52 @@ describe('usage view', () => {
     expect(markup).not.toContain('specialRow');
   });
 
+  test("a model's own week dates its notes from that model's first reading", () => {
+    // The account week counts from when logging began; a model's week from its first reading.
+    const notes = (kind: string) => {
+      const covered = providers.map((p) => ({
+        ...p,
+        accounts: p.accounts.map((a) => ({ ...a, covered_from: NOW_MS - 4 * 24 * H })),
+      }));
+      const week = report({ kind });
+      const ranged = report({
+        kind,
+        range: '7d',
+        known: true,
+        used: 0.6,
+        before_log: 0.2,
+        providers: covered,
+        daily: { claude: week7('claude') },
+      });
+      return [week, ranged]
+        .map((u) =>
+          render({
+            lens: kind || '7d',
+            period: u.range === '7d' ? '7d' : 'now',
+            state: { status: 'ready', usage: u, failure: null, latest: u },
+          })
+        )
+        .join('');
+    };
+    const fable = notes('7d_fable');
+    expect(fable).toContain('Hatched: the 96% already used at the first Fable reading on');
+    expect(fable).toContain('This week, since Fable&#x27;s first reading');
+    expect(fable).toContain('Fable&#x27;s readings began on');
+    expect(fable).toContain('Fable read since');
+    expect(fable).toContain('Before Fable&#x27;s first reading: tokens only');
+    for (const plain of ['after logging began', 'Logging began on', 'logged since'])
+      expect(fable).not.toContain(plain);
+    expect(fable).not.toContain('Before logging began');
+    const weekly = notes('');
+    expect(weekly).toContain('the first quota reading after logging began on');
+    expect(weekly).toContain('This week, since logging began');
+    expect(weekly).toContain('Logging began on');
+    expect(weekly).toContain('logged since');
+    expect(weekly).toContain('Before logging began: tokens only');
+    for (const model of ['first Fable reading', 'Fable read since', 'Fable&#x27;s readings'])
+      expect(weekly).not.toContain(model);
+  });
+
   test('a range: what it used across weeks, each day, and days before readings', () => {
     const covered = providers.map((p) => ({
       ...p,
