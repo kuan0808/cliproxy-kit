@@ -18,7 +18,7 @@ export type UsagePeriod = 'now' | '7d' | '30d';
 export const USAGE_PERIODS: readonly UsagePeriod[] = ['now', '7d', '30d'];
 
 const isWindow = (value: unknown): value is string =>
-  typeof value === 'string' && /^(5h|7d|7d_[a-z]+)$/.test(value);
+  typeof value === 'string' && /^(5h|7d(_[a-z0-9]+)*)$/.test(value);
 
 const QUOTA_UI_STATE_KEY = 'quota-pilot.uiState';
 

@@ -148,6 +148,8 @@ export function QuotaUsageView({
   const report = usage ?? state.latest;
   // The clock ticks by the minute; a report read since is newer, and nothing in it is in the future.
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
+  // The window of the report drawn, which while the next one loads is the last one's.
+  const drawn = usage?.kind || (usage?.range === '5h' ? '5h' : '7d');
 
   return (
     <section className={styles.usage} aria-label={t('quota_usage.title')}>
@@ -225,8 +227,8 @@ export function QuotaUsageView({
           )}
           <UsageTable
             usage={usage}
-            windowLabel={t(`quota_usage.col_share_${usage.mode === 'all' ? '7d' : lens}`, {
-              defaultValue: t('quota_usage.col_share', { window: kindLabel(t, lens) }),
+            windowLabel={t(`quota_usage.col_share_${drawn}`, {
+              defaultValue: t('quota_usage.col_share', { window: kindLabel(t, drawn) }),
             })}
             controls={
               lens !== '5h' && (

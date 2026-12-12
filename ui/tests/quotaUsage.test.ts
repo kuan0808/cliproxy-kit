@@ -326,8 +326,14 @@ describe('usage view', () => {
   test('provider total: the table names the window it splits, and the rows no session holds', () => {
     const markup = render();
     expect(markup).toContain('role="columnheader">Share of weekly quota<');
-    expect(render({ lens: '7d_fable' })).toContain(
+    const fable = report({ kind: '7d_fable' });
+    const ready = { status: 'ready' as const, usage: fable, failure: null, latest: fable };
+    expect(render({ lens: '7d_fable', state: ready })).toContain(
       'role="columnheader">Share of weekly Fable quota<'
+    );
+    // While the Weekly Fable report loads, the weekly one still drawn keeps its own head.
+    expect(render({ lens: '7d_fable', state: { status: 'loading', latest: usage } })).toContain(
+      'role="columnheader">Share of weekly quota<'
     );
     // Which accounts the rows no session holds come from is said once, above the table.
     expect(markup).toContain('Used before the first reading');
@@ -1600,6 +1606,41 @@ describe("a bar's card and the view's controls", () => {
     expect(pop(view.host)?.getAttribute('data-pinned')).toBe('');
     await view.run(() => tap(days[2]));
     expect(pop(view.host)).toBeNull();
+    view.unmount();
+  });
+
+  test('a pick holds its own day: a report of other days shows none picked', async () => {
+    const first = ranged();
+    const week = week7('claude').map((d) => ({
+      ...d,
+      day: new Date(Date.parse(d.day) - 7 * 24 * H).toISOString().slice(0, 10),
+    }));
+    const earlier = report({
+      range: '7d',
+      from: NOW_MS - 13 * 24 * H,
+      known: true,
+      used: 0.4,
+      daily: { claude: week },
+    });
+    let show: (next: typeof first) => void = () => {};
+    function Page() {
+      const [shown, setShown] = useState(first);
+      show = setShown;
+      const state = { status: 'ready' as const, usage: shown, failure: null, latest: shown };
+      return createElement(QuotaUsageView, { ...baseProps, period: '7d', state });
+    }
+    const view = await mount(createElement(Page));
+    const days = () => [...view.host.querySelectorAll<HTMLButtonElement>('.chartDay')];
+    const pressed = () =>
+      days().flatMap((day, i) => (day.getAttribute('aria-pressed') === 'true' ? [i] : []));
+    await view.run(() => days()[4].click());
+    expect(pop(view.host)?.getAttribute('data-pinned')).toBe('');
+    await view.run(() => show(earlier));
+    expect(pressed()).toEqual([]);
+    expect(pop(view.host)).toBeNull();
+    // The same days again: the day picked is the one drawn pressed.
+    await view.run(() => show(first));
+    expect(pressed()).toEqual([4]);
     view.unmount();
   });
 

@@ -36,11 +36,16 @@ export function PickableBars({
   detail: (index: number) => ReactNode;
   className?: string;
 }) {
-  // The bar pointed at shows over the one picked; the picked one keeps the tab stop.
-  const [picked, setPicked] = useState<number | null>(null);
-  const [hovered, setHovered] = useState<number | null>(null);
+  // Bars by key, so a pick holds only while its bar is drawn. The bar pointed at shows over the one
+  // picked; the picked one keeps the tab stop.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
   // The bar the keyboard is on; a press of the pointer hands the card back to the pointer.
-  const [focused, setFocused] = useState<number | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const at = (key: string | null) => {
+    const i = bars.findIndex((bar) => bar.key === key);
+    return i >= 0 ? i : null;
+  };
   // To begin with, the latest bar with any use, else the latest.
   let start = bars.length - 1;
   for (let i = bars.length - 1; i >= 0; i -= 1) {
@@ -49,21 +54,16 @@ export function PickableBars({
       break;
     }
   }
-  const chosen = picked !== null && picked < bars.length ? picked : null;
+  const chosen = at(picked);
   const stop = chosen ?? Math.max(0, start);
-  const shown =
-    hovered !== null && hovered < bars.length
-      ? hovered
-      : focused !== null && focused < bars.length
-        ? focused
-        : chosen;
+  const shown = at(hovered) ?? at(focused) ?? chosen;
   const walk = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step || bars.length === 0) return;
     e.preventDefault();
     const from = [...e.currentTarget.children].indexOf(document.activeElement as Element);
     const next = Math.min(bars.length - 1, Math.max(0, (from >= 0 ? from : stop) + step));
-    setPicked(next);
+    setPicked(bars[next].key);
     (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
   };
 
@@ -84,12 +84,12 @@ export function PickableBars({
             aria-label={bar.label}
             aria-pressed={chosen === i}
             tabIndex={i === stop ? 0 : -1}
-            onPointerEnter={(e) => e.pointerType !== 'touch' && setHovered(i)}
-            onFocus={() => setFocused(i)}
+            onPointerEnter={(e) => e.pointerType !== 'touch' && setHovered(bar.key)}
+            onFocus={() => setFocused(bar.key)}
             onBlur={() => setFocused(null)}
             onClick={() => {
               setFocused(null);
-              setPicked(chosen === i ? null : i);
+              setPicked(chosen === i ? null : bar.key);
             }}
           >
             {!bar.muted &&
