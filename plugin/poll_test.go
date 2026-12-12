@@ -128,6 +128,15 @@ func TestThePluginsErrorGoesOnceTheSameReadWorks(t *testing.T) {
 // reads the accounts first, within its short deadline, and goes by what it read. A session in use
 // on its account picks at once, reading nothing.
 func TestAPickAfterAQuietSpellReadsTheQuotaFirst(t *testing.T) {
+	pickReads := func() []core.LogEntry {
+		var out []core.LogEntry
+		for _, e := range state.TakeLog() {
+			if e.Ev == core.EventPickRead {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		twoClaudeAccounts(h)
 		if pollOnce(t.Context(), 0, false); h.reads["claude-a.json"] != 1 || h.reads["claude-b.json"] != 1 {
@@ -139,8 +148,12 @@ func TestAPickAfterAQuietSpellReadsTheQuotaFirst(t *testing.T) {
 		state.Observe(core.Usage{Provider: "claude", Model: "claude-opus-5-5", SessionID: "claude:busy", AuthID: "claude-b.json", RequestedAt: time.Now()})
 
 		time.Sleep(26 * time.Minute) // no request, so no reading: both go stale
+		state.TakeLog()
 		if got := pickOf(t, "after-lunch", "claude-a.json", "claude-b.json"); got != "claude-b.json" {
 			t.Fatalf("pick after a quiet spell = %s, want claude-b.json", got)
+		}
+		if reads := pickReads(); len(reads) != 1 || !reads[0].OK || reads[0].Session != "after-lunch" {
+			t.Fatalf("pick-read lines %+v", reads)
 		}
 		if h.reads["claude-a.json"] != 2 || h.reads["claude-b.json"] != 2 {
 			t.Fatalf("the pick after a quiet spell read %v, want each account read again", h.reads)
@@ -151,7 +164,7 @@ func TestAPickAfterAQuietSpellReadsTheQuotaFirst(t *testing.T) {
 		if got := pickOf(t, "busy", "claude-a.json", "claude-b.json"); got != "claude-b.json" {
 			t.Fatalf("a session in use moved to %s", got)
 		}
-		if h.reads["claude-a.json"] != 2 || h.reads["claude-b.json"] != 2 {
+		if h.reads["claude-a.json"] != 2 || h.reads["claude-b.json"] != 2 || len(pickReads()) != 0 {
 			t.Fatalf("a session in use waited for a read: %v", h.reads)
 		}
 	})
@@ -319,10 +332,14 @@ func TestAResetInPlaceClearsTheProxysCooldownOnThatAccount(t *testing.T) {
 			if got := cleared(); !slices.Equal(got, []string{"1"}) {
 				t.Fatalf("cleared %v, want a's index 1", got)
 			}
+			var lines []core.LogEntry
 			for _, e := range state.TakeLog() {
 				if e.Ev != "" {
-					t.Fatalf("the clear wrote an event line to the usage log: %+v", e)
+					lines = append(lines, e)
 				}
+			}
+			if len(lines) != 1 || lines[0].Ev != core.EventCooldownClear || lines[0].Account != "claude-a.json" || lines[0].OK == fails || lines[0].Counts() {
+				t.Fatalf("event lines %+v, want one cooldown-clear of claude-a.json, ok %v", lines, !fails)
 			}
 			if lastError := state.Build().LastError; fails != strings.HasPrefix(lastError, "reset cooldown 1: ") {
 				t.Fatalf("fails %v, last error %q", fails, lastError)

@@ -58,6 +58,9 @@ type LogEntry struct {
 	From  string `json:"from,omitempty"`
 	Move  string `json:"mv,omitempty"`
 	Cause *Cause `json:"c,omitempty"`
+	// Note is a counter's detail: the failure a decline keeps a retry for, why a thread was
+	// replayed, who started or ended a route, what a refused command asked and why it was refused.
+	Note string `json:"n,omitempty"`
 }
 
 // ModelWeek is a model's own weekly window as a reading names it (7d_fable, 7d_opus): the part
@@ -95,11 +98,27 @@ func (x *ModelWeeks) UnmarshalJSON(b []byte) error {
 // EventMove is a binding event: a thread moved to another account.
 const EventMove = "move"
 
+// Counters: event lines no report reads, kept so a later audit can tell how often each mechanism
+// acts (docs/architecture.md, "The usage log").
+const (
+	EventDecline       = "decline"        // a pick declined to keep a retry on its account (Note: the failure's kind; Since: ms after it)
+	EventReplay        = "replay"         // a thread continuation was answered thread_unsupported_request (Note: route or account)
+	EventPickRead      = "pick-read"      // a pick read the quota first (OK: every account read)
+	EventCooldownClear = "cooldown-clear" // the proxy was asked to clear an account's cooldown (OK: it did)
+	EventRoute         = "route"          // a route started (Note: auto or user; Cause.Model: the model it stands in for)
+	EventRouteEnd      = "route-end"      // a route ended (Note: auto, user or expired)
+	EventRefused       = "refused"        // the band's command was refused (Note: action: reason)
+)
+
 // Counts tells whether a report counts the line: not an event, nor a failure with neither tokens
 // nor a reading, so neither adds an account, a provider or coverage.
 func (e LogEntry) Counts() bool {
 	return e.Ev == "" && !(e.F != "" && e.Poll && e.Used5h == nil && e.Used7d == nil && len(e.X) == 0)
 }
+
+// Counter tells a counter's line: an event that is neither a move nor a retry, which the reports
+// leave out, as they show a session's failures, retries and moves only.
+func (e LogEntry) Counter() bool { return e.Ev != "" && e.Ev != EventMove && e.Ev != EventRetry }
 
 // DayOf names the calendar day, in loc, of a unix-millisecond time.
 var DayOf = func(ms int64, loc *time.Location) string { return time.UnixMilli(ms).In(loc).Format("2006-01-02") }
@@ -130,6 +149,18 @@ func readingOf(windows []Window) (LogEntry, bool) {
 		}
 	}
 	return e, e.Used5h != nil || e.Used7d != nil || len(e.X) > 0
+}
+
+// Note adds a counter's line the plugin writes of its own (a read before a pick, a cooldown
+// clear), at the time now unless it has one.
+func (s *State) Note(e LogEntry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e.T == 0 {
+		e.T = s.now().UnixMilli()
+	}
+	e.Poll = true
+	s.log = append(s.log, e)
 }
 
 // TakeLog returns the log lines gathered since the last call.

@@ -63,6 +63,9 @@ func (s *State) Apply(cmd Command) Ack {
 			sess.LastCommandAt = cmd.CreatedAt
 		}
 	}
+	if ack.Status == "rejected" {
+		s.log = append(s.log, LogEntry{T: now.UnixMilli(), Session: cmd.Session, Poll: true, Ev: EventRefused, Note: cmd.Action + ": " + ack.Reason})
+	}
 	s.addAckLocked(ack)
 	return ack
 }
@@ -112,11 +115,15 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		}
 		// No account is chosen until the first routed reply, so a route writes no switch record.
 		s.routes[root] = Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now}
+		s.routeLineLocked(EventRoute, root, s.routes[root], "user", "", now)
 		sess.Generation++
 		sess.GenerationAt = now
 		s.endEpisodesOfLocked(root)
 	case "unroute":
-		delete(s.routes, root)
+		if r, ok := s.routes[root]; ok {
+			delete(s.routes, root)
+			s.routeLineLocked(EventRouteEnd, root, r, "user", "", now)
+		}
 		if sess != nil {
 			s.noteLocked(sess, "")
 			sess.Generation++

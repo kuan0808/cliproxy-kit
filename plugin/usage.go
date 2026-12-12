@@ -75,6 +75,9 @@ func appendLines(entries []core.LogEntry) (failed []core.LogEntry) {
 		switch {
 		case errWrite == nil && logIndex.loaded:
 			for _, e := range lines {
+				if e.Counter() {
+					continue // no report reads a counter
+				}
 				logIndex.seq++
 				e.Seq = logIndex.seq
 				logIndex.pending = append(logIndex.pending, e)
@@ -213,6 +216,9 @@ func loadLogLocked(since time.Time) {
 		for _, e := range entries {
 			if e.T < since.UnixMilli() {
 				continue
+			}
+			if e.Counter() {
+				continue // no report reads a counter
 			}
 			logIndex.seq++
 			e.Seq = logIndex.seq

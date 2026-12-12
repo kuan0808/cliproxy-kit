@@ -763,25 +763,25 @@ func (s *State) NoteRead(authID, failure string, status int) {
 	}
 }
 
-// TakeCooldownClears returns, once each, the auth indexes of the accounts whose window reset in
-// place since the last call, whether a confirming reading took the reset or the wait did: the
-// cooldown the proxy set on each from the refusals before the reset no longer holds, and the proxy
-// cannot see the reset itself.
-func (s *State) TakeCooldownClears() []string {
+// TakeCooldownClears returns, once each, the accounts whose window reset in place since the last
+// call, by auth index, whether a confirming reading took the reset or the wait did: the cooldown
+// the proxy set on each from the refusals before the reset no longer holds, and the proxy cannot
+// see the reset itself.
+func (s *State) TakeCooldownClears() []CredInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	var out []string
+	var out []CredInfo
 	for _, c := range s.creds {
 		for kind := range c.tracks {
 			c.settle(kind, now)
 		}
 		if c.resetInPlace {
-			out = append(out, c.Index)
+			out = append(out, CredInfo{ID: c.ID, Provider: c.Provider, Index: c.Index})
 			c.resetInPlace = false
 		}
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
 	return out
 }
 
@@ -1412,6 +1412,10 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	if b != nil && !bound {
 		// The episode keeps the request on its account until it is offered again.
 		if e != nil && e.tries < retries && now.Before(e.giveUp()) {
+			provider, _, _ := strings.Cut(key, "|")
+			s.log = append(s.log, LogEntry{T: now.UnixMilli(), Session: RawSession(root), Agent: in.Canonical != root, Account: e.account,
+				Provider: provider, Model: in.Model, Poll: true, Ev: EventDecline, Note: e.cause.Kind,
+				Since: max(0, now.Sub(e.firstEnd).Milliseconds())})
 			return PickResult{Handled: true, Reject: true, Reason: s.declineLocked(e, in.Model, now)}, nil
 		}
 		// The attempt just answered with it may have failed: its record decides.
@@ -1725,6 +1729,7 @@ func (s *State) sweepLocked(now time.Time) {
 	for root, r := range s.routes {
 		if now.Sub(r.At) > r.ttl() {
 			delete(s.routes, root)
+			s.routeLineLocked(EventRouteEnd, root, r, "expired", "", now)
 			s.dirty = true
 		}
 	}

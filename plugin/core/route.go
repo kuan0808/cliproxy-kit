@@ -111,6 +111,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 				}
 			} else {
 				delete(s.routes, root)
+				s.routeLineLocked(EventRouteEnd, root, r, "auto", "", now)
 				s.dirty = true
 				routed = false
 			}
@@ -164,6 +165,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	}
 	to.At, to.Auto = now, true
 	s.routes[root] = to
+	s.routeLineLocked(EventRoute, root, to, "auto", modelKey(in.RequestedModel), now)
 	s.noteLocked(sess, "")
 	s.dirty = true
 	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: modelKey(in.RequestedModel) + " used up; automatic fallback"}
@@ -221,6 +223,23 @@ func (s *State) fallbackLocked(from, requested string, available map[string]bool
 		}
 		return to, ""
 	}
+}
+
+// routeLineLocked writes a route's start or end: who did it (note), the route, and the model a
+// fallback stands in for ("" for none).
+func (s *State) routeLineLocked(ev, root string, r Route, note, standsIn string, now time.Time) {
+	line := LogEntry{T: now.UnixMilli(), Session: RawSession(root), Provider: r.Provider, Model: r.Model, Poll: true, Ev: ev, Note: note}
+	if standsIn != "" {
+		line.Cause = &Cause{Model: standsIn}
+	}
+	s.log = append(s.log, line)
+}
+
+// replayLineLocked writes a thread continuation answered thread_unsupported_request, and why: the
+// session runs on a route, or its thread stays on an account it should not use.
+func (s *State) replayLineLocked(in InterceptInput, root, why string, now time.Time) {
+	s.log = append(s.log, LogEntry{T: now.UnixMilli(), Session: RawSession(root), Agent: in.Canonical != "" && in.Canonical != root,
+		Provider: "claude", Model: in.Model, Poll: true, Ev: EventReplay, Note: why})
 }
 
 func (s *State) noteLocked(sess *session, note string) {
@@ -350,6 +369,7 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 	if r, ok := s.routes[root]; ok && from != "" && applies(r) && !(r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel)) {
 		// A thread keeps one model, on one provider: its continuation cannot run on another.
 		if in.Thread != "" {
+			s.replayLineLocked(in, root, "route", now)
 			return InterceptDecision{Terminate: true, ErrorCode: threadUnsupported,
 				Message: "message threads are off while this session runs on " + r.Model}
 		}
@@ -374,6 +394,7 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 			canonical = root
 		}
 		if !s.threadStaysLocked(canonical, root, in.Model, now) {
+			s.replayLineLocked(in, root, "account", now)
 			return InterceptDecision{Terminate: true, ErrorCode: threadUnsupported,
 				Message: "quota-pilot: this session runs on another account now; its message thread stays on the one it left"}
 		}

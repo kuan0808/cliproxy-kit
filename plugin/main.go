@@ -318,7 +318,7 @@ func pick(raw []byte) (out []byte, err error) {
 	}
 	// After a quiet spell every reading is stale: a pick that would choose blind reads them first.
 	if state.NeedsQuotaRead(in) {
-		readForPick()
+		readForPick(in)
 	}
 	result := state.Pick(in)
 	switch {
@@ -801,7 +801,7 @@ const pickReadWait = 2 * time.Second
 
 // readForPick reads, within pickReadWait, the accounts not read in the last minute, for a pick that
 // would otherwise choose blind (core.State.NeedsQuotaRead).
-func readForPick() {
+func readForPick(in core.PickInput) {
 	pickReadMu.Lock()
 	defer pickReadMu.Unlock()
 	if !pickReadAt.IsZero() && time.Since(pickReadAt) < minRepoll {
@@ -810,7 +810,9 @@ func readForPick() {
 	pickReadAt = time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), pickReadWait)
 	defer cancel()
-	pollOnce(ctx, minRepoll, false)
+	complete, _ := pollOnce(ctx, minRepoll, false)
+	state.Note(core.LogEntry{Session: core.RawSession(core.RootSession(in.Canonical, in.Parent)), Provider: in.Provider, Model: in.Model,
+		Ev: core.EventPickRead, OK: complete})
 }
 
 // readRegistry reads the model names the host's registry holds for every credential it holds;
@@ -1121,9 +1123,11 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bo
 // refusing the account for every model until the cooldown ran out. A failed clear is the plugin's
 // error until a clear of that account works.
 func clearCooldowns() {
-	for _, index := range state.TakeCooldownClears() {
-		failed := "reset cooldown " + index + ": "
-		if _, err := callHost(pluginabi.MethodHostRoutingResetCooldown, pluginapi.HostRoutingResetCooldownRequest{AuthIndex: index}); err != nil {
+	for _, c := range state.TakeCooldownClears() {
+		failed := "reset cooldown " + c.Index + ": "
+		_, err := callHost(pluginabi.MethodHostRoutingResetCooldown, pluginapi.HostRoutingResetCooldownRequest{AuthIndex: c.Index})
+		state.Note(core.LogEntry{Account: c.ID, Provider: c.Provider, Ev: core.EventCooldownClear, OK: err == nil})
+		if err != nil {
 			state.NoteError(failed + err.Error())
 			continue
 		}

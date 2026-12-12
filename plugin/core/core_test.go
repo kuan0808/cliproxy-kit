@@ -38,6 +38,14 @@ func pick(s *State, canonical, model string, cands []Candidate) PickResult {
 	return s.Pick(PickInput{Provider: "claude", Model: model, Canonical: canonical, Parent: parentOf(canonical), Candidates: cands})
 }
 
+func indexes(clears []CredInfo) []string {
+	out := []string{}
+	for _, c := range clears {
+		out = append(out, c.Index)
+	}
+	return out
+}
+
 func parentOf(canonical string) string {
 	if i := strings.Index(canonical, agentMarker); i >= 0 {
 		return canonical[:i]
@@ -1299,11 +1307,11 @@ func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
 	c.add(time.Minute)
 	poll("claude-a", 1)
 	poll("claude-b", 0.8)
-	if got, want := s.TakeCooldownClears(), []string{"1", "2"}; !slices.Equal(got, want) {
+	if got, want := indexes(s.TakeCooldownClears()), []string{"1", "2"}; !slices.Equal(got, want) {
 		t.Fatalf("clears after the confirming reading = %+v, want %+v", got, want)
 	}
 	c.add(5 * time.Minute)
-	if got, want := s.TakeCooldownClears(), []string{"3"}; !slices.Equal(got, want) {
+	if got, want := indexes(s.TakeCooldownClears()), []string{"3"}; !slices.Equal(got, want) {
 		t.Fatalf("clears after the wait = %+v, want %+v", got, want)
 	}
 	if got := s.TakeCooldownClears(); len(got) != 0 {

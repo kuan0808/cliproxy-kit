@@ -839,6 +839,35 @@ func TestOneAccountsCredentialsKeepTheirOrder(t *testing.T) {
 // Failure lines with neither tokens nor a reading, and event lines, change no report: not its
 // accounts, providers, coverage or numbers. A failed attempt carrying a reading reads as that
 // reading did before.
+// A counter written while the log's index is loaded stays out of it, as one read from the file does.
+func TestACounterWrittenLiveStaysOutOfTheIndex(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	defer resetLogIndex()
+	saved := state
+	defer func() { state = saved }()
+	state = core.New(newBootID(), nil)
+	now := time.Now()
+	appendLines([]core.LogEntry{{T: now.Add(-time.Hour).UnixMilli(), Account: "claude-a", Provider: "claude", Session: "s1", Model: "claude-opus-5-5", Output: 10}})
+	if _, err := usageResponse(url.Values{"range": {"7d"}}); err != nil { // loads the index
+		t.Fatal(err)
+	}
+	appendLines([]core.LogEntry{{T: now.Add(-time.Minute).UnixMilli(), Session: "s5", Poll: true, Ev: core.EventRefused, Note: "switch: command too old"}})
+	if _, err := usageResponse(url.Values{"range": {"7d"}}); err != nil {
+		t.Fatal(err)
+	}
+	logMu.Lock()
+	defer logMu.Unlock()
+	if !logIndex.loaded {
+		t.Fatal("the index was not loaded")
+	}
+	for _, e := range append(logIndex.events, logIndex.pending...) {
+		if e.Counter() {
+			t.Fatalf("a counter in the index: %+v", e)
+		}
+	}
+}
+
 func TestFailureAndEventLinesChangeNoReport(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	resetLogIndex()
@@ -867,6 +896,14 @@ func TestFailureAndEventLinesChangeNoReport(t *testing.T) {
 		{T: at(-time.Hour), Account: "claude-gone", Provider: "claude", Session: "s3", Poll: true, F: core.FailServer, St: 502},
 		{T: at(-time.Hour), Account: "claude-gone", Provider: "claude", Session: "s3", Poll: true, Ev: core.EventMove, From: "claude-a", Move: core.MoveLeftOut},
 		{T: at(-time.Hour), Account: "codex-x", Provider: "codex", Session: "s4", Poll: true, F: core.FailRate, St: 429},
+		// Counters, which no report reads: s5 never had a request, and gets no row from them.
+		{T: at(-time.Hour), Account: "claude-a", Provider: "claude", Session: "s5", Model: "claude-opus-5-5", Poll: true, Ev: core.EventDecline, Note: core.FailConnection, Since: 400},
+		{T: at(-time.Hour), Provider: "claude", Session: "s5", Model: "claude-opus-5-5", Poll: true, Ev: core.EventReplay, Note: "account"},
+		{T: at(-time.Hour), Provider: "claude", Session: "s5", Model: "claude-opus-5-5", Poll: true, Ev: core.EventPickRead, OK: true},
+		{T: at(-time.Hour), Provider: "claude", Session: "s5", Model: "claude-opus-5-5", Poll: true, Ev: core.EventRoute, Note: "auto"},
+		{T: at(-time.Hour), Provider: "claude", Session: "s5", Model: "claude-opus-5-5", Poll: true, Ev: core.EventRouteEnd, Note: "auto"},
+		{T: at(-time.Hour), Session: "s5", Poll: true, Ev: core.EventRefused, Note: "switch: command too old"},
+		{T: at(-time.Hour), Account: "claude-a", Provider: "claude", Poll: true, Ev: core.EventCooldownClear, OK: true},
 	}
 	report := func(lines []core.LogEntry) map[string]string {
 		resetLogIndex()
