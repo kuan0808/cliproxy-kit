@@ -29,6 +29,25 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  # The library the release builds against go.mod's proxy, run in the newest proxy it is checked
+  # with: the contract tests against that proxy's module, the host contract with that library.
+  plugin-newest-proxy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: plugin/go.mod
+          cache-dependency-path: plugin/go.sum
+      - run: go build -buildmode=c-shared -o "$RUNNER_TEMP/quota-pilot.so" .
+      - run: go mod edit -require=github.com/router-for-me/CLIProxyAPI/v8@v8.1.23 && go mod tidy
+      - run: go test ./...
+        env:
+          QUOTA_PILOT_LIBRARY: ${{ runner.temp }}/quota-pilot.so
+
   page:
     runs-on: ubuntu-latest
     defaults:

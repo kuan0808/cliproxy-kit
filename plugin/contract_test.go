@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -614,9 +615,11 @@ func TestThePickAfterAFailedAttemptNamesTheAccountJustTried(t *testing.T) {
 	}
 }
 
-// Point 4: a pick carries no request or trace id of the proxy's, so a retry episode is scoped to
-// the binding.
-func TestAPickCarriesNoRequestOrTraceID(t *testing.T) {
+// Point 4: a pick carries the proxy's ids of its request only from CLIProxyAPI 8.1, as metadata:
+// request_id, and trace_id, the trace id the request's records carry; before 8.1 it carries none.
+// quota-pilot reads neither, only the session ids, so a retry episode is scoped to the session's
+// binding on every proxy it supports. Headers are the client's own as sent on both.
+func TestAPickCarriesTheRequestsIDsOnlyFrom8_1(t *testing.T) {
 	p := newContractProxy(t, contractSetup{retry: 3})
 	p.send(contractModel)
 	trace := p.hooks.requests()[0].TraceID
@@ -624,18 +627,40 @@ func TestAPickCarriesNoRequestOrTraceID(t *testing.T) {
 	if trace == "" {
 		t.Fatal("Intercept saw no trace id")
 	}
+	ids := map[string]string{}
 	for key, value := range pick.Options.Metadata {
 		lower := strings.ToLower(key)
 		if strings.Contains(lower, "request_id") || strings.Contains(lower, "trace") || fmt.Sprint(value) == trace {
-			t.Errorf("pick metadata %s = %v", key, value)
+			ids[key] = fmt.Sprint(value)
 		}
 	}
-	// The pick carries the client's own headers as sent, and nothing of the proxy's.
+	if proxyVersion(t) < "v8.1" {
+		if len(ids) != 0 {
+			t.Errorf("pick metadata before 8.1 carries %v", ids)
+		}
+	} else if len(ids) != 2 || ids["trace_id"] != trace || ids["request_id"] == "" || ids["request_id"] == trace {
+		t.Errorf("pick metadata from 8.1 carries %v, want trace_id %s and a request_id", ids, trace)
+	}
 	for key, values := range pick.Options.Headers {
 		if slices.Contains(values, trace) || key == "X-Request-Id" {
 			t.Errorf("pick header %s = %v", key, values)
 		}
 	}
+}
+
+// proxyVersion is the CLIProxyAPI module these tests run against, as go.mod names it.
+func proxyVersion(t *testing.T) string {
+	t.Helper()
+	info, ok := debug.ReadBuildInfo()
+	if ok {
+		for _, dep := range info.Deps {
+			if dep.Path == "github.com/router-for-me/CLIProxyAPI/v8" {
+				return dep.Version
+			}
+		}
+	}
+	t.Fatal("no CLIProxyAPI module in the build")
+	return ""
 }
 
 // verdict is what the proxy concluded from one failure on A, read from what it did.
