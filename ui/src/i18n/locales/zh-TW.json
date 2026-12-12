@@ -79,7 +79,6 @@
     "fallback_rule_model": "{{from}} 用完時改用 {{model}}",
     "fallback_unserved": "沒有帳號提供",
     "fallback_unchecked": "尚未檢查",
-    "fallback_offered": "在 Claude Code 裡提議",
     "fallback_sessions": "{{count}} 個 session 在 {{from}} 用完期間改用 {{model}}",
     "not_reported": "未回報",
     "serving_count": "{{count}} 個 session 使用中",

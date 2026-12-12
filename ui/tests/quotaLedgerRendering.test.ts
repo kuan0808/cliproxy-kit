@@ -101,8 +101,7 @@ describe('QuotaLedger rendering', () => {
     const markup = render({ snapshot: { status: 'live', snapshot: fell, failure: null } });
     expect(markup).toContain('2 sessions run claude-opus-5-5 while claude-fable-5-2 is used up');
     expect(markup).toContain('When claude-fable is used up: claude-opus-5-5<');
-    // Another provider's fallback runs from the band's offer alone.
-    expect(markup).toContain('When Claude is used up: gpt-6-sol (Codex) · offered in Claude Code<');
+    expect(markup).toContain('When Claude is used up: gpt-6-sol (Codex)<');
   });
 
   test('a fallback rule says when no account serves its target, or the plugin could not check', () => {
@@ -131,8 +130,7 @@ describe('QuotaLedger rendering', () => {
     );
     expect(markup).toContain('When Claude is used up: gpt-6-sol (Codex) · not checked<');
     expect(markup).toContain('When claude-haiku is used up: claude-sonnet-5-5<');
-    // A target named without its provider is still another provider's.
-    expect(markup).toContain('When claude-opus is used up: gpt-6.1-sol · offered in Claude Code<');
+    expect(markup).toContain('When claude-opus is used up: gpt-6.1-sol<');
     expect(markup).not.toContain('Automatic switch');
   });
 
@@ -158,7 +156,7 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('>100% used<');
     expect(markup).toContain('>5-hour used<');
     expect(markup).toContain('weekly quota used up');
-    expect(markup).toContain('When Claude is used up: gpt-6-sol (Codex) · offered in Claude Code<');
+    expect(markup).toContain('When Claude is used up: gpt-6-sol (Codex)<');
     expect(markup).toContain('Not reported'); // claude-b has no Fable window, claude-a does
     expect(markup).toContain('Updated 12 s ago');
     expect(markup).not.toContain('Seq ');

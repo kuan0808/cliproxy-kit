@@ -204,21 +204,16 @@ export function QuotaLedgerView({
           )}
           {Object.entries(live.config.fallbackMap).map(([from, to]) => {
             // A key is a provider, or the start of a model id, shown as written; a target a model
-            // whose id names its provider, or provider:model. A rule no account can run says so;
-            // one to another provider runs from the band's offer in Claude Code alone.
+            // whose id names its provider, or provider:model. A rule no account can run says so.
             const fromName = live.providers[from] ? getTypeLabel(t, from) : from;
             const [provider, model] = to.includes(':') ? to.split(':') : ['', to];
             const stop = live.config.fallbackStops[from];
-            const source = live.providers[from] ? from : providerOfModel(from);
-            const target = provider || providerOfModel(model);
             const note =
               stop === 'unserved'
                 ? t('quota_ledger.fallback_unserved')
                 : stop === 'unchecked'
                   ? t('quota_ledger.fallback_unchecked')
-                  : source && target && target !== source
-                    ? t('quota_ledger.fallback_offered')
-                    : '';
+                  : '';
             return (
               <span key={from} className={styles.footItem}>
                 {provider
@@ -241,13 +236,6 @@ export function QuotaLedgerView({
     </section>
   );
 }
-
-/** The provider that serves a model id, as quota-pilot guesses it (core.ProviderOfModel). */
-const providerOfModel = (model: string) => {
-  const id = model.toLowerCase();
-  if (id.includes('claude')) return 'claude';
-  return id.startsWith('gpt-') || id.includes('codex') ? 'codex' : '';
-};
 
 /** `in 11 hours · 10/04 19:59`, or null when the instant has passed or is unknown. */
 const resetLine = (atMs: number | null, now: number, locale?: string) =>

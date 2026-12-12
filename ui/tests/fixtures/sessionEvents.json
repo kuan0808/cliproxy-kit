@@ -1,4 +1,84 @@
 {
+  "s10": {
+    "accounts": [
+      {
+        "id": "claude-a",
+        "label": "d•••",
+        "provider": "claude",
+        "weight": 2500
+      }
+    ],
+    "agent": 0,
+    "composition": {
+      "requests": 1,
+      "tokens": {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input": 0,
+        "output": 100
+      },
+      "weights": {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input": 0,
+        "output": 2500
+      }
+    },
+    "events": [
+      {
+        "account": "claude-a",
+        "event": "move",
+        "label": "d•••",
+        "model": "claude-opus-5-5",
+        "move": "left-out",
+        "t": 1791999160000,
+        "to": "claude-b",
+        "to_label": "k•••",
+        "why": {
+          "kind": "hang",
+          "status": 524,
+          "wait_ms": 135000
+        }
+      },
+      {
+        "account": "claude-b",
+        "event": "move",
+        "label": "k•••",
+        "model": "claude-opus-5-5",
+        "move": "left-out",
+        "t": 1791999280000,
+        "to": "claude-a",
+        "to_label": "d•••",
+        "why": {
+          "kind": "model",
+          "model": "claude-sonnet-5-5",
+          "status": 404,
+          "wait_ms": 200
+        }
+      }
+    ],
+    "first": 1791999100000,
+    "id": "s10",
+    "last": 1791999100000,
+    "models": [
+      {
+        "name": "claude-opus-5-5",
+        "weight": 2500
+      }
+    ],
+    "path": "",
+    "project": "",
+    "tiers": [
+      {
+        "asked": "",
+        "provider": "claude",
+        "requests": 1,
+        "served": ""
+      }
+    ],
+    "title": "",
+    "unit": "10m"
+  },
   "s7": {
     "accounts": [],
     "agent": 0,

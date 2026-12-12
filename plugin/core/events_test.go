@@ -19,6 +19,16 @@ func TestCountersWriteEventLines(t *testing.T) {
 		}
 		return lines[0]
 	}
+	// A route's end and start, in the order written.
+	routeLines := func(s *State) []LogEntry {
+		var out []LogEntry
+		for _, e := range s.TakeLog() {
+			if e.Ev == EventRoute || e.Ev == EventRouteEnd {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
 	t.Run("a decline", func(t *testing.T) {
 		s, c := retrySetup(t, 4_000)
 		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
@@ -91,6 +101,49 @@ func TestCountersWriteEventLines(t *testing.T) {
 		c.add(40 * 24 * time.Hour)
 		s.Sweep()
 		if l := one(t, s, EventRouteEnd); l.Note != "expired" {
+			t.Fatalf("end %+v", l)
+		}
+	})
+	t.Run("an automatic route the user's press replaces", func(t *testing.T) {
+		s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5"}})
+		s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t})
+		fableLeft(s, c, "claude-a", 0)
+		fableLeft(s, c, "claude-b", 0)
+		s.Route(in)
+		s.TakeLog()
+		s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"})
+		if l := routeLines(s); len(l) != 2 || l[0].Ev != EventRouteEnd || l[0].Note != "replaced" || l[0].Provider != "claude" || l[0].Model != "claude-opus-5-5" ||
+			l[1].Ev != EventRoute || l[1].Note != "user" || l[1].Model != "gpt-6-sol" {
+			t.Fatalf("lines %+v", l)
+		}
+	})
+	t.Run("a route kept for another model that an automatic one replaces", func(t *testing.T) {
+		s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5", "claude-opus": "claude-sonnet-5-5"}})
+		fableLeft(s, c, "claude-a", 0)
+		fableLeft(s, c, "claude-b", 0)
+		s.Route(in)
+		s.TakeLog()
+		for _, id := range []string{"claude-a", "claude-b"} {
+			s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ResetAt: c.t.Add(3 * 24 * time.Hour), ObservedAt: c.t}})
+		}
+		in.RequestedModel = opus
+		if d := s.Route(in); !d.Handled || d.Model != "claude-sonnet-5-5" {
+			t.Fatalf("decision %+v", d)
+		}
+		if l := routeLines(s); len(l) != 2 || l[0].Ev != EventRouteEnd || l[0].Note != "replaced" || l[0].Model != "claude-opus-5-5" ||
+			l[1].Ev != EventRoute || l[1].Note != "auto" || l[1].Model != "claude-sonnet-5-5" || l[1].Cause == nil || l[1].Cause.Model != opus {
+			t.Fatalf("lines %+v", l)
+		}
+	})
+	t.Run("a route that expired while the plugin was down", func(t *testing.T) {
+		s, c := twoAccounts(t)
+		served(s, c, "claude:s1", "claude-a", false)
+		s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"})
+		saved := s.Export()
+		c.add(40 * 24 * time.Hour)
+		restarted := New("boot-2", c.now)
+		restarted.Import(saved)
+		if l := one(t, restarted, EventRouteEnd); l.Note != "expired" || l.Session != "s1" || l.Model != "gpt-6-sol" {
 			t.Fatalf("end %+v", l)
 		}
 	})

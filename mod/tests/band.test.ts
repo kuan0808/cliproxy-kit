@@ -745,8 +745,7 @@ test('quota pane lists every window kind for every account and says what the set
     expect(await pane.find({ text: /^Weekly Opus$/ })).toBeDefined()
     expect(await pane.find({ text: /^no such limit$/ })).toBeDefined()
     expect(await pane.find({ text: /^this session$/ })).toBeDefined()
-    // Another provider's fallback runs from the band's offer alone.
-    expect(await pane.find({ text: /^use gpt-6-sol \(Codex\) · offered on the band$/ })).toBeDefined()
+    expect(await pane.find({ text: /^use gpt-6-sol \(Codex\)$/ })).toBeDefined()
     const unread = await pane.find({ key: 'w-claude-d-7d_fable' })
     expect((unread?.children[2] as { props: { width: number } })?.props.width).toBe(26)
     await pane.unmount()
@@ -1424,7 +1423,7 @@ test('with confirmColdAbove 0 a switch while the cache is warm asks first', { op
 
 const PANE_MOUNT = { component: 'Pane', requestId: 'quota', props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 72, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } }
 
-test('the pane says which fallback no account serves, which the plugin could not check, and which the band offers', async ($, on) => {
+test('the pane says which fallback no account serves, and which the plugin could not check', async ($, on) => {
   stubSession(on, {
     ...SNAP,
     config: {
@@ -1438,8 +1437,7 @@ test('the pane says which fallback no account serves, which the plugin could not
   expect(await pane.find({ text: /^use claude-opus-5-5 · no account serves it$/ })).toBeDefined()
   expect(await pane.find({ text: /^use gpt-6-sol \(Codex\) · not checked$/ })).toBeDefined()
   expect(await pane.find({ text: /^use claude-sonnet-5-5$/ })).toBeDefined()
-  // A target named without its provider is still another provider's.
-  expect(await pane.find({ text: /^use gpt-6\.1-sol · offered on the band$/ })).toBeDefined()
+  expect(await pane.find({ text: /^use gpt-6\.1-sol$/ })).toBeDefined()
   await pane.unmount()
 })
 

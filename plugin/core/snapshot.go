@@ -114,8 +114,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 			return "route needs provider and model"
 		}
 		// No account is chosen until the first routed reply, so a route writes no switch record.
-		s.routes[root] = Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now}
-		s.routeLineLocked(EventRoute, root, s.routes[root], "user", "", now)
+		s.startRouteLocked(root, Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now}, "user", "", now)
 		sess.Generation++
 		sess.GenerationAt = now
 		s.endEpisodesOfLocked(root)

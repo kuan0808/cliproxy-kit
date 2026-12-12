@@ -1032,6 +1032,13 @@ func TestASessionsEventsAreReadBackFromTheLog(t *testing.T) {
 			Move: core.MoveUser, Cause: &core.Cause{Kind: core.FailHang, WaitMs: 135_000, Retries: 1}},
 		{T: at(-5 * time.Minute), Account: "claude-b", Provider: "claude", Session: "s9", Model: opus, Poll: true, Ev: core.EventRetry, Try: 1, Since: 61_000, OK: true},
 		{T: at(-5 * time.Minute), Account: "claude-b", Provider: "claude", Session: "s9", Model: opus, Output: 100},
+		// s10: the proxy left an account out after its refusals in other sessions, a 524 after a
+		// hang and a model it does not serve.
+		{T: at(-15 * time.Minute), Account: "claude-a", Provider: "claude", Session: "s10", Model: opus, Output: 100},
+		{T: at(-14 * time.Minute), Account: "claude-b", Provider: "claude", Session: "s10", Model: opus, Poll: true, Ev: core.EventMove, From: "claude-a",
+			Move: core.MoveLeftOut, Cause: &core.Cause{Kind: core.FailHang, Status: 524, WaitMs: 135_000}},
+		{T: at(-12 * time.Minute), Account: "claude-a", Provider: "claude", Session: "s10", Model: opus, Poll: true, Ev: core.EventMove, From: "claude-b",
+			Move: core.MoveLeftOut, Cause: &core.Cause{Kind: core.FailModel, Status: 404, WaitMs: 200, Model: sonnet}},
 	})
 	resetLogIndex() // read back from the files
 	get := func(fn func(url.Values) ([]byte, error), q url.Values) map[string]any {
@@ -1071,7 +1078,7 @@ func TestASessionsEventsAreReadBackFromTheLog(t *testing.T) {
 		}
 		return out
 	}
-	s7, s8, s9 := detail("s7"), detail("s8"), detail("s9")
+	s7, s8, s9, s10 := detail("s7"), detail("s8"), detail("s9"), detail("s10")
 	if ev := events(s7); len(ev) != 3 || ev[0]["event"] != "failed" || ev[0]["cause"] != core.FailHang || ev[0]["label"] != "d•••" ||
 		ev[2]["event"] != "retry" || ev[2]["status"].(float64) != 529 || ev[2]["since_first_ms"].(float64) != 61_000 {
 		t.Fatalf("s7 events %v", ev)
@@ -1083,6 +1090,9 @@ func TestASessionsEventsAreReadBackFromTheLog(t *testing.T) {
 	if ev := events(s9); len(ev) != 4 || ev[0]["answered"] != nil || ev[1]["answered"] != true || ev[0]["wait_ms"].(float64) != 45_000 ||
 		ev[2]["why"].(map[string]any)["retries"].(float64) != 1 || ev[3]["ok"] != true {
 		t.Fatalf("s9 events %v", ev)
+	}
+	if ev := events(s10); len(ev) != 2 || ev[0]["why"].(map[string]any)["wait_ms"].(float64) != 135_000 || ev[1]["why"].(map[string]any)["model"] != sonnet {
+		t.Fatalf("s10 events %v", ev)
 	}
 	// The page's fixture: the details with their times moved to a fixed epoch.
 	const epoch = 1_792_000_000_000 // 2026-10-15T06:13:20Z
@@ -1105,7 +1115,7 @@ func TestASessionsEventsAreReadBackFromTheLog(t *testing.T) {
 		}
 		return v
 	}
-	fixture, _ := json.MarshalIndent(rebase(map[string]any{"s7": s7, "s8": s8, "s9": s9}), "", "  ")
+	fixture, _ := json.MarshalIndent(rebase(map[string]any{"s7": s7, "s8": s8, "s9": s9, "s10": s10}), "", "  ")
 	fixture = append(fixture, '\n')
 	if os.Getenv("QUOTA_UPDATE_FIXTURES") == "1" {
 		if err := os.WriteFile(sessionEventsFixture, fixture, 0o644); err != nil {

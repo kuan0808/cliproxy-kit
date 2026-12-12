@@ -97,7 +97,6 @@
     "fallback_rule_model": "Когда {{from}} исчерпан: {{model}}",
     "fallback_unserved": "ни один аккаунт его не обслуживает",
     "fallback_unchecked": "не проверено",
-    "fallback_offered": "предлагается в Claude Code",
     "fallback_sessions_one": "{{count}} сессия работает на {{model}}, пока {{from}} исчерпан",
     "fallback_sessions_few": "{{count}} сессии работают на {{model}}, пока {{from}} исчерпан",
     "fallback_sessions_many": "{{count}} сессий работают на {{model}}, пока {{from}} исчерпан",

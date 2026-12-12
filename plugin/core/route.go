@@ -165,8 +165,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		return RouteDecision{Recheck: in.InventoryRead == ""}
 	}
 	to.At, to.Auto = now, true
-	s.routes[root] = to
-	s.routeLineLocked(EventRoute, root, to, "auto", modelKey(in.RequestedModel), now)
+	s.startRouteLocked(root, to, "auto", modelKey(in.RequestedModel), now)
 	s.noteLocked(sess, "")
 	s.dirty = true
 	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: modelKey(in.RequestedModel) + " used up; automatic fallback"}
@@ -287,6 +286,16 @@ func (s *State) stopsLocked() map[string]string {
 		}
 	}
 	return stops
+}
+
+// startRouteLocked sets a session's route and writes its start, after the end of the route it
+// replaces.
+func (s *State) startRouteLocked(root string, r Route, note, standsIn string, now time.Time) {
+	if old, ok := s.routes[root]; ok {
+		s.routeLineLocked(EventRouteEnd, root, old, "replaced", "", now)
+	}
+	s.routes[root] = r
+	s.routeLineLocked(EventRoute, root, r, note, standsIn, now)
 }
 
 // routeLineLocked writes a route's start or end: who did it (note), the route, and the model a

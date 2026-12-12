@@ -357,9 +357,19 @@ func TestAMoveSaysWhy(t *testing.T) {
 		{"another session's refused sign-in", func(s *State, c *clock) {
 			c.add(6 * time.Minute)
 			elsewhereFailed(s, c, 403, "")
-		}, MoveLeftOut, Cause{Kind: FailSignIn, Status: 403}},
+		}, MoveLeftOut, Cause{Kind: FailSignIn, Status: 403, WaitMs: 1000}},
 		{"another session's 429", func(s *State, c *clock) { elsewhereFailed(s, c, 429, "") },
-			MoveLeftOut, Cause{Kind: FailRate, Status: 429}},
+			MoveLeftOut, Cause{Kind: FailRate, Status: 429, WaitMs: 1000}},
+		// The refusal's own wait and model, not a second's or the moved session's.
+		{"another session's 524 after a hang", func(s *State, c *clock) {
+			s.Observe(Usage{Provider: "claude", Model: "claude-opus-5-5", SessionID: "claude:s2", AuthID: "claude-a",
+				RequestedAt: c.t.Add(-135 * time.Second), Failed: true, StatusCode: 524, Latency: 135 * time.Second})
+		}, MoveLeftOut, Cause{Kind: FailHang, Status: 524, WaitMs: 135000}},
+		{"another session's model refusal", func(s *State, c *clock) {
+			s.Observe(Usage{Provider: "claude", Model: "claude-sonnet-5-5", SessionID: "claude:s2", AuthID: "claude-a",
+				RequestedAt: c.t.Add(-time.Second), Failed: true, StatusCode: 404, ErrorText: `{"error":{"message":"model_not_supported"}}`,
+				Latency: time.Second, TTFT: time.Second})
+		}, MoveLeftOut, Cause{Kind: FailModel, Status: 404, WaitMs: 1000, Model: "claude-sonnet-5-5"}},
 		{"another session's refusal 31 minutes before", func(s *State, c *clock) {
 			elsewhereFailed(s, c, 403, "")
 			c.add(31 * time.Minute)

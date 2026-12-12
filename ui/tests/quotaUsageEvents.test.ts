@@ -49,7 +49,7 @@ const detailOf = (id: keyof typeof fixture, locale: string) =>
 
 const EXPECTED: Record<
   (typeof LOCALES)[number],
-  Record<'title' | 's7' | 's8' | 's9', string | string[]>
+  Record<'title' | 's7' | 's8' | 's9' | 's10', string | string[]>
 > = {
   en: {
     title: 'Failures and moves',
@@ -68,6 +68,10 @@ const EXPECTED: Record<
       'eventFailure: Opus 5.5 · d••• · retry answered, then cancelled after 45s',
       'plain: Opus 5.5 · switched to k•••: switched by you',
       'eventKept: Opus 5.5 · k••• · retry 61s later worked',
+    ],
+    s10: [
+      'plain: Opus 5.5 · switched to k•••: d••• hung for 2m 15s; the proxy left it out',
+      'plain: Opus 5.5 · switched to d•••: k••• cannot serve Sonnet 5.5; the proxy left it out',
     ],
   },
   'zh-TW': {
@@ -88,6 +92,10 @@ const EXPECTED: Record<
       'plain: Opus 5.5 · 切換到 k•••：你切換的',
       'eventKept: Opus 5.5 · k••• · 61 秒後重試成功',
     ],
+    s10: [
+      'plain: Opus 5.5 · 切換到 k•••：d••• 2 分 15 秒沒有回應，proxy 因此沒有提供它',
+      'plain: Opus 5.5 · 切換到 d•••：k••• 無法使用 Sonnet 5.5，proxy 因此沒有提供它',
+    ],
   },
   'zh-CN': {
     title: '失败与切换',
@@ -106,6 +114,10 @@ const EXPECTED: Record<
       'eventFailure: Opus 5.5 · d••• · 重试已开始响应，45 秒时取消',
       'plain: Opus 5.5 · 切换到 k•••：你切换的',
       'eventKept: Opus 5.5 · k••• · 61 秒后重试成功',
+    ],
+    s10: [
+      'plain: Opus 5.5 · 切换到 k•••：d••• 2 分 15 秒没有响应，proxy 因此没有提供它',
+      'plain: Opus 5.5 · 切换到 d•••：k••• 无法使用 Sonnet 5.5，proxy 因此没有提供它',
     ],
   },
   ru: {
@@ -126,6 +138,10 @@ const EXPECTED: Record<
       'plain: Opus 5.5 · переключено на k•••: вами',
       'eventKept: Opus 5.5 · k••• · повтор через 61 с: успешно',
     ],
+    s10: [
+      'plain: Opus 5.5 · переключено на k•••: d••• 2 мин 15 с без ответа; прокси его пропустил',
+      'plain: Opus 5.5 · переключено на d•••: k••• не обслуживает Sonnet 5.5; прокси его пропустил',
+    ],
   },
 };
 
@@ -133,7 +149,7 @@ describe('Failures and moves', () => {
   test('a reloaded log through usage/session and the normalizer to the screen, in every language', async () => {
     for (const locale of LOCALES) {
       await i18n.changeLanguage(locale);
-      for (const id of ['s7', 's8', 's9'] as const) {
+      for (const id of ['s7', 's8', 's9', 's10'] as const) {
         const markup = detailOf(id, locale);
         expect(markup, `${locale} ${id}`).toContain(`>${EXPECTED[locale].title}<`);
         expect(drawnEvents(markup), `${locale} ${id}`).toEqual(EXPECTED[locale][id] as string[]);

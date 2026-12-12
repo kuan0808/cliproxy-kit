@@ -85,7 +85,6 @@
     "fallback_rule_model": "When {{from}} is used up: {{model}}",
     "fallback_unserved": "no account serves it",
     "fallback_unchecked": "not checked",
-    "fallback_offered": "offered in Claude Code",
     "fallback_sessions_one": "{{count}} session runs {{model}} while {{from}} is used up",
     "fallback_sessions_other": "{{count}} sessions run {{model}} while {{from}} is used up",
     "not_reported": "Not reported",

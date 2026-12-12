@@ -589,8 +589,13 @@ func (s *State) Import(p Persisted) {
 		}
 	}
 	for k, r := range p.Routes {
-		if r.Provider != "" && r.Model != "" && now.Sub(r.At) <= r.ttl() {
+		if r.Provider == "" || r.Model == "" {
+			continue
+		}
+		if now.Sub(r.At) <= r.ttl() {
 			s.routes[k] = r
+		} else {
+			s.routeLineLocked(EventRouteEnd, k, r, "expired", "", now)
 		}
 	}
 	chosen := s.chosenLocked()
@@ -1065,7 +1070,7 @@ func (s *State) failedLocked(u Usage, provider, root, model string, compact bool
 		s.failedAt[u.AuthID] = end
 	}
 	if u.StatusCode != 0 && healthFailure(kind) && !end.Before(s.refusals[u.AuthID].at) {
-		s.refusals[u.AuthID] = refusal{kind: kind, status: u.StatusCode, at: end}
+		s.refusals[u.AuthID] = refusal{kind: kind, status: u.StatusCode, wait: u.Latency, model: model, at: end}
 	}
 	if c != nil && restCounts(kind, u.StatusCode, u.Latency) {
 		c.health.failed(kind, u.StatusCode, u.Latency, end)
@@ -1199,6 +1204,8 @@ func (s *State) moveCauseLocked(key, m, from string, why leaving, displaced bool
 type refusal struct {
 	kind   string
 	status int
+	wait   time.Duration
+	model  string    // the model the pick named
 	at     time.Time // when it ended
 }
 
@@ -1212,7 +1219,11 @@ func (s *State) refusalLocked(id string, now time.Time) *Cause {
 	if !ok || now.Sub(r.at) > refusalLookback {
 		return nil
 	}
-	return &Cause{Kind: r.kind, Status: r.status}
+	c := &Cause{Kind: r.kind, Status: r.status, WaitMs: r.wait.Milliseconds()}
+	if r.kind == FailModel {
+		c.Model = r.model
+	}
+	return c
 }
 
 // movedLocked records a binding that changed account: an event line for the thread, and for the
