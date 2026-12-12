@@ -204,9 +204,21 @@ export function QuotaLedgerView({
           )}
           {Object.entries(live.config.fallbackMap).map(([from, to]) => {
             // A key is a provider, or the start of a model id, shown as written; a target a model
-            // whose id names its provider, or provider:model.
+            // whose id names its provider, or provider:model. A rule no account can run says so;
+            // one to another provider runs from the band's offer in Claude Code alone.
             const fromName = live.providers[from] ? getTypeLabel(t, from) : from;
             const [provider, model] = to.includes(':') ? to.split(':') : ['', to];
+            const stop = live.config.fallbackStops[from];
+            const source = live.providers[from] ? from : providerOfModel(from);
+            const target = provider || providerOfModel(model);
+            const note =
+              stop === 'unserved'
+                ? t('quota_ledger.fallback_unserved')
+                : stop === 'unchecked'
+                  ? t('quota_ledger.fallback_unchecked')
+                  : source && target && target !== source
+                    ? t('quota_ledger.fallback_offered')
+                    : '';
             return (
               <span key={from} className={styles.footItem}>
                 {provider
@@ -216,12 +228,10 @@ export function QuotaLedgerView({
                       provider: getTypeLabel(t, provider),
                     })
                   : t('quota_ledger.fallback_rule_model', { from: fromName, model })}
+                {note && ` · ${note}`}
               </span>
             );
           })}
-          <span className={styles.footItem}>
-            {t(live.config.crossProvider === 'auto' ? 'quota_ledger.auto_on' : 'quota_ledger.auto_off')}
-          </span>
           <button type="button" className={styles.pluginLink} onClick={() => openPanelRoute('/plugins')}>
             {t('quota_ledger.plugin_settings')}
             <span aria-hidden="true">›</span>
@@ -231,6 +241,13 @@ export function QuotaLedgerView({
     </section>
   );
 }
+
+/** The provider that serves a model id, as quota-pilot guesses it (core.ProviderOfModel). */
+const providerOfModel = (model: string) => {
+  const id = model.toLowerCase();
+  if (id.includes('claude')) return 'claude';
+  return id.startsWith('gpt-') || id.includes('codex') ? 'codex' : '';
+};
 
 /** `in 11 hours · 10/04 19:59`, or null when the instant has passed or is unknown. */
 const resetLine = (atMs: number | null, now: number, locale?: string) =>

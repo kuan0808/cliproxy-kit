@@ -94,8 +94,8 @@ describe('quota-pilot snapshot API', () => {
 
     expect(snapshot.generatedAtMs).toBe(Date.parse('2026-10-03T23:59:48Z'));
     expect(snapshot.config).toEqual({
-      crossProvider: 'off',
       fallbackMap: { claude: 'codex:gpt-6-sol' },
+      fallbackStops: {},
       minFiveHourLeftPercent: 10,
       idlePollMinutes: 10,
     });

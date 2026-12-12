@@ -71,8 +71,9 @@ export interface QuotaPilotFallback {
 }
 
 export interface QuotaPilotConfig {
-  crossProvider: string;
   fallbackMap: Record<string, string>;
+  /** Per fallback key, why its rule cannot run yet: 'unserved' (no account serves the target) or 'unchecked'. */
+  fallbackStops: Record<string, string>;
   minFiveHourLeftPercent: number;
   idlePollMinutes: number;
 }
@@ -358,8 +359,6 @@ export interface QuotaPilotMoveCause {
   retries: number;
   lastRetry: QuotaPilotMoveCause | null;
   answered: boolean;
-  /** On the user's own switch from a waiting turn: how long it had waited. */
-  waitedMs: number;
 }
 
 /** One of a session's failed attempts, retries and moves. */

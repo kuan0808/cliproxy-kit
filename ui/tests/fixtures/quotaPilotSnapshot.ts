@@ -11,7 +11,6 @@ export const rawSnapshot = {
   sequence: 37,
   generated_at: '2026-10-03T23:59:48Z',
   config: {
-    cross_provider: 'off',
     fallback_map: { claude: 'codex:gpt-6-sol' },
     min_five_hour_left_percent: 10,
     idle_poll_minutes: 10,

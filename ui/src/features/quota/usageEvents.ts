@@ -95,13 +95,10 @@ function moveWhy(
     retries: 0,
     lastRetry: null,
     answered: false,
-    waitedMs: 0,
   };
   switch (kind) {
     case 'user':
-      return cause.waitedMs > 0
-        ? t('quota_usage.event_by_you_waited', { wait: waitText(t, cause.waitedMs) })
-        : t('quota_usage.event_by_you');
+      return t('quota_usage.event_by_you');
     case 'quota':
       return readingText(t, from, cause.reason || 'weekly quota used up');
     case 'idle':
@@ -114,7 +111,12 @@ function moveWhy(
         { from }
       );
     case 'left-out':
-      return t('quota_usage.event_left_out', { from });
+      // The proxy's cooldown after the account's own last refusal, from any session, when recent.
+      return cause.status
+        ? t('quota_usage.event_left_out_after', {
+            why: t('quota_usage.event_from', { from, what: failureText(t, cause, model) }),
+          })
+        : t('quota_usage.event_left_out', { from });
     case 'rest':
       return t('quota_usage.event_rest', { from, count: Math.max(cause.count, 2) });
   }

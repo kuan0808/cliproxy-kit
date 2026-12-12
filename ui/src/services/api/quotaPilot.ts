@@ -147,9 +147,16 @@ const normalizeConfig = (value: unknown): QuotaPilotConfig => {
       if (from.trim() && target) fallbackMap[from.trim()] = target;
     });
   }
+  const fallbackStops: Record<string, string> = {};
+  if (isRecord(record.fallback_stops)) {
+    Object.entries(record.fallback_stops).forEach(([from, stop]) => {
+      const why = asString(stop);
+      if (why) fallbackStops[from] = why;
+    });
+  }
   return {
-    crossProvider: asString(record.cross_provider) || 'off',
     fallbackMap,
+    fallbackStops,
     minFiveHourLeftPercent: asNumber(record.min_five_hour_left_percent),
     idlePollMinutes: asNumber(record.idle_poll_minutes),
   };
@@ -433,7 +440,6 @@ const normalizeMoveCause = (value: unknown): QuotaPilotMoveCause | null =>
         retries: asNumber(value.retries),
         lastRetry: normalizeMoveCause(value.last_retry),
         answered: value.answered === true,
-        waitedMs: asNumber(value.waited_ms),
       }
     : null;
 

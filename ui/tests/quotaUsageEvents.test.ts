@@ -66,7 +66,7 @@ const EXPECTED: Record<
     s9: [
       'eventFailure: Opus 5.5 · d••• · retry cancelled after 45s with no answer',
       'eventFailure: Opus 5.5 · d••• · retry answered, then cancelled after 45s',
-      'plain: Opus 5.5 · switched to k•••: by you after waiting 2m 55s',
+      'plain: Opus 5.5 · switched to k•••: switched by you',
       'eventKept: Opus 5.5 · k••• · retry 61s later worked',
     ],
   },
@@ -85,7 +85,7 @@ const EXPECTED: Record<
     s9: [
       'eventFailure: Opus 5.5 · d••• · 重試 45 秒沒有回應，已取消',
       'eventFailure: Opus 5.5 · d••• · 重試已開始回應，45 秒時取消',
-      'plain: Opus 5.5 · 切換到 k•••：你等了 2 分 55 秒後切換的',
+      'plain: Opus 5.5 · 切換到 k•••：你切換的',
       'eventKept: Opus 5.5 · k••• · 61 秒後重試成功',
     ],
   },
@@ -104,7 +104,7 @@ const EXPECTED: Record<
     s9: [
       'eventFailure: Opus 5.5 · d••• · 重试 45 秒没有响应，已取消',
       'eventFailure: Opus 5.5 · d••• · 重试已开始响应，45 秒时取消',
-      'plain: Opus 5.5 · 切换到 k•••：你等了 2 分 55 秒后切换的',
+      'plain: Opus 5.5 · 切换到 k•••：你切换的',
       'eventKept: Opus 5.5 · k••• · 61 秒后重试成功',
     ],
   },
@@ -123,7 +123,7 @@ const EXPECTED: Record<
     s9: [
       'eventFailure: Opus 5.5 · d••• · повтор отменён через 45 с без ответа',
       'eventFailure: Opus 5.5 · d••• · повтор ответил, затем отменён через 45 с',
-      'plain: Opus 5.5 · переключено на k•••: вами после 2 мин 55 с ожидания',
+      'plain: Opus 5.5 · переключено на k•••: вами',
       'eventKept: Opus 5.5 · k••• · повтор через 61 с: успешно',
     ],
   },
@@ -194,7 +194,6 @@ const cause = (c: Partial<QuotaPilotMoveCause>): QuotaPilotMoveCause => ({
   retries: 0,
   lastRetry: null,
   answered: false,
-  waitedMs: 0,
   ...c,
 });
 const moved = (move: string, why: Partial<QuotaPilotMoveCause>) =>
@@ -373,6 +372,16 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     },
   ],
   [
+    'move: left out after its refusal',
+    [moved('left-out', { kind: 'sign-in', status: 401 })],
+    {
+      en: 'switched to k•••: d••• refused sign-in (HTTP 401); the proxy left it out',
+      'zh-TW': '切換到 k•••：d••• 拒絕登入（HTTP 401），proxy 因此沒有提供它',
+      'zh-CN': '切换到 k•••：d••• 拒绝登录（HTTP 401），proxy 因此没有提供它',
+      ru: 'переключено на k•••: d••• отказ во входе (HTTP 401); прокси его пропустил',
+    },
+  ],
+  [
     'move: user',
     [moved('user', {})],
     {
@@ -380,16 +389,6 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
       'zh-TW': '切換到 k•••：你切換的',
       'zh-CN': '切换到 k•••：你切换的',
       ru: 'переключено на k•••: вами',
-    },
-  ],
-  [
-    'move: user, switch now',
-    [moved('user', { waitedMs: 175_000 })],
-    {
-      en: 'switched to k•••: by you after waiting 2m 55s',
-      'zh-TW': '切換到 k•••：你等了 2 分 55 秒後切換的',
-      'zh-CN': '切换到 k•••：你等了 2 分 55 秒后切换的',
-      ru: 'переключено на k•••: вами после 2 мин 55 с ожидания',
     },
   ],
   [
