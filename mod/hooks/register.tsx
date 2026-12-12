@@ -550,7 +550,7 @@ const ownStep = (e: { agentId?: string; turnId: string }) =>
 /**
  * How handoff notes are written: the reader's own prompt when `<Claude Code's folder>/quota-band/
  * handoff-prompt.md` holds one, read at each handoff so an edit needs no reload; else the built-in
- * one. Either way the note's context (the latest reply, a held message) follows it.
+ * one. Either way the note's context (the latest reply, the message given to /handoff) follows it.
  */
 async function handoffPrompt($: $T, home: string): Promise<{ text: string; own: boolean }> {
   const folder = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${home}/.claude`
@@ -564,7 +564,7 @@ const mentionsFile = (text: string) => /(^|\s)@\S/.test(text)
 /**
  * Hand off to a new session: Claude writes a note over this conversation (from its cache), the
  * note is saved and read back, the conversation clears, and the new one starts from the note,
- * sent at once, with the reader's held message after it. A move waits for the new session.
+ * sent at once, with the message given to /handoff after it. A move waits for the new session.
  */
 async function handoffNow($: $T, given: Handoff = {}): Promise<void> {
   const ran = await exclusive(() => runHandoff($, given))

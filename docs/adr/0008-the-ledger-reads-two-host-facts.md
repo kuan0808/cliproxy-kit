@@ -1,6 +1,6 @@
 # The ledger reads two facts from the proxy itself
 
-Status: accepted design for 0.3.0; implementation pending.
+Status: the models half built in 0.3.0, in quota-pilot (note below); the cooling half pending.
 
 A fallback rule ([Running another model](../architecture.md#running-another-model-when-one-is-used-up))
 can be made useless by two things only CLIProxyAPI knows: the models its accounts serve, and its
@@ -42,3 +42,12 @@ model names the host's registry holds for every credential, and quota-pilot's `/
 ([The pool](../architecture.md#the-pool)). The ledger's check is not moved by that: it still reads
 the models through the management API until the 0.3.0 work above, and no host call hands a plugin
 the cooling setting.
+
+Note, 0.3.0: quota-pilot reports the models half itself, so the ledger's module is not built. It
+reads `host.auth.models` with each full quota poll and each refresh, and names a target no enabled
+account of its provider has registered `unserved`, one it cannot check (the registry not read yet,
+or an enabled account listing no models) `unchecked`, in the snapshot's `config.fallback_stops`;
+the band's pane and the ledger say so beside the rule. It does more than annotate: an unserved
+target stops the chain, so no route starts and the band offers none, before a session is sent to a
+model that would fail there and cool the account. The cooling half is not built: no host call hands
+a plugin the setting, and the README asks the owner to turn it on.

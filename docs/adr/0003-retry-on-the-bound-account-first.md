@@ -29,3 +29,10 @@ minutes), so the band counts the retry's seconds and offers `switch to k••�
 ([ADR-0005](0005-switch-now-stops-the-waiting-turn.md)). The
 [band's press contract](../architecture.md#quota-band) defines when the switch stops the waiting
 turn. Esc during that retry, then sending again, also moves the session on.
+
+Note, 0.3.0: one retry, and only after a failure with no status (a lost connection, a hang, a
+timeout), starting within 10 seconds; after a failure with a status the proxy cools the account and
+the request fails over at once. On the owner's proxy over 55 days a second retry on the same account
+worked 1 time in 74, and waiting through the proxy's pause after a status kept 17 requests, about
+0.03% of the quota. `switch to k•••` went with [ADR-0005](0005-switch-now-stops-the-waiting-turn.md);
+Esc, then sending again, still moves a session off a retry that hangs.

@@ -45,10 +45,9 @@ page in the management panel, and a band in Claude Code (**quota-band**).
   switching.
 - 🧊 **No surprise cold turns.** Before a turn rewrites the prompt cache (it expired, or the session
   moved to another account or model) the band says how much and what that costs at API prices, and
-  hands off to a fresh session that starts from a summary. Turn on holding a long message until you
-  confirm, or keeping the cache warm while you are away, for one session or for all.
+  hands off to a fresh session that starts from a summary.
 - 🔀 **A fallback when a model runs out.** Run its configured replacement automatically within a
-  provider, or switch to another provider by hand or by itself if you turn that on.
+  provider; another provider's is offered on the band, one press away.
 - 🤖 **Quota for agents.** [`quota-pool`](#for-agents) tells an agent, as JSON, whether the
   accounts together have quota left for a model, not only the one it is signed in to.
 
@@ -76,12 +75,18 @@ page in the management panel, and a band in Claude Code (**quota-band**).
 ## Quick start
 
 You need [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66+ on macOS or Linux with
-your accounts logged in, and [Claude Code](https://code.claude.com) 2.1.287+.
+your accounts logged in, and [Claude Code](https://code.claude.com) 2.1.287+. quota-pilot is checked
+on CLIProxyAPI 8.0.69 and 8.1.23.
 
 > [!IMPORTANT]
 > Update CLIProxyAPI before quota-pilot. quota-pilot does not load on CLIProxyAPI 8.0.48 or older,
 > and on 8.0.49 to 8.0.65 it cannot keep a retry inside its request
 > ([why](docs/adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)).
+
+> [!WARNING]
+> To see which CLIProxyAPI you run, ask Homebrew (`brew list --versions cliproxyapi`) or the panel.
+> Never start the `cliproxyapi` binary for it: it has no version flag, and a second process loads
+> the plugins and deletes older plugin libraries from the running proxy's plugin folder.
 
 **1. Install quota-pilot.** Turn plugins on and add this store in CLIProxyAPI's `config.yaml`:
 
@@ -188,31 +193,6 @@ requests.
 
 </details>
 
-**5. Show the quota in Codex** (optional). Codex has no status line of its own to fill, and through
-a proxy its footer shows no limits; two hooks print a line instead: the account and its use when a
-session starts, and after a turn only when the session moved to another account, or its account
-passed 80% or ran out.
-
-<details>
-<summary>Add to <code>~/.codex/config.toml</code>, with the same key and address</summary>
-
-```toml
-[[hooks.SessionStart]]
-[[hooks.SessionStart.hooks]]
-type = "command"
-command = '''id=$(sed -n 's/.*[{,]"session_id":"\([^"]*\)".*/\1/p'); printf 'Authorization: Bearer %s\nX-Codex-Session: %s\n' '<a client key of the proxy>' "$id" | curl -q --noproxy '*' -fs -m 3 -H @- "http://127.0.0.1:8317/v0/resource/plugins/quota-pilot/codex?event=SessionStart"'''
-
-[[hooks.Stop]]
-[[hooks.Stop.hooks]]
-type = "command"
-command = '''id=$(sed -n 's/.*[{,]"session_id":"\([^"]*\)".*/\1/p'); printf 'Authorization: Bearer %s\nX-Codex-Session: %s\n' '<a client key of the proxy>' "$id" | curl -q --noproxy '*' -fs -m 3 -H @- "http://127.0.0.1:8317/v0/resource/plugins/quota-pilot/codex?event=Stop"'''
-```
-
-It needs only `curl`, and Codex asks once to trust the two hooks. Codex shows each line as a notice;
-none of it reaches the model.
-
-</details>
-
 ### Where the proxy runs
 
 Every part talks to the proxy's address and nothing else, so the proxy can run beside Claude Code,
@@ -220,7 +200,7 @@ in a container, or on a server that runs no client at all.
 
 | Setup | What changes |
 | --- | --- |
-| **The same machine** | Nothing: steps 1 to 5 as above. |
+| **The same machine** | Nothing: steps 1 to 4 as above. |
 | **Docker** | Keep the proxy user's `~/.cache/cliproxy-kit/` on a volume (`/root/.cache/cliproxy-kit` in most images), or a restart loses the log and the state. |
 | **Another machine** | Reach the proxy over an encrypted address, such as one from [Tailscale Serve](https://tailscale.com/kb/1312/serve), and give that address to the connect command and to Codex. |
 
@@ -250,7 +230,7 @@ own too.
 | One project per repository across devices | by folder | ✅ | |
 | Account, quota, context and cache above the prompt | | ✅ | the signed-in account's own quota |
 | Switch an account or a provider by hand | | ✅ | |
-| A warning before a cold turn, with its cost; keeping the cache warm; handoff | | ✅ | ✅ |
+| A warning before a cold turn, with its cost; handoff | | ✅ | ✅ |
 
 ¹ Claude Code's title too when the proxy runs beside Claude Code, as the same user.
 
@@ -277,9 +257,9 @@ Cards while Claude waits, one line while it works:
 | **5-hour**, **Weekly** | That account's use of each window, and when it resets. A plan without a 5-hour limit has no 5-hour tile; `quota` says which limits the plan lacks. The model's own weekly limit takes the Weekly tile, under its name, while it has less left than the week, unless shown separately. |
 | **Weekly Fable** | On a proxied Claude account with no 5-hour limit: Fable's own weekly limit fills the freed place, whatever the session's model and whichever limit has less left. `no separate limit` when the account has none, so Fable draws on the week alone. |
 | **Context** | How full the conversation is. |
-| **Cache** | Time left before the prompt cache goes cold, with `kept warm 0/3` counting refreshes while keeping it warm is on; once cold, what the next turn rewrites and costs. |
+| **Cache** | Time left before the prompt cache goes cold; once cold, what the next turn rewrites and costs. |
 | **Accounts** | Every account's weekly use, and the one a switch or a new session gets next: never one that cannot serve this session's model, with the weekly limit that holds that model back, as the switch menu shows it. [Recovery countdown rules](docs/architecture.md#quota-band). |
-| **The row above** | One thing at a time: a question for you, what came of an action, or a warning (the proxy `retrying` your account or an account `resting`, no answer yet, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing, Switch now checks and dismissed notes](docs/architecture.md#quota-band). |
+| **The row above** | One thing at a time: a question for you, what came of an action, or a warning (the proxy `retrying` your account or an account `resting`, no answer yet, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](docs/architecture.md#quota-band). |
 
 <details>
 <summary>No 5-hour limit: before and after</summary>
@@ -301,33 +281,18 @@ Cards while Claude waits, one line while it works:
 | `quota` | Every account's windows, including a `no such limit` row for each limit its plan lacks, and the band's settings; `/quota` opens the same. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
 
-**Before a cold turn.** The row says when the next turn would start cold and what it rewrites. Two
-automatic features go further, both off until you turn them on:
-
-- `/hold-cold on`: a message you send into a cold turn above 100k tokens waits in the prompt and the
-  row asks: **Enter** again sends it, or hand off with it.
-- `/keep-warm on`: while you are away the band refreshes the cache up to three times, each shortly
-  before it would expire, at the cache-read price.
-
-After each reply, the band confirms the route before recording the cache, so an automatic fallback
-or return does not hold the next message or stop keep-warm because of an older quota read.
-
-`off` turns one off, `default` goes back to `/config`, and the command alone says where it stands.
-A choice lasts while the window is open, `/clear` and handoffs included; a new window, a restart or
-a resumed conversation starts from the defaults in `/config`. The `quota` pane shows both, with a
-button to flip each.
-
-**Sessions nobody watches.** An agent, a scheduler or an orchestrator that starts Claude Code sets
-`QUOTA_BAND_UNATTENDED=1` in its environment: there the band never holds a message or keeps the
-cache warm, whatever the defaults or a command say, so what it types always goes in.
+**Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
+that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
+the cache, so an automatic fallback or return is not told as a cold turn because of an older quota
+read.
 
 ### When an account fails
 
-A failure is retried on the session's own account first, so its prompt cache stays; only if that
-fails does the session move, and the band says why. While a turn waits, `switch to k•••` on the
-band's row stops waiting: the session moves to k•••, the turn stops, and your next message goes on
-there. An account that keeps failing rests. There is nothing to set; the rules and every number are
-in [docs/architecture.md](docs/architecture.md#when-an-account-fails).
+A lost connection, a time-out or a hang is retried once on the session's own account, at once, so
+its prompt cache stays; only if that fails does the session move, and the band says why. After a
+failure with a status the proxy pauses the account and the session moves at once. An account that
+keeps failing rests. There is nothing to set; the rules and every number are in
+[docs/architecture.md](docs/architecture.md#when-an-account-fails).
 
 A Claude message thread follows the same rules. When a continuation cannot safely stay on its
 thread's account, Claude Code sends the turn again without that thread. See the
@@ -335,16 +300,18 @@ thread's account, Claude Code sends the turn again without that thread. See the
 
 | Situation | What happens | What the band shows |
 | --- | --- | --- |
-| A quick failure (a lost connection, HTTP 529) | Retried on the same account | `! d••• returned HTTP 529 · retrying it in about 50s; k••• is next if needed`, then `↪ Stayed on d••• after HTTP 529 · the retry 61s later worked; cache kept` |
+| A lost connection or a time-out | Retried once on the same account, at once | `! d••• lost its connection · retrying it, 3s so far; k••• is next if needed`, then `↪ Stayed on d••• after a lost connection · the retry worked; cache kept` |
 | A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
+| A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account, and the session moves at once | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
 | A retry that fails too | The session moves to another account, which keeps it; after a retry that got no answer, with your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
 | An account keeps failing | It rests: new sessions get it only when nothing else can, and its sessions move at their next turn | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
 
 > [!NOTE]
-> Never retried: a sign-in, quota, model or request failure, any other status, an account at rest,
-> and Codex sessions. A small session is not kept waiting through the proxy's pause after a status;
-> it moves at once. Whether the proxy or Claude Code carries a retry depends on the failure and the
-> proxy's settings: see [what the retry relies on](docs/architecture.md#upstream-behaviour-it-relies-on).
+> Never retried: a failure with a status, a sign-in, quota, model or request failure, an account at
+> rest, and Codex sessions. A failure with no status that ends within a second, as when this
+> machine loses its network, does not count toward a rest. Whether the proxy or Claude Code carries
+> a retry depends on the failure and the proxy's settings: see
+> [what the retry relies on](docs/architecture.md#upstream-behaviour-it-relies-on).
 
 In the desktop app the band draws cards in the app's own light or dark theme, with that account's
 own quota (see [without the proxy](#with-and-without-the-band)):
@@ -443,24 +410,42 @@ On the panel's **Plugins** page, or under `plugins.configs.quota-pilot` in `conf
 | Key | Default | What it does |
 | --- | --- | --- |
 | `min_five_hour_left_percent` | `25` | A new session is not given an account with less of its 5-hour window left, unless that window resets within 30 minutes. An account whose plan has no 5-hour window is ranked by its week alone. |
-| `cross_provider` | `off` | `auto` moves Claude Code sessions to the `fallback_map` model of another provider when the requested model is used up on every account of its provider; `off` leaves that to `switch`. A fallback within one provider needs neither. |
-| `fallback_map` | none | What runs when a model is used up on every account, as `key: target`. The key is a provider or the start of a model id (the longest match wins). The target is a model id whose provider can be inferred, or `provider:model`; names that do not identify their provider need the latter, such as `claude:team-opus`. Examples: `claude-fable: claude-opus-5-5`, `claude: codex:gpt-6.1-sol`. A target of the same provider is used by itself, and the session returns once the model is back and it has rested an hour, or at `back` in the band. |
+| `fallback_map` | none | What runs when a model is used up on every account, as `key: target`. The key is a provider or the start of a model id (the longest match wins). The target is a model id whose provider can be inferred, or `provider:model`; names that do not identify their provider need the latter, such as `claude:team-opus`. Examples: `claude-fable: claude-opus-5-5`, `claude: codex:gpt-6.1-sol`. A target of the same provider is used by itself, and the session returns once the model is back and it has rested an hour, or at `back` in the band. A target of another provider is offered on the band, one press away. A target no account serves is not run, and the band and the page say so. |
 | `idle_poll_minutes` | `10` | How often idle accounts' quota is read. |
 | `context_lengths` | built in | Context window per model, to tell whether a conversation fits another model. |
 
 For a custom target whose context size is unknown, set `context_lengths` too. Fallback selection,
 manual offers and automatic return follow the
-[routing rules](docs/architecture.md#running-another-model-when-one-is-used-up).
+[routing rules](docs/architecture.md#running-another-model-when-one-is-used-up). A `cross_provider`
+line left from before 0.3.0 is ignored.
+
+<details>
+<summary>The panel's routing page (路由編排) and quota-pilot</summary>
+
+quota-pilot picks the account of every Claude Code and Codex session. The routing page still decides
+requests without a session, such as a script calling the API, and providers quota-pilot does not
+read. Its preview does not know quota-pilot is there.
+
+| On the routing page | For a session quota-pilot picks for | Set it to |
+| --- | --- | --- |
+| Tiers (首選, 備用) | Ignored: a new session can get a 備用 account while 首選 is healthy | Every account in one tier; disable an account to keep sessions off it |
+| 同層分配 | No effect | 輪詢, the default |
+| 加權輪詢 with a weight of 0 | The account is hidden, as if disabled | Only to hide that account |
+| 啟用會話親和性 | No effect: quota-pilot binds sessions itself | Off |
+| 故障轉移: 重試輪數, 每輪最多憑證 | Needed: the retry inside a request runs in these rounds | 3 and 不限, the defaults; never 0 rounds |
+
+For a fallback such as `claude-fable: claude-opus-5-5`, also turn on the proxy's per-model cooldown
+for Claude (`upstream.claude.model-level-cooling: true`), or one Fable refusal holds the whole
+account back.
+
+</details>
 
 The band's settings are in Claude Code's `/config`, and asked for when it is installed:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Suggest a handoff at | `60` | Context used, in percent, at which the row suggests a handoff. `0` never suggests it. |
-| Hold a message before a cold turn | off | Whether a new session holds a message into a cold turn; `/hold-cold` changes one session. |
-| Hold above | `100000` | Conversation size, in tokens, from which a held message waits, and from which a switch while the cache is warm says what it costs first. `0`: any size. |
-| Keep the cache warm while away | off | Whether a new session keeps the cache warm; `/keep-warm` changes one session. |
-| Keep warm up to | `3` | Refreshes each time you are away, 1 to 10. |
+| Ask before a switch above | `100000` | Conversation size, in tokens, from which a switch or route picked while the cache is warm says first what it costs. `0`: any size. |
 
 Costs are Anthropic's and OpenAI's API list prices, for comparison: a subscription is not billed per
 token. A model without a known price shows tokens only.
@@ -498,7 +483,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | `~/.claude/settings.json`, on each machine with Claude Code | The `env` keys of step 3, and `cliproxy-kit` under `extraKnownMarketplaces` | Take `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_TOOL_SEARCH` and `ENABLE_CLAUDEAI_MCP_SERVERS` out of `env`, and `cliproxy-kit` out of `extraKnownMarketplaces`. A `settings.json.bak-<time>` copy is the file before one run of the script: putting it back also undoes every later change. |
 | Claude Code's plugins | The `cliproxy-kit` marketplace and `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`, then `claude plugin marketplace remove cliproxy-kit` |
 | `~/.cache/cliproxy-kit/handoff/`, beside the band | The notes handoffs wrote | Delete the folder. |
-| `~/.codex/config.toml` (optional) | The model provider of step 4 and the hooks of step 5 | Remove them. |
+| `~/.codex/config.toml` (optional) | The model provider of step 4, and the hooks of quota-pilot 0.2.x | Remove them. |
 | `~/.local/bin/quota-pool` (optional) | The [agents' command](#for-agents) | Delete the file. |
 | CLIProxyAPI's cooldown on an account, after a reset before its time | quota-pilot clears it once the reset is confirmed | Nothing to undo: the proxy sets a new cooldown at the account's next refusal. |
 | Your agents' skills folders (optional) | The `quota-pool` skill | `npx skills remove quota-pool -g` |
@@ -513,6 +498,21 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   From 0.1.19 to 0.1.20, updating the band is enough; the proxy plugin's behaviour is unchanged.
   `quota-pool` and its skill update when you run their two install lines again.
+- **From 0.3.0:** update quota-pilot from the Plugin Store and the band with `claude plugin update
+  quota-band@cliproxy-kit` together.
+  - **Gone:** `switch to k•••` on a waiting turn; `/hold-cold`, `/keep-warm`, their `/config`
+    settings and `QUOTA_BAND_UNATTENDED`; `cross_provider: auto`; and the Codex hooks. Settings that
+    still name them load and are ignored. Remove the two Codex hooks from `~/.codex/config.toml`:
+    they now end with code 22.
+  - **Changed by default:** a lost connection, a time-out or a hang is retried once, at once; after
+    a failure with a status the session moves at once instead of waiting through the proxy's
+    pause. A failure with no status that ends within a second no longer rests the account. A
+    fallback to a model no account serves is not run, and the band and the page say so.
+  - **New:** a move the proxy made by leaving an account out says which refusal it followed; the
+    band has prices for `gpt-6.3-astra`, `gpt-6.2-astra` and `gpt-6.2-sol`; quota-pilot is checked
+    on CLIProxyAPI 8.1.23.
+  - **To undo:** install quota-pilot 0.2.5 by hand from its release (step 1). This band works with
+    it, without what is gone above.
 - **From 0.2.4:** the page gets a third view, [Forecast](#in-the-management-panel): each provider's
   weekly quota left over time, how fast it goes and when it runs out, and the Ledger says when under
   each provider. Update quota-pilot from the Plugin Store; nothing changes for the band.
@@ -524,7 +524,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   proxy fails goes with the next read, not lost. The page's plugin error shows when it happened and
   clears once what failed works again. `scripts/install-plugin.sh` now asks before it restarts the
   proxy (`--yes` does not ask), and the scripts never send a key through `http_proxy` to a local
-  proxy; copy the Codex hooks of the [quick start](#quick-start) again for them to do the same.
+  proxy.
 - **From 0.2.2:** a Claude Code 2.1.328 session through the proxy shows its project again, not
   "Unsorted": update quota-pilot from the Plugin Store. Nothing changes for the band.
 - **From 0.2.1:** agents can read the pooled quota with [`quota-pool`](#for-agents): update
@@ -534,14 +534,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   proxy before quota-pilot: the quota-pilot you run now keeps working on the new proxy, retries
   included, while a new quota-pilot does not load on CLIProxyAPI 8.0.48 or older.
 - **From 0.1.16:** a failure is retried on the session's own account first, an account that keeps
-  failing rests, every move says why, and `switch to k•••` stops a waiting turn. Update the band and
-  quota-pilot together, as the band's words need both: an older band words every move of the new
-  plugin `was unavailable`, and the new band words a move an older plugin made `reason not
-  recorded`.
-- **From 0.1.14:** holding a message before a cold turn and keeping the cache warm are off until you
-  turn them on, in `/config` for every session or with `/hold-cold on` and `/keep-warm on` for one.
-  `0` in **Hold above** or **Keep warm up to** no longer turns a feature off: it means any size, and
-  one refresh; with **Hold above** at `0`, a switch while the cache is warm asks first at any size.
+  failing rests, and every move says why. Update the band and quota-pilot together, as the band's
+  words need both: an older band words every move of the new plugin `was unavailable`, and the new
+  band words a move an older plugin made `reason not recorded`.
 - **From 0.1.6:** the band reads everything over the network, with the key Claude Code already
   uses, so `band_tokens` is no longer read: remove it from `config.yaml`. Sessions, projects and
   remembered folders move into `usage/sessions.json` by themselves.
@@ -560,21 +555,21 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | After a reset you asked for, the proxy still refuses the account (`All credentials for model … are cooling down`) | quota-pilot 0.2.3 or newer clears that cooldown once the reset counts: when a reading a minute after the one that shows it agrees (**Refresh** on the page reads one), or 5 minutes after it. An older one leaves the cooldown until the time the proxy names. |
 | The proxy's log says `plugin schema version 10 is not supported` | CLIProxyAPI 8.0.48 or older does not load this quota-pilot: update CLIProxyAPI to 8.0.66 or newer and restart it. |
 | The band says quota data comes once this key has sent a request | Send one prompt: the proxy has not accepted that key for a request in the last week. |
-| Claude Code gives a message back with "held by quota-band" | Holding is on and the next turn would start cold: **Enter** sends it, `/hold-cold off` stops holding. A program that types into Claude Code starts it with `QUOTA_BAND_UNATTENDED=1`. |
 | The page or the band is slow while the Mac is busy | Homebrew runs the proxy as a low-priority service. Add `ProcessType` `Interactive` to `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` (`plutil -replace ProcessType -string Interactive <file>`), then load it again with `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` and `launchctl bootstrap gui/$(id -u) <file>`. `brew services restart` writes the file anew. |
 | Codex sessions are missing from the page | Codex does not use the proxy yet (step 4). |
 | The Forecast line is faded and dashed overnight | No reading came: polling pauses after 15 minutes without requests, and the line keeps each account's last reading until the next one. Nothing to do. |
-| Codex says a hook exited with code 7 or 22 | No proxy answers at the hook's address (7), or quota-pilot is not on it (22). |
+| Codex says a hook exited with code 22 | quota-pilot 0.3.0 has no Codex hooks: remove the two from `~/.codex/config.toml`. |
 | An account has no 5-hour window | Its plan has none (a Codex plan, a Claude plan without the 5-hour limit), and the account is ranked by its week alone. See [band quota tiles](#in-claude-code) for the band's display and [quota readings](docs/architecture.md#reading-quota) for the page's no-limit notes. |
 | The band has no `Weekly Fable` tile | From 0.1.19 a proxied Claude account with no 5-hour limit shows Fable in the freed place for every model, regardless of which limit has less left. Plans with a 5-hour limit keep the existing two tiles and show the model's weekly limit only when tighter. Codex accounts and direct logins have no separate Fable tile; Claude Code reports no Fable limit for direct logins. |
 | A session on Fable stops when Fable's weekly limit runs out | Add `claude-fable: claude-opus-5-5` to `fallback_map`, and set `upstream.claude.model-level-cooling: true` in the proxy's config: without it CLIProxyAPI holds the whole account back, for every model, until the limit resets. |
 | The ledger has no `Weekly Fable` meter | Press **Refresh** and check any read failures. A no-limit note naming Fable means the displayed accounts report no separate Fable quota, so Fable uses their week. Without that note, its limit may still be unread. See [quota readings](docs/architecture.md#reading-quota). |
 | The band says `Switched d••• → k••• · reason not recorded` | quota-pilot is older than the band and does not record why a session moved: update it from the panel's Plugin Store. |
-| The band says `retrying it in about 50s`, or Claude Code shows `API error · Retrying` with `quota-pilot: … retrying it in about 50s` | quota-pilot keeps the request on the session's own account for a retry, so the prompt cache stays. The turn goes on there once the retry answers, or on the account named once its retries end; `switch to k•••` on the band stops waiting now. |
-| The band says `retrying it, 2m so far` | The retry hangs too. `switch to k•••` stops waiting now; or Esc and send again, and the session moves. |
-| The band says `send a message to go on` after `switch to k•••` | The turn was stopped on purpose: any message continues it on k•••, with what the turn had done. |
+| A fallback rule says `no account serves it` | No enabled account has registered the target model: sign in an account whose plan serves it, or change the rule. `not checked` means the proxy has not listed the accounts' models yet, or an account lists none. |
+| After this machine loses its network, sessions moved off their accounts | quota-pilot 0.2.x rested accounts after failures with no status; 0.3.0 does not count one that ends within a second. Update quota-pilot. |
+| Claude Code shows `API error · Retrying` with `quota-pilot: … retrying it now` | quota-pilot keeps the request on the session's own account for one retry, so the prompt cache stays. The turn goes on there once the retry answers, or on the account named if it fails. |
+| The band says `retrying it, 2m so far` | The retry hangs too. Esc and send again, and the session moves. |
 | The band says `got no answer · moves to k••• on the next turn` | The retry after a hang got no answer; your next message goes to k•••. Nothing to do. |
-| A request hangs for minutes | Through a proxy Claude Code has no first-byte limit, only its request timeout, `API_TIMEOUT_MS` (600 s by default). A shorter one ends a hang sooner, but also cuts off a slow first reply to a large cold prompt. Esc and send again moves the session; `switch to k•••` on the band's row moves it at any time. |
+| A request hangs for minutes | Through a proxy Claude Code has no first-byte limit, only its request timeout, `API_TIMEOUT_MS` (600 s by default). A shorter one ends a hang sooner, but also cuts off a slow first reply to a large cold prompt. Esc and send again moves the session. |
 | After a lost connection Claude Code shows `API error · Retrying` with `503 auth_unavailable: quota-pilot: …`, not one long request | CLIProxyAPI 8.0.49 to 8.0.65 end a request quota-pilot keeps for a retry, so every retry is one of Claude Code's own: update CLIProxyAPI to 8.0.66 or newer. With `request-retry: 0` the proxy runs no retry round at all. |
 | The Account card says `resting, back in 4m` | That account kept failing and rests: the session moves at its next turn to an account that can serve, and the rest ends at the time shown, or at its first success. Nothing to do. |
 | A move offers `switch back` | The account the session left can take it again. `switch back` returns, asking first while the cache is warm; quota-pilot never moves a session back on its own, as the new account's cache is the warm one. |
@@ -612,7 +607,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   quota-pilot never receives them. [Read deadlines and connection limits](docs/architecture.md#quota-band)
   keep the wait bounded when that address does not answer.
 - **Behind keys.** The page carries no data: it reads everything through management routes, behind
-  the management key. The band's, the Codex hooks' and `quota-pool`'s routes need a client key the
+  the management key. The band's and `quota-pool`'s routes need a client key the
   proxy accepted. The scripts and the commands here send a key to a proxy at `127.0.0.1` or
   `localhost` directly, never through `http_proxy` or `ALL_PROXY`, and read no `.curlrc`.
 

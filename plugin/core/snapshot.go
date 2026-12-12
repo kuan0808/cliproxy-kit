@@ -161,8 +161,8 @@ type Snapshot struct {
 	Contexts      map[string]int           `json:"context_lengths"`
 	LastError     string                   `json:"last_error,omitempty"`
 	LastErrorAt   time.Time                `json:"last_error_at,omitzero"`
-	// Expected is, for a band or a Codex hook, the account a new session of each provider gets for
-	// the model it names ("" for none), as a pick ranks them.
+	// Expected is, for a band, the account a new session of each provider gets for the model it
+	// names ("" for none), as a pick ranks them.
 	Expected map[string]string `json:"expected,omitempty"`
 }
 
@@ -792,9 +792,9 @@ func (s *State) noteClientLocked(key string, at, now time.Time) {
 }
 
 // Client is who key is to the proxy, when it accepted that key for a request within clientTTL:
-// the band on any device, and a Codex hook, read the quota with the key their client already
-// sends. While the proxy asks for no api-keys every key is the keyless client "", as the requests
-// it serves are, a key it accepted before included.
+// the band on any device reads the quota with the key its client already sends. While the proxy
+// asks for no api-keys every key is the keyless client "", as the requests it serves are, a key it
+// accepted before included.
 func (s *State) Client(key string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

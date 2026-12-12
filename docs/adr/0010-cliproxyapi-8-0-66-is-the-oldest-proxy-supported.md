@@ -38,3 +38,8 @@ continuation `400 thread_unsupported_request` once the session should run elsewh
 ([When an account fails](../architecture.md#when-an-account-fails)). A release
 that carries this raises the oldest CLIProxyAPI it needs, so it moves the version's middle number
 ([AGENTS.md](../../AGENTS.md)): this release is 0.2.0.
+
+Note, 0.3.0: checked on CLIProxyAPI 8.1.23 as well. It declares plugin schema 13, loads the
+quota-pilot built against 8.0.69, and passes the contract tests; from 8.1 a pick also carries the
+request's ids, which quota-pilot does not read. The CI job `plugin-newest-proxy` runs every test
+against 8.1.23 with the library built against 8.0.69. The oldest proxy supported stays 8.0.66.

@@ -15,11 +15,10 @@ flowchart LR
     qp["quota-pilot<br/>scheduler · model router · usage observer<br/>management routes · page"]
   end
   cc["Claude Code<br/>+ quota-band"] -- "requests (session id in headers)" --> proxy
-  cx["Codex<br/>+ hooks"] -- "requests" --> proxy
+  cx["Codex"] -- "requests" --> proxy
   proxy -- "upstream requests" --> up["Anthropic · OpenAI"]
   qp -- "quota polls" --> up
   cc -. "GET /band (client key)" .-> qp
-  cx -. "GET /codex (client key)" .-> qp
   ag["an agent<br/>+ quota-pool"] -. "GET /pool (client key)" .-> qp
   panel["management panel"] -- "management API (management key)" --> qp
   qp -- "state, log, sessions" --> files[("~/.cache/cliproxy-kit")]
@@ -78,6 +77,25 @@ the proxy chose lives in `state.json` for 24 hours after its last use, and one t
 days, as long as Claude Code keeps a session to resume, so a resumed session keeps its account,
 route and prompt cache. Expiry also clears that binding's retry marks and failure history.
 
+The panel's routing page (路由編排) decides only what quota-pilot leaves to the native selector:
+requests without a session id, such as a script calling the API, and providers quota-pilot does not
+read. Its preview does not know the plugin is there. For a session's pick, as the scheduler runs
+across priorities (`plugin/main.go`) and keeps only each candidate's id and provider:
+
+- **Tiers** (首選, 備用) are ignored: a new session can get a 備用 account while 首選 is healthy.
+  Disabling an account is what keeps sessions off it.
+- **同層分配** has no effect, as a pick is ranked by quota, not filled or rotated.
+- **加權輪詢 with a weight of 0** does reach it: the proxy drops that account before the plugin sees
+  the candidates, so it acts as disabled.
+- **啟用會話親和性** has no effect: a scheduler plugin that answers the pick bypasses it.
+- **故障轉移** (重試輪數, 每輪最多憑證) is needed: the retry inside a request runs in those rounds.
+  The tests cover the defaults (3 rounds, no cap) and a cap of one account per round; 0 rounds hands
+  every failure back to the client.
+
+A fallback within Claude (`claude-fable: claude-opus-5-5`) also needs the proxy's per-model
+cooldown for Claude (`upstream.claude.model-level-cooling: true`): off, its default, one Fable
+refusal holds the whole account back and the fallback has no account to run on.
+
 ### When an account fails
 
 quota-pilot changes the proxy's own state in one case only: once a reset in place is confirmed, it
@@ -87,24 +105,23 @@ accounts are offered, and quota-pilot chooses among them. What it adds:
 
 1. **Classify.** Each failed attempt gets a kind from its status, error body, time to first
    response and wait (see [Where quota went](#where-quota-went)).
-2. **Retry on the bound account.** For a failure something retries, quota-pilot keeps a Claude Code
-   session's request on its own account by declining the proxy's pick of any other: the proxy's next
-   request-retry round retries a lost connection and 408, 429, 500, 502, 503 and 504; Claude Code
-   retries what the proxy hands back (520 to 526, 529, other 5xx, a bare deadline, and everything
-   when no further round runs). Up to the retries the table below allows, fewer after a hang, each
-   starting within the retry window; the retry stays inside the same request when the account is not
-   cooling (a lost connection: Claude Code sees one long request), and comes with Claude Code's next
-   try when it is. Waiting through the proxy's pause after a status happens only for a session whose
-   last main prompt reached the size the table names: below it a cold start elsewhere costs less,
-   and only the retries that need no wait run. A success on the account ends the episode, kept; so
-   do its retries spent, the retry window passing with none started, a retry that hangs, a quota,
-   sign-in, model or request failure, and the account resting, removed or disabled (while an episode
-   runs the account list is read again once older than its age in the table). Ending stops the
-   declines and nothing more: the next pick follows the ranking, the bound account first whenever it
-   is offered. The decline's reason, which Claude Code shows on its retry line, says what is
-   happening: `quota-pilot: d••• returned HTTP 529; retrying it in about 50s; k••• is next if
-   needed`. Never retried: quota, sign-in, model and request failures, any other status, an account
-   at rest, and Codex sessions, whose own retries are not pinned.
+2. **Retry on the bound account.** After a failure with no status that lost its connection, hung
+   or ran out of time, the proxy cools nothing and offers the account again at once. quota-pilot
+   then keeps a Claude Code session's request on its own account for one retry, by declining the
+   proxy's pick of any other until the account is offered: the proxy's next request-retry round
+   (Claude Code sees one long request), or Claude Code's next try when no round runs. The retry must
+   start within the retry window. After a failure with a status the proxy cools the account, and the
+   request fails over at once: on the owner's proxy a second retry on the same account worked 1
+   time in 74, and waiting through the proxy's pause kept 17 requests in 55 days, about 0.03% of the
+   quota, so neither is done. A success on the account ends the episode, kept; so do its retry
+   spent, the retry window passing with none started, a retry that hangs, any failure that is not
+   retried, and the account resting, removed or disabled (while an episode runs the account list is
+   read again once older than its age in the table). Ending stops the declines and nothing more:
+   the next pick follows the ranking, the bound account first whenever it is offered. The decline's
+   reason, which Claude Code shows on its retry line, says what is happening: `quota-pilot: d•••
+   lost its connection; retrying it now; k••• is next if needed`. Never retried: a failure with a
+   status, quota, sign-in, model and request failures, an account at rest, and Codex sessions,
+   whose own retries are not pinned.
 3. **The `hung` mark.** When an episode that began with a hang ends with no retry answered, or any
    retry in it hung, the binding is marked: its picks skip the account while another that can serve
    is offered, until a success elsewhere moves the session, a success on the account by another
@@ -121,8 +138,11 @@ accounts are offered, and quota-pilot chooses among them. What it adds:
    from different times and failed together, or several sessions at once), and only hang,
    connection, timeout, overloaded and server failures count, the ones the proxy cools no account
    for, or only briefly; after the others (rate, quota, sign-in, model, request, other) the proxy
-   holds the account back itself, for as long as it judges. A second moment soon after, with no
-   success on the account between, rests it for the first rest.
+   holds the account back itself, for as long as it judges. A failure with no status that ended in
+   under a second does not count: that is this machine losing its network more often than the
+   account (a lost network fails every account at once), and resting the accounts would only move
+   their sessions onto cold caches. A second moment soon after, with no success on the account
+   between, rests it for the first rest.
 6. **Trial.** After a rest the account is on trial until it serves: one failure moment rests it
    again at once, for twice as long, up to the longest rest. One success ends a rest or a trial, and
    the count starts over.
@@ -165,22 +185,6 @@ account-list age below. A failed read leaves the held inventory in use.
 The turn sent again goes where quota-pilot chooses, and that session then runs without a server-side
 thread on that model, as on a route.
 
-**Switch now.** While a turn waits (the band's hang watch, waiting and running rows), the band
-offers `switch to k•••`, k••• being the account a failover would take now (the snapshot's
-`takeover`), only while the step's request is surely still on the bound account: no pick of the
-binding for its model has answered another account since the takeover margin before the step began
-(`elsewhere_at`), and the session's generation is the one the step began under. A press asks first
-by today's rule for a switch, then sends today's switch with how long the turn had waited, the
-generation and the step's start; quota-pilot checks all three again under its lock and refuses with
-`k••• cannot take the session now`, `the session moved meanwhile` or `the request may already be on
-k•••`. Applied, the switch is the user's (kind `user`, with `waited_ms` and the episode's cause and
-try), the episode ends, a try still running writes its `retry` line when its record comes, and only
-then does the band stop the waiting turn (`$.turn.abort`), once, waiting for the turn's own end. It
-sends nothing for the user: their next message, any text, goes to k•••, the stopped turn's finished
-tool steps included. A press that the step's first content, the turn's end, a refusal or the
-acknowledgement wait overtakes goes void and stops nothing; a switch it sent that lands later is
-told as any move.
-
 A worked timeline, the hang of 2026-10-11 under these rules: at 22:04:17 d••• has hung for 2m 15s
 and its connection drops; the proxy's next round offers d••• at once and quota-pilot answers it,
 so Claude Code still waits on its first request. Had the retry answered, the session would have
@@ -188,11 +192,18 @@ stayed on d••• with its cache. It hung again and failed at 22:06:32: d•�
 session's next request goes to k•••, worded `↪ Switched d••• → k••• · d••• hung twice; resting,
 back in 5m`.
 
+A move the proxy made by leaving the bound account out of a pick, with no failure of it in the
+binding, says why from the account's last refusal in any session within 30 minutes (the proxy's
+cooldown after a refused sign-in, longer than most of its others), kept in memory: `d••• refused
+sign-in (HTTP 401); the proxy left it out`. With none, it says `the proxy left d••• out; no failure
+recorded`.
+
 | Constant | Value | Why |
 | --- | --- | --- |
-| Retries | 2, 1 after a hang | Enough to ride out a brief error; a second wait as long as a hang costs more than a cold start |
-| Retry window | 75 s from the first failure's end | About as far as Claude Code's own retries reach; longer is worse than a cold start |
-| Waiting through a pause | from 100k tokens | Below it a cold start elsewhere costs less than the wait |
+| Retries | 1, after a failure with no status | A second retry on the same account worked 1 time in 74 on the owner's proxy |
+| Retry window | 10 s from the failure's end | The account is not cooling, so the proxy's next round offers it at once and Claude Code's next try comes within seconds |
+| Quick failure | no status, ended in under a second | A lost network fails every account at once: it rests none |
+| Refusal lookback | 30 min | How long an account's last refusal still says why the proxy left it out |
 | Hang | no response in 30 s, after waiting 30 s | Longer than any first response to a large cold prompt, far shorter than a stuck connection |
 | Hang watch | 30 s with no content in the band's main step | The same span: the band warns as soon as quota-pilot would call it a hang |
 | Record wait | 200 ms | The proxy delivers an attempt's record a moment after the attempt ends |
@@ -201,10 +212,6 @@ back in 5m`.
 | Second moment | within 15 min of the first | Two separate failures close together; one failure is not a pattern |
 | First rest | 5 min | Longer than the proxy's 60 s pause after a 529, short enough to lose little |
 | Rest after a failed trial | doubled, up to 60 min (the longest rest) | An account that fails again at once is still unwell |
-| Live reads | `/band` every 2 s while a retry names the session | The countdown, the running seconds and the outcome show promptly |
-| Takeover margin | 1 s before the step's start | The proxy's clock and the band's agree to within a read's latency |
-| Acknowledgement wait | 5 s for a press's switch; then 5 s after the stop before saying it is not confirmed | The proxy answers within one read; a turn's end comes at once unless a hook holds it |
-| Switch now's notices | 10 s for a refusal or no answer | Long enough to read; then the waiting row and its control come back |
 | Read deadline | 3 s for each read of the proxy, and for a step's wait on the band's read | A local read answers in milliseconds; a step never waits on the proxy for longer |
 | A command's done notice | 5 s, below warnings | Goes by itself and never covers a warning |
 
@@ -224,10 +231,10 @@ continuations that inherit their tools. Subagents and side requests do not. Sele
 main model ignores a model-scoped route while evaluating the newly requested model's own
 fallback; a new route replaces the old one. Core publishes `session.fallback: {provider, model}`
 when the session's next-turn model is exhausted on every account. It uses the automatic route's
-resolver to skip exhausted targets, including model-specific limits, but allows crossing providers
-regardless of `cross_provider` because the offer needs the reader's press. Context fit is checked
-by `Route` when used, not while publishing the offer. Healthy or unknown source quota, unavailable
-targets and exhausted chains produce no offer. An unset reset does not make a fresh zero reading
+resolver to skip exhausted targets, including model-specific limits, and crosses providers, as
+the offer needs the reader's press. Context fit is checked by `Route` when used, not while
+publishing the offer. Healthy or unknown source quota, unavailable targets, targets no account
+serves and exhausted chains produce no offer. An unset reset does not make a fresh zero reading
 unknown. The band's alert and use-model action read this field; it does not classify exhaustion
 or walk the map. The pane still lists the configured map. The band checks a model-scoped route
 against Claude Code's current local selection before using it for the model, price, context, cache,
@@ -236,9 +243,17 @@ alerts or controls, so `/model` takes effect before the next request reaches the
 - **Within a provider** the fallback happens by itself. It stands in for that model alone: the
   session's requests for another model (a title on Haiku, a subagent on Sonnet) run as asked. The
   session keeps its account.
-- **To another provider** it happens by itself only under `cross_provider: auto`; with `off` (the
-  default) the band offers it as a one-press switch. It takes every request of the session, and
-  only Claude Code sessions: Codex chooses its own model.
+- **To another provider** it never happens by itself: the band offers it as a one-press switch. It
+  takes every request of the session, and only Claude Code sessions: Codex chooses its own model.
+  A `cross_provider` setting left from before 0.3.0 loads and is ignored.
+- **Someone serves it, or it does not run.** quota-pilot reads `host.auth.models` with each full
+  quota poll and each refresh: the models every account has registered. A target that no enabled
+  account of its provider has registered stops the chain (`claude-fable is used up and no account
+  serves its fallback claude-opus-5-5`), with no route and no offer, before a session is sent to
+  it. While the registry has not been read, or an enabled account of that provider lists no
+  models, the target is unchecked and runs as before. The snapshot's `config.fallback_stops` names
+  each rule's state, `unserved` or `unchecked`, and the band's pane and the page say so beside the
+  rule ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
 - **It fits, or it does not run.** The conversation must fit the target's context
   (`context_lengths`, else a table by model family): the larger of its last turn's tokens (Codex's
   cached input counted once, kept across a restart) and its body (a token per 3 bytes, 1,600 per
@@ -359,7 +374,13 @@ quota reading when it carried one, else as a line of its own. A successful reque
 response, which covers every failed attempt before it: a lower bound, as the attempt's own time
 before it is sent is not measured. `ttft` is what the proxy records: for Claude the first response
 bytes, an error body included; for Codex the first token event, else the first packet. Each change
-of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to). A
+of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to).
+Counters are event lines no report reads, kept so a later audit can tell how often each mechanism
+acts: `decline` (a pick declined to keep a retry on its account), `replay` (a thread continuation
+answered `thread_unsupported_request`), `pick-read` (a pick that read the quota first),
+`cooldown-clear` (the proxy asked to clear an account's cooldown, and whether it did), `route` and
+`route-end` (who started or ended a route, and why it ended) and `refused` (a band command the
+plugin refused, with the reason). A
 quota reading's line also keeps each model's own weekly window, such as Fable's, as `x` (by kind,
 the used share and the reset in ms: `"x":{"7d_fable":[0.6,1797465600000]}`), which
 [quota left over time](#quota-left-over-time) reads.
@@ -570,7 +591,7 @@ All under `~/.cache/cliproxy-kit/` of the user the proxy runs as, mode 0600, so 
 | `state.json` | bindings, routes, sessions, the last quota readings, and the client keys the proxy accepted (as hashes) |
 | `usage/` | the request log (`YYYY-MM.jsonl`) and what is known of each session (`sessions.json`) |
 
-Nothing else reads them: the band, Codex hooks and `quota-pool` ask the proxy over the network, so
+Nothing else reads them: the band and `quota-pool` ask the proxy over the network, so
 the proxy can run in a container or on a server that runs no client. A container needs a volume for
 this folder, or a restart loses the log and the state.
 
@@ -587,19 +608,19 @@ last read failure (`read_failure`, `read_status`) and the plugin's own last erro
 (`last_error`, `last_error_at`); what failed clears its error once it works again (a read of the
 host's account list or registry, the state file's write, the usage log's read or write, a clear of
 an account's cooldown), and a quota read of one account fails on that account alone, not as the
-plugin's error. Four resources, which CLIProxyAPI serves without authentication under
+plugin's error. Three resources, which CLIProxyAPI serves without authentication under
 `/v0/resource/plugins/quota-pilot/`: `ui`, the page (it carries no data and asks the management
-routes for everything); `band`, the snapshot for the band; `codex`, the notices for Codex hooks; and
-`pool`, the [pool document](#the-pool) for agents. Any other path answers 404 with no data.
+routes for everything); `band`, the snapshot for the band; and `pool`, the
+[pool document](#the-pool) for agents. Any other path answers 404 with no data, `codex` included
+since 0.3.0.
 
-`band`, `codex` and `pool` need a client key the proxy accepted for a request in the last week: a
+`band` and `pool` need a client key the proxy accepted for a request in the last week: a
 usage record names the key the proxy let in, and the plugin keeps its SHA-256, never the key. A
 proxy without `api-keys` lets every client in, and so every band, until a request with a key shows
 it asks for keys; one without a key sent before that, answered late, does not open it again. The
 band's snapshot carries opaque account ids and no emails or paths. A session belongs to the key
 whose request it first served, for as long as an account or a route the user chose for it lasts:
-only that key's band sees it, switches it and names it, and only that key's Codex hook hears of it;
-anyone may name a session the proxy has not seen.
+only that key's band sees it, switches it and names it; anyone may name a session the proxy has not seen.
 
 Per-model fallback aggregates (`providers.*.fallbacks`: source, target and session count) are
 management-only. `BuildForBand` removes them for every client key, including a session's owner;
@@ -629,8 +650,8 @@ document for a line under each provider, when its week runs out at the 24-hour p
 
 ### Stand-in screenshots
 
-The README's Forecast pictures come from fictional stand-in data, never a real log. To shoot them
-again, from the repository's root:
+The README's Forecast and ledger pictures come from fictional stand-in data, never a real log. To
+shoot them again, from the repository's root:
 
 1. `bun run build` in `ui/`, which writes `plugin/page/index.html`.
 2. `STANDIN_OUT=$(mktemp -d) go test -run TestStandIn .` in `plugin/` (skipped without
@@ -643,6 +664,8 @@ again, from the repository's root:
    `cli-proxy-language` to `{"state":{"language":"en"}}` (or `zh-TW`), and any key in
    `sessionStorage` `quota-pilot.managementKey`; reload, and shoot the viewport into
    `docs/images/forecast.png` (or `docs/images/zh-TW/forecast.png`).
+5. For the ledger, `{"view":"ledger","tab":"all"}` at 1100x1177, into `docs/images/ledger.png` (or
+   `docs/images/zh-TW/ledger.png`).
 
 ## quota-band
 
@@ -652,16 +675,14 @@ character cells in a terminal (`terminal.tsx`), and as cards in the desktop app 
 whose font is proportional, whose widths are CSS lengths and whose colours follow its light or dark
 theme. Both show cards while Claude waits and one line while it works (also when another mod draws
 above the prompt), and the row says one thing at a time. Questions and actions still running or
-on their way come first. Completed notices yield immediately to read errors, waiting or running
+on their way come first. Completed notices yield immediately to read errors, running
 retries, the plugin's warnings, the hang watch and a cold next turn. A switch, route or back that
 worked says so for 5 s after its acknowledgement is processed and goes by itself; other completed
 notices wait for `ok` below warnings. Reloading the band restores a stored matching notice's
-expiry redraw, keeping its original deadline. Switch now's refused notice also starts at processing time.
-Only Switch now's refusal and no-answer notices stay above a waiting retry for their 10 s.
+expiry redraw, keeping its original deadline.
 `ok` on a note dismisses that note alone; the current fallback's dismissal survives later move
 and stayed-note dismissals, including while `/model` suspends the route, while the eight most
-recent other keys are kept. The waiting
-rows carry `switch to k•••` (Switch now, in [When an account fails](#when-an-account-fails)).
+recent other keys are kept.
 
 The quota cards are the account's windows, each with its reset (`view.ts`, `quota`):
 
@@ -717,23 +738,10 @@ switch menu offers accounts only. The next read goes on as usual. A command-bear
 the outbox until its HTTP call actually answers or fails, even after the deadline; reads without
 commands continue meanwhile. When that call ends without a snapshot (it failed, or met no
 quota-pilot), the command goes back to the outbox for the next read while its minute lasts; the
-plugin acknowledges by `command_id`, so one sent twice is applied once. A Switch now press keeps
-its own 5 s wait and is not sent again.
+plugin acknowledges by `command_id`, so one sent twice is applied once.
 At most three HTTP calls per URL remain open, including command-bearing calls. When all three are unanswered, refreshes
 report the same deadline error without another fetch; a completed or failed call frees its slot
 for the next refresh. One or two unanswered calls do not hold up a newer read.
-Switch now captures the live cancellation generation before any enqueue read. Both enqueue and
-dequeue require that generation unchanged, and dequeue requires the live token to name the press
-within its 5 s wait; dispatch state snapshots cannot revive a cancelled press. Keep waiting,
-acknowledgement, timeout, content, a step or turn ending, and clear or resume invalidate earlier
-enqueue work. A module reload clears a sending press because its live token and timeout are gone;
-its pending command still settles from the proxy's acknowledgement, without stopping a turn.
-Drawing, opening the confirmation, enqueueing and dequeueing share `pressFor`'s waiting eligibility:
-the same main step must still have a retry or hang row without content since its failure, the
-session's generation and takeover must still match, and no read error or newer elsewhere pick
-may make the move unsafe. Action decisions read the module's current session, snapshot, error
-and live-step facts; the atoms mirror them for drawing. An expired control or queued press is
-dropped silently.
 The switch list leaves out accounts that cannot serve the session's model (the snapshot's `blocked`)
 and second credentials of an account; the Accounts tile's `next up` follows the same rule, and
 both give an account's use of the weekly window that limits the session's model. Before the proxy
@@ -750,7 +758,7 @@ where the snapshot enters it (`parseSnap`).
 After a main reply, the band confirms its route with a fresh `/band` read before recording the
 cache, waiting for it no longer than the read deadline. A failed read, one that gave up, or a
 response without this session records an unknown route (`null`),
-separately from a confirmed unrouted reply (`''`). The next cold-turn decision and keep-warm use
+separately from a confirmed unrouted reply (`''`). The next cold-turn decision uses
 that record, so route creation, replacement and return during the reply do not invent a second
 cold write. A clear or resume while confirmation is pending leaves the new conversation untouched.
 
@@ -759,50 +767,40 @@ the main conversation's binding changes account and nowhere else: at the success
 moves it, and when a switch of the user's is applied. Its `kind` and `cause` say why, only with
 evidence: a failure of the account it left (`d••• hung for 2m 15s`, `d••• returned HTTP 529 twice`,
 `d••• refused sign-in (HTTP 401)`, `d••• cannot serve opus-5-5`), a refusal while used up, an idle
-move, an account removed or disabled, the user's own switch; with none seen, `the proxy left d•••
-out; no failure recorded`. Never from the account's state now: a record of an older plugin, without
+move, an account removed or disabled, the user's own switch, a pick that left the account out after
+its last refusal (`d••• refused sign-in (HTTP 401); the proxy left it out`); with none seen, `the
+proxy left d••• out; no failure recorded`. Never from the account's state now: a record of an older plugin, without
 a kind, says `switched by you`, `moved while idle` or `reason not recorded`. The move row offers
 `switch back` while the snapshot's `switch_back` names the account it left: quota-pilot says so per
 model, each snapshot, only when that account is held, enabled, not used up for the model, and listed
 by a pick for that model since its last failure (any failure, any model, as quota-pilot cannot
 always tell which ones the proxy cools an account for). It never moves a session back by itself. A
-row too wide for the band draws its short form (`↪ Switched d••• → k••• · d••• hung`); the Codex
-notice says the same words (`mod/tests/moves.js` holds both sides' expected wording).
+row too wide for the band draws its short form (`↪ Switched d••• → k••• · d••• hung`).
 
-While a turn waits, the row says what is being tried. When the snapshot's `retry` names the session,
-quota-pilot is waiting to try its account again (`! d••• returned HTTP 529 · retrying it in about
-50s; k••• is next if needed`, or `waiting up to 75s for it` when the next try would come after the
-give-up, so it never promises a retry it will not make) or a try runs (`! d••• hung for 2m 15s ·
-retrying it, 40s so far`). The account after `next if needed` is the snapshot's `takeover`, the one
-a pick would answer once the retries end; with none the row ends there, or says `no other account
-has quota`. Without `retry`, a main step with no content for the hang watch's span reads `! no
-answer for 45s`, adding `if it fails, a retry or another account takes over` while `takeover` names
-one: it names no account, as the band cannot see where the request is. These rows show only while
-the band's own main step has had no content (text, thinking, a tool call or its input) since the
-first failure, or since it started for the hang watch; Claude Code's retry marker and the stream's
+While a turn waits, the row says what is being tried. While the snapshot's `retry` names the
+session and its try runs, the row says so (`! d••• lost its connection · retrying it, 4s so far;
+k••• is next if needed`). The account after `next if needed` is the snapshot's `takeover`, the one a
+pick would answer once the retry ends; with none the row ends there, or says `no other account has
+quota`. Otherwise a main step with no content for the hang watch's 30 s reads `! no answer for
+45s`, adding `if it fails, a retry or another account takes over` while `takeover` names one: it
+names no account, as the band cannot see where the request is. These rows show only while the
+band's own main step has had no content (text, thinking, a tool call or its input) since the first
+failure, or since it started for the hang watch; Claude Code's retry marker and the stream's
 envelope do not count. Every content arrival is recorded on the band's clock, even before a failure
 is known. `stepClock` adds local monotonic time elapsed since the latest host clock sample was
 requested, including time spent awaiting its delivery, to that sample's host time.
 Chunks call the host at most once a second. Content at or after the failure, shifted by the skew,
-or after the band learned of it counts; the retry row and `switch to k•••` read that one answer
-(`answeredSince`). They go at the first content, the step's end or a cancel. An applied Switch now
-stops the turn only if its cancellation generation and waiting eligibility still hold at settlement.
-`settlePress` matches the acknowledgement's command id to the live sending token before installing
-the snapshot that changes the binding. Otherwise the press ends and the switch is told as a move,
-with no abort. Once stopping, only a session change voids the press; the turn's own end settles it.
-While `retry` names the session the band reads `/band` at the live rate, then as before, and counts
-every live number on its own clock shifted by the snapshot's `generated_at`, so another device agrees with the
-proxy. A retry that kept the session leaves a note for 15 minutes, `↪ Stayed on d••• after HTTP 529
-· the retry 61s later worked; cache kept` (`cache kept` only when the retry read the cache); one
+or after the band learned of it counts; the retry row reads that one answer (`answeredSince`).
+The rows go at the first content, the step's end or a cancel. While its step waits with no answer
+the band redraws every 2 s, and counts every live number on its own clock shifted by the snapshot's
+`generated_at`, so another device agrees with the proxy; it reads `/band` every 10 s as at any other
+time. A retry that kept the session leaves a note for 15 minutes, `↪ Stayed on d••• after a lost
+connection · the retry worked; cache kept` (`cache kept` only when the retry read the cache); one
 that ended in a move shows the move. An imminent move off a resting account or a binding whose retry
-got no answer reads `! d••• got no answer · moves to k••• (3% used) on the next turn`, and a held
-message counts that turn as cold. After a press of `switch to k•••` that stopped the turn, the move
-reads `↪ Switched d••• → k••• · by you after waiting 2m 55s; send a message to go on` until a main
-turn starts (the band keeps what it saw in its state, so a reload says the same); with nothing
-stopped, without the tail. A refusal and no answer within the acknowledgement wait are told for a
-while, after which the waiting row and its control come back. Of the proxy's alerts, a retry waiting
-or running goes first, then the plugin's warnings, then the hang watch.
-Every row's text and short form come from one table, `wording.ts`, checked against the same fixture.
+got no answer reads `! d••• got no answer · moves to k••• (3% used) on the next turn`. Of the
+proxy's alerts, a running retry goes first, then the plugin's warnings, then the hang watch.
+Every row's text and short form come from one table, `wording.ts`; `mod/tests/wording-cases.ts`
+holds what each says, and every move's wording.
 
 A session signed in to Claude directly reads no proxy. The desktop app's are: it points them at
 Anthropic's own API with the app's sign-in. The band then shows that account's own limits, as Claude
@@ -819,38 +817,16 @@ Context, cache and model come from Claude Code itself, so the rest works either 
   says why and what the next turn rewrites, with an estimate at API list prices: the cache-write
   price of that TTL, against the cache-read price warm. A model without a known price shows tokens
   only. The cache meter starts only after a reply that read or wrote the cache.
-- **Holding a message.** While holding runs, from `confirmColdAbove` tokens (0: any size) a message
-  typed into a cold turn is dropped (Claude Code puts it back in the box) and the row asks; Enter
-  again sends it. Never held: one with images (a plugin can resend text only), a command, one typed
-  during a turn, and a cold turn already confirmed: Claude Code's own question on `/model`, or a
-  move confirmed in the band. Holding turned off while a message is held, or while the hold is
-  deciding, lets the message go and drops the question.
 - **Moves.** A switch or route while the cache is warm asks first, from `confirmColdAbove` tokens
-  whether holding runs or not (it follows a press), with what it costs, and can hand off first: the move then waits until the proxy has seen the new session, which it does after the
+  (0: any size), with what it costs, and can hand off first: the move then waits until the proxy has seen the new session, which it does after the
   note's turn (it refuses a command for a session it has not seen).
 - **Handoff.** Claude writes a note over the conversation from its cache (`$.model.fork`), in fixed
   sections: goal, done, not done, changes, watch out, next step; or as the reader's own prompt in
   `<Claude Code's folder>/quota-band/handoff-prompt.md` says, read at each handoff, with the same
-  context after it (the latest reply, a held message). The note is saved under
+  context after it (the latest reply, and the message given to `/handoff`). The note is saved under
   `~/.cache/cliproxy-kit/handoff/` and read back, the conversation clears, and the new one starts
-  from the note, sent at once with any held message after it (put in the prompt if that fails).
+  from the note, sent at once with that message after it (put in the prompt if that fails).
   Suggested at `handoffAt` percent of the context; `/handoff [message]` at any time.
-- **Keeping warm.** While keeping warm runs and the session is idle, a fork shortly before the TTL
-  ends (five minutes before, or a fifth of a shorter TTL) reads the cached prefix at the cache-read
-  price, which keeps it for another TTL: up to `keepWarm` times (1 to 10) each idle stretch, only
-  while the cache is still there, and not for a conversation under 20k tokens. A refresh checks
-  again right before its fork, so one turned off meanwhile makes no call; one that finds another
-  band action running tries again a few seconds later. Through the proxy it is a request of the same
-  session.
-- **Which runs.** Holding and keeping warm each run by the first rule that applies: never in a
-  session whose launcher set `QUOTA_BAND_UNATTENDED` (any value but empty, `0`, `false`, `no`,
-  `off`), since a held message there stalls whatever typed it; else this session's choice
-  (`/hold-cold`, `/keep-warm`, or the pane's buttons: `on`, `off`, `default`); else the `/config`
-  default (`holdColdDefault`, `keepWarmDefault`), off unless turned on. The size and the count only
-  tune them. A session's choice lasts for the Claude Code window: the module keeps it, as the host
-  wipes the band's state at every `session.end`, and mirrors it in `$.state` for drawing and across
-  a reload; `/clear` and a handoff keep it, a resumed conversation or a new process starts from the
-  defaults.
 
 ### Desktop preview
 
@@ -866,19 +842,9 @@ files after. The app's dark theme, sampled: page `#151515`, band frame and card 
 border `#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#459625`, warning text
 `#c78b28`, muted text about `#9c9a92`.
 
-## Codex hooks
-
-Codex shows no custom status line, so its quota comes through hooks (see the README). A
-`SessionStart` hook and a `Stop` hook send the session's id to `/codex`, which answers in Codex's
-hook output: at the start, a line on the account and how much of it is used (after the first turn
-instead, when the start came before the key's first request); after a turn, a line only when
-another account took the session, or a window of its account passed 80% or ran out.
-Codex shows it as a notice, apart from the model's context. Without the hooks Codex shows nothing of
-quota through the proxy: CLIProxyAPI does not pass on the rate-limit events its own footer reads.
-
 ## Upstream behaviour it relies on
 
-Checked against CLIProxyAPI 8.0.69, the oldest supported being 8.0.66
+Checked against CLIProxyAPI 8.0.69 and 8.1.23, the oldest supported being 8.0.66
 ([ADR-0010](adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)), and Claude Code 2.1.296;
 the quota headers, the usage endpoint's `limits` and the profile's plan name against Claude Code
 2.1.321:
@@ -899,7 +865,14 @@ the quota headers, the usage endpoint's `limits` and the profile's plan name aga
 - A plugin declares the plugin schema of the CLIProxyAPI it is built against, and a proxy refuses
   a newer one than its own (`plugin schema version 10 is not supported` in its log): quota-pilot
   built against 8.0.69 declares 10, which CLIProxyAPI 8.0.49 and later accept and 8.0.48 and older
-  refuse; a quota-pilot built against 8.0.16 declares 6 and loads on 8.0.69.
+  refuse; a quota-pilot built against 8.0.16 declares 6 and loads on 8.0.69. CLIProxyAPI 8.1.23
+  declares 13 and loads the quota-pilot built against 8.0.69, as each release is: the CI job
+  `plugin-newest-proxy` builds the library against 8.0.69 and runs every test against 8.1.23, the
+  host contract loading that library.
+- The `cliproxyapi` binary has no version flag. Started to ask, it runs as a second proxy: it loads
+  the plugins and, at start, deletes the libraries of versions the store's record does not name
+  from the running proxy's plugin folder. Its version comes from Homebrew (`brew list --versions
+  cliproxyapi`) or the panel.
 - The desktop app points its Claude Code sessions at Anthropic's own API with its own sign-in, so
   they bypass the proxy; a prompt a `prompt.submit` hook drops goes back into the prompt box.
 - The desktop app lays a plugin's tree out as CSS: widths in `ch`, heights and vertical spacing in
@@ -920,8 +893,8 @@ the quota headers, the usage endpoint's `limits` and the profile's plan name aga
 
 What CLIProxyAPI does around a failed attempt is pinned by the proxy contract test, which runs the
 proxy's own account manager, API handlers and, in `plugin/contract_service_test.go`, its real
-executors against a stub upstream, all in-process (`go test ./...` in `plugin/`; it passes on 8.0.66
-and 8.0.69, and fails on 8.0.49 to 8.0.65, which end a request at a declined pick). A proxy update
+executors against a stub upstream, all in-process (`go test ./...` in `plugin/`; it passes on 8.0.66,
+8.0.69 and 8.1.23, and fails on 8.0.49 to 8.0.65, which end a request at a declined pick). A proxy update
 that changes any of this fails that test:
 
 - When quota-pilot declines the next pick of the same round after an attempt on A failed
@@ -948,8 +921,10 @@ that changes any of this fails that test:
 - A request's usage records reach the usage plugin in the order they were published, one at a time:
   a failed attempt's before its retry's success, both with the request's trace id
   (`TestUsageRecordsReachThePluginInOrderOneAtATime`).
-- A pick carries no request or trace id of the proxy's, only the client's own headers
-  (`TestAPickCarriesNoRequestOrTraceID`), so a retry is scoped to the session's binding.
+- A pick carries the proxy's ids of its request only from 8.1, as metadata (`request_id`, and
+  `trace_id`, the one the request's records carry), and the client's own headers on both. quota-pilot
+  reads neither id, only the session ids, so a retry is scoped to the session's binding on every
+  proxy it supports (`TestAPickCarriesTheRequestsIDsOnlyFrom8_1`).
 - What the proxy reads as the request's own fault, a model the account does not serve and a refused
   sign-in, ported in `plugin/core/faults.go`, agrees with the proxy on one corpus
   (`TestTheRequestFaultAndSignInPortsAgreeWithTheProxy`, `TestTheModelPortAgreesWithTheProxy`). The
@@ -1026,14 +1001,6 @@ only twice, at 0.6 and 1.1 s; and after a failure that reached it as an `event: 
 200 as after the status it names: an `api_error` 10 times over about 170 s, the first at once, an
 `overloaded_error` 3 more times within 9 s. Then it gives up with the error's text.
 
-What Switch now relies on, checked against Claude Code 2.1.302 by `mod/tests/claude-check/run.sh`,
-run by hand (a stub upstream on localhost and a throwaway config folder; no account is reached):
-`$.turn.abort` closes the stalled request at once; the stopped turn's `turn.complete` reports
-`aborted`; the next message's request carries the stopped turn's finished tool call and its result;
-a background task started before the stop keeps running; and a message queued during the wait is
-sent next, after the stop. A hook above the band may answer the abort itself or hold the turn's end
-back, so the band takes only that end as proof the turn stopped.
-
 ## Limitations
 
 - Rests and trials live in memory, like refusals: a proxy restart forgets them. An account that
@@ -1043,20 +1010,17 @@ back, so the band takes only that end as proof the turn stopped.
 - Through a proxy Claude Code has no first-byte limit, so a retry that hangs too waits until the
   upstream ends it or Claude Code's request timeout (`API_TIMEOUT_MS`, 600 s); a cancel never
   counts against the account.
-- Switch now applies the switch before it stops the turn: if the proxy picks the waiting request
-  again in that moment, it goes to the new account too, and the next message may follow before it
-  answered, so the cold write may happen twice.
 - Crossing providers changes the model and rewrites the prompt cache; Claude Code does not know a
   non-Claude model's context size, so its auto-compact timing may be off.
 - Remote Control, voice dictation and claude.ai connectors do not work through a proxy.
-- The cache countdown, cold turns and keeping warm are estimates: the server's cache state cannot
+- The cache countdown and cold turns are estimates: the server's cache state cannot
   be observed, and a change Claude Code makes to its own prompt (`/reload-plugins`, another tool
   list) also starts the cache over.
 - Prices are API list prices, for comparison: a subscription is not billed per token.
 - Transcripts are read only on the machine that runs the proxy, as the same user as Claude Code.
   Elsewhere, and in a container, the band names a session, else its requests do; without the band a
   session there keeps the title of its first request, and its project is its folder's.
-- A client key removed from the proxy can read quota with `/band`, `/codex` and `/pool` for up to a
+- A client key removed from the proxy can read quota with `/band` and `/pool` for up to a
   week, Codex credit balances included.
 - The pool takes who serves a model from the names the host's registry holds and resolves no
   credential prefix and no OAuth alias: a name the host accepts only that way is

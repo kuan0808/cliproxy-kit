@@ -1,6 +1,6 @@
 package main
 
-// Stand-in data for the README's Forecast screenshots, made by the plugin's own code from an
+// Stand-in data for the README's Forecast and ledger screenshots, made by the plugin's own code from an
 // invented usage log: every identity is fictional, every email @example.com. It runs only when
 // STANDIN_OUT names a directory, which gets timeline-7d.json, timeline-14d.json, timeline-38d.json
 // and snapshot.json; scripts/dev/serve-standin.ts serves them with the built page (see "Stand-in
@@ -57,6 +57,18 @@ func TestStandIn(t *testing.T) {
 		}
 	}
 	state.UpdateInventory(held)
+	// A fallback to another provider, whose target the Codex accounts serve: the ledger's footer
+	// names it with the band's offer.
+	state.SetConfig(core.Config{FallbackMap: map[string]string{"claude": "codex:gpt-6.2-sol"}})
+	var served []core.Registered
+	for _, c := range held {
+		models := []string{"claude-fable-5-2", "claude-opus-5-5"}
+		if c.Provider == "codex" {
+			models = []string{"gpt-6.2-sol", "gpt-6.3-astra"}
+		}
+		served = append(served, core.Registered{ID: c.ID, Provider: c.Provider, Models: models})
+	}
+	state.UpdateRegistry(served)
 
 	var lines []core.LogEntry
 	last := map[string][2]float64{} // weekly and 5-hour used at the last reading

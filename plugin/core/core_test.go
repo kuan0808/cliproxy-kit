@@ -844,7 +844,7 @@ func TestRoutedSessionDropsThreadsAndNeverFallsBack(t *testing.T) {
 	}
 }
 
-// The band and a Codex hook read with a client key the proxy accepted for a request in the last week:
+// The band reads with a client key the proxy accepted for a request in the last week:
 // the key itself is never kept, only its hash, and it lasts across a restart.
 func TestAClientKeyTheProxyAcceptedReadsTheQuota(t *testing.T) {
 	s, c := newTestState()

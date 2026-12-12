@@ -34,3 +34,7 @@ Rest lives in memory and never changes the proxy's state; it only changes quota-
 offered accounts, and never leaves a provider with no account. One success ends a rest at once, so an
 account that alternates failure and success never rests, and each of its failures still gets its
 retry.
+
+Note, 0.3.0: a failure with no status that ended in under a second does not count. That is this
+machine losing its network far more often than the account: a lost network fails every account at
+once, and resting them only moved their sessions onto cold caches.

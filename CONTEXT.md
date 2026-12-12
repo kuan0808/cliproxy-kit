@@ -75,8 +75,9 @@ the proxy's request-retry round and Claude Code's own retries are the mechanisms
 _Avoid_: request-retry, retry round (the mechanisms, not the retry)
 
 **Retry episode**:
-The span after a bound account fails during which quota-pilot keeps that binding's requests on it: up
-to two retries, one after a hang, each starting within 75 seconds of the failure's end.
+The span after a bound account fails with no status (a lost connection, a hang, a timeout) during
+which quota-pilot keeps that binding's requests on it: one retry, starting within 10 seconds of the
+failure's end.
 _Avoid_: retry window, hold
 
 **Takeover account**:
@@ -101,11 +102,6 @@ _Avoid_: switch, migration, detour
 **Switch**:
 A change of binding the user makes from the band.
 _Avoid_: move
-
-**Switch now**:
-A switch made with `switch to k•••` while a turn waits; the
-[band's press contract](docs/architecture.md#quota-band) defines when it stops the turn.
-_Avoid_: skip, force failover, resend
 
 **Cold turn**:
 A turn whose prompt cache on the account that serves it is gone, so the whole conversation is written
@@ -196,7 +192,8 @@ else.
 _Avoid_: return, unroute (in prose)
 
 **Stop**:
-Why a fallback rule cannot run now, as quota-pilot or the ledger found it.
+Why a fallback rule cannot run now, as quota-pilot or the ledger found it: among them `unserved`, a
+target no account serves, and `unchecked`, one quota-pilot could not check.
 _Avoid_: blocker, error
 
 ### Surfaces

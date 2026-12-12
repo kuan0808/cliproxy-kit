@@ -99,7 +99,7 @@ func (x *ModelWeeks) UnmarshalJSON(b []byte) error {
 const EventMove = "move"
 
 // Counters: event lines no report reads, kept so a later audit can tell how often each mechanism
-// acts (docs/architecture.md, "The usage log").
+// acts (docs/architecture.md, "Where quota went").
 const (
 	EventDecline       = "decline"        // a pick declined to keep a retry on its account (Note: the failure's kind; Since: ms after it)
 	EventReplay        = "replay"         // a thread continuation was answered thread_unsupported_request (Note: route or account)

@@ -1,6 +1,6 @@
 # quota-pilot reads no file of Claude Code's
 
-Status: accepted design for 0.3.0; implementation pending.
+Status: accepted design; implementation pending (not in 0.3.0).
 
 In 0.1.x the plugin reads the transcripts under Claude Code's folder on the proxy's machine to
 give a session its title and to tell that a session ran on that machine

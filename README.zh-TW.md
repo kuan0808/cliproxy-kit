@@ -35,8 +35,8 @@
 - 📊 **額度用到哪裡去。** 管理面板裡的頁面，把每個帳號的 5 小時視窗、這一週、近 7 或 30 天，依專案和 session 拆開。
 - 📈 **額度什麼時候用完。** 同一個頁面畫出每個供應商的每週額度剩餘、照你選的速度消耗得多快，以及照這個速度什麼時候用完、什麼時候恢復服務。
 - 🎛️ **在工作的地方看額度。** Claude Code 輸入框上方的額度列，終端機和桌面版都有，顯示帳號、用量、context 和 prompt 快取，一鍵就能切換。
-- 🧊 **不再意外冷啟動。** 下一輪要重寫 prompt 快取之前（快取過期，或 session 換了帳號或模型），額度列會說要重寫多少、以 API 價格計算要花多少，也能交接到從摘要開始的新 session。還可以打開「長對話的訊息先停下等你確認」和「你離開時保持快取」，只對一個 session 或對全部。
-- 🔀 **模型用完時自動接手。** 同一個供應商內會自動改用你設定的替代模型；也能手動切換到其他供應商，或設定成自動。
+- 🧊 **不再意外冷啟動。** 下一輪要重寫 prompt 快取之前（快取過期，或 session 換了帳號或模型），額度列會說要重寫多少、以 API 價格計算要花多少，也能交接到從摘要開始的新 session。
+- 🔀 **模型用完時自動接手。** 同一個供應商內會自動改用你設定的替代模型；其他供應商的替代模型會出現在額度列上，按一下就切換。
 - 🤖 **給 agent 看的額度。** [`quota-pool`](#給-agent-用) 用 JSON 告訴 agent 所有帳號加起來還有沒有某個模型的額度，不只看它登入的那一個帳號。
 
 <table>
@@ -61,10 +61,13 @@
 
 ## 快速開始
 
-需要 macOS 或 Linux 上的 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 以上，並已登入你的帳號；以及 [Claude Code](https://code.claude.com) 2.1.287 以上。
+需要 macOS 或 Linux 上的 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 以上，並已登入你的帳號；以及 [Claude Code](https://code.claude.com) 2.1.287 以上。quota-pilot 在 CLIProxyAPI 8.0.69 和 8.1.23 上都驗證過。
 
 > [!IMPORTANT]
 > 先更新 CLIProxyAPI，再更新 quota-pilot。CLIProxyAPI 8.0.48 以前的版本不會載入 quota-pilot；8.0.49 到 8.0.65 會載入，但重試沒辦法留在同一個請求裡（[原因](docs/adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)）。
+
+> [!WARNING]
+> 想知道跑的是哪一版 CLIProxyAPI，問 Homebrew（`brew list --versions cliproxyapi`）或看面板。千萬不要為了查版本啟動 `cliproxyapi` 執行檔：它沒有版本參數，多開的那個行程會載入插件，並從正在執行的 proxy 的插件資料夾刪掉舊版插件程式庫。
 
 **1. 安裝 quota-pilot。** 在 CLIProxyAPI 的 `config.yaml` 開啟插件，並加入這個商店：
 
@@ -154,34 +157,13 @@ api_key_model_discovery = true   # Codex 0.156 起需要
 
 </details>
 
-**5. 在 Codex 裡顯示額度**（選用）。Codex 沒有可以自訂的狀態列，經過 proxy 時底部也不會顯示用量上限；加上兩個 hook 就會印出一行：session 開始時顯示帳號和用量，之後只在換了帳號、帳號用量超過 80% 或用完時才提醒。
-
-<details>
-<summary>加進 <code>~/.codex/config.toml</code>，key 和位址與上面相同</summary>
-
-```toml
-[[hooks.SessionStart]]
-[[hooks.SessionStart.hooks]]
-type = "command"
-command = '''id=$(sed -n 's/.*[{,]"session_id":"\([^"]*\)".*/\1/p'); printf 'Authorization: Bearer %s\nX-Codex-Session: %s\n' '<proxy 的一把 client key>' "$id" | curl -q --noproxy '*' -fs -m 3 -H @- "http://127.0.0.1:8317/v0/resource/plugins/quota-pilot/codex?event=SessionStart"'''
-
-[[hooks.Stop]]
-[[hooks.Stop.hooks]]
-type = "command"
-command = '''id=$(sed -n 's/.*[{,]"session_id":"\([^"]*\)".*/\1/p'); printf 'Authorization: Bearer %s\nX-Codex-Session: %s\n' '<proxy 的一把 client key>' "$id" | curl -q --noproxy '*' -fs -m 3 -H @- "http://127.0.0.1:8317/v0/resource/plugins/quota-pilot/codex?event=Stop"'''
-```
-
-只需要 `curl`。Codex 第一次會請你確認信任這兩個 hook。每一行都以提示顯示，不會進到模型的 context。
-
-</details>
-
 ### proxy 跑在哪裡
 
 每個部分都只連 proxy 的位址，所以 proxy 可以和 Claude Code 在同一台、跑在容器裡，或是在完全不跑 client 的伺服器上。
 
 | 情況 | 要改什麼 |
 | --- | --- |
-| **同一台機器** | 不用改：照上面步驟 1 到 5。 |
+| **同一台機器** | 不用改：照上面步驟 1 到 4。 |
 | **Docker** | 把 proxy 使用者的 `~/.cache/cliproxy-kit/` 放在 volume 上（大多數映像檔是 `/root/.cache/cliproxy-kit`），否則重新啟動就會遺失記錄和狀態。 |
 | **另一台機器** | 透過加密的位址連到 proxy，例如 [Tailscale Serve](https://tailscale.com/kb/1312/serve) 提供的位址，再把這個位址交給連接指令和 Codex。 |
 
@@ -206,7 +188,7 @@ quota-pilot 單獨就能運作；額度列補上只有 Claude Code 裡才能顯�
 | 同一個 repo 跨裝置算成一個專案 | 依資料夾 | ✅ | |
 | 輸入框上方的帳號、額度、context 和快取 | | ✅ | 登入帳號自己的額度 |
 | 手動切換帳號或供應商 | | ✅ | |
-| 冷啟動前的提醒和費用、保持快取、交接 | | ✅ | ✅ |
+| 冷啟動前的提醒和費用、交接 | | ✅ | ✅ |
 
 ¹ proxy 和 Claude Code 在同一台、用同一個使用者執行時，也會是 Claude Code 取的標題。
 
@@ -228,9 +210,9 @@ Claude 等待時顯示方塊，工作時縮成一行：
 | **5-hour**、**Weekly** | 那個帳號在各個額度週期的用量，以及何時重置。方案沒有 5 小時限制時，不顯示 5-hour 這一格；`quota` 會列出方案沒有哪些限制。模型自己的每週額度剩得比整週少時，會用它的名稱顯示在 Weekly 這一格，已經獨立顯示的除外。 |
 | **Weekly Fable** | 經過 proxy 的 Claude 帳號沒有 5 小時限制時，空出的位置會顯示 Fable 自己的每週額度，不受 session 的模型或哪個額度剩得較少影響。帳號沒有另設 Fable 額度時寫 `no separate limit`，表示 Fable 只扣整週額度。 |
 | **Context** | 對話用了多少 context。 |
-| **Cache** | prompt 快取還剩多久變冷；保持快取打開時，用 `kept warm 0/3` 計算刷新次數；變冷後顯示下一輪要重寫多少、花多少。 |
+| **Cache** | prompt 快取還剩多久變冷；變冷後顯示下一輪要重寫多少、花多少。 |
 | **Accounts** | 所有帳號的每週用量，以及下次切換或新 session 會分到的帳號：不會是無法服務這個 session 所用模型的帳號，旁邊的用量是限制這個模型的每週額度，和切換選單顯示的一樣。[恢復倒數規則](docs/architecture.md#quota-band)。 |
-| **上方那一列** | 一次一件事：要你決定的問題、剛做完的結果，或提醒（proxy 正在 `retrying` 你的帳號、某個帳號 `resting`、還沒有回應、下一輪會冷啟動、session 換了帳號、context 快滿了）。指令的 `done` 會自動消失，遇到警告立即讓位。[通知保留時間、Switch now 檢查與已關閉提示的規則](docs/architecture.md#quota-band)。 |
+| **上方那一列** | 一次一件事：要你決定的問題、剛做完的結果，或提醒（proxy 正在 `retrying` 你的帳號、某個帳號 `resting`、還沒有回應、下一輪會冷啟動、session 換了帳號、context 快滿了）。指令的 `done` 會自動消失，遇到警告立即讓位。[通知保留時間與已關閉提示的規則](docs/architecture.md#quota-band)。 |
 
 <details>
 <summary>沒有 5 小時限制：更新前後</summary>
@@ -252,32 +234,24 @@ Claude 等待時顯示方塊，工作時縮成一行：
 | `quota` | 所有帳號的各個額度週期，各帳號沒有的限制會在該帳號的列寫 `no such limit`，以及額度列的設定；輸入 `/quota` 也一樣。直接登入 Claude 的 session 在同一個位置是 `settings`。 |
 | `more` / `less` | 在換輪之前固定顯示方塊或一行（桌面版是 **Expand** / **Collapse**）。 |
 
-**冷啟動之前。** 下一輪會冷啟動時，上方那一列會說要重寫多少。另外有兩個自動功能，預設都關閉，要你自己打開：
-
-- `/hold-cold on`：對話超過 100k token 時，你送進冷啟動的訊息會先回到輸入框，上方那一列會問你：再按一次 **Enter** 就送出，也可以帶著它交接。
-- `/keep-warm on`：你離開時，額度列最多刷新快取三次，每次在快到期前，用快取讀取的價格。
-
-每次回覆後，額度列會先確認路由再記錄快取，避免自動 fallback 或換回原模型時，因為舊的額度資料而攔住下一則訊息或停止保持快取。
-
-`off` 關閉，`default` 回到 `/config` 的預設，只打指令會說目前的狀態。選擇在這個視窗開著時一直有效，包括 `/clear` 和交接之後；開新視窗、重開或接續另一段對話，就回到 `/config` 的預設。`quota` 面板會列出這兩項，各附一個切換按鈕。
-
-**沒有人在看的 session。** 由 agent、排程或協調工具啟動 Claude Code 時，在環境變數設定 `QUOTA_BAND_UNATTENDED=1`：額度列在那裡一律不攔訊息、不保持快取，不管預設或指令怎麼設，它送進來的內容都會直接進去。
+**冷啟動之前。** 下一輪會冷啟動時，上方那一列會說要重寫多少、花多少，附上 `hand off` 和 `ok`。每次回覆後，額度列會先確認路由再記錄快取，避免自動 fallback 或換回原模型時，因為舊的額度資料而被當成冷啟動提醒。
 
 ### 帳號失敗時
 
-失敗的請求會先在 session 原本的帳號上重試，保住它的 prompt 快取；重試也失敗，session 才換帳號，額度列會說明原因。這一輪還在等的時候，按額度列上的 `switch to k•••` 就不再等：session 換到 k•••，這一輪停下，你的下一則訊息就在那裡接著做。一直失敗的帳號會暫停使用。這些都不用設定；規則和所有數字寫在 [docs/architecture.md](docs/architecture.md#when-an-account-fails)。
+連線中斷、逾時或沒有回應時，會立刻在 session 原本的帳號上重試一次，保住它的 prompt 快取；重試也失敗，session 才換帳號，額度列會說明原因。帶狀態碼的失敗之後，proxy 會暫停那個帳號，session 立刻換帳號。一直失敗的帳號會暫停使用。這些都不用設定；規則和所有數字寫在 [docs/architecture.md](docs/architecture.md#when-an-account-fails)。
 
 Claude 的訊息執行緒也遵守同樣規則。續接請求無法安全留在執行緒所屬帳號時，Claude Code 會不帶原執行緒重送這一輪。詳細條件見[執行緒續接與重送規則](docs/architecture.md#when-an-account-fails)。
 
 | 情況 | 會發生什麼 | 額度列顯示 |
 | --- | --- | --- |
-| 很快就失敗（連線中斷、HTTP 529） | 在同一個帳號上重試 | `! d••• returned HTTP 529 · retrying it in about 50s; k••• is next if needed`，成功後顯示 `↪ Stayed on d••• after HTTP 529 · the retry 61s later worked; cache kept` |
+| 連線中斷或逾時 | 立刻在同一個帳號上重試一次 | `! d••• lost its connection · retrying it, 3s so far; k••• is next if needed`，成功後顯示 `↪ Stayed on d••• after a lost connection · the retry worked; cache kept` |
 | 沒有回應 | 在同一個帳號上重試一次 | 等待期間顯示 `! no answer for 45s`，接著是 `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
+| 帶狀態碼的失敗（HTTP 529、503、速率限制） | proxy 暫停那個帳號，session 立刻換帳號 | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
 | 重試也失敗 | session 換到另一個帳號，之後留在那裡；重試沒有回應時，在你的下一則訊息才換 | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`，等 proxy 再次提供 d••• 時附上 `switch back`；或先顯示 `! d••• got no answer · moves to k••• (3% used) on the next turn` |
 | 帳號一直失敗 | 它暫停使用：只有其他帳號都無法服務時，新 session 才會分到它；它上面的 session 在下一輪換走 | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`；Account 卡片顯示 `resting, back in 4m` |
 
 > [!NOTE]
-> 不會重試的情況：登入、額度、模型或請求本身的錯誤、其他狀態碼、暫停中的帳號，以及 Codex 的 session。對話不大的 session 不會等 proxy 在狀態碼之後的暫停結束，而是立刻換帳號。重試由 proxy 或 Claude Code 接手，取決於失敗的種類與 proxy 的設定，詳見 [重試依賴的行為](docs/architecture.md#upstream-behaviour-it-relies-on)。
+> 不會重試的情況：帶狀態碼的失敗，登入、額度、模型或請求本身的錯誤，暫停中的帳號，以及 Codex 的 session。沒有狀態碼、而且一秒內就結束的失敗（例如這台機器斷網）不算進暫停的次數。重試由 proxy 或 Claude Code 接手，取決於失敗的種類與 proxy 的設定，詳見 [重試依賴的行為](docs/architecture.md#upstream-behaviour-it-relies-on)。
 
 在桌面版裡，額度列畫成卡片，跟著 app 的淺色或深色主題，顯示那個帳號自己的額度（見[不經過 proxy 時](#有沒有裝額度列)）：
 
@@ -343,22 +317,35 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 | 設定 | 預設 | 作用 |
 | --- | --- | --- |
 | `min_five_hour_left_percent` | `25` | 新的 session 不會分到 5 小時額度剩不到這個百分比的帳號，除非它 30 分鐘內就重置。方案沒有 5 小時視窗的帳號只看每週額度排序。 |
-| `cross_provider` | `off` | `auto`：請求的模型在其供應商的所有帳號都用完時，自動把 Claude Code 的 session 改送到 `fallback_map` 指定的另一個供應商的模型；`off`：交給 `switch` 手動切換。同一個供應商內的 fallback 不受這個設定影響。 |
-| `fallback_map` | 無 | 模型在所有帳號都用完時改用什麼，寫成 `鍵: 目標`。鍵是供應商，或模型 id 的開頭（取最長相符者）。目標可以是能推知供應商的模型 id，或 `供應商:模型`；名稱無法辨識供應商時，需要用後者，例如 `claude:team-opus`。範例：`claude-fable: claude-opus-5-5`、`claude: codex:gpt-6.1-sol`。同一個供應商的目標會自動套用，等原模型恢復且 session 閒置滿一小時後自動換回，也可以在額度列按 `back` 立刻換回。 |
+| `fallback_map` | 無 | 模型在所有帳號都用完時改用什麼，寫成 `鍵: 目標`。鍵是供應商，或模型 id 的開頭（取最長相符者）。目標可以是能推知供應商的模型 id，或 `供應商:模型`；名稱無法辨識供應商時，需要用後者，例如 `claude:team-opus`。範例：`claude-fable: claude-opus-5-5`、`claude: codex:gpt-6.1-sol`。同一個供應商的目標會自動套用，等原模型恢復且 session 閒置滿一小時後自動換回，也可以在額度列按 `back` 立刻換回。其他供應商的目標會出現在額度列上，按一下就切換。沒有任何帳號提供的目標不會執行，額度列和頁面都會說明。 |
 | `idle_poll_minutes` | `10` | 多久讀一次閒置帳號的額度。 |
 | `context_lengths` | 內建表 | 各模型的 context 大小，用來判斷對話放不放得進另一個模型。 |
 
-自訂目標的 context 大小不明時，也要設定 `context_lengths`。Fallback 選擇、手動選項與自動換回的詳細規則，見[路由說明](docs/architecture.md#running-another-model-when-one-is-used-up)。
+自訂目標的 context 大小不明時，也要設定 `context_lengths`。Fallback 選擇、手動選項與自動換回的詳細規則，見[路由說明](docs/architecture.md#running-another-model-when-one-is-used-up)。0.3.0 以前留下的 `cross_provider` 設定會被忽略。
+
+<details>
+<summary>面板的路由編排與 quota-pilot</summary>
+
+每個 Claude Code 和 Codex session 用哪個帳號由 quota-pilot 決定。路由編排仍然決定沒有 session 的請求（例如直接呼叫 API 的腳本），以及 quota-pilot 不讀取的供應商。它的預覽不知道有 quota-pilot。
+
+| 路由編排上的設定 | 對 quota-pilot 安排的 session | 建議設成 |
+| --- | --- | --- |
+| 分層（首選、備用） | 忽略：首選正常時，新 session 也可能分到備用帳號 | 所有帳號放在同一層；不想讓 session 用某個帳號，就停用它 |
+| 同層分配 | 沒有作用 | 輪詢，也就是預設 |
+| 加權輪詢的權重設為 0 | 那個帳號被藏起來，等於停用 | 只在想藏起那個帳號時使用 |
+| 啟用會話親和性 | 沒有作用：quota-pilot 自己綁定 session | 關閉 |
+| 故障轉移：重試輪數、每輪最多憑證 | 需要：請求內的重試就跑在這些輪次裡 | 3 和不限，也就是預設；不要設成 0 輪 |
+
+用 `claude-fable: claude-opus-5-5` 這類 fallback 時，也要打開 proxy 對 Claude 的依模型冷卻（`upstream.claude.model-level-cooling: true`），否則 Fable 被拒絕一次，整個帳號都會停用。
+
+</details>
 
 額度列的設定在 Claude Code 的 `/config`，安裝時也會詢問：
 
 | 設定 | 預設 | 作用 |
 | --- | --- | --- |
 | 建議交接的 context 用量 | `60` | context 用到這個百分比時，上方那一列建議交接。`0` 表示不建議。 |
-| 冷啟動前攔下訊息 | 關閉 | 新的 session 是否攔下送進冷啟動的訊息；`/hold-cold` 只改一個 session。 |
-| 攔下訊息的對話大小 | `100000` | 對話超過這麼多 token 時才攔下訊息；快取還熱著時切換帳號，也從這個大小起先說要花多少。`0` 表示任何大小。 |
-| 你離開時保持快取 | 關閉 | 新的 session 是否保持快取；`/keep-warm` 只改一個 session。 |
-| 保持快取的次數 | `3` | 每次你離開時最多刷新幾次，1 到 10。 |
+| 切換前先問的對話大小 | `100000` | 快取還熱著時選了切換或改用其他模型，對話從這麼多 token 起會先說要花多少。`0` 表示任何大小。 |
 
 費用是 Anthropic 和 OpenAI 的 API 定價，僅供比較：訂閱方案不是按 token 計費。沒有已知價格的模型只顯示 token 數。
 
@@ -392,7 +379,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 每台跑 Claude Code 的 `~/.claude/settings.json` | 步驟 3 的 `env` 設定，以及 `extraKnownMarketplaces` 底下的 `cliproxy-kit` | 從 `env` 拿掉 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_PROMPT_CACHE_TTL`、`ENABLE_TOOL_SEARCH` 和 `ENABLE_CLAUDEAI_MCP_SERVERS`，再從 `extraKnownMarketplaces` 拿掉 `cliproxy-kit`。`settings.json.bak-<時間>` 是某一次執行腳本前的檔案：放回去也會撤銷之後的所有變更。 |
 | Claude Code 的插件 | `cliproxy-kit` marketplace 和 `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`，再執行 `claude plugin marketplace remove cliproxy-kit` |
 | 額度列那台的 `~/.cache/cliproxy-kit/handoff/` | 交接寫的筆記 | 刪掉這個資料夾。 |
-| `~/.codex/config.toml`（選用） | 步驟 4 的 model provider 和步驟 5 的 hook | 刪掉這些設定。 |
+| `~/.codex/config.toml`（選用） | 步驟 4 的 model provider，以及 quota-pilot 0.2.x 的 hook | 刪掉這些設定。 |
 | `~/.local/bin/quota-pool`（選用） | [給 agent 用的指令](#給-agent-用) | 刪掉這個檔案。 |
 | 額度提前重置後，CLIProxyAPI 對那個帳號的冷卻 | quota-pilot 確認重置後就解除 | 不用還原：proxy 在那個帳號下次被拒絕時會再設冷卻。 |
 | agent 的 skill 資料夾（選用） | `quota-pool` skill | `npx skills remove quota-pool -g` |
@@ -400,13 +387,17 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 ## 更新與移除
 
 - **更新：** 面板的插件商店會提供 quota-pilot 的新版本，商店一裝好，proxy 就改跑新版，不必重新啟動。手動用同一個檔名蓋掉舊的程式庫，要等 proxy 重新啟動才會跑新版，重新啟動會中斷所有正在經過它的請求。額度列用 `claude plugin update quota-band@cliproxy-kit` 更新，或在 `/plugin` 的 **Marketplaces** 開啟自動更新；執行中的 session 用 `/reload-plugins` 載入新版。從 0.1.19 升到 0.1.20 只要更新額度列，proxy 外掛的行為沒有變更。`quota-pool` 和它的 skill 只要再跑一次那兩行安裝指令就會更新。
+- **升到 0.3.0：** 到插件商店更新 quota-pilot，同時用 `claude plugin update quota-band@cliproxy-kit` 更新額度列。
+  - **移除：** 等待中的那一輪上的 `switch to k•••`；`/hold-cold`、`/keep-warm`、它們在 `/config` 的設定和 `QUOTA_BAND_UNATTENDED`；`cross_provider: auto`；以及 Codex hook。還寫著這些的設定照樣能載入，只是會被忽略。請從 `~/.codex/config.toml` 刪掉那兩個 Codex hook：它們現在會以代碼 22 結束。
+  - **預設行為的改變：** 連線中斷、逾時或沒有回應時，立刻重試一次；帶狀態碼的失敗之後，session 立刻換帳號，不再等 proxy 的暫停結束。沒有狀態碼、一秒內就結束的失敗不再讓帳號暫停。沒有任何帳號提供的 fallback 目標不會執行，額度列和頁面都會說明。
+  - **新增：** proxy 因為略過某個帳號而換帳號時，會說是在哪一次拒絕之後；額度列有 `gpt-6.3-astra`、`gpt-6.2-astra` 和 `gpt-6.2-sol` 的價格；quota-pilot 在 CLIProxyAPI 8.1.23 上驗證過。
+  - **還原：** 從 0.2.5 的 release 手動安裝 quota-pilot（步驟 1）。這個額度列可以搭配它使用，只是少了上面移除的功能。
 - **升到 0.2.4：** 頁面多了第三個檢視[預測](#在管理面板裡)：每個供應商的每週額度隨時間的剩餘、消耗得多快、什麼時候用完，帳本也會在每個供應商底下寫出用完的時間。到插件商店更新 quota-pilot；額度列沒有變更。
-- **升到 0.2.3：** 到插件商店更新 quota-pilot，再用 `claude plugin update quota-band@cliproxy-kit` 更新額度列。額度提前重置後，一分鐘後的讀數吻合就計入（在頁面按**重新整理**就會讀取），最晚五分鐘，proxy 也不會在舊的冷卻結束前一直拒絕那個帳號。安靜一段時間後開的新 session，不會再分到上次讀到已用完的帳號。讀取 proxy 失敗時在額度列按下的切換，會跟著下一次讀取送出，不會遺失。頁面上的插件錯誤會顯示發生時間，失敗的那項操作恢復後就消失。`scripts/install-plugin.sh` 重新啟動 proxy 前會先問（`--yes` 不問），腳本也不會再透過 `http_proxy` 把 key 送往本機 proxy；重新複製[快速開始](#快速開始)裡的 Codex hook，它們也會這樣做。
+- **升到 0.2.3：** 到插件商店更新 quota-pilot，再用 `claude plugin update quota-band@cliproxy-kit` 更新額度列。額度提前重置後，一分鐘後的讀數吻合就計入（在頁面按**重新整理**就會讀取），最晚五分鐘，proxy 也不會在舊的冷卻結束前一直拒絕那個帳號。安靜一段時間後開的新 session，不會再分到上次讀到已用完的帳號。讀取 proxy 失敗時在額度列按下的切換，會跟著下一次讀取送出，不會遺失。頁面上的插件錯誤會顯示發生時間，失敗的那項操作恢復後就消失。`scripts/install-plugin.sh` 重新啟動 proxy 前會先問（`--yes` 不問），腳本也不會再透過 `http_proxy` 把 key 送往本機 proxy。
 - **升到 0.2.2：** 經 proxy 的 Claude Code 2.1.328 session 會再顯示專案，不再是「未歸類」：到插件商店更新 quota-pilot。額度列沒有變更。
 - **升到 0.2.1：** agent 可以用 [`quota-pool`](#給-agent-用) 讀取所有帳號加起來的額度：先到插件商店更新 quota-pilot，再安裝指令和 skill。額度列和頁面都沒有變更。
 - **升到 0.2.0：** quota-pilot 需要 CLIProxyAPI 8.0.66 以上。先更新並重新啟動 proxy，再更新 quota-pilot：現在跑的 quota-pilot 在新版 proxy 上照常運作，重試也一樣；新版 quota-pilot 則不會在 CLIProxyAPI 8.0.48 以前的版本載入。
-- **從 0.1.16 升級：** 失敗的請求會先在 session 原本的帳號上重試，一直失敗的帳號會暫停使用，每次切換都會說明原因，按 `switch to k•••` 就不必再等。額度列和 quota-pilot 請一起更新，額度列的文字兩邊都要新版：舊版額度列會把新版插件的每次切換都寫成 `was unavailable`，新版額度列則把舊版插件做的切換寫成 `reason not recorded`。
-- **從 0.1.14 升級：** 冷啟動前攔下訊息和保持快取都改成預設關閉，要用時在 `/config` 對所有 session 打開，或用 `/hold-cold on`、`/keep-warm on` 只對一個打開。**攔下訊息的對話大小**或**保持快取的次數**設為 `0` 不再代表關閉：分別代表任何大小和刷新一次；攔下訊息的對話大小為 `0` 時，快取還熱著的每次切換都會先問。
+- **從 0.1.16 升級：** 失敗的請求會先在 session 原本的帳號上重試，一直失敗的帳號會暫停使用，每次切換都會說明原因。額度列和 quota-pilot 請一起更新，額度列的文字兩邊都要新版：舊版額度列會把新版插件的每次切換都寫成 `was unavailable`，新版額度列則把舊版插件做的切換寫成 `reason not recorded`。
 - **從 0.1.6 升級：** 額度列改成全部走網路，用 Claude Code 本來就在用的 key，所以 `band_tokens` 不再讀取，可以從 `config.yaml` 刪掉。session、專案和記住的資料夾會自動移進 `usage/sessions.json`。
 - **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，其餘照上表還原。
 
@@ -420,21 +411,21 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 你請供應商重置額度後，proxy 仍拒絕那個帳號（`All credentials for model … are cooling down`） | quota-pilot 0.2.3 以上會在重置計入後解除這個冷卻：讀到重置的一分鐘後，再有一次讀數吻合時（在頁面按**重新整理**就會讀取），最晚五分鐘後。較舊的版本會讓冷卻持續到 proxy 寫的時間。 |
 | proxy 的 log 寫著 `plugin schema version 10 is not supported` | CLIProxyAPI 8.0.48 以前的版本不會載入這個 quota-pilot：把 CLIProxyAPI 更新到 8.0.66 以上，再重新啟動。 |
 | 額度列說這把 key 送出請求後才有額度資料 | 送出一個 prompt：proxy 最近一週還沒接受過這把 key 的請求。 |
-| Claude Code 把訊息退回輸入框，寫著「held by quota-band」 | 攔下訊息已打開，而且下一輪會冷啟動：按 **Enter** 送出，或用 `/hold-cold off` 不再攔。會自動輸入內容到 Claude Code 的程式，啟動時設定 `QUOTA_BAND_UNATTENDED=1`。 |
 | Mac 很忙時，頁面或額度列變慢 | Homebrew 把 proxy 當成低優先的服務執行。在 `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` 加上 `ProcessType` `Interactive`（`plutil -replace ProcessType -string Interactive <檔案>`），再用 `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` 和 `launchctl bootstrap gui/$(id -u) <檔案>` 重新載入。`brew services restart` 會重寫這個檔案。 |
 | 用量頁看不到 Codex 的 session | Codex 還沒經過 proxy（步驟 4）。 |
 | 預測的線在夜裡變淡、變成虛線 | 那段時間沒有讀數：15 分鐘沒有請求，輪詢就會暫停，線會沿用每個帳號上一次的讀數，直到下一次讀取。不用處理。 |
-| Codex 說 hook 以代碼 7 或 22 結束 | hook 的位址沒有 proxy 回應（7），或那個 proxy 上沒有 quota-pilot（22）。 |
+| Codex 說 hook 以代碼 22 結束 | quota-pilot 0.3.0 沒有 Codex hook 了：從 `~/.codex/config.toml` 刪掉那兩個 hook。 |
 | 帳號沒有 5 小時視窗 | 它的方案本來就沒有（Codex 的方案、沒有 5 小時限制的 Claude 方案），排序時只看每週額度。額度列的顯示方式見[額度方塊](#在-claude-code-裡)，頁面標示沒有限制的規則見[額度讀取規則](docs/architecture.md#reading-quota)。 |
 | 額度列沒有 `Weekly Fable` 這一格 | 從 0.1.19 起，經過 proxy 的 Claude 帳號沒有 5 小時限制時，所有模型都會在空出的位置顯示 Fable，不受哪個額度剩得較少影響。有 5 小時限制的方案維持原本兩格，模型自己的每週額度只有剩得比整週少時才會顯示。Codex 帳號與直接登入 Claude 的 session 都沒有獨立的 Fable 格；Claude Code 不會回報直接登入帳號的 Fable 額度。 |
 | Fable 的每週額度用完時，用 Fable 的 session 就停住 | 在 `fallback_map` 加上 `claude-fable: claude-opus-5-5`，並在 proxy 的設定裡把 `upstream.claude.model-level-cooling` 設為 `true`：否則 CLIProxyAPI 會讓整個帳號的所有模型一起停用，直到那個額度重置。 |
 | 帳本裡沒有 `每週 Fable` 的量表 | 按 **Refresh**，確認是否有讀取失敗。供應商下方若列出 Fable 沒有獨立額度，表示畫面中的帳號回報沒有另設 Fable 額度，Fable 用的是整週額度。沒有這段說明時，也可能是還沒讀到額度。詳見[額度讀取規則](docs/architecture.md#reading-quota)。 |
 | 額度列顯示 `Switched d••• → k••• · reason not recorded` | quota-pilot 比額度列舊，不會記錄 session 換帳號的原因：到面板的插件商店更新它。 |
-| 額度列顯示 `retrying it in about 50s`，或 Claude Code 顯示 `API error · Retrying`，附上 `quota-pilot: … retrying it in about 50s` | quota-pilot 讓請求留在 session 原本的帳號重試，保住 prompt 快取。重試有回應後這一輪就在原帳號繼續，重試結束後改由它寫的那個帳號接手；按額度列上的 `switch to k•••` 可以立刻不再等。 |
-| 額度列顯示 `retrying it, 2m so far` | 重試也卡住了。按 `switch to k•••` 立刻不再等；或按 Esc 再送一次，session 就會換帳號。 |
-| 按了 `switch to k•••` 之後額度列顯示 `send a message to go on` | 這一輪是刻意停下的：送出任何訊息，就會在 k••• 上接著做，這一輪做過的事都還在。 |
+| fallback 規則寫著 `no account serves it` | 沒有任何啟用中的帳號登記了目標模型：登入方案有提供它的帳號，或改掉這條規則。`not checked` 表示 proxy 還沒列出帳號的模型，或有帳號一個模型也沒列。 |
+| 這台機器斷網後，session 被換離原本的帳號 | quota-pilot 0.2.x 會因沒有狀態碼的失敗讓帳號暫停；0.3.0 不再計入一秒內就結束的這種失敗。請更新 quota-pilot。 |
+| Claude Code 顯示 `API error · Retrying`，附上 `quota-pilot: … retrying it now` | quota-pilot 讓請求留在 session 原本的帳號重試一次，保住 prompt 快取。重試有回應後這一輪就在原帳號繼續，失敗就由它寫的那個帳號接手。 |
+| 額度列顯示 `retrying it, 2m so far` | 重試也卡住了。按 Esc 再送一次，session 就會換帳號。 |
 | 額度列說 `got no answer · moves to k••• on the next turn` | 沒有回應之後的重試也沒有回應；你的下一則訊息會送到 k•••。不用做什麼。 |
-| 請求卡住好幾分鐘 | 經過 proxy 時，Claude Code 沒有等待第一個位元組的上限，只有請求逾時 `API_TIMEOUT_MS`（預設 600 秒）。設短一點能更早結束卡住的請求，但也會切掉大型冷啟動 prompt 比較慢的第一個回覆。按 Esc 再送一次會換帳號；額度列上的 `switch to k•••` 隨時都能換。 |
+| 請求卡住好幾分鐘 | 經過 proxy 時，Claude Code 沒有等待第一個位元組的上限，只有請求逾時 `API_TIMEOUT_MS`（預設 600 秒）。設短一點能更早結束卡住的請求，但也會切掉大型冷啟動 prompt 比較慢的第一個回覆。按 Esc 再送一次會換帳號。 |
 | 連線中斷後，Claude Code 顯示 `API error · Retrying` 與 `503 auth_unavailable: quota-pilot: …`，而不是一個比較久的請求 | CLIProxyAPI 8.0.49 到 8.0.65 會直接結束 quota-pilot 留著要重試的請求，所以每次重試都由 Claude Code 自己送：把 CLIProxyAPI 更新到 8.0.66 以上。設成 `request-retry: 0` 時，proxy 完全不會跑重試輪次。 |
 | Account 卡片顯示 `resting, back in 4m` | 那個帳號一直失敗，正在暫停使用：session 會在下一輪換到能服務的帳號，暫停到顯示的時間結束，或在它第一次成功時結束。不用做什麼。 |
 | 切換提示附上 `switch back` | session 離開的帳號現在又能接手。按 `switch back` 換回去，快取還熱著時會先問；quota-pilot 不會自己把 session 換回去，因為新帳號的快取才是熱的。 |
@@ -454,7 +445,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 - **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`（權限 0600），client key 只存雜湊。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
 - **對話記錄。** 它只讀自己那台機器上、同一個使用者的 Claude Code 對話記錄。
 - **額度列送出的內容。** 額度列每 10 秒向 `ANTHROPIC_BASE_URL` 讀取快照，帶著 Claude Code 用的 client key、session 的 id 和模型。要等這個位址回過 quota-pilot 的快照，它才會再附上 session 的標題、開始時的資料夾，以及 repository 的根目錄和 remote（放在 header 裡，不會進 proxy 的請求記錄），也才會讀你這台裝置上的對話記錄來找標題。不是 quota-pilot 的 gateway 永遠收不到這些資料。[讀取期限與連線上限](docs/architecture.md#quota-band)會限制沒有回應時的等待時間。
-- **都在金鑰後面。** 頁面本身不含任何資料，一切都經過 management 路由讀取，需要 management key。額度列、Codex hook 和 `quota-pool` 的路由需要 proxy 接受過的 client key。腳本和本文件裡的指令把 key 送往 `127.0.0.1` 或 `localhost` 的 proxy 時一律直連，不經過 `http_proxy` 或 `ALL_PROXY`，也不讀 `.curlrc`。
+- **都在金鑰後面。** 頁面本身不含任何資料，一切都經過 management 路由讀取，需要 management key。額度列和 `quota-pool` 的路由需要 proxy 接受過的 client key。腳本和本文件裡的指令把 key 送往 `127.0.0.1` 或 `localhost` 的 proxy 時一律直連，不經過 `http_proxy` 或 `ALL_PROXY`，也不讀 `.curlrc`。
 
 ## 開發
 

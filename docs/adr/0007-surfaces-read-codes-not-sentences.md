@@ -1,6 +1,6 @@
 # The surfaces read the plugin's codes, never its sentences
 
-Status: accepted design for 0.3.0; implementation pending.
+Status: accepted design; implementation pending (not in 0.3.0).
 
 quota-pilot is the only place that decides (which account, which model, why), and the band and the
 page only show it ([quota-pilot](../architecture.md#quota-pilot)). In 0.1.x they find out what

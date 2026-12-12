@@ -1,5 +1,7 @@
 # Switch now switches the session, then stops the waiting turn
 
+Status: superseded in 0.3.0, which removes Switch now (note below).
+
 While a turn waits on a failing account (a hang, its retry, or a wait for a retry), the band offers
 `switch to k•••`: a press sends today's switch, and only after quota-pilot has applied it does the
 band stop the turn (`$.turn.abort`), so the user's next message, any text, carries the conversation
@@ -37,3 +39,8 @@ may hold the abort or the end back; until it comes the band says the stop is not
 calls the abort again. The [band's press contract](../architecture.md#quota-band) defines cancellation
 and acknowledgement settlement. A script beside the band's tests rechecks the abort on the Claude
 Code version in use before a release that touches the press.
+
+Note, 0.3.0: superseded, the button is removed. In 55 days on the owner's proxy no press was
+applied, and the press was the most intricate and riskiest part of the band. A retry no longer
+waits through the proxy's pause ([ADR-0003](0003-retry-on-the-bound-account-first.md)), so the
+waits it was for are short; Esc, then sending again, still moves a session off a retry that hangs.
