@@ -1,0 +1,266 @@
+package main
+
+// Stand-in data for the README's Usage pictures and for checking the page by hand without a proxy:
+// fictional accounts as in standin_test.go, with requests spread over invented projects, sessions
+// and models, Fable's own week read, and every usage report and session detail the page can ask for
+// written beside the timelines and the snapshot (usage.json by `account|range[|kind]`,
+// sessions.json by `id|account|range[|kind]`). Every email is @example.com. It runs only when
+// LAB_OUT names a directory; scripts/dev/serve-lab.ts serves it with the built page (see "Stand-in
+// screenshots" in docs/architecture.md).
+
+import (
+	"encoding/json"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	"unique"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/core"
+)
+
+type labSession struct {
+	id, title, project, model, origin string
+	remote                            bool
+	scale                             float64 // its size beside the others
+	agent                             float64 // part of its requests sent by subagents
+	accounts                          []string
+}
+
+func TestStandInLab(t *testing.T) {
+	out := os.Getenv("LAB_OUT")
+	if out == "" {
+		t.Skip("LAB_OUT not set")
+	}
+	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	t.Cleanup(resetLogIndex)
+	saved := state
+	state = core.New(newBootID(), nil)
+	t.Cleanup(func() { state = saved })
+
+	now := time.Now().Truncate(time.Minute)
+	const day = 24 * time.Hour
+	type acct struct {
+		id, email, provider, plan string
+		rate                      float64
+		next                      time.Duration
+		from, until               time.Duration
+		fable                     float64
+	}
+	accounts := []acct{
+		{"claude-ada@example.com.json", "ada@example.com", "claude", "max", 0.0105, 58 * time.Hour, -38 * day, 0, 0.012},
+		{"claude-bo@example.com.json", "bo@example.com", "claude", "max", 0.0115, 125 * time.Hour, -38 * day, 0, 0.007},
+		{"claude-cy@example.com.json", "cy@example.com", "claude", "max", 0.016, 98 * time.Hour, -3 * day, 0, 0.009},
+		{"claude-dee@example.com.json", "dee@example.com", "claude", "max", 0.009, 77 * time.Hour, -38 * day, -5 * day, 0},
+		{"codex-eve@example.com.json", "eve@example.com", "codex", "pro", 0.007, 70 * time.Hour, -38 * day, 0, 0},
+		{"codex-fay@example.com.json", "fay@example.com", "codex", "pro", 0.0095, 140 * time.Hour, -38 * day, 0, 0},
+	}
+	const (
+		ada, bo, cy, dee = "claude-ada@example.com.json", "claude-bo@example.com.json", "claude-cy@example.com.json", "claude-dee@example.com.json"
+		eve, fay         = "codex-eve@example.com.json", "codex-fay@example.com.json"
+		fableM, opusM    = "claude-fable-5-2", "claude-opus-5-5"
+		sonnetM, haikuM  = "claude-sonnet-5-5", "claude-haiku-5-5"
+		gptM             = "gpt-5.5-codex"
+	)
+	sessions := []labSession{
+		{"s-limit", "Rate-limit the public API", "trading-engine", fableM, "", false, 1.6, 0.35, []string{ada, cy}},
+		{"s-flaky", "Fix the flaky checkout test", "trading-engine", fableM, "", false, 1.1, 0.1, []string{ada, bo}},
+		{"s-upload", "Write the image upload docs", "trading-engine", sonnetM, "", false, 0.7, 0, []string{ada}},
+		{"s-hero", "Redo the landing hero", "portfolio-site", opusM, "", false, 0.9, 0.2, []string{bo, cy}},
+		{"s-seo", "Audit the SEO tags", "portfolio-site", sonnetM, "", false, 0.4, 0, []string{bo}},
+		{"s-led", "Tune the LED fade curve", "ambient-light", fableM, "", true, 0.8, 0, []string{cy}},
+		{"s-ext1", "Nightly store listing check", "browser-extension", haikuM, "sdk-py", false, 0.25, 0, []string{ada, bo, cy}},
+		{"s-ext2", "Nightly store listing check", "browser-extension", haikuM, "sdk-py", false, 0.2, 0, []string{ada, bo, cy}},
+		{"s-ext3", "Port the popup to MV3", "browser-extension", opusM, "", false, 0.6, 0.3, []string{bo}},
+		{"s-voice", "Transcribe long recordings", "voice-notes", sonnetM, "", false, 0.5, 0, []string{cy, dee}},
+		{"s-notes", "Sort the reading list", "notes", haikuM, "", false, 0.15, 0, []string{ada, dee}},
+		{"s-fleet", "Wire the agent fleet board", "agent-fleet", fableM, "", false, 0.7, 0.6, []string{bo}},
+		{"x-engine", "Port the matcher to Rust", "trading-engine", gptM, "codex-tui", false, 1.2, 0, []string{eve, fay}},
+		{"x-dash", "Dashboard chart polish", "dashboard", gptM, "codex-tui", false, 0.8, 0, []string{eve}},
+		{"x-design", "Token audit for the design system", "design-system", gptM, "Claude Code", false, 0.5, 0, []string{fay}},
+	}
+	byAccount := map[string][]labSession{}
+	for _, s := range sessions {
+		for _, a := range s.accounts {
+			byAccount[a] = append(byAccount[a], s)
+		}
+		info := namedSession{Title: s.title, Cwd: "/work/" + s.project, Root: "/work/" + s.project, Repo: "github.com/acme/" + s.project, Placed: true, Origin: s.origin}
+		if s.remote {
+			info.Remote, info.Device = true, "studio"
+		}
+		noteSession(s.id, info, now)
+	}
+
+	var held []core.CredInfo
+	for i, a := range accounts {
+		if a.until == 0 {
+			held = append(held, core.CredInfo{ID: a.id, Index: strconv.Itoa(i + 1), Provider: a.provider, Email: a.email})
+		}
+	}
+	state.UpdateInventory(held)
+
+	var lines []core.LogEntry
+	last := map[string][3]float64{}    // weekly, 5-hour and Fable used at the last reading
+	fiveEnds := map[string]time.Time{} // when each account's 5-hour window in progress resets
+	for _, a := range accounts {
+		lines = append(lines, core.LogEntry{T: now.Add(a.from).UnixMilli(), Account: a.id, Provider: a.provider, Poll: true, Plan: a.plan})
+		used, fableUsed, five := 0.0, 0.0, 0.0
+		reset0, limited := false, false
+		var fiveEnd time.Time
+		reset := now.Add(a.next)
+		for reset.After(now.Add(a.from)) {
+			reset = reset.Add(-7 * day)
+		}
+		const step = 10 * time.Minute
+		n := 0
+		for h := now.Add(a.from); !h.After(now.Add(a.until)); h = h.Add(step) {
+			if !h.Before(reset) {
+				reset, used, fableUsed = reset.Add(7*day), 0, 0
+			}
+			ago := now.Sub(h)
+			if ago%day >= 10*time.Hour && ago%day < 18*time.Hour {
+				continue
+			}
+			n++
+			wave := (1 + 0.6*math.Sin(ago.Seconds()/9000)) * step.Hours()
+			used = math.Round(math.Min(1, used+a.rate*wave)*1e4) / 1e4
+			// The Fable week rises with the step's Fable requests, as the provider counts it.
+			var picks []labSession
+			fableWeight := 0.0
+			for k := 0; k < 2 && len(byAccount[a.id]) > 0; k++ {
+				s := byAccount[a.id][(n/6+k*3+n/40)%len(byAccount[a.id])]
+				picks = append(picks, s)
+				if s.model == fableM {
+					fableWeight += s.scale
+				}
+			}
+			fableUsed = math.Round(math.Min(1, fableUsed+a.fable*1.15*wave*fableWeight)*1e4) / 1e4
+			if !h.Before(fiveEnd) {
+				fiveEnd, five = h.Add(5*time.Hour), 0
+			}
+			five = math.Round(math.Min(1, five+5*a.rate*wave)*1e4) / 1e4
+			if a.id == ada && !reset0 && !h.Before(now.Add(-26*time.Hour)) {
+				used, reset0 = 0, true
+				u, u5 := used, five
+				lines = append(lines, core.LogEntry{T: h.Add(2 * time.Minute).UnixMilli(), Account: a.id, Provider: a.provider, Poll: true, Used7d: &u, Reset7: reset.UnixMilli(), Used5h: &u5, Reset5: fiveEnd.UnixMilli()})
+			}
+			if a.id == bo && !limited && !h.Before(now.Add(-90*time.Hour)) {
+				used, limited = math.Round(used*0.55*1e4)/1e4, true
+			}
+			u, u5 := used, five
+			e := core.LogEntry{T: h.UnixMilli(), Account: a.id, Provider: a.provider, Poll: true, Used7d: &u, Reset7: reset.UnixMilli(), Used5h: &u5, Reset5: fiveEnd.UnixMilli()}
+			if a.provider == "codex" {
+				e.Used5h, e.Reset5 = nil, 0
+			}
+			if a.fable > 0 && h.After(now.Add(-2*day)) {
+				e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: fableUsed, Reset: reset.UnixMilli()}}
+			}
+			lines = append(lines, e)
+			// Two of the account's sessions each step, turning by the hour, so every session has
+			// stretches of its own.
+			for k, s := range picks {
+				outTok := int64(24000 * wave * s.scale)
+				lines = append(lines, core.LogEntry{T: h.Add(time.Duration(3+k) * time.Minute).UnixMilli(), Account: a.id, Provider: a.provider,
+					Session: s.id, Model: s.model, Agent: s.agent > 0 && float64(n%10)/10 < s.agent, Remote: s.remote,
+					Input: outTok / 6, Output: outTok, CacheRead: outTok * 38, CacheWrite: outTok * 2})
+			}
+			last[a.id] = [3]float64{used, five, fableUsed}
+			fiveEnds[a.id] = fiveEnd
+		}
+	}
+	appendLines(lines)
+
+	for _, a := range accounts {
+		if a.until != 0 {
+			continue
+		}
+		reset := now.Add(a.next)
+		h := http.Header{}
+		if a.provider == "claude" {
+			h.Set("anthropic-ratelimit-unified-7d-utilization", strconv.FormatFloat(last[a.id][0], 'f', 4, 64))
+			h.Set("anthropic-ratelimit-unified-7d-reset", strconv.FormatInt(reset.Unix(), 10))
+			h.Set("anthropic-ratelimit-unified-5h-utilization", strconv.FormatFloat(last[a.id][1], 'f', 4, 64))
+			h.Set("anthropic-ratelimit-unified-5h-reset", strconv.FormatInt(fiveEnds[a.id].Unix(), 10))
+			h.Set("anthropic-ratelimit-unified-7d_oi-utilization", strconv.FormatFloat(last[a.id][2], 'f', 4, 64))
+			h.Set("anthropic-ratelimit-unified-7d_oi-reset", strconv.FormatInt(reset.Unix(), 10))
+		} else {
+			h.Set("x-codex-secondary-window-minutes", "10080")
+			h.Set("x-codex-secondary-used-percent", strconv.FormatFloat(last[a.id][0]*100, 'f', 2, 64))
+			h.Set("x-codex-secondary-reset-at", strconv.FormatInt(reset.Unix(), 10))
+		}
+		state.Observe(core.Usage{Provider: a.provider, Model: "m", SessionID: a.provider + ":s", AuthID: a.id, RequestedAt: now.Add(-time.Minute), ResponseHeader: h})
+	}
+
+	write := func(name string, doc any) {
+		body, err := json.MarshalIndent(doc, "", " ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, name), body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rng := range []string{"7d", "14d", "38d"} {
+		write("timeline-"+rng+".json", buildTimeline(now.UnixMilli(), rng))
+	}
+	write("snapshot.json", state.Build())
+
+	// Every report the page can ask for, by `account|range`, and every session's detail, by
+	// `id|account|range`.
+	body := func(raw []byte, err error) json.RawMessage {
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			Result struct {
+				StatusCode int
+				Body       []byte
+			}
+		}
+		if json.Unmarshal(raw, &reply) != nil || reply.Result.StatusCode != http.StatusOK {
+			return nil
+		}
+		return reply.Result.Body
+	}
+	scopes := []string{"all", "provider:claude", "provider:codex"}
+	for _, a := range accounts {
+		scopes = append(scopes, a.id)
+	}
+	usageDocs, details := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	for _, scope := range scopes {
+		for _, rng := range []string{"5h", "week", "7d", "30d"} {
+			// "" is the weekly window; a model's own week is asked for by its kind.
+			for _, kind := range []string{"", "7d_fable"} {
+				if kind != "" && (rng == "5h" || scope == "all" || strings.Contains(scope, "codex")) {
+					continue
+				}
+				key := scope + "|" + rng
+				q := url.Values{"account": {scope}, "range": {rng}, "tz": {"Asia/Taipei"}}
+				if kind != "" {
+					key += "|" + kind
+					q.Set("kind", kind)
+				}
+				if b := body(usageResponse(q)); b != nil {
+					usageDocs[key] = b
+				}
+				for _, s := range sessions {
+					q := url.Values{"id": {s.id}, "account": {scope}, "range": {rng}, "tz": {"Asia/Taipei"}}
+					if kind != "" {
+						q.Set("kind", kind)
+					}
+					if b := body(usageSessionResponse(q)); b != nil {
+						details[s.id+"|"+key] = b
+					}
+				}
+			}
+		}
+	}
+	write("usage.json", usageDocs)
+	write("sessions.json", details)
+}

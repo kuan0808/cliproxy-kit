@@ -791,7 +791,8 @@ type usageDoc struct {
 	// "all": each provider's part is in Totals and `used_by`; `used` only orders the list.
 	Mode     string `json:"mode"`
 	Scope    string `json:"scope"`
-	Range    string `json:"range"` // "week", "5h", "7d" or "30d"
+	Range    string `json:"range"`          // "week", "5h", "7d" or "30d"
+	Kind     string `json:"kind,omitempty"` // a model's own weekly window the figures are parts of ("7d_fable"); "" for the weekly window
 	Provider string `json:"provider,omitempty"`
 	Capacity int    `json:"capacity"` // accounts in the scope; in mode all see Totals
 	From     int64  `json:"from"`     // range start; for "week" and "5h" the earliest window start in the scope
@@ -911,15 +912,28 @@ func rangeDays(rng string) int {
 // readUsage reads the log for a report over rng; keep names sessions whose settled requests are
 // kept one by one (nil for none).
 // The caller calls the reading's done once it no longer reads its lines.
-func readUsage(now time.Time, rng string, keep func(string) bool) *reading {
+func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading {
 	view, events, logStart, done := logView(now.AddDate(0, 0, -usageDays).UnixMilli())
 	snap, canonical := state.BuildWithCanonical()
 	lines := countedLines(view, canonical)
+	if kind != "" {
+		lines = kindLines(lines, kind)
+	}
 	// An account is watched from its first line: an account added later counts what it had used
 	// by then as used before logging.
 	firstSeen := map[string]int64{}
 	for id, ls := range lines {
 		firstSeen[id] = ls[0].T
+		if kind != "" {
+			// A model's week is watched from its first reading (logged from 0.2.3): what that reading
+			// holds was used before, and is told apart as used before the first reading.
+			for _, e := range ls {
+				if e.Used7d != nil {
+					firstSeen[id] = e.T
+					break
+				}
+			}
+		}
 	}
 	startOf := func(id string) int64 {
 		if s, ok := firstSeen[id]; ok {
@@ -966,6 +980,9 @@ func readUsage(now time.Time, rng string, keep func(string) bool) *reading {
 			}
 			cv.Sessions += alsoBound[cv.ID]
 			if info, ok := state.Account(cv.ID); ok {
+				if kind != "" {
+					info.ResetAt = time.Time{} // the model's week resets when its own readings say
+				}
 				info = windowOf(info, lines[cv.ID], now)
 				byProvider[name] = append(byProvider[name], account{info: info, order: cv.Order, sessions: cv.Sessions})
 			}
@@ -1076,6 +1093,35 @@ func readUsage(now time.Time, rng string, keep func(string) bool) *reading {
 
 const day = 24 * 3600 * 1000
 
+// kindLines are the lines as a model's own weekly window counts them (kind, as "7d_fable"): each
+// line's weekly reading is that window's, and only a request to a model of that window is a request;
+// any other keeps the reading it carried and counts as a reading alone. The report then walks them
+// as it walks the weekly window.
+func kindLines(lines map[string][]core.LogEntry, kind string) map[string][]core.LogEntry {
+	out := make(map[string][]core.LogEntry, len(lines))
+	for id, ls := range lines {
+		own := make([]core.LogEntry, len(ls))
+		for i, e := range ls {
+			e.Used7d, e.Reset7 = core.KindReading(e, kind)
+			if core.ModelBucket(e.Model) != kind {
+				e.Poll = true
+			}
+			own[i] = e
+		}
+		out[id] = own
+	}
+	return out
+}
+
+// validKind is the model's weekly window a report is asked for ("7d_fable"), "" for the weekly
+// window itself; the 5-hour window has none.
+func validKind(kind, rng string) string {
+	if rng == "5h" || !strings.HasPrefix(kind, "7d_") {
+		return ""
+	}
+	return kind
+}
+
 // countedLines are each account's lines as a report counts them: one provider account read under
 // two credentials (logged in again under a new one) is one account, its lines under the one
 // canonical names, read with the snapshot so the two agree. Only those lines are copied, to name
@@ -1167,7 +1213,7 @@ func warmReport(ctx context.Context) {
 	case <-time.After(10 * time.Second):
 	}
 	defer func() { _ = recover() }()
-	u := readUsage(time.Now(), "week", nil)
+	u := readUsage(time.Now(), "week", "", nil)
 	u.done() // its lines are not read below
 	for _, attr := range u.week {
 		for id := range attr.Sessions {
@@ -1199,14 +1245,15 @@ func usageResponse(query url.Values) ([]byte, error) {
 		scope = "all"
 	}
 	rng = validRange(rng)
-	u := readUsage(now, rng, nil)
+	kind := validKind(query.Get("kind"), rng)
+	u := readUsage(now, rng, kind, nil)
 	defer u.done()
 	scope = u.scopeOf(scope)
 	inScope, accounts, ok := u.covers(scope)
 	if !ok {
 		return httpResponse(http.StatusNotFound, []byte(`{"error":"unknown account or provider"}`))
 	}
-	doc := usageDoc{Scope: scope, Range: rng, To: now.UnixMilli(), From: now.UnixMilli(), Projects: []usageProject{}, Providers: u.providers}
+	doc := usageDoc{Scope: scope, Range: rng, Kind: kind, To: now.UnixMilli(), From: now.UnixMilli(), Projects: []usageProject{}, Providers: u.providers}
 	// combine adds the scope's accounts of one provider ("" for all of them), and names those
 	// without a reading in the range, whose use is then not known.
 	combine := func(provider string) (core.Attribution, int, []string) {
@@ -1505,7 +1552,7 @@ func usageSessionResponse(query url.Values) ([]byte, error) {
 		scope = "all"
 	}
 	now := time.Now().In(reportZone(query.Get("tz")))
-	u := readUsage(now, rng, func(s string) bool { return core.ViewSession(s) == id })
+	u := readUsage(now, rng, validKind(query.Get("kind"), rng), func(s string) bool { return core.ViewSession(s) == id })
 	defer u.done()
 	scope = u.scopeOf(scope)
 	inScope, accounts, ok := u.covers(scope)

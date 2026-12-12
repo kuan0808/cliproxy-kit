@@ -365,6 +365,13 @@ rise no request explains, such as use on claude.ai or another tool, is reported 
 a request; what the first reading already showed used is reported apart and never split. A range is
 known only from readings inside it, so an account without one shows as unknown, not as 0%.
 
+Asked for a model's own week (`kind=7d_fable`; never with the 5-hour range), the report runs the same
+split over that window: each line's weekly reading is its `x` reading of that kind, and only a
+request to that model is a request, any other a reading alone. The window is watched from an
+account's first `x` reading (logged from 0.2.3), so what that reading showed is reported apart, as
+used before the first reading, and never split. Its figures are parts of one account's Fable week:
+a Fable request counts in both windows, so they never add to the weekly ones.
+
 A failed attempt is logged too, once, with its kind (`f`: request, model, quota, sign-in, hang,
 connection, timeout, overloaded, server, rate, other), its status (`st`), how long it waited (`w`,
 ms) and its time to the first response (`ttft`, ms, absent when none came), never its error text:
@@ -599,7 +606,8 @@ this folder, or a restart loses the log and the state.
 
 Under `/v0/management/quota-pilot/`, behind the management key: `snapshot`, `timeline` (with
 `range`, `7d`, `14d` or `38d`: [quota left over time](#quota-left-over-time)), `usage` and
-`usage/session` (each with `tz`, the page's time zone; `usage/session` also answers `events`, the
+`usage/session` (each with `tz`, the page's time zone, and `kind`, a model's own week as in
+[where quota went](#where-quota-went); `usage/session` also answers `events`, the
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
 one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers

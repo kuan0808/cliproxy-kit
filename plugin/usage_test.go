@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unique"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -828,7 +829,7 @@ func TestOneAccountsCredentialsKeepTheirOrder(t *testing.T) {
 		{T: at, Account: "claude-old.json", Provider: "claude", Session: "s1", Output: 10},
 		{T: at, Account: "claude-new.json", Provider: "claude", Poll: true, Used7d: &used},
 	})
-	u := readUsage(time.Now(), "week", nil)
+	u := readUsage(time.Now(), "week", "", nil)
 	defer u.done()
 	ls := u.lines["claude-new.json"]
 	if len(ls) != 2 || ls[0].Poll || !ls[1].Poll || ls[0].Account != "claude-new.json" {
@@ -1200,5 +1201,128 @@ func TestASessionWithFailuresAndNoRequestGetsARowOfItsOwn(t *testing.T) {
 	}
 	if rowsOf(plain)["s0"]["used"] != rows["s0"]["used"] {
 		t.Fatalf("s0's share changed: %v, was %v", rows["s0"], rowsOf(plain)["s0"])
+	}
+}
+
+// fableLog is one account's week: a reading before the log held Fable's own week (as before 0.2.3),
+// a Fable request, the first reading of Fable's week, then, read closely, s1's Fable request and
+// Opus request and s2's Opus request, and the reading after them.
+func fableLog(now time.Time) []core.LogEntry {
+	at := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
+	used := func(f float64) *float64 { return &f }
+	reset := at(3 * 24 * time.Hour)
+	fable := func(u float64) core.ModelWeeks {
+		return core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: u, Reset: reset}}
+	}
+	poll := func(d time.Duration, u7 float64, x core.ModelWeeks) core.LogEntry {
+		return core.LogEntry{T: at(d), Account: "claude-a", Provider: "claude", Poll: true, Used7d: used(u7), Reset7: reset, X: x}
+	}
+	request := func(d time.Duration, session, model string) core.LogEntry {
+		return core.LogEntry{T: at(d), Account: "claude-a", Provider: "claude", Session: session, Model: model, Output: 4000}
+	}
+	return []core.LogEntry{
+		poll(-80*time.Hour, 0.1, nil),
+		request(-80*time.Hour+5*time.Minute, "s0", "claude-fable-5-2"),
+		poll(-80*time.Hour+10*time.Minute, 0.2, fable(0.3)),
+		poll(-50*time.Hour-10*time.Minute, 0.2, fable(0.3)),
+		request(-50*time.Hour-5*time.Minute, "s1", "claude-fable-5-2"),
+		request(-50*time.Hour-3*time.Minute, "s1", "claude-opus-5-5"),
+		request(-50*time.Hour-time.Minute, "s2", "claude-opus-5-5"),
+		poll(-50*time.Hour, 0.5, fable(0.5)),
+	}
+}
+
+// fableWeekRoute answers one of the usage routes over fableLog, as the page asks it.
+func fableWeekRoute(t *testing.T, route func(url.Values) ([]byte, error), query url.Values) map[string]any {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	t.Cleanup(resetLogIndex)
+	saved := state
+	t.Cleanup(func() { state = saved })
+	state = core.New(newBootID(), nil)
+	state.UpdateInventory([]core.CredInfo{{ID: "claude-a", Provider: "claude", Email: "dana@example.com"}})
+	appendLines(fableLog(time.Now()))
+	query.Set("tz", "UTC")
+	raw, err := route(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope struct{ Result struct{ Body []byte } }
+	var doc map[string]any
+	if json.Unmarshal(raw, &envelope) != nil || json.Unmarshal(envelope.Result.Body, &doc) != nil {
+		t.Fatalf("unreadable: %s", raw)
+	}
+	return doc
+}
+
+// sessionsUsed is each session's part in a report, by id.
+func sessionsUsed(doc map[string]any) map[string]float64 {
+	out := map[string]float64{}
+	for _, p := range doc["projects"].([]any) {
+		for _, x := range p.(map[string]any)["sessions"].([]any) {
+			row := x.(map[string]any)
+			out[row["id"].(string)] = row["used"].(float64)
+		}
+	}
+	return out
+}
+
+// Asked for Fable's own week, the report charges each rise of Fable's reading to the Fable requests
+// alone: s1's Opus request and s2 share nothing of it. The week is watched from its first reading,
+// so what that reading held was used before it, and the Fable request before it is not charged.
+func TestAModelsOwnWeekChargesOnlyThatModelsRequests(t *testing.T) {
+	scope := url.Values{"account": {"provider:claude"}}
+	weekly := fableWeekRoute(t, usageResponse, scope)
+	if got := sessionsUsed(weekly); !(got["s1"] > 0 && got["s2"] > 0) || weekly["kind"] != nil {
+		t.Fatalf("the weekly report: sessions %v, kind %v", got, weekly["kind"])
+	}
+	doc := fableWeekRoute(t, usageResponse, url.Values{"account": {"provider:claude"}, "kind": {"7d_fable"}})
+	got := sessionsUsed(doc)
+	if doc["kind"] != "7d_fable" || !near(doc["used"].(float64), 0.5) || !near(doc["before_log"].(float64), 0.3) {
+		t.Fatalf("kind %v, used %v, before the first reading %v", doc["kind"], doc["used"], doc["before_log"])
+	}
+	if _, s2 := got["s2"]; s2 || !near(got["s1"], 0.2) || got["s0"] != 0 {
+		t.Fatalf("sessions charged %v, want s1 alone with 0.2", got)
+	}
+}
+
+// Over a range of days the report of Fable's week counts the same way.
+func TestAModelsOwnWeekOverARangeOfDays(t *testing.T) {
+	doc := fableWeekRoute(t, usageResponse, url.Values{"range": {"7d"}, "account": {"provider:claude"}, "kind": {"7d_fable"}})
+	if got := sessionsUsed(doc); doc["kind"] != "7d_fable" || !near(got["s1"], 0.2) || got["s0"] != 0 || len(got) > 2 {
+		t.Fatalf("kind %v, sessions charged %v", doc["kind"], got)
+	}
+}
+
+// The 5-hour window has no model of its own, and a kind that names no model's week is not one: the
+// report is the one asked without a kind.
+func TestAKindTheReportHasNoneOfIsLeftOut(t *testing.T) {
+	for _, q := range []url.Values{
+		{"range": {"5h"}, "kind": {"7d_fable"}},
+		{"kind": {"5h"}},
+		{"kind": {"fable"}},
+	} {
+		plain := url.Values{"range": q["range"]}
+		want, got := fableWeekRoute(t, usageResponse, plain), fableWeekRoute(t, usageResponse, q)
+		if got["kind"] != nil || fmt.Sprint(sessionsUsed(got)) != fmt.Sprint(sessionsUsed(want)) || got["used"] != want["used"] {
+			t.Fatalf("%v: kind %v, sessions %v, used %v; without the kind %v, %v", q, got["kind"], sessionsUsed(got), got["used"], sessionsUsed(want), want["used"])
+		}
+	}
+}
+
+// A session's detail for Fable's week holds its Fable requests only.
+func TestASessionsDetailForAModelsOwnWeek(t *testing.T) {
+	models := func(doc map[string]any) []string {
+		var out []string
+		for _, m := range doc["models"].([]any) {
+			out = append(out, m.(map[string]any)["name"].(string))
+		}
+		return out
+	}
+	all := fableWeekRoute(t, usageSessionResponse, url.Values{"id": {"s1"}})
+	fable := fableWeekRoute(t, usageSessionResponse, url.Values{"id": {"s1"}, "kind": {"7d_fable"}})
+	if len(models(all)) != 2 || fmt.Sprint(models(fable)) != "[claude-fable-5-2]" {
+		t.Fatalf("models: weekly %v, Fable's week %v", models(all), models(fable))
 	}
 }
