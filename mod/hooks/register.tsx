@@ -5,16 +5,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Auto, BandError, CacheInfo, Live, ModelInfo, Move, Press, SessionAbout, SessionInfo, Snap, UiState } from '../types'
+import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionAbout, SessionInfo, Snap, UiState } from '../types'
 import { desktopBand, lengthBar } from './desktop'
 import {
   C,
   DESK,
   HANDOFF_PROMPT,
-  autoState,
   bandErrorText,
   cacheTtlMs,
-  coldConfirmed,
   isAnthropicHost,
   lacksFiveHour,
   movedKey,
@@ -22,20 +20,17 @@ import {
   networkReason,
   readBand,
   repoOf,
-  rewriteText,
   routeFor,
   sessionAccount,
   settingsOf,
   settlePending,
   stepAfter,
   stepClock,
-  unattendedOf,
-  warmDueAt,
   type Settings,
 } from './logic'
 import { accountsPart, quotaPane } from './pane'
 import { cellBar, terminalBand } from './terminal'
-import { PRESS_WAIT_MS, bandFacts, nextTurn, pressFor, settingsRows, type BandInput, type Do, type Handoff, type PressInput, type SettingRow } from './view'
+import { bandFacts, settingsRows, type BandInput, type Do, type Handoff, type SettingRow } from './view'
 import { W } from './wording'
 
 const PANE = 'quota'
@@ -45,11 +40,11 @@ const EMPTY_SESSION: SessionInfo = {
   contextTokens: null, contextWindow: 0, rateLimits: [], proxied: false, home: '',
 }
 const EMPTY_ABOUT: SessionAbout = { id: '', transcript: '', eventTitle: '', fileTitle: '', fileTitleAt: 0, request: '', start: '', root: '', repo: '' }
-const EMPTY_CACHE: CacheInfo = { lastAt: 0, prompt: 0, read: 0, creation: 0, input: 0, ttlMs: 0, lastAnswer: '', model: '', route: '', warmed: 0, warmStop: false }
+const EMPTY_CACHE: CacheInfo = { lastAt: 0, prompt: 0, read: 0, creation: 0, input: 0, ttlMs: 0, lastAnswer: '', model: '', route: '' }
 const EMPTY_UI: UiState = {
-  switchStep: '', confirm: '', move: null, held: '', coldOk: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
+  switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
   pending: [], notice: '', noticeIsError: false, busy: false,
-  viewOverride: '', viewPhase: '', viewTurn: 0, turns: 0, dismissedSwitch: [], noticeLife: null, press: null, pressed: null,
+  viewOverride: '', viewPhase: '', viewTurn: 0, turns: 0, dismissedSwitch: [], noticeLife: null,
 }
 
 const snapA = atom({ plugin: 'quota-band', key: 'snap' } as const, null)
@@ -60,47 +55,27 @@ const aboutA = atom({ plugin: 'quota-band', key: 'about' } as const, EMPTY_ABOUT
 const cacheA = atom({ plugin: 'quota-band', key: 'cache' } as const, EMPTY_CACHE)
 const uiA = atom({ plugin: 'quota-band', key: 'ui' } as const, EMPTY_UI)
 const modelsA = atom({ plugin: 'quota-band', key: 'models' } as const, [] as ModelInfo[])
-const autoA = atom({ plugin: 'quota-band', key: 'auto' } as const, { holdCold: null, keepWarm: null } as Auto)
 const liveA = atom({ plugin: 'quota-band', key: 'live' } as const, { step: null, skew: 0 } as Live)
 
-const pressInput: Omit<PressInput, 'now'> = { snap: null, bandError: null, sess: EMPTY_SESSION, live: { step: null, skew: 0 } }
+// What a step's stream reads at once, without awaiting the atoms: the last snapshot, the session,
+// and the band's live step.
+const seen: { snap: Snap | null; sess: SessionInfo; live: Live } = { snap: null, sess: EMPTY_SESSION, live: { step: null, skew: 0 } }
 
 type $T = EngineInterface
 
 const updateLive = ($: $T, change: (live: Live) => Live) => {
-  pressInput.live = change(pressInput.live)
-  return update($, liveA, () => pressInput.live)
+  seen.live = change(seen.live)
+  return update($, liveA, () => seen.live)
 }
 
 /** The failure of the session's account the band last read of, while the plugin retries it. */
-const knownFailure = (): string | undefined => pressInput.snap?.sessions[pressInput.sess.id]?.retry?.first_failure_at
+const knownFailure = (): string | undefined => seen.snap?.sessions[seen.sess.id]?.retry?.first_failure_at
 
 /** The plugin's settings (its `userConfig`), as the module last loaded with them. */
 let settings: Settings = settingsOf({})
 
-// This session's own choice of the automatic features, and whether its launcher said nobody
-// attends it. Kept here, not in `$.state`: the host wipes the plugin's state at the end of every
-// `session.end`, a `/clear` included, and every read of one dispatch sees one moment, so a choice
-// made meanwhile would go unseen. A module reload starts this over: `session.start` takes it back
-// from the `auto` atom, which mirrors it for drawing.
-const NO_CHOICE: Auto = { holdCold: null, keepWarm: null }
-let mine: Auto = NO_CHOICE
-let unattended = false
-// Counts the changes of the session's choice to hold, so a hold that was deciding meanwhile lets
-// its message go instead.
-let holdGen = 0
-
-/** Whether a feature runs in this session now. */
-const isOn = (feature: keyof Auto) => autoState(feature, settings, mine, unattended).on
-
 /** Patch the band's UI state; typed so literal fields keep their union types. */
-const setUi = ($: $T, patch: Partial<UiState>) => {
-  if (patch.press === null) {
-    pressGeneration++
-    sendingPress = null
-  }
-  return update($, uiA, (u: UiState): UiState => ({ ...u, ...patch }))
-}
+const setUi = ($: $T, patch: Partial<UiState>) => update($, uiA, (u: UiState): UiState => ({ ...u, ...patch }))
 
 const kitPath = (home: string, rest: string) => `${home}/.cache/cliproxy-kit/${rest}`
 
@@ -109,13 +84,11 @@ const kitPath = (home: string, rest: string) => `${home}/.cache/cliproxy-kit/${r
  * (`fresh`) for a decision that cannot wait for one.
  */
 async function bandInput($: $T, working: boolean, fresh = false): Promise<BandInput> {
-  const [snap, bandError, polled, sess, cache, ui, models, auto, live] = await Promise.all([
-    read($, snapA), read($, bandErrorA), read($, nowA), read($, sessA), read($, cacheA), read($, uiA), read($, modelsA), read($, autoA), read($, liveA),
+  const [snap, bandError, polled, sess, cache, ui, models, live] = await Promise.all([
+    read($, snapA), read($, bandErrorA), read($, nowA), read($, sessA), read($, cacheA), read($, uiA), read($, modelsA), read($, liveA),
   ])
   const now = fresh ? await $.clock.now() : polled || Date.now()
-  // A decision takes the session's choice from the module; a drawing, from its mirror, which it
-  // subscribes to.
-  return { snap, bandError, now, sess, cache, ui, models, settings, working, auto: fresh ? mine : auto, unattended, live }
+  return { snap, bandError, now, sess, cache, ui, models, settings, working, live }
 }
 
 // ---- data refresh ----
@@ -180,10 +153,9 @@ async function fetchInTime($: $T, url: string, headers: Record<string, string>, 
 /**
  * Puts a command whose read ended without a snapshot (it failed, or met no quota-pilot) back for
  * the next read: the plugin acknowledges a command by its id, so one sent twice is applied once.
- * A Switch now press keeps its own 5 s rule and is not sent again.
  */
 function putBack(command: Command) {
-  if (command.waited_ms === undefined) outbox.unshift(command)
+  outbox.unshift(command)
 }
 
 // One refresh runs at a time, so a slow one never writes over the result of a newer one, and at
@@ -194,11 +166,9 @@ let waiting: Promise<Snap | null> | null = null
 let waitingFull = false
 // Commands for a proxy read over the network, each sent with the next read of /band (see
 // sendCommand): plugin resources are read-only routes.
-type Command = { command_id: string; session: string; waited_ms?: number }
+type Command = { command_id: string; session: string }
 const outbox: Command[] = []
 let commandInFlight = false
-let pressGeneration = 0
-let sendingPress: { press: Press; generation: number } | null = null
 // The base URL whose /band has answered with a snapshot: quota-pilot is there. Only it is told
 // what the session is about (refreshOnce).
 let answeredBy = ''
@@ -239,7 +209,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     contextWindow: usage.context.window,
     rateLimits: usage.rateLimits.map(r => ({ kind: r.kind, percentUsed: r.percentUsed, resetsAt: r.resetsAt })),
   }
-  pressInput.sess = next
+  seen.sess = next
   if (JSON.stringify(next) !== JSON.stringify(prev)) await update($, sessA, () => next)
   const ttlMs = cacheTtlMs(ttl, Boolean(authToken || apiKey))
   if ((await read($, cacheA)).ttlMs !== ttlMs) await update($, cacheA, c => ({ ...c, ttlMs }))
@@ -288,14 +258,6 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
       while (outbox.length) {
         const next = outbox.shift()!
         if (next.session !== id || !waiting.has(next.command_id)) continue
-        const at = await $.clock.now()
-        if (next.waited_ms !== undefined) {
-          if (sendingPress?.press.id !== next.command_id || sendingPress.generation !== pressGeneration || at - sendingPress.press.sentAt >= PRESS_WAIT_MS) continue
-          if (!pressFor({ ...pressInput, now: at }, sendingPress.press)) {
-            await voidPress($, p => p.id === next.command_id)
-            continue
-          }
-        }
         command = next
         break
       }
@@ -313,9 +275,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     // while its request is still open may yet arrive: it goes back only if that request ends so
     // (fetchInTime).
     if (command && !snap && !commandInFlight) putBack(command)
-    pressInput.bandError = error
-    await settlePress($, snap, await $.clock.now())
-    if (snap) pressInput.snap = snap
+    if (snap) seen.snap = snap
     // A read that fails keeps the last snapshot beside the reason.
     const old = await read($, snapA)
     if (snap && (snap.sequence !== old?.sequence || snap.boot_id !== old?.boot_id || snap.generated_at !== old?.generated_at)) {
@@ -331,14 +291,10 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     // After this read: a command goes with the next one, which waits for this one to end.
     if (snap) void moveAfterHandoff($, id, snap, now)
   } else if (await read($, bandErrorA)) {
-    pressInput.bandError = null
     await update($, bandErrorA, () => null)
   }
   const refreshed = await $.clock.now()
   await update($, nowA, () => refreshed)
-  // The mirror of the session's choice, should a /clear have wiped it unannounced.
-  const shown = await read($, autoA)
-  if (shown.holdCold !== mine.holdCold || shown.keepWarm !== mine.keepWarm) await update($, autoA, () => mine)
   return snap
 }
 
@@ -469,7 +425,7 @@ function titleLine(text: string): string {
 /**
  * Settle pending commands by the snapshot just read (see `settlePending`). Once none is left, a
  * route or a way back the reader chose names the account it landed on, so a later move to another
- * is told and held again.
+ * is told again.
  */
 async function settle($: $T, snap: Snap | null): Promise<void> {
   const now = await $.clock.now()
@@ -482,120 +438,15 @@ async function settle($: $T, snap: Snap | null): Promise<void> {
       life = notice.lifeMs ?? 0
       return {
         ...u, pending: left, notice: notice.text, noticeIsError: notice.isError,
-        noticeLife: life ? { text: notice.text, short: notice.short ?? '', until: now + life, press: notice.press } : null,
+        noticeLife: life ? { text: notice.text, short: notice.short ?? '', until: now + life } : null,
       }
     })
     if (life) redrawAt($, now + life)
     return
   }
   const landed = snap?.sessions[(await read($, sessA)).id]?.auth_id
-  if (!landed || !(ui.coldOk.endsWith(':*') || ui.coldDismissed.endsWith(':*'))) return
-  const name = (key: string) => (key.endsWith(':*') ? `${key.slice(0, -1)}${landed}` : key)
-  await update($, uiA, (u: UiState): UiState => ({ ...u, coldOk: name(u.coldOk), coldDismissed: name(u.coldDismissed) }))
-}
-
-/**
- * The refresh dispatch can predate enqueue, so its UI snapshot cannot identify the live press.
- * Only an applied acknowledgement of a still-waiting press stops its turn, once; `endPress` waits
- * for the turn's own end, however late. Refusals are worded by `settlePending`.
- */
-async function settlePress($: $T, snap: Snap | null, now: number): Promise<void> {
-  const press = sendingPress?.press
-  const ack = press ? snap?.acks.find(a => a.command_id === press.id) : undefined
-  if (!press || !ack) return
-  let stopping = false
-  let stoppingGeneration = 0
-  await update($, uiA, (u: UiState): UiState => {
-    if (sendingPress?.press.id !== press.id) return u
-    stopping = ack.status === 'applied' &&
-      sendingPress.generation === pressGeneration && Boolean(pressFor({ ...pressInput, now }, press))
-    stoppingGeneration = ++pressGeneration
-    sendingPress = null
-    return { ...u, press: stopping ? { ...press, stage: 'stopping', abortAt: now, switchAt: ack.at } : null }
-  })
-  if (!stopping) return
-  if (stoppingGeneration !== pressGeneration || !pressFor({ ...pressInput, now }, press)) {
-    await update($, uiA, (u: UiState): UiState => (u.press?.id === press.id ? { ...u, press: null } : u))
-    return
-  }
-  // A hook above may answer the call and never pass it on: only the turn's end says it stopped.
-  void $.turn.abort({ turnId: press.turnId }).catch(() => undefined)
-  redrawAt($, now + PRESS_WAIT_MS)
-}
-
-/**
- * Switch now: sends a press's switch with how long the turn had waited and what the band saw when
- * its step began, unless the press went void meanwhile (the step answered or ended, or another
- * press is under way). It goes void too when no acknowledgement comes within 5 s.
- */
-async function sendPress($: $T, op: Press): Promise<void> {
-  const gen = pressGeneration
-  const cache = await read($, cacheA)
-  const id = crypto.randomUUID()
-  const at = await $.clock.now()
-  const { sess, snap, live } = pressInput
-  const offered = pressFor({ ...pressInput, now: at }, op)
-  if (!snap || !offered || gen !== pressGeneration) return
-  op = offered
-  const doc = {
-    command_id: id, session: sess.id, boot_id: snap.boot_id, created_at: new Date(at).toISOString(), action: 'switch', auth_id: op.to,
-    waited_ms: Math.max(0, Math.round(at - op.startedAt)), generation: op.generation, step_started_at: new Date(op.startedAt - live.skew).toISOString(),
-  }
-  // The reader chose the cold turn this move makes, as with a switch from the menu.
-  const chosen = movedKey(cache, op.to)
-  let sent = false
-  await update($, uiA, (u: UiState): UiState => {
-    sent = gen === pressGeneration && (!u.press || (u.press.stage === 'asking' && u.press.turnId === op.turnId && u.press.index === op.index))
-    if (!sent) return u
-    const press: Press = { ...op, id, stage: 'sending', sentAt: at }
-    sendingPress = { press, generation: gen }
-    return {
-      ...u, confirm: '', switchStep: '', move: null, coldOk: chosen, coldDismissed: chosen,
-      press,
-      pending: [...u.pending, { id, text: W.switchTo(op.label), boot: snap.boot_id, at, press: op.label }],
-    }
-  })
-  if (!sent || gen !== pressGeneration) return
-  outbox.push(doc)
-  $.clock.after(PRESS_WAIT_MS, async () => {
-    if (sendingPress?.press.id === id) {
-      pressGeneration++
-      sendingPress = null
-    }
-    const now = await $.clock.now()
-    const text = W.pressUnanswered
-    await update($, uiA, (u: UiState): UiState => (u.press?.id === id && u.press.stage === 'sending'
-      ? { ...u, press: null, notice: text, noticeIsError: false, noticeLife: { text, short: '', until: now + 10_000, press: true } }
-      : u))
-    redrawAt($, now + 10_000)
-  })
-  await refresh($, false)
-}
-
-/** A press asking or sending goes void, with nothing more done, at an event of its step or turn. */
-async function voidPress($: $T, mine: (p: Press) => boolean): Promise<void> {
-  if (!sendingPress || mine(sendingPress.press)) {
-    pressGeneration++
-    sendingPress = null
-  }
-  await update($, uiA, (u: UiState): UiState => (u.press && u.press.stage !== 'stopping' && mine(u.press) ? { ...u, press: null } : u))
-}
-
-/**
- * The end of a main turn a press was for: one asking or sending goes void; one stopping it says
- * what came of it, `aborted` meaning the turn stopped, any other reason that it ended by itself.
- */
-async function endPress($: $T, turnId: string, reason: string): Promise<void> {
-  if (!sendingPress || sendingPress.press.turnId === turnId) {
-    pressGeneration++
-    sendingPress = null
-  }
-  await update($, uiA, (u: UiState): UiState => {
-    const p = u.press
-    if (p?.turnId !== turnId) return u
-    if (p.stage !== 'stopping') return { ...u, press: null }
-    return { ...u, press: null, pressed: { at: p.switchAt, stopped: reason === 'aborted', since: p.since } }
-  })
+  if (!landed || !ui.coldDismissed.endsWith(':*')) return
+  await update($, uiA, (u: UiState): UiState => (u.coldDismissed.endsWith(':*') ? { ...u, coldDismissed: `${u.coldDismissed.slice(0, -1)}${landed}` } : u))
 }
 
 /** Draws the band again at `at`, on the band's clock: a row that goes or changes by itself then. */
@@ -620,15 +471,14 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
     await say($, bandError ? bandErrorText(bandError) : W.pluginDown, true, { confirm: '', move: null })
     return
   }
-  // The reader chose this move, with what it costs in front of them: its cold turn is neither
-  // told again nor held.
+  // The reader chose this move, with what it costs in front of them: its cold turn is not told again.
   const chosen = movedKey(cache, moveTarget(move))
   const id = crypto.randomUUID()
   const at = await $.clock.now()
   const doc = { command_id: id, session: session ?? sess.id, boot_id: snap.boot_id, created_at: new Date(at).toISOString(), action: move.action, ...move.fields }
   const pending = { id, text: move.text, boot: snap.boot_id, at }
   await update($, uiA, (u: UiState): UiState => ({
-    ...u, confirm: '', switchStep: '', move: null, coldOk: chosen, coldDismissed: chosen,
+    ...u, confirm: '', switchStep: '', move: null, coldDismissed: chosen,
     notice: W.sending(move.text), noticeIsError: false, pending: [...u.pending, pending],
   }))
   outbox.push(doc)
@@ -666,9 +516,8 @@ async function say($: $T, notice: string, isError: boolean, more: Partial<UiStat
 
 const setNotice = ($: $T, notice: string, isError: boolean) => say($, notice, isError, { busy: false, confirm: '' })
 
-// One band action at a time, its own model call included (a handoff, sending a held message,
-// keeping the cache warm): taken before anything is awaited, so a second press meanwhile does
-// nothing.
+// One handoff at a time, its model call included: taken before anything is awaited, so a second
+// press meanwhile does nothing.
 let acting = false
 
 async function exclusive(run: () => Promise<void>): Promise<boolean> {
@@ -719,7 +568,7 @@ const mentionsFile = (text: string) => /(^|\s)@\S/.test(text)
  */
 async function handoffNow($: $T, given: Handoff = {}): Promise<void> {
   const ran = await exclusive(() => runHandoff($, given))
-  // Pressed again while one runs, its row says so already; else the cache was being kept warm.
+  // Pressed again while one runs, its row says so already once it is under way.
   if (!ran && !(await read($, uiA)).busy) await say($, W.handoffBusy, true)
 }
 
@@ -729,15 +578,9 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
   let saved = ''
   try {
     const [sess, cache, before] = await Promise.all([read($, sessA), read($, cacheA), read($, uiA)])
-    // The held message as the box has it now, the reader's edits included. It is kept in the
-    // band's state before the box empties (as for a message sent), so a reload can give it back.
-    if (given.fromBox) {
-      const box = await $.prompt.read().catch(() => null)
-      if (box?.text.trim()) then.held = box.text
-    }
     const prompt = await handoffPrompt($, sess.home)
+    // The message for the new session is kept in the band's state, so a reload can give it back.
     await setUi($, { busy: true, confirm: '', move: null, held: then.held ?? '', notice: W.writingNote(prompt.own), noticeIsError: false })
-    if (given.fromBox) await $.prompt.fill({ text: '' }).catch(() => undefined)
     const tail = cache.lastAnswer ? `\n\nYour latest reply, which may be missing from this request, was:\n${cache.lastAnswer.slice(0, 6000)}` : ''
     const next = then.held ? `\n\nThe new session gets this message from the user right after the note:\n${then.held}` : ''
     forking = true
@@ -794,7 +637,7 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
   }
 }
 
-/** A held message back into the prompt: after what the reader typed there since, if anything. */
+/** A handoff's message back into the prompt: after what the reader typed there since, if anything. */
 async function giveBack($: $T, held: string | undefined): Promise<void> {
   await setUi($, { held: '' })
   if (!held) return
@@ -803,172 +646,34 @@ async function giveBack($: $T, held: string | undefined): Promise<void> {
   await $.prompt.fill(draft ? { text: `\n\n${held}`, mode: 'append' } : { text: held }).catch(() => undefined)
 }
 
-/** Send the message the guard held, as it is in the prompt now: the reader may have changed it. */
-async function sendHeld($: $T): Promise<void> {
-  await exclusive(async () => {
-    const ui = await read($, uiA)
-    // As the box has it now; a box with nothing in it (or none, as an SDK host's) sends what was
-    // held. Taking it back is `cancel`.
-    const box = await $.prompt.read().catch(() => null)
-    const text = box?.text.trim() ? box.text : ui.held
-    await setUi($, { confirm: '', held: '' })
-    if (!text.trim()) return
-    if (mentionsFile(text)) {
-      await say($, W.sendFromBox, false)
-      return
-    }
-    await $.prompt.fill({ text: '' }).catch(() => undefined)
-    const r = await $.prompt.submit({ text, asUser: true }).catch(() => null)
-    if (!r || r.drop) {
-      await giveBack($, text)
-      await setNotice($, W.notSent(r?.drop), true)
-    }
-  })
-}
-
-// ---- keeping the cache warm ----
-
-let warmTimer: Timer | null = null
-// Counts the times the next refresh was (re)timed, so a timing that took a while never sets a
-// timer after a newer one did.
-let warmSeq = 0
-const KEEP_WARM_PROMPT = 'This is an automatic prompt-cache refresh, not a message from the user. Reply with only the word: ok'
-/** A conversation smaller than this is cheap to write again: it is not kept warm. */
-const KEEP_WARM_FLOOR = 20_000
-
-function stopWarm(): void {
-  warmSeq++
-  warmTimer?.cancel()
-  warmTimer = null
-}
-
-/**
- * Time the next refresh of the cache: shortly before it would expire, between the reader's turns,
- * while refreshes are left for this idle stretch and the last one found the cache there.
- */
-async function scheduleWarm($: $T): Promise<void> {
-  stopWarm()
-  const seq = warmSeq
-  if (mainTurn || !isOn('keepWarm')) return
-  const [cache, sess, now] = await Promise.all([read($, cacheA), read($, sessA), $.clock.now()])
-  const due = warmDueAt(cache)
-  if (seq !== warmSeq || !due || cache.warmStop || cache.warmed >= settings.keepWarm || cache.prompt < KEEP_WARM_FLOOR) return
-  warmTimer = $.clock.after(Math.max(0, due - now), () => {
-    void warmNow($, sess.id, cache.lastAt, seq).catch(() => undefined)
-  })
-}
-
-/**
- * One refresh: a fork of the conversation reads its whole prefix from the cache, at the cache's
- * read price, and keeps it there for another TTL from the fork's start. Only while it is still
- * there and nothing else runs; a fork that wrote more than a sliver of it found it gone, and the
- * band stops trying until the reader's next turn.
- */
-async function warmNow($: $T, id: string, at: number, seq: number): Promise<void> {
-  if (seq !== warmSeq) return
-  let refreshed = false
-  const ran = await exclusive(async () => {
-    const [cache, now] = await Promise.all([read($, cacheA), $.clock.now()])
-    if (cache.lastAt !== at || mainTurn || working || (await $.session.id()) !== id) return
-    if (now >= cache.lastAt + cache.ttlMs - 30_000) return
-    const next = nextTurn(await bandInput($, false, true))
-    // Again after the reads: a turn the reader started meanwhile keeps the cache itself, and one
-    // turned off or timed anew meanwhile is not this refresh's to make.
-    if (next.isCodex || next.cold || mainTurn || working || seq !== warmSeq || !isOn('keepWarm')) return
-    forking = true
-    const r = await $.model.fork({ prompt: KEEP_WARM_PROMPT }).catch(() => null).finally(() => { forking = false })
-    if (!r || !('usage' in r)) return
-    const { cache_read_input_tokens: hit, cache_creation_input_tokens: wrote } = r.usage
-    if (hit + wrote <= 0) return
-    const kept = hit > 0 && wrote <= hit / 10
-    await update($, cacheA, c => (c.lastAt === at ? { ...c, lastAt: now, warmed: c.warmed + (kept ? 1 : 0), warmStop: !kept } : c))
-    // The next one only after this one kept it; else the reader's next turn times it again.
-    if (kept) refreshed = true
-  })
-  // Another band action held the lock (a handoff, or a refresh this one replaced): try again soon,
-  // unless keeping warm was timed anew or stopped meanwhile.
-  if (!ran && seq === warmSeq) {
-    warmTimer = $.clock.after(5_000, () => {
-      void warmNow($, id, at, seq).catch(() => undefined)
-    })
-    return
-  }
-  if (refreshed) await scheduleWarm($)
-}
-
-// ---- the session's own choice: /hold-cold and /keep-warm ----
-
-const AUTO_COMMANDS = { holdCold: { name: 'hold-cold', words: 'Hold' }, keepWarm: { name: 'keep-warm', words: 'Keep-warm' } } as const
-
-/** Where a feature stands in this session and why, as its command answers; `asked` when it was told to change. */
-function autoText(feature: keyof Auto, asked: boolean): string {
-  const { name, words } = AUTO_COMMANDS[feature]
-  const state = autoState(feature, settings, mine, unattended)
-  const byDefault = (feature === 'holdCold' ? settings.holdColdDefault : settings.keepWarmDefault) ? 'on' : 'off'
-  if (state.why === 'unattended') return `${words}: off, this session runs unattended (QUOTA_BAND_UNATTENDED).${asked ? ' Not changed.' : ''}`
-  if (state.why === 'session') return `${words}: ${state.on ? 'on' : 'off'} in this session (default ${byDefault}, set in /config).`
-  const flip = state.on ? 'off' : 'on'
-  return `${words}: ${byDefault} by default (set in /config). /${name} ${flip} turns it ${flip} here.`
-}
-
-/**
- * This session's choice of a feature (null: follow `/config`), kept in the module and mirrored for
- * drawing. Ignored in a session nobody attends. Holding turned off settles a held message's
- * question (the message stays in the box); keeping warm is timed again either way.
- */
-async function choose($: $T, feature: keyof Auto, value: boolean | null): Promise<void> {
-  if (unattended) return
-  mine = { ...mine, [feature]: value }
-  if (feature === 'holdCold') holdGen++
-  await update($, autoA, () => mine)
-  if (!isOn('holdCold')) await update($, uiA, (u: UiState): UiState => (u.confirm === 'send' ? { ...u, confirm: '', held: '' } : u))
-  if (feature === 'keepWarm') await scheduleWarm($)
-}
-
-/** `/hold-cold` and `/keep-warm`: `on`, `off` or `default` for this session; bare, where it stands. */
-async function autoCommand($: $T, feature: keyof Auto, args: string): Promise<{ text: string }> {
-  const arg = args.trim().toLowerCase()
-  if (arg && arg !== 'on' && arg !== 'off' && arg !== 'default') return { text: `Use /${AUTO_COMMANDS[feature].name} on, off or default.` }
-  if (arg) await choose($, feature, arg === 'default' ? null : arg === 'on')
-  return { text: autoText(feature, Boolean(arg)) }
-}
-
 // ---- hooks ----
 
 /** What the band's controls do. */
 function actsOf($: $T): Do {
   return {
-    ui: async patch => {
-      if (patch.press && !pressFor({ ...pressInput, now: await $.clock.now() }, patch.press)) return
-      await setUi($, patch)
-    },
+    ui: patch => setUi($, patch),
     send: move => sendCommand($, move),
     handoff: then => handoffNow($, then),
-    sendHeld: () => sendHeld($),
     quota: () => $.ui.open({ id: PANE, title: 'Accounts and quota' }),
-    auto: (feature, value) => choose($, feature, value),
     settings: () => $.ui.open({ id: PANE, title: 'quota-band settings' }),
-    press: op => sendPress($, op),
   }
 }
 
-const CONFIRMS: readonly UiState['confirm'][] = ['handoff', 'switch', 'move', 'send']
+const CONFIRMS: readonly UiState['confirm'][] = ['handoff', 'switch', 'move']
 
 export const register: Register = (on, options) => {
   settings = settingsOf(options)
 
   on('session.start', async ($, e, next) => {
-    pressInput.live = await read($, liveA)
-    unattended = unattendedOf(await $.env.get('QUOTA_BAND_UNATTENDED'))
-    // A reload keeps the band's state: the choice made before it comes back from its mirror.
-    mine = { ...NO_CHOICE, ...(await read($, autoA)) }
+    seen.live = await read($, liveA)
     // A reload keeps the band's state, perhaps an older version's, but none of the module's
-    // timers or the actions it was running: a handoff it stopped gives its message back.
+    // timers or the actions it was running: a handoff it stopped gives its message back. An
+    // older version's question about a held message, or press, is not asked again.
     const before = await read($, uiA)
     await update($, cacheA, c => ({ ...EMPTY_CACHE, ...c }))
     await update($, uiA, (u: UiState): UiState => ({
       ...EMPTY_UI, ...u, busy: false, ...(u.busy ? { notice: W.handoffReloaded } : {}),
-      press: u.press?.stage === 'sending' ? null : u.press ?? null,
+      held: u.busy ? u.held : '',
       confirm: CONFIRMS.includes(u.confirm) ? u.confirm : '',
     }))
     const notice = before.busy ? W.handoffReloaded : before.notice
@@ -976,28 +681,21 @@ export const register: Register = (on, options) => {
       redrawAt($, before.noticeLife.until)
     }
     if (before.busy && before.held) await giveBack($, before.held)
-    // A question an earlier version left open about a held message is not asked while holding is off.
-    if (!isOn('holdCold')) await update($, uiA, (u: UiState): UiState => (u.confirm === 'send' ? { ...u, confirm: '', held: '' } : u))
     await $.command.register({ name: 'quota', description: 'Show every account, quota window and route of the proxy' })
     await $.command.register({ name: 'handoff', description: 'Hand off to a new session: a note on this one is saved, it clears, and the new one starts from the note' })
-    await $.command.register({ name: 'hold-cold', description: 'Hold a message that would start a cold turn until you confirm it, in this session', argumentHint: '[on|off|default]', immediate: true })
-    await $.command.register({ name: 'keep-warm', description: 'Keep the prompt cache warm while you are away, in this session', argumentHint: '[on|off|default]', immediate: true })
     await refresh($, true)
     $.clock.every(10_000, () => {
       void refresh($, false)
     })
-    // While the plugin retries this session's account the band reads every 2 s, so the countdown,
-    // the running seconds and the outcome show promptly; while its own step waits with no answer,
-    // or a press is under way, it redraws to count.
+    // While its own step waits with no answer, the band redraws every 2 s, so the hang watch and a
+    // running retry count.
     $.clock.every(2_000, async () => {
-      const [snap, sess, live, ui] = await Promise.all([read($, snapA), read($, sessA), read($, liveA), read($, uiA)])
-      if (snap?.sessions[sess.id]?.retry || ui.press?.stage === 'sending') void refresh($, false)
-      else if ((live.step && live.step.contentAt === 0) || ui.press) {
+      const live = await read($, liveA)
+      if (live.step && live.step.contentAt === 0) {
         const now = await $.clock.now()
         await update($, nowA, () => now)
       }
     })
-    await scheduleWarm($)
     return next(e)
   })
 
@@ -1007,8 +705,6 @@ export const register: Register = (on, options) => {
   // These events wait for their hooks: what the band learns from them never holds them up.
   on('classic.SessionStart', async ($, e, next) => {
     await heardAbout($, e.session_id, e.transcript_path, e.session_title).catch(() => undefined)
-    // After a /clear the host has wiped the band's state, the choice's mirror with it.
-    if (e.source === 'clear') await update($, autoA, () => mine)
     if ((e.source === 'resume' || e.source === 'fork') && e.context_tokens) {
       const now = await $.clock.now()
       const tokens = e.context_tokens
@@ -1035,52 +731,10 @@ export const register: Register = (on, options) => {
     return { text: 'Writing the handoff note…' }
   })
 
-  on('command.run', { command: 'hold-cold' }, ($, e) => autoCommand($, 'holdCold', e.args))
-  on('command.run', { command: 'keep-warm' }, ($, e) => autoCommand($, 'keepWarm', e.args))
-
-  /**
-   * A message that would start the next turn cold, in a conversation past the reader's threshold,
-   * waits: Claude Code puts a dropped prompt back in the box, and the band asks. Enter again sends
-   * it. Never held: one with images (a plugin can send text only), a command, one typed while
-   * Claude works, one the reader did not type here, or a cold turn already confirmed.
-   */
-  on('prompt.submit', async ($, e, next) => {
-    const gen = holdGen
-    if (!isOn('holdCold') || e.turnId || e.attachments?.length || !e.text.trim() || /^\s*[/!]/.test(e.text)) return next(e)
-    const typed = e.origin.kind === 'composer'
-      || (e.origin.kind === 'sdk' && (await $.session.surfaces().catch(() => [] as string[])).includes('desktop'))
-    if (!typed) return next(e)
-    const input = await bandInput($, false, true)
-    const { cold, cost } = nextTurn(input)
-    // Claude Code asks before /model itself, saying the history is read again: not asked twice.
-    if (!cold || cold.reason === 'model' || cold.tokens < settings.confirmAbove) return next(e)
-    // Asked once each cold spell: the next Enter sends, as after the reader closed the question.
-    if (coldConfirmed(cold, input.ui.coldOk)) return next(e)
-    await setUi($, { confirm: 'send', held: e.text, coldOk: cold.key, switchStep: '', move: null })
-    // Holding was turned off while this decided: the message goes, and its question with it.
-    if (gen !== holdGen || !isOn('holdCold')) {
-      await update($, uiA, (u: UiState): UiState => (u.confirm === 'send' && u.held === e.text ? { ...u, confirm: '', held: '' } : u))
-      return next(e)
-    }
-    return { drop: `held by quota-band: the next turn starts cold and ${rewriteText(cold.tokens, cost)}. Enter sends it.` }
-  }).catch(($, e, next) => next(e)) // a guard that fails lets the message through
-
-  // A turn of the reader's: the cache is not kept warm while it runs, a new idle stretch starts
-  // after it, and a question about a held message is settled. A prompt starts it; the band's own
-  // model calls start no turn.
-  // A subagent's turn is not the reader's: the main loop's alone is followed.
+  // A turn of the reader's, which a prompt starts; the band's own model calls start no turn. A
+  // subagent's turn is not the reader's: the main loop's alone is followed.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId !== undefined) return next(e)
-    mainTurn = e.turnId
-    stopWarm()
-    await update($, cacheA, c => (c.warmed || c.warmStop ? { ...c, warmed: 0, warmStop: false } : c))
-    await update($, uiA, (u: UiState): UiState => {
-      // After a press stopped a turn, how to go on is told until another main turn starts.
-      const press = u.press?.stage === 'stopping' && u.press.turnId !== e.turnId && !u.press.since ? { ...u.press, since: true } : u.press
-      const pressed = u.pressed && !u.pressed.since ? { ...u.pressed, since: true } : u.pressed
-      if (u.confirm !== 'send' && press === u.press && pressed === u.pressed) return u
-      return { ...u, ...(u.confirm === 'send' ? { confirm: '', held: '' } : {}), press, pressed }
-    })
+    if (e.agentId === undefined) mainTurn = e.turnId
     return next(e)
   })
 
@@ -1095,11 +749,9 @@ export const register: Register = (on, options) => {
     // items, such as its retry marker).
     const watched = !ownStep(e) && (!mainTurn || e.turnId === mainTurn)
     const mine = (l: Live) => l.step?.turnId === e.turnId && l.step.index === e.index
-    const ofStep = (p: Press) => p.turnId === e.turnId && p.index === e.index
     if (watched) {
-      const [startedAt, snap, sess] = await Promise.all([asked, read($, snapA), read($, sessA)])
-      const generation = snap?.sessions[sess.id]?.generation
-      await updateLive($, l => ({ ...l, step: { turnId: e.turnId, index: e.index, startedAt, contentAt: 0, generation } }))
+      const startedAt = await asked
+      await updateLive($, l => ({ ...l, step: { turnId: e.turnId, index: e.index, startedAt, contentAt: 0 } }))
     }
     const inner = next(e)
     let r: Awaited<ReturnType<typeof inner.next>>['value'] | undefined
@@ -1116,12 +768,13 @@ export const register: Register = (on, options) => {
         }
         const chunk = item.value
         const content = watched && chunk.kind !== 'engine' && chunk.kind !== 'stop'
-        if (content && mine(pressInput.live)) {
+        // The step's content as it comes, in the module at once and in the atom at most once a
+        // second: a retry row goes once the step answered after its failure.
+        if (content && mine(seen.live)) {
           const failure = knownFailure()
-          const step = stepAfter(pressInput.live.step, chunk, contentClock.now())!
+          const step = stepAfter(seen.live.step, chunk, contentClock.now())!
           unsaid ||= failure !== undefined && step.answeredAfter !== failure
-          pressInput.live = { ...pressInput.live, step: { ...step, ...(failure ? { answeredAfter: failure } : {}) } }
-          pressGeneration++
+          seen.live = { ...seen.live, step: { ...step, ...(failure ? { answeredAfter: failure } : {}) } }
         }
         if (content && !quiet) {
           const at = await contentClock.count(() => $.clock.now())
@@ -1129,21 +782,17 @@ export const register: Register = (on, options) => {
             quiet = null
             if (!unsaid) return
             unsaid = false
-            void updateLive($, l => l).then(() => voidPress($, ofStep))
+            void updateLive($, l => l)
           })
           unsaid = false
           await updateLive($, l => (mine(l) ? { ...l, step: stepAfter(l.step, chunk, at) } : l))
-          await voidPress($, ofStep)
         }
         yield chunk
       }
     } finally {
       quiet?.cancel()
       if (!done) await inner.return?.(undefined as never)
-      if (watched) {
-        await updateLive($, l => (mine(l) ? { ...l, step: null } : l))
-        await voidPress($, ofStep)
-      }
+      if (watched) await updateLive($, l => (mine(l) ? { ...l, step: null } : l))
     }
     const started = await asked
     // A step of another conversation (one a /clear or a resume left) is not this one's.
@@ -1178,12 +827,8 @@ export const register: Register = (on, options) => {
       await updateLive($, l => (l.step?.turnId === e.turnId ? { ...l, step: null } : l))
       await update($, cacheA, c => ({ ...c, lastAnswer: e.answer }))
       await update($, uiA, (u: UiState): UiState => ({ ...u, turns: u.turns + 1 }))
-      await endPress($, e.turnId, e.reason)
       // The end of the reader's turn, or of one the band did not hear start (it reloaded).
-      if (!mainTurn || e.turnId === mainTurn) {
-        mainTurn = ''
-        await scheduleWarm($)
-      }
+      if (!mainTurn || e.turnId === mainTurn) mainTurn = ''
     }
     const result = await next(e)
     void refresh($, false)
@@ -1198,16 +843,10 @@ export const register: Register = (on, options) => {
     // After a clear or a resume the process goes on with another conversation: a handoff's
     // notice and the move it leaves for the new one stay.
     if (e.reason === 'clear' || e.reason === 'resume') {
-      pressGeneration++
-      sendingPress = null
       await updateLive($, l => ({ ...l, step: null }))
-      // Another conversation taken up in this window starts from the defaults; a /clear, the
-      // handoff's too, goes on with the work and keeps the choice.
-      if (e.reason === 'resume') mine = NO_CHOICE
       generation++
       leftTurn = mainTurn
       mainTurn = ''
-      stopWarm()
       await update($, cacheA, c => ({ ...EMPTY_CACHE, ttlMs: c.ttlMs }))
       // A notice goes on with its times: one whose time ended is not drawn again.
       await update($, uiA, (u: UiState): UiState => ({
@@ -1252,15 +891,15 @@ export const register: Register = (on, options) => {
   })
 
   // The pane: the proxy's accounts, or why there are none, then what the plugin and the band are
-  // set to, the band's own settings always, with a control to flip each automatic feature here.
+  // set to, the band's own settings always.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const els = $.ui.resolve(e)
     const P = e.surface === 'desktop' ? DESK : C
     const { Text } = els
-    const [snap, bandError, now0, sess, auto] = await Promise.all([read($, snapA), read($, bandErrorA), read($, nowA), read($, sessA), read($, autoA)])
+    const [snap, bandError, now0, sess] = await Promise.all([read($, snapA), read($, bandErrorA), read($, nowA), read($, sessA)])
     const now = now0 || Date.now()
     const bar = e.surface === 'desktop' && 'Svg' in els ? lengthBar(els) : cellBar(els)
-    const band = settingsRows({ settings, auto, unattended }, actsOf($))
+    const band = settingsRows(settings)
     if (!sess.proxied || !snap) {
       const why = !sess.proxied
         ? <Text key="why" color={P.dim}>{`This session signs in to Claude directly, not through the proxy: the band shows this account's own limits.${lacksFiveHour(sess.rateLimits) ? ' Its plan has no 5-hour limit.' : ''}`}</Text>

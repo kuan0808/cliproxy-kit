@@ -69,12 +69,8 @@ export type SnapSession = {
   last_switch?: SnapSwitch
   /** The account the session last moved off, while it can take the session's model again. */
   switch_back?: string
-  /** Advances whenever where the session's next turn goes changes. */
-  generation?: number
   /** The account a failover of the session would take now, by evidence only. */
   takeover?: string
-  /** When a pick of its binding for its model last answered another account. */
-  elsewhere_at?: string
   /** Its retry on its own account while one runs, and the last that kept it there. */
   retry?: SnapRetry
   retry_outcome?: { account: string; cause: SnapCause; tries: number; after_ms: number; cache_read: number; at: string }
@@ -107,21 +103,17 @@ export type SnapCause = {
   retries?: number
   last_retry?: SnapCause
   answered?: boolean
-  /** On the user's own switch from a waiting turn (Switch now): how long it had waited. */
-  waited_ms?: number
 }
 
 /** An account that kept failing rests until `until`, then is on trial until it serves. */
 export type SnapRest = { until: string; moments: number; last_kind?: string; trial?: boolean }
 
-/** A retry episode: why, when the first failure ended, the try, when the account is likely back, the give-up. */
+/** A retry episode: why, when the first failure ended, and the try. */
 export type SnapRetry = {
   account: string
   cause: SnapCause
   first_failure_at: string
   try: number
-  next_try_at: string
-  give_up_at: string
   /** Set while a try runs that has no record yet. */
   try_started_at?: string
 }
@@ -134,8 +126,9 @@ export type Snap = {
   sequence: number
   generated_at: string
   config: {
-    cross_provider: string
     fallback_map: Record<string, string>
+    /** The fallback map's entries no account serves the target of (`unserved`), or that could not be checked (`unchecked`). */
+    fallback_stops?: Record<string, string>
     min_five_hour_left_percent: number
     idle_poll_minutes: number
   }
@@ -197,9 +190,6 @@ export type CacheInfo = {
   model: string
   /** The route the last reply went by ('' for none), as confirmed by the snapshot; null when not known. */
   route: string | null
-  /** Times the cache was kept warm since the reader's last prompt, and whether keeping it stopped: a refresh found it gone. */
-  warmed: number
-  warmStop: boolean
 }
 
 /** A command sent and not yet acknowledged: the proxy run (boot id) it was sent to, and when. */
@@ -208,8 +198,6 @@ export type Pending = {
   text: string
   boot: string
   at: number
-  /** A press of `switch to k•••` (Switch now), by the account's label: its outcome is worded apart. */
-  press?: string
 }
 
 /**
@@ -223,55 +211,16 @@ export type BandError =
 
 export type ModelInfo = { id: string; owned_by: string; created: number }
 
-/**
- * A session's own choice of the band's two automatic features, holding a message into a cold turn
- * and keeping the cache warm; null follows the `/config` default.
- */
-export type Auto = { holdCold: boolean | null; keepWarm: boolean | null }
-
 /** A switch or a route as the band sends it: the command, its fields, and how it is told. */
 export type Move = { action: string; fields: Record<string, string>; text: string }
 
 /**
  * The band's own main step while it streams: when it began and its latest content chunk (text,
- * thinking, a tool call or its input; 0 for none yet), on the band's clock, and the session's
- * generation in the snapshot then (none when the snapshot did not name the session).
- * `answeredAfter` is the latest failure the band already knew of (the retry's `first_failure_at`,
- * on the plugin's clock) when content of the step arrived.
+ * thinking, a tool call or its input; 0 for none yet), on the band's clock. `answeredAfter` is
+ * the latest failure the band already knew of (the retry's `first_failure_at`, on the plugin's
+ * clock) when content of the step arrived.
  */
-export type StepInfo = { turnId: string; index: number; startedAt: number; contentAt: number; generation?: number; answeredAfter?: string }
-
-/**
- * A press of `switch to k•••` while a turn waits (Switch now): one operation, by its command id, for
- * the main turn and step it stops. It asks first (asking), sends the switch (sending, 5 s at most for
- * the acknowledgement), and if still waiting when the switch is applied stops the turn (stopping)
- * and waits for the turn's own end. Until it stops the turn it goes void at reply content, the
- * step's or the turn's end, a refusal or 5 s.
- */
-export type Press = {
-  id: string
-  turnId: string
-  index: number
-  /** The step's start on the band's clock, and the session's generation then. */
-  startedAt: number
-  generation: number
-  /** The account it moves to, and its label. */
-  to: string
-  label: string
-  stage: 'asking' | 'sending' | 'stopping'
-  /** When it was sent and when the turn's abort was called, on the band's clock; the switch's record time. */
-  sentAt: number
-  abortAt: number
-  switchAt: string
-  /** A main turn of another id started while it stopped this one (a queued message). */
-  since: boolean
-}
-
-/**
- * What came of a press that switched the session, from what the band saw: the switch (`at`, its
- * record's time), whether the turn stopped, and whether a main turn has started since.
- */
-export type Pressed = { at: string; stopped: boolean; since: boolean }
+export type StepInfo = { turnId: string; index: number; startedAt: number; contentAt: number; answeredAfter?: string }
 
 /** What the band sees live: its main step (null when none runs), and how far its clock is ahead of the proxy's at the last read. */
 export type Live = { step: StepInfo | null; skew: number }
@@ -280,16 +229,15 @@ export type UiState = {
   /** '' for the first switch step, else the provider whose models are listed. */
   switchStep: string
   /**
-   * The question above the band: a handoff, the switch menu, a move that would start the next
-   * turn cold (`move`), or a message held because it would (`send`).
+   * The question above the band: a handoff, the switch menu, or a move that would start the next
+   * turn cold (`move`).
    */
-  confirm: '' | 'handoff' | 'switch' | 'move' | 'send'
+  confirm: '' | 'handoff' | 'switch' | 'move'
   /** The move `confirm: 'move'` asks about. */
   move: Move | null
-  /** The message the send guard held, which a handoff carries on with. */
+  /** The message a handoff running carries on with, kept so a reload gives it back. */
   held: string
-  /** The cold spell (ColdTurn key) the reader chose to send into anyway, and the one whose notice they dismissed. */
-  coldOk: string
+  /** The cold spell (ColdTurn key) whose notice the reader dismissed, or that a move they chose makes. */
   coldDismissed: string
   /** The context share, in percent, at which the reader dismissed the handoff suggestion: it comes back 10 points on. */
   handoffDismissedAt: number
@@ -314,15 +262,14 @@ export type UiState = {
    */
   dismissedSwitch: string[]
   /**
-   * For the notice whose words are `text` (a command that worked, Switch now's refusal and no
-   * answer): when it goes by itself, on the band's clock, and its short form. Any other notice
-   * stays until `ok`.
+   * For the notice whose words are `text` (a command that worked): when it goes by itself, on the
+   * band's clock, and its short form. Any other notice stays until `ok`.
    */
-  noticeLife: { text: string; short: string; until: number; press?: true } | null
-  /** A press of `switch to k•••` under way, and what came of the last one that switched. */
-  press: Press | null
-  pressed: Pressed | null
+  noticeLife: { text: string; short: string; until: number } | null
 }
+
+/** The band's own session facts, by a name apart from the `SessionInfo` claude-code exports, which wins inside its module. */
+export type BandSession = SessionInfo
 
 declare module 'claude-code' {
   interface PluginState {
@@ -330,13 +277,11 @@ declare module 'claude-code' {
       snap: Snap | null
       bandError: BandError | null
       now: number
-      session: SessionInfo
+      session: BandSession
       about: SessionAbout
       cache: CacheInfo
       ui: UiState
       models: ModelInfo[]
-      /** A mirror of the module's own record of the session's choice, for drawing and across a reload. */
-      auto: Auto
       live: Live
     }
   }

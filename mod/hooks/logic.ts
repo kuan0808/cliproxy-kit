@@ -1,5 +1,5 @@
 // Pure helpers for the band: no `$`, so the tests call them directly.
-import type { Auto, BandError, CacheInfo, ModelInfo, Pending, Pressed, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
+import type { BandError, CacheInfo, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
 import { fmtDuration, moveWhy, W } from './wording'
 
 export { bandErrorText, fmtDuration, fmtWait, moveWhy } from './wording'
@@ -32,8 +32,8 @@ export function stepAfter(step: StepInfo | null, chunk: { kind: string }, at: nu
 
 /**
  * Whether the step's reply has produced content since the failure at `failureAt` (the plugin's
- * clock; `skew`, how far the band's clock is ahead): the one answer the retry row and Switch now
- * both read. Content the band saw arrive after it knew of this failure, or of a later one, counts too.
+ * clock; `skew`, how far the band's clock is ahead): the retry row goes once it has. Content the
+ * band saw arrive after it knew of this failure, or of a later one, counts too.
  */
 export function answeredSince(step: StepInfo, failureAt: string, skew: number): boolean {
   const failure = Date.parse(failureAt)
@@ -390,7 +390,7 @@ const movesNextTurn = (s: SnapSession | undefined): boolean =>
 /**
  * The single alert the band shows, most important first.
  */
-export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: number, dismissed: string | readonly string[] = [], pressed: Pressed | null = null, asked = acct?.session.requested_model || acct?.session.model || ''): Alert | null {
+export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: number, dismissed: string | readonly string[] = [], asked = acct?.session.requested_model || acct?.session.model || ''): Alert | null {
   // Each note is dismissed for itself, by its key (0.1.19 kept the last key alone, as a string).
   const hidden = [dismissed].flat()
   if (!acct || !snap) return null
@@ -434,13 +434,11 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
   }
   // A move shows for 15 minutes, or until dismissed, and says why the session left, from its
   // record; `switch back` while quota-pilot says the account it left can take the session again.
-  // After a press that stopped the waiting turn, how to go on, until a main turn starts.
   if (sw && !hidden.includes(sw.at) && now - Date.parse(sw.at) < 15 * MIN) {
     const from = view.credentials.find(c => c.id === sw.from)?.label ?? 'previous account'
     const to = view.credentials.find(c => c.id === sw.to)?.label ?? 'another account'
     const back = session.switch_back && session.switch_back === sw.from && sw.kind !== 'user' ? sw.from : undefined
-    const goOn = sw.kind === 'user' && pressed?.at === sw.at && pressed.stopped && !pressed.since
-    return { level: 'info', ...W.moved(from, to, moveWhy(sw, from, now), goOn), action: 'dismiss', key: sw.at, back }
+    return { level: 'info', ...W.moved(from, to, moveWhy(sw, from, now)), action: 'dismiss', key: sw.at, back }
   }
   return null
 }
@@ -517,19 +515,12 @@ const DONE_MS = 5_000
  */
 export function settlePending(pending: readonly Pending[], snap: Snap | null, now: number): {
   left: Pending[]
-  notice: { text: string; isError: boolean; short?: string; lifeMs?: number; press?: true } | null
+  notice: { text: string; isError: boolean; short?: string; lifeMs?: number } | null
 } {
   const left: Pending[] = []
-  let notice: { text: string; isError: boolean; short?: string; lifeMs?: number; press?: true } | null = null
+  let notice: { text: string; isError: boolean; short?: string; lifeMs?: number } | null = null
   for (const p of pending) {
     const ack = snap?.acks.find(a => a.command_id === p.id)
-    if (p.press !== undefined) {
-      // Switch now words its own outcome: an applied switch by the move's note, a refusal for 10 s.
-      // The proxy's silence it told at 5 s.
-      if (ack?.status === 'rejected') notice = { ...W.pressRefused(p.press, ack.reason ?? 'rejected'), isError: false, lifeMs: 10_000, press: true }
-      else if (!ack && !(snap && snap.boot_id !== p.boot) && now - p.at <= PENDING_MS) left.push(p)
-      continue
-    }
     if (ack) {
       notice = ack.status === 'applied' ? { text: W.done(p.text), isError: false, lifeMs: DONE_MS } : { text: W.refused(p.text, ack.reason), isError: true }
     } else if (snap && snap.boot_id !== p.boot) {
@@ -574,12 +565,11 @@ export function isAnthropicHost(base: string | undefined): boolean {
 
 /**
  * What the band's settings are, from the plugin's `userConfig` values, each kept in its range:
- * the context share at which it suggests a handoff (0 never), the conversation size from which a
- * message into a cold turn is held (0 any size), how many times the cache is kept warm each idle
- * stretch, and whether a new session starts with holding and keeping warm on. The size and the
- * count tune a feature; only the two defaults and a session's own choice turn one on or off.
+ * the context share at which it suggests a handoff (0 never), and the conversation size from which
+ * a switch while the cache is warm says what it costs first (0 any size). A key of a setting the
+ * band no longer has, as an older version's holdColdDefault or keepWarm, is passed over.
  */
-export type Settings = { handoffAt: number; confirmAbove: number; keepWarm: number; holdColdDefault: boolean; keepWarmDefault: boolean }
+export type Settings = { handoffAt: number; confirmAbove: number }
 
 export function settingsOf(options: Readonly<Record<string, unknown>>): Settings {
   const num = (key: string, fallback: number, min: number, max: number) => {
@@ -589,45 +579,22 @@ export function settingsOf(options: Readonly<Record<string, unknown>>): Settings
   return {
     handoffAt: num('handoffAt', 60, 0, 100),
     confirmAbove: num('confirmColdAbove', 100_000, 0, 10_000_000),
-    // 0.1.14 turned keeping warm off with 0; on/off is its own setting now, so 0 reads as once.
-    keepWarm: num('keepWarm', 3, 1, 10),
-    holdColdDefault: options.holdColdDefault === true,
-    keepWarmDefault: options.keepWarmDefault === true,
   }
-}
-
-/**
- * Whether `QUOTA_BAND_UNATTENDED` says nobody sits at the session: any value but an empty one,
- * `0`, `false`, `no` or `off`.
- */
-export function unattendedOf(value: string | undefined): boolean {
-  const v = value?.trim().toLowerCase() ?? ''
-  return v !== '' && !['0', 'false', 'no', 'off'].includes(v)
-}
-
-/**
- * Whether a feature runs in this session, and why: never when nobody attends it (the launcher
- * said so, and a held message there would stall whatever sent it), else this session's own
- * choice, else the `/config` default.
- */
-export function autoState(feature: keyof Auto, s: Settings, mine: Auto, unattended: boolean): { on: boolean; why: 'unattended' | 'session' | 'default' } {
-  if (unattended) return { on: false, why: 'unattended' }
-  const own = mine[feature]
-  if (own !== null) return { on: own, why: 'session' }
-  return { on: feature === 'holdCold' ? s.holdColdDefault : s.keepWarmDefault, why: 'default' }
 }
 
 /**
  * What a million tokens cost at API prices: written to the cache for five minutes or an hour, and
  * read from it. `over` names the prompt size above which `long` applies. Checked on 2026-10-11
  * against platform.claude.com/docs/en/about-claude/pricing and
- * developers.openai.com/api/docs/pricing (Standard), Fable and Mythos 5.2 on 2026-11-10; a model
- * not listed shows tokens only.
+ * developers.openai.com/api/docs/pricing (Standard), Fable and Mythos 5.2 on 2026-11-10, and
+ * GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol on 2026-12-13 against that OpenAI page; a model not
+ * listed shows tokens only.
  */
 type Price = { write5m: number; write1h: number; read: number }
 type PriceRow = { price: Price; over?: number; long?: Price }
 const claude = (write5m: number, write1h: number, read: number): Price => ({ write5m, write1h, read })
-// OpenAI's cache has one write price; its long context is a prompt over 272k tokens.
+// OpenAI's write is its 30-minute one (the 12-hour one costs twice as much); its long context is a
+// prompt over 272k tokens.
 const openai = (write: number, read: number): PriceRow => ({
   price: { write5m: write, write1h: write, read },
   over: 272_000,
@@ -645,8 +612,9 @@ const PRICES: [RegExp, PriceRow][] = [
   [/^claude-sonnet-4(-[56])?$/, { price: claude(3.75, 6, 0.3) }],
   [/^claude-haiku-5-5$/, { price: claude(0.125, 0.2, 0.01), over: 100_000, long: claude(0.625, 1, 0.05) }],
   [/^claude-haiku-4-5$/, { price: claude(1.25, 2, 0.1) }],
+  [/^gpt-6\.[23]-astra$/, openai(10, 0.4)],
   [/^gpt-6-astra$/, openai(12.5, 1)],
-  [/^gpt-6\.1-sol$/, openai(2.5, 0.1)],
+  [/^gpt-6\.[12]-sol$/, openai(2.5, 0.1)],
   [/^gpt-6-sol$/, openai(2.5, 0.2)],
   [/^gpt-6-luna$/, openai(0.125, 0.01)],
   [/^gpt-5\.6-sol$/, openai(5, 0.4)],
@@ -753,15 +721,6 @@ export function coldTurn(cache: CacheInfo, acct: SessionAccount | null, asked: s
     return { reason: 'expired', why: `cache expired${ago > MIN ? ` ${fmtDuration(ago)} ago` : ''}`, key: `expired:${cache.lastAt}`, tokens }
   }
   return null
-}
-
-/**
- * When the cache is next kept warm, while idle: shortly before it would expire (five minutes, or a
- * fifth of a shorter TTL), so a refresh reads it while it is still there.
- */
-export function warmDueAt(cache: CacheInfo): number {
-  if (!cache.lastAt || !cache.ttlMs) return 0
-  return cache.lastAt + cache.ttlMs - Math.min(5 * MIN, cache.ttlMs / 5)
 }
 
 /**

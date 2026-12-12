@@ -1,6 +1,6 @@
 // Every row the band shows above its cards, in words: the one wording table (spec, "Band and
-// page states"). The rows' text, short form and kind come from here and nowhere else; the Codex
-// notice in the plugin says the moves in the same words (tests/moves.js holds both sides').
+// page states"). The rows' text, short form and kind come from here and nowhere else
+// (tests/wording-cases.ts holds what each says).
 import type { BandError, SnapCause, SnapSwitch } from '../types'
 
 const MIN = 60_000
@@ -36,9 +36,8 @@ const times = (n: number | undefined) => (n && n > 1 ? (n === 2 ? ' twice' : ` $
 
 /**
  * Why a session left `from`, worded from its switch record and never from the account's state
- * now: `why` for the row, `short` for a narrow one. The Codex notice says the same words
- * (tests/moves.js holds both sides' expected wording). A record from an older plugin says only
- * what it can confirm.
+ * now: `why` for the row, `short` for a narrow one. A record from an older plugin says only what
+ * it can confirm.
  */
 export function moveWhy(sw: SnapSwitch, from: string, now: number): { why: string; short: string } {
   const c = sw.cause ?? {}
@@ -56,8 +55,7 @@ export function moveWhy(sw: SnapSwitch, from: string, now: number): { why: strin
       if (sw.reason.includes('by user')) return said('switched by you')
       return said(sw.reason.startsWith('moved while idle') ? 'moved while idle' : 'reason not recorded')
     case 'user':
-      // From a waiting turn (the band's Switch now): how long it had waited.
-      return c.waited_ms ? { why: `by you after waiting ${fmtWait(c.waited_ms)}`, short: 'by you' } : said('switched by you')
+      return said('switched by you')
     case 'quota':
       return said(`${from} ${c.reason || 'quota used up'}`)
     case 'idle':
@@ -69,7 +67,10 @@ export function moveWhy(sw: SnapSwitch, from: string, now: number): { why: strin
     case 'model':
       return said(`${from} cannot serve ${(c.model ?? 'this model').replace(/^claude-/, '')}`)
     case 'left-out':
-      return said(`the proxy left ${from} out; no failure recorded`, 'reason unknown')
+      // The proxy's cooldown after the account's own last refusal, from any session, when recent.
+      return c.status
+        ? said(`${moveWhy({ ...sw, kind: c.kind }, from, now).why}; the proxy left it out`)
+        : said(`the proxy left ${from} out; no failure recorded`, 'reason unknown')
   }
   return said(failedWhy(c, from) + retryTail(c), c.kind === 'hang' ? `${from} hung` : undefined)
 }
@@ -149,14 +150,10 @@ export function bandErrorText(error: BandError): string {
 
 export const W = {
   // Questions.
-  handoffAsk: (held: boolean) => ({
+  handoffAsk: {
     title: 'Hand off to a new session?',
-    detail: `Claude writes a summary (goal, done, not done, changes, watch out, next step) and saves it; this conversation clears and a new one starts from the summary${held ? ', with your message after it' : ''}.`,
-  }),
-  /** A message held before a cold turn: why it starts cold and what that rewrites. */
-  held: (why: string, rewrite: string, cost: string): Words & { title: string; detail: string } => ({
-    title: 'Message held', detail: `next turn starts cold (${why}): ${rewrite}`, text: '', short: `Message held: starts cold${cost ? `, ≈${cost}` : ''}`,
-  }),
+    detail: 'Claude writes a summary (goal, done, not done, changes, watch out, next step) and saves it; this conversation clears and a new one starts from the summary.',
+  },
   moveAsk: (what: string, rewrite: string, brief: string) => ({ title: `${what}?`, detail: `The next turn then starts cold: it ${rewrite}.`, brief: `then starts cold: ${brief}` }),
   switchMenu: 'Switch this session to:',
   modelMenu: (provider: string) => `${provider} model`,
@@ -174,12 +171,6 @@ export const W = {
     text: `${label} ${reason} · moves to ${next} (${used}) on the next turn`,
     short: reason.startsWith('resting') ? `${label} resting · moves to ${next} next turn` : `${label} ${reason} · moves next turn`,
   }),
-  /** Waiting to retry the bound account: what failed, when it is tried, who takes over. */
-  waiting: (from: string, cause: SnapCause, inMs: number, pastGiveUp: boolean, giveUpS: number, next: string | undefined, noQuota: boolean): Words => {
-    const when = pastGiveUp ? `waiting up to ${giveUpS}s for it` : inMs < 1000 ? 'retrying it now' : `retrying it in about ${Math.round(inMs / 1000)}s`
-    const brief = pastGiveUp ? `waiting up to ${giveUpS}s` : inMs < 1000 ? 'retrying now' : `retrying in ${Math.round(inMs / 1000)}s`
-    return { text: `${from} ${failurePhrase(cause)} · ${when}${nextTail(next, noQuota)}`, short: `${from} ${failurePhrase(cause)} · ${brief}` }
-  },
   /** A retry of the bound account running: how long so far. */
   running: (from: string, cause: SnapCause, forMs: number, next: string | undefined, noQuota: boolean): Words => ({
     text: `${from} ${failurePhrase(cause)} · retrying it, ${fmtWait(forMs)} so far${nextTail(next, noQuota)}`,
@@ -195,12 +186,10 @@ export const W = {
     short: `${from} used up · on ${model}`,
   }),
   // Notes.
-  /** A move; after a press that stopped the turn, until a main turn starts, how to go on. */
-  moved: (from: string, to: string, why: { why: string; short: string }, goOn = false): Words => (goOn
-    ? { text: `Switched ${from} → ${to} · ${why.why}; send a message to go on`, short: `Switched ${from} → ${to} · send a message to go on` }
-    : { text: `Switched ${from} → ${to} · ${why.why}`, short: `Switched ${from} → ${to} · ${why.short}` }),
+  /** A move, and why. */
+  moved: (from: string, to: string, why: { why: string; short: string }): Words => ({ text: `Switched ${from} → ${to} · ${why.why}`, short: `Switched ${from} → ${to} · ${why.short}` }),
   // What came of an action: a move the band sent (named by `switchTo`, `routeTo` or `backTo`), a
-  // handoff, a held message.
+  // handoff.
   switchTo: (to: string) => `Switch to ${to}`,
   routeTo: (model: string) => `Route to ${model}`,
   backTo: (provider: string) => `Back to ${provider}`,
@@ -222,16 +211,6 @@ export const W = {
   newSession: (at: string, filled: boolean) => (filled ? 'New session ready: the note is in the prompt; press Enter to start' : `New session started. Note saved at ${at}`),
   handoffFailed: (err: string, saved: string) => `Handoff failed: ${err}${saved ? `; the note is at ${saved}` : ''}`,
   handoffReloaded: 'The band reloaded during a handoff; the conversation is kept',
-  sendFromBox: 'Press Enter to send it: a message that names files with @ goes from the prompt box',
-  notSent: (drop: string | undefined) => `Not sent${drop ? `: ${drop}` : ''}; the message is back in the prompt`,
-  // Switch now: the live rows' control while a turn waits, its question and what came of it.
-  switchNow: (to: string) => `switch to ${to}`,
-  pressAsk: (to: string, rewrite: string) => ({
-    title: `Switch to ${to} now?`, detail: `This turn stops; your next message starts cold there: it ${rewrite}`, short: `Switch to ${to}? Stops turn; cold`,
-  }),
-  stopUnconfirmed: (to: string) => `Switched to ${to}; the turn's stop is not confirmed yet`,
-  pressRefused: (to: string, reason: string): Words => ({ text: `Could not switch to ${to}: ${reason}`, short: `Could not switch to ${to}` }),
-  pressUnanswered: 'No answer from the proxy within 5s; the turn keeps waiting',
   /** A retry that worked: the session stayed, with its cache when the request read it. */
   kept: (from: string, cause: SnapCause, afterMs: number, cacheRead: number): Words => {
     const later = cause.status && afterMs >= 1000 ? ` ${Math.round(afterMs / 1000)}s later` : ''

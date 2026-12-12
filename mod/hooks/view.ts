@@ -1,10 +1,9 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
 // cards read the same facts and the same row above them, with the same actions behind them.
-import type { Auto, BandError, CacheInfo, Live, ModelInfo, Move, Press, SessionInfo, Snap, SnapWindow, UiState } from '../types'
+import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapWindow, UiState } from '../types'
 import { W, type Words } from './wording'
 import {
   answeredSince,
-  autoState,
   bandErrorText,
   cacheState,
   cannotTake,
@@ -81,26 +80,17 @@ export type Row = {
   close?: Act
 }
 
-/**
- * What a handoff carries on with: a message for the new session after the note (taken from the
- * prompt box when `fromBox`, where a held message went back and may have been edited), and a move
- * for the new session.
- */
-export type Handoff = { held?: string; fromBox?: true; move?: Move }
+/** What a handoff carries on with: a message for the new session after the note, and a move for it. */
+export type Handoff = { held?: string; move?: Move }
 
 /** What the band's controls do, from the module that holds its state; each settles when done. */
 export type Do = {
   ui: (patch: Partial<UiState>) => unknown
   send: (move: Move) => unknown
   handoff: (then: Handoff) => unknown
-  sendHeld: () => unknown
   quota: () => unknown
-  /** This session's choice of a feature; null follows `/config`. */
-  auto: (feature: keyof Auto, value: boolean | null) => unknown
   /** The band's settings, for a session with no proxy accounts to list. */
   settings: () => unknown
-  /** Switch now: send the switch of a press, and stop the waiting turn once it applies. */
-  press: (op: Press) => unknown
 }
 
 export type BandInput = {
@@ -113,14 +103,9 @@ export type BandInput = {
   models: ModelInfo[]
   settings: Settings
   working: boolean
-  /** This session's own choice of the automatic features, and whether nobody attends it. */
-  auto: Auto
-  unattended: boolean
   /** The band's own main step, and its clock against the proxy's. */
   live: Live
 }
-
-export type PressInput = Pick<BandInput, 'snap' | 'bandError' | 'sess' | 'live' | 'now'>
 
 export type Facts = {
   /** Through the proxy; else signed in to Claude directly (the desktop app), with no accounts to show or switch. */
@@ -151,13 +136,7 @@ export type Facts = {
     cold: ColdTurn | null
     cost: { cold: number; warm: number } | null
     tokens: number
-    warmed: number
-    keepWarm: number
-    /** Keeping warm runs in this session. */
-    keepWarmOn: boolean
   }
-  /** Holding a message into a cold turn runs in this session. */
-  holdOn: boolean
   pool: { left: number | null; parts: (number | null)[]; stale: boolean; caption: string } | null
   /** `quota` lists the proxy's accounts; a direct login, with none to list, opens the band's settings in its place. */
   controls: { switch?: Act; unroute?: Act; quota?: Act }
@@ -172,8 +151,7 @@ const COLD_NOTICE_FLOOR = 20_000
 
 /**
  * What the next turn finds of the cache: the session's account, the model that serves it, why it
- * starts cold (null when it does not) and what that costs. The band shows it, the send guard and
- * keeping warm decide by it.
+ * starts cold (null when it does not) and what that costs.
  */
 export function nextTurn(i: BandInput): { acct: SessionAccount | null; model: string; isCodex: boolean; cold: ColdTurn | null; cost: { cold: number; warm: number } | null } {
   const { snap, sess, cache, now } = i
@@ -262,8 +240,8 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const canSend = !bandError
   const canSwitch = Boolean(acct && canSend && (acct.view.credentials.length > 1 || switchProviders.length || route))
 
-  // A move ends what is cached: from the reader's size (Hold above; 0 any), the band says what it
-  // costs first, whether holding is on or not, as the reader pressed for it.
+  // A move ends what is cached: from the reader's size (confirmColdAbove; 0 any), the band says
+  // what it costs first.
   const asks = cache.prompt >= settings.confirmAbove && !cold && cs.state !== 'unknown'
   const pick = (move: Move) => {
     if (asks) act.ui({ confirm: 'move', move, switchStep: '' })
@@ -285,8 +263,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     isCodex,
     quota,
     ctx,
-    cache: { ...cs, rate: hitRate(cache), cold, cost, tokens: cache.prompt, warmed: cache.warmed, keepWarm: settings.keepWarm, keepWarmOn: autoState('keepWarm', settings, i.auto, i.unattended).on },
-    holdOn: autoState('holdCold', settings, i.auto, i.unattended).on,
+    cache: { ...cs, rate: hitRate(cache), cold, cost, tokens: cache.prompt },
     pool: all && poolView ? { ...all, caption: nextUp(poolView, poolCurrent, now, acct?.session) } : null,
     controls: {
       switch: canSwitch ? { key: 'switch', label: 'switch', run: () => act.ui({ confirm: ui.confirm === 'switch' ? '' : 'switch', switchStep: '' }) } : undefined,
@@ -309,25 +286,8 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   const ask = (title: string, detail: string, acts: Act[], close = cancel(), brief?: string): Row => ({ key: 'ask', tone: 'ask', title, detail, brief, acts, close })
 
   if (ui.confirm === 'handoff') {
-    const q = W.handoffAsk(Boolean(ui.held))
-    return ask(q.title, q.detail,
-      [{ key: 'yes-handoff', label: 'hand off', main: true, run: () => act.handoff({ held: ui.held || undefined }) }],
-      cancel({ held: '' }))
-  }
-  // A question left from before holding was turned off (an upgrade, /config) is not asked.
-  if (ui.confirm === 'send' && c.cold && f.holdOn) {
-    const cold = c.cold
-    // Enter sends it: the line Claude Code prints for the held message says so.
-    const q = W.held(cold.why, rewriteText(cold.tokens, c.cost), c.cost ? fmtUsd(c.cost.cold) : '')
-    return {
-      ...ask(q.title, q.detail,
-        [
-          { key: 'send-held', label: 'send', main: true, run: act.sendHeld },
-          { key: 'handoff-held', label: 'hand off with it', run: () => act.handoff({ held: ui.held, fromBox: true }) },
-        ],
-        cancel({ coldOk: cold.key, held: '' })),
-      short: q.short,
-    }
+    const q = W.handoffAsk
+    return ask(q.title, q.detail, [{ key: 'yes-handoff', label: 'hand off', main: true, run: () => act.handoff({}) }])
   }
   if (ui.confirm === 'move' && ui.move) {
     const move = ui.move
@@ -363,22 +323,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       ...menu.switchProviders.map((p): Act => ({ key: `prov-${p}`, label: `${providerTitle(p)} ›`, main: true, run: () => act.ui({ switchStep: p }) })),
     ])
   }
-  // Switch now: its question, then the press under way until the turn it stops has ended.
-  const press = ui.press
-  if (press?.stage === 'asking') {
-    const cost = turnCost(f.model, cache.prompt, cache.ttlMs)
-    const q = W.pressAsk(press.label, rewriteText(cache.prompt, cost))
-    return {
-      ...ask(q.title, q.detail, [{ key: 'switch-now', label: 'switch now', main: true, run: () => act.press(press) }],
-        { key: 'keep-waiting', label: 'keep waiting', run: () => act.ui({ press: null }) }),
-      short: q.short,
-    }
-  }
-  if (press) {
-    const unconfirmed = press.stage === 'stopping' && now - press.abortAt >= PRESS_WAIT_MS
-    return { key: 'notice', tone: 'info', title: unconfirmed ? W.stopUnconfirmed(press.label) : W.sending(W.switchTo(press.label)), detail: '', acts: [] }
-  }
-  // A notice with a life of its own goes by itself, so a waiting row and its control come back.
+  // A notice with a life of its own goes by itself.
   const life = ui.noticeLife?.text === ui.notice ? ui.noticeLife : null
   // A command still on its way has nothing to dismiss: its outcome follows.
   const onItsWay = ui.pending.some(p => W.sending(p.text) === ui.notice)
@@ -392,14 +337,12 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   const handoff: Act = { key: 'alert-handoff', label: 'hand off', main: true, run: () => act.ui({ confirm: 'handoff' }) }
   // Without quota data from the proxy, the reason it gave goes first.
   if (bandError) return { key: 'alert', tone: 'warn', title: bandErrorText(bandError), detail: '', acts: [] }
-  const alert = pickAlert(snap, acct, now, ui.dismissedSwitch, ui.pressed, i.sess.model)
+  const alert = pickAlert(snap, acct, now, ui.dismissedSwitch, i.sess.model)
   const live = liveRows(i, acct)
-  // The proxy's alerts go before a cold turn: a retry of the session's account, waiting or running,
-  // first; then the plugin's warnings; then the band's own hang watch. That the session moved, or
-  // stayed, comes after the cold turn.
-  // Each live row offers `switch to k•••` while a press could stop the waiting turn (pressAct).
-  const liveAct = live && pressAct(i, menu, act)
-  if (live?.kind === 'retry') return notice && life?.press && !acct?.session.retry?.try_started_at ? notice : liveRow(live, liveAct)
+  // The proxy's alerts go before a cold turn: a retry of the session's account running first; then
+  // the plugin's warnings; then the band's own hang watch. That the session moved, or stayed, comes
+  // after the cold turn.
+  if (live?.kind === 'retry') return liveRow(live)
   if (alert && alert.action !== 'dismiss') {
     const fallback = alert.fallback
     const acts: Act[] = alert.action === 'route' && fallback && menu.canSend
@@ -407,7 +350,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       : alert.action === 'handoff' && !working ? [handoff] : []
     return { key: 'alert', tone: alert.level, title: alert.text, detail: '', short: alert.short, acts }
   }
-  if (live?.kind === 'watch') return liveRow(live, liveAct)
+  if (live?.kind === 'watch') return liveRow(live)
   const cold = c.cold
   if (cold && !working && cold.tokens >= COLD_NOTICE_FLOOR && !coldConfirmed(cold, ui.coldDismissed)) {
     return {
@@ -444,9 +387,9 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
 
 /**
  * The live rows, from the band's own main step and the plugin's retry of its account: while a retry
- * waits or runs, shown only while the step has had no content since the first failure; else, a
- * step with no content in its first 30 seconds (the hang watch). Times the plugin gives are on its
- * clock, compared on the band's shifted by the skew of the last read.
+ * runs, shown only while the step has had no content since the first failure; else, a step with no
+ * content in its first 30 seconds (the hang watch). Times the plugin gives are on its clock,
+ * compared on the band's shifted by the skew of the last read.
  */
 function liveRows(i: Pick<BandInput, 'live' | 'now'>, acct: SessionAccount | null): (Words & { kind: 'retry' | 'watch' }) | null {
   const step = i.live.step
@@ -461,90 +404,33 @@ function liveRows(i: Pick<BandInput, 'live' | 'now'>, acct: SessionAccount | nul
     const from = label(r.account) ?? 'this account'
     const noQuota = otherAccounts(acct.view, r.account).filter(c => !c.disabled).every(c => c.unavailable)
     if (r.try_started_at) return { kind: 'retry', ...W.running(from, r.cause, i.now - onBand(r.try_started_at), next, noQuota) }
-    const giveUpS = Math.round((Date.parse(r.give_up_at) - Date.parse(r.first_failure_at)) / 1000)
-    const pastGiveUp = Date.parse(r.next_try_at) > Date.parse(r.give_up_at)
-    return { kind: 'retry', ...W.waiting(from, r.cause, onBand(r.next_try_at) - i.now, pastGiveUp, giveUpS, next, noQuota) }
   }
   if (step.contentAt === 0 && i.now - step.startedAt >= HANG_WATCH_MS) return { kind: 'watch', ...W.hangWatch(i.now - step.startedAt, Boolean(next)) }
   return null
 }
 
-/** A live row: a warning, which goes when it stops being true; its only control is `switch to k•••`. */
-const liveRow = (w: Words, act: Act | null): Row => ({ key: 'alert', tone: 'warn', title: w.text, detail: '', short: w.short, acts: act ? [act] : [] })
-
-/** How long a press waits for the proxy's acknowledgement, and then for the turn it stopped to end. */
-export const PRESS_WAIT_MS = 5_000
-
-export function pressFor(i: PressInput, offered?: Press): Press | null {
-  const acct = i.sess.proxied ? sessionAccount(i.snap, i.sess.id) : null
-  const step = i.live.step
-  const s = acct?.session
-  const to = s?.takeover && acct?.view.credentials.find(c => c.id === s.takeover)
-  if (!step || !s || !to || i.bandError || step.generation === undefined || s.generation !== step.generation) return null
-  const live = liveRows(i, acct)
-  if (!live) return null
-  const alert = live.kind === 'watch' ? pickAlert(i.snap, acct, i.now, [], null, i.sess.model) : null
-  if (alert && alert.action !== 'dismiss') return null
-  if (s.elsewhere_at && Date.parse(s.elsewhere_at) + i.live.skew >= step.startedAt - 1000) return null
-  if (offered && (offered.turnId !== step.turnId || offered.index !== step.index || offered.startedAt !== step.startedAt || offered.generation !== step.generation || offered.to !== to.id)) return null
-  return {
-    id: '', turnId: step.turnId, index: step.index, startedAt: step.startedAt, generation: step.generation, to: to.id, label: to.label,
-    stage: 'asking', sentAt: 0, abortAt: 0, switchAt: '', since: false,
-  }
-}
-
-/**
- * The live rows' control, `switch to k•••` (Switch now), k••• being the account quota-pilot says
- * would take over: offered only while the step's request is surely still on the bound account (no
- * pick of its binding answered another account since a second before the step began, and the
- * session not moved since: its generation is the one the step began under), the band can send
- * commands, and no press is under way. A press asks first by today's rule for a switch.
- */
-function pressAct(i: BandInput, menu: Menu, act: Do): Act | null {
-  const op = !i.ui.press && pressFor(i)
-  if (!op) return null
-  return { key: 'switch-now', label: W.switchNow(op.label), run: () => (menu.asks ? act.ui({ press: op }) : act.press(op)) }
-}
+/** A live row: a warning, which goes when it stops being true. */
+const liveRow = (w: Words): Row => ({ key: 'alert', tone: 'warn', title: w.text, detail: '', short: w.short, acts: [] })
 
 /** How long the band's main step goes with no content before it says so. */
 const HANG_WATCH_MS = 30_000
 
-/**
- * The cache card's caption: what is left of it and what keeping it warm did, or what a cold turn
- * rewrites. `wide` spells it out, as the desktop app's card has room to.
- */
-export function cacheCaption(f: Facts, wide: boolean): string {
+/** The cache card's caption: what is left of it, or what a cold turn rewrites. */
+export function cacheCaption(f: Facts): string {
   const c = f.cache
   if (f.isCodex) return 'last request'
   if (c.state === 'unknown') return 'after the first reply'
   if (c.state === 'cold') return `rewrites ${fmtTokens(c.tokens)}${c.cost ? ` ≈${fmtUsd(c.cost.cold)}` : ''}`
-  // While keeping warm runs, its count shows from the start of the idle stretch.
-  if (!c.keepWarmOn) return `expires in ${fmtDuration(c.leftMs)}`
-  return wide ? `expires in ${fmtDuration(c.leftMs)} · kept warm ${c.warmed} of ${c.keepWarm}` : `kept warm ${c.warmed}/${c.keepWarm} · ${fmtDuration(c.leftMs)}`
+  return `expires in ${fmtDuration(c.leftMs)}`
 }
 
-/** A row of the band's settings in the pane: what it is, where it stands, and a control to flip it. */
+/** A row of the band's settings in the pane: what it is, and where it stands. */
 export type SettingRow = { label: string; value: string; act?: Act }
 
-/**
- * The band's settings as the pane lists them: the handoff suggestion, then holding and keeping
- * warm, each with where it stands in this session and why, and a control that flips it here
- * (none in a session nobody attends).
- */
-export function settingsRows(i: Pick<BandInput, 'settings' | 'auto' | 'unattended'>, act: Pick<Do, 'auto'>): SettingRow[] {
-  const { settings } = i
-  const row = (feature: keyof Auto, label: string, tuning: string): SettingRow => {
-    const { on, why } = autoState(feature, settings, i.auto, i.unattended)
-    const where = why === 'unattended' ? 'off: unattended' : `${on ? 'on' : 'off'} ${why === 'session' ? 'in this session' : 'by default'}`
-    return {
-      label,
-      value: `${where} · ${tuning}`,
-      act: why === 'unattended' ? undefined : { key: `auto-${feature}`, label: on ? 'turn off here' : 'turn on here', run: () => act.auto(feature, !on) },
-    }
-  }
+/** The band's settings as the pane lists them: the handoff suggestion, and when a switch asks first. */
+export function settingsRows(settings: Settings): SettingRow[] {
   return [
     { label: 'Handoff suggested', value: settings.handoffAt > 0 ? `from ${settings.handoffAt}% of the context` : 'off' },
-    row('holdCold', 'Cold messages wait', settings.confirmAbove > 0 ? `from ${fmtTokens(settings.confirmAbove)} tokens` : 'at any size'),
-    row('keepWarm', 'Cache kept warm', `up to ${settings.keepWarm} ${settings.keepWarm === 1 ? 'time' : 'times'}`),
+    { label: 'A switch asks first', value: settings.confirmAbove > 0 ? `from ${fmtTokens(settings.confirmAbove)} tokens, while the cache is warm` : 'at any size, while the cache is warm' },
   ]
 }

@@ -217,7 +217,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     : c.state === 'expiring' ? <Text bold color={C.yellow}>Expiring</Text>
     : c.state === 'cold' ? <Text bold color={C.red}>Cold</Text>
     : dim('waiting')
-  tiles.push(tile('cache', 'Cache', cacheWord, cells => bar(cacheFrac, cells, cacheColor), caption(cacheCaption(f, false))))
+  tiles.push(tile('cache', 'Cache', cacheWord, cells => bar(cacheFrac, cells, cacheColor), caption(cacheCaption(f))))
   if (tiled.pool) {
     const pool = f.pool
     if (pool && pool.parts.length) {

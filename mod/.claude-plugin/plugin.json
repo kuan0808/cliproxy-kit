@@ -24,29 +24,11 @@
       "description": "How full the context is, in percent, when the band suggests handing off to a new session that starts from a summary. 0 never suggests it; /handoff works either way.",
       "default": 60
     },
-    "holdColdDefault": {
-      "type": "boolean",
-      "title": "Hold a message before a cold turn",
-      "description": "Whether a new session holds a message that would start a cold turn (the prompt cache expired, or the session moved to another account, provider or model), with what it costs, until you confirm it. /hold-cold on or off changes one session.",
-      "default": false
-    },
     "confirmColdAbove": {
       "type": "number",
-      "title": "Hold above (tokens)",
-      "description": "Conversation size from which a message into a cold turn is held, while holding is on, and from which a switch while the cache is warm says what it costs first. 0: any size.",
+      "title": "Ask before a switch above (tokens)",
+      "description": "Conversation size from which a switch or route picked while the cache is warm says first what it costs. 0: any size.",
       "default": 100000
-    },
-    "keepWarmDefault": {
-      "type": "boolean",
-      "title": "Keep the cache warm while away",
-      "description": "Whether a new session keeps the prompt cache warm while you are away, each time shortly before it would expire, at about a tenth of the input price. /keep-warm on or off changes one session.",
-      "default": false
-    },
-    "keepWarm": {
-      "type": "number",
-      "title": "Keep warm up to (times)",
-      "description": "How many times the cache is kept warm each time you are away, while keeping warm is on: 1 to 10.",
-      "default": 3
     }
   }
 }

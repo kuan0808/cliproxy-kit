@@ -217,7 +217,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     ctx ? `${fmtTokens(ctx.used)} of ${fmtTokens(ctx.window)}` : 'after the first reply'))
   gauges.push(gauge('cache', 'Cache', ring(40, [cacheRing]), `Prompt cache: ${cacheWord}`,
     <Text bold color={cacheText} wrap="truncate-end">{cacheWord}</Text>,
-    cacheCaption(f, true)))
+    cacheCaption(f)))
   // The proxy's accounts, which a direct login has none of.
   const pool = f.pool
   if (f.proxied) gauges.push(gauge('all', 'Accounts',

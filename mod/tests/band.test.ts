@@ -9,16 +9,11 @@ import type { Engine, FoundElement, MockClock, TestBody, TestOptions } from 'cla
 const test = (name: string, a: TestOptions | TestBody, b?: TestBody) =>
   typeof a === 'function' ? kitTest(name, { timeoutMs: 120_000 }, a) : kitTest(name, { timeoutMs: 120_000, ...a }, b!)
 
-import type { BandError, Move, SessionInfo, Snap, SnapCred, SnapSwitch, SnapWindow, UiState } from '../types'
+import type { BandError, Move, SessionInfo, Snap, SnapCred, SnapWindow, UiState } from '../types'
 import { parseSnap, settingsOf, stepAfter, stepClock } from '../hooks/logic'
 import { bandFacts, nextTurn } from '../hooks/view'
 import { W } from '../hooks/wording'
-import MOVES from './moves.js'
-
-/** The expected wording of every move, which the plugin's Codex notice tests read too. */
-const moves = (MOVES as { moves: { name: string; switch: Omit<SnapSwitch, 'from' | 'to' | 'at'>; until_in?: number; why: string; short: string }[] }).moves
-/** The expected wording of the band's live rows and notes, by the wording table's row name. */
-const rows = (MOVES as unknown as { rows: { name: string; row: keyof typeof W; args: unknown[]; text: string; short?: string }[] }).rows
+import { moves, rows } from './wording-cases'
 
 const NOW = Date.parse('2026-10-04T12:00:00Z')
 const iso = (ms: number) => new Date(NOW + ms).toISOString()
@@ -29,7 +24,7 @@ const SNAP: Snap = {
   boot_id: 'b1',
   sequence: 7,
   generated_at: iso(-5_000),
-  config: { cross_provider: 'off', fallback_map: { claude: 'codex:gpt-6-sol' }, min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
+  config: { fallback_map: { claude: 'codex:gpt-6-sol' }, min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
   providers: {
     claude: {
       health: 'healthy',
@@ -54,7 +49,7 @@ const SNAP: Snap = {
   sessions: {
     s1: {
       provider: 'claude', model: 'claude-opus-5-5', auth_id: 'claude-d', auth_label: 'd•••', binding_reason: 'weekly quota resets soonest',
-      switch_imminent: false, totals: { input: 0, output: 0, cache_read: 0, cache_creation: 0 }, generation: 3,
+      switch_imminent: false, totals: { input: 0, output: 0, cache_read: 0, cache_creation: 0 },
       last: { input: 10, output: 5, cache_read: 400_000, cache_creation: 12_000 }, last_seen: iso(-10_000),
     },
   },
@@ -750,8 +745,8 @@ test('quota pane lists every window kind for every account and says what the set
     expect(await pane.find({ text: /^Weekly Opus$/ })).toBeDefined()
     expect(await pane.find({ text: /^no such limit$/ })).toBeDefined()
     expect(await pane.find({ text: /^this session$/ })).toBeDefined()
-    expect(await pane.find({ text: /^use gpt-6-sol \(Codex\)$/ })).toBeDefined()
-    expect(await pane.find({ text: /^off$/ })).toBeDefined()
+    // Another provider's fallback runs from the band's offer alone.
+    expect(await pane.find({ text: /^use gpt-6-sol \(Codex\) · offered on the band$/ })).toBeDefined()
     const unread = await pane.find({ key: 'w-claude-d-7d_fable' })
     expect((unread?.children[2] as { props: { width: number } })?.props.width).toBe(26)
     await pane.unmount()
@@ -1113,8 +1108,7 @@ test('a cold turn is told before it is sent: why, how much it rewrites, and what
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   await reply($)
   expect(await rowText($)).toBe('')
-  // Past the hour the cache keeps, kept warm or not: the next turn writes it all again.
-  forkReply = { value: { isAnswered: false, reason: 'api-error', status: 500, error: 'api_error', usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } } as never
+  // Past the hour the cache keeps: the next turn writes it all again.
   await minutes(clock, 70)
   expect(await rowText($)).toMatch(/^! Next turn starts cold: cache expired 10m ago; it rewrites 412k tokens, ≈\$3\.30 at API prices \(\$0\.08 warm\)\s*hand off\s*ok$/)
   // A narrower terminal gets the same in fewer words, on one line.
@@ -1125,29 +1119,6 @@ test('a cold turn is told before it is sent: why, how much it rewrites, and what
   await ui.press({ key: 'cold-ok' })
   expect(await ui.find({ key: 'alert' })).toBeUndefined() // dismissed for this cold spell
   await ui.unmount()
-})
-
-test('a message that would start cold waits in the prompt; Enter again sends it', { options: { holdColdDefault: true } }, async ($, on) => {
-  const clock = stubSession(on, SNAP)
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  // Warm: it goes.
-  expect(await $.prompt.submit(composer('first'))).toMatchObject({ text: 'first' })
-  forkReply = { value: { isAnswered: false, reason: 'nothing-to-fork' } } as never
-  await minutes(clock, 61)
-  const held = await $.prompt.submit(composer('the login page next'))
-  expect(held).toMatchObject({ drop: expect.stringMatching(/held by quota-band: the next turn starts cold/) })
-  expect(filled).toEqual([]) // Claude Code puts a dropped prompt back in the box itself
-  expect(await rowText($, 'ask')).toMatch(/Message held: next turn starts cold \(cache expired\): rewrites 412k tokens/)
-  // Never held: images, a command, one typed while Claude works.
-  expect(await $.prompt.submit(composer('look', { attachments: [{ kind: 'image' }] }))).toMatchObject({ text: 'look' })
-  expect(await $.prompt.submit(composer('/model sonnet'))).toMatchObject({ text: '/model sonnet' })
-  expect(await $.prompt.submit(composer('also this', { turnId: 't9' }))).toMatchObject({ text: 'also this' })
-  // The second Enter sends it, and its turn settles the question.
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ text: 'the login page next' })
-  await $.turn.start({ text: 'the login page next', turnId: 't9' } as never)
-  expect(await rowText($, 'ask')).toBe('')
 })
 
 test('a switch while the cache is warm says what it costs, and can hand off first', async ($, on) => {
@@ -1163,15 +1134,14 @@ test('a switch while the cache is warm says what it costs, and can hand off firs
   await ui.press({ key: 'yes-move' })
   expect(commands).toMatchObject([{ action: 'switch', auth_id: 'claude-k' }])
   await ui.unmount()
-  // The proxy moves the session: its next turn is cold, which the reader chose, so neither the
-  // notice nor the guard asks again.
+  // The proxy moves the session: its next turn is cold, which the reader chose, so the notice
+  // does not tell it again.
   snapshot = { ...SNAP, sequence: 8, sessions: { s1: { ...SNAP.sessions.s1!, auth_id: 'claude-k', served_auth_id: 'claude-d' } } }
   await clock.advance(10_000)
   expect(await rowText($)).toBe('')
-  expect(await $.prompt.submit(composer('carry on'))).toMatchObject({ text: 'carry on' })
 })
 
-test('a move the reader did not choose is told, and its next message waits', { options: { holdColdDefault: true } }, async ($, on) => {
+test('a move the reader did not choose is told', async ($, on) => {
   const clock = stubSession(on, SNAP)
   stepReplies(on)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
@@ -1180,50 +1150,6 @@ test('a move the reader did not choose is told, and its next message waits', { o
   snapshot = { ...SNAP, sequence: 8, sessions: { s1: { ...SNAP.sessions.s1!, auth_id: 'claude-k', served_auth_id: 'claude-d' } } }
   await clock.advance(10_000)
   expect(await rowText($)).toMatch(/Next turn starts cold: moved to k•••; it rewrites 412k tokens/)
-  expect(await $.prompt.submit(composer('carry on'))).toMatchObject({ drop: expect.any(String) })
-})
-
-test('the cache is kept warm shortly before it expires, as many times as set, until the next prompt', { options: { keepWarmDefault: true } }, async ($, on) => {
-  // A 5-minute cache, so its refreshes come every few minutes.
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  const caption = async () => {
-    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
-    const t = (await ui.findAll({ text: /^(expires in|kept warm)/ })).map(x => x.text)
-    await ui.unmount()
-    return t[0] ?? ''
-  }
-  await minutes(clock, 3)
-  expect(forks).toHaveLength(0)
-  await minutes(clock, 1) // a minute before it would expire
-  expect(forks).toHaveLength(1)
-  expect(forks[0]).toMatch(/automatic prompt-cache refresh/)
-  expect(await caption()).toMatch(/^kept warm 1\/3 · 5m$/)
-  await minutes(clock, 8)
-  expect(forks).toHaveLength(3) // three times, then it lapses
-  await minutes(clock, 10)
-  expect(forks).toHaveLength(3)
-  // A prompt from the reader starts a new stretch, and its reply keeps the cache warm again.
-  await reply($)
-  await minutes(clock, 4)
-  expect(forks).toHaveLength(4)
-  // Never while a turn runs: its own requests keep the cache.
-  await $.turn.start({ text: 'a long task', turnId: 't-long' } as never)
-  await minutes(clock, 10)
-  expect(forks).toHaveLength(4)
-})
-
-test('a refresh that finds the cache gone stops keeping it warm', { options: { keepWarmDefault: true } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  // It wrote nearly all of the cache instead of reading it: paid in full once, not again.
-  forkReply = { value: { isAnswered: true, text: 'ok', usage: { input_tokens: 5, output_tokens: 1, cache_read_input_tokens: 1_000, cache_creation_input_tokens: 411_000 } } } as never
-  await minutes(clock, 15)
-  expect(forks).toHaveLength(1)
 })
 
 test('a session on an API key straight to Anthropic counts a 5-minute cache', async ($, on) => {
@@ -1254,7 +1180,7 @@ for (const [transition, before, after] of [
   ['replacement', 'claude-opus-5-5', 'claude-sonnet-5-5'],
   ['return', 'claude-opus-5-5', ''],
 ] as const) {
-  test(`a cached reply confirms route ${transition} before holding or keeping warm`, { options: { holdColdDefault: true, keepWarmDefault: true } }, async ($, on) => {
+  test(`a cached reply confirms route ${transition}, so its next turn is not told as cold`, async ($, on) => {
     const clock = stubSession(on, routeSnapshotForReply(before, 7), { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
     selectedModel = 'claude-fable-5-2'
     stampReads = true
@@ -1267,14 +1193,11 @@ for (const [transition, before, after] of [
     await $.turn.complete({ turnId: 'r1', answer: 'Done.', durationMs: 1, isAborted: false, reason: 'answer' } as never)
     await clock.settle()
     expect(await rowText($)).not.toContain('Next turn starts cold')
-    expect(await $.prompt.submit(composer('carry on with the warm cache'))).toMatchObject({ text: 'carry on with the warm cache' })
-    await minutes(clock, 4)
-    expect(forks).toHaveLength(1)
   })
 }
 
 for (const confirmation of ['network failure', 'missing session', 'a read that gave up'] as const) {
-  test(`an unconfirmed cached reply records an unknown route after ${confirmation}`, { options: { holdColdDefault: true, keepWarmDefault: true } }, async ($, on) => {
+  test(`an unconfirmed cached reply records an unknown route after ${confirmation}`, async ($, on) => {
     const clock = stubSession(on, routeSnapshotForReply('', 7), { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
     selectedModel = 'claude-fable-5-2'
     stampReads = true
@@ -1301,9 +1224,6 @@ for (const confirmation of ['network failure', 'missing session', 'a read that g
     snapshot = routeSnapshotForReply('claude-opus-5-5', 9)
     await clock.advance(10_000)
     expect(await rowText($)).not.toContain('Next turn starts cold')
-    expect(await $.prompt.submit(composer('carry on after confirmation recovers'))).toMatchObject({ text: 'carry on after confirmation recovers' })
-    await minutes(clock, 4)
-    expect(forks).toHaveLength(1)
   })
 }
 
@@ -1360,7 +1280,7 @@ test('a handoff whose message names a file puts it all in the prompt, for Enter 
   expect(filled.at(-1)).toMatch(/## Goal\nShip it\.\n\n---\n\nfix @src\/auth\.ts$/)
 })
 
-test('handoff writes the note, saves it, clears, and starts the new session from it with the held message', async ($, on) => {
+test('handoff writes the note, saves it, clears, and starts the new session from it with the message given', async ($, on) => {
   const clock = stubSession(on, SNAP)
   stepReplies(on)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
@@ -1423,12 +1343,12 @@ test('a reply of the conversation a resume left is not taken for the new one', a
   await viewed.unmount()
 })
 
-test('a resumed conversation whose cache expired is held on its first message', { options: { holdColdDefault: true } }, async ($, on) => {
+test('a resumed conversation whose cache expired is told cold before its first message', async ($, on) => {
   stubSession(on, SNAP)
   on('classic.SessionStart', () => ({}))
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   await $.classic.SessionStart({ session_id: SESSION.id, source: 'resume', model: 'claude-opus-5-5', context_tokens: 412_000, seconds_since_last_response: 2 * 3600, prompt_cache_likely_expired: true } as never)
-  expect(await $.prompt.submit(composer('continue'))).toMatchObject({ drop: expect.stringMatching(/rewrites 412k tokens/) })
+  expect(await rowText($)).toMatch(/^! Next turn starts cold: cache expired 1h ago; it rewrites 412k tokens/)
 })
 
 test('a handoff leaves a conversation that went on while its note was written', async ($, on) => {
@@ -1443,20 +1363,6 @@ test('a handoff leaves a conversation that went on while its note was written', 
   for (let k = 0; k < 20 && !(await rowText($, 'notice')); k++) await clock.settle()
   expect(currentId).toBe(SESSION.id)
   expect(await rowText($, 'notice')).toMatch(/went on while it was written, so it was not cleared/)
-})
-
-test('send sends the held message, also from a box that reads empty', { options: { holdColdDefault: true } }, async ($, on) => {
-  const clock = stubSession(on, SNAP)
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  forkReply = { value: { isAnswered: false, reason: 'nothing-to-fork' } } as never
-  await minutes(clock, 61)
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ drop: expect.any(String) })
-  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
-  await ui.press({ key: 'send-held' })
-  await ui.unmount()
-  expect(submitted.at(-1)).toBe('the login page next')
 })
 
 test("a handoff note follows the reader's own prompt when there is one, and the built-in one else", async ($, on) => {
@@ -1485,134 +1391,22 @@ test("a handoff note follows the reader's own prompt when there is one, and the 
   expect(forks[1]).toMatch(/^Three bullet points: what is done, what is next, what to avoid\.\n\nYour latest reply, which may be missing from this request, was:\nDone\.\n\nThe new session gets this message from the user right after the note:\nthen the tests$/)
 })
 
-test('by default nothing is held and an idle session makes no model call', async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  await minutes(clock, 20)
-  expect(forks).toHaveLength(0)
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ text: 'the login page next' })
-})
-
-/** A slash command typed at the prompt. */
-const slash = ($: Engine, command: string, args = '') =>
-  $.command.run({ command, args, origin: { kind: 'composer' }, presentation: 'inline' } as never) as Promise<{ text?: string }>
-
-test('/keep-warm and /hold-cold say where each stands, and turn it on or off for this window', async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  expect((await slash($, 'keep-warm')).text).toBe('Keep-warm: off by default (set in /config). /keep-warm on turns it on here.')
-  expect((await slash($, 'keep-warm', 'on')).text).toBe('Keep-warm: on in this session (default off, set in /config).')
-  expect((await slash($, 'hold-cold', 'maybe')).text).toBe('Use /hold-cold on, off or default.')
-  await reply($)
-  await minutes(clock, 4)
-  expect(forks).toHaveLength(1) // kept warm a minute before it would expire
-  expect((await slash($, 'keep-warm', 'off')).text).toBe('Keep-warm: off in this session (default off, set in /config).')
-  await minutes(clock, 10)
-  expect(forks).toHaveLength(1)
-})
-
-test("a window's own choice wins over the /config default, and default follows it again", { options: { holdColdDefault: true } }, async ($, on) => {
-  // A 5-minute cache, so it goes cold in a few minutes of the test's clock.
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  await minutes(clock, 6)
-  expect((await slash($, 'hold-cold')).text).toBe('Hold: on by default (set in /config). /hold-cold off turns it off here.')
-  expect((await slash($, 'hold-cold', 'off')).text).toBe('Hold: off in this session (default on, set in /config).')
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ text: 'the login page next' })
-  await reply($)
-  await minutes(clock, 6)
-  expect((await slash($, 'hold-cold', 'default')).text).toBe('Hold: on by default (set in /config). /hold-cold off turns it off here.')
-  expect(await $.prompt.submit(composer('and the signup page'))).toMatchObject({ drop: expect.stringMatching(/held by quota-band/) })
-})
-
-/**
- * Claude Code wipes a plugin's `$.state` at the end of every `session.end`, a `/clear` included:
- * from `wipe()` on, quota-band's values read as never written (at the version they stand at, so
- * a write still lands) until the band writes each again.
- */
-const hostWipe = (on: On) => {
-  const wiped = new Set<string>()
-  on('state.get', async (_$, e, next) => {
-    const r = await next(e)
-    return e.plugin === 'quota-band' && wiped.has(e.key) && 'value' in r ? { value: { value: undefined, version: r.value?.version ?? 0 } } : r
-  })
-  on('state.set', (_$, e, next) => {
-    if (e.plugin === 'quota-band') wiped.delete(e.key)
-    return next(e)
-  })
-  return () => ['snap', 'bandError', 'now', 'session', 'about', 'cache', 'ui', 'models', 'auto'].forEach(k => wiped.add(k))
-}
-
-test("a window's choice outlasts a /clear, though the host wipes the band's state, and a resume forgets it", async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  const wipe = hostWipe(on)
-  on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
-  on('classic.SessionStart', () => ({}))
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await slash($, 'hold-cold', 'on')
-  await $.session.end({ reason: 'clear', sessionId: SESSION.id } as never)
-  wipe()
-  await $.classic.SessionStart({ session_id: 's2', source: 'clear' })
-  await reply($)
-  await minutes(clock, 6)
-  expect((await slash($, 'hold-cold')).text).toBe('Hold: on in this session (default off, set in /config).')
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ drop: expect.stringMatching(/held by quota-band/) })
-  // Another conversation taken up in this window starts from the default again.
-  await $.session.end({ reason: 'resume', sessionId: 's2' } as never)
-  wipe()
-  expect((await slash($, 'hold-cold')).text).toBe('Hold: off by default (set in /config). /hold-cold on turns it on here.')
-})
-
-test('a session its launcher marks unattended never holds a typed message or keeps warm, whatever the defaults or a command say', { options: { holdColdDefault: true, keepWarmDefault: true } }, async ($, on) => {
+// 0.3.0 took holding a message and keeping the cache warm out: what set them still loads, and does
+// nothing.
+test('settings and a launcher of an older band load, and an idle session neither holds a message nor calls the model', { options: { holdColdDefault: true, keepWarmDefault: true, keepWarm: 3, confirmColdAbove: 0 } }, async ($, on) => {
   const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m', QUOTA_BAND_UNATTENDED: '1' })
   stepReplies(on)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  expect((await slash($, 'hold-cold', 'on')).text).toBe('Hold: off, this session runs unattended (QUOTA_BAND_UNATTENDED). Not changed.')
   await reply($)
   await minutes(clock, 20)
   expect(forks).toHaveLength(0)
-  // What an orchestrator types at an idle worker goes in, cold or not.
-  const doorbell = ": orchestrator instruction waiting: list '/tmp/inbox'/*.msg and act on each"
-  expect(await $.prompt.submit(composer(doorbell))).toMatchObject({ text: doorbell })
+  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ text: 'the login page next' })
+  const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
+  expect(await pane.find({ text: /^at any size, while the cache is warm$/ })).toBeDefined()
+  await pane.unmount()
 })
 
-test('QUOTA_BAND_UNATTENDED=0 is an attended session', { options: { holdColdDefault: true } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m', QUOTA_BAND_UNATTENDED: '0' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  await minutes(clock, 6)
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ drop: expect.stringMatching(/held by quota-band/) })
-})
-
-test('Hold above 0 holds a cold message of any size', { options: { holdColdDefault: true, confirmColdAbove: 0 } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  // A small conversation: 8k tokens, read from the cache.
-  on('turn.step', async function* (_$, e) {
-    return { turnId: e.turnId, index: e.index, answer: 'Done.', toolUses: [], stopReason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 8_000, cache_creation_input_tokens: 0 } } as never
-  })
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  await minutes(clock, 6)
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ drop: expect.stringMatching(/held by quota-band: the next turn starts cold and rewrites 8k tokens/) })
-})
-
-test('a stored keep-warm count of 0, which turned it off before, refreshes once now that it is on', { options: { keepWarmDefault: true, keepWarm: 0 } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  await minutes(clock, 20)
-  expect(forks).toHaveLength(1)
-})
-
-test('with Hold above 0 a switch while the cache is warm asks first, holding on or not', { options: { confirmColdAbove: 0 } }, async ($, on) => {
+test('with confirmColdAbove 0 a switch while the cache is warm asks first', { options: { confirmColdAbove: 0 } }, async ($, on) => {
   stubSession(on, SNAP)
   stepReplies(on)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
@@ -1628,119 +1422,35 @@ test('with Hold above 0 a switch while the cache is warm asks first, holding on 
   }
 })
 
-test('hold turned off while it is deciding lets that message through and leaves no question', { options: { holdColdDefault: true } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
-  await reply($)
-  await minutes(clock, 6)
-  // The desktop app's own prompt: the hold asks which surfaces draw before it decides.
-  duringSurfaces = async () => {
-    duringSurfaces = undefined
-    await slash($, 'hold-cold', 'off')
-  }
-  const typed = { text: 'the login page next', origin: { kind: 'sdk' }, wait: false } as never
-  expect(await $.prompt.submit(typed)).toMatchObject({ text: 'the login page next' })
-  expect(await rowText($, 'ask')).toBe('')
-})
-
-/** One reply 5 seconds after the start, so a 5-minute cache's refresh falls between the band's 10-second reads. */
-const replyOffBeat = async ($: Engine, clock: MockClock) => {
-  await clock.advance(5_000)
-  await reply($)
-}
-
-test('keep-warm turned off while a due refresh is reading starts no model call', { options: { keepWarmDefault: true } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await replyOffBeat($, clock)
-  const due = NOW + 5_000 + 4 * 60_000
-  duringId = async now => {
-    if (now < due || now >= due + 5_000) return
-    duringId = undefined
-    await slash($, 'keep-warm', 'off')
-  }
-  await minutes(clock, 10)
-  expect(forks).toHaveLength(0)
-})
-
-test('keep-warm turned off and on again while a due refresh is reading still refreshes, once', { options: { keepWarmDefault: true, keepWarm: 1 } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await replyOffBeat($, clock)
-  const due = NOW + 5_000 + 4 * 60_000
-  duringId = async now => {
-    if (now < due || now >= due + 5_000) return
-    duringId = undefined
-    await slash($, 'keep-warm', 'off')
-    await slash($, 'keep-warm', 'on')
-  }
-  await minutes(clock, 10)
-  expect(forks).toHaveLength(1)
-})
-
-test("turning holding off settles a held message's question; the message waits in the box for Enter", { options: { holdColdDefault: true } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  await minutes(clock, 6)
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ drop: expect.any(String) })
-  expect(await rowText($, 'ask')).toMatch(/^\? Message held/)
-  await slash($, 'hold-cold', 'off')
-  expect(await rowText($, 'ask')).toBe('')
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ text: 'the login page next' })
-})
-
-test('a held question left in the band draws only while holding is on', () => {
-  const cache = { lastAt: NOW - 2 * H, prompt: 412_000, read: 400_000, creation: 12_000, input: 10, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '', warmed: 0, warmStop: false }
-  const ui: UiState = {
-    switchStep: '', confirm: 'send', move: null, held: 'the login page next', coldOk: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
-    pending: [], notice: '', noticeIsError: false, busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
-    noticeLife: null, press: null, pressed: null,
-  }
-  const input = (holdColdDefault: boolean) => ({
-    snap: SNAP, bandError: null, now: NOW, sess: SESSION, cache, ui, models: [], working: false,
-    settings: settingsOf({ holdColdDefault }), auto: { holdCold: null, keepWarm: null }, unattended: false, live: { step: null, skew: 0 },
-  })
-  const act = { ui: () => undefined, send: () => undefined, handoff: () => undefined, sendHeld: () => undefined, quota: () => undefined, auto: () => undefined, settings: () => undefined, press: () => undefined }
-  expect(bandFacts(input(true), act).top?.title).toBe('Message held')
-  expect(bandFacts(input(false), act).top?.title).not.toBe('Message held')
-})
-
-test('the cache card counts refreshes from the start while keeping warm runs, on both surfaces', { options: { keepWarmDefault: true } }, async ($, on) => {
-  stubSession(on, SNAP)
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  const caption = async (surface: 'terminal' | 'desktop') => {
-    const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(200, false) })
-    const found = await ui.find({ text: /^(expires in|kept warm)/ })
-    await ui.unmount()
-    return found?.text ?? ''
-  }
-  expect(await caption('terminal')).toBe('kept warm 0/3 · 1h')
-  expect(await caption('desktop')).toBe('expires in 1h · kept warm 0 of 3')
-  await slash($, 'keep-warm', 'off')
-  expect(await caption('terminal')).toBe('expires in 1h')
-})
-
 const PANE_MOUNT = { component: 'Pane', requestId: 'quota', props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 72, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } }
 
-test('the pane says where each feature stands and flips it for this window, on both surfaces', async ($, on) => {
+test('the pane says which fallback no account serves, which the plugin could not check, and which the band offers', async ($, on) => {
+  stubSession(on, {
+    ...SNAP,
+    config: {
+      ...SNAP.config,
+      fallback_map: { 'claude-fable': 'claude-opus-5-5', claude: 'codex:gpt-6-sol', 'claude-haiku': 'claude-sonnet-5-5', 'claude-opus': 'gpt-6.1-sol' },
+      fallback_stops: { 'claude-fable': 'unserved', claude: 'unchecked' },
+    },
+  })
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
+  expect(await pane.find({ text: /^use claude-opus-5-5 · no account serves it$/ })).toBeDefined()
+  expect(await pane.find({ text: /^use gpt-6-sol \(Codex\) · not checked$/ })).toBeDefined()
+  expect(await pane.find({ text: /^use claude-sonnet-5-5$/ })).toBeDefined()
+  // A target named without its provider is still another provider's.
+  expect(await pane.find({ text: /^use gpt-6\.1-sol · offered on the band$/ })).toBeDefined()
+  await pane.unmount()
+})
+
+test("the pane lists the band's settings, on both surfaces", async ($, on) => {
   stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   for (const surface of ['terminal', 'desktop'] as const) {
     const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT } as never)
-    expect(await pane.find({ text: /^off by default · from 100k tokens$/ })).toBeDefined()
-    expect(await pane.find({ text: /^off by default · up to 3 times$/ })).toBeDefined()
-    await pane.press({ key: 'auto-holdCold' })
-    expect(await pane.find({ text: /^on in this session · from 100k tokens$/ })).toBeDefined()
+    expect(await pane.find({ text: /^from 60% of the context$/ })).toBeDefined()
+    expect(await pane.find({ text: /^from 100k tokens, while the cache is warm$/ })).toBeDefined()
     await pane.unmount()
-    expect((await slash($, 'hold-cold')).text).toBe('Hold: on in this session (default off, set in /config).')
-    await slash($, 'hold-cold', 'default')
   }
 })
 
@@ -1753,8 +1463,7 @@ test("a session signed in directly gets a settings control, and its pane shows t
     await ui.unmount()
     const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT } as never)
     expect(await pane.find({ text: /signs in to Claude directly/ })).toBeDefined()
-    expect(await pane.find({ text: /^Cold messages wait$/ })).toBeDefined()
-    expect(await pane.find({ key: 'auto-keepWarm' })).toBeDefined()
+    expect(await pane.find({ text: /^A switch asks first$/ })).toBeDefined()
     await pane.unmount()
   }
 })
@@ -1765,7 +1474,7 @@ test("without quota data from the proxy the pane still shows the band's settings
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
   expect(await pane.find({ text: /no quota-pilot band route/ })).toBeDefined()
-  expect(await pane.find({ key: 'auto-holdCold' })).toBeDefined()
+  expect(await pane.find({ text: /^Handoff suggested$/ })).toBeDefined()
   await pane.unmount()
 })
 
@@ -1837,7 +1546,7 @@ test('a move offers switch back while the plugin says the account it left can ta
   await ui.unmount()
 })
 
-test('a session on a resting account is warned of its move, which counts as cold, and the cards say when it is tried again', { options: { holdColdDefault: true } }, async ($, on) => {
+test('a session on a resting account is warned of its move, which counts as cold, and the cards say when it is tried again', async ($, on) => {
   const clock = stubSession(on, SNAP)
   stepReplies(on)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
@@ -1862,27 +1571,27 @@ test('a session on a resting account is warned of its move, which counts as cold
   snapshot = resting(false)
   await clock.advance(10_000)
   expect(await rowText($)).toBe('')
-  expect(await $.prompt.submit(composer('still warm'))).toMatchObject({ text: 'still warm' })
+  let cards = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  expect(await cards.find({ text: /^rewrites / })).toBeUndefined()
+  await cards.unmount()
   snapshot = resting(true)
   await clock.advance(10_000)
   expect(await rowText($)).toMatch(/^! d••• resting after 2 failures · moves to k••• \(7% used\) on the next turn/)
-  const cards = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  // The cache card counts the move's turn as cold.
+  cards = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
   expect(await cards.find({ text: /^resting, back in 4m$/ })).toBeDefined()
+  expect(await cards.find({ text: /^rewrites 412k ≈\$3\.30$/ })).toBeDefined()
   await cards.unmount()
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, false) })
   expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! d••• resting · moves to k••• next turn/)
   await narrow.unmount()
-  // A message into that turn is held as for any move.
-  const held = await $.prompt.submit(composer('the login page next'))
-  expect(held).toMatchObject({ drop: expect.stringMatching(/held by quota-band/) })
-  expect(await rowText($, 'ask')).toMatch(/^\? Message held: next turn starts cold \(moves to k•••, d••• resting\): rewrites 412k tokens/)
   // The pane says why it rests and when it is tried again, as for a limited account.
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
   expect(await pane.find({ text: /^Max 20x · resting after 2 failures, back in 4m$/ })).toBeDefined()
   await pane.unmount()
 })
 
-test('a session whose retry got no answer is warned of its move, which counts as cold and is held', { options: { holdColdDefault: true } }, async ($, on) => {
+test('a session whose retry got no answer is warned of its move, which counts as cold', async ($, on) => {
   const clock = stubSession(on, SNAP)
   stepReplies(on)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
@@ -1898,9 +1607,9 @@ test('a session whose retry got no answer is warned of its move, which counts as
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(60, false) })
   expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! d••• got no answer · moves next turn/)
   await narrow.unmount()
-  const held = await $.prompt.submit(composer('try the login page again'))
-  expect(held).toMatchObject({ drop: expect.stringMatching(/held by quota-band/) })
-  expect(await rowText($, 'ask')).toMatch(/^\? Message held: next turn starts cold \(moves to k•••, d••• got no answer\): rewrites 412k tokens/)
+  const cards = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  expect(await cards.find({ text: /^rewrites 412k ≈\$3\.30$/ })).toBeDefined()
+  await cards.unmount()
 })
 
 // ---- while a turn waits: the live rows ----
@@ -1915,7 +1624,10 @@ const liveText = async ($: Engine, cols = 200, surface: 'terminal' | 'desktop' =
   return row?.text ?? ''
 }
 
-/** The snapshot while the plugin retries d••• after a 529 that ended `ago` ms before the proxy's now. */
+/**
+ * The snapshot while the plugin retries d••• after it lost its connection `ago` ms before the
+ * proxy's now: the retry starts at once.
+ */
 const retrying = (proxyNow: number, ago: number, extra: Record<string, unknown> = {}): Snap => ({
   ...SNAP,
   generated_at: new Date(proxyNow).toISOString(),
@@ -1923,8 +1635,8 @@ const retrying = (proxyNow: number, ago: number, extra: Record<string, unknown> 
     s1: {
       ...SNAP.sessions.s1!, takeover: 'claude-k',
       retry: {
-        account: 'claude-d', cause: { kind: 'overloaded', status: 529, wait_ms: 900 }, first_failure_at: new Date(proxyNow - ago).toISOString(), try: 0,
-        next_try_at: new Date(proxyNow - ago + 60_000).toISOString(), give_up_at: new Date(proxyNow - ago + 75_000).toISOString(), ...extra,
+        account: 'claude-d', cause: { kind: 'connection', wait_ms: 900 }, first_failure_at: new Date(proxyNow - ago).toISOString(), try: 1,
+        try_started_at: new Date(proxyNow - ago).toISOString(), ...extra,
       },
     },
   },
@@ -1971,49 +1683,21 @@ test('after a retry kept the session, a note says so for 15 minutes', async ($, 
   expect(await rowText($)).toBe('')
 })
 
-test('a held message has a short form for a narrow band', { options: { holdColdDefault: true } }, async ($, on) => {
-  const clock = stubSession(on, SNAP)
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  forkReply = { value: { isAnswered: false, reason: 'nothing-to-fork' } } as never
-  await minutes(clock, 61)
-  await $.prompt.submit(composer('the login page next'))
-  const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, false) })
-  expect((await narrow.find({ key: 'ask' }))?.text).toMatch(/^\? Message held: starts cold, ≈\$3\.30\s*send/)
-  await narrow.unmount()
-})
-
-test('while the plugin retries the account the band reads every 2 s, then every 10 s again', async ($, on) => {
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  snapshot = retrying(clock.now(), 1_000)
-  await clock.advance(10_000)
-  bandReads = 0
-  await clock.advance(10_000)
-  expect(bandReads).toBeGreaterThanOrEqual(5)
-  snapshot = { ...SNAP, generated_at: new Date(clock.now()).toISOString() }
-  await clock.advance(10_000)
-  bandReads = 0
-  await clock.advance(20_000)
-  expect(bandReads).toBeLessThanOrEqual(3)
-})
-
 
 // The live rows at the view, with the clocks set as a step would leave them.
 describe('the live rows', () => {
-  const act = { ui: () => undefined, send: () => undefined, handoff: () => undefined, sendHeld: () => undefined, quota: () => undefined, auto: () => undefined, settings: () => undefined, press: () => undefined }
+  const act = { ui: () => undefined, send: () => undefined, handoff: () => undefined, quota: () => undefined, settings: () => undefined }
   const ui: UiState = {
-    switchStep: '', confirm: '', move: null, held: '', coldOk: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
+    switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
     pending: [], notice: '', noticeIsError: false, busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
-    noticeLife: null, press: null, pressed: null,
+    noticeLife: null,
   }
-  const cache = { lastAt: NOW - 60_000, prompt: 160_000, read: 150_000, creation: 10_000, input: 10, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '', warmed: 0, warmStop: false }
+  const cache = { lastAt: NOW - 60_000, prompt: 160_000, read: 150_000, creation: 10_000, input: 10, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }
   /** The row at band time NOW, the band's clock `skew` ahead of the proxy's, its step as given. */
   const row = (snap: Snap, step: { startedAt: number; contentAt: number } | null, skew = 0) =>
     bandFacts({
       snap, bandError: null, now: NOW, sess: SESSION, cache, ui, models: [], working: true, settings: settingsOf({}),
-      auto: { holdCold: null, keepWarm: null }, unattended: false, live: { step: step && { turnId: 't1', index: 0, ...step }, skew },
+      live: { step: step && { turnId: 't1', index: 0, ...step }, skew },
     }, act).top
   const proxy = (skew: number) => NOW - skew
 
@@ -2032,7 +1716,7 @@ describe('the live rows', () => {
     const input = {
       snap, bandError: null, now: NOW, sess: { ...SESSION, model: 'fable[1m]' },
       cache: { ...cache, prompt: 0, lastAt: 0 }, ui, models: [], working: false,
-      settings: settingsOf({}), auto: { holdCold: null, keepWarm: null }, unattended: false,
+      settings: settingsOf({}),
       live: { step: null, skew: 0 },
     }
     const sent: Move[] = []
@@ -2069,7 +1753,7 @@ describe('the live rows', () => {
     const input = (model: string) => ({
       snap, bandError: null, now: NOW, sess: { ...SESSION, model, contextWindow: 700_000 },
       cache: { ...cache, model: 'claude-fable-5-2', route: 'claude-opus-5-5' }, ui, models: [], working: true,
-      settings: settingsOf({}), auto: { holdCold: null, keepWarm: null }, unattended: false,
+      settings: settingsOf({}),
       live: { step: null, skew: 0 },
     })
     for (const model of ['claude-sonnet-5-5', 'sonnet[1m]', 'claude-opus-5-5', 'opus', 'claude-fable-5-1', 'claude-fable-5-2-20261109']) {
@@ -2106,23 +1790,6 @@ describe('the live rows', () => {
     }
   })
 
-  test('waiting: what failed, when it is tried, and who takes over, in full and short', () => {
-    for (const skew of [0, 60_000, -60_000]) {
-      const step = { startedAt: NOW - 20_000, contentAt: 0 }
-      let r = row(retrying(proxy(skew), 12_000), step, skew)
-      expect(r?.title, `skew ${skew}`).toBe('d••• returned HTTP 529 · retrying it in about 48s; k••• is next if needed')
-      expect(r?.short).toBe('d••• returned HTTP 529 · retrying in 48s')
-      expect(row(retrying(proxy(skew), 61_000), step, skew)?.title).toBe('d••• returned HTTP 529 · retrying it now; k••• is next if needed')
-      const none = retrying(proxy(skew), 12_000)
-      r = row({ ...none, sessions: { s1: { ...none.sessions.s1!, takeover: undefined } } }, step, skew)
-      expect(r?.title).toBe('d••• returned HTTP 529 · retrying it in about 48s')
-      const usedUp = { ...none, providers: { claude: { ...none.providers.claude!, credentials: none.providers.claude!.credentials.map(c => (c.id === 'claude-k' ? { ...c, unavailable: true, tier: 3 } : c)) } }, sessions: { s1: { ...none.sessions.s1!, takeover: undefined } } }
-      expect(row(usedUp, step, skew)?.title).toBe('d••• returned HTTP 529 · retrying it in about 48s; no other account has quota')
-      const late = retrying(proxy(skew), 1_000, { cause: { kind: 'server', status: 503, wait_ms: 400 }, next_try_at: new Date(proxy(skew) - 1_000 + 120_000).toISOString() })
-      expect(row(late, step, skew)?.title).toBe('d••• returned HTTP 503 · waiting up to 75s for it; k••• is next if needed')
-    }
-  })
-
   test('running: how long the retry has run', () => {
     for (const skew of [0, 60_000, -60_000]) {
       const snap = retrying(proxy(skew), 45_000, { cause: { kind: 'hang', wait_ms: 135_000 }, try: 1, try_started_at: new Date(proxy(skew) - 40_000).toISOString() })
@@ -2135,9 +1802,9 @@ describe('the live rows', () => {
   test('only while the main step has had no content since the failure, whatever the clocks', () => {
     for (const skew of [0, 60_000, -60_000]) {
       const snap = retrying(proxy(skew), 10_000) // the failure 10 s ago, on the band's clock
-      expect(row(snap, { startedAt: NOW - 60_000, contentAt: NOW - 9_500 }, skew)?.title, `skew ${skew}: content after`).not.toMatch(/HTTP 529/)
-      expect(row(snap, { startedAt: NOW - 60_000, contentAt: NOW - 30_000 }, skew)?.title, `skew ${skew}: content before`).toMatch(/^d••• returned HTTP 529/)
-      expect(row(snap, null, skew)?.title ?? '', `skew ${skew}: no step`).not.toMatch(/HTTP 529/)
+      expect(row(snap, { startedAt: NOW - 60_000, contentAt: NOW - 9_500 }, skew)?.title, `skew ${skew}: content after`).not.toMatch(/lost its connection/)
+      expect(row(snap, { startedAt: NOW - 60_000, contentAt: NOW - 30_000 }, skew)?.title, `skew ${skew}: content before`).toMatch(/^d••• lost its connection/)
+      expect(row(snap, null, skew)?.title ?? '', `skew ${skew}: no step`).not.toMatch(/lost its connection/)
     }
   })
 
@@ -2147,12 +1814,12 @@ describe('the live rows', () => {
       // Claude Code's retry marker 5 s after the failure, then content 60 s after the marker.
       const snap = retrying(proxy(skew), 70_000)
       const marker = stepAfter(start, { kind: 'engine' }, NOW - 65_000)
-      expect(row(snap, marker, skew)?.title, `skew ${skew}: the marker alone`).toMatch(/^d••• returned HTTP 529/)
-      expect(row(snap, stepAfter(marker, { kind: 'text' }, NOW - 5_000), skew)?.title ?? '', `skew ${skew}: content`).not.toMatch(/HTTP 529/)
+      expect(row(snap, marker, skew)?.title, `skew ${skew}: the marker alone`).toMatch(/^d••• lost its connection/)
+      expect(row(snap, stepAfter(marker, { kind: 'text' }, NOW - 5_000), skew)?.title ?? '', `skew ${skew}: content`).not.toMatch(/lost its connection/)
       // A side request's retry while the main step streams: content came after the failure.
       let streaming = start
       for (const at of [NOW - 60_000, NOW - 30_000, NOW - 2_000]) streaming = stepAfter(streaming, { kind: 'text' }, at)!
-      expect(row(retrying(proxy(skew), 10_000), streaming, skew)?.title ?? '', `skew ${skew}: streaming`).not.toMatch(/HTTP 529/)
+      expect(row(retrying(proxy(skew), 10_000), streaming, skew)?.title ?? '', `skew ${skew}: streaming`).not.toMatch(/lost its connection/)
     }
     // The hang watch: a retry marker at 20 s, and the row at 30 s.
     const plain = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, takeover: 'claude-k' } } }
@@ -2171,26 +1838,24 @@ describe('the live rows', () => {
     expect(row(plain, { startedAt: NOW - 29_000, contentAt: 0 })?.title ?? '').not.toMatch(/no answer/)
     expect(row(plain, { startedAt: NOW - 46_000, contentAt: NOW - 40_000 })?.title ?? '').not.toMatch(/no answer/)
     // A retry of this session's account replaces it.
-    expect(row(retrying(NOW, 10_000), { startedAt: NOW - 46_000, contentAt: 0 })?.title).toMatch(/^d••• returned HTTP 529/)
+    expect(row(retrying(NOW, 10_000), { startedAt: NOW - 46_000, contentAt: 0 })?.title).toMatch(/^d••• lost its connection/)
   })
 })
 
-// Every live row, note and question in the wording table reads as the shared fixture says, and
-// fits one line at 80 columns, in full or short, as the terminal counts it: padding, the mark, its
-// words and its controls (`switch to k•••` on the live rows, `ok` on a note).
-test('the wording table reads as the shared fixture, and each row fits 80 columns', () => {
-  const controls: Record<string, string[]> = {
-    kept: ['ok'], moved: ['ok'], pressRefused: ['ok'], pressUnanswered: ['ok'], movesNext: [], stopUnconfirmed: [], pressAsk: ['switch now', 'keep waiting'],
-  }
+// Every live row and note in the wording table reads as its cases say, and fits one line at 80
+// columns, in full or short, as the terminal counts it: padding, the mark, its words and its
+// controls (`ok` on a note).
+test('the wording table reads as its cases say, and each row fits 80 columns', () => {
+  const controls: Record<string, string[]> = { kept: ['ok'], moved: ['ok'] }
   expect(rows.length).toBeGreaterThan(0)
   for (const r of rows) {
-    // A row's words, a question's title and detail, or a notice's text alone.
+    // A row's words, or a notice's text alone.
     const entry = W[r.row] as unknown
     const out = (typeof entry === 'function' ? entry(...r.args.map(a => (a === null ? undefined : a))) : entry) as string | { text?: string; title?: string; detail?: string; short?: string }
     const words = typeof out === 'string' ? { text: out, short: undefined } : out.title ? { text: `${out.title} ${out.detail}`, short: out.short } : { text: out.text!, short: out.short }
     expect(words.text, r.name).toBe(r.text)
     expect(words.short, r.name).toBe(r.short)
-    const acts = controls[r.row] ?? ['switch to k•••']
+    const acts = controls[r.row] ?? []
     const fits = (t: string) => 4 + 2 + t.length + 2 + acts.reduce((n, a) => n + a.length + 2, 0) <= 80
     expect(fits(words.text) || fits(words.short ?? ''), `${r.name} at 80 columns`).toBe(true)
   }
@@ -2225,17 +1890,17 @@ test('the live rows draw while a step waits, on the terminal and in the desktop 
     for (const surface of ['terminal', 'desktop'] as const) for (const cols of [160, 80]) out.push((await liveText($, cols, surface)).trim())
     return out
   }
-  // Content, then the failure 5 s later: the waiting row.
+  // Content, then a lost connection 5 s later: its retry runs at once.
   let step = await holdStep($, 't1', TEXT, steps)
   snapshot = { ...retrying(clock.now() + 10_000, 5_000), sequence: 8 }
   await clock.advance(10_000)
-  // In full at 160 columns, with its control (ticket 06); at 80 the short form, the control kept.
-  const live = (full: string, short: string) => [`! ${full}switch to k•••`, `! ${short}switch to k•••`, `${full}Switch to k•••`, `${short}Switch to k•••`]
-  expect(await drawn()).toEqual(live('d••• returned HTTP 529 · retrying it in about 55s; k••• is next if needed', 'd••• returned HTTP 529 · retrying in 55s'))
-  // The try runs: the running row, counting.
-  snapshot = { ...retrying(clock.now() + 2_000, 7_000, { cause: { kind: 'hang', wait_ms: 135_000 }, try: 1, try_started_at: new Date(clock.now() - 4_000).toISOString() }), sequence: 9 }
-  await clock.advance(2_000)
-  expect(await drawn()).toEqual(live('d••• hung for 2m 15s · retrying it, 6s so far; k••• is next if needed', 'd••• hung · retrying it, 6s so far'))
+  // In full at 160 columns; at 80 the terminal's short form where the full one does not fit.
+  const live = (full: string, short = full) => [`! ${full}`, `! ${short}`, full, full]
+  expect(await drawn()).toEqual(live('d••• lost its connection · retrying it, 5s so far; k••• is next if needed', 'd••• lost its connection · retrying it, 5s so far'))
+  // A hang's retry, read 10 s later.
+  snapshot = { ...retrying(clock.now() + 10_000, 6_000, { cause: { kind: 'hang', wait_ms: 135_000 } }), sequence: 9 }
+  await clock.advance(10_000)
+  expect(await drawn()).toEqual(live('d••• hung for 2m 15s · retrying it, 6s so far; k••• is next if needed'))
   // Content from the retry clears it.
   expect((await step.next()).done).toBe(true)
   expect(await drawn()).toEqual(['', '', '', ''])
@@ -2247,467 +1912,12 @@ test('the live rows draw while a step waits, on the terminal and in the desktop 
   expect(await drawn()).toEqual(['', '', '', ''])
   // It counts at each redraw, every 2 s.
   await clock.advance(3_000)
-  expect(await drawn()).toEqual(live('no answer for 32s · if it fails, a retry or another account takes over', 'no answer for 32s'))
+  expect(await drawn()).toEqual(live('no answer for 32s · if it fails, a retry or another account takes over'))
   await step.next()
   expect(await drawn()).toEqual(['', '', '', ''])
 })
 
-// ---- Switch now: `switch to k•••` on a waiting row stops the turn once the switch applies. ----
-
-/** Each main step: its first chunk, where a test may hold it, the chunks after, then its end with `usage`. */
-const heldSteps = (on: On) => {
-  const steps = { first: NO_CONTENT as unknown, then: [] as unknown[], usage: WARM_STEP as Record<string, number> }
-  on('turn.step', async function* (_$, e) {
-    yield steps.first as never
-    for (const c of steps.then) yield c as never
-    return { turnId: e.turnId, index: e.index, answer: 'Done.', toolUses: [], stopReason: 'end_turn', usage: steps.usage } as never
-  })
-  return steps
-}
-
-/**
- * Main turn `turnId` waits: its step has had no content, and quota-pilot retries d••• after a 529
- * that ended 5 s into it, with k••• to take over. Each read is stamped with the test clock's time.
- */
-const waitingOn = async ($: Engine, clock: MockClock, steps: { first: unknown }, turnId: string, s1: Record<string, unknown> = {}) => {
-  const step = await holdStep($, turnId, NO_CONTENT, steps)
-  const t0 = clock.now()
-  stampReads = true
-  const r = retrying(t0 + 10_000, 5_000)
-  snapshot = { ...r, sequence: snapshot.sequence + 1, sessions: { s1: { ...r.sessions.s1!, ...s1 } } }
-  await clock.advance(10_000)
-  return { step, t0 }
-}
-
-/**
- * The proxy's answer to a command with its next read: applied (the session on k•••, its record the
- * user's switch, with the wait) or refused.
- */
-const acknowledge = (clock: MockClock, status: 'applied' | 'rejected', reason?: string, cmd = commands[commands.length - 1]!) => {
-  const at = new Date(clock.now()).toISOString()
-  const s1 = snapshot.sessions.s1!
-  snapshot = {
-    ...snapshot, sequence: snapshot.sequence + 1, acks: [...snapshot.acks, { command_id: cmd.command_id!, session: 's1', status, reason, at }],
-    sessions: status === 'rejected' ? snapshot.sessions : {
-      s1: {
-        ...s1, auth_id: 'claude-k', auth_label: 'k•••', generation: 4, retry: undefined, takeover: 'claude-d',
-        last_switch: { from: 'claude-d', to: 'claude-k', at, reason: 'switched by user', kind: 'user', cause: { waited_ms: Number(cmd.waited_ms) } },
-      },
-    },
-  }
-}
-
-/** The turn's aborts the band asked for; a hook above may hold one back (`hold`) or answer it alone. */
-const recordAborts = (on: On, hold?: () => Promise<unknown> | undefined) => {
-  const aborts: string[] = []
-  on('turn.abort', async (_$, e) => {
-    aborts.push(e.turnId)
-    await hold?.()
-    return { value: undefined } as never
-  })
-  return aborts
-}
-
-/** Presses the waiting row's `switch to k•••` on the drawn band. */
-const pressSwitchNow = async ($: Engine, surface: 'terminal' | 'desktop' = 'terminal') => {
-  const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, true) })
-  await ui.press({ key: 'switch-now' })
-  await ui.unmount()
-}
-
-const aborted = (turnId: string) => ({ turnId, answer: '', durationMs: 1, isAborted: true, reason: 'aborted' }) as never
-
-test('switch to k••• on a waiting row sends the switch, stops the turn once it applies, and says how to go on', async ($, on) => {
-  const steps = heldSteps(on)
-  const aborts = recordAborts(on)
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  const { step, t0 } = await waitingOn($, clock, steps, 't1')
-  expect(await liveText($)).toBe('! d••• returned HTTP 529 · retrying it in about 55s; k••• is next if neededswitch to k•••')
-  // The cache is unknown before any reply: the press goes at once.
-  await pressSwitchNow($)
-  expect(commands).toEqual([expect.objectContaining({
-    action: 'switch', session: 's1', auth_id: 'claude-k', waited_ms: 10_000, generation: 3, step_started_at: new Date(t0).toISOString(),
-  })])
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe('· Switch to k•••… ')
-  expect(aborts).toEqual([]) // nothing stopped before the proxy applied it
-  acknowledge(clock, 'applied')
-  await clock.advance(2_000)
-  expect(aborts).toEqual(['t1'])
-  // The abort cancels the step; the turn's end says it stopped.
-  await step.return(undefined as never)
-  await $.turn.complete(aborted('t1'))
-  await clock.advance(2_000)
-  expect(aborts).toEqual(['t1'])
-  expect(await rowText($)).toBe('↪ Switched d••• → k••• · by you after waiting 10s; send a message to go onok')
-  expect(submitted).toEqual([]) // the band sends nothing for the reader
-  expect(filled).toEqual([])
-  // The reader's next message starts the next turn: the note no longer says how to go on.
-  await $.turn.start({ text: 'carry on', turnId: 't2' } as never)
-  expect(await rowText($)).toBe('↪ Switched d••• → k••• · by you after waiting 10sok')
-})
-
-/** A reply's usage with a prompt of `k` thousand tokens, nearly all read from the cache. */
-const promptOf = (k: number) => ({ input_tokens: 10, output_tokens: 5, cache_read_input_tokens: (k - 10) * 1000, cache_creation_input_tokens: 10_000 })
-
-test('a press asks first, by the switch rule, while a large cache is warm; else it goes at once', async ($, on) => {
-  const steps = heldSteps(on)
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  steps.usage = promptOf(160)
-  await reply($)
-  let { step } = await waitingOn($, clock, steps, 'w1')
-  await pressSwitchNow($)
-  expect(commands).toEqual([])
-  const asked = await liveText($, 200, 'terminal', 'ask')
-  expect(asked).toMatch(/^\? Switch to k••• now\? This turn stops; your next message starts cold there: it rewrites 160k tokens, ≈\$\d+\.\d\d at API prices \(\$\d+\.\d\d warm\)switch nowkeep waiting$/)
-  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-  await ui.press({ key: 'switch-now' })
-  await ui.unmount()
-  expect(commands).toEqual([expect.objectContaining({ action: 'switch', auth_id: 'claude-k' })])
-  await step.return(undefined as never)
-  await $.turn.complete({ turnId: 'w1', answer: 'Done.', durationMs: 1, isAborted: false, reason: 'answer' } as never)
-  // 40k tokens: at once.
-  commands = []
-  steps.usage = promptOf(40)
-  await reply($)
-  ;({ step } = await waitingOn($, clock, steps, 'w2'))
-  await pressSwitchNow($)
-  expect(commands).toEqual([expect.objectContaining({ action: 'switch', auth_id: 'claude-k' })])
-  await step.return(undefined as never)
-  await $.turn.complete({ turnId: 'w2', answer: 'Done.', durationMs: 1, isAborted: false, reason: 'answer' } as never)
-  // 160k gone cold: at once.
-  commands = []
-  steps.usage = promptOf(160)
-  await reply($)
-  await clock.advance(61 * 60_000)
-  ;({ step } = await waitingOn($, clock, steps, 'w3'))
-  await pressSwitchNow($)
-  expect(commands).toEqual([expect.objectContaining({ action: 'switch', auth_id: 'claude-k' })])
-  await step.return(undefined as never)
-})
-
-test('the question closes, with nothing sent, when the step answers first; keep waiting closes it too', async ($, on) => {
-  const steps = heldSteps(on)
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  steps.usage = promptOf(160)
-  await reply($)
-  steps.then = [TEXT]
-  const { step } = await waitingOn($, clock, steps, 'w1')
-  await pressSwitchNow($)
-  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-  await ui.press({ key: 'keep-waiting' })
-  expect(await ui.find({ key: 'ask' })).toBeUndefined()
-  await ui.unmount()
-  await pressSwitchNow($)
-  expect(await liveText($, 200, 'terminal', 'ask')).toMatch(/^\? Switch to k••• now\?/)
-  expect((await step.next()).value).toEqual(TEXT) // content comes
-  expect(await liveText($, 200, 'terminal', 'ask')).toBe('')
-  expect(commands).toEqual([])
-})
-
-test('a press goes void when the step answers, or the turn ends, before the switch applies: nothing stops, and the switch is told', async ($, on) => {
-  const steps = heldSteps(on)
-  const aborts = recordAborts(on)
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  steps.then = [TEXT]
-  let { step } = await waitingOn($, clock, steps, 'w1')
-  await pressSwitchNow($)
-  expect((await step.next()).value).toEqual(TEXT) // the retry answers before the acknowledgement
-  acknowledge(clock, 'applied')
-  await clock.advance(2_000)
-  expect(aborts).toEqual([])
-  await step.next()
-  await $.turn.complete({ turnId: 'w1', answer: 'Done.', durationMs: 1, isAborted: false, reason: 'answer' } as never)
-  expect(await rowText($)).toBe('↪ Switched d••• → k••• · by you after waiting 10sok')
-  // The turn ends and the next starts before the acknowledgement: the next is never stopped.
-  steps.then = []
-  snapshot = { ...SNAP, sequence: snapshot.sequence + 1 }
-  await clock.advance(10_000)
-  ;({ step } = await waitingOn($, clock, steps, 'w2'))
-  await pressSwitchNow($)
-  await step.return(undefined as never)
-  await $.turn.complete({ turnId: 'w2', answer: '', durationMs: 1, isAborted: false, reason: 'error' } as never)
-  ;({ step } = await waitingOn($, clock, steps, 'w3'))
-  acknowledge(clock, 'applied')
-  await clock.advance(2_000)
-  expect(aborts).toEqual([])
-  await step.return(undefined as never)
-})
-
-test('a refused press says why for 10 s, then the waiting row and its control come back', async ($, on) => {
-  const steps = heldSteps(on)
-  const aborts = recordAborts(on)
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  const { step } = await waitingOn($, clock, steps, 'w1')
-  await pressSwitchNow($)
-  acknowledge(clock, 'rejected', 'the session moved meanwhile')
-  await clock.advance(2_000)
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe('· Could not switch to k•••: the session moved meanwhileok')
-  expect(await liveText($, 60, 'terminal', 'notice')).toBe('· Could not switch to k•••ok')
-  await clock.advance(10_000)
-  expect(await liveText($)).toBe('! d••• returned HTTP 529 · retrying it in about 43s; k••• is next if neededswitch to k•••')
-  expect(aborts).toEqual([])
-  await step.return(undefined as never)
-})
-
-test('a refused press keeps its full 10 s after a /band answer delayed by 2 s', async ($, on) => {
-  const steps = heldSteps(on)
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  const { step } = await waitingOn($, clock, steps, 'slow-refusal')
-  await pressSwitchNow($)
-  acknowledge(clock, 'rejected', 'the session moved meanwhile')
-  let release: (reply: OpEventResult<'http.fetch'>) => void = () => undefined
-  failure = new Promise<OpEventResult<'http.fetch'>>(resolve => { release = resolve })
-  await clock.advance(2_000)
-  await clock.advance(2_000)
-  failure = undefined
-  release({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(snapshot) } })
-  await clock.settle()
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe('· Could not switch to k•••: the session moved meanwhileok')
-  await clock.advance(9_999)
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe('· Could not switch to k•••: the session moved meanwhileok')
-  await clock.advance(1)
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe('')
-  expect(await liveText($)).toMatch(/^! d••• returned HTTP 529 · retrying it/)
-  await step.return(undefined as never)
-})
-
-test('no answer within 5 s: the turn keeps waiting; a second press is a new one, and the first switch arriving late is only told', async ($, on) => {
-  const steps = heldSteps(on)
-  const aborts = recordAborts(on)
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  const { step } = await waitingOn($, clock, steps, 'w1')
-  await pressSwitchNow($)
-  await clock.advance(5_000)
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe('· No answer from the proxy within 5s; the turn keeps waitingok')
-  await clock.advance(10_000)
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe('')
-  await pressSwitchNow($) // through the drawn band, its control back
-  expect(commands).toHaveLength(2)
-  expect(commands[1]!.command_id).not.toBe(commands[0]!.command_id)
-  // The first switch lands late, and the second is refused for it.
-  acknowledge(clock, 'applied', undefined, commands[0])
-  acknowledge(clock, 'rejected', 'the session moved meanwhile', commands[1])
-  await clock.advance(2_000)
-  expect(aborts).toEqual([])
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe('· Could not switch to k•••: the session moved meanwhileok')
-  await step.return(undefined as never)
-  await $.turn.complete({ turnId: 'w1', answer: '', durationMs: 1, isAborted: false, reason: 'error' } as never)
-  await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · by you after waiting 10sok$/)
-})
-
-test('a stop not confirmed within 5 s says so until the turn ends: held back by a hook, its end late, or answered by a hook alone', async ($, on) => {
-  let release: () => void = () => undefined
-  let holding = false
-  const steps = heldSteps(on)
-  const aborts = recordAborts(on, () => (holding ? new Promise<void>(r => { release = r }) : undefined))
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  const stopped = async (turnId: string, why: 'aborted' | 'answer', s: { return: (v: never) => unknown }) => {
-    await s.return(undefined as never)
-    await $.turn.complete({ turnId, answer: '', durationMs: 1, isAborted: why === 'aborted', reason: why } as never)
-  }
-  const fresh = async () => {
-    snapshot = { ...SNAP, sequence: snapshot.sequence + 1 }
-    commands = []
-    await clock.advance(10_000)
-  }
-  // The turn's end comes 6 s after the abort.
-  let { step } = await waitingOn($, clock, steps, 'w1')
-  await pressSwitchNow($)
-  acknowledge(clock, 'applied')
-  await clock.advance(2_000)
-  await clock.advance(6_000)
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe("· Switched to k•••; the turn's stop is not confirmed yet ")
-  await stopped('w1', 'aborted', step)
-  expect(await rowText($)).toMatch(/send a message to go onok$/)
-  expect(aborts).toEqual(['w1'])
-  // A hook holds the abort back 6 s, then lets it through.
-  await fresh()
-  holding = true
-  ;({ step } = await waitingOn($, clock, steps, 'w2'))
-  await pressSwitchNow($)
-  acknowledge(clock, 'applied')
-  await clock.advance(2_000)
-  await clock.advance(6_000)
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe("· Switched to k•••; the turn's stop is not confirmed yet ")
-  release()
-  holding = false
-  await stopped('w2', 'aborted', step)
-  expect(await rowText($)).toMatch(/send a message to go onok$/)
-  expect(aborts).toEqual(['w1', 'w2'])
-  // A hook answers the abort itself, and the turn later ends by itself.
-  await fresh()
-  ;({ step } = await waitingOn($, clock, steps, 'w3'))
-  await pressSwitchNow($)
-  acknowledge(clock, 'applied')
-  await clock.advance(8_000)
-  expect(await liveText($, 200, 'terminal', 'notice')).toBe("· Switched to k•••; the turn's stop is not confirmed yet ")
-  await stopped('w3', 'answer', step)
-  expect(await rowText($)).toMatch(/by you after waiting 10sok$/)
-  expect(aborts).toEqual(['w1', 'w2', 'w3'])
-})
-
-test('a message queued during the wait starts the next turn before the stopped one ends: no tail', async ($, on) => {
-  const steps = heldSteps(on)
-  recordAborts(on)
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  const { step } = await waitingOn($, clock, steps, 'w1')
-  await pressSwitchNow($)
-  acknowledge(clock, 'applied')
-  await clock.advance(2_000)
-  await $.turn.start({ text: 'queued', turnId: 'w2' } as never)
-  await step.return(undefined as never)
-  await $.turn.complete(aborted('w1'))
-  expect(await rowText($)).toBe('↪ Switched d••• → k••• · by you after waiting 10sok')
-})
-
-test("a subagent's turn inside the reader's is not the reader's: keep-warm is scheduled once, at the main turn's end", { options: { keepWarmDefault: true } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await $.turn.start({ text: 'go on', turnId: 'm1' } as never)
-  // A subagent runs a turn of its own inside it, then the main loop replies.
-  await $.turn.start({ text: 'look around', turnId: 'a1', agentId: 'agent-1' } as never)
-  for await (const chunk of $.turn.step({ turnId: 'a1', index: 0, model: 'claude-opus-5-5', agentId: 'agent-1' } as never)) void chunk
-  await $.turn.complete({ turnId: 'a1', agentId: 'agent-1', answer: 'Found it.', durationMs: 1, isAborted: false, reason: 'answer' } as never)
-  for await (const chunk of $.turn.step({ turnId: 'm1', index: 0, model: 'claude-opus-5-5' } as never)) void chunk
-  await $.turn.complete({ turnId: 'm1', answer: 'Done.', durationMs: 1, isAborted: false, reason: 'answer' } as never)
-  await minutes(clock, 3)
-  expect(forks).toHaveLength(0)
-  await minutes(clock, 1) // a minute before the cache would expire
-  expect(forks).toHaveLength(1)
-})
-
-// What the band says of a press comes from its own state and the snapshot, so a reload says the same.
-describe('switch now at the view', () => {
-  const act = { ui: () => undefined, send: () => undefined, handoff: () => undefined, sendHeld: () => undefined, quota: () => undefined, auto: () => undefined, settings: () => undefined, press: () => undefined }
-  const ui: UiState = {
-    switchStep: '', confirm: '', move: null, held: '', coldOk: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
-    pending: [], notice: '', noticeIsError: false, busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
-    noticeLife: null, press: null, pressed: null,
-  }
-  const cache = { lastAt: 0, prompt: 0, read: 0, creation: 0, input: 0, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '', warmed: 0, warmStop: false }
-  const STEP = { turnId: 't1', index: 0, startedAt: NOW - 60_000, contentAt: 0, generation: 3 }
-  const top = (snap: Snap, extra: { step?: Record<string, unknown> | null; ui?: Partial<UiState>; bandError?: BandError | null } = {}) =>
-    bandFacts({
-      snap, bandError: extra.bandError ?? null, now: NOW, sess: SESSION, cache, ui: { ...ui, ...extra.ui }, models: [], working: true, settings: settingsOf({}),
-      auto: { holdCold: null, keepWarm: null }, unattended: false,
-      live: { step: extra.step === null ? null : { ...STEP, ...extra.step } as never, skew: 0 },
-    }, act).top
-  const control = (snap: Snap, extra = {}) => top(snap, extra)?.acts.map(a => a.label) ?? []
-  const s1 = (snap: Snap, patch: Record<string, unknown>): Snap => ({ ...snap, sessions: { s1: { ...snap.sessions.s1!, ...patch } } })
-
-  test('the waiting, running and hang rows offer switch to the account that would take over, and nothing else does', () => {
-    const waiting = retrying(NOW, 10_000)
-    const running = retrying(NOW, 45_000, { cause: { kind: 'hang', wait_ms: 135_000 }, try: 1, try_started_at: new Date(NOW - 40_000).toISOString() })
-    const watch = s1(SNAP, { takeover: 'claude-k' })
-    for (const snap of [waiting, running, watch]) {
-      expect(control(snap)).toEqual(['switch to k•••'])
-      expect(control(s1(snap, { takeover: undefined }))).toEqual([])
-      // Always the account the takeover names.
-      const claude = snap.providers.claude!
-      const third: Snap = { ...snap, providers: { ...snap.providers, claude: { ...claude, credentials: [...claude.credentials, { ...claude.credentials[1]!, id: 'claude-m', label: 'm•••' }] } } }
-      expect(control(s1(third, { takeover: 'claude-m' }))).toEqual(['switch to m•••'])
-      expect(top(snap, { bandError: { kind: 'network', message: 'refused' } })?.acts.some(a => a.key === 'switch-now')).toBe(false)
-    }
-  })
-
-  for (const delay of [0, 500]) {
-    for (const later of [true, false]) {
-      test(`content before failure discovery ${later ? 'refuses' : 'permits'} Switch now when ${later ? 'a chunk followed' : 'no chunk followed'} the failure, with a ${delay}ms clock response`, async ($, on) => {
-        const t0 = NOW - 900
-        const clock = mock.clock(on, { now: t0 })
-        const contentClock = stepClock(() => clock.now())
-        const sampled = await contentClock.count(async () => {
-          await clock.advance(delay)
-          return t0
-        })
-        let step = stepAfter({ ...STEP, startedAt: t0 }, TEXT, sampled)!
-        await clock.advance(600 - delay)
-        if (later) {
-          step = stepAfter(step, { kind: 'text' }, contentClock.now())!
-          expect(step.contentAt).toBe(t0 + 600)
-        }
-        await clock.advance(200)
-        const snap = retrying(clock.now(), 400)
-        if (later) expect(top(snap, { step })).toBeNull()
-        else expect(top(snap, { step })?.title).toMatch(/^d••• returned HTTP 529/)
-        await clock.advance(100)
-        expect(control(snap, { step })).toEqual(later ? [] : ['switch to k•••'])
-      })
-    }
-  }
-
-  test("only while the step's request is surely on the bound account", () => {
-    const snap = retrying(NOW, 10_000)
-    // A pick of the binding answered elsewhere since a second before the step began: hidden.
-    expect(control(s1(snap, { elsewhere_at: new Date(STEP.startedAt - 500).toISOString() }))).toEqual([])
-    expect(control(s1(snap, { elsewhere_at: new Date(STEP.startedAt + 20_000).toISOString() }))).toEqual([])
-    expect(control(s1(snap, { elsewhere_at: new Date(STEP.startedAt - 2_000).toISOString() }))).toEqual(['switch to k•••'])
-    // The session moved since the step began (a switch of the reader's, any move): hidden.
-    expect(control(s1(snap, { generation: 4 }))).toEqual([])
-    expect(control(snap, { step: { generation: undefined } })).toEqual([])
-    // A press under way: hidden.
-    const press = { id: 'c1', turnId: 't1', index: 0, startedAt: STEP.startedAt, generation: 3, to: 'claude-k', label: 'k•••', stage: 'sending', sentAt: NOW, abortAt: 0, switchAt: '', since: false } as const
-    expect(top(snap, { ui: { press } })?.title).toBe('Switch to k•••…')
-    expect(top(snap, { ui: { press: { ...press, stage: 'stopping', abortAt: NOW - 5_000 } } })?.title).toBe("Switched to k•••; the turn's stop is not confirmed yet")
-  })
-
-  test('after a reload the note reads as the band saw the press: stopped, how to go on until a turn starts', () => {
-    const at = new Date(NOW - 30_000).toISOString()
-    const moved = s1(SNAP, {
-      auth_id: 'claude-k', retry: undefined,
-      last_switch: { from: 'claude-d', to: 'claude-k', at, reason: 'switched by user', kind: 'user', cause: { kind: 'hang', wait_ms: 135_000, retries: 1, waited_ms: 175_000 } },
-    })
-    const idle = (pressed: UiState['pressed']) => top(moved, { step: null, ui: { pressed } })
-    expect(idle({ at, stopped: true, since: false })).toMatchObject({ title: 'Switched d••• → k••• · by you after waiting 2m 55s; send a message to go on', short: 'Switched d••• → k••• · send a message to go on' })
-    expect(idle({ at, stopped: true, since: true })).toMatchObject({ title: 'Switched d••• → k••• · by you after waiting 2m 55s', short: 'Switched d••• → k••• · by you' })
-    expect(idle({ at, stopped: false, since: false })?.title).toBe('Switched d••• → k••• · by you after waiting 2m 55s')
-    expect(idle(null)?.title).toBe('Switched d••• → k••• · by you after waiting 2m 55s')
-    expect(idle({ at, stopped: true, since: false })?.acts).toEqual([]) // ok alone, never switch back
-  })
-})
-
-test('every row of a press fits one line at 80 columns, on the terminal and in the desktop app, whatever the label', async ($, on) => {
-  const steps = heldSteps(on)
-  const clock = stubSession(on, SNAP)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  steps.usage = promptOf(160)
-  await reply($)
-  for (const label of ['kuan•••12', 'kuan•••100']) {
-    const creds = SNAP.providers.claude!.credentials.map(c => (c.id === 'claude-k' ? { ...c, label } : c))
-    const named = (snap: Snap): Snap => ({ ...snap, providers: { ...snap.providers, claude: { ...snap.providers.claude!, credentials: creds } } })
-    const step = await holdStep($, `f-${label}`, NO_CONTENT, steps)
-    stampReads = true
-    snapshot = { ...named(retrying(clock.now() + 10_000, 5_000)), sequence: snapshot.sequence + 1 }
-    await clock.advance(10_000)
-    for (const surface of ['terminal', 'desktop'] as const) {
-      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(80, true) })
-      const cap = surface === 'terminal' ? 's' : 'S'
-      expect((await ui.find({ key: 'alert' }))?.text, `${label} ${surface}`).toMatch(new RegExp(`^!? ?d••• returned HTTP 529 · retrying in \\d+s${cap}witch to ${label}$`))
-      await ui.press({ key: 'switch-now' })
-      expect((await ui.find({ key: 'ask' }))?.text, `${label} ${surface}`).toMatch(new RegExp(`^\\?? ?Switch to ${label}\\? Stops turn; cold${cap}witch now(K|k)eep waiting$`))
-      await ui.press({ key: 'keep-waiting' })
-      await ui.unmount()
-    }
-    // The terminal's row, whose width it counts: within 80 columns, its controls included.
-    const short = `Switch to ${label}? Stops turn; cold`
-    expect(4 + 2 + short.length + 2 + 'switch now'.length + 2 + 'keep waiting'.length + 2, label).toBeLessThanOrEqual(80)
-    await step.return(undefined as never)
-    await $.turn.complete({ turnId: `f-${label}`, answer: '', durationMs: 1, isAborted: false, reason: 'error' } as never)
-  }
-})
-
-// ---- what came of a press goes by itself, and never hides a warning ----
+// ---- what came of a command goes by itself, and never hides a warning ----
 
 /** Switches the session to k••• from the menu on the drawn band. */
 const switchToK = async ($: Engine) => {
@@ -2726,43 +1936,6 @@ const applied = (clock: MockClock) => {
 /** The session's account read as used up: it moves to k••• once d••• refuses. */
 const USED_UP: Snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, switch_imminent: true, switch_reason: 'weekly quota used up', next_auth_id: 'claude-k' } } }
 const USED_UP_ROW = '! weekly quota used up on d••• · moves to k••• (7% used) once d••• stops answering '
-
-for (const status of ['applied', 'rejected', 'unanswered'] as const) {
-  test(`a sending press restored on reload never hides warnings or stops a turn when ${status}`, async ($, on) => {
-    const clock = stubSession(on, {
-      ...USED_UP,
-      acks: status === 'unanswered' ? [] : [{ command_id: 'reload-switch', session: 's1', status, reason: 'the session moved meanwhile', at: iso(0) }],
-    })
-    const aborts = recordAborts(on)
-    const stored: UiState = {
-      switchStep: '', confirm: '', move: null, held: '', coldOk: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
-      pending: [{ id: 'reload-switch', text: 'Switch to k•••', boot: 'b1', at: NOW, press: 'k•••' }],
-      notice: '', noticeIsError: false, busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 0, dismissedSwitch: [],
-      noticeLife: null, pressed: null,
-      press: { id: 'reload-switch', turnId: 'old-turn', index: 0, startedAt: NOW - 10_000, generation: 3, to: 'claude-k', label: 'k•••', stage: 'sending', sentAt: NOW, abortAt: 0, switchAt: '', since: false },
-    }
-    let restored = false
-    on('state.get', async (_$, e, next) => {
-      const r = await next(e)
-      return e.plugin === 'quota-band' && e.key === 'ui' && !restored && 'value' in r
-        ? { value: { value: stored, version: r.value?.version ?? 0 } }
-        : r
-    })
-    on('state.set', (_$, e, next) => {
-      if (e.plugin === 'quota-band' && e.key === 'ui') restored = true
-      return next(e)
-    })
-    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-    for (const surface of ['terminal', 'desktop'] as const) {
-      expect(await liveText($, 200, surface)).toContain('weekly quota used up on d•••')
-      expect(await liveText($, 200, surface, 'notice')).toBe('')
-    }
-    await clock.advance(60_001)
-    expect(await liveText($)).toBe(USED_UP_ROW)
-    expect(commands).toEqual([])
-    expect(aborts).toEqual([])
-  })
-}
 
 test('a switch that worked says so for 5 s and goes without a press; a command on its way has no ok', async ($, on) => {
   const clock = stubSession(on, SNAP)
@@ -2802,9 +1975,9 @@ test('a done notice restored one second after acknowledgement expires at five se
   const clock = stubSession(on, SNAP)
   const text = 'Switch to k•••: done'
   const stored: UiState = {
-    switchStep: '', confirm: '', move: null, held: '', coldOk: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
+    switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
     pending: [], notice: text, noticeIsError: false, busy: false,
-    viewOverride: '', viewPhase: '', viewTurn: 0, turns: 0, dismissedSwitch: [], press: null, pressed: null,
+    viewOverride: '', viewPhase: '', viewTurn: 0, turns: 0, dismissedSwitch: [],
     noticeLife: { text, short: '', until: NOW + 4_000 },
   }
   let restored = false
@@ -2855,20 +2028,24 @@ test('a done notice nobody dismissed does not cover an unreachable proxy', async
   expect(await rowText($)).toBe('! cannot reach the proxy for quota data: connect ECONNREFUSED 127.0.0.1:8317 ')
 })
 
-test('a done notice nobody dismissed does not cover a waiting retry, which keeps its switch to k•••', async ($, on) => {
-  const steps = heldSteps(on)
+test('a done notice nobody dismissed does not cover a running retry', async ($, on) => {
+  const steps = { first: TEXT as unknown }
+  on('turn.step', async function* (_$, e) {
+    yield steps.first as never
+    return { turnId: e.turnId, index: e.index, answer: 'Done.', toolUses: [], stopReason: 'end_turn', usage: WARM_STEP } as never
+  })
   const clock = stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   await switchToK($)
   applied(clock)
   await clock.advance(10_000)
   expect(await rowText($, 'notice')).toBe('· Switch to k•••: doneok')
-  // The next turn waits on a retry of d•••.
-  const { step } = await waitingOn($, clock, steps, 'w1')
-  expect(await liveText($)).toBe('! d••• returned HTTP 529 · retrying it in about 55s; k••• is next if neededswitch to k•••')
-  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-  expect(await ui.find({ key: 'switch-now' })).toBeDefined()
-  await ui.unmount()
+  // The next turn's request lost its connection to d•••, and its retry runs.
+  const step = await holdStep($, 'w1', NO_CONTENT, steps)
+  snapshot = { ...retrying(clock.now() + 10_000, 3_000), sequence: snapshot.sequence + 1 }
+  await clock.advance(10_000)
+  expect(await liveText($)).toBe('! d••• lost its connection · retrying it, 3s so far; k••• is next if needed ')
+  expect(await rowText($, 'notice')).toBe('')
   await step.return(undefined as never)
 })
 
@@ -2973,18 +2150,18 @@ for (const representation of ['local selection', 'proxied turn'] as const) {
 }
 
 describe('a notice and the warnings', () => {
-  const act = { ui: () => undefined, send: () => undefined, handoff: () => undefined, sendHeld: () => undefined, quota: () => undefined, auto: () => undefined, settings: () => undefined, press: () => undefined }
+  const act = { ui: () => undefined, send: () => undefined, handoff: () => undefined, quota: () => undefined, settings: () => undefined }
   const HANDED = 'Handed off: the new session starts from ~/.cache/cliproxy-kit/handoff/s1.md'
   const ui: UiState = {
-    switchStep: '', confirm: '', move: null, held: '', coldOk: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
+    switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
     pending: [], notice: HANDED, noticeIsError: false, busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
-    noticeLife: null, press: null, pressed: null,
+    noticeLife: null,
   }
-  const cache = { lastAt: 0, prompt: 0, read: 0, creation: 0, input: 0, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '', warmed: 0, warmStop: false }
+  const cache = { lastAt: 0, prompt: 0, read: 0, creation: 0, input: 0, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }
   const top = (patch: Partial<UiState>, world: { snap?: Snap; bandError?: BandError; step?: { startedAt: number; contentAt: number }; cold?: true } = {}) =>
     bandFacts({
       snap: world.snap ?? SNAP, bandError: world.bandError ?? null, now: NOW, sess: SESSION, cache: world.cold ? { ...cache, prompt: 100_000, lastAt: NOW - 2 * H } : cache, ui: { ...ui, ...patch }, models: [], working: Boolean(world.step),
-      settings: settingsOf({}), auto: { holdCold: null, keepWarm: null }, unattended: false, live: { step: world.step ? { turnId: 't1', index: 0, generation: 3, ...world.step } : null, skew: 0 },
+      settings: settingsOf({}), live: { step: world.step ? { turnId: 't1', index: 0, ...world.step } : null, skew: 0 },
     }, act).top
   const takeover: Snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, takeover: 'claude-k' } } }
   /** Each warning a notice must not cover, with how its row begins. */
@@ -2992,8 +2169,7 @@ describe('a notice and the warnings', () => {
     ['a read error', { bandError: { kind: 'network', message: 'connect ECONNREFUSED' } }, /^cannot reach the proxy/],
     ['an HTTP error', { bandError: { kind: 'status', status: 404 } }, /quota-pilot/],
     ['an invalid snapshot', { bandError: { kind: 'body' } }, /quota data is not in a form this band reads/],
-    ['a waiting retry', { snap: retrying(NOW, 10_000), step: { startedAt: NOW - 20_000, contentAt: 0 } }, /^d••• returned HTTP 529 · retrying it/],
-    ['a running retry', { snap: retrying(NOW, 10_000, { try_started_at: iso(-2_000) }), step: { startedAt: NOW - 20_000, contentAt: 0 } }, /^d••• returned HTTP 529 · retrying it/],
+    ['a running retry', { snap: retrying(NOW, 10_000), step: { startedAt: NOW - 20_000, contentAt: 0 } }, /^d••• lost its connection · retrying it/],
     ["the plugin's warning", { snap: USED_UP }, /^weekly quota used up on d•••/],
     ['the hang watch', { snap: takeover, step: { startedAt: NOW - 45_000, contentAt: 0 } }, /^no answer for 45s/],
     ['a cold next turn', { cold: true }, /^Next turn starts cold/],
@@ -3019,17 +2195,6 @@ describe('a notice and the warnings', () => {
     }
   })
 
-  test('Switch now responses only cover a waiting retry during their 10 s life', () => {
-    for (const notice of ['Could not switch to k•••: the session moved meanwhile', 'No answer from the proxy within 5s; the turn keeps waiting']) {
-      const noticeLife = { text: notice, short: '', until: NOW + 10_000, press: true as const }
-      for (const [name, world, row] of warnings) {
-        const result = top({ notice, noticeLife }, world)
-        if (name === 'a waiting retry') expect(result, name).toMatchObject({ key: 'notice', title: notice })
-        else expect(result?.title, name).toMatch(row)
-        expect(top({ notice, noticeLife: { ...noticeLife, until: NOW } }, world)?.title, name).toMatch(row)
-      }
-    }
-  })
 })
 
 // ---- a read of the proxy has a deadline ----
@@ -3138,267 +2303,6 @@ for (const [endpoint, withCommand] of [['/band', false], ['/band', true], ['/v1/
     for (const release of releases) release()
     await clock.settle()
   })
-}
-
-for (const outcome of ['applied', 'rejected', 'content'] as const) {
-  test(`a Switch now queued during a full refresh settles its same-response acknowledgement after ${outcome}`, async ($, on) => {
-    const steps = heldSteps(on)
-    const aborts = recordAborts(on)
-    const clock = stubSession(on, SNAP)
-    on('ui.open', () => ({ value: undefined }) as never)
-    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-    const { step } = await waitingOn($, clock, steps, 'same-response')
-    let releaseModels: () => void = () => undefined
-    const heldModels = new Promise<void>(resolve => { releaseModels = resolve })
-    duringFetch = async url => {
-      if (url.endsWith('/v1/models')) await heldModels
-      else if (url.endsWith('/band') && sent['X-Band-Command']) {
-        if (outcome === 'content') {
-          steps.then = [TEXT]
-          expect((await step.next()).value).toEqual(TEXT)
-        }
-        acknowledge(clock, outcome === 'rejected' ? 'rejected' : 'applied', 'the session moved meanwhile')
-      }
-    }
-    const quota = $.command.run({ command: 'quota', args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
-    await clock.settle()
-    const pressing = pressSwitchNow($)
-    await clock.settle()
-    expect(commands).toEqual([])
-    await clock.advance(1_000)
-    releaseModels()
-    await Promise.all([quota, pressing])
-    await clock.settle()
-    expect(commands).toHaveLength(1)
-    expect(commands[0]).toMatchObject({ action: 'switch', auth_id: 'claude-k' })
-    expect(aborts).toEqual(outcome === 'applied' ? ['same-response'] : [])
-    await clock.advance(2_000)
-    expect(aborts).toEqual(outcome === 'applied' ? ['same-response'] : [])
-    if (outcome === 'rejected') {
-      expect(await liveText($, 200, 'terminal', 'notice')).toBe('· Could not switch to k•••: the session moved meanwhileok')
-    }
-    await step.return(undefined as never)
-    if (outcome === 'applied') {
-      await $.turn.complete(aborted('same-response'))
-      expect(await rowText($)).toMatch(/send a message to go onok$/)
-    } else if (outcome === 'content') {
-      expect(await rowText($)).toBe('↪ Switched d••• → k••• · by you after waiting 10sok')
-    }
-  })
-}
-
-for (const cancellation of ['timeout', 'content', 'step end', 'turn completion', 'clear', 'resume', 'still valid'] as const) {
-  test(`a refresh snapshot taken before ${cancellation} cannot revive a queued Switch now press`, async ($, on) => {
-    const steps = heldSteps(on)
-    const aborts = recordAborts(on)
-    const clock = stubSession(on, SNAP)
-    let delayModels = false
-    let finishModels: () => void = () => undefined
-    const heldModels = new Promise<void>(resolve => { finishModels = resolve })
-    duringFetch = async url => {
-      if (delayModels && url.endsWith('/v1/models')) await heldModels
-    }
-    on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
-    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-    let release: (reply: OpEventResult<'http.fetch'>) => void = () => undefined
-    failure = new Promise<OpEventResult<'http.fetch'>>(resolve => { release = resolve })
-    await switchToK($)
-    await clock.advance(3_000)
-    failure = undefined
-    applied(clock)
-    await clock.advance(7_000)
-    const { step } = await waitingOn($, clock, steps, 'queued-press')
-    await pressSwitchNow($)
-    expect(commands).toHaveLength(1)
-    delayModels = true
-    const quota = $.command.run({ command: 'quota', args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
-    await clock.settle()
-    if (cancellation === 'timeout') await clock.advance(5_000)
-    else if (cancellation === 'content') {
-      steps.then = [TEXT]
-      expect((await step.next()).value).toEqual(TEXT)
-    } else if (cancellation === 'step end') await step.return(undefined as never)
-    else if (cancellation === 'turn completion') await $.turn.complete({ turnId: 'queued-press', answer: '', durationMs: 1, isAborted: false, reason: 'error' } as never)
-    else if (cancellation === 'clear' || cancellation === 'resume') {
-      await $.session.end({ reason: cancellation, sessionId: SESSION.id } as never)
-      currentId = 's2'
-    }
-    release({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(snapshot) } })
-    await clock.settle()
-    await clock.advance(2_000)
-    finishModels()
-    await quota
-    await clock.settle()
-    expect(commands).toHaveLength(cancellation === 'still valid' ? 2 : 1)
-    if (cancellation === 'still valid') expect(commands[1]).toMatchObject({ action: 'switch', auth_id: 'claude-k', waited_ms: 10_000 })
-    expect(aborts).toEqual([])
-    await step.return(undefined as never)
-  })
-}
-
-for (const surface of ['terminal', 'desktop'] as const) {
-  for (const control of ['immediate', 'question', 'confirmation'] as const) {
-    test(`a stale ${control} Switch now control on ${surface} cannot switch an answering step`, async ($, on) => {
-      const steps = heldSteps(on)
-      const aborts = recordAborts(on)
-      const clock = stubSession(on, SNAP)
-      let pause = false
-      let announce: () => void = () => undefined
-      const paused = new Promise<void>(resolve => { announce = resolve })
-      let release: () => void = () => undefined
-      const held = new Promise<void>(resolve => { release = resolve })
-      on('state.get', async (_$, e, next) => {
-        const result = await next(e)
-        if (pause && e.plugin === 'quota-band' && e.key === 'live') {
-          pause = false
-          announce()
-          await held
-        }
-        return result
-      })
-      await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
-      if (control !== 'immediate') {
-        steps.usage = promptOf(160)
-        await reply($)
-      }
-      const { step } = await waitingOn($, clock, steps, 'stale-press')
-      if (control === 'confirmation') await pressSwitchNow($, surface)
-      pause = true
-      const mounting = $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, true) })
-      await paused
-      steps.then = [TEXT]
-      expect((await step.next()).value).toEqual(TEXT)
-      release()
-      const ui = await mounting
-      // A redraw can remove the stale button before the test dispatches its press.
-      await ui.press({ key: 'switch-now' }).catch(error => {
-        expect(String(error)).toBe(`HooksError: press: no Button of quota-band keyed "switch-now" is drawn in this AbovePrompt on the ${surface} surface`)
-      })
-      await clock.advance(2_000)
-      expect(commands).toEqual([])
-      expect(aborts).toEqual([])
-      expect(await ui.find({ key: 'ask' })).toBeUndefined()
-      expect(await liveText($, 200, surface, 'notice')).not.toMatch(/Switch to k•••…/)
-      await ui.unmount()
-      await step.return(undefined as never)
-    })
-  }
-}
-
-for (const change of ['takeover', 'retry ended', 'binding moved', 'elsewhere', 'read error', 'watch warning'] as const) {
-  test(`a queued Switch now silently drops after the band learns ${change}`, async ($, on) => {
-    const steps = heldSteps(on)
-    const aborts = recordAborts(on)
-    const clock = stubSession(on, SNAP)
-    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-    let release: (reply: OpEventResult<'http.fetch'>) => void = () => undefined
-    failure = new Promise<OpEventResult<'http.fetch'>>(resolve => { release = resolve })
-    await switchToK($)
-    await clock.advance(3_000)
-    failure = undefined
-    applied(clock)
-    await clock.advance(7_000)
-    const { step } = await waitingOn($, clock, steps, 'changed-press', change === 'watch warning' ? { retry: undefined } : {})
-    if (change === 'watch warning') await clock.advance(30_000)
-    await pressSwitchNow($)
-    expect(commands).toHaveLength(1)
-    const patch = change === 'takeover' ? { takeover: undefined }
-      : change === 'retry ended' ? { retry: undefined }
-        : change === 'binding moved' ? { generation: 4 }
-          : change === 'elsewhere' ? { elsewhere_at: new Date(clock.now()).toISOString() }
-            : change === 'watch warning' ? { switch_imminent: true, switch_reason: 'weekly quota used up', next_auth_id: 'claude-k' } : {}
-    snapshot = { ...snapshot, sequence: snapshot.sequence + 1, sessions: { s1: { ...snapshot.sessions.s1!, ...patch } } }
-    if (change === 'read error') failure = { deny: 'connection closed' }
-    await clock.advance(2_000)
-    failure = undefined
-    release({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(snapshot) } })
-    await clock.settle()
-    await clock.advance(60_000)
-    expect(commands).toHaveLength(1)
-    expect(aborts).toEqual([])
-    expect(await liveText($, 200, 'terminal', 'notice')).not.toMatch(/Switch to k•••…|No answer from the proxy/)
-    await step.return(undefined as never)
-  })
-}
-
-for (const [pauseAt, cancellation] of [
-  ['state read', 'content'],
-  ['clock read', 'content'],
-  ['state write', 'content'],
-  ['clock read', 'step end'],
-  ['clock read', 'turn completion'],
-  ['clock read', 'clear'],
-  ['clock read', 'resume'],
-  ['clock read', 'keep waiting'],
-  ['clock read', 'still valid'],
-] as const) {
-  for (const surface of ['terminal', 'desktop'] as const) {
-    test(`a Switch now enqueue paused at ${pauseAt} respects ${cancellation} on ${surface}`, async ($, on) => {
-      let pause = false
-      let paused = false
-      let release: () => void = () => undefined
-      const held = new Promise<void>(resolve => { release = resolve })
-      const wait = async () => {
-        pause = false
-        paused = true
-        await held
-      }
-      const steps = heldSteps(on)
-      const aborts = recordAborts(on)
-      const clock = stubSession(new Proxy(on, {
-        apply(target, receiver, args) {
-          if (args[0] === 'clock.now') {
-            const handler = args[1]
-            args[1] = async (...params: unknown[]) => {
-              const result = await handler(...params)
-              if (pause && pauseAt === 'clock read') await wait()
-              return result
-            }
-          }
-          return Reflect.apply(target, receiver, args)
-        },
-      }), SNAP)
-      on('state.get', async (_$, e, next) => {
-        const result = await next(e)
-        if (pause && pauseAt === 'state read' && e.plugin === 'quota-band' && e.key === 'cache') await wait()
-        return result
-      })
-      on('state.set', async (_$, e, next) => {
-        const result = await next(e)
-        if (pause && pauseAt === 'state write' && e.plugin === 'quota-band' && e.key === 'ui') await wait()
-        return result
-      })
-      on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
-      await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
-      if (cancellation === 'keep waiting') {
-        steps.usage = promptOf(160)
-        await reply($)
-      }
-      const { step } = await waitingOn($, clock, steps, 'enqueue-press')
-      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, true) })
-      if (cancellation === 'keep waiting') await ui.press({ key: 'switch-now' })
-      pause = true
-      const pressing = ui.press({ key: 'switch-now' })
-      await clock.settle()
-      expect(paused).toBe(true)
-      if (cancellation === 'content') {
-        steps.then = [TEXT]
-        expect((await step.next()).value).toEqual(TEXT)
-      } else if (cancellation === 'step end') await step.return(undefined as never)
-      else if (cancellation === 'turn completion') await $.turn.complete({ turnId: 'enqueue-press', answer: '', durationMs: 1, isAborted: false, reason: 'error' } as never)
-      else if (cancellation === 'clear' || cancellation === 'resume') await $.session.end({ reason: cancellation, sessionId: SESSION.id } as never)
-      else if (cancellation === 'keep waiting') await ui.press({ key: 'keep-waiting' })
-      release()
-      await pressing
-      await clock.settle()
-      await clock.advance(2_000)
-      expect(commands).toHaveLength(cancellation === 'still valid' ? 1 : 0)
-      expect(aborts).toEqual([])
-      if (cancellation !== 'still valid') expect(await liveText($, 200, surface, 'notice')).not.toMatch(/Switch to k•••…/)
-      await ui.unmount()
-      await step.return(undefined as never)
-    })
-  }
 }
 
 for (const [first, second] of [['switch', 'route'], ['route', 'unroute'], ['unroute', 'switch']] as const) {
@@ -3612,81 +2516,3 @@ test("the Accounts tile's next up and the switch menu name the same accounts, wi
   expect(await ui.find({ text: /^k••• Weekly Fable used up, back in 2d 2h$/ })).toBeDefined()
   await ui.unmount()
 })
-
-// ---- Switch now reads one answer to "has the reply produced content since the failure" ----
-
-for (const later of [true, false]) {
-  test(`an applied in-flight press ${later ? 'keeps answering after content within the quiet second' : 'stops a waiting turn after a delayed acknowledgement'}`, async ($, on) => {
-    const steps = heldSteps(on)
-    const aborts = recordAborts(on)
-    const clock = stubSession(on, SNAP)
-    on('ui.open', () => ({ value: undefined }) as never)
-    stampReads = true
-    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-    const step = await holdStep($, 'before-ack', TEXT, steps)
-    const t0 = clock.now()
-    steps.then = [{ kind: 'text', index: 0, text: ' more' }]
-    await clock.advance(500)
-    snapshot = retrying(t0 + 500, 100)
-    await $.command.run({ command: 'quota', args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
-    let release: () => void = () => undefined
-    const held = new Promise<void>(resolve => { release = resolve })
-    duringFetch = async url => {
-      if (url.endsWith('/band') && sent['X-Band-Command']) await held
-    }
-    const pressing = pressSwitchNow($)
-    await clock.settle()
-    expect(commands.filter(c => c.action === 'switch')).toHaveLength(1)
-    await clock.advance(later ? 100 : 600)
-    if (later) expect((await step.next()).value).toEqual(steps.then[0])
-    acknowledge(clock, 'applied')
-    release()
-    await pressing
-    await clock.settle()
-    expect(aborts).toEqual(later ? [] : ['before-ack'])
-    if (later) {
-      expect(await liveText($, 200, 'terminal', 'notice')).toBe('')
-      expect(await liveText($)).toBe('↪ Switched d••• → k••• · by you after waiting 1sok')
-    }
-    await step.return(undefined as never)
-    if (!later) await $.turn.complete(aborted('before-ack'))
-  })
-}
-
-for (const [name, later, sent] of [
-  ['content that came after the band knew of the failure refuses the press, though its second was not sampled', true, false],
-  ['with no content after the failure the press goes', false, true],
-] as const) {
-  test(name, async ($, on) => {
-    const steps = heldSteps(on)
-    const clock = stubSession(on, SNAP)
-    stampReads = true
-    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-    // T+0: the main reply's content, counted.
-    const step = await holdStep($, 'r18', TEXT, steps)
-    const t0 = clock.now()
-    steps.then = [{ kind: 'text', index: 0, text: ' more' }]
-    // T+400: a request of the session fails; the T+500 read says so, and Switch now is offered.
-    snapshot = retrying(t0 + 500, 100)
-    await clock.advance(500)
-    await $.command.run({ command: 'quota', args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
-    expect(await liveText($)).toMatch(/switch to k•••$/)
-    if (later) {
-      // T+600: more content, within the second after the counted one: no host call samples it.
-      await clock.advance(100)
-      expect((await step.next()).value).toEqual({ kind: 'text', index: 0, text: ' more' })
-      await clock.advance(200)
-    } else {
-      await clock.advance(300)
-    }
-    // T+800: the press.
-    await pressSwitchNow($)
-    expect(commands.filter(c => c.action === 'switch')).toHaveLength(sent ? 1 : 0)
-    if (later) {
-      // When the second ends the row is gone too.
-      await clock.advance(300)
-      expect(await liveText($)).toBe('')
-    }
-    await step.return(undefined as never)
-  })
-}

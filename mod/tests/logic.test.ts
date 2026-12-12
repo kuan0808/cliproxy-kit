@@ -22,11 +22,8 @@ import {
   isAnthropicHost,
   rewriteText,
   sameModel,
-  autoState,
   settingsOf,
-  unattendedOf,
   turnCost,
-  warmDueAt,
   parseSnap,
   pickAlert,
   pooled,
@@ -61,7 +58,7 @@ const SNAP: Snap = {
   boot_id: 'b1',
   sequence: 7,
   generated_at: iso(-5_000),
-  config: { cross_provider: 'off', fallback_map: { claude: 'codex:gpt-6-sol' }, min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
+  config: { fallback_map: { claude: 'codex:gpt-6-sol' }, min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
   providers: {
     claude: {
       health: 'healthy',
@@ -94,7 +91,7 @@ const SNAP: Snap = {
   context_lengths: { 'claude-opus-5-5': 1_000_000, 'gpt-6-sol': 272_000 },
 }
 
-const WARM: CacheInfo = { lastAt: NOW - 8 * 60_000, prompt: 412_000, read: 400_000, creation: 12_000, input: 10, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '', warmed: 0, warmStop: false }
+const WARM: CacheInfo = { lastAt: NOW - 8 * 60_000, prompt: 412_000, read: 400_000, creation: 12_000, input: 10, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }
 
 const MODELS = [
   'claude-opus-5-5:anthropic', 'claude-opus-5:anthropic', 'claude-sonnet-5-5:anthropic', 'claude-fable-5-1:anthropic',
@@ -145,12 +142,6 @@ describe('cache', () => {
     // Nothing to rewrite before the first reply.
     expect(coldTurn({ ...WARM, prompt: 0, lastAt: 0 }, acct, 'sonnet', NOW)).toBeNull()
   })
-
-  test('keeping warm comes shortly before the cache would expire', async () => {
-    expect(warmDueAt(WARM)).toBe(WARM.lastAt + 55 * 60_000)
-    expect(warmDueAt({ ...WARM, ttlMs: 5 * 60_000 })).toBe(WARM.lastAt + 4 * 60_000)
-    expect(warmDueAt({ ...WARM, lastAt: 0 })).toBe(0)
-  })
 })
 
 describe('prices', () => {
@@ -167,6 +158,12 @@ describe('prices', () => {
     expect(Number(turnCost('claude-haiku-5-5', 200_000, H)?.cold.toFixed(6))).toBe(0.2)
     expect(turnCost('gpt-6.1-sol', 200_000, H)).toEqual({ cold: 0.5, warm: 0.02 })
     expect(turnCost('gpt-6.1-sol', 300_000, H)).toEqual({ cold: 1.5, warm: 0.06 })
+    // Astra 6.3 and 6.2: $10 a million for a 30-minute write, $0.40 to read; twice that past 272k.
+    for (const model of ['gpt-6.3-astra', 'gpt-6.2-astra']) {
+      expect(turnCost(model, 200_000, H)).toEqual({ cold: 2, warm: 0.08 })
+      expect(turnCost(model, 300_000, H)).toEqual({ cold: 6, warm: 0.24 })
+    }
+    expect(turnCost('gpt-6.2-sol', 200_000, H)).toEqual({ cold: 0.5, warm: 0.02 })
     // A model without a known price, or an alias, shows tokens only.
     expect(turnCost('opus', 1_000, H)).toBeNull()
     expect(turnCost('claude-opus-5-9', 1_000, H)).toBeNull()
@@ -187,38 +184,16 @@ describe('prices', () => {
 
 describe('settings', () => {
   test("defaults, ranges, and Anthropic's own host", async () => {
-    expect(settingsOf({})).toEqual({ handoffAt: 60, confirmAbove: 100_000, keepWarm: 3, holdColdDefault: false, keepWarmDefault: false })
-    expect(settingsOf({ handoffAt: 140, confirmColdAbove: -5, keepWarm: 2.6 })).toMatchObject({ handoffAt: 100, confirmAbove: 0, keepWarm: 3 })
-    // A count is tuning, never a switch: 0.1.14's 0 (off) reads as one refresh, and at most ten.
-    expect(settingsOf({ keepWarm: 0 })).toMatchObject({ keepWarm: 1 })
-    expect(settingsOf({ keepWarm: 40 })).toMatchObject({ keepWarm: 10 })
-    expect(settingsOf({ holdColdDefault: true, keepWarmDefault: true })).toMatchObject({ holdColdDefault: true, keepWarmDefault: true })
-    expect(settingsOf({ handoffAt: 'x' })).toMatchObject({ handoffAt: 60 })
+    expect(settingsOf({})).toEqual({ handoffAt: 60, confirmAbove: 100_000 })
+    expect(settingsOf({ handoffAt: 140, confirmColdAbove: -5 })).toEqual({ handoffAt: 100, confirmAbove: 0 })
+    expect(settingsOf({ handoffAt: 'x' })).toEqual({ handoffAt: 60, confirmAbove: 100_000 })
+    // Settings an older band wrote (0.2.x's hold-cold and keep-warm) load, and change nothing.
+    expect(settingsOf({ holdColdDefault: true, keepWarmDefault: true, keepWarm: 3, confirmColdAbove: 50_000 })).toEqual({ handoffAt: 60, confirmAbove: 50_000 })
     expect(isAnthropicHost('https://api.anthropic.com')).toBe(true)
     expect(isAnthropicHost('https://api.anthropic.com/v1/')).toBe(true)
     expect(isAnthropicHost('http://127.0.0.1:8317')).toBe(false)
     expect(isAnthropicHost('https://anthropic.com.example.net')).toBe(false)
     expect(isAnthropicHost(undefined)).toBe(false)
-  })
-})
-
-describe('the automatic features', () => {
-  test('a session runs unattended for any value but an empty one, 0, false, no or off', () => {
-    for (const v of ['1', 'true', 'yes', 'agent', ' On ']) expect(unattendedOf(v)).toBe(true)
-    for (const v of [undefined, '', '  ', '0', 'false', 'FALSE', 'no', 'off', ' Off ']) expect(unattendedOf(v)).toBe(false)
-  })
-
-  test('unattended wins, then this window, then the /config default', () => {
-    const off = settingsOf({})
-    const on = settingsOf({ holdColdDefault: true, keepWarmDefault: true })
-    const none = { holdCold: null, keepWarm: null }
-    expect(autoState('holdCold', off, none, false)).toEqual({ on: false, why: 'default' })
-    expect(autoState('keepWarm', on, none, false)).toEqual({ on: true, why: 'default' })
-    expect(autoState('holdCold', off, { holdCold: true, keepWarm: null }, false)).toEqual({ on: true, why: 'session' })
-    expect(autoState('keepWarm', on, { holdCold: null, keepWarm: false }, false)).toEqual({ on: false, why: 'session' })
-    expect(autoState('holdCold', on, { holdCold: true, keepWarm: true }, true)).toEqual({ on: false, why: 'unattended' })
-    // A size or count of 0 decides nothing: a window's choice still holds.
-    expect(autoState('holdCold', settingsOf({ confirmColdAbove: 0 }), { holdCold: true, keepWarm: null }, false)).toEqual({ on: true, why: 'session' })
   })
 })
 
