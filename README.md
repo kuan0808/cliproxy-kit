@@ -64,7 +64,7 @@ page in the management panel, and a band in Claude Code (**quota-band**).
     <td colspan="2"><b>Forecast</b>: each provider's quota left, how fast it goes and when it runs out</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/forecast.png" alt="The Forecast view: Claude's weekly quota left over the last 7 days, then a week ahead at the last 24 hours' pace, with each account's line and what is left of it"></td>
+    <td colspan="2"><img src="docs/images/forecast.png" alt="The Forecast view: Claude's weekly quota left over the last 7 days as one pooled line, then dashed a week ahead at the last 24 hours' pace, with when it runs out"></td>
   </tr>
 </table>
 
@@ -330,12 +330,14 @@ ticked, else it asks for the management key once per tab.
   pace.
 - **Usage:** each account's 5-hour window, week, or 7 or 30 days, by project and session, with tokens
   and the cache hit rate. Days follow your time zone.
-- **Forecast:** each provider's weekly quota left over the last 7, 14 or 38 days, then a week ahead
-  at the pace you pick (the last 1, 3, 6 or 24 hours, or 7 days; it opens on 24 hours): how fast it
-  goes, when the week runs out and when it serves again. The chart marks when no account can serve,
-  which a used-up 5-hour window can bring before the week runs out, and when one can again. Each
-  account has a line of its own, Fable's own week has a chip, and the line fades where no reading
-  came. Pick a point, or step with the arrow keys, to see the accounts, resets and source behind it.
+- **Forecast:** each provider's weekly quota left over the last 7, 14 or 38 days as one pooled line,
+  then dashed a week ahead at the pace you pick (the last 1, 3, 6 or 24 hours, or 7 days; it opens
+  on 24 hours), with how fast it goes and when the week runs out in one line above it. A point on
+  the line says when no account can serve, which a used-up 5-hour window can bring before the week
+  runs out; pick it to see when one can again. Pick any point, or step with the arrow keys, to see
+  the accounts, resets and source behind it. **Details** on a card adds each account's line, every
+  account full, resets in place and limit changes, and fades the line where no reading came; the
+  page remembers it. Fable's own week has a chip.
 - **Refresh:** reads every account's quota now, and names any it could not read and why.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
   each with its time and model; a session whose every request failed still gets a row, `no
@@ -395,7 +397,7 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
 - **The forecast is the pace continued,** not a guess at your week: it spends first the account
   whose week resets soonest, as new sessions do, refills each window at its reset, and counts every
   account as 100% whatever its plan. Fable's week before quota-pilot 0.2.3 recorded it is estimated
-  from Fable requests and drawn dotted. See
+  from Fable requests and drawn dotted with **Details** on. See
   [quota left over time](docs/architecture.md#quota-left-over-time).
 - **Fast modes:** Codex's Fast (`service_tier = "fast"`) uses included limits 2.5 times as fast, and
   counts so. Claude Code's `/fast` is billed to usage credits, not plan limits, so it counts for
@@ -513,6 +515,10 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
     on CLIProxyAPI 8.1.23.
   - **To undo:** install quota-pilot 0.2.5 by hand from its release (step 1). This band works with
     it, without what is gone above.
+- **From 0.2.5:** the Forecast chart is plainer: one pooled line, dashed ahead, a point with one line
+  of words where it runs out, and the pace in one line above. Each account's line, every account
+  full and the marks move behind a **Details** switch on each card. Update quota-pilot from the
+  Plugin Store; nothing changes for the band.
 - **From 0.2.4:** the page gets a third view, [Forecast](#in-the-management-panel): each provider's
   weekly quota left over time, how fast it goes and when it runs out, and the Ledger says when under
   each provider. Update quota-pilot from the Plugin Store; nothing changes for the band.
@@ -557,8 +563,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | The band says quota data comes once this key has sent a request | Send one prompt: the proxy has not accepted that key for a request in the last week. |
 | The page or the band is slow while the Mac is busy | Homebrew runs the proxy as a low-priority service. Add `ProcessType` `Interactive` to `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` (`plutil -replace ProcessType -string Interactive <file>`), then load it again with `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` and `launchctl bootstrap gui/$(id -u) <file>`. `brew services restart` writes the file anew. |
 | Codex sessions are missing from the page | Codex does not use the proxy yet (step 4). |
-| The Forecast line is faded and dashed overnight | No reading came: polling pauses after 15 minutes without requests, and the line keeps each account's last reading until the next one. Nothing to do. |
-| Codex says a hook exited with code 22 | quota-pilot 0.3.0 has no Codex hooks: remove the two from `~/.codex/config.toml`. |
+| With **Details** on, the Forecast line is faded and dashed overnight | No reading came: polling pauses after 15 minutes without requests, and the line keeps each account's last reading until the next one. Nothing to do. |
+| Codex says a hook exited with code 7 or 22 | quota-pilot 0.3.0 has no Codex hooks: remove the two from `~/.codex/config.toml`. |
 | An account has no 5-hour window | Its plan has none (a Codex plan, a Claude plan without the 5-hour limit), and the account is ranked by its week alone. See [band quota tiles](#in-claude-code) for the band's display and [quota readings](docs/architecture.md#reading-quota) for the page's no-limit notes. |
 | The band has no `Weekly Fable` tile | From 0.1.19 a proxied Claude account with no 5-hour limit shows Fable in the freed place for every model, regardless of which limit has less left. Plans with a 5-hour limit keep the existing two tiles and show the model's weekly limit only when tighter. Codex accounts and direct logins have no separate Fable tile; Claude Code reports no Fable limit for direct logins. |
 | A session on Fable stops when Fable's weekly limit runs out | Add `claude-fable: claude-opus-5-5` to `fallback_map`, and set `upstream.claude.model-level-cooling: true` in the proxy's config: without it CLIProxyAPI holds the whole account back, for every model, until the limit resets. |

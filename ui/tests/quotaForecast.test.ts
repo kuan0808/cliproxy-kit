@@ -9,26 +9,29 @@ import {
 import { QuotaLedgerView } from '@/features/quota/components/QuotaLedger';
 import {
   DAY_MS,
-  LABEL_LINE,
+  LABEL_GAP,
   accountsAt,
+  around,
   dayTicks,
-  labelAt,
   lastingOf,
   marksAt,
   mixedPlans,
   nowStop,
   paceOf,
   percentTicks,
+  placeLabel,
   refillsAt,
+  servesAgainAt,
   sourceOf,
   spansOf,
   stepAt,
   stepPath,
   stepStop,
   stopsOf,
+  type Box,
   type Frame,
 } from '@/features/quota/timelineModel';
-import { formatDay, formatDayTime, formatTime } from '@/features/quota/usageFormat';
+import { formatDayTime } from '@/features/quota/usageFormat';
 import { submitKey } from '@/services/api/client';
 import {
   QUOTA_PILOT_TIMELINE_PATH,
@@ -400,10 +403,10 @@ describe('timeline chart model', () => {
     expect(stepPath(f, points, 60, 60)).toBe('');
   });
 
-  test('the percent axis counts whole accounts, at most five ticks', () => {
+  test('the percent axis reads every account full, half of it, and nothing', () => {
     expect(percentTicks(1)).toEqual({ max: 1, ticks: [0, 0.5, 1] });
-    expect(percentTicks(3)).toEqual({ max: 3, ticks: [0, 1, 2, 3] });
-    expect(percentTicks(7)).toEqual({ max: 8, ticks: [0, 2, 4, 6, 8] });
+    expect(percentTicks(3)).toEqual({ max: 3, ticks: [0, 1.5, 3] });
+    expect(percentTicks(7)).toEqual({ max: 7, ticks: [0, 3.5, 7] });
   });
 
   test('the day axis keeps its labels apart on a narrow chart', () => {
@@ -437,31 +440,206 @@ describe('timeline chart model', () => {
     expect(lastingOf(null)).toEqual({});
   });
 
-  test('a marker label stays inside the plot, and goes below a marker near its top', () => {
-    const phone: Frame = {
-      width: 320,
-      height: 232,
-      pad: { top: 20, right: 14, bottom: 24, left: 42 },
-      from: 0,
-      to: 100,
-      max: 1,
+  test('a stop where the pool stops serving says when it serves again', () => {
+    const at = (t: number) => servesAgainAt(run, stops[stopAt(t)]);
+    expect(at(NOW + 132 * H)).toBe(NOW + 144 * H);
+    expect(at(NOW + 48 * H)).toBeNull();
+    expect(at(NOW)).toBeNull();
+    // A 5-hour stall first, then the week running out: each says its own.
+    const later: QuotaPilotTimelinePace = {
+      ...run!,
+      emptyAtMs: NOW + 48 * H,
+      backAtMs: NOW + 50 * H,
+      weekEmptyAtMs: NOW + 132 * H,
+      weekBackAtMs: null,
     };
-    const inside = (x: number, width: number) =>
-      x - width / 2 - 4 >= phone.pad.left && x + width / 2 + 4 <= phone.width - phone.pad.right;
-    // 190 px of label for a marker 10 px from the plot's right edge, plate and all.
-    const right = labelAt(phone, 296, 120, 190, 1);
-    expect(inside(right.x, 190)).toBe(true);
-    expect(right.y).toBeLessThan(120);
-    expect(inside(labelAt(phone, 50, 120, 190, 1).x, 190)).toBe(true);
-    // With room on both sides it stays centred on the marker.
-    expect(labelAt(phone, 180, 120, 100, 1).x).toBe(180);
-    expect(labelAt(phone, 180, 24, 100, 1).y).toBeGreaterThan(24);
-    // Two lines stand wholly above the marker and inside the plot, or below it near the top.
-    const two = labelAt(phone, 180, 120, 100, 2);
-    expect(two.y + LABEL_LINE).toBeLessThan(120 - 4);
-    expect(two.y - 8).toBeGreaterThanOrEqual(phone.pad.top);
-    expect(labelAt(phone, 180, 40, 100, 1).y).toBeLessThan(40);
-    expect(labelAt(phone, 180, 40, 100, 2).y).toBeGreaterThan(40 + 4);
+    const laterStops = stopsOf(week, later, NOW);
+    const laterStop = (t: number) => laterStops.find((s) => s.t === t)!;
+    expect(servesAgainAt(later, laterStop(NOW + 48 * H))).toBe(NOW + 50 * H);
+    expect(servesAgainAt(later, laterStop(NOW + 132 * H))).toBeNull();
+    expect(servesAgainAt(null, stops[0])).toBeNull();
+  });
+});
+
+describe('the label where the pool stops serving', () => {
+  const frame = (width: number): Frame => ({
+    width,
+    height: 232,
+    pad: { top: 20, right: 14, bottom: 24, left: 42 },
+    from: 0,
+    to: 100,
+    max: 1,
+  });
+  // Every half pixel along each line, checked against the box and the gap around it: a check
+  // that shares nothing with how the label finds its place.
+  const touches = (box: Box, lines: number[][][]) =>
+    lines.some((line) =>
+      line.slice(1).some(([x2, y2], i) => {
+        const [x1, y1] = line[i];
+        const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) * 2));
+        for (let k = 0; k <= steps; k += 1) {
+          const x = x1 + ((x2 - x1) * k) / steps;
+          const y = y1 + ((y2 - y1) * k) / steps;
+          const inX = x > box.x - LABEL_GAP && x < box.x + box.width + LABEL_GAP;
+          if (inX && y > box.y - LABEL_GAP && y < box.y + box.height + LABEL_GAP) return true;
+        }
+        return false;
+      })
+    );
+  const inPlot = (f: Frame, box: Box) =>
+    box.x >= f.pad.left &&
+    box.x + box.width <= f.width - f.pad.right &&
+    box.y >= f.pad.top &&
+    box.y + box.height <= f.height - f.pad.bottom;
+  const dot = (x: number, y: number): Box => ({ x: x - 5, y: y - 5, width: 10, height: 10 });
+  const apart = (a: Box, b: Box) =>
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  const gapTo = (box: Box, x: number, y: number) =>
+    Math.hypot(
+      Math.max(box.x - x, 0, x - box.x - box.width),
+      Math.max(box.y - y, 0, y - box.y - box.height)
+    );
+
+  test('keeps off the line falling into the marker and the refill beside it, and stays near', () => {
+    const f = frame(720);
+    // The 0.2.4 picture: the pace falls to nothing at (560, 208), a refill rises at 590.
+    const lines = [
+      [
+        [42, 120],
+        [200, 120],
+        [200, 90],
+        [400, 90],
+      ],
+      [
+        [400, 90],
+        [560, 208],
+        [590, 208],
+        [590, 145],
+        [650, 208],
+        [706, 208],
+      ],
+      [
+        [400, 14],
+        [400, 208],
+      ],
+    ];
+    const marks = [dot(560, 208), dot(400, 90)];
+    // Centred above the marker, the old place, the falling line runs through the words.
+    expect(touches({ x: 485, y: 187, width: 150, height: 13 }, lines)).toBe(true);
+    const box = placeLabel(f, 560, 208, 150, 13, lines, marks);
+    expect(touches(box, lines)).toBe(false);
+    expect(inPlot(f, box)).toBe(true);
+    expect(marks.every((m) => apart(box, m))).toBe(true);
+    // Nothing nearer is clear: the nearest room is over the refill, straight above the marker.
+    expect(box.y + box.height + LABEL_GAP).toBeLessThanOrEqual(145);
+    expect(Math.abs(box.x + box.width / 2 - 560)).toBeLessThanOrEqual(3);
+  });
+
+  test('reaches across now on a phone-wide chart where the week ahead is a sliver', () => {
+    // 38 days back and 7 ahead in 274 px: now at 273, the pace falls to nothing at 300.
+    const f = frame(330);
+    const lines = [
+      [
+        [42, 150],
+        [120, 150],
+        [120, 175],
+        [200, 175],
+        [200, 140],
+        [273, 140],
+      ],
+      [
+        [273, 140],
+        [300, 208],
+        [316, 208],
+      ],
+    ];
+    const marks = [dot(300, 208), dot(273, 140)];
+    const box = placeLabel(f, 300, 208, 140, 13, lines, marks, 273);
+    expect(touches(box, lines)).toBe(false);
+    expect(inPlot(f, box)).toBe(true);
+    expect(marks.every((m) => apart(box, m))).toBe(true);
+    expect(box.x + box.width).toBeGreaterThan(273);
+  });
+
+  test('keeps to the week ahead before reaching across now', () => {
+    // Centred on the marker it would reach back across now; just right of now is as near.
+    const box = placeLabel(frame(720), 410, 120, 100, 13, [], [dot(410, 120)], 400);
+    expect(box.x).toBeGreaterThanOrEqual(400);
+    expect(apart(box, dot(410, 120))).toBe(true);
+    expect(gapTo(box, 410, 120)).toBeLessThan(16);
+  });
+
+  test('reaches across now before it sits over the past, however near the past is', () => {
+    // The week ahead, 66 px wide, is full of lines below its top band; the past beside the
+    // marker is empty.
+    const f = frame(480);
+    const lines = Array.from({ length: 18 }, (_, i) => [
+      [400, 40 + i * 10],
+      [466, 40 + i * 10],
+    ]);
+    const box = placeLabel(f, 420, 200, 100, 13, lines, [dot(420, 200)], 400);
+    expect(touches(box, lines)).toBe(false);
+    expect(box.x).toBeLessThan(400);
+    expect(box.x + box.width).toBeGreaterThan(400);
+    expect(box.y + box.height + LABEL_GAP).toBeLessThanOrEqual(40);
+  });
+
+  test('reaches across now only when that is more than 40 px nearer than room right of now', () => {
+    // A refill rises at 360 in a week ahead 406 px wide: with the gap, room right of now starts
+    // at 365, and room across now ends at 355 and sits 10 px above the marker, clear of its dot.
+    const f = frame(720);
+    const wall = [
+      [
+        [360, 20],
+        [360, 208],
+      ],
+    ];
+    // At 330 the room right of now is 35 px away, across now 10: 25 px nearer is not enough.
+    const near = placeLabel(f, 330, 120, 100, 13, wall, [dot(330, 120)], 300);
+    expect(near.x).toBeGreaterThanOrEqual(300);
+    expect(touches(near, wall)).toBe(false);
+    expect(apart(near, dot(330, 120))).toBe(true);
+    expect(gapTo(near, 330, 120)).toBeLessThan(40);
+    // At 310 the room right of now is 55 px away, across now 10: 45 px nearer wins.
+    const far = placeLabel(f, 310, 120, 100, 13, wall, [dot(310, 120)], 300);
+    expect(far.x).toBeLessThan(300);
+    expect(far.x + far.width).toBeGreaterThan(300);
+    expect(touches(far, wall)).toBe(false);
+    expect(apart(far, dot(310, 120))).toBe(true);
+    expect(gapTo(far, 310, 120)).toBeLessThan(16);
+  });
+
+  test("now's line breaks where it would run through the label", () => {
+    const label = { x: 100, y: 50, width: 80, height: 13 };
+    expect(around(140, 14, 208, label)).toEqual([
+      [14, 50 - LABEL_GAP],
+      [63 + LABEL_GAP, 208],
+    ]);
+    expect(around(90, 14, 208, label)).toEqual([[14, 208]]);
+    expect(around(140, 14, 208, null)).toEqual([[14, 208]]);
+    // A label at the plot's top leaves only the stretch below it.
+    expect(around(140, 20, 208, { ...label, y: 20 })).toEqual([[33 + LABEL_GAP, 208]]);
+  });
+
+  test('with nothing in the way it sits centred just above the marker', () => {
+    const box = placeLabel(frame(720), 300, 150, 100, 13, [], [dot(300, 150)]);
+    expect(Math.abs(box.x + box.width / 2 - 300)).toBeLessThanOrEqual(1.5);
+    expect(box.y + box.height).toBeLessThanOrEqual(150 - 5);
+    expect(gapTo(box, 300, 150)).toBeLessThan(12);
+  });
+
+  test('with no room anywhere it stands centred above the marker, inside the plot', () => {
+    const f = frame(320);
+    const lines = Array.from({ length: 20 }, (_, i) => [
+      [42, 20 + i * 10],
+      [306, 20 + i * 10],
+    ]);
+    expect(placeLabel(f, 300, 120, 100, 13, lines, [])).toEqual({
+      x: 206,
+      y: 99,
+      width: 100,
+      height: 13,
+    });
   });
 });
 
@@ -473,19 +651,24 @@ const props: QuotaForecastViewProps = {
   onRange: () => {},
   pace: '24h',
   onPace: () => {},
+  details: [],
+  onDetails: () => {},
   state: { status: 'ready', timeline, failure: null, latest: timeline },
 };
 const render = (over: Partial<QuotaForecastViewProps> = {}) =>
   renderToStaticMarkup(createElement(QuotaForecastView, { ...props, ...over }));
 const text = (markup: string) => markup.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'");
-/** The pace panel under the headline, and the chart's mark where no account can serve. */
-const paceText = (markup: string) =>
-  text(markup.slice(markup.indexOf('class="pace"')).split('</dl>')[0]);
-const markText = (markup: string) =>
-  text(markup.slice(markup.indexOf('class="empty"')).split('</g>')[0]);
+/** The markup inside the first element carrying `attribute`, up to `end`. */
+const inside = (markup: string, attribute: string, end: string) =>
+  markup.slice(markup.indexOf('>', markup.indexOf(attribute)) + 1).split(end)[0];
+/** The pace's line beside the headline, the chart's mark where no account can serve, the chart. */
+const paceText = (markup: string) => text(inside(markup, 'class="pace"', '</p>')).trim();
+const markText = (markup: string) => text(inside(markup, 'class="runOut"', '</g>')).trim();
+const chartOf = (markup: string) => inside(markup, 'role="slider"', '</svg>');
+const count = (markup: string, needle: string) => markup.split(needle).length - 1;
 
 describe('Forecast view', () => {
-  test('says what is left, the pace, when it runs out and when it serves again', () => {
+  test('says what is left, and in one line the pace and when it runs out', () => {
     const markup = render();
     expect(markup).toContain('aria-pressed="true">24 h</button>');
     expect(markup).toContain('aria-pressed="true">7 days</button>');
@@ -493,19 +676,65 @@ describe('Forecast view', () => {
     expect(words).toContain('Weekly quota left');
     expect(markup).toContain('>120%</span>');
     expect(words).toContain('of 200%');
-    expect(words).toContain("At the last 24 h's pace");
-    expect(words).toContain('10% an hour');
-    expect(paceText(markup)).toContain(`Runs out ${formatDayTime(NOW + 132 * H, 'en')}`);
-    expect(paceText(markup)).toContain(`Serves again ${formatDayTime(NOW + 144 * H, 'en')}`);
-    const [empty, back] = [NOW + 132 * H, NOW + 144 * H];
-    expect(markText(markup)).toContain(
-      `No account can serve ${formatDay(empty, 'en')} ${formatTime(empty, 'en')}`
-    );
-    expect(markText(markup)).toContain(
-      `Serves again ${formatDay(back, 'en')} ${formatTime(back, 'en')}`
+    expect(paceText(markup)).toBe(
+      `24 h pace 10%/h · runs out ${formatDayTime(NOW + 132 * H, 'en')}`
     );
     // The view counts what is left; nothing on it reads as used.
     expect(words).not.toMatch(/\d% used|Weekly used/);
+  });
+
+  test('marks where it runs out with one line, and leaves when it serves again to that point', () => {
+    const markup = render();
+    expect(markText(markup)).toBe(`Runs out ${formatDayTime(NOW + 132 * H, 'en')}`);
+    expect(count(inside(markup, 'class="runOut"', '</g>'), '<text')).toBe(1);
+    // Nothing tells when it serves again until that point is picked; the card starts at now.
+    expect(text(markup)).not.toContain('Serves again');
+  });
+
+  test('draws by default the pooled line, the pace ahead and the axis, without a legend', () => {
+    const markup = render();
+    const chart = chartOf(markup);
+    expect(count(chart, 'class="lineRead"')).toBe(1);
+    expect(count(chart, 'class="forecastLine"')).toBe(1);
+    for (const off of ['account', 'capacity', 'lineUnread', 'markReset', 'markLimit'])
+      expect(chart).not.toContain(`class="${off}"`);
+    expect(markup).not.toContain('class="legend"');
+    // Every account full, half of it, and nothing.
+    expect([...markup.matchAll(/class="axis"[^>]*>(\d+%)</g)].map((m) => m[1])).toEqual([
+      '0%',
+      '100%',
+      '200%',
+    ]);
+    expect(markup).toMatch(/<input type="checkbox" name="forecast-details-claude"(?![^>]*checked)/);
+  });
+
+  test('with Details on draws each account, every account full and the marks, and names them', () => {
+    const markup = render({ details: ['claude'] });
+    expect(markup).toMatch(/<input type="checkbox" name="forecast-details-claude"[^>]*checked/);
+    const chart = chartOf(markup);
+    expect(count(chart, 'class="account"')).toBe(3);
+    expect(chart).toContain('class="capacity"');
+    expect(chart).toContain('class="lineUnread"');
+    expect(count(chart, 'class="markReset"')).toBe(1);
+    expect(count(chart, 'class="markLimit"')).toBe(1);
+    // Their fainter lines and the grid's break where the label is; the pool's own line never does.
+    const mask = chart.match(/<mask id="([^"]+)"/)?.[1];
+    expect(chart).toContain('fill="black"');
+    expect(count(chart, `mask="url(#${mask})"`)).toBe(3 + 2 + 3);
+    expect(count(chart, 'class="grid"')).toBe(3);
+    expect(chart).not.toMatch(/class="grid"(?![^>]*mask=)/);
+    expect(chart).not.toMatch(/class="line\w+"[^>]*mask=/);
+    // Only what is drawn: no stretch here is estimated.
+    const legend = inside(markup, 'class="legend"', '</ul>');
+    expect([...legend.matchAll(/<\/svg>([^<]+)<\/li>/g)].map((m) => m[1])).toEqual([
+      'Read',
+      'Some accounts not read',
+      'Each account',
+      'At this pace',
+      'Every account full',
+      'Reset in place',
+      'Limit change',
+    ]);
   });
 
   test('opens its card on now, and the chart is one stop that names it', () => {
@@ -547,39 +776,31 @@ describe('Forecast view', () => {
     const markup = render({
       state: { status: 'ready', timeline: stall, failure: null, latest: stall },
     });
-    const pace = paceText(markup);
-    expect(pace).toContain(`Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`);
-    expect(pace).not.toContain('Runs out');
-    expect(pace).not.toContain('Serves again');
-    // The mark tells the stall and its end, as the plugin gives them.
-    const [stop, back] = [NOW + 2 * H, NOW + 2.5 * H];
-    expect(markText(markup)).toContain(
-      `No account can serve ${formatDay(stop, 'en')} ${formatTime(stop, 'en')}`
+    expect(paceText(markup)).toBe(
+      `24 h pace 10%/h · lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`
     );
-    expect(markText(markup)).toContain(
-      `Serves again ${formatDay(back, 'en')} ${formatTime(back, 'en')}`
-    );
+    // The mark tells the stall, as the plugin gives it.
+    expect(markText(markup)).toBe(`No account can serve ${formatDayTime(NOW + 2 * H, 'en')}`);
     // On the dashed line at 110% of a 200% axis, not at 0%: 20 px of top padding, 188 px of plot.
-    const mark = markup.slice(markup.indexOf('class="empty"'));
+    const mark = inside(markup, 'class="runOut"', '</g>');
     const cy = Number(mark.match(/<circle cx="[^"]+" cy="([^"]+)"/)?.[1]);
     expect(cy).toBeCloseTo(20 + (1 - 1.1 / 2) * 188, 5);
   });
 
-  test('a week that refills beside a used-up 5-hour window serves again only when both have', () => {
+  test('picked where it runs out, the card says it serves again only when both windows have', () => {
     const markup = render({
       state: { status: 'ready', timeline: besideFive, failure: null, latest: besideFive },
     });
-    const pace = paceText(markup);
-    expect(pace).toContain(`Runs out ${formatDayTime(NOW, 'en')}`);
-    expect(pace).toContain(`Serves again ${formatDayTime(NOW + 4 * H, 'en')}`);
-    expect(pace).not.toContain(formatDayTime(NOW + 2 * H, 'en'));
+    expect(paceText(markup)).toBe(`24 h pace 10%/h · runs out ${formatDayTime(NOW, 'en')}`);
+    const card = text(markup.slice(markup.indexOf('Now ·')));
+    expect(card).toMatch(new RegExp(`Serves again\\s+${formatDayTime(NOW + 4 * H, 'en')}`));
+    expect(card).not.toContain(formatDayTime(NOW + 2 * H, 'en'));
   });
 
   test('a pace that lasts says so, and how little it used', () => {
-    const words = text(render({ pace: '1h' }));
-    expect(words).toContain('Nothing used at this pace');
-    expect(words).toContain(`Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`);
-    expect(words).not.toContain('Runs out');
+    expect(paceText(render({ pace: '1h' }))).toBe(
+      `1 h pace: nothing used · lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`
+    );
   });
 
   test('offers each model of the provider, and the search narrows the accounts', () => {

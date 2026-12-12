@@ -1,12 +1,15 @@
 /**
  * Forecast view: each provider's quota left over time, pooled over its accounts, and that line
- * continued at a chosen pace, with when the week runs out, when it serves again and when no account
- * can serve. Figures come from quota-pilot's timeline route; the dashed line is a pace continued,
- * not a prediction, and the view says how it is made at the bottom.
+ * continued at a chosen pace, with when the week runs out and when no account can serve; a picked
+ * point tells when it serves again. Each card's Details switch adds each account's line, every
+ * account full, the resets and how each stretch was known. Figures come from quota-pilot's timeline
+ * route; the dashed line is a pace continued, not a prediction, and the view says how it is made at
+ * the bottom.
  */
 
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -18,6 +21,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import type {
   QuotaPilotPace,
   QuotaPilotTimeline,
@@ -30,13 +34,14 @@ import { providerRank, type QuotaTabId } from '../constants';
 import { useQuotaPilotTimeline, type QuotaPilotTimelineResult } from '../hooks/useQuotaPilotUsage';
 import {
   DEFAULT_PACE,
-  LABEL_LINE,
+  LABEL_GAP,
   PACES,
   accountsAt,
   areaPath,
+  around,
   dayTicks,
-  labelAt,
-  linePath,
+  lineD,
+  linePoints,
   marksAt,
   marksIn,
   mixedPlans,
@@ -44,25 +49,29 @@ import {
   nowStop,
   paceOf,
   percentTicks,
+  placeLabel,
   refillsAt,
+  servesAgainAt,
   sourceOf,
   spansOf,
   stepAt,
-  stepPath,
+  stepD,
+  stepPoints,
   stepStop,
   stopsOf,
   tOf,
   xOf,
   yOf,
+  type Box,
   type Frame,
   type Stop,
 } from '../timelineModel';
+import { readQuotaUiState, writeQuotaUiState } from '../uiState';
 import {
   failureText,
   formatDay,
   formatDayTime,
   formatShare,
-  formatTime,
   providerColour,
   providerTitle,
 } from '../usageFormat';
@@ -79,9 +88,11 @@ export interface QuotaForecastProps {
 }
 
 export function QuotaForecast(props: QuotaForecastProps) {
-  // Opens on the 24-hour pace and the last week, whatever was picked before.
+  // Opens on the 24-hour pace and the last week, whatever was picked before; each card's Details
+  // switch stays as it was left.
   const [range, setRange] = useState<QuotaPilotTimelineRange>('7d');
   const [pace, setPace] = useState<QuotaPilotPace>(DEFAULT_PACE);
+  const [details, setDetails] = useState(() => readQuotaUiState()?.forecastDetails ?? []);
   const state = useQuotaPilotTimeline(range);
   return (
     <QuotaForecastView
@@ -90,6 +101,12 @@ export function QuotaForecast(props: QuotaForecastProps) {
       onRange={setRange}
       pace={pace}
       onPace={setPace}
+      details={details}
+      onDetails={(provider, on) => {
+        const next = details.filter((p) => p !== provider).concat(on ? [provider] : []);
+        setDetails(next);
+        writeQuotaUiState({ forecastDetails: next });
+      }}
       state={state}
     />
   );
@@ -100,6 +117,9 @@ export interface QuotaForecastViewProps extends QuotaForecastProps {
   onRange: (range: QuotaPilotTimelineRange) => void;
   pace: QuotaPilotPace;
   onPace: (pace: QuotaPilotPace) => void;
+  /** The providers whose card has Details on. */
+  details: string[];
+  onDetails: (provider: string, on: boolean) => void;
   state: QuotaPilotTimelineResult;
 }
 
@@ -111,6 +131,8 @@ export function QuotaForecastView({
   onRange,
   pace,
   onPace,
+  details,
+  onDetails,
   state,
 }: QuotaForecastViewProps) {
   const { t } = useTranslation();
@@ -186,6 +208,8 @@ export function QuotaForecastView({
             now={now}
             search={search}
             resolvedTheme={resolvedTheme}
+            details={details.includes(p.provider)}
+            onDetails={(on) => onDetails(p.provider, on)}
           />
         ))
       )}
@@ -210,6 +234,8 @@ function ProviderForecast({
   now,
   search,
   resolvedTheme,
+  details,
+  onDetails,
 }: {
   provider: QuotaPilotTimelineProvider;
   timeline: QuotaPilotTimeline;
@@ -217,6 +243,8 @@ function ProviderForecast({
   now: number;
   search: string;
   resolvedTheme: ResolvedTheme;
+  details: boolean;
+  onDetails: (on: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
@@ -224,6 +252,7 @@ function ProviderForecast({
   const view = provider.views.find((v) => v.kind === kind) ?? provider.views[0];
   const model = view.kind === '7d' ? '' : modelOf(view.kind);
   const run = paceOf(view, pace);
+  const paceName = t(`quota_forecast.pace_${pace}`);
   const held = view.accounts.filter((a) => a.counted && !a.removed).length;
   const marks = marksIn(view, timeline.fromMs, now);
   const resets = marks.filter((m) => m.mark === 'reset').length;
@@ -278,26 +307,18 @@ function ProviderForecast({
           </div>
         </div>
         {run && view.forecast.length > 0 && (
-          <dl className={styles.pace}>
-            <dt>{t('quota_forecast.pace_head', { pace: t(`quota_forecast.pace_${pace}`) })}</dt>
-            <dd className={styles.burn}>
-              {run.burn > 0
-                ? t('quota_forecast.burn', { value: formatShare(run.burn) })
-                : t('quota_forecast.idle')}
-            </dd>
-            <dd data-tone={run.weekEmptyAtMs ? 'empty' : undefined}>
-              {run.weekEmptyAtMs
-                ? t('quota_forecast.runs_out', { when: formatDayTime(run.weekEmptyAtMs, locale) })
-                : t('quota_forecast.lasts', { when: formatDayTime(timeline.untilMs, locale) })}
-            </dd>
-            {run.weekEmptyAtMs && run.weekBackAtMs && (
-              <dd>
-                {t('quota_forecast.serves_again', {
-                  when: formatDayTime(run.weekBackAtMs, locale),
-                })}
-              </dd>
-            )}
-          </dl>
+          <p className={styles.pace}>
+            {[
+              run.burn > 0
+                ? t('quota_forecast.pace_burn', { pace: paceName, value: formatShare(run.burn) })
+                : t('quota_forecast.pace_idle', { pace: paceName }),
+              run.weekEmptyAtMs
+                ? t('quota_forecast.pace_runs_out', {
+                    when: formatDayTime(run.weekEmptyAtMs, locale),
+                  })
+                : t('quota_forecast.pace_lasts', { when: formatDayTime(timeline.untilMs, locale) }),
+            ].join(' · ')}
+          </p>
         )}
       </div>
 
@@ -315,6 +336,9 @@ function ProviderForecast({
           now={now}
           colour={providerColour(provider.provider)}
           matched={matched}
+          details={details}
+          onDetails={onDetails}
+          name={`forecast-details-${provider.provider}`}
           title={`${providerTitle(provider.provider)} ${model ? t('quota_forecast.left_title_model', { model }) : t('quota_forecast.left_title')}`}
         />
       )}
@@ -386,9 +410,12 @@ function ProviderForecast({
 
 const PAD = { top: 20, right: 14, bottom: 24, left: 42 };
 
-/** How the pooled line is drawn in each stretch. */
+/** How the pooled line is drawn in each stretch, with Details on. */
 const LOOK = { read: styles.lineRead, unread: styles.lineUnread, estimated: styles.lineEstimated };
 const HEIGHT = 232;
+
+/** The space a point takes on the chart, for the label to keep off. */
+const dot = (x: number, y: number): Box => ({ x: x - 6, y: y - 6, width: 12, height: 12 });
 
 function ForecastChart({
   view,
@@ -397,6 +424,9 @@ function ForecastChart({
   now,
   colour,
   matched,
+  details,
+  onDetails,
+  name,
   title,
 }: {
   view: QuotaPilotTimelineView;
@@ -405,6 +435,9 @@ function ForecastChart({
   now: number;
   colour: string;
   matched: Set<string> | null;
+  details: boolean;
+  onDetails: (on: boolean) => void;
+  name: string;
   title: string;
 }) {
   const { t, i18n } = useTranslation();
@@ -429,50 +462,111 @@ function ForecastChart({
   const chosen = picked !== null ? nearestStop(stops, picked) : nowStop(stops, now);
   const shown = hovered !== null && hovered < stops.length ? hovered : chosen;
 
-  const capacityTop = Math.max(
-    view.capacity,
-    view.forecast.length,
-    ...view.pooled.map((p) => p[2])
-  );
-  const { max, ticks } = percentTicks(capacityTop);
-  const f: Frame = {
-    width,
-    height: HEIGHT,
-    pad: PAD,
-    from: timeline.fromMs,
-    to: timeline.untilMs,
-    max,
-  };
-  const since = Math.max(view.sinceMs, timeline.fromMs);
-  const spans = spansOf(since, now, view.unread, view.estimated);
-  const capacityLine = view.pooled.map((p) => [p[0], p[2]]);
-  const stop: Stop | undefined = stops[shown];
-  const nowX = xOf(f, now);
-  // When no account can serve and when one can again: marked on the forecast line, its label
-  // kept inside the plot.
+  // When no account can serve: one point on the forecast line and one line of words, called the
+  // week running out when that is what it is.
   const empty = run?.emptyAtMs ?? null;
-  const back = run?.backAtMs ?? null;
-  const dayTime = (ms: number) => `${formatDay(ms, locale)} ${formatTime(ms, locale)}`;
-  const emptyLines =
+  const emptyText =
     empty === null
-      ? []
-      : [
-          `${t('quota_forecast.empty_mark')} ${dayTime(empty)}`,
-          ...(back === null ? [] : [t('quota_forecast.serves_again', { when: dayTime(back) })]),
-        ];
-  const emptyText = emptyLines.join('\n');
+      ? ''
+      : t(empty === run?.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.empty_mark', {
+          when: formatDayTime(empty, locale),
+        });
   const emptyRef = useRef<SVGTextElement>(null);
-  // The label's measured size, its top from its first baseline, for the plate behind it.
-  const [emptyBox, setEmptyBox] = useState({ width: 0, top: 0, height: 0 });
+  // The words' measured size, their top from the baseline; guessed until the page has drawn them.
+  const [measured, setMeasured] = useState({ text: '', width: 0, height: 0, top: 0 });
   useLayoutEffect(() => {
     const text = emptyRef.current;
     if (!text) return;
-    const box = text.getBBox();
-    setEmptyBox({ width: box.width, top: box.y - text.y.baseVal[0].value, height: box.height });
+    const b = text.getBBox();
+    const top = b.y - text.y.baseVal[0].value;
+    setMeasured({ text: emptyText, width: b.width, height: b.height, top });
   }, [emptyText]);
-  const emptyX = empty === null ? 0 : xOf(f, empty);
-  const emptyY = run && empty !== null ? yOf(f, stepAt(run.points, empty) ?? 0) : 0;
-  const emptyLabel = labelAt(f, emptyX, emptyY, emptyBox.width, emptyLines.length);
+  const size =
+    measured.text === emptyText ? measured : { width: emptyText.length * 6, height: 13, top: -10 };
+
+  // Everything drawn, in pixels; the label's place depends on the lines and points, so it is worked
+  // out only when something drawn changes, not as the pointer moves.
+  const drawn = useMemo(() => {
+    const capacityTop = Math.max(
+      view.capacity,
+      view.forecast.length,
+      ...view.pooled.map((p) => p[2])
+    );
+    const { max, ticks } = percentTicks(capacityTop);
+    const f: Frame = {
+      width,
+      height: HEIGHT,
+      pad: PAD,
+      from: timeline.fromMs,
+      to: timeline.untilMs,
+      max,
+    };
+    const since = Math.max(view.sinceMs, timeline.fromMs);
+    const nowX = xOf(f, now);
+    const pooled = stepPoints(f, view.pooled, since, now);
+    const ahead = run && run.points.length > 1 ? linePoints(f, run.points) : [];
+    const accounts = details
+      ? view.accounts
+          .filter((a) => a.counted && (!matched || matched.has(a.id)))
+          .map((a) => ({
+            id: a.id,
+            corners: stepPoints(
+              f,
+              a.points,
+              Math.max(since, a.points[0]?.[0] ?? since),
+              Math.min(now, a.untilMs ?? now)
+            ),
+          }))
+      : [];
+    const capacity = details
+      ? [
+          stepPoints(
+            f,
+            view.pooled.map((p) => [p[0], p[2]]),
+            since,
+            now
+          ),
+          view.forecast.length > 0
+            ? [
+                [nowX, yOf(f, view.forecast.length)],
+                [xOf(f, timeline.untilMs), yOf(f, view.forecast.length)],
+              ]
+            : [],
+        ]
+      : [];
+    const marks = (details ? marksIn(view, since, now) : []).map((m) => ({
+      ...m,
+      x: xOf(f, m.atMs),
+      y: yOf(f, stepAt(view.pooled, m.atMs) ?? 0),
+    }));
+    const point =
+      run && empty !== null
+        ? { x: xOf(f, empty), y: yOf(f, stepAt(run.points, empty) ?? 0) }
+        : null;
+    const label =
+      point &&
+      placeLabel(
+        f,
+        point.x,
+        point.y,
+        size.width,
+        size.height,
+        // The pool's line and the pace's are never crossed; Details' fainter lines break around it.
+        [pooled, ahead],
+        [
+          dot(point.x, point.y),
+          dot(nowX, yOf(f, stepAt(view.pooled, now) ?? 0)),
+          ...marks.map((m) => dot(m.x, m.y)),
+        ],
+        nowX
+      );
+    return { f, ticks, since, nowX, pooled, ahead, accounts, capacity, marks, point, label };
+  }, [view, run, timeline, now, width, details, matched, empty, size.width, size.height]);
+  const { f, ticks, since, nowX, pooled, ahead, accounts, capacity, marks, point, label } = drawn;
+  const spans = details ? spansOf(since, now, view.unread, view.estimated) : [];
+  const stop: Stop | undefined = stops[shown];
+  const mask = `forecast-label-${useId().replace(/[^\w-]/g, '')}`;
+  const faint = label ? `url(#${mask})` : undefined;
 
   const card = stop ? cardOf(stop) : null;
   function cardOf(s: Stop) {
@@ -502,12 +596,14 @@ function ForecastChart({
         ? `${t('quota_forecast.now')} · ${formatDayTime(s.t, locale)}`
         : formatDayTime(s.t, locale);
     const figure = `${formatShare(s.left)} ${t('quota_ledger.of_capacity', { capacity: Math.round(s.capacity * 100) })}`;
+    const back = servesAgainAt(run, s);
     return {
       when,
       figure,
       sourceText,
       accounts,
       events: events.join(t('quota_usage.list_separator')),
+      back: back === null ? null : formatDayTime(back, locale),
     };
   }
 
@@ -527,6 +623,20 @@ function ForecastChart({
     return nearestStop(stops, tOf(f, ((e.clientX - rect.left) / rect.width) * width));
   };
 
+  // With Details on, the legend names only what this chart draws.
+  const legend = (
+    [
+      [LOOK.read, 'legend_read', spans.some((s) => s.look === 'read')],
+      [LOOK.unread, 'legend_unread', spans.some((s) => s.look === 'unread')],
+      [LOOK.estimated, 'legend_estimated', spans.some((s) => s.look === 'estimated')],
+      [styles.account, 'legend_account', accounts.some((a) => a.corners.length > 0)],
+      [styles.forecastLine, 'legend_forecast', ahead.length > 0],
+      [styles.capacity, 'legend_capacity', capacity.some((c) => c.length > 0)],
+      [styles.markReset, 'legend_reset', marks.some((m) => m.mark === 'reset')],
+      [styles.markLimit, 'legend_limit', marks.some((m) => m.mark !== 'reset')],
+    ] as const
+  ).filter(([, , on]) => details && on);
+
   return (
     <div className={styles.chartBlock} style={{ '--line': colour } as CSSProperties}>
       <div
@@ -545,6 +655,18 @@ function ForecastChart({
         onClick={(e) => stops.length && pick(stopAt(e))}
       >
         <svg width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} aria-hidden="true">
+          {label && (
+            <mask id={mask} maskUnits="userSpaceOnUse" x={0} y={0} width={width} height={HEIGHT}>
+              <rect width={width} height={HEIGHT} fill="white" />
+              <rect
+                x={label.x - LABEL_GAP}
+                y={label.y - LABEL_GAP}
+                width={label.width + 2 * LABEL_GAP}
+                height={label.height + 2 * LABEL_GAP}
+                fill="black"
+              />
+            </mask>
+          )}
           {ticks.map((v) => (
             <g key={v}>
               <line
@@ -553,6 +675,7 @@ function ForecastChart({
                 x2={width - PAD.right}
                 y1={yOf(f, v)}
                 y2={yOf(f, v)}
+                mask={faint}
               />
               <text className={styles.axis} x={PAD.left - 6} y={yOf(f, v) + 3.5} textAnchor="end">
                 {`${Math.round(v * 100)}%`}
@@ -564,88 +687,97 @@ function ForecastChart({
               {formatDay(d, locale)}
             </text>
           ))}
-          <path className={styles.capacity} d={stepPath(f, capacityLine, since, now)} />
-          {view.forecast.length > 0 && (
-            <line
-              className={styles.capacity}
-              x1={nowX}
-              x2={xOf(f, timeline.untilMs)}
-              y1={yOf(f, view.forecast.length)}
-              y2={yOf(f, view.forecast.length)}
-            />
-          )}
+          {capacity.map((c, i) => (
+            <path key={i} className={styles.capacity} d={stepD(c)} mask={faint} />
+          ))}
           <path className={styles.area} d={areaPath(f, view.pooled, since, now)} />
-          {view.accounts
-            .filter((a) => a.counted && (!matched || matched.has(a.id)))
-            .map((a) => (
-              <path
-                key={a.id}
-                className={matched ? styles.accountMatched : styles.account}
-                d={stepPath(
-                  f,
-                  a.points,
-                  Math.max(since, a.points[0]?.[0] ?? since),
-                  Math.min(now, a.untilMs ?? now)
-                )}
-              />
-            ))}
-          {spans.map((s) => (
+          {accounts.map((a) => (
             <path
-              key={`${s.look}${s.from}`}
-              className={LOOK[s.look]}
-              d={stepPath(f, view.pooled, s.from, s.to)}
+              key={a.id}
+              className={matched ? styles.accountMatched : styles.account}
+              d={stepD(a.corners)}
+              mask={faint}
             />
           ))}
-          {run && run.points.length > 1 && (
-            <path className={styles.forecastLine} d={linePath(f, run.points)} />
+          {details ? (
+            spans.map((s) => (
+              <path
+                key={`${s.look}${s.from}`}
+                className={LOOK[s.look]}
+                d={stepD(stepPoints(f, view.pooled, s.from, s.to))}
+              />
+            ))
+          ) : (
+            <path className={styles.lineRead} d={stepD(pooled)} />
           )}
-          <line
-            className={styles.now}
-            x1={nowX}
-            x2={nowX}
-            y1={PAD.top - 6}
-            y2={HEIGHT - PAD.bottom}
-          />
+          {ahead.length > 0 && <path className={styles.forecastLine} d={lineD(ahead)} />}
+          {/* Now's line, and the picked point's below, break where they would run through the label. */}
+          {around(nowX, PAD.top - 6, HEIGHT - PAD.bottom, label).map(([y1, y2]) => (
+            <line key={y1} className={styles.now} x1={nowX} x2={nowX} y1={y1} y2={y2} />
+          ))}
           <text className={styles.nowLabel} x={nowX} y={PAD.top - 9} textAnchor="middle">
             {t('quota_forecast.now')}
           </text>
-          {marksIn(view, since, now).map((m) => (
+          {marks.map((m) => (
             <circle
               key={`${m.label}${m.atMs}`}
               className={m.mark === 'reset' ? styles.markReset : styles.markLimit}
-              cx={xOf(f, m.atMs)}
-              cy={yOf(f, stepAt(view.pooled, m.atMs) ?? 0)}
+              cx={m.x}
+              cy={m.y}
               r={3.5}
             />
           ))}
-          {empty !== null && (
-            <g className={styles.empty}>
-              <rect
-                x={emptyLabel.x - emptyBox.width / 2 - 4}
-                y={emptyLabel.y + emptyBox.top - 2}
-                width={emptyBox.width + 8}
-                height={emptyBox.height + 4}
-                rx={3}
-              />
-              <circle cx={emptyX} cy={emptyY} r={4} />
-              <text ref={emptyRef} x={emptyLabel.x} y={emptyLabel.y} textAnchor="middle">
-                {emptyLines.map((line, i) => (
-                  <tspan key={line} x={emptyLabel.x} dy={i ? LABEL_LINE : 0}>
-                    {line}
-                  </tspan>
-                ))}
+          {point && label && (
+            <g className={styles.runOut}>
+              <circle cx={point.x} cy={point.y} r={5} />
+              <text
+                ref={emptyRef}
+                x={label.x + label.width / 2}
+                y={label.y - size.top}
+                textAnchor="middle"
+              >
+                {emptyText}
               </text>
             </g>
           )}
           {stop && (
             <g className={styles.cursor}>
-              <line x1={xOf(f, stop.t)} x2={xOf(f, stop.t)} y1={PAD.top} y2={HEIGHT - PAD.bottom} />
+              {around(xOf(f, stop.t), PAD.top, HEIGHT - PAD.bottom, label).map(([y1, y2]) => (
+                <line key={y1} x1={xOf(f, stop.t)} x2={xOf(f, stop.t)} y1={y1} y2={y2} />
+              ))}
               <circle cx={xOf(f, stop.t)} cy={yOf(f, stop.left)} r={4} />
             </g>
           )}
         </svg>
       </div>
-      <Legend />
+      <div className={styles.chartFoot}>
+        <span className={styles.detailsSwitch}>
+          <ToggleSwitch
+            name={name}
+            checked={details}
+            onChange={onDetails}
+            label={<span className={styles.detailsLabel}>{t('quota_forecast.details')}</span>}
+          />
+        </span>
+        {legend.length > 0 && (
+          <ul className={styles.legend}>
+            {legend.map(([look, key]) => (
+              <li key={key}>
+                {look === styles.markReset || look === styles.markLimit ? (
+                  <svg width="10" height="10" aria-hidden="true">
+                    <circle className={look} cx="5" cy="5" r="3.5" />
+                  </svg>
+                ) : (
+                  <svg width="22" height="8" aria-hidden="true">
+                    <line className={look} x1="1" x2="21" y1="4" y2="4" />
+                  </svg>
+                )}
+                {t(`quota_forecast.${key}`)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       {card && (
         <BarCard
           title={card.when}
@@ -654,44 +786,10 @@ function ForecastChart({
             { label: t('quota_forecast.card_source'), value: card.sourceText },
             { label: t('quota_forecast.card_accounts'), value: card.accounts },
             { label: t('quota_forecast.card_events'), value: card.events },
+            ...(card.back ? [{ label: t('quota_forecast.serves_again'), value: card.back }] : []),
           ]}
         />
       )}
     </div>
-  );
-}
-
-function Legend() {
-  const { t } = useTranslation();
-  const items: [string, string][] = [
-    [LOOK.read, 'legend_read'],
-    [LOOK.unread, 'legend_unread'],
-    [LOOK.estimated, 'legend_estimated'],
-    [styles.forecastLine, 'legend_forecast'],
-    [styles.capacity, 'legend_capacity'],
-  ];
-  return (
-    <ul className={styles.legend}>
-      {items.map(([look, key]) => (
-        <li key={key}>
-          <svg width="22" height="8" aria-hidden="true">
-            <line className={look} x1="1" x2="21" y1="4" y2="4" />
-          </svg>
-          {t(`quota_forecast.${key}`)}
-        </li>
-      ))}
-      <li>
-        <svg width="10" height="10" aria-hidden="true">
-          <circle className={styles.markReset} cx="5" cy="5" r="3.5" />
-        </svg>
-        {t('quota_forecast.legend_reset')}
-      </li>
-      <li>
-        <svg width="10" height="10" aria-hidden="true">
-          <circle className={styles.markLimit} cx="5" cy="5" r="3.5" />
-        </svg>
-        {t('quota_forecast.legend_limit')}
-      </li>
-    </ul>
   );
 }

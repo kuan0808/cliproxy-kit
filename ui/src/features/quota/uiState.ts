@@ -6,6 +6,8 @@ export type QuotaUiState = {
   view?: QuotaView;
   /** Ledger shows full emails instead of masked labels. */
   showEmails?: boolean;
+  /** The providers whose Forecast card has Details on. */
+  forecastDetails?: string[];
 };
 
 const QUOTA_UI_STATE_KEY = 'quota-pilot.uiState';
@@ -27,6 +29,9 @@ export const readQuotaUiState = (): QuotaUiState | null => {
       tab: typeof parsed.tab === 'string' && parsed.tab ? parsed.tab : undefined,
       view: isQuotaView(parsed.view) ? parsed.view : undefined,
       showEmails: typeof parsed.showEmails === 'boolean' ? parsed.showEmails : undefined,
+      forecastDetails: Array.isArray(parsed.forecastDetails)
+        ? parsed.forecastDetails.filter((p) => typeof p === 'string')
+        : undefined,
     };
   } catch {
     return null;
