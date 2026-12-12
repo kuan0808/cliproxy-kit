@@ -430,7 +430,7 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
 - **The forecast is the pace continued,** not a guess at your week: it spends first the account
   whose week resets soonest, as new sessions do, refills each window at its reset, and counts every
   account as 100% whatever its plan. Fable's week before quota-pilot 0.2.3 recorded it is estimated
-  from Fable requests and drawn dotted. See
+  from Fable requests and drawn dotted with **Details** on. See
   [quota left over time](docs/architecture.md#quota-left-over-time).
 - **Fast modes:** Codex's Fast (`service_tier = "fast"`) uses included limits 2.5 times as fast, and
   counts so. Claude Code's `/fast` is billed to usage credits, not plan limits, so it counts for
