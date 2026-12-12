@@ -156,15 +156,16 @@ the band warns and counts that turn as cold, toward the account a failover would
 best-ranked other account, not resting, not used up, that a pick has listed for the session's model
 since that account last failed (`switch_back`'s evidence); with none known, no warning.
 
-Each pick carries no request identity, so an episode belongs to the binding and model: the main
-request, its side requests and parent-following subagents all take part, and a success of any of
-them on the account ends it. quota-pilot learns of a failure from its usage record, which the proxy
-delivers a moment after the attempt ends: a pick that does not offer the bound account while an
-attempt it was just answered with has no record waits up to the record wait for it. When a pick
-answers another account, that moment is the binding's takeover boundary: a failure of an attempt
-sent before it never starts a retry, as its request has moved on. A switch, a route and a move
-advance the session's generation, which ends any episode, and a record sent before says nothing of
-it.
+From CLIProxyAPI 8.1 a pick carries the proxy's ids of its request, but quota-pilot reads none
+([Upstream behaviour it relies on](#upstream-behaviour-it-relies-on)), so an episode belongs to the
+binding and model: the main request, its side requests and parent-following subagents all take
+part, and a success of any of them on the account ends it. quota-pilot learns of a failure from
+its usage record, which the proxy delivers a moment after the attempt ends: a pick that does not
+offer the bound account while an attempt it was just answered with has no record waits up to the
+record wait for it. When a pick answers another account, that moment is the binding's takeover
+boundary: a failure of an attempt sent before it never starts a retry, as its request has moved
+on. A switch, a route and a move advance the session's generation, which ends any episode, and a
+record sent before says nothing of it.
 
 **A message thread.** From CLIProxyAPI 8.0.68 a request that continues a Claude message thread goes
 only to the account that answered the message it continues: the pick is offered that account
@@ -453,7 +454,8 @@ quota-pilot looks up the address apart from the request and shows the first DNS 
 `100.64.0.0/10` it asks Tailscale's MagicDNS at `100.100.100.100` for up to one second because the
 system resolver can miss those reverse lookups. If that yields no name, the system resolver gets
 the rest of the five-second limit. All other addresses go straight to the system resolver. A
-failed refresh keeps the last known name. A session's device and what ran it are two tags on the page.
+failed refresh keeps the last known name. A session's device and what ran it are two tags on the
+page.
 
 Sessions are placed in projects by their repository. The band names it by its remote
 (`github.com/owner/name`), the same on every device and in every worktree, and a session no band
