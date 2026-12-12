@@ -1,12 +1,12 @@
 /**
- * The usage view's summary card. Each provider in the scope gets a block in its own unit, a part of
- * one of its accounts' weekly quota (5-hour quota over 5h), never added to another provider's. Over
- * the current week or 5-hour window a block shows each account's window as a bar, and beneath it
- * the days of the week or the 5-hour windows of the last day; over 7 or 30 days, what each day
- * used. Below the blocks: what the tokens were and how well the cache worked.
+ * The usage view's chart: when the quota went. Each provider in the scope gets a block in its own
+ * unit, a part of one of its accounts' window, never added to another provider's: the days of the
+ * week, the 5-hour windows of the last day, or the days of the last 7 or 30, each coloured by
+ * project as the table beneath is. A bar's figures show while it is pointed at or picked. What the
+ * tokens were and how well the cache worked is told apart, on demand (UsageTokens).
  */
 
-import { Fragment, type CSSProperties } from 'react';
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type {
@@ -120,32 +120,12 @@ function blocksOf(usage: QuotaPilotUsage): Block[] {
 const periodText = (from: number, to: number, locale?: string) =>
   `${formatDay(from, locale)} → ${formatDay(to, locale)}`;
 
-export function UsageSummary({ usage, now }: { usage: QuotaPilotUsage; now: number }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage;
+export function UsageChart({ usage, now }: { usage: QuotaPilotUsage; now: number }) {
   const colourOf = projectColours(usage.projects);
   const blocks = blocksOf(usage);
   const all = usage.mode === 'all';
-  const anyBefore = blocks.some((b) => b.accounts.some((a) => a.beforeLog > 0));
-
   return (
-    <div className={styles.summary}>
-      {all && (
-        <div className={styles.summaryHead}>
-          <div className={styles.crumb}>
-            <strong>{t('quota_usage.all_providers')}</strong>
-            <span className={styles.crumbSep} aria-hidden="true">
-              ›
-            </span>
-            {t(rangeKey(usage.range))}
-          </div>
-          <span className={styles.period}>
-            {isWindowRange(usage.range)
-              ? t(windowKey('all_week_hint', usage.range))
-              : periodText(usage.fromMs, now, locale)}
-          </span>
-        </div>
-      )}
+    <div className={styles.charts}>
       {blocks.map((block) => (
         <div key={block.provider} className={all ? styles.block : undefined}>
           {isWindowRange(usage.range) ? (
@@ -155,56 +135,49 @@ export function UsageSummary({ usage, now }: { usage: QuotaPilotUsage; now: numb
           )}
         </div>
       ))}
-      {usage.composition.requests > 0 && (
-        <div className={styles.split}>
-          <Composition
-            composition={usage.composition}
-            note={
-              isWindowRange(usage.range) && anyBefore
-                ? t(windowKey('composition_week', usage.range))
-                : t(rangeKey(usage.range))
-            }
-            cacheWrites={cacheWritesOf(
-              usage.projects.flatMap((p) => p.sessions.flatMap((x) => x.providers))
-            )}
-          />
-          <Efficiency composition={usage.composition} />
-        </div>
-      )}
     </div>
   );
 }
 
-/** The block's title: in a single scope the scope itself, among all providers the provider. */
-function BlockHead({ block, all, period }: { block: Block; all: boolean; period: string }) {
+/** What the tokens were and how well the cache worked: beside the point of the view, so folded. */
+export function UsageTokens({ usage }: { usage: QuotaPilotUsage }) {
   const { t } = useTranslation();
-  const { account } = block;
+  if (usage.composition.requests === 0) return null;
+  const anyBefore = blocksOf(usage).some((b) => b.accounts.some((a) => a.beforeLog > 0));
   return (
-    <div className={all ? styles.blockHead : styles.summaryHead}>
+    <details className={styles.method}>
+      <summary>{t('quota_usage.tokens_title')}</summary>
+      <div className={styles.split}>
+        <Composition
+          composition={usage.composition}
+          note={
+            isWindowRange(usage.range) && anyBefore
+              ? t(windowKey('composition_week', usage.range))
+              : t(rangeKey(usage.range))
+          }
+          cacheWrites={cacheWritesOf(
+            usage.projects.flatMap((p) => p.sessions.flatMap((x) => x.providers))
+          )}
+        />
+        <Efficiency composition={usage.composition} />
+      </div>
+    </details>
+  );
+}
+
+/** Among all providers, the provider a block is for, and what it used over a range of days. */
+function BlockHead({ block, figure }: { block: Block; figure?: string }) {
+  return (
+    <div className={styles.blockHead}>
       <div className={styles.crumb}>
         <span
           className={styles.providerDot}
           style={{ background: providerColour(block.provider) }}
           aria-hidden="true"
         />
-        {all ? <strong>{providerTitle(block.provider)}</strong> : providerTitle(block.provider)}
-        {!all && (
-          <>
-            <span className={styles.crumbSep} aria-hidden="true">
-              ›
-            </span>
-            <strong>{account ? account.label : t('quota_usage.total')}</strong>
-          </>
-        )}
-        <span className={styles.chip}>
-          {account
-            ? account.offProxy
-              ? t('quota_usage.account_removed')
-              : account.plan || '—'
-            : block.accounts.map((a) => a.label).join(' + ') || t('quota_usage.no_accounts')}
-        </span>
+        <strong>{providerTitle(block.provider)}</strong>
       </div>
-      {period && <span className={styles.period}>{period}</span>}
+      {figure && <span className={styles.period}>{figure}</span>}
     </div>
   );
 }
@@ -228,7 +201,6 @@ function WindowBlock({
   const locale = i18n.resolvedLanguage;
   const range = usage.range;
   const whenOf = (ms: number | null) => (ms ? formatDayTime(ms, locale) : '—');
-  const { account } = block;
   const accounts = block.accounts.filter((a) => !a.noWindow);
   const anyKnown = accounts.some((a) => a.known);
   const parts: Record<string, number> = {};
@@ -274,75 +246,33 @@ function WindowBlock({
   else if (block.used === 0 && accounts.every((a) => a.known))
     notes.push(t(windowKey('unused_note', range)));
   else if (Object.keys(parts).length === 0 && block.used > block.beforeLog + block.outside) {
-    notes.push(
-      t('quota_usage.not_logged_note')
-    );
+    notes.push(t('quota_usage.not_logged_note'));
   }
+  // The cards above read the accounts the proxy holds; one it no longer holds still counts here.
+  const gone = accounts.filter((a) => a.offProxy && a.known && a.used > 0);
+  if (usage.mode !== 'account' && gone.length > 0)
+    notes.push(
+      t('quota_usage.off_proxy_note', {
+        list: gone
+          .map((a) => `${a.label} ${formatShare(a.used)}`)
+          .join(t('quota_usage.list_separator')),
+      })
+    );
 
-  const period =
-    !all && account?.resetAtMs
-      ? t(windowKey('period_week', range), {
-          from: whenOf(usage.fromMs),
-          to: whenOf(account.resetAtMs),
-        })
-      : t(windowKey('period_week_own', range));
-
+  // Among all providers a block says whose it is; what it used is on the view's cards.
+  const head = all && <BlockHead block={block} />;
   if (accounts.length === 0) {
     // Over 5h: accounts with a weekly quota only.
     return (
       <>
-        <BlockHead block={block} all={all} period="" />
+        {head}
         <p className={styles.foot}>{t('quota_usage.five_none_note')}</p>
       </>
     );
   }
   return (
     <>
-      <BlockHead block={block} all={all} period={period} />
-      <div className={styles.big}>
-        <span className={styles.bigValue}>{anyKnown ? formatShare(block.used) : '—'}</span>
-        <span className={styles.bigUnit}>
-          {t('quota_usage.of_capacity', { value: `${block.capacity * 100}%` })}
-        </span>
-        <span className={styles.bigHint}>
-          {block.capacity > 1
-            ? t(windowKey('capacity_accounts', range), { count: block.capacity })
-            : t(windowKey('capacity_single', range))}
-        </span>
-      </div>
-      <div className={styles.slots} data-many={accounts.length > 1 ? 'true' : undefined}>
-        {accounts.map((a) => (
-          <div key={a.id}>
-            <div className={styles.slotHead}>
-              <strong>{a.label}</strong>
-              <span className={styles.slotValue}>
-                {a.known ? formatShare(a.used) : t(windowKey('not_read', range))}
-              </span>
-              {a.resetAtMs ? (
-                <span className={styles.slotReset}>
-                  {t('quota_usage.resets_at', { when: whenOf(a.resetAtMs) })}
-                </span>
-              ) : (
-                range === '5h' &&
-                a.known && <span className={styles.slotReset}>{t('quota_usage.five_idle')}</span>
-              )}
-            </div>
-            <AccountBar
-              account={a}
-              named={named}
-              colourOf={colourOf}
-              outside={t('quota_usage.outside')}
-            />
-          </div>
-        ))}
-      </div>
-      <Legend
-        parts={parts}
-        named={named}
-        beforeLog={block.beforeLog}
-        outside={block.outside}
-        colourOf={colourOf}
-      />
+      {head}
       {range === '5h' ? (
         <WindowsChart usage={usage} block={block} named={named} colourOf={colourOf} />
       ) : (
@@ -354,70 +284,6 @@ function WindowBlock({
         </p>
       ))}
     </>
-  );
-}
-
-/** One account's window: what was used before logging, each project, outside, and what is left. */
-function AccountBar({
-  account,
-  named,
-  colourOf,
-  outside,
-}: {
-  account: QuotaPilotUsageAccount;
-  named: string[];
-  colourOf: (name: string) => string;
-  outside: string;
-}) {
-  const { t } = useTranslation();
-  const rest = Object.entries(account.projects)
-    .filter(([name]) => !named.includes(name))
-    .reduce((sum, [, x]) => sum + x, 0);
-  const segments = [
-    {
-      key: 'before',
-      label: t('quota_usage.before_log'),
-      used: account.beforeLog,
-      className: styles.hatch,
-      colour: undefined,
-    },
-    ...named.map((name) => ({
-      key: `p-${name}`,
-      label: projectLabel(t, name),
-      used: account.projects[name] ?? 0,
-      className: undefined,
-      colour: colourOf(name),
-    })),
-    {
-      key: 'rest',
-      label: t('quota_usage.other_projects'),
-      used: rest,
-      className: undefined,
-      colour: REST_COLOUR,
-    },
-    {
-      key: 'outside',
-      label: outside,
-      used: account.outside,
-      className: undefined,
-      colour: 'var(--usage-other)',
-    },
-  ].filter((s) => s.used > 0);
-  return (
-    <div
-      className={styles.bar}
-      role="img"
-      aria-label={`${account.label}: ${segments.map((s) => `${s.label} ${formatShare(s.used)}`).join(', ') || formatShare(0)}`}
-    >
-      {segments.map((s) => (
-        <span
-          key={s.key}
-          className={s.className}
-          title={`${s.label} ${formatShare(s.used)}`}
-          style={{ width: `${s.used * 100}%`, background: s.colour } as CSSProperties}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -495,28 +361,22 @@ function RangeBlock({
   )
     notes.push(t('quota_usage.range_unused_note'));
 
+  // What the range used, and from when it is logged, in one line: among all providers on the
+  // provider's head.
+  const figure = [
+    periodText(usage.fromMs, now, locale),
+    `${t('quota_usage.range_used')} ${block.known ? formatShare(block.used) : '—'}`,
+    since,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <>
-      <BlockHead
-        block={block}
-        all={all}
-        period={all ? '' : `${t(rangeKey(usage.range))} · ${periodText(usage.fromMs, now, locale)}`}
-      />
-      <div className={styles.big}>
-        <span className={styles.bigLead}>{t('quota_usage.range_used')}</span>
-        <span className={styles.bigValue}>{block.known ? formatShare(block.used) : '—'}</span>
-        <span className={styles.bigHint}>
-          {t('quota_usage.range_hint')}
-          {since && <> · {since}</>}
-        </span>
-      </div>
-      <Legend
-        parts={parts}
-        named={top}
-        beforeLog={block.beforeLog}
-        outside={block.outside}
-        colourOf={colourOf}
-      />
+      {all ? (
+        <BlockHead block={block} figure={figure} />
+      ) : (
+        <p className={styles.rangeFigure}>{figure}</p>
+      )}
       <DailyChart usage={usage} block={block} named={top} colourOf={colourOf} />
       {notes.map((note) => (
         <p key={note} className={styles.foot}>
@@ -822,63 +682,6 @@ function WindowsChart({
       />
       {since && <p className={styles.foot}>{since}</p>}
     </>
-  );
-}
-
-/** The block's projects, largest first, then what no project holds. */
-function Legend({
-  parts,
-  named,
-  beforeLog,
-  outside,
-  colourOf,
-}: {
-  parts: Record<string, number>;
-  named: string[];
-  beforeLog: number;
-  outside: number;
-  colourOf: (name: string) => string;
-}) {
-  const { t } = useTranslation();
-  const rest = Object.entries(parts)
-    .filter(([name]) => !named.includes(name))
-    .reduce((sum, [, x]) => sum + x, 0);
-  if (named.length === 0 && rest <= 0 && beforeLog <= 0 && outside <= 0) return null;
-  return (
-    <ul className={styles.legend}>
-      {named.map((name) => (
-        <li key={name || '-'}>
-          <span className={styles.dot} style={{ background: colourOf(name) }} aria-hidden="true" />
-          <span className={styles.legendName}>{projectLabel(t, name)}</span>
-          <span className={styles.legendValue}>{formatShare(parts[name])}</span>
-        </li>
-      ))}
-      {rest > 0 && (
-        <li>
-          <span className={styles.dot} style={{ background: REST_COLOUR }} aria-hidden="true" />
-          {t('quota_usage.other_projects')}
-          <span className={styles.legendValue}>{formatShare(rest)}</span>
-        </li>
-      )}
-      {beforeLog > 0 && (
-        <li>
-          <span className={`${styles.dot} ${styles.hatch}`} aria-hidden="true" />
-          {t('quota_usage.before_log')}
-          <span className={styles.legendValue}>{formatShare(beforeLog)}</span>
-        </li>
-      )}
-      {outside > 0 && (
-        <li title={t('quota_usage.outside_hint')}>
-          <span
-            className={styles.dot}
-            style={{ background: 'var(--usage-other)' }}
-            aria-hidden="true"
-          />
-          {t('quota_usage.outside')}
-          <span className={styles.legendValue}>{formatShare(outside)}</span>
-        </li>
-      )}
-    </ul>
   );
 }
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
@@ -41,6 +41,7 @@ import {
 } from '@/services/api/quotaPilot';
 import type { QuotaPilotTimeline, QuotaPilotTimelinePace } from '@/types';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
+import { mount, withDom } from './setup/dom';
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
 const H = 3_600_000;
@@ -429,13 +430,33 @@ describe('timeline chart model', () => {
     expect(mixedPlans({ ...week, accounts: week.accounts.slice(1) })).toEqual([]);
   });
 
-  test("the Ledger learns when each provider's week runs out at the opening pace", () => {
+  test("the Ledger learns when each provider's weekly windows run out at the opening pace", () => {
     expect(lastingOf(timeline)).toEqual({
-      claude: { weekEmptyAtMs: NOW + 132 * H, untilMs: NOW + 7 * DAY_MS },
+      claude: { '7d': { weekEmptyAtMs: NOW + 132 * H, untilMs: NOW + 7 * DAY_MS } },
     });
     // A 5-hour window that stops every account is not the week running out.
     expect(lastingOf(stall)).toEqual({
-      claude: { weekEmptyAtMs: null, untilMs: NOW + 7 * DAY_MS },
+      claude: { '7d': { weekEmptyAtMs: null, untilMs: NOW + 7 * DAY_MS } },
+    });
+    // Fable's week, once it has accounts to forecast, is told apart from the provider's week.
+    const fableRun = { pace: '24h', burn: 0.05, week_empty_at: NOW + 17 * H, points: [] };
+    const both = normalizeQuotaPilotTimeline({
+      ...rawTimeline,
+      providers: [
+        {
+          provider: 'claude',
+          views: [
+            rawTimeline.providers[0].views[0],
+            { ...rawTimeline.providers[0].views[1], forecast: [A], paces: [fableRun] },
+          ],
+        },
+      ],
+    });
+    expect(lastingOf(both)).toEqual({
+      claude: {
+        '7d': { weekEmptyAtMs: NOW + 132 * H, untilMs: NOW + 7 * DAY_MS },
+        '7d_fable': { weekEmptyAtMs: NOW + 17 * H, untilMs: NOW + 7 * DAY_MS },
+      },
     });
     expect(lastingOf(null)).toEqual({});
   });
@@ -653,6 +674,8 @@ const props: QuotaForecastViewProps = {
   onPace: () => {},
   details: [],
   onDetails: () => {},
+  kind: '7d',
+  onKind: () => {},
   state: { status: 'ready', timeline, failure: null, latest: timeline },
 };
 const render = (over: Partial<QuotaForecastViewProps> = {}) =>
@@ -675,7 +698,7 @@ describe('Forecast view', () => {
     const words = text(markup);
     expect(words).toContain('Weekly quota left');
     expect(markup).toContain('>120%</span>');
-    expect(words).toContain('of 200%');
+    expect(words).toContain('/ 200%');
     expect(paceText(markup)).toBe(
       `24 h pace 10%/h · runs out ${formatDayTime(NOW + 132 * H, 'en')}`
     );
@@ -737,14 +760,15 @@ describe('Forecast view', () => {
     ]);
   });
 
-  test('opens its card on now, and the chart is one stop that names it', () => {
+  test('shows no card at rest, and the chart is one stop that names now', () => {
     const markup = render();
     expect(markup).toContain('role="slider"');
     expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
     expect(markup).toContain(`aria-valuenow="5"`);
-    expect(text(markup)).toContain(`Now · ${formatDayTime(NOW, 'en')}`);
+    expect(markup).not.toContain('class="pop"');
+    expect(text(markup)).not.toContain(`Now · ${formatDayTime(NOW, 'en')}`);
     expect(markup).toContain(
-      `aria-valuetext="Now · ${formatDayTime(NOW, 'en')}: 120% of 200% · Read"`
+      `aria-valuetext="Now · ${formatDayTime(NOW, 'en')}: 120% / 200% · Read"`
     );
   });
 
@@ -758,16 +782,19 @@ describe('Forecast view', () => {
         },
       ],
     };
-    const words = text(
-      render({ state: { status: 'ready', timeline: quiet, failure: null, latest: quiet } })
-    );
-    expect(words).toContain('No account read; each from its last reading');
+    const markup = render({
+      state: { status: 'ready', timeline: quiet, failure: null, latest: quiet },
+    });
+    expect(markup).toMatch(/aria-valuetext="[^"]*· No account read; each from its last reading"/);
   });
 
-  test('tells resets in place, limit changes, mixed plans and an account removed', () => {
-    const words = text(render());
+  test('tells mixed plans; with Details on, resets in place, limit changes and each account', () => {
+    const plain = text(render());
+    expect(plain).toContain('These accounts are on different plans: max, pro.');
+    expect(plain).not.toContain('Seen in these 7 days');
+    expect(plain).not.toContain('70% left');
+    const words = text(render({ details: ['claude'] }));
     expect(words).toContain('Seen in these 7 days: 1 reset in place, 1 limit change.');
-    expect(words).toContain('These accounts are on different plans: max, pro.');
     expect(words).toContain(`Not on the proxy since ${formatDayTime(NOW - 2 * DAY_MS, 'en')}`);
     expect(words).toContain('70% left');
   });
@@ -787,30 +814,30 @@ describe('Forecast view', () => {
     expect(cy).toBeCloseTo(20 + (1 - 1.1 / 2) * 188, 5);
   });
 
-  test('picked where it runs out, the card says it serves again only when both windows have', () => {
-    const markup = render({
-      state: { status: 'ready', timeline: besideFive, failure: null, latest: besideFive },
-    });
-    expect(paceText(markup)).toBe(`24 h pace 10%/h · runs out ${formatDayTime(NOW, 'en')}`);
-    const card = text(markup.slice(markup.indexOf('Now ·')));
-    expect(card).toMatch(new RegExp(`Serves again\\s+${formatDayTime(NOW + 4 * H, 'en')}`));
-    expect(card).not.toContain(formatDayTime(NOW + 2 * H, 'en'));
-  });
-
   test('a pace that lasts says so, and how little it used', () => {
     expect(paceText(render({ pace: '1h' }))).toBe(
       `1 h pace: nothing used · lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`
     );
   });
 
-  test('offers each model of the provider, and the search narrows the accounts', () => {
+  test('offers each window of the provider, and a search lists the accounts it finds', () => {
     const markup = render({ search: 'b•' });
-    expect(markup).toContain('aria-pressed="true">All models</button>');
-    expect(markup).toContain('>Fable</button>');
+    expect(markup).toContain('aria-pressed="true">Weekly</button>');
+    expect(markup).toContain('aria-pressed="false">Weekly Fable</button>');
     const list = text(markup.slice(markup.indexOf('aria-label="Accounts"')));
     expect(list).toContain('b•••');
     expect(list).not.toContain('a•••');
     expect(text(render({ search: 'zz' }))).toContain('No account matches the search.');
+  });
+
+  test("shows the page's window where the provider has it, else its week", () => {
+    const markup = render({ kind: '7d_fable' });
+    expect(markup).toContain('aria-pressed="true">Weekly Fable</button>');
+    expect(text(markup)).toContain('Weekly Fable quota left');
+    // Claude has no Opus week to show: its card stays on its week.
+    const opus = render({ kind: '7d_opus' });
+    expect(opus).toContain('aria-pressed="true">Weekly</button>');
+    expect(text(opus)).toContain('Weekly quota left');
   });
 
   test('says when it cannot read, has nothing to chart, or is loading', () => {
@@ -855,13 +882,101 @@ describe('Ledger', () => {
           })
         )
       );
-    expect(ledger(lastingOf(timeline))).toContain(
-      `Runs out ${formatDayTime(NOW + 132 * H, 'en')} at the last 24 h's pace`
-    );
+    expect(ledger(lastingOf(timeline))).toContain(`Runs out ${formatDayTime(NOW + 132 * H, 'en')}`);
     // A 5-hour window that stops every account leaves the week lasting.
     expect(ledger(lastingOf(stall))).toContain(
-      `Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')} at the last 24 h's pace`
+      `Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`
     );
-    expect(ledger({})).not.toContain('24 h');
+    expect(ledger({})).not.toMatch(/Runs out|Lasts past/);
+  });
+});
+
+describe("the chart's card", () => {
+  withDom();
+  const open = (over: Partial<QuotaForecastViewProps> = {}) =>
+    mount(createElement(QuotaForecastView, { ...props, ...over }));
+  /** The chart, laid out 720 px wide as a page would, so a pointer at x falls on a time. */
+  const chartOf = (host: HTMLElement) => {
+    const chart = host.querySelector<HTMLElement>('[role="slider"]')!;
+    chart.getBoundingClientRect = () => new DOMRect(0, 0, 720, 232);
+    return chart;
+  };
+  const card = (host: HTMLElement) => host.querySelector('.pop');
+  const pinned = (host: HTMLElement) => card(host)?.hasAttribute('data-pinned');
+  const key = (chart: HTMLElement, name: string) =>
+    chart.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+  const click = (chart: HTMLElement, x: number) =>
+    chart.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x }));
+
+  test('floats while a point is pointed at, and goes when the pointer leaves', async () => {
+    const page = await open();
+    const chart = chartOf(page.host);
+    expect(card(page.host)).toBeNull();
+    await page.run(() => {
+      chart.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 300 }));
+    });
+    expect(pinned(page.host)).toBe(false);
+    await page.run(() => {
+      chart.dispatchEvent(
+        new PointerEvent('pointerout', { bubbles: true, relatedTarget: page.host.parentElement })
+      );
+    });
+    expect(card(page.host)).toBeNull();
+    page.unmount();
+  });
+
+  test('with the keyboard on the chart it shows now; a key picks and pins, Escape lets go', async () => {
+    const page = await open();
+    const chart = chartOf(page.host);
+    await page.run(() => chart.focus());
+    expect(pinned(page.host)).toBe(false);
+    expect(card(page.host)?.textContent).toContain(`Now · ${formatDayTime(NOW, 'en')}`);
+    await page.run(() => key(chart, 'ArrowLeft'));
+    expect(pinned(page.host)).toBe(true);
+    expect(card(page.host)?.textContent).toContain(formatDayTime(NOW - 2 * H, 'en'));
+    await page.run(() => key(chart, 'Escape'));
+    expect(pinned(page.host)).toBe(false);
+    expect(card(page.host)?.textContent).toContain('Now ·');
+    await page.run(() => chart.blur());
+    expect(card(page.host)).toBeNull();
+    page.unmount();
+  });
+
+  test('a click picks a point and pins its card; a click on it again lets it go', async () => {
+    const page = await open();
+    const chart = chartOf(page.host);
+    await page.run(() => click(chart, 300));
+    expect(pinned(page.host)).toBe(true);
+    await page.run(() => click(chart, 300));
+    expect(card(page.host)).toBeNull();
+    page.unmount();
+  });
+
+  test('where it runs out, the card says it serves again only when both windows have', async () => {
+    const page = await open({
+      state: { status: 'ready', timeline: besideFive, failure: null, latest: besideFive },
+    });
+    await page.run(() => chartOf(page.host).focus());
+    const words = card(page.host)?.textContent ?? '';
+    expect(words).toMatch(new RegExp(`Serves again\\s*${formatDayTime(NOW + 4 * H, 'en')}`));
+    expect(words).not.toContain(formatDayTime(NOW + 2 * H, 'en'));
+    page.unmount();
+  });
+
+  test("Details and the window are the page's: pressing them asks the page", async () => {
+    const onDetails = mock((_provider: string, _on: boolean) => {});
+    const onKind = mock((_kind: string) => {});
+    const page = await open({ onDetails, onKind });
+    const details = page.host.querySelector<HTMLInputElement>(
+      'input[name="forecast-details-claude"]'
+    )!;
+    await page.run(() => details.click());
+    const fable = [...page.host.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Weekly Fable'
+    )!;
+    await page.run(() => fable.click());
+    expect(onDetails.mock.calls).toEqual([['claude', true]]);
+    expect(onKind.mock.calls).toEqual([['7d_fable']]);
+    page.unmount();
   });
 });

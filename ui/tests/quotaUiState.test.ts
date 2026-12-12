@@ -1,7 +1,7 @@
 /**
  * The page's remembered choices. The merge-on-write case is the one that matters: the tabs, the
- * view switch, the email toggle and the Forecast's Details switches each write one field, so a
- * whole-object write would drop the others.
+ * view switch, the email toggle, the Forecast's Details switches, the window and the Usage period
+ * each write one field, so a whole-object write would drop the others.
  */
 
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
@@ -48,11 +48,15 @@ describe('quota ui state', () => {
     writeQuotaUiState({ view: 'usage' });
     writeQuotaUiState({ showEmails: true });
     writeQuotaUiState({ forecastDetails: ['claude'] });
+    writeQuotaUiState({ window: '7d_fable' });
+    writeQuotaUiState({ usagePeriod: '30d' });
     expect(readQuotaUiState()).toEqual({
       tab: 'claude',
       view: 'usage',
       showEmails: true,
       forecastDetails: ['claude'],
+      window: '7d_fable',
+      usagePeriod: '30d',
     });
   });
 
@@ -64,14 +68,32 @@ describe('quota ui state', () => {
   test('drops values outside the contract', () => {
     storage.setItem(
       KEY,
-      JSON.stringify({ tab: 7, view: 'cards', showEmails: 'yes', forecastDetails: 'claude' })
+      JSON.stringify({
+        tab: 7,
+        view: 'cards',
+        showEmails: 'yes',
+        forecastDetails: 'claude',
+        window: 'week',
+        usagePeriod: 'year',
+      })
     );
-    expect(readQuotaUiState()).toEqual({
+    expect(readQuotaUiState()).toStrictEqual({
       tab: undefined,
       view: undefined,
       showEmails: undefined,
       forecastDetails: undefined,
+      window: undefined,
+      usagePeriod: undefined,
     });
+    // A window is the 5-hour one, the week, or a model's own week.
+    for (const window of ['5h', '7d', '7d_opus']) {
+      storage.setItem(KEY, JSON.stringify({ window }));
+      expect(readQuotaUiState()?.window).toBe(window);
+    }
+    for (const window of ['7d_', '30d', '7d_Fable', 7]) {
+      storage.setItem(KEY, JSON.stringify({ window }));
+      expect(readQuotaUiState()?.window).toBeUndefined();
+    }
     // A list keeps only the providers it names.
     storage.setItem(KEY, JSON.stringify({ forecastDetails: ['codex', 3, null] }));
     expect(readQuotaUiState()?.forecastDetails).toEqual(['codex']);

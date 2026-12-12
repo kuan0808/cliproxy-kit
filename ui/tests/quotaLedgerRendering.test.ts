@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
@@ -8,6 +8,7 @@ import {
 } from '@/features/quota/components/QuotaLedger';
 import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
+import { mount, withDom } from './setup/dom';
 
 const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
 
@@ -61,7 +62,7 @@ describe('QuotaLedger rendering', () => {
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: weeklyOnly, failure: null } });
     expect(markup).toContain('The provider reports no separate quota for: 5-hour, Weekly Fable');
-    expect(markup).not.toContain('>5-hour used<');
+    expect(markup).not.toContain('data-label="5-hour"');
 
     const twin = weeklyOnly.providers.claude.credentials[1];
     twin.windows = [
@@ -80,7 +81,7 @@ describe('QuotaLedger rendering', () => {
     expect(updated).toContain('The provider reports no separate quota for: 5-hour</p>');
     expect(updated).not.toContain('The provider reports no separate quota for: 5-hour, Weekly Fable');
     expect(updated).toContain('>Weekly Fable</span>');
-    expect(updated).toContain('>20% used<');
+    expect(updated).toContain('>Weekly Fable </span>20%<');
   });
 
   test('a fallback is told twice: its rule in the footer, and the sessions that run it under their provider', () => {
@@ -134,31 +135,39 @@ describe('QuotaLedger rendering', () => {
     expect(markup).not.toContain('Automatic switch');
   });
 
-  test('live: overview, routing markers, stale marker and the footer line', () => {
+  test('live: a pool row per window, routing markers, stale marker and the footer line', () => {
     const markup = render();
-    expect(markup).toContain('Live routing from the quota-pilot plugin');
     expect(markup).toContain('title="Sessions bound now: 2"');
     expect(markup).toContain(
       'title="New sessions get this account first, unless their model&#x27;s own quota on it is used up"'
     );
-    // Read as used, as the band and the usage view do, and said so.
-    expect(markup).toContain('>Weekly used<');
-    expect(markup).toContain('>137%<');
-    expect(markup).toContain('of 200%');
-    expect(markup).toContain('2 credentials');
-    expect(markup).toContain('1 credential<');
+    // Read as used, as the band and the usage view do, and said so once above the columns.
+    expect(markup).toContain('<span>Used</span><span>5-hour</span><span>Weekly</span>');
+    // Claude's two accounts add up in each window, Weekly Fable too; Codex's one has no total.
+    expect(markup).toContain(
+      '<span class="identity">Total</span><span class="plan">2 accounts</span>'
+    );
+    expect(markup).toContain(
+      'data-label="5-hour"><div class="poolFigure"><strong>32%</strong><span>/ 200%</span>'
+    );
+    expect(markup).toContain(
+      'data-label="Weekly"><div class="poolFigure"><strong>137%</strong><span>/ 200%</span>'
+    );
+    expect(markup).toContain(
+      'data-label="Weekly Fable"><div class="poolFigure"><strong>0%</strong>'
+    );
+    expect(markup).toContain('Not read yet: b•••');
+    expect(markup.match(/class="row poolRow"/g)).toHaveLength(1);
     expect(markup).toContain('claude-a•••@e•••.com.json');
     expect(markup).toContain('In use by 2 sessions');
     expect(markup).toContain('>Max 20x<');
     expect(markup).toContain('First for new sessions');
     expect(markup).toContain('Weekly Fable');
-    expect(markup).toContain('0% used<span aria-hidden="true">~</span>');
-    expect(markup).toContain('>100% used<');
-    expect(markup).toContain('>5-hour used<');
+    expect(markup).toContain('>Weekly Fable </span>0%<span aria-hidden="true">~</span>');
+    expect(markup).toContain('>Weekly </span>100%<');
     expect(markup).toContain('weekly quota used up');
     expect(markup).toContain('When Claude is used up: gpt-6-sol (Codex)<');
     expect(markup).toContain('Not reported'); // claude-b has no Fable window, claude-a does
-    expect(markup).toContain('Updated 12 s ago');
     expect(markup).not.toContain('Seq ');
     expect(markup).toContain('>Plugin settings<');
   });
@@ -192,9 +201,57 @@ describe('QuotaLedger rendering', () => {
 
   test('waits for the first snapshot', () => {
     const markup = render({ snapshot: { status: 'loading' } });
-    expect(markup).toContain('Reading the quota-pilot snapshot');
+    expect(markup).toContain('class="skeleton"');
     expect(markup).not.toContain('Cannot read quota-pilot');
-    expect(markup).not.toContain('Weekly left, summed');
+    expect(markup).not.toContain('Total');
+  });
+
+  test('a reset says how long from now within a day and the day beyond, the other form on hover', () => {
+    const markup = render();
+    // a's week resets in 11 hours, b's in 6 days: both forms carry the weekday.
+    expect(markup).toContain('title="Sun, 10/4, 12:00">in 11 hours<');
+    expect(markup).toContain('title="in 6 days">Sat, 10/10, 00:00<');
+  });
+});
+
+describe('when a pool runs out', () => {
+  const lasting = {
+    claude: {
+      '7d': { weekEmptyAtMs: Date.parse('2026-10-06T12:00:00Z'), untilMs: NOW_MS + 7 * 86_400_000 },
+      '7d_fable': { weekEmptyAtMs: null, untilMs: Date.parse('2026-10-11T00:00:00Z') },
+    },
+    codex: {
+      '7d': { weekEmptyAtMs: Date.parse('2026-10-08T06:00:00Z'), untilMs: NOW_MS + 7 * 86_400_000 },
+    },
+  };
+
+  test('the total says it per window; a provider of one account says it on that account', () => {
+    const markup = render({ lasting });
+    expect(markup).toContain('>Runs out Tue, 10/6, 12:00<');
+    expect(markup).toContain('>Lasts past Sun, 10/11, 00:00<');
+    // Codex holds one account, so it has no total row: the account's own row says it.
+    const codex = markup.slice(markup.indexOf('aria-label="Codex"'));
+    expect(codex).toContain('>Runs out Thu, 10/8, 06:00<');
+    expect(codex).not.toContain('poolRow');
+    // A search that shows one of two accounts does not make it the provider's only one.
+    expect(render({ lasting, search: 'bob@' })).not.toContain('Runs out Tue, 10/6');
+  });
+
+  describe('pressed', () => {
+    withDom();
+
+    test('opens the Forecast on that window', async () => {
+      const onOpenForecast = mock((_kind: string) => {});
+      const page = await mount(
+        createElement(QuotaLedgerView, { ...baseProps, lasting, onOpenForecast })
+      );
+      const button = (text: string) =>
+        [...page.host.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
+      await page.run(() => button('Lasts past').click());
+      await page.run(() => button('Runs out Thu').click());
+      expect(onOpenForecast.mock.calls).toEqual([['7d_fable'], ['7d']]);
+      page.unmount();
+    });
   });
 });
 
@@ -237,7 +294,7 @@ describe('what the plugin is still confirming or could not read', () => {
       )!;
       weekly.confirming = { remaining: 1, by: new Date(NOW_MS + 3.5 * 60_000).toISOString() };
     });
-    expect(markup).toContain('>37% used<');
+    expect(markup).toContain('>Weekly </span>37%<');
     expect(markup).toContain('>Counted in 4 min<');
     expect(markup).toContain('A reading fell to 0% used with its reset time unchanged');
     expect(markup).toContain('in 4 min at the latest');

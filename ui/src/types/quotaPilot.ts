@@ -280,6 +280,8 @@ export interface QuotaPilotUsage {
   /** The account id, `provider:<name>` or `all` this report answers. */
   scope: string;
   range: QuotaPilotUsageRange;
+  /** A model's own weekly window the figures are parts of (`7d_fable`); '' for the weekly window. */
+  kind: string;
   provider: string;
   capacity: number;
   fromMs: number;

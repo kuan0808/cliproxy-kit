@@ -9,13 +9,16 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ProviderTabs } from '@/components/ProviderTabs';
 import { IconRefreshCw, IconSearch, IconX } from '@/components/ui/icons';
+import { useNow } from '@/hooks/useNow';
 import { useResolvedTheme, type ResolvedTheme } from '@/host';
+import { SECOND_CLOCK } from '@/utils/time/sharedClock';
 import { submitKey, useKeyRefused, useManagementKey } from '@/services/api';
 import { QuotaForecast } from '@/features/quota/components/QuotaForecast';
 import { QuotaLedger } from '@/features/quota/components/QuotaLedger';
 import { QuotaUsage } from '@/features/quota/components/QuotaUsage';
 import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/constants';
 import { useQuotaPilotSnapshot } from '@/features/quota/hooks/useQuotaPilotSnapshot';
+import { snapshotAgeParts } from '@/features/quota/ledgerModel';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
 import { refreshUsage } from '@/features/quota/usageRefresh';
 import pageStyles from '@/features/quota/QuotaPage.module.scss';
@@ -40,11 +43,14 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [view, setView] = useState<QuotaView>(() => readQuotaUiState()?.view ?? 'ledger');
   const [pickedTab, setPickedTab] = useState(() => readQuotaUiState()?.tab ?? 'all');
   const [search, setSearch] = useState('');
+  // The quota window the Usage and Forecast views look at: one pick for both, and the Ledger's
+  // run-out lines open the Forecast on theirs.
+  const [kind, setKind] = useState(() => readQuotaUiState()?.window ?? '7d');
   const searchRef = useRef<HTMLInputElement>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  const { types, counts, accounts, sessions, attention, resting } = useMemo(() => {
+  const { types, counts, sessions, attention, resting } = useMemo(() => {
     const providers = Object.entries(live?.providers ?? {}).filter(
       ([, provider]) => provider.credentials.length > 0
     );
@@ -59,7 +65,6 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           .sort((a, b) => providerRank(a) - providerRank(b) || a.localeCompare(b)),
       ],
       counts: tabCounts,
-      accounts: credentials.length,
       sessions: credentials.reduce((sum, credential) => sum + credential.sessions, 0),
       attention: credentials.filter((credential) => credential.unavailable).length,
       // Resting is told apart from unavailable: the account still serves when nothing else can. As
@@ -82,6 +87,10 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const pickView = (next: QuotaView) => {
     setView(next);
     writeQuotaUiState({ view: next });
+  };
+  const pickKind = (next: string) => {
+    setKind(next);
+    writeQuotaUiState({ window: next });
   };
   const refresh = async () => {
     setRefreshing(true);
@@ -124,12 +133,6 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           <p className={headerStyles.meta}>
             {live ? (
               <>
-                <span className={headerStyles.metaTotal}>
-                  {t('quota_pilot.meta_accounts', { count: accounts })}
-                </span>
-                <span className={headerStyles.metaDot} aria-hidden="true">
-                  ·
-                </span>
                 <span className={sessions > 0 ? headerStyles.metaLoaded : headerStyles.metaMuted}>
                   {t('quota_pilot.meta_sessions', { count: sessions })}
                 </span>
@@ -153,6 +156,10 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                     </span>
                   </>
                 )}
+                <span className={headerStyles.metaDot} aria-hidden="true">
+                  ·
+                </span>
+                <SnapshotAge generatedAtMs={live.generatedAtMs} />
               </>
             ) : (
               <span className={headerStyles.metaMuted}>
@@ -176,56 +183,54 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       </header>
 
       <section className={pageStyles.workbench}>
-        <div className={pageStyles.tabsRow}>
-          <ProviderTabs
-            types={types}
-            counts={counts}
-            active={tab}
-            resolvedTheme={resolvedTheme}
-            onChange={pickTab}
-          />
-        </div>
-
-        <div className={pageStyles.toolbar}>
-          <div className={pageStyles.search}>
-            <IconSearch size={16} className={pageStyles.searchIcon} aria-hidden="true" />
-            <input
-              ref={searchRef}
-              className={pageStyles.searchInput}
-              name="search"
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={t(`quota_management.search_placeholder_${view}`)}
-              aria-label={t(`quota_management.search_label_${view}`)}
-            />
-            {search && (
+        {/* One row to steer by: the views first, then which provider and a search within it. */}
+        <div className={pageStyles.nav}>
+          <div className={pageStyles.views} role="group" aria-label={t('quota_ledger.view_label')}>
+            {QUOTA_VIEWS.map((value) => (
               <button
+                key={value}
                 type="button"
-                className={pageStyles.clearSearch}
-                aria-label={t('quota_management.search_clear')}
-                title={t('quota_management.search_clear')}
-                onClick={() => {
-                  setSearch('');
-                  searchRef.current?.focus();
-                }}
+                aria-pressed={view === value}
+                onClick={() => pickView(value)}
               >
-                <IconX size={14} aria-hidden="true" />
+                {t(`quota_ledger.view_${value}`)}
               </button>
-            )}
+            ))}
           </div>
-          <div className={pageStyles.toolbarEnd}>
-            <div className={pageStyles.viewSwitch} role="group" aria-label={t('quota_ledger.view_label')}>
-              {QUOTA_VIEWS.map((value) => (
+          <div className={pageStyles.navEnd}>
+            <ProviderTabs
+              types={types}
+              counts={counts}
+              active={tab}
+              resolvedTheme={resolvedTheme}
+              onChange={pickTab}
+            />
+            <div className={pageStyles.search}>
+              <IconSearch size={16} className={pageStyles.searchIcon} aria-hidden="true" />
+              <input
+                ref={searchRef}
+                className={pageStyles.searchInput}
+                name="search"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={t(`quota_management.search_placeholder_${view}`)}
+                aria-label={t(`quota_management.search_label_${view}`)}
+              />
+              {search && (
                 <button
-                  key={value}
                   type="button"
-                  aria-pressed={view === value}
-                  onClick={() => pickView(value)}
+                  className={pageStyles.clearSearch}
+                  aria-label={t('quota_management.search_clear')}
+                  title={t('quota_management.search_clear')}
+                  onClick={() => {
+                    setSearch('');
+                    searchRef.current?.focus();
+                  }}
                 >
-                  {t(`quota_ledger.view_${value}`)}
+                  <IconX size={14} aria-hidden="true" />
                 </button>
-              ))}
+              )}
             </div>
           </div>
         </div>
@@ -243,20 +248,45 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             search={search}
             onClearSearch={() => setSearch('')}
             resolvedTheme={resolvedTheme}
+            kind={kind}
+            onKind={pickKind}
           />
         ) : view === 'forecast' ? (
-          <QuotaForecast tab={tab} search={search} resolvedTheme={resolvedTheme} />
+          <QuotaForecast
+            tab={tab}
+            search={search}
+            resolvedTheme={resolvedTheme}
+            kind={kind}
+            onKind={pickKind}
+          />
         ) : (
           <QuotaLedger
             snapshot={snapshot}
             tab={tab}
             search={search}
             resolvedTheme={resolvedTheme}
-            onOpenForecast={() => pickView('forecast')}
+            onOpenForecast={(next) => {
+              pickKind(next);
+              pickView('forecast');
+            }}
           />
         )}
       </section>
     </div>
+  );
+}
+
+/** How old the snapshot is, ticking by the second on its own. */
+function SnapshotAge({ generatedAtMs }: { generatedAtMs: number | null }) {
+  const { t } = useTranslation();
+  const age = snapshotAgeParts(generatedAtMs, useNow(true, SECOND_CLOCK));
+  if (!age) return null;
+  return (
+    <span className={headerStyles.metaMuted}>
+      {age.unit === 'second'
+        ? t('quota_ledger.updated_seconds', { seconds: age.value })
+        : t('quota_ledger.updated_minutes', { minutes: age.value })}
+    </span>
   );
 }
 

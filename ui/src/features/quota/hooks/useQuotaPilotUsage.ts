@@ -93,20 +93,22 @@ function usePolled<T>(key: string | null, load: (key: string) => Promise<T>) {
 // Keys join what a request needs: scope and range, or session, scope and range.
 const SEP = '\n';
 const loadUsage = (key: string) => {
-  const [scope, range] = key.split(SEP);
-  return quotaPilotApi.getUsage(scope, range as QuotaPilotUsageRange);
+  const [scope, range, kind] = key.split(SEP);
+  return quotaPilotApi.getUsage(scope, range as QuotaPilotUsageRange, kind);
 };
 const loadSession = (key: string) => {
-  const [id, scope, range] = key.split(SEP);
-  return quotaPilotApi.getUsageSession(id, scope, range as QuotaPilotUsageRange);
+  const [id, scope, range, kind] = key.split(SEP);
+  return quotaPilotApi.getUsageSession(id, scope, range as QuotaPilotUsageRange, kind);
 };
 
 /** The usage report for `scope` (an account id, `provider:<name>` or `all`) over `range`. */
 export function useQuotaPilotUsage(
   scope: string,
-  range: QuotaPilotUsageRange
+  range: QuotaPilotUsageRange,
+  /** A model's own weekly window (`7d_fable`) the figures are parts of; '' for the weekly window. */
+  kind = ''
 ): QuotaPilotUsageResult {
-  const key = scope ? [scope, range].join(SEP) : null;
+  const key = scope ? [scope, range, kind].join(SEP) : null;
   const { connected, managementKey, result } = usePolled(key, loadUsage);
   const [latest, setLatest] = useState<{ auth: string; usage: QuotaPilotUsage } | null>(null);
   const value = result?.value ?? null;
@@ -126,9 +128,10 @@ export type QuotaPilotSessionState =
 export function useQuotaPilotUsageSession(
   id: string | null,
   scope: string,
-  range: QuotaPilotUsageRange
+  range: QuotaPilotUsageRange,
+  kind = ''
 ): QuotaPilotSessionState {
-  const key = id === null ? null : [id, scope, range].join(SEP);
+  const key = id === null ? null : [id, scope, range, kind].join(SEP);
   const { connected, result } = usePolled(key, loadSession);
   if (!connected || key === null || result?.key !== key) return { status: 'loading' };
   return result.value

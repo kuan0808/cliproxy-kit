@@ -21,35 +21,80 @@
   min-width: 0;
 }
 
-/* 提供商导航独占一行，保留原生横向滚动。 */
+/* The page's one steering row: the views as tabs on the row's rule, then the provider filter and
+ * the search. It wraps on a narrow frame: tabs first, the filters beneath. */
 
-.tabsRow {
+.nav {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 24px;
   min-width: 0;
+  border-bottom: 1px solid var(--border-color);
+}
 
-  > :first-child {
-    flex: 1 1 auto;
-    min-width: 0;
+.views {
+  display: flex;
+  gap: 4px;
+  margin-bottom: -1px;
+
+  button {
+    position: relative;
+    padding: 9px 14px 12px;
+    border: 0;
+    border-radius: 8px 8px 0 0;
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 550;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color var(--dur-hover, 200ms) var(--ease-out-strong, ease-out);
+
+    &::after {
+      content: '';
+      position: absolute;
+      right: 12px;
+      bottom: 0;
+      left: 12px;
+      height: 2px;
+      border-radius: 999px;
+      background: transparent;
+    }
+
+    &[aria-pressed='true'] {
+      color: var(--text-primary);
+      font-weight: 650;
+
+      &::after {
+        background: var(--text-primary);
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: -2px;
+    }
   }
 }
 
-.toolbar {
+.navEnd {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 16px;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 8px;
   min-width: 0;
+  padding-bottom: 8px;
 }
 
 .search {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 1 340px;
+  flex: 0 1 270px;
   min-width: 0;
   height: 36px;
   border: 1px solid transparent;
@@ -142,55 +187,8 @@
   }
 }
 
-.toolbarEnd {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  min-width: 0;
-}
-
-/* Cards / Ledger: same pill segmented control as the timeline's zoom modes. */
-.viewSwitch {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 2px;
-  height: 36px;
-  padding: 3px;
-  border: 1px solid var(--border-color);
-  border-radius: 999px;
-  background: var(--bg-tertiary);
-
-  button {
-    height: 100%;
-    padding: 0 14px;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--text-secondary);
-    font: inherit;
-    font-size: 12.5px;
-    cursor: pointer;
-    transition:
-      color var(--dur-hover) var(--ease-out-strong),
-      background-color var(--dur-hover) var(--ease-out-strong);
-
-    &[aria-pressed='true'] {
-      border-color: var(--border-hover);
-      background: var(--floating-surface, var(--bg-primary));
-      color: var(--text-primary);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--primary-color);
-      outline-offset: 1px;
-    }
-  }
-}
-
 @media (hover: hover) and (pointer: fine) {
-  .viewSwitch button:hover {
+  .views button:hover {
     color: var(--text-primary);
   }
 
@@ -208,9 +206,42 @@
 }
 
 @include mobile {
+  // An icon beside the provider filter; it opens over the row while it is used or holds a search.
+  .navEnd {
+    position: relative;
+  }
+
   .search {
-    flex: 1 1 220px;
-    height: 40px;
+    flex: 0 0 36px;
+    height: 36px;
+
+    .searchInput::placeholder {
+      color: transparent;
+    }
+
+    &:focus-within,
+    &:has(.searchInput:not(:placeholder-shown)) {
+      position: absolute;
+      inset: 0 0 8px;
+      z-index: 2;
+      border-radius: 999px;
+
+      .searchInput::placeholder {
+        color: var(--text-tertiary);
+      }
+    }
+  }
+
+  .views {
+    flex: 1 1 100%;
+
+    button {
+      flex: 1 1 0;
+    }
+  }
+
+  .navEnd {
+    justify-content: space-between;
   }
 
   .clearSearch {
@@ -219,10 +250,6 @@
   }
 
   .sort button[aria-haspopup='listbox'] {
-    height: 40px;
-  }
-
-  .viewSwitch {
     height: 40px;
   }
 }

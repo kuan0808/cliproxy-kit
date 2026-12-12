@@ -543,7 +543,12 @@ describe('a session whose every attempt failed', () => {
     for (const locale of LOCALES) {
       await i18n.changeLanguage(locale);
       const markup = renderToStaticMarkup(
-        createElement(UsageTable, { usage, search: '', now: 1_792_000_000_000 })
+        createElement(UsageTable, {
+          usage,
+          windowLabel: 'Share of weekly quota',
+          search: '',
+          now: 1_792_000_000_000,
+        })
       );
       expect(markup, locale).toContain(
         `<span role="cell" class="noSuccess">${words[locale]}</span>`

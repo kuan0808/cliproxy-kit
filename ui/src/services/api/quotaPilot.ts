@@ -404,6 +404,7 @@ export function normalizeQuotaPilotUsage(value: unknown): QuotaPilotUsage | null
     mode: value.mode as QuotaPilotUsage['mode'],
     scope: asString(value.scope),
     range: USAGE_RANGES.has(range) ? (range as QuotaPilotUsageRange) : 'week',
+    kind: asString(value.kind),
     provider: asString(value.provider).toLowerCase(),
     capacity: Math.max(0, asNumber(value.capacity)),
     fromMs: asNumber(value.from),
@@ -676,8 +677,8 @@ export const quotaPilotApi = {
   },
 
   /** An account, `provider:<name>` for all its accounts, or `all`, over a range. */
-  async getUsage(scope: string, range: QuotaPilotUsageRange): Promise<QuotaPilotUsage> {
-    const url = `${QUOTA_PILOT_USAGE_PATH}?account=${encodeURIComponent(scope)}&range=${range}&tz=${encodeURIComponent(timeZone())}`;
+  async getUsage(scope: string, range: QuotaPilotUsageRange, kind = ''): Promise<QuotaPilotUsage> {
+    const url = `${QUOTA_PILOT_USAGE_PATH}?account=${encodeURIComponent(scope)}&range=${range}${kind ? `&kind=${kind}` : ''}&tz=${encodeURIComponent(timeZone())}`;
     const usage = normalizeQuotaPilotUsage(await apiClient.get(url));
     if (!usage) throw new Error('quota-pilot returned a malformed usage report');
     return usage;
@@ -696,9 +697,10 @@ export const quotaPilotApi = {
   async getUsageSession(
     id: string,
     scope: string,
-    range: QuotaPilotUsageRange
+    range: QuotaPilotUsageRange,
+    kind = ''
   ): Promise<QuotaPilotUsageSessionDetail> {
-    const url = `${QUOTA_PILOT_USAGE_SESSION_PATH}?id=${encodeURIComponent(id)}&account=${encodeURIComponent(scope)}&range=${range}&tz=${encodeURIComponent(timeZone())}`;
+    const url = `${QUOTA_PILOT_USAGE_SESSION_PATH}?id=${encodeURIComponent(id)}&account=${encodeURIComponent(scope)}&range=${range}${kind ? `&kind=${kind}` : ''}&tz=${encodeURIComponent(timeZone())}`;
     const detail = normalizeQuotaPilotUsageSession(await apiClient.get(url));
     if (!detail) throw new Error('quota-pilot returned a malformed session report');
     return detail;

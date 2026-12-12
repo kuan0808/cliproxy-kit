@@ -58,12 +58,13 @@ export interface LedgerGroup {
   provider: string;
   health: QuotaPilotHealth;
   rows: LedgerRow[];
-  /** Weekly use summed over the accounts read, out of 100% for each account that has the window. */
-  pool: LedgerPool | null;
-  /** The same for the 5-hour window. */
-  fiveHour: LedgerPool | null;
-  /** Soonest upcoming weekly reset among the rows. */
-  nextReset: { atMs: number; row: LedgerRow } | null;
+  /** The accounts the provider holds, whatever the search shows. */
+  accounts: number;
+  /**
+   * Each window some account of the provider reports, by kind: its use summed over the accounts
+   * read, out of 100% for each account that has the window.
+   */
+  pools: Record<string, LedgerPool | null>;
   /** Window kinds the provider said none of the accounts has, in column order. */
   noLimit: string[];
   /** Sessions in use that run a model in place of one used up on every account. */
@@ -120,19 +121,16 @@ export function compareKinds(a: string, b: string): number {
 const compareProviders = (a: string, b: string) =>
   providerRank(a) - providerRank(b) || (a < b ? -1 : a > b ? 1 : 0);
 
-export const weeklyWindowOf = (row: LedgerRow): LedgerWindow | undefined =>
-  row.windows.find((window) => window.kind === LEDGER_WEEKLY_KIND);
-
-/**
- * One window kind across a provider's accounts: what those read used, out of every account that has
- * it. An account the provider said has none is left out; one not read yet is named, not taken as 0.
- */
 /** The rows that hold an account's quota: a second credential of one, beside its first, holds none. */
 export const accountRows = (rows: LedgerRow[]) => {
   const shown = new Set(rows.map((row) => row.key));
   return rows.filter((row) => !row.sameAs || !shown.has(row.sameAs));
 };
 
+/**
+ * One window kind across a provider's accounts: what those read used, out of every account that has
+ * it. An account the provider said has none is left out; one not read yet is named, not taken as 0.
+ */
 const poolOf = (all: LedgerRow[], kind: string): LedgerPool | null => {
   const rows = accountRows(all);
   const windows = rows.flatMap((row) => row.windows.filter((window) => window.kind === kind));
@@ -165,25 +163,20 @@ function buildGroup(
   provider: string,
   health: QuotaPilotHealth,
   rows: LedgerRow[],
-  fallbacks: QuotaPilotFallback[],
-  nowMs: number
+  accounts: number,
+  fallbacks: QuotaPilotFallback[]
 ): LedgerGroup {
-  let nextReset: LedgerGroup['nextReset'] = null;
-  for (const row of rows) {
-    const weekly = weeklyWindowOf(row);
-    if (!weekly) continue;
-    const atMs = weekly.resetAtMs;
-    if (atMs !== null && atMs > nowMs && (nextReset === null || atMs < nextReset.atMs)) {
-      nextReset = { atMs, row };
-    }
-  }
   return {
     provider,
     health,
     rows,
-    pool: poolOf(rows, LEDGER_WEEKLY_KIND),
-    fiveHour: poolOf(rows, '5h'),
-    nextReset,
+    accounts,
+    pools: Object.fromEntries(
+      [...new Set(rows.flatMap((row) => row.windows.map((window) => window.kind)))].map((kind) => [
+        kind,
+        poolOf(rows, kind),
+      ])
+    ),
     noLimit: noLimitOf(rows),
     fallbacks,
   };
@@ -249,7 +242,8 @@ export function buildLedger(
           resting: cred.rest && cred.rest.untilMs > nowMs ? cred.rest : null,
           readFailure: cred.readFailure ? { why: cred.readFailure, status: cred.readStatus } : null,
         }));
-      return buildGroup(provider, view.health, rows, view.fallbacks, nowMs);
+      const accounts = view.credentials.filter((cred) => !byId.has(cred.sameAs)).length;
+      return buildGroup(provider, view.health, rows, accounts, view.fallbacks);
     })
     .filter((group) => group.rows.length > 0);
 

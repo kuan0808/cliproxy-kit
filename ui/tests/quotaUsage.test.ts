@@ -1,8 +1,10 @@
-import { beforeAll, describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, mock, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
 import { QuotaUsageView, type QuotaUsageViewProps } from '@/features/quota/components/QuotaUsage';
+import { lensCards, usageQuery } from '@/features/quota/usageLens';
+import { buildLedger } from '@/features/quota/ledgerModel';
 import { SessionDetailView } from '@/features/quota/components/QuotaUsageTable';
 import { refreshUsage, useUsageVersion } from '@/features/quota/usageRefresh';
 import {
@@ -21,10 +23,13 @@ import {
 } from '@/features/quota/usageFormat';
 import {
   normalizeQuotaPilotRefresh,
+  normalizeQuotaPilotSnapshot,
   normalizeQuotaPilotUsage,
   normalizeQuotaPilotUsageSession,
   quotaPilotApi,
 } from '@/services/api/quotaPilot';
+import { NOW_MS as SNAPSHOT_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
+import { mount, withDom } from './setup/dom';
 
 const H = 3_600_000;
 const NOW_MS = Date.UTC(2026, 9, 5, 4, 0);
@@ -182,8 +187,11 @@ const usage = report({});
 const baseProps: QuotaUsageViewProps = {
   scope: 'provider:claude',
   onPick: () => {},
-  range: 'week',
-  onRange: () => {},
+  cards: [],
+  lens: '7d',
+  onLens: () => {},
+  period: 'now',
+  onPeriod: () => {},
   state: { status: 'ready', usage, failure: null, latest: usage },
   tab: 'all',
   search: '',
@@ -287,41 +295,44 @@ describe('usage report', () => {
 });
 
 describe('usage view', () => {
-  test('picker: provider groups hold their accounts, in use first, all providers apart', () => {
-    const markup = render();
-    expect(markup).toContain('2 accounts · weekly quota');
-    expect(markup).toContain('>Total<');
-    expect(markup).toContain('k••• + d•••');
-    expect(markup).toContain('In use · 6 sessions');
-    expect(markup.indexOf('In use · 6 sessions')).toBeLessThan(markup.indexOf('>d•••<'));
-    expect(markup).toContain('1 account · weekly quota'); // Codex: one account, no total row
-    expect(markup).toContain('All providers');
-    // All providers sets each provider's week side by side, in its own unit.
-    const card = markup.slice(markup.indexOf('class="allCard"'));
-    expect(card).toContain('101%<small>/ 200%</small>');
-    expect(card).toContain('19%<small>/ 100%</small>');
-    expect(markup).toContain('aria-pressed="true"');
+  test('scope chips: each provider total, then its accounts, and all providers apart', () => {
+    const chips = (markup: string) =>
+      [
+        ...markup.matchAll(
+          /class="scopeChip" aria-pressed="(\w+)"[^>]*>(?:<span class="icon">.*?<\/span>)?([^<]+)</g
+        ),
+      ].map((m) => `${m[2]}${m[1] === 'true' ? ' (picked)' : ''}`);
+    // Codex has one account: no total of its own, and its account carries the provider's icon.
+    expect(chips(render())).toEqual([
+      'Claude Total (picked)',
+      'k•••',
+      'd•••',
+      'k•••',
+      'All providers',
+    ]);
+    expect(chips(render({ tab: 'claude' }))).toEqual(['Total (picked)', 'k•••', 'd•••']);
   });
 
-  test('the range switch sits apart from the scope and shows which range is on', () => {
-    const markup = render({ range: '30d' });
+  test('the period switch shows which is on, and the 5-hour window has none', () => {
+    const markup = render({ period: '30d' });
     const range = markup.slice(markup.indexOf('aria-label="Time range"'));
-    expect(range).toContain('<button type="button" aria-pressed="false">This quota week</button>');
-    expect(range).toContain('<button type="button" aria-pressed="true">Last 30 days</button>');
+    expect(range).toContain('<button type="button" aria-pressed="false">Current window</button>');
+    expect(range).toContain('<button type="button" aria-pressed="true">30 days</button>');
+    expect(render({ lens: '5h' })).not.toContain('aria-label="Time range"');
   });
 
-  test('provider total: one slot per account, notes, and an account column', () => {
+  test('provider total: the table names the window it splits, and the rows no session holds', () => {
     const markup = render();
-    expect(markup).toContain('101%');
-    expect(markup).toContain('/ 200%');
-    expect(markup).toContain('weekly quota of 2 accounts added up');
-    expect(markup).toContain('This week · each account on its own week');
+    expect(markup).toContain('role="columnheader">Share of weekly quota<');
+    expect(render({ lens: '7d_fable' })).toContain(
+      'role="columnheader">Share of weekly Fable quota<'
+    );
+    // Which accounts the rows no session holds come from is said once, above the table.
     expect(markup).toContain('Used before the first reading');
     expect(markup).toContain('It goes away once d•••');
     expect(markup).not.toContain('It goes away once k•••');
     expect(markup).toContain('Not matched to a request');
-    expect(markup).toContain('Accounts');
-    expect(markup).toContain('Account not on the proxy');
+    expect(markup).not.toContain('role="columnheader">Accounts<');
     expect(markup).toContain('Untitled session bbbbbbbb');
     expect(markup).toContain('Home folder (~)');
     expect(markup).toContain('Unsorted');
@@ -330,24 +341,71 @@ describe('usage view', () => {
     expect(markup).toContain('How these numbers are made');
   });
 
-  test('the rows no session holds name the accounts they come from', () => {
-    const markup = render();
-    // In the table (the legend above it holds the same hints), a row's title starts with its hint;
-    // its cells run to the next row.
-    const rowOf = (hint: string) => {
-      const at = markup.indexOf(`title="${hint}`, markup.indexOf('role="table"'));
-      expect(at).toBeGreaterThan(-1);
-      const end = markup.indexOf('role="row"', at);
-      return markup.slice(at, end < 0 ? undefined : end);
-    };
-    for (const hint of [
-      'Already used when the proxy first read the quota; it cannot be split by session',
-      'The reading rose more than the requests through the proxy explain',
-    ]) {
-      const row = rowOf(hint);
-      expect(row).toContain('>d•••</span>');
-      expect(row).not.toContain('>k•••</span>');
-    }
+  test('the window cards: each window of the scope, as the Ledger adds it up', () => {
+    const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    const ledger = buildLedger(snapshot, 'all', '', SNAPSHOT_MS);
+    const figures = (scope: string) =>
+      lensCards(ledger, scope).map((c) => [c.provider ?? '', c.kind, c.used, c.capacity]);
+    expect(figures('provider:claude')).toEqual([
+      ['', '5h', 32, 200],
+      ['', '7d', 137, 200],
+      ['', '7d_fable', 0, 200],
+    ]);
+    // b's Fable week is not read: its part is not taken as nothing used.
+    const fable = lensCards(ledger, 'provider:claude')[2];
+    expect(fable.segments).toEqual([
+      { label: 'a•••', used: 0 },
+      { label: 'b•••', used: null },
+    ]);
+    expect(figures('claude-alice@example.com.json')).toEqual([
+      ['', '5h', 2, 100],
+      ['', '7d', 100, 100],
+      ['', '7d_fable', 0, 100],
+    ]);
+    // Among all providers, each one's week, side by side.
+    expect(figures('all')).toEqual([
+      ['claude', '7d', 137, 200],
+      ['codex', '7d', 7, 100],
+    ]);
+
+    const cards = lensCards(ledger, 'provider:claude');
+    const markup = render({ cards, lens: '7d_fable' });
+    expect(markup).toContain('aria-pressed="false"><span class="lensName">5-hour</span>');
+    expect(markup).toContain('aria-pressed="true"><span class="lensName">Weekly Fable</span>');
+    expect(markup).toContain('<strong>137%</strong><span>/ 200%</span>');
+    // Among all providers the cards only tell: nothing to press.
+    const all = render({ scope: 'all', cards: lensCards(ledger, 'all') });
+    expect(all).toContain('<div class="lensCard"><span class="lensName">Claude Weekly</span>');
+    expect(all).toContain('<span class="lensName">Codex Weekly</span>');
+  });
+
+  test("the page's window and the period pick what the view reads", () => {
+    const card = (kind: string) => ({ kind, used: 0, capacity: 100, segments: [] });
+    const claude = [card('5h'), card('7d'), card('7d_fable')];
+    expect(usageQuery('provider:claude', claude, '7d_fable', 'now')).toEqual({
+      lens: '7d_fable',
+      range: 'week',
+      kind: '7d_fable',
+    });
+    expect(usageQuery('provider:claude', claude, '7d_fable', '30d')).toEqual({
+      lens: '7d_fable',
+      range: '30d',
+      kind: '7d_fable',
+    });
+    expect(usageQuery('provider:claude', claude, '7d', '7d')).toEqual({
+      lens: '7d',
+      range: '7d',
+      kind: '',
+    });
+    // The 5-hour window is read over its running windows, whatever the period.
+    expect(usageQuery('provider:claude', claude, '5h', '30d')).toEqual({
+      lens: '5h',
+      range: '5h',
+      kind: '',
+    });
+    // A scope without the window, and all providers together, are read by the week.
+    expect(usageQuery('codex-k.json', [card('7d')], '7d_fable', 'now').lens).toBe('7d');
+    expect(usageQuery('all', claude, '5h', 'now')).toEqual({ lens: '7d', range: 'week', kind: '' });
   });
 
   test('a provider total can pass 100% for one project', () => {
@@ -404,8 +462,6 @@ describe('usage view', () => {
       state: { status: 'ready', usage: codex, failure: null, latest: codex },
     });
     expect(markup).toContain('Pro 200');
-    expect(markup).toContain('19%');
-    expect(markup).toContain('/ 100%');
     // All of it came before the first reading, so that is the one thing to say.
     expect(markup).toContain('Hatched: the 19% already used at the first quota reading');
     expect(markup).not.toContain('This Mac has no Codex use recorded');
@@ -598,27 +654,28 @@ describe('usage view', () => {
     expect(five.providers[0].accounts[0].restartedAtMs).toBe(NOW_MS - H);
     expect(five.providers[1].accounts[0].noWindow).toBe(true);
     expect(five.windows.claude).toHaveLength(2);
-    const markup = render({ range: '5h', state: { status: 'ready', usage: five, failure: null, latest: five } });
-    expect(markup).toContain('<button type="button" aria-pressed="true">5-hour window</button>');
-    // The picker speaks of 5-hour quota; Codex has none.
-    expect(markup).toContain('2 accounts · 5-hour quota');
-    expect(markup).toContain('No window running: the next request starts one');
-    expect(markup).toContain('No 5-hour window');
-    // The summary: the running windows, the window that started over, and the last day's windows.
-    expect(markup).toContain('5-hour quota of 2 accounts added up');
+    const markup = render({
+      lens: '5h',
+      state: { status: 'ready', usage: five, failure: null, latest: five },
+    });
+    // The running windows: the window that started over, and the last day's windows as bars.
     expect(markup).toContain('k••• started over on');
     expect(markup).toContain('this window counts from then. The window before shows in the bars above.');
     expect(markup).toContain('aria-label="5-hour windows of the last day, coloured by project"');
     expect(markup).toContain('60% of the window');
     expect(markup).toContain('running: 7.0% of the window');
     expect(markup).toContain('Some earlier 5-hour windows are not listed: readings before');
-    // The table counts in parts of a 5-hour window.
-    expect(markup).toContain('5-hour quota<span class="optional"> (of 200%)</span>');
+    // The table counts in parts of a 5-hour window, and the method says how they add up.
+    expect(markup).toContain('role="columnheader">Share of 5-hour quota<');
     expect(markup).toContain('5-hour window: each account');
+    expect(markup).toContain('Total: each account is worked out on its own 5-hour window');
     expect(markup).not.toContain('Usage per day');
     // The window before is not a bar when its readings did not name their reset.
     const alone = { ...five, windows: { claude: five.windows.claude.filter((w) => w.running) } };
-    const aloneMarkup = render({ range: '5h', state: { status: 'ready', usage: alone, failure: null, latest: alone } });
+    const aloneMarkup = render({
+      lens: '5h',
+      state: { status: 'ready', usage: alone, failure: null, latest: alone },
+    });
     expect(aloneMarkup).toContain('this window counts from then.');
     expect(aloneMarkup).not.toContain('The window before shows in the bars above.');
   });
@@ -659,7 +716,6 @@ describe('usage view', () => {
       scope: 'claude-k.json',
       state: { status: 'ready', usage: blank, failure: null, latest: blank },
     });
-    expect(markup).toContain('Not read this week');
     expect(markup).toContain('No quota reading this week yet');
     expect(markup).not.toContain('>0%<');
   });
@@ -700,20 +756,17 @@ describe('usage view', () => {
         },
       ],
     });
-    const markup = render({ scope: 'all', state: { status: 'ready', usage: all, failure: null, latest: all } });
-    expect(markup).toContain('Each provider in its own quota, never added together');
+    const markup = render({
+      scope: 'all',
+      state: { status: 'ready', usage: all, failure: null, latest: all },
+    });
+    // Each provider has its own block and its own column; 101% and 19% are never one figure.
+    expect(markup).toContain('<strong>Claude</strong>');
+    expect(markup).toContain('<strong>Codex</strong>');
     expect(markup).toContain('Claude quota');
     expect(markup).toContain('Codex quota');
     expect(markup).toContain('data-layout="quotaAll"');
-    const summary = markup.slice(
-      markup.indexOf('class="summary"'),
-      markup.indexOf('class="tableBlock"')
-    );
-    expect(summary).toContain('101%');
-    expect(summary).toContain('/ 200%');
-    expect(summary).toContain('/ 100%');
-    // 101% and 19% are never shown as one figure.
-    expect(summary).not.toContain('120%');
+    expect(markup).not.toContain('120%');
     expect(markup).toContain(
       'title="Used, but not in the quota: its account is not known or not on the proxy, or no reading covers that time"'
     );
@@ -752,12 +805,16 @@ describe('usage view', () => {
     });
     const markup = render({
       scope: 'all',
-      range: '7d',
+      period: '7d',
       state: { status: 'ready', usage: ranged, failure: null, latest: ranged },
     });
-    expect(markup).toContain('Last 7 days');
-    expect(markup).toContain('145%');
-    expect(markup).toContain('of one account&#x27;s weekly quota, added up across weeks');
+    // Each provider's head says what its range used, in its own unit.
+    expect(markup).toContain(
+      '<strong>Claude</strong></div><span class="period">9/29 → 10/5 · Used 145%'
+    );
+    expect(markup).toContain(
+      '<strong>Codex</strong></div><span class="period">9/29 → 10/5 · Used 40%'
+    );
     expect(markup).toContain('Claude quota');
     // Claude's first days come before its readings began; Codex's own records cover them all.
     const claude = markup.slice(
@@ -806,23 +863,29 @@ describe('usage view', () => {
       scope: 'claude-k.json',
       capacity: 1,
       used: 0.37,
+      known: true,
       before_log: 0,
       outside: 0,
       projects: many,
       providers: accounts,
+      daily: { claude: [{ day: '2026-10-05', metered: true, requests: 3, projects: parts }] },
     });
     const markup = render({
       scope: 'claude-k.json',
       state: { status: 'ready', usage: one, failure: null, latest: one },
     });
-    const start = markup.indexOf('class="legend"');
-    const legend = markup.slice(start, markup.indexOf('</ul>', start));
-    expect(legend).toContain(
-      'background:var(--usage-6)" aria-hidden="true"></span><span class="legendName">home'
+    // The table and the chart give home the same colour.
+    expect(markup).toContain(
+      'style="background:var(--usage-6)" aria-hidden="true"></span><span class="projectText"><span class="projectName">home<'
     );
-    // Five named, the other two in one grey line.
-    expect(legend.split('class="dot"').length - 1).toBe(6);
-    expect(legend).toContain('Other projects<span class="legendValue">2.0%');
+    const start = markup.indexOf('class="chartDay"');
+    const day = markup.slice(start, markup.indexOf('</button>', start));
+    expect(day).toContain(';background:var(--usage-6)"');
+    // Five named, the other two in one grey part.
+    expect(day).toContain(
+      '36% of a weekly quota · home 30%, p1 1.0%, p2 1.0%, p3 1.0%, p4 1.0%, Other projects 2.0%'
+    );
+    expect(day.split('<span style=').length - 1).toBe(6);
   });
 
   test('times are told against the report when the clock has not ticked since', () => {
@@ -845,16 +908,12 @@ describe('usage view', () => {
       daily: { claude: week7('claude').map((d) => ({ day: d.day, metered: false })) },
     });
     const markup = render({
-      range: '30d',
+      period: '30d',
       state: { status: 'ready', usage: blank, failure: null, latest: blank },
     });
-    const summary = markup.slice(
-      markup.indexOf('class="summary"'),
-      markup.indexOf('class="tableBlock"')
-    );
-    expect(summary).toContain('class="bigValue">—<');
-    expect(summary).toContain('No quota reading fell in this range');
-    expect(summary).not.toContain('Nothing used in this range');
+    expect(markup).toContain('<p class="rangeFigure">9/29 → 10/5 · Used — · ');
+    expect(markup).toContain('No quota reading fell in this range');
+    expect(markup).not.toContain('Nothing used in this range');
   });
 
   test('each day can be read without a pointer, and accounts read from different times say so', () => {
@@ -872,7 +931,7 @@ describe('usage view', () => {
       daily: { claude: week7('claude') },
     });
     const markup = render({
-      range: '7d',
+      period: '7d',
       state: { status: 'ready', usage: ranged, failure: null, latest: ranged },
     });
     expect(markup).toContain('logged since k•••');
@@ -882,14 +941,8 @@ describe('usage view', () => {
       /<button type="button" class="chartDay" aria-label="[^"]+: 16% of a weekly quota · /
     );
     expect(markup.split('tabindex="0"').length - 1).toBeGreaterThanOrEqual(1);
-    // The card shows the latest day with use from the start, the same rows for every day.
-    const card = markup.slice(markup.indexOf('class="barCard"'));
-    expect(card).toContain('16% of a weekly quota');
-    for (const row of ['Projects', 'Sessions', 'Use']) expect(card).toContain(`<dt>${row}</dt>`);
-    // Each of the day's largest sessions opens in the table; one no reading settled has no figure.
-    expect(card).toContain('title="Band redesign">Band redesign</button> 10%');
-    expect(card).toContain('>Requests not in any session</button></dd>');
-    expect(card).toContain('12 requests · output 3.0k · cache read 90k');
+    // At rest the chart is bars alone: a day's card waits for a pointer, a tap or the keyboard.
+    expect(markup).not.toContain('class="barCard"');
   });
 
   test('a known 0% stays 0%, an account off the proxy says so, and Codex via the proxy is named in all providers', () => {
@@ -937,6 +990,42 @@ describe('usage view', () => {
     expect(markup).toContain('Account not on the proxy');
   });
 
+  test('an account off the proxy is named under the chart, and the method says how the cards add up', () => {
+    const off = providers.map((p) =>
+      p.provider === 'claude'
+        ? {
+            ...p,
+            accounts: [
+              ...p.accounts,
+              account('claude-x.json', 'x•••', { order: 3, used: 0.3, off_proxy: true }),
+            ],
+          }
+        : p
+    );
+    const week = report({ providers: off });
+    expect(
+      render({ state: { status: 'ready', usage: week, failure: null, latest: week } })
+    ).toContain('Off the proxy now, so counted in the table but not in the cards above: x••• 30%.');
+    // Its own view has no cards of other accounts to set it against.
+    const alone = report({
+      mode: 'account',
+      scope: 'claude-x.json',
+      capacity: 1,
+      used: 0.3,
+      providers: off,
+    });
+    expect(
+      render({
+        scope: 'claude-x.json',
+        state: { status: 'ready', usage: alone, failure: null, latest: alone },
+      })
+    ).not.toContain('Off the proxy now');
+    // How the cards add up is said only when there are cards.
+    const card = { kind: '7d', used: 37, capacity: 200, segments: [] };
+    expect(render({ cards: [card] })).toContain('The cards add up each account');
+    expect(render()).not.toContain('The cards add up each account');
+  });
+
   test('a range with no reading hatches every day; accounts unread and use read across midnight are said', () => {
     const blank = report({
       range: '7d',
@@ -946,7 +1035,10 @@ describe('usage view', () => {
       outside: 0,
       daily: { claude: week7('claude') },
     });
-    const none = render({ range: '7d', state: { status: 'ready', usage: blank, failure: null, latest: blank } });
+    const none = render({
+      period: '7d',
+      state: { status: 'ready', usage: blank, failure: null, latest: blank },
+    });
     expect(none.split('chartDay chartUnread').length - 1).toBe(7);
     // No reading at all is not the same as before logging began.
     expect(none).toContain('No quota reading: tokens only');
@@ -962,7 +1054,7 @@ describe('usage view', () => {
       daily: { claude: week7('claude') },
     });
     const markup = render({
-      range: '7d',
+      period: '7d',
       state: { status: 'ready', usage: partial, failure: null, latest: partial },
     });
     expect(markup).toContain('d••• had no quota reading in this range');
@@ -983,12 +1075,15 @@ describe('usage view', () => {
     });
     const markup = render({
       scope: 'all',
-      range: '30d',
+      period: '30d',
       state: { status: 'ready', usage: all, failure: null, latest: all },
     });
-    const picker = markup.slice(0, markup.indexOf('class="summary"'));
+    const picker = markup.slice(0, markup.indexOf('</div>', markup.indexOf('class="scopes"')));
     expect(picker).not.toContain('Gemini');
-    expect(markup).toContain('No account on the proxy');
+    // Its block and its column say what is known: its tokens, not its quota.
+    expect(markup).toContain(
+      '<strong>Gemini</strong></div><span class="period">9/29 → 10/5 · Used —'
+    );
     expect(markup).toContain('Gemini quota');
   });
 
@@ -1002,7 +1097,10 @@ describe('usage view', () => {
       unread: ['claude-d.json'],
       daily: { claude: week7('claude') },
     });
-    const ranged = render({ range: '7d', state: { status: 'ready', usage: zero, failure: null, latest: zero } });
+    const ranged = render({
+      period: '7d',
+      state: { status: 'ready', usage: zero, failure: null, latest: zero },
+    });
     expect(ranged).toContain('d••• had no quota reading in this range');
     expect(ranged).not.toContain('Nothing used in this range');
     const half = providers.map((p) => ({
@@ -1021,11 +1119,16 @@ describe('usage view', () => {
     expect(markup).not.toContain('Pro 200');
   });
 
-  test('search narrows the table, not the summary', () => {
-    const markup = render({ search: 'home' });
-    expect(markup).toContain('Home chat');
-    expect(markup).not.toContain('Band redesign');
-    expect(markup).toContain('101%');
+  test('search narrows the table, not the chart', () => {
+    const week = report({ daily: { claude: week7('claude') } });
+    const markup = render({
+      search: 'home',
+      state: { status: 'ready', usage: week, failure: null, latest: week },
+    });
+    const table = markup.slice(markup.indexOf('role="table"'));
+    expect(table).toContain('Home chat');
+    expect(table).not.toContain('Band redesign');
+    expect(markup.slice(0, markup.indexOf('role="table"'))).toContain('Band redesign 10%');
   });
 
   test('while another scope loads, the picker stays', () => {
@@ -1078,7 +1181,7 @@ describe('days, totals and texts that follow what is known', () => {
       },
     });
     expect(ranged.daily.claude[1].undated).toBe(true);
-    const markup = render({ range: '7d', state: ready(ranged) });
+    const markup = render({ period: '7d', state: ready(ranged) });
     expect(markup).toContain('At least 15% of a weekly quota');
     expect(markup).toContain('Not known: use read across midnight may lie on this day');
     expect(markup).toContain(': 5.0% of a weekly quota');
@@ -1103,27 +1206,7 @@ describe('days, totals and texts that follow what is known', () => {
   test('a total says what it adds up to, by range', () => {
     expect(render()).toContain('Total: each account is worked out on its own week');
     const ranged = report({ range: '7d', known: true, providers: covered, daily: { claude: [] } });
-    expect(render({ range: '7d', state: ready(ranged) })).not.toContain('Total: each account');
-  });
-
-  test("over 5h a provider's heading counts the accounts with a 5-hour window", () => {
-    const five = report({
-      range: '5h',
-      capacity: 1,
-      providers: [
-        {
-          provider: 'codex',
-          accounts: [
-            account('codex-a.json', 'a•••', { provider: 'codex' }),
-            account('codex-b.json', 'b•••', { provider: 'codex', no_window: true, known: false }),
-          ],
-        },
-      ],
-      windows: { codex: [] },
-    });
-    const markup = render({ range: '5h', scope: 'provider:codex', state: ready(five) });
-    expect(markup).toContain('1 account · 5-hour quota');
-    expect(markup).toContain('own 5-hour window');
+    expect(render({ period: '7d', state: ready(ranged) })).not.toContain('Total: each account');
   });
 });
 
@@ -1203,41 +1286,44 @@ describe('session sources', () => {
   });
 });
 
+const bandDetail = () =>
+  normalizeQuotaPilotUsageSession({
+    id: 'aaaaaaaa-1',
+    title: 'Band redesign',
+    project: 'cliproxy-kit',
+    first: NOW_MS - 2 * H,
+    last: NOW_MS,
+    composition: { requests: 120, tokens, weights },
+    unit: 'hour',
+    buckets: [
+      {
+        at: NOW_MS - 2 * H,
+        weight: 5,
+        requests: 3,
+        tokens: { output: 1200, cache_read: 40_000 },
+        agent: 1,
+        models: [{ name: 'claude-opus-5-5', weight: 5 }],
+        accounts: [{ name: 'claude-d.json', weight: 5 }],
+        providers: [{ name: 'claude', weight: 5 }],
+        quota: { claude: 0.004 },
+      },
+      { at: NOW_MS - H, weight: 0 },
+      { at: NOW_MS, weight: 15, requests: 1, providers: [{ name: 'Codex', weight: 15 }] },
+    ],
+    models: [
+      { name: 'claude-opus-5-5', weight: 90 },
+      { name: 'claude-sonnet-5', weight: 10 },
+    ],
+    agent: 40,
+    accounts: [
+      { id: 'claude-d.json', label: 'd•••', provider: 'claude', weight: 60 },
+      { id: 'codex-k.json', label: 'k•••', provider: 'codex', weight: 40 },
+    ],
+  })!;
+
 describe('session detail', () => {
   test('tokens, time, models, accounts and subagents', () => {
-    const detail = normalizeQuotaPilotUsageSession({
-      id: 'aaaaaaaa-1',
-      title: 'Band redesign',
-      project: 'cliproxy-kit',
-      first: NOW_MS - 2 * H,
-      last: NOW_MS,
-      composition: { requests: 120, tokens, weights },
-      unit: 'hour',
-      buckets: [
-        {
-          at: NOW_MS - 2 * H,
-          weight: 5,
-          requests: 3,
-          tokens: { output: 1200, cache_read: 40_000 },
-          agent: 1,
-          models: [{ name: 'claude-opus-5-5', weight: 5 }],
-          accounts: [{ name: 'claude-d.json', weight: 5 }],
-          providers: [{ name: 'claude', weight: 5 }],
-          quota: { claude: 0.004 },
-        },
-        { at: NOW_MS - H, weight: 0 },
-        { at: NOW_MS, weight: 15, requests: 1, providers: [{ name: 'Codex', weight: 15 }] },
-      ],
-      models: [
-        { name: 'claude-opus-5-5', weight: 90 },
-        { name: 'claude-sonnet-5', weight: 10 },
-      ],
-      agent: 40,
-      accounts: [
-        { id: 'claude-d.json', label: 'd•••', provider: 'claude', weight: 60 },
-        { id: 'codex-k.json', label: 'k•••', provider: 'codex', weight: 40 },
-      ],
-    })!;
+    const detail = bandDetail();
     const markup = renderToStaticMarkup(
       createElement(SessionDetailView, {
         detail,
@@ -1272,11 +1358,9 @@ describe('session detail', () => {
     );
     expect(markup).toContain(`${stretch(NOW_MS - H)}: No request"`);
     expect(markup).toContain(`${stretch(NOW_MS)}: Not settled by a reading yet`);
-    // A stretch coloured by its provider; the latest with use is described to begin with.
+    // A stretch coloured by its provider; its card waits for a pointer, a tap or the keyboard.
     expect(markup).toContain('background:var(--usage-codex)');
-    const card = markup.slice(markup.indexOf('class="barCard"'));
-    expect(card).toContain(stretch(NOW_MS));
-    expect(card).toContain('<dt>Accounts</dt>');
+    expect(markup).not.toContain('class="barCard"');
     expect(markup).toContain('Main 60%');
     expect(markup).toContain('Subagents 40%');
     // Nothing asked for a tier and no provider said one: no tier section.
@@ -1380,5 +1464,114 @@ describe('refreshing usage', () => {
       quotaPilotApi.refresh = saved;
     }
     expect(Number(read().replace(/\D/g, ''))).toBe(before + 1);
+  });
+});
+
+describe("a bar's card and the view's controls", () => {
+  withDom();
+  const ranged = () =>
+    report({
+      range: '7d',
+      from: NOW_MS - 6 * 24 * H,
+      known: true,
+      used: 0.4,
+      daily: { claude: week7('claude') },
+    });
+  const pop = (host: HTMLElement) => host.querySelector('.chartPop');
+  const point = (bar: Element, type: 'mouseover' | 'mouseout') =>
+    bar.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body }));
+
+  test('a day shows its card while focused or pointed at, and keeps it while picked', async () => {
+    const usage = ranged();
+    const view = await mount(
+      createElement(QuotaUsageView, {
+        ...baseProps,
+        period: '7d',
+        state: { status: 'ready', usage, failure: null, latest: usage },
+      })
+    );
+    const days = [...view.host.querySelectorAll<HTMLButtonElement>('.chartDay')];
+    // The tab stop is the latest day with use; reached by the keyboard, it shows its card.
+    const stop = days.find((day) => day.tabIndex === 0)!;
+    expect(stop).toBe(days[6]);
+    expect(pop(view.host)).toBeNull();
+    await view.run(() => stop.focus());
+    const card = pop(view.host)!;
+    expect(card.hasAttribute('data-pinned')).toBe(false);
+    expect(card.textContent).toContain('16% of a weekly quota');
+    expect([...card.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual([
+      'Projects',
+      'Sessions',
+      'Use',
+    ]);
+    // Each of the day's largest sessions opens in the table; one no reading settled has no figure.
+    const links = [...card.querySelectorAll('dd button')].map((b) => b.textContent);
+    expect(links).toEqual(['Band redesign', 'Requests not in any session']);
+    expect(card.textContent).toContain('12 requests · output 3.0k · cache read 90k');
+    await view.run(() => stop.blur());
+    expect(pop(view.host)).toBeNull();
+    // Pointed at, a day floats its card; the pointer gone, the card goes.
+    await view.run(() => point(days[3], 'mouseover'));
+    expect(pop(view.host)?.textContent).toContain('Fri, 10/2');
+    await view.run(() => point(days[3], 'mouseout'));
+    expect(pop(view.host)).toBeNull();
+    // Picked, the card takes its place in the page; Escape, or the same pick again, lets it go.
+    await view.run(() => days[4].click());
+    expect(pop(view.host)?.getAttribute('data-pinned')).toBe('');
+    expect(days[4].getAttribute('aria-pressed')).toBe('true');
+    await view.run(() =>
+      days[4].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    );
+    expect(pop(view.host)).toBeNull();
+    await view.run(() => days[4].click());
+    await view.run(() => days[4].click());
+    expect(pop(view.host)).toBeNull();
+    view.unmount();
+  });
+
+  test("a session's latest stretch with use is its tab stop, and its card names the accounts", async () => {
+    const view = await mount(
+      createElement(SessionDetailView, {
+        detail: bandDetail(),
+        title: 'Band redesign',
+        project: 'cliproxy-kit',
+        sources: [],
+        range: 'week',
+        locale: 'en',
+      })
+    );
+    const stop = view.host.querySelector<HTMLButtonElement>('.chartDay[tabindex="0"]')!;
+    await view.run(() => stop.focus());
+    const card = pop(view.host)!;
+    const hour = (ms: number) => formatTime(ms, 'en');
+    expect(card.textContent).toContain(
+      `${formatDate(NOW_MS, 'en')} ${hour(NOW_MS)}–${hour(NOW_MS + H)}`
+    );
+    expect([...card.querySelectorAll('dt')].map((dt) => dt.textContent)).toContain('Accounts');
+    view.unmount();
+  });
+
+  test('a window card picks the window, and the period switch the days', async () => {
+    const onLens = mock();
+    const onPeriod = mock();
+    const card = (kind: string, used: number) => ({ kind, used, capacity: 200, segments: [] });
+    const view = await mount(
+      createElement(QuotaUsageView, {
+        ...baseProps,
+        cards: [card('5h', 32), card('7d', 137), card('7d_fable', 0)],
+        onLens,
+        onPeriod,
+      })
+    );
+    const buttons = (selector: string) => [
+      ...view.host.querySelectorAll<HTMLButtonElement>(`${selector} button`),
+    ];
+    const [, , fable] = buttons('.lens');
+    await view.run(() => fable.click());
+    const thirty = buttons('[aria-label="Time range"]').find((b) => b.textContent === '30 days')!;
+    await view.run(() => thirty.click());
+    expect(onLens.mock.calls).toEqual([['7d_fable']]);
+    expect(onPeriod.mock.calls).toEqual([['30d']]);
+    view.unmount();
   });
 });

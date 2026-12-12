@@ -41,14 +41,24 @@ export const paceOf = (view: QuotaPilotTimelineView, pace: QuotaPilotPace) =>
 /** When a provider's week runs out at the pace the view opens on; null when it lasts. */
 export type Lasting = { weekEmptyAtMs: number | null; untilMs: number };
 
-/** Each provider's week at the opening pace, for those with accounts to forecast. */
-export function lastingOf(timeline: QuotaPilotTimeline | null): Record<string, Lasting> {
-  const out: Record<string, Lasting> = {};
-  timeline?.providers.forEach((p) => {
-    const week = p.views.find((v) => v.kind === '7d');
-    const run = week && week.forecast.length > 0 ? paceOf(week, DEFAULT_PACE) : null;
-    if (run) out[p.provider] = { weekEmptyAtMs: run.weekEmptyAtMs, untilMs: timeline.untilMs };
-  });
+/**
+ * Each provider's weekly windows at the opening pace, by provider then window kind (`7d`,
+ * `7d_fable`), for those with accounts to forecast.
+ */
+export function lastingOf(
+  timeline: QuotaPilotTimeline | null
+): Record<string, Record<string, Lasting>> {
+  const out: Record<string, Record<string, Lasting>> = {};
+  timeline?.providers.forEach((p) =>
+    p.views.forEach((view) => {
+      const run = view.forecast.length > 0 ? paceOf(view, DEFAULT_PACE) : null;
+      if (run)
+        (out[p.provider] ??= {})[view.kind] = {
+          weekEmptyAtMs: run.weekEmptyAtMs,
+          untilMs: timeline.untilMs,
+        };
+    })
+  );
   return out;
 }
 

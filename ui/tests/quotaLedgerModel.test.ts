@@ -31,13 +31,16 @@ describe('ledger', () => {
     expect(codex.rows[0].next).toBe(true);
   });
 
-  test('sums weekly use as shown and finds the soonest weekly reset', () => {
-    expect(claude.pool).toEqual({ used: 137, capacity: 200, known: 2, unread: [] });
-    expect(claude.fiveHour).toEqual({ used: 32, capacity: 200, known: 2, unread: [] });
-    expect(codex.pool).toEqual({ used: 7, capacity: 100, known: 1, unread: [] });
-    expect(codex.fiveHour).toBeNull();
-    expect(claude.nextReset?.row.label).toBe('a•••');
-    expect(claude.nextReset?.atMs).toBe(Date.parse('2026-10-04T11:59:59Z'));
+  test('sums each window as shown, and counts the accounts whatever the search shows', () => {
+    expect(claude.pools['7d']).toEqual({ used: 137, capacity: 200, known: 2, unread: [] });
+    expect(claude.pools['5h']).toEqual({ used: 32, capacity: 200, known: 2, unread: [] });
+    // Only a reports a Fable week; b's is not known, so it is named and its 100% still counts.
+    expect(claude.pools['7d_fable']).toMatchObject({ used: 0, capacity: 200, known: 1 });
+    expect(claude.pools['7d_fable']?.unread.map((row) => row.label)).toEqual(['b•••']);
+    expect(codex.pools['7d']).toEqual({ used: 7, capacity: 100, known: 1, unread: [] });
+    expect(codex.pools['5h']).toBeUndefined();
+    expect([claude.accounts, codex.accounts]).toEqual([2, 1]);
+    expect(buildLedger(snapshot, 'all', 'bob@', NOW_MS).groups[0].accounts).toBe(2);
   });
 
   test('a limit the provider says none of its accounts has is named for the group; one not read yet is not', () => {
@@ -75,6 +78,8 @@ describe('ledger', () => {
       ).groups[0];
     // b has an Opus window, so only the 5-hour and Fable ones are no account's.
     expect(plans([]).noLimit).toEqual(['5h', '7d_fable']);
+    // The Opus pool, as its card on the Usage view, counts b alone: a has no such window.
+    expect(plans([]).pools['7d_opus']).toEqual({ used: 10, capacity: 100, known: 1, unread: [] });
     // c's 5-hour window is only not read yet: nothing says the plan has none.
     expect(
       plans([
@@ -152,11 +157,11 @@ describe('ledger', () => {
     })!;
     const [group] = buildLedger(pools, 'all', '', NOW_MS).groups;
     // b's week is not known: not taken as unused, and named.
-    expect(group.pool).toMatchObject({ used: 40, capacity: 300, known: 2 });
-    expect(group.pool?.unread.map((row) => row.label)).toEqual(['b•••']);
+    expect(group.pools['7d']).toMatchObject({ used: 40, capacity: 300, known: 2 });
+    expect(group.pools['7d']?.unread.map((row) => row.label)).toEqual(['b•••']);
     // c has no 5-hour window at all, so it is not in that pool; b may have one.
-    expect(group.fiveHour).toMatchObject({ used: 20, capacity: 200, known: 1 });
-    expect(group.fiveHour?.unread.map((row) => row.label)).toEqual(['b•••']);
+    expect(group.pools['5h']).toMatchObject({ used: 20, capacity: 200, known: 1 });
+    expect(group.pools['5h']?.unread.map((row) => row.label)).toEqual(['b•••']);
     expect(group.rows[2].absent).toEqual(['5h']);
     // A second credential of a's account adds no quota of its own.
     const twins = normalizeQuotaPilotSnapshot({
@@ -170,12 +175,13 @@ describe('ledger', () => {
       },
     })!;
     const [one] = buildLedger(twins, 'all', '', NOW_MS).groups;
-    expect(one.pool).toMatchObject({ used: 30, capacity: 100, known: 1 });
+    expect(one.pools['7d']).toMatchObject({ used: 30, capacity: 100, known: 1 });
+    expect(one.accounts).toBe(1);
     expect(one.rows[1].sameAs).toBe('codex-a.json');
     // A search that shows only the second credential still counts the account, and names its twin.
     const [found] = buildLedger(twins, 'all', 'a-pro', NOW_MS).groups;
     expect(found.rows.map((row) => row.key)).toEqual(['codex-a-pro.json']);
-    expect(found.pool).toMatchObject({ used: 30, capacity: 100, known: 1 });
+    expect(found.pools['7d']).toMatchObject({ used: 30, capacity: 100, known: 1 });
     expect(found.rows[0].twin?.fileName).toBe('codex-a.json');
   });
 
@@ -185,11 +191,6 @@ describe('ledger', () => {
     expect(fable).toMatchObject({ remaining: 100, stale: true });
     const fiveHour = claude.rows[0].windows.find((window) => window.kind === '5h');
     expect(fiveHour?.resetAtMs).toBeNull();
-  });
-
-  test('ignores a weekly reset that already passed', () => {
-    const later = buildLedger(snapshot, 'all', '', Date.parse('2026-10-05T00:00:00Z'));
-    expect(later.groups[0].nextReset?.row.label).toBe('b•••');
   });
 
   test('follows the provider tab and the card search fields', () => {

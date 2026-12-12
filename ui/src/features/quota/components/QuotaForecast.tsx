@@ -2,9 +2,10 @@
  * Forecast view: each provider's quota left over time, pooled over its accounts, and that line
  * continued at a chosen pace, with when the week runs out and when no account can serve; a picked
  * point tells when it serves again. Each card's Details switch adds each account's line, every
- * account full, the resets and how each stretch was known. Figures come from quota-pilot's timeline
- * route; the dashed line is a pace continued, not a prediction, and the view says how it is made at
- * the bottom.
+ * account full, the resets, how each stretch was known and the accounts' list. The window, Weekly or
+ * a model's own week, is the page's, shared with the Usage view. Figures come from quota-pilot's
+ * timeline route; the dashed line is a pace continued, not a prediction, and the view says how it is
+ * made at the bottom.
  */
 
 import {
@@ -85,6 +86,9 @@ export interface QuotaForecastProps {
   tab: QuotaTabId;
   search: string;
   resolvedTheme: ResolvedTheme;
+  /** The window picked on the page (`7d`, `7d_fable`), shared with the Usage view. */
+  kind: string;
+  onKind: (kind: string) => void;
 }
 
 export function QuotaForecast(props: QuotaForecastProps) {
@@ -127,6 +131,8 @@ export function QuotaForecastView({
   tab,
   search,
   resolvedTheme,
+  kind,
+  onKind,
   range,
   onRange,
   pace,
@@ -210,6 +216,8 @@ export function QuotaForecastView({
             resolvedTheme={resolvedTheme}
             details={details.includes(p.provider)}
             onDetails={(on) => onDetails(p.provider, on)}
+            kind={kind}
+            onKind={onKind}
           />
         ))
       )}
@@ -236,6 +244,8 @@ function ProviderForecast({
   resolvedTheme,
   details,
   onDetails,
+  kind,
+  onKind,
 }: {
   provider: QuotaPilotTimelineProvider;
   timeline: QuotaPilotTimeline;
@@ -245,11 +255,16 @@ function ProviderForecast({
   resolvedTheme: ResolvedTheme;
   details: boolean;
   onDetails: (on: boolean) => void;
+  kind: string;
+  onKind: (kind: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
-  const [kind, setKind] = useState('7d');
-  const view = provider.views.find((v) => v.kind === kind) ?? provider.views[0];
+  // The page's window where the provider has it, else its week.
+  const view =
+    provider.views.find((v) => v.kind === kind) ??
+    provider.views.find((v) => v.kind === '7d') ??
+    provider.views[0];
   const model = view.kind === '7d' ? '' : modelOf(view.kind);
   const run = paceOf(view, pace);
   const paceName = t(`quota_forecast.pace_${pace}`);
@@ -274,22 +289,33 @@ function ProviderForecast({
         <span className={styles.name}>
           <ProviderIcon provider={provider.provider} resolvedTheme={resolvedTheme} />
           <strong>{providerTitle(provider.provider)}</strong>
-          <span className={styles.muted}>{t('quota_forecast.accounts', { count: held })}</span>
         </span>
         {provider.views.length > 1 && (
-          <span className={styles.chips} role="group" aria-label={t('quota_forecast.model_label')}>
+          <span
+            className={styles.segmented}
+            role="group"
+            aria-label={t('quota_forecast.model_label')}
+          >
             {provider.views.map((v) => (
               <button
                 key={v.kind}
                 type="button"
                 aria-pressed={v.kind === view.kind}
-                onClick={() => setKind(v.kind)}
+                onClick={() => onKind(v.kind)}
               >
-                {v.kind === '7d' ? t('quota_forecast.all_models') : modelOf(v.kind)}
+                {t(`quota_ledger.kind_${v.kind}`, { defaultValue: modelOf(v.kind) })}
               </button>
             ))}
           </span>
         )}
+        <span className={styles.detailsSwitch}>
+          <ToggleSwitch
+            name={`forecast-details-${provider.provider}`}
+            checked={details}
+            onChange={onDetails}
+            label={<span className={styles.detailsLabel}>{t('quota_forecast.details')}</span>}
+          />
+        </span>
       </header>
 
       <div className={styles.headline}>
@@ -302,7 +328,7 @@ function ProviderForecast({
           <div className={styles.big}>
             <span className={styles.bigValue}>{held > 0 ? formatShare(view.left) : '—'}</span>
             <span className={styles.bigOf}>
-              {t('quota_ledger.of_capacity', { capacity: Math.round(view.capacity * 100) })}
+              {t('quota_usage.of_capacity', { value: `${Math.round(view.capacity * 100)}%` })}
             </span>
           </div>
         </div>
@@ -337,22 +363,25 @@ function ProviderForecast({
           colour={providerColour(provider.provider)}
           matched={matched}
           details={details}
-          onDetails={onDetails}
-          name={`forecast-details-${provider.provider}`}
           title={`${providerTitle(provider.provider)} ${model ? t('quota_forecast.left_title_model', { model }) : t('quota_forecast.left_title')}`}
         />
       )}
 
       <div className={styles.notes}>
-        <p>
-          {t('quota_forecast.seen', {
-            days,
-            list: [
-              t('quota_forecast.seen_resets', { count: resets }),
-              t('quota_forecast.seen_limits', { count: marks.length - resets }),
-            ].join(t('quota_usage.list_separator')),
-          })}
-        </p>
+        {details && marks.length > 0 && (
+          <p>
+            {t('quota_forecast.seen', {
+              days,
+              list: [
+                resets > 0 && t('quota_forecast.seen_resets', { count: resets }),
+                marks.length > resets &&
+                  t('quota_forecast.seen_limits', { count: marks.length - resets }),
+              ]
+                .filter(Boolean)
+                .join(t('quota_usage.list_separator')),
+            })}
+          </p>
+        )}
         {view.sinceMs > timeline.fromMs && view.pooled.length > 0 && (
           <p>
             {t('quota_forecast.since_note', { model, when: formatDayTime(view.sinceMs, locale) })}
@@ -367,43 +396,46 @@ function ProviderForecast({
         )}
       </div>
 
-      <ul className={styles.accounts} aria-label={t('quota_forecast.accounts_label')}>
-        {listed.map((a) => {
-          const own = a.marks.filter((m) => m.atMs >= timeline.fromMs && m.atMs <= now);
-          const ownResets = own.filter((m) => m.mark === 'reset').length;
-          const seen = [
-            ownResets > 0 && t('quota_forecast.seen_resets', { count: ownResets }),
-            own.length > ownResets &&
-              t('quota_forecast.seen_limits', { count: own.length - ownResets }),
-          ]
-            .filter(Boolean)
-            .join(t('quota_usage.list_separator'));
-          return (
-            <li key={a.id}>
-              <span className={styles.accountName}>
-                {a.label}
-                {a.plan && <small>{a.plan}</small>}
-              </span>
-              <span className={styles.accountLeft} data-quiet={!a.counted || undefined}>
-                {a.counted
-                  ? t('quota_forecast.account_left', { value: formatShare(a.left) })
-                  : t('quota_forecast.account_unread')}
-              </span>
-              <span className={styles.accountNote}>
-                {a.removed
-                  ? t('quota_forecast.account_removed', {
-                      when: a.untilMs ? formatDayTime(a.untilMs, locale) : '—',
-                    })
-                  : a.resetAtMs
-                    ? t('quota_usage.resets_at', { when: formatDayTime(a.resetAtMs, locale) })
-                    : ''}
-                {seen && <span className={styles.accountSeen}>{seen}</span>}
-              </span>
-            </li>
-          );
-        })}
-        {listed.length === 0 && <li className={styles.muted}>{t('quota_forecast.no_match')}</li>}
-      </ul>
+      {/* The Ledger lists every account: here they show with Details, or to answer a search. */}
+      {(details || matched) && (
+        <ul className={styles.accounts} aria-label={t('quota_forecast.accounts_label')}>
+          {listed.map((a) => {
+            const own = a.marks.filter((m) => m.atMs >= timeline.fromMs && m.atMs <= now);
+            const ownResets = own.filter((m) => m.mark === 'reset').length;
+            const seen = [
+              ownResets > 0 && t('quota_forecast.seen_resets', { count: ownResets }),
+              own.length > ownResets &&
+                t('quota_forecast.seen_limits', { count: own.length - ownResets }),
+            ]
+              .filter(Boolean)
+              .join(t('quota_usage.list_separator'));
+            return (
+              <li key={a.id}>
+                <span className={styles.accountName}>
+                  {a.label}
+                  {a.plan && <small>{a.plan}</small>}
+                </span>
+                <span className={styles.accountLeft} data-quiet={!a.counted || undefined}>
+                  {a.counted
+                    ? t('quota_forecast.account_left', { value: formatShare(a.left) })
+                    : t('quota_forecast.account_unread')}
+                </span>
+                <span className={styles.accountNote}>
+                  {a.removed
+                    ? t('quota_forecast.account_removed', {
+                        when: a.untilMs ? formatDayTime(a.untilMs, locale) : '—',
+                      })
+                    : a.resetAtMs
+                      ? t('quota_usage.resets_at', { when: formatDayTime(a.resetAtMs, locale) })
+                      : ''}
+                  {seen && <span className={styles.accountSeen}>{seen}</span>}
+                </span>
+              </li>
+            );
+          })}
+          {listed.length === 0 && <li className={styles.muted}>{t('quota_forecast.no_match')}</li>}
+        </ul>
+      )}
     </article>
   );
 }
@@ -425,8 +457,6 @@ function ForecastChart({
   colour,
   matched,
   details,
-  onDetails,
-  name,
   title,
 }: {
   view: QuotaPilotTimelineView;
@@ -436,8 +466,6 @@ function ForecastChart({
   colour: string;
   matched: Set<string> | null;
   details: boolean;
-  onDetails: (on: boolean) => void;
-  name: string;
   title: string;
 }) {
   const { t, i18n } = useTranslation();
@@ -459,8 +487,17 @@ function ForecastChart({
   // A pick is a time, so it stays put when the timeline is read again or the pace changes.
   const [picked, setPicked] = useState<number | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
+  // The keyboard is on the chart; a press of the pointer hands the card back to the pointer.
+  const [focused, setFocused] = useState(false);
   const chosen = picked !== null ? nearestStop(stops, picked) : nowStop(stops, now);
-  const shown = hovered !== null && hovered < stops.length ? hovered : chosen;
+  // At rest the chart says nothing of one moment: a point's card shows while it is pointed at or
+  // the keyboard is on it, and stays while it is picked.
+  const shown =
+    hovered !== null && hovered < stops.length
+      ? hovered
+      : picked !== null || focused
+        ? chosen
+        : null;
 
   // When no account can serve: one point on the forecast line and one line of words, called the
   // week running out when that is what it is.
@@ -564,11 +601,13 @@ function ForecastChart({
   }, [view, run, timeline, now, width, details, matched, empty, size.width, size.height]);
   const { f, ticks, since, nowX, pooled, ahead, accounts, capacity, marks, point, label } = drawn;
   const spans = details ? spansOf(since, now, view.unread, view.estimated) : [];
-  const stop: Stop | undefined = stops[shown];
+  const stop: Stop | undefined = shown === null ? undefined : stops[shown];
   const mask = `forecast-label-${useId().replace(/[^\w-]/g, '')}`;
   const faint = label ? `url(#${mask})` : undefined;
 
   const card = stop ? cardOf(stop) : null;
+  // The keyboard's stop names its point whether or not the card shows.
+  const named = stops[chosen] ? cardOf(stops[chosen]) : null;
   function cardOf(s: Stop) {
     const source = sourceOf(view, s, now);
     const sourceText =
@@ -595,7 +634,7 @@ function ForecastChart({
       s.t === now
         ? `${t('quota_forecast.now')} · ${formatDayTime(s.t, locale)}`
         : formatDayTime(s.t, locale);
-    const figure = `${formatShare(s.left)} ${t('quota_ledger.of_capacity', { capacity: Math.round(s.capacity * 100) })}`;
+    const figure = `${formatShare(s.left)} ${t('quota_usage.of_capacity', { value: `${Math.round(s.capacity * 100)}%` })}`;
     const back = servesAgainAt(run, s);
     return {
       when,
@@ -613,6 +652,10 @@ function ForecastChart({
     setHovered(null);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape' && picked !== null) {
+      setPicked(null);
+      return;
+    }
     const next = stepStop(stops, chosen, e.key);
     if (next === null) return;
     e.preventDefault();
@@ -648,11 +691,20 @@ function ForecastChart({
         aria-valuemin={0}
         aria-valuemax={Math.max(0, stops.length - 1)}
         aria-valuenow={chosen}
-        aria-valuetext={card ? `${card.when}: ${card.figure} · ${card.sourceText}` : undefined}
+        aria-valuetext={named ? `${named.when}: ${named.figure} · ${named.sourceText}` : undefined}
         onKeyDown={onKey}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onPointerMove={(e) => stops.length && setHovered(stopAt(e))}
         onPointerLeave={() => setHovered(null)}
-        onClick={(e) => stops.length && pick(stopAt(e))}
+        onClick={(e) => {
+          setFocused(false);
+          if (!stops.length) return;
+          // Picking the picked point again lets it go.
+          const at = stopAt(e);
+          if (picked !== null && at === chosen) setPicked(null);
+          else pick(at);
+        }}
       >
         <svg width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} aria-hidden="true">
           {label && (
@@ -750,45 +802,39 @@ function ForecastChart({
           )}
         </svg>
       </div>
-      <div className={styles.chartFoot}>
-        <span className={styles.detailsSwitch}>
-          <ToggleSwitch
-            name={name}
-            checked={details}
-            onChange={onDetails}
-            label={<span className={styles.detailsLabel}>{t('quota_forecast.details')}</span>}
-          />
-        </span>
-        {legend.length > 0 && (
-          <ul className={styles.legend}>
-            {legend.map(([look, key]) => (
-              <li key={key}>
-                {look === styles.markReset || look === styles.markLimit ? (
-                  <svg width="10" height="10" aria-hidden="true">
-                    <circle className={look} cx="5" cy="5" r="3.5" />
-                  </svg>
-                ) : (
-                  <svg width="22" height="8" aria-hidden="true">
-                    <line className={look} x1="1" x2="21" y1="4" y2="4" />
-                  </svg>
-                )}
-                {t(`quota_forecast.${key}`)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {legend.length > 0 && (
+        <ul className={styles.legend}>
+          {legend.map(([look, key]) => (
+            <li key={key}>
+              {look === styles.markReset || look === styles.markLimit ? (
+                <svg width="10" height="10" aria-hidden="true">
+                  <circle className={look} cx="5" cy="5" r="3.5" />
+                </svg>
+              ) : (
+                <svg width="22" height="8" aria-hidden="true">
+                  <line className={look} x1="1" x2="21" y1="4" y2="4" />
+                </svg>
+              )}
+              {t(`quota_forecast.${key}`)}
+            </li>
+          ))}
+        </ul>
+      )}
       {card && (
-        <BarCard
-          title={card.when}
-          figure={card.figure}
-          rows={[
-            { label: t('quota_forecast.card_source'), value: card.sourceText },
-            { label: t('quota_forecast.card_accounts'), value: card.accounts },
-            { label: t('quota_forecast.card_events'), value: card.events },
-            ...(card.back ? [{ label: t('quota_forecast.serves_again'), value: card.back }] : []),
-          ]}
-        />
+        // Pointed at, the card floats; with a point picked it takes its place in the page, covers
+        // nothing, and the point pointed at borrows it.
+        <div className={styles.pop} data-pinned={picked !== null ? '' : undefined}>
+          <BarCard
+            title={card.when}
+            figure={card.figure}
+            rows={[
+              { label: t('quota_forecast.card_source'), value: card.sourceText },
+              { label: t('quota_forecast.card_accounts'), value: card.accounts },
+              { label: t('quota_forecast.card_events'), value: card.events },
+              ...(card.back ? [{ label: t('quota_forecast.serves_again'), value: card.back }] : []),
+            ]}
+          />
+        </div>
       )}
     </div>
   );

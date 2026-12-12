@@ -41,7 +41,6 @@ import {
   formatTime,
   formatTokens,
   coveredFrom,
-  isWindowRange,
   modelName,
   projectColours,
   projectLabel,
@@ -87,11 +86,20 @@ interface Row {
 
 export function UsageTable({
   usage,
+  windowLabel,
+  controls,
+  lead,
   search,
   now,
   onClearSearch,
 }: {
   usage: QuotaPilotUsage;
+  /** The share column's head: the window the shares are parts of. */
+  windowLabel: string;
+  /** Shown in the table's bar, before its own switch: the view's period. */
+  controls?: ReactNode;
+  /** Shown between the bar and the rows: when the quota went, above where it went. */
+  lead?: ReactNode;
   search: string;
   now: number;
   /** Clears the page's search, so a session the chart asks for that it hides shows. */
@@ -184,16 +192,10 @@ export function UsageTable({
   }, [open, more, detail]);
 
   const colourOf = projectColours(usage.projects);
-  const labels = useMemo(
-    () => new Map(usage.providers.flatMap((p) => p.accounts.map((a) => [a.id, a.label] as const))),
-    [usage.providers]
-  );
-  const showAccounts = usage.mode === 'provider';
   const providers = usage.providers.map((p) => p.provider);
   const covered = coveredFrom(scopeAccounts(usage).filter((a) => a.beforeLog > 0));
   const peak = Math.max(...usage.projects.map((p) => p.used), 0);
-  const layout =
-    columns === 'tokens' ? 'tokens' : all ? 'quotaAll' : showAccounts ? 'quotaAccounts' : 'quota';
+  const layout = columns === 'tokens' ? 'tokens' : all ? 'quotaAll' : 'quota';
   const when = (ms: number | null) => (ms ? formatRelativeInstant(ms, now, locale) : '—');
   const unread = (
     <span className={styles.value} title={t('quota_usage.no_reading')}>
@@ -213,19 +215,8 @@ export function UsageTable({
     </span>
   );
 
-  /** The accounts a row's use came from, in the provider total's account column. */
-  const accountCell = (accounts?: string[]) =>
-    showAccounts && (
-      <span role="cell" className={`${styles.tags} ${styles.optional}`}>
-        {accounts?.map((id) => (
-          <span key={id} className={styles.tag}>
-            {labels.get(id) ?? t('quota_usage.account_removed')}
-          </span>
-        ))}
-      </span>
-    );
-
-  const cells = (row: Row, colour: string, accounts?: string[], usedProviders?: string[]) =>
+  // Which accounts served a session is said in its detail, not in a column of every row.
+  const cells = (row: Row, colour: string, usedProviders?: string[]) =>
     columns === 'quota' ? (
       <>
         {row.noSuccess ? (
@@ -254,7 +245,6 @@ export function UsageTable({
             {unread}
           </span>
         )}
-        {accountCell(accounts)}
         <span role="cell" className={`${styles.num} ${styles.muted} ${styles.optional}`}>
           {when(row.lastMs)}
         </span>
@@ -324,11 +314,6 @@ export function UsageTable({
         </span>
         <span className={styles.value}>{formatShare(used)}</span>
       </span>
-      {accountCell(
-        scopeAccounts(usage)
-          .filter((a) => (key === 'before' ? a.beforeLog : a.outside) > 0)
-          .map((a) => a.id)
-      )}
       <span role="cell" className={`${styles.num} ${styles.muted} ${styles.optional}`}>
         {note}
       </span>
@@ -344,29 +329,33 @@ export function UsageTable({
             <span>{t('quota_usage.projects_count', { count: usage.projects.length })}</span>
           )}
         </h3>
-        {usage.projects.length > 0 && (
-          <div
-            className={styles.segmented}
-            role="group"
-            aria-label={t('quota_usage.columns_label')}
-          >
-            <button
-              type="button"
-              aria-pressed={columns === 'quota'}
-              onClick={() => setColumns('quota')}
+        <span className={styles.tableControls}>
+          {controls}
+          {usage.projects.length > 0 && (
+            <div
+              className={styles.segmented}
+              role="group"
+              aria-label={t('quota_usage.columns_label')}
             >
-              {t('quota_usage.columns_quota')}
-            </button>
-            <button
-              type="button"
-              aria-pressed={columns === 'tokens'}
-              onClick={() => setColumns('tokens')}
-            >
-              {t('quota_usage.columns_tokens')}
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                aria-pressed={columns === 'quota'}
+                onClick={() => setColumns('quota')}
+              >
+                {t('quota_usage.columns_quota')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={columns === 'tokens'}
+                onClick={() => setColumns('tokens')}
+              >
+                {t('quota_usage.columns_tokens')}
+              </button>
+            </div>
+          )}
+        </span>
       </div>
+      {lead}
 
       {usage.projects.length === 0 ? (
         <p className={styles.foot}>{t('quota_usage.empty_scope')}</p>
@@ -392,20 +381,8 @@ export function UsageTable({
                       {t('quota_usage.col_provider_quota', { provider: providerTitle(p) })}
                     </span>
                   ))
-                ) : isWindowRange(usage.range) ? (
-                  <span role="columnheader">
-                    {t(windowKey('col_weekly', usage.range))}
-                    <span className={styles.optional}>
-                      {t('quota_usage.col_weekly_of', { value: `${usage.capacity * 100}%` })}
-                    </span>
-                  </span>
                 ) : (
-                  <span role="columnheader">{t('quota_usage.col_range')}</span>
-                )}
-                {showAccounts && (
-                  <span role="columnheader" className={styles.optional}>
-                    {t('quota_usage.col_accounts')}
-                  </span>
+                  <span role="columnheader">{windowLabel}</span>
                 )}
                 <span role="columnheader" className={`${styles.num} ${styles.optional}`}>
                   {t('quota_usage.col_last')}
@@ -456,10 +433,11 @@ export function UsageTable({
                 layout={layout}
                 scope={usage.scope}
                 range={usage.range}
+                kind={usage.kind}
                 open={detail === session.id}
                 onToggle={() => setDetail(detail === session.id ? null : session.id)}
               >
-                {cells(session, colour, session.accounts, session.providers)}
+                {cells(session, colour, session.providers)}
               </SessionRows>
             );
             const page = (list: QuotaPilotUsageSession[], listKey: string) =>
@@ -503,7 +481,7 @@ export function UsageTable({
                       </span>
                     </button>
                   </span>
-                  {cells(project, colour, undefined, [
+                  {cells(project, colour, [
                     ...new Set(project.sessions.flatMap((x) => x.providers)),
                   ])}
                 </div>
@@ -533,12 +511,9 @@ export function UsageTable({
                           <span>{t('quota_usage.sessions', { count: automated.length })}</span>
                         </button>
                       </span>
-                      {cells(
-                        sumRows(automated),
-                        colour,
-                        [...new Set(automated.flatMap((x) => x.accounts))],
-                        [...new Set(automated.flatMap((x) => x.providers))]
-                      )}
+                      {cells(sumRows(automated), colour, [
+                        ...new Set(automated.flatMap((x) => x.providers)),
+                      ])}
                     </div>
                     {groupOpen &&
                       page(automated, groupKey).map((session) => sessionRow(session, true, false))}
@@ -566,7 +541,8 @@ export function UsageTable({
                   t('quota_usage.outside'),
                   t('quota_usage.outside_hint'),
                   usage.outside,
-                  t('quota_usage.outside_hint')
+                  // Why is the row's tooltip and in "how these numbers are made", not a column of prose.
+                  ''
                 )}
             </>
           )}
@@ -665,6 +641,7 @@ function SessionRows({
   layout,
   scope,
   range,
+  kind,
   open,
   onToggle,
   children,
@@ -680,6 +657,7 @@ function SessionRows({
   layout: string;
   scope: string;
   range: QuotaPilotUsageRange;
+  kind: string;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -718,6 +696,7 @@ function SessionRows({
             sources={sources}
             scope={scope}
             range={range}
+            kind={kind}
           />
         </div>
       )}
@@ -736,6 +715,7 @@ function SessionDetail({
   sources,
   scope,
   range,
+  kind,
 }: {
   id: string;
   title: string;
@@ -743,10 +723,11 @@ function SessionDetail({
   sources: SessionSource[];
   scope: string;
   range: QuotaPilotUsageRange;
+  kind: string;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
-  const state = useQuotaPilotUsageSession(id, scope, range);
+  const state = useQuotaPilotUsageSession(id, scope, range, kind);
   if (state.status !== 'ready') {
     return (
       <div className={styles.detail} aria-live="polite">

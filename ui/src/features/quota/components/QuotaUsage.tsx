@@ -1,51 +1,44 @@
 /**
- * Usage view: where weekly quota went this week (or 5-hour quota in the running window), by project
- * and session, for one account or a provider's accounts added up, or how all usage split over 30
- * days. Numbers come from the
- * quota-pilot plugin's usage log; per-session parts of the weekly quota are estimates, and the
- * view says how they are made at the bottom.
- *
- * Every report carries every account, so the picker, the summary and the table always show
- * figures from one reading of the log.
+ * Usage view: where quota went, by project and session, for one account or a provider's accounts
+ * added up, or how all providers' weekly quota split. The scope is picked from one row of chips;
+ * the scope's windows (5-hour, weekly, a model's own week) stand side by side as cards, as the
+ * Ledger's columns do, and the picked one is the window the chart and the table beneath break
+ * down, over its current run or the last 7 or 30 days. Numbers come from the quota-pilot plugin's
+ * usage log; per-session parts are estimates, and the view says how they are made at the bottom.
  */
 
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useNow } from '@/hooks/useNow';
-import type {
-  QuotaPilotUsage,
-  QuotaPilotUsageAccount,
-  QuotaPilotUsageProvider,
-  QuotaPilotUsageRange,
-  ResolvedTheme,
-} from '@/types';
+import type { QuotaPilotUsage, ResolvedTheme } from '@/types';
 import {
   getAuthFileIcon,
   getThemeSurfaceIconBackground,
   isThemeSurfaceIconProvider,
 } from '@/utils/providers';
-import type { QuotaTabId } from '../constants';
+import {
+  QUOTA_PROGRESS_HIGH_THRESHOLD,
+  QUOTA_PROGRESS_MEDIUM_THRESHOLD,
+  type QuotaTabId,
+} from '../constants';
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotUsage, type QuotaPilotUsageResult } from '../hooks/useQuotaPilotUsage';
-import {
-  failureText,
-  formatDayTime,
-  formatShare,
-  isWindowRange,
-  providerTitle,
-  rangeKey,
-  usedLevel,
-  windowKey,
-} from '../usageFormat';
-import { UsageSummary } from './QuotaUsageSummary';
+import { buildLedger } from '../ledgerModel';
+import { USAGE_PERIODS, readQuotaUiState, writeQuotaUiState, type UsagePeriod } from '../uiState';
+import { ALL_SCOPE, lensCards, providerScope, usageQuery, type LensCard } from '../usageLens';
+import { failureText, isWindowRange, providerTitle, windowKey } from '../usageFormat';
+import { UsageChart, UsageTokens } from './QuotaUsageSummary';
 import { UsageTable } from './QuotaUsageTable';
 import styles from './QuotaUsage.module.scss';
 
-export const ALL_SCOPE = 'all';
-const RANGES: QuotaPilotUsageRange[] = ['5h', 'week', '7d', '30d'];
-const providerScope = (provider: string) => `provider:${provider}`;
+const levelOf = (remaining: number) =>
+  remaining >= QUOTA_PROGRESS_HIGH_THRESHOLD
+    ? 'high'
+    : remaining >= QUOTA_PROGRESS_MEDIUM_THRESHOLD
+      ? 'medium'
+      : 'low';
 
 export interface QuotaUsageProps {
   snapshot: QuotaPilotSnapshotState;
@@ -53,6 +46,9 @@ export interface QuotaUsageProps {
   search: string;
   onClearSearch?: () => void;
   resolvedTheme: ResolvedTheme;
+  /** The window picked on the page (`5h`, `7d`, `7d_fable`), shared with the Forecast view. */
+  kind: string;
+  onKind: (kind: string) => void;
 }
 
 /** Picks a scope: an account id, `provider:<name>` or `all`, with its provider ('' for all). */
@@ -64,12 +60,17 @@ export function QuotaUsage({
   search,
   onClearSearch,
   resolvedTheme,
+  kind,
+  onKind,
 }: QuotaUsageProps) {
   // A pick stands while its provider's tab shows; it may be an account the proxy no longer holds,
   // which the report still names.
   const [picked, setPicked] = useState<{ scope: string; provider: string } | null>(null);
+  const [period, setPeriod] = useState<UsagePeriod>(() => readQuotaUiState()?.usagePeriod ?? 'now');
+  const tick = useNow();
 
-  // The snapshot only chooses where to start; the figures come from the usage report.
+  // The snapshot only chooses where to start and fills the window cards; the breakdown comes from
+  // the usage report.
   const fallback = useMemo(() => {
     if (snapshot.status !== 'live') return '';
     const first = Object.entries(snapshot.snapshot.providers)
@@ -84,15 +85,28 @@ export function QuotaUsage({
     picked && (tab === 'all' || (picked.provider !== '' && picked.provider === tab))
       ? picked.scope
       : fallback;
-  const [range, setRange] = useState<QuotaPilotUsageRange>('week');
-  const usage = useQuotaPilotUsage(scope, range);
+  const cards = useMemo(
+    () =>
+      snapshot.status === 'live'
+        ? lensCards(buildLedger(snapshot.snapshot, 'all', '', tick), scope)
+        : [],
+    [snapshot, scope, tick]
+  );
+  const query = usageQuery(scope, cards, kind, period);
+  const usage = useQuotaPilotUsage(scope, query.range, query.kind);
 
   return (
     <QuotaUsageView
       scope={scope}
       onPick={(next, provider) => setPicked({ scope: next, provider })}
-      range={range}
-      onRange={setRange}
+      cards={cards}
+      lens={query.lens}
+      onLens={onKind}
+      period={period}
+      onPeriod={(next) => {
+        setPeriod(next);
+        writeQuotaUiState({ usagePeriod: next });
+      }}
       state={
         snapshot.status === 'unavailable'
           ? { status: 'unavailable', failure: snapshot.failure, latest: null }
@@ -109,8 +123,11 @@ export function QuotaUsage({
 export interface QuotaUsageViewProps {
   scope: string;
   onPick: OnPick;
-  range: QuotaPilotUsageRange;
-  onRange: (range: QuotaPilotUsageRange) => void;
+  cards: LensCard[];
+  lens: string;
+  onLens: (kind: string) => void;
+  period: UsagePeriod;
+  onPeriod: (period: UsagePeriod) => void;
   state: QuotaPilotUsageResult;
   tab: QuotaTabId;
   search: string;
@@ -123,8 +140,11 @@ export interface QuotaUsageViewProps {
 export function QuotaUsageView({
   scope,
   onPick,
-  range,
-  onRange,
+  cards,
+  lens,
+  onLens,
+  period,
+  onPeriod,
   state,
   tab,
   search,
@@ -138,23 +158,12 @@ export function QuotaUsageView({
   const report = usage ?? state.latest;
   // The clock ticks by the minute; a report read since is newer, and nothing in it is in the future.
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
+  const kindLabel = (kind: string) => t(`quota_ledger.kind_${kind}`, { defaultValue: kind });
 
   return (
     <section className={styles.usage} aria-label={t('quota_usage.title')}>
-      <div className={styles.toolbar}>
-        <p className={styles.pickerLabel} id="usage-scope-label">
-          {t('quota_usage.scope_label')}
-        </p>
-        <div className={styles.segmented} role="group" aria-label={t('quota_usage.range_label')}>
-          {RANGES.map((r) => (
-            <button key={r} type="button" aria-pressed={range === r} onClick={() => onRange(r)}>
-              {t(rangeKey(r))}
-            </button>
-          ))}
-        </div>
-      </div>
       {report ? (
-        <Picker
+        <ScopeChips
           report={report}
           scope={scope}
           onPick={onPick}
@@ -162,7 +171,56 @@ export function QuotaUsageView({
           resolvedTheme={resolvedTheme}
         />
       ) : (
-        state.status === 'loading' && <Skeleton height={168} rounded={12} />
+        state.status === 'loading' && <Skeleton height={32} rounded={12} />
+      )}
+      {cards.length > 0 && (
+        <div className={styles.lens} role="group" aria-label={t('quota_usage.lens_label')}>
+          {cards.map((card) => {
+            const name = card.provider
+              ? `${providerTitle(card.provider)} ${kindLabel(card.kind)}`
+              : kindLabel(card.kind);
+            const body = (
+              <>
+                <span className={styles.lensName}>{name}</span>
+                <span className={styles.lensFigure}>
+                  <strong>{card.used}%</strong>
+                  <span>{t('quota_usage.of_capacity', { value: `${card.capacity}%` })}</span>
+                </span>
+                <span className={styles.lensSegments} aria-hidden="true">
+                  {card.segments.map((segment, index) => (
+                    <i
+                      key={index}
+                      title={`${segment.label} ${segment.used === null ? '–' : `${segment.used}%`}`}
+                    >
+                      {segment.used !== null && (
+                        <b
+                          data-level={levelOf(100 - segment.used)}
+                          style={{ width: `${segment.used}%` }}
+                        />
+                      )}
+                    </i>
+                  ))}
+                </span>
+              </>
+            );
+            // Among all providers the cards only tell: there the week alone is broken down.
+            return card.provider ? (
+              <div key={card.provider} className={styles.lensCard}>
+                {body}
+              </div>
+            ) : (
+              <button
+                key={card.kind}
+                type="button"
+                className={styles.lensCard}
+                aria-pressed={lens === card.kind}
+                onClick={() => onLens(card.kind)}
+              >
+                {body}
+              </button>
+            );
+          })}
+        </div>
       )}
       {state.status === 'loading' ? (
         <div className={styles.skeleton} aria-hidden="true">
@@ -181,17 +239,53 @@ export function QuotaUsageView({
               {t('quota_pilot.not_updated', { why: failureText(t, state.failure) })}
             </p>
           )}
-          <UsageSummary usage={usage} now={now} />
-          <UsageTable usage={usage} search={search} now={now} onClearSearch={onClearSearch} />
+          <UsageTable
+            usage={usage}
+            windowLabel={t(`quota_usage.col_share_${usage.mode === 'all' ? '7d' : lens}`, {
+              defaultValue: t('quota_usage.col_share', { window: kindLabel(lens) }),
+            })}
+            controls={
+              lens !== '5h' && (
+                <div
+                  className={styles.segmented}
+                  role="group"
+                  aria-label={t('quota_usage.range_label')}
+                >
+                  {USAGE_PERIODS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-pressed={period === p}
+                      onClick={() => onPeriod(p)}
+                    >
+                      {t(`quota_usage.period_${p}`)}
+                    </button>
+                  ))}
+                </div>
+              )
+            }
+            lead={<UsageChart usage={usage} now={now} />}
+            search={search}
+            now={now}
+            onClearSearch={onClearSearch}
+          />
+          <UsageTokens usage={usage} />
           <details className={styles.method}>
             <summary>{t('quota_usage.method_title')}</summary>
             <p>{t('quota_usage.method_quota')}</p>
+            {cards.length > 0 && <p>{t('quota_usage.method_cards')}</p>}
+            {usage.kind && (
+              <p>{t('quota_usage.method_model', { window: kindLabel(usage.kind) })}</p>
+            )}
             {usage.mode !== 'account' && isWindowRange(usage.range) && (
               <p>{t(windowKey('method_total', usage.range))}</p>
             )}
             {usage.range === '5h' && <p>{t('quota_usage.method_5h')}</p>}
             {!isWindowRange(usage.range) && <p>{t('quota_usage.method_range')}</p>}
             <p>{t('quota_usage.method_tier')}</p>
+            {usage.outside > 0 && (
+              <p>{`${t('quota_usage.outside')}: ${t('quota_usage.outside_hint')}`}</p>
+            )}
           </details>
         </>
       ) : null}
@@ -199,229 +293,76 @@ export function QuotaUsageView({
   );
 }
 
-interface PickerProps {
+/**
+ * Whose usage: each provider's accounts added up, then each account, and among all providers the
+ * providers together, which stand apart because their quotas are not in the same unit.
+ */
+function ScopeChips({
+  report,
+  scope,
+  onPick,
+  tab,
+  resolvedTheme,
+}: {
   report: QuotaPilotUsage;
   scope: string;
   onPick: OnPick;
   tab: QuotaTabId;
   resolvedTheme: ResolvedTheme;
-}
-
-/** The accounts that have a window of the range: over 5h, not those with a weekly quota only. */
-const windowed = (accounts: QuotaPilotUsageAccount[]) => accounts.filter((a) => !a.noWindow);
-
-/**
- * Each provider is a group: its accounts added up first, then each account beneath on a tree
- * line. All providers together stand apart, because their quotas are not in the same unit.
- */
-function Picker({ report, scope, onPick, tab, resolvedTheme }: PickerProps) {
+}) {
   const { t } = useTranslation();
-  const range = report.range;
   // A provider with no account to pick (only its tokens, over a range) shows in the report, not here.
   const groups = report.providers.filter(
     (p) => p.accounts.length > 0 && (tab === 'all' || p.provider === tab)
   );
-
   return (
-    <div className={styles.picker}>
-      <div
-        className={styles.scopes}
-        role="group"
-        aria-labelledby="usage-scope-label"
-        data-single={groups.length === 1 ? 'true' : undefined}
-      >
-        {groups.map((group) => (
-          <ProviderGroup
-            key={group.provider}
-            group={group}
-            range={range}
-            scope={scope}
-            onPick={onPick}
-            resolvedTheme={resolvedTheme}
-          />
-        ))}
-        {tab === 'all' && (
-          <button
-            type="button"
-            className={styles.allCard}
-            aria-pressed={scope === ALL_SCOPE}
-            onClick={() => onPick(ALL_SCOPE, '')}
-          >
-            <span className={styles.allHead}>
-              <span className={styles.allTitle}>{t('quota_usage.all_providers')}</span>
-              <span className={styles.muted}>{t(windowKey('all_providers_hint', range))}</span>
-            </span>
-            {/* Each provider's window in its own unit, side by side, never added. */}
-            {groups.map((p) => {
-              const slots = windowed(p.accounts);
-              const known = slots.filter((a) => a.known);
-              const total = known.reduce((sum, a) => sum + a.used, 0);
-              return (
-                <span key={p.provider} className={styles.allLine}>
-                  <span>{providerTitle(p.provider)}</span>
-                  <Meter slots={slots} />
-                  <span className={styles.allValue}>
-                    {slots.length === 0 ? (
-                      <small>{t('quota_usage.no_five_window')}</small>
-                    ) : (
-                      <>
-                        {known.length ? formatShare(total) : '—'}
-                        <small>
-                          {t('quota_usage.of_capacity', { value: `${slots.length * 100}%` })}
-                        </small>
-                      </>
-                    )}
-                  </span>
-                </span>
-              );
-            })}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ProviderGroup({
-  group,
-  range,
-  scope,
-  onPick,
-  resolvedTheme,
-}: {
-  group: QuotaPilotUsageProvider;
-  range: QuotaPilotUsageRange;
-  scope: string;
-  onPick: OnPick;
-  resolvedTheme: ResolvedTheme;
-}) {
-  const { t } = useTranslation();
-  const { provider, accounts } = group;
-  const slots = windowed(accounts);
-  const total = slots.reduce((sum, a) => sum + (a.known ? a.used : 0), 0);
-  const anyKnown = slots.some((a) => a.known);
-
-  return (
-    <div className={styles.group}>
-      <div className={styles.groupHead}>
-        <ProviderIcon provider={provider} resolvedTheme={resolvedTheme} />
-        <span className={styles.groupTitle}>{providerTitle(provider)}</span>
-        <span className={styles.groupHint}>
-          {slots.length === 0
-            ? t('quota_usage.no_five_window')
-            : t(windowKey('provider_accounts', range), { count: slots.length })}
-        </span>
-      </div>
-      {accounts.length > 1 ? (
-        <>
-          <button
-            type="button"
-            className={`${styles.scopeRow} ${styles.totalRow}`}
-            aria-pressed={scope === providerScope(provider)}
-            onClick={() => onPick(providerScope(provider), provider)}
-          >
-            <span className={styles.rowName}>{t('quota_usage.total')}</span>
-            <span className={styles.rowSub}>{accounts.map((a) => a.label).join(' + ')}</span>
-            <Meter slots={slots} />
-            <span className={styles.rowValue}>
-              {anyKnown ? formatShare(total) : '—'}
-              {slots.length > 0 && (
-                <small>{t('quota_usage.of_capacity', { value: `${slots.length * 100}%` })}</small>
+    <div className={styles.scopes} role="group" aria-label={t('quota_usage.scope_label')}>
+      {groups.map(({ provider, accounts }) => (
+        <span key={provider} className={styles.scopeGroup}>
+          {accounts.length > 1 && (
+            <button
+              type="button"
+              className={styles.scopeChip}
+              aria-pressed={scope === providerScope(provider)}
+              onClick={() => onPick(providerScope(provider), provider)}
+            >
+              <ProviderIcon provider={provider} resolvedTheme={resolvedTheme} />
+              {groups.length > 1
+                ? `${providerTitle(provider)} ${t('quota_usage.total')}`
+                : t('quota_usage.total')}
+            </button>
+          )}
+          {accounts.map((account) => (
+            <button
+              key={account.id}
+              type="button"
+              className={styles.scopeChip}
+              aria-pressed={scope === account.id}
+              data-off={account.offProxy ? 'true' : undefined}
+              title={
+                account.offProxy ? t('quota_usage.account_removed') : account.plan || undefined
+              }
+              onClick={() => onPick(account.id, account.provider)}
+            >
+              {accounts.length === 1 && (
+                <ProviderIcon provider={provider} resolvedTheme={resolvedTheme} />
               )}
-            </span>
-            <span className={styles.rowNote}>
-              {slots.length > 0 ? t(windowKey('total_hint', range)) : ''}
-            </span>
-          </button>
-          <div className={styles.tree}>
-            {accounts.map((account) => (
-              <AccountRow
-                key={account.id}
-                account={account}
-                range={range}
-                scope={scope}
-                onPick={onPick}
-              />
-            ))}
-          </div>
-        </>
-      ) : (
-        accounts.map((account) => (
-          <AccountRow
-            key={account.id}
-            account={account}
-            range={range}
-            scope={scope}
-            onPick={onPick}
-          />
-        ))
+              {account.label}
+            </button>
+          ))}
+        </span>
+      ))}
+      {tab === 'all' && groups.length > 1 && (
+        <button
+          type="button"
+          className={styles.scopeChip}
+          aria-pressed={scope === ALL_SCOPE}
+          onClick={() => onPick(ALL_SCOPE, '')}
+        >
+          {t('quota_usage.all_providers')}
+        </button>
       )}
     </div>
-  );
-}
-
-function AccountRow({
-  account,
-  range,
-  scope,
-  onPick,
-}: {
-  account: QuotaPilotUsageAccount;
-  range: QuotaPilotUsageRange;
-  scope: string;
-  onPick: OnPick;
-}) {
-  const { t, i18n } = useTranslation();
-  return (
-    <button
-      type="button"
-      className={styles.scopeRow}
-      aria-pressed={scope === account.id}
-      onClick={() => onPick(account.id, account.provider)}
-    >
-      <span className={styles.rowName}>{account.label}</span>
-      <span className={styles.rowSub}>
-        {account.offProxy ? t('quota_usage.account_removed') : account.plan}
-        {account.sessions > 0 && (
-          <span className={styles.inUse}>
-            {t('quota_usage.in_use', { count: account.sessions })}
-          </span>
-        )}
-      </span>
-      <Meter slots={account.noWindow ? [] : [account]} />
-      <span className={styles.rowValue}>{account.known ? formatShare(account.used) : '—'}</span>
-      <span className={styles.rowNote}>
-        {account.noWindow
-          ? t('quota_usage.no_five_window')
-          : !account.known
-            ? t(windowKey('not_read', range))
-            : account.resetAtMs
-              ? t('quota_usage.resets_at', {
-                  when: formatDayTime(account.resetAtMs, i18n.resolvedLanguage),
-                })
-              : range === '5h'
-                ? t('quota_usage.five_idle')
-                : ''}
-      </span>
-    </button>
-  );
-}
-
-/** One slot per account, each filled to its use of its window. */
-function Meter({ slots }: { slots: QuotaPilotUsageAccount[] }) {
-  return (
-    <span className={styles.meter} aria-hidden="true">
-      {slots.map((s) => (
-        <i key={s.id}>
-          {s.known && (
-            <b
-              data-level={usedLevel(s.used)}
-              style={{ width: `${Math.min(100, s.used * 100)}%` } as CSSProperties}
-            />
-          )}
-        </i>
-      ))}
-    </span>
   );
 }
 

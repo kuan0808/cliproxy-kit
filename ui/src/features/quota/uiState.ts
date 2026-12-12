@@ -8,7 +8,17 @@ export type QuotaUiState = {
   showEmails?: boolean;
   /** The providers whose Forecast card has Details on. */
   forecastDetails?: string[];
+  /** The quota window Usage and Forecast look at: `5h`, `7d` or a model's own week (`7d_fable`). */
+  window?: string;
+  /** What Usage breaks down: the window's current run, or the last 7 or 30 days. */
+  usagePeriod?: UsagePeriod;
 };
+
+export type UsagePeriod = 'now' | '7d' | '30d';
+export const USAGE_PERIODS: readonly UsagePeriod[] = ['now', '7d', '30d'];
+
+const isWindow = (value: unknown): value is string =>
+  typeof value === 'string' && /^(5h|7d|7d_[a-z]+)$/.test(value);
 
 const QUOTA_UI_STATE_KEY = 'quota-pilot.uiState';
 
@@ -31,6 +41,10 @@ export const readQuotaUiState = (): QuotaUiState | null => {
       showEmails: typeof parsed.showEmails === 'boolean' ? parsed.showEmails : undefined,
       forecastDetails: Array.isArray(parsed.forecastDetails)
         ? parsed.forecastDetails.filter((p) => typeof p === 'string')
+        : undefined,
+      window: isWindow(parsed.window) ? parsed.window : undefined,
+      usagePeriod: USAGE_PERIODS.includes(parsed.usagePeriod as UsagePeriod)
+        ? parsed.usagePeriod
         : undefined,
     };
   } catch {

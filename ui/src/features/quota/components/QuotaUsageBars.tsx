@@ -1,8 +1,9 @@
 /**
- * Bars a pointer, a tap or the arrow keys can pick, with the picked bar's figures in a card
- * beneath. The latest bar with any use is picked to begin with, so the card always says
- * something and the page does not shift as the pointer moves; the bar the card describes is
- * ringed. Only the picked bar takes the tab stop, so the chart is one stop for the keyboard.
+ * Bars a pointer, a tap or the arrow keys can pick, with that bar's figures in a card beneath the
+ * chart: it floats over what follows while a bar is pointed at or has the keyboard's focus, so the
+ * page does not shift, and takes its place in the page while a bar is picked. At rest the chart is
+ * bars alone. Picking the picked bar again, or Escape, lets it go. One bar takes the tab stop, so
+ * the chart is one stop for the keyboard.
  */
 
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -38,6 +39,8 @@ export function PickableBars({
   // The bar pointed at shows over the one picked; the picked one keeps the tab stop.
   const [picked, setPicked] = useState<number | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
+  // The bar the keyboard is on; a press of the pointer hands the card back to the pointer.
+  const [focused, setFocused] = useState<number | null>(null);
   // To begin with, the latest bar with any use, else the latest.
   let start = bars.length - 1;
   for (let i = bars.length - 1; i >= 0; i -= 1) {
@@ -46,20 +49,26 @@ export function PickableBars({
       break;
     }
   }
-  const chosen = picked !== null && picked < bars.length ? picked : Math.max(0, start);
-  const shown = hovered !== null && hovered < bars.length ? hovered : chosen;
+  const chosen = picked !== null && picked < bars.length ? picked : null;
+  const stop = chosen ?? Math.max(0, start);
+  const shown =
+    hovered !== null && hovered < bars.length
+      ? hovered
+      : focused !== null && focused < bars.length
+        ? focused
+        : chosen;
   const walk = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step || bars.length === 0) return;
     e.preventDefault();
     const from = [...e.currentTarget.children].indexOf(document.activeElement as Element);
-    const next = Math.min(bars.length - 1, Math.max(0, (from >= 0 ? from : chosen) + step));
+    const next = Math.min(bars.length - 1, Math.max(0, (from >= 0 ? from : stop) + step));
     setPicked(next);
     (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
   };
 
   return (
-    <>
+    <div className={styles.chartWrap} onKeyDown={(e) => e.key === 'Escape' && setPicked(null)}>
       <div
         className={className ? `${styles.chart} ${className}` : styles.chart}
         role="group"
@@ -74,10 +83,14 @@ export function PickableBars({
             className={bar.muted ? `${styles.chartDay} ${styles.chartUnread}` : styles.chartDay}
             aria-label={bar.label}
             aria-pressed={chosen === i}
-            tabIndex={i === chosen ? 0 : -1}
+            tabIndex={i === stop ? 0 : -1}
             onMouseEnter={() => setHovered(i)}
-            onFocus={() => setPicked(i)}
-            onClick={() => setPicked(i)}
+            onFocus={() => setFocused(i)}
+            onBlur={() => setFocused(null)}
+            onClick={() => {
+              setFocused(null);
+              setPicked(chosen === i ? null : i);
+            }}
           >
             {!bar.muted &&
               bar.segments
@@ -95,8 +108,13 @@ export function PickableBars({
         ))}
       </div>
       {axis}
-      {bars.length > 0 && detail(shown)}
-    </>
+      {shown !== null && (
+        // Pointed at, the card floats; picked, it takes its place in the page and covers nothing.
+        <div className={styles.chartPop} data-pinned={chosen !== null ? '' : undefined}>
+          {detail(shown)}
+        </div>
+      )}
+    </div>
   );
 }
 

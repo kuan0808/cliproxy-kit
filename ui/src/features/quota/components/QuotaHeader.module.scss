@@ -57,10 +57,6 @@
   user-select: none;
 }
 
-.metaTotal {
-  color: var(--text-secondary);
-}
-
 .metaLoaded {
   color: var(--viz-success);
 }
@@ -139,13 +135,25 @@
 }
 
 @include mobile {
+  // The title and the refresh share the row; the line beneath takes the full width.
   .header {
-    align-items: stretch;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px 12px;
   }
 
-  .actions {
-    justify-content: flex-start;
+  .copy {
+    display: contents;
+  }
+
+  .meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .primaryAction {
+    padding: 9px 14px;
   }
 }
 
