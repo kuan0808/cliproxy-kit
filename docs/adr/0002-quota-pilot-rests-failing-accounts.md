@@ -38,3 +38,16 @@ retry.
 Note, 0.3.0: a failure with no status that ended in under a second does not count. That is this
 machine losing its network far more often than the account: a lost network fails every account at
 once, and resting them only moved their sessions onto cold caches.
+
+## Accepted design, implementation pending
+
+[ADR-0014](0014-picks-without-a-resting-last-resort.md) would change the last resort only for a
+qualified new, unbound session when every otherwise viable account rests. Require a visible
+terminal reason and the earliest reliable retry time or recovery condition. From before warm-up
+through termination and all retry deadlines, prove one initial submission, no automatic resends
+and no related provider attempts, including blocked and side traffic. Count at an independent
+transport sink, never discount unexplained sends or extend a pass to an indistinguishable
+untested path. Elsewhere retain and disclose the original ranking, which can pick a resting
+account. A safe, offered binding can continue without a viable non-resting peer. Keep failure
+classification, grouping, trial behaviour and in-flight work. Policy would bound the observation
+interval and first and maximum rests, leaving scheduled deadlines intact.

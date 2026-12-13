@@ -3,17 +3,46 @@
 A Claude Code and Codex kit around CLIProxyAPI: quota-pilot chooses which account serves each session's
 requests and records where quota went; quota-band and the page show it.
 
+[Architecture](docs/architecture.md) describes 0.4.1. The terms below also cover the accepted
+designs for [policy](docs/adr/0013-policy-in-the-plugin-settings.md),
+[account recovery](docs/adr/0014-picks-without-a-resting-last-resort.md),
+[replacement models](docs/adr/0015-ordered-replacements-and-confirmation.md),
+[quota scopes](docs/adr/0016-quota-belongs-to-a-scope.md) and
+[client companions](docs/adr/0017-client-companions-and-session-ownership.md).
+These designs do not change the running version.
+
 ## Language
 
 ### Accounts and sessions
 
 **Account**:
-A provider sign-in the proxy holds and serves requests with; quota and prompt caches belong to it.
+A provider sign-in the proxy uses to serve requests, with its own prompt caches. Several sign-ins
+to the same provider identity count as one account, and accounts can share a quota scope.
 _Avoid_: credential (in prose), auth, key
 
+**Account reference**:
+A stable, opaque name for a verified provider account across re-logins and loss of local state. It
+is distinct from its display label and grants no permission.
+_Avoid_: index, file name, label
+
+**Serving account**:
+An enabled account registered for a particular provider and model. It may be temporarily unable to
+answer.
+_Avoid_: offered account, ready account
+
+**Offered account**:
+An account the proxy includes in the candidates for this attempt.
+_Avoid_: serving account, ready account
+
+**Ready account**:
+A serving account in the highest quota tier for the requested model, free of a rest or other
+exclusion.
+_Avoid_: all accounts, unused account
+
 **Session**:
-One Claude Code conversation or Codex thread, as the proxy knows it by its session id.
-_Avoid_: conversation (when the proxy's unit is meant), chat
+A client conversation the proxy can identify across requests by its session id, such as a Claude
+Code conversation or Codex thread. Requests without that identity have no session controls.
+_Avoid_: conversation (when the proxy's unit is meant), chat, thread (except the client's own term)
 
 **Binding**:
 The account chosen to serve a session's conversation thread.
@@ -49,8 +78,10 @@ of them, counted as one; other failures never make one.
 _Avoid_: incident, burst, failure event
 
 **Rest**:
-quota-pilot's own pause of an account after two failure moments within 15 minutes with no success
-between them, during which new sessions avoid it and sessions on it move.
+quota-pilot's pause of an account after two failure moments in the observation interval (15 minutes by
+default) without a success between them, or one on trial. Under the
+[current ranking](docs/architecture.md#when-an-account-fails),
+new sessions avoid it and bound sessions move when a non-resting account can serve.
 _Avoid_: cooldown (the proxy's), circuit breaker, ban, cooling
 
 **Trial**:
@@ -72,13 +103,13 @@ _Avoid_: rate limit (a 429 on an account with quota left)
 **Retry**:
 Another attempt of a request on its bound account, which quota-pilot asks for before any failover;
 the proxy's request-retry round and Claude Code's own retries are the mechanisms that carry it.
-_Avoid_: request-retry, retry round (the mechanisms, not the retry)
+_Avoid_: request-retry, retry round, request round (the mechanisms, not the retry)
 
 **Retry episode**:
 The span after a bound account fails with no status (a lost connection, a hang, a timeout) during
-which quota-pilot keeps that binding's requests on it: one retry, starting within 10 seconds of the
-failure's end.
-_Avoid_: retry window, hold
+which quota-pilot keeps that binding's requests on it for one retry starting within 10 seconds of
+the failure's end. Policy v1 would allow a shorter interval or no retry.
+_Avoid_: retry window, hold, cooldown
 
 **Takeover account**:
 The account a failover of a session would go to now, as far as the proxy's own listings show; none when
@@ -91,17 +122,18 @@ the session there.
 _Avoid_: switch, fallback (a fallback runs another model)
 
 **Fallback**:
-The model a session runs in place of the one it asks for, by a fallback rule and without the user's
-press, while that one is used up on every account.
-_Avoid_: failover (another account, same model), downgrade
+An automatic route to another model under a fallback rule when every serving account has used up
+the requested model's quota. Under policy v1 a verified first main turn could use a same-provider
+replacement before the session has an owner.
+_Avoid_: failover (another account, same model), downgrade, use (a user's choice)
 
 **Move**:
 A change of binding quota-pilot makes; quota-pilot never undoes one on its own.
 _Avoid_: switch, migration, detour
 
 **Switch**:
-A change of binding the user makes from the band.
-_Avoid_: move
+A change of binding the user chooses between turns, today from the band.
+_Avoid_: move, use
 
 **Cold turn**:
 A turn whose prompt cache on the account that serves it is gone, so the whole conversation is written
@@ -111,12 +143,18 @@ _Avoid_: cache miss (in prose), cold start
 ### Quota
 
 **Window**:
-A span over which a provider meters an account: 5-hour, Weekly, or a model's own week (Weekly Fable).
-_Avoid_: bucket, period
+The span over which a provider meters a quota scope, identified by its duration and reset.
+Examples include 5-hour, Weekly and a model's own week (Weekly Fable).
+_Avoid_: bucket, period, week (unless weekly)
+
+**Quota scope**:
+The account, project or model group that shares a limit. Two accounts can share one scope.
+_Avoid_: account (unless account-wide), provider total
 
 **Reading**:
-A window's used share as the provider last reported it, with the time it was read.
-_Avoid_: poll, sample
+A window's used share or other quantity as the provider last reported it, with the time it was
+read.
+_Avoid_: poll, sample, estimate
 
 **Reset in place**:
 A window that starts over before its reset time, its reset time unchanged (a reset the user asked
@@ -143,13 +181,14 @@ What the pool used per hour at a pace, in parts of one account's window.
 _Avoid_: velocity, consumption
 
 **Runs out**:
-When the forecast, a pace continued, leaves the week with nothing left in the pool. A used-up 5-hour
-window can leave no account able to serve before that; the Forecast view marks that time apart.
+When the forecast, a pace continued, leaves nothing in the selected pool window. The Forecast view
+distinguishes the week running out from service stopping sooner because another window, such as
+the 5-hour one, is used up.
 _Avoid_: depleted, empty (in prose)
 
 **Serves again**:
-When an account can serve again after the pool stops serving or its week runs out: a refill that
-leaves every account short of another window does not count.
+When an account can serve again after the pool stops serving or the selected window runs out. A
+refill that leaves every account short of another window does not count.
 _Avoid_: back (the end of a route), recovers
 
 **Used up**:
@@ -171,7 +210,68 @@ The accounts the proxy holds, taken together; [The pool](docs/architecture.md#th
 which count for each model.
 _Avoid_: route (a session's standing order), fleet
 
+### Choosing what runs
+
+**Policy**:
+The proxy owner's versioned Quota Pilot preferences for picks, routes, readings and recovery.
+_Avoid_: proxy Routing, client settings
+
+**Account order**:
+The policy's preference among equally ready accounts of one provider.
+_Avoid_: priority tier, binding
+
+**Preview**:
+The estimated pick or route for a named request and current inventory, with the reasons and any
+missing facts.
+_Avoid_: guaranteed next account, test request
+
 ### Running another model
+
+**Requested model**:
+The provider and model the client asks for.
+_Avoid_: served model, actual model
+
+**Served model**:
+The provider and model that answered the request, where known.
+_Avoid_: requested model, assumed model
+
+**Rule revision**:
+The effective replacement order and permissions for one matched source. An unrelated polling edit
+leaves it unchanged.
+_Avoid_: policy revision, file version
+
+**Caller scope**:
+An opaque host-provided namespace for a requesting principal. It can separate two callers using
+the same thread string before either has received a successful response.
+_Avoid_: owner, client key, thread ID
+
+**Session owner**:
+The principal established by a correlated successful request for the session. Private controls
+require this association.
+_Avoid_: first caller, header, device
+
+**Existing manual route**:
+A whole-session route the user chooses in the Claude Code band from the mapped exhaustion alert or
+the independent, dynamic switch menu in 0.4.1. Both include side requests and neither guarantees
+translated context fit or tool continuity.
+_Avoid_: general approval, automatic fallback
+
+**Qualified stop**:
+A visible terminal reason and retry time if known for a new, unbound session when all otherwise
+viable accounts rest. [Qualification](docs/adr/0014-picks-without-a-resting-last-resort.md)
+requires one submission, no automatic resends and no related provider attempts, including blocked
+writes and side requests, from before warm-up through termination and all retry deadlines.
+_Avoid_: scheduler refusal, automatic retry
+
+**Offer**:
+A proposed replacement that needs a user's confirmation before a route begins. New cross-provider
+offers are deferred.
+_Avoid_: fallback, reminder
+
+**Reminder**:
+A deferred advisory about low quota for a configured crossing. It grants no permission to send a
+request.
+_Avoid_: offer, approval
 
 **Route**:
 A session's standing order to run another model than the one it asks for, kept by quota-pilot until it
@@ -179,11 +279,12 @@ ends.
 _Avoid_: redirect, override
 
 **Fallback rule**:
-One entry of the fallback map: what runs in place of a provider's models, or of one model.
-_Avoid_: mapping
+One entry in the fallback map for a model or group of models, naming one replacement today. Policy
+v1 would give that source its own ordered list, with an empty list ruling out replacements.
+_Avoid_: mapping, chain of routes
 
 **Use**:
-The user's choice of a route, from the band.
+The user's choice of a route for a particular session and scope, today from the band.
 _Avoid_: route (as a verb), switch (a switch changes the account)
 
 **Back**:
@@ -192,8 +293,8 @@ else.
 _Avoid_: return, unroute (in prose)
 
 **Stop**:
-Why a fallback rule cannot run now, as quota-pilot or the ledger found it: among them `unserved`, a
-target no account serves, and `unchecked`, one quota-pilot could not check.
+Why a pick or route cannot proceed. Current fallback rule stops include `unserved` for a target no
+account serves and `unchecked` when quota-pilot could not check it.
 _Avoid_: blocker, error
 
 ### Surfaces
@@ -209,6 +310,16 @@ _Avoid_: report (the report is the data behind it), analytics
 **Forecast view**:
 The page's view of each provider's quota left over time, its burn rate and when it runs out.
 _Avoid_: timeline (the data behind it), projection, chart
+
+**Settings**:
+The page's planned fourth tab for editing policy and viewing examples of settings users apply
+locally.
+_Avoid_: Routing (the proxy's page), preferences tab
+
+**Companion**:
+A planned local client control for viewing one owned session or choosing its next account between
+turns. New route controls remain deferred.
+_Avoid_: band (Claude Code's display), agent
 
 **Band**:
 quota-band's rows above the Claude Code prompt: one row of words over a row of tiles.
@@ -249,5 +360,11 @@ One word per thing in every zh-TW text (the page's locale, `README.zh-TW.md`):
 | left (of quota) | 剩餘 | 剩下、可用 |
 | pace | 速度 | 步調 |
 | runs out | 用完 | 耗盡 |
+| Settings | 設定 | 配置 |
+| provider | 供應商 | 服務商 |
+| account order | 帳號順序 | 帳號優先級 |
+| replacement model | 替代模型 | 備援模型 |
+| rest | 暫停 | 冷卻 |
+| cooldown | 冷卻 | 暫停 |
 
 A name the panel itself shows is quoted as the panel shows it.

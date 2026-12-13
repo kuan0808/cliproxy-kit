@@ -36,3 +36,12 @@ the request fails over at once. On the owner's proxy over 55 days a second retry
 worked 1 time in 74, and waiting through the proxy's pause after a status kept 17 requests, about
 0.03% of the quota. `switch to k•••` went with [ADR-0005](0005-switch-now-stops-the-waiting-turn.md);
 Esc, then sending again, still moves a session off a retry that hangs.
+
+## Accepted design, implementation pending
+
+[ADR-0014](0014-picks-without-a-resting-last-resort.md) retains at most one bound Claude Code
+retry after a qualifying failure without a status. Policy could shorten its ten-second window
+or disable it with zero. A retryable scheduler refusal serves only that retry. Stopping a new
+session when all accounts rest would require separate proof at the client boundary, including
+streaming, retries and transport fallback. Never assume Codex or Gemini resends as Claude Code
+does.
