@@ -45,6 +45,7 @@
     "kind_30d": "30 天",
     "secondary": "次要时段",
     "credits": "额外额度",
+    "credits_left": "剩余 {{value}} 点",
     "unlimited": "无上限",
     "unknown": "未知",
     "kind_model": "每周 {{model}}",

@@ -65,7 +65,7 @@ describe('QuotaLedger rendering', () => {
     const markup = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
     expect(markup).toContain('Weekly </span>25%');
     expect(markup).toContain('30-day Astra </span>90%');
-    expect(markup).toContain('Credits · 42.5');
+    expect(markup).toContain('Credits · 42.5 left');
     expect(markup).toContain('Updated 3 min ago');
     expect(markup).toContain('stale');
     expect(markup).not.toContain('0001');
@@ -195,7 +195,7 @@ describe('QuotaLedger rendering', () => {
       'data-label="Weekly"><div class="poolFigure"><strong>137%</strong><span>/ 200%</span>'
     );
     expect(markup).toContain(
-      'data-label="Weekly Fable"><div class="poolFigure"><strong>0%</strong>'
+      'data-label="Weekly Fable"><div class="poolFigure"><strong>0%<span aria-hidden="true">~</span>'
     );
     expect(markup).toContain('Not read yet: b•••');
     expect(markup.match(/class="row poolRow"/g)).toHaveLength(1);

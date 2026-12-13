@@ -353,7 +353,8 @@ slot and any named family in a usage answer or forwarded headers. Each reading h
 scope, a share of the limit left, its source and observation time, and a reset when known.
 The provider groups the accounts. A window's `coverage` is `measured`, `stale` or `confirming`.
 A missing window is unknown unless `absent` names it. The Ledger shows these readings and their
-ages. Codex credits have a separate state, balance when known, read time and freshness.
+ages. A `~` marks stale readings and any total that includes one. Codex credits have a separate
+state, balance left when known, read time and freshness.
 
 The weekly log, band and schema 1 pool keep their existing five-hour and weekly keys. A 30-day
 limit or a separate Codex family never takes the place of the shared week. Without a measured

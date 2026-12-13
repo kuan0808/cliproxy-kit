@@ -168,6 +168,13 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   color: var(--text-tertiary);
 }
 
+:where(:root:not([data-theme='dark'])) {
+  .headRow,
+  .meterReset {
+    color: var(--text-secondary);
+  }
+}
+
 .poolRow {
   align-items: start;
   padding: 2px 0 16px;
@@ -229,7 +236,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
     color: var(--text-primary);
   }
 
-  span {
+  > span {
     font-size: 12.5px;
     color: var(--text-secondary);
   }
@@ -447,7 +454,8 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 
   .row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    // A long read failure must leave room for the account and its credit balance.
+    grid-template-columns: minmax(0, 1fr) fit-content(42%);
     row-gap: 10px;
   }
 
@@ -463,6 +471,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   .routing {
     grid-row: 1;
     grid-column: 2;
+    overflow-wrap: anywhere;
   }
 
   // The window's name, which the head row no longer gives, leads its line.

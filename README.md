@@ -355,8 +355,9 @@ filter, the search and the window you look at, and it opens as you left it.
   why its last quota read failed. Above them, each provider's accounts added up for each window,
   with when the week and each model's week run out at the last 24 hours' pace; pick that line to
   open the Forecast on it. Codex shows a 30-day limit separately from a week, names extra
-  model limits and shows credits beside the plan. Check the age under each meter. A failed or
-  incomplete read leaves the previous figure marked stale. Only a real week counts for
+  model limits and shows credits left beside the plan. Check the age under each meter. A failed
+  or incomplete read keeps the last figure. A `~` marks a stale figure and any total that
+  includes it. Only a real week counts for
   `quota-pool`'s weekly verdict.
 - **Usage:** the 5-hour window, the week and each model's own week as cards, added up as the Ledger
   does. Pick one to split it by project and session, over its current run or the last 7 or 30

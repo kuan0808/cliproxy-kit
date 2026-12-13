@@ -417,7 +417,10 @@ function PoolCell({
   return (
     <div className={styles.poolCell} data-label={label}>
       <div className={styles.poolFigure}>
-        <strong>{pool.used}%</strong>
+        <strong>
+          {pool.used}%
+          {segments.some(({ quotaWindow }) => quotaWindow?.stale) && <StaleMark />}
+        </strong>
         <span>{t('quota_usage.of_capacity', { value: `${pool.capacity}%` })}</span>
       </div>
       <div
@@ -536,7 +539,11 @@ function LedgerRowItem({
             {t('quota_ledger.credits')} ·{' '}
             {row.credits.state === 'unlimited'
               ? t('quota_ledger.unlimited')
-              : row.credits.balance?.toLocaleString(locale) ?? t('quota_ledger.unknown')}
+              : row.credits.balance === null
+                ? t('quota_ledger.unknown')
+                : t('quota_ledger.credits_left', {
+                    value: row.credits.balance.toLocaleString(locale),
+                  })}
             <ReadingAge at={row.credits.readAtMs} now={now} stale={row.credits.stale} />
           </div>
         )}
@@ -628,6 +635,16 @@ function LedgerRowItem({
   );
 }
 
+function StaleMark() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <span aria-hidden="true">~</span>
+      <span className={styles.srOnly}> {t('quota_ledger.stale')}</span>
+    </>
+  );
+}
+
 function ReadingAge({ at, now, stale }: { at: number | null; now: number; stale: boolean }) {
   const { t } = useTranslation();
   const age = snapshotAgeParts(at, now);
@@ -677,12 +694,7 @@ function LedgerMeter({
         <span className={styles.meterValue}>
           <span className={styles.srOnly}>{label} </span>
           {used}%
-          {quotaWindow.stale && (
-            <>
-              <span aria-hidden="true">~</span>
-              <span className={styles.srOnly}> {t('quota_ledger.stale')}</span>
-            </>
-          )}
+          {quotaWindow.stale && <StaleMark />}
         </span>
         {counted ? (
           <span

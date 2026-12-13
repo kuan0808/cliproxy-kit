@@ -57,6 +57,7 @@
     "kind_30d": "30 дней",
     "secondary": "Второй лимит",
     "credits": "Кредиты",
+    "credits_left": "осталось {{value}}",
     "unlimited": "Без ограничений",
     "unknown": "Неизвестно",
     "kind_model": "Неделя {{model}}",
