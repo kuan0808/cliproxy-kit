@@ -24,8 +24,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
 	cliusage "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 	sdkconfig "github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -33,6 +37,7 @@ import (
 )
 
 const contractKey = "contract-client-key"
+const secondContractKey = "other-contract-client"
 
 // upstreamReply answers one attempt on an account at the stub upstream.
 type upstreamReply func(w http.ResponseWriter, r *http.Request)
@@ -137,11 +142,16 @@ func unifiedRejection(w http.ResponseWriter, _ *http.Request) {
 	_, _ = fmt.Fprint(w, `{"type":"error","error":{"type":"rate_limit_error","message":"rate limited"}}`)
 }
 
+type recordedUsage struct {
+	cliusage.Record
+	scope string
+}
+
 // recorder is the usage plugin, registered once: the proxy's usage queue is global, and stopping
 // a service stops it for good (service_lifecycle.go:369), so every test shares one proxy.
 type recorder struct {
 	mu      sync.Mutex
-	records []cliusage.Record
+	records []recordedUsage
 	busy    atomic.Int32
 	overlap atomic.Bool
 }
@@ -153,7 +163,9 @@ func (r *recorder) HandleUsage(_ context.Context, record cliusage.Record) {
 	defer r.busy.Add(-1)
 	time.Sleep(5 * time.Millisecond) // a slow plugin, so two records at once would overlap
 	r.mu.Lock()
-	r.records = append(r.records, record)
+	scope := session.CallerScope(record.APIKey)
+	record.APIKey, record.Source = "", ""
+	r.records = append(r.records, recordedUsage{record, scope})
 	r.mu.Unlock()
 }
 
@@ -164,12 +176,13 @@ var harnessStreaming map[string]any
 // sharedProxy is the one proxy the tests share, started by the first test that needs it and
 // stopped by TestMain.
 var sharedProxy struct {
-	once    sync.Once
-	url     string
-	manager *coreauth.Manager
-	usage   *recorder
-	stop    func()
-	err     error
+	once     sync.Once
+	handlers *handlers.BaseAPIHandler
+	url      string
+	manager  *coreauth.Manager
+	usage    *recorder
+	stop     func()
+	err      error
 }
 
 func TestMain(m *testing.M) {
@@ -202,7 +215,7 @@ func startSharedProxy() error {
 		"host":               "127.0.0.1",
 		"port":               port,
 		"auth-dir":           filepath.Join(dir, "auths"),
-		"api-keys":           []string{contractKey},
+		"api-keys":           []string{contractKey, secondContractKey},
 		"max-retry-interval": 30,
 		"plugins":            map[string]any{"enabled": false, "dir": filepath.Join(dir, "plugins")},
 		// The model catalogs from a file that does not exist: the proxy keeps its built-in ones and
@@ -230,6 +243,9 @@ func startSharedProxy() error {
 	manager := coreauth.NewManager(nil, nil, nil)
 	started := make(chan struct{})
 	svc, err := cliproxy.NewBuilder().WithConfig(&cfg).WithConfigPath(path).WithCoreAuthManager(manager).
+		WithServerOptions(api.WithRouterConfigurator(func(_ *gin.Engine, base *handlers.BaseAPIHandler, _ *sdkconfig.Config) {
+			sharedProxy.handlers = base
+		})).
 		WithHooks(cliproxy.Hooks{OnAfterStart: func(*cliproxy.Service) { close(started) }}).
 		// No file watcher: its reloads would put the proxy's own plugin host back as the scheduler.
 		WithWatcherFactory(func(string, string, func(*sdkconfig.Config)) (*cliproxy.WatcherWrapper, error) {
@@ -330,11 +346,11 @@ func startContractService(t *testing.T, retry int, script map[string][]upstreamR
 }
 
 // records returns the first n usage records of this test's accounts.
-func (s *contractService) records(t *testing.T, n int) []cliusage.Record {
+func (s *contractService) records(t *testing.T, n int) []recordedUsage {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		var got []cliusage.Record
+		var got []recordedUsage
 		sharedProxy.usage.mu.Lock()
 		for _, r := range sharedProxy.usage.records {
 			if _, ours := s.names[r.AuthID]; ours {
