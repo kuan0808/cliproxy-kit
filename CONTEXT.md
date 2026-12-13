@@ -348,7 +348,8 @@ _Avoid_: notice, log
 
 ### Words in zh-TW
 
-One word per thing in every zh-TW text (the page's locale, `README.zh-TW.md`):
+When writing or revising zh-TW text, including the page's locale and `README.zh-TW.md`, use one
+word per thing:
 
 | English | zh-TW | Not |
 | --- | --- | --- |
@@ -366,5 +367,8 @@ One word per thing in every zh-TW text (the page's locale, `README.zh-TW.md`):
 | replacement model | 替代模型 | 備援模型 |
 | rest | 暫停 | 冷卻 |
 | cooldown | 冷卻 | 暫停 |
+
+Some passages in the 0.4.1 `README.zh-TW.md` still use 暫停 for the proxy's cooldown. Distinguish
+them by actor: CLIProxyAPI applies a cooldown (冷卻); quota-pilot applies a rest (暫停).
 
 A name the panel itself shows is quoted as the panel shows it.
