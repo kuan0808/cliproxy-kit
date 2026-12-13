@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -170,20 +171,51 @@ func TestAfterTheUsersSwitchAContinuationIsSentAgainWithoutItsThread(t *testing.
 	}
 }
 
+func beforeThreadPinning(t *testing.T) bool {
+	t.Helper()
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, dep := range info.Deps {
+			if dep.Path == "github.com/router-for-me/CLIProxyAPI/v8" {
+				if dep.Replace != nil {
+					dep = dep.Replace
+				}
+				t.Logf("CLIProxyAPI %s", dep.Version)
+				return dep.Version == "v8.0.66" || dep.Version == "v8.0.67"
+			}
+		}
+	}
+	t.Fatal("no CLIProxyAPI module in the build")
+	return false
+}
+
+func overloaded(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(529)
+	_, _ = fmt.Fprint(w, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
+}
+
+// Exercise a failed turn even on hosts that normally fail over within the request.
+// Limit only that turn to one credential on those hosts. Keep defaults on pinning hosts.
+func failContinuation(t *testing.T, headers http.Header, bound, id string) {
+	t.Helper()
+	if beforeThreadPinning(t) {
+		t.Log("using max-retry-credentials 1 for the failed turn")
+		proxy.manager.SetRetryConfig(3, 30*time.Second, 1)
+		defer proxy.manager.SetRetryConfig(3, 30*time.Second, 0)
+	}
+	proxy.upstream.fail(bound, overloaded)
+	status, body, _ := turnWithIdentity(t, headers, nil, continuing(id))
+	if attempts := proxy.upstream.take(); status != 529 || !slices.Equal(attempts, []string{bound}) {
+		t.Fatalf("want 529 on %s alone, got %d %s, attempts %v", bound, status, body, attempts)
+	}
+	waitForUsage(t, headers.Get("X-Claude-Code-Session-Id"))
+}
+
 func TestAfterTheBoundAccountFailsAContinuationIsSentAgainWithoutItsThread(t *testing.T) {
 	session, bound, id := startThread(t)
 	// A 529 cools the account for a minute, and the proxy runs no further round for it.
-	proxy.upstream.fail(bound, func(w http.ResponseWriter) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(529)
-		_, _ = fmt.Fprint(w, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
-	})
+	failContinuation(t, http.Header{"X-Claude-Code-Session-Id": {session}}, bound, id)
 	status, body, _ := turn(t, session, continuing(id))
-	if attempts := proxy.upstream.take(); status != 529 || !slices.Equal(attempts, []string{bound}) {
-		t.Fatalf("the continuation that failed: %d %s, attempts %v", status, body, attempts)
-	}
-	waitForUsage(t, session)
-	status, body, _ = turn(t, session, continuing(id))
 	if attempts := proxy.upstream.take(); !threadUnsupported(status, body) || len(attempts) != 0 {
 		t.Fatalf("Claude Code's next try of the continuation: %d %s, attempts %v; want 400 thread_unsupported_request", status, body, attempts)
 	}
@@ -212,16 +244,7 @@ func TestAChildContinuationChecksItsOwnBindingBeforeAuth(t *testing.T) {
 		t.Fatalf("parent's new thread: %d %s, attempts %v, want %s", status, body, attempts, other)
 	}
 	waitForUsage(t, session)
-	proxy.upstream.fail(bound, func(w http.ResponseWriter) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(529)
-		_, _ = fmt.Fprint(w, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
-	})
-	status, body, _ = turnWithIdentity(t, headers, nil, continuing(child))
-	if attempts := proxy.upstream.take(); status != 529 || !slices.Equal(attempts, []string{bound}) {
-		t.Fatalf("child's failure: %d %s, attempts %v", status, body, attempts)
-	}
-	waitForUsage(t, session)
+	failContinuation(t, headers, bound, child)
 	user, _ := json.Marshal(map[string]string{"session_id": session, "agent_id": "child", "parent_agent_id": "parent"})
 	for _, tc := range []struct {
 		name     string
@@ -250,10 +273,14 @@ func TestAChildContinuationChecksItsOwnBindingBeforeAuth(t *testing.T) {
 	}
 }
 
-func TestAContinuationOfADisabledThreadIsSentAgainWithoutItsThread(t *testing.T) {
+func clearThreadCooldowns() {
 	for authID := range proxy.names {
 		proxy.manager.MarkResult(context.Background(), coreauth.Result{AuthID: authID, Provider: "claude", Model: model, Success: true})
 	}
+}
+
+func TestAContinuationOfADisabledThreadIsSentAgainWithoutItsThread(t *testing.T) {
+	clearThreadCooldowns()
 	session, bound, id := startThread(t)
 	auth, ok := proxy.manager.GetByID(idOf(bound))
 	if !ok {
@@ -289,17 +316,8 @@ func TestAfterAnotherSessionFailsTheThreadIsSentAgainWithoutItsThread(t *testing
 	if otherBound != bound {
 		t.Fatalf("the two sessions bound to %s and %s, want the same account", bound, otherBound)
 	}
-	proxy.upstream.fail(bound, func(w http.ResponseWriter) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(529)
-		_, _ = fmt.Fprint(w, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
-	})
-	status, body, _ := turn(t, otherSession, continuing(otherID))
-	if attempts := proxy.upstream.take(); status != 529 || !slices.Equal(attempts, []string{bound}) {
-		t.Fatalf("other session's failure: %d %s, attempts %v, want one on %s", status, body, attempts, bound)
-	}
-	waitForUsage(t, otherSession)
-	status, body, _ = turn(t, session, continuing(id))
+	failContinuation(t, http.Header{"X-Claude-Code-Session-Id": {otherSession}}, bound, otherID)
+	status, body, _ := turn(t, session, continuing(id))
 	if attempts := proxy.upstream.take(); !threadUnsupported(status, body) || len(attempts) != 0 {
 		t.Fatalf("continuation after another session's failure: %d %s, attempts %v; want 400 thread_unsupported_request", status, body, attempts)
 	}
@@ -308,4 +326,25 @@ func TestAfterAnotherSessionFailsTheThreadIsSentAgainWithoutItsThread(t *testing
 		t.Fatalf("the turn sent again: %d %s, attempts %v, want another account than %s", status, body, attempts, bound)
 	}
 	waitForUsage(t, session)
+}
+
+func TestContinuationWithDefaultRetriesAfterOverload(t *testing.T) {
+	clearThreadCooldowns()
+	session, bound, id := startThread(t)
+	proxy.upstream.fail(bound, overloaded)
+	status, body, next := turn(t, session, continuing(id))
+	attempts := proxy.upstream.take()
+	t.Logf("after 529 on %s: HTTP %d, attempts %v", bound, status, attempts)
+	if beforeThreadPinning(t) {
+		if status != http.StatusOK || len(attempts) != 2 || attempts[0] != bound || attempts[1] == bound ||
+			idOf(attempts[1]) == "" || !strings.HasPrefix(next, "msg_"+attempts[1]+"_") {
+			t.Fatalf("want one failover from %s and its answer, got %d %s, attempts %v", bound, status, body, attempts)
+		}
+		waitForUsage(t, session)
+		if boundIndex(t, session) != proxyIndex(attempts[1]) {
+			t.Fatalf("session did not move to %s after failover", attempts[1])
+		}
+	} else if status != 529 || !slices.Equal(attempts, []string{bound}) {
+		t.Fatalf("want 529 on %s alone, got %d %s, attempts %v", bound, status, body, attempts)
+	}
 }

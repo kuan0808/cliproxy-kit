@@ -67,12 +67,21 @@ still reach the fake upstream so their resulting identities can be compared.
 
 ### Support floor control
 
-The identity cases passed on 8.0.66. Three separate
-[Claude continuation tests](../plugin/hostcontract/thread_test.go) require the single-account
-thread behavior introduced in 8.0.68. On 8.0.66, after a scripted 529 the bound, child and
-other-session cases each tried a second account and returned 200. On 8.0.69 and 8.1.23
-they returned the expected 529 after one attempt. Keep the support floor at 8.0.66 and
-treat continuation identity as unqualified here.
+The [Claude continuation tests](../plugin/hostcontract/thread_test.go) separate default
+retry behavior from handling a turn that actually failed. Run `go test -count=1 -v ./hostcontract`
+in the same isolated environment.
+
+* With default retries, 8.0.66 and 8.0.67 tried a second account after a scripted 529.
+  The second account answered with HTTP 200 and became the session binding. On 8.0.68,
+  8.0.69 and 8.1.23 the host pinned the continuation to the original account and returned
+  its 529 after one attempt.
+* To exercise a failed turn on 8.0.66 and 8.0.67, the fixture sets `max-retry-credentials`
+  to 1 for that turn alone. Newer hosts keep their defaults. The bound, child and
+  other-session cases all require a single attempt, rejection of the affected continuation
+  before any further upstream attempt, and successful replay without the thread.
+
+An upstream account binding does not establish the caller's identity. Continuations remain
+unqualified for new personal controls.
 
 ## What remains unqualified
 
