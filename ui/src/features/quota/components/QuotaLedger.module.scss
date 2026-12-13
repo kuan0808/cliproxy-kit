@@ -168,13 +168,6 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   color: var(--text-tertiary);
 }
 
-:where(:root:not([data-theme='dark'])) {
-  .headRow,
-  .meterReset {
-    color: var(--text-secondary);
-  }
-}
-
 .poolRow {
   align-items: start;
   padding: 2px 0 16px;
@@ -345,6 +338,13 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 }
 
+:where(:root:not([data-theme='dark'])) {
+  .headRow,
+  .meterReset {
+    color: var(--text-secondary);
+  }
+}
+
 .meterEmpty {
   min-width: 0;
 }
@@ -454,8 +454,9 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 
   .row {
-    // A long read failure must leave room for the account and its credit balance.
-    grid-template-columns: minmax(0, 1fr) fit-content(42%);
+    // Leave room for the account and its credits. The priority label needs
+    // 134px of a 300px row, while longer messages can wrap.
+    grid-template-columns: minmax(0, 1fr) fit-content(46%);
     row-gap: 10px;
   }
 
