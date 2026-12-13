@@ -1,0 +1,129 @@
+// Package policy compiles Quota Pilot settings without host calls or writes.
+package policy
+
+//go:generate python3 generate.py
+
+import (
+	"crypto/sha256"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+//go:embed schema.json
+var schema json.RawMessage
+
+// Schema returns a copy for management clients.
+func Schema() json.RawMessage { return append(json.RawMessage(nil), schema...) }
+
+type Status struct {
+	Rejection     *Problem `json:"rejection,omitempty"`
+	Present       bool     `json:"present"`
+	IgnoredFields []string `json:"ignored_fields,omitempty"`
+	Mode          string   `json:"mode"`
+	Digest        string   `json:"digest,omitempty"`
+}
+
+type Revision struct {
+	Effective
+	Digest string `json:"digest"`
+}
+
+// The policy subtree uses this subset of the bundled schema. Conditional
+// transfer and recovery rules are checked on the complete effective values.
+type field struct {
+	Ref                                                     string `json:"$ref"`
+	Type                                                    string
+	Required                                                []string
+	Enum                                                    []any
+	Minimum, Maximum, ExclusiveMinimum, ExclusiveMaximum    *int
+	MultipleOf                                              float64
+	MaxProperties, MinItems, MaxItems, MinLength, MaxLength int
+	Pattern                                                 string
+	PropertyNames, Items                                    *field
+	AdditionalProperties                                    json.RawMessage
+	OneOf                                                   []*field
+	Properties                                              map[string]*field `json:"properties"`
+	Default                                                 any               `json:"default"`
+	Const                                                   any               `json:"const"`
+}
+
+var contract = func() map[string]*field {
+	var doc struct {
+		Defs map[string]*field `json:"$defs"`
+	}
+	if err := json.Unmarshal(schema, &doc); err != nil {
+		panic(err)
+	}
+	return doc.Defs
+}()
+
+func Defaults() Revision {
+	var node yaml.Node
+	if err := node.Encode(map[string]any{"version": contract["policy"].Properties["version"].Const}); err != nil {
+		panic(err)
+	}
+	rev, err := compile(&node)
+	if err != nil {
+		panic(err)
+	}
+	return rev
+}
+
+func compile(node *yaml.Node) (Revision, *Problem) {
+	obj, problem := decode(node, contract["policy"], "policy")
+	if problem != nil {
+		return Revision{}, problem
+	}
+	data := canonical(obj)
+	var e Effective
+	if json.Unmarshal(data, &e) != nil {
+		return Revision{}, &Problem{"policy", "invalid_value"}
+	}
+	if e.Recovery.FirstRestMinutes > e.Recovery.MaxRestMinutes {
+		return Revision{}, &Problem{"policy.recovery.first_rest_minutes", "above_max_rest"}
+	}
+	if e.Transfer.Mode != "suggest" && e.Transfer.RemindBelowPercent != 0 {
+		return Revision{}, &Problem{"policy.transfer.remind_below_percent", "incompatible_mode"}
+	}
+	for _, source := range slices.Sorted(maps.Keys(e.FallbackMap)) {
+		targets := e.FallbackMap[source]
+		provider, _, _ := strings.Cut(source, ":")
+		seen := map[string]bool{}
+		for i, target := range targets {
+			path := fmt.Sprintf("policy.fallback_map[*][%d]", i)
+			model := ModelKey(target.Model)
+			key := target.Provider + ":" + model
+			switch {
+			case model == "":
+				return Revision{}, &Problem{path + ".model", "invalid_name"}
+			case seen[key]:
+				return Revision{}, &Problem{path + ".model", "duplicate_target"}
+			case key == source:
+				return Revision{}, &Problem{path + ".model", "self_replacement"}
+			case target.Mode == "auto" && provider != target.Provider:
+				return Revision{}, &Problem{path + ".mode", "cross_provider_auto"}
+			}
+			seen[key] = true
+		}
+	}
+	// No nondefault behavior may silently run with the old evaluator.
+	for _, name := range []string{"recovery", "switching", "transfer", "account_order", "fallback_map"} {
+		group := obj.(map[string]any)[name].(map[string]any)
+		fields := contract["policy"].Properties[name].Properties
+		if fields == nil && len(group) != 0 {
+			return Revision{}, &Problem{"policy." + name, "unsupported"}
+		}
+		for _, key := range slices.Sorted(maps.Keys(fields)) {
+			if group[key] != fields[key].Default {
+				return Revision{}, &Problem{"policy." + name + "." + key, "unsupported"}
+			}
+		}
+	}
+	return Revision{e, fmt.Sprintf("%x", sha256.Sum256(data))}, nil
+}

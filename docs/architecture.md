@@ -729,6 +729,60 @@ Nothing else reads them: the band and `quota-pool` ask the proxy over the networ
 the proxy can run in a container or on a server that runs no client. A container needs a volume for
 this folder, or a restart loses the log and the state.
 
+### Policy files
+
+In this source build the plugin accepts one optional `policy` mapping in its existing
+`plugins.configs.quota-pilot` subtree. The host supplies this subtree as `config_yaml` on
+registration and reconfiguration. The plugin never reads the whole host file or writes settings.
+The [schema](../plugin/policy/schema.json) also describes separately owned client examples.
+Only the policy belongs to this plugin. Run `go generate ./policy` from `plugin/` with Python 3
+to check help coverage against the page locales and regenerate Go and TypeScript types and
+[default.yaml](../plugin/policy/default.yaml). The [worked example](../plugin/policy/example.yaml)
+uses invented account references and replacements. It cannot activate in this build.
+
+The authenticated `GET /v0/management/quota-pilot/snapshot` returns `boot_id` and `policy`.
+The latter is absent on the band. Read the effective `config` and `context_lengths` from that same
+snapshot. `policy.mode` describes what is running. `policy.present` describes the delivered
+subtree, and `policy.ignored_fields` lists flat fields beside a policy. Registration hides the
+four controls whenever the policy key is present, even for null. The Plugins page still manages
+the plugin. An open form can recreate ignored fields without changing the policy.
+
+| Active mode | Behavior |
+| --- | --- |
+| `unconfigured` | Neither format. Use the shipped defaults and their digest. Write nothing. |
+| `legacy` | Only flat settings. Retain the four controls, existing decoder, fallback map and first-turn behavior, including values such as a 90-minute interval or 31.125% floor. No v1 digest. |
+| `policy` | Use the complete validated v1 revision alone, even alongside invalid legacy values. |
+| `safe` | No successful load on this boot. Use basic default account order without automatic replacement or an applied digest. |
+
+A rejected load records `policy.rejection` with a code and a path containing only schema names
+and positions. The previous good mode, digest and settings survive a rejected reload together.
+An invalid first adoption therefore leaves a running legacy resolver unchanged. No new flat value
+from that rejected edit takes effect. A valid reload clears the rejection. A host read error
+before delivery cannot appear here. Compare with the intended file again after a boot change.
+
+The Go compiler in `plugin/policy` bounds the delivered YAML to one document of at most 1 MiB
+before parsing. Use decimal numbers and plain mappings and sequences without aliases or merge
+keys inside policy. Run `go run ./cmd/check-policy < snippet.yaml` from `plugin/` on the original
+plugin subtree including `policy:` before a host parses it. A host may already have collapsed
+duplicates. The plugin can check only what reaches it.
+
+For v1, version is required. Omitted options inherit defaults recursively. Null and zero are
+explicit values. The five-hour floor is checked in exact hundredths before numeric conversion.
+Context and qualified source keys share the pick's lowercase model identity without thinking
+or context suffixes. Reject collisions. Destination literals and array order survive
+normalization. The lowercase hex `policy.digest` is SHA-256 over RFC 8785 UTF-8 JSON of the
+effective policy object alone, including version. The boot, wrapper, ignored siblings and host
+file tag are outside the digest. A matching digest cannot prove persistence or guard a write.
+
+Only the floor, polling interval and context overrides support nondefault values here. The
+compiler rejects nondefault ordering, replacement, switching, recovery and transfer options.
+An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
+a header cannot prove caller scope. Existing automatic routes are suspended, including ones
+restored from disk. Interception blocks a suspended choice even if routing raced the reload.
+The band can still use Back and its manual switch menu. To restore the legacy resolver and
+panel controls, restore the backed-up fields and remove policy together, then verify the mode
+and registration. Do this before downgrading. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md).
+
 ### Management routes and the page
 
 Under `/v0/management/quota-pilot/`, behind the management key: `snapshot`, `timeline` (with

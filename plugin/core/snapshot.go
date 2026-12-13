@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // SchemaVersion is the snapshot and command format version.
@@ -150,6 +152,7 @@ func (s *State) addAckLocked(a Ack) {
 
 // Snapshot is the document the band and the panel read.
 type Snapshot struct {
+	Policy        *policy.Status           `json:"policy,omitempty"`
 	SchemaVersion int                      `json:"schema_version"`
 	BootID        string                   `json:"boot_id"`
 	Sequence      uint64                   `json:"sequence"`
@@ -360,7 +363,10 @@ func (s *State) labelsLocked() map[string]string {
 func (s *State) Build() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.buildLocked()
+	snap := s.buildLocked()
+	status := s.cfg.Policy
+	snap.Policy = &status
+	return snap
 }
 
 // BuildWithCanonical is the snapshot with the credentials counted under another (see Canonical),

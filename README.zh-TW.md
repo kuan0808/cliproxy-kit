@@ -326,7 +326,7 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 
 ## 設定
 
-在面板的**插件管理**頁面，或 `config.yaml` 的 `plugins.configs.quota-pilot` 底下：
+加入 `policy` 前，仍可在面板的**插件管理**頁面或 `config.yaml` 的 `plugins.configs.quota-pilot` 底下編輯這四個欄位。
 
 | 設定 | 預設 | 作用 |
 | --- | --- | --- |
@@ -336,6 +336,19 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 | `context_lengths` | 內建表 | 各模型的 context 大小，用來判斷對話放不放得進另一個模型。 |
 
 自訂目標的 context 大小不明時，也要設定 `context_lengths`。Fallback 選擇、手動選項與自動換回的詳細規則，見[路由說明](docs/architecture.md#running-another-model-when-one-is-used-up)。0.3.0 以前留下的 `cross_provider` 設定會被忽略。
+
+<details>
+<summary>從原始碼建置這一版時，可選用新版設定檔</summary>
+
+**改用 v1 前，請先備份上面四個欄位。** 如果還需要替代模型規則、額度列依規則顯示的提示，或每 90 分鐘讀取一次額度，請保留舊格式。只升級外掛不會改變第一則訊息的處理方式。v1 生效後，若只有 session 標頭，第一則訊息就不能自動換成同供應商的模型，還需要 proxy 確認請求來自誰。這一版會暫停原有的自動替換，也不接受新的替代模型規則。額度列的手動切換選單和 `back` 仍可使用。
+
+1. 在 `plugins.configs.quota-pilot` 底下加入 `policy: {version: 1}`，即可套用[預設值](plugin/policy/default.yaml)。在 `policy` 裡可設定 `idle_poll_minutes` 為 1 到 60 分鐘、`min_five_hour_left_percent` 為 0.01 到 99.99，最多兩位小數，也可設定 `context_lengths`。其他功能須保留預設值。[範例](plugin/policy/example.yaml) 包含尚未支援的選項，外掛會拒絕套用。
+2. 套用前，請只把這個外掛的設定放進 `snippet.yaml`，保留 `policy:` 這一層。在 `plugin/` 執行 `go run ./cmd/check-policy < snippet.yaml`，檢查 proxy 解析時可能漏掉的重複欄位。只要有 `policy`，外掛重新註冊後，面板就會隱藏這四個欄位。這時只能編輯檔案，先前開啟的表單無法覆寫新版設定。
+3. 重新載入後，在需要驗證身分的[快照](docs/architecture.md#policy-files) 比對 `policy.digest` 與檢查結果，並查看 `boot_id`、`policy.mode`、`policy.ignored_fields` 和 `policy.rejection`。若外掛拒絕套用，會沿用這次啟動後最後一次生效的設定。啟動時就出錯則採用基本預設值，停用自動替換。
+
+要恢復面板編輯或降回 0.4.1，請同時移除 `policy` 並還原原本的四個欄位。先確認模式和四個欄位都已恢復，再降版。若兩種格式並存，舊版外掛可能套用過時的設定。
+
+</details>
 
 <details>
 <summary>面板的路由編排與 quota-pilot</summary>

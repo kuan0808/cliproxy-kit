@@ -70,6 +70,15 @@ type RouteDecision struct {
 // added or enabled since is not in it.
 const inventoryFresh = 30 * time.Second
 
+// No legacy automatic choice proves caller scope. While policy v1 is active,
+// or before a first good load, even a saved choice must stay suspended. Leave
+// it available to Back and to a verified rollback. Manual routes are separate.
+func (s *State) suspendAutomaticLocked() bool {
+	return s.cfg.Policy.Mode == "policy" || s.cfg.Policy.Mode == "safe"
+}
+
+const suspendedFallback = "Automatic fallback is suspended. The old route has no verified caller scope. Use back in the band or restore the previous settings."
+
 // Route decides whether a request runs another model than the one it asks for: a route the band
 // set first, then the fallback map, by itself, when the model asked for is used up on every
 // account. That needs fresh data showing every account of its provider unable to serve it, and a
@@ -98,6 +107,12 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	// A model's route stands in for that model alone: the session's other requests run as asked.
 	if routed && r.From != "" && r.From != modelKey(in.RequestedModel) {
 		routed = false
+	}
+	if routed && r.Auto && s.suspendAutomaticLocked() {
+		if in.Turn {
+			s.noteLocked(sess, suspendedFallback)
+		}
+		return RouteDecision{}
 	}
 	// An automatic route is decided again when going back costs nothing (what it stood in for can
 	// serve, and the session has rested past its cache), or when its own target has run out.
@@ -440,6 +455,9 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 	from := ProviderOfModel(in.RequestedModel)
 	applies := func(r Route) bool { return r.From == "" || r.From == modelKey(in.RequestedModel) }
 	if r, ok := s.routes[root]; ok && from != "" && applies(r) && !(r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel)) {
+		if r.Auto && s.suspendAutomaticLocked() {
+			return InterceptDecision{Terminate: true, Message: suspendedFallback}
+		}
 		// A thread keeps one model, on one provider: its continuation cannot run on another.
 		if in.Thread != "" {
 			s.replayLineLocked(in, root, "route", now)

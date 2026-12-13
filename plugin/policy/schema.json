@@ -1,0 +1,672 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policy"
+  ],
+  "properties": {
+    "policy": {
+      "$ref": "#/$defs/policy",
+      "x-owner": "plugins.configs.quota-pilot.policy"
+    },
+    "band": {
+      "$ref": "#/$defs/band",
+      "x-owner": "Claude Code /config"
+    },
+    "pool": {
+      "$ref": "#/$defs/pool",
+      "x-owner": "quota-pool invocation"
+    },
+    "client": {
+      "$ref": "#/$defs/client",
+      "x-owner": "local client"
+    },
+    "view": {
+      "$ref": "#/$defs/view",
+      "x-owner": "quota-pilot.uiState"
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\s*]+$"
+    },
+    "provider": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "provider",
+        "model",
+        "mode"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "$ref": "#/$defs/provider",
+          "x-help-id": "target.provider",
+          "x-help": {
+            "en": "Name the destination provider.",
+            "zh-TW": "指定目標供應商。",
+            "zh-CN": "指定目标供应商。",
+            "ru": "Укажите провайдера назначения."
+          },
+          "x-control": "text",
+          "x-unit": null
+        },
+        "model": {
+          "$ref": "#/$defs/name",
+          "x-help-id": "target.model",
+          "x-help": {
+            "en": "Use the exact destination model name.",
+            "zh-TW": "填入替代模型的完整名稱。",
+            "zh-CN": "填写替代模型的完整名称。",
+            "ru": "Укажите точное имя модели для замены."
+          },
+          "x-control": "text",
+          "x-unit": null
+        },
+        "mode": {
+          "enum": [
+            "auto",
+            "ask"
+          ],
+          "x-help-id": "target.mode",
+          "x-help": {
+            "en": "Only same-provider steps can be automatic.",
+            "zh-TW": "只有同供應商的模型能自動替換。",
+            "zh-CN": "只有同供应商的模型能自动替换。",
+            "ru": "Автозамена возможна только у того же провайдера."
+          },
+          "x-control": "select",
+          "x-unit": null
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "version": {
+          "const": 1,
+          "x-help-id": "policy.version",
+          "x-help": {
+            "en": "Policy format version",
+            "zh-TW": "設定格式版本",
+            "zh-CN": "设置格式版本",
+            "ru": "Версия формата"
+          },
+          "x-control": "readonly",
+          "x-unit": null
+        },
+        "min_five_hour_left_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 100,
+          "multipleOf": 0.01,
+          "default": 25,
+          "x-help-id": "policy.min_five_hour_left_percent",
+          "x-help": {
+            "en": "Prefer accounts with at least this much left in five hours.",
+            "zh-TW": "優先選擇 5 小時額度剩餘達門檻的帳號。",
+            "zh-CN": "优先选择 5 小时额度剩余达到阈值的账号。",
+            "ru": "Предпочитать аккаунты с таким остатком за пять часов или больше."
+          },
+          "x-control": "number",
+          "x-unit": "percent"
+        },
+        "idle_poll_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 10,
+          "x-help-id": "policy.idle_poll_minutes",
+          "x-help": {
+            "en": "Minutes between background quota readings.",
+            "zh-TW": "背景讀取額度的間隔。",
+            "zh-CN": "后台读取额度的间隔。",
+            "ru": "Интервал между фоновыми проверками квоты."
+          },
+          "x-control": "number",
+          "x-unit": "minutes"
+        },
+        "context_lengths": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "maxProperties": 256,
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "default": {},
+          "x-help-id": "policy.context_lengths",
+          "x-help": {
+            "en": "Set tokens per model. Clear to inherit family limits.",
+            "zh-TW": "指定每個模型的 token 上限。清空後沿用系列上限。",
+            "zh-CN": "指定每个模型的 token 上限。清空后沿用系列上限。",
+            "ru": "Лимит токенов модели. Очистите для наследования лимита семейства."
+          },
+          "x-control": "map",
+          "x-unit": "tokens"
+        },
+        "account_order": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/provider"
+          },
+          "maxProperties": 64,
+          "additionalProperties": {
+            "$ref": "#/$defs/order"
+          },
+          "default": {},
+          "x-help-id": "policy.account_order",
+          "x-help": {
+            "en": "Order equally ready accounts by provider.",
+            "zh-TW": "指定各供應商可用帳號的順序。",
+            "zh-CN": "指定各供应商可用账号的顺序。",
+            "ru": "Порядок готовых аккаунтов по провайдерам."
+          },
+          "x-control": "map",
+          "x-unit": null
+        },
+        "fallback_map": {
+          "type": "object",
+          "maxProperties": 256,
+          "propertyNames": {
+            "maxLength": 250,
+            "pattern": "^[a-z][a-z0-9_-]{0,47}:([^\\s*]+\\*?|\\*)$"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/target"
+            }
+          },
+          "default": {},
+          "x-help-id": "policy.fallback_map",
+          "x-help": {
+            "en": "List replacements per requested model. An empty list blocks inheritance.",
+            "zh-TW": "依請求模型列出替代模型。空清單會停用繼承。",
+            "zh-CN": "按请求模型列出替代模型。空列表会禁用继承。",
+            "ru": "Замены для каждой модели. Пустой список отключает наследование."
+          },
+          "x-control": "map",
+          "x-unit": null
+        },
+        "switching": {
+          "type": "object",
+          "properties": {
+            "refill_soon_minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 60,
+              "default": 30,
+              "x-help-id": "policy.switching.refill_soon_minutes",
+              "x-help": {
+                "en": "Relax the floor near reset. Zero disables this.",
+                "zh-TW": "快重置時放寬門檻。填 0 關閉。",
+                "zh-CN": "快重置时放宽阈值。填 0 关闭。",
+                "ru": "Снизить порог перед сбросом. Ноль отключает."
+              },
+              "x-control": "number",
+              "x-unit": "minutes"
+            },
+            "move_after_idle_hours": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23,
+              "default": 1,
+              "x-help-id": "policy.switching.move_after_idle_hours",
+              "x-help": {
+                "en": "Reconsider the account after inactivity. Zero disables this.",
+                "zh-TW": "閒置後重新選帳號。填 0 關閉。",
+                "zh-CN": "闲置后重新选择账号。填 0 关闭。",
+                "ru": "Выбрать аккаунт заново после простоя. Ноль отключает."
+              },
+              "x-control": "number",
+              "x-unit": "hours"
+            },
+            "return_after_idle_hours": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23,
+              "default": 1,
+              "x-help-id": "policy.switching.return_after_idle_hours",
+              "x-help": {
+                "en": "Return to a recovered model after inactivity. Zero disables this.",
+                "zh-TW": "閒置後換回已恢復的模型。填 0 關閉。",
+                "zh-CN": "闲置后换回已恢复的模型。填 0 关闭。",
+                "ru": "Вернуться к доступной модели после простоя. Ноль отключает."
+              },
+              "x-control": "number",
+              "x-unit": "hours"
+            }
+          },
+          "additionalProperties": false,
+          "default": {},
+          "x-help-id": "policy.switching",
+          "x-help": {
+            "en": "When to change accounts or return to a model.",
+            "zh-TW": "何時換帳號或換回原模型。",
+            "zh-CN": "何时切换账号或换回原模型。",
+            "ru": "Когда сменить аккаунт или вернуться к модели."
+          },
+          "x-control": "group",
+          "x-unit": null
+        },
+        "transfer": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "suggest",
+                "manual",
+                "off"
+              ],
+              "default": "suggest",
+              "x-help-id": "policy.transfer.mode",
+              "x-help": {
+                "en": "Choose whether to allow the existing alert and menu.",
+                "zh-TW": "選擇是否保留原有提示和選單。",
+                "zh-CN": "选择是否保留原有提示和菜单。",
+                "ru": "Разрешить прежние оповещения и меню."
+              },
+              "x-control": "select",
+              "x-unit": null
+            },
+            "remind_below_percent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50,
+              "default": 0,
+              "x-help-id": "policy.transfer.remind_below_percent",
+              "x-help": {
+                "en": "Early reminders are unavailable. Leave at zero.",
+                "zh-TW": "尚未開放提前提醒。請保留 0。",
+                "zh-CN": "暂不支持提前提醒。请保留 0。",
+                "ru": "Ранние напоминания недоступны. Оставьте ноль."
+              },
+              "x-control": "number",
+              "x-unit": "percent"
+            }
+          },
+          "additionalProperties": false,
+          "default": {},
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "enum": [
+                      "manual",
+                      "off"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "remind_below_percent": {
+                    "const": 0
+                  }
+                }
+              }
+            }
+          ],
+          "x-help-id": "policy.transfer",
+          "x-help": {
+            "en": "Control existing manual routes across providers.",
+            "zh-TW": "控制原有的手動跨供應商操作。",
+            "zh-CN": "控制原有的手动跨供应商操作。",
+            "ru": "Управление ручной сменой провайдера."
+          },
+          "x-control": "group",
+          "x-unit": null
+        },
+        "recovery": {
+          "type": "object",
+          "properties": {
+            "retry_window_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10,
+              "default": 10,
+              "x-help-id": "policy.recovery.retry_window_seconds",
+              "x-help": {
+                "en": "Time to start one retry. Zero disables it.",
+                "zh-TW": "開始一次重試的期限。填 0 關閉。",
+                "zh-CN": "开始一次重试的期限。填 0 关闭。",
+                "ru": "Срок начала одного повтора. Ноль отключает."
+              },
+              "x-control": "number",
+              "x-unit": "seconds"
+            },
+            "rest_window_minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "default": 15,
+              "x-help-id": "policy.recovery.rest_window_minutes",
+              "x-help": {
+                "en": "Count failure moments within this interval.",
+                "zh-TW": "統計這段時間內的失敗次數。",
+                "zh-CN": "统计这段时间内的失败次数。",
+                "ru": "Интервал подсчёта сбоев."
+              },
+              "x-control": "number",
+              "x-unit": "minutes"
+            },
+            "first_rest_minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "default": 5,
+              "x-help-id": "policy.recovery.first_rest_minutes",
+              "x-help": {
+                "en": "Initial rest, at most the maximum rest.",
+                "zh-TW": "第一次暫停時間，不能超過最長時間。",
+                "zh-CN": "首次暂停时间，不能超过最长时间。",
+                "ru": "Первая пауза не длиннее максимальной."
+              },
+              "x-control": "number",
+              "x-unit": "minutes"
+            },
+            "max_rest_minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "default": 60,
+              "x-help-id": "policy.recovery.max_rest_minutes",
+              "x-help": {
+                "en": "Limit the length of each rest.",
+                "zh-TW": "限制每次暫停的時間。",
+                "zh-CN": "限制每次暂停的时间。",
+                "ru": "Ограничение длительности паузы."
+              },
+              "x-control": "number",
+              "x-unit": "minutes"
+            }
+          },
+          "additionalProperties": false,
+          "default": {},
+          "x-help-id": "policy.recovery",
+          "x-help": {
+            "en": "Retry and rest timing.",
+            "zh-TW": "重試與暫停時間。",
+            "zh-CN": "重试与暂停时间。",
+            "ru": "Время повтора и паузы."
+          },
+          "x-control": "group",
+          "x-unit": null
+        }
+      },
+      "x-digest": "SHA-256 of RFC 8785 JSON of the effective policy object"
+    },
+    "band": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "handoffAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 60
+        },
+        "confirmColdAbove": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000000,
+          "default": 100000
+        }
+      }
+    },
+    "pool": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "default": []
+        },
+        "floor": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "schema_version": {
+          "enum": [
+            1,
+            2
+          ],
+          "default": 1
+        },
+        "window": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^(?:[1-9][0-9]{0,8}[dhms](?:@[a-z][a-z0-9_-]{0,47})?|day@pacific)$",
+          "description": "Canonical positive duration, optionally qualified by model family, or a named calendar day. The server rejects noncanonical units and unsupported names.",
+          "examples": [
+            "5h",
+            "7d",
+            "30d",
+            "7d@fable",
+            "day@pacific"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "floor"
+            ]
+          },
+          "then": {
+            "required": [
+              "models"
+            ],
+            "properties": {
+              "models": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "window"
+            ]
+          },
+          "then": {
+            "required": [
+              "schema_version",
+              "models"
+            ],
+            "properties": {
+              "schema_version": {
+                "const": 2
+              },
+              "models": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "client": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cache_ttl": {
+          "enum": [
+            "auto",
+            "5m",
+            "1h"
+          ],
+          "default": "auto"
+        },
+        "handoff_prompt": {
+          "enum": [
+            "built_in",
+            "local_file"
+          ],
+          "default": "built_in"
+        },
+        "status_surface": {
+          "enum": [
+            "command",
+            "codex_statusline",
+            "gemini_extension"
+          ],
+          "default": "command"
+        },
+        "send_project_metadata": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "view": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string",
+          "default": "all"
+        },
+        "view": {
+          "enum": [
+            "ledger",
+            "usage",
+            "forecast",
+            "settings"
+          ],
+          "default": "ledger"
+        },
+        "window": {
+          "$ref": "#/$defs/name",
+          "default": "7d"
+        },
+        "usagePeriod": {
+          "enum": [
+            "now",
+            "7d",
+            "30d"
+          ],
+          "default": "now"
+        },
+        "showEmails": {
+          "type": "boolean",
+          "default": false
+        },
+        "forecastDetails": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provider"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "settings_section": {
+          "enum": [
+            "routing",
+            "limits",
+            "local"
+          ],
+          "default": "routing"
+        }
+      }
+    },
+    "order": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "by"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "enum": [
+                "reset_first",
+                "most_left"
+              ],
+              "x-help-id": "order.by",
+              "x-help": {
+                "en": "Choose how to order accounts.",
+                "zh-TW": "選擇帳號排序方式。",
+                "zh-CN": "选择账号排序方式。",
+                "ru": "Выберите порядок аккаунтов."
+              },
+              "x-control": "select",
+              "x-unit": null
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "by",
+            "accounts"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "const": "listed",
+              "x-help-id": "order.by",
+              "x-help": {
+                "en": "Choose how to order accounts.",
+                "zh-TW": "選擇帳號排序方式。",
+                "zh-CN": "选择账号排序方式。",
+                "ru": "Выберите порядок аккаунтов."
+              },
+              "x-control": "select",
+              "x-unit": null
+            },
+            "accounts": {
+              "type": "array",
+              "maxItems": 512,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^acc_[a-zA-Z0-9_-]{2,64}$",
+                "description": "Management-only opaque reference copied from the Ledger or Settings. Require verified identity before resolving it. Short fixtures are illustrative."
+              },
+              "minItems": 1,
+              "x-help-id": "order.accounts",
+              "x-help": {
+                "en": "List account references in preferred order.",
+                "zh-TW": "依偏好順序列出帳號識別碼。",
+                "zh-CN": "按偏好顺序列出账号标识符。",
+                "ru": "Укажите идентификаторы аккаунтов по приоритету."
+              },
+              "x-control": "list",
+              "x-unit": null
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -457,7 +457,8 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
 
 ## Configuration
 
-On the panel's **Plugins** page, or under `plugins.configs.quota-pilot` in `config.yaml`:
+The four settings below stay editable on the panel's **Plugins** page or under
+`plugins.configs.quota-pilot` in `config.yaml` until you add `policy`.
 
 | Key | Default | What it does |
 | --- | --- | --- |
@@ -470,6 +471,36 @@ For a custom target whose context size is unknown, set `context_lengths` too. Fa
 manual offers and automatic return follow the
 [routing rules](docs/architecture.md#running-another-model-when-one-is-used-up). A `cross_provider`
 line left from before 0.3.0 is ignored.
+
+<details>
+<summary>Optional policy file in this source build</summary>
+
+**Before adopting v1**, back up the four settings above. Keep them if you rely on a fallback
+map, including the band's mapped alert, or values such as a 90-minute poll interval. An upgrade
+alone keeps the old first turn. Once v1 takes effect, a session header alone cannot authorize
+an automatic first-turn fallback within a provider. That needs verified caller scope.
+This build suspends existing automatic routes and supports no new replacement rules. The
+band's separate manual switch menu and Back remain available.
+
+1. Under `plugins.configs.quota-pilot`, add `policy: {version: 1}` for the
+   [shipped defaults](plugin/policy/default.yaml). You can set `idle_poll_minutes` from 1 to 60,
+   `min_five_hour_left_percent` from 0.01 to 99.99 in hundredths, and `context_lengths` inside
+   `policy`. Other features require their defaults. The [example](plugin/policy/example.yaml)
+   illustrates unsupported options and will be rejected.
+2. From `plugin/`, run `go run ./cmd/check-policy < snippet.yaml` on the plugin settings alone,
+   including the `policy:` key, before applying them. This catches duplicate keys a host may
+   discard. The panel hides all four fields on registration while `policy` is present.
+   Editing is file-only. A cached form cannot override the policy.
+3. After reload, compare the checker's digest with `policy.digest` in the authenticated
+   [snapshot](docs/architecture.md#policy-files). Check `boot_id`, `policy.mode`,
+   `policy.ignored_fields` and `policy.rejection`. A rejection keeps the last good settings
+   on that boot. A rejected cold start uses basic defaults without automatic fallback.
+
+To restore panel editing or downgrade to 0.4.1, remove `policy` and restore the original fields
+together. Verify the mode and the four controls before downgrading. Leaving both formats in
+place can revive stale values on an older plugin.
+
+</details>
 
 <details>
 <summary>The panel's routing page (路由編排) and quota-pilot</summary>

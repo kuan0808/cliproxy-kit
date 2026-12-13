@@ -1,0 +1,19 @@
+policy:
+  version: 1
+  min_five_hour_left_percent: 25
+  idle_poll_minutes: 10
+  context_lengths: {}
+  account_order: {}
+  fallback_map: {}
+  switching:
+    refill_soon_minutes: 30
+    move_after_idle_hours: 1
+    return_after_idle_hours: 1
+  transfer:
+    mode: suggest
+    remind_below_percent: 0
+  recovery:
+    retry_window_seconds: 10
+    rest_window_minutes: 15
+    first_rest_minutes: 5
+    max_rest_minutes: 60

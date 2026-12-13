@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 const (
@@ -34,19 +36,22 @@ const (
 
 // Config is the plugin configuration, edited on the official panel's Plugins page.
 type Config struct {
+	Policy                 policy.Status
 	FallbackMap            map[string]string // a provider, or the start of a model id -> "model" or "provider:model"
 	MinFiveHourLeftPercent float64
 	IdlePollMinutes        int
 	ContextLengths         map[string]int
 }
 
+var shipped = policy.Defaults().Effective
+
 // Normalized fills defaults and drops invalid values.
 func (c Config) Normalized() Config {
 	if c.MinFiveHourLeftPercent <= 0 || c.MinFiveHourLeftPercent >= 100 {
-		c.MinFiveHourLeftPercent = 25
+		c.MinFiveHourLeftPercent = shipped.MinFiveHourLeftPercent
 	}
 	if c.IdlePollMinutes <= 0 {
-		c.IdlePollMinutes = 10
+		c.IdlePollMinutes = shipped.IdlePollMinutes
 	}
 	// Keys are matched in lower case, whatever case they were written in.
 	fallbacks := make(map[string]string, len(c.FallbackMap))
@@ -377,6 +382,23 @@ func (s *State) SetConfig(cfg Config) {
 	defer s.mu.Unlock()
 	s.cfg = cfg.Normalized()
 	s.dirty = true
+}
+
+// RejectConfig records what the host delivered without changing the last good
+// settings. Before the first good load, only the basic safe defaults apply.
+func (s *State) RejectConfig(status policy.Status, problem *policy.Problem) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status.Mode, status.Digest = s.cfg.Policy.Mode, s.cfg.Policy.Digest
+	if status.Mode == "" {
+		status.Mode = "safe"
+	}
+	// If we could not inspect a mapping, preserve the last registration.
+	if problem.Code == "too_large" || problem.Code == "invalid_document" || problem.Path == "settings" && problem.Code == "expected_object" {
+		status.Present = s.cfg.Policy.Present
+	}
+	status.Rejection = problem
+	s.cfg.Policy = status
 }
 
 // Config returns the current configuration.
@@ -1412,10 +1434,7 @@ func (s *State) canTakeLocked(id, model string, now time.Time) bool {
 // modelKey is a model as a pick and its usage record both name it: without a context or thinking
 // suffix ("[1m]", "(high)"), which one may carry and the other not.
 func modelKey(model string) string {
-	if i := strings.IndexAny(model, "[("); i >= 0 {
-		model = model[:i]
-	}
-	return strings.ToLower(strings.TrimSpace(model))
+	return policy.ModelKey(model)
 }
 
 func (s *State) sessionLocked(root string, now time.Time) *session {
