@@ -455,8 +455,8 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 
   .row {
     // Leave room for the account and its credits. The priority label needs
-    // 134px of a 300px row, while longer messages can wrap.
-    grid-template-columns: minmax(0, 1fr) fit-content(46%);
+    // 135px of a 270px row at 360px, while longer messages can wrap.
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
     row-gap: 10px;
   }
 
@@ -497,6 +497,15 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
     > * {
       grid-column: 2;
     }
+  }
+
+  .meterHead {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .meterReset {
+    white-space: normal;
   }
 
   .poolCell::before {
