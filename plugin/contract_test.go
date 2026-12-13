@@ -104,12 +104,14 @@ type executorCall struct {
 type stubExecutor struct {
 	provider        string
 	firstChunkAfter time.Duration
+	streamReply     string
 	usage           *cliusage.Manager
 	// observed, when set, hears of each attempt as quota-pilot's usage plugin would.
-	observed func(auth string, failed bool)
-	mu       sync.Mutex
-	script   map[string][]attempt
-	calls    []executorCall
+	observed  func(auth string, failed bool)
+	transport func(context.Context, string) error
+	mu        sync.Mutex
+	script    map[string][]attempt
+	calls     []executorCall
 }
 
 func (e *stubExecutor) Identifier() string { return e.provider }
@@ -123,6 +125,11 @@ func (e *stubExecutor) next(ctx context.Context, auth *coreauth.Auth, req clipro
 		a, e.script[auth.ID] = left[0], left[1:]
 	}
 	e.mu.Unlock()
+	if e.transport != nil {
+		if err := e.transport(ctx, auth.ID); err != nil {
+			return err
+		}
+	}
 	if a.after > 0 {
 		time.Sleep(a.after)
 	}
@@ -153,6 +160,16 @@ func (e *stubExecutor) ExecuteStream(ctx context.Context, auth *coreauth.Auth, r
 	go func() {
 		defer close(chunks)
 		time.Sleep(e.firstChunkAfter)
+		if e.streamReply != "" {
+			for event := range strings.SplitSeq(strings.TrimSpace(e.streamReply), "\n\n") {
+				select {
+				case chunks <- cliproxyexecutor.StreamChunk{Payload: []byte(event + "\n\n")}:
+				case <-ctx.Done():
+					return
+				}
+			}
+			return
+		}
 		chunks <- cliproxyexecutor.StreamChunk{Payload: []byte("event: message_start\ndata: {\"type\":\"message_start\",\"by\":\"" + auth.ID + "\"}\n\n")}
 	}()
 	return &cliproxyexecutor.StreamResult{Chunks: chunks}, nil
@@ -248,12 +265,16 @@ type stubHooks struct {
 	mu          sync.Mutex
 	intercepted []pluginapi.RequestInterceptRequest
 	route       *pluginapi.ModelRouteResponse
+	before      func(pluginapi.RequestInterceptRequest) pluginapi.RequestInterceptResponse
 }
 
 func (h *stubHooks) InterceptRequestBeforeAuth(_ context.Context, req pluginapi.RequestInterceptRequest) pluginapi.RequestInterceptResponse {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.intercepted = append(h.intercepted, req)
+	if h.before != nil {
+		return h.before(req)
+	}
 	return pluginapi.RequestInterceptResponse{}
 }
 

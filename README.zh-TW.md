@@ -260,9 +260,11 @@ Claude 的訊息執行緒也遵守同樣規則。續接請求無法安全留在�
 | 沒有回應 | 在同一個帳號上重試一次 | 等待期間顯示 `! no answer for 45s`，接著是 `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
 | 帶狀態碼的失敗（HTTP 529、503、速率限制） | proxy 讓那個帳號冷卻，session 立刻換帳號 | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
 | 重試也失敗 | session 換到另一個帳號，之後留在那裡；重試沒有回應時，在你的下一則訊息才換 | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`，等 proxy 再次提供 d••• 時附上 `switch back`；或先顯示 `! d••• got no answer · moves to k••• (3% used) on the next turn` |
-| 帳號一直失敗 | 它暫停使用：只有其他帳號都無法服務時，新 session 才會分到它；它上面的 session 在下一輪換走 | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`；Account 卡片顯示 `resting, back in 4m` |
+| 帳號一直失敗 | 它暫停使用：只有其他帳號都無法服務時，新 session 才會分到它；有其他帳號能服務時，原本的 session 才會在下一輪換走 | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`；Account 卡片顯示 `resting, back in 4m` |
 
 > [!NOTE]
+> **所有帳號都暫停時，新 session 仍可能選到暫停中的帳號。** 目前[測過的連線方式](docs/stop-proof.md)都沿用原本的帳號順序。帳號暫停不代表額度用完。
+>
 > 不會重試的情況：帶狀態碼的失敗，登入、額度、模型或請求本身的錯誤，暫停中的帳號，以及 Codex 的 session。沒有狀態碼、而且一秒內就結束的失敗（例如這台機器斷網）不算進暫停的次數。重試由 proxy 或 Claude Code 接手，取決於失敗的種類與 proxy 的設定，詳見 [重試依賴的行為](docs/architecture.md#upstream-behaviour-it-relies-on)。
 
 在桌面版裡，額度列畫成卡片，跟著 app 的淺色或深色主題，顯示那個帳號自己的額度（見[不經過 proxy 時](#有沒有裝額度列)）：

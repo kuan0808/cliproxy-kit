@@ -567,6 +567,10 @@ func TestARealClientAgainstTheHarness(t *testing.T) {
 	if dir == "" {
 		t.Skip("run by hand: QUOTA_PILOT_HARNESS=<dir> QUOTA_PILOT_HARNESS_CASE=<case>")
 	}
+	if strings.HasPrefix(which, "stop-") {
+		runStopClient(t, dir, strings.TrimPrefix(which, "stop-"))
+		return
+	}
 	type harnessCase struct {
 		retry     int
 		keepalive bool

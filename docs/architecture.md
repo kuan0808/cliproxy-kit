@@ -163,6 +163,13 @@ the band warns and counts that turn as cold, toward the account a failover would
 best-ranked other account, not resting, not used up, that a pick has listed for the session's model
 since that account last failed (`switch_back`'s evidence); with none known, no warning.
 
+**When all accounts rest**, the original order still applies on every path. A new session
+can get a resting account, even the provider's only account. No path meets the
+[qualified stop requirements](adr/0014-picks-without-a-resting-last-resort.md).
+The [isolated client checks](stop-proof.md) record what the client submitted, what reached
+a fake provider and which errors the client actually displayed. These checks change no
+routing behaviour or host requirement.
+
 From CLIProxyAPI 8.1 a pick carries the proxy's ids of its request, but quota-pilot reads none
 ([Upstream behaviour it relies on](#upstream-behaviour-it-relies-on)), so an episode belongs to the
 binding and model: the main request, its side requests and parent-following subagents all take

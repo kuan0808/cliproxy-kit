@@ -329,9 +329,13 @@ thread's account, Claude Code sends the turn again without that thread. See the
 | A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
 | A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account, and the session moves at once | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
 | A retry that fails too | The session moves to another account, which keeps it; after a retry that got no answer, with your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
-| An account keeps failing | It rests: new sessions get it only when nothing else can, and its sessions move at their next turn | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
+| An account keeps failing | It rests: new sessions get it only when nothing else can, and its sessions move at their next turn if another account can serve | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
 
 > [!NOTE]
+> **If all accounts rest, a new session can still get a resting account.** Quota Pilot keeps
+> the original order on every [client path checked](docs/stop-proof.md). A rest alone does
+> not mean quota is used up.
+>
 > Never retried: a failure with a status, a sign-in, quota, model or request failure, an account at
 > rest, and Codex sessions. A failure with no status that ends within a second, as when this
 > machine loses its network, does not count toward a rest. Whether the proxy or Claude Code carries
