@@ -36,7 +36,7 @@
 - 📈 **額度什麼時候用完。** 同一個頁面畫出每個供應商的每週額度剩餘、照你選的速度消耗得多快，以及照這個速度什麼時候用完、什麼時候恢復服務。
 - 🎛️ **在工作的地方看額度。** Claude Code 輸入框上方的額度列，終端機和桌面版都有，顯示帳號、用量、context 和 prompt 快取，一鍵就能切換。
 - 🧊 **不再意外冷啟動。** 下一輪要重寫 prompt 快取之前（快取過期，或 session 換了帳號或模型），額度列會說要重寫多少、以 API 價格計算要花多少，也能交接到從摘要開始的新 session。
-- 🔀 **模型用完時自動接手。** 同一個供應商內會自動改用你設定的替代模型；其他供應商的替代模型會出現在額度列上，按一下就切換。
+- 🔀 **模型用完時自動接手。** 同一個供應商內會自動改用你設定的替代模型；其他供應商的替代模型由你在額度列選用。
 - 🤖 **給 agent 看的額度。** [`quota-pool`](#給-agent-用) 用 JSON 告訴 agent 所有帳號加起來還有沒有某個模型的額度，不只看它登入的那一個帳號。
 
 <table>
@@ -114,6 +114,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 ```
 
 它會詢問一把 proxy 的 client key，確認 proxy 接受它，讓 Claude Code 改走 proxy；還沒裝額度列的話也會一起裝。開一個新的 session，額度列就會顯示 proxy 分給它的帳號。
+
+[換供應商](#換供應商)前，請先確認哪一家會收到對話內容和工具資料。這個選擇適用於整個 session，包含其他請求。
 
 <details>
 <summary>它改了什麼（要手動設定時）</summary>
@@ -229,12 +231,22 @@ Claude 等待時顯示方塊，工作時縮成一行：
 
 | 按鈕 | 作用 |
 | --- | --- |
-| `switch` | 把這個 session 換到另一個帳號，或另一個供應商的模型，也能換回來。快取還熱著時，會先說切換要花多少，也可以先交接。 |
+| `switch` | 換帳號，或先選供應商，再選模型。 |
+| `use <model>` | 模型額度用完時，選用提示上的替代模型。 |
+| `back` | 在兩輪之間結束路由。下一次請求會使用 Claude Code 指定的模型。 |
 | `hand off` | context 超過 60%、下一輪會冷啟動，或切換會造成冷啟動時，出現在上方那一列。Claude 寫一份交接筆記（目標、已完成、未完成、修改內容、注意事項、下一步，或[你自己定的段落](#自訂交接筆記)），清空對話，新的對話從筆記開始。輸入 `/handoff [訊息]` 隨時都能交接，訊息會接在筆記後面。 |
 | `quota` | 所有帳號的各個額度週期，各帳號沒有的限制會在該帳號的列寫 `no such limit`，以及額度列的設定；輸入 `/quota` 也一樣。直接登入 Claude 的 session 在同一個位置是 `settings`。 |
 | `more` / `less` | 在換輪之前固定顯示方塊或一行（桌面版是 **Expand** / **Collapse**）。 |
 
 **冷啟動之前。** 下一輪會冷啟動時，上方那一列會說要重寫多少、花多少，附上 `hand off` 和 `ok`。每次回覆後，額度列會先確認路由再記錄快取，避免自動 fallback 或換回原模型時，因為舊的額度資料而被當成冷啟動提醒。
+
+#### 換供應商
+
+所有帳號都用完某個模型的額度時，提示上可能會出現 `use <model>`，讓你選用 `fallback_map` 指定的替代模型。即使還有額度，也沒設定替代模型，仍可從 `switch` 選單選擇。選單從能辨識的每個系列取最新的模型，每家供應商最多列出 3 個。更新失敗時會沿用上次的清單。換過供應商後，仍可選同一家其他模型，或按 `back` 換回原模型。
+
+兩種方式都會影響**這個 session 的每一次請求**，包含產生標題和子代理程式的請求。對話內容和工具資料可能送到你選的供應商。下一輪可能需要重寫快取。快取還熱著且對話長度達到 `confirmColdAbove` 門檻時，額度列會先詢問，也可以先交接。開啟選單、取消或換回原模型都不會重送上一則訊息。
+
+Quota Pilot 會估算對話長度，無法保證轉換後一定放得下，或每個工具都能沿用。外掛不會自動換供應商，Codex 也沒有換供應商的指令。無法選用想要的模型時，可以等額度重置，或另開 session 選擇能使用的模型。
 
 ### 帳號失敗時
 
@@ -317,7 +329,7 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 | 設定 | 預設 | 作用 |
 | --- | --- | --- |
 | `min_five_hour_left_percent` | `25` | 新的 session 不會分到 5 小時額度剩不到這個百分比的帳號，除非它 30 分鐘內就重置。方案沒有 5 小時時段的帳號只看每週額度排序。 |
-| `fallback_map` | 無 | 模型在所有帳號都用完時改用什麼，寫成 `鍵: 目標`。鍵是供應商，或模型 id 的開頭（取最長相符者）。目標可以是能推知供應商的模型 id，或 `供應商:模型`；名稱無法辨識供應商時，需要用後者，例如 `claude:team-opus`。範例：`claude-fable: claude-opus-5-5`、`claude: codex:gpt-6.1-sol`。同一個供應商的目標會自動套用，等原模型恢復且 session 閒置滿一小時後自動換回，也可以在額度列按 `back` 立刻換回。其他供應商的目標會出現在額度列上，按一下就切換。沒有任何帳號提供的目標不會執行，額度列和頁面都會說明。 |
+| `fallback_map` | 無 | 模型在所有帳號都用完時改用什麼，寫成 `鍵: 目標`。鍵是供應商，或模型 id 的開頭（取最長相符者）。目標可以是能推知供應商的模型 id，或 `供應商:模型`；名稱無法辨識供應商時，需要用後者，例如 `claude:team-opus`。範例：`claude-fable: claude-opus-5-5`、`claude: codex:gpt-6.1-sol`。同一個供應商的目標會自動套用，等原模型恢復且 session 閒置滿一小時後自動換回，也可以在額度列按 `back` 立刻換回。其他供應商的替代模型由你在額度列選用。沒有任何帳號提供的目標不會執行，額度列和頁面都會說明。 |
 | `idle_poll_minutes` | `10` | 多久讀一次閒置帳號的額度。 |
 | `context_lengths` | 內建表 | 各模型的 context 大小，用來判斷對話放不放得進另一個模型。 |
 
@@ -461,6 +473,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 cd plugin && go test ./...                                   # 外掛
 cd ui && bun install && bun run verify                       # 頁面：測試、lint、型別、建置
 cd mod && claude plugin test . && claude plugin validate .   # 額度列
+python3 scripts/test_manual_routes.py                        # 用本機的 v0.4.1 標籤比對新舊額度列與外掛
 python3 scripts/test_quota_pool.py                           # 獨立 CLI，從專案根目錄執行
 python3 scripts/test_install_plugin.py                       # 安裝腳本，用替身執行
 python3 scripts/test_connect_claude_code.py                  # 連線腳本，對著假的 proxy

@@ -42,13 +42,13 @@ page in the management panel, and a band in Claude Code (**quota-band**).
 - 📈 **When it runs out.** The same page charts each provider's weekly quota left, how fast it goes
   at the pace you pick, and when it runs out and serves again at that pace.
 - 🎛️ **The quota where you work.** A band above the Claude Code prompt, in the terminal and the
-  desktop app, shows the account, its use, the context and the prompt cache, with one-press
-  switching.
+  desktop app, shows the account, its use, the context and the prompt cache, with controls to
+  switch accounts.
 - 🧊 **No surprise cold turns.** Before a turn rewrites the prompt cache (it expired, or the session
   moved to another account or model) the band says how much and what that costs at API prices, and
   hands off to a fresh session that starts from a summary.
 - 🔀 **A fallback when a model runs out.** Run its configured replacement automatically within a
-  provider; another provider's is offered on the band, one press away.
+  provider. You choose whether to use another provider in the band.
 - 🤖 **Quota for agents.** [`quota-pool`](#for-agents) tells an agent, as JSON, whether the
   accounts together have quota left for a model, not only the one it is signed in to.
 
@@ -147,6 +147,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 It asks for one of the proxy's client keys, checks the proxy accepts it, points Claude Code at the
 proxy and installs the band if it is not there yet. Start a new session: the band shows the
 account the proxy gave it.
+
+Before [choosing another provider](#choosing-another-provider), check who will receive the
+conversation and tool data. Your choice covers the whole session, including side requests.
 
 <details>
 <summary>What it changes, to do it by hand</summary>
@@ -278,7 +281,9 @@ Cards while Claude waits, one line while it works:
 
 | Control | What it does |
 | --- | --- |
-| `switch` | Moves this session to another account, or to another provider's model and back. While the cache is warm it first says what the move costs, and can hand off first. |
+| `switch` | Choose another account, or choose a provider and model. |
+| `use <model>` | Choose the replacement in the alert when the requested model is used up. |
+| `back` | End the route between turns. The next request uses the model Claude Code asks for. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. |
 | `quota` | Every account's windows, including a `no such limit` row for each limit its plan lacks, and the band's settings; `/quota` opens the same. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
@@ -287,6 +292,23 @@ Cards while Claude waits, one line while it works:
 that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
 the cache, so an automatic fallback or return is not told as a cold turn because of an older quota
 read.
+
+#### Choosing another provider
+
+When every account has used up a model, the alert can offer `use <model>` for the destination
+in `fallback_map`. The `switch` menu works independently, even with quota left and no map.
+It lists the newest model in each recognized product line, up to three per provider. A failed
+refresh keeps the last list. While routed, you can choose another model there or use `back`.
+
+Either choice can send the conversation and tool data to the selected provider on **every
+request in this session**, including titles and subagents. The next turn may start cold. With
+a warm cache, the band asks first at your `confirmColdAbove` threshold and lets you hand off
+instead. Opening the menu, cancelling or going back never resends your last message.
+
+Quota Pilot estimates context size. It cannot guarantee that the translated conversation fits
+or that tools keep working. It never changes providers automatically. There is no cross-provider
+command for Codex. If a destination is unavailable, wait for quota to reset or start a
+separate session with an available model.
 
 ### When an account fails
 
@@ -419,7 +441,7 @@ On the panel's **Plugins** page, or under `plugins.configs.quota-pilot` in `conf
 | Key | Default | What it does |
 | --- | --- | --- |
 | `min_five_hour_left_percent` | `25` | A new session is not given an account with less of its 5-hour window left, unless that window resets within 30 minutes. An account whose plan has no 5-hour window is ranked by its week alone. |
-| `fallback_map` | none | What runs when a model is used up on every account, as `key: target`. The key is a provider or the start of a model id (the longest match wins). The target is a model id whose provider can be inferred, or `provider:model`; names that do not identify their provider need the latter, such as `claude:team-opus`. Examples: `claude-fable: claude-opus-5-5`, `claude: codex:gpt-6.1-sol`. A target of the same provider is used by itself, and the session returns once the model is back and it has rested an hour, or at `back` in the band. A target of another provider is offered on the band, one press away. A target no account serves is not run, and the band and the page say so. |
+| `fallback_map` | none | What runs when a model is used up on every account, as `key: target`. The key is a provider or the start of a model id (the longest match wins). The target is a model id whose provider can be inferred, or `provider:model`; names that do not identify their provider need the latter, such as `claude:team-opus`. Examples: `claude-fable: claude-opus-5-5`, `claude: codex:gpt-6.1-sol`. A target of the same provider is used by itself, and the session returns once the model is back and it has rested an hour, or at `back` in the band. The band can offer a target on another provider for you to choose. A target no account serves is not run, and the band and the page say so. |
 | `idle_poll_minutes` | `10` | How often idle accounts' quota is read. |
 | `context_lengths` | built in | Context window per model, to tell whether a conversation fits another model. |
 
@@ -647,6 +669,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 cd plugin && go test ./...                                   # the plugin
 cd ui && bun install && bun run verify                       # the page: tests, lint, types, build
 cd mod && claude plugin test . && claude plugin validate .   # the band
+python3 scripts/test_manual_routes.py                        # mixed bands and plugins, local v0.4.1 tag
 python3 scripts/test_quota_pool.py                           # the standalone CLI, from the repo root
 python3 scripts/test_install_plugin.py                       # the install script, against stand-ins
 python3 scripts/test_connect_claude_code.py                  # the connect script, against a stub

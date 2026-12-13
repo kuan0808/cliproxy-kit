@@ -244,8 +244,8 @@ alerts or controls, so `/model` takes effect before the next request reaches the
 - **Within a provider** the fallback happens by itself. It stands in for that model alone: the
   session's requests for another model (a title on Haiku, a subagent on Sonnet) run as asked. The
   session keeps its account.
-- **To another provider** it never happens by itself: the band offers it as a one-press switch. It
-  takes every request of the session, and only Claude Code sessions: Codex chooses its own model.
+- **To another provider** it never happens by itself. Both [existing manual routes](#existing-manual-routes)
+  cover every request in the Claude Code session. Codex chooses its own model.
   A `cross_provider` setting left from before 0.3.0 loads and is ignored.
 - **Someone serves it, or it does not run.** quota-pilot reads `host.auth.models` with each full
   quota poll and each refresh: the models every account has registered. A target that no enabled
@@ -256,9 +256,11 @@ alerts or controls, so `/model` takes effect before the next request reaches the
   each rule's state, `unserved` or `unchecked`, and the band's pane and the page say so beside the
   rule ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
 - **It fits, or it does not run.** The conversation must fit the target's context
-  (`context_lengths`, else a table by model family): the larger of its last turn's tokens (Codex's
-  cached input counted once, kept across a restart) and its body (a token per 3 bytes, 1,600 per
-  image or file), plus the output it asks for. The band says why when it does not.
+  (`context_lengths`, else a table by model family). Take the larger of the last turn's tokens
+  (input, cache reads and writes, and output) and the request estimate (one token per three
+  bytes excluding encoded data, plus 1,600 per attachment). Add the requested output or 32,000
+  by default. Codex cached input counts once. Interception stops an oversized routed request
+  from falling through to the original provider. The band says why.
 - **It stays.** The fallback's prompt cache is the warm one, so an automatic route ends by itself
   only when that costs nothing: at the session's first turn after an hour without a routed request,
   once the model it stood in for can serve again. Before ending or replacing the route, an account
@@ -289,6 +291,34 @@ not serve Opus either. quota-pilot reads the model's window and mostly routes be
 but one request can cross the last percent. A refusal names the limit that refused it
 (`anthropic-ratelimit-unified-representative-claim`), which quota-pilot takes as that window used
 up until the reset the refusal gives, also where no header of that window's own came.
+
+#### Existing manual routes
+
+The 0.4.1 Claude Code band has two independent ways to choose another model.
+
+- The alert uses the exact provider and model in `session.fallback` for the current model.
+  A mapped target can be absent from the switch menu.
+- The `switch` menu needs neither a fallback rule nor a used-up model. It starts with providers
+  in the snapshot and the band's last successful `/v1/models` response. A failed refresh keeps
+  that list. Without one, only account choices and any existing Back remain in the menu.
+  The band matches `owned_by` (`anthropic` for Claude, `openai` for Codex) and keeps the highest
+  numeric version per recognized product line. It sorts by version descending, then by id,
+  and takes three per provider. It excludes the current provider, or the original provider
+  while routed. The current routed model counts toward the three but cannot be selected.
+
+Both send `route` only after selection and any [cold-turn question](#quota-band). The chosen
+provider may receive conversation history and tool data for every request in that session,
+including side requests. Back sends `unroute` between turns. Neither command submits a prompt.
+A manual route expires after 30 days without a routed request. The estimate cannot guarantee
+translated size or tool continuity. New cross-provider actions are unavailable. Wait for a
+reset or use a separate session with an available model.
+
+The resource checks the client key, session header, owner and boot. It timestamps commands
+on receipt. Neither the entry point nor the inventory travels with the provider and model.
+The plugin cannot prove what the band offered from its per-account registry or another fetch.
+The [mixed-version test](../scripts/test_manual_routes.py) compares each path separately with
+the tagged band using the same snapshots and model-list history. This checks compatibility
+only. It adds no runtime membership check or permission for a [new crossing](adr/0015-ordered-replacements-and-confirmation.md).
 
 ### Reading quota
 
