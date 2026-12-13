@@ -33,20 +33,8 @@ selection and recovery, belongs to
 
 ## Accepted design, implementation pending
 
-[ADR-0013](0013-policy-in-the-plugin-settings.md) and
-[ADR-0015](0015-ordered-replacements-and-confirmation.md) keep the legacy resolver, four panel
-controls and header-only first turn on upgrade without policy. A valid policy would take
-precedence over flat fields. Never mix formats or fall through to them on invalid policy.
-On activation, policy v1 would follow only the matched source's list, prove that every serving
-account has used up the requested model's quota and check each target independently. A verified
-first main turn could use a same-provider replacement with caller scope before any success.
-
-Preserve both Claude Code paths, even with a newer band on 0.4.1. By default keep the mapped
-exhaustion alert and the independent switch menu, which follows the newest recognized model per
-product line, up to three per provider, even with quota left and no map. Retain the original press,
-optional cold question and Back. Disclose the whole-session scope and the uncertainty of translated
-size and tool continuity. Neither path permits automatic crossing, a broader target list, another
-direction or another client. New crossings remain deferred pending verified identity,
-compatibility, fit and a deliberate choice of the disclosed destination. A reminder grants no
-permission. Declining a future offer would send nothing and allow skipping that destination
-only on a later main turn.
+On explicit policy adoption, [ADR-0013](0013-policy-in-the-plugin-settings.md) and
+[ADR-0015](0015-ordered-replacements-and-confirmation.md) would replace the flat-map resolver
+with source-owned replacement lists while preserving both existing manual paths.
+[ADR-0017](0017-client-companions-and-session-ownership.md) defines the first-turn identity
+requirements that would then apply.

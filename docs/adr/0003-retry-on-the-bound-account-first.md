@@ -39,9 +39,6 @@ Esc, then sending again, still moves a session off a retry that hangs.
 
 ## Accepted design, implementation pending
 
-[ADR-0014](0014-picks-without-a-resting-last-resort.md) retains at most one bound Claude Code
-retry after a qualifying failure without a status. Policy could shorten its ten-second window
-or disable it with zero. A retryable scheduler refusal serves only that retry. Stopping a new
-session when all accounts rest would require separate proof at the client boundary, including
-streaming, retries and transport fallback. Never assume Codex or Gemini resends as Claude Code
-does.
+[ADR-0014](0014-picks-without-a-resting-last-resort.md) would make the bound Claude Code retry
+window policy-controlled, including disabling the retry. New-session stops would require
+separate client-path qualification under that decision.

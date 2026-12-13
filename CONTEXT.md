@@ -257,10 +257,9 @@ translated context fit or tool continuity.
 _Avoid_: general approval, automatic fallback
 
 **Qualified stop**:
-A visible terminal reason and retry time if known for a new, unbound session when all otherwise
-viable accounts rest. [Qualification](docs/adr/0014-picks-without-a-resting-last-resort.md)
-requires one submission, no automatic resends and no related provider attempts, including blocked
-writes and side requests, from before warm-up through termination and all retry deadlines.
+A planned terminal outcome for a new, unbound session when all otherwise viable accounts rest,
+with a visible reason and retry time if known. [ADR-0014](docs/adr/0014-picks-without-a-resting-last-resort.md)
+defines the proof required before enabling it.
 _Avoid_: scheduler refusal, automatic retry
 
 **Offer**:
@@ -293,8 +292,9 @@ else.
 _Avoid_: return, unroute (in prose)
 
 **Stop**:
-Why a pick or route cannot proceed. Current fallback rule stops include `unserved` for a target no
-account serves and `unchecked` when quota-pilot could not check it.
+Why a pick or route cannot proceed, or could not be checked. In 0.4.1, a fallback rule shows
+`unserved` when no account serves its target, blocking the fallback, or `unchecked` when
+quota-pilot could not check it, which does not block the fallback.
 _Avoid_: blocker, error
 
 ### Surfaces
