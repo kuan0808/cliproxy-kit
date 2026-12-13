@@ -368,7 +368,4 @@ word per thing:
 | rest | 暫停 | 冷卻 |
 | cooldown | 冷卻 | 暫停 |
 
-Some passages in the 0.4.1 `README.zh-TW.md` still use 暫停 for the proxy's cooldown. Distinguish
-them by actor: CLIProxyAPI applies a cooldown (冷卻); quota-pilot applies a rest (暫停).
-
 A name the panel itself shows is quoted as the panel shows it.
