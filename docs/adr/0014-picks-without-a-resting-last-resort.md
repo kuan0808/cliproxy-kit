@@ -27,7 +27,8 @@ Keep the failure classes, ten-second grouping and trial in
 first rest and maximum rest to 1 through 60 minutes each, initially 15, 5 and 60 respectively.
 The first rest cannot exceed the maximum. Allow 0 through 10 seconds to start the single eligible
 [Claude Code retry](0003-retry-on-the-bound-account-first.md), with 10 the default and 0 disabling
-it. Edits leave scheduled deadlines and the host's and client's own retry budgets intact.
+it. A retryable scheduler refusal serves only that retry. Edits leave scheduled deadlines and the
+host's and client's own retry budgets intact.
 
 ## What would qualify a stop
 

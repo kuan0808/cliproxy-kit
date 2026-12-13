@@ -35,6 +35,7 @@ selection and recovery, belongs to
 
 On explicit policy adoption, [ADR-0013](0013-policy-in-the-plugin-settings.md) and
 [ADR-0015](0015-ordered-replacements-and-confirmation.md) would replace the flat-map resolver
-with source-owned replacement lists while preserving both existing manual paths.
+with source-owned replacement lists while preserving both existing manual paths in the default
+`suggest` mode, with the mapped alert limited to equivalent legacy actions.
 [ADR-0017](0017-client-companions-and-session-ownership.md) defines the first-turn identity
 requirements that would then apply.
