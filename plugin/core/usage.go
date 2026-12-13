@@ -128,6 +128,9 @@ var DayOf = func(ms int64, loc *time.Location) string { return time.UnixMilli(ms
 func readingOf(windows []Window) (LogEntry, bool) {
 	var e LogEntry
 	for _, w := range windows {
+		if !legacyKind(w.Kind) {
+			continue
+		}
 		used := clamp01(1 - w.Remaining)
 		switch w.Kind {
 		case KindFiveHour:

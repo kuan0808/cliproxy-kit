@@ -164,11 +164,55 @@ func (k *track[T]) planChanged(t int64) {
 	k.planAt = t
 }
 
+// A header can update just one slot. Preserve a sibling at the same
+// duration and reject delayed readings before retiring an obsolete duration.
+func (c *Cred) placeSlot(w *Window) bool {
+	if w.Source == "header" {
+		if other, ok := c.Windows[w.Kind]; ok && other.Slot != "" && other.Slot != w.Slot {
+			if other.ObservedAt.After(w.ObservedAt) {
+				return false
+			}
+			if w.Slot == "secondary" {
+				w.Kind += "#secondary"
+			} else {
+				delete(c.Windows, other.Kind)
+				delete(c.tracks, other.Kind)
+				other.Kind += "#secondary"
+				c.Windows[other.Kind] = other
+			}
+		}
+	}
+	for kind, old := range c.Windows {
+		if old.Slot != w.Slot || old.Family != w.Family {
+			continue
+		}
+		if old.ObservedAt.After(w.ObservedAt) {
+			return false
+		}
+		if kind != w.Kind {
+			delete(c.Windows, kind)
+			delete(c.tracks, kind)
+		}
+	}
+	return true
+}
+
 // observe applies one reading to the account's window of its kind by the window rules.
 func (c *Cred) observe(w Window) {
+	old, ok := c.Windows[w.Kind]
+	if ok && w.ObservedAt.Before(old.ObservedAt) {
+		return
+	}
+	if ok && (old.Stale || old.Slot != w.Slot || old.Family != w.Family || old.DurationSeconds != w.DurationSeconds) {
+		delete(c.Windows, w.Kind)
+		delete(c.tracks, w.Kind)
+	}
 	k := c.tracks[w.Kind]
 	if k == nil {
 		k = c.trackOf(w.Kind)
+	}
+	if f := k.fall; f != nil && (f.tag.Source != w.Source || !f.tag.ResetAt.Equal(w.ResetAt)) {
+		f.tag.noClear = true
 	}
 	key := w.ResetAt.UnixMilli()
 	if w.ResetAt.IsZero() {
@@ -199,7 +243,10 @@ func (c *Cred) apply(w Window, v verdict) {
 	case begins, restart:
 		if v == restart {
 			c.startedOver = w.ObservedAt
-			if c.inPlace(w) {
+			old := c.Windows[w.Kind]
+			if c.inPlace(w) && !w.noClear && w.Remaining-old.Remaining > resetDrop &&
+				w.Source != "" && w.Source == old.Source && w.ResetAt.Equal(old.ResetAt) &&
+				w.ObservedAt.After(old.ObservedAt) {
 				c.resetInPlace = true // a reset in place: the proxy's cooldown is to be cleared
 			}
 		}
@@ -249,11 +296,16 @@ func startsOverInPlace(t, reset time.Time) bool {
 	return t.Before(reset)
 }
 
-// planChanged lets a fall of any size start the account's windows over for a while.
+// A plan change invalidates outstanding confirmation and starts a new
+// measurement history. Retain the last figures as stale until replaced.
 func (c *Cred) planChanged(at time.Time) {
 	c.planAt = at
-	for _, k := range c.tracks {
-		k.planChanged(at.UnixMilli())
+	c.tracks = nil
+	c.resetInPlace = false
+	c.Absent = nil
+	for kind, w := range c.Windows {
+		w.Stale = true
+		c.Windows[kind] = w
 	}
 }
 

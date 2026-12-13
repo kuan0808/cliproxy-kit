@@ -30,6 +30,47 @@ beforeAll(async () => {
 });
 
 describe('QuotaLedger rendering', () => {
+  test('keeps the month separate from a week and shows reading and credit ages', () => {
+    const at = new Date(NOW_MS - 180_000).toISOString();
+    const result = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      providers: {
+        codex: {
+          credentials: [
+            {
+              id: 'codex-x',
+              absent: ['5h'],
+              credits: { state: 'some', balance: 42.5, read_at: at, stale: true },
+              windows: [
+                { kind: '7d', remaining: 0.75, observed_at: at },
+                {
+                  kind: '30d@astra',
+                  family: 'astra',
+                  duration_seconds: 2592000,
+                  slot: 'primary',
+                  scope: 'q1',
+                  metric: 'share',
+                  remaining: 0.1,
+                  stale: true,
+                  coverage: 'stale',
+                  source: 'poll',
+                  observed_at: at,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    })!;
+    const markup = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
+    expect(markup).toContain('Weekly </span>25%');
+    expect(markup).toContain('30-day Astra </span>90%');
+    expect(markup).toContain('Credits · 42.5');
+    expect(markup).toContain('Updated 3 min ago');
+    expect(markup).toContain('stale');
+    expect(markup).not.toContain('0001');
+  });
+
   test('a provider no-limit note yields to a window reported by a duplicate credential', () => {
     const weeklyOnly = normalizeQuotaPilotSnapshot({
       ...rawSnapshot,

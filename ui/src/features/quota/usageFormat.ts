@@ -132,11 +132,16 @@ export const providerTitle = (provider: string) =>
 export const modelOf = (kind: string) =>
   kind.replace(/^7d_/, '').split('_').map(providerTitle).join(' ');
 
-/** A window's name (`5h`, `7d`, `7d_fable`), the same in every view: "Weekly Fable". */
-export const kindLabel = (t: TFunction, kind: string) =>
-  kind.startsWith('7d_')
-    ? t('quota_ledger.kind_model', { model: modelOf(kind) })
-    : t(`quota_ledger.kind_${kind}`);
+export function kindLabel(t: TFunction, kind: string): string {
+  if (kind.startsWith('7d_')) return t('quota_ledger.kind_model', { model: modelOf(kind) });
+  const [window, slot] = kind.split('#');
+  const [duration, family] = window.split('@');
+  const label = ['5h', '7d', '30d'].includes(duration)
+    ? t(`quota_ledger.kind_${duration}`)
+    : duration;
+  const name = family ? `${label} ${modelOf(family)}` : label;
+  return slot === 'secondary' ? `${name} · ${t('quota_ledger.secondary')}` : name;
+}
 
 /** Meter colour by how much is used. */
 export const usedLevel = (used: number) => (used >= 0.9 ? 'high' : used >= 0.7 ? 'mid' : undefined);

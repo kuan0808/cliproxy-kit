@@ -27,6 +27,7 @@ import {
   buildLedger,
   maskFileName,
   reasonKey,
+  snapshotAgeParts,
   type LedgerGroup,
   type LedgerPool,
   type LedgerRow,
@@ -151,7 +152,7 @@ export function QuotaLedgerView({
           <ProviderCard
             key={group.provider}
             group={group}
-            kinds={ledger.kinds}
+            kinds={ledger.kinds.filter((kind) => kind in group.pools)}
             now={now}
             locale={locale}
             resolvedTheme={resolvedTheme}
@@ -291,7 +292,7 @@ function ProviderCard({
       className={styles.card}
       aria-label={providerName}
       style={style}
-      data-kinds={Math.max(1, kinds.length)}
+      data-kinds={kinds.length > 6 ? 'many' : Math.max(1, kinds.length)}
     >
       <header className={styles.cardHead}>
         <ProviderName provider={group.provider} resolvedTheme={resolvedTheme} />
@@ -530,6 +531,15 @@ function LedgerRowItem({
       <div className={styles.account} title={identity.file}>
         <span className={styles.identity}>{identity.name}</span>
         {row.plan && <span className={styles.plan}>{row.plan}</span>}
+        {row.credits && (
+          <div className={styles.credits}>
+            {t('quota_ledger.credits')} ·{' '}
+            {row.credits.state === 'unlimited'
+              ? t('quota_ledger.unlimited')
+              : row.credits.balance?.toLocaleString(locale) ?? t('quota_ledger.unknown')}
+            <ReadingAge at={row.credits.readAtMs} now={now} stale={row.credits.stale} />
+          </div>
+        )}
         {sameAs && (
           <span className={styles.plan} title={sameAs}>
             {t('quota_ledger.same_as', { account: sameAs })}
@@ -618,6 +628,20 @@ function LedgerRowItem({
   );
 }
 
+function ReadingAge({ at, now, stale }: { at: number | null; now: number; stale: boolean }) {
+  const { t } = useTranslation();
+  const age = snapshotAgeParts(at, now);
+  if (!age) return null;
+  return (
+    <span className={styles.age}>
+      {stale && `${t('quota_ledger.stale')} · `}
+      {age.unit === 'second'
+        ? t('quota_ledger.updated_seconds', { seconds: age.value })
+        : t('quota_ledger.updated_minutes', { minutes: age.value })}
+    </span>
+  );
+}
+
 function LedgerMeter({
   label,
   quotaWindow,
@@ -681,6 +705,7 @@ function LedgerMeter({
           style={{ width: `${used}%` }}
         />
       </div>
+      <ReadingAge at={quotaWindow.observedAtMs} now={now} stale={quotaWindow.stale} />
       {runsOut}
     </div>
   );

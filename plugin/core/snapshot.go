@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -204,7 +205,8 @@ type CredView struct {
 	Sessions    int          `json:"sessions"`
 	Unavailable bool         `json:"unavailable,omitempty"` // disabled, or known unable to serve now
 	Disabled    bool         `json:"disabled,omitempty"`
-	BackAt      time.Time    `json:"back_at,omitempty"` // when the window that limits it resets
+	Credits     *PoolCredits `json:"credits,omitempty"`
+	BackAt      time.Time    `json:"back_at,omitzero"` // when the window that limits it resets
 	Windows     []WindowView `json:"windows"`
 	// Absent names the window kinds the provider said the account does not have, apart from
 	// those not read yet.
@@ -222,12 +224,19 @@ type CredView struct {
 
 // WindowView is one window as displayed.
 type WindowView struct {
-	Kind       string    `json:"kind"`
-	Label      string    `json:"label"`
-	Remaining  float64   `json:"remaining"`
-	ResetAt    time.Time `json:"reset_at,omitempty"`
-	ObservedAt time.Time `json:"observed_at"`
-	Stale      bool      `json:"stale"`
+	Kind            string    `json:"kind"`
+	Label           string    `json:"label"`
+	Remaining       float64   `json:"remaining"`
+	ResetAt         time.Time `json:"reset_at,omitzero"`
+	ObservedAt      time.Time `json:"observed_at,omitzero"`
+	Scope           string    `json:"scope"`
+	Metric          string    `json:"metric"`
+	DurationSeconds int       `json:"duration_seconds"`
+	Slot            string    `json:"slot,omitempty"`
+	Family          string    `json:"family,omitempty"`
+	Source          string    `json:"source"`
+	Coverage        string    `json:"coverage"`
+	Stale           bool      `json:"stale"`
 	// Confirming is a fall of the window that waits for the readings after it (window.go): a reset
 	// in place, or a late reading. Remaining stays the figure in force until it is taken.
 	Confirming *Confirming `json:"confirming,omitempty"`
@@ -420,6 +429,7 @@ func (s *State) buildLocked() Snapshot {
 				Unavailable: c.Disabled || r.Blocked, Disabled: c.Disabled, BackAt: r.BackAt, Rest: c.health.view(now),
 				ReadFailure: c.readFailure, ReadStatus: c.readStatus}
 			v.Windows = s.windowViewsLocked(c, now)
+			v.Credits = s.creditView(c, now)
 			for kind := range c.Absent {
 				v.Absent = append(v.Absent, kind)
 			}
@@ -590,7 +600,31 @@ func (s *State) windowViewsLocked(c *Cred, now time.Time) []WindowView {
 		rem, reset, _, fresh := s.effective(c, k, now)
 		w := c.Windows[k]
 		v := WindowView{Kind: k, Label: windowLabel(k), Remaining: rem, ResetAt: reset, ObservedAt: w.ObservedAt, Stale: !fresh}
+		v.DurationSeconds, v.Family, v.Slot, v.Source = w.DurationSeconds, w.Family, w.Slot, w.Source
+		v.Metric = "share"
+		account := s.identities[c.ID].Account
+		if account == "" {
+			account = c.ID
+		}
+		if v.DurationSeconds == 0 {
+			if k == KindFiveHour {
+				v.DurationSeconds = 18000
+			} else if legacyKind(k) {
+				v.DurationSeconds = 604800
+			}
+		}
+		if family, ok := strings.CutPrefix(k, "7d_"); ok {
+			v.Family = family
+		}
+		v.Scope = opaqueID(c.Provider + "/" + account + "/" + v.Family)
+		v.ObservedAt = v.ObservedAt.UTC()
+		v.ResetAt = v.ResetAt.UTC()
+		v.Coverage = "measured"
+		if !fresh {
+			v.Coverage = "stale"
+		}
 		if f, ok := c.waiting(k); ok {
+			v.Coverage = "confirming"
 			v.Confirming = &Confirming{Remaining: f.Remaining, By: f.ObservedAt.Add(lateReading * time.Millisecond)}
 		}
 		out = append(out, v)
@@ -695,6 +729,9 @@ func (s *State) BuildForBand(session, model, client string) Snapshot {
 	for _, pv := range snap.Providers {
 		pv.Fallbacks = nil
 		for _, c := range pv.Credentials {
+			c.Credits = nil
+			c.Absent = slices.DeleteFunc(c.Absent, func(k string) bool { return !legacyKind(k) })
+			c.Windows = slices.DeleteFunc(c.Windows, func(w WindowView) bool { return !legacyKind(w.Kind) })
 			c.ID, c.Email, c.SameAs = opaqueID(c.ID), "", opaqueID(c.SameAs)
 		}
 	}

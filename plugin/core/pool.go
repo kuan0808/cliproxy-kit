@@ -131,7 +131,7 @@ func (s *State) ResetPassed(authID string) bool {
 	}
 	now := s.now()
 	for kind, w := range c.Windows {
-		if kind != KindFiveHour && !w.ResetAt.IsZero() && !now.Before(w.ResetAt) {
+		if legacyKind(kind) && kind != KindFiveHour && !w.ResetAt.IsZero() && !now.Before(w.ResetAt) {
 			return true
 		}
 	}
@@ -234,21 +234,31 @@ func (s *State) poolAccountLocked(m *poolMember, labels, same map[string]string,
 	a.Rest = c.health.view(now)
 	a.Absent = []string{}
 	for kind := range c.Absent {
-		a.Absent = append(a.Absent, kind)
+		if legacyKind(kind) {
+			a.Absent = append(a.Absent, kind)
+		}
 	}
 	sort.Strings(a.Absent)
 	a.Windows = []PoolWindow{}
 	for _, w := range s.windowViewsLocked(c, now) {
+		if !legacyKind(w.Kind) {
+			continue
+		}
 		a.Windows = append(a.Windows, PoolWindow{Kind: w.Kind, Left: percent(w.Remaining), ResetAt: when(w.ResetAt), ReadAt: w.ObservedAt.UTC(), Stale: w.Stale})
 	}
-	if c.Provider == "codex" {
-		a.Credits = &PoolCredits{State: "unknown"}
-		if !c.creditsAt.IsZero() {
-			stale := now.Sub(c.creditsAt) > s.cfg.staleAfter()
-			a.Credits = &PoolCredits{State: c.credits.State, Balance: c.credits.Balance, ReadAt: when(c.creditsAt), Stale: &stale}
-		}
-	}
+	a.Credits = s.creditView(c, now)
 	return a
+}
+
+func (s *State) creditView(c *Cred, now time.Time) *PoolCredits {
+	if c.Provider != "codex" {
+		return nil
+	}
+	if c.creditsAt.IsZero() {
+		return &PoolCredits{State: "unknown"}
+	}
+	stale := now.Sub(c.creditsAt) > s.cfg.staleAfter() || c.readFailure != ""
+	return &PoolCredits{State: c.credits.State, Balance: c.credits.Balance, ReadAt: when(c.creditsAt), Stale: &stale}
 }
 
 // poolModelLocked lists one model's accounts: every one whose registry entry holds the name, and

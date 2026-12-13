@@ -1115,13 +1115,13 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bo
 	}
 	var jobs []pollJob
 	for _, info := range infos {
-		if info.Disabled || !core.Supported(info.Provider) {
+		if info.Disabled || usageEndpoint(info.Provider) == "" {
 			continue
 		}
 		// A weekly window whose reset passed since it was read shows full until it is read again.
 		usage := due(polledAt[info.ID], now, fresh) || state.ResetPassed(info.ID) && due(polledAt[info.ID], now, minRepoll)
 		j := pollJob{info: info, usage: usage, planReadAt: planReadAt[info.ID], plan: asked && due(planReadAt[info.ID], now, fresh)}
-		if j.usage || info.Provider != "codex" && planDue(j.planReadAt, state.StartedOver(info.ID), now, j.plan) {
+		if j.usage || info.Provider == "claude" && planDue(j.planReadAt, state.StartedOver(info.ID), now, j.plan) {
 			jobs = append(jobs, j)
 		}
 	}
@@ -1156,7 +1156,7 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bo
 		if f := r.outcome.Failure; f == "" || f == "limited" {
 			polledAt[r.outcome.ID] = r.at
 		}
-		state.NoteRead(r.outcome.ID, r.outcome.Failure, r.outcome.Status)
+		state.NoteReadAt(r.outcome.ID, r.outcome.Failure, r.outcome.Status, r.at)
 		outcomes = append(outcomes, r.outcome)
 	}
 	clearCooldowns()
@@ -1218,6 +1218,18 @@ func accountOf(provider string, file map[string]any) string {
 	return ""
 }
 
+// Only an explicit adapter may request a sign-in or send its token. Recognizing a
+// provider in inventory or observing its attempts grants neither permission.
+func usageEndpoint(provider string) string {
+	switch provider {
+	case "claude":
+		return "https://api.anthropic.com/api/oauth/usage"
+	case "codex":
+		return "https://chatgpt.com/backend-api/wham/usage"
+	}
+	return ""
+}
+
 func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 	info := j.info
 	r.usage, r.outcome.ID = j.usage, info.ID
@@ -1232,6 +1244,11 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 	fail := func(failure string, status int) {
 		r.outcome.Failure, r.outcome.Status = failure, status
 	}
+	url := usageEndpoint(info.Provider)
+	if url == "" || info.Disabled {
+		fail("login", 0)
+		return r
+	}
 	raw, errGet := callHost(pluginabi.MethodHostAuthGet, pluginapi.HostAuthGetRequest{AuthIndex: info.Index})
 	if errGet != nil {
 		fail("login", 0)
@@ -1243,6 +1260,20 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 		fail("login", 0)
 		return r
 	}
+	// The host may have replaced a file since it listed the account.
+	if got.AuthIndex != info.Index {
+		fail("login", 0)
+		return r
+	}
+	for _, key := range []string{"type", "provider"} {
+		if value, ok := file[key]; ok {
+			name, _ := value.(string)
+			if !strings.EqualFold(name, info.Provider) {
+				fail("login", 0)
+				return r
+			}
+		}
+	}
 	state.SetIdentity(info.ID, accountOf(info.Provider, file))
 	token, _ := file["access_token"].(string)
 	if token == "" {
@@ -1250,9 +1281,7 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 		return r
 	}
 	headers := map[string][]string{"Authorization": {"Bearer " + token}}
-	url := "https://api.anthropic.com/api/oauth/usage"
 	if info.Provider == "codex" {
-		url = "https://chatgpt.com/backend-api/wham/usage"
 		if accountID, ok := file["account_id"].(string); ok && accountID != "" {
 			headers["Chatgpt-Account-Id"] = []string{accountID}
 		}
@@ -1263,8 +1292,8 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 		headers["User-Agent"] = []string{"claude-cli/2.1.321 (external, cli)"}
 	}
 	if j.usage {
+		r.at = time.Now().UTC()
 		body, status, errDo := httpGet(ctx, url, headers)
-		r.at = time.Now()
 		switch {
 		case errDo != nil:
 			fail("network", 0)
@@ -1275,20 +1304,14 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 		case status != http.StatusOK:
 			fail("http", status)
 		default:
-			if windows, full, scoped := core.WindowsFromUsageBody(info.Provider, body, r.at); full {
-				state.MergePoll(info.ID, info.Provider, windows, scoped)
-				if info.Provider == "codex" {
-					state.SetPlan(info.ID, info.Provider, core.CodexPlan(body))
-					state.SetCredits(info.ID, info.Provider, core.CodexCredits(body), r.at)
-				}
-			} else {
+			if !state.ReadUsage(info.ID, info.Provider, body, r.at) {
 				fail("unreadable", 0)
 			}
 		}
 	}
 	// The Claude plan comes from the profile, read when planDue says, whether or not the usage read
 	// worked; the plan kept from before a start shows until then.
-	if now := time.Now(); info.Provider != "codex" && planDue(j.planReadAt, state.StartedOver(info.ID), now, j.plan) {
+	if now := time.Now(); info.Provider == "claude" && planDue(j.planReadAt, state.StartedOver(info.ID), now, j.plan) {
 		profile, code, errProfile := httpGet(ctx, "https://api.anthropic.com/api/oauth/profile", headers)
 		if errProfile == nil && code == http.StatusOK {
 			state.SetPlan(info.ID, info.Provider, core.ClaudePlan(profile))

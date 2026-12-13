@@ -3,6 +3,7 @@
 package core
 
 import (
+	"encoding/json"
 	"math"
 	"net/http"
 	"sort"
@@ -100,6 +101,7 @@ type Cred struct {
 	// balance never lands on disk.
 	credits     Credits
 	creditsAt   time.Time
+	pollAt      time.Time // request time of the most recent complete poll
 	readFailure string
 	readStatus  int // the HTTP status of that failure, 0 for none
 	// resetInPlace is set when a window started over in place before its reset, leaving quota, until
@@ -460,6 +462,14 @@ func (s *State) SetIdentity(authID, account string) {
 	if authID == "" || account == "" {
 		return
 	}
+	if previous := s.identities[authID].Account; previous != "" && previous != account {
+		if c := s.creds[authID]; c != nil {
+			c.Windows = map[string]Window{}
+			c.Absent, c.tracks, c.resetInPlace = nil, nil, false
+			c.Plan, c.credits, c.creditsAt = "", Credits{}, time.Time{}
+			c.pollAt, c.planAt = time.Time{}, time.Time{}
+		}
+	}
 	s.identities[authID] = Identity{Account: account, Seen: s.now()}
 	s.dirty = true
 }
@@ -506,11 +516,19 @@ func (s *State) canonicalLocked() map[string]string {
 // SavedAccount is the part of an account kept across restarts. The host's inventory, read again
 // at the first poll, drops one the proxy no longer holds.
 type SavedAccount struct {
+	Scoped   *SavedReadings    `json:"scoped,omitempty"`
 	Provider string            `json:"provider"`
 	Email    string            `json:"email,omitempty"`
 	Plan     string            `json:"plan,omitempty"`
 	Windows  map[string]Window `json:"windows,omitempty"`
 	Absent   []string          `json:"absent,omitempty"`
+}
+
+// SavedReadings is part of the same atomic write. A downgrade rewrites state
+// without this field, so a later upgrade cannot resurrect obsolete side data.
+type SavedReadings struct {
+	Version int               `json:"version"`
+	Windows map[string]Window `json:"windows"`
 }
 
 // SavedSession is the part of a session kept across restarts.
@@ -553,15 +571,25 @@ func (s *State) Export() Persisted {
 			continue
 		}
 		windows := make(map[string]Window, len(c.Windows))
+		var scoped *SavedReadings
 		for kind, w := range c.Windows {
-			windows[kind] = w
+			if legacyKind(kind) {
+				windows[kind] = w
+				continue
+			}
+			if scoped == nil {
+				scoped = &SavedReadings{Version: 1, Windows: map[string]Window{}}
+			}
+			scoped.Windows[kind] = w
 		}
 		var absent []string
 		for kind := range c.Absent {
-			absent = append(absent, kind)
+			if legacyKind(kind) {
+				absent = append(absent, kind)
+			}
 		}
 		sort.Strings(absent)
-		p.Accounts[id] = SavedAccount{Provider: c.Provider, Email: c.Email, Plan: c.Plan, Windows: windows, Absent: absent}
+		p.Accounts[id] = SavedAccount{Provider: c.Provider, Email: c.Email, Plan: c.Plan, Windows: windows, Absent: absent, Scoped: scoped}
 	}
 	p.Identities = map[string]Identity{}
 	for id, ident := range s.identities {
@@ -633,7 +661,20 @@ func (s *State) Import(p Persisted) {
 			c.Plan = saved.Plan
 		}
 		windows := make([]Window, 0, len(saved.Windows))
+		if extra := saved.Scoped; extra != nil && extra.Version == 1 {
+			for kind, w := range extra.Windows {
+				if !legacyKind(kind) && w.Kind == kind && w.DurationSeconds > 0 && w.Remaining >= 0 && w.Remaining <= 1 {
+					if w.ObservedAt.After(now.Add(time.Minute)) {
+						w.ObservedAt = time.Time{}
+					}
+					windows = append(windows, w)
+				}
+			}
+		}
 		for kind, w := range saved.Windows {
+			if !legacyKind(kind) {
+				continue
+			}
 			w.Kind = kind
 			// A reading dated ahead of the clock (the clock was set back since) is not trusted as
 			// fresh: a reading taken now replaces it.
@@ -739,7 +780,11 @@ func (s *State) SetPlan(authID, provider, plan string) {
 	if authID == "" || plan == "" {
 		return
 	}
-	if c := s.memberLocked(authID, provider); c != nil && c.Plan != plan {
+	s.setPlanLocked(authID, provider, plan)
+}
+
+func (s *State) setPlanLocked(authID, provider, plan string) {
+	if c := s.memberLocked(authID, provider); c != nil && plan != "" && c.Plan != plan {
 		if c.Plan != "" {
 			// A plan change can start the windows over by any amount: the log says when, for the
 			// report's walk.
@@ -761,13 +806,38 @@ func (s *State) SetCredits(authID, provider string, credits Credits, at time.Tim
 	}
 }
 
+func (c *Cred) invalidateReadings(at time.Time) {
+	for kind, w := range c.Windows {
+		if w.ObservedAt.After(at) {
+			continue
+		}
+		w.Stale = true
+		c.Windows[kind] = w
+		delete(c.tracks, kind)
+		c.resetInPlace = false
+	}
+}
+
 // NoteRead keeps what an account's last quota read came to: a poll failure code and its HTTP
 // status, "" and 0 when it read.
 func (s *State) NoteRead(authID, failure string, status int) {
+	s.NoteReadAt(authID, failure, status, time.Time{})
+}
+
+// NoteReadAt dates a failure to the request. A delayed response cannot
+// invalidate headers or another poll observed after the request started.
+func (s *State) NoteReadAt(authID, failure string, status int, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c := s.creds[authID]; c != nil {
+	if at.IsZero() {
+		at = s.now()
+	}
+	if c := s.creds[authID]; c != nil && !at.Before(c.pollAt) {
 		c.readFailure, c.readStatus = failure, status
+		if failure != "" {
+			c.invalidateReadings(at)
+			s.dirty = true
+		}
 	}
 }
 
@@ -863,8 +933,70 @@ func (s *State) Plan(authID string) string {
 func (s *State) MergeWindows(authID, provider string, windows []Window) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.mergeWindowsLocked(authID, provider, windows)
+	windows = s.mergeWindowsLocked(authID, provider, windows)
 	s.logReadingLocked(authID, provider, windows)
+}
+
+// ReadUsage accepts one complete provider response as a unit. A missing slot
+// cannot withdraw a measurement, while an explicit null or a replacement can.
+func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
+	if id == "" || !Supported(provider) {
+		return false
+	}
+	var doc map[string]any
+	if json.Unmarshal(body, &doc) != nil {
+		doc = nil
+	}
+	windows, full, scoped := usageWindows(provider, doc, at.UTC())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.memberLocked(id, provider)
+	if c == nil {
+		return false
+	}
+	// A superseded but readable response is not a provider error.
+	if at.Before(c.pollAt) || at.Before(c.creditsAt) || at.Before(c.planAt) {
+		return full
+	}
+	for _, old := range c.Windows {
+		if old.ObservedAt.After(at) {
+			return full
+		}
+	}
+	for _, old := range c.Windows {
+		if !coversWindow(doc, provider, old, scoped) {
+			full = false
+		}
+	}
+	if !full {
+		c.readFailure, c.readStatus = "unreadable", 0
+		c.invalidateReadings(at)
+		s.dirty = true
+		return false
+	}
+	c.readFailure, c.readStatus = "", 0
+	if provider == "codex" {
+		s.setPlanLocked(id, provider, CodexPlan(body))
+		c.credits, c.creditsAt = CodexCredits(body), at
+	}
+	s.mergePollLocked(id, provider, windows, scoped)
+	// Omission alone is not evidence of absence.
+	if provider == "claude" {
+		for kind := range c.Absent {
+			if !coversWindow(doc, provider, Window{Kind: kind}, scoped) {
+				delete(c.Absent, kind)
+			}
+		}
+	} else {
+		slots, _ := doc["rate_limit"].(map[string]any)
+		_, primary := slots["primary_window"]
+		_, secondary := slots["secondary_window"]
+		if !primary || !secondary {
+			delete(c.Absent, KindFiveHour)
+			delete(c.Absent, KindWeekly)
+		}
+	}
+	return true
 }
 
 // MergePoll stores a full reading of the provider's usage endpoint: the windows it names, and the
@@ -872,11 +1004,23 @@ func (s *State) MergeWindows(authID, provider string, windows []Window) {
 func (s *State) MergePoll(authID, provider string, windows []Window, scoped bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if authID == "" {
+	if authID == "" || len(windows) == 0 {
 		return
 	}
+	if c := s.creds[authID]; c != nil {
+		for _, w := range c.Windows {
+			if w.ObservedAt.After(windows[0].ObservedAt) {
+				return
+			}
+		}
+	}
+	s.mergePollLocked(authID, provider, windows, scoped)
+}
+
+func (s *State) mergePollLocked(authID, provider string, windows []Window, scoped bool) {
 	s.mergeWindowsLocked(authID, provider, windows)
 	if c := s.memberLocked(authID, provider); c != nil {
+		c.pollAt = windows[0].ObservedAt
 		c.absentAfter(windows, scoped)
 		s.dirty = true
 	}
@@ -890,15 +1034,24 @@ func (s *State) logReadingLocked(authID, provider string, windows []Window) {
 	}
 }
 
-func (s *State) mergeWindowsLocked(authID, provider string, windows []Window) {
+func (s *State) mergeWindowsLocked(authID, provider string, windows []Window) []Window {
 	c := s.memberLocked(authID, provider)
 	if c == nil || len(windows) == 0 {
-		return
+		return windows
 	}
+	accepted := make([]Window, 0, len(windows))
 	for _, w := range windows {
+		if w.Source == "header" && w.ObservedAt.Before(c.pollAt) {
+			continue
+		}
+		if w.Slot != "" && !c.placeSlot(&w) {
+			continue
+		}
 		c.observe(w)
+		accepted = append(accepted, w)
 	}
 	s.dirty = true
+	return accepted
 }
 
 // StartedOver tells when a window of the account last started over without a new period, zero when
@@ -957,8 +1110,22 @@ func (s *State) Observe(u Usage) {
 		if c := s.memberLocked(u.AuthID, provider); c != nil && u.AuthIndex != "" {
 			c.Index = u.AuthIndex
 		}
-		windows = WindowsFromHeaders(provider, u.ResponseHeader, at)
-		s.mergeWindowsLocked(u.AuthID, provider, windows)
+		var valid bool
+		windows, valid = readHeaders(provider, u.ResponseHeader, at)
+		if c := s.creds[u.AuthID]; c != nil {
+			if !valid {
+				windows = nil
+				c.invalidateReadings(at)
+				s.dirty = true
+			} else if provider == "codex" && !at.Before(c.creditsAt) && !at.Before(c.planAt) && !at.Before(c.pollAt) {
+				plan, credits, hasCredits := codexHeaderDetails(u.ResponseHeader)
+				s.setPlanLocked(u.AuthID, provider, plan)
+				if hasCredits {
+					c.credits, c.creditsAt = credits, at
+				}
+			}
+		}
+		windows = s.mergeWindowsLocked(u.AuthID, provider, windows)
 	}
 	kind := ""
 	if u.Failed && u.AuthID != "" && supported {
@@ -1637,12 +1804,15 @@ func (s *State) effective(c *Cred, kind string, now time.Time) (rem float64, res
 	if !w.ResetAt.IsZero() && !now.Before(w.ResetAt) {
 		// A weekly window runs on a fixed schedule. A 5-hour window starts at the next use, so
 		// its next reset is unknown until a reading comes.
+		if !legacyKind(kind) {
+			return w.Remaining, w.ResetAt, true, false
+		}
 		if kind == KindFiveHour {
 			return 1, time.Time{}, true, false
 		}
 		return 1, NextWeeklyReset(w.ResetAt, now), true, false
 	}
-	return w.Remaining, w.ResetAt, true, now.Sub(w.ObservedAt) <= s.cfg.staleAfter()
+	return w.Remaining, w.ResetAt, true, !w.Stale && now.Sub(w.ObservedAt) <= s.cfg.staleAfter()
 }
 
 // NextWeeklyReset is the first reset of a weekly window after now, given one reset of it: a

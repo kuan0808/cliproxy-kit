@@ -328,15 +328,19 @@ Codex's `x-codex-*`) and, for idle accounts, from each provider's usage endpoint
 Polling pauses after 15 minutes without any request, because a plugin turned off in the config is
 never told, and resumes with the next one; the page's Refresh reads every account at once and says
 which it could not read and why (its login, refused, asked to slow down, another status, the
-network, an unreadable answer, or out of time). A usage-endpoint reading removes missing keyed
-windows (a plan without a 5-hour window, Codex's or Claude's), and the page and the band's quota
-pane say the account has no such limit; a Claude answer that names no keyed window is no reading.
-Headers name only some windows and never remove one. Fable's own weekly limit comes two ways, as
+network, an unreadable answer, or out of time).
+Only explicit Claude and Codex adapters can request a sign-in for polling. A mismatched index or
+provider in the returned file stops the request before the token can leave the host. Observing
+traffic from another provider gives no permission to poll it.
+
+A complete usage answer can withdraw a limit with an explicit null, a replacement in the same
+slot or a scoped list that no longer includes it. A missing header proves no absence. An empty,
+malformed or incomplete answer keeps the last readings and marks them stale. A late response
+cannot replace a newer observation. Fable's own weekly limit comes two ways, as
 Claude Code reads them: in the headers as the window `7d_oi`, and in the usage endpoint as a
 `weekly_scoped` row of `limits` named by its model. A previously read model window without its own
 response key, such as Fable's, stays when `limits` is missing; it goes only when a usage reading
-includes a `limits` array and leaves it out. A complete reading also marks an unseen Fable window
-absent. The ledger's no-limit note covers the displayed accounts after search, counting duplicate
+includes a `limits` array and leaves it out. The ledger's no-limit note covers the displayed accounts after search, counting duplicate
 credentials as one account. A window on any displayed credential suppresses that window's no-limit
 claim, even when another credential of the same account says it is absent. A Claude account's plan
 is read from its profile (the provider's own name for it, `plan_display_name`, else told from the
@@ -344,10 +348,25 @@ profile's other fields), whether or not its usage read worked, when first seen, 
 Refresh and after its window started over; a Codex plan comes with each usage reading. The last
 readings survive a restart in `state.json`, marked stale as they age.
 
+The management snapshot keeps the actual Codex duration in seconds, the primary or secondary
+slot and any named family in a usage answer or forwarded headers. Each reading has an opaque
+scope, a share of the limit left, its source and observation time, and a reset when known.
+The provider groups the accounts. A window's `coverage` is `measured`, `stale` or `confirming`.
+A missing window is unknown unless `absent` names it. The Ledger shows these readings and their
+ages. Codex credits have a separate state, balance when known, read time and freshness.
+
+The weekly log, band and schema 1 pool keep their existing five-hour and weekly keys. A 30-day
+limit or a separate Codex family never takes the place of the shared week. Without a measured
+week that account cannot satisfy a weekly floor. The version 1 state file keeps extra windows in
+each account's separately versioned `scoped` field, ignored and dropped on rewrite by 0.4.1.
+Credits stay in memory. Run `bash scripts/dev/check-window-compat.sh` with the local 0.4.1 commit
+and cached Go dependencies to exercise the old decoders and rewrite offline.
+
 The live state and the report follow one set of window rules (`core/window.go`):
 
-- A reading names its window by the reset it reports; one naming an earlier reset is late and
-  passed over, one naming a later reset begins a new window.
+- A change of plan or duration starts a fresh series of readings for the affected limit, even
+  when its new reset is sooner. Within a series an earlier reset belongs to an older window
+  and a later reset begins a new one.
 - Within a window the highest reading stands, whatever order the readings come in. A reading read
   before one already taken (a long request's headers, timed when it was sent) says nothing newer.
 - A fall of more than 5 points waits up to 5 minutes. It is the window starting over in place (a
@@ -370,11 +389,11 @@ window's reset time, naming no reset, is the window ending, and has no `confirmi
 The proxy turns a refusal's `retry-after` and quota headers into a cooldown of its own on the
 account, which a later success does not end and a restart keeps. A reset in place, which the proxy
 cannot see, does not end it either: after a manual reset the proxy went on refusing every request
-for a model on every account for days, while quota-pilot read them as having quota. So when a
-window starts over in place, read before its reset time, whatever it reads then (a plan change can
-leave part of the window used), quota-pilot asks the host to clear that account's cooldown
-(`host.routing.reset_cooldown` with its auth index, the reset the management panel's cooldown reset
-performs), once, whether a confirming reading or the wait settled the fall. A clear that fails is
+for a model on every account for days, while quota-pilot read them as having quota. For a confirmed
+fall of more than five points that leaves quota before the same known reset, quota-pilot requests
+one clear on that account (`host.routing.reset_cooldown` with its auth index). This requires the
+same scope, slot, duration, plan and source. Changing plans or methods, changing the credit
+balance and reaching a scheduled reset cannot trigger a clear. A clear that fails is
 the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
 the refusals set ends then, or holds for another window that has not reset. Why quota-pilot makes
@@ -619,7 +638,7 @@ floor); `short` (there is a counting account and every one is read); else `unmea
 `unread`. So a stale, unreadable, half-loaded or empty pool is never `short`. Without a floor
 `verdict` is `null` and the figures stay.
 
-A Codex account's `credits` come from the `credits` object of its usage answer: `unlimited` when it
+A Codex account's `credits` come from its usage answer or forwarded credit headers: `unlimited` when it
 says so; `some` with the balance when the balance is above 0 and `has_credits` is not false; `none`
 when the balance is 0, `unlimited` is false and `has_credits` is not true; else `unknown`. A
 reading without the object makes it `unknown`; a failed read keeps the last one. They live in
@@ -689,7 +708,7 @@ The view, the provider, the window, the Usage period and each Forecast card's De
 the browser (`quota-pilot.uiState`), so the page opens as it was left.
 
 The Ledger has a card per provider. Its first row adds the accounts shown up for each window they
-report (5-hour, Weekly, a model's week): what they used, out of 100% for each account that has the
+report (including 5-hour, Weekly, a model's week and 30-day): what they used, out of 100% for each account that has the
 window, with a segment per account; an account not read yet is named, not taken as 0%. Under the
 Weekly and each model's week stands when that window runs out at the 24-hour pace (`week_empty_at`
 of [quota left over time](#quota-left-over-time)) or that it lasts the week, which opens the

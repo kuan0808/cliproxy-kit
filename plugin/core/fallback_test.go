@@ -72,8 +72,8 @@ func TestSnapshotResolvesManualFallbackOffersWithZeroResets(t *testing.T) {
 				Providers map[string]struct {
 					Credentials []struct {
 						Windows []struct {
-							Kind    string `json:"kind"`
-							ResetAt string `json:"reset_at"`
+							Kind    string          `json:"kind"`
+							ResetAt json.RawMessage `json:"reset_at"`
 						} `json:"windows"`
 					} `json:"credentials"`
 				} `json:"providers"`
@@ -88,13 +88,13 @@ func TestSnapshotResolvesManualFallbackOffersWithZeroResets(t *testing.T) {
 			zeroes := 0
 			for _, cred := range wire.Providers["claude"].Credentials {
 				for _, w := range cred.Windows {
-					if w.Kind == tc.kind && w.ResetAt == "0001-01-01T00:00:00Z" {
+					if w.Kind == tc.kind && w.ResetAt == nil {
 						zeroes++
 					}
 				}
 			}
 			if zeroes != 2 {
-				t.Fatalf("serialized snapshot lost unset %s resets: %s", tc.kind, raw)
+				t.Fatalf("serialized snapshot should omit unset %s resets: %s", tc.kind, raw)
 			}
 			if d := s.Route(in); d.Handled {
 				t.Fatalf("a fallback to another provider ran by itself: %+v", d)

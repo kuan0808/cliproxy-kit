@@ -5,6 +5,8 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -19,11 +21,16 @@ const (
 
 // Window is one quota window of one credential.
 type Window struct {
-	Kind       string    `json:"kind"`
-	Remaining  float64   `json:"remaining"` // 0..1
-	ResetAt    time.Time `json:"reset_at"`
-	ObservedAt time.Time `json:"observed_at"`
-	Source     string    `json:"source"` // "header" or "poll"
+	noClear         bool      // held readings from incomparable sources cannot authorize a clear
+	Stale           bool      `json:"stale,omitempty"`
+	Kind            string    `json:"kind"`
+	DurationSeconds int       `json:"duration_seconds,omitempty"`
+	Slot            string    `json:"slot,omitempty"`
+	Family          string    `json:"family,omitempty"`
+	Remaining       float64   `json:"remaining"` // 0..1
+	ResetAt         time.Time `json:"reset_at,omitzero"`
+	ObservedAt      time.Time `json:"observed_at"`
+	Source          string    `json:"source"` // "header" or "poll"
 }
 
 // windowLabel is the human label shown by the band and the panel.
@@ -130,16 +137,22 @@ func Supported(provider string) bool {
 
 // WindowsFromHeaders reads quota windows from upstream response headers.
 func WindowsFromHeaders(provider string, headers http.Header, now time.Time) []Window {
-	switch provider {
-	case "claude":
-		return claudeHeaderWindows(headers, now)
-	case "codex":
-		return codexHeaderWindows(headers, now)
-	}
-	return nil
+	windows, _ := readHeaders(provider, headers, now)
+	return windows
 }
 
-func claudeHeaderWindows(headers http.Header, now time.Time) []Window {
+func readHeaders(provider string, headers http.Header, now time.Time) ([]Window, bool) {
+	switch provider {
+	case "claude":
+		return claudeHeaderWindows(headers, now.UTC())
+	case "codex":
+		return readCodexHeaders(headers, now.UTC())
+	}
+	return nil, true
+}
+
+func claudeHeaderWindows(headers http.Header, now time.Time) ([]Window, bool) {
+	valid := true
 	type partial struct {
 		util, reset float64
 		hasUtil     bool
@@ -172,12 +185,16 @@ func claudeHeaderWindows(headers http.Header, now time.Time) []Window {
 			}
 			switch suffix {
 			case "-utilization":
-				if f, err := strconv.ParseFloat(value, 64); err == nil {
+				if f, err := strconv.ParseFloat(value, 64); err == nil && f >= 0 && f <= 1 {
 					p.util, p.hasUtil = f, true
+				} else {
+					valid = false
 				}
 			case "-reset":
-				if f, err := strconv.ParseFloat(value, 64); err == nil {
+				if f, err := strconv.ParseFloat(value, 64); err == nil && f > 0 && f <= 253402300799 {
 					p.reset, p.hasReset = f, true
+				} else {
+					valid = false
 				}
 			case "-status":
 				p.rejected = value == "rejected"
@@ -206,41 +223,117 @@ func claudeHeaderWindows(headers http.Header, now time.Time) []Window {
 			remaining = 0
 		}
 		w := Window{Kind: kind, Remaining: remaining, ObservedAt: now, Source: "header"}
-		if p.hasReset {
+		if p.hasReset && p.reset > 0 && p.reset <= 253402300799 {
 			w.ResetAt = time.Unix(int64(p.reset), 0).UTC()
 		}
 		out = append(out, w)
 	}
-	return out
+	return out, valid
 }
 
-func codexHeaderWindows(headers http.Header, now time.Time) []Window {
+// Both ordinary HTTP and the host's WebSocket bridge namespace extra limits.
+// With no explicit name use the namespace, never the account-wide slots.
+var codexHeader = regexp.MustCompile(`^x-codex-(?:([a-z0-9_.-]+)-)?(primary|secondary)-used-percent$`)
+
+func readCodexHeaders(headers http.Header, now time.Time) ([]Window, bool) {
 	var out []Window
-	for _, slot := range []string{"primary", "secondary"} {
-		minutes, errMin := strconv.Atoi(strings.TrimSpace(headers.Get("x-codex-" + slot + "-window-minutes")))
-		used, errUsed := strconv.ParseFloat(strings.TrimSpace(headers.Get("x-codex-"+slot+"-used-percent")), 64)
-		if errMin != nil || errUsed != nil || minutes <= 0 {
+	valid := true
+	for name := range headers {
+		m := codexHeader.FindStringSubmatch(strings.ToLower(name))
+		if m == nil {
 			continue
 		}
-		w := Window{Kind: codexKind(minutes), Remaining: clamp01(1 - used/100), ObservedAt: now, Source: "header"}
-		if at, err := strconv.ParseInt(strings.TrimSpace(headers.Get("x-codex-"+slot+"-reset-at")), 10, 64); err == nil && at > 0 {
+		family, slot := m[1], m[2]
+		prefix := "x-codex-"
+		if family != "" {
+			prefix += family + "-"
+			if label := headers.Get(prefix + "limit-name"); label != "" {
+				family = label
+			} else {
+				family = strings.TrimPrefix(family, "additional-")
+			}
+			family = familyKey(family)
+			if family == "" {
+				valid = false
+				continue
+			}
+		}
+		prefix += slot + "-"
+		minutes, e1 := strconv.Atoi(strings.TrimSpace(headers.Get(prefix + "window-minutes")))
+		used, e2 := strconv.ParseFloat(strings.TrimSpace(headers.Get(prefix+"used-percent")), 64)
+		if e1 != nil || e2 != nil || minutes <= 0 || minutes > 999999999/60 || !(used >= 0 && used <= 100) {
+			valid = false
+			continue
+		}
+		w := Window{Kind: durationKind(minutes * 60), Slot: slot, Family: family, DurationSeconds: minutes * 60, Remaining: 1 - used/100, ObservedAt: now.UTC(), Source: "header"}
+		if family != "" {
+			w.Kind += "@" + family
+		}
+		if value := headers.Get(prefix + "reset-at"); value != "" {
+			at, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || at <= 0 || at > 253402300799 {
+				valid = false
+				continue
+			}
 			w.ResetAt = time.Unix(at, 0).UTC()
-		} else if after, err := strconv.ParseInt(strings.TrimSpace(headers.Get("x-codex-"+slot+"-reset-after-seconds")), 10, 64); err == nil && after > 0 {
-			// The proxy's WebSocket quota events say only how long is left.
+		} else if value := headers.Get(prefix + "reset-after-seconds"); value != "" {
+			after, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || after < 0 || after > 999999999 {
+				valid = false
+				continue
+			}
 			w.ResetAt = now.Add(time.Duration(after) * time.Second).UTC()
 		}
 		out = append(out, w)
 	}
-	return out
+	sort.Slice(out, func(i, j int) bool { return out[i].Slot < out[j].Slot })
+	seen := map[string]bool{}
+	for i, w := range out {
+		if seen[w.Kind] {
+			if w.Slot != "secondary" || seen[w.Kind+"#secondary"] {
+				return nil, false
+			}
+			out[i].Kind += "#secondary"
+		}
+		seen[out[i].Kind] = true
+	}
+	return out, valid
 }
 
-func codexKind(minutes int) string {
-	switch {
-	case minutes <= 6*60:
-		return KindFiveHour
-	default:
-		return KindWeekly
+// Reuse the usage endpoint's credit and plan rules on forwarded scalar headers.
+func codexHeaderDetails(h http.Header) (string, Credits, bool) {
+	fields := map[string]any{}
+	if s := h.Get("X-Codex-Credits-Balance"); s != "" {
+		fields["balance"] = s
 	}
+	for _, key := range []string{"unlimited", "has_credits"} {
+		if s := h.Get("X-Codex-Credits-" + strings.ReplaceAll(key, "_", "-")); s == "true" || s == "false" {
+			fields[key] = s == "true"
+		}
+	}
+	plan := h.Get("X-Codex-Plan-Type")
+	if plan == "" && len(fields) == 0 {
+		return "", Credits{}, false
+	}
+	body, _ := json.Marshal(map[string]any{"plan_type": plan, "credits": fields})
+	return CodexPlan(body), CodexCredits(body), len(fields) > 0
+}
+
+func durationKind(seconds int) string {
+	for _, unit := range []struct {
+		n      int
+		suffix string
+	}{{86400, "d"}, {3600, "h"}, {60, "m"}, {1, "s"}} {
+		if seconds%unit.n == 0 {
+			return strconv.Itoa(seconds/unit.n) + unit.suffix
+		}
+	}
+	return ""
+}
+
+// Only these readings have the meaning understood by weekly clients and the original log.
+func legacyKind(kind string) bool {
+	return kind == KindFiveHour || kind == KindWeekly || strings.HasPrefix(kind, "7d_")
 }
 
 // WindowsFromUsageBody reads quota windows from a provider usage endpoint response; whether the
@@ -252,6 +345,11 @@ func WindowsFromUsageBody(provider string, body []byte, now time.Time) (windows 
 	if json.Unmarshal(body, &doc) != nil {
 		return nil, false, false
 	}
+	return usageWindows(provider, doc, now.UTC())
+}
+
+func usageWindows(provider string, doc map[string]any, now time.Time) ([]Window, bool, bool) {
+	var scoped bool
 	var out []Window
 	switch provider {
 	case "claude":
@@ -267,24 +365,30 @@ func WindowsFromUsageBody(provider string, body []byte, now time.Time) (windows 
 		for key, raw := range doc {
 			kind := claudePollKind(key)
 			window, ok := raw.(map[string]any)
-			if kind == "" || !ok {
+			if kind == "" || raw == nil {
 				continue
 			}
 			util, okUtil := window["utilization"].(float64)
-			if !okUtil {
-				continue
+			if !ok || !okUtil || util < 0 || util > 100 {
+				return nil, false, false
 			}
 			w := Window{Kind: kind, Remaining: clamp01(1 - util/100), ObservedAt: now, Source: "poll"}
-			if s, okReset := window["resets_at"].(string); okReset {
-				if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-					w.ResetAt = t.UTC()
+			if raw := window["resets_at"]; raw != nil {
+				s, _ := raw.(string)
+				t, err := time.Parse(time.RFC3339Nano, s)
+				if err != nil || t.Unix() <= 0 {
+					return nil, false, false
 				}
+				w.ResetAt = t.UTC()
 			}
 			out = append(out, w)
 		}
 		// A model's own weekly limit is a `weekly_scoped` row of `limits`, named by the model it is
 		// for, as Claude Code's usage screen reads it (checked against 2.1.321).
 		rows, listed := doc["limits"].([]any)
+		if !listed && doc["limits"] != nil {
+			return nil, false, false
+		}
 		scoped = listed
 		for _, raw := range rows {
 			row, _ := raw.(map[string]any)
@@ -293,44 +397,152 @@ func WindowsFromUsageBody(provider string, body []byte, now time.Time) (windows 
 			name, _ := model["display_name"].(string)
 			percent, okPercent := row["percent"].(float64)
 			kind := ScopedKind(name)
-			if row["kind"] != "weekly_scoped" || kind == "" || !okPercent {
+			if row["kind"] == nil {
+				return nil, false, false
+			}
+			if row["kind"] != "weekly_scoped" || scope["surface"] != nil {
 				continue
 			}
+			if kind == "" || !okPercent || percent < 0 || percent > 100 {
+				return nil, false, false
+			}
 			w := Window{Kind: kind, Remaining: clamp01(1 - percent/100), ObservedAt: now, Source: "poll"}
-			if s, okReset := row["resets_at"].(string); okReset {
-				if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-					w.ResetAt = t.UTC()
+			if raw := row["resets_at"]; raw != nil {
+				s, _ := raw.(string)
+				t, err := time.Parse(time.RFC3339Nano, s)
+				if err != nil || t.Unix() <= 0 {
+					return nil, false, false
 				}
+				w.ResetAt = t.UTC()
 			}
 			out = append(out, w)
 		}
 	case "codex":
-		limits, ok := doc["rate_limit"].(map[string]any)
-		if !ok {
-			return nil, false, false
-		}
-		for _, name := range []string{"primary_window", "secondary_window"} {
-			window, okWindow := limits[name].(map[string]any)
-			if !okWindow {
-				continue
-			}
-			seconds, okSec := window["limit_window_seconds"].(float64)
-			used, okUsed := window["used_percent"].(float64)
-			if !okSec || !okUsed || seconds <= 0 {
-				continue
-			}
-			w := Window{Kind: codexKind(int(seconds / 60)), Remaining: clamp01(1 - used/100), ObservedAt: now, Source: "poll"}
-			if at, okAt := window["reset_at"].(float64); okAt && at > 0 {
-				w.ResetAt = time.Unix(int64(at), 0).UTC()
-			} else if after, okAfter := window["reset_after_seconds"].(float64); okAfter && after > 0 {
-				w.ResetAt = now.Add(time.Duration(after) * time.Second).UTC()
-			}
-			out = append(out, w)
-		}
+		return codexUsage(doc, now.UTC())
 	default:
 		return nil, false, false
 	}
-	return out, true, scoped
+	return out, len(out) > 0, scoped
+}
+
+// Additional limits are independent of the shared slots, even at the same duration.
+func codexUsage(doc map[string]any, now time.Time) ([]Window, bool, bool) {
+	var out []Window
+	read := func(raw any, family string) bool {
+		limits, ok := raw.(map[string]any)
+		if !ok {
+			return false
+		}
+		start := len(out)
+		for _, slot := range []string{"primary", "secondary"} {
+			raw := limits[slot+"_window"]
+			if raw == nil {
+				continue
+			}
+			data, ok := raw.(map[string]any)
+			if !ok {
+				return false
+			}
+			seconds, _ := data["limit_window_seconds"].(float64)
+			used, ok := data["used_percent"].(float64)
+			if !ok || used < 0 || used > 100 || seconds <= 0 || seconds > 999999999 || seconds != math.Trunc(seconds) {
+				return false
+			}
+			w := Window{Kind: durationKind(int(seconds)), DurationSeconds: int(seconds), Slot: slot, Family: family, Remaining: 1 - used/100, Source: "poll", ObservedAt: now}
+			if family != "" {
+				w.Kind += "@" + family
+			}
+			if len(out) > start && w.Kind == out[start].Kind {
+				w.Kind += "#secondary"
+			}
+			if data["reset_at"] != nil {
+				at, _ := data["reset_at"].(float64)
+				if at <= 0 || at != math.Trunc(at) || at > 253402300799 {
+					return false
+				}
+				w.ResetAt = time.Unix(int64(at), 0).UTC()
+			} else if data["reset_after_seconds"] != nil {
+				after, _ := data["reset_after_seconds"].(float64)
+				if after <= 0 || after != math.Trunc(after) || after > 999999999 {
+					return false
+				}
+				w.ResetAt = now.Add(time.Duration(after) * time.Second)
+			}
+			out = append(out, w)
+		}
+		return len(out) > start
+	}
+	if !read(doc["rate_limit"], "") {
+		return nil, false, false
+	}
+	rows, listed := doc["additional_rate_limits"].([]any)
+	if !listed && doc["additional_rate_limits"] != nil {
+		return nil, false, false
+	}
+	seen := map[string]bool{}
+	for _, item := range rows {
+		row, _ := item.(map[string]any)
+		family := codexFamily(row)
+		if family == "" || seen[family] || !read(row["rate_limit"], family) {
+			return nil, false, false
+		}
+		seen[family] = true
+	}
+	return out, true, listed
+}
+
+func codexFamily(row map[string]any) string {
+	name, _ := row["limit_name"].(string)
+	if name == "" {
+		name, _ = row["metered_feature"].(string)
+	}
+	return familyKey(name)
+}
+
+// A missing list says nothing about previously observed families. Within
+// a listed family a missing slot differs from an explicitly null slot.
+func coversWindow(doc map[string]any, provider string, old Window, listed bool) bool {
+	if provider == "claude" {
+		for key := range doc {
+			if claudePollKind(key) == old.Kind {
+				return true
+			}
+		}
+		return listed && !slices.Contains(claudeKeyedKinds, old.Kind)
+	}
+	if old.Slot == "" {
+		return true // 0.4.1 recorded no slot
+	}
+	slots, _ := doc["rate_limit"].(map[string]any)
+	if old.Family != "" {
+		if !listed {
+			return false
+		}
+		rows, _ := doc["additional_rate_limits"].([]any)
+		slots = nil
+		for _, item := range rows {
+			row, _ := item.(map[string]any)
+			if codexFamily(row) == old.Family {
+				slots, _ = row["rate_limit"].(map[string]any)
+				break
+			}
+		}
+		if slots == nil {
+			return true // explicitly removed family
+		}
+	}
+	_, named := slots[old.Slot+"_window"]
+	return named
+}
+
+var familyName = regexp.MustCompile(`^[a-z0-9][a-z0-9_. -]{0,63}$`)
+
+func familyKey(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if !familyName.MatchString(name) {
+		return ""
+	}
+	return strings.Join(strings.Fields(name), "_")
 }
 
 func clamp01(f float64) float64 {
@@ -392,7 +604,7 @@ func CodexPlan(body []byte) string {
 	var doc struct {
 		PlanType string `json:"plan_type"`
 	}
-	if json.Unmarshal(body, &doc) != nil || doc.PlanType == "" {
+	if json.Unmarshal(body, &doc) != nil || !planName.MatchString(doc.PlanType) {
 		return ""
 	}
 	switch strings.ToLower(doc.PlanType) {

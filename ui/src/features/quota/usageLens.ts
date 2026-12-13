@@ -29,6 +29,8 @@ export interface LensCard {
  * figure: a provider's pools, one account's windows, or among all providers each one's week.
  */
 export function lensCards(ledger: Ledger, scope: string): LensCard[] {
+  // The history API has no report for extended Ledger windows.
+  const reported = (kind: string) => kind === '5h' || kind === '7d' || kind.startsWith('7d_');
   const ofGroup = (group: Ledger['groups'][number], kind: string): LensCard | null => {
     const pool = group.pools[kind];
     return pool
@@ -54,10 +56,12 @@ export function lensCards(ledger: Ledger, scope: string): LensCard[] {
   if (!group) return [];
   if (scope === providerScope(group.provider))
     return Object.keys(group.pools)
+      .filter(reported)
       .sort(compareKinds)
       .flatMap((kind) => ofGroup(group, kind) ?? []);
   const row = group.rows.find((item) => item.key === scope);
   return (row?.windows ?? [])
+    .filter((item) => reported(item.kind))
     .map((quotaWindow) => ({
       kind: quotaWindow.kind,
       used: 100 - quotaWindow.remaining,

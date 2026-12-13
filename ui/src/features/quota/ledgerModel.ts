@@ -5,13 +5,21 @@
  * Pure: no React, no store, no clock of its own (`nowMs` is passed in).
  */
 
-import type { QuotaPilotFallback, QuotaPilotHealth, QuotaPilotSnapshot } from '@/types';
+import type {
+  QuotaPilotCredential,
+  QuotaPilotFallback,
+  QuotaPilotHealth,
+  QuotaPilotSnapshot,
+  QuotaPilotWindow,
+} from '@/types';
 import { providerRank, type QuotaTabId } from './constants';
 
 /** The window the pooled sum and the next-reset column are computed from. */
 export const LEDGER_WEEKLY_KIND = '7d';
 
 export interface LedgerWindow {
+  reading?: QuotaPilotWindow['reading'];
+  observedAtMs: number | null;
   kind: string;
   /** Remaining percent, rounded, 0..100. */
   remaining: number;
@@ -40,6 +48,7 @@ export interface LedgerRow {
   next: boolean;
   unavailable: boolean;
   windows: LedgerWindow[];
+  credits?: QuotaPilotCredential['credits'];
   /** Window kinds the provider said the account does not have. */
   absent: string[];
   /** The credential of the same provider account, whose quota this one's is; '' for none. */
@@ -221,7 +230,10 @@ export function buildLedger(
           serving: cred.sessions > 0,
           next: cred.id === nextId,
           unavailable: cred.unavailable,
+          credits: cred.credits,
           windows: cred.windows.map((window) => ({
+            reading: window.reading,
+            observedAtMs: window.observedAtMs,
             kind: window.kind,
             remaining: toPercent(window.remaining),
             resetAtMs: window.resetAtMs,

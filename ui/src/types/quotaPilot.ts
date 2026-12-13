@@ -8,7 +8,16 @@
 export type QuotaPilotHealth = 'healthy' | 'exhausted' | 'unknown';
 
 export interface QuotaPilotWindow {
-  /** `5h`, `7d`, or a model's own weekly window: `7d_opus`, `7d_sonnet`, `7d_fable`, or a later one. */
+  /** Older plugins report only five-hour and weekly windows. */
+  reading?: {
+    scope: string;
+    metric: string;
+    durationSeconds: number;
+    family: string;
+    slot: string;
+    source: string;
+    coverage: string;
+  };
   kind: string;
   label: string;
   remaining: number;
@@ -39,6 +48,12 @@ export interface QuotaPilotCredential {
   sessions: number;
   unavailable: boolean;
   windows: QuotaPilotWindow[];
+  credits?: {
+    state: string;
+    balance: number | null;
+    readAtMs: number | null;
+    stale: boolean;
+  };
   /** Window kinds the provider said the account does not have, as a Codex account without a 5-hour one. */
   absent: string[];
   /** The credential held that logs in to the same provider account: one quota, counted under that one; '' for none. */

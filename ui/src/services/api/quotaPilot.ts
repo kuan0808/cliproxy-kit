@@ -64,10 +64,21 @@ const HEALTH_VALUES = new Set<string>(['healthy', 'exhausted', 'unknown']);
 const normalizeWindow = (value: unknown): QuotaPilotWindow | null => {
   if (!isRecord(value)) return null;
   const kind = asString(value.kind);
-  if (!kind) return null;
+  if (!kind || (value.scope && !Number.isFinite(value.remaining))) return null;
   return {
     kind,
     label: asString(value.label) || kind,
+    reading: value.scope
+      ? {
+          scope: asString(value.scope),
+          metric: asString(value.metric),
+          durationSeconds: asNumber(value.duration_seconds),
+          family: asString(value.family),
+          slot: asString(value.slot),
+          source: asString(value.source),
+          coverage: asString(value.coverage),
+        }
+      : undefined,
     remaining: Math.min(1, Math.max(0, asNumber(value.remaining))),
     resetAtMs: asInstantMs(value.reset_at),
     observedAtMs: asInstantMs(value.observed_at),
@@ -104,6 +115,14 @@ const normalizeCredential = (value: unknown): QuotaPilotCredential | null => {
           .map(normalizeWindow)
           .filter((window): window is QuotaPilotWindow => window !== null)
       : [],
+    credits: isRecord(value.credits)
+      ? {
+          state: asString(value.credits.state),
+          balance: typeof value.credits.balance === 'number' ? value.credits.balance : null,
+          readAtMs: asInstantMs(value.credits.read_at),
+          stale: value.credits.stale === true,
+        }
+      : undefined,
     absent: asStrings(value.absent),
     sameAs: asString(value.same_as),
     rest: normalizeRest(value.rest),

@@ -275,7 +275,7 @@ Claude 的訊息執行緒也遵守同樣規則。續接請求無法安全留在�
 
 打開**插件**底下的 **quota-pilot**。登入面板時勾選了「記住密碼」，頁面就直接沿用；否則每個分頁會詢問一次 management key。三個檢視共用供應商篩選、搜尋和正在看的時段，下次打開時會停在你離開時的樣子。
 
-- **帳本：** 依新 session 分配順序列出每個帳號、各時段、限制它的原因，以及上次讀取額度失敗的原因。上方是每個供應商的帳號在每個時段的加總，寫出依過去 24 小時的速度，這一週和每個模型自己的一週什麼時候用完；點那一行就會在預測裡打開那個時段。
+- **帳本：** 依新 session 分配順序列出每個帳號、各時段、限制它的原因，以及上次讀取額度失敗的原因。上方是每個供應商的帳號在每個時段的加總，寫出依過去 24 小時的速度，這一週和每個模型自己的一週什麼時候用完；點那一行就會在預測裡打開那個時段。Codex 的 30 天額度、每週額度和各模型的額度分開顯示，額外額度列在方案旁。每個時段都會顯示上次更新時間。讀取失敗或資料不完整時，帳本會保留上次的讀數，並標示「資料過時」。`quota-pool` 只用實際的每週額度判斷是否達到門檻。
 - **用量：** 5 小時時段、這一週和每個模型自己的一週各是一張卡片，加總方式和帳本相同。點一張卡片，就把它依專案和 session 拆開，看目前這一段或近 7、30 天，附上 token 和快取命中率。**每週 Fable** 算的是佔 Fable 自己每週額度的比例。指向或點一根長條就看得到它的數字。日期依你的時區劃分。
 - **預測：** 每個供應商近 7、14 或 38 天的每週額度剩餘合成一條線，接著照你選的速度（過去 1、3、6、24 小時或 7 天；預設 24 小時）用虛線往後推一週，上方一行寫出消耗得多快、這一週的額度什麼時候用完。線上的一個點標出什麼時候沒有帳號能服務，5 小時額度用完時，這可能比每週額度用完還早；點它就看得到什麼時候恢復服務。點任何一個位置，或用方向鍵逐一移動，就能看到那個時間點的帳號、重置和資料來源。打開卡片上的**細節**，會加上每個帳號的線、每個帳號都滿的位置、原地重置、上限變更和帳號清單，沒有讀數的地方線會變淡；頁面會記住這個設定。每張卡片都能在這一週和每個模型自己的一週之間切換，例如 Fable。
 - **重新整理：** 立刻讀取每個帳號的額度，讀不到的帳號會列出來並說明原因。
@@ -317,7 +317,7 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 ### 值得知道
 
 - **額度提前重新計算時**（例如變更方案），從那一刻重新計算；之前的用量仍在近 7、30 天的檢視裡。
-- **額度提前重置時**（例如你請供應商重置，或換了方案），一分鐘後的讀數吻合就計入（在頁面按**重新整理**，或經由那個帳號送出請求），否則五分鐘後計入；在那之前，頁面和額度列會顯示何時計入（額度列寫 `counted in 3 min`）。確認後，quota-pilot 會解除 proxy 因重置前的拒絕而對那個帳號設下的冷卻，proxy 就會立刻再用它。這是 quota-pilot 唯一會改動 proxy 狀態的地方。
+- **額度提前重置時**，一分鐘後的讀數吻合就計入。若沒有新讀數，五分鐘後計入。頁面和額度列會顯示還要等多久。只有前後讀數可以比較、重置時間相同，而且確認提前重置後還有剩餘額度，quota-pilot 才會解除該帳號的冷卻一次。單獨變更方案、時段長度或讀取方式都不會解除冷卻。
 - **預測是同樣的速度延續下去**，不是猜你這一週會怎麼用：先用每週額度最快重置的帳號，和新 session 的分配方式一樣；每種額度在重置時補滿；不論方案，每個帳號都算 100%。quota-pilot 0.2.3 開始記錄 Fable 週額度之前的那一週，依 Fable 的請求估算，打開**細節**時畫成點線。詳見[額度隨時間的剩餘](docs/architecture.md#quota-left-over-time)。
 - **Fast 模式：** Codex 的 Fast（`service_tier = "fast"`）以 2.5 倍速度消耗方案額度，也照這個比例計算。Claude Code 的 `/fast` 計入用量點數，不計入方案額度，所以不算進帳號的額度；經過 proxy 時，要設定 `CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK=1`，Claude Code 才會提供 `/fast`。
 - **多個 Codex 帳號**會像 Claude 帳號一樣分配 session；改用另一個供應商只適用於 Claude Code 的 session。
@@ -393,7 +393,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 額度列那台的 `~/.cache/cliproxy-kit/handoff/` | 交接寫的筆記 | 刪掉這個資料夾。 |
 | `~/.codex/config.toml`（選用） | 步驟 4 的 model provider，以及 quota-pilot 0.2.x 的 hook | 刪掉這些設定。 |
 | `~/.local/bin/quota-pool`（選用） | [給 agent 用的指令](#給-agent-用) | 刪掉這個檔案。 |
-| 額度提前重置後，CLIProxyAPI 對那個帳號的冷卻 | quota-pilot 確認重置後就解除 | 不用還原：proxy 在那個帳號下次被拒絕時會再設冷卻。 |
+| 額度提前重置後，CLIProxyAPI 對那個帳號的冷卻 | quota-pilot 用可比較的讀數確認提前重置後，會解除一次 | 不用還原：proxy 在那個帳號下次被拒絕時會再設冷卻。 |
 | agent 的 skill 資料夾（選用） | `quota-pool` skill | `npx skills remove quota-pool -g` |
 
 ## 更新與移除
@@ -427,7 +427,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 從商店安裝失敗 | 面板只等 30 秒，從 GitHub 下載 2 MB 太慢就會失敗：改用手動安裝（步驟 1）。 |
 | 桌面版的額度列還沒有額度 | 桌面版的 session 在第一則回覆時才回報額度。 |
 | 插件底下沒有 quota-pilot | 重新整理面板，並確認 `plugins.enabled: true`。 |
-| 你請供應商重置額度後，proxy 仍拒絕那個帳號（`All credentials for model … are cooling down`） | quota-pilot 0.2.3 以上會在重置計入後解除這個冷卻：讀到重置的一分鐘後，再有一次讀數吻合時（在頁面按**重新整理**就會讀取），最晚五分鐘後。較舊的版本會讓冷卻持續到 proxy 寫的時間。 |
+| 你請供應商重置額度後，proxy 仍拒絕那個帳號（`All credentials for model … are cooling down`） | 一分鐘後按**重新整理**確認重置。查看帳本的讀數是否過時，以及方案或時段是否改變。前後讀數無法比較時，proxy 會保留冷卻。 |
 | proxy 的 log 寫著 `plugin schema version 10 is not supported` | CLIProxyAPI 8.0.48 以前的版本不會載入這個 quota-pilot：把 CLIProxyAPI 更新到 8.0.66 以上，再重新啟動。 |
 | 額度列說這把 key 送出請求後才有額度資料 | 送出一個 prompt：proxy 最近一週還沒接受過這把 key 的請求。 |
 | Mac 很忙時，頁面或額度列變慢 | Homebrew 把 proxy 當成低優先的服務執行。在 `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` 加上 `ProcessType` `Interactive`（`plutil -replace ProcessType -string Interactive <檔案>`），再用 `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` 和 `launchctl bootstrap gui/$(id -u) <檔案>` 重新載入。`brew services restart` 會重寫這個檔案。 |
