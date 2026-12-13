@@ -454,10 +454,25 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 
   .row {
-    // Leave room for the account and its credits. The priority label needs
-    // 135px of a 270px row at 360px, while longer messages can wrap.
-    grid-template-columns: minmax(0, 1fr) fit-content(50%);
+    // Fit the short routing label to its text. For a failure, fit the account
+    // and its credit age first and wrap the message in the space left.
+    $content: fit-content(calc(100% - #{$gutter} - 9ch));
+    grid-template-columns: minmax(0, 1fr) $content;
     row-gap: 10px;
+
+    &:has(.readFailed) {
+      grid-template-columns: $content minmax(0, 1fr);
+
+      // Measure the credit line separately from the name and plan above it.
+      .account:has(.credits) {
+        display: grid;
+        grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
+      }
+
+      .credits {
+        grid-column: 1 / -1;
+      }
+    }
   }
 
   .poolRow {
