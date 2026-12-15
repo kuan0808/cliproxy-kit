@@ -367,7 +367,8 @@ filter, the search and the window you look at, and it opens as you left it.
   An explicit null limit withdraws that limit. An omitted list of model limits leaves them
   to age, as does a network or HTTP error.
   An invalid or incomplete answer marks it stale. A `~` marks stale figures and totals that
-  include them.
+  include them. After an idle period, **Confirming** can appear beside a `~`. The countdown
+  shows how long the Ledger may keep the old figure while it checks a drop in usage.
 - **Usage:** the 5-hour window, the week and each model's own week as cards, added up as the Ledger
   does. Pick one to split it by project and session, over its current run or the last 7 or 30
   days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.

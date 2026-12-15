@@ -160,12 +160,7 @@ export function readingLabel(
   locale?: string
 ): string {
   const { family, durationSeconds, coverage } = reading;
-  const status =
-    coverage === 'stale'
-      ? 'stale_status'
-      : coverage === 'measured' || coverage === 'confirming'
-        ? coverage
-        : 'unknown';
+  const status = coverage === 'stale' ? 'stale_status' : coverage;
   return [
     family ? modelOf(family) : t('quota_ledger.account'),
     windowDuration(durationSeconds, locale),

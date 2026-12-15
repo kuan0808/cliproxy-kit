@@ -389,13 +389,59 @@ describe('what the plugin is still confirming or could not read', () => {
       raw.providers as Record<string, { credentials: Record<string, unknown>[] }>
     ).claude!.credentials.find((c) => c.id === 'claude-bob@example.com.json')!;
 
-  test('a reset in place waiting for a second reading shows when it counts, with the figure in force until then', () => {
-    const markup = variant((raw) => {
+  const weeklyWith = (fields: Record<string, unknown>) =>
+    variant((raw) => {
       const weekly = (bobOf(raw).windows as Record<string, unknown>[]).find(
         (w) => w.kind === '7d'
       )!;
-      weekly.confirming = { remaining: 1, by: new Date(NOW_MS + 3.5 * 60_000).toISOString() };
+      Object.assign(weekly, fields);
     });
+  const confirming = { remaining: 1, by: new Date(NOW_MS + 3.5 * 60_000).toISOString() };
+  const scoped = { scope: 'shared', duration_seconds: 604800 };
+  const staleMark = '<span aria-hidden="true">~</span><span class="srOnly"> stale</span>';
+
+  test('after idle refresh the old week stays marked stale while the new reading confirms', () => {
+    const markup = weeklyWith({
+      ...scoped,
+      observed_at: new Date(NOW_MS - 30 * 60_000).toISOString(),
+      stale: true,
+      coverage: 'confirming',
+      confirming,
+    });
+    expect(markup).toContain(`>Weekly </span>37%${staleMark}`);
+    expect(markup).toContain(`<strong>137%${staleMark}`);
+    expect(markup).toContain('Account · 7 days · Confirming');
+    expect(markup).toContain('Updated 30 min ago');
+    expect(markup).toContain('>Counted in 4 min<');
+    expect(markup).toContain('A reading fell to 0% used with its reset time unchanged');
+  });
+
+  test('a fresh week awaiting confirmation keeps its figure without a stale marker', () => {
+    const markup = weeklyWith({ ...scoped, coverage: 'confirming', confirming });
+    expect(markup).toContain('Account · 7 days · Confirming');
+    expect(markup).toContain('>Weekly </span>37%</span>');
+    expect(markup).toContain('>Counted in 4 min<');
+  });
+
+  test('stale coverage and the older stale flag both mark the visible and spoken figure', () => {
+    for (const fields of [{ coverage: 'stale' }, { stale: true }]) {
+      const markup = weeklyWith({ ...scoped, ...fields });
+      expect(markup).toContain(`>Weekly </span>37%${staleMark}`);
+      expect(markup).toContain('Account · 7 days · Stale');
+      expect(markup).not.toContain('Counted in');
+    }
+  });
+
+  test('missing or invalid coverage cannot label a scoped reading as measured', () => {
+    for (const coverage of [undefined, null, 'future', ' measured ', ['measured']]) {
+      const markup = weeklyWith({ ...scoped, coverage });
+      expect(markup).toContain('Account · 7 days · Unknown');
+      expect(markup).not.toContain('Account · 7 days · Measured');
+    }
+  });
+
+  test('a legacy week without scope or coverage still shows when a fall counts', () => {
+    const markup = weeklyWith({ confirming });
     expect(markup).toContain('>Weekly </span>37%<');
     expect(markup).toContain('>Counted in 4 min<');
     expect(markup).toContain('A reading fell to 0% used with its reset time unchanged');

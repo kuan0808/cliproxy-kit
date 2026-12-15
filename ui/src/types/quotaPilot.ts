@@ -13,7 +13,7 @@ export interface QuotaPilotWindow {
     scope: string;
     durationSeconds: number;
     family: string;
-    coverage: string;
+    coverage: 'measured' | 'stale' | 'confirming' | 'unknown';
   };
   kind: string;
   label: string;

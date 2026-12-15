@@ -65,7 +65,9 @@ const normalizeWindow = (value: unknown): QuotaPilotWindow | null => {
   if (!isRecord(value)) return null;
   const kind = asString(value.kind);
   const scope = asString(value.scope);
-  const stale = value.stale === true || value.coverage === 'stale';
+  const { coverage } = value;
+  const stale = value.stale === true || coverage === 'stale';
+  const fallback = stale ? 'stale' : 'unknown';
   if (!kind || (scope && !Number.isFinite(value.remaining))) return null;
   return {
     kind,
@@ -75,7 +77,7 @@ const normalizeWindow = (value: unknown): QuotaPilotWindow | null => {
           scope,
           durationSeconds: asNumber(value.duration_seconds),
           family: asString(value.family),
-          coverage: stale ? 'stale' : asString(value.coverage),
+          coverage: coverage === 'measured' || coverage === 'confirming' ? coverage : fallback,
         }
       : undefined,
     remaining: Math.min(1, Math.max(0, asNumber(value.remaining))),

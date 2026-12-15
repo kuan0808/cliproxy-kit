@@ -380,8 +380,10 @@ scope, a share of the limit left, its source and observation time, and a reset w
 The provider groups the accounts. A window's `coverage` is `measured`, `stale` or `confirming`.
 A missing window is unknown unless `absent` names it. Each Ledger meter shows the account or
 model family, duration, coverage and age. Hover over the scope label for its opaque identifier.
-A `~` marks stale readings and any total that includes one. Codex credits have a separate
-state, balance left when known, read time and freshness.
+A `~` marks stale readings and any total that includes one. While a drop awaits confirmation,
+`coverage` is `confirming` and `stale` still describes the figure in force. The Ledger keeps
+its age and stale marker alongside the countdown. Codex credits have a separate state,
+balance left when known, read time and freshness.
 
 The weekly log, band and schema 1 pool keep their existing five-hour and weekly keys. A 30-day
 limit or a separate Codex family never takes the place of the shared week. Without a measured
