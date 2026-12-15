@@ -39,13 +39,11 @@ Preserve the 0.4.1 band's separate choices. Neither has a verified transfer chec
 Both use the original key, owner, session and eligibility checks, deliberate choice, optional
 cold-turn question and `route` command. Preserve acknowledgement, refusal, cancellation, expiry
 and full-history continuation. Disclose the recipient, whole-session scope including side
-requests, possible cold turn and limits of the
-[context estimate](../architecture.md#running-another-model-when-one-is-used-up).
-Keep the larger of the last input and the body estimate (one token per three bytes plus 1,600
-per attachment), then allow for requested output. Preserve rejection when it does not fit. The
-estimate cannot guarantee translated size or tool continuity. Add no confirmation step. Opening
-a menu, cancelling or saving a setting sends no conversation. Back ends a route between turns
-without replay. Switching accounts remains separate.
+requests, possible cold turn and limits of the context estimate. Preserve the
+[existing fit calculation](../architecture.md#running-another-model-when-one-is-used-up)
+and reject requests that do not fit. The estimate cannot guarantee translated size or tool
+continuity. Add no confirmation step. Opening a menu, cancelling or saving a setting sends no
+conversation. Back ends a route between turns without replay. Switching accounts remains separate.
 
 ## Compatibility
 

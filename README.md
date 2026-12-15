@@ -283,7 +283,7 @@ Cards while Claude waits, one line while it works:
 | --- | --- |
 | `switch` | Choose another account, or choose a provider and model. |
 | `use <model>` | Choose the replacement in the alert when the requested model is used up. |
-| `back` | End the route between turns. The next request uses the model Claude Code asks for. |
+| `back` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. |
 | `quota` | Every account's windows, including a `no such limit` row for each limit its plan lacks, and the band's settings; `/quota` opens the same. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
@@ -441,7 +441,7 @@ On the panel's **Plugins** page, or under `plugins.configs.quota-pilot` in `conf
 | Key | Default | What it does |
 | --- | --- | --- |
 | `min_five_hour_left_percent` | `25` | A new session is not given an account with less of its 5-hour window left, unless that window resets within 30 minutes. An account whose plan has no 5-hour window is ranked by its week alone. |
-| `fallback_map` | none | What runs when a model is used up on every account, as `key: target`. The key is a provider or the start of a model id (the longest match wins). The target is a model id whose provider can be inferred, or `provider:model`; names that do not identify their provider need the latter, such as `claude:team-opus`. Examples: `claude-fable: claude-opus-5-5`, `claude: codex:gpt-6.1-sol`. A target of the same provider is used by itself, and the session returns once the model is back and it has rested an hour, or at `back` in the band. The band can offer a target on another provider for you to choose. A target no account serves is not run, and the band and the page say so. |
+| `fallback_map` | none | What runs when a model is used up on every account, as `key: target`. The key is a provider or the start of a model id (the longest match wins). The target is a model id whose provider can be inferred, or `provider:model`; names that do not identify their provider need the latter, such as `claude:team-opus`. Examples: `claude-fable: claude-opus-5-5`, `claude: codex:gpt-6.1-sol`. A target on the same provider runs automatically. The session returns to the original model once it can serve again and the session has rested for an hour. Use `back` to end the current route early. The band can offer a target on another provider for you to choose. A target no account serves is not run, and the band and the page say so. |
 | `idle_poll_minutes` | `10` | How often idle accounts' quota is read. |
 | `context_lengths` | built in | Context window per model, to tell whether a conversation fits another model. |
 

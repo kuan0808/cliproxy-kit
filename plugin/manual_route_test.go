@@ -17,7 +17,7 @@ import (
 
 // Drive the resource handler, including its real client check and session header check.
 // Keep the wire reply for the mounted band in scripts/test_manual_routes.py.
-func manualRead(t *testing.T, key string, cmd *core.Command, status int) json.RawMessage {
+func manualRead(t *testing.T, key string, cmd map[string]string, status int) json.RawMessage {
 	t.Helper()
 	h := http.Header{"X-Band-Session": {"s1"}, "X-Band-Model": {"claude-opus-5-5"}}
 	h.Set("Authorization", "Bearer "+key)
@@ -90,19 +90,23 @@ func TestManualRouteGuards(t *testing.T) {
 	const source = "claude-opus-5-5"
 	const main = `{"tools":[{"name":"Read"}]}`
 	manualRequest(t, "s1", source, main, "", "")
-	cmd := core.Command{Session: "s1", BootID: "boot", CommandID: "no-owner", Action: "route", Provider: "codex", Model: "gpt-6.1-sol"}
-	manualRead(t, "owner", &cmd, 200)
+	cmd := map[string]string{
+		"command_id": "no-owner", "session": "s1", "boot_id": "boot",
+		"created_at": now.UTC().Format("2006-01-02T15:04:05.000Z"),
+		"action": "route", "provider": "codex", "model": "gpt-6.1-sol",
+	}
+	manualRead(t, "owner", cmd, 200)
 	if got := state.Build(); len(got.Acks) != 1 || got.Acks[0].Status != "rejected" || got.Sessions["s1"].Route != nil {
 		t.Fatalf("accepted without an owner: %+v", got)
 	}
 	state.Observe(core.Usage{SessionID: "claude:s1", AuthID: "a", Provider: "claude", Model: source, ClientKey: "owner", RequestedAt: time.Now()})
-	cmd.CommandID, cmd.Session = "wrong-header", "other"
-	manualRead(t, "owner", &cmd, 200)
+	cmd["command_id"], cmd["session"] = "wrong-header", "other"
+	manualRead(t, "owner", cmd, 200)
 	if len(state.Build().Acks) != 1 {
 		t.Fatal("processed a command for another session")
 	}
-	cmd.CommandID, cmd.Session, cmd.Action = "forged", "s1", "approve"
-	manualRead(t, "owner", &cmd, 200)
+	cmd["command_id"], cmd["session"], cmd["action"] = "forged", "s1", "approve"
+	manualRead(t, "owner", cmd, 200)
 	if got := state.Build(); len(got.Acks) != 2 || got.Acks[1].Status != "rejected" {
 		t.Fatalf("unexpected acknowledgement: %+v", got.Acks)
 	}
@@ -166,16 +170,20 @@ func TestManualRoutes(t *testing.T) {
 				(entry == "alert" && (v.Fallback == nil || v.Fallback.Provider != "codex" || v.Fallback.Model != target)) {
 				t.Fatalf("before use: %+v", v)
 			}
-			cmd := core.Command{Session: "s1", BootID: "boot", Action: "route", CommandID: "use", Provider: "codex", Model: target, CreatedAt: now}
-			manualRead(t, "unknown", &cmd, 401)
-			stale := cmd
-			stale.BootID, stale.CommandID = "previous", "stale"
-			refusal := manualRead(t, "owner", &stale, 200)
+			created := now.Format("2006-01-02T15:04:05.000Z")
+			cmd := map[string]string{
+				"command_id": "use", "session": "s1", "boot_id": "boot", "created_at": created,
+				"action": "route", "provider": "codex", "model": target,
+			}
+			manualRead(t, "unknown", cmd, 401)
+			stale := maps.Clone(cmd)
+			stale["boot_id"], stale["command_id"] = "previous", "stale"
+			refusal := manualRead(t, "owner", stale, 200)
 			var refused core.Snapshot
 			if json.Unmarshal(refusal, &refused) != nil || len(refused.Acks) != 1 || refused.Acks[0].CommandID != "stale" || refused.Acks[0].Status != "rejected" || refused.Sessions["s1"].Route != nil {
 				t.Fatalf("stale command: %s", refusal)
 			}
-			after := manualRead(t, "owner", &cmd, 200)
+			after := manualRead(t, "owner", cmd, 200)
 			var routed core.Snapshot
 			if err := json.Unmarshal(after, &routed); err != nil || len(routed.Acks) != 2 || routed.Acks[1].CommandID != "use" || routed.Acks[1].Status != "applied" {
 				t.Fatalf("route: %s", after)
@@ -199,15 +207,17 @@ func TestManualRoutes(t *testing.T) {
 			manualRequest(t, "s1", source, exact, target, "")
 			manualRequest(t, "s1", source, exact+"   ", "", "conversation too long")
 			manualRequest(t, "s1", source, history, target, "")
-			back := core.Command{Session: "s1", BootID: "boot", Action: "unroute", CommandID: "back", CreatedAt: now}
-			end := manualRead(t, "owner", &back, 200)
+			end := manualRead(t, "owner", map[string]string{
+				"command_id": "back", "session": "s1", "boot_id": "boot", "created_at": created,
+				"action": "unroute",
+			}, 200)
 			if got := state.Build(); got.Sessions["s1"].Route != nil || len(got.Acks) != 3 || got.Acks[2].CommandID != "back" || got.Acks[2].Status != "applied" {
 				t.Fatal("Back left the session routed")
 			}
 			manualRequest(t, "s1", source, history, "", "")
 			state.Observe(core.Usage{ClientKey: "other", RequestedAt: now})
 			var other core.Snapshot
-			if json.Unmarshal(manualRead(t, "other", &cmd, 200), &other) != nil || len(other.Sessions) != 0 || len(other.Acks) != 0 {
+			if json.Unmarshal(manualRead(t, "other", cmd, 200), &other) != nil || len(other.Sessions) != 0 || len(other.Acks) != 0 {
 				t.Fatal("another key could read the session or its acknowledgements")
 			}
 			if got := state.Build(); len(got.Acks) != 4 || got.Acks[3].Status != "rejected" || got.Sessions["s1"].Route != nil {
@@ -217,8 +227,8 @@ func TestManualRoutes(t *testing.T) {
 			if os.Getenv("QUOTA_TEST_BAND_REPLIES") == "1" {
 				t.Logf("manual %s [%s,%s,%s,%s,%s]", entry, before, edited, refusal, after, end)
 			}
-			cmd.CommandID = "another-use"
-			manualRead(t, "owner", &cmd, 200)
+			cmd["command_id"] = "another-use"
+			manualRead(t, "owner", cmd, 200)
 			now = now.Add(30 * 24 * time.Hour)
 			state.Sweep()
 			manualRequest(t, "s1", source, history, target, "")
