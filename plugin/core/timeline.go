@@ -110,7 +110,7 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 			w = reset - period
 		}
 		readings = append(readings, reading{t: e.T, reset: reset, u: *used})
-		k.add(sample{e.T, w, *used}, len(readings)-1)
+		k.add(e.sample(w, *used), len(readings)-1)
 	}
 	if last > 0 && until-last > unwatched {
 		out.Unread = append(out.Unread, Stretch{From: last + 1, To: until})

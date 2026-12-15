@@ -144,13 +144,27 @@ func readHeaders(provider string, headers http.Header, now time.Time) ([]Window,
 	return nil, true
 }
 
+func headerUsage(value string) (float64, bool) {
+	used, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	return used, err == nil && used >= 0 && !math.IsInf(used, 1)
+}
+
 func claudeHeaderWindows(headers http.Header, now time.Time) ([]Window, bool) {
 	valid := true
 	type partial struct {
-		util, reset float64
-		hasUtil     bool
-		hasReset    bool
-		rejected    bool
+		util     float64
+		reset    time.Time
+		hasUtil  bool
+		rejected bool
+	}
+	resetTime := func(value string) time.Time {
+		f, err := strconv.ParseFloat(value, 64)
+		if err != nil || !(f >= 0 && f <= 253402300799) {
+			valid = false
+		} else if f > 0 {
+			return time.Unix(int64(f), 0).UTC()
+		}
+		return time.Time{}
 	}
 	parts := map[string]*partial{}
 	for name, values := range headers {
@@ -178,17 +192,12 @@ func claudeHeaderWindows(headers http.Header, now time.Time) ([]Window, bool) {
 			}
 			switch suffix {
 			case "-utilization":
-				if f, err := strconv.ParseFloat(value, 64); err == nil && f >= 0 && f <= 1 {
-					p.util, p.hasUtil = f, true
-				} else {
+				p.util, p.hasUtil = headerUsage(value)
+				if !p.hasUtil {
 					valid = false
 				}
 			case "-reset":
-				if f, err := strconv.ParseFloat(value, 64); err == nil && f > 0 && f <= 253402300799 {
-					p.reset, p.hasReset = f, true
-				} else {
-					valid = false
-				}
+				p.reset = resetTime(value)
 			case "-status":
 				p.rejected = value == "rejected"
 			}
@@ -198,12 +207,16 @@ func claudeHeaderWindows(headers http.Header, now time.Time) ([]Window, bool) {
 	// also where it sends no window of that limit's own.
 	if strings.TrimSpace(headers.Get("anthropic-ratelimit-unified-status")) == "rejected" {
 		kind := claudeClaimKind(strings.TrimSpace(headers.Get("anthropic-ratelimit-unified-representative-claim")))
-		if _, own := parts[kind]; kind != "" && !own {
-			p := &partial{rejected: true}
-			if f, err := strconv.ParseFloat(strings.TrimSpace(headers.Get("anthropic-ratelimit-unified-reset")), 64); err == nil {
-				p.reset, p.hasReset = f, true
+		if kind != "" {
+			p := parts[kind]
+			if p == nil {
+				p = &partial{}
+				parts[kind] = p
 			}
-			parts[kind] = p
+			p.rejected = true
+			if value := strings.TrimSpace(headers.Get("anthropic-ratelimit-unified-reset")); p.reset.IsZero() && value != "" {
+				p.reset = resetTime(value)
+			}
 		}
 	}
 	var out []Window
@@ -215,13 +228,31 @@ func claudeHeaderWindows(headers http.Header, now time.Time) ([]Window, bool) {
 		if p.rejected {
 			remaining = 0
 		}
-		w := Window{Kind: kind, Remaining: remaining, ObservedAt: now, Source: "header"}
-		if p.hasReset && p.reset > 0 && p.reset <= 253402300799 {
-			w.ResetAt = time.Unix(int64(p.reset), 0).UTC()
-		}
+		w := Window{Kind: kind, Remaining: remaining, ResetAt: p.reset, ObservedAt: now, Source: "header"}
 		out = append(out, w)
 	}
 	return out, valid
+}
+
+func codexReset(now time.Time, at, after float64) (time.Time, bool) {
+	if at < 0 || at > 253402300799 || at != math.Trunc(at) ||
+		after < 0 || after > 999999999 || after != math.Trunc(after) {
+		return time.Time{}, false
+	}
+	if at > 0 {
+		return time.Unix(int64(at), 0).UTC(), true
+	}
+	if after > 0 {
+		return now.Add(time.Duration(after) * time.Second), true
+	}
+	return time.Time{}, true
+}
+
+func headerSeconds(value string) (int64, error) {
+	if value == "" {
+		return 0, nil
+	}
+	return strconv.ParseInt(value, 10, 64)
 }
 
 // Both ordinary HTTP and the host's WebSocket bridge namespace extra limits.
@@ -252,30 +283,18 @@ func readCodexHeaders(headers http.Header, now time.Time) ([]Window, bool) {
 			}
 		}
 		prefix += slot + "-"
-		minutes, e1 := strconv.Atoi(strings.TrimSpace(headers.Get(prefix + "window-minutes")))
-		used, e2 := strconv.ParseFloat(strings.TrimSpace(headers.Get(prefix+"used-percent")), 64)
-		if e1 != nil || e2 != nil || minutes <= 0 || minutes > 999999999/60 || !(used >= 0 && used <= 100) {
+		minutes, err := strconv.Atoi(strings.TrimSpace(headers.Get(prefix + "window-minutes")))
+		used, ok := headerUsage(headers.Get(prefix + "used-percent"))
+		at, atErr := headerSeconds(headers.Get(prefix + "reset-at"))
+		after, afterErr := headerSeconds(headers.Get(prefix + "reset-after-seconds"))
+		reset, validReset := codexReset(now, float64(at), float64(after))
+		if err != nil || !ok || minutes <= 0 || minutes > 999999999/60 || atErr != nil || afterErr != nil || !validReset {
 			valid = false
 			continue
 		}
-		w := Window{Kind: durationKind(minutes * 60), Slot: slot, Family: family, DurationSeconds: minutes * 60, Remaining: 1 - used/100, ObservedAt: now.UTC(), Source: "header"}
+		w := Window{Kind: durationKind(minutes * 60), Slot: slot, Family: family, DurationSeconds: minutes * 60, Remaining: clamp01(1 - used/100), ResetAt: reset, ObservedAt: now, Source: "header"}
 		if family != "" {
 			w.Kind += "@" + family
-		}
-		if value := headers.Get(prefix + "reset-at"); value != "" {
-			at, err := strconv.ParseInt(value, 10, 64)
-			if err != nil || at <= 0 || at > 253402300799 {
-				valid = false
-				continue
-			}
-			w.ResetAt = time.Unix(at, 0).UTC()
-		} else if value := headers.Get(prefix + "reset-after-seconds"); value != "" {
-			after, err := strconv.ParseInt(value, 10, 64)
-			if err != nil || after < 0 || after > 999999999 {
-				valid = false
-				continue
-			}
-			w.ResetAt = now.Add(time.Duration(after) * time.Second).UTC()
 		}
 		out = append(out, w)
 	}
@@ -335,6 +354,21 @@ func (p *pollCoverage) covers(w Window) bool {
 	return slots["primary"] && slots["secondary"]
 }
 
+func claudeReset(raw any) (time.Time, bool) {
+	if raw == nil {
+		return time.Time{}, true
+	}
+	s, _ := raw.(string)
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil || t.Unix() < 0 {
+		return time.Time{}, false
+	}
+	if t.Equal(time.Unix(0, 0)) {
+		return time.Time{}, true
+	}
+	return t.UTC(), true
+}
+
 func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollCoverage) {
 	var doc map[string]any
 	if json.Unmarshal(body, &doc) != nil {
@@ -358,18 +392,11 @@ func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollC
 			}
 			window, ok := raw.(map[string]any)
 			util, okUtil := window["utilization"].(float64)
-			if !ok || !okUtil || util < 0 || util > 100 {
+			reset, valid := claudeReset(window["resets_at"])
+			if !ok || !okUtil || util < 0 || !valid {
 				return nil, nil
 			}
-			w := Window{Kind: kind, Remaining: clamp01(1 - util/100), ObservedAt: now, Source: "poll"}
-			if raw := window["resets_at"]; raw != nil {
-				s, _ := raw.(string)
-				t, err := time.Parse(time.RFC3339Nano, s)
-				if err != nil || t.Unix() <= 0 {
-					return nil, nil
-				}
-				w.ResetAt = t.UTC()
-			}
+			w := Window{Kind: kind, Remaining: clamp01(1 - util/100), ResetAt: reset, ObservedAt: now, Source: "poll"}
 			out = append(out, w)
 		}
 		// A model's own weekly limit is a `weekly_scoped` row of `limits`, named by the model it is
@@ -393,18 +420,11 @@ func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollC
 			if rowKind != "weekly_scoped" || scope["surface"] != nil {
 				continue
 			}
-			if kind == "" || !okPercent || percent < 0 || percent > 100 {
+			reset, valid := claudeReset(row["resets_at"])
+			if kind == "" || !okPercent || percent < 0 || !valid {
 				return nil, nil
 			}
-			w := Window{Kind: kind, Remaining: clamp01(1 - percent/100), ObservedAt: now, Source: "poll"}
-			if raw := row["resets_at"]; raw != nil {
-				s, _ := raw.(string)
-				t, err := time.Parse(time.RFC3339Nano, s)
-				if err != nil || t.Unix() <= 0 {
-					return nil, nil
-				}
-				w.ResetAt = t.UTC()
-			}
+			w := Window{Kind: kind, Remaining: clamp01(1 - percent/100), ResetAt: reset, ObservedAt: now, Source: "poll"}
 			out = append(out, w)
 		}
 		return out, coverage
@@ -446,28 +466,21 @@ func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
 			}
 			seconds, _ := data["limit_window_seconds"].(float64)
 			used, ok := data["used_percent"].(float64)
-			if !ok || used < 0 || used > 100 || seconds <= 0 || seconds > 999999999 || seconds != math.Trunc(seconds) {
+			if !ok || used < 0 || seconds <= 0 || seconds > 999999999 || seconds != math.Trunc(seconds) {
 				return false
 			}
-			w := Window{Kind: durationKind(int(seconds)), DurationSeconds: int(seconds), Slot: slot, Family: family, Remaining: 1 - used/100, Source: "poll", ObservedAt: now}
+			at, hasAt := data["reset_at"].(float64)
+			after, hasAfter := data["reset_after_seconds"].(float64)
+			reset, valid := codexReset(now, at, after)
+			if !valid || !hasAt && data["reset_at"] != nil || !hasAfter && data["reset_after_seconds"] != nil {
+				return false
+			}
+			w := Window{Kind: durationKind(int(seconds)), DurationSeconds: int(seconds), Slot: slot, Family: family, Remaining: clamp01(1 - used/100), ResetAt: reset, Source: "poll", ObservedAt: now}
 			if family != "" {
 				w.Kind += "@" + family
 			}
 			if len(out) > start && w.Kind == out[start].Kind {
 				w.Kind += "#secondary"
-			}
-			if data["reset_at"] != nil {
-				at, _ := data["reset_at"].(float64)
-				if at <= 0 || at != math.Trunc(at) || at > 253402300799 {
-					return false
-				}
-				w.ResetAt = time.Unix(int64(at), 0).UTC()
-			} else if data["reset_after_seconds"] != nil {
-				after, _ := data["reset_after_seconds"].(float64)
-				if after <= 0 || after != math.Trunc(after) || after > 999999999 {
-					return false
-				}
-				w.ResetAt = now.Add(time.Duration(after) * time.Second)
 			}
 			out = append(out, w)
 		}
@@ -571,8 +584,7 @@ func CodexPlan(body []byte) string {
 	if json.Unmarshal(body, &doc) != nil {
 		return ""
 	}
-	doc.PlanType = strings.ReplaceAll(doc.PlanType, "_", " ")
-	if !planName.MatchString(doc.PlanType) {
+	if !planName.MatchString(PlanLabel("codex", doc.PlanType)) {
 		return ""
 	}
 	switch strings.ToLower(doc.PlanType) {
@@ -582,6 +594,13 @@ func CodexPlan(body []byte) string {
 		return "Pro 100"
 	}
 	return titleCase(strings.ToLower(doc.PlanType))
+}
+
+func PlanLabel(provider, plan string) string {
+	if provider == "codex" {
+		return strings.ReplaceAll(plan, "_", " ")
+	}
+	return plan
 }
 
 // Credits is what a Codex usage answer says of the account's credits: State is "unlimited",

@@ -227,7 +227,7 @@ func (s *State) poolAccountLocked(m *poolMember, labels, same map[string]string,
 	if c == nil {
 		return a
 	}
-	a.Label, a.Plan, a.ReadFailure = text(labels[m.id]), text(c.Plan), text(c.readFailure)
+	a.Label, a.Plan, a.ReadFailure = text(labels[m.id]), text(PlanLabel(c.Provider, c.Plan)), text(c.readFailure)
 	if to := same[m.id]; s.creds[to] != nil {
 		a.SameAs = text(opaqueID(to))
 	}

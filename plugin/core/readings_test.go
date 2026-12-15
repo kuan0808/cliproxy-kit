@@ -142,13 +142,108 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 				c.add(6 * time.Minute)
 			}
 			want = 0
-			if change == "too soon" || change == "wait" {
+			if change == "too soon" || change == "wait" || change == "method while confirming" {
 				want = 1
 			}
 			if got := s.TakeCooldownClears(); len(got) != want {
 				t.Fatalf("settled clears %v, want %d", got, want)
 			}
 		})
+	}
+}
+
+func TestCooldownAcrossReadingMethods(t *testing.T) {
+	for _, first := range []string{"poll", "header"} {
+		for _, scenario := range []string{
+			"wait", "confirm after", "confirm before", "settle on arrival", "snapshot", "mixed pair",
+			"invalidated", "contradiction", "spent before collection", "expired", "mixed high",
+		} {
+			t.Run(first+"/"+scenario, func(t *testing.T) {
+				s, c := newTestState()
+				s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude", Index: "1"}})
+				reset := c.t.Add(48 * time.Hour)
+				if scenario == "expired" {
+					reset = c.t.Add(4 * time.Minute)
+				}
+				read := func(header bool, used int) {
+					t.Helper()
+					if header {
+						h := http.Header{}
+						h.Set("Anthropic-Ratelimit-Unified-7d-Utilization", fmt.Sprint(float64(used)/100))
+						h.Set("Anthropic-Ratelimit-Unified-7d-Reset", fmt.Sprint(reset.Unix()))
+						s.Observe(Usage{AuthID: "a", Provider: "claude", RequestedAt: c.t, ResponseHeader: h})
+					} else if !s.ReadUsage("a", "claude", claudeUsage(Window{Kind: KindWeekly, Remaining: 1 - float64(used)/100, ResetAt: reset}), c.t) {
+						t.Fatal("weekly poll rejected")
+					}
+				}
+				header := first == "header"
+				read(header, 100)
+				if scenario == "mixed high" {
+					c.add(time.Second)
+					read(!header, 98)
+				}
+				c.add(time.Minute)
+				if scenario == "mixed pair" || scenario == "mixed high" {
+					read(!header, 0)
+				} else {
+					read(header, 0)
+				}
+				c.add(time.Minute)
+				want := []string{"1"}
+				switch scenario {
+				case "confirm before", "spent before collection":
+					read(header, 0)
+					c.add(time.Second)
+					if scenario == "spent before collection" {
+						read(!header, 100)
+						want = nil
+					} else {
+						read(!header, 1)
+					}
+				case "settle on arrival", "snapshot":
+					c.add(4*time.Minute + 30*time.Second)
+					if scenario == "snapshot" {
+						s.Build()
+					}
+					read(!header, 1)
+				default:
+					read(!header, 1)
+					if scenario == "wait" {
+						lines := s.TakeLog()
+						series := AccountSeries(lines, "a", KindWeekly, c.t.UnixMilli())
+						if len(series.Points) != 1 || series.Points[0].Used != 1 {
+							t.Fatalf("report confirmed across methods: %+v", series)
+						}
+					}
+					if got := s.TakeCooldownClears(); len(got) != 0 {
+						t.Fatalf("other method confirmed early: %v", got)
+					}
+					c.add(time.Minute)
+					switch scenario {
+					case "confirm after":
+						read(header, 2)
+					case "invalidated":
+						s.ReadUsage("a", "claude", []byte("{}"), c.t)
+						want = nil
+					case "contradiction":
+						read(!header, 100)
+						want = nil
+					case "expired", "mixed pair", "mixed high":
+						want = nil
+					}
+					if scenario != "confirm after" {
+						c.add(3*time.Minute + time.Second)
+					}
+				}
+				if got := indexes(s.TakeCooldownClears()); !slices.Equal(got, want) {
+					t.Fatalf("clears %v, want %v", got, want)
+				}
+				c.add(6 * time.Minute)
+				if got := s.TakeCooldownClears(); len(got) != 0 {
+					t.Fatalf("unexpected later clear: %v", got)
+				}
+			})
+		}
 	}
 }
 
@@ -262,6 +357,42 @@ func TestAPartialFamilyCannotDropAnExistingSlot(t *testing.T) {
 	}
 }
 
+func TestCodexPlanIdentitySurvivesUpgrade(t *testing.T) {
+	for _, tc := range []struct{ saved, wire, label string }{
+		{"Edu_plus", "edu_plus", "Edu plus"},
+		{"Self_serve_business_usage_based", "self_serve_business_usage_based", "Self serve business usage based"},
+	} {
+		s, c := newTestState()
+		s.Import(Persisted{SchemaVersion: 1, Accounts: map[string]SavedAccount{"a": {Provider: "codex", Plan: tc.saved}}})
+		reset := c.t.Add(48 * time.Hour).Unix()
+		h := http.Header{}
+		h.Set("X-Codex-Primary-Used-Percent", "100")
+		h.Set("X-Codex-Primary-Window-Minutes", "10080")
+		h.Set("X-Codex-Primary-Reset-At", fmt.Sprint(reset))
+		s.Observe(Usage{AuthID: "a", Provider: "codex", ResponseHeader: h})
+		s.TakeLog()
+		poll := func(plan string) {
+			c.add(time.Minute)
+			body := fmt.Sprintf(`{"plan_type":%q,"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":0,"reset_at":%d},"secondary_window":null}}`, plan, reset)
+			if !s.ReadUsage("a", "codex", []byte(body), c.t) {
+				t.Fatal("poll rejected", body)
+			}
+		}
+		poll(tc.wire)
+		if log := s.TakeLog(); len(log) != 1 || log[0].Plan != "" || s.Export().Accounts["a"].Plan != tc.saved {
+			t.Fatalf("unchanged %q generated a transition: %+v", tc.saved, log)
+		}
+		a := s.Build().Providers["codex"].Credentials[0]
+		if a.Plan != tc.label || len(a.Windows) != 1 || a.Windows[0].Confirming == nil || a.Windows[0].Remaining != 0 {
+			t.Fatalf("lost the high before the first poll: %+v", a)
+		}
+		poll(strings.ToLower(tc.label))
+		if log := s.TakeLog(); len(log) != 2 || log[0].Plan != tc.label || s.Export().Accounts["a"].Plan != tc.label {
+			t.Fatalf("distinct plan identities merged: %+v", log)
+		}
+	}
+}
+
 func TestAPlanCanShortenTheResetWithoutClearingCooldown(t *testing.T) {
 	s, c := newTestState()
 	body := func(plan string, hours, used int) []byte {
@@ -272,7 +403,7 @@ func TestAPlanCanShortenTheResetWithoutClearingCooldown(t *testing.T) {
 	c.add(time.Minute)
 	s.ReadUsage("a", "codex", body("self_serve_business_usage_based", 24, 20), c.t)
 	s.ReadUsage("a", "codex", body("plus", 120, 100), first)
-	if logs := s.TakeLog(); len(logs) != 3 || logs[1].Plan != "Self serve business usage based" {
+	if logs := s.TakeLog(); len(logs) != 3 || logs[1].Plan != "Self_serve_business_usage_based" {
 		t.Fatalf("plan change history: %+v", logs)
 	}
 	a := s.Build().Providers["codex"].Credentials[0]
@@ -282,6 +413,137 @@ func TestAPlanCanShortenTheResetWithoutClearingCooldown(t *testing.T) {
 	c.add(10 * time.Minute)
 	if len(s.TakeCooldownClears()) != 0 {
 		t.Fatal("plan change cleared cooldown")
+	}
+}
+
+func TestQuotaOverageAndResetUnits(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		for _, method := range []string{"poll", "header"} {
+			for _, tc := range []struct {
+				percent, fraction string
+				left              float64
+			}{
+				{"0", "0", 1}, {"25", "0.25", .75}, {"100", "1", 0}, {"112.5", "1.125", 0},
+			} {
+				t.Run(provider+"/"+method+"/"+tc.percent, func(t *testing.T) {
+					s, c := newTestState()
+					h := http.Header{}
+					var body string
+					if provider == "claude" {
+						body = fmt.Sprintf(`{"five_hour":{"utilization":50},"seven_day":{"utilization":%s,"resets_at":"1970-01-01T00:00:00Z"},"limits":[{"kind":"weekly_scoped","scope":{"model":{"display_name":"Fable"}},"percent":%s}]}`, tc.percent, tc.percent)
+						h.Set("Anthropic-Ratelimit-Unified-5h-Utilization", "0.5")
+						h.Set("Anthropic-Ratelimit-Unified-7d-Utilization", tc.fraction)
+						h.Set("Anthropic-Ratelimit-Unified-7d-Reset", "0")
+						h.Set("Anthropic-Ratelimit-Unified-7d_oi-Utilization", tc.fraction)
+					} else {
+						body = fmt.Sprintf(`{"rate_limit":{"primary_window":{"used_percent":50,"limit_window_seconds":18000},"secondary_window":{"used_percent":%s,"limit_window_seconds":604800,"reset_at":0,"reset_after_seconds":0}},"additional_rate_limits":[{"limit_name":"Astra","rate_limit":{"primary_window":{"used_percent":%s,"limit_window_seconds":2592000,"reset_at":0,"reset_after_seconds":3600}}}]}`, tc.percent, tc.percent)
+						h.Set("X-Codex-Primary-Used-Percent", "50")
+						h.Set("X-Codex-Primary-Window-Minutes", "300")
+						h.Set("X-Codex-Secondary-Used-Percent", tc.percent)
+						h.Set("X-Codex-Secondary-Window-Minutes", "10080")
+						h.Set("X-Codex-Secondary-Reset-At", "0")
+						h.Set("X-Codex-Secondary-Reset-After-Seconds", "0")
+						h.Set("X-Codex-Astra-Primary-Used-Percent", tc.percent)
+						h.Set("X-Codex-Astra-Primary-Window-Minutes", "43200")
+						h.Set("X-Codex-Astra-Primary-Reset-At", "0")
+						h.Set("X-Codex-Astra-Primary-Reset-After-Seconds", "3600")
+					}
+					if method == "poll" {
+						if !s.ReadUsage("a", provider, []byte(body), c.t) {
+							t.Fatal("rejected", body)
+						}
+						h = nil
+					}
+					s.Observe(Usage{AuthID: "a", Provider: provider, ResponseHeader: h, Failed: true, StatusCode: 429})
+					a := s.Build().Providers[provider].Credentials[0]
+					if len(a.Windows) != 3 {
+						t.Fatalf("lost sibling: %+v", a.Windows)
+					}
+					for _, w := range a.Windows {
+						left, reset := tc.left, time.Time{}
+						switch w.Kind {
+						case "5h":
+							left = .5
+						case "30d@astra":
+							reset = c.t.Add(time.Hour)
+						case "7d", "7d_fable":
+						default:
+							t.Fatal("unexpected kind", w.Kind)
+						}
+						if w.Stale || w.Remaining != left || !w.ResetAt.Equal(reset) {
+							t.Fatalf("want %v left, reset %v: %+v", left, reset, w)
+						}
+					}
+					if log := s.TakeLog(); slices.ContainsFunc(log, func(e LogEntry) bool { return e.F == FailQuota }) != (tc.left == 0) {
+						t.Fatalf("429 classification: %+v", log)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestRejectedClaudeLimitsWithNoReset(t *testing.T) {
+	s, _ := newTestState()
+	h := http.Header{}
+	h.Set("Anthropic-Ratelimit-Unified-7d-Utilization", "1.2")
+	h.Set("Anthropic-Ratelimit-Unified-7d-Status", "rejected")
+	h.Set("Anthropic-Ratelimit-Unified-5h-Reset", "0")
+	h.Set("Anthropic-Ratelimit-Unified-Status", "rejected")
+	h.Set("Anthropic-Ratelimit-Unified-Representative-Claim", "five_hour")
+	h.Set("Anthropic-Ratelimit-Unified-Reset", "0")
+	s.Observe(Usage{AuthID: "a", Provider: "claude", ResponseHeader: h, Failed: true, StatusCode: 429})
+	a := s.Build().Providers["claude"].Credentials[0]
+	if len(a.Windows) != 2 || a.Windows[0].Remaining != 0 || a.Windows[1].Remaining != 0 || !a.Windows[0].ResetAt.IsZero() || !a.Unavailable {
+		t.Fatalf("rejected limits: %+v", a)
+	}
+}
+
+func TestZeroResetCannotProveCooldownClear(t *testing.T) {
+	s, c := newTestState()
+	h := http.Header{}
+	h.Set("X-Codex-Primary-Window-Minutes", "10080")
+	h.Set("X-Codex-Primary-Reset-At", fmt.Sprint(c.t.Add(time.Hour).Unix()))
+	for _, used := range []string{"25", "101", "0", "0"} {
+		h.Set("X-Codex-Primary-Used-Percent", used)
+		s.Observe(Usage{AuthID: "a", Provider: "codex", ResponseHeader: h})
+		if used == "101" {
+			w := s.Build().Providers["codex"].Credentials[0].Windows[0]
+			if w.Remaining != 0 || !w.ResetAt.IsZero() || w.Stale {
+				t.Fatalf("unknown reset inherited a timestamp: %+v", w)
+			}
+		}
+		h.Set("X-Codex-Primary-Reset-At", "0")
+		h.Set("X-Codex-Primary-Reset-After-Seconds", "0")
+		c.add(time.Minute)
+	}
+	c.add(6 * time.Minute)
+	if got := s.TakeCooldownClears(); len(got) != 0 {
+		t.Fatalf("zero reset cleared: %v", got)
+	}
+}
+
+func TestInvalidQuotaIsNotAnOverage(t *testing.T) {
+	s, c := newTestState()
+	for _, field := range []string{`"used_percent":-1`, `"used_percent":"110"`, `"used_percent":110,"reset_at":"0"`, `"used_percent":110,"reset_after_seconds":-1`} {
+		if s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,`+field+`}}}`), c.t) {
+			t.Fatal("accepted", field)
+		}
+	}
+	if s.ReadUsage("b", "claude", []byte(`{"seven_day":null,"limits":[{"kind":"weekly_scoped","percent":110}]}`), c.t) {
+		t.Fatal("accepted a missing model")
+	}
+	for _, value := range []string{"+Inf", "NaN", "-0.1"} {
+		h := http.Header{}
+		h.Set("X-Codex-Primary-Window-Minutes", "10080")
+		h.Set("X-Codex-Primary-Used-Percent", value)
+		h.Set("Anthropic-Ratelimit-Unified-7d-Utilization", value)
+		for _, provider := range []string{"codex", "claude"} {
+			s.Observe(Usage{AuthID: provider, Provider: provider, ResponseHeader: h})
+			if a := s.Build().Providers[provider].Credentials; slices.ContainsFunc(a, func(v *CredView) bool { return len(v.Windows) > 0 }) {
+				t.Fatal("accepted", provider, value)
+			}
+		}
 	}
 }
 

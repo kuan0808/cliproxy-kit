@@ -351,6 +351,12 @@ cannot replace a newer observation. A missing or null Codex `additional_rate_lim
 nothing about family limits. A list can rule out a family, and a pair of named slots, including
 explicit nulls, can rule out other durations in that scope.
 
+Claude headers report a fraction. Claude usage answers and both Codex sources report a
+percentage. Finite use at or above the limit leaves zero, including on a 429. Negative
+or nonnumeric use is invalid. A zero reset timestamp or countdown gives no reset time.
+Codex uses a positive absolute timestamp first, then a positive countdown if available.
+An exhausted window still counts without a known reset, but cannot prove a reset in place.
+
 Fable's own weekly limit comes two ways, as
 Claude Code reads them: in the headers as the window `7d_oi`, and in the usage endpoint as a
 `weekly_scoped` row of `limits` named by its model. A previously read model window without its own
@@ -361,7 +367,8 @@ claim, even when another credential of the same account says it is absent. A Cla
 is read from its profile (the provider's own name for it, `plan_display_name`, else told from the
 profile's other fields), whether or not its usage read worked, when first seen, every hour, on
 Refresh and after its window started over. Only usage answers update the Codex plan and credits.
-The Ledger displays underscores in Codex plan names as spaces. The last
+The Ledger displays underscores in Codex plan names as spaces. State and plan history
+keep the 0.4.1 spelling with underscores so upgrading does not record a plan change. The last
 readings survive a restart in `state.json`, marked stale as they age.
 
 The management snapshot keeps the actual Codex duration in seconds, the primary or secondary
@@ -392,17 +399,17 @@ The live state and the report follow one set of window rules (`core/window.go`):
 - A fall of more than 5 points waits up to 5 minutes. It is the window starting over in place (a
   plan change, a reset the user asked for; Claude keeps the reset time) when the last reading of the
   window within those 5 minutes is nearer the fall than the highest, or none comes; otherwise it was
-  a late reading. A reading at least a minute after the fall that is nearer the fall than the
-  highest confirms the start-over at once. After a start-over, readings nearer the old highest
-  within 5 minutes are late.
+  a late reading. A reading by the same method at least a minute after the fall that is nearer
+  the fall than the highest confirms the start-over at once. After a start-over, readings
+  nearer the old highest within 5 minutes are late.
 - For an hour after a plan change any fall starts the window over.
 
 While a fall waits, the figure before it stands, and the snapshot says so on its window
 (`confirming`: what the newer reading leaves, and `by`, when the fall counts at the latest); the
-page and the band say when it counts. No read is made to confirm it: a reading a minute or more
-after the fall (the page's Refresh, a request's response headers, or a poll while the proxy sees
-traffic) confirms it at once, and with none it counts after 5 minutes. A fall read at or after the
-window's reset time, naming no reset, is the window ending, and has no `confirming`.
+page and the band say when it counts. No extra read is scheduled. Refresh and background polls
+can confirm each other's readings. Response headers can confirm other response headers.
+A fall read at or after the window's reset time, naming no reset, is the window ending,
+and has no `confirming`.
 
 #### The proxy's cooldown after a reset in place
 
@@ -414,9 +421,10 @@ A fresh reading must show a fall of more than five percentage points from the hi
 usage before the same known reset. A reading too old for ranking can still establish that high
 after an idle spell. An invalidated reading cannot. The readings must match on provider,
 account, scope, family, slot, duration, plan and reading method. Reset times
-may differ by up to two minutes (`WindowJitter`). An agreeing reading at least a minute after
-the fall can confirm it early. Otherwise a qualifying fall settles after the five-minute wait,
-even between the default ten-minute polls. No extra poll is needed. If the drop itself is
+may differ by up to two minutes (`WindowJitter`). Agreement from the other method cannot
+confirm a fall early or cancel a pending or confirmed clear. Without early confirmation
+a qualifying fall settles after the five-minute wait, even between the default ten-minute
+polls. No extra poll is needed. If the drop itself is
 still fresh and quota remains before the scheduled reset, quota-pilot requests one clear
 on the account (`host.routing.reset_cooldown` with its auth index). Missing or contradictory evidence, a credit
 change or elapsed time without a measured fall cannot trigger a clear.

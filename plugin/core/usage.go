@@ -596,11 +596,15 @@ func startsOver(ordered []LogEntry, account string, s Span) (over, stale map[int
 		if w := windowStart(e, s); s.before(w) {
 			stale[i] = true // a reading of a window before the one the span walks
 		} else {
-			k.add(sample{e.T, w, *used}, i)
+			k.add(e.sample(w, *used), i)
 		}
 	}
 	k.settle(s.To)
 	return over, stale
+}
+
+func (e LogEntry) sample(window int64, used float64) sample {
+	return sample{t: e.T, w: window, u: used, poll: e.Poll && e.F == ""}
 }
 
 // before tells whether a window began before the one a single-window span walks.

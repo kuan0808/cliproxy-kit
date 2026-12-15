@@ -356,10 +356,12 @@ filter, the search and the window you look at, and it opens as you left it.
   with when the week and each model's week run out at the last 24 hours' pace; pick that line to
   open the Forecast on it. Codex shows a 30-day limit separately from a week, names extra
   model limits and shows credits left beside the plan. Only usage polls update the Codex plan
-  and credits. A fresh zero on a shared limit rules out that account for switches and fallback
-  offers. New sessions prefer an available account. If every account the proxy offers is used
-  up, quota-pilot still picks the highest-ranked one. Only a real week counts for
-  `quota-pool`'s weekly verdict.
+  and credits. Spaces in place of underscores in plan names are for display only.
+  Usage at or above a limit leaves zero. A zero reset time means the reset is unknown
+  unless Codex also gives a positive time remaining. A fresh zero on a shared limit rules
+  out that account for switches and fallback offers. New sessions prefer an available account.
+  If every account the proxy offers is used up, quota-pilot still picks the highest-ranked
+  one. Only a real week counts for `quota-pool`'s weekly verdict.
   Each meter shows the account or model family, duration, reading status and age.
   An explicit null limit withdraws that limit. An omitted list of model limits leaves them
   to age, as does a network or HTTP error.
@@ -431,11 +433,13 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
   before stays in the 7- and 30-day views.
 - **A reset in place** needs a fresh reading showing usage down more than five percentage
   points before the same scheduled reset. After an idle spell, an older valid reading can
-  still establish the previous high. It stays stale for routing. A matching reading at least
-  a minute after the drop confirms it early. Otherwise it settles after five minutes. The page
-  and band show the wait. With quota left and comparable readings of the same account, limit,
-  plan and method, quota-pilot clears the proxy's cooldown once. Missing or conflicting
-  evidence cannot prove a reset.
+  still establish the previous high. It stays stale for routing. The high and the drop must
+  come from the same method, either usage polls or response headers. A matching reading
+  by that method at least a minute later confirms the drop early. Otherwise it settles
+  after five minutes. Agreement from the other method leaves the decision intact.
+  The page and band show the wait. With quota left on the same account, limit and plan,
+  quota-pilot clears the proxy's cooldown once. Missing or conflicting evidence cannot
+  prove a reset.
 - **The forecast is the pace continued,** not a guess at your week: it spends first the account
   whose week resets soonest, as new sessions do, refills each window at its reset, and counts every
   account as 100% whatever its plan. Fable's week before quota-pilot 0.2.3 recorded it is estimated
@@ -616,7 +620,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | The store install fails | The panel waits 30 seconds for the 2 MB download from GitHub: install by hand (step 1). |
 | The band in the desktop app shows no quota yet | The app's session reports its limits with its first reply. |
 | No quota-pilot page under Plugins | Refresh the panel, and check `plugins.enabled: true`. |
-| After a reset you asked for, the proxy still refuses the account (`All credentials for model … are cooling down`) | After an idle spell, press **Refresh** to read the current quota. If the Ledger shows a pending drop, refresh again after a minute or wait five minutes. Check for a failed read or a changed plan or window. An older valid reading of the same window can still establish the previous high. |
+| After a reset you asked for, the proxy still refuses the account (`All credentials for model … are cooling down`) | After an idle spell, press **Refresh** to read the current quota. Refresh again after a minute to confirm a drop seen by polling, or wait five minutes for a drop seen in response headers. Check for a failed read or a changed plan or window. An older valid reading of the same window can still establish the previous high. |
 | The proxy's log says `plugin schema version 10 is not supported` | CLIProxyAPI 8.0.48 or older does not load this quota-pilot: update CLIProxyAPI to 8.0.66 or newer and restart it. |
 | The band says quota data comes once this key has sent a request | Send one prompt: the proxy has not accepted that key for a request in the last week. |
 | The page or the band is slow while the Mac is busy | Homebrew runs the proxy as a low-priority service. Add `ProcessType` `Interactive` to `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` (`plutil -replace ProcessType -string Interactive <file>`), then load it again with `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` and `launchctl bootstrap gui/$(id -u) <file>`. `brew services restart` writes the file anew. |

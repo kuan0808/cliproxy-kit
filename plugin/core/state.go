@@ -843,7 +843,7 @@ func (s *State) TakeCooldownClears() []CredInfo {
 			c.resetInPlace = nil
 			w := c.Windows[fall.Kind]
 			if !now.Before(w.ObservedAt) && now.Sub(fall.ObservedAt) <= s.cfg.staleAfter() && now.Before(fall.ResetAt) &&
-				now.Before(w.ResetAt) && !w.Stale && w.Remaining > 0 && w.Source == fall.Source &&
+				now.Before(w.ResetAt) && !w.Stale && w.Remaining > 0 &&
 				w.Slot == fall.Slot && w.Family == fall.Family && w.DurationSeconds == fall.DurationSeconds &&
 				w.ResetAt.Sub(fall.ResetAt).Abs() <= WindowJitter*time.Millisecond {
 				out = append(out, CredInfo{ID: c.ID, Provider: c.Provider, Index: c.Index})
@@ -873,7 +873,7 @@ func (s *State) Account(authID string) (AccountInfo, bool) {
 		return AccountInfo{}, false
 	}
 	_, reset, _, _ := s.effective(c, KindWeekly, s.now())
-	return AccountInfo{ID: c.ID, Label: s.labelsLocked()[c.ID], Email: c.Email, Plan: c.Plan, Provider: c.Provider, ResetAt: reset}, true
+	return AccountInfo{ID: c.ID, Label: s.labelsLocked()[c.ID], Email: c.Email, Plan: PlanLabel(c.Provider, c.Plan), Provider: c.Provider, ResetAt: reset}, true
 }
 
 // FiveHour tells when an account's 5-hour window resets, zero when none runs or it is not known;

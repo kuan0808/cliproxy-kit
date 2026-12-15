@@ -49,6 +49,7 @@ const (
 type sample struct {
 	t, w int64
 	u    float64
+	poll bool
 }
 
 // track applies the rules to one window kind of one account, reading by reading, and tells each
@@ -111,7 +112,7 @@ func (k *track[T]) add(s sample, tag T) bool {
 			f.last, f.lastT, f.seen = s.u, s.t, true
 		}
 		f.held = append(f.held, held[T]{s, tag})
-		if f.seen && f.lastT-f.s.t >= confirmAfter && f.last <= (f.peak+f.s.u)/2 {
+		if s.poll == f.s.poll && s.t == f.lastT && s.t-f.s.t >= confirmAfter && s.u <= (f.peak+f.s.u)/2 {
 			k.decide() // a reading a minute on agrees: no late reading trails that far
 		}
 	default:
@@ -227,7 +228,7 @@ func (c *Cred) observe(w Window) bool {
 	if w.ResetAt.IsZero() {
 		key = k.w // a reading that does not say its reset counts in the current window
 	}
-	return k.add(sample{w.ObservedAt.UnixMilli(), key, 1 - w.Remaining}, w)
+	return k.add(sample{t: w.ObservedAt.UnixMilli(), w: key, u: 1 - w.Remaining, poll: w.Source == "poll"}, w)
 }
 
 // trackOf starts the rules for a window kind from the reading in force, kept across a restart.
@@ -255,7 +256,7 @@ func confirmedReset(old Window, f *fall[Window]) *Window {
 	earliest := min(old.ResetAt.UnixMilli(), w.ResetAt.UnixMilli())
 	latest := max(old.ResetAt.UnixMilli(), w.ResetAt.UnixMilli())
 	for _, h := range f.held {
-		if h.tag.Source != old.Source || h.s.u > (f.peak+f.s.u)/2 {
+		if h.s.u > (f.peak+f.s.u)/2 {
 			return nil
 		}
 		reset := h.tag.ResetAt.UnixMilli()
@@ -280,13 +281,13 @@ func (c *Cred) apply(w Window, v verdict) {
 			}
 		}
 	case counts:
-		if old, ok := c.Windows[w.Kind]; ok {
-			w.Remaining = min(w.Remaining, old.Remaining) // the highest use stands
-			if w.ResetAt.IsZero() {
-				w.ResetAt = old.ResetAt
-			}
+		if old, ok := c.Windows[w.Kind]; ok && old.Remaining < w.Remaining {
+			w.Remaining, w.Source = old.Remaining, old.Source
 		}
 	default:
+		if fall := c.resetInPlace; fall != nil && fall.Kind == w.Kind {
+			c.resetInPlace = nil
+		}
 		return
 	}
 	c.Windows[w.Kind] = w
