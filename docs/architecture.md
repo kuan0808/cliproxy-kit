@@ -48,9 +48,9 @@ takes, in order:
    reset comes first, so quota that would expire unused is used first, and a window that names no
    reset comes after every one that does; a model with a weekly window of its own (Fable) goes by
    that window's reset;
-3. accounts whose quota is not known yet, a Claude account's 5-hour window not read yet included.
-   Among them an account whose last reading, however old, shows it used up or low on its 5-hour
-   window before that window's reset comes last: within a window use only grows;
+3. accounts without a weekly ranking, including unknown quota and Codex accounts with only
+   a measured non-weekly limit. Within this tier a last reading showing a spent week or a
+   spent or low 5-hour window still puts the account last until reset, even if stale.
 4. accounts low on their 5-hour window, or used up.
 
 A fresh zero on any shared Codex slot, including a 30-day limit or a second weekly slot, counts
@@ -64,8 +64,8 @@ Within each, an account that can serve the model comes before one that cannot (i
 window used up, as Opus's), and ties break by account id. The threshold is compared after rounding
 to the whole percent the provider reports. A pick that would choose blind reads quota first: when
 the ranking decides it (a new binding, or one idle past its cache that the user did not choose) and
-no account offered is known to be ready while one's quota is unknown, as after a quiet spell in
-which every reading went stale, it reads the accounts not read in the last minute, waiting at most
+the top offer has the reason `quota unknown`, as after a quiet spell in which every reading went
+stale, it reads the accounts not read in the last minute, waiting at most
 2 seconds, at most once a minute. A binding moves only after a success elsewhere: when its
 account stops being offered (removed, used up), not on a failed retry, a side request or a
 subagent; a cooldown the host already took into account when it offered the candidates does not
@@ -333,9 +333,9 @@ Quota comes from the rate-limit headers of every response (Claude's `anthropic-r
 Codex's `x-codex-*`) and, for idle accounts, from each provider's usage endpoint every
 `idle_poll_minutes`, using the account's own token through the host, four accounts at a time.
 Polling pauses after 15 minutes without any request, because a plugin turned off in the config is
-never told, and resumes with the next one; the page's Refresh reads every account at once and says
-which it could not read and why (its login, refused, asked to slow down, another status, the
-network, an unreadable answer, or out of time).
+never told, and resumes with the next one. Refresh skips disabled accounts and those read or
+rate-limited in the last minute. It reports which reads failed and why (login, refused,
+asked to slow down, another status, the network, an unreadable answer, or out of time).
 Only explicit Claude and Codex adapters can request a sign-in for polling. The host echoes the
 requested index, so matching it cannot detect a file replacement. Polling stops if the echo
 differs or if a returned `type` or `provider` disagrees with the adapter. Observing another
@@ -357,16 +357,18 @@ or nonnumeric use is invalid. A zero reset timestamp or countdown gives no reset
 Codex uses a positive absolute timestamp first, then a positive countdown if available.
 An updated count in the same window retains its last known future reset when the reading
 gives none. The snapshot, band, pool, ranking and next poll use that deadline. A first
-reading without a reset leaves it unknown. The log records only reported resets. Saved
-windows mark inherited deadlines so a restart cannot turn one into evidence for a clear.
+reading without a reset leaves it unknown. The snapshot omits unknown `reset_at` and `back_at`
+times. The log records only reported resets. Saved windows mark inherited deadlines so a
+restart cannot turn one into evidence for a clear.
 
 Fable's own weekly limit comes two ways, as
 Claude Code reads them: in the headers as the window `7d_oi`, and in the usage endpoint as a
 `weekly_scoped` row of `limits` named by its model. A previously read model window without its own
 response key, such as Fable's, stays when `limits` is missing; it goes only when a usage reading
-includes a `limits` array and leaves it out. The ledger's no-limit note covers the displayed accounts after search, counting duplicate
-credentials as one account. A window on any displayed credential suppresses that window's no-limit
-claim, even when another credential of the same account says it is absent. A Claude account's plan
+includes a `limits` array and leaves it out. The Ledger's no-limit note covers the displayed
+accounts after search, counting duplicate credentials as one account. A window on any
+displayed credential suppresses that window's no-limit claim, even when another credential
+of the same account says it is absent. A Claude account's plan
 is read from its profile (the provider's own name for it, `plan_display_name`, else told from the
 profile's other fields), whether or not its usage read worked, when first seen, every hour, on
 Refresh and after its window started over. Only usage answers update the Codex plan and credits.
@@ -385,10 +387,13 @@ A `~` marks stale readings and any total that includes one. While a drop awaits 
 its age and stale marker alongside the countdown. Codex credits have a separate state,
 balance left when known, read time and freshness.
 
-The weekly log, band and schema 1 pool keep their existing five-hour and weekly keys. A 30-day
-limit or a separate Codex family never takes the place of the shared week. Without a measured
-week that account cannot satisfy a weekly floor. The version 1 state file keeps extra windows in
-each account's separately versioned `scoped` field, ignored and dropped on rewrite by 0.4.1.
+The log, band and schema 1 pool keep the 0.4.1 window keys for five hours, the shared week
+and Claude model weeks. Usage and Forecast use only those logged windows. A 30-day limit,
+a second slot of the same duration or a separate Codex family never replaces the shared week.
+Without a measured week that account cannot satisfy a weekly floor. After a scheduled reset,
+the original windows show full until read again. Extra windows keep their last figures.
+Both are stale. The version 1 state file keeps extra windows in each account's separately
+versioned `scoped` field, ignored and dropped on rewrite by 0.4.1.
 Credits stay in memory. Run `bash scripts/dev/check-window-compat.sh` with the local 0.4.1 commit
 to exercise the old decoders and rewrite with synthetic readings.
 
@@ -401,18 +406,20 @@ The live state and the report follow one set of window rules (`core/window.go`):
   accepted for that window, including a pending fall, contributes no quota to live state or the
   log. A late request still contributes its tokens. Reports continue to read historical logs
   in timestamp order.
-- A fall of more than 5 points waits up to 5 minutes. It is the window starting over in place (a
-  plan change, a reset the user asked for; Claude keeps the reset time) when the last reading of the
-  window within those 5 minutes is nearer the fall than the highest, or none comes; otherwise it was
-  a late reading. A reading by the same method at least a minute after the fall that is nearer
-  the fall than the highest confirms the start-over at once. After a start-over, readings
-  nearer the old highest within 5 minutes are late.
-- For an hour after a plan change any fall starts the window over.
+- A fall of more than 5 percentage points waits up to 5 minutes. The window starts over if
+  no further reading comes or the last reading is at or below the midpoint between the high
+  and the fall. Otherwise the fall was a late reading. The same method can confirm the fall
+  early with a reading at or below that midpoint at least a minute later. If the fall reported
+  a reset, early confirmation must report one too. After a start-over, readings above the
+  midpoint within 5 minutes are late.
+- For an hour after a plan change, a fall of any size can start the window over once it settles.
+  [Clearing a cooldown](#the-proxys-cooldown-after-a-reset-in-place) requires stronger evidence.
 
 While a fall waits, the figure before it stands, and the snapshot says so on its window
 (`confirming`: what the newer reading leaves, and `by`, when the fall counts at the latest); the
-page and the band say when it counts. No extra read is scheduled. Refresh and background polls
-can confirm each other's readings. Response headers can confirm other response headers.
+Ledger and, for windows it shows, the band say when it counts. No extra read is scheduled.
+Refresh and background polls can confirm each other's readings. Response headers can
+confirm other response headers.
 A fall read at or after the window's reset time, naming no reset, is the window ending,
 and has no `confirming`.
 
@@ -482,7 +489,7 @@ answered `thread_unsupported_request`), `pick-read` (a pick that read the quota 
 `cooldown-clear` (the proxy asked to clear an account's cooldown, and whether it did), `route` and
 `route-end` (who started or ended a route, and why it ended) and `refused` (a band command the
 plugin refused, with the reason). A
-quota reading's line also keeps each model's own weekly window, such as Fable's, as `x` (by kind,
+quota reading's line also keeps Claude model weeks, such as Fable's, as `x` (by kind,
 the used share and the reset in ms: `"x":{"7d_fable":[0.6,1797465600000]}`), which
 [quota left over time](#quota-left-over-time) reads.
 Failure lines with neither tokens nor a reading, and event lines, are left out of every report's
@@ -503,10 +510,10 @@ response within the hang time (see the constants under
 529, any other 5xx, a 429, anything else. A compact request's failure is `request` unless it is a
 sign-in, a 429 or a Cloudflare challenge, as the proxy leaves the account alone after it.
 
-The report runs the window rules above over the logged readings, so it and the live state agree; a
-plan change is logged as a line of its own, after which a request's use is learned anew, and the
-current week counts from where it started over. A fall within 5 minutes of the report's end still
-waits, as it does live. Days are the page's: it sends its time zone, and days, ranges and session
+The report applies the [window rules](#reading-quota) to logged readings. A plan change has
+its own log line, after which a request's use is learned anew and the current week counts from
+where it started over. A fall within 5 minutes of the report's end waits unless confirmed early.
+Days are the page's: it sends its time zone, and days, ranges and session
 timelines follow it. Use read across midnight counts in the total, on no day, and the days it may
 lie on say their figure is a floor, or not known.
 
@@ -657,11 +664,11 @@ first, each part in the order a pick ranks them; `tier`, `blocked`, `resting`, `
 `reason` are that ranking's estimate and enter no verdict.
 
 An account's weekly figure is the least of the all-models week and, on Claude, the model's own
-week when the provider's accounts hold one, as the pick judges it. It is read only when each window
-it takes is fresh: younger than `stale_after_seconds`, with no reset passed. A fresh 0 is read as
-0. An account with only response-header readings is not read, for a model whose own week another
-account holds, until its first full reading. All sign-ins the plugin holds to one provider account
-contribute their held windows to the [window rules](#reading-quota), including disabled sign-ins
+week when the provider's accounts hold one. A fresh zero in either window establishes zero.
+Otherwise each required reading must be valid, no older than `stale_after_seconds` and before
+its reset. If another account holds the model's week, an account with no reading of it needs
+explicit evidence that it lacks that limit. All sign-ins to one provider account contribute
+their held windows to the [window rules](#reading-quota), including disabled sign-ins
 and those not registered for the asked model. Counting and representative selection use only
 enabled sign-ins registered for that model. An ineligible sign-in contributes no absent marks:
 those marks do not expire, while a member's pending fall settles after five minutes even without
@@ -762,8 +769,8 @@ one account has its run-out line in that account's row. The fallback rules close
 
 The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
 (dashed once the proxy no longer holds it) and, with every provider shown, all providers. The
-scope's windows stand as cards, added up as the Ledger adds them; the one picked is the window the
-chart and the table split by project and session, over its current run or the last 7 or 30 days
+scope's [logged windows](#reading-quota) appear as cards, added up as in the Ledger. The chart
+and table split the selected window by project and session over its current run or the last 7 or 30 days
 (the 5-hour window over its current run only). Weekly Fable asks the report for
 `kind=7d_fable` ([where quota went](#where-quota-went)), so each share is of Fable's own week, and
 what it had used by its first reading is one row, never spread over projects. Among all providers
@@ -860,9 +867,10 @@ reads `64% used` where every quota tile has room for it beside its label, else `
 The desktop app's cards share one width per column: all in a row, else rows of three or two, the
 account card tall beside rows of gauges when there is a card too many.
 
-The quota pane lists each account's windows, a row per kind any account of the provider reports
-or says it lacks. Each account's row keeps its meter space and says `no such limit` for a limit
-its plan lacks, or `not reported yet` for a window it has not reported. On a direct login the
+The quota pane lists the [windows in the band snapshot](#reading-quota), one row per kind
+any account of the provider reports or says it lacks. Each row keeps its meter space and
+says `no such limit` for a limit its plan lacks, or `not reported yet` for a window it has
+not reported. On a direct login the
 pane's first line says when the plan has no 5-hour limit.
 
 Everything it shows of accounts comes from `/band`, read every 10 seconds at `ANTHROPIC_BASE_URL`
@@ -897,13 +905,13 @@ the Accounts tile's `next up`. Both show usage for the weekly window that limits
 Before the proxy has seen the session, `next up` is the first ready account by the plain week.
 When no account is ready, an enabled alternative with a known reset still counts down even if
 it is `blocked`.
-A blocked account recovers at the latest of `back_at` and all exhausted windows that apply to the
-session's model: `5h`, `7d`, and its own `7d_opus`, `7d_sonnet` or `7d_fable`. Simultaneous limits
-must all reset; another model's window does not hold it back. An account not blocked keeps its
-`back_at` countdown. If any exhausted applicable window has no valid reset, that account has no
-finite recovery countdown, even when `back_at` or another window has a known reset. The plugin
-writes an unknown reset as Go's zero time (`0001-01-01T00:00:00Z`); the band reads it as no reset
-where the snapshot enters it (`parseSnap`).
+For a blocked account the band counts down to the latest of `back_at` and the resets of spent
+windows in its snapshot that apply to the session's model (`5h`, `7d`, and its own `7d_opus`,
+`7d_sonnet` or `7d_fable`). A shared Codex limit outside that list can affect the countdown
+through `back_at`. An account not blocked keeps its `back_at` countdown. If any applicable
+spent window in the band snapshot has no valid reset, that account has no
+finite recovery countdown, even when `back_at` or another window has a known reset. For older
+plugins, `parseSnap` also accepts Go's zero time (`0001-01-01T00:00:00Z`) as an unknown reset.
 
 After a main reply, the band confirms its route with a fresh `/band` read before recording the
 cache, waiting for it no longer than the read deadline. A failed read, one that gave up, or a

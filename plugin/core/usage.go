@@ -10,9 +10,8 @@ import (
 	"unique"
 )
 
-// The usage log keeps one line per request served through the proxy and one per quota poll, so
-// the panel can show where an account's weekly quota went. It stores ids and counts only, never
-// prompt or answer text.
+// The usage log pairs requests with readings the weekly report can use. It stores ids and
+// counts only, never prompt or answer text.
 
 // LogEntry is one line of the usage log.
 type LogEntry struct {
@@ -36,7 +35,7 @@ type LogEntry struct {
 	TierServed string   `json:"ts,omitempty"`   // the service tier the provider reported serving it at
 	Remote     bool     `json:"rm,omitempty"`   // it reached the proxy from another device
 	Plan       string   `json:"pl,omitempty"`   // a line of its own: the account's plan changed to this
-	// X is each model's own weekly window the reading names.
+	// X holds Claude model weeks. Codex family limits have no 0.4.1 log representation.
 	X ModelWeeks `json:"x,omitempty"`
 	// A failed attempt: its kind (core.Fail*), status, how long it waited in ms, and its time to
 	// the first response in ms as the proxy gave it (for Codex the first packet when no token came).
@@ -123,8 +122,8 @@ func (e LogEntry) Counter() bool { return e.Ev != "" && e.Ev != EventMove && e.E
 // DayOf names the calendar day, in loc, of a unix-millisecond time.
 var DayOf = func(ms int64, loc *time.Location) string { return time.UnixMilli(ms).In(loc).Format("2006-01-02") }
 
-// readingOf is a log line holding what observed windows read: the used part of the 5-hour, weekly
-// and each model's own weekly window, and when each resets.
+// readingOf keeps only windows the original log can represent. An inherited deadline would
+// look like a reported reset when the report replays the log.
 func readingOf(windows []Window) (LogEntry, bool) {
 	var e LogEntry
 	for _, w := range windows {

@@ -33,9 +33,9 @@ For people who run Claude Code and Codex on several subscription accounts throug
 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI): a proxy plugin (**quota-pilot**) with a
 page in the management panel, and a band in Claude Code (**quota-band**).
 
-- 🧭 **The right account for each session.** A new session gets the account whose weekly quota resets
-  soonest, so quota that would expire unused goes first; then it stays there and keeps its prompt
-  cache. Codex sessions and reviews too.
+- 🧭 **The right account for each session.** New sessions prefer the ready account whose weekly
+  quota resets soonest. Staying on that account keeps the prompt cache. This also applies to
+  Codex sessions and reviews.
 - 📊 **Where the quota went.** A page in the management panel splits a window by project and
   session: the 5-hour window, the week, or a model's own week such as Fable's, over its current run
   or the last 7 or 30 days.
@@ -54,7 +54,7 @@ page in the management panel, and a band in Claude Code (**quota-band**).
 
 <table>
   <tr>
-    <td width="50%"><b>Usage</b>: each window, by project, session and day</td>
+    <td width="50%"><b>Usage</b>: 5-hour and weekly use by project, session and day</td>
     <td width="50%"><b>Ledger</b>: every account, and when the week runs out</td>
   </tr>
   <tr>
@@ -285,7 +285,7 @@ Cards while Claude waits, one line while it works:
 | `use <model>` | Choose the replacement in the alert when the requested model is used up. |
 | `back` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. |
-| `quota` | Every account's windows, including a `no such limit` row for each limit its plan lacks, and the band's settings; `/quota` opens the same. A session signed in to Claude directly has `settings` in its place. |
+| `quota` | Each account's 5-hour and weekly windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
 
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
@@ -353,24 +353,22 @@ filter, the search and the window you look at, and it opens as you left it.
 
 - **Ledger:** every account in the order new sessions get them, each window, what limits it, and
   why its last quota read failed. Above them, each provider's accounts added up for each window,
-  with when the week and each model's week run out at the last 24 hours' pace; pick that line to
-  open the Forecast on it. Codex shows a 30-day limit separately from a week, names extra
-  model limits and shows credits left beside the plan. Only usage polls update the Codex plan
-  and credits. Spaces in place of underscores in plan names are for display only.
-  Usage at or above a limit leaves zero. A missing or zero reset time gives no new deadline.
-  Codex can also report seconds remaining. If neither gives a deadline, the Ledger keeps
-  the same window's previously reported reset until it passes. A fresh zero on a shared limit rules
-  out that account for switches and fallback offers. New sessions prefer an available account.
-  If every account the proxy offers is used up, quota-pilot still picks the highest-ranked
-  one. Only a real week counts for `quota-pool`'s weekly verdict.
-  Each meter shows the account or model family, duration, reading status and age.
-  An explicit null limit withdraws that limit. An omitted list of model limits leaves them
-  to age, as does a network or HTTP error.
-  An invalid or incomplete answer marks it stale. A `~` marks stale figures and totals that
-  include them. After an idle period, **Confirming** can appear beside a `~`. The countdown
-  shows how long the Ledger may keep the old figure while it checks a drop in usage.
-- **Usage:** the 5-hour window, the week and each model's own week as cards, added up as the Ledger
-  does. Pick one to split it by project and session, over its current run or the last 7 or 30
+  with a run-out time for each week the Forecast tracks at the last 24 hours' pace.
+  Pick that time to open the Forecast.
+  The Ledger separates Codex's 30-day and model limits from the shared week.
+  Usage and Forecast exclude those extra limits. A fresh zero on a shared limit rules
+  that account out for switches and fallback offers. If every account
+  the proxy offers is used up, a new session still gets the highest-ranked one.
+  Only a real week counts for `quota-pool`'s weekly verdict.
+  Each meter shows the account or model family, duration, reading status and age. A `~` marks
+  stale figures and totals that include them. After an idle spell, **Confirming** can appear
+  beside a `~` while the Ledger checks a drop in usage. The countdown shows the longest
+  the old figure can stay in force. An invalid or incomplete usage answer marks prior readings
+  stale immediately. A network or HTTP error leaves them to age.
+  Codex credits appear beside the plan with their own update time. See
+  [quota readings](docs/architecture.md#reading-quota) for missing limits and reset times.
+- **Usage:** cards for the 5-hour window, the week and Claude models' own weeks, added up as
+  in the Ledger. Pick one to split it by project and session, over its current run or the last 7 or 30
   days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.
   Point at a bar, or pick it, for its figures. Days follow your time zone.
 - **Forecast:** each provider's weekly quota left over the last 7, 14 or 38 days as one pooled line,
@@ -380,9 +378,9 @@ filter, the search and the window you look at, and it opens as you left it.
   runs out; pick it to see when one can again. Pick any point, or step with the arrow keys, to see
   the accounts, resets and source behind it. **Details** on a card adds each account's line, every
   account full, resets in place, limit changes and the accounts' list, and fades the line where no
-  reading came; the page remembers it. Each card switches between the week and each model's own
-  week, such as Fable's.
-- **Refresh:** reads every account's quota now, and names any it could not read and why.
+  reading came; the page remembers it. On Claude's card, switch between the shared week
+  and individual model weeks, such as Fable's.
+- **Refresh:** checks enabled Claude and Codex accounts due for a quota read and reports failures.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
   each with its time and model; a session whose every request failed still gets a row, `no
   successful request`.
@@ -433,19 +431,15 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
 
 - **A window that starts over** before its reset, as after a plan change, counts from then; the use
   before stays in the 7- and 30-day views.
-- **A reset in place** needs a fresh reading showing usage down more than five percentage
-  points before the same scheduled reset. After an idle spell, an older valid reading can
-  still establish the previous high. It stays stale for routing. The high and the drop must
-  come from the same method, either usage polls or response headers. If both report
-  the same high, each can use its own reading to establish a drop. A matching reading
-  by that method at least a minute later confirms the drop early. The high, drop and early
-  confirmation must each report the reset time. Otherwise a proven drop settles
-  after five minutes. Agreement from the other method leaves the decision intact.
-  The page and band show the wait. With quota left on the same account, limit and plan,
-  quota-pilot clears the proxy's cooldown once. Missing or conflicting evidence cannot
-  prove a reset.
+- **A reset in place** can clear the proxy's cooldown once if quota remains before the scheduled
+  reset. Usage polls or response headers must show both the high and a drop of more than
+  five percentage points for the same account, limit and plan. The Ledger shows the wait.
+  A matching reading by that method after a minute can confirm the drop early. Otherwise
+  a qualifying drop settles after five minutes.
+  [Cooldown rules](docs/architecture.md#the-proxys-cooldown-after-a-reset-in-place)
+  explain which reset times and readings count.
 - **The forecast is the pace continued,** not a guess at your week: it spends first the account
-  whose week resets soonest, as new sessions do, refills each window at its reset, and counts every
+  whose week resets soonest, refills only the 5-hour and weekly windows, and counts each
   account as 100% whatever its plan. Fable's week before quota-pilot 0.2.3 recorded it is estimated
   from Fable requests and drawn dotted with **Details** on. See
   [quota left over time](docs/architecture.md#quota-left-over-time).
@@ -461,7 +455,7 @@ On the panel's **Plugins** page, or under `plugins.configs.quota-pilot` in `conf
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `min_five_hour_left_percent` | `25` | A new session is not given an account with less of its 5-hour window left, unless that window resets within 30 minutes. An account whose plan has no 5-hour window is ranked by its week alone. |
+| `min_five_hour_left_percent` | `25` | New sessions prefer accounts with at least this percentage of the 5-hour quota left, unless it resets within 30 minutes. The threshold does not apply to plans without a 5-hour limit. |
 | `fallback_map` | none | What runs when a model is used up on every account, as `key: target`. The key is a provider or the start of a model id (the longest match wins). The target is a model id whose provider can be inferred, or `provider:model`; names that do not identify their provider need the latter, such as `claude:team-opus`. Examples: `claude-fable: claude-opus-5-5`, `claude: codex:gpt-6.1-sol`. A target on the same provider runs automatically. The session returns to the original model once it can serve again and the session has rested for an hour. Use `back` to end the current route early. The band can offer a target on another provider for you to choose. A target no account serves is not run, and the band and the page say so. |
 | `idle_poll_minutes` | `10` | How often idle accounts' quota is read. |
 | `context_lengths` | built in | Context window per model, to tell whether a conversation fits another model. |
@@ -631,7 +625,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | Codex sessions are missing from the page | Codex does not use the proxy yet (step 4). |
 | With **Details** on, the Forecast line is faded and dashed overnight | No reading came: polling pauses after 15 minutes without requests, and the line keeps each account's last reading until the next one. Nothing to do. |
 | Codex says a hook exited with code 7 or 22 | quota-pilot 0.3.0 has no Codex hooks: remove the two from `~/.codex/config.toml`. |
-| An account has no 5-hour window | Its plan has none (a Codex plan, a Claude plan without the 5-hour limit), and the account is ranked by its week alone. See [band quota tiles](#in-claude-code) for the band's display and [quota readings](docs/architecture.md#reading-quota) for the page's no-limit notes. |
+| An account has no 5-hour window | Press **Refresh** and check for a failed read. A no-limit note means the plan has no such limit. Without that note, the window may still be unread. See [band quota tiles](#in-claude-code) and [quota readings](docs/architecture.md#reading-quota). |
 | The band has no `Weekly Fable` tile | From 0.1.19 a proxied Claude account with no 5-hour limit shows Fable in the freed place for every model, regardless of which limit has less left. Plans with a 5-hour limit keep the existing two tiles and show the model's weekly limit only when tighter. Codex accounts and direct logins have no separate Fable tile; Claude Code reports no Fable limit for direct logins. |
 | A session on Fable stops when Fable's weekly limit runs out | Add `claude-fable: claude-opus-5-5` to `fallback_map`, and set `upstream.claude.model-level-cooling: true` in the proxy's config: without it CLIProxyAPI holds the whole account back, for every model, until the limit resets. |
 | Usage's `Weekly Fable` is mostly `Used before the first reading` | quota-pilot logs Fable's readings from 0.2.3 on. What Fable had used by an account's first reading cannot be split by project or session; it stays one row, and its days hatched, until that account's Fable week resets. Nothing to do. |

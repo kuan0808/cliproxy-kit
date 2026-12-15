@@ -158,9 +158,9 @@ read.
 _Avoid_: poll, sample, estimate
 
 **Reset in place**:
-A window that starts over before its reset time, its reset time unchanged (a reset the user asked
-for, a plan change). It counts once a second reading confirms it, or after 5 minutes; until then it
-is being confirmed. [Reading quota](docs/architecture.md#reading-quota) has the rule.
+A window that starts over before its scheduled reset without moving that reset.
+[Reading quota](docs/architecture.md#reading-quota) defines confirmation and when the proxy's
+cooldown can be cleared.
 _Avoid_: early reset, manual reset (in prose)
 
 **Limit change**:

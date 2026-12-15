@@ -1006,9 +1006,8 @@ type pollOutcome struct {
 	Status  int    `json:"status,omitempty"`
 }
 
-// refreshResponse reads every account's quota now and writes what it read to the log before it
-// answers, so the report asked for next has it. It says how many were read, and which could not be,
-// and why.
+// refreshResponse flushes the readings from pollOnce before answering so the next report
+// includes them.
 func refreshResponse() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -1163,10 +1162,9 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (complete bo
 	return true, outcomes
 }
 
-// clearCooldowns asks the proxy to clear its own cooldown on each account whose window reset in
-// place (core.State.TakeCooldownClears): the one change quota-pilot makes to the proxy's state.
-// The refusals before the reset set it, and the proxy does not see the reset, so it would go on
-// refusing the account for every model until the cooldown ran out. A failed clear is the plugin's
+// clearCooldowns makes the only change to proxy state, for resets approved by
+// core.State.TakeCooldownClears. The proxy cannot see a reset in place and would keep
+// refusing the account until the cooldown ended. A failed clear remains the plugin's
 // error until a clear of that account works.
 func clearCooldowns() {
 	for _, c := range state.TakeCooldownClears() {

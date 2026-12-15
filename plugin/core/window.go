@@ -11,17 +11,13 @@ import "time"
 //     a reading older than one already taken says nothing newer (a long request's headers, timed
 //     when it was sent, can arrive after a poll);
 //   - a later reset begins the next window;
-//   - a fall of more than resetDrop below the window's highest starts it over in place (a plan
-//     change, a reset the user asked for) when it settles: a reading at least confirmAfter after
-//     it is nearer the fall than the highest, or else the last of the window's readings within
-//     lateReading after it is, or none comes. One that settles back up was a late reading (50,
-//     40, 50). The readings in between wait for that decision; after a start-over, those nearer
-//     the old highest are late readings of the window before (26, 0, 26, 0);
-//   - after the plan changes, any fall that settles starts the window over.
+//   - a fall larger than resetDrop can be a reset in place or a late reading (50, 40, 50).
+//     Readings in between wait for that decision. After a start-over, those nearer the old
+//     highest are late readings of the window before (26, 0, 26, 0);
+//   - during planChange, even a smaller fall can start the window over.
 //
-// A fall waits at most lateReading, so the live state takes a start-over that late unless a second
-// reading confirms it, and the report leaves one read within lateReading of its end undecided
-// unless confirmed, as the live state does then.
+// Only the same method can confirm a fall early. If the fall named a reset, the confirmation
+// must also name one. Settling the figure alone does not prove a cooldown clear (confirmedReset).
 
 // lateReading is how far readings trail each other: the usage endpoint and the response headers by
 // seconds, a reading in flight across a reset by a request's length.

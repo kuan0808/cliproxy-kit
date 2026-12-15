@@ -14,7 +14,6 @@ import type {
 } from '@/types';
 import { providerRank, type QuotaTabId } from './constants';
 
-/** The window the pooled sum and the next-reset column are computed from. */
 export const LEDGER_WEEKLY_KIND = '7d';
 
 export interface LedgerWindow {
@@ -120,7 +119,7 @@ const toPercent = (fraction: number) => Math.min(100, Math.max(0, Math.round(fra
 
 const kindRank = (kind: string) => (kind === '5h' ? 0 : kind === LEDGER_WEEKLY_KIND ? 1 : 2);
 
-/** Plugin order: 5-hour, weekly, then model-scoped windows alphabetically. */
+/** Match the snapshot order even when the first account lacks a window. */
 export function compareKinds(a: string, b: string): number {
   return kindRank(a) - kindRank(b) || (a < b ? -1 : a > b ? 1 : 0);
 }

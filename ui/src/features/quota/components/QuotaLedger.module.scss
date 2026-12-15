@@ -1,9 +1,8 @@
 /* ============================================================
  * Quota Ledger: one card per provider. The windows are columns
- * named once in a head row; the pool row and every account row
- * share one column template, so each window lines up, across
- * cards too. Narrow containers fold a row into lines, each
- * window then carrying its own name.
+ * named once in a head row. Each card shares its own column
+ * template across the pool and account rows. Narrow cards and
+ * cards with more than six windows give each window a labelled line.
  * ============================================================ */
 
 $gutter: 24px;

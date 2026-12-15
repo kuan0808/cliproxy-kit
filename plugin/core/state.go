@@ -105,8 +105,7 @@ type Cred struct {
 	pollAt       time.Time // request time of the most recent complete poll
 	readFailure  string
 	readStatus   int // the HTTP status of that failure, 0 for none
-	// resetInPlace is set when a window started over in place before its reset, leaving quota, until
-	// the proxy is asked to clear its own cooldown on the account (TakeCooldownClears).
+	// Keep the qualifying fall so TakeCooldownClears can recheck its age and window at dispatch.
 	resetInPlace *Window
 }
 
@@ -828,8 +827,7 @@ func (s *State) NoteReadAt(authID, failure string, status int, at time.Time) {
 	}
 }
 
-// TakeCooldownClears returns, once each, the accounts whose window reset in place since the last
-// call, by auth index.
+// TakeCooldownClears consumes each pending clear once, even if the evidence has since expired.
 func (s *State) TakeCooldownClears() []CredInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1583,8 +1581,7 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 
 // NeedsQuotaRead tells whether a pick would choose blind, so the quota is worth reading first: the
 // ranking decides it (the thread is unbound, or idle past its cache and not where the user put it),
-// and no account offered is known to be ready while one's quota is unknown, as after a quiet spell
-// in which every reading went stale.
+// and the top offer's quota is unknown. A measured non-weekly limit can share that tier.
 func (s *State) NeedsQuotaRead(in PickInput) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1738,8 +1735,8 @@ func (s *State) rankLocked(cands []Candidate, model string, now time.Time, offer
 }
 
 // effective returns a window's remaining fraction and next reset as of now, and whether it is
-// fresh enough to rank on. A window whose reset passed is shown as full but is not fresh: only
-// a new observation says what the account has now.
+// fresh enough to rank on. Only the original windows have refill rules. Other durations and
+// scopes need a new reading before we can show a refill.
 func (s *State) effective(c *Cred, kind string, now time.Time) (rem float64, reset time.Time, present, fresh bool) {
 	c.settle(kind, now)
 	w, ok := c.Windows[kind]

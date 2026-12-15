@@ -456,7 +456,7 @@ export function parseSnap(text: string): Snap | null {
     const providersOk = Object.values(s.providers).every(p => isObject(p) && Array.isArray(p.credentials) &&
       p.credentials.every(c => isObject(c) && typeof c.id === 'string' && Array.isArray(c.windows)))
     if (!providersOk) return null
-    // The plugin writes an unknown reset as Go's zero time (0001-01-01T00:00:00Z): it is not a time.
+    // Older plugins sent Go's zero time for an unknown reset. Treat it like an omitted field.
     for (const p of Object.values(s.providers) as { credentials: { windows: { reset_at?: unknown }[] }[] }[]) {
       for (const c of p.credentials) {
         for (const w of c.windows) if (isObject(w) && !(Date.parse(String(w.reset_at)) > 0)) delete w.reset_at

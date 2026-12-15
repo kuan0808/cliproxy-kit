@@ -13,7 +13,7 @@ import (
 	"unicode"
 )
 
-// Window kinds shared by every provider. Model-scoped weekly buckets use "7d_<family>".
+// Shared window keys understood by weekly clients. Only Claude uses "7d_<family>".
 const (
 	KindFiveHour = "5h"
 	KindWeekly   = "7d"
