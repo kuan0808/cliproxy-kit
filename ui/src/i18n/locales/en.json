@@ -13,7 +13,7 @@
     "meta_resting_one": "{{count}} resting",
     "meta_resting_other": "{{count}} resting",
     "refresh": "Refresh",
-    "refresh_title": "Read every account's quota now, then read this page again",
+    "refresh_title": "Check quota for enabled Claude and Codex accounts due for an update, then reload page data",
     "refresh_failed": "Refresh failed",
     "key_title": "Management key needed",
     "key_desc": "Tick \"Remember password\" when you log in to the panel and this page uses that login. You can also enter the key here; it lasts for this browser tab.",

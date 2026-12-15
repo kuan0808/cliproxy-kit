@@ -10,7 +10,7 @@
     "meta_attention": "{{count}} 个不可用",
     "meta_resting": "{{count}} 个暂停使用",
     "refresh": "刷新",
-    "refresh_title": "立即读取每个账号的配额，再重新读取本页数据",
+    "refresh_title": "只查询已启用且已到更新时间的 Claude 和 Codex 账号的配额，再重新加载本页数据",
     "refresh_failed": "刷新失败",
     "key_title": "需要管理密钥",
     "key_desc": "在面板登录时勾选「记住密码」，本页就会直接沿用面板的登录。也可以在这里输入，只在当前浏览器标签页有效。",

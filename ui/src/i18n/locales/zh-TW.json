@@ -10,7 +10,7 @@
     "meta_attention": "{{count}} 個無法使用",
     "meta_resting": "{{count}} 個暫停使用",
     "refresh": "重新整理",
-    "refresh_title": "立刻讀取每個帳號的額度，再重新讀取這個頁面的資料",
+    "refresh_title": "只查詢已啟用且已到更新時間的 Claude 和 Codex 帳號額度，再重新載入本頁資料",
     "refresh_failed": "重新整理失敗",
     "key_title": "需要管理金鑰",
     "key_desc": "在面板登入時勾選「記住密碼」，這個頁面就會直接沿用面板的登入。也可以在這裡輸入，只在這個瀏覽器分頁有效。",

@@ -681,7 +681,7 @@ export const register: Register = (on, options) => {
       redrawAt($, before.noticeLife.until)
     }
     if (before.busy && before.held) await giveBack($, before.held)
-    await $.command.register({ name: 'quota', description: 'Show every account, quota window and route of the proxy' })
+    await $.command.register({ name: 'quota', description: 'Show proxy accounts, 5-hour and weekly quota windows, and fallback routes' })
     await $.command.register({ name: 'handoff', description: 'Hand off to a new session: a note on this one is saved, it clears, and the new one starts from the note' })
     await refresh($, true)
     $.clock.every(10_000, () => {
