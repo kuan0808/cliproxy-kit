@@ -451,8 +451,8 @@ type Outage struct {
 }
 
 // Forecast continues a pace from now until: the accounts are used, at rate (by window kind, the
-// part of one account's window per millisecond), in the order a pick takes them, the soonest reset
-// of rankKind first among those that can serve (every window with something left); a window
+// part of one account's window per millisecond), soonest rankKind reset first among accounts
+// with quota in every tracked window. Live picks can see limits outside the log. A window
 // refills at its reset, a week a period later each time, a 5-hour window at the first use after
 // it ended. It returns the pooled figure over show (each account's least of those kinds), and when
 // the pool stops serving and serves again.

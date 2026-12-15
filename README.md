@@ -356,7 +356,8 @@ filter, the search and the window you look at, and it opens as you left it.
   with a run-out time for each week the Forecast tracks at the last 24 hours' pace.
   Pick that time to open the Forecast.
   The Ledger separates Codex's 30-day and model limits from the shared week.
-  Usage and Forecast exclude those extra limits. A fresh zero on a shared limit rules
+  Usage and Forecast exclude those extra limits, so Forecast can show quota left after
+  the 30-day limit runs out. A fresh zero on a shared limit rules
   that account out for switches and fallback offers. If every account
   the proxy offers is used up, a new session still gets the highest-ranked one.
   Only a real week counts for `quota-pool`'s weekly verdict.
@@ -457,7 +458,7 @@ On the panel's **Plugins** page, or under `plugins.configs.quota-pilot` in `conf
 | --- | --- | --- |
 | `min_five_hour_left_percent` | `25` | New sessions prefer accounts with at least this percentage of the 5-hour quota left, unless it resets within 30 minutes. The threshold does not apply to plans without a 5-hour limit. |
 | `fallback_map` | none | What runs when a model is used up on every account, as `key: target`. The key is a provider or the start of a model id (the longest match wins). The target is a model id whose provider can be inferred, or `provider:model`; names that do not identify their provider need the latter, such as `claude:team-opus`. Examples: `claude-fable: claude-opus-5-5`, `claude: codex:gpt-6.1-sol`. A target on the same provider runs automatically. The session returns to the original model once it can serve again and the session has rested for an hour. Use `back` to end the current route early. The band can offer a target on another provider for you to choose. A target no account serves is not run, and the band and the page say so. |
-| `idle_poll_minutes` | `10` | How often idle accounts' quota is read. |
+| `idle_poll_minutes` | `10` | Minutes between [background quota checks](docs/architecture.md#reading-quota) while the proxy sees traffic. |
 | `context_lengths` | built in | Context window per model, to tell whether a conversation fits another model. |
 
 For a custom target whose context size is unknown, set `context_lengths` too. Fallback selection,
@@ -583,10 +584,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   weekly quota left over time, how fast it goes and when it runs out, and the Ledger says when under
   each provider. Update quota-pilot from the Plugin Store; nothing changes for the band.
 - **From 0.2.3:** update quota-pilot from the Plugin Store and the band with `claude plugin update
-  quota-band@cliproxy-kit`. A reset before its time counts once a reading a minute later agrees
-  (**Refresh** on the page reads one), and at most five minutes after it shows, and the proxy no
-  longer refuses that account until its old cooldown ends. A new session after a quiet spell no
-  longer lands on an account last read as used up. A switch pressed on the band while a read of the
+  quota-band@cliproxy-kit`. This version introduced [cooldown clearing after a reset in
+  place](docs/architecture.md#the-proxys-cooldown-after-a-reset-in-place). After a quiet spell,
+  new sessions prefer accounts with quota left. A switch pressed on the band while a read of the
   proxy fails goes with the next read, not lost. The page's plugin error shows when it happened and
   clears once what failed works again. `scripts/install-plugin.sh` now asks before it restarts the
   proxy (`--yes` does not ask), and the scripts never send a key through `http_proxy` to a local

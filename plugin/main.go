@@ -931,9 +931,8 @@ func stopLoops() {
 	saveNamed()
 }
 
-// pollLoop polls every account once at start, then every idle_poll_minutes while the proxy
-// sees traffic. It pauses when idle because a disabled plugin is never told so, and goes on at the
-// first pick after. An account read in the last minute, by a refresh or a pick, is not read again.
+// The host never tells a plugin when it is disabled, so pollLoop pauses usage polls
+// when idle. Keep checking for settled falls between polls even without traffic.
 func pollLoop(ctx context.Context) {
 	var last time.Time
 	tick := time.NewTicker(30 * time.Second)

@@ -3,8 +3,7 @@ import { quotaPilotApi } from '@/services/api';
 import type { QuotaPilotRefreshResult } from '@/types';
 
 /**
- * The page's polls follow one version: a refresh asks the plugin to read every account's quota
- * now, then bumps it, and the snapshot, every report and session detail on screen ask again.
+ * One version keeps the snapshot, reports and open session details on the same refresh cycle.
  */
 let version = 0;
 const listeners = new Set<() => void>();
@@ -27,8 +26,7 @@ export function bumpUsageVersion() {
 }
 
 /**
- * Reads every account's quota now, then has the view ask again; a failed read still re-asks. Says
- * which accounts could not be read.
+ * Reload the views even after a failed refresh so they can show retained readings and errors.
  */
 export async function refreshUsage(): Promise<QuotaPilotRefreshResult> {
   try {

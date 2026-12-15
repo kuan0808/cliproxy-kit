@@ -43,8 +43,9 @@ takes, in order:
 
 1. the account the user switched the session to, when it is offered;
 2. accounts with weekly quota left for the model and enough of their 5-hour window: at least
-   `min_five_hour_left_percent` (25 by default) left, or a reset within 30 minutes. An account whose
-   plan has no 5-hour window, as its usage reading says, needs none. Among these the soonest weekly
+   `min_five_hour_left_percent` (25 by default) left, or a reset within 30 minutes. Claude needs
+   a fresh 5-hour reading or confirmation that the plan has no such limit. For Codex the check
+   applies only when a 5-hour window is present. The soonest weekly
    reset comes first, so quota that would expire unused is used first, and a window that names no
    reset comes after every one that does; a model with a weekly window of its own (Fable) goes by
    that window's reset;
@@ -61,12 +62,12 @@ week stays outside the weekly ordering and needs no extra read before a pick. Na
 family limits do not affect picks.
 
 Within each, an account that can serve the model comes before one that cannot (its own weekly
-window used up, as Opus's), and ties break by account id. The threshold is compared after rounding
-to the whole percent the provider reports. A pick that would choose blind reads quota first: when
+window used up, as Opus's), and ties break by account id. The 5-hour threshold uses the percent
+left rounded to two decimal places. A pick that would choose blind reads quota first: when
 the ranking decides it (a new binding, or one idle past its cache that the user did not choose) and
 the top offer has the reason `quota unknown`, as after a quiet spell in which every reading went
-stale, it reads the accounts not read in the last minute, waiting at most
-2 seconds, at most once a minute. A binding moves only after a success elsewhere: when its
+stale, it [polls eligible accounts](#reading-quota) at most once a minute and waits up to
+2 seconds. A binding moves only after a success elsewhere: when its
 account stops being offered (removed, used up), not on a failed retry, a side request or a
 subagent; a cooldown the host already took into account when it offered the candidates does not
 count again. Only a 429 is a quota refusal. A failure marks only its model, but the success
@@ -105,9 +106,8 @@ refusal holds the whole account back and the fallback has no account to run on.
 
 ### When an account fails
 
-Once a comparable reset in place settles or is confirmed early, quota-pilot
-clears the proxy's cooldown on that account ([The proxy's cooldown after a reset in
-place](#the-proxys-cooldown-after-a-reset-in-place)). Otherwise the proxy's cooldown decides which
+Quota Pilot can ask the proxy to [clear a cooldown after a reset in
+place](#the-proxys-cooldown-after-a-reset-in-place). Otherwise the proxy's cooldown decides which
 accounts are offered, and quota-pilot chooses among them. What it adds:
 
 1. **Classify.** Each failed attempt gets a kind from its status, error body, time to first
@@ -329,12 +329,13 @@ only. It adds no runtime membership check or permission for a [new crossing](adr
 
 ### Reading quota
 
-Quota comes from the rate-limit headers of every response (Claude's `anthropic-ratelimit-unified-*`,
-Codex's `x-codex-*`) and, for idle accounts, from each provider's usage endpoint every
-`idle_poll_minutes`, using the account's own token through the host, four accounts at a time.
+Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Codex's `x-codex-*`)
+and usage polls. The plugin polls enabled Claude and Codex accounts at startup and every
+`idle_poll_minutes`, using each account's token through the host, four accounts at a time.
 Polling pauses after 15 minutes without any request, because a plugin turned off in the config is
-never told, and resumes with the next one. Refresh skips disabled accounts and those read or
-rate-limited in the last minute. It reports which reads failed and why (login, refused,
+never told, and resumes with the next one. Scheduled polls, picks and Refresh skip usage requests
+for a minute after a successful or rate-limited poll. Response headers do not start that wait.
+Refresh reports which reads failed and why (login, refused,
 asked to slow down, another status, the network, an unreadable answer, or out of time).
 Only explicit Claude and Codex adapters can request a sign-in for polling. The host echoes the
 requested index, so matching it cannot detect a file replacement. Polling stops if the echo
@@ -345,7 +346,8 @@ A complete usage answer can withdraw a limit with an explicit null, a replacemen
 slot or a scoped list that no longer includes it. Claude may name all its windows as null.
 A null Codex `rate_limit` or two explicitly null slots rule out windows in that scope alone,
 whether shared or named. A missing header proves no absence. An empty,
-malformed or incomplete answer keeps the last readings and marks them stale. Transport errors
+malformed or incomplete usage answer keeps the last readings and marks them stale, including
+Codex credits. Invalid quota headers also mark prior windows stale. Transport errors
 and HTTP failures leave those readings to age from their original timestamps. A late response
 cannot replace a newer observation. A missing or null Codex `additional_rate_limits` list says
 nothing about family limits. A list can rule out a family, and a pair of named slots, including
@@ -356,8 +358,9 @@ percentage. Finite use at or above the limit leaves zero, including on a 429. Ne
 or nonnumeric use is invalid. A zero reset timestamp or countdown gives no reset time.
 Codex uses a positive absolute timestamp first, then a positive countdown if available.
 An updated count in the same window retains its last known future reset when the reading
-gives none. The snapshot, band, pool, ranking and next poll use that deadline. A first
-reading without a reset leaves it unknown. The snapshot omits unknown `reset_at` and `back_at`
+gives none. For a shared week that deadline still drives ranking and the next reset check
+and appears in the snapshot, band and pool. A first reading without a reset leaves it
+unknown. The snapshot omits unknown `reset_at` and `back_at`
 times. The log records only reported resets. Saved windows mark inherited deadlines so a
 restart cannot turn one into evidence for a clear.
 
@@ -382,7 +385,8 @@ scope, a share of the limit left, its source and observation time, and a reset w
 The provider groups the accounts. A window's `coverage` is `measured`, `stale` or `confirming`.
 A missing window is unknown unless `absent` names it. Each Ledger meter shows the account or
 model family, duration, coverage and age. Hover over the scope label for its opaque identifier.
-A `~` marks stale readings and any total that includes one. While a drop awaits confirmation,
+The plugin checks freshness when it builds the snapshot, using the [pool's age limit](#the-pool).
+The Ledger updates elapsed times between snapshots. While a drop awaits confirmation,
 `coverage` is `confirming` and `stale` still describes the figure in force. The Ledger keeps
 its age and stale marker alongside the countdown. Codex credits have a separate state,
 balance left when known, read time and freshness.
@@ -399,9 +403,10 @@ to exercise the old decoders and rewrite with synthetic readings.
 
 The live state and the report follow one set of window rules (`core/window.go`):
 
-- A change of plan or duration starts a fresh series of readings for the affected limit, even
-  when its new reset is sooner. Within a series an earlier reset belongs to an older window
-  and a later reset begins a new one.
+- A change of plan or duration starts a fresh series of live readings for the affected limit,
+  even when its new reset is sooner. Reset times within two minutes (`WindowJitter`) of the
+  window's original reset belong to that window. Outside that tolerance
+  an earlier reset is late and a later reset starts a new window.
 - Within a window the highest accepted reading stands. A response older than a reading already
   accepted for that window, including a pending fall, contributes no quota to live state or the
   log. A late request still contributes its tokens. Reports continue to read historical logs
@@ -434,9 +439,9 @@ usage before the same known reset. A reading too old for ranking can still estab
 after an idle spell. An invalidated reading cannot. The readings must match on provider,
 account, scope, family, slot, duration, plan and reading method. When a poll and a header
 report the same high, the window retains each method's own reported reset across restarts.
-A higher reading or a new window replaces both methods' evidence. Reset times
-may differ by up to two minutes (`WindowJitter`). Agreement from the other method cannot
-confirm a fall early or cancel a pending or confirmed clear. The high, fall and any early
+A higher reading or a new window replaces both methods' evidence. The earliest and latest
+reported resets in the comparison must fit within `WindowJitter`. Agreement from the other
+method cannot confirm a fall early or cancel a pending or confirmed clear. The high, fall and any early
 confirmation must each supply a reset time. An agreeing count without one leaves the
 decision pending or keeps an existing clear intact. Without early confirmation
 a qualifying fall settles after the five-minute wait, even between the default ten-minute
@@ -597,11 +602,12 @@ asks no provider.
 - **The burn rate** at a pace (the last 1, 3, 6 or 24 hours, or 7 days) is the use within it, each
   rise spread evenly since the reading before, and a window's first reading since the window began
   when the reading names it (a 5-hour window begins at its first use); a fall is not use.
-- **The forecast** continues each pace for a week. Accounts are used in the order a pick takes them,
-  the soonest reset first among those that can serve (something left of every window a request
-  draws on: the week, the 5-hour window and the model's week); a week refills at its reset and each
-  week after, a 5-hour window five hours after its first use. `empty_at` is when no account can
-  serve, and `back_at` when one can again: a 5-hour window refilling while every week is used up
+- **The forecast** continues each pace for a week. It uses the soonest weekly reset first among
+  accounts with quota left in every [logged window](#reading-quota) the view tracks.
+  [Live picks](#choosing-an-account) can also see shared limits outside the log. A week refills
+  at its reset and each week after. A 5-hour window refills five hours after its first use.
+  `empty_at` is when no account can serve, and `back_at` when one can again. A 5-hour
+  window refilling while every week is used up
   does not count. `week_empty_at` is when the week runs out, the pooled figure (for a model's view
   the lesser figure it shows) first reaching nothing, and `week_back_at` when an account can serve
   again after that; a used-up 5-hour window can bring `empty_at` well before it, or without it.
@@ -629,9 +635,10 @@ anything else answers 400. The command is transport only; `quota-pool --help` de
 environment and exit codes. Why a client key, and why a read may poll:
 [ADR-0011](adr/0011-an-agent-reads-the-pool-with-a-client-key.md).
 
-Each call first reads, within 10 seconds, the accounts not read within twice `idle_poll_minutes`
-and those holding a weekly window whose reset has passed, at most once a minute whoever asks; the
-poll loop pauses while the proxy is idle, and a `/pool` call is not activity. Concurrent callers
+Each call first allows 10 seconds to poll [eligible accounts](#reading-quota) without a
+successful or rate-limited poll in the last two polling intervals. A reset that has passed on
+a week in the pool shortens that wait to one minute. The pool requests this check at most
+once a minute across all callers. A `/pool` call does not restart idle polling. Concurrent callers
 wait for that read; the provider-read budget does not bound the whole HTTP response. Then it reads
 the host's account list and `host.auth.models`, the model names the host's registry holds for every
 credential. The list leaves out a credential with no file that is not a runtime credential, such
@@ -757,15 +764,15 @@ is one choice for the whole page, and a run-out line on the Ledger opens the For
 The view, the provider, the window, the Usage period and each Forecast card's Details are kept in
 the browser (`quota-pilot.uiState`), so the page opens as it was left.
 
-The Ledger has a card per provider. Its first row adds the accounts shown up for each window they
-report (including 5-hour, Weekly, a model's week and 30-day): what they used, out of 100% for each account that has the
-window, with a segment per account; an account not read yet is named, not taken as 0%. Under the
-Weekly and each model's week stands when that window runs out at the 24-hour pace (`week_empty_at`
-of [quota left over time](#quota-left-over-time)) or that it lasts the week, which opens the
-Forecast on that window; that line is about every account, so a search that hides some drops it. A
-row per account follows, each reset in one form: how long until it under a day, its date beyond,
-the other form on hover. With fewer than two accounts shown there is no total row; a provider with
-one account has its run-out line in that account's row. The fallback rules close the page.
+The Ledger has a card per provider. Its first row adds up use for each window the displayed
+accounts report, with a segment and 100% capacity per account. The row names unread accounts
+and includes them in capacity unless the provider ruled out that limit. Only weeks with
+a [forecast](#quota-left-over-time) show when they run out at the 24-hour pace (`week_empty_at`)
+or that they last the week. Selecting that line opens the Forecast for the window. A search
+that hides accounts also hides the line. Each account row shows future resets as a countdown
+under a day or a date beyond it, with the other form on hover. With fewer than two accounts
+shown there is no total row. A provider with one account has its run-out line in that
+account's row. The fallback rules close the page.
 
 The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
 (dashed once the proxy no longer holds it) and, with every provider shown, all providers. The
@@ -780,8 +787,8 @@ picked; picking it again, or Escape, lets it go. The cards read the accounts the
 one it no longer holds still counts in the chart and the table, and a note under the chart names
 it. What the tokens were, and how the numbers are made, are folded below.
 
-Its Forecast view draws `timeline` each minute, a card per provider with a switch of its windows
-(Weekly, then each model's week): the pooled line, then the chosen pace's forecast dashed, on an
+Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
+weeks in that timeline. It shows the pooled line, then the chosen pace's forecast dashed, on an
 axis of every account full, half of it and nothing, with a point where no account can serve
 (`empty_at`) and one line of words, called the week running out when `empty_at` is `week_empty_at`.
 The words go to the place nearest the point that crosses neither line nor any point, right of now by
@@ -810,8 +817,11 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
 1. `bun run build` in `ui/`, which writes `plugin/page/index.html`.
 2. `LAB_OUT=$(mktemp -d) go test -run TestStandInLab .` in `plugin/` (skipped without `LAB_OUT`):
    the plugin's own code reads an invented log, every time in it set from now, and writes the
-   snapshot, the timelines and every usage report and session detail the page can ask for. Grep
-   that folder for any identity that is not `@example.com` before going on.
+   snapshot, the timelines and every usage report and session detail the page can ask for.
+   The stand-in supplies only weekly Codex readings. For the Ledger image, generate the
+   Codex entries in `snapshot.json` from [synthetic usage responses](../plugin/readings_test.go)
+   with 30-day and model limits, credits and an unreadable follow-up poll for one account.
+   Grep the folder for any identity outside `@example.com` before going on.
 3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and that data.
 4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with

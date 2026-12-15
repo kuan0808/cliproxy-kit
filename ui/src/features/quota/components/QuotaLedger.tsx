@@ -16,6 +16,7 @@ import { useNow } from '@/hooks/useNow';
 import { openPanelRoute } from '@/host';
 import type { ResolvedTheme } from '@/types';
 import { formatInstantShort, formatRelativeInstant } from '@/utils/time/relativeTime';
+import { SECOND_CLOCK } from '@/utils/time/sharedClock';
 import {
   getAuthFileIcon,
   getThemeSurfaceIconBackground,
@@ -103,10 +104,10 @@ export function QuotaLedgerView({
 }: QuotaLedgerViewProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
-  const tick = useNow(nowProp === undefined);
-  const now = nowProp ?? tick;
-
   const live = snapshot.status === 'live' ? snapshot.snapshot : null;
+  const tick = useNow(nowProp === undefined, SECOND_CLOCK);
+  // A refresh can arrive between ticks. Its readings are already in force.
+  const now = nowProp ?? Math.max(tick, live?.generatedAtMs ?? 0);
   const ledger = useMemo(
     () => (live ? buildLedger(live, tab, search, now) : { kinds: [], groups: [] }),
     [live, tab, search, now]

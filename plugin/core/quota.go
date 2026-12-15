@@ -578,8 +578,8 @@ func ClaudePlan(body []byte) string {
 	return ""
 }
 
-// CodexPlan names the ChatGPT plan in a Codex usage response, with the names the management
-// panel uses; "" when the response does not say.
+// CodexPlan keeps the 0.4.1 spelling for state and log comparisons. Applying PlanLabel
+// before comparing plans would turn a display change into a quota reset on upgrade.
 func CodexPlan(body []byte) string {
 	var doc struct {
 		PlanType string `json:"plan_type"`

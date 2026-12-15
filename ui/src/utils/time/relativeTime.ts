@@ -45,8 +45,7 @@ export function relativeTimeParts(targetMs: number, nowMs: number): RelativeTime
 }
 
 /**
- * Formatters are cached per locale: this runs once per quota row per minute,
- * and constructing an Intl formatter is the expensive part.
+ * Reuse formatters across rows and clock ticks because construction is expensive.
  */
 const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
 

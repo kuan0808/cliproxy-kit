@@ -681,10 +681,7 @@ const timeZone = () => {
 };
 
 export const quotaPilotApi = {
-  /**
-   * Asks the plugin to read every account's quota now (an account read in the last minute is
-   * not read again), and to log what it read before it answers which it could not read.
-   */
+  /** The plugin decides which accounts are due and flushes the log before reports reload. */
   async refresh(): Promise<QuotaPilotRefreshResult> {
     return normalizeQuotaPilotRefresh(await apiClient.post(QUOTA_PILOT_REFRESH_PATH));
   },
