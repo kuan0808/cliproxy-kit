@@ -19,5 +19,5 @@ answered costs nothing more, as its cache is warm.
 
 ## Consequences
 
-The cache is protected before a failover instead, by the retry rule (ADR-0003). The move notice offers
-`switch back`, so going back stays one press away and is the user's choice.
+The retry rule (ADR-0003) protects the cache before a failover. The user decides whether to
+[switch back](../architecture.md#quota-band).

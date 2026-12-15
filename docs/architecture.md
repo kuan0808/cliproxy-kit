@@ -829,11 +829,12 @@ so a retry after a lost reply can apply the command again.
 At most three HTTP calls per URL remain open, including command-bearing calls. When all three are unanswered, refreshes
 report the same deadline error without another fetch; a completed or failed call frees its slot
 for the next refresh. One or two unanswered calls do not hold up a newer read.
-The switch list leaves out accounts that cannot serve the session's model (the snapshot's `blocked`)
-and second credentials of an account; the Accounts tile's `next up` follows the same rule, and
-both give an account's use of the weekly window that limits the session's model. Before the proxy
-has seen the session, `next up` is the first ready account by the plain week. When no account is
-ready, an enabled alternative with a known reset still counts down even if it is `blocked`.
+The switch menu hides duplicate sign-ins and shows why an unavailable account cannot be selected.
+An account listed as `blocked` for the session's model cannot be selected or appear as ready in
+the Accounts tile's `next up`. Both show usage for the weekly window that limits that model.
+Before the proxy has seen the session, `next up` is the first ready account by the plain week.
+When no account is ready, an enabled alternative with a known reset still counts down even if
+it is `blocked`.
 A blocked account recovers at the latest of `back_at` and all exhausted windows that apply to the
 session's model: `5h`, `7d`, and its own `7d_opus`, `7d_sonnet` or `7d_fable`. Simultaneous limits
 must all reset; another model's window does not hold it back. An account not blocked keeps its
