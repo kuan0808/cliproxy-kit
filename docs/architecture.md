@@ -355,7 +355,10 @@ Claude headers report a fraction. Claude usage answers and both Codex sources re
 percentage. Finite use at or above the limit leaves zero, including on a 429. Negative
 or nonnumeric use is invalid. A zero reset timestamp or countdown gives no reset time.
 Codex uses a positive absolute timestamp first, then a positive countdown if available.
-An exhausted window still counts without a known reset, but cannot prove a reset in place.
+An updated count in the same window retains its last known future reset when the reading
+gives none. The snapshot, band, pool, ranking and next poll use that deadline. A first
+reading without a reset leaves it unknown. The log records only reported resets. Saved
+windows mark inherited deadlines so a restart cannot turn one into evidence for a clear.
 
 Fable's own weekly limit comes two ways, as
 Claude Code reads them: in the headers as the window `7d_oi`, and in the usage endpoint as a
@@ -422,7 +425,9 @@ usage before the same known reset. A reading too old for ranking can still estab
 after an idle spell. An invalidated reading cannot. The readings must match on provider,
 account, scope, family, slot, duration, plan and reading method. Reset times
 may differ by up to two minutes (`WindowJitter`). Agreement from the other method cannot
-confirm a fall early or cancel a pending or confirmed clear. Without early confirmation
+confirm a fall early or cancel a pending or confirmed clear. The high, fall and any early
+confirmation must each supply a reset time. An agreeing count without one leaves the
+decision pending or keeps an existing clear intact. Without early confirmation
 a qualifying fall settles after the five-minute wait, even between the default ten-minute
 polls. No extra poll is needed. If the drop itself is
 still fresh and quota remains before the scheduled reset, quota-pilot requests one clear

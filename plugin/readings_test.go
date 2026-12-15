@@ -139,6 +139,32 @@ func TestMonthlyQuotaNeverAnswersAWeeklyFloor(t *testing.T) {
 	})
 }
 
+func TestWeeklyResetRepollsAfterHeaderWithoutDeadline(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		const id = "codex-x.json"
+		h.files = h.files[1:]
+		h.usage[id] = usageResetting("codex", "", 3*time.Minute)
+		pollOnce(t.Context(), 10*time.Minute, false)
+		time.Sleep(time.Minute)
+		header := http.Header{}
+		header.Set("X-Codex-Secondary-Window-Minutes", "10080")
+		header.Set("X-Codex-Secondary-Used-Percent", "100")
+		header.Set("X-Codex-Secondary-Reset-After-Seconds", "0")
+		state.Observe(core.Usage{AuthID: id, Provider: "codex", ResponseHeader: header})
+		pollOnce(t.Context(), 10*time.Minute, false)
+		if h.reads[id] != 1 || !credOf(t, state.Build(), id).Unavailable {
+			t.Fatalf("before reset: reads %v", h.reads)
+		}
+		h.usage[id] = usageOK("codex", "")
+		time.Sleep(2 * time.Minute)
+		pollOnce(t.Context(), 10*time.Minute, false)
+		a := credOf(t, state.Build(), id)
+		if h.reads[id] != 2 || a.Unavailable || a.Windows[1].Stale || a.Windows[1].Remaining != .7 || len(h.cleared) != 0 {
+			t.Fatalf("after reset: reads %v, account %+v, clears %v", h.reads, a, h.cleared)
+		}
+	})
+}
+
 func TestLatePollDoesNotInvalidateANewerHeader(t *testing.T) {
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = h.files[1:]

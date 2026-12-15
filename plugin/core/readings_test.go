@@ -16,7 +16,7 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 		"missing reset", "natural", "slot", "bad poll", "changed while confirming", "late reset",
 		"early reset", "late confirmation", "early confirmation", "method while confirming",
 		"scheduled during confirmation", "too soon", "old prior", "stale fall", "contradiction",
-		"reordered", "absent", "incomplete", "wait", "no prior", "scheduled during wait",
+		"reordered", "absent", "incomplete", "wait", "no prior", "scheduled during wait", "missing confirmation reset",
 	} {
 		t.Run(change, func(t *testing.T) {
 			s, c := newTestState()
@@ -105,6 +105,8 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 				reset = reset.Add(-121 * time.Second)
 			case "method while confirming":
 				header = true
+			case "missing confirmation reset":
+				reset = time.Time{}
 			case "too soon":
 				c.add(-time.Second)
 			case "stale fall":
@@ -142,7 +144,7 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 				c.add(6 * time.Minute)
 			}
 			want = 0
-			if change == "too soon" || change == "wait" || change == "method while confirming" {
+			if change == "too soon" || change == "wait" || change == "method while confirming" || change == "missing confirmation reset" {
 				want = 1
 			}
 			if got := s.TakeCooldownClears(); len(got) != want {
@@ -157,6 +159,7 @@ func TestCooldownAcrossReadingMethods(t *testing.T) {
 		for _, scenario := range []string{
 			"wait", "confirm after", "confirm before", "settle on arrival", "snapshot", "mixed pair",
 			"invalidated", "contradiction", "spent before collection", "expired", "mixed high",
+			"missing while held", "missing after confirmation", "missing after settlement",
 		} {
 			t.Run(first+"/"+scenario, func(t *testing.T) {
 				s, c := newTestState()
@@ -170,7 +173,9 @@ func TestCooldownAcrossReadingMethods(t *testing.T) {
 					if header {
 						h := http.Header{}
 						h.Set("Anthropic-Ratelimit-Unified-7d-Utilization", fmt.Sprint(float64(used)/100))
-						h.Set("Anthropic-Ratelimit-Unified-7d-Reset", fmt.Sprint(reset.Unix()))
+						if !reset.IsZero() {
+							h.Set("Anthropic-Ratelimit-Unified-7d-Reset", fmt.Sprint(reset.Unix()))
+						}
 						s.Observe(Usage{AuthID: "a", Provider: "claude", RequestedAt: c.t, ResponseHeader: h})
 					} else if !s.ReadUsage("a", "claude", claudeUsage(Window{Kind: KindWeekly, Remaining: 1 - float64(used)/100, ResetAt: reset}), c.t) {
 						t.Fatal("weekly poll rejected")
@@ -191,22 +196,31 @@ func TestCooldownAcrossReadingMethods(t *testing.T) {
 				c.add(time.Minute)
 				want := []string{"1"}
 				switch scenario {
-				case "confirm before", "spent before collection":
+				case "confirm before", "spent before collection", "missing after confirmation":
 					read(header, 0)
 					c.add(time.Second)
+					if scenario == "missing after confirmation" {
+						reset = time.Time{}
+					}
 					if scenario == "spent before collection" {
 						read(!header, 100)
 						want = nil
 					} else {
 						read(!header, 1)
 					}
-				case "settle on arrival", "snapshot":
+				case "settle on arrival", "snapshot", "missing after settlement":
 					c.add(4*time.Minute + 30*time.Second)
-					if scenario == "snapshot" {
+					if scenario == "missing after settlement" {
+						reset = time.Time{}
+					}
+					if scenario != "settle on arrival" {
 						s.Build()
 					}
 					read(!header, 1)
 				default:
+					if scenario == "missing while held" {
+						reset = time.Time{}
+					}
 					read(!header, 1)
 					if scenario == "wait" {
 						lines := s.TakeLog()
@@ -499,27 +513,153 @@ func TestRejectedClaudeLimitsWithNoReset(t *testing.T) {
 	}
 }
 
-func TestZeroResetCannotProveCooldownClear(t *testing.T) {
-	s, c := newTestState()
-	h := http.Header{}
-	h.Set("X-Codex-Primary-Window-Minutes", "10080")
-	h.Set("X-Codex-Primary-Reset-At", fmt.Sprint(c.t.Add(time.Hour).Unix()))
-	for _, used := range []string{"25", "101", "0", "0"} {
-		h.Set("X-Codex-Primary-Used-Percent", used)
-		s.Observe(Usage{AuthID: "a", Provider: "codex", ResponseHeader: h})
-		if used == "101" {
-			w := s.Build().Providers["codex"].Credentials[0].Windows[0]
-			if w.Remaining != 0 || !w.ResetAt.IsZero() || w.Stale {
-				t.Fatalf("unknown reset inherited a timestamp: %+v", w)
+func TestWeeklyCountsKeepTheKnownReset(t *testing.T) {
+	for _, field := range []string{"missing", "zero countdown", "zero timestamp", "positive"} {
+		t.Run(field, func(t *testing.T) {
+			s, c := newTestState()
+			reset := c.t.Add(10 * time.Minute)
+			body := fmt.Sprintf(`{"rate_limit":{"primary_window":null,"secondary_window":{"limit_window_seconds":604800,"used_percent":40,"reset_at":%d}}}`, reset.Unix())
+			if !s.ReadUsage("a", "codex", []byte(body), c.t) {
+				t.Fatal("weekly poll rejected")
 			}
-		}
-		h.Set("X-Codex-Primary-Reset-At", "0")
-		h.Set("X-Codex-Primary-Reset-After-Seconds", "0")
-		c.add(time.Minute)
+			c.add(time.Minute)
+			h := http.Header{}
+			h.Set("X-Codex-Secondary-Window-Minutes", "10080")
+			h.Set("X-Codex-Secondary-Used-Percent", "100")
+			switch field {
+			case "zero countdown":
+				h.Set("X-Codex-Secondary-Reset-After-Seconds", "0")
+			case "zero timestamp":
+				h.Set("X-Codex-Secondary-Reset-At", "0")
+			case "positive":
+				reset = reset.Add(-time.Minute)
+				h.Set("X-Codex-Secondary-Reset-At", fmt.Sprint(reset.Unix()))
+			}
+			s.Observe(Usage{AuthID: "a", Provider: "codex", RequestedAt: c.t, ResponseHeader: h})
+			a := s.Build().Providers["codex"].Credentials[0]
+			w := a.Windows[0]
+			if w.Remaining != 0 || w.Stale || !w.ObservedAt.Equal(c.t) || !w.ResetAt.Equal(reset) || !a.Unavailable || !a.BackAt.Equal(reset) {
+				t.Fatalf("spent week due at %v: %+v, back at %v", reset, w, a.BackAt)
+			}
+			info, _ := s.Account("a")
+			pool := s.Pool(PoolInput{}).Accounts[0].Windows[0]
+			if !info.ResetAt.Equal(reset) || pool.ResetAt == nil || !pool.ResetAt.Equal(reset) || pool.Left != 0 || s.ResetPassed("a") {
+				t.Fatalf("before expiry: account %+v, pool %+v", info, pool)
+			}
+			if lines := s.TakeLog(); len(lines) != 2 || (lines[1].Reset7 != 0) != (field == "positive") {
+				t.Fatalf("incorrect header evidence: %+v", lines)
+			}
+			c.t = reset
+			a = s.Build().Providers["codex"].Credentials[0]
+			if !s.ResetPassed("a") || a.Unavailable || !a.Windows[0].Stale || a.Windows[0].Remaining != 1 {
+				t.Fatalf("week failed to roll and request a poll: %+v", a)
+			}
+		})
 	}
-	c.add(6 * time.Minute)
-	if got := s.TakeCooldownClears(); len(got) != 0 {
-		t.Fatalf("zero reset cleared: %v", got)
+}
+
+func TestMissingResetKeepsWeeklyPickOrder(t *testing.T) {
+	s, c := newTestState()
+	for id, hours := range map[string]int{"a": 8, "b": 2} {
+		h := http.Header{}
+		h.Set("X-Codex-Primary-Window-Minutes", "10080")
+		h.Set("X-Codex-Primary-Used-Percent", "25")
+		h.Set("X-Codex-Primary-Reset-At", fmt.Sprint(c.t.Add(time.Duration(hours)*time.Hour).Unix()))
+		s.Observe(Usage{AuthID: id, Provider: "codex", ResponseHeader: h})
+	}
+	c.add(time.Minute)
+	if !s.ReadUsage("b", "codex", []byte(`{"rate_limit":{"primary_window":{"used_percent":30,"limit_window_seconds":604800},"secondary_window":null}}`), c.t) {
+		t.Fatal("poll rejected")
+	}
+	in := PickInput{Canonical: "codex:s1", Provider: "codex", Model: "gpt-6-sol", Candidates: []Candidate{{ID: "a", Provider: "codex"}, {ID: "b", Provider: "codex"}}}
+	if got := s.Pick(in); got.AuthID != "b" {
+		t.Fatalf("lost priority for the week expiring in two hours: %+v", got)
+	}
+}
+
+func TestZeroResetCannotProveCooldownClear(t *testing.T) {
+	for _, missing := range []string{"first", "high", "restored high", "fall"} {
+		t.Run(missing, func(t *testing.T) {
+			s, c := newTestState()
+			reset := c.t.Add(time.Hour)
+			read := func(used string, known bool) {
+				h := http.Header{}
+				h.Set("X-Codex-Primary-Window-Minutes", "10080")
+				h.Set("X-Codex-Primary-Used-Percent", used)
+				h.Set("X-Codex-Primary-Reset-At", "0")
+				h.Set("X-Codex-Primary-Reset-After-Seconds", "0")
+				if known {
+					h.Set("X-Codex-Primary-Reset-At", fmt.Sprint(reset.Unix()))
+				}
+				s.Observe(Usage{AuthID: "a", Provider: "codex", ResponseHeader: h})
+				c.add(time.Minute)
+			}
+			if missing != "first" {
+				read("25", true)
+			}
+			read("101", missing == "fall")
+			if missing == "restored high" {
+				data, err := json.Marshal(s.Export())
+				if err != nil {
+					t.Fatal(err)
+				}
+				var disk Persisted
+				if err := json.Unmarshal(data, &disk); err != nil {
+					t.Fatal(err)
+				}
+				s = New("restored", c.now)
+				s.Import(disk)
+			}
+			w := s.Build().Providers["codex"].Credentials[0].Windows[0]
+			want := reset
+			if missing == "first" {
+				want = time.Time{}
+			}
+			if w.Remaining != 0 || !w.ResetAt.Equal(want) || w.Stale {
+				t.Fatalf("want exhausted until %v: %+v", want, w)
+			}
+			read("0", missing != "fall")
+			read("0", true)
+			c.add(6 * time.Minute)
+			if got := s.TakeCooldownClears(); len(got) != 0 {
+				t.Fatalf("unproven reset cleared: %v", got)
+			}
+		})
+	}
+}
+
+func TestCountsCannotBorrowAnotherWindowsReset(t *testing.T) {
+	for _, change := range []string{"expired", "duration", "slot", "plan", "account", "invalidated"} {
+		t.Run(change, func(t *testing.T) {
+			s, c := newTestState()
+			s.SetIdentity("a", "seat-1")
+			s.ReadUsage("a", "codex", []byte(`{"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":25,"limit_window_seconds":18000,"reset_after_seconds":60},"secondary_window":null}}`), c.t)
+			c.add(time.Second)
+			slot, minutes := "Primary", "300"
+			switch change {
+			case "expired":
+				c.add(59 * time.Second)
+			case "duration":
+				minutes = "10080"
+			case "slot":
+				slot = "Secondary"
+			case "plan":
+				s.SetPlan("a", "codex", "Free")
+			case "account":
+				s.SetIdentity("a", "seat-2")
+			case "invalidated":
+				s.ReadUsage("a", "codex", []byte("{}"), c.t)
+			}
+			h := http.Header{}
+			h.Set("X-Codex-"+slot+"-Window-Minutes", minutes)
+			h.Set("X-Codex-"+slot+"-Used-Percent", "50")
+			s.Observe(Usage{AuthID: "a", Provider: "codex", ResponseHeader: h})
+			if !slices.ContainsFunc(s.Build().Providers["codex"].Credentials[0].Windows, func(w WindowView) bool {
+				return w.Slot == strings.ToLower(slot) && w.ResetAt.IsZero() && !w.Stale && w.Remaining == .5
+			}) {
+				t.Fatal("new reading inherited an unrelated reset")
+			}
+		})
 	}
 }
 

@@ -132,22 +132,16 @@ func readingOf(windows []Window) (LogEntry, bool) {
 			continue
 		}
 		used := clamp01(1 - w.Remaining)
+		var reset int64
+		if w.hasReportedReset() {
+			reset = w.ResetAt.UnixMilli()
+		}
 		switch w.Kind {
 		case KindFiveHour:
-			e.Used5h = &used
-			if !w.ResetAt.IsZero() {
-				e.Reset5 = w.ResetAt.UnixMilli()
-			}
+			e.Used5h, e.Reset5 = &used, reset
 		case KindWeekly:
-			e.Used7d = &used
-			if !w.ResetAt.IsZero() {
-				e.Reset7 = w.ResetAt.UnixMilli()
-			}
+			e.Used7d, e.Reset7 = &used, reset
 		default:
-			var reset int64
-			if !w.ResetAt.IsZero() {
-				reset = w.ResetAt.UnixMilli()
-			}
 			e.X = append(e.X, ModelWeek{Kind: unique.Make(w.Kind), Used: used, Reset: reset})
 		}
 	}
@@ -589,22 +583,22 @@ func startsOver(ordered []LogEntry, account string, s Span) (over, stale map[int
 		if e.Plan != "" {
 			k.planChanged(e.T)
 		}
-		used, _ := s.reading(e)
+		used, reset := s.reading(e)
 		if used == nil {
 			continue
 		}
 		if w := windowStart(e, s); s.before(w) {
 			stale[i] = true // a reading of a window before the one the span walks
 		} else {
-			k.add(e.sample(w, *used), i)
+			k.add(e.sample(w, *used, reset), i)
 		}
 	}
 	k.settle(s.To)
 	return over, stale
 }
 
-func (e LogEntry) sample(window int64, used float64) sample {
-	return sample{t: e.T, w: window, u: used, poll: e.Poll && e.F == ""}
+func (e LogEntry) sample(window int64, used float64, reset int64) sample {
+	return sample{t: e.T, w: window, u: used, poll: e.Poll && e.F == "", hasReset: reset > 0}
 }
 
 // before tells whether a window began before the one a single-window span walks.

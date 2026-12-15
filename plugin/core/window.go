@@ -47,9 +47,10 @@ const (
 // sample is one reading as the rules see it: when it was read, its window's key (a reset, or a
 // start placed on the schedule; later windows have larger keys), and the part used.
 type sample struct {
-	t, w int64
-	u    float64
-	poll bool
+	t, w     int64
+	u        float64
+	poll     bool
+	hasReset bool
 }
 
 // track applies the rules to one window kind of one account, reading by reading, and tells each
@@ -112,7 +113,8 @@ func (k *track[T]) add(s sample, tag T) bool {
 			f.last, f.lastT, f.seen = s.u, s.t, true
 		}
 		f.held = append(f.held, held[T]{s, tag})
-		if s.poll == f.s.poll && s.t == f.lastT && s.t-f.s.t >= confirmAfter && s.u <= (f.peak+f.s.u)/2 {
+		if s.poll == f.s.poll && (!f.s.hasReset || s.hasReset) &&
+			s.t == f.lastT && s.t-f.s.t >= confirmAfter && s.u <= (f.peak+f.s.u)/2 {
 			k.decide() // a reading a minute on agrees: no late reading trails that far
 		}
 	default:
@@ -210,6 +212,10 @@ func (c *Cred) placeSlot(w *Window) bool {
 	return true
 }
 
+func (w Window) hasReportedReset() bool {
+	return !w.ResetAt.IsZero() && !w.ResetInherited
+}
+
 // observe applies one reading to the account's window of its kind by the window rules.
 func (c *Cred) observe(w Window) bool {
 	old, ok := c.Windows[w.Kind]
@@ -228,7 +234,8 @@ func (c *Cred) observe(w Window) bool {
 	if w.ResetAt.IsZero() {
 		key = k.w // a reading that does not say its reset counts in the current window
 	}
-	return k.add(sample{t: w.ObservedAt.UnixMilli(), w: key, u: 1 - w.Remaining, poll: w.Source == "poll"}, w)
+	return k.add(sample{t: w.ObservedAt.UnixMilli(), w: key, u: 1 - w.Remaining,
+		poll: w.Source == "poll", hasReset: w.hasReportedReset()}, w)
 }
 
 // trackOf starts the rules for a window kind from the reading in force, kept across a restart.
@@ -249,7 +256,8 @@ func (c *Cred) trackOf(kind string) *track[Window] {
 
 func confirmedReset(old Window, f *fall[Window]) *Window {
 	w := f.tag
-	if f.conflict || old.Stale || old.ObservedAt.IsZero() || !w.ObservedAt.After(old.ObservedAt) ||
+	if f.conflict || old.Stale || !old.hasReportedReset() || !f.s.hasReset ||
+		old.ObservedAt.IsZero() || !w.ObservedAt.After(old.ObservedAt) ||
 		w.Remaining-old.Remaining <= resetDrop || old.Source == "" || old.Source != w.Source {
 		return nil
 	}
@@ -258,6 +266,9 @@ func confirmedReset(old Window, f *fall[Window]) *Window {
 	for _, h := range f.held {
 		if h.s.u > (f.peak+f.s.u)/2 {
 			return nil
+		}
+		if !h.s.hasReset {
+			continue
 		}
 		reset := h.tag.ResetAt.UnixMilli()
 		earliest, latest = min(earliest, reset), max(latest, reset)
@@ -281,8 +292,14 @@ func (c *Cred) apply(w Window, v verdict) {
 			}
 		}
 	case counts:
-		if old, ok := c.Windows[w.Kind]; ok && old.Remaining < w.Remaining {
-			w.Remaining, w.Source = old.Remaining, old.Source
+		if old, ok := c.Windows[w.Kind]; ok {
+			if old.Remaining < w.Remaining {
+				w.Remaining, w.Source = old.Remaining, old.Source
+				w.ResetInherited = !old.hasReportedReset()
+			}
+			if w.ResetAt.IsZero() && w.ObservedAt.Before(old.ResetAt) {
+				w.ResetAt, w.ResetInherited = old.ResetAt, true
+			}
 		}
 	default:
 		if fall := c.resetInPlace; fall != nil && fall.Kind == w.Kind {

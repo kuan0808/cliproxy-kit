@@ -28,6 +28,7 @@ type Window struct {
 	Family          string    `json:"family,omitempty"`
 	Remaining       float64   `json:"remaining"` // 0..1
 	ResetAt         time.Time `json:"reset_at,omitzero"`
+	ResetInherited  bool      `json:"reset_inherited,omitempty"`
 	ObservedAt      time.Time `json:"observed_at"`
 	Source          string    `json:"source"` // "header" or "poll"
 }

@@ -357,8 +357,9 @@ filter, the search and the window you look at, and it opens as you left it.
   open the Forecast on it. Codex shows a 30-day limit separately from a week, names extra
   model limits and shows credits left beside the plan. Only usage polls update the Codex plan
   and credits. Spaces in place of underscores in plan names are for display only.
-  Usage at or above a limit leaves zero. A zero reset time means the reset is unknown
-  unless Codex also gives a positive time remaining. A fresh zero on a shared limit rules
+  Usage at or above a limit leaves zero. A missing or zero reset time gives no new deadline.
+  Codex can also report seconds remaining. If neither gives a deadline, the Ledger keeps
+  the same window's previously reported reset until it passes. A fresh zero on a shared limit rules
   out that account for switches and fallback offers. New sessions prefer an available account.
   If every account the proxy offers is used up, quota-pilot still picks the highest-ranked
   one. Only a real week counts for `quota-pool`'s weekly verdict.
@@ -435,7 +436,8 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
   points before the same scheduled reset. After an idle spell, an older valid reading can
   still establish the previous high. It stays stale for routing. The high and the drop must
   come from the same method, either usage polls or response headers. A matching reading
-  by that method at least a minute later confirms the drop early. Otherwise it settles
+  by that method at least a minute later confirms the drop early. The high, drop and early
+  confirmation must each report the reset time. Otherwise a proven drop settles
   after five minutes. Agreement from the other method leaves the decision intact.
   The page and band show the wait. With quota left on the same account, limit and plan,
   quota-pilot clears the proxy's cooldown once. Missing or conflicting evidence cannot
