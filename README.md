@@ -55,11 +55,11 @@ page in the management panel, and a band in Claude Code (**quota-band**).
 <table>
   <tr>
     <td width="50%"><b>Usage</b>: 5-hour and weekly use by project, session and day</td>
-    <td width="50%"><b>Ledger</b> shows quota by account, model and time window</td>
+    <td width="50%"><b>Ledger</b>: quota by account, model and time window</td>
   </tr>
   <tr>
     <td valign="top"><img src="docs/images/usage.png" alt="The Usage view: Claude's 5-hour, weekly and weekly Fable windows as cards, then the week split by project and session, by day"></td>
-    <td valign="top"><img src="docs/images/ledger.png" alt="The Ledger separates weekly, 30-day and model limits and marks stale readings."></td>
+    <td valign="top"><img src="docs/images/ledger.png" alt="The Ledger separates weekly, 30-day and model limits and marks stale readings"></td>
   </tr>
   <tr>
     <td colspan="2"><b>Forecast</b>: each provider's quota left, how fast it goes and when it runs out</td>
