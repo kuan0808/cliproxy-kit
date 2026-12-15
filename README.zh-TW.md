@@ -42,11 +42,11 @@
 <table>
   <tr>
     <td width="50%"><b>用量</b>：依專案、session 和日期查看 5 小時與每週用量</td>
-    <td width="50%"><b>帳本</b>：依分配順序列出每個帳號，以及這一週什麼時候用完</td>
+    <td width="50%"><b>帳本</b>依帳號、模型和時段列出額度</td>
   </tr>
   <tr>
     <td valign="top"><img src="docs/images/zh-TW/usage.png" alt="用量頁：Claude 的 5 小時、每週和每週 Fable 時段各是一張卡片，下面把這一週依專案、session 和日期拆開"></td>
-    <td valign="top"><img src="docs/images/zh-TW/ledger.png" alt="帳本：每個供應商的帳號在每個時段加總、這一週什麼時候用完，再列出每個帳號的用量和重置時間"></td>
+    <td valign="top"><img src="docs/images/zh-TW/ledger.png" alt="帳本分開顯示每週、30 天和模型專屬額度，並標示過時的讀數。"></td>
   </tr>
   <tr>
     <td colspan="2"><b>預測</b>：每個供應商的額度剩餘、消耗得多快、什麼時候用完</td>
