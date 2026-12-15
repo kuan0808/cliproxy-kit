@@ -577,6 +577,122 @@ func TestMissingResetKeepsWeeklyPickOrder(t *testing.T) {
 	}
 }
 
+func TestCooldownKeepsBothMethodsAtTheSameHigh(t *testing.T) {
+	for _, first := range []string{"poll", "header"} {
+		for _, scenario := range []string{
+			"first confirms", "second confirms", "restart", "missing tie reset", "unproven tie",
+			"lower reading", "retied without reset", "invalidated",
+			"other confirms", "contradiction", "new high", "next week", "expired", "reset drift",
+		} {
+			t.Run(first+"/"+scenario, func(t *testing.T) {
+				s, c := newTestState()
+				reset := c.t.Add(48 * time.Hour)
+				if scenario == "expired" {
+					reset = c.t.Add(150 * time.Second)
+				}
+				read := func(header bool, used int, at time.Time) {
+					t.Helper()
+					if !header {
+						body := claudeUsage(Window{Kind: KindWeekly, Remaining: 1 - float64(used)/100, ResetAt: at})
+						if !s.ReadUsage("a", "claude", body, c.t) {
+							t.Fatal("weekly poll rejected")
+						}
+						return
+					}
+					h := http.Header{}
+					if used == 100 {
+						h.Set("Anthropic-Ratelimit-Unified-7d-Status", "rejected")
+					} else {
+						h.Set("Anthropic-Ratelimit-Unified-7d-Utilization", fmt.Sprint(float64(used)/100))
+					}
+					if !at.IsZero() {
+						h.Set("Anthropic-Ratelimit-Unified-7d-Reset", fmt.Sprint(at.Unix()))
+					}
+					s.Observe(Usage{AuthID: "a", Provider: "claude", RequestedAt: c.t, ResponseHeader: h})
+				}
+				header := first == "header"
+				high := 100
+				if scenario == "new high" {
+					high = 80
+				}
+				read(header, high, reset)
+				c.add(30 * time.Second)
+				tie := reset
+				switch scenario {
+				case "missing tie reset", "unproven tie":
+					tie = time.Time{}
+				case "expired", "reset drift":
+					tie = reset.Add(time.Minute)
+				}
+				read(!header, high, tie)
+				want := 1
+				switch scenario {
+				case "second confirms":
+					header = !header
+				case "unproven tie":
+					s = reloadReadings(t, s, c)
+					header = !header
+					want = 0
+				case "invalidated":
+					c.add(time.Second)
+					s.ReadUsage("a", "claude", []byte("{}"), c.t)
+					want = 0
+				case "lower reading":
+					c.add(time.Second)
+					read(header, 98, reset.Add(time.Minute))
+					s = reloadReadings(t, s, c)
+				case "retied without reset":
+					c.add(time.Second)
+					read(header, high, time.Time{})
+					header = !header
+				case "restart", "reset drift":
+					s = reloadReadings(t, s, c)
+					if scenario == "reset drift" {
+						reset = reset.Add(121 * time.Second)
+						want = 0
+					}
+				case "new high", "next week":
+					c.add(time.Second)
+					if scenario == "next week" {
+						reset = reset.Add(7 * 24 * time.Hour)
+					}
+					read(!header, 100, reset)
+					want = 0
+				case "expired":
+					reset = tie
+					want = 0
+				}
+				c.add(time.Minute)
+				read(header, 0, reset)
+				if got := s.TakeCooldownClears(); len(got) != 0 {
+					t.Fatalf("cleared on the fall alone: %v", got)
+				}
+				c.add(time.Minute)
+				switch scenario {
+				case "other confirms":
+					read(!header, 0, reset)
+					if got := s.TakeCooldownClears(); len(got) != 0 {
+						t.Fatalf("confirmed across methods: %v", got)
+					}
+					c.add(4*time.Minute + time.Millisecond)
+				case "contradiction":
+					read(!header, 100, reset)
+					want = 0
+				default:
+					read(header, 0, reset)
+				}
+				if got := s.TakeCooldownClears(); len(got) != want {
+					t.Fatalf("clears %v, want %d", got, want)
+				}
+				c.add(6 * time.Minute)
+				if got := s.TakeCooldownClears(); len(got) != 0 {
+					t.Fatalf("unexpected later clear: %v", got)
+				}
+			})
+		}
+	}
+}
+
 func TestCooldownKeepsResetEvidenceWithTheWeeklyHigh(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -592,7 +708,7 @@ func TestCooldownKeepsResetEvidenceWithTheWeeklyHigh(t *testing.T) {
 		{name: "lower poll", first: 100, polls: []int{98}, want: 1},
 		{name: "equal poll", first: 100, polls: []int{100}, want: 1},
 		{name: "restored high", first: 100, polls: []int{98}, restart: true, want: 1},
-		{name: "equal header", first: 100, header: "100", want: 0},
+		{name: "equal header", first: 100, header: "100", want: 1},
 		{name: "higher poll", first: 80, polls: []int{100}, want: 0},
 		{name: "inherited high", first: 80, polls: []int{100, 98}, restart: true, want: 0},
 		{name: "inherited equal", first: 80, polls: []int{100, 100}, want: 0},

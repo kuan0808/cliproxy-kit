@@ -254,15 +254,31 @@ func (c *Cred) trackOf(kind string) *track[Window] {
 	return k
 }
 
+func (w Window) highReset(source string) time.Time {
+	if w.ObservedAt.IsZero() || source == "" {
+		return time.Time{}
+	}
+	if w.Source == source && w.hasReportedReset() {
+		return w.ResetAt
+	}
+	switch source {
+	case "poll":
+		return w.PollHighReset
+	case "header":
+		return w.HeaderHighReset
+	}
+	return time.Time{}
+}
+
 func confirmedReset(old Window, f *fall[Window]) *Window {
 	w := f.tag
-	if f.conflict || old.Stale || !old.hasReportedReset() || !f.s.hasReset ||
-		old.ObservedAt.IsZero() || !w.ObservedAt.After(old.ObservedAt) ||
-		w.Remaining-old.Remaining <= resetDrop || old.Source == "" || old.Source != w.Source {
+	highReset := old.highReset(w.Source)
+	if f.conflict || old.Stale || highReset.IsZero() || !f.s.hasReset ||
+		!w.ObservedAt.After(old.ObservedAt) || w.Remaining-old.Remaining <= resetDrop {
 		return nil
 	}
-	earliest := min(old.ResetAt.UnixMilli(), w.ResetAt.UnixMilli())
-	latest := max(old.ResetAt.UnixMilli(), w.ResetAt.UnixMilli())
+	earliest := min(old.ResetAt.UnixMilli(), highReset.UnixMilli(), w.ResetAt.UnixMilli())
+	latest := max(old.ResetAt.UnixMilli(), highReset.UnixMilli(), w.ResetAt.UnixMilli())
 	for _, h := range f.held {
 		if h.s.u > (f.peak+f.s.u)/2 {
 			return nil
@@ -294,12 +310,21 @@ func (c *Cred) apply(w Window, v verdict) {
 	case counts:
 		if old, ok := c.Windows[w.Kind]; ok {
 			if old.Remaining < w.Remaining {
-				w.Remaining, w.Source = old.Remaining, old.Source
-				w.ResetInherited = !old.hasReportedReset()
+				w.Remaining, w.Source, w.ResetInherited = old.Remaining, old.Source, true
 			}
 			if w.ResetAt.IsZero() && w.ObservedAt.Before(old.ResetAt) {
-				w.ResetAt = old.ResetAt
-				w.ResetInherited = old.ResetInherited || w.Remaining != old.Remaining || w.Source != old.Source
+				w.ResetAt, w.ResetInherited = old.ResetAt, true
+			}
+			if w.Remaining == old.Remaining && w.ObservedAt.Before(old.ResetAt) {
+				if w.ResetInherited && w.ResetAt.Equal(old.highReset(w.Source)) {
+					w.ResetInherited = false
+				}
+				if w.highReset("poll").IsZero() {
+					w.PollHighReset = old.highReset("poll")
+				}
+				if w.highReset("header").IsZero() {
+					w.HeaderHighReset = old.highReset("header")
+				}
 			}
 		}
 	default:

@@ -436,7 +436,8 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
 - **A reset in place** needs a fresh reading showing usage down more than five percentage
   points before the same scheduled reset. After an idle spell, an older valid reading can
   still establish the previous high. It stays stale for routing. The high and the drop must
-  come from the same method, either usage polls or response headers. A matching reading
+  come from the same method, either usage polls or response headers. If both report
+  the same high, each can use its own reading to establish a drop. A matching reading
   by that method at least a minute later confirms the drop early. The high, drop and early
   confirmation must each report the reset time. Otherwise a proven drop settles
   after five minutes. Agreement from the other method leaves the decision intact.

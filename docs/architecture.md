@@ -425,7 +425,9 @@ for a model on every account for days, while quota-pilot read them as having quo
 A fresh reading must show a fall of more than five percentage points from the highest valid
 usage before the same known reset. A reading too old for ranking can still establish that high
 after an idle spell. An invalidated reading cannot. The readings must match on provider,
-account, scope, family, slot, duration, plan and reading method. Reset times
+account, scope, family, slot, duration, plan and reading method. When a poll and a header
+report the same high, the window retains each method's own reported reset across restarts.
+A higher reading or a new window replaces both methods' evidence. Reset times
 may differ by up to two minutes (`WindowJitter`). Agreement from the other method cannot
 confirm a fall early or cancel a pending or confirmed clear. The high, fall and any early
 confirmation must each supply a reset time. An agreeing count without one leaves the
