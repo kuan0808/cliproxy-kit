@@ -93,7 +93,7 @@ func TestManualRouteGuards(t *testing.T) {
 	cmd := map[string]string{
 		"command_id": "no-owner", "session": "s1", "boot_id": "boot",
 		"created_at": now.UTC().Format("2006-01-02T15:04:05.000Z"),
-		"action": "route", "provider": "codex", "model": "gpt-6.1-sol",
+		"action":     "route", "provider": "codex", "model": "gpt-6.1-sol",
 	}
 	manualRead(t, "owner", cmd, 200)
 	if got := state.Build(); len(got.Acks) != 1 || got.Acks[0].Status != "rejected" || got.Sessions["s1"].Route != nil {
