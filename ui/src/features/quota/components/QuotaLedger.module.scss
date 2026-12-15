@@ -310,6 +310,12 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   font-variant-numeric: tabular-nums;
 }
 
+// Wrap after the stale label when the time fits on a line of its own.
+.ageValue {
+  display: inline-block;
+  max-width: 100%;
+}
+
 .meterHead {
   display: flex;
   align-items: baseline;

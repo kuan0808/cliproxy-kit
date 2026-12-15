@@ -654,12 +654,14 @@ function ReadingAge({ at, now, stale }: { at: number | null; now: number; stale:
   const { t } = useTranslation();
   const age = snapshotAgeParts(at, now);
   if (!age) return null;
+  const updated =
+    age.unit === 'second'
+      ? t('quota_ledger.updated_seconds', { seconds: age.value })
+      : t('quota_ledger.updated_minutes', { minutes: age.value });
   return (
     <span className={styles.age}>
       {stale && `${t('quota_ledger.stale_status')} · `}
-      {age.unit === 'second'
-        ? t('quota_ledger.updated_seconds', { seconds: age.value })
-        : t('quota_ledger.updated_minutes', { minutes: age.value })}
+      {stale ? <span className={styles.ageValue}>{updated}</span> : updated}
     </span>
   );
 }

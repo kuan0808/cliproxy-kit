@@ -94,7 +94,7 @@ describe('QuotaLedger rendering', () => {
         await i18n.changeLanguage(locale);
         const card = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
         expect(card).toContain(` · ${visible}</span>`);
-        expect(card).toContain(`${visible} · ${age}`);
+        expect(card).toContain(`${visible} · <span class="ageValue">${age}</span>`);
         expect(card).toContain(`<span class="srOnly"> ${spoken}</span>`);
       }
     } finally {
@@ -237,7 +237,7 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('First for new sessions');
     expect(markup).toContain('Weekly Fable');
     expect(markup).toContain('>Weekly Fable </span>0%<span aria-hidden="true">~</span>');
-    expect(markup).toContain('Stale · Updated 240 min ago');
+    expect(markup).toContain('Stale · <span class="ageValue">Updated 240 min ago</span>');
     expect(markup).toContain('>Weekly </span>100%<');
     expect(markup).toContain('weekly quota used up');
     expect(markup).toContain('When Claude is used up: gpt-6-sol (Codex)<');
