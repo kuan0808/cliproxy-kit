@@ -352,7 +352,7 @@ func (p *pollCoverage) covers(w Window) bool {
 	}
 	slots := p.slots[w.Family]
 	if slots == nil {
-		return p.listed
+		return p.listed && w.Family != "code-review"
 	}
 	return slots["primary"] && slots["secondary"]
 }

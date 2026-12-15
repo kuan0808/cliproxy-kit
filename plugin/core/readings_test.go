@@ -942,6 +942,65 @@ func TestOmittedOptionalLimitsAgeWithoutInvalidatingSharedWeeks(t *testing.T) {
 	}
 }
 
+func TestCodexAdditionalLimitsDoNotWithdrawCodeReviewHeaders(t *testing.T) {
+	s, c := newTestState()
+	first := c.t
+	h := http.Header{}
+	h.Set("X-Codex-Code-Review-Primary-Window-Minutes", "300")
+	h.Set("X-Codex-Code-Review-Primary-Used-Percent", "4")
+	h.Set("X-Codex-Additional-Astra-Primary-Window-Minutes", "300")
+	h.Set("X-Codex-Additional-Astra-Primary-Used-Percent", "20")
+	s.Observe(Usage{AuthID: "ws", Provider: "codex", ResponseHeader: h})
+
+	const poll = `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25},"secondary_window":null},"additional_rate_limits":%s}`
+	for i, list := range []string{
+		`[]`,
+		`[{"limit_name":"Sol","rate_limit":{"primary_window":{"limit_window_seconds":18000,"used_percent":10}}}]`,
+	} {
+		c.add(15 * time.Minute)
+		body := []byte(fmt.Sprintf(poll, list))
+		for _, id := range []string{"ws", "peer"} {
+			if !s.ReadUsage(id, "codex", body, c.t) {
+				t.Fatalf("%s rejected list %s", id, list)
+			}
+		}
+		creds := s.Build().Providers["codex"].Credentials
+		if len(creds) != 2 {
+			t.Fatalf("expected both accounts, got %d", len(creds))
+		}
+		for _, a := range creds {
+			if a.ReadFailure != "" || slices.Contains(a.Absent, "5h@code-review") {
+				t.Fatalf("%s misreported code review after %s: %+v", a.ID, list, a)
+			}
+			if len(a.Windows) == 0 || a.Windows[0].Kind != "7d" || a.Windows[0].Stale || a.Windows[0].Remaining != .75 {
+				t.Fatalf("%s lost the shared week: %+v", a.ID, a.Windows)
+			}
+			if a.ID == "peer" {
+				continue
+			}
+			if i == 0 && !slices.Contains(a.Absent, "5h@astra") {
+				t.Fatalf("empty list did not retire Astra: %+v", a)
+			}
+			if !slices.ContainsFunc(a.Windows, func(w WindowView) bool {
+				return w.Kind == "5h@code-review" && w.Source == "header" && w.Remaining == .96 &&
+					w.ObservedAt.Equal(first) && w.Stale == (i == 1)
+			}) {
+				t.Fatalf("code review changed after %s: %+v", list, a.Windows)
+			}
+		}
+	}
+	c.add(time.Minute)
+	body := fmt.Sprintf(poll, `[{"limit_name":"code-review","rate_limit":null}]`)
+	if !s.ReadUsage("ws", "codex", []byte(body), c.t) {
+		t.Fatal("explicit withdrawal rejected")
+	}
+	for _, a := range s.Build().Providers["codex"].Credentials {
+		if a.ID == "ws" && !slices.Contains(a.Absent, "5h@code-review") {
+			t.Fatalf("explicit withdrawal ignored: %+v", a)
+		}
+	}
+}
+
 func TestLedgerExcludesOnlyLimitsRuledOutByThePoll(t *testing.T) {
 	s, c := newTestState()
 	for id, body := range map[string]string{
