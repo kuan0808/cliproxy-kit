@@ -30,7 +30,7 @@ beforeAll(async () => {
 });
 
 describe('QuotaLedger rendering', () => {
-  test('keeps the month separate from a week and shows reading and credit ages', () => {
+  test('keeps the month separate from a week and shows reading and credit ages', async () => {
     const at = new Date(NOW_MS - 180_000).toISOString();
     const result = normalizeQuotaPilotSnapshot({
       ...rawSnapshot,
@@ -81,11 +81,25 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('30-day Astra </span>90%');
     expect(markup).toContain('title="Scope shared">Account · 7 days · Measured');
     expect(markup).toContain('Account · 8 hours · Confirming');
-    expect(markup).toContain('title="Scope q1">Astra · 30 days · stale');
+    expect(markup).toContain('title="Scope q1">Astra · 30 days · Stale');
     expect(markup).toContain('Credits · 42.5 left');
-    expect(markup).toContain('Updated 3 min ago');
-    expect(markup).toContain('stale');
     expect(markup).not.toContain('0001');
+    try {
+      for (const [locale, visible, spoken, age] of [
+        ['en', 'Stale', 'stale', 'Updated 3 min ago'],
+        ['ru', 'Устарело', 'устарело', 'Обновлено 3 мин назад'],
+        ['zh-CN', '数据过期', '数据过期', '3 分钟前更新'],
+        ['zh-TW', '資料過時', '資料過時', '3 分鐘前更新'],
+      ]) {
+        await i18n.changeLanguage(locale);
+        const card = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
+        expect(card).toContain(` · ${visible}</span>`);
+        expect(card).toContain(`${visible} · ${age}`);
+        expect(card).toContain(`<span class="srOnly"> ${spoken}</span>`);
+      }
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   test('a provider no-limit note yields to a window reported by a duplicate credential', () => {
@@ -223,6 +237,7 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('First for new sessions');
     expect(markup).toContain('Weekly Fable');
     expect(markup).toContain('>Weekly Fable </span>0%<span aria-hidden="true">~</span>');
+    expect(markup).toContain('Stale · Updated 240 min ago');
     expect(markup).toContain('>Weekly </span>100%<');
     expect(markup).toContain('weekly quota used up');
     expect(markup).toContain('When Claude is used up: gpt-6-sol (Codex)<');

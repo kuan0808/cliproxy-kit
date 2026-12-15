@@ -55,9 +55,10 @@ takes, in order:
 
 A fresh zero on any shared Codex slot, including a 30-day limit or a second weekly slot, counts
 as used up for new destinations, switches, provider health, fallback offers and 429 refusals.
-If every offered Codex account is used up, a new pick declines. Existing sessions keep the
-binding and move rules below. A measured month without a week stays outside the weekly ordering
-and needs no extra read before a pick. Named Codex family limits do not affect picks.
+If every offered account is used up, a new session still gets the highest-ranked offer, as in
+0.4.1. Existing sessions keep the binding and move rules below. A measured month without a
+week stays outside the weekly ordering and needs no extra read before a pick. Named Codex
+family limits do not affect picks.
 
 Within each, an account that can serve the model comes before one that cannot (its own weekly
 window used up, as Opus's), and ties break by account id. The threshold is compared after rounding
@@ -409,14 +410,15 @@ The proxy turns a refusal's `retry-after` and quota headers into a cooldown of i
 account, which a later success does not end and a restart keeps. A reset in place, which the proxy
 cannot see, does not end it either: after a manual reset the proxy went on refusing every request
 for a model on every account for days, while quota-pilot read them as having quota.
-A fall of more than five points from a fresh reading must leave quota before the same known
-reset, with
-the same provider, account, scope, family, slot, duration, plan and reading method. Reset times
+A fresh reading must show a fall of more than five percentage points from the highest valid
+usage before the same known reset. A reading too old for ranking can still establish that high
+after an idle spell. An invalidated reading cannot. The readings must match on provider,
+account, scope, family, slot, duration, plan and reading method. Reset times
 may differ by up to two minutes (`WindowJitter`). An agreeing reading at least a minute after
 the fall can confirm it early. Otherwise a qualifying fall settles after the five-minute wait,
-even between the default ten-minute polls. No extra poll is needed. While the evidence is still
-fresh and before the scheduled reset, quota-pilot requests one clear on that account
-(`host.routing.reset_cooldown` with its auth index). Missing or contradictory evidence, a credit
+even between the default ten-minute polls. No extra poll is needed. If the drop itself is
+still fresh and quota remains before the scheduled reset, quota-pilot requests one clear
+on the account (`host.routing.reset_cooldown` with its auth index). Missing or contradictory evidence, a credit
 change or elapsed time without a measured fall cannot trigger a clear.
 A clear that fails is the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown

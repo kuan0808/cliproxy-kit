@@ -39,6 +39,7 @@
     "next": "新 session 優先",
     "next_title": "新的 session 會先用這個帳號；它在該模型的專屬額度用完時，改用下一個",
     "stale": "資料過時",
+    "stale_status": "資料過時",
     "stale_title": "資料過時：最近沒有更新",
     "kind_5h": "5 小時",
     "kind_7d": "每週",

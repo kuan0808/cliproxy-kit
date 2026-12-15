@@ -39,6 +39,7 @@
     "next": "新 session 优先",
     "next_title": "新会话会先用这个账号；它在该模型的专属额度用完时，改用下一个",
     "stale": "数据过期",
+    "stale_status": "数据过期",
     "stale_title": "数据过期：最近没有更新",
     "kind_5h": "5 小时",
     "kind_7d": "每周",

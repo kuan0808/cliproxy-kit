@@ -43,6 +43,7 @@
     "next": "First for new sessions",
     "next_title": "New sessions get this account first, unless their model's own quota on it is used up",
     "stale": "stale",
+    "stale_status": "Stale",
     "stale_title": "Stale reading: not refreshed recently",
     "kind_5h": "5-hour",
     "kind_7d": "Weekly",

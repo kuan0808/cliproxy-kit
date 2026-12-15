@@ -264,8 +264,8 @@ func confirmedReset(old Window, f *fall[Window]) *Window {
 	if max(f.s.t, f.lastT) >= earliest || latest-earliest > WindowJitter {
 		return nil
 	}
-	old.ResetAt = time.UnixMilli(earliest)
-	return &old
+	w.ResetAt = time.UnixMilli(earliest)
+	return &w
 }
 
 // apply takes a reading's verdict into the window in force.
@@ -275,8 +275,8 @@ func (c *Cred) apply(w Window, v verdict) {
 		if v == restart {
 			c.startedOver = w.ObservedAt
 			old := c.Windows[w.Kind]
-			if prior := confirmedReset(old, c.tracks[w.Kind].fall); prior != nil {
-				c.resetInPlace = prior
+			if fall := confirmedReset(old, c.tracks[w.Kind].fall); fall != nil {
+				c.resetInPlace = fall
 			}
 		}
 	case counts:

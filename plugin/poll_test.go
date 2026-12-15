@@ -239,9 +239,6 @@ func TestAResetInPlaceSettlesBetweenDefaultPolls(t *testing.T) {
 	})
 }
 
-// A reset in place that Refresh reads waits for a reading that agrees, a minute on. While the
-// proxy is quiet the poll loop reads nothing for it: Refresh a minute on confirms it, and with no
-// reading the wait takes it.
 func TestAResetInPlaceIsConfirmedByTheNextReadingAMinuteOn(t *testing.T) {
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		twoClaudeAccounts(h)
@@ -285,17 +282,23 @@ func TestAResetInPlaceIsConfirmedByTheNextReadingAMinuteOn(t *testing.T) {
 		if w := weekly(); w.Remaining != 0 {
 			t.Fatalf("a's week before the reset: %+v", w)
 		}
-		time.Sleep(10 * time.Minute)   // no request: the loop rests
-		setUsed(0)                     // the owner reset it in place: the provider keeps the reset time
-		pollOnce(ctx, minRepoll, true) // Refresh
+		time.Sleep(30 * time.Minute)
+		synctest.Wait()
+		if !state.Idle() || readsOfA() != 1 || !weekly().Stale || len(cleared()) != 0 {
+			t.Fatalf("after idle: %+v, reads %d, cleared %v", weekly(), readsOfA(), cleared())
+		}
+		setUsed(0)
+		state.Observe(core.Usage{Provider: "claude", SessionID: "claude:busy", AuthID: "claude-b.json", RequestedAt: time.Now()})
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
 		if w := weekly(); w.Remaining != 0 || w.Confirming == nil || w.Confirming.Remaining != 1 {
-			t.Fatalf("right after Refresh: %+v confirming %+v", w, w.Confirming)
+			t.Fatalf("after polling resumed: %+v confirming %+v", w, w.Confirming)
 		}
 		before := readsOfA()
 		time.Sleep(90 * time.Second)
 		synctest.Wait()
 		if got := readsOfA() - before; got != 0 {
-			t.Fatalf("the loop read a %d times while the proxy was quiet", got)
+			t.Fatalf("the loop made %d extra reads of a", got)
 		}
 		if w := weekly(); w.Remaining != 0 || w.Confirming == nil || len(cleared()) != 0 {
 			t.Fatalf("90 s on with no reading: %+v confirming %+v, cleared %v", w, w.Confirming, cleared())
@@ -316,7 +319,7 @@ func TestAResetInPlaceIsConfirmedByTheNextReadingAMinuteOn(t *testing.T) {
 		time.Sleep(6 * time.Minute)
 		synctest.Wait()
 		if got := readsOfA() - before; got != 0 {
-			t.Fatalf("the loop read a %d times while the proxy was quiet", got)
+			t.Fatalf("the loop made %d extra reads of a", got)
 		}
 		if w := weekly(); w.Remaining != 1 || w.Confirming != nil || !slices.Equal(cleared(), []string{"1", "1"}) {
 			t.Fatalf("after the wait: %+v confirming %+v, cleared %v", w, w.Confirming, cleared())

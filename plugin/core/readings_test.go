@@ -15,7 +15,8 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 		"none", "earlier", "later", "relative", "headers", "duration", "plan", "source", "scope",
 		"missing reset", "natural", "slot", "bad poll", "changed while confirming", "late reset",
 		"early reset", "late confirmation", "early confirmation", "method while confirming",
-		"scheduled during confirmation", "too soon", "stale", "contradiction", "reordered", "absent", "wait", "no prior", "scheduled during wait",
+		"scheduled during confirmation", "too soon", "old prior", "stale fall", "contradiction",
+		"reordered", "absent", "incomplete", "wait", "no prior", "scheduled during wait",
 	} {
 		t.Run(change, func(t *testing.T) {
 			s, c := newTestState()
@@ -68,8 +69,14 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 				seconds = 2592000
 			case "plan":
 				plan = "edu_plus"
-			case "stale":
+			case "old prior", "wait", "bad poll":
 				c.add(26 * time.Minute)
+				if a := s.Build().Providers["codex"].Credentials[0]; !a.Windows[0].Stale || a.Tier != 2 || len(s.TakeCooldownClears()) != 0 {
+					t.Fatalf("old week affected ranking or cleared cooldown: %+v", a)
+				}
+				if change == "bad poll" {
+					s.ReadUsage("a", "codex", []byte("{}"), c.t)
+				}
 			case "reordered":
 				c.add(-2 * time.Minute)
 			case "source":
@@ -83,8 +90,6 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 				reset = c.t.Add(7 * 24 * time.Hour)
 			case "slot":
 				slot = "secondary"
-			case "bad poll":
-				s.ReadUsage("a", "codex", []byte("{}"), c.t)
 			}
 			read(0)
 			if got := s.TakeCooldownClears(); len(got) > 0 {
@@ -102,6 +107,8 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 				header = true
 			case "too soon":
 				c.add(-time.Second)
+			case "stale fall":
+				c.add(25 * time.Minute)
 			}
 			switch change {
 			case "wait":
@@ -109,6 +116,10 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 			case "absent":
 				if !s.ReadUsage("a", "codex", []byte(`{"rate_limit":null}`), c.t) {
 					t.Fatal("null did not withdraw the limit")
+				}
+			case "incomplete":
+				if s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"secondary_window":{"limit_window_seconds":18000,"used_percent":10}}}`), c.t) {
+					t.Fatal("accepted a poll missing the primary slot")
 				}
 			case "contradiction":
 				read(100)
@@ -119,7 +130,7 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 			}
 			want := 0
 			switch change {
-			case "none", "earlier", "later", "relative", "headers":
+			case "none", "earlier", "later", "relative", "headers", "old prior":
 				want = 1
 			}
 			if got := s.TakeCooldownClears(); len(got) != want {
@@ -444,6 +455,38 @@ func TestMissingLimitKeysCannotProveAbsence(t *testing.T) {
 	}
 }
 
+func TestCodexAllSpentKeepsLastResortRanking(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		seconds int
+	}{
+		{"five hours", 18000}, {"week", 604800}, {"month", 2592000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			in := PickInput{Canonical: "codex:new", Provider: "codex", Model: "gpt-6-sol",
+				Candidates: []Candidate{{ID: "b", Provider: "codex"}, {ID: "a", Provider: "codex"}}}
+			body := []byte(fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":%d,"used_percent":100},"secondary_window":null}}`, tc.seconds))
+			for _, candidate := range in.Candidates {
+				if !s.ReadUsage(candidate.ID, "codex", body, c.t) {
+					t.Fatal("rejected usage")
+				}
+			}
+			if got := s.Pick(in); !got.Handled || got.Reject || got.AuthID != "a" {
+				t.Fatalf("0.4.1 breaks the tie by account ID: %+v", got)
+			}
+			in.Canonical = "codex:another"
+			in.Candidates = append(in.Candidates, Candidate{ID: "c", Provider: "codex"})
+			if !s.ReadUsage("c", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25},"secondary_window":null}}`), c.t) {
+				t.Fatal("rejected available peer")
+			}
+			if got := s.Pick(in); !got.Handled || got.Reject || got.AuthID != "c" {
+				t.Fatalf("available peer lost to a spent account: %+v", got)
+			}
+		})
+	}
+}
+
 func TestSpentSharedSlotGovernsHealthSwitchAndRefusal(t *testing.T) {
 	s, c := newTestState()
 	in := PickInput{Canonical: "claude:s1", Provider: "codex", Model: "gpt-6-sol", Candidates: []Candidate{{ID: "a", Provider: "codex"}}}
@@ -452,8 +495,8 @@ func TestSpentSharedSlotGovernsHealthSwitchAndRefusal(t *testing.T) {
 	if got := s.Health("codex", in.Model); got != "exhausted" {
 		t.Fatalf("shared month spent, health %s", got)
 	}
-	if got := s.Pick(in); !got.Reject || got.Reason != "30d quota used up" {
-		t.Fatalf("new destination used up: %+v", got)
+	if got := s.Pick(in); !got.Handled || got.Reject || got.AuthID != "a" {
+		t.Fatalf("only offered account: %+v", got)
 	}
 	s.UpdateInventory([]CredInfo{{ID: "a", Provider: "codex"}, {ID: "b", Provider: "codex"}})
 	in.Candidates = append(in.Candidates, Candidate{ID: "b", Provider: "codex"})

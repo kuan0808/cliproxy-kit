@@ -656,7 +656,7 @@ function ReadingAge({ at, now, stale }: { at: number | null; now: number; stale:
   if (!age) return null;
   return (
     <span className={styles.age}>
-      {stale && `${t('quota_ledger.stale')} · `}
+      {stale && `${t('quota_ledger.stale_status')} · `}
       {age.unit === 'second'
         ? t('quota_ledger.updated_seconds', { seconds: age.value })
         : t('quota_ledger.updated_minutes', { minutes: age.value })}

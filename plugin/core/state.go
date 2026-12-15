@@ -839,13 +839,13 @@ func (s *State) TakeCooldownClears() []CredInfo {
 		for kind := range c.tracks {
 			c.settle(kind, now)
 		}
-		if prior := c.resetInPlace; prior != nil {
+		if fall := c.resetInPlace; fall != nil {
 			c.resetInPlace = nil
-			w := c.Windows[prior.Kind]
-			if !now.Before(w.ObservedAt) && now.Sub(prior.ObservedAt) <= s.cfg.staleAfter() && now.Before(prior.ResetAt) &&
-				now.Before(w.ResetAt) && !w.Stale && w.Remaining > 0 && w.Source == prior.Source &&
-				w.Slot == prior.Slot && w.Family == prior.Family && w.DurationSeconds == prior.DurationSeconds &&
-				w.ResetAt.Sub(prior.ResetAt).Abs() <= WindowJitter*time.Millisecond {
+			w := c.Windows[fall.Kind]
+			if !now.Before(w.ObservedAt) && now.Sub(fall.ObservedAt) <= s.cfg.staleAfter() && now.Before(fall.ResetAt) &&
+				now.Before(w.ResetAt) && !w.Stale && w.Remaining > 0 && w.Source == fall.Source &&
+				w.Slot == fall.Slot && w.Family == fall.Family && w.DurationSeconds == fall.DurationSeconds &&
+				w.ResetAt.Sub(fall.ResetAt).Abs() <= WindowJitter*time.Millisecond {
 				out = append(out, CredInfo{ID: c.ID, Provider: c.Provider, Index: c.Index})
 			}
 		}
@@ -1548,9 +1548,6 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 		if e == nil && mayWait && !s.inflight[ek].IsZero() {
 			return PickResult{}, s.recorded
 		}
-	}
-	if best.Blocked && s.creds[best.ID].Provider == "codex" && !s.creds[best.ID].Disabled {
-		return PickResult{Handled: true, Reject: true, Reason: best.Reason}, nil
 	}
 	reason := best.Reason
 	var why leaving
