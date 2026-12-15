@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -79,12 +78,21 @@ func manualRequest(t *testing.T, session, model, body, wantTarget, stop string) 
 	}
 }
 
-func manualClaudeWeek(t *testing.T, now time.Time, used int) {
+func manualWeek(t *testing.T, now time.Time, id, provider string, remaining float64) {
 	t.Helper()
-	body := fmt.Sprintf(`{"five_hour":null,"seven_day":{"utilization":%d,"resets_at":%q}}`,
-		used, now.Add(time.Hour).UTC().Format(time.RFC3339Nano))
-	if !state.ReadUsage("a", "claude", []byte(body), now) {
-		t.Fatal("invalid Claude weekly reading")
+	reset := now.Add(time.Hour)
+	state.Import(core.Persisted{SchemaVersion: core.SchemaVersion, Accounts: map[string]core.SavedAccount{
+		id: {
+			Provider: provider,
+			Windows: map[string]core.Window{
+				core.KindWeekly: {Remaining: remaining, ResetAt: reset, ObservedAt: now, Source: "poll"},
+			},
+			Absent: []string{core.KindFiveHour},
+		},
+	}})
+	week := state.Export().Accounts[id].Windows[core.KindWeekly]
+	if _, present, absent := state.FiveHour(id); present || !absent || week.Remaining != remaining || !week.ResetAt.Equal(reset) {
+		t.Fatalf("invalid %s weekly reading: %+v, 5h present=%t absent=%t", provider, week, present, absent)
 	}
 }
 
@@ -95,7 +103,7 @@ func TestManualRouteGuards(t *testing.T) {
 	state = core.New("boot", nil)
 	now := time.Now()
 	state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "codex"}})
-	manualClaudeWeek(t, now, 100)
+	manualWeek(t, now, "a", "claude", 0)
 	acceptKey("owner")
 	const source = "claude-opus-5-5"
 	const main = `{"tools":[{"name":"Read"}]}`
@@ -132,7 +140,7 @@ func TestManualRoutes(t *testing.T) {
 			now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 			state = core.New("boot", func() time.Time { return now })
 			const source = "claude-opus-5-5"
-			target, used := "gpt-6.1-sol", 50
+			target, remaining := "gpt-6.1-sol", 0.5
 			// A policy-shaped addition has no authority, even for a model the menu lists.
 			const settings = `policy:
   version: 1
@@ -143,18 +151,15 @@ func TestManualRoutes(t *testing.T) {
       - {provider: codex, model: gpt-6.1-sol, mode: ask}
 `
 			if entry == "alert" {
-				target, used = "gpt-5-sol", 100
+				target, remaining = "gpt-5-sol", 0
 			}
 			raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte(settings)})
 			if err := configure(raw); err != nil {
 				t.Fatal(err)
 			}
 			state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "codex"}})
-			manualClaudeWeek(t, now, used)
-			const week = `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":30,"reset_after_seconds":3600},"secondary_window":null}}`
-			if !state.ReadUsage("b", "codex", []byte(week), now) {
-				t.Fatal("invalid Codex weekly reading")
-			}
+			manualWeek(t, now, "a", "claude", remaining)
+			manualWeek(t, now, "b", "codex", 0.7)
 			// The registry can check a mapped fallback. It cannot reconstruct the band's menu.
 			state.UpdateRegistry([]core.Registered{{ID: "b", Models: []string{"gpt-5-sol", "gpt-9-forged"}}})
 			state.Observe(core.Usage{SessionID: "claude:s1", AuthID: "a", Provider: "claude", Model: source, ClientKey: "owner", RequestedAt: now, Input: 119990, Output: 10})
