@@ -413,7 +413,8 @@ describe('what the plugin is still confirming or could not read', () => {
     expect(markup).toContain('Account · 7 days · Confirming');
     expect(markup).toContain('Updated 30 min ago');
     expect(markup).toContain('>Counted in 4 min<');
-    expect(markup).toContain('A reading fell to 0% used with its reset time unchanged');
+    expect(markup).toContain('Reported usage fell to 0%.');
+    expect(markup).toContain('by the same method at least a minute after the drop');
   });
 
   test('a fresh week awaiting confirmation keeps its figure without a stale marker', () => {
@@ -428,6 +429,9 @@ describe('what the plugin is still confirming or could not read', () => {
       const markup = weeklyWith({ ...scoped, ...fields });
       expect(markup).toContain(`>Weekly </span>37%${staleMark}`);
       expect(markup).toContain('Account · 7 days · Stale');
+      expect(markup).toContain(
+        'The last valid reading may be too old, or the latest reading may be invalid.'
+      );
       expect(markup).not.toContain('Counted in');
     }
   });
@@ -444,8 +448,8 @@ describe('what the plugin is still confirming or could not read', () => {
     const markup = weeklyWith({ confirming });
     expect(markup).toContain('>Weekly </span>37%<');
     expect(markup).toContain('>Counted in 4 min<');
-    expect(markup).toContain('A reading fell to 0% used with its reset time unchanged');
-    expect(markup).toContain('in 4 min at the latest');
+    expect(markup).toContain('Reported usage fell to 0%.');
+    expect(markup).toContain('The previous value stays in effect for up to 4 min.');
   });
 
   test('an account whose last read failed says why on its row', () => {
