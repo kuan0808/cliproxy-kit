@@ -676,7 +676,7 @@ func (s *State) healthLocked(provider, model string, now time.Time) string {
 		any = true
 		r := s.classifyLocked(c, model, now)
 		switch {
-		case r.Tier == 2:
+		case r.Tier == 2 && r.Reason != nonweeklyMeasured:
 			unknown = true
 		case !r.Blocked:
 			return "healthy"

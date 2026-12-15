@@ -42,7 +42,22 @@ describe('QuotaLedger rendering', () => {
               absent: ['5h'],
               credits: { state: 'some', balance: 42.5, read_at: at, stale: true },
               windows: [
-                { kind: '7d', remaining: 0.75, observed_at: at },
+                {
+                  kind: '7d',
+                  scope: 'shared',
+                  duration_seconds: 604800,
+                  coverage: 'measured',
+                  remaining: 0.75,
+                  observed_at: at,
+                },
+                {
+                  kind: '8h',
+                  scope: 'shared',
+                  duration_seconds: 28800,
+                  coverage: 'confirming',
+                  remaining: 0.2,
+                  observed_at: at,
+                },
                 {
                   kind: '30d@astra',
                   family: 'astra',
@@ -51,7 +66,6 @@ describe('QuotaLedger rendering', () => {
                   scope: 'q1',
                   metric: 'share',
                   remaining: 0.1,
-                  stale: true,
                   coverage: 'stale',
                   source: 'poll',
                   observed_at: at,
@@ -65,6 +79,9 @@ describe('QuotaLedger rendering', () => {
     const markup = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
     expect(markup).toContain('Weekly </span>25%');
     expect(markup).toContain('30-day Astra </span>90%');
+    expect(markup).toContain('title="Scope shared">Account · 7 days · Measured');
+    expect(markup).toContain('Account · 8 hours · Confirming');
+    expect(markup).toContain('title="Scope q1">Astra · 30 days · stale');
     expect(markup).toContain('Credits · 42.5 left');
     expect(markup).toContain('Updated 3 min ago');
     expect(markup).toContain('stale');
@@ -104,6 +121,7 @@ describe('QuotaLedger rendering', () => {
     const markup = render({ snapshot: { status: 'live', snapshot: weeklyOnly, failure: null } });
     expect(markup).toContain('The provider reports no separate quota for: 5-hour, Weekly Fable');
     expect(markup).not.toContain('data-label="5-hour"');
+    expect(markup).not.toContain('title="Scope ');
 
     const twin = weeklyOnly.providers.claude.credentials[1];
     twin.windows = [

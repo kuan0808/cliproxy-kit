@@ -5,6 +5,7 @@ import type {
   QuotaPilotUsage,
   QuotaPilotUsageAccount,
   QuotaPilotUsageProject,
+  QuotaPilotWindow,
 } from '@/types';
 
 /** "<0.1%", "4.2%", "52%": a share with one decimal while it is small. */
@@ -141,6 +142,35 @@ export function kindLabel(t: TFunction, kind: string): string {
     : duration;
   const name = family ? `${label} ${modelOf(family)}` : label;
   return slot === 'secondary' ? `${name} · ${t('quota_ledger.secondary')}` : name;
+}
+
+function windowDuration(seconds: number, locale?: string) {
+  if (seconds <= 0 || !Number.isInteger(seconds)) return '';
+  const [unit, size] = Object.entries({ day: 86400, hour: 3600, minute: 60 }).find(
+    ([, n]) => seconds % n === 0
+  ) ?? (['second', 1] as const);
+  return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(
+    seconds / size
+  );
+}
+
+export function readingLabel(
+  t: TFunction,
+  reading: NonNullable<QuotaPilotWindow['reading']>,
+  locale?: string
+): string {
+  const { family, durationSeconds, coverage } = reading;
+  const status =
+    coverage === 'measured' || coverage === 'confirming' || coverage === 'stale'
+      ? coverage
+      : 'unknown';
+  return [
+    family ? modelOf(family) : t('quota_ledger.account'),
+    windowDuration(durationSeconds, locale),
+    t(`quota_ledger.${status}`),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** Meter colour by how much is used. */

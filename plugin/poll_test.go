@@ -210,9 +210,38 @@ func TestAReadForThePoolDoesNotPutTheLoopsPollOff(t *testing.T) {
 	})
 }
 
+func TestAResetInPlaceSettlesBetweenDefaultPolls(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		twoClaudeAccounts(h)
+		reset := time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
+		h.usage["claude-a.json"] = func() (int, string) {
+			used := 0
+			if h.reads["claude-a.json"] == 1 {
+				used = 100
+			}
+			return http.StatusOK, fmt.Sprintf(`{"seven_day":{"utilization":%d,"resets_at":%q}}`, used, reset)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer synctest.Wait()
+		defer cancel()
+		state.Observe(core.Usage{Provider: "claude", SessionID: "claude:busy", AuthID: "claude-b.json", RequestedAt: time.Now()})
+		go pollLoop(ctx)
+		time.Sleep(10*time.Minute + 40*time.Second)
+		synctest.Wait()
+		if h.reads["claude-a.json"] != 2 || len(h.cleared) != 0 {
+			t.Fatalf("before settlement: reads %v, clears %v", h.reads, h.cleared)
+		}
+		time.Sleep(6 * time.Minute)
+		synctest.Wait()
+		if h.reads["claude-a.json"] != 2 || !slices.Equal(h.cleared, []string{"1"}) {
+			t.Fatalf("want one clear without a third poll: reads %v, clears %v", h.reads, h.cleared)
+		}
+	})
+}
+
 // A reset in place that Refresh reads waits for a reading that agrees, a minute on. While the
 // proxy is quiet the poll loop reads nothing for it: Refresh a minute on confirms it, and with no
-// reading the wait takes it. Only confirmation clears the cooldown.
+// reading the wait takes it.
 func TestAResetInPlaceIsConfirmedByTheNextReadingAMinuteOn(t *testing.T) {
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		twoClaudeAccounts(h)
@@ -289,7 +318,7 @@ func TestAResetInPlaceIsConfirmedByTheNextReadingAMinuteOn(t *testing.T) {
 		if got := readsOfA() - before; got != 0 {
 			t.Fatalf("the loop read a %d times while the proxy was quiet", got)
 		}
-		if w := weekly(); w.Remaining != 1 || w.Confirming != nil || !slices.Equal(cleared(), []string{"1"}) {
+		if w := weekly(); w.Remaining != 1 || w.Confirming != nil || !slices.Equal(cleared(), []string{"1", "1"}) {
 			t.Fatalf("after the wait: %+v confirming %+v, cleared %v", w, w.Confirming, cleared())
 		}
 	})

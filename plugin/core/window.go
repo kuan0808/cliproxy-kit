@@ -7,7 +7,7 @@ import "time"
 // the live state and for the usage report alike:
 //
 //   - a reading names its window by when it resets; one naming an earlier window is a late one;
-//   - within a window use only grows: the highest reading stands, in whatever order they came, and
+//   - within a window use only grows: the highest accepted reading stands, and
 //     a reading older than one already taken says nothing newer (a long request's headers, timed
 //     when it was sent, can arrive after a poll);
 //   - a later reset begins the next window;
@@ -67,14 +67,14 @@ type track[T any] struct {
 
 // fall is a fall waiting for the readings after it.
 type fall[T any] struct {
-	s     sample
-	tag   T
-	peak  float64 // the window's highest before it
-	last  float64 // the latest reading of the window read since
-	lastT int64   // when that was read
-	seen  bool    // one came
-	held  []held[T]
-	plain bool // within planChange of a plan change
+	s        sample
+	tag      T
+	peak     float64 // the window's highest before it
+	last     float64 // the latest reading of the window read since
+	lastT    int64   // when that was read
+	seen     bool    // one came
+	held     []held[T]
+	conflict bool
 }
 
 type held[T any] struct {
@@ -83,7 +83,7 @@ type held[T any] struct {
 }
 
 // add takes the next reading in the order they were read.
-func (k *track[T]) add(s sample, tag T) {
+func (k *track[T]) add(s sample, tag T) bool {
 	if k.fall != nil && s.t-k.fall.s.t > lateReading {
 		k.decide()
 	}
@@ -92,9 +92,14 @@ func (k *track[T]) add(s sample, tag T) {
 		k.started, k.w, k.peak, k.last = true, s.w, s.u, s.t
 		k.emit(tag, begins)
 	case s.w < k.w-WindowJitter:
+		if k.fall != nil {
+			k.fall.conflict = true
+		}
 		k.emit(tag, late)
+		return false
 	case s.w > k.w+WindowJitter:
 		if k.fall != nil {
+			k.fall.conflict = true
 			k.decide() // its window ended; what came before decides it
 		}
 		k.w, k.peak, k.until, k.last = s.w, s.u, 0, s.t
@@ -110,27 +115,28 @@ func (k *track[T]) add(s sample, tag T) {
 			k.decide() // a reading a minute on agrees: no late reading trails that far
 		}
 	default:
-		k.same(s, tag)
+		return k.same(s, tag)
 	}
+	return true
 }
 
 // same takes a reading of the current window with no fall waiting.
-func (k *track[T]) same(s sample, tag T) {
+func (k *track[T]) same(s sample, tag T) bool {
 	drop := resetDrop
 	if k.planAt > 0 && s.t >= k.planAt && s.t-k.planAt <= planChange {
 		drop = 0
 	}
 	switch {
-	case s.t <= k.until && s.u > k.mid:
+	case s.t <= k.until && s.u > k.mid, s.u < k.peak-drop && s.t < k.last:
 		k.emit(tag, late)
-	case s.u < k.peak-drop && s.t < k.last:
-		k.emit(tag, late) // read before a reading already taken, which stood higher
+		return false
 	case s.u < k.peak-drop:
 		k.fall = &fall[T]{s: s, tag: tag, peak: k.peak}
 	default:
 		k.peak, k.last = max(k.peak, s.u), max(k.last, s.t)
 		k.emit(tag, counts)
 	}
+	return true
 }
 
 // decide settles the waiting fall, then takes the readings that waited behind it.
@@ -161,12 +167,27 @@ func (k *track[T]) planChanged(t int64) {
 	k.planAt = t
 }
 
+func (c *Cred) latest(kind string) time.Time {
+	if k := c.tracks[kind]; k != nil && k.fall != nil {
+		if held := k.fall.held; len(held) > 0 {
+			return held[len(held)-1].tag.ObservedAt
+		}
+		return k.fall.tag.ObservedAt
+	}
+	return c.Windows[kind].ObservedAt
+}
+
 // A header can update just one slot. Preserve a sibling at the same
 // duration and reject delayed readings before retiring an obsolete duration.
 func (c *Cred) placeSlot(w *Window) bool {
+	for kind, old := range c.Windows {
+		if old.Slot == w.Slot && old.Family == w.Family && c.latest(kind).After(w.ObservedAt) {
+			return false
+		}
+	}
 	if w.Source == "header" {
 		if other, ok := c.Windows[w.Kind]; ok && other.Slot != "" && other.Slot != w.Slot {
-			if other.ObservedAt.After(w.ObservedAt) {
+			if c.latest(other.Kind).After(w.ObservedAt) {
 				return false
 			}
 			if w.Slot == "secondary" {
@@ -180,13 +201,7 @@ func (c *Cred) placeSlot(w *Window) bool {
 		}
 	}
 	for kind, old := range c.Windows {
-		if old.Slot != w.Slot || old.Family != w.Family {
-			continue
-		}
-		if old.ObservedAt.After(w.ObservedAt) {
-			return false
-		}
-		if kind != w.Kind {
+		if old.Slot == w.Slot && old.Family == w.Family && kind != w.Kind {
 			delete(c.Windows, kind)
 			delete(c.tracks, kind)
 		}
@@ -195,10 +210,10 @@ func (c *Cred) placeSlot(w *Window) bool {
 }
 
 // observe applies one reading to the account's window of its kind by the window rules.
-func (c *Cred) observe(w Window) {
+func (c *Cred) observe(w Window) bool {
 	old, ok := c.Windows[w.Kind]
-	if ok && w.ObservedAt.Before(old.ObservedAt) {
-		return
+	if ok && w.ObservedAt.Before(c.latest(w.Kind)) {
+		return false
 	}
 	if ok && (old.Stale || old.Slot != w.Slot || old.Family != w.Family || old.DurationSeconds != w.DurationSeconds) {
 		delete(c.Windows, w.Kind)
@@ -212,7 +227,7 @@ func (c *Cred) observe(w Window) {
 	if w.ResetAt.IsZero() {
 		key = k.w // a reading that does not say its reset counts in the current window
 	}
-	k.add(sample{w.ObservedAt.UnixMilli(), key, 1 - w.Remaining}, w)
+	return k.add(sample{w.ObservedAt.UnixMilli(), key, 1 - w.Remaining}, w)
 }
 
 // trackOf starts the rules for a window kind from the reading in force, kept across a restart.
@@ -231,22 +246,26 @@ func (c *Cred) trackOf(kind string) *track[Window] {
 	return k
 }
 
-func confirmedReset(old Window, f *fall[Window]) bool {
+func confirmedReset(old Window, f *fall[Window]) *Window {
 	w := f.tag
-	if !f.seen || f.lastT-f.s.t < confirmAfter || !w.ObservedAt.After(old.ObservedAt) ||
+	if f.conflict || old.Stale || old.ObservedAt.IsZero() || !w.ObservedAt.After(old.ObservedAt) ||
 		w.Remaining-old.Remaining <= resetDrop || old.Source == "" || old.Source != w.Source {
-		return false
+		return nil
 	}
 	earliest := min(old.ResetAt.UnixMilli(), w.ResetAt.UnixMilli())
 	latest := max(old.ResetAt.UnixMilli(), w.ResetAt.UnixMilli())
 	for _, h := range f.held {
-		if h.tag.Source != old.Source {
-			return false
+		if h.tag.Source != old.Source || h.s.u > (f.peak+f.s.u)/2 {
+			return nil
 		}
 		reset := h.tag.ResetAt.UnixMilli()
 		earliest, latest = min(earliest, reset), max(latest, reset)
 	}
-	return f.lastT < earliest && latest-earliest <= WindowJitter
+	if max(f.s.t, f.lastT) >= earliest || latest-earliest > WindowJitter {
+		return nil
+	}
+	old.ResetAt = time.UnixMilli(earliest)
+	return &old
 }
 
 // apply takes a reading's verdict into the window in force.
@@ -256,8 +275,8 @@ func (c *Cred) apply(w Window, v verdict) {
 		if v == restart {
 			c.startedOver = w.ObservedAt
 			old := c.Windows[w.Kind]
-			if confirmedReset(old, c.tracks[w.Kind].fall) {
-				c.resetInPlace = true // a reset in place: the proxy's cooldown is to be cleared
+			if prior := confirmedReset(old, c.tracks[w.Kind].fall); prior != nil {
+				c.resetInPlace = prior
 			}
 		}
 	case counts:
@@ -265,9 +284,6 @@ func (c *Cred) apply(w Window, v verdict) {
 			w.Remaining = min(w.Remaining, old.Remaining) // the highest use stands
 			if w.ResetAt.IsZero() {
 				w.ResetAt = old.ResetAt
-			}
-			if old.ObservedAt.After(w.ObservedAt) {
-				w.ObservedAt, w.Source = old.ObservedAt, old.Source
 			}
 		}
 	default:
@@ -311,7 +327,7 @@ func startsOverInPlace(t, reset time.Time) bool {
 func (c *Cred) planChanged(at time.Time) {
 	c.planAt = at
 	c.tracks = nil
-	c.resetInPlace = false
+	c.resetInPlace = nil
 	c.Absent, c.coverage = nil, nil
 	c.creditsStale = true
 	for kind, w := range c.Windows {

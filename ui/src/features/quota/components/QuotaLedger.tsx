@@ -6,6 +6,7 @@
  * All maths lives in ledgerModel.ts; this file is layout only.
  */
 
+import type { TFunction } from 'i18next';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -36,7 +37,7 @@ import {
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotTimeline } from '../hooks/useQuotaPilotUsage';
 import { lastingOf, type Lasting } from '../timelineModel';
-import { failureText, formatDayTime, kindLabel } from '../usageFormat';
+import { failureText, formatDayTime, kindLabel, readingLabel } from '../usageFormat';
 import { DAY_MS } from '../timelineModel';
 import { readQuotaUiState, writeQuotaUiState } from '../uiState';
 import styles from './QuotaLedger.module.scss';
@@ -490,7 +491,9 @@ function RunsOut({
 }
 
 /** A plugin reason in the panel's language; an unknown one as the plugin wrote it. */
-function reasonText(reason: string, t: (key: string, vars?: Record<string, string>) => string): string {
+function reasonText(reason: string, t: TFunction): string {
+  const spent = /^(\d+[dhms](?:#secondary)?) quota used up$/.exec(reason);
+  if (spent) return t('quota_ledger.reason_window_used', { window: kindLabel(t, spent[1]) });
   const known = reasonKey(reason);
   return known ? t(`quota_ledger.${known.key}`, known.family ? { family: known.family } : undefined) : reason;
 }
@@ -613,6 +616,8 @@ function LedgerRowItem({
           <span className={styles.next} title={t('quota_ledger.next_title')}>
             {t('quota_ledger.next')}
           </span>
+        ) : row.reason === 'non-weekly quota measured' ? (
+          <span>{reason}</span>
         ) : null}
         {row.readFailure && (
           // Its figures are the last ones read; the next poll tries again.
@@ -676,7 +681,7 @@ function LedgerMeter({
   const { t } = useTranslation();
   const reset = resetOf(quotaWindow.resetAtMs, now, locale);
   // A fall held until a reading confirms it: when it counts at the latest.
-  const { confirming } = quotaWindow;
+  const { confirming, reading, stale } = quotaWindow;
   const counted = confirming &&
     confirming.byMs > now && {
       value: confirming.used,
@@ -687,14 +692,14 @@ function LedgerMeter({
     <div
       className={styles.meter}
       data-label={label}
-      data-stale={quotaWindow.stale ? 'true' : undefined}
-      title={quotaWindow.stale ? t('quota_ledger.stale_title') : undefined}
+      data-stale={stale ? 'true' : undefined}
+      title={stale ? t('quota_ledger.stale_title') : undefined}
     >
       <div className={styles.meterHead}>
         <span className={styles.meterValue}>
           <span className={styles.srOnly}>{label} </span>
           {used}%
-          {quotaWindow.stale && <StaleMark />}
+          {stale && <StaleMark />}
         </span>
         {counted ? (
           <span
@@ -717,7 +722,12 @@ function LedgerMeter({
           style={{ width: `${used}%` }}
         />
       </div>
-      <ReadingAge at={quotaWindow.observedAtMs} now={now} stale={quotaWindow.stale} />
+      {reading && (
+        <span className={styles.age} title={t('quota_ledger.scope', { scope: reading.scope })}>
+          {readingLabel(t, reading, locale)}
+        </span>
+      )}
+      <ReadingAge at={quotaWindow.observedAtMs} now={now} stale={stale && !reading} />
       {runsOut}
     </div>
   );

@@ -104,7 +104,7 @@ func TestSnapshotResolvesManualFallbackOffersWithZeroResets(t *testing.T) {
 }
 
 func TestSnapshotOmitsUnavailableManualFallbacks(t *testing.T) {
-	for _, reason := range []string{"healthy", "one account available", "unknown", "all targets exhausted", "no account", "no map", "cycle"} {
+	for _, reason := range []string{"healthy", "one account available", "unknown", "all targets exhausted", "spent month", "no account", "no map", "cycle"} {
 		t.Run(reason, func(t *testing.T) {
 			cfg := Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5", "claude": "codex:gpt-6-sol"}}
 			s, c, in := fableSetup(t, cfg)
@@ -118,12 +118,14 @@ func TestSnapshotOmitsUnavailableManualFallbacks(t *testing.T) {
 			switch reason {
 			case "unknown":
 				c.add(26 * time.Minute)
-			case "all targets exhausted", "no account", "cycle":
+			case "all targets exhausted", "spent month", "no account", "cycle":
 				for _, id := range []string{"claude-a", "claude-b"} {
 					weeklyOnly(s, c, id, 0, 3*24*time.Hour)
 				}
 				if reason == "all targets exhausted" {
 					s.MergeWindows("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0, ObservedAt: c.t}})
+				} else if reason == "spent month" {
+					s.ReadUsage("codex-a", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25},"secondary_window":{"limit_window_seconds":2592000,"used_percent":100}}}`), c.t)
 				} else if reason == "no account" {
 					s.UpdateInventory([]CredInfo{{ID: "claude-a", Provider: "claude"}, {ID: "claude-b", Provider: "claude"}})
 				} else {

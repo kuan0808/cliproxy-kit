@@ -11,11 +11,8 @@ export interface QuotaPilotWindow {
   /** Older plugins report only five-hour and weekly windows. */
   reading?: {
     scope: string;
-    metric: string;
     durationSeconds: number;
     family: string;
-    slot: string;
-    source: string;
     coverage: string;
   };
   kind: string;
@@ -41,7 +38,7 @@ export interface QuotaPilotCredential {
   plan: string;
   /** Routing order; 1 is the account a new session gets. */
   order: number;
-  /** 1 ready, 2 quota unknown, 3 limited. */
+  /** 1 ready, 2 no weekly ranking, 3 limited. */
   tier: number;
   reason: string;
   /** Sessions bound to this account now. */

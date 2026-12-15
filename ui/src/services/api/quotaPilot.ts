@@ -64,25 +64,24 @@ const HEALTH_VALUES = new Set<string>(['healthy', 'exhausted', 'unknown']);
 const normalizeWindow = (value: unknown): QuotaPilotWindow | null => {
   if (!isRecord(value)) return null;
   const kind = asString(value.kind);
-  if (!kind || (value.scope && !Number.isFinite(value.remaining))) return null;
+  const scope = asString(value.scope);
+  const stale = value.stale === true || value.coverage === 'stale';
+  if (!kind || (scope && !Number.isFinite(value.remaining))) return null;
   return {
     kind,
     label: asString(value.label) || kind,
-    reading: value.scope
+    reading: scope
       ? {
-          scope: asString(value.scope),
-          metric: asString(value.metric),
+          scope,
           durationSeconds: asNumber(value.duration_seconds),
           family: asString(value.family),
-          slot: asString(value.slot),
-          source: asString(value.source),
-          coverage: asString(value.coverage),
+          coverage: stale ? 'stale' : asString(value.coverage),
         }
       : undefined,
     remaining: Math.min(1, Math.max(0, asNumber(value.remaining))),
     resetAtMs: asInstantMs(value.reset_at),
     observedAtMs: asInstantMs(value.observed_at),
-    stale: value.stale === true,
+    stale,
     confirming: normalizeConfirming(value.confirming),
   };
 };

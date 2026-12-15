@@ -107,7 +107,7 @@ type Cred struct {
 	readStatus   int // the HTTP status of that failure, 0 for none
 	// resetInPlace is set when a window started over in place before its reset, leaving quota, until
 	// the proxy is asked to clear its own cooldown on the account (TakeCooldownClears).
-	resetInPlace bool
+	resetInPlace *Window
 }
 
 // CredInfo is the inventory the host reports for a credential.
@@ -466,7 +466,7 @@ func (s *State) SetIdentity(authID, account string) {
 	if previous := s.identities[authID].Account; previous != "" && previous != account {
 		if c := s.creds[authID]; c != nil {
 			c.Windows = map[string]Window{}
-			c.Absent, c.coverage, c.tracks, c.resetInPlace = nil, nil, nil, false
+			c.Absent, c.coverage, c.tracks, c.resetInPlace = nil, nil, nil, nil
 			c.Plan, c.credits, c.creditsAt, c.creditsStale = "", Credits{}, time.Time{}, false
 			c.pollAt, c.planAt = time.Time{}, time.Time{}
 		}
@@ -756,20 +756,26 @@ func (s *State) UpdateInventory(list []CredInfo) {
 // memberLocked is the account the host holds under id; nil once the host's list, read, does not
 // name it: a late record of a removed account is history, not an account again.
 func (s *State) memberLocked(id, provider string) *Cred {
-	if id == "" || s.inventoryLoaded && s.creds[id] == nil {
+	c := s.creds[id]
+	if id == "" || s.inventoryLoaded && (c == nil || provider != "" && !strings.EqualFold(c.Provider, provider)) {
 		return nil
 	}
 	return s.credLocked(id, provider)
 }
 
 func (s *State) credLocked(id, provider string) *Cred {
+	provider = strings.ToLower(provider)
 	c := s.creds[id]
+	if c != nil && provider != "" && c.Provider != "" && c.Provider != provider {
+		delete(s.identities, id)
+		c = nil
+	}
 	if c == nil {
 		c = &Cred{ID: id, Windows: map[string]Window{}}
 		s.creds[id] = c
 	}
 	if provider != "" {
-		c.Provider = strings.ToLower(provider)
+		c.Provider = provider
 	}
 	return c
 }
@@ -781,17 +787,16 @@ func (s *State) SetPlan(authID, provider, plan string) {
 	if authID == "" || plan == "" {
 		return
 	}
-	s.setPlanLocked(authID, provider, plan)
+	s.setPlanLocked(authID, provider, plan, s.now())
 }
 
-func (s *State) setPlanLocked(authID, provider, plan string) {
+func (s *State) setPlanLocked(authID, provider, plan string, at time.Time) {
 	if c := s.memberLocked(authID, provider); c != nil && plan != "" && c.Plan != plan {
 		if c.Plan != "" {
 			// A plan change can start the windows over by any amount: the log says when, for the
 			// report's walk.
-			now := s.now()
-			c.planChanged(now)
-			s.log = append(s.log, LogEntry{T: now.UnixMilli(), Account: authID, Provider: strings.ToLower(provider), Poll: true, Plan: plan})
+			c.planChanged(at)
+			s.log = append(s.log, LogEntry{T: at.UnixMilli(), Account: authID, Provider: strings.ToLower(provider), Poll: true, Plan: plan})
 		}
 		c.Plan = plan
 		s.dirty = true
@@ -799,17 +804,14 @@ func (s *State) setPlanLocked(authID, provider, plan string) {
 }
 
 func (c *Cred) invalidateReadings(at time.Time) {
-	if !c.creditsAt.After(at) {
-		c.creditsStale = true
-	}
 	for kind, w := range c.Windows {
-		if w.ObservedAt.After(at) {
+		if c.latest(kind).After(at) {
 			continue
 		}
 		w.Stale = true
 		c.Windows[kind] = w
 		delete(c.tracks, kind)
-		c.resetInPlace = false
+		c.resetInPlace = nil
 	}
 }
 
@@ -827,7 +829,7 @@ func (s *State) NoteReadAt(authID, failure string, status int, at time.Time) {
 }
 
 // TakeCooldownClears returns, once each, the accounts whose window reset in place since the last
-// call, by auth index, after a confirming reading.
+// call, by auth index.
 func (s *State) TakeCooldownClears() []CredInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -837,9 +839,15 @@ func (s *State) TakeCooldownClears() []CredInfo {
 		for kind := range c.tracks {
 			c.settle(kind, now)
 		}
-		if c.resetInPlace {
-			out = append(out, CredInfo{ID: c.ID, Provider: c.Provider, Index: c.Index})
-			c.resetInPlace = false
+		if prior := c.resetInPlace; prior != nil {
+			c.resetInPlace = nil
+			w := c.Windows[prior.Kind]
+			if !now.Before(w.ObservedAt) && now.Sub(prior.ObservedAt) <= s.cfg.staleAfter() && now.Before(prior.ResetAt) &&
+				now.Before(w.ResetAt) && !w.Stale && w.Remaining > 0 && w.Source == prior.Source &&
+				w.Slot == prior.Slot && w.Family == prior.Family && w.DurationSeconds == prior.DurationSeconds &&
+				w.ResetAt.Sub(prior.ResetAt).Abs() <= WindowJitter*time.Millisecond {
+				out = append(out, CredInfo{ID: c.ID, Provider: c.Provider, Index: c.Index})
+			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
@@ -917,7 +925,7 @@ func (s *State) MergeWindows(authID, provider string, windows []Window) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	windows = s.mergeWindowsLocked(authID, provider, windows)
-	s.logReadingLocked(authID, provider, windows)
+	s.logReadingLocked(authID, provider, windows, s.now())
 }
 
 // ReadUsage accepts one complete provider response as a unit. A missing slot
@@ -934,11 +942,11 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 		return false
 	}
 	// A superseded but readable response is not a provider error.
-	if at.Before(c.pollAt) || at.Before(c.creditsAt) || at.Before(c.planAt) {
+	if at.Before(c.pollAt) || at.Before(c.planAt) {
 		return coverage != nil
 	}
-	for _, old := range c.Windows {
-		if old.ObservedAt.After(at) {
+	for kind := range c.Windows {
+		if c.latest(kind).After(at) {
 			return coverage != nil
 		}
 	}
@@ -950,25 +958,27 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	}
 	if coverage == nil {
 		c.readFailure, c.readStatus = "unreadable", 0
+		c.creditsStale = true
 		c.invalidateReadings(at)
 		s.dirty = true
 		return false
 	}
 	c.readFailure, c.readStatus = "", 0
 	if provider == "codex" {
-		s.setPlanLocked(id, provider, CodexPlan(body))
+		s.setPlanLocked(id, provider, CodexPlan(body), at)
 		c.credits, c.creditsAt, c.creditsStale = CodexCredits(body), at, false
 	}
 	c.pollAt, c.coverage = at, coverage
-	s.mergeWindowsLocked(id, provider, windows)
+	accepted := s.mergeWindowsLocked(id, provider, windows)
 	c.absentAfter(windows)
-	s.logReadingLocked(id, provider, windows)
+	s.dirty = true
+	s.logReadingLocked(id, provider, accepted, at)
 	return true
 }
 
-func (s *State) logReadingLocked(authID, provider string, windows []Window) {
+func (s *State) logReadingLocked(authID, provider string, windows []Window, at time.Time) {
 	if r, ok := readingOf(windows); authID != "" && ok {
-		r.T, r.Account, r.Provider, r.Poll = s.now().UnixMilli(), authID, strings.ToLower(provider), true
+		r.T, r.Account, r.Provider, r.Poll = at.UnixMilli(), authID, strings.ToLower(provider), true
 		s.log = append(s.log, r)
 	}
 }
@@ -976,18 +986,19 @@ func (s *State) logReadingLocked(authID, provider string, windows []Window) {
 func (s *State) mergeWindowsLocked(authID, provider string, windows []Window) []Window {
 	c := s.memberLocked(authID, provider)
 	if c == nil || len(windows) == 0 {
-		return windows
+		return nil
 	}
 	accepted := make([]Window, 0, len(windows))
 	for _, w := range windows {
-		if w.Source == "header" && w.ObservedAt.Before(c.pollAt) {
+		if w.Source == "header" && (w.ObservedAt.Before(c.pollAt) || w.ObservedAt.Before(c.planAt)) {
 			continue
 		}
 		if w.Slot != "" && !c.placeSlot(&w) {
 			continue
 		}
-		c.observe(w)
-		accepted = append(accepted, w)
+		if c.observe(w) {
+			accepted = append(accepted, w)
+		}
 	}
 	s.dirty = true
 	return accepted
@@ -1046,22 +1057,17 @@ func (s *State) Observe(u Usage) {
 	// window is used up is a quota refusal, not a rate limit to retry.
 	var windows []Window
 	if u.AuthID != "" && supported {
-		if c := s.memberLocked(u.AuthID, provider); c != nil && u.AuthIndex != "" {
+		c := s.memberLocked(u.AuthID, provider)
+		if c != nil && u.AuthIndex != "" {
 			c.Index = u.AuthIndex
 		}
 		var valid bool
 		windows, valid = readHeaders(provider, u.ResponseHeader, at)
-		if c := s.creds[u.AuthID]; c != nil {
-			if !valid {
-				windows = nil
+		if !valid {
+			windows = nil
+			if c != nil && !at.Before(c.pollAt) && !at.Before(c.planAt) {
 				c.invalidateReadings(at)
 				s.dirty = true
-			} else if provider == "codex" && !at.Before(c.creditsAt) && !at.Before(c.planAt) && !at.Before(c.pollAt) {
-				plan, credits, hasCredits := codexHeaderDetails(u.ResponseHeader)
-				s.setPlanLocked(u.AuthID, provider, plan)
-				if hasCredits {
-					c.credits, c.creditsAt, c.creditsStale = credits, at, false
-				}
 			}
 		}
 		windows = s.mergeWindowsLocked(u.AuthID, provider, windows)
@@ -1543,6 +1549,9 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 			return PickResult{}, s.recorded
 		}
 	}
+	if best.Blocked && s.creds[best.ID].Provider == "codex" && !s.creds[best.ID].Disabled {
+		return PickResult{Handled: true, Reject: true, Reason: best.Reason}, nil
+	}
 	reason := best.Reason
 	var why leaving
 	switch {
@@ -1673,7 +1682,7 @@ func FallbackPick(cands []Candidate) string {
 // Ranked is one credential in routing order.
 type Ranked struct {
 	ID      string
-	Tier    int // 1 ready, 2 unknown, 3 limited
+	Tier    int // 1 ready, 2 no weekly ranking, 3 limited
 	Reason  string
 	Blocked bool      // known to be unable to serve right now
 	Resting bool      // it rests: it serves only when nothing else can
@@ -1692,23 +1701,7 @@ func (s *State) rankLocked(cands []Candidate, model string, now time.Time, offer
 	out := make([]Ranked, 0, len(cands))
 	for _, cand := range cands {
 		c := s.credLocked(cand.ID, cand.Provider)
-		r := s.classify(c, model, now, offered)
-		if c.Provider == "codex" && !r.Blocked {
-			for kind, w := range c.Windows {
-				if legacyKind(kind) || w.Family != "" || w.DurationSeconds <= 0 || w.Slot == "" {
-					continue
-				}
-				left, reset, _, fresh := s.effective(c, kind, now)
-				if !fresh || left != 0 {
-					continue
-				}
-				reason := kind + " quota used up"
-				if !r.Blocked || reset.After(r.BackAt) || reset.Equal(r.BackAt) && reason < r.Reason {
-					r = Ranked{ID: c.ID, Tier: 3, Blocked: true, BackAt: reset, Reason: reason}
-				}
-			}
-		}
-		out = append(out, r)
+		out = append(out, s.classify(c, model, now, offered))
 	}
 	// An account that can serve and is not resting first, whatever its tier; then the resting ones;
 	// then those that cannot serve.
@@ -1793,6 +1786,8 @@ func (s *State) classify(c *Cred, model string, now time.Time, offered bool) Ran
 	return r
 }
 
+const nonweeklyMeasured = "non-weekly quota measured"
+
 func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ranked {
 	if c == nil {
 		return Ranked{Tier: 2, Reason: "quota unknown"}
@@ -1817,6 +1812,26 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 		r.Tier, r.Reason, r.Blocked, r.BackAt = 3, "5-hour quota used up", true, fiveReset
 		return r
 	}
+	nonweekly := c.Provider == "codex" && fiveFresh && c.Absent[KindWeekly]
+	if c.Provider == "codex" {
+		for kind, w := range c.Windows {
+			if legacyKind(kind) || w.Family != "" || w.DurationSeconds <= 0 || w.Slot == "" {
+				continue
+			}
+			left, reset, _, fresh := s.effective(c, kind, now)
+			if !fresh {
+				continue
+			}
+			nonweekly = true
+			reason := kind + " quota used up"
+			if left == 0 && (!r.Blocked || reset.After(r.BackAt) || reset.Equal(r.BackAt) && reason < r.Reason) {
+				r.Tier, r.Reason, r.Blocked, r.BackAt = 3, reason, true, reset
+			}
+		}
+		if r.Blocked {
+			return r
+		}
+	}
 	// A model with a weekly window of its own (Fable) draws on it: it blocks when used up, and its
 	// reset, not the account's, says which quota would expire unused first.
 	ready, readyReset := "weekly quota resets soonest", weeklyReset
@@ -1838,6 +1853,9 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	switch {
 	case !offered && c.Unavailable && now.Before(c.NextRetryAfter):
 		r.Tier, r.Reason = 2, "cooling down on some model"
+		return r
+	case !weeklyPresent && nonweekly && (!needFive || fiveFresh):
+		r.Tier, r.Reason = 2, nonweeklyMeasured
 		return r
 	case !weeklyPresent || !weeklyFresh || (needFive && (!fivePresent || !fiveFresh)):
 		r.Tier, r.Reason = 2, "quota unknown"

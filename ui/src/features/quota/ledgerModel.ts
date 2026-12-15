@@ -277,6 +277,7 @@ export function reasonKey(reason: string): { key: string; family?: string } | nu
   const known: Record<string, string> = {
     'weekly quota resets soonest': 'reason_resets_soonest',
     'quota unknown': 'reason_unknown',
+    'non-weekly quota measured': 'reason_nonweekly',
     'cooling down on some model': 'reason_cooling',
     'weekly quota used up': 'reason_weekly_used',
     '5-hour quota used up': 'reason_five_used',

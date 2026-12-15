@@ -293,25 +293,6 @@ func readCodexHeaders(headers http.Header, now time.Time) ([]Window, bool) {
 	return out, valid
 }
 
-// Reuse the usage endpoint's credit and plan rules on forwarded scalar headers.
-func codexHeaderDetails(h http.Header) (string, Credits, bool) {
-	fields := map[string]any{}
-	if s := h.Get("X-Codex-Credits-Balance"); s != "" {
-		fields["balance"] = s
-	}
-	for _, key := range []string{"unlimited", "has_credits"} {
-		if s := h.Get("X-Codex-Credits-" + strings.ReplaceAll(key, "_", "-")); s == "true" || s == "false" {
-			fields[key] = s == "true"
-		}
-	}
-	plan := h.Get("X-Codex-Plan-Type")
-	if plan == "" && len(fields) == 0 {
-		return "", Credits{}, false
-	}
-	body, _ := json.Marshal(map[string]any{"plan_type": plan, "credits": fields})
-	return CodexPlan(body), CodexCredits(body), len(fields) > 0
-}
-
 func durationKind(seconds int) string {
 	for _, unit := range []struct {
 		n      int
@@ -426,9 +407,6 @@ func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollC
 			}
 			out = append(out, w)
 		}
-		if len(out) == 0 {
-			return nil, nil
-		}
 		return out, coverage
 	case "codex":
 		return codexUsage(doc, now)
@@ -441,7 +419,15 @@ func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollC
 func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
 	coverage := &pollCoverage{slots: make(map[string]map[string]bool)}
 	var out []Window
-	read := func(raw any, family string) bool {
+	read := func(entry map[string]any, family string) bool {
+		raw, named := entry["rate_limit"]
+		if !named {
+			return false
+		}
+		if raw == nil {
+			coverage.slots[family] = map[string]bool{"primary": true, "secondary": true}
+			return true
+		}
 		limits, ok := raw.(map[string]any)
 		if !ok {
 			return false
@@ -485,9 +471,9 @@ func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
 			}
 			out = append(out, w)
 		}
-		return len(out) > start
+		return len(out) > start || coverage.covers(Window{Family: family})
 	}
-	if !read(doc["rate_limit"], "") {
+	if !read(doc, "") {
 		return nil, nil
 	}
 	rows, listed := doc["additional_rate_limits"].([]any)
@@ -498,7 +484,7 @@ func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
 	for _, item := range rows {
 		row, _ := item.(map[string]any)
 		family := codexFamily(row)
-		if family == "" || coverage.slots[family] != nil || !read(row["rate_limit"], family) {
+		if family == "" || coverage.slots[family] != nil || !read(row, family) {
 			return nil, nil
 		}
 	}
@@ -582,7 +568,11 @@ func CodexPlan(body []byte) string {
 	var doc struct {
 		PlanType string `json:"plan_type"`
 	}
-	if json.Unmarshal(body, &doc) != nil || !planName.MatchString(doc.PlanType) {
+	if json.Unmarshal(body, &doc) != nil {
+		return ""
+	}
+	doc.PlanType = strings.ReplaceAll(doc.PlanType, "_", " ")
+	if !planName.MatchString(doc.PlanType) {
 		return ""
 	}
 	switch strings.ToLower(doc.PlanType) {

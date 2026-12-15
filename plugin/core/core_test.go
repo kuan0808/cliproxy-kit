@@ -1337,8 +1337,11 @@ func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
 		t.Fatalf("clears after the confirming reading = %+v, want %+v", got, want)
 	}
 	c.add(5 * time.Minute)
+	if got := indexes(s.TakeCooldownClears()); !slices.Equal(got, []string{"3"}) {
+		t.Fatalf("settled clear = %v, want only 3", got)
+	}
 	if got := s.TakeCooldownClears(); len(got) != 0 {
-		t.Fatalf("duplicate or unconfirmed clear after the wait: %+v", got)
+		t.Fatalf("duplicate clear after the wait: %+v", got)
 	}
 }
 

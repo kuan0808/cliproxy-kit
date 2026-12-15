@@ -53,9 +53,11 @@ takes, in order:
    window before that window's reset comes last: within a window use only grows;
 4. accounts low on their 5-hour window, or used up.
 
-For a new pick, a fresh reading of zero on any shared Codex slot counts as used up, including a
-30-day limit or a second weekly slot. Neither changes the weekly ordering or moves a binding.
-Named Codex family limits do not affect picks.
+A fresh zero on any shared Codex slot, including a 30-day limit or a second weekly slot, counts
+as used up for new destinations, switches, provider health, fallback offers and 429 refusals.
+If every offered Codex account is used up, a new pick declines. Existing sessions keep the
+binding and move rules below. A measured month without a week stays outside the weekly ordering
+and needs no extra read before a pick. Named Codex family limits do not affect picks.
 
 Within each, an account that can serve the model comes before one that cannot (its own weekly
 window used up, as Opus's), and ties break by account id. The threshold is compared after rounding
@@ -102,7 +104,7 @@ refusal holds the whole account back and the fallback has no account to run on.
 
 ### When an account fails
 
-quota-pilot changes the proxy's own state in one case only: once a reset in place is confirmed, it
+Once a comparable reset in place settles or is confirmed early, quota-pilot
 clears the proxy's cooldown on that account ([The proxy's cooldown after a reset in
 place](#the-proxys-cooldown-after-a-reset-in-place)). Otherwise the proxy's cooldown decides which
 accounts are offered, and quota-pilot chooses among them. What it adds:
@@ -339,7 +341,9 @@ differs or if a returned `type` or `provider` disagrees with the adapter. Observ
 provider's traffic gives no permission to poll it.
 
 A complete usage answer can withdraw a limit with an explicit null, a replacement in the same
-slot or a scoped list that no longer includes it. A missing header proves no absence. An empty,
+slot or a scoped list that no longer includes it. Claude may name all its windows as null.
+A null Codex `rate_limit` or two explicitly null slots rule out windows in that scope alone,
+whether shared or named. A missing header proves no absence. An empty,
 malformed or incomplete answer keeps the last readings and marks them stale. Transport errors
 and HTTP failures leave those readings to age from their original timestamps. A late response
 cannot replace a newer observation. A missing or null Codex `additional_rate_limits` list says
@@ -355,15 +359,17 @@ credentials as one account. A window on any displayed credential suppresses that
 claim, even when another credential of the same account says it is absent. A Claude account's plan
 is read from its profile (the provider's own name for it, `plan_display_name`, else told from the
 profile's other fields), whether or not its usage read worked, when first seen, every hour, on
-Refresh and after its window started over; a Codex plan comes with each usage reading. The last
+Refresh and after its window started over. Only usage answers update the Codex plan and credits.
+The Ledger displays underscores in Codex plan names as spaces. The last
 readings survive a restart in `state.json`, marked stale as they age.
 
 The management snapshot keeps the actual Codex duration in seconds, the primary or secondary
 slot and any named family in a usage answer or forwarded headers. Each reading has an opaque
 scope, a share of the limit left, its source and observation time, and a reset when known.
 The provider groups the accounts. A window's `coverage` is `measured`, `stale` or `confirming`.
-A missing window is unknown unless `absent` names it. The Ledger shows these readings and their
-ages. A `~` marks stale readings and any total that includes one. Codex credits have a separate
+A missing window is unknown unless `absent` names it. Each Ledger meter shows the account or
+model family, duration, coverage and age. Hover over the scope label for its opaque identifier.
+A `~` marks stale readings and any total that includes one. Codex credits have a separate
 state, balance left when known, read time and freshness.
 
 The weekly log, band and schema 1 pool keep their existing five-hour and weekly keys. A 30-day
@@ -378,8 +384,10 @@ The live state and the report follow one set of window rules (`core/window.go`):
 - A change of plan or duration starts a fresh series of readings for the affected limit, even
   when its new reset is sooner. Within a series an earlier reset belongs to an older window
   and a later reset begins a new one.
-- Within a window the highest reading stands, whatever order the readings come in. A reading read
-  before one already taken (a long request's headers, timed when it was sent) says nothing newer.
+- Within a window the highest accepted reading stands. A response older than a reading already
+  accepted for that window, including a pending fall, contributes no quota to live state or the
+  log. A late request still contributes its tokens. Reports continue to read historical logs
+  in timestamp order.
 - A fall of more than 5 points waits up to 5 minutes. It is the window starting over in place (a
   plan change, a reset the user asked for; Claude keeps the reset time) when the last reading of the
   window within those 5 minutes is nearer the fall than the highest, or none comes; otherwise it was
@@ -400,15 +408,17 @@ window's reset time, naming no reset, is the window ending, and has no `confirmi
 The proxy turns a refusal's `retry-after` and quota headers into a cooldown of its own on the
 account, which a later success does not end and a restart keeps. A reset in place, which the proxy
 cannot see, does not end it either: after a manual reset the proxy went on refusing every request
-for a model on every account for days, while quota-pilot read them as having quota. For a confirmed
-fall of more than five points that leaves quota before the same known reset, quota-pilot requests
-one clear on that account (`host.routing.reset_cooldown` with its auth index). This requires the
-same scope, slot, duration, plan and source. Reported reset times may differ by up to two minutes
-(`WindowJitter`). An agreeing reading at least a minute later must arrive within the five-minute
-wait and before the scheduled reset. The wait alone only settles the figure. Changing plans or
-methods, changing the credit balance and reaching a scheduled reset cannot trigger a clear.
-A clear that fails is
-the plugin's last error until a clear of that account works. A window that starts over at its reset
+for a model on every account for days, while quota-pilot read them as having quota.
+A fall of more than five points from a fresh reading must leave quota before the same known
+reset, with
+the same provider, account, scope, family, slot, duration, plan and reading method. Reset times
+may differ by up to two minutes (`WindowJitter`). An agreeing reading at least a minute after
+the fall can confirm it early. Otherwise a qualifying fall settles after the five-minute wait,
+even between the default ten-minute polls. No extra poll is needed. While the evidence is still
+fresh and before the scheduled reset, quota-pilot requests one clear on that account
+(`host.routing.reset_cooldown` with its auth index). Missing or contradictory evidence, a credit
+change or elapsed time without a measured fall cannot trigger a clear.
+A clear that fails is the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
 the refusals set ends then, or holds for another window that has not reset. Why quota-pilot makes
 this one change to the proxy's state:
@@ -652,7 +662,7 @@ floor); `short` (there is a counting account and every one is read); else `unmea
 `unread`. So a stale, unreadable, half-loaded or empty pool is never `short`. Without a floor
 `verdict` is `null` and the figures stay.
 
-A Codex account's `credits` come from its usage answer or forwarded credit headers: `unlimited` when it
+A Codex account's `credits` come only from its usage answer: `unlimited` when it
 says so; `some` with the balance when the balance is above 0 and `has_credits` is not false; `none`
 when the balance is 0, `unlimited` is false and `has_credits` is not true; else `unknown`. A
 reading without the object makes it `unknown`; a failed read keeps the last one. They live in
