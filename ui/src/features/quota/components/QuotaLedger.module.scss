@@ -456,7 +456,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   .row {
     // Fit the short routing label to its text. For a failure, fit the account
     // and its credit age first and wrap the message in the space left.
-    $content: fit-content(calc(100% - #{$gutter} - 9ch));
+    $content: fit-content(calc(100% - #{$gutter} - 8.5ch));
     grid-template-columns: minmax(0, 1fr) $content;
     row-gap: 10px;
 
