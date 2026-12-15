@@ -761,10 +761,10 @@ func TestAModelsOwnWeekIsLoggedWithItsReading(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory([]CredInfo{{ID: "claude-a", Index: "1", Provider: "claude", Email: "a@example.com"}})
 	reset := time.UnixMilli(1797465600000)
-	s.MergePoll("claude-a", "claude", []Window{
-		{Kind: KindWeekly, Remaining: 0.7, ResetAt: reset, ObservedAt: c.t, Source: "poll"},
-		{Kind: "7d_fable", Remaining: 0.4, ResetAt: reset, ObservedAt: c.t, Source: "poll"},
-	}, true)
+	s.ReadUsage("claude-a", "claude", claudeUsage(
+		Window{Kind: KindWeekly, Remaining: 0.7, ResetAt: reset},
+		Window{Kind: "7d_fable", Remaining: 0.4, ResetAt: reset},
+	), c.t)
 	s.MergeWindows("claude-a", "claude", []Window{{Kind: "7d_fable", Remaining: 0.39, ObservedAt: c.t, Source: "header"}})
 	log := s.TakeLog()
 	if len(log) != 2 {

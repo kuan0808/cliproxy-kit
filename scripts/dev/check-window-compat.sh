@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Exercise the actual 0.4.1 state and log decoders offline, including an old writer's rewrite.
+# Exercise the actual 0.4.1 state and log decoders, including an old writer's rewrite.
 set -euo pipefail
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 scratch=$(mktemp -d)
 trap 'rm -r "$scratch"' EXIT
-export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOWORK=off
+export GOWORK=off
 git -C "$root" archive 22e6d95e7ef92c7ae66d83f565414e725a2dc830 plugin/core | tar -x -C "$scratch"
 mkdir "$scratch/current"
 cp "$root"/plugin/core/*.go "$scratch/current/"

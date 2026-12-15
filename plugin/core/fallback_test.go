@@ -44,9 +44,9 @@ func TestSnapshotResolvesManualFallbackOffersWithZeroResets(t *testing.T) {
 				tc.source: tc.target, tc.target: "codex:gpt-6-sol",
 			}})
 			for _, id := range []string{"claude-a", "claude-b"} {
-				s.MergePoll(id, "claude", []Window{{Kind: "7d", Remaining: 0.5, ObservedAt: c.t}}, false)
+				s.ReadUsage(id, "claude", claudeUsage(Window{Kind: "7d", Remaining: 0.5}), c.t)
 			}
-			s.MergePoll("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0.5, ObservedAt: c.t}}, false)
+			s.ReadUsage("codex-a", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":50},"secondary_window":null}}`), c.t)
 			in := RouteInput{Session: "s1", RequestedModel: tc.source, Available: []string{"claude", "codex"}, Turn: true}
 			if d := s.Route(in); d.Handled {
 				t.Fatalf("a healthy source was routed: %+v", d)
@@ -380,7 +380,7 @@ func TestFallbackChainsKeepExplicitProviders(t *testing.T) {
 	for _, id := range []string{"claude-a", "claude-b"} {
 		fableLeft(s, c, id, 0)
 	}
-	s.MergePoll("codex-a", "codex", []Window{{Kind: "7d", Remaining: 0, ObservedAt: c.t}}, false)
+	s.ReadUsage("codex-a", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":100},"secondary_window":null}}`), c.t)
 	if v := s.BuildForBand("s1", fable, "").Sessions["s1"]; v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "claude", Model: "claude-opus-5-5"}) {
 		t.Fatalf("manual offer lost the intermediate provider: %+v", v.Fallback)
 	}
@@ -625,14 +625,15 @@ func TestARefusalNamesTheWindowThatIsUsedUp(t *testing.T) {
 	h.Set("anthropic-ratelimit-unified-representative-claim", "seven_day_overage_included")
 	h.Set("anthropic-ratelimit-unified-reset", "1794700000")
 	got := map[string]string{}
-	for _, w := range WindowsFromHeaders("claude", h, now) {
+	ws, _ := readHeaders("claude", h, now)
+	for _, w := range ws {
 		got[w.Kind] = fmt.Sprintf("%.1f@%d", w.Remaining, w.ResetAt.Unix())
 	}
 	if len(got) != 2 || got["7d"] != "0.6@1794744000" || got["7d_fable"] != "0.0@1794700000" {
 		t.Fatalf("windows = %v", got)
 	}
 	h.Set("anthropic-ratelimit-unified-status", "allowed")
-	if ws := WindowsFromHeaders("claude", h, now); len(ws) != 1 {
+	if ws, _ := readHeaders("claude", h, now); len(ws) != 1 {
 		t.Fatalf("an answered request named a used-up window: %+v", ws)
 	}
 }

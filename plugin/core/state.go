@@ -3,7 +3,6 @@
 package core
 
 import (
-	"encoding/json"
 	"math"
 	"net/http"
 	"sort"
@@ -99,11 +98,13 @@ type Cred struct {
 	// credits is what its last Codex usage reading said of its credits, read at creditsAt, and
 	// readFailure why its last quota read failed, "" after one that worked. In memory only, so the
 	// balance never lands on disk.
-	credits     Credits
-	creditsAt   time.Time
-	pollAt      time.Time // request time of the most recent complete poll
-	readFailure string
-	readStatus  int // the HTTP status of that failure, 0 for none
+	credits      Credits
+	creditsAt    time.Time
+	creditsStale bool
+	coverage     *pollCoverage
+	pollAt       time.Time // request time of the most recent complete poll
+	readFailure  string
+	readStatus   int // the HTTP status of that failure, 0 for none
 	// resetInPlace is set when a window started over in place before its reset, leaving quota, until
 	// the proxy is asked to clear its own cooldown on the account (TakeCooldownClears).
 	resetInPlace bool
@@ -465,8 +466,8 @@ func (s *State) SetIdentity(authID, account string) {
 	if previous := s.identities[authID].Account; previous != "" && previous != account {
 		if c := s.creds[authID]; c != nil {
 			c.Windows = map[string]Window{}
-			c.Absent, c.tracks, c.resetInPlace = nil, nil, false
-			c.Plan, c.credits, c.creditsAt = "", Credits{}, time.Time{}
+			c.Absent, c.coverage, c.tracks, c.resetInPlace = nil, nil, nil, false
+			c.Plan, c.credits, c.creditsAt, c.creditsStale = "", Credits{}, time.Time{}, false
 			c.pollAt, c.planAt = time.Time{}, time.Time{}
 		}
 	}
@@ -797,16 +798,10 @@ func (s *State) setPlanLocked(authID, provider, plan string) {
 	}
 }
 
-// SetCredits keeps what a Codex usage reading taken at at says of the account's credits.
-func (s *State) SetCredits(authID, provider string, credits Credits, at time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if c := s.memberLocked(authID, provider); c != nil {
-		c.credits, c.creditsAt = credits, at
-	}
-}
-
 func (c *Cred) invalidateReadings(at time.Time) {
+	if !c.creditsAt.After(at) {
+		c.creditsStale = true
+	}
 	for kind, w := range c.Windows {
 		if w.ObservedAt.After(at) {
 			continue
@@ -816,12 +811,6 @@ func (c *Cred) invalidateReadings(at time.Time) {
 		delete(c.tracks, kind)
 		c.resetInPlace = false
 	}
-}
-
-// NoteRead keeps what an account's last quota read came to: a poll failure code and its HTTP
-// status, "" and 0 when it read.
-func (s *State) NoteRead(authID, failure string, status int) {
-	s.NoteReadAt(authID, failure, status, time.Time{})
 }
 
 // NoteReadAt dates a failure to the request. A delayed response cannot
@@ -834,17 +823,11 @@ func (s *State) NoteReadAt(authID, failure string, status int, at time.Time) {
 	}
 	if c := s.creds[authID]; c != nil && !at.Before(c.pollAt) {
 		c.readFailure, c.readStatus = failure, status
-		if failure != "" {
-			c.invalidateReadings(at)
-			s.dirty = true
-		}
 	}
 }
 
 // TakeCooldownClears returns, once each, the accounts whose window reset in place since the last
-// call, by auth index, whether a confirming reading took the reset or the wait did: the cooldown
-// the proxy set on each from the refusals before the reset no longer holds, and the proxy cannot
-// see the reset itself.
+// call, by auth index, after a confirming reading.
 func (s *State) TakeCooldownClears() []CredInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -943,11 +926,7 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	if id == "" || !Supported(provider) {
 		return false
 	}
-	var doc map[string]any
-	if json.Unmarshal(body, &doc) != nil {
-		doc = nil
-	}
-	windows, full, scoped := usageWindows(provider, doc, at.UTC())
+	windows, coverage := usageWindows(provider, body, at)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.memberLocked(id, provider)
@@ -956,19 +935,20 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	}
 	// A superseded but readable response is not a provider error.
 	if at.Before(c.pollAt) || at.Before(c.creditsAt) || at.Before(c.planAt) {
-		return full
+		return coverage != nil
 	}
 	for _, old := range c.Windows {
 		if old.ObservedAt.After(at) {
-			return full
+			return coverage != nil
 		}
 	}
 	for _, old := range c.Windows {
-		if !coversWindow(doc, provider, old, scoped) {
-			full = false
+		if coverage != nil && coverage.incomplete(old) {
+			coverage = nil
+			break
 		}
 	}
-	if !full {
+	if coverage == nil {
 		c.readFailure, c.readStatus = "unreadable", 0
 		c.invalidateReadings(at)
 		s.dirty = true
@@ -977,54 +957,13 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	c.readFailure, c.readStatus = "", 0
 	if provider == "codex" {
 		s.setPlanLocked(id, provider, CodexPlan(body))
-		c.credits, c.creditsAt = CodexCredits(body), at
+		c.credits, c.creditsAt, c.creditsStale = CodexCredits(body), at, false
 	}
-	s.mergePollLocked(id, provider, windows, scoped)
-	// Omission alone is not evidence of absence.
-	if provider == "claude" {
-		for kind := range c.Absent {
-			if !coversWindow(doc, provider, Window{Kind: kind}, scoped) {
-				delete(c.Absent, kind)
-			}
-		}
-	} else {
-		slots, _ := doc["rate_limit"].(map[string]any)
-		_, primary := slots["primary_window"]
-		_, secondary := slots["secondary_window"]
-		if !primary || !secondary {
-			delete(c.Absent, KindFiveHour)
-			delete(c.Absent, KindWeekly)
-		}
-	}
+	c.pollAt, c.coverage = at, coverage
+	s.mergeWindowsLocked(id, provider, windows)
+	c.absentAfter(windows)
+	s.logReadingLocked(id, provider, windows)
 	return true
-}
-
-// MergePoll stores a full reading of the provider's usage endpoint: the windows it names, and the
-// absence of those it does not; scoped says it lists each model's own weekly window too.
-func (s *State) MergePoll(authID, provider string, windows []Window, scoped bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if authID == "" || len(windows) == 0 {
-		return
-	}
-	if c := s.creds[authID]; c != nil {
-		for _, w := range c.Windows {
-			if w.ObservedAt.After(windows[0].ObservedAt) {
-				return
-			}
-		}
-	}
-	s.mergePollLocked(authID, provider, windows, scoped)
-}
-
-func (s *State) mergePollLocked(authID, provider string, windows []Window, scoped bool) {
-	s.mergeWindowsLocked(authID, provider, windows)
-	if c := s.memberLocked(authID, provider); c != nil {
-		c.pollAt = windows[0].ObservedAt
-		c.absentAfter(windows, scoped)
-		s.dirty = true
-	}
-	s.logReadingLocked(authID, provider, windows)
 }
 
 func (s *State) logReadingLocked(authID, provider string, windows []Window) {
@@ -1121,7 +1060,7 @@ func (s *State) Observe(u Usage) {
 				plan, credits, hasCredits := codexHeaderDetails(u.ResponseHeader)
 				s.setPlanLocked(u.AuthID, provider, plan)
 				if hasCredits {
-					c.credits, c.creditsAt = credits, at
+					c.credits, c.creditsAt, c.creditsStale = credits, at, false
 				}
 			}
 		}
@@ -1753,7 +1692,23 @@ func (s *State) rankLocked(cands []Candidate, model string, now time.Time, offer
 	out := make([]Ranked, 0, len(cands))
 	for _, cand := range cands {
 		c := s.credLocked(cand.ID, cand.Provider)
-		out = append(out, s.classify(c, model, now, offered))
+		r := s.classify(c, model, now, offered)
+		if c.Provider == "codex" && !r.Blocked {
+			for kind, w := range c.Windows {
+				if legacyKind(kind) || w.Family != "" || w.DurationSeconds <= 0 || w.Slot == "" {
+					continue
+				}
+				left, reset, _, fresh := s.effective(c, kind, now)
+				if !fresh || left != 0 {
+					continue
+				}
+				reason := kind + " quota used up"
+				if !r.Blocked || reset.After(r.BackAt) || reset.Equal(r.BackAt) && reason < r.Reason {
+					r = Ranked{ID: c.ID, Tier: 3, Blocked: true, BackAt: reset, Reason: reason}
+				}
+			}
+		}
+		out = append(out, r)
 	}
 	// An account that can serve and is not resting first, whatever its tier; then the resting ones;
 	// then those that cannot serve.

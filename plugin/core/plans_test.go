@@ -10,7 +10,7 @@ import (
 // weeklyOnly gives a Claude account a full usage reading that names a weekly window and no 5-hour
 // one: a plan without a 5-hour limit.
 func weeklyOnly(s *State, c *clock, id string, weekly float64, reset time.Duration) {
-	s.MergePoll(id, "claude", []Window{{Kind: KindWeekly, Remaining: weekly, ResetAt: c.t.Add(reset), ObservedAt: c.t}}, false)
+	s.ReadUsage(id, "claude", []byte(fmt.Sprintf(`{"five_hour":null,"seven_day":{"utilization":%g,"resets_at":%q}}`, 100-weekly*100, c.t.Add(reset).Format(time.RFC3339Nano))), c.t)
 }
 
 // A plan without a 5-hour limit is ranked by its week: the provider said the account has no such
@@ -47,7 +47,8 @@ func TestTheFableWindowIsReadFromTheHeaders(t *testing.T) {
 	h.Set("anthropic-ratelimit-unified-7d_oi-surpassed-threshold", "0.25")
 	h.Set("anthropic-ratelimit-unified-overage-status", "rejected")
 	got := map[string]Window{}
-	for _, w := range WindowsFromHeaders("claude", h, now) {
+	ws, _ := readHeaders("claude", h, now)
+	for _, w := range ws {
 		got[w.Kind] = w
 	}
 	fable := got["7d_fable"]
@@ -55,7 +56,8 @@ func TestTheFableWindowIsReadFromTheHeaders(t *testing.T) {
 		t.Fatalf("windows = %+v", got)
 	}
 	h.Set("anthropic-ratelimit-unified-7d_oi-status", "rejected")
-	for _, w := range WindowsFromHeaders("claude", h, now) {
+	ws, _ = readHeaders("claude", h, now)
+	for _, w := range ws {
 		if w.Kind == "7d_fable" && w.Remaining != 0 {
 			t.Fatalf("a rejected Fable window = %+v", w)
 		}
@@ -72,18 +74,18 @@ func TestTheFableWindowIsReadFromTheUsageEndpoint(t *testing.T) {
 			{"kind":"weekly_scoped","group":"weekly","percent":12,"resets_at":"2026-11-14T00:00:00+00:00","scope":{"model":{"display_name":"Fable"}},"severity":"normal","is_active":false},
 			{"kind":"weekly_scoped","group":"weekly","percent":3,"resets_at":null,"scope":{"surface":{"display_name":"Cowork"}},"severity":"normal","is_active":false}
 		]}`)
-	ws, full, scoped := WindowsFromUsageBody("claude", body, now)
+	ws, coverage := usageWindows("claude", body, now)
 	got := map[string]Window{}
 	for _, w := range ws {
 		got[w.Kind] = w
 	}
 	fable := got["7d_fable"]
-	if !full || !scoped || len(got) != 2 || fable.Remaining != 0.88 || !fable.ResetAt.Equal(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("windows = %+v full %v scoped %v", got, full, scoped)
+	if coverage == nil || !coverage.listed || len(got) != 2 || fable.Remaining != 0.88 || !fable.ResetAt.Equal(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("windows = %+v coverage %+v", got, coverage)
 	}
 	// An answer without `limits` says nothing of a model's own window.
-	if _, full, scoped = WindowsFromUsageBody("claude", []byte(`{"seven_day":{"utilization":40}}`), now); !full || scoped {
-		t.Fatalf("a reading without limits: full %v scoped %v", full, scoped)
+	if _, coverage = usageWindows("claude", []byte(`{"seven_day":{"utilization":40}}`), now); coverage == nil || coverage.listed {
+		t.Fatalf("a reading without limits: coverage %+v", coverage)
 	}
 	for name, kind := range map[string]string{"Fable": "7d_fable", "Claude Fable 5.2": "7d_fable", "Sonnet": "7d_sonnet", "Mythos Preview": "7d_mythos_preview"} {
 		if got := ScopedKind(name); got != kind {
@@ -93,7 +95,7 @@ func TestTheFableWindowIsReadFromTheUsageEndpoint(t *testing.T) {
 }
 
 // A model's own window the headers named stays until a usage reading that lists such windows leaves
-// it out: only that says it is gone. One no header named is one the account does not have.
+// it out: only that says it is gone.
 func TestOnlyAReadingThatListsModelWindowsSaysOneIsGone(t *testing.T) {
 	s, c := newTestState()
 	absent := func() string {
@@ -108,17 +110,19 @@ func TestOnlyAReadingThatListsModelWindowsSaysOneIsGone(t *testing.T) {
 		}
 		return ""
 	}
-	week := Window{Kind: KindWeekly, Remaining: 0.5, ResetAt: c.t.Add(24 * time.Hour), ObservedAt: c.t}
-	s.MergePoll("claude-a", "claude", []Window{week}, false)
-	if got := absent(); got != "[7d] [5h 7d_fable 7d_opus 7d_sonnet]" {
+	week := []byte(`{"five_hour":null,"seven_day":{"utilization":50},"seven_day_opus":null,"seven_day_sonnet":null}`)
+	s.ReadUsage("claude-a", "claude", week, c.t)
+	if got := absent(); got != "[7d] [5h 7d_opus 7d_sonnet]" {
 		t.Fatalf("with no header naming it: %s", got)
 	}
-	s.MergeWindows("claude-a", "claude", []Window{{Kind: "7d_fable", Remaining: 0.8, ResetAt: c.t.Add(48 * time.Hour), ObservedAt: c.t}})
-	s.MergePoll("claude-a", "claude", []Window{week}, false)
+	h := http.Header{}
+	h.Set("anthropic-ratelimit-unified-7d_oi-utilization", "0.2")
+	s.Observe(Usage{AuthID: "claude-a", Provider: "claude", ResponseHeader: h})
+	s.ReadUsage("claude-a", "claude", week, c.t)
 	if got := absent(); got != "[7d 7d_fable] [5h 7d_opus 7d_sonnet]" {
 		t.Fatalf("after a reading without limits: %s", got)
 	}
-	s.MergePoll("claude-a", "claude", []Window{week}, true)
+	s.ReadUsage("claude-a", "claude", claudeUsage(Window{Kind: KindWeekly, Remaining: 0.5}), c.t)
 	if got := absent(); got != "[7d] [5h 7d_fable 7d_opus 7d_sonnet]" {
 		t.Fatalf("after a reading that lists them: %s", got)
 	}

@@ -355,10 +355,11 @@ filter, the search and the window you look at, and it opens as you left it.
   why its last quota read failed. Above them, each provider's accounts added up for each window,
   with when the week and each model's week run out at the last 24 hours' pace; pick that line to
   open the Forecast on it. Codex shows a 30-day limit separately from a week, names extra
-  model limits and shows credits left beside the plan. Check the age under each meter. A failed
-  or incomplete read keeps the last figure. A `~` marks a stale figure and any total that
-  includes it. Only a real week counts for
-  `quota-pool`'s weekly verdict.
+  model limits and shows credits left beside the plan. A fresh zero on a shared limit counts
+  as used up for new sessions. Only a real week counts for `quota-pool`'s weekly verdict.
+  Check the age under each meter. A network or HTTP error leaves the last figure to age.
+  An invalid or incomplete answer marks it stale. A `~` marks stale figures and totals that
+  include them.
 - **Usage:** the 5-hour window, the week and each model's own week as cards, added up as the Ledger
   does. Pick one to split it by project and session, over its current run or the last 7 or 30
   days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.
@@ -425,8 +426,9 @@ Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_P
   before stays in the 7- and 30-day views.
 - **A reset in place** counts when a reading at least a minute later agrees, or after 5 minutes
   with no further reading. The page and band show the wait. quota-pilot clears the proxy's
-  cooldown once when comparable readings show quota left before the same reset time.
-  A change in plan, window length or reading method alone never clears it.
+  cooldown once only if a second comparable reading confirms quota left before the same
+  scheduled reset. Waiting alone or changing the plan, window length or reading method
+  never clears it.
 - **The forecast is the pace continued,** not a guess at your week: it spends first the account
   whose week resets soonest, as new sessions do, refills each window at its reset, and counts every
   account as 100% whatever its plan. Fable's week before quota-pilot 0.2.3 recorded it is estimated

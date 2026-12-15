@@ -34,6 +34,34 @@ func setQuota(s *State, c *clock, id string, five, weekly float64, weeklyReset t
 	})
 }
 
+func claudeUsage(windows ...Window) []byte {
+	keys := map[string]string{"5h": "five_hour", "7d": "seven_day", "7d_opus": "seven_day_opus", "7d_sonnet": "seven_day_sonnet"}
+	doc := map[string]any{}
+	limits := []any{}
+	for _, key := range keys {
+		doc[key] = nil
+	}
+	for _, w := range windows {
+		var reset any
+		if !w.ResetAt.IsZero() {
+			reset = w.ResetAt
+		}
+		used := 100 - w.Remaining*100
+		if key, ok := keys[w.Kind]; ok {
+			doc[key] = map[string]any{"utilization": used, "resets_at": reset}
+		} else {
+			limits = append(limits, map[string]any{"kind": "weekly_scoped", "percent": used, "resets_at": reset,
+				"scope": map[string]any{"model": map[string]string{"display_name": strings.TrimPrefix(w.Kind, "7d_")}}})
+		}
+	}
+	doc["limits"] = limits
+	body, err := json.Marshal(doc)
+	if err != nil {
+		panic(err)
+	}
+	return body
+}
+
 func pick(s *State, canonical, model string, cands []Candidate) PickResult {
 	return s.Pick(PickInput{Provider: "claude", Model: model, Canonical: canonical, Parent: parentOf(canonical), Candidates: cands})
 }
@@ -629,14 +657,16 @@ func TestClaudeHeaders(t *testing.T) {
 	h.Set("anthropic-ratelimit-unified-7d-status", "allowed")
 	h.Set("anthropic-ratelimit-unified-reset", "1791076200")
 	got := map[string]Window{}
-	for _, w := range WindowsFromHeaders("claude", h, now) {
+	ws, _ := readHeaders("claude", h, now)
+	for _, w := range ws {
 		got[w.Kind] = w
 	}
 	if len(got) != 2 || got["5h"].Remaining != 0.87 || got["7d"].ResetAt.Unix() != 1791590400 {
 		t.Fatalf("claude windows = %+v", got)
 	}
 	h.Set("anthropic-ratelimit-unified-5h-status", "rejected")
-	for _, w := range WindowsFromHeaders("claude", h, now) {
+	ws, _ = readHeaders("claude", h, now)
+	for _, w := range ws {
 		if w.Kind == "5h" && w.Remaining != 0 {
 			t.Fatalf("rejected window remaining = %v", w.Remaining)
 		}
@@ -650,37 +680,37 @@ func TestCodexHeadersAndBodies(t *testing.T) {
 	h.Set("x-codex-primary-window-minutes", "10080")
 	h.Set("x-codex-primary-reset-at", "1791590554")
 	h.Set("x-codex-secondary-window-minutes", "0")
-	ws := WindowsFromHeaders("codex", h, now)
+	ws, _ := readHeaders("codex", h, now)
 	if len(ws) != 1 || ws[0].Kind != "7d" || ws[0].Remaining != 0.94 {
 		t.Fatalf("codex header windows = %+v", ws)
 	}
 	body := []byte(`{"rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":18000,"reset_at":1791010000},"secondary_window":null}}`)
-	ws, full, _ := WindowsFromUsageBody("codex", body, now)
-	if !full || len(ws) != 1 || ws[0].Kind != "5h" || ws[0].Remaining != 0.8 {
+	ws, coverage := usageWindows("codex", body, now)
+	if coverage == nil || len(ws) != 1 || ws[0].Kind != "5h" || ws[0].Remaining != 0.8 {
 		t.Fatalf("codex body windows = %+v", ws)
 	}
 	claude := []byte(`{"five_hour":{"utilization":14,"resets_at":"2026-10-04T01:10:00.49+00:00"},"seven_day":{"utilization":33,"resets_at":"2026-10-10T00:00:00+00:00"},"extra_usage":{"utilization":null}}`)
-	if ws, full, _ = WindowsFromUsageBody("claude", claude, now); !full || len(ws) != 2 {
+	if ws, coverage = usageWindows("claude", claude, now); coverage == nil || len(ws) != 2 {
 		t.Fatalf("claude body windows = %+v", ws)
 	}
-	if _, full, _ = WindowsFromUsageBody("codex", []byte(`{"error":"x"}`), now); full {
+	if _, coverage = usageWindows("codex", []byte(`{"error":"x"}`), now); coverage != nil {
 		t.Fatal("an answer without rate limits read as a full reading")
 	}
 	// A Claude answer that names no window says nothing of them; one naming a window as null does.
 	for _, body := range []string{`null`, `{}`, `{"error":"temporarily unavailable"}`} {
-		if _, full, _ = WindowsFromUsageBody("claude", []byte(body), now); full {
+		if _, coverage = usageWindows("claude", []byte(body), now); coverage != nil {
 			t.Fatalf("%s read as a full reading", body)
 		}
 	}
-	if ws, full, _ = WindowsFromUsageBody("claude", []byte(`{"five_hour":null,"seven_day":{"utilization":10}}`), now); !full || len(ws) != 1 {
-		t.Fatalf("a reading without a 5-hour window = %+v %v", ws, full)
+	if ws, coverage = usageWindows("claude", []byte(`{"five_hour":null,"seven_day":{"utilization":10}}`), now); coverage == nil || len(ws) != 1 {
+		t.Fatalf("a reading without a 5-hour window = %+v %v", ws, coverage)
 	}
 	// A WebSocket quota event says only how long is left.
 	h = http.Header{}
 	h.Set("x-codex-primary-window-minutes", "10080")
 	h.Set("x-codex-primary-used-percent", "42")
 	h.Set("x-codex-primary-reset-after-seconds", "3600")
-	if ws = WindowsFromHeaders("codex", h, now); len(ws) != 1 || !ws[0].ResetAt.Equal(now.Add(time.Hour)) {
+	if ws, _ = readHeaders("codex", h, now); len(ws) != 1 || !ws[0].ResetAt.Equal(now.Add(time.Hour)) {
 		t.Fatalf("relative reset = %+v", ws)
 	}
 }
@@ -1166,8 +1196,7 @@ func TestCodexCreditsStayInMemory(t *testing.T) {
 		t.Fatalf("before any reading: %+v", got[x])
 	}
 	read := c.t
-	s.MergePoll("codex-x", "codex", []Window{{Kind: KindWeekly, Remaining: 0.4, ResetAt: c.t.Add(72 * time.Hour), ObservedAt: c.t}}, false)
-	s.SetCredits("codex-x", "codex", CodexCredits([]byte(`{"credits":{"balance":"4321.5","unlimited":false}}`)), read)
+	s.ReadUsage("codex-x", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":60}},"credits":{"balance":"4321.5","unlimited":false}}`), read)
 	c.add(time.Minute)
 	got := credits(s)[x]
 	if got.State != "some" || *got.Balance != 4321.5 || !got.ReadAt.Equal(read) || *got.Stale {
@@ -1187,7 +1216,7 @@ func TestCodexCreditsStayInMemory(t *testing.T) {
 		t.Fatalf("after a restart: %+v", got)
 	}
 	// A reading that carried no credit object is a new unknown reading.
-	s.SetCredits("codex-x", "codex", CodexCredits([]byte(`{"rate_limit":{}}`)), c.t)
+	s.ReadUsage("codex-x", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":60}}}`), c.t)
 	if got := credits(s)[x]; got.State != "unknown" || got.Balance != nil || !got.ReadAt.Equal(c.t) || *got.Stale {
 		t.Fatalf("a reading without credits: %+v", got)
 	}
@@ -1245,10 +1274,10 @@ func TestASecondReadingAMinuteOnConfirmsAResetInPlace(t *testing.T) {
 	s.UpdateInventory([]CredInfo{{ID: "claude-a", Index: "1", Provider: "claude", Email: "a@example.com"}})
 	reset := c.t.Add(3 * 24 * time.Hour)
 	poll := func(weekly float64) {
-		s.MergePoll("claude-a", "claude", []Window{
-			{Kind: KindFiveHour, Remaining: 0.9, ResetAt: c.t.Add(3 * time.Hour), ObservedAt: c.t, Source: "poll"},
-			{Kind: KindWeekly, Remaining: weekly, ResetAt: reset, ObservedAt: c.t, Source: "poll"},
-		}, true)
+		s.ReadUsage("claude-a", "claude", claudeUsage(
+			Window{Kind: KindFiveHour, Remaining: 0.9, ResetAt: c.t.Add(3 * time.Hour)},
+			Window{Kind: KindWeekly, Remaining: weekly, ResetAt: reset},
+		), c.t)
 	}
 	weekly := func() (WindowView, bool) {
 		v := s.Build().Providers["claude"].Credentials[0]
@@ -1280,9 +1309,6 @@ func TestASecondReadingAMinuteOnConfirmsAResetInPlace(t *testing.T) {
 	}
 }
 
-// A reset in place, once taken, asks once for the proxy's own cooldown on the account to be
-// cleared, whether a confirming reading or the wait took it, and whatever its first reading has
-// used, as after a plan change.
 func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory([]CredInfo{
@@ -1292,7 +1318,7 @@ func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
 	})
 	reset := c.t.Add(3 * 24 * time.Hour)
 	poll := func(id string, weekly float64) {
-		s.MergePoll(id, "claude", []Window{{Kind: KindWeekly, Remaining: weekly, ResetAt: reset, ObservedAt: c.t, Source: "poll"}}, true)
+		s.ReadUsage(id, "claude", claudeUsage(Window{Kind: KindWeekly, Remaining: weekly, ResetAt: reset}), c.t)
 	}
 	poll("claude-a", 0)
 	poll("claude-b", 0)
@@ -1311,11 +1337,8 @@ func TestAResetInPlaceAsksOnceToClearTheProxysCooldown(t *testing.T) {
 		t.Fatalf("clears after the confirming reading = %+v, want %+v", got, want)
 	}
 	c.add(5 * time.Minute)
-	if got, want := indexes(s.TakeCooldownClears()), []string{"3"}; !slices.Equal(got, want) {
-		t.Fatalf("clears after the wait = %+v, want %+v", got, want)
-	}
 	if got := s.TakeCooldownClears(); len(got) != 0 {
-		t.Fatalf("a clear asked for twice: %+v", got)
+		t.Fatalf("duplicate or unconfirmed clear after the wait: %+v", got)
 	}
 }
 
@@ -1330,9 +1353,8 @@ func TestAWindowThatEndsAtItsResetAsksNoClear(t *testing.T) {
 	})
 	ends, week := c.t.Add(time.Hour), c.t.Add(3*24*time.Hour)
 	poll := func(id string, five, weekly Window) {
-		five.Kind, five.ObservedAt, five.Source = KindFiveHour, c.t, "poll"
-		weekly.Kind, weekly.ObservedAt, weekly.Source = KindWeekly, c.t, "poll"
-		s.MergePoll(id, "claude", []Window{five, weekly}, true)
+		five.Kind, weekly.Kind = KindFiveHour, KindWeekly
+		s.ReadUsage(id, "claude", claudeUsage(five, weekly), c.t)
 	}
 	poll("claude-a", Window{Remaining: 0.4, ResetAt: ends}, Window{Remaining: 0, ResetAt: week})
 	poll("claude-b", Window{Remaining: 0.9, ResetAt: week}, Window{Remaining: 0.4, ResetAt: ends})
@@ -1643,7 +1665,7 @@ func TestTheLiveStateFollowsTheWindowRules(t *testing.T) {
 		t.Fatalf("late readings moved the window: %v", got)
 	}
 	// A full reading without a 5-hour window: the account has none, rather than one not read.
-	s.MergePoll("claude-a", "claude", []Window{{Kind: KindWeekly, Remaining: 0.5, ResetAt: reset, ObservedAt: c.t.Add(41 * time.Minute)}}, false)
+	s.ReadUsage("claude-a", "claude", claudeUsage(Window{Kind: KindWeekly, Remaining: 0.5, ResetAt: reset}), c.t.Add(41*time.Minute))
 	if _, present, absent := s.FiveHour("claude-a"); present || !absent {
 		t.Fatal("5-hour window not absent")
 	}
@@ -1673,7 +1695,7 @@ func TestAfterAPlanChangeASmallFallStartsTheWindowOver(t *testing.T) {
 // (it was set back since) does not count as fresh.
 func TestARestartKeepsAbsenceAndDistrustsTheFuture(t *testing.T) {
 	s, c := newTestState()
-	s.MergePoll("codex-a", "codex", []Window{{Kind: KindWeekly, Remaining: 0.5, ResetAt: c.t.Add(24 * time.Hour), ObservedAt: c.t.Add(time.Hour)}}, false)
+	s.ReadUsage("codex-a", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":50,"reset_after_seconds":82800},"secondary_window":null}}`), c.t.Add(time.Hour))
 	saved := s.Export()
 	r, _ := newTestState()
 	r.Import(saved)
@@ -1688,7 +1710,7 @@ func TestARestartKeepsAbsenceAndDistrustsTheFuture(t *testing.T) {
 	}
 	// A Claude reading that names no model window of its own says the account has none: one
 	// another account has shows as no such quota here, not as not reported.
-	s.MergePoll("claude-a", "claude", []Window{{Kind: KindFiveHour, Remaining: 0.9, ObservedAt: c.t}, {Kind: KindWeekly, Remaining: 0.5, ObservedAt: c.t}}, false)
+	s.ReadUsage("claude-a", "claude", claudeUsage(Window{Kind: KindFiveHour, Remaining: 0.9}, Window{Kind: KindWeekly, Remaining: 0.5}), c.t)
 	var absent []string
 	for _, cv := range s.Build().Providers["claude"].Credentials {
 		if cv.ID == "claude-a" {

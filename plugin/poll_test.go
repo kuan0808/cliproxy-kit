@@ -212,7 +212,7 @@ func TestAReadForThePoolDoesNotPutTheLoopsPollOff(t *testing.T) {
 
 // A reset in place that Refresh reads waits for a reading that agrees, a minute on. While the
 // proxy is quiet the poll loop reads nothing for it: Refresh a minute on confirms it, and with no
-// reading the wait takes it. Either way the proxy's cooldown on the account is cleared then.
+// reading the wait takes it. Only confirmation clears the cooldown.
 func TestAResetInPlaceIsConfirmedByTheNextReadingAMinuteOn(t *testing.T) {
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		twoClaudeAccounts(h)
@@ -289,7 +289,7 @@ func TestAResetInPlaceIsConfirmedByTheNextReadingAMinuteOn(t *testing.T) {
 		if got := readsOfA() - before; got != 0 {
 			t.Fatalf("the loop read a %d times while the proxy was quiet", got)
 		}
-		if w := weekly(); w.Remaining != 1 || w.Confirming != nil || !slices.Equal(cleared(), []string{"1", "1"}) {
+		if w := weekly(); w.Remaining != 1 || w.Confirming != nil || !slices.Equal(cleared(), []string{"1"}) {
 			t.Fatalf("after the wait: %+v confirming %+v, cleared %v", w, w.Confirming, cleared())
 		}
 	})

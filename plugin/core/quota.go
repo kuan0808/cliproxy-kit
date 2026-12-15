@@ -21,7 +21,6 @@ const (
 
 // Window is one quota window of one credential.
 type Window struct {
-	noClear         bool      // held readings from incomparable sources cannot authorize a clear
 	Stale           bool      `json:"stale,omitempty"`
 	Kind            string    `json:"kind"`
 	DurationSeconds int       `json:"duration_seconds,omitempty"`
@@ -133,12 +132,6 @@ func claudePollKind(key string) string {
 // Other providers' requests are left to CLIProxyAPI's own routing and logged with their tokens.
 func Supported(provider string) bool {
 	return provider == "claude" || provider == "codex"
-}
-
-// WindowsFromHeaders reads quota windows from upstream response headers.
-func WindowsFromHeaders(provider string, headers http.Header, now time.Time) []Window {
-	windows, _ := readHeaders(provider, headers, now)
-	return windows
 }
 
 func readHeaders(provider string, headers http.Header, now time.Time) ([]Window, bool) {
@@ -336,48 +329,63 @@ func legacyKind(kind string) bool {
 	return kind == KindFiveHour || kind == KindWeekly || strings.HasPrefix(kind, "7d_")
 }
 
-// WindowsFromUsageBody reads quota windows from a provider usage endpoint response; whether the
-// response was one, a full reading, which names every window the account has by a key; and whether
-// it lists each model's own weekly limit too (scoped), so that one it leaves out is one the account
-// lacks.
-func WindowsFromUsageBody(provider string, body []byte, now time.Time) (windows []Window, full, scoped bool) {
-	var doc map[string]any
-	if json.Unmarshal(body, &doc) != nil {
-		return nil, false, false
-	}
-	return usageWindows(provider, doc, now.UTC())
+type pollCoverage struct {
+	keyed  map[string]bool
+	slots  map[string]map[string]bool
+	listed bool
 }
 
-func usageWindows(provider string, doc map[string]any, now time.Time) ([]Window, bool, bool) {
-	var scoped bool
+func (p *pollCoverage) incomplete(w Window) bool {
+	if p.keyed != nil {
+		return (w.Kind == KindFiveHour || w.Kind == KindWeekly) && !p.keyed[w.Kind]
+	}
+	slots := p.slots[w.Family]
+	return slots != nil && w.Slot != "" && !slots[w.Slot]
+}
+
+func (p *pollCoverage) covers(w Window) bool {
+	if p.keyed != nil {
+		return p.keyed[w.Kind] || p.listed && !slices.Contains(claudeKeyedKinds, w.Kind)
+	}
+	slots := p.slots[w.Family]
+	if slots == nil {
+		return p.listed
+	}
+	return slots["primary"] && slots["secondary"]
+}
+
+func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollCoverage) {
+	var doc map[string]any
+	if json.Unmarshal(body, &doc) != nil {
+		return nil, nil
+	}
+	now = now.UTC()
 	var out []Window
 	switch provider {
 	case "claude":
 		// A usage reading names its windows, null for one the account lacks; an answer naming none
 		// ({"error": …}, null) says nothing of them.
-		named := false
-		for key := range doc {
-			named = named || claudePollKind(key) != ""
-		}
-		if !named {
-			return nil, false, false
-		}
+		coverage := &pollCoverage{keyed: make(map[string]bool)}
 		for key, raw := range doc {
 			kind := claudePollKind(key)
-			window, ok := raw.(map[string]any)
-			if kind == "" || raw == nil {
+			if kind == "" {
 				continue
 			}
+			coverage.keyed[kind] = true
+			if raw == nil {
+				continue
+			}
+			window, ok := raw.(map[string]any)
 			util, okUtil := window["utilization"].(float64)
 			if !ok || !okUtil || util < 0 || util > 100 {
-				return nil, false, false
+				return nil, nil
 			}
 			w := Window{Kind: kind, Remaining: clamp01(1 - util/100), ObservedAt: now, Source: "poll"}
 			if raw := window["resets_at"]; raw != nil {
 				s, _ := raw.(string)
 				t, err := time.Parse(time.RFC3339Nano, s)
 				if err != nil || t.Unix() <= 0 {
-					return nil, false, false
+					return nil, nil
 				}
 				w.ResetAt = t.UTC()
 			}
@@ -386,10 +394,10 @@ func usageWindows(provider string, doc map[string]any, now time.Time) ([]Window,
 		// A model's own weekly limit is a `weekly_scoped` row of `limits`, named by the model it is
 		// for, as Claude Code's usage screen reads it (checked against 2.1.321).
 		rows, listed := doc["limits"].([]any)
-		if !listed && doc["limits"] != nil {
-			return nil, false, false
+		if len(coverage.keyed) == 0 || !listed && doc["limits"] != nil {
+			return nil, nil
 		}
-		scoped = listed
+		coverage.listed = listed
 		for _, raw := range rows {
 			row, _ := raw.(map[string]any)
 			scope, _ := row["scope"].(map[string]any)
@@ -397,45 +405,52 @@ func usageWindows(provider string, doc map[string]any, now time.Time) ([]Window,
 			name, _ := model["display_name"].(string)
 			percent, okPercent := row["percent"].(float64)
 			kind := ScopedKind(name)
-			if row["kind"] == nil {
-				return nil, false, false
+			rowKind, _ := row["kind"].(string)
+			if rowKind == "" {
+				return nil, nil
 			}
-			if row["kind"] != "weekly_scoped" || scope["surface"] != nil {
+			if rowKind != "weekly_scoped" || scope["surface"] != nil {
 				continue
 			}
 			if kind == "" || !okPercent || percent < 0 || percent > 100 {
-				return nil, false, false
+				return nil, nil
 			}
 			w := Window{Kind: kind, Remaining: clamp01(1 - percent/100), ObservedAt: now, Source: "poll"}
 			if raw := row["resets_at"]; raw != nil {
 				s, _ := raw.(string)
 				t, err := time.Parse(time.RFC3339Nano, s)
 				if err != nil || t.Unix() <= 0 {
-					return nil, false, false
+					return nil, nil
 				}
 				w.ResetAt = t.UTC()
 			}
 			out = append(out, w)
 		}
+		if len(out) == 0 {
+			return nil, nil
+		}
+		return out, coverage
 	case "codex":
-		return codexUsage(doc, now.UTC())
+		return codexUsage(doc, now)
 	default:
-		return nil, false, false
+		return nil, nil
 	}
-	return out, len(out) > 0, scoped
 }
 
 // Additional limits are independent of the shared slots, even at the same duration.
-func codexUsage(doc map[string]any, now time.Time) ([]Window, bool, bool) {
+func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
+	coverage := &pollCoverage{slots: make(map[string]map[string]bool)}
 	var out []Window
 	read := func(raw any, family string) bool {
 		limits, ok := raw.(map[string]any)
 		if !ok {
 			return false
 		}
+		coverage.slots[family] = make(map[string]bool)
 		start := len(out)
 		for _, slot := range []string{"primary", "secondary"} {
-			raw := limits[slot+"_window"]
+			raw, named := limits[slot+"_window"]
+			coverage.slots[family][slot] = named
 			if raw == nil {
 				continue
 			}
@@ -473,22 +488,21 @@ func codexUsage(doc map[string]any, now time.Time) ([]Window, bool, bool) {
 		return len(out) > start
 	}
 	if !read(doc["rate_limit"], "") {
-		return nil, false, false
+		return nil, nil
 	}
 	rows, listed := doc["additional_rate_limits"].([]any)
 	if !listed && doc["additional_rate_limits"] != nil {
-		return nil, false, false
+		return nil, nil
 	}
-	seen := map[string]bool{}
+	coverage.listed = listed
 	for _, item := range rows {
 		row, _ := item.(map[string]any)
 		family := codexFamily(row)
-		if family == "" || seen[family] || !read(row["rate_limit"], family) {
-			return nil, false, false
+		if family == "" || coverage.slots[family] != nil || !read(row["rate_limit"], family) {
+			return nil, nil
 		}
-		seen[family] = true
 	}
-	return out, true, listed
+	return out, coverage
 }
 
 func codexFamily(row map[string]any) string {
@@ -497,42 +511,6 @@ func codexFamily(row map[string]any) string {
 		name, _ = row["metered_feature"].(string)
 	}
 	return familyKey(name)
-}
-
-// A missing list says nothing about previously observed families. Within
-// a listed family a missing slot differs from an explicitly null slot.
-func coversWindow(doc map[string]any, provider string, old Window, listed bool) bool {
-	if provider == "claude" {
-		for key := range doc {
-			if claudePollKind(key) == old.Kind {
-				return true
-			}
-		}
-		return listed && !slices.Contains(claudeKeyedKinds, old.Kind)
-	}
-	if old.Slot == "" {
-		return true // 0.4.1 recorded no slot
-	}
-	slots, _ := doc["rate_limit"].(map[string]any)
-	if old.Family != "" {
-		if !listed {
-			return false
-		}
-		rows, _ := doc["additional_rate_limits"].([]any)
-		slots = nil
-		for _, item := range rows {
-			row, _ := item.(map[string]any)
-			if codexFamily(row) == old.Family {
-				slots, _ = row["rate_limit"].(map[string]any)
-				break
-			}
-		}
-		if slots == nil {
-			return true // explicitly removed family
-		}
-	}
-	_, named := slots[old.Slot+"_window"]
-	return named
 }
 
 var familyName = regexp.MustCompile(`^[a-z0-9][a-z0-9_. -]{0,63}$`)

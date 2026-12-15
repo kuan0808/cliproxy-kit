@@ -3,13 +3,14 @@
 A Claude Code and Codex kit around CLIProxyAPI: quota-pilot chooses which account serves each session's
 requests and records where quota went; quota-band and the page show it.
 
-[Architecture](docs/architecture.md) describes 0.4.1. The terms below also cover the accepted
+[Architecture](docs/architecture.md) describes the current implementation, including scoped quota readings
+and the Ledger. The terms below also cover the accepted
 designs for [policy](docs/adr/0013-policy-in-the-plugin-settings.md),
 [account recovery](docs/adr/0014-picks-without-a-resting-last-resort.md),
 [replacement models](docs/adr/0015-ordered-replacements-and-confirmation.md),
 [quota scopes](docs/adr/0016-quota-belongs-to-a-scope.md) and
 [client companions](docs/adr/0017-client-companions-and-session-ownership.md).
-These designs do not change the running version.
+The glossary includes planned behavior beyond the current implementation.
 
 ## Language
 

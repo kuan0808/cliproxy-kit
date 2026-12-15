@@ -1,9 +1,6 @@
 package core
 
-import (
-	"slices"
-	"time"
-)
+import "time"
 
 // A quota window's readings come from two sources that trail each other, the response headers and
 // the usage endpoint, so one set of rules decides which reading tells what a window has used, for
@@ -139,7 +136,6 @@ func (k *track[T]) same(s sample, tag T) {
 // decide settles the waiting fall, then takes the readings that waited behind it.
 func (k *track[T]) decide() {
 	f := k.fall
-	k.fall = nil
 	mid := (f.peak + f.s.u) / 2
 	if !f.seen || f.last <= mid {
 		k.peak, k.until, k.mid, k.last = f.s.u, f.s.t+lateReading, mid, f.s.t
@@ -147,6 +143,7 @@ func (k *track[T]) decide() {
 	} else {
 		k.emit(f.tag, counts)
 	}
+	k.fall = nil
 	for _, h := range f.held {
 		k.add(h.s, h.tag)
 	}
@@ -211,9 +208,6 @@ func (c *Cred) observe(w Window) {
 	if k == nil {
 		k = c.trackOf(w.Kind)
 	}
-	if f := k.fall; f != nil && (f.tag.Source != w.Source || !f.tag.ResetAt.Equal(w.ResetAt)) {
-		f.tag.noClear = true
-	}
 	key := w.ResetAt.UnixMilli()
 	if w.ResetAt.IsZero() {
 		key = k.w // a reading that does not say its reset counts in the current window
@@ -237,6 +231,24 @@ func (c *Cred) trackOf(kind string) *track[Window] {
 	return k
 }
 
+func confirmedReset(old Window, f *fall[Window]) bool {
+	w := f.tag
+	if !f.seen || f.lastT-f.s.t < confirmAfter || !w.ObservedAt.After(old.ObservedAt) ||
+		w.Remaining-old.Remaining <= resetDrop || old.Source == "" || old.Source != w.Source {
+		return false
+	}
+	earliest := min(old.ResetAt.UnixMilli(), w.ResetAt.UnixMilli())
+	latest := max(old.ResetAt.UnixMilli(), w.ResetAt.UnixMilli())
+	for _, h := range f.held {
+		if h.tag.Source != old.Source {
+			return false
+		}
+		reset := h.tag.ResetAt.UnixMilli()
+		earliest, latest = min(earliest, reset), max(latest, reset)
+	}
+	return f.lastT < earliest && latest-earliest <= WindowJitter
+}
+
 // apply takes a reading's verdict into the window in force.
 func (c *Cred) apply(w Window, v verdict) {
 	switch v {
@@ -244,9 +256,7 @@ func (c *Cred) apply(w Window, v verdict) {
 		if v == restart {
 			c.startedOver = w.ObservedAt
 			old := c.Windows[w.Kind]
-			if c.inPlace(w) && !w.noClear && w.Remaining-old.Remaining > resetDrop &&
-				w.Source != "" && w.Source == old.Source && w.ResetAt.Equal(old.ResetAt) &&
-				w.ObservedAt.After(old.ObservedAt) {
+			if confirmedReset(old, c.tracks[w.Kind].fall) {
 				c.resetInPlace = true // a reset in place: the proxy's cooldown is to be cleared
 			}
 		}
@@ -302,41 +312,34 @@ func (c *Cred) planChanged(at time.Time) {
 	c.planAt = at
 	c.tracks = nil
 	c.resetInPlace = false
-	c.Absent = nil
+	c.Absent, c.coverage = nil, nil
+	c.creditsStale = true
 	for kind, w := range c.Windows {
 		w.Stale = true
 		c.Windows[kind] = w
 	}
 }
 
-// absentAfter takes a full reading of the provider's usage endpoint: a window kind it does not name
-// is one the account does not have (a plan without a 5-hour window, no weekly limit of Fable's own).
-// A previously read model window without its own usage key is the exception: only a scoped list
-// that leaves it out says it is gone. A reading without that list says nothing of it.
-func (c *Cred) absentAfter(windows []Window, scoped bool) {
+func (c *Cred) absentAfter(windows []Window) {
 	named := map[string]bool{}
 	for _, w := range windows {
 		named[w.Kind] = true
 	}
-	// Every kind such a reading can name, as a Claude model's own window another account has.
 	kinds := []string{KindFiveHour, KindWeekly}
 	if c.Provider == "claude" {
 		kinds = append(append([]string(nil), claudeKeyedKinds...), "7d_fable")
 	}
-	for kind := range c.Windows {
-		kinds = append(kinds, kind)
+	c.Absent = make(map[string]bool)
+	for kind, w := range c.Windows {
+		if !named[kind] && c.coverage.covers(w) {
+			delete(c.Windows, kind)
+			delete(c.tracks, kind)
+			c.Absent[kind] = true
+		}
 	}
 	for _, kind := range kinds {
-		_, held := c.Windows[kind]
-		keyed := c.Provider != "claude" || slices.Contains(claudeKeyedKinds, kind)
-		if named[kind] || held && !keyed && !scoped {
-			continue
+		if !named[kind] && c.coverage.covers(Window{Kind: kind}) {
+			c.Absent[kind] = true
 		}
-		delete(c.Windows, kind)
-		delete(c.tracks, kind)
-		if c.Absent == nil {
-			c.Absent = map[string]bool{}
-		}
-		c.Absent[kind] = true
 	}
 }

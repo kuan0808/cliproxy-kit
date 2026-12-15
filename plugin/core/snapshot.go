@@ -421,6 +421,12 @@ func (s *State) buildLocked() Snapshot {
 	labels, masked, same := map[string]string{}, s.labelsLocked(), s.canonicalLocked()
 	for provider, cands := range byProvider {
 		ranked := s.rankLocked(cands, "", now, false)
+		kinds := make(map[string]Window)
+		for _, cand := range cands {
+			for kind, w := range s.creds[cand.ID].Windows {
+				kinds[kind] = w
+			}
+		}
 		pv := &ProviderView{Health: s.healthLocked(provider, "", now)}
 		for i, r := range ranked {
 			c := s.creds[r.ID]
@@ -432,6 +438,13 @@ func (s *State) buildLocked() Snapshot {
 			v.Credits = s.creditView(c, now)
 			for kind := range c.Absent {
 				v.Absent = append(v.Absent, kind)
+			}
+			if c.coverage != nil {
+				for kind, w := range kinds {
+					if _, held := c.Windows[kind]; !held && !c.Absent[kind] && c.coverage.covers(w) {
+						v.Absent = append(v.Absent, kind)
+					}
+				}
 			}
 			sort.Strings(v.Absent)
 			if to := same[c.ID]; s.creds[to] != nil {

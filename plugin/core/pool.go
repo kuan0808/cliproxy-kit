@@ -257,7 +257,7 @@ func (s *State) creditView(c *Cred, now time.Time) *PoolCredits {
 	if c.creditsAt.IsZero() {
 		return &PoolCredits{State: "unknown"}
 	}
-	stale := now.Sub(c.creditsAt) > s.cfg.staleAfter() || c.readFailure != ""
+	stale := now.Sub(c.creditsAt) > s.cfg.staleAfter() || c.creditsStale
 	return &PoolCredits{State: c.credits.State, Balance: c.credits.Balance, ReadAt: when(c.creditsAt), Stale: &stale}
 }
 

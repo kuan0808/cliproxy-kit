@@ -22,10 +22,9 @@ func fallbackState() *core.State {
 	s.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}})
 	for _, id := range []string{"a", "b"} {
 		now := time.Now()
-		s.MergePoll(id, "claude", []core.Window{
-			{Kind: "7d", Remaining: 0.5, ResetAt: now.Add(24 * time.Hour), ObservedAt: now},
-			{Kind: "7d_fable", Remaining: 0, ResetAt: now.Add(24 * time.Hour), ObservedAt: now},
-		}, true)
+		reset := now.Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)
+		s.ReadUsage(id, "claude", []byte(fmt.Sprintf(`{"five_hour":null,"seven_day":{"utilization":50,"resets_at":%q},
+				"limits":[{"kind":"weekly_scoped","scope":{"model":{"display_name":"Fable"}},"percent":100,"resets_at":%q}]}`, reset, reset)), now)
 	}
 	return s
 }
@@ -244,10 +243,9 @@ func TestIdleRouteRefreshHasABoundedDeadline(t *testing.T) {
 		time.Sleep(61 * time.Minute)
 		for _, id := range []string{"a", "b"} {
 			now := time.Now()
-			state.MergePoll(id, "claude", []core.Window{
-				{Kind: "7d", Remaining: 0.5, ResetAt: now.Add(7 * 24 * time.Hour), ObservedAt: now},
-				{Kind: "7d_fable", Remaining: 1, ResetAt: now.Add(7 * 24 * time.Hour), ObservedAt: now},
-			}, true)
+			reset := now.Add(7 * 24 * time.Hour).UTC().Format(time.RFC3339Nano)
+			state.ReadUsage(id, "claude", []byte(fmt.Sprintf(`{"five_hour":null,"seven_day":{"utilization":50,"resets_at":%q},
+				"limits":[{"kind":"weekly_scoped","scope":{"model":{"display_name":"Fable"}},"percent":0,"resets_at":%q}]}`, reset, reset)), now)
 		}
 		callHost = func(string, any) (json.RawMessage, error) { return nil, fmt.Errorf("inventory unavailable") }
 		started := time.Now()
@@ -325,11 +323,8 @@ func TestInventoryRecheckCanRequestABoundedQuotaRefresh(t *testing.T) {
 		time.Sleep(61 * time.Minute)
 		for _, id := range []string{"a", "b"} {
 			now := time.Now()
-			state.MergePoll(id, "claude", []core.Window{
-				{Kind: "7d", Remaining: 0.5, ObservedAt: now},
-				{Kind: "7d_fable", Remaining: 0, ObservedAt: now},
-				{Kind: "7d_opus", Remaining: 0, ObservedAt: now},
-			}, true)
+			state.ReadUsage(id, "claude", []byte(`{"five_hour":null,"seven_day":{"utilization":50},"seven_day_opus":{"utilization":100},
+				"limits":[{"kind":"weekly_scoped","scope":{"model":{"display_name":"Fable"}},"percent":100}]}`), now)
 		}
 		files := []pluginapi.HostAuthFileEntry{
 			{ID: "a", AuthIndex: "1", Provider: "claude"}, {ID: "b", AuthIndex: "2", Provider: "claude"}, {ID: "c", AuthIndex: "4", Provider: "claude"},

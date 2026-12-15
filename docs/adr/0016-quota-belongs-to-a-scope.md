@@ -4,7 +4,11 @@ status: accepted
 
 # Count a quota scope once and preserve its actual window
 
-Implementation pending. Two accounts may share a project's limit, and one account may have
+The snapshot and Ledger now report actual window durations, scopes and freshness. The 0.4.1
+weekly projection remains available. Scope-wide scheduling, Usage, Forecast and the schema 2
+pool remain pending.
+
+Two accounts may share a project's limit, and one account may have
 several limits. Counting per sign-in could double capacity. Treating a 30-day window as a week
 could invent a reset. Carry provider, quota scope, metric, model family, duration, reset and
 coverage through readings, picks, Usage, the pool and Forecast.

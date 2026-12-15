@@ -4,55 +4,103 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestCooldownRequiresComparableEvidence(t *testing.T) {
-	for _, change := range []string{"none", "duration", "plan", "source", "scope", "missing reset", "natural", "slot", "bad poll", "changed while confirming"} {
+	for _, change := range []string{
+		"none", "earlier", "later", "relative", "headers", "duration", "plan", "source", "scope",
+		"missing reset", "natural", "slot", "bad poll", "changed while confirming", "late reset",
+		"early reset", "late confirmation", "early confirmation", "method while confirming",
+		"scheduled during confirmation", "too soon",
+	} {
 		t.Run(change, func(t *testing.T) {
 			s, c := newTestState()
 			s.UpdateInventory([]CredInfo{{ID: "a", Provider: "codex", Index: "1"}})
 			s.SetIdentity("a", "codex:seat")
-			s.SetPlan("a", "codex", "Plus")
-			w := Window{Kind: "7d", DurationSeconds: 604800, Slot: "primary", ObservedAt: c.t, Source: "poll", ResetAt: c.t.Add(48 * time.Hour)}
-			s.MergePoll("a", "codex", []Window{w}, false)
-			c.add(time.Minute)
+			reset := c.t.Add(48 * time.Hour)
+			if change == "scheduled during confirmation" {
+				reset = c.t.Add(100 * time.Second)
+			}
+			slot, seconds, plan := "primary", 604800, "plus"
+			header := change == "headers"
+			read := func(used int) {
+				t.Helper()
+				if header {
+					h := http.Header{}
+					h.Set("X-Codex-Primary-Window-Minutes", "10080")
+					h.Set("X-Codex-Primary-Used-Percent", fmt.Sprint(used))
+					h.Set("X-Codex-Primary-Reset-At", fmt.Sprint(reset.Unix()))
+					h.Set("X-Codex-Plan-Type", plan)
+					s.Observe(Usage{AuthID: "a", Provider: "codex", RequestedAt: c.t, ResponseHeader: h})
+					return
+				}
+				data := map[string]any{"used_percent": used, "limit_window_seconds": seconds}
+				if change == "relative" {
+					data["reset_after_seconds"] = int(reset.Sub(c.t).Seconds())
+				} else if !reset.IsZero() {
+					data["reset_at"] = reset.Unix()
+				}
+				slots := map[string]any{"primary_window": nil, "secondary_window": nil}
+				slots[slot+"_window"] = data
+				body, _ := json.Marshal(map[string]any{"plan_type": plan, "rate_limit": slots})
+				if !s.ReadUsage("a", "codex", body, c.t) {
+					t.Fatalf("rejected %s", body)
+				}
+			}
+			read(100)
+			c.add(time.Minute + 300*time.Millisecond)
 			switch change {
+			case "earlier":
+				reset = reset.Add(-2 * time.Minute)
+			case "later", "headers":
+				reset = reset.Add(2 * time.Minute)
+			case "late reset":
+				reset = reset.Add(121 * time.Second)
+			case "early reset":
+				reset = reset.Add(-121 * time.Second)
 			case "duration":
-				w.Kind = "30d"
-				w.DurationSeconds = 2592000
+				seconds = 2592000
 			case "plan":
-				s.SetPlan("a", "codex", "Pro")
+				plan = "pro"
 			case "source":
-				w.Source = "header"
+				header = true
 			case "scope":
 				s.SetIdentity("a", "codex:new-seat")
 			case "missing reset":
-				w.ResetAt = time.Time{}
+				reset = time.Time{}
 			case "natural":
 				c.add(48 * time.Hour)
-				w.ResetAt = c.t.Add(7 * 24 * time.Hour)
+				reset = c.t.Add(7 * 24 * time.Hour)
 			case "slot":
-				w.Slot = "secondary"
+				slot = "secondary"
 			case "bad poll":
-				s.NoteRead("a", "unreadable", 0)
+				s.ReadUsage("a", "codex", []byte("{}"), c.t)
 			}
-			w.ObservedAt = c.t
-			w.Remaining = 1
-			s.MergePoll("a", "codex", []Window{w}, false)
-			if change == "changed while confirming" {
-				s.SetPlan("a", "codex", "Pro")
-			}
+			read(0)
 			if got := s.TakeCooldownClears(); len(got) > 0 {
 				t.Fatal("premature clear", got)
 			}
-			c.add(time.Minute)
-			w.ObservedAt = c.t
-			s.MergePoll("a", "codex", []Window{w}, false)
+			c.add(time.Minute + 300*time.Millisecond)
+			switch change {
+			case "changed while confirming":
+				plan = "pro"
+			case "late confirmation":
+				reset = reset.Add(121 * time.Second)
+			case "early confirmation":
+				reset = reset.Add(-121 * time.Second)
+			case "method while confirming":
+				header = true
+			case "too soon":
+				c.add(-time.Second)
+			}
+			read(0)
 			want := 0
-			if change == "none" {
+			switch change {
+			case "none", "earlier", "later", "relative", "headers":
 				want = 1
 			}
 			if got := s.TakeCooldownClears(); len(got) != want {
@@ -200,5 +248,109 @@ func TestAMalformedClaudeHeaderLeavesTheLastFigureStale(t *testing.T) {
 	a := s.Build().Providers["claude"].Credentials[0]
 	if len(a.Windows) != 1 || !a.Windows[0].Stale || a.Windows[0].Remaining != .5 {
 		t.Fatalf("bad header %+v", a)
+	}
+}
+
+func TestOmittedOptionalLimitsAgeWithoutInvalidatingSharedWeeks(t *testing.T) {
+	for _, tc := range []struct{ provider, kind, list, shared string }{
+		{"claude", "7d_fable", "limits", `"five_hour":{"utilization":10},"seven_day":{"utilization":25}`},
+		{"codex", "7d@astra", "additional_rate_limits", `"rate_limit":{"primary_window":{"limit_window_seconds":18000,"used_percent":10},"secondary_window":{"limit_window_seconds":604800,"used_percent":25}}`},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			s, c := newTestState()
+			h := http.Header{}
+			h.Set("Anthropic-Ratelimit-Unified-7d_oi-Utilization", "0.2")
+			h.Set("Anthropic-Ratelimit-Unified-7d_opus-Utilization", "0.2")
+			h.Set("X-Codex-Astra-Primary-Window-Minutes", "10080")
+			h.Set("X-Codex-Astra-Primary-Used-Percent", "20")
+			s.Observe(Usage{AuthID: "a", Provider: tc.provider, ResponseHeader: h})
+			first := c.t
+			saved := s.Export()
+			s = New("restored", c.now)
+			s.Import(saved)
+			for i, extra := range []string{"", `,"` + tc.list + `":null`} {
+				c.add(15 * time.Minute)
+				if !s.ReadUsage("a", tc.provider, []byte("{"+tc.shared+extra+"}"), c.t) {
+					t.Fatal("optional list required")
+				}
+				a := s.Build().Providers[tc.provider].Credentials[0]
+				if a.ReadFailure != "" || a.Tier != 1 || len(a.Windows) < 3 || a.Windows[1].Remaining != .75 || a.Windows[1].Stale || !a.Windows[1].ObservedAt.Equal(c.t) {
+					t.Fatalf("week lost %+v", a)
+				}
+				if tc.provider == "claude" && (len(a.Windows) != 4 || a.Windows[3].Kind != "7d_opus") {
+					t.Fatalf("omitted keyed limit lost %+v", a.Windows)
+				}
+				for _, w := range a.Windows[2:] {
+					if !w.ObservedAt.Equal(first) || w.Stale != (i == 1) || w.Remaining != .8 || slices.Contains(a.Absent, w.Kind) {
+						t.Fatalf("omitted limit changed %+v", w)
+					}
+				}
+			}
+			c.add(time.Minute)
+			if !s.ReadUsage("a", tc.provider, []byte("{"+tc.shared+`,"`+tc.list+`":[]}`), c.t) {
+				t.Fatal("empty list rejected")
+			}
+			a := s.Build().Providers[tc.provider].Credentials[0]
+			if !slices.Contains(a.Absent, tc.kind) || a.Windows[1].Stale {
+				t.Fatalf("list did not retire %s: %+v", tc.kind, a)
+			}
+		})
+	}
+}
+
+func TestLedgerExcludesOnlyLimitsRuledOutByThePoll(t *testing.T) {
+	s, c := newTestState()
+	for id, body := range map[string]string{
+		"complete": `{"rate_limit":{"primary_window":{"limit_window_seconds":18000,"used_percent":10},"secondary_window":{"limit_window_seconds":604800,"used_percent":20}},"additional_rate_limits":[]}`,
+		"partial":  `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":20}}}`,
+		"family":   `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":20},"secondary_window":null},"additional_rate_limits":[{"limit_name":"Astra","rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":50}}}]}`,
+		"month":    `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":20},"secondary_window":{"limit_window_seconds":2592000,"used_percent":90}},"additional_rate_limits":[{"limit_name":"Astra","rate_limit":{"primary_window":{"limit_window_seconds":2592000,"used_percent":50},"secondary_window":null}}]}`,
+		"double":   `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":20},"secondary_window":{"limit_window_seconds":604800,"used_percent":10}}}`,
+	} {
+		if !s.ReadUsage(id, "codex", []byte(body), c.t) {
+			t.Fatal(id)
+		}
+	}
+	want := map[string][]string{
+		"complete": {"30d", "30d@astra", "7d#secondary", "7d@astra"},
+		"family":   {"30d", "5h", "7d#secondary"},
+		"month":    {"5h", "7d#secondary", "7d@astra"},
+		"double":   {"30d", "5h"},
+	}
+	for _, a := range s.Build().Providers["codex"].Credentials {
+		if !slices.Equal(a.Absent, want[a.ID]) {
+			t.Errorf("%s absent %v, want %v", a.ID, a.Absent, want[a.ID])
+		}
+	}
+}
+
+func TestNewPicksRespectSpentSharedSlotsOnly(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"month", `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25},"secondary_window":{"limit_window_seconds":2592000,"used_percent":100}}}`, "b"},
+		{"month only", `{"rate_limit":{"primary_window":{"limit_window_seconds":2592000,"used_percent":100},"secondary_window":null}}`, "b"},
+		{"second week", `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25},"secondary_window":{"limit_window_seconds":604800,"used_percent":100}}}`, "b"},
+		{"family", `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25}},"additional_rate_limits":[{"limit_name":"Astra","rate_limit":{"primary_window":{"limit_window_seconds":2592000,"used_percent":100}}}]}`, "a"},
+		{"some left", `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25},"secondary_window":{"limit_window_seconds":2592000,"used_percent":99}}}`, "a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			in := PickInput{Provider: "codex", Model: "gpt-6-sol", Canonical: "codex:bound", Candidates: []Candidate{{ID: "a", Provider: "codex"}, {ID: "b", Provider: "codex"}}}
+			s.Observe(Usage{AuthID: "a", Provider: "codex", Model: in.Model, SessionID: in.Canonical, RequestedAt: c.t})
+			if !s.ReadUsage("a", "codex", []byte(tc.body), c.t) {
+				t.Fatal("poll rejected")
+			}
+			if got := s.Pick(in); got.AuthID != "a" {
+				t.Fatalf("binding moved %+v", got)
+			}
+			in.Canonical = "codex:new"
+			if got := s.Pick(in); got.AuthID != tc.want {
+				t.Fatalf("new pick %+v, want %s", got, tc.want)
+			}
+			c.add(26 * time.Minute)
+			in.Canonical = "codex:later"
+			if got := s.Pick(in); got.AuthID != "a" {
+				t.Fatalf("stale extra limit blocked a pick %+v", got)
+			}
+		})
 	}
 }

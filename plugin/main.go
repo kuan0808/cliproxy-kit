@@ -952,7 +952,7 @@ func pollLoop(ctx context.Context) {
 				readServed()
 			}
 		} else {
-			clearCooldowns() // a fall its wait took, with no reading to bring it
+			clearCooldowns()
 		}
 		select {
 		case <-ctx.Done():
@@ -1240,7 +1240,7 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 			r.outcome.Failure = "unreadable"
 		}
 	}()
-	// A failed read is its account's (NoteRead), shown on its row until it reads again.
+	// A failed read is its account's (NoteReadAt), shown on its row until it reads again.
 	fail := func(failure string, status int) {
 		r.outcome.Failure, r.outcome.Status = failure, status
 	}

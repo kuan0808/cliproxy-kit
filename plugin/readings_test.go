@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"testing"
@@ -104,9 +105,11 @@ func TestBadPollRetainsTheLastMeasurementAsStale(t *testing.T) {
 		pollOnce(t.Context(), 0, false)
 		for _, tc := range []struct{ id, body string }{
 			{"codex-x.json", `{"rate_limit":{}}`},
+			{"codex-x.json", `{"rate_limit":{"primary_window":{"used_percent":5,"limit_window_seconds":18000},"secondary_window":null},"additional_rate_limits":{}}`},
 			{"codex-x.json", `{"rate_limit":{"primary_window":{"used_percent":99,"limit_window_seconds":18000}}}`},
 			{"codex-x.json", `{"rate_limit":{"primary_window":null,"secondary_window":{"used_percent":"?","limit_window_seconds":604800}}}`},
 			{"claude-a.json", `{"seven_day":{"utilization":5}}`},
+			{"claude-a.json", `{"five_hour":null,"seven_day":{"utilization":5},"limits":[{"kind":42}]}`},
 			{"claude-a.json", `{"five_hour":null,"seven_day":{"utilization":3,"resets_at":"invalid"}}`},
 			{"claude-a.json", `{"five_hour":{},"seven_day":null}`},
 		} {
@@ -161,6 +164,52 @@ func TestLatePollDoesNotInvalidateANewerHeader(t *testing.T) {
 		a = credOf(t, state.Build(), "codex-x.json")
 		if a.ReadStatus != 503 || a.Windows[0].Stale {
 			t.Fatalf("late failure invalidated a newer header %+v", a)
+		}
+	})
+}
+
+func TestTransportFailuresPreserveReadingAgeAndWeeklyRank(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.usage["claude-a.json"] = usageOK("claude", "")
+		pollOnce(t.Context(), 0, false)
+		first := time.Now()
+		for _, status := range []int{429, 503, 403} {
+			time.Sleep(30 * time.Second)
+			for _, f := range h.files {
+				h.usage[f.ID] = func() (int, string) { return status, "" }
+			}
+			pollOnce(t.Context(), 0, false)
+			for _, f := range h.files {
+				a := credOf(t, state.Build(), f.ID)
+				if a.ReadStatus != status || a.Tier != 1 || len(a.Windows) != 2 {
+					t.Fatalf("status %d changed rank %+v", status, a)
+				}
+				for _, w := range a.Windows {
+					if w.Stale || !w.ObservedAt.Equal(first) {
+						t.Fatalf("status %d changed age %+v", status, w)
+					}
+				}
+				if f.Provider == "codex" && (*a.Credits.Stale || !a.Credits.ReadAt.Equal(first)) {
+					t.Fatalf("status %d changed credits %+v", status, a.Credits)
+				}
+			}
+		}
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostHTTPDo {
+				return nil, errors.New("network unavailable")
+			}
+			return h.call(method, payload)
+		}
+		time.Sleep(30 * time.Second)
+		pollOnce(t.Context(), 0, false)
+		a := credOf(t, state.Build(), "codex-x.json")
+		if a.ReadFailure != "network" || a.Tier != 1 || !a.Windows[1].ObservedAt.Equal(first) || *a.Credits.Stale {
+			t.Fatalf("network error changed reading %+v", a)
+		}
+		time.Sleep(24 * time.Minute)
+		a = credOf(t, state.Build(), "codex-x.json")
+		if a.Tier != 2 || !a.Windows[1].Stale || !*a.Credits.Stale {
+			t.Fatalf("transport errors extended freshness %+v", a)
 		}
 	})
 }

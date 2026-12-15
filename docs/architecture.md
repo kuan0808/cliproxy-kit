@@ -53,6 +53,10 @@ takes, in order:
    window before that window's reset comes last: within a window use only grows;
 4. accounts low on their 5-hour window, or used up.
 
+For a new pick, a fresh reading of zero on any shared Codex slot counts as used up, including a
+30-day limit or a second weekly slot. Neither changes the weekly ordering or moves a binding.
+Named Codex family limits do not affect picks.
+
 Within each, an account that can serve the model comes before one that cannot (its own weekly
 window used up, as Opus's), and ties break by account id. The threshold is compared after rounding
 to the whole percent the provider reports. A pick that would choose blind reads quota first: when
@@ -329,14 +333,20 @@ Polling pauses after 15 minutes without any request, because a plugin turned off
 never told, and resumes with the next one; the page's Refresh reads every account at once and says
 which it could not read and why (its login, refused, asked to slow down, another status, the
 network, an unreadable answer, or out of time).
-Only explicit Claude and Codex adapters can request a sign-in for polling. A mismatched index or
-provider in the returned file stops the request before the token can leave the host. Observing
-traffic from another provider gives no permission to poll it.
+Only explicit Claude and Codex adapters can request a sign-in for polling. The host echoes the
+requested index, so matching it cannot detect a file replacement. Polling stops if the echo
+differs or if a returned `type` or `provider` disagrees with the adapter. Observing another
+provider's traffic gives no permission to poll it.
 
 A complete usage answer can withdraw a limit with an explicit null, a replacement in the same
 slot or a scoped list that no longer includes it. A missing header proves no absence. An empty,
-malformed or incomplete answer keeps the last readings and marks them stale. A late response
-cannot replace a newer observation. Fable's own weekly limit comes two ways, as
+malformed or incomplete answer keeps the last readings and marks them stale. Transport errors
+and HTTP failures leave those readings to age from their original timestamps. A late response
+cannot replace a newer observation. A missing or null Codex `additional_rate_limits` list says
+nothing about family limits. A list can rule out a family, and a pair of named slots, including
+explicit nulls, can rule out other durations in that scope.
+
+Fable's own weekly limit comes two ways, as
 Claude Code reads them: in the headers as the window `7d_oi`, and in the usage endpoint as a
 `weekly_scoped` row of `limits` named by its model. A previously read model window without its own
 response key, such as Fable's, stays when `limits` is missing; it goes only when a usage reading
@@ -361,7 +371,7 @@ limit or a separate Codex family never takes the place of the shared week. Witho
 week that account cannot satisfy a weekly floor. The version 1 state file keeps extra windows in
 each account's separately versioned `scoped` field, ignored and dropped on rewrite by 0.4.1.
 Credits stay in memory. Run `bash scripts/dev/check-window-compat.sh` with the local 0.4.1 commit
-and cached Go dependencies to exercise the old decoders and rewrite offline.
+to exercise the old decoders and rewrite with synthetic readings.
 
 The live state and the report follow one set of window rules (`core/window.go`):
 
@@ -393,8 +403,11 @@ cannot see, does not end it either: after a manual reset the proxy went on refus
 for a model on every account for days, while quota-pilot read them as having quota. For a confirmed
 fall of more than five points that leaves quota before the same known reset, quota-pilot requests
 one clear on that account (`host.routing.reset_cooldown` with its auth index). This requires the
-same scope, slot, duration, plan and source. Changing plans or methods, changing the credit
-balance and reaching a scheduled reset cannot trigger a clear. A clear that fails is
+same scope, slot, duration, plan and source. Reported reset times may differ by up to two minutes
+(`WindowJitter`). An agreeing reading at least a minute later must arrive within the five-minute
+wait and before the scheduled reset. The wait alone only settles the figure. Changing plans or
+methods, changing the credit balance and reaching a scheduled reset cannot trigger a clear.
+A clear that fails is
 the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
 the refusals set ends then, or holds for another window that has not reset. Why quota-pilot makes
