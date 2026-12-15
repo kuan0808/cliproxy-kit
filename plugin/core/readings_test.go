@@ -577,6 +577,94 @@ func TestMissingResetKeepsWeeklyPickOrder(t *testing.T) {
 	}
 }
 
+func TestCooldownKeepsResetEvidenceWithTheWeeklyHigh(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		first       int
+		header      string
+		polls       []int
+		restart     bool
+		missingFall bool
+		want        int
+	}{
+		{name: "no intermediate", first: 100, want: 1},
+		{name: "lower header", first: 100, header: "98", want: 1},
+		{name: "lower poll", first: 100, polls: []int{98}, want: 1},
+		{name: "equal poll", first: 100, polls: []int{100}, want: 1},
+		{name: "restored high", first: 100, polls: []int{98}, restart: true, want: 1},
+		{name: "equal header", first: 100, header: "100", want: 0},
+		{name: "higher poll", first: 80, polls: []int{100}, want: 0},
+		{name: "inherited high", first: 80, polls: []int{100, 98}, restart: true, want: 0},
+		{name: "inherited equal", first: 80, polls: []int{100, 100}, want: 0},
+		{name: "missing fall reset", first: 100, polls: []int{98}, missingFall: true, want: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			start := c.t
+			reset := start.Add(48 * time.Hour)
+			poll := func(used int, at int64) {
+				t.Helper()
+				body := fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_at":%d},"secondary_window":null}}`, used, at)
+				if !s.ReadUsage("a", "codex", []byte(body), c.t) {
+					t.Fatal("weekly poll rejected", body)
+				}
+			}
+			poll(tc.first, reset.Unix())
+			if tc.header != "" {
+				c.add(30 * time.Second)
+				h := http.Header{}
+				h.Set("X-Codex-Primary-Window-Minutes", "10080")
+				h.Set("X-Codex-Primary-Used-Percent", tc.header)
+				s.Observe(Usage{AuthID: "a", Provider: "codex", ResponseHeader: h})
+			}
+			for _, used := range tc.polls {
+				c.add(30 * time.Second)
+				poll(used, 0)
+			}
+			if tc.restart {
+				s = reloadReadings(t, s, c)
+			}
+			w := s.Build().Providers["codex"].Credentials[0].Windows[0]
+			if w.Remaining != 0 || !w.ResetAt.Equal(reset) || w.Stale {
+				t.Fatalf("lost the exhausted week or its deadline: %+v", w)
+			}
+			c.t = start.Add(10 * time.Minute)
+			if tc.missingFall {
+				poll(0, 0)
+			} else {
+				poll(0, reset.Unix())
+			}
+			if got := s.TakeCooldownClears(); len(got) != 0 {
+				t.Fatalf("cleared before confirmation: %+v", got)
+			}
+			c.add(time.Minute)
+			poll(0, reset.Unix())
+			if got := s.TakeCooldownClears(); len(got) != tc.want {
+				t.Fatalf("clears after confirmation: %+v, want %d", got, tc.want)
+			}
+			c.add(5 * time.Minute)
+			if got := s.TakeCooldownClears(); len(got) != 0 {
+				t.Fatalf("unexpected later clear: %+v", got)
+			}
+		})
+	}
+}
+
+func reloadReadings(t *testing.T, s *State, c *clock) *State {
+	t.Helper()
+	data, err := json.Marshal(s.Export())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk Persisted
+	if err := json.Unmarshal(data, &disk); err != nil {
+		t.Fatal(err)
+	}
+	restored := New("restored", c.now)
+	restored.Import(disk)
+	return restored
+}
+
 func TestZeroResetCannotProveCooldownClear(t *testing.T) {
 	for _, missing := range []string{"first", "high", "restored high", "fall"} {
 		t.Run(missing, func(t *testing.T) {
@@ -599,16 +687,7 @@ func TestZeroResetCannotProveCooldownClear(t *testing.T) {
 			}
 			read("101", missing == "fall")
 			if missing == "restored high" {
-				data, err := json.Marshal(s.Export())
-				if err != nil {
-					t.Fatal(err)
-				}
-				var disk Persisted
-				if err := json.Unmarshal(data, &disk); err != nil {
-					t.Fatal(err)
-				}
-				s = New("restored", c.now)
-				s.Import(disk)
+				s = reloadReadings(t, s, c)
 			}
 			w := s.Build().Providers["codex"].Credentials[0].Windows[0]
 			want := reset

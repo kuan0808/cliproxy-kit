@@ -298,7 +298,8 @@ func (c *Cred) apply(w Window, v verdict) {
 				w.ResetInherited = !old.hasReportedReset()
 			}
 			if w.ResetAt.IsZero() && w.ObservedAt.Before(old.ResetAt) {
-				w.ResetAt, w.ResetInherited = old.ResetAt, true
+				w.ResetAt = old.ResetAt
+				w.ResetInherited = old.ResetInherited || w.Remaining != old.Remaining || w.Source != old.Source
 			}
 		}
 	default:
