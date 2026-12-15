@@ -1,5 +1,4 @@
-// The quota pane: every account of every provider with each window it reports, then what the
-// plugin and the band are set to. Both surfaces draw it, each meter in its own way. Without
+// Both surfaces draw the quota pane from the band snapshot, each meter in its own way. Without
 // accounts to list (a direct login, no quota data) the band's own settings still show.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
@@ -36,7 +35,6 @@ export function quotaPane(els: Els, P: Palette, head: RenderChildren[], items: S
   return <Box flexDirection="column">{rows}</Box>
 }
 
-/** Every account of every provider with each window it reports, and what the plugin is set to. */
 export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAccount | null, now: number, bodyColumns: number, bar: BarOf): { rows: RenderChildren[]; items: SettingRow[] } {
   const { Box, Text } = els
   const cols = Math.max(36, bodyColumns - 1)

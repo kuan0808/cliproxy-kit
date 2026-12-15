@@ -330,7 +330,8 @@ One box of the band: Account, a window, Context, Cache or Accounts.
 _Avoid_: card (the desktop app's drawing of a tile), widget
 
 **Pane**:
-The band's list of every account, window, fallback rule and setting, opened with `quota`.
+The band's list of accounts, [windows in the band snapshot](docs/architecture.md#reading-quota),
+fallback rules and settings, opened with `quota`.
 _Avoid_: panel (the panel is CLIProxyAPI's), sidebar
 
 **Notice**:

@@ -349,9 +349,14 @@ whether shared or named. A missing header proves no absence. An empty,
 malformed or incomplete usage answer keeps the last readings and marks them stale, including
 Codex credits. Invalid quota headers also mark prior windows stale. Transport errors
 and HTTP failures leave those readings to age from their original timestamps. A late response
-cannot replace a newer observation. A missing or null Codex `additional_rate_limits` list says
-nothing about family limits. A list can rule out a family, and a pair of named slots, including
-explicit nulls, can rule out other durations in that scope.
+cannot replace a newer observation.
+
+A missing or null Codex `additional_rate_limits` list says nothing about family limits.
+An array rules out omitted families except `code-review`. The WebSocket bridge reports that
+limit separately in `X-Codex-Code-Review-*` headers. If the array omits it, an existing reading
+ages from its original timestamp and accounts without a reading stay unknown. An explicit
+`code-review` entry follows the usual slot rules. Naming both slots, including explicit nulls,
+can rule out other durations in that scope.
 
 Claude headers report a fraction. Claude usage answers and both Codex sources report a
 percentage. Finite use at or above the limit leaves zero, including on a 429. Negative
