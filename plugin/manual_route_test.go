@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -78,6 +79,15 @@ func manualRequest(t *testing.T, session, model, body, wantTarget, stop string) 
 	}
 }
 
+func manualClaudeWeek(t *testing.T, now time.Time, used int) {
+	t.Helper()
+	body := fmt.Sprintf(`{"five_hour":null,"seven_day":{"utilization":%d,"resets_at":%q}}`,
+		used, now.Add(time.Hour).UTC().Format(time.RFC3339Nano))
+	if !state.ReadUsage("a", "claude", []byte(body), now) {
+		t.Fatal("invalid Claude weekly reading")
+	}
+}
+
 func TestManualRouteGuards(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	saved := state
@@ -85,7 +95,7 @@ func TestManualRouteGuards(t *testing.T) {
 	state = core.New("boot", nil)
 	now := time.Now()
 	state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "codex"}})
-	state.MergePoll("a", "claude", []core.Window{{Kind: "7d", Remaining: 0, ObservedAt: now, ResetAt: now.Add(time.Hour)}}, true)
+	manualClaudeWeek(t, now, 100)
 	acceptKey("owner")
 	const source = "claude-opus-5-5"
 	const main = `{"tools":[{"name":"Read"}]}`
@@ -122,7 +132,7 @@ func TestManualRoutes(t *testing.T) {
 			now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 			state = core.New("boot", func() time.Time { return now })
 			const source = "claude-opus-5-5"
-			target, left := "gpt-6.1-sol", 0.5
+			target, used := "gpt-6.1-sol", 50
 			// A policy-shaped addition has no authority, even for a model the menu lists.
 			const settings = `policy:
   version: 1
@@ -133,15 +143,18 @@ func TestManualRoutes(t *testing.T) {
       - {provider: codex, model: gpt-6.1-sol, mode: ask}
 `
 			if entry == "alert" {
-				target, left = "gpt-5-sol", 0
+				target, used = "gpt-5-sol", 100
 			}
 			raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte(settings)})
 			if err := configure(raw); err != nil {
 				t.Fatal(err)
 			}
 			state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "codex"}})
-			state.MergePoll("a", "claude", []core.Window{{Kind: "7d", Remaining: left, ObservedAt: now, ResetAt: now.Add(time.Hour)}}, true)
-			state.MergePoll("b", "codex", []core.Window{{Kind: "7d", Remaining: 0.7, ObservedAt: now, ResetAt: now.Add(time.Hour)}}, true)
+			manualClaudeWeek(t, now, used)
+			const week = `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":30,"reset_after_seconds":3600},"secondary_window":null}}`
+			if !state.ReadUsage("b", "codex", []byte(week), now) {
+				t.Fatal("invalid Codex weekly reading")
+			}
 			// The registry can check a mapped fallback. It cannot reconstruct the band's menu.
 			state.UpdateRegistry([]core.Registered{{ID: "b", Models: []string{"gpt-5-sol", "gpt-9-forged"}}})
 			state.Observe(core.Usage{SessionID: "claude:s1", AuthID: "a", Provider: "claude", Model: source, ClientKey: "owner", RequestedAt: now, Input: 119990, Output: 10})
