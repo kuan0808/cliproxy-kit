@@ -275,8 +275,8 @@ alerts or controls, so `/model` takes effect before the next request reaches the
   within a provider and across providers. The read-finalization invariant is covered by
   `TestAttemptedRouteReadsAlwaysFinalize` in `plugin/core/fallback_test.go` and the request-driver
   cases in `plugin/route_test.go`.
-  `back` in the band ends it at once, and a new session decides afresh. A route whose own target
-  runs out is decided again at the next turn.
+  Quota Pilot reconsiders an automatic route on the next main turn if its target runs out.
+  A new session decides afresh.
 - **Nothing in the request is rewritten.** It goes as Claude Code built it for the model it asked:
   Fable 5.2 and Opus 5.5 take the same effort levels, thinking settings, context and output sizes.
   A message thread keeps the model and provider it began on, so a thread continuation on a route is
@@ -303,8 +303,8 @@ The 0.4.1 Claude Code band has two independent ways to choose another model.
   that list. Without one, only account choices and any existing Back remain in the menu.
   The band matches `owned_by` (`anthropic` for Claude, `openai` for Codex) and keeps the highest
   numeric version per recognized product line. It sorts by version descending, then by id,
-  and takes three per provider. It excludes the current provider, or the original provider
-  while routed. The current routed model counts toward the three but cannot be selected.
+  and takes up to three per provider. It excludes the current provider, or the original provider
+  while routed. If the current routed model makes the list, it occupies a slot but cannot be selected.
 
 Both send `route` only after selection and any [cold-turn question](#quota-band). The chosen
 provider may receive conversation history and tool data for every request in that session,
@@ -819,12 +819,13 @@ minute, or across a proxy restart, says so. When `/band` gives nothing the band 
 proxy has not accepted yet, no plugin there, no answer) and keeps the last snapshot beside the reason.
 Each read, `/band` and the model list a full refresh reads first, gives up after the read deadline
 (the host's fetch takes no time limit, so a timer is raced against it): a `/band` that gave up is
-`no answer within 3s`. If a model-list read gives up, the band keeps its last list; without one the
-switch menu offers accounts only. The next read goes on as usual. A command-bearing request holds
+`no answer within 3s`. If the [model list](#existing-manual-routes) read fails, the band
+still reads `/band`. A command-bearing request holds
 the outbox until its HTTP call actually answers or fails, even after the deadline; reads without
 commands continue meanwhile. When that call ends without a snapshot (it failed, or met no
-quota-pilot), the command goes back to the outbox for the next read while its minute lasts; the
-plugin acknowledges by `command_id`, so one sent twice is applied once.
+quota-pilot), the command goes back to the outbox for the next read while its minute lasts.
+The band matches acknowledgements by `command_id`. The plugin checks each delivery independently,
+so a retry after a lost reply can apply the command again.
 At most three HTTP calls per URL remain open, including command-bearing calls. When all three are unanswered, refreshes
 report the same deadline error without another fetch; a completed or failed call frees its slot
 for the next refresh. One or two unanswered calls do not hold up a newer read.
@@ -903,9 +904,10 @@ Context, cache and model come from Claude Code itself, so the rest works either 
   says why and what the next turn rewrites, with an estimate at API list prices: the cache-write
   price of that TTL, against the cache-read price warm. A model without a known price shows tokens
   only. The cache meter starts only after a reply that read or wrote the cache.
-- **Moves.** A switch or route while the cache is warm asks first, from `confirmColdAbove` tokens
-  (0: any size), with what it costs, and can hand off first: the move then waits until the proxy has seen the new session, which it does after the
-  note's turn (it refuses a command for a session it has not seen).
+- **Moves.** With a warm cache at or above `confirmColdAbove` tokens (0 for any size), the band
+  shows the cost and asks before an account switch, a route or Back. With `hand off first`, the
+  band waits up to ten minutes for the new session to appear in the snapshot before sending
+  the command for that session.
 - **Handoff.** Claude writes a note over the conversation from its cache (`$.model.fork`), in fixed
   sections: goal, done, not done, changes, watch out, next step; or as the reader's own prompt in
   `<Claude Code's folder>/quota-band/handoff-prompt.md` says, read at each handoff, with the same

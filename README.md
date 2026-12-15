@@ -302,8 +302,9 @@ refresh keeps the last list. While routed, you can choose another model there or
 
 Either choice can send the conversation and tool data to the selected provider on **every
 request in this session**, including titles and subagents. The next turn may start cold. With
-a warm cache, the band asks first at your `confirmColdAbove` threshold and lets you hand off
-instead. Opening the menu, cancelling or going back never resends your last message.
+a warm cache, the band asks first at your `confirmColdAbove` threshold. If you choose
+`hand off first`, the band requests the route for the new session after the proxy sees it.
+Opening the menu, cancelling or going back never resends your last message.
 
 Quota Pilot estimates context size. It cannot guarantee that the translated conversation fits
 or that tools keep working. It never changes providers automatically. There is no cross-provider

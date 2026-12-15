@@ -287,8 +287,7 @@ The user's choice of a route for a particular session and scope, today from the 
 _Avoid_: route (as a verb), switch (a switch changes the account)
 
 **Back**:
-The end of a route, after which the session runs the model it asks for; the band says `back` of nothing
-else.
+The [band control](README.md#in-claude-code) that ends the current route between turns.
 _Avoid_: return, unroute (in prose)
 
 **Stop**:

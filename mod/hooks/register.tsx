@@ -151,8 +151,8 @@ async function fetchInTime($: $T, url: string, headers: Record<string, string>, 
 }
 
 /**
- * Puts a command whose read ended without a snapshot (it failed, or met no quota-pilot) back for
- * the next read: the plugin acknowledges a command by its id, so one sent twice is applied once.
+ * Keep the original id so a later snapshot can settle the pending command even if the
+ * acknowledgement comes from the first attempt.
  */
 function putBack(command: Command) {
   outbox.unshift(command)
