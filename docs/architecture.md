@@ -878,12 +878,13 @@ one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refres
 `{read, failed: [{account, label, failure, status}], complete}`. `complete` means the plugin
 finished scheduling reads from the account list. It can be true even if every read timed out.
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
-sign-in used for the request. Profile checks alone do not count.
+sign-in used for the request. Profile checks alone do not count. If a profile check is still
+running when the caller stops waiting, Refresh and `/pool` keep the completed usage result.
 
-An unfinished read has `failure: "late"` in that caller's response. A caller that stops waiting
+An unfinished usage read has `failure: "late"` in that caller's response. A caller that stops waiting
 for a read already in progress leaves the snapshot unchanged. If a worker picks up a queued
 usage read after all callers' deadlines have passed, it skips the provider request and records
-`read_failure: "late"` in the snapshot for each sign-in still in scope. A provider request that
+`read_failure: "late"` in the snapshot for each sign-in still in scope. A usage request that
 exceeds its own deadline records the same failure. Other failures are `login` (unreadable sign-in),
 `refused` (401 or 403), `limited` (429), `http` (any other non-200 status), `network` and
 `unreadable` (invalid usage response).

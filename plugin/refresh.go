@@ -65,7 +65,7 @@ type quotaRead struct {
 	plan    bool
 	done    chan struct{}
 	after   <-chan struct{} // an earlier profile-only read for this account
-	outcome pollOutcome
+	outcome *pollOutcome
 }
 
 // Demand callers share the list of due reads for a minute, including
@@ -138,15 +138,16 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 		case <-r.done:
 		case <-ctx.Done():
 		}
-		select {
-		case <-r.done:
-			if r.usage {
-				outcomes = append(outcomes, r.outcome)
-			}
-		default:
-			if r.usage {
-				outcomes = append(outcomes, pollOutcome{ID: r.id, Failure: "late", expiredScope: &r.login.scope})
-			}
+		if !r.usage {
+			continue
+		}
+		p.mu.Lock()
+		outcome := r.outcome
+		p.mu.Unlock()
+		if outcome != nil {
+			outcomes = append(outcomes, *outcome)
+		} else {
+			outcomes = append(outcomes, pollOutcome{ID: r.id, Failure: "late", expiredScope: &r.login.scope})
 		}
 	}
 	if p.ctx.Err() == nil {
@@ -229,7 +230,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		id, login := req.id, req.login
 		if login.headers == nil {
 			delete(p.current, id)
-			r := &quotaRead{id: id, usage: true, done: make(chan struct{}), outcome: pollOutcome{ID: id, Failure: "login"}}
+			r := &quotaRead{id: id, usage: true, done: make(chan struct{}), outcome: &pollOutcome{ID: id, Failure: "login"}}
 			close(r.done)
 			state.NoteReadAt(id, "login", 0, now)
 			batch = append(batch, r)
@@ -300,13 +301,16 @@ func (r *quotaRead) expired() bool {
 
 func (p *quotaReads) run(r *quotaRead) {
 	key := r.login.scope
-	r.outcome.ID = r.id
+	outcome := &pollOutcome{ID: r.id}
 	defer func() {
 		if v := recover(); v != nil {
 			state.NoteError(fmt.Sprintf("poll panic: %v", v))
-			r.outcome.Failure = "unreadable"
+			outcome = &pollOutcome{ID: r.id, Failure: "unreadable"}
 		}
 		p.mu.Lock()
+		if r.usage && r.outcome == nil {
+			r.outcome = outcome
+		}
 		r.login.headers = nil
 		if p.active[key] == r {
 			delete(p.active, key)
@@ -326,16 +330,16 @@ func (p *quotaReads) run(r *quotaRead) {
 	case p.workers <- struct{}{}:
 		defer func() { <-p.workers }()
 	case <-p.ctx.Done():
-		r.outcome.Failure = "late"
+		outcome.Failure = "late"
 		return
 	}
 	p.mu.Lock()
 	expired := r.expired()
 	p.mu.Unlock()
 	if expired || p.ctx.Err() != nil {
-		r.outcome.Failure = "late"
+		outcome.Failure = "late"
 		if r.usage {
-			p.applyUsage(r, nil, time.Now())
+			p.applyUsage(r, outcome, nil, time.Now())
 		}
 		return
 	}
@@ -344,17 +348,17 @@ func (p *quotaReads) run(r *quotaRead) {
 		body, status, err := httpGet(p.ctx, usageEndpoint(key.provider), r.login.headers)
 		switch {
 		case err == context.DeadlineExceeded:
-			r.outcome.Failure = "late"
+			outcome.Failure = "late"
 		case err != nil:
-			r.outcome.Failure = "network"
+			outcome.Failure = "network"
 		case status == http.StatusUnauthorized || status == http.StatusForbidden:
-			r.outcome.Failure, r.outcome.Status = "refused", status
+			outcome.Failure, outcome.Status = "refused", status
 		case status == http.StatusTooManyRequests:
-			r.outcome.Failure, r.outcome.Status = "limited", status
+			outcome.Failure, outcome.Status = "limited", status
 		case status != http.StatusOK:
-			r.outcome.Failure, r.outcome.Status = "http", status
+			outcome.Failure, outcome.Status = "http", status
 		}
-		p.applyUsage(r, body, at)
+		p.applyUsage(r, outcome, body, at)
 	}
 	if key.provider == "claude" && r.after == nil {
 		p.mu.Lock()
@@ -379,10 +383,10 @@ func (p *quotaReads) run(r *quotaRead) {
 
 // Apply the same observation once per sign-in still in this scope. A
 // replacement sign-in must never inherit a late answer for its old seat.
-func (p *quotaReads) applyUsage(r *quotaRead, body []byte, at time.Time) {
+func (p *quotaReads) applyUsage(r *quotaRead, outcome *pollOutcome, body []byte, at time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	failure := r.outcome.Failure
+	failure := outcome.Failure
 	for id, current := range p.current {
 		if current != r.login.scope {
 			continue
@@ -390,11 +394,12 @@ func (p *quotaReads) applyUsage(r *quotaRead, body []byte, at time.Time) {
 		why := failure
 		if why == "" && !state.ReadUsage(id, current.provider, body, at) {
 			why = "unreadable"
-			r.outcome.Failure = why
+			outcome.Failure = why
 		}
 		if why == "" || why == "limited" {
 			p.polledAt[current] = at
 		}
-		state.NoteReadAt(id, why, r.outcome.Status, at)
+		state.NoteReadAt(id, why, outcome.Status, at)
 	}
+	r.outcome = outcome
 }

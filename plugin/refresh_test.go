@@ -381,6 +381,57 @@ func TestRateLimitFollowsVerifiedScopeAcrossSignIns(t *testing.T) {
 	})
 }
 
+func TestPoolAndRefreshKeepUsageResultWhileProfileRuns(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, status := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			withPoolHost(t, func(t *testing.T, h *poolHost) {
+				h.files = h.files[:1]
+				id := h.files[0].ID
+				acceptKey("synthetic")
+				if status == http.StatusTooManyRequests {
+					h.usage[id] = func() (int, string) { return status, "" }
+				}
+				callHost = func(method string, payload any) (json.RawMessage, error) {
+					if method == pluginabi.MethodHostHTTPDo {
+						if strings.HasSuffix(payload.(map[string]any)["url"].(string), "/profile") {
+							time.Sleep(19 * time.Second)
+							body := []byte(`{"organization":{"plan_display_name":"Pro"}}`)
+							return json.Marshal(pluginapi.HTTPResponse{StatusCode: 200, Body: body})
+						}
+						time.Sleep(2 * time.Second)
+					}
+					return h.call(method, payload)
+				}
+				start := time.Now()
+				refresh := make(chan refreshReply, 1)
+				go func() { refresh <- postRefresh(t) }()
+				synctest.Wait()
+				_, body := poolGet(t, "synthetic", nil)
+				account := poolDoc(t, body).Accounts[0]
+				poolWait := time.Since(start)
+				got := <-refresh
+				if poolWait != 10*time.Second || time.Since(start) != 20*time.Second || !got.Complete {
+					t.Fatalf("pool waited %s, Refresh waited %s: %+v", poolWait, time.Since(start), got)
+				}
+				if status == http.StatusOK {
+					if account.ReadFailure != nil || len(account.Windows) != 2 || got.Read != 1 || len(got.Failed) != 0 {
+						t.Fatalf("completed usage lost: pool %s, Refresh %+v", body, got)
+					}
+				} else if account.ReadFailure == nil || *account.ReadFailure != "limited" || got.Read != 0 ||
+					len(got.Failed) != 1 || got.Failed[0].Failure != "limited" || got.Failed[0].Status != status {
+					t.Fatalf("rate limit lost: pool %s, Refresh %+v", body, got)
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+				if a := credOf(t, state.Build(), id); a.Plan != "Pro" || h.reads[id] != 1 {
+					t.Fatalf("plan %q, usage reads %v", a.Plan, h.reads)
+				}
+			})
+		})
+	}
+}
+
 func TestRefreshDoesNotMistakeAProfileReadForQuota(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
