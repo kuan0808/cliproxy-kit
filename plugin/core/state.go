@@ -343,7 +343,7 @@ type State struct {
 	inventoryAt time.Time
 	// identities name the provider account behind each credential read, kept past its removal.
 	identities map[string]Identity
-	verified   map[string]string
+	servingIDs map[string]servingIdentity
 	// clients are the client keys the proxy accepted, by hash, with when each was last used.
 	clients map[string]time.Time
 	// keyedAt is when the newest request that came with a key was sent: one without a key sent
@@ -376,7 +376,7 @@ func New(bootID string, now func() time.Time) *State {
 		inflight:   map[episodeKey]time.Time{},
 		recorded:   make(chan struct{}),
 		identities: map[string]Identity{},
-		verified:   map[string]string{},
+		servingIDs: map[string]servingIdentity{},
 		clients:    map[string]time.Time{},
 	}
 }
@@ -494,26 +494,28 @@ const identityTTL = 100 * 24 * time.Hour
 func (s *State) SetIdentity(authID, account string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.setIdentityLocked(authID, account)
+	s.setIdentityLocked(authID, account, "", true)
 }
 
 // SetLoginIdentity ties a host login answer to the inventory entry that requested it.
-func (s *State) SetLoginIdentity(info CredInfo, account string) {
+func (s *State) SetLoginIdentity(info CredInfo, account, codexUser string, valid bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current, ok := s.inventory[info.ID]
 	if !ok || current.Provider != info.Provider || current.Index != info.Index || current.Disabled {
 		return
 	}
-	s.setIdentityLocked(info.ID, account)
+	s.setIdentityLocked(info.ID, account, codexUser, valid)
 }
 
-func (s *State) setIdentityLocked(authID, account string) {
-	delete(s.verified, authID)
+func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool) {
+	delete(s.servingIDs, authID)
 	if c := s.creds[authID]; c != nil {
 		if canonical := canonicalIdentity(c.Provider, account); canonical != "" {
 			account = canonical
-			s.verified[authID] = account
+			if valid {
+				s.servingIDs[authID] = servingID(account, codexUser)
+			}
 		}
 	}
 	if authID == "" || account == "" {
@@ -811,14 +813,14 @@ func (s *State) UpdateInventory(list []CredInfo) {
 		}
 		c := s.credLocked(info.ID, info.Provider)
 		if c.Index != info.Index || info.Disabled {
-			delete(s.verified, info.ID)
+			delete(s.servingIDs, info.ID)
 		}
 		c.Index, c.Email = info.Index, info.Email
 		c.Disabled, c.Unavailable, c.NextRetryAfter = info.Disabled, info.Unavailable, info.NextRetryAfter
 	}
 	for id := range s.creds {
 		if info, ok := s.inventory[id]; !ok || !Supported(info.Provider) {
-			delete(s.verified, id)
+			delete(s.servingIDs, id)
 			delete(s.creds, id)
 			delete(s.listed, id)
 			delete(s.failedAt, id)
@@ -844,7 +846,7 @@ func (s *State) credLocked(id, provider string) *Cred {
 	c := s.creds[id]
 	if c != nil && provider != "" && c.Provider != "" && c.Provider != provider {
 		delete(s.identities, id)
-		delete(s.verified, id)
+		delete(s.servingIDs, id)
 		c = nil
 	}
 	if c == nil {

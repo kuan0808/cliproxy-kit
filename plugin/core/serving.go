@@ -45,8 +45,8 @@ func (s *State) BuildForModel(provider, model string) Snapshot {
 	}
 	for i, row := range v.Rows {
 		v.Rows[i].Label = labels[row.ID]
-		if account := s.verified[row.ID]; account != "" && s.inventory[row.ID].ID != "" {
-			v.Rows[i].Reference = accountReference(account)
+		if ref := s.servingIDs[row.ID].reference; ref != "" && s.inventory[row.ID].ID != "" {
+			v.Rows[i].Reference = ref
 		} else {
 			v.Rows[i].ReferenceReason = "identity_unverified"
 		}
@@ -92,35 +92,34 @@ func (s *State) servingLocked(provider, model string, now time.Time) ServingView
 	}
 	sort.Slice(v.Rows, func(i, j int) bool { return v.Rows[i].ID < v.Rows[j].ID })
 	groups := map[string][]*Cred{}
-	representatives := map[string]string{}
+	representatives := map[servingIdentity]string{}
 	for i, row := range v.Rows {
 		if row.Status != "serving" {
 			continue
 		}
 		under := row.ID
-		if account := s.verified[row.ID]; account != "" {
-			if first, ok := representatives[account]; ok {
+		if identity := s.servingIDs[row.ID]; identity.account != "" {
+			if first, ok := representatives[identity]; ok {
 				under = first
 				v.Rows[i].Status = "same_account"
 				v.Rows[i].CountedUnder = first
 			} else {
-				representatives[account] = row.ID
+				representatives[identity] = row.ID
 			}
 		}
 		groups[under] = append(groups[under], s.creds[row.ID])
 	}
 	v.Accounts = len(groups)
-	scopes := map[string]bool{}
-	for id := range groups {
-		scope := s.verified[id]
-		if provider == "gemini" {
-			scope = strings.TrimSpace(s.inventory[id].ProjectID)
+	v.Scopes = len(representatives)
+	if provider == "gemini" {
+		projects := map[string]bool{}
+		for id := range groups {
+			if project := strings.TrimSpace(s.inventory[id].ProjectID); project != "" {
+				projects[project] = true
+			}
 		}
-		if scope != "" {
-			scopes[scope] = true
-		}
+		v.Scopes = len(projects)
 	}
-	v.Scopes = len(scopes)
 	spent, healthy := 0, false
 	for i, row := range v.Rows {
 		if row.Status != "serving" {

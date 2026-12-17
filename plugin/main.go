@@ -62,6 +62,7 @@ import "C"
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -76,6 +77,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
@@ -1242,6 +1244,68 @@ func accountOf(provider string, file map[string]any) string {
 	return ""
 }
 
+func uniqueFields(obj gjson.Result) bool {
+	seen := map[string]bool{}
+	unique := true
+	obj.ForEach(func(k, _ gjson.Result) bool {
+		key := k.String()
+		unique = !seen[key]
+		seen[key] = true
+		return unique
+	})
+	return unique
+}
+
+func tokenObject(part string) gjson.Result {
+	data, err := base64.RawURLEncoding.Strict().DecodeString(part)
+	if err != nil || !utf8.Valid(data) || !json.Valid(data) {
+		return gjson.Result{}
+	}
+	obj := gjson.ParseBytes(data)
+	if !obj.IsObject() || !uniqueFields(obj) {
+		return gjson.Result{}
+	}
+	return obj
+}
+
+func codexLoginUser(file map[string]any) (string, bool) {
+	raw, present := file["id_token"]
+	if !present {
+		return "", true
+	}
+	token, _ := raw.(string)
+	parts := strings.SplitN(token, ".", 3)
+	if len(parts) != 3 || parts[2] == "" || strings.ContainsAny(token, "\r\n") {
+		return "", false
+	}
+	alg := tokenObject(parts[0]).Get("alg")
+	claims := tokenObject(parts[1])
+	_, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	if alg.Type != gjson.String || alg.Str == "" || strings.EqualFold(alg.Str, "none") || !claims.Exists() || err != nil {
+		return "", false
+	}
+	auth, present := claims.Map()["https://api.openai.com/auth"]
+	if !present {
+		return "", true
+	}
+	if !auth.IsObject() || !uniqueFields(auth) {
+		return "", false
+	}
+	fields := auth.Map()
+	workspace, hasWorkspace := fields["chatgpt_account_id"]
+	user, hasUser := fields["chatgpt_user_id"]
+	if hasWorkspace && (workspace.Type != gjson.String || workspace.Str != file["account_id"]) {
+		return "", false
+	}
+	if !hasUser {
+		return "", true
+	}
+	if !hasWorkspace || user.Type != gjson.String || user.Str == "" {
+		return "", false
+	}
+	return user.Str, true
+}
+
 // Only an explicit adapter may request a sign-in or send its token. Recognizing a
 // provider in inventory or observing its attempts grants neither permission.
 func usageEndpoint(provider string) string {
@@ -1276,7 +1340,7 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 	loginRead := false
 	defer func() {
 		if !loginRead {
-			state.SetLoginIdentity(info, "")
+			state.SetLoginIdentity(info, "", "", false)
 		}
 	}()
 	raw, errGet := callHost(pluginabi.MethodHostAuthGet, pluginapi.HostAuthGetRequest{AuthIndex: info.Index})
@@ -1311,21 +1375,15 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 		return r
 	}
 	// json.Unmarshal would silently take the last of two account IDs.
-	seen := map[string]bool{}
-	ambiguous := false
-	gjson.ParseBytes(got.JSON).ForEach(func(k, _ gjson.Result) bool {
-		if seen[k.String()] {
-			ambiguous = true
-			return false
-		}
-		seen[k.String()] = true
-		return true
-	})
-	if ambiguous {
+	if !uniqueFields(gjson.ParseBytes(got.JSON)) {
 		fail("login", 0)
 		return r
 	}
-	state.SetLoginIdentity(info, accountOf(info.Provider, file))
+	user, valid := "", true
+	if info.Provider == "codex" {
+		user, valid = codexLoginUser(file)
+	}
+	state.SetLoginIdentity(info, accountOf(info.Provider, file), user, valid)
 	loginRead = true
 	headers := map[string][]string{"Authorization": {"Bearer " + token}}
 	if info.Provider == "codex" {

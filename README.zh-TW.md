@@ -285,7 +285,11 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 
 ![Claude 的 Fable 這一週背後的專案和 session，依裝置和執行方式加上標籤，以及 Fable 第一次讀數之前已經用掉的部分](docs/images/zh-TW/projects.png)
 
-要查單一模型，請在[管理 API](docs/architecture.md#serving-accounts) 同時指定供應商和模型，例如 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`。`serving` 只計入能用 Astra 的帳號。同一個帳號重複登入只算一次，只能用 Sol 的帳號不計入。清單不完整時會顯示 `unchecked`。身分確認後，可從該列複製完整的 `account_reference`。重新登入後仍可用這個識別碼認出同一個帳號，請勿公開。
+### 可用的帳號
+
+要查單一模型，請在[管理 API](docs/architecture.md#serving-accounts) 同時指定供應商和模型，例如 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`。`serving` 只計入能用 Astra 的帳號。同一個帳號重複登入只算一次，只能用 Sol 的帳號不計入。清單不完整時會顯示 `unchecked`。`health` 只看帳號共用額度和指定 Claude 模型的專屬週額度，不計入 Codex 特定模型系列的額度。
+
+同一個 Codex 工作區內的不同使用者會分開計算。登入資料缺少使用者識別碼時，這些登入紀錄只依工作區分組，也不提供 `account_reference`。身分確認後，可從該列複製完整的識別碼。重新登入後仍可用它認出同一個帳號，請勿公開。
 
 ### 給 agent 用
 

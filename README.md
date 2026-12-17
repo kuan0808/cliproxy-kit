@@ -394,12 +394,18 @@ filter, the search and the window you look at, and it opens as you left it.
 
 ![Projects and sessions behind Claude's Fable week, tagged by device and by what ran them, with what Fable had used before its first reading](docs/images/projects.png)
 
+### Serving accounts
+
 For one model, request the [management snapshot](docs/architecture.md#serving-accounts)
 with both parameters, for example
 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`.
 The `serving` section counts duplicate sign-ins once and leaves out accounts that serve only Sol.
-An incomplete list gives `unchecked`. Copy a verified account's full `account_reference` from
-its row. Keep it private because it identifies the same account across sign-ins.
+An incomplete list gives `unchecked`. The `health` verdict covers account-wide limits and
+Claude's weekly limit for the requested model. It excludes named Codex family limits.
+
+Codex counts each user in a workspace separately. Sign-ins without a user claim group by
+workspace alone and have no `account_reference`. Copy the full reference from a verified
+row and keep it private because it identifies the same account across sign-ins.
 
 ### For agents
 

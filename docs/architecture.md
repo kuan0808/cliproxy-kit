@@ -657,17 +657,26 @@ It leaves the ordinary provider totals, scheduler offers and 0.4.1 fallback rule
   `serving`, `disabled`, `not_registered`, `same_account` (see `counted_under`) and `unchecked`.
 - `accounts` counts known serving accounts. A gap or contradiction in membership leaves
   `status` at `unchecked` and `health` at `unknown`. A complete list with no match is `unserved`.
-  For a nonempty `checked` set, `exhausted` requires a fresh zero on an applicable limit
-  for every serving account. Low quota, rest, cooldown and omission from a pick cannot prove it.
+  `health` covers account-wide limits and the requested Claude model's weekly limit.
+  It excludes named Codex family limits. For a nonempty `checked` set, `exhausted` requires
+  a fresh zero on an applicable limit for every serving account. Low quota, rest, cooldown
+  and omission from a pick cannot prove it.
   A positive reading on a Sol-only account says nothing about Astra.
-- Several sign-ins to one verified identity share readings. `known_scopes` counts each
-  verified account scope once, or each reported Gemini project once. Project membership
+- Several sign-ins to one identity share readings. `known_scopes` counts each
+  account scope once, or each reported Gemini project once. Project membership
   provides no quota reading, account reference or control over a pick.
+- For Codex, the serving view groups sign-ins by workspace `account_id` and `chatgpt_user_id`
+  from the host login's ID token. The token's `https://api.openai.com/auth` claim must
+  name the same workspace in `chatgpt_account_id` to identify a user. Sign-ins without a
+  user claim group by workspace alone, separately from known users, and get
+  `identity_unverified` without a reference.
+  Malformed or conflicting identities supply neither a scope nor a reference. The plugin
+  does not store the token or user ID in its state file or expose them in snapshots.
 - Copy the full `account_reference` from a verified row. A missing or ambiguous login yields
   `reference_reason: identity_unverified`. The input is the canonical UTF-8 JSON array
   `["quota-pilot/account/v1","claude",organization_uuid,account_uuid]` or
-  `["quota-pilot/account/v1","codex",account_id]`, with string values, lowercase standard
-  UUIDs and opaque case-sensitive IDs otherwise. Prefix the full unpadded base64url SHA-256
+  `["quota-pilot/account/v1","codex",account_id,chatgpt_user_id]`, with string values,
+  lowercase standard UUIDs and opaque case-sensitive IDs otherwise. Prefix the full unpadded base64url SHA-256
   digest with `acc_`. A new login to the same account reproduces it without local files.
   A reference is correlatable and grants no access. Historical identities alone cannot
   mint one. The band, pool, usage log and state file carry no account references.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,10 +15,102 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
+func syntheticIDToken(payload string) string {
+	encode := base64.RawURLEncoding.EncodeToString
+	return encode([]byte(`{"alg":"RS256"}`)) + "." + encode([]byte(payload)) + "." + encode([]byte("synthetic"))
+}
+
+func workspaceLogin(index, user string) string {
+	token := syntheticIDToken(`{"https://api.openai.com/auth":{"chatgpt_account_id":"Workspace-X","chatgpt_user_id":"` + user + `"}}`)
+	return `{"type":"codex","account_id":"Workspace-X","access_token":"made-up-` + index + `","id_token":"` + token + `"}`
+}
+
+func TestCodexServingSeparatesWorkspaceMembers(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = []pluginapi.HostAuthFileEntry{
+			{ID: "a", AuthIndex: "1", Provider: "codex"},
+			{ID: "b", AuthIndex: "2", Provider: "codex"},
+			{ID: "c", AuthIndex: "3", Provider: "codex"},
+		}
+		h.usage["a"] = func() (int, string) {
+			return 200, `{"rate_limit":{"primary_window":{"used_percent":100,"limit_window_seconds":604800},"secondary_window":null}}`
+		}
+		h.usage["b"] = usageOK("codex", "")
+		h.usage["c"] = h.usage["a"]
+		logins := map[string]string{
+			"1": workspaceLogin("1", "private-alice"),
+			"2": workspaceLogin("2", "private-bob"),
+			"3": workspaceLogin("3", "private-alice"),
+		}
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostAuthGet {
+				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(logins[index])})
+			}
+			return h.call(method, payload)
+		}
+		refresh := func() *core.ServingView {
+			t.Helper()
+			time.Sleep(time.Second)
+			pollOnce(t.Context(), 0, false)
+			readServed()
+			snap := state.BuildForModel("codex", "gpt-6-sol")
+			saved := state.Export()
+			if saved.Identities["a"].Account != "codex:Workspace-X" || len(state.Canonical()) != 2 {
+				t.Fatal("serving identity changed workspace-based reporting")
+			}
+			body, err := json.Marshal([]any{snap, saved, state.TakeLog(), state.BuildForBand("", "gpt-6-sol", ""), state.Pool(core.PoolInput{})})
+			header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256"}`)) + "."
+			if err != nil || strings.Contains(string(body), "private-") || strings.Contains(string(body), header) || strings.Contains(string(body), "made-up-") {
+				t.Fatal("login data escaped the host read")
+			}
+			return snap.Serving
+		}
+		v := refresh()
+		if v.Accounts != 2 || v.Scopes != 2 || v.Health != "healthy" || len(v.Rows) != 3 ||
+			v.Rows[0].Health != "exhausted" || v.Rows[1].Health != "healthy" ||
+			v.Rows[2].Status != "same_account" || v.Rows[2].CountedUnder != "a" ||
+			v.Rows[0].Reference == "" || v.Rows[1].Reference == "" ||
+			v.Rows[0].Reference == v.Rows[1].Reference || v.Rows[2].Reference != v.Rows[0].Reference {
+			t.Fatalf("two members, one duplicate: %+v", v)
+		}
+
+		logins["1"] = `{"account_id":"Workspace-X","access_token":"made-up-1","chatgpt_user_id":"untrusted"}`
+		noUser := syntheticIDToken(`{"https://api.openai.com/auth":{"chatgpt_account_id":"Workspace-X"}}`)
+		logins["3"] = `{"account_id":"Workspace-X","access_token":"made-up-3","id_token":"` + noUser + `"}`
+		v = refresh()
+		if v.Accounts != 2 || v.Scopes != 2 || v.Rows[2].CountedUnder != "a" || v.Rows[1].Reference == "" {
+			t.Fatalf("workspace fallback merged a known user: %+v", v)
+		}
+		for _, i := range []int{0, 2} {
+			if row := v.Rows[i]; row.Reference != "" || row.ReferenceReason != "identity_unverified" {
+				t.Fatalf("workspace alone retained a reference: %+v", row)
+			}
+		}
+		for _, token := range []string{
+			"broken",
+			syntheticIDToken(`{"https://api.openai.com/auth":null}`),
+			syntheticIDToken(`{"https://api.openai.com/auth":{"chatgpt_account_id":"Other","chatgpt_user_id":"private-bob"}}`),
+			syntheticIDToken(`{"https://api.openai.com/auth":{"chatgpt_user_id":"private-bob"}}`),
+			syntheticIDToken(`{"https://api.openai.com/auth":{},"https://api.openai.com/auth":{}}`),
+			syntheticIDToken(`{"https://api.openai.com/auth":{"chatgpt_account_id":"Workspace-X","chatgpt_user_id":null}}`),
+			syntheticIDToken(`{"https://api.openai.com/auth":{"chatgpt_account_id":"Workspace-X","chatgpt_user_id":""}}`),
+			syntheticIDToken(`{"https://api.openai.com/auth":{"chatgpt_account_id":"Workspace-X","chatgpt_user_id":" "}}`),
+			syntheticIDToken(`{"https://api.openai.com/auth":{"chatgpt_account_id":"Workspace-X","chatgpt_user_id":"a","chatgpt_user_id":"b"}}`),
+		} {
+			logins["2"] = `{"account_id":"Workspace-X","access_token":"made-up-2","id_token":"` + token + `"}`
+			v = refresh()
+			if v.Accounts != 2 || v.Scopes != 1 || v.Rows[1].Status != "serving" || v.Rows[1].Reference != "" || v.Rows[1].ReferenceReason != "identity_unverified" {
+				t.Fatalf("invalid claims supplied a scope or reference: %+v", v)
+			}
+		}
+	})
+}
+
 func TestManagementModelSnapshotAndClientIsolation(t *testing.T) {
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = h.files[1:]
-		login := `{"type":"codex","account_id":"Workspace-X","access_token":"made-up-2"}`
+		login := workspaceLogin("2", "user-synthetic")
 		callHost = func(method string, payload any) (json.RawMessage, error) {
 			if method == pluginabi.MethodHostAuthGet {
 				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: "2", JSON: json.RawMessage(login)})
@@ -38,7 +131,7 @@ func TestManagementModelSnapshotAndClientIsolation(t *testing.T) {
 		if status, _ := poolGet(t, "sk-made-up", q); status != 200 {
 			t.Fatalf("initial read: %d", status)
 		}
-		check("acc_QNIj01BRbbwYcbPCQ7VlG_Dfo0foQnfTgOsdyWMYGpA")
+		check("acc_I47L5mB9691nhsMtqbxxqaWhCcPJ-zsUF3mmKF_gvhk")
 		for _, query := range []url.Values{nil, q} {
 			if status, _ := resourceGet(t, "/v8/management/quota-pilot/snapshot", nil, query); status != http.StatusNotFound {
 				t.Errorf("unregistered snapshot path returned %d", status)
@@ -50,7 +143,7 @@ func TestManagementModelSnapshotAndClientIsolation(t *testing.T) {
 				t.Errorf("%s: %d %s", r, status, body)
 			}
 		}
-		login = `{"type":"codex","access_token":"made-up-2","email":"xia@example.com"}`
+		login = strings.Replace(login, `"account_id":"Workspace-X"`, `"email":"xia@example.com"`, 1)
 		pollOnce(t.Context(), 0, false)
 		check("")
 	})
@@ -67,7 +160,7 @@ func TestModelReadFailsClosedWhenHostEvidenceDisappears(t *testing.T) {
 			}
 		}
 		var unavailable string
-		login := `{"type":"codex","account_id":"Workspace-X","access_token":"made-up-2"}`
+		login := workspaceLogin("2", "user-synthetic")
 		callHost = func(method string, payload any) (json.RawMessage, error) {
 			if method == unavailable {
 				return nil, errors.New("synthetic missing evidence")
@@ -96,7 +189,7 @@ func TestModelReadFailsClosedWhenHostEvidenceDisappears(t *testing.T) {
 			t.Error("failed login retained a reference")
 		}
 		unavailable = ""
-		login = `{"type":"codex","account_id":"X","account_id":"Y","access_token":"made-up-2"}`
+		login = strings.Replace(workspaceLogin("2", "user-synthetic"), `"account_id"`, `"account_id":"X","account_id"`, 1)
 		refresh()
 		if check().Rows[0].Reference != "" {
 			t.Error("duplicate provider field minted a reference")

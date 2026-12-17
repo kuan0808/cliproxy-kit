@@ -79,8 +79,8 @@ func TestAccountReferencesSurviveReloginButNeedFreshProof(t *testing.T) {
 	// Known answers from SHA-256 of the compact UTF-8 JSON tuples, encoded by Python's base64.
 	for _, tc := range []struct{ provider, account, want string }{
 		{"claude", "claude:" + seat + "/" + org, "acc_lyLAbCM1RjjyHCkONobwX5NjvuwIAHqTwsHPvev92f4"},
-		{"codex", "codex:Team<X>&\"東京", "acc_02IfTKHaPXohacqxMVHF4sj_ElnTMtU7CVdFR1Tyo3o"},
-		{"codex", "codex:" + org, "acc_Uog8Q7oT-b378nsuvSh4GgkdqMYk8Qy-nBk15iqhSD8"},
+		{"codex", "codex:Team<X>&\"東京", "acc__XZe8-cP3SURmImFi5Vx5Fm_ifg57mw6tJAYtYUQIvA"},
+		{"codex", "codex:" + org, "acc_kzRWqejfljv1dCDYw5YwPkc4-pVwbWFfTHgiTYxEFRk"},
 	} {
 		for _, id := range []string{"first", "renamed.json"} {
 			s, _ := newTestState()
@@ -91,13 +91,13 @@ func TestAccountReferencesSurviveReloginButNeedFreshProof(t *testing.T) {
 			if ref(s) != "" {
 				t.Fatal("inferred a reference from inventory")
 			}
-			s.SetIdentity(id, tc.account)
+			s.SetLoginIdentity(list[0], tc.account, "user-synthetic", true)
 			if got := ref(s); got != tc.want {
 				t.Fatalf("%s: reference %q", tc.provider, got)
 			}
 			for _, client := range []any{s.BuildForBand("", "m", ""), s.Pool(PoolInput{}), s.Export(), s.TakeLog()} {
 				body, err := json.Marshal(client)
-				if err != nil || strings.Contains(string(body), "acc_") {
+				if err != nil || strings.Contains(string(body), "acc_") || strings.Contains(string(body), "user-synthetic") {
 					t.Fatalf("reference left management: %s, %v", body, err)
 				}
 			}
