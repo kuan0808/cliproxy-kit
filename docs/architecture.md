@@ -664,8 +664,7 @@ It leaves the ordinary provider totals, scheduler offers and 0.4.1 fallback rule
   verified account scope once, or each reported Gemini project once. Project membership
   provides no quota reading, account reference or control over a pick.
 - Copy the full `account_reference` from a verified row. A missing or ambiguous login yields
-  `reference_reason: identity_unverified`. Different identities producing the same reference
-  all get `reference_collision`. The input is the canonical UTF-8 JSON array
+  `reference_reason: identity_unverified`. The input is the canonical UTF-8 JSON array
   `["quota-pilot/account/v1","claude",organization_uuid,account_uuid]` or
   `["quota-pilot/account/v1","codex",account_id]`, with string values, lowercase standard
   UUIDs and opaque case-sensitive IDs otherwise. Prefix the full unpadded base64url SHA-256

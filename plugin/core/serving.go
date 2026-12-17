@@ -45,8 +45,12 @@ func (s *State) BuildForModel(provider, model string) Snapshot {
 	}
 	for i, row := range v.Rows {
 		v.Rows[i].Label = labels[row.ID]
+		if account := s.verified[row.ID]; account != "" && s.inventory[row.ID].ID != "" {
+			v.Rows[i].Reference = accountReference(account)
+		} else {
+			v.Rows[i].ReferenceReason = "identity_unverified"
+		}
 	}
-	s.referencesLocked(v.Rows)
 	snap.Serving = &v
 	return snap
 }

@@ -302,7 +302,7 @@ function ProviderForecast({
                 aria-pressed={v.kind === view.kind}
                 onClick={() => onKind(v.kind)}
               >
-                {kindLabel(t, v.kind)}
+                {kindLabel(t, v.kind, locale)}
               </button>
             ))}
           </span>

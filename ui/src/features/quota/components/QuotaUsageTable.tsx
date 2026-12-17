@@ -1035,7 +1035,7 @@ export function SessionDetailView({
               <div className={styles.subhead}>{t('quota_usage.events_title')}</div>
               <ol className={styles.events}>
                 {d.events.map((e, i) => {
-                  const line = eventText(t, d.events, i);
+                  const line = eventText(t, d.events, i, locale);
                   const tone =
                     line.tone === 'failure'
                       ? styles.eventFailure

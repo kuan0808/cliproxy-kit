@@ -757,7 +757,7 @@ func managementResponse(raw []byte) ([]byte, error) {
 			state.Apply(cmd)
 		}
 		doc = state.BuildForBand(session, headerText(req.Headers, "X-Band-Model"), client)
-	case req.Path == "/v0/management/quota-pilot/snapshot" || req.Path == "/v8/management/quota-pilot/snapshot":
+	case req.Path == "/v0/management/quota-pilot/snapshot":
 		if !req.Query.Has("model") && !req.Query.Has("provider") {
 			doc = state.Build()
 			break

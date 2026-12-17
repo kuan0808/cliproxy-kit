@@ -472,6 +472,13 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
 ];
 
 describe('event words', () => {
+  test('a move names the spent secondary window in the session language', () => {
+    const events = [moved('quota', { reason: '90m#secondary quota used up' })];
+    expect(eventText(i18n.getFixedT('ru'), events, 0, 'ru').text).toBe(
+      'переключено на k•••: d••• Квота за период «90 минут · Второй лимит» исчерпана'
+    );
+  });
+
   test('every kind of event, in every language', async () => {
     for (const locale of LOCALES) {
       await i18n.changeLanguage(locale);

@@ -39,6 +39,11 @@ func TestManagementModelSnapshotAndClientIsolation(t *testing.T) {
 			t.Fatalf("initial read: %d", status)
 		}
 		check("acc_QNIj01BRbbwYcbPCQ7VlG_Dfo0foQnfTgOsdyWMYGpA")
+		for _, query := range []url.Values{nil, q} {
+			if status, _ := resourceGet(t, "/v8/management/quota-pilot/snapshot", nil, query); status != http.StatusNotFound {
+				t.Errorf("unregistered snapshot path returned %d", status)
+			}
+		}
 		for _, r := range []string{"pool", "band", "snapshot"} {
 			status, body := resourceGet(t, "/v0/resource/plugins/quota-pilot/"+r, http.Header{"Authorization": {"Bearer sk-made-up"}}, q)
 			if r == "snapshot" && status != 404 || r != "snapshot" && status != 200 || strings.Contains(string(body), "acc_") || strings.Contains(string(body), "Workspace-X") {

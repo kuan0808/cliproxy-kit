@@ -3,7 +3,6 @@
 package core
 
 import (
-	"crypto/sha256"
 	"math"
 	"net/http"
 	"sort"
@@ -343,9 +342,8 @@ type State struct {
 	// account of a provider being used up, waits for a fresh one.
 	inventoryAt time.Time
 	// identities name the provider account behind each credential read, kept past its removal.
-	identities      map[string]Identity
-	verified        map[string]string
-	referenceDigest func([]byte) [32]byte
+	identities map[string]Identity
+	verified   map[string]string
 	// clients are the client keys the proxy accepted, by hash, with when each was last used.
 	clients map[string]time.Time
 	// keyedAt is when the newest request that came with a key was sent: one without a key sent
@@ -379,9 +377,7 @@ func New(bootID string, now func() time.Time) *State {
 		recorded:   make(chan struct{}),
 		identities: map[string]Identity{},
 		verified:   map[string]string{},
-
-		referenceDigest: sha256.Sum256,
-		clients:         map[string]time.Time{},
+		clients:    map[string]time.Time{},
 	}
 }
 

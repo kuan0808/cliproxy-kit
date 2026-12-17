@@ -30,6 +30,56 @@ beforeAll(async () => {
 });
 
 describe('QuotaLedger rendering', () => {
+  test('an 8h limit uses the local long hour unit in headings, meters and reasons', async () => {
+    const result = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      providers: {
+        codex: {
+          credentials: [
+            {
+              id: 'codex-spent',
+              unavailable: true,
+              reason: '8h quota used up',
+              windows: [
+                {
+                  kind: '8h',
+                  scope: 'shared',
+                  duration_seconds: 28800,
+                  slot: 'primary',
+                  coverage: 'measured',
+                  remaining: 0,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    })!;
+    try {
+      for (const [locale, reason] of [
+        ['en', '{hours} quota used up'],
+        ['ru', 'Квота за период «{hours}» исчерпана'],
+        ['zh-CN', '{hours}额度已用完'],
+        ['zh-TW', '{hours}額度已用完'],
+      ]) {
+        await i18n.changeLanguage(locale);
+        const hours = new Intl.NumberFormat(locale, {
+          style: 'unit',
+          unit: 'hour',
+          unitDisplay: 'long',
+        }).format(8);
+        const card = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
+        expect(card).toContain(`<span>${hours}</span>`);
+        expect(card).toContain(`data-label="${hours}"`);
+        expect(card).toContain(`>${hours} </span>100%`);
+        expect(card).toContain(` · ${hours} · `);
+        expect(card).toContain(reason.replace('{hours}', hours));
+      }
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   test('keeps the month separate from a week and shows reading and credit ages', async () => {
     const at = new Date(NOW_MS - 180_000).toISOString();
     const result = normalizeQuotaPilotSnapshot({

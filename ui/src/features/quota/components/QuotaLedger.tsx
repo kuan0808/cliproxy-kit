@@ -38,7 +38,13 @@ import {
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotTimeline } from '../hooks/useQuotaPilotUsage';
 import { lastingOf, type Lasting } from '../timelineModel';
-import { failureText, formatDayTime, kindLabel, readingLabel } from '../usageFormat';
+import {
+  failureText,
+  formatDayTime,
+  kindLabel,
+  readingLabel,
+  spentWindowReason,
+} from '../usageFormat';
 import { DAY_MS } from '../timelineModel';
 import { readQuotaUiState, writeQuotaUiState } from '../uiState';
 import styles from './QuotaLedger.module.scss';
@@ -318,7 +324,7 @@ function ProviderCard({
         <p className={styles.groupNote}>
           {t('quota_ledger.no_limits', {
             list: group.noLimit
-              .map((kind) => kindLabel(t, kind))
+              .map((kind) => kindLabel(t, kind, locale))
               .join(t('quota_usage.list_separator')),
           })}
         </p>
@@ -328,7 +334,7 @@ function ProviderCard({
       <div className={`${styles.row} ${styles.headRow}`} aria-hidden="true">
         <span>{t('quota_ledger.col_used')}</span>
         {kinds.map((kind) => (
-          <span key={kind}>{groupKinds.has(kind) ? kindLabel(t, kind) : ''}</span>
+          <span key={kind}>{groupKinds.has(kind) ? kindLabel(t, kind, locale) : ''}</span>
         ))}
         <span />
       </div>
@@ -347,7 +353,7 @@ function ProviderCard({
               <PoolCell
                 key={kind}
                 kind={kind}
-                label={kindLabel(t, kind)}
+                label={kindLabel(t, kind, locale)}
                 pool={pool}
                 accounts={accounts}
                 identityOf={identityOf}
@@ -492,9 +498,9 @@ function RunsOut({
 }
 
 /** A plugin reason in the panel's language; an unknown one as the plugin wrote it. */
-function reasonText(reason: string, t: TFunction): string {
-  const spent = /^(\d+[dhms](?:#secondary)?) quota used up$/.exec(reason);
-  if (spent) return t('quota_ledger.reason_window_used', { window: kindLabel(t, spent[1]) });
+function reasonText(reason: string, t: TFunction, locale?: string): string {
+  const spent = spentWindowReason(t, reason, locale);
+  if (spent) return spent;
   const known = reasonKey(reason);
   return known ? t(`quota_ledger.${known.key}`, known.family ? { family: known.family } : undefined) : reason;
 }
@@ -528,7 +534,7 @@ function LedgerRowItem({
   onOpenForecast,
 }: LedgerRowItemProps) {
   const { t } = useTranslation();
-  const reason = reasonText(row.reason, t);
+  const reason = reasonText(row.reason, t, locale);
 
   // Only what needs attention: an account that cannot serve, the one new sessions get, the
   // sessions on it. Its routing order is the order of the rows.
@@ -564,7 +570,7 @@ function LedgerRowItem({
           return (
             <LedgerMeter
               key={kind}
-              label={kindLabel(t, kind)}
+              label={kindLabel(t, kind, locale)}
               quotaWindow={quotaWindow}
               now={now}
               locale={locale}
@@ -587,7 +593,7 @@ function LedgerRowItem({
             key={kind}
             className={styles.meter}
             data-missing="true"
-            data-label={kindLabel(t, kind)}
+            data-label={kindLabel(t, kind, locale)}
           >
             <div className={styles.meterHead}>
               <span className={styles.meterValue}>—</span>

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"strings"
 	"unicode"
@@ -41,7 +42,7 @@ func canonicalIdentity(provider, account string) string {
 	return ""
 }
 
-func (s *State) accountReference(account string) string {
+func accountReference(account string) string {
 	provider, id, _ := strings.Cut(account, ":")
 	parts := []string{"quota-pilot/account/v1", provider}
 	if provider == "claude" {
@@ -56,37 +57,6 @@ func (s *State) accountReference(account string) string {
 	for i, p := range parts {
 		parts[i] = escape.Replace(p)
 	}
-	sum := s.referenceDigest([]byte(`["` + strings.Join(parts, `","`) + `"]`))
+	sum := sha256.Sum256([]byte(`["` + strings.Join(parts, `","`) + `"]`))
 	return "acc_" + base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
-// Compare full identities before publishing references, including collisions
-// with accounts outside this model and other providers.
-func (s *State) referencesLocked(rows []ServingRow) {
-	refs := map[string]string{}
-	owners := map[string]string{}
-	for _, account := range s.verified {
-		if _, seen := refs[account]; seen {
-			continue
-		}
-		ref := s.accountReference(account)
-		refs[account] = ref
-		if _, taken := owners[ref]; taken {
-			owners[ref] = ""
-		} else {
-			owners[ref] = account
-		}
-	}
-	for i, row := range rows {
-		account := s.verified[row.ID]
-		ref := refs[account]
-		switch {
-		case account == "" || s.inventory[row.ID].ID == "":
-			rows[i].ReferenceReason = "identity_unverified"
-		case owners[ref] != account:
-			rows[i].ReferenceReason = "reference_collision"
-		default:
-			rows[i].Reference = ref
-		}
-	}
 }

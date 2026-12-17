@@ -173,26 +173,6 @@ func TestSharedProjectGivesNoBalanceOrControl(t *testing.T) {
 	}
 }
 
-func TestReferenceCollisionDisablesListingForBothAccounts(t *testing.T) {
-	p := newPool("a", "b", "c")
-	p.s.UpdateRegistry(p.input(nil, fable).Registry)
-	// Simulate the otherwise impractical SHA-256 collision at the digest boundary.
-	p.s.referenceDigest = func([]byte) [32]byte { return [32]byte{1} }
-	for _, id := range []string{"a", "b", "c"} {
-		p.s.SetIdentity(id, "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345")
-	}
-	p.s.SetIdentity("b", "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012346")
-	v := p.s.BuildForModel("claude", fable).Serving
-	if v.Accounts != 2 {
-		t.Fatalf("collision merged unrelated identities: %+v", v)
-	}
-	for _, row := range v.Rows {
-		if row.Reference != "" || row.ReferenceReason != "reference_collision" {
-			t.Fatalf("ambiguous reference: %+v", row)
-		}
-	}
-}
-
 func TestPoolRejectsContradictoryMembership(t *testing.T) {
 	p := newPool("a")
 	p.full("a", win("7d", 0, poolNow.Add(time.Hour)))

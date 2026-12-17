@@ -4,7 +4,7 @@
  */
 import type { TFunction } from 'i18next';
 import type { QuotaPilotMoveCause, QuotaPilotUsageEvent } from '@/types';
-import { modelName } from './usageFormat';
+import { modelName, spentWindowReason } from './usageFormat';
 
 /** How an event reads: a failure in the warning colour, a retry that worked in the success colour. */
 export type EventTone = 'failure' | 'kept' | 'plain';
@@ -63,9 +63,14 @@ function failureText(
 }
 
 /** A quota or idle move's reading, "d••• weekly quota used up", from the plugin's English reason. */
-function readingText(t: TFunction, from: string, reason: string): string {
+function readingText(t: TFunction, from: string, reason: string, locale?: string): string {
   const m = /^(weekly|5-hour) quota (used up|low)$/i.exec(reason);
-  if (!m) return t('quota_usage.event_reading', { from, reason });
+  if (!m) {
+    return t('quota_usage.event_reading', {
+      from,
+      reason: spentWindowReason(t, reason, locale) ?? reason,
+    });
+  }
   const window = t(
     m[1].toLowerCase() === 'weekly'
       ? 'quota_usage.event_window_weekly'
@@ -83,7 +88,8 @@ function moveWhy(
   kind: string,
   c: QuotaPilotMoveCause | null,
   from: string,
-  model: string
+  model: string,
+  locale?: string
 ): string {
   const cause = c ?? {
     kind: '',
@@ -100,10 +106,10 @@ function moveWhy(
     case 'user':
       return t('quota_usage.event_by_you');
     case 'quota':
-      return readingText(t, from, cause.reason || 'weekly quota used up');
+      return readingText(t, from, cause.reason || 'weekly quota used up', locale);
     case 'idle':
       return cause.reason
-        ? t('quota_usage.event_idle', { why: readingText(t, from, cause.reason) })
+        ? t('quota_usage.event_idle', { why: readingText(t, from, cause.reason, locale) })
         : t('quota_usage.event_idle_only');
     case 'gone':
       return t(
@@ -139,13 +145,14 @@ const accountText = (t: TFunction, label: string) => label || t('quota_usage.acc
 export function eventText(
   t: TFunction,
   events: QuotaPilotUsageEvent[],
-  i: number
+  i: number,
+  locale?: string
 ): { account: string; text: string; tone: EventTone } {
   const e = events[i];
   const model = e.model;
   const account = accountText(t, e.label);
   if (e.event === 'move') {
-    const why = moveWhy(t, e.move, e.why, account, model);
+    const why = moveWhy(t, e.move, e.why, account, model, locale);
     return {
       account,
       text: t('quota_usage.event_moved', { to: accountText(t, e.toLabel), why }),

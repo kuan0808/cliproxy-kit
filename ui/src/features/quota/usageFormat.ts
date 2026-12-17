@@ -133,22 +133,38 @@ export const providerTitle = (provider: string) =>
 export const modelOf = (kind: string) =>
   kind.replace(/^7d_/, '').split('_').map(providerTitle).join(' ');
 
-export function kindLabel(t: TFunction, kind: string): string {
+const durationUnits: Record<string, [string, number]> = {
+  d: ['day', 86400],
+  h: ['hour', 3600],
+  m: ['minute', 60],
+  s: ['second', 1],
+};
+
+export function kindLabel(t: TFunction, kind: string, locale?: string): string {
   if (kind.startsWith('7d_')) return t('quota_ledger.kind_model', { model: modelOf(kind) });
   const [window, slot] = kind.split('#');
   const [duration, family] = window.split('@');
-  const label = ['5h', '7d', '30d'].includes(duration)
-    ? t(`quota_ledger.kind_${duration}`)
-    : duration;
+  let label = duration;
+  if (['5h', '7d', '30d'].includes(duration)) {
+    label = t(`quota_ledger.kind_${duration}`);
+  } else {
+    const match = /^(\d+)([dhms])$/.exec(duration);
+    if (match) label = windowDuration(Number(match[1]) * durationUnits[match[2]][1], locale);
+  }
   const name = family ? `${label} ${modelOf(family)}` : label;
   return slot === 'secondary' ? `${name} · ${t('quota_ledger.secondary')}` : name;
 }
 
+export function spentWindowReason(t: TFunction, reason: string, locale?: string): string | null {
+  const spent = /^(\d+[dhms](?:#secondary)?) quota used up$/.exec(reason);
+  return spent
+    ? t('quota_ledger.reason_window_used', { window: kindLabel(t, spent[1], locale) })
+    : null;
+}
+
 function windowDuration(seconds: number, locale?: string) {
   if (seconds <= 0 || !Number.isInteger(seconds)) return '';
-  const [unit, size] = Object.entries({ day: 86400, hour: 3600, minute: 60 }).find(
-    ([, n]) => seconds % n === 0
-  ) ?? (['second', 1] as const);
+  const [unit, size] = Object.values(durationUnits).find(([, n]) => seconds % n === 0)!;
   return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(
     seconds / size
   );

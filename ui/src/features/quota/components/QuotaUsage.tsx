@@ -141,7 +141,8 @@ export function QuotaUsageView({
   resolvedTheme,
   now: nowProp,
 }: QuotaUsageViewProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const tick = useNow(nowProp === undefined);
   const loading = state.status === 'loading';
   const usage = state.status === 'ready' ? state.usage : loading ? state.latest : null;
@@ -167,9 +168,8 @@ export function QuotaUsageView({
       {cards.length > 0 && (
         <div className={styles.lens} role="group" aria-label={t('quota_usage.lens_label')}>
           {cards.map((card) => {
-            const name = card.provider
-              ? `${providerTitle(card.provider)} ${kindLabel(t, card.kind)}`
-              : kindLabel(t, card.kind);
+            const label = kindLabel(t, card.kind, locale);
+            const name = card.provider ? `${providerTitle(card.provider)} ${label}` : label;
             const body = (
               <>
                 <span className={styles.lensName}>{name}</span>
@@ -228,7 +228,7 @@ export function QuotaUsageView({
           <UsageTable
             usage={usage}
             windowLabel={t(`quota_usage.col_share_${drawn}`, {
-              defaultValue: t('quota_usage.col_share', { window: kindLabel(t, drawn) }),
+              defaultValue: t('quota_usage.col_share', { window: kindLabel(t, drawn, locale) }),
             })}
             controls={
               lens !== '5h' && (
@@ -261,7 +261,7 @@ export function QuotaUsageView({
             <p>{t('quota_usage.method_quota')}</p>
             {cards.length > 0 && <p>{t('quota_usage.method_cards')}</p>}
             {usage.kind && (
-              <p>{t('quota_usage.method_model', { window: kindLabel(t, usage.kind) })}</p>
+              <p>{t('quota_usage.method_model', { window: kindLabel(t, usage.kind, locale) })}</p>
             )}
             {usage.mode !== 'account' && isWindowRange(usage.range) && (
               <p>{t(windowKey('method_total', usage.range))}</p>
