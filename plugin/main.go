@@ -282,11 +282,11 @@ func legacyFields() []pluginapi.ConfigField {
 	// ampersands or angle brackets, which the panel would show escaped.
 	return []pluginapi.ConfigField{
 		{Name: "fallback_map", Type: pluginapi.ConfigFieldTypeObject,
-			Description: "What runs when a model is used up on every account, as key: target. The key is a provider or the start of a model id, the longest match wins; the target is a model, or provider:model. For example claude-fable: claude-opus-5-5 and claude: codex:gpt-6.1-sol. A target of the same provider is used by itself, and the session returns once the model is back and it has rested an hour; a target of another provider is offered on the band, one press away. / 模型在所有帳號都用完時改用什麼，寫成 鍵: 目標。鍵是供應商，或模型 id 的開頭，取最長相符者；目標是模型，或 供應商:模型。例如 claude-fable: claude-opus-5-5 以及 claude: codex:gpt-6.1-sol。同一個供應商的目標會自動套用，等原模型恢復且 session 閒置滿一小時後自動換回；另一個供應商的目標會出現在額度列上，按一下就切換。"},
+			Description: "What runs when a model is used up on every account, as key: target. The key is a provider or the start of a model id, the longest match wins; the target is a model, or provider:model. For example claude-fable: claude-opus-5-5 and claude: codex:gpt-6.1-sol. A target of the same provider is used by itself, and the session returns once the model is back and it has rested an hour; the band offers a target from another provider and may ask you to confirm the switch. / 模型在所有帳號都用完時改用什麼，寫成 鍵: 目標。鍵是供應商，或模型 id 的開頭，取最長相符者；目標是模型，或 供應商:模型。例如 claude-fable: claude-opus-5-5 以及 claude: codex:gpt-6.1-sol。同一個供應商的目標會自動套用，等原模型恢復且 session 閒置滿一小時後自動換回；額度列會顯示其他供應商的目標，切換前可能會請你確認。"},
 		{Name: "min_five_hour_left_percent", Type: pluginapi.ConfigFieldTypeNumber,
-			Description: "A new session is not given an account with less than this percent of its 5-hour quota left, unless that window resets within 30 minutes. Default 25. / 新的 session 不會分到 5 小時額度剩不到這個百分比的帳號，除非它 30 分鐘內就重置。預設 25。"},
+			Description: "New sessions prefer accounts with at least this percentage of their 5-hour quota left or a reset within 30 minutes. Default 25. / 新 session 優先使用 5 小時額度剩餘比例達到此門檻，或額度將在 30 分鐘內重置的帳號。預設 25。"},
 		{Name: "idle_poll_minutes", Type: pluginapi.ConfigFieldTypeInteger,
-			Description: "How often the quota of every account is read, in minutes. Default 10. / 多久讀一次各帳號的額度，單位分鐘。預設 10。"},
+			Description: "Minutes between background quota checks for eligible Claude and Codex accounts only. Default 10. / 背景查詢額度的間隔，單位為分鐘。只查詢符合條件的 Claude 和 Codex 帳號。預設 10。"},
 		{Name: "context_lengths", Type: pluginapi.ConfigFieldTypeObject,
 			Description: "Context window per model, to tell whether a conversation fits another model. Empty uses the built-in table. / 各模型的 context 大小，用來判斷對話能不能改送到另一個模型。不填就用內建表。"},
 	}
