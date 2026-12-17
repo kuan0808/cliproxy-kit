@@ -3,6 +3,7 @@
 package core
 
 import (
+	"crypto/sha256"
 	"math"
 	"net/http"
 	"sort"
@@ -117,9 +118,9 @@ type Cred struct {
 
 // CredInfo is the inventory the host reports for a credential.
 type CredInfo struct {
-	ID, Index, Provider, Email string
-	Disabled, Unavailable      bool
-	NextRetryAfter             time.Time
+	ID, Index, Provider, Email, ProjectID string
+	Disabled, Unavailable                 bool
+	NextRetryAfter                        time.Time
 }
 
 // Binding records the credential chosen to serve a conversation thread (a main session, a
@@ -314,7 +315,9 @@ type State struct {
 	refusals map[string]refusal
 	// registry is host.auth.models' last answer, by account: the models each serves. Nil until
 	// read. In memory only.
-	registry map[string][]string
+	registry map[string]Registered
+	// A pick can add a credential without proving inventory membership.
+	inventory map[string]CredInfo
 	// The retry rule (retry.go), by binding and model: the episodes running; the bindings marked
 	// `hung`, whose account a pick skips; when a pick last answered another account (the takeover
 	// boundary); when a pick last answered the bound account with no record of that attempt yet.
@@ -340,7 +343,9 @@ type State struct {
 	// account of a provider being used up, waits for a fresh one.
 	inventoryAt time.Time
 	// identities name the provider account behind each credential read, kept past its removal.
-	identities map[string]Identity
+	identities      map[string]Identity
+	verified        map[string]string
+	referenceDigest func([]byte) [32]byte
 	// clients are the client keys the proxy accepted, by hash, with when each was last used.
 	clients map[string]time.Time
 	// keyedAt is when the newest request that came with a key was sent: one without a key sent
@@ -373,7 +378,10 @@ func New(bootID string, now func() time.Time) *State {
 		inflight:   map[episodeKey]time.Time{},
 		recorded:   make(chan struct{}),
 		identities: map[string]Identity{},
-		clients:    map[string]time.Time{},
+		verified:   map[string]string{},
+
+		referenceDigest: sha256.Sum256,
+		clients:         map[string]time.Time{},
 	}
 }
 
@@ -490,6 +498,28 @@ const identityTTL = 100 * 24 * time.Hour
 func (s *State) SetIdentity(authID, account string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.setIdentityLocked(authID, account)
+}
+
+// SetLoginIdentity ties a host login answer to the inventory entry that requested it.
+func (s *State) SetLoginIdentity(info CredInfo, account string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, ok := s.inventory[info.ID]
+	if !ok || current.Provider != info.Provider || current.Index != info.Index || current.Disabled {
+		return
+	}
+	s.setIdentityLocked(info.ID, account)
+}
+
+func (s *State) setIdentityLocked(authID, account string) {
+	delete(s.verified, authID)
+	if c := s.creds[authID]; c != nil {
+		if canonical := canonicalIdentity(c.Provider, account); canonical != "" {
+			account = canonical
+			s.verified[authID] = account
+		}
+	}
 	if authID == "" || account == "" {
 		return
 	}
@@ -757,22 +787,42 @@ func rootFromRaw(raw string) string {
 	return "claude:" + raw
 }
 
+// InvalidateInventory withholds model verdicts without dropping the ledger or
+// bindings while the host reloads its list.
+func (s *State) InvalidateInventory() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.inventory = nil
+}
+
 // UpdateInventory merges the host's credential list.
 func (s *State) UpdateInventory(list []CredInfo) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	seen := map[string]bool{}
+	inventory := make(map[string]CredInfo, len(list))
 	for _, info := range list {
-		if info.ID == "" || !Supported(strings.ToLower(info.Provider)) {
+		info.Provider = strings.ToLower(info.Provider)
+		if _, duplicate := inventory[info.ID]; duplicate || info.ID == "" || info.Provider == "" {
+			s.inventory = nil
+			return
+		}
+		inventory[info.ID] = info
+	}
+	s.inventory = inventory
+	for _, info := range inventory {
+		if !Supported(info.Provider) {
 			continue
 		}
-		seen[info.ID] = true
 		c := s.credLocked(info.ID, info.Provider)
+		if c.Index != info.Index || info.Disabled {
+			delete(s.verified, info.ID)
+		}
 		c.Index, c.Email = info.Index, info.Email
 		c.Disabled, c.Unavailable, c.NextRetryAfter = info.Disabled, info.Unavailable, info.NextRetryAfter
 	}
 	for id := range s.creds {
-		if !seen[id] {
+		if info, ok := s.inventory[id]; !ok || !Supported(info.Provider) {
+			delete(s.verified, id)
 			delete(s.creds, id)
 			delete(s.listed, id)
 			delete(s.failedAt, id)
@@ -798,6 +848,7 @@ func (s *State) credLocked(id, provider string) *Cred {
 	c := s.creds[id]
 	if c != nil && provider != "" && c.Provider != "" && c.Provider != provider {
 		delete(s.identities, id)
+		delete(s.verified, id)
 		c = nil
 	}
 	if c == nil {

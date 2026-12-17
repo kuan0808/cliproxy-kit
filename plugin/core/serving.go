@@ -1,0 +1,238 @@
+package core
+
+import (
+	"slices"
+	"sort"
+	"strings"
+	"time"
+)
+
+// ServingView describes the requested model independently of any one host offer.
+// Accounts counts the known members even while some registrations are unchecked.
+type ServingView struct {
+	Provider string       `json:"provider"`
+	Model    string       `json:"model"`
+	Status   string       `json:"status"`
+	Health   string       `json:"health"`
+	Scopes   int          `json:"known_scopes"`
+	Accounts int          `json:"accounts"`
+	Rows     []ServingRow `json:"rows"`
+}
+
+type ServingRow struct {
+	CountedUnder    string `json:"counted_under,omitempty"`
+	Reference       string `json:"account_reference,omitempty"`
+	ReferenceReason string `json:"reference_reason,omitempty"`
+	ID              string `json:"id"`
+	Label           string `json:"label"`
+	Status          string `json:"status"`
+	Health          string `json:"health,omitempty"`
+}
+
+// BuildForModel adds a management-only view from the same inventory and readings.
+func (s *State) BuildForModel(provider, model string) Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snap := s.buildLocked()
+	v := s.servingLocked(provider, model, snap.GeneratedAt)
+	labels := s.labelsLocked()
+	if !Supported(provider) {
+		emails := map[string]string{}
+		for _, row := range v.Rows {
+			emails[row.ID] = s.inventory[row.ID].Email
+		}
+		labels = UniqueLabels(emails)
+	}
+	for i, row := range v.Rows {
+		v.Rows[i].Label = labels[row.ID]
+	}
+	s.referencesLocked(v.Rows)
+	snap.Serving = &v
+	return snap
+}
+
+func registers(models []string, key string) bool {
+	return key != "" && slices.ContainsFunc(models, func(m string) bool { return modelKey(m) == key })
+}
+
+func (s *State) servingLocked(provider, model string, now time.Time) ServingView {
+	key := modelKey(model)
+	v := ServingView{Provider: provider, Model: key, Status: StopUnchecked, Health: "unknown", Rows: []ServingRow{}}
+	complete := key != "" && provider != ""
+	seen := false
+	for id, info := range s.inventory {
+		if info.Provider != provider {
+			continue
+		}
+		seen = true
+		r := s.registry[id]
+		row := ServingRow{ID: id}
+		switch {
+		case info.Disabled:
+			row.Status = "disabled"
+		case !r.matches(info) || len(r.Models) == 0 || key == "":
+			row.Status = StopUnchecked
+			complete = false
+		case !registers(r.Models, key):
+			row.Status = "not_registered"
+		default:
+			row.Status = "serving"
+		}
+		v.Rows = append(v.Rows, row)
+	}
+	for id, r := range s.registry {
+		if _, ok := s.inventory[id]; !ok && r.Provider == provider && (len(r.Models) == 0 || registers(r.Models, key)) {
+			complete = false
+			v.Rows = append(v.Rows, ServingRow{ID: id, Status: StopUnchecked})
+		}
+	}
+	sort.Slice(v.Rows, func(i, j int) bool { return v.Rows[i].ID < v.Rows[j].ID })
+	groups := map[string][]*Cred{}
+	representatives := map[string]string{}
+	for i, row := range v.Rows {
+		if row.Status != "serving" {
+			continue
+		}
+		under := row.ID
+		if account := s.verified[row.ID]; account != "" {
+			if first, ok := representatives[account]; ok {
+				under = first
+				v.Rows[i].Status = "same_account"
+				v.Rows[i].CountedUnder = first
+			} else {
+				representatives[account] = row.ID
+			}
+		}
+		groups[under] = append(groups[under], s.creds[row.ID])
+	}
+	v.Accounts = len(groups)
+	scopes := map[string]bool{}
+	for id := range groups {
+		scope := s.verified[id]
+		if provider == "gemini" {
+			scope = strings.TrimSpace(s.inventory[id].ProjectID)
+		}
+		if scope != "" {
+			scopes[scope] = true
+		}
+	}
+	v.Scopes = len(scopes)
+	spent, healthy := 0, false
+	for i, row := range v.Rows {
+		if row.Status != "serving" {
+			continue
+		}
+		h := s.groupHealth(groups[row.ID], provider, key, now)
+		v.Rows[i].Health = h
+		if h == "exhausted" {
+			spent++
+		}
+		if h == "healthy" {
+			healthy = true
+		}
+	}
+	if seen && complete {
+		v.Status = "checked"
+		switch {
+		case v.Accounts == 0:
+			v.Status = StopUnserved
+		case healthy:
+			v.Health = "healthy"
+		case spent == v.Accounts:
+			v.Health = "exhausted"
+		}
+	}
+	return v
+}
+
+// Read a duplicate sign-in's windows once, in observation order. Reuse the
+// window rules so a possible reset cannot turn a held zero into proof.
+func (s *State) groupHealth(group []*Cred, provider, model string, now time.Time) string {
+	combined := &Cred{Provider: provider, Windows: map[string]Window{}, Absent: map[string]bool{}}
+	var latest *Cred
+	for _, c := range group {
+		if c != nil && c.coverage != nil && (latest == nil || c.pollAt.After(latest.pollAt)) {
+			latest = c
+		}
+	}
+	var readings []Window
+	for _, c := range group {
+		if c == nil || c.Disabled || c.Provider != provider {
+			return "unknown"
+		}
+		if c.planAt.After(combined.planAt) {
+			combined.planAt = c.planAt
+		}
+		for kind := range c.Absent {
+			if provider != "codex" || latest == nil || !c.pollAt.Before(latest.pollAt) {
+				combined.Absent[kind] = true
+			}
+		}
+		for kind := range c.Windows {
+			w := c.Windows[kind]
+			if (!legacyKind(kind) && w.Family != "") || (strings.HasPrefix(kind, "7d_") && kind != ModelBucket(model)) {
+				continue
+			}
+			// A newer complete Codex poll can retire a slot or replace its
+			// duration. Keep observations of the same limit for reset detection.
+			if provider == "codex" && latest != nil && w.ObservedAt.Before(latest.pollAt) && latest.coverage.covers(w) {
+				if replacement, ok := latest.Windows[kind]; !ok || replacement.Slot != w.Slot {
+					continue
+				}
+			}
+			c.settle(kind, now)
+			if t := c.tracks[kind]; t != nil && t.fall != nil {
+				return "unknown"
+			}
+			readings = append(readings, c.Windows[kind])
+		}
+	}
+	sort.SliceStable(readings, func(i, j int) bool { return readings[i].ObservedAt.Before(readings[j].ObservedAt) })
+	for _, w := range readings {
+		if w.ObservedAt.Before(combined.planAt) || combined.Absent[w.Kind] {
+			return "unknown"
+		}
+		if prior, ok := combined.Windows[w.Kind]; ok && w.ObservedAt.Equal(prior.ObservedAt) && w.Remaining != prior.Remaining {
+			return "unknown"
+		}
+		if w.Slot != "" && !combined.placeSlot(&w) {
+			return "unknown"
+		}
+		combined.observe(w)
+	}
+	for _, t := range combined.tracks {
+		t.settle(now.UnixMilli())
+		if t.fall != nil {
+			return "unknown"
+		}
+	}
+	r := s.quotaRank(combined, model, now, true)
+	if r.Blocked {
+		return "exhausted"
+	}
+	if r.Tier == 2 && r.Reason != nonweeklyMeasured {
+		return "unknown"
+	}
+	return "healthy"
+}
+
+func registrations(list []Registered) map[string]Registered {
+	byID := make(map[string]Registered, len(list))
+	for _, r := range list {
+		if _, exists := byID[r.ID]; exists {
+			byID[r.ID] = Registered{}
+			continue
+		}
+		r.Provider = strings.ToLower(r.Provider)
+		r.Models = slices.Clone(r.Models)
+		if slices.ContainsFunc(r.Models, func(m string) bool { return modelKey(m) == "" }) {
+			r.Models = nil
+		}
+		byID[r.ID] = r
+	}
+	return byID
+}
+
+func (r Registered) matches(info CredInfo) bool {
+	return r.ID != "" && r.Provider != "" && r.Provider == strings.ToLower(info.Provider) && (r.Index == "" || r.Index == info.Index)
+}

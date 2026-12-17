@@ -757,8 +757,16 @@ func managementResponse(raw []byte) ([]byte, error) {
 			state.Apply(cmd)
 		}
 		doc = state.BuildForBand(session, headerText(req.Headers, "X-Band-Model"), client)
-	case strings.HasSuffix(req.Path, "/snapshot"):
-		doc = state.Build()
+	case req.Path == "/v0/management/quota-pilot/snapshot" || req.Path == "/v8/management/quota-pilot/snapshot":
+		if !req.Query.Has("model") && !req.Query.Has("provider") {
+			doc = state.Build()
+			break
+		}
+		provider, model := strings.TrimSpace(req.Query.Get("provider")), strings.TrimSpace(req.Query.Get("model"))
+		if len(req.Query["provider"]) != 1 || len(req.Query["model"]) != 1 || provider == "" || model == "" {
+			return httpResponse(http.StatusBadRequest, []byte(`{"error":"give one provider and one model"}`))
+		}
+		doc = state.BuildForModel(strings.ToLower(provider), model)
 	default:
 		return httpResponse(http.StatusNotFound, []byte(`{"error":"not found"}`))
 	}
@@ -801,9 +809,7 @@ func poolResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 		state.UpdateInventory(in.List)
 	}
 	in.Registry, in.RegistryRead = readRegistry()
-	if in.RegistryRead {
-		state.UpdateRegistry(in.Registry)
-	}
+	state.UpdateRegistry(in.Registry)
 	body, errMarshal := json.Marshal(state.Pool(in))
 	if errMarshal != nil {
 		return nil, errMarshal
@@ -863,9 +869,8 @@ func readForPick(in core.PickInput) {
 // readServed keeps the models each account serves, which a fallback rule is checked against
 // (docs/adr/0008).
 func readServed() {
-	if registry, ok := readRegistry(); ok {
-		state.UpdateRegistry(registry)
-	}
+	registry, _ := readRegistry()
+	state.UpdateRegistry(registry)
 }
 
 // readRegistry reads the model names the host's registry holds for every credential it holds;
@@ -884,7 +889,7 @@ func readRegistry() ([]core.Registered, bool) {
 	state.ClearError("auth models")
 	out := make([]core.Registered, 0, len(answer.Credentials))
 	for _, c := range answer.Credentials {
-		out = append(out, core.Registered{ID: c.ID, Provider: c.Provider, Models: c.Models})
+		out = append(out, core.Registered{ID: c.ID, Provider: c.Provider, Index: c.AuthIndex, Models: c.Models})
 	}
 	return out, true
 }
@@ -1042,7 +1047,12 @@ func refreshResponse() ([]byte, error) {
 
 // readInventory reads the host's credential list; false when it could not, or listed one
 // incompletely.
-func readInventory() ([]core.CredInfo, bool) {
+func readInventory() (result []core.CredInfo, complete bool) {
+	defer func() {
+		if !complete || len(result) == 0 {
+			state.InvalidateInventory()
+		}
+	}()
 	raw, errList := callHost(pluginabi.MethodHostAuthList, map[string]any{})
 	if errList != nil {
 		state.NoteError("auth list: " + errList.Error())
@@ -1056,19 +1066,21 @@ func readInventory() ([]core.CredInfo, bool) {
 		return nil, false
 	}
 	infos := make([]core.CredInfo, 0, len(list.Files))
+	seen := map[string]bool{}
 	for _, f := range list.Files {
 		provider := strings.ToLower(f.Provider)
 		if provider == "" {
 			provider = strings.ToLower(f.Type)
 		}
-		if f.ID == "" || f.AuthIndex == "" {
+		if f.ID == "" || f.AuthIndex == "" || provider == "" || seen[f.ID] {
 			return nil, false
 		}
+		seen[f.ID] = true
 		email := f.Email
 		if email == "" && strings.Contains(f.Label, "@") {
 			email = f.Label
 		}
-		infos = append(infos, core.CredInfo{ID: f.ID, Index: f.AuthIndex, Provider: provider, Email: email,
+		infos = append(infos, core.CredInfo{ID: f.ID, Index: f.AuthIndex, Provider: provider, Email: email, ProjectID: f.ProjectID,
 			Disabled: f.Disabled, Unavailable: f.Unavailable, NextRetryAfter: f.NextRetryAfter})
 	}
 	state.ClearError("auth list")
@@ -1210,10 +1222,16 @@ type pollResult struct {
 // part of it, as the host's own file names keep organizations apart; a Codex account_id is already
 // one workspace's.
 func accountOf(provider string, file map[string]any) string {
-	text := func(key string) string { v, _ := file[key].(string); return strings.TrimSpace(v) }
+	text := func(key string) string {
+		v, _ := file[key].(string)
+		if strings.TrimSpace(v) != v {
+			return ""
+		}
+		return v
+	}
 	switch provider {
 	case "claude":
-		if account := text("account_uuid"); account != "" {
+		if account := text("account_uuid"); account != "" && text("organization_uuid") != "" && !strings.Contains(account, "/") {
 			return "claude:" + account + "/" + text("organization_uuid")
 		}
 	case "codex":
@@ -1255,6 +1273,12 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 		fail("login", 0)
 		return r
 	}
+	loginRead := false
+	defer func() {
+		if !loginRead {
+			state.SetLoginIdentity(info, "")
+		}
+	}()
 	raw, errGet := callHost(pluginabi.MethodHostAuthGet, pluginapi.HostAuthGetRequest{AuthIndex: info.Index})
 	if errGet != nil {
 		fail("login", 0)
@@ -1280,12 +1304,29 @@ func pollCredential(ctx context.Context, j pollJob) (r pollResult) {
 			}
 		}
 	}
-	state.SetIdentity(info.ID, accountOf(info.Provider, file))
+
 	token, _ := file["access_token"].(string)
 	if token == "" {
 		fail("login", 0)
 		return r
 	}
+	// json.Unmarshal would silently take the last of two account IDs.
+	seen := map[string]bool{}
+	ambiguous := false
+	gjson.ParseBytes(got.JSON).ForEach(func(k, _ gjson.Result) bool {
+		if seen[k.String()] {
+			ambiguous = true
+			return false
+		}
+		seen[k.String()] = true
+		return true
+	})
+	if ambiguous {
+		fail("login", 0)
+		return r
+	}
+	state.SetLoginIdentity(info, accountOf(info.Provider, file))
+	loginRead = true
 	headers := map[string][]string{"Authorization": {"Bearer " + token}}
 	if info.Provider == "codex" {
 		if accountID, ok := file["account_id"].(string); ok && accountID != "" {

@@ -248,10 +248,7 @@ const (
 func (s *State) UpdateRegistry(list []Registered) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.registry = map[string][]string{}
-	for _, r := range list {
-		s.registry[r.ID] = r.Models
-	}
+	s.registry = registrations(list)
 	s.dirty = true
 }
 
@@ -264,7 +261,7 @@ func (s *State) targetLocked(provider, model string) string {
 			continue
 		}
 		seen = true
-		models := s.registry[c.ID]
+		models := s.registry[c.ID].Models
 		switch {
 		case c.Disabled:
 		case slices.ContainsFunc(models, func(m string) bool { return modelKey(m) == key }):

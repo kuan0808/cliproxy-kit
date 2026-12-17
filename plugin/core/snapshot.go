@@ -153,6 +153,7 @@ func (s *State) addAckLocked(a Ack) {
 // Snapshot is the document the band and the panel read.
 type Snapshot struct {
 	Policy        *policy.Status           `json:"policy,omitempty"`
+	Serving       *ServingView             `json:"serving,omitempty"`
 	SchemaVersion int                      `json:"schema_version"`
 	BootID        string                   `json:"boot_id"`
 	Sequence      uint64                   `json:"sequence"`
@@ -660,7 +661,7 @@ func kindOrder(kind string) int {
 func (s *State) Health(provider, model string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.healthLocked(provider, model, s.now())
+	return s.servingLocked(provider, model, s.now()).Health
 }
 
 // healthLocked is exhausted only when every credential is known to be unable to serve.

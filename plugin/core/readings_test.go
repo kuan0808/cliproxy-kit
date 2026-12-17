@@ -1147,6 +1147,7 @@ func TestSpentSharedSlotGovernsHealthSwitchAndRefusal(t *testing.T) {
 	s, c := newTestState()
 	in := PickInput{Canonical: "claude:s1", Provider: "codex", Model: "gpt-6-sol", Candidates: []Candidate{{ID: "a", Provider: "codex"}}}
 	s.UpdateInventory([]CredInfo{{ID: "a", Provider: "codex"}})
+	s.UpdateRegistry([]Registered{{ID: "a", Provider: "codex", Models: []string{"gpt-6-sol"}}})
 	s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25},"secondary_window":{"limit_window_seconds":2592000,"used_percent":100}}}`), c.t)
 	if got := s.Health("codex", in.Model); got != "exhausted" {
 		t.Fatalf("shared month spent, health %s", got)
@@ -1188,6 +1189,7 @@ func TestSpentSharedSlotGovernsHealthSwitchAndRefusal(t *testing.T) {
 func TestMeasuredMonthNeedsNoBlindPickPoll(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory([]CredInfo{{ID: "a", Provider: "codex"}})
+	s.UpdateRegistry([]Registered{{ID: "a", Provider: "codex", Models: []string{"gpt-6-sol"}}})
 	in := PickInput{Canonical: "codex:new", Provider: "codex", Model: "gpt-6-sol", Candidates: []Candidate{{ID: "a", Provider: "codex"}}}
 	s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":2592000,"used_percent":25},"secondary_window":null}}`), c.t)
 	if a := s.Build().Providers["codex"].Credentials[0]; s.NeedsQuotaRead(in) || s.Health("codex", in.Model) != "healthy" || a.Reason != "non-weekly quota measured" || a.Tier != 2 {

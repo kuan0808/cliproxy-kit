@@ -645,6 +645,34 @@ line), `left`, `reset_at`, `points` (`[t, left]`) and `marks` (`{t, mark, before
 has `pace`, `burn` (per hour), `empty_at`, `back_at`, `week_empty_at`, `week_back_at` and `points`
 (`[t, left, then each forecast account's left]`). Times are unix milliseconds.
 
+### Serving accounts
+
+Add one `provider` and one `model` to the authenticated management `snapshot` request.
+For example, `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`
+adds a `serving` object. The query reads the current inventory and registry without polling.
+It leaves the ordinary provider totals, scheduler offers and 0.4.1 fallback rules alone.
+
+- Match the provider and model exactly after lowercasing and dropping context and thinking
+  suffixes from model names. A host offer alone cannot add a serving account. Rows distinguish
+  `serving`, `disabled`, `not_registered`, `same_account` (see `counted_under`) and `unchecked`.
+- `accounts` counts known serving accounts. A gap or contradiction in membership leaves
+  `status` at `unchecked` and `health` at `unknown`. A complete list with no match is `unserved`.
+  For a nonempty `checked` set, `exhausted` requires a fresh zero on an applicable limit
+  for every serving account. Low quota, rest, cooldown and omission from a pick cannot prove it.
+  A positive reading on a Sol-only account says nothing about Astra.
+- Several sign-ins to one verified identity share readings. `known_scopes` counts each
+  verified account scope once, or each reported Gemini project once. Project membership
+  provides no quota reading, account reference or control over a pick.
+- Copy the full `account_reference` from a verified row. A missing or ambiguous login yields
+  `reference_reason: identity_unverified`. Different identities producing the same reference
+  all get `reference_collision`. The input is the canonical UTF-8 JSON array
+  `["quota-pilot/account/v1","claude",organization_uuid,account_uuid]` or
+  `["quota-pilot/account/v1","codex",account_id]`, with string values, lowercase standard
+  UUIDs and opaque case-sensitive IDs otherwise. Prefix the full unpadded base64url SHA-256
+  digest with `acc_`. A new login to the same account reproduces it without local files.
+  A reference is correlatable and grants no access. Historical identities alone cannot
+  mint one. The band, pool, usage log and state file carry no account references.
+
 ### The pool
 
 `quota-pool` asks `GET /v0/resource/plugins/quota-pilot/pool?model=<id>&model=<id>&floor=<percent>`

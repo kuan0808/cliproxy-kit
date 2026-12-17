@@ -725,6 +725,7 @@ func TestHealth(t *testing.T) {
 		t.Fatalf("health before the inventory loaded = %s", got)
 	}
 	s.UpdateInventory(inventory)
+	s.UpdateRegistry([]Registered{{ID: "claude-a", Provider: "claude", Models: []string{"m"}}, {ID: "claude-b", Provider: "claude", Models: []string{"m"}}})
 	if got := s.Health("claude", "m"); got != "exhausted" {
 		t.Fatalf("all blocked health = %s", got)
 	}

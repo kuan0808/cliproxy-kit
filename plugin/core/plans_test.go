@@ -26,6 +26,7 @@ func TestAnAccountWithoutAFiveHourWindowIsRankedByItsWeek(t *testing.T) {
 		t.Fatalf("health before the account list = %q", h)
 	}
 	s.UpdateInventory([]CredInfo{{ID: "claude-a", Provider: "claude"}, {ID: "claude-b", Provider: "claude"}})
+	s.UpdateRegistry([]Registered{{ID: "claude-a", Provider: "claude", Models: []string{"claude-opus-5-5"}}, {ID: "claude-b", Provider: "claude", Models: []string{"claude-opus-5-5"}}})
 	if h := s.Health("claude", "claude-opus-5-5"); h != "healthy" {
 		t.Fatalf("health = %q, want healthy", h)
 	}

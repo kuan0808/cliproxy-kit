@@ -26,8 +26,8 @@ type PoolInput struct {
 
 // Registered is one credential of host.auth.models' answer.
 type Registered struct {
-	ID, Provider string
-	Models       []string
+	ID, Provider, Index string
+	Models              []string
 }
 
 // Pool is the pooled quota an agent decides dispatch on: every account the proxy holds and, per
@@ -148,22 +148,29 @@ func (s *State) Pool(in PoolInput) Pool {
 		Accounts: []PoolAccount{}, Models: []PoolModel{}, Errors: []string{}}
 
 	// The members: the ledger's accounts, then what the host's list and registry hold beside them.
-	registry := map[string]Registered{}
-	for _, r := range in.Registry {
-		registry[r.ID] = r
-	}
+	registry := registrations(in.Registry)
 	members := map[string]*poolMember{}
-	for id, c := range s.creds {
-		if Supported(c.Provider) {
-			disabled := c.Disabled
-			members[id] = &poolMember{id: id, provider: c.Provider, cred: c, disabled: &disabled}
+	if !in.ListRead {
+		for id, c := range s.creds {
+			if Supported(c.Provider) {
+				disabled := c.Disabled
+				members[id] = &poolMember{id: id, provider: c.Provider, cred: c, disabled: &disabled}
+			}
 		}
 	}
+	inventory := in.ListRead && len(in.List) > 0
 	for _, info := range in.List {
-		if members[info.ID] == nil && info.ID != "" {
-			disabled := info.Disabled
-			members[info.ID] = &poolMember{id: info.ID, provider: strings.ToLower(info.Provider), disabled: &disabled}
+		provider := strings.ToLower(info.Provider)
+		if info.ID == "" || provider == "" || members[info.ID] != nil {
+			inventory = false
+			continue
 		}
+		disabled := info.Disabled
+		m := &poolMember{id: info.ID, provider: provider, disabled: &disabled}
+		if c := s.creds[info.ID]; c != nil && c.Provider == provider && Supported(provider) && c.Index == info.Index {
+			m.cred = c
+		}
+		members[info.ID] = m
 	}
 	for _, r := range in.Registry {
 		if members[r.ID] == nil && r.ID != "" {
@@ -177,11 +184,10 @@ func (s *State) Pool(in PoolInput) Pool {
 	}
 
 	// The membership test: only a complete picture gives a measured verdict.
-	inventory := in.ListRead && len(in.List) > 0
-	complete := in.RegistryRead
+	complete := in.RegistryRead && len(registry) == len(in.Registry)
 	for _, info := range in.List {
 		r, ok := registry[info.ID]
-		if !ok || !info.Disabled && len(r.Models) == 0 {
+		if !ok || !r.matches(info) || !info.Disabled && len(r.Models) == 0 {
 			complete = false
 		}
 	}
@@ -265,11 +271,9 @@ func (s *State) creditView(c *Cred, now time.Time) *PoolCredits {
 // the other accounts of the same providers, in the order the ledger ranks them for it.
 func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, now time.Time) {
 	key := modelKey(pm.Model)
-	registers := func(m *poolMember) bool {
-		return slices.ContainsFunc(m.models, func(name string) bool { return strings.ToLower(strings.TrimSpace(name)) == key })
-	}
+	registered := func(m *poolMember) bool { return registers(m.models, key) }
 	for _, m := range members {
-		if registers(m) && !slices.Contains(pm.Providers, m.provider) {
+		if registered(m) && !slices.Contains(pm.Providers, m.provider) {
 			pm.Providers = append(pm.Providers, m.provider)
 		}
 	}
@@ -307,7 +311,7 @@ func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, n
 		if m.cred != nil {
 			if account := s.identities[m.id].Account; account != "" {
 				c := m.cred
-				if (m.disabled == nil || !*m.disabled) && registers(m) {
+				if (m.disabled == nil || !*m.disabled) && registered(m) {
 					groups[account] = append(groups[account], m)
 				} else {
 					held := *c
@@ -352,7 +356,7 @@ func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, n
 		switch {
 		case m.disabled != nil && *m.disabled:
 			row.WhyNot = text("disabled")
-		case !registers(m):
+		case !registered(m):
 			row.WhyNot = text("not_registered")
 		case under[m.id] != "" && under[m.id] != m.id:
 			row.WhyNot, row.CountedUnder = text("same_account"), text(opaqueID(under[m.id]))

@@ -394,6 +394,13 @@ filter, the search and the window you look at, and it opens as you left it.
 
 ![Projects and sessions behind Claude's Fable week, tagged by device and by what ran them, with what Fable had used before its first reading](docs/images/projects.png)
 
+For one model, request the [management snapshot](docs/architecture.md#serving-accounts)
+with both parameters, for example
+`GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`.
+The `serving` section counts duplicate sign-ins once and leaves out accounts that serve only Sol.
+An incomplete list gives `unchecked`. Copy a verified account's full `account_reference` from
+its row. Keep it private because it identifies the same account across sign-ins.
+
 ### For agents
 
 `quota-pool` is a command for agents, with a skill that tells them how to read it. One call prints
