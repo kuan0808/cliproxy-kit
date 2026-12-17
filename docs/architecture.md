@@ -345,8 +345,8 @@ only. It adds no runtime membership check or permission for a [new crossing](adr
 Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Codex's `x-codex-*`)
 and usage polls. The plugin polls enabled Claude and Codex accounts at startup and every
 `idle_poll_minutes`, using the host for provider requests. All callers share four workers.
-A usage request covers all windows returned for one seat. Sign-ins share a read when
-they have the same [serving account reference](#serving-accounts) and none has an
+A usage request covers all windows returned for one seat. Enabled sign-ins can share a read
+when they have the same [serving account reference](#serving-accounts) and none has an
 [unresolved refusal](#management-routes-and-the-page). For Claude this requires
 matching account and organization UUIDs. For Codex, both the workspace and user must match,
 and the token must name the same workspace as the sign-in. Without a verified seat,
@@ -693,7 +693,8 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   and omission from a pick cannot prove it. One `healthy` row makes the checked set
   `healthy` even if another row has unknown quota. If no row is healthy and at least one
   serving row has unknown quota, the verdict is `unknown`.
-- Several sign-ins to one identity share readings. `known_scopes` counts each
+- The serving view combines readings from sign-ins with the same identity, even when
+  [polled separately](#reading-quota). `known_scopes` counts each
   account scope once, or each reported Gemini project once. Project membership
   provides no quota reading, account reference or control over a pick.
 - For Codex, the serving view groups sign-ins by workspace `account_id` and `chatgpt_user_id`
@@ -728,8 +729,9 @@ has passed, its refresh interval drops to one minute. The pool requests this che
 once a minute across all callers. A `/pool` call does not restart idle polling. Concurrent callers
 wait for that read independently. If the wait ends before scheduling finishes, the pool uses
 the readings already on hand. If a scheduled usage read is still unfinished when the wait ends,
-the response shows `read_failure: "late"` for every sign-in sharing that read. Another caller
-can still receive the new reading.
+the response shows `read_failure: "late"` for every sign-in sharing that read. This flag
+alone does not change `weekly_read` or the verdict. Both still depend on the windows held
+when the plugin builds the response. Another caller can still receive the new reading.
 
 The ten-second limit applies only to the quota check. The plugin then reads
 the host's account list and `host.auth.models`, the model names the host's registry holds for every
@@ -881,10 +883,12 @@ Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (opti
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
 one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers
-`{read, failed: [{account, label, failure, status}], complete}`. `complete` means the plugin
-finished scheduling reads from the account list. If the wait ends before then, Refresh returns
-`complete: false`, `read: 0` and an empty `failed` list. Once scheduling finishes, `complete`
-stays true even if every read times out.
+`{read, failed: [{account, label, failure, status}], complete}`. The [quota check deadline](#reading-quota)
+covers scheduling and waiting for reads. Refresh also reads the model registry and flushes
+the usage log before replying. If the account list is missing or empty, or the deadline
+passes during scheduling (including login lookups), Refresh returns `complete: false`,
+`read: 0` and an empty `failed` list. Once scheduling finishes, `complete` stays true even
+if every read times out.
 
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
 sign-in used for the request. Profile checks alone do not count. Refresh and `/pool` can wait

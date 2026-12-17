@@ -97,7 +97,6 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     setError('');
     try {
       const result = await refreshUsage();
-      // The accounts it could not read say why; their figures are the last ones read.
       if (!result.complete) setError(t('quota_pilot.refresh_incomplete'));
       else if (result.failed.length > 0)
         setError(

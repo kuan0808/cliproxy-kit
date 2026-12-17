@@ -387,17 +387,15 @@ filter, the search and the window you look at, and it opens as you left it.
   account full, resets in place, limit changes and the accounts' list, and fades the line where no
   reading came; the page remembers it. On Claude's card, switch between the shared week
   and individual model weeks, such as Fable's.
-- **Refresh:** checks enabled Claude and Codex accounts due for a quota read. Concurrent checks
-  of the same quota share one usage request. Codex sign-ins share a read only when both the
-  workspace and user IDs match. A 401 or 403 marks only the sign-in used for the request.
-  Each due sign-in then uses its own token. Sharing resumes once every refused sign-in
-  still enabled has successfully read usage with its own token. A later failure updates
-  the Ledger but keeps the reads separate. Removing a sign-in or changing its account
-  clears its refusal. Refresh waits up to 20 seconds. A shorter wait by a pick or
-  `quota-pool` cannot cancel that request. Refresh reports timeouts and
-  failures. The Ledger keeps the last valid reading and shows its age. If a usage request
-  succeeds or hits a rate limit, the next check waits one minute from the request start.
-  During separate checks, that wait applies to each sign-in independently.
+- **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
+  20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
+  request. The Ledger keeps the last valid reading and shows its age. After success or a
+  rate limit, Refresh skips that read for one minute from the request start.
+  Sign-ins to the same [verified seat](docs/architecture.md#reading-quota) can share one
+  request. For Codex, both workspace and user IDs must match. Refresh lists a timeout or
+  failure once per request, under the sign-in it used. After a 401 or 403, check that
+  sign-in. The plugin [checks sign-ins separately](docs/architecture.md#management-routes-and-the-page)
+  until every refused sign-in still enabled has read usage successfully with its own token.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
   each with its time and model; a session whose every request failed still gets a row, `no
   successful request`.
