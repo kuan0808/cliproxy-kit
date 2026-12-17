@@ -329,8 +329,8 @@ func (r identityStage) mainHTTP() bool {
 	return false
 }
 
-// Only a unique, current HTTP execution can supply this evidence. An ID
-// collision or a superseded generation invalidates that premise.
+// observed() requires exactly one matching usage record per HTTP trace.
+// correlated() compares the recorded fields without tracking generations.
 func (x identityTrace) correlated() bool {
 	r, b, a, u := x.route, x.before, x.after, x.usage
 	return r.mainHTTP() && b.nativeSignals == r.nativeSignals && b.scope == r.scope &&
