@@ -77,6 +77,109 @@ func TestBlindPickAndPoolLeaveRefreshRunning(t *testing.T) {
 	})
 }
 
+func TestRefreshExtendsQueuedPickBeforeLoginLookup(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = h.files[:1]
+		for range 4 {
+			quotaPolls.workers <- struct{}{}
+		}
+		start := time.Now()
+		picked := make(chan time.Duration, 1)
+		go func() { pickOf(t, "new", "claude-a.json"); picked <- time.Since(start) }()
+		synctest.Wait()
+		time.Sleep(1900 * time.Millisecond)
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostAuthGet {
+				time.Sleep(200 * time.Millisecond)
+				<-quotaPolls.workers
+				time.Sleep(100 * time.Millisecond)
+			}
+			return h.call(method, payload)
+		}
+		got := postRefresh(t)
+		wait := <-picked
+		a := credOf(t, state.Build(), "claude-a.json")
+		if wait != 2*time.Second || !got.Complete || got.Read != 1 || len(got.Failed) != 0 ||
+			h.reads[a.ID] != 1 || a.ReadFailure != "" || len(a.Windows) != 2 ||
+			!a.Windows[0].ObservedAt.Equal(start.Add(2100*time.Millisecond)) {
+			t.Fatalf("pick waited %s, Refresh %+v, reads %v, account %+v", wait, got, h.reads, a)
+		}
+	})
+}
+
+func claudeSeatLogin(index string) (json.RawMessage, error) {
+	return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_uuid":"00000000-0000-4000-8000-000000000001","organization_uuid":"00000000-0000-4000-8000-000000000002"}`)})
+}
+
+func TestRefreshSkipsRefusedSeatToken(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, tc := range []struct {
+		provider string
+		status   int
+	}{{"claude", 401}, {"codex", 403}} {
+		t.Run(tc.provider, func(t *testing.T) {
+			withPoolHost(t, func(t *testing.T, h *poolHost) {
+				h.files = []pluginapi.HostAuthFileEntry{
+					{ID: "old.json", AuthIndex: "1", Provider: tc.provider},
+					{ID: "new.json", AuthIndex: "2", Provider: tc.provider},
+				}
+				h.usage["old.json"] = func() (int, string) { return tc.status, "" }
+				h.usage["new.json"] = usageOK(tc.provider, "")
+				callHost = func(method string, payload any) (json.RawMessage, error) {
+					if method == pluginabi.MethodHostAuthGet {
+						index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+						if tc.provider == "claude" {
+							return claudeSeatLogin(index)
+						}
+						return codexLogin(index, "team", "alice", "team")
+					}
+					return h.call(method, payload)
+				}
+				got := postRefresh(t)
+				if !got.Complete || got.Read != 0 || len(got.Failed) != 1 || got.Failed[0].ID != "old.json" ||
+					got.Failed[0].Failure != "refused" || got.Failed[0].Status != tc.status || h.reads["new.json"] != 0 {
+					t.Fatalf("first Refresh %+v, reads %v", got, h.reads)
+				}
+				for i := 0; i <= 2; i++ {
+					if i > 0 {
+						time.Sleep(26 * time.Minute)
+						if got := postRefresh(t); !got.Complete || got.Read != 1 || len(got.Failed) != 0 {
+							t.Fatalf("healthy sign-in: %+v", got)
+						}
+					}
+					snap := state.Build()
+					old, next := credOf(t, snap, "old.json"), credOf(t, snap, "new.json")
+					if old.ReadFailure != "refused" || old.ReadStatus != tc.status || next.ReadFailure != "" ||
+						next.ReadStatus != 0 || h.reads[old.ID] != 1 || h.reads[next.ID] != i {
+						t.Fatalf("reads %v, old %+v, new %+v", h.reads, old, next)
+					}
+					if i > 0 {
+						for _, a := range []*core.CredView{old, next} {
+							if len(a.Windows) != 2 || a.Windows[0].Stale || !a.Windows[0].ObservedAt.Equal(time.Now()) {
+								t.Fatalf("missing fresh seat reading: %+v", a)
+							}
+						}
+					}
+				}
+				time.Sleep(time.Minute)
+				h.usage["new.json"] = h.usage["old.json"]
+				if got := postRefresh(t); len(got.Failed) != 1 || got.Failed[0].ID != "new.json" {
+					t.Fatalf("second refusal: %+v", got)
+				}
+				h.usage["old.json"] = func() (int, string) { return 429, "" }
+				got = postRefresh(t)
+				snap := state.Build()
+				if len(got.Failed) != 1 || got.Failed[0].ID != "old.json" || h.reads["old.json"] != 2 ||
+					h.reads["new.json"] != 3 || credOf(t, snap, "old.json").ReadFailure != "limited" ||
+					credOf(t, snap, "new.json").ReadFailure != "limited" {
+					t.Fatalf("fallback and shared rate limit: %+v, reads %v", got, h.reads)
+				}
+			})
+		})
+	}
+}
+
 func TestRefreshReadsOneSeatOnceAndClearsEachConfirmedCredential(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
@@ -91,7 +194,7 @@ func TestRefreshReadsOneSeatOnceAndClearsEachConfirmedCredential(t *testing.T) {
 		callHost = func(method string, payload any) (json.RawMessage, error) {
 			if method == pluginabi.MethodHostAuthGet {
 				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
-				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_uuid":"00000000-0000-4000-8000-000000000001","organization_uuid":"00000000-0000-4000-8000-000000000002"}`)})
+				return claudeSeatLogin(index)
 			}
 			if method == pluginabi.MethodHostHTTPDo {
 				time.Sleep(time.Second)

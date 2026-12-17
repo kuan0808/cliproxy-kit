@@ -69,6 +69,12 @@ type quotaRead struct {
 	outcome *pollOutcome
 }
 
+func (r *quotaRead) extend(until time.Time) {
+	if !r.until.IsZero() && (until.IsZero() || until.After(r.until)) {
+		r.until = until
+	}
+}
+
 // Demand callers share the list of due reads for a minute, including
 // failed reads. Only the list is shared. Each caller has its own wait.
 type pollBatch struct {
@@ -115,7 +121,7 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 			case <-p.ctx.Done():
 			}
 		})
-	} else if deadline.After(batch.until) {
+	} else if !batch.until.IsZero() && (deadline.IsZero() || deadline.After(batch.until)) {
 		batch.until = deadline
 	}
 	p.mu.Unlock()
@@ -129,9 +135,7 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 	}
 	p.mu.Lock()
 	for _, r := range batch.jobs {
-		if !r.until.IsZero() && (deadline.IsZero() || deadline.After(r.until)) {
-			r.until = deadline
-		}
+		r.extend(deadline)
 	}
 	p.mu.Unlock()
 	for _, r := range batch.jobs {
@@ -185,31 +189,42 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 	// The scheduling turn serializes sign-in changes. Do not hold the
 	// worker lock across host callbacks.
 	type request struct {
-		info   core.CredInfo
-		login  pollLogin
-		active *quotaRead
+		info  core.CredInfo
+		login pollLogin
 	}
 	var requests []request
-	held := make(map[string]bool)
+	held := make(map[string]pollScope)
+	joining := make(map[pollScope]*quotaRead)
+	p.mu.Lock()
 	for _, info := range infos {
 		if info.Disabled || usageEndpoint(info.Provider) == "" {
 			continue
 		}
 		id := info.ID
-		held[id] = true
-		p.mu.Lock()
 		key, known := p.current[id]
-		active := p.active[key]
+		held[id] = key
 		usage, plan := p.due(id, key, now, fresh, asked)
+		if known && !usage && !plan {
+			continue
+		}
+		joining[key] = p.active[key]
+		if active := joining[key]; active != nil {
+			active.extend(batchInfo.until)
+		}
+	}
+	p.mu.Unlock()
+	for _, info := range infos {
+		key, enabled := held[info.ID]
+		if _, due := joining[key]; !enabled || !due {
+			continue
+		}
+		p.mu.Lock()
 		expired := !batchInfo.until.IsZero() && !time.Now().Before(batchInfo.until)
 		p.mu.Unlock()
 		if expired || ctx.Err() != nil || p.ctx.Err() != nil {
 			return false, nil
 		}
-		if known && !usage && !plan {
-			continue
-		}
-		requests = append(requests, request{info, readPollLogin(info), active})
+		requests = append(requests, request{info, readPollLogin(info)})
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -217,11 +232,11 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		return false, nil
 	}
 	for id := range p.current {
-		if !held[id] {
+		if _, ok := held[id]; !ok {
 			delete(p.current, id)
 		}
 	}
-	var batch []*quotaRead
+	var reads []*quotaRead
 	pending := map[pollScope]*quotaRead{}
 	for _, req := range requests {
 		id, login := req.info.ID, req.login
@@ -231,7 +246,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 			r := &quotaRead{id: id, usage: true, done: make(chan struct{}), outcome: &pollOutcome{ID: id, Failure: "login"}}
 			close(r.done)
 			state.NoteReadAt(id, "login", 0, now)
-			batch = append(batch, r)
+			reads = append(reads, r)
 			continue
 		}
 		key := pollScope{provider: req.info.Provider, seat: seat}
@@ -243,32 +258,43 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		// Recheck after the host lookup. A worker may have finished while
 		// we were identifying a second sign-in to the same account.
 		usage, plan := p.due(id, key, now, fresh, asked)
-		if r := pending[key]; r != nil {
-			r.plan = r.plan || plan
+		r := pending[key]
+		if r == nil {
+			r = &quotaRead{scope: key, id: id, headers: login.headers, until: batchInfo.until}
+			pending[key] = r
+			reads = append(reads, r)
+		} else if state.ReadRefused(r.id) && !state.ReadRefused(id) {
+			r.id, r.headers = id, login.headers
+		}
+		r.usage = r.usage || usage
+		r.plan = r.plan || plan
+	}
+	var batch []*quotaRead
+	for _, r := range reads {
+		if r.outcome != nil {
+			batch = append(batch, r)
 			continue
 		}
-		r := req.active
-		if r == nil || r.scope != key {
-			r = p.active[key]
+		key := r.scope
+		active := joining[key]
+		if active == nil {
+			active = p.active[key]
 		}
-		if r == nil || usage && !r.usage {
-			if !usage && !plan {
+		if active == nil || r.usage && !active.usage {
+			if !r.usage && !r.plan {
 				continue
 			}
-			previous := r
-			r = &quotaRead{scope: key, headers: login.headers, id: id, usage: usage, until: batchInfo.until, plan: plan, done: make(chan struct{})}
-			if previous != nil {
-				r.after = previous.done
+			r.done = make(chan struct{})
+			if active != nil {
+				r.after = active.done
 			}
 			p.active[key] = r
 			p.wg.Go(func() { p.run(r) })
 		} else {
-			r.plan = r.plan || plan
-			if !r.until.IsZero() && (batchInfo.until.IsZero() || batchInfo.until.After(r.until)) {
-				r.until = batchInfo.until
-			}
+			active.plan = active.plan || r.plan
+			active.extend(batchInfo.until)
+			r = active
 		}
-		pending[key] = r
 		batch = append(batch, r)
 	}
 	// A replacement file for the same verified seat still owes its
@@ -389,18 +415,20 @@ func (p *quotaReads) applyUsage(r *quotaRead, outcome *pollOutcome, body []byte,
 	defer p.mu.Unlock()
 	failure := outcome.Failure
 	for id, current := range p.current {
-		if current != r.scope {
+		if current != r.scope || failure == "refused" && id != r.id {
 			continue
 		}
 		why := failure
-		if why == "" && !state.ReadUsage(id, current.provider, body, at) {
+		if why == "" && !state.ReadUsageFrom(id, r.id, current.provider, body, at) {
 			why = "unreadable"
 			outcome.Failure = why
 		}
 		if why == "" || why == "limited" {
 			p.polledAt[current] = at
 		}
-		state.NoteReadAt(id, why, outcome.Status, at)
+		if why != "" || id == r.id {
+			state.NoteReadAt(id, why, outcome.Status, at)
+		}
 	}
 	r.outcome = outcome
 }

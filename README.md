@@ -389,7 +389,8 @@ filter, the search and the window you look at, and it opens as you left it.
   and individual model weeks, such as Fable's.
 - **Refresh:** checks enabled Claude and Codex accounts due for a quota read. Concurrent checks
   of the same quota share one usage request. Codex sign-ins share a read only when both the
-  workspace and user IDs match. Refresh waits up to 20 seconds for readings. A shorter
+  workspace and user IDs match. A 401 or 403 marks only the sign-in used for the request.
+  The next check prefers another sign-in for that quota. Refresh waits up to 20 seconds. A shorter
   wait by a pick or `quota-pool` cannot cancel that request. Refresh reports timeouts and
   failures. The Ledger keeps the last valid reading and shows its age. If a usage request
   succeeds or hits a rate limit, you can check that quota again one minute after the request began.

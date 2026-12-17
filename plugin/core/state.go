@@ -530,6 +530,7 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 			c.Absent, c.coverage, c.tracks, c.resetInPlace = nil, nil, nil, nil
 			c.Plan, c.credits, c.creditsAt, c.creditsStale = "", Credits{}, time.Time{}, false
 			c.pollAt, c.planAt = time.Time{}, time.Time{}
+			c.readFailure, c.readStatus = "", 0
 		}
 	}
 	s.identities[authID] = Identity{Account: account, Seen: s.now()}
@@ -897,6 +898,13 @@ func (c *Cred) invalidateReadings(at time.Time) {
 	}
 }
 
+func (s *State) ReadRefused(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.creds[id]
+	return c != nil && c.readFailure == "refused"
+}
+
 // NoteReadAt dates a failure to the request. A delayed response cannot
 // invalidate headers or another poll observed after the request started.
 func (s *State) NoteReadAt(authID, failure string, status int, at time.Time) {
@@ -1021,6 +1029,10 @@ func (s *State) MergeWindows(authID, provider string, windows []Window) {
 // ReadUsage accepts one complete provider response as a unit. A missing slot
 // cannot withdraw a measurement, while an explicit null or a replacement can.
 func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
+	return s.ReadUsageFrom(id, id, provider, body, at)
+}
+
+func (s *State) ReadUsageFrom(id, source, provider string, body []byte, at time.Time) bool {
 	if id == "" || !Supported(provider) {
 		return false
 	}
@@ -1053,7 +1065,9 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 		s.dirty = true
 		return false
 	}
-	c.readFailure, c.readStatus = "", 0
+	if id == source || c.readFailure != "refused" {
+		c.readFailure, c.readStatus = "", 0
+	}
 	if provider == "codex" {
 		s.setPlanLocked(id, provider, CodexPlan(body), at)
 		c.credits, c.creditsAt, c.creditsStale = CodexCredits(body), at, false

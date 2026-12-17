@@ -898,9 +898,12 @@ exceeds its own deadline records the same failure. Other failures are `login` (u
 `refused` (401 or 403), `limited` (429), `http` (any other non-200 status), `network` and
 `unreadable` (invalid usage response).
 
-The snapshot gives each account's last read failure (`read_failure`, `read_status`). A shared
-provider failure appears on each sign-in still in that read's scope and leaves the plugin's
-own error unchanged. The plugin records its last error and time (`last_error`, `last_error_at`)
+The snapshot gives each account's last read failure (`read_failure`, `read_status`). A 401 or
+403 applies only to the sign-in that supplied the token. The next read uses the first sign-in
+in host order whose last read was not refused, or the first if all were refused. A successful
+read with another token updates the shared quota without clearing that refusal. Other provider
+failures appear on each sign-in still in scope. Provider failures leave the plugin's own error
+unchanged. The plugin records its last error and time (`last_error`, `last_error_at`)
 until the same operation succeeds again. This covers reading the host's account list or
 registry, writing state, reading or writing the usage log and clearing an account's cooldown.
 
