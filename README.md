@@ -387,7 +387,10 @@ filter, the search and the window you look at, and it opens as you left it.
   account full, resets in place, limit changes and the accounts' list, and fades the line where no
   reading came; the page remembers it. On Claude's card, switch between the shared week
   and individual model weeks, such as Fable's.
-- **Refresh:** checks enabled Claude and Codex accounts due for a quota read and reports failures.
+- **Refresh:** checks enabled Claude and Codex accounts due for a quota read. People checking the
+  same quota share one provider request. Refresh waits up to 20 seconds for readings. A shorter
+  wait by a pick or `quota-pool` cannot cancel that request. On timeout or failure, the Ledger
+  shows the reason and how old the last reading is.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
   each with its time and model; a session whose every request failed still gets a row, `no
   successful request`.

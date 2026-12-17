@@ -134,7 +134,19 @@ func idOf(name string) string {
 // it (the one quota-pilot bound the session to) and the id of the message to continue.
 func startThread(t *testing.T) (session, bound, message string) {
 	t.Helper()
-	proxy.manager.SetRetryConfig(3, 30*time.Second, 0)
+	// These continuation fixtures need the first account's 529 to reach
+	// the client. Before thread pinning in 8.0.68, the host otherwise
+	// tries a second account within the same round. Keep the ordinary
+	// retry configuration on hosts where the thread itself pins the turn.
+	limit := 0
+	if build, ok := debug.ReadBuildInfo(); ok {
+		for _, dep := range build.Deps {
+			if dep.Path == "github.com/router-for-me/CLIProxyAPI/v8" && (dep.Version == "v8.0.66" || dep.Version == "v8.0.67") {
+				limit = 1
+			}
+		}
+	}
+	proxy.manager.SetRetryConfig(3, 30*time.Second, limit)
 	session = fmt.Sprintf("00000000-0000-4000-8000-%012d", sessions.Add(1))
 	status, body, id := turn(t, session, `{"type":"create"}`)
 	attempts := proxy.upstream.take()

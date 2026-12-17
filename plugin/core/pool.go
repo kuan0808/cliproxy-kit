@@ -22,6 +22,7 @@ type PoolInput struct {
 	ListRead     bool
 	Registry     []Registered
 	RegistryRead bool
+	TimedOut     map[string]bool // this caller stopped waiting for these readings
 }
 
 // Registered is one credential of host.auth.models' answer.
@@ -201,7 +202,11 @@ func (s *State) Pool(in PoolInput) Pool {
 
 	labels, same := s.labelsLocked(), s.canonicalLocked()
 	for _, m := range members {
-		doc.Accounts = append(doc.Accounts, s.poolAccountLocked(m, labels, same, in.RegistryRead, now))
+		a := s.poolAccountLocked(m, labels, same, in.RegistryRead, now)
+		if in.TimedOut[m.id] {
+			a.ReadFailure = text("late")
+		}
+		doc.Accounts = append(doc.Accounts, a)
 	}
 	sort.Slice(doc.Accounts, func(i, j int) bool {
 		a, b := doc.Accounts[i], doc.Accounts[j]

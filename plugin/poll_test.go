@@ -228,14 +228,18 @@ func TestAResetInPlaceSettlesBetweenDefaultPolls(t *testing.T) {
 		go pollLoop(ctx)
 		time.Sleep(10*time.Minute + 40*time.Second)
 		synctest.Wait()
-		if h.reads["claude-a.json"] != 2 || len(h.cleared) != 0 {
-			t.Fatalf("before settlement: reads %v, clears %v", h.reads, h.cleared)
+		check := func(want []string) {
+			t.Helper()
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if h.reads["claude-a.json"] != 2 || !slices.Equal(h.cleared, want) {
+				t.Fatalf("reads %v, clears %v, want two reads and clears %v", h.reads, h.cleared, want)
+			}
 		}
+		check(nil)
 		time.Sleep(6 * time.Minute)
 		synctest.Wait()
-		if h.reads["claude-a.json"] != 2 || !slices.Equal(h.cleared, []string{"1"}) {
-			t.Fatalf("want one clear without a third poll: reads %v, clears %v", h.reads, h.cleared)
-		}
+		check([]string{"1"})
 	})
 }
 

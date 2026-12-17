@@ -909,11 +909,20 @@ func (s *State) NoteReadAt(authID, failure string, status int, at time.Time) {
 
 // TakeCooldownClears consumes each pending clear once, even if the evidence has since expired.
 func (s *State) TakeCooldownClears() []CredInfo {
+	return s.TakeCooldownClearsExcept(nil)
+}
+
+// TakeCooldownClearsExcept leaves a reset pending while the same read is
+// still checking its plan. A changed plan can invalidate the comparison.
+func (s *State) TakeCooldownClearsExcept(pending map[string]bool) []CredInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
 	var out []CredInfo
 	for _, c := range s.creds {
+		if pending[c.ID] {
+			continue
+		}
 		for kind := range c.tracks {
 			c.settle(kind, now)
 		}

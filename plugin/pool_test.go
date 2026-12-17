@@ -94,16 +94,13 @@ func usageResetting(provider, credits string, weekly time.Duration) func() (int,
 // withPoolHost runs f in a bubble of its own time, with a fresh state, the given accounts on a
 // fake host, and the poll's memory cleared; it puts all back after.
 func withPoolHost(t *testing.T, f func(t *testing.T, h *poolHost)) {
-	savedState, savedHost, savedPoll := state, callHost, pollTurn
-	savedPolled, savedPlan, savedEmpty, savedPoolRead, savedPickRead := polledAt, planReadAt, emptiedSince, poolReadAt, pickReadAt
+	savedState, savedHost, savedReads := state, callHost, quotaPolls
 	defer func() {
-		state, callHost, pollTurn = savedState, savedHost, savedPoll
-		polledAt, planReadAt, emptiedSince, poolReadAt, pickReadAt = savedPolled, savedPlan, savedEmpty, savedPoolRead, savedPickRead
+		state, callHost, quotaPolls = savedState, savedHost, savedReads
 	}()
 	synctest.Test(t, func(t *testing.T) {
 		state = core.New("pool-test", nil)
-		pollTurn = make(chan struct{}, 1)
-		polledAt, planReadAt, emptiedSince, poolReadAt, pickReadAt = map[string]time.Time{}, map[string]time.Time{}, time.Time{}, time.Time{}, time.Time{}
+		quotaPolls = newQuotaReads()
 		h := &poolHost{
 			files: []pluginapi.HostAuthFileEntry{
 				{ID: "claude-a.json", AuthIndex: "1", Provider: "claude", Email: "ada@example.com"},

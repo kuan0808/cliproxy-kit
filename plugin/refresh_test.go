@@ -1,0 +1,396 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
+)
+
+type refreshReply struct {
+	Complete bool
+	Read     int
+	Failed   []pollOutcome
+}
+
+func postRefresh(t *testing.T) refreshReply {
+	t.Helper()
+	raw, err := handleMethod(pluginabi.MethodManagementHandle, []byte(`{"Method":"POST","Path":"/v0/management/quota-pilot/refresh"}`))
+	var response struct {
+		Result struct {
+			StatusCode int
+			Body       []byte
+		}
+	}
+	var reply refreshReply
+	if err != nil || json.Unmarshal(raw, &response) != nil || response.Result.StatusCode != 200 || json.Unmarshal(response.Result.Body, &reply) != nil {
+		t.Fatalf("refresh: %s, %v", raw, err)
+	}
+	return reply
+}
+
+func TestBlindPickAndPoolLeaveRefreshRunning(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = h.files[:1]
+		acceptKey("synthetic")
+		cancelled := make(chan struct{}, 1)
+		var reads int
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			switch method {
+			case pluginabi.MethodHostHTTPDo:
+				if strings.HasSuffix(payload.(map[string]any)["url"].(string), "/usage") {
+					reads++
+					select {
+					case <-time.After(12 * time.Second):
+					case <-cancelled:
+						return nil, errors.New("cancelled")
+					}
+				}
+			case pluginabi.MethodHostHTTPCancel:
+				cancelled <- struct{}{}
+			}
+			return h.call(method, payload)
+		}
+		started := time.Now()
+		picked := make(chan time.Duration, 1)
+		go func() { pickOf(t, "new", "claude-a.json"); picked <- time.Since(started) }()
+		synctest.Wait()
+		pooled := make(chan time.Duration, 1)
+		go func() { poolGet(t, "synthetic", nil); pooled <- time.Since(started) }()
+		synctest.Wait()
+		result := postRefresh(t)
+		pickWait, poolWait := <-picked, <-pooled
+		if reads != 1 || pickWait != 2*time.Second || poolWait != 10*time.Second || time.Since(started) != 12*time.Second || result.Read != 1 || !result.Complete || len(result.Failed) != 0 {
+			t.Fatalf("reads=%d pick=%s pool=%s Refresh=%s %+v", reads, pickWait, poolWait, time.Since(started), result)
+		}
+	})
+}
+
+func TestRefreshReadsOneSeatOnceAndClearsOneConfirmedReset(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		twoClaudeAccounts(h)
+		reset := time.Now().Add(3 * 24 * time.Hour).UTC().Format(time.RFC3339)
+		used := 100
+		for _, f := range h.files {
+			h.usage[f.ID] = func() (int, string) {
+				return 200, fmt.Sprintf(`{"seven_day":{"utilization":%d,"resets_at":%q}}`, used, reset)
+			}
+		}
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostAuthGet {
+				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_uuid":"a","organization_uuid":"org"}`)})
+			}
+			if method == pluginabi.MethodHostHTTPDo {
+				time.Sleep(time.Second)
+			}
+			return h.call(method, payload)
+		}
+		for i := 1; i <= 4; i++ {
+			if i > 1 {
+				time.Sleep(time.Minute)
+				used = 0
+			}
+			other := make(chan refreshReply, 1)
+			go func() { other <- postRefresh(t) }()
+			synctest.Wait()
+			one, two := postRefresh(t), <-other
+			if len(one.Failed)+len(two.Failed) > 0 || h.reads["claude-a.json"]+h.reads["claude-b.json"] != i {
+				t.Fatalf("round %d: reads %v, results %+v %+v", i, h.reads, one, two)
+			}
+			for _, f := range h.files {
+				w := credOf(t, state.Build(), f.ID).Windows
+				if len(w) != 1 || i < 3 && w[0].Remaining != 0 || i >= 3 && w[0].Remaining != 1 {
+					t.Fatalf("round %d: %s windows %+v", i, f.ID, w)
+				}
+			}
+			if i < 3 && len(h.cleared) > 0 || i >= 3 && !slices.Equal(h.cleared, []string{"1"}) {
+				t.Fatalf("round %d: clears %v", i, h.cleared)
+			}
+		}
+	})
+}
+
+// One demand check per minute. Even callers of the same resource have
+// independent deadlines, and a local timeout never ages a reading forward.
+func TestPoolTimeoutLeavesTheReadingForTheNextCaller(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = h.files[1:]
+		acceptKey("synthetic")
+		before := time.Now()
+		postRefresh(t)
+		time.Sleep(26 * time.Minute)
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostHTTPDo {
+				time.Sleep(12 * time.Second)
+			}
+			return h.call(method, payload)
+		}
+		ask := func() core.PoolAccount {
+			status, body := poolGet(t, "synthetic", nil)
+			if status != 200 {
+				t.Errorf("pool %d: %s", status, body)
+			}
+			return poolDoc(t, body).Accounts[0]
+		}
+		first := make(chan core.PoolAccount, 1)
+		start := time.Now()
+		go func() { first <- ask() }()
+		time.Sleep(3 * time.Second)
+		second := ask()
+		a := <-first
+		if a.ReadFailure == nil || *a.ReadFailure != "late" || len(a.Windows) != 2 || !a.Windows[1].ReadAt.Equal(before) || !a.Windows[1].Stale {
+			t.Fatalf("first caller lost the original age or timeout: %+v", a)
+		}
+		if time.Since(start) != 12*time.Second || second.ReadFailure != nil || !second.Windows[1].ReadAt.Equal(start) || second.Windows[1].Stale || h.reads["codex-x.json"] != 2 {
+			t.Fatalf("second caller after %s: %+v, reads %v", time.Since(start), second, h.reads)
+		}
+	})
+}
+
+func TestRefreshDeadlineRetainsLastValidReadingAndBoundsWorkers(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = nil
+		for i := range 6 {
+			id := fmt.Sprint(i)
+			h.files = append(h.files, pluginapi.HostAuthFileEntry{ID: id, AuthIndex: id, Provider: "codex"})
+			h.usage[id] = usageOK("codex", "")
+		}
+		initial := time.Now()
+		postRefresh(t)
+		time.Sleep(26 * time.Minute)
+		var active, peak, reads atomic.Int32
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostHTTPDo {
+				reads.Add(1)
+				n := active.Add(1)
+				for old := peak.Load(); old < n && !peak.CompareAndSwap(old, n); old = peak.Load() {
+				}
+				time.Sleep(21 * time.Second) // host ignores the operation cancel
+				active.Add(-1)
+			}
+			return h.call(method, payload)
+		}
+		start := time.Now()
+		result := postRefresh(t)
+		if time.Since(start) != 20*time.Second || !result.Complete || result.Read != 0 || len(result.Failed) != 6 {
+			t.Fatalf("Refresh waited %s: %+v", time.Since(start), result)
+		}
+		for _, f := range result.Failed {
+			if f.Failure != "late" {
+				t.Fatalf("missing deadline reason: %+v", f)
+			}
+		}
+		time.Sleep(22 * time.Second)
+		synctest.Wait()
+		if peak.Load() != 4 || reads.Load() != 4 {
+			t.Errorf("peak %d, reads %d, want four with no new calls after the deadline", peak.Load(), reads.Load())
+		}
+		for _, a := range state.Build().Providers["codex"].Credentials {
+			if len(a.Windows) != 2 || !a.Windows[1].ObservedAt.Equal(initial) || !a.Windows[1].Stale || a.ReadFailure != "late" {
+				t.Errorf("deadline replaced %s reading or lost reason: %+v", a.ID, a)
+			}
+		}
+	})
+}
+
+func TestRateLimitFollowsVerifiedScopeAcrossSignIns(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		twoClaudeAccounts(h)
+		first, second := h.files[0], h.files[1]
+		h.files = []pluginapi.HostAuthFileEntry{first}
+		h.usage[first.ID] = func() (int, string) { return 429, "" }
+		org := "one"
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostAuthGet {
+				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_uuid":"a","organization_uuid":"` + org + `"}`)})
+			}
+			return h.call(method, payload)
+		}
+		if result := postRefresh(t); len(result.Failed) != 1 || result.Failed[0].Failure != "limited" {
+			t.Fatalf("first read: %+v", result)
+		}
+		time.Sleep(59 * time.Second)
+		h.files = []pluginapi.HostAuthFileEntry{second}
+		postRefresh(t)
+		if h.reads[second.ID] != 0 {
+			t.Fatalf("same seat retried before one minute: %v", h.reads)
+		}
+		time.Sleep(time.Second)
+		postRefresh(t)
+		if h.reads[second.ID] != 1 {
+			t.Fatalf("not retried at the minute: %v", h.reads)
+		}
+		org = "two"
+		h.files = []pluginapi.HostAuthFileEntry{first}
+		postRefresh(t)
+		if h.reads[first.ID] != 2 {
+			t.Fatalf("another organization was throttled: %v", h.reads)
+		}
+	})
+}
+
+func TestRefreshDoesNotMistakeAProfileReadForQuota(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = h.files[:1]
+		acceptKey("synthetic")
+		postRefresh(t)
+		time.Sleep(time.Minute)
+		profiles := 0
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostHTTPDo && strings.HasSuffix(payload.(map[string]any)["url"].(string), "/profile") {
+				profiles++
+				time.Sleep(time.Second)
+			}
+			return h.call(method, payload)
+		}
+		// The pool's usage is fresh, but the stand-in profile returned 404.
+		done := make(chan struct{})
+		go func() { defer close(done); poolGet(t, "synthetic", nil) }()
+		synctest.Wait()
+		got := postRefresh(t)
+		<-done
+		if got.Read != 1 || h.reads["claude-a.json"] != 2 || profiles != 1 {
+			t.Fatalf("refresh %+v, usage %v, profiles %d", got, h.reads, profiles)
+		}
+	})
+}
+
+func TestRefreshDoesNotClearCooldownOnUnrelatedChanges(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, change := range []string{"duration", "natural reset", "credits", "slot reorder", "late reply"} {
+		t.Run(change, func(t *testing.T) {
+			withPoolHost(t, func(t *testing.T, h *poolHost) {
+				h.files = h.files[1:]
+				id := h.files[0].ID
+				reset := time.Now().Add(time.Hour)
+				seconds, used, balance := 604800, 100, 1
+				slot, other := "primary_window", "secondary_window"
+				h.usage[id] = func() (int, string) {
+					return 200, fmt.Sprintf(`{"rate_limit":{%q:{"limit_window_seconds":%d,"used_percent":%d,"reset_at":%d},%q:null},"credits":{"balance":%d,"unlimited":false}}`, slot, seconds, used, reset.Unix(), other, balance)
+				}
+				postRefresh(t)
+				time.Sleep(time.Minute)
+				used = 0
+				switch change {
+				case "duration":
+					seconds = 2592000
+				case "natural reset":
+					time.Sleep(59 * time.Minute)
+					reset = reset.Add(7 * 24 * time.Hour)
+				case "credits":
+					used = 100
+					balance = 800
+				case "slot reorder":
+					slot, other = other, slot
+				case "late reply":
+					callHost = func(method string, payload any) (json.RawMessage, error) {
+						if method == pluginabi.MethodHostHTTPDo {
+							time.Sleep(time.Second)
+							header := http.Header{}
+							header.Set("X-Codex-Primary-Window-Minutes", "10080")
+							header.Set("X-Codex-Primary-Used-Percent", "100")
+							header.Set("X-Codex-Primary-Reset-At", fmt.Sprint(reset.Unix()))
+							state.Observe(core.Usage{AuthID: id, Provider: "codex", RequestedAt: time.Now(), ResponseHeader: header})
+						}
+						return h.call(method, payload)
+					}
+				}
+				for range 2 {
+					if got := postRefresh(t); got.Read != 1 || len(got.Failed) > 0 {
+						t.Fatalf("refresh: %+v", got)
+					}
+					time.Sleep(time.Minute)
+				}
+				if len(h.cleared) != 0 {
+					t.Fatalf("%s cleared cooldowns %v", change, h.cleared)
+				}
+				if change == "late reply" {
+					w := credOf(t, state.Build(), id).Windows
+					if len(w) != 1 || w[0].Remaining != 0 || w[0].Confirming != nil {
+						t.Fatalf("late answer replaced a newer header: %+v", w)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestPoolCannotClearDuringAPlanChange(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = h.files[:1]
+		acceptKey("synthetic")
+		reset := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
+		used, plan := 100, "Max"
+		h.usage["claude-a.json"] = func() (int, string) {
+			return 200, fmt.Sprintf(`{"seven_day":{"utilization":%d,"resets_at":%q}}`, used, reset)
+		}
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostHTTPDo && strings.HasSuffix(payload.(map[string]any)["url"].(string), "/profile") {
+				if plan == "Pro" {
+					time.Sleep(12 * time.Second)
+				}
+				body := fmt.Sprintf(`{"organization":{"plan_display_name":%q}}`, plan)
+				return json.Marshal(pluginapi.HTTPResponse{StatusCode: 200, Body: []byte(body)})
+			}
+			return h.call(method, payload)
+		}
+		postRefresh(t)
+		time.Sleep(time.Minute)
+		used = 0
+		postRefresh(t)
+		time.Sleep(time.Minute)
+		plan = "Pro"
+		done := make(chan struct{})
+		go func() { defer close(done); postRefresh(t) }()
+		synctest.Wait()
+		poolGet(t, "synthetic", nil)
+		<-done
+		if got := credOf(t, state.Build(), "claude-a.json"); got.Plan != "Pro" || len(h.cleared) != 0 {
+			t.Fatalf("plan %q, clears %v", got.Plan, h.cleared)
+		}
+	})
+}
+
+func TestSuccessfulRefreshReplacesAnEarlierPoolTimeout(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = h.files[1:]
+		acceptKey("synthetic")
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostHTTPDo {
+				time.Sleep(21 * time.Second)
+			}
+			return h.call(method, payload)
+		}
+		poolGet(t, "synthetic", nil)
+		time.Sleep(12 * time.Second)
+		synctest.Wait()
+		callHost = h.call
+		if got := postRefresh(t); got.Read != 1 {
+			t.Fatalf("retry %+v", got)
+		}
+		_, body := poolGet(t, "synthetic", nil)
+		if a := poolDoc(t, body).Accounts[0]; a.ReadFailure != nil || len(a.Windows) != 2 || h.reads["codex-x.json"] != 2 {
+			t.Fatalf("old timeout resurfaced: %s, reads %v", body, h.reads)
+		}
+	})
+}

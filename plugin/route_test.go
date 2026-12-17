@@ -213,17 +213,17 @@ func TestInterceptRefreshesBoundContinuations(t *testing.T) {
 
 func TestIdleRouteRefreshHasABoundedDeadline(t *testing.T) {
 	saved := state
-	savedPoll := pollTurn
+	savedPoll := quotaPolls
 	savedHost := callHost
-	defer func() { state, pollTurn, callHost = saved, savedPoll, savedHost }()
+	defer func() { state, quotaPolls, callHost = saved, savedPoll, savedHost }()
 	synctest.Test(t, func(t *testing.T) {
-		pollTurn = make(chan struct{}, 1)
+		quotaPolls = newQuotaReads()
 		state = fallbackState()
 		if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled {
 			t.Fatalf("initial route = %+v", d)
 		}
-		pollTurn <- struct{}{}
-		defer func() { <-pollTurn }()
+		quotaPolls.pollTurn <- struct{}{}
+		defer func() { <-quotaPolls.pollTurn }()
 		for range 2 {
 			time.Sleep(61 * time.Minute)
 			started := time.Now()
@@ -262,18 +262,15 @@ func TestIdleRouteRefreshHasABoundedDeadline(t *testing.T) {
 }
 
 func TestFailedQuotaReadsKeepServingTheRoute(t *testing.T) {
-	savedState, savedHost, savedPoll := state, callHost, pollTurn
-	savedPolled, savedPlan, savedEmpty := polledAt, planReadAt, emptiedSince
+	savedState, savedHost, savedPoll := state, callHost, quotaPolls
 	defer func() {
-		state, callHost, pollTurn = savedState, savedHost, savedPoll
-		polledAt, planReadAt, emptiedSince = savedPolled, savedPlan, savedEmpty
+		state, callHost, quotaPolls = savedState, savedHost, savedPoll
 	}()
 	for _, failure := range []string{"inventory", "login"} {
 		t.Run(failure, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				state = fallbackState()
-				pollTurn = make(chan struct{}, 1)
-				polledAt, planReadAt = map[string]time.Time{}, map[string]time.Time{}
+				quotaPolls = newQuotaReads()
 				if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled {
 					t.Fatalf("initial route = %+v", d)
 				}
@@ -312,8 +309,8 @@ func TestFailedQuotaReadsKeepServingTheRoute(t *testing.T) {
 }
 
 func TestInventoryRecheckCanRequestABoundedQuotaRefresh(t *testing.T) {
-	savedState, savedHost, savedPoll := state, callHost, pollTurn
-	defer func() { state, callHost, pollTurn = savedState, savedHost, savedPoll }()
+	savedState, savedHost, savedPoll := state, callHost, quotaPolls
+	defer func() { state, callHost, quotaPolls = savedState, savedHost, savedPoll }()
 	synctest.Test(t, func(t *testing.T) {
 		const model = "claude-opus-5-5"
 		state = fallbackState()
@@ -334,9 +331,9 @@ func TestInventoryRecheckCanRequestABoundedQuotaRefresh(t *testing.T) {
 			calls = append(calls, method)
 			return json.Marshal(map[string]any{"files": files})
 		}
-		pollTurn = make(chan struct{}, 1)
-		pollTurn <- struct{}{}
-		defer func() { <-pollTurn }()
+		quotaPolls = newQuotaReads()
+		quotaPolls.pollTurn <- struct{}{}
+		defer func() { <-quotaPolls.pollTurn }()
 		started := time.Now()
 		d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`)
 		if !d.Handled || d.Target != "claude" || d.TargetModel != model || time.Since(started) != 2*time.Second {

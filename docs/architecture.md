@@ -344,10 +344,21 @@ only. It adds no runtime membership check or permission for a [new crossing](adr
 
 Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Codex's `x-codex-*`)
 and usage polls. The plugin polls enabled Claude and Codex accounts at startup and every
-`idle_poll_minutes`, using each account's token through the host, four accounts at a time.
+`idle_poll_minutes`, using the host for provider requests. All callers share four workers.
+A usage request covers all windows returned for one account. Sign-ins to the same Claude seat
+in the same organization or the same Codex account share a read. Without those identifiers
+each sign-in gets its own read. A label never establishes a shared quota scope.
 Polling pauses after 15 minutes without any request, because a plugin turned off in the config is
 never told, and resumes with the next one. Scheduled polls, picks and Refresh skip usage requests
-for a minute after a successful or rate-limited poll. Response headers do not start that wait.
+for a minute after a successful or rate-limited poll. The wait follows a verified quota scope
+across sign-ins. Response headers do not start that wait.
+
+A blind pick or an idle route waits up to two seconds for readings, `/pool` ten seconds and
+Refresh twenty seconds. Each caller waits from when it asks. Leaving that wait does not cancel
+another caller's read. The plugin limits each provider operation to twenty seconds and rejects
+answers after that deadline. A queued request can start while a caller still needs it. Shutdown
+cancels the operations and waits for host callbacks to finish. A timeout leaves the last reading
+and its original observation time in place. The Ledger shows its age beside the window.
 Refresh reports which reads failed and why (login, refused,
 asked to slow down, another status, the network, an unreadable answer, or out of time).
 Only explicit Claude and Codex adapters can request a sign-in for polling. The host echoes the
@@ -466,8 +477,9 @@ decision pending or keeps an existing clear intact. Without early confirmation
 a qualifying fall settles after the five-minute wait, even between the default ten-minute
 polls. No extra poll is needed. If the drop itself is
 still fresh and quota remains before the scheduled reset, quota-pilot requests one clear
-on the account (`host.routing.reset_cooldown` with its auth index). Missing or contradictory evidence, a credit
-change or elapsed time without a measured fall cannot trigger a clear.
+on the account (`host.routing.reset_cooldown` with its auth index). When the same observation
+confirms a reset on duplicate sign-ins, only one host call is made. Missing or
+contradictory evidence, a credit change or elapsed time without a measured fall cannot trigger a clear.
 A clear that fails is the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
 the refusals set ends then, or holds for another window that has not reset. Why quota-pilot makes
@@ -698,7 +710,9 @@ Each call first allows 10 seconds to poll [eligible accounts](#reading-quota) wi
 successful or rate-limited poll in the last two polling intervals. A reset that has passed on
 a week in the pool shortens that wait to one minute. The pool requests this check at most
 once a minute across all callers. A `/pool` call does not restart idle polling. Concurrent callers
-wait for that read; the provider-read budget does not bound the whole HTTP response. Then it reads
+wait for that read independently. A caller that times out sees `read_failure: "late"` for
+the unfinished read in its response. Another caller can still receive the new reading.
+The provider-read budget does not bound the whole HTTP response. Then it reads
 the host's account list and `host.auth.models`, the model names the host's registry holds for every
 credential. The list leaves out a credential with no file that is not a runtime credential, such
 as an API key written in the proxy's config; the registry can still hold its models. An enabled
@@ -848,7 +862,8 @@ Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (opti
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
 one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers
-`{read, failed: [{account, label, failure, status}], complete}`. The snapshot gives each account's
+`{read, failed: [{account, label, failure, status}], complete}`. Refresh counts a shared quota read
+once. An unfinished read has `failure: "late"`. The snapshot gives each account's
 last read failure (`read_failure`, `read_status`) and the plugin's own last error with its time
 (`last_error`, `last_error_at`); what failed clears its error once it works again (a read of the
 host's account list or registry, the state file's write, the usage log's read or write, a clear of
@@ -1196,7 +1211,9 @@ What CLIProxyAPI does around a failed attempt is pinned by the proxy contract te
 proxy's own account manager, API handlers and, in `plugin/contract_service_test.go`, its real
 executors against a stub upstream, all in-process (`go test ./...` in `plugin/`; it passes on 8.0.66,
 8.0.69 and 8.1.23, and fails on 8.0.49 to 8.0.65, which end a request at a declined pick). A proxy update
-that changes any of this fails that test:
+that changes any of this fails that test. The thread fixtures limit a round to one account
+on 8.0.66 and 8.0.67 so the client sees the 529. Starting in 8.0.68 the host itself pins
+the continuation and those fixtures use the ordinary retry settings.
 
 - When quota-pilot declines the next pick of the same round after an attempt on A failed
   (`TestADeclineAfterAFailureWithThreeRetryRounds`): after a dropped or reset connection the proxy
