@@ -735,9 +735,9 @@ func managementResponse(raw []byte) ([]byte, error) {
 		if !known {
 			return httpResponse(http.StatusUnauthorized, keyRequired)
 		}
-		// The band says what its session is, which only its device knows, and sends its switch,
-		// route or back with a read (resources are read-only routes): applied to its own session,
-		// if that runs on the same key, timed as received, acknowledged in the snapshot it reads.
+		// The session header selects a session, but another caller can reuse it. MayName
+		// allows unowned sessions. Apply requires the key recorded on successful service.
+		// Commands travel with a read because resources only accept GET.
 		session := headerText(req.Headers, "X-Band-Session")
 		if state.MayName(session, client) {
 			noteBandSession(req.Headers, time.Now())

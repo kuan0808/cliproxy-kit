@@ -33,15 +33,16 @@ account and the only producer of quota data; the band and the page only read it.
 
 ### Choosing an account
 
-When the proxy offers candidates from supported providers and supplies a session id (Claude
-Code's header or the host's canonical id, as for Codex), quota-pilot chooses an account unless
-it [declines the pick for a retry on the bound account](#when-an-account-fails).
+When the proxy offers candidates from supported providers and supplies a canonical session id,
+quota-pilot chooses an account unless it
+[declines the pick for a retry on the bound account](#when-an-account-fails).
 A pick without a session id goes to the native selector.
-A session's account is bound per conversation thread
-and provider, and inherited by its subagents; a Codex request is a thread of its own, so a review
-Codex runs beside a session gets its own binding. A side request (a Claude request without tools or
-a thread, as a title or a summary) takes the session's account and never moves it. A new binding
-takes, in order:
+
+Quota-pilot looks up the binding by provider and canonical id,
+falling back to the parent session's binding. A Codex child with a distinct thread id can
+acquire its own binding. A [review with the main thread's id](route-identity.md#qualification-matrix)
+shares its binding. A Claude side request without tools or a thread, such as a title or summary,
+uses the session's account and never moves it. Quota-pilot chooses a new binding in this order.
 
 1. the account the user switched the session to, when it is offered;
 2. accounts with weekly quota left for the model and enough of their 5-hour window: at least
@@ -119,10 +120,11 @@ accounts are offered, and quota-pilot chooses among them. What it adds:
    then keeps a Claude Code session's request on its own account for one retry, by declining the
    proxy's pick of any other until the account is offered: the proxy's next request-retry round
    (Claude Code sees one long request), or Claude Code's next try when no round runs. The retry must
-   start within the retry window. After a failure with a status the proxy cools the account, and the
-   request fails over at once: on the owner's proxy a second retry on the same account worked 1
-   time in 74, and waiting through the proxy's pause kept 17 requests in 55 days, about 0.03% of the
-   quota, so neither is done. A success on the account ends the episode, kept; so do its retry
+   start within the retry window. After a failure with a status the proxy can cool the account.
+   Quota Pilot allows immediate failover if the host offers another account. On the owner's
+   proxy a second retry on the same account worked 1 time in 74, and waiting through the
+   proxy's pause kept 17 requests in 55 days, about 0.03% of the quota, so neither is done.
+   A success on the account ends the episode, kept; so do its retry
    spent, the retry window passing with none started, a retry that hangs, any failure that is not
    retried, and the account resting, removed or disabled (while an episode runs the account list is
    read again once older than its age in the table). Ending stops the declines and nothing more:
@@ -240,8 +242,10 @@ stays with the model while following the chain, including custom aliases whose n
 identify their provider. The resolved target name also stays intact through interception. One
 account running out is not this: the session moves to another account first, as for any refusal.
 
-Only main conversation turns establish or reconsider an automatic route, including thread
-continuations that inherit their tools. Subagents and side requests do not. Selecting another
+The flat-map router uses `X-Claude-Code-Session-Id` for lookup. To establish or reconsider an
+automatic route, it treats a request with tools or a thread continuation as a main turn unless
+the body metadata identifies a child. An agent id in a header alone escapes that check.
+See the [native request evidence](route-identity.md) for the limits of this rule. Selecting another
 main model ignores a model-scoped route while evaluating the newly requested model's own
 fallback; a new route replaces the old one. Core publishes `session.fallback: {provider, model}`
 when the session's next-turn model is exhausted on every account. It uses the automatic route's
@@ -749,9 +753,14 @@ since 0.3.0.
 usage record names the key the proxy let in, and the plugin keeps its SHA-256, never the key. A
 proxy without `api-keys` lets every client in, and so every band, until a request with a key shows
 it asks for keys; one without a key sent before that, answered late, does not open it again. The
-band's snapshot carries opaque account ids and no emails or paths. A session belongs to the key
-whose request it first served, for as long as an account or a route the user chose for it lasts:
-only that key's band sees it, switches it and names it; anyone may name a session the proxy has not seen.
+band's snapshot carries opaque account ids and no emails or paths.
+
+Before the first success, an accepted key can name an unowned session and read its band
+snapshot, but the plugin rejects switch, route and Back commands. The first successful usage record
+with an account sets the legacy owner for the session root. From then on, only the owner's
+key can read, name or control that session through the band. The session expires after 24
+hours of inactivity unless a user-chosen binding or route keeps it alive. The band checks
+do not isolate [route lookup](route-identity.md#compatibility-boundary) between callers.
 
 Per-model fallback aggregates (`providers.*.fallbacks`: source, target and session count) are
 management-only. `BuildForBand` removes them for every client key, including a session's owner;
@@ -1067,9 +1076,9 @@ the quota headers, the usage endpoint's `limits` and the profile's plan name aga
   `/clear` included, which no `session.start` follows; `classic.SessionStart` with `source: 'clear'`
   does. Every `$.state` read within one dispatch sees one moment, so a change made meanwhile by
   another hook is not seen there.
-- Claude Code sends its session id in `X-Claude-Code-Session-Id`, and continues server-side message
-  threads; an expired thread is answered `404 thread_not_found`, which CLIProxyAPI 8.0.14 and later
-  pass through so Claude Code replays the conversation.
+- Claude Code sends its session id in `X-Claude-Code-Session-Id`. When it uses server-side
+  message threads, an expired thread gets `404 thread_not_found`, which CLIProxyAPI 8.0.14
+  and later pass through so Claude Code replays the conversation.
 
 What CLIProxyAPI does around a failed attempt is pinned by the proxy contract test, which runs the
 proxy's own account manager, API handlers and, in `plugin/contract_service_test.go`, its real
@@ -1139,13 +1148,9 @@ that changes any of this fails that test:
   the client gets HTTP 200 then, a retry on A inside the request is still one response, and a
   failure handed back reaches the client as an `event: error` in the stream, a 529 as an
   `overloaded_error` (`TestAfterKeepAlivesAFailureReachesTheClientAsAnEventUnder200`).
-- From 8.0.68 a request continuing a Claude message thread is offered only the account that
-  answered the message it continues. Through the built plugin (`plugin/hostcontract`): on the bound
-  account it runs there; after the user's switch, and after the bound account's failure, it is
-  answered `400 thread_unsupported_request` before any attempt, and the turn sent again without the
-  thread goes to another account (`TestAContinuationOfAThreadOnTheBoundAccountRunsThere`,
-  `TestAfterTheUsersSwitchAContinuationIsSentAgainWithoutItsThread`,
-  `TestAfterTheBoundAccountFailsAContinuationIsSentAgainWithoutItsThread`).
+- The [Claude continuation tests](route-identity.md#support-floor-control) distinguish a
+  request that fails over within the host's retry budget from a failed turn that requires
+  replay. They also check replay after a switch and when an account is disabled.
 - A client's cancel during an attempt records a 499 with its wait, with no `ttft` when nothing came
   and one once the stream had started (`TestAClientCancelRecords499WithItsWait`).
 

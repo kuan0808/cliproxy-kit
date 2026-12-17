@@ -5,11 +5,10 @@ accounts were offered, and quota-pilot chose among them. That cooldown, set from
 `retry-after` and quota headers, outlives a later success and a restart, and a reset in place (a
 manual reset or a plan change) does not end it either, because the proxy cannot see it. After a
 manual reset on 2026-11-17 the proxy went on refusing every Opus request on all three accounts,
-with a reset 82 hours away, while quota-pilot read them as having quota. So once a window is
-confirmed to have started over before its reset time, leaving quota, quota-pilot asks the host to
-clear that account's cooldown (`host.routing.reset_cooldown` with its auth index), once per reset
-([The proxy's cooldown after a reset in
-place](../architecture.md#the-proxys-cooldown-after-a-reset-in-place)). A window that ends at its
+with a reset 82 hours away, while quota-pilot read them as having quota. Quota-pilot asks the
+host to clear the account's cooldown once per reset only when the readings meet the
+[cooldown evidence requirements](../architecture.md#the-proxys-cooldown-after-a-reset-in-place).
+A drop can count in the Ledger without qualifying for a clear. A window that ends at its
 reset time is never a reason to clear: the cooldown the refusals set ends then, or holds for another
 window that has not reset.
 

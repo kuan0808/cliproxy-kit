@@ -5,8 +5,9 @@ that account, the move is recorded with its cause, and the band offers `switch b
 moves the session back on its own. A return is only worth it when the old account can still serve the
 conversation from its prompt cache, and that cannot be known from the proxy: it depends on Anthropic's
 exact matching (model, request settings such as effort or speed, the message history, where the
-breakpoints sit, each entry's own lifetime) and on which request a pick is for, which CLIProxyAPI's
-pick does not say. A wrong guess costs a second cold write, while staying on the account that just
+breakpoints sit, each entry's own lifetime) and on knowing which request a pick serves.
+[Request ids on picks](../route-identity.md#observed-host-fields) vary by host version.
+A wrong guess costs a second cold write, while staying on the account that just
 answered costs nothing more, as its cache is warm.
 
 ## Considered Options

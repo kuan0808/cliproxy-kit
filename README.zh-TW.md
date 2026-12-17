@@ -250,15 +250,15 @@ Quota Pilot 會估算對話長度，無法保證轉換後一定放得下，或�
 
 ### 帳號失敗時
 
-連線中斷、逾時或沒有回應時，會立刻在 session 原本的帳號上重試一次，保住它的 prompt 快取；重試也失敗，session 才換帳號，額度列會說明原因。帶狀態碼的失敗之後，proxy 會讓那個帳號冷卻，session 立刻換帳號。一直失敗的帳號會暫停使用。這些都不用設定；規則和所有數字寫在 [docs/architecture.md](docs/architecture.md#when-an-account-fails)。
+連線中斷、逾時或沒有回應時，會立刻在 session 原本的帳號上重試一次，保住它的 prompt 快取。若 session 換了帳號，額度列會說明原因。一直失敗的帳號會暫停使用。這些都不用設定；規則和所有數字寫在 [docs/architecture.md](docs/architecture.md#when-an-account-fails)。
 
-Claude 的訊息執行緒也遵守同樣規則。續接請求無法安全留在執行緒所屬帳號時，Claude Code 會不帶原執行緒重送這一輪。詳細條件見[執行緒續接與重送規則](docs/architecture.md#when-an-account-fails)。
+續接 Claude 訊息執行緒時，proxy 可能還沒試過其他帳號就回傳錯誤。Claude Code 可以不帶原執行緒重送這一輪。詳見[重送規則](docs/architecture.md#when-an-account-fails)和[各版本 proxy 的重試方式](docs/route-identity.md#support-floor-control)。
 
 | 情況 | 會發生什麼 | 額度列顯示 |
 | --- | --- | --- |
 | 連線中斷或逾時 | 立刻在同一個帳號上重試一次 | `! d••• lost its connection · retrying it, 3s so far; k••• is next if needed`，成功後顯示 `↪ Stayed on d••• after a lost connection · the retry worked; cache kept` |
 | 沒有回應 | 在同一個帳號上重試一次 | 等待期間顯示 `! no answer for 45s`，接著是 `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
-| 帶狀態碼的失敗（HTTP 529、503、速率限制） | proxy 讓那個帳號冷卻，session 立刻換帳號 | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
+| 帶狀態碼的失敗（HTTP 529、503、速率限制） | proxy 讓那個帳號冷卻。其他帳號成功回應後，session 才換到該帳號 | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
 | 重試也失敗 | session 換到另一個帳號，之後留在那裡；重試沒有回應時，在你的下一則訊息才換 | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`，等 proxy 再次提供 d••• 時附上 `switch back`；或先顯示 `! d••• got no answer · moves to k••• (3% used) on the next turn` |
 | 帳號一直失敗 | 帳號會暫停使用。若 proxy 提供另一個未暫停且能服務該模型的帳號，原本的 session 會在下一輪換過去。 | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`；Account 卡片顯示 `resting, back in 4m` |
 
@@ -409,7 +409,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   - **還原方式：** 從 release 手動安裝 quota-pilot 0.3.0（步驟 1）。
 - **升到 0.3.0：** 到插件商店更新 quota-pilot，同時用 `claude plugin update quota-band@cliproxy-kit` 更新額度列。
   - **移除：** 等待中的那一輪上的 `switch to k•••`；`/hold-cold`、`/keep-warm`、它們在 `/config` 的設定和 `QUOTA_BAND_UNATTENDED`；`cross_provider: auto`；以及 Codex hook。還寫著這些的設定照樣能載入，只是會被忽略。請從 `~/.codex/config.toml` 刪掉那兩個 Codex hook：它們現在會以代碼 22 結束。
-  - **預設行為的改變：** 連線中斷、逾時或沒有回應時，立刻重試一次；帶狀態碼的失敗之後，session 立刻換帳號，不再等 proxy 的冷卻結束。沒有狀態碼、一秒內就結束的失敗不再讓帳號暫停。沒有任何帳號提供的 fallback 目標不會執行，額度列和頁面都會說明。
+  - **預設行為的改變：** 連線中斷、逾時或沒有回應時，立刻重試一次；帶狀態碼的失敗之後，[換帳號](#帳號失敗時)不再等 proxy 的冷卻結束。沒有狀態碼、一秒內就結束的失敗不再讓帳號暫停。沒有任何帳號提供的 fallback 目標不會執行，額度列和頁面都會說明。
   - **新增：** proxy 因為略過某個帳號而換帳號時，會說是在哪一次拒絕之後；額度列有 `gpt-6.3-astra`、`gpt-6.2-astra` 和 `gpt-6.2-sol` 的價格；quota-pilot 在 CLIProxyAPI 8.1.23 上驗證過。
   - **還原：** 從 0.2.5 的 release 手動安裝 quota-pilot（步驟 1）。這個額度列可以搭配它使用，只是少了上面移除的功能。
 - **升到 0.2.5：** 預測的圖更簡潔：一條合計的線，往後用虛線，用完的地方一個點加一行字，速度在上方寫成一行。每個帳號的線、每個帳號都滿的位置和各種標記，改放到每張卡片的**詳細資訊**開關後面。到插件商店更新 quota-pilot；額度列沒有變更。
@@ -463,7 +463,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 
 ## 隱私與安全
 
-- **單一擁有者。** proxy 的每一把 client key 都視為可信。proxy 接受過某把 key 的請求後，這把 key 就能讀到所有帳號的額度（遮蔽過的名稱，不含 email 或路徑）和每個 Codex 帳號的點數餘額，也能替它開的 session 命名、切換帳號。只把 key 給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的 key 最多還能讀這兩樣一週。不要求 key 的 proxy，只要最近一週服務過不帶 key 的請求，任何連得到它位址的人都能讀到同樣的內容；開啟 key 之後，直到它第一次收到帶 key 的請求為止也是如此。透過 [`quota-pool`](#給-agent-用)，key 還能讀到每個帳號註冊了幾個模型、某個帳號上次為什麼讀取失敗、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本，也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。
+- **單一擁有者。** proxy 的每一把 client key 都視為可信。proxy 接受過某把 key 的請求後，這把 key 就能讀到所有帳號的額度（遮蔽過的名稱，不含 email 或路徑）和每個 Codex 帳號的點數餘額。session 的第一筆成功請求決定哪把 key 能用[額度列](docs/architecture.md#management-routes-and-the-page)替它命名、切換帳號。不同的 key 請勿共用同一個 Claude session ID，因為外掛[只用這個 ID 查詢既有路由](docs/route-identity.md#compatibility-boundary)。只把 key 給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的 key 最多還能讀這兩樣一週。不要求 key 的 proxy，只要最近一週服務過不帶 key 的請求，任何連得到它位址的人都能讀到同樣的內容；開啟 key 之後，直到它第一次收到帶 key 的請求為止也是如此。透過 [`quota-pool`](#給-agent-用)，key 還能讀到每個帳號註冊了幾個模型、某個帳號上次為什麼讀取失敗、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本，也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。
 - **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`（權限 0600），client key 只存雜湊。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
 - **對話記錄。** 它只讀自己那台機器上、同一個使用者的 Claude Code 對話記錄。
 - **額度列送出的內容。** 額度列每 10 秒向 `ANTHROPIC_BASE_URL` 讀取快照，帶著 Claude Code 用的 client key、session 的 id 和模型。要等這個位址回過 quota-pilot 的快照，它才會再附上 session 的標題、開始時的資料夾，以及 repository 的根目錄和 remote（放在 header 裡，不會進 proxy 的請求記錄），也才會讀你這台裝置上的對話記錄來找標題。不是 quota-pilot 的 gateway 永遠收不到這些資料。[讀取期限與連線上限](docs/architecture.md#quota-band)會限制沒有回應時的等待時間。

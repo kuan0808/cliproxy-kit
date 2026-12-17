@@ -116,29 +116,25 @@ unqualified for new personal controls.
 
 ## What remains unqualified
 
-The tests know which requests they scripted. A live plugin cannot assume a tool list always
-means main, pair calls by position or distinguish identical concurrent requests without more
-evidence. The route callback has no unique join to interception. Reject ambiguous matches.
-No live clients, native Claude continuation or WebSocket path for Claude, upstream WebSocket,
-reconnects, third-party authentication, translated requests or other host builds were qualified.
+The service fixture pairs route, intercept and pick observations by scripted order. For HTTP it
+requires exactly one usage record matching the intercept trace. A live plugin cannot rely on
+order, infer main purpose from tools alone or uniquely match identical concurrent requests
+to their route callbacks. Reject ambiguous matches.
 
-For policy v1, isolate provisional choices by caller scope, protocol, canonical root, requested
-provider and model, and generation. No prior success, failed source attempt or trusted build
-match is needed for a local first turn. It still requires verified main purpose, fresh complete
-source exhaustion, usable distinct target quota, context fit and compatible protocol. Withhold
-on uncertainty and explain why. Ordinary dispatch must not bypass a suspended choice.
+The continuation tests check retry and replay only. They do not qualify caller identity.
+The matrix also excludes live clients, Claude WebSockets, upstream WebSockets, reconnects,
+third-party authentication, translated requests and other host builds.
 
-The fixture observes caller scopes and successful usage. It does not test policy v1 ownership
-or invalidation. ADR-0017 requires a unique, correlated main success in the current generation
-before establishing a binding, durable alias or session owner for new controls. Discard provisional
-choices on failure, mismatch, cancellation, timeout or a stale generation. Recheck the owner
-at dispatch. Existing pool access keeps its own checks.
+The fixture does not test policy v1 ownership or invalidation.
+[ADR-0017](adr/0017-client-companions-and-session-ownership.md) defines the first-turn,
+generation and ownership checks. A local first turn needs no trusted build match.
+Existing pool access keeps its own checks.
 
 ## Compatibility boundary
 
 | State | Header-only Claude first turn |
 | --- | --- |
-| 0.4.1, measured | The flat map can run Opus for a used-up Fable on a main turn. A band command before successful service is rejected. |
+| 0.4.1 behavior, measured on this checkout | The flat map can run Opus for a used-up Fable on a main turn. A band command before successful service is rejected. |
 | Upgrade in legacy mode, draft, export, pending or failed first adoption, verified rollback | Preserve that same behavior. These transitions are expectations only. |
 | Active policy v1, including file adoption | Require accepted caller scope. Invalid settings cannot reactivate ignored flat fields. This restriction is pending. |
 
@@ -148,6 +144,8 @@ and no map separately. An unknown key cannot read the band. After successful ser
 accepted key cannot see or change the owned session. The owner can route the whole session,
 including side requests, and use Back. These are plugin-side checks. They do not establish
 which models a particular band displayed, client confirmation behavior or safe translation.
+The [mixed-version checks](architecture.md#existing-manual-routes) separately compare the
+band and plugin with the tagged 0.4.1 versions.
 
 **Legacy limitation.** The current model router looks up a standing route by the Claude
 session header alone. A separate caller reusing that ID can receive the same route decision.

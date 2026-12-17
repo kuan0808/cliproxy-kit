@@ -314,20 +314,20 @@ separate session with an available model.
 ### When an account fails
 
 A lost connection, a time-out or a hang is retried once on the session's own account, at once, so
-its prompt cache stays; only if that fails does the session move, and the band says why. After a
-failure with a status the proxy pauses the account and the session moves at once. An account that
+its prompt cache stays. If the session moves, the band says why. An account that
 keeps failing rests. There is nothing to set; the rules and every number are in
 [docs/architecture.md](docs/architecture.md#when-an-account-fails).
 
-A Claude message thread follows the same rules. When a continuation cannot safely stay on its
-thread's account, Claude Code sends the turn again without that thread. See the
-[thread eligibility and replay rules](docs/architecture.md#when-an-account-fails).
+A Claude thread continuation can return an error before another account gets a chance to
+answer. Claude Code can resend the turn without the thread. See the
+[replay rules](docs/architecture.md#when-an-account-fails) and
+[retry behavior by proxy version](docs/route-identity.md#support-floor-control).
 
 | Situation | What happens | What the band shows |
 | --- | --- | --- |
 | A lost connection or a time-out | Retried once on the same account, at once | `! d••• lost its connection · retrying it, 3s so far; k••• is next if needed`, then `↪ Stayed on d••• after a lost connection · the retry worked; cache kept` |
 | A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
-| A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account, and the session moves at once | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
+| A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account. The session moves when another account answers | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
 | A retry that fails too | The session moves to another account, which keeps it; after a retry that got no answer, with your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
 | An account keeps failing | It rests. Its sessions move on their next turn if the proxy offers a non-resting account that can serve the model. | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
 
@@ -572,10 +572,10 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
     settings and `QUOTA_BAND_UNATTENDED`; `cross_provider: auto`; and the Codex hooks. Settings that
     still name them load and are ignored. Remove the two Codex hooks from `~/.codex/config.toml`:
     they now end with code 22.
-  - **Changed by default:** a lost connection, a time-out or a hang is retried once, at once; after
-    a failure with a status the session moves at once instead of waiting through the proxy's
-    pause. A failure with no status that ends within a second no longer rests the account. A
-    fallback to a model no account serves is not run, and the band and the page say so.
+  - **Changed by default:** a lost connection, a time-out or a hang is retried once, at once.
+    After a failure with a status, [failover](#when-an-account-fails) no longer waits for the
+    proxy's pause to end. A failure with no status that ends within a second no longer rests
+    the account. A fallback to a model no account serves is not run, and the band and the page say so.
   - **New:** a move the proxy made by leaving an account out says which refusal it followed; the
     band has prices for `gpt-6.3-astra`, `gpt-6.2-astra` and `gpt-6.2-sol`; quota-pilot is checked
     on CLIProxyAPI 8.1.23.
@@ -659,11 +659,15 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 
 - **One owner.** Every client key of the proxy is trusted. Once the proxy has accepted a key for a
   request, it reads every account's quota (masked labels, no emails or paths) and each Codex
-  account's credit balance, and names and switches the sessions it started. Give keys only to
-  people you would show your usage and your Codex credit balance to; a key removed from the proxy
-  keeps reading both for up to a week. A proxy that asks for no key gives the same to anyone who
-  can reach its address, once it has served a request without a key in the last week; after keys
-  are turned on, it keeps doing so until its first request with a key. Through
+  account's credit balance. The key on a session's first successful request owns its
+  [band controls](docs/architecture.md#management-routes-and-the-page), including naming
+  the session and switching accounts. Avoid reusing Claude session ids across keys because
+  [existing routes are looked up by session id alone](docs/route-identity.md#compatibility-boundary).
+  Give keys only to people you would show your usage and your Codex credit balance to.
+  A key removed from the proxy keeps reading both for up to a week. A proxy that asks for
+  no key gives the same access to anyone who can reach it once it has served a request
+  without a key in the last week. After keys are turned on, it keeps doing so until its
+  first request with a key. Through
   [`quota-pool`](#for-agents), a key also reads how many models each account has registered, why an
   account's last read failed, the providers of accounts quota-pilot does not read, and the
   plugin's version, and can make quota-pilot read the accounts early, at most once a minute.
