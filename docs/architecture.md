@@ -130,9 +130,9 @@ accounts are offered, and quota-pilot chooses among them. What it adds:
    read again once older than its age in the table). Ending stops the declines and nothing more:
    the next pick follows the ranking, the bound account first whenever it is offered. The decline's
    reason, which Claude Code shows on its retry line, says what is happening: `quota-pilot: d•••
-   lost its connection; retrying it now; k••• is next if needed`. Never retried: a failure with a
-   status, quota, sign-in, model and request failures, an account at rest, and Codex sessions,
-   whose own retries are not pinned.
+   lost its connection; retrying it now; k••• is next if needed`. The
+   [retry episode](../plugin/core/retry.go) never starts for a resting account or a Codex
+   session. The host and client can still make more attempts.
 3. **The `hung` mark.** When an episode that began with a hang ends with no retry answered, or any
    retry in it hung, the binding is marked: its picks skip the account while another that can serve
    is offered, until a success elsewhere moves the session, a success on the account by another
@@ -140,7 +140,7 @@ accounts are offered, and quota-pilot chooses among them. What it adds:
    answer`), as for a resting account. A cancel (Esc) of the hang's running retry before any answer
    leaves the mark, so the next message goes to the other account; at any other time Esc only stops
    the turn.
-4. **Move.** The proxy gives a failed request to another account; the success there moves the
+4. **Move.** If the proxy tries another account, a successful turn there moves the
    session, and its switch record says why, with the last retry's failure when retries ran (see
    [quota-band](#quota-band)). quota-pilot never moves a session back on its own: the new
    account's cache is the warm one.
@@ -756,10 +756,12 @@ it asks for keys; one without a key sent before that, answered late, does not op
 band's snapshot carries opaque account ids and no emails or paths.
 
 Before the first success, an accepted key can name an unowned session and read its band
-snapshot, but the plugin rejects switch, route and Back commands. The first successful usage record
-with an account sets the legacy owner for the session root. From then on, only the owner's
-key can read, name or control that session through the band. The session expires after 24
-hours of inactivity unless a user-chosen binding or route keeps it alive. The band checks
+snapshot, but the plugin rejects switch, route and Back commands.
+[`Observe`](../plugin/core/state.go) sets the legacy owner for the session root on the first
+successful usage record with an account. Even a side request or child session can establish
+that owner. From then on, only the owner's key can read, name or control that session through
+the band. The session expires after 24 hours of inactivity unless a user-chosen binding or
+route keeps it alive. The band checks
 do not isolate [route lookup](route-identity.md#compatibility-boundary) between callers.
 
 Per-model fallback aggregates (`providers.*.fallbacks`: source, target and session count) are
@@ -1097,7 +1099,8 @@ that changes any of this fails that test:
   failure in its round and the next round decides (the tests named `...WithNoRetryRounds`,
   `...WhenAccountAOverridesRetryToZero`, `...WhenTheRoundsAreSpent` and
   `...WhenTheCredentialCapIsSpent`).
-  Without a decline the request moves to another account in the same round.
+  Without a decline, the host can try another offered account in the same round
+  (`TestWithoutADeclineAFailureMovesToAnotherAccountAtOnce`).
 - The same through quota-pilot itself: `plugin/hostcontract` builds it as the library the proxy
   loads and runs it in the proxy's own plugin host, before the real Claude handler and executor. A
   connection dropped on the account it bound the session to is retried there, inside the request,
@@ -1165,8 +1168,8 @@ for a user:
   a failure the proxy hands back then reaches Claude Code as a stream event under HTTP 200 in place
   of a status. Claude Code still sends the request again (below), and a retry inside the request
   is still one long request.
-- Plugin schema 10, from 8.0.49: a quota-pilot built against the newest proxy does not load on an
-  older one, so updating takes the proxy first.
+- Update the proxy first if it cannot load the release's plugin schema
+  ([ADR-0010](adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)).
 - From 8.0.68 a continuation of a Claude message thread goes only to the account that answered it,
   which would undo quota-pilot's moves of a session that continues a thread, or fail it when that
   account cannot serve. quota-pilot now answers such a continuation `400 thread_unsupported_request`

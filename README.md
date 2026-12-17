@@ -313,8 +313,9 @@ separate session with an available model.
 
 ### When an account fails
 
-A lost connection, a time-out or a hang is retried once on the session's own account, at once, so
-its prompt cache stays. If the session moves, the band says why. An account that
+After a lost connection, time-out or hang without an HTTP status, Quota Pilot asks for one
+immediate retry on the Claude Code session's own account to keep its prompt cache.
+If the session moves, the band says why. An account that
 keeps failing rests. There is nothing to set; the rules and every number are in
 [docs/architecture.md](docs/architecture.md#when-an-account-fails).
 
@@ -328,7 +329,7 @@ answer. Claude Code can resend the turn without the thread. See the
 | A lost connection or a time-out | Retried once on the same account, at once | `! d••• lost its connection · retrying it, 3s so far; k••• is next if needed`, then `↪ Stayed on d••• after a lost connection · the retry worked; cache kept` |
 | A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
 | A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account. The session moves when another account answers | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
-| A retry that fails too | The session moves to another account, which keeps it; after a retry that got no answer, with your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
+| A retry that fails too | The session moves if another account answers. After a retry with no answer, the move can happen on your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
 | An account keeps failing | It rests. Its sessions move on their next turn if the proxy offers a non-resting account that can serve the model. | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
 
 > [!NOTE]
@@ -337,11 +338,10 @@ answer. Claude Code can resend the turn without the thread. See the
 > the model. A rest alone does not mean quota is used up.
 > See the [client checks](docs/stop-proof.md).
 >
-> Never retried: a failure with a status, a sign-in, quota, model or request failure, an account at
-> rest, and Codex sessions. A failure with no status that ends within a second, as when this
-> machine loses its network, does not count toward a rest. Whether the proxy or Claude Code carries
-> a retry depends on the failure and the proxy's settings: see
-> [what the retry relies on](docs/architecture.md#upstream-behaviour-it-relies-on).
+> Quota Pilot does not request a same-account retry for Codex sessions, resting accounts,
+> HTTP errors or sign-in, quota, model or request failures. The proxy or client may still retry.
+> A failure with no status that ends within a second, as when this machine loses its network,
+> does not count toward a rest. See [how the proxy and Claude Code retry](docs/architecture.md#upstream-behaviour-it-relies-on).
 
 In the desktop app the band draws cards in the app's own light or dark theme, with that account's
 own quota (see [without the proxy](#with-and-without-the-band)):

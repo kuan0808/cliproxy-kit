@@ -13,8 +13,8 @@ answered costs nothing more, as its cache is warm.
 ## Considered Options
 
 - Return while "cheap": every check of whether the old cache can still be read had a case it got wrong,
-  and the only way to tell the pick which request it serves (an internal header from the request
-  interceptor) cannot be removed before the request goes upstream: the plugin host merges an
+  and an internal header added by the request interceptor to identify the request at the pick
+  cannot be removed before the request goes upstream. The plugin host merges an
   interceptor's headers but drops its `ClearHeaders`.
 - Return as a best guess, logging the cost: keeps a known risk of the very cost this sets out to cut.
 

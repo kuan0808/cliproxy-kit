@@ -102,8 +102,8 @@ _Avoid_: rate limit (a 429 on an account with quota left)
 ### Moving between accounts
 
 **Retry**:
-Another attempt of a request on its bound account, which quota-pilot asks for before any failover;
-the proxy's request-retry round and Claude Code's own retries are the mechanisms that carry it.
+Another attempt of a request on its bound account. The proxy's request-retry round or Claude
+Code's own retry can carry it during a [retry episode](docs/architecture.md#when-an-account-fails).
 _Avoid_: request-retry, retry round, request round (the mechanisms, not the retry)
 
 **Retry episode**:

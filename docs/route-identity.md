@@ -49,8 +49,9 @@ plugin through `QUOTA_PILOT_LIBRARY`.
 
 [The host tests](../plugin/route_identity_test.go) use the [in-process service](../plugin/contract_service_test.go)
 with synthetic client keys, native access middleware, real SDK handlers and executors, test plugin
-callbacks and a loopback upstream. The missing-scope control omits the middleware. The replacement
-cases script a same-provider model response from the router. They exercise attribution, without
+callbacks and a loopback upstream. The missing-scope control calls the handlers directly with
+stub executors and no access middleware. The replacement cases script a same-provider
+model response from the router. They exercise attribution without
 testing exhaustion, fit, policy activation or the choice of replacement. The separate
 [legacy tests](../plugin/route_legacy_identity_test.go) exercise the running code's plugin entry
 points in memory.
@@ -84,7 +85,7 @@ no private access. **Withhold** means the fixture permits no new route, inherite
 or alias. These are test expectations for later work. The ordinary requests in the harness
 still reach the fake upstream so their resulting identities can be compared.
 
-| Native input | Observed through successful service | Design outcome |
+| Native input | Observed identity and service evidence | Design outcome |
 | --- | --- | --- |
 | Claude Messages HTTP, session header `same`, tools, no child or conflict | `claude:same`. Fable requested, Opus served in the scripted replacement. | Candidate, including the first turn. |
 | Claude title without tools, agent, or conflicting `metadata.user_id` session | The title and conflict still yield `claude:same`. The agent gets `claude:same:agent:child` with parent `claude:same`. | Withhold. Root equality misses the title and conflict. |
@@ -93,7 +94,7 @@ still reach the fake upstream so their resulting identities can be compared.
 | Two Codex children and a fork | Children have distinct IDs with parent `codex:same`. The fork names `codex:old` as parent. | Withhold. Grouping usage under a parent cannot authorize a child or the parent. |
 | Cache only, cache override, conflicting turn metadata or mixed protocols | Cache alone gives `pck:same`. A differing session can become the thread's parent. A conflicting cache or turn thread can be ignored. A Claude header can win on Responses. | Withhold. Never guess an alias from a cache key or a reported thread. |
 | Two Codex creates on one downstream WebSocket | Both reach the hooks with the upgrade header, same session, scope and trace. Each gets distinct intercept and usage IDs without a proven per-frame join. | Withhold. A connection trace cannot attribute a turn. |
-| No accepted principal, raw authorization and session headers still present | Both native HTTP handlers can extract the session without a caller scope. | Withhold under active policy v1. |
+| No accepted principal, raw authorization and session headers still present | Both native HTTP handlers extract the session. Scope is empty at routing, before auth and at the pick. No usage record is checked. | Withhold under active policy v1. |
 | Two callers with the same thread, first answer held until the second succeeds | Same canonical ID, different scopes. Reusing the first key gives its original scope and a new HTTP trace. | Keep the callers separate. A shared key identifies one principal, never a particular human or their intent. |
 
 ### Support floor control
@@ -116,10 +117,12 @@ unqualified for new personal controls.
 
 ## What remains unqualified
 
-The service fixture pairs route, intercept and pick observations by scripted order. For HTTP it
-requires exactly one usage record matching the intercept trace. A live plugin cannot rely on
-order, infer main purpose from tools alone or uniquely match identical concurrent requests
-to their route callbacks. Reject ambiguous matches.
+The service fixture pairs route, intercept and pick observations by scripted order. For N HTTP
+executions, [the recorder](../plugin/contract_service_test.go) returns the first N usage records
+for the test accounts. Each intercept trace must match exactly one of those records. This check
+cannot rule out a later duplicate. A live plugin cannot rely on order, infer main purpose from
+tools alone or uniquely match identical concurrent requests to their route callbacks. Reject
+ambiguous matches.
 
 The continuation tests check retry and replay only. They do not qualify caller identity.
 The matrix also excludes live clients, Claude WebSockets, upstream WebSockets, reconnects,

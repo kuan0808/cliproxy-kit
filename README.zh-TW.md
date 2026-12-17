@@ -250,7 +250,7 @@ Quota Pilot 會估算對話長度，無法保證轉換後一定放得下，或�
 
 ### 帳號失敗時
 
-連線中斷、逾時或沒有回應時，會立刻在 session 原本的帳號上重試一次，保住它的 prompt 快取。若 session 換了帳號，額度列會說明原因。一直失敗的帳號會暫停使用。這些都不用設定；規則和所有數字寫在 [docs/architecture.md](docs/architecture.md#when-an-account-fails)。
+Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀態碼時，Quota Pilot 會要求立刻用原帳號重試一次，保住 prompt 快取。若 session 換了帳號，額度列會說明原因。一直失敗的帳號會暫停使用。這些都不用設定。詳見[失敗處理規則](docs/architecture.md#when-an-account-fails)。
 
 續接 Claude 訊息執行緒時，proxy 可能還沒試過其他帳號就回傳錯誤。Claude Code 可以不帶原執行緒重送這一輪。詳見[重送規則](docs/architecture.md#when-an-account-fails)和[各版本 proxy 的重試方式](docs/route-identity.md#support-floor-control)。
 
@@ -259,13 +259,13 @@ Quota Pilot 會估算對話長度，無法保證轉換後一定放得下，或�
 | 連線中斷或逾時 | 立刻在同一個帳號上重試一次 | `! d••• lost its connection · retrying it, 3s so far; k••• is next if needed`，成功後顯示 `↪ Stayed on d••• after a lost connection · the retry worked; cache kept` |
 | 沒有回應 | 在同一個帳號上重試一次 | 等待期間顯示 `! no answer for 45s`，接著是 `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
 | 帶狀態碼的失敗（HTTP 529、503、速率限制） | proxy 讓那個帳號冷卻。其他帳號成功回應後，session 才換到該帳號 | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
-| 重試也失敗 | session 換到另一個帳號，之後留在那裡；重試沒有回應時，在你的下一則訊息才換 | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`，等 proxy 再次提供 d••• 時附上 `switch back`；或先顯示 `! d••• got no answer · moves to k••• (3% used) on the next turn` |
+| 重試也失敗 | 其他帳號成功回應後，session 才換到該帳號。若重試沒有回應，可能要等你送出下一則訊息才會換 | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`，等 proxy 再次提供 d••• 時附上 `switch back`；或先顯示 `! d••• got no answer · moves to k••• (3% used) on the next turn` |
 | 帳號一直失敗 | 帳號會暫停使用。若 proxy 提供另一個未暫停且能服務該模型的帳號，原本的 session 會在下一輪換過去。 | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`；Account 卡片顯示 `resting, back in 4m` |
 
 > [!NOTE]
 > **所有帳號都暫停時，新 session 仍可能選到暫停中的帳號。** 無論用哪種方式連線，Quota Pilot 都會優先選擇未暫停且能服務該模型的帳號。帳號暫停不代表額度用完。詳見[各用戶端的測試結果](docs/stop-proof.md)。
 >
-> 不會重試的情況：帶狀態碼的失敗，登入、額度、模型或請求本身的錯誤，暫停中的帳號，以及 Codex 的 session。沒有狀態碼、而且一秒內就結束的失敗（例如這台機器斷網）不算進暫停的次數。重試由 proxy 或 Claude Code 接手，取決於失敗的種類與 proxy 的設定，詳見 [重試依賴的行為](docs/architecture.md#upstream-behaviour-it-relies-on)。
+> 遇到 HTTP 錯誤、登入失敗、額度、模型或請求本身的錯誤時，Quota Pilot 不會要求用原帳號重試。已暫停的帳號和 Codex 的 session 也一樣。proxy 或用戶端仍可能自行重試。若失敗時沒有狀態碼，且請求在一秒內結束，例如這台機器斷網，就不計入暫停次數。詳見 [proxy 和 Claude Code 的重試方式](docs/architecture.md#upstream-behaviour-it-relies-on)。
 
 在桌面版裡，額度列畫成卡片，跟著 app 的淺色或深色主題，顯示那個帳號自己的額度（見[不經過 proxy 時](#有沒有裝額度列)）：
 

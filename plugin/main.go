@@ -578,8 +578,8 @@ func attachmentsOf(body []byte) (count, encoded int) {
 	return count, encoded
 }
 
-// conversationTurn reports whether a request is a turn of the main conversation: Claude Code
-// offers tools or continues a thread, and a subagent names itself in the request's metadata.
+// conversationTurn is the legacy fallback heuristic. It cannot see an agent identified
+// only by a header or establish who owns the session (docs/route-identity.md).
 func conversationTurn(body []byte) bool {
 	if len(gjson.GetBytes(body, "tools").Array()) == 0 && gjson.GetBytes(body, "thread.type").String() != "continue" {
 		return false

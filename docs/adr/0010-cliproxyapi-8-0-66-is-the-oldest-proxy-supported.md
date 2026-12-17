@@ -4,8 +4,8 @@ The retry on the bound account ([ADR-0003](0003-retry-on-the-bound-account-first
 the proxy's own request-retry rounds after quota-pilot declines a pick. CLIProxyAPI 8.0.44 to 8.0.65
 end the request at a declined pick instead, with a 503 and quota-pilot's reason; 8.0.66 brought the
 rounds back for a decline that follows a failed attempt (upstream commit `ecebc71345`, issue
-router-for-me/CLIProxyAPI#7434), and its own tests now guard it. quota-pilot is built against the
-newest CLIProxyAPI v8, keeps declining, and supports 8.0.66 and later: the retry then works as
+router-for-me/CLIProxyAPI#7434), and its own tests now guard it. Quota Pilot builds against the
+[pinned SDK](../../plugin/go.mod), keeps declining, and supports 8.0.66 and later. The retry works as
 ADR-0003 says, and nothing of the retry changes. Established by running, on 2026-11-14, against
 8.0.69 ([Upstream behaviour it relies on](../architecture.md#upstream-behaviour-it-relies-on)).
 
@@ -24,8 +24,9 @@ ADR-0003 says, and nothing of the retry changes. Established by running, on 2026
 
 ## Consequences
 
-It amends ADR-0003's consequences: the retry relies on the proxy contract of 8.0.66 and later. A
-quota-pilot built against the newest proxy declares plugin schema 10, which CLIProxyAPI 8.0.48 and
+It amends ADR-0003's consequences: the retry relies on the proxy contract of 8.0.66 and later.
+The [release build](../architecture.md#upstream-behaviour-it-relies-on) declares plugin
+schema 10, which CLIProxyAPI 8.0.48 and
 older refuse to load (`plugin schema version 10 is not supported` in the proxy's log), so it does
 not run there at all. CLIProxyAPI 8.0.49 to 8.0.65 load it, and there a retry's decline ends its
 request with the 503: every retry is one of Claude Code's own, which sends the request again up to

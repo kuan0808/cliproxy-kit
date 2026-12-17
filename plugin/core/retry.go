@@ -10,8 +10,8 @@ import (
 // request loses its bound account's connection, hangs or runs out of time with no status, the
 // proxy cools nothing and offers the account again at once, so quota-pilot keeps the request there
 // for one retry by declining the proxy's pick of any other account until it is offered: the proxy's
-// own next round, or Claude Code's next try. After a failure with a status the proxy cools the
-// account, and the request fails over at once. A retry episode belongs to one binding and one
+// own next round, or Claude Code's next try. A status ends the episode even if the host
+// pins the continuation to that account. A retry episode belongs to one binding and one
 // model; it also owns the takeover boundary and the `hung` mark. Pick and Observe call into it;
 // nothing else does.
 const (

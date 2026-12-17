@@ -49,8 +49,8 @@ type RouteInput struct {
 	Available      []string
 	InventoryRead  string
 	QuotaRead      string
-	// Turn marks a turn of the main conversation: it offers tools or continues a thread, and comes from no subagent.
-	// Only a turn says what the conversation asks for and whether it still fits a route.
+	// Turn lets the legacy router establish or reconsider an automatic route.
+	// It does not prove that the request came from the main conversation.
 	Turn bool
 }
 
