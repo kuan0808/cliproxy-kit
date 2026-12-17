@@ -649,13 +649,15 @@ has `pace`, `burn` (per hour), `empty_at`, `back_at`, `week_empty_at`, `week_bac
 The management `snapshot` request adds a `serving` object when given one `provider` and one
 `model`. Omit both for the ordinary snapshot. Sending only one, leaving either blank or
 repeating either returns HTTP 400. The query reads the current inventory and registry without polling.
-It leaves the ordinary provider totals, scheduler offers and 0.4.1 fallback rules alone.
+Both forms include the same [policy status](#policy-files) and provider totals. Only
+`serving` is specific to the query. Scheduler offers and 0.4.1 fallback rules stay unchanged.
 
 - Match the provider and model exactly after lowercasing and dropping context and thinking
   suffixes from model names. A host offer alone cannot add a serving account. Rows distinguish
   `serving`, `disabled`, `not_registered`, `same_account` and `unchecked`. Only `serving` rows
   carry a quota verdict. A duplicate's `counted_under` names the representative row's `id`.
-- `accounts` counts known serving accounts. A gap or contradiction in membership leaves
+- `accounts` counts rows marked `serving`. Sign-ins with no usable identity count separately
+  even when they add nothing to `known_scopes`. A gap or contradiction in membership leaves
   `status` at `unchecked` and `health` at `unknown`. A complete list with no match is `unserved`.
   `health` covers account-wide limits and the requested Claude model's weekly limit.
   It excludes named Codex family limits. For a nonempty `checked` set, `exhausted` requires
@@ -667,7 +669,8 @@ It leaves the ordinary provider totals, scheduler offers and 0.4.1 fallback rule
   account scope once, or each reported Gemini project once. Project membership
   provides no quota reading, account reference or control over a pick.
 - For Codex, the serving view groups sign-ins by workspace `account_id` and `chatgpt_user_id`
-  from the host login's ID token. The token's `https://api.openai.com/auth` claim must
+  from the host login's ID token. The plugin trusts the host for authentication and checks
+  claim consistency without verifying the token signature. The `https://api.openai.com/auth` claim must
   name the same workspace in `chatgpt_account_id` to identify a user. Sign-ins without a
   user claim group by workspace alone, separately from known users, and get
   `identity_unverified` without a reference.

@@ -396,13 +396,17 @@ filter, the search and the window you look at, and it opens as you left it.
 
 ### Serving accounts
 
-With the management key, request a [snapshot for one model](docs/architecture.md#serving-accounts).
-For example, to check Astra, send
+In this source build, use the management key to request a
+[snapshot for one model](docs/architecture.md#serving-accounts). To check Astra, send
 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`.
-Read `serving.rows` to see which sign-ins count. An enabled Sol-only sign-in appears as
-`not_registered` and contributes nothing to Astra's account count or quota verdict.
+Read `serving.accounts` for the count and `serving.health` for Astra's quota verdict.
+Older builds can ignore the query parameters. A snapshot without `serving` gives no model verdict.
+
+In `serving.rows`, an enabled Sol-only sign-in appears as `not_registered` and contributes
+nothing to Astra's count or verdict. Its quota can still keep `providers.codex.health` at
+`healthy` when `serving.health` is `exhausted`.
 Duplicate sign-ins marked `same_account` point to the counted row in `counted_under`.
-An incomplete list gives `unchecked`. The `health` verdict covers account-wide limits and
+An incomplete list gives `unchecked`. The `serving.health` verdict covers account-wide limits and
 Claude's weekly limit for the requested model. It excludes named Codex family limits.
 
 This view distinguishes known users in a Codex workspace. Sign-ins without a user claim
