@@ -356,8 +356,9 @@ across sign-ins. Response headers do not start that wait.
 A blind pick or an idle route waits up to two seconds for readings, `/pool` ten seconds and
 Refresh twenty seconds. Each caller waits from when it asks. Leaving that wait does not cancel
 another caller's read. The plugin limits each provider operation to twenty seconds and rejects
-answers after that deadline. A queued request can start while a caller still needs it. Shutdown
-cancels the operations and waits for host callbacks to finish. A timeout leaves the last reading
+answers after that deadline. A queued request can start while a caller still needs it. Quiesce
+and shutdown cancel queued and active reads and wait for host callbacks before saving state.
+Registration or reconfiguration resumes polling. A timeout leaves the last reading
 and its original observation time in place. The Ledger shows its age beside the window.
 Refresh reports which reads failed and why (login, refused,
 asked to slow down, another status, the network, an unreadable answer, or out of time).
@@ -404,7 +405,9 @@ of the same account says it is absent. A Claude account's plan
 is read from its profile (the provider's own name for it, `plan_display_name`, else told from the
 profile's other fields), whether or not its usage read worked, when first seen, every hour, on
 Refresh and after its window started over. Only usage answers update the Codex plan and credits.
-The Ledger displays underscores in Codex plan names as spaces. State and plan history
+Only the Ledger and the band's account text and quota pane display underscores in Codex plan
+names as spaces. State, plan history and all JSON outputs, including the management and band
+snapshots, Usage, Forecast timelines and the schema 1 `/pool` document read by `quota-pool`,
 keep the 0.4.1 spelling with underscores so upgrading does not record a plan change. The last
 readings survive a restart in `state.json`, marked stale as they age.
 
@@ -476,9 +479,9 @@ confirmation must each supply a reset time. An agreeing count without one leaves
 decision pending or keeps an existing clear intact. Without early confirmation
 a qualifying fall settles after the five-minute wait, even between the default ten-minute
 polls. No extra poll is needed. If the drop itself is
-still fresh and quota remains before the scheduled reset, quota-pilot requests one clear
-on the account (`host.routing.reset_cooldown` with its auth index). When the same observation
-confirms a reset on duplicate sign-ins, only one host call is made. Missing or
+still fresh and quota remains before the scheduled reset, quota-pilot calls
+`host.routing.reset_cooldown` once for each credential whose reset is confirmed, using its
+own auth index. Duplicate sign-ins share the provider read. Missing or
 contradictory evidence, a credit change or elapsed time without a measured fall cannot trigger a clear.
 A clear that fails is the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
@@ -711,7 +714,8 @@ successful or rate-limited poll in the last two polling intervals. A reset that 
 a week in the pool shortens that wait to one minute. The pool requests this check at most
 once a minute across all callers. A `/pool` call does not restart idle polling. Concurrent callers
 wait for that read independently. A caller that times out sees `read_failure: "late"` for
-the unfinished read in its response. Another caller can still receive the new reading.
+every sign-in sharing the unfinished read in its response. Another caller can still receive
+the new reading.
 The provider-read budget does not bound the whole HTTP response. Then it reads
 the host's account list and `host.auth.models`, the model names the host's registry holds for every
 credential. The list leaves out a credential with no file that is not a runtime credential, such

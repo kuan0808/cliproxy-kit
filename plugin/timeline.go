@@ -194,7 +194,7 @@ func buildTimeline(now int64, asked string) timelineDoc {
 				}
 			}
 			if provider == name {
-				gone = append(gone, &timelineMember{id: id, plan: core.PlanLabel(provider, plan), removed: true, until: ls[len(ls)-1].T, kept: kept, lines: ls})
+				gone = append(gone, &timelineMember{id: id, plan: plan, removed: true, until: ls[len(ls)-1].T, kept: kept, lines: ls})
 				emails[id] = offProxyEmail(id)
 			}
 		}

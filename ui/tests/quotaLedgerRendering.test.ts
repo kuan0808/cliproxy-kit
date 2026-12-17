@@ -89,6 +89,7 @@ describe('QuotaLedger rendering', () => {
           credentials: [
             {
               id: 'codex-x',
+              plan: 'Edu_plus',
               absent: ['5h'],
               credits: { state: 'some', balance: 42.5, read_at: at, stale: true },
               windows: [
@@ -127,6 +128,8 @@ describe('QuotaLedger rendering', () => {
       },
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
+    expect(result.providers.codex.credentials[0].plan).toBe('Edu_plus');
+    expect(markup).toContain('>Edu plus</span>');
     expect(markup).toContain('Weekly </span>25%');
     expect(markup).toContain('30-day Astra </span>90%');
     expect(markup).toContain('title="Scope shared">Account · 7 days · Measured');

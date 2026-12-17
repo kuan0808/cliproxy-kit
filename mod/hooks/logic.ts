@@ -738,6 +738,8 @@ export function likelyAccount(snap: Snap | null, provider: string): { provider: 
 /** Who publishes each provider's models in the proxy's /v1/models list. Add a provider once its owner is seen there. */
 const MODEL_OWNER: Record<string, string> = { claude: 'anthropic', codex: 'openai' }
 
+export const planLabel = (provider: string, plan = '') => provider === 'codex' ? plan.replaceAll('_', ' ') : plan
+
 /** "Codex", "Claude". */
 export const providerTitle = (provider: string) => provider.charAt(0).toUpperCase() + provider.slice(1)
 

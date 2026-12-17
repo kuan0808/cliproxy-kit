@@ -21,6 +21,7 @@ import {
   otherAccounts,
   pickAlert,
   pooled,
+  planLabel,
   providerOfModel,
   providerTitle,
   restingNow,
@@ -191,11 +192,11 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     account = acct.cred.label
     // The plan only: a move is told once, by the row above the band. While the account rests, when
     // it is tried again.
-    note = restingNow(acct.cred, now) ? `resting, back in ${fmtDuration(Date.parse(acct.cred.rest!.until) - now)}` : acct.cred.plan ?? ''
+    note = restingNow(acct.cred, now) ? `resting, back in ${fmtDuration(Date.parse(acct.cred.rest!.until) - now)}` : planLabel(acct.provider, acct.cred.plan)
   } else if (likely) {
     // Before the proxy has seen this session: the account a new session gets.
     account = likely.cred.label
-    note = [likely.cred.plan, 'expected'].filter(Boolean).join(' · ')
+    note = [planLabel(likely.provider, likely.cred.plan), 'expected'].filter(Boolean).join(' · ')
   } else if (!sess.proxied) {
     account = 'claude.ai'
     note = 'direct login'

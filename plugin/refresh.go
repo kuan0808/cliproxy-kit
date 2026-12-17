@@ -46,6 +46,7 @@ func (p *quotaReads) start() {
 	defer p.mu.Unlock()
 	if p.ctx == nil || p.ctx.Err() != nil {
 		p.ctx, p.cancel = context.WithCancel(context.Background())
+		p.pool, p.pick = nil, nil
 	}
 }
 
@@ -144,11 +145,13 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 			}
 		default:
 			if r.usage {
-				outcomes = append(outcomes, pollOutcome{ID: r.id, Failure: "late", waitExpired: true})
+				outcomes = append(outcomes, pollOutcome{ID: r.id, Failure: "late", expiredScope: &r.login.scope})
 			}
 		}
 	}
-	clearCooldowns()
+	if p.ctx.Err() == nil {
+		clearCooldowns()
+	}
 	return true, outcomes, started
 }
 
@@ -161,7 +164,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 	}()
 	now := time.Now()
 	infos, ok := readInventory()
-	if !ok || ctx.Err() != nil {
+	if !ok || ctx.Err() != nil || p.ctx.Err() != nil {
 		return false, nil
 	}
 	if len(infos) == 0 {
@@ -198,7 +201,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		usage, plan := p.due(id, key, now, fresh, asked)
 		expired := !batchInfo.until.IsZero() && !time.Now().Before(batchInfo.until)
 		p.mu.Unlock()
-		if expired || ctx.Err() != nil {
+		if expired || ctx.Err() != nil || p.ctx.Err() != nil {
 			return false, nil
 		}
 		if known && !usage && !plan {
@@ -212,7 +215,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if ctx.Err() != nil || !batchInfo.until.IsZero() && !time.Now().Before(batchInfo.until) {
+	if ctx.Err() != nil || p.ctx.Err() != nil || !batchInfo.until.IsZero() && !time.Now().Before(batchInfo.until) {
 		return false, nil
 	}
 	for id := range p.current {

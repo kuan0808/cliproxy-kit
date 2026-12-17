@@ -153,6 +153,21 @@ func poolDoc(t *testing.T, body []byte) core.Pool {
 	return doc
 }
 
+func TestPoolSchemaOneKeepsCodexPlanSpelling(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = h.files[1:]
+		h.usage["codex-x.json"] = func() (int, string) {
+			return 200, `{"plan_type":"edu_plus","rate_limit":{"primary_window":{"used_percent":10,"limit_window_seconds":604800},"secondary_window":null}}`
+		}
+		acceptKey("synthetic")
+		status, body := poolGet(t, "synthetic", nil)
+		doc := poolDoc(t, body)
+		if status != 200 || len(doc.Accounts) != 1 || doc.Accounts[0].Plan == nil || *doc.Accounts[0].Plan != "Edu_plus" {
+			t.Fatalf("schema 1 plan: %d %s", status, body)
+		}
+	})
+}
+
 // The pool answers only a client key the proxy accepted in the last week, as the band does, and
 // then carries a Codex account's credits with their balance.
 func TestPoolNeedsAnAcceptedClientKey(t *testing.T) {

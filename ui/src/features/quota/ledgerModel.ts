@@ -223,7 +223,7 @@ export function buildLedger(
           order: cred.order > 0 ? cred.order : null,
           label: cred.label || maskEmail(cred.email),
           email: cred.email,
-          plan: cred.plan,
+          plan: provider === 'codex' ? cred.plan.replace(/_/g, ' ') : cred.plan,
           reason: cred.reason,
           sessions: cred.sessions,
           serving: cred.sessions > 0,

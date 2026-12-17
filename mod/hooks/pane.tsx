@@ -3,7 +3,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
-import { blockedOthers, countedIn, countedText, fmtDuration, kindLabel, missingText, restingNow, sevIn, untilIso, type Palette, type SessionAccount } from './logic'
+import { blockedOthers, countedIn, countedText, fmtDuration, kindLabel, missingText, planLabel, restingNow, sevIn, untilIso, type Palette, type SessionAccount } from './logic'
 import type { SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
@@ -71,7 +71,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
           {mine ? <Text color={P.accent}>this session</Text> : null}
         </Box>,
         <Text key={`s-${c.id}`} color={blocked || rest ? P.orange : P.dim} wrap="truncate-end">
-          {[c.plan, same ? `same account as ${same}` : '', blocked ? blockedOthers({ ...view, credentials: [c] }, '', now).replace(`${c.label} `, '') : rest, !blocked && !rest && c.sessions ? `${c.sessions} ${c.sessions === 1 ? 'session' : 'sessions'}` : ''].filter(Boolean).join(' · ') || ' '}
+          {[planLabel(provider, c.plan), same ? `same account as ${same}` : '', blocked ? blockedOthers({ ...view, credentials: [c] }, '', now).replace(`${c.label} `, '') : rest, !blocked && !rest && c.sessions ? `${c.sessions} ${c.sessions === 1 ? 'session' : 'sessions'}` : ''].filter(Boolean).join(' · ') || ' '}
         </Text>,
       )
       for (const kind of kinds) {

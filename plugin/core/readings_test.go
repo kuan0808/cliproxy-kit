@@ -328,7 +328,7 @@ func TestCodexForwardedFamiliesAreNotSharedQuota(t *testing.T) {
 	h.Set("X-Codex-Credits-Balance", "0")
 	s.Observe(Usage{AuthID: "a", Provider: "codex", ResponseHeader: h})
 	a := s.Build().Providers["codex"].Credentials[0]
-	if len(a.Windows) != 3 || a.Windows[1].Family != "astra" || a.Windows[2].Family != "sol" || a.Plan != "Edu plus" || len(a.Absent) > 0 ||
+	if len(a.Windows) != 3 || a.Windows[1].Family != "astra" || a.Windows[2].Family != "sol" || a.Plan != "Edu_plus" || len(a.Absent) > 0 ||
 		a.Credits.State != "some" || *a.Credits.Balance != 12.5 || !a.Credits.ReadAt.Equal(first) {
 		t.Fatalf("forwarded fields %+v", a)
 	}
@@ -397,7 +397,7 @@ func TestCodexPlanIdentitySurvivesUpgrade(t *testing.T) {
 			t.Fatalf("unchanged %q generated a transition: %+v", tc.saved, log)
 		}
 		a := s.Build().Providers["codex"].Credentials[0]
-		if a.Plan != tc.label || len(a.Windows) != 1 || a.Windows[0].Confirming == nil || a.Windows[0].Remaining != 0 {
+		if a.Plan != tc.saved || len(a.Windows) != 1 || a.Windows[0].Confirming == nil || a.Windows[0].Remaining != 0 {
 			t.Fatalf("lost the high before the first poll: %+v", a)
 		}
 		poll(strings.ToLower(tc.label))
@@ -421,7 +421,7 @@ func TestAPlanCanShortenTheResetWithoutClearingCooldown(t *testing.T) {
 		t.Fatalf("plan change history: %+v", logs)
 	}
 	a := s.Build().Providers["codex"].Credentials[0]
-	if a.Plan != "Self serve business usage based" || len(a.Windows) != 1 || !a.Windows[0].ResetAt.Equal(c.t.Add(24*time.Hour)) || a.Windows[0].Remaining != .8 {
+	if a.Plan != "Self_serve_business_usage_based" || len(a.Windows) != 1 || !a.Windows[0].ResetAt.Equal(c.t.Add(24*time.Hour)) || a.Windows[0].Remaining != .8 {
 		t.Fatalf("shorter reset lost %+v", a)
 	}
 	c.add(10 * time.Minute)

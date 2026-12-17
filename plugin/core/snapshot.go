@@ -440,7 +440,7 @@ func (s *State) buildLocked() Snapshot {
 		pv := &ProviderView{Health: s.healthLocked(provider, "", now)}
 		for i, r := range ranked {
 			c := s.creds[r.ID]
-			v := &CredView{ID: c.ID, Index: c.Index, Label: masked[c.ID], Email: c.Email, Plan: PlanLabel(c.Provider, c.Plan), Order: i + 1,
+			v := &CredView{ID: c.ID, Index: c.Index, Label: masked[c.ID], Email: c.Email, Plan: c.Plan, Order: i + 1,
 				Tier: r.Tier, Reason: r.Reason, Sessions: sessionsPerCred[c.ID],
 				Unavailable: c.Disabled || r.Blocked, Disabled: c.Disabled, BackAt: r.BackAt, Rest: c.health.view(now),
 				ReadFailure: c.readFailure, ReadStatus: c.readStatus}

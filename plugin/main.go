@@ -128,7 +128,6 @@ func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_a
 	}
 	C.store_host_api(host)
 	hostClosed.Store(false)
-	quotaPolls.start()
 	plugin.abi_version = C.uint32_t(pluginabi.ABIVersion)
 	plugin.call = C.cliproxy_plugin_call_fn(C.cliproxyPluginCall)
 	plugin.free_buffer = C.cliproxy_plugin_free_fn(C.cliproxyPluginFree)
@@ -169,7 +168,6 @@ func cliproxyPluginFree(ptr unsafe.Pointer, _ C.size_t) {
 
 //export cliproxyPluginShutdown
 func cliproxyPluginShutdown() {
-	quotaPolls.stop()
 	stopLoops()
 	hostClosed.Store(true)
 }
@@ -827,10 +825,21 @@ func readDueForPool() map[string]bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, outcomes, _ := quotaPolls.poll(ctx, 2*time.Duration(state.Config().IdlePollMinutes)*time.Minute, false, &quotaPolls.pool)
-	late := map[string]bool{}
+	expired := map[pollScope]bool{}
 	for _, o := range outcomes {
-		if o.waitExpired {
-			late[o.ID] = true
+		if o.expiredScope != nil {
+			expired[*o.expiredScope] = true
+		}
+	}
+	if len(expired) == 0 {
+		return nil
+	}
+	quotaPolls.mu.Lock()
+	defer quotaPolls.mu.Unlock()
+	late := map[string]bool{}
+	for id, scope := range quotaPolls.current {
+		if expired[scope] {
+			late[id] = true
 		}
 	}
 	return late
@@ -909,6 +918,7 @@ func startLoops() {
 		return
 	}
 	loaded.Do(loadState)
+	quotaPolls.start()
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &loopSet{cancel: cancel}
 	l.done.Add(3)
@@ -922,10 +932,13 @@ func startLoops() {
 func stopLoops() {
 	lifeMu.Lock()
 	defer lifeMu.Unlock()
+	if loops != nil {
+		loops.cancel()
+	}
+	quotaPolls.stop()
 	if loops == nil {
 		return
 	}
-	loops.cancel()
 	loops.done.Wait()
 	loops = nil
 	saveState()
@@ -948,7 +961,7 @@ func pollLoop(ctx context.Context) {
 	for {
 		interval := time.Duration(state.Config().IdlePollMinutes) * time.Minute
 		if last.IsZero() || (!state.Idle() && time.Since(last) >= interval) {
-			if complete, _ := pollOnce(ctx, minRepoll, false); complete {
+			if complete, _ := pollOnce(ctx, minRepoll, false); complete && ctx.Err() == nil {
 				last = time.Now()
 				readServed()
 			}
@@ -991,11 +1004,11 @@ func due(at, now time.Time, fresh time.Duration) bool {
 // status), "network", "unreadable" (an answer that was no usage reading), or "late" (not reached
 // before the deadline).
 type pollOutcome struct {
-	ID          string `json:"account"`
-	Label       string `json:"label,omitempty"`
-	Failure     string `json:"failure,omitempty"`
-	Status      int    `json:"status,omitempty"`
-	waitExpired bool   // caller deadline, distinct from the provider operation timeout
+	ID           string `json:"account"`
+	Label        string `json:"label,omitempty"`
+	Failure      string `json:"failure,omitempty"`
+	Status       int    `json:"status,omitempty"`
+	expiredScope *pollScope
 }
 
 // refreshResponse flushes the readings from pollOnce before answering so the next report
@@ -1081,19 +1094,8 @@ func clearCooldowns() {
 		}
 	}
 	clears := state.TakeCooldownClearsExcept(pending)
-	seen := map[pollScope]bool{}
-	var unique []core.CredInfo
-	for _, c := range clears {
-		if scope, ok := quotaPolls.current[c.ID]; ok {
-			if seen[scope] {
-				continue
-			}
-			seen[scope] = true
-		}
-		unique = append(unique, c)
-	}
 	quotaPolls.mu.Unlock()
-	for _, c := range unique {
+	for _, c := range clears {
 		failed := "reset cooldown " + c.Index + ": "
 		_, err := callHost(pluginabi.MethodHostRoutingResetCooldown, pluginapi.HostRoutingResetCooldownRequest{AuthIndex: c.Index})
 		state.Note(core.LogEntry{Account: c.ID, Provider: c.Provider, Ev: core.EventCooldownClear, OK: err == nil})

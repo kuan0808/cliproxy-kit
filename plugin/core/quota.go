@@ -578,8 +578,7 @@ func ClaudePlan(body []byte) string {
 	return ""
 }
 
-// CodexPlan keeps the 0.4.1 spelling for state and log comparisons. Applying PlanLabel
-// before comparing plans would turn a display change into a quota reset on upgrade.
+// CodexPlan keeps the 0.4.1 spelling for state and log comparisons.
 func CodexPlan(body []byte) string {
 	var doc struct {
 		PlanType string `json:"plan_type"`
@@ -587,7 +586,7 @@ func CodexPlan(body []byte) string {
 	if json.Unmarshal(body, &doc) != nil {
 		return ""
 	}
-	if !planName.MatchString(PlanLabel("codex", doc.PlanType)) {
+	if !planName.MatchString(strings.ReplaceAll(doc.PlanType, "_", " ")) {
 		return ""
 	}
 	switch strings.ToLower(doc.PlanType) {
@@ -597,13 +596,6 @@ func CodexPlan(body []byte) string {
 		return "Pro 100"
 	}
 	return titleCase(strings.ToLower(doc.PlanType))
-}
-
-func PlanLabel(provider, plan string) string {
-	if provider == "codex" {
-		return strings.ReplaceAll(plan, "_", " ")
-	}
-	return plan
 }
 
 // Credits is what a Codex usage answer says of the account's credits: State is "unlimited",
