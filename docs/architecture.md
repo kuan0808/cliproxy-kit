@@ -345,9 +345,12 @@ only. It adds no runtime membership check or permission for a [new crossing](adr
 Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Codex's `x-codex-*`)
 and usage polls. The plugin polls enabled Claude and Codex accounts at startup and every
 `idle_poll_minutes`, using the host for provider requests. All callers share four workers.
-A usage request covers all windows returned for one account. Sign-ins to the same Claude seat
-in the same organization or the same Codex account share a read. Without those identifiers
-each sign-in gets its own read. A label never establishes a shared quota scope.
+A usage request covers all windows returned for one seat. Claude sign-ins share a read when
+both `account_uuid` and `organization_uuid` match. Codex sign-ins share a read when both the
+workspace `account_id` and the `chatgpt_user_id` claim under `https://api.openai.com/auth` in
+`id_token` match. If either identifier is missing, each sign-in uses its own token for a
+separate read. A label never establishes a shared quota scope. The report, `same_as` and
+pool counts still group Codex sign-ins by workspace.
 Polling pauses after 15 minutes without any request, because a plugin turned off in the config is
 never told, and resumes with the next one. Scheduled polls, picks and Refresh skip usage requests
 for a minute after a successful or rate-limited poll. The wait follows a verified quota scope
@@ -405,8 +408,9 @@ of the same account says it is absent. A Claude account's plan
 is read from its profile (the provider's own name for it, `plan_display_name`, else told from the
 profile's other fields), whether or not its usage read worked, when first seen, every hour, on
 Refresh and after its window started over. Only usage answers update the Codex plan and credits.
-Only the Ledger and the band's account text and quota pane display underscores in Codex plan
-names as spaces. State, plan history and all JSON outputs, including the management and band
+All UI text displays underscores in Codex plan names as spaces. This includes the Ledger,
+Usage scope tooltips, Forecast account lists and mixed-plan notices, and the band's account
+text and quota pane. State, plan history and all JSON outputs, including the management and band
 snapshots, Usage, Forecast timelines and the schema 1 `/pool` document read by `quota-pool`,
 keep the 0.4.1 spelling with underscores so upgrading does not record a plan change. The last
 readings survive a restart in `state.json`, marked stale as they age.

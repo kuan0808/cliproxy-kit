@@ -24,7 +24,14 @@ import { useQuotaPilotUsage, type QuotaPilotUsageResult } from '../hooks/useQuot
 import { buildLedger } from '../ledgerModel';
 import { USAGE_PERIODS, readQuotaUiState, writeQuotaUiState, type UsagePeriod } from '../uiState';
 import { ALL_SCOPE, lensCards, providerScope, usageQuery, type LensCard } from '../usageLens';
-import { failureText, isWindowRange, kindLabel, providerTitle, windowKey } from '../usageFormat';
+import {
+  failureText,
+  isWindowRange,
+  kindLabel,
+  planLabel,
+  providerTitle,
+  windowKey,
+} from '../usageFormat';
 import { UsageChart, UsageTokens } from './QuotaUsageSummary';
 import { UsageTable } from './QuotaUsageTable';
 import styles from './QuotaUsage.module.scss';
@@ -333,7 +340,9 @@ function ScopeChips({
               aria-pressed={scope === account.id}
               data-off={account.offProxy ? 'true' : undefined}
               title={
-                account.offProxy ? t('quota_usage.account_removed') : account.plan || undefined
+                account.offProxy
+                  ? t('quota_usage.account_removed')
+                  : planLabel(provider, account.plan) || undefined
               }
               onClick={() => onPick(account.id, account.provider)}
             >

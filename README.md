@@ -388,7 +388,8 @@ filter, the search and the window you look at, and it opens as you left it.
   reading came; the page remembers it. On Claude's card, switch between the shared week
   and individual model weeks, such as Fable's.
 - **Refresh:** checks enabled Claude and Codex accounts due for a quota read. People checking the
-  same quota share one provider request. Refresh waits up to 20 seconds for readings. A shorter
+  same quota share one provider request. Codex sign-ins share a read only when both the
+  workspace and user IDs match. Refresh waits up to 20 seconds for readings. A shorter
   wait by a pick or `quota-pool` cannot cancel that request. On timeout or failure, the Ledger
   shows the reason and how old the last reading is. After a successful or rate-limited usage
   request, the plugin waits one minute before checking the same quota again.

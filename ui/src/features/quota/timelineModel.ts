@@ -12,6 +12,7 @@ import type {
   QuotaPilotTimelinePace,
   QuotaPilotTimelineView,
 } from '@/types';
+import { planLabel } from './usageFormat';
 
 export const PACES: QuotaPilotPace[] = ['1h', '3h', '6h', '24h', '7d'];
 
@@ -274,8 +275,10 @@ export function marksAt(view: QuotaPilotTimelineView, stops: Stop[], index: numb
 }
 
 /** The plans of the accounts that count, when they are not all the same. */
-export function mixedPlans(view: QuotaPilotTimelineView): string[] {
-  const plans = new Set(view.accounts.filter((a) => a.counted && a.plan).map((a) => a.plan));
+export function mixedPlans(provider: string, view: QuotaPilotTimelineView): string[] {
+  const plans = new Set(
+    view.accounts.filter((a) => a.counted && a.plan).map((a) => planLabel(provider, a.plan))
+  );
   return plans.size > 1 ? [...plans].sort() : [];
 }
 

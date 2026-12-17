@@ -75,6 +75,7 @@ import {
   formatShare,
   kindLabel,
   modelOf,
+  planLabel,
   providerColour,
   providerTitle,
 } from '../usageFormat';
@@ -270,7 +271,7 @@ function ProviderForecast({
   const held = view.accounts.filter((a) => a.counted && !a.removed).length;
   const marks = marksIn(view, timeline.fromMs, now);
   const resets = marks.filter((m) => m.mark === 'reset').length;
-  const plans = mixedPlans(view);
+  const plans = mixedPlans(provider.provider, view);
   const needle = search.trim().toLowerCase();
   const matched = needle
     ? new Set(
@@ -412,7 +413,7 @@ function ProviderForecast({
               <li key={a.id}>
                 <span className={styles.accountName}>
                   {a.label}
-                  {a.plan && <small>{a.plan}</small>}
+                  {a.plan && <small>{planLabel(provider.provider, a.plan)}</small>}
                 </span>
                 <span className={styles.accountLeft} data-quiet={!a.counted || undefined}>
                   {a.counted

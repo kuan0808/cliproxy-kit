@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -123,6 +124,65 @@ func TestRefreshReadsOneSeatOnceAndClearsEachConfirmedCredential(t *testing.T) {
 	})
 }
 
+func codexLogin(index, workspace, user string) (json.RawMessage, error) {
+	auth := map[string]string{"chatgpt_account_id": workspace}
+	if user != "" {
+		auth["chatgpt_user_id"] = user
+	}
+	payload, _ := json.Marshal(map[string]any{"https://api.openai.com/auth": auth, "jti": index})
+	file, _ := json.Marshal(map[string]string{
+		"access_token": "made-up-" + index,
+		"account_id":   workspace,
+		"id_token":     "e30." + base64.RawURLEncoding.EncodeToString(payload) + ".test",
+	})
+	return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: file})
+}
+
+func TestRefreshKeepsCodexSeatsSeparate(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, tc := range []struct{ name, workspaceA, workspaceB, userA, userB string }{
+		{"two users in one workspace", "team", "team", "alice", "bob"},
+		{"one user in two workspaces", "team", "personal", "alice", "alice"},
+		{"missing user claims", "team", "team", "", ""},
+		{"missing workspace IDs", "", "", "alice", "alice"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withPoolHost(t, func(t *testing.T, h *poolHost) {
+				h.files = []pluginapi.HostAuthFileEntry{
+					{ID: "a", AuthIndex: "1", Provider: "codex"},
+					{ID: "b", AuthIndex: "2", Provider: "codex"},
+				}
+				h.usage["a"] = func() (int, string) {
+					return 200, `{"plan_type":"edu_plus","rate_limit":{"primary_window":{"used_percent":100,"limit_window_seconds":604800},"secondary_window":null}}`
+				}
+				h.usage["b"] = func() (int, string) {
+					return 200, `{"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":25,"limit_window_seconds":604800},"secondary_window":null}}`
+				}
+				callHost = func(method string, payload any) (json.RawMessage, error) {
+					if method == pluginabi.MethodHostAuthGet {
+						index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+						if index == "1" {
+							return codexLogin(index, tc.workspaceA, tc.userA)
+						}
+						return codexLogin(index, tc.workspaceB, tc.userB)
+					}
+					return h.call(method, payload)
+				}
+				reply := postRefresh(t)
+				if !reply.Complete || reply.Read != 2 || len(reply.Failed) != 0 || h.reads["a"] != 1 || h.reads["b"] != 1 {
+					t.Fatalf("expected one usage call per token, got %v, refresh %+v", h.reads, reply)
+				}
+				snap := state.Build()
+				a, b := credOf(t, snap, "a"), credOf(t, snap, "b")
+				if a.Plan != "Edu_plus" || len(a.Windows) != 1 || a.Windows[0].Remaining != 0 ||
+					b.Plan != "Plus" || len(b.Windows) != 1 || b.Windows[0].Remaining != .75 {
+					t.Fatalf("wrong seat readings: a=%+v b=%+v", a, b)
+				}
+			})
+		})
+	}
+}
+
 // One demand check per minute. Even callers of the same resource have
 // independent deadlines, and a local timeout never ages a reading forward.
 func TestPoolTimeoutLeavesTheReadingForTheNextCaller(t *testing.T) {
@@ -135,7 +195,7 @@ func TestPoolTimeoutLeavesTheReadingForTheNextCaller(t *testing.T) {
 		callHost = func(method string, payload any) (json.RawMessage, error) {
 			if method == pluginabi.MethodHostAuthGet {
 				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
-				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_id":"same"}`)})
+				return codexLogin(index, "same", "alice")
 			}
 			if method == pluginabi.MethodHostHTTPDo && time.Since(before) >= 26*time.Minute {
 				time.Sleep(12 * time.Second)

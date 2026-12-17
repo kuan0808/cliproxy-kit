@@ -426,8 +426,8 @@ describe('timeline chart model', () => {
   });
 
   test('a pool of different plans says so', () => {
-    expect(mixedPlans(week)).toEqual(['max', 'pro']);
-    expect(mixedPlans({ ...week, accounts: week.accounts.slice(1) })).toEqual([]);
+    expect(mixedPlans('claude', week)).toEqual(['max', 'pro']);
+    expect(mixedPlans('claude', { ...week, accounts: week.accounts.slice(1) })).toEqual([]);
   });
 
   test("the Ledger learns when each provider's weekly windows run out at the opening pace", () => {
@@ -786,6 +786,21 @@ describe('Forecast view', () => {
       state: { status: 'ready', timeline: quiet, failure: null, latest: quiet },
     });
     expect(markup).toMatch(/aria-valuetext="[^"]*· No account read; each from its last reading"/);
+  });
+
+  test('shows Codex plan labels in the notice and account list without changing the timeline', () => {
+    const accounts = week.accounts.map((a, i) => ({ ...a, plan: i ? 'Pro 200' : 'Edu_plus' }));
+    const codex = {
+      ...timeline,
+      providers: [{ provider: 'codex', views: [{ ...week, accounts }] }],
+    };
+    const markup = render({
+      details: ['codex'],
+      state: { status: 'ready', timeline: codex, failure: null, latest: codex },
+    });
+    expect(markup).toContain('These accounts are on different plans: Edu plus, Pro 200.');
+    expect(markup).toContain('<small>Edu plus</small>');
+    expect(accounts[0].plan).toBe('Edu_plus');
   });
 
   test('tells mixed plans; with Details on, resets in place, limit changes and each account', () => {

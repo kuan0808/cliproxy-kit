@@ -1210,12 +1210,29 @@ func usageEndpoint(provider string) string {
 // A provider usage reply covers every family of one account. Incomplete
 // identity evidence is local to this sign-in, even with a matching label.
 type pollScope struct {
-	provider, account, signIn string
+	provider, account, user, signIn string
 }
 
 type pollLogin struct {
 	scope   pollScope
 	headers map[string][]string
+}
+
+func codexUserID(idToken string) string {
+	parts := strings.Split(idToken, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	var claims struct {
+		Auth struct {
+			UserID string `json:"chatgpt_user_id"`
+		} `json:"https://api.openai.com/auth"`
+	}
+	if err != nil || json.Unmarshal(payload, &claims) != nil {
+		return ""
+	}
+	return strings.TrimSpace(claims.Auth.UserID)
 }
 
 func readPollLogin(info core.CredInfo) pollLogin {
@@ -1240,26 +1257,29 @@ func readPollLogin(info core.CredInfo) pollLogin {
 			}
 		}
 	}
-	account := accountOf(info.Provider, file)
 	token, _ := file["access_token"].(string)
 	if token == "" {
 		return pollLogin{}
 	}
 	headers := map[string][]string{"Authorization": {"Bearer " + token}}
+	scope := pollScope{provider: info.Provider, account: accountOf(info.Provider, file)}
 	if info.Provider == "codex" {
 		if accountID, ok := file["account_id"].(string); ok && accountID != "" {
 			headers["Chatgpt-Account-Id"] = []string{accountID}
+		}
+		idToken, _ := file["id_token"].(string)
+		scope.user = codexUserID(idToken)
+		if scope.account == "" || scope.user == "" {
+			scope.signIn = info.ID
 		}
 	} else {
 		headers["anthropic-beta"] = []string{"oauth-2025-04-20"}
 		headers["Content-Type"] = []string{"application/json"}
 		// The Claude Code version whose reading of these two endpoints the parsing follows.
 		headers["User-Agent"] = []string{"claude-cli/2.1.321 (external, cli)"}
-	}
-
-	scope := pollScope{provider: info.Provider, account: account}
-	if account == "" || info.Provider == "claude" && (strings.HasSuffix(account, "/") || strings.Count(account, "/") != 1) {
-		scope.signIn = info.ID
+		if strings.HasSuffix(scope.account, "/") || strings.Count(scope.account, "/") != 1 {
+			scope.signIn = info.ID
+		}
 	}
 	return pollLogin{scope, headers}
 }

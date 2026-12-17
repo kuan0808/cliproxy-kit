@@ -426,6 +426,23 @@ describe('usage view', () => {
     expect(big.projects[0].sessions[0].used).toBe(1.2);
   });
 
+  test('the Codex scope tooltip displays spaces without changing the report plan', () => {
+    const codex = report({
+      providers: [
+        {
+          provider: 'codex',
+          accounts: [account('x', 'x•••', { provider: 'codex', plan: 'Self_serve_business' })],
+        },
+      ],
+    });
+    const markup = render({
+      scope: 'x',
+      state: { status: 'ready', usage: codex, failure: null, latest: codex },
+    });
+    expect(markup).toContain('title="Self serve business"');
+    expect(codex.providers[0].accounts[0].plan).toBe('Self_serve_business');
+  });
+
   test('Codex is counted from the proxy, as Claude is', () => {
     const codex = report({
       mode: 'account',

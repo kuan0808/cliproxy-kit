@@ -129,6 +129,9 @@ export function modelName(id: string): string {
 export const providerTitle = (provider: string) =>
   provider.charAt(0).toUpperCase() + provider.slice(1);
 
+export const planLabel = (provider: string, plan: string) =>
+  provider === 'codex' ? plan.replace(/_/g, ' ') : plan;
+
 /** The model of a model's own week: `7d_fable` is "Fable", `7d_claude_haiku` "Claude Haiku". */
 export const modelOf = (kind: string) =>
   kind.replace(/^7d_/, '').split('_').map(providerTitle).join(' ');

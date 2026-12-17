@@ -13,6 +13,7 @@ import type {
   QuotaPilotWindow,
 } from '@/types';
 import { providerRank, type QuotaTabId } from './constants';
+import { planLabel } from './usageFormat';
 
 export const LEDGER_WEEKLY_KIND = '7d';
 
@@ -223,7 +224,7 @@ export function buildLedger(
           order: cred.order > 0 ? cred.order : null,
           label: cred.label || maskEmail(cred.email),
           email: cred.email,
-          plan: provider === 'codex' ? cred.plan.replace(/_/g, ' ') : cred.plan,
+          plan: planLabel(provider, cred.plan),
           reason: cred.reason,
           sessions: cred.sessions,
           serving: cred.sessions > 0,
