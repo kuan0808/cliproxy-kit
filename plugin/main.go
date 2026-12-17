@@ -849,8 +849,8 @@ func readDueForPool() map[string]bool {
 // under a second, and a request should not wait on a slow one.
 const pickReadWait = 2 * time.Second
 
-// readForPick reads, within pickReadWait, the accounts not read in the last minute, for a pick that
-// would otherwise choose blind (core.State.NeedsQuotaRead).
+// readForPick gives each blind pick its own wait. Only the pick that starts
+// the shared check logs it, even when other picks wait longer.
 func readForPick(in core.PickInput) {
 	ctx, cancel := context.WithTimeout(context.Background(), pickReadWait)
 	defer cancel()
@@ -1076,7 +1076,7 @@ func readInventory() (result []core.CredInfo, complete bool) {
 }
 
 // clearCooldowns makes the only change to proxy state, for resets approved by
-// core.State.TakeCooldownClears. The proxy cannot see a reset in place and would keep
+// core.State.TakeCooldownClearsExcept. The proxy cannot see a reset in place and would keep
 // refusing the account until the cooldown ended. A failed clear remains the plugin's
 // error until a clear of that account works.
 func clearCooldowns() {
@@ -1203,8 +1203,8 @@ func usageEndpoint(provider string) string {
 	return ""
 }
 
-// A provider usage reply covers every family of one account. Incomplete
-// identity evidence is local to this sign-in, even with a matching label.
+// pollScope identifies sign-ins that can share a usage request. Keep reads
+// separate when identity is incomplete. A Codex workspace can span several users.
 type pollScope struct {
 	provider, account, user, signIn string
 }

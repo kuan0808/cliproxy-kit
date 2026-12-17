@@ -387,8 +387,8 @@ filter, the search and the window you look at, and it opens as you left it.
   account full, resets in place, limit changes and the accounts' list, and fades the line where no
   reading came; the page remembers it. On Claude's card, switch between the shared week
   and individual model weeks, such as Fable's.
-- **Refresh:** checks enabled Claude and Codex accounts due for a quota read. People checking the
-  same quota share one provider request. Codex sign-ins share a read only when both the
+- **Refresh:** checks enabled Claude and Codex accounts due for a quota read. Concurrent checks
+  of the same quota share one usage request. Codex sign-ins share a read only when both the
   workspace and user IDs match. Refresh waits up to 20 seconds for readings. A shorter
   wait by a pick or `quota-pool` cannot cancel that request. Refresh reports timeouts and
   failures. The Ledger keeps the last valid reading and shows its age. If a usage request
@@ -730,9 +730,10 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   no key gives the same access to anyone who can reach it once it has served a request
   without a key in the last week. After keys are turned on, it keeps doing so until its
   first request with a key. Through
-  [`quota-pool`](#for-agents), a key also reads how many models each account has registered, why an
-  account's last read failed, the providers of accounts quota-pilot does not read, and the
-  plugin's version, and can make quota-pilot read the accounts early, at most once a minute.
+  [`quota-pool`](#for-agents), a key also reads how many models each account has registered,
+  [read failures and timeouts](docs/architecture.md#the-pool), the providers of accounts
+  quota-pilot does not read, and the plugin's version. A key can trigger an early quota check
+  at most once a minute.
 - **Local.** State and usage files stay in `~/.cache/cliproxy-kit/` (mode 0600) of the proxy's user,
   client keys only as hashes. Besides the requests it routes, the plugin calls only the providers'
   own usage and profile endpoints, with the accounts' existing tokens, and DNS for device names.

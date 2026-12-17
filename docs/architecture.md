@@ -484,11 +484,12 @@ method cannot confirm a fall early or cancel a pending or confirmed clear. The h
 confirmation must each supply a reset time. An agreeing count without one leaves the
 decision pending or keeps an existing clear intact. Without early confirmation
 a qualifying fall settles after the five-minute wait, even between the default ten-minute
-polls. No extra poll is needed. If the drop itself is
+polls. No extra poll is needed. A clear waits for the shared read to finish, including any
+Claude profile check, because a change of plan invalidates the comparison. If the drop is
 still fresh and quota remains before the scheduled reset, quota-pilot calls
 `host.routing.reset_cooldown` once for each credential whose reset is confirmed, using its
-own auth index. Missing or
-contradictory evidence, a credit change or elapsed time without a measured fall cannot trigger a clear.
+own auth index. Missing or contradictory evidence, a credit change or elapsed time without
+a measured fall cannot trigger a clear.
 A clear that fails is the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
 the refusals set ends then, or holds for another window that has not reset. Why quota-pilot makes
@@ -722,10 +723,12 @@ Each call first allows 10 seconds to poll [eligible accounts](#reading-quota) wi
 successful or rate-limited poll in the last two polling intervals. A reset that has passed on
 a week in the pool shortens that wait to one minute. The pool requests this check at most
 once a minute across all callers. A `/pool` call does not restart idle polling. Concurrent callers
-wait for that read independently. A caller that times out sees `read_failure: "late"` for
-every sign-in sharing the unfinished read in its response. Another caller can still receive
-the new reading.
-The provider-read budget does not bound the whole HTTP response. Then it reads
+wait for that read independently. If the wait ends before scheduling finishes, the pool uses
+the readings already on hand. If a scheduled usage read is still unfinished when the wait ends,
+the response shows `read_failure: "late"` for every sign-in sharing that read. Another caller
+can still receive the new reading.
+
+The ten-second limit applies only to the quota check. The plugin then reads
 the host's account list and `host.auth.models`, the model names the host's registry holds for every
 credential. The list leaves out a credential with no file that is not a runtime credential, such
 as an API key written in the proxy's config; the registry can still hold its models. An enabled
@@ -876,13 +879,18 @@ session's failed attempts, retries and moves in the range, each `{t, event, acco
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
 one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers
 `{read, failed: [{account, label, failure, status}], complete}`. `complete` means the plugin
-finished scheduling reads from the account list. It can be true even if every read timed out.
-A shared usage read contributes once to `read` on success or one entry to `failed` under the
-sign-in used for the request. Profile checks alone do not count. If a profile check is still
-running when the caller stops waiting, Refresh and `/pool` keep the completed usage result.
+finished scheduling reads from the account list. If the wait ends before then, Refresh returns
+`complete: false`, `read: 0` and an empty `failed` list. Once scheduling finishes, `complete`
+stays true even if every read times out.
 
-An unfinished usage read has `failure: "late"` in that caller's response. A caller that stops waiting
-for a read already in progress leaves the snapshot unchanged. If a worker picks up a queued
+A shared usage read contributes once to `read` on success or one entry to `failed` under the
+sign-in used for the request. Profile checks alone do not count. Refresh and `/pool` can wait
+for a Claude profile check until their own deadlines. If the check is still running then,
+each reports the completed usage result, including any provider error.
+
+Refresh reports `failure: "late"` for each scheduled usage read still pending at its deadline.
+A caller that stops waiting for an active read leaves the snapshot unchanged.
+If a worker picks up a queued
 usage read after all callers' deadlines have passed, it skips the provider request and records
 `read_failure: "late"` in the snapshot for each sign-in still in scope. A usage request that
 exceeds its own deadline records the same failure. Other failures are `login` (unreadable sign-in),
