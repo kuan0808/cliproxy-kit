@@ -127,6 +127,9 @@ func TestManagementModelSnapshotAndClientIsolation(t *testing.T) {
 			if status != 200 || json.Unmarshal(body, &snap) != nil || snap.Serving == nil || len(snap.Serving.Rows) != 1 || snap.Serving.Rows[0].Reference != want || snap.Serving.Health != "healthy" {
 				t.Fatalf("management: %d %s", status, body)
 			}
+			if snap.Policy == nil || snap.Policy.Mode != state.Build().Policy.Mode {
+				t.Fatalf("model snapshot lost management policy status: %+v", snap.Policy)
+			}
 		}
 		if status, _ := poolGet(t, "sk-made-up", q); status != 200 {
 			t.Fatalf("initial read: %d", status)

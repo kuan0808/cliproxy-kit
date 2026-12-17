@@ -33,7 +33,7 @@ type ServingRow struct {
 func (s *State) BuildForModel(provider, model string) Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	snap := s.buildLocked()
+	snap := s.managementSnapshotLocked()
 	v := s.servingLocked(provider, model, snap.GeneratedAt)
 	labels := s.labelsLocked()
 	if !Supported(provider) {

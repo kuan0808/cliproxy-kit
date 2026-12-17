@@ -363,6 +363,10 @@ func (s *State) labelsLocked() map[string]string {
 func (s *State) Build() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.managementSnapshotLocked()
+}
+
+func (s *State) managementSnapshotLocked() Snapshot {
 	snap := s.buildLocked()
 	status := s.cfg.Policy
 	snap.Policy = &status

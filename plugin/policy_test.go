@@ -72,7 +72,7 @@ func (p *panel) load(settings string, restart bool) gjson.Result {
 	p.call(method, map[string]any{"config_yaml": data}, &registered)
 	p.fields = registered.Metadata.ConfigFields
 	var resp pluginapi.ManagementResponse
-	p.call(pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Path: "/quota-pilot/snapshot", Method: "GET"}, &resp)
+	p.call(pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Path: "/v0/management/quota-pilot/snapshot", Method: "GET"}, &resp)
 	if resp.StatusCode != 200 {
 		p.t.Fatal(resp.StatusCode)
 	}
