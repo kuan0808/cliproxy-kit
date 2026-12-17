@@ -308,12 +308,25 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   font-size: 11.5px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+
+  &:has(.ageValue) {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.8em;
+    overflow: clip;
+  }
 }
 
-// Wrap after the stale label when the time fits on a line of its own.
 .ageValue {
-  display: inline-block;
-  max-width: 100%;
+  position: relative;
+
+  &::before {
+    content: '·';
+    position: absolute;
+    inset-inline-end: 100%;
+    width: 0.8em;
+    text-align: center;
+  }
 }
 
 .meterHead {

@@ -652,16 +652,20 @@ function StaleMark() {
 }
 
 function ReadingAge({ at, now, stale }: { at: number | null; now: number; stale: boolean }) {
-  const { t } = useTranslation();
-  const age = snapshotAgeParts(at, now);
-  if (!age) return null;
+  const { t, i18n } = useTranslation();
+  if (at === null) return null;
+  const age = snapshotAgeParts(at, now)!;
   const updated =
     age.unit === 'second'
       ? t('quota_ledger.updated_seconds', { seconds: age.value })
-      : t('quota_ledger.updated_minutes', { minutes: age.value });
+      : age.value < 60
+        ? t('quota_ledger.updated_minutes', { minutes: age.value })
+        : t('quota_ledger.updated_relative', {
+            when: formatRelativeInstant(at, now, i18n.resolvedLanguage),
+          });
   return (
     <span className={styles.age}>
-      {stale && `${t('quota_ledger.stale_status')} · `}
+      {stale && `${t('quota_ledger.stale_status')} `}
       {stale ? <span className={styles.ageValue}>{updated}</span> : updated}
     </span>
   );

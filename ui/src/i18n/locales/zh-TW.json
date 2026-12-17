@@ -58,6 +58,7 @@
     "kind_model": "每週 {{model}}",
     "updated_seconds": "{{seconds}} 秒前更新",
     "updated_minutes": "{{minutes}} 分鐘前更新",
+    "updated_relative": "{{when}}更新",
     "plugin_settings": "外掛設定",
     "last_error": "外掛最近錯誤：{{message}}",
     "last_error_at": "外掛最近錯誤：{{message}}（{{when}}）",

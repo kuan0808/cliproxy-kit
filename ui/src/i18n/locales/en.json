@@ -62,6 +62,7 @@
     "kind_model": "Weekly {{model}}",
     "updated_seconds": "Updated {{seconds}} s ago",
     "updated_minutes": "Updated {{minutes}} min ago",
+    "updated_relative": "Updated {{when}}",
     "plugin_settings": "Plugin settings",
     "last_error": "Last plugin error: {{message}}",
     "last_error_at": "Last plugin error: {{message}} ({{when}})",

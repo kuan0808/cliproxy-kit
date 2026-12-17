@@ -371,7 +371,8 @@ filter, the search and the window you look at, and it opens as you left it.
   beside a `~` while the Ledger checks a drop in usage. The countdown shows the longest
   the old figure can stay in force. An invalid or incomplete usage answer marks prior readings
   stale immediately. A network or HTTP error leaves them to age.
-  Codex credits appear beside the plan with their own update time. See
+  Codex credits appear beside the plan with their own update time. Both meters and credits
+  show whole hours after an hour and whole days after 24 hours. See
   [quota readings](docs/architecture.md#reading-quota) for missing limits and reset times.
 - **Usage:** cards for the 5-hour window, the week and Claude models' own weeks, added up as
   in the Ledger. Pick one to split it by project and session, over its current run or the last 7 or 30

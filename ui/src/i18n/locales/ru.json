@@ -70,6 +70,7 @@
     "kind_model": "Неделя {{model}}",
     "updated_seconds": "Обновлено {{seconds}} с назад",
     "updated_minutes": "Обновлено {{minutes}} мин назад",
+    "updated_relative": "Обновлено {{when}}",
     "plugin_settings": "Настройки плагина",
     "last_error": "Последняя ошибка плагина: {{message}}",
     "last_error_at": "Последняя ошибка плагина: {{message}} ({{when}})",

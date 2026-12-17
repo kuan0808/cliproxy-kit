@@ -404,7 +404,8 @@ The provider groups the accounts. A window's `coverage` is `measured`, `stale` o
 A missing window is unknown unless `absent` names it. Each Ledger meter shows the account or
 model family, duration, coverage and age. Hover over the scope label for its opaque identifier.
 The plugin checks freshness when it builds the snapshot, using the [pool's age limit](#the-pool).
-The Ledger updates elapsed times between snapshots. While a drop awaits confirmation,
+The Ledger updates window and credit ages between snapshots. It shows whole seconds, minutes,
+hours or days, switching units at 60 seconds, 60 minutes and 24 hours. While a drop awaits confirmation,
 `coverage` is `confirming` and `stale` still describes the figure in force. The Ledger keeps
 its age and stale marker alongside the countdown. Codex credits have a separate state,
 balance left when known, read time and freshness.

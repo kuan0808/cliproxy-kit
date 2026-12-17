@@ -85,17 +85,34 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('Credits · 42.5 left');
     expect(markup).not.toContain('0001');
     try {
-      for (const [locale, visible, spoken, age] of [
-        ['en', 'Stale', 'stale', 'Updated 3 min ago'],
-        ['ru', 'Устарело', 'устарело', 'Обновлено 3 мин назад'],
-        ['zh-CN', '数据过期', '数据过期', '3 分钟前更新'],
-        ['zh-TW', '資料過時', '資料過時', '3 分鐘前更新'],
+      for (const [locale, visible, spoken, age, hour, days] of [
+        ['en', 'Stale', 'stale', 'Updated 3 min ago', 'Updated 1 hour ago', 'Updated 3 days ago'],
+        [
+          'ru',
+          'Устарело',
+          'устарело',
+          'Обновлено 3 мин назад',
+          'Обновлено 1 час назад',
+          'Обновлено 3 дня назад',
+        ],
+        ['zh-CN', '数据过期', '数据过期', '3 分钟前更新', '1小时前更新', '3天前更新'],
+        ['zh-TW', '資料過時', '資料過時', '3 分鐘前更新', '1小時前更新', '3天前更新'],
       ]) {
         await i18n.changeLanguage(locale);
-        const card = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
+        const renderAt = (now: number) =>
+          render({ snapshot: { status: 'live', snapshot: result, failure: null }, now });
+        const card = renderAt(NOW_MS);
         expect(card).toContain(` · ${visible}</span>`);
-        expect(card).toContain(`${visible} · <span class="ageValue">${age}</span>`);
+        expect(card).toContain(`${visible} <span class="ageValue">${age}</span>`);
         expect(card).toContain(`<span class="srOnly"> ${spoken}</span>`);
+        for (const [elapsed, expected] of [
+          [3_600_000, hour],
+          [3 * 86_400_000, days],
+        ] as const) {
+          const later = renderAt(Date.parse(at) + elapsed);
+          const text = locale.startsWith('zh') ? later.replace(/ /g, '') : later;
+          expect(text.match(new RegExp(expected, 'g'))).toHaveLength(4);
+        }
       }
     } finally {
       await i18n.changeLanguage('en');
@@ -237,7 +254,7 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('First for new sessions');
     expect(markup).toContain('Weekly Fable');
     expect(markup).toContain('>Weekly Fable </span>0%<span aria-hidden="true">~</span>');
-    expect(markup).toContain('Stale · <span class="ageValue">Updated 240 min ago</span>');
+    expect(markup).toContain('Stale <span class="ageValue">Updated 4 hours ago</span>');
     expect(markup).toContain('>Weekly </span>100%<');
     expect(markup).toContain('weekly quota used up');
     expect(markup).toContain('When Claude is used up: gpt-6-sol (Codex)<');
@@ -415,6 +432,11 @@ describe('what the plugin is still confirming or could not read', () => {
     expect(markup).toContain('>Counted in 4 min<');
     expect(markup).toContain('Reported usage fell to 0%.');
     expect(markup).toContain('by the same method at least a minute after the drop');
+  });
+
+  test('a reading switches from hours to days at 24 hours', () => {
+    expect(weeklyWith({ observed_at: '2026-10-03T00:00:01Z' })).toContain('Updated 23 hours ago');
+    expect(weeklyWith({ observed_at: '2026-10-03T00:00:00Z' })).toContain('Updated 1 day ago');
   });
 
   test('a fresh week awaiting confirmation keeps its figure without a stale marker', () => {
