@@ -346,8 +346,8 @@ Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Cod
 and usage polls. The plugin polls enabled Claude and Codex accounts at startup and every
 `idle_poll_minutes`, using the host for provider requests. All callers share four workers.
 A usage request covers all windows returned for one seat. Sign-ins share a read when
-they have the same [serving account reference](#serving-accounts) and none has a
-[refused usage read](#management-routes-and-the-page). For Claude this requires
+they have the same [serving account reference](#serving-accounts) and none has an
+[unresolved refusal](#management-routes-and-the-page). For Claude this requires
 matching account and organization UUIDs. For Codex, both the workspace and user must match,
 and the token must name the same workspace as the sign-in. Without a verified seat,
 each sign-in uses its own token for a separate read. A label, `same_as` or a matching window
@@ -900,11 +900,14 @@ exceeds its own deadline records the same failure. Other failures are `login` (u
 `refused` (401 or 403), `limited` (429), `http` (any other non-200 status), `network` and
 `unreadable` (invalid usage response).
 
-The snapshot gives each account's last read failure (`read_failure`, `read_status`). A 401 or
-403 applies only to the sign-in that supplied the token. While any enabled sign-in on the
-seat has `refused` as its last result, each due sign-in uses its own token. Refresh counts
-those reads separately. Only that sign-in's own result can replace its refusal. After the
-last refusal clears and outstanding individual reads finish, the seat shares one read again.
+The snapshot and Ledger show the latest read failure (`read_failure`, `read_status`).
+The plugin remembers a usage 401 or 403 in memory for the sign-in that supplied the token.
+While any enabled sign-in on the seat has an unresolved refusal, each due sign-in uses its
+own token. Refresh counts those reads separately. A later failure, including a timeout or
+failed login lookup, changes the displayed reason but keeps the reads separate.
+Only a successful usage read with that sign-in's own token clears its refusal. Removing
+the sign-in or changing its account discards the mark. Sharing resumes once no enabled
+sign-in has an unresolved refusal and outstanding individual reads finish.
 Other provider failures appear on each sign-in still in scope. Provider failures leave the plugin's own error
 unchanged. The plugin records its last error and time (`last_error`, `last_error_at`)
 until the same operation succeeds again. This covers reading the host's account list or

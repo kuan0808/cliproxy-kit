@@ -28,13 +28,14 @@ type quotaReads struct {
 	workers              chan struct{}
 	active               map[pollScope]*quotaRead
 	current              map[string]pollScope
+	refused              map[string]pollScope
 	pool, pick           *pollBatch
 }
 
 func newQuotaReads() *quotaReads {
 	p := &quotaReads{
 		pollTurn: make(chan struct{}, 1), workers: make(chan struct{}, pollWorkers),
-		active: map[pollScope]*quotaRead{}, current: map[string]pollScope{},
+		active: map[pollScope]*quotaRead{}, current: map[string]pollScope{}, refused: map[string]pollScope{},
 		polledAt: map[pollScope]time.Time{}, planReadAt: map[pollScope]time.Time{},
 	}
 	p.start()
@@ -161,6 +162,26 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 	return true, outcomes, started
 }
 
+func (p *quotaReads) updateInventory(infos []core.CredInfo) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	state.UpdateInventory(infos)
+	listed := make(map[string]core.CredInfo, len(infos))
+	for _, info := range infos {
+		listed[info.ID] = info
+	}
+	for id, key := range p.current {
+		if info := listed[id]; info.Provider != key.provider || info.Disabled {
+			delete(p.current, id)
+		}
+	}
+	for id, key := range p.refused {
+		if listed[id].Provider != key.provider {
+			delete(p.refused, id)
+		}
+	}
+}
+
 func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bool, batchInfo *pollBatch) (bool, []*quotaRead) {
 	defer func() { <-p.pollTurn }()
 	defer func() {
@@ -179,13 +200,13 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		if p.emptiedSince.IsZero() {
 			p.emptiedSince = now
 		} else if now.Sub(p.emptiedSince) >= time.Minute {
-			state.UpdateInventory(nil)
+			p.updateInventory(nil)
 		}
 		return false, nil
 	}
 	p.emptiedSince = time.Time{}
 
-	state.UpdateInventory(infos)
+	p.updateInventory(infos)
 	// The scheduling turn serializes sign-in changes. Do not hold the
 	// worker lock across host callbacks.
 	type request struct {
@@ -231,20 +252,22 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 	if ctx.Err() != nil || p.ctx.Err() != nil || !batchInfo.until.IsZero() && !time.Now().Before(batchInfo.until) {
 		return false, nil
 	}
-	for id := range p.current {
-		if _, ok := held[id]; !ok {
-			delete(p.current, id)
-		}
-	}
 	for _, req := range requests {
 		id, login := req.info.ID, req.login
-		seat := state.SetLoginIdentity(req.info, login.account, login.user, login.valid)
+		seat, changed := state.SetLoginIdentity(req.info, login.account, login.user, login.valid)
 		if login.headers == nil {
 			delete(p.current, id)
 			state.NoteReadAt(id, "login", 0, now)
 			continue
 		}
 		key := pollScope{provider: req.info.Provider, seat: seat}
+		if previous, refused := p.refused[id]; refused {
+			if changed || seat != "" && previous.seat != "" && seat != previous.seat {
+				delete(p.refused, id)
+			} else if seat != "" {
+				p.refused[id] = key
+			}
+		}
 		if seat == "" {
 			key.signIn = id
 			key.account = login.account
@@ -252,13 +275,18 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		p.current[id] = key
 	}
 	separate := make(map[pollScope]bool)
+	for id, key := range p.refused {
+		if _, enabled := held[id]; enabled && key.seat != "" {
+			separate[key] = true
+		}
+	}
 	for id, key := range p.current {
 		if key.seat == "" {
 			continue
 		}
 		seat := key.shared()
 		key.signIn = id
-		if state.ReadRefused(id) || joining[key] != nil || p.active[key] != nil {
+		if joining[key] != nil || p.active[key] != nil {
 			separate[seat] = true
 		}
 	}
@@ -465,6 +493,16 @@ func (p *quotaReads) applyUsage(r *quotaRead, outcome *pollOutcome, body []byte,
 		}
 		if why == "" || why == "limited" {
 			recordPoll(p.polledAt, current, at)
+		}
+		if id == r.id {
+			switch why {
+			case "refused":
+				if _, refused := p.refused[id]; !refused {
+					p.refused[id] = current.shared()
+				}
+			case "":
+				delete(p.refused, id)
+			}
 		}
 		if why != "" || id == r.id {
 			state.NoteReadAt(id, why, outcome.Status, at)

@@ -325,7 +325,7 @@ func pick(raw []byte) (out []byte, err error) {
 	// so an account removed or disabled meanwhile ends the wait.
 	if state.NeedsAccountList(in) {
 		if infos, ok := readInventory(); ok && len(infos) > 0 {
-			state.UpdateInventory(infos)
+			quotaPolls.updateInventory(infos)
 		}
 	}
 	// After a quiet spell every reading is stale: a pick that would choose blind reads them first.
@@ -530,7 +530,7 @@ func route(raw []byte) ([]byte, error) {
 			in.InventoryRead = "failed"
 			infos, ok := readInventory()
 			if ok && len(infos) > 0 {
-				state.UpdateInventory(infos)
+				quotaPolls.updateInventory(infos)
 				in.InventoryRead = "done"
 			}
 		} else if d.Refresh && in.QuotaRead == "" {
@@ -650,7 +650,7 @@ func intercept(raw []byte) ([]byte, error) {
 	}
 	if state.NeedsThreadAccountList(in) {
 		if infos, ok := readInventory(); ok {
-			state.UpdateInventory(infos)
+			quotaPolls.updateInventory(infos)
 		}
 	}
 	d := state.Intercept(in)
@@ -808,7 +808,7 @@ func poolResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 	in.TimedOut = readDueForPool()
 	in.List, in.ListRead = readInventory()
 	if in.ListRead && len(in.List) > 0 {
-		state.UpdateInventory(in.List)
+		quotaPolls.updateInventory(in.List)
 	}
 	in.Registry, in.RegistryRead = readRegistry()
 	state.UpdateRegistry(in.Registry)

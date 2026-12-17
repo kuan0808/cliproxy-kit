@@ -500,18 +500,18 @@ func (s *State) SetIdentity(authID, account string) {
 // SetLoginIdentity ties a host login answer to the inventory entry that requested it.
 // It returns the same seat reference used for serving, or "" when sign-ins
 // cannot safely share a quota read.
-func (s *State) SetLoginIdentity(info CredInfo, account, codexUser string, valid bool) string {
+func (s *State) SetLoginIdentity(info CredInfo, account, codexUser string, valid bool) (seat string, accountChanged bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current, ok := s.inventory[info.ID]
 	if !ok || current.Provider != info.Provider || current.Index != info.Index || current.Disabled {
-		return ""
+		return "", false
 	}
-	s.setIdentityLocked(info.ID, account, codexUser, valid)
-	return s.servingIDs[info.ID].reference
+	accountChanged = s.setIdentityLocked(info.ID, account, codexUser, valid)
+	return s.servingIDs[info.ID].reference, accountChanged
 }
 
-func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool) {
+func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool) bool {
 	delete(s.servingIDs, authID)
 	if c := s.creds[authID]; c != nil {
 		if canonical := canonicalIdentity(c.Provider, account); canonical != "" {
@@ -522,9 +522,11 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 		}
 	}
 	if authID == "" || account == "" {
-		return
+		return false
 	}
-	if previous := s.identities[authID].Account; previous != "" && previous != account {
+	previous := s.identities[authID].Account
+	changed := previous != "" && previous != account
+	if changed {
 		if c := s.creds[authID]; c != nil {
 			c.Windows = map[string]Window{}
 			c.Absent, c.coverage, c.tracks, c.resetInPlace = nil, nil, nil, nil
@@ -535,6 +537,7 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 	}
 	s.identities[authID] = Identity{Account: account, Seen: s.now()}
 	s.dirty = true
+	return changed
 }
 
 // Canonical maps each credential that logs in to the same provider account as another to the one
@@ -896,13 +899,6 @@ func (c *Cred) invalidateReadings(at time.Time) {
 		delete(c.tracks, kind)
 		c.resetInPlace = nil
 	}
-}
-
-func (s *State) ReadRefused(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	c := s.creds[id]
-	return c != nil && c.readFailure == "refused"
 }
 
 // NoteReadAt dates a failure to the request. A delayed response cannot

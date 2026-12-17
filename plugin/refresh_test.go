@@ -199,6 +199,137 @@ func TestRefreshSeparatesRefusedSeatUntilSignInRecovers(t *testing.T) {
 	}
 }
 
+func TestRefreshKeepsRefusedSeatSeparateAcrossFailures(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, failure := range []string{"network", "late", "queued", "http", "limited", "unreadable", "login"} {
+		t.Run(failure, func(t *testing.T) {
+			withPoolHost(t, func(t *testing.T, h *poolHost) {
+				h.files = []pluginapi.HostAuthFileEntry{
+					{ID: "a", AuthIndex: "1", Provider: "claude"},
+					{ID: "b", AuthIndex: "2", Provider: "claude"},
+					{ID: "c", AuthIndex: "3", Provider: "claude"},
+				}
+				h.usage["a"] = func() (int, string) { return 401, "" }
+				h.usage["b"] = usageOK("claude", "")
+				h.usage["c"] = usageOK("claude", "")
+				transient := false
+				callHost = func(method string, payload any) (json.RawMessage, error) {
+					switch method {
+					case pluginabi.MethodHostAuthGet:
+						index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+						if transient && index == "1" && failure == "login" {
+							return nil, errors.New("login unavailable")
+						}
+						return claudeSeatLogin(index)
+					case pluginabi.MethodHostHTTPDo:
+						req := payload.(map[string]any)
+						if strings.HasSuffix(req["url"].(string), "/profile") {
+							return json.Marshal(pluginapi.HTTPResponse{StatusCode: 200, Body: []byte(`{"organization":{"plan_display_name":"Pro"}}`)})
+						}
+						if transient && req["headers"].(map[string][]string)["Authorization"][0] == "Bearer made-up-1" {
+							switch failure {
+							case "network":
+								return nil, errors.New("connection lost")
+							case "late":
+								time.Sleep(21 * time.Second)
+							case "http":
+								return json.Marshal(pluginapi.HTTPResponse{StatusCode: 503})
+							case "limited":
+								return json.Marshal(pluginapi.HTTPResponse{StatusCode: 429})
+							case "unreadable":
+								return json.Marshal(pluginapi.HTTPResponse{StatusCode: 200, Body: []byte("{}")})
+							}
+						}
+					}
+					return h.call(method, payload)
+				}
+				if got := postRefresh(t); len(got.Failed) != 1 || got.Failed[0].Failure != "refused" || got.Failed[0].ID != "a" {
+					t.Fatalf("initial refusal: %+v", got)
+				}
+				transient = true
+				want := failure
+				if failure == "queued" {
+					want = "late"
+					for range pollWorkers {
+						quotaPolls.workers <- struct{}{}
+					}
+				}
+				got := postRefresh(t)
+				if failure == "queued" {
+					for range pollWorkers {
+						<-quotaPolls.workers
+					}
+				}
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+				if a := credOf(t, state.Build(), "a"); a.ReadFailure != want || len(got.Failed) == 0 || got.Failed[0].Failure != want {
+					t.Fatalf("latest failure: Refresh %+v, account %+v", got, a)
+				}
+				if failure != "queued" && (got.Read != 2 || h.reads["b"] != 1 || h.reads["c"] != 1) {
+					t.Fatalf("healthy sign-ins shared during %s: %+v, reads %v", failure, got, h.reads)
+				}
+				transient = false
+				time.Sleep(time.Minute)
+				got = postRefresh(t)
+				if !got.Complete || got.Read != 2 || len(got.Failed) != 1 || got.Failed[0].ID != "a" || got.Failed[0].Status != 401 {
+					t.Fatalf("premature sharing after %s: %+v, reads %v", failure, got, h.reads)
+				}
+				h.usage["a"] = usageOK("claude", "")
+				time.Sleep(time.Minute)
+				if got = postRefresh(t); got.Read != 3 || len(got.Failed) != 0 || credOf(t, state.Build(), "a").ReadFailure != "" {
+					t.Fatalf("own recovery: %+v, reads %v", got, h.reads)
+				}
+				time.Sleep(time.Minute)
+				if got = postRefresh(t); got.Read != 1 || len(got.Failed) != 0 {
+					t.Fatalf("sharing after recovery: %+v, reads %v", got, h.reads)
+				}
+			})
+		})
+	}
+}
+
+func TestRefreshForgetsRefusalOnRemovalOrAccountChange(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, change := range []string{"removed", "workspace", "user"} {
+		t.Run(change, func(t *testing.T) {
+			withPoolHost(t, func(t *testing.T, h *poolHost) {
+				h.files = []pluginapi.HostAuthFileEntry{
+					{ID: "a", AuthIndex: "1", Provider: "codex"},
+					{ID: "b", AuthIndex: "2", Provider: "codex"},
+				}
+				h.usage["a"] = func() (int, string) { return 403, "" }
+				h.usage["b"] = usageOK("codex", "")
+				workspace, user := "team", "alice"
+				callHost = func(method string, payload any) (json.RawMessage, error) {
+					if method == pluginabi.MethodHostAuthGet {
+						return codexLogin(payload.(pluginapi.HostAuthGetRequest).AuthIndex, workspace, user, workspace)
+					}
+					return h.call(method, payload)
+				}
+				if got := postRefresh(t); len(got.Failed) != 1 || got.Failed[0].Status != 403 {
+					t.Fatalf("initial refusal: %+v", got)
+				}
+				switch change {
+				case "removed":
+					files := h.files
+					h.files = files[1:]
+					postRefresh(t)
+					h.files = files
+				case "workspace":
+					workspace = "other"
+				case "user":
+					user = "bob"
+				}
+				time.Sleep(time.Minute)
+				h.usage["a"] = usageOK("codex", "")
+				if got := postRefresh(t); got.Read != 1 || len(got.Failed) != 0 {
+					t.Fatalf("retained refusal after %s: %+v, reads %v", change, got, h.reads)
+				}
+			})
+		})
+	}
+}
+
 func TestRefreshJoinsIndividualReadsDuringSeatRecovery(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
