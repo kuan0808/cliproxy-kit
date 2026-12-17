@@ -340,11 +340,11 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 <details>
 <summary>從原始碼建置這一版時，可選用新版設定檔</summary>
 
-**改用 v1 前，請先備份上面四個欄位。** 如果還需要替代模型規則、額度列依規則顯示的提示，或每 90 分鐘讀取一次額度，請保留舊格式。只升級外掛不會改變第一則訊息的處理方式。v1 生效後，若只有 session 標頭，第一則訊息就不能自動換成同供應商的模型，還需要 proxy 確認請求來自誰。這一版會暫停原有的自動替換，也不接受新的替代模型規則。額度列的手動切換選單和 `back` 仍可使用。
+**改用 v1 前，請先備份上面四個欄位。** 如果還需要替代模型規則、額度列依規則顯示的提示，或每 90 分鐘讀取一次額度，請保留舊格式。只升級外掛不會改變第一則訊息的處理方式。v1 生效後，若只有 session 標頭，第一則訊息就不能自動換成同供應商的模型，還需要 proxy 確認請求來自誰。啟用 v1 期間，外掛會擋下符合既有自動路由的請求。可在額度列按 `back` 移除該路由，手動切換選單仍可使用。這一版不接受新的替代模型規則。
 
 1. 在 `plugins.configs.quota-pilot` 底下加入 `policy: {version: 1}`，即可套用[預設值](plugin/policy/default.yaml)。在 `policy` 裡可設定 `idle_poll_minutes` 為 1 到 60 分鐘、`min_five_hour_left_percent` 為 0.01 到 99.99，最多兩位小數，也可設定 `context_lengths`。其他功能須保留預設值。[範例](plugin/policy/example.yaml) 包含尚未支援的選項，外掛會拒絕套用。
 2. 套用前，請只把這個外掛的設定放進 `snippet.yaml`，保留 `policy:` 這一層。在 `plugin/` 執行 `go run ./cmd/check-policy < snippet.yaml`，檢查 proxy 解析時可能漏掉的重複欄位。只要有 `policy`，外掛重新註冊後，面板就會隱藏這四個欄位。這時只能編輯檔案，先前開啟的表單無法覆寫新版設定。
-3. 重新載入後，在需要驗證身分的[快照](docs/architecture.md#policy-files) 比對 `policy.digest` 與檢查結果，並查看 `boot_id`、`policy.mode`、`policy.ignored_fields` 和 `policy.rejection`。若外掛拒絕套用，會沿用這次啟動後最後一次生效的設定。啟動時就出錯則採用基本預設值，停用自動替換。
+3. 重新載入後，在需要驗證身分的[快照](docs/architecture.md#policy-files) 比對 `policy.digest` 與檢查結果，並查看 `boot_id`、`policy.mode`、`policy.ignored_fields` 和 `policy.rejection`。若外掛拒絕套用，帳本會顯示原因，外掛會沿用這次啟動後最後一次生效的設定。若啟動時第一次載入就失敗，外掛會採用基本預設值，停用自動替換。已有自動路由的 session 仍會使用請求指定的模型。
 
 要恢復面板編輯或降回 0.4.1，請同時移除 `policy` 並還原原本的四個欄位。先確認模式和四個欄位都已恢復，再降版。若兩種格式並存，舊版外掛可能套用過時的設定。
 

@@ -411,7 +411,7 @@ func (s *State) buildLocked() Snapshot {
 		if v.AuthID != "" && now.Sub(sess.LastSeen) <= activeAfter {
 			sessionsPerCred[v.AuthID]++
 		}
-		if r := v.Route; r != nil && r.Auto && r.From != "" && now.Sub(sess.LastSeen) <= activeAfter {
+		if r := v.Route; r != nil && r.Auto && r.From != "" && s.routeActiveLocked(*r) && now.Sub(sess.LastSeen) <= activeAfter {
 			fallbacks[FallbackView{From: r.From, Model: r.Model}]++
 		}
 		s.fillImminentLocked(v, root, sess, now)
@@ -482,17 +482,10 @@ func (s *State) nextLocked(root string, sess *session) (provider, model string) 
 	if p := ProviderOfModel(sess.RequestedModel); p != "" {
 		provider, model = p, sess.RequestedModel
 	}
-	if r, ok := s.routeOfLocked(root, sess); ok {
+	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok && s.routeActiveLocked(r) {
 		provider, model = r.Provider, r.Model
 	}
 	return provider, model
-}
-
-// routeOfLocked is the route a session's next turn takes: none while it asks for another model than
-// the one its route stands in for.
-func (s *State) routeOfLocked(root string, sess *session) (Route, bool) {
-	r, ok := s.routes[root]
-	return r, ok && (r.From == "" || r.From == modelKey(sess.RequestedModel))
 }
 
 // sessionViewLocked says where a session's next turn goes.
@@ -501,15 +494,18 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 		RequestedModel: sess.RequestedModel, RouteNote: sess.RouteNote,
 		LastSwitch: sess.LastSwitch, Totals: sess.Totals, Last: sess.Last, LastSeen: sess.LastSeen}
 	v.Provider, v.Model = s.nextLocked(root, sess)
+	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok {
+		v.Route = &r
+		if r.Auto && s.cfg.Policy.Mode == "policy" {
+			v.RouteNote = suspendedFallback
+		}
+	}
 	now := s.now()
-	model := s.lookupModelLocked(sess, v.Model)
+	model := s.lookupModelLocked(sess, v.Route, v.Model)
 	if sw := sess.LastSwitch; sw != nil && sw.Kind != "" && sw.Kind != MoveUser && s.canTakeLocked(sw.From, model, now) {
 		v.SwitchBack = sw.From
 	}
 	v.Retry, v.RetryOutcome = s.retryViewLocked(v.Provider, root, model, now), sess.RetryOutcome
-	if r, ok := s.routeOfLocked(root, sess); ok {
-		v.Route = &r
-	}
 	if s.healthLocked(v.Provider, v.Model, now) == "exhausted" {
 		available := map[string]bool{}
 		for _, c := range s.creds {
@@ -538,8 +534,8 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 
 // lookupModelLocked is the model the proxy's picks name for a session's next turn: the one its last
 // turn was picked for (an alias as the client named it), else where its next turn goes.
-func (s *State) lookupModelLocked(sess *session, next string) string {
-	if sess.RoutedModel != "" {
+func (s *State) lookupModelLocked(sess *session, route *Route, next string) string {
+	if sess.RoutedModel != "" && (route == nil || s.routeActiveLocked(*route)) {
 		return sess.RoutedModel
 	}
 	return next
@@ -559,7 +555,7 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 		model = v.RequestedModel
 	}
 	r := s.classifyLocked(c, model, now)
-	hung := s.hung[episodeKey{v.Provider + "|" + root, modelKey(s.lookupModelLocked(sess, model))}]
+	hung := s.hung[episodeKey{v.Provider + "|" + root, modelKey(s.lookupModelLocked(sess, v.Route, model))}]
 	if r.Resting || hung {
 		// Its next turn goes to the account a failover would take now, when one is known to be
 		// offered: no warning without it.
@@ -703,7 +699,9 @@ func (s *State) contextsLocked() map[string]int {
 	}
 	var models []string
 	for _, r := range s.routes {
-		models = append(models, r.Model)
+		if s.routeActiveLocked(r) {
+			models = append(models, r.Model)
+		}
 	}
 	for _, target := range s.cfg.FallbackMap {
 		_, model := fallbackTarget(target)

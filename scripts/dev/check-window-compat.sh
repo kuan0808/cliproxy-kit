@@ -4,18 +4,17 @@ set -euo pipefail
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 scratch=$(mktemp -d)
 trap 'rm -r "$scratch"' EXIT
-export GOWORK=off
-git -C "$root" archive 22e6d95e7ef92c7ae66d83f565414e725a2dc830 plugin/core | tar -x -C "$scratch"
-mkdir "$scratch/current"
-cp "$root"/plugin/core/*.go "$scratch/current/"
+export GOWORK=off GOPROXY=off GOTOOLCHAIN=local
+mkdir "$scratch/old"
+git -C "$root" archive 22e6d95e7ef92c7ae66d83f565414e725a2dc830 plugin/core | tar -x -C "$scratch/old" --strip-components=2
+cp -R "$root/plugin/core" "$root/plugin/policy" "$scratch/"
 cp "$root/plugin/go.mod" "$root/plugin/go.sum" "$scratch/"
-( cd "$scratch" && go mod edit -module=check )
 cat > "$scratch/main.go" <<'GO'
 package main
 
 import (
-    "check/current"
-    old "check/plugin/core"
+    "github.com/kuan0808/cliproxy-kit/plugin/core"
+    old "github.com/kuan0808/cliproxy-kit/plugin/old"
     "encoding/json"
     "fmt"
     "time"

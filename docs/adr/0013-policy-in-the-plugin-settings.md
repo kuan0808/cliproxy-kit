@@ -4,11 +4,14 @@ status: accepted
 
 # One Quota Pilot policy, two editors
 
-Implementation pending. A separate page store could disagree with the proxy after a restart.
-The file and the planned Settings tab will edit one versioned policy in the proxy's Quota Pilot
-settings. One schema, set of defaults and server compiler will govern file reads, validation,
-preview and picks. Settings will link back to the panel for plugin management. Client settings
-stay local, with examples to copy.
+The plugin loads a versioned policy from its file settings and reports the active revision
+and any rejection in the management snapshot. The Settings tab, preview and guarded writes
+remain pending.
+
+A separate page store could disagree with the proxy after a restart. The planned Settings tab
+will edit the same policy and share the file loader's schema, defaults and compiler. Settings
+will link back to the panel for plugin management. Client settings stay local, with examples
+to copy.
 
 ## Which settings apply
 
@@ -20,6 +23,7 @@ stay local, with examples to copy.
   fields left or written by an old form as ignored. A null, invalid or unsupported policy must
   never activate them. Retain the last valid revision on a failed reload. On an invalid cold
   start, report the failure, use basic default account order and disable automatic replacement.
+  Ignore saved automatic routes and let those requests use the requested model.
 - Require explicit adoption, including by file. Preserve legacy values outside the new bounds
   until the user chooses valid replacements. Before conversion or first write, explain the change
   of editor, whether Settings can save, and how to restore the form. Compare the outcomes of both

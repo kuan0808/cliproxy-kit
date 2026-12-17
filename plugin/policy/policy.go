@@ -18,9 +18,6 @@ import (
 //go:embed schema.json
 var schema json.RawMessage
 
-// Schema returns a copy for management clients.
-func Schema() json.RawMessage { return append(json.RawMessage(nil), schema...) }
-
 type Status struct {
 	Rejection     *Problem `json:"rejection,omitempty"`
 	Present       bool     `json:"present"`

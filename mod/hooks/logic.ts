@@ -188,9 +188,14 @@ export function sessionAccount(snap: Snap | null, sessionId: string): SessionAcc
 
 const modelKey = (model: string) => model.split(/[[(]/, 1)[0]!.trim().toLowerCase()
 
-export function routeFor(session: SnapSession | undefined, asked: string): SnapSession['route'] {
+export function savedRouteFor(session: SnapSession | undefined, asked: string): SnapSession['route'] {
   const route = session?.route
   return route && (!route.from || modelKey(currentModel(modelKey(asked), route.from)) === modelKey(route.from)) ? route : undefined
+}
+
+export function routeFor(session: SnapSession | undefined, asked: string): SnapSession['route'] {
+  const route = savedRouteFor(session, asked)
+  return route?.auto && route.model !== session?.model ? undefined : route
 }
 
 export function windowOf(cred: SnapCred | undefined, kind: string): SnapWindow | undefined {

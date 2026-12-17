@@ -479,8 +479,9 @@ line left from before 0.3.0 is ignored.
 map, including the band's mapped alert, or values such as a 90-minute poll interval. An upgrade
 alone keeps the old first turn. Once v1 takes effect, a session header alone cannot authorize
 an automatic first-turn fallback within a provider. That needs verified caller scope.
-This build suspends existing automatic routes and supports no new replacement rules. The
-band's separate manual switch menu and Back remain available.
+While v1 is active, this build blocks requests matching a saved automatic route. Use Back
+in the band to remove that route. The manual switch menu remains available. This build
+accepts no new replacement rules.
 
 1. Under `plugins.configs.quota-pilot`, add `policy: {version: 1}` for the
    [shipped defaults](plugin/policy/default.yaml). You can set `idle_poll_minutes` from 1 to 60,
@@ -493,8 +494,10 @@ band's separate manual switch menu and Back remain available.
    Editing is file-only. A cached form cannot override the policy.
 3. After reload, compare the checker's digest with `policy.digest` in the authenticated
    [snapshot](docs/architecture.md#policy-files). Check `boot_id`, `policy.mode`,
-   `policy.ignored_fields` and `policy.rejection`. A rejection keeps the last good settings
-   on that boot. A rejected cold start uses basic defaults without automatic fallback.
+   `policy.ignored_fields` and `policy.rejection`. The Ledger shows the rejection and the plugin
+   keeps the last good settings on that boot. If the first load fails, the plugin uses basic
+   defaults and disables automatic fallback. Sessions with saved automatic routes continue
+   on the requested model.
 
 To restore panel editing or downgrade to 0.4.1, remove `policy` and restore the original fields
 together. Verify the mode and the four controls before downgrading. Leaving both formats in

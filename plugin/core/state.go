@@ -376,11 +376,14 @@ func New(bootID string, now func() time.Time) *State {
 	}
 }
 
+const settingsRejected = "settings rejected: "
+
 // SetConfig replaces the configuration.
 func (s *State) SetConfig(cfg Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cfg = cfg.Normalized()
+	s.clearErrorLocked(settingsRejected)
 	s.dirty = true
 }
 
@@ -399,6 +402,7 @@ func (s *State) RejectConfig(status policy.Status, problem *policy.Problem) {
 	}
 	status.Rejection = problem
 	s.cfg.Policy = status
+	s.noteErrorLocked(settingsRejected + problem.Error())
 }
 
 // Config returns the current configuration.
@@ -441,6 +445,10 @@ func (s *State) noteErrorLocked(msg string) {
 func (s *State) ClearError(prefix string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.clearErrorLocked(prefix)
+}
+
+func (s *State) clearErrorLocked(prefix string) {
 	if s.lastError != "" && strings.HasPrefix(s.lastError, prefix) {
 		s.lastError, s.lastErrorAt = "", time.Time{}
 		s.dirty = true

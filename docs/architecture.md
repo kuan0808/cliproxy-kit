@@ -752,10 +752,12 @@ the plugin. An open form can recreate ignored fields without changing the policy
 | `unconfigured` | Neither format. Use the shipped defaults and their digest. Write nothing. |
 | `legacy` | Only flat settings. Retain the four controls, existing decoder, fallback map and first-turn behavior, including values such as a 90-minute interval or 31.125% floor. No v1 digest. |
 | `policy` | Use the complete validated v1 revision alone, even alongside invalid legacy values. |
-| `safe` | No successful load on this boot. Use basic default account order without automatic replacement or an applied digest. |
+| `safe` | No successful load on this boot. Use basic default account order without an applied digest. Ignore saved automatic routes and make no new ones. Requests in those sessions proceed on the requested model. |
 
 A rejected load records `policy.rejection` with a code and a path containing only schema names
-and positions. The previous good mode, digest and settings survive a rejected reload together.
+and positions. The Ledger shows the same details in its last error until a valid load clears
+that error or another error replaces it. The previous good mode, digest and settings survive
+a rejected reload together.
 An invalid first adoption therefore leaves a running legacy resolver unchanged. No new flat value
 from that rejected edit takes effect. A valid reload clears the rejection. A host read error
 before delivery cannot appear here. Compare with the intended file again after a boot change.
@@ -778,9 +780,11 @@ Only the floor, polling interval and context overrides support nondefault values
 compiler rejects nondefault ordering, replacement, switching, recovery and transfer options.
 An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
 a header cannot prove caller scope. Existing automatic routes are suspended, including ones
-restored from disk. Interception blocks a suspended choice even if routing raced the reload.
-The band can still use Back and its manual switch menu. To restore the legacy resolver and
-panel controls, restore the backed-up fields and remove policy together, then verify the mode
+restored from disk. Only active v1 blocks requests matching a suspended route for lack of
+caller scope, even if routing raced the reload. In both `policy` and `safe`, the Ledger excludes
+inactive routes from fallback counts. The session retains `route` for Back, while `model` names
+the requested model. The band's manual switch menu remains available. To restore the legacy
+resolver and panel controls, restore the backed-up fields and remove policy together, then verify the mode
 and registration. Do this before downgrading. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md).
 
 ### Management routes and the page

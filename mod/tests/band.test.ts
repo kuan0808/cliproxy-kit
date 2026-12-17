@@ -1786,6 +1786,19 @@ describe('the live rows', () => {
       expect(facts.route).toBe('claude-opus-5-5')
       expect(facts.controls.unroute).toBeDefined()
     }
+    for (const route_note of [undefined, 'Automatic fallback is suspended.']) {
+      const i = {
+        ...input(route.from),
+        snap: { ...snap, sessions: { s1: { ...snap.sessions.s1!, model: route.from, route_note } } },
+      }
+      const facts = bandFacts(i, act)
+      expect(facts.route).toBe('')
+      expect(facts.model).toBe(route.from)
+      expect(facts.ctx?.window).toBe(700_000)
+      expect(facts.top?.title).toBe(route_note)
+      expect(facts.controls.unroute).toBeDefined()
+      expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('back to fable-5-2')
+    }
   })
 
   test('running: how long the retry has run', () => {

@@ -28,6 +28,7 @@ import {
   rewriteText,
   routeFor,
   sameModel,
+  savedRouteFor,
   sessionAccount,
   shortModel,
   switchTargets,
@@ -172,6 +173,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const { snap, bandError, now, sess, cache, ui, models, settings } = i
   const { acct, model, isCodex, cold, cost } = nextTurn(i)
   const route = routeFor(acct?.session, sess.model)
+  const saved = savedRouteFor(acct?.session, sess.model)
   const ctxWindow = route && snap?.context_lengths[route.model] ? snap.context_lengths[route.model]! : sess.contextWindow
   const ctx = sess.contextTokens != null && ctxWindow > 0
     ? { used: sess.contextTokens, window: ctxWindow, left: Math.max(0, 100 - (sess.contextTokens / ctxWindow) * 100) }
@@ -238,7 +240,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     : []
   // Commands reach the proxy as the snapshot does: not while it gives none.
   const canSend = !bandError
-  const canSwitch = Boolean(acct && canSend && (acct.view.credentials.length > 1 || switchProviders.length || route))
+  const canSwitch = Boolean(acct && canSend && (acct.view.credentials.length > 1 || switchProviders.length || saved))
 
   // A move ends what is cached: from the reader's size (confirmColdAbove; 0 any), the band says
   // what it costs first.
@@ -248,7 +250,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     else act.send(move)
   }
   // Back from a model's fallback goes to that model; from another provider, to the session's own.
-  const backName = route?.from ? shortModel(route.from) : providerTitle(original)
+  const backName = saved?.from ? shortModel(saved.from) : providerTitle(original)
   const unroute: Move = { action: 'unroute', fields: {}, text: W.backTo(backName) }
 
   const facts: Facts = {
@@ -267,7 +269,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     pool: all && poolView ? { ...all, caption: nextUp(poolView, poolCurrent, now, acct?.session) } : null,
     controls: {
       switch: canSwitch ? { key: 'switch', label: 'switch', run: () => act.ui({ confirm: ui.confirm === 'switch' ? '' : 'switch', switchStep: '' }) } : undefined,
-      unroute: route && canSend ? { key: 'unroute', label: 'back', run: () => pick(unroute) } : undefined,
+      unroute: saved && canSend ? { key: 'unroute', label: 'back', run: () => pick(unroute) } : undefined,
       quota: sess.proxied ? { key: 'quota', label: 'quota', run: act.quota } : { key: 'settings', label: 'settings', run: act.settings },
     },
     top: null,
@@ -304,16 +306,16 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   }
   if (ui.confirm === 'switch' && acct) {
     // Two steps: accounts of this provider and the providers to route to, then that provider's models.
-    const route = routeFor(acct.session, i.sess.model)
     if (ui.switchStep) {
       const provider = ui.switchStep
       return ask(W.modelMenu(providerTitle(provider)), '', [
-        ...latestModels(i.models, provider).map((m): Act => route?.model === m
+        ...latestModels(i.models, provider).map((m): Act => f.route === m
           ? { key: `model-${m}`, label: `${m} (now)`, name: true }
           : { key: `model-${m}`, label: m, name: true, main: true, run: () => menu.pick({ action: 'route', fields: { provider, model: m }, text: W.switchTo(m) }) }),
         { key: 'back', label: '‹ back', run: () => act.ui({ switchStep: '' }) },
       ])
     }
+    const route = savedRouteFor(acct.session, i.sess.model)
     const ready = new Set(switchTargets(acct.view, acct.session.auth_id, acct.session.blocked).map(x => x.id))
     return ask(W.switchMenu, '', [
       ...otherAccounts(acct.view, acct.session.auth_id).map((x): Act => ready.has(x.id)

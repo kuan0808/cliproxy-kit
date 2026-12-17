@@ -112,15 +112,22 @@ func TestPolicyRejection(t *testing.T) {
 	if bad.Get("policy.mode").Str != "safe" || bad.Get("policy.digest").Exists() || bad.Get("policy.rejection.path").Str != "policy" || bad.Get("config.idle_poll_minutes").Int() != 10 || len(p.fields) != 0 {
 		t.Fatal(bad)
 	}
+	if bad.Get("last_error").Str != "settings rejected: policy: expected_object" || !bad.Get("last_error_at").Exists() {
+		t.Fatal(bad)
+	}
 	good := p.load(mixed+"{version: 1, idle_poll_minutes: 22}", false)
 	for _, badPolicy := range []string{"null", "{}", "{version: 9}", "{version: 1, secret_name: secret_value}", "{version: 1, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}}", "{version: 1, idle_poll_minutes: 31, transfer: {mode: off}}"} {
 		hot := p.load(mixed+badPolicy, false)
 		if hot.Get("policy.mode").Str != "policy" || hot.Get("policy.digest").Str != good.Get("policy.digest").Str || hot.Get("config.idle_poll_minutes").Int() != 22 || !hot.Get("policy.rejection.code").Exists() || strings.Contains(hot.Raw, "secret") || len(p.fields) != 0 {
 			t.Fatal(hot)
 		}
+		if !strings.HasPrefix(hot.Get("last_error").Str, "settings rejected: ") {
+			t.Fatal(hot)
+		}
 	}
 	restored := p.load("policy: {version: 1}", false)
-	if restored.Get("policy.rejection").Exists() || restored.Get("config.idle_poll_minutes").Int() != 10 || restored.Get("policy.digest").Str == good.Get("policy.digest").Str {
+	if restored.Get("policy.rejection").Exists() || restored.Get("last_error").Exists() || restored.Get("last_error_at").Exists() ||
+		restored.Get("config.idle_poll_minutes").Int() != 10 || restored.Get("policy.digest").Str == good.Get("policy.digest").Str {
 		t.Fatal(restored)
 	}
 }
@@ -156,8 +163,25 @@ func TestPolicyFirstTurnAndRollback(t *testing.T) {
 		t.Fatal(rejected)
 	}
 	p.firstTurn("failed-adoption", true)
+	checkRoutes := func(model string, count int, suspended bool) {
+		t.Helper()
+		snap := state.Build()
+		fallbacks := snap.Providers["claude"].Fallbacks
+		if count == 0 && len(fallbacks) != 0 || count > 0 && (len(fallbacks) != 1 || fallbacks[0].Sessions != count) {
+			t.Fatalf("expected %d active fallbacks, got %+v", count, fallbacks)
+		}
+		for _, view := range []core.Snapshot{snap, state.BuildForBand("old", "claude-fable-5-2", "")} {
+			v := view.Sessions["old"]
+			if v == nil || v.Model != model || v.Route == nil || !v.Route.Auto || v.Route.Model != "claude-opus-5-5" ||
+				strings.Contains(v.RouteNote, "caller scope") != suspended {
+				t.Fatalf("expected next model %s, suspended %t, got %+v", model, suspended, v)
+			}
+		}
+	}
+	checkRoutes("claude-opus-5-5", 2, false)
 	const file = "policy: {version: 1}\n"
 	p.load(file+backup, false)
+	checkRoutes("claude-fable-5-2", 0, true)
 	p.firstTurn("new", false)
 	p.firstTurn("old", false)
 	for _, model := range []string{"claude-fable-5-2", "claude-opus-5-5"} {
@@ -172,13 +196,32 @@ func TestPolicyFirstTurnAndRollback(t *testing.T) {
 	}
 	p.load("policy: {version: 2}\n"+backup, false)
 	p.firstTurn("rejected-edit", false)
-	p.load("policy: null\n"+backup, true)
-	p.firstTurn("cold", false)
-	p.firstTurn("old", false)
+	checkRoutes("claude-fable-5-2", 0, true)
+	for _, invalid := range []string{"policy: null\n" + backup, "idle_poll_minutes: invalid\n" + backup} {
+		p.load(invalid, true)
+		p.firstTurn("cold", false)
+		p.firstTurn("old", false)
+		for _, body := range []string{`{}`, `{"thread":{"type":"continue"}}`} {
+			var response pluginapi.RequestInterceptResponse
+			p.call(pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{
+				Model: "claude-fable-5-2", RequestedModel: "claude-fable-5-2", SourceFormat: "claude",
+				Headers: http.Header{"X-Claude-Code-Session-Id": {"old"}}, Body: []byte(body),
+			}, &response)
+			if response.Terminate {
+				t.Fatalf("safe mode blocked the requested model: %s", response.ResponseBody)
+			}
+		}
+		if status := state.Build().Policy; status.Mode != "safe" || status.Rejection == nil {
+			t.Fatal(status)
+		}
+		checkRoutes("claude-fable-5-2", 0, false)
+	}
 	restored := p.load(backup, false)
 	if restored.Get("policy.mode").Str != "legacy" || restored.Get("policy.rejection").Exists() || !reflect.DeepEqual(original, p.fields) {
 		t.Fatal(restored)
 	}
+	checkRoutes("claude-opus-5-5", 2, false)
+	p.firstTurn("old", true)
 	p.firstTurn("rollback", true)
 }
 
@@ -262,8 +305,13 @@ func TestPolicyRemovedWithInvalidLegacyEdit(t *testing.T) {
 	active := p.load("policy: {version: 1, idle_poll_minutes: 12}", true)
 	bad := p.load("idle_poll_minutes: invalid", false)
 	if len(p.fields) != 4 || bad.Get("policy.present").Bool() || !bad.Get("policy.rejection").Exists() ||
+		bad.Get("last_error").Str != "settings rejected: settings: invalid_legacy" ||
 		bad.Get("policy.digest").Str != active.Get("policy.digest").Str || bad.Get("config.idle_poll_minutes").Int() != 12 {
 		t.Fatal(bad)
+	}
+	state.NoteError("auth list: host busy")
+	if good := p.load("idle_poll_minutes: 20", false); good.Get("policy.rejection").Exists() || good.Get("last_error").Str != "auth list: host busy" {
+		t.Fatal(good)
 	}
 }
 
