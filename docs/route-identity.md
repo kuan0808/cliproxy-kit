@@ -9,10 +9,42 @@ The tests add no resolver, storage, command or permission to 0.4.1.
 
 ## Reproduce the observations
 
-From `plugin/`, with Go dependencies cached, run
+Run this block from the repository root with Go and a C compiler. With `GOPROXY=off`, the
+Go module cache must already contain all five CLIProxyAPI versions and their dependencies,
+including those needed by `go mod tidy`. The block keeps the existing Go caches, uses
+temporary homes and changes only scratch copies of `go.mod` and `go.sum`.
+
+As in [CI](../.github/workflows/ci.yml), build the plugin once against the pinned v8.0.69.
+The identity tests compile against each SDK. Each continuation test host loads the same
+plugin through `QUOTA_PILOT_LIBRARY`.
 
 ```sh
-GOPROXY=off go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries' .
+(
+  set -eu
+  export GOPROXY=off GOWORK=off
+  export GOMODCACHE="$(go env GOMODCACHE)" GOCACHE="$(go env GOCACHE)"
+  scratch=$(mktemp -d "$PWD/.route-identity.XXXXXXXX")
+  trap 'rm -r "$scratch"' EXIT
+  export QUOTA_PILOT_LIBRARY="$scratch/quota-pilot.so"
+  sdk=github.com/router-for-me/CLIProxyAPI/v8
+  for version in v8.0.69 v8.0.66 v8.0.67 v8.0.68 v8.1.23; do
+    cp -R plugin "$scratch/$version"
+    export HOME="$scratch/home-$version"
+    mkdir "$HOME"
+    (
+      cd "$scratch/$version"
+      if [ "$version" = v8.0.69 ]; then
+        go build -buildmode=c-shared -o "$QUOTA_PILOT_LIBRARY" .
+      else
+        go mod edit -require="$sdk@$version"
+        go mod tidy
+      fi
+      test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries' .
+      go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
+    )
+  done
+)
 ```
 
 [The host tests](../plugin/route_identity_test.go) use the [in-process service](../plugin/contract_service_test.go)
@@ -46,8 +78,8 @@ points in memory.
 
 ### Qualification matrix
 
-All three SDK versions gave the following results. **Candidate** means the scripted HTTP main
-turn has enough identity evidence for a provisional local choice under the design. It grants
+The three SDK versions in the table above gave the following results. **Candidate** means
+the scripted HTTP main turn has enough identity evidence for a provisional local choice. It grants
 no private access. **Withhold** means the fixture permits no new route, inherited choice, owner
 or alias. These are test expectations for later work. The ordinary requests in the harness
 still reach the fake upstream so their resulting identities can be compared.
@@ -66,9 +98,9 @@ still reach the fake upstream so their resulting identities can be compared.
 
 ### Support floor control
 
-The [Claude continuation tests](../plugin/hostcontract/thread_test.go) separate default
-retry behavior from handling a turn that actually failed. From `plugin/`, run
-`GOPROXY=off go test -count=1 -v ./hostcontract`.
+The [Claude continuation tests](../plugin/hostcontract/thread_test.go) in the
+[version loop](#reproduce-the-observations) separate default retry behavior from handling
+a turn that actually failed. Versions 8.0.67 and 8.0.68 bracket the change in retry behavior.
 
 * With default retries, 8.0.66 and 8.0.67 tried a second account after a scripted 529.
   The second account answered with HTTP 200 and became the session binding. On 8.0.68,
