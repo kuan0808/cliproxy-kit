@@ -331,10 +331,7 @@ export function blockedOthers(view: SnapProvider, current: string, now: number):
 /** A model as the band names it: "opus-5-5" for "claude-opus-5-5". */
 export const shortModel = (model: string) => model.replace(/^claude-/, '')
 
-/**
- * In how many minutes a window's newer, lower reading counts at the latest, while it waits for a
- * second reading to confirm it (a reset in place, or a late reading); undefined when none waits.
- */
+/** Round up so a pending reading never shows zero minutes left. */
 export function countedIn(w: SnapWindow | undefined, now: number): number | undefined {
   const left = Date.parse(w?.confirming?.by ?? '') - now
   return left > 0 ? Math.ceil(left / 60_000) : undefined

@@ -859,8 +859,8 @@ func (s *State) Client(key string) (string, bool) {
 	return "", false
 }
 
-// MayName tells whether client may speak of a session (name it, be told of it): the key that
-// started it may, and anyone may of one the proxy has not seen, or one started with no key.
+// MayName permits reads and naming until Observe records an owner, then only for that
+// owner. An empty client ID can own a session too. Apply always requires ownership.
 func (s *State) MayName(session, client string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

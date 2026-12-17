@@ -21,10 +21,7 @@ export interface QuotaPilotWindow {
   resetAtMs: number | null;
   observedAtMs: number | null;
   stale: boolean;
-  /**
-   * A fall the plugin holds until a reading confirms it (a reset in place, or a late reading):
-   * what it reads, and when it is decided at the latest. `remaining` stays the figure in force.
-   */
+  /** Only the outer `remaining` counts toward Ledger totals while a drop is pending. */
   confirming: { remaining: number; byMs: number } | null;
 }
 

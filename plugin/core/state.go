@@ -1053,8 +1053,8 @@ func (s *State) Observe(u Usage) {
 	now := s.now()
 	s.lastActivity = now
 	provider := strings.ToLower(u.Provider)
-	// Headers describe the quota when the request was answered, not when its usage record
-	// arrives: a long stream reports late and must not overwrite a newer observation.
+	// Date headers by request start, as ReadUsage does for polls. A long stream can
+	// report late and must not overwrite a newer observation.
 	at := u.RequestedAt
 	if at.IsZero() || at.After(now) {
 		at = now
@@ -1716,9 +1716,8 @@ type Ranked struct {
 	spent bool
 }
 
-// rankLocked orders candidates for a model: by tier, an account that can serve before one that
-// cannot, the soonest reset among the ready. offered says the host offered them for this model, so
-// a cooldown it reports on some other model says nothing of them.
+// rankLocked orders candidates for one model. When the host offers an account for that
+// model, a cooldown reported on another model must not disqualify it.
 func (s *State) rankLocked(cands []Candidate, model string, now time.Time, offered bool) []Ranked {
 	out := make([]Ranked, 0, len(cands))
 	for _, cand := range cands {

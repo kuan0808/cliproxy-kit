@@ -81,10 +81,9 @@ func (s *State) routeActiveLocked(r Route) bool {
 
 const suspendedFallback = "Automatic fallback is suspended. The old route has no verified caller scope. Use back in the band or restore the previous settings."
 
-// Route decides whether a request runs another model than the one it asks for: a route the band
-// set first, then the fallback map, by itself, when the model asked for is used up on every
-// account. That needs fresh data showing every account of its provider unable to serve it, and a
-// request that fits the model it goes to.
+// Route checks saved routes before consulting the fallback map. A new automatic route
+// needs fresh evidence of exhaustion and a target that fits the request. Keep suspended
+// routes for Back. Intercept rechecks the policy because it can change after routing.
 func (s *State) Route(in RouteInput) RouteDecision {
 	s.mu.Lock()
 	defer s.mu.Unlock()
