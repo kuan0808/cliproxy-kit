@@ -62,7 +62,8 @@ source pins with each trace. The fixture never launches a client or proxy binary
    module and downloads disabled. These tests use the SDK handlers, an in-process manager,
    stub executors and an instrumented loopback transport. They cover streaming and non-streaming
    requests, 0, 1 and 3 retry rounds, compressed and plain duplicates, side traffic, blocked
-   dials and controlled deadlines. A green test means the checks worked.
+   dials and synthetic retry deadlines. The expiry test advances the account clock, runs the
+   idle cooldown check and observes Trial before a manual retry. It does not run a client timer.
 2. For one external client run set `QUOTA_PILOT_HARNESS` to a fresh private directory and
    `QUOTA_PILOT_HARNESS_CASE` to `stop-` plus one of `intercept`, `pick`, `503`, `keepalive`,
    `replay`, `event`, `disconnect`, `fallback`, `alone`, `all` or `ready`. Run

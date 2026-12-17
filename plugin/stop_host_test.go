@@ -24,13 +24,31 @@ func TestStopAtInterceptAndFirstPick(t *testing.T) {
 		for _, which := range []string{"intercept", "pick", "503"} {
 			t.Run(proto+"/"+which, func(t *testing.T) {
 				h := newStopHost(t, which, 3)
-				w := h.send(proto, false)
+				var w *httptest.ResponseRecorder
+				if proto == "messages" {
+					w = h.contractProxy.send(contractOtherModel)
+				} else {
+					w = h.send(proto, false)
+				}
 				want := http.StatusBadRequest
 				if which == "503" || which == "pick" && proxyVersion(t) < "v8.1" {
 					want = http.StatusServiceUnavailable
 				}
 				if w.Code != want || !strings.Contains(w.Body.String(), stopReason) || strings.Contains(w.Body.String(), "thread_unsupported_request") {
 					t.Fatalf("status %d, body %s", w.Code, w.Body)
+				}
+				if want == http.StatusBadRequest {
+					var body struct {
+						Type  string
+						Error struct{ Type, Code, Message string }
+					}
+					if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Error.Type != "invalid_request_error" || body.Error.Message != stopReason {
+						t.Fatalf("invalid stop error: %s", w.Body)
+					}
+					if proto == "messages" && (body.Type != "error" || body.Error.Code != "") ||
+						proto == "responses" && (body.Type != "" || body.Error.Code != "all_resting") {
+						t.Fatalf("wrong %s envelope: %s", proto, w.Body)
+					}
 				}
 				if len(h.hooks.requests()) != 1 || len(h.claude.attempts())+len(h.codex.attempts()) != 0 {
 					t.Fatal("expected one interception without dispatch")
@@ -58,8 +76,8 @@ type stopHost struct {
 	advance func(time.Duration)
 }
 
-func stopBody(messages bool) []byte {
-	if messages {
+func stopBody(format string) []byte {
+	if format == "claude" {
 		return []byte(fmt.Sprintf(`{"type":"error","error":{"type":"invalid_request_error","message":%q}}`, stopReason))
 	}
 	return []byte(fmt.Sprintf(`{"error":{"type":"invalid_request_error","code":"all_resting","message":%q}}`, stopReason))
@@ -88,7 +106,7 @@ func newStopHost(t *testing.T, which string, retry int) *stopHost {
 			if which == "replay" {
 				return pluginapi.RequestInterceptResponse{Terminate: true, StatusCode: 400, ResponseBody: []byte(`{"type":"error","error":{"type":"invalid_request_error","details":{"error_code":"thread_unsupported_request"},"message":"replay fixture"}}`)}
 			}
-			return pluginapi.RequestInterceptResponse{Terminate: true, StatusCode: 400, ResponseHeaders: http.Header{"Content-Type": {"application/json"}}, ResponseBody: stopBody(req.Model == contractModel)}
+			return pluginapi.RequestInterceptResponse{Terminate: true, StatusCode: 400, ResponseHeaders: http.Header{"Content-Type": {"application/json"}}, ResponseBody: stopBody(req.SourceFormat)}
 		}
 	}
 	p.scheduler.answer = func(req pluginapi.SchedulerPickRequest) pluginapi.SchedulerPickResponse {
@@ -104,7 +122,7 @@ func newStopHost(t *testing.T, which string, retry int) *stopHost {
 		}
 		// Submit exactly the same plugin JSON on hosts with and without RejectHTTPStatus.
 		var reply pluginapi.SchedulerPickResponse
-		raw := fmt.Sprintf(`{"Handled":true,"Reject":true,"RejectReason":%q,"RejectHTTPStatus":400,"RejectBody":%s}`, stopReason, stopBody(req.Model == contractModel))
+		raw := fmt.Sprintf(`{"Handled":true,"Reject":true,"RejectReason":%q,"RejectHTTPStatus":400,"RejectBody":%s}`, stopReason, stopBody(req.Providers[0]))
 		if err := json.Unmarshal([]byte(raw), &reply); err != nil {
 			panic(err)
 		}
@@ -338,104 +356,6 @@ func TestStopEligibilityIsNotInTheIntercept(t *testing.T) {
 	}
 }
 
-// Independent evidence required before interpreting even a perfect trace.
-// Use the exact model inventory supplied by the fixture, never guessed candidates.
-func TestStopInventoryControls(t *testing.T) {
-	now := time.Date(2026, 1, 1, 14, 17, 0, 0, time.UTC)
-	for _, which := range []string{"one", "many", "unknown", "empty", "stale", "partial", "other model", "ready", "cooldown", "used up", "bound retry", "already attempted", "unrelated", "blind", "unguarded", "unknown time"} {
-		t.Run(which, func(t *testing.T) {
-			early := now.Add(8 * time.Minute)
-			in := stopInventory{asOf: now, turn: "new", guarded: true, accounts: []stopAccount{{eligible: true, resting: true, until: now.Add(12 * time.Minute)}, {eligible: true, resting: true, until: early}}}
-			switch which {
-			case "one":
-				in.accounts = in.accounts[1:]
-			case "unknown":
-				in.asOf = time.Time{}
-			case "empty":
-				in.accounts = nil
-			case "stale":
-				in.asOf = now.Add(-time.Hour)
-			case "partial":
-				in.partial = true
-			case "other model":
-				in.accounts = []stopAccount{{resting: true}}
-			case "ready":
-				in.accounts[0] = stopAccount{eligible: true}
-			case "cooldown", "used up":
-				in.accounts = []stopAccount{{}}
-			case "bound retry":
-				in.bound = true
-			case "already attempted":
-				in.previous = 1
-			case "unrelated":
-				in.turn = "other"
-			case "blind":
-				in.blind = true
-			case "unguarded":
-				in.guarded = false
-			case "unknown time":
-				in.accounts[0].until = time.Time{}
-			}
-			at, possible := in.earliest("new", now)
-			switch which {
-			case "one", "many":
-				if !possible || !at.Equal(early) {
-					t.Errorf("retry %v %v", at, possible)
-				}
-			case "unknown time":
-				if !possible || !at.IsZero() {
-					t.Fatal("invented a clock")
-				}
-			default:
-				if possible {
-					t.Fatalf("%s looked all resting", which)
-				}
-			}
-		})
-	}
-}
-
-type stopAccount struct {
-	eligible, resting bool
-	until             time.Time
-}
-type stopInventory struct {
-	asOf                           time.Time
-	turn                           string
-	accounts                       []stopAccount
-	previous                       int
-	partial, blind, bound, guarded bool
-}
-
-// These controls have a frozen inventory. Any change between observation
-// and the decision invalidates it. No production freshness policy is inferred.
-func (in stopInventory) earliest(turn string, now time.Time) (time.Time, bool) {
-	if turn == "" || turn != in.turn || !in.guarded || in.partial || in.bound || in.previous != 0 || in.blind || in.asOf.IsZero() || !in.asOf.Equal(now) {
-		return time.Time{}, false
-	}
-	var earliest time.Time
-	var found, unknown bool
-	for _, a := range in.accounts {
-		if !a.eligible {
-			continue
-		}
-		if !a.resting || !a.until.IsZero() && !a.until.After(now) {
-			return time.Time{}, false
-		}
-		found = true
-		if a.until.IsZero() {
-			unknown = true
-		}
-		if earliest.IsZero() || a.until.Before(earliest) {
-			earliest = a.until
-		}
-	}
-	if unknown {
-		return time.Time{}, found
-	}
-	return earliest, found
-}
-
 // A synthetic twin presents identical registration and client claims but
 // drops the guard before the pick. A refusal on one cannot cover the other.
 func TestStopTwinAndGuardLoss(t *testing.T) {
@@ -510,14 +430,26 @@ func TestStopExpiryAndManualRecovery(t *testing.T) {
 	if w.Code != 400 || serving.Code != 200 || h.trace.counts()["call"] != 1 || blocked.trace.counts()["attempt"] != 0 {
 		t.Fatal("in-flight control changed")
 	}
-	h.advance(6 * time.Minute)
-	if blocked.trace.counts()["attempt"] != 0 || h.trace.counts()["call"] != 1 {
-		t.Fatal("expiry sent a request")
+	h.claude.transport = send
+	before := h.trace.counts()
+	stopped := blocked.trace.counts()
+	savedHost := callHost
+	defer func() { callHost = savedHost }()
+	callHost = func(method string, _ any) (json.RawMessage, error) {
+		t.Fatalf("unexpected host call at rest expiry: %s", method)
+		return nil, nil
 	}
-	for _, row := range state.Build().Providers["claude"].Credentials {
+	h.advance(6 * time.Minute)
+	clearCooldowns()
+	snap := state.Build()
+	for _, id := range []string{"A", "B", "C", "X", "Y"} {
+		row := credOf(t, snap, id)
 		if row.Rest == nil || !row.Rest.Trial {
-			t.Fatalf("rest did not expire: %v", row.Rest)
+			t.Fatalf("%s rest did not expire: %v", id, row.Rest)
 		}
+	}
+	if !reflect.DeepEqual(stopped, blocked.trace.counts()) || !reflect.DeepEqual(before, h.trace.counts()) {
+		t.Fatal("expiry sent a request")
 	}
 	h.trace = newStopTrace()
 	h.sink = newStopSink(t, h.trace)

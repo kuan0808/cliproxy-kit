@@ -32,11 +32,15 @@ host's and client's own retry budgets intact.
 
 ## What would qualify a stop
 
-Consider only a new, unbound main turn before any attempt. Fresh, complete local evidence must
-show that every otherwise viable account for the exact provider and model rests. A blind read
-rules out a stop. The running path must be distinguishable before any work from every untested
-or failing path, even one with the same ABI. A version claim or a passing test on a similar
-host cannot do this.
+Consider only a new, unbound main turn before any attempt or blind read. The guard and the
+inventory evidence must apply to that same turn. Require a fresh, complete local inventory
+that stays unchanged through the decision. At least one account must otherwise be viable for
+the exact provider and model, and every such account must still be resting. Use the earliest
+rest expiry only if every viable account has a reliable deadline. Otherwise explain how to
+retry without giving a time.
+
+The running path must be distinguishable before any work from every untested or failing path,
+even one with the same ABI. A version claim or a passing test on a similar host cannot do this.
 
 1. In isolation with external traffic denied, use synthetic sessions and loopback fakes. Trace
    intent, all ingress frames, attempted connections and writes at an independent fake-provider
