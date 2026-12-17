@@ -389,7 +389,6 @@ func TestNativeRouteIdentityOnLocalReplacement(t *testing.T) {
 				}
 			}
 			first, other, shared := turns[0], turns[1], turns[2]
-			checkIdentityControls(t, first, other, shared)
 			if first.route.scope == other.route.scope || first.route.scope != shared.route.scope || first.before.trace == shared.before.trace {
 				t.Fatal("wrong scope separation or reused HTTP trace")
 			}
@@ -424,64 +423,6 @@ func TestNativeRouteIdentityMissingScope(t *testing.T) {
 				hooks.routes[0].id != tc.session || hooks.routes[0].scope != "" || hooks.before[0].scope != "" ||
 				metadataText(picks[0].Options.Metadata, "caller_scope") != "" || hooks.routes[0].mainHTTP() {
 				t.Fatal("expected a native session without accepted scope or policy v1 eligibility")
-			}
-		})
-	}
-}
-
-// A worked ADR-0017 example, entirely test-side. No state is written. A nonempty
-// result represents the association a later implementation could commit. The
-// caller must present the same scope and root again for any personal action.
-type fixtureSession struct{ scope, format, root string }
-
-func (x identityTrace) association(start, current, matches int) fixtureSession {
-	if start != current || matches != 1 || !x.correlated() {
-		return fixtureSession{}
-	}
-	return fixtureSession{x.route.scope, x.route.format, x.route.id}
-}
-
-func checkIdentityControls(t *testing.T, first, other, shared identityTrace) {
-	t.Helper()
-	owner := first.association(1, 1, 1)
-	if owner.scope == "" || owner != shared.association(1, 1, 1) || owner == other.association(1, 1, 1) {
-		t.Fatal("shared key must name one principal, another key must not inherit it")
-	}
-	// Cancellation and timeout both discard the provisional entry.
-	for _, tc := range []struct {
-		name             string
-		current, matches int
-	}{
-		{"late generation", 2, 1}, {"collision", 1, 2}, {"cancelled or timed out", 1, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if first.association(1, tc.current, tc.matches) != (fixtureSession{}) {
-				t.Fatal("unexpected owner after invalidation")
-			}
-		})
-	}
-	for _, tc := range []struct {
-		name   string
-		change func(*identityTrace)
-	}{
-		{"before success", func(x *identityTrace) { x.usage = recordedUsage{} }},
-		{"replayed session", func(x *identityTrace) { x.usage.scope = other.usage.scope }},
-		{"uncorrelated success", func(x *identityTrace) { x.usage = shared.usage }},
-		{"missing scope", func(x *identityTrace) { x.route.scope = "" }},
-		{"intercept mismatch", func(x *identityTrace) { x.before.id = "other" }},
-		{"unsupported purpose", func(x *identityTrace) { x.before.tools = false }},
-		{"pick mismatch", func(x *identityTrace) { x.pickID = "other" }},
-		{"after mismatch", func(x *identityTrace) { x.after.scope = other.after.scope }},
-		{"wrong root", func(x *identityTrace) { x.usage.SessionID = "other" }},
-		{"failed target", func(x *identityTrace) { x.usage.Failed = true }},
-		{"unattributed", func(x *identityTrace) { x.usage.IsNativeKey = false }},
-		{"other model", func(x *identityTrace) { x.usage.Alias = "other" }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			x := first
-			tc.change(&x)
-			if x.association(1, 1, 1) != (fixtureSession{}) {
-				t.Fatal("unexpected owner or durable alias")
 			}
 		})
 	}

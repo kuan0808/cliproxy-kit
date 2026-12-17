@@ -9,8 +9,7 @@ The tests add no resolver, storage, command or permission to 0.4.1.
 
 ## Reproduce the observations
 
-From `plugin/`, in an isolated test environment with a temporary home, cached dependencies and
-only loopback networking allowed, run
+From `plugin/`, with Go dependencies cached, run
 
 ```sh
 GOPROXY=off go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries' .
@@ -68,8 +67,8 @@ still reach the fake upstream so their resulting identities can be compared.
 ### Support floor control
 
 The [Claude continuation tests](../plugin/hostcontract/thread_test.go) separate default
-retry behavior from handling a turn that actually failed. Run `go test -count=1 -v ./hostcontract`
-in the same isolated environment.
+retry behavior from handling a turn that actually failed. From `plugin/`, run
+`GOPROXY=off go test -count=1 -v ./hostcontract`.
 
 * With default retries, 8.0.66 and 8.0.67 tried a second account after a scripted 529.
   The second account answered with HTTP 200 and became the session binding. On 8.0.68,
@@ -97,11 +96,11 @@ match is needed for a local first turn. It still requires verified main purpose,
 source exhaustion, usable distinct target quota, context fit and compatible protocol. Withhold
 on uncertainty and explain why. Ordinary dispatch must not bypass a suspended choice.
 
-Only a unique, correlated main success in the current generation can establish a binding,
-durable alias or session owner for new controls. Recheck the owner at dispatch. The fixture
-also tests missing, failed, late, ambiguous, mismatched and unrelated completions. Cancellation
-and timeout are represented by a discarded provisional entry. No new personal view, action,
-offer or reminder follows from any of those cases. Existing pool access keeps its own checks.
+The fixture observes caller scopes and successful usage. It does not test policy v1 ownership
+or invalidation. ADR-0017 requires a unique, correlated main success in the current generation
+before establishing a binding, durable alias or session owner for new controls. Discard provisional
+choices on failure, mismatch, cancellation, timeout or a stale generation. Recheck the owner
+at dispatch. Existing pool access keeps its own checks.
 
 ## Compatibility boundary
 
