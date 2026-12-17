@@ -49,7 +49,7 @@ even one with the same ABI. A version claim or a passing test on a similar host 
 2. For one resting account and for several, require one initial inference submission, zero
    automatic resends and zero related provider attempts or writes from before warm-up through
    observed termination and past every retry deadline and rest expiry. Verify the reason in
-   the client's own output within two seconds of intent on an idle fixture. Include the
+   the client's own output before exit and within two seconds of intent on an idle fixture. Include the
    earliest reliable retry time and delay, or explain recovery when unknown.
    Expiry sends nothing. A fresh manual retry after recovery must serve once.
 3. Exercise each host, plugin and client combination independently with controlled time. Cover

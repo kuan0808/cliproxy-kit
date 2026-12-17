@@ -329,12 +329,13 @@ thread's account, Claude Code sends the turn again without that thread. See the
 | A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
 | A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account, and the session moves at once | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
 | A retry that fails too | The session moves to another account, which keeps it; after a retry that got no answer, with your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
-| An account keeps failing | It rests: new sessions get it only when nothing else can, and its sessions move at their next turn if another account can serve | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
+| An account keeps failing | It rests. Its sessions move on their next turn if the proxy offers a non-resting account that can serve the model. | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
 
 > [!NOTE]
-> **If all accounts rest, a new session can still get a resting account.** Quota Pilot keeps
-> the original order on every [client path checked](docs/stop-proof.md). A rest alone does
-> not mean quota is used up.
+> **If all accounts rest, a new session can still get a resting account.** On every client
+> path, Quota Pilot ranks resting accounts behind any non-resting account that can serve
+> the model. A rest alone does not mean quota is used up.
+> See the [client checks](docs/stop-proof.md).
 >
 > Never retried: a failure with a status, a sign-in, quota, model or request failure, an account at
 > rest, and Codex sessions. A failure with no status that ends within a second, as when this
@@ -642,7 +643,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | The band says `got no answer · moves to k••• on the next turn` | The retry after a hang got no answer; your next message goes to k•••. Nothing to do. |
 | A request hangs for minutes | Through a proxy Claude Code has no first-byte limit, only its request timeout, `API_TIMEOUT_MS` (600 s by default). A shorter one ends a hang sooner, but also cuts off a slow first reply to a large cold prompt. Esc and send again moves the session. |
 | After a lost connection Claude Code shows `API error · Retrying` with `503 auth_unavailable: quota-pilot: …`, not one long request | CLIProxyAPI 8.0.49 to 8.0.65 end a request quota-pilot keeps for a retry, so every retry is one of Claude Code's own: update CLIProxyAPI to 8.0.66 or newer. With `request-retry: 0` the proxy runs no retry round at all. |
-| The Account card says `resting, back in 4m` | That account kept failing and rests: the session moves at its next turn to an account that can serve, and the rest ends at the time shown, or at its first success. Nothing to do. |
+| The Account card says `resting, back in 4m` | No action needed. The rest ends at the time shown or on the first success, whichever comes first. See [when the session moves](#when-an-account-fails). |
 | A move offers `switch back` | The account the session left can take it again. `switch back` returns, asking first while the cache is warm; quota-pilot never moves a session back on its own, as the new account's cache is the warm one. |
 | `quota-pool` says `POOL_NOT_SUPPORTED` | The proxy has no pool to read: update quota-pilot to 0.2.1 or newer from the Plugin Store and check it is on. A proxy that serves no plugin resources, or another service at that address, answers the same. |
 | `quota-pool` says `KEY_NOT_ACCEPTED` | The proxy has not served a request with that key in the last week: send one prompt with it, or use another of its client keys. |

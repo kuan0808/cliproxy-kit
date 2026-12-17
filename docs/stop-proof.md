@@ -1,13 +1,11 @@
 # When every account rests
 
-**No client path qualifies for a stop.** Quota Pilot 0.4.1 keeps the original account order.
-A new session can still get a resting account. A safe existing binding can stay on its resting
-account when no other account can serve. Requests already running continue. A rest alone
-does not mean the model's quota is used up.
+**No client path qualifies for a stop.** The [existing ranking](architecture.md#when-an-account-fails)
+still allows a resting account as a last resort on every path.
 
 ## What the clients did
 
-Local arm64 macOS fixtures, 2026-12-14. Each cell below is a separate run. The number counts
+Local arm64 macOS fixtures, 2026-12-14. Each numbered result is a separate run. The number counts
 inference submissions at ingress for one synthetic intent, including automatic resends.
 A visible reason means the exact unknown-time explanation appeared in the CLI output. Times
 run from launching the process to reading the line. A generic error fails that check.
@@ -20,7 +18,7 @@ run from launching the process to reading the line. A generic error fails that c
 | 8.1.23, schema 13 | 3, reason at 0.17 s | 1, generic | 1, reason at 0.20 s | 1, generic |
 | 8.1.24, schema 13 | Untested | Untested | Untested | Untested |
 
-These runs terminated at the pre-auth interceptor with a format-native 400. Default Codex
+The pre-auth interceptor returned a format-native 400 for each submission. Default Codex
 negotiated WebSocket. Both socket modes sent a prewarm and received `Bad Request` in place
 of the explanation. No candidate run reached the fixture executor's transport. The missing
 host sources and Claude Code 2.1.323 were unavailable offline. The [historical observations](architecture.md#upstream-behaviour-it-relies-on)
@@ -69,6 +67,8 @@ source pins with each trace. The fixture never launches a client or proxy binary
    `replay`, `event`, `disconnect`, `fallback`, `alone`, `all` or `ready`. Run
    `go test -count=1 -run '^TestARealClientAgainstTheHarness$' -timeout 16m .`.
    Start recording output before launching the client against the origin in `url`.
+   The `stop-*` cases use a separate listener and write `trace.json` only when signalled.
+   The shared proxy's `requests.jsonl` belongs to the older retry cases.
 3. Claude used `-p --bare --no-session-persistence --tools '' --model claude-opus-5-5`,
    a synthetic API key, `ANTHROPIC_BASE_URL` and nonessential traffic disabled.
    Codex used `exec --ephemeral --skip-git-repo-check --color never -m gpt-6.1-sol` with
@@ -76,18 +76,16 @@ source pins with each trace. The fixture never launches a client or proxy binary
    `supports_websockets` explicitly false or true. Analytics was disabled. The optional
    code-mode helper was absent. The SDK retry count was 3. Only `keepalive` forced pre-token
    heartbeats at one second.
-4. Record the first visible reason and terminal exit from the client separately. Observe from
-   before warm-up through exit and past every retry deadline and rest expiry. Allow at least
-   180 seconds for the historical Claude retry control. Create `stop` to write `trace.json`.
-   Join the client record and traffic trace by run directory and turn ID. Each event has a
+4. Record client launch, the first visible reason and terminal exit separately. The trace's
+   `intent` marks fixture setup before the listener starts. It cannot time the client's output.
+   Observe from before warm-up through exit and past every retry deadline and rest expiry.
+   Allow at least 180 seconds for the historical Claude retry control. Create `stop` in the run
+   directory after observation. The listener waits up to 15 minutes for that file. An unknown
+   deadline or an incomplete observation leaves the path unqualified.
+5. Join the client record and traffic trace by run directory and turn ID. Each event has a
    distinct ID. Dials link to attempts, writes to dials and received calls to attempts.
-
-For each client path, require one initial inference submission, zero automatic resends and
-zero related provider attempts or writes throughout that interval. Count blocked connections
-and unexplained traffic. On an idle fixture the client must display the correct reason within
-two seconds of the intent and before exit. Include the earliest reliable retry time and delay,
-or explain recovery if the time is unknown. A quiet trace cannot establish what the client
-displayed or whether it terminated. An unknown retry deadline leaves the path unqualified.
+   Apply [ADR-0014's five controls](adr/0014-picks-without-a-resting-last-resort.md#what-would-qualify-a-stop)
+   to each path. A quiet trace cannot establish what the client displayed or whether it terminated.
 
 The manual runs record headless output through process exit. Only the long Claude controls
 were explicitly held for at least 180 seconds. The fixtures cannot prove every client deadline,
@@ -96,8 +94,3 @@ outside the instrumented executor, or fail-closed behaviour across a real reload
 guard-loss control exposes fallthrough. The tests use a synthetic canonical session and
 source-linked plugin, without a deployed library or a trusted runtime fingerprint.
 No reported version or shared registration distinguishes an untested twin.
-
-The release maintainer must repeat [all five controls](adr/0014-picks-without-a-resting-last-resort.md)
-at every release candidate and after client, ABI, protocol or transport drift before enabling
-any path. Missing evidence keeps the original ranking. These results grant no permission to
-transfer a conversation between providers.

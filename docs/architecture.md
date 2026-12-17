@@ -33,9 +33,11 @@ account and the only producer of quota data; the band and the page only read it.
 
 ### Choosing an account
 
-Every pick that carries a session id (Claude Code's header, or the host's canonical id, as for
-Codex) is answered with a concrete account, so the native selector never moves a session; a pick
-without one is left to the native selector. A session's account is bound per conversation thread
+When the proxy offers candidates from supported providers and supplies a session id (Claude
+Code's header or the host's canonical id, as for Codex), quota-pilot chooses an account unless
+it [declines the pick for a retry on the bound account](#when-an-account-fails).
+A pick without a session id goes to the native selector.
+A session's account is bound per conversation thread
 and provider, and inherited by its subagents; a Codex request is a thread of its own, so a review
 Codex runs beside a session gets its own binding. A side request (a Claude request without tools or
 a thread, as a title or a summary) takes the session's account and never moves it. A new binding
@@ -163,12 +165,9 @@ the band warns and counts that turn as cold, toward the account a failover would
 best-ranked other account, not resting, not used up, that a pick has listed for the session's model
 since that account last failed (`switch_back`'s evidence); with none known, no warning.
 
-**When all accounts rest**, the original order still applies on every path. A new session
-can get a resting account, even the provider's only account. No path meets the
-[qualified stop requirements](adr/0014-picks-without-a-resting-last-resort.md).
-The [isolated client checks](stop-proof.md) record what the client submitted, what reached
-a fake provider and which errors the client actually displayed. These checks change no
-routing behaviour or host requirement.
+**When all accounts rest**, quota-pilot still [ranks the offered accounts](#choosing-an-account),
+even if the provider has only one. The [isolated client checks](stop-proof.md) found no path
+that meets the [stop requirements](adr/0014-picks-without-a-resting-last-resort.md#what-would-qualify-a-stop).
 
 From CLIProxyAPI 8.1 a pick carries the proxy's ids of its request, but quota-pilot reads none
 ([Upstream behaviour it relies on](#upstream-behaviour-it-relies-on)), so an episode belongs to the

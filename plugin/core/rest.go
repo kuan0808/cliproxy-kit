@@ -5,10 +5,8 @@ import (
 	"time"
 )
 
-// An account that keeps failing rests (docs/architecture.md, "When an account fails"): quota-pilot
-// ranks it after every account that can serve and is not resting, and moves the sessions bound to it
-// at their next turn. Only the failures the proxy holds no account back for count; it cools the
-// account itself after the others. A rest never changes the proxy's own state, and lives in memory.
+// Rest lives in memory and never changes the proxy's own state. Keep resting accounts
+// available to pickLocked as a last resort (docs/architecture.md, "When an account fails").
 const (
 	// momentWindow: failures that end this close to a moment's first failure are that moment, as
 	// requests that hung from different times and failed together, or several sessions at once.

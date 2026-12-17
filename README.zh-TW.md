@@ -260,10 +260,10 @@ Claude 的訊息執行緒也遵守同樣規則。續接請求無法安全留在�
 | 沒有回應 | 在同一個帳號上重試一次 | 等待期間顯示 `! no answer for 45s`，接著是 `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
 | 帶狀態碼的失敗（HTTP 529、503、速率限制） | proxy 讓那個帳號冷卻，session 立刻換帳號 | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
 | 重試也失敗 | session 換到另一個帳號，之後留在那裡；重試沒有回應時，在你的下一則訊息才換 | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`，等 proxy 再次提供 d••• 時附上 `switch back`；或先顯示 `! d••• got no answer · moves to k••• (3% used) on the next turn` |
-| 帳號一直失敗 | 它暫停使用：只有其他帳號都無法服務時，新 session 才會分到它；有其他帳號能服務時，原本的 session 才會在下一輪換走 | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`；Account 卡片顯示 `resting, back in 4m` |
+| 帳號一直失敗 | 帳號會暫停使用。若 proxy 提供另一個未暫停且能服務該模型的帳號，原本的 session 會在下一輪換過去。 | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`；Account 卡片顯示 `resting, back in 4m` |
 
 > [!NOTE]
-> **所有帳號都暫停時，新 session 仍可能選到暫停中的帳號。** 目前[測過的連線方式](docs/stop-proof.md)都沿用原本的帳號順序。帳號暫停不代表額度用完。
+> **所有帳號都暫停時，新 session 仍可能選到暫停中的帳號。** 無論用哪種方式連線，Quota Pilot 都會優先選擇未暫停且能服務該模型的帳號。帳號暫停不代表額度用完。詳見[各用戶端的測試結果](docs/stop-proof.md)。
 >
 > 不會重試的情況：帶狀態碼的失敗，登入、額度、模型或請求本身的錯誤，暫停中的帳號，以及 Codex 的 session。沒有狀態碼、而且一秒內就結束的失敗（例如這台機器斷網）不算進暫停的次數。重試由 proxy 或 Claude Code 接手，取決於失敗的種類與 proxy 的設定，詳見 [重試依賴的行為](docs/architecture.md#upstream-behaviour-it-relies-on)。
 
@@ -449,7 +449,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 額度列說 `got no answer · moves to k••• on the next turn` | 沒有回應之後的重試也沒有回應；你的下一則訊息會送到 k•••。不用做什麼。 |
 | 請求卡住好幾分鐘 | 經過 proxy 時，Claude Code 沒有等待第一個位元組的上限，只有請求逾時 `API_TIMEOUT_MS`（預設 600 秒）。設短一點能更早結束卡住的請求，但也會切掉大型冷啟動 prompt 比較慢的第一個回覆。按 Esc 再送一次會換帳號。 |
 | 連線中斷後，Claude Code 顯示 `API error · Retrying` 與 `503 auth_unavailable: quota-pilot: …`，而不是一個比較久的請求 | CLIProxyAPI 8.0.49 到 8.0.65 會直接結束 quota-pilot 留著要重試的請求，所以每次重試都由 Claude Code 自己送：把 CLIProxyAPI 更新到 8.0.66 以上。設成 `request-retry: 0` 時，proxy 完全不會跑重試輪次。 |
-| Account 卡片顯示 `resting, back in 4m` | 那個帳號一直失敗，正在暫停使用：session 會在下一輪換到能服務的帳號，暫停到顯示的時間結束，或在它第一次成功時結束。不用做什麼。 |
+| Account 卡片顯示 `resting, back in 4m` | 不用處理。帳號會在顯示的時間恢復，若先成功處理請求就會提早恢復。詳見 [session 何時換帳號](#帳號失敗時)。 |
 | 切換提示附上 `switch back` | session 離開的帳號現在又能接手。按 `switch back` 換回去，快取還熱著時會先問；quota-pilot 不會自己把 session 換回去，因為新帳號的快取才是熱的。 |
 | `quota-pool` 說 `POOL_NOT_SUPPORTED` | proxy 沒有額度池可讀：到插件商店把 quota-pilot 更新到 0.2.1 以上，並確認它已開啟。不提供外掛資源的 proxy，或那個位址上的其他服務，也會這樣回應。 |
 | `quota-pool` 說 `KEY_NOT_ACCEPTED` | proxy 最近一週沒有服務過這把 key 的請求：用它送出一個 prompt，或改用 proxy 的另一把 client key。 |
