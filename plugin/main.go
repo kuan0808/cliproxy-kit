@@ -1206,7 +1206,7 @@ func usageEndpoint(provider string) string {
 // pollScope identifies sign-ins that can share a usage request. Keep reads
 // separate when identity is incomplete. A Codex workspace can span several users.
 type pollScope struct {
-	provider, seat, signIn string
+	provider, seat, signIn, account string
 }
 
 type pollLogin struct {

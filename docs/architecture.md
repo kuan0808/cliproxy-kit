@@ -346,7 +346,8 @@ Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Cod
 and usage polls. The plugin polls enabled Claude and Codex accounts at startup and every
 `idle_poll_minutes`, using the host for provider requests. All callers share four workers.
 A usage request covers all windows returned for one seat. Sign-ins share a read when
-they have the same [serving account reference](#serving-accounts). For Claude this requires
+they have the same [serving account reference](#serving-accounts) and none has a
+[refused usage read](#management-routes-and-the-page). For Claude this requires
 matching account and organization UUIDs. For Codex, both the workspace and user must match,
 and the token must name the same workspace as the sign-in. Without a verified seat,
 each sign-in uses its own token for a separate read. A label, `same_as` or a matching window
@@ -355,8 +356,9 @@ each sign-in uses its own token for a separate read. A label, `same_as` or a mat
 
 Polling pauses after 15 minutes without any request, because a plugin turned off in the config is
 never told, and resumes with the next one. A successful or rate-limited usage poll sets a
-one-minute minimum between request starts for that seat, even across sign-ins. Response
-headers do not start that wait.
+one-minute minimum between shared request starts for that seat, even across sign-ins.
+During separate reads each sign-in has its own wait. Sharing resumes with the most recent
+of those waits still in effect. Response headers do not start that wait.
 
 A blind pick or an idle route waits up to two seconds for readings, `/pool` ten seconds and
 Refresh twenty seconds. Each caller waits from when it asks. Leaving that wait does not cancel
@@ -899,10 +901,11 @@ exceeds its own deadline records the same failure. Other failures are `login` (u
 `unreadable` (invalid usage response).
 
 The snapshot gives each account's last read failure (`read_failure`, `read_status`). A 401 or
-403 applies only to the sign-in that supplied the token. The next read uses the first sign-in
-in host order whose last read was not refused, or the first if all were refused. A successful
-read with another token updates the shared quota without clearing that refusal. Other provider
-failures appear on each sign-in still in scope. Provider failures leave the plugin's own error
+403 applies only to the sign-in that supplied the token. While any enabled sign-in on the
+seat has `refused` as its last result, each due sign-in uses its own token. Refresh counts
+those reads separately. Only that sign-in's own result can replace its refusal. After the
+last refusal clears and outstanding individual reads finish, the seat shares one read again.
+Other provider failures appear on each sign-in still in scope. Provider failures leave the plugin's own error
 unchanged. The plugin records its last error and time (`last_error`, `last_error_at`)
 until the same operation succeeds again. This covers reading the host's account list or
 registry, writing state, reading or writing the usage log and clearing an account's cooldown.

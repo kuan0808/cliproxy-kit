@@ -236,25 +236,53 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 			delete(p.current, id)
 		}
 	}
-	var reads []*quotaRead
-	pending := map[pollScope]*quotaRead{}
 	for _, req := range requests {
 		id, login := req.info.ID, req.login
 		seat := state.SetLoginIdentity(req.info, login.account, login.user, login.valid)
 		if login.headers == nil {
 			delete(p.current, id)
-			r := &quotaRead{id: id, usage: true, done: make(chan struct{}), outcome: &pollOutcome{ID: id, Failure: "login"}}
-			close(r.done)
 			state.NoteReadAt(id, "login", 0, now)
-			reads = append(reads, r)
 			continue
 		}
 		key := pollScope{provider: req.info.Provider, seat: seat}
 		if seat == "" {
 			key.signIn = id
-			key.seat = login.account
+			key.account = login.account
 		}
 		p.current[id] = key
+	}
+	separate := make(map[pollScope]bool)
+	for id, key := range p.current {
+		if key.seat == "" {
+			continue
+		}
+		seat := key.shared()
+		key.signIn = id
+		if state.ReadRefused(id) || joining[key] != nil || p.active[key] != nil {
+			separate[seat] = true
+		}
+	}
+	for id, key := range p.current {
+		if key.seat == "" {
+			continue
+		}
+		key = key.shared()
+		if separate[key] && joining[key] == nil && p.active[key] == nil {
+			key.signIn = id
+		}
+		p.current[id] = key
+	}
+	var reads []*quotaRead
+	pending := map[pollScope]*quotaRead{}
+	for _, req := range requests {
+		id, login := req.info.ID, req.login
+		key, ok := p.current[id]
+		if !ok {
+			r := &quotaRead{id: id, usage: true, done: make(chan struct{}), outcome: &pollOutcome{ID: id, Failure: "login"}}
+			close(r.done)
+			reads = append(reads, r)
+			continue
+		}
 		// Recheck after the host lookup. A worker may have finished while
 		// we were identifying a second sign-in to the same account.
 		usage, plan := p.due(id, key, now, fresh, asked)
@@ -263,8 +291,6 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 			r = &quotaRead{scope: key, id: id, headers: login.headers, until: batchInfo.until}
 			pending[key] = r
 			reads = append(reads, r)
-		} else if state.ReadRefused(r.id) && !state.ReadRefused(id) {
-			r.id, r.headers = id, login.headers
 		}
 		r.usage = r.usage || usage
 		r.plan = r.plan || plan
@@ -311,6 +337,20 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		}
 	}
 	return true, batch
+}
+
+func (key pollScope) shared() pollScope {
+	if key.seat != "" {
+		key.signIn = ""
+	}
+	return key
+}
+
+func recordPoll(times map[pollScope]time.Time, key pollScope, at time.Time) {
+	times[key] = at
+	if seat := key.shared(); at.After(times[seat]) {
+		times[seat] = at
+	}
 }
 
 // With mu held. A passed weekly reset shortens the pool's freshness
@@ -400,7 +440,7 @@ func (p *quotaReads) run(r *quotaRead) {
 				for id, current := range p.current {
 					if current == key {
 						state.SetPlan(id, key.provider, core.ClaudePlan(profile))
-						p.planReadAt[key] = now
+						recordPoll(p.planReadAt, key, now)
 					}
 				}
 			}
@@ -419,12 +459,12 @@ func (p *quotaReads) applyUsage(r *quotaRead, outcome *pollOutcome, body []byte,
 			continue
 		}
 		why := failure
-		if why == "" && !state.ReadUsageFrom(id, r.id, current.provider, body, at) {
+		if why == "" && !state.ReadUsage(id, current.provider, body, at) {
 			why = "unreadable"
 			outcome.Failure = why
 		}
 		if why == "" || why == "limited" {
-			p.polledAt[current] = at
+			recordPoll(p.polledAt, current, at)
 		}
 		if why != "" || id == r.id {
 			state.NoteReadAt(id, why, outcome.Status, at)

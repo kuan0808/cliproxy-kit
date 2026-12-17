@@ -1029,10 +1029,6 @@ func (s *State) MergeWindows(authID, provider string, windows []Window) {
 // ReadUsage accepts one complete provider response as a unit. A missing slot
 // cannot withdraw a measurement, while an explicit null or a replacement can.
 func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
-	return s.ReadUsageFrom(id, id, provider, body, at)
-}
-
-func (s *State) ReadUsageFrom(id, source, provider string, body []byte, at time.Time) bool {
 	if id == "" || !Supported(provider) {
 		return false
 	}
@@ -1065,9 +1061,7 @@ func (s *State) ReadUsageFrom(id, source, provider string, body []byte, at time.
 		s.dirty = true
 		return false
 	}
-	if id == source || c.readFailure != "refused" {
-		c.readFailure, c.readStatus = "", 0
-	}
+	c.readFailure, c.readStatus = "", 0
 	if provider == "codex" {
 		s.setPlanLocked(id, provider, CodexPlan(body), at)
 		c.credits, c.creditsAt, c.creditsStale = CodexCredits(body), at, false

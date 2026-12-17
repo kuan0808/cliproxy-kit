@@ -112,7 +112,7 @@ func claudeSeatLogin(index string) (json.RawMessage, error) {
 	return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_uuid":"00000000-0000-4000-8000-000000000001","organization_uuid":"00000000-0000-4000-8000-000000000002"}`)})
 }
 
-func TestRefreshSkipsRefusedSeatToken(t *testing.T) {
+func TestRefreshSeparatesRefusedSeatUntilSignInRecovers(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, tc := range []struct {
 		provider string
@@ -141,43 +141,111 @@ func TestRefreshSkipsRefusedSeatToken(t *testing.T) {
 					got.Failed[0].Failure != "refused" || got.Failed[0].Status != tc.status || h.reads["new.json"] != 0 {
 					t.Fatalf("first Refresh %+v, reads %v", got, h.reads)
 				}
-				for i := 0; i <= 2; i++ {
-					if i > 0 {
-						time.Sleep(26 * time.Minute)
-						if got := postRefresh(t); !got.Complete || got.Read != 1 || len(got.Failed) != 0 {
-							t.Fatalf("healthy sign-in: %+v", got)
-						}
-					}
-					snap := state.Build()
+				snap := state.Build()
+				if credOf(t, snap, "old.json").ReadFailure != "refused" || credOf(t, snap, "new.json").ReadFailure != "" {
+					t.Fatalf("shared refusal affected the wrong sign-in: %+v", snap.Providers[tc.provider])
+				}
+				for i := 1; i <= 2; i++ {
+					time.Sleep(26 * time.Minute)
+					got = postRefresh(t)
+					snap = state.Build()
 					old, next := credOf(t, snap, "old.json"), credOf(t, snap, "new.json")
-					if old.ReadFailure != "refused" || old.ReadStatus != tc.status || next.ReadFailure != "" ||
-						next.ReadStatus != 0 || h.reads[old.ID] != 1 || h.reads[next.ID] != i {
-						t.Fatalf("reads %v, old %+v, new %+v", h.reads, old, next)
+					if !got.Complete || got.Read != 1 || len(got.Failed) != 1 || got.Failed[0].ID != old.ID ||
+						got.Failed[0].Status != tc.status || old.ReadFailure != "refused" || old.ReadStatus != tc.status ||
+						len(old.Windows) != 0 || next.ReadFailure != "" || len(next.Windows) != 2 ||
+						next.Windows[0].Stale || !next.Windows[0].ObservedAt.Equal(time.Now()) ||
+						h.reads[old.ID] != i+1 || h.reads[next.ID] != i {
+						t.Fatalf("Refresh %+v, reads %v, old %+v, new %+v", got, h.reads, old, next)
 					}
-					if i > 0 {
-						for _, a := range []*core.CredView{old, next} {
-							if len(a.Windows) != 2 || a.Windows[0].Stale || !a.Windows[0].ObservedAt.Equal(time.Now()) {
-								t.Fatalf("missing fresh seat reading: %+v", a)
-							}
-						}
-					}
+				}
+				h.files[0], h.files[1] = h.files[1], h.files[0]
+				time.Sleep(time.Minute)
+				h.usage["new.json"] = func() (int, string) { return 429, "" }
+				got = postRefresh(t)
+				snap = state.Build()
+				if got.Read != 0 || len(got.Failed) != 2 || h.reads["old.json"] != 4 || h.reads["new.json"] != 3 ||
+					credOf(t, snap, "old.json").ReadFailure != "refused" || credOf(t, snap, "new.json").ReadFailure != "limited" {
+					t.Fatalf("independent refusals: Refresh %+v, reads %v", got, h.reads)
+				}
+
+				h.files[1].AuthIndex = "3"
+				h.usage["old.json"] = usageOK(tc.provider, "")
+				got = postRefresh(t)
+				snap = state.Build()
+				old := credOf(t, snap, "old.json")
+				if !got.Complete || got.Read != 1 || len(got.Failed) != 0 || h.reads[old.ID] != 5 ||
+					h.reads["new.json"] != 3 || old.ReadFailure != "" || old.ReadStatus != 0 || len(old.Windows) != 2 ||
+					credOf(t, snap, "new.json").ReadFailure != "limited" {
+					t.Fatalf("renewed token: Refresh %+v, reads %v, old %+v", got, h.reads, old)
+				}
+				h.usage["new.json"] = usageOK(tc.provider, "")
+				if got = postRefresh(t); got.Read != 0 || len(got.Failed) != 0 || h.reads[old.ID]+h.reads["new.json"] != 8 {
+					t.Fatalf("rejoining bypassed the minute wait: %+v, reads %v", got, h.reads)
 				}
 				time.Sleep(time.Minute)
-				h.usage["new.json"] = h.usage["old.json"]
-				if got := postRefresh(t); len(got.Failed) != 1 || got.Failed[0].ID != "new.json" {
-					t.Fatalf("second refusal: %+v", got)
-				}
-				h.usage["old.json"] = func() (int, string) { return 429, "" }
 				got = postRefresh(t)
-				snap := state.Build()
-				if len(got.Failed) != 1 || got.Failed[0].ID != "old.json" || h.reads["old.json"] != 2 ||
-					h.reads["new.json"] != 3 || credOf(t, snap, "old.json").ReadFailure != "limited" ||
-					credOf(t, snap, "new.json").ReadFailure != "limited" {
-					t.Fatalf("fallback and shared rate limit: %+v, reads %v", got, h.reads)
+				snap = state.Build()
+				if !got.Complete || got.Read != 1 || len(got.Failed) != 0 || h.reads[old.ID]+h.reads["new.json"] != 9 {
+					t.Fatalf("sharing did not resume: %+v, reads %v", got, h.reads)
+				}
+				for _, file := range h.files {
+					a := credOf(t, snap, file.ID)
+					if a.ReadFailure != "" || len(a.Windows) != 2 || !a.Windows[0].ObservedAt.Equal(time.Now()) {
+						t.Fatalf("missing shared reading after recovery: %+v", a)
+					}
 				}
 			})
 		})
 	}
+}
+
+func TestRefreshJoinsIndividualReadsDuringSeatRecovery(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = []pluginapi.HostAuthFileEntry{
+			{ID: "a", AuthIndex: "1", Provider: "codex"},
+			{ID: "b", AuthIndex: "2", Provider: "codex"},
+			{ID: "c", AuthIndex: "3", Provider: "codex"},
+		}
+		h.usage["a"] = func() (int, string) { return 401, "" }
+		h.usage["b"] = usageOK("codex", "")
+		h.usage["c"] = func() (int, string) { return 503, "" }
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			switch method {
+			case pluginabi.MethodHostAuthGet:
+				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+				return codexLogin(index, "team", "alice", "team")
+			case pluginabi.MethodHostHTTPDo:
+				headers := payload.(map[string]any)["headers"].(map[string][]string)
+				if headers["Authorization"][0] == "Bearer made-up-3" {
+					time.Sleep(time.Second)
+				}
+			}
+			return h.call(method, payload)
+		}
+		if got := postRefresh(t); len(got.Failed) != 1 || got.Failed[0].ID != "a" {
+			t.Fatalf("expected initial refusal: %+v", got)
+		}
+		h.usage["a"] = usageOK("codex", "")
+		first := make(chan refreshReply, 1)
+		go func() { first <- postRefresh(t) }()
+		synctest.Wait()
+		second := postRefresh(t)
+		one := <-first
+		if one.Read != 2 || second.Read != 0 || h.reads["a"] != 2 || h.reads["b"] != 1 || h.reads["c"] != 1 {
+			t.Fatalf("overlapping recovery: %+v, %+v, reads %v", one, second, h.reads)
+		}
+		for _, got := range []refreshReply{one, second} {
+			if !got.Complete || len(got.Failed) != 1 || got.Failed[0].ID != "c" || got.Failed[0].Status != 503 {
+				t.Fatalf("lost individual failure: %+v", got)
+			}
+		}
+		snap := state.Build()
+		if credOf(t, snap, "a").ReadFailure != "" || credOf(t, snap, "b").ReadFailure != "" ||
+			credOf(t, snap, "c").ReadFailure != "http" {
+			t.Fatalf("late failure crossed sign-ins: %+v", snap.Providers["codex"])
+		}
+	})
 }
 
 func TestRefreshReadsOneSeatOnceAndClearsEachConfirmedCredential(t *testing.T) {
