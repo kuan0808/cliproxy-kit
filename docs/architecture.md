@@ -345,12 +345,13 @@ only. It adds no runtime membership check or permission for a [new crossing](adr
 Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Codex's `x-codex-*`)
 and usage polls. The plugin polls enabled Claude and Codex accounts at startup and every
 `idle_poll_minutes`, using the host for provider requests. All callers share four workers.
-A usage request covers all windows returned for one seat. Claude sign-ins share a read when
-both `account_uuid` and `organization_uuid` match. Codex sign-ins share a read when both the
-workspace `account_id` and the `chatgpt_user_id` claim under `https://api.openai.com/auth` in
-`id_token` match. If either identifier is missing, each sign-in uses its own token for a
-separate read. A label, `same_as` or a matching window `scope` alone cannot establish that
-two sign-ins share a read. [Reporting groups](#where-quota-went) can span multiple seats.
+A usage request covers all windows returned for one seat. Sign-ins share a read when
+they have the same [serving account reference](#serving-accounts). For Claude this requires
+matching account and organization UUIDs. For Codex, both the workspace and user must match,
+and the token must name the same workspace as the sign-in. Without a verified seat,
+each sign-in uses its own token for a separate read. A label, `same_as` or a matching window
+`scope` alone cannot establish that two sign-ins share a read.
+[Reporting groups](#where-quota-went) can span multiple seats.
 
 Polling pauses after 15 minutes without any request, because a plugin turned off in the config is
 never told, and resumes with the next one. A successful or rate-limited usage poll sets a

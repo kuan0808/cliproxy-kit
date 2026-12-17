@@ -1206,29 +1206,13 @@ func usageEndpoint(provider string) string {
 // pollScope identifies sign-ins that can share a usage request. Keep reads
 // separate when identity is incomplete. A Codex workspace can span several users.
 type pollScope struct {
-	provider, account, user, signIn string
+	provider, seat, signIn string
 }
 
 type pollLogin struct {
-	scope   pollScope
-	headers map[string][]string
-}
-
-func codexUserID(idToken string) string {
-	parts := strings.Split(idToken, ".")
-	if len(parts) != 3 {
-		return ""
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	var claims struct {
-		Auth struct {
-			UserID string `json:"chatgpt_user_id"`
-		} `json:"https://api.openai.com/auth"`
-	}
-	if err != nil || json.Unmarshal(payload, &claims) != nil {
-		return ""
-	}
-	return strings.TrimSpace(claims.Auth.UserID)
+	account, user string
+	valid         bool
+	headers       map[string][]string
 }
 
 func readPollLogin(info core.CredInfo) pollLogin {
@@ -1254,30 +1238,24 @@ func readPollLogin(info core.CredInfo) pollLogin {
 		}
 	}
 	token, _ := file["access_token"].(string)
-	if token == "" {
+	// json.Unmarshal would silently take the last of two account IDs.
+	if token == "" || !uniqueFields(gjson.ParseBytes(got.JSON)) {
 		return pollLogin{}
 	}
 	headers := map[string][]string{"Authorization": {"Bearer " + token}}
-	scope := pollScope{provider: info.Provider, account: accountOf(info.Provider, file)}
+	login := pollLogin{account: accountOf(info.Provider, file), valid: true, headers: headers}
 	if info.Provider == "codex" {
 		if accountID, ok := file["account_id"].(string); ok && accountID != "" {
 			headers["Chatgpt-Account-Id"] = []string{accountID}
 		}
-		idToken, _ := file["id_token"].(string)
-		scope.user = codexUserID(idToken)
-		if scope.account == "" || scope.user == "" {
-			scope.signIn = info.ID
-		}
+		login.user, login.valid = codexLoginUser(file)
 	} else {
 		headers["anthropic-beta"] = []string{"oauth-2025-04-20"}
 		headers["Content-Type"] = []string{"application/json"}
 		// The Claude Code version whose reading of these two endpoints the parsing follows.
 		headers["User-Agent"] = []string{"claude-cli/2.1.321 (external, cli)"}
-		if strings.HasSuffix(scope.account, "/") || strings.Count(scope.account, "/") != 1 {
-			scope.signIn = info.ID
-		}
 	}
-	return pollLogin{scope, headers}
+	return login
 }
 
 // httpGet runs a host HTTP call that is cancelled after 20 seconds or when ctx ends.

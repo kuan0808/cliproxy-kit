@@ -498,14 +498,17 @@ func (s *State) SetIdentity(authID, account string) {
 }
 
 // SetLoginIdentity ties a host login answer to the inventory entry that requested it.
-func (s *State) SetLoginIdentity(info CredInfo, account, codexUser string, valid bool) {
+// It returns the same seat reference used for serving, or "" when sign-ins
+// cannot safely share a quota read.
+func (s *State) SetLoginIdentity(info CredInfo, account, codexUser string, valid bool) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current, ok := s.inventory[info.ID]
 	if !ok || current.Provider != info.Provider || current.Index != info.Index || current.Disabled {
-		return
+		return ""
 	}
 	s.setIdentityLocked(info.ID, account, codexUser, valid)
+	return s.servingIDs[info.ID].reference
 }
 
 func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool) {

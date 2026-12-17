@@ -67,6 +67,9 @@ func TestCodexServingSeparatesWorkspaceMembers(t *testing.T) {
 			return snap.Serving
 		}
 		v := refresh()
+		if h.reads["a"] != 1 || h.reads["b"] != 1 || h.reads["c"] != 0 {
+			t.Fatalf("expected one read per verified seat: %v", h.reads)
+		}
 		if v.Accounts != 2 || v.Scopes != 2 || v.Health != "healthy" || len(v.Rows) != 3 ||
 			v.Rows[0].Health != "exhausted" || v.Rows[1].Health != "healthy" ||
 			v.Rows[2].Status != "same_account" || v.Rows[2].CountedUnder != "a" ||

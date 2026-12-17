@@ -58,7 +58,8 @@ func (p *quotaReads) stop() {
 }
 
 type quotaRead struct {
-	login   pollLogin
+	scope   pollScope
+	headers map[string][]string
 	id      string
 	usage   bool
 	until   time.Time // latest caller deadline for work that has not started
@@ -147,7 +148,7 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 		if outcome != nil {
 			outcomes = append(outcomes, *outcome)
 		} else {
-			outcomes = append(outcomes, pollOutcome{ID: r.id, Failure: "late", expiredScope: &r.login.scope})
+			outcomes = append(outcomes, pollOutcome{ID: r.id, Failure: "late", expiredScope: &r.scope})
 		}
 	}
 	if p.ctx.Err() == nil {
@@ -184,7 +185,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 	// The scheduling turn serializes sign-in changes. Do not hold the
 	// worker lock across host callbacks.
 	type request struct {
-		id     string
+		info   core.CredInfo
 		login  pollLogin
 		active *quotaRead
 	}
@@ -208,11 +209,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		if known && !usage && !plan {
 			continue
 		}
-		login := readPollLogin(info)
-		if login.scope != key {
-			active = nil
-		}
-		requests = append(requests, request{id, login, active})
+		requests = append(requests, request{info, readPollLogin(info), active})
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -227,7 +224,8 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 	var batch []*quotaRead
 	pending := map[pollScope]*quotaRead{}
 	for _, req := range requests {
-		id, login := req.id, req.login
+		id, login := req.info.ID, req.login
+		seat := state.SetLoginIdentity(req.info, login.account, login.user, login.valid)
 		if login.headers == nil {
 			delete(p.current, id)
 			r := &quotaRead{id: id, usage: true, done: make(chan struct{}), outcome: &pollOutcome{ID: id, Failure: "login"}}
@@ -236,8 +234,11 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 			batch = append(batch, r)
 			continue
 		}
-		key := login.scope
-		state.SetIdentity(id, key.account)
+		key := pollScope{provider: req.info.Provider, seat: seat}
+		if seat == "" {
+			key.signIn = id
+			key.seat = login.account
+		}
 		p.current[id] = key
 		// Recheck after the host lookup. A worker may have finished while
 		// we were identifying a second sign-in to the same account.
@@ -247,7 +248,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 			continue
 		}
 		r := req.active
-		if r == nil {
+		if r == nil || r.scope != key {
 			r = p.active[key]
 		}
 		if r == nil || usage && !r.usage {
@@ -255,7 +256,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 				continue
 			}
 			previous := r
-			r = &quotaRead{login: login, id: id, usage: usage, until: batchInfo.until, plan: plan, done: make(chan struct{})}
+			r = &quotaRead{scope: key, headers: login.headers, id: id, usage: usage, until: batchInfo.until, plan: plan, done: make(chan struct{})}
 			if previous != nil {
 				r.after = previous.done
 			}
@@ -300,7 +301,7 @@ func (r *quotaRead) expired() bool {
 }
 
 func (p *quotaReads) run(r *quotaRead) {
-	key := r.login.scope
+	key := r.scope
 	outcome := &pollOutcome{ID: r.id}
 	defer func() {
 		if v := recover(); v != nil {
@@ -311,7 +312,7 @@ func (p *quotaReads) run(r *quotaRead) {
 		if r.usage && r.outcome == nil {
 			r.outcome = outcome
 		}
-		r.login.headers = nil
+		r.headers = nil
 		if p.active[key] == r {
 			delete(p.active, key)
 		}
@@ -345,7 +346,7 @@ func (p *quotaReads) run(r *quotaRead) {
 	}
 	if r.usage {
 		at := time.Now().UTC()
-		body, status, err := httpGet(p.ctx, usageEndpoint(key.provider), r.login.headers)
+		body, status, err := httpGet(p.ctx, usageEndpoint(key.provider), r.headers)
 		switch {
 		case err == context.DeadlineExceeded:
 			outcome.Failure = "late"
@@ -366,7 +367,7 @@ func (p *quotaReads) run(r *quotaRead) {
 		plan := !r.expired() && p.ctx.Err() == nil && planDue(p.planReadAt[key], state.StartedOver(r.id), now, r.plan)
 		p.mu.Unlock()
 		if plan {
-			profile, code, err := httpGet(p.ctx, "https://api.anthropic.com/api/oauth/profile", r.login.headers)
+			profile, code, err := httpGet(p.ctx, "https://api.anthropic.com/api/oauth/profile", r.headers)
 			if err == nil && code == http.StatusOK {
 				p.mu.Lock()
 				defer p.mu.Unlock()
@@ -388,7 +389,7 @@ func (p *quotaReads) applyUsage(r *quotaRead, outcome *pollOutcome, body []byte,
 	defer p.mu.Unlock()
 	failure := outcome.Failure
 	for id, current := range p.current {
-		if current != r.login.scope {
+		if current != r.scope {
 			continue
 		}
 		why := failure

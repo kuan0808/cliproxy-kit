@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -92,7 +91,7 @@ func TestRefreshReadsOneSeatOnceAndClearsEachConfirmedCredential(t *testing.T) {
 		callHost = func(method string, payload any) (json.RawMessage, error) {
 			if method == pluginabi.MethodHostAuthGet {
 				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
-				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_uuid":"a","organization_uuid":"org"}`)})
+				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_uuid":"00000000-0000-4000-8000-000000000001","organization_uuid":"00000000-0000-4000-8000-000000000002"}`)})
 			}
 			if method == pluginabi.MethodHostHTTPDo {
 				time.Sleep(time.Second)
@@ -124,8 +123,8 @@ func TestRefreshReadsOneSeatOnceAndClearsEachConfirmedCredential(t *testing.T) {
 	})
 }
 
-func codexLogin(index, workspace, user string) (json.RawMessage, error) {
-	auth := map[string]string{"chatgpt_account_id": workspace}
+func codexLogin(index, workspace, user, claim string) (json.RawMessage, error) {
+	auth := map[string]string{"chatgpt_account_id": claim}
 	if user != "" {
 		auth["chatgpt_user_id"] = user
 	}
@@ -133,18 +132,20 @@ func codexLogin(index, workspace, user string) (json.RawMessage, error) {
 	file, _ := json.Marshal(map[string]string{
 		"access_token": "made-up-" + index,
 		"account_id":   workspace,
-		"id_token":     "e30." + base64.RawURLEncoding.EncodeToString(payload) + ".test",
+		"id_token":     syntheticIDToken(string(payload)),
 	})
 	return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: file})
 }
 
 func TestRefreshKeepsCodexSeatsSeparate(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	for _, tc := range []struct{ name, workspaceA, workspaceB, userA, userB string }{
-		{"two users in one workspace", "team", "team", "alice", "bob"},
-		{"one user in two workspaces", "team", "personal", "alice", "alice"},
-		{"missing user claims", "team", "team", "", ""},
-		{"missing workspace IDs", "", "", "alice", "alice"},
+	for _, tc := range []struct{ name, workspaceA, workspaceB, userA, userB, claimB string }{
+		{"two users in one workspace", "team", "team", "alice", "bob", "team"},
+		{"one user in two workspaces", "team", "personal", "alice", "alice", "personal"},
+		{"missing user claims", "team", "team", "", "", "team"},
+		{"missing workspace IDs", "", "", "alice", "alice", ""},
+		{"invalid user claims", "team", "team", "alice ", "alice", "team"},
+		{"workspace claim mismatch", "team", "team", "alice", "alice", "other"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withPoolHost(t, func(t *testing.T, h *poolHost) {
@@ -162,9 +163,9 @@ func TestRefreshKeepsCodexSeatsSeparate(t *testing.T) {
 					if method == pluginabi.MethodHostAuthGet {
 						index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
 						if index == "1" {
-							return codexLogin(index, tc.workspaceA, tc.userA)
+							return codexLogin(index, tc.workspaceA, tc.userA, tc.workspaceA)
 						}
-						return codexLogin(index, tc.workspaceB, tc.userB)
+						return codexLogin(index, tc.workspaceB, tc.userB, tc.claimB)
 					}
 					return h.call(method, payload)
 				}
@@ -195,7 +196,7 @@ func TestPoolTimeoutLeavesTheReadingForTheNextCaller(t *testing.T) {
 		callHost = func(method string, payload any) (json.RawMessage, error) {
 			if method == pluginabi.MethodHostAuthGet {
 				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
-				return codexLogin(index, "same", "alice")
+				return codexLogin(index, "same", "alice", "same")
 			}
 			if method == pluginabi.MethodHostHTTPDo && time.Since(before) >= 26*time.Minute {
 				time.Sleep(12 * time.Second)
@@ -350,11 +351,11 @@ func TestRateLimitFollowsVerifiedScopeAcrossSignIns(t *testing.T) {
 		first, second := h.files[0], h.files[1]
 		h.files = []pluginapi.HostAuthFileEntry{first}
 		h.usage[first.ID] = func() (int, string) { return 429, "" }
-		org := "one"
+		org := "00000000-0000-4000-8000-000000000002"
 		callHost = func(method string, payload any) (json.RawMessage, error) {
 			if method == pluginabi.MethodHostAuthGet {
 				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
-				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_uuid":"a","organization_uuid":"` + org + `"}`)})
+				return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index + `","account_uuid":"00000000-0000-4000-8000-000000000001","organization_uuid":"` + org + `"}`)})
 			}
 			return h.call(method, payload)
 		}
@@ -372,7 +373,7 @@ func TestRateLimitFollowsVerifiedScopeAcrossSignIns(t *testing.T) {
 		if h.reads[second.ID] != 1 {
 			t.Fatalf("not retried at the minute: %v", h.reads)
 		}
-		org = "two"
+		org = "00000000-0000-4000-8000-000000000003"
 		h.files = []pluginapi.HostAuthFileEntry{first}
 		postRefresh(t)
 		if h.reads[first.ID] != 2 {
