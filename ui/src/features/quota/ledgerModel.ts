@@ -51,7 +51,7 @@ export interface LedgerRow {
   credits?: QuotaPilotCredential['credits'];
   /** Window kinds the provider said the account does not have. */
   absent: string[];
-  /** The credential of the same provider account, whose quota this one's is; '' for none. */
+  /** From QuotaPilotCredential.sameAs. */
   sameAs: string;
   /** That credential as the ledger names it, though a search may hide its row; null for none. */
   twin: { fileName: string; email: string } | null;
@@ -128,7 +128,7 @@ export function compareKinds(a: string, b: string): number {
 const compareProviders = (a: string, b: string) =>
   providerRank(a) - providerRank(b) || (a < b ? -1 : a > b ? 1 : 0);
 
-/** The rows that hold an account's quota: a second credential of one, beside its first, holds none. */
+/** A search can hide the representative row, leaving another sign-in to supply the reading. */
 export const accountRows = (rows: LedgerRow[]) => {
   const shown = new Set(rows.map((row) => row.key));
   return rows.filter((row) => !row.sameAs || !shown.has(row.sameAs));

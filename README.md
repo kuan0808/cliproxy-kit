@@ -390,9 +390,9 @@ filter, the search and the window you look at, and it opens as you left it.
 - **Refresh:** checks enabled Claude and Codex accounts due for a quota read. People checking the
   same quota share one provider request. Codex sign-ins share a read only when both the
   workspace and user IDs match. Refresh waits up to 20 seconds for readings. A shorter
-  wait by a pick or `quota-pool` cannot cancel that request. On timeout or failure, the Ledger
-  shows the reason and how old the last reading is. After a successful or rate-limited usage
-  request, the plugin waits one minute before checking the same quota again.
+  wait by a pick or `quota-pool` cannot cancel that request. Refresh reports timeouts and
+  failures. The Ledger keeps the last valid reading and shows its age. If a usage request
+  succeeds or hits a rate limit, you can check that quota again one minute after the request began.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
   each with its time and model; a session whose every request failed still gets a row, `no
   successful request`.
@@ -440,9 +440,10 @@ Ask with a name the proxy lists for clients: the pool takes who serves a model f
 account has registered, and resolves no prefix or alias from the proxy's config. A listed alias
 whose name hides the model family is judged on the all-models week alone.
 
-Multiple sign-ins to one provider account count once. Its figure combines held windows from every
-sign-in, including disabled ones and those not registered for the asked model. Only enabled
-sign-ins registered for the model can supply the counting row.
+The pool counts each [Claude seat or Codex workspace](docs/architecture.md#where-quota-went)
+once, even when it reads users separately. Its figure combines held windows from every sign-in,
+including disabled ones and those not registered for the asked model. Only enabled sign-ins
+registered for the model can supply the counting row.
 
 <details>
 <summary>Install the command and its skill</summary>

@@ -24,8 +24,7 @@ import (
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 )
 
-// The usage log on disk: one JSON line per request or poll, one file per month, kept for about
-// three months.
+// The usage log stores JSON lines in monthly files.
 
 const usageMonths = 3
 
@@ -972,8 +971,7 @@ func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading
 		off             bool
 	}
 	byProvider := map[string][]account{}
-	// A credential that logs in to the same account as another the proxy holds counts under that
-	// one: one quota, its sessions with it.
+	// Count sessions under the same representative as their log entries.
 	alsoBound := map[string]int{}
 	for _, view := range snap.Providers {
 		for _, cv := range view.Credentials {

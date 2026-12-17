@@ -976,8 +976,7 @@ func pollLoop(ctx context.Context) {
 	}
 }
 
-// pollWorkers is how many accounts are read at once: a refresh of many accounts fits its deadline,
-// and no provider is asked for many at a time.
+// All callers share this limit so concurrent refreshes cannot multiply provider traffic.
 const pollWorkers = 4
 
 // planTTL is how long a Claude plan read is trusted when nothing says it changed.
@@ -990,8 +989,7 @@ func planDue(readAt, startedOver, now time.Time, asked bool) bool {
 	return readAt.IsZero() || now.Sub(readAt) >= planTTL || asked || startedOver.After(readAt)
 }
 
-// minRepoll is how soon an account read already is read again when asked: a refresh clicked
-// again and again does not press the provider's usage endpoint.
+// minRepoll protects the usage endpoint even when a seat signs in again under a new ID.
 const minRepoll = time.Minute
 
 // due tells whether an account last read at `at` is read again now, given how fresh is enough.
@@ -999,10 +997,8 @@ func due(at, now time.Time, fresh time.Duration) bool {
 	return at.IsZero() || now.Sub(at) >= fresh
 }
 
-// pollOutcome is what reading an account's quota came to: Failure is "" when it was read, else
-// "login" (its login could not be read), "refused" (401 or 403), "limited" (429), "http" (another
-// status), "network", "unreadable" (an answer that was no usage reading), or "late" (not reached
-// before the deadline).
+// pollOutcome identifies a shared read by the sign-in used to make it.
+// expiredScope marks a caller's timeout so /pool can report it without changing shared state.
 type pollOutcome struct {
 	ID           string `json:"account"`
 	Label        string `json:"label,omitempty"`

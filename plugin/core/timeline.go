@@ -9,7 +9,7 @@ import (
 // The timeline: an account's readings of one window kind over time, its provider's accounts
 // pooled, how fast they were used over a pace (the burn rate), and that pace continued (the
 // forecast): when no account is left to serve and when quota comes back. Everything is read from
-// the usage log, which keeps a reading on every request and poll line (see readingOf).
+// the usage log, so only windows supported by readingOf can contribute.
 
 // What a series point is.
 const (

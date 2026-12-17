@@ -422,8 +422,8 @@ func (s *State) weeklyLocked(group []*Cred, k string, inPool bool, now time.Time
 		if len(group) == 1 {
 			rem, reset, present, fresh = s.effective(group[0], kind, now)
 		} else {
-			// A group is one quota read through several sign-ins: their windows in force, in the
-			// order read, go through the window rules on a scratch account outside the ledger.
+			// Replay the group's held readings in order without changing the live windows
+			// of sign-ins that may have been polled separately.
 			scratch := &Cred{Provider: group[0].Provider, Windows: map[string]Window{}}
 			var held []Window
 			for _, c := range group {

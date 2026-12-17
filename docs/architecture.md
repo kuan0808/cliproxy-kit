@@ -349,12 +349,13 @@ A usage request covers all windows returned for one seat. Claude sign-ins share 
 both `account_uuid` and `organization_uuid` match. Codex sign-ins share a read when both the
 workspace `account_id` and the `chatgpt_user_id` claim under `https://api.openai.com/auth` in
 `id_token` match. If either identifier is missing, each sign-in uses its own token for a
-separate read. A label never establishes a shared quota scope. The report, `same_as` and
-pool counts still group Codex sign-ins by workspace.
+separate read. A label, `same_as` or a matching window `scope` alone cannot establish that
+two sign-ins share a read. [Reporting groups](#where-quota-went) can span multiple seats.
+
 Polling pauses after 15 minutes without any request, because a plugin turned off in the config is
-never told, and resumes with the next one. Scheduled polls, picks and Refresh skip usage requests
-for a minute after a successful or rate-limited poll. The wait follows a verified quota scope
-across sign-ins. Response headers do not start that wait.
+never told, and resumes with the next one. A successful or rate-limited usage poll sets a
+one-minute minimum between request starts for that seat, even across sign-ins. Response
+headers do not start that wait.
 
 A blind pick or an idle route waits up to two seconds for readings, `/pool` ten seconds and
 Refresh twenty seconds. Each caller waits from when it asks. Leaving that wait does not cancel
@@ -363,8 +364,7 @@ answers after that deadline. A queued request can start while a caller still nee
 and shutdown cancel queued and active reads and wait for host callbacks before saving state.
 Registration or reconfiguration resumes polling. A timeout leaves the last reading
 and its original observation time in place. The Ledger shows its age beside the window.
-Refresh reports which reads failed and why (login, refused,
-asked to slow down, another status, the network, an unreadable answer, or out of time).
+[Refresh](#management-routes-and-the-page) reports which reads failed and why.
 Only explicit Claude and Codex adapters can request a sign-in for polling. The host echoes the
 requested index, so matching it cannot detect a file replacement. Polling stops if the echo
 differs, the login repeats a top-level field or a returned `type` or `provider` disagrees
@@ -406,8 +406,10 @@ accounts after search, counting duplicate credentials as one account. A window o
 displayed credential suppresses that window's no-limit claim, even when another credential
 of the same account says it is absent. A Claude account's plan
 is read from its profile (the provider's own name for it, `plan_display_name`, else told from the
-profile's other fields), whether or not its usage read worked, when first seen, every hour, on
-Refresh and after its window started over. Only usage answers update the Codex plan and credits.
+profile's other fields). A profile check is due on first use, after an hour or when a window
+starts over. Refresh also requests one if the last successful profile check began at least
+a minute ago. A usage failure does not prevent a profile check while time remains.
+Only usage answers update the Codex plan and credits.
 All UI text displays underscores in Codex plan names as spaces. This includes the Ledger,
 Usage scope tooltips, Forecast account lists and mixed-plan notices, and the band's account
 text and quota pane. State, plan history and all JSON outputs, including the management and band
@@ -485,7 +487,7 @@ a qualifying fall settles after the five-minute wait, even between the default t
 polls. No extra poll is needed. If the drop itself is
 still fresh and quota remains before the scheduled reset, quota-pilot calls
 `host.routing.reset_cooldown` once for each credential whose reset is confirmed, using its
-own auth index. Duplicate sign-ins share the provider read. Missing or
+own auth index. Missing or
 contradictory evidence, a credit change or elapsed time without a measured fall cannot trigger a clear.
 A clear that fails is the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
@@ -528,7 +530,8 @@ bytes, an error body included; for Codex the first token event, else the first p
 of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to).
 Counters are event lines no report reads, kept so a later audit can tell how often each mechanism
 acts: `decline` (a pick declined to keep a retry on its account), `replay` (a thread continuation
-answered `thread_unsupported_request`), `pick-read` (a pick that read the quota first),
+answered `thread_unsupported_request`), `pick-read` (the pick that started a quota check,
+excluding other picks that joined it),
 `cooldown-clear` (the proxy asked to clear an account's cooldown, and whether it did), `route` and
 `route-end` (who started or ended a route, and why it ended) and `refused` (a band command the
 plugin refused, with the reason). A
@@ -560,11 +563,13 @@ Days are the page's: it sends its time zone, and days, ranges and session
 timelines follow it. Use read across midnight counts in the total, on no day, and the days it may
 lie on say their figure is a floor, or not known.
 
-The report keeps identities for 100 days. It groups Claude sign-ins by `account_uuid` within
-`organization_uuid`, keeping personal and Team seats apart. Both fields are required.
-For Codex it groups by workspace (`account_id`). The Ledger, band and weekly pool use the
-same grouping. The [serving view](#serving-accounts) distinguishes Codex workspace members.
-When two masked account labels would read alike, the report adds letters, then a number.
+The report keeps identities for 100 days so a new login can count with an old one. It
+groups Claude sign-ins by `account_uuid` within `organization_uuid`, keeping personal and
+Team seats apart. Both fields are required. It groups Codex sign-ins by workspace
+(`account_id`). While the proxy holds multiple sign-ins, the snapshot names the representative
+in `same_as`. The Ledger, band and schema 1 pool count the group once. The
+[serving view](#serving-accounts) and [quota reads](#reading-quota) distinguish Codex workspace
+members. When two masked labels would read alike, the report adds letters, then a number.
 
 The report reads the log from memory: the last 38 days are read from the files once, shortly
 after start, and each line is added as it is written, every account's in time order. A report
@@ -733,10 +738,10 @@ for a value not known:
   `errors`, which names `inventory` or `registry` while the membership picture below is not
   complete.
 - `accounts`: every credential the host holds, by opaque id and masked label, with its provider,
-  plan, `disabled`, `same_as` (another credential signed in to the same provider account), `rest`,
-  `registered_models`, `read_failure` (the last quota read's failure), Codex `credits`, `absent`
-  windows and `windows` (`kind`, `left`, `reset_at`, `read_at`, `stale`). A credential
-  quota-pilot does not read has its id, provider, model count and `disabled` only.
+  plan, `disabled`, `same_as` (the [reporting group](#where-quota-went) representative), `rest`,
+  `registered_models`, `read_failure` (this call's timeout or the last quota read's failure),
+  Codex `credits`, `absent` windows and `windows` (`kind`, `left`, `reset_at`, `read_at`, `stale`).
+  A credential quota-pilot does not read has its id, provider, model count and `disabled` only.
 - `models`: per model asked, the `providers` whose accounts registered it, `verdict`,
   `unmeasured_because`, `accounts` (those that count), `read`, `at_or_above_floor`,
   `best_weekly_left`, and `rows`, one per account of those providers.
@@ -870,13 +875,23 @@ Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (opti
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
 one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers
-`{read, failed: [{account, label, failure, status}], complete}`. Refresh counts a shared quota read
-once. An unfinished read has `failure: "late"`. The snapshot gives each account's
-last read failure (`read_failure`, `read_status`) and the plugin's own last error with its time
-(`last_error`, `last_error_at`); what failed clears its error once it works again (a read of the
-host's account list or registry, the state file's write, the usage log's read or write, a clear of
-an account's cooldown), and a quota read of one account fails on that account alone, not as the
-plugin's error. Three resources, which CLIProxyAPI serves without authentication under
+`{read, failed: [{account, label, failure, status}], complete}`. `complete` means the plugin
+finished scheduling reads from the account list. It can be true even if every read timed out.
+A shared usage read contributes once to `read` on success or one entry to `failed` under the
+sign-in used for the request. Profile checks alone do not count.
+
+An unfinished read has `failure: "late"` in that caller's response. The caller's timeout alone
+does not set a failure in the snapshot. Other failures are `login` (unreadable sign-in),
+`refused` (401 or 403), `limited` (429), `http` (any other non-200 status), `network` and
+`unreadable` (invalid usage response).
+
+The snapshot gives each account's last read failure (`read_failure`, `read_status`). A shared
+provider failure appears on each sign-in still in that read's scope and leaves the plugin's
+own error unchanged. The plugin records its last error and time (`last_error`, `last_error_at`)
+until the same operation succeeds again. This covers reading the host's account list or
+registry, writing state, reading or writing the usage log and clearing an account's cooldown.
+
+CLIProxyAPI serves three resources without authentication under
 `/v0/resource/plugins/quota-pilot/`: `ui`, the page (it carries no data and asks the management
 routes for everything); `band`, the snapshot for the band; and `pool`, the
 [pool document](#the-pool) for agents. Any other path answers 404 with no data, `codex` included

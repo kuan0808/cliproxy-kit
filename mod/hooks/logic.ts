@@ -216,7 +216,6 @@ export function untilIso(iso: string | undefined, now: number): string {
  * so is the whole.
  */
 export function pooled(view: SnapProvider): { left: number | null; parts: (number | null)[]; stale: boolean } {
-  // A second credential of one provider account has no quota of its own.
   const weekly = view.credentials.filter(c => !c.disabled && !c.same_as).map(c => windowOf(c, '7d'))
   const parts = weekly.map(w => (w ? Math.round(w.remaining * 100) : null))
   const known = parts.filter((p): p is number => p !== null)
@@ -279,10 +278,7 @@ export function nextTurnMoves(acct: SessionAccount | null): boolean {
   return Boolean(s?.served_auth_id) && s?.served_auth_id !== s?.auth_id
 }
 
-/**
- * The provider's accounts other than `current`'s, each once: a second credential of an account
- * (`same_as`) is that account, not another.
- */
+/** Exclude the current reporting group even when the session uses another sign-in in it. */
 export function otherAccounts(view: SnapProvider, current: string): SnapCred[] {
   const own = view.credentials.find(c => c.id === current)?.same_as || current
   return view.credentials.filter(c => !c.same_as && c.id !== own && c.id !== current)

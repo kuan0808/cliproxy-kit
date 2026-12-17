@@ -32,7 +32,7 @@ export type SnapCred = {
   windows: SnapWindow[]
   /** Window kinds the provider said the account does not have, as a Codex account's 5-hour one. */
   absent?: string[]
-  /** The credential of the same provider account the proxy also holds: one quota, counted under that one. */
+  /** The sign-in this one counts under in the band. */
   same_as?: string
 }
 

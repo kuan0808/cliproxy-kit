@@ -4,8 +4,9 @@ status: accepted
 
 # Count a quota scope once and preserve its actual window
 
-The snapshot and Ledger now report actual window durations, scopes and freshness. The 0.4.1
-weekly projection remains available. Scope-wide scheduling, Usage, Forecast and the schema 2
+The snapshot and Ledger now report actual window durations, scopes and freshness.
+[Usage reads](../architecture.md#reading-quota) can now be shared by seat. The 0.4.1 weekly
+projection remains available. Scope-wide account selection, Usage, Forecast and the schema 2
 pool remain pending.
 
 Two accounts may share a project's limit, and one account may have

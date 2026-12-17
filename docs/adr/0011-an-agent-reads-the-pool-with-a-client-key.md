@@ -6,9 +6,8 @@ quota-pilot already holds every account's windows and ranks them, so it answers
 `GET /v0/resource/plugins/quota-pilot/pool` under the band's client-key rule: every account the
 host holds and, per model asked, the accounts that serve it (the host's registry, through
 `host.auth.models`), each one's weekly figure and a verdict against the caller's floor
-([The pool](../architecture.md#the-pool)). The GET may make the plugin read the providers: the
-accounts not read within twice `idle_poll_minutes`, or holding a weekly window whose reset has
-passed, within 10 seconds and at most once a minute whoever asks. `quota-pool` is transport only:
+([The pool](../architecture.md#the-pool)). The GET may trigger a provider read that continues
+after the caller stops waiting. `quota-pool` is transport only:
 it sends the request with a key from its environment and prints the answer unchanged.
 
 ## Considered Options

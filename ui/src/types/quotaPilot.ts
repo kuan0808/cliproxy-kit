@@ -50,7 +50,7 @@ export interface QuotaPilotCredential {
   };
   /** Window kinds the provider said the account does not have, as a Codex account without a 5-hour one. */
   absent: string[];
-  /** The credential held that logs in to the same provider account: one quota, counted under that one; '' for none. */
+  /** The sign-in this one counts under in totals, or '' when counted directly. */
   sameAs: string;
   /** Its rest after failures in a row, while it has one: when it is tried again, after how many. */
   rest: QuotaPilotRest | null;
@@ -397,11 +397,7 @@ export interface QuotaPilotUsageEvent {
   why: QuotaPilotMoveCause | null;
 }
 
-/**
- * Why an account's quota could not be read: its login ("login"), refused ("refused", 401 or 403),
- * asked to slow down ("limited", 429), another status ("http"), the network, an answer that was no
- * reading ("unreadable"), or not reached in time ("late").
- */
+/** The sign-in named here may represent several sign-ins that shared a read. */
 export interface QuotaPilotRefreshFailure {
   account: string;
   label: string;
@@ -409,7 +405,7 @@ export interface QuotaPilotRefreshFailure {
   status: number;
 }
 
-/** What a refresh read: how many accounts, which could not be read, and whether the proxy listed its accounts. */
+/** See docs/architecture.md#management-routes-and-the-page for counts and failure codes. */
 export interface QuotaPilotRefreshResult {
   read: number;
   failed: QuotaPilotRefreshFailure[];

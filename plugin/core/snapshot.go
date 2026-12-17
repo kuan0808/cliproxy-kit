@@ -215,8 +215,7 @@ type CredView struct {
 	// Absent names the window kinds the provider said the account does not have, apart from
 	// those not read yet.
 	Absent []string `json:"absent,omitempty"`
-	// SameAs is the credential the proxy also holds that logs in to the same provider account: its
-	// quota is that one's, counted once.
+	// SameAs names the representative for counting. It cannot establish a shared read.
 	SameAs string `json:"same_as,omitempty"`
 	// Rest is its rest and trial (rest.go), while it has one.
 	Rest *RestView `json:"rest,omitempty"`
