@@ -352,8 +352,8 @@ Refresh reports which reads failed and why (login, refused,
 asked to slow down, another status, the network, an unreadable answer, or out of time).
 Only explicit Claude and Codex adapters can request a sign-in for polling. The host echoes the
 requested index, so matching it cannot detect a file replacement. Polling stops if the echo
-differs or if a returned `type` or `provider` disagrees with the adapter. Observing another
-provider's traffic gives no permission to poll it.
+differs, the login repeats a top-level field or a returned `type` or `provider` disagrees
+with the adapter. Observing another provider's traffic gives no permission to poll it.
 
 A complete usage answer can withdraw a limit with an explicit null, a replacement in the same
 slot or a scoped list that no longer includes it. Claude may name all its windows as null.
@@ -541,12 +541,11 @@ Days are the page's: it sends its time zone, and days, ranges and session
 timelines follow it. Use read across midnight counts in the total, on no day, and the days it may
 lie on say their figure is a floor, or not known.
 
-An account logged in again under a new credential is the same provider account (a Claude seat, its
-`account_uuid` in its `organization_uuid`, so personal and Team seats stay apart; a Codex
-`account_id`; kept 100 days): the report counts it as one, and while the proxy holds both
-credentials the snapshot names the second as the same account, so the ledger, the band and the
-report count its quota once. Accounts are named by masked labels, kept apart with more letters, then
-a number, when two would read alike.
+The report keeps identities for 100 days. It groups Claude sign-ins by `account_uuid` within
+`organization_uuid`, keeping personal and Team seats apart. Both fields are required.
+For Codex it groups by workspace (`account_id`). The Ledger, band and weekly pool use the
+same grouping. The [serving view](#serving-accounts) distinguishes Codex workspace members.
+When two masked account labels would read alike, the report adds letters, then a number.
 
 The report reads the log from memory: the last 38 days are read from the files once, shortly
 after start, and each line is added as it is written, every account's in time order. A report
@@ -647,21 +646,23 @@ has `pace`, `burn` (per hour), `empty_at`, `back_at`, `week_empty_at`, `week_bac
 
 ### Serving accounts
 
-Add one `provider` and one `model` to the authenticated management `snapshot` request.
-For example, `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`
-adds a `serving` object. The query reads the current inventory and registry without polling.
+The management `snapshot` request adds a `serving` object when given one `provider` and one
+`model`. Omit both for the ordinary snapshot. Sending only one, leaving either blank or
+repeating either returns HTTP 400. The query reads the current inventory and registry without polling.
 It leaves the ordinary provider totals, scheduler offers and 0.4.1 fallback rules alone.
 
 - Match the provider and model exactly after lowercasing and dropping context and thinking
   suffixes from model names. A host offer alone cannot add a serving account. Rows distinguish
-  `serving`, `disabled`, `not_registered`, `same_account` (see `counted_under`) and `unchecked`.
+  `serving`, `disabled`, `not_registered`, `same_account` and `unchecked`. Only `serving` rows
+  carry a quota verdict. A duplicate's `counted_under` names the representative row's `id`.
 - `accounts` counts known serving accounts. A gap or contradiction in membership leaves
   `status` at `unchecked` and `health` at `unknown`. A complete list with no match is `unserved`.
   `health` covers account-wide limits and the requested Claude model's weekly limit.
   It excludes named Codex family limits. For a nonempty `checked` set, `exhausted` requires
   a fresh zero on an applicable limit for every serving account. Low quota, rest, cooldown
-  and omission from a pick cannot prove it.
-  A positive reading on a Sol-only account says nothing about Astra.
+  and omission from a pick cannot prove it. One `healthy` row makes the checked set
+  `healthy` even if another row has unknown quota. If no row is healthy and at least one
+  serving row has unknown quota, the verdict is `unknown`.
 - Several sign-ins to one identity share readings. `known_scopes` counts each
   account scope once, or each reported Gemini project once. Project membership
   provides no quota reading, account reference or control over a pick.
@@ -715,11 +716,18 @@ for a value not known:
   `unmeasured_because`, `accounts` (those that count), `read`, `at_or_above_floor`,
   `best_weekly_left`, and `rows`, one per account of those providers.
 
-Who serves a model is the registry's answer: the asked name without a context or thinking suffix,
-matched exactly, with no credential prefix or OAuth alias resolved. The picture is complete only
-when the list read and was not empty, `host.auth.models` answered, it holds every listed account,
-and every enabled listed account has a model; otherwise every model is `unmeasured` with
-`inventory` or `registry`, and has no rows. A row does not count when its account is disabled
+The pool applies the [serving view's model matching](#serving-accounts) to both the requested
+and registered names. It resolves no credential prefix or OAuth alias. Two checks apply to
+the whole pool. A failed check leaves every model `unmeasured` with no rows.
+
+- `inventory` requires a nonempty host list with unique credential IDs. Each entry needs an
+  ID, an auth index and a provider (or type).
+- `registry` requires a successful `host.auth.models` read with no duplicate IDs. Each listed
+  credential must match the registry by ID, provider and, when the registry supplies it,
+  auth index. Each enabled entry needs at least one model and no blank model names after
+  normalization.
+
+A row does not count when its account is disabled
 (`why_not: disabled`), has not registered the name (`not_registered`), or is a second sign-in to
 a provider account already counted (`same_account`, with `counted_under`). Counting rows come
 first, each part in the order a pick ranks them; `tier`, `blocked`, `resting`, `back_at` and
@@ -829,7 +837,8 @@ the requested model. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md) f
 
 ### Management routes and the page
 
-Under `/v0/management/quota-pilot/`, behind the management key: `snapshot`, `timeline` (with
+Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (optionally with
+[serving accounts](#serving-accounts)), `timeline` (with
 `range`, `7d`, `14d` or `38d`: [quota left over time](#quota-left-over-time)), `usage` and
 `usage/session` (each with `tz`, the page's time zone, and `kind`, a model's own week as in
 [where quota went](#where-quota-went); `usage/session` also answers `events`, the

@@ -396,16 +396,19 @@ filter, the search and the window you look at, and it opens as you left it.
 
 ### Serving accounts
 
-For one model, request the [management snapshot](docs/architecture.md#serving-accounts)
-with both parameters, for example
+With the management key, request a [snapshot for one model](docs/architecture.md#serving-accounts).
+For example, to check Astra, send
 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`.
-The `serving` section counts duplicate sign-ins once and leaves out accounts that serve only Sol.
+Read `serving.rows` to see which sign-ins count. An enabled Sol-only sign-in appears as
+`not_registered` and contributes nothing to Astra's account count or quota verdict.
+Duplicate sign-ins marked `same_account` point to the counted row in `counted_under`.
 An incomplete list gives `unchecked`. The `health` verdict covers account-wide limits and
 Claude's weekly limit for the requested model. It excludes named Codex family limits.
 
-Codex counts each user in a workspace separately. Sign-ins without a user claim group by
-workspace alone and have no `account_reference`. Copy the full reference from a verified
-row and keep it private because it identifies the same account across sign-ins.
+This view distinguishes known users in a Codex workspace. Sign-ins without a user claim
+group by workspace alone and have no `account_reference`. The Ledger and `quota-pool` group
+all users by workspace. Copy the full reference from a verified row and keep it private
+because it identifies the same account across sign-ins.
 
 ### For agents
 
@@ -700,7 +703,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | `quota-pool` says `KEY_OVER_HTTP` | The address would send the key unencrypted across the network: use HTTPS, or a local proxy at `127.0.0.1` or `localhost`. Set `ALLOW_HTTP=1` only if the network already encrypts the connection, such as a VPN. |
 | `quota-pool` says `PROXY_UNREACHABLE` | The proxy did not answer: start CLIProxyAPI and check that the chosen address and port reach it. |
 | `quota-pool` says `PROXY_ERROR` | The proxy answered another HTTP status, including a redirect: check the status in the error and point the address directly at CLIProxyAPI; the command does not follow redirects. |
-| Every verdict is `unmeasured` with `inventory` or `registry` | The proxy has just started, or an enabled account has no model registered (`registered_models` in `accounts` shows which). Ask again in a minute; if it stays, disable that account or give it a model. |
+| Every verdict is `unmeasured` with `inventory` or `registry` | Retry in a minute. If an enabled account shows `registered_models: 0`, register a model for it or disable it. Otherwise check the host's account list and registry against the [pool membership rules](docs/architecture.md#the-pool). |
 | A verdict is `unmeasured` with `name_not_registered` | No account has registered that name: ask with the name the proxy lists for clients, without an account's prefix. |
 | A verdict is `unmeasured` with `unread` | No read account meets the floor, and some counting account is unread or none counts. Check `rows` for `counts` and `why_not`, and each account's `read_failure` and `windows` for `read_at` and `stale`. See the [weekly figure rules](docs/architecture.md#the-pool) for unsettled readings; **Refresh** retries due Claude and Codex readings. |
 

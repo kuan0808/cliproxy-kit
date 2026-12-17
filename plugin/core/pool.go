@@ -147,7 +147,8 @@ func (s *State) Pool(in PoolInput) Pool {
 		StaleAfterSeconds: int(s.cfg.staleAfter().Seconds()), Floor: in.Floor,
 		Accounts: []PoolAccount{}, Models: []PoolModel{}, Errors: []string{}}
 
-	// The members: the ledger's accounts, then what the host's list and registry hold beside them.
+	// Fall back to the ledger only on a failed list read. An offer alone cannot
+	// add a credential to a successful inventory.
 	registry := registrations(in.Registry)
 	members := map[string]*poolMember{}
 	if !in.ListRead {

@@ -657,7 +657,8 @@ func kindOrder(kind string) int {
 	return 2
 }
 
-// Health reports whether a provider can serve a model: healthy, exhausted or unknown.
+// Health reports quota for the model's serving accounts. A healthy account
+// can still be resting or absent from the host's offer.
 func (s *State) Health(provider, model string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

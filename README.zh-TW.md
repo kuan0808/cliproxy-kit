@@ -285,11 +285,13 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 
 ![Claude 的 Fable 這一週背後的專案和 session，依裝置和執行方式加上標籤，以及 Fable 第一次讀數之前已經用掉的部分](docs/images/zh-TW/projects.png)
 
-### 可用的帳號
+### 服務指定模型的帳號
 
-要查單一模型，請在[管理 API](docs/architecture.md#serving-accounts) 同時指定供應商和模型，例如 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`。`serving` 只計入能用 Astra 的帳號。同一個帳號重複登入只算一次，只能用 Sol 的帳號不計入。清單不完整時會顯示 `unchecked`。`health` 只看帳號共用額度和指定 Claude 模型的專屬週額度，不計入 Codex 特定模型系列的額度。
+用管理金鑰查詢[單一模型的快照](docs/architecture.md#serving-accounts)。例如，要查 Astra，請送出 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`。
 
-同一個 Codex 工作區內的不同使用者會分開計算。登入資料缺少使用者識別碼時，這些登入紀錄只依工作區分組，也不提供 `account_reference`。身分確認後，可從該列複製完整的識別碼。重新登入後仍可用它認出同一個帳號，請勿公開。
+查看 `serving.rows` 就能知道哪些帳號計入總數。已啟用但只能用 Sol 的帳號會列為 `not_registered`，不影響 Astra 的帳號總數和額度判斷。重複登入的紀錄會標為 `same_account`，`counted_under` 會指出計入的是哪一列。清單不完整時會顯示 `unchecked`。`health` 只看帳號共用額度和指定 Claude 模型的專屬週額度，不計入 Codex 特定模型系列的額度。
+
+這份清單會區分同一個 Codex 工作區內能辨識的使用者。缺少使用者識別碼的登入紀錄只依工作區分組，也不提供 `account_reference`。帳本和 `quota-pool` 一律按工作區分組。身分確認後，可從該列複製完整的識別碼。重新登入後仍可用它認出同一個帳號，請勿公開。
 
 ### 給 agent 用
 
@@ -476,7 +478,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | `quota-pool` 說 `KEY_OVER_HTTP` | 這個位址會讓 key 以明文跨網路傳送：改用 HTTPS，或位於 `127.0.0.1` 或 `localhost` 的本機 proxy。只有網路已經加密連線，例如 VPN，才設定 `ALLOW_HTTP=1`。 |
 | `quota-pool` 說 `PROXY_UNREACHABLE` | proxy 沒有回應：啟動 CLIProxyAPI，確認選用的位址和連接埠能連到它。 |
 | `quota-pool` 說 `PROXY_ERROR` | proxy 回應其他 HTTP 狀態，包含重新導向：查看錯誤裡的狀態碼，把位址直接指向 CLIProxyAPI；指令不會跟隨重新導向。 |
-| 每個 verdict 都是 `unmeasured`，原因是 `inventory` 或 `registry` | proxy 剛啟動，或有個啟用中的帳號沒有註冊任何模型（`accounts` 裡的 `registered_models` 會顯示是哪個）。一分鐘後再問；還是一樣的話，停用那個帳號或替它加上模型。 |
+| 每個 verdict 都是 `unmeasured`，原因是 `inventory` 或 `registry` | 一分鐘後再查。若啟用中的帳號顯示 `registered_models: 0`，請替它註冊模型或停用該帳號。否則請依[額度池的判斷規則](docs/architecture.md#the-pool)核對 proxy 的帳號清單和模型註冊資料。 |
 | verdict 是 `unmeasured`，原因是 `name_not_registered` | 沒有帳號註冊這個名稱：改用 proxy 列給 client 的名稱，不加帳號的前綴。 |
 | verdict 是 `unmeasured`，原因是 `unread` | 讀到的帳號都低於門檻，而且有計入的帳號未讀到，或沒有帳號計入。查看 `rows` 裡的 `counts`、`why_not`，以及每個帳號的 `read_failure` 和 `windows` 裡的 `read_at`、`stale`。尚未確認的讀數見[每週額度規則](docs/architecture.md#the-pool)；頁面上的**重新整理**會重試到期的 Claude 和 Codex 額度讀取。 |
 
