@@ -723,8 +723,8 @@ environment and exit codes. Why a client key, and why a read may poll:
 [ADR-0011](adr/0011-an-agent-reads-the-pool-with-a-client-key.md).
 
 Each call first allows 10 seconds to poll [eligible accounts](#reading-quota) without a
-successful or rate-limited poll in the last two polling intervals. A reset that has passed on
-a week in the pool shortens that wait to one minute. The pool requests this check at most
+successful or rate-limited poll in the last two polling intervals. If an account's weekly reset
+has passed, its refresh interval drops to one minute. The pool requests this check at most
 once a minute across all callers. A `/pool` call does not restart idle polling. Concurrent callers
 wait for that read independently. If the wait ends before scheduling finishes, the pool uses
 the readings already on hand. If a scheduled usage read is still unfinished when the wait ends,
