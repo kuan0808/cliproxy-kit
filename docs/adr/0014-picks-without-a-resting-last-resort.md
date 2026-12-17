@@ -47,9 +47,10 @@ even one with the same ABI. A version claim or a passing test on a similar host 
    sink, and the rendered client result. Correlate distinct turn, frame, pick, attempt and wire
    write IDs. Count blocked attempts and host and executor retries within a pick.
 2. For one resting account and for several, require one initial inference submission, zero
-   automatic resends and zero related provider attempts from before warm-up through observed
-   termination and past every retry deadline. Show the reason within two seconds on an idle
-   fixture and the earliest reliable retry time and delay, or explain recovery when unknown.
+   automatic resends and zero related provider attempts or writes from before warm-up through
+   observed termination and past every retry deadline and rest expiry. Verify the reason in
+   the client's own output within two seconds of intent on an idle fixture. Include the
+   earliest reliable retry time and delay, or explain recovery when unknown.
    Expiry sends nothing. A fresh manual retry after recovery must serve once.
 3. Exercise each host, plugin and client combination independently with controlled time. Cover
    HTTP, SSE with and without keep-alives, cold and warm WebSockets, prewarm, duplex, disconnect,

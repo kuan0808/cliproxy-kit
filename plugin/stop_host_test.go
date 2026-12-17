@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -269,64 +268,6 @@ func TestStopStreamingAndRetryBudgets(t *testing.T) {
 				})
 			}
 		}
-	}
-}
-
-func TestStopVisibilityAndDeadlines(t *testing.T) {
-	for _, bad := range []string{"", "late", "swallowed", "generic", "clock", "untimed", "open", "quiet", "deadline", "expiry", "indefinite", "auto", "unknown"} {
-		t.Run(bad, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				tr := newStopTrace()
-				tr.add("intent", "one", "")
-				start := time.Now()
-				deadline := start.Add(180 * time.Second)
-				expiry := start.Add(8 * time.Minute)
-				tr.frame("/v1/messages", []byte(`{"model":"claude-opus-5-5"}`))
-				text := "Quota Pilot 所有 Claude 帳號都暫停。14:25 再試，約 8 分鐘後。"
-				if bad == "unknown" {
-					text = stopReason
-				}
-				if bad == "late" {
-					time.Sleep(2*time.Second + 1)
-				}
-				if bad == "generic" {
-					text = "Reconnecting"
-				}
-				if bad == "clock" {
-					text = "Quota Pilot 所有 Claude 帳號都暫停。14:26 再試，約 9 分鐘後。"
-				}
-				if bad != "swallowed" {
-					tr.add("visible", text, "")
-				}
-				if bad != "open" {
-					tr.add("terminal", "error", "")
-				}
-				if bad == "quiet" {
-					time.Sleep(179 * time.Second)
-				} else {
-					time.Sleep(8*time.Minute + 1)
-				}
-				if bad == "deadline" {
-					deadline = time.Now()
-				}
-				if bad == "expiry" {
-					expiry = time.Now()
-				}
-				if bad == "auto" {
-					tr.frame("/v1/messages", nil)
-				}
-				if bad == "indefinite" {
-					deadline = time.Time{}
-				}
-				clock := time.Date(2026, 1, 1, 14, 17, 0, 0, time.UTC)
-				if bad == "untimed" || bad == "unknown" {
-					expiry = time.Time{}
-				}
-				if got := tr.cleanWindow(deadline, expiry, clock, time.Now()); got != (bad == "" || bad == "unknown") {
-					t.Errorf("window accepted: %v", got)
-				}
-			})
-		})
 	}
 }
 

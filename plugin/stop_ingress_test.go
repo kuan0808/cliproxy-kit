@@ -254,58 +254,7 @@ func runStopClient(t *testing.T, dir, which string) {
 			return
 		}
 	}
-	t.Fatal("unobserved client termination")
-}
-
-// cleanWindow checks only the observed turn. It cannot establish eligibility,
-// runtime provenance, guard coverage or that all retry deadlines are known.
-// clock is the fixture wall clock at intent. The SDK response is never a visible event.
-func (tr *stopTrace) cleanWindow(deadline, expiry, clock, now time.Time) bool {
-	tr.mu.Lock()
-	defer tr.mu.Unlock()
-	if len(tr.events) == 0 || tr.events[0].Kind != "intent" || deadline.IsZero() || !now.After(deadline) || !now.After(expiry) {
-		return false
-	}
-	start := tr.events[0].At
-	if now.Sub(start) < 180*time.Second {
-		return false
-	}
-	expected := stopReason
-	if !expiry.IsZero() {
-		delay := expiry.Sub(start)
-		if delay <= 0 {
-			return false
-		}
-		expected = fmt.Sprintf("Quota Pilot 所有 Claude 帳號都暫停。%s 再試，約 %.0f 分鐘後。", clock.Add(delay).Format("15:04"), delay.Minutes())
-	}
-	submitted, visible, terminal := false, false, false
-	for _, e := range tr.events[1:] {
-		if e.At.After(now) || e.Turn != tr.turn {
-			return false
-		}
-		switch e.Kind {
-		case "submit":
-			if submitted || e.Model == "" {
-				return false
-			}
-			submitted = true
-		case "visible":
-			if !submitted || terminal || e.Detail != expected || e.At.Sub(start) > 2*time.Second {
-				return false
-			}
-			visible = true
-		case "terminal":
-			if !visible || terminal || e.Detail != "error" {
-				return false
-			}
-			terminal = true
-		case "intercept", "pick", "upgrade", "event", "prewarm", "http", "sse":
-			// Local observation only. Every outbound operation is counted separately.
-		default:
-			return false
-		}
-	}
-	return terminal
+	t.Fatal("timed out waiting for the stop file")
 }
 
 func TestStopForcedKeepAlive(t *testing.T) {
@@ -451,7 +400,7 @@ func TestStopCancellationAndWatchdog(t *testing.T) {
 			}
 			resp.Body.Close()
 		}
-		if c := h.trace.counts(); c["submit"] != want || c["attempt"] != 0 || c["terminal"] != 0 {
+		if c := h.trace.counts(); c["submit"] != want || c["attempt"] != 0 {
 			t.Fatal(c)
 		}
 	}

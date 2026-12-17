@@ -62,7 +62,7 @@ source pins with each trace. The fixture never launches a client or proxy binary
    module and downloads disabled. These tests use the SDK handlers, an in-process manager,
    stub executors and an instrumented loopback transport. They cover streaming and non-streaming
    requests, 0, 1 and 3 retry rounds, compressed and plain duplicates, side traffic, blocked
-   dials and synthetic retry deadlines. The expiry test advances the account clock, runs the
+   dials and early writes. The expiry test advances the account clock, runs the
    idle cooldown check and observes Trial before a manual retry. It does not run a client timer.
 2. For one external client run set `QUOTA_PILOT_HARNESS` to a fresh private directory and
    `QUOTA_PILOT_HARNESS_CASE` to `stop-` plus one of `intercept`, `pick`, `503`, `keepalive`,
@@ -76,10 +76,18 @@ source pins with each trace. The fixture never launches a client or proxy binary
    `supports_websockets` explicitly false or true. Analytics was disabled. The optional
    code-mode helper was absent. The SDK retry count was 3. Only `keepalive` forced pre-token
    heartbeats at one second.
-4. Record the first visible reason and terminal exit independently. Keep observing past every
-   known deadline and rest expiry. Create `stop` to write `trace.json`. Join by run directory
-   and turn ID. Each event has a distinct ID. Dials link to attempts, writes to dials and
-   received calls to attempts. Count all traffic, including unexplained traffic.
+4. Record the first visible reason and terminal exit from the client separately. Observe from
+   before warm-up through exit and past every retry deadline and rest expiry. Allow at least
+   180 seconds for the historical Claude retry control. Create `stop` to write `trace.json`.
+   Join the client record and traffic trace by run directory and turn ID. Each event has a
+   distinct ID. Dials link to attempts, writes to dials and received calls to attempts.
+
+For each client path, require one initial inference submission, zero automatic resends and
+zero related provider attempts or writes throughout that interval. Count blocked connections
+and unexplained traffic. On an idle fixture the client must display the correct reason within
+two seconds of the intent and before exit. Include the earliest reliable retry time and delay,
+or explain recovery if the time is unknown. A quiet trace cannot establish what the client
+displayed or whether it terminated. An unknown retry deadline leaves the path unqualified.
 
 The manual runs record headless output through process exit. Only the long Claude controls
 were explicitly held for at least 180 seconds. The fixtures cannot prove every client deadline,

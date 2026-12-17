@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -93,12 +94,17 @@ func (s *stopSink) send(ctx context.Context, account string) error {
 func TestStopCausalLeaks(t *testing.T) {
 	for _, kind := range []string{"quiet", "independent", "title", "child", "compact", "side", "refresh", "telemetry", "prewarm", "account", "token-count", "quota", "unknown", "blocked", "early", "blind"} {
 		t.Run(kind, func(t *testing.T) {
-			tr := newStopTrace()
-			sink := newStopSink(t, tr)
-			start := time.Now()
-			tr.add("intent", "control", "")
-			if kind != "early" {
-				tr.frame("/v1/messages", []byte(`{"model":"claude-opus-5-5"}`))
+			h := newStopHost(t, "intercept", 0)
+			url := h.listen(t) + "/v1/messages"
+			submit := func() {
+				resp, err := http.Post(url, "application/json", strings.NewReader(`{"model":"claude-opus-5-5","messages":[{"role":"user","content":"fixture"}]}`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusBadRequest || h.trace.counts()["submit"] != 1 {
+					t.Fatalf("status %d, events %v", resp.StatusCode, h.trace.counts())
+				}
 			}
 			if kind == "independent" {
 				bg := newStopTrace()
@@ -106,28 +112,39 @@ func TestStopCausalLeaks(t *testing.T) {
 				other := newStopSink(t, bg)
 				done := make(chan error, 1)
 				go func() { done <- other.send(context.Background(), "refresh") }()
-				tr.add("visible", stopReason, "")
-				if err := <-done; err != nil || bg.turn == tr.turn || bg.counts()["call"] != 1 {
+				submit()
+				if err := <-done; err != nil || bg.turn == h.trace.turn || bg.counts()["call"] != 1 {
 					t.Fatal("missing independent trace")
 				}
-			} else {
-				if kind != "quiet" {
-					sink.block = kind == "blocked"
-					if err := sink.send(context.Background(), kind); (err != nil) != sink.block {
-						t.Fatal(err)
-					}
-					if tr.traffic()[kind] != 1 {
-						t.Fatalf("traffic %v", tr.traffic())
-					}
-				}
-				if kind == "early" {
-					tr.frame("/v1/messages", []byte(`{"model":"claude-opus-5-5"}`))
-				}
-				tr.add("visible", stopReason, "")
+			} else if kind != "early" {
+				submit()
 			}
-			tr.add("terminal", "error", "")
-			if got := tr.cleanWindow(start.Add(180*time.Second), time.Time{}, start, start.Add(181*time.Second)); got != (kind == "quiet" || kind == "independent") {
-				t.Fatalf("%s accepted: %t", kind, got)
+			if kind == "quiet" || kind == "independent" {
+				if c := h.trace.counts(); c["attempt"] != 0 || c["write"] != 0 || c["call"] != 0 {
+					t.Fatal(c)
+				}
+				return
+			}
+			h.sink.block = kind == "blocked"
+			if err := h.sink.send(context.Background(), kind); (err != nil) != h.sink.block {
+				t.Fatal(err)
+			}
+			if kind == "early" {
+				if c := h.trace.counts(); c["submit"] != 0 || c["write"] == 0 {
+					t.Fatalf("missing pre-submission write: %v", c)
+				}
+				submit()
+			}
+			c := h.trace.counts()
+			if c["attempt"] != 1 || h.trace.traffic()[kind] != 1 {
+				t.Fatalf("traffic %v, events %v", h.trace.traffic(), c)
+			}
+			if kind == "blocked" {
+				if c["blocked"] != 1 || c["write"] != 0 || c["call"] != 0 {
+					t.Fatal(c)
+				}
+			} else if c["write"] == 0 || c["call"] != 1 {
+				t.Fatal(c)
 			}
 		})
 	}
