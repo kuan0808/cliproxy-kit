@@ -50,8 +50,8 @@ export type SnapTokens = {
 }
 
 /**
- * Where the session's next turn goes (the route's provider and model, else the provider of the
- * model it asks for, and the account bound there). served_auth_id answered its last turn.
+ * A suspended automatic route can still be removed. Use routeFor to display the active
+ * route and savedRouteFor for Back. served_auth_id answered the last turn.
  */
 export type SnapSession = {
   provider: string

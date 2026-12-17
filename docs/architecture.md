@@ -233,6 +233,9 @@ recorded`.
 
 ### Running another model when one is used up
 
+The map and automatic fallback rules below apply in [legacy mode](#policy-files).
+The [manual switch menu](#existing-manual-routes) works in every mode.
+
 A model can run out before its account does: Fable has a weekly limit of its own. When the model a
 session asks for is used up on every account of its provider (fresh readings, an account list read
 in the last 30 seconds, never on unknown source quota), quota-pilot resolves the configured
@@ -742,15 +745,18 @@ uses invented account references and replacements. It cannot activate in this bu
 
 The authenticated `GET /v0/management/quota-pilot/snapshot` returns `boot_id` and `policy`.
 The latter is absent on the band. Read the effective `config` and `context_lengths` from that same
-snapshot. `policy.mode` describes what is running. `policy.present` describes the delivered
-subtree, and `policy.ignored_fields` lists flat fields beside a policy. Registration hides the
-four controls whenever the policy key is present, even for null. The Plugins page still manages
-the plugin. An open form can recreate ignored fields without changing the policy.
+snapshot. `policy.mode` and `policy.digest` describe what is running. Registration uses
+`policy.present` from the latest settings mapping it could inspect. A `policy` key, even
+null, hides the four controls. If the loader rejects the input before inspecting the mapping,
+registration keeps the previous visibility. A rejected edit can hide the controls
+while legacy settings still run, or restore them while v1 still runs.
+`policy.ignored_fields` lists flat fields beside a policy. An open form can recreate those
+fields without changing the policy.
 
 | Active mode | Behavior |
 | --- | --- |
 | `unconfigured` | Neither format. Use the shipped defaults and their digest. Write nothing. |
-| `legacy` | Only flat settings. Retain the four controls, existing decoder, fallback map and first-turn behavior, including values such as a 90-minute interval or 31.125% floor. No v1 digest. |
+| `legacy` | Use the last accepted flat settings, including the fallback map and values such as a 90-minute interval or 31.125% floor. No v1 digest. |
 | `policy` | Use the complete validated v1 revision alone, even alongside invalid legacy values. |
 | `safe` | No successful load on this boot. Use basic default account order without an applied digest. Ignore saved automatic routes and make no new ones. Requests in those sessions proceed on the requested model. |
 
@@ -764,9 +770,8 @@ before delivery cannot appear here. Compare with the intended file again after a
 
 The Go compiler in `plugin/policy` bounds the delivered YAML to one document of at most 1 MiB
 before parsing. Use decimal numbers and plain mappings and sequences without aliases or merge
-keys inside policy. Run `go run ./cmd/check-policy < snippet.yaml` from `plugin/` on the original
-plugin subtree including `policy:` before a host parses it. A host may already have collapsed
-duplicates. The plugin can check only what reaches it.
+keys inside policy. The plugin can detect duplicate keys only if the host preserves them.
+See [Configuration](../README.md#configuration) for the file checker and rollback steps.
 
 For v1, version is required. Omitted options inherit defaults recursively. Null and zero are
 explicit values. The five-hour floor is checked in exact hundredths before numeric conversion.
@@ -783,9 +788,7 @@ a header cannot prove caller scope. Existing automatic routes are suspended, inc
 restored from disk. Only active v1 blocks requests matching a suspended route for lack of
 caller scope, even if routing raced the reload. In both `policy` and `safe`, the Ledger excludes
 inactive routes from fallback counts. The session retains `route` for Back, while `model` names
-the requested model. The band's manual switch menu remains available. To restore the legacy
-resolver and panel controls, restore the backed-up fields and remove policy together, then verify the mode
-and registration. Do this before downgrading. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md).
+the requested model. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md) for the rationale.
 
 ### Management routes and the page
 

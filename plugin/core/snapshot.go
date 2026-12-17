@@ -256,10 +256,9 @@ type FallbackOffer struct {
 	Model    string `json:"model"`
 }
 
-// SessionView is one Claude Code session as displayed, keyed by its raw id. Provider, Model and
-// AuthID say where the session's next turn goes: the route's provider and model when routed,
-// else the provider of the model it asks for, and the account bound there. ServedAuthID is the
-// account that answered its last turn, which differs right after a switch.
+// SessionView is one Claude Code session as displayed, keyed by its raw id. Provider, Model
+// and AuthID reflect only active routes. A suspended route stays in Route for Back.
+// ServedAuthID answered the last turn and can differ from AuthID after a switch.
 type SessionView struct {
 	Provider       string  `json:"provider"`
 	Model          string  `json:"model"`
@@ -475,8 +474,8 @@ func (s *State) buildLocked() Snapshot {
 	return snap
 }
 
-// nextLocked is where a session's next turn goes: its route, else the provider of the model it
-// asks for, else where its last turn ran.
+// nextLocked prefers an active route, then the requested model if its provider is known,
+// then the last turn's provider and model.
 func (s *State) nextLocked(root string, sess *session) (provider, model string) {
 	provider, model = sess.Provider, sess.Model
 	if p := ProviderOfModel(sess.RequestedModel); p != "" {

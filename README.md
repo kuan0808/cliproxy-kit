@@ -492,12 +492,13 @@ accepts no new replacement rules.
    including the `policy:` key, before applying them. This catches duplicate keys a host may
    discard. The panel hides all four fields on registration while `policy` is present.
    Editing is file-only. A cached form cannot override the policy.
-3. After reload, compare the checker's digest with `policy.digest` in the authenticated
-   [snapshot](docs/architecture.md#policy-files). Check `boot_id`, `policy.mode`,
-   `policy.ignored_fields` and `policy.rejection`. The Ledger shows the rejection and the plugin
-   keeps the last good settings on that boot. If the first load fails, the plugin uses basic
-   defaults and disables automatic fallback. Sessions with saved automatic routes continue
-   on the requested model.
+3. After reload, check the authenticated [snapshot](docs/architecture.md#policy-files).
+   Confirm that `policy.mode` is `policy`, `policy.digest` matches the checker's digest and
+   `policy.rejection` is absent. The default digest alone can also mean no policy was loaded.
+   Check `policy.ignored_fields` for leftover settings. A rejection appears in the Ledger and
+   leaves the last good settings in effect for that `boot_id`. If the first load fails, the
+   plugin uses basic defaults and disables automatic fallback. Sessions with saved
+   automatic routes continue on the requested model.
 
 To restore panel editing or downgrade to 0.4.1, remove `policy` and restore the original fields
 together. Verify the mode and the four controls before downgrading. Leaving both formats in
@@ -666,7 +667,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | Codex says a hook exited with code 7 or 22 | quota-pilot 0.3.0 has no Codex hooks: remove the two from `~/.codex/config.toml`. |
 | An account has no 5-hour window | Press **Refresh** and check for a failed read. A no-limit note means the plan has no such limit. Without that note, the window may still be unread. See [band quota tiles](#in-claude-code) and [quota readings](docs/architecture.md#reading-quota). |
 | The band has no `Weekly Fable` tile | From 0.1.19 a proxied Claude account with no 5-hour limit shows Fable in the freed place for every model, regardless of which limit has less left. Plans with a 5-hour limit keep the existing two tiles and show the model's weekly limit only when tighter. Codex accounts and direct logins have no separate Fable tile; Claude Code reports no Fable limit for direct logins. |
-| A session on Fable stops when Fable's weekly limit runs out | Add `claude-fable: claude-opus-5-5` to `fallback_map`, and set `upstream.claude.model-level-cooling: true` in the proxy's config: without it CLIProxyAPI holds the whole account back, for every model, until the limit resets. |
+| A session on Fable stops when Fable's weekly limit runs out | With [legacy settings](#configuration), add `claude-fable: claude-opus-5-5` to `fallback_map`. Set `upstream.claude.model-level-cooling: true` so a refusal on Fable doesn't block every model on that account. With v1, use `back` if a saved route is suspended and choose an available model with `/model`. |
 | Usage's `Weekly Fable` is mostly `Used before the first reading` | quota-pilot logs Fable's readings from 0.2.3 on. What Fable had used by an account's first reading cannot be split by project or session; it stays one row, and its days hatched, until that account's Fable week resets. Nothing to do. |
 | The ledger has no `Weekly Fable` meter | Press **Refresh** and check any read failures. A no-limit note naming Fable means the displayed accounts report no separate Fable quota, so Fable uses their week. Without that note, its limit may still be unread. See [quota readings](docs/architecture.md#reading-quota). |
 | The band says `Switched d••• → k••• · reason not recorded` | quota-pilot is older than the band and does not record why a session moved: update it from the panel's Plugin Store. |

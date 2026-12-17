@@ -34,7 +34,8 @@ const (
 	agentMarker    = ":agent:"
 )
 
-// Config is the plugin configuration, edited on the official panel's Plugins page.
+// Config pairs the effective settings with the status of the latest delivery.
+// A rejected reload changes the status but keeps the last good settings.
 type Config struct {
 	Policy                 policy.Status
 	FallbackMap            map[string]string // a provider, or the start of a model id -> "model" or "provider:model"

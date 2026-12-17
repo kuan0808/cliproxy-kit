@@ -344,7 +344,7 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 
 1. 在 `plugins.configs.quota-pilot` 底下加入 `policy: {version: 1}`，即可套用[預設值](plugin/policy/default.yaml)。在 `policy` 裡可設定 `idle_poll_minutes` 為 1 到 60 分鐘、`min_five_hour_left_percent` 為 0.01 到 99.99，最多兩位小數，也可設定 `context_lengths`。其他功能須保留預設值。[範例](plugin/policy/example.yaml) 包含尚未支援的選項，外掛會拒絕套用。
 2. 套用前，請只把這個外掛的設定放進 `snippet.yaml`，保留 `policy:` 這一層。在 `plugin/` 執行 `go run ./cmd/check-policy < snippet.yaml`，檢查 proxy 解析時可能漏掉的重複欄位。只要有 `policy`，外掛重新註冊後，面板就會隱藏這四個欄位。這時只能編輯檔案，先前開啟的表單無法覆寫新版設定。
-3. 重新載入後，在需要驗證身分的[快照](docs/architecture.md#policy-files) 比對 `policy.digest` 與檢查結果，並查看 `boot_id`、`policy.mode`、`policy.ignored_fields` 和 `policy.rejection`。若外掛拒絕套用，帳本會顯示原因，外掛會沿用這次啟動後最後一次生效的設定。若啟動時第一次載入就失敗，外掛會採用基本預設值，停用自動替換。已有自動路由的 session 仍會使用請求指定的模型。
+3. 重新載入後，查看需要驗證身分的[快照](docs/architecture.md#policy-files)。確認 `policy.mode` 是 `policy`、`policy.digest` 與檢查結果相符，且沒有 `policy.rejection`。即使沒載入 `policy`，也可能看到相同的預設值摘要。用 `policy.ignored_fields` 查看還有哪些舊欄位。若外掛拒絕套用，帳本會顯示原因，外掛會沿用同一個 `boot_id` 下最後一次生效的設定。若啟動時第一次載入就失敗，外掛會採用基本預設值，停用自動替換。已有自動路由的 session 仍會使用請求指定的模型。
 
 要恢復面板編輯或降回 0.4.1，請同時移除 `policy` 並還原原本的四個欄位。先確認模式和四個欄位都已恢復，再降版。若兩種格式並存，舊版外掛可能套用過時的設定。
 
@@ -451,7 +451,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | Codex 說 hook 以代碼 7 或 22 結束 | quota-pilot 0.3.0 沒有 Codex hook 了：從 `~/.codex/config.toml` 刪掉那兩個 hook。 |
 | 帳號沒有 5 小時時段 | 按**重新整理**並檢查是否讀取失敗。帳本明確標示沒有限制時，才表示方案沒有這項限制。否則可能還沒讀到。詳見[額度方塊](#在-claude-code-裡)和[額度讀取規則](docs/architecture.md#reading-quota)。 |
 | 額度列沒有 `Weekly Fable` 這一格 | 從 0.1.19 起，經過 proxy 的 Claude 帳號沒有 5 小時限制時，所有模型都會在空出的位置顯示 Fable，不受哪個額度剩得較少影響。有 5 小時限制的方案維持原本兩格，模型自己的每週額度只有剩得比整週少時才會顯示。Codex 帳號與直接登入 Claude 的 session 都沒有獨立的 Fable 格；Claude Code 不會回報直接登入帳號的 Fable 額度。 |
-| Fable 的每週額度用完時，用 Fable 的 session 就停住 | 在 `fallback_map` 加上 `claude-fable: claude-opus-5-5`，並在 proxy 的設定裡把 `upstream.claude.model-level-cooling` 設為 `true`：否則 CLIProxyAPI 會讓整個帳號的所有模型一起停用，直到那個額度重置。 |
+| Fable 的每週額度用完時，用 Fable 的 session 就停住 | 使用[舊版設定](#設定)時，在 `fallback_map` 加上 `claude-fable: claude-opus-5-5`，並在 proxy 的設定裡把 `upstream.claude.model-level-cooling` 設為 `true`，避免 Fable 拒絕請求後，同一個帳號的其他模型也無法使用。使用 v1 時，若既有路由已暫停，先按 `back` 解除路由，再用 `/model` 選擇可用的模型。 |
 | 用量的 `每週 Fable` 大多是 `首次讀數前已用` | quota-pilot 從 0.2.3 起才記錄 Fable 的讀數。帳號第一次讀到 Fable 額度時已經用掉的部分，沒辦法依專案或 session 拆開；它會一直是一列，那幾天也一直畫斜線，直到那個帳號的 Fable 週額度重置。不用處理。 |
 | 帳本裡沒有 `每週 Fable` 的量表 | 按 **重新整理**，確認是否有讀取失敗。供應商下方若列出 Fable 沒有獨立額度，表示畫面中的帳號回報沒有另設 Fable 額度，Fable 用的是整週額度。沒有這段說明時，也可能是還沒讀到額度。詳見[額度讀取規則](docs/architecture.md#reading-quota)。 |
 | 額度列顯示 `Switched d••• → k••• · reason not recorded` | quota-pilot 比額度列舊，不會記錄 session 換帳號的原因：到面板的插件商店更新它。 |
