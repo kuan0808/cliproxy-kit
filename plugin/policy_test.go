@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -128,10 +129,12 @@ func (p *panel) firstTurn(session string, want bool) {
 	p.t.Helper()
 	state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}})
 	now := time.Now()
-	state.MergePoll("a", "claude", []core.Window{
-		{Kind: "7d", Remaining: 0.5, ResetAt: now.Add(24 * time.Hour), ObservedAt: now},
-		{Kind: "7d_fable", Remaining: 0, ResetAt: now.Add(24 * time.Hour), ObservedAt: now},
-	}, true)
+	reset := now.Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)
+	body := fmt.Sprintf(`{"five_hour":null,"seven_day":{"utilization":50,"resets_at":%q},
+  "limits":[{"kind":"weekly_scoped","scope":{"model":{"display_name":"Fable"}},"percent":100,"resets_at":%q}]}`, reset, reset)
+	if !state.ReadUsage("a", "claude", []byte(body), now) {
+		p.t.Fatal("incomplete synthetic Claude reading")
+	}
 	var reply pluginapi.ModelRouteResponse
 	p.call(pluginabi.MethodModelRoute, pluginapi.ModelRouteRequest{
 		RequestedModel: "claude-fable-5-2", AvailableProviders: []string{"claude"},
