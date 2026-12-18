@@ -121,7 +121,9 @@ unqualified for new personal controls.
 [`identityOf`](../plugin/identity.go) reads each request at routing and again before auth:
 the caller scope, protocol, canonical root and purpose. The purpose is `main`, `child`, `fork`,
 `review`, `side`, `compact` or `unknown`. Anything other than a qualified main turn also gets a
-bounded reason: `no_scope`, `no_session`, `unknown_format`, `socket`, `conflict` or `no_tools`.
+bounded reason. For a child, fork, review, side or compact request it is the purpose's name.
+Otherwise it is `no_scope`, `no_session`, `unknown_format`, `socket`, `conflict` or `no_tools`.
+A request from another caller than the session's principal gets `caller_mismatch`.
 Only the **Candidate** rows of the matrix give a qualified main turn. On Claude Messages,
 Claude Code's session header names the session and must agree with the other session signals.
 It proves nothing by itself: ownership comes from the caller scope. Codex Responses needs no

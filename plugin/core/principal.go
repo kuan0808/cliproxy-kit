@@ -15,6 +15,7 @@ const (
 )
 
 // Why a request is not a qualified main turn, beside its purpose: bounded codes, never the request.
+// A child, fork, review, side or compact request's reason is its purpose's name instead.
 const (
 	ReasonNoScope       = "no_scope"       // no caller scope: the host accepted no principal
 	ReasonNoSession     = "no_session"     // no native session the plugin can name
