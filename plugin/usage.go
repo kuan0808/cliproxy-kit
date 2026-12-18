@@ -1887,10 +1887,7 @@ func groupByProject(shares map[string]*core.Share, served, usedBy map[string]map
 		if sh.Last > p.Last {
 			p.Last = sh.Last
 		}
-		p.Tokens.Input += sh.Tokens.Input
-		p.Tokens.Output += sh.Tokens.Output
-		p.Tokens.CacheRead += sh.Tokens.CacheRead
-		p.Tokens.CacheWrite += sh.Tokens.CacheWrite
+		p.Tokens.Plus(sh.Tokens)
 		accounts := []string{}
 		for acct := range served[id] {
 			accounts = append(accounts, acct)

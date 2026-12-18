@@ -61,6 +61,9 @@ type attemptReport struct {
 		Reasons map[string]int `json:"reasons"`
 		Paths   []attemptPath  `json:"paths"`
 	} `json:"attempts"`
+	Projects []struct {
+		Tokens attemptTokens `json:"tokens"`
+	} `json:"projects"`
 }
 
 // attemptHost is the plugin on an empty home, holding two synthetic accounts whose last reading
@@ -249,8 +252,12 @@ func TestEachAttemptIsCountedOnceOnWhatServedIt(t *testing.T) {
 	}
 
 	doc, body := attemptUsage(t, "/usage", url.Values{})
-	check("the range", doc, 4, 6, 3, map[string]int{"connection": 1, "server": 2},
-		attemptTokens{Input: 1510, Output: 2250, CacheRead: 5100, CacheWrite: 50, Reasoning: 530, Tool: 1200})
+	rangeTokens := attemptTokens{Input: 1510, Output: 2250, CacheRead: 5100, CacheWrite: 50, Reasoning: 530, Tool: 1200}
+	check("the range", doc, 4, 6, 3, map[string]int{"connection": 1, "server": 2}, rangeTokens)
+	// Every request of the range falls in one project, which sums its sessions' tokens of every kind.
+	if len(doc.Projects) != 1 || doc.Projects[0].Tokens != rangeTokens {
+		t.Errorf("projects = %+v, want one that ran %+v", doc.Projects, rangeTokens)
+	}
 	wantPaths := []attemptPath{
 		{Client: "claude", RequestedProvider: "claude", RequestedModel: opus, Provider: "claude", Model: opus, Route: "none",
 			Attempts: 2, Failed: 1, Tokens: attemptTokens{Input: 110, Output: 420, CacheRead: 1000, CacheWrite: 50, Reasoning: 150}},
