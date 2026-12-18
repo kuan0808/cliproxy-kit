@@ -310,7 +310,11 @@ func TestStopDuplicateDuringTitle(t *testing.T) {
 		}
 		if i == 0 {
 			// Side traffic between two creates must not start another logical turn.
-			<-entered
+			select {
+			case <-entered:
+			case <-time.After(30 * time.Second):
+				t.Fatal("create did not reach interceptor")
+			}
 			resp, err := http.Post(url+"/fixture/title", "application/json", strings.NewReader("{}"))
 			if err != nil {
 				t.Fatal(err)
@@ -318,8 +322,10 @@ func TestStopDuplicateDuringTitle(t *testing.T) {
 			resp.Body.Close()
 		}
 	}
-	for h.trace.counts()["submit"] < 2 {
-		time.Sleep(time.Millisecond)
+	for end := time.Now().Add(30 * time.Second); h.trace.counts()["submit"] < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the second create never reached the proxy: %v", h.trace.counts())
+		}
 	}
 	close(release)
 	if _, _, err := conn.ReadMessage(); err != nil {
