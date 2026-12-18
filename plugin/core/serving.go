@@ -49,7 +49,7 @@ func (s *State) BuildForModel(provider, model, session string) Snapshot {
 	}
 	for i, row := range v.Rows {
 		v.Rows[i].Label = labels[row.ID]
-		if ref := s.servingIDs[row.ID].reference; ref != "" && s.inventory[row.ID].ID != "" {
+		if ref := s.referenceLocked(row.ID); ref != "" {
 			v.Rows[i].Reference = ref
 		} else {
 			v.Rows[i].ReferenceReason = "identity_unverified"

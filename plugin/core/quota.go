@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // Shared window keys understood by weekly clients. Only Claude uses "7d_<family>".
@@ -136,7 +138,7 @@ func claudePollKind(key string) string {
 // Supported reports whether quota-pilot reads a provider's quota, and so chooses its accounts.
 // Other providers' requests are left to CLIProxyAPI's own routing and logged with their tokens.
 func Supported(provider string) bool {
-	return provider == "claude" || provider == "codex"
+	return slices.Contains(policy.OrderProviders, provider)
 }
 
 func readHeaders(provider string, headers http.Header, now time.Time) ([]Window, bool) {

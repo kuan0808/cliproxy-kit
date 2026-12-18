@@ -25,13 +25,8 @@ const (
 	traceTTL    = time.Hour
 	activeAfter = time.Hour
 	idleAfter   = 15 * time.Minute
-	// cacheGone is the longest a prompt cache lives (Claude's 1-hour TTL); a session idle that
-	// long rewrites its cache whichever account it lands on.
-	cacheGone = time.Hour
-	// fiveRefillSoon: a 5-hour window this close to its reset counts as refilled for a new session.
-	fiveRefillSoon = 30 * time.Minute
-	maxAcks        = 50
-	agentMarker    = ":agent:"
+	maxAcks     = 50
+	agentMarker = ":agent:"
 )
 
 // Config pairs the effective settings with the status of the latest delivery.
@@ -48,6 +43,11 @@ type Config struct {
 	// ClaudeExtraUsage are the active policy's payer rules. Nothing in this build acts on them: a
 	// rule grants no pick, rank or binding yet. A rejected reload suspends them (RejectConfig).
 	ClaudeExtraUsage []policy.PayerRule
+	// AccountOrder orders a provider's equally ready accounts (order.go); a provider it leaves out
+	// keeps the default order, the earliest reset first, with no word of it on the rows.
+	AccountOrder map[string]policy.Order
+	// Switching times the voluntary moves and the 5-hour exception; nil runs the shipped values.
+	Switching *policy.Switching
 }
 
 var shipped = policy.Defaults().Effective
@@ -74,7 +74,30 @@ func (c Config) Normalized() Config {
 		r = *c.Recovery
 	}
 	c.Recovery = &r
+	sw := shipped.Switching
+	if c.Switching != nil {
+		sw = *c.Switching
+	}
+	c.Switching = &sw
 	return c
+}
+
+// refillSoon is how close to its reset a 5-hour window under the floor counts as refilled for a
+// new session, the reset itself included; zero turns the exception off.
+func (c Config) refillSoon() time.Duration {
+	return time.Duration(c.Switching.RefillSoonMinutes) * time.Minute
+}
+
+// moveAfterIdle is how long a session rests unused before it may move off an account that is now
+// low, and returnAfterIdle before an automatic model route goes back to what it stood in for:
+// by default a prompt cache's life (Claude's 1-hour TTL), past which the move rewrites nothing
+// that would have lasted. Zero turns the move off.
+func (c Config) moveAfterIdle() time.Duration {
+	return time.Duration(c.Switching.MoveAfterIdleHours) * time.Hour
+}
+
+func (c Config) returnAfterIdle() time.Duration {
+	return time.Duration(c.Switching.ReturnAfterIdleHours) * time.Hour
 }
 
 // staleAfter is how old a window may be before it no longer counts for ranking.
@@ -1825,7 +1848,7 @@ func (s *State) needsQuotaReadLocked(in PickInput, now time.Time) bool {
 		}
 	}
 	_, b := s.boundLocked(pickProviders(in), in.Canonical, RootSession(in.Canonical, in.Parent))
-	if b != nil && (b.Reason == switchedReason || now.Sub(b.LastUsed) < cacheGone) {
+	if b != nil && (b.Reason == switchedReason || !s.idleEnoughLocked(b, now)) {
 		return false
 	}
 	best := s.rankLocked(in.Candidates, in.Model, now, true)[0]
@@ -1859,10 +1882,17 @@ func (s *State) refusedLocked(b *Binding, c *Cred, best Ranked, model string, no
 // lives, so the move costs nothing, on an account it would no longer be given while a ready one
 // is offered. A session the user switched stays where they put it.
 func (s *State) moveIdleLocked(b *Binding, c *Cred, best Ranked, model string, now time.Time) bool {
-	if b.Reason == switchedReason || now.Sub(b.LastUsed) < cacheGone || best.Tier != 1 || best.ID == b.AuthID {
+	if b.Reason == switchedReason || !s.idleEnoughLocked(b, now) || best.Tier != 1 || best.ID == b.AuthID {
 		return false
 	}
 	return s.classifyLocked(c, model, now).Tier == 3
+}
+
+// idleEnoughLocked tells whether a binding has rested unused long enough to move while idle; never
+// when the policy turns the move off.
+func (s *State) idleEnoughLocked(b *Binding, now time.Time) bool {
+	idle := s.cfg.moveAfterIdle()
+	return idle > 0 && now.Sub(b.LastUsed) >= idle
 }
 
 // boundLocked returns the thread's own binding, else the one of its main session, with its key.
@@ -1919,6 +1949,11 @@ type Ranked struct {
 	// a new session: within a window use only grows, so one read used up or low before its reset
 	// still is.
 	spent bool
+	// provider and cred are the account as ranked; order is how the account order placed it, nil
+	// when no order of its provider ranked it (order.go).
+	provider string
+	cred     *Cred
+	order    *orderNote
 }
 
 // rankLocked orders candidates for one model. When the host offers an account for that
@@ -1926,7 +1961,10 @@ type Ranked struct {
 func (s *State) rankLocked(cands []Candidate, model string, now time.Time, offered bool) []Ranked {
 	out := make([]Ranked, 0, len(cands))
 	for _, cand := range cands {
-		out = append(out, s.classify(s.candidateLocked(cand), model, now, offered))
+		c := s.candidateLocked(cand)
+		r := s.classify(c, model, now, offered)
+		r.provider, r.cred = c.Provider, c
+		out = append(out, r)
 	}
 	// An account that can serve and is not resting first, whatever its tier; then the resting ones;
 	// then those that cannot serve.
@@ -1962,6 +2000,7 @@ func (s *State) rankLocked(cands []Candidate, model string, now time.Time, offer
 		}
 		return a.ID < b.ID
 	})
+	s.orderReadyLocked(out, model, now)
 	return out
 }
 
@@ -2040,7 +2079,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	weekly, weeklyReset, weeklyPresent, weeklyFresh := s.effective(c, KindWeekly, now)
 	five, fiveReset, fivePresent, fiveFresh := s.effective(c, KindFiveHour, now)
 	// Too little of the 5-hour window left to start a session on, and not refilled soon.
-	fiveLow := fivePresent && math.Round(five*1e4)/100 < s.cfg.MinFiveHourLeftPercent && (fiveReset.IsZero() || fiveReset.Sub(now) > fiveRefillSoon)
+	fiveLow := fivePresent && math.Round(five*1e4)/100 < s.cfg.MinFiveHourLeftPercent && (fiveReset.IsZero() || fiveReset.Sub(now) > s.cfg.refillSoon())
 	// What a reading, fresh or not, proves before its reset: a window whose reset passed reads full.
 	r.spent = weeklyPresent && weekly <= 0 || fivePresent && five <= 0 || fiveLow
 	// A fresh window at zero blocks on its own, whatever the other windows say.

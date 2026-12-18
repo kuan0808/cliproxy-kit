@@ -291,6 +291,11 @@ const normalizeDecision = (value: unknown): QuotaPilotDecision | null => {
     retryAtMs: asInstantMs(value.retry_at),
     offer: asString(value.offer),
     uncertain: asStrings(value.uncertain),
+    warnings: listOf(value.warnings, (warning) =>
+      isRecord(warning) && asString(warning.code)
+        ? { path: asString(warning.path), code: asString(warning.code) }
+        : null
+    ),
     // A decision row's extra_usage is not read: the serving row says it, once per seat.
     rows: listOf(value.rows, (row) =>
       isRecord(row) && asString(row.auth_id)

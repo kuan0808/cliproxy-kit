@@ -579,9 +579,13 @@ accepts no new replacement rules.
    exact model (no `[1m]` or `(high)` suffix, wildcard or alias), `mode: standard` and the caller's
    selector in `payer_scope` (`sel-` and 24 hex digits, never a key or a label). `manual` and
    `automatic` stay off unless set to `true`. This build checks the rules and counts them in the
-   digest, but no pick, rank or binding follows from one yet. Other features require their
-   defaults. The [example](plugin/policy/example.yaml) illustrates unsupported options and will be
-   rejected.
+   digest, but no pick, rank or binding follows from one yet. `account_order` ranks a provider's
+   equally ready accounts: `claude: {by: most_left}`, or `by: listed` with `accounts` copied from
+   the Ledger's "Account references for a settings file" (see
+   [Account order](docs/architecture.md#account-order)). `switching` sets `refill_soon_minutes`
+   (0 to 60), `move_after_idle_hours` and `return_after_idle_hours` (0 to 23). Other features
+   require their defaults. The [example](plugin/policy/example.yaml) illustrates unsupported
+   options and will be rejected.
 2. From `plugin/`, run `go run ./cmd/check-policy < snippet.yaml` on the plugin settings alone,
    including the `policy:` key, before applying them. This catches duplicate keys a host may
    discard. With the management key, the running proxy's `validate` and `preview`

@@ -119,6 +119,10 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, *Problem) {
 				return nil, err
 			}
 			switch path {
+			case "policy.account_order":
+				if !slices.Contains(OrderProviders, name) {
+					return nil, &Problem{childPath, "unsupported_provider"}
+				}
 			case "policy.context_lengths":
 				name = ModelKey(name)
 			case "policy.fallback_map":

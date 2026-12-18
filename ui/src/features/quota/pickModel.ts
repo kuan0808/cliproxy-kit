@@ -84,6 +84,8 @@ export interface LedgerPick {
   extraUsage: Map<string, QuotaPilotExtraUsage>;
   /** Sign-ins with their full account reference, or why they have none, in id order. */
   references: { id: string; label: string; reference: string }[];
+  /** How many references the policy's account order lists that match no verified account. */
+  orderUnknown: number;
 }
 
 /**
@@ -145,6 +147,7 @@ export function buildLedgerPick(
     references: view.serving.rows
       .filter((row) => rows.has(row.id))
       .map((row) => ({ id: row.id, label: row.label, reference: row.reference })),
+    orderUnknown: decision.warnings.filter((w) => w.code === 'unknown_reference').length,
   };
 }
 

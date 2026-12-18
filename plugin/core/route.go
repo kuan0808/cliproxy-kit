@@ -140,7 +140,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	// An automatic route is decided again when going back costs nothing (what it stood in for can
 	// serve, and the session has rested past its cache), or when its own target has run out.
 	if routed && r.Auto && in.Turn && in.InventoryRead != "failed" && in.QuotaRead != "failed" {
-		rested := now.Sub(r.At) >= cacheGone
+		rested := s.cfg.returnAfterIdle() > 0 && now.Sub(r.At) >= s.cfg.returnAfterIdle()
 		health := s.healthLocked(from, in.RequestedModel, now)
 		free := rested && health == "healthy"
 		if free || s.healthLocked(r.Provider, r.Model, now) == "exhausted" {

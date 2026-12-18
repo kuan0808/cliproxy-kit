@@ -42,11 +42,22 @@ export function rankText(
   const backText = back !== null && back > now ? whenText(back, now, locale) : '';
   switch (row.reasonCode) {
     case 'ready': {
+      // Ranked by the policy's account order (reason_params.order_by): its place, or what is left.
+      if (params.listed_position)
+        return t('quota_ledger.pick_rank_listed', { position: params.listed_position });
+      if (params.left_percent && params.window)
+        return t('quota_ledger.pick_rank_left', { quota, left: params.left_percent });
       const reset = instant(params.reset_at);
       if (!params.window) break;
-      return reset !== null && reset > now
-        ? t('quota_ledger.pick_rank_ready', { quota, when: whenText(reset, now, locale) })
-        : t('quota_ledger.pick_rank_ready_plain', { quota });
+      const ready =
+        reset !== null && reset > now
+          ? t('quota_ledger.pick_rank_ready', { quota, when: whenText(reset, now, locale) })
+          : t('quota_ledger.pick_rank_ready_plain', { quota });
+      if (params.order_fallback === 'unlisted')
+        return t('quota_ledger.pick_rank_unlisted', { rank: ready });
+      if (params.order_fallback === 'identity_unverified')
+        return t('quota_ledger.pick_rank_unverified', { rank: ready });
+      return ready;
     }
     case 'quota_unknown':
       return params.window
@@ -223,6 +234,64 @@ export function whyText(
       : t('quota_ledger.pick_why_held', { account: name(chosen), rank: own });
   }
   if (!runnerUp) return t('quota_ledger.pick_why_only', { account: name(chosen), rank: own });
+  const ordered = orderWhy(t, chosen, runnerUp, name, locale);
+  if (ordered) return ordered;
+  const why = resetWhy(t, chosen, runnerUp, own, name, now, locale);
+  // Most left cannot weigh accounts held to different limits; the default order decides then.
+  return chosen.params.order_fallback === 'incomparable' && runnerUp.reasonCode === 'ready'
+    ? t('quota_ledger.pick_why_incomparable', { why })
+    : why;
+}
+
+/**
+ * Why the account given wins under the policy's account order, against a runner-up that is ready
+ * too: its place on the list, what it has left, or an equal rank the account ID decides. Null when
+ * the order did not decide it.
+ */
+function orderWhy(
+  t: TFunction,
+  chosen: QuotaPilotDecisionRow,
+  runnerUp: QuotaPilotDecisionRow,
+  name: NameOfRow,
+  locale?: string
+) {
+  if (runnerUp.reasonCode !== 'ready') return null;
+  const mine = chosen.params;
+  const theirs = runnerUp.params;
+  if (theirs.tie === 'id')
+    return t('quota_ledger.pick_why_tie', { account: name(chosen), runner: name(runnerUp) });
+  if (mine.listed_position && mine.listed_position !== theirs.listed_position)
+    return t('quota_ledger.pick_why_listed', { account: name(chosen), runner: name(runnerUp) });
+  if (mine.left_percent && theirs.left_percent && mine.window) {
+    const quota = quotaOf(t, mine.window, locale);
+    return theirs.window === mine.window
+      ? t('quota_ledger.pick_why_more_left', {
+          quota,
+          left: mine.left_percent,
+          runner: name(runnerUp),
+          runnerLeft: theirs.left_percent,
+        })
+      : t('quota_ledger.pick_why_more_left_other', {
+          quota,
+          left: mine.left_percent,
+          runner: name(runnerUp),
+          runnerQuota: quotaOf(t, theirs.window ?? '', locale),
+          runnerLeft: theirs.left_percent,
+        });
+  }
+  return null;
+}
+
+/** Why the account given wins by the default order: its reset against the runner-up's. */
+function resetWhy(
+  t: TFunction,
+  chosen: QuotaPilotDecisionRow,
+  runnerUp: QuotaPilotDecisionRow,
+  own: string,
+  name: NameOfRow,
+  now: number,
+  locale?: string
+) {
   const mine = instant(chosen.params.reset_at);
   const theirs = instant(runnerUp.params.reset_at);
   if (

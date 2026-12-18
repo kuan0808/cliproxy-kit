@@ -262,6 +262,8 @@ func revisionConfig(status policy.Status, rev policy.Revision) core.Config {
 		ContextLengths:         rev.ContextLengths,
 		Recovery:               &rev.Recovery,
 		ClaudeExtraUsage:       rev.ClaudeExtraUsage,
+		AccountOrder:           rev.AccountOrder,
+		Switching:              &rev.Switching,
 	}
 }
 

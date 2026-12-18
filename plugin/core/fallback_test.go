@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 const fable = "claude-fable-5-2"
@@ -567,6 +569,39 @@ func TestAnAutomaticRouteEndsOnceItCostsNothing(t *testing.T) {
 	fresh()
 	if d := s.Route(in); d.Handled || routeOf(s) != nil {
 		t.Fatalf("after an hour's rest with Fable back: %+v route %+v", d, routeOf(s))
+	}
+}
+
+// The policy's return_after_idle_hours sets that rest: a route stays a second short of it, ends at
+// it, and at zero never ends by resting.
+func TestThePolicyTimesTheAutomaticRoutesReturn(t *testing.T) {
+	for _, tc := range []struct {
+		hours int
+		rest  time.Duration
+		ended bool
+	}{
+		{2, 2*time.Hour - time.Second, false},
+		{2, 2 * time.Hour, true},
+		{0, 23 * time.Hour, false},
+	} {
+		s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5"},
+			Switching: &policy.Switching{RefillSoonMinutes: 30, MoveAfterIdleHours: 1, ReturnAfterIdleHours: tc.hours}})
+		claude := []string{inventory[0].ID, inventory[1].ID} // the shared inventory's Claude accounts
+		for _, id := range claude {
+			fableLeft(s, c, id, 0)
+		}
+		if d := s.Route(in); !d.Handled {
+			t.Fatalf("setup route = %+v", d)
+		}
+		c.add(tc.rest)
+		s.UpdateInventory(inventory)
+		for _, id := range claude {
+			weeklyOnly(s, c, id, 0.5, 3*24*time.Hour)
+			s.MergeWindows(id, "claude", []Window{{Kind: "7d_fable", Remaining: 1, ResetAt: c.t.Add(7 * 24 * time.Hour), ObservedAt: c.t}})
+		}
+		if d := s.Route(in); d.Handled == tc.ended || (routeOf(s) == nil) != tc.ended {
+			t.Errorf("return after %dh, rested %s: %+v route %+v", tc.hours, tc.rest, d, routeOf(s))
+		}
 	}
 }
 

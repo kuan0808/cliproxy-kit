@@ -71,7 +71,12 @@ func TestPolicyFileChecks(t *testing.T) {
 		{"policy: {version: 1, fallback_map: {'claude:m': [{provider: claude, model: M, mode: auto}]}}", "self_replacement"},
 		{"policy: {version: 1, fallback_map: {'claude:m': [{provider: claude, model: N, mode: auto}]}}", "unsupported"},
 		{"policy: {version: 1, account_order: {claude: {by: listed, accounts: []}}}", "invalid_order"},
-		{"policy: {version: 1, switching: {return_after_idle_hours: 0}}", "unsupported"},
+		{"policy: {version: 1, account_order: {gemini: {by: reset_first}}}", "unsupported_provider"},
+		{"policy: {version: 1, account_order: {claude: {by: listed, accounts: [acc_B2, acc_B2]}}}", "invalid_order"},
+		{"policy: {version: 1, account_order: {claude: {by: listed, accounts: [label-b]}}}", "invalid_order"},
+		{"policy: {version: 1, account_order: {claude: {by: most_left, accounts: [acc_B2]}}}", "invalid_order"},
+		{"policy: {version: 1, switching: {refill_soon_minutes: 61}}", "out_of_range"},
+		{"policy: {version: 1, switching: {move_after_idle_hours: 24}}", "out_of_range"},
 		{"policy: {version: 1, recovery: {retry_window_seconds: -1}}", "out_of_range"},
 		{"policy: {version: 1, recovery: {retry_window_seconds: 11}}", "out_of_range"},
 		{"policy: {version: 1, recovery: {rest_window_minutes: 0}}", "out_of_range"},
@@ -125,6 +130,10 @@ func TestPolicyBoundariesAndExplicitOverrides(t *testing.T) {
 		"transfer: {remind_below_percent: 0}, switching: {}, fallback_map: {}",
 		"recovery: {retry_window_seconds: 0, rest_window_minutes: 1, first_rest_minutes: 1, max_rest_minutes: 1}",
 		"recovery: {retry_window_seconds: 10, rest_window_minutes: 60, first_rest_minutes: 60, max_rest_minutes: 60}",
+		"switching: {refill_soon_minutes: 0, move_after_idle_hours: 0, return_after_idle_hours: 0}",
+		"switching: {refill_soon_minutes: 60, move_after_idle_hours: 23, return_after_idle_hours: 23}",
+		"account_order: {claude: {by: most_left}, codex: {by: reset_first}}",
+		"account_order: {claude: {by: listed, accounts: [acc_B2, acc_A1]}}",
 	} {
 		if _, err := policy.Read([]byte("policy: {version: 1, " + fields + "}")); err != nil {
 			t.Fatal(fields, err)
@@ -134,8 +143,14 @@ func TestPolicyBoundariesAndExplicitOverrides(t *testing.T) {
 	if _, err := policy.Read([]byte("policy: {version: 1, fallback_map: {'claude:m': []}}")); err == nil || err.Code != "unsupported" {
 		t.Fatal(err)
 	}
+	// An account order is kept as written: the listed references in their order, each method by name.
+	got, err := policy.Read([]byte("policy: {version: 1, account_order: {claude: {by: listed, accounts: [acc_B2, acc_A1]}, codex: {by: most_left}}}"))
+	if err != nil || !reflect.DeepEqual(got.Revision.AccountOrder, map[string]policy.Order{
+		"claude": {By: "listed", Accounts: []string{"acc_B2", "acc_A1"}}, "codex": {By: "most_left"}}) {
+		t.Fatal(got.Revision.AccountOrder, err)
+	}
 	// Zero is a value of its own, not a missing one: it turns the retry off.
-	got, err := policy.Read([]byte("policy: {version: 1, recovery: {retry_window_seconds: 0}}"))
+	got, err = policy.Read([]byte("policy: {version: 1, recovery: {retry_window_seconds: 0}}"))
 	if err != nil || got.Revision.Recovery != (policy.Recovery{RetryWindowSeconds: 0, RestWindowMinutes: 15, FirstRestMinutes: 5, MaxRestMinutes: 60}) ||
 		got.Revision.Digest == policy.Defaults().Digest {
 		t.Fatal(got.Revision, err)

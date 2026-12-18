@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // One decision for a pick and its explanation (docs/adr/0007): decideLocked reads the state as a
@@ -84,6 +86,9 @@ type Decision struct {
 	Uncertain            []string      `json:"uncertain,omitempty"`
 	ExtraUsagePermission string        `json:"extra_usage_permission"`
 	Rows                 []DecisionRow `json:"rows"`
+	// Warnings name the listed references of the provider's account order that match no verified
+	// account (WarnUnknownReference): the order skips them. Management readers only.
+	Warnings []*policy.Problem `json:"warnings,omitempty"`
 
 	why     leaving  // a move's cause, for the displaced record
 	episode *episode // a held or kept retry
@@ -281,6 +286,9 @@ func (s *State) rowsLocked(ranked []Ranked) []DecisionRow {
 		if !r.BackAt.IsZero() && (r.Code == RankUsedUp || r.Code == RankLow) {
 			params["back_at"] = r.BackAt.UTC().Format(time.RFC3339)
 		}
+		if r.order != nil {
+			r.order.params(params)
+		}
 		if len(params) > 0 {
 			row.Params = params
 		}
@@ -309,6 +317,9 @@ func (s *State) decorateLocked(d *Decision, in PickInput, now time.Time) {
 	}
 	if d.Bound != "" {
 		d.Takeover = s.takeoverAt(d.Bound, in.Model, now, in.Candidates)
+	}
+	if d.Provider != "" {
+		d.Warnings = s.orderWarningsLocked(s.cfg.AccountOrder, d.Provider)
 	}
 	if (d.Outcome == OutcomePick || d.Outcome == OutcomeKeep) && s.needsQuotaReadLocked(in, now) {
 		d.Uncertain = append(d.Uncertain, UncertainRead)

@@ -196,6 +196,11 @@ export interface QuotaPilotDecision {
   /** What it cannot know: `offer_assumed`, `registry_unchecked`… */
   uncertain: string[];
   rows: QuotaPilotDecisionRow[];
+  /**
+   * The account order's listed references that match no verified account, by their place in the
+   * policy (`unknown_reference`): the order skips them.
+   */
+  warnings: { path: string; code: string }[];
 }
 
 /** The model snapshot's own parts. */

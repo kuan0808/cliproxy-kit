@@ -46,12 +46,14 @@ uses the session's account and never moves it. Quota-pilot chooses a new binding
 
 1. the account the user switched the session to, when it is offered;
 2. accounts with weekly quota left for the model and enough of their 5-hour window: at least
-   `min_five_hour_left_percent` (25 by default) left, or a reset within 30 minutes. Claude needs
+   `min_five_hour_left_percent` (25 by default) left, or a reset within
+   `switching.refill_soon_minutes` (30 by default, the boundary included). Claude needs
    a fresh 5-hour reading or confirmation that the plan has no such limit. For Codex the check
    applies only when a 5-hour window is present. The soonest weekly
    reset comes first, so quota that would expire unused is used first, and a window that names no
    reset comes after every one that does; a model with a weekly window of its own (Fable) goes by
-   that window's reset;
+   that window's reset. The policy's [account order](#account-order) can rank these accounts
+   differently;
 3. accounts without a weekly ranking, including unknown quota and Codex accounts with only
    a measured non-weekly limit. Within this tier a last reading showing a spent week or a
    spent or low 5-hour window still puts the account last until reset, even if stale.
@@ -81,7 +83,8 @@ either and arriving late changes neither the binding nor its recorded message-th
 (`TestAnOlderThreadedSuccessDoesNotMoveAFresherBinding` in `plugin/core/core_test.go`).
 An account read as used up often answers a while longer, so its sessions stay until it turns a
 request away; from then on each of them leaves at its next request for a ready account, without
-waiting to be refused itself. It also moves when its session has been idle for an hour, so its
+waiting to be refused itself. It also moves when its session has been idle for
+`switching.move_after_idle_hours` (1 by default; 0 never moves it), so its
 prompt cache is gone anyway, while its account is no longer one a new session would get: the next
 request goes to the best account at no cost. A session the user switched stays. A binding or route
 the proxy chose lives in `state.json` for 24 hours after its last use, and one the user chose for 30
@@ -116,6 +119,36 @@ cooldown for Claude (`upstream.claude.model-level-cooling: true`): off, its defa
 refusal holds the whole account back and the fallback has no account to run on. The Ledger reads
 that one setting by its own path and notes beside such a rule when it is off or cannot be read
 ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
+
+### Account order
+
+The policy's `account_order` maps `claude` or `codex` to how that provider's equally ready accounts
+rank. Equally ready means offered, able to serve the model, not resting and above the floor (step 2
+above). Every other account keeps its default place after them. The order therefore never offers an
+account that is not ready, adds a destination, starts or spends a retry, creates a stop or crosses
+a provider. A provider left out ranks as before, and its rows carry no order parameters.
+
+| `by` | Ready accounts rank by |
+| --- | --- |
+| `reset_first` | The default: the earliest relevant reset. One without a known reset comes after those with one. |
+| `most_left` | The highest fraction left of each account's tightest limit (weekly, 5-hour, the model's own week, fresh Codex slots), in hundredths. When the ready accounts' limits differ in kind, they keep the default order (`order_fallback: incomparable`). |
+| `listed` | `accounts`, a list of [opaque account references](#serving-accounts) (`acc_...`). An account missing from the list follows in default order (`unlisted`), as does one whose identity is unproven and so has no reference (`identity_unverified`). |
+
+Equal values break by the default order (`tie: id`). A listed reference matching no verified
+account of that provider is skipped. Validation, preview and the decision report it as a warning
+`{path: "policy.account_order[i].accounts[j]", code: "unknown_reference"}`, with `i` the
+provider's place in name order. The warning never echoes the reference.
+
+The order decides only new bindings. A session bound to an account, one the user switched and one a
+retry holds keep their account. A policy edit therefore never moves a session by itself. The usual
+rules still apply: a takeover commits only after a success, there is no automatic return to the
+first account, and a child thread binds on its own. The same evaluator ranks the pick, the
+[preview](#policy-operations), the Ledger and `/pool-v2`, so a preview under the same offers names
+the account the pick gets. The [forecast](#quota-left-over-time) keeps its own reset-first draw over
+the same accounts. Each ready row's `reason_params` adds
+`order_by`, plus `listed_position`, `left_percent` (most_left, which names the limiting `window`
+instead of `reset_at`), `order_fallback`, `reset: unknown` or `tie: id` where they apply. Pool v1,
+pool v2 and the CLI never carry a reference.
 
 ### When an account fails
 
@@ -303,7 +336,8 @@ alerts or controls, so `/model` takes effect before the next request reaches the
   by default. Codex cached input counts once. Interception stops an oversized routed request
   from falling through to the original provider. The band says why.
 - **It stays.** The fallback's prompt cache is the warm one, so an automatic route ends by itself
-  only when that costs nothing: at the session's first turn after an hour without a routed request,
+  only when that costs nothing: at the session's first turn after `switching.return_after_idle_hours`
+  (1 by default; 0 never ends it this way) without a routed request,
   once the model it stood in for can serve again. Before ending or replacing the route, an account
   list older than 30 seconds must be read again. If source quota is unknown after that rest, the
   request asks the existing poller for a fresh reading with a two-second deadline. The request
@@ -311,7 +345,7 @@ alerts or controls, so `/model` takes effect before the next request reaches the
   inventory can introduce accounts whose quota is unknown. A failed read or timeout preserves the
   existing route and still finalizes its routing decision. Every finalized routed request advances
   its timestamp, including after a failed or still-unknown reading: that turn warms the fallback's
-  cache again, so a free return waits for another hour of rest. The same timestamp keeps an active
+  cache again, so a free return waits for another full rest. The same timestamp keeps an active
   route alive through Sweep and persistence. Ordinary turns never ask for this poll. This applies
   within a provider and across providers. The read-finalization invariant is covered by
   `TestAttemptedRouteReadsAlwaysFinalize` in `plugin/core/fallback_test.go` and the request-driver
@@ -1092,9 +1126,11 @@ same policy with the digest it had before the list existed. The boot, wrapper, i
 and host file tag are outside the digest. A matching digest cannot prove persistence or guard a
 write.
 
-Only the floor, polling interval, context overrides and [recovery](#when-an-account-fails)
-support nondefault values here, with the payer rules below. The compiler rejects nondefault
-ordering, replacement, switching and transfer options.
+Only the floor, polling interval, context overrides, [recovery](#when-an-account-fails), the
+[account order](#account-order) and `switching` timings support nondefault values here, with the
+payer rules below. The compiler rejects nondefault replacement and transfer options. `switching`
+holds `refill_soon_minutes` (0 to 60), `move_after_idle_hours` and `return_after_idle_hours`
+(0 to 23).
 An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
 a header cannot prove caller scope. Only a qualified main turn could take a local automatic
 replacement, provisional for its caller until that turn succeeds
@@ -1139,7 +1175,7 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 | Route | Request | Answer |
 | --- | --- | --- |
 | `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files). |
-| `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `warnings` and `errors`. |
+| `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
 
 `capabilities.options` names each policy option and whether this build accepts a value other than
@@ -1164,7 +1200,8 @@ source format), `purpose` (`main` or `side`) and optionally `input_tokens` up to
 
 - `decision`: the [model snapshot's preview](#serving-accounts) of a new session for that provider
   and model, from the same evaluator as a pick, on the accounts and readings held now, but under
-  the draft's floor, polling interval and context overrides instead of the running ones. The
+  the draft's floor, polling interval, context overrides, account order and switching timings
+  instead of the running ones. The
   running settings never change. Client, format, purpose and size change no decision in this build.
 - `snapshot_id` (`<boot_id>:<nanoseconds>`) and `generated_at` name the moment it read.
 - `stop`: null, or `host_selects` with the decision's `why` when quota-pilot leaves the request

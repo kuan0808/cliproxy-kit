@@ -19,7 +19,7 @@ import (
 
 // The policy operations (docs/architecture.md, "Policy operations") serve the management key
 // only: each answers its exact management path, so a client-key resource path never reaches one.
-// None writes settings, reads quota, lists accounts or changes the state.
+// None writes settings, reads quota, asks the host for its accounts or changes the state.
 var policyOperations = map[string]struct {
 	method string
 	handle func([]byte) ([]byte, error)
@@ -35,7 +35,7 @@ type draftVerdict struct {
 	Valid    bool              `json:"valid"`
 	Digest   string            `json:"digest,omitempty"`
 	Policy   *policy.Effective `json:"effective,omitempty"`
-	Warnings []string          `json:"warnings"`
+	Warnings []*policy.Problem `json:"warnings"`
 	Errors   []*policy.Problem `json:"errors"`
 	Preview  *draftPreview     `json:"preview,omitempty"`
 }
@@ -141,12 +141,18 @@ func previewResponse(body []byte) ([]byte, error) {
 	return jsonResponse(http.StatusOK, v)
 }
 
+// accepted is the verdict on a valid draft: its effective policy and digest, and what it names
+// that the proxy does not hold (core.OrderWarnings), as read from the state, which it leaves as is.
 func accepted(rev policy.Revision) draftVerdict {
-	return draftVerdict{Valid: true, Digest: rev.Digest, Policy: &rev.Effective, Warnings: []string{}, Errors: []*policy.Problem{}}
+	warnings := state.OrderWarnings(rev.AccountOrder)
+	if warnings == nil {
+		warnings = []*policy.Problem{}
+	}
+	return draftVerdict{Valid: true, Digest: rev.Digest, Policy: &rev.Effective, Warnings: warnings, Errors: []*policy.Problem{}}
 }
 
 func rejected(status int, problem *policy.Problem) ([]byte, error) {
-	return jsonResponse(status, draftVerdict{Warnings: []string{}, Errors: []*policy.Problem{problem}})
+	return jsonResponse(status, draftVerdict{Warnings: []*policy.Problem{}, Errors: []*policy.Problem{problem}})
 }
 
 func jsonResponse(status int, doc any) ([]byte, error) {

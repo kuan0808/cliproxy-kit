@@ -316,6 +316,127 @@ describe('the extra usage line', () => {
   });
 });
 
+/**
+ * The fixture's two rows ranked by an account order: b first, then a, each ready, with the
+ * parameters the plugin adds for the method (`plugin/core/order.go`).
+ */
+const ordered = (b: Record<string, string>, a: Record<string, string>, warnings: unknown[] = []) =>
+  viewWith((raw) => {
+    const [bob, alice] = raw.preview.rows;
+    Object.assign(alice, { tier: 1, reason_code: 'ready', reason: 'listed in the account order' });
+    delete (alice as { back_at?: string }).back_at;
+    bob.reason_params = { window: '7d', reset_at: '2026-10-10T00:00:00Z', ...b };
+    alice.reason_params = { window: '7d', reset_at: '2026-10-05T00:00:00Z', ...a };
+    (raw.preview as { warnings?: unknown[] }).warnings = warnings;
+  });
+
+describe('the account order in words', () => {
+  const why = (v: QuotaPilotModelView) => text(panel(buildLedgerPick(v)));
+
+  test('a list says each place, and why the first wins over the next', () => {
+    const v = ordered(
+      { order_by: 'listed', listed_position: '1' },
+      { order_by: 'listed', listed_position: '2' }
+    );
+    expect(why(v)).toContain('Both accounts meet the floor; b••• is listed before a•••.');
+    expect(rankText(i18n.t, v.preview.rows[1], NOW_MS, 'en')).toBe('Number 2 in the account order');
+  });
+
+  test('a low account stays below the floor whatever the list says (P2-2)', () => {
+    const v = viewWith((raw) => {
+      const [bob, alice] = raw.preview.rows;
+      bob.reason_params = { window: '7d', order_by: 'listed', listed_position: '2' } as never;
+      Object.assign(alice, { tier: 3, reason_code: 'five_hour_low' });
+      alice.reason_params = { window: '5h', floor_percent: '30' } as never;
+      delete (alice as { back_at?: string }).back_at;
+    });
+    expect(why(v)).toContain(
+      'b•••: Number 2 in the account order. Next: a•••: 5-hour quota below the 30% floor.'
+    );
+  });
+
+  test('most left compares what each has left, on the same limit or naming the other', () => {
+    const same = ordered(
+      { order_by: 'most_left', window: '5h', left_percent: '48' },
+      { order_by: 'most_left', window: '5h', left_percent: '26' }
+    );
+    expect(why(same)).toContain('5-hour quota has 48% left, more than a•••’s 26%.');
+    expect(rankText(i18n.t, same.preview.rows[1], NOW_MS, 'en')).toBe('5-hour quota: 26% left');
+    const other = ordered(
+      { order_by: 'most_left', window: '5h', left_percent: '48' },
+      { order_by: 'most_left', window: '7d', left_percent: '30' }
+    );
+    expect(why(other)).toContain(
+      '5-hour quota has 48% left, more than a•••’s Weekly quota at 30%.'
+    );
+  });
+
+  test('an equal rank, limits that differ and an unlisted account each say so', () => {
+    expect(
+      why(ordered({ order_by: 'reset_first' }, { order_by: 'reset_first', tie: 'id' }))
+    ).toContain('b••• and a••• rank alike; the account ID decides.');
+    const incomparable = ordered(
+      { order_by: 'most_left', order_fallback: 'incomparable' },
+      { order_by: 'most_left', order_fallback: 'incomparable' }
+    );
+    expect(why(incomparable)).toContain(
+      'Their limits differ, so the default order decides. b•••: Weekly quota resets'
+    );
+    const unlisted = ordered(
+      { order_by: 'listed', listed_position: '1' },
+      { order_by: 'listed', order_fallback: 'unlisted' }
+    );
+    expect(rankText(i18n.t, unlisted.preview.rows[1], NOW_MS, 'en')).toMatch(
+      /^Weekly quota resets .+ · not in the account order$/
+    );
+    const unverified = ordered(
+      { order_by: 'listed', listed_position: '1' },
+      { order_by: 'listed', order_fallback: 'identity_unverified' }
+    );
+    expect(rankText(i18n.t, unverified.preview.rows[1], NOW_MS, 'en')).toContain(
+      'identity not verified, so not ordered by the list'
+    );
+  });
+
+  test('a listed reference no verified account matches is counted, never shown', () => {
+    const v = ordered(
+      { order_by: 'listed', listed_position: '1' },
+      { order_by: 'listed', listed_position: '2' },
+      [{ path: 'policy.account_order[0].accounts[2]', code: 'unknown_reference' }]
+    );
+    const words = why(v);
+    expect(words).toContain(
+      '1 account in the account order matches no verified account; the order skips it.'
+    );
+    expect(words).not.toContain('policy.account_order');
+    expect(why(ordered({}, {}))).not.toContain('account order');
+  });
+
+  test('reads in Traditional Chinese as the reviewed mockup words it', async () => {
+    await i18n.changeLanguage('zh-TW');
+    try {
+      expect(
+        why(
+          ordered(
+            { order_by: 'listed', listed_position: '1' },
+            { order_by: 'listed', listed_position: '2' }
+          )
+        )
+      ).toContain('兩個帳號都達到門檻，b••• 排在 a••• 前面。');
+      expect(
+        why(
+          ordered(
+            { order_by: 'most_left', window: '5h', left_percent: '48' },
+            { order_by: 'most_left', window: '5h', left_percent: '26' }
+          )
+        )
+      ).toContain('5 小時額度剩餘 48%，比 a••• 的 26% 多。');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+});
+
 describe('the Ledger around the pick', () => {
   test('keeps the plugin settings link and adds no other', () => {
     const html = ledger(buildLedgerPick(view));
