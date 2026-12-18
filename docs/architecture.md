@@ -724,11 +724,12 @@ environment and exit codes. Why a client key, and why a read may poll:
 [ADR-0011](adr/0011-an-agent-reads-the-pool-with-a-client-key.md).
 
 Each call first allows 10 seconds to poll [eligible accounts](#reading-quota) without a
-successful or rate-limited poll in the last two polling intervals. If an account's weekly reset
-has passed, its refresh interval drops to one minute. The pool requests this check at most
-once a minute across all callers. A `/pool` call does not restart idle polling. Concurrent callers
-wait for that read independently. If the wait ends before scheduling finishes, the pool uses
-the readings already on hand. If a scheduled usage read is still unfinished when the wait ends,
+successful or rate-limited poll in the last two polling intervals. Once a weekly window in the
+pool reaches its reset time, that account's refresh interval drops to one minute.
+The pool requests this check at most once a minute across all callers. A `/pool` call does
+not restart idle polling. Concurrent callers wait for that read independently.
+If the wait ends before scheduling finishes, the pool uses the readings already on hand.
+If a scheduled usage read is still unfinished when the wait ends,
 the response shows `read_failure: "late"` for every sign-in sharing that read. This flag
 alone does not change `weekly_read` or the verdict. Both still depend on the windows held
 when the plugin builds the response. Another caller can still receive the new reading.
@@ -883,7 +884,7 @@ Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (opti
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
 one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers
-`{read, failed: [{account, label, failure, status, additional_labels?}], complete, login_timeout?}`.
+`{read, failed: [{account, label?, failure, status?, additional_labels?}], complete, login_timeout?}`.
 The [quota check deadline](#reading-quota) covers scheduling and waiting for reads.
 Refresh also reads the model registry and flushes
 the usage log before replying. If the account list is missing or empty, or the deadline
@@ -894,9 +895,12 @@ can explain which step timed out. Once scheduling finishes, `complete` stays tru
 every read times out.
 
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
-sign-in used for the request. When a failure affects other sign-ins on that read, the entry
-also includes their masked labels in `additional_labels`. The page counts and lists all
-affected sign-ins. A 401 or 403 names only the sign-in whose token was refused.
+sign-in used for the request. The page uses the masked `label` when available and falls back
+to `account`. Only `refused`, `limited` and `http` include `status`. For a 401 or 403, Refresh
+names only the sign-in whose token was refused. It does not retry with another token in
+the same check.
+For other shared failures, `additional_labels` lists the other sign-ins by masked label so
+the page can count and display each affected sign-in.
 Profile checks alone do not count. Refresh and `/pool` can wait
 for a Claude profile check until their own deadlines. If the check is still running then,
 each reports the completed usage result, including any provider error.
