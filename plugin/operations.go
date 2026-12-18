@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -166,12 +167,14 @@ func readDraft(body []byte, preview bool) (draft, request *yaml.Node, status int
 	case !json.Valid(body):
 		return nil, nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: "invalid_json"}
 	}
-	var doc yaml.Node
-	if yaml.Unmarshal(body, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	root, err := jsonNode(dec)
+	if err != nil || root.Kind != yaml.MappingNode {
 		return nil, nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: "expected_object"}
 	}
 	var version *yaml.Node
-	names, fields, problem := fieldsOf(doc.Content[0], "body")
+	names, fields, problem := fieldsOf(root, "body")
 	if problem != nil {
 		return nil, nil, http.StatusBadRequest, problem
 	}
@@ -202,6 +205,53 @@ func readDraft(body []byte, preview bool) (draft, request *yaml.Node, status int
 		return nil, nil, http.StatusBadRequest, problem
 	}
 	return draft, request, http.StatusOK, nil
+}
+
+// jsonNode reads one JSON value as the node the policy compiler takes, keeping key order and
+// repeated keys for it to judge. JSON escapes are decoded as JSON defines them, which YAML's
+// parser does not do for every one. A number is an integer when written without a fraction or
+// exponent.
+func jsonNode(dec *json.Decoder) (*yaml.Node, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	scalar := func(tag, value string) *yaml.Node {
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}
+	}
+	switch v := tok.(type) {
+	case json.Delim:
+		n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		if v == '{' {
+			n.Kind, n.Tag = yaml.MappingNode, "!!map"
+		}
+		for dec.More() {
+			if n.Kind == yaml.MappingNode {
+				key, err := dec.Token()
+				if err != nil {
+					return nil, err
+				}
+				n.Content = append(n.Content, scalar("!!str", key.(string)))
+			}
+			item, err := jsonNode(dec)
+			if err != nil {
+				return nil, err
+			}
+			n.Content = append(n.Content, item)
+		}
+		_, err = dec.Token() // the closing delimiter
+		return n, err
+	case string:
+		return scalar("!!str", v), nil
+	case json.Number:
+		if strings.ContainsAny(string(v), ".eE") {
+			return scalar("!!float", string(v)), nil
+		}
+		return scalar("!!int", string(v)), nil
+	case bool:
+		return scalar("!!bool", strconv.FormatBool(v)), nil
+	}
+	return scalar("!!null", "null"), nil
 }
 
 // fieldsOf is a mapping's names in order and its values by name; a duplicate or a name that is no

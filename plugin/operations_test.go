@@ -155,6 +155,11 @@ func TestValidateOperation(t *testing.T) {
 	if _, doc := operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.digest").Str != valid.Get("digest").Str {
 		t.Fatalf("schema reports %s", doc.Get("active").Raw)
 	}
+	// Every JSON escape reads as JSON defines it, including an escaped slash and a surrogate pair.
+	status, doc = validate(t, `{"version":1,"context_lengths":{"vendor\/m1":5,"m\ud83d\ude00":6}}`)
+	if status != http.StatusOK || doc.Get("effective.context_lengths").Raw != `{"m😀":6,"vendor/m1":5}` {
+		t.Fatalf("escapes = %d %s", status, doc.Raw)
+	}
 	for _, tc := range []struct {
 		draft, errors string
 	}{
