@@ -1042,7 +1042,7 @@ source format), `purpose` (`main` or `side`) and optionally `input_tokens` up to
   sends the request to the chosen account; `params.rank` says why it cannot serve and `retry_at`
   when the first one can again.
 - `effects`: what the real pick would do beyond choosing: `read_quota` when it reads quota
-  first, and `bind_session`. The preview does none of it.
+  first, and `bind_session` when it picks an account. The preview does none of it.
 
 ### Management routes and the page
 
