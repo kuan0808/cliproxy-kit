@@ -154,7 +154,7 @@ owner. Use and Back keep their 0.4.1 owner and session checks.
 
 | Proof | Result | Test |
 | --- | --- | --- |
-| P2: each pick joins exactly one intercept record and its mode | Pass on 8.1.23, through the pick's optional request and trace IDs. Fail on 8.0.66 to 8.0.69, whose picks carry neither ID. | [`TestP2EveryPickJoinsItsOwnInterceptRecord`, `TestP2NoJoinWithoutOneLiveRecord`](../plugin/proof_gate_test.go) |
+| P2: each pick joins exactly one intercept record and its mode | Pass on 8.1.23, through the pick's optional request ID, root and model. Fail on 8.0.66 to 8.0.69, whose picks carry no request ID. | [`TestP2EveryPickJoinsItsOwnInterceptRecord`, `TestP2NoJoinWithoutOneLiveRecord`](../plugin/proof_gate_test.go) |
 | P3: a selector bound to exactly one verified caller | Pass on 8.0.66, 8.0.69 and 8.1.23 | [`TestP3ASelectorFollowsOneVerifiedPrincipal`](../plugin/proof_gate_test.go), [`TestASelectorIsBoundToExactlyOnePrincipal`](../plugin/selector_test.go) |
 
 The P2 join and the request mode it reads exist only in the tests. Nothing the plugin ships
