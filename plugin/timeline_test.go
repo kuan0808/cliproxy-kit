@@ -422,6 +422,20 @@ func TestAFlatReadingWhileServingHasNoForecast(t *testing.T) {
 	}
 }
 
+// A request served after the pace's last reading has not been read yet: its own line's reading was
+// taken before it counted, so a week that read the same all day still lasts.
+func TestARequestNoReadingFollowsDoesNotMakeAReadingFlat(t *testing.T) {
+	now := time.Now()
+	const a = "claude-sol@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "sol@example.com"})
+	request := weekRead(a, "claude", now, -5.0/60, 0.4)
+	request.Poll, request.Session, request.Model, request.Input, request.Output = false, "s", "claude-opus-5-5", 2000, 800
+	appendLines([]core.LogEntry{weekRead(a, "claude", now, -20, 0.4), weekRead(a, "claude", now, -2, 0.4), request})
+	if p := paceOf(viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d"), "24h"); p.Unknown != "" || len(p.Points) == 0 {
+		t.Fatalf("24h pace %+v", p)
+	}
+}
+
 // A request Claude bills to extra usage (fast mode) draws nothing on the week: a flat week beside
 // it is nothing used, not a flat reading.
 func TestFastModeRequestsDoNotMakeAReadingFlat(t *testing.T) {
@@ -468,6 +482,30 @@ func TestAnAccountMeasuredOnAnotherWindowLeavesTheWeeksForecastOut(t *testing.T)
 	header.Set("X-Codex-Primary-Reset-After-Seconds", "864000")
 	state.Observe(core.Usage{AuthID: b, Provider: "codex", ResponseHeader: header})
 	for _, p := range providerView(t, buildTimeline(now.UnixMilli(), "7d"), "codex", "7d").Paces {
+		unknownOf(t, p, "other_window", b)
+	}
+}
+
+// b was read on a week until ten days ago and is now measured on a 30-day window only: its old week
+// rolled to nothing used is not a week it has, so b is measured elsewhere, not forecast.
+func TestAnAccountNowMeasuredOnAnotherWindowIsNotForecastFromAnOldWeek(t *testing.T) {
+	now := time.Now()
+	const a, b = "codex-pim@example.com.json", "codex-rue@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "codex", Email: "pim@example.com"},
+		core.CredInfo{ID: b, Index: "2", Provider: "codex", Email: "rue@example.com"})
+	old := weekRead(b, "codex", now, -240, 0.3)
+	old.Reset7 = now.Add(-72 * time.Hour).UnixMilli()
+	appendLines([]core.LogEntry{old, weekRead(a, "codex", now, -20, 0.2), weekRead(a, "codex", now, -1, 0.6)})
+	header := http.Header{}
+	header.Set("X-Codex-Primary-Window-Minutes", "43200")
+	header.Set("X-Codex-Primary-Used-Percent", "10")
+	header.Set("X-Codex-Primary-Reset-After-Seconds", "864000")
+	state.Observe(core.Usage{AuthID: b, Provider: "codex", ResponseHeader: header})
+	v := providerView(t, buildTimeline(now.UnixMilli(), "7d"), "codex", "7d")
+	if len(v.Forecast) != 1 || v.Forecast[0] != a {
+		t.Fatalf("the week forecasts %v", v.Forecast)
+	}
+	for _, p := range v.Paces {
 		unknownOf(t, p, "other_window", b)
 	}
 }
@@ -533,6 +571,24 @@ func TestAModelsViewCountsOnlyAccountsThatServeIt(t *testing.T) {
 	}
 	if w := viewOf(t, doc, "7d"); len(w.Forecast) != 2 {
 		t.Fatalf("the week forecasts %v", w.Forecast)
+	}
+}
+
+// Claude names a week of its own, Ember, that no model the registry lists is known to draw on: which
+// accounts serve it is not known, so its view keeps the accounts read on it.
+func TestAWeekNoModelIsKnownToDrawOnKeepsItsAccounts(t *testing.T) {
+	now := time.Now()
+	const a = "claude-pim@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"})
+	state.UpdateRegistry([]core.Registered{{ID: a, Provider: "claude", Index: "1", Models: []string{"claude-opus-5-5"}}})
+	ember := func(e core.LogEntry, used float64) core.LogEntry {
+		e.X = core.ModelWeeks{{Kind: unique.Make("7d_ember"), Used: used, Reset: e.Reset7}}
+		return e
+	}
+	appendLines([]core.LogEntry{ember(weekRead(a, "claude", now, -10, 0.2), 0.3), ember(weekRead(a, "claude", now, -1, 0.3), 0.5)})
+	v := viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d_ember")
+	if len(v.Accounts) != 1 || v.Accounts[0].ID != a || len(v.Forecast) != 1 || paceOf(v, "24h").Unknown != "" {
+		t.Fatalf("Ember's view: accounts %+v, forecast %v, 24h %+v", v.Accounts, v.Forecast, paceOf(v, "24h"))
 	}
 }
 

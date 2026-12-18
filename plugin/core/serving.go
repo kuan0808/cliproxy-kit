@@ -61,8 +61,11 @@ func (s *State) BuildForModel(provider, model, session string) Snapshot {
 
 // ServesKind says whether the proxy serves the account for a model that draws on a model's own
 // week (ModelBucket, such as 7d_fable), as its registration lists; known is false while the
-// account or its registration is unchecked.
+// account or its registration is unchecked, and for a week no model's requests are known to draw on.
 func (s *State) ServesKind(id, kind string) (serves, known bool) {
+	if ModelBucket(kind) != kind {
+		return false, false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	info, held := s.inventory[id]

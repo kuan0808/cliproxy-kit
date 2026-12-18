@@ -352,7 +352,9 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 		}
 		// The forecast runs the accounts the proxy holds, each with what it has left of the windows
 		// a request of this view draws on.
-		if a.Counted && !m.removed {
+		if !m.removed && !model && m.elsewhere {
+			elsewhere = append(elsewhere, m.id)
+		} else if a.Counted && !m.removed {
 			stocks := map[string]*core.Stock{core.KindWeekly: core.StockOf(m.of(core.KindWeekly), core.KindWeekly, now)}
 			if model && !m.absent[kind] {
 				stocks[kind] = core.StockOf(m.of(kind), kind, now)
@@ -372,8 +374,6 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 			if m.plan != "" {
 				plans[m.plan] = true
 			}
-		} else if !m.removed && !model && m.elsewhere {
-			elsewhere = append(elsewhere, m.id)
 		} else if !m.removed {
 			unread = append(unread, m.id)
 		}
@@ -411,7 +411,7 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 		p.Burn = fine(p.Burn / float64(pace.hours))
 		p.Unknown, p.UnknownAccounts = why, named
 		if why == "" {
-			p.Unknown, p.UnknownAccounts = paceUnknown(members, v.Forecast, kind, drawn, flat, now, h)
+			p.Unknown, p.UnknownAccounts = paceUnknown(members, v.Forecast, kind, show, drawn, flat, now, h)
 		}
 		if p.Unknown != "" {
 			v.Paces = append(v.Paces, p)
@@ -433,8 +433,10 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 
 // paceUnknown is why the pace (now-h, now] cannot be continued, with the accounts it names: a plan
 // or limit changed within it on an account forecast, or requests that draw on the view's window were
-// served on one while no reading rose (flat). A request Claude bills to extra usage draws on none.
-func paceUnknown(members []*timelineMember, forecast []string, kind string, drawn []string, flat bool, now, h int64) (string, []string) {
+// served on one while no reading rose (flat). Only a request a later reading of a shown window within
+// the pace could reflect counts: a line's reading is taken before its own request counts. A request
+// Claude bills to extra usage draws on none.
+func paceUnknown(members []*timelineMember, forecast []string, kind string, show, drawn []string, flat bool, now, h int64) (string, []string) {
 	in := func(t int64) bool { return t > now-h && t <= now }
 	var changed []string
 	requests := false
@@ -442,11 +444,17 @@ func paceUnknown(members []*timelineMember, forecast []string, kind string, draw
 		if !slices.Contains(forecast, m.id) {
 			continue
 		}
+		read := int64(0)
+		for _, e := range m.lines {
+			if in(e.T) && slices.ContainsFunc(show, func(k string) bool { used, _ := core.KindReading(e, k); return used != nil && !m.absent[k] }) {
+				read = max(read, e.T)
+			}
+		}
 		moved := false
 		for _, e := range m.lines {
 			if in(e.T) {
 				moved = moved || e.Plan != ""
-				requests = requests || !e.Poll && e.Weight() > 0 && (kind == core.KindWeekly || core.ModelBucket(e.Model) == kind)
+				requests = requests || !e.Poll && e.T < read && e.Weight() > 0 && (kind == core.KindWeekly || core.ModelBucket(e.Model) == kind)
 			}
 		}
 		for _, k := range drawn {

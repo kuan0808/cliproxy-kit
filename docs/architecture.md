@@ -735,9 +735,9 @@ asks no provider.
   forecast are on different plans, whose percents are of unlike sizes; `limit_changed` when a plan
   changed or a reset in place left more than 5 points used (`limit`) within the pace on an account
   forecast; and `flat` when no reading rose within the pace while an account forecast served
-  requests that draw on the window. A request Claude bills to extra usage (fast mode) draws on none,
-  and the forecast never reads extra usage. The first three hold for every pace of the view, the
-  last two for the paces they fall in. With nothing used and no request in it, a pace lasts as
+  requests that draw on the window and a later reading within the pace could show. A request Claude
+  bills to extra usage (fast mode) draws on none, and the forecast never reads extra usage. The first
+  four hold for every pace of the view, the last two for the paces they fall in. With nothing used and no request in it, a pace lasts as
   before. `unknown_accounts` names the accounts each reason concerns.
 - **Lines are thinned** to 360 equal stretches, each keeping its first, lowest, highest and last
   point, so every rise and reset a chart can show stays; figures keep four places.
