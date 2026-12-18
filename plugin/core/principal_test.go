@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -70,6 +71,40 @@ func TestAPolicyReplacementWaitsForItsCallersSuccess(t *testing.T) {
 	in.Identity = mainTurn("scope-b")
 	if d := s.Route(in); d.Handled || d.Reason != ReasonMismatch {
 		t.Fatalf("another caller sending the same session id got its route: %+v", d)
+	}
+}
+
+// A route a verified turn committed under policy v1 is not saved: after a restart the owner's next
+// main turn makes a fresh provisional choice, rather than finding a route it cannot verify stopped.
+func TestACommittedPolicyRouteIsDecidedAfreshAfterARestart(t *testing.T) {
+	s, c, in := policyFable(t)
+	in.Identity = mainTurn("scope-a")
+	s.Route(in)
+	interceptedAs(s, "t1", mainTurn("scope-a"), opus)
+	servedAs(s, "t1", "key-a", "scope-a", opus, false)
+	if routeOf(s) == nil {
+		t.Fatal("the verified success did not commit the route")
+	}
+	r := New("boot-2", c.now)
+	r.UpdateInventory(inventory)
+	r.SetConfig(s.cfg)
+	saved, _ := json.Marshal(s.Export())
+	var p Persisted
+	if err := json.Unmarshal(saved, &p); err != nil {
+		t.Fatal(err)
+	}
+	r.Import(p)
+	if got := routeOf(r); got != nil {
+		t.Fatalf("a committed policy route came back from disk: %+v", got)
+	}
+	if d := r.Route(in); !d.Handled || d.Model != opus || routeOf(r) != nil {
+		t.Fatalf("the owner's next main turn after a restart: %+v, route %+v", d, routeOf(r))
+	}
+	if d := interceptedAs(r, "t2", mainTurn("scope-a"), opus); d.Terminate {
+		t.Fatalf("the owner's turn was stopped after a restart: %+v", d)
+	}
+	if note := r.Build().Sessions["s1"].RouteNote; note == suspendedFallback {
+		t.Fatal("the band shows the restored session suspended")
 	}
 }
 

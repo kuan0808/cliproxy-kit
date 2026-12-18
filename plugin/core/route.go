@@ -425,7 +425,6 @@ type InterceptInput struct {
 	Remote         bool   // it reached the proxy from another device
 	Path           string // the request's path, as the proxy names it in the request's metadata
 	Identity       RouteIdentity
-	Mode           RequestMode
 }
 
 // trace is what Intercept saw of an inbound request, kept for its usage records.
@@ -460,8 +459,6 @@ type trace struct {
 	Identity    RouteIdentity
 	Generation  uint64
 	Provisional bool
-	// Mode is what the execution asked of its models, for this execution alone.
-	Mode RequestMode
 }
 
 // servedBy is the attempt that answered a request: its account, the model its record named and the
@@ -506,7 +503,7 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 		claude := in.Format == "claude"
 		s.traces[in.TraceID] = trace{At: now, Model: in.Model, Compact: strings.HasSuffix(in.Path, "/responses/compact"),
 			Thread: in.Thread != "" || !claude, Side: claude && in.Tools == 0 && in.Thread == "", Tier: in.Tier, Remote: in.Remote,
-			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone, Identity: in.Identity, Generation: generation, Mode: in.Mode}
+			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone, Identity: in.Identity, Generation: generation}
 	}
 	if root == "" {
 		return InterceptDecision{}

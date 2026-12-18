@@ -66,7 +66,7 @@ type pluginHooks struct {
 type execution struct {
 	request, trace, model string
 	identity              core.RouteIdentity
-	mode                  core.RequestMode
+	mode                  RequestMode
 }
 
 func (h *pluginHooks) HasModelRouters() bool { return true }

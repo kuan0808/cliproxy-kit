@@ -122,8 +122,10 @@ unqualified for new personal controls.
 the caller scope, protocol, canonical root and purpose. The purpose is `main`, `child`, `fork`,
 `review`, `side`, `compact` or `unknown`. Anything other than a qualified main turn also gets a
 bounded reason: `no_scope`, `no_session`, `unknown_format`, `socket`, `conflict` or `no_tools`.
-Only the **Candidate** rows of the matrix give a qualified main turn. No Claude-only header,
-client ownership claim or pick ID is needed.
+Only the **Candidate** rows of the matrix give a qualified main turn. On Claude Messages,
+Claude Code's session header names the session and must agree with the other session signals.
+It proves nothing by itself: ownership comes from the caller scope. Codex Responses needs no
+Claude header. No client ownership claim or pick ID is needed.
 
 * **Principal.** A session's principal is the caller scope of a correlated main success. The
   successful usage record must join a qualified main intercept by trace, with the same scope,
@@ -142,10 +144,6 @@ client ownership claim or pick ID is needed.
   so this path has no effect until a later release adds them.
 * **Legacy mode.** The header-only first turn is unchanged. A route it starts belongs to the
   caller scope that started it, when the host supplied one.
-* **Request mode.** Interception records each Claude execution's mode: `standard` only for a
-  plain literal model with no speed or tier asking otherwise, `fast` for fast mode, otherwise
-  `unknown`. It also records a 1M variant, by model suffix or beta, and the models its advisor
-  tools and fallbacks name. The record is kept with the execution's trace alone.
 
 This adds no personal action, crossing or reminder. Any later one needs a verified successful
 owner. Use and Back keep their 0.4.1 owner and session checks.
@@ -155,10 +153,10 @@ owner. Use and Back keep their 0.4.1 owner and session checks.
 | Proof | Result | Test |
 | --- | --- | --- |
 | P2: each pick joins exactly one intercept record and its mode | Pass on 8.1.23, through the pick's optional request and trace IDs. Fail on 8.0.66 to 8.0.69, whose picks carry neither ID. | [`TestP2EveryPickJoinsItsOwnInterceptRecord`, `TestP2NoJoinWithoutOneLiveRecord`](../plugin/proof_gate_test.go) |
-| P3: a selector bound to exactly one verified caller | Pass on 8.0.66, 8.0.69 and 8.1.23 | [`TestP3ASelectorFollowsOneVerifiedPrincipal`](../plugin/proof_gate_test.go), [`TestASelectorIsBoundToExactlyOnePrincipal`](../plugin/core/selector_test.go) |
+| P3: a selector bound to exactly one verified caller | Pass on 8.0.66, 8.0.69 and 8.1.23 | [`TestP3ASelectorFollowsOneVerifiedPrincipal`](../plugin/proof_gate_test.go), [`TestASelectorIsBoundToExactlyOnePrincipal`](../plugin/selector_test.go) |
 
-The P2 join exists only in the test. Nothing the plugin ships reads a pick ID. The P3 selector
-has no caller in the plugin and stores nothing. Its test checks that no caller scope or key
+The P2 join and the request mode it reads exist only in the tests. Nothing the plugin ships
+reads a pick ID or records a mode. The P3 selector exists only in its tests and stores nothing. Its test checks that no caller scope or key
 appears in any snapshot, usage view, timeline, band, pool, export, listing, error or file.
 
 ## What remains unqualified
@@ -200,6 +198,7 @@ band and plugin with the tagged 0.4.1 versions.
 **Legacy limitation.** The router still finds a standing route by session id. A caller the
 host accepted under another scope does not receive it. The principal and the route's caller
 live in memory only. After a restart, a route restored from disk follows the session header
-until the owner's next correlated main success. A request without caller scope, such as one
+until the owner's next correlated main success. A route a verified main turn committed under
+policy v1 is not saved: after a restart the owner's next main turn decides it afresh. A request without caller scope, such as one
 to a proxy that asks for no key, is never a mismatch. Do not use the lookup or a legacy
 ownership record as proof for new controls. No new cross-provider action is enabled.

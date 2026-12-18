@@ -119,21 +119,3 @@ func (s *State) verifyPrincipalLocked(sess *session, tr trace, u Usage, root str
 	sess.GenerationAt = now
 	s.dirty = true
 }
-
-// Request modes: how a Claude request asks to be served, read from the request as the client sent
-// it. Standard only for an encoding known to mean it; anything else is unknown.
-const (
-	ModeStandard = "standard"
-	ModeFast     = "fast"
-	ModeUnknown  = "unknown"
-)
-
-// RequestMode is what one execution asks of the models it names, beside its main model: its mode,
-// whether it asks for a variant of the main model (a 1M context, by a suffix or a beta), and the
-// models its advisor tools and fallbacks name, each of which it may draw on.
-type RequestMode struct {
-	Mode      string
-	Variant   bool
-	Advisors  []string
-	Fallbacks []string
-}

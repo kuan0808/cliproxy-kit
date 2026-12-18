@@ -170,7 +170,7 @@ type Route struct {
 	// scope is the caller scope of the principal the route was set for: the session's verified
 	// principal, or the caller whose request started it. qualified marks an automatic route a
 	// verified main turn committed under policy v1 (verifyPrincipalLocked). In memory only: a
-	// restart forgets both.
+	// restart forgets both, and Export leaves a qualified route out.
 	scope     string
 	qualified bool
 }
@@ -673,6 +673,9 @@ func (s *State) Export() Persisted {
 		p.Bindings[k] = *b
 	}
 	for k, r := range s.routes {
+		if r.qualified {
+			continue
+		}
 		p.Routes[k] = r
 	}
 	for root, sess := range s.sessions {

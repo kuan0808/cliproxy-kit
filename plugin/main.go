@@ -661,7 +661,6 @@ func intercept(raw []byte) ([]byte, error) {
 		Remote:         otherDevice(req.Headers) != "",
 		Path:           pathOf(req.Metadata),
 		Identity:       identityOf(req.SourceFormat, req.CallerScope, req.Headers, req.Body, req.Metadata),
-		Mode:           requestMode(req.SourceFormat, req.Headers, req.Body),
 	}
 	if state.NeedsThreadAccountList(in) {
 		if infos, ok := readInventory(); ok {
