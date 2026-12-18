@@ -42,6 +42,9 @@ type Config struct {
 	MinFiveHourLeftPercent float64
 	IdlePollMinutes        int
 	ContextLengths         map[string]int
+	// Recovery times the retry and rests (retry.go, rest.go); nil runs the shipped values. A
+	// change applies to the timers that start after it: a running one keeps its deadline.
+	Recovery *policy.Recovery
 }
 
 var shipped = policy.Defaults().Effective
@@ -63,6 +66,11 @@ func (c Config) Normalized() Config {
 	if c.ContextLengths == nil {
 		c.ContextLengths = map[string]int{}
 	}
+	r := shipped.Recovery
+	if c.Recovery != nil {
+		r = *c.Recovery
+	}
+	c.Recovery = &r
 	return c
 }
 
@@ -1404,7 +1412,7 @@ func (s *State) failedLocked(u Usage, provider, root, model string, compact bool
 		s.refusals[u.AuthID] = refusal{kind: kind, status: u.StatusCode, wait: u.Latency, model: model, at: end}
 	}
 	if c != nil && restCounts(kind, u.StatusCode, u.Latency) {
-		c.health.failed(kind, u.StatusCode, u.Latency, end)
+		c.health.failed(kind, u.StatusCode, u.Latency, end, *s.cfg.Recovery)
 	}
 	if u.SessionID == "" || c == nil {
 		return kind // no session, or a record of an account the proxy no longer holds: history

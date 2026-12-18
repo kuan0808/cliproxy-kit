@@ -18,10 +18,6 @@ const (
 	// retries is an episode's budget: one retry on the account, whatever failed. A second retry
 	// worked 1 time in 74 on the owner's proxy, and only delayed the move.
 	retries = 1
-	// retryWindow bounds when the retry may start after the failure ended. The account is not
-	// cooling, so the proxy's next round offers it at once and Claude Code's next try comes within a
-	// few seconds; one still not offered by then is not coming back soon.
-	retryWindow = 10 * time.Second
 	// hangAfter is how long an attempt goes without any response before it is a hang: longer than
 	// any first response Claude or Codex gives a large cold prompt, far shorter than a stuck one.
 	hangAfter = 30 * time.Second
@@ -46,6 +42,7 @@ type episode struct {
 	gen       uint64    // the session's generation it began in
 	cause     Cause     // the first failure
 	firstEnd  time.Time // when the first failure ended
+	giveUpAt  time.Time // the end of the retry window it began with: no retry starts after it
 	tries     int
 	tryAt     time.Time // when the running try was answered with the account; zero while none runs
 	answered  bool      // a retry answered: a time to first response, and not a hang
@@ -53,7 +50,11 @@ type episode struct {
 	last      *Cause // the last retry that failed
 }
 
-func (e *episode) giveUp() time.Time { return e.firstEnd.Add(retryWindow) }
+// giveUp is when the episode stops waiting for a retry to start. The settings' retry window
+// bounds it from the first failure's end (10 s shipped): the account is not cooling, so the
+// proxy's next round offers it at once and Claude Code's next try comes within a few seconds; one
+// still not offered by then is not coming back soon. An edit of the window leaves it as it began.
+func (e *episode) giveUp() time.Time { return e.giveUpAt }
 
 // RetryView is an episode as the snapshot shows it. NextTryAt is the first failure's end: the
 // account is offered again at once.
@@ -152,8 +153,15 @@ func (s *State) episodeFailureLocked(ek episodeKey, root string, b *Binding, u U
 	if !retryable(kind, u.StatusCode) || c == nil || c.health.resting(now) || s.hung[ek] {
 		return
 	}
-	s.episodes[ek] = &episode{account: b.AuthID, gen: sess.Generation, firstEnd: end,
+	window := time.Duration(s.cfg.Recovery.RetryWindowSeconds) * time.Second
+	e = &episode{account: b.AuthID, gen: sess.Generation, firstEnd: end, giveUpAt: end.Add(window),
 		cause: Cause{Kind: kind, Status: u.StatusCode, WaitMs: u.Latency.Milliseconds()}}
+	if window == 0 {
+		// The retry is off: the episode ends unkept as it begins, and a hang marks the binding.
+		s.endEpisodeLocked(ek, root, e, nil, now)
+		return
+	}
+	s.episodes[ek] = e
 }
 
 // episodeSuccessLocked ends a binding's episode kept: a request answered on its account.

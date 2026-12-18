@@ -129,6 +129,10 @@ var proxy struct {
 	manager  *coreauth.Manager
 	upstream *upstream
 	names    map[string]string // auth id to account name
+	// settings is the proxy's configuration as written; reload hands the proxy a new one as its
+	// file watcher does after an edit of config.yaml.
+	settings map[string]any
+	reload   func(*sdkconfig.Config)
 }
 
 // hostDir names, in the test process that start begins, the folder holding the built plugin and
@@ -209,7 +213,7 @@ func run(m *testing.M, dir string) (int, error) {
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
 	none := filepath.Join(dir, "none.json")
-	raw, err := yaml.Marshal(map[string]any{
+	settings := map[string]any{
 		"host":     "127.0.0.1",
 		"port":     port,
 		"auth-dir": filepath.Join(dir, "auths"),
@@ -226,7 +230,8 @@ func run(m *testing.M, dir string) (int, error) {
 		"models": map[string]string{"catalog": none, "codex-catalog": none, "devin-catalog": none},
 		// One account makes the proxy bind its Claude executor; it never serves.
 		"claude-api-key": []map[string]any{{"api-key": "sk-seed", "base-url": "http://127.0.0.1:9/seed"}},
-	})
+	}
+	raw, err := yaml.Marshal(settings)
 	if err != nil {
 		return 0, err
 	}
@@ -242,7 +247,8 @@ func run(m *testing.M, dir string) (int, error) {
 	started := make(chan struct{})
 	svc, err := cliproxy.NewBuilder().WithConfig(&cfg).WithConfigPath(path).WithCoreAuthManager(manager).
 		WithHooks(cliproxy.Hooks{OnAfterStart: func(*cliproxy.Service) { close(started) }}).
-		WithWatcherFactory(func(string, string, func(*sdkconfig.Config)) (*cliproxy.WatcherWrapper, error) {
+		WithWatcherFactory(func(_ string, _ string, reload func(*sdkconfig.Config)) (*cliproxy.WatcherWrapper, error) {
+			proxy.reload = reload
 			return &cliproxy.WatcherWrapper{}, nil
 		}).Build()
 	if err != nil {
@@ -269,6 +275,7 @@ func run(m *testing.M, dir string) (int, error) {
 			return 0, err
 		}
 	}
+	proxy.settings = settings
 	proxy.url, proxy.manager, proxy.upstream, proxy.names = fmt.Sprintf("http://127.0.0.1:%d", port), manager, u, map[string]string{}
 	registry := cliproxy.GlobalModelRegistry()
 	for _, name := range []string{"A", "B", "C"} {

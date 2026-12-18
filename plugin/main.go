@@ -259,6 +259,7 @@ func revisionConfig(status policy.Status, rev policy.Revision) core.Config {
 		MinFiveHourLeftPercent: rev.MinFiveHourLeftPercent,
 		IdlePollMinutes:        rev.IdlePollMinutes,
 		ContextLengths:         rev.ContextLengths,
+		Recovery:               &rev.Recovery,
 	}
 }
 

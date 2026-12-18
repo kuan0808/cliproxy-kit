@@ -72,7 +72,12 @@ func TestPolicyFileChecks(t *testing.T) {
 		{"policy: {version: 1, fallback_map: {'claude:m': [{provider: claude, model: N, mode: auto}]}}", "unsupported"},
 		{"policy: {version: 1, account_order: {claude: {by: listed, accounts: []}}}", "invalid_order"},
 		{"policy: {version: 1, switching: {return_after_idle_hours: 0}}", "unsupported"},
-		{"policy: {version: 1, recovery: {retry_window_seconds: 0}}", "unsupported"},
+		{"policy: {version: 1, recovery: {retry_window_seconds: -1}}", "out_of_range"},
+		{"policy: {version: 1, recovery: {retry_window_seconds: 11}}", "out_of_range"},
+		{"policy: {version: 1, recovery: {rest_window_minutes: 0}}", "out_of_range"},
+		{"policy: {version: 1, recovery: {first_rest_minutes: 61}}", "out_of_range"},
+		{"policy: {version: 1, recovery: {max_rest_minutes: 61}}", "out_of_range"},
+		{"policy: {version: 1, recovery: {retry_window_seconds: 2.5}}", "expected_integer"},
 		{"policy: {version: 1, transfer: {mode: off, remind_below_percent: 10}}", "incompatible_mode"},
 		{"policy: {version: 1, transfer: {remind_below_percent: 10}}", "unsupported"},
 		{"policy: {version: 1, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}}", "above_max_rest"},
@@ -118,6 +123,8 @@ func TestPolicyBoundariesAndExplicitOverrides(t *testing.T) {
 		"idle_poll_minutes: 1, min_five_hour_left_percent: 0.01, context_lengths: {m: 1}",
 		"idle_poll_minutes: 60, min_five_hour_left_percent: 99.99, context_lengths: {m: 2147483647}",
 		"transfer: {remind_below_percent: 0}, switching: {}, fallback_map: {}",
+		"recovery: {retry_window_seconds: 0, rest_window_minutes: 1, first_rest_minutes: 1, max_rest_minutes: 1}",
+		"recovery: {retry_window_seconds: 10, rest_window_minutes: 60, first_rest_minutes: 60, max_rest_minutes: 60}",
 	} {
 		if _, err := policy.Read([]byte("policy: {version: 1, " + fields + "}")); err != nil {
 			t.Fatal(fields, err)
@@ -127,8 +134,10 @@ func TestPolicyBoundariesAndExplicitOverrides(t *testing.T) {
 	if _, err := policy.Read([]byte("policy: {version: 1, fallback_map: {'claude:m': []}}")); err == nil || err.Code != "unsupported" {
 		t.Fatal(err)
 	}
-	_, err := policy.Read([]byte("policy: {version: 1, recovery: {retry_window_seconds: 0}}"))
-	if err == nil || err.Path != "policy.recovery.retry_window_seconds" {
-		t.Fatal(err)
+	// Zero is a value of its own, not a missing one: it turns the retry off.
+	got, err := policy.Read([]byte("policy: {version: 1, recovery: {retry_window_seconds: 0}}"))
+	if err != nil || got.Revision.Recovery != (policy.Recovery{RetryWindowSeconds: 0, RestWindowMinutes: 15, FirstRestMinutes: 5, MaxRestMinutes: 60}) ||
+		got.Revision.Digest == policy.Defaults().Digest {
+		t.Fatal(got.Revision, err)
 	}
 }

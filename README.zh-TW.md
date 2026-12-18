@@ -250,7 +250,7 @@ Quota Pilot 會估算對話長度，無法保證轉換後一定放得下，或�
 
 ### 帳號失敗時
 
-Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀態碼時，Quota Pilot 會要求立刻用原帳號重試一次，保住 prompt 快取。若 session 換了帳號，額度列會說明原因。一直失敗的帳號會暫停使用。這些都不用設定。詳見[失敗處理規則](docs/architecture.md#when-an-account-fails)。
+Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀態碼時，Quota Pilot 會要求立刻用原帳號重試一次，保住 prompt 快取。若 session 換了帳號，額度列會說明原因。一直失敗的帳號會暫停使用。預設值不用設定。若使用下方的選用 policy，`recovery` 可以縮短重試期限或關閉重試，也可以調整暫停時間；修改不會影響已經在進行的重試或暫停。詳見[失敗處理規則](docs/architecture.md#when-an-account-fails)。
 
 續接 Claude 訊息執行緒時，proxy 可能還沒試過其他帳號就回傳錯誤。Claude Code 可以不帶原執行緒重送這一輪。詳見[重送規則](docs/architecture.md#when-an-account-fails)和[各版本 proxy 的重試方式](docs/route-identity.md#support-floor-control)。
 
@@ -355,7 +355,7 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 
 **改用 v1 前，請先備份上面四個欄位。** 如果還需要替代模型規則、額度列依規則顯示的提示，或每 90 分鐘讀取一次額度，請保留舊格式。只升級外掛不會改變第一則訊息的處理方式。v1 生效後，若只有 session 標頭，第一則訊息就不能自動換成同供應商的模型，還需要 proxy 確認請求來自誰。啟用 v1 期間，外掛會擋下符合既有自動路由的請求。可在額度列按 `back` 移除該路由，手動切換選單仍可使用。這一版不接受新的替代模型規則。
 
-1. 在 `plugins.configs.quota-pilot` 底下加入 `policy: {version: 1}`，即可套用[預設值](plugin/policy/default.yaml)。在 `policy` 裡可設定 `idle_poll_minutes` 為 1 到 60 分鐘、`min_five_hour_left_percent` 為 0.01 到 99.99，最多兩位小數，也可設定 `context_lengths`。其他功能須保留預設值。[範例](plugin/policy/example.yaml) 包含尚未支援的選項，外掛會拒絕套用。
+1. 在 `plugins.configs.quota-pilot` 底下加入 `policy: {version: 1}`，即可套用[預設值](plugin/policy/default.yaml)。在 `policy` 裡可設定 `idle_poll_minutes` 為 1 到 60 分鐘、`min_five_hour_left_percent` 為 0.01 到 99.99，最多兩位小數，也可設定 `context_lengths` 和 `recovery`：`retry_window_seconds` 為 0 到 10 秒（0 代表關閉重試），`rest_window_minutes`、`first_rest_minutes` 和 `max_rest_minutes` 各為 1 到 60 分鐘，第一次暫停不能超過最長暫停。其他功能須保留預設值。[範例](plugin/policy/example.yaml) 包含尚未支援的選項，外掛會拒絕套用。
 2. 套用前，請只把這個外掛的設定放進 `snippet.yaml`，保留 `policy:` 這一層。在 `plugin/` 執行 `go run ./cmd/check-policy < snippet.yaml`，檢查 proxy 解析時可能漏掉的重複欄位。用管理金鑰呼叫執行中 proxy 的 `validate` 和 `preview` [設定檢查路由](docs/architecture.md#policy-operations)，會得到相同的摘要，也能看到指定的請求在草稿下會用哪個帳號，而且不會寫入任何東西。只要有 `policy`，外掛重新註冊後，面板就會隱藏這四個欄位。這時只能編輯檔案，先前開啟的表單無法覆寫新版設定。
 3. 重新載入後，查看需要驗證身分的[快照](docs/architecture.md#policy-files)。確認 `policy.mode` 是 `policy`、`policy.digest` 與檢查結果相符，且沒有 `policy.rejection`。即使沒載入 `policy`，也可能看到相同的預設值摘要。用 `policy.ignored_fields` 查看還有哪些舊欄位。若外掛拒絕套用，帳本會顯示原因，外掛會沿用同一個 `boot_id` 下最後一次生效的設定。若啟動時第一次載入就失敗，外掛會採用基本預設值，停用自動替換。已有自動路由的 session 仍會使用請求指定的模型。
 

@@ -130,7 +130,9 @@ accounts are offered, and quota-pilot chooses among them. What it adds:
    then keeps a Claude Code session's request on its own account for one retry, by declining the
    proxy's pick of any other until the account is offered: the proxy's next request-retry round
    (Claude Code sees one long request), or Claude Code's next try when no round runs. The retry must
-   start within the retry window. After a failure with a status the proxy can cool the account.
+   start within the retry window. A window of 0 turns the retry off: quota-pilot declines no pick
+   and waits for no record, so the proxy's next offer takes the request, and the episode ends as it
+   begins. After a failure with a status the proxy can cool the account.
    Quota Pilot allows immediate failover if the host offers another account. On the owner's
    proxy a second retry on the same account worked 1 time in 74, and waiting through the
    proxy's pause kept 17 requests in 55 days, about 0.03% of the quota, so neither is done.
@@ -165,8 +167,15 @@ accounts are offered, and quota-pilot chooses among them. What it adds:
    their sessions onto cold caches. A second moment soon after, with no success on the account
    between, rests it for the first rest.
 6. **Trial.** After a rest the account is on trial until it serves: one failure moment rests it
-   again at once, for twice as long, up to the longest rest. One success ends a rest or a trial, and
-   the count starts over.
+   again at once, for twice as long as its last rest, up to the longest rest. One success ends a
+   rest or a trial, and the count starts over.
+
+A [policy](#policy-files) sets the retry window, the interval for a second moment, the first rest
+and the longest rest under `recovery`, within the bounds in the table below. Each setting times
+what starts after it is applied: a running retry episode keeps its give-up time, an interval its
+end and a rest its end, so an edit never shortens or extends a timer already set. A reduced longest
+rest caps the next rest. The Ledger's `resting` rows and a held retry's `retry_at` give those set
+times.
 
 While an account rests it ranks after every account that can serve and is not resting, whatever
 their tiers, so a new session gets it only when nothing else can; its sessions move at their next
@@ -227,7 +236,7 @@ recorded`.
 | Constant | Value | Why |
 | --- | --- | --- |
 | Retries | 1, after a failure with no status | A second retry on the same account worked 1 time in 74 on the owner's proxy |
-| Retry window | 10 s from the failure's end | The account is not cooling, so the proxy's next round offers it at once and Claude Code's next try comes within seconds |
+| Retry window | 10 s from the failure's end; `retry_window_seconds` 0-10, 0 turns the retry off | The account is not cooling, so the proxy's next round offers it at once and Claude Code's next try comes within seconds |
 | Quick failure | no status, ended in under a second | A lost network fails every account at once: it rests none |
 | Refusal lookback | 30 min | How long an account's last refusal still says why the proxy left it out |
 | Hang | no response in 30 s, after waiting 30 s | Longer than any first response to a large cold prompt, far shorter than a stuck connection |
@@ -235,9 +244,9 @@ recorded`.
 | Record wait | 200 ms | The proxy delivers an attempt's record a moment after the attempt ends |
 | Account list age | 5 s during retry episodes and before bound Claude continuations | Notice removed or disabled accounts without waiting for the quota poll |
 | Failure moment | 10 s | Requests that hung together, or several sessions at once, are one event, not several |
-| Second moment | within 15 min of the first | Two separate failures close together; one failure is not a pattern |
-| First rest | 5 min | Longer than the proxy's 60 s pause after a 529, short enough to lose little |
-| Rest after a failed trial | doubled, up to 60 min (the longest rest) | An account that fails again at once is still unwell |
+| Second moment | within 15 min of the first; `rest_window_minutes` 1-60 | Two separate failures close together; one failure is not a pattern |
+| First rest | 5 min; `first_rest_minutes` 1-60, at most the longest rest | Longer than the proxy's 60 s pause after a 529, short enough to lose little |
+| Rest after a failed trial | doubled, up to 60 min (the longest rest); `max_rest_minutes` 1-60 | An account that fails again at once is still unwell |
 | Read deadline | 3 s for each read of the proxy, and for a step's wait on the band's read | A local read answers in milliseconds; a step never waits on the proxy for longer |
 | A command's done notice | 5 s, below warnings | Goes by itself and never covers a warning |
 
@@ -990,8 +999,9 @@ normalization. The lowercase hex `policy.digest` is SHA-256 over RFC 8785 UTF-8 
 effective policy object alone, including version. The boot, wrapper, ignored siblings and host
 file tag are outside the digest. A matching digest cannot prove persistence or guard a write.
 
-Only the floor, polling interval and context overrides support nondefault values here. The
-compiler rejects nondefault ordering, replacement, switching, recovery and transfer options.
+Only the floor, polling interval, context overrides and [recovery](#when-an-account-fails)
+support nondefault values here. The compiler rejects nondefault ordering, replacement, switching
+and transfer options.
 An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
 a header cannot prove caller scope. Existing automatic routes are suspended, including ones
 restored from disk. Only active v1 blocks requests matching a suspended route for lack of

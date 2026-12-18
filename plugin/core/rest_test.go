@@ -275,7 +275,7 @@ func TestRestLivesInMemoryAndIsNoQuotaLimit(t *testing.T) {
 	_ = json.Unmarshal(saved, &p)
 	back := New("boot-2", c.now)
 	back.Import(p)
-	if back.creds["claude-a"].health.level != 0 {
+	if back.creds["claude-a"].health.length != 0 {
 		t.Fatal("a rest survived a restart")
 	}
 }

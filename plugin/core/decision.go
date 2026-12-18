@@ -202,8 +202,9 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 			d.Params = map[string]string{"account": e.account, "failure": e.cause.Kind}
 			return d
 		}
-		// The attempt just answered with it may have failed: its record decides.
-		if e == nil && mayWait && !s.inflight[ek].IsZero() {
+		// The attempt just answered with it may have failed: its record decides, unless the retry
+		// is off and no record can start an episode.
+		if e == nil && mayWait && !s.inflight[ek].IsZero() && s.cfg.Recovery.RetryWindowSeconds > 0 {
 			d.Outcome, d.ReasonCode, d.Reason = OutcomeWait, DecisionWait, "waiting for the record of the attempt just answered with the bound account"
 			d.Params = map[string]string{"account": b.AuthID}
 			return d

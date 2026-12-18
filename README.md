@@ -316,7 +316,9 @@ separate session with an available model.
 After a lost connection, time-out or hang without an HTTP status, Quota Pilot asks for one
 immediate retry on the Claude Code session's own account to keep its prompt cache.
 If the session moves, the band says why. An account that
-keeps failing rests. There is nothing to set; the rules and every number are in
+keeps failing rests. The defaults need no setting. With the optional policy below, `recovery`
+shortens the retry or turns it off and changes how long rests last; an edit leaves a retry or a
+rest already running as it was. The rules and every number are in
 [docs/architecture.md](docs/architecture.md#when-an-account-fails).
 
 A Claude thread continuation can return an error before another account gets a chance to
@@ -544,8 +546,10 @@ accepts no new replacement rules.
 
 1. Under `plugins.configs.quota-pilot`, add `policy: {version: 1}` for the
    [shipped defaults](plugin/policy/default.yaml). You can set `idle_poll_minutes` from 1 to 60,
-   `min_five_hour_left_percent` from 0.01 to 99.99 in hundredths, and `context_lengths` inside
-   `policy`. Other features require their defaults. The [example](plugin/policy/example.yaml)
+   `min_five_hour_left_percent` from 0.01 to 99.99 in hundredths, `context_lengths`, and
+   `recovery` inside `policy`: `retry_window_seconds` from 0 to 10 (0 turns the retry off),
+   and `rest_window_minutes`, `first_rest_minutes` and `max_rest_minutes` from 1 to 60, the first
+   rest at most the longest. Other features require their defaults. The [example](plugin/policy/example.yaml)
    illustrates unsupported options and will be rejected.
 2. From `plugin/`, run `go run ./cmd/check-policy < snippet.yaml` on the plugin settings alone,
    including the `policy:` key, before applying them. This catches duplicate keys a host may
