@@ -10,6 +10,7 @@ import type {
   QuotaPilotUsageLeg,
   QuotaPilotUsageSession,
 } from '@/types';
+import { isWindowRange } from './usageFormat';
 
 /** One provider that served a crossing session. */
 export interface CrossingProvider {
@@ -20,7 +21,10 @@ export interface CrossingProvider {
   tokens: number;
   /** Its part of one account's weekly quota, in its own unit; null where no reading supports one. */
   used: number | null;
-  /** Why there is no part: no reading of the provider in the range, or none rose after these replies. */
+  /**
+   * Why there is no part: no reading in the range of the accounts that served it there, or no
+   * measured rise covers these replies.
+   */
   unknown: 'unread' | 'unsettled' | null;
 }
 
@@ -39,6 +43,20 @@ export const allTokens = (t: QuotaPilotTokens) => t.input + t.output + t.cacheRe
 /** The providers a leg took part in: the one asked for, where known, and the one that served it. */
 const legProviders = (leg: QuotaPilotUsageLeg) =>
   leg.requestedProvider ? [leg.requestedProvider, leg.provider] : [leg.provider];
+
+/** Whether the session's accounts on `provider` have no reading in the range, or it has none. */
+function unread(usage: QuotaPilotUsage, session: QuotaPilotUsageSession, provider: string) {
+  const totals = usage.totals[provider];
+  if (!totals?.known) return true;
+  const accounts = usage.providers.find((p) => p.provider === provider)?.accounts ?? [];
+  const served = accounts.filter((a) => session.accounts.includes(a.id));
+  // Over the current window an account's own reading is the window's; over a range the totals name
+  // the accounts with none in it.
+  const window = isWindowRange(usage.range);
+  return (
+    served.length > 0 && served.every((a) => (window ? !a.known : totals.unread.includes(a.id)))
+  );
+}
 
 /**
  * The report's crossing sessions, latest first: with `provider` set (not `all`), those it was asked
@@ -71,9 +89,9 @@ export function crossings(usage: QuotaPilotUsage, provider: string, search = '')
             unknown:
               used !== undefined
                 ? null
-                : usage.totals[leg.provider]?.known
-                  ? 'unsettled'
-                  : 'unread',
+                : unread(usage, session, leg.provider)
+                  ? 'unread'
+                  : 'unsettled',
           };
           served.push(row);
         }

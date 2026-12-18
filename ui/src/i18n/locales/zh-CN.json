@@ -407,7 +407,7 @@
     "crossing_replies": "回答 {{count}} 次",
     "crossing_failed": "失败 {{count}} 次",
     "crossing_tokens": "{{value}} tokens",
-    "crossing_unsettled": "尚不知道：这些回答之后读数没有上升",
+    "crossing_unsettled": "不知道：没有测得的读数上升涵盖这些回答",
     "crossing_unread": "不知道：这段时间没有额度读数",
     "crossing_note": "每次回答只计入回答的供应商，失败的请求另外标示。tokens 在各供应商之间是同一个单位；额度则各家分开计算，不会相加。",
     "crossing_empty": "这段时间没有跨供应商的 session。",

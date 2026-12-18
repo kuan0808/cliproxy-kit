@@ -577,8 +577,8 @@ its first and last attempt ran. Each attempt sits on the one leg that served it,
 to the session's attempts and tokens; a tool's tokens join the leg of the attempt they ran within. A
 session that kept to one provider has no `legs`, and a provider's or an account's report has none,
 so those answers are as before. Quota stays where the split put it: `used_by` names each provider's
-part in that provider's unit, and a provider whose reading has not risen since the session's
-requests there has no part, not a zero one. Nothing is added across providers, and the weights the
+part in that provider's unit, and a provider where no measured rise covers the session's requests
+there has no part, not a zero one. Nothing is added across providers, and the weights the
 split uses (model tier, Codex's Fast as asked, Claude's fast mode) are the ones above, for every
 line whatever its method version.
 
@@ -1307,9 +1307,11 @@ crossed providers. It reads the report of every provider over the current week o
 days, and lists each session with `legs`, latest first: each leg's start, the model that answered
 and what was asked for (and whether the user or a fallback sent it there), its replies, failures and
 tokens, all four kinds added, one unit. Under them each serving provider's part of its own quota
-stands on its own line, or why it is not known: no reading in the range, or none risen since. The
-cards are each provider's week. A provider picked keeps the view and lists the sessions it was asked
-for or served on, with every leg; the search matches a session's title or project.
+stands on its own line, or why it is not known: no reading of the accounts that served it there in
+the range, or no measured rise covering its replies. The cards are each provider's week. A provider
+picked keeps the view and lists the sessions it was asked for or served on, with every leg; the
+search matches a session's title or project. Once the report knows one provider only, the page shows
+the scope's breakdown again, and the view picked returns with a second provider.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
 weeks in that timeline. It shows the pooled line, then the chosen pace's forecast dashed, on an

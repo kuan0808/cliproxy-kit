@@ -419,7 +419,7 @@
     "crossing_replies_other": "{{count}} replies",
     "crossing_failed": "{{count}} failed",
     "crossing_tokens": "{{value}} tokens",
-    "crossing_unsettled": "not known yet: its reading has not risen since these replies",
+    "crossing_unsettled": "not known: no measured rise of its reading covers these replies",
     "crossing_unread": "not known: no quota reading in this range",
     "crossing_note": "Each reply counts once, on the provider that answered it; failed attempts are shown apart. Tokens are one unit across providers. Each provider's quota is its own, so its part is never added to another's.",
     "crossing_empty": "No session crossed providers in this range.",

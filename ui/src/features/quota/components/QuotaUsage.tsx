@@ -60,6 +60,9 @@ export interface QuotaUsageProps {
 /** Picks a scope: an account id, `provider:<name>` or `all`, with its provider ('' for all). */
 type OnPick = (scope: string, provider: string) => void;
 
+/** A session can cross only where more than one provider is known. */
+const canCross = (report: QuotaPilotUsage) => report.providers.length > 1;
+
 export function QuotaUsage({
   snapshot,
   tab,
@@ -73,9 +76,11 @@ export function QuotaUsage({
   // which the report still names.
   const [picked, setPicked] = useState<{ scope: string; provider: string } | null>(null);
   const [period, setPeriod] = useState<UsagePeriod>(() => readQuotaUiState()?.usagePeriod ?? 'now');
-  // Across providers stays picked whatever provider the page filters to.
+  // Across providers stays picked whatever provider the page filters to, and shows while the last
+  // report knows more than one provider.
   const [view, setView] = useState<UsageView>(() => readQuotaUiState()?.usageView ?? 'providers');
-  const crossing = view === 'crossing';
+  const [crossable, setCrossable] = useState(true);
+  const crossing = view === 'crossing' && crossable;
   const tick = useNow();
 
   // The snapshot only chooses where to start and fills the window cards; the breakdown comes from
@@ -113,6 +118,8 @@ export function QuotaUsage({
     crossing ? (period === 'now' ? 'week' : period) : query.range,
     crossing ? '' : query.kind
   );
+  const known = usage.latest ? canCross(usage.latest) : crossable;
+  if (known !== crossable) setCrossable(known);
 
   return (
     <QuotaUsageView
@@ -191,9 +198,9 @@ export function QuotaUsageView({
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
   // The window of the report drawn, which while the next one loads is the last one's.
   const drawn = usage?.kind || (usage?.range === '5h' ? '5h' : '7d');
-  const crossing = view === 'crossing';
-  // A session can cross only where more than one provider is known.
-  const views = onView && report && report.providers.length > 1;
+  const crossable = report !== null && canCross(report);
+  const crossing = view === 'crossing' && crossable;
+  const views = onView && crossable;
   const periods = (
     <div className={styles.segmented} role="group" aria-label={t('quota_usage.range_label')}>
       {USAGE_PERIODS.map((p) => (

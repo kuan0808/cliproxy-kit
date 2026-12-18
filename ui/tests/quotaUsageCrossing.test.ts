@@ -1,10 +1,16 @@
-import { beforeAll, describe, expect, test } from 'bun:test';
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
-import { QuotaUsageView, type QuotaUsageViewProps } from '@/features/quota/components/QuotaUsage';
+import {
+  QuotaUsage,
+  QuotaUsageView,
+  type QuotaUsageViewProps,
+} from '@/features/quota/components/QuotaUsage';
 import { crossings } from '@/features/quota/usageCrossing';
-import { normalizeQuotaPilotUsage } from '@/services/api/quotaPilot';
+import { submitKey } from '@/services/api/client';
+import { normalizeQuotaPilotSnapshot, normalizeQuotaPilotUsage } from '@/services/api/quotaPilot';
+import { rawSnapshot } from './fixtures/quotaPilotSnapshot';
 import { mount, withDom } from './setup/dom';
 
 // The report of every provider with the two-provider scenario: a Claude Code session asked for Opus,
@@ -202,7 +208,7 @@ describe('sessions across providers', () => {
     const quota = [...render().querySelectorAll('dl > div')].map(cells);
     expect(quota).toEqual([
       ['Claude quota', '2.0% of a weekly quota'],
-      ['Codex quota', 'not known yet: its reading has not risen since these replies'],
+      ['Codex quota', 'not known: no measured rise of its reading covers these replies'],
     ]);
     // The only percentage is Claude's: never one figure summed across providers.
     expect(text(render()).match(/[\d.]+%/g)).toEqual(['2.0%']);
@@ -249,5 +255,85 @@ describe('sessions across providers', () => {
     await view.run(() => across.click());
     expect(picked).toEqual(['crossing']);
     view.unmount();
+  });
+
+  test('the reason names no reading only where the accounts that served the provider have none', () => {
+    const finn = { ...account('finn.json', 'codex'), known: false };
+    const codex = (accounts: string[], range: string, unread: string[] = []) => {
+      const report = normalizeQuotaPilotUsage({
+        ...raw,
+        range,
+        totals: { ...raw.totals, codex: { ...raw.totals.codex, unread } },
+        providers: [
+          raw.providers[0],
+          { provider: 'codex', accounts: [raw.providers[1].accounts[0], finn] },
+        ],
+        projects: [
+          {
+            ...raw.projects[0],
+            sessions: [{ ...raw.projects[0].sessions[0], accounts: ['dana.json', ...accounts] }],
+          },
+        ],
+      })!;
+      return crossings(report, 'all')[0].providers.find((p) => p.provider === 'codex')!.unknown;
+    };
+    // Over 7 days the report names the accounts with no reading in the range: Codex has readings
+    // from Eli, none from Finn.
+    expect(codex(['finn.json'], '7d', ['finn.json'])).toBe('unread');
+    expect(codex(['eli.json'], '7d', ['finn.json'])).toBe('unsettled');
+    expect(codex(['eli.json', 'finn.json'], '7d', ['finn.json'])).toBe('unsettled');
+    // Over the current week each account's own reading says.
+    expect(codex(['finn.json'], 'week')).toBe('unread');
+    expect(codex(['eli.json'], 'week')).toBe('unsettled');
+  });
+
+  test('a saved Across providers view with one provider known shows the breakdown and the chips', () => {
+    const single = normalizeQuotaPilotUsage({ ...raw, providers: raw.providers.slice(0, 1) })!;
+    const host = render({
+      state: { status: 'ready', usage: single, failure: null, latest: single },
+    });
+    expect(host.querySelector('[aria-label="What Usage shows"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Whose usage"]')).not.toBeNull();
+    expect(host.querySelector('[data-session="s-cross"] ol')).toBeNull();
+    expect(text(host)).not.toContain('Sessions across providers');
+  });
+});
+
+describe('the Usage page across providers', () => {
+  const realFetch = globalThis.fetch;
+  const asked: URLSearchParams[] = [];
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    asked.length = 0;
+    window.localStorage.clear();
+  });
+
+  test('a saved Across providers view reads the scope again once the report knows one provider', async () => {
+    window.localStorage.setItem('quota-pilot.uiState', JSON.stringify({ usageView: 'crossing' }));
+    submitKey('k1');
+    globalThis.fetch = (async (url: string) => {
+      const query = new URL(url, 'http://proxy').searchParams;
+      asked.push(query);
+      const report = { ...raw, scope: query.get('account'), providers: raw.providers.slice(0, 1) };
+      return new Response(JSON.stringify(report), { status: 200 });
+    }) as typeof fetch;
+    const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    const page = await mount(
+      createElement(QuotaUsage, {
+        snapshot: { status: 'live', snapshot, failure: null },
+        tab: 'all',
+        search: '',
+        resolvedTheme: 'dark',
+        kind: '7d',
+        onKind: () => {},
+      })
+    );
+    for (let i = 0; i < 5 && asked.length < 2; i++) await page.run(() => {});
+    // The first read is every provider's week; with one provider known, the page asks for its
+    // first scope, Claude's two accounts, and offers the chips to pick another.
+    expect(asked.map((q) => q.get('account'))).toEqual(['all', 'provider:claude']);
+    expect(page.host.querySelector('[aria-label="Whose usage"]')).not.toBeNull();
+    expect(page.host.querySelector('[aria-label="What Usage shows"]')).toBeNull();
+    page.unmount();
   });
 });
