@@ -18,6 +18,7 @@ import {
   buildLedgerPick,
   extraUsageKind,
   inPickOrder,
+  previewedSession,
   withinClaude,
   type LedgerPick,
 } from '@/features/quota/pickModel';
@@ -165,6 +166,21 @@ describe('the likely pick, from the model snapshot', () => {
     expect(qualified.stop).toEqual({ retryAtMs: Date.parse('2026-10-04T00:30:00Z') });
     expect(text(panel(qualified))).toContain('New sessions wait; try again at');
     expect(text(panel(qualified))).toContain('in about 30 min');
+  });
+});
+
+describe('the session previewed', () => {
+  test('is the chosen one only while the snapshot lists it for the chosen provider', () => {
+    const fable = 'claude|claude-fable-5-2';
+    const listed = [
+      { id: 's1', provider: 'claude' },
+      { id: 's2', provider: 'codex' },
+    ];
+    expect(previewedSession(listed, fable, 's1')).toBe('s1');
+    // It idled out of the snapshot: the select says a new session, so the preview asks for one.
+    expect(previewedSession([{ id: 's2', provider: 'codex' }], fable, 's1')).toBe('');
+    expect(previewedSession(listed, fable, 's2')).toBe('');
+    expect(previewedSession(listed, '', 's1')).toBe('');
   });
 });
 

@@ -10,6 +10,7 @@ import type {
   QuotaPilotDecisionRow,
   QuotaPilotExtraUsage,
   QuotaPilotModelView,
+  QuotaPilotSessionInUse,
 } from '@/types';
 
 /** A model the Ledger can preview a pick for: `provider|model`. */
@@ -18,6 +19,19 @@ export const modelChoice = (provider: string, model: string) => `${provider}|${m
 export const parseModelChoice = (choice: string): { provider: string; model: string } | null => {
   const [provider = '', model = ''] = choice.split('|');
   return provider && model ? { provider, model } : null;
+};
+
+/**
+ * The session the pick is for: the one chosen while the snapshot still lists it for the chosen
+ * model's provider, else '' for a new session, so the preview and the session select agree.
+ */
+export const previewedSession = (
+  sessions: Pick<QuotaPilotSessionInUse, 'id' | 'provider'>[],
+  choice: string,
+  chosen: string
+): string => {
+  const provider = parseModelChoice(choice)?.provider;
+  return sessions.some((item) => item.id === chosen && item.provider === provider) ? chosen : '';
 };
 
 /** The uncertainties the page words; any other is said once, as something not known. */
