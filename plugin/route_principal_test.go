@@ -166,8 +166,8 @@ func (s *contractService) servedBy(t *testing.T, n int) string {
 	return s.names[r.AuthID]
 }
 
-// A standing route belongs to the principal whose session it routes. Today the router finds it by
-// the Claude session header alone, so a second caller who sends the same header is routed too.
+// A standing route belongs to the session's principal: another accepted caller sending the same
+// Claude session header gets the model it asked for, not the owner's route.
 func TestASecondCallerReusingASessionIDDoesNotGetItsRoute(t *testing.T) {
 	s := pluginService(t, 0, nil)
 	owner, other := nativeHeaders(messages, contractKey), nativeHeaders(messages, secondContractKey)

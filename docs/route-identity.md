@@ -156,8 +156,9 @@ owner. Use and Back keep their 0.4.1 owner and session checks.
 | P3: a selector bound to exactly one verified caller | Pass on 8.0.66, 8.0.69 and 8.1.23 | [`TestP3ASelectorFollowsOneVerifiedPrincipal`](../plugin/proof_gate_test.go), [`TestASelectorIsBoundToExactlyOnePrincipal`](../plugin/selector_test.go) |
 
 The P2 join and the request mode it reads exist only in the tests. Nothing the plugin ships
-reads a pick ID or records a mode. The P3 selector exists only in its tests and stores nothing. Its test checks that no caller scope or key
-appears in any snapshot, usage view, timeline, band, pool, export, listing, error or file.
+reads a pick ID or records a mode. The P3 selector exists only in its tests and stores nothing.
+Its test checks that no caller scope or key appears in any snapshot, usage view, timeline, band,
+pool, export, listing, error or file.
 
 ## What remains unqualified
 
@@ -195,10 +196,11 @@ which models a particular band displayed, client confirmation behavior or safe t
 The [mixed-version checks](architecture.md#existing-manual-routes) separately compare the
 band and plugin with the tagged 0.4.1 versions.
 
-**Legacy limitation.** The router still finds a standing route by session id. A caller the
-host accepted under another scope does not receive it. The principal and the route's caller
-live in memory only. After a restart, a route restored from disk follows the session header
-until the owner's next correlated main success. A route a verified main turn committed under
-policy v1 is not saved: after a restart the owner's next main turn decides it afresh. A request without caller scope, such as one
-to a proxy that asks for no key, is never a mismatch. Do not use the lookup or a legacy
-ownership record as proof for new controls. No new cross-provider action is enabled.
+**Legacy limitation.** The router still finds a standing route by session id. A caller the host
+accepted under another scope does not receive it. The principal and the route's caller live in
+memory only. After a restart, a route restored from disk follows the session header until the
+owner's next correlated main success. A route a verified main turn committed under policy v1 is
+not saved: after a restart the owner's next main turn decides it afresh. A request without
+caller scope, such as one to a proxy that asks for no key, is never a mismatch. Do not use the
+lookup or a legacy ownership record as proof for new controls. No new cross-provider action is
+enabled.
