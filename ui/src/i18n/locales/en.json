@@ -116,6 +116,7 @@
     "pick_quota": "{{window}} quota",
     "pick_rank_ready": "{{quota}} resets {{when}}",
     "pick_rank_ready_plain": "{{quota}} has some left",
+    "pick_rank_reset_unknown": "{{quota}}: reset time unknown, so it ranks after accounts with a known reset",
     "pick_rank_listed": "Number {{position}} in the account order",
     "pick_rank_left": "{{quota}}: {{left}}% left",
     "pick_rank_unlisted": "{{rank}} · not in the account order",

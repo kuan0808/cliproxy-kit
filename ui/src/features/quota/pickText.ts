@@ -52,7 +52,9 @@ export function rankText(
       const ready =
         reset !== null && reset > now
           ? t('quota_ledger.pick_rank_ready', { quota, when: whenText(reset, now, locale) })
-          : t('quota_ledger.pick_rank_ready_plain', { quota });
+          : params.reset === 'unknown'
+            ? t('quota_ledger.pick_rank_reset_unknown', { quota })
+            : t('quota_ledger.pick_rank_ready_plain', { quota });
       if (params.order_fallback === 'unlisted')
         return t('quota_ledger.pick_rank_unlisted', { rank: ready });
       if (params.order_fallback === 'identity_unverified')

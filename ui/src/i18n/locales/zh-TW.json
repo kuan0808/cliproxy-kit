@@ -109,6 +109,7 @@
     "pick_quota": "{{window}}額度",
     "pick_rank_ready": "{{quota}}在 {{when}} 重置",
     "pick_rank_ready_plain": "{{quota}}還有剩",
+    "pick_rank_reset_unknown": "{{quota}}重置時間未知，排在重置時間已知的帳號之後",
     "pick_rank_listed": "帳號順序第 {{position}} 位",
     "pick_rank_left": "{{quota}}剩 {{left}}%",
     "pick_rank_unlisted": "{{rank}} · 不在帳號順序中",

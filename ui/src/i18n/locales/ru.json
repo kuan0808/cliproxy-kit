@@ -130,6 +130,7 @@
     "pick_quota": "Квота «{{window}}»",
     "pick_rank_ready": "{{quota}}: сброс {{when}}",
     "pick_rank_ready_plain": "{{quota}}: ещё есть",
+    "pick_rank_reset_unknown": "{{quota}}: время сброса неизвестно, поэтому идёт после аккаунтов с известным сбросом",
     "pick_rank_listed": "№ {{position}} в порядке аккаунтов",
     "pick_rank_left": "{{quota}}: осталось {{left}}%",
     "pick_rank_unlisted": "{{rank}} · нет в порядке аккаунтов",

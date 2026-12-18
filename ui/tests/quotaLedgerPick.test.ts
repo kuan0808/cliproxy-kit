@@ -417,6 +417,26 @@ describe('the account order in words', () => {
     );
   });
 
+  test('a ready account with no known reset says that is why it ranks after the others', () => {
+    const v = viewWith((raw) => {
+      const [bob, alice] = raw.preview.rows;
+      Object.assign(alice, { tier: 1, reason_code: 'ready', reason: 'ready' });
+      delete (alice as { back_at?: string }).back_at;
+      bob.reason_params = {
+        window: '7d',
+        reset_at: '2026-10-05T00:00:00Z',
+        order_by: 'reset_first',
+      } as never;
+      alice.reason_params = { window: '7d', order_by: 'reset_first', reset: 'unknown' } as never;
+    });
+    const unknown =
+      'Weekly quota: reset time unknown, so it ranks after accounts with a known reset';
+    expect(rankText(i18n.t, v.preview.rows[1], NOW_MS, 'en')).toBe(unknown);
+    expect(why(v)).toContain(`Next: a•••: ${unknown}.`);
+    expect(ledger(buildLedgerPick(v))).toContain(unknown);
+    expect(why(v)).not.toContain('has some left');
+  });
+
   test('a listed reference no verified account matches is counted, never shown', () => {
     const v = ordered(
       { order_by: 'listed', listed_position: '1' },
