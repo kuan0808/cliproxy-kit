@@ -174,6 +174,7 @@ type Usage struct {
 	// over again is known; never kept beyond memory.
 	RequestID      string
 	Provider       string
+	Executor       string // the host's executor that ran the attempt, "" when it did not say
 	Model          string
 	ResponseModel  string // the model the response itself named, "" when it named none
 	SessionID      string
@@ -1220,7 +1221,7 @@ func (s *State) Observe(u Usage) {
 			}
 		}
 	}
-	output, reasoning := allOutput(provider, u.Output, u.Reasoning)
+	output, reasoning := allOutput(provider, u.Executor, u.Output, u.Reasoning)
 	if u.AuthID != "" {
 		r, _ := readingOf(windows)
 		r.T, r.Account, r.Provider = at.UnixMilli(), u.AuthID, provider
@@ -1340,7 +1341,7 @@ func (s *State) takenLocked(id string) bool {
 // toolLineLocked writes a tool's own tokens as a line that is no attempt, under the request of the
 // attempt they ran within. That attempt's record carried the reading and decided everything else.
 func (s *State) toolLineLocked(u Usage, provider, root string, tr trace, at time.Time) {
-	output, reasoning := allOutput(provider, u.Output, u.Reasoning)
+	output, reasoning := allOutput(provider, u.Executor, u.Output, u.Reasoning)
 	s.log = append(s.log, LogEntry{T: at.UnixMilli(), Account: u.AuthID, Provider: provider, Session: RawSession(root),
 		Agent: u.SessionID != "" && u.SessionID != root, Model: u.Model, ToolOf: tr.Served.Model,
 		Input: freshInput(provider, u.Input, u.CacheRead, u.CacheCreation), Output: output, Reasoning: reasoning,

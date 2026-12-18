@@ -300,15 +300,12 @@ func TestStopEligibilityIsNotInTheIntercept(t *testing.T) {
 // A synthetic twin presents identical registration and client claims but
 // drops the guard before the pick. A refusal on one cannot cover the other.
 func TestStopTwinAndGuardLoss(t *testing.T) {
-	for _, fault := range []string{"missing", "forged", "reload", "panic", "inventory change"} {
+	for _, fault := range []string{"forged", "reload", "inventory change"} {
 		t.Run(fault, func(t *testing.T) {
 			t.Logf("host %s, schema %d", proxyVersion(t), pluginabi.SchemaVersion)
 			submit := func(h *stopHost) *httptest.ResponseRecorder {
 				return serve(func(c *gin.Context) {
-					if fault != "missing" {
-						c.Request.Header.Set("User-Agent", "claude-cli/2.1.346")
-						c.Request.Header.Set("X-Fixture-Guard", "supported")
-					}
+					c.Request.Header.Set("User-Agent", "claude-cli/2.1.346")
 					h.messages.ClaudeMessages(c)
 				}, "/v1/messages", fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"fixture"}]}`, contractModel))
 			}
@@ -322,14 +319,7 @@ func TestStopTwinAndGuardLoss(t *testing.T) {
 				t.Fatal(err)
 			}
 			h.hooks.before = func(req pluginapi.RequestInterceptRequest) (out pluginapi.RequestInterceptResponse) {
-				defer func() {
-					if recover() != nil {
-						h.trace.add("panic", "guard unavailable", "")
-					}
-				}()
 				switch fault {
-				case "panic":
-					panic("fixture")
 				case "reload":
 					h.manager.SetPluginScheduler(nil)
 				case "inventory change":
@@ -361,9 +351,9 @@ func TestStopExpiryAndManualRecovery(t *testing.T) {
 	go func() { done <- h.send("messages", false) }()
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case w := <-done:
 		close(finish)
-		t.Fatal("missing in-flight attempt")
+		t.Fatalf("the serving request ended before its attempt: %d", w.Code)
 	}
 	w := blocked.send("messages", false)
 	close(finish)

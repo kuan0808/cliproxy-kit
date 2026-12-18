@@ -341,12 +341,18 @@ func freshInput(provider string, input, cacheRead, cacheWrite int64) int64 {
 }
 
 // allOutput is the output with its reasoning in it, and that reasoning. Anthropic and OpenAI-style
-// providers count reasoning inside the output; Gemini-style ones report it beside. Reasoning a
-// provider reports beyond its output is not believed.
-func allOutput(provider string, output, reasoning int64) (all, of int64) {
+// providers count reasoning inside the output, and so does anything an OpenAI-compatible executor
+// answered, whatever its name; Gemini-style ones report it beside. Reasoning a provider reports
+// beyond its output is not believed.
+func allOutput(provider, executor string, output, reasoning int64) (all, of int64) {
 	reasoning = max(0, reasoning)
-	for _, apart := range [...]string{"gemini", "aistudio", "antigravity", "vertex"} {
-		if strings.Contains(provider, apart) {
+	executor = strings.ToLower(executor)
+	value := provider + " " + executor
+	inside := executor == "openaicompatexecutor" || provider == "openai-compatibility" ||
+		strings.HasPrefix(provider, "openai-compatible-") || strings.Contains(value, "claude") ||
+		strings.Contains(value, "anthropic")
+	for _, apart := range [...]string{"gemini", "aistudio", "antigravity", "vertex", "interaction"} {
+		if !inside && strings.Contains(value, apart) {
 			return output + reasoning, reasoning
 		}
 	}

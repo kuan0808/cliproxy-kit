@@ -28,8 +28,9 @@ type panel struct {
 
 func newPanel(t *testing.T) *panel {
 	t.Setenv("HOME", t.TempDir())
-	previous := state
-	t.Cleanup(func() { stopLoops(); loaded = sync.Once{}; state = previous })
+	previous, host := state, callHost
+	callHost = func(string, any) (json.RawMessage, error) { return json.RawMessage(`{"files":[]}`), nil }
+	t.Cleanup(func() { stopLoops(); loaded = sync.Once{}; state, callHost = previous, host })
 	return &panel{t: t, file: filepath.Join(t.TempDir(), "settings.yaml")}
 }
 

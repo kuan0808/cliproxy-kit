@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -292,6 +293,41 @@ func TestEachAttemptIsCountedOnceOnWhatServedIt(t *testing.T) {
 		epoch, known := line["ep"].(float64)
 		if line["v"] != float64(core.AccountingMethod) || known != (line["p"] != "gemini") || (known && int64(epoch) != week.UnixMilli()) {
 			t.Errorf("line %v: method %v, window %v, want %d and %d where read", line, line["v"], line["ep"], core.AccountingMethod, week.UnixMilli())
+		}
+	}
+}
+
+// The proxy counts reasoning inside the output for anything its OpenAI-compatible executor
+// answered, and for an openai-compatibility entry whatever it is named; Gemini's own executors
+// report it beside (CLIProxyAPI sdk/cliproxy/usage/accounting.go, tokenAccountingSemanticsFor).
+// Reasoning is added to the output only where it sits beside it.
+func TestReasoningIsAddedOnlyWhereItSitsBesideTheOutput(t *testing.T) {
+	attemptHost(t)
+	at := time.Now().Add(-10 * time.Minute)
+	for i, r := range []pluginapi.UsageRecord{
+		{Provider: "openai-compatible-gemini", Model: "compat-model"},
+		{Provider: "vertex", ExecutorType: "OpenAICompatExecutor", Model: "vertex-openapi"},
+		{Provider: "gemini", ExecutorType: "GeminiExecutor", Model: "gemini-3-pro"},
+	} {
+		r.RequestID, r.TraceID, r.AuthID = fmt.Sprintf("exec-%d", i), fmt.Sprintf("trace-%d", i), "other-account"
+		r.RequestedAt = at.Add(time.Duration(i) * time.Second)
+		r.Detail = pluginapi.UsageDetail{InputTokens: 100, OutputTokens: 500, ReasoningTokens: 300}
+		deliver(t, r)
+	}
+	var pass time.Time
+	storePass(&pass)
+	doc, _ := attemptUsage(t, "/usage", url.Values{})
+	want := map[string]attemptTokens{
+		"compat-model":   {Input: 100, Output: 500, Reasoning: 300},
+		"vertex-openapi": {Input: 100, Output: 500, Reasoning: 300},
+		"gemini-3-pro":   {Input: 100, Output: 800, Reasoning: 300},
+	}
+	if len(doc.Attempts.Paths) != len(want) {
+		t.Fatalf("paths = %+v", doc.Attempts.Paths)
+	}
+	for _, p := range doc.Attempts.Paths {
+		if p.Tokens != want[p.Model] {
+			t.Errorf("%s ran %+v, want %+v", p.Model, p.Tokens, want[p.Model])
 		}
 	}
 }

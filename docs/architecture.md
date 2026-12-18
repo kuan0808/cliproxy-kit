@@ -529,7 +529,8 @@ absent when no reading reports one.
 Tokens are kept by kind as each protocol counts them. Input is what neither read nor wrote the
 cache: Anthropic reports the three apart, OpenAI-style and Gemini-style providers count cached
 tokens inside the input. Output holds its reasoning: Anthropic and OpenAI-style providers count
-reasoning inside the output and Gemini-style ones beside it, so it is added there, once. `rs` is the
+reasoning inside the output, as does anything the proxy's OpenAI-compatible executor answered
+whatever its provider is named, and Gemini-style ones beside it, so it is added there, once. `rs` is the
 part of the output spent reasoning, where the provider tells. A tool's own model (Codex's image
 tool) reports its tokens in a record beside its attempt's. That record becomes a line that is no
 attempt (`of`: the model its attempt ran on) only when it names the request, session and account of

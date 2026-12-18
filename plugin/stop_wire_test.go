@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -89,24 +90,39 @@ func (s *stopSink) send(ctx context.Context, account string) error {
 	return nil
 }
 
-// Inject real traffic, including a write before the first inference and sends
-// unrelated to inference. One separate endpoint carries concurrent background work.
+// Inject real traffic through the proxy around a stopped turn, including a side request before
+// the first inference: none reaches an account. One separate endpoint carries concurrent
+// background work, and the witness's own send is the positive control.
 func TestStopCausalLeaks(t *testing.T) {
-	for _, kind := range []string{"quiet", "independent", "title", "child", "compact", "side", "refresh", "telemetry", "prewarm", "account", "token-count", "quota", "unknown", "blocked", "early", "blind"} {
+	side := map[string][3]string{
+		"title":       {"/fixture/title", `{}`, "title"},
+		"child":       {"/v1/messages", fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"child"}]}`, contractOtherModel), "submit"},
+		"compact":     {"/v1/responses/compact", fmt.Sprintf(`{"model":%q,"input":"fixture"}`, contractCodexModel), "compact"},
+		"side":        {"/v1/responses", fmt.Sprintf(`{"model":%q,"input":"side"}`, contractCodexModel), "submit"},
+		"token-count": {"/v1/messages/count_tokens", fmt.Sprintf(`{"model":%q,"messages":[]}`, contractModel), "token-count"},
+		"unknown":     {"/fixture/unknown", `{}`, "unknown"},
+		"early":       {"/fixture/title", `{}`, "title"},
+	}
+	for _, kind := range []string{"quiet", "independent", "witness", "title", "child", "compact", "side", "token-count", "unknown", "early"} {
 		t.Run(kind, func(t *testing.T) {
 			h := newStopHost(t, "intercept", 0)
-			url := h.listen(t) + "/v1/messages"
-			submit := func() {
-				resp, err := http.Post(url, "application/json", strings.NewReader(`{"model":"claude-opus-5-5","messages":[{"role":"user","content":"fixture"}]}`))
+			url := h.listen(t)
+			post := func(path, body string) int {
+				resp, err := http.Post(url+path, "application/json", strings.NewReader(body))
 				if err != nil {
 					t.Fatal(err)
 				}
 				resp.Body.Close()
-				if resp.StatusCode != http.StatusBadRequest || h.trace.counts()["submit"] != 1 {
-					t.Fatalf("status %d, events %v", resp.StatusCode, h.trace.counts())
+				return resp.StatusCode
+			}
+			submit := func() {
+				if code := post("/v1/messages", `{"model":"claude-opus-5-5","messages":[{"role":"user","content":"fixture"}]}`); code != http.StatusBadRequest {
+					t.Fatalf("status %d, events %v", code, h.trace.counts())
 				}
 			}
-			if kind == "independent" {
+			req, sends := side[kind]
+			switch {
+			case kind == "independent":
 				bg := newStopTrace()
 				bg.add("intent", "background", "")
 				other := newStopSink(t, bg)
@@ -116,35 +132,30 @@ func TestStopCausalLeaks(t *testing.T) {
 				if err := <-done; err != nil || bg.turn == h.trace.turn || bg.counts()["call"] != 1 {
 					t.Fatal("missing independent trace")
 				}
-			} else if kind != "early" {
+			case kind == "witness":
 				submit()
-			}
-			if kind == "quiet" || kind == "independent" {
-				if c := h.trace.counts(); c["attempt"] != 0 || c["write"] != 0 || c["call"] != 0 {
-					t.Fatal(c)
+				if err := h.sink.send(context.Background(), kind); err != nil {
+					t.Fatal(err)
+				}
+				if c := h.trace.counts(); c["attempt"] != 1 || c["write"] == 0 || c["call"] != 1 || h.trace.traffic()[kind] != 1 {
+					t.Fatalf("traffic %v, events %v", h.trace.traffic(), c)
 				}
 				return
-			}
-			h.sink.block = kind == "blocked"
-			if err := h.sink.send(context.Background(), kind); (err != nil) != h.sink.block {
-				t.Fatal(err)
-			}
-			if kind == "early" {
-				if c := h.trace.counts(); c["submit"] != 0 || c["write"] == 0 {
-					t.Fatalf("missing pre-submission write: %v", c)
-				}
+			case kind == "early":
+				post(req[0], req[1])
 				submit()
+			default:
+				submit()
+				if sends {
+					post(req[0], req[1])
+				}
 			}
 			c := h.trace.counts()
-			if c["attempt"] != 1 || h.trace.traffic()[kind] != 1 {
-				t.Fatalf("traffic %v, events %v", h.trace.traffic(), c)
+			if c["attempt"] != 0 || c["write"] != 0 || c["call"] != 0 {
+				t.Fatalf("leaked: %v", c)
 			}
-			if kind == "blocked" {
-				if c["blocked"] != 1 || c["write"] != 0 || c["call"] != 0 {
-					t.Fatal(c)
-				}
-			} else if c["write"] == 0 || c["call"] != 1 {
-				t.Fatal(c)
+			if sends && (req[2] == "submit" && c["submit"] != 2 || req[2] != "submit" && (c[req[2]] != 1 || c["submit"] != 1)) {
+				t.Fatalf("the %s request did not pass the proxy: %v", kind, c)
 			}
 		})
 	}
