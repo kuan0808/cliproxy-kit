@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
@@ -309,8 +310,14 @@ func TestACodexSessionsOtherRequestsKeepTheirModelBesideItsRoute(t *testing.T) {
 	}
 	main := RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t1", Purpose: PurposeMain}
 	if d := s.Intercept(InterceptInput{Session: "codex:t1", TraceID: "m1", Format: "openai-response", RequestedModel: asked,
-		Model: asked, Tools: 1, Path: "/v1/responses", Identity: main}); !d.Terminate {
-		t.Fatal("a main turn the route could not send was not stopped")
+		Model: asked, Tools: 1, Path: "/v1/responses", Identity: main}); !d.Terminate || !strings.Contains(d.Message, target) ||
+		strings.Contains(d.Message, "band") || !strings.Contains(d.Message, "new session") {
+		t.Fatalf("a main turn the route could not send: %+v", d)
+	}
+	if d := s.Intercept(InterceptInput{Session: "codex:t2", TraceID: "n1", Format: "openai-response", RequestedModel: asked,
+		Model: asked, Tools: 1, Path: "/v1/responses", Identity: RouteIdentity{Scope: "scope-a", Protocol: "codex",
+			Root: "codex:t2", Purpose: PurposeMain}}); d.Terminate {
+		t.Fatalf("a new session was stopped: %+v", d)
 	}
 	if d := s.Intercept(InterceptInput{Session: "codex:t1", TraceID: "m2", Format: "openai-response", RequestedModel: asked,
 		Model: target, Tools: 1, Path: "/v1/responses", Identity: main}); d.Terminate {

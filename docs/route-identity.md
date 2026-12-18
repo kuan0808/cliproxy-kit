@@ -144,8 +144,10 @@ Claude header. No client ownership claim or pick ID is needed.
   under the same caller, root, purpose and generation. Otherwise it expires after 15 minutes.
   Any other request gets the model it asked for. On a Codex session the committed route serves
   only its main turns: a compact, review, child thread or request without tools goes on the
-  ordinary host path, and interception does not stop it. Policy v1 accepts no replacement rules
-  yet, so this path has no effect until a later release adds them.
+  ordinary host path, and interception does not stop it. A Codex main turn the route cannot send
+  is stopped with the routed model and the reason. Codex has no band, so the explanation points
+  to a new session, which the route does not follow. Policy v1 accepts no replacement rules yet,
+  so this path has no effect until a later release adds them.
 * **Legacy mode.** The header-only first turn is unchanged. A route it starts belongs to the
   caller scope that started it, when the host supplied one.
 

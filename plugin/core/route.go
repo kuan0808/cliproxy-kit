@@ -547,9 +547,12 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 			if sess := s.sessions[root]; sess != nil && sess.RouteNote != "" {
 				note = sess.RouteNote
 			}
+			out := fmt.Sprintf("Use back to %s in the band to leave the route.", from)
+			if in.Format == "openai-response" {
+				out = "Start a new session to leave the route."
+			}
 			return InterceptDecision{Terminate: true, Message: fmt.Sprintf(
-				"quota-pilot: this session is routed to %s (%s), but %s. Use back to %s in the band to leave the route.",
-				r.Provider, r.Model, note, from)}
+				"quota-pilot: this session is routed to %s (%s), but %s. %s", r.Provider, r.Model, note, out)}
 		}
 		if tr, ok := s.traces[in.TraceID]; ok {
 			tr.Route = RouteUser
