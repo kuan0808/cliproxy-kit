@@ -277,13 +277,11 @@ func TestPayerRuleChecks(t *testing.T) {
 	}
 }
 
-// Rules leave every feature guard of this build closed.
+// Rules open no guard this build keeps closed: transfer and fallback_map stay default-only.
 func TestPayerRulesKeepOldGuardsClosed(t *testing.T) {
 	rules := "claude_extra_usage: [" + ruleA + ", manual: true, automatic: true}]"
 	for _, tc := range []struct{ fields, path string }{
-		{"switching: {return_after_idle_hours: 0}", "policy.switching.return_after_idle_hours"},
 		{"transfer: {mode: off}", "policy.transfer.mode"},
-		{"account_order: {claude: {by: most_left}}", "policy.account_order"},
 		{"fallback_map: {'claude:m': []}", "policy.fallback_map"},
 	} {
 		_, problem := policy.Read([]byte("policy: {version: 1, " + rules + ", " + tc.fields + "}"))
@@ -292,7 +290,7 @@ func TestPayerRulesKeepOldGuardsClosed(t *testing.T) {
 		}
 	}
 	caps := policy.Capabilities()
-	if !caps["claude_extra_usage"] || caps["switching"] || caps["transfer"] || caps["account_order"] || caps["fallback_map"] {
+	if !caps["claude_extra_usage"] || caps["transfer"] || caps["fallback_map"] {
 		t.Fatal(caps)
 	}
 }

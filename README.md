@@ -584,9 +584,9 @@ accepts no new replacement rules.
    the Ledger's "Account references for a settings file" (see
    [Account order](docs/architecture.md#account-order)). An account ready only because its 5-hour
    window resets within `refill_soon_minutes` still ranks under `most_left` by what that window
-   reads. `switching` sets `refill_soon_minutes` (0 to 60), `move_after_idle_hours` and `return_after_idle_hours` (0 to 23). Other features
-   require their defaults. The [example](plugin/policy/example.yaml) illustrates unsupported
-   options and will be rejected.
+   reads. `switching` sets `refill_soon_minutes` (0 to 60), `move_after_idle_hours` and
+   `return_after_idle_hours` (0 to 23). Other features require their defaults. The
+   [example](plugin/policy/example.yaml) illustrates unsupported options and will be rejected.
 2. From `plugin/`, run `go run ./cmd/check-policy < snippet.yaml` on the plugin settings alone,
    including the `policy:` key, before applying them. This catches duplicate keys a host may
    discard. With the management key, the running proxy's `validate` and `preview`
