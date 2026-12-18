@@ -69,6 +69,12 @@ func decode(n *yaml.Node, f *field, path string) (any, *Problem) {
 		return values, nil
 	case f.Type == "integer" || f.Type == "number" || path == "policy.version":
 		return number(n, f, path)
+	case f.Type == "boolean":
+		// Strict: only the plain words true and false, never yes, on, 1 or a quoted string.
+		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!bool" || n.Value != "true" && n.Value != "false" {
+			return nil, &Problem{path, "expected_boolean"}
+		}
+		return n.Value == "true", nil
 	default:
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
 			return nil, &Problem{path, "expected_string"}

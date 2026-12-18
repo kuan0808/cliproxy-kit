@@ -112,7 +112,7 @@ func TestSchemaOperation(t *testing.T) {
 	}
 	caps := doc.Get("capabilities")
 	if caps.Get("validate").Bool() != true || caps.Get("preview").Bool() != true || caps.Get("save").Bool() != false ||
-		caps.Get("options").Raw != `{"account_order":false,"context_lengths":true,"fallback_map":false,"idle_poll_minutes":true,"min_five_hour_left_percent":true,"recovery":true,"switching":false,"transfer":false}` {
+		caps.Get("options").Raw != `{"account_order":false,"claude_extra_usage":true,"context_lengths":true,"fallback_map":false,"idle_poll_minutes":true,"min_five_hour_left_percent":true,"recovery":true,"switching":false,"transfer":false}` {
 		t.Fatalf("capabilities %s", caps.Raw)
 	}
 	if doc.Get("server.boot_id").Str != snap.Get("boot_id").Str || doc.Get("server.version").Str != version ||

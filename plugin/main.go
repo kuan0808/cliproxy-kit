@@ -261,6 +261,7 @@ func revisionConfig(status policy.Status, rev policy.Revision) core.Config {
 		IdlePollMinutes:        rev.IdlePollMinutes,
 		ContextLengths:         rev.ContextLengths,
 		Recovery:               &rev.Recovery,
+		ClaudeExtraUsage:       rev.ClaudeExtraUsage,
 	}
 }
 

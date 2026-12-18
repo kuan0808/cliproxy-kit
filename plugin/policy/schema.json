@@ -88,6 +88,99 @@
         }
       }
     },
+    "payer_rule": {
+      "type": "object",
+      "required": [
+        "account_reference",
+        "model",
+        "mode",
+        "payer_scope"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_reference": {
+          "type": "string",
+          "pattern": "^acc_[a-zA-Z0-9_-]{2,64}$",
+          "description": "Management-only opaque reference of a verified account, copied from the Ledger or Settings. Short fixtures are illustrative.",
+          "x-help-id": "payer_rule.account_reference",
+          "x-help": {
+            "en": "Copy the account reference from the Ledger.",
+            "zh-TW": "從路由帳本複製帳號識別碼。",
+            "zh-CN": "从路由账本复制账号标识符。",
+            "ru": "Скопируйте идентификатор аккаунта из реестра маршрутизации."
+          },
+          "x-control": "text",
+          "x-unit": null
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^claude-[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "The literal Claude model a request names, compared unchanged: no alias, wildcard, case change or bracket or parenthesis variant.",
+          "x-help-id": "payer_rule.model",
+          "x-help": {
+            "en": "Use the exact model name, with no suffix.",
+            "zh-TW": "填入完整的模型名稱，不加後綴。",
+            "zh-CN": "填写完整的模型名称，不加后缀。",
+            "ru": "Укажите точное имя модели без суффикса."
+          },
+          "x-control": "text",
+          "x-unit": null
+        },
+        "mode": {
+          "const": "standard",
+          "x-help-id": "payer_rule.mode",
+          "x-help": {
+            "en": "Standard mode only. Fast and unknown modes cannot pay this way.",
+            "zh-TW": "只限標準模式。Fast 和不明模式都不能這樣付費。",
+            "zh-CN": "仅限标准模式。Fast 和未知模式都不能这样付费。",
+            "ru": "Только стандартный режим. Fast и неизвестный режим так платить не могут."
+          },
+          "x-control": "readonly",
+          "x-unit": null
+        },
+        "payer_scope": {
+          "type": "string",
+          "pattern": "^sel-[0-9a-f]{24}$",
+          "description": "A local selector name bound to one verified caller. It holds nothing derived from a key or a caller scope.",
+          "x-help-id": "payer_rule.payer_scope",
+          "x-help": {
+            "en": "The caller's selector, never a key.",
+            "zh-TW": "呼叫端的選擇器，不能填金鑰。",
+            "zh-CN": "调用方的选择器，不能填密钥。",
+            "ru": "Селектор вызывающего, но не ключ."
+          },
+          "x-control": "text",
+          "x-unit": null
+        },
+        "manual": {
+          "type": "boolean",
+          "default": false,
+          "x-help-id": "payer_rule.manual",
+          "x-help": {
+            "en": "Allow choosing this account by hand. Off by default.",
+            "zh-TW": "允許手動選用這個帳號。預設關閉。",
+            "zh-CN": "允许手动选用这个账号。默认关闭。",
+            "ru": "Разрешить выбирать аккаунт вручную. По умолчанию выключено."
+          },
+          "x-control": "toggle",
+          "x-unit": null
+        },
+        "automatic": {
+          "type": "boolean",
+          "default": false,
+          "x-help-id": "payer_rule.automatic",
+          "x-help": {
+            "en": "Allow picks to prefer this account. Off by default.",
+            "zh-TW": "允許自動優先選用這個帳號。預設關閉。",
+            "zh-CN": "允许自动优先选用这个账号。默认关闭。",
+            "ru": "Разрешить автоматически предпочитать аккаунт. По умолчанию выключено."
+          },
+          "x-control": "toggle",
+          "x-unit": null
+        }
+      }
+    },
     "policy": {
       "type": "object",
       "additionalProperties": false,
@@ -414,9 +507,27 @@
           },
           "x-control": "group",
           "x-unit": null
+        },
+        "claude_extra_usage": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/payer_rule"
+          },
+          "default": [],
+          "x-help-id": "policy.claude_extra_usage",
+          "x-help": {
+            "en": "Accounts that may pay with extra usage, per model and caller. None by default.",
+            "zh-TW": "可以用額外用量付費的帳號，依模型和呼叫端列出。預設沒有。",
+            "zh-CN": "可以用额外用量付费的账号，按模型和调用方列出。默认没有。",
+            "ru": "Аккаунты, которые могут платить доп. использованием, по модели и вызывающему. По умолчанию нет."
+          },
+          "x-control": "list",
+          "x-unit": null
         }
       },
-      "x-digest": "SHA-256 of RFC 8785 JSON of the effective policy object"
+      "x-digest": "SHA-256 of RFC 8785 JSON of the effective policy object, which leaves out an empty claude_extra_usage"
     },
     "band": {
       "type": "object",

@@ -232,6 +232,17 @@ _Avoid_: proxy Routing, client settings
 The policy's preference among equally ready accounts of one provider.
 _Avoid_: priority tier, binding
 
+**Payer rule**:
+A policy row saying which account may pay with Claude extra usage, for which literal model in
+standard mode and for which caller, named by its selector. Its manual and automatic permissions
+are separate and off by default. A reading, a binding or a Switch grants none.
+_Avoid_: spending capacity, payer (the person or organization charged)
+
+**Selector**:
+A random local name for one verified caller, minted on its first authenticated request. A setting
+names a caller by it; it holds nothing of a key, and a label is not one.
+_Avoid_: label, key, caller scope
+
 **Preview**:
 The estimated pick or route for a named request and current inventory, with the reasons and any
 missing facts.

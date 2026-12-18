@@ -45,6 +45,9 @@ type Config struct {
 	// Recovery times the retry and rests (retry.go, rest.go); nil runs the shipped values. A
 	// change applies to the timers that start after it: a running one keeps its deadline.
 	Recovery *policy.Recovery
+	// ClaudeExtraUsage are the active policy's payer rules. Nothing in this build acts on them: a
+	// rule grants no pick, rank or binding yet. A rejected reload suspends them (RejectConfig).
+	ClaudeExtraUsage []policy.PayerRule
 }
 
 var shipped = policy.Defaults().Effective
@@ -454,6 +457,9 @@ func (s *State) RejectConfig(status policy.Status, problem *policy.Problem) {
 	}
 	status.Rejection = problem
 	s.cfg.Policy = status
+	// The rejected file may have meant to revoke a rule: no rule runs on a revision the latest
+	// settings no longer state, until a valid load says which rules hold.
+	s.cfg.ClaudeExtraUsage = nil
 	s.noteErrorLocked(settingsRejected + problem.Error())
 }
 

@@ -105,6 +105,13 @@ func Compile(node *yaml.Node) (Revision, *Problem) {
 	if problem != nil {
 		return Revision{}, problem
 	}
+	// An empty payer rule list is its default and adds nothing to the canonical form: a policy that
+	// omits the list and one that lists no rule are one policy, with the digest it had before the
+	// list existed.
+	root := obj.(map[string]any)
+	if len(root["claude_extra_usage"].([]any)) == 0 {
+		delete(root, "claude_extra_usage")
+	}
 	data := canonical(obj)
 	var e Effective
 	if json.Unmarshal(data, &e) != nil {
@@ -136,6 +143,21 @@ func Compile(node *yaml.Node) (Revision, *Problem) {
 			}
 			seen[key] = true
 		}
+	}
+	// A payer rule names one literal model the way a request does: the schema leaves no variant,
+	// wildcard or other spelling, and a family name or a -latest alias names no model of its own.
+	// Flags never make a second rule for the same account, model, mode and caller.
+	rules := map[PayerRule]bool{}
+	for i, rule := range e.ClaudeExtraUsage {
+		path := fmt.Sprintf("policy.claude_extra_usage[%d]", i)
+		if !strings.ContainsAny(rule.Model, "0123456789") || strings.HasSuffix(rule.Model, "-latest") {
+			return Revision{}, &Problem{path + ".model", "unqualified_alias"}
+		}
+		rule.Manual, rule.Automatic = false, false
+		if rules[rule] {
+			return Revision{}, &Problem{path, "duplicate_rule"}
+		}
+		rules[rule] = true
 	}
 	for _, name := range defaultOnly {
 		group := obj.(map[string]any)[name].(map[string]any)

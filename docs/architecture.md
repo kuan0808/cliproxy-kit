@@ -1070,7 +1070,8 @@ fields without changing the policy.
 A rejected load records `policy.rejection` with a code and a path containing only schema names
 and positions. The Ledger shows the same details in its last error until a valid load clears
 that error or another error replaces it. The previous good mode, digest and settings survive
-a rejected reload together.
+a rejected reload together, except the [payer rules](#payer-rules): a rejected reload suspends
+them until a valid load, because the file it turned away may have meant to revoke one.
 An invalid first adoption therefore leaves a running legacy resolver unchanged. No new flat value
 from that rejected edit takes effect. A valid reload clears the rejection. A host read error
 before delivery cannot appear here. Compare with the intended file again after a boot change.
@@ -1085,12 +1086,15 @@ explicit values. The five-hour floor is checked in exact hundredths before numer
 Context and qualified source keys share the pick's lowercase model identity without thinking
 or context suffixes. Reject collisions. Destination literals and array order survive
 normalization. The lowercase hex `policy.digest` is SHA-256 over RFC 8785 UTF-8 JSON of the
-effective policy object alone, including version. The boot, wrapper, ignored siblings and host
-file tag are outside the digest. A matching digest cannot prove persistence or guard a write.
+effective policy object alone, including version. An empty `claude_extra_usage` is left out of
+that object and its digest, so a policy that omits the list and one that lists no rule are the
+same policy with the digest it had before the list existed. The boot, wrapper, ignored siblings
+and host file tag are outside the digest. A matching digest cannot prove persistence or guard a
+write.
 
 Only the floor, polling interval, context overrides and [recovery](#when-an-account-fails)
-support nondefault values here. The compiler rejects nondefault ordering, replacement, switching
-and transfer options.
+support nondefault values here, with the payer rules below. The compiler rejects nondefault
+ordering, replacement, switching and transfer options.
 An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
 a header cannot prove caller scope. Only a qualified main turn could take a local automatic
 replacement, provisional for its caller until that turn succeeds
@@ -1100,6 +1104,31 @@ lack of caller scope, even if routing raced the reload. In both `policy` and `sa
 excludes inactive routes from fallback counts. The session retains `route` for Back, while
 `model` names the requested model. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md) for
 the rationale.
+
+#### Payer rules
+
+`claude_extra_usage` lists payer rules, none by default: which account may pay with Claude extra
+usage, for which model and for which caller. A row needs `account_reference` (an `acc_` reference
+from the Ledger), `model`, `mode` and `payer_scope`:
+
+- `model` is the literal a request names, compared unchanged: a lowercase `claude-` name with no
+  `[1m]` or `(high)` variant, wildcard or other spelling (`invalid_name`), even where the pick's
+  model identity would collapse it, and no family name or `-latest` alias (`unqualified_alias`).
+- `mode` is `standard` alone. Fast and unknown cannot be configured.
+- `payer_scope` is a selector, `sel-` and 24 hex digits: the local name of one verified caller.
+  It never holds a key, a label or anything derived from a caller scope.
+- `manual` and `automatic` are independent strict booleans, `true` or `false` alone, and default
+  to false.
+
+Two rows for the same account, model, mode and selector are rejected whatever their flags
+(`duplicate_rule`, or `duplicate_item` for identical rows). At most 256 rows. An error names the
+row and field, such as `policy.claude_extra_usage[1].model`. `capabilities.options` reports
+`claude_extra_usage` as `true`: loading, validation and preview accept the rows, and validation
+and preview report them in `effective` with the digest the loader applies. Nothing in this build
+acts on a rule: no pick, rank, binding, command, setting field or band action follows from one,
+and a valid rule in the file decides nothing yet. The running settings carry the active rules
+alone. A rejected reload suspends them, and a draft, a validation, a preview or a restart on the
+old file never adopts one. Only the plugin YAML the operator edits and the host reloads does.
 
 ### Policy operations
 

@@ -37,3 +37,9 @@ policy:
     rest_window_minutes: 15
     first_rest_minutes: 5
     max_rest_minutes: 60
+  claude_extra_usage:
+  - account_reference: acc_C3
+    model: claude-opus-5-5
+    mode: standard
+    payer_scope: sel-0123456789abcdef01234567
+    automatic: true

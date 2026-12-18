@@ -35,7 +35,7 @@ def types(node, name):
         return ("string" if isinstance(values[0], str) else "int",
                 " | ".join(repr(v) for v in values))
     return {"integer": ("int", "number"), "number": ("float64", "number"),
-            "string": ("string", "string")}[node["type"]]
+            "string": ("string", "string"), "boolean": ("bool", "boolean")}[node["type"]]
 
 
 def emit(name, node):
@@ -47,9 +47,12 @@ def emit(name, node):
             if set(prop["x-help"]) != locales or not all(prop["x-help"].values()):
                 raise ValueError(prop["x-help-id"])
             g, t = types(prop, title(key))
-            suffix = ",omitempty" if "oneOf" in node else ""
+            # An empty list that is also the default is left out, as in the digest.
+            omit = "oneOf" in node or prop.get("default") == []
+            suffix = ",omitempty" if omit else ""
             fields[key] = f'{title(key)} {g} `json:"{key}{suffix}"`'
-            members.append(f"  {key}: {t};")
+            optional = "?" if prop.get("default") == [] else ""
+            members.append(f"  {key}{optional}: {t};")
         variants.append("{\n" + "\n".join(members) + "\n}")
     go.extend([f"type {name} struct {{", *fields.values(), "}\n"])
     ts.append(f"export type {name} = " + " | ".join(variants) + ";\n")
@@ -66,7 +69,7 @@ def defaults(node, indent):
             yield f"{prefix} {value}"
 
 
-for key in ("target", "order", "policy"):
+for key in ("target", "payer_rule", "order", "policy"):
     emit("Effective" if key == "policy" else title(key), defs[key])
 Path("types_gen.go").write_bytes(subprocess.check_output(
     ["gofmt"], input="\n".join(go).encode()))

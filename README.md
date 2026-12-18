@@ -574,8 +574,14 @@ accepts no new replacement rules.
    `min_five_hour_left_percent` from 0.01 to 99.99 in hundredths, `context_lengths`, and
    `recovery` inside `policy`: `retry_window_seconds` from 0 to 10 (0 turns the retry off),
    and `rest_window_minutes`, `first_rest_minutes` and `max_rest_minutes` from 1 to 60, the first
-   rest at most the longest. Other features require their defaults. The [example](plugin/policy/example.yaml)
-   illustrates unsupported options and will be rejected.
+   rest at most the longest. `claude_extra_usage` lists payer rules, none by default. Each names an
+   account that may pay with Claude extra usage by its `account_reference` from the Ledger, the
+   exact model (no `[1m]` or `(high)` suffix, wildcard or alias), `mode: standard` and the caller's
+   selector in `payer_scope` (`sel-` and 24 hex digits, never a key or a label). `manual` and
+   `automatic` stay off unless set to `true`. This build checks the rules and counts them in the
+   digest, but no pick, rank or binding follows from one yet. Other features require their
+   defaults. The [example](plugin/policy/example.yaml) illustrates unsupported options and will be
+   rejected.
 2. From `plugin/`, run `go run ./cmd/check-policy < snippet.yaml` on the plugin settings alone,
    including the `policy:` key, before applying them. This catches duplicate keys a host may
    discard. With the management key, the running proxy's `validate` and `preview`
@@ -587,7 +593,8 @@ accepts no new replacement rules.
    Confirm that `policy.mode` is `policy`, `policy.digest` matches the checker's digest and
    `policy.rejection` is absent. The default digest alone can also mean no policy was loaded.
    Check `policy.ignored_fields` for leftover settings. A rejection appears in the Ledger and
-   leaves the last good settings in effect for that `boot_id`. If the first load fails, the
+   leaves the last good settings in effect for that `boot_id`, except their payer rules, which
+   stay suspended until a valid reload. If the first load fails, the
    plugin uses basic defaults and disables automatic fallback. Sessions with saved
    automatic routes continue on the requested model.
 

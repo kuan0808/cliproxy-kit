@@ -19,7 +19,7 @@ func ModelKey(model string) string {
 }
 
 // RFC 8785 for the validated v1 value domain. Names and enum literals contain
-// no controls. All numbers are bounded integers or hundredths in (0,100), so
+// no controls. Booleans are the JSON literals. All numbers are bounded integers or hundredths in (0,100), so
 // their shortest ECMAScript representation always uses fixed notation.
 func canonical(value any) []byte {
 	var b bytes.Buffer
@@ -63,6 +63,8 @@ func appendValue(b *bytes.Buffer, value any) {
 		b.WriteByte('"')
 	case float64:
 		b.WriteString(strconv.FormatFloat(v, 'f', -1, 64))
+	case bool:
+		b.WriteString(strconv.FormatBool(v))
 	default:
 		panic("unexpected policy schema type")
 	}

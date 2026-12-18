@@ -8,6 +8,15 @@ type Target struct {
 	Mode     string `json:"mode"`
 }
 
+type PayerRule struct {
+	AccountReference string `json:"account_reference"`
+	Model            string `json:"model"`
+	Mode             string `json:"mode"`
+	PayerScope       string `json:"payer_scope"`
+	Manual           bool   `json:"manual"`
+	Automatic        bool   `json:"automatic"`
+}
+
 type Order struct {
 	By       string   `json:"by,omitempty"`
 	Accounts []string `json:"accounts,omitempty"`
@@ -41,4 +50,5 @@ type Effective struct {
 	Switching              Switching           `json:"switching"`
 	Transfer               Transfer            `json:"transfer"`
 	Recovery               Recovery            `json:"recovery"`
+	ClaudeExtraUsage       []PayerRule         `json:"claude_extra_usage,omitempty"`
 }

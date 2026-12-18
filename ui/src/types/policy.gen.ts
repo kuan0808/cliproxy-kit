@@ -6,6 +6,15 @@ export type Target = {
   mode: 'auto' | 'ask';
 };
 
+export type PayerRule = {
+  account_reference: string;
+  model: string;
+  mode: 'standard';
+  payer_scope: string;
+  manual: boolean;
+  automatic: boolean;
+};
+
 export type Order = {
   by: 'reset_first' | 'most_left';
 } | {
@@ -41,4 +50,5 @@ export type Effective = {
   switching: Switching;
   transfer: Transfer;
   recovery: Recovery;
+  claude_extra_usage?: Array<PayerRule>;
 };
