@@ -1309,10 +1309,11 @@ and what was asked for (and whether the user or a fallback sent it there), its r
 tokens, all four kinds added, one unit. Under them the part of its own quota of each provider that
 answered at least once stands on its own line, or why it is not known: no reading of the accounts
 that served it there in the range, or no measured rise covering its replies. A provider whose
-attempts all failed has no such line: failed attempts use no quota. The cards are each provider's week. A provider
-picked keeps the view and lists the sessions it was asked for or served on, with every leg; the
-search matches a session's title or project. Once the report knows one provider only, the page shows
-the scope's breakdown again, and the view picked returns with a second provider.
+attempts all failed has no such line: failed attempts use no quota. The cards are each provider's
+week. A provider picked keeps the view and lists the sessions it was asked for or served on, with
+every leg; the search matches a session's title, id or project. Once the report knows one provider
+only, the page shows the scope's breakdown again, and the view picked returns with a second
+provider.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
 weeks in that timeline. It shows the pooled line, then the chosen pace's forecast dashed, on an
