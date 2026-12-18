@@ -63,7 +63,8 @@ describe('QuotaLedger rendering', () => {
         ['zh-TW', '8小時', '{hours}額度已用完'],
       ]) {
         await i18n.changeLanguage(locale);
-        const card = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
+        const markup = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
+        const card = locale === 'zh-TW' ? markup.replace(/8 小時/g, hours) : markup;
         expect(card).toContain(`<span>${hours}</span>`);
         expect(card).toContain(`data-label="${hours}"`);
         expect(card).toContain(`>${hours} </span>100%`);

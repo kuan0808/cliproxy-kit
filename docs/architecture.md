@@ -883,8 +883,9 @@ Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (opti
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
 one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers
-`{read, failed: [{account, label, failure, status}], complete}`. The [quota check deadline](#reading-quota)
-covers scheduling and waiting for reads. Refresh also reads the model registry and flushes
+`{read, failed: [{account, label, failure, status, additional_labels?}], complete, login_timeout?}`.
+The [quota check deadline](#reading-quota) covers scheduling and waiting for reads.
+Refresh also reads the model registry and flushes
 the usage log before replying. If the account list is missing or empty, or the deadline
 passes during scheduling (including login lookups), Refresh returns `complete: false`,
 `read: 0` and an empty `failed` list. If the proxy listed the accounts and the deadline
