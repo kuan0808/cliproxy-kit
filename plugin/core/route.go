@@ -505,6 +505,8 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 			Thread: in.Thread != "" || !claude, Side: claude && in.Tools == 0 && in.Thread == "", Tier: in.Tier, Remote: in.Remote,
 			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone, Identity: in.Identity, Generation: generation}
 	}
+	// Route roots a Codex request only for a scoped main turn, so any other Codex request was never
+	// the route's to send and is not its to stop.
 	if root == "" || in.Format == "openai-response" && !(s.scopedLocked() && in.Identity.Main()) {
 		return InterceptDecision{}
 	}
