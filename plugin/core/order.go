@@ -46,7 +46,7 @@ type orderNote struct {
 	leftKind     string    // that limit
 	tie          string    // the row before has its deciding value: "reset" when the reset decided, else "id"
 	reset        time.Time // the reset the default order compared, which most_left names on a tie
-	resetUnknown bool      // ranked by reset, it has none known, so it comes after those that do
+	resetUnknown bool      // ranked by reset with none known, it comes after a row so ranked that has one
 }
 
 // orderReadyLocked ranks the ready head of a default-ordered offer by the provider's account
@@ -93,11 +93,13 @@ func (s *State) orderReadyLocked(out []Ranked, model string, now time.Time) {
 		}
 		return "reset:" + strconv.FormatInt(r.reset.UnixNano(), 10)
 	}
+	knownReset := false
 	for i := range head {
 		note := notes[head[i].ID]
 		note.by = order.By
 		if note.listed == 0 && (note.by != OrderMostLeft || note.fallback != "") {
-			note.resetUnknown = head[i].reset.IsZero()
+			note.resetUnknown = knownReset && head[i].reset.IsZero()
+			knownReset = knownReset || !head[i].reset.IsZero()
 		}
 		note.reset = head[i].reset
 		if i > 0 && key(head[i]) == key(head[i-1]) {

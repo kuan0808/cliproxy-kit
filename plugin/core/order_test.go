@@ -198,12 +198,14 @@ func TestAListAppendsNewAndUnverifiedAccountsAndNamesUnknownOnes(t *testing.T) {
 }
 
 // Ranked by reset, equal resets fall to the stable id and say so, and a week whose reset is not
-// known comes after every known one, saying that too.
+// known comes after every known one, saying that too. With no known reset ranked before it, it
+// comes after none, so it says nothing of one.
 func TestTheResetOrderNamesTiesAndMissingResets(t *testing.T) {
 	s, _ := orderedState(t,
 		orderedAccount{"claude-two", 2, 0.9, 24 * time.Hour, 0},
 		orderedAccount{"claude-one", 1, 0.9, 24 * time.Hour, 0},
 		orderedAccount{"claude-c", 3, 0.9, -1, 0},
+		orderedAccount{"claude-d", 4, 0.9, -1, 0},
 	)
 	withOrder(s, 25, map[string]policy.Order{"claude": {By: OrderResetFirst}})
 	d := explained(t, s, "s1", Candidate{ID: "claude-c", Provider: "claude"}, Candidate{ID: "claude-two", Provider: "claude"}, Candidate{ID: "claude-one", Provider: "claude"})
@@ -213,6 +215,15 @@ func TestTheResetOrderNamesTiesAndMissingResets(t *testing.T) {
 	if a, b, c := decisionRow(d, "claude-one"), decisionRow(d, "claude-two"), decisionRow(d, "claude-c"); a.Params["tie"] != "" || b.Params["tie"] != "id" ||
 		c.Params["reset"] != "unknown" || c.Params["reset_at"] != "" || c.Params["tie"] != "" {
 		t.Fatalf("rows %+v %+v %+v", a.Params, b.Params, c.Params)
+	}
+	d = explained(t, s, "s2", Candidate{ID: "claude-c", Provider: "claude"})
+	if row := decisionRow(d, "claude-c"); row.Params["order_by"] != OrderResetFirst || row.Params["reset"] != "" {
+		t.Fatalf("sole %+v", row.Params)
+	}
+	d = explained(t, s, "s3", Candidate{ID: "claude-d", Provider: "claude"}, Candidate{ID: "claude-c", Provider: "claude"})
+	if c, dd := decisionRow(d, "claude-c"), decisionRow(d, "claude-d"); rowOrder(d) != "claude-c,claude-d" ||
+		c.Params["reset"] != "" || dd.Params["reset"] != "" || dd.Params["tie"] != "id" {
+		t.Fatalf("none known %s %+v %+v", rowOrder(d), c.Params, dd.Params)
 	}
 }
 
