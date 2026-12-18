@@ -953,15 +953,17 @@ largest exact unit of `d`, `h`, `m` and `s` (`7d`, never `168h`), with `@family`
 week (`7d@fable` is the kind `7d_fable`). A second limit of the same duration (Codex's
 `7d#secondary`) has the same name. `day@pacific` is reserved for a Los Angeles calendar day; no
 provider read yields it yet. `secondary`, `168h` and other spellings are `invalid_window`. A Codex
-additional limit names no model, so it is listed under `accounts` only.
+additional limit names no model, so it is listed under `accounts` only, and only when its family
+fits the vocabulary; a family such as `gpt-5.3-codex-spark` has no name there.
 
 The document (`core/poolv2.go`) has every key always, with `null` for a value not known:
 
 - `schema_version` (2), `quota_pilot`, `generated_at`, `stale_after_seconds`, `window`, `floor`
   and `errors`, as in schema 1.
-- `accounts`: as in schema 1, but `absent` and `windows` name every window by its name, each with
-  `duration_seconds`, `slot`, `scope`, `metric`, `status` (`measured`, `stale` or `confirming`),
-  `left`, `reset_at` and `read_at`.
+- `accounts`: as in schema 1, but `absent` and `windows` name each window the vocabulary can name,
+  each with `duration_seconds`, `slot`, `scope`, `metric`, `status` (`measured`, `stale` or
+  `confirming`), `left`, `reset_at` and `read_at`. `unnamed_windows` counts the account's windows
+  it cannot name, in either list; it is the one key left out, when that count is 0.
 - `models`: per model asked, in the order asked, `providers`, `windows` (the names its counting
   accounts hold that bound the model: limits of the whole account and, on Claude, the model's own
   week), `window_status` (`known`, `unknown_window` or `ambiguous_window`; `null` without a
@@ -972,7 +974,8 @@ The document (`core/poolv2.go`) has every key always, with `null` for a value no
 
 Each row has schema 1's `account`, `counts`, `why_not` and `counted_under`, its `provider`, and
 from the [decision a pick takes](#choosing-an-account) for a new session of the model, provider by
-provider: `order` (1 first), `reason_code`, `reason`, `reason_params` and `back_at`. That decision
+provider: `order` (1 first), `reason_code`, `reason`, `reason_params` (its `window` by its name,
+left out when it has none) and `back_at`. That decision
 takes every enabled account that registered the model as offered, so `uncertain` holds
 `offer_assumed`; the proxy can still leave an account out. For a known window a counting row has
 `reading`: `status` (`measured`, `stale`, `confirming`, `absent` when the provider said the

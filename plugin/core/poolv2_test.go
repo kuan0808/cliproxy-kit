@@ -243,6 +243,35 @@ func TestPoolV2OrdersByTheDecision(t *testing.T) {
 	}
 }
 
+// A Codex additional limit whose family the vocabulary cannot spell (a dot in it) is counted on
+// its account, not named; a used-up second week names its window as the vocabulary does.
+func TestPoolV2NamesOnlyWindowsOfTheVocabulary(t *testing.T) {
+	p := newPool()
+	p.codexAccount("x", "")
+	p.s.ReadUsage("x", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":20},"secondary_window":{"limit_window_seconds":604800,"used_percent":100,"reset_after_seconds":3600}},"additional_rate_limits":[{"limit_name":"GPT-5.3-Codex-Spark","rate_limit":{"primary_window":{"limit_window_seconds":18000,"used_percent":10}}}]}`), p.c.t)
+	doc := p.v2("", nil, astra)
+	a := doc.Accounts[0]
+	var names []string
+	for _, w := range a.Windows {
+		names = append(names, w.Window)
+	}
+	if a.Unnamed != 1 || !reflect.DeepEqual(names, []string{"7d", "7d"}) {
+		t.Fatalf("account = %d unnamed, windows %v", a.Unnamed, names)
+	}
+	row := modelV2(t, doc, 0).Rows[0]
+	if *row.ReasonCode != RankUsedUp || row.ReasonParams["window"] != "7d" {
+		t.Fatalf("row = %s %v", *row.ReasonCode, row.ReasonParams)
+	}
+	body, _ := json.Marshal(doc)
+	if strings.Contains(strings.ToLower(string(body)), "spark") {
+		t.Fatalf("a name outside the vocabulary: %s", body)
+	}
+	p.codexAccount("y", weekAndMonth)
+	if body, _ := json.Marshal(p.v2("", nil).Accounts[1]); strings.Contains(string(body), "unnamed_windows") {
+		t.Fatalf("an account with every window named: %s", body)
+	}
+}
+
 func TestValidWindow(t *testing.T) {
 	for _, good := range []string{"5h", "7d", "30d", "7d@fable", "day@pacific", "90m", "25h", "90s", "999999999d", "30d@a-b_1"} {
 		if !ValidWindow(good) {

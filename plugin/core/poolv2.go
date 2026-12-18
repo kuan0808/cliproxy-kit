@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -76,8 +77,8 @@ func appliesTo(kind, model string) bool {
 	return !strings.Contains(kind, "@") && (!strings.HasPrefix(kind, "7d_") || kind == ModelBucket(model))
 }
 
-// PoolV2 is the schema 2 pool document. Every key is always there; null is a value not known or
-// not applying.
+// PoolV2 is the schema 2 pool document. Every key but unnamed_windows is always there; null is a
+// value not known or not applying.
 type PoolV2 struct {
 	SchemaVersion     int             `json:"schema_version"`
 	QuotaPilot        string          `json:"quota_pilot"`
@@ -104,6 +105,7 @@ type PoolV2Account struct {
 	Credits          *PoolCredits    `json:"credits"`
 	Absent           []string        `json:"absent"`
 	Windows          []PoolV2Reading `json:"windows"`
+	Unnamed          int             `json:"unnamed_windows,omitempty"`
 }
 
 // PoolV2Reading is one window of an account: what it is, and its reading.
@@ -179,13 +181,17 @@ func (s *State) PoolV2(in PoolInput, window string) PoolV2 {
 		if c := a.cred; c != nil {
 			v.Absent, v.Windows = []string{}, []PoolV2Reading{}
 			for kind := range c.Absent {
-				if name := windowName(kind); name != "" && !slices.Contains(v.Absent, name) {
+				if name := windowName(kind); name == "" {
+					v.Unnamed++
+				} else if !slices.Contains(v.Absent, name) {
 					v.Absent = append(v.Absent, name)
 				}
 			}
 			sort.Strings(v.Absent)
 			for _, w := range s.windowViewsLocked(c, now) {
-				if name := windowName(w.Kind); name != "" {
+				if name := windowName(w.Kind); name == "" {
+					v.Unnamed++
+				} else {
 					v.Windows = append(v.Windows, windowReading(w, name))
 				}
 			}
@@ -245,7 +251,7 @@ func (s *State) poolV2ModelLocked(pm PoolModel, window string, floor *float64, n
 		if d, ok := order[r.member.id]; ok {
 			n := d.Order
 			row.Order, row.ReasonCode, row.Reason, row.BackAt = &n, text(d.ReasonCode), text(d.Reason), when(d.BackAt)
-			row.ReasonParams = d.Params
+			row.ReasonParams = paramsV2(d.Params)
 		}
 		if r.Counts && out.WindowStatus != nil && *out.WindowStatus == WindowKnown {
 			reading, choices := s.rowReadingLocked(r, window, pm.Model, now)
@@ -262,6 +268,21 @@ func (s *State) poolV2ModelLocked(pm PoolModel, window string, floor *float64, n
 		}
 	}
 	verdictV2(&out, floor)
+	return out
+}
+
+// paramsV2 is a decision's parameters with its window by its name, left out when it has none.
+func paramsV2(params map[string]string) map[string]string {
+	kind, ok := params["window"]
+	if !ok {
+		return params
+	}
+	out := maps.Clone(params)
+	if name := windowName(kind); name != "" {
+		out["window"] = name
+	} else {
+		delete(out, "window")
+	}
 	return out
 }
 

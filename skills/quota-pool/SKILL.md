@@ -48,7 +48,8 @@ with `@family` for a model's own week (`7d@fable`). Without `--window` the call 
    `unknown_window` (pick one of `windows` instead) or `ambiguous_window` (two limits share the
    name; `choices` lists them): no verdict, so the window is unmeasured.
 3. Each row's `order` and `reason_code` say where a new session would most likely go and why, and
-   `reading` (`status`, `left`, `read_at`) the account's figure for the window.
+   `reading` (`status`, `left`, `read_at`) the account's figure for the window. An account's
+   `unnamed_windows` counts limits it holds that have no name to ask with; they enter no verdict.
 4. Exit 3 with `POOL_SCHEMA_UNSUPPORTED`, `POOL_RESPONSE_INVALID` or `POOL_V2_UNAVAILABLE`: the
    window is unmeasured. Say so with the code. Never decide on the weekly call instead: a week with
    quota left says nothing of a 30-day limit.
