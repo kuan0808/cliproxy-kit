@@ -698,7 +698,8 @@ func claudeExtraUsage(body []byte) string {
 // extraLeft is what is left of an extra usage limit, given a limit and a use already proven to
 // share one unit and one period: "some" below the limit, "none" at or above it, and "unknown" for a
 // limit that is not finite and positive or a use that is not finite and nonnegative. No reading
-// supplies such a pair until a sample proves the unit (claudeExtraUsage).
+// supplies such a pair until a sample proves the unit (claudeExtraUsage). It is the abstract
+// comparison the gated decoder will call.
 func extraLeft(limit, used float64) string {
 	switch {
 	case math.IsNaN(limit) || math.IsInf(limit, 0) || limit <= 0 || math.IsNaN(used) || math.IsInf(used, 0) || used < 0:

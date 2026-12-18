@@ -476,6 +476,48 @@ func TestExtraUsageCountsOnceAndStaysWithItsSeat(t *testing.T) {
 	}
 }
 
+// The reading shown once for a seat goes stale when any of its sign-ins fails a read or is turned
+// away for quota after it, not only the sign-in it is shown on; a newer reading renews it.
+func TestExtraUsageStalesOnAnySignInOfItsSeat(t *testing.T) {
+	const login = "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345"
+	read := func() (*State, *clock, time.Time) {
+		s, c := newTestState()
+		claudeServingAt(s, "a", "b")
+		s.SetIdentity("a", login)
+		s.SetIdentity("b", login)
+		for _, id := range []string{"a", "b"} {
+			s.ReadUsage(id, "claude", usedUpWith(c, `,"extra_usage":{"is_enabled":true}`), c.t)
+		}
+		if e := extraOf(t, s, "a"); e == nil || e.Stale || extraOf(t, s, "b") != nil {
+			t.Fatalf("a is not the counted row: %+v", e)
+		}
+		return s, c, c.t
+	}
+	for _, tc := range []struct {
+		name  string
+		after func(s *State, c *clock)
+	}{
+		{"a refusal of a request", func(s *State, c *clock) {
+			s.Observe(Usage{AuthID: "b", Provider: "claude", Model: "claude-opus-5-5", RequestedAt: c.t, Failed: true, StatusCode: http.StatusTooManyRequests})
+		}},
+		{"a refused read", func(s *State, c *clock) { s.NoteReadAt("b", "refused", 401, c.t) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c, at := read()
+			c.add(time.Minute)
+			tc.after(s, c)
+			if e := extraOf(t, s, "a"); e == nil || !e.Stale || !e.ReadAt.Equal(at) {
+				t.Fatalf("the counted row stayed current: %+v", e)
+			}
+			c.add(time.Minute)
+			s.ReadUsage("a", "claude", usedUpWith(c, `,"extra_usage":{"is_enabled":true}`), c.t)
+			if e := extraOf(t, s, "a"); e == nil || e.Stale || !e.ReadAt.Equal(c.t) {
+				t.Fatalf("a newer reading did not renew it: %+v", e)
+			}
+		})
+	}
+}
+
 // What is left of a limit, compared only once a limit and a use are known to share a unit and a
 // period; no reading supplies such a pair yet.
 func TestExtraLeftNeedsAPositiveLimitAndAKnownUse(t *testing.T) {

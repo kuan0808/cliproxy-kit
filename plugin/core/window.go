@@ -369,7 +369,8 @@ func (c *Cred) planChanged(at time.Time) {
 	c.tracks = nil
 	c.resetInPlace = nil
 	c.Absent, c.coverage = nil, nil
-	c.creditsStale, c.extraStale = true, true
+	c.creditsStale = true
+	c.outdate(at)
 	for kind, w := range c.Windows {
 		w.Stale = true
 		c.Windows[kind] = w
