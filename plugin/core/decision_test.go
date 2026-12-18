@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -88,7 +89,7 @@ func explainChanged(s *State, in PickInput) (Decision, bool) {
 	return d, stateDump(s) != before
 }
 
-// checkedPick is checkedPick(s, in), explained first on the same clock and offer: the explanation changes
+// checkedPick is s.Pick(in), explained first on the same clock and offer: the explanation changes
 // nothing in the state, and says what the pick then does. Every pick the package's tests make
 // goes through it, so their cases (bindings, retries, moves, rests, routes) all compare the two.
 func checkedPick(s *State, in PickInput) PickResult {
@@ -225,6 +226,43 @@ func TestAnExplanationOfAHeldRetry(t *testing.T) {
 	}
 	if r := checkedPick(s, in); !r.Reject {
 		t.Fatalf("pick %+v", r)
+	}
+}
+
+// A held retry whose only offered account the plugin does not hold yet names it as the takeover,
+// as the pick holds it once listed: the decline and the explanation both.
+func TestAnExplanationOfAHeldRetryNamesAnOfferedAccountNotYetHeld(t *testing.T) {
+	s, c := retrySetup(t, 4_000)
+	s.UpdateInventory([]CredInfo{{ID: "claude-a", Provider: "claude", Email: "dana@example.com"}, {ID: "claude-b", Provider: "claude", Email: "kim@example.com", Disabled: true}})
+	failed(s, c, "claude-a", "", 0, "unexpected EOF", time.Second, 0)
+	in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: []Candidate{credC}}
+	d := s.Explain(in)
+	if d.Outcome != OutcomeDecline || d.Takeover != "claude-c" || decisionRow(d, "claude-c").Label != "•••" {
+		t.Fatalf("decision %+v", d)
+	}
+	if r := checkedPick(s, in); !r.Reject || r.Reason != "quota-pilot: d••• lost its connection; retrying it now; ••• is next if needed" {
+		t.Fatalf("pick %+v", r)
+	}
+}
+
+// A bound session idle past a prompt cache with every reading stale is kept as bound, but the
+// pick reads quota first, and that read can move it: the explanation says so.
+func TestAnExplanationOfAKeepTheQuotaReadCanOverturn(t *testing.T) {
+	s, c := twoAccounts(t)
+	if r := pick(s, "claude:s1", opus, both); r.AuthID != "claude-a" {
+		t.Fatalf("setup pick %+v", r)
+	}
+	served(s, c, "claude:s1", "claude-a", false)
+	c.add(2 * time.Hour)
+	in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: both}
+	d := s.Explain(in)
+	if d.Outcome != OutcomeKeep || d.AuthID != "claude-a" || !slices.Contains(d.Uncertain, UncertainRead) || !s.NeedsQuotaRead(in) {
+		t.Fatalf("decision %+v", d)
+	}
+	setQuota(s, c, "claude-a", 0.9, 0, 24*time.Hour)
+	setQuota(s, c, "claude-b", 0.9, 0.5, 4*24*time.Hour)
+	if r := checkedPick(s, in); r.AuthID != "claude-b" {
+		t.Fatalf("pick after the read %+v", r)
 	}
 }
 

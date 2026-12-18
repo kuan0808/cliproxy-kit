@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -351,8 +352,13 @@ func (s *State) MaskedLabels() map[string]string {
 
 // labelsLocked names each account of each provider apart from the others (UniqueLabels).
 func (s *State) labelsLocked() map[string]string {
+	return labelsOf(s.creds)
+}
+
+// labelsOf is labelsLocked over creds.
+func labelsOf(creds map[string]*Cred) map[string]string {
 	byProvider := map[string]map[string]string{}
-	for id, c := range s.creds {
+	for id, c := range creds {
 		if byProvider[c.Provider] == nil {
 			byProvider[c.Provider] = map[string]string{}
 		}
@@ -600,19 +606,39 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 // best-ranked other account of its provider, not resting, that can take the model by its listings
 // (canTakeLocked); "" when none is known.
 func (s *State) takeoverLocked(from *Cred, model string, now time.Time) string {
-	return s.takeoverAt(from, model, now, nil)
+	return s.takeoverAt(from.ID, model, now, nil)
 }
 
-// takeoverAt is takeoverLocked with the accounts listed now (canTakeAt).
-func (s *State) takeoverAt(from *Cred, model string, now time.Time, listedNow map[string]bool) string {
+// offerViewLocked is the accounts as a pick of offer holds them once it has listed it: each offered
+// one as the pick reads it (candidateLocked). It changes nothing.
+func (s *State) offerViewLocked(offer []Candidate) map[string]*Cred {
+	view := maps.Clone(s.creds)
+	for _, cand := range offer {
+		view[cand.ID] = s.candidateLocked(cand)
+	}
+	return view
+}
+
+// takeoverAt is takeoverLocked as a pick of offer finds the accounts (offerViewLocked), the offered
+// ones listed now.
+func (s *State) takeoverAt(fromID, model string, now time.Time, offer []Candidate) string {
+	view := s.offerViewLocked(offer)
+	listedNow := map[string]bool{}
+	for _, cand := range offer {
+		listedNow[cand.ID] = true
+	}
+	from := view[fromID]
+	if from == nil {
+		return ""
+	}
 	var cands []Candidate
-	for _, other := range s.creds {
+	for _, other := range view {
 		if other.Provider == from.Provider && other.ID != from.ID {
 			cands = append(cands, Candidate{ID: other.ID, Provider: other.Provider})
 		}
 	}
 	for _, r := range s.rankLocked(cands, model, now, false) {
-		if !r.Resting && s.canTakeAt(r.ID, model, now, listedNow) {
+		if !r.Resting && s.canTakeAt(view[r.ID], model, now, listedNow[r.ID]) {
 			return r.ID
 		}
 	}

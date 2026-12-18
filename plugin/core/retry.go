@@ -228,13 +228,11 @@ func (s *State) endEpisodesOfLocked(root string) {
 
 // declineLocked is the reason a pick is declined while its binding's episode waits for its
 // account, worded as the band's retry row: what failed, that it is retried now, and who takes over.
-func (s *State) declineLocked(e *episode, model string, now time.Time, listedNow map[string]bool) string {
-	labels := s.labelsLocked()
+func (s *State) declineLocked(e *episode, model string, now time.Time, offer []Candidate) string {
+	labels := labelsOf(s.offerViewLocked(offer))
 	next := "another account"
-	if c := s.creds[e.account]; c != nil {
-		if to := s.takeoverAt(c, model, now, listedNow); to != "" {
-			next = labels[to]
-		}
+	if to := s.takeoverAt(e.account, model, now, offer); to != "" {
+		next = labels[to]
 	}
 	return fmt.Sprintf("quota-pilot: %s %s; retrying it now; %s is next if needed", labels[e.account], failurePhrase(e.cause), next)
 }

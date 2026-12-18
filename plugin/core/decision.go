@@ -198,7 +198,7 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 			Params: map[string]string{"move": s.leftOutLocked(b.AuthID).kind}})
 		// The episode keeps the request on its account until it is offered again.
 		if e != nil && e.tries < retries && now.Before(e.giveUp()) {
-			d.Outcome, d.ReasonCode, d.Reason, d.RetryAt, d.episode = OutcomeDecline, DecisionRetry, s.declineLocked(e, in.Model, now, offered), e.giveUp(), e
+			d.Outcome, d.ReasonCode, d.Reason, d.RetryAt, d.episode = OutcomeDecline, DecisionRetry, s.declineLocked(e, in.Model, now, in.Candidates), e.giveUp(), e
 			d.Params = map[string]string{"account": e.account, "failure": e.cause.Kind}
 			return d
 		}
@@ -292,12 +292,8 @@ func (s *State) rowsLocked(ranked []Ranked) []DecisionRow {
 // each row's evidence, the takeover account, Claude extra usage as read, and what the pick may
 // still learn first. It changes nothing.
 func (s *State) decorateLocked(d *Decision, in PickInput, now time.Time) {
-	labels := s.labelsLocked()
+	labels := labelsOf(s.offerViewLocked(in.Candidates))
 	d.Label = labels[d.AuthID]
-	offered := map[string]bool{}
-	for _, c := range in.Candidates {
-		offered[c.ID] = true
-	}
 	for i := range d.Rows {
 		r := &d.Rows[i]
 		r.Label = labels[r.AuthID]
@@ -310,10 +306,10 @@ func (s *State) decorateLocked(d *Decision, in PickInput, now time.Time) {
 			r.ExtraUsage = s.extraUsage(s.sameAccountLocked(c), now)
 		}
 	}
-	if c := s.creds[d.Bound]; c != nil {
-		d.Takeover = s.takeoverAt(c, in.Model, now, offered)
+	if d.Bound != "" {
+		d.Takeover = s.takeoverAt(d.Bound, in.Model, now, in.Candidates)
 	}
-	if d.Outcome == OutcomePick && s.needsQuotaReadLocked(in, now) {
+	if (d.Outcome == OutcomePick || d.Outcome == OutcomeKeep) && s.needsQuotaReadLocked(in, now) {
 		d.Uncertain = append(d.Uncertain, UncertainRead)
 	}
 }

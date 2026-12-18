@@ -1622,21 +1622,20 @@ func (s *State) threadStaysLocked(canonical, root, model string, now time.Time) 
 // canTakeLocked tells whether an account can take a session's model now, by evidence only: held,
 // enabled, not used up for it, and listed by a pick for that model since it last failed.
 func (s *State) canTakeLocked(id, model string, now time.Time) bool {
-	return s.canTakeAt(id, model, now, nil)
+	return s.canTakeAt(s.creds[id], model, now, false)
 }
 
-// canTakeAt is canTakeLocked with the accounts listed now, as a pick lists those it is offered
-// before it decides, also counted as listed.
-func (s *State) canTakeAt(id, model string, now time.Time, listedNow map[string]bool) bool {
-	c := s.creds[id]
+// canTakeAt is canTakeLocked for c as read, counted as listed when listedNow, as a pick lists
+// those it is offered before it decides.
+func (s *State) canTakeAt(c *Cred, model string, now time.Time, listedNow bool) bool {
 	if c == nil || c.Disabled || c.health.resting(now) || s.classifyLocked(c, model, now).Blocked {
 		return false
 	}
-	at := s.listed[id][modelKey(model)]
-	if listedNow[id] {
+	at := s.listed[c.ID][modelKey(model)]
+	if listedNow {
 		at = now
 	}
-	return !at.IsZero() && at.After(s.failedAt[id])
+	return !at.IsZero() && at.After(s.failedAt[c.ID])
 }
 
 // modelKey is a model as a pick and its usage record both name it: without a context or thinking
