@@ -505,7 +505,7 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 			Thread: in.Thread != "" || !claude, Side: claude && in.Tools == 0 && in.Thread == "", Tier: in.Tier, Remote: in.Remote,
 			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone, Identity: in.Identity, Generation: generation}
 	}
-	if root == "" {
+	if root == "" || in.Format == "openai-response" && !(s.scopedLocked() && in.Identity.Main()) {
 		return InterceptDecision{}
 	}
 	// A turn a local automatic replacement chosen for this caller sent to its target: a route in all

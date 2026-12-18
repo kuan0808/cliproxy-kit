@@ -277,3 +277,43 @@ func TestACodexTurnIsAttributedByItsIdentityAlone(t *testing.T) {
 		t.Fatal("a Codex main success did not verify its principal")
 	}
 }
+
+// A committed local replacement on a Codex session serves its main turns alone. A compact, a review,
+// a child thread or a request without tools, which the router never considers, keeps the model it
+// asked for instead of being stopped with a Back that Codex has no band to press.
+func TestACodexSessionsOtherRequestsKeepTheirModelBesideItsRoute(t *testing.T) {
+	const asked, target = "gpt-6.1-sol", "gpt-6-sol"
+	s, _ := newTestState()
+	s.UpdateInventory(inventory)
+	s.SetConfig(Config{Policy: policy.Status{Present: true, Mode: "policy"}})
+	s.sessionLocked("codex:t1", s.now()).Principal = "scope-a"
+	s.startRouteLocked("codex:t1", Route{Provider: "codex", Model: target, Auto: true, From: modelKey(asked), At: s.now(),
+		scope: "scope-a", qualified: true}, "auto", modelKey(asked), s.now())
+	for _, tc := range []struct {
+		kind, purpose, reason, path string
+		tools                       int
+	}{
+		{"compact", PurposeCompact, PurposeCompact, "/v1/responses/compact", 1},
+		{"review", PurposeReview, PurposeReview, "/v1/responses", 1},
+		{"child thread", PurposeChild, PurposeChild, "/v1/responses", 1},
+		{"no tools", PurposeUnknown, ReasonNoTools, "/v1/responses", 0},
+	} {
+		id := RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t1", Purpose: tc.purpose, Reason: tc.reason}
+		if d := s.Route(RouteInput{RequestedModel: asked, Available: []string{"codex"}, Identity: id}); d.Handled {
+			t.Fatalf("%s was routed: %+v", tc.kind, d)
+		}
+		if d := s.Intercept(InterceptInput{Session: "codex:t1", TraceID: tc.kind, Format: "openai-response", RequestedModel: asked,
+			Model: asked, Tools: tc.tools, Path: tc.path, Identity: id}); d.Terminate {
+			t.Fatalf("%s was stopped by the session's route: %+v", tc.kind, d)
+		}
+	}
+	main := RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t1", Purpose: PurposeMain}
+	if d := s.Intercept(InterceptInput{Session: "codex:t1", TraceID: "m1", Format: "openai-response", RequestedModel: asked,
+		Model: asked, Tools: 1, Path: "/v1/responses", Identity: main}); !d.Terminate {
+		t.Fatal("a main turn the route could not send was not stopped")
+	}
+	if d := s.Intercept(InterceptInput{Session: "codex:t1", TraceID: "m2", Format: "openai-response", RequestedModel: asked,
+		Model: target, Tools: 1, Path: "/v1/responses", Identity: main}); d.Terminate {
+		t.Fatalf("a main turn sent to the route was stopped: %+v", d)
+	}
+}
