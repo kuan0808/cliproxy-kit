@@ -304,6 +304,35 @@ func TestEachAttemptIsCountedOnceOnWhatServedIt(t *testing.T) {
 	}
 }
 
+// An account signed in again counts its old sign-in's lines as its own. A failure on the old
+// sign-in that ran no token and read nothing is still one of its attempts, whatever the range or
+// scope asked.
+func TestAFailureOnAnOldSignInIsCountedOnItsAccount(t *testing.T) {
+	attemptHost(t)
+	state.SetIdentity("claude-a", "seat-1")
+	state.SetIdentity("claude-old", "seat-1")
+	failed := pluginapi.UsageRecord{RequestID: "exec-old", TraceID: "trace-old", Provider: "claude", Model: "claude-opus-5-5",
+		AuthID: "claude-old", RequestedAt: time.Now().Add(-10 * time.Minute), Failed: true}
+	failed.Failure.StatusCode = 503
+	deliver(t, failed)
+	var pass time.Time
+	storePass(&pass)
+	for _, q := range []url.Values{
+		{"range": {"week"}, "account": {"all"}},
+		{"range": {"7d"}, "account": {"all"}},
+		{"range": {"week"}, "account": {"claude-a"}},
+	} {
+		status, body := resourceGet(t, "/v0/management/quota-pilot/usage", nil, q)
+		var doc attemptReport
+		if status != http.StatusOK || json.Unmarshal(body, &doc) != nil {
+			t.Fatalf("%v = %d: %s", q, status, body)
+		}
+		if doc.Attempts.Total != 1 || doc.Attempts.Failed != 1 || len(doc.Attempts.Paths) != 1 || doc.Attempts.Paths[0].Provider != "claude" {
+			t.Errorf("%v: attempts %d, failed %d, paths %+v; want the one failure", q, doc.Attempts.Total, doc.Attempts.Failed, doc.Attempts.Paths)
+		}
+	}
+}
+
 // The proxy counts reasoning inside the output for anything its OpenAI-compatible executor
 // answered, and for an openai-compatibility entry whatever it is named; Gemini's own executors
 // report it beside (CLIProxyAPI sdk/cliproxy/usage/accounting.go, tokenAccountingSemanticsFor).

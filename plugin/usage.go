@@ -918,15 +918,19 @@ func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading
 	view, events, logStart, done := logView(now.AddDate(0, 0, -usageDays).UnixMilli())
 	snap, canonical := state.BuildWithCanonical()
 	lines := countedLines(view, canonical)
+	own := make([]core.LogEntry, 0, len(events))
+	for _, e := range events {
+		if kind != "" && core.ModelBucket(e.Model) != kind {
+			continue
+		}
+		if to, ok := canonical[e.Account]; ok {
+			e.Account = to
+		}
+		own = append(own, e)
+	}
+	events = own
 	if kind != "" {
 		lines = kindLines(lines, kind)
-		own := []core.LogEntry{}
-		for _, e := range events {
-			if core.ModelBucket(e.Model) == kind {
-				own = append(own, e)
-			}
-		}
-		events = own
 	}
 	// An account is watched from its first line: an account added later counts what it had used
 	// by then as used before logging.
