@@ -44,7 +44,7 @@ type orderNote struct {
 	listed       int     // its place on the list, from 1; 0 when the list does not place it
 	left         float64 // most_left: the fraction left of its tightest limit
 	leftKind     string  // that limit
-	tie          bool    // its deciding value equals the row before's: the default order decides
+	tie          bool    // its deciding value and reset equal the row before's: the id decides
 	resetUnknown bool    // ranked by reset, it has none known, so it comes after those that do
 }
 
@@ -80,8 +80,8 @@ func (s *State) orderReadyLocked(out []Ranked, model string, now time.Time) {
 	case OrderListed:
 		s.listedLocked(head, notes, order.Accounts)
 	}
-	// What decided each row against the one before it: the same value means the default order,
-	// earliest reset then stable id, decided between them.
+	// What decided each row against the one before it: the same value falls to the default order,
+	// earliest reset then stable id, so only the same value and reset leave the id to decide.
 	key := func(r Ranked) string {
 		note := notes[r.ID]
 		switch {
@@ -98,7 +98,7 @@ func (s *State) orderReadyLocked(out []Ranked, model string, now time.Time) {
 		if note.listed == 0 && (note.by != OrderMostLeft || note.fallback != "") {
 			note.resetUnknown = head[i].reset.IsZero()
 		}
-		note.tie = i > 0 && key(head[i]) == key(head[i-1])
+		note.tie = i > 0 && key(head[i]) == key(head[i-1]) && head[i].reset.Equal(head[i-1].reset)
 		head[i].order = note
 		switch {
 		case note.listed > 0:

@@ -262,7 +262,12 @@ function orderWhy(
     return t('quota_ledger.pick_why_tie', { account: name(chosen), runner: name(runnerUp) });
   if (mine.listed_position && mine.listed_position !== theirs.listed_position)
     return t('quota_ledger.pick_why_listed', { account: name(chosen), runner: name(runnerUp) });
-  if (mine.left_percent && theirs.left_percent && mine.window) {
+  if (
+    mine.left_percent &&
+    theirs.left_percent &&
+    mine.window &&
+    Number(mine.left_percent) > Number(theirs.left_percent)
+  ) {
     const quota = quotaOf(t, mine.window, locale);
     return theirs.window === mine.window
       ? t('quota_ledger.pick_why_more_left', {

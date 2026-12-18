@@ -371,6 +371,21 @@ describe('the account order in words', () => {
     );
   });
 
+  test('an equal most left that the earlier reset decided claims neither more nor an ID tie', () => {
+    const left = { order_by: 'most_left', window: '7d', left_percent: '50' };
+    const v = viewWith((raw) => {
+      const [bob, alice] = raw.preview.rows;
+      Object.assign(alice, { tier: 1, reason_code: 'ready', reason: 'most quota left' });
+      delete (alice as { back_at?: string }).back_at;
+      bob.reason_params = left as never;
+      alice.reason_params = left as never;
+    });
+    const said = why(v);
+    expect(said).toContain('b•••: Weekly quota: 50% left. Next: a•••: Weekly quota: 50% left.');
+    expect(said).not.toContain('more than');
+    expect(said).not.toContain('rank alike');
+  });
+
   test('an equal rank, limits that differ and an unlisted account each say so', () => {
     expect(
       why(ordered({ order_by: 'reset_first' }, { order_by: 'reset_first', tie: 'id' }))

@@ -239,6 +239,50 @@ func TestMostLeftFallsBackToTheDefaultOrderOnLimitsThatDiffer(t *testing.T) {
 	}
 }
 
+// Equal deciding values fall to the default order, whose earliest reset comes before the id: z,
+// resetting a day before a, comes first though its id sorts last, so a's row names no id tie. The
+// same holds for two sign-ins of one listed seat.
+func TestAnEarlierResetDecidesEqualValuesAndNamesNoTie(t *testing.T) {
+	s, _ := orderedState(t, orderedAccount{"claude-z", 1, 0.8, 24 * time.Hour, 0}, orderedAccount{"claude-a", 1, 0.9, 2 * 24 * time.Hour, 0})
+	for _, order := range []policy.Order{{By: OrderMostLeft}, {By: OrderListed, Accounts: []string{referenceOf(t, s, "claude-z")}}} {
+		withOrder(s, 25, map[string]policy.Order{"claude": order})
+		d := explained(t, s, "s-"+order.By, Candidate{ID: "claude-a", Provider: "claude"}, Candidate{ID: "claude-z", Provider: "claude"})
+		if rowOrder(d) != "claude-z,claude-a" {
+			t.Fatalf("%s: order %s", order.By, rowOrder(d))
+		}
+		z, a := decisionRow(d, "claude-z"), decisionRow(d, "claude-a")
+		if z.Params["tie"] != "" || a.Params["tie"] != "" {
+			t.Fatalf("%s: a reset decided, yet %+v %+v", order.By, z.Params, a.Params)
+		}
+		if order.By == OrderMostLeft && (z.Params["left_percent"] != "50" || a.Params["left_percent"] != "50") ||
+			order.By == OrderListed && (z.Params["listed_position"] != "1" || a.Params["listed_position"] != "1") {
+			t.Fatalf("%s: values differ %+v %+v", order.By, z.Params, a.Params)
+		}
+	}
+}
+
+// The near-reset exception makes an account ready; most left still ranks it on what its 5-hour
+// window reads. a has 10% left resetting in 20 minutes and 80% of its week, b 40% and 30%: both
+// serve, and b's tightest 30% beats a's read 10%.
+func TestMostLeftRanksANearResetWindowOnItsReading(t *testing.T) {
+	s, c := orderedState(t, orderedAccount{"claude-a", 1, 0.1, 24 * time.Hour, 20 * time.Minute}, orderedAccount{"claude-b", 2, 0.4, 4 * 24 * time.Hour, 0})
+	s.MergeWindows("claude-a", "claude", []Window{{Kind: KindWeekly, Remaining: 0.8, ResetAt: c.t.Add(24 * time.Hour), ObservedAt: c.t}})
+	s.MergeWindows("claude-b", "claude", []Window{{Kind: KindWeekly, Remaining: 0.3, ResetAt: c.t.Add(4 * 24 * time.Hour), ObservedAt: c.t}})
+	s.SetConfig(Config{MinFiveHourLeftPercent: 25, AccountOrder: map[string]policy.Order{"claude": {By: OrderMostLeft}},
+		Switching: &policy.Switching{RefillSoonMinutes: 30, MoveAfterIdleHours: 1, ReturnAfterIdleHours: 1}})
+	d := explained(t, s, "s1", Candidate{ID: "claude-a", Provider: "claude"}, Candidate{ID: "claude-b", Provider: "claude"})
+	if rowOrder(d) != "claude-b,claude-a" {
+		t.Fatalf("order %s", rowOrder(d))
+	}
+	a, b := decisionRow(d, "claude-a"), decisionRow(d, "claude-b")
+	if a.ReasonCode != RankReady || b.ReasonCode != RankReady {
+		t.Fatalf("both ready: %s %s", a.ReasonCode, b.ReasonCode)
+	}
+	if a.Params["left_percent"] != "10" || a.Params["window"] != KindFiveHour || b.Params["left_percent"] != "30" || b.Params["window"] != KindWeekly {
+		t.Fatalf("rows %+v %+v", a.Params, b.Params)
+	}
+}
+
 // A policy edit moves no session: a warm binding, a session the user switched, a child thread and
 // a binding read as used up but not yet refused all keep their account, idle or not, while a new
 // session follows the new order.
