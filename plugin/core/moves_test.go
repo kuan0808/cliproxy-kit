@@ -261,7 +261,7 @@ func TestTheSwitchRecordIsWrittenWhereTheBindingMoves(t *testing.T) {
 			s.Observe(Usage{Provider: "codex", Model: "gpt-6.1-sol", SessionID: canonical, ParentID: parent, TraceID: trace, AuthID: authID, RequestedAt: c.t, Output: 10})
 		}
 		pk := func(canonical, parent string, cands ...Candidate) {
-			s.Pick(PickInput{Provider: "codex", Model: "gpt-6.1-sol", Canonical: canonical, Parent: parent, Candidates: cands})
+			checkedPick(s, PickInput{Provider: "codex", Model: "gpt-6.1-sol", Canonical: canonical, Parent: parent, Candidates: cands})
 		}
 		pk("codex:s1", "", a, b, p)
 		run("codex:s1", "", "codex-a", "t1")
@@ -446,7 +446,7 @@ func TestSwitchBackNeedsAListingSinceTheLastFailure(t *testing.T) {
 	}
 	back := func(s *State) string { return s.Build().Sessions["s1"].SwitchBack }
 	listing := func(s *State, model string) {
-		s.Pick(PickInput{Provider: "claude", Model: model, Canonical: "claude:other", Candidates: both})
+		checkedPick(s, PickInput{Provider: "claude", Model: model, Canonical: "claude:other", Candidates: both})
 	}
 
 	t.Run("after a 529 at the first pick that lists it", func(t *testing.T) {
@@ -463,7 +463,7 @@ func TestSwitchBackNeedsAListingSinceTheLastFailure(t *testing.T) {
 	t.Run("after a 503 with Retry-After 120, not while picks leave it out", func(t *testing.T) {
 		s, c := moved(t, func(s *State, c *clock) { failed(s, c, "claude-a", "", 503, "", time.Second, time.Second) })
 		c.add(61 * time.Second)
-		s.Pick(PickInput{Provider: "claude", Model: opus, Canonical: "claude:other", Candidates: []Candidate{credB}})
+		checkedPick(s, PickInput{Provider: "claude", Model: opus, Canonical: "claude:other", Candidates: []Candidate{credB}})
 		if back(s) != "" {
 			t.Fatal("present while picks leave it out")
 		}

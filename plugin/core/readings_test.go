@@ -572,7 +572,7 @@ func TestMissingResetKeepsWeeklyPickOrder(t *testing.T) {
 		t.Fatal("poll rejected")
 	}
 	in := PickInput{Canonical: "codex:s1", Provider: "codex", Model: "gpt-6-sol", Candidates: []Candidate{{ID: "a", Provider: "codex"}, {ID: "b", Provider: "codex"}}}
-	if got := s.Pick(in); got.AuthID != "b" {
+	if got := checkedPick(s, in); got.AuthID != "b" {
 		t.Fatalf("lost priority for the week expiring in two hours: %+v", got)
 	}
 }
@@ -1042,16 +1042,16 @@ func TestNewPicksRespectSpentSharedSlotsOnly(t *testing.T) {
 			if !s.ReadUsage("a", "codex", []byte(tc.body), c.t) {
 				t.Fatal("poll rejected")
 			}
-			if got := s.Pick(in); got.AuthID != "a" {
+			if got := checkedPick(s, in); got.AuthID != "a" {
 				t.Fatalf("binding moved %+v", got)
 			}
 			in.Canonical = "codex:new"
-			if got := s.Pick(in); got.AuthID != tc.want {
+			if got := checkedPick(s, in); got.AuthID != tc.want {
 				t.Fatalf("new pick %+v, want %s", got, tc.want)
 			}
 			c.add(26 * time.Minute)
 			in.Canonical = "codex:later"
-			if got := s.Pick(in); got.AuthID != "a" {
+			if got := checkedPick(s, in); got.AuthID != "a" {
 				t.Fatalf("stale extra limit blocked a pick %+v", got)
 			}
 		})
@@ -1128,7 +1128,7 @@ func TestCodexAllSpentKeepsLastResortRanking(t *testing.T) {
 					t.Fatal("rejected usage")
 				}
 			}
-			if got := s.Pick(in); !got.Handled || got.Reject || got.AuthID != "a" {
+			if got := checkedPick(s, in); !got.Handled || got.Reject || got.AuthID != "a" {
 				t.Fatalf("0.4.1 breaks the tie by account ID: %+v", got)
 			}
 			in.Canonical = "codex:another"
@@ -1136,7 +1136,7 @@ func TestCodexAllSpentKeepsLastResortRanking(t *testing.T) {
 			if !s.ReadUsage("c", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":25},"secondary_window":null}}`), c.t) {
 				t.Fatal("rejected available peer")
 			}
-			if got := s.Pick(in); !got.Handled || got.Reject || got.AuthID != "c" {
+			if got := checkedPick(s, in); !got.Handled || got.Reject || got.AuthID != "c" {
 				t.Fatalf("available peer lost to a spent account: %+v", got)
 			}
 		})
@@ -1152,7 +1152,7 @@ func TestSpentSharedSlotGovernsHealthSwitchAndRefusal(t *testing.T) {
 	if got := s.Health("codex", in.Model); got != "exhausted" {
 		t.Fatalf("shared month spent, health %s", got)
 	}
-	if got := s.Pick(in); !got.Handled || got.Reject || got.AuthID != "a" {
+	if got := checkedPick(s, in); !got.Handled || got.Reject || got.AuthID != "a" {
 		t.Fatalf("only offered account: %+v", got)
 	}
 	s.UpdateInventory([]CredInfo{{ID: "a", Provider: "codex"}, {ID: "b", Provider: "codex"}})
@@ -1163,7 +1163,7 @@ func TestSpentSharedSlotGovernsHealthSwitchAndRefusal(t *testing.T) {
 	if ack := s.Apply(Command{CommandID: "c1", BootID: "boot-1", CreatedAt: c.t, Session: "s1", Action: "switch", AuthID: "a"}); ack.Status != "rejected" || !strings.Contains(ack.Reason, "30d quota used up") {
 		t.Fatalf("spent destination: %+v", ack)
 	}
-	if got := s.Pick(in); got.AuthID != "b" {
+	if got := checkedPick(s, in); got.AuthID != "b" {
 		t.Fatalf("healthy binding moved: %+v", got)
 	}
 	in.Canonical = "claude:s2"
@@ -1172,7 +1172,7 @@ func TestSpentSharedSlotGovernsHealthSwitchAndRefusal(t *testing.T) {
 	if v := s.Build().Sessions["s2"]; !slices.Equal(v.Blocked, []string{"a"}) || !v.SwitchImminent || v.NextAuthID != "b" {
 		t.Fatalf("session eligibility: %+v", v)
 	}
-	if got := s.Pick(in); got.AuthID != "a" {
+	if got := checkedPick(s, in); got.AuthID != "a" {
 		t.Fatalf("binding moved without refusal: %+v", got)
 	}
 	s.TakeLog()
@@ -1181,7 +1181,7 @@ func TestSpentSharedSlotGovernsHealthSwitchAndRefusal(t *testing.T) {
 	if lines := s.TakeLog(); !slices.ContainsFunc(lines, func(e LogEntry) bool { return e.F == FailQuota }) {
 		t.Fatalf("429 not classified as quota: %+v", lines)
 	}
-	if got := s.Pick(in); got.AuthID != "b" {
+	if got := checkedPick(s, in); got.AuthID != "b" {
 		t.Fatalf("refusal did not move to available account: %+v", got)
 	}
 }

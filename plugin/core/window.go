@@ -1,6 +1,10 @@
 package core
 
-import "time"
+import (
+	"maps"
+	"slices"
+	"time"
+)
 
 // A quota window's readings come from two sources that trail each other, the response headers and
 // the usage endpoint, so one set of rules decides which reading tells what a window has used, for
@@ -338,6 +342,27 @@ func (c *Cred) settle(kind string, now time.Time) {
 	if k := c.tracks[kind]; k != nil {
 		k.settle(now.UnixMilli())
 	}
+}
+
+// at is a window kind as settle would leave it by now, without deciding anything: a fall that has
+// waited long enough is decided on a copy, so a read changes nothing (a preview, docs/adr/0007).
+func (c *Cred) at(kind string, now time.Time) (Window, bool) {
+	k := c.tracks[kind]
+	if k == nil || k.fall == nil || now.UnixMilli()-k.fall.s.t <= lateReading {
+		w, ok := c.Windows[kind]
+		return w, ok
+	}
+	copied := &Cred{Windows: maps.Clone(c.Windows), Absent: maps.Clone(c.Absent)}
+	if copied.Windows == nil {
+		copied.Windows = map[string]Window{}
+	}
+	t, f := *k, *k.fall
+	f.held = slices.Clone(f.held)
+	t.fall, t.emit = &f, copied.apply
+	copied.tracks = map[string]*track[Window]{kind: &t}
+	t.settle(now.UnixMilli())
+	w, ok := copied.Windows[kind]
+	return w, ok
 }
 
 // waiting is the fall in place of a window kind that waits for the readings after it, if one does.

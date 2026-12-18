@@ -63,7 +63,7 @@ func claudeUsage(windows ...Window) []byte {
 }
 
 func pick(s *State, canonical, model string, cands []Candidate) PickResult {
-	return s.Pick(PickInput{Provider: "claude", Model: model, Canonical: canonical, Parent: parentOf(canonical), Candidates: cands})
+	return checkedPick(s, PickInput{Provider: "claude", Model: model, Canonical: canonical, Parent: parentOf(canonical), Candidates: cands})
 }
 
 func indexes(clears []CredInfo) []string {
@@ -446,7 +446,7 @@ func TestAggregateCooldownDoesNotBlock(t *testing.T) {
 
 func TestNoSessionIsUnhandled(t *testing.T) {
 	s, _ := newTestState()
-	if got := s.Pick(PickInput{Provider: "claude", Candidates: both}); got.Handled {
+	if got := checkedPick(s, PickInput{Provider: "claude", Candidates: both}); got.Handled {
 		t.Fatalf("pick without session handled: %+v", got)
 	}
 }
@@ -456,11 +456,11 @@ func TestNoSessionIsUnhandled(t *testing.T) {
 func TestOtherProvidersAreLeftToTheProxy(t *testing.T) {
 	s, c := newTestState()
 	gemini := []Candidate{{ID: "gemini-a", Provider: "gemini"}, {ID: "gemini-b", Provider: "gemini"}}
-	if got := s.Pick(PickInput{Provider: "gemini", Canonical: "claude:s1", Candidates: gemini}); got.Handled {
+	if got := checkedPick(s, PickInput{Provider: "gemini", Canonical: "claude:s1", Candidates: gemini}); got.Handled {
 		t.Fatalf("pick among gemini accounts handled: %+v", got)
 	}
 	mixed := []Candidate{credA, {ID: "gemini-a", Provider: "gemini"}}
-	if got := s.Pick(PickInput{Providers: []string{"claude", "gemini"}, Canonical: "claude:s1", Candidates: mixed}); got.Handled {
+	if got := checkedPick(s, PickInput{Providers: []string{"claude", "gemini"}, Canonical: "claude:s1", Candidates: mixed}); got.Handled {
 		t.Fatalf("pick on a route mixing in gemini handled: %+v", got)
 	}
 	s.UpdateInventory([]CredInfo{{ID: "claude-a", Provider: "claude"}, {ID: "gemini-a", Provider: "Gemini"}})
@@ -1549,7 +1549,7 @@ func TestACodexChildThreadKeepsItsOwnAccount(t *testing.T) {
 		s.MergeWindows(id, "codex", []Window{{Kind: KindWeekly, Remaining: 0.5, ResetAt: c.t.Add(reset), ObservedAt: c.t}})
 	}
 	pickCodex := func(canonical, parent string, cands ...Candidate) string {
-		return s.Pick(PickInput{Provider: "codex", Model: "gpt-6.1-sol", Canonical: canonical, Parent: parent, Candidates: cands}).AuthID
+		return checkedPick(s, PickInput{Provider: "codex", Model: "gpt-6.1-sol", Canonical: canonical, Parent: parent, Candidates: cands}).AuthID
 	}
 	run := func(canonical, parent, authID, trace string) {
 		s.Intercept(InterceptInput{TraceID: trace, Format: "openai-response", Model: "gpt-6.1-sol", RequestedModel: "gpt-6.1-sol", Tier: "priority"})
@@ -1658,18 +1658,19 @@ func TestTheLiveStateFollowsTheWindowRules(t *testing.T) {
 	if got := weekly(time.Minute); !near(got, 0.26) {
 		t.Fatalf("while the fall waits: %v", got)
 	}
-	if got := weekly(10 * time.Minute); !near(got, 0) || s.StartedOver("claude-a").IsZero() {
+	c.add(10 * time.Minute)
+	if got := weekly(0); !near(got, 0) || s.StartedOver("claude-a").IsZero() {
 		t.Fatalf("after it settles: %v", got)
 	}
-	read(0.50, 20*time.Minute, reset)
-	read(0.40, 21*time.Minute, reset)
-	read(0.50, 22*time.Minute, reset)
-	read(0.30, 23*time.Minute, reset.Add(-7*24*time.Hour)) // the window before, read late
-	if got := weekly(40 * time.Minute); !near(got, 0.50) {
+	read(0.50, 10*time.Minute, reset)
+	read(0.40, 11*time.Minute, reset)
+	read(0.50, 12*time.Minute, reset)
+	read(0.30, 13*time.Minute, reset.Add(-7*24*time.Hour)) // the window before, read late
+	if got := weekly(30 * time.Minute); !near(got, 0.50) {
 		t.Fatalf("late readings moved the window: %v", got)
 	}
 	// A full reading without a 5-hour window: the account has none, rather than one not read.
-	s.ReadUsage("claude-a", "claude", claudeUsage(Window{Kind: KindWeekly, Remaining: 0.5, ResetAt: reset}), c.t.Add(41*time.Minute))
+	s.ReadUsage("claude-a", "claude", claudeUsage(Window{Kind: KindWeekly, Remaining: 0.5, ResetAt: reset}), c.t.Add(31*time.Minute))
 	if _, present, absent := s.FiveHour("claude-a"); present || !absent {
 		t.Fatal("5-hour window not absent")
 	}

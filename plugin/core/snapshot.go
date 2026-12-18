@@ -152,8 +152,10 @@ func (s *State) addAckLocked(a Ack) {
 
 // Snapshot is the document the band and the panel read.
 type Snapshot struct {
-	Policy        *policy.Status           `json:"policy,omitempty"`
-	Serving       *ServingView             `json:"serving,omitempty"`
+	Policy  *policy.Status `json:"policy,omitempty"`
+	Serving *ServingView   `json:"serving,omitempty"`
+	// Preview is, beside Serving, the decision a request for its model would meet now (decision.go).
+	Preview       *Decision                `json:"preview,omitempty"`
 	SchemaVersion int                      `json:"schema_version"`
 	BootID        string                   `json:"boot_id"`
 	Sequence      uint64                   `json:"sequence"`
@@ -598,6 +600,11 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 // best-ranked other account of its provider, not resting, that can take the model by its listings
 // (canTakeLocked); "" when none is known.
 func (s *State) takeoverLocked(from *Cred, model string, now time.Time) string {
+	return s.takeoverAt(from, model, now, nil)
+}
+
+// takeoverAt is takeoverLocked with the accounts listed now (canTakeAt).
+func (s *State) takeoverAt(from *Cred, model string, now time.Time, listedNow map[string]bool) string {
 	var cands []Candidate
 	for _, other := range s.creds {
 		if other.Provider == from.Provider && other.ID != from.ID {
@@ -605,7 +612,7 @@ func (s *State) takeoverLocked(from *Cred, model string, now time.Time) string {
 		}
 	}
 	for _, r := range s.rankLocked(cands, model, now, false) {
-		if !r.Resting && s.canTakeLocked(r.ID, model, now) {
+		if !r.Resting && s.canTakeAt(r.ID, model, now, listedNow) {
 			return r.ID
 		}
 	}
@@ -622,6 +629,7 @@ func (s *State) windowViewsLocked(c *Cred, now time.Time) []WindowView {
 	})
 	out := make([]WindowView, 0, len(kinds))
 	for _, k := range kinds {
+		c.settle(k, now) // the snapshot shows a fall as confirming only until it is due
 		rem, reset, _, fresh := s.effective(c, k, now)
 		w := c.Windows[k]
 		v := WindowView{Kind: k, Label: windowLabel(k), Remaining: rem, ResetAt: reset, ObservedAt: w.ObservedAt, Stale: !fresh}

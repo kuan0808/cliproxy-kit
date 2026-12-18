@@ -1,6 +1,8 @@
 # The surfaces read the plugin's codes, never its sentences
 
-Status: accepted design; implementation pending (not in 0.3.0).
+Status: accepted. Pick reasons are coded in this source build: the model snapshot's `preview`
+([Serving accounts](../architecture.md#serving-accounts)) gives each `reason` its `reason_code`
+and `reason_params`. The band and the page still read sentences.
 
 quota-pilot is the only place that decides (which account, which model, why), and the band and the
 page only show it ([quota-pilot](../architecture.md#quota-pilot)). In 0.1.x they find out what
@@ -25,3 +27,33 @@ plugin of the release before it: it reads a code when it is there, and one funct
 matching for a plugin that sends none. That function is deleted only by a release that raises the
 band's stated minimum plugin version. The band ([quota-band](../architecture.md#quota-band))
 carries that minimum as one constant and says so, once, when the proxy runs an older quota-pilot.
+
+## Pick reason codes
+
+One decision serves the pick and its preview (`plugin/core/decision.go`), so a code says what the
+pick does, not what a surface guessed. Each code travels with the sentence the pick already gave,
+for older readers and the log.
+
+| `reason_code` | Where | `reason_params` | `reason` for older readers |
+| --- | --- | --- | --- |
+| `host_selects` | decision | `why`: `no_session`, `no_candidates`, `unsupported_provider` | left to the proxy's own selector |
+| `binding_kept` | decision | `switched` when the user chose it | the binding's own reason |
+| `binding_left` | decision | `from`, `move` (a `switch_kind`), `cause` | previous account unavailable; *the new account's rank*, or moved while idle; *its rank* |
+| `new_binding` | decision | | *the chosen account's rank* |
+| `retry_held` | decision | `account`, `failure` | quota-pilot: *account* lost its connection; retrying it now; *account* is next if needed |
+| `awaiting_record` | decision | `account` | waiting for the record of the attempt just answered with the bound account |
+| `ready` | row | `window`, `reset_at` | weekly quota resets soonest, Weekly Opus quota resets soonest |
+| `quota_unknown` | row | `window` | quota unknown |
+| `nonweekly_measured` | row | | non-weekly quota measured |
+| `five_hour_low` | row | `window`, `floor_percent`, `back_at` | 5-hour quota low |
+| `used_up` | row | `window`, `back_at` | weekly quota used up, Weekly Opus quota used up |
+| `resting` | row | `until` | resting after 2 failures |
+| `disabled` | row | | disabled |
+| `cooling_other_model` | row | | cooling down on some model |
+| `not_offered` | row | `move` | not offered |
+| `not_registered` | row | | the proxy does not serve the model with it |
+
+A reader that does not know a code shows the `reason` beside it, or a plain "no explanation for
+this yet" when there is none, and acts on nothing it cannot read: no row, switch, retry or
+warning follows from an unknown code. `extra_usage_permission` is `unavailable` in every decision:
+a Claude extra usage reading is handed on as evidence and permits nothing.

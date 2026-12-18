@@ -1140,6 +1140,9 @@ func (s *State) StartedOver(authID string) time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.creds[authID]; c != nil {
+		for kind := range c.tracks {
+			c.settle(kind, s.now())
+		}
 		return c.startedOver
 	}
 	return time.Time{}
@@ -1611,7 +1614,7 @@ func (s *State) threadStaysLocked(canonical, root, model string, now time.Time) 
 		return false
 	}
 	if other := s.takeoverLocked(c, model, now); other != "" {
-		return !s.moveIdleLocked(b, s.classifyLocked(s.creds[other], model, now), model, now)
+		return !s.moveIdleLocked(b, c, s.classifyLocked(s.creds[other], model, now), model, now)
 	}
 	return true
 }
@@ -1619,11 +1622,20 @@ func (s *State) threadStaysLocked(canonical, root, model string, now time.Time) 
 // canTakeLocked tells whether an account can take a session's model now, by evidence only: held,
 // enabled, not used up for it, and listed by a pick for that model since it last failed.
 func (s *State) canTakeLocked(id, model string, now time.Time) bool {
+	return s.canTakeAt(id, model, now, nil)
+}
+
+// canTakeAt is canTakeLocked with the accounts listed now, as a pick lists those it is offered
+// before it decides, also counted as listed.
+func (s *State) canTakeAt(id, model string, now time.Time, listedNow map[string]bool) bool {
 	c := s.creds[id]
 	if c == nil || c.Disabled || c.health.resting(now) || s.classifyLocked(c, model, now).Blocked {
 		return false
 	}
 	at := s.listed[id][modelKey(model)]
+	if listedNow[id] {
+		at = now
+	}
 	return !at.IsZero() && at.After(s.failedAt[id])
 }
 
@@ -1694,104 +1706,68 @@ func (s *State) Pick(in PickInput) PickResult {
 	}
 }
 
-// pickLocked decides a pick, or returns a channel to wait on for a usage record first.
+// pickLocked takes a pick as decideLocked decides it, or returns a channel to wait on for a usage
+// record first.
 func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{}) {
 	now := s.now()
 	s.lastActivity = now
-	if in.Canonical == "" || len(in.Candidates) == 0 {
+	d := s.decideLocked(in, now, mayWait)
+	if d.Outcome == OutcomeHost {
 		return PickResult{}, nil
 	}
-	for _, c := range in.Candidates {
-		if !Supported(strings.ToLower(c.Provider)) {
-			return PickResult{}, nil
-		}
-	}
-	offered := map[string]bool{}
+	settled := map[string]bool{d.Bound: true}
 	for _, c := range in.Candidates {
 		s.credLocked(c.ID, c.Provider)
-		offered[c.ID] = true
+		settled[c.ID] = true
 		if s.listed[c.ID] == nil {
 			s.listed[c.ID] = map[string]time.Time{}
 		}
 		s.listed[c.ID][modelKey(in.Model)] = now
 	}
+	// What the decision read of a fall due by now (Cred.at) is taken into the windows.
+	for id := range settled {
+		if c := s.creds[id]; c != nil {
+			for kind := range c.tracks {
+				c.settle(kind, now)
+			}
+		}
+	}
 	root := RootSession(in.Canonical, in.Parent)
 	s.sessionLocked(root, now)
 	key, b := s.boundLocked(pickProviders(in), in.Canonical, root)
 	ek := episodeKey{key, modelKey(in.Model)}
-	e := s.episodeLocked(ek, root, b, now)
-	ranked := s.rankLocked(in.Candidates, in.Model, now, true)
-	best := ranked[0]
-	bound := b != nil && offered[b.AuthID]
-	refused := bound && s.refusedLocked(b, best, in.Model, now)
-	// A resting account gives its sessions to one that can serve and is not resting, when offered;
-	// so does a binding marked `hung` (retry.go): another hang beats no answer only when alone.
-	var other *Ranked
-	for i := range ranked {
-		if r := ranked[i]; bound && r.ID != b.AuthID && !r.Resting && !r.Blocked {
-			other = &ranked[i]
-			break
-		}
-	}
-	resting := bound && !refused && other != nil && s.creds[b.AuthID].health.resting(now)
-	hung := bound && !refused && other != nil && !resting && s.hung[ek]
-	if resting || hung {
-		best = *other
-	}
-	if bound && !refused && !resting && !hung && !s.moveIdleLocked(b, best, in.Model, now) {
+	s.episodeLocked(ek, root, b, now)
+	switch d.Outcome {
+	case OutcomeKeep:
 		b.LastUsed = now
 		delete(s.displaced[key], modelKey(in.Model))
-		if e != nil && e.tryAt.IsZero() && e.tries < retries {
+		if e := d.episode; e != nil && e.tryAt.IsZero() && e.tries < retries {
 			e.tries++
 			e.tryAt = now
 		}
 		s.inflight[ek] = now
-		return PickResult{Handled: true, AuthID: b.AuthID, Reason: b.Reason}, nil
-	}
-	if b != nil && !bound {
-		// The episode keeps the request on its account until it is offered again.
-		if e != nil && e.tries < retries && now.Before(e.giveUp()) {
-			provider, _, _ := strings.Cut(key, "|")
-			s.log = append(s.log, LogEntry{T: now.UnixMilli(), Session: RawSession(root), Agent: in.Canonical != root, Account: e.account,
-				Provider: provider, Model: in.Model, Poll: true, Ev: EventDecline, Note: e.cause.Kind,
-				Since: max(0, now.Sub(e.firstEnd).Milliseconds())})
-			return PickResult{Handled: true, Reject: true, Reason: s.declineLocked(e, in.Model, now)}, nil
-		}
-		// The attempt just answered with it may have failed: its record decides.
-		if e == nil && mayWait && !s.inflight[ek].IsZero() {
-			return PickResult{}, s.recorded
-		}
-	}
-	reason := best.Reason
-	var why leaving
-	switch {
-	case refused:
-		reason = "previous account unavailable; " + reason
-		why = leaving{MoveQuota, s.classifyLocked(s.creds[b.AuthID], in.Model, now).Reason}
-	case resting:
-		reason = "previous account unavailable; " + reason
-		why = leaving{kind: MoveRest}
-	case hung:
-		reason = "previous account unavailable; " + reason
-		why = leaving{kind: MoveHung}
-	case b != nil && !bound:
-		reason = "previous account unavailable; " + reason
-		why = s.leftOutLocked(b.AuthID)
-	case bound:
-		reason = "moved while idle; " + reason
-		why = leaving{MoveIdle, s.classifyLocked(s.creds[b.AuthID], in.Model, now).Reason}
+		return PickResult{Handled: true, AuthID: d.AuthID, Reason: d.Reason}, nil
+	case OutcomeDecline:
+		e := d.episode
+		provider, _, _ := strings.Cut(key, "|")
+		s.log = append(s.log, LogEntry{T: now.UnixMilli(), Session: RawSession(root), Agent: in.Canonical != root, Account: e.account,
+			Provider: provider, Model: in.Model, Poll: true, Ev: EventDecline, Note: e.cause.Kind,
+			Since: max(0, now.Sub(e.firstEnd).Milliseconds())})
+		return PickResult{Handled: true, Reject: true, Reason: d.Reason}, nil
+	case OutcomeWait:
+		return PickResult{}, s.recorded
 	}
 	if b != nil {
 		if s.displaced[key] == nil {
 			s.displaced[key] = map[string]leaving{}
 		}
-		s.displaced[key][modelKey(in.Model)] = why
+		s.displaced[key][modelKey(in.Model)] = d.why
 		// The takeover boundary: a failure of an attempt on the bound account sent before now says
 		// nothing of a retry, as its request has moved on.
 		s.elsewhere[ek] = now
 		delete(s.inflight, ek)
 	}
-	return PickResult{Handled: true, AuthID: best.ID, Reason: reason}, nil
+	return PickResult{Handled: true, AuthID: d.AuthID, Reason: d.Reason}, nil
 }
 
 // NeedsQuotaRead tells whether a pick would choose blind, so the quota is worth reading first: the
@@ -1800,6 +1776,10 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 func (s *State) NeedsQuotaRead(in PickInput) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.needsQuotaReadLocked(in, s.now())
+}
+
+func (s *State) needsQuotaReadLocked(in PickInput, now time.Time) bool {
 	if in.Canonical == "" || len(in.Candidates) == 0 {
 		return false
 	}
@@ -1808,7 +1788,6 @@ func (s *State) NeedsQuotaRead(in PickInput) bool {
 			return false
 		}
 	}
-	now := s.now()
 	_, b := s.boundLocked(pickProviders(in), in.Canonical, RootSession(in.Canonical, in.Parent))
 	if b != nil && (b.Reason == switchedReason || now.Sub(b.LastUsed) < cacheGone) {
 		return false
@@ -1833,8 +1812,7 @@ func (s *State) leftOutLocked(id string) leaving {
 // since turned a request away. The host offers such an account again until a cooldown of its own
 // starts, and every try costs the request a round trip, so a ready account takes the session at
 // once. It holds for a session the user switched too: the account cannot serve it.
-func (s *State) refusedLocked(b *Binding, best Ranked, model string, now time.Time) bool {
-	c := s.creds[b.AuthID]
+func (s *State) refusedLocked(b *Binding, c *Cred, best Ranked, model string, now time.Time) bool {
 	if c == nil || c.refusedAt.IsZero() || best.Blocked || best.ID == b.AuthID {
 		return false
 	}
@@ -1844,11 +1822,11 @@ func (s *State) refusedLocked(b *Binding, best Ranked, model string, now time.Ti
 // moveIdleLocked tells whether a bound session moves now: idle for longer than a prompt cache
 // lives, so the move costs nothing, on an account it would no longer be given while a ready one
 // is offered. A session the user switched stays where they put it.
-func (s *State) moveIdleLocked(b *Binding, best Ranked, model string, now time.Time) bool {
+func (s *State) moveIdleLocked(b *Binding, c *Cred, best Ranked, model string, now time.Time) bool {
 	if b.Reason == switchedReason || now.Sub(b.LastUsed) < cacheGone || best.Tier != 1 || best.ID == b.AuthID {
 		return false
 	}
-	return s.classifyLocked(s.creds[b.AuthID], model, now).Tier == 3
+	return s.classifyLocked(c, model, now).Tier == 3
 }
 
 // boundLocked returns the thread's own binding, else the one of its main session, with its key.
@@ -1890,9 +1868,13 @@ func FallbackPick(cands []Candidate) string {
 
 // Ranked is one credential in routing order.
 type Ranked struct {
-	ID      string
-	Tier    int // 1 ready, 2 no weekly ranking, 3 limited
+	ID   string
+	Tier int // 1 ready, 2 no weekly ranking, 3 limited
+	// Reason is the rank in English for older readers and the log; Code says it (decision.go), and
+	// Window names the window kind it rests on, "" for none.
 	Reason  string
+	Code    string
+	Window  string
 	Blocked bool      // known to be unable to serve right now
 	Resting bool      // it rests: it serves only when nothing else can
 	BackAt  time.Time // when the window that limits it resets; zero when none or unknown
@@ -1908,8 +1890,7 @@ type Ranked struct {
 func (s *State) rankLocked(cands []Candidate, model string, now time.Time, offered bool) []Ranked {
 	out := make([]Ranked, 0, len(cands))
 	for _, cand := range cands {
-		c := s.credLocked(cand.ID, cand.Provider)
-		out = append(out, s.classify(c, model, now, offered))
+		out = append(out, s.classify(s.candidateLocked(cand), model, now, offered))
 	}
 	// An account that can serve and is not resting first, whatever its tier; then the resting ones;
 	// then those that cannot serve.
@@ -1948,12 +1929,27 @@ func (s *State) rankLocked(cands []Candidate, model string, now time.Time, offer
 	return out
 }
 
+// candidateLocked is an offered account as a pick reads it: the one held or, before a pick first
+// holds it (credLocked), a new one with no readings. It changes nothing.
+func (s *State) candidateLocked(cand Candidate) *Cred {
+	provider := strings.ToLower(cand.Provider)
+	c := s.creds[cand.ID]
+	switch {
+	case c == nil || provider != "" && c.Provider != "" && c.Provider != provider:
+		return &Cred{ID: cand.ID, Provider: provider, Windows: map[string]Window{}}
+	case provider != "" && c.Provider == "":
+		named := *c
+		named.Provider = provider
+		return &named
+	}
+	return c
+}
+
 // effective returns a window's remaining fraction and next reset as of now, and whether it is
-// fresh enough to rank on. Only the original windows have refill rules. Other durations and
+// fresh enough to rank on. It only reads: a fall due to be decided reads as decided (Cred.at). Only the original windows have refill rules. Other durations and
 // scopes need a new reading before we can show a refill.
 func (s *State) effective(c *Cred, kind string, now time.Time) (rem float64, reset time.Time, present, fresh bool) {
-	c.settle(kind, now)
-	w, ok := c.Windows[kind]
+	w, ok := c.at(kind, now)
 	if !ok {
 		return 0, time.Time{}, false, false
 	}
@@ -1989,7 +1985,7 @@ func (s *State) classify(c *Cred, model string, now time.Time, offered bool) Ran
 	r := s.quotaRank(c, model, now, offered)
 	// Rest is not a quota limit: a resting account that could serve keeps its tier, not Blocked.
 	if c != nil && !r.Blocked && c.health.resting(now) {
-		r.Resting, r.Reason, r.BackAt = true, c.health.reason(), c.health.until
+		r.Resting, r.Reason, r.Code, r.Window, r.BackAt = true, c.health.reason(), RankResting, "", c.health.until
 	}
 	return r
 }
@@ -1998,11 +1994,11 @@ const nonweeklyMeasured = "non-weekly quota measured"
 
 func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ranked {
 	if c == nil {
-		return Ranked{Tier: 2, Reason: "quota unknown"}
+		return Ranked{Tier: 2, Reason: "quota unknown", Code: RankUnknown}
 	}
 	r := Ranked{ID: c.ID}
 	if c.Disabled {
-		r.Tier, r.Reason, r.Blocked = 3, "disabled", true
+		r.Tier, r.Reason, r.Code, r.Blocked = 3, "disabled", RankDisabled, true
 		return r
 	}
 	weekly, weeklyReset, weeklyPresent, weeklyFresh := s.effective(c, KindWeekly, now)
@@ -2014,10 +2010,10 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	// A fresh window at zero blocks on its own, whatever the other windows say.
 	switch {
 	case weeklyPresent && weeklyFresh && weekly <= 0:
-		r.Tier, r.Reason, r.Blocked, r.BackAt = 3, "weekly quota used up", true, weeklyReset
+		r.Tier, r.Reason, r.Code, r.Window, r.Blocked, r.BackAt = 3, "weekly quota used up", RankUsedUp, KindWeekly, true, weeklyReset
 		return r
 	case fivePresent && fiveFresh && five <= 0:
-		r.Tier, r.Reason, r.Blocked, r.BackAt = 3, "5-hour quota used up", true, fiveReset
+		r.Tier, r.Reason, r.Code, r.Window, r.Blocked, r.BackAt = 3, "5-hour quota used up", RankUsedUp, KindFiveHour, true, fiveReset
 		return r
 	}
 	nonweekly := c.Provider == "codex" && fiveFresh && c.Absent[KindWeekly]
@@ -2033,7 +2029,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 			nonweekly = true
 			reason := kind + " quota used up"
 			if left == 0 && (!r.Blocked || reset.After(r.BackAt) || reset.Equal(r.BackAt) && reason < r.Reason) {
-				r.Tier, r.Reason, r.Blocked, r.BackAt = 3, reason, true, reset
+				r.Tier, r.Reason, r.Code, r.Window, r.Blocked, r.BackAt = 3, reason, RankUsedUp, kind, true, reset
 			}
 		}
 		if r.Blocked {
@@ -2042,17 +2038,17 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	}
 	// A model with a weekly window of its own (Fable) draws on it: it blocks when used up, and its
 	// reset, not the account's, says which quota would expire unused first.
-	ready, readyReset := "weekly quota resets soonest", weeklyReset
+	ready, readyKind, readyReset := "weekly quota resets soonest", KindWeekly, weeklyReset
 	if bucket := ModelBucket(model); bucket != "" && c.Provider == "claude" {
 		if rem, reset, present, fresh := s.effective(c, bucket, now); present && !fresh {
-			r.Tier, r.Reason, r.spent = 2, "quota unknown", r.spent || rem <= 0
+			r.Tier, r.Reason, r.Code, r.Window, r.spent = 2, "quota unknown", RankUnknown, bucket, r.spent || rem <= 0
 			return r
 		} else if present {
 			if rem <= 0 {
-				r.Tier, r.Reason, r.Blocked, r.BackAt = 3, windowLabel(bucket)+" quota used up", true, reset
+				r.Tier, r.Reason, r.Code, r.Window, r.Blocked, r.BackAt = 3, windowLabel(bucket)+" quota used up", RankUsedUp, bucket, true, reset
 				return r
 			}
-			ready, readyReset = windowLabel(bucket)+" quota resets soonest", reset
+			ready, readyKind, readyReset = windowLabel(bucket)+" quota resets soonest", bucket, reset
 		}
 	}
 	// A Claude account's 5-hour window is waited for until it is read, or the provider says the plan
@@ -2060,19 +2056,22 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	needFive := fivePresent || c.Provider == "claude" && !c.Absent[KindFiveHour]
 	switch {
 	case !offered && c.Unavailable && now.Before(c.NextRetryAfter):
-		r.Tier, r.Reason = 2, "cooling down on some model"
+		r.Tier, r.Reason, r.Code = 2, "cooling down on some model", RankCooling
 		return r
 	case !weeklyPresent && nonweekly && (!needFive || fiveFresh):
-		r.Tier, r.Reason = 2, nonweeklyMeasured
+		r.Tier, r.Reason, r.Code = 2, nonweeklyMeasured, RankMeasured
 		return r
-	case !weeklyPresent || !weeklyFresh || (needFive && (!fivePresent || !fiveFresh)):
-		r.Tier, r.Reason = 2, "quota unknown"
+	case !weeklyPresent || !weeklyFresh:
+		r.Tier, r.Reason, r.Code, r.Window = 2, "quota unknown", RankUnknown, KindWeekly
+		return r
+	case needFive && (!fivePresent || !fiveFresh):
+		r.Tier, r.Reason, r.Code, r.Window = 2, "quota unknown", RankUnknown, KindFiveHour
 		return r
 	case fiveLow:
-		r.Tier, r.Reason, r.BackAt = 3, "5-hour quota low", fiveReset
+		r.Tier, r.Reason, r.Code, r.Window, r.BackAt = 3, "5-hour quota low", RankLow, KindFiveHour, fiveReset
 		return r
 	}
-	r.Tier, r.Reason, r.reset = 1, ready, readyReset
+	r.Tier, r.Reason, r.Code, r.Window, r.reset = 1, ready, RankReady, readyKind, readyReset
 	return r
 }
 

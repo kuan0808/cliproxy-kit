@@ -293,6 +293,8 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 
 服務這個模型的 Claude 列另有 `extra_usage`：帳號最新一次用量讀數對 Claude 額外用量的說法，與方案內額度和 `health` 分開。讀數提到額外用量時 `reason_code` 是 `extra_usage_unverified`，沒提到時是 `extra_usage_absent`，還沒有讀數時是 `extra_usage_unread`。讀數的單位尚未證實，所以 `enabled` 和 `left` 一律是 `unknown`，這一列只顯示哪個帳號提到額外用量、何時讀到（`read_at`、`stale`）。Quota Pilot 不會因此挑選、偏好帳號或花用額外用量，也不會存下這份讀數。
 
+同一份快照另有 `preview`：這個模型的請求現在會分到哪個帳號、原因是什麼，讀的是排程本身做的同一個決定。加上 `session=<Claude Code session id>`，看的就是那個 session 的下一個請求，而不是新 session。`outcome` 說明這次挑選會留在綁定的帳號、改挑帳號，還是先為重試保留請求；`rows` 依挑選順序列出每個帳號，附上 `reason_code`（例如 `used_up`、`ready`）、相關的時段、讀數時間（`read_at`），以及給舊版看的英文 `reason`。`offer` 是 `assumed`：proxy 仍可能略過冷卻中的帳號，只有實際挑選時才看得到。預覽不會讀取新資料，也不會改變任何狀態，更不會讓挑選花用 Claude 額外用量（`extra_usage_permission: unavailable`）。
+
 這份清單會區分同一個 Codex 工作區內能辨識的使用者。缺少使用者識別碼的登入紀錄只依工作區分組，也不提供 `account_reference`。帳本和 `quota-pool` 一律按工作區分組。身分確認後，可從該列複製完整的識別碼。重新登入後仍可用它認出同一個帳號，請勿公開。
 
 ### 給 agent 用

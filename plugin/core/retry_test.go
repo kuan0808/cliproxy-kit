@@ -252,7 +252,7 @@ func TestWhatIsNeverDeclined(t *testing.T) {
 		s, c := newTestState()
 		a, b := Candidate{ID: "codex-a", Provider: "codex"}, Candidate{ID: "codex-b", Provider: "codex"}
 		pickCodex := func(cands ...Candidate) PickResult {
-			return s.Pick(PickInput{Provider: "codex", Model: "gpt-6.1-sol", Canonical: "codex:c1", Candidates: cands})
+			return checkedPick(s, PickInput{Provider: "codex", Model: "gpt-6.1-sol", Canonical: "codex:c1", Candidates: cands})
 		}
 		pickCodex(a)
 		s.Observe(Usage{Provider: "codex", Model: "gpt-6.1-sol", SessionID: "codex:c1", AuthID: "codex-a", RequestedAt: c.t, Output: 5})
@@ -340,7 +340,7 @@ func TestAnEpisodeEnds(t *testing.T) {
 			if s.NeedsAccountList(in) {
 				t.Fatal("read again with no episode")
 			}
-			if r := s.Pick(in); r.Reject || r.AuthID != "claude-b" {
+			if r := checkedPick(s, in); r.Reject || r.AuthID != "claude-b" {
 				t.Fatalf("pick %+v", r)
 			}
 			// A late failure of the removed account is history: no episode.
@@ -425,7 +425,7 @@ func TestAnEpisodeFollowsThePicksModel(t *testing.T) {
 		s, c := newTestState()
 		xa, xb := Candidate{ID: "codex-a", Provider: "codex"}, Candidate{ID: "codex-b", Provider: "codex"}
 		routed := func(cands ...Candidate) PickResult {
-			return s.Pick(PickInput{Provider: "codex", Model: "gpt-6-sol", Canonical: "claude:s1", Candidates: cands})
+			return checkedPick(s, PickInput{Provider: "codex", Model: "gpt-6-sol", Canonical: "claude:s1", Candidates: cands})
 		}
 		routed(xa)
 		s.Observe(Usage{Provider: "codex", Model: "gpt-6-sol", SessionID: "claude:s1", AuthID: "codex-a", RequestedAt: c.t, Output: 5})

@@ -438,6 +438,7 @@ func (s *State) weeklyLocked(group []*Cred, k string, inPool bool, now time.Time
 			for _, w := range held {
 				scratch.observe(w)
 			}
+			scratch.settle(kind, now)
 			rem, reset, present, fresh = s.effective(scratch, kind, now)
 			if t := scratch.tracks[kind]; t != nil && t.fall != nil {
 				return 0, "", time.Time{}, false // a fall still waits: the zero in force may be gone

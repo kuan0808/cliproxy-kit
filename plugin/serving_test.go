@@ -56,7 +56,7 @@ func TestCodexServingSeparatesWorkspaceMembers(t *testing.T) {
 			time.Sleep(time.Second)
 			pollOnce(t.Context(), 0, false)
 			readServed()
-			snap := state.BuildForModel("codex", "gpt-6-sol")
+			snap := state.BuildForModel("codex", "gpt-6-sol", "")
 			saved := state.Export()
 			if saved.Identities["a"].Account != "codex:Workspace-X" || len(state.Canonical()) != 2 {
 				t.Fatal("serving identity changed workspace-based reporting")
@@ -370,7 +370,7 @@ func TestExtraUsageLeavesEveryOtherReaderUnchanged(t *testing.T) {
 				}
 				_, page := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, nil)
 				out = append(out, string(page))
-				serving := *state.BuildForModel("claude", "claude-opus-5-5").Serving
+				serving := *state.BuildForModel("claude", "claude-opus-5-5", "").Serving
 				serving.Rows = append([]core.ServingRow(nil), serving.Rows...)
 				for i := range serving.Rows {
 					serving.Rows[i].ExtraUsage = nil

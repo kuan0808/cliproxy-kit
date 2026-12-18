@@ -1,0 +1,404 @@
+package core
+
+import (
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// One decision for a pick and its explanation (docs/adr/0007): decideLocked reads the state as a
+// pick finds it and says what the pick does and why, changing nothing. State.Pick acts on it;
+// State.Explain and the model snapshot's preview only read it, so a preview and a pick on the same
+// clock and offer agree. Every code travels with the English sentence older readers show.
+
+// Outcomes of a decision.
+const (
+	OutcomeHost    = "host"    // left to the proxy's own selector
+	OutcomeKeep    = "keep"    // the bound account, as bound
+	OutcomeDecline = "decline" // declined: the binding's retry waits for its account
+	OutcomeWait    = "wait"    // waits for the record of the attempt just answered with the bound account
+	OutcomePick    = "pick"    // the account the ranking puts first
+)
+
+// Decision reason codes (reason_code), each beside its sentence (reason).
+const (
+	DecisionHost     = "host_selects"    // reason_params.why: no_session, no_candidates, unsupported_provider
+	DecisionKept     = "binding_kept"    // reason_params.switched: true for the user's switch
+	DecisionRetry    = "retry_held"      // reason_params.account, failure
+	DecisionWait     = "awaiting_record" // reason_params.account
+	DecisionNew      = "new_binding"     // a session with no binding gets the first ranked
+	DecisionLeft     = "binding_left"    // reason_params.from, move (a switch_kind), cause
+	DecisionUnseen   = "not_offered"     // a row: the bound account was not offered; reason_params.move
+	DecisionDisabled = "disabled"        // a preview row: disabled in the proxy's list
+	DecisionUnserved = "not_registered"  // a preview row: the proxy does not serve the model with it
+)
+
+// Rank reason codes of a row (Ranked.Code).
+const (
+	RankReady    = "ready"               // reason_params.window, reset_at
+	RankUnknown  = "quota_unknown"       // reason_params.window: the reading missing or stale
+	RankMeasured = "nonweekly_measured"  // a Codex account with a measured non-weekly limit only
+	RankLow      = "five_hour_low"       // reason_params.window, floor_percent, back_at
+	RankUsedUp   = "used_up"             // reason_params.window, back_at
+	RankDisabled = "disabled"            // disabled in the proxy's list
+	RankCooling  = "cooling_other_model" // never in a pick: the host left a cooling account out
+	RankResting  = "resting"             // reason_params.until
+)
+
+// Uncertainties a decision names (Decision.Uncertain).
+const (
+	UncertainOffer     = "offer_assumed"      // a preview takes every enabled serving account as offered
+	UncertainRegistry  = "registry_unchecked" // some accounts' models are not known
+	UncertainInventory = "inventory_unread"   // the proxy's account list has not been read
+	UncertainSession   = "session_unseen"     // the named session is not known to the proxy
+	UncertainRead      = "quota_read_first"   // the pick reads quota before it chooses, which can change it
+)
+
+// ExtraUsageUnavailable is a decision's extra_usage_permission: no pick spends on Claude extra
+// usage, so its readings are handed on as evidence and decide nothing.
+const ExtraUsageUnavailable = "unavailable"
+
+// Decision is one pick, explained.
+type Decision struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model"`
+	Session  string `json:"session,omitempty"`
+	Outcome  string `json:"outcome"`
+	AuthID   string `json:"auth_id,omitempty"`
+	Label    string `json:"label,omitempty"`
+	// ReasonCode says why; Reason is the sentence the pick has always given (PickResult.Reason), or
+	// one in its style where it gave none, for readers that know no code.
+	ReasonCode string            `json:"reason_code"`
+	Reason     string            `json:"reason"`
+	Params     map[string]string `json:"reason_params,omitempty"`
+	Bound      string            `json:"bound,omitempty"`    // the bound account, offered or not
+	Takeover   string            `json:"takeover,omitempty"` // State.takeoverLocked, with this offer listed
+	// RetryAt is the next possible retry: the end of a held retry, or, when the account given cannot
+	// serve or rests, when the first offered account does again; zero when none or unknown.
+	RetryAt time.Time `json:"retry_at,omitzero"`
+	// Offer is "host" for the proxy's own offer and "assumed" for a preview's: the proxy can still
+	// leave out an account, cooling or weighted 0, that the plugin cannot see.
+	Offer                string        `json:"offer"`
+	Uncertain            []string      `json:"uncertain,omitempty"`
+	ExtraUsagePermission string        `json:"extra_usage_permission"`
+	Rows                 []DecisionRow `json:"rows"`
+
+	why     leaving  // a move's cause, for the displaced record
+	episode *episode // a held or kept retry
+}
+
+// DecisionRow is one account as the decision ranked it, in pick order; a row not offered comes
+// after, with Order 0.
+type DecisionRow struct {
+	AuthID     string            `json:"auth_id"`
+	Label      string            `json:"label,omitempty"`
+	Order      int               `json:"order"`
+	Offered    bool              `json:"offered"`
+	Chosen     bool              `json:"chosen,omitempty"`
+	Tier       int               `json:"tier,omitempty"`
+	ReasonCode string            `json:"reason_code"`
+	Reason     string            `json:"reason"`
+	Params     map[string]string `json:"reason_params,omitempty"`
+	BackAt     time.Time         `json:"back_at,omitzero"`
+	// ReadAt is the oldest reading the rank rests on: how old its evidence is.
+	ReadAt     time.Time   `json:"read_at,omitzero"`
+	ExtraUsage *ExtraUsage `json:"extra_usage,omitempty"`
+
+	blocked, resting bool
+}
+
+// Explain is the decision a pick of in would take now, with nothing changed: no reading, binding,
+// counter, timer, log line or wait. The offer is the one given, as the proxy's.
+func (s *State) Explain(in PickInput) Decision {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.explainLocked(in, s.now())
+}
+
+func (s *State) explainLocked(in PickInput, now time.Time) Decision {
+	d := s.decideLocked(in, now, true)
+	s.decorateLocked(&d, in, now)
+	return d
+}
+
+// decideLocked is a pick of in at now, as pickLocked takes it. It reads the state as the pick
+// finds it once it has listed the offer, held the session and dropped an ended retry episode, and
+// changes nothing.
+func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision {
+	d := Decision{Provider: strings.ToLower(in.Provider), Model: in.Model, Offer: "host", ExtraUsagePermission: ExtraUsageUnavailable,
+		Rows: []DecisionRow{}}
+	host := func(why string) Decision {
+		d.Outcome, d.ReasonCode, d.Reason, d.Params = OutcomeHost, DecisionHost, "left to the proxy's own selector", map[string]string{"why": why}
+		return d
+	}
+	switch {
+	case in.Canonical == "":
+		return host("no_session")
+	case len(in.Candidates) == 0:
+		return host("no_candidates")
+	}
+	for _, c := range in.Candidates {
+		if !Supported(strings.ToLower(c.Provider)) {
+			return host("unsupported_provider")
+		}
+	}
+	offered := map[string]bool{}
+	for _, c := range in.Candidates {
+		offered[c.ID] = true
+	}
+	root := RootSession(in.Canonical, in.Parent)
+	sess := s.sessions[root]
+	if sess == nil {
+		sess = &session{} // as the pick holds it
+	}
+	key, b := s.boundLocked(pickProviders(in), in.Canonical, root)
+	ek := episodeKey{key, modelKey(in.Model)}
+	e, ended := s.episodeFateLocked(ek, b, sess, now)
+	ranked := s.rankLocked(in.Candidates, in.Model, now, true)
+	d.Rows = s.rowsLocked(ranked)
+	best := ranked[0]
+	bound := b != nil && offered[b.AuthID]
+	var boundCred *Cred
+	if b != nil {
+		d.Bound = b.AuthID
+		boundCred = s.creds[b.AuthID]
+		for _, c := range in.Candidates {
+			if c.ID == b.AuthID {
+				boundCred = s.candidateLocked(c)
+				break
+			}
+		}
+	}
+	refused := bound && s.refusedLocked(b, boundCred, best, in.Model, now)
+	// A resting account gives its sessions to one that can serve and is not resting, when offered;
+	// so does a binding marked `hung` (retry.go): another hang beats no answer only when alone.
+	var other *Ranked
+	for i := range ranked {
+		if r := ranked[i]; bound && r.ID != b.AuthID && !r.Resting && !r.Blocked {
+			other = &ranked[i]
+			break
+		}
+	}
+	resting := bound && !refused && other != nil && boundCred.health.resting(now)
+	hung := bound && !refused && other != nil && !resting && (s.hung[ek] || ended != nil && ended.marksHung())
+	if resting || hung {
+		best = *other
+	}
+	if bound && !refused && !resting && !hung && !s.moveIdleLocked(b, boundCred, best, in.Model, now) {
+		d.Outcome, d.AuthID, d.ReasonCode, d.Reason, d.episode = OutcomeKeep, b.AuthID, DecisionKept, b.Reason, e
+		if b.Reason == switchedReason {
+			d.Params = map[string]string{"switched": "true"}
+		}
+		return s.chooseLocked(d)
+	}
+	if b != nil && !bound {
+		d.Rows = append(d.Rows, DecisionRow{AuthID: b.AuthID, ReasonCode: DecisionUnseen, Reason: "not offered",
+			Params: map[string]string{"move": s.leftOutLocked(b.AuthID).kind}})
+		// The episode keeps the request on its account until it is offered again.
+		if e != nil && e.tries < retries && now.Before(e.giveUp()) {
+			d.Outcome, d.ReasonCode, d.Reason, d.RetryAt, d.episode = OutcomeDecline, DecisionRetry, s.declineLocked(e, in.Model, now, offered), e.giveUp(), e
+			d.Params = map[string]string{"account": e.account, "failure": e.cause.Kind}
+			return d
+		}
+		// The attempt just answered with it may have failed: its record decides.
+		if e == nil && mayWait && !s.inflight[ek].IsZero() {
+			d.Outcome, d.ReasonCode, d.Reason = OutcomeWait, DecisionWait, "waiting for the record of the attempt just answered with the bound account"
+			d.Params = map[string]string{"account": b.AuthID}
+			return d
+		}
+	}
+	d.Outcome, d.AuthID, d.ReasonCode, d.Reason = OutcomePick, best.ID, DecisionNew, best.Reason
+	switch {
+	case refused:
+		d.why = leaving{MoveQuota, s.classifyLocked(boundCred, in.Model, now).Reason}
+	case resting:
+		d.why = leaving{kind: MoveRest}
+	case hung:
+		d.why = leaving{kind: MoveHung}
+	case b != nil && !bound:
+		d.why = s.leftOutLocked(b.AuthID)
+	case bound:
+		d.why = leaving{MoveIdle, s.classifyLocked(boundCred, in.Model, now).Reason}
+	}
+	if b != nil {
+		d.ReasonCode = DecisionLeft
+		d.Params = map[string]string{"from": b.AuthID, "move": d.why.kind}
+		if d.why.reason != "" {
+			d.Params["cause"] = d.why.reason
+		}
+		if d.why.kind == MoveIdle {
+			d.Reason = "moved while idle; " + d.Reason
+		} else {
+			d.Reason = "previous account unavailable; " + d.Reason
+		}
+	}
+	return s.chooseLocked(d)
+}
+
+// chooseLocked marks the chosen row and, when it cannot serve or rests, when the first offered
+// account can again.
+func (s *State) chooseLocked(d Decision) Decision {
+	var chosen *DecisionRow
+	for i := range d.Rows {
+		if r := &d.Rows[i]; r.Offered && r.AuthID == d.AuthID {
+			r.Chosen, chosen = true, r
+		}
+	}
+	if chosen == nil || !chosen.blocked && !chosen.resting {
+		return d
+	}
+	for _, r := range d.Rows {
+		if r.Offered && (r.blocked || r.resting) && !r.BackAt.IsZero() && (d.RetryAt.IsZero() || r.BackAt.Before(d.RetryAt)) {
+			d.RetryAt = r.BackAt
+		}
+	}
+	return d
+}
+
+// rowsLocked are the ranked offer as rows, with each rank's code and parameters.
+func (s *State) rowsLocked(ranked []Ranked) []DecisionRow {
+	rows := make([]DecisionRow, 0, len(ranked)+1)
+	for i, r := range ranked {
+		row := DecisionRow{AuthID: r.ID, Order: i + 1, Offered: true, Tier: r.Tier, ReasonCode: r.Code, Reason: r.Reason,
+			BackAt: r.BackAt, blocked: r.Blocked, resting: r.Resting}
+		params := map[string]string{}
+		if r.Window != "" {
+			params["window"] = r.Window
+		}
+		switch r.Code {
+		case RankReady:
+			if !r.reset.IsZero() {
+				params["reset_at"] = r.reset.UTC().Format(time.RFC3339)
+			}
+		case RankLow:
+			params["floor_percent"] = strconv.FormatFloat(s.cfg.MinFiveHourLeftPercent, 'f', -1, 64)
+		case RankResting:
+			params["until"] = r.BackAt.UTC().Format(time.RFC3339)
+		}
+		if !r.BackAt.IsZero() && (r.Code == RankUsedUp || r.Code == RankLow) {
+			params["back_at"] = r.BackAt.UTC().Format(time.RFC3339)
+		}
+		if len(params) > 0 {
+			row.Params = params
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// decorateLocked adds to a decision what a reader needs and the pick does not: labels, the age of
+// each row's evidence, the takeover account, Claude extra usage as read, and what the pick may
+// still learn first. It changes nothing.
+func (s *State) decorateLocked(d *Decision, in PickInput, now time.Time) {
+	labels := s.labelsLocked()
+	d.Label = labels[d.AuthID]
+	offered := map[string]bool{}
+	for _, c := range in.Candidates {
+		offered[c.ID] = true
+	}
+	for i := range d.Rows {
+		r := &d.Rows[i]
+		r.Label = labels[r.AuthID]
+		c := s.creds[r.AuthID]
+		if c == nil {
+			continue
+		}
+		r.ReadAt = s.readAtLocked(c, in.Model, now)
+		if c.Provider == "claude" {
+			r.ExtraUsage = s.extraUsage(s.sameAccountLocked(c), now)
+		}
+	}
+	if c := s.creds[d.Bound]; c != nil {
+		d.Takeover = s.takeoverAt(c, in.Model, now, offered)
+	}
+	if d.Outcome == OutcomePick && s.needsQuotaReadLocked(in, now) {
+		d.Uncertain = append(d.Uncertain, UncertainRead)
+	}
+}
+
+// readAtLocked is the oldest reading a rank of c for model rests on, zero for none.
+func (s *State) readAtLocked(c *Cred, model string, now time.Time) time.Time {
+	kinds := []string{KindWeekly, KindFiveHour}
+	if bucket := ModelBucket(model); bucket != "" && c.Provider == "claude" {
+		kinds = append(kinds, bucket)
+	}
+	if c.Provider == "codex" {
+		for kind, w := range c.Windows {
+			if !legacyKind(kind) && w.Family == "" && w.Slot != "" {
+				kinds = append(kinds, kind)
+			}
+		}
+	}
+	var oldest time.Time
+	for _, kind := range kinds {
+		if w, ok := c.at(kind, now); ok && !w.ObservedAt.IsZero() && (oldest.IsZero() || w.ObservedAt.Before(oldest)) {
+			oldest = w.ObservedAt
+		}
+	}
+	return oldest.UTC()
+}
+
+// sameAccountLocked is c with the sign-ins of the same verified account, for reading what they
+// share once.
+func (s *State) sameAccountLocked(c *Cred) []*Cred {
+	identity := s.servingIDs[c.ID]
+	if identity.account == "" {
+		return []*Cred{c}
+	}
+	var group []*Cred
+	for id, other := range s.creds {
+		if s.servingIDs[id] == identity {
+			group = append(group, other)
+		}
+	}
+	sort.Slice(group, func(i, j int) bool { return group[i].ID < group[j].ID })
+	return group
+}
+
+// previewSession stands for a session the proxy has not seen: no binding is ever kept under it.
+const previewSession = "quota-pilot:preview"
+
+// previewLocked is the decision a request for model would meet now, for a new session or the
+// session named (its raw id), taking every enabled account the proxy serves the model with as
+// offered.
+func (s *State) previewLocked(provider, model, session string, v ServingView, now time.Time) *Decision {
+	var cands []Candidate
+	var left []DecisionRow
+	uncertain := []string{UncertainOffer}
+	for _, row := range v.Rows {
+		if _, held := s.inventory[row.ID]; !held {
+			continue
+		}
+		switch row.Status {
+		case "disabled":
+			left = append(left, DecisionRow{AuthID: row.ID, ReasonCode: DecisionDisabled, Reason: "disabled"})
+		case "not_registered":
+			left = append(left, DecisionRow{AuthID: row.ID, ReasonCode: DecisionUnserved, Reason: "the proxy does not serve the model with it"})
+		default:
+			cands = append(cands, Candidate{ID: row.ID, Provider: provider})
+			if row.Status == StopUnchecked && !slices.Contains(uncertain, UncertainRegistry) {
+				uncertain = append(uncertain, UncertainRegistry)
+			}
+		}
+	}
+	if !s.inventoryLoaded {
+		uncertain = append(uncertain, UncertainInventory)
+	}
+	canonical := previewSession
+	if session != "" {
+		canonical = rootFromRaw(session)
+		if s.sessions[canonical] == nil {
+			uncertain = append(uncertain, UncertainSession)
+		}
+	}
+	in := PickInput{Provider: provider, Model: model, Canonical: canonical, Candidates: cands}
+	d := s.decideLocked(in, now, true)
+	d.Session, d.Offer = session, "assumed"
+	sort.Slice(left, func(i, j int) bool { return left[i].AuthID < left[j].AuthID })
+	d.Rows = append(d.Rows, left...)
+	s.decorateLocked(&d, in, now)
+	d.Uncertain = append(uncertain, d.Uncertain...)
+	return &d
+}

@@ -92,23 +92,37 @@ func claudeCode(root string) bool { return strings.HasPrefix(root, "claude:") }
 // session moved since it began, its account left, rests, or its retry or time ran out with no try
 // running.
 func (s *State) episodeLocked(ek episodeKey, root string, b *Binding, now time.Time) *episode {
+	live, ended := s.episodeFateLocked(ek, b, s.sessions[root], now)
+	switch {
+	case ended != nil:
+		s.endEpisodeLocked(ek, root, ended, nil, now)
+	case live == nil:
+		delete(s.episodes, ek)
+	}
+	return live
+}
+
+// episodeFateLocked tells what episodeLocked does with a binding's episode, changing nothing: the
+// episode while it lives, else the one it ends now (nil for one dropped or none).
+func (s *State) episodeFateLocked(ek episodeKey, b *Binding, sess *session, now time.Time) (live, ended *episode) {
 	e := s.episodes[ek]
 	if e == nil {
-		return nil
+		return nil, nil
 	}
-	sess := s.sessions[root]
 	c := s.creds[e.account]
 	switch {
 	case b == nil || b.AuthID != e.account || sess == nil || sess.Generation != e.gen:
-		delete(s.episodes, ek)
-		return nil
+		return nil, nil
 	case c == nil || c.Disabled || c.health.resting(now),
 		e.tryAt.IsZero() && (e.tries >= retries || !now.Before(e.giveUp())):
-		s.endEpisodeLocked(ek, root, e, nil, now)
-		return nil
+		return nil, e
 	}
-	return e
+	return e, nil
 }
+
+// marksHung tells whether an episode that ends unkept marks its binding `hung`: it began with a hang
+// and no retry answered, or a retry hung.
+func (e *episode) marksHung() bool { return e.cause.Kind == FailHang && !e.answered || e.retryHung }
 
 // episodeFailureLocked takes a failed attempt of the bound account into the binding's episode: a
 // try's failure, or a first failure that starts one.
@@ -171,7 +185,7 @@ func (s *State) endEpisodeLocked(ek episodeKey, root string, e *episode, kept *U
 		s.dirty = true
 		return
 	}
-	if e.cause.Kind == FailHang && !e.answered || e.retryHung {
+	if e.marksHung() {
 		s.hung[ek] = true
 	}
 	if f := s.failures[ek.binding][ek.model]; f != nil {
@@ -214,11 +228,11 @@ func (s *State) endEpisodesOfLocked(root string) {
 
 // declineLocked is the reason a pick is declined while its binding's episode waits for its
 // account, worded as the band's retry row: what failed, that it is retried now, and who takes over.
-func (s *State) declineLocked(e *episode, model string, now time.Time) string {
+func (s *State) declineLocked(e *episode, model string, now time.Time, listedNow map[string]bool) string {
 	labels := s.labelsLocked()
 	next := "another account"
 	if c := s.creds[e.account]; c != nil {
-		if to := s.takeoverLocked(c, model, now); to != "" {
+		if to := s.takeoverAt(c, model, now, listedNow); to != "" {
 			next = labels[to]
 		}
 	}

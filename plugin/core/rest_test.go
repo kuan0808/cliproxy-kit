@@ -302,14 +302,14 @@ func TestTheRestingWarningNamesOnlyAListedAccount(t *testing.T) {
 	})
 	t.Run("the other listed only for another model", func(t *testing.T) {
 		s, _ := setup(t)
-		s.Pick(PickInput{Provider: "claude", Model: sonnet, Canonical: "claude:other", Candidates: both})
+		checkedPick(s, PickInput{Provider: "claude", Model: sonnet, Canonical: "claude:other", Candidates: both})
 		if v := view(s); v.SwitchImminent {
 			t.Fatalf("view %+v", v)
 		}
 	})
 	t.Run("the other listed for the model, then failing", func(t *testing.T) {
 		s, c := setup(t)
-		s.Pick(PickInput{Provider: "claude", Model: opus, Canonical: "claude:other", Candidates: both})
+		checkedPick(s, PickInput{Provider: "claude", Model: opus, Canonical: "claude:other", Candidates: both})
 		v := view(s)
 		if !v.SwitchImminent || v.NextAuthID != "claude-b" || v.SwitchReason != "resting after 2 failures" {
 			t.Fatalf("view %+v", v)

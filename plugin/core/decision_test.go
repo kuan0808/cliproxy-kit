@@ -1,0 +1,297 @@
+package core
+
+import (
+	"fmt"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+)
+
+// stateDump writes out everything a State holds, following pointers, so two dumps differ when
+// anything in it changed. Only the lock and the clock are left out.
+func stateDump(s *State) string {
+	var b strings.Builder
+	dumpValue(&b, reflect.ValueOf(s).Elem(), map[uintptr]bool{})
+	return b.String()
+}
+
+func dumpValue(b *strings.Builder, v reflect.Value, seen map[uintptr]bool) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		if seen[v.Pointer()] {
+			b.WriteString("<seen>")
+			return
+		}
+		seen[v.Pointer()] = true
+		defer delete(seen, v.Pointer())
+		b.WriteString("&")
+		dumpValue(b, v.Elem(), seen)
+	case reflect.Interface:
+		if v.IsNil() {
+			b.WriteString("nil")
+			return
+		}
+		dumpValue(b, v.Elem(), seen)
+	case reflect.Struct:
+		if v.Type() == reflect.TypeOf(time.Time{}) {
+			fmt.Fprint(b, v)
+			return
+		}
+		b.WriteString("{")
+		for i := 0; i < v.NumField(); i++ {
+			name := v.Type().Field(i).Name
+			if v.Type() == reflect.TypeOf(State{}) && (name == "mu" || name == "now") {
+				continue
+			}
+			b.WriteString(name + ":")
+			dumpValue(b, v.Field(i), seen)
+			b.WriteString(" ")
+		}
+		b.WriteString("}")
+	case reflect.Map:
+		keys := v.MapKeys()
+		sort.Slice(keys, func(i, j int) bool { return fmt.Sprint(keys[i]) < fmt.Sprint(keys[j]) })
+		b.WriteString("map[")
+		for _, k := range keys {
+			fmt.Fprint(b, k)
+			b.WriteString(":")
+			dumpValue(b, v.MapIndex(k), seen)
+			b.WriteString(" ")
+		}
+		b.WriteString("]")
+	case reflect.Slice, reflect.Array:
+		b.WriteString("[")
+		for i := 0; i < v.Len(); i++ {
+			dumpValue(b, v.Index(i), seen)
+			b.WriteString(" ")
+		}
+		b.WriteString("]")
+	case reflect.Func, reflect.Chan:
+		fmt.Fprintf(b, "%s@%x", v.Kind(), v.Pointer())
+	default:
+		fmt.Fprint(b, v)
+	}
+}
+
+// explainChanged is Explain(in) on the state as it is, and whether that changed anything in it.
+func explainChanged(s *State, in PickInput) (Decision, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := stateDump(s)
+	d := s.explainLocked(in, s.now())
+	return d, stateDump(s) != before
+}
+
+// checkedPick is checkedPick(s, in), explained first on the same clock and offer: the explanation changes
+// nothing in the state, and says what the pick then does. Every pick the package's tests make
+// goes through it, so their cases (bindings, retries, moves, rests, routes) all compare the two.
+func checkedPick(s *State, in PickInput) PickResult {
+	d, changed := explainChanged(s, in)
+	if changed {
+		panic(fmt.Sprintf("explaining %+v changed the state", in))
+	}
+	got := s.Pick(in)
+	if d.Outcome == OutcomeWait {
+		return got // the pick waits for a record first, and decides again on what it says
+	}
+	want := PickResult{Handled: d.Outcome != OutcomeHost, AuthID: d.AuthID, Reject: d.Outcome == OutcomeDecline}
+	if d.Outcome != OutcomeHost {
+		want.Reason = d.Reason
+	}
+	if got != want {
+		panic(fmt.Sprintf("explained %+v, picked %+v", d, got))
+	}
+	return got
+}
+
+func decisionRow(d Decision, id string) DecisionRow {
+	for _, r := range d.Rows {
+		if r.AuthID == id {
+			return r
+		}
+	}
+	return DecisionRow{}
+}
+
+func opusWeek(s *State, c *clock, id string, left float64, reset time.Duration) {
+	s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: left, ResetAt: c.t.Add(reset), ObservedAt: c.t}})
+}
+
+// A model whose own week is used up on the account whose week resets first: the pick takes the
+// other, and the explanation says why each was or was not taken, with the reset that decided it.
+func TestAnExplanationGivesEachAccountsReasonForAModel(t *testing.T) {
+	s, c := newTestState()
+	setQuota(s, c, "claude-a", 0.9, 0.5, 24*time.Hour)
+	setQuota(s, c, "claude-b", 0.9, 0.5, 3*24*time.Hour)
+	opusWeek(s, c, "claude-a", 0, 24*time.Hour)
+	opusWeek(s, c, "claude-b", 0.8, 3*24*time.Hour)
+	c.add(time.Minute)
+	in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: both}
+	d := s.Explain(in)
+	if d.Outcome != OutcomePick || d.AuthID != "claude-b" || d.ReasonCode != DecisionNew || d.Reason != "Weekly Opus quota resets soonest" || d.Offer != "host" {
+		t.Fatalf("decision %+v", d)
+	}
+	b, a := decisionRow(d, "claude-b"), decisionRow(d, "claude-a")
+	if b.Order != 1 || !b.Chosen || b.ReasonCode != RankReady || b.Params["window"] != "7d_opus" ||
+		b.Params["reset_at"] != c.t.Add(3*24*time.Hour-time.Minute).UTC().Format(time.RFC3339) {
+		t.Fatalf("chosen row %+v", b)
+	}
+	if a.Order != 2 || a.Chosen || a.ReasonCode != RankUsedUp || a.Reason != "Weekly Opus quota used up" || a.Params["window"] != "7d_opus" ||
+		!a.ReadAt.Equal(c.t.Add(-time.Minute)) || !d.RetryAt.IsZero() {
+		t.Fatalf("rejected row %+v, retry %v", a, d.RetryAt)
+	}
+	if d.ExtraUsagePermission != ExtraUsageUnavailable || a.ExtraUsage == nil || a.ExtraUsage.ReasonCode != "extra_usage_unread" {
+		t.Fatalf("extra usage handed on: %q %+v", d.ExtraUsagePermission, a.ExtraUsage)
+	}
+	if got := checkedPick(s, in); got.AuthID != "claude-b" {
+		t.Fatalf("pick %+v", got)
+	}
+}
+
+// A bound account the proxy leaves out: the pick moves the session, and the explanation names the
+// bound account as not offered, the move and the account it lands on.
+func TestAnExplanationOfAMissingHostCandidate(t *testing.T) {
+	s, c := newTestState()
+	setQuota(s, c, "claude-a", 0.9, 0.5, 24*time.Hour)
+	setQuota(s, c, "claude-b", 0.9, 0.5, 3*24*time.Hour)
+	pick(s, "claude:s1", opus, []Candidate{credB})
+	served(s, c, "claude:s1", "claude-b", false)
+	c.add(time.Minute)
+	in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: []Candidate{credA}}
+	d := s.Explain(in)
+	if d.Outcome != OutcomePick || d.AuthID != "claude-a" || d.ReasonCode != DecisionLeft || d.Bound != "claude-b" ||
+		d.Params["from"] != "claude-b" || d.Params["move"] != MoveLeftOut || d.Reason != "previous account unavailable; weekly quota resets soonest" {
+		t.Fatalf("decision %+v", d)
+	}
+	if r := decisionRow(d, "claude-b"); r.Offered || r.Order != 0 || r.ReasonCode != DecisionUnseen || r.Params["move"] != MoveLeftOut {
+		t.Fatalf("bound row %+v", r)
+	}
+	checkedPick(s, in)
+}
+
+// An offered bound account keeps its session, whatever ranks first; the explanation says so.
+func TestAnExplanationOfAnActiveBinding(t *testing.T) {
+	s, c := newTestState()
+	setQuota(s, c, "claude-a", 0.9, 0.5, 3*24*time.Hour)
+	setQuota(s, c, "claude-b", 0.9, 0.5, 24*time.Hour)
+	pick(s, "claude:s1", opus, []Candidate{credA})
+	served(s, c, "claude:s1", "claude-a", false)
+	c.add(time.Minute)
+	in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: both}
+	d := s.Explain(in)
+	if d.Outcome != OutcomeKeep || d.AuthID != "claude-a" || d.ReasonCode != DecisionKept || d.Bound != "claude-a" || d.Takeover != "claude-b" {
+		t.Fatalf("decision %+v", d)
+	}
+	if r := decisionRow(d, "claude-a"); !r.Chosen || r.Order != 2 {
+		t.Fatalf("the bound row is chosen where it ranks: %+v", r)
+	}
+	checkedPick(s, in)
+}
+
+// When every offered account is used up the pick still gives the first, as in 0.4.1, and the
+// explanation says when the first of them serves again.
+func TestAnExplanationGivesTheNextPossibleRetry(t *testing.T) {
+	s, c := newTestState()
+	setQuota(s, c, "claude-a", 0.9, 0, 2*24*time.Hour)
+	setQuota(s, c, "claude-b", 0.9, 0, 24*time.Hour)
+	in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: both}
+	d := s.Explain(in)
+	if d.Outcome != OutcomePick || d.AuthID != "claude-a" || !d.RetryAt.Equal(c.t.Add(24*time.Hour)) {
+		t.Fatalf("decision %+v", d)
+	}
+	if r := decisionRow(d, "claude-b"); r.ReasonCode != RankUsedUp || r.Params["back_at"] != c.t.Add(24*time.Hour).Format(time.RFC3339) {
+		t.Fatalf("row %+v", r)
+	}
+	checkedPick(s, in)
+}
+
+// While a retry episode holds the request for its account, the explanation is the decline the
+// pick gives, with when the hold ends.
+func TestAnExplanationOfAHeldRetry(t *testing.T) {
+	s, c := retrySetup(t, 4_000)
+	pk(s, both...)
+	s.Observe(Usage{Provider: "claude", Model: opus, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t, Failed: true, ErrorText: "EOF", Latency: time.Millisecond})
+	in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: []Candidate{credB}}
+	d := s.Explain(in)
+	if d.Outcome != OutcomeDecline || d.ReasonCode != DecisionRetry || d.Params["account"] != "claude-a" || d.RetryAt.IsZero() ||
+		!strings.Contains(d.Reason, "retrying it now") {
+		t.Fatalf("decision %+v", d)
+	}
+	if r := checkedPick(s, in); !r.Reject {
+		t.Fatalf("pick %+v", r)
+	}
+}
+
+// A pick the plugin leaves to the proxy says why, with no account.
+func TestAnExplanationOfAPickLeftToTheProxy(t *testing.T) {
+	s, _ := newTestState()
+	for why, in := range map[string]PickInput{
+		"no_session":           {Provider: "claude", Candidates: both},
+		"no_candidates":        {Provider: "claude", Canonical: "claude:s1"},
+		"unsupported_provider": {Provider: "gemini", Canonical: "claude:s1", Candidates: []Candidate{{ID: "g", Provider: "gemini"}}},
+	} {
+		d := s.Explain(in)
+		if d.Outcome != OutcomeHost || d.ReasonCode != DecisionHost || d.Params["why"] != why || d.AuthID != "" || d.Reason == "" {
+			t.Fatalf("%s: %+v", why, d)
+		}
+		checkedPick(s, in)
+	}
+}
+
+// An explanation reads a fall that is due by now as decided, as the pick does, and leaves it
+// undecided in the state; and it never holds an account, a session or a listing it was offered.
+func TestAnExplanationChangesNothing(t *testing.T) {
+	s, c := newTestState()
+	setQuota(s, c, "claude-a", 0.9, 0.5, 3*24*time.Hour)
+	reset := c.t.Add(24 * time.Hour)
+	read := func(used float64, at time.Duration) {
+		s.MergeWindows("claude-b", "claude", []Window{{Kind: KindWeekly, Remaining: 1 - used, ResetAt: reset, ObservedAt: c.t.Add(at), Source: "header"},
+			{Kind: KindFiveHour, Remaining: 0.9, ResetAt: c.t.Add(3 * time.Hour), ObservedAt: c.t.Add(at)}})
+	}
+	read(1, 0)
+	read(0.2, time.Second) // a fall from used up: decided only after it waits
+	c.add(10 * time.Minute)
+	in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:new", Candidates: []Candidate{credA, credB, {ID: "claude-n", Provider: "claude"}}}
+	d, changed := explainChanged(s, in)
+	if changed {
+		t.Fatal("the explanation changed the state")
+	}
+	if d.AuthID != "claude-b" || decisionRow(d, "claude-b").ReasonCode != RankReady || decisionRow(d, "claude-n").ReasonCode != RankUnknown {
+		t.Fatalf("decision %+v", d)
+	}
+	if s.creds["claude-n"] != nil || s.sessions["claude:new"] != nil || len(s.listed) != 0 || s.creds["claude-b"].tracks[KindWeekly].fall == nil {
+		t.Fatal("the explanation held something")
+	}
+	checkedPick(s, in)
+	if s.creds["claude-b"].tracks[KindWeekly].fall != nil {
+		t.Fatal("the pick left its fall undecided")
+	}
+}
+
+// Every code a decision gives travels with a sentence, so a reader that does not know the code
+// can still show something true.
+func TestEveryCodeComesWithASentence(t *testing.T) {
+	s, c := newTestState()
+	setQuota(s, c, "claude-a", 0.05, 0.5, 24*time.Hour)
+	setQuota(s, c, "claude-b", 0.9, 0, 24*time.Hour)
+	s.UpdateInventory([]CredInfo{{ID: "claude-a", Provider: "claude"}, {ID: "claude-b", Provider: "claude"}, {ID: "claude-c", Provider: "claude"}, {ID: "claude-d", Provider: "claude", Disabled: true}})
+	for _, d := range []Decision{
+		s.Explain(PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: []Candidate{credA, credB, {ID: "claude-c", Provider: "claude"}, {ID: "claude-d", Provider: "claude"}}}),
+		*s.BuildForModel("claude", opus, "").Preview,
+	} {
+		if d.ReasonCode == "" || d.Reason == "" {
+			t.Fatalf("decision %+v", d)
+		}
+		for _, r := range d.Rows {
+			if r.ReasonCode == "" || r.Reason == "" {
+				t.Fatalf("row %+v", r)
+			}
+		}
+	}
+}

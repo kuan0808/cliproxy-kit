@@ -88,6 +88,13 @@ the proxy chose lives in `state.json` for 24 hours after its last use, and one t
 days, as long as Claude Code keeps a session to resume, so a resumed session keeps its account,
 route and prompt cache. Expiry also clears that binding's retry marks and failure history.
 
+One decision serves the pick and its explanation (`plugin/core/decision.go`): it reads the state
+as the pick finds it and changes nothing, and the pick then acts on it. The
+[model snapshot's preview](#serving-accounts) shows the same decision with its
+[reason codes](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes). Reading a window
+for a pick never decides a fall that waits for later readings; it reads such a fall as decided once
+it is due, and the pick takes it into the window.
+
 The panel's routing page (路由編排) decides only what quota-pilot leaves to the native selector:
 requests without a session id, such as a script calling the API, and providers quota-pilot does not
 read. Its preview does not know the plugin is there. For a session's pick, as the scheduler runs
@@ -765,6 +772,24 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   renews it. A sign-in whose own login is refused or missing never stales the reading of
   another. Duplicate sign-ins show the latest reading once, on the counted row. A member the
   windows do not come from, such as an `extra_usage` too large to decode, never costs the reading.
+- `preview` is the decision a request for the model would meet now, from the same code as the
+  pick ([Choosing an account](#choosing-an-account)): for a new session, or for the Claude Code
+  session given as `session` (one, not blank, else HTTP 400). `outcome` is `pick`, `keep` (the
+  bound account), `decline` (a retry holds the request for its account), `wait` or `host` (left to
+  the proxy), with `auth_id`, `label`, `reason_code`, `reason_params` and the English `reason` the
+  pick gives. `rows` are the accounts in pick order, each with its rank's code and parameters
+  (window, reset or `back_at`, the 5-hour floor, the rest's end), `read_at`, the oldest reading
+  the rank rests on, and a Claude row's `extra_usage`; after them come the bound account when it is
+  not offered (`not_offered`), and disabled or `not_registered` accounts, with `order` 0. `bound`,
+  `takeover` and `retry_at` (when a held retry ends, or when the first offered account serves
+  again if the one given cannot or rests) complete it. `offer` is `assumed`: the preview takes every
+  enabled serving account as offered, and the proxy can still leave out one that cools down or has
+  weight 0, which the plugin cannot see. `uncertain` says so (`offer_assumed`) and adds
+  `registry_unchecked`, `inventory_unread`, `session_unseen` or `quota_read_first` (the pick reads
+  quota before it chooses). `extra_usage_permission` is always `unavailable`. The preview reads
+  nothing new and changes nothing: no reading, binding, listing, counter, timer, log line or host
+  call. The [codes and their sentences](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes)
+  are listed with ADR-0007; the page and the band do not show them yet.
 - Copy the full `account_reference` from a verified row. A missing or ambiguous login yields
   `reference_reason: identity_unverified`. The input is the canonical UTF-8 JSON array
   `["quota-pilot/account/v1","claude",organization_uuid,account_uuid]` or
@@ -937,7 +962,7 @@ the requested model. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md) f
 ### Management routes and the page
 
 Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (optionally with
-[serving accounts](#serving-accounts)), `timeline` (with
+[serving accounts](#serving-accounts) and a preview of the pick), `timeline` (with
 `range`, `7d`, `14d` or `38d`: [quota left over time](#quota-left-over-time)), `usage` and
 `usage/session` (each with `tz`, the page's time zone, and `kind`, a model's own week as in
 [where quota went](#where-quota-went); `usage/session` also answers `events`, the

@@ -31,12 +31,14 @@ type ServingRow struct {
 	ExtraUsage *ExtraUsage `json:"extra_usage,omitempty"`
 }
 
-// BuildForModel adds a management-only view from the same inventory and readings.
-func (s *State) BuildForModel(provider, model string) Snapshot {
+// BuildForModel adds a management-only view from the same inventory and readings, with the preview
+// of a request for the model: for a new session, or for the session named by its raw id.
+func (s *State) BuildForModel(provider, model, session string) Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap := s.managementSnapshotLocked()
 	v := s.servingLocked(provider, model, snap.GeneratedAt)
+	snap.Preview = s.previewLocked(provider, model, session, v, snap.GeneratedAt)
 	labels := s.labelsLocked()
 	if !Supported(provider) {
 		emails := map[string]string{}

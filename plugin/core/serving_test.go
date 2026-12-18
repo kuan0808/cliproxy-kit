@@ -34,7 +34,7 @@ func TestServingSnapshotSeparatesMembersFromOffers(t *testing.T) {
 		{ID: "d", Provider: "claude"},
 	})
 	s.MergeWindows("a", "codex", []Window{{Kind: KindWeekly, ObservedAt: c.t}})
-	s.Pick(PickInput{Provider: "codex", Canonical: "codex:s1", Model: "astra", Candidates: []Candidate{{ID: "offered", Provider: "codex"}}})
+	checkedPick(s, PickInput{Provider: "codex", Canonical: "codex:s1", Model: "astra", Candidates: []Candidate{{ID: "offered", Provider: "codex"}}})
 	complete := []Registered{
 		{ID: "a", Provider: "codex", Models: []string{"ASTRA[1m]"}},
 		{ID: "b", Provider: "codex", Models: []string{"sol"}},
@@ -54,7 +54,7 @@ func TestServingSnapshotSeparatesMembersFromOffers(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s.UpdateRegistry(tt.registry)
-			v := s.BuildForModel("codex", "Astra(high)").Serving
+			v := s.BuildForModel("codex", "Astra(high)", "").Serving
 			if v == nil || v.Status != tt.status || v.Health != tt.health || v.Accounts != tt.count || s.Health("codex", "astra") != tt.health {
 				t.Fatalf("serving: %+v", v)
 			}
@@ -70,7 +70,7 @@ func TestServingSnapshotSeparatesMembersFromOffers(t *testing.T) {
 		})
 	}
 	s.UpdateInventory(nil)
-	if v := s.BuildForModel("codex", "astra").Serving; v.Status != "unchecked" || v.Accounts != 0 || v.Health != "unknown" {
+	if v := s.BuildForModel("codex", "astra", "").Serving; v.Status != "unchecked" || v.Accounts != 0 || v.Health != "unknown" {
 		t.Fatalf("no inventory: %+v", v)
 	}
 }
@@ -89,7 +89,7 @@ func TestAccountReferencesSurviveReloginButNeedFreshProof(t *testing.T) {
 			list := []CredInfo{{ID: id, Provider: tc.provider, Email: "synthetic@example.com"}}
 			s.UpdateInventory(list)
 			s.UpdateRegistry([]Registered{{ID: id, Provider: tc.provider, Models: []string{"m"}}})
-			ref := func(s *State) string { return s.BuildForModel(tc.provider, "m").Serving.Rows[0].Reference }
+			ref := func(s *State) string { return s.BuildForModel(tc.provider, "m", "").Serving.Rows[0].Reference }
 			if ref(s) != "" {
 				t.Fatal("inferred a reference from inventory")
 			}
@@ -130,7 +130,7 @@ func TestDuplicateSeatsShareQuotaOnlyWithinTheirOrganization(t *testing.T) {
 	p.full("a", win("7d", 75, p.c.t.Add(time.Hour)))
 	p.c.add(time.Minute)
 	p.full("b", win("7d", 0, p.c.t.Add(59*time.Minute)))
-	view := func() *ServingView { return p.s.BuildForModel("claude", fable).Serving }
+	view := func() *ServingView { return p.s.BuildForModel("claude", fable, "").Serving }
 	v := view()
 	if v.Accounts != 1 || v.Health != "exhausted" || v.Rows[0].Reference == "" || v.Rows[0].Reference != v.Rows[1].Reference || v.Rows[2].Status != "not_registered" {
 		t.Fatalf("one seat: %+v", v)
@@ -161,7 +161,7 @@ func TestSharedProjectGivesNoBalanceOrControl(t *testing.T) {
 		{ID: "b", Provider: "gemini", Models: []string{"flash"}},
 		{ID: "c", Provider: "gemini", Models: []string{"flash"}},
 	})
-	v := s.BuildForModel("gemini", "flash").Serving
+	v := s.BuildForModel("gemini", "flash", "").Serving
 	if v.Accounts != 3 || v.Scopes != 2 || v.Health != "unknown" {
 		t.Fatalf("project counts: %+v", v)
 	}
@@ -170,7 +170,7 @@ func TestSharedProjectGivesNoBalanceOrControl(t *testing.T) {
 			t.Fatal("Google reference")
 		}
 	}
-	if d := s.Pick(PickInput{Canonical: "s", Model: "flash", Candidates: []Candidate{{ID: "a", Provider: "gemini"}, credA}}); d.Handled {
+	if d := checkedPick(s, PickInput{Canonical: "s", Model: "flash", Candidates: []Candidate{{ID: "a", Provider: "gemini"}, credA}}); d.Handled {
 		t.Fatalf("mixed pick: %+v", d)
 	}
 }
@@ -221,7 +221,7 @@ func TestModelHealthRequiresFreshZeroAndUnambiguousMembership(t *testing.T) {
 	p.full("a", win("7d", 0, reset))
 	check("fresh zero after change", "exhausted")
 	p.s.UpdateInventory(append(p.list, p.list[0]))
-	if v := p.s.BuildForModel("claude", opus).Serving; v.Status != "unchecked" || v.Health != "unknown" || v.Accounts != 0 || len(v.Rows) > 0 && v.Rows[0].Reference != "" {
+	if v := p.s.BuildForModel("claude", opus, "").Serving; v.Status != "unchecked" || v.Health != "unknown" || v.Accounts != 0 || len(v.Rows) > 0 && v.Rows[0].Reference != "" {
 		t.Fatalf("ambiguous inventory: %+v", v)
 	}
 }
@@ -233,7 +233,7 @@ func TestOnlyWellFormedClaudeComponentsCanIdentifyASeat(t *testing.T) {
 	const org = "12345678-1234-4123-8123-abcdef012345"
 	for _, account := range []string{"claude:/" + org, "claude:" + seat + "/x" + org + "y", "claude:" + seat + "/00000000-0000-0000-0000-000000000000", "codex:" + org} {
 		p.s.SetIdentity("a", account)
-		if r := p.s.BuildForModel("claude", opus).Serving.Rows[0]; r.Reference != "" {
+		if r := p.s.BuildForModel("claude", opus, "").Serving.Rows[0]; r.Reference != "" {
 			t.Errorf("invalid identity %q: %+v", account, r)
 		}
 	}
@@ -264,7 +264,7 @@ func usedUpWith(c *clock, rest string) []byte {
 // extraOf is the serving view's extra usage evidence of one row, nil without one.
 func extraOf(t *testing.T, s *State, id string) *ExtraUsage {
 	t.Helper()
-	for _, row := range s.BuildForModel("claude", "claude-opus-5-5").Serving.Rows {
+	for _, row := range s.BuildForModel("claude", "claude-opus-5-5", "").Serving.Rows {
 		if row.ID == id {
 			return row.ExtraUsage
 		}
@@ -441,7 +441,7 @@ func TestExtraUsageAgesWithoutRenewal(t *testing.T) {
 			t.Fatalf("a disabled account kept evidence: %+v", e)
 		}
 		s.UpdateInventory(nil)
-		if rows := s.BuildForModel("claude", "claude-opus-5-5").Serving.Rows; len(rows) != 1 || rows[0].ExtraUsage != nil {
+		if rows := s.BuildForModel("claude", "claude-opus-5-5", "").Serving.Rows; len(rows) != 1 || rows[0].ExtraUsage != nil {
 			t.Fatalf("a removed account kept evidence: %+v", rows)
 		}
 	})
@@ -460,7 +460,7 @@ func TestExtraUsageCountsOnceAndStaysWithItsSeat(t *testing.T) {
 	c.add(time.Minute)
 	s.ReadUsage("b", "claude", usedUpWith(c, ""), c.t)
 	rows := map[string]ServingRow{}
-	for _, row := range s.BuildForModel("claude", "claude-opus-5-5").Serving.Rows {
+	for _, row := range s.BuildForModel("claude", "claude-opus-5-5", "").Serving.Rows {
 		rows[row.ID] = row
 	}
 	if a := rows["a"].ExtraUsage; a == nil || a.ReasonCode != "extra_usage_absent" || !a.ReadAt.Equal(c.t) {

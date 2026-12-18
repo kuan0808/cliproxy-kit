@@ -427,6 +427,16 @@ so `enabled` and `left` stay `unknown`, and the row only shows which account men
 and when that was read (`read_at`, `stale`). Nothing picks, prefers or spends on an account
 because of it, and it is not stored.
 
+The same snapshot has a `preview`: which account a request for the model would get now, and why,
+read from the decision the scheduler itself takes. Add `session=<Claude Code session id>` to see
+that session's next request instead of a new session's. `outcome` says whether the pick keeps the
+bound account, picks one or holds the request for a retry, and `rows` list every account in pick
+order with a `reason_code` such as `used_up` or `ready`, the window it is about, when its reading
+was taken (`read_at`) and the English `reason` older readers show. `offer` is `assumed`: the proxy
+can still leave out an account that cools down, which only the real pick sees. A preview reads
+nothing new and changes nothing, and it never lets a pick spend Claude extra usage
+(`extra_usage_permission: unavailable`).
+
 This view distinguishes known users in a Codex workspace. Sign-ins without a user claim
 group by workspace alone and have no `account_reference`. The Ledger and `quota-pool` group
 all users by workspace. Copy the full reference from a verified row and keep it private

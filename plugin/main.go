@@ -769,7 +769,12 @@ func managementResponse(raw []byte) ([]byte, error) {
 		if len(req.Query["provider"]) != 1 || len(req.Query["model"]) != 1 || provider == "" || model == "" {
 			return httpResponse(http.StatusBadRequest, []byte(`{"error":"give one provider and one model"}`))
 		}
-		doc = state.BuildForModel(strings.ToLower(provider), model)
+		// The preview is for a new session, or for the one named, as its pick would meet it now.
+		session := strings.TrimSpace(req.Query.Get("session"))
+		if len(req.Query["session"]) > 1 || req.Query.Has("session") && session == "" {
+			return httpResponse(http.StatusBadRequest, []byte(`{"error":"give at most one session"}`))
+		}
+		doc = state.BuildForModel(strings.ToLower(provider), model, session)
 	default:
 		return httpResponse(http.StatusNotFound, []byte(`{"error":"not found"}`))
 	}
