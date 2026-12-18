@@ -1065,11 +1065,12 @@ and transfer options.
 An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
 a header cannot prove caller scope. Only a qualified main turn could take a local automatic
 replacement, provisional for its caller until that turn succeeds
-([route principal](route-identity.md#route-principal)). Existing automatic routes are
-suspended, including ones restored from disk. Only active v1 blocks requests matching a suspended route for lack of
-caller scope, even if routing raced the reload. In both `policy` and `safe`, the Ledger excludes
-inactive routes from fallback counts. The session retains `route` for Back, while `model` names
-the requested model. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md) for the rationale.
+([route principal](route-identity.md#route-principal)). Existing automatic routes are suspended,
+including ones restored from disk. Only active v1 blocks requests matching a suspended route for
+lack of caller scope, even if routing raced the reload. In both `policy` and `safe`, the Ledger
+excludes inactive routes from fallback counts. The session retains `route` for Back, while
+`model` names the requested model. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md) for
+the rationale.
 
 ### Policy operations
 
