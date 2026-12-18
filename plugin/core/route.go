@@ -534,6 +534,7 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 				tr.Route, tr.Provisional = RouteAuto, true
 				s.traces[in.TraceID] = tr
 			}
+			s.noteRoutedLocked(in)
 			return InterceptDecision{}
 		}
 	}
@@ -574,6 +575,7 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 			}
 			s.traces[in.TraceID] = tr
 		}
+		s.noteRoutedLocked(in)
 	}
 	// A thread continuation the proxy would hold on the thread's account, where the session should
 	// no longer run: Claude Code sends it again without the thread, and the pick decides.

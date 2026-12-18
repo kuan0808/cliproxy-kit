@@ -57,6 +57,7 @@ for older readers and the log.
 | `extra_pick_unjoined` | `extra_usage_check` | | the pick names no request quota-pilot read; no extra usage preference |
 | `extra_request_unverified` | `extra_usage_check` | `why`: `fast`, `unknown`, or why it is not a main turn | not a standard main turn quota-pilot can check; no extra usage preference |
 | `extra_model_variant` | `extra_usage_check` | `kind`: `variant` (a suffix or a 1M beta) or `alias` | the request asks for a variant or an alias of its model, which no payer rule covers |
+| `extra_model_variant` | `extra_usage_check` | `kind`: `route` (a route of the session sent it to another model) | a route changed the session's model; the preference only places a request on the model it was sent for |
 | `extra_model_uncovered` | `extra_usage_check` | `role`: `main`, `advisor` or `fallback` | the request names a model no payer rule of this permission covers |
 | `extra_scope_inactive` | `extra_usage_check` | `why`: `unknown_selector` or `scope_mismatch`, absent when no rule of this permission is in effect | no payer rule of this permission names this caller's selector |
 

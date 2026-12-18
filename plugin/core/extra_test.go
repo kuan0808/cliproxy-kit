@@ -339,6 +339,24 @@ func TestAPickThePreferenceCannotCheckSaysWhy(t *testing.T) {
 	}
 }
 
+// A band route that sends the session from opus to sonnet changes the model the client asked for:
+// the preference never places the routed turn, even under a rule for sonnet, and says a route
+// changed the model, not that the client named an alias.
+func TestARoutedTurnGetsNoPreference(t *testing.T) {
+	f := newExtraFix(t)
+	f.rules(f.rule("c", xSonnet))
+	d, id := f.turn(abc, nil)
+	f.serve(id, d.AuthID)
+	if ack := f.s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: f.c.t, Action: "route", Provider: "claude", Model: xSonnet}); ack.Status != "applied" {
+		t.Fatalf("ack %+v", ack)
+	}
+	d, _ = f.turn(abc, func(ii *InterceptInput, pi *PickInput) { ii.Model, ii.Thread, pi.Model = xSonnet, "", xSonnet })
+	f.want(d, "a", ExtraUsageUnavailable, ExtraVariant)
+	if c := d.ExtraUsageCheck; c.Params["kind"] != "route" || c.Reason != extraRouteReason {
+		t.Fatalf("check %+v", c)
+	}
+}
+
 // Rules 4 and 5: a session the preference placed stays while included quota is out and the rule
 // still authorizes its account, yields to an offered account ready on included quota, and is
 // withheld once nothing supports it, unless the baseline's own order chose its account before.

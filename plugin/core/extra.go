@@ -35,7 +35,7 @@ type RequestFacts struct {
 const (
 	ExtraUnjoined   = "extra_pick_unjoined"      // the pick names no request quota-pilot read
 	ExtraUnverified = "extra_request_unverified" // reason_params.why: fast, unknown, or why it is not a main turn
-	ExtraVariant    = "extra_model_variant"      // reason_params.kind: variant (a suffix or a 1M beta) or alias
+	ExtraVariant    = "extra_model_variant"      // reason_params.kind: variant (a suffix or a 1M beta), alias or route
 	ExtraUncovered  = "extra_model_uncovered"    // reason_params.role: main, advisor or fallback
 	ExtraInactive   = "extra_scope_inactive"     // reason_params.why: unknown_selector or scope_mismatch; none without a rule
 )
@@ -47,6 +47,9 @@ var extraCheckReasons = map[string]string{
 	ExtraUncovered:  "the request names a model no payer rule of this permission covers",
 	ExtraInactive:   "no payer rule of this permission names this caller's selector",
 }
+
+// extraRouteReason is ExtraVariant's sentence where a route, not the client, changed the model.
+const extraRouteReason = "a route changed the session's model; the preference only places a request on the model it was sent for"
 
 // ExtraUsageAutomatic is a decision's extra_usage_permission when an automatic payer rule decided
 // the account: the pick serves where Claude may charge extra usage.
@@ -100,6 +103,7 @@ type execution struct {
 	at               time.Time
 	root, model      string // its session's root and the model its picks name, after any route
 	requested        string // the model the client named
+	routed           bool   // a route of the session sent it from requested to model
 	generation       uint64
 	identity         RouteIdentity
 	facts            RequestFacts
@@ -128,6 +132,13 @@ func (s *State) noteExecutionLocked(in InterceptInput, generation uint64, now ti
 	}
 	s.executions[in.RequestID] = &execution{at: now, root: in.Identity.Root, model: in.Model, requested: in.RequestedModel,
 		generation: generation, identity: in.Identity, facts: in.Facts}
+}
+
+// noteRoutedLocked marks the execution of in as one a route sent to its model.
+func (s *State) noteRoutedLocked(in InterceptInput) {
+	if x := s.executions[in.RequestID]; x != nil && in.RequestID != "" {
+		x.routed = true
+	}
 }
 
 // joinLocked is the execution a pick belongs to: the one live record whose request id the pick's
@@ -209,6 +220,10 @@ func (s *State) requestCheckLocked(e *extraEval, in PickInput, root string) *Ext
 	switch {
 	case x.facts.Variant:
 		return extraCheck(ExtraVariant, "kind", "variant")
+	case x.requested != x.model && x.routed:
+		c := extraCheck(ExtraVariant, "kind", "route")
+		c.Reason = extraRouteReason
+		return c
 	case x.requested != x.model:
 		return extraCheck(ExtraVariant, "kind", "alias")
 	}

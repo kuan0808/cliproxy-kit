@@ -1210,7 +1210,8 @@ A decision says `extra_usage_permission: automatic` when a rule decided the acco
 automatic rule is in effect, or the session's binding is one the preference placed, a decision the
 preference could not act on carries `extra_usage_check` with one of five codes
 (`extra_pick_unjoined`, `extra_request_unverified` for Fast, unknown mode or a pick that is not the
-main turn, `extra_model_variant` for a `[1m]`-style suffix, a `context-1m-*` beta or an alias,
+main turn, `extra_model_variant` for a `[1m]`-style suffix, a `context-1m-*` beta, an alias or, with
+`kind: route`, a route that sent the session to another model,
 `extra_model_uncovered` with the role of the model no rule covers, `extra_scope_inactive`). While
 any payer rule is in effect, or the session's binding is one the preference placed, the snapshot's
 session keeps the outcome of its last main pick as
