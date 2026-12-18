@@ -1194,15 +1194,15 @@ retry of the request is one too. At such a pick:
   tool's model and each fallback's), a rule names this caller's selector, the account's verified
   `account_reference` and that exact model; the account is enabled, not resting and registered for
   each model; and its seat's fresh reading is `extra_usage_some_left`.
-- A session the preference placed keeps that origin, in memory only, while it stays on the
-  account. At its next qualified main pick it stays on the account's own included quota, else moves
-  to an offered account ready for the request, else stays while a rule still authorizes the
-  account, else stays where the baseline's own order chose the account for the same models before;
-  otherwise the binding is withheld from that request, whose picks are chosen as for a session with
-  no binding. This check runs with or without an automatic rule in effect: after a revocation, or
-  while a rejected reload suspends the rules, no rule authorizes the account. While it holds, a subagent served there follows it and gains no binding of its own.
-  A switch to the account the session is on keeps the origin; any other move ends it. Every other
-  pick follows the binding as an ordinary one.
+- A session the preference placed keeps that origin, in memory only, while it stays on the account.
+  At its next qualified main pick it stays on the account's own included quota, else moves to an
+  offered account ready for the request, else stays while a rule still authorizes the account, else
+  stays where the baseline's own order chose the account for the same models before; otherwise the
+  binding is withheld from that request, whose picks are chosen as for a session with no binding.
+  This check runs with or without an automatic rule in effect: after a revocation, or while a
+  rejected reload suspends the rules, no rule authorizes the account. While it holds, a subagent
+  served there follows it and gains no binding of its own. A switch to the account the session is on
+  keeps the origin; any other move ends it. Every other pick follows the binding as an ordinary one.
 - The preference starts nothing: no retry, attempt, stop, cooldown clear, crossing, timer or move
   of its own.
 

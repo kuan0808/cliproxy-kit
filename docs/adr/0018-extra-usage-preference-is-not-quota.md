@@ -23,15 +23,15 @@ account is used up on included quota, the first one in rank order that an automa
 authorizes for every model the request names serves. A usable included account, even a low one,
 and an account whose reading is unknown or stale both come first, as they do today.
 
-A binding the preference placed keeps that origin for as long as the session stays on the
-account. At each later qualified main pick it checks, in order: the bound account's own included
-quota, then an offered account ready for the request (the one move this series makes off a
-serving account without a failure), then automatic authority, then whether the baseline's own
-order chose the account for such a request before. When none holds, the binding is withheld from
-that execution: every pick of it is chosen as for a session with no binding, and the binding
-stays so its origin is not lost. The check runs whether or not an automatic rule is in effect, so
-a revoked rule, or rules a rejected reload suspends, leave no authority behind. A pick that is not qualified (a child, a side request, Fast,
-unknown mode, no join) follows the binding as an ordinary one.
+A binding the preference placed keeps that origin for as long as the session stays on the account.
+At each later qualified main pick it checks, in order: the bound account's own included quota, then
+an offered account ready for the request (the one move this series makes off a serving account
+without a failure), then automatic authority, then whether the baseline's own order chose the
+account for such a request before. When none holds, the binding is withheld from that execution:
+every pick of it is chosen as for a session with no binding, and the binding stays so its origin is
+not lost. The check runs whether or not an automatic rule is in effect, so a revoked rule, or rules
+a rejected reload suspends, leave no authority behind. A pick that is not qualified (a child, a side
+request, Fast, unknown mode, no join) follows the binding as an ordinary one.
 
 The preference starts nothing: no retry, attempt, stop, cooldown clear, provider crossing,
 timer, proactive move or failback. It never infers acceptance, eligibility, charge or permission
