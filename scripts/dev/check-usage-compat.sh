@@ -224,7 +224,7 @@ run() { # build directory, summary to write, then the test's settings
 run new new1.json QP_WRITE=new
 run old old1.json QP_SAME="$scratch/new1.json" QP_REQUESTS=1
 # The downgrade: 0.4.1 writes its own lines. After the upgrade this build reads everything 0.4.1
-# read, counts nothing twice and still tells what it knew of its own attempts.
+# read, counts nothing more than 0.4.1 did and still tells what it knew of its own attempts.
 run old old2.json QP_WRITE=old
 run new new2.json QP_SAME="$scratch/old2.json" QP_REQUESTS=-1 QP_KEEPS="$scratch/new1.json"
-echo "0.4.1 read this build's usage log alike: tokens, readings, events and failures. After a downgrade and an upgrade nothing was counted twice."
+echo "0.4.1 read this build's usage log alike: tokens, readings, events and failures. After a downgrade and an upgrade this build counts nothing more than 0.4.1 did."

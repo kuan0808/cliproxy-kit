@@ -524,7 +524,8 @@ model that served it (`rt`: `none`, `auto` for a fallback, `user`). A request th
 arrive has none of them, like every line written before these keys: the report says not known and
 guesses nothing. `v` is the accounting method a line was written under (1 from this build), and
 `ep` the weekly window the attempt began in, by the reset its account's last reading reported,
-absent when no reading reports one.
+absent when no reading reports one or the reported reset does not hold the attempt's start (it
+has passed, or lies more than 7 days after it).
 
 Tokens are kept by kind as each protocol counts them. Input is what neither read nor wrote the
 cache: Anthropic reports the three apart, OpenAI-style and Gemini-style providers count cached
@@ -543,7 +544,7 @@ Gemini tool call adds to the prompt reaches the plugin inside the input, so it i
 The report's `attempts` tell how the scope's attempts ended, apart from the tokens in
 `composition`: `total`, `failed`, the failed ones by kind (`reasons`) and `paths`, one for each
 client, requested provider and model, serving provider and model and route, with its attempts, its
-failures and its tokens. A path's requested provider is read from the requested model's name, and
+failures and its tokens. `reasons` is absent when no attempt failed. A path's requested provider is read from the requested model's name, and
 is empty where the name tells none. In every token sum `input`, `output`, `cache_read` and
 `cache_write` add up to everything run; `reasoning` is the part of `output` spent reasoning and
 `tool` the part of all four that tools' own models ran. A tool's line adds tokens and no request.
@@ -1455,4 +1456,6 @@ only twice, at 0.6 and 1.1 s; and after a failure that reached it as an `event: 
 - A usage record handed over again after the plugin was loaded anew (a proxy restart, an update),
   or after 4,096 others, is counted again. A tool's own record whose attempt cannot be told counts
   as a request of its own.
+- Lines written while 0.4.1 runs after a downgrade are counted as 0.4.1 wrote them: it keeps a
+  record the host hands over twice as two lines, and this build counts both after the upgrade.
 - The plugin is trusted in-process code: a crash takes the proxy down with it.
