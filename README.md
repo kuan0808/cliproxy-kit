@@ -419,6 +419,14 @@ Duplicate sign-ins marked `same_account` point to the counted row in `counted_un
 An incomplete list gives `unchecked`. The `serving.health` verdict covers account-wide limits and
 Claude's weekly limit for the requested model. It excludes named Codex family limits.
 
+Each Claude row that serves the model also has `extra_usage`: what the account's latest usage
+reading says of Claude extra usage, kept apart from its included quota and its `health`.
+`reason_code` is `extra_usage_unverified` when the reading mentions extra usage, `extra_usage_absent`
+when it does not and `extra_usage_unread` before a reading. The reading's units are not yet proven,
+so `enabled` and `left` stay `unknown`, and the row only shows which account mentions extra usage
+and when that was read (`read_at`, `stale`). Nothing picks, prefers or spends on an account
+because of it, and it is not stored.
+
 This view distinguishes known users in a Codex workspace. Sign-ins without a user claim
 group by workspace alone and have no `account_reference`. The Ledger and `quota-pool` group
 all users by workspace. Copy the full reference from a verified row and keep it private

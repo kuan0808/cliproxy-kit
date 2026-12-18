@@ -291,6 +291,8 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 
 在 `serving.rows` 中，已啟用但只能用 Sol 的帳號會列為 `not_registered`，不影響 Astra 的帳號總數和額度判斷。若這個帳號還有額度，即使 `serving.health` 顯示 `exhausted`，`providers.codex.health` 仍可能顯示 `healthy`。重複登入的紀錄會標為 `same_account`，`counted_under` 會指出計入的是哪一列。清單不完整時會顯示 `unchecked`。`serving.health` 只看帳號共用額度和指定 Claude 模型的專屬週額度，不計入 Codex 特定模型系列的額度。
 
+服務這個模型的 Claude 列另有 `extra_usage`：帳號最新一次用量讀數對 Claude 額外用量的說法，與方案內額度和 `health` 分開。讀數提到額外用量時 `reason_code` 是 `extra_usage_unverified`，沒提到時是 `extra_usage_absent`，還沒有讀數時是 `extra_usage_unread`。讀數的單位尚未證實，所以 `enabled` 和 `left` 一律是 `unknown`，這一列只顯示哪個帳號提到額外用量、何時讀到（`read_at`、`stale`）。Quota Pilot 不會因此挑選、偏好帳號或花用額外用量，也不會存下這份讀數。
+
 這份清單會區分同一個 Codex 工作區內能辨識的使用者。缺少使用者識別碼的登入紀錄只依工作區分組，也不提供 `account_reference`。帳本和 `quota-pool` 一律按工作區分組。身分確認後，可從該列複製完整的識別碼。重新登入後仍可用它認出同一個帳號，請勿公開。
 
 ### 給 agent 用

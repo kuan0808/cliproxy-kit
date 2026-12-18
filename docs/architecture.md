@@ -749,6 +749,21 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   `identity_unverified` without a reference.
   Malformed or conflicting identities supply neither a scope nor a reference. The plugin
   does not store the token or user ID in its state file or expose them in snapshots.
+- A Claude `serving` row also carries `extra_usage`, read from the `extra_usage` member of the
+  same usage answer that gives its windows, once per verified seat. It is evidence beside the
+  included allowance, never part of `health`, a pick, a Switch, the pool, the band, the page
+  snapshot, the log or the state file. Only categories are kept, in memory: a restart, a new login
+  to another account or another organization starts it over at `extra_usage_unread`.
+  `reason_code` is `extra_usage_unread`, `extra_usage_absent` (the answer has no `extra_usage`) or
+  `extra_usage_unverified` (it has one, with `reason_params.unproven: units_and_period`), with an
+  English `reason` for older clients. One real answer showed the member's keys and types, but not
+  that its limit and its use share a unit and a period, so every value, `false` and `null`
+  included, reads as unverified, and `enabled` and `left` stay `unknown`. `read_at` is the request
+  time of the read. `stale` turns true past twice `idle_poll_minutes` plus 5 minutes, after a later
+  read fails, the plan changes or the account turns a request away for quota, and for a time
+  ahead of now; nothing but a newer reading renews it. Duplicate sign-ins show the latest
+  reading once, on the counted row. A member the windows do not come from, such as an
+  `extra_usage` too large to decode, never costs the reading.
 - Copy the full `account_reference` from a verified row. A missing or ambiguous login yields
   `reference_reason: identity_unverified`. The input is the canonical UTF-8 JSON array
   `["quota-pilot/account/v1","claude",organization_uuid,account_uuid]` or

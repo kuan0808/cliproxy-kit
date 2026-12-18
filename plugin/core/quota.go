@@ -373,9 +373,22 @@ func claudeReset(raw any) (time.Time, bool) {
 }
 
 func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollCoverage) {
-	var doc map[string]any
-	if json.Unmarshal(body, &doc) != nil {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(body, &members) != nil {
 		return nil, nil
+	}
+	doc := make(map[string]any, len(members))
+	for key, raw := range members {
+		var value any
+		if json.Unmarshal(raw, &value) != nil {
+			// A Claude member the windows do not come from, such as extra usage with a number
+			// too large to hold, cannot cost the reading.
+			if provider == "claude" && claudePollKind(key) == "" && key != "limits" {
+				continue
+			}
+			return nil, nil
+		}
+		doc[key] = value
 	}
 	now = now.UTC()
 	var out []Window
@@ -649,4 +662,49 @@ func CodexCredits(body []byte) Credits {
 		return Credits{State: "none", Balance: &balance}
 	}
 	return Credits{State: "unknown"}
+}
+
+// ExtraUsage is what the latest Claude usage reading of an account says of its extra usage, apart
+// from its included quota. It keeps categories only, never an amount. ReasonCode is the reading's
+// state, extra_usage_unread, extra_usage_absent or extra_usage_unverified, and Reason the same in
+// English for a client that does not know the code. Enabled and Left stay "unknown" until the
+// reading's units are proven (docs/architecture.md, "Serving accounts"): no reading permits,
+// prefers or spends anything.
+type ExtraUsage struct {
+	Enabled    string            `json:"enabled"`
+	Left       string            `json:"left"`
+	ReadAt     *time.Time        `json:"read_at"`
+	Stale      bool              `json:"stale"`
+	ReasonCode string            `json:"reason_code"`
+	Params     map[string]string `json:"reason_params,omitempty"`
+	Reason     string            `json:"reason"`
+}
+
+// claudeExtraUsage is what a Claude usage answer says of extra usage: "absent" without an
+// extra_usage key, else "unverified". The value is not decoded. One real answer showed its key
+// names and types, but not that its limit and its use share a unit and a period, so true, false,
+// null and malformed all prove nothing yet.
+func claudeExtraUsage(body []byte) string {
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(body, &doc) != nil {
+		return ""
+	}
+	if _, ok := doc["extra_usage"]; ok {
+		return "unverified"
+	}
+	return "absent"
+}
+
+// extraLeft is what is left of an extra usage limit, given a limit and a use already proven to
+// share one unit and one period: "some" below the limit, "none" at or above it, and "unknown" for a
+// limit that is not finite and positive or a use that is not finite and nonnegative. No reading
+// supplies such a pair until a sample proves the unit (claudeExtraUsage).
+func extraLeft(limit, used float64) string {
+	switch {
+	case math.IsNaN(limit) || math.IsInf(limit, 0) || limit <= 0 || math.IsNaN(used) || math.IsInf(used, 0) || used < 0:
+		return "unknown"
+	case used < limit:
+		return "some"
+	}
+	return "none"
 }

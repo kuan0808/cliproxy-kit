@@ -27,6 +27,8 @@ type ServingRow struct {
 	Label           string `json:"label"`
 	Status          string `json:"status"`
 	Health          string `json:"health,omitempty"`
+	// ExtraUsage is set on a Claude row that serves the model, once per account.
+	ExtraUsage *ExtraUsage `json:"extra_usage,omitempty"`
 }
 
 // BuildForModel adds a management-only view from the same inventory and readings.
@@ -127,6 +129,9 @@ func (s *State) servingLocked(provider, model string, now time.Time) ServingView
 		}
 		h := s.groupHealth(groups[row.ID], provider, key, now)
 		v.Rows[i].Health = h
+		if provider == "claude" {
+			v.Rows[i].ExtraUsage = s.extraUsage(groups[row.ID], now)
+		}
 		if h == "exhausted" {
 			spent++
 		}
@@ -238,4 +243,30 @@ func registrations(list []Registered) map[string]Registered {
 
 func (r Registered) matches(info CredInfo) bool {
 	return r.ID != "" && r.Provider != "" && r.Provider == strings.ToLower(info.Provider) && (r.Index == "" || r.Index == info.Index)
+}
+
+// extraUsage is the latest extra usage reading among one account's sign-ins. It is stale past the
+// polls' age limit, once a later read failed, the plan changed or the account turned a request away
+// for quota after it, and when dated ahead of now; it keeps its own age.
+func (s *State) extraUsage(group []*Cred, now time.Time) *ExtraUsage {
+	var latest *Cred
+	for _, c := range group {
+		if c != nil && c.extra != "" && (latest == nil || c.extraAt.After(latest.extraAt)) {
+			latest = c
+		}
+	}
+	e := &ExtraUsage{Enabled: "unknown", Left: "unknown", ReasonCode: "extra_usage_unread", Reason: "no usage reading of this account yet"}
+	if latest == nil {
+		return e
+	}
+	at := latest.extraAt
+	e.ReadAt = &at
+	e.Stale = latest.extraStale || now.Sub(at) > s.cfg.staleAfter() || now.Before(at)
+	if latest.extra == "absent" {
+		e.ReasonCode, e.Reason = "extra_usage_absent", "the last usage reading does not mention extra usage"
+	} else {
+		e.ReasonCode, e.Reason = "extra_usage_unverified", "the last usage reading mentions extra usage, in units not yet proven"
+		e.Params = map[string]string{"unproven": "units_and_period"}
+	}
+	return e
 }

@@ -113,6 +113,12 @@ type Cred struct {
 	readStatus   int // the HTTP status of that failure, 0 for none
 	// Keep the qualifying fall so TakeCooldownClears can recheck its age and window at dispatch.
 	resetInPlace *Window
+	// extra is what its last Claude usage reading said of extra usage (claudeExtraUsage), "" before
+	// one, read at extraAt; extraStale once a later read failed, the plan changed or the account
+	// turned a request away for quota. In memory only, so a restart forgets it.
+	extra      string
+	extraAt    time.Time
+	extraStale bool
 }
 
 // CredInfo is the inventory the host reports for a credential.
@@ -544,6 +550,7 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 			c.Windows = map[string]Window{}
 			c.Absent, c.coverage, c.tracks, c.resetInPlace = nil, nil, nil, nil
 			c.Plan, c.credits, c.creditsAt, c.creditsStale = "", Credits{}, time.Time{}, false
+			c.extra, c.extraAt, c.extraStale = "", time.Time{}, false
 			c.pollAt, c.planAt = time.Time{}, time.Time{}
 			c.readFailure, c.readStatus = "", 0
 		}
@@ -924,6 +931,8 @@ func (s *State) NoteReadAt(authID, failure string, status int, at time.Time) {
 	}
 	if c := s.creds[authID]; c != nil && !at.Before(c.pollAt) {
 		c.readFailure, c.readStatus = failure, status
+		// A failed read keeps extra usage at its own age, no longer current.
+		c.extraStale = c.extraStale || failure != ""
 	}
 }
 
@@ -1065,7 +1074,7 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	}
 	if coverage == nil {
 		c.readFailure, c.readStatus = "unreadable", 0
-		c.creditsStale = true
+		c.creditsStale, c.extraStale = true, true
 		c.invalidateReadings(at)
 		s.dirty = true
 		return false
@@ -1074,6 +1083,8 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	if provider == "codex" {
 		s.setPlanLocked(id, provider, CodexPlan(body), at)
 		c.credits, c.creditsAt, c.creditsStale = CodexCredits(body), at, false
+	} else {
+		c.extra, c.extraAt, c.extraStale = claudeExtraUsage(body), at, false
 	}
 	c.pollAt, c.coverage = at, coverage
 	accepted := s.mergeWindowsLocked(id, provider, windows)
@@ -1249,6 +1260,7 @@ func (s *State) Observe(u Usage) {
 				// Turned away for quota: a request-scoped failure (a lost thread, a bad request, a
 				// cancel) says nothing of the account.
 				c.refusedAt = at
+				c.extraStale = c.extraStale || at.After(c.extraAt)
 			}
 		}
 		// A failed attempt is written once: as its request line when it ran tokens, else as its

@@ -4,8 +4,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -210,4 +212,190 @@ func TestModelReadFailsClosedWhenHostEvidenceDisappears(t *testing.T) {
 			refresh()
 		}
 	})
+}
+
+// claudeLogin is a Claude sign-in of the given seat in one made-up organization.
+func claudeLogin(index, seat string) (json.RawMessage, error) {
+	return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: index, JSON: json.RawMessage(`{"access_token":"made-up-` + index +
+		`","account_uuid":"` + seat + `","organization_uuid":"00000000-0000-4000-8000-0000000000f0"}`)})
+}
+
+// usedUp is a Claude usage answer with both included windows used up and resetting later. extra,
+// when given, is the body's extra usage object; the names and types are those one real answer
+// showed (proof P1's shape file), every value is made up.
+func usedUp(extra string) func() (int, string) {
+	return func() (int, string) {
+		now := time.Now().UTC()
+		body := fmt.Sprintf(`{"five_hour":{"utilization":100,"resets_at":%q},"seven_day":{"utilization":100,"resets_at":%q}`,
+			now.Add(time.Hour).Format(time.RFC3339), now.Add(24*time.Hour).Format(time.RFC3339))
+		if extra != "" {
+			body += `,"extra_usage":` + extra
+		}
+		return http.StatusOK, body + "}"
+	}
+}
+
+const scoutExtra = `{"is_enabled":true,"monthly_limit":5000,"used_credits":0.0,"utilization":0.0,"currency":"USD","decimal_places":2,` +
+	`"disabled_reason":null,"user_disabled":false,"spend_limit_reached":false,"credits_can_pay":"made-up","credits_ever_enabled":true,"daily":null,"weekly":null}`
+
+// The reported situation: three Claude accounts with their included quota used up, one with extra
+// usage on. A Refresh reads extra usage from the same usage answer, once per verified seat, and the
+// model's serving view shows it beside the used-up quota as evidence: unverified, with its age,
+// until the answer's units are proven. It neither revives the week nor stands for the others.
+func TestClaudeExtraUsageIsEvidenceBesideUsedUpQuota(t *testing.T) {
+	const (
+		seatA = "00000000-0000-4000-8000-00000000000a"
+		seatB = "00000000-0000-4000-8000-00000000000b"
+		seatC = "00000000-0000-4000-8000-00000000000c"
+	)
+	for _, tc := range []struct {
+		name, carrier, seatC, sharedWith string
+	}{
+		{"C carries it", "claude-c.json", seatC, ""},
+		{"B carries it and C is B's seat again", "claude-b.json", seatB, "claude-b.json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			withPoolHost(t, func(t *testing.T, h *poolHost) {
+				h.files = []pluginapi.HostAuthFileEntry{
+					{ID: "claude-a.json", AuthIndex: "1", Provider: "claude"},
+					{ID: "claude-b.json", AuthIndex: "2", Provider: "claude"},
+					{ID: "claude-c.json", AuthIndex: "3", Provider: "claude"},
+				}
+				seats := map[string]string{"1": seatA, "2": seatB, "3": tc.seatC}
+				for _, f := range h.files {
+					h.usage[f.ID] = usedUp("")
+				}
+				h.usage[tc.carrier] = usedUp(scoutExtra)
+				if tc.sharedWith != "" {
+					h.usage["claude-c.json"] = h.usage[tc.carrier]
+				}
+				callHost = func(method string, payload any) (json.RawMessage, error) {
+					if method == pluginabi.MethodHostAuthGet {
+						index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+						return claudeLogin(index, seats[index])
+					}
+					return h.call(method, payload)
+				}
+				readAt := time.Now().UTC()
+				if got := postRefresh(t); !got.Complete || len(got.Failed) > 0 {
+					t.Fatalf("refresh: %+v", got)
+				}
+				seatReads := 2
+				if tc.sharedWith != "" {
+					seatReads = 1
+				}
+				if h.reads["claude-a.json"] != 1 || h.reads["claude-b.json"]+h.reads["claude-c.json"] != seatReads {
+					t.Fatalf("one read per verified seat: %v", h.reads)
+				}
+				status, raw := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, url.Values{"provider": {"claude"}, "model": {"claude-opus-5-5"}})
+				var snap core.Snapshot
+				if status != http.StatusOK || json.Unmarshal(raw, &snap) != nil || snap.Serving == nil {
+					t.Fatalf("snapshot: %d %s", status, raw)
+				}
+				t.Logf("serving: %s", mustJSON(t, snap.Serving))
+				v := snap.Serving
+				if v.Status != "checked" || v.Health != "exhausted" || len(v.Rows) != 3 {
+					t.Fatalf("the included quota stays used up: %+v", v)
+				}
+				for _, row := range v.Rows {
+					extra := row.ExtraUsage
+					switch {
+					case row.Status == "same_account":
+						if row.CountedUnder != tc.sharedWith || extra != nil {
+							t.Errorf("%s: a duplicate counts once: %+v", row.ID, row)
+						}
+						continue
+					case row.Health != "exhausted" || extra == nil:
+						t.Fatalf("%s: %+v", row.ID, row)
+					case extra.Enabled != "unknown" || extra.Left != "unknown" || extra.Stale || extra.ReadAt == nil || !extra.ReadAt.Equal(readAt):
+						t.Errorf("%s: unproven evidence decided something: %+v", row.ID, extra)
+					case row.ID == tc.carrier && extra.ReasonCode != "extra_usage_unverified":
+						t.Errorf("%s: carried extra usage: %+v", row.ID, extra)
+					case row.ID != tc.carrier && extra.ReasonCode != "extra_usage_absent":
+						t.Errorf("%s: carried none: %+v", row.ID, extra)
+					}
+				}
+			})
+		})
+	}
+}
+
+// Extra usage changes nothing but the management serving view: the same accounts read with and
+// without it give the same state file, log, pool verdicts at every floor, band, page snapshot,
+// pick, reads and cooldown clears after a reset in place.
+func TestExtraUsageLeavesEveryOtherReaderUnchanged(t *testing.T) {
+	const seatA, seatB, seatC = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b", "00000000-0000-4000-8000-00000000000c"
+	run := func(extra string) (out []string) {
+		t.Setenv("HOME", t.TempDir())
+		withPoolHost(t, func(t *testing.T, h *poolHost) {
+			h.files = []pluginapi.HostAuthFileEntry{
+				{ID: "claude-a.json", AuthIndex: "1", Provider: "claude"},
+				{ID: "claude-b.json", AuthIndex: "2", Provider: "claude"},
+				{ID: "claude-c.json", AuthIndex: "3", Provider: "claude"},
+			}
+			seats := map[string]string{"1": seatA, "2": seatB, "3": seatC}
+			five, week := time.Now().Add(time.Hour).UTC().Format(time.RFC3339), time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339)
+			used := 100
+			window := func(key string) string {
+				return fmt.Sprintf(`%q:{"utilization":%d,"resets_at":%q}`, key, used, map[string]string{"five_hour": five, "seven_day": week}[key])
+			}
+			h.usage["claude-a.json"] = func() (int, string) { return 200, "{" + window("five_hour") + "," + window("seven_day") + "}" }
+			h.usage["claude-b.json"] = func() (int, string) { return 200, "{" + window("five_hour") + "}" } // no week
+			h.usage["claude-c.json"] = func() (int, string) {
+				return 200, "{" + window("five_hour") + "," + window("seven_day") + extra + "}"
+			}
+			callHost = func(method string, payload any) (json.RawMessage, error) {
+				if method == pluginabi.MethodHostAuthGet {
+					index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+					return claudeLogin(index, seats[index])
+				}
+				return h.call(method, payload)
+			}
+			acceptKey("sk-made-up")
+			record := func(v any) { out = append(out, string(mustJSON(t, v))) }
+			for round := range 3 {
+				if round > 0 {
+					time.Sleep(time.Minute)
+					used = 0 // a reset in place on every account, confirmed by the next read
+				}
+				record(postRefresh(t))
+				for _, floor := range []string{"", "0", "50"} {
+					q := url.Values{"model": {"claude-opus-5-5"}}
+					if floor != "" {
+						q.Set("floor", floor)
+					}
+					_, body := poolGet(t, "sk-made-up", q)
+					out = append(out, string(body))
+				}
+				_, page := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, nil)
+				out = append(out, string(page))
+				serving := *state.BuildForModel("claude", "claude-opus-5-5").Serving
+				serving.Rows = append([]core.ServingRow(nil), serving.Rows...)
+				for i := range serving.Rows {
+					serving.Rows[i].ExtraUsage = nil
+				}
+				record(serving)
+				record(state.BuildForBand("claude:s1", "claude-opus-5-5", ""))
+				record(pickOf(t, "s1", "claude-a.json", "claude-b.json", "claude-c.json"))
+				record(state.Export())
+				record(state.TakeLog())
+				record(h.reads)
+				record(slices.Sorted(slices.Values(h.cleared))) // each read clears as it ends
+			}
+		})
+		return out
+	}
+	plain, extra := run(""), run(`,"extra_usage":`+scoutExtra)
+	if len(plain) != len(extra) {
+		t.Fatalf("%d outputs against %d", len(plain), len(extra))
+	}
+	for i := range plain {
+		if plain[i] != extra[i] {
+			t.Errorf("output %d changed:\n%s\n%s", i, plain[i], extra[i])
+		}
+	}
+	if plain[len(plain)-1] != `["1","2","3"]` {
+		t.Errorf("the reset in place was not cleared once per sign-in: %s", plain[len(plain)-1])
+	}
 }

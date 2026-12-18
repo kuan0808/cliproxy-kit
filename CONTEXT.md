@@ -192,6 +192,17 @@ When an account can serve again after the pool stops serving or the selected win
 refill that leaves every account short of another window does not count.
 _Avoid_: back (the end of a route), recovers
 
+**Included allowance**:
+The quota an account's plan includes, across the windows that apply to a model. A used-up week
+stays used up whatever else the account can pay with.
+_Avoid_: spending capacity
+
+**Claude extra usage**:
+Usage Claude meters apart from the included allowance, up to a limit the payer sets. Whether it
+is on, how much of its limit is left and how old the reading is are separate facts, and a reading
+of it permits nothing.
+_Avoid_: Weekly Fable, Codex credits, refill
+
 **Used up**:
 A window with nothing left in its latest reading; freshness and reset rules live in
 [Choosing an account](docs/architecture.md#choosing-an-account).

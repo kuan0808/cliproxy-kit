@@ -1049,3 +1049,153 @@ func TestQuotaPilotRetriesADroppedConnectionOnItsAccount(t *testing.T) {
 		t.Fatalf("attempts %v", attempts)
 	}
 }
+
+// extraUsageReplay sends two Claude Code requests for the same model to A, B and C, every one with
+// its 5-hour and weekly quota used up, with only `accepts` able to serve: the others answer a
+// credential-scoped 429 asking for an hour. `reading` is the account whose usage reading carries
+// extra usage, `cooling` the accounts with a 429 cooldown already running and `bound` the account
+// session s1 is on. With `pilot` quota-pilot's scheduler picks, otherwise the proxy's own
+// fill-first with session affinity. It returns what each request offered, attempted and answered.
+type extraReplay struct {
+	offers   [2][]string
+	attempts [2]string
+	status   [2]int
+	switched core.Ack
+}
+
+func runExtraUsageReplay(t *testing.T, pilot, streaming bool, reading, accepts, cooling, bound string) extraReplay {
+	t.Helper()
+	saved := state
+	state = core.New("replay", nil)
+	defer func() { state = saved }()
+	state.UpdateInventory([]core.CredInfo{{ID: "A", Provider: "claude"}, {ID: "B", Provider: "claude"}, {ID: "C", Provider: "claude"}})
+	p := newContractProxy(t, contractSetup{retry: 3})
+	selector := coreauth.NewSessionAffinitySelector(&coreauth.FillFirstSelector{})
+	defer selector.Stop()
+	p.manager.SetSelector(selector)
+	scheduler := &pilotScheduler{}
+	p.manager.SetPluginScheduler(nil)
+	if pilot {
+		p.manager.SetPluginScheduler(scheduler)
+	}
+	hour := time.Hour
+	if bound != "" {
+		state.Observe(core.Usage{Provider: "claude", Model: contractModel, SessionID: "claude:s1", AuthID: bound, RequestedAt: time.Now(), Output: 1})
+	}
+	for _, id := range cooling {
+		p.manager.MarkResult(context.Background(), coreauth.Result{AuthID: string(id), Provider: "claude", Model: contractModel, CredentialScope: true,
+			RetryAfter: &hour, Error: &coreauth.Error{HTTPStatus: http.StatusTooManyRequests, Message: "rate_limit_error"}})
+	}
+	now := time.Now().UTC()
+	for _, id := range []string{"A", "B", "C"} {
+		extra := ""
+		if id == reading {
+			extra = `,"extra_usage":{"is_enabled":true,"monthly_limit":5000,"used_credits":0.0,"utilization":0.0}`
+		}
+		body := fmt.Sprintf(`{"five_hour":{"utilization":100,"resets_at":%q},"seven_day":{"utilization":100,"resets_at":%q}%s}`,
+			now.Add(time.Hour).Format(time.RFC3339), now.Add(24*time.Hour).Format(time.RFC3339), extra)
+		if !state.ReadUsage(id, "claude", []byte(body), now) {
+			t.Fatal("reading refused")
+		}
+		if id != accepts {
+			for range 16 {
+				p.claude.script[id] = append(p.claude.script[id], attempt{err: &upstreamFailure{status: 429, scoped: true, retryAfter: &hour}})
+			}
+		}
+	}
+	var out extraReplay
+	if pilot && bound != "" {
+		out.switched = state.Apply(core.Command{CommandID: "check", BootID: "replay", Session: "s1", CreatedAt: time.Now(), Action: "switch", AuthID: "C"})
+	}
+	p.claude.observed = func(id string, failed bool) {
+		u := core.Usage{Provider: "claude", Model: contractModel, SessionID: "claude:s1", AuthID: id, RequestedAt: time.Now(), Failed: failed, Output: 1}
+		if failed {
+			u.StatusCode, u.Output = http.StatusTooManyRequests, 0
+		}
+		state.Observe(u)
+	}
+	for i := range 2 {
+		attempts, offers := len(p.claude.accounts()), len(scheduler.offers())
+		body := fmt.Sprintf(`{"model":%q,"max_tokens":16,"stream":%t,"messages":[{"role":"user","content":"hi"}]}`, contractModel, streaming)
+		out.status[i] = serve(p.messages.ClaudeMessages, "/v1/messages", body).Code
+		out.offers[i] = scheduler.offers()[offers:]
+		out.attempts[i] = strings.Join(p.claude.accounts()[attempts:], "")
+	}
+	return out
+}
+
+// The baseline an extra usage reading must not change: with every account's included quota used
+// up and only one able to serve, which accounts each request is offered and tries, as recorded
+// on 0.4.1 and f2df2ff. Reading extra usage, here unverified, moves none of it; stock CLIProxyAPI
+// tries the same accounts for a session it has no binding for, and the original Switch to C
+// stays rejected.
+func TestExtraUsageReadingLeavesOffersAndAttempts(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		reading, accepts      string
+		cooling, bound        string
+		offers                []string
+		first, second         string
+		firstCode, secondCode int
+	}{
+		{"C reads and serves", "C", "C", "", "", []string{"ABC", "BC", "C"}, "ABC", "C", 200, 200},
+		{"B reads and serves", "B", "B", "", "", []string{"ABC", "BC"}, "AB", "B", 200, 200},
+		{"C cooling", "C", "C", "C", "", []string{"AB", "B"}, "AB", "", 429, 429},
+		{"all cooling", "C", "C", "ABC", "", nil, "", "", 429, 429},
+		{"bound to B", "C", "C", "", "B", []string{"ABC", "AC", "C"}, "BAC", "C", 200, 200},
+		{"bound to B, C cooling", "C", "C", "C", "B", []string{"AB", "A"}, "BA", "", 429, 429},
+		{"A reads, C serves", "A", "C", "", "", []string{"ABC", "BC", "C"}, "ABC", "C", 200, 200},
+	} {
+		for _, streaming := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s stream=%t", tc.name, streaming), func(t *testing.T) {
+				got := runExtraUsageReplay(t, true, streaming, tc.reading, tc.accepts, tc.cooling, tc.bound)
+				if !slices.Equal(got.offers[0], tc.offers) || got.attempts != [2]string{tc.first, tc.second} || got.status != [2]int{tc.firstCode, tc.secondCode} {
+					t.Errorf("quota-pilot: offers %v, attempts %q, status %v", got.offers[0], got.attempts, got.status)
+				}
+				if tc.bound != "" && (got.switched.Status != "rejected" || got.switched.Reason != "account cannot serve now: weekly quota used up") {
+					t.Errorf("Switch to C: %+v", got.switched)
+				}
+				if tc.bound == "" {
+					stock := runExtraUsageReplay(t, false, streaming, tc.reading, tc.accepts, tc.cooling, "")
+					if stock.attempts != got.attempts || stock.status != got.status {
+						t.Errorf("stock: attempts %q, status %v", stock.attempts, stock.status)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The proxy's own answer when every account is cooling down: no pick is offered, no account is
+// tried, and the client gets a 429 for the model with the delay in Retry-After, made by the proxy
+// alone. One proxy worded it "All credentials for model claude-opus-5-5 are cooling down (retry
+// after 2h18m52s)."; the wording differs between versions and nothing reads it. A 429 like this
+// says nothing of an earlier request.
+func TestAllCoolingIsAHostOnly429(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			saved := state
+			state = core.New("replay", nil)
+			defer func() { state = saved }()
+			state.UpdateInventory([]core.CredInfo{{ID: "A", Provider: "claude"}, {ID: "B", Provider: "claude"}, {ID: "C", Provider: "claude"}})
+			p := newContractProxy(t, contractSetup{retry: 3})
+			scheduler := &pilotScheduler{}
+			p.manager.SetPluginScheduler(scheduler)
+			delay := 2*time.Hour + 18*time.Minute + 52*time.Second
+			for _, id := range []string{"A", "B", "C"} {
+				p.manager.MarkResult(context.Background(), coreauth.Result{AuthID: id, Provider: "claude", Model: contractModel, CredentialScope: true,
+					RetryAfter: &delay, Error: &coreauth.Error{HTTPStatus: http.StatusTooManyRequests, Message: "rate_limit_error"}})
+			}
+			for range 2 {
+				body := fmt.Sprintf(`{"model":%q,"max_tokens":16,"stream":%t,"messages":[{"role":"user","content":"hi"}]}`, contractModel, streaming)
+				r := serve(p.messages.ClaudeMessages, "/v1/messages", body)
+				if r.Code != http.StatusTooManyRequests || r.Header().Get("Retry-After") != "8332" || !strings.Contains(r.Body.String(), contractModel) {
+					t.Errorf("stream=%t: %d %s", streaming, r.Code, r.Body.String())
+				}
+			}
+			if len(scheduler.offers()) != 0 || len(p.claude.accounts()) != 0 {
+				t.Errorf("offers %v, attempts %v", scheduler.offers(), p.claude.accounts())
+			}
+		})
+	}
+}
