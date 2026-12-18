@@ -97,8 +97,8 @@ const (
 	RouteUser = "user" // the user's choice
 )
 
-// clientOf names a request's client by the protocol the host says it spoke, "" when it says none.
-func clientOf(format string) string {
+// ClientOf names a request's client by the protocol the host says it spoke, "" when it says none.
+func ClientOf(format string) string {
 	switch format {
 	case "":
 		return ""

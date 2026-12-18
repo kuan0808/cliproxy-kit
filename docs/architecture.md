@@ -999,6 +999,51 @@ caller scope, even if routing raced the reload. In both `policy` and `safe`, the
 inactive routes from fallback counts. The session retains `route` for Back, while `model` names
 the requested model. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md) for the rationale.
 
+### Policy operations
+
+Three management routes let an editor check a draft policy before anyone writes it. They answer
+only their exact paths under `/v0/management/quota-pilot/` behind the management key, never a
+client-key resource path, and none writes settings, reads quota, lists accounts or changes state.
+
+| Route | Request | Answer |
+| --- | --- | --- |
+| `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files). |
+| `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `warnings` and `errors`. |
+| `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
+
+`capabilities.options` names each policy option and whether this build accepts a value other than
+its default. The compiler reads the same list, so validation, preview and file loading agree.
+`capabilities.save` is `false`: Settings may only preview and export until guarded writes and
+activation are proven on the host.
+
+Validation runs the file loader's compiler. A valid draft gets defaults recursively and the same
+SHA-256 digest the loader would apply, so reordered keys or written-out defaults digest alike and
+array order counts. A structurally valid but impossible draft, such as a first rest of 40 minutes
+under a 20-minute maximum, answers HTTP 422 with one `{path, code}` error and no digest or
+effective policy, which keeps a save locked. A body that is not one JSON object of at most 1 MiB,
+repeats a key, lacks `schema_version: 1` or names anything else answers 400 or 413 the same way.
+A secret such as `api_key` or `authorization` answers `secret_data`, and conversation data such
+as `messages` or `tools` answers `conversation_data`. An error path holds only schema names and
+positions, never what was sent.
+
+`request` names a request without any of its content: `provider`, `model`, `client` (`claude`,
+`codex` or `other`, matching the format as the usage log names clients), `format` (the proxy's
+source format), `purpose` (`main` or `side`) and optionally `input_tokens` up to 2,147,483,647.
+`preview` holds:
+
+- `decision`: the [model snapshot's preview](#serving-accounts) of a new session for that provider
+  and model, from the same evaluator as a pick, on the accounts and readings held now, but under
+  the draft's floor, polling interval and context overrides instead of the running ones. The
+  running settings never change. Client, format, purpose and size change no decision in this build.
+- `snapshot_id` (`<boot_id>:<nanoseconds>`) and `generated_at` name the moment it read.
+- `stop`: null, or `host_selects` with the decision's `why` when quota-pilot leaves the request
+  to the proxy, or `unqualified_stop` when every account it could use rests or is used up. No stop
+  is qualified ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the pick still
+  sends the request to the chosen account; `params.rank` says why it cannot serve and `retry_at`
+  when the first one can again.
+- `effects`: what the real pick would do beyond choosing: `read_quota` when it reads quota
+  first, and `bind_session`. The preview does none of it.
+
 ### Management routes and the page
 
 Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (optionally with
@@ -1008,7 +1053,9 @@ Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (opti
 [where quota went](#where-quota-went); `usage/session` also answers `events`, the
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
-one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refresh`, which answers
+one of `failed`, `retry` and `move`, and `why` a move's cause), the
+[policy operations](#policy-operations) `schema`, `POST validate` and `POST preview`, and
+`POST refresh`, which answers
 `{read, failed: [{account, label?, failure, status?, additional_labels?}], complete, login_timeout?}`.
 The [quota check deadline](#reading-quota) covers scheduling and waiting for reads.
 Refresh also reads the model registry and flushes

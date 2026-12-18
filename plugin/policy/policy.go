@@ -48,6 +48,7 @@ type field struct {
 	Properties                                              map[string]*field `json:"properties"`
 	Default                                                 any               `json:"default"`
 	Const                                                   any               `json:"const"`
+	Help                                                    map[string]string `json:"x-help"`
 }
 
 var contract = func() map[string]*field {
@@ -65,14 +66,41 @@ func Defaults() Revision {
 	if err := node.Encode(map[string]any{"version": contract["policy"].Properties["version"].Const}); err != nil {
 		panic(err)
 	}
-	rev, err := compile(&node)
+	rev, err := Compile(&node)
 	if err != nil {
 		panic(err)
 	}
 	return rev
 }
 
-func compile(node *yaml.Node) (Revision, *Problem) {
+// Schema is the bundled JSON Schema, with each field's owner, help, control and unit.
+func Schema() json.RawMessage { return schema }
+
+// Locales are the languages every field's help is written in.
+func Locales() []string {
+	return slices.Sorted(maps.Keys(contract["policy"].Properties["version"].Help))
+}
+
+// defaultOnly are the option groups this build runs only at their defaults: no nondefault behavior
+// may silently run with the old evaluator. A slice that implements a group takes it off here,
+// which changes both what Compile accepts and what Capabilities reports.
+var defaultOnly = []string{"recovery", "switching", "transfer", "account_order", "fallback_map"}
+
+// Capabilities says, for each policy option but the version, whether this build accepts a
+// value other than its default.
+func Capabilities() map[string]bool {
+	caps := map[string]bool{}
+	for name := range contract["policy"].Properties {
+		if name != "version" {
+			caps[name] = !slices.Contains(defaultOnly, name)
+		}
+	}
+	return caps
+}
+
+// Compile is the one semantic check of a policy object, shared by file loading, validation and
+// preview. A valid policy gets defaults recursively and the digest of its canonical form.
+func Compile(node *yaml.Node) (Revision, *Problem) {
 	obj, problem := decode(node, contract["policy"], "policy")
 	if problem != nil {
 		return Revision{}, problem
@@ -109,8 +137,7 @@ func compile(node *yaml.Node) (Revision, *Problem) {
 			seen[key] = true
 		}
 	}
-	// No nondefault behavior may silently run with the old evaluator.
-	for _, name := range []string{"recovery", "switching", "transfer", "account_order", "fallback_map"} {
+	for _, name := range defaultOnly {
 		group := obj.(map[string]any)[name].(map[string]any)
 		fields := contract["policy"].Properties[name].Properties
 		if fields == nil && len(group) != 0 {

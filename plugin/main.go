@@ -206,6 +206,9 @@ func handleMethod(method string, request []byte) (out []byte, err error) {
 				{"Method": http.MethodGet, "Path": "/quota-pilot/usage/session"},
 				{"Method": http.MethodGet, "Path": "/quota-pilot/timeline"},
 				{"Method": http.MethodPost, "Path": "/quota-pilot/refresh"},
+				{"Method": http.MethodGet, "Path": "/quota-pilot/schema"},
+				{"Method": http.MethodPost, "Path": "/quota-pilot/validate"},
+				{"Method": http.MethodPost, "Path": "/quota-pilot/preview"},
 			},
 			"resources": []map[string]string{
 				{"Path": "/band", "Description": "Snapshot for quota-band, and its commands; needs a client key the proxy accepted"},
@@ -234,23 +237,29 @@ func configure(raw []byte) error {
 		state.RejectConfig(settings.Status, problem)
 		return nil
 	}
-	cfg := settings.Legacy
-	if settings.Status.Mode != "legacy" {
-		effective := settings.Revision.Effective
-		cfg = policy.Legacy{
-			MinFiveHourLeftPercent: effective.MinFiveHourLeftPercent,
-			IdlePollMinutes:        effective.IdlePollMinutes,
-			ContextLengths:         effective.ContextLengths,
-		}
+	if settings.Status.Mode == "legacy" {
+		cfg := settings.Legacy
+		state.SetConfig(core.Config{
+			Policy:                 settings.Status,
+			FallbackMap:            cfg.FallbackMap,
+			MinFiveHourLeftPercent: cfg.MinFiveHourLeftPercent,
+			IdlePollMinutes:        cfg.IdlePollMinutes,
+			ContextLengths:         cfg.ContextLengths,
+		})
+		return nil
 	}
-	state.SetConfig(core.Config{
-		Policy:                 settings.Status,
-		FallbackMap:            cfg.FallbackMap,
-		MinFiveHourLeftPercent: cfg.MinFiveHourLeftPercent,
-		IdlePollMinutes:        cfg.IdlePollMinutes,
-		ContextLengths:         cfg.ContextLengths,
-	})
+	state.SetConfig(revisionConfig(settings.Status, settings.Revision))
 	return nil
+}
+
+// revisionConfig is what a v1 revision runs, for a load and a preview alike.
+func revisionConfig(status policy.Status, rev policy.Revision) core.Config {
+	return core.Config{
+		Policy:                 status,
+		MinFiveHourLeftPercent: rev.MinFiveHourLeftPercent,
+		IdlePollMinutes:        rev.IdlePollMinutes,
+		ContextLengths:         rev.ContextLengths,
+	}
 }
 
 func registration() map[string]any {
@@ -721,6 +730,12 @@ func managementResponse(raw []byte) ([]byte, error) {
 		if errUnmarshal := json.Unmarshal(raw, &req); errUnmarshal != nil {
 			return nil, errUnmarshal
 		}
+	}
+	if op, ok := policyOperations[req.Path]; ok {
+		if req.Method != op.method {
+			return httpResponse(http.StatusMethodNotAllowed, []byte(`{"error":"method not allowed"}`))
+		}
+		return op.handle(req.Body)
 	}
 	if strings.HasSuffix(req.Path, "/refresh") && req.Method == http.MethodPost {
 		return refreshResponse()

@@ -5,8 +5,10 @@ status: accepted
 # One Quota Pilot policy, two editors
 
 The plugin loads a versioned policy from its file settings and reports the active revision
-and any rejection in the management snapshot. The Settings tab, preview and guarded writes
-remain pending.
+and any rejection in the management snapshot. Management-only
+[operations](../architecture.md#policy-operations) hand out the schema and defaults, validate
+a draft and preview a named request under it, writing nothing. The Settings tab and guarded
+writes remain pending.
 
 A separate page store could disagree with the proxy after a restart. The planned Settings tab
 will edit the same policy and share the file loader's schema, defaults and compiler. Settings

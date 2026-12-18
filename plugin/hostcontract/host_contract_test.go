@@ -36,7 +36,10 @@ import (
 
 const (
 	clientKey = "host-contract-client-key"
-	model     = "claude-opus-5-5"
+	// managementKey turns on the proxy's management routes for this process, as
+	// MANAGEMENT_PASSWORD does for a real one.
+	managementKey = "host-contract-management-key"
+	model         = "claude-opus-5-5"
 )
 
 // upstream serves each account at its own path prefix: the next reply scripted for it, else a
@@ -180,7 +183,7 @@ func start() (int, error) {
 		}
 	}
 	tests := exec.Command(os.Args[0], os.Args[1:]...)
-	tests.Env = append(os.Environ(), hostDir+"="+dir, "HOME="+filepath.Join(dir, "home"))
+	tests.Env = append(os.Environ(), hostDir+"="+dir, "HOME="+filepath.Join(dir, "home"), "MANAGEMENT_PASSWORD="+managementKey)
 	tests.Stdin, tests.Stdout, tests.Stderr = os.Stdin, os.Stdout, os.Stderr
 	var exit *exec.ExitError
 	if err := tests.Run(); !errors.As(err, &exit) {

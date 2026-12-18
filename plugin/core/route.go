@@ -450,7 +450,7 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 		claude := in.Format == "claude"
 		s.traces[in.TraceID] = trace{At: now, Model: in.Model, Compact: strings.HasSuffix(in.Path, "/responses/compact"),
 			Thread: in.Thread != "" || !claude, Side: claude && in.Tools == 0 && in.Thread == "", Tier: in.Tier, Remote: in.Remote,
-			Requested: in.RequestedModel, Client: clientOf(in.Format), Route: RouteNone}
+			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone}
 	}
 	if in.Session == "" {
 		return InterceptDecision{}

@@ -549,7 +549,10 @@ accepts no new replacement rules.
    illustrates unsupported options and will be rejected.
 2. From `plugin/`, run `go run ./cmd/check-policy < snippet.yaml` on the plugin settings alone,
    including the `policy:` key, before applying them. This catches duplicate keys a host may
-   discard. The panel hides all four fields on registration while `policy` is present.
+   discard. With the management key, the running proxy's `validate` and `preview`
+   [policy operations](docs/architecture.md#policy-operations) give the same digest and show
+   which account a named request would get under the draft, without writing anything.
+   The panel hides all four fields on registration while `policy` is present.
    Editing is file-only. A cached form cannot override the policy.
 3. After reload, check the authenticated [snapshot](docs/architecture.md#policy-files).
    Confirm that `policy.mode` is `policy`, `policy.digest` matches the checker's digest and

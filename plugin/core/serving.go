@@ -65,36 +65,9 @@ func registers(models []string, key string) bool {
 
 func (s *State) servingLocked(provider, model string, now time.Time) ServingView {
 	key := modelKey(model)
-	v := ServingView{Provider: provider, Model: key, Status: StopUnchecked, Health: "unknown", Rows: []ServingRow{}}
-	complete := key != "" && provider != ""
-	seen := false
-	for id, info := range s.inventory {
-		if info.Provider != provider {
-			continue
-		}
-		seen = true
-		r := s.registry[id]
-		row := ServingRow{ID: id}
-		switch {
-		case info.Disabled:
-			row.Status = "disabled"
-		case !r.matches(info) || len(r.Models) == 0 || key == "":
-			row.Status = StopUnchecked
-			complete = false
-		case !registers(r.Models, key):
-			row.Status = "not_registered"
-		default:
-			row.Status = "serving"
-		}
-		v.Rows = append(v.Rows, row)
-	}
-	for id, r := range s.registry {
-		if _, ok := s.inventory[id]; !ok && r.Provider == provider && (len(r.Models) == 0 || registers(r.Models, key)) {
-			complete = false
-			v.Rows = append(v.Rows, ServingRow{ID: id, Status: StopUnchecked})
-		}
-	}
-	sort.Slice(v.Rows, func(i, j int) bool { return v.Rows[i].ID < v.Rows[j].ID })
+	v := ServingView{Provider: provider, Model: key, Status: StopUnchecked, Health: "unknown"}
+	rows, seen, complete := s.servingRowsLocked(provider, key)
+	v.Rows = rows
 	groups := map[string][]*Cred{}
 	representatives := map[servingIdentity]string{}
 	for i, row := range v.Rows {
@@ -159,6 +132,42 @@ func (s *State) servingLocked(provider, model string, now time.Time) ServingView
 		}
 	}
 	return v
+}
+
+// servingRowsLocked is each account the proxy holds for provider with whether it serves the model
+// key, sorted by id, and whether any account was seen and every registration was checked. It only
+// reads, unlike the health servingLocked adds.
+func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, seen, complete bool) {
+	rows = []ServingRow{}
+	complete = key != "" && provider != ""
+	for id, info := range s.inventory {
+		if info.Provider != provider {
+			continue
+		}
+		seen = true
+		r := s.registry[id]
+		row := ServingRow{ID: id}
+		switch {
+		case info.Disabled:
+			row.Status = "disabled"
+		case !r.matches(info) || len(r.Models) == 0 || key == "":
+			row.Status = StopUnchecked
+			complete = false
+		case !registers(r.Models, key):
+			row.Status = "not_registered"
+		default:
+			row.Status = "serving"
+		}
+		rows = append(rows, row)
+	}
+	for id, r := range s.registry {
+		if _, ok := s.inventory[id]; !ok && r.Provider == provider && (len(r.Models) == 0 || registers(r.Models, key)) {
+			complete = false
+			rows = append(rows, ServingRow{ID: id, Status: StopUnchecked})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+	return rows, seen, complete
 }
 
 // Read a duplicate sign-in's windows once, in observation order. Reuse the

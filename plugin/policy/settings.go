@@ -100,7 +100,7 @@ func Read(data []byte) (Settings, *Problem) {
 		}
 		return Settings{Legacy: legacy, Status: Status{Mode: "legacy"}}, nil
 	}
-	rev, problem := compile(candidate)
+	rev, problem := Compile(candidate)
 	if problem != nil {
 		return s, problem
 	}

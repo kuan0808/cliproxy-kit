@@ -1,0 +1,316 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
+	"gopkg.in/yaml.v3"
+)
+
+// The policy operations (docs/architecture.md, "Policy operations") serve the management key
+// only: each answers its exact management path, so a client-key resource path never reaches one.
+// None writes settings, reads quota, lists accounts or changes the state.
+var policyOperations = map[string]struct {
+	method string
+	handle func([]byte) ([]byte, error)
+}{
+	"/v0/management/quota-pilot/schema":   {http.MethodGet, func([]byte) ([]byte, error) { return schemaResponse() }},
+	"/v0/management/quota-pilot/validate": {http.MethodPost, validateResponse},
+	"/v0/management/quota-pilot/preview":  {http.MethodPost, previewResponse},
+}
+
+// draftVerdict is the answer of validate and preview, and of either when it turns a body away: an
+// error's path holds only schema names and positions, never a key or value sent.
+type draftVerdict struct {
+	Valid    bool              `json:"valid"`
+	Digest   string            `json:"digest,omitempty"`
+	Policy   *policy.Effective `json:"effective,omitempty"`
+	Warnings []string          `json:"warnings"`
+	Errors   []*policy.Problem `json:"errors"`
+	Preview  *draftPreview     `json:"preview,omitempty"`
+}
+
+// draftPreview is a named request as the pick would meet it now under a draft: the decision, the
+// stop it comes to, if any, and what the real pick would also do. The preview does none of it.
+type draftPreview struct {
+	SnapshotID  string         `json:"snapshot_id"`
+	GeneratedAt time.Time      `json:"generated_at"`
+	Request     previewRequest `json:"request"`
+	Decision    core.Decision  `json:"decision"`
+	Stop        *previewStop   `json:"stop"`
+	Effects     []string       `json:"effects"`
+}
+
+// previewRequest names a request without any of its content.
+type previewRequest struct {
+	Provider    string `json:"provider"`
+	Model       string `json:"model"`
+	Client      string `json:"client"`
+	Format      string `json:"format"`
+	Purpose     string `json:"purpose"`
+	InputTokens *int64 `json:"input_tokens,omitempty"`
+}
+
+// previewStop is why the pick cannot simply proceed: host_selects when quota-pilot leaves the
+// request to the proxy, unqualified_stop when every account it could use rests or is used up and,
+// no stop being qualified (docs/adr/0014), the pick still sends the request to the chosen one.
+type previewStop struct {
+	Code    string            `json:"code"`
+	Params  map[string]string `json:"params,omitempty"`
+	RetryAt time.Time         `json:"retry_at,omitzero"`
+}
+
+// Effects the real pick has beyond choosing.
+const (
+	effectReadQuota = "read_quota"   // it reads quota first, which can change the choice
+	effectBind      = "bind_session" // it binds the new session to the account chosen
+)
+
+// Names a body may never carry, wherever they appear outside the policy: secrets and conversation
+// data. Any other unknown name is turned away as unknown_field.
+var (
+	secretFields       = []string{"api_key", "apikey", "authorization", "access_token", "refresh_token", "id_token", "token", "key", "management_key", "password", "secret", "cookie", "headers", "credentials"}
+	conversationFields = []string{"messages", "input", "contents", "system", "prompt", "instructions", "tools", "body", "conversation", "history"}
+	previewFormats     = []string{"claude", "openai", "openai-response", "gemini", "codex", "antigravity", "interactions"}
+	previewProvider    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
+)
+
+const maxInputTokens = 2147483647
+
+func schemaResponse() ([]byte, error) {
+	defaults := policy.Defaults()
+	return jsonResponse(http.StatusOK, map[string]any{
+		"schema_version": defaults.Version,
+		"schema":         policy.Schema(),
+		"defaults":       map[string]any{"policy": defaults.Effective, "digest": defaults.Digest},
+		"locales":        policy.Locales(),
+		// save stays false until guarded writing and activation are proven on the host
+		// (docs/adr/0013); options lists which policy options take a nondefault value here.
+		"capabilities": map[string]any{"validate": true, "preview": true, "save": false, "options": policy.Capabilities()},
+		"server":       map[string]string{"version": version, "boot_id": state.BootID()},
+		"active":       state.Config().Policy,
+	})
+}
+
+func validateResponse(body []byte) ([]byte, error) {
+	draft, _, status, problem := readDraft(body, false)
+	if problem != nil {
+		return rejected(status, problem)
+	}
+	rev, problem := policy.Compile(draft)
+	if problem != nil {
+		return rejected(http.StatusUnprocessableEntity, problem)
+	}
+	return jsonResponse(http.StatusOK, accepted(rev))
+}
+
+func previewResponse(body []byte) ([]byte, error) {
+	draft, request, status, problem := readDraft(body, true)
+	if problem != nil {
+		return rejected(status, problem)
+	}
+	req, problem := readRequest(request)
+	if problem != nil {
+		return rejected(http.StatusBadRequest, problem)
+	}
+	rev, problem := policy.Compile(draft)
+	if problem != nil {
+		return rejected(http.StatusUnprocessableEntity, problem)
+	}
+	cfg := revisionConfig(policy.Status{Present: true, Mode: "policy", Digest: rev.Digest}, rev)
+	d, at := state.PreviewDraft(cfg, req.Provider, req.Model)
+	v := accepted(rev)
+	v.Preview = &draftPreview{
+		SnapshotID:  state.BootID() + ":" + strconv.FormatInt(at.UnixNano(), 10),
+		GeneratedAt: at.UTC(),
+		Request:     req,
+		Decision:    d,
+		Stop:        stopOf(d),
+		Effects:     effectsOf(d),
+	}
+	return jsonResponse(http.StatusOK, v)
+}
+
+func accepted(rev policy.Revision) draftVerdict {
+	return draftVerdict{Valid: true, Digest: rev.Digest, Policy: &rev.Effective, Warnings: []string{}, Errors: []*policy.Problem{}}
+}
+
+func rejected(status int, problem *policy.Problem) ([]byte, error) {
+	return jsonResponse(status, draftVerdict{Warnings: []string{}, Errors: []*policy.Problem{problem}})
+}
+
+func jsonResponse(status int, doc any) ([]byte, error) {
+	body, errMarshal := json.Marshal(doc)
+	if errMarshal != nil {
+		return nil, errMarshal
+	}
+	return httpResponse(status, body)
+}
+
+// readDraft takes a JSON body {schema_version: 1, policy: {...}}, with request beside them for a
+// preview, and answers the policy and request nodes for the compiler, or why the body is turned
+// away and with what status.
+func readDraft(body []byte, preview bool) (draft, request *yaml.Node, status int, problem *policy.Problem) {
+	switch {
+	case len(body) > policy.MaxBytes:
+		return nil, nil, http.StatusRequestEntityTooLarge, &policy.Problem{Path: "body", Code: "too_large"}
+	case !json.Valid(body):
+		return nil, nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: "invalid_json"}
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(body, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: "expected_object"}
+	}
+	var version *yaml.Node
+	names, fields, problem := fieldsOf(doc.Content[0], "body")
+	if problem != nil {
+		return nil, nil, http.StatusBadRequest, problem
+	}
+	for _, name := range names {
+		value := fields[name]
+		switch {
+		case name == "schema_version":
+			version = value
+		case name == "policy":
+			draft = value
+		case name == "request" && preview:
+			request = value
+		default:
+			return nil, nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: refusal(name)}
+		}
+	}
+	switch {
+	case version == nil:
+		problem = &policy.Problem{Path: "schema_version", Code: "required"}
+	case version.Kind != yaml.ScalarNode || version.ShortTag() != "!!int" || version.Value != "1":
+		problem = &policy.Problem{Path: "schema_version", Code: "unsupported_version"}
+	case draft == nil:
+		problem = &policy.Problem{Path: "policy", Code: "required"}
+	case preview && request == nil:
+		problem = &policy.Problem{Path: "request", Code: "required"}
+	}
+	if problem != nil {
+		return nil, nil, http.StatusBadRequest, problem
+	}
+	return draft, request, http.StatusOK, nil
+}
+
+// fieldsOf is a mapping's names in order and its values by name; a duplicate or a name that is no
+// string turns it away.
+func fieldsOf(n *yaml.Node, path string) ([]string, map[string]*yaml.Node, *policy.Problem) {
+	var names []string
+	fields := map[string]*yaml.Node{}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k := n.Content[i]
+		if k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" {
+			return nil, nil, &policy.Problem{Path: path, Code: "invalid_key"}
+		}
+		if _, dup := fields[k.Value]; dup {
+			return nil, nil, &policy.Problem{Path: path, Code: "duplicate_key"}
+		}
+		names = append(names, k.Value)
+		fields[k.Value] = n.Content[i+1]
+	}
+	return names, fields, nil
+}
+
+// refusal is the code an unknown name gets: secret_data and conversation_data say what may never
+// be sent; the name itself is never repeated back.
+func refusal(name string) string {
+	name = strings.ToLower(name)
+	switch {
+	case slices.Contains(secretFields, name):
+		return "secret_data"
+	case slices.Contains(conversationFields, name):
+		return "conversation_data"
+	}
+	return "unknown_field"
+}
+
+// readRequest checks a preview's named request: provider, model, client, format and purpose, and
+// at most its size in input tokens.
+func readRequest(n *yaml.Node) (previewRequest, *policy.Problem) {
+	var req previewRequest
+	if n.Kind != yaml.MappingNode {
+		return req, &policy.Problem{Path: "request", Code: "expected_object"}
+	}
+	names, fields, problem := fieldsOf(n, "request")
+	if problem != nil {
+		return req, problem
+	}
+	text := map[string]*string{"provider": &req.Provider, "model": &req.Model, "client": &req.Client, "format": &req.Format, "purpose": &req.Purpose}
+	for _, name := range names {
+		value, path := fields[name], "request."+name
+		if target, ok := text[name]; ok {
+			if value.Kind != yaml.ScalarNode || value.ShortTag() != "!!str" {
+				return req, &policy.Problem{Path: path, Code: "expected_string"}
+			}
+			*target = value.Value
+			continue
+		}
+		if name != "input_tokens" {
+			return req, &policy.Problem{Path: "request", Code: refusal(name)}
+		}
+		if value.Kind != yaml.ScalarNode || value.ShortTag() != "!!int" {
+			return req, &policy.Problem{Path: path, Code: "expected_integer"}
+		}
+		tokens, err := strconv.ParseInt(value.Value, 10, 64)
+		if err != nil || tokens < 0 || tokens > maxInputTokens {
+			return req, &policy.Problem{Path: path, Code: "out_of_range"}
+		}
+		req.InputTokens = &tokens
+	}
+	for _, name := range []string{"provider", "model", "client", "format", "purpose"} {
+		if fields[name] == nil {
+			return req, &policy.Problem{Path: "request." + name, Code: "required"}
+		}
+	}
+	switch {
+	case !previewProvider.MatchString(req.Provider):
+		return req, &policy.Problem{Path: "request.provider", Code: "invalid_name"}
+	case utf8.RuneCountInString(req.Model) > 200 || req.Model == "" ||
+		strings.IndexFunc(req.Model, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '*' }) >= 0:
+		return req, &policy.Problem{Path: "request.model", Code: "invalid_name"}
+	case !slices.Contains(previewFormats, req.Format):
+		return req, &policy.Problem{Path: "request.format", Code: "invalid_choice"}
+	case !slices.Contains([]string{core.ClientClaude, core.ClientCodex, core.ClientOther}, req.Client):
+		return req, &policy.Problem{Path: "request.client", Code: "invalid_choice"}
+	case req.Client != core.ClientOf(req.Format):
+		return req, &policy.Problem{Path: "request.client", Code: "format_mismatch"}
+	case req.Purpose != "main" && req.Purpose != "side":
+		return req, &policy.Problem{Path: "request.purpose", Code: "invalid_choice"}
+	}
+	return req, nil
+}
+
+func stopOf(d core.Decision) *previewStop {
+	if d.Outcome == core.OutcomeHost {
+		return &previewStop{Code: core.DecisionHost, Params: d.Params}
+	}
+	for _, r := range d.Rows {
+		if r.Chosen && (r.ReasonCode == core.RankResting || r.ReasonCode == core.RankUsedUp) {
+			return &previewStop{Code: "unqualified_stop", Params: map[string]string{"rank": r.ReasonCode}, RetryAt: d.RetryAt}
+		}
+	}
+	return nil
+}
+
+func effectsOf(d core.Decision) []string {
+	effects := []string{}
+	if slices.Contains(d.Uncertain, core.UncertainRead) {
+		effects = append(effects, effectReadQuota)
+	}
+	if d.Outcome == core.OutcomePick {
+		effects = append(effects, effectBind)
+	}
+	return effects
+}
