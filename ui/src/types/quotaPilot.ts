@@ -245,6 +245,30 @@ export interface QuotaPilotUsageSession {
   providers: string[];
   /** It has failures or moves in the range and no request: nothing used, and its row says so. */
   noSuccess: boolean;
+  /**
+   * Mode `all`, a session asked for or served on more than one provider: each way it was served,
+   * first first, each attempt on the one leg that served it. Empty for a session that kept to one.
+   */
+  legs: QuotaPilotUsageLeg[];
+}
+
+/** One way a session was served: what its client asked for and what answered. */
+export interface QuotaPilotUsageLeg {
+  /** By the protocol the client spoke (`claude`, `codex`, `other`); '' when not known. */
+  client: string;
+  /** '' when not known, as on lines from before they recorded it. */
+  requestedProvider: string;
+  requestedModel: string;
+  provider: string;
+  model: string;
+  /** `none`, `auto` (a fallback) or `user` (the user's choice); '' when not known. */
+  route: string;
+  /** Attempts, failed ones among them. */
+  attempts: number;
+  failed: number;
+  tokens: QuotaPilotTokens;
+  firstMs: number | null;
+  lastMs: number | null;
 }
 
 export interface QuotaPilotUsageProject {

@@ -404,6 +404,10 @@ type Path struct {
 	Attempts          int      `json:"attempts"`
 	Failed            int      `json:"failed"`
 	Tokens            TokenSum `json:"tokens"`
+	// First and Last are when its first and last attempt ran (unix milliseconds); a session's legs
+	// carry them.
+	First int64 `json:"-"`
+	Last  int64 `json:"-"`
 }
 
 // Attempts tell how a range's attempts ended, apart from the tokens they ran: each attempt once, on
@@ -441,6 +445,10 @@ func (a *Attempts) Add(e LogEntry) {
 	}
 	a.Total++
 	p.Attempts++
+	if p.First == 0 || e.T < p.First {
+		p.First = e.T
+	}
+	p.Last = max(p.Last, e.T)
 	if e.F != "" {
 		if a.Reasons == nil {
 			a.Reasons = map[string]int{}

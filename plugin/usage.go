@@ -743,6 +743,42 @@ type usageSession struct {
 	// NoSuccess: it has failures or moves in the range and no request line, as when its provider was
 	// down; its row says so with nothing used.
 	NoSuccess bool `json:"no_success,omitempty"`
+	// Mode all, a session whose attempts were asked for or served on more than one provider: each way
+	// it was served, first first, each attempt on the one leg that served it. Absent otherwise.
+	Legs []usageLeg `json:"legs,omitempty"`
+}
+
+// usageLeg is one way a session was served: what its client asked for, the provider and model that
+// answered and the route between, with its attempts, its tokens and when its first and last ran.
+type usageLeg struct {
+	core.Path
+	First int64 `json:"first"`
+	Last  int64 `json:"last"`
+}
+
+// crossingLegs is the legs of each session whose attempts were asked for or served on more than one
+// provider; a session that kept to one has none.
+func crossingLegs(attempts map[string]*core.Attempts) map[string][]usageLeg {
+	out := map[string][]usageLeg{}
+	for id, a := range attempts {
+		providers := map[string]bool{}
+		for _, p := range a.Paths {
+			providers[p.Provider] = true
+			if p.RequestedProvider != "" {
+				providers[p.RequestedProvider] = true
+			}
+		}
+		if len(providers) < 2 {
+			continue
+		}
+		legs := make([]usageLeg, 0, len(a.Paths))
+		for _, p := range a.Paths {
+			legs = append(legs, usageLeg{Path: p, First: p.First, Last: p.Last})
+		}
+		sort.SliceStable(legs, func(i, j int) bool { return legs[i].First < legs[j].First })
+		out[id] = legs
+	}
+	return out
 }
 
 type usageProject struct {
@@ -1329,6 +1365,16 @@ func usageResponse(query url.Values) ([]byte, error) {
 	usedProviders := map[string]map[string]bool{} // session to the providers it used
 	used7 := map[string]map[string]*dayUse{}      // provider to day to what ran
 	failedOnly := map[string]int64{}              // a session with failures or moves and no request line: its last
+	attemptsOf := map[string]*core.Attempts{}     // mode all: each session's attempts, for its legs
+	countAttempt := func(e core.LogEntry) {
+		doc.Attempts.Add(e)
+		if id := core.ViewSession(e.Session); doc.Mode == "all" && id != "" {
+			if attemptsOf[id] == nil {
+				attemptsOf[id] = &core.Attempts{}
+			}
+			attemptsOf[id].Add(e)
+		}
+	}
 	noteFailure := func(e core.LogEntry) {
 		if e.Session != "" && (e.F != "" || e.Ev != "") {
 			id := core.ViewSession(e.Session)
@@ -1336,7 +1382,7 @@ func usageResponse(query url.Values) ([]byte, error) {
 		}
 	}
 	u.each(inScope, func(e core.LogEntry) {
-		doc.Attempts.Add(e)
+		countAttempt(e)
 		if e.Poll {
 			noteFailure(e) // a failed attempt that read the quota: counted toward its account, no request
 			return
@@ -1380,7 +1426,7 @@ func usageResponse(query url.Values) ([]byte, error) {
 	})
 	for _, e := range u.events {
 		if inScope(e) {
-			doc.Attempts.Add(e) // a failed attempt that ran no token and read nothing
+			countAttempt(e) // a failed attempt that ran no token and read nothing
 			noteFailure(e)
 		}
 	}
@@ -1418,6 +1464,14 @@ func usageResponse(query url.Values) ([]byte, error) {
 		}
 	}
 	doc.Projects = withFailedOnly(groupByProject(shares, served, usedBy, usedProviders, refs, u.remote), failedOnly, refs, u.remote)
+	if legs := crossingLegs(attemptsOf); len(legs) > 0 {
+		for i := range doc.Projects {
+			for j := range doc.Projects[i].Sessions {
+				s := &doc.Projects[i].Sessions[j]
+				s.Legs = legs[s.ID]
+			}
+		}
+	}
 	if rng == "5h" {
 		// Each provider's windows of the last day, of the scope's accounts, oldest first.
 		doc.Windows = map[string][]usageWindow{}

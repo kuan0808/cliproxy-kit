@@ -386,6 +386,13 @@ filter, the search and the window you look at, and it opens as you left it.
   in the Ledger. Pick one to split it by project and session, over its current run or the last 7 or 30
   days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.
   Point at a bar, or pick it, for its figures. Days follow your time zone.
+- **Across providers:** the switch above the chips lists the sessions that crossed providers, such
+  as a Claude Code session you sent to Astra. Each way it was served shows when it began, what was
+  asked for, the model that answered, its replies, failures and tokens; each reply counts once, on
+  the provider that answered it. Tokens share one unit. Each provider's quota part stays in that
+  provider's own unit and is never added to another's; one whose reading has not risen since shows
+  as not known, not 0%. Picking a provider keeps the view and both sides of each session it took
+  part in.
 - **Forecast:** each provider's weekly quota left over the last 7, 14 or 38 days as one pooled line,
   then dashed a week ahead at the pace you pick (the last 1, 3, 6 or 24 hours, or 7 days; it opens
   on 24 hours), with how fast it goes and when the week runs out in one line above it. A point on

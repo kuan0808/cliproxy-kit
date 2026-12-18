@@ -1,0 +1,253 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import i18n from '@/i18n';
+import { QuotaUsageView, type QuotaUsageViewProps } from '@/features/quota/components/QuotaUsage';
+import { crossings } from '@/features/quota/usageCrossing';
+import { normalizeQuotaPilotUsage } from '@/services/api/quotaPilot';
+import { mount, withDom } from './setup/dom';
+
+// The report of every provider with the two-provider scenario: a Claude Code session asked for Opus,
+// two replies came from Claude, then the user sent it to Astra, which answered four and failed once
+// while Codex's reading stayed flat. Beside it a Codex session kept to Codex. All made up.
+
+const H = 3_600_000;
+const NOW_MS = Date.UTC(2026, 9, 5, 4, 0);
+const turn = { input: 500, output: 2_000, cache_read: 8_000, cache_write: 300 };
+const times = (n: number) => ({
+  input: turn.input * n,
+  output: turn.output * n,
+  cache_read: turn.cache_read * n,
+  cache_write: turn.cache_write * n,
+});
+const leg = (extra: Record<string, unknown>) => ({
+  client: 'claude',
+  requested_provider: 'claude',
+  requested_model: 'claude-opus-5-5',
+  route: 'none',
+  failed: 0,
+  ...extra,
+});
+
+const account = (id: string, provider: string) => ({
+  id,
+  label: `${id[0]}•••`,
+  plan: '',
+  provider,
+  reset_at: new Date(NOW_MS + 48 * H).toISOString(),
+  order: 1,
+  sessions: 0,
+  used: 0.1,
+  known: true,
+  before_log: 0,
+  outside: 0,
+  projects: {},
+});
+
+const raw = {
+  mode: 'all',
+  scope: 'all',
+  range: 'week',
+  capacity: 0,
+  from: NOW_MS - 6 * 24 * H,
+  to: NOW_MS,
+  used: 0,
+  known: false,
+  totals: {
+    claude: { capacity: 1, used: 0.16, known: true, before_log: 0.1, outside: 0.02 },
+    codex: { capacity: 1, used: 0.3, known: true, before_log: 0.3, outside: 0 },
+  },
+  composition: { requests: 7, tokens: times(7), weights: times(7) },
+  providers: [
+    { provider: 'claude', accounts: [account('dana.json', 'claude')] },
+    { provider: 'codex', accounts: [account('eli.json', 'codex')] },
+  ],
+  projects: [
+    {
+      name: 'billing',
+      path: '/work/billing',
+      used: 0.02,
+      used_by: { claude: 0.02 },
+      metered: true,
+      requests: 6,
+      last: NOW_MS - 105 * 60_000,
+      tokens: times(6),
+      sessions: [
+        {
+          id: 's-cross',
+          title: 'Move the invoice worker',
+          used: 0.02,
+          used_by: { claude: 0.02 },
+          metered: true,
+          requests: 6,
+          last: NOW_MS - 105 * 60_000,
+          tokens: times(6),
+          accounts: ['dana.json', 'eli.json'],
+          providers: ['claude', 'codex'],
+          legs: [
+            leg({
+              provider: 'claude',
+              model: 'claude-opus-5-5',
+              attempts: 2,
+              tokens: times(2),
+              first: NOW_MS - 170 * 60_000,
+              last: NOW_MS - 165 * 60_000,
+            }),
+            leg({
+              provider: 'codex',
+              model: 'gpt-6.3-astra',
+              route: 'user',
+              attempts: 5,
+              failed: 1,
+              tokens: times(4),
+              first: NOW_MS - 140 * 60_000,
+              last: NOW_MS - 105 * 60_000,
+            }),
+          ],
+        },
+      ],
+    },
+    {
+      name: 'matcher',
+      path: '/work/matcher',
+      used: 0,
+      metered: false,
+      requests: 1,
+      last: NOW_MS - 90 * 60_000,
+      tokens: times(1),
+      sessions: [
+        {
+          id: 'x-solo',
+          title: 'Port the matcher',
+          used: 0,
+          metered: false,
+          requests: 1,
+          last: NOW_MS - 90 * 60_000,
+          tokens: times(1),
+          accounts: ['eli.json'],
+          providers: ['codex'],
+        },
+      ],
+    },
+  ],
+};
+
+const usage = normalizeQuotaPilotUsage(raw)!;
+
+const props: QuotaUsageViewProps = {
+  scope: 'all',
+  onPick: () => {},
+  view: 'crossing',
+  onView: () => {},
+  cards: [],
+  lens: '7d',
+  onLens: () => {},
+  period: 'now',
+  onPeriod: () => {},
+  state: { status: 'ready', usage, failure: null, latest: usage },
+  tab: 'all',
+  search: '',
+  resolvedTheme: 'dark',
+  now: NOW_MS,
+};
+
+const render = (extra: Partial<QuotaUsageViewProps> = {}) => {
+  const host = document.createElement('div');
+  host.innerHTML = renderToStaticMarkup(createElement(QuotaUsageView, { ...props, ...extra }));
+  return host;
+};
+const text = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+/** A row's cells, each its own text. */
+const cells = (el: Element) => [...el.children].map(text);
+
+withDom();
+
+beforeAll(async () => {
+  await i18n.changeLanguage('en');
+});
+
+describe('sessions across providers', () => {
+  test('a session that kept to one provider has no legs; one that crossed has them, first first', () => {
+    const solo = usage.projects[1].sessions[0];
+    const cross = usage.projects[0].sessions[0];
+    expect(solo.legs).toEqual([]);
+    expect(cross.legs.map((l) => [l.provider, l.model, l.route, l.attempts, l.failed])).toEqual([
+      ['claude', 'claude-opus-5-5', 'none', 2, 0],
+      ['codex', 'gpt-6.3-astra', 'user', 5, 1],
+    ]);
+  });
+
+  test('filtering to Codex keeps the session with its four Astra replies and two Claude replies', () => {
+    const host = render({ tab: 'codex' });
+    const sessions = [...host.querySelectorAll('[data-session]')];
+    expect(sessions.map((s) => s.getAttribute('data-session'))).toEqual(['s-cross']);
+    // In the order they ran: the first two replies from Claude, the later four from Astra. Tokens
+    // are all four kinds, one unit: 10,800 a reply.
+    const legs = [...sessions[0].querySelectorAll('li')].map(cells);
+    expect(legs).toEqual([
+      ['01:10', 'Opus 5.5asked for Opus 5.5', '2 replies', '22k tokens'],
+      [
+        '01:40',
+        'gpt-6.3-astraasked for Opus 5.5; you sent it here',
+        '4 replies1 failed',
+        '43k tokens',
+      ],
+    ]);
+    // The view stays across providers under the filter.
+    const pressed = [...host.querySelectorAll('[aria-pressed="true"]')].map(text);
+    expect(pressed).toContain('Across providers');
+  });
+
+  test("each provider's quota stands apart in its own unit; a flat reading gives no percentage", () => {
+    const quota = [...render().querySelectorAll('dl > div')].map(cells);
+    expect(quota).toEqual([
+      ['Claude quota', '2.0% of a weekly quota'],
+      ['Codex quota', 'not known yet: its reading has not risen since these replies'],
+    ]);
+    // The only percentage is Claude's: never one figure summed across providers.
+    expect(text(render()).match(/[\d.]+%/g)).toEqual(['2.0%']);
+  });
+
+  test('legs add up to the session: each reply credited once, tokens in one unit', () => {
+    const [cross] = crossings(usage, 'all');
+    const tokens = cross.providers.reduce((n, p) => n + p.tokens, 0);
+    const session = cross.session.tokens;
+    expect(tokens).toBe(session.input + session.output + session.cacheRead + session.cacheWrite);
+    expect(cross.providers.reduce((n, p) => n + p.replies, 0)).toBe(cross.session.requests);
+    expect(cross.providers.map((p) => [p.provider, p.replies, p.failed])).toEqual([
+      ['claude', 2, 0],
+      ['codex', 4, 1],
+    ]);
+  });
+
+  test('a provider no crossing session used says so, and so does a search that finds none', () => {
+    expect(text(render({ tab: 'gemini' }).querySelector('p'))).toBe(
+      'No session that crossed providers asked for or used Gemini in this range.'
+    );
+    expect(crossings(usage, 'all', 'invoice')).toHaveLength(1);
+    expect(crossings(usage, 'all', 'matcher')).toHaveLength(0);
+  });
+
+  test('by provider stays the default view, the switch offered where more than one provider is known', async () => {
+    const host = render({ view: undefined });
+    expect(host.querySelector('[data-session="s-cross"] ol')).toBeNull();
+    const views = [...host.querySelectorAll('[aria-label="What Usage shows"] button')];
+    expect(views.map(text)).toEqual(['By provider', 'Across providers']);
+    const single = normalizeQuotaPilotUsage({ ...raw, providers: raw.providers.slice(0, 1) })!;
+    const one = render({
+      state: { status: 'ready', usage: single, failure: null, latest: single },
+    });
+    expect(one.querySelector('[aria-label="What Usage shows"]')).toBeNull();
+
+    const picked: string[] = [];
+    const view = await mount(
+      createElement(QuotaUsageView, { ...props, view: 'providers', onView: (v) => picked.push(v) })
+    );
+    const across = [...view.host.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Across providers'
+    )!;
+    await view.run(() => across.click());
+    expect(picked).toEqual(['crossing']);
+    view.unmount();
+  });
+});

@@ -12,10 +12,15 @@ export type QuotaUiState = {
   window?: string;
   /** What Usage breaks down: the window's current run, or the last 7 or 30 days. */
   usagePeriod?: UsagePeriod;
+  /** Usage by provider, or the sessions that crossed providers. */
+  usageView?: UsageView;
 };
 
 export type UsagePeriod = 'now' | '7d' | '30d';
 export const USAGE_PERIODS: readonly UsagePeriod[] = ['now', '7d', '30d'];
+
+export type UsageView = 'providers' | 'crossing';
+export const USAGE_VIEWS: readonly UsageView[] = ['providers', 'crossing'];
 
 const isWindow = (value: unknown): value is string =>
   typeof value === 'string' && /^(5h|7d(_[a-z0-9]+)*)$/.test(value);
@@ -46,6 +51,7 @@ export const readQuotaUiState = (): QuotaUiState | null => {
       usagePeriod: USAGE_PERIODS.includes(parsed.usagePeriod as UsagePeriod)
         ? parsed.usagePeriod
         : undefined,
+      usageView: USAGE_VIEWS.includes(parsed.usageView as UsageView) ? parsed.usageView : undefined,
     };
   } catch {
     return null;

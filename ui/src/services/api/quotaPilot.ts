@@ -24,6 +24,7 @@ import type {
   QuotaPilotMoveCause,
   QuotaPilotUsageDay,
   QuotaPilotUsageEvent,
+  QuotaPilotUsageLeg,
   QuotaPilotUsageProject,
   QuotaPilotUsageProvider,
   QuotaPilotUsageRange,
@@ -392,6 +393,26 @@ const normalizeUsageSession = (value: unknown): QuotaPilotUsageSession | null =>
     metered: value.metered === true,
     providers: asStrings(value.providers).map((p) => p.toLowerCase()),
     noSuccess: value.no_success === true,
+    legs: listOf(value.legs, normalizeUsageLeg),
+  };
+};
+
+const normalizeUsageLeg = (value: unknown): QuotaPilotUsageLeg | null => {
+  if (!isRecord(value)) return null;
+  const provider = asString(value.provider).toLowerCase();
+  if (!provider) return null;
+  return {
+    client: asString(value.client),
+    requestedProvider: asString(value.requested_provider).toLowerCase(),
+    requestedModel: asString(value.requested_model),
+    provider,
+    model: asString(value.model),
+    route: asString(value.route),
+    attempts: asNumber(value.attempts),
+    failed: asNumber(value.failed),
+    tokens: normalizeTokens(value.tokens),
+    firstMs: asMs(value.first),
+    lastMs: asMs(value.last),
   };
 };
 

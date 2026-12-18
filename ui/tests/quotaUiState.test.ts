@@ -50,6 +50,7 @@ describe('quota ui state', () => {
     writeQuotaUiState({ forecastDetails: ['claude'] });
     writeQuotaUiState({ window: '7d_fable' });
     writeQuotaUiState({ usagePeriod: '30d' });
+    writeQuotaUiState({ usageView: 'crossing' });
     expect(readQuotaUiState()).toEqual({
       tab: 'claude',
       view: 'usage',
@@ -57,6 +58,7 @@ describe('quota ui state', () => {
       forecastDetails: ['claude'],
       window: '7d_fable',
       usagePeriod: '30d',
+      usageView: 'crossing',
     });
   });
 
@@ -75,6 +77,7 @@ describe('quota ui state', () => {
         forecastDetails: 'claude',
         window: 'week',
         usagePeriod: 'year',
+        usageView: 'sessions',
       })
     );
     expect(readQuotaUiState()).toStrictEqual({
@@ -84,6 +87,7 @@ describe('quota ui state', () => {
       forecastDetails: undefined,
       window: undefined,
       usagePeriod: undefined,
+      usageView: undefined,
     });
     // A window is the 5-hour one, the week, or a model's own week.
     for (const window of ['5h', '7d', '7d_opus', '7d_claude_haiku', '7d_gpt_5']) {

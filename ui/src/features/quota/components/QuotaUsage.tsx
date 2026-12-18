@@ -3,8 +3,10 @@
  * added up, or how all providers' weekly quota split. The scope is picked from one row of chips;
  * the scope's windows (5-hour, weekly, a model's own week) stand side by side as cards, as the
  * Ledger's columns do, and the picked one is the window the chart and the table beneath break
- * down, over its current run or the last 7 or 30 days. Numbers come from the quota-pilot plugin's
- * usage log; per-session parts are estimates, and the view says how they are made at the bottom.
+ * down, over its current run or the last 7 or 30 days. Across providers it lists instead the
+ * sessions that crossed providers, each provider's quota apart. Numbers come from the quota-pilot
+ * plugin's usage log; per-session parts are estimates, and the view says how they are made at the
+ * bottom.
  */
 
 import { useMemo, useState } from 'react';
@@ -22,7 +24,14 @@ import { levelOf, type QuotaTabId } from '../constants';
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotUsage, type QuotaPilotUsageResult } from '../hooks/useQuotaPilotUsage';
 import { buildLedger } from '../ledgerModel';
-import { USAGE_PERIODS, readQuotaUiState, writeQuotaUiState, type UsagePeriod } from '../uiState';
+import {
+  USAGE_PERIODS,
+  USAGE_VIEWS,
+  readQuotaUiState,
+  writeQuotaUiState,
+  type UsagePeriod,
+  type UsageView,
+} from '../uiState';
 import { ALL_SCOPE, lensCards, providerScope, usageQuery, type LensCard } from '../usageLens';
 import {
   failureText,
@@ -32,6 +41,7 @@ import {
   providerTitle,
   windowKey,
 } from '../usageFormat';
+import { UsageCrossing } from './QuotaUsageCrossing';
 import { UsageChart, UsageTokens } from './QuotaUsageSummary';
 import { UsageTable } from './QuotaUsageTable';
 import styles from './QuotaUsage.module.scss';
@@ -63,6 +73,9 @@ export function QuotaUsage({
   // which the report still names.
   const [picked, setPicked] = useState<{ scope: string; provider: string } | null>(null);
   const [period, setPeriod] = useState<UsagePeriod>(() => readQuotaUiState()?.usagePeriod ?? 'now');
+  // Across providers stays picked whatever provider the page filters to.
+  const [view, setView] = useState<UsageView>(() => readQuotaUiState()?.usageView ?? 'providers');
+  const crossing = view === 'crossing';
   const tick = useNow();
 
   // The snapshot only chooses where to start and fills the window cards; the breakdown comes from
@@ -81,21 +94,36 @@ export function QuotaUsage({
     picked && (tab === 'all' || (picked.provider !== '' && picked.provider === tab))
       ? picked.scope
       : fallback;
-  const cards = useMemo(
+  const ledger = useMemo(
+    () => (snapshot.status === 'live' ? buildLedger(snapshot.snapshot, 'all', '', tick) : null),
+    [snapshot, tick]
+  );
+  const cards = useMemo(() => (ledger ? lensCards(ledger, scope) : []), [ledger, scope]);
+  // Across providers: every provider's week, the picked provider's alone when one is picked.
+  const providerCards = useMemo(
     () =>
-      snapshot.status === 'live'
-        ? lensCards(buildLedger(snapshot.snapshot, 'all', '', tick), scope)
+      ledger
+        ? lensCards(ledger, ALL_SCOPE).filter((card) => tab === 'all' || card.provider === tab)
         : [],
-    [snapshot, scope, tick]
+    [ledger, tab]
   );
   const query = usageQuery(scope, cards, kind, period);
-  const usage = useQuotaPilotUsage(scope, query.range, query.kind);
+  const usage = useQuotaPilotUsage(
+    crossing ? ALL_SCOPE : scope,
+    crossing ? (period === 'now' ? 'week' : period) : query.range,
+    crossing ? '' : query.kind
+  );
 
   return (
     <QuotaUsageView
       scope={scope}
       onPick={(next, provider) => setPicked({ scope: next, provider })}
-      cards={cards}
+      view={view}
+      onView={(next) => {
+        setView(next);
+        writeQuotaUiState({ usageView: next });
+      }}
+      cards={crossing ? providerCards : cards}
       lens={query.lens}
       onLens={onKind}
       period={period}
@@ -119,6 +147,9 @@ export function QuotaUsage({
 export interface QuotaUsageViewProps {
   scope: string;
   onPick: OnPick;
+  /** By provider (the scope's breakdown) or across providers (the sessions that crossed). */
+  view?: UsageView;
+  onView?: (view: UsageView) => void;
   cards: LensCard[];
   lens: string;
   onLens: (kind: string) => void;
@@ -136,6 +167,8 @@ export interface QuotaUsageViewProps {
 export function QuotaUsageView({
   scope,
   onPick,
+  view = 'providers',
+  onView,
   cards,
   lens,
   onLens,
@@ -158,17 +191,42 @@ export function QuotaUsageView({
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
   // The window of the report drawn, which while the next one loads is the last one's.
   const drawn = usage?.kind || (usage?.range === '5h' ? '5h' : '7d');
+  const crossing = view === 'crossing';
+  // A session can cross only where more than one provider is known.
+  const views = onView && report && report.providers.length > 1;
+  const periods = (
+    <div className={styles.segmented} role="group" aria-label={t('quota_usage.range_label')}>
+      {USAGE_PERIODS.map((p) => (
+        <button key={p} type="button" aria-pressed={period === p} onClick={() => onPeriod(p)}>
+          {t(`quota_usage.period_${p}`)}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <section className={styles.usage} aria-label={t('quota_usage.title')}>
       {report ? (
-        <ScopeChips
-          report={report}
-          scope={scope}
-          onPick={onPick}
-          tab={tab}
-          resolvedTheme={resolvedTheme}
-        />
+        <div className={styles.viewBar}>
+          {views && (
+            <div className={styles.segmented} role="group" aria-label={t('quota_usage.view_label')}>
+              {USAGE_VIEWS.map((v) => (
+                <button key={v} type="button" aria-pressed={view === v} onClick={() => onView(v)}>
+                  {t(`quota_usage.view_${v}`)}
+                </button>
+              ))}
+            </div>
+          )}
+          {!crossing && (
+            <ScopeChips
+              report={report}
+              scope={scope}
+              onPick={onPick}
+              tab={tab}
+              resolvedTheme={resolvedTheme}
+            />
+          )}
+        </div>
       ) : (
         state.status === 'loading' && <Skeleton height={32} rounded={12} />
       )}
@@ -232,54 +290,50 @@ export function QuotaUsageView({
               {t('quota_pilot.not_updated', { why: failureText(t, state.failure) })}
             </p>
           )}
-          <UsageTable
-            usage={usage}
-            windowLabel={t(`quota_usage.col_share_${drawn}`, {
-              defaultValue: t('quota_usage.col_share', { window: kindLabel(t, drawn, locale) }),
-            })}
-            controls={
-              lens !== '5h' && (
-                <div
-                  className={styles.segmented}
-                  role="group"
-                  aria-label={t('quota_usage.range_label')}
-                >
-                  {USAGE_PERIODS.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      aria-pressed={period === p}
-                      onClick={() => onPeriod(p)}
-                    >
-                      {t(`quota_usage.period_${p}`)}
-                    </button>
-                  ))}
-                </div>
-              )
-            }
-            lead={<UsageChart usage={usage} now={now} />}
-            search={search}
-            now={now}
-            onClearSearch={onClearSearch}
-          />
-          <UsageTokens usage={usage} />
-          <details className={styles.method}>
-            <summary>{t('quota_usage.method_title')}</summary>
-            <p>{t('quota_usage.method_quota')}</p>
-            {cards.length > 0 && <p>{t('quota_usage.method_cards')}</p>}
-            {usage.kind && (
-              <p>{t('quota_usage.method_model', { window: kindLabel(t, usage.kind, locale) })}</p>
-            )}
-            {usage.mode !== 'account' && isWindowRange(usage.range) && (
-              <p>{t(windowKey('method_total', usage.range))}</p>
-            )}
-            {usage.range === '5h' && <p>{t('quota_usage.method_5h')}</p>}
-            {!isWindowRange(usage.range) && <p>{t('quota_usage.method_range')}</p>}
-            <p>{t('quota_usage.method_tier')}</p>
-            {usage.outside > 0 && (
-              <p>{`${t('quota_usage.outside')}: ${t('quota_usage.outside_hint')}`}</p>
-            )}
-          </details>
+          {crossing ? (
+            <UsageCrossing
+              usage={usage}
+              tab={tab}
+              search={search}
+              controls={periods}
+              resolvedTheme={resolvedTheme}
+              now={now}
+            />
+          ) : (
+            <>
+              <UsageTable
+                usage={usage}
+                windowLabel={t(`quota_usage.col_share_${drawn}`, {
+                  defaultValue: t('quota_usage.col_share', { window: kindLabel(t, drawn, locale) }),
+                })}
+                controls={lens !== '5h' && periods}
+                lead={<UsageChart usage={usage} now={now} />}
+                search={search}
+                now={now}
+                onClearSearch={onClearSearch}
+              />
+              <UsageTokens usage={usage} />
+              <details className={styles.method}>
+                <summary>{t('quota_usage.method_title')}</summary>
+                <p>{t('quota_usage.method_quota')}</p>
+                {cards.length > 0 && <p>{t('quota_usage.method_cards')}</p>}
+                {usage.kind && (
+                  <p>
+                    {t('quota_usage.method_model', { window: kindLabel(t, usage.kind, locale) })}
+                  </p>
+                )}
+                {usage.mode !== 'account' && isWindowRange(usage.range) && (
+                  <p>{t(windowKey('method_total', usage.range))}</p>
+                )}
+                {usage.range === '5h' && <p>{t('quota_usage.method_5h')}</p>}
+                {!isWindowRange(usage.range) && <p>{t('quota_usage.method_range')}</p>}
+                <p>{t('quota_usage.method_tier')}</p>
+                {usage.outside > 0 && (
+                  <p>{`${t('quota_usage.outside')}: ${t('quota_usage.outside_hint')}`}</p>
+                )}
+              </details>
+            </>
+          )}
         </div>
       ) : (
         loading && (

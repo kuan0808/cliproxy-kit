@@ -252,6 +252,11 @@ One combination of client, requested model, served model and route under which a
 attempts.
 _Avoid_: flow, pipeline, route (the route is one part of it)
 
+**Leg**:
+One path of a session that crossed providers, with when its first and last attempt ran. Each
+attempt counts on one leg only.
+_Avoid_: hop, segment, transfer
+
 **Reasoning tokens**:
 The part of an attempt's output the model spent reasoning, where its provider tells.
 _Avoid_: thinking tokens (in prose), hidden tokens

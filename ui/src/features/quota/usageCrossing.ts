@@ -1,0 +1,88 @@
+/**
+ * Usage's sessions that crossed providers, from the report of every provider: each session asked
+ * for or served on more than one, with each way it was served, and each serving provider's part in
+ * that provider's own unit. A provider picked keeps the sessions it took part in, with both sides.
+ */
+
+import type {
+  QuotaPilotTokens,
+  QuotaPilotUsage,
+  QuotaPilotUsageLeg,
+  QuotaPilotUsageSession,
+} from '@/types';
+
+/** One provider that served a crossing session. */
+export interface CrossingProvider {
+  provider: string;
+  /** Answered attempts, and failed ones, on its legs. */
+  replies: number;
+  failed: number;
+  tokens: number;
+  /** Its part of one account's weekly quota, in its own unit; null where no reading supports one. */
+  used: number | null;
+  /** Why there is no part: no reading of the provider in the range, or none rose after these replies. */
+  unknown: 'unread' | 'unsettled' | null;
+}
+
+export interface Crossing {
+  session: QuotaPilotUsageSession;
+  project: string;
+  /** First first. */
+  legs: QuotaPilotUsageLeg[];
+  /** The providers that served it, in the order they first did. */
+  providers: CrossingProvider[];
+}
+
+/** All the tokens run, one unit: the four kinds add up to everything. */
+export const allTokens = (t: QuotaPilotTokens) => t.input + t.output + t.cacheRead + t.cacheWrite;
+
+/** The providers a leg took part in: the one asked for, where known, and the one that served it. */
+const legProviders = (leg: QuotaPilotUsageLeg) =>
+  leg.requestedProvider ? [leg.requestedProvider, leg.provider] : [leg.provider];
+
+/**
+ * The report's crossing sessions, latest first: with `provider` set (not `all`), those it was asked
+ * for or served on; with `search`, those whose title, id or project holds it.
+ */
+export function crossings(usage: QuotaPilotUsage, provider: string, search = ''): Crossing[] {
+  const query = search.trim().toLowerCase();
+  const out: Crossing[] = [];
+  for (const project of usage.projects) {
+    for (const session of project.sessions) {
+      if (session.legs.length === 0) continue;
+      if (provider !== 'all' && !session.legs.some((leg) => legProviders(leg).includes(provider)))
+        continue;
+      if (
+        query &&
+        ![session.title, session.id, project.name].some((s) => s.toLowerCase().includes(query))
+      )
+        continue;
+      const served: CrossingProvider[] = [];
+      for (const leg of session.legs) {
+        let row = served.find((p) => p.provider === leg.provider);
+        if (!row) {
+          const used = session.usedBy[leg.provider];
+          row = {
+            provider: leg.provider,
+            replies: 0,
+            failed: 0,
+            tokens: 0,
+            used: used ?? null,
+            unknown:
+              used !== undefined
+                ? null
+                : usage.totals[leg.provider]?.known
+                  ? 'unsettled'
+                  : 'unread',
+          };
+          served.push(row);
+        }
+        row.replies += leg.attempts - leg.failed;
+        row.failed += leg.failed;
+        row.tokens += allTokens(leg.tokens);
+      }
+      out.push({ session, project: project.name, legs: session.legs, providers: served });
+    }
+  }
+  return out.sort((a, b) => (b.session.lastMs ?? 0) - (a.session.lastMs ?? 0));
+}

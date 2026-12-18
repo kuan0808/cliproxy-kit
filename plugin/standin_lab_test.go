@@ -195,6 +195,25 @@ func TestStandInLab(t *testing.T) {
 			fiveEnds[a.id] = fiveEnd
 		}
 	}
+	// A session that crossed providers: two Opus replies on Claude, then the user sends it to Astra,
+	// which answers four and fails once.
+	noteSession("s-route", namedSession{Title: "Move the invoice worker to Astra", Cwd: "/work/trading-engine", Root: "/work/trading-engine",
+		Repo: "github.com/acme/trading-engine", Placed: true}, now)
+	crossed := func(d time.Duration, account, provider, model, route string) core.LogEntry {
+		return core.LogEntry{T: now.Add(d).UnixMilli(), Account: account, Provider: provider, Session: "s-route", Model: model,
+			Requested: opusM, Client: core.ClientClaude, Route: route, Method: core.AccountingMethod,
+			Input: 3000, Output: 9000, CacheRead: 160000, CacheWrite: 12000}
+	}
+	for _, d := range []time.Duration{-52 * time.Minute, -47 * time.Minute} {
+		lines = append(lines, crossed(d, cy, "claude", opusM, core.RouteNone))
+	}
+	for _, d := range []time.Duration{-38 * time.Minute, -33 * time.Minute, -27 * time.Minute, -22 * time.Minute} {
+		lines = append(lines, crossed(d, eve, "codex", "gpt-6.3-astra", core.RouteUser))
+	}
+	failed := crossed(-25*time.Minute, eve, "codex", "gpt-6.3-astra", core.RouteUser)
+	failed.Input, failed.Output, failed.CacheRead, failed.CacheWrite = 0, 0, 0, 0
+	failed.Poll, failed.F, failed.St = true, core.FailServer, 502
+	lines = append(lines, failed)
 	appendLines(lines)
 
 	// The live readings the snapshot shows, the same as each held account's last line.
@@ -284,6 +303,10 @@ func TestStandInLab(t *testing.T) {
 		scopes = append(scopes, a.id)
 	}
 	usageDocs, details := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	ids := []string{"s-route"}
+	for _, s := range sessions {
+		ids = append(ids, s.id)
+	}
 	for _, scope := range scopes {
 		for _, rng := range []string{"5h", "week", "7d", "30d"} {
 			// "" is the weekly window; a model's own week is asked for by its kind.
@@ -300,13 +323,13 @@ func TestStandInLab(t *testing.T) {
 				if b := body(usageResponse(q)); b != nil {
 					usageDocs[key] = b
 				}
-				for _, s := range sessions {
-					q := url.Values{"id": {s.id}, "account": {scope}, "range": {rng}, "tz": {"Asia/Taipei"}}
+				for _, id := range ids {
+					q := url.Values{"id": {id}, "account": {scope}, "range": {rng}, "tz": {"Asia/Taipei"}}
 					if kind != "" {
 						q.Set("kind", kind)
 					}
 					if b := body(usageSessionResponse(q)); b != nil {
-						details[s.id+"|"+key] = b
+						details[id+"|"+key] = b
 					}
 				}
 			}

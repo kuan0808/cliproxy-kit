@@ -571,6 +571,17 @@ is empty where the name tells none. In every token sum `input`, `output`, `cache
 `tool` the part of all four that tools' own models ran. A tool's line adds tokens and no request.
 `usage/session` answers the same `attempts` for one session.
 
+Among all providers (`account=all`), a session whose attempts were asked for or served on more than
+one provider also carries `legs`: its paths as above, first first, each with `first` and `last`, when
+its first and last attempt ran. Each attempt sits on the one leg that served it, so the legs add up
+to the session's attempts and tokens; a tool's tokens join the leg of the attempt they ran within. A
+session that kept to one provider has no `legs`, and a provider's or an account's report has none,
+so those answers are as before. Quota stays where the split put it: `used_by` names each provider's
+part in that provider's unit, and a provider whose reading has not risen since the session's
+requests there has no part, not a zero one. Nothing is added across providers, and the weights the
+split uses (model tier, Codex's Fast as asked, Claude's fast mode) are the ones above, for every
+line whatever its method version.
+
 These keys are additions to the same log, so no side file can fall out of step across a downgrade.
 0.4.1 ignores them: it reads the same readings, events, failures and token totals, and counts a
 tool's line as one request more, as it counted that record itself. Run
@@ -1237,8 +1248,8 @@ many accounts need attention or rest, and how old the snapshot is; beside it, **
 are the three views as tabs (Ledger, Usage, Forecast), the provider filter and the search. The
 quota window looked at (Weekly, a model's week such as Weekly Fable, and on Usage the 5-hour one)
 is one choice for the whole page, and a run-out line on the Ledger opens the Forecast on its own.
-The view, the provider, the window, the Usage period and each Forecast card's Details are kept in
-the browser (`quota-pilot.uiState`), so the page opens as it was left.
+The view, the provider, the window, the Usage period and view, and each Forecast card's Details are
+kept in the browser (`quota-pilot.uiState`), so the page opens as it was left.
 
 The Ledger has a card per provider. Its first row adds up use for each window the displayed
 accounts report, with a segment and 100% capacity per account. The row names unread accounts
@@ -1290,6 +1301,15 @@ figures show while it is pointed at or has the keyboard's focus, and stay in the
 picked; picking it again, or Escape, lets it go. The cards read the accounts the proxy holds now:
 one it no longer holds still counts in the chart and the table, and a note under the chart names
 it. What the tokens were, and how the numbers are made, are folded below.
+
+Where more than one provider is known, a switch before the chips turns Usage to the sessions that
+crossed providers. It reads the report of every provider over the current week or the last 7 or 30
+days, and lists each session with `legs`, latest first: each leg's start, the model that answered
+and what was asked for (and whether the user or a fallback sent it there), its replies, failures and
+tokens, all four kinds added, one unit. Under them each serving provider's part of its own quota
+stands on its own line, or why it is not known: no reading in the range, or none risen since. The
+cards are each provider's week. A provider picked keeps the view and lists the sessions it was asked
+for or served on, with every leg; the search matches a session's title or project.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
 weeks in that timeline. It shows the pooled line, then the chosen pace's forecast dashed, on an
