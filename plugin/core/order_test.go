@@ -240,23 +240,34 @@ func TestMostLeftFallsBackToTheDefaultOrderOnLimitsThatDiffer(t *testing.T) {
 }
 
 // Equal deciding values fall to the default order, whose earliest reset comes before the id: z,
-// resetting a day before a, comes first though its id sorts last, so a's row names no id tie. The
-// same holds for two sign-ins of one listed seat.
-func TestAnEarlierResetDecidesEqualValuesAndNamesNoTie(t *testing.T) {
+// resetting a day before a, comes first though its id sorts last, so a's row says the reset
+// decided, not the id. Most left names the reset it compared, as it names no reset_at; two
+// sign-ins of one listed seat keep their reset_at.
+func TestAnEarlierResetDecidesEqualValuesAndNamesIt(t *testing.T) {
 	s, _ := orderedState(t, orderedAccount{"claude-z", 1, 0.8, 24 * time.Hour, 0}, orderedAccount{"claude-a", 1, 0.9, 2 * 24 * time.Hour, 0})
-	for _, order := range []policy.Order{{By: OrderMostLeft}, {By: OrderListed, Accounts: []string{referenceOf(t, s, "claude-z")}}} {
-		withOrder(s, 25, map[string]policy.Order{"claude": order})
-		d := explained(t, s, "s-"+order.By, Candidate{ID: "claude-a", Provider: "claude"}, Candidate{ID: "claude-z", Provider: "claude"})
+	for _, tc := range []struct {
+		order policy.Order
+		z, a  map[string]string
+	}{
+		{policy.Order{By: OrderMostLeft},
+			map[string]string{"left_percent": "50", "tie": "", "order_reset_at": "2026-10-05T12:00:00Z", "reset_at": ""},
+			map[string]string{"left_percent": "50", "tie": "reset", "order_reset_at": "2026-10-06T12:00:00Z", "reset_at": ""}},
+		{policy.Order{By: OrderListed, Accounts: []string{referenceOf(t, s, "claude-z")}},
+			map[string]string{"listed_position": "1", "tie": "", "reset_at": "2026-10-05T12:00:00Z", "order_reset_at": ""},
+			map[string]string{"listed_position": "1", "tie": "reset", "reset_at": "2026-10-06T12:00:00Z", "order_reset_at": ""}},
+	} {
+		withOrder(s, 25, map[string]policy.Order{"claude": tc.order})
+		d := explained(t, s, "s-"+tc.order.By, Candidate{ID: "claude-a", Provider: "claude"}, Candidate{ID: "claude-z", Provider: "claude"})
 		if rowOrder(d) != "claude-z,claude-a" {
-			t.Fatalf("%s: order %s", order.By, rowOrder(d))
+			t.Fatalf("%s: order %s", tc.order.By, rowOrder(d))
 		}
-		z, a := decisionRow(d, "claude-z"), decisionRow(d, "claude-a")
-		if z.Params["tie"] != "" || a.Params["tie"] != "" {
-			t.Fatalf("%s: a reset decided, yet %+v %+v", order.By, z.Params, a.Params)
-		}
-		if order.By == OrderMostLeft && (z.Params["left_percent"] != "50" || a.Params["left_percent"] != "50") ||
-			order.By == OrderListed && (z.Params["listed_position"] != "1" || a.Params["listed_position"] != "1") {
-			t.Fatalf("%s: values differ %+v %+v", order.By, z.Params, a.Params)
+		for id, want := range map[string]map[string]string{"claude-z": tc.z, "claude-a": tc.a} {
+			row := decisionRow(d, id)
+			for k, v := range want {
+				if row.Params[k] != v {
+					t.Errorf("%s: %s %s = %q, want %q", tc.order.By, id, k, row.Params[k], v)
+				}
+			}
 		}
 	}
 }

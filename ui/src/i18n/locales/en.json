@@ -151,6 +151,7 @@
     "pick_why_more_left": "{{quota}} has {{left}}% left, more than {{runner}}’s {{runnerLeft}}%.",
     "pick_why_more_left_other": "{{quota}} has {{left}}% left, more than {{runner}}’s {{runnerQuota}} at {{runnerLeft}}%.",
     "pick_why_tie": "{{account}} and {{runner}} rank alike; the account ID decides.",
+    "pick_why_tie_reset": "{{account}} and {{runner}} both have {{left}}% left; {{account}} resets sooner, {{when}}.",
     "pick_why_incomparable": "Their limits differ, so the default order decides. {{why}}",
     "pick_left_hung": "the retry on {{from}} after a hang got no answer",
     "pick_session_leaves": "This session leaves {{from}} for {{account}}: {{why}}",

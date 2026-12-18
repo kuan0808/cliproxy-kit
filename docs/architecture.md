@@ -134,8 +134,9 @@ a provider. A provider left out ranks as before, and its rows carry no order par
 | `most_left` | The highest fraction left of each account's tightest limit (weekly, 5-hour, the model's own week, fresh Codex slots), in hundredths. A 5-hour window ready only through the near-reset exception still ranks on what it reads. When the ready accounts' limits differ in kind, they keep the default order (`order_fallback: incomparable`). |
 | `listed` | `accounts`, a list of [opaque account references](#serving-accounts) (`acc_...`). An account missing from the list follows in default order (`unlisted`), as does one whose identity is unproven and so has no reference (`identity_unverified`). |
 
-Equal values break by the default order: the earliest reset, then the account ID, and only a row
-whose reset also equals the one before carries `tie: id`. A listed reference matching no verified
+Equal values break by the default order: the earliest reset, then the account ID. A row whose
+reset decided carries `tie: reset`, and one whose reset also equals the one before carries
+`tie: id`. A listed reference matching no verified
 account of that provider is skipped. Validation, preview and the decision report it as a warning
 `{path: "policy.account_order[i].accounts[j]", code: "unknown_reference"}`, with `i` the
 provider's place in name order. The warning never echoes the reference.
@@ -148,7 +149,8 @@ first account, and a child thread binds on its own. The same evaluator ranks the
 the account the pick gets. The [forecast](#quota-left-over-time) keeps its own reset-first draw over
 the same accounts. Each ready row's `reason_params` adds
 `order_by`, plus `listed_position`, `left_percent` (most_left, which names the limiting `window`
-instead of `reset_at`), `order_fallback`, `reset: unknown` or `tie: id` where they apply. Pool v1,
+and `order_reset_at`, the reset the default order compares, instead of `reset_at`),
+`order_fallback`, `reset: unknown` or `tie` where they apply. Pool v1,
 pool v2 and the CLI never carry a reference.
 
 ### When an account fails

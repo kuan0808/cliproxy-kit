@@ -144,6 +144,7 @@
     "pick_why_more_left": "{{quota}}剩餘 {{left}}%，比 {{runner}} 的 {{runnerLeft}}% 多。",
     "pick_why_more_left_other": "{{quota}}剩餘 {{left}}%，比 {{runner}} 的{{runnerQuota}} {{runnerLeft}}% 多。",
     "pick_why_tie": "{{account}} 和 {{runner}} 條件相同，依帳號識別碼選擇。",
+    "pick_why_tie_reset": "{{account}} 和 {{runner}} 都剩 {{left}}%，{{account}} 較早重置（{{when}}）。",
     "pick_why_incomparable": "兩個帳號的額度限制不同，改用預設順序。{{why}}",
     "pick_left_hung": "{{from}} 卡住後的重試沒有回應",
     "pick_session_leaves": "這個 session 會離開 {{from}}，改用 {{account}}：{{why}}",

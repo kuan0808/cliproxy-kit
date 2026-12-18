@@ -41,11 +41,12 @@ const WarnUnknownReference = "unknown_reference"
 // orderNote is how the account order placed a ready row.
 type orderNote struct {
 	by, fallback string
-	listed       int     // its place on the list, from 1; 0 when the list does not place it
-	left         float64 // most_left: the fraction left of its tightest limit
-	leftKind     string  // that limit
-	tie          bool    // its deciding value and reset equal the row before's: the id decides
-	resetUnknown bool    // ranked by reset, it has none known, so it comes after those that do
+	listed       int       // its place on the list, from 1; 0 when the list does not place it
+	left         float64   // most_left: the fraction left of its tightest limit
+	leftKind     string    // that limit
+	tie          string    // the row before has its deciding value: "reset" when the reset decided, else "id"
+	reset        time.Time // the reset the default order compared, which most_left names on a tie
+	resetUnknown bool      // ranked by reset, it has none known, so it comes after those that do
 }
 
 // orderReadyLocked ranks the ready head of a default-ordered offer by the provider's account
@@ -81,7 +82,7 @@ func (s *State) orderReadyLocked(out []Ranked, model string, now time.Time) {
 		s.listedLocked(head, notes, order.Accounts)
 	}
 	// What decided each row against the one before it: the same value falls to the default order,
-	// earliest reset then stable id, so only the same value and reset leave the id to decide.
+	// earliest reset then stable id.
 	key := func(r Ranked) string {
 		note := notes[r.ID]
 		switch {
@@ -98,7 +99,13 @@ func (s *State) orderReadyLocked(out []Ranked, model string, now time.Time) {
 		if note.listed == 0 && (note.by != OrderMostLeft || note.fallback != "") {
 			note.resetUnknown = head[i].reset.IsZero()
 		}
-		note.tie = i > 0 && key(head[i]) == key(head[i-1]) && head[i].reset.Equal(head[i-1].reset)
+		note.reset = head[i].reset
+		if i > 0 && key(head[i]) == key(head[i-1]) {
+			note.tie = "reset"
+			if head[i].reset.Equal(head[i-1].reset) {
+				note.tie = "id"
+			}
+		}
 		head[i].order = note
 		switch {
 		case note.listed > 0:
@@ -211,12 +218,15 @@ func (n *orderNote) params(params map[string]string) {
 	if n.by == OrderMostLeft && n.fallback == "" {
 		params["left_percent"] = hundredths(n.left)
 		delete(params, "reset_at")
+		if !n.reset.IsZero() {
+			params["order_reset_at"] = n.reset.UTC().Format(time.RFC3339)
+		}
 	}
 	if n.resetUnknown {
 		params["reset"] = "unknown"
 	}
-	if n.tie {
-		params["tie"] = "id"
+	if n.tie != "" {
+		params["tie"] = n.tie
 	}
 }
 

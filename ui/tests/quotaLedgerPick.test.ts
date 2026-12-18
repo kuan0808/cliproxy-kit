@@ -371,17 +371,21 @@ describe('the account order in words', () => {
     );
   });
 
-  test('an equal most left that the earlier reset decided claims neither more nor an ID tie', () => {
+  test('an equal most left that the earlier reset decided names that reset', () => {
     const left = { order_by: 'most_left', window: '7d', left_percent: '50' };
     const v = viewWith((raw) => {
       const [bob, alice] = raw.preview.rows;
       Object.assign(alice, { tier: 1, reason_code: 'ready', reason: 'most quota left' });
       delete (alice as { back_at?: string }).back_at;
-      bob.reason_params = left as never;
-      alice.reason_params = left as never;
+      bob.reason_params = { ...left, order_reset_at: '2026-10-04T06:00:00Z' } as never;
+      alice.reason_params = {
+        ...left,
+        order_reset_at: '2026-10-06T00:00:00Z',
+        tie: 'reset',
+      } as never;
     });
     const said = why(v);
-    expect(said).toContain('b•••: Weekly quota: 50% left. Next: a•••: Weekly quota: 50% left.');
+    expect(said).toContain('b••• and a••• both have 50% left; b••• resets sooner, in 6 hours.');
     expect(said).not.toContain('more than');
     expect(said).not.toContain('rank alike');
   });

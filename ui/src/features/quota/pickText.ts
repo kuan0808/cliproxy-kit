@@ -234,7 +234,7 @@ export function whyText(
       : t('quota_ledger.pick_why_held', { account: name(chosen), rank: own });
   }
   if (!runnerUp) return t('quota_ledger.pick_why_only', { account: name(chosen), rank: own });
-  const ordered = orderWhy(t, chosen, runnerUp, name, locale);
+  const ordered = orderWhy(t, chosen, runnerUp, name, now, locale);
   if (ordered) return ordered;
   const why = resetWhy(t, chosen, runnerUp, own, name, now, locale);
   // Most left cannot weigh accounts held to different limits; the default order decides then.
@@ -245,14 +245,15 @@ export function whyText(
 
 /**
  * Why the account given wins under the policy's account order, against a runner-up that is ready
- * too: its place on the list, what it has left, or an equal rank the account ID decides. Null when
- * the order did not decide it.
+ * too: its place on the list, what it has left, or an equal rank its earlier reset or the account ID
+ * decides. Null when the order did not decide it.
  */
 function orderWhy(
   t: TFunction,
   chosen: QuotaPilotDecisionRow,
   runnerUp: QuotaPilotDecisionRow,
   name: NameOfRow,
+  now: number,
   locale?: string
 ) {
   if (runnerUp.reasonCode !== 'ready') return null;
@@ -260,6 +261,14 @@ function orderWhy(
   const theirs = runnerUp.params;
   if (theirs.tie === 'id')
     return t('quota_ledger.pick_why_tie', { account: name(chosen), runner: name(runnerUp) });
+  const reset = instant(mine.order_reset_at);
+  if (theirs.tie === 'reset' && mine.left_percent && reset !== null && reset > now)
+    return t('quota_ledger.pick_why_tie_reset', {
+      account: name(chosen),
+      runner: name(runnerUp),
+      left: mine.left_percent,
+      when: whenText(reset, now, locale),
+    });
   if (mine.listed_position && mine.listed_position !== theirs.listed_position)
     return t('quota_ledger.pick_why_listed', { account: name(chosen), runner: name(runnerUp) });
   if (

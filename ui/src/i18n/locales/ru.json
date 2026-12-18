@@ -165,6 +165,7 @@
     "pick_why_more_left": "{{quota}}: осталось {{left}}%, больше, чем у {{runner}} ({{runnerLeft}}%).",
     "pick_why_more_left_other": "{{quota}}: осталось {{left}}%, больше, чем у {{runner}} ({{runnerQuota}}: {{runnerLeft}}%).",
     "pick_why_tie": "{{account}} и {{runner}} равны; решает ID аккаунта.",
+    "pick_why_tie_reset": "У {{account}} и {{runner}} осталось по {{left}}%; {{account}} сбрасывается раньше ({{when}}).",
     "pick_why_incomparable": "Лимиты аккаунтов различаются, поэтому действует порядок по умолчанию. {{why}}",
     "pick_left_hung": "повтор на {{from}} после зависания остался без ответа",
     "pick_session_leaves": "Эта сессия уйдёт с {{from}} на {{account}}: {{why}}",
