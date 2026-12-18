@@ -390,6 +390,63 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   color: var(--danger-color);
 }
 
+/* The pick's facts about a session, apart from why the row ranks where it does. */
+.tag {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Why the row ranks here for the model chosen: red only where it cannot serve now. */
+.rank {
+  &[data-tone='blocked'] {
+    font-weight: 600;
+    color: var(--danger-color);
+  }
+
+  &[data-tone='resting'] {
+    font-weight: 600;
+    color: var(--rest-color);
+  }
+}
+
+/* Claude extra usage as read: a line of its own across the row, apart from the included quota,
+   plain text with no bar or colour of a level. */
+.extra {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  min-width: 0;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+
+  &[data-stale='true'] .extraReading {
+    color: var(--text-secondary);
+  }
+}
+
+.extraReading {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  .age {
+    display: inline;
+  }
+}
+
+.extraNote {
+  flex: 1 1 320px;
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* Resting is not used up: orange, never the red of an account that cannot serve. */
 .resting {
   font-weight: 600;

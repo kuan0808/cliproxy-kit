@@ -59,7 +59,7 @@ page in the management panel, and a band in Claude Code (**quota-band**).
   </tr>
   <tr>
     <td valign="top"><img src="docs/images/usage.png" alt="The Usage view: Claude's 5-hour, weekly and weekly Fable windows as cards, then the week split by project and session, by day"></td>
-    <td valign="top"><img src="docs/images/ledger.png" alt="The Ledger separates weekly, 30-day and model limits and marks stale readings"></td>
+    <td valign="top"><img src="docs/images/ledger.png" alt="The Ledger with Fable 5.2 chosen: the likely pick and why, each account's rank, extra usage apart from quota, and weekly, 30-day and model limits"></td>
   </tr>
   <tr>
     <td colspan="2"><b>Forecast</b>: each provider's quota left, how fast it goes and when it runs out</td>
@@ -374,6 +374,12 @@ filter, the search and the window you look at, and it opens as you left it.
   Codex credits appear beside the plan with their own update time. Both meters and credits
   show whole hours after an hour and whole days after 24 hours. See
   [quota readings](docs/architecture.md#reading-quota) for missing limits and reset times.
+- **Likely pick:** choose a model above the Ledger to see which account a new session would likely
+  get and why, against the account ranked after it. Choose a session in use as well to see what its
+  next request would meet, with its bound account and the one that would take over. The accounts
+  follow that order, each with why it ranks there. A Claude account adds its extra usage reading as
+  a line of its own: what was read, never an amount. Quota Pilot does not pick accounts by extra
+  usage. Choosing reads the pick and changes nothing.
 - **Usage:** cards for the 5-hour window, the week and Claude models' own weeks, added up as
   in the Ledger. Pick one to split it by project and session, over its current run or the last 7 or 30
   days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.
@@ -576,7 +582,7 @@ read. Its preview does not know quota-pilot is there.
 
 For a fallback such as `claude-fable: claude-opus-5-5`, also turn on the proxy's per-model cooldown
 for Claude (`upstream.claude.model-level-cooling: true`), or one Fable refusal holds the whole
-account back.
+account back. The Ledger says beside such a rule when the setting is off or cannot be checked.
 
 </details>
 

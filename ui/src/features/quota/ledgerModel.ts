@@ -125,7 +125,7 @@ export function compareKinds(a: string, b: string): number {
   return kindRank(a) - kindRank(b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
-const compareProviders = (a: string, b: string) =>
+export const compareProviders = (a: string, b: string) =>
   providerRank(a) - providerRank(b) || (a < b ? -1 : a > b ? 1 : 0);
 
 /** A search can hide the representative row, leaving another sign-in to supply the reading. */

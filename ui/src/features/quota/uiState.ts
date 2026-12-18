@@ -12,6 +12,8 @@ export type QuotaUiState = {
   window?: string;
   /** What Usage breaks down: the window's current run, or the last 7 or 30 days. */
   usagePeriod?: UsagePeriod;
+  /** The model whose likely pick the Ledger shows, `provider|model`; '' for none. */
+  ledgerModel?: string;
 };
 
 export type UsagePeriod = 'now' | '7d' | '30d';
@@ -46,6 +48,10 @@ export const readQuotaUiState = (): QuotaUiState | null => {
       usagePeriod: USAGE_PERIODS.includes(parsed.usagePeriod as UsagePeriod)
         ? parsed.usagePeriod
         : undefined,
+      ledgerModel:
+        typeof parsed.ledgerModel === 'string' && /^[^|]*\|[^|]*$/.test(parsed.ledgerModel)
+          ? parsed.ledgerModel
+          : undefined,
     };
   } catch {
     return null;

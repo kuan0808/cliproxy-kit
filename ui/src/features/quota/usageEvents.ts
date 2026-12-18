@@ -83,7 +83,7 @@ function readingText(t: TFunction, from: string, reason: string, locale?: string
 }
 
 /** Why a session moved, from its switch record: "d••• hung for 2m 15s; the retry got no answer". */
-function moveWhy(
+export function moveWhy(
   t: TFunction,
   kind: string,
   c: QuotaPilotMoveCause | null,

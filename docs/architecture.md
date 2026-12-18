@@ -91,7 +91,8 @@ route and prompt cache. Expiry also clears that binding's retry marks and failur
 One decision serves the pick and its explanation (`plugin/core/decision.go`): it reads the state
 as the pick finds it and changes nothing, and the pick then acts on it. The
 [model snapshot's preview](#serving-accounts) shows the same decision with its
-[reason codes](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes). Reading a window
+[reason codes](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes), and the Ledger
+words it for the model chosen there ([The page](#the-page)). Reading a window
 for a pick never decides a fall that waits for later readings; it reads such a fall as decided once
 it is due, and the pick takes it into the window.
 
@@ -112,7 +113,9 @@ across priorities (`plugin/main.go`) and keeps only each candidate's id and prov
 
 A fallback within Claude (`claude-fable: claude-opus-5-5`) also needs the proxy's per-model
 cooldown for Claude (`upstream.claude.model-level-cooling: true`): off, its default, one Fable
-refusal holds the whole account back and the fallback has no account to run on.
+refusal holds the whole account back and the fallback has no account to run on. The Ledger reads
+that one setting by its own path and notes beside such a rule when it is off or cannot be read
+([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
 
 ### When an account fails
 
@@ -822,7 +825,11 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   reads nothing new and changes nothing: no reading, binding, listing, counter, timer, log line or
   host call. The
   [codes and their sentences](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes) are
-  listed with ADR-0007; the page and the band do not show them yet.
+  listed with ADR-0007; the Ledger words them ([The page](#the-page)), and the band does not show
+  them.
+- Without `provider` and `model`, each provider of the management snapshot lists `models`: every
+  model a sign-in in the proxy's account list has registered, disabled ones included, for the
+  Ledger to offer. The band's snapshot carries none.
 - Copy the full `account_reference` from a verified row. A missing or ambiguous login yields
   `reference_reason: identity_unverified`. The input is the canonical UTF-8 JSON array
   `["quota-pilot/account/v1","claude",organization_uuid,account_uuid]` or
@@ -1012,6 +1019,12 @@ passed while checking sign-ins, the response also includes `login_timeout: true`
 can explain which step timed out. Once scheduling finishes, `complete` stays true even if
 every read times out.
 
+The page reads one route of the proxy's own beside these, only while a fallback rule runs from one
+Claude model to another: `GET /v8/management/config/upstream/claude/model-level-cooling`, that one
+value and never the config as a whole; a path not set answers 404, which is off
+([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)). It exists in every CLIProxyAPI from
+8.0.66 on.
+
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
 sign-in used for the request. The page uses the masked `label` when available and falls back
 to `account`. Only `refused`, `limited` and `http` include `status`. For a 401 or 403, Refresh
@@ -1085,8 +1098,8 @@ many accounts need attention or rest, and how old the snapshot is; beside it, **
 are the three views as tabs (Ledger, Usage, Forecast), the provider filter and the search. The
 quota window looked at (Weekly, a model's week such as Weekly Fable, and on Usage the 5-hour one)
 is one choice for the whole page, and a run-out line on the Ledger opens the Forecast on its own.
-The view, the provider, the window, the Usage period and each Forecast card's Details are kept in
-the browser (`quota-pilot.uiState`), so the page opens as it was left.
+The view, the provider, the window, the Usage period, each Forecast card's Details and the
+Ledger's model are kept in the browser (`quota-pilot.uiState`), so the page opens as it was left.
 
 The Ledger has a card per provider. Its first row adds up use for each window the displayed
 accounts report, with a segment and 100% capacity per account. The row names unread accounts
@@ -1096,7 +1109,33 @@ or that they last the week. Selecting that line opens the Forecast for the windo
 that hides accounts also hides the line. Each account row shows future resets as a countdown
 under a day or a date beyond it, with the other form on hover. With fewer than two accounts
 shown there is no total row. A provider with one account has its run-out line in that
-account's row. The fallback rules close the page.
+account's row. The fallback rules close the page; beside a rule from one Claude model to another
+the page says when `upstream.claude.model-level-cooling` is off or could not be read.
+
+A model chosen above the cards (every model the provider's accounts registered, from the
+management snapshot) heads the Ledger with its likely pick, read from the model snapshot's
+[preview](#serving-accounts) each time the snapshot is: the account a new session likely gets
+and why, against the account ranked after it (the deciding reading or reset), or why the plugin
+leaves the model to the proxy (no account serves it, or which do is not known yet). A second
+choice takes a session in use, and adds what its next request would meet: kept, moved and why,
+or held, with its bound account and the one a failover would take now as separate facts. A
+line under it names what the preview cannot know (`uncertain`). The model's card then lists its
+accounts in pick order, each with its rank in words (ready and its reset, low or used up and
+when it is back, resting, disabled, cooling, not offered, not registered); a code the page does
+not know reads as the plugin's sentence and nothing follows from it. When every offered account
+rests, the page says the original order stands and may still give a resting account
+([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)); it never says a session stops. A folded
+list gives each sign-in's full account reference to copy. Choosing a model asks for nothing
+else and changes nothing.
+
+With a model chosen, a Claude account's row adds its seat's extra usage reading as its own line,
+apart from the included quota, taken from the [serving row](#serving-accounts) only, never a
+decision row, so a seat signed in twice shows it on its counted row alone. It says what was read
+(on with some left, on and used up, on with what is left unknown, off, mentioned but not
+confirmed, not in the last reading, not read yet), "earlier" when `stale`, and how old it is;
+beside each reading that is on, that Quota Pilot does not pick accounts by extra usage and that
+Claude may charge a request that lands there once the included quota is used up. It shows no
+amount, share, bar, currency, reset or control.
 
 The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
 (dashed once the proxy no longer holds it) and, with every provider shown, all providers. The
@@ -1141,15 +1180,18 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
 1. `bun run build` in `ui/`, which writes `plugin/page/index.html`.
 2. `LAB_OUT=$(mktemp -d) go test -run TestStandInLab .` in `plugin/` (skipped without `LAB_OUT`):
    the plugin's own code reads an invented log, every time in it set from now, and writes the
-   snapshot, the timelines and every usage report and session detail the page can ask for.
+   snapshot, the timelines, every usage report and session detail the page can ask for, and
+   `models.json`, the model snapshot of every model for a new session and each session in use.
    The stand-in supplies only weekly Codex readings. For the Ledger image, generate the
    Codex entries in `snapshot.json` from [synthetic usage responses](../plugin/readings_test.go)
    with 30-day and model limits, credits and an unreadable follow-up poll for one account.
    Grep the folder for any identity outside `@example.com` before going on.
-3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and that data.
+3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and that data. A config
+   path answers 404, so model-level cooling reads as off.
 4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
-   `all`, `forecast` with `claude`), `cli-proxy-language` to `{"state":{"language":"en"}}` (or
+   `all`, with `"ledgerModel":"claude|claude-fable-5-2"` for the likely pick, `forecast` with
+   `claude`), `cli-proxy-language` to `{"state":{"language":"en"}}` (or
    `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}` with the browser's colour scheme
    dark too, and any key in `sessionStorage` `quota-pilot.managementKey`; reload, fit the viewport's
    height to the page's content, and shoot it into `docs/images/usage.png`, `ledger.png` or

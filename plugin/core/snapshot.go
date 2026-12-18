@@ -190,6 +190,9 @@ type ProviderView struct {
 	// Fallbacks are the models of the provider that sessions in use run in place of one used up on
 	// every account, by the fallback map.
 	Fallbacks []FallbackView `json:"fallbacks,omitempty"`
+	// Models are the models its held accounts are registered for, as model snapshots match them,
+	// for a page to preview a pick for one; management only.
+	Models []string `json:"models,omitempty"`
 }
 
 // FallbackView is how many sessions in use run Model in place of From.
@@ -384,6 +387,24 @@ func (s *State) managementSnapshotLocked() Snapshot {
 	snap := s.buildLocked()
 	status := s.cfg.Policy
 	snap.Policy = &status
+	models := map[string]map[string]bool{}
+	for id, info := range s.inventory {
+		r := s.registry[id]
+		if !r.matches(info) {
+			continue
+		}
+		for _, m := range r.Models {
+			if key := modelKey(m); key != "" {
+				if models[r.Provider] == nil {
+					models[r.Provider] = map[string]bool{}
+				}
+				models[r.Provider][key] = true
+			}
+		}
+	}
+	for provider, view := range snap.Providers {
+		view.Models = slices.Sorted(maps.Keys(models[provider]))
+	}
 	return snap
 }
 

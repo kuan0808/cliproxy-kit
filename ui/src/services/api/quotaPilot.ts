@@ -1,17 +1,22 @@
 /**
- * quota-pilot's Management API routes: the routing snapshot, the usage report, a session's detail
- * and a refresh. The host mounts plugin routes under `/v0/management`.
+ * quota-pilot's Management API routes: the routing snapshot, one model's view of it, the usage
+ * report, a session's detail and a refresh. The host mounts plugin routes under `/v0/management`.
+ * One proxy setting is read by its own path under `/v8/management/config`.
  */
 
-import { apiClient } from './client';
+import { ApiError, apiClient } from './client';
 import { isRecord } from '@/utils/helpers';
 import type {
   QuotaPilotComposition,
   QuotaPilotConfig,
   QuotaPilotCredential,
+  QuotaPilotDecision,
+  QuotaPilotExtraUsage,
   QuotaPilotHealth,
+  QuotaPilotModelView,
   QuotaPilotProvider,
   QuotaPilotRefreshResult,
+  QuotaPilotServing,
   QuotaPilotSnapshot,
   QuotaPilotTokens,
   QuotaPilotUsage,
@@ -43,6 +48,8 @@ export const QUOTA_PILOT_USAGE_PATH = '/v0/management/quota-pilot/usage';
 export const QUOTA_PILOT_USAGE_SESSION_PATH = '/v0/management/quota-pilot/usage/session';
 export const QUOTA_PILOT_REFRESH_PATH = '/v0/management/quota-pilot/refresh';
 export const QUOTA_PILOT_TIMELINE_PATH = '/v0/management/quota-pilot/timeline';
+export const CLAUDE_MODEL_COOLING_PATH =
+  '/v8/management/config/upstream/claude/model-level-cooling';
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
@@ -155,6 +162,7 @@ const normalizeProvider = (value: unknown): QuotaPilotProvider => {
           sessions: asNumber(item.sessions),
         }))
       : [],
+    models: asStrings(record.models),
   };
 };
 
@@ -199,7 +207,115 @@ export function normalizeQuotaPilotSnapshot(value: unknown): QuotaPilotSnapshot 
     providers,
     lastError: asString(value.last_error),
     lastErrorAtMs: asInstantMs(value.last_error_at),
+    sessions: isRecord(value.sessions)
+      ? Object.entries(value.sessions)
+          .filter((entry): entry is [string, Record<string, unknown>] => isRecord(entry[1]))
+          .map(([id, session]) => ({
+            id,
+            provider: asString(session.provider).toLowerCase(),
+            model: asString(session.model),
+            authId: asString(session.auth_id),
+            authLabel: asString(session.auth_label),
+            lastSeenMs: asInstantMs(session.last_seen),
+          }))
+          .filter((session) => session.id.trim() && session.provider)
+          .sort((a, b) => (b.lastSeenMs ?? 0) - (a.lastSeenMs ?? 0) || a.id.localeCompare(b.id))
+      : [],
   };
+}
+
+const asParams = (value: unknown): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (isRecord(value)) {
+    Object.entries(value).forEach(([key, param]) => {
+      if (typeof param === 'string') out[key] = param;
+    });
+  }
+  return out;
+};
+
+const normalizeExtraUsage = (value: unknown): QuotaPilotExtraUsage | null => {
+  if (!isRecord(value)) return null;
+  // Categories only: whatever else the object carries is not read.
+  return {
+    enabled: asString(value.enabled),
+    left: asString(value.left),
+    reasonCode: asString(value.reason_code),
+    reason: asString(value.reason),
+    readAtMs: asInstantMs(value.read_at),
+    stale: value.stale === true,
+  };
+};
+
+const normalizeServing = (value: unknown): QuotaPilotServing | null => {
+  if (!isRecord(value)) return null;
+  const health = asString(value.health);
+  return {
+    provider: asString(value.provider).toLowerCase(),
+    model: asString(value.model),
+    status: asString(value.status),
+    health: HEALTH_VALUES.has(health) ? (health as QuotaPilotHealth) : 'unknown',
+    accounts: asNumber(value.accounts),
+    rows: listOf(value.rows, (row) => {
+      if (!isRecord(row) || !asString(row.id)) return null;
+      const status = asString(row.status);
+      return {
+        id: asString(row.id),
+        label: asString(row.label),
+        status,
+        countedUnder: asString(row.counted_under),
+        reference: asString(row.account_reference),
+        referenceReason: asString(row.reference_reason),
+        // A serving row's alone: the seat's reading, said once (docs/architecture.md, Serving
+        // accounts).
+        extraUsage: status === 'serving' ? normalizeExtraUsage(row.extra_usage) : null,
+      };
+    }),
+  };
+};
+
+const normalizeDecision = (value: unknown): QuotaPilotDecision | null => {
+  if (!isRecord(value) || !asString(value.outcome)) return null;
+  return {
+    model: asString(value.model),
+    session: asString(value.session),
+    outcome: asString(value.outcome),
+    authId: asString(value.auth_id),
+    label: asString(value.label),
+    reasonCode: asString(value.reason_code),
+    reason: asString(value.reason),
+    params: asParams(value.reason_params),
+    bound: asString(value.bound),
+    takeover: asString(value.takeover),
+    retryAtMs: asInstantMs(value.retry_at),
+    offer: asString(value.offer),
+    uncertain: asStrings(value.uncertain),
+    // A decision row's extra_usage is not read: the serving row says it, once per seat.
+    rows: listOf(value.rows, (row) =>
+      isRecord(row) && asString(row.auth_id)
+        ? {
+            authId: asString(row.auth_id),
+            label: asString(row.label),
+            order: asNumber(row.order),
+            offered: row.offered === true,
+            chosen: row.chosen === true,
+            reasonCode: asString(row.reason_code),
+            reason: asString(row.reason),
+            params: asParams(row.reason_params),
+            backAtMs: asInstantMs(row.back_at),
+            readAtMs: asInstantMs(row.read_at),
+          }
+        : null
+    ),
+  };
+};
+
+/** The model snapshot's serving view and preview; null when either is missing. */
+export function normalizeQuotaPilotModelView(value: unknown): QuotaPilotModelView | null {
+  if (!isRecord(value)) return null;
+  const serving = normalizeServing(value.serving);
+  const preview = normalizeDecision(value.preview);
+  return serving && preview ? { serving, preview } : null;
 }
 
 /** Millisecond instants arrive as numbers here; 0 means absent. */
@@ -686,6 +802,33 @@ export const quotaPilotApi = {
   /** The plugin decides which accounts are due and flushes the log before reports reload. */
   async refresh(): Promise<QuotaPilotRefreshResult> {
     return normalizeQuotaPilotRefresh(await apiClient.post(QUOTA_PILOT_REFRESH_PATH));
+  },
+
+  /**
+   * Which accounts serve one model and the pick a request for it would meet now: for a new
+   * session, or for the session named by its raw id.
+   */
+  async getModelView(provider: string, model: string, session = ''): Promise<QuotaPilotModelView> {
+    const query = new URLSearchParams({ provider, model });
+    if (session) query.set('session', session);
+    const view = normalizeQuotaPilotModelView(
+      await apiClient.get(`${QUOTA_PILOT_SNAPSHOT_PATH}?${query}`)
+    );
+    if (!view) throw new Error('quota-pilot returned no preview for the model');
+    return view;
+  },
+
+  /**
+   * The proxy's `upstream.claude.model-level-cooling`, read by its own path and nothing else
+   * (docs/adr/0008): a path not set answers 404, which is off.
+   */
+  async getClaudeModelCooling(): Promise<boolean> {
+    try {
+      return (await apiClient.get(CLAUDE_MODEL_COOLING_PATH)) === true;
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 404) return false;
+      throw err;
+    }
   },
 
   async getSnapshot(): Promise<QuotaPilotSnapshot> {

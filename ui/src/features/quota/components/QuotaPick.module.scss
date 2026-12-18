@@ -1,0 +1,195 @@
+/* ============================================================
+ * The likely pick: its words on the left, the model and session
+ * chosen on the right; on a phone the words first, then the choices.
+ * ============================================================ */
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'summary choices'
+    'references references';
+  align-items: start;
+  gap: 6px 24px;
+  min-width: 0;
+}
+
+.summary {
+  grid-area: summary;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.head {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.why,
+.facts,
+.notice,
+.notes,
+.muted,
+.failed {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.why {
+  color: var(--text-primary);
+}
+
+.facts {
+  padding: 0;
+  list-style: none;
+  color: var(--text-primary);
+}
+
+// The original order still gives a resting account: the colour of a rest, never the red of an
+// account that cannot serve.
+.notice {
+  font-weight: 600;
+  color: var(--rest-color);
+}
+
+// What the preview cannot know: host uncertainty, not a prohibition.
+.notes,
+.muted {
+  color: var(--text-secondary);
+}
+
+.failed {
+  color: var(--warning-text);
+}
+
+.choices {
+  grid-area: choices;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.select {
+  max-width: 100%;
+  height: 36px;
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--border-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.references {
+  grid-area: references;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+
+  summary {
+    width: fit-content;
+    color: var(--text-primary);
+    font-weight: 600;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+  }
+
+  > p {
+    margin: 6px 0 0;
+  }
+
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    min-width: 0;
+  }
+}
+
+.refName {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.refCode {
+  min-width: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.copy {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+}
+
+// The Ledger is the container (QuotaLedger.module.scss).
+@container ledger (max-width: 560px) {
+  .panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'summary'
+      'choices'
+      'references';
+    row-gap: 10px;
+  }
+
+  .choices {
+    justify-content: stretch;
+
+    .select {
+      flex: 1 1 100%;
+    }
+  }
+}

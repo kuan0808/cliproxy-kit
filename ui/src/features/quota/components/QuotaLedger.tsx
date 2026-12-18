@@ -1,9 +1,11 @@
 /**
  * Quota Ledger view: one card per provider. Its windows are the columns, named once; the first row
  * is the provider's pool in each window, then one row per account in routing order, read from the
- * quota-pilot snapshot.
+ * quota-pilot snapshot. With a model chosen, the likely pick heads the page and that provider's
+ * rows follow the pick's order, each with why it ranks there, and a Claude account's extra usage
+ * reading as a line of its own.
  *
- * All maths lives in ledgerModel.ts; this file is layout only.
+ * All maths lives in ledgerModel.ts and pickModel.ts; this file is layout only.
  */
 
 import type { TFunction } from 'i18next';
@@ -37,6 +39,21 @@ import {
 } from '../ledgerModel';
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotTimeline } from '../hooks/useQuotaPilotUsage';
+import {
+  useClaudeModelCooling,
+  useQuotaPilotPick,
+  type QuotaPilotPickState,
+} from '../hooks/useQuotaPilotPick';
+import {
+  extraUsageKind,
+  inPickOrder,
+  withinClaude,
+  type LedgerPick,
+  type PickRow,
+} from '../pickModel';
+import type { QuotaPilotExtraUsage } from '@/types';
+import { rankText, rankTone } from '../pickText';
+import { PickPanel } from './QuotaPick';
 import { lastingOf, type Lasting } from '../timelineModel';
 import {
   failureText,
@@ -66,7 +83,16 @@ export interface QuotaLedgerProps {
 
 export function QuotaLedger(props: QuotaLedgerProps) {
   const [showEmails, setShowEmails] = useState(() => readQuotaUiState()?.showEmails ?? false);
+  const [choice, setChoice] = useState(() => readQuotaUiState()?.ledgerModel ?? '');
+  // A session id is not kept in the browser: it is chosen again each time.
+  const [session, setSession] = useState('');
   const timeline = useQuotaPilotTimeline('7d');
+  const live = props.snapshot.status === 'live' ? props.snapshot.snapshot : null;
+  const pick = useQuotaPilotPick(choice, session, live?.generatedAtMs ?? null);
+  const cooling = useClaudeModelCooling(
+    Object.entries(live?.config.fallbackMap ?? {}).some(([from, to]) => withinClaude(from, to)),
+    live?.generatedAtMs ?? null
+  );
 
   return (
     <QuotaLedgerView
@@ -77,6 +103,15 @@ export function QuotaLedger(props: QuotaLedgerProps) {
         setShowEmails(value);
         writeQuotaUiState({ showEmails: value });
       }}
+      choice={choice}
+      onChoice={(value) => {
+        setChoice(value);
+        writeQuotaUiState({ ledgerModel: value });
+      }}
+      session={session}
+      onSession={setSession}
+      pick={pick}
+      cooling={cooling}
     />
   );
 }
@@ -88,6 +123,15 @@ export interface QuotaLedgerViewProps extends QuotaLedgerProps {
   onShowEmailsChange: (value: boolean) => void;
   /** Injectable for tests and screenshots; defaults to the real clock. */
   now?: number;
+  /** The model whose likely pick heads the page, `provider|model`, '' for none. */
+  choice?: string;
+  onChoice?: (choice: string) => void;
+  /** A session in use whose next request the pick is for, '' for a new session. */
+  session?: string;
+  onSession?: (session: string) => void;
+  pick?: QuotaPilotPickState;
+  /** The proxy's model-level cooling for Claude, when a rule needs it; null when not read. */
+  cooling?: boolean | 'unknown' | null;
 }
 
 /** How a row names its account: its label, or its email when emails are shown. */
@@ -107,6 +151,12 @@ export function QuotaLedgerView({
   lasting,
   onOpenForecast,
   now: nowProp,
+  choice = '',
+  onChoice = () => {},
+  session = '',
+  onSession = () => {},
+  pick: pickState = { status: 'idle' },
+  cooling = null,
 }: QuotaLedgerViewProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
@@ -122,6 +172,15 @@ export function QuotaLedgerView({
     name: showEmails ? row.email || row.fileName : row.label,
     file: showEmails ? row.fileName : maskFileName(row.fileName, row.email),
   });
+  const pick = pickState.status === 'live' ? pickState.pick : null;
+  // An account the pick names, as its row names it, else by the plugin's masked label.
+  const nameOf = (id: string, label: string) => {
+    const cred =
+      live && pick ? live.providers[pick.provider]?.credentials.find((c) => c.id === id) : null;
+    return cred
+      ? identityOf({ fileName: cred.id, email: cred.email, label: cred.label || label }).name
+      : label || id;
+  };
 
   return (
     <section className={styles.ledger} aria-label={t('quota_ledger.title')}>
@@ -129,6 +188,19 @@ export function QuotaLedgerView({
         <p className={styles.notUpdated} role="status">
           {t('quota_pilot.not_updated', { why: failureText(t, snapshot.failure) })}
         </p>
+      )}
+
+      {live && (
+        <PickPanel
+          snapshot={live}
+          choice={choice}
+          onChoice={onChoice}
+          session={session}
+          onSession={onSession}
+          state={pickState}
+          nameOf={nameOf}
+          now={now}
+        />
       )}
 
       {snapshot.status === 'loading' ? (
@@ -159,6 +231,7 @@ export function QuotaLedgerView({
         ledger.groups.map((group) => (
           <ProviderCard
             key={group.provider}
+            pick={pick?.provider === group.provider ? pick : null}
             group={group}
             kinds={ledger.kinds.filter((kind) => kind in group.pools)}
             now={now}
@@ -194,7 +267,11 @@ export function QuotaLedgerView({
                 ? t('quota_ledger.fallback_unserved')
                 : stop === 'unchecked'
                   ? t('quota_ledger.fallback_unchecked')
-                  : '';
+                  : !withinClaude(from, to) || cooling === true || cooling === null
+                    ? ''
+                    : cooling === false
+                      ? t('quota_ledger.fallback_needs_cooling')
+                      : t('quota_ledger.fallback_cooling_unchecked');
             return (
               <span key={from} className={styles.footItem}>
                 {provider
@@ -264,6 +341,8 @@ function ProviderName({ provider, resolvedTheme }: { provider: string; resolvedT
 }
 
 interface ProviderCardProps {
+  /** The likely pick for a model of this provider, when one is chosen. */
+  pick: LedgerPick | null;
   group: LedgerGroup;
   kinds: string[];
   now: number;
@@ -279,6 +358,7 @@ interface ProviderCardProps {
  * in routing order under the same columns.
  */
 function ProviderCard({
+  pick,
   group,
   kinds,
   now,
@@ -370,10 +450,13 @@ function ProviderCard({
       )}
 
       <ol className={styles.rows} role="list">
-        {group.rows.map((row) => (
+        {(pick ? inPickOrder(group.rows, (row) => row.key, pick) : group.rows).map((row) => (
           <LedgerRowItem
             key={row.key}
             row={row}
+            pickRow={pick?.rows.get(row.key) ?? null}
+            pickOutcome={pick?.decision.outcome ?? null}
+            extraUsage={pick?.extraUsage.get(row.key) ?? null}
             kinds={kinds}
             groupKinds={groupKinds}
             soleAccount={group.rows.length === 1}
@@ -492,7 +575,8 @@ function RunsOut({
       {lasting.weekEmptyAtMs
         ? t('quota_forecast.runs_out', { when: formatDayTime(lasting.weekEmptyAtMs, locale) })
         : t('quota_forecast.lasts', { when: formatDayTime(lasting.untilMs, locale) })}
-      <span aria-hidden="true"> ›</span>
+      {/* A no-break space, so a narrow row never leaves the chevron alone on a line. */}
+      <span aria-hidden="true">{'\u00a0›'}</span>
     </button>
   );
 }
@@ -507,6 +591,12 @@ function reasonText(reason: string, t: TFunction, locale?: string): string {
 
 interface LedgerRowItemProps {
   row: LedgerRow;
+  /** Its place in the likely pick for the model chosen, null when none is. */
+  pickRow?: PickRow | null;
+  /** The outcome of the pick for the model chosen, `pick` when a new session gets an account. */
+  pickOutcome?: string | null;
+  /** Its seat's extra usage reading, on the row it is counted on; null for none. */
+  extraUsage?: QuotaPilotExtraUsage | null;
   kinds: string[];
   groupKinds: Set<string>;
   /** The provider has one account, so saying new sessions get it adds nothing. */
@@ -523,6 +613,9 @@ interface LedgerRowItemProps {
 
 function LedgerRowItem({
   row,
+  pickRow = null,
+  pickOutcome = null,
+  extraUsage = null,
   kinds,
   groupKinds,
   soleAccount,
@@ -609,7 +702,21 @@ function LedgerRowItem({
       })}
 
       <div className={styles.routing}>
-        {blocked ? (
+        {pickRow ? (
+          // The pick for the model chosen: why it ranks here, and the session's facts apart.
+          <>
+            {pickRow.row.chosen && pickOutcome === 'pick' && (
+              <span className={styles.next}>{t('quota_ledger.pick_likely')}</span>
+            )}
+            {pickRow.bound && <span className={styles.tag}>{t('quota_ledger.pick_bound')}</span>}
+            {pickRow.takeover && (
+              <span className={styles.tag}>{t('quota_ledger.pick_takes_over')}</span>
+            )}
+            <span className={styles.rank} data-tone={rankTone(pickRow.row.reasonCode)}>
+              {rankText(t, pickRow.row, now, locale)}
+            </span>
+          </>
+        ) : blocked ? (
           <span className={styles.blocked}>{reason}</span>
         ) : row.resting ? (
           // Not used up: it rests after failures in a row, and is tried again at a time.
@@ -619,7 +726,8 @@ function LedgerRowItem({
               minutes: Math.max(1, Math.round((row.resting.untilMs - now) / 60000)),
             })}
           </span>
-        ) : row.next && !soleAccount ? (
+        ) : row.next && !soleAccount && !pickOutcome ? (
+          // With a model chosen, the pick says who is first; the provider's order does not.
           <span className={styles.next} title={t('quota_ledger.next_title')}>
             {t('quota_ledger.next')}
           </span>
@@ -643,7 +751,33 @@ function LedgerRowItem({
           </span>
         )}
       </div>
+      {extraUsage && <ExtraUsageLine reading={extraUsage} now={now} />}
     </li>
+  );
+}
+
+/**
+ * A Claude account's extra usage as last read, apart from its included quota: what was read and
+ * when, never an amount, and beside an "on" the note that nothing picks by it while Claude may
+ * still charge (06c, What 08 renders). It moves nothing and offers no action.
+ */
+function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: number }) {
+  const { t } = useTranslation();
+  const kind = extraUsageKind(reading);
+  const stale = reading.stale && reading.reasonCode !== 'extra_usage_unread';
+  const text = kind.known
+    ? t(`quota_ledger.extra_${kind.key}${stale ? '_was' : ''}`)
+    : t('quota_ledger.extra_other', {
+        reason: reading.reason || t('quota_ledger.pick_no_explanation'),
+      });
+  return (
+    <div className={styles.extra} data-stale={stale ? 'true' : undefined}>
+      <span className={styles.extraReading}>
+        {text}
+        <ReadingAge at={reading.readAtMs} now={now} stale={stale} />
+      </span>
+      {kind.on && <span className={styles.extraNote}>{t('quota_ledger.extra_note')}</span>}
+    </div>
   );
 }
 

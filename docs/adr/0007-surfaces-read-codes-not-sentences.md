@@ -2,7 +2,9 @@
 
 Status: accepted. Pick reasons are coded in this source build: the model snapshot's `preview`
 ([Serving accounts](../architecture.md#serving-accounts)) gives each `reason` its `reason_code`
-and `reason_params`. The band and the page still read sentences.
+and `reason_params`, and the Ledger's likely pick words the preview by those codes alone
+([The page](../architecture.md#the-page)). The band, and the rest of the page, still read
+sentences.
 
 quota-pilot is the only place that decides (which account, which model, why), and the band and the
 page only show it ([quota-pilot](../architecture.md#quota-pilot)). In 0.1.x they find out what

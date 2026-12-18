@@ -71,6 +71,8 @@ export interface QuotaPilotProvider {
   credentials: QuotaPilotCredential[];
   /** Sessions in use that run `model` while `from` is used up on every account. */
   fallbacks: QuotaPilotFallback[];
+  /** The models its accounts are registered for, which a model view can be asked for. */
+  models: string[];
 }
 
 export interface QuotaPilotFallback {
@@ -97,6 +99,109 @@ export interface QuotaPilotSnapshot {
   lastError: string;
   /** When that error happened; null when none, or from a plugin older than 0.2.3. */
   lastErrorAtMs: number | null;
+  /** Sessions the plugin holds, most recently seen first. */
+  sessions: QuotaPilotSessionInUse[];
+}
+
+/** A session the plugin holds: its raw id, which a model view's preview can be asked for. */
+export interface QuotaPilotSessionInUse {
+  id: string;
+  provider: string;
+  model: string;
+  authId: string;
+  authLabel: string;
+  lastSeenMs: number | null;
+}
+
+/**
+ * Claude extra usage as one usage answer said it: categories only, never an amount. Evidence
+ * beside the included quota: nothing picks, orders or permits by it.
+ */
+export interface QuotaPilotExtraUsage {
+  enabled: string;
+  left: string;
+  /** `extra_usage_some_left`, `extra_usage_off`…: the page words it by this. */
+  reasonCode: string;
+  /** The plugin's English, for a code the page does not know. */
+  reason: string;
+  readAtMs: number | null;
+  stale: boolean;
+}
+
+/** One sign-in of the provider as the model view counts it. */
+export interface QuotaPilotServingRow {
+  id: string;
+  label: string;
+  /** `serving`, `same_account`, `disabled`, `not_registered` or `unchecked`. */
+  status: string;
+  /** For `same_account`: the row it is counted under. */
+  countedUnder: string;
+  /** The full account reference, '' when it has none. */
+  reference: string;
+  /** Why it has none: `identity_unverified`. */
+  referenceReason: string;
+  /** Only a `serving` row's: the seat's latest reading, once per seat. */
+  extraUsage: QuotaPilotExtraUsage | null;
+}
+
+/** Which accounts serve one model, and whether that is known. */
+export interface QuotaPilotServing {
+  provider: string;
+  model: string;
+  /** `checked`, `unchecked` or `unserved`. */
+  status: string;
+  health: QuotaPilotHealth;
+  accounts: number;
+  rows: QuotaPilotServingRow[];
+}
+
+/** One account as a decision ranked it; a row not offered comes after, with order 0. */
+export interface QuotaPilotDecisionRow {
+  authId: string;
+  label: string;
+  order: number;
+  offered: boolean;
+  chosen: boolean;
+  reasonCode: string;
+  reason: string;
+  params: Record<string, string>;
+  /** When it can serve again, if it cannot now. */
+  backAtMs: number | null;
+  /** The oldest reading its rank rests on. */
+  readAtMs: number | null;
+}
+
+/**
+ * The decision a request for the model would meet now, from the code the pick runs: for a new
+ * session, or for the session named. It changes nothing and permits nothing.
+ */
+export interface QuotaPilotDecision {
+  model: string;
+  /** The session asked about, '' for a new one. */
+  session: string;
+  /** `pick`, `keep`, `decline`, `wait` or `host`. */
+  outcome: string;
+  authId: string;
+  label: string;
+  reasonCode: string;
+  reason: string;
+  params: Record<string, string>;
+  /** The account the session is bound to, offered or not. */
+  bound: string;
+  /** The account a failover of it would take now. */
+  takeover: string;
+  retryAtMs: number | null;
+  /** `assumed` for a preview: the proxy can still leave out an account. */
+  offer: string;
+  /** What it cannot know: `offer_assumed`, `registry_unchecked`… */
+  uncertain: string[];
+  rows: QuotaPilotDecisionRow[];
+}
+
+/** The model snapshot's own parts. */
+export interface QuotaPilotModelView {
+  serving: QuotaPilotServing;
+  preview: QuotaPilotDecision;
 }
 
 /** Token counts summed over requests. */

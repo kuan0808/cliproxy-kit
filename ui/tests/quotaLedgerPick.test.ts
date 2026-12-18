@@ -1,0 +1,367 @@
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import i18n from '@/i18n';
+import { submitKey } from '@/services/api/client';
+import {
+  CLAUDE_MODEL_COOLING_PATH,
+  normalizeQuotaPilotModelView,
+  normalizeQuotaPilotSnapshot,
+  quotaPilotApi,
+} from '@/services/api/quotaPilot';
+import {
+  QuotaLedgerView,
+  type QuotaLedgerViewProps,
+} from '@/features/quota/components/QuotaLedger';
+import { PickPanel } from '@/features/quota/components/QuotaPick';
+import {
+  buildLedgerPick,
+  extraUsageKind,
+  inPickOrder,
+  withinClaude,
+  type LedgerPick,
+} from '@/features/quota/pickModel';
+import { rankText } from '@/features/quota/pickText';
+import type { QuotaPilotModelView } from '@/types';
+import { rawModelView } from './fixtures/quotaPilotModelView';
+import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
+
+const snapshot = normalizeQuotaPilotSnapshot({
+  ...rawSnapshot,
+  providers: {
+    ...rawSnapshot.providers,
+    claude: {
+      ...rawSnapshot.providers.claude,
+      models: ['claude-fable-5-2', 'claude-opus-5-5'],
+    },
+  },
+})!;
+const view = normalizeQuotaPilotModelView(rawModelView)!;
+const ALICE = 'claude-alice@example.com.json';
+const ALICE_2 = 'claude-alice-2@example.com.json';
+const BOB = 'claude-bob@example.com.json';
+
+/** The fixture with its preview and serving rows changed as `edit` says. */
+const viewWith = (edit: (raw: typeof rawModelView) => void): QuotaPilotModelView => {
+  const raw = structuredClone(rawModelView);
+  edit(raw);
+  return normalizeQuotaPilotModelView(raw)!;
+};
+
+const ledger = (pick: LedgerPick, props: Partial<QuotaLedgerViewProps> = {}) =>
+  renderToStaticMarkup(
+    createElement(QuotaLedgerView, {
+      tab: 'all',
+      search: '',
+      resolvedTheme: 'light',
+      snapshot: { status: 'live', snapshot, failure: null },
+      showEmails: false,
+      onShowEmailsChange: () => {},
+      now: NOW_MS,
+      choice: 'claude|claude-fable-5-2',
+      pick: { status: 'live', pick, failure: null },
+      ...props,
+    })
+  );
+
+const panel = (pick: LedgerPick) =>
+  renderToStaticMarkup(
+    createElement(PickPanel, {
+      snapshot,
+      choice: 'claude|claude-fable-5-2',
+      onChoice: () => {},
+      session: '',
+      onSession: () => {},
+      state: { status: 'live', pick, failure: null },
+      nameOf: (_id: string, label: string) => label,
+      now: NOW_MS,
+    })
+  );
+
+const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+/** Each extra usage line's own words, apart from the rest of the row. */
+const extraLines = (html: string) =>
+  [...html.matchAll(/<div class="[^"]*extra[^"]*"[^>]*>(.*?)<\/div>/g)].map((m) => text(m[1]));
+
+beforeAll(async () => {
+  await i18n.changeLanguage('en');
+});
+
+describe('the likely pick, from the model snapshot', () => {
+  test('the winner, the account ranked after it, and the order', () => {
+    const pick = buildLedgerPick(view);
+    expect(pick.chosen?.authId).toBe(BOB);
+    expect(pick.runnerUp?.authId).toBe(ALICE);
+    expect(pick.order).toEqual([BOB, ALICE]);
+    expect(pick.allResting).toBe(false);
+    expect(pick.stop).toBeNull();
+    expect(inPickOrder([ALICE, 'claude-unranked.json', BOB], (id) => id, pick)).toEqual([
+      BOB,
+      ALICE,
+      'claude-unranked.json',
+    ]);
+  });
+
+  test('extra usage comes from a serving row only, never a duplicate or a decision row', () => {
+    const pick = buildLedgerPick(view);
+    expect(pick.extraUsage.get(ALICE)?.reasonCode).toBe('extra_usage_some_left');
+    // The decision row says used up; the serving row, which the page reads, says off.
+    expect(pick.extraUsage.get(BOB)?.reasonCode).toBe('extra_usage_off');
+    expect(pick.extraUsage.has(ALICE_2)).toBe(false);
+    expect(view.serving.rows.find((row) => row.id === ALICE_2)?.extraUsage).toBeNull();
+    expect('extraUsage' in view.preview.rows[0]).toBe(false);
+  });
+
+  test('says each uncertainty it knows, and any other once', () => {
+    expect(buildLedgerPick(view).notes).toEqual(['offer_assumed', 'other']);
+  });
+
+  test('marks the bound account and the takeover from the session asked about', () => {
+    const asked = viewWith((raw) => {
+      Object.assign(raw.preview, {
+        session: 's1',
+        outcome: 'keep',
+        auth_id: ALICE,
+        reason_code: 'kept',
+        bound: ALICE,
+        takeover: BOB,
+      });
+    });
+    const pick = buildLedgerPick(view, asked);
+    expect(pick.rows.get(ALICE)).toMatchObject({ bound: true, takeover: false });
+    expect(pick.rows.get(BOB)).toMatchObject({ bound: false, takeover: true });
+    const html = ledger(pick);
+    expect(text(html)).toContain('This session is bound here');
+    expect(text(html)).toContain('Takes over this session');
+    expect(text(panel(pick))).toContain('If a••• cannot serve, b••• takes over');
+  });
+
+  test('every account resting keeps the original order and never says stopped (S1/S2)', () => {
+    const resting = viewWith((raw) => {
+      Object.assign(raw.preview, { auth_id: ALICE, retry_at: '2026-10-04T00:30:00Z' });
+      for (const row of raw.preview.rows) {
+        Object.assign(row, {
+          reason_code: 'resting',
+          chosen: row.auth_id === ALICE,
+          reason_params: { until: '2026-10-04T00:30:00Z' },
+          back_at: '2026-10-04T00:30:00Z',
+        });
+      }
+    });
+    const pick = buildLedgerPick(resting);
+    expect(pick.allResting).toBe(true);
+    expect(pick.stop).toBeNull();
+    expect(pick.chosen?.authId).toBe(ALICE);
+    const words = text(panel(pick));
+    expect(words).toContain('New sessions likely get a•••');
+    expect(words).toContain('Keeps the original account order');
+    // The time it is back is said once.
+    expect(words.match(/30 minutes/g)).toHaveLength(1);
+    expect(words.toLowerCase()).not.toMatch(/stop|wait/);
+
+    // C3 is worded only for a path qualified to stop, which none is: a synthetic capability.
+    const qualified = buildLedgerPick(resting, null, { stopQualified: true });
+    expect(qualified.stop).toEqual({ retryAtMs: Date.parse('2026-10-04T00:30:00Z') });
+    expect(text(panel(qualified))).toContain('New sessions wait; try again at');
+    expect(text(panel(qualified))).toContain('in about 30 min');
+  });
+});
+
+describe('the pick in words', () => {
+  test('heads with the likely account and why against the runner-up', () => {
+    const words = text(panel(buildLedgerPick(view)));
+    expect(words).toContain('New sessions likely get b•••');
+    expect(words).toContain('b•••: Weekly quota resets');
+    expect(words).toContain('Next: a•••: Weekly quota used up · back in 11 hours');
+    expect(words).toContain('cooling down or weighted 0');
+    expect(words).toContain('Something else it depends on is not known yet.');
+  });
+
+  test('a low, resting or left-out row says why, and when it is back', () => {
+    const row = view.preview.rows[1];
+    const words = (reasonCode: string, params: Record<string, string>) =>
+      rankText(i18n.t, { ...row, reasonCode, params, backAtMs: null }, NOW_MS, 'en');
+    expect(
+      words('five_hour_low', { window: '5h', floor_percent: '30', back_at: '2026-10-04T02:00:00Z' })
+    ).toBe('5-hour quota below the 30% floor · back in 2 hours');
+    expect(words('resting', { until: '2026-10-04T00:20:00Z' })).toBe(
+      'Resting · back in 20 minutes'
+    );
+    expect(words('not_offered', {})).toBe('Not offered now');
+    expect(words('not_registered', {})).toBe('The proxy does not run this model on it');
+    expect(words('quota_unknown', { window: '7d_fable' })).toBe('Weekly Fable quota not known');
+  });
+
+  test('a code it does not know reads as the plugin wrote it', () => {
+    const row = { ...view.preview.rows[0], reasonCode: 'a_new_rank', reason: 'a new rank' };
+    expect(rankText(i18n.t, row, NOW_MS, 'en')).toBe('a new rank');
+    expect(rankText(i18n.t, { ...row, reason: '' }, NOW_MS, 'en')).toBe(
+      'No explanation for this yet'
+    );
+    const decision = viewWith((raw) => {
+      raw.preview.outcome = 'a_new_outcome';
+      raw.preview.reason = 'something new';
+    });
+    expect(text(panel(buildLedgerPick(decision)))).toContain('something new');
+  });
+
+  test('a model no account serves, and an unchecked inventory, are said apart', () => {
+    const host = (status: string) =>
+      viewWith((raw) => {
+        raw.serving.status = status;
+        raw.serving.rows = [];
+        Object.assign(raw.preview, {
+          outcome: 'host',
+          auth_id: '',
+          reason_code: 'host',
+          reason_params: { why: 'no_candidates' },
+          uncertain: status === 'unchecked' ? ['registry_unchecked', 'inventory_unread'] : [],
+          rows: [],
+        });
+      });
+    expect(text(panel(buildLedgerPick(host('unserved'))))).toContain('No account serves Fable 5.2');
+    expect(text(ledger(buildLedgerPick(host('unserved'))))).not.toContain('First for new sessions');
+    const unchecked = text(panel(buildLedgerPick(host('unchecked'))));
+    expect(unchecked).toContain('Not known yet which accounts serve Fable 5.2');
+    expect(unchecked).toContain('has not been read yet');
+  });
+
+  test('offers the full account reference to copy, once per sign-in', () => {
+    const html = panel(buildLedgerPick(view));
+    expect(html).toContain('<details');
+    expect(text(html)).toContain('claude:alice-ref');
+    expect(text(html)).toContain('Identity not verified: no reference');
+  });
+});
+
+describe('the extra usage line', () => {
+  test('says what was read, apart from the quota, with no amount', () => {
+    const lines = extraLines(ledger(buildLedgerPick(view)));
+    expect(lines).toHaveLength(2);
+    const [alice, bob] = [
+      lines.find((l) => l.includes('was on')),
+      lines.find((l) => l.includes('off')),
+    ];
+    expect(alice).toContain('Extra usage was on, some left');
+    expect(alice).toContain('Quota Pilot does not pick accounts by extra usage');
+    expect(bob).toContain('Extra usage: off');
+    expect(bob).not.toContain('does not pick');
+    for (const line of lines) {
+      expect(line).not.toMatch(/\d+\s*%|[$€£¥]|USD|available|can serve|will be charged|resets?\b/i);
+    }
+  });
+
+  test('the note sits beside every reading that is on, used up too', () => {
+    for (const [code, words, note] of [
+      ['extra_usage_used_up', 'Extra usage: on, used up', true],
+      ['extra_usage_left_unknown', 'Extra usage: on, amount left unknown', true],
+      ['extra_usage_unverified', 'Extra usage: mentioned, cannot be confirmed', false],
+      ['extra_usage_absent', 'Extra usage: not in the last reading', false],
+      ['extra_usage_unread', 'Extra usage: not read yet', false],
+      ['extra_usage_from_later', 'Extra usage: a later reading', false],
+    ] as const) {
+      const pick = buildLedgerPick(
+        viewWith((raw) => {
+          Object.assign(raw.serving.rows[2].extra_usage!, {
+            reason_code: code,
+            reason: 'a later reading',
+            stale: code === 'extra_usage_unread',
+          });
+        })
+      );
+      const line = extraLines(ledger(pick)).find((l) => !l.includes('was on'))!;
+      expect(line).toContain(words);
+      expect(line.includes('does not pick accounts by extra usage')).toBe(note);
+    }
+    expect(extraUsageKind({ ...view.serving.rows[0].extraUsage!, reasonCode: 'x' })).toEqual({
+      key: '',
+      known: false,
+      on: false,
+    });
+  });
+
+  test('is on no row while no model is chosen', () => {
+    expect(extraLines(ledger(buildLedgerPick(view), { pick: { status: 'idle' } }))).toEqual([]);
+  });
+
+  test('reads in Traditional Chinese, the note in two parts', async () => {
+    await i18n.changeLanguage('zh-TW');
+    try {
+      const lines = extraLines(ledger(buildLedgerPick(view)));
+      expect(lines.join(' ')).toContain('額外用量：之前讀到已開啟，還有剩');
+      expect(lines.join(' ')).toContain(
+        'Quota Pilot 不會依額外用量挑選帳號。這個帳號的方案內額度用完後，分到這裡的請求仍可能由 Claude 計費。'
+      );
+      expect(lines.join(' ')).toContain('額外用量：未開啟');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+});
+
+describe('the Ledger around the pick', () => {
+  test('keeps the plugin settings link and adds no other', () => {
+    const html = ledger(buildLedgerPick(view));
+    expect(text(html)).toContain('Plugin settings');
+    expect(html).not.toMatch(/href="[^"]*settings/i);
+  });
+
+  test('a fallback within Claude notes model-level cooling, from the host setting alone', () => {
+    const within = {
+      ...snapshot,
+      config: { ...snapshot.config, fallbackMap: { 'claude-fable-5-2': 'claude-opus-5-5' } },
+    };
+    const words = (cooling: boolean | 'unknown' | null) =>
+      text(
+        ledger(buildLedgerPick(view), {
+          snapshot: { status: 'live', snapshot: within, failure: null },
+          cooling,
+        })
+      );
+    expect(words(false)).toContain('model-level-cooling: true on the proxy');
+    expect(words('unknown')).toContain('could not check model-level-cooling');
+    expect(words(true)).not.toContain('model-level-cooling');
+    expect(withinClaude('claude-fable-5-2', 'claude-opus-5-5')).toBe(true);
+    expect(withinClaude('claude', 'codex:gpt-6-sol')).toBe(false);
+  });
+});
+
+describe('reading the pick changes nothing', () => {
+  const realFetch = globalThis.fetch;
+  const calls: { url: string; method: string }[] = [];
+  const answer = (status: number, body: unknown) => {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? 'GET' });
+      return new Response(JSON.stringify(body), { status });
+    }) as typeof fetch;
+  };
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    calls.length = 0;
+  });
+
+  test('one GET of the model snapshot, with the session when asked', async () => {
+    submitKey('k1');
+    answer(200, rawModelView);
+    await quotaPilotApi.getModelView('claude', 'claude-fable-5-2');
+    await quotaPilotApi.getModelView('claude', 'claude-fable-5-2', 'abc/def');
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'GET']);
+    expect(calls[0].url).toEndWith(
+      '/v0/management/quota-pilot/snapshot?provider=claude&model=claude-fable-5-2'
+    );
+    expect(calls[1].url).toEndWith('&session=abc%2Fdef');
+  });
+
+  test('model-level cooling is read by its own path; not set is off', async () => {
+    submitKey('k1');
+    answer(200, true);
+    expect(await quotaPilotApi.getClaudeModelCooling()).toBe(true);
+    answer(404, { error: 'not_found' });
+    expect(await quotaPilotApi.getClaudeModelCooling()).toBe(false);
+    answer(500, { error: 'read_failed' });
+    expect(quotaPilotApi.getClaudeModelCooling()).rejects.toThrow();
+    expect(calls.every((call) => call.url.endsWith(CLAUDE_MODEL_COOLING_PATH))).toBe(true);
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+});

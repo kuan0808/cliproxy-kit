@@ -1,0 +1,291 @@
+/**
+ * The words of the Ledger's likely pick: each code the plugin gives, as the page says it. Pure,
+ * so a code this page does not know falls back to the plugin's own sentence (docs/adr/0007).
+ */
+
+import type { TFunction } from 'i18next';
+import { formatRelativeInstant } from '@/utils/time/relativeTime';
+import type { QuotaPilotDecision, QuotaPilotDecisionRow, QuotaPilotSessionInUse } from '@/types';
+import type { LedgerPick } from './pickModel';
+import { DAY_MS } from './timelineModel';
+import { formatDayTime, kindLabel, modelName } from './usageFormat';
+import { moveWhy } from './usageEvents';
+
+/** An instant as the Ledger gives a reset: how long from now within a day, the day beyond. */
+export const whenText = (atMs: number, now: number, locale?: string) =>
+  atMs - now < DAY_MS && atMs > now
+    ? formatRelativeInstant(atMs, now, locale)
+    : formatDayTime(atMs, locale);
+
+/** A window's quota, "Weekly Fable quota", with the space Chinese keeps before Latin text. */
+function quotaOf(t: TFunction, window: string, locale?: string) {
+  const label = kindLabel(t, window, locale);
+  const spaced = locale?.startsWith('zh') && /[\x21-\x7e]$/.test(label) ? `${label} ` : label;
+  return t('quota_ledger.pick_quota', { window: spaced });
+}
+
+const instant = (value: string | undefined) => {
+  const ms = value ? Date.parse(value) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/** Why a decision row ranks where it does, or was left out, in words; by its code alone. */
+export function rankText(
+  t: TFunction,
+  row: QuotaPilotDecisionRow,
+  now: number,
+  locale?: string
+): string {
+  const { params } = row;
+  const quota = quotaOf(t, params.window ?? '', locale);
+  const back = row.backAtMs ?? instant(params.back_at);
+  const backText = back !== null && back > now ? whenText(back, now, locale) : '';
+  switch (row.reasonCode) {
+    case 'ready': {
+      const reset = instant(params.reset_at);
+      if (!params.window) break;
+      return reset !== null && reset > now
+        ? t('quota_ledger.pick_rank_ready', { quota, when: whenText(reset, now, locale) })
+        : t('quota_ledger.pick_rank_ready_plain', { quota });
+    }
+    case 'quota_unknown':
+      return params.window
+        ? t('quota_ledger.pick_rank_unknown', { quota })
+        : t('quota_ledger.reason_unknown');
+    case 'nonweekly_measured':
+      return t('quota_ledger.reason_nonweekly');
+    case 'five_hour_low':
+      if (!params.window) break;
+      return t(backText ? 'quota_ledger.pick_rank_low_back' : 'quota_ledger.pick_rank_low', {
+        quota,
+        floor: params.floor_percent ?? '',
+        when: backText,
+      });
+    case 'used_up':
+      if (!params.window) break;
+      return t(backText ? 'quota_ledger.pick_rank_used_back' : 'quota_ledger.pick_rank_used', {
+        quota,
+        when: backText,
+      });
+    case 'resting': {
+      const until = instant(params.until) ?? back;
+      return until !== null && until > now
+        ? t('quota_ledger.pick_rank_resting', { when: whenText(until, now, locale) })
+        : t('quota_ledger.pick_rank_resting_plain');
+    }
+    case 'disabled':
+      return t('quota_ledger.reason_disabled');
+    case 'cooling_other_model':
+      return t('quota_ledger.reason_cooling');
+    case 'not_offered':
+      return t('quota_ledger.pick_rank_not_offered');
+    case 'not_registered':
+      return t('quota_ledger.pick_rank_not_registered');
+  }
+  // A code this page does not know: the plugin's sentence, and nothing follows from it.
+  return row.reason || t('quota_ledger.pick_no_explanation');
+}
+
+/** How a rank reads: red where the account cannot serve now, orange for a rest. */
+export const rankTone = (code: string) =>
+  code === 'used_up' || code === 'disabled' || code === 'not_registered'
+    ? 'blocked'
+    : code === 'resting'
+      ? 'resting'
+      : 'plain';
+
+export type NameOf = (id: string, label: string) => string;
+/** A decision row's account as the Ledger names it, or the account with that id. */
+export type NameOfRow = (row: QuotaPilotDecisionRow | null, id?: string) => string;
+
+/** "a••• · Fable 5.2 · 3 min ago", and the id's start where two would read the same. */
+export function sessionOption(
+  t: TFunction,
+  item: QuotaPilotSessionInUse,
+  all: QuotaPilotSessionInUse[],
+  nameOf: NameOf,
+  now: number,
+  locale?: string
+) {
+  const parts = [
+    t('quota_ledger.pick_session_on', { account: nameOf(item.authId, item.authLabel) }),
+    modelName(item.model),
+  ];
+  if (item.lastSeenMs !== null) parts.push(formatRelativeInstant(item.lastSeenMs, now, locale));
+  const text = parts.join(' · ');
+  const alike = all.filter(
+    (other) =>
+      other.authId === item.authId &&
+      other.model === item.model &&
+      other.lastSeenMs !== null &&
+      item.lastSeenMs !== null &&
+      formatRelativeInstant(other.lastSeenMs, now, locale) ===
+        formatRelativeInstant(item.lastSeenMs, now, locale)
+  );
+  return alike.length > 1 ? `${text} · ${item.id.slice(0, 8)}` : text;
+}
+
+/** The heading: the account a new session likely gets, or why the plugin leaves it to the proxy. */
+export function headText(
+  t: TFunction,
+  pick: LedgerPick,
+  model: string,
+  name: NameOfRow,
+  now: number,
+  locale?: string
+) {
+  const { decision } = pick;
+  if (pick.stop) {
+    // A qualified path only (synthetic in this release): the C3 words, with the retry when known.
+    const at = pick.stop.retryAtMs;
+    return at !== null && at > now
+      ? t('quota_ledger.pick_stop', {
+          time: formatDayTime(at, locale),
+          minutes: Math.max(1, Math.ceil((at - now) / 60_000)),
+        })
+      : t('quota_ledger.pick_stop_unknown');
+  }
+  return outcomeText(t, decision, pick, model, name, now, locale, 'new');
+}
+
+function outcomeText(
+  t: TFunction,
+  decision: QuotaPilotDecision,
+  pick: LedgerPick,
+  model: string,
+  name: NameOfRow,
+  now: number,
+  locale: string | undefined,
+  who: 'new' | 'session'
+) {
+  const account = name(null, decision.authId);
+  switch (decision.outcome) {
+    case 'pick':
+      return who === 'new'
+        ? t('quota_ledger.pick_new', { account })
+        : t('quota_ledger.pick_session_gets', { account });
+    case 'host': {
+      const why = decision.params.why;
+      if (why === 'no_candidates')
+        return t(
+          pick.serving === 'unserved'
+            ? 'quota_ledger.pick_host_unserved'
+            : 'quota_ledger.pick_host_unchecked',
+          { model }
+        );
+      if (why === 'unsupported_provider') return t('quota_ledger.pick_host_provider');
+      return t('quota_ledger.pick_host');
+    }
+    case 'keep':
+      return t(
+        decision.params.switched === 'true'
+          ? 'quota_ledger.pick_session_keep_switched'
+          : 'quota_ledger.pick_session_keep',
+        { account }
+      );
+    case 'decline': {
+      const at = decision.retryAtMs;
+      return t('quota_ledger.pick_session_decline', {
+        account: name(null, decision.params.account || decision.authId),
+        when: at !== null ? whenText(at, now, locale) : '',
+      });
+    }
+    case 'wait':
+      return t('quota_ledger.pick_session_wait', { account });
+  }
+  return decision.reason || t('quota_ledger.pick_no_explanation');
+}
+
+/**
+ * Why the account given wins: its deciding reading or reset against the runner-up's, or, when it
+ * cannot serve or rests, what holds it and when an account can serve again.
+ */
+export function whyText(
+  t: TFunction,
+  pick: LedgerPick,
+  name: NameOfRow,
+  now: number,
+  locale?: string
+) {
+  const { chosen, runnerUp, decision } = pick;
+  if (!chosen) return '';
+  const own = rankText(t, chosen, now, locale);
+  if (chosen.reasonCode !== 'ready') {
+    const retry = decision.retryAtMs;
+    // Its own rank already says when it is back; the retry is said only when it differs.
+    const back = instant(chosen.params.until) ?? chosen.backAtMs ?? instant(chosen.params.back_at);
+    return retry !== null && retry > now && retry !== back
+      ? t('quota_ledger.pick_why_held_retry', {
+          account: name(chosen),
+          rank: own,
+          when: whenText(retry, now, locale),
+        })
+      : t('quota_ledger.pick_why_held', { account: name(chosen), rank: own });
+  }
+  if (!runnerUp) return t('quota_ledger.pick_why_only', { account: name(chosen), rank: own });
+  const mine = instant(chosen.params.reset_at);
+  const theirs = instant(runnerUp.params.reset_at);
+  if (
+    runnerUp.reasonCode === 'ready' &&
+    runnerUp.params.window === chosen.params.window &&
+    mine !== null &&
+    theirs !== null &&
+    mine < theirs &&
+    mine > now
+  ) {
+    return t('quota_ledger.pick_why_sooner', {
+      quota: quotaOf(t, chosen.params.window ?? '', locale),
+      when: whenText(mine, now, locale),
+      runner: name(runnerUp),
+      runnerWhen: whenText(theirs, now, locale),
+    });
+  }
+  return t('quota_ledger.pick_why_runner', {
+    account: name(chosen),
+    rank: own,
+    runner: name(runnerUp),
+    runnerRank: rankText(t, runnerUp, now, locale),
+  });
+}
+
+/** What the session asked about would meet: kept, moved and why, held or new. */
+export function sessionText(
+  t: TFunction,
+  asked: QuotaPilotDecision,
+  pick: LedgerPick,
+  model: string,
+  name: NameOfRow,
+  now: number,
+  locale?: string
+) {
+  const account = name(null, asked.authId);
+  if (asked.outcome === 'pick' && asked.reasonCode === 'binding_left' && asked.bound) {
+    const from = name(null, asked.bound);
+    const move = asked.params.move ?? '';
+    const why =
+      move === 'hung'
+        ? t('quota_ledger.pick_left_hung', { from })
+        : moveWhy(
+            t,
+            move,
+            {
+              kind: '',
+              status: 0,
+              waitMs: 0,
+              count: 0,
+              reason: asked.params.cause ?? '',
+              model: '',
+              retries: 0,
+              lastRetry: null,
+              answered: false,
+            },
+            from,
+            asked.model,
+            locale
+          );
+    return t('quota_ledger.pick_session_leaves', { from, account, why });
+  }
+  if (asked.outcome === 'pick' && !asked.bound)
+    return t('quota_ledger.pick_session_unbound', { account });
+  return outcomeText(t, asked, pick, model, name, now, locale, 'session');
+}

@@ -29,6 +29,37 @@ func TestOnlyServingAccountsDecideModelHealth(t *testing.T) {
 	}
 }
 
+// The management snapshot names the models each provider's accounts serve, by the registry, so the
+// page can preview a pick for one; the band's snapshot names none.
+func TestTheManagementSnapshotListsTheModelsItsAccountsServe(t *testing.T) {
+	s, _ := newTestState()
+	s.UpdateInventory([]CredInfo{
+		{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude", Disabled: true},
+		{ID: "c", Provider: "codex"}, {ID: "d", Provider: "codex", Index: "9"},
+	})
+	s.UpdateRegistry([]Registered{
+		{ID: "a", Provider: "claude", Models: []string{"claude-opus-5-5", "Claude-Fable-5-2[1m]"}},
+		{ID: "b", Provider: "claude", Models: []string{"claude-haiku-5-5"}},
+		{ID: "c", Provider: "codex", Models: []string{"gpt-astra(high)", "gpt-sol"}},
+		{ID: "d", Provider: "codex", Index: "4", Models: []string{"gpt-stale"}}, // another login's registration
+		{ID: "gone", Provider: "claude", Models: []string{"claude-gone"}},
+	})
+	snap := s.Build()
+	for provider, want := range map[string][]string{
+		"claude": {"claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5"},
+		"codex":  {"gpt-astra", "gpt-sol"},
+	} {
+		if got := snap.Providers[provider].Models; !slices.Equal(got, want) {
+			t.Errorf("%s models = %q, want %q", provider, got, want)
+		}
+	}
+	for provider, view := range s.BuildForBand("", "", "").Providers {
+		if view.Models != nil {
+			t.Errorf("the band's %s view names models %q", provider, view.Models)
+		}
+	}
+}
+
 func TestServingSnapshotSeparatesMembersFromOffers(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory([]CredInfo{

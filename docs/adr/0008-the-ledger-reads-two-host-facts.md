@@ -1,6 +1,7 @@
 # The ledger reads two facts from the proxy itself
 
-Status: the models half built in 0.3.0, in quota-pilot (note below); the cooling half pending.
+Status: the models half built in 0.3.0, in quota-pilot; the cooling half built in this source
+build, in the page (notes below).
 
 A fallback rule ([Running another model](../architecture.md#running-another-model-when-one-is-used-up))
 can be made useless by two things only CLIProxyAPI knows: the models its accounts serve, and its
@@ -51,3 +52,10 @@ the band's pane and the ledger say so beside the rule. It does more than annotat
 target stops the chain, so no route starts and the band offers none, before a session is sent to a
 model that would fail there and cool the account. The cooling half is not built: no host call hands
 a plugin the setting, and the README asks the owner to turn it on.
+
+Note, the cooling half: the page reads `upstream.claude.model-level-cooling` by its own path
+(`GET /v8/management/config/upstream/claude/model-level-cooling`), only while a fallback rule runs
+from one Claude model to another, and only that value. `true` says nothing; a 404, the path not
+set, is off and the Ledger says the rule needs it; any other failure says "could not check". It
+annotates the rule and nothing else: no routing, pick or stop follows from it, and the plugin never
+sees the value.

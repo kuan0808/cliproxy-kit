@@ -12,6 +12,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -215,7 +216,21 @@ func TestStandInLab(t *testing.T) {
 			h.Set("x-codex-secondary-used-percent", strconv.FormatFloat(last[a.id][0]*100, 'f', 2, 64))
 			h.Set("x-codex-secondary-reset-at", strconv.FormatInt(reset.Unix(), 10))
 		}
-		state.Observe(core.Usage{Provider: a.provider, Model: "m", SessionID: a.provider + ":s", AuthID: a.id, RequestedAt: now.Add(-time.Minute), ResponseHeader: h})
+		model := fableM
+		if a.provider == "codex" {
+			model = gptM
+		}
+		state.Observe(core.Usage{Provider: a.provider, Model: model, SessionID: a.provider + ":s", AuthID: a.id, RequestedAt: now.Add(-time.Minute), ResponseHeader: h})
+		// The Claude poll's usage answer, with the same windows and made-up extra usage with no
+		// amount: on with what is left unknown for ada, off for cy, not mentioned for bo.
+		if extra, ok := map[string]string{ada: `,"extra_usage":{"is_enabled":true,"user_disabled":false,"disabled_reason":null,"currency":"EUR"}`,
+			cy: `,"extra_usage":{"is_enabled":false}`, bo: ""}[a.id]; ok {
+			body := fmt.Sprintf(`{"five_hour":{"utilization":%g,"resets_at":%q},"seven_day":{"utilization":%g,"resets_at":%q},`+
+				`"limits":[{"kind":"weekly_scoped","percent":%g,"resets_at":%q,"scope":{"model":{"display_name":"Fable"}}}]%s}`,
+				last[a.id][1]*100, fiveEnds[a.id].UTC().Format(time.RFC3339), last[a.id][0]*100, reset.UTC().Format(time.RFC3339),
+				last[a.id][2]*100, reset.UTC().Format(time.RFC3339), extra)
+			state.ReadUsage(a.id, a.provider, []byte(body), now.Add(-time.Minute))
+		}
 	}
 
 	write := func(name string, doc any) {
@@ -230,7 +245,22 @@ func TestStandInLab(t *testing.T) {
 	for _, rng := range []string{"7d", "14d", "38d"} {
 		write("timeline-"+rng+".json", buildTimeline(now.UnixMilli(), rng))
 	}
-	write("snapshot.json", state.Build())
+	snap := state.Build()
+	write("snapshot.json", snap)
+	// Each model's preview, for a new session and for each session in use of its provider, by
+	// `provider|model|session`.
+	previews := map[string]core.Snapshot{}
+	for provider, view := range snap.Providers {
+		for _, model := range view.Models {
+			previews[provider+"|"+model+"|"] = state.BuildForModel(provider, model, "")
+			for id, s := range snap.Sessions {
+				if s.Provider == provider {
+					previews[provider+"|"+model+"|"+id] = state.BuildForModel(provider, model, id)
+				}
+			}
+		}
+	}
+	write("models.json", previews)
 
 	// Every report the page can ask for, by `account|range`, and every session's detail, by
 	// `id|account|range`.
