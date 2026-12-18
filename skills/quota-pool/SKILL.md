@@ -1,6 +1,6 @@
 ---
 name: quota-pool
-description: Read the pooled quota of every account a CLIProxyAPI proxy routes to, per model, with the quota-pool CLI and the proxy's quota-pilot plugin. Use when deciding whether there is quota to start work on a model served through CLIProxyAPI, or when asked how much quota the proxy's Claude or Codex accounts have left.
+description: Read the pooled quota of every account a CLIProxyAPI proxy routes to, per model, with the quota-pool CLI and the proxy's quota-pilot plugin. Use when deciding whether there is quota to start work on a model served through CLIProxyAPI, on its week or on another window such as 30 days, or when asked how much quota the proxy's Claude or Codex accounts have left.
 ---
 
 # quota-pool
@@ -33,6 +33,25 @@ One call answers one decision: `quota-pool --model <each model the work needs> -
    `read_failure` when its last read failed. `"late"` can also mean this call timed out while
    the shared read continues. In that case, `weekly_read`, `weekly_left` and the verdict still
    use the readings the proxy already holds. A later call may show the completed reading.
+
+## Another window than the week (schema 2)
+
+The call above judges the week only. To decide on another window, ask for it by name:
+`quota-pool --schema-version 2 --model <model> --window <name> --floor <percent>`, for example
+`--window 30d`. A name is a duration in its largest exact unit (`5h`, `7d`, `30d`, never `168h`),
+with `@family` for a model's own week (`7d@fable`). Without `--window` the call lists each model's
+`windows` and gives no verdict. It needs `python3`.
+
+1. Exit 0 prints a schema 2 document that answers this call: `schema_version` is 2, and each
+   model has `windows` (the names its accounts hold), `window_status` and `verdict`.
+2. `window_status` `known`: `verdict` has the meanings above, for that window alone.
+   `unknown_window` (pick one of `windows` instead) or `ambiguous_window` (two limits share the
+   name; `choices` lists them): no verdict, so the window is unmeasured.
+3. Each row's `order` and `reason_code` say where a new session would most likely go and why, and
+   `reading` (`status`, `left`, `read_at`) the account's figure for the window.
+4. Exit 3 with `POOL_SCHEMA_UNSUPPORTED`, `POOL_RESPONSE_INVALID` or `POOL_V2_UNAVAILABLE`: the
+   window is unmeasured. Say so with the code. Never decide on the weekly call instead: a week with
+   quota left says nothing of a 30-day limit.
 
 ## Names
 

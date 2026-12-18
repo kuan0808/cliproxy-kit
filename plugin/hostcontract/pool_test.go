@@ -234,3 +234,33 @@ func TestAnAliasThatHidesItsFamilyIsJudgedOnTheAllModelsWeek(t *testing.T) {
 		}
 	}
 }
+
+// Schema 2 through the proxy's own host: its own resource answers a client key with the window
+// asked; a management key alone, a path beside it and the management prefix get no pool.
+func TestSchemaTwoIsItsOwnClientKeyResource(t *testing.T) {
+	d := addAccount(t, "H", "claude", "", "pool-model-h")
+	proxy.upstream.fail("H", withHeaders(map[string]float64{"5h": 0.1, "7d": 0.95}))
+	send(t, "pool-model-h", "H", d.ID)
+	const v2 = "/v0/resource/plugins/quota-pilot/pool-v2"
+	query := "?model=pool-model-h&window=7d&floor=15"
+	status, doc := call(t, http.MethodGet, v2+query, "", "Authorization", "Bearer "+clientKey)
+	models, _ := doc["models"].([]any)
+	if status != http.StatusOK || doc["schema_version"] != float64(2) || doc["window"] != "7d" || len(models) != 1 {
+		t.Fatalf("pool-v2 = %d %v", status, doc)
+	}
+	if m := models[0].(map[string]any); m["window_status"] != "known" || m["verdict"] != "short" {
+		t.Fatalf("pool-v2 model = %v", m)
+	}
+	for _, c := range []struct{ path, header, value string }{
+		{v2 + query, "X-Management-Key", managementKey},
+		{v2 + query, "Authorization", "Bearer " + managementKey},
+		{v2 + query, "", ""},
+		{v2 + "/more" + query, "Authorization", "Bearer " + clientKey},
+		{"/v0/resource/plugins/quota-pilot/pool-v3" + query, "Authorization", "Bearer " + clientKey},
+		{"/v0/management/quota-pilot/pool-v2" + query, "X-Management-Key", managementKey},
+	} {
+		if status, doc := call(t, http.MethodGet, c.path, "", c.header, c.value); status == http.StatusOK || doc["models"] != nil || doc["accounts"] != nil {
+			t.Fatalf("%s with %s = %d %v", c.path, c.header, status, doc)
+		}
+	}
+}

@@ -60,6 +60,8 @@ type PoolAccount struct {
 	Credits          *PoolCredits `json:"credits"`
 	Absent           []string     `json:"absent"`
 	Windows          []PoolWindow `json:"windows"`
+
+	cred *Cred // its ledger entry, for schema 2 (poolv2.go)
 }
 
 // PoolWindow is one quota window of an account as last read.
@@ -109,6 +111,9 @@ type PoolRow struct {
 	Resting       *bool      `json:"resting"`
 	BackAt        *time.Time `json:"back_at"`
 	Reason        *string    `json:"reason"`
+
+	member *poolMember // the account, for schema 2 (poolv2.go)
+	group  []*Cred     // the sign-ins to its provider account whose readings it is judged on
 }
 
 // poolMember is an account of the pool: a ledger account (cred set), or one the host holds that
@@ -143,7 +148,10 @@ func (s *State) ResetPassed(authID string) bool {
 func (s *State) Pool(in PoolInput) Pool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := s.now()
+	return s.poolLocked(in, s.now())
+}
+
+func (s *State) poolLocked(in PoolInput, now time.Time) Pool {
 	doc := Pool{SchemaVersion: PoolSchemaVersion, QuotaPilot: in.Version, GeneratedAt: now.UTC(),
 		StaleAfterSeconds: int(s.cfg.staleAfter().Seconds()), Floor: in.Floor,
 		Accounts: []PoolAccount{}, Models: []PoolModel{}, Errors: []string{}}
@@ -239,6 +247,7 @@ func (s *State) poolAccountLocked(m *poolMember, labels, same map[string]string,
 	if c == nil {
 		return a
 	}
+	a.cred = c
 	a.Label, a.Plan, a.ReadFailure = text(labels[m.id]), text(c.Plan), text(c.readFailure)
 	if to := same[m.id]; s.creds[to] != nil {
 		a.SameAs = text(opaqueID(to))
@@ -358,7 +367,7 @@ func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, n
 	}
 
 	for _, m := range order {
-		row := PoolRow{Account: opaqueID(m.id)}
+		row := PoolRow{Account: opaqueID(m.id), member: m}
 		switch {
 		case m.disabled != nil && *m.disabled:
 			row.WhyNot = text("disabled")
@@ -374,6 +383,7 @@ func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, n
 			if account := s.identities[m.id].Account; account != "" {
 				group = observations[account]
 			}
+			row.group = group
 			k := ownWeek(m.provider)
 			if left, kind, reset, read := s.weeklyLocked(group, k, k != "" && heldInPool[m.provider], now); read {
 				row.WeeklyLeft, row.WeeklyWindow, row.WeeklyResetAt, row.WeeklyRead = &left, &kind, when(reset), true
@@ -410,39 +420,9 @@ func (s *State) weeklyLocked(group []*Cred, k string, inPool bool, now time.Time
 	}
 	var bounds []bound
 	for _, kind := range kinds {
-		for _, c := range group {
-			c.settle(kind, now)
-			if t := c.tracks[kind]; t != nil && t.fall != nil {
-				return 0, "", time.Time{}, false
-			}
-		}
-		var rem float64
-		var reset time.Time
-		var present, fresh bool
-		if len(group) == 1 {
-			rem, reset, present, fresh = s.effective(group[0], kind, now)
-		} else {
-			// Replay the group's held readings in order without changing the live windows
-			// of sign-ins that may have been polled separately.
-			scratch := &Cred{Provider: group[0].Provider, Windows: map[string]Window{}}
-			var held []Window
-			for _, c := range group {
-				if w, ok := c.Windows[kind]; ok {
-					held = append(held, w)
-				}
-				if c.planAt.After(scratch.planAt) {
-					scratch.planAt = c.planAt
-				}
-			}
-			sort.SliceStable(held, func(i, j int) bool { return held[i].ObservedAt.Before(held[j].ObservedAt) })
-			for _, w := range held {
-				scratch.observe(w)
-			}
-			scratch.settle(kind, now)
-			rem, reset, present, fresh = s.effective(scratch, kind, now)
-			if t := scratch.tracks[kind]; t != nil && t.fall != nil {
-				return 0, "", time.Time{}, false // a fall still waits: the zero in force may be gone
-			}
+		rem, reset, present, fresh, waits := s.readingLocked(group, kind, now)
+		if waits {
+			return 0, "", time.Time{}, false
 		}
 		bounds = append(bounds, bound{kind, percent(rem), reset, present, fresh})
 	}
@@ -492,6 +472,44 @@ func (s *State) weeklyLocked(group []*Cred, k string, inPool bool, now time.Time
 	}
 	b := least(bounds)
 	return b.left, b.kind, b.reset, true
+}
+
+// readingLocked is one window kind as a counting account holds it now, read across the group of
+// sign-ins to its provider account; waits is a fall still waiting in a member or in their combined
+// readings, which leaves the window not read: the figure in force may be gone.
+func (s *State) readingLocked(group []*Cred, kind string, now time.Time) (rem float64, reset time.Time, present, fresh, waits bool) {
+	for _, c := range group {
+		c.settle(kind, now)
+		if t := c.tracks[kind]; t != nil && t.fall != nil {
+			return 0, time.Time{}, false, false, true
+		}
+	}
+	if len(group) == 1 {
+		rem, reset, present, fresh = s.effective(group[0], kind, now)
+		return rem, reset, present, fresh, false
+	}
+	// Replay the group's held readings in order without changing the live windows
+	// of sign-ins that may have been polled separately.
+	scratch := &Cred{Provider: group[0].Provider, Windows: map[string]Window{}}
+	var held []Window
+	for _, c := range group {
+		if w, ok := c.Windows[kind]; ok {
+			held = append(held, w)
+		}
+		if c.planAt.After(scratch.planAt) {
+			scratch.planAt = c.planAt
+		}
+	}
+	sort.SliceStable(held, func(i, j int) bool { return held[i].ObservedAt.Before(held[j].ObservedAt) })
+	for _, w := range held {
+		scratch.observe(w)
+	}
+	scratch.settle(kind, now)
+	if t := scratch.tracks[kind]; t != nil && t.fall != nil {
+		return 0, time.Time{}, false, false, true
+	}
+	rem, reset, present, fresh = s.effective(scratch, kind, now)
+	return rem, reset, present, fresh, false
 }
 
 // verdictOf sets a model's pooled figures and, given a floor, its verdict: the first line that

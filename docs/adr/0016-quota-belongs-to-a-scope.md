@@ -6,8 +6,8 @@ status: accepted
 
 The snapshot and Ledger now report actual window durations, scopes and freshness.
 [Usage reads](../architecture.md#reading-quota) can now be shared by seat. The 0.4.1 weekly
-projection remains available. Scope-wide account selection, Usage, Forecast and the schema 2
-pool remain pending.
+projection remains available, and the schema 2 pool answers at `/pool-v2`. Scope-wide account
+selection, Usage and Forecast remain pending.
 
 Two accounts may share a project's limit, and one account may have
 several limits. Counting per sign-in could double capacity. Treating a 30-day window as a week
@@ -33,7 +33,7 @@ Keep [ADR-0011's weekly contract](0011-an-agent-reads-the-pool-with-a-client-key
 `/pool` unchanged for genuine weeks. Preserve the 0.4.1 state projection, log meanings and
 weekly keys. Store data older readers would misinterpret separately with its own version.
 
-An explicit schema 2 query will use the separate client-key resource `/pool-v2`. Name actual
+An explicit schema 2 query uses the separate client-key resource `/pool-v2`. Name actual
 durations such as `30d`, independent families such as `7d@fable` and calendar days such as
 `day@pacific`, which follow Pacific midnight across daylight-saving changes. Require a matching
 version, model and window or a typed schema 2 error. Unknown or ambiguous windows yield no floor

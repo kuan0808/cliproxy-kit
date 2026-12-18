@@ -213,6 +213,7 @@ func handleMethod(method string, request []byte) (out []byte, err error) {
 			"resources": []map[string]string{
 				{"Path": "/band", "Description": "Snapshot for quota-band, and its commands; needs a client key the proxy accepted"},
 				{"Path": "/pool", "Description": "Pooled quota per model for agents, read by quota-pool; needs a client key the proxy accepted"},
+				{"Path": "/pool-v2", "Description": "Pooled quota per model and window for agents (schema 2), read by quota-pool --schema-version 2; needs a client key the proxy accepted"},
 				pageResource,
 			},
 		})
@@ -756,6 +757,9 @@ func managementResponse(raw []byte) ([]byte, error) {
 	if strings.HasSuffix(req.Path, "/pool") {
 		return poolResponse(req)
 	}
+	if strings.HasSuffix(req.Path, "/pool-v2") {
+		return poolV2Response(req)
+	}
 	var doc any
 	switch {
 	case strings.HasSuffix(req.Path, "/band"):
@@ -816,17 +820,37 @@ func poolResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 	case len(floors) > 1:
 		return httpResponse(http.StatusBadRequest, []byte(`{"error":"floor is given once"}`))
 	case len(floors) == 1:
-		whole, fraction, _ := strings.Cut(floors[0], ".")
-		whole = strings.TrimLeft(whole, "0")
-		if !poolFloor.MatchString(floors[0]) || len(whole) > 3 || len(whole) == 3 && whole > "100" || whole == "100" && strings.Trim(fraction, "0") != "" {
+		f, ok := parseFloor(floors[0])
+		if !ok {
 			return httpResponse(http.StatusBadRequest, []byte(`{"error":"floor is a percent from 0 to 100"}`))
 		}
 		if len(in.Models) == 0 {
 			return httpResponse(http.StatusBadRequest, []byte(`{"error":"floor needs a model"}`))
 		}
-		f, _ := strconv.ParseFloat(floors[0], 64)
 		in.Floor = &f
 	}
+	readForPool(&in)
+	body, errMarshal := json.Marshal(state.Pool(in))
+	if errMarshal != nil {
+		return nil, errMarshal
+	}
+	return httpResponse(http.StatusOK, body)
+}
+
+// parseFloor reads a floor as the pool takes it, false for any other form.
+func parseFloor(text string) (float64, bool) {
+	whole, fraction, _ := strings.Cut(text, ".")
+	whole = strings.TrimLeft(whole, "0")
+	if !poolFloor.MatchString(text) || len(whole) > 3 || len(whole) == 3 && whole > "100" || whole == "100" && strings.Trim(fraction, "0") != "" {
+		return 0, false
+	}
+	f, _ := strconv.ParseFloat(text, 64)
+	return f, true
+}
+
+// readForPool has the providers read the accounts that are due, then reads the host's account
+// list and registry into in: the one read both schemas share.
+func readForPool(in *core.PoolInput) {
 	in.TimedOut = readDueForPool()
 	in.List, in.ListRead = readInventory()
 	if in.ListRead && len(in.List) > 0 {
@@ -834,11 +858,57 @@ func poolResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 	}
 	in.Registry, in.RegistryRead = readRegistry()
 	state.UpdateRegistry(in.Registry)
-	body, errMarshal := json.Marshal(state.Pool(in))
+}
+
+// poolV2Response answers /pool-v2, schema 2 of the pool (core/poolv2.go), behind the same key
+// check and read as /pool. A request it cannot take answers 400 with a typed schema 2 error and
+// reads nothing; it never answers with schema 1.
+func poolV2Response(req pluginapi.ManagementRequest) ([]byte, error) {
+	if _, known := requestClient(req.Headers); !known {
+		return httpResponse(http.StatusUnauthorized, keyRequired)
+	}
+	in := core.PoolInput{Version: version, Models: req.Query["model"]}
+	windows, floors := req.Query["window"], req.Query["floor"]
+	window := ""
+	switch {
+	case len(windows) > 1:
+		return poolV2Error("invalid_window", "window is given once")
+	case len(windows) == 1 && !core.ValidWindow(windows[0]):
+		return poolV2Error("invalid_window", "window is a duration such as 5h, 7d or 30d, in its largest exact unit, with an optional @family, or day@pacific")
+	case len(windows) == 1 && len(in.Models) == 0:
+		return poolV2Error("window_needs_model", "window needs a model")
+	case len(windows) == 1:
+		window = windows[0]
+	}
+	switch {
+	case len(floors) > 1:
+		return poolV2Error("invalid_floor", "floor is given once")
+	case len(floors) == 1:
+		f, ok := parseFloor(floors[0])
+		if !ok {
+			return poolV2Error("invalid_floor", "floor is a percent from 0 to 100")
+		}
+		if window == "" {
+			return poolV2Error("floor_needs_window", "floor needs a window and a model")
+		}
+		in.Floor = &f
+	}
+	readForPool(&in)
+	body, errMarshal := json.Marshal(state.PoolV2(in, window))
 	if errMarshal != nil {
 		return nil, errMarshal
 	}
 	return httpResponse(http.StatusOK, body)
+}
+
+// poolV2Error is a typed schema 2 error: 400 with {schema_version: 2, error: {code, message}}.
+func poolV2Error(code, message string) ([]byte, error) {
+	body, errMarshal := json.Marshal(map[string]any{"schema_version": core.PoolV2SchemaVersion,
+		"error": map[string]string{"code": code, "message": message}})
+	if errMarshal != nil {
+		return nil, errMarshal
+	}
+	return httpResponse(http.StatusBadRequest, body)
 }
 
 // /pool does not restart idle polling. A timeout is local to this

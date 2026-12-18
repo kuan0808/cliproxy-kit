@@ -379,8 +379,8 @@ one-minute minimum between shared request starts for that seat, even across sign
 During separate reads each sign-in has its own wait. Sharing resumes with the most recent
 of those waits still in effect. Response headers do not start that wait.
 
-A blind pick or an idle route waits up to two seconds for readings, `/pool` ten seconds and
-Refresh twenty seconds. Each caller waits from when it asks. Leaving that wait does not cancel
+A blind pick or an idle route waits up to two seconds for readings, `/pool` and `/pool-v2` ten
+seconds and Refresh twenty seconds. Each caller waits from when it asks. Leaving that wait does not cancel
 another caller's read. The plugin limits each provider operation to twenty seconds and rejects
 answers after that deadline. A queued request can start while a caller still needs it. Quiesce
 and shutdown cancel queued and active reads and wait for host callbacks before saving state.
@@ -435,7 +435,7 @@ Only usage answers update the Codex plan and credits.
 All UI text displays underscores in Codex plan names as spaces. This includes the Ledger,
 Usage scope tooltips, Forecast account lists and mixed-plan notices, and the band's account
 text and quota pane. State, plan history and all JSON outputs, including the management and band
-snapshots, Usage, Forecast timelines and the schema 1 `/pool` document read by `quota-pool`,
+snapshots, Usage, Forecast timelines and the `/pool` and `/pool-v2` documents read by `quota-pool`,
 keep the 0.4.1 spelling with underscores so upgrading does not record a plan change. The last
 readings survive a restart in `state.json`, marked stale as they age.
 
@@ -936,6 +936,61 @@ says so; `some` with the balance when the balance is above 0 and `has_credits` i
 when the balance is 0, `unlimited` is false and `has_credits` is not true; else `unknown`. A
 reading without the object makes it `unknown`; a failed read keeps the last one. They live in
 memory only, never in `state.json`, so after a restart they are `unknown` until the next reading.
+
+#### Schema 2
+
+`quota-pool --schema-version 2` asks `GET /v0/resource/plugins/quota-pilot/pool-v2` instead, never
+`/pool`, with `model` (any number), `window` (at most once, and only with a `model`) and `floor` (as
+`/pool` takes it, and only with a `window`). The key rule and the quota check are those of `/pool`:
+a call of either schema starts or joins the same once-a-minute check. A request it cannot take
+reads nothing and answers 400 with `{"schema_version": 2, "error": {"code", "message"}}`, code one
+of `invalid_window`, `window_needs_model`, `invalid_floor` or `floor_needs_window`. A path beside
+it, such as `/pool-v2/more`, answers 404 and no document. Why a separate resource:
+[ADR-0016](adr/0016-quota-belongs-to-a-scope.md#compatibility).
+
+A window name (`core.ValidWindow`) is a duration of one to nine digits with no leading zero in its
+largest exact unit of `d`, `h`, `m` and `s` (`7d`, never `168h`), with `@family` for a model's own
+week (`7d@fable` is the kind `7d_fable`). A second limit of the same duration (Codex's
+`7d#secondary`) has the same name. `day@pacific` is reserved for a Los Angeles calendar day; no
+provider read yields it yet. `secondary`, `168h` and other spellings are `invalid_window`. A Codex
+additional limit names no model, so it is listed under `accounts` only.
+
+The document (`core/poolv2.go`) has every key always, with `null` for a value not known:
+
+- `schema_version` (2), `quota_pilot`, `generated_at`, `stale_after_seconds`, `window`, `floor`
+  and `errors`, as in schema 1.
+- `accounts`: as in schema 1, but `absent` and `windows` name every window by its name, each with
+  `duration_seconds`, `slot`, `scope`, `metric`, `status` (`measured`, `stale` or `confirming`),
+  `left`, `reset_at` and `read_at`.
+- `models`: per model asked, in the order asked, `providers`, `windows` (the names its counting
+  accounts hold that bound the model: limits of the whole account and, on Claude, the model's own
+  week), `window_status` (`known`, `unknown_window` or `ambiguous_window`; `null` without a
+  window, or when a membership line below decides), `choices` (for an ambiguous name, each limit
+  it matches: `account`, `duration_seconds`, `slot`, `scope`, `metric`), `verdict`,
+  `unmeasured_because`, `accounts`, `read`, `at_or_above_floor`, `best_left`, `uncertain` and
+  `rows`.
+
+Each row has schema 1's `account`, `counts`, `why_not` and `counted_under`, its `provider`, and
+from the [decision a pick takes](#choosing-an-account) for a new session of the model, provider by
+provider: `order` (1 first), `reason_code`, `reason`, `reason_params` and `back_at`. That decision
+takes every enabled account that registered the model as offered, so `uncertain` holds
+`offer_assumed`; the proxy can still leave an account out. For a known window a counting row has
+`reading`: `status` (`measured`, `stale`, `confirming`, `absent` when the provider said the
+account has no such limit, or `unknown` for no reading), and `left` and `reset_at` for a measured
+or stale one. A group of sign-ins to one provider account is read by schema 1's group rules.
+
+`verdict`, given a floor, is the first that holds: schema 1's `unmeasured` (`inventory` or
+`registry`), `unmeasured` with `name_not_registered` and `not_pooled`; `null` for an unknown or
+ambiguous window; else, over the counting accounts not `absent`, `enough` (a measured reading at
+or above the floor), `short` (every one measured) or `unmeasured` with `unread`. A stale,
+confirming or missing reading is never `short`.
+
+The command checks the answer with `python3 -I` before it prints it unchanged: strict JSON with
+duplicate keys refused and at most 4 MiB, `schema_version` the integer 2, and the models, window
+and floor of the call. An answer of another schema or a 404 exits 3 with `POOL_SCHEMA_UNSUPPORTED`,
+one that does not match the call with `POOL_RESPONSE_INVALID`, and no `python3` with
+`POOL_V2_UNAVAILABLE`, before anything is sent. A typed error is a usage error, exit 2. None of
+them prints a verdict or asks `/pool`. The weekly call needs only `bash` and `curl`, as before.
 
 ### Files
 
@@ -1617,8 +1672,8 @@ only twice, at 0.6 and 1.1 s; and after a failure that reached it as an `event: 
 - Transcripts are read only on the machine that runs the proxy, as the same user as Claude Code.
   Elsewhere, and in a container, the band names a session, else its requests do; without the band a
   session there keeps the title of its first request, and its project is its folder's.
-- A client key removed from the proxy can read quota with `/band` and `/pool` for up to a
-  week, Codex credit balances included.
+- A client key removed from the proxy can read quota with `/band`, `/pool` and `/pool-v2` for up
+  to a week, Codex credit balances included.
 - The pool takes who serves a model from the names the host's registry holds and resolves no
   credential prefix and no OAuth alias: a name the host accepts only that way is
   `name_not_registered`, and an alias that hides its model family is judged on the all-models week.

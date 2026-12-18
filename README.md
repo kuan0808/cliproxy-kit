@@ -367,7 +367,7 @@ filter, the search and the window you look at, and it opens as you left it.
   the 30-day limit runs out. A fresh zero on a shared limit rules
   that account out for switches and fallback offers. If every account
   the proxy offers is used up, a new session still gets the highest-ranked one.
-  Only a real week counts for `quota-pool`'s weekly verdict.
+  Only a real week counts for `quota-pool`'s weekly verdict; its schema 2 judges any window by name.
   Each meter shows the account or model family, duration, reading status and age. A `~` marks
   stale figures and totals that include them. After an idle spell, **Confirming** can appear
   beside a `~` while the Ledger checks a drop in usage. The countdown shows the longest
@@ -479,6 +479,19 @@ once, even when it reads users separately. Its figure combines held windows from
 including disabled ones and those not registered for the asked model. Only enabled sign-ins
 registered for the model can supply the counting row.
 
+To decide on another window than the week, ask for schema 2 and name the window:
+
+```sh
+quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
+```
+
+A window is named by its duration (`5h`, `7d`, `30d`), with `@family` for a model's own week
+(`7d@fable`). Each model lists the windows its accounts hold. A name it does not hold answers
+`unknown_window` and one that matches two limits of an account `ambiguous_window`, both without a
+verdict. The answer also gives where a new session would most likely go and why, account by
+account. Schema 2 reads a resource of its own and never falls back to the weekly verdict: against
+an older quota-pilot it exits with `POOL_SCHEMA_UNSUPPORTED`. The weekly call above stays as it is.
+
 <details>
 <summary>Install the command and its skill</summary>
 
@@ -490,7 +503,8 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 It needs quota-pilot 0.2.1 or newer, `bash` and `curl`, with `~/.local/bin` on your `PATH`. It
 takes the proxy and its client key from `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, which a
 Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_POOL_URL` and
-`QUOTA_POOL_KEY`. `quota-pool --help` says the rest.
+`QUOTA_POOL_KEY`. `quota-pool --help` says the rest. Schema 2 also needs `python3`, which checks
+the answer before the command prints it, and a quota-pilot newer than 0.4.1.
 
 </details>
 
@@ -751,6 +765,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | `quota-pool` says `NO_PROXY_URL` | The proxy address is missing or does not start with `http://` or `https://`: set `QUOTA_POOL_URL` with `QUOTA_POOL_KEY`, or `ANTHROPIC_BASE_URL` with its token, to the proxy's HTTP(S) address. |
 | `quota-pool` says `KEY_OVER_HTTP` | The address would send the key unencrypted across the network: use HTTPS, or a local proxy at `127.0.0.1` or `localhost`. Set `ALLOW_HTTP=1` only if the network already encrypts the connection, such as a VPN. |
 | `quota-pool` says `PROXY_UNREACHABLE` | The proxy did not answer: start CLIProxyAPI and check that the chosen address and port reach it. |
+| `quota-pool` says `POOL_SCHEMA_UNSUPPORTED` | The proxy's quota-pilot has no schema 2 pool, or answered with the weekly document: update quota-pilot from the Plugin Store. Until then the window you asked about is unmeasured; the weekly verdict does not answer it. |
+| `quota-pool` says `POOL_RESPONSE_INVALID` | The answer to a schema 2 call did not match the call, such as another model or window: point the address directly at CLIProxyAPI. |
+| `quota-pool` says `POOL_V2_UNAVAILABLE` | Schema 2 needs `python3` on the `PATH` to check the answer: install Python 3. |
 | `quota-pool` says `PROXY_ERROR` | The proxy answered another HTTP status, including a redirect: check the status in the error and point the address directly at CLIProxyAPI; the command does not follow redirects. |
 | Every verdict is `unmeasured` with `inventory` or `registry` | Retry in a minute. If an enabled account shows `registered_models: 0`, register a model for it or disable it. Otherwise check the host's account list and registry against the [pool membership rules](docs/architecture.md#the-pool). |
 | A verdict is `unmeasured` with `name_not_registered` | No account has registered that name: ask with the name the proxy lists for clients, without an account's prefix. |
@@ -771,8 +788,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   first request with a key. Through
   [`quota-pool`](#for-agents), a key also reads how many models each account has registered,
   [read failures and timeouts](docs/architecture.md#the-pool), the providers of accounts
-  quota-pilot does not read, and the plugin's version. A key can trigger an early quota check
-  at most once a minute.
+  quota-pilot does not read, and the plugin's version; schema 2 adds every window of each
+  account and where a new session would most likely go and why. A key can trigger an early
+  quota check at most once a minute.
 - **Local.** State and usage files stay in `~/.cache/cliproxy-kit/` (mode 0600) of the proxy's user,
   client keys only as hashes. Besides the requests it routes, the plugin calls only the providers'
   own usage and profile endpoints, with the accounts' existing tokens, and DNS for device names.

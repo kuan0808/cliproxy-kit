@@ -1,6 +1,7 @@
 """Checks quota-pool against a local stub of the proxy: the key never shows, the address and key
-are taken as a pair, the query arrives encoded, no redirect is followed, and each answer comes out
-as the contract says: python3 scripts/test_quota_pool.py
+are taken as a pair, the query arrives encoded, no redirect is followed, each answer comes out
+as the contract says, and schema 2 asks only its own resource and checks the answer before it
+prints it: python3 scripts/test_quota_pool.py
 
 Nothing of this machine is read and no proxy is reached: each run has an environment of its own,
 with a made-up key, and a curl on PATH that notes its arguments before running the real one."""
@@ -20,6 +21,7 @@ KEY = 'made-up-pool-key-' + 'Q' * 12
 OTHER = 'made-up-other-key-' + 'W' * 12
 DOC = '{"schema_version":1,"models":[]}\n'
 POOL = '/v0/resource/plugins/quota-pilot/pool'
+POOL_V2 = POOL + '-v2'
 
 seen = []  # (path, raw query, Authorization) of each request the stub got
 reply = {'status': 200, 'headers': {}, 'body': DOC.encode()}
@@ -59,12 +61,12 @@ with open(os.path.join(bin_dir, 'curl'), 'w') as f:
 os.chmod(os.path.join(bin_dir, 'curl'), stat.S_IRWXU)
 
 
-def run(*args, env=None, shell=('bash',)):
+def run(*args, env=None, shell=('bash',), path=None):
     """Runs quota-pool with only the environment given (and PATH, HOME): never the caller's."""
     seen.clear()
     if os.path.exists(argv_log):
         os.remove(argv_log)
-    full = {'PATH': bin_dir + os.pathsep + os.environ['PATH'], 'HOME': home}
+    full = {'PATH': path or bin_dir + os.pathsep + os.environ['PATH'], 'HOME': home}
     full.update(env or {})
     p = subprocess.run([*shell, SCRIPT, *args], env=full, capture_output=True, timeout=30)
     argv = open(argv_log).read() if os.path.exists(argv_log) else ''
@@ -220,6 +222,113 @@ for good in ('0', '100', '100.00', '0100.00', '000100.000', '007', '15.25', '99.
     assert parse_qs(seen[0][1]) == {'model': ['m'], 'floor': [good]}, seen
 status, out, err, _ = run('--help', env=pair)
 assert status == 0 and out.startswith(b'Usage: quota-pool') and seen == [], (status, err)
+
+
+# Schema 2: its own resource, never /pool, and an answer printed only when it answers this call.
+
+
+def v2doc(models, window=None, floor=None, verdict=None, status='known'):
+    return {'schema_version': 2, 'quota_pilot': 'made-up', 'generated_at': '2026-01-10T12:00:00Z',
+            'stale_after_seconds': 1500, 'window': window, 'floor': floor, 'accounts': [], 'errors': [],
+            'models': [{'model': m, 'providers': ['codex'], 'windows': ['30d', '7d'],
+                        'window_status': status if window else None, 'choices': [], 'verdict': verdict,
+                        'unmeasured_because': None, 'rows': []} for m in models]}
+
+
+def serve(doc, status=200):
+    reply.update(status=status, headers={}, body=(doc if isinstance(doc, bytes) else json.dumps(doc).encode()))
+
+
+asked = ('--schema-version', '2', '--model', 'gpt-6.3-astra', '--window', '30d', '--floor', '25')
+good = json.dumps(v2doc(['gpt-6.3-astra'], '30d', 25, 'short')).encode()
+serve(good)
+status, out, err, argv = run(*asked, env=pair)
+assert (status, out, err) == (0, good, ''), (status, out, err)
+assert [(p, parse_qs(q), a) for p, q, a in seen] == [
+    (POOL_V2, {'model': ['gpt-6.3-astra'], 'window': ['30d'], 'floor': ['25']}, 'Bearer ' + KEY)], seen
+assert KEY not in argv and KEY not in err, argv
+
+# An answer that is no schema 2 document refuses with exit 3 and no verdict, and asks nothing else.
+weekly = json.dumps({'schema_version': 1, 'floor': 25, 'models': [{'model': 'gpt-6.3-astra', 'verdict': 'enough', 'rows': []}]}).encode()
+for body, answer in ((weekly, 200), (b'{"models":[]}', 200), (b'{"schema_version":3,"models":[]}', 200),
+                     (b'{"error":"not found"}', 404), (b'', 404)):
+    serve(body, answer)
+    got = run(*asked, env=pair)
+    doc = failed('POOL_SCHEMA_UNSUPPORTED', got)
+    assert b'enough' not in got[1] and [p for p, _, _ in seen] == [POOL_V2], (body, got, seen)
+    assert 'weekly pool instead' in doc['help'], doc
+contradictions = [
+    good.replace(b'"schema_version": 2,', b'"schema_version": 2, "schema_version": 2,'),
+    json.dumps(v2doc(['gpt-6-sol'], '30d', 25, 'short')).encode(),
+    json.dumps(v2doc(['gpt-6.3-astra'], '7d', 25, 'enough')).encode(),
+    json.dumps(v2doc(['gpt-6.3-astra'], '30d', 15, 'short')).encode(),
+    json.dumps(v2doc(['gpt-6.3-astra'], '30d', 25, 'enough', 'unknown_window')).encode(),
+    json.dumps(v2doc(['gpt-6.3-astra'], '30d', 25, 'enough', 'ambiguous_window')).encode(),
+    json.dumps(v2doc(['gpt-6.3-astra'], '30d', 25, 'plenty')).encode(),
+    json.dumps(v2doc(['gpt-6.3-astra', 'gpt-6.3-astra'], '30d', 25, 'short')).encode(),
+    json.dumps(v2doc([], '30d', 25)).encode(),
+    good.replace(b'"schema_version": 2', b'"schema_version": "2"'),
+    good.replace(b'"schema_version": 2', b'"schema_version": 2.0'),
+    good.replace(b'"schema_version": 2', b'"schema_version": true'),
+    good.replace(b'"errors": []', b'"errors": [], "spare": NaN'),
+    good.replace(b'"errors": []', b'"error": {"code": "x", "message": "y"}'),
+    good[:-5], b'<!doctype html><title>Sign in</title>', b'[]',
+    good[:-1] + b',"pad":"' + b'x' * (4 << 20) + b'"}',
+]
+for body in contradictions:
+    serve(body)
+    got = run(*asked, env=pair)
+    failed('POOL_RESPONSE_INVALID', got)
+    assert b'short' not in got[1] and len(seen) == 1, (body[:120], got)
+
+# A known window without a floor, an unknown one, or none at all, answer with no verdict.
+for args, doc in ((asked[:-2], v2doc(['gpt-6.3-astra'], '30d')),
+                  (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'unknown_window')),
+                  (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'ambiguous_window')),
+                  (('--schema-version', '2'), v2doc([])),
+                  (('--schema-version', '2', '--model', 'm', '--model', 'm'), v2doc(['m', 'm']))):
+    serve(doc)
+    status, out, err, _ = run(*args, env=pair)
+    assert (status, out) == (0, json.dumps(doc).encode()), (args, status, out, err)
+
+# A typed schema 2 error is a usage error with the proxy's words; any other refusal is not.
+serve({'schema_version': 2, 'error': {'code': 'invalid_window', 'message': 'window is \x1b[31mbad'}}, 400)
+status, out, err, _ = run(*asked, env=pair)
+assert status == 2 and out == b'' and 'invalid_window' in err and '\x1b' not in err, (status, out, err)
+serve({'error': 'floor is given once'}, 400)
+failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
+for answer, code in ((401, 'KEY_NOT_ACCEPTED'), (500, 'PROXY_ERROR')):
+    serve(good, answer)
+    failed(code, run(*asked, env=pair))
+
+# Windows are checked before anything is sent; a canonical name goes as written.
+for args in (('--window', '7d'), ('--schema-version', '1', '--window', '7d'), ('--schema-version', '3'),
+             ('--schema-version', ''), ('--schema-version',), ('--schema-version', '2', '--schema-version', '2'),
+             ('--schema-version', '2', '--model', 'm', '--window', '7d', '--window', '7d'),
+             ('--schema-version', '2', '--window', '7d'), ('--schema-version', '2', '--model', 'm', '--floor', '25'),
+             ('--schema-version', '2', '--model', 'm', '--window', '30d', '--floor', '101'),
+             *(('--schema-version', '2', '--model', 'm', '--window', bad) for bad in (
+                 'secondary', '168h', '24h', '60m', '120s', '07d', '0d', '7D', '', '7 d', 'day', 'day@other',
+                 '7d@Fable', '7d@', '1234567890d', '7d@' + 'a' * 49, 'primary'))):
+    status, out, err, argv = run(*args, env=pair)
+    assert status == 2 and out == b'' and err.startswith('quota-pool: ') and seen == [] and argv == '', (args, status, out, err)
+for name in ('5h', '7d', '30d', '7d@fable', 'day@pacific', '90m', '25h', '30d@unknown'):
+    serve(v2doc(['m'], name))
+    status, _, err, _ = run('--schema-version', '2', '--model', 'm', '--window', name, env=pair)
+    assert status == 0 and parse_qs(seen[0][1]) == {'model': ['m'], 'window': [name]}, (name, err, seen)
+
+# Without python3 schema 2 refuses before it asks; schema 1 still needs only Bash and curl.
+bare = os.path.join(tmp, 'bare')
+os.makedirs(bare)
+os.symlink(os.path.join(bin_dir, 'curl'), os.path.join(bare, 'curl'))
+os.symlink(shutil.which('tr'), os.path.join(bare, 'tr'))
+serve(good)
+got = run(*asked, env=pair, shell=(shutil.which('bash'),), path=bare)
+failed('POOL_V2_UNAVAILABLE', got)
+assert seen == [], seen
+serve(DOC.encode())
+status, out, err, _ = run('--model', 'm', env=pair, shell=(shutil.which('bash'),), path=bare)
+assert (status, out) == (0, DOC.encode()), (status, out, err)
 
 server.shutdown()
 shutil.rmtree(tmp)

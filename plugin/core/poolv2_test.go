@@ -1,0 +1,258 @@
+package core
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// Every figure here is made up: no reading of a real account.
+
+const astra = "gpt-6.3-astra"
+
+// codexAccount adds a Codex account by id to the pool, registering astra, and reads its usage
+// answer: body is the rate_limit object.
+func (p *pool) codexAccount(id, rateLimit string) {
+	p.list = append(p.list, CredInfo{ID: id, Index: id, Provider: "codex", Email: id + "@example.com"})
+	p.reg[id] = []string{astra}
+	p.s.UpdateInventory(p.list)
+	if rateLimit != "" {
+		p.s.ReadUsage(id, "codex", []byte(`{"rate_limit":`+rateLimit+`}`), p.c.t)
+	}
+}
+
+func (p *pool) v2(window string, floor *float64, models ...string) PoolV2 {
+	return p.s.PoolV2(p.input(floor, models...), window)
+}
+
+func modelV2(t *testing.T, doc PoolV2, i int) PoolV2Model {
+	t.Helper()
+	if len(doc.Models) <= i {
+		t.Fatalf("no model %d in %+v", i, doc.Models)
+	}
+	return doc.Models[i]
+}
+
+func verdictV2Text(m PoolV2Model) string {
+	v, why, status := "null", "null", "null"
+	if m.Verdict != nil {
+		v = *m.Verdict
+	}
+	if m.UnmeasuredBecause != nil {
+		why = *m.UnmeasuredBecause
+	}
+	if m.WindowStatus != nil {
+		status = *m.WindowStatus
+	}
+	return status + " " + v + "/" + why
+}
+
+// weekAndMonth is a Codex account with 80 left of its week and 10 of its 30-day limit.
+const weekAndMonth = `{"primary_window":{"limit_window_seconds":604800,"used_percent":20,"reset_after_seconds":86400},"secondary_window":{"limit_window_seconds":2592000,"used_percent":90,"reset_after_seconds":864000}}`
+
+// The 30-day question of an account whose week has plenty and whose month is nearly used up: the
+// weekly document still says enough, and schema 2 judges the month on its own figure.
+func TestPoolV2JudgesTheWindowAsked(t *testing.T) {
+	p := newPool()
+	p.codexAccount("x", weekAndMonth)
+	if got := verdictText(p.read(floor(25), astra).Models[0]); got != "enough/null" {
+		t.Fatalf("schema 1 weekly verdict = %s", got)
+	}
+	doc := p.v2("30d", floor(25), astra)
+	m := modelV2(t, doc, 0)
+	if got := verdictV2Text(m); got != "known short/null" {
+		t.Fatalf("30d verdict = %s", got)
+	}
+	if !reflect.DeepEqual(m.Windows, []string{"30d", "7d"}) || m.Accounts != 1 || m.Read != 1 || *m.BestLeft != 10 || *m.AtOrAboveFloor != 0 {
+		t.Fatalf("30d model = %+v", m)
+	}
+	r := m.Rows[0].Reading
+	if r.Window != "30d" || *r.DurationSeconds != 2592000 || r.Status != WindowMeasured || *r.Left != 10 || *r.Metric != "share" || r.Scope == nil || !r.ReadAt.Equal(poolNow) {
+		t.Fatalf("30d reading = %+v", r)
+	}
+	if got := verdictV2Text(modelV2(t, p.v2("7d", floor(25), astra), 0)); got != "known enough/null" {
+		t.Fatalf("7d verdict = %s", got)
+	}
+	// The weekly document of the same call is untouched: its fields have no month in them.
+	body, _ := json.Marshal(p.read(floor(25), astra))
+	if strings.Contains(string(body), "30d") || strings.Contains(string(body), `"left":10`) {
+		t.Fatalf("schema 1 carries the month: %s", body)
+	}
+}
+
+// A window name the model's accounts do not hold is unknown, with the names they do; neither it nor
+// one that names two limits of an account gives a verdict.
+func TestPoolV2UnknownAndAmbiguousWindowsHaveNoVerdict(t *testing.T) {
+	p := newPool()
+	p.codexAccount("x", weekAndMonth)
+	for _, w := range []string{"5h", "30d@unknown", "7d@fable", "day@pacific", "90m"} {
+		m := modelV2(t, p.v2(w, floor(25), astra), 0)
+		if got := verdictV2Text(m); got != "unknown_window null/null" || len(m.Windows) != 2 || m.AtOrAboveFloor != nil || m.Rows[0].Reading != nil {
+			t.Fatalf("%s = %s %+v", w, got, m)
+		}
+	}
+	// Two weekly limits on one account: the name cannot pick one.
+	p.codexAccount("y", `{"primary_window":{"limit_window_seconds":604800,"used_percent":20},"secondary_window":{"limit_window_seconds":604800,"used_percent":95}}`)
+	m := modelV2(t, p.v2("7d", floor(25), astra), 0)
+	if got := verdictV2Text(m); got != "ambiguous_window null/null" || len(m.Choices) != 2 {
+		t.Fatalf("two weekly limits = %s %+v", got, m.Choices)
+	}
+	for _, c := range m.Choices {
+		if c.Account != opaqueID("y") || *c.DurationSeconds != 604800 || c.Scope == nil || *c.Metric != "share" {
+			t.Fatalf("choice = %+v", c)
+		}
+	}
+	for _, r := range m.Rows {
+		if r.Reading != nil {
+			t.Fatalf("an ambiguous window gave a reading: %+v", r)
+		}
+	}
+	// The second account has said nothing of a 30-day limit.
+	if got := verdictV2Text(modelV2(t, p.v2("30d", floor(25), astra), 0)); got != "known unmeasured/unread" {
+		t.Fatalf("30d beside the ambiguous week = %s", got)
+	}
+}
+
+// An account that holds no reading of the window keeps the model from short; one the provider
+// says lacks the limit stays out of it.
+func TestPoolV2MissingReadingIsNeverShort(t *testing.T) {
+	p := newPool()
+	p.codexAccount("x", weekAndMonth)
+	p.codexAccount("y", "")
+	m := modelV2(t, p.v2("30d", floor(25), astra), 0)
+	if got := verdictV2Text(m); got != "known unmeasured/unread" || m.Accounts != 2 || m.Read != 1 {
+		t.Fatalf("one month unread = %s %+v", got, m)
+	}
+	if r := m.Rows[1].Reading; r == nil || r.Status != WindowUnknown || r.Left != nil {
+		t.Fatalf("unread row = %+v", m.Rows[1])
+	}
+	// The second account reads a month, then a full answer without it: it has none now.
+	p.s.ReadUsage("y", "codex", []byte(`{"rate_limit":`+weekAndMonth+`}`), p.c.t)
+	p.c.add(60e9)
+	p.s.ReadUsage("y", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":20},"secondary_window":null}}`), p.c.t)
+	m = modelV2(t, p.v2("30d", floor(25), astra), 0)
+	if got := verdictV2Text(m); got != "known short/null" || m.Accounts != 1 {
+		t.Fatalf("one month absent = %s %+v", got, m)
+	}
+	var statuses []string
+	for _, r := range m.Rows {
+		statuses = append(statuses, r.Reading.Status)
+	}
+	if !reflect.DeepEqual(statuses, []string{WindowMeasured, WindowAbsent}) && !reflect.DeepEqual(statuses, []string{WindowAbsent, WindowMeasured}) {
+		t.Fatalf("statuses = %v", statuses)
+	}
+	// A reading past twice the polling interval is stale: not short either.
+	p.c.add(26 * 60e9)
+	if got := verdictV2Text(modelV2(t, p.v2("30d", floor(25), astra), 0)); got != "known unmeasured/unread" {
+		t.Fatalf("stale month = %s", got)
+	}
+}
+
+// Claude's own week of a model is that model's window alone.
+func TestPoolV2NamesAModelsOwnWeek(t *testing.T) {
+	p := newPool("alpha")
+	p.full("alpha", win("5h", 80, ts("2026-01-10T15:00:00Z")), win("7d", 71, ts("2026-01-15T03:00:00Z")), win("7d_fable", 12, ts("2026-01-12T08:00:00Z")))
+	doc := p.v2("7d@fable", floor(25), fable, opus)
+	if m := modelV2(t, doc, 0); verdictV2Text(m) != "known short/null" || !reflect.DeepEqual(m.Windows, []string{"5h", "7d", "7d@fable"}) {
+		t.Fatalf("fable = %s %v", verdictV2Text(m), m.Windows)
+	}
+	if m := modelV2(t, doc, 1); verdictV2Text(m) != "unknown_window null/null" || !reflect.DeepEqual(m.Windows, []string{"5h", "7d"}) {
+		t.Fatalf("opus = %s %v", verdictV2Text(m), m.Windows)
+	}
+	var names []string
+	for _, w := range doc.Accounts[0].Windows {
+		names = append(names, w.Window)
+	}
+	if !reflect.DeepEqual(names, []string{"5h", "7d", "7d@fable"}) {
+		t.Fatalf("account windows = %v", names)
+	}
+}
+
+// Each model asked has its own entry and verdict, a repeated one too; no model is the inventory
+// alone; no floor gives no verdict, and a floor of 0 one.
+func TestPoolV2ModelsAndFloorsStayDistinct(t *testing.T) {
+	p := newPool("alpha")
+	p.full("alpha", win("5h", 80, ts("2026-01-10T15:00:00Z")), win("7d", 3, ts("2026-01-15T03:00:00Z")))
+	p.codexAccount("x", weekAndMonth)
+	doc := p.v2("7d", floor(25), astra, opus, astra)
+	var got []string
+	for _, m := range doc.Models {
+		got = append(got, m.Model+" "+verdictV2Text(m))
+	}
+	if strings.Join(got, ", ") != "gpt-6.3-astra known enough/null, claude-opus-5-5 known short/null, gpt-6.3-astra known enough/null" {
+		t.Fatalf("models = %v", got)
+	}
+	if inventory := p.v2("", nil); len(inventory.Models) != 0 || len(inventory.Accounts) != 2 || inventory.Window != nil {
+		t.Fatalf("inventory = %+v", inventory)
+	}
+	if m := modelV2(t, p.v2("7d", nil, opus), 0); verdictV2Text(m) != "known null/null" || m.Rows[0].Reading.Status != WindowMeasured {
+		t.Fatalf("no floor = %s", verdictV2Text(m))
+	}
+	if m := modelV2(t, p.v2("7d", floor(0), opus), 0); verdictV2Text(m) != "known enough/null" {
+		t.Fatalf("floor 0 = %s", verdictV2Text(m))
+	}
+	if m := modelV2(t, p.v2("", nil, opus), 0); m.WindowStatus != nil || m.Verdict != nil || len(m.Windows) != 2 {
+		t.Fatalf("no window = %+v", m)
+	}
+}
+
+// Schema 1's membership lines come first, and a name no account registered has no window status.
+func TestPoolV2KeepsTheMembershipVerdicts(t *testing.T) {
+	p := newPool("alpha")
+	p.full("alpha", win("5h", 80, ts("2026-01-10T15:00:00Z")), win("7d", 71, ts("2026-01-15T03:00:00Z")))
+	in := p.input(floor(25), opus, "made-up-model")
+	in.ListRead = false
+	if m := p.s.PoolV2(in, "7d").Models[0]; verdictV2Text(m) != "null unmeasured/inventory" {
+		t.Fatalf("no inventory = %s", verdictV2Text(m))
+	}
+	in = p.input(floor(25), opus, "made-up-model")
+	in.RegistryRead = false
+	if m := p.s.PoolV2(in, "7d").Models[0]; verdictV2Text(m) != "null unmeasured/registry" {
+		t.Fatalf("no registry = %s", verdictV2Text(m))
+	}
+	if m := modelV2(t, p.v2("7d", floor(25), "made-up-model"), 0); verdictV2Text(m) != "null unmeasured/name_not_registered" {
+		t.Fatalf("unregistered = %s", verdictV2Text(m))
+	}
+}
+
+// The order and reasons are the decision a pick takes (decision.go): a used-up month ranks the
+// account after the one with quota, and says so.
+func TestPoolV2OrdersByTheDecision(t *testing.T) {
+	p := newPool()
+	p.codexAccount("x", `{"primary_window":{"limit_window_seconds":604800,"used_percent":20,"reset_after_seconds":86400},"secondary_window":{"limit_window_seconds":2592000,"used_percent":100,"reset_after_seconds":864000}}`)
+	p.codexAccount("y", weekAndMonth)
+	m := modelV2(t, p.v2("30d", floor(5), astra), 0)
+	if got := verdictV2Text(m); got != "known enough/null" {
+		t.Fatalf("verdict = %s", got)
+	}
+	rows := map[string]PoolV2Row{}
+	for _, r := range m.Rows {
+		rows[r.Account] = r
+	}
+	x, y := rows[opaqueID("x")], rows[opaqueID("y")]
+	if *y.Order != 1 || *x.Order != 2 || *x.ReasonCode != RankUsedUp || x.ReasonParams["window"] != "30d" || x.BackAt == nil {
+		t.Fatalf("x = %+v, y = %+v", x, y)
+	}
+	if !reflect.DeepEqual(m.Uncertain, []string{UncertainOffer}) {
+		t.Fatalf("uncertain = %v", m.Uncertain)
+	}
+	explain := p.s.Explain(PickInput{Provider: "codex", Model: astra, Canonical: previewSession, Candidates: []Candidate{{ID: "x", Provider: "codex"}, {ID: "y", Provider: "codex"}}})
+	if explain.AuthID != "y" {
+		t.Fatalf("the pick takes %s", explain.AuthID)
+	}
+}
+
+func TestValidWindow(t *testing.T) {
+	for _, good := range []string{"5h", "7d", "30d", "7d@fable", "day@pacific", "90m", "25h", "90s", "999999999d", "30d@a-b_1"} {
+		if !ValidWindow(good) {
+			t.Errorf("%s refused", good)
+		}
+	}
+	for _, bad := range []string{"", "secondary", "168h", "24h", "60m", "120s", "3600s", "0d", "07d", "7D", "7 d", "1234567890d",
+		"7d@", "7d@Fable", "7d@1x", "day", "day@other", "7d@" + strings.Repeat("a", 49), "7w", "-7d", "7d@fable@x"} {
+		if ValidWindow(bad) {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}
