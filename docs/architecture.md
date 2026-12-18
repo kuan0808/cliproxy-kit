@@ -1173,13 +1173,13 @@ unchanged. The plugin records its last error and time (`last_error`, `last_error
 until the same operation succeeds again. This covers reading the host's account list or
 registry, writing state, reading or writing the usage log and clearing an account's cooldown.
 
-CLIProxyAPI serves three resources without authentication under
+CLIProxyAPI serves four resources without authentication under
 `/v0/resource/plugins/quota-pilot/`: `ui`, the page (it carries no data and asks the management
-routes for everything); `band`, the snapshot for the band; and `pool`, the
-[pool document](#the-pool) for agents. Any other path answers 404 with no data, `codex` included
-since 0.3.0.
+routes for everything); `band`, the snapshot for the band; and `pool` and `pool-v2`, the
+[pool document](#the-pool) and its [schema 2](#schema-2) for agents. Any other path answers 404
+with no data, `codex` included since 0.3.0.
 
-`band` and `pool` need a client key the proxy accepted for a request in the last week: a
+`band`, `pool` and `pool-v2` need a client key the proxy accepted for a request in the last week: a
 usage record names the key the proxy let in, and the plugin keeps its SHA-256, never the key. A
 proxy without `api-keys` lets every client in, and so every band, until a request with a key shows
 it asks for keys; one without a key sent before that, answered late, does not open it again. The
