@@ -56,18 +56,13 @@ describe('QuotaLedger rendering', () => {
       },
     })!;
     try {
-      for (const [locale, reason] of [
-        ['en', '{hours} quota used up'],
-        ['ru', 'Квота за период «{hours}» исчерпана'],
-        ['zh-CN', '{hours}额度已用完'],
-        ['zh-TW', '{hours}額度已用完'],
+      for (const [locale, hours, reason] of [
+        ['en', '8 hours', '{hours} quota used up'],
+        ['ru', '8 часов', 'Квота за период «{hours}» исчерпана'],
+        ['zh-CN', '8小时', '{hours}额度已用完'],
+        ['zh-TW', '8小時', '{hours}額度已用完'],
       ]) {
         await i18n.changeLanguage(locale);
-        const hours = new Intl.NumberFormat(locale, {
-          style: 'unit',
-          unit: 'hour',
-          unitDisplay: 'long',
-        }).format(8);
         const card = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
         expect(card).toContain(`<span>${hours}</span>`);
         expect(card).toContain(`data-label="${hours}"`);
