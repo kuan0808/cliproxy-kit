@@ -41,7 +41,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestRequestFacts' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
