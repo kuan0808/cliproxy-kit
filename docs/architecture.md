@@ -1118,8 +1118,9 @@ management snapshot) heads the Ledger with its likely pick, read from the model 
 and why, against the account ranked after it (the deciding reading or reset), or why the plugin
 leaves the model to the proxy (no account serves it, or which do is not known yet). A second
 choice takes a session in use, and adds what its next request would meet: kept, moved and why,
-or held, with its bound account and the one a failover would take now as separate facts. A
-line under it names what the preview cannot know (`uncertain`). The model's card then lists its
+or held, with its bound account and the one a failover would take now as separate facts; once
+the snapshot no longer lists that session, the page previews a new session again. A line under
+it names what the preview cannot know (`uncertain`). The model's card then lists its
 accounts in pick order, each with its rank in words (ready and its reset, low or used up and
 when it is back, resting, disabled, cooling, not offered, not registered); a code the page does
 not know reads as the plugin's sentence and nothing follows from it. When every offered account

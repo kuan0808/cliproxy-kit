@@ -26,7 +26,9 @@ const server = Bun.serve({
     if (url.pathname === '/v0/management/quota-pilot/snapshot')
       return q.has('model')
         ? answer(
-            (await docs('models.json'))[`${q.get('provider')}|${q.get('model')}|${q.get('session') ?? ''}`]
+            (await docs('models.json'))[
+              `${q.get('provider')}|${q.get('model')}|${q.get('session') ?? ''}`
+            ]
           )
         : json('snapshot.json');
     if (url.pathname === '/v0/management/quota-pilot/timeline')
