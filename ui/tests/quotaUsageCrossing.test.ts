@@ -343,6 +343,24 @@ describe('sessions across providers', () => {
     expect(host.querySelector('[data-session="s-cross"] ol')).toBeNull();
     expect(text(host)).not.toContain('Sessions across providers');
   });
+
+  test("switching to Across providers does not read the last provider's report as no crossing", () => {
+    // A provider's own report names every provider for the chips but carries no legs.
+    const claude = normalizeQuotaPilotUsage({
+      ...raw,
+      mode: 'provider',
+      scope: 'provider:claude',
+      provider: 'claude',
+      projects: raw.projects.map((p) => ({
+        ...p,
+        sessions: p.sessions.map((s) => ({ ...s, legs: [] })),
+      })),
+    })!;
+    const host = render({ state: { status: 'loading', latest: claude } });
+    expect(text(host)).not.toContain('No session crossed providers');
+    expect(host.querySelector('[aria-label="What Usage shows"]')).not.toBeNull();
+    expect(host.querySelector('[aria-busy]')).toBeNull();
+  });
 });
 
 describe('the Usage page across providers', () => {

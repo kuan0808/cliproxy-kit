@@ -192,14 +192,17 @@ export function QuotaUsageView({
   const locale = i18n.resolvedLanguage;
   const tick = useNow(nowProp === undefined);
   const loading = state.status === 'loading';
-  const usage = state.status === 'ready' ? state.usage : loading ? state.latest : null;
-  const report = usage ?? state.latest;
+  const report = state.status === 'ready' ? state.usage : state.latest;
+  const crossable = report !== null && canCross(report);
+  const crossing = view === 'crossing' && crossable;
+  // Only a report of every provider carries legs; while one loads, a provider's or an account's
+  // report is not drawn as crossings.
+  const shown = state.status === 'ready' ? state.usage : loading ? state.latest : null;
+  const usage = crossing && shown?.mode !== 'all' ? null : shown;
   // The clock ticks by the minute; a report read since is newer, and nothing in it is in the future.
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
   // The window of the report drawn, which while the next one loads is the last one's.
   const drawn = usage?.kind || (usage?.range === '5h' ? '5h' : '7d');
-  const crossable = report !== null && canCross(report);
-  const crossing = view === 'crossing' && crossable;
   const views = onView && crossable;
   const periods = (
     <div className={styles.segmented} role="group" aria-label={t('quota_usage.range_label')}>
