@@ -109,7 +109,7 @@ _Avoid_: request-retry, retry round, request round (the mechanisms, not the retr
 **Retry episode**:
 The span after a bound account fails with no status (a lost connection, a hang, a timeout) during
 which quota-pilot keeps that binding's requests on it for one retry starting within 10 seconds of
-the failure's end. Policy v1 would allow a shorter interval or no retry.
+the failure's end. A policy can shorten that or turn the retry off.
 _Avoid_: retry window, hold, cooldown
 
 **Takeover account**:
