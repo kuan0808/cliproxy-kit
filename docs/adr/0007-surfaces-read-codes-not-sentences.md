@@ -57,8 +57,8 @@ for older readers and the log.
 | `extra_pick_unjoined` | `extra_usage_check` | | the pick names no request quota-pilot read; no extra usage preference |
 | `extra_request_unverified` | `extra_usage_check` | `why`: `fast`, `unknown`, or why it is not a main turn | not a standard main turn quota-pilot can check; no extra usage preference |
 | `extra_model_variant` | `extra_usage_check` | `kind`: `variant` (a suffix or a 1M beta) or `alias` | the request asks for a variant or an alias of its model, which no payer rule covers |
-| `extra_model_uncovered` | `extra_usage_check` | `role`: `main`, `advisor` or `fallback` | the request names a model no payer rule covers |
-| `extra_scope_inactive` | `extra_usage_check` | `why`: `unknown_selector`, `scope_mismatch` or `no_scope` | no payer rule names this caller's selector |
+| `extra_model_uncovered` | `extra_usage_check` | `role`: `main`, `advisor` or `fallback` | the request names a model no payer rule of this permission covers |
+| `extra_scope_inactive` | `extra_usage_check` | `why`: `unknown_selector` or `scope_mismatch`, absent when no rule of this permission is in effect | no payer rule of this permission names this caller's selector |
 
 A reader that does not know a code shows the `reason` beside it, or a plain "no explanation for
 this yet" when there is none, and acts on nothing it cannot read: no row, switch, retry or
@@ -67,8 +67,10 @@ warning follows from an unknown code.
 `extra_usage_permission` is `automatic` when an automatic payer rule decided the account
 ([ADR-0018](0018-extra-usage-preference-is-not-quota.md)) and `unavailable` otherwise: a Claude
 extra usage reading alone is handed on as evidence and permits nothing. While an automatic rule is
-in effect, a decision the preference could not act on carries `extra_usage_check`, `{reason_code,
-reason, reason_params}` with one of the five `extra_` codes above, and the session's
-`extra_usage` keeps what its last main pick made of it: `permission`, `auth_id`, `at` and the same
-check. A preview carries no `extra_usage_check`. A reader that knows none of these shows the
+in effect, or the session's binding is one the preference placed, a decision the preference could
+not act on carries `extra_usage_check`, `{reason_code, reason, reason_params}` with one of the five
+`extra_` codes above. While any payer rule is in effect, the session's `extra_usage` keeps what its
+last main pick made of it: `permission`, `auth_id`, `at`, the same check, and `manual`, the
+conditional manual verdict, `verdict` `one_matching_choice` or `none` with one of the same codes
+checked against the manual rules. A preview carries no `extra_usage_check`. A reader that knows none of these shows the
 `reason`, as for any code.

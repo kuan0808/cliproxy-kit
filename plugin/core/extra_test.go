@@ -69,7 +69,7 @@ func newExtraFix(t *testing.T, used ...float64) *extraFix {
 		f.ref[info.ID] = ref
 	}
 	f.pass(0, nil)
-	s.selectors.Seen(xScope, "", c.t)
+	s.selectors.Seen(xScope, c.t)
 	f.sel = s.Selectors()[0].Selector
 	return f
 }
@@ -459,6 +459,123 @@ func TestAnExtraDerivedBindingChecksEachMainPick(t *testing.T) {
 			t.Fatal("exported an extra-derived binding")
 		}
 	})
+}
+
+// Rule 5 after a revocation: once no automatic rule of the caller stands, removed or suspended by a
+// rejected reload, a binding the preference placed is withheld at its next qualified main pick
+// though its account's extra usage is still on, whatever other caller's rules remain. A pick that
+// is not qualified follows it as it stands (rule 6).
+func TestARevokedRuleLeavesAPlacedBindingNoAuthority(t *testing.T) {
+	other := func(f *extraFix) policy.PayerRule {
+		f.s.selectors.Seen("scope-other", f.c.t)
+		r := f.rule("c", xOpus)
+		for _, l := range f.s.Selectors() {
+			if l.Selector != f.sel {
+				r.PayerScope = l.Selector
+			}
+		}
+		return r
+	}
+	for _, tc := range []struct {
+		name   string
+		revoke func(f *extraFix)
+	}{
+		{"rule removed", func(f *extraFix) { f.rules() }},
+		{"rules suspended by a rejected reload", func(f *extraFix) {
+			f.s.RejectConfig(policy.Status{}, &policy.Problem{Path: "policy", Code: "expected_object"})
+		}},
+		{"rule removed, another caller's rule present", func(f *extraFix) { f.rules(other(f)) }},
+		{"rules suspended, another caller's rule present before", func(f *extraFix) {
+			f.rules(f.rule("c", xOpus), other(f))
+			f.s.RejectConfig(policy.Status{}, &policy.Problem{Path: "policy", Code: "expected_object"})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newExtraFix(t)
+			f.rules(f.rule("c", xOpus))
+			d, id := f.turn(abc, nil)
+			f.want(d, "c", ExtraUsageAutomatic, "")
+			f.serve(id, "c")
+			tc.revoke(f)
+			if len(f.s.Config().ClaudeExtraUsage) > 1 {
+				t.Fatalf("rules %+v", f.s.Config().ClaudeExtraUsage)
+			}
+
+			d, _ = f.turn(abc, func(ii *InterceptInput, pi *PickInput) { ii.Facts.Mode = ModeFast })
+			if d.Outcome != OutcomeKeep || d.AuthID != "c" || d.ExtraUsagePermission != ExtraUsageUnavailable {
+				t.Fatalf("rule 6: %+v", d)
+			}
+			d, id = f.turn(abc, nil)
+			f.want(d, "a", ExtraUsageUnavailable, ExtraInactive)
+			if d.Outcome != OutcomePick || !d.suppressed || d.ReasonCode != DecisionLeft || d.Params["from"] != "c" {
+				t.Fatalf("kept after the revocation: %+v", d)
+			}
+			f.serve(id, "a")
+			if b := f.binding(); b.AuthID != "a" || b.extra {
+				t.Fatalf("binding %+v", b)
+			}
+		})
+	}
+}
+
+// The manual column of the plan's table as verdicts on the session, never as a choice: manual only
+// and both on give one matching choice, everything else none with its reason, and the decision
+// stays the automatic preference's or the baseline's.
+func TestTheManualVerdictIsAVerdictOnly(t *testing.T) {
+	flags := func(manual, automatic bool) func(f *extraFix) []policy.PayerRule {
+		return func(f *extraFix) []policy.PayerRule {
+			r := f.rule("c", xOpus)
+			r.Manual, r.Automatic = manual, automatic
+			return []policy.PayerRule{r}
+		}
+	}
+	type edit = func(ii *InterceptInput, pi *PickInput)
+	for _, tc := range []struct {
+		name          string
+		rules         func(f *extraFix) []policy.PayerRule
+		edit          edit
+		verdict, code string
+		auth          string
+	}{
+		{"both off", flags(false, false), nil, ManualNone, ExtraInactive, "a"},
+		{"manual only", flags(true, false), nil, ManualOneChoice, "", "a"},
+		{"automatic only", flags(false, true), nil, ManualNone, ExtraInactive, "c"},
+		{"both on", flags(true, true), nil, ManualOneChoice, "", "c"},
+		{"fast, both on", flags(true, true), func(ii *InterceptInput, pi *PickInput) { ii.Facts.Mode = ModeFast }, ManualNone, ExtraUnverified, "a"},
+		{"unknown, both on", flags(true, true), func(ii *InterceptInput, pi *PickInput) { ii.Facts.Mode = ModeUnknown }, ManualNone, ExtraUnverified, "a"},
+		{"1M beta, both on", flags(true, true), func(ii *InterceptInput, pi *PickInput) { ii.Facts.Variant = true }, ManualNone, ExtraVariant, "a"},
+		{"an advisor no rule covers, both on", flags(true, true), func(ii *InterceptInput, pi *PickInput) {
+			ii.Facts.Advisors = []string{xSonnet}
+		}, ManualNone, ExtraUncovered, "a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newExtraFix(t)
+			f.rules(tc.rules(f)...)
+			d, _ := f.turn(abc, tc.edit)
+			if d.AuthID != tc.auth || tc.auth == "a" && d.ExtraUsagePermission != ExtraUsageUnavailable {
+				t.Fatalf("decision %+v", d)
+			}
+			v := f.s.Build().Sessions["s1"]
+			if v == nil || v.ExtraUsage == nil || v.ExtraUsage.Manual == nil {
+				t.Fatalf("no verdict: %+v", v)
+			}
+			m := v.ExtraUsage.Manual
+			got := ""
+			if m.ExtraCheck != nil {
+				got = m.ReasonCode
+			}
+			if m.Verdict != tc.verdict || got != tc.code {
+				t.Fatalf("verdict %s %q, want %s %q", m.Verdict, got, tc.verdict, tc.code)
+			}
+		})
+	}
+
+	// Absent rules: no verdict, nothing on the session.
+	f := newExtraFix(t)
+	f.turn(abc, nil)
+	if v := f.s.Build().Sessions["s1"]; v != nil && v.ExtraUsage != nil {
+		t.Fatalf("a verdict without a rule: %+v", v.ExtraUsage)
+	}
 }
 
 // A session on included quota keeps its account until that refuses; then the account a rule

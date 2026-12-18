@@ -103,8 +103,10 @@ An automatic [payer rule](#payer-rules) adds one preference to this order, and o
 offered account is used up on included quota: at a qualified main pick, the first of them in rank
 order that a rule authorizes serves on its Claude extra usage
 ([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). A usable included account, even a
-low one, and an account whose reading is unknown or stale come first, as above. Without an
-automatic rule, or at any other pick, the order is unchanged.
+low one, and an account whose reading is unknown or stale come first, as above. For a session the
+preference never placed, without an automatic rule or at any other pick, the order is unchanged. A
+session it placed is rechecked at each qualified main pick, rules or none, so a revoked or suspended
+rule leaves it on its account only where included quota or the baseline's own order supports it.
 
 The panel's routing page (路由編排) decides only what quota-pilot leaves to the native selector:
 requests without a session id, such as a script calling the API, and providers quota-pilot does not
@@ -1179,7 +1181,8 @@ reloads does.
 
 Only `automatic` acts, at a qualified main pick
 ([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). `manual` is accepted and decides
-nothing yet; no command, setting field or band action follows from either flag. A pick is
+nothing yet: it gives only a verdict; no command, setting field or band action follows from either
+flag. A pick is
 qualified when the host's request id on it (`request_id` in the pick's metadata) names one request
 quota-pilot read at interception, still running, for the same session root, model, caller scope
 and generation, and that request is a standard-mode native Claude main turn of the root itself. A
@@ -1196,19 +1199,23 @@ retry of the request is one too. At such a pick:
   to an offered account ready for the request, else stays while a rule still authorizes the
   account, else stays where the baseline's own order chose the account for the same models before;
   otherwise the binding is withheld from that request, whose picks are chosen as for a session with
-  no binding. While it holds, a subagent served there follows it and gains no binding of its own.
+  no binding. This check runs with or without an automatic rule in effect: after a revocation, or
+  while a rejected reload suspends the rules, no rule authorizes the account. While it holds, a subagent served there follows it and gains no binding of its own.
   A switch to the account the session is on keeps the origin; any other move ends it. Every other
   pick follows the binding as an ordinary one.
 - The preference starts nothing: no retry, attempt, stop, cooldown clear, crossing, timer or move
   of its own.
 
 A decision says `extra_usage_permission: automatic` when a rule decided the account. While an
-automatic rule is in effect, a decision the preference could not act on carries
-`extra_usage_check` with one of five codes (`extra_pick_unjoined`, `extra_request_unverified` for
-Fast, unknown mode or a pick that is not the main turn, `extra_model_variant` for a `[1m]`-style
-suffix, a `context-1m-*` beta or an alias, `extra_model_uncovered` with the role of the model no
-rule covers, `extra_scope_inactive`), and the snapshot's session keeps the outcome of its last main
-pick as `extra_usage`
+automatic rule is in effect, or the session's binding is one the preference placed, a decision the
+preference could not act on carries `extra_usage_check` with one of five codes
+(`extra_pick_unjoined`, `extra_request_unverified` for Fast, unknown mode or a pick that is not the
+main turn, `extra_model_variant` for a `[1m]`-style suffix, a `context-1m-*` beta or an alias,
+`extra_model_uncovered` with the role of the model no rule covers, `extra_scope_inactive`). While
+any payer rule is in effect, the snapshot's session keeps the outcome of its last main pick as
+`extra_usage`, with `manual`: the conditional manual verdict of that pick, `verdict:
+one_matching_choice` where a manual rule would permit one matching choice and otherwise `none` with
+the same codes, checked against the manual rules. Nothing acts on the verdict
 ([codes](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes)).
 
 **Host range.** The join is proven on CLIProxyAPI 8.1.23 only, and the preference is supported only

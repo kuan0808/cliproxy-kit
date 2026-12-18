@@ -17,23 +17,14 @@ import (
 // a versioned side field an older plugin drops (SavedSelectors); management lists the selectors
 // alone, and nothing else shows or writes the scope or its hash.
 type Selectors struct {
-	mu       sync.Mutex
-	byScope  map[string]*selectorEntry // by scopeHash
-	names    map[string]string         // selector to scopeHash
-	sessions map[string]sessionSelector
+	mu      sync.Mutex
+	byScope map[string]*selectorEntry // by scopeHash
+	names   map[string]string         // selector to scopeHash
 }
 
 type selectorEntry struct {
 	name string
 	last time.Time
-}
-
-// sessionSelector is the caller scope of a session's authenticated requests, or contested once
-// requests under another scope used it too. In memory only.
-type sessionSelector struct {
-	scope     string
-	contested bool
-	at        time.Time
 }
 
 // SelectorListing is what management may show of a selector: the selector itself, its trusted
@@ -53,7 +44,7 @@ const (
 )
 
 func NewSelectors() *Selectors {
-	return &Selectors{byScope: map[string]*selectorEntry{}, names: map[string]string{}, sessions: map[string]sessionSelector{}}
+	return &Selectors{byScope: map[string]*selectorEntry{}, names: map[string]string{}}
 }
 
 // scopeHash is what the state file keeps of a caller scope: never the scope or anything of a key.
@@ -62,9 +53,9 @@ func scopeHash(scope string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Seen records an authenticated native request under scope, for its session when it names one: the
-// first one under a scope mints its selector. It tells whether the store changed.
-func (x *Selectors) Seen(scope, root string, at time.Time) bool {
+// Seen records an authenticated native request under scope: the first one under a scope mints its
+// selector. It tells whether the store changed.
+func (x *Selectors) Seen(scope string, at time.Time) bool {
 	if scope == "" {
 		return false
 	}
@@ -80,16 +71,6 @@ func (x *Selectors) Seen(scope, root string, at time.Time) bool {
 	}
 	if at.After(e.last) {
 		e.last, changed = at, true
-	}
-	if root == "" {
-		return changed
-	}
-	if s, ok := x.sessions[root]; !ok {
-		x.sessions[root] = sessionSelector{scope: h, at: at}
-	} else {
-		s.contested = s.contested || s.scope != h
-		s.at = at
-		x.sessions[root] = s
 	}
 	return changed
 }
@@ -111,19 +92,6 @@ func (x *Selectors) Match(selector, scope string) (bool, string) {
 	return true, ""
 }
 
-// Session is the selector of the principal whose authenticated requests used a session, for that
-// session's owner to tell which selector is theirs; "" where requests under more than one caller
-// scope have used it, or none.
-func (x *Selectors) Session(root string) string {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	s, ok := x.sessions[root]
-	if !ok || s.contested {
-		return ""
-	}
-	return x.byScope[s.scope].name
-}
-
 // List is every selector for management, newest request first. The host's client keys carry no
 // label, so none has one.
 func (x *Selectors) List() []SelectorListing {
@@ -140,17 +108,6 @@ func (x *Selectors) List() []SelectorListing {
 		return strings.Compare(a.Selector, b.Selector)
 	})
 	return out
-}
-
-// forget drops the sessions not seen since before.
-func (x *Selectors) forget(before time.Time) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	for root, s := range x.sessions {
-		if s.at.Before(before) {
-			delete(x.sessions, root)
-		}
-	}
 }
 
 // SavedSelectors is the association in the state file: each selector with the hash of the caller

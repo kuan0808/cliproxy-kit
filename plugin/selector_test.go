@@ -9,12 +9,52 @@ import (
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 )
 
+// sessionSelectors is the session lookup of the association, which nothing in the plugin calls yet:
+// for a session's owner to tell which selector is theirs, the selector of the one caller scope
+// whose authenticated requests used the session. The store's own Seen mints and its Match tells.
+type sessionSelectors struct {
+	*core.Selectors
+	scopes    map[string]string
+	contested map[string]bool
+}
+
+func newSessionSelectors() *sessionSelectors {
+	return &sessionSelectors{core.NewSelectors(), map[string]string{}, map[string]bool{}}
+}
+
+// Seen records an authenticated request under scope for the session root.
+func (x *sessionSelectors) Seen(scope, root string, at time.Time) {
+	x.Selectors.Seen(scope, at)
+	if scope == "" || root == "" {
+		return
+	}
+	if old, ok := x.scopes[root]; ok && old != scope {
+		x.contested[root] = true
+	}
+	x.scopes[root] = scope
+}
+
+// Session is the selector of the principal whose requests used root; "" where requests under more
+// than one caller scope have used it, or none.
+func (x *sessionSelectors) Session(root string) string {
+	scope, ok := x.scopes[root]
+	if !ok || x.contested[root] {
+		return ""
+	}
+	for _, l := range x.List() {
+		if ok, _ := x.Match(l.Selector, scope); ok {
+			return l.Selector
+		}
+	}
+	return ""
+}
+
 // P3, the association: one selector per scope minted on its first authenticated request, a rotated
 // key a new one, and every loss leaving a row inactive with its reason until a new selector is
 // written into it. Nothing binds by label or by time.
 func TestASelectorIsBoundToExactlyOnePrincipal(t *testing.T) {
 	at := time.Date(2026, 12, 19, 9, 0, 0, 0, time.UTC)
-	x := core.NewSelectors()
+	x := newSessionSelectors()
 	x.Seen("scope-a", "claude:s1", at)
 	x.Seen("scope-a", "claude:s1", at.Add(time.Minute))
 	x.Seen("scope-b", "claude:s2", at.Add(time.Minute))
@@ -27,12 +67,12 @@ func TestASelectorIsBoundToExactlyOnePrincipal(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name, selector, scope, reason string
-		store                         *core.Selectors
+		store                         *sessionSelectors
 	}{
 		{"another principal", a, "scope-b", core.SelectorMismatch, x},
 		{"no verified caller", a, "", core.SelectorNoScope, x},
-		{"lost store", a, "scope-a", core.SelectorUnknown, core.NewSelectors()},
-		{"imported onto another state file", a, "scope-a", core.SelectorUnknown, core.NewSelectors()},
+		{"lost store", a, "scope-a", core.SelectorUnknown, newSessionSelectors()},
+		{"imported onto another state file", a, "scope-a", core.SelectorUnknown, newSessionSelectors()},
 		{"a label for a name", "laptop", "scope-a", core.SelectorUnknown, x},
 	} {
 		if ok, reason := c.store.Match(c.selector, c.scope); ok || reason != c.reason {
@@ -59,7 +99,7 @@ func TestASelectorIsBoundToExactlyOnePrincipal(t *testing.T) {
 		t.Fatal("the new selector written into the row did not match")
 	}
 	// A lost association is repaired only by a new selector: the next request mints one.
-	lost := core.NewSelectors()
+	lost := newSessionSelectors()
 	lost.Seen("scope-a", "claude:s1", at.Add(3*time.Minute))
 	fresh := lost.Session("claude:s1")
 	if fresh == "" || fresh == a {

@@ -2225,7 +2225,6 @@ func (s *State) sweepLocked(now time.Time) {
 		}
 	}
 	s.sweepExecutionsLocked(now)
-	s.selectors.forget(now.Add(-sessionTTL))
 }
 
 // forgetBindingLocked drops what was kept of a binding that is gone: a session resumed later starts

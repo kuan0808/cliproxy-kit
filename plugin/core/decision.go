@@ -87,7 +87,8 @@ type Decision struct {
 	Uncertain            []string `json:"uncertain,omitempty"`
 	ExtraUsagePermission string   `json:"extra_usage_permission"`
 	// ExtraUsageCheck is why the extra usage preference does not act on this pick, while an automatic
-	// payer rule is in effect (extra.go); absent otherwise, and from a preview.
+	// payer rule is in effect or the session's binding is extra-derived (extra.go); absent otherwise,
+	// and from a preview.
 	ExtraUsageCheck *ExtraCheck   `json:"extra_usage_check,omitempty"`
 	Rows            []DecisionRow `json:"rows"`
 	// Warnings name the listed references of the provider's account order that match no verified
@@ -170,8 +171,10 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	ranked := s.rankLocked(in.Candidates, in.Model, now, true)
 	d.Rows = s.rowsLocked(ranked)
 	best := ranked[0]
-	d.extra = s.extraEvalLocked(in, root)
-	d.ExtraUsageCheck = d.extra.check
+	d.extra = s.extraEvalLocked(in, root, b != nil && b.extra)
+	if d.extra.automatic {
+		d.ExtraUsageCheck = d.extra.check
+	}
 	bound := b != nil && offered[b.AuthID]
 	var boundCred *Cred
 	if b != nil {

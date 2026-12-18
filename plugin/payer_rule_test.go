@@ -21,7 +21,7 @@ func madeUpPrincipal(t *testing.T) (selector, scope string) {
 	t.Helper()
 	scope = "scope-canary-payer-rule"
 	x := core.NewSelectors()
-	x.Seen(scope, "claude:made-up-session", time.Now())
+	x.Seen(scope, time.Now())
 	return x.List()[0].Selector, scope
 }
 

@@ -29,7 +29,8 @@ quota, then an offered account ready for the request (the one move this series m
 serving account without a failure), then automatic authority, then whether the baseline's own
 order chose the account for such a request before. When none holds, the binding is withheld from
 that execution: every pick of it is chosen as for a session with no binding, and the binding
-stays so its origin is not lost. A pick that is not qualified (a child, a side request, Fast,
+stays so its origin is not lost. The check runs whether or not an automatic rule is in effect, so
+a revoked rule, or rules a rejected reload suspends, leave no authority behind. A pick that is not qualified (a child, a side request, Fast,
 unknown mode, no join) follows the binding as an ordinary one.
 
 The preference starts nothing: no retry, attempt, stop, cooldown clear, provider crossing,

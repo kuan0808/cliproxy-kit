@@ -513,7 +513,7 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 			Request: in.RequestID}
 	}
 	s.noteExecutionLocked(in, generation, now)
-	if in.Identity.Protocol != "" && s.selectors.Seen(in.Identity.Scope, in.Identity.Root, now) {
+	if in.Identity.Protocol != "" && s.selectors.Seen(in.Identity.Scope, now) {
 		s.dirty = true
 	}
 	// Route roots a Codex request only for a scoped main turn, so any other Codex request was never

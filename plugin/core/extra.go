@@ -37,15 +37,15 @@ const (
 	ExtraUnverified = "extra_request_unverified" // reason_params.why: fast, unknown, or why it is not a main turn
 	ExtraVariant    = "extra_model_variant"      // reason_params.kind: variant (a suffix or a 1M beta) or alias
 	ExtraUncovered  = "extra_model_uncovered"    // reason_params.role: main, advisor or fallback
-	ExtraInactive   = "extra_scope_inactive"     // reason_params.why: unknown_selector, scope_mismatch or no_scope
+	ExtraInactive   = "extra_scope_inactive"     // reason_params.why: unknown_selector or scope_mismatch; none without a rule
 )
 
 var extraCheckReasons = map[string]string{
 	ExtraUnjoined:   "the pick names no request quota-pilot read; no extra usage preference",
 	ExtraUnverified: "not a standard main turn quota-pilot can check; no extra usage preference",
 	ExtraVariant:    "the request asks for a variant or an alias of its model, which no payer rule covers",
-	ExtraUncovered:  "the request names a model no payer rule covers",
-	ExtraInactive:   "no payer rule names this caller's selector",
+	ExtraUncovered:  "the request names a model no payer rule of this permission covers",
+	ExtraInactive:   "no payer rule of this permission names this caller's selector",
 }
 
 // ExtraUsageAutomatic is a decision's extra_usage_permission when an automatic payer rule decided
@@ -54,7 +54,7 @@ const ExtraUsageAutomatic = "automatic"
 
 // ExtraCheck is why the extra usage preference cannot act on a pick, by code and parameters, with
 // the sentence for readers that know no code. It is given only while an automatic payer rule is in
-// effect.
+// effect or the session's binding is extra-derived, and for the manual verdict (ExtraManual).
 type ExtraCheck struct {
 	ReasonCode string            `json:"reason_code"`
 	Reason     string            `json:"reason"`
@@ -63,20 +63,34 @@ type ExtraCheck struct {
 
 func extraCheck(code, param, value string) *ExtraCheck {
 	c := &ExtraCheck{ReasonCode: code, Reason: extraCheckReasons[code]}
-	if param != "" {
+	if value != "" {
 		c.Params = map[string]string{param: value}
 	}
 	return c
 }
 
-// SessionExtra is what the session's last main pick made of the preference while an automatic
-// payer rule was in effect: the permission it served on, the account and why the preference did
-// not act, if it did not. In memory only.
+// Manual verdicts (ExtraManual.Verdict).
+const (
+	ManualOneChoice = "one_matching_choice" // a manual rule would permit one matching choice
+	ManualNone      = "none"                // no manual rule would: its ExtraCheck says why
+)
+
+// ExtraManual is the conditional manual verdict of a pick: whether a manual payer rule would permit
+// one matching choice for it. A verdict only: manual dispatch is unavailable, and nothing acts on it.
+type ExtraManual struct {
+	Verdict string `json:"verdict"`
+	*ExtraCheck
+}
+
+// SessionExtra is what the session's last main pick made of the preference while a payer rule was
+// in effect or its binding was extra-derived: the permission it served on, the account, why the
+// automatic preference did not act, if it did not, and the manual verdict. In memory only.
 type SessionExtra struct {
 	Permission string    `json:"permission"`
 	AuthID     string    `json:"auth_id,omitempty"`
 	At         time.Time `json:"at"`
 	*ExtraCheck
+	Manual *ExtraManual `json:"manual,omitempty"`
 }
 
 // execution is what Intercept read of one execution, by the host's request id: the record each
@@ -128,74 +142,101 @@ func (s *State) joinLocked(in PickInput, root string) *execution {
 	return x
 }
 
-// extraEval is the preference's reading of one pick: whether an automatic rule is in effect, the
-// execution it joined, whether it is a qualified main pick, and why no rule can authorize it.
+// extraEval is the preference's reading of one pick: whether it reads the pick, whether the
+// automatic preference reports on it, the execution it joined, whether it is a qualified main pick,
+// why no automatic rule can authorize it and the manual verdict.
 type extraEval struct {
-	active    bool
+	active    bool // a payer rule is in effect, or the session's binding is extra-derived
+	automatic bool // an automatic rule is in effect, or the session's binding is extra-derived
 	exec      *execution
 	qualified bool        // a standard main turn of the session's own thread, joined to its execution
-	check     *ExtraCheck // why no rule can authorize the request; nil when one may
+	check     *ExtraCheck // why no automatic rule can authorize the request; nil when one may
+	manual    *ExtraManual
 	models    []string
 	rules     []policy.PayerRule // the automatic rules naming this caller's selector
 }
 
-// extraEvalLocked reads a pick for the preference. Without an automatic payer rule it is inactive
-// and the pick runs as it always did.
-func (s *State) extraEvalLocked(in PickInput, root string) extraEval {
-	var rules []policy.PayerRule
+// extraEvalLocked reads a pick for the preference. Without a payer rule, and on a binding the
+// preference did not place, it is inactive and the pick runs as it always did. A binding it placed
+// is read at every pick, rules or none, so that a revoked or suspended rule leaves it unsupported.
+func (s *State) extraEvalLocked(in PickInput, root string, extraBound bool) extraEval {
+	var auto, manual []policy.PayerRule
 	for _, r := range s.cfg.ClaudeExtraUsage {
-		if r.Automatic && r.Mode == ModeStandard {
-			rules = append(rules, r)
+		if r.Mode == ModeStandard && r.Automatic {
+			auto = append(auto, r)
+		}
+		if r.Mode == ModeStandard && r.Manual {
+			manual = append(manual, r)
 		}
 	}
-	if len(rules) == 0 || !slices.Contains(pickProviders(in), "claude") {
+	if len(s.cfg.ClaudeExtraUsage) == 0 && !extraBound || !slices.Contains(pickProviders(in), "claude") {
 		return extraEval{}
 	}
-	e := extraEval{active: true, exec: s.joinLocked(in, root)}
+	e := extraEval{active: true, automatic: len(auto) > 0 || extraBound, exec: s.joinLocked(in, root)}
+	e.check = s.requestCheckLocked(&e, in, root)
+	var manualCheck *ExtraCheck
+	if e.check == nil {
+		e.rules, e.check = s.coverLocked(auto, e)
+		_, manualCheck = s.coverLocked(manual, e)
+	} else {
+		manualCheck = e.check
+	}
+	e.manual = &ExtraManual{Verdict: ManualOneChoice}
+	if manualCheck != nil {
+		e.manual = &ExtraManual{Verdict: ManualNone, ExtraCheck: manualCheck}
+	}
+	return e
+}
+
+// requestCheckLocked is why no rule of any permission can cover the request e joined: no
+// execution, not a standard main turn, or a variant or an alias of its model. It marks a
+// standard main turn qualified, with the models it names.
+func (s *State) requestCheckLocked(e *extraEval, in PickInput, root string) *ExtraCheck {
 	x := e.exec
 	switch {
 	case x == nil:
-		e.check = extraCheck(ExtraUnjoined, "", "")
-		return e
+		return extraCheck(ExtraUnjoined, "", "")
 	case !x.identity.Main() || x.identity.Protocol != "claude" || in.Canonical != root:
 		why := x.identity.Reason
 		if why == "" {
 			why = PurposeChild // joined on the session's root from another thread
 		}
-		e.check = extraCheck(ExtraUnverified, "why", why)
-		return e
+		return extraCheck(ExtraUnverified, "why", why)
 	case x.facts.Mode != ModeStandard:
-		e.check = extraCheck(ExtraUnverified, "why", x.facts.Mode)
-		return e
+		return extraCheck(ExtraUnverified, "why", x.facts.Mode)
 	}
 	e.qualified, e.models = true, x.models()
 	switch {
 	case x.facts.Variant:
-		e.check = extraCheck(ExtraVariant, "kind", "variant")
-		return e
+		return extraCheck(ExtraVariant, "kind", "variant")
 	case x.requested != x.model:
-		e.check = extraCheck(ExtraVariant, "kind", "alias")
-		return e
+		return extraCheck(ExtraVariant, "kind", "alias")
 	}
-	inactive := SelectorUnknown
+	return nil
+}
+
+// coverLocked is which of one permission's rules name the caller's selector, and why none of them
+// can authorize the request: one account's rules must cover every model it names, the main model,
+// then each advisor's and each fallback's.
+func (s *State) coverLocked(rules []policy.PayerRule, e extraEval) ([]policy.PayerRule, *ExtraCheck) {
+	x := e.exec
+	var named []policy.PayerRule
+	inactive := ""
 	for _, r := range rules {
 		ok, why := s.selectors.Match(r.PayerScope, x.identity.Scope)
 		if ok {
-			e.rules = append(e.rules, r)
-		} else if why != SelectorUnknown {
+			named = append(named, r)
+		} else if inactive == "" || why != SelectorUnknown {
 			inactive = why
 		}
 	}
-	if len(e.rules) == 0 {
-		e.check = extraCheck(ExtraInactive, "why", inactive)
-		return e
+	if len(named) == 0 {
+		return nil, extraCheck(ExtraInactive, "why", inactive)
 	}
-	// One account's rules must cover every model the request names: the main model, then each
-	// advisor's and each fallback's.
 	var accounts []string
 	for i, model := range e.models {
 		var covered []string
-		for _, r := range e.rules {
+		for _, r := range named {
 			if r.Model == model && (i == 0 || slices.Contains(accounts, r.AccountReference)) {
 				covered = append(covered, r.AccountReference)
 			}
@@ -208,11 +249,10 @@ func (s *State) extraEvalLocked(in PickInput, root string) extraEval {
 					role = "fallback"
 				}
 			}
-			e.check = extraCheck(ExtraUncovered, "role", role)
-			return e
+			return named, extraCheck(ExtraUncovered, "role", role)
 		}
 	}
-	return e
+	return named, nil
 }
 
 // authorizedLocked tells whether an automatic rule lets c serve this pick on its extra usage now:
@@ -342,7 +382,8 @@ func (s *State) noteExtraPickLocked(in PickInput, root string, d Decision, e ext
 		return
 	}
 	if sess := s.sessions[root]; sess != nil {
-		sess.extraPick = &SessionExtra{Permission: d.ExtraUsagePermission, AuthID: d.AuthID, At: now.UTC(), ExtraCheck: d.ExtraUsageCheck}
+		sess.extraPick = &SessionExtra{Permission: d.ExtraUsagePermission, AuthID: d.AuthID, At: now.UTC(), ExtraCheck: d.ExtraUsageCheck,
+			Manual: e.manual}
 	}
 }
 

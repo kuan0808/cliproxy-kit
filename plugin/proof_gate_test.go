@@ -271,7 +271,7 @@ func TestP3ASelectorFollowsOneVerifiedPrincipal(t *testing.T) {
 	if len(records) != 3 || records[0].identity.Scope != a || records[2].identity.Scope != a || records[1].identity.Scope != b || a == b {
 		t.Fatal("authenticated service did not give each key one scope of its own")
 	}
-	selectors := core.NewSelectors()
+	selectors := newSessionSelectors()
 	feed := func(from int) {
 		for _, x := range hooks.intercepts()[from:] {
 			selectors.Seen(x.identity.Scope, x.identity.Root, time.Now())

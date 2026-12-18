@@ -581,8 +581,9 @@ accepts no new replacement rules.
    selector in `payer_scope` (`sel-` and 24 hex digits, never a key or a label). `manual` and
    `automatic` stay off unless set to `true`. With `automatic: true`, a standard main turn of that
    caller naming only covered models, whose offered accounts are all used up on included quota,
-   runs on that account while its fresh reading shows extra usage on with some left. A usable
-   included account always comes first, and `manual` decides nothing yet. List the selectors with
+   runs on that account while its fresh reading shows extra usage on with some left. Removing the
+   rule, or a rejected reload, ends that at the session's next such turn. A usable included account
+   always comes first, and `manual` decides nothing yet. List the selectors with
    `GET /v0/management/quota-pilot/selectors`. `account_order` ranks a provider's equally ready
    accounts: `claude: {by: most_left}`, or `by: listed` with `accounts` copied from the Ledger's
    "Account references for a settings file" (see
