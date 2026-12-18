@@ -1212,7 +1212,8 @@ preference could not act on carries `extra_usage_check` with one of five codes
 (`extra_pick_unjoined`, `extra_request_unverified` for Fast, unknown mode or a pick that is not the
 main turn, `extra_model_variant` for a `[1m]`-style suffix, a `context-1m-*` beta or an alias,
 `extra_model_uncovered` with the role of the model no rule covers, `extra_scope_inactive`). While
-any payer rule is in effect, the snapshot's session keeps the outcome of its last main pick as
+any payer rule is in effect, or the session's binding is one the preference placed, the snapshot's
+session keeps the outcome of its last main pick as
 `extra_usage`, with `manual`: the conditional manual verdict of that pick, `verdict:
 one_matching_choice` where a manual rule would permit one matching choice and otherwise `none` with
 the same codes, checked against the manual rules. A main pick with no rule in effect and no such
