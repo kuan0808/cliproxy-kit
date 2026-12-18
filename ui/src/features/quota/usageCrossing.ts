@@ -12,7 +12,7 @@ import type {
 } from '@/types';
 import { isWindowRange } from './usageFormat';
 
-/** One provider that served a crossing session. */
+/** One provider that answered a crossing session at least once. */
 export interface CrossingProvider {
   provider: string;
   /** Answered attempts, and failed ones, on its legs. */
@@ -33,7 +33,10 @@ export interface Crossing {
   project: string;
   /** First first. */
   legs: QuotaPilotUsageLeg[];
-  /** The providers that served it, in the order they first did. */
+  /**
+   * The providers that answered it, in the order they first served it; failed attempts alone use
+   * no quota, so a provider with no reply has no row.
+   */
   providers: CrossingProvider[];
 }
 
@@ -99,7 +102,12 @@ export function crossings(usage: QuotaPilotUsage, provider: string, search = '')
         row.failed += leg.failed;
         row.tokens += allTokens(leg.tokens);
       }
-      out.push({ session, project: project.name, legs: session.legs, providers: served });
+      out.push({
+        session,
+        project: project.name,
+        legs: session.legs,
+        providers: served.filter((p) => p.replies > 0),
+      });
     }
   }
   return out.sort((a, b) => (b.session.lastMs ?? 0) - (a.session.lastMs ?? 0));

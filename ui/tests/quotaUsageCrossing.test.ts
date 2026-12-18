@@ -287,6 +287,52 @@ describe('sessions across providers', () => {
     expect(codex(['eli.json'], 'week')).toBe('unsettled');
   });
 
+  test('a provider whose every attempt failed keeps its leg and has no quota line', () => {
+    const cross = raw.projects[0].sessions[0];
+    const failed = normalizeQuotaPilotUsage({
+      ...raw,
+      projects: [
+        {
+          ...raw.projects[0],
+          sessions: [
+            {
+              ...cross,
+              requests: 2,
+              tokens: times(2),
+              legs: [
+                leg({
+                  provider: 'claude',
+                  model: 'claude-opus-5-5',
+                  attempts: 2,
+                  tokens: times(2),
+                  first: NOW_MS - 170 * 60_000,
+                }),
+                leg({
+                  provider: 'codex',
+                  model: 'gpt-6.3-astra',
+                  route: 'user',
+                  attempts: 3,
+                  failed: 3,
+                  tokens: times(0),
+                  first: NOW_MS - 140 * 60_000,
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    })!;
+    const host = render({
+      state: { status: 'ready', usage: failed, failure: null, latest: failed },
+    });
+    const legs = [...host.querySelectorAll('[data-session="s-cross"] li')].map(cells);
+    expect(legs[1].slice(2)).toEqual(['0 replies3 failed', '0 tokens']);
+    // Failed attempts use no quota: Codex's part is nothing, not unknown.
+    expect([...host.querySelectorAll('dl > div')].map(cells)).toEqual([
+      ['Claude quota', '2.0% of a weekly quota'],
+    ]);
+  });
+
   test('a saved Across providers view with one provider known shows the breakdown and the chips', () => {
     const single = normalizeQuotaPilotUsage({ ...raw, providers: raw.providers.slice(0, 1) })!;
     const host = render({
