@@ -28,6 +28,24 @@ idle_poll_minutes: 90`,
 	}
 }
 
+func TestRejectedSettingsOnlyIgnoreFieldsBesidePolicy(t *testing.T) {
+	const duplicate = "idle_poll_minutes: 90\nidle_poll_minutes: 91\n"
+	for _, tc := range []struct {
+		doc     string
+		present bool
+		ignored []string
+	}{
+		{duplicate, false, nil},
+		{duplicate + "fallback_map: {}\npolicy: {version: 1}", true, []string{"fallback_map", "idle_poll_minutes"}},
+	} {
+		got, problem := policy.Read([]byte(tc.doc))
+		if problem == nil || problem.Code != "duplicate_key" || got.Status.Present != tc.present ||
+			!reflect.DeepEqual(got.Status.IgnoredFields, tc.ignored) {
+			t.Errorf("%q: got %+v, %v, want duplicate_key, present=%t, ignored=%v", tc.doc, got.Status, problem, tc.present, tc.ignored)
+		}
+	}
+}
+
 func TestPolicyFileChecks(t *testing.T) {
 	for _, tc := range []struct{ doc, code string }{
 		{"policy: null", "expected_object"}, {"policy: {}", "required"}, {"policy: {version: 2}", "unsupported_version"},

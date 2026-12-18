@@ -31,8 +31,8 @@ One call answers one decision: `quota-pool --model <each model the work needs> -
    fields (`tier`, `blocked`, `reason`) are the proxy's estimate of where a new session goes and
    enter no verdict. `accounts` holds each account's windows with `read_at` and `stale`, and
    `read_failure` when its last read failed. `"late"` can also mean this call timed out while
-   the shared read continues. In that case, treat the account as unread on this call.
-   A later call may show the completed reading.
+   the shared read continues. In that case, `weekly_read`, `weekly_left` and the verdict still
+   use the readings the proxy already holds. A later call may show the completed reading.
 
 ## Names
 

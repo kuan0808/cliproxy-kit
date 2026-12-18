@@ -55,6 +55,7 @@ func Read(data []byte) (Settings, *Problem) {
 		return s, &Problem{"settings", "expected_object"}
 	}
 	var candidate *yaml.Node
+	var flatFields []string
 	seen := map[string]bool{}
 	var problem *Problem
 	for i := 0; i < len(root.Content); i += 2 {
@@ -71,16 +72,20 @@ func Read(data []byte) (Settings, *Problem) {
 		switch key.Value {
 		case "policy":
 			candidate = root.Content[i+1]
-			s.Status.Present = true
 		case "idle_poll_minutes", "min_five_hour_left_percent", "fallback_map", "context_lengths":
-			s.Status.IgnoredFields = append(s.Status.IgnoredFields, key.Value)
+			flatFields = append(flatFields, key.Value)
 		}
+	}
+	if candidate != nil {
+		sort.Strings(flatFields)
+		s.Status.Present = true
+		s.Status.IgnoredFields = flatFields
 	}
 	if problem != nil {
 		return s, problem
 	}
 	if candidate == nil {
-		if len(s.Status.IgnoredFields) == 0 {
+		if len(flatFields) == 0 {
 			return unconfigured(), nil
 		}
 		var legacy Legacy
@@ -95,7 +100,6 @@ func Read(data []byte) (Settings, *Problem) {
 		}
 		return Settings{Legacy: legacy, Status: Status{Mode: "legacy"}}, nil
 	}
-	sort.Strings(s.Status.IgnoredFields)
 	rev, problem := compile(candidate)
 	if problem != nil {
 		return s, problem
