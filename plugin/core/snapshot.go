@@ -102,8 +102,12 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		if b := s.bindings[key]; b != nil {
 			thread = b.threadAuth()
 		}
-		s.bindings[key] = &Binding{AuthID: c.ID, Reason: switchedReason, LastUsed: now, At: now, Kind: MoveUser,
-			ThreadAuth: thread}
+		next := &Binding{AuthID: c.ID, Reason: switchedReason, LastUsed: now, At: now, Kind: MoveUser, ThreadAuth: thread}
+		if b := s.bindings[key]; b != nil && b.AuthID == c.ID {
+			// A switch to the account the session is on keeps the binding's origin (extra.go).
+			next.extra, next.confirmed = b.extra, b.confirmed
+		}
+		s.bindings[key] = next
 		delete(s.failures, key)
 		// A switch ends any retry episode and mark, and a record sent before it says nothing of them.
 		s.endEpisodesOfLocked(root)
@@ -294,10 +298,13 @@ type SessionView struct {
 	NextAuthID     string        `json:"next_auth_id,omitempty"`
 	// Blocked names the accounts of its provider that cannot serve its next model (used up, also
 	// on a model's own window, or disabled): the band does not offer a switch to them.
-	Blocked  []string  `json:"blocked,omitempty"`
-	Totals   Tokens    `json:"totals"`
-	Last     Tokens    `json:"last"`
-	LastSeen time.Time `json:"last_seen"`
+	Blocked []string `json:"blocked,omitempty"`
+	// ExtraUsage is what its last main pick made of the extra usage preference, while an automatic
+	// payer rule is in effect.
+	ExtraUsage *SessionExtra `json:"extra_usage,omitempty"`
+	Totals     Tokens        `json:"totals"`
+	Last       Tokens        `json:"last"`
+	LastSeen   time.Time     `json:"last_seen"`
 }
 
 // MaskEmail turns "dana@example.com" into "d•••".
@@ -531,7 +538,7 @@ func (s *State) nextLocked(root string, sess *session) (provider, model string) 
 func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 	v := &SessionView{ServedAuthID: sess.ServedAuth,
 		RequestedModel: sess.RequestedModel, RouteNote: sess.RouteNote,
-		LastSwitch: sess.LastSwitch, Totals: sess.Totals, Last: sess.Last, LastSeen: sess.LastSeen}
+		LastSwitch: sess.LastSwitch, Totals: sess.Totals, Last: sess.Last, LastSeen: sess.LastSeen, ExtraUsage: sess.extraPick}
 	v.Provider, v.Model = s.nextLocked(root, sess)
 	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok {
 		v.Route = &r

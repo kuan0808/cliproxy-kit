@@ -99,6 +99,13 @@ words it for the model chosen there ([The page](#the-page)). Reading a window
 for a pick never decides a fall that waits for later readings; it reads such a fall as decided once
 it is due, and the pick takes it into the window.
 
+An automatic [payer rule](#payer-rules) adds one preference to this order, and only where every
+offered account is used up on included quota: at a qualified main pick, the first of them in rank
+order that a rule authorizes serves on its Claude extra usage
+([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). A usable included account, even a
+low one, and an account whose reading is unknown or stale come first, as above. Without an
+automatic rule, or at any other pick, the order is unchanged.
+
 The panel's routing page (路由編排) decides only what quota-pilot leaves to the native selector:
 requests without a session id, such as a script calling the API, and providers quota-pilot does not
 read. Its preview does not know the plugin is there. For a session's pick, as the scheduler runs
@@ -898,7 +905,9 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   preview takes every enabled serving account as offered, and the proxy can still leave out one that
   cools down or has weight 0, which the plugin cannot see. `uncertain` says so (`offer_assumed`) and
   adds `registry_unchecked`, `inventory_unread`, `session_unseen` or `quota_read_first` (the pick
-  reads quota before it chooses). `extra_usage_permission` is always `unavailable`. The preview
+  reads quota before it chooses). `extra_usage_permission` is always `unavailable` here: a preview
+names no request, so no [payer rule](#payer-rules) can decide it, and it carries no
+`extra_usage_check`. The preview
   reads nothing new and changes nothing: no reading, binding, listing, counter, timer, log line or
   host call. The
   [codes and their sentences](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes) are
@@ -1069,7 +1078,7 @@ All under `~/.cache/cliproxy-kit/` of the user the proxy runs as, mode 0600, so 
 
 | File | What |
 | --- | --- |
-| `state.json` | bindings, routes, sessions, the last quota readings, and the client keys the proxy accepted (as hashes) |
+| `state.json` | bindings, routes, sessions, the last quota readings, the client keys the proxy accepted (as hashes), and each selector with the caller scope it names (as a hash, in a `selectors` field an older plugin drops) |
 | `usage/` | the request log (`YYYY-MM.jsonl`) and what is known of each session (`sessions.json`) |
 
 Nothing else reads them: the band and `quota-pool` ask the proxy over the network, so
@@ -1163,11 +1172,64 @@ Two rows for the same account, model, mode and selector are rejected whatever th
 (`duplicate_rule`, or `duplicate_item` for identical rows). At most 256 rows. An error names the
 row and field, such as `policy.claude_extra_usage[1].model`. `capabilities.options` reports
 `claude_extra_usage` as `true`: loading, validation and preview accept the rows, and validation
-and preview report them in `effective` with the digest the loader applies. Nothing in this build
-acts on a rule: no pick, rank, binding, command, setting field or band action follows from one,
-and a valid rule in the file decides nothing yet. The running settings carry the active rules
-alone. A rejected reload suspends them, and a draft, a validation, a preview or a restart on the
-old file never adopts one. Only the plugin YAML the operator edits and the host reloads does.
+and preview report them in `effective` with the digest the loader applies. The running settings
+carry the active rules alone. A rejected reload suspends them, and a draft, a validation, a preview
+or a restart on the old file never adopts one. Only the plugin YAML the operator edits and the host
+reloads does.
+
+Only `automatic` acts, at a qualified main pick
+([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). `manual` is accepted and decides
+nothing yet; no command, setting field or band action follows from either flag. A pick is
+qualified when the host's request id on it (`request_id` in the pick's metadata) names one request
+quota-pilot read at interception, still running, for the same session root, model, caller scope
+and generation, and that request is a standard-mode native Claude main turn of the root itself. A
+retry of the request is one too. At such a pick:
+
+- Where every offered account is used up on included quota, the first in rank order that a rule
+  authorizes serves, and the decision's row moves to the front of the used-up rows. A rule
+  authorizes an account when, for every model the request names (its model, each `advisor_*`
+  tool's model and each fallback's), a rule names this caller's selector, the account's verified
+  `account_reference` and that exact model; the account is enabled, not resting and registered for
+  each model; and its seat's fresh reading is `extra_usage_some_left`.
+- A session the preference placed keeps that origin, in memory only, while it stays on the
+  account. At its next qualified main pick it stays on the account's own included quota, else moves
+  to an offered account ready for the request, else stays while a rule still authorizes the
+  account, else stays where the baseline's own order chose the account for the same models before;
+  otherwise the binding is withheld from that request, whose picks are chosen as for a session with
+  no binding. While it holds, a subagent served there follows it and gains no binding of its own.
+  A switch to the account the session is on keeps the origin; any other move ends it. Every other
+  pick follows the binding as an ordinary one.
+- The preference starts nothing: no retry, attempt, stop, cooldown clear, crossing, timer or move
+  of its own.
+
+A decision says `extra_usage_permission: automatic` when a rule decided the account. While an
+automatic rule is in effect, a decision the preference could not act on carries
+`extra_usage_check` with one of five codes (`extra_pick_unjoined`, `extra_request_unverified` for
+Fast, unknown mode or a pick that is not the main turn, `extra_model_variant` for a `[1m]`-style
+suffix, a `context-1m-*` beta or an alias, `extra_model_uncovered` with the role of the model no
+rule covers, `extra_scope_inactive`), and the snapshot's session keeps the outcome of its last main
+pick as `extra_usage`
+([codes](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes)).
+
+**Host range.** The join is proven on CLIProxyAPI 8.1.23 only, and the preference is supported only
+there. 8.0.66 to 8.0.69 put no request id on a pick, so every pick there is `extra_pick_unjoined`
+and runs as before. The test is made on each pick, never by reading a version: a host that puts no
+id, reuses one or shares one between requests gets no preference.
+
+**Host rewrites.** The plugin reads a request as the client sent it. Five host settings change a
+Claude request after the account is picked, where no plugin hook runs: `anthropic-beta-append` and
+`anthropic-beta-strip`, `payload` rules, `oauth-model-alias` and `server-side-fallback`. Where one
+of them touches Claude requests, a covered request can draw on a model or a context size no rule
+names. The preference is supported only on a host whose settings leave the model, betas and speed
+of Claude requests as the client sent them.
+
+A selector is minted on the first authenticated native request under a caller scope and listed by
+`GET /v0/management/quota-pilot/selectors` as `{selectors: [{selector, last_request}]}`, newest
+first, with no label, since the host's client keys carry none. A selector matches only the scope it
+was minted for: a rotated key mints a new one and leaves rules naming the old one inactive
+(`scope_mismatch`), and a selector this store never minted is `unknown_selector`. The association
+lives only in `state.json`, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
+pool or listing shows the scope or its hash.
 
 ### Policy operations
 
@@ -1225,8 +1287,8 @@ Under `/v0/management/quota-pilot/`, behind the management key: `snapshot` (opti
 session's failed attempts, retries and moves in the range, each `{t, event, account, label, to,
 to_label, model, cause, status, wait_ms, try, since_first_ms, ok, answered, move, why}` with `event`
 one of `failed`, `retry` and `move`, and `why` a move's cause), the
-[policy operations](#policy-operations) `schema`, `POST validate` and `POST preview`, and
-`POST refresh`, which answers
+[policy operations](#policy-operations) `schema`, `POST validate` and `POST preview`,
+`selectors` (the [payer rules'](#payer-rules) selectors), and `POST refresh`, which answers
 `{read, failed: [{account, label?, failure, status?, additional_labels?}], complete, login_timeout?}`.
 The [quota check deadline](#reading-quota) covers scheduling and waiting for reads.
 Refresh also reads the model registry and flushes

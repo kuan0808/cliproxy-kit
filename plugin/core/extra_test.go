@@ -1,0 +1,563 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
+)
+
+const (
+	xOpus   = "claude-opus-5-5"
+	xSonnet = "claude-sonnet-5-5"
+	xScope  = "scope-made-up"
+)
+
+var (
+	xa, xb, xc = Candidate{ID: "a", Provider: "claude"}, Candidate{ID: "b", Provider: "claude"}, Candidate{ID: "c", Provider: "claude"}
+	abc        = []Candidate{xa, xb, xc}
+)
+
+// extraFix is three made-up Claude seats a, b and c, each signed in with a proven identity and
+// serving opus and sonnet, every one used up on included quota unless used says otherwise (a's week
+// resets first, c's last, all within the hour) and c's extra usage on with some left; one caller
+// scope has its selector.
+type extraFix struct {
+	t     *testing.T
+	s     *State
+	c     *clock
+	ref   map[string]string
+	seats map[string]*seat
+	sel   string
+	n     int
+}
+
+// seat is what the next usage read of an account answers: its week's use in percent, the week's
+// reset and its extra usage member.
+type seat struct {
+	used  float64
+	reset time.Time
+	extra string
+}
+
+func newExtraFix(t *testing.T, used ...float64) *extraFix {
+	t.Helper()
+	s, c := newTestState()
+	f := &extraFix{t: t, s: s, c: c, ref: map[string]string{}, seats: map[string]*seat{}}
+	var list []CredInfo
+	var reg []Registered
+	for i, id := range []string{"a", "b", "c"} {
+		list = append(list, CredInfo{ID: id, Provider: "claude"})
+		reg = append(reg, Registered{ID: id, Provider: "claude", Models: []string{xOpus, xSonnet}})
+		f.seats[id] = &seat{used: 100, reset: c.t.Add(time.Duration(30+10*i) * time.Minute)}
+		if len(used) > i {
+			f.seats[id].used = used[i]
+		}
+	}
+	f.seats["c"].extra = proven()
+	s.UpdateInventory(list)
+	s.UpdateRegistry(reg)
+	for i, info := range list {
+		ref, _ := s.SetLoginIdentity(info, fmt.Sprintf("claude:2345678%d-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345", i), "", true)
+		if ref == "" {
+			t.Fatalf("%s: no account reference", info.ID)
+		}
+		f.ref[info.ID] = ref
+	}
+	f.pass(0, nil)
+	s.selectors.Seen(xScope, "", c.t)
+	f.sel = s.Selectors()[0].Selector
+	return f
+}
+
+// read answers a usage read of id, a second on: an answer at the instant of the last is an older one.
+func (f *extraFix) read(id string) {
+	f.c.add(time.Second)
+	x := f.seats[id]
+	body := fmt.Sprintf(`{"five_hour":{"utilization":40,"resets_at":%q},"seven_day":{"utilization":%v,"resets_at":%q}`,
+		f.c.t.Add(time.Hour).Format(time.RFC3339), x.used, x.reset.Format(time.RFC3339))
+	if x.extra != "" {
+		body += `,"extra_usage":` + x.extra
+	}
+	f.s.ReadUsage(id, "claude", []byte(body+"}"), f.c.t)
+}
+
+// set reads id again with its week's use and extra usage member.
+func (f *extraFix) set(id string, used float64, extra string) {
+	f.seats[id].used, f.seats[id].extra = used, extra
+	f.read(id)
+}
+
+// pass moves the clock on by d and reads every account again: a week whose reset passed starts
+// again, seven days on, at the use given for it (else as it was).
+func (f *extraFix) pass(d time.Duration, used map[string]float64) {
+	f.c.add(d)
+	for _, id := range []string{"a", "b", "c"} {
+		x := f.seats[id]
+		if !x.reset.After(f.c.t) {
+			x.reset = x.reset.Add(7 * 24 * time.Hour)
+		}
+		if u, ok := used[id]; ok {
+			x.used = u
+		}
+		f.read(id)
+	}
+}
+
+func (f *extraFix) rule(id, model string) policy.PayerRule {
+	return policy.PayerRule{AccountReference: f.ref[id], Model: model, Mode: ModeStandard, PayerScope: f.sel, Automatic: true}
+}
+
+func (f *extraFix) rules(rules ...policy.PayerRule) { f.s.SetConfig(Config{ClaudeExtraUsage: rules}) }
+
+// turn intercepts one standard main turn of session s1 and picks for it, adjust changing either
+// first; the pick is checked against its explanation, which it returns with its request id.
+func (f *extraFix) turn(cands []Candidate, adjust func(*InterceptInput, *PickInput)) (Decision, string) {
+	f.t.Helper()
+	f.n++
+	id := fmt.Sprint("req-", f.n)
+	ii := InterceptInput{Session: "s1", TraceID: id, Format: "claude", Model: xOpus, RequestedModel: xOpus, Tools: 20,
+		Thread: "continue", Identity: mainTurn(xScope), RequestID: id, Facts: RequestFacts{Mode: ModeStandard}}
+	pi := PickInput{Provider: "claude", Model: xOpus, Canonical: "claude:s1", Candidates: cands, RequestID: id, Scope: xScope}
+	if adjust != nil {
+		adjust(&ii, &pi)
+	}
+	f.s.Intercept(ii)
+	d := f.s.Explain(pi)
+	if r := checkedPick(f.s, pi); r.AuthID != d.AuthID {
+		f.t.Fatalf("explained %s, picked %s", d.AuthID, r.AuthID)
+	}
+	return d, id
+}
+
+// serve records the success of the turn with request id on auth.
+func (f *extraFix) serve(id, auth string) {
+	f.s.Observe(Usage{RequestID: id + "/" + auth, TraceID: id, Provider: "claude", Model: xOpus, SessionID: "claude:s1",
+		AuthID: auth, RequestedAt: f.c.t})
+	f.c.add(time.Minute)
+}
+
+func (f *extraFix) binding() *Binding { return f.s.bindings["claude|claude:s1"] }
+
+func (f *extraFix) want(d Decision, auth, permission, code string) {
+	f.t.Helper()
+	got := ""
+	if d.ExtraUsageCheck != nil {
+		got = d.ExtraUsageCheck.ReasonCode
+	}
+	if d.AuthID != auth || d.ExtraUsagePermission != permission || got != code {
+		f.t.Fatalf("got %s %s %q, want %s %s %q: %+v", d.AuthID, d.ExtraUsagePermission, got, auth, permission, code, d)
+	}
+}
+
+// Where every offered account is used up on included quota, the one an automatic rule authorizes
+// serves, first among them in the decision's rows; any usable included account, even low, an
+// unread or stale reading, or anything that costs the authority, leaves the decision as the
+// baseline's to the byte.
+func TestThePreferenceComesAfterIncludedQuota(t *testing.T) {
+	f := newExtraFix(t)
+	f.rules(f.rule("c", xOpus))
+	d, _ := f.turn(abc, nil)
+	f.want(d, "c", ExtraUsageAutomatic, "")
+	if d.Rows[0].AuthID != "c" || d.Rows[0].Order != 1 || d.Rows[1].AuthID != "a" || d.Rows[1].Order != 2 {
+		t.Fatalf("rows: %+v", d.Rows)
+	}
+
+	xd := Candidate{ID: "d", Provider: "claude"}
+	for _, tc := range []struct {
+		name  string
+		used  []float64
+		cands []Candidate
+		setup func(f *extraFix)
+		rules func(f *extraFix) []policy.PayerRule
+	}{
+		{name: "a low but usable", used: []float64{99, 100, 100}},
+		{name: "an account not yet read", cands: []Candidate{xa, xb, xc, xd}, setup: func(f *extraFix) {
+			f.s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "c", Provider: "claude"}, {ID: "d", Provider: "claude"}})
+		}},
+		{name: "c not offered", cands: []Candidate{xa, xb}},
+		{name: "c extra usage off", setup: func(f *extraFix) { f.set("c", 100, proven("is_enabled=false")) }},
+		{name: "c extra usage spent", setup: func(f *extraFix) { f.set("c", 100, proven("used_credits=5000.0", "utilization=100.0")) }},
+		{name: "c extra usage unproven", setup: func(f *extraFix) { f.set("c", 100, proven("user_disabled=true")) }},
+		{name: "c extra usage unread", setup: func(f *extraFix) { f.set("c", 100, "") }},
+		{name: "c reading stale", setup: func(f *extraFix) { f.c.add(time.Second); f.s.NoteReadAt("c", "network", 0, f.c.t) }},
+		{name: "c without a proven identity", setup: func(f *extraFix) { f.s.SetIdentity("c", "") }},
+		{name: "c disabled", setup: func(f *extraFix) {
+			f.s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "c", Provider: "claude", Disabled: true}})
+		}},
+		{name: "c not registered for the model", setup: func(f *extraFix) {
+			f.s.UpdateRegistry([]Registered{{ID: "a", Provider: "claude", Models: []string{xOpus}}, {ID: "b", Provider: "claude", Models: []string{xOpus}},
+				{ID: "c", Provider: "claude", Models: []string{xSonnet}}})
+		}},
+		{name: "a rule for another account", rules: func(f *extraFix) []policy.PayerRule { return []policy.PayerRule{f.rule("b", xOpus)} }},
+		{name: "a manual rule only", rules: func(f *extraFix) []policy.PayerRule {
+			r := f.rule("c", xOpus)
+			r.Automatic, r.Manual = false, true
+			return []policy.PayerRule{r}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cands := tc.cands
+			if cands == nil {
+				cands = abc
+			}
+			var got []string
+			for _, ruled := range []bool{false, true} {
+				f := newExtraFix(t, tc.used...)
+				if tc.setup != nil {
+					tc.setup(f)
+				}
+				if ruled && tc.rules != nil {
+					f.rules(tc.rules(f)...)
+				} else if ruled {
+					f.rules(f.rule("c", xOpus))
+				}
+				d, _ := f.turn(cands, nil)
+				body, _ := json.Marshal(d)
+				got = append(got, string(body))
+			}
+			if got[0] != got[1] {
+				t.Fatalf("the rule changed the decision:\n%s\n%s", got[0], got[1])
+			}
+		})
+	}
+}
+
+// With no automatic rule, every decision is the baseline's to the byte, and says nothing of the
+// preference.
+func TestWithoutAnAutomaticRuleTheDecisionIsUnchanged(t *testing.T) {
+	base := newExtraFix(t)
+	manual := newExtraFix(t)
+	r := manual.rule("c", xOpus)
+	r.Automatic, r.Manual = false, true
+	manual.rules(r)
+	for i := range 3 {
+		var got []string
+		for _, f := range []*extraFix{base, manual} {
+			d, id := f.turn(abc, nil)
+			if d.ExtraUsageCheck != nil || d.ExtraUsagePermission != ExtraUsageUnavailable {
+				t.Fatalf("turn %d: %+v", i, d)
+			}
+			f.serve(id, d.AuthID)
+			body, _ := json.Marshal(d)
+			got = append(got, string(body))
+		}
+		if got[0] != got[1] {
+			t.Fatalf("turn %d:\n%s\n%s", i, got[0], got[1])
+		}
+	}
+}
+
+// Each pick the preference cannot check says why, and runs as the baseline would.
+func TestAPickThePreferenceCannotCheckSaysWhy(t *testing.T) {
+	type edit = func(f *extraFix, ii *InterceptInput, pi *PickInput)
+	for _, tc := range []struct {
+		name, code, param, value string
+		rules                    func(f *extraFix) []policy.PayerRule
+		edit                     edit
+	}{
+		{"no request id", ExtraUnjoined, "", "", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) { pi.RequestID = "" }},
+		{"an id no intercept read", ExtraUnjoined, "", "", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) { ii.RequestID = "other" }},
+		{"another caller scope", ExtraUnjoined, "", "", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) { pi.Scope = "scope-other" }},
+		{"another model", ExtraUnjoined, "", "", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) { pi.Model = xSonnet }},
+		{"another root", ExtraUnjoined, "", "", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) { ii.Session, ii.Identity.Root = "s2", "claude:s2" }},
+		{"an id two intercepts carried", ExtraUnjoined, "", "", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) {
+			f.s.Intercept(InterceptInput{Session: "s1", TraceID: "dup", Format: "claude", Model: xOpus, RequestedModel: xOpus, Tools: 20,
+				Identity: mainTurn(xScope), RequestID: ii.RequestID})
+		}},
+		{"a new generation", ExtraUnjoined, "", "", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) {
+			f.s.Intercept(*ii)
+			f.s.sessionLocked("claude:s1", f.s.now()).Generation++
+		}},
+		{"fast", ExtraUnverified, "why", ModeFast, nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) { ii.Facts.Mode = ModeFast }},
+		{"an unknown mode", ExtraUnverified, "why", ModeUnknown, nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) { ii.Facts.Mode = ModeUnknown }},
+		{"no verified caller", ExtraUnjoined, "", "", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) {
+			ii.Identity, pi.Scope = mainTurn(""), ""
+		}},
+		{"a subagent", ExtraUnverified, "why", PurposeChild, nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) {
+			pi.Canonical, pi.Parent = "claude:s1"+agentMarker+"x", "claude:s1"
+		}},
+		{"a 1M variant", ExtraVariant, "kind", "variant", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) { ii.Facts.Variant = true }},
+		{"an alias", ExtraVariant, "kind", "alias", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) { ii.RequestedModel = "opus" }},
+		{"no rule for the main model", ExtraUncovered, "role", "main", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) {
+			ii.Model, ii.RequestedModel, pi.Model = xSonnet, xSonnet, xSonnet
+		}},
+		{"an advisor no rule covers", ExtraUncovered, "role", "advisor", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) {
+			ii.Facts.Advisors = []string{xSonnet}
+		}},
+		{"a fallback no rule covers", ExtraUncovered, "role", "fallback", nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) {
+			ii.Facts.Fallbacks = []string{xSonnet}
+		}},
+		{"an advisor covered on another account only", ExtraUncovered, "role", "advisor", func(f *extraFix) []policy.PayerRule {
+			return []policy.PayerRule{f.rule("c", xOpus), f.rule("b", xSonnet)}
+		}, func(f *extraFix, ii *InterceptInput, pi *PickInput) { ii.Facts.Advisors = []string{xSonnet} }},
+		{"a selector this store never minted", ExtraInactive, "why", SelectorUnknown, func(f *extraFix) []policy.PayerRule {
+			r := f.rule("c", xOpus)
+			r.PayerScope = "sel-000000000000000000000000"
+			return []policy.PayerRule{r}
+		}, nil},
+		{"another caller's selector", ExtraInactive, "why", SelectorMismatch, nil, func(f *extraFix, ii *InterceptInput, pi *PickInput) {
+			ii.Identity, pi.Scope = mainTurn("scope-other"), "scope-other"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newExtraFix(t)
+			if tc.rules != nil {
+				f.rules(tc.rules(f)...)
+			} else {
+				f.rules(f.rule("c", xOpus))
+			}
+			d, _ := f.turn(abc, func(ii *InterceptInput, pi *PickInput) {
+				if tc.edit != nil {
+					tc.edit(f, ii, pi)
+				}
+			})
+			f.want(d, "a", ExtraUsageUnavailable, tc.code)
+			if c := d.ExtraUsageCheck; c.Reason != extraCheckReasons[tc.code] || tc.param != "" && c.Params[tc.param] != tc.value {
+				t.Fatalf("check %+v", c)
+			}
+		})
+	}
+
+	// A covered advisor or fallback names the account every model's rule shares.
+	f := newExtraFix(t)
+	f.rules(f.rule("c", xOpus), f.rule("c", xSonnet))
+	d, _ := f.turn(abc, func(ii *InterceptInput, pi *PickInput) {
+		ii.Facts.Advisors, ii.Facts.Fallbacks = []string{xSonnet}, []string{xSonnet}
+	})
+	f.want(d, "c", ExtraUsageAutomatic, "")
+	// A finished execution joins nothing more.
+	d, id := f.turn(abc, nil)
+	f.serve(id, d.AuthID)
+	in := PickInput{Provider: "claude", Model: xOpus, Canonical: "claude:s1", Candidates: abc, RequestID: id, Scope: xScope}
+	if d := f.s.Explain(in); d.ExtraUsageCheck == nil || d.ExtraUsageCheck.ReasonCode != ExtraUnjoined {
+		t.Fatalf("finished execution joined: %+v", d)
+	}
+}
+
+// Rules 4 and 5: a session the preference placed stays while included quota is out and the rule
+// still authorizes its account, yields to an offered account ready on included quota, and is
+// withheld once nothing supports it, unless the baseline's own order chose its account before.
+func TestAnExtraDerivedBindingChecksEachMainPick(t *testing.T) {
+	place := func(t *testing.T) *extraFix {
+		f := newExtraFix(t)
+		f.rules(f.rule("c", xOpus))
+		d, id := f.turn(abc, nil)
+		f.want(d, "c", ExtraUsageAutomatic, "")
+		f.serve(id, "c")
+		if b := f.binding(); b == nil || b.AuthID != "c" || !b.extra {
+			t.Fatalf("binding %+v", b)
+		}
+		return f
+	}
+
+	t.Run("kept by authority", func(t *testing.T) {
+		f := place(t)
+		d, _ := f.turn(abc, nil)
+		f.want(d, "c", ExtraUsageAutomatic, "")
+		if d.Outcome != OutcomeKeep {
+			t.Fatalf("outcome %s", d.Outcome)
+		}
+	})
+	t.Run("kept on its own included quota", func(t *testing.T) {
+		f := place(t)
+		f.pass(51*time.Minute, map[string]float64{"c": 50})
+		d, _ := f.turn(abc, nil)
+		f.want(d, "c", ExtraUsageUnavailable, "")
+	})
+	t.Run("yields to an account ready on included quota", func(t *testing.T) {
+		f := place(t)
+		f.pass(31*time.Minute, map[string]float64{"a": 0})
+		d, id := f.turn(abc, nil)
+		f.want(d, "a", ExtraUsageUnavailable, "")
+		if d.ReasonCode != DecisionLeft || d.Params["from"] != "c" || d.Params["move"] != MoveQuota {
+			t.Fatalf("move %+v", d)
+		}
+		f.serve(id, "a")
+		if b := f.binding(); b.AuthID != "a" || b.extra {
+			t.Fatalf("binding %+v", b)
+		}
+	})
+	t.Run("withheld without authority", func(t *testing.T) {
+		f := place(t)
+		f.set("c", 100, proven("is_enabled=false"))
+		d, id := f.turn(abc, nil)
+		f.want(d, "a", ExtraUsageUnavailable, "")
+		if d.ReasonCode != DecisionLeft || d.Params["from"] != "c" {
+			t.Fatalf("move %+v", d)
+		}
+		f.serve(id, "a")
+		if b := f.binding(); b.AuthID != "a" || b.extra {
+			t.Fatalf("binding %+v", b)
+		}
+	})
+	t.Run("kept where the baseline confirmed it", func(t *testing.T) {
+		f := place(t)
+		// The proxy offers c alone, so the baseline's own order lands on it.
+		f.set("c", 100, proven("is_enabled=false"))
+		d, id := f.turn([]Candidate{xc}, nil)
+		f.want(d, "c", ExtraUsageUnavailable, "")
+		if d.Outcome != OutcomePick || !d.suppressed {
+			t.Fatalf("not withheld: %+v", d)
+		}
+		f.serve(id, "c")
+		if b := f.binding(); !b.extra || !b.confirmedFor([]string{xOpus}) {
+			t.Fatalf("binding %+v", b)
+		}
+		d, _ = f.turn(abc, nil)
+		f.want(d, "c", ExtraUsageUnavailable, "")
+		if d.Outcome != OutcomeKeep {
+			t.Fatalf("outcome %s", d.Outcome)
+		}
+		// Confirmed for opus only: a request that names sonnet too is withheld again.
+		f.rules(f.rule("c", xOpus), f.rule("c", xSonnet))
+		d, _ = f.turn(abc, func(ii *InterceptInput, pi *PickInput) { ii.Facts.Advisors = []string{xSonnet} })
+		if d.Outcome != OutcomePick || !d.suppressed {
+			t.Fatalf("kept unconfirmed: %+v", d)
+		}
+	})
+	t.Run("rule 6: a pick that is not qualified follows it", func(t *testing.T) {
+		f := place(t)
+		f.set("c", 100, proven("is_enabled=false"))
+		d, _ := f.turn(abc, func(ii *InterceptInput, pi *PickInput) { ii.Facts.Mode = ModeFast })
+		f.want(d, "c", ExtraUsageUnavailable, ExtraUnverified)
+		if d.Outcome != OutcomeKeep {
+			t.Fatalf("outcome %s", d.Outcome)
+		}
+	})
+	t.Run("a subagent follows it without a binding of its own", func(t *testing.T) {
+		f := place(t)
+		child := "claude:s1" + agentMarker + "x"
+		f.s.Observe(Usage{RequestID: "child", Provider: "claude", Model: xOpus, SessionID: child, ParentID: "claude:s1", AuthID: "c", RequestedAt: f.c.t})
+		if b := f.s.bindings["claude|"+child]; b != nil {
+			t.Fatalf("child binding %+v", b)
+		}
+	})
+	t.Run("a switch to its own account keeps its origin", func(t *testing.T) {
+		f := place(t)
+		f.pass(51*time.Minute, map[string]float64{"b": 50, "c": 50})
+		if ack := f.s.Apply(Command{CommandID: "k1", Session: "s1", BootID: "boot-1", CreatedAt: f.c.t, Action: "switch", AuthID: "c"}); ack.Status != "applied" {
+			t.Fatalf("ack %+v", ack)
+		}
+		if b := f.binding(); !b.extra {
+			t.Fatalf("binding %+v", b)
+		}
+		if ack := f.s.Apply(Command{CommandID: "k2", Session: "s1", BootID: "boot-1", CreatedAt: f.c.t, Action: "switch", AuthID: "b"}); ack.Status != "applied" {
+			t.Fatalf("ack %+v", ack)
+		}
+		if b := f.binding(); b.extra {
+			t.Fatalf("binding %+v", b)
+		}
+	})
+	t.Run("never saved", func(t *testing.T) {
+		f := place(t)
+		if _, ok := f.s.Export().Bindings["claude|claude:s1"]; ok {
+			t.Fatal("exported an extra-derived binding")
+		}
+	})
+}
+
+// A session on included quota keeps its account until that refuses; then the account a rule
+// authorizes comes before the other used-up one, whichever it is.
+func TestABoundSessionMeetsThePreferenceOnlyWhenItsAccountRunsOut(t *testing.T) {
+	for _, carrier := range []string{"a", "c"} {
+		t.Run(carrier, func(t *testing.T) {
+			f := newExtraFix(t, 100, 50, 100)
+			f.seats["c"].extra, f.seats[carrier].extra = "", proven()
+			f.pass(0, nil)
+			f.rules(f.rule(carrier, xOpus))
+			d, id := f.turn(abc, nil)
+			f.want(d, "b", ExtraUsageUnavailable, "")
+			f.serve(id, "b")
+			// b runs out and refuses: while the proxy still offers it, the session stays, as before.
+			f.set("b", 100, "")
+			d, id = f.turn(abc, nil)
+			f.want(d, "b", ExtraUsageUnavailable, "")
+			f.s.Observe(Usage{RequestID: id + "/refused", TraceID: id, Provider: "claude", Model: xOpus, SessionID: "claude:s1",
+				AuthID: "b", RequestedAt: f.c.t, Failed: true, StatusCode: http.StatusTooManyRequests})
+			in := PickInput{Provider: "claude", Model: xOpus, Canonical: "claude:s1", Candidates: abc, RequestID: id, Scope: xScope}
+			f.want(f.s.Explain(in), "b", ExtraUsageUnavailable, "")
+			// The proxy's own retry offers the others: the carrier comes before the other used-up one.
+			in.Candidates = []Candidate{xa, xc}
+			d = f.s.Explain(in)
+			f.want(d, carrier, ExtraUsageAutomatic, "")
+			if d.ReasonCode != DecisionLeft || d.Params["from"] != "b" {
+				t.Fatalf("move %+v", d)
+			}
+		})
+	}
+}
+
+// The selector association lives in the state file only, as a hash, and an older plugin's rewrite
+// drops it: nothing else shows the caller scope or its hash.
+func TestSelectorsPersistAsAHashOnly(t *testing.T) {
+	f := newExtraFix(t)
+	f.rules(f.rule("c", xOpus))
+	d, id := f.turn(abc, nil)
+	f.serve(id, d.AuthID)
+	hash := scopeHash(xScope)
+
+	saved, err := json.Marshal(f.s.Export())
+	if err != nil || !strings.Contains(string(saved), hash) || strings.Contains(string(saved), xScope) {
+		t.Fatalf("state file: %v %s", err, saved)
+	}
+	for name, v := range map[string]any{"snapshot": f.s.Build(), "band": f.s.BuildForBand("s1", xOpus, ""), "pool": f.s.Pool(PoolInput{}),
+		"log": f.s.TakeLog(), "selectors": f.s.Selectors(), "decision": d} {
+		body, _ := json.Marshal(v)
+		if strings.Contains(string(body), xScope) || strings.Contains(string(body), hash) || strings.Contains(string(body), "acc_") {
+			t.Fatalf("%s shows the scope: %s", name, body)
+		}
+	}
+
+	restore := func(t *testing.T, saved []byte) *extraFix {
+		var p Persisted
+		if err := json.Unmarshal(saved, &p); err != nil {
+			t.Fatal(err)
+		}
+		g := newExtraFix(t)
+		g.s.selectors = NewSelectors()
+		g.s.Import(p)
+		g.sel = f.sel
+		g.rules(g.rule("c", xOpus))
+		return g
+	}
+	g := restore(t, saved)
+	d, _ = g.turn(abc, nil)
+	g.want(d, "c", ExtraUsageAutomatic, "")
+
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(saved, &doc); err != nil {
+		t.Fatal(err)
+	}
+	delete(doc, "selectors")
+	downgraded, _ := json.Marshal(doc)
+	g = restore(t, downgraded)
+	d, _ = g.turn(abc, nil)
+	g.want(d, "a", ExtraUsageUnavailable, ExtraInactive)
+	if d.ExtraUsageCheck.Params["why"] != SelectorUnknown {
+		t.Fatalf("check %+v", d.ExtraUsageCheck)
+	}
+}
+
+// The session keeps what its last main pick made of the preference, in memory.
+func TestTheSessionShowsItsLastMainPick(t *testing.T) {
+	f := newExtraFix(t)
+	f.rules(f.rule("c", xOpus))
+	f.turn(abc, nil)
+	v := f.s.Build().Sessions["s1"]
+	if v == nil || v.ExtraUsage == nil || v.ExtraUsage.Permission != ExtraUsageAutomatic || v.ExtraUsage.AuthID != "c" || v.ExtraUsage.ExtraCheck != nil {
+		t.Fatalf("session %+v", v)
+	}
+	f.turn(abc, func(ii *InterceptInput, pi *PickInput) { ii.Facts.Mode = ModeFast })
+	v = f.s.Build().Sessions["s1"]
+	if v.ExtraUsage.Permission != ExtraUsageUnavailable || v.ExtraUsage.ReasonCode != ExtraUnverified {
+		t.Fatalf("session %+v", v.ExtraUsage)
+	}
+	if p := f.s.Export(); strings.Contains(fmt.Sprint(p.Sessions), ExtraUnverified) {
+		t.Fatal("saved the session's extra usage")
+	}
+}

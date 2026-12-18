@@ -380,8 +380,8 @@ filter, the search and the window you look at, and it opens as you left it.
   get and why, against the account ranked after it. Choose a session in use as well to see what its
   next request would meet, with its bound account and the one that would take over. The accounts
   follow that order, each with why it ranks there. A Claude account adds its extra usage reading as
-  a line of its own: what was read, never an amount. Quota Pilot does not pick accounts by extra
-  usage. Choosing reads the pick and changes nothing.
+  a line of its own: what was read, never an amount. Quota Pilot picks an account for its extra
+  usage only under an automatic payer rule. Choosing reads the pick and changes nothing.
 - **Usage:** cards for the 5-hour window, the week and Claude models' own weeks, added up as
   in the Ledger. Pick one to split it by project and session, over its current run or the last 7 or 30
   days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.
@@ -444,8 +444,8 @@ says which: `extra_usage_some_left` (on, some of its limit left), `extra_usage_u
 limit used up), `extra_usage_left_unknown` (on, what is left not known), `extra_usage_off`,
 `extra_usage_unverified` (the reading mentions extra usage in a form not proven),
 `extra_usage_absent` (it does not mention it) or `extra_usage_unread` (no reading yet). The row
-shows categories and when they were read (`read_at`, `stale`), never an amount. Nothing picks or
-prefers an account because of it, and it is not stored.
+shows categories and when they were read (`read_at`, `stale`), never an amount. Only an automatic
+payer rule (see the policy file below) acts on it, and it is not stored.
 
 The same snapshot has a `preview`: which account a request for the model would get now, and why,
 read from the decision the scheduler itself takes. Add `session=<Claude Code session id>` to see
@@ -454,9 +454,10 @@ bound account, picks one or holds the request for a retry, and `rows` list every
 order with a `reason_code` such as `used_up` or `ready`, the window it is about, when its reading
 was taken (`read_at`) and the English `reason` older readers show. `offer` is `assumed`: the proxy
 can still leave out an account that cools down, which only the real pick sees. A preview reads
-nothing new and changes nothing. No pick chooses or prefers an account for its Claude extra usage
-(`extra_usage_permission: unavailable`). A request placed on an account whose included quota is
-used up can still be served there, and Claude may then charge its extra usage.
+nothing new and changes nothing, and never chooses an account for its Claude extra usage
+(`extra_usage_permission: unavailable`): only an automatic payer rule does, at the real pick. With
+or without one, a request placed on an account whose included quota is used up can still be served
+there, and Claude may then charge its extra usage.
 
 This view distinguishes known users in a Codex workspace. Sign-ins without a user claim
 group by workspace alone and have no `account_reference`. The Ledger and `quota-pool` group
@@ -578,10 +579,13 @@ accepts no new replacement rules.
    account that may pay with Claude extra usage by its `account_reference` from the Ledger, the
    exact model (no `[1m]` or `(high)` suffix, wildcard or alias), `mode: standard` and the caller's
    selector in `payer_scope` (`sel-` and 24 hex digits, never a key or a label). `manual` and
-   `automatic` stay off unless set to `true`. This build checks the rules and counts them in the
-   digest, but no pick, rank or binding follows from one yet. `account_order` ranks a provider's
-   equally ready accounts: `claude: {by: most_left}`, or `by: listed` with `accounts` copied from
-   the Ledger's "Account references for a settings file" (see
+   `automatic` stay off unless set to `true`. With `automatic: true`, a standard main turn of that
+   caller naming only covered models, whose offered accounts are all used up on included quota,
+   runs on that account while its fresh reading shows extra usage on with some left. A usable
+   included account always comes first, and `manual` decides nothing yet. List the selectors with
+   `GET /v0/management/quota-pilot/selectors`. `account_order` ranks a provider's equally ready
+   accounts: `claude: {by: most_left}`, or `by: listed` with `accounts` copied from the Ledger's
+   "Account references for a settings file" (see
    [Account order](docs/architecture.md#account-order)). An account ready only because its 5-hour
    window resets within `refill_soon_minutes` still ranks under `most_left` by what that window
    reads. `switching` sets `refill_soon_minutes` (0 to 60), `move_after_idle_hours` and
@@ -602,6 +606,16 @@ accepts no new replacement rules.
    stay suspended until a valid reload. If the first load fails, the
    plugin uses basic defaults and disables automatic fallback. Sessions with saved
    automatic routes continue on the requested model.
+
+> [!IMPORTANT]
+> The automatic payer rule is proven on CLIProxyAPI 8.1.23 only. On 8.0.66 to 8.0.69 a pick
+> carries no request id, so the rule never acts there and the session says why
+> (`extra_pick_unjoined`). It is supported only where the proxy's settings leave the model, betas
+> and speed of Claude requests as the client sent them: `anthropic-beta-append`,
+> `anthropic-beta-strip`, `payload`, `oauth-model-alias` and `server-side-fallback` change a
+> request after its account is picked, where quota-pilot cannot see it, and can make a covered
+> request draw on a model or context size no rule names. See
+> [Payer rules](docs/architecture.md#payer-rules).
 
 To restore panel editing or downgrade to 0.4.1, remove `policy` and restore the original fields
 together. Verify the mode and the four controls before downgrading. Leaving both formats in

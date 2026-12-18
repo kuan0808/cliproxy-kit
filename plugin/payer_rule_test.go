@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 	"github.com/tidwall/gjson"
 )
@@ -19,7 +20,7 @@ import (
 func madeUpPrincipal(t *testing.T) (selector, scope string) {
 	t.Helper()
 	scope = "scope-canary-payer-rule"
-	x := NewSelectors()
+	x := core.NewSelectors()
 	x.Seen(scope, "claude:made-up-session", time.Now())
 	return x.List()[0].Selector, scope
 }

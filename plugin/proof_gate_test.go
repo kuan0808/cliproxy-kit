@@ -1,8 +1,9 @@
 package main
 
 // Proofs P2 and P3 of the Claude extra usage plan, recorded beside ticket 20's own behaviour. A
-// fail is a valid result: these tests pin what each host version does, and the plugin reads no pick
-// request id (design 20). Run them against 8.1.23 as docs/route-identity.md runs its version loop.
+// fail is a valid result: these tests pin what each host version does, which the automatic extra
+// usage preference rests on (core/extra.go joins a pick by the same rule as joinPick below). Run
+// them against 8.1.23 as docs/route-identity.md runs its version loop.
 
 import (
 	"encoding/json"
@@ -96,7 +97,7 @@ func TestP2EveryPickJoinsItsOwnInterceptRecord(t *testing.T) {
 		t.Fatalf("expected one execution, a failed first attempt on A and a retry pick: %d records, %d picks", len(records), len(picks))
 	}
 	x := records[0]
-	if !x.identity.Main() || x.mode.Mode != ModeStandard || x.mode.Variant ||
+	if !x.identity.Main() || x.mode.Mode != core.ModeStandard || x.mode.Variant ||
 		len(x.mode.Advisors) != 1 || x.mode.Advisors[0] != "claude-opus-5-5" || len(x.mode.Fallbacks) != 0 {
 		t.Fatalf("a Claude Code 2.1.321 main turn read as %+v, main %t", x.mode, x.identity.Main())
 	}
@@ -113,10 +114,10 @@ func TestP2EveryPickJoinsItsOwnInterceptRecord(t *testing.T) {
 		key, body, mode string
 		main            bool
 	}{
-		{contractKey, mainClaude, ModeStandard, true},
-		{contractKey, strings.Replace(mainClaude, "{", `{"speed":"fast",`, 1), ModeFast, true},
-		{contractKey, `{"model":"` + contractModel + `","messages":[{"role":"user","content":"title"}],"max_tokens":8,"stream":true}`, ModeStandard, false},
-		{secondContractKey, mainClaude, ModeStandard, true},
+		{contractKey, mainClaude, core.ModeStandard, true},
+		{contractKey, strings.Replace(mainClaude, "{", `{"speed":"fast",`, 1), core.ModeFast, true},
+		{contractKey, `{"model":"` + contractModel + `","messages":[{"role":"user","content":"title"}],"max_tokens":8,"stream":true}`, core.ModeStandard, false},
+		{secondContractKey, mainClaude, core.ModeStandard, true},
 	}
 	var wg sync.WaitGroup
 	errs := make(chan error, len(turns))
@@ -218,22 +219,22 @@ func TestRequestFactsBeyondTheLiteral(t *testing.T) {
 	for _, c := range []struct {
 		name, body string
 		h          http.Header
-		check      func(RequestMode) bool
+		check      func(core.RequestFacts) bool
 	}{
-		{"1M beta in the header", main, beta, func(m RequestMode) bool { return m.Variant && m.Mode == ModeStandard }},
-		{"1M beta in the body", claudeCode2321(contractModel, `"betas":["context-1m-2025-08-07"],`), nil, func(m RequestMode) bool { return m.Variant }},
-		{"advisor on another model", main, nil, func(m RequestMode) bool {
+		{"1M beta in the header", main, beta, func(m core.RequestFacts) bool { return m.Variant && m.Mode == core.ModeStandard }},
+		{"1M beta in the body", claudeCode2321(contractModel, `"betas":["context-1m-2025-08-07"],`), nil, func(m core.RequestFacts) bool { return m.Variant }},
+		{"advisor on another model", main, nil, func(m core.RequestFacts) bool {
 			return !m.Variant && len(m.Advisors) == 1 && m.Advisors[0] == "claude-opus-5-5"
 		}},
-		{"fallback naming a model", claudeCode2321(contractModel, `"fallbacks":[{"model":"claude-sonnet-5-5"}],`), nil, func(m RequestMode) bool {
+		{"fallback naming a model", claudeCode2321(contractModel, `"fallbacks":[{"model":"claude-sonnet-5-5"}],`), nil, func(m core.RequestFacts) bool {
 			return len(m.Fallbacks) == 1 && m.Fallbacks[0] == "claude-sonnet-5-5"
 		}},
-		{"a fallback that is not a plain literal", claudeCode2321(contractModel, `"fallbacks":[{"model":["claude-sonnet-5-5"]}],`), nil, func(m RequestMode) bool {
-			return m.Mode == ModeUnknown
+		{"a fallback that is not a plain literal", claudeCode2321(contractModel, `"fallbacks":[{"model":["claude-sonnet-5-5"]}],`), nil, func(m core.RequestFacts) bool {
+			return m.Mode == core.ModeUnknown
 		}},
-		{"Fast", claudeCode2321(contractModel, `"speed":"fast",`), nil, func(m RequestMode) bool { return m.Mode == ModeFast }},
-		{"an unknown speed", claudeCode2321(contractModel, `"speed":"turbo",`), nil, func(m RequestMode) bool { return m.Mode == ModeUnknown }},
-		{"a generic auto tier", claudeCode2321(contractModel, `"service_tier":"auto",`), nil, func(m RequestMode) bool { return m.Mode == ModeUnknown }},
+		{"Fast", claudeCode2321(contractModel, `"speed":"fast",`), nil, func(m core.RequestFacts) bool { return m.Mode == core.ModeFast }},
+		{"an unknown speed", claudeCode2321(contractModel, `"speed":"turbo",`), nil, func(m core.RequestFacts) bool { return m.Mode == core.ModeUnknown }},
+		{"a generic auto tier", claudeCode2321(contractModel, `"service_tier":"auto",`), nil, func(m core.RequestFacts) bool { return m.Mode == core.ModeUnknown }},
 	} {
 		h := c.h
 		if h == nil {
@@ -270,7 +271,7 @@ func TestP3ASelectorFollowsOneVerifiedPrincipal(t *testing.T) {
 	if len(records) != 3 || records[0].identity.Scope != a || records[2].identity.Scope != a || records[1].identity.Scope != b || a == b {
 		t.Fatal("authenticated service did not give each key one scope of its own")
 	}
-	selectors := NewSelectors()
+	selectors := core.NewSelectors()
 	feed := func(from int) {
 		for _, x := range hooks.intercepts()[from:] {
 			selectors.Seen(x.identity.Scope, x.identity.Root, time.Now())

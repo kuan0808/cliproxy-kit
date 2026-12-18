@@ -425,6 +425,10 @@ type InterceptInput struct {
 	Remote         bool   // it reached the proxy from another device
 	Path           string // the request's path, as the proxy names it in the request's metadata
 	Identity       RouteIdentity
+	// RequestID is the host's id of the execution, which a pick's metadata carries from CLIProxyAPI
+	// 8.1; Facts what the request asks of the models it names (extra.go).
+	RequestID string
+	Facts     RequestFacts
 }
 
 // trace is what Intercept saw of an inbound request, kept for its usage records.
@@ -459,6 +463,8 @@ type trace struct {
 	Identity    RouteIdentity
 	Generation  uint64
 	Provisional bool
+	// Request is the host's id of its execution, whose record a success finishes.
+	Request string
 }
 
 // servedBy is the attempt that answered a request: its account, the model its record named and the
@@ -503,7 +509,12 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 		claude := in.Format == "claude"
 		s.traces[in.TraceID] = trace{At: now, Model: in.Model, Compact: strings.HasSuffix(in.Path, "/responses/compact"),
 			Thread: in.Thread != "" || !claude, Side: claude && in.Tools == 0 && in.Thread == "", Tier: in.Tier, Remote: in.Remote,
-			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone, Identity: in.Identity, Generation: generation}
+			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone, Identity: in.Identity, Generation: generation,
+			Request: in.RequestID}
+	}
+	s.noteExecutionLocked(in, generation, now)
+	if in.Identity.Protocol != "" && s.selectors.Seen(in.Identity.Scope, in.Identity.Root, now) {
+		s.dirty = true
 	}
 	// Route roots a Codex request only for a scoped main turn, so any other Codex request was never
 	// the route's to send and is not its to stop.

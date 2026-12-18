@@ -129,7 +129,9 @@ replacement before the session has an owner.
 _Avoid_: failover (another account, same model), downgrade, use (a user's choice)
 
 **Move**:
-A change of binding quota-pilot makes; quota-pilot never undoes one on its own.
+A change of binding quota-pilot makes; quota-pilot never undoes one on its own, with one
+exception: an extra-derived binding that lacks included quota for the request yields to an
+offered account ready for it at a qualified main pick.
 _Avoid_: switch, migration, detour
 
 **Switch**:
@@ -237,6 +239,18 @@ A policy row saying which account may pay with Claude extra usage, for which lit
 standard mode and for which caller, named by its selector. Its manual and automatic permissions
 are separate and off by default. A reading, a binding or a Switch grants none.
 _Avoid_: spending capacity, payer (the person or organization charged)
+
+**Qualified main pick**:
+A pick joined, by the host's request id, to one standard-mode native main execution on the
+session's canonical root, with the same caller scope, model and generation, whatever models that
+execution names. A retry of the execution is one too. The extra usage preference places, rechecks
+or withholds a binding only here.
+_Avoid_: main turn (alone), next request
+
+**Extra-derived binding**:
+A binding the extra usage preference placed. It keeps that origin while the session stays on the
+account, is rechecked at each qualified main pick, and is never saved.
+_Avoid_: paid binding, extra binding
 
 **Selector**:
 A random local name for one verified caller, minted on its first authenticated request. A setting

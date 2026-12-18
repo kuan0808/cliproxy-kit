@@ -41,7 +41,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
@@ -161,10 +161,16 @@ owner. Use and Back keep their 0.4.1 owner and session checks.
 | P2: each pick joins exactly one intercept record and its mode | Pass on 8.1.23, through the pick's optional request ID, root and model. Fail on 8.0.66 to 8.0.69, whose picks carry no request ID. | [`TestP2EveryPickJoinsItsOwnInterceptRecord`, `TestP2NoJoinWithoutOneLiveRecord`](../plugin/proof_gate_test.go) |
 | P3: a selector bound to exactly one verified caller | Pass on 8.0.66, 8.0.69 and 8.1.23 | [`TestP3ASelectorFollowsOneVerifiedPrincipal`](../plugin/proof_gate_test.go), [`TestASelectorIsBoundToExactlyOnePrincipal`](../plugin/selector_test.go) |
 
-The P2 join and the request mode it reads exist only in the tests. Nothing the plugin ships
-reads a pick ID or records a mode. The P3 selector exists only in its tests and stores nothing.
-Its test checks that no caller scope or key appears in any snapshot, usage view, timeline, band,
-pool, export, listing, error or file.
+The plugin now ships both for the automatic extra usage preference
+([Payer rules](architecture.md#payer-rules)). A pick joins the request it serves by the P2 rule,
+with the same caller scope and generation too, and carries the request facts interception read;
+the selector is minted at interception and its association saved as a hash in `state.json`. The
+P3 test checks that no caller scope or key appears in any snapshot, usage view, timeline, band,
+pool, export, listing, error or file, and
+[the core tests](../plugin/core/extra_test.go) that the hash appears in the state file alone.
+[The preference's acceptance tests](../plugin/extra_preference_test.go) run through the same
+service: on 8.1.23 an automatic rule serves the turn on its account alone, and on 8.0.66 to 8.0.69
+every pick is unjoined and the turn runs as before.
 
 ## What remains unqualified
 

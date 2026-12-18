@@ -58,8 +58,9 @@ const (
 	UncertainRead      = "quota_read_first"   // the pick reads quota before it chooses, which can change it
 )
 
-// ExtraUsageUnavailable is a decision's extra_usage_permission: no pick chooses or prefers an
-// account for its Claude extra usage, so its readings are handed on as evidence and decide nothing.
+// ExtraUsageUnavailable is a decision's extra_usage_permission unless an automatic payer rule
+// decided the account (ExtraUsageAutomatic): the readings are handed on as evidence and decide
+// nothing.
 const ExtraUsageUnavailable = "unavailable"
 
 // Decision is one pick, explained.
@@ -82,16 +83,21 @@ type Decision struct {
 	RetryAt time.Time `json:"retry_at,omitzero"`
 	// Offer is "host" for the proxy's own offer and "assumed" for a preview's: the proxy can still
 	// leave out an account, cooling or weighted 0, that the plugin cannot see.
-	Offer                string        `json:"offer"`
-	Uncertain            []string      `json:"uncertain,omitempty"`
-	ExtraUsagePermission string        `json:"extra_usage_permission"`
-	Rows                 []DecisionRow `json:"rows"`
+	Offer                string   `json:"offer"`
+	Uncertain            []string `json:"uncertain,omitempty"`
+	ExtraUsagePermission string   `json:"extra_usage_permission"`
+	// ExtraUsageCheck is why the extra usage preference does not act on this pick, while an automatic
+	// payer rule is in effect (extra.go); absent otherwise, and from a preview.
+	ExtraUsageCheck *ExtraCheck   `json:"extra_usage_check,omitempty"`
+	Rows            []DecisionRow `json:"rows"`
 	// Warnings name the listed references of the provider's account order that match no verified
 	// account (WarnUnknownReference): the order skips them. Management readers only.
 	Warnings []*policy.Problem `json:"warnings,omitempty"`
 
-	why     leaving  // a move's cause, for the displaced record
-	episode *episode // a held or kept retry
+	why        leaving   // a move's cause, for the displaced record
+	episode    *episode  // a held or kept retry
+	extra      extraEval // the preference's reading of the pick
+	suppressed bool      // the session's extra-derived binding is withheld from this execution
 }
 
 // DecisionRow is one account as the decision ranked it, in pick order; a row not offered comes
@@ -164,6 +170,8 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	ranked := s.rankLocked(in.Candidates, in.Model, now, true)
 	d.Rows = s.rowsLocked(ranked)
 	best := ranked[0]
+	d.extra = s.extraEvalLocked(in, root)
+	d.ExtraUsageCheck = d.extra.check
 	bound := b != nil && offered[b.AuthID]
 	var boundCred *Cred
 	if b != nil {
@@ -175,6 +183,11 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 				break
 			}
 		}
+	}
+	// An extra-derived binding withheld from this execution gives no warm return and no rank: every
+	// pick of the execution is chosen as unbound (extra.go, rule 5).
+	if b != nil && b.extra && d.extra.exec != nil && d.extra.exec.suppressed {
+		return s.unboundLocked(d, in, ranked, b, boundCred, bound, now)
 	}
 	refused := bound && s.refusedLocked(b, boundCred, best, in.Model, now)
 	// A resting account gives its sessions to one that can serve and is not resting, when offered;
@@ -191,12 +204,29 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	if resting || hung {
 		best = *other
 	}
+	var yields *leaving
 	if bound && !refused && !resting && !hung && !s.moveIdleLocked(b, boundCred, best, in.Model, now) {
-		d.Outcome, d.AuthID, d.ReasonCode, d.Reason, d.episode = OutcomeKeep, b.AuthID, DecisionKept, b.Reason, e
-		if b.Reason == switchedReason {
-			d.Params = map[string]string{"switched": "true"}
+		// A qualified main pick checks an extra-derived binding where the baseline would keep it:
+		// included quota first, then an offered account ready for the request, then authority, then
+		// what the baseline's own order confirmed; else the binding is withheld.
+		authority := false
+		if b.extra && d.extra.qualified && !s.includedForLocked(boundCred, d.extra.models, now) {
+			if r := s.readyForLocked(ranked, b.AuthID, d.extra.models, now); r != nil {
+				best, yields = *r, &leaving{MoveQuota, s.classifyLocked(boundCred, in.Model, now).Reason}
+			} else if authority = s.authorizedLocked(d.extra, boundCred, now); !authority && !b.confirmedFor(d.extra.models) {
+				return s.unboundLocked(d, in, ranked, b, boundCred, bound, now)
+			}
 		}
-		return s.chooseLocked(d)
+		if yields == nil {
+			d.Outcome, d.AuthID, d.ReasonCode, d.Reason, d.episode = OutcomeKeep, b.AuthID, DecisionKept, b.Reason, e
+			if b.Reason == switchedReason {
+				d.Params = map[string]string{"switched": "true"}
+			}
+			if authority {
+				d.ExtraUsagePermission = ExtraUsageAutomatic
+			}
+			return s.chooseLocked(d)
+		}
 	}
 	if b != nil && !bound {
 		d.Rows = append(d.Rows, DecisionRow{AuthID: b.AuthID, ReasonCode: DecisionUnseen, Reason: "not offered",
@@ -215,8 +245,13 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 			return d
 		}
 	}
+	if yields == nil {
+		s.preferInto(&d, &best, ranked, in.Candidates, "", now)
+	}
 	d.Outcome, d.AuthID, d.ReasonCode, d.Reason = OutcomePick, best.ID, DecisionNew, best.Reason
 	switch {
+	case yields != nil:
+		d.why = *yields
 	case refused:
 		d.why = leaving{MoveQuota, s.classifyLocked(boundCred, in.Model, now).Reason}
 	case resting:
@@ -229,16 +264,52 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 		d.why = leaving{MoveIdle, s.classifyLocked(boundCred, in.Model, now).Reason}
 	}
 	if b != nil {
-		d.ReasonCode = DecisionLeft
-		d.Params = map[string]string{"from": b.AuthID, "move": d.why.kind}
-		if d.why.reason != "" {
-			d.Params["cause"] = d.why.reason
-		}
-		if d.why.kind == MoveIdle {
-			d.Reason = "moved while idle; " + d.Reason
-		} else {
-			d.Reason = "previous account unavailable; " + d.Reason
-		}
+		s.leftLocked(&d, b)
+	}
+	return s.chooseLocked(d)
+}
+
+// leftLocked words a pick that leaves the binding b, from d.why.
+func (s *State) leftLocked(d *Decision, b *Binding) {
+	d.ReasonCode = DecisionLeft
+	d.Params = map[string]string{"from": b.AuthID, "move": d.why.kind}
+	if d.why.reason != "" {
+		d.Params["cause"] = d.why.reason
+	}
+	if d.why.kind == MoveIdle {
+		d.Reason = "moved while idle; " + d.Reason
+	} else {
+		d.Reason = "previous account unavailable; " + d.Reason
+	}
+}
+
+// preferInto puts the account the extra usage preference prefers first, where it prefers one: a
+// fresh choice at a qualified main pick among offered accounts none of which can serve on included
+// quota (extra.go). skip is an account it may not prefer.
+func (s *State) preferInto(d *Decision, best *Ranked, ranked []Ranked, cands []Candidate, skip string, now time.Time) {
+	if r := s.preferLocked(d.extra, ranked, cands, skip, now); r != nil {
+		*best = *r
+		d.ExtraUsagePermission = ExtraUsageAutomatic
+		rankFirst(d.Rows, r.ID)
+	}
+}
+
+// unboundLocked chooses for a pick whose session's extra-derived binding is withheld: as for a
+// session with no binding, the binding's account taking no rank, and an account another rule
+// authorizes as the only preference. The binding stays, to keep its origin.
+func (s *State) unboundLocked(d Decision, in PickInput, ranked []Ranked, b *Binding, boundCred *Cred, bound bool, now time.Time) Decision {
+	d.suppressed = true
+	best := ranked[0]
+	s.preferInto(&d, &best, ranked, in.Candidates, b.AuthID, now)
+	d.Outcome, d.AuthID, d.ReasonCode, d.Reason = OutcomePick, best.ID, DecisionNew, best.Reason
+	d.why = leaving{MoveQuota, s.classifyLocked(boundCred, in.Model, now).Reason}
+	if !bound {
+		d.why = s.leftOutLocked(b.AuthID)
+		d.Rows = append(d.Rows, DecisionRow{AuthID: b.AuthID, ReasonCode: DecisionUnseen, Reason: "not offered",
+			Params: map[string]string{"move": d.why.kind}})
+	}
+	if best.ID != b.AuthID {
+		s.leftLocked(&d, b)
 	}
 	return s.chooseLocked(d)
 }
@@ -403,7 +474,7 @@ func (s *State) previewLocked(provider, model, session string, v ServingView, no
 	}
 	in := PickInput{Provider: provider, Model: model, Canonical: canonical, Candidates: cands}
 	d := s.decideLocked(in, now, true)
-	d.Session, d.Offer = session, "assumed"
+	d.Session, d.Offer, d.ExtraUsageCheck = session, "assumed", nil
 	sort.Slice(left, func(i, j int) bool { return left[i].AuthID < left[j].AuthID })
 	d.Rows = append(d.Rows, left...)
 	s.decorateLocked(&d, in, now)

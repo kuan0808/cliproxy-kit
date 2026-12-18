@@ -40,8 +40,8 @@ type Config struct {
 	// Recovery times the retry and rests (retry.go, rest.go); nil runs the shipped values. A
 	// change applies to the timers that start after it: a running one keeps its deadline.
 	Recovery *policy.Recovery
-	// ClaudeExtraUsage are the active policy's payer rules. Nothing in this build acts on them: a
-	// rule grants no pick, rank or binding yet. A rejected reload suspends them (RejectConfig).
+	// ClaudeExtraUsage are the active policy's payer rules. Only their automatic permission acts,
+	// at a qualified main pick (extra.go); a rejected reload suspends them (RejectConfig).
 	ClaudeExtraUsage []policy.PayerRule
 	// AccountOrder orders a provider's equally ready accounts (order.go); a provider it leaves out
 	// keeps the default order, the earliest reset first, with no word of it on the rows.
@@ -182,6 +182,11 @@ type Binding struct {
 	// An empty value with a move Kind, or a switch or move Reason saved by 0.1.16 or older,
 	// means unknown, not the current AuthID.
 	ThreadAuth string `json:"thread_auth,omitempty"`
+	// extra marks a binding the extra usage preference placed (extra.go): its origin, for as long as
+	// the session stays on the account. confirmed holds the models of the requests the baseline's own
+	// unbound order then chose this account for. In memory only: Export leaves such a binding out.
+	extra     bool
+	confirmed map[string]bool
 }
 
 // Route sends a session's requests to another model: the band's choice, or the proxy's own by the
@@ -281,6 +286,8 @@ type session struct {
 	GenerationAt time.Time
 	// RetryOutcome is its last retry episode that kept it on its account (retry.go). In memory only.
 	RetryOutcome *RetryOutcome
+	// extraPick is what its last main pick made of the extra usage preference. In memory only.
+	extraPick *SessionExtra
 }
 
 // Tokens are summed or single-request token counts of a session's main thread.
@@ -359,6 +366,11 @@ type State struct {
 	// provisional holds the local automatic replacements chosen for qualified main turns, until a
 	// turn one served succeeds. In memory only.
 	provisional map[provisionalKey]provisional
+	// executions are what Intercept read of each execution, by the host's request id, for the picks
+	// that join them (extra.go). In memory only.
+	executions map[string]*execution
+	// selectors name the caller scopes seen on authenticated native service (selector.go).
+	selectors *Selectors
 	// taken are the host's ids of the usage records lately taken, so one handed over again is not
 	// counted twice: in memory only, the oldest let go (takenLocked).
 	taken     map[string]struct{}
@@ -437,6 +449,8 @@ func New(bootID string, now func() time.Time) *State {
 		routes:      map[string]Route{},
 		traces:      map[string]trace{},
 		provisional: map[provisionalKey]provisional{},
+		executions:  map[string]*execution{},
+		selectors:   NewSelectors(),
 		taken:       map[string]struct{}{},
 		displaced:   map[string]map[string]leaving{},
 		failures:    map[string]map[string]*Cause{},
@@ -555,6 +569,8 @@ type Persisted struct {
 	// and KeyedAt when the newest request with a key was sent (see State.keyedAt).
 	Clients map[string]time.Time `json:"clients,omitempty"`
 	KeyedAt time.Time            `json:"keyed_at,omitzero"`
+	// Selectors is the caller association of the payer rules' selectors (selector.go).
+	Selectors *SavedSelectors `json:"selectors,omitempty"`
 }
 
 // Identity is the provider account a credential logs in to, and when that was last read.
@@ -699,6 +715,9 @@ func (s *State) Export() Persisted {
 	p := Persisted{SchemaVersion: SchemaVersion, Bindings: map[string]Binding{}, Routes: map[string]Route{}, Sessions: map[string]SavedSession{},
 		Accounts: map[string]SavedAccount{}}
 	for k, b := range s.bindings {
+		if b.extra {
+			continue // an extra-derived binding is never restored: the session chooses afresh
+		}
 		p.Bindings[k] = *b
 	}
 	for k, r := range s.routes {
@@ -746,6 +765,7 @@ func (s *State) Export() Persisted {
 		p.Clients[h] = seen
 	}
 	p.KeyedAt = s.keyedAt
+	p.Selectors = s.selectors.saved()
 	return p
 }
 
@@ -786,6 +806,7 @@ func (s *State) Import(p Persisted) {
 		}
 	}
 	s.keyedAt = p.KeyedAt
+	s.selectors.restore(p.Selectors)
 	for h, seen := range p.Clients {
 		if now.Sub(seen) <= clientTTL {
 			s.clients[h] = seen
@@ -1252,6 +1273,9 @@ func (s *State) Observe(u Usage) {
 		tr, known = trace{}, false
 	}
 	if known && !u.Failed {
+		if x := s.executions[tr.Request]; x != nil {
+			x.finished = true
+		}
 		if u.AuthID == "" {
 			delete(s.traces, u.TraceID)
 		} else {
@@ -1381,6 +1405,9 @@ func (s *State) Observe(u Usage) {
 	}
 	if supported {
 		s.commitLocked(provider, u.SessionID, root, u.AuthID, model, tr.Thread, known && tr.Side, at, now)
+		if x := s.executions[tr.Request]; known && x != nil {
+			s.noteOriginLocked(x, provider, u.SessionID, root, u.AuthID)
+		}
 	}
 	if u.SessionID != root || at.Before(sess.LastMainAt) || (known && tr.Side) {
 		return // a subagent, a fork, a side request, or a late record from an older request
@@ -1531,6 +1558,10 @@ func (s *State) commitLocked(provider, canonical, root, authID, model string, th
 		// leaves the account the user chose: it moves only once that one stops being offered.
 		return
 	case b == nil && canonical != root && !threaded:
+		return
+	case b == nil && canonical != root && s.bindings[provider+"|"+root] != nil && s.bindings[provider+"|"+root].extra &&
+		s.bindings[provider+"|"+root].AuthID == authID:
+		// While its parent's binding is extra-derived, a child served there keeps following it.
 		return
 	}
 	delete(s.displaced[key], m)
@@ -1728,6 +1759,10 @@ type PickInput struct {
 	Canonical  string
 	Parent     string
 	Candidates []Candidate
+	// RequestID is the host's id of the execution the pick serves, and Scope its caller scope, as
+	// the pick's metadata carries them; "" where it carries none (before CLIProxyAPI 8.1).
+	RequestID string
+	Scope     string
 }
 
 // PickResult is the core's decision. Handled false leaves the pick to the host; Reject declines
@@ -1793,6 +1828,13 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	}
 	root := RootSession(in.Canonical, in.Parent)
 	s.sessionLocked(root, now)
+	if x := d.extra.exec; x != nil {
+		x.placed, x.suppressed = "", x.suppressed || d.suppressed
+		if d.ExtraUsagePermission == ExtraUsageAutomatic {
+			x.placed = d.AuthID
+		}
+	}
+	s.noteExtraPickLocked(in, root, d, d.extra, now)
 	key, b := s.boundLocked(pickProviders(in), in.Canonical, root)
 	ek := episodeKey{key, modelKey(in.Model)}
 	s.episodeLocked(ek, root, b, now)
@@ -2182,6 +2224,8 @@ func (s *State) sweepLocked(now time.Time) {
 			delete(s.provisional, key)
 		}
 	}
+	s.sweepExecutionsLocked(now)
+	s.selectors.forget(now.Add(-sessionTTL))
 }
 
 // forgetBindingLocked drops what was kept of a binding that is gone: a session resumed later starts

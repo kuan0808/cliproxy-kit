@@ -209,6 +209,7 @@ func handleMethod(method string, request []byte) (out []byte, err error) {
 				{"Method": http.MethodGet, "Path": "/quota-pilot/schema"},
 				{"Method": http.MethodPost, "Path": "/quota-pilot/validate"},
 				{"Method": http.MethodPost, "Path": "/quota-pilot/preview"},
+				{"Method": http.MethodGet, "Path": "/quota-pilot/selectors"},
 			},
 			"resources": []map[string]string{
 				{"Path": "/band", "Description": "Snapshot for quota-band, and its commands; needs a client key the proxy accepted"},
@@ -319,6 +320,9 @@ func pick(raw []byte) (out []byte, err error) {
 	}
 	canonical, _ := req.Options.Metadata["canonical_session_id"].(string)
 	parent, _ := req.Options.Metadata["parent_session_id"].(string)
+	// From CLIProxyAPI 8.1 a pick names its execution: the request id its interception carried.
+	requestID, _ := req.Options.Metadata["request_id"].(string)
+	scope, _ := req.Options.Metadata[cliproxyexecutor.CallerScopeMetadataKey].(string)
 	defer func() {
 		// A failed decision still answers with a candidate, so the session is never handed
 		// back to the native selector mid-way.
@@ -333,7 +337,7 @@ func pick(raw []byte) (out []byte, err error) {
 	}()
 	in := core.PickInput{
 		Provider: req.Provider, Providers: req.Providers, Model: req.Model,
-		Canonical: canonical, Parent: parent, Candidates: cands,
+		Canonical: canonical, Parent: parent, Candidates: cands, RequestID: requestID, Scope: scope,
 	}
 	// While the binding's retry waits for its account, the account list is read again when old,
 	// so an account removed or disabled meanwhile ends the wait.
@@ -664,6 +668,8 @@ func intercept(raw []byte) ([]byte, error) {
 		Remote:         otherDevice(req.Headers) != "",
 		Path:           pathOf(req.Metadata),
 		Identity:       identityOf(req.SourceFormat, req.CallerScope, req.Headers, req.Body, req.Metadata),
+		RequestID:      req.RequestID,
+		Facts:          requestMode(req.SourceFormat, req.Headers, req.Body),
 	}
 	if state.NeedsThreadAccountList(in) {
 		if infos, ok := readInventory(); ok {
@@ -746,6 +752,10 @@ func managementResponse(raw []byte) ([]byte, error) {
 	}
 	if strings.HasSuffix(req.Path, "/refresh") && req.Method == http.MethodPost {
 		return refreshResponse()
+	}
+	// The selectors a payer rule can name, for management alone: never a scope, a key or a session.
+	if req.Path == "/v0/management/quota-pilot/selectors" {
+		return jsonResponse(http.StatusOK, map[string]any{"selectors": state.Selectors()})
 	}
 	if strings.HasSuffix(req.Path, "/usage/session") {
 		return usageSessionResponse(req.Query)

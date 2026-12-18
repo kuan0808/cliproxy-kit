@@ -4,35 +4,18 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"github.com/tidwall/gjson"
 )
-
-// Request modes: how a Claude request asks to be served, read from the request as the client sent
-// it. Standard only for an encoding known to mean it; anything else is unknown. Only proof P2 reads
-// them (proof_gate_test.go): the plugin records no mode.
-const (
-	ModeStandard = "standard"
-	ModeFast     = "fast"
-	ModeUnknown  = "unknown"
-)
-
-// RequestMode is what one execution asks of the models it names, beside its main model: its mode,
-// whether it asks for a variant of the main model (a 1M context, by a suffix or a beta), and the
-// models its advisor tools and fallbacks name, each of which it may draw on.
-type RequestMode struct {
-	Mode      string
-	Variant   bool
-	Advisors  []string
-	Fallbacks []string
-}
 
 // requestMode reads what a Claude request asks of its models, as the client sent it: Fast by its
 // `speed`, standard only where neither `speed` nor `service_tier` asks for anything else, a 1M
 // context by a `[1m]`-style suffix or a `context-1m-*` beta in the header or the body's `betas`,
 // and every model its advisor tools and fallbacks name. A named model that is not one plain
-// literal, or a field of another shape, leaves the mode unknown. Other protocols are unknown.
-func requestMode(format string, h http.Header, body []byte) RequestMode {
-	m := RequestMode{Mode: ModeUnknown}
+// literal, or a field of another shape, leaves the mode unknown. Other protocols are unknown. It
+// is read at interception, for that execution alone (core.RequestFacts).
+func requestMode(format string, h http.Header, body []byte) core.RequestFacts {
+	m := core.RequestFacts{Mode: core.ModeUnknown}
 	if format != "claude" || !gjson.ValidBytes(body) {
 		return m
 	}
@@ -80,12 +63,12 @@ func requestMode(format string, h http.Header, body []byte) RequestMode {
 	speed, tier := gjson.GetBytes(body, "speed"), gjson.GetBytes(body, "service_tier")
 	switch {
 	case speed.Type == gjson.String && speed.String() == "fast":
-		m.Mode = ModeFast
+		m.Mode = core.ModeFast
 	case !plain:
 	case speed.Exists() && !(speed.Type == gjson.String && speed.String() == "standard"):
 	case tier.Exists() && !(tier.Type == gjson.String && tier.String() == "standard_only"):
 	default:
-		m.Mode = ModeStandard
+		m.Mode = core.ModeStandard
 	}
 	return m
 }
