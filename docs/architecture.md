@@ -728,17 +728,18 @@ asks no provider.
   reset.
 - **No forecast without comparable readings.** A pace forecasts only what its readings measure.
   Otherwise it has no points ahead and no outage, and `unknown` says why, in this order:
-  `other_window` when an account the proxy holds has no week but is measured on another window
-  (the provider says it has no week, or it reads an account-wide limit of another duration, such as
-  Codex's 30 days); `unread` when an account the proxy holds and the view counts has no reading of
-  the window; `no_reading` when no account the proxy holds has one; `plans_differ` when the accounts
-  forecast are on different plans, whose percents are of unlike sizes; `limit_changed` when a plan
-  changed or a reset in place left more than 5 points used (`limit`) within the pace on an account
-  forecast; and `flat` when no reading rose within the pace while an account forecast served
-  requests that draw on the window and a later reading within the pace could show. A request Claude
-  bills to extra usage (fast mode) draws on none, and the forecast never reads extra usage. The first
-  four hold for every pace of the view, the last two for the paces they fall in. With nothing used and no request in it, a pace lasts as
-  before. `unknown_accounts` names the accounts each reason concerns.
+  `other_window` when, in the week's view, an account the proxy holds has no week but is measured
+  on another window (the provider says it has no week, or it reads an account-wide limit of another
+  duration, such as Codex's 30 days); `unread` when an account the proxy holds and the view counts
+  has no reading of the window; `no_reading` when no account the proxy holds has one;
+  `plans_differ` when the accounts forecast are on different plans, whose percents are of unlike
+  sizes; `limit_changed` when a plan changed or a reset in place left more than 5 points used
+  (`limit`) within the pace on an account forecast; and `flat` when no reading rose within the pace
+  while an account forecast served requests that draw on the window and a later reading within the
+  pace could show. A request Claude bills to extra usage (fast mode) draws on none, and the forecast
+  never reads extra usage. The first four hold for every pace of the view, the last two for the
+  paces they fall in. With nothing used and no request in it, a pace lasts as before.
+  `unknown_accounts` names the accounts each reason concerns.
 - **Lines are thinned** to 360 equal stretches, each keeping its first, lowest, highest and last
   point, so every rise and reset a chart can show stays; figures keep four places.
 
@@ -1300,8 +1301,9 @@ nearer the point than the nearest clear place right of now; one over the past on
 is clear. One line beside the headline gives the pace's burn and when the week runs out
 (`week_empty_at`) or that it lasts; for a pace with `unknown` it says the run-out is unknown and
 why, naming the accounts, a flat pace reads as no change read rather than nothing used, and the
-chart draws nothing ahead. A code the page does not know reads as unknown alone. Picking the point where no account can serve, or where the week
-runs out, tells when one can again (`back_at`, `week_back_at`). A **Details** switch on each card,
+chart draws nothing ahead. A code the page does not know reads as unknown alone. Picking the point
+where no account can serve, or where the week runs out, tells when one can again (`back_at`,
+`week_back_at`). A **Details** switch on each card,
 off at first and kept in the browser like the page's other choices, adds each account's thin line,
 every account full, resets in place and limit changes, and draws the pooled line faded and dashed
 where some account was not read and dotted where it is estimated, with a legend of only what is
