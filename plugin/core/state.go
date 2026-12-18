@@ -114,10 +114,10 @@ type Cred struct {
 	// Keep the qualifying fall so TakeCooldownClears can recheck its age and window at dispatch.
 	resetInPlace *Window
 	// extra is what its last Claude usage reading said of extra usage, in categories only
-	// (claudeExtraUsage), with no code before one, read at extraAt. failedReadAt is when a read of this sign-in last failed, which outdates
-	// its own reading; outdatedAt when the plan last changed or the account last turned a request
-	// away for quota, which outdates any reading of the seat made before it. In memory only, so a
-	// restart forgets them.
+	// (claudeExtraUsage), with no code before one, read at extraAt. failedReadAt is when a read of
+	// this sign-in last failed, which outdates its own reading; outdatedAt when the plan last changed
+	// or the account last turned a request away for quota, which outdates any reading of the seat
+	// made before it. In memory only, so a restart forgets them.
 	extra        extraReading
 	extraAt      time.Time
 	failedReadAt time.Time

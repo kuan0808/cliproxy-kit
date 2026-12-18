@@ -56,8 +56,8 @@ const (
 	UncertainRead      = "quota_read_first"   // the pick reads quota before it chooses, which can change it
 )
 
-// ExtraUsageUnavailable is a decision's extra_usage_permission: no pick spends on Claude extra
-// usage, so its readings are handed on as evidence and decide nothing.
+// ExtraUsageUnavailable is a decision's extra_usage_permission: no pick chooses or prefers an
+// account for its Claude extra usage, so its readings are handed on as evidence and decide nothing.
 const ExtraUsageUnavailable = "unavailable"
 
 // Decision is one pick, explained.
