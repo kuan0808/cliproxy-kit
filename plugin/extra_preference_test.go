@@ -262,7 +262,8 @@ func TestAnAutomaticPayerRuleServesAMainTurnOnExtraUsage(t *testing.T) {
 // Where the preference cannot act, the turn runs as it does today and the session says why:
 // an extra usage reading in a form not proven, a pick with no request id, a 1M context beta, a
 // Fast turn, and a Claude Code 2.1.321 main turn whose advisor names a model no rule covers. A
-// rule for that advisor's model too makes it run on C. Without a rule nothing is said at all.
+// rule for that advisor's model too makes it run on C. A manual rule alone gives a verdict and
+// no preference. Without a rule nothing is said at all.
 func TestWhereNoRuleCoversTheRequestTheTurnRunsAsBefore(t *testing.T) {
 	ids := joinable(t)
 	sonnet := "{account_reference: REF, model: " + contractOtherModel + ", mode: standard, payer_scope: SEL, automatic: true}"
@@ -288,7 +289,7 @@ func TestWhereNoRuleCoversTheRequestTheTurnRunsAsBefore(t *testing.T) {
 			core.ExtraUncovered, "advisor"},
 		{"advisor covered", "", []string{sonnet, opusRule(", automatic: true")}, false, claudeCode2321(contractOtherModel, ""), nil, "C",
 			core.ExtraUsageAutomatic, "", ""},
-		{"manual only", "", []string{opusRule(", manual: true")}, false, mainClaude, nil, "ABC", "", "", ""},
+		{"manual only", "", []string{opusRule(", manual: true")}, false, mainClaude, nil, "ABC", core.ExtraUsageUnavailable, "", ""},
 		{"no rule", "", nil, false, mainClaude, nil, "ABC", "", "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -298,8 +299,12 @@ func TestWhereNoRuleCoversTheRequestTheTurnRunsAsBefore(t *testing.T) {
 			}
 			r := startExtraRun(t, extraSetup{carrier: "C", extra: extra, rules: c.rules, unjoined: c.unjoined})
 			want, permission, code := c.attempts, c.permission, c.code
+			manual, manualCode := core.ManualOneChoice, ""
 			if !ids && permission != "" {
-				want, permission, code = "ABC", core.ExtraUsageUnavailable, core.ExtraUnjoined
+				want, permission, manual, manualCode = "ABC", core.ExtraUsageUnavailable, core.ManualNone, core.ExtraUnjoined
+				if c.name != "manual only" { // with no automatic rule, only the manual verdict says why
+					code = core.ExtraUnjoined
+				}
 			}
 			if attempts, offered := r.turn(t, "fresh-root", c.body, c.h); offered != "ABC" || attempts != want {
 				t.Fatalf("offered %s, attempts %s, want %s", offered, attempts, want)
@@ -308,6 +313,10 @@ func TestWhereNoRuleCoversTheRequestTheTurnRunsAsBefore(t *testing.T) {
 			if got.Get("permission").Str != permission || got.Get("reason_code").Str != code ||
 				c.param != "" && ids && !slices.Contains([]string{got.Get("reason_params.kind").Str, got.Get("reason_params.why").Str, got.Get("reason_params.role").Str}, c.param) {
 				t.Fatalf("the session's last pick: %s", got.Raw)
+			}
+			// A manual rule gets a verdict only: one matching choice, though the turn ran as before.
+			if c.name == "manual only" && (got.Get("manual.verdict").Str != manual || got.Get("manual.reason_code").Str != manualCode) {
+				t.Fatalf("the manual verdict: %s", got.Raw)
 			}
 		})
 	}
