@@ -514,6 +514,46 @@ rise no request explains, such as use on claude.ai or another tool, is reported 
 a request; what the first reading already showed used is reported apart and never split. A range is
 known only from readings inside it, so an account without one shows as unknown, not as 0%.
 
+Each attempt has one line, on the account, provider and model that served it. The proxy hands
+quota-pilot an attempt's usage record at least once: one handed over again is dropped by the
+proxy's id of its execution, of which the last 4,096 are held in memory and never written. Where
+the request's interception told, the line also keeps the model the client asked for (`rq`), the
+client by the protocol it spoke (`cl`: `claude` for the Messages API, `codex` for the Responses
+API, `other`) and whether a [route](#running-another-model-when-one-is-used-up) sent it to the
+model that served it (`rt`: `none`, `auto` for a fallback, `user`). A request the plugin never saw
+arrive has none of them, like every line written before these keys: the report says not known and
+guesses nothing. `v` is the accounting method a line was written under (1 from this build), and
+`ep` the weekly window the attempt began in, by the reset its account's last reading reported,
+absent when no reading reports one.
+
+Tokens are kept by kind as each protocol counts them. Input is what neither read nor wrote the
+cache: Anthropic reports the three apart, OpenAI-style and Gemini-style providers count cached
+tokens inside the input. Output holds its reasoning: Anthropic and OpenAI-style providers count
+reasoning inside the output and Gemini-style ones beside it, so it is added there, once. `rs` is the
+part of the output spent reasoning, where the provider tells. A tool's own model (Codex's image
+tool) reports its tokens in a record beside its attempt's. That record becomes a line that is no
+attempt (`of`: the model its attempt ran on) only when it names the request, session and account of
+an attempt that already answered, another model, and no response model. Any other record stays an
+attempt of its own, as the proxy reported it: one under a request id that was used again (a
+connection that keeps one id for every request), one of a request the plugin never saw arrive, one
+on another account, a failure. Nothing is joined by time, by a label or by a session alone. What a
+Gemini tool call adds to the prompt reaches the plugin inside the input, so it is not told apart.
+
+The report's `attempts` tell how the scope's attempts ended, apart from the tokens in
+`composition`: `total`, `failed`, the failed ones by kind (`reasons`) and `paths`, one for each
+client, requested provider and model, serving provider and model and route, with its attempts, its
+failures and its tokens. A path's requested provider is read from the requested model's name, and
+is empty where the name tells none. In every token sum `input`, `output`, `cache_read` and
+`cache_write` add up to everything run; `reasoning` is the part of `output` spent reasoning and
+`tool` the part of all four that tools' own models ran. A tool's line adds tokens and no request.
+`usage/session` answers the same `attempts` for one session.
+
+These keys are additions to the same log, so no side file can fall out of step across a downgrade.
+0.4.1 ignores them: it reads the same readings, events, failures and token totals, and counts a
+tool's line as one request more, as it counted that record itself. Run
+`bash scripts/dev/check-usage-compat.sh` with the local 0.4.1 commit to reopen a synthetic log with
+the 0.4.1 report, through a downgrade and the upgrade after it.
+
 Asked for a model's own week (`kind=7d_fable`; never with the 5-hour range), the report runs the same
 split over that window: each line's weekly reading is its `x` reading of that kind, and only a
 request to that model is a request, any other a reading alone; the failures, retries and moves it
@@ -522,11 +562,12 @@ from 0.2.3), so what that reading showed is reported apart, as used before the f
 never split. Its figures are parts of one account's Fable week: a Fable request counts in both
 windows, so they never add to the weekly ones.
 
-A failed attempt is logged too, once, with its kind (`f`: request, model, quota, sign-in, hang,
-connection, timeout, overloaded, server, rate, other), its status (`st`), how long it waited (`w`,
-ms) and its time to the first response (`ttft`, ms, absent when none came), never its error text:
-as its request line when it ran tokens (a Claude stream that broke after `message_start`), as its
-quota reading when it carried one, else as a line of its own. A successful request's line has its
+A failed attempt is logged too, once, on any provider's account, with its kind (`f`: request, model,
+quota, sign-in, hang, connection, timeout, overloaded, server, rate, other), its status (`st`), how
+long it waited (`w`, ms) and its time to the first response (`ttft`, ms, absent when none came),
+never its error text: as its request line when it ran tokens (a Claude stream that broke after
+`message_start`), as its quota reading when it carried one, else as a line of its own. A request
+the proxy turned away itself, with no account tried, is no attempt and has no line. A successful request's line has its
 `ttft` too, and `fw`, the client's wait from the request reaching the proxy to that first
 response, which covers every failed attempt before it: a lower bound, as the attempt's own time
 before it is sent is not measured. `ttft` is what the proxy records: for Claude the first response
@@ -543,7 +584,8 @@ quota reading's line also keeps Claude model weeks, such as Fable's, as `x` (by 
 the used share and the reset in ms: `"x":{"7d_fable":[0.6,1797465600000]}`), which
 [quota left over time](#quota-left-over-time) reads.
 Failure lines with neither tokens nor a reading, and event lines, are left out of every report's
-numbers, so no total or share changes by them. A session with failure or event lines in the range
+totals and shares, so none changes by them: a failure counts only among the report's `attempts`,
+and an event nowhere. A session with failure or event lines in the range
 and no request line (every attempt failed, as in a provider outage) gets a row of its own all the
 same, under its project and after the sessions that ran, with nothing used and `no successful
 request` in place of its share, so its detail opens. The detail lists the session's failed
@@ -1227,7 +1269,12 @@ the quota headers, the usage endpoint's `limits` and the profile's plan name aga
 - A scheduler plugin that handles a pick bypasses the native selector, session affinity included.
 - Pick requests carry `canonical_session_id` (`claude:<session>`, with `:agent:<id>` for a
   subagent) and `parent_session_id`.
-- Usage records arrive once per upstream attempt, failures included, with the rate-limit headers.
+- Each upstream attempt publishes one usage record, failures included, with the rate-limit headers.
+  The proxy can hand a record to the plugin again when it could not confirm the delivery, under
+  the same execution id. Codex's image tool publishes its own model's tokens in a record beside its
+  attempt's: another execution id, the same request, session and account, the tool's model and no
+  response model. Both are read from the proxy's source (`helps.UsageReporter` and the plugin
+  host's usage replay); no test here exercises them.
 - Resources registered by a plugin are served under `/v0/resource/plugins/<id>/` without
   authentication, for GET only and without a body; its management routes need the management key.
 - A usage record names the client key the proxy accepted (`config-api-key`'s principal), and none
@@ -1404,4 +1451,7 @@ only twice, at 0.6 and 1.1 s; and after a failure that reached it as an `event: 
   answer `unmeasured` until it is disabled or given a model.
 - A proxy in a container that clients reach directly sees no `X-Forwarded-For`, so their requests
   are not marked as from another device.
+- A usage record handed over again after the plugin was loaded anew (a proxy restart, an update),
+  or after 4,096 others, is counted again. A tool's own record whose attempt cannot be told counts
+  as a request of its own.
 - The plugin is trusted in-process code: a crash takes the proxy down with it.

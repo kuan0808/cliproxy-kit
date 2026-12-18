@@ -814,6 +814,9 @@ type usageDoc struct {
 	// WindowsFrom is, over 5h, since when every reading of the scope that shows use names its 5-hour
 	// reset, when that is within the last day: some windows that ended before it are not listed.
 	WindowsFrom int64 `json:"windows_from,omitempty"`
+	// Attempts are the scope's attempts in the range by how they ended and what served them, apart
+	// from the tokens in Composition: failures that ran no token are among them.
+	Attempts core.Attempts `json:"attempts"`
 }
 
 // usageTotals is one provider's accounts in the range, in parts of one account's quota.
@@ -1329,6 +1332,7 @@ func usageResponse(query url.Values) ([]byte, error) {
 		}
 	}
 	u.each(inScope, func(e core.LogEntry) {
+		doc.Attempts.Add(e)
 		if e.Poll {
 			noteFailure(e) // a failed attempt that read the quota: counted toward its account, no request
 			return
@@ -1344,7 +1348,9 @@ func usageResponse(query url.Values) ([]byte, error) {
 			du = &dayUse{weights: map[string]float64{}}
 			used7[e.Provider][d] = du
 		}
-		du.requests++
+		if e.ToolOf == "" {
+			du.requests++
+		}
 		du.tokens.Add(e)
 		du.weights[id] += e.Weight()
 		if usedProviders[id] == nil {
@@ -1361,16 +1367,16 @@ func usageResponse(query url.Values) ([]byte, error) {
 				shares[e.Session] = &core.Share{Session: e.Session}
 			}
 			sh := shares[e.Session]
-			sh.Requests++
-			sh.Tokens.Input += e.Input
-			sh.Tokens.Output += e.Output
-			sh.Tokens.CacheRead += e.CacheRead
-			sh.Tokens.CacheWrite += e.CacheWrite
+			if e.ToolOf == "" {
+				sh.Requests++
+			}
+			sh.Tokens.Add(e)
 			sh.Last = max(sh.Last, e.T)
 		}
 	})
 	for _, e := range u.events {
 		if inScope(e) {
+			doc.Attempts.Add(e) // a failed attempt that ran no token and read nothing
 			noteFailure(e)
 		}
 	}
@@ -1451,6 +1457,7 @@ func usageResponse(query url.Values) ([]byte, error) {
 }
 
 func marshalUsage(doc usageDoc) ([]byte, error) {
+	doc.Attempts = doc.Attempts.Sorted()
 	body, errMarshal := json.Marshal(doc)
 	if errMarshal != nil {
 		return nil, errMarshal
@@ -1567,11 +1574,21 @@ func usageSessionResponse(query url.Values) ([]byte, error) {
 		return httpResponse(http.StatusNotFound, []byte(`{"error":"unknown account or provider"}`))
 	}
 	var lines []core.LogEntry
+	var attempts core.Attempts
 	u.each(inScope, func(e core.LogEntry) {
-		if !e.Poll && core.ViewSession(e.Session) == id {
+		if core.ViewSession(e.Session) != id {
+			return
+		}
+		attempts.Add(e)
+		if !e.Poll {
 			lines = append(lines, e)
 		}
 	})
+	for _, e := range u.events {
+		if inScope(e) && core.ViewSession(e.Session) == id {
+			attempts.Add(e)
+		}
+	}
 	type account struct {
 		ID       string  `json:"id"`
 		Label    string  `json:"label"` // "" when the account is no longer on the proxy
@@ -1615,9 +1632,10 @@ func usageSessionResponse(query url.Values) ([]byte, error) {
 		Origin  string `json:"origin,omitempty"`
 		Remote  bool   `json:"remote,omitempty"`
 		core.SessionDetail
+		Attempts core.Attempts  `json:"attempts"` // its attempts in the scope, as usageDoc.Attempts
 		Accounts []account      `json:"accounts"`
 		Events   []sessionEvent `json:"events"`
-	}{ID: id, Title: meta.Title, Project: meta.Project, Path: meta.Path, Origin: meta.Origin, Remote: meta.Remote || u.remote[id], SessionDetail: detail, Accounts: served, Events: events})
+	}{ID: id, Title: meta.Title, Project: meta.Project, Path: meta.Path, Origin: meta.Origin, Remote: meta.Remote || u.remote[id], SessionDetail: detail, Attempts: attempts.Sorted(), Accounts: served, Events: events})
 	if errMarshal != nil {
 		return nil, errMarshal
 	}

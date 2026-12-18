@@ -403,7 +403,19 @@ type trace struct {
 	Side   bool
 	Tier   string
 	Remote bool
+	// What the request asked for and how it reached Model, for its attempts' lines: the model the
+	// client named, the client by its protocol, and whether a route sent it there.
+	Requested string
+	Client    string
+	Route     string
+	// Served is what answered the request, once an attempt did: a later record of the same request
+	// that tells a tool's own tokens is then known from another attempt (State.Observe).
+	Served servedBy
 }
+
+// servedBy is the attempt that answered a request: its account, the model its record named and the
+// session it ran for.
+type servedBy struct{ Account, Model, Root string }
 
 // InterceptDecision stops a request with an Anthropic-style 400 when Terminate is set.
 type InterceptDecision struct {
@@ -437,7 +449,8 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 	if in.TraceID != "" {
 		claude := in.Format == "claude"
 		s.traces[in.TraceID] = trace{At: now, Model: in.Model, Compact: strings.HasSuffix(in.Path, "/responses/compact"),
-			Thread: in.Thread != "" || !claude, Side: claude && in.Tools == 0 && in.Thread == "", Tier: in.Tier, Remote: in.Remote}
+			Thread: in.Thread != "" || !claude, Side: claude && in.Tools == 0 && in.Thread == "", Tier: in.Tier, Remote: in.Remote,
+			Requested: in.RequestedModel, Client: clientOf(in.Format), Route: RouteNone}
 	}
 	if in.Session == "" {
 		return InterceptDecision{}
@@ -467,6 +480,13 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 			return InterceptDecision{Terminate: true, Message: fmt.Sprintf(
 				"quota-pilot: this session is routed to %s (%s), but %s. Use back to %s in the band to leave the route.",
 				r.Provider, r.Model, note, from)}
+		}
+		if tr, ok := s.traces[in.TraceID]; ok {
+			tr.Route = RouteUser
+			if r.Auto {
+				tr.Route = RouteAuto
+			}
+			s.traces[in.TraceID] = tr
 		}
 	}
 	// A thread continuation the proxy would hold on the thread's account, where the session should

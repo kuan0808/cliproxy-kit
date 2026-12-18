@@ -9,13 +9,39 @@
       }
     ],
     "agent": 0,
+    "attempts": {
+      "failed": 0,
+      "paths": [
+        {
+          "attempts": 1,
+          "client": "",
+          "failed": 0,
+          "model": "claude-opus-5-5",
+          "provider": "claude",
+          "requested_model": "",
+          "requested_provider": "",
+          "route": "",
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 100,
+            "reasoning": 0,
+            "tool": 0
+          }
+        }
+      ],
+      "total": 1
+    },
     "composition": {
       "requests": 1,
       "tokens": {
         "cache_read": 0,
         "cache_write": 0,
         "input": 0,
-        "output": 100
+        "output": 100,
+        "reasoning": 0,
+        "tool": 0
       },
       "weights": {
         "cache_read": 0,
@@ -82,13 +108,43 @@
   "s7": {
     "accounts": [],
     "agent": 0,
+    "attempts": {
+      "failed": 2,
+      "paths": [
+        {
+          "attempts": 2,
+          "client": "",
+          "failed": 2,
+          "model": "claude-opus-5-5",
+          "provider": "claude",
+          "requested_model": "",
+          "requested_provider": "",
+          "route": "",
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0,
+            "reasoning": 0,
+            "tool": 0
+          }
+        }
+      ],
+      "reasons": {
+        "connection": 1,
+        "hang": 1
+      },
+      "total": 2
+    },
     "composition": {
       "requests": 0,
       "tokens": {
         "cache_read": 0,
         "cache_write": 0,
         "input": 0,
-        "output": 0
+        "output": 0,
+        "reasoning": 0,
+        "tool": 0
       },
       "weights": {
         "cache_read": 0,
@@ -149,13 +205,61 @@
       }
     ],
     "agent": 0,
+    "attempts": {
+      "failed": 2,
+      "paths": [
+        {
+          "attempts": 2,
+          "client": "",
+          "failed": 1,
+          "model": "claude-sonnet-5-5",
+          "provider": "claude",
+          "requested_model": "",
+          "requested_provider": "",
+          "route": "",
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 100,
+            "reasoning": 0,
+            "tool": 0
+          }
+        },
+        {
+          "attempts": 1,
+          "client": "",
+          "failed": 1,
+          "model": "claude-opus-5-5",
+          "provider": "claude",
+          "requested_model": "",
+          "requested_provider": "",
+          "route": "",
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0,
+            "reasoning": 0,
+            "tool": 0
+          }
+        }
+      ],
+      "reasons": {
+        "model": 1,
+        "overloaded": 1
+      },
+      "total": 3
+    },
     "composition": {
       "requests": 1,
       "tokens": {
         "cache_read": 0,
         "cache_write": 0,
         "input": 0,
-        "output": 100
+        "output": 100,
+        "reasoning": 0,
+        "tool": 0
       },
       "weights": {
         "cache_read": 0,
@@ -239,13 +343,39 @@
       }
     ],
     "agent": 0,
+    "attempts": {
+      "failed": 0,
+      "paths": [
+        {
+          "attempts": 2,
+          "client": "",
+          "failed": 0,
+          "model": "claude-opus-5-5",
+          "provider": "claude",
+          "requested_model": "",
+          "requested_provider": "",
+          "route": "",
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 200,
+            "reasoning": 0,
+            "tool": 0
+          }
+        }
+      ],
+      "total": 2
+    },
     "composition": {
       "requests": 2,
       "tokens": {
         "cache_read": 0,
         "cache_write": 0,
         "input": 0,
-        "output": 200
+        "output": 200,
+        "reasoning": 0,
+        "tool": 0
       },
       "weights": {
         "cache_read": 0,

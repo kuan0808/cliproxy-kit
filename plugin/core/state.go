@@ -170,8 +170,12 @@ func (r Route) ttl() time.Duration {
 
 // Usage is the part of an upstream usage record the core needs.
 type Usage struct {
+	// RequestID is the host's id of the execution the record tells of, by which a record handed
+	// over again is known; never kept beyond memory.
+	RequestID      string
 	Provider       string
 	Model          string
+	ResponseModel  string // the model the response itself named, "" when it named none
 	SessionID      string
 	ParentID       string
 	TraceID        string
@@ -181,6 +185,7 @@ type Usage struct {
 	StatusCode     int
 	RequestedAt    time.Time
 	Input, Output  int64
+	Reasoning      int64 // reasoning tokens, inside Output or beside it as the provider counts them
 	CacheRead      int64
 	CacheCreation  int64
 	ResponseHeader http.Header
@@ -291,8 +296,14 @@ type State struct {
 	sessions map[string]*session // keyed by root session id
 	routes   map[string]Route    // keyed by root session id
 	// traces describe inbound requests by id until their usage record arrives, so the record can
-	// tell a conversation turn from a side request of the same session.
+	// tell a conversation turn from a side request of the same session; and, once an attempt
+	// answered one, what answered it, so a tool's own record is told from another attempt.
 	traces map[string]trace
+	// taken are the host's ids of the usage records lately taken, so one handed over again is not
+	// counted twice: in memory only, the oldest let go (takenLocked).
+	taken     map[string]struct{}
+	takenRing []string
+	takenNext int
 	// displaced holds, by binding key, the models for which the bound account was not offered at
 	// the last pick, with why: it cannot serve them, so the next success of that model elsewhere
 	// takes the binding over. By model, as a request beside the conversation on another model may
@@ -365,6 +376,7 @@ func New(bootID string, now func() time.Time) *State {
 		sessions:   map[string]*session{},
 		routes:     map[string]Route{},
 		traces:     map[string]trace{},
+		taken:      map[string]struct{}{},
 		displaced:  map[string]map[string]leaving{},
 		failures:   map[string]map[string]*Cause{},
 		listed:     map[string]map[string]time.Time{},
@@ -1115,6 +1127,10 @@ func (s *State) Observe(u Usage) {
 	defer s.mu.Unlock()
 	// A pick waiting for this record wakes once the state is unlocked.
 	defer func() { close(s.recorded); s.recorded = make(chan struct{}) }()
+	// The host hands a record over again when it cannot tell the first delivery was taken.
+	if s.takenLocked(u.RequestID) {
+		return
+	}
 	now := s.now()
 	s.lastActivity = now
 	provider := strings.ToLower(u.Provider)
@@ -1137,8 +1153,28 @@ func (s *State) Observe(u Usage) {
 	// What the client asked, as Intercept saw it; kept until the request succeeds, as each
 	// upstream attempt reports apart.
 	tr, known := s.traces[u.TraceID]
-	if !u.Failed {
+	root := RootSession(u.SessionID, u.ParentID)
+	if known && tr.Served.Account != "" {
+		// An attempt already answered the request. The host reports a tool's own tokens (the image
+		// model's) in a record beside its attempt's: the same request, session and account, another
+		// model, and no response model, as no response named it. Those tokens ran within that attempt.
+		if !u.Failed && u.AuthID == tr.Served.Account && root == tr.Served.Root && u.ResponseModel == "" && u.Model != tr.Served.Model {
+			s.toolLineLocked(u, provider, root, tr, at)
+			return
+		}
+		// Any other record under an answered request's id is not known to be that request's: the id
+		// was used again, so nothing more is told by it.
 		delete(s.traces, u.TraceID)
+		tr, known = trace{}, false
+	}
+	if known && !u.Failed {
+		if u.AuthID == "" {
+			delete(s.traces, u.TraceID)
+		} else {
+			done := tr
+			done.Served = servedBy{Account: u.AuthID, Model: u.Model, Root: root}
+			s.traces[u.TraceID] = done
+		}
 	}
 	// The model the pick named, by which every per-model state is kept: the one Intercept saw after
 	// routing (an alias as the client named it, a route's model), else the executor's.
@@ -1146,7 +1182,6 @@ func (s *State) Observe(u Usage) {
 	if known && tr.Model != "" {
 		model = tr.Model
 	}
-	root := RootSession(u.SessionID, u.ParentID)
 	// What the response itself read of the quota is taken first: a refusal whose own headers say a
 	// window is used up is a quota refusal, not a rate limit to retry.
 	var windows []Window
@@ -1167,8 +1202,13 @@ func (s *State) Observe(u Usage) {
 		windows = s.mergeWindowsLocked(u.AuthID, provider, windows)
 	}
 	kind := ""
-	if u.Failed && u.AuthID != "" && supported {
+	switch {
+	case !u.Failed || u.AuthID == "":
+	case supported:
 		kind = s.failedLocked(u, provider, root, model, tr.Compact, at, now)
+	default:
+		// An account the plugin does not pick: the attempt still tells why it failed.
+		kind = ClassifyFailure(Attempt{Status: u.StatusCode, Body: u.ErrorText, TTFT: u.TTFT, Wait: u.Latency, Compact: tr.Compact})
 	}
 	// The binding the request's pick resolved to: its episode hears of a success on its account.
 	if u.SessionID != "" && u.AuthID != "" && supported {
@@ -1180,12 +1220,20 @@ func (s *State) Observe(u Usage) {
 			}
 		}
 	}
+	output, reasoning := allOutput(provider, u.Output, u.Reasoning)
 	if u.AuthID != "" {
-		r, read := readingOf(windows)
+		r, _ := readingOf(windows)
 		r.T, r.Account, r.Provider = at.UnixMilli(), u.AuthID, provider
+		// Every line written here is one attempt: what its request asked for, where its
+		// interception told, beside the account, provider and model that served it.
+		r.Method = AccountingMethod
+		if known {
+			r.Requested, r.Client, r.Route = tr.Requested, tr.Client, tr.Route
+		}
+		r.Epoch = s.epochLocked(u.AuthID, at)
 		// A refused request (a 429 at 100%) still reads the quota with no tokens run; a stream
 		// that broke off after it began ran the tokens it reports, and they count.
-		ran := u.Input+u.Output+u.CacheRead+u.CacheCreation > 0
+		ran := u.Input+output+u.CacheRead+u.CacheCreation > 0
 		if c := s.creds[u.AuthID]; supported && c != nil {
 			if !u.Failed {
 				c.health.succeeded()
@@ -1203,12 +1251,12 @@ func (s *State) Observe(u Usage) {
 			}
 		}
 		// A failed attempt is written once: as its request line when it ran tokens, else as its
-		// reading, else as a line of its own that no report counts (LogEntry.Counts).
-		if kind != "" {
+		// reading, else as a line of its own that no report's totals count (LogEntry.Counts).
+		if u.Failed {
 			r.Session, r.Agent, r.Model = RawSession(root), u.SessionID != "" && u.SessionID != root, u.Model
 			r.F, r.St, r.W, r.TTFT = kind, u.StatusCode, u.Latency.Milliseconds(), u.TTFT.Milliseconds()
 		}
-		if u.Failed && !ran && (read || kind != "") {
+		if u.Failed && !ran {
 			r.Poll = true
 			s.log = append(s.log, r)
 		}
@@ -1219,7 +1267,7 @@ func (s *State) Observe(u Usage) {
 				r.TierAsked, r.Remote = tr.Tier, tr.Remote
 			}
 			r.Input = freshInput(provider, u.Input, u.CacheRead, u.CacheCreation)
-			r.Output, r.CacheRead, r.CacheWrite = u.Output, u.CacheRead, u.CacheCreation
+			r.Output, r.Reasoning, r.CacheRead, r.CacheWrite = output, reasoning, u.CacheRead, u.CacheCreation
 			if !u.Failed && u.TTFT > 0 {
 				r.TTFT = u.TTFT.Milliseconds()
 				// The client's wait, from the request reaching the proxy to this attempt's first
@@ -1257,12 +1305,61 @@ func (s *State) Observe(u Usage) {
 	sess.ServedAuth = u.AuthID
 	// Input without the cached part, which Codex counts in it: the same for every provider.
 	input := freshInput(provider, u.Input, u.CacheRead, u.CacheCreation)
-	sess.Last = Tokens{Input: input, Output: u.Output, CacheRead: u.CacheRead, CacheCreation: u.CacheCreation, At: now}
+	sess.Last = Tokens{Input: input, Output: output, CacheRead: u.CacheRead, CacheCreation: u.CacheCreation, At: now}
 	sess.Totals.Input += input
-	sess.Totals.Output += u.Output
+	sess.Totals.Output += output
 	sess.Totals.CacheRead += u.CacheRead
 	sess.Totals.CacheCreation += u.CacheCreation
 	s.dirty = true
+}
+
+// takenKept is how many usage records' ids are held to know one handed over again.
+// ponytail: a plain ring; a record handed over again after this many others is counted again.
+const takenKept = 4096
+
+// takenLocked tells whether the record of this execution was taken before, and holds its id if
+// not. A record without an id is never held: it cannot be told from another.
+func (s *State) takenLocked(id string) bool {
+	if id == "" {
+		return false
+	}
+	if _, ok := s.taken[id]; ok {
+		return true
+	}
+	if len(s.takenRing) < takenKept {
+		s.takenRing = append(s.takenRing, id)
+	} else {
+		delete(s.taken, s.takenRing[s.takenNext])
+		s.takenRing[s.takenNext] = id
+		s.takenNext = (s.takenNext + 1) % takenKept
+	}
+	s.taken[id] = struct{}{}
+	return false
+}
+
+// toolLineLocked writes a tool's own tokens as a line that is no attempt, under the request of the
+// attempt they ran within. That attempt's record carried the reading and decided everything else.
+func (s *State) toolLineLocked(u Usage, provider, root string, tr trace, at time.Time) {
+	output, reasoning := allOutput(provider, u.Output, u.Reasoning)
+	s.log = append(s.log, LogEntry{T: at.UnixMilli(), Account: u.AuthID, Provider: provider, Session: RawSession(root),
+		Agent: u.SessionID != "" && u.SessionID != root, Model: u.Model, ToolOf: tr.Served.Model,
+		Input: freshInput(provider, u.Input, u.CacheRead, u.CacheCreation), Output: output, Reasoning: reasoning,
+		CacheRead: u.CacheRead, CacheWrite: u.CacheCreation, TierAsked: tr.Tier, Remote: tr.Remote,
+		Requested: tr.Requested, Client: tr.Client, Route: tr.Route, Method: AccountingMethod, Epoch: s.epochLocked(u.AuthID, at)})
+}
+
+// epochLocked is the weekly window an attempt that began at at ran in, by its reset in unix
+// milliseconds, where the account's last reading reports one that holds that time; else 0.
+func (s *State) epochLocked(authID string, at time.Time) int64 {
+	c := s.creds[authID]
+	if c == nil {
+		return 0
+	}
+	week, ok := c.Windows[KindWeekly]
+	if !ok || !week.hasReportedReset() || !week.ResetAt.After(at) || at.Before(week.ResetAt.Add(-7*24*time.Hour)) {
+		return 0
+	}
+	return week.ResetAt.UnixMilli()
 }
 
 // failedLocked classifies a failed attempt, notes when its account last failed, and keeps the

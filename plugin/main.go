@@ -349,9 +349,10 @@ func usage(raw []byte) ([]byte, error) {
 		return nil, errUnmarshal
 	}
 	state.Observe(core.Usage{
-		Provider: strings.ToLower(r.Provider), Model: r.Model, SessionID: r.SessionID, ParentID: r.ParentSessionID,
+		RequestID: r.RequestID, Provider: strings.ToLower(r.Provider), Model: r.Model, ResponseModel: r.ResponseModel,
+		SessionID: r.SessionID, ParentID: r.ParentSessionID,
 		TraceID: r.TraceID, AuthID: r.AuthID, AuthIndex: r.AuthIndex, Failed: r.Failed, StatusCode: r.Failure.StatusCode,
-		RequestedAt: r.RequestedAt, Input: r.Detail.InputTokens, Output: r.Detail.OutputTokens,
+		RequestedAt: r.RequestedAt, Input: r.Detail.InputTokens, Output: r.Detail.OutputTokens, Reasoning: r.Detail.ReasoningTokens,
 		CacheRead: r.Detail.CacheReadTokens, CacheCreation: r.Detail.CacheCreationTokens,
 		ResponseHeader: r.ResponseHeaders, TierAsked: tierOf(r.ServiceTier), TierServed: servedTier(r), ClientKey: r.APIKey,
 		ErrorText: r.Failure.Body, Latency: r.Latency, TTFT: r.TTFT,

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -60,6 +61,59 @@ type LogEntry struct {
 	// Note is a counter's detail: the failure a decline keeps a retry for, why a thread was
 	// replayed, who started or ended a route, what a refused command asked and why it was refused.
 	Note string `json:"n,omitempty"`
+	// What an attempt's request asked for and how it reached Model, as the request's interception
+	// told: "" where none did, never guessed. Model and Provider are what served the attempt.
+	Requested string `json:"rq,omitempty"` // the model the client asked for
+	Client    string `json:"cl,omitempty"` // the client by the protocol it spoke (Client*)
+	Route     string `json:"rt,omitempty"` // whether a route sent it to Model (Route*)
+	// Reasoning is the part of Output the model spent reasoning, where its provider tells.
+	Reasoning int64 `json:"rs,omitempty"`
+	// ToolOf marks a tool's own tokens, which its model ran within an attempt already counted: the
+	// model that attempt ran on. Such a line is no attempt.
+	ToolOf string `json:"of,omitempty"`
+	// Method is the accounting method an attempt's line was written under (AccountingMethod), 0
+	// before lines said; Epoch the weekly window it ran in, by the reset its account's last reading
+	// reported (unix milliseconds), 0 when none was known.
+	Method int   `json:"v,omitempty"`
+	Epoch  int64 `json:"ep,omitempty"`
+}
+
+// AccountingMethod is the method attempts are written under now: each attempt once however often
+// the host hands its record over, a tool's own tokens apart from its attempt, reasoning inside
+// the output, and the request's own model, client and route beside what served it.
+const AccountingMethod = 1
+
+// The client of an attempt's request, by the protocol it spoke.
+const (
+	ClientClaude = "claude" // the Messages API, as Claude Code speaks it
+	ClientCodex  = "codex"  // the Responses API, as Codex speaks it
+	ClientOther  = "other"
+)
+
+// Whether a route sent an attempt's request to the model that served it.
+const (
+	RouteNone = "none"
+	RouteAuto = "auto" // a fallback
+	RouteUser = "user" // the user's choice
+)
+
+// clientOf names a request's client by the protocol the host says it spoke, "" when it says none.
+func clientOf(format string) string {
+	switch format {
+	case "":
+		return ""
+	case "claude":
+		return ClientClaude
+	case "openai-response":
+		return ClientCodex
+	}
+	return ClientOther
+}
+
+// Attempt tells whether the line is one attempt of a request: a request line that is not a tool's
+// own, or a failure that ran no token. A reading alone and an event are none.
+func (e LogEntry) Attempt() bool {
+	return e.Ev == "" && e.ToolOf == "" && (!e.Poll || e.F != "")
 }
 
 // ModelWeek is a model's own weekly window as a reading names it (7d_fable, 7d_opus): the part
@@ -247,12 +301,15 @@ type Composition struct {
 	Weights  Weights  `json:"weights"`
 }
 
-// Add counts a request line; quota readings carry no tokens.
+// Add counts a request line; quota readings carry no tokens, and a tool's own tokens are no
+// request of their own.
 func (c *Composition) Add(e LogEntry) {
 	if e.Poll {
 		return
 	}
-	c.Requests++
+	if e.ToolOf == "" {
+		c.Requests++
+	}
 	c.Tokens.Add(e)
 	w := e.cost()
 	c.Weights.Input += w.Input
@@ -283,12 +340,29 @@ func freshInput(provider string, input, cacheRead, cacheWrite int64) int64 {
 	return input
 }
 
-// Tokens are summed token counts.
+// allOutput is the output with its reasoning in it, and that reasoning. Anthropic and OpenAI-style
+// providers count reasoning inside the output; Gemini-style ones report it beside. Reasoning a
+// provider reports beyond its output is not believed.
+func allOutput(provider string, output, reasoning int64) (all, of int64) {
+	reasoning = max(0, reasoning)
+	for _, apart := range [...]string{"gemini", "aistudio", "antigravity", "vertex"} {
+		if strings.Contains(provider, apart) {
+			return output + reasoning, reasoning
+		}
+	}
+	return output, min(reasoning, max(0, output))
+}
+
+// TokenSum are summed token counts. Input, Output, CacheRead and CacheWrite are apart from one
+// another and add up to everything run. Reasoning is the part of Output spent reasoning; Tool is
+// the part of all four that tools' own models ran, outside any attempt's own tokens.
 type TokenSum struct {
 	Input      int64 `json:"input"`
 	Output     int64 `json:"output"`
 	CacheRead  int64 `json:"cache_read"`
 	CacheWrite int64 `json:"cache_write"`
+	Reasoning  int64 `json:"reasoning"`
+	Tool       int64 `json:"tool"`
 }
 
 func (t *TokenSum) Add(e LogEntry) {
@@ -296,6 +370,93 @@ func (t *TokenSum) Add(e LogEntry) {
 	t.Output += e.Output
 	t.CacheRead += e.CacheRead
 	t.CacheWrite += e.CacheWrite
+	t.Reasoning += e.Reasoning
+	if e.ToolOf != "" {
+		t.Tool += e.Input + e.Output + e.CacheRead + e.CacheWrite
+	}
+}
+
+// Plus adds another sum to this one.
+func (t *TokenSum) Plus(o TokenSum) {
+	t.Input += o.Input
+	t.Output += o.Output
+	t.CacheRead += o.CacheRead
+	t.CacheWrite += o.CacheWrite
+	t.Reasoning += o.Reasoning
+	t.Tool += o.Tool
+}
+
+// Path is one way a range's attempts were served: what the client asked for, and the provider and
+// model that served it. Tokens are the attempts' own and their tools'.
+type Path struct {
+	Client            string   `json:"client"`             // by the protocol it spoke; "" when not known
+	RequestedProvider string   `json:"requested_provider"` // "" when not known
+	RequestedModel    string   `json:"requested_model"`    // "" when not known
+	Provider          string   `json:"provider"`
+	Model             string   `json:"model"`
+	Route             string   `json:"route"` // "none", "auto" or "user"; "" when not known
+	Attempts          int      `json:"attempts"`
+	Failed            int      `json:"failed"`
+	Tokens            TokenSum `json:"tokens"`
+}
+
+// Attempts tell how a range's attempts ended, apart from the tokens they ran: each attempt once, on
+// the provider and model that served it, failures that ran no token among them.
+type Attempts struct {
+	Total   int            `json:"total"`
+	Failed  int            `json:"failed"`
+	Reasons map[string]int `json:"reasons,omitempty"` // the failed ones by failure kind
+	Paths   []Path         `json:"paths"`             // most attempts first
+	index   map[Path]int
+}
+
+// Add counts a line: an attempt, or a tool's own tokens under the attempt they ran within.
+func (a *Attempts) Add(e LogEntry) {
+	tool := e.ToolOf != "" && !e.Poll && e.Ev == ""
+	if !e.Attempt() && !tool {
+		return
+	}
+	key := Path{Client: e.Client, RequestedProvider: ProviderOfModel(e.Requested), RequestedModel: e.Requested,
+		Provider: e.Provider, Model: cmp.Or(e.ToolOf, e.Model), Route: e.Route}
+	i, ok := a.index[key]
+	if !ok {
+		if a.index == nil {
+			a.index = map[Path]int{}
+		}
+		i = len(a.Paths)
+		a.index[key], a.Paths = i, append(a.Paths, key)
+	}
+	p := &a.Paths[i]
+	if !e.Poll {
+		p.Tokens.Add(e)
+	}
+	if tool {
+		return
+	}
+	a.Total++
+	p.Attempts++
+	if e.F != "" {
+		if a.Reasons == nil {
+			a.Reasons = map[string]int{}
+		}
+		a.Failed++
+		p.Failed++
+		a.Reasons[e.F]++
+	}
+}
+
+// Sorted lists the paths with the most attempts first, for an answer.
+func (a Attempts) Sorted() Attempts {
+	a.Paths = append([]Path{}, a.Paths...)
+	sort.SliceStable(a.Paths, func(i, j int) bool {
+		x, y := a.Paths[i], a.Paths[j]
+		if x.Attempts != y.Attempts {
+			return x.Attempts > y.Attempts
+		}
+		return x.Provider+"|"+x.Model+"|"+x.RequestedModel+"|"+x.Client+"|"+x.Route < y.Provider+"|"+y.Model+"|"+y.RequestedModel+"|"+y.Client+"|"+y.Route
+	})
+	a.index = nil
+	return a
 }
 
 // Share is one session's part of the usage in a period.
@@ -314,10 +475,7 @@ func (s *Share) Add(o *Share) {
 	s.Used += o.Used
 	s.Metered = s.Metered || o.Metered
 	s.Requests += o.Requests
-	s.Tokens.Input += o.Tokens.Input
-	s.Tokens.Output += o.Tokens.Output
-	s.Tokens.CacheRead += o.Tokens.CacheRead
-	s.Tokens.CacheWrite += o.Tokens.CacheWrite
+	s.Tokens.Plus(o.Tokens)
 	if o.Last > s.Last {
 		s.Last = o.Last
 	}
@@ -676,7 +834,9 @@ func (a *Attribution) ran(requests []LogEntry, countFrom int64) {
 	}
 	for _, e := range requests {
 		if e.T >= countFrom {
-			p.Requests++
+			if e.ToolOf == "" {
+				p.Requests++
+			}
 			p.Tokens.Add(e)
 		}
 	}
@@ -739,7 +899,9 @@ func (a *Attribution) count(e LogEntry, countFrom int64) {
 		return
 	}
 	sh := a.share(e.Session)
-	sh.Requests++
+	if e.ToolOf == "" {
+		sh.Requests++
+	}
 	sh.Tokens.Add(e)
 	if e.T > sh.Last {
 		sh.Last = e.T
@@ -927,7 +1089,9 @@ func Detail(entries []LogEntry, pieces []Piece, loc *time.Location) SessionDetai
 			out.Agent += w
 		}
 		accounts[e.Account] += w // "" when the account is not known
-		tiers[Tier{Provider: e.Provider, Asked: e.TierAsked, Served: e.TierServed}]++
+		if e.ToolOf == "" {
+			tiers[Tier{Provider: e.Provider, Asked: e.TierAsked, Served: e.TierServed}]++
+		}
 	}
 	out.Models, out.Accounts = parts(models), parts(accounts)
 	for t, n := range tiers {
@@ -982,7 +1146,9 @@ func Detail(entries []LogEntry, pieces []Piece, loc *time.Location) SessionDetai
 			m.models, m.accounts, m.providers = map[string]float64{}, map[string]float64{}, map[string]float64{}
 		}
 		b.Weight += w
-		b.Requests++
+		if e.ToolOf == "" {
+			b.Requests++
+		}
 		b.Tokens.Add(e)
 		if e.Agent {
 			b.Agent += w

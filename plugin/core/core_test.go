@@ -2298,3 +2298,30 @@ func TestAnIdleThreadUsesTheExistingRelocationRule(t *testing.T) {
 		})
 	}
 }
+
+// A record the host hands over again is dropped while its execution's id is still held: the last
+// takenKept of them. One handed over again after that many others is counted again.
+func TestARecordHandedOverAgainIsTakenOnce(t *testing.T) {
+	s := New("boot", nil)
+	give := func(i int) int {
+		s.Observe(Usage{RequestID: fmt.Sprint("exec-", i), Provider: "claude", Model: "claude-opus-5-5", AuthID: "a", RequestedAt: time.Now(), Output: 1})
+		return len(s.TakeLog())
+	}
+	for i := range takenKept + 1 {
+		if give(i) != 1 {
+			t.Fatalf("record %d was not counted", i)
+		}
+	}
+	if give(takenKept) != 0 || give(1) != 0 {
+		t.Fatal("a record still held was counted twice")
+	}
+	if give(0) != 1 {
+		t.Fatal("the oldest id was still held past the ring")
+	}
+	// A record without an id cannot be told from another: each is counted.
+	s.Observe(Usage{Provider: "claude", AuthID: "a", RequestedAt: time.Now(), Output: 1})
+	s.Observe(Usage{Provider: "claude", AuthID: "a", RequestedAt: time.Now(), Output: 1})
+	if n := len(s.TakeLog()); n != 2 {
+		t.Fatalf("two records without an id made %d lines", n)
+	}
+}

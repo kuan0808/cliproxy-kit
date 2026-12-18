@@ -236,6 +236,20 @@ _Avoid_: served model, actual model
 The provider and model that answered the request, where known.
 _Avoid_: requested model, assumed model
 
+**Path**:
+One combination of client, requested model, served model and route under which a report counts
+attempts.
+_Avoid_: flow, pipeline, route (the route is one part of it)
+
+**Reasoning tokens**:
+The part of an attempt's output the model spent reasoning, where its provider tells.
+_Avoid_: thinking tokens (in prose), hidden tokens
+
+**Tool tokens**:
+Tokens a tool's own model ran within an attempt, reported beside that attempt. They count as tokens
+and as no attempt.
+_Avoid_: tool calls, tool input
+
 **Rule revision**:
 The effective replacement order and permissions for one matched source. An unrelated polling edit
 leaves it unchanged.

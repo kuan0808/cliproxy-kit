@@ -970,7 +970,9 @@ func TestACounterWrittenLiveStaysOutOfTheIndex(t *testing.T) {
 	}
 }
 
-func TestFailureAndEventLinesChangeNoReport(t *testing.T) {
+// Failure and event lines add nothing to what a report says was used. Failures show in how its
+// attempts ended, which is kept apart from the tokens; events show nowhere in it.
+func TestFailureAndEventLinesChangeOnlyHowAttemptsEnded(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	resetLogIndex()
 	defer resetLogIndex()
@@ -1033,6 +1035,10 @@ func TestFailureAndEventLinesChangeNoReport(t *testing.T) {
 				// Where an account without a reading begins counts from the call's own time.
 				delete(doc, "to")
 				delete(doc, "from")
+				// How the attempts ended is the one part failures add to: set apart too.
+				attempts, _ := doc["attempts"].(map[string]any)
+				delete(doc, "attempts")
+				out[rng+"|"+scope+"|attempts"] = fmt.Sprint(attempts["total"], " of them failed: ", attempts["failed"])
 				// A session with failures and no request gets a row of its own (withFailedOnly):
 				// set apart, so the rest is compared whole.
 				var failedOnly []string
@@ -1075,8 +1081,16 @@ func TestFailureAndEventLinesChangeNoReport(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, after[k], want)
 		}
 	}
+	// Each failure is one attempt more, on the account that failed it, where the scope counts that
+	// account's lines; a move or a counter is none.
+	for k, want := range map[string][2]string{"7d|all|attempts": {"2 of them failed: 0", "7 of them failed: 5"},
+		"7d|claude-a|attempts": {"1 of them failed: 0", "4 of them failed: 3"}, "30d|provider:claude|attempts": {"2 of them failed: 0", "7 of them failed: 5"}} {
+		if before[k] != want[0] || after[k] != want[1] {
+			t.Errorf("%s = %q, then %q; want %q, then %q", k, before[k], after[k], want[0], want[1])
+		}
+	}
 	for k, want := range before {
-		if strings.HasSuffix(k, "|failed only") {
+		if strings.HasSuffix(k, "|failed only") || strings.HasSuffix(k, "|attempts") {
 			continue
 		}
 		if got := after[k]; got != want {
