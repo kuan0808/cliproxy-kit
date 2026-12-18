@@ -677,4 +677,37 @@ func TestTheSessionShowsItsLastMainPick(t *testing.T) {
 	if p := f.s.Export(); strings.Contains(fmt.Sprint(p.Sessions), ExtraUnverified) {
 		t.Fatal("saved the session's extra usage")
 	}
+
+	// The band sees an opaque id for the account, as for every other reference; the session's own
+	// record keeps the credential id.
+	f.turn(abc, nil)
+	if x := f.s.BuildForBand("s1", xOpus, "").Sessions["s1"].ExtraUsage; x == nil || x.AuthID != opaqueID("c") {
+		t.Fatalf("band extra usage %+v", x)
+	}
+	if x := f.s.Build().Sessions["s1"].ExtraUsage; x.AuthID != "c" {
+		t.Fatalf("the band changed the session's record: %+v", x)
+	}
+
+	// Once no rule stands, removed or suspended by a rejected reload, the next main pick clears it.
+	for name, revoke := range map[string]func(f *extraFix){
+		"rule removed": func(f *extraFix) { f.rules() },
+		"rejected reload": func(f *extraFix) {
+			f.s.RejectConfig(policy.Status{}, &policy.Problem{Path: "policy", Code: "expected_object"})
+		},
+	} {
+		g := newExtraFix(t, 50, 100, 100)
+		r := g.rule("c", xOpus)
+		r.Manual = true
+		g.rules(r)
+		d, id := g.turn(abc, nil)
+		g.serve(id, d.AuthID)
+		if v := g.s.Build().Sessions["s1"]; v.ExtraUsage == nil || v.ExtraUsage.Manual == nil || v.ExtraUsage.Manual.Verdict != ManualOneChoice {
+			t.Fatalf("%s: before %+v", name, v.ExtraUsage)
+		}
+		revoke(g)
+		g.turn(abc, nil)
+		if v := g.s.Build().Sessions["s1"]; v.ExtraUsage != nil {
+			t.Fatalf("%s: kept %+v", name, v.ExtraUsage)
+		}
+	}
 }

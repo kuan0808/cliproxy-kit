@@ -299,8 +299,8 @@ type SessionView struct {
 	// Blocked names the accounts of its provider that cannot serve its next model (used up, also
 	// on a model's own window, or disabled): the band does not offer a switch to them.
 	Blocked []string `json:"blocked,omitempty"`
-	// ExtraUsage is what its last main pick made of the extra usage preference, while an automatic
-	// payer rule is in effect.
+	// ExtraUsage is what its last main pick made of the extra usage preference, while a payer rule
+	// was in effect or its binding was extra-derived; a main pick without either clears it.
 	ExtraUsage *SessionExtra `json:"extra_usage,omitempty"`
 	Totals     Tokens        `json:"totals"`
 	Last       Tokens        `json:"last"`
@@ -837,6 +837,11 @@ func (s *State) BuildForBand(session, model, client string) Snapshot {
 			o := *v.RetryOutcome
 			o.Account = opaqueID(o.Account)
 			v.RetryOutcome = &o
+		}
+		if v.ExtraUsage != nil {
+			x := *v.ExtraUsage
+			x.AuthID = opaqueID(x.AuthID)
+			v.ExtraUsage = &x
 		}
 		for i, id := range v.Blocked {
 			v.Blocked[i] = opaqueID(id)

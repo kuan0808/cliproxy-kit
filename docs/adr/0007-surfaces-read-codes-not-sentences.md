@@ -72,5 +72,5 @@ not act on carries `extra_usage_check`, `{reason_code, reason, reason_params}` w
 `extra_` codes above. While any payer rule is in effect, the session's `extra_usage` keeps what its
 last main pick made of it: `permission`, `auth_id`, `at`, the same check, and `manual`, the
 conditional manual verdict, `verdict` `one_matching_choice` or `none` with one of the same codes
-checked against the manual rules. A preview carries no `extra_usage_check`. A reader that knows none of these shows the
+checked against the manual rules; a main pick with no rule in effect clears it. A preview carries no `extra_usage_check`. A reader that knows none of these shows the
 `reason`, as for any code.

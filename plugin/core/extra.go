@@ -378,10 +378,12 @@ func (s *State) noteOriginLocked(x *execution, provider, canonical, root, authID
 
 // noteExtraPickLocked keeps on the session what its last main pick made of the preference.
 func (s *State) noteExtraPickLocked(in PickInput, root string, d Decision, e extraEval, now time.Time) {
-	if !e.active || in.Canonical != root || e.exec != nil && e.exec.identity.Purpose != PurposeMain {
+	sess := s.sessions[root]
+	if sess == nil || in.Canonical != root || e.exec != nil && e.exec.identity.Purpose != PurposeMain {
 		return
 	}
-	if sess := s.sessions[root]; sess != nil {
+	sess.extraPick = nil
+	if e.active {
 		sess.extraPick = &SessionExtra{Permission: d.ExtraUsagePermission, AuthID: d.AuthID, At: now.UTC(), ExtraCheck: d.ExtraUsageCheck,
 			Manual: e.manual}
 	}

@@ -1215,8 +1215,9 @@ main turn, `extra_model_variant` for a `[1m]`-style suffix, a `context-1m-*` bet
 any payer rule is in effect, the snapshot's session keeps the outcome of its last main pick as
 `extra_usage`, with `manual`: the conditional manual verdict of that pick, `verdict:
 one_matching_choice` where a manual rule would permit one matching choice and otherwise `none` with
-the same codes, checked against the manual rules. Nothing acts on the verdict
-([codes](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes)).
+the same codes, checked against the manual rules. A main pick with no rule in effect and no such
+binding clears it. The band gets the account as an opaque id, like every other reference. Nothing
+acts on the verdict ([codes](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes)).
 
 **Host range.** The join is proven on CLIProxyAPI 8.1.23 only, and the preference is supported only
 there. 8.0.66 to 8.0.69 put no request id on a pick, so every pick there is `extra_pick_unjoined`
