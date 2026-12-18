@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"math"
 	"net/http"
 	"regexp"
@@ -665,11 +667,11 @@ func CodexCredits(body []byte) Credits {
 }
 
 // ExtraUsage is what the latest Claude usage reading of an account says of its extra usage, apart
-// from its included quota. It keeps categories only, never an amount. ReasonCode is the reading's
-// state, extra_usage_unread, extra_usage_absent or extra_usage_unverified, and Reason the same in
-// English for a client that does not know the code. Enabled and Left stay "unknown" until the
-// reading's units are proven (docs/architecture.md, "Serving accounts"): no reading permits,
-// prefers or spends anything.
+// from its included quota. It keeps categories only, never an amount: Enabled is "on", "off" or
+// "unknown", and Left "some", "none" or "unknown". ReasonCode names the reading's state
+// (extraReasons), Params["unproven"] what kept an unverified or partly read one from saying more,
+// and Reason the same in English for a client that does not know the code. No reading permits,
+// prefers or spends anything (docs/architecture.md, "Serving accounts").
 type ExtraUsage struct {
 	Enabled    string            `json:"enabled"`
 	Left       string            `json:"left"`
@@ -680,26 +682,163 @@ type ExtraUsage struct {
 	Reason     string            `json:"reason"`
 }
 
-// claudeExtraUsage is what a Claude usage answer says of extra usage: "absent" without an
-// extra_usage key, else "unverified". The value is not decoded. One real answer showed its key
-// names and types, but not that its limit and its use share a unit and a period, so true, false,
-// null and malformed all prove nothing yet.
-func claudeExtraUsage(body []byte) string {
-	var doc map[string]json.RawMessage
-	if json.Unmarshal(body, &doc) != nil {
-		return ""
-	}
-	if _, ok := doc["extra_usage"]; ok {
-		return "unverified"
-	}
-	return "absent"
+// extraReasons is the English for each extra usage reason code.
+var extraReasons = map[string]string{
+	"extra_usage_unread":       "no usage reading of this account yet",
+	"extra_usage_absent":       "the last usage reading does not mention extra usage",
+	"extra_usage_unverified":   "the last usage reading mentions extra usage in a form not proven",
+	"extra_usage_off":          "extra usage is off on this account",
+	"extra_usage_left_unknown": "extra usage is on; what is left of its limit is not known",
+	"extra_usage_some_left":    "extra usage is on, with some of its limit left",
+	"extra_usage_used_up":      "extra usage is on and its limit is used up",
 }
 
-// extraLeft is what is left of an extra usage limit, given a limit and a use already proven to
-// share one unit and one period: "some" below the limit, "none" at or above it, and "unknown" for a
-// limit that is not finite and positive or a use that is not finite and nonnegative. No reading
-// supplies such a pair until a sample proves the unit (claudeExtraUsage). It is the abstract
-// comparison the gated decoder will call.
+// extraReading is what one Claude usage answer says of extra usage, in categories only: an
+// ExtraUsage without its age. code is "" for no reading.
+type extraReading struct {
+	enabled, left, code, unproven string
+}
+
+// plainNumber is a number as the proven answer writes them: no exponent, no quotes.
+var plainNumber = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+
+// extraMembers are the members of extra_usage the decoder reads, by exact name. Every other
+// member, a differently cased one included, is not read.
+var extraMembers = []string{"is_enabled", "monthly_limit", "used_credits", "utilization", "currency",
+	"user_disabled", "spend_limit_reached", "disabled_reason", "daily", "weekly"}
+
+// claudeExtraUsage is what a Claude usage answer says of extra usage, decoded only in the shape
+// one real answer proved (proof P1): the flag, a cap in hundredths of a US dollar, a use on the
+// cap's scale and the percentage that ties them. The first rule that applies decides. Anything
+// outside that shape reads as unverified, or as on with what is left unknown; members whose
+// meaning was never sampled can only withdraw a positive. It compares use with cap and returns
+// categories, never a number.
+func claudeExtraUsage(body []byte) extraReading {
+	unverified := func(why string) extraReading {
+		return extraReading{"unknown", "unknown", "extra_usage_unverified", why}
+	}
+	leftUnknown := func(why string) extraReading {
+		return extraReading{"on", "unknown", "extra_usage_left_unknown", why}
+	}
+	doc, twice, ok := jsonMembers(body)
+	if !ok {
+		return extraReading{}
+	}
+	raw, found := doc["extra_usage"]
+	if !found {
+		return extraReading{"unknown", "unknown", "extra_usage_absent", ""}
+	}
+	m, dup, ok := jsonMembers(raw)
+	if twice["extra_usage"] || !ok || slices.ContainsFunc(extraMembers, func(k string) bool { return dup[k] }) {
+		return unverified("shape")
+	}
+	literal := func(k string) (string, bool) {
+		v, ok := m[k]
+		return string(v), ok
+	}
+	not := func(k, want string) bool { v, ok := literal(k); return ok && v != want }
+	switch flag, _ := literal("is_enabled"); {
+	case flag == "false":
+		return extraReading{"off", "unknown", "extra_usage_off", ""}
+	case flag != "true":
+		return unverified("flag")
+	case not("user_disabled", "false") || not("disabled_reason", "null"):
+		return unverified("state")
+	}
+	var currency string
+	if json.Unmarshal(m["currency"], &currency) != nil || currency != "USD" {
+		return leftUnknown("currency")
+	}
+	reached, hasReached := literal("spend_limit_reached")
+	if not("daily", "null") || not("weekly", "null") || hasReached && reached != "true" && reached != "false" {
+		return leftUnknown("state")
+	}
+	limit, ok := plainValue(m["monthly_limit"])
+	if !ok || limit <= 0 {
+		return leftUnknown("limit")
+	}
+	used, ok := plainValue(m["used_credits"])
+	if !ok || used < 0 {
+		return leftUnknown("use")
+	}
+	ratio, ok := plainValue(m["utilization"])
+	if !ok || ratio < 0 || !extraTie(string(m["monthly_limit"]), string(m["used_credits"]), string(m["utilization"])) {
+		return leftUnknown("tie")
+	}
+	left := extraLeft(limit, used)
+	switch {
+	case left == "some" && reached != "false":
+		return leftUnknown("state")
+	case left == "some":
+		return extraReading{"on", "some", "extra_usage_some_left", ""}
+	}
+	return extraReading{"on", "none", "extra_usage_used_up", ""}
+}
+
+// jsonMembers is the members of a JSON object by exact name, with the names that appear more than
+// once; ok is false for anything but one object.
+func jsonMembers(raw []byte) (members map[string]json.RawMessage, twice map[string]bool, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, nil, false
+	}
+	members, twice = map[string]json.RawMessage{}, map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		key, isKey := t.(string)
+		var v json.RawMessage
+		if err != nil || !isKey || dec.Decode(&v) != nil {
+			return nil, nil, false
+		}
+		if _, seen := members[key]; seen {
+			twice[key] = true
+		}
+		members[key] = v
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return nil, nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, nil, false
+	}
+	return members, twice, true
+}
+
+// plainValue is a plain number's value; ok is false for anything else or one too large for a
+// float.
+func plainValue(raw json.RawMessage) (float64, bool) {
+	if !plainNumber.Match(raw) {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(string(raw), 64)
+	return v, err == nil && !math.IsInf(v, 0)
+}
+
+// extraTie is the test proof P1 used to tie use and cap to one scale: use x 100 = cap x ratio,
+// within half a unit of the last digit each number was written with. A use written with a fraction
+// of zeros, other than zero itself, counts as rounded to the whole unit, since a serializer writes
+// a whole number of hundredths that way while the provider computes the ratio from a finer spend.
+func extraTie(capText, useText, ratioText string) bool {
+	half := func(text string) float64 {
+		_, frac, found := strings.Cut(text, ".")
+		if !found {
+			return .5
+		}
+		return .5 * math.Pow(10, -float64(len(frac)))
+	}
+	limit, _ := strconv.ParseFloat(capText, 64)
+	used, _ := strconv.ParseFloat(useText, 64)
+	ratio, _ := strconv.ParseFloat(ratioText, 64)
+	hUse := half(useText)
+	if _, frac, _ := strings.Cut(useText, "."); frac != "" && strings.Trim(frac, "0") == "" && used != 0 {
+		hUse = .5
+	}
+	return math.Abs(used*100-limit*ratio) <= max(half(capText)*ratio, half(ratioText)*limit)+hUse*100+1e-9
+}
+
+// extraLeft is what is left of an extra usage limit, given a limit and a use proven to share one
+// scale (claudeExtraUsage): "some" below the limit, "none" at or above it, and "unknown" for a
+// limit that is not finite and positive or a use that is not finite and nonnegative.
 func extraLeft(limit, used float64) string {
 	switch {
 	case math.IsNaN(limit) || math.IsInf(limit, 0) || limit <= 0 || math.IsNaN(used) || math.IsInf(used, 0) || used < 0:

@@ -113,12 +113,12 @@ type Cred struct {
 	readStatus   int // the HTTP status of that failure, 0 for none
 	// Keep the qualifying fall so TakeCooldownClears can recheck its age and window at dispatch.
 	resetInPlace *Window
-	// extra is what its last Claude usage reading said of extra usage (claudeExtraUsage), "" before
-	// one, read at extraAt. failedReadAt is when a read of this sign-in last failed, which outdates
+	// extra is what its last Claude usage reading said of extra usage, in categories only
+	// (claudeExtraUsage), with no code before one, read at extraAt. failedReadAt is when a read of this sign-in last failed, which outdates
 	// its own reading; outdatedAt when the plan last changed or the account last turned a request
 	// away for quota, which outdates any reading of the seat made before it. In memory only, so a
 	// restart forgets them.
-	extra        string
+	extra        extraReading
 	extraAt      time.Time
 	failedReadAt time.Time
 	outdatedAt   time.Time
@@ -553,7 +553,7 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 			c.Windows = map[string]Window{}
 			c.Absent, c.coverage, c.tracks, c.resetInPlace = nil, nil, nil, nil
 			c.Plan, c.credits, c.creditsAt, c.creditsStale = "", Credits{}, time.Time{}, false
-			c.extra, c.extraAt, c.failedReadAt, c.outdatedAt = "", time.Time{}, time.Time{}, time.Time{}
+			c.extra, c.extraAt, c.failedReadAt, c.outdatedAt = extraReading{}, time.Time{}, time.Time{}, time.Time{}
 			c.pollAt, c.planAt = time.Time{}, time.Time{}
 			c.readFailure, c.readStatus = "", 0
 		}

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -290,41 +292,131 @@ func claudeServingAt(s *State, ids ...string) *State {
 	return s
 }
 
-// Every value of extra_usage reads as unverified until a sample proves its units, the real shape
-// and the disabled one included, and none of them costs the reading its windows.
-func TestExtraUsageReadsAsUnverifiedWhateverItsShape(t *testing.T) {
-	shapes := map[string]string{
-		"enabled and unspent, as one real answer typed it": `{"is_enabled":true,"monthly_limit":5000,"used_credits":0.0,"utilization":0.0,"currency":"USD","decimal_places":2}`,
-		"flag false with positive numbers":                 `{"is_enabled":false,"monthly_limit":5000,"used_credits":12.5}`,
-		"missing flag":                                     `{"monthly_limit":5000,"used_credits":12.5}`,
-		"null flag":                                        `{"is_enabled":null}`,
-		"flag as text":                                     `{"is_enabled":"true","monthly_limit":5000,"used_credits":0}`,
-		"null":                                             `null`,
-		"wrong type":                                       `"enabled"`,
-		"a list":                                           `[true]`,
-		"empty":                                            `{}`,
-		"no limit":                                         `{"is_enabled":true,"monthly_limit":null,"used_credits":0}`,
-		"zero limit":                                       `{"is_enabled":true,"monthly_limit":0,"used_credits":0}`,
-		"negative limit":                                   `{"is_enabled":true,"monthly_limit":-100,"used_credits":0}`,
-		"negative use":                                     `{"is_enabled":true,"monthly_limit":5000,"used_credits":-1}`,
-		"unbounded number":                                 `{"is_enabled":true,"monthly_limit":1e999,"used_credits":0}`,
-		"number as text":                                   `{"is_enabled":true,"monthly_limit":"inf","used_credits":"0"}`,
-		"duplicate keys":                                   `{"is_enabled":false,"is_enabled":true,"monthly_limit":5000,"used_credits":0}`,
-		"percentage alone":                                 `{"is_enabled":true,"utilization":12.5}`,
-		"inconsistent utilization":                         `{"is_enabled":true,"monthly_limit":5000,"used_credits":2500,"utilization":3}`,
-		"another currency":                                 `{"is_enabled":true,"monthly_limit":5000,"used_credits":0,"currency":"EUR"}`,
-		"limit reached":                                    `{"is_enabled":true,"monthly_limit":5000,"used_credits":5000,"spend_limit_reached":true}`,
+// provenMembers is the extra usage shape proof P1 found, in its order, with made-up values: on,
+// with a quarter of its limit spent.
+var provenMembers = [][2]string{
+	{"is_enabled", "true"}, {"monthly_limit", "5000"}, {"used_credits", "1250.0"}, {"utilization", "25.0"},
+	{"currency", `"USD"`}, {"decimal_places", "2"}, {"disabled_reason", "null"}, {"user_disabled", "false"},
+	{"spend_limit_reached", "false"}, {"credits_can_pay", `"made-up"`}, {"credits_ever_enabled", "true"},
+	{"daily", "null"}, {"weekly", "null"},
+}
+
+// proven is the proven shape with members changed: "name=value" sets one, in place or at the end,
+// "-name" drops it, and "+name=value" adds it again after the others.
+func proven(changes ...string) string {
+	members := slices.Clone(provenMembers)
+	for _, change := range changes {
+		name, value, _ := strings.Cut(strings.TrimLeft(change, "+-"), "=")
+		switch i := slices.IndexFunc(members, func(m [2]string) bool { return m[0] == name }); {
+		case change[0] == '-':
+			members = slices.Delete(members, i, i+1)
+		case change[0] == '+' || i < 0:
+			members = append(members, [2]string{name, value})
+		default:
+			members[i][1] = value
+		}
 	}
-	for name, extra := range shapes {
-		t.Run(name, func(t *testing.T) {
+	var out []string
+	for _, m := range members {
+		out = append(out, `"`+m[0]+`":`+m[1])
+	}
+	return "{" + strings.Join(out, ",") + "}"
+}
+
+// extra_usage is decoded only in the shape one real answer proved: each shape below is that shape
+// with one thing changed, so one rule decides it. Off needs an explicit false, some left a tie
+// between use, cap and ratio and the provider's own word that the limit is not reached, and
+// nothing outside the shape costs the reading its windows.
+func TestExtraUsageReadsOnlyTheProvenShape(t *testing.T) {
+	const on, off, unknown = "on", "off", "unknown"
+	for _, tc := range []struct {
+		name, extra             string
+		enabled, left, unproven string
+	}{
+		{"nothing changed", proven(), on, "some", ""},
+		{"zero use with a zero ratio", proven("used_credits=0.0", "utilization=0.0"), on, "some", ""},
+		{"zero use with a null ratio", proven("used_credits=0.0", "utilization=null"), on, unknown, "tie"},
+		{"ratio written long", proven("monthly_limit=3000", "used_credits=100.0", "utilization=3.333333333333333"), on, "some", ""},
+		{"use at the cap, limit reached", proven("used_credits=5000.0", "utilization=100.0", "spend_limit_reached=true"), on, "none", ""},
+		{"use at the cap, limit not reached", proven("used_credits=5000.0", "utilization=100.0"), on, "none", ""},
+		{"use above the cap", proven("used_credits=5200.0", "utilization=104.0"), on, "none", ""},
+		{"use on another scale", proven("used_credits=12.5"), on, unknown, "tie"},
+		{"use written whole, ratio from a finer spend", proven("utilization=25.008"), on, "some", ""},
+		{"ratio finer than the written use allows", proven("utilization=25.013"), on, unknown, "tie"},
+		{"a real fraction digit keeps the proof's allowance", proven("used_credits=1250.5", "utilization=25.018"), on, unknown, "tie"},
+		{"zero use with the ratio at 100", proven("monthly_limit=1", "used_credits=0.0", "utilization=100.0"), on, unknown, "tie"},
+		{"use above the cap with the ratio clamped", proven("used_credits=5200.0", "utilization=100.0"), on, unknown, "tie"},
+		{"ratio as a share and use in whole units, limit reached", proven("used_credits=50.0", "utilization=1.0", "spend_limit_reached=true"), on, unknown, "state"},
+		{"ratio as a share and use in whole units, no word", proven("used_credits=50.0", "utilization=1.0", "-spend_limit_reached"), on, unknown, "state"},
+		{"ratio null", proven("utilization=null"), on, unknown, "tie"},
+		{"ratio missing", proven("-utilization"), on, unknown, "tie"},
+		{"ratio quoted", proven(`utilization="25.0"`), on, unknown, "tie"},
+		{"ratio negative", proven("utilization=-25.0"), on, unknown, "tie"},
+		{"ratio inconsistent", proven("used_credits=2500.0", "utilization=3.0"), on, unknown, "tie"},
+		{"percentage alone", proven("-monthly_limit", "-used_credits"), on, unknown, "limit"},
+		{"cap null", proven("monthly_limit=null"), on, unknown, "limit"},
+		{"cap missing", proven("-monthly_limit"), on, unknown, "limit"},
+		{"cap zero", proven("monthly_limit=0"), on, unknown, "limit"},
+		{"cap negative", proven("monthly_limit=-100"), on, unknown, "limit"},
+		{"cap quoted", proven(`monthly_limit="5000"`), on, unknown, "limit"},
+		{"cap unbounded", proven("monthly_limit=1e999"), on, unknown, "limit"},
+		{"cap with an exponent", proven("monthly_limit=5e3"), on, unknown, "limit"},
+		{"cap as a word", proven(`monthly_limit="unlimited"`), on, unknown, "limit"},
+		{"use null", proven("used_credits=null"), on, unknown, "use"},
+		{"use missing", proven("-used_credits"), on, unknown, "use"},
+		{"use negative", proven("used_credits=-1.0"), on, unknown, "use"},
+		{"use quoted", proven(`used_credits="1250.0"`), on, unknown, "use"},
+		{"currency missing", proven("-currency"), on, unknown, "currency"},
+		{"currency null", proven("currency=null"), on, unknown, "currency"},
+		{"another currency", proven(`currency="EUR"`), on, unknown, "currency"},
+		{"daily limit set", proven(`daily={"limit":1}`), on, unknown, "state"},
+		{"weekly limit set", proven(`weekly={"limit":1}`), on, unknown, "state"},
+		{"limit-reached word not a boolean", proven(`spend_limit_reached="no"`), on, unknown, "state"},
+		{"limit reached below the cap", proven("spend_limit_reached=true"), on, unknown, "state"},
+		{"no limit-reached word below the cap", proven("-spend_limit_reached"), on, unknown, "state"},
+		{"no limit-reached word at the cap", proven("used_credits=5000.0", "utilization=100.0", "-spend_limit_reached"), on, "none", ""},
+		{"turned off by the user", proven("user_disabled=true"), unknown, unknown, "state"},
+		{"a reason it is disabled", proven(`disabled_reason="made_up"`), unknown, unknown, "state"},
+		{"flag false", proven("is_enabled=false"), off, unknown, ""},
+		{"flag false without numbers", `{"is_enabled":false}`, off, unknown, ""},
+		{"flag false with another currency", proven("is_enabled=false", `currency="EUR"`), off, unknown, ""},
+		{"flag missing", proven("-is_enabled"), unknown, unknown, "flag"},
+		{"flag null", proven("is_enabled=null"), unknown, unknown, "flag"},
+		{"flag as text", proven(`is_enabled="true"`), unknown, unknown, "flag"},
+		{"flag twice", proven("+is_enabled=true"), unknown, unknown, "shape"},
+		{"flag false then true", proven("is_enabled=false", "+is_enabled=true"), unknown, unknown, "shape"},
+		{"cap twice", proven("+monthly_limit=5000"), unknown, unknown, "shape"},
+		{"another case of the flag", proven("IS_ENABLED=false"), on, "some", ""},
+		{"null", "null", unknown, unknown, "shape"},
+		{"a list", "[true]", unknown, unknown, "shape"},
+		{"a word", `"enabled"`, unknown, unknown, "shape"},
+		{"empty", "{}", unknown, unknown, "flag"},
+		{"no state members", proven("-user_disabled", "-disabled_reason", "-daily", "-weekly"), on, "some", ""},
+		{"a member not read added", proven(`made_up={"x":1}`), on, "some", ""},
+		{"a member not read removed", proven("-decimal_places", "-credits_can_pay"), on, "some", ""},
+		{"a member not read changed", proven("decimal_places=9", "credits_ever_enabled=false"), on, "some", ""},
+		{"a member not read twice", proven("+decimal_places=2"), on, "some", ""},
+		{"spaced as a person would write it", strings.ReplaceAll(strings.ReplaceAll(proven(), ":", ": "), ",", " , "), on, "some", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			s, c := newTestState()
 			claudeServingAt(s, "a")
-			if !s.ReadUsage("a", "claude", usedUpWith(c, `,"extra_usage":`+extra), c.t) {
+			if !s.ReadUsage("a", "claude", usedUpWith(c, `,"extra_usage":`+tc.extra), c.t) {
 				t.Fatal("extra usage cost the reading")
 			}
+			code := map[string]string{"some": "extra_usage_some_left", "none": "extra_usage_used_up"}[tc.left]
+			switch {
+			case tc.enabled == off:
+				code = "extra_usage_off"
+			case tc.enabled == unknown:
+				code = "extra_usage_unverified"
+			case tc.left == unknown:
+				code = "extra_usage_left_unknown"
+			}
 			e := extraOf(t, s, "a")
-			if e == nil || e.ReasonCode != "extra_usage_unverified" || e.Enabled != "unknown" || e.Left != "unknown" || e.Stale || !e.ReadAt.Equal(c.t) {
-				t.Fatalf("evidence: %+v", e)
+			if e == nil || e.Enabled != tc.enabled || e.Left != tc.left || e.ReasonCode != code || e.Params["unproven"] != tc.unproven ||
+				e.Stale || !e.ReadAt.Equal(c.t) {
+				t.Fatalf("want %s %s %s %q: %+v", tc.enabled, tc.left, code, tc.unproven, e)
 			}
 			w := s.Build().Providers["claude"].Credentials[0].Windows
 			if len(w) != 2 || w[0].Remaining != .6 || w[1].Remaining != 0 || s.Health("claude", "claude-opus-5-5") != "exhausted" {
@@ -332,31 +424,40 @@ func TestExtraUsageReadsAsUnverifiedWhateverItsShape(t *testing.T) {
 			}
 		})
 	}
+	t.Run("extra_usage twice in the body", func(t *testing.T) {
+		s, c := newTestState()
+		claudeServingAt(s, "a")
+		s.ReadUsage("a", "claude", usedUpWith(c, `,"extra_usage":`+proven("is_enabled=false")+`,"extra_usage":`+proven()), c.t)
+		if e := extraOf(t, s, "a"); e.ReasonCode != "extra_usage_unverified" || e.Params["unproven"] != "shape" || e.Enabled != "unknown" {
+			t.Fatalf("%+v", e)
+		}
+	})
 	s, c := newTestState()
 	claudeServingAt(s, "a")
 	if e := extraOf(t, s, "a"); e == nil || e.ReasonCode != "extra_usage_unread" || e.ReadAt != nil || e.Enabled != "unknown" || e.Left != "unknown" {
 		t.Fatalf("before a reading: %+v", e)
 	}
 	s.ReadUsage("a", "claude", usedUpWith(c, ""), c.t)
-	if e := extraOf(t, s, "a"); e.ReasonCode != "extra_usage_absent" || e.Enabled != "unknown" || e.Left != "unknown" {
+	if e := extraOf(t, s, "a"); e.ReasonCode != "extra_usage_absent" || e.Enabled != "unknown" || e.Left != "unknown" || e.Params != nil {
 		t.Fatalf("without the key: %+v", e)
 	}
 }
 
-// A reading keeps its own age: fresh up to the polls' age limit, then stale. Nothing but a newer
+// A reading keeps its own age and its categories: fresh up to the polls' age limit, then stale. Nothing but a newer
 // usage reading renews it, and anything that makes it doubtful makes it stale at once.
 func TestExtraUsageAgesWithoutRenewal(t *testing.T) {
-	unverified := `,"extra_usage":{"is_enabled":true}`
+	verified := `,"extra_usage":` + proven()
 	read := func() (*State, *clock, time.Time) {
 		s, c := newTestState()
 		claudeServingAt(s, "a")
-		s.ReadUsage("a", "claude", usedUpWith(c, unverified), c.t)
+		s.ReadUsage("a", "claude", usedUpWith(c, verified), c.t)
 		return s, c, c.t
 	}
 	check := func(t *testing.T, s *State, at time.Time, code string, stale bool) {
 		t.Helper()
 		e := extraOf(t, s, "a")
-		if e == nil || e.ReasonCode != code || e.Stale != stale || e.ReadAt == nil || !e.ReadAt.Equal(at) {
+		if e == nil || e.ReasonCode != code || e.Stale != stale || e.ReadAt == nil || !e.ReadAt.Equal(at) ||
+			code == "extra_usage_some_left" && (e.Enabled != "on" || e.Left != "some") {
 			t.Fatalf("want %s stale=%t at %s: %+v", code, stale, at, e)
 		}
 	}
@@ -364,9 +465,9 @@ func TestExtraUsageAgesWithoutRenewal(t *testing.T) {
 	s, c, at := read()
 	limit := time.Duration(2*shipped.IdlePollMinutes+5) * time.Minute
 	c.add(limit)
-	check(t, s, at, "extra_usage_unverified", false)
+	check(t, s, at, "extra_usage_some_left", false)
 	c.add(time.Nanosecond)
-	check(t, s, at, "extra_usage_unverified", true)
+	check(t, s, at, "extra_usage_some_left", true)
 
 	for _, tc := range []struct {
 		name  string
@@ -378,17 +479,17 @@ func TestExtraUsageAgesWithoutRenewal(t *testing.T) {
 			h := http.Header{}
 			h.Set("Anthropic-Ratelimit-Unified-7d-Utilization", "1")
 			s.Observe(Usage{AuthID: "a", Provider: "claude", ResponseHeader: h, RequestedAt: c.t})
-		}, "extra_usage_unverified", false},
-		{"the same plan read again", func(s *State, c *clock) { s.SetPlan("a", "claude", "Max 20x"); s.SetPlan("a", "claude", "Max 20x") }, "extra_usage_unverified", false},
-		{"an older answer arriving late", func(s *State, c *clock) { s.ReadUsage("a", "claude", usedUpWith(c, ""), c.t.Add(-2*time.Minute)) }, "extra_usage_unverified", false},
-		{"a failed read", func(s *State, c *clock) { s.NoteReadAt("a", "network", 0, c.t) }, "extra_usage_unverified", true},
-		{"a refused read", func(s *State, c *clock) { s.NoteReadAt("a", "refused", 401, c.t) }, "extra_usage_unverified", true},
-		{"a timed-out read", func(s *State, c *clock) { s.NoteReadAt("a", "late", 0, c.t) }, "extra_usage_unverified", true},
-		{"an unreadable answer", func(s *State, c *clock) { s.ReadUsage("a", "claude", []byte(`{"error":"made up"}`), c.t) }, "extra_usage_unverified", true},
-		{"a plan change", func(s *State, c *clock) { s.SetPlan("a", "claude", "Pro"); s.SetPlan("a", "claude", "Max 20x") }, "extra_usage_unverified", true},
+		}, "extra_usage_some_left", false},
+		{"the same plan read again", func(s *State, c *clock) { s.SetPlan("a", "claude", "Max 20x"); s.SetPlan("a", "claude", "Max 20x") }, "extra_usage_some_left", false},
+		{"an older answer arriving late", func(s *State, c *clock) { s.ReadUsage("a", "claude", usedUpWith(c, ""), c.t.Add(-2*time.Minute)) }, "extra_usage_some_left", false},
+		{"a failed read", func(s *State, c *clock) { s.NoteReadAt("a", "network", 0, c.t) }, "extra_usage_some_left", true},
+		{"a refused read", func(s *State, c *clock) { s.NoteReadAt("a", "refused", 401, c.t) }, "extra_usage_some_left", true},
+		{"a timed-out read", func(s *State, c *clock) { s.NoteReadAt("a", "late", 0, c.t) }, "extra_usage_some_left", true},
+		{"an unreadable answer", func(s *State, c *clock) { s.ReadUsage("a", "claude", []byte(`{"error":"made up"}`), c.t) }, "extra_usage_some_left", true},
+		{"a plan change", func(s *State, c *clock) { s.SetPlan("a", "claude", "Pro"); s.SetPlan("a", "claude", "Max 20x") }, "extra_usage_some_left", true},
 		{"a refusal of a request", func(s *State, c *clock) {
 			s.Observe(Usage{AuthID: "a", Provider: "claude", Model: "claude-opus-5-5", RequestedAt: c.t, Failed: true, StatusCode: http.StatusTooManyRequests})
-		}, "extra_usage_unverified", true},
+		}, "extra_usage_some_left", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, c, at := read()
@@ -409,13 +510,13 @@ func TestExtraUsageAgesWithoutRenewal(t *testing.T) {
 	t.Run("dated ahead of now", func(t *testing.T) {
 		s, c := newTestState()
 		claudeServingAt(s, "a")
-		s.ReadUsage("a", "claude", usedUpWith(c, unverified), c.t.Add(time.Minute))
-		check(t, s, c.t.Add(time.Minute), "extra_usage_unverified", true)
+		s.ReadUsage("a", "claude", usedUpWith(c, verified), c.t.Add(time.Minute))
+		check(t, s, c.t.Add(time.Minute), "extra_usage_some_left", true)
 	})
 	t.Run("another account signs in", func(t *testing.T) {
 		s, c, _ := read()
 		s.SetIdentity("a", "claude:seat-1/org-1")
-		s.ReadUsage("a", "claude", usedUpWith(c, unverified), c.t)
+		s.ReadUsage("a", "claude", usedUpWith(c, verified), c.t)
 		s.SetIdentity("a", "claude:seat-2/org-1")
 		if e := extraOf(t, s, "a"); e.ReasonCode != "extra_usage_unread" || e.ReadAt != nil {
 			t.Fatalf("a new login inherited the reading: %+v", e)
@@ -456,7 +557,7 @@ func TestExtraUsageCountsOnceAndStaysWithItsSeat(t *testing.T) {
 	s.SetIdentity("a", seat+"12345678-1234-4123-8123-abcdef012345")
 	s.SetIdentity("b", seat+"12345678-1234-4123-8123-abcdef012345")
 	s.SetIdentity("c", seat+"99999999-1234-4123-8123-abcdef012345")
-	s.ReadUsage("a", "claude", usedUpWith(c, `,"extra_usage":{"is_enabled":true}`), c.t)
+	s.ReadUsage("a", "claude", usedUpWith(c, `,"extra_usage":`+proven()), c.t)
 	c.add(time.Minute)
 	s.ReadUsage("b", "claude", usedUpWith(c, ""), c.t)
 	rows := map[string]ServingRow{}
@@ -481,7 +582,7 @@ func TestExtraUsageCountsOnceAndStaysWithItsSeat(t *testing.T) {
 // on another sign-in's own login says nothing of the account and leaves it current.
 func TestExtraUsageStalesOnAnySignInOfItsSeat(t *testing.T) {
 	const login = "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345"
-	extra := `,"extra_usage":{"is_enabled":true}`
+	extra := `,"extra_usage":` + proven()
 	read := func() (*State, *clock, time.Time) {
 		s, c := newTestState()
 		claudeServingAt(s, "a", "b")
@@ -543,6 +644,214 @@ func TestExtraUsageStalesOnAnySignInOfItsSeat(t *testing.T) {
 			if e := extraOf(t, s, "a"); e == nil || e.Stale {
 				t.Fatalf("b first %t, tick %d: a revoked sign-in staled the account: %+v", bFirst, tick, e)
 			}
+		}
+	}
+}
+
+// The serving row reads the whole seat, as the decision rows do: a sign-in of the seat that
+// serves another model only still gives the latest reading and stales it, while health reads only
+// the sign-ins that serve this model. A disabled sign-in and another seat's stand apart.
+func TestExtraUsageReadsTheWholeSeatOfTheServingRow(t *testing.T) {
+	const (
+		org    = "claude:23456789-2345-4234-8234-bcdef0123456/"
+		seat   = org + "12345678-1234-4123-8123-abcdef012345"
+		other  = org + "99999999-1234-4123-8123-abcdef012345"
+		sonnet = "claude-sonnet-5-5"
+	)
+	someLeft, usedUp := `,"extra_usage":`+proven(), `,"extra_usage":`+proven("used_credits=5000.0", "utilization=100.0")
+	// a serves the model; b, of the seat given, serves another model only.
+	fixture := func(bSeat string, bDisabled bool) (*State, *clock) {
+		s, c := newTestState()
+		s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}})
+		s.UpdateRegistry([]Registered{
+			{ID: "a", Provider: "claude", Models: []string{"claude-opus-5-5"}},
+			{ID: "b", Provider: "claude", Models: []string{sonnet}},
+		})
+		s.SetIdentity("a", seat)
+		s.SetIdentity("b", bSeat)
+		if bDisabled {
+			s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude", Disabled: true}})
+		}
+		return s, c
+	}
+	refuse := func(s *State, c *clock) {
+		s.Observe(Usage{AuthID: "b", Provider: "claude", Model: sonnet, RequestedAt: c.t, Failed: true, StatusCode: http.StatusTooManyRequests})
+	}
+	changePlan := func(s *State) { s.SetPlan("b", "claude", "Pro"); s.SetPlan("b", "claude", "Max 20x") }
+	t0 := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Minute)
+	for _, tc := range []struct {
+		name  string
+		run   func(s *State, c *clock)
+		code  string
+		at    time.Time
+		stale bool
+	}{
+		{"nothing after", func(s *State, c *clock) {}, "extra_usage_some_left", t0, false},
+		{"b turns a request away for quota", func(s *State, c *clock) { c.add(time.Minute); refuse(s, c) }, "extra_usage_some_left", t0, true},
+		{"b's plan changes", func(s *State, c *clock) { c.add(time.Minute); changePlan(s) }, "extra_usage_some_left", t0, true},
+		{"b is read again later", func(s *State, c *clock) {
+			c.add(time.Minute)
+			s.ReadUsage("b", "claude", usedUpWith(c, usedUp), c.t)
+		}, "extra_usage_used_up", t1, false},
+		{"b is read again later, then b's read fails", func(s *State, c *clock) {
+			c.add(time.Minute)
+			s.ReadUsage("b", "claude", usedUpWith(c, usedUp), c.t)
+			c.add(time.Minute)
+			s.NoteReadAt("b", "network", 0, c.t)
+		}, "extra_usage_used_up", t1, true},
+		{"b is read again later, then a's read fails", func(s *State, c *clock) {
+			c.add(time.Minute)
+			s.ReadUsage("b", "claude", usedUpWith(c, usedUp), c.t)
+			c.add(time.Minute)
+			s.NoteReadAt("a", "network", 0, c.t)
+		}, "extra_usage_used_up", t1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := fixture(seat, false)
+			s.ReadUsage("a", "claude", usedUpWith(c, someLeft), c.t)
+			s.ReadUsage("b", "claude", usedUpWith(c, someLeft), c.t)
+			tc.run(s, c)
+			if e := extraOf(t, s, "a"); e == nil || e.ReasonCode != tc.code || !e.ReadAt.Equal(tc.at) || e.Stale != tc.stale {
+				t.Fatalf("want %s at %s stale=%t: %+v", tc.code, tc.at.Format(time.TimeOnly), tc.stale, e)
+			}
+		})
+	}
+	t.Run("only b is read", func(t *testing.T) {
+		s, c := fixture(seat, false)
+		s.ReadUsage("b", "claude", usedUpWith(c, usedUp), c.t)
+		if e := extraOf(t, s, "a"); e == nil || e.ReasonCode != "extra_usage_used_up" || !e.ReadAt.Equal(t0) || e.Stale {
+			t.Fatalf("b's reading: %+v", e)
+		}
+	})
+	for _, ctl := range []struct {
+		name     string
+		seat     string
+		disabled bool
+	}{{"b disabled", seat, true}, {"b on another seat", other, false}} {
+		t.Run(ctl.name, func(t *testing.T) {
+			s, c := fixture(ctl.seat, ctl.disabled)
+			s.ReadUsage("a", "claude", usedUpWith(c, someLeft), c.t)
+			c.add(time.Minute)
+			s.ReadUsage("b", "claude", usedUpWith(c, usedUp), c.t)
+			c.add(time.Minute)
+			refuse(s, c)
+			changePlan(s)
+			s.NoteReadAt("b", "network", 0, c.t)
+			if e := extraOf(t, s, "a"); e == nil || e.ReasonCode != "extra_usage_some_left" || !e.ReadAt.Equal(t0) || e.Stale {
+				t.Fatalf("a's own reading: %+v", e)
+			}
+		})
+	}
+}
+
+// withoutExtraUsage is a model snapshot's serving view and preview with extra usage taken off
+// every row, the one member a reading may change.
+func withoutExtraUsage(t *testing.T, snap Snapshot) string {
+	t.Helper()
+	v, d := *snap.Serving, *snap.Preview
+	v.Rows, d.Rows = slices.Clone(v.Rows), slices.Clone(d.Rows)
+	for i := range v.Rows {
+		v.Rows[i].ExtraUsage = nil
+	}
+	for i := range d.Rows {
+		d.Rows[i].ExtraUsage = nil
+	}
+	out, err := json.Marshal([]any{v, d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// Reading the whole seat for extra usage moves nothing else: with and without the member, before
+// and after a sign-in of the seat that serves another model turns a request away, the serving view
+// but extra usage, the preview, the pick, the pool, the band and the state file are the same. And
+// health still reads only the sign-ins that serve the model: a used-up week on a sign-in of the
+// seat that serves another model leaves the view as it is with that sign-in on another seat.
+func TestTheSeatReadingMovesNothingElse(t *testing.T) {
+	const (
+		org    = "claude:23456789-2345-4234-8234-bcdef0123456/"
+		seat   = org + "12345678-1234-4123-8123-abcdef012345"
+		other  = org + "99999999-1234-4123-8123-abcdef012345"
+		sonnet = "claude-sonnet-5-5"
+	)
+	week := func(c *clock, used int, rest string) []byte {
+		return []byte(`{"five_hour":{"utilization":40,"resets_at":"` + c.t.Add(time.Hour).Format(time.RFC3339) +
+			`"},"seven_day":{"utilization":` + strconv.Itoa(used) + `,"resets_at":"` + c.t.Add(48*time.Hour).Format(time.RFC3339) + `"}` + rest + `}`)
+	}
+	// a serves the model with quota left; b, of the seat given, serves another model only, used up.
+	fixture := func(bSeat, extra string) (*State, *clock) {
+		s, c := newTestState()
+		s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}})
+		s.UpdateRegistry([]Registered{
+			{ID: "a", Provider: "claude", Models: []string{"claude-opus-5-5"}},
+			{ID: "b", Provider: "claude", Models: []string{sonnet}},
+		})
+		s.SetIdentity("a", seat)
+		s.SetIdentity("b", bSeat)
+		s.ReadUsage("a", "claude", week(c, 50, extra), c.t)
+		s.ReadUsage("b", "claude", week(c, 100, extra), c.t)
+		return s, c
+	}
+	record := func(extra string, refused bool) (out []string) {
+		s, c := fixture(seat, extra)
+		if refused {
+			c.add(time.Minute)
+			s.Observe(Usage{AuthID: "b", Provider: "claude", Model: sonnet, RequestedAt: c.t, Failed: true, StatusCode: http.StatusTooManyRequests})
+		}
+		c.add(time.Minute)
+		add := func(v any) {
+			b, err := json.Marshal(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, string(b))
+		}
+		snap := s.BuildForModel("claude", "claude-opus-5-5", "")
+		out = append(out, withoutExtraUsage(t, snap))
+		add(s.Pool(PoolInput{}))
+		add(s.BuildForBand("", "claude-opus-5-5", ""))
+		add(s.Export())
+		add(checkedPick(s, PickInput{Provider: "claude", Model: "claude-opus-5-5", Canonical: "claude:s1",
+			Candidates: []Candidate{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}}}))
+		add(s.Export())
+		return out
+	}
+	for _, refused := range []bool{false, true} {
+		for _, extra := range []string{`,"extra_usage":` + proven(), `,"extra_usage":` + proven("is_enabled=false")} {
+			with, without := record(extra, refused), record("", refused)
+			if len(with) != len(without) {
+				t.Fatalf("%d outputs against %d", len(with), len(without))
+			}
+			for i := range with {
+				if with[i] != without[i] {
+					t.Errorf("refused %t, output %d moved:\n%s\n%s", refused, i, with[i], without[i])
+				}
+			}
+		}
+	}
+
+	type control struct {
+		Status, Health                     string
+		Accounts, Scopes                   int
+		RowStatus, CountedUnder, RowHealth string
+	}
+	controlOf := func(bSeat string) control {
+		s, _ := fixture(bSeat, `,"extra_usage":`+proven())
+		v := s.BuildForModel("claude", "claude-opus-5-5", "").Serving
+		got := control{Status: v.Status, Health: v.Health, Accounts: v.Accounts, Scopes: v.Scopes}
+		for _, row := range v.Rows {
+			if row.ID == "a" {
+				got.RowStatus, got.CountedUnder, got.RowHealth = row.Status, row.CountedUnder, row.Health
+			}
+		}
+		return got
+	}
+	want := control{"checked", "healthy", 1, 1, "serving", "", "healthy"}
+	for name, bSeat := range map[string]string{"b in a's seat": seat, "b on another seat": other} {
+		if got := controlOf(bSeat); got != want {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
 		}
 	}
 }

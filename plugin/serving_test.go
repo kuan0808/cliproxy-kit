@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -238,91 +241,162 @@ func usedUp(extra string) func() (int, string) {
 const scoutExtra = `{"is_enabled":true,"monthly_limit":5000,"used_credits":0.0,"utilization":0.0,"currency":"USD","decimal_places":2,` +
 	`"disabled_reason":null,"user_disabled":false,"spend_limit_reached":false,"credits_can_pay":"made-up","credits_ever_enabled":true,"daily":null,"weekly":null}`
 
+// spentExtra is scoutExtra with the flag, use and ratio given: a reading with some of its limit
+// spent, so the tie between use, cap and ratio is tested on numbers other than zero.
+func spentExtra(enabled, used, ratio string) string {
+	return strings.NewReplacer(`"is_enabled":true`, `"is_enabled":`+enabled, `"used_credits":0.0`, `"used_credits":`+used,
+		`"utilization":0.0`, `"utilization":`+ratio).Replace(scoutExtra)
+}
+
 // The reported situation: three Claude accounts with their included quota used up, one with extra
 // usage on. A Refresh reads extra usage from the same usage answer, once per verified seat, and the
-// model's serving view shows it beside the used-up quota as evidence: unverified, with its age,
-// until the answer's units are proven. It neither revives the week nor stands for the others.
+// model's serving view shows it beside the used-up quota as evidence, with its age: on with some of
+// its limit left, on and used up, or off. It neither revives the week nor stands for the others.
 func TestClaudeExtraUsageIsEvidenceBesideUsedUpQuota(t *testing.T) {
 	const (
 		seatA = "00000000-0000-4000-8000-00000000000a"
 		seatB = "00000000-0000-4000-8000-00000000000b"
 		seatC = "00000000-0000-4000-8000-00000000000c"
 	)
-	for _, tc := range []struct {
-		name, carrier, seatC, sharedWith string
+	for _, reading := range []struct {
+		name, extra, enabled, left, code string
 	}{
-		{"C carries it", "claude-c.json", seatC, ""},
-		{"B carries it and C is B's seat again", "claude-b.json", seatB, "claude-b.json"},
+		{"some left", spentExtra("true", "1250.0", "25.0"), "on", "some", "extra_usage_some_left"},
+		{"use at the cap", spentExtra("true", "5000.0", "100.0"), "on", "none", "extra_usage_used_up"},
+		{"off", spentExtra("false", "1250.0", "25.0"), "off", "unknown", "extra_usage_off"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
-			withPoolHost(t, func(t *testing.T, h *poolHost) {
-				h.files = []pluginapi.HostAuthFileEntry{
-					{ID: "claude-a.json", AuthIndex: "1", Provider: "claude"},
-					{ID: "claude-b.json", AuthIndex: "2", Provider: "claude"},
-					{ID: "claude-c.json", AuthIndex: "3", Provider: "claude"},
-				}
-				seats := map[string]string{"1": seatA, "2": seatB, "3": tc.seatC}
-				for _, f := range h.files {
-					h.usage[f.ID] = usedUp("")
-				}
-				h.usage[tc.carrier] = usedUp(scoutExtra)
-				if tc.sharedWith != "" {
-					h.usage["claude-c.json"] = h.usage[tc.carrier]
-				}
-				callHost = func(method string, payload any) (json.RawMessage, error) {
-					if method == pluginabi.MethodHostAuthGet {
-						index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
-						return claudeLogin(index, seats[index])
+		for _, tc := range []struct {
+			name, carrier, seatC, sharedWith string
+		}{
+			{"C carries it", "claude-c.json", seatC, ""},
+			{"B carries it and C is B's seat again", "claude-b.json", seatB, "claude-b.json"},
+		} {
+			t.Run(reading.name+", "+tc.name, func(t *testing.T) {
+				t.Setenv("HOME", t.TempDir())
+				withPoolHost(t, func(t *testing.T, h *poolHost) {
+					h.files = []pluginapi.HostAuthFileEntry{
+						{ID: "claude-a.json", AuthIndex: "1", Provider: "claude"},
+						{ID: "claude-b.json", AuthIndex: "2", Provider: "claude"},
+						{ID: "claude-c.json", AuthIndex: "3", Provider: "claude"},
 					}
-					return h.call(method, payload)
-				}
-				readAt := time.Now().UTC()
-				if got := postRefresh(t); !got.Complete || len(got.Failed) > 0 {
-					t.Fatalf("refresh: %+v", got)
-				}
-				seatReads := 2
-				if tc.sharedWith != "" {
-					seatReads = 1
-				}
-				if h.reads["claude-a.json"] != 1 || h.reads["claude-b.json"]+h.reads["claude-c.json"] != seatReads {
-					t.Fatalf("one read per verified seat: %v", h.reads)
-				}
-				status, raw := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, url.Values{"provider": {"claude"}, "model": {"claude-opus-5-5"}})
-				var snap core.Snapshot
-				if status != http.StatusOK || json.Unmarshal(raw, &snap) != nil || snap.Serving == nil {
-					t.Fatalf("snapshot: %d %s", status, raw)
-				}
-				t.Logf("serving: %s", mustJSON(t, snap.Serving))
-				v := snap.Serving
-				if v.Status != "checked" || v.Health != "exhausted" || len(v.Rows) != 3 {
-					t.Fatalf("the included quota stays used up: %+v", v)
-				}
-				for _, row := range v.Rows {
-					extra := row.ExtraUsage
-					switch {
-					case row.Status == "same_account":
-						if row.CountedUnder != tc.sharedWith || extra != nil {
-							t.Errorf("%s: a duplicate counts once: %+v", row.ID, row)
+					seats := map[string]string{"1": seatA, "2": seatB, "3": tc.seatC}
+					for _, f := range h.files {
+						h.usage[f.ID] = usedUp("")
+					}
+					h.usage[tc.carrier] = usedUp(reading.extra)
+					if tc.sharedWith != "" {
+						h.usage["claude-c.json"] = h.usage[tc.carrier]
+					}
+					callHost = func(method string, payload any) (json.RawMessage, error) {
+						if method == pluginabi.MethodHostAuthGet {
+							index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+							return claudeLogin(index, seats[index])
 						}
-						continue
-					case row.Health != "exhausted" || extra == nil:
-						t.Fatalf("%s: %+v", row.ID, row)
-					case extra.Enabled != "unknown" || extra.Left != "unknown" || extra.Stale || extra.ReadAt == nil || !extra.ReadAt.Equal(readAt):
-						t.Errorf("%s: unproven evidence decided something: %+v", row.ID, extra)
-					case row.ID == tc.carrier && extra.ReasonCode != "extra_usage_unverified":
-						t.Errorf("%s: carried extra usage: %+v", row.ID, extra)
-					case row.ID != tc.carrier && extra.ReasonCode != "extra_usage_absent":
-						t.Errorf("%s: carried none: %+v", row.ID, extra)
+						return h.call(method, payload)
 					}
-				}
+					readAt := time.Now().UTC()
+					if got := postRefresh(t); !got.Complete || len(got.Failed) > 0 {
+						t.Fatalf("refresh: %+v", got)
+					}
+					seatReads := 2
+					if tc.sharedWith != "" {
+						seatReads = 1
+					}
+					if h.reads["claude-a.json"] != 1 || h.reads["claude-b.json"]+h.reads["claude-c.json"] != seatReads {
+						t.Fatalf("one read per verified seat: %v", h.reads)
+					}
+					status, raw := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, url.Values{"provider": {"claude"}, "model": {"claude-opus-5-5"}})
+					var snap core.Snapshot
+					if status != http.StatusOK || json.Unmarshal(raw, &snap) != nil || snap.Serving == nil {
+						t.Fatalf("snapshot: %d %s", status, raw)
+					}
+					t.Logf("serving: %s", mustJSON(t, snap.Serving))
+					v := snap.Serving
+					if v.Status != "checked" || v.Health != "exhausted" || len(v.Rows) != 3 {
+						t.Fatalf("the included quota stays used up: %+v", v)
+					}
+					for _, row := range v.Rows {
+						extra := row.ExtraUsage
+						switch {
+						case row.Status == "same_account":
+							if row.CountedUnder != tc.sharedWith || extra != nil {
+								t.Errorf("%s: a duplicate counts once: %+v", row.ID, row)
+							}
+							continue
+						case row.Health != "exhausted" || extra == nil:
+							t.Fatalf("%s: %+v", row.ID, row)
+						case extra.Stale || extra.ReadAt == nil || !extra.ReadAt.Equal(readAt):
+							t.Errorf("%s: the reading's age: %+v", row.ID, extra)
+						case row.ID == tc.carrier && (extra.ReasonCode != reading.code || extra.Enabled != reading.enabled || extra.Left != reading.left):
+							t.Errorf("%s: carried extra usage: %+v", row.ID, extra)
+						case row.ID != tc.carrier && (extra.ReasonCode != "extra_usage_absent" || extra.Enabled != "unknown" || extra.Left != "unknown"):
+							t.Errorf("%s: carried none: %+v", row.ID, extra)
+						}
+					}
+				})
 			})
-		})
+		}
 	}
 }
 
+// No amount of extra usage outlives the reading: with a cap and a use no other figure shares,
+// neither appears in the page snapshot, the model snapshot, the band, the pool, the state as
+// exported, or any file the plugin writes, the state file and the log included. Only the
+// categories do.
+func TestNoExtraUsageAmountLeavesTheReading(t *testing.T) {
+	const seat = "00000000-0000-4000-8000-00000000000a"
+	t.Setenv("HOME", t.TempDir())
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = []pluginapi.HostAuthFileEntry{{ID: "claude-a.json", AuthIndex: "1", Provider: "claude"}}
+		h.usage["claude-a.json"] = usedUp(strings.NewReplacer(`"monthly_limit":5000`, `"monthly_limit":8641`,
+			`"used_credits":0.0`, `"used_credits":2160.3`, `"utilization":0.0`, `"utilization":25.0`).Replace(scoutExtra))
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostAuthGet {
+				return claudeLogin(payload.(pluginapi.HostAuthGetRequest).AuthIndex, seat)
+			}
+			return h.call(method, payload)
+		}
+		acceptKey("sk-made-up")
+		if got := postRefresh(t); !got.Complete || len(got.Failed) > 0 {
+			t.Fatalf("refresh: %+v", got)
+		}
+		var outputs []string
+		_, page := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, nil)
+		_, model := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, url.Values{"provider": {"claude"}, "model": {"claude-opus-5-5"}})
+		_, band := resourceGet(t, "/v0/resource/plugins/quota-pilot/band", http.Header{"Authorization": {"Bearer sk-made-up"}}, url.Values{"model": {"claude-opus-5-5"}})
+		_, pool := poolGet(t, "sk-made-up", url.Values{"model": {"claude-opus-5-5"}})
+		outputs = append(outputs, string(page), string(model), string(band), string(pool), string(mustJSON(t, state.Export())))
+		saveState()
+		appendLog(state.TakeLog())
+		files := 0
+		if err := filepath.WalkDir(kitDir(), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			body, err := os.ReadFile(path)
+			files++
+			outputs = append(outputs, string(body))
+			return err
+		}); err != nil || files < 2 {
+			t.Fatalf("%d files written: %v", files, err)
+		}
+		var snap core.Snapshot
+		if json.Unmarshal(model, &snap) != nil || snap.Serving == nil || len(snap.Serving.Rows) != 1 ||
+			snap.Serving.Rows[0].ExtraUsage == nil || snap.Serving.Rows[0].ExtraUsage.ReasonCode != "extra_usage_some_left" {
+			t.Fatalf("the reading: %s", model)
+		}
+		for i, out := range outputs {
+			for _, digits := range []string{"8641", "21603", "2160.3", "216030"} {
+				if strings.Contains(out, digits) {
+					t.Errorf("output %d holds %s: %s", i, digits, out)
+				}
+			}
+		}
+	})
+}
+
 // Extra usage changes nothing but the management serving view: the same accounts read with and
-// without it give the same state file, log, pool verdicts at every floor, band, page snapshot,
+// without it, whatever the reading says, give the same state file, log, pool verdicts at every floor, band, page snapshot,
 // pick, reads and cooldown clears after a reset in place.
 func TestExtraUsageLeavesEveryOtherReaderUnchanged(t *testing.T) {
 	const seatA, seatB, seatC = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b", "00000000-0000-4000-8000-00000000000c"
@@ -386,13 +460,21 @@ func TestExtraUsageLeavesEveryOtherReaderUnchanged(t *testing.T) {
 		})
 		return out
 	}
-	plain, extra := run(""), run(`,"extra_usage":`+scoutExtra)
-	if len(plain) != len(extra) {
-		t.Fatalf("%d outputs against %d", len(plain), len(extra))
-	}
-	for i := range plain {
-		if plain[i] != extra[i] {
-			t.Errorf("output %d changed:\n%s\n%s", i, plain[i], extra[i])
+	plain := run("")
+	for name, object := range map[string]string{
+		"on, some left": spentExtra("true", "1250.0", "25.0"),
+		"on, used up":   spentExtra("true", "5000.0", "100.0"),
+		"off":           spentExtra("false", "1250.0", "25.0"),
+		"unverified":    strings.Replace(scoutExtra, `"user_disabled":false`, `"user_disabled":true`, 1),
+	} {
+		extra := run(`,"extra_usage":` + object)
+		if len(plain) != len(extra) {
+			t.Fatalf("%s: %d outputs against %d", name, len(plain), len(extra))
+		}
+		for i := range plain {
+			if plain[i] != extra[i] {
+				t.Errorf("%s: output %d changed:\n%s\n%s", name, i, plain[i], extra[i])
+			}
 		}
 	}
 	if plain[len(plain)-1] != `["1","2","3"]` {

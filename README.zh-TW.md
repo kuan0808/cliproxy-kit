@@ -291,9 +291,9 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 
 在 `serving.rows` 中，已啟用但只能用 Sol 的帳號會列為 `not_registered`，不影響 Astra 的帳號總數和額度判斷。若這個帳號還有額度，即使 `serving.health` 顯示 `exhausted`，`providers.codex.health` 仍可能顯示 `healthy`。重複登入的紀錄會標為 `same_account`，`counted_under` 會指出計入的是哪一列。清單不完整時會顯示 `unchecked`。`serving.health` 只看帳號共用額度和指定 Claude 模型的專屬週額度，不計入 Codex 特定模型系列的額度。
 
-服務這個模型的 Claude 列另有 `extra_usage`：帳號最新一次用量讀數對 Claude 額外用量的說法，與方案內額度和 `health` 分開。讀數提到額外用量時 `reason_code` 是 `extra_usage_unverified`，沒提到時是 `extra_usage_absent`，還沒有讀數時是 `extra_usage_unread`。讀數的單位尚未證實，所以 `enabled` 和 `left` 一律是 `unknown`，這一列只顯示哪個帳號提到額外用量、何時讀到（`read_at`、`stale`）。Quota Pilot 不會因此挑選、偏好帳號或花用額外用量，也不會存下這份讀數。
+服務這個模型的 Claude 列另有 `extra_usage`：帳號最新一次用量讀數對 Claude 額外用量的說法，與方案內額度和 `health` 分開。`enabled` 是 `on`、`off` 或 `unknown`，`left` 是 `some`、`none` 或 `unknown`。`reason_code` 說明是哪一種：`extra_usage_some_left`（已開啟，額度還有剩）、`extra_usage_used_up`（已開啟，額度已用完）、`extra_usage_left_unknown`（已開啟，剩餘不明）、`extra_usage_off`（未開啟）、`extra_usage_unverified`（讀數提到額外用量，但格式未經證實）、`extra_usage_absent`（讀數沒有提到）或 `extra_usage_unread`（還沒有讀數）。這一列只顯示分類和讀取時間（`read_at`、`stale`），不顯示任何金額。Quota Pilot 不會因此挑選或偏好帳號，也不會存下這份讀數。
 
-同一份快照另有 `preview`：這個模型的請求現在會分到哪個帳號、原因是什麼，讀的是排程本身做的同一個決定。加上 `session=<Claude Code session id>`，看的就是那個 session 的下一個請求，而不是新 session。`outcome` 說明這次挑選會留在綁定的帳號、改挑帳號，還是先為重試保留請求；`rows` 依挑選順序列出每個帳號，附上 `reason_code`（例如 `used_up`、`ready`）、相關的時段、讀數時間（`read_at`），以及給舊版看的英文 `reason`。`offer` 是 `assumed`：proxy 仍可能略過冷卻中的帳號，只有實際挑選時才看得到。預覽不會讀取新資料，也不會改變任何狀態，更不會讓挑選花用 Claude 額外用量（`extra_usage_permission: unavailable`）。
+同一份快照另有 `preview`：這個模型的請求現在會分到哪個帳號、原因是什麼，讀的是排程本身做的同一個決定。加上 `session=<Claude Code session id>`，看的就是那個 session 的下一個請求，而不是新 session。`outcome` 說明這次挑選會留在綁定的帳號、改挑帳號，還是先為重試保留請求；`rows` 依挑選順序列出每個帳號，附上 `reason_code`（例如 `used_up`、`ready`）、相關的時段、讀數時間（`read_at`），以及給舊版看的英文 `reason`。`offer` 是 `assumed`：proxy 仍可能略過冷卻中的帳號，只有實際挑選時才看得到。預覽不會讀取新資料，也不會改變任何狀態。挑選不會因為 Claude 額外用量而選擇或偏好帳號（`extra_usage_permission: unavailable`）。請求若分到方案內額度已用完的帳號，仍可能由那個帳號服務，Claude 也可能從它的額外用量計費。
 
 這份清單會區分同一個 Codex 工作區內能辨識的使用者。缺少使用者識別碼的登入紀錄只依工作區分組，也不提供 `account_reference`。帳本和 `quota-pool` 一律按工作區分組。身分確認後，可從該列複製完整的識別碼。重新登入後仍可用它認出同一個帳號，請勿公開。
 

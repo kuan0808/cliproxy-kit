@@ -1053,17 +1053,19 @@ func TestQuotaPilotRetriesADroppedConnectionOnItsAccount(t *testing.T) {
 // extraUsageReplay sends two Claude Code requests for the same model to A, B and C, every one with
 // its 5-hour and weekly quota used up, with only `accepts` able to serve: the others answer a
 // credential-scoped 429 asking for an hour. `reading` is the account whose usage reading carries
-// extra usage, `cooling` the accounts with a 429 cooldown already running and `bound` the account
+// `extra` as its extra usage object, `cooling` the accounts with a 429 cooldown already running and `bound` the account
 // session s1 is on. With `pilot` quota-pilot's scheduler picks, otherwise the proxy's own
-// fill-first with session affinity. It returns what each request offered, attempted and answered.
+// fill-first with session affinity. It returns what each request offered, attempted and answered,
+// and what an explanation read of the reading account's extra usage before them.
 type extraReplay struct {
 	offers   [2][]string
 	attempts [2]string
 	status   [2]int
 	switched core.Ack
+	extra    *core.ExtraUsage
 }
 
-func runExtraUsageReplay(t *testing.T, pilot, streaming bool, reading, accepts, cooling, bound string) extraReplay {
+func runExtraUsageReplay(t *testing.T, pilot, streaming bool, extra, reading, accepts, cooling, bound string) extraReplay {
 	t.Helper()
 	saved := state
 	state = core.New("replay", nil)
@@ -1088,12 +1090,12 @@ func runExtraUsageReplay(t *testing.T, pilot, streaming bool, reading, accepts, 
 	}
 	now := time.Now().UTC()
 	for _, id := range []string{"A", "B", "C"} {
-		extra := ""
+		member := ""
 		if id == reading {
-			extra = `,"extra_usage":{"is_enabled":true,"monthly_limit":5000,"used_credits":0.0,"utilization":0.0}`
+			member = `,"extra_usage":` + extra
 		}
 		body := fmt.Sprintf(`{"five_hour":{"utilization":100,"resets_at":%q},"seven_day":{"utilization":100,"resets_at":%q}%s}`,
-			now.Add(time.Hour).Format(time.RFC3339), now.Add(24*time.Hour).Format(time.RFC3339), extra)
+			now.Add(time.Hour).Format(time.RFC3339), now.Add(24*time.Hour).Format(time.RFC3339), member)
 		if !state.ReadUsage(id, "claude", []byte(body), now) {
 			t.Fatal("reading refused")
 		}
@@ -1104,6 +1106,12 @@ func runExtraUsageReplay(t *testing.T, pilot, streaming bool, reading, accepts, 
 		}
 	}
 	var out extraReplay
+	for _, row := range state.Explain(core.PickInput{Provider: "claude", Model: contractModel, Canonical: "claude:s1",
+		Candidates: []core.Candidate{{ID: "A", Provider: "claude"}, {ID: "B", Provider: "claude"}, {ID: "C", Provider: "claude"}}}).Rows {
+		if row.AuthID == reading {
+			out.extra = row.ExtraUsage
+		}
+	}
 	if pilot && bound != "" {
 		out.switched = state.Apply(core.Command{CommandID: "check", BootID: "replay", Session: "s1", CreatedAt: time.Now(), Action: "switch", AuthID: "C"})
 	}
@@ -1126,9 +1134,9 @@ func runExtraUsageReplay(t *testing.T, pilot, streaming bool, reading, accepts, 
 
 // The baseline an extra usage reading must not change: with every account's included quota used
 // up and only one able to serve, which accounts each request is offered and tries, as recorded
-// on 0.4.1 and f2df2ff. Reading extra usage, here unverified, moves none of it; stock CLIProxyAPI
-// tries the same accounts for a session it has no binding for, and the original Switch to C
-// stays rejected.
+// on 0.4.1 and f2df2ff. Reading extra usage moves none of it, whether the reading says on with
+// some of the limit left or on with what is left unknown; stock CLIProxyAPI tries the same
+// accounts for a session it has no binding for, and the original Switch to C stays rejected.
 func TestExtraUsageReadingLeavesOffersAndAttempts(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
@@ -1147,21 +1155,30 @@ func TestExtraUsageReadingLeavesOffersAndAttempts(t *testing.T) {
 		{"A reads, C serves", "A", "C", "", "", []string{"ABC", "BC", "C"}, "ABC", "C", 200, 200},
 	} {
 		for _, streaming := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s stream=%t", tc.name, streaming), func(t *testing.T) {
-				got := runExtraUsageReplay(t, true, streaming, tc.reading, tc.accepts, tc.cooling, tc.bound)
-				if !slices.Equal(got.offers[0], tc.offers) || got.attempts != [2]string{tc.first, tc.second} || got.status != [2]int{tc.firstCode, tc.secondCode} {
-					t.Errorf("quota-pilot: offers %v, attempts %q, status %v", got.offers[0], got.attempts, got.status)
-				}
-				if tc.bound != "" && (got.switched.Status != "rejected" || got.switched.Reason != "account cannot serve now: weekly quota used up") {
-					t.Errorf("Switch to C: %+v", got.switched)
-				}
-				if tc.bound == "" {
-					stock := runExtraUsageReplay(t, false, streaming, tc.reading, tc.accepts, tc.cooling, "")
-					if stock.attempts != got.attempts || stock.status != got.status {
-						t.Errorf("stock: attempts %q, status %v", stock.attempts, stock.status)
+			for _, extra := range []struct{ name, object, code string }{
+				{"proven shape", spentExtra("true", "1250.0", "25.0"), "extra_usage_some_left"},
+				// No currency: on, with what is left unknown.
+				{"four members", `{"is_enabled":true,"monthly_limit":5000,"used_credits":0.0,"utilization":0.0}`, "extra_usage_left_unknown"},
+			} {
+				t.Run(fmt.Sprintf("%s stream=%t %s", tc.name, streaming, extra.name), func(t *testing.T) {
+					got := runExtraUsageReplay(t, true, streaming, extra.object, tc.reading, tc.accepts, tc.cooling, tc.bound)
+					if got.extra == nil || got.extra.ReasonCode != extra.code || got.extra.Enabled != "on" {
+						t.Fatalf("the reading: %+v", got.extra)
 					}
-				}
-			})
+					if !slices.Equal(got.offers[0], tc.offers) || got.attempts != [2]string{tc.first, tc.second} || got.status != [2]int{tc.firstCode, tc.secondCode} {
+						t.Errorf("quota-pilot: offers %v, attempts %q, status %v", got.offers[0], got.attempts, got.status)
+					}
+					if tc.bound != "" && (got.switched.Status != "rejected" || got.switched.Reason != "account cannot serve now: weekly quota used up") {
+						t.Errorf("Switch to C: %+v", got.switched)
+					}
+					if tc.bound == "" {
+						stock := runExtraUsageReplay(t, false, streaming, extra.object, tc.reading, tc.accepts, tc.cooling, "")
+						if stock.attempts != got.attempts || stock.status != got.status {
+							t.Errorf("stock: attempts %q, status %v", stock.attempts, stock.status)
+						}
+					}
+				})
+			}
 		}
 	}
 }

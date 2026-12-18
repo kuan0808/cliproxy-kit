@@ -421,11 +421,13 @@ Claude's weekly limit for the requested model. It excludes named Codex family li
 
 Each Claude row that serves the model also has `extra_usage`: what the account's latest usage
 reading says of Claude extra usage, kept apart from its included quota and its `health`.
-`reason_code` is `extra_usage_unverified` when the reading mentions extra usage, `extra_usage_absent`
-when it does not and `extra_usage_unread` before a reading. The reading's units are not yet proven,
-so `enabled` and `left` stay `unknown`, and the row only shows which account mentions extra usage
-and when that was read (`read_at`, `stale`). Nothing picks, prefers or spends on an account
-because of it, and it is not stored.
+`enabled` is `on`, `off` or `unknown`, and `left` is `some`, `none` or `unknown`. `reason_code`
+says which: `extra_usage_some_left` (on, some of its limit left), `extra_usage_used_up` (on, its
+limit used up), `extra_usage_left_unknown` (on, what is left not known), `extra_usage_off`,
+`extra_usage_unverified` (the reading mentions extra usage in a form not proven),
+`extra_usage_absent` (it does not mention it) or `extra_usage_unread` (no reading yet). The row
+shows categories and when they were read (`read_at`, `stale`), never an amount. Nothing picks or
+prefers an account because of it, and it is not stored.
 
 The same snapshot has a `preview`: which account a request for the model would get now, and why,
 read from the decision the scheduler itself takes. Add `session=<Claude Code session id>` to see
@@ -434,8 +436,9 @@ bound account, picks one or holds the request for a retry, and `rows` list every
 order with a `reason_code` such as `used_up` or `ready`, the window it is about, when its reading
 was taken (`read_at`) and the English `reason` older readers show. `offer` is `assumed`: the proxy
 can still leave out an account that cools down, which only the real pick sees. A preview reads
-nothing new and changes nothing, and it never lets a pick spend Claude extra usage
-(`extra_usage_permission: unavailable`).
+nothing new and changes nothing. No pick chooses or prefers an account for its Claude extra usage
+(`extra_usage_permission: unavailable`). A request placed on an account whose included quota is
+used up can still be served there, and Claude may then charge its extra usage.
 
 This view distinguishes known users in a Codex workspace. Sign-ins without a user claim
 group by workspace alone and have no `account_reference`. The Ledger and `quota-pool` group

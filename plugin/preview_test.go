@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,21 +16,49 @@ import (
 )
 
 // usageWithOpus is a Claude usage answer with a week resetting in weekly and Opus's own week, as
-// much of it used as opusUsed percent.
-func usageWithOpus(weekly time.Duration, opusUsed int) func() (int, string) {
+// much of it used as opusUsed percent, and extra as its extra usage object unless "".
+func usageWithOpus(weekly time.Duration, opusUsed int, extra string) func() (int, string) {
 	return func() (int, string) {
 		now := time.Now().UTC()
 		reset := now.Add(weekly).Format(time.RFC3339)
 		return http.StatusOK, fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%q},"seven_day":{"utilization":30,"resets_at":%q},`+
-			`"limits":[{"kind":"weekly_scoped","percent":%d,"resets_at":%q,"scope":{"model":{"display_name":"Opus"}}}]}`,
-			now.Add(time.Hour).Format(time.RFC3339), reset, opusUsed, reset)
+			`"limits":[{"kind":"weekly_scoped","percent":%d,"resets_at":%q,"scope":{"model":{"display_name":"Opus"}}}]%s}`,
+			now.Add(time.Hour).Format(time.RFC3339), reset, opusUsed, reset, extra)
 	}
 }
 
 // The management snapshot for one model previews the pick a request for it would meet, from the
 // same decision the scheduler takes: what the real pick then does on the same clock and offer,
-// with the account each reason is about, and with no host call and no change to the state.
+// with the account each reason is about, and with no host call and no change to the state. What
+// the accounts' usage readings say of extra usage changes none of it: only the rows' extra_usage
+// differs, and extra usage is never permitted.
 func TestTheModelSnapshotPreviewsThePick(t *testing.T) {
+	var first []string
+	for _, reading := range []struct{ extra, code string }{
+		{"", "extra_usage_absent"},
+		{strings.Replace(scoutExtra, `"user_disabled":false`, `"user_disabled":true`, 1), "extra_usage_unverified"},
+		{spentExtra("true", "1250.0", "25.0"), "extra_usage_some_left"},
+		{spentExtra("true", "5000.0", "100.0"), "extra_usage_used_up"},
+		{spentExtra("false", "1250.0", "25.0"), "extra_usage_off"},
+	} {
+		got := previewsThePick(t, reading.extra, reading.code)
+		if first == nil {
+			first = got
+		}
+		if !slices.Equal(got, first) {
+			t.Errorf("%s moved the preview:\n%s\n%s", reading.code, got, first)
+		}
+	}
+}
+
+// previewsThePick runs TestTheModelSnapshotPreviewsThePick with every account's usage answer
+// carrying extra as its extra usage object, "" for none, read as code. It returns each preview
+// with the rows' extra usage taken off.
+func previewsThePick(t *testing.T, extra, code string) (previews []string) {
+	member := ""
+	if extra != "" {
+		member = `,"extra_usage":` + extra
+	}
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = []pluginapi.HostAuthFileEntry{
 			{ID: "claude-a.json", AuthIndex: "1", Provider: "claude", Email: "ada@example.com"},
@@ -36,9 +66,9 @@ func TestTheModelSnapshotPreviewsThePick(t *testing.T) {
 			{ID: "claude-c.json", AuthIndex: "3", Provider: "claude", Email: "cy@example.com"},
 		}
 		h.usage = map[string]func() (int, string){
-			"claude-a.json": usageWithOpus(24*time.Hour, 100), // its week resets first, but Opus's is used up
-			"claude-b.json": usageWithOpus(3*24*time.Hour, 20),
-			"claude-c.json": usageWithOpus(2*24*time.Hour, 20),
+			"claude-a.json": usageWithOpus(24*time.Hour, 100, member), // its week resets first, but Opus's is used up
+			"claude-b.json": usageWithOpus(3*24*time.Hour, 20, member),
+			"claude-c.json": usageWithOpus(2*24*time.Hour, 20, member),
 		}
 		pollOnce(t.Context(), 0, false)
 		readServed()
@@ -58,6 +88,15 @@ func TestTheModelSnapshotPreviewsThePick(t *testing.T) {
 			if calls != made || !reflect.DeepEqual(state.Export(), before) {
 				t.Fatalf("the preview called the host %d times or changed the state", calls-made)
 			}
+			d := *snap.Preview
+			d.Rows = slices.Clone(d.Rows)
+			for i := range d.Rows {
+				if e := d.Rows[i].ExtraUsage; e == nil || e.ReasonCode != code {
+					t.Fatalf("%s carries %+v, want %s", d.Rows[i].AuthID, e, code)
+				}
+				d.Rows[i].ExtraUsage = nil
+			}
+			previews = append(previews, string(mustJSON(t, d)))
 			return snap.Preview
 		}
 		q := url.Values{"provider": {"claude"}, "model": {"claude-opus-5-5"}}
@@ -92,4 +131,5 @@ func TestTheModelSnapshotPreviewsThePick(t *testing.T) {
 			}
 		}
 	})
+	return previews
 }

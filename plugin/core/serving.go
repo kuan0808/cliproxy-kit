@@ -132,7 +132,13 @@ func (s *State) servingLocked(provider, model string, now time.Time) ServingView
 		h := s.groupHealth(groups[row.ID], provider, key, now)
 		v.Rows[i].Health = h
 		if provider == "claude" {
-			v.Rows[i].ExtraUsage = s.extraUsage(groups[row.ID], now)
+			// The reading is the seat's, as on the decision rows: the latest among all its enabled
+			// sign-ins, whatever model they serve. health above reads only those serving this one.
+			seat := groups[row.ID]
+			if c := s.creds[row.ID]; c != nil {
+				seat = s.sameAccountLocked(c)
+			}
+			v.Rows[i].ExtraUsage = s.extraUsage(seat, now)
 		}
 		if h == "exhausted" {
 			spent++
@@ -254,11 +260,11 @@ func (r Registered) matches(info CredInfo) bool {
 func (s *State) extraUsage(group []*Cred, now time.Time) *ExtraUsage {
 	var latest *Cred
 	for _, c := range group {
-		if c != nil && c.extra != "" && (latest == nil || c.extraAt.After(latest.extraAt)) {
+		if c != nil && c.extra.code != "" && (latest == nil || c.extraAt.After(latest.extraAt)) {
 			latest = c
 		}
 	}
-	e := &ExtraUsage{Enabled: "unknown", Left: "unknown", ReasonCode: "extra_usage_unread", Reason: "no usage reading of this account yet"}
+	e := &ExtraUsage{Enabled: "unknown", Left: "unknown", ReasonCode: "extra_usage_unread", Reason: extraReasons["extra_usage_unread"]}
 	if latest == nil {
 		return e
 	}
@@ -268,11 +274,9 @@ func (s *State) extraUsage(group []*Cred, now time.Time) *ExtraUsage {
 	for _, c := range group {
 		e.Stale = e.Stale || c != nil && c.outdatedAt.After(at)
 	}
-	if latest.extra == "absent" {
-		e.ReasonCode, e.Reason = "extra_usage_absent", "the last usage reading does not mention extra usage"
-	} else {
-		e.ReasonCode, e.Reason = "extra_usage_unverified", "the last usage reading mentions extra usage, in units not yet proven"
-		e.Params = map[string]string{"unproven": "units_and_period"}
+	e.Enabled, e.Left, e.ReasonCode, e.Reason = latest.extra.enabled, latest.extra.left, latest.extra.code, extraReasons[latest.extra.code]
+	if latest.extra.unproven != "" {
+		e.Params = map[string]string{"unproven": latest.extra.unproven}
 	}
 	return e
 }

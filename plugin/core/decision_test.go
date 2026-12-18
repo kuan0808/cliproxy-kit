@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -124,6 +125,39 @@ func opusWeek(s *State, c *clock, id string, left float64, reset time.Duration) 
 	s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: left, ResetAt: c.t.Add(reset), ObservedAt: c.t}})
 }
 
+// extraReadings are the states a reading of extra usage can take: the member as a usage answer
+// carries it, "" for none, and the code it reads as.
+var extraReadings = []struct{ member, code string }{
+	{"", "extra_usage_absent"},
+	{proven("user_disabled=true"), "extra_usage_unverified"},
+	{proven(), "extra_usage_some_left"},
+	{proven("used_credits=5000.0", "utilization=100.0"), "extra_usage_used_up"},
+	{proven("is_enabled=false"), "extra_usage_off"},
+}
+
+// withExtra is a Claude usage answer with the extra usage member given, unchanged for "".
+func withExtra(body []byte, member string) []byte {
+	if member == "" {
+		return body
+	}
+	return append(body[:len(body)-1], `,"extra_usage":`+member+`}`...)
+}
+
+// withoutRowsExtraUsage is d as JSON with the rows' extra usage taken off, the one member a
+// reading may change.
+func withoutRowsExtraUsage(t *testing.T, d Decision) string {
+	t.Helper()
+	d.Rows = slices.Clone(d.Rows)
+	for i := range d.Rows {
+		d.Rows[i].ExtraUsage = nil
+	}
+	out, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
 // A model whose own week is used up on the account whose week resets first: the pick takes the
 // other, and the explanation says why each was or was not taken, with the reset that decided it.
 func TestAnExplanationGivesEachAccountsReasonForAModel(t *testing.T) {
@@ -152,6 +186,94 @@ func TestAnExplanationGivesEachAccountsReasonForAModel(t *testing.T) {
 	}
 	if got := checkedPick(s, in); got.AuthID != "claude-b" {
 		t.Fatalf("pick %+v", got)
+	}
+
+	// The same accounts read with extra usage in each state: the same decision and pick, extra
+	// usage never permitted, and only the rows' extra_usage differs.
+	var first string
+	for _, reading := range extraReadings {
+		s, c := newTestState()
+		for id, reset := range map[string]time.Duration{"claude-a": 24 * time.Hour, "claude-b": 3 * 24 * time.Hour} {
+			opus := map[string]float64{"claude-a": 0, "claude-b": 0.8}[id]
+			body := claudeUsage(Window{Kind: KindFiveHour, Remaining: 0.9, ResetAt: c.t.Add(3 * time.Hour)},
+				Window{Kind: KindWeekly, Remaining: 0.5, ResetAt: c.t.Add(reset)}, Window{Kind: "7d_opus", Remaining: opus, ResetAt: c.t.Add(reset)})
+			if !s.ReadUsage(id, "claude", withExtra(body, reading.member), c.t) {
+				t.Fatal("reading refused")
+			}
+		}
+		c.add(time.Minute)
+		d := s.Explain(in)
+		got := withoutRowsExtraUsage(t, d)
+		if first == "" {
+			first = got
+		}
+		if d.AuthID != "claude-b" || decisionRow(d, "claude-a").ReasonCode != RankUsedUp || got != first || d.ExtraUsagePermission != ExtraUsageUnavailable {
+			t.Fatalf("%s moved the decision:\n%s\n%s", reading.code, got, first)
+		}
+		for _, row := range d.Rows {
+			if row.ExtraUsage == nil || row.ExtraUsage.ReasonCode != reading.code {
+				t.Fatalf("%s: row %s carries %+v", reading.code, row.AuthID, row.ExtraUsage)
+			}
+		}
+		if got := checkedPick(s, in); got.AuthID != "claude-b" {
+			t.Fatalf("%s: pick %+v", reading.code, got)
+		}
+	}
+}
+
+// Every Claude decision row carries the reading its seat's serving row shows: the counted row, a
+// duplicate of the same account and a sign-in of the seat that serves another model alike. A
+// disabled sign-in has no seat and carries its own last reading.
+func TestDecisionRowsCarryTheirSeatsReading(t *testing.T) {
+	const (
+		seat   = "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345"
+		sonnet = "claude-sonnet-5-5"
+	)
+	s, c := newTestState()
+	list := []CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "c", Provider: "claude"}, {ID: "d", Provider: "claude"}}
+	s.UpdateInventory(list)
+	s.UpdateRegistry([]Registered{
+		{ID: "a", Provider: "claude", Models: []string{opus}},
+		{ID: "b", Provider: "claude", Models: []string{sonnet}},
+		{ID: "c", Provider: "claude", Models: []string{opus}},
+		{ID: "d", Provider: "claude", Models: []string{opus}},
+	})
+	for _, id := range []string{"a", "b", "c", "d"} {
+		s.SetIdentity(id, seat)
+		s.ReadUsage(id, "claude", usedUpWith(c, `,"extra_usage":`+proven()), c.t)
+	}
+	c.add(time.Minute)
+	s.ReadUsage("b", "claude", usedUpWith(c, `,"extra_usage":`+proven("used_credits=5000.0", "utilization=100.0")), c.t)
+	c.add(time.Minute)
+	s.ReadUsage("c", "claude", usedUpWith(c, `,"extra_usage":`+proven("is_enabled=false")), c.t)
+	list[2].Disabled = true
+	s.UpdateInventory(list)
+	c.add(time.Minute)
+
+	snap := s.BuildForModel("claude", opus, "")
+	var counted *ExtraUsage
+	for _, row := range snap.Serving.Rows {
+		if row.Status == "serving" {
+			counted = row.ExtraUsage
+		}
+	}
+	if counted == nil || counted.ReasonCode != "extra_usage_used_up" {
+		t.Fatalf("the seat's serving row: %+v", counted)
+	}
+	want, _ := json.Marshal(counted)
+	for _, row := range snap.Preview.Rows {
+		got, _ := json.Marshal(row.ExtraUsage)
+		switch {
+		case row.AuthID == "c":
+			if row.ExtraUsage == nil || row.ExtraUsage.ReasonCode != "extra_usage_off" {
+				t.Errorf("the disabled sign-in: %+v", row.ExtraUsage)
+			}
+		case string(got) != string(want):
+			t.Errorf("%s (%s): %s, want %s", row.AuthID, row.ReasonCode, got, want)
+		}
+	}
+	if ids := len(snap.Preview.Rows); ids != 4 {
+		t.Fatalf("%d decision rows", ids)
 	}
 }
 
@@ -283,32 +405,46 @@ func TestAnExplanationOfAPickLeftToTheProxy(t *testing.T) {
 }
 
 // An explanation reads a fall that is due by now as decided, as the pick does, and leaves it
-// undecided in the state; and it never holds an account, a session or a listing it was offered.
+// undecided in the state; and it never holds an account, a session or a listing it was offered,
+// whatever an account's extra usage reads.
 func TestAnExplanationChangesNothing(t *testing.T) {
-	s, c := newTestState()
-	setQuota(s, c, "claude-a", 0.9, 0.5, 3*24*time.Hour)
-	reset := c.t.Add(24 * time.Hour)
-	read := func(used float64, at time.Duration) {
-		s.MergeWindows("claude-b", "claude", []Window{{Kind: KindWeekly, Remaining: 1 - used, ResetAt: reset, ObservedAt: c.t.Add(at), Source: "header"},
-			{Kind: KindFiveHour, Remaining: 0.9, ResetAt: c.t.Add(3 * time.Hour), ObservedAt: c.t.Add(at)}})
-	}
-	read(1, 0)
-	read(0.2, time.Second) // a fall from used up: decided only after it waits
-	c.add(10 * time.Minute)
-	in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:new", Candidates: []Candidate{credA, credB, {ID: "claude-n", Provider: "claude"}}}
-	d, changed := explainChanged(s, in)
-	if changed {
-		t.Fatal("the explanation changed the state")
-	}
-	if d.AuthID != "claude-b" || decisionRow(d, "claude-b").ReasonCode != RankReady || decisionRow(d, "claude-n").ReasonCode != RankUnknown {
-		t.Fatalf("decision %+v", d)
-	}
-	if s.creds["claude-n"] != nil || s.sessions["claude:new"] != nil || len(s.listed) != 0 || s.creds["claude-b"].tracks[KindWeekly].fall == nil {
-		t.Fatal("the explanation held something")
-	}
-	checkedPick(s, in)
-	if s.creds["claude-b"].tracks[KindWeekly].fall != nil {
-		t.Fatal("the pick left its fall undecided")
+	var first string
+	for _, reading := range extraReadings {
+		s, c := newTestState()
+		s.ReadUsage("claude-a", "claude", withExtra(claudeUsage(Window{Kind: KindFiveHour, Remaining: 0.9, ResetAt: c.t.Add(3 * time.Hour)},
+			Window{Kind: KindWeekly, Remaining: 0.5, ResetAt: c.t.Add(3 * 24 * time.Hour)}), reading.member), c.t)
+		setQuota(s, c, "claude-a", 0.9, 0.5, 3*24*time.Hour)
+		reset := c.t.Add(24 * time.Hour)
+		read := func(used float64, at time.Duration) {
+			s.MergeWindows("claude-b", "claude", []Window{{Kind: KindWeekly, Remaining: 1 - used, ResetAt: reset, ObservedAt: c.t.Add(at), Source: "header"},
+				{Kind: KindFiveHour, Remaining: 0.9, ResetAt: c.t.Add(3 * time.Hour), ObservedAt: c.t.Add(at)}})
+		}
+		read(1, 0)
+		read(0.2, time.Second) // a fall from used up: decided only after it waits
+		c.add(10 * time.Minute)
+		in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:new", Candidates: []Candidate{credA, credB, {ID: "claude-n", Provider: "claude"}}}
+		d, changed := explainChanged(s, in)
+		if changed {
+			t.Fatal("the explanation changed the state")
+		}
+		if d.AuthID != "claude-b" || decisionRow(d, "claude-b").ReasonCode != RankReady || decisionRow(d, "claude-n").ReasonCode != RankUnknown {
+			t.Fatalf("decision %+v", d)
+		}
+		if a := decisionRow(d, "claude-a").ExtraUsage; a == nil || a.ReasonCode != reading.code {
+			t.Fatalf("%s: claude-a carries %+v", reading.code, a)
+		}
+		if got := withoutRowsExtraUsage(t, d); first == "" {
+			first = got
+		} else if got != first {
+			t.Fatalf("%s moved the decision:\n%s\n%s", reading.code, got, first)
+		}
+		if s.creds["claude-n"] != nil || s.sessions["claude:new"] != nil || len(s.listed) != 0 || s.creds["claude-b"].tracks[KindWeekly].fall == nil {
+			t.Fatal("the explanation held something")
+		}
+		checkedPick(s, in)
+		if s.creds["claude-b"].tracks[KindWeekly].fall != nil {
+			t.Fatal("the pick left its fall undecided")
+		}
 	}
 }
 

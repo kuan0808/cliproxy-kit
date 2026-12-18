@@ -756,40 +756,73 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   `identity_unverified` without a reference.
   Malformed or conflicting identities supply neither a scope nor a reference. The plugin
   does not store the token or user ID in its state file or expose them in snapshots.
-- A Claude `serving` row also carries `extra_usage`, read from the `extra_usage` member of the
-  same usage answer that gives its windows, once per verified seat. It is evidence beside the
-  included allowance, never part of `health`, a pick, a Switch, the pool, the band, the page
-  snapshot, the log or the state file. Only categories are kept, in memory: a restart, a new login
-  to another account or another organization starts it over at `extra_usage_unread`.
-  `reason_code` is `extra_usage_unread`, `extra_usage_absent` (the answer has no `extra_usage`) or
-  `extra_usage_unverified` (it has one, with `reason_params.unproven: units_and_period`), with an
-  English `reason` for older clients. One real answer showed the member's keys and types, but not
-  that its limit and its use share a unit and a period, so every value, `false` and `null`
-  included, reads as unverified, and `enabled` and `left` stay `unknown`. `read_at` is the request
-  time of the read. `stale` turns true past twice `idle_poll_minutes` plus 5 minutes, after a later
-  read of the sign-in it came from fails, after the plan changes or the account turns a request
-  away for quota on any of its sign-ins, and for a time ahead of now; nothing but a newer reading
-  renews it. A sign-in whose own login is refused or missing never stales the reading of
-  another. Duplicate sign-ins show the latest reading once, on the counted row. A member the
-  windows do not come from, such as an `extra_usage` too large to decode, never costs the reading.
-- `preview` is the decision a request for the model would meet now, from the same code as the
-  pick ([Choosing an account](#choosing-an-account)): for a new session, or for the Claude Code
-  session given as `session` (one, not blank, else HTTP 400). `outcome` is `pick`, `keep` (the
-  bound account), `decline` (a retry holds the request for its account), `wait` or `host` (left to
-  the proxy), with `auth_id`, `label`, `reason_code`, `reason_params` and the English `reason` the
-  pick gives. `rows` are the accounts in pick order, each with its rank's code and parameters
-  (window, reset or `back_at`, the 5-hour floor, the rest's end), `read_at`, the oldest reading
-  the rank rests on, and a Claude row's `extra_usage`; after them come the bound account when it is
-  not offered (`not_offered`), and disabled or `not_registered` accounts, with `order` 0. `bound`,
-  `takeover` and `retry_at` (when a held retry ends, or when the first offered account serves
-  again if the one given cannot or rests) complete it. `offer` is `assumed`: the preview takes every
-  enabled serving account as offered, and the proxy can still leave out one that cools down or has
-  weight 0, which the plugin cannot see. `uncertain` says so (`offer_assumed`) and adds
-  `registry_unchecked`, `inventory_unread`, `session_unseen` or `quota_read_first` (the pick reads
-  quota before it chooses). `extra_usage_permission` is always `unavailable`. The preview reads
-  nothing new and changes nothing: no reading, binding, listing, counter, timer, log line or host
-  call. The [codes and their sentences](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes)
-  are listed with ADR-0007; the page and the band do not show them yet.
+- A Claude `serving` row also carries `extra_usage`, once per verified seat, on the counted row.
+  It is the latest reading among the usage answers of all the account's enabled sign-ins,
+  whatever model each serves, not only the answer that gives the row its windows; a sign-in with
+  no verified seat has its own. It is evidence beside the included allowance, never part of
+  `health`, a pick, a Switch, the pool, the band, the page snapshot, the log or the state file.
+  Only categories are kept, in memory: a restart, a new login to another account or another
+  organization starts it over at `extra_usage_unread`.
+- The reading decodes the `extra_usage` member only in the shape one real answer proved (proof
+  P1): `is_enabled`, `monthly_limit` in hundredths of the currency unit, `used_credits` on the same
+  scale, `utilization` as a percentage and `currency` `USD`, each matched by its exact name. It
+  compares the use with the limit and keeps the outcome, never an amount. `enabled` is `on`, `off`
+  or `unknown`, and `left` is `some`, `none` or `unknown`. The first of these that applies, in this
+  order, gives `reason_code`, with `reason_params.unproven` saying what kept the reading from
+  saying more:
+  - `extra_usage_unread` before a reading, `extra_usage_absent` when the answer has no
+    `extra_usage`.
+  - `extra_usage_unverified`, `enabled` and `left` `unknown`: `extra_usage` is not one object, or
+    it or a member read appears twice (`shape`).
+  - `extra_usage_off`: `is_enabled` is `false`. Nothing else turns it off.
+  - `extra_usage_unverified`: `is_enabled` is missing, null or not a boolean (`flag`);
+    `user_disabled` is other than `false`, or `disabled_reason` other than null (`state`).
+  - `extra_usage_left_unknown`, `enabled: on`: `currency` is not `USD` (`currency`); `daily` or
+    `weekly` is set, or `spend_limit_reached` is not a boolean (`state`); `monthly_limit` is not a
+    plain number above zero (`limit`); `used_credits` is not a plain number at or above zero
+    (`use`); `utilization` is not one either, or it does not tie the use to the limit (`tie`); the
+    use is below the limit while `spend_limit_reached` is missing or `true` (`state`).
+  - `extra_usage_some_left` when the use is below the limit, `extra_usage_used_up` at or above it.
+
+  A plain number has no exponent and no quotes. The tie is proof P1's test: `used_credits x 100`
+  equals `monthly_limit x utilization` within half a unit of the last digit each was written with,
+  a use written with a fraction of zeros (`1250.0`) counting as rounded to the whole unit. A use
+  that alone moved to another scale breaks it. Members it does not read, such as `decimal_places`,
+  change nothing, and one outside the shape never costs the reading its windows. Each code has an
+  English `reason` for older clients. On with some left says nothing of what Claude will accept or
+  charge, and nothing that picks an account reads it.
+- `read_at` is the request time of the read. `stale` turns true past twice `idle_poll_minutes`
+  plus 5 minutes, after a later read of the sign-in it came from fails, after the plan changes or
+  the account turns a request away for quota on any of its enabled sign-ins, whatever model that
+  sign-in serves, and for a time ahead of now. A stale reading keeps its categories, and nothing
+  but a newer reading renews it. A sign-in whose own login is refused or missing never stales the
+  reading of another, with one exception: where sign-ins hold readings from one read time, the
+  first by id stands for them, so a failed read of that sign-in stales the reading until the next
+  one, even when only its own login was refused. It can only make the reading stale early. A
+  refusal or plan change stales the reading through the sign-in it happened on, so if that
+  sign-in leaves the seat (disabled, removed or signed in elsewhere) before the next read, the
+  reading reads as current again until then.
+- `preview` is the decision a request for the model would meet now, from the same code as the pick
+  ([Choosing an account](#choosing-an-account)): for a new session, or for the Claude Code session
+  given as `session` (one, not blank, else HTTP 400). `outcome` is `pick`, `keep` (the bound
+  account), `decline` (a retry holds the request for its account), `wait` or `host` (left to the
+  proxy), with `auth_id`, `label`, `reason_code`, `reason_params` and the English `reason` the pick
+  gives. `rows` are the accounts in pick order, each with its rank's code and parameters (window,
+  reset or `back_at`, the 5-hour floor, the rest's end), `read_at`, the oldest reading the rank
+  rests on, and a Claude row's `extra_usage`: a sign-in of a verified seat carries the latest
+  reading among that seat's enabled sign-ins, any other sign-in, a disabled one included, its own
+  last one. A reader shows it once per seat, from the serving row. After the rows come the bound
+  account when it is not offered (`not_offered`), and disabled or `not_registered` accounts, with
+  `order` 0. `bound`, `takeover` and `retry_at` (when a held retry ends, or when the first offered
+  account serves again if the one given cannot or rests) complete it. `offer` is `assumed`: the
+  preview takes every enabled serving account as offered, and the proxy can still leave out one that
+  cools down or has weight 0, which the plugin cannot see. `uncertain` says so (`offer_assumed`) and
+  adds `registry_unchecked`, `inventory_unread`, `session_unseen` or `quota_read_first` (the pick
+  reads quota before it chooses). `extra_usage_permission` is always `unavailable`. The preview
+  reads nothing new and changes nothing: no reading, binding, listing, counter, timer, log line or
+  host call. The
+  [codes and their sentences](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes) are
+  listed with ADR-0007; the page and the band do not show them yet.
 - Copy the full `account_reference` from a verified row. A missing or ambiguous login yields
   `reference_reason: identity_unverified`. The input is the canonical UTF-8 JSON array
   `["quota-pilot/account/v1","claude",organization_uuid,account_uuid]` or
