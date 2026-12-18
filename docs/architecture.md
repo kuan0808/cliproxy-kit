@@ -762,9 +762,9 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   time of the read. `stale` turns true past twice `idle_poll_minutes` plus 5 minutes, after a later
   read of the sign-in it came from fails, after the plan changes or the account turns a request
   away for quota on any of its sign-ins, and for a time ahead of now; nothing but a newer reading
-  renews it. A sign-in whose own login is refused or missing never stales the reading of another. Duplicate sign-ins show the latest
-  reading once, on the counted row. A member the windows do not come from, such as an
-  `extra_usage` too large to decode, never costs the reading.
+  renews it. A sign-in whose own login is refused or missing never stales the reading of
+  another. Duplicate sign-ins show the latest reading once, on the counted row. A member the
+  windows do not come from, such as an `extra_usage` too large to decode, never costs the reading.
 - Copy the full `account_reference` from a verified row. A missing or ambiguous login yields
   `reference_reason: identity_unverified`. The input is the canonical UTF-8 JSON array
   `["quota-pilot/account/v1","claude",organization_uuid,account_uuid]` or
