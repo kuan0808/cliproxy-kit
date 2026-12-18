@@ -744,14 +744,19 @@ const normalizePace = (value: unknown): QuotaPilotTimelinePace | null => {
   if (!isRecord(value)) return null;
   const pace = asString(value.pace);
   if (!PACES.has(pace)) return null;
+  // A pace the plugin cannot forecast draws nothing ahead, whatever else it carries.
+  const unknown = asString(value.unknown) || null;
+  const at = (v: unknown) => (unknown ? null : asMs(v));
   return {
     pace: pace as QuotaPilotPace,
     burn: Math.max(0, asNumber(value.burn)),
-    emptyAtMs: asMs(value.empty_at),
-    backAtMs: asMs(value.back_at),
-    weekEmptyAtMs: asMs(value.week_empty_at),
-    weekBackAtMs: asMs(value.week_back_at),
-    points: asPoints<number[]>(value.points, 2),
+    emptyAtMs: at(value.empty_at),
+    backAtMs: at(value.back_at),
+    weekEmptyAtMs: at(value.week_empty_at),
+    weekBackAtMs: at(value.week_back_at),
+    points: unknown ? [] : asPoints<number[]>(value.points, 2),
+    unknown,
+    unknownAccounts: asStrings(value.unknown_accounts),
   };
 };
 

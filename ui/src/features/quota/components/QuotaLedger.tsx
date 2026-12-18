@@ -547,8 +547,9 @@ function PoolCell({
 }
 
 /**
- * When a weekly window's pool runs out at the last 24 hours' pace, or that it lasts the week, in
- * plain words; pressing it opens the Forecast view on that window.
+ * When a weekly window's pool runs out at the last 24 hours' pace, that it lasts the week, or that
+ * the readings cannot tell, in plain words; pressing it opens the Forecast view on that window,
+ * which says why.
  */
 function RunsOut({
   kind,
@@ -571,9 +572,11 @@ function RunsOut({
       onClick={() => onOpenForecast?.(kind)}
       disabled={!onOpenForecast}
     >
-      {lasting.weekEmptyAtMs
-        ? t('quota_forecast.runs_out', { when: formatDayTime(lasting.weekEmptyAtMs, locale) })
-        : t('quota_forecast.lasts', { when: formatDayTime(lasting.untilMs, locale) })}
+      {lasting.unknown
+        ? t('quota_forecast.runs_out_unknown')
+        : lasting.weekEmptyAtMs
+          ? t('quota_forecast.runs_out', { when: formatDayTime(lasting.weekEmptyAtMs, locale) })
+          : t('quota_forecast.lasts', { when: formatDayTime(lasting.untilMs, locale) })}
       {/* A no-break space, so a narrow row never leaves the chevron alone on a line. */}
       <span aria-hidden="true">{'\u00a0›'}</span>
     </button>

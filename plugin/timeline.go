@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"time"
 
@@ -96,12 +97,34 @@ type timelineMark struct {
 
 // timelinePace is a pace's burn and that pace continued: when the pool stops serving and serves
 // again (core.Outage; for a model's view the week is the lesser figure it shows), and its points.
+// Where the readings cannot support that, Unknown says why and the pace has no outage or points.
 type timelinePace struct {
 	Pace string  `json:"pace"`
 	Burn float64 `json:"burn"` // per hour
 	core.Outage
 	Points [][]float64 `json:"points"` // [t, left, then each forecast account's left]
+	// Unknown is why the pace forecasts nothing (unknown*), "" when it forecasts; UnknownAccounts
+	// are the ids of the accounts it names.
+	Unknown         string   `json:"unknown,omitempty"`
+	UnknownAccounts []string `json:"unknown_accounts,omitempty"`
 }
+
+// Why a pace has no forecast: its readings are missing, on another scale or window, or flat.
+const (
+	// unknownOtherWindow: accounts the proxy holds are measured on another window than the view's,
+	// as a Codex account with a 30-day limit and no week is.
+	unknownOtherWindow = "other_window"
+	// unknownUnread: accounts the proxy holds have no reading of the view's window.
+	unknownUnread = "unread"
+	// unknownNoReading: no account the proxy holds serves the view's window with a reading of it.
+	unknownNoReading = "no_reading"
+	// unknownPlans: the accounts forecast are on different plans, whose percents are of unlike sizes.
+	unknownPlans = "plans_differ"
+	// unknownChanged: a plan or limit changed within the pace, which adds rises of unlike sizes.
+	unknownChanged = "limit_changed"
+	// unknownFlat: requests that draw on the window were served within the pace and no reading rose.
+	unknownFlat = "flat"
+)
 
 func timelineResponse(query url.Values) ([]byte, error) {
 	body, errMarshal := json.Marshal(buildTimeline(time.Now().UnixMilli(), query.Get("range")))
@@ -122,8 +145,27 @@ type timelineMember struct {
 	until           int64
 	kept            int64 // the log's lines are all there from kept on (see core.Estimate)
 	absent          map[string]bool
-	lines           []core.LogEntry
-	series          map[string]core.Series // by kind, as read
+	// elsewhere is an account held with no week, measured on another window: one the provider
+	// says has no week, or with a reading of an account-wide limit of another duration.
+	elsewhere bool
+	lines     []core.LogEntry
+	series    map[string]core.Series // by kind, as read
+}
+
+// measuredElsewhere says whether a held account has no week but is measured on another window.
+func measuredElsewhere(cv *core.CredView) bool {
+	const week = 7 * 24 * 3600
+	other := slices.Contains(cv.Absent, core.KindWeekly)
+	for _, w := range cv.Windows {
+		switch {
+		case w.Family != "" || w.DurationSeconds <= 0 || w.DurationSeconds == 5*3600:
+		case w.DurationSeconds == week:
+			return false
+		default:
+			other = true
+		}
+	}
+	return other
 }
 
 // of reads the member's series of a window kind up to its until: now, or for an account removed its
@@ -176,7 +218,8 @@ func buildTimeline(now int64, asked string) timelineDoc {
 			for _, kind := range cv.Absent {
 				absent[kind] = true
 			}
-			members = append(members, &timelineMember{id: cv.ID, plan: cv.Plan, until: now, kept: kept, absent: absent, lines: lines[cv.ID]})
+			members = append(members, &timelineMember{id: cv.ID, plan: cv.Plan, until: now, kept: kept, absent: absent,
+				elsewhere: measuredElsewhere(cv), lines: lines[cv.ID]})
 			emails[cv.ID] = cv.Email
 		}
 		var gone []*timelineMember
@@ -230,6 +273,14 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 	v := timelineView{Kind: kind, Since: doc.From, Accounts: []timelineAccount{},
 		Pooled: [][3]float64{}, Unread: []core.UnreadStretch{}, Estimated: []core.Stretch{}, Forecast: []string{}, Paces: []timelinePace{}}
 	model := kind != core.KindWeekly
+	if model {
+		// A model's view holds only the accounts the proxy serves one of its models with, where their
+		// registration is known, as a pick of that model counts them.
+		members = slices.DeleteFunc(slices.Clone(members), func(m *timelineMember) bool {
+			serves, known := state.ServesKind(m.id, kind)
+			return known && !serves
+		})
+	}
 	// shown is each account's figure in this view: its week, or for a model's own week the lesser of
 	// the two (its week alone where the provider says the model has no separate limit).
 	shown := map[string]core.Series{}
@@ -269,6 +320,10 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 
 	rankKind := kind
 	var forecast []core.Account
+	// What the forecast cannot see: held accounts measured on another window or not read, and the
+	// plans of those it runs.
+	var elsewhere, unread []string
+	plans := map[string]bool{}
 	for _, m := range members {
 		s := shown[m.id]
 		a := timelineAccount{ID: m.id, Label: m.label, Removed: m.removed, Plan: m.plan, Counted: len(s.Points) > 0,
@@ -314,8 +369,27 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 			}
 			forecast = append(forecast, core.Account{ID: m.id, Stocks: stocks})
 			v.Forecast = append(v.Forecast, m.id)
+			if m.plan != "" {
+				plans[m.plan] = true
+			}
+		} else if !m.removed && !model && m.elsewhere {
+			elsewhere = append(elsewhere, m.id)
+		} else if !m.removed {
+			unread = append(unread, m.id)
 		}
 		v.Accounts = append(v.Accounts, a)
+	}
+	// Why no pace can forecast the view, in the order a reader would fix it.
+	why, named := "", []string(nil)
+	switch {
+	case len(elsewhere) > 0:
+		why, named = unknownOtherWindow, elsewhere
+	case len(unread) > 0:
+		why, named = unknownUnread, unread
+	case len(forecast) == 0:
+		why = unknownNoReading
+	case len(plans) > 1:
+		why = unknownPlans
 	}
 	show, drawn := []string{core.KindWeekly}, []string{core.KindWeekly, core.KindFiveHour}
 	if model {
@@ -333,9 +407,13 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 				}
 			}
 		}
+		flat := p.Burn == 0
 		p.Burn = fine(p.Burn / float64(pace.hours))
-		// With no account to forecast there is nothing to continue: no line ahead and no outage.
-		if len(forecast) == 0 {
+		p.Unknown, p.UnknownAccounts = why, named
+		if why == "" {
+			p.Unknown, p.UnknownAccounts = paceUnknown(members, v.Forecast, kind, drawn, flat, now, h)
+		}
+		if p.Unknown != "" {
 			v.Paces = append(v.Paces, p)
 			continue
 		}
@@ -351,6 +429,42 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 		v.Paces = append(v.Paces, p)
 	}
 	return v
+}
+
+// paceUnknown is why the pace (now-h, now] cannot be continued, with the accounts it names: a plan
+// or limit changed within it on an account forecast, or requests that draw on the view's window were
+// served on one while no reading rose (flat). A request Claude bills to extra usage draws on none.
+func paceUnknown(members []*timelineMember, forecast []string, kind string, drawn []string, flat bool, now, h int64) (string, []string) {
+	in := func(t int64) bool { return t > now-h && t <= now }
+	var changed []string
+	requests := false
+	for _, m := range members {
+		if !slices.Contains(forecast, m.id) {
+			continue
+		}
+		moved := false
+		for _, e := range m.lines {
+			if in(e.T) {
+				moved = moved || e.Plan != ""
+				requests = requests || !e.Poll && e.Weight() > 0 && (kind == core.KindWeekly || core.ModelBucket(e.Model) == kind)
+			}
+		}
+		for _, k := range drawn {
+			if !m.absent[k] {
+				moved = moved || slices.ContainsFunc(m.of(k).Points, func(p core.Point) bool { return p.Mark == core.MarkLimit && in(p.T) })
+			}
+		}
+		if moved {
+			changed = append(changed, m.id)
+		}
+	}
+	switch {
+	case len(changed) > 0:
+		return unknownChanged, changed
+	case flat && requests:
+		return unknownFlat, nil
+	}
+	return "", nil
 }
 
 // clipped are the points a chart from from on draws: the one in force at from, moved to from, and

@@ -39,12 +39,15 @@ export function stepAt(points: number[][], t: number): number | null {
 export const paceOf = (view: QuotaPilotTimelineView, pace: QuotaPilotPace) =>
   view.paces.find((p) => p.pace === pace) ?? null;
 
-/** When a provider's week runs out at the pace the view opens on; null when it lasts. */
-export type Lasting = { weekEmptyAtMs: number | null; untilMs: number };
+/**
+ * When a provider's week runs out at the pace the view opens on; null when it lasts. Unknown when
+ * the readings cannot carry that pace on: then neither is claimed.
+ */
+export type Lasting = { weekEmptyAtMs: number | null; untilMs: number; unknown?: true };
 
 /**
  * Each provider's weekly windows at the opening pace, by provider then window kind (`7d`,
- * `7d_fable`), for those with accounts to forecast.
+ * `7d_fable`), for those with accounts to forecast or an account the forecast is missing.
  */
 export function lastingOf(
   timeline: QuotaPilotTimeline | null
@@ -52,15 +55,35 @@ export function lastingOf(
   const out: Record<string, Record<string, Lasting>> = {};
   timeline?.providers.forEach((p) =>
     p.views.forEach((view) => {
-      const run = view.forecast.length > 0 ? paceOf(view, DEFAULT_PACE) : null;
-      if (run)
+      const run = paceOf(view, DEFAULT_PACE);
+      if (run && (view.forecast.length > 0 || (run.unknown && run.unknown !== 'no_reading')))
         (out[p.provider] ??= {})[view.kind] = {
           weekEmptyAtMs: run.weekEmptyAtMs,
           untilMs: timeline.untilMs,
+          ...(run.unknown ? { unknown: true as const } : {}),
         };
     })
   );
   return out;
+}
+
+/** The codes of a pace with no forecast that this page words; any other reads as unknown alone. */
+export const UNKNOWN_CODES = [
+  'other_window',
+  'unread',
+  'no_reading',
+  'plans_differ',
+  'limit_changed',
+  'flat',
+] as const;
+
+/** The labels of the accounts a pace with no forecast names, as the view lists them. */
+export function unknownLabels(
+  view: QuotaPilotTimelineView,
+  pace: QuotaPilotTimelinePace
+): string[] {
+  const labels = new Map(view.accounts.map((a) => [a.id, a.label]));
+  return pace.unknownAccounts.map((id) => labels.get(id) ?? id);
 }
 
 /** A point the chart's card can speak for: one the pool was at, or one the forecast reaches. */

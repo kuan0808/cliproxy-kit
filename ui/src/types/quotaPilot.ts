@@ -587,6 +587,13 @@ export interface QuotaPilotTimelinePace {
   weekBackAtMs: number | null;
   /** [time, pooled left, then each forecast account's left], straight lines between. */
   points: number[][];
+  /**
+   * Why the pace forecasts nothing, null when it forecasts: `other_window`, `unread`, `no_reading`,
+   * `plans_differ`, `limit_changed`, `flat`, or a code this page does not know.
+   */
+  unknown: string | null;
+  /** The ids of the accounts `unknown` names. */
+  unknownAccounts: string[];
 }
 
 /** One window kind's pool: the accounts' week (`7d`) or a model's own week (`7d_fable`). */

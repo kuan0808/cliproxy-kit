@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 	"unique"
@@ -61,14 +62,19 @@ func seedTimeline(t *testing.T, now time.Time) {
 
 func viewOf(t *testing.T, doc timelineDoc, kind string) timelineView {
 	t.Helper()
+	return providerView(t, doc, "claude", kind)
+}
+
+func providerView(t *testing.T, doc timelineDoc, provider, kind string) timelineView {
+	t.Helper()
 	for _, p := range doc.Providers {
 		for _, v := range p.Views {
-			if p.Provider == "claude" && v.Kind == kind {
+			if p.Provider == provider && v.Kind == kind {
 				return v
 			}
 		}
 	}
-	t.Fatalf("no claude %s view in %+v", kind, doc)
+	t.Fatalf("no %s %s view in %+v", provider, kind, doc)
 	return timelineView{}
 }
 
@@ -348,6 +354,204 @@ func TestAnAccountGoneBeforeAModelsViewBeginsIsLeftOut(t *testing.T) {
 	}
 	if w := viewOf(t, doc, "7d"); len(w.Accounts) != 2 {
 		t.Fatalf("the week's accounts %+v", w.Accounts)
+	}
+}
+
+// timelineState starts a stand-in proxy holding creds, with an empty log.
+func timelineState(t *testing.T, creds ...core.CredInfo) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	resetLogIndex()
+	t.Cleanup(resetLogIndex)
+	saved := state
+	state = core.New(newBootID(), nil)
+	t.Cleanup(func() { state = saved })
+	state.UpdateInventory(creds)
+}
+
+// weekRead is a poll of id's week h hours from now, resetting in five days.
+func weekRead(id, provider string, now time.Time, h, used float64) core.LogEntry {
+	return core.LogEntry{T: now.Add(time.Duration(h * float64(time.Hour))).UnixMilli(), Account: id, Provider: provider,
+		Poll: true, Used7d: &used, Reset7: now.Add(120 * time.Hour).UnixMilli()}
+}
+
+// unknownOf fails unless the pace has no forecast for the reason given, naming those accounts.
+func unknownOf(t *testing.T, p timelinePace, why string, accounts ...string) {
+	t.Helper()
+	if p.Unknown != why || len(p.Points) != 0 || p.Outage != (core.Outage{}) || len(p.UnknownAccounts) != len(accounts) {
+		t.Fatalf("%s pace: want no forecast for %s %v, got %+v", p.Pace, why, accounts, p)
+	}
+	for i, id := range accounts {
+		if p.UnknownAccounts[i] != id {
+			t.Fatalf("%s pace names %v, want %v", p.Pace, p.UnknownAccounts, accounts)
+		}
+	}
+}
+
+// A comparable pool keeps its forecast and says nothing is missing at any pace.
+func TestAComparablePoolNamesNoMissingCoverage(t *testing.T) {
+	now := time.Now()
+	seedTimeline(t, now)
+	doc := buildTimeline(now.UnixMilli(), "7d")
+	for _, kind := range []string{"7d", "7d_fable"} {
+		for _, p := range viewOf(t, doc, kind).Paces {
+			if p.Unknown != "" || p.UnknownAccounts != nil {
+				t.Fatalf("%s %s pace: %+v", kind, p.Pace, p)
+			}
+		}
+	}
+}
+
+// A Codex account served requests all day while its week read the same: the last day's flat
+// reading cannot say when the week runs out, so that pace has no forecast; with no request in the
+// last hour, nothing used still lasts.
+func TestAFlatReadingWhileServingHasNoForecast(t *testing.T) {
+	now := time.Now()
+	const c = "codex-cy@example.com.json"
+	timelineState(t, core.CredInfo{ID: c, Index: "1", Provider: "codex", Email: "cy@example.com"})
+	var lines []core.LogEntry
+	for h := -23.0; h <= -3; h += 2 {
+		read := weekRead(c, "codex", now, h, 0.36)
+		lines = append(lines, read, core.LogEntry{T: read.T + 60_000, Account: c, Provider: "codex", Session: "s", Model: "gpt-6.3-astra", Input: 2000, Output: 800})
+	}
+	appendLines(append(lines, weekRead(c, "codex", now, -0.5, 0.36)))
+	v := providerView(t, buildTimeline(now.UnixMilli(), "7d"), "codex", "7d")
+	unknownOf(t, paceOf(v, "24h"), "flat")
+	if hour := paceOf(v, "1h"); hour.Unknown != "" || len(hour.Points) == 0 {
+		t.Fatalf("the last hour, with no request, has no forecast: %+v", hour)
+	}
+}
+
+// A request Claude bills to extra usage (fast mode) draws nothing on the week: a flat week beside
+// it is nothing used, not a flat reading.
+func TestFastModeRequestsDoNotMakeAReadingFlat(t *testing.T) {
+	now := time.Now()
+	const a = "claude-pim@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"})
+	read := weekRead(a, "claude", now, -5, 0.4)
+	appendLines([]core.LogEntry{read, {T: read.T + 60_000, Account: a, Provider: "claude", Session: "s",
+		Model: "claude-opus-5-5", Input: 2000, Output: 800, TierAsked: "fast"}, weekRead(a, "claude", now, -1, 0.4)})
+	if p := paceOf(viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d"), "24h"); p.Unknown != "" || len(p.Points) == 0 {
+		t.Fatalf("24h pace %+v", p)
+	}
+}
+
+// The proxy holds b, which was never read: a's pace alone cannot say when the pool runs out, so no
+// pace forecasts and each names b.
+func TestAHeldAccountWithNoReadingLeavesTheForecastOut(t *testing.T) {
+	now := time.Now()
+	const a, b = "claude-pim@example.com.json", "claude-rue@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"},
+		core.CredInfo{ID: b, Index: "2", Provider: "claude", Email: "rue@example.com"})
+	appendLines([]core.LogEntry{weekRead(a, "claude", now, -20, 0.2), weekRead(a, "claude", now, -10, 0.4), weekRead(a, "claude", now, -1, 0.6)})
+	v := viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d")
+	for _, p := range v.Paces {
+		unknownOf(t, p, "unread", b)
+	}
+	// The pool's history and a's line stay as read.
+	if math.Abs(v.Left-0.4) > 1e-9 || v.Capacity != 1 || !timelineAccountOf(t, v, "p•••").Counted {
+		t.Fatalf("left %v of %d, accounts %+v", v.Left, v.Capacity, v.Accounts)
+	}
+}
+
+// b is measured on a 30-day window only: its week is not the pool's week, so no pace forecasts
+// the week, and each names b as measured elsewhere.
+func TestAnAccountMeasuredOnAnotherWindowLeavesTheWeeksForecastOut(t *testing.T) {
+	now := time.Now()
+	const a, b = "codex-pim@example.com.json", "codex-rue@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "codex", Email: "pim@example.com"},
+		core.CredInfo{ID: b, Index: "2", Provider: "codex", Email: "rue@example.com"})
+	appendLines([]core.LogEntry{weekRead(a, "codex", now, -20, 0.2), weekRead(a, "codex", now, -1, 0.6)})
+	header := http.Header{}
+	header.Set("X-Codex-Primary-Window-Minutes", "43200")
+	header.Set("X-Codex-Primary-Used-Percent", "10")
+	header.Set("X-Codex-Primary-Reset-After-Seconds", "864000")
+	state.Observe(core.Usage{AuthID: b, Provider: "codex", ResponseHeader: header})
+	for _, p := range providerView(t, buildTimeline(now.UnixMilli(), "7d"), "codex", "7d").Paces {
+		unknownOf(t, p, "other_window", b)
+	}
+}
+
+// a and b are on different plans: a week's percent of one is not the other's, so no pace pools them.
+func TestAccountsOnDifferentPlansHaveNoForecast(t *testing.T) {
+	now := time.Now()
+	const a, b = "claude-pim@example.com.json", "claude-rue@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"},
+		core.CredInfo{ID: b, Index: "2", Provider: "claude", Email: "rue@example.com"})
+	state.SetPlan(a, "claude", "max")
+	state.SetPlan(b, "claude", "pro")
+	appendLines([]core.LogEntry{weekRead(a, "claude", now, -20, 0.2), weekRead(b, "claude", now, -19, 0.1),
+		weekRead(a, "claude", now, -1, 0.5), weekRead(b, "claude", now, -2, 0.4)})
+	for _, p := range viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d").Paces {
+		unknownOf(t, p, "plans_differ")
+	}
+}
+
+// a's plan changed six hours ago and its week fell with it: a pace reaching back past the change
+// adds rises of two limits and has no forecast; the last three hours, all on the new limit, do.
+func TestALimitChangeWithinAPaceLeavesThatPaceOut(t *testing.T) {
+	now := time.Now()
+	const a = "claude-pim@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"})
+	at := func(h float64) int64 { return now.Add(time.Duration(h * float64(time.Hour))).UnixMilli() }
+	appendLines([]core.LogEntry{
+		{T: at(-30), Account: a, Provider: "claude", Poll: true, Plan: "pro"},
+		weekRead(a, "claude", now, -20, 0.5), weekRead(a, "claude", now, -8, 0.8),
+		{T: at(-6), Account: a, Provider: "claude", Poll: true, Plan: "max"},
+		weekRead(a, "claude", now, -6, 0.2), weekRead(a, "claude", now, -5.9, 0.2),
+		weekRead(a, "claude", now, -2.5, 0.22), weekRead(a, "claude", now, -1, 0.25),
+	})
+	v := viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d")
+	unknownOf(t, paceOf(v, "24h"), "limit_changed", a)
+	unknownOf(t, paceOf(v, "7d"), "limit_changed", a)
+	if p := paceOf(v, "3h"); p.Unknown != "" || p.WeekEmptyAt == 0 {
+		t.Fatalf("3h pace %+v", p)
+	}
+}
+
+// Fable's view counts only accounts that serve a Fable model: b, registered for Opus alone, is
+// neither forecast nor missing there, while the week still holds it.
+func TestAModelsViewCountsOnlyAccountsThatServeIt(t *testing.T) {
+	now := time.Now()
+	const a, b = "claude-pim@example.com.json", "claude-rue@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"},
+		core.CredInfo{ID: b, Index: "2", Provider: "claude", Email: "rue@example.com"})
+	state.UpdateRegistry([]core.Registered{
+		{ID: a, Provider: "claude", Index: "1", Models: []string{"claude-fable-5-2", "claude-opus-5-5"}},
+		{ID: b, Provider: "claude", Index: "2", Models: []string{"claude-opus-5-5"}},
+	})
+	fable := func(e core.LogEntry, used float64) core.LogEntry {
+		e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: used, Reset: e.Reset7}}
+		return e
+	}
+	appendLines([]core.LogEntry{fable(weekRead(a, "claude", now, -10, 0.2), 0.3), weekRead(b, "claude", now, -9, 0.1),
+		fable(weekRead(a, "claude", now, -1, 0.3), 0.5), weekRead(b, "claude", now, -2, 0.2)})
+	doc := buildTimeline(now.UnixMilli(), "7d")
+	v := viewOf(t, doc, "7d_fable")
+	if len(v.Accounts) != 1 || v.Accounts[0].ID != a || len(v.Forecast) != 1 || paceOf(v, "24h").Unknown != "" {
+		t.Fatalf("Fable's view: accounts %+v, forecast %v, 24h %+v", v.Accounts, v.Forecast, paceOf(v, "24h"))
+	}
+	if w := viewOf(t, doc, "7d"); len(w.Forecast) != 2 {
+		t.Fatalf("the week forecasts %v", w.Forecast)
+	}
+}
+
+// A line naming a year-one reset names none: the account has no reset to show and its week is
+// forecast without one.
+func TestAYearOneResetIsNoReset(t *testing.T) {
+	now := time.Now()
+	const a = "claude-pim@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"})
+	yearOne := time.Time{}.UnixMilli()
+	first, last := weekRead(a, "claude", now, -10, 0.3), weekRead(a, "claude", now, -1, 0.4)
+	first.Reset7, last.Reset7 = yearOne, yearOne
+	appendLines([]core.LogEntry{first, last})
+	v := viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d")
+	if a := timelineAccountOf(t, v, "p•••"); a.ResetAt != 0 {
+		t.Fatalf("a resets at %d", a.ResetAt)
+	}
+	if body, _ := json.Marshal(v); strings.Contains(string(body), "-62135") {
+		t.Fatalf("a year-one time in %s", body)
 	}
 }
 

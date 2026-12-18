@@ -177,9 +177,17 @@ const stops = stopsOf(week, run, NOW);
 const stopAt = (t: number) => stops.findIndex((s) => s.t === t);
 
 // The same week with only its 24-hour pace, as given.
-const withPace = (pace: QuotaPilotTimelinePace): QuotaPilotTimeline => ({
+const withPace = (
+  pace: Omit<QuotaPilotTimelinePace, 'unknown' | 'unknownAccounts'> &
+    Partial<Pick<QuotaPilotTimelinePace, 'unknown' | 'unknownAccounts'>>
+): QuotaPilotTimeline => ({
   ...timeline,
-  providers: [{ ...timeline.providers[0], views: [{ ...week, paces: [pace] }] }],
+  providers: [
+    {
+      ...timeline.providers[0],
+      views: [{ ...week, paces: [{ unknown: null, unknownAccounts: [], ...pace }] }],
+    },
+  ],
 });
 
 // A 5-hour window stalls the pool from two hours on until it refills at two and a half, while the
@@ -878,6 +886,110 @@ describe('Forecast view', () => {
   });
 });
 
+// The week's 24-hour pace as the plugin sends one it cannot forecast, with a stray outage and line
+// it must not draw.
+const unknownPace = (unknown: string, accounts: string[] = [], burn = 0.1) =>
+  normalizeQuotaPilotTimeline({
+    ...rawTimeline,
+    providers: [
+      {
+        provider: 'claude',
+        views: [
+          {
+            ...rawTimeline.providers[0].views[0],
+            paces: [
+              {
+                pace: '24h',
+                burn,
+                week_empty_at: NOW + 30 * H,
+                empty_at: NOW + 30 * H,
+                points: [
+                  [NOW, 1.2],
+                  [NOW + 30 * H, 0],
+                ],
+                unknown,
+                unknown_accounts: accounts,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })!;
+
+describe('a pace the readings cannot carry on', () => {
+  const renderUnknown = (pace: QuotaPilotTimeline) =>
+    render({ state: { status: 'ready', timeline: pace, failure: null, latest: pace } });
+
+  test('is read with no outage and no line ahead, and names its accounts', () => {
+    const p = paceOf(unknownPace('unread', [B]).providers[0].views[0], '24h')!;
+    expect(p).toMatchObject({
+      unknown: 'unread',
+      unknownAccounts: [B],
+      emptyAtMs: null,
+      weekEmptyAtMs: null,
+      points: [],
+    });
+    expect(paceOf(week, '24h')).toMatchObject({ unknown: null, unknownAccounts: [] });
+  });
+
+  test('says why in the pace line, and draws no dashed line or run-out mark', () => {
+    const cases: [string, string[], string][] = [
+      ['unread', [B], 'run-out unknown: no reading of this window from b•••'],
+      ['other_window', [A, B], 'run-out unknown: a•••, b••• measured on another window'],
+      ['plans_differ', [], 'run-out unknown: the accounts are on different plans'],
+      ['limit_changed', [A], 'run-out unknown: a limit changed within this pace on a•••'],
+      ['no_reading', [], 'run-out unknown: no account on the proxy has a reading of this window'],
+      ['a_later_code', [A], 'run-out unknown'],
+    ];
+    for (const [code, accounts, why] of cases) {
+      const markup = renderUnknown(unknownPace(code, accounts));
+      expect(paceText(markup)).toBe(`24 h pace 10%/h · ${why}`);
+      expect(chartOf(markup)).not.toContain('class="forecastLine"');
+      expect(markup).not.toContain('class="runOut"');
+    }
+  });
+
+  test('a flat reading says no change was read rather than nothing used', () => {
+    expect(paceText(renderUnknown(unknownPace('flat', [], 0)))).toBe(
+      '24 h pace: no change read · run-out unknown: requests ran and the reading did not change'
+    );
+  });
+
+  test('says it in Traditional Chinese', async () => {
+    await i18n.changeLanguage('zh-TW');
+    try {
+      expect(paceText(renderUnknown(unknownPace('flat', [], 0)))).toBe(
+        '24 小時速度：讀數沒有變化 · 無法預測何時用完：這段時間有請求，讀數卻沒有變化'
+      );
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  test('the Ledger learns it is unknown, except where no account on the proxy was read', () => {
+    expect(lastingOf(unknownPace('unread', [B]))).toEqual({
+      claude: { '7d': { weekEmptyAtMs: null, untilMs: NOW + 7 * DAY_MS, unknown: true } },
+    });
+    const none = normalizeQuotaPilotTimeline({
+      ...rawTimeline,
+      providers: [
+        {
+          provider: 'claude',
+          views: [
+            {
+              ...rawTimeline.providers[0].views[0],
+              forecast: [],
+              paces: [{ pace: '24h', burn: 0, points: [], unknown: 'no_reading' }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(lastingOf(none)).toEqual({});
+  });
+});
+
 describe('Ledger', () => {
   test("a provider's overview says when its week runs out at the opening pace", () => {
     const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
@@ -903,6 +1015,10 @@ describe('Ledger', () => {
       `Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`
     );
     expect(ledger({})).not.toMatch(/Runs out|Lasts past/);
+    // Readings that cannot carry the pace on claim neither.
+    const unknown = text(ledger(lastingOf(unknownPace('unread', [B]))));
+    expect(unknown).toContain('Run-out unknown');
+    expect(unknown).not.toMatch(/Runs out|Lasts past/);
   });
 });
 

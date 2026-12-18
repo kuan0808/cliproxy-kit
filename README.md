@@ -360,8 +360,8 @@ filter, the search and the window you look at, and it opens as you left it.
 
 - **Ledger:** every account in the order new sessions get them, each window, what limits it, and
   why its last quota read failed. Above them, each provider's accounts added up for each window,
-  with a run-out time for each week the Forecast tracks at the last 24 hours' pace.
-  Pick that time to open the Forecast.
+  with a run-out time for each week the Forecast tracks at the last 24 hours' pace, or
+  `Run-out unknown` where the readings cannot tell. Pick it to open the Forecast.
   The Ledger separates Codex's 30-day and model limits from the shared week.
   Usage and Forecast exclude those extra limits, so Forecast can show quota left after
   the 30-day limit runs out. A fresh zero on a shared limit rules
@@ -394,7 +394,10 @@ filter, the search and the window you look at, and it opens as you left it.
   the accounts, resets and source behind it. **Details** on a card adds each account's line, every
   account full, resets in place, limit changes and the accounts' list, and fades the line where no
   reading came; the page remembers it. On Claude's card, switch between the shared week
-  and individual model weeks, such as Fable's.
+  and individual model weeks, such as Fable's. Where the readings cannot carry a pace on, the card
+  draws nothing ahead and says why instead of a date: an account on the proxy has no reading of
+  the window or is measured on another window, the accounts are on different plans, a limit
+  changed within the pace, or requests ran while the reading did not change.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a
@@ -521,8 +524,9 @@ the answer before the command prints it, and a quota-pilot newer than 0.4.1.
   explain which reset times and readings count.
 - **The forecast is the pace continued,** not a guess at your week: it spends first the account
   whose week resets soonest, refills only the 5-hour and weekly windows, and counts each
-  account as 100% whatever its plan. Fable's week before quota-pilot 0.2.3 recorded it is estimated
-  from Fable requests and drawn dotted with **Details** on. See
+  account as 100%, so it makes none for accounts on different plans. A model's week counts the
+  accounts the proxy serves that model with. Fable's week before quota-pilot 0.2.3 recorded it
+  is estimated from Fable requests and drawn dotted with **Details** on. See
   [quota left over time](docs/architecture.md#quota-left-over-time).
 - **Fast modes:** Codex's Fast (`service_tier = "fast"`) uses included limits 2.5 times as fast, and
   counts so. Claude Code's `/fast` is billed to usage credits, not plan limits, so it counts for

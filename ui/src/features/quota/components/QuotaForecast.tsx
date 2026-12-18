@@ -61,6 +61,8 @@ import {
   stepStop,
   stopsOf,
   tOf,
+  UNKNOWN_CODES,
+  unknownLabels,
   xOf,
   yOf,
   type Box,
@@ -84,6 +86,9 @@ import { BarCard } from './QuotaUsageBars';
 import styles from './QuotaForecast.module.scss';
 
 const RANGES: QuotaPilotTimelineRange[] = ['7d', '14d', '38d'];
+
+/** Whether the page words a pace's unknown code; any other reads as unknown alone (ADR-0007). */
+const known = (code: string) => (UNKNOWN_CODES as readonly string[]).includes(code);
 
 export interface QuotaForecastProps {
   tab: QuotaTabId;
@@ -230,6 +235,7 @@ export function QuotaForecastView({
         <p>{t('quota_forecast.method_order')}</p>
         <p>{t('quota_forecast.method_size')}</p>
         <p>{t('quota_forecast.method_lines')}</p>
+        <p>{t('quota_forecast.method_unknown')}</p>
       </details>
     </section>
   );
@@ -332,17 +338,25 @@ function ProviderForecast({
             </span>
           </div>
         </div>
-        {run && view.forecast.length > 0 && (
+        {run && (view.forecast.length > 0 || run.unknown) && (
           <p className={styles.pace}>
             {[
               run.burn > 0
                 ? t('quota_forecast.pace_burn', { pace: paceName, value: formatShare(run.burn) })
-                : t('quota_forecast.pace_idle', { pace: paceName }),
-              run.weekEmptyAtMs
-                ? t('quota_forecast.pace_runs_out', {
-                    when: formatDayTime(run.weekEmptyAtMs, locale),
+                : t(`quota_forecast.pace_${run.unknown === 'flat' ? 'flat' : 'idle'}`, {
+                    pace: paceName,
+                  }),
+              run.unknown
+                ? t(`quota_forecast.unknown_${known(run.unknown) ? run.unknown : 'other'}`, {
+                    accounts: unknownLabels(view, run).join(t('quota_usage.list_separator')),
                   })
-                : t('quota_forecast.pace_lasts', { when: formatDayTime(timeline.untilMs, locale) }),
+                : run.weekEmptyAtMs
+                  ? t('quota_forecast.pace_runs_out', {
+                      when: formatDayTime(run.weekEmptyAtMs, locale),
+                    })
+                  : t('quota_forecast.pace_lasts', {
+                      when: formatDayTime(timeline.untilMs, locale),
+                    }),
             ].join(' · ')}
           </p>
         )}

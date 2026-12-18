@@ -722,8 +722,23 @@ asks no provider.
   does not count. `week_empty_at` is when the week runs out, the pooled figure (for a model's view
   the lesser figure it shows) first reaching nothing, and `week_back_at` when an account can serve
   again after that; a used-up 5-hour window can bring `empty_at` well before it, or without it.
-  It is the pace continued, not a guess at the work ahead. A view with no account to forecast (no
-  account the proxy holds has a reading of it) has none: no points ahead and no outage.
+  It is the pace continued, not a guess at the work ahead. A model's view holds only the accounts
+  whose registration lists one of its models, where the registration is known, as a pick of that
+  model counts them. A reset at or before 1970, such as a year-one time an old line names, is no
+  reset.
+- **No forecast without comparable readings.** A pace forecasts only what its readings measure.
+  Otherwise it has no points ahead and no outage, and `unknown` says why, in this order:
+  `other_window` when an account the proxy holds has no week but is measured on another window
+  (the provider says it has no week, or it reads an account-wide limit of another duration, such as
+  Codex's 30 days); `unread` when an account the proxy holds and the view counts has no reading of
+  the window; `no_reading` when no account the proxy holds has one; `plans_differ` when the accounts
+  forecast are on different plans, whose percents are of unlike sizes; `limit_changed` when a plan
+  changed or a reset in place left more than 5 points used (`limit`) within the pace on an account
+  forecast; and `flat` when no reading rose within the pace while an account forecast served
+  requests that draw on the window. A request Claude bills to extra usage (fast mode) draws on none,
+  and the forecast never reads extra usage. The first three hold for every pace of the view, the
+  last two for the paces they fall in. With nothing used and no request in it, a pace lasts as
+  before. `unknown_accounts` names the accounts each reason concerns.
 - **Lines are thinned** to 360 equal stretches, each keeping its first, lowest, highest and last
   point, so every rise and reset a chart can show stays; figures keep four places.
 
@@ -734,8 +749,10 @@ next), `unread` (`{from, to, read, of}`: how many of the counted accounts were r
 `accounts`, `forecast` (the ids each forecast point lists) and `paces`. An account has `id`,
 `label`, `plan`, `counted` (false without a reading of the window), `removed` and `until` (its last
 line), `left`, `reset_at`, `points` (`[t, left]`) and `marks` (`{t, mark, before, after}`). A pace
-has `pace`, `burn` (per hour), `empty_at`, `back_at`, `week_empty_at`, `week_back_at` and `points`
-(`[t, left, then each forecast account's left]`). Times are unix milliseconds.
+has `pace`, `burn` (per hour), `empty_at`, `back_at`, `week_empty_at`, `week_back_at`, `points`
+(`[t, left, then each forecast account's left]`) and, without a forecast, `unknown` and
+`unknown_accounts` (ids). Times are unix milliseconds, instants the page shows in the reader's
+time zone.
 
 ### Serving accounts
 
@@ -1226,7 +1243,8 @@ The Ledger has a card per provider. Its first row adds up use for each window th
 accounts report, with a segment and 100% capacity per account. The row names unread accounts
 and includes them in capacity unless the provider ruled out that limit. Only weeks with
 a [forecast](#quota-left-over-time) show when they run out at the 24-hour pace (`week_empty_at`)
-or that they last the week. Selecting that line opens the Forecast for the window. A search
+or that they last the week, and a week whose 24-hour pace has `unknown` (other than `no_reading`)
+says its run-out is unknown. Selecting that line opens the Forecast for the window. A search
 that hides accounts also hides the line. Each account row shows future resets as a countdown
 under a day or a date beyond it, with the other form on hover. With fewer than two accounts
 shown there is no total row. A provider with one account has its run-out line in that
@@ -1280,7 +1298,9 @@ The words go to the place nearest the point that crosses neither line nor any po
 preference. A place across now (now's line breaks around the words) wins when it is more than 40 px
 nearer the point than the nearest clear place right of now; one over the past only when nothing else
 is clear. One line beside the headline gives the pace's burn and when the week runs out
-(`week_empty_at`) or that it lasts. Picking the point where no account can serve, or where the week
+(`week_empty_at`) or that it lasts; for a pace with `unknown` it says the run-out is unknown and
+why, naming the accounts, a flat pace reads as no change read rather than nothing used, and the
+chart draws nothing ahead. A code the page does not know reads as unknown alone. Picking the point where no account can serve, or where the week
 runs out, tells when one can again (`back_at`, `week_back_at`). A **Details** switch on each card,
 off at first and kept in the browser like the page's other choices, adds each account's thin line,
 every account full, resets in place and limit changes, and draws the pooled line faded and dashed

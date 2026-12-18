@@ -50,8 +50,13 @@ type Series struct {
 }
 
 // KindReading is a line's reading of a window kind: its used part and its reset, nil when the line
-// reads none.
+// reads none. A reset at or before 1970, such as a year-one time an old writer left, names none.
 func KindReading(e LogEntry, kind string) (*float64, int64) {
+	used, reset := kindReading(e, kind)
+	return used, max(reset, 0)
+}
+
+func kindReading(e LogEntry, kind string) (*float64, int64) {
 	switch kind {
 	case KindWeekly:
 		return e.Used7d, e.Reset7
