@@ -114,12 +114,14 @@ type Cred struct {
 	// Keep the qualifying fall so TakeCooldownClears can recheck its age and window at dispatch.
 	resetInPlace *Window
 	// extra is what its last Claude usage reading said of extra usage (claudeExtraUsage), "" before
-	// one, read at extraAt; outdatedAt when a read last failed, the plan last changed or the account
-	// last turned a request away for quota, which outdates any reading of the seat made before it.
-	// In memory only, so a restart forgets it.
-	extra      string
-	extraAt    time.Time
-	outdatedAt time.Time
+	// one, read at extraAt. failedReadAt is when a read of this sign-in last failed, which outdates
+	// its own reading; outdatedAt when the plan last changed or the account last turned a request
+	// away for quota, which outdates any reading of the seat made before it. In memory only, so a
+	// restart forgets them.
+	extra        string
+	extraAt      time.Time
+	failedReadAt time.Time
+	outdatedAt   time.Time
 }
 
 // CredInfo is the inventory the host reports for a credential.
@@ -551,7 +553,7 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 			c.Windows = map[string]Window{}
 			c.Absent, c.coverage, c.tracks, c.resetInPlace = nil, nil, nil, nil
 			c.Plan, c.credits, c.creditsAt, c.creditsStale = "", Credits{}, time.Time{}, false
-			c.extra, c.extraAt, c.outdatedAt = "", time.Time{}, time.Time{}
+			c.extra, c.extraAt, c.failedReadAt, c.outdatedAt = "", time.Time{}, time.Time{}, time.Time{}
 			c.pollAt, c.planAt = time.Time{}, time.Time{}
 			c.readFailure, c.readStatus = "", 0
 		}
@@ -910,9 +912,9 @@ func (s *State) setPlanLocked(authID, provider, plan string, at time.Time) {
 	}
 }
 
-func (c *Cred) outdate(at time.Time) {
-	if at.After(c.outdatedAt) {
-		c.outdatedAt = at
+func later(t *time.Time, at time.Time) {
+	if at.After(*t) {
+		*t = at
 	}
 }
 
@@ -940,7 +942,7 @@ func (s *State) NoteReadAt(authID, failure string, status int, at time.Time) {
 		c.readFailure, c.readStatus = failure, status
 		// A failed read keeps extra usage at its own age, no longer current.
 		if failure != "" {
-			c.outdate(at)
+			later(&c.failedReadAt, at)
 		}
 	}
 }
@@ -1084,7 +1086,7 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	if coverage == nil {
 		c.readFailure, c.readStatus = "unreadable", 0
 		c.creditsStale = true
-		c.outdate(at)
+		later(&c.failedReadAt, at)
 		c.invalidateReadings(at)
 		s.dirty = true
 		return false
@@ -1270,7 +1272,7 @@ func (s *State) Observe(u Usage) {
 				// Turned away for quota: a request-scoped failure (a lost thread, a bad request, a
 				// cancel) says nothing of the account.
 				c.refusedAt = at
-				c.outdate(at)
+				later(&c.outdatedAt, at)
 			}
 		}
 		// A failed attempt is written once: as its request line when it ran tokens, else as its

@@ -246,8 +246,9 @@ func (r Registered) matches(info CredInfo) bool {
 }
 
 // extraUsage is the latest extra usage reading among one account's sign-ins. It is stale past the
-// polls' age limit, once a read of any of them failed, the plan changed or the account turned a
-// request away for quota after it, and when dated ahead of now; it keeps its own age.
+// polls' age limit, once a later read of the sign-in it came from failed, once the plan changed or
+// the account turned a request away for quota on any of them after it, and when dated ahead of
+// now; it keeps its own age.
 func (s *State) extraUsage(group []*Cred, now time.Time) *ExtraUsage {
 	var latest *Cred
 	for _, c := range group {
@@ -261,7 +262,7 @@ func (s *State) extraUsage(group []*Cred, now time.Time) *ExtraUsage {
 	}
 	at := latest.extraAt
 	e.ReadAt = &at
-	e.Stale = now.Sub(at) > s.cfg.staleAfter() || now.Before(at)
+	e.Stale = latest.failedReadAt.After(at) || now.Sub(at) > s.cfg.staleAfter() || now.Before(at)
 	for _, c := range group {
 		e.Stale = e.Stale || c != nil && c.outdatedAt.After(at)
 	}

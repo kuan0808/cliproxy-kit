@@ -760,8 +760,9 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   that its limit and its use share a unit and a period, so every value, `false` and `null`
   included, reads as unverified, and `enabled` and `left` stay `unknown`. `read_at` is the request
   time of the read. `stale` turns true past twice `idle_poll_minutes` plus 5 minutes, after a later
-  read fails, the plan changes or the account turns a request away for quota on any of its
-  sign-ins, and for a time ahead of now; nothing but a newer reading renews it. Duplicate sign-ins show the latest
+  read of the sign-in it came from fails, after the plan changes or the account turns a request
+  away for quota on any of its sign-ins, and for a time ahead of now; nothing but a newer reading
+  renews it. A sign-in whose own login is refused or missing never stales the reading of another. Duplicate sign-ins show the latest
   reading once, on the counted row. A member the windows do not come from, such as an
   `extra_usage` too large to decode, never costs the reading.
 - Copy the full `account_reference` from a verified row. A missing or ambiguous login yields

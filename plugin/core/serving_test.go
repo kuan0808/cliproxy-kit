@@ -476,17 +476,19 @@ func TestExtraUsageCountsOnceAndStaysWithItsSeat(t *testing.T) {
 	}
 }
 
-// The reading shown once for a seat goes stale when any of its sign-ins fails a read or is turned
-// away for quota after it, not only the sign-in it is shown on; a newer reading renews it.
+// The reading shown once for a seat goes stale when the account turns a request away for quota or
+// its plan changes on any of its sign-ins after it; a newer reading renews it. A read that fails
+// on another sign-in's own login says nothing of the account and leaves it current.
 func TestExtraUsageStalesOnAnySignInOfItsSeat(t *testing.T) {
 	const login = "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345"
+	extra := `,"extra_usage":{"is_enabled":true}`
 	read := func() (*State, *clock, time.Time) {
 		s, c := newTestState()
 		claudeServingAt(s, "a", "b")
 		s.SetIdentity("a", login)
 		s.SetIdentity("b", login)
 		for _, id := range []string{"a", "b"} {
-			s.ReadUsage(id, "claude", usedUpWith(c, `,"extra_usage":{"is_enabled":true}`), c.t)
+			s.ReadUsage(id, "claude", usedUpWith(c, extra), c.t)
 		}
 		if e := extraOf(t, s, "a"); e == nil || e.Stale || extraOf(t, s, "b") != nil {
 			t.Fatalf("a is not the counted row: %+v", e)
@@ -496,25 +498,52 @@ func TestExtraUsageStalesOnAnySignInOfItsSeat(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		after func(s *State, c *clock)
+		stale bool
 	}{
 		{"a refusal of a request", func(s *State, c *clock) {
 			s.Observe(Usage{AuthID: "b", Provider: "claude", Model: "claude-opus-5-5", RequestedAt: c.t, Failed: true, StatusCode: http.StatusTooManyRequests})
-		}},
-		{"a refused read", func(s *State, c *clock) { s.NoteReadAt("b", "refused", 401, c.t) }},
+		}, true},
+		{"a plan change", func(s *State, c *clock) { s.SetPlan("b", "claude", "Pro"); s.SetPlan("b", "claude", "Max 20x") }, true},
+		{"a refused read", func(s *State, c *clock) { s.NoteReadAt("b", "refused", 401, c.t) }, false},
+		{"a missing login", func(s *State, c *clock) { s.NoteReadAt("b", "login", 0, c.t) }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, c, at := read()
 			c.add(time.Minute)
 			tc.after(s, c)
-			if e := extraOf(t, s, "a"); e == nil || !e.Stale || !e.ReadAt.Equal(at) {
-				t.Fatalf("the counted row stayed current: %+v", e)
+			if e := extraOf(t, s, "a"); e == nil || e.Stale != tc.stale || !e.ReadAt.Equal(at) {
+				t.Fatalf("want stale=%t: %+v", tc.stale, e)
 			}
 			c.add(time.Minute)
-			s.ReadUsage("a", "claude", usedUpWith(c, `,"extra_usage":{"is_enabled":true}`), c.t)
+			s.ReadUsage("a", "claude", usedUpWith(c, extra), c.t)
 			if e := extraOf(t, s, "a"); e == nil || e.Stale || !e.ReadAt.Equal(c.t) {
 				t.Fatalf("a newer reading did not renew it: %+v", e)
 			}
 		})
+	}
+
+	// A revoked sign-in is refused on every tick, between the working one's reads and in the same
+	// batch, in either order; the working one's reading stays current throughout.
+	for _, bFirst := range []bool{false, true} {
+		s, c, _ := read()
+		for tick := 0; tick < 6; tick++ {
+			c.add(time.Minute)
+			if tick%3 == 2 {
+				if bFirst {
+					s.NoteReadAt("b", "refused", 401, c.t)
+				}
+				s.ReadUsage("a", "claude", usedUpWith(c, extra), c.t)
+				s.NoteReadAt("a", "", 200, c.t)
+				if !bFirst {
+					s.NoteReadAt("b", "refused", 401, c.t)
+				}
+			} else {
+				s.NoteReadAt("b", "refused", 401, c.t)
+			}
+			if e := extraOf(t, s, "a"); e == nil || e.Stale {
+				t.Fatalf("b first %t, tick %d: a revoked sign-in staled the account: %+v", bFirst, tick, e)
+			}
+		}
 	}
 }
 
