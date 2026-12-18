@@ -392,9 +392,10 @@ filter, the search and the window you look at, and it opens as you left it.
   request. The Ledger keeps the last valid reading and shows its age. After success or a
   rate limit, Refresh skips that read for one minute from the request start.
   Sign-ins to the same [verified seat](docs/architecture.md#reading-quota) can share one
-  request. For Codex, both workspace and user IDs must match. Refresh lists a timeout or
-  failure once per request, under the sign-in it used. After a 401 or 403, check that
-  sign-in. The plugin [checks sign-ins separately](docs/architecture.md#management-routes-and-the-page)
+  request. For Codex, both workspace and user IDs must match. Refresh lists each sign-in that
+  missed a reading and why. It distinguishes a timeout checking sign-in details from
+  a missing account list. After a 401 or 403, check the sign-in named in the message.
+  The plugin [checks sign-ins separately](docs/architecture.md#management-routes-and-the-page)
   until every refused sign-in still enabled has read usage successfully with its own token.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
   each with its time and model; a session whose every request failed still gets a row, `no

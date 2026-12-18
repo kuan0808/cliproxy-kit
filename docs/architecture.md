@@ -887,11 +887,16 @@ one of `failed`, `retry` and `move`, and `why` a move's cause), and `POST refres
 covers scheduling and waiting for reads. Refresh also reads the model registry and flushes
 the usage log before replying. If the account list is missing or empty, or the deadline
 passes during scheduling (including login lookups), Refresh returns `complete: false`,
-`read: 0` and an empty `failed` list. Once scheduling finishes, `complete` stays true even
-if every read times out.
+`read: 0` and an empty `failed` list. If the proxy listed the accounts and the deadline
+passed while checking sign-ins, the response also includes `login_timeout: true` so the page
+can explain which step timed out. Once scheduling finishes, `complete` stays true even if
+every read times out.
 
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
-sign-in used for the request. Profile checks alone do not count. Refresh and `/pool` can wait
+sign-in used for the request. When a failure affects other sign-ins on that read, the entry
+also includes their masked labels in `additional_labels`. The page counts and lists all
+affected sign-ins. A 401 or 403 names only the sign-in whose token was refused.
+Profile checks alone do not count. Refresh and `/pool` can wait
 for a Claude profile check until their own deadlines. If the check is still running then,
 each reports the completed usage result, including any provider error.
 

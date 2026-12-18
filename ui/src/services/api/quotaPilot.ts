@@ -553,11 +553,13 @@ export function normalizeQuotaPilotRefresh(value: unknown): QuotaPilotRefreshRes
             label: asString(f.label),
             failure: asString(f.failure),
             status: asNumber(f.status),
+            additionalLabels: asStrings(f.additional_labels),
           }
         : null
     ),
     // An older plugin answers without it, having read what it listed.
     complete: record.complete !== false,
+    loginTimeout: record.login_timeout === true,
   };
 }
 

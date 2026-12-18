@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
@@ -84,6 +85,11 @@ type pollBatch struct {
 	ready    chan struct{}
 	complete bool
 	jobs     []*quotaRead
+
+	// A Refresh can time out before ready closes. Only this flag is read
+	// before then. Keep its own membership even if the next poll regroups.
+	checkingLogins atomic.Bool
+	members        map[pollScope][]string
 }
 
 func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (bool, []pollOutcome) {
@@ -91,11 +97,11 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (bool, []pol
 	return complete, outcomes
 }
 
-func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, demand **pollBatch) (complete bool, outcomes []pollOutcome, started bool) {
+func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, demand **pollBatch) (complete bool, outcomes []pollOutcome, started *pollBatch) {
 	p.mu.Lock()
 	if p.ctx.Err() != nil {
 		p.mu.Unlock()
-		return false, nil, false
+		return false, nil, nil
 	}
 	p.wg.Add(1)
 	defer p.wg.Done()
@@ -105,8 +111,8 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 		batch = *demand
 	}
 	if batch == nil || time.Since(batch.at) >= minRepoll {
-		started = true
 		batch = &pollBatch{at: time.Now(), until: deadline, ready: make(chan struct{})}
+		started = batch
 		scheduleCtx := ctx
 		if demand != nil {
 			// The first caller can leave during a host inventory callback.
@@ -139,6 +145,7 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 		r.extend(deadline)
 	}
 	p.mu.Unlock()
+	var labels map[string]string
 	for _, r := range batch.jobs {
 		select {
 		case <-r.done:
@@ -150,11 +157,24 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 		p.mu.Lock()
 		outcome := r.outcome
 		p.mu.Unlock()
+		result := pollOutcome{ID: r.id, Failure: "late", expiredScope: &r.scope}
 		if outcome != nil {
-			outcomes = append(outcomes, *outcome)
-		} else {
-			outcomes = append(outcomes, pollOutcome{ID: r.id, Failure: "late", expiredScope: &r.scope})
+			result = *outcome
 		}
+		if asked && result.Failure != "" {
+			if labels == nil {
+				labels = state.MaskedLabels()
+			}
+			result.Label = labels[result.ID]
+			if result.Failure != "refused" {
+				for _, id := range batch.members[r.scope] {
+					if id != result.ID && labels[id] != "" {
+						result.AdditionalLabels = append(result.AdditionalLabels, labels[id])
+					}
+				}
+			}
+		}
+		outcomes = append(outcomes, result)
 	}
 	if p.ctx.Err() == nil {
 		clearCooldowns()
@@ -245,6 +265,9 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		if expired || ctx.Err() != nil || p.ctx.Err() != nil {
 			return false, nil
 		}
+		if asked && len(requests) == 0 {
+			batchInfo.checkingLogins.Store(true)
+		}
 		requests = append(requests, request{info, readPollLogin(info)})
 	}
 	p.mu.Lock()
@@ -300,6 +323,9 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		}
 		p.current[id] = key
 	}
+	if asked {
+		batchInfo.members = make(map[pollScope][]string)
+	}
 	var reads []*quotaRead
 	pending := map[pollScope]*quotaRead{}
 	for _, req := range requests {
@@ -310,6 +336,9 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 			close(r.done)
 			reads = append(reads, r)
 			continue
+		}
+		if asked && key.seat != "" && key.signIn == "" {
+			batchInfo.members[key] = append(batchInfo.members[key], id)
 		}
 		// Recheck after the host lookup. A worker may have finished while
 		// we were identifying a second sign-in to the same account.

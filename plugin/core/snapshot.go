@@ -340,6 +340,13 @@ func UniqueLabels(emails map[string]string) map[string]string {
 	return out
 }
 
+// MaskedLabels returns a consistent set of sign-in labels for a Refresh response.
+func (s *State) MaskedLabels() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.labelsLocked()
+}
+
 // labelsLocked names each account of each provider apart from the others (UniqueLabels).
 func (s *State) labelsLocked() map[string]string {
 	byProvider := map[string]map[string]string{}

@@ -20,7 +20,7 @@ import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/cons
 import { useQuotaPilotSnapshot } from '@/features/quota/hooks/useQuotaPilotSnapshot';
 import { snapshotAgeParts } from '@/features/quota/ledgerModel';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
-import { refreshUsage } from '@/features/quota/usageRefresh';
+import { refreshMessage, refreshUsage } from '@/features/quota/usageRefresh';
 import pageStyles from '@/features/quota/QuotaPage.module.scss';
 import headerStyles from '@/features/quota/components/QuotaHeader.module.scss';
 import styles from './App.module.scss';
@@ -97,24 +97,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     setError('');
     try {
       const result = await refreshUsage();
-      if (!result.complete) setError(t('quota_pilot.refresh_incomplete'));
-      else if (result.failed.length > 0)
-        setError(
-          t('quota_pilot.refresh_partial', {
-            count: result.failed.length,
-            list: result.failed
-              .map((f) =>
-                t('quota_pilot.refresh_account', {
-                  account: f.label || f.account,
-                  why: t(`quota_pilot.refresh_why_${f.failure}`, {
-                    status: f.status,
-                    defaultValue: f.failure,
-                  }),
-                })
-              )
-              .join(t('quota_usage.list_separator')),
-          })
-        );
+      setError(refreshMessage(t, result));
     } catch (err: unknown) {
       setError(
         `${t('quota_pilot.refresh_failed')}${err instanceof Error && err.message ? `: ${err.message}` : ''}`

@@ -403,6 +403,7 @@ export interface QuotaPilotRefreshFailure {
   label: string;
   failure: string;
   status: number;
+  additionalLabels: string[];
 }
 
 /** See docs/architecture.md#management-routes-and-the-page for counts and failure codes. */
@@ -410,6 +411,7 @@ export interface QuotaPilotRefreshResult {
   read: number;
   failed: QuotaPilotRefreshFailure[];
   complete: boolean;
+  loginTimeout: boolean;
 }
 
 /** How far back the Forecast view's chart reaches. */

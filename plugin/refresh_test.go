@@ -18,9 +18,10 @@ import (
 )
 
 type refreshReply struct {
-	Complete bool
-	Read     int
-	Failed   []pollOutcome
+	Complete     bool
+	LoginTimeout bool `json:"login_timeout"`
+	Read         int
+	Failed       []pollOutcome
 }
 
 func postRefresh(t *testing.T) refreshReply {
@@ -37,6 +38,48 @@ func postRefresh(t *testing.T) refreshReply {
 		t.Fatalf("refresh: %s, %v", raw, err)
 	}
 	return reply
+}
+
+func TestRefreshReportsLoginDeadlineOnlyAfterListing(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		files := h.files
+		h.files = nil
+		if got := postRefresh(t); got.Complete || got.LoginTimeout {
+			t.Fatalf("missing inventory: %+v", got)
+		}
+		h.files = files
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostAuthGet {
+				time.Sleep(21 * time.Second)
+			}
+			return h.call(method, payload)
+		}
+		got := postRefresh(t)
+		time.Sleep(2 * time.Second)
+		if got.Complete || !got.LoginTimeout || len(got.Failed) != 0 || len(h.reads) != 0 {
+			t.Fatalf("login timeout: %+v, reads %v", got, h.reads)
+		}
+	})
+}
+
+func TestRefreshReportsSignInsBehindOneFailedRead(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = append(h.files[1:], pluginapi.HostAuthFileEntry{ID: "codex-y.json", AuthIndex: "3", Provider: "codex", Email: "y@example.com"})
+		h.usage["codex-x.json"] = func() (int, string) { return 503, "" }
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostAuthGet {
+				index := payload.(pluginapi.HostAuthGetRequest).AuthIndex
+				return codexLogin(index, "team", "alice", "team")
+			}
+			return h.call(method, payload)
+		}
+		got := postRefresh(t)
+		if !got.Complete || got.Read != 0 || len(got.Failed) != 1 ||
+			got.Failed[0].Label != "x•••" || !slices.Equal(got.Failed[0].AdditionalLabels, []string{"y•••"}) ||
+			h.reads["codex-x.json"] != 1 || h.reads["codex-y.json"] != 0 {
+			t.Fatalf("Refresh %+v, reads %v", got, h.reads)
+		}
+	})
 }
 
 func TestBlindPickAndPoolLeaveRefreshRunning(t *testing.T) {
@@ -138,7 +181,7 @@ func TestRefreshSeparatesRefusedSeatUntilSignInRecovers(t *testing.T) {
 				}
 				got := postRefresh(t)
 				if !got.Complete || got.Read != 0 || len(got.Failed) != 1 || got.Failed[0].ID != "old.json" ||
-					got.Failed[0].Failure != "refused" || got.Failed[0].Status != tc.status || h.reads["new.json"] != 0 {
+					len(got.Failed[0].AdditionalLabels) != 0 || got.Failed[0].Failure != "refused" || got.Failed[0].Status != tc.status || h.reads["new.json"] != 0 {
 					t.Fatalf("first Refresh %+v, reads %v", got, h.reads)
 				}
 				snap := state.Build()

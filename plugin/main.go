@@ -855,7 +855,7 @@ func readForPick(in core.PickInput) {
 	ctx, cancel := context.WithTimeout(context.Background(), pickReadWait)
 	defer cancel()
 	complete, _, started := quotaPolls.poll(ctx, minRepoll, false, &quotaPolls.pick)
-	if !started {
+	if started == nil {
 		return
 	}
 	complete = complete && ctx.Err() == nil
@@ -1000,19 +1000,22 @@ func due(at, now time.Time, fresh time.Duration) bool {
 // pollOutcome identifies a shared read by the sign-in used to make it.
 // expiredScope marks a caller's timeout so /pool can report it without changing shared state.
 type pollOutcome struct {
-	ID           string `json:"account"`
-	Label        string `json:"label,omitempty"`
-	Failure      string `json:"failure,omitempty"`
-	Status       int    `json:"status,omitempty"`
-	expiredScope *pollScope
+	ID               string   `json:"account"`
+	Label            string   `json:"label,omitempty"`
+	Failure          string   `json:"failure,omitempty"`
+	Status           int      `json:"status,omitempty"`
+	AdditionalLabels []string `json:"additional_labels,omitempty"`
+	expiredScope     *pollScope
 }
 
-// refreshResponse flushes the readings from pollOnce before answering so the next report
+// refreshResponse flushes the quota readings before answering so the next report
 // includes them.
 func refreshResponse() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	complete, outcomes := pollOnce(ctx, minRepoll, true)
+	complete, outcomes, batch := quotaPolls.poll(ctx, minRepoll, true, nil)
+	deadline, _ := ctx.Deadline()
+	loginTimeout := !complete && batch != nil && batch.checkingLogins.Load() && !time.Now().Before(deadline)
 	readServed()
 	appendLog(state.TakeLog())
 	read, failed := 0, []pollOutcome{}
@@ -1021,12 +1024,13 @@ func refreshResponse() ([]byte, error) {
 			read++
 			continue
 		}
-		if info, ok := state.Account(o.ID); ok {
-			o.Label = info.Label
-		}
 		failed = append(failed, o)
 	}
-	body, errMarshal := json.Marshal(map[string]any{"read": read, "failed": failed, "complete": complete})
+	reply := map[string]any{"read": read, "failed": failed, "complete": complete}
+	if loginTimeout {
+		reply["login_timeout"] = true
+	}
+	body, errMarshal := json.Marshal(reply)
 	if errMarshal != nil {
 		return nil, errMarshal
 	}

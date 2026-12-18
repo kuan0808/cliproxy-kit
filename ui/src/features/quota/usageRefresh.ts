@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useSyncExternalStore } from 'react';
 import { quotaPilotApi } from '@/services/api';
 import type { QuotaPilotRefreshResult } from '@/types';
@@ -34,4 +35,26 @@ export async function refreshUsage(): Promise<QuotaPilotRefreshResult> {
   } finally {
     bumpUsageVersion();
   }
+}
+
+export function refreshMessage(t: TFunction, result: QuotaPilotRefreshResult): string {
+  if (!result.complete) {
+    return result.loginTimeout
+      ? t('quota_pilot.refresh_login_timeout')
+      : t('quota_pilot.refresh_incomplete');
+  }
+  const signIns = result.failed.flatMap((failure) => {
+    const why = t(`quota_pilot.refresh_why_${failure.failure}`, {
+      status: failure.status,
+      defaultValue: failure.failure,
+    });
+    return [failure.label || failure.account, ...failure.additionalLabels].map((account) =>
+      t('quota_pilot.refresh_account', { account, why })
+    );
+  });
+  if (!signIns.length) return '';
+  return t('quota_pilot.refresh_partial', {
+    count: signIns.length,
+    list: signIns.join(t('quota_usage.list_separator')),
+  });
 }

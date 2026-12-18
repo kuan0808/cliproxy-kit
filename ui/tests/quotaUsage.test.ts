@@ -6,7 +6,7 @@ import { QuotaUsageView, type QuotaUsageViewProps } from '@/features/quota/compo
 import { lensCards, usageQuery } from '@/features/quota/usageLens';
 import { buildLedger } from '@/features/quota/ledgerModel';
 import { SessionDetailView } from '@/features/quota/components/QuotaUsageTable';
-import { refreshUsage, useUsageVersion } from '@/features/quota/usageRefresh';
+import { refreshMessage, refreshUsage, useUsageVersion } from '@/features/quota/usageRefresh';
 import {
   formatDate,
   formatDayTime,
@@ -1572,12 +1572,60 @@ describe('refreshing usage', () => {
       })
     ).toEqual({
       read: 2,
-      failed: [{ account: 'codex-k.json', label: 'k•••', failure: 'refused', status: 401 }],
+      failed: [
+        {
+          account: 'codex-k.json',
+          label: 'k•••',
+          failure: 'refused',
+          status: 401,
+          additionalLabels: [],
+        },
+      ],
       complete: true,
+      loginTimeout: false,
     });
     // An older plugin answers with the count alone.
-    expect(normalizeQuotaPilotRefresh({ read: 1 })).toEqual({ read: 1, failed: [], complete: true });
+    expect(normalizeQuotaPilotRefresh({ read: 1 })).toEqual({
+      read: 1,
+      failed: [],
+      complete: true,
+      loginTimeout: false,
+    });
     expect(normalizeQuotaPilotRefresh({ read: 0, failed: [], complete: false }).complete).toBe(false);
+  });
+
+  test('Refresh distinguishes slow login checks and counts sign-ins behind one failed read', () => {
+    const failed = normalizeQuotaPilotRefresh({
+      failed: [
+        { account: 'x.json', label: 'x•••', failure: 'late', additional_labels: ['y•••'] },
+      ],
+    });
+    expect(failed.failed).toHaveLength(1);
+    const timeout = normalizeQuotaPilotRefresh({ complete: false, login_timeout: true });
+    for (const [locale, message, count] of [
+      ['en', 'checking sign-in details timed out', '2 sign-ins'],
+      ['zh-TW', '查詢登入資料時逾時', '2 份登入憑證'],
+      ['zh-CN', '查询登录信息时超时', '2 份登录凭据'],
+      ['ru', 'время проверки данных для входа истекло', '2 наборов учётных данных'],
+    ]) {
+      const t = i18n.getFixedT(locale);
+      expect(refreshMessage(t, timeout)).toContain(message);
+      const partial = refreshMessage(t, failed);
+      expect(partial).toContain(count);
+      expect(partial).toContain('x•••');
+      expect(partial).toContain('y•••');
+      expect(partial).not.toContain('x.json');
+    }
+    const en = i18n.getFixedT('en');
+    expect(refreshMessage(en, normalizeQuotaPilotRefresh({ complete: false }))).toContain(
+      'not listed its accounts'
+    );
+    const single = normalizeQuotaPilotRefresh({
+      failed: [{ account: 'x.json', label: 'x•••', failure: 'refused', status: 401 }],
+    });
+    expect(refreshMessage(en, single)).toContain('1 sign-in has no fresh quota reading');
+    expect(refreshMessage(en, single)).toContain('login refused, HTTP 401');
+    expect(refreshMessage(en, normalizeQuotaPilotRefresh({ read: 1 }))).toBe('');
   });
 
   test('a refresh has the view read again, even when the plugin could not read', async () => {
