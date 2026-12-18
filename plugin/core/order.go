@@ -208,7 +208,7 @@ func (s *State) referenceLocked(id string) string {
 	return ""
 }
 
-// orderParams adds to a ready row's parameters how the account order placed it.
+// params adds to a ready row's parameters how the account order placed it.
 func (n *orderNote) params(params map[string]string) {
 	params["order_by"] = n.by
 	if n.fallback != "" {
