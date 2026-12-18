@@ -179,6 +179,11 @@ The continuation tests check retry and replay only. They do not qualify caller i
 The matrix also excludes live clients, Claude WebSockets, upstream WebSockets, reconnects,
 third-party authentication, translated requests and other host builds.
 
+The plugin reads the Codex session and thread headers in the spellings the host's extractor
+accepts: `Session-Id`, else `Session_id`, and `Thread-Id`, else `Thread_id`. Two spellings of one
+header that name different ids are a conflict. The fixture sends both spellings, but no live trace
+has yet shown which one a Codex client sends.
+
 The host fixture does not test policy v1 activation. [Core tests](../plugin/core/principal_test.go)
 cover the provisional choice, the principal and the legacy fallback across activation.
 [ADR-0017](adr/0017-client-companions-and-session-ownership.md) defines the first-turn,

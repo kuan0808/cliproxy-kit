@@ -5,6 +5,7 @@ package main
 // See docs/route-identity.md for what these observations cannot establish.
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -33,6 +34,7 @@ const (
 type nativeSignals struct {
 	format, path, id, parent                         string
 	claude, metadata, sid, thread, cache, turnThread string
+	sidAlt, threadAlt                                string
 	tools, child, fork, socket                       bool
 }
 
@@ -55,6 +57,7 @@ func identityAt(format, model string, h http.Header, body []byte, m map[string]a
 			format: format, path: metadataText(m, "request_path"), id: info.SessionID, parent: info.ParentSessionID,
 			claude: h.Get("X-Claude-Code-Session-Id"), metadata: session.ClaudeMetadataSessionID(body),
 			sid: h.Get("Session-Id"), thread: h.Get("Thread-Id"), cache: gjson.GetBytes(body, "prompt_cache_key").String(),
+			sidAlt: h.Get("Session_id"), threadAlt: h.Get("Thread_id"),
 			turnThread: gjson.Get(h.Get("X-Codex-Turn-Metadata"), "thread_id").String(),
 			tools:      len(gjson.GetBytes(body, "tools").Array()) > 0, child: info.IsSubagent, fork: info.IsFork,
 			socket: strings.EqualFold(h.Get("Upgrade"), "websocket"),
@@ -267,6 +270,10 @@ func TestNativeRouteIdentity(t *testing.T) {
 		{"agent", messages, mainClaude, "X-Claude-Code-Agent-Id", "child", "claude:same:agent:child", "claude:same", false, core.PurposeChild, core.PurposeChild},
 		{"Claude conflict", messages, strings.Replace(mainClaude, "{", `{"metadata":{"user_id":"{\"session_id\":\"other\"}"},`, 1), "", "", "claude:same", "", false, core.PurposeUnknown, core.ReasonConflict},
 		{"Codex", responses, mainCodex, "", "", "codex:same", "", true, core.PurposeMain, ""},
+		{"underscore spelling", responses, mainCodex, "", "", "codex:same", "", true, core.PurposeMain, ""},
+		{"both spellings", responses, mainCodex, "", "", "codex:same", "", true, core.PurposeMain, ""},
+		{"session spellings differ", responses, mainCodex, "Session_id", "other", "codex:same", "", false, core.PurposeUnknown, core.ReasonConflict},
+		{"thread spellings differ", responses, mainCodex, "Thread_id", "other", "codex:same", "", false, core.PurposeUnknown, core.ReasonConflict},
 		{"review", responses, mainCodex, "X-Openai-Subagent", "review", "codex:same", "", false, core.PurposeReview, core.PurposeReview},
 		{"fork", responses, mainCodex, "X-Codex-Turn-Metadata", `{"forked_from_thread_id":"old"}`, "codex:same", "codex:old", false, core.PurposeFork, core.PurposeFork},
 		{"child one", responses, mainCodex, "Thread-Id", "one", "codex:one", "codex:same", false, core.PurposeChild, core.PurposeChild},
@@ -286,9 +293,18 @@ func TestNativeRouteIdentity(t *testing.T) {
 			if tc.header != "" {
 				h.Set(tc.header, tc.value)
 			}
-			if tc.name == "cache only" {
+			switch tc.name {
+			case "cache only":
 				h.Del("Session-Id")
 				h.Del("Thread-Id")
+			case "underscore spelling":
+				h.Del("Session-Id")
+				h.Del("Thread-Id")
+				h.Set("Session_id", "same")
+				h.Set("Thread_id", "same")
+			case "both spellings":
+				h.Set("Session_id", "same")
+				h.Set("Thread_id", "same")
 			}
 			sendIdentity(t, s, tc.path, tc.body, h, false)
 			x := hooks.observed(t, s, 1)[0]
@@ -333,10 +349,13 @@ func (r identityStage) mainHTTP() bool {
 	switch r.format {
 	case "claude":
 		return r.path == messages && r.claude != "" && r.id == "claude:"+r.claude &&
-			(r.metadata == "" || r.metadata == r.claude) && r.sid == "" && r.thread == ""
+			(r.metadata == "" || r.metadata == r.claude) && r.sid+r.thread+r.sidAlt+r.threadAlt == ""
 	case "openai-response":
-		return r.path == responses && r.claude == "" && r.sid != "" && r.thread == r.sid &&
-			r.id == "codex:"+r.thread && r.cache == r.thread && (r.turnThread == "" || r.turnThread == r.thread)
+		// Either spelling of the session and thread headers may name the thread, never two threads.
+		sid, thread := cmp.Or(r.sid, r.sidAlt), cmp.Or(r.thread, r.threadAlt)
+		return r.path == responses && r.claude == "" && sid != "" && thread == sid &&
+			(r.sidAlt == "" || r.sidAlt == sid) && (r.threadAlt == "" || r.threadAlt == thread) &&
+			r.id == "codex:"+thread && r.cache == thread && (r.turnThread == "" || r.turnThread == thread)
 	}
 	return false
 }

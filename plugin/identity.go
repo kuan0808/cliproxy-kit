@@ -33,7 +33,8 @@ func identityOf(format, scope string, h http.Header, body []byte, metadata map[s
 	}
 	id.Root = core.RootSession(info.SessionID, info.ParentSessionID)
 	claudeHeader := strings.TrimSpace(h.Get("X-Claude-Code-Session-Id"))
-	sessionHeader, thread := strings.TrimSpace(h.Get("Session-Id")), strings.TrimSpace(h.Get("Thread-Id"))
+	sessionHeader, sessionAgrees := codexID(h, "Session-Id", "Session_id")
+	thread, threadAgrees := codexID(h, "Thread-Id", "Thread_id")
 	tools := len(gjson.GetBytes(body, "tools").Array()) > 0
 	switch {
 	case strings.EqualFold(h.Get("Upgrade"), "websocket"):
@@ -62,7 +63,8 @@ func identityOf(format, scope string, h http.Header, body []byte, metadata map[s
 		// Codex names its thread three times: the session and thread headers and the cache key. A
 		// session named by one alone, or by two that differ, could be another caller's.
 		turnThread := gjson.Get(h.Get("X-Codex-Turn-Metadata"), "thread_id").String()
-		if claudeHeader != "" || sessionHeader == "" || thread != sessionHeader || info.SessionID != "codex:"+thread ||
+		if claudeHeader != "" || !sessionAgrees || !threadAgrees || sessionHeader == "" || thread != sessionHeader ||
+			info.SessionID != "codex:"+thread ||
 			gjson.GetBytes(body, "prompt_cache_key").String() != thread || turnThread != "" && turnThread != thread {
 			id.Reason = core.ReasonConflict
 			break
@@ -80,6 +82,34 @@ func identityOf(format, scope string, h http.Header, body []byte, metadata map[s
 		id.Reason = core.ReasonNoScope
 	}
 	return id
+}
+
+// codexID reads a Codex id header in the spellings the host's session extractor accepts, the
+// hyphenated one first, and reports whether every spelling present names the same id.
+func codexID(h http.Header, hyphen, underscore string) (string, bool) {
+	a, b := headerValue(h, hyphen), headerValue(h, underscore)
+	if a == "" {
+		return b, true
+	}
+	return a, b == "" || b == a
+}
+
+// headerValue reads a header as the host's session extractor does: the canonical key first, then
+// any key equal to it ignoring case.
+func headerValue(h http.Header, name string) string {
+	if v := cliproxysession.NormalizeExplicitID(h.Get(name)); v != "" {
+		return v
+	}
+	for k, vs := range h {
+		if strings.EqualFold(k, name) {
+			for _, v := range vs {
+				if v = cliproxysession.NormalizeExplicitID(v); v != "" {
+					return v
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // usageScope is the caller scope of the principal a usage record was accepted from, derived the
