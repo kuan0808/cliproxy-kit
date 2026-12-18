@@ -47,6 +47,7 @@ import {
 import {
   extraUsageKind,
   inPickOrder,
+  parseModelChoice,
   withinClaude,
   type LedgerPick,
   type PickRow,
@@ -83,11 +84,18 @@ export interface QuotaLedgerProps {
 
 export function QuotaLedger(props: QuotaLedgerProps) {
   const [showEmails, setShowEmails] = useState(() => readQuotaUiState()?.showEmails ?? false);
-  const [choice, setChoice] = useState(() => readQuotaUiState()?.ledgerModel ?? '');
-  // A session id is not kept in the browser: it is chosen again each time.
-  const [session, setSession] = useState('');
+  // The model and session are not kept in the browser: they are chosen again each time.
+  const [choice, setChoice] = useState('');
+  const [chosenSession, setSession] = useState('');
   const timeline = useQuotaPilotTimeline('7d');
   const live = props.snapshot.status === 'live' ? props.snapshot.snapshot : null;
+  // A session the snapshot no longer lists for the chosen provider is previewed as a new one.
+  const provider = parseModelChoice(choice)?.provider;
+  const session = live?.sessions.some(
+    (item) => item.id === chosenSession && item.provider === provider
+  )
+    ? chosenSession
+    : '';
   const pick = useQuotaPilotPick(choice, session, live?.generatedAtMs ?? null);
   const cooling = useClaudeModelCooling(
     Object.entries(live?.config.fallbackMap ?? {}).some(([from, to]) => withinClaude(from, to)),
@@ -104,10 +112,7 @@ export function QuotaLedger(props: QuotaLedgerProps) {
         writeQuotaUiState({ showEmails: value });
       }}
       choice={choice}
-      onChoice={(value) => {
-        setChoice(value);
-        writeQuotaUiState({ ledgerModel: value });
-      }}
+      onChoice={setChoice}
       session={session}
       onSession={setSession}
       pick={pick}

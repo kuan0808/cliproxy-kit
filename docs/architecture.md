@@ -1098,8 +1098,8 @@ many accounts need attention or rest, and how old the snapshot is; beside it, **
 are the three views as tabs (Ledger, Usage, Forecast), the provider filter and the search. The
 quota window looked at (Weekly, a model's week such as Weekly Fable, and on Usage the 5-hour one)
 is one choice for the whole page, and a run-out line on the Ledger opens the Forecast on its own.
-The view, the provider, the window, the Usage period, each Forecast card's Details and the
-Ledger's model are kept in the browser (`quota-pilot.uiState`), so the page opens as it was left.
+The view, the provider, the window, the Usage period and each Forecast card's Details are kept in
+the browser (`quota-pilot.uiState`), so the page opens as it was left.
 
 The Ledger has a card per provider. Its first row adds up use for each window the displayed
 accounts report, with a segment and 100% capacity per account. The row names unread accounts
@@ -1190,10 +1190,10 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
    path answers 404, so model-level cooling reads as off.
 4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
-   `all`, with `"ledgerModel":"claude|claude-fable-5-2"` for the likely pick, `forecast` with
-   `claude`), `cli-proxy-language` to `{"state":{"language":"en"}}` (or
+   `all`, `forecast` with `claude`), `cli-proxy-language` to `{"state":{"language":"en"}}` (or
    `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}` with the browser's colour scheme
-   dark too, and any key in `sessionStorage` `quota-pilot.managementKey`; reload, fit the viewport's
+   dark too, and any key in `sessionStorage` `quota-pilot.managementKey`; reload. For the Ledger,
+   choose `claude-fable-5-2` in the page's model select for the likely pick. Fit the viewport's
    height to the page's content, and shoot it into `docs/images/usage.png`, `ledger.png` or
    `forecast.png` (or `docs/images/zh-TW/`). For `projects.png`, open Usage on Claude, pick the
    Weekly Fable card and shoot only the Projects and sessions card below it.

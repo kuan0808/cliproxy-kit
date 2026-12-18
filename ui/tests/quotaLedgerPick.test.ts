@@ -360,7 +360,7 @@ describe('reading the pick changes nothing', () => {
     answer(404, { error: 'not_found' });
     expect(await quotaPilotApi.getClaudeModelCooling()).toBe(false);
     answer(500, { error: 'read_failed' });
-    expect(quotaPilotApi.getClaudeModelCooling()).rejects.toThrow();
+    await expect(quotaPilotApi.getClaudeModelCooling()).rejects.toThrow();
     expect(calls.every((call) => call.url.endsWith(CLAUDE_MODEL_COOLING_PATH))).toBe(true);
     expect(calls.every((call) => call.method === 'GET')).toBe(true);
   });

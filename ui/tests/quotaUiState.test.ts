@@ -75,7 +75,6 @@ describe('quota ui state', () => {
         forecastDetails: 'claude',
         window: 'week',
         usagePeriod: 'year',
-        ledgerModel: 'claude',
       })
     );
     expect(readQuotaUiState()).toStrictEqual({
@@ -85,15 +84,7 @@ describe('quota ui state', () => {
       forecastDetails: undefined,
       window: undefined,
       usagePeriod: undefined,
-      ledgerModel: undefined,
     });
-    // The Ledger's model is "provider|model", nothing else.
-    storage.setItem(KEY, JSON.stringify({ ledgerModel: 'claude|claude-opus-5-5' }));
-    expect(readQuotaUiState()?.ledgerModel).toBe('claude|claude-opus-5-5');
-    for (const ledgerModel of ['a|b|c', 7]) {
-      storage.setItem(KEY, JSON.stringify({ ledgerModel }));
-      expect(readQuotaUiState()?.ledgerModel).toBeUndefined();
-    }
     // A window is the 5-hour one, the week, or a model's own week.
     for (const window of ['5h', '7d', '7d_opus', '7d_claude_haiku', '7d_gpt_5']) {
       storage.setItem(KEY, JSON.stringify({ window }));
