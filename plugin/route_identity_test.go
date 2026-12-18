@@ -39,6 +39,8 @@ type nativeSignals struct {
 type identityStage struct {
 	nativeSignals
 	scope, model, canonical, request, trace string
+	// identity is what the plugin itself reads of the request (identityOf).
+	identity core.RouteIdentity
 }
 
 func metadataText(m map[string]any, k string) string {
@@ -72,13 +74,16 @@ func (h *identityHooks) HasModelRouters() bool { return true }
 func (h *identityHooks) RouteModel(ctx context.Context, r pluginapi.ModelRouteRequest) (pluginapi.ModelRouteResponse, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.routes = append(h.routes, identityAt(r.SourceFormat, r.RequestedModel, r.Headers, r.Body, r.Metadata))
+	at := identityAt(r.SourceFormat, r.RequestedModel, r.Headers, r.Body, r.Metadata)
+	at.identity = identityOf(r.SourceFormat, callerScope(r.Metadata), r.Headers, r.Body, r.Metadata)
+	h.routes = append(h.routes, at)
 	return h.stubHooks.RouteModel(ctx, r)
 }
 
 func intercepted(r pluginapi.RequestInterceptRequest) identityStage {
 	at := identityAt(r.SourceFormat, r.Model, r.Headers, r.Body, r.Metadata)
 	at.scope, at.request, at.trace = r.CallerScope, r.RequestID, r.TraceID
+	at.identity = identityOf(r.SourceFormat, r.CallerScope, r.Headers, r.Body, r.Metadata)
 	return at
 }
 
@@ -255,23 +260,24 @@ func TestNativeRouteIdentity(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, body, header, value, id, parent string
 		local                                       bool
+		purpose, reason                             string // what the plugin reads: identityOf
 	}{
-		{"Claude", messages, mainClaude, "", "", "claude:same", "", true},
-		{"title", messages, `{"model":"` + contractModel + `","messages":[{"role":"user","content":"title"}],"max_tokens":8,"stream":true}`, "", "", "claude:same", "", false},
-		{"agent", messages, mainClaude, "X-Claude-Code-Agent-Id", "child", "claude:same:agent:child", "claude:same", false},
-		{"Claude conflict", messages, strings.Replace(mainClaude, "{", `{"metadata":{"user_id":"{\"session_id\":\"other\"}"},`, 1), "", "", "claude:same", "", false},
-		{"Codex", responses, mainCodex, "", "", "codex:same", "", true},
-		{"review", responses, mainCodex, "X-Openai-Subagent", "review", "codex:same", "", false},
-		{"fork", responses, mainCodex, "X-Codex-Turn-Metadata", `{"forked_from_thread_id":"old"}`, "codex:same", "codex:old", false},
-		{"child one", responses, mainCodex, "Thread-Id", "one", "codex:one", "codex:same", false},
-		{"child two", responses, mainCodex, "Thread-Id", "two", "codex:two", "codex:same", false},
-		{"cache-derived session", responses, mainCodex, "Session-Id", "cache", "codex:same", "codex:cache", false},
-		{"unknown purpose", responses, `{"model":"` + contractCodexModel + `","input":"hi","prompt_cache_key":"same","stream":true}`, "", "", "codex:same", "", false},
-		{"cache only", responses, mainCodex, "", "", "pck:same", "", false},
-		{"cache override", responses, strings.Replace(mainCodex, "same", "cache", 1), "", "", "codex:same", "", false},
-		{"thread conflict", responses, mainCodex, "X-Codex-Turn-Metadata", `{"thread_id":"other"}`, "codex:same", "", false},
-		{"mixed protocols", responses, mainCodex, "X-Claude-Code-Session-Id", "wrong", "claude:wrong", "", false},
-		{"compact", responses + "/compact", `{"model":"` + contractCodexModel + `","input":[]}`, "", "", "codex:same", "", false},
+		{"Claude", messages, mainClaude, "", "", "claude:same", "", true, core.PurposeMain, ""},
+		{"title", messages, `{"model":"` + contractModel + `","messages":[{"role":"user","content":"title"}],"max_tokens":8,"stream":true}`, "", "", "claude:same", "", false, core.PurposeSide, core.PurposeSide},
+		{"agent", messages, mainClaude, "X-Claude-Code-Agent-Id", "child", "claude:same:agent:child", "claude:same", false, core.PurposeChild, core.PurposeChild},
+		{"Claude conflict", messages, strings.Replace(mainClaude, "{", `{"metadata":{"user_id":"{\"session_id\":\"other\"}"},`, 1), "", "", "claude:same", "", false, core.PurposeUnknown, core.ReasonConflict},
+		{"Codex", responses, mainCodex, "", "", "codex:same", "", true, core.PurposeMain, ""},
+		{"review", responses, mainCodex, "X-Openai-Subagent", "review", "codex:same", "", false, core.PurposeReview, core.PurposeReview},
+		{"fork", responses, mainCodex, "X-Codex-Turn-Metadata", `{"forked_from_thread_id":"old"}`, "codex:same", "codex:old", false, core.PurposeFork, core.PurposeFork},
+		{"child one", responses, mainCodex, "Thread-Id", "one", "codex:one", "codex:same", false, core.PurposeChild, core.PurposeChild},
+		{"child two", responses, mainCodex, "Thread-Id", "two", "codex:two", "codex:same", false, core.PurposeChild, core.PurposeChild},
+		{"cache-derived session", responses, mainCodex, "Session-Id", "cache", "codex:same", "codex:cache", false, core.PurposeChild, core.PurposeChild},
+		{"unknown purpose", responses, `{"model":"` + contractCodexModel + `","input":"hi","prompt_cache_key":"same","stream":true}`, "", "", "codex:same", "", false, core.PurposeUnknown, core.ReasonNoTools},
+		{"cache only", responses, mainCodex, "", "", "pck:same", "", false, core.PurposeUnknown, core.ReasonConflict},
+		{"cache override", responses, strings.Replace(mainCodex, "same", "cache", 1), "", "", "codex:same", "", false, core.PurposeUnknown, core.ReasonConflict},
+		{"thread conflict", responses, mainCodex, "X-Codex-Turn-Metadata", `{"thread_id":"other"}`, "codex:same", "", false, core.PurposeUnknown, core.ReasonConflict},
+		{"mixed protocols", responses, mainCodex, "X-Claude-Code-Session-Id", "wrong", "claude:wrong", "", false, core.PurposeUnknown, core.ReasonConflict},
+		{"compact", responses + "/compact", `{"model":"` + contractCodexModel + `","input":[]}`, "", "", "codex:same", "", false, core.PurposeCompact, core.PurposeCompact},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := startContractService(t, 0, nil)
@@ -291,6 +297,12 @@ func TestNativeRouteIdentity(t *testing.T) {
 			if x.route.mainHTTP() != tc.local || x.correlated() != tc.local {
 				t.Fatalf("identity fixture expects main HTTP and correlated usage = %t, route %v", tc.local, x.route.nativeSignals)
 			}
+			// The plugin reads the same at routing and interception, and only a main turn qualifies.
+			got := x.route.identity
+			if got != x.before.identity || got.Main() != tc.local || got.Purpose != tc.purpose || got.Reason != tc.reason ||
+				got.Scope != session.CallerScope(contractKey) || tc.reason != core.ReasonConflict && got.Root != core.RootSession(tc.id, tc.parent) {
+				t.Fatalf("plugin read purpose %q reason %q root %q main %t at routing, intercept agrees %t", got.Purpose, got.Reason, got.Root, got.Main(), got == x.before.identity)
+			}
 		})
 	}
 }
@@ -302,7 +314,7 @@ func TestNativeRouteIdentityWebSocket(t *testing.T) {
 	frames := hooks.observed(t, s, 2)
 	for _, x := range frames {
 		x.check(t, contractKey, responses, "codex:same", "", contractCodexModel, contractCodexModel)
-		if !x.route.socket || x.correlated() {
+		if !x.route.socket || x.correlated() || x.route.identity.Main() || x.before.identity.Reason != core.ReasonSocket {
 			t.Fatal("socket must be distinguishable and unqualified")
 		}
 	}
@@ -421,7 +433,8 @@ func TestNativeRouteIdentityMissingScope(t *testing.T) {
 			defer hooks.mu.Unlock()
 			if w.Code != http.StatusOK || len(hooks.routes) != 1 || len(hooks.before) != 1 || len(picks) != 1 ||
 				hooks.routes[0].id != tc.session || hooks.routes[0].scope != "" || hooks.before[0].scope != "" ||
-				metadataText(picks[0].Options.Metadata, "caller_scope") != "" || hooks.routes[0].mainHTTP() {
+				metadataText(picks[0].Options.Metadata, "caller_scope") != "" || hooks.routes[0].mainHTTP() ||
+				hooks.routes[0].identity.Main() || hooks.before[0].identity.Reason != core.ReasonNoScope {
 				t.Fatal("expected a native session without accepted scope or policy v1 eligibility")
 			}
 		})

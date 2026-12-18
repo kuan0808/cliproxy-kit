@@ -118,7 +118,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 			return "route needs provider and model"
 		}
 		// No account is chosen until the first routed reply, so a route writes no switch record.
-		s.startRouteLocked(root, Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now}, "user", "", now)
+		s.startRouteLocked(root, Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now, scope: sess.Principal}, "user", "", now)
 		sess.Generation++
 		sess.GenerationAt = now
 		s.endEpisodesOfLocked(root)
@@ -535,7 +535,7 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 	v.Provider, v.Model = s.nextLocked(root, sess)
 	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok {
 		v.Route = &r
-		if r.Auto && s.cfg.Policy.Mode == "policy" {
+		if r.Auto && !r.qualified && s.cfg.Policy.Mode == "policy" {
 			v.RouteNote = suspendedFallback
 		}
 	}

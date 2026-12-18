@@ -167,6 +167,12 @@ type Route struct {
 	Auto     bool      `json:"auto"`
 	From     string    `json:"from,omitempty"`
 	At       time.Time `json:"at"`
+	// scope is the caller scope of the principal the route was set for: the session's verified
+	// principal, or the caller whose request started it. qualified marks an automatic route a
+	// verified main turn committed under policy v1 (verifyPrincipalLocked). In memory only: a
+	// restart forgets both.
+	scope     string
+	qualified bool
 }
 
 // ttl is how long a binding lasts unused: one the user chose as long as a session can be resumed.
@@ -210,6 +216,10 @@ type Usage struct {
 	TierAsked      string // the service tier the client asked for, as the host read it; "auto" for none
 	TierServed     string // the service tier the provider reported serving it at; "" when it did not say
 	ClientKey      string // the client key the proxy accepted the request with
+	// Scope is the caller scope of the principal the host accepted the request from, derived from
+	// that principal for the record and never kept; "" when the host's own access check did not
+	// accept it.
+	Scope string
 	// ErrorText is a failed attempt's error, read to classify it and never kept; Latency how long
 	// the attempt waited; TTFT its time to the first response, 0 when none came.
 	ErrorText string
@@ -233,6 +243,9 @@ type session struct {
 	// without api-keys), once Owned: only that key's band commands it.
 	Client string
 	Owned  bool
+	// Principal is the caller scope of the session's owner, verified by a correlated main success
+	// under the owner's key (verifyPrincipalLocked). In memory only: never written or shown.
+	Principal string
 	// RoutedModel is the model its last main turn was picked for, which the proxy's picks name (an
 	// alias as the client named it, a route's model); Model is the one the executor ran.
 	RoutedModel string
@@ -317,6 +330,9 @@ type State struct {
 	// tell a conversation turn from a side request of the same session; and, once an attempt
 	// answered one, what answered it, so a tool's own record is told from another attempt.
 	traces map[string]trace
+	// provisional holds the local automatic replacements chosen for qualified main turns, until a
+	// turn one served succeeds. In memory only.
+	provisional map[provisionalKey]provisional
 	// taken are the host's ids of the usage records lately taken, so one handed over again is not
 	// counted twice: in memory only, the oldest let go (takenLocked).
 	taken     map[string]struct{}
@@ -386,28 +402,29 @@ func New(bootID string, now func() time.Time) *State {
 		now = time.Now
 	}
 	return &State{
-		cfg:        Config{}.Normalized(),
-		now:        now,
-		bootID:     bootID,
-		creds:      map[string]*Cred{},
-		bindings:   map[string]*Binding{},
-		sessions:   map[string]*session{},
-		routes:     map[string]Route{},
-		traces:     map[string]trace{},
-		taken:      map[string]struct{}{},
-		displaced:  map[string]map[string]leaving{},
-		failures:   map[string]map[string]*Cause{},
-		listed:     map[string]map[string]time.Time{},
-		failedAt:   map[string]time.Time{},
-		refusals:   map[string]refusal{},
-		episodes:   map[episodeKey]*episode{},
-		hung:       map[episodeKey]bool{},
-		elsewhere:  map[episodeKey]time.Time{},
-		inflight:   map[episodeKey]time.Time{},
-		recorded:   make(chan struct{}),
-		identities: map[string]Identity{},
-		servingIDs: map[string]servingIdentity{},
-		clients:    map[string]time.Time{},
+		cfg:         Config{}.Normalized(),
+		now:         now,
+		bootID:      bootID,
+		creds:       map[string]*Cred{},
+		bindings:    map[string]*Binding{},
+		sessions:    map[string]*session{},
+		routes:      map[string]Route{},
+		traces:      map[string]trace{},
+		provisional: map[provisionalKey]provisional{},
+		taken:       map[string]struct{}{},
+		displaced:   map[string]map[string]leaving{},
+		failures:    map[string]map[string]*Cause{},
+		listed:      map[string]map[string]time.Time{},
+		failedAt:    map[string]time.Time{},
+		refusals:    map[string]refusal{},
+		episodes:    map[episodeKey]*episode{},
+		hung:        map[episodeKey]bool{},
+		elsewhere:   map[episodeKey]time.Time{},
+		inflight:    map[episodeKey]time.Time{},
+		recorded:    make(chan struct{}),
+		identities:  map[string]Identity{},
+		servingIDs:  map[string]servingIdentity{},
+		clients:     map[string]time.Time{},
 	}
 }
 
@@ -1327,6 +1344,9 @@ func (s *State) Observe(u Usage) {
 		// The key whose request it first served owns it; one that only failed under its id does not.
 		sess.Client, sess.Owned = clientID(u.ClientKey), true
 	}
+	if known {
+		s.verifyPrincipalLocked(sess, tr, u, root, now)
+	}
 	if supported {
 		s.commitLocked(provider, u.SessionID, root, u.AuthID, model, tr.Thread, known && tr.Side, at, now)
 	}
@@ -2107,6 +2127,11 @@ func (s *State) sweepLocked(now time.Time) {
 	for id, tr := range s.traces {
 		if now.Sub(tr.At) > traceTTL {
 			delete(s.traces, id)
+		}
+	}
+	for key, p := range s.provisional {
+		if now.Sub(p.at) > provisionalTTL {
+			delete(s.provisional, key)
 		}
 	}
 }

@@ -779,8 +779,10 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   request, it reads every account's quota (masked labels, no emails or paths) and each Codex
   account's credit balance. The key on a session's first successful request owns its
   [band controls](docs/architecture.md#management-routes-and-the-page), including naming
-  the session and switching accounts. Avoid reusing Claude session ids across keys because
-  [existing routes are looked up by session id alone](docs/route-identity.md#compatibility-boundary).
+  the session and switching accounts. Another key sending the same session id gets the model
+  it asked for, not the owner's route. The plugin keeps that link in memory, so after a restart
+  it [holds again from the owner's next successful turn](docs/route-identity.md#compatibility-boundary).
+  Avoid reusing Claude session ids across keys.
   Give keys only to people you would show your usage and your Codex credit balance to.
   A key removed from the proxy keeps reading both for up to a week. A proxy that asks for
   no key gives the same access to anyone who can reach it once it has served a request

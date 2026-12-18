@@ -267,7 +267,9 @@ account running out is not this: the session moves to another account first, as 
 The flat-map router uses `X-Claude-Code-Session-Id` for lookup. To establish or reconsider an
 automatic route, it treats a request with tools or a thread continuation as a main turn unless
 the body metadata identifies a child. An agent id in a header alone escapes that check.
-See the [native request evidence](route-identity.md) for the limits of this rule. Selecting another
+See the [native request evidence](route-identity.md) for the limits of this rule. A standing
+route belongs to the session's [principal](route-identity.md#route-principal). Another accepted
+caller sending the same session id gets the model it asked for. Selecting another
 main model ignores a model-scoped route while evaluating the newly requested model's own
 fallback; a new route replaces the old one. Core publishes `session.fallback: {provider, model}`
 when the session's next-turn model is exhausted on every account. It uses the automatic route's
@@ -1061,8 +1063,10 @@ Only the floor, polling interval, context overrides and [recovery](#when-an-acco
 support nondefault values here. The compiler rejects nondefault ordering, replacement, switching
 and transfer options.
 An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
-a header cannot prove caller scope. Existing automatic routes are suspended, including ones
-restored from disk. Only active v1 blocks requests matching a suspended route for lack of
+a header cannot prove caller scope. Only a qualified main turn could take a local automatic
+replacement, provisional for its caller until that turn succeeds
+([route principal](route-identity.md#route-principal)). Existing automatic routes are
+suspended, including ones restored from disk. Only active v1 blocks requests matching a suspended route for lack of
 caller scope, even if routing raced the reload. In both `policy` and `safe`, the Ledger excludes
 inactive routes from fallback counts. The session retains `route` for Back, while `model` names
 the requested model. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md) for the rationale.
@@ -1191,8 +1195,9 @@ snapshot, but the plugin rejects switch, route and Back commands.
 successful usage record with an account. Even a side request or child session can establish
 that owner. From then on, only the owner's key can read, name or control that session through
 the band. The session expires after 24 hours of inactivity unless a user-chosen binding or
-route keeps it alive. The band checks
-do not isolate [route lookup](route-identity.md#compatibility-boundary) between callers.
+route keeps it alive. Routing keeps other callers off a session's route by its
+[principal](route-identity.md#route-principal). The plugin holds that in memory, so after a
+restart it applies again from the owner's next successful main turn.
 
 Per-model fallback aggregates (`providers.*.fallbacks`: source, target and session count) are
 management-only. `BuildForBand` removes them for every client key, including a session's owner;

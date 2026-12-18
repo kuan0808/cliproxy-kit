@@ -365,7 +365,7 @@ func usage(raw []byte) ([]byte, error) {
 		TraceID: r.TraceID, AuthID: r.AuthID, AuthIndex: r.AuthIndex, Failed: r.Failed, StatusCode: r.Failure.StatusCode,
 		RequestedAt: r.RequestedAt, Input: r.Detail.InputTokens, Output: r.Detail.OutputTokens, Reasoning: r.Detail.ReasoningTokens,
 		CacheRead: r.Detail.CacheReadTokens, CacheCreation: r.Detail.CacheCreationTokens,
-		ResponseHeader: r.ResponseHeaders, TierAsked: tierOf(r.ServiceTier), TierServed: servedTier(r), ClientKey: r.APIKey,
+		ResponseHeader: r.ResponseHeaders, TierAsked: tierOf(r.ServiceTier), TierServed: servedTier(r), ClientKey: r.APIKey, Scope: usageScope(r),
 		ErrorText: r.Failure.Body, Latency: r.Latency, TTFT: r.TTFT,
 	})
 	return okEnvelope(map[string]any{})
@@ -535,6 +535,7 @@ func route(raw []byte) ([]byte, error) {
 		MaxOutput:      int(gjson.GetBytes(req.Body, "max_tokens").Int()),
 		Available:      req.AvailableProviders,
 		Turn:           conversationTurn(req.Body),
+		Identity:       identityOf(req.SourceFormat, callerScope(req.Metadata), req.Headers, req.Body, req.Metadata),
 	}
 	d := state.Route(in)
 	for {
@@ -659,6 +660,8 @@ func intercept(raw []byte) ([]byte, error) {
 		Tier:           askedTier(req.SourceFormat, req.Body),
 		Remote:         otherDevice(req.Headers) != "",
 		Path:           pathOf(req.Metadata),
+		Identity:       identityOf(req.SourceFormat, req.CallerScope, req.Headers, req.Body, req.Metadata),
+		Mode:           requestMode(req.SourceFormat, req.Headers, req.Body),
 	}
 	if state.NeedsThreadAccountList(in) {
 		if infos, ok := readInventory(); ok {

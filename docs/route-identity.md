@@ -5,7 +5,8 @@ A header alone cannot prove who received a reply. On a reused Codex WebSocket, e
 successful executions can have the same trace. Keep personal controls unavailable on that evidence.
 
 This is an assessment for [ADR-0017](adr/0017-client-companions-and-session-ownership.md).
-The tests add no resolver, storage, command or permission to 0.4.1.
+The plugin now acts on it as [the route principal](#route-principal) describes. That adds no
+storage, command or permission to 0.4.1.
 
 ## Reproduce the observations
 
@@ -40,7 +41,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestRequestFacts' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
@@ -115,6 +116,51 @@ a turn that actually failed. Versions 8.0.67 and 8.0.68 bracket the change in re
 An upstream account binding does not establish the caller's identity. Continuations remain
 unqualified for new personal controls.
 
+## Route principal
+
+[`identityOf`](../plugin/identity.go) reads each request at routing and again before auth:
+the caller scope, protocol, canonical root and purpose. The purpose is `main`, `child`, `fork`,
+`review`, `side`, `compact` or `unknown`. Anything other than a qualified main turn also gets a
+bounded reason: `no_scope`, `no_session`, `unknown_format`, `socket`, `conflict` or `no_tools`.
+Only the **Candidate** rows of the matrix give a qualified main turn. No Claude-only header,
+client ownership claim or pick ID is needed.
+
+* **Principal.** A session's principal is the caller scope of a correlated main success. The
+  successful usage record must join a qualified main intercept by trace, with the same scope,
+  root and generation, under the key that owns the session. The plugin derives that scope from
+  the accepted native key and keeps it in memory only. It never writes or shows it.
+* **Standing routes.** A route belongs to the session's principal. Before one is verified, a
+  route belongs to the caller whose request started it. Another accepted caller sending the same
+  session id gets the model it asked for. Its decision carries the reason `caller_mismatch`, and
+  interception neither redirects nor stops its request.
+* **Local automatic replacement under policy v1.** A qualified main turn gets a provisional
+  choice for that caller alone. It is keyed by caller scope, protocol, root, requested model and
+  the session's generation. It needs no earlier success. A thread continuation on it is replayed
+  without the thread. The choice becomes the session's route only once a turn it served succeeds
+  under the same caller, root, purpose and generation. Otherwise it expires after 15 minutes.
+  Any other request gets the model it asked for. Policy v1 accepts no replacement rules yet,
+  so this path has no effect until a later release adds them.
+* **Legacy mode.** The header-only first turn is unchanged. A route it starts belongs to the
+  caller scope that started it, when the host supplied one.
+* **Request mode.** Interception records each Claude execution's mode: `standard` only for a
+  plain literal model with no speed or tier asking otherwise, `fast` for fast mode, otherwise
+  `unknown`. It also records a 1M variant, by model suffix or beta, and the models its advisor
+  tools and fallbacks name. The record is kept with the execution's trace alone.
+
+This adds no personal action, crossing or reminder. Any later one needs a verified successful
+owner. Use and Back keep their 0.4.1 owner and session checks.
+
+### Proof gate for extra usage
+
+| Proof | Result | Test |
+| --- | --- | --- |
+| P2: each pick joins exactly one intercept record and its mode | Pass on 8.1.23, through the pick's optional request and trace IDs. Fail on 8.0.66 to 8.0.69, whose picks carry neither ID. | [`TestP2EveryPickJoinsItsOwnInterceptRecord`, `TestP2NoJoinWithoutOneLiveRecord`](../plugin/proof_gate_test.go) |
+| P3: a selector bound to exactly one verified caller | Pass on 8.0.66, 8.0.69 and 8.1.23 | [`TestP3ASelectorFollowsOneVerifiedPrincipal`](../plugin/proof_gate_test.go), [`TestASelectorIsBoundToExactlyOnePrincipal`](../plugin/core/selector_test.go) |
+
+The P2 join exists only in the test. Nothing the plugin ships reads a pick ID. The P3 selector
+has no caller in the plugin and stores nothing. Its test checks that no caller scope or key
+appears in any snapshot, usage view, timeline, band, pool, export, listing, error or file.
+
 ## What remains unqualified
 
 The service fixture pairs route, intercept and pick observations by scripted order. For N HTTP
@@ -128,7 +174,8 @@ The continuation tests check retry and replay only. They do not qualify caller i
 The matrix also excludes live clients, Claude WebSockets, upstream WebSockets, reconnects,
 third-party authentication, translated requests and other host builds.
 
-The fixture does not test policy v1 ownership or invalidation.
+The host fixture does not test policy v1 activation. [Core tests](../plugin/core/principal_test.go)
+cover the provisional choice, the principal and the legacy fallback across activation.
 [ADR-0017](adr/0017-client-companions-and-session-ownership.md) defines the first-turn,
 generation and ownership checks. A local first turn needs no trusted build match.
 Existing pool access keeps its own checks.
@@ -139,7 +186,7 @@ Existing pool access keeps its own checks.
 | --- | --- |
 | 0.4.1 behavior, measured on this checkout | The flat map can run Opus for a used-up Fable on a main turn. A band command before successful service is rejected. |
 | Upgrade in legacy mode, draft, export, pending or failed first adoption, verified rollback | Preserve that same behavior. These transitions are expectations only. |
-| Active policy v1, including file adoption | Require accepted caller scope. Invalid settings cannot reactivate ignored flat fields. This restriction is pending. |
+| Active policy v1, including file adoption | Require a qualified main turn with accepted caller scope. A header-only turn gets the model it asked for. Invalid settings cannot reactivate ignored flat fields. |
 
 The [two manual paths](adr/0015-ordered-replacements-and-confirmation.md) use the same
 `route` command. Tests exercise the mapped exhaustion alert and a menu choice with quota left
@@ -150,7 +197,9 @@ which models a particular band displayed, client confirmation behavior or safe t
 The [mixed-version checks](architecture.md#existing-manual-routes) separately compare the
 band and plugin with the tagged 0.4.1 versions.
 
-**Legacy limitation.** The current model router looks up a standing route by the Claude
-session header alone. A separate caller reusing that ID can receive the same route decision.
-The band's command check does not isolate this lookup. Do not use that lookup or a legacy
+**Legacy limitation.** The router still finds a standing route by session id. A caller the
+host accepted under another scope does not receive it. The principal and the route's caller
+live in memory only. After a restart, a route restored from disk follows the session header
+until the owner's next correlated main success. A request without caller scope, such as one
+to a proxy that asks for no key, is never a mismatch. Do not use the lookup or a legacy
 ownership record as proof for new controls. No new cross-provider action is enabled.

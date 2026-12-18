@@ -52,6 +52,8 @@ type RouteInput struct {
 	// Turn lets the legacy router establish or reconsider an automatic route.
 	// It does not prove that the request came from the main conversation.
 	Turn bool
+	// Identity is who sent the request and why. Under policy v1 it alone decides a main turn.
+	Identity RouteIdentity
 }
 
 // RouteDecision sends a request to another model when Handled. Recheck asks for a fresh host
@@ -76,8 +78,17 @@ func (s *State) routeOfLocked(root, requested string) (Route, bool) {
 }
 
 func (s *State) routeActiveLocked(r Route) bool {
-	return !r.Auto || s.cfg.Policy.Mode != "policy" && s.cfg.Policy.Mode != "safe"
+	return !r.Auto || r.qualified || !s.scopedLocked()
 }
+
+// scopedLocked is policy v1 in effect: an automatic replacement then needs a verified caller.
+func (s *State) scopedLocked() bool {
+	return s.cfg.Policy.Mode == "policy" || s.cfg.Policy.Mode == "safe"
+}
+
+// unverifiedCaller is the route note of a turn policy v1 cannot replace automatically: the session
+// header alone does not say who sent it.
+const unverifiedCaller = "automatic fallback needs a caller the proxy accepted; a session header alone is not enough under policy v1"
 
 const suspendedFallback = "Automatic fallback is suspended. The old route has no verified caller scope. Use back in the band or restore the previous settings."
 
@@ -90,10 +101,28 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	now := s.now()
 	s.lastActivity = now
 	from := ProviderOfModel(in.RequestedModel)
-	if in.Session == "" || from == "" {
+	scoped := s.scopedLocked()
+	root := ""
+	switch {
+	case in.Session != "":
+		root = rootFromRaw(in.Session)
+	case scoped && in.Identity.Main():
+		root = in.Identity.Root // a native session without Claude Code's header, under policy v1
+	}
+	if root == "" || from == "" {
 		return RouteDecision{}
 	}
-	root := rootFromRaw(in.Session)
+	// Another caller sending the session's id gets the model it asked for: the session's route, and
+	// any route it would start, are its principal's. Nothing is kept of the request.
+	if s.mismatchLocked(root, in.Identity.Scope) {
+		return RouteDecision{Reason: ReasonMismatch}
+	}
+	// Under policy v1 only the native signals and the caller decide a main turn.
+	turn := in.Turn
+	if scoped {
+		turn = in.Identity.Purpose == PurposeMain
+	}
+	in.Turn = turn
 	sess := s.sessionLocked(root, now)
 	if in.Turn && sess.RequestedModel != in.RequestedModel {
 		sess.RequestedModel = in.RequestedModel
@@ -170,14 +199,26 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		}
 		return RouteDecision{}
 	}
+	if scoped && !in.Identity.Main() {
+		s.noteLocked(sess, unverifiedCaller)
+		return RouteDecision{Reason: in.Identity.Reason}
+	}
 	if now.Sub(s.inventoryAt) > inventoryFresh {
 		return RouteDecision{Recheck: in.InventoryRead == ""}
 	}
 	to.At, to.Auto = now, true
-	s.startRouteLocked(root, to, "auto", modelKey(in.RequestedModel), now)
+	reason := modelKey(in.RequestedModel) + " used up; automatic fallback"
 	s.noteLocked(sess, "")
+	if scoped {
+		// Chosen for this caller's turn alone: it becomes the session's route once a turn it served
+		// succeeds (verifyPrincipalLocked), and is never another caller's.
+		s.provisional[provisionalOf(in.Identity, in.RequestedModel, sess.Generation)] = provisional{route: to, at: now}
+		return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: reason}
+	}
+	to.scope = in.Identity.Scope
+	s.startRouteLocked(root, to, "auto", modelKey(in.RequestedModel), now)
 	s.dirty = true
-	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: modelKey(in.RequestedModel) + " used up; automatic fallback"}
+	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: reason}
 }
 
 // fallbackOf is what the fallback map names for a model: the entry of the longest key its id
@@ -383,6 +424,8 @@ type InterceptInput struct {
 	Tier           string // the speed the request asked for: a service tier, "fast" for Claude's fast mode, "auto" for none
 	Remote         bool   // it reached the proxy from another device
 	Path           string // the request's path, as the proxy names it in the request's metadata
+	Identity       RouteIdentity
+	Mode           RequestMode
 }
 
 // trace is what Intercept saw of an inbound request, kept for its usage records.
@@ -411,6 +454,14 @@ type trace struct {
 	// Served is what answered the request, once an attempt did: a later record of the same request
 	// that tells a tool's own tokens is then known from another attempt (State.Observe).
 	Served servedBy
+	// Identity is who sent it and why, and Generation where its session's next turn went when it
+	// arrived: its success establishes the session's principal only for the same of both.
+	// Provisional marks a turn a local automatic replacement not yet committed served.
+	Identity    RouteIdentity
+	Generation  uint64
+	Provisional bool
+	// Mode is what the execution asked of its models, for this execution alone.
+	Mode RequestMode
 }
 
 // servedBy is the attempt that answered a request: its account, the model its record named and the
@@ -446,20 +497,42 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
+	root := in.Identity.Root
+	if in.Session != "" {
+		root = rootFromRaw(in.Session)
+	}
+	generation := s.generationLocked(root)
 	if in.TraceID != "" {
 		claude := in.Format == "claude"
 		s.traces[in.TraceID] = trace{At: now, Model: in.Model, Compact: strings.HasSuffix(in.Path, "/responses/compact"),
 			Thread: in.Thread != "" || !claude, Side: claude && in.Tools == 0 && in.Thread == "", Tier: in.Tier, Remote: in.Remote,
-			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone}
+			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone, Identity: in.Identity, Generation: generation, Mode: in.Mode}
 	}
-	if in.Session == "" {
+	if root == "" {
 		return InterceptDecision{}
 	}
-	root := rootFromRaw(in.Session)
+	// A turn a local automatic replacement chosen for this caller sent to its target: a route in all
+	// but name until it succeeds, so a thread it carries cannot run there either.
+	if s.scopedLocked() && in.Identity.Main() {
+		if p, ok := s.provisional[provisionalOf(in.Identity, in.RequestedModel, generation)]; ok && strings.EqualFold(in.Model, p.route.Model) {
+			if in.Thread != "" {
+				s.replayLineLocked(in, root, "route", now)
+				return InterceptDecision{Terminate: true, ErrorCode: threadUnsupported,
+					Message: "message threads are off while this session runs on " + p.route.Model}
+			}
+			if tr, ok := s.traces[in.TraceID]; ok {
+				tr.Route, tr.Provisional = RouteAuto, true
+				s.traces[in.TraceID] = tr
+			}
+			return InterceptDecision{}
+		}
+	}
 	from := ProviderOfModel(in.RequestedModel)
 	r, routed := s.routeOfLocked(root, in.RequestedModel)
+	// Another caller's request is not the route's to stop or to send elsewhere (see Route).
+	routed = routed && !s.mismatchLocked(root, in.Identity.Scope)
 	redirect := routed && from != "" && !(r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel))
-	if redirect && r.Auto && s.cfg.Policy.Mode == "policy" {
+	if redirect && r.Auto && !r.qualified && s.cfg.Policy.Mode == "policy" {
 		return InterceptDecision{Terminate: true, Message: suspendedFallback}
 	}
 	if redirect && s.routeActiveLocked(r) {

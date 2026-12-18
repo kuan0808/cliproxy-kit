@@ -17,11 +17,18 @@ import (
 // Exercise its resource and the plugin's own route and usage entry points.
 func legacyBand(t *testing.T, key, id, action string) core.Snapshot {
 	t.Helper()
+	return bandCommand(t, key, "s1", id, action)
+}
+
+// bandCommand reads the band as the original band does for one session, sending a command when
+// action is set: a route goes to Codex.
+func bandCommand(t *testing.T, key, session, id, action string) core.Snapshot {
+	t.Helper()
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+key)
-	h.Set("X-Band-Session", "s1")
+	h.Set("X-Band-Session", session)
 	if action != "" {
-		cmd := core.Command{BootID: state.Build().BootID, Session: "s1", CommandID: id, Action: action}
+		cmd := core.Command{BootID: state.Build().BootID, Session: session, CommandID: id, Action: action}
 		if action == "route" {
 			cmd.Provider, cmd.Model = "codex", contractCodexModel
 		}

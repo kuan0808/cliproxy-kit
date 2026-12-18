@@ -154,6 +154,8 @@ type recorder struct {
 	records []recordedUsage
 	busy    atomic.Int32
 	overlap atomic.Bool
+	// forward, when set, hands each record to the plugin as the host would, before the key is dropped.
+	forward func(cliusage.Record)
 }
 
 func (r *recorder) HandleUsage(_ context.Context, record cliusage.Record) {
@@ -163,6 +165,9 @@ func (r *recorder) HandleUsage(_ context.Context, record cliusage.Record) {
 	defer r.busy.Add(-1)
 	time.Sleep(5 * time.Millisecond) // a slow plugin, so two records at once would overlap
 	r.mu.Lock()
+	if r.forward != nil {
+		r.forward(record)
+	}
 	scope := session.CallerScope(record.APIKey)
 	record.APIKey, record.Source = "", ""
 	r.records = append(r.records, recordedUsage{record, scope})
