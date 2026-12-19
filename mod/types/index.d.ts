@@ -138,6 +138,21 @@ export type Snap = {
   last_error?: string
   /** The account a new session of each provider gets for the model the band named, as a pick ranks them. */
   expected?: Record<string, string>
+  /** Why the next request for the band's model cannot be served as asked now (C3), when one applies; absent before 0.5. */
+  stop?: SnapStop
+}
+
+/**
+ * A C3 stop reason, by its code; `reason` is the plugin's English sentence for a code the band does
+ * not know. `qualified` is true only where the request would stop before it is sent, which no path is.
+ */
+export type SnapStop = {
+  code: 'all_resting' | 'retry_unknown' | 'rate_limited' | 'unserved' | 'cooling' | (string & {})
+  reason: string
+  provider?: string
+  model: string
+  retry_at?: string
+  qualified: boolean
 }
 
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }

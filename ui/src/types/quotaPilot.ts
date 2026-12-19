@@ -348,6 +348,20 @@ export interface QuotaPilotDecision {
    * policy (`unknown_reference`): the order skips them.
    */
   warnings: { path: string; code: string }[];
+  /** The C3 stop reason the request meets, null when none applies. */
+  stop: QuotaPilotStop | null;
+}
+
+/**
+ * Why a request for the model cannot be served as asked now (C3), one code for the page, the band
+ * and the terminal: `all_resting`, `retry_unknown`, `rate_limited`, `unserved` or `cooling`.
+ * `qualified` holds only where the request would stop before it is sent, which no path does.
+ */
+export interface QuotaPilotStop {
+  code: string;
+  reason: string;
+  retryAtMs: number | null;
+  qualified: boolean;
 }
 
 /** The model snapshot's own parts. */

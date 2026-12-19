@@ -6,7 +6,7 @@
 import { useTranslation } from 'react-i18next';
 import type { DraftPickState } from '../hooks/usePolicyEditor';
 import type { LedgerPick } from '../pickModel';
-import { headText, whyText, type NameOfRow } from '../pickText';
+import { headText, heldText, whyText, type NameOfRow } from '../pickText';
 import { sentences } from '../settingsFields';
 import { failureText, modelName } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
@@ -59,6 +59,11 @@ export function PickAnswer({
         {draftPick.pick.allResting && (
           // Kept with the heading it explains, before the why (C3).
           <p className={styles.rest}>{t('quota_ledger.pick_all_resting')}</p>
+        )}
+        {draftPick.pick.held && (
+          <p className={styles.rest}>
+            {heldText(t, draftPick.pick, modelName(draftPick.pick.model), now)}
+          </p>
         )}
         {draft.why && <p className={styles.answerWhy}>{draft.why}</p>}
         {draftPick.pick.orderUnknown > 0 && (

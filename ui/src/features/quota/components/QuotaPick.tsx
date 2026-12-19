@@ -13,6 +13,7 @@ import type { QuotaPilotPickState } from '../hooks/useQuotaPilotPick';
 import { modelChoice, parseModelChoice, type LedgerPick } from '../pickModel';
 import {
   headText,
+  heldText,
   sessionOption,
   sessionText,
   whyText,
@@ -168,6 +169,7 @@ function PickSummary({
         // under the heading, so a phone keeps the two together above the choices.
         <p className={styles.notice}>{t('quota_ledger.pick_all_resting')}</p>
       )}
+      {pick.held && <p className={styles.notice}>{heldText(t, pick, model, now)}</p>}
       {!pick.stop && decision.outcome === 'pick' && chosen && (
         <p className={styles.why}>{whyText(t, pick, name, now, locale)}</p>
       )}

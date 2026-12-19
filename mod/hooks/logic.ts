@@ -1,6 +1,6 @@
 // Pure helpers for the band: no `$`, so the tests call them directly.
 import type { BandError, CacheInfo, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
-import { fmtDuration, moveWhy, W } from './wording'
+import { fmtDuration, moveWhy, stopWords, W } from './wording'
 
 export { bandErrorText, fmtDuration, fmtWait, moveWhy } from './wording'
 
@@ -393,7 +393,14 @@ const movesNextTurn = (s: SnapSession | undefined): boolean =>
 export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: number, dismissed: string | readonly string[] = [], asked = acct?.session.requested_model || acct?.session.model || ''): Alert | null {
   // Each note is dismissed for itself, by its key (0.1.19 kept the last key alone, as a string).
   const hidden = [dismissed].flat()
-  if (!acct || !snap) return null
+  if (!snap) return null
+  // The stop reason the next request meets (C3), for the model the band asks about: after the
+  // session's own warnings, before the notes.
+  const stopFor = (model: string): Alert | null => {
+    const words = snap.stop && sameModel(modelKey(snap.stop.model), modelKey(model)) ? stopWords(snap.stop, now) : null
+    return words && { level: 'warn', ...words }
+  }
+  if (!acct) return stopFor(asked)
   const { session, view } = acct
   const route = routeFor(session, asked)
   const model = route?.model || currentModel(asked, session.model)
@@ -417,6 +424,8 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
     const when = reason.endsWith('used up') ? `once ${label} stops answering` : 'on the next turn'
     return { level: 'warn', ...W.limited(reason, label, next?.label ?? null, next ? usedText(windowOf(next, '7d')) : '', when) }
   }
+  const stop = stopFor(model)
+  if (stop) return stop
   // A fallback the proxy took by itself (the model asked for is used up on every account) is said
   // until dismissed: the band learns of it after its first turn, which was cold.
   const fell = route

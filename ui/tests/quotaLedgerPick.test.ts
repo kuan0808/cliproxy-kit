@@ -42,6 +42,16 @@ const ALICE = 'claude-alice@example.com.json';
 const ALICE_2 = 'claude-alice-2@example.com.json';
 const BOB = 'claude-bob@example.com.json';
 
+/** The plugin's all_resting stop reason, on the unqualified path every client is on. */
+const restingStop = (retryAt: string) => ({
+  code: 'all_resting',
+  reason: 'every account offered is resting; the original order still gives one',
+  provider: 'claude',
+  model: 'claude-fable-5-2',
+  retry_at: retryAt || undefined,
+  qualified: false,
+});
+
 /** The fixture with its preview and serving rows changed as `edit` says. */
 const viewWith = (edit: (raw: typeof rawModelView) => void): QuotaPilotModelView => {
   const raw = structuredClone(rawModelView);
@@ -140,7 +150,11 @@ describe('the likely pick, from the model snapshot', () => {
 
   test('every account resting keeps the original order and never says stopped (S1/S2)', () => {
     const resting = viewWith((raw) => {
-      Object.assign(raw.preview, { auth_id: ALICE, retry_at: '2026-10-04T00:30:00Z' });
+      Object.assign(raw.preview, {
+        auth_id: ALICE,
+        retry_at: '2026-10-04T00:30:00Z',
+        stop: restingStop('2026-10-04T00:30:00Z'),
+      });
       for (const row of raw.preview.rows) {
         Object.assign(row, {
           reason_code: 'resting',
@@ -166,8 +180,17 @@ describe('the likely pick, from the model snapshot', () => {
     expect(words).not.toContain('The earliest an account can serve again');
     expect(words.toLowerCase()).not.toMatch(/stop|wait/);
 
-    // C3 is worded only for a path qualified to stop, which none is: a synthetic capability.
-    const qualified = buildLedgerPick(resting, null, { stopQualified: true });
+    // C3 is worded only for a path qualified to stop, which none is: a synthetic plugin answer.
+    const qualified = buildLedgerPick(
+      viewWith((raw) => {
+        Object.assign(raw.preview, {
+          auth_id: ALICE,
+          retry_at: '2026-10-04T00:30:00Z',
+          stop: { ...restingStop('2026-10-04T00:30:00Z'), qualified: true },
+        });
+        for (const row of raw.preview.rows) Object.assign(row, { chosen: row.auth_id === ALICE });
+      })
+    );
     expect(qualified.stop).toEqual({ retryAtMs: Date.parse('2026-10-04T00:30:00Z') });
     expect(text(panel(qualified))).toContain(
       'New sessions wait; try again at 00:30, in about 30 min'
@@ -176,7 +199,11 @@ describe('the likely pick, from the model snapshot', () => {
 
   test('every account resting still gives the earliest retry when another rests less', () => {
     const resting = viewWith((raw) => {
-      Object.assign(raw.preview, { auth_id: ALICE, retry_at: '2026-10-04T00:10:00Z' });
+      Object.assign(raw.preview, {
+        auth_id: ALICE,
+        retry_at: '2026-10-04T00:10:00Z',
+        stop: restingStop('2026-10-04T00:10:00Z'),
+      });
       for (const row of raw.preview.rows) {
         const until = row.auth_id === ALICE ? '2026-10-04T00:30:00Z' : '2026-10-04T00:10:00Z';
         Object.assign(row, {
@@ -200,7 +227,12 @@ describe('a result with no ready account, in the C3 words (ticket 19)', () => {
   const held = (code: string, params: Record<string, string>, retry: string | null) =>
     viewWith((raw) => {
       raw.preview.rows = raw.preview.rows.filter((row) => row.auth_id === ALICE);
-      Object.assign(raw.preview, { auth_id: ALICE, retry_at: retry ?? undefined });
+      Object.assign(raw.preview, {
+        auth_id: ALICE,
+        retry_at: retry ?? undefined,
+        // The plugin's stop reason: alone and resting, it is every account offered.
+        stop: code === 'resting' ? restingStop(retry ?? '') : undefined,
+      });
       Object.assign(raw.preview.rows[0], {
         chosen: true,
         reason_code: code,
@@ -291,7 +323,12 @@ describe('a result with no ready account, in the C3 words (ticket 19)', () => {
       expect(text(panel(pick))).not.toContain('Keeps the original account order');
     }
     // A qualified path stops only when every account offered rests.
-    expect(buildLedgerPick(cooling, null, { stopQualified: true }).stop).toBeNull();
+    const qualifiedCooling = viewWith((raw) => {
+      Object.assign(raw.preview, {
+        stop: { ...restingStop(''), code: 'cooling', qualified: true },
+      });
+    });
+    expect(buildLedgerPick(qualifiedCooling).stop).toBeNull();
     const none = text(panel(buildLedgerPick(unserved)));
     expect(none).toContain('No account serves Fable 5.2');
     expect(none).not.toContain('Choose a model');
@@ -313,6 +350,56 @@ describe('a result with no ready account, in the C3 words (ticket 19)', () => {
       );
       const unknown = text(panel(buildLedgerPick(held('disabled', {}, null))));
       expect(unknown).toContain('還不知道何時能再試。請等任一帳號成功一次或讀數更新。');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+});
+
+describe('the proxy holding back every account, in the C3 words (ticket 32)', () => {
+  /** Every account held back by the proxy, the plugin's stop reason `code` until `retry`. */
+  const heldBack = (code: string, retry: string | undefined) =>
+    viewWith((raw) => {
+      Object.assign(raw.preview, { stop: { ...restingStop(retry ?? ''), code } });
+    });
+
+  test('a short rate and a cooldown say about how long, right under the heading', () => {
+    const rate = panel(buildLedgerPick(heldBack('rate_limited', '2026-10-04T00:00:50Z'))).replace(
+      /\u00a0/g,
+      ' '
+    );
+    expect(rate).toMatch(
+      /<\/h2><p[^>]*>Too many requests\. Try again in about 1 min; the quota is not used up\.<\/p>/
+    );
+    const cooling = text(panel(buildLedgerPick(heldBack('cooling', '2026-10-04T00:02:10Z'))));
+    expect(cooling).toContain(
+      'The proxy holds back Fable 5.2 on every account. Wait for its cooldown to end, in about 3 min.'
+    );
+    // Its end passed before the page drew: what must happen, with no time.
+    const ended = text(panel(buildLedgerPick(heldBack('cooling', '2026-10-03T23:59:00Z'))));
+    expect(ended).toContain('Wait for its cooldown to end.');
+    expect(ended).not.toContain('in about');
+    for (const pick of ['rate_limited', 'cooling'].map((c) => buildLedgerPick(heldBack(c, '')))) {
+      expect(pick.allResting).toBe(false);
+      expect(pick.stop).toBeNull();
+      expect(text(panel(pick))).not.toMatch(/nothing was sent|New sessions wait/);
+    }
+    // Every other reason, or none, gives no such notice.
+    for (const code of ['retry_unknown', 'unserved', 'all_resting', 'later']) {
+      expect(buildLedgerPick(heldBack(code, '2026-10-04T00:02:10Z')).held).toBeNull();
+    }
+    expect(buildLedgerPick(view).held).toBeNull();
+  });
+
+  test('reads in Traditional Chinese as the C3 copy', async () => {
+    await i18n.changeLanguage('zh-TW');
+    try {
+      expect(
+        text(panel(buildLedgerPick(heldBack('rate_limited', '2026-10-04T00:00:50Z'))))
+      ).toContain('請求太頻繁。約 1 分鐘後再試，額度尚未用完。');
+      expect(text(panel(buildLedgerPick(heldBack('cooling', '2026-10-04T00:02:10Z'))))).toContain(
+        'proxy 暫時不讓任何帳號用 Fable 5.2。請等冷卻結束，約 3 分鐘後再試。'
+      );
     } finally {
       await i18n.changeLanguage('en');
     }

@@ -49,13 +49,16 @@ type OwnedAck struct {
 // masked as the band sees it, and the pool every accepted key reads. Without an owned session it is
 // the pool alone with the reason.
 type OwnedDoc struct {
-	SchemaVersion int                      `json:"schema_version"`
-	BootID        string                   `json:"boot_id"`
-	GeneratedAt   time.Time                `json:"generated_at"`
-	Reason        string                   `json:"reason,omitempty"`
-	Session       *OwnedView               `json:"session"`
-	Ack           *OwnedAck                `json:"ack,omitempty"`
-	Pool          map[string]*ProviderView `json:"pool"`
+	SchemaVersion int        `json:"schema_version"`
+	BootID        string     `json:"boot_id"`
+	GeneratedAt   time.Time  `json:"generated_at"`
+	Reason        string     `json:"reason,omitempty"`
+	Session       *OwnedView `json:"session"`
+	Ack           *OwnedAck  `json:"ack,omitempty"`
+	// Stop is the stop reason the session's next request meets (stop.go), absent when none applies
+	// or no session is read.
+	Stop *StopReason              `json:"stop,omitempty"`
+	Pool map[string]*ProviderView `json:"pool"`
 }
 
 // OwnedView is the owned session: where its next turn goes (the pick and the takeover), what
@@ -94,6 +97,10 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 		ack = &a
 	}
 	snap, generation := s.buildLocked(), s.generationLocked(root)
+	var stop *StopReason
+	if reason == "" {
+		stop = s.nextStopLocked(root, "", now)
+	}
 	s.mu.Unlock()
 	maskProviders(snap.Providers)
 	doc := OwnedDoc{SchemaVersion: OwnedSchemaVersion, BootID: snap.BootID, GeneratedAt: snap.GeneratedAt,
@@ -103,6 +110,7 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 		// Neither a cross-provider offer nor the extra usage preference is this surface's.
 		v.Fallback, v.ExtraUsage = nil, nil
 		doc.Session = &OwnedView{ID: root, Generation: generation, ContextLength: snap.Contexts[v.Model], SessionView: v}
+		doc.Stop = stop
 	} else if reason == "" {
 		doc.Reason = OwnedNotOwned
 	}

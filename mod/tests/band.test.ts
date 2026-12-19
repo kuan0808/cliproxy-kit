@@ -2568,3 +2568,105 @@ test("the Accounts tile's next up and the switch menu name the same accounts, wi
   expect(await ui.find({ text: /^k••• Weekly Fable used up, back in 2d 2h$/ })).toBeDefined()
   await ui.unmount()
 })
+
+// The C3 stop reason (ticket 32): the row the band shows for the stop the plugin gives, where it
+// sits among the other rows, and the band's ways to move that it leaves as they were.
+describe('stop reasons', () => {
+  const act = { ui: () => undefined, send: () => undefined, handoff: () => undefined, quota: () => undefined, settings: () => undefined }
+  const ui: UiState = {
+    switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
+    pending: [], notice: '', noticeIsError: false, busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
+    noticeLife: null,
+  }
+  const cache = { lastAt: NOW - 60_000, prompt: 0, read: 0, creation: 0, input: 10, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }
+  const top = (snap: Snap, sess: SessionInfo = SESSION, now = NOW) => bandFacts({
+    snap, bandError: null, now, sess, cache, ui, models: [], working: false, settings: settingsOf({}), live: { step: null, skew: 0 },
+  }, act).top
+  const cooling = { code: 'cooling', reason: 'the proxy holds back every account for the model', provider: 'claude', model: 'claude-opus-5-5', retry_at: iso(3 * 60_000), qualified: false }
+
+  test('a new session and a session the proxy has seen get the same row, for the model the band asks about', () => {
+    const fresh: Snap = { ...SNAP, sessions: {}, stop: cooling }
+    const want = 'Quota Pilot · the proxy holds back opus-5-5 on every account · wait for its cooldown to end, in about 3 min'
+    expect(top(fresh)?.title).toBe(want)
+    expect(top(fresh)?.tone).toBe('warn')
+    expect(top(fresh)?.acts).toEqual([]) // nothing to press, and nothing to dismiss: it goes when it stops being true
+    expect(top(fresh)?.close).toBeUndefined()
+    expect(top({ ...SNAP, stop: cooling })?.title).toBe(want)
+    // Another model than the one the band named: the band waits for its next read.
+    expect(top(fresh, { ...SESSION, model: 'claude-sonnet-5-5' })).toBeNull()
+    // A plugin before 0.5 sends none: the band is as it was.
+    expect(top({ ...SNAP, sessions: {} })).toBeNull()
+    expect(top(SNAP)).toBeNull()
+  })
+
+  test('every account resting says nothing on an unqualified path; a qualified one gives the clock, and that nothing was sent', () => {
+    // Built on the local clock, so the expected 14:25 holds in every time zone.
+    const at = new Date(2026, 9, 4, 14, 25).getTime()
+    const resting = { ...cooling, code: 'all_resting', reason: 'every account offered is resting', retry_at: new Date(at).toISOString() }
+    expect(top({ ...SNAP, sessions: {}, stop: resting }, SESSION, at - 8 * 60_000)).toBeNull()
+    expect(top({ ...SNAP, sessions: {}, stop: { ...resting, qualified: true } }, SESSION, at - 8 * 60_000)?.title)
+      .toBe('Quota Pilot · every Claude account is resting · try again at 14:25, in about 8 min · nothing was sent')
+    expect(top({ ...SNAP, sessions: {}, stop: { ...resting, qualified: true, retry_at: undefined } }, SESSION, at)?.title)
+      .toBe('Quota Pilot · every Claude account is resting · not known yet when to try again · wait until an account succeeds once or a reading updates · nothing was sent')
+  })
+
+  test("the session's own warnings go first, and the stop goes before a note", () => {
+    const fallback: Snap = {
+      ...SNAP, stop: { ...cooling, model: 'claude-fable-5-2' },
+      providers: { ...SNAP.providers, codex: { health: 'healthy', credentials: [{ ...SNAP.providers.claude!.credentials[0]!, id: 'codex-s', auth_index: '3', label: 'x•••' }] } },
+      sessions: { s1: { ...SNAP.sessions.s1!, model: 'claude-fable-5-2', fallback: { provider: 'codex', model: 'gpt-6-sol' } } },
+    }
+    const fable = { ...SESSION, model: 'fable[1m]' }
+    const used = top(fallback, fable)
+    expect(used?.title.startsWith('fable-5-2 is used up on every account')).toBe(true)
+    expect(used?.acts.map(a => a.label)).toEqual(['use gpt-6-sol'])
+    const moved: Snap = {
+      ...SNAP, stop: cooling,
+      sessions: { s1: { ...SNAP.sessions.s1!, last_switch: { from: 'claude-k', to: 'claude-d', at: iso(-60_000), reason: 'switched by user', kind: 'user' } } },
+    }
+    expect(top(moved)?.title).toMatch(/^Quota Pilot · /)
+    expect(top({ ...moved, stop: undefined })?.title).toBe('Switched k••• → d••• · switched by you')
+  })
+})
+
+// S3: with a stop shown, the alert's `use <model>`, the switch menu and back send what they did
+// before, and still do after the proxy's account list changes under a live band.
+test('both ways to move and back stay as they were beside a stop, and after a live change of accounts', async ($, on) => {
+  const codex = (id: string, label: string) => ({ id, auth_index: id, label, order: 1, tier: 1, reason: 'weekly quota resets soonest', sessions: 0, windows: [] })
+  const routed = (creds: SnapCred[], stop: Snap['stop']): Snap => ({
+    ...SNAP,
+    providers: { ...SNAP.providers, codex: { health: 'healthy', credentials: creds } },
+    sessions: {
+      s1: {
+        ...SNAP.sessions.s1!, provider: 'codex', model: 'gpt-6.1-sol', requested_model: 'claude-opus-5-5', auth_id: 'codex-a', auth_label: 'a•••',
+        route: { provider: 'codex', model: 'gpt-6.1-sol', auto: false, at: iso(-60_000) },
+      },
+    },
+    stop,
+  })
+  const rate = { code: 'rate_limited', reason: 'too many requests', provider: 'codex', model: 'gpt-6.1-sol', retry_at: iso(60_000), qualified: false }
+  const clock = stubSession(on, routed([codex('codex-a', 'a•••'), codex('codex-b', 'b•••')], rate))
+  models = [{ id: 'gpt-6.1-sol', owned_by: 'openai', created: 3 }, { id: 'gpt-6-astra', owned_by: 'openai', created: 1 }, { id: 'claude-opus-5-5', owned_by: 'anthropic', created: 2 }]
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const walk = async (other: string, row: RegExp) => {
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+    expect((await ui.find({ key: 'alert' }))?.text).toMatch(row)
+    await ui.press({ key: 'switch' })
+    expect(await ui.find({ key: `to-${other}` })).toBeDefined()
+    await ui.press({ key: 'prov-codex' })
+    await ui.press({ key: 'model-gpt-6-astra' })
+    await ui.press({ key: 'unroute' })
+    await ui.unmount()
+  }
+  await walk('codex-b', /^.*Quota Pilot · too many requests · try again in about 1 min; the quota is not used up/)
+  expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6-astra', session: 's1' }, { action: 'unroute', session: 's1' }])
+  // The proxy's list changes: b••• leaves, c••• comes, and the stop becomes the proxy's cooldown. It
+  // acknowledges both commands (the session stays routed, as a refusal would leave it), whose notes
+  // then go by themselves.
+  const acks = commands.map(c => ({ command_id: c.command_id!, session: 's1', status: 'rejected', reason: 'synthetic', at: new Date(clock.now()).toISOString() }))
+  commands = []
+  snapshot = { ...routed([codex('codex-a', 'a•••'), codex('codex-c', 'c•••')], { ...rate, code: 'cooling', retry_at: new Date(clock.now() + 3 * 60_000).toISOString() }), acks, sequence: 8, generated_at: new Date(clock.now()).toISOString() }
+  await clock.advance(10_000)
+  await walk('codex-c', /^.*Quota Pilot · the proxy holds back gpt-6\.1-sol on every account/)
+  expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6-astra', session: 's1' }, { action: 'unroute', session: 's1' }])
+})

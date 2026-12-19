@@ -264,7 +264,7 @@ Cards while Claude waits, one line while it works:
 | **Context** | How full the conversation is. |
 | **Cache** | Time left before the prompt cache goes cold; once cold, what the next turn rewrites and costs. |
 | **Accounts** | Every account's weekly use, and the one a switch or a new session gets next: never one that cannot serve this session's model, with the weekly limit that holds that model back, as the switch menu shows it. [Recovery countdown rules](docs/architecture.md#quota-band). |
-| **The row above** | One thing at a time: a question for you, what came of an action, or a warning (the proxy `retrying` your account or an account `resting`, no answer yet, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](docs/architecture.md#quota-band). |
+| **The row above** | One thing at a time: a question for you, what came of an action, or a warning (the proxy `retrying` your account or an account `resting`, no answer yet, why the next request cannot be served now, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](docs/architecture.md#quota-band). |
 
 <details>
 <summary>No 5-hour limit: before and after</summary>
@@ -353,6 +353,18 @@ own quota (see [without the proxy](#with-and-without-the-band)):
   <img src="docs/images/desktop.png" width="720" alt="The band in the desktop app: the signed-in account and model, its 5-hour and weekly use, the context and the cache, as cards with ring gauges">
 </p>
 
+When the next request cannot be served as asked, the band, the Ledger and
+[`quota-session`](#in-a-terminal) give the same reason, with when to try again or what has to
+change. None of them says a request was held back: it still goes where the original order sends it.
+
+| Reason | The band and `quota-session` |
+| --- | --- |
+| The proxy holds back every account after a rate limit | `Quota Pilot · too many requests · try again in about 1 min; the quota is not used up` |
+| The proxy holds back every account on its own cooldown | `Quota Pilot · the proxy holds back opus-5-5 on every account · wait for its cooldown to end, in about 3 min` |
+| No account serves the model | `Quota Pilot · no account can serve fable-5-2 · pick another model` |
+| The account given cannot serve, and when one can is not known | `Quota Pilot · not known yet when to try again · wait until an account succeeds once or a reading updates` |
+| Every account rests | No row in the band: the original order stands, as the note above says. `quota-session` says `keeps the original account order, so it may still pick a resting account` |
+
 ### In the management panel
 
 Open **quota-pilot** under **Plugins**. The page uses the panel's login when "remember password" is
@@ -384,8 +396,9 @@ filter, the search and the window you look at, and it opens as you left it.
   a line of its own: what was read, never an amount. Quota Pilot picks an account for its extra
   usage only under an automatic payer rule. Choosing reads the pick and changes nothing. When
   every account offered rests, it says right under the heading that the original order stands and
-  may still pick a resting account. A time to try again reads as a clock and about how long until
-  then; a time it does not know is left out, with what can bring it.
+  may still pick a resting account; when the proxy holds back every account, it says about how long
+  its cooldown lasts. A time to try again reads as a clock and about how long until then; a time it
+  does not know is left out, with what can bring it.
 - **Usage:** cards for the 5-hour window, the week and Claude models' own weeks, added up as
   in the Ledger. Pick one to split it by project and session, over its current run or the last 7 or 30
   days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.
@@ -564,6 +577,25 @@ the answer before the command prints it. Schema 2 and `--session` need a quota-p
 0.4.1.
 
 </details>
+
+### In a terminal
+
+`quota-session` shows one session of yours, the reason its next request cannot be served when
+there is one, and its provider's accounts, numbered. It can move the session's next request to
+another account of the same provider, after you say yes:
+
+```sh
+python3 scripts/quota-session.py show --session claude:<session id>    # or codex:<thread id>
+python3 scripts/quota-session.py watch --session claude:<id>          # again whenever it changes
+python3 scripts/quota-session.py switch 2 --session claude:<id>       # asks [y/N] first
+```
+
+It runs from a clone with Python 3 and takes the proxy and key as `quota-pool` does; `QUOTA_SESSION`
+can name the session. A switch asks at a terminal and never from a pipe or a script. The proxy
+checks the account when the switch arrives, so a stale read or an account that cannot serve is
+refused and the session stays where it was. A request already running stays on its account. It
+changes no provider. Against quota-pilot 0.4.1 or older it shows the accounts alone and cannot switch.
+`--help` says the rest; [the details](docs/architecture.md#the-terminal-command).
 
 ### Good to know
 
@@ -868,6 +900,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | After a lost connection Claude Code shows `API error · Retrying` with `503 auth_unavailable: quota-pilot: …`, not one long request | CLIProxyAPI 8.0.49 to 8.0.65 end a request quota-pilot keeps for a retry, so every retry is one of Claude Code's own: update CLIProxyAPI to 8.0.66 or newer. With `request-retry: 0` the proxy runs no retry round at all. |
 | The Account card says `resting, back in 4m` | No action needed. The rest ends at the time shown or on the first success, whichever comes first. See [when the session moves](#when-an-account-fails). |
 | A move offers `switch back` | The account the session left can take it again. `switch back` returns, asking first while the cache is warm; quota-pilot never moves a session back on its own, as the new account's cache is the warm one. |
+| The band says `Quota Pilot · too many requests` or `… holds back … on every account` | The proxy holds every account back for a short while. Wait for the time shown, or pick another model. |
+| `quota-session switch` says `Not switched` | The reason follows it: read the session again with `show` and choose again. The session stays on its account. |
 | `quota-pool` says `POOL_NOT_SUPPORTED` | The proxy has no pool to read: update quota-pilot to 0.2.1 or newer from the Plugin Store and check it is on. A proxy that serves no plugin resources, or another service at that address, answers the same. |
 | `quota-pool` says `KEY_NOT_ACCEPTED` | The proxy has not served a request with that key in the last week: send one prompt with it, or use another of its client keys. |
 | `quota-pool` says `NO_PROXY_URL` | The proxy address is missing or does not start with `http://` or `https://`: set `QUOTA_POOL_URL` with `QUOTA_POOL_KEY`, or `ANTHROPIC_BASE_URL` with its token, to the proxy's HTTP(S) address. |
@@ -929,6 +963,7 @@ cd mod && claude plugin test . && claude plugin validate .   # the band
 python3 scripts/test_manual_routes.py                        # mixed bands and plugins, local v0.4.1 tag
 python3 scripts/test_legacy_parity.py                        # an unconverted install against 0.4.1, local v0.4.1 tag
 python3 scripts/test_quota_pool.py                           # the standalone CLI, from the repo root
+python3 scripts/test_quota_session.py                        # the terminal command, against a stub
 python3 scripts/test_install_plugin.py                       # the install script, against stand-ins
 python3 scripts/test_connect_claude_code.py                  # the connect script, against a stub
 ```

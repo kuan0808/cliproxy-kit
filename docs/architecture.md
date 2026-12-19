@@ -295,6 +295,35 @@ recorded`.
 | Read deadline | 3 s for each read of the proxy, and for a step's wait on the band's read | A local read answers in milliseconds; a step never waits on the proxy for longer |
 | A command's done notice | 5 s, below warnings | Goes by itself and never covers a warning |
 
+### Stop reasons
+
+Why a request for a model cannot be served as asked now is one code ([`stop.go`](../plugin/core/stop.go)),
+which the page, the band and the [terminal command](#the-terminal-command) each word from the code
+alone, so the three never disagree. It is read from the decision a request would meet now
+(the [preview](#serving-accounts)) and from the proxy's own account list; it changes nothing.
+
+| Code | When | `retry_at` |
+| --- | --- | --- |
+| `all_resting` | A new session's pick: every account offered rests | The earliest rest's end |
+| `retry_unknown` | A new session's pick: the account given is used up or rests, and when any account can serve again is not known | None |
+| `rate_limited` | Every account offered is held back by the proxy (`unavailable` with a later `next_retry_after` in its account list), each after a 429 refused while its quota was not read as used up, within the last 30 min | The earliest `next_retry_after` |
+| `cooling` | Every account offered is held back by the proxy as above, without a rate limit on each | As above |
+| `unserved` | No account the proxy holds serves the model, by its model registry | None |
+
+`stop` is `{code, reason, provider, model, retry_at?, qualified}`: `reason` is the English sentence
+for a reader that knows no code. `qualified` says the request would stop before anything is sent,
+on a path qualified for that stop ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)). No
+path is, so it is always `false`: the request still goes where the original order sends it, and no
+surface says that nothing was sent. A session already bound keeps its account until it refuses, so
+only the proxy's cooldowns give it a stop. It is carried by the model snapshot's and the draft's
+`decision.stop`, by `/band`'s `stop` for the band's model (the session's next model when the band's
+key may name it, else a new session's), and by `/session`'s `stop` for the owned session. Older
+plugins send none, and each surface then shows what it did before.
+
+The proxy's account list says only that every model of an account is cooling, so a cooldown on
+one model of an account that serves others gives no stop; and a 429's own retry time is known only
+when the proxy holds the whole account for it.
+
 ### Running another model when one is used up
 
 The map and automatic fallback rules below apply in [legacy mode](#policy-files). Policy v1
@@ -1551,14 +1580,15 @@ ambiguous is saved with it, so a restart never makes an ambiguous session readab
 without that mark (by quota-pilot 0.4.1 or older, or rewritten by one) is `unattributed` and nobody
 reads it either. Every read and command checks all of this again.
 
-The answer, `{schema_version: 1, boot_id, generated_at, reason?, session, ack?, pool}`, is
+The answer, `{schema_version: 1, boot_id, generated_at, reason?, session, ack?, stop?, pool}`, is
 bounded. `session` is that one session, or `null` with a `reason`: `no_session`,
 `no_caller_scope` (a proxy without `api-keys`), `not_owned` (another principal's session, or none
 by that id: the two read alike), `not_verified` (this key's session, without a main success since
 the proxy started), `ambiguous` or `unattributed`. It holds `id`, `generation`, `context_length`
 and the band's [session view](#quota-band), with every account id opaque, but no fallback offer and
 no extra usage state. `pool` holds every provider's accounts, masked as `band` masks them (opaque
-ids, no email, no credits) but with every window, and no sessions.
+ids, no email, no credits) but with every window, and no sessions. `stop` is the
+[stop reason](#stop-reasons) the session's next request meets, only with a session read.
 
 A command travels with a read in `X-Quota-Session-Command`, URL-escaped JSON
 `{command_id, action, account, generation}`. The only action is `switch`: the session's next request
@@ -1576,6 +1606,30 @@ nothing else.
 
 The band's own checks stay as they were: its snapshot, its commands and the seven-day key check
 answer as before.
+
+#### The terminal command
+
+`quota-session` ([`scripts/quota-session.py`](../scripts/quota-session.py), Python 3 alone) is the
+companion for a person at a terminal, and the only client that sends `/session` a command. It takes
+the session as `--session claude:<id>` or `codex:<thread id>`, else `QUOTA_SESSION`, and the proxy
+and key as `quota-pool` does, with the same refusal of a key over plain `http` to another machine,
+no redirect, and a loopback address reached without `http_proxy`.
+
+- `show` prints the session's model, account and generation, its route and takeover, the
+  [stop reason](#stop-reasons) in the band's words (on an unqualified path every account resting
+  reads as the original order's notice instead), and its provider's accounts, numbered.
+- `watch` prints it again each time it changes, read every 10 s as the band reads, until Ctrl-C.
+- `switch <account>` takes a number from `show`, an opaque id or a label. It reads the session
+  first, refuses another provider's account before sending anything, and asks `[y/N]` at a
+  terminal: from a pipe or a script it sends nothing (exit 2), and anything but yes sends nothing
+  (exit 1). Yes sends `switch` with the generation it read; the plugin checks the account when the
+  command arrives, so one that became used up meanwhile, a stale generation or an account gone is
+  refused, and the session stays where it was. An applied switch moves the session's next request;
+  one already running stays on its account.
+
+It has no other command: no route, no provider change, no advisory, transfer or dismissal. A
+session it cannot read shows the reason and the pool, with no switch. Against quota-pilot 0.4.1 or
+older, which has no `/session`, it shows the accounts from `/pool`, read only, and `switch` exits 3.
 
 ## The page
 
@@ -1625,8 +1679,12 @@ time to try again, a rest's end on a row or in the pick and the earliest time an
 again, reads as a clock and about how long until then (`at 14:25, in about 8 min`), or as a day and
 time when a day or more away. A time the preview does not know is left out, and the page says what
 can bring it (an account succeeding once or a reading updating). No serving account, a cooldown
-the proxy holds (whose end the plugin does not see) and used-up quota each have their own words, and
-none of them, nor a model the proxy offers no account for, reads as every account resting. A folded
+the proxy holds on one model of an account (whose end the plugin does not see) and used-up quota each have their own words, and
+none of them, nor a model the proxy offers no account for, reads as every account resting.
+When the proxy holds back every account offered (the [stop reason](#stop-reasons) `rate_limited` or
+`cooling`), a line under the heading says so, with about how long until its cooldown ends (`Too
+many requests. Try again in about 1 min; the quota is not used up.`), as Settings does under a
+draft's pick. A folded
 list gives each sign-in's full account reference to copy. Choosing a model asks for nothing
 else and changes nothing.
 
@@ -1900,6 +1958,13 @@ retries, the plugin's warnings, the hang watch and a cold next turn. A switch, r
 worked says so for 5 s after its acknowledgement is processed and goes by itself; other completed
 notices wait for `ok` below warnings. Reloading the band restores a stored matching notice's
 expiry redraw, keeping its original deadline.
+The [stop reason](#stop-reasons) the band's next request meets is a warning, `Quota Pilot · ` and
+its words (`Quota Pilot · too many requests · try again in about 1 min; the quota is not used up`),
+for a new session too: after the session's own warnings (a route note, a used-up model and its
+`use <model>`, a move at the next turn, a used-up account) and before every note. It has no
+control and no `ok`, and goes when the snapshot stops giving it; one for another model than the band
+names waits for the next read. Every account resting on an unqualified path gives no row: the
+original order stands, as the README says.
 `ok` on a note dismisses that note alone; the current fallback's dismissal survives later move
 and stayed-note dismissals, including while `/model` suspends the route, while the eight most
 recent other keys are kept.

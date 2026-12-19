@@ -214,7 +214,7 @@ Claude 等待時顯示方塊，工作時縮成一行：
 | **Context** | 對話用了多少 context。 |
 | **Cache** | prompt 快取還剩多久變冷；變冷後顯示下一輪要重寫多少、花多少。 |
 | **Accounts** | 所有帳號的每週用量，以及下次切換或新 session 會分到的帳號：不會是無法服務這個 session 所用模型的帳號，旁邊的用量是限制這個模型的每週額度，和切換選單顯示的一樣。[恢復倒數規則](docs/architecture.md#quota-band)。 |
-| **上方那一列** | 一次一件事：要你決定的問題、剛做完的結果，或提醒（proxy 正在 `retrying` 你的帳號、某個帳號 `resting`、還沒有回應、下一輪會冷啟動、session 換了帳號、context 快滿了）。指令的 `done` 會自動消失，遇到警告立即讓位。[通知保留時間與已關閉提示的規則](docs/architecture.md#quota-band)。 |
+| **上方那一列** | 一次一件事：要你決定的問題、剛做完的結果，或提醒（proxy 正在 `retrying` 你的帳號、某個帳號 `resting`、還沒有回應、下一個請求目前無法處理的原因、下一輪會冷啟動、session 換了帳號、context 快滿了）。指令的 `done` 會自動消失，遇到警告立即讓位。[通知保留時間與已關閉提示的規則](docs/architecture.md#quota-band)。 |
 
 <details>
 <summary>沒有 5 小時限制：更新前後</summary>
@@ -273,12 +273,22 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
   <img src="docs/images/desktop.png" width="720" alt="桌面版的額度列：登入的帳號和模型、5 小時與每週用量、context 和快取，以圓環卡片呈現">
 </p>
 
+下一個請求無法照原樣處理時，額度列、帳本和 [`quota-session`](#在終端機裡) 會說同一個原因，並附上何時能再試，或要等什麼改變。三者都不會說請求被擋下：請求仍會送到原本順序選中的帳號。
+
+| 原因 | 額度列和 `quota-session` |
+| --- | --- |
+| 請求太頻繁，proxy 暫停所有帳號 | `Quota Pilot · too many requests · try again in about 1 min; the quota is not used up` |
+| proxy 自己的冷卻暫停所有帳號 | `Quota Pilot · the proxy holds back opus-5-5 on every account · wait for its cooldown to end, in about 3 min` |
+| 沒有帳號能用這個模型 | `Quota Pilot · no account can serve fable-5-2 · pick another model` |
+| 選中的帳號無法使用，也不知道何時有帳號能用 | `Quota Pilot · not known yet when to try again · wait until an account succeeds once or a reading updates` |
+| 所有帳號都暫停 | 額度列不顯示：沿用原本的帳號順序，如上方說明。`quota-session` 顯示 `keeps the original account order, so it may still pick a resting account` |
+
 ### 在管理面板裡
 
 打開**插件**底下的 **quota-pilot**。登入面板時勾選了「記住密碼」，頁面就直接沿用；否則每個分頁會詢問一次 management key。四個檢視共用供應商篩選、搜尋和正在看的時段，下次打開時會停在你離開時的樣子。
 
 - **帳本：** 依新 session 分配順序列出各帳號的額度、限制和上次讀取失敗的原因。上方按供應商和時段加總用量。點選依過去 24 小時速度推算的用完時間，就能查看該週的預測；讀數不足以推算時，這一行寫「無法預測何時用完」。Codex 的 30 天額度和模型專屬額度只在帳本分開顯示。用量和預測都不計入這些額度，所以即使 30 天額度已用完，預測仍可能顯示每週額度還有剩餘。共用額度的最新有效讀數為零時，切換帳號和建議 fallback 都會排除該帳號。若 proxy 提供的帳號都已用完額度，新 session 仍會分到排名最前面的帳號。`quota-pool` 只用實際的每週額度判斷是否達到門檻；它的 schema 2 可以指名任何時段來判斷。每個時段都會顯示適用的帳號或模型系列、時段長度、讀取狀態和上次更新時間。`~` 標示過時的讀數和包含這些讀數的合計。閒置後，帳本可能同時顯示「確認中」和 `~`。帳本會在確認用量是否下降時保留原本的讀數，倒數顯示最長還要等多久。回應有誤或資料不完整時，帳本會立即把先前的讀數標為過時。網路或 HTTP 出錯時，仍依原本的時間判斷。Codex 方案旁會列出額外額度的剩餘點數和更新時間。時段和點數的讀數滿一小時後，更新時間改用小時表示，滿 24 小時後改用天數。缺少額度或重置時間時的判斷方式見[額度讀取規則](docs/architecture.md#reading-quota)。
-- **預估挑選：** 在帳本上方選一個模型，就能看到新 session 預估會用哪個帳號，以及它比排在後面的帳號先被選的原因。再選一個使用中的 session，可以看到它下一個請求會怎麼分配，以及它綁定的帳號和會接手的帳號。帳號依這個順序排列，並說明各自排在那裡的原因。Claude 帳號另有一行額外用量讀數，只說讀到什麼，不顯示金額。只有自動付費規則會讓 Quota Pilot 依額外用量挑選帳號。選擇模型只會讀取挑選結果，不會改變任何東西。所有提供的帳號都暫停時，標題正下方會說明沿用原本的帳號順序，仍可能選到暫停中的帳號。再試時間以時鐘和約略時間表示；不知道的時間不會顯示，改說明怎樣才會有時間。
+- **預估挑選：** 在帳本上方選一個模型，就能看到新 session 預估會用哪個帳號，以及它比排在後面的帳號先被選的原因。再選一個使用中的 session，可以看到它下一個請求會怎麼分配，以及它綁定的帳號和會接手的帳號。帳號依這個順序排列，並說明各自排在那裡的原因。Claude 帳號另有一行額外用量讀數，只說讀到什麼，不顯示金額。只有自動付費規則會讓 Quota Pilot 依額外用量挑選帳號。選擇模型只會讀取挑選結果，不會改變任何東西。所有提供的帳號都暫停時，標題正下方會說明沿用原本的帳號順序，仍可能選到暫停中的帳號；proxy 暫停所有帳號時，會說冷卻大約還要多久。再試時間以時鐘和約略時間表示；不知道的時間不會顯示，改說明怎樣才會有時間。
 - **用量：** 5 小時時段、這一週和各個 Claude 模型的專屬週額度各是一張卡片，加總方式和帳本相同。點一張卡片，就把它依專案和 session 拆開，看目前這一段或近 7、30 天，附上 token 和快取命中率。**每週 Fable** 算的是佔 Fable 自己每週額度的比例。指向或點一根長條就看得到它的數字。日期依你的時區劃分。
 - **跨供應商：** 卡片上方的切換鈕可以列出跨供應商的 session，例如你從 Claude Code 改到 Astra 的 session。每一段寫出開始時間、要求的模型、回答的模型、回答與失敗次數和 token 數；每次回答只計入回答的供應商。token 用同一個單位。各供應商的額度用各自的單位分開列出，不會相加；沒有測得的讀數上升涵蓋這些回答的供應商顯示「不知道」，不會顯示 0%。選一個供應商時，畫面仍停在跨供應商，並保留它參與的每個 session 的兩邊。
 - **預測：** 每個供應商近 7、14 或 38 天的每週額度剩餘合成一條線，接著照你選的速度（過去 1、3、6、24 小時或 7 天；預設 24 小時）用虛線往後推一週，上方一行寫出消耗得多快、這一週的額度什麼時候用完。線上的一個點標出什麼時候沒有帳號能服務，5 小時額度用完時，這可能比每週額度用完還早；點它就看得到什麼時候恢復服務。點任何一個位置，或用方向鍵逐一移動，就能看到那個時間點的帳號、重置和資料來源。打開卡片上的**細節**，會加上每個帳號的線、每個帳號都滿的位置、原地重置、上限變更和帳號清單，沒有讀數的地方線會變淡；頁面會記住這個設定。Claude 的卡片可以切換到模型專屬的週額度，例如 Fable。讀數不足以延續某個速度時，卡片不畫虛線、不寫日期，改寫出原因：proxy 上有帳號沒有這個時段的讀數，或按其他時段計算；帳號的方案不同；這段時間內額度上限變了；或有請求，讀數卻沒有變化。
@@ -347,6 +357,18 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和 client key，完成步驟 3 的 Claude Code session 已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`，指令會先用它檢查回應再印出。Schema 2 和 `--session` 都需要比 0.4.1 新的 quota-pilot。
 
 </details>
+
+### 在終端機裡
+
+`quota-session` 顯示你的一個 session、它下一個請求無法處理時的原因，以及同一個供應商的帳號和編號。你確認後，它能把這個 session 的下一個請求改到同一個供應商的另一個帳號：
+
+```sh
+python3 scripts/quota-session.py show --session claude:<session id>    # 或 codex:<thread id>
+python3 scripts/quota-session.py watch --session claude:<id>          # 有變化就再顯示一次
+python3 scripts/quota-session.py switch 2 --session claude:<id>       # 先問 [y/N]
+```
+
+它從 clone 下來的專案用 Python 3 執行，取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，不能切換。其餘說明見 `--help`；[詳細規則](docs/architecture.md#the-terminal-command)。
 
 ### 值得知道
 
@@ -499,6 +521,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 連線中斷後，Claude Code 顯示 `API error · Retrying` 與 `503 auth_unavailable: quota-pilot: …`，而不是一個比較久的請求 | CLIProxyAPI 8.0.49 到 8.0.65 會直接結束 quota-pilot 留著要重試的請求，所以每次重試都由 Claude Code 自己送：把 CLIProxyAPI 更新到 8.0.66 以上。設成 `request-retry: 0` 時，proxy 完全不會跑重試輪次。 |
 | Account 卡片顯示 `resting, back in 4m` | 不用處理。帳號會在顯示的時間恢復，若先成功處理請求就會提早恢復。詳見 [session 何時換帳號](#帳號失敗時)。 |
 | 切換提示附上 `switch back` | session 離開的帳號現在又能接手。按 `switch back` 換回去，快取還熱著時會先問；quota-pilot 不會自己把 session 換回去，因為新帳號的快取才是熱的。 |
+| 額度列顯示 `Quota Pilot · too many requests` 或 `… holds back … on every account` | proxy 暫時讓所有帳號休息。等到顯示的時間，或改用其他模型。 |
+| `quota-session switch` 顯示 `Not switched` | 原因寫在後面：用 `show` 重新讀取 session 再選一次。session 會留在原帳號。 |
 | `quota-pool` 說 `POOL_NOT_SUPPORTED` | proxy 沒有額度池可讀：到插件商店把 quota-pilot 更新到 0.2.1 以上，並確認它已開啟。不提供外掛資源的 proxy，或那個位址上的其他服務，也會這樣回應。 |
 | `quota-pool` 說 `KEY_NOT_ACCEPTED` | proxy 最近一週沒有服務過這把 key 的請求：用它送出一個 prompt，或改用 proxy 的另一把 client key。 |
 | `quota-pool` 說 `NO_PROXY_URL` | 缺少 proxy 位址，或位址沒有以 `http://` 或 `https://` 開頭：把 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`，或 `ANTHROPIC_BASE_URL` 和它的 token，設為 proxy 的 HTTP(S) 位址。 |
@@ -531,6 +555,7 @@ cd mod && claude plugin test . && claude plugin validate .   # 額度列
 python3 scripts/test_manual_routes.py                        # 用本機的 v0.4.1 標籤比對新舊額度列與外掛
 python3 scripts/test_legacy_parity.py                        # 用本機的 v0.4.1 標籤比對未轉換的安裝
 python3 scripts/test_quota_pool.py                           # 獨立 CLI，從專案根目錄執行
+python3 scripts/test_quota_session.py                        # 終端機指令，對照 stub
 python3 scripts/test_install_plugin.py                       # 安裝腳本，用替身執行
 python3 scripts/test_connect_claude_code.py                  # 連線腳本，對著假的 proxy
 ```

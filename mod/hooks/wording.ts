@@ -1,7 +1,7 @@
 // Every row the band shows above its cards, in words: the one wording table (spec, "Band and
 // page states"). The rows' text, short form and kind come from here and nowhere else
 // (tests/wording-cases.ts holds what each says).
-import type { BandError, SnapCause, SnapSwitch } from '../types'
+import type { BandError, SnapCause, SnapStop, SnapSwitch } from '../types'
 
 const MIN = 60_000
 const DAY = 24 * 60 * MIN
@@ -139,6 +139,55 @@ function before(c: SnapCause): string {
   return c.status ? `HTTP ${c.status}` : 'a failure'
 }
 
+/**
+ * When a stop's retry comes, as the C3 copy gives it (the page's retryWhen): within a day the local
+ * clock and about how long until then, later the day and time; '' once it has passed.
+ */
+export function retryWhen(iso: string | undefined, now: number, clock = true): string {
+  const at = Date.parse(iso ?? '')
+  if (!Number.isFinite(at) || at <= now) return ''
+  const d = new Date(at)
+  const two = (n: number) => String(n).padStart(2, '0')
+  const time = `${two(d.getHours())}:${two(d.getMinutes())}`
+  if (at - now >= DAY) return `on ${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })} at ${time}`
+  const min = Math.max(1, Math.ceil((at - now) / MIN))
+  const about = min < 90 ? `about ${min} min` : `about ${Math.round(min / 60)} h`
+  return clock ? `at ${time}, in ${about}` : `in ${about}`
+}
+
+/**
+ * A C3 stop reason, as the band and quota-session say it: prefixed "Quota Pilot", with the retry
+ * when known, else what can change it; "nothing was sent" only on a stop proven before dispatch.
+ * Null for an all-resting stop on an unqualified path, which the band leaves to the README.
+ */
+export function stopWords(stop: SnapStop, now: number): Words | null {
+  const model = stop.model.replace(/^claude-/, '')
+  const provider = stop.provider ? `${stop.provider.charAt(0).toUpperCase()}${stop.provider.slice(1)} ` : ''
+  const unknown = 'not known yet when to try again · wait until an account succeeds once or a reading updates'
+  const sent = stop.qualified ? ' · nothing was sent' : ''
+  const said = (text: string, short: string): Words => ({ text: `Quota Pilot · ${text}${sent}`, short: `Quota Pilot · ${short}` })
+  switch (stop.code) {
+    case 'all_resting': {
+      if (!stop.qualified) return null
+      const when = retryWhen(stop.retry_at, now)
+      return said(`every ${provider}account is resting · ${when ? `try again ${when}` : unknown}`, 'every account resting')
+    }
+    case 'retry_unknown':
+      return said(unknown, 'not known when to try again')
+    case 'rate_limited': {
+      const when = retryWhen(stop.retry_at, now, false)
+      return said(`too many requests · ${when ? `try again ${when}` : 'try again now'}; the quota is not used up`, 'too many requests')
+    }
+    case 'unserved':
+      return said(`no account can serve ${model} · pick another model`, `no account serves ${model}`)
+    case 'cooling': {
+      const when = retryWhen(stop.retry_at, now, false)
+      return said(`the proxy holds back ${model} on every account · wait for its cooldown to end${when ? `, ${when}` : ''}`, `${model} cooling down`)
+    }
+  }
+  return stop.reason ? said(stop.reason, stop.reason) : null
+}
+
 /** Why the band has no quota data from the proxy. */
 export function bandErrorText(error: BandError): string {
   if (error.kind === 'network') return `cannot reach the proxy for quota data: ${error.message}`
@@ -185,6 +234,8 @@ export const W = {
     text: `${from} is used up on every account · running ${model} until it is back and this session has rested an hour`,
     short: `${from} used up · on ${model}`,
   }),
+  /** A C3 stop reason the next request meets (see stopWords). */
+  stop: stopWords,
   // Notes.
   /** A move, and why. */
   moved: (from: string, to: string, why: { why: string; short: string }): Words => ({ text: `Switched ${from} → ${to} · ${why.why}`, short: `Switched ${from} → ${to} · ${why.short}` }),

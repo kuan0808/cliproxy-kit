@@ -79,5 +79,6 @@ jobs:
       - run: shellcheck scripts/*.sh
       - run: python3 scripts/git-hooks/test_pre_commit.py
       - run: python3 scripts/test_quota_pool.py
+      - run: python3 scripts/test_quota_session.py
       - run: python3 scripts/test_install_plugin.py
       - run: python3 scripts/test_connect_claude_code.py

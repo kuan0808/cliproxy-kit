@@ -91,6 +91,9 @@ type Decision struct {
 	// and from a preview.
 	ExtraUsageCheck *ExtraCheck   `json:"extra_usage_check,omitempty"`
 	Rows            []DecisionRow `json:"rows"`
+	// Stop is the stop reason a preview's request meets (stop.go), absent when none applies; a
+	// pick carries none.
+	Stop *StopReason `json:"stop,omitempty"`
 	// Warnings name the listed references of the provider's account order that match no verified
 	// account (WarnUnknownReference): the order skips them. Management readers only.
 	Warnings []*policy.Problem `json:"warnings,omitempty"`
@@ -482,5 +485,6 @@ func (s *State) previewLocked(provider, model, session string, v ServingView, no
 	d.Rows = append(d.Rows, left...)
 	s.decorateLocked(&d, in, now)
 	d.Uncertain = append(uncertain, d.Uncertain...)
+	d.Stop = s.stopLocked(&d, v.Status, now)
 	return &d
 }

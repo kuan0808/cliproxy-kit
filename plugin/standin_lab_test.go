@@ -299,6 +299,31 @@ func TestStandInLab(t *testing.T) {
 		}
 	}
 
+	// LAB_HOLD names a provider whose held accounts the proxy holds back for three minutes, as its
+	// account list says it (`cooling`); `<provider>:rate` after a rate limit with quota left, for a
+	// minute: the page's stop reasons rate_limited and cooling.
+	if hold := os.Getenv("LAB_HOLD"); hold != "" {
+		provider, rate := strings.CutSuffix(hold, ":rate")
+		until, model := 3*time.Minute, fableM
+		if provider == "codex" {
+			model = gptM
+		}
+		if rate {
+			until = time.Minute
+		}
+		for i := range held {
+			if held[i].Provider != provider {
+				continue
+			}
+			held[i].Unavailable, held[i].NextRetryAfter = true, time.Now().Add(until)
+			if rate {
+				state.Observe(core.Usage{Provider: provider, Model: model, SessionID: provider + ":lab-hold", AuthID: held[i].ID,
+					RequestedAt: time.Now().Add(-30 * time.Second), Failed: true, StatusCode: 429, Latency: time.Second})
+			}
+		}
+		state.UpdateInventory(held)
+	}
+
 	write := func(name string, doc any) {
 		body, err := json.MarshalIndent(doc, "", " ")
 		if err != nil {

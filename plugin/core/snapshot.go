@@ -183,6 +183,9 @@ type Snapshot struct {
 	// Expected is, for a band, the account a new session of each provider gets for the model it
 	// names ("" for none), as a pick ranks them.
 	Expected map[string]string `json:"expected,omitempty"`
+	// Stop is, for a band, the stop reason the band's next request meets (stop.go): its session's
+	// when the proxy has seen it, else a new session's for the model it names; absent when none.
+	Stop *StopReason `json:"stop,omitempty"`
 	// roots are the sessions by their canonical root, which Sessions' raw ids can merge.
 	roots map[string]*SessionView
 }
@@ -815,6 +818,7 @@ func (s *State) BuildForBand(session, model, client string) Snapshot {
 	if !s.mayNameLocked(session, client) {
 		session = "" // another key's session: the band sees the accounts, not it
 	}
+	snap.Stop = s.nextStopLocked(session, model, s.now())
 	s.mu.Unlock()
 	for p, id := range snap.Expected {
 		snap.Expected[p] = opaqueID(id)
@@ -884,6 +888,26 @@ func maskSession(v *SessionView) {
 		sw.From, sw.To = opaqueID(sw.From), opaqueID(sw.To)
 		v.LastSwitch = &sw
 	}
+}
+
+// nextStopLocked is the stop reason the next request of the session raw names meets: for the model
+// the session's next turn asks for when the proxy has seen it, else for model as a new session's.
+// Nil when none applies or the model's provider is not one Quota Pilot picks for.
+func (s *State) nextStopLocked(raw, model string, now time.Time) *StopReason {
+	provider := ProviderOfModel(model)
+	if raw != "" {
+		root := rootFromRaw(raw)
+		if sess := s.sessions[root]; sess == nil {
+			raw = ""
+		} else if p, m := s.nextLocked(root, sess); p != "" && m != "" {
+			provider, model = p, m
+		}
+	}
+	model = modelKey(model)
+	if model == "" || !Supported(provider) {
+		return nil
+	}
+	return s.previewLocked(provider, model, raw, s.servingLocked(provider, model, now), now).Stop
 }
 
 // expectedLocked is the account a new session of each provider gets for model: the first a pick

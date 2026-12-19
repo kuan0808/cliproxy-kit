@@ -34,6 +34,27 @@ export function retryWhen(t: TFunction, atMs: number, now: number, locale?: stri
   };
 }
 
+/**
+ * The proxy holding back every account offered (the plugin's rate_limited or cooling stop reason),
+ * as the C3 copy says it: about how long until its cooldown ends, or only that it must, when that
+ * has passed. '' when it does not.
+ */
+export function heldText(t: TFunction, pick: LedgerPick, model: string, now: number) {
+  const held = pick.held;
+  if (!held) return '';
+  const left = held.retryAtMs !== null ? held.retryAtMs - now : 0;
+  const minutes = Math.max(1, Math.ceil(left / 60_000));
+  const within =
+    left <= 0
+      ? ''
+      : minutes < 90
+        ? t('quota_ledger.retry_in_minutes', { count: minutes })
+        : t('quota_ledger.retry_in_hours', { count: Math.round(minutes / 60) });
+  const key =
+    held.kind === 'rate' ? 'quota_ledger.pick_held_rate' : 'quota_ledger.pick_held_cooling';
+  return within ? t(key, { model, in: within }) : t(`${key}_plain`, { model });
+}
+
 /** Two instants the plugin wrote at different precisions, the same to the second. */
 const sameSecond = (a: number, b: number) => Math.floor(a / 1000) === Math.floor(b / 1000);
 

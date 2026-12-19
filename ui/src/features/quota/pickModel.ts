@@ -66,16 +66,21 @@ export interface LedgerPick {
   chosen: QuotaPilotDecisionRow | null;
   runnerUp: QuotaPilotDecisionRow | null;
   /**
-   * Every account offered rests: the original ranking still gives one of them, and the Ledger
-   * says so (docs/adr/0014).
+   * Every account offered rests (the plugin's all_resting stop reason): the original ranking
+   * still gives one of them, and the Ledger says so (docs/adr/0014).
    */
   allResting: boolean;
   /**
    * A new session would stop rather than be sent, and when it can try again (null when not
-   * known). Only on a path qualified for the stop (ADR-0014); no path is, so it comes only from a
-   * synthetic capability and is null otherwise.
+   * known). Only on a path qualified for the stop (ADR-0014); no path is, so the plugin never
+   * says so and this is null.
    */
   stop: { retryAtMs: number | null } | null;
+  /**
+   * The proxy holds back every account offered: after a rate limit with quota left (`rate`) or
+   * on its own cooldown (`cooling`), with the cooldown's end; null otherwise.
+   */
+  held: { kind: 'rate' | 'cooling'; retryAtMs: number | null } | null;
   /** What the preview cannot know, in its words' order, `other` once for any code not known. */
   notes: string[];
   /** The session asked about: what its next request would meet. Null for a new session. */
@@ -90,13 +95,11 @@ export interface LedgerPick {
 
 /**
  * The Ledger's view of one model's pick. `session` is the model view asked for a session in use,
- * null for none. `stopQualified` stands for a client path qualified to stop a new session while
- * every account rests: synthetic, for tests of the C3 wording; the page never sets it.
+ * null for none. The stop reason is the plugin's (decision.stop), never derived here.
  */
 export function buildLedgerPick(
   view: QuotaPilotModelView,
-  session: QuotaPilotModelView | null = null,
-  { stopQualified = false }: { stopQualified?: boolean } = {}
+  session: QuotaPilotModelView | null = null
 ): LedgerPick {
   const decision = view.preview;
   const asked = session?.preview ?? null;
@@ -113,10 +116,8 @@ export function buildLedgerPick(
   const offered = decision.rows.filter((row) => row.offered);
   const chosen = offered.find((row) => row.chosen) ?? null;
   const runnerUp = chosen ? (offered.find((row) => row !== chosen) ?? null) : null;
-  const allResting =
-    decision.outcome === 'pick' &&
-    offered.length > 0 &&
-    offered.every((row) => row.reasonCode === 'resting');
+  const stop = decision.stop;
+  const allResting = stop?.code === 'all_resting';
 
   const known = new Set<string>(KNOWN_UNCERTAIN);
   const uncertain = [...decision.uncertain, ...(asked?.uncertain ?? [])];
@@ -140,7 +141,11 @@ export function buildLedgerPick(
     chosen,
     runnerUp,
     allResting,
-    stop: stopQualified && allResting ? { retryAtMs: decision.retryAtMs } : null,
+    stop: allResting && stop.qualified ? { retryAtMs: stop.retryAtMs } : null,
+    held:
+      stop?.code === 'rate_limited' || stop?.code === 'cooling'
+        ? { kind: stop.code === 'cooling' ? 'cooling' : 'rate', retryAtMs: stop.retryAtMs }
+        : null,
     notes,
     session: asked,
     extraUsage,
