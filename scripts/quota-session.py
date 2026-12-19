@@ -188,9 +188,11 @@ def project_headers(env):
         return r.stdout.strip() if r.returncode == 0 else ''
 
     # The repository's own git folder, shared by its worktrees: <repo>/.git, <repo>/.bare or <repo>.git.
-    common = git('rev-parse', '--path-format=absolute', '--git-common-dir').rstrip('/')
-    if not common:
+    # One line, relative to this folder or absolute; a git that echoes what it does not know says more.
+    common = git('rev-parse', '--git-common-dir')
+    if not common or '\n' in common or common.startswith('-'):
         return {}
+    common = os.path.abspath(common)
     base = os.path.basename(common)
     root = os.path.dirname(common) if base.startswith('.') else common.removesuffix('.git')
     headers = {'X-Quota-Project': os.path.basename(root)}
