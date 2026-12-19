@@ -363,12 +363,39 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 `quota-session` 顯示你的一個 session、它下一個請求無法處理時的原因，以及同一個供應商的帳號和各自的 id。你確認後，它能把這個 session 的下一個請求改到同一個供應商的另一個帳號：
 
 ```sh
-python3 scripts/quota-session.py show --session claude:<session id>         # 或 codex:<thread id>
-python3 scripts/quota-session.py watch --session claude:<id>               # 有變化就再顯示一次
-python3 scripts/quota-session.py switch <account id> --session claude:<id>  # 先問 [y/N]
+quota-session show --session claude:<session id>         # 或 codex:<thread id>
+quota-session watch --session claude:<id>               # 有變化就再顯示一次
+quota-session switch <account id> --session claude:<id>  # 先問 [y/N]
 ```
 
-它從 clone 下來的專案用 Python 3 執行，取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，不能切換。其餘說明見 `--help`；[詳細規則](docs/architecture.md#the-terminal-command)。
+它取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，並說明無法切換。其餘說明見 `--help`；[詳細規則](docs/architecture.md#the-terminal-command)。
+
+<details>
+<summary>安裝指令</summary>
+
+```sh
+p=darwin_arm64   # 或 darwin_amd64、linux_amd64、linux_arm64
+curl -fsSLO https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-session_$p.tar.gz
+curl -fsSLO https://github.com/kuan0808/cliproxy-kit/releases/latest/download/checksums.txt
+shasum -a 256 -c --ignore-missing checksums.txt   # 或 sha256sum -c --ignore-missing
+tar -xzf quota-session_$p.tar.gz && quota-session/setup install --link
+```
+
+需要 Python 3.9 以上的 `python3`。`setup` 會先用封存檔的 manifest 檢查每個檔案，把這個版本放進 `~/.local/share/cliproxy-kit/quota-session/`（有設定 `$XDG_DATA_HOME` 時放在它底下），再把 `~/.local/bin/quota-session` 連到它。不加 `--link` 就不會放進 `PATH`：用 `setup` 印出的路徑執行。`setup` 不會取代不是它加的 `quota-session`；`~/.local/bin` 不在 `PATH` 裡，或 `PATH` 上有另一個 `quota-session` 排在前面時會告訴你。它不會連 proxy，也不會寫入任何 key。
+
+裝好之後，`setup` 在 `~/.local/share/cliproxy-kit/quota-session/current/setup`：
+
+| 要做的事 | 執行 |
+| --- | --- |
+| 更新 | 再跑一次上面幾行。連結和狀態列的設定會跟著使用中的版本。 |
+| 退回 | `setup rollback` 改回上一個版本。要更舊的版本，從 `releases/download/v<版本>/` 下載它的封存檔，執行裡面的 `setup install`。 |
+| 檢查 | `setup doctor`：離線檢查檔案和 manifest、連結、`PATH` 和狀態列的設定。 |
+| 移除 | `setup remove`：連結和狀態列的設定只要還是它加的就拿掉，再刪掉它的資料夾。加 `--link` 或 `--codex` 只移除那一項。 |
+| 修正 `command not found` | 在 `~/.zshrc` 或 `~/.bashrc` 加上 `export PATH="$HOME/.local/bin:$PATH"`，再開一個新的終端機。 |
+
+在 clone 下來的專案裡，`python3 scripts/quota-session.py` 是同一個指令。
+
+</details>
 
 #### 在 Codex 的狀態列
 
@@ -383,21 +410,27 @@ Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
 <details>
 <summary>開啟方式</summary>
 
-1. 在 `~/.codex/config.toml` 加入這個服務，路徑換成你 clone 的位置：
+1. [裝好指令](#在終端機裡)、`PATH` 上有 `codex` 之後，加入它的服務：
+
+   ```sh
+   ~/.local/share/cliproxy-kit/quota-session/current/setup install --codex
+   ```
+
+   它會在 `~/.codex/config.toml`（有設定 `$CODEX_HOME` 時放在它底下）加入這段設定，指向安裝好的路徑，其他每一行都不動，再請 Codex 讀回來確認：
 
    ```toml
    [mcp_servers.quota-pilot]
-   command = "python3"
-   args = ["-u", "/path/to/cliproxy-kit/scripts/quota-session.py", "statusline"]
+   command = "/Users/you/.local/share/cliproxy-kit/quota-session/current/bin/quota-session"
+   args = ["statusline"]
    env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]
    ```
 
-   Codex 只把列出的環境變數交給這個服務，沒設定的會略過：啟動 Codex 前先 export 位址和 key，或改用一行 `env = { … }` 直接寫值。共用背景 app server 的 Codex 會沿用啟動它的 shell 的變數，直到 `codex app-server daemon restart`；寫在 `env` 裡則不受影響。`ALLOW_HTTP` 讓狀態列沿用 `show` 和 `watch` 的[純 http](#proxy-跑在哪裡) 設定。
+   已經有名為 `quota-pilot` 的服務時（例如照舊版 README 手寫的），它會保留不動：先用 `codex mcp remove quota-pilot` 拿掉，再執行一次 `setup install --codex`。Codex 只把列出的環境變數交給這個服務，沒設定的會略過：啟動 Codex 前先 export 位址和 key，或自己加一行 `env = { … }` 直接寫值，之後 `setup` 就把這段設定當成你的。共用背景 app server 的 Codex 會沿用啟動它的 shell 的變數，直到 `codex app-server daemon restart`；寫在 `env` 裡則不受影響。`ALLOW_HTTP` 讓狀態列沿用 `show` 和 `watch` 的[純 http](#proxy-跑在哪裡) 設定。
 
 2. 在 Codex 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。
 3. 輸入 `/statusline`，選 **Choose a status line provider**，再選 **Quota Pilot**。
 
-Codex 大約每秒讀一次狀態列；這個服務每個 thread 最多每 10 秒問一次 proxy，切換帳號、換模型或一輪回答結束後會馬上再問。proxy 5 秒內沒有回應時，狀態列保留上次的讀數並標上 `stale`，沒有讀數時顯示 `error`。Codex 的 `notify` 和 hook 都不會改動。沒有開啟實驗設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再刪掉這段設定。
+Codex 大約每秒讀一次狀態列；這個服務每個 thread 最多每 10 秒問一次 proxy，切換帳號、換模型或一輪回答結束後會馬上再問。proxy 5 秒內沒有回應時，狀態列保留上次的讀數並標上 `stale`，沒有讀數時顯示 `error`。Codex 的 `notify` 和 hook 都不會改動。沒有開啟實驗設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再執行 `setup remove --codex`。
 
 </details>
 
@@ -494,7 +527,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 每台跑 Claude Code 的 `~/.claude/settings.json` | 步驟 3 的 `env` 設定，以及 `extraKnownMarketplaces` 底下的 `cliproxy-kit` | 從 `env` 拿掉 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_PROMPT_CACHE_TTL`、`ENABLE_TOOL_SEARCH` 和 `ENABLE_CLAUDEAI_MCP_SERVERS`，再從 `extraKnownMarketplaces` 拿掉 `cliproxy-kit`。`settings.json.bak-<時間>` 是某一次執行腳本前的檔案：放回去也會撤銷之後的所有變更。 |
 | Claude Code 的外掛 | `cliproxy-kit` marketplace 和 `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`，再執行 `claude plugin marketplace remove cliproxy-kit` |
 | 額度列那台的 `~/.cache/cliproxy-kit/handoff/` | 交接寫的筆記 | 刪掉這個資料夾。 |
-| `~/.codex/config.toml`（選用） | 步驟 4 的 model provider、quota-pilot 0.2.x 的 hook，以及[狀態列的服務](#在-codex-的狀態列) | 刪掉這些設定。 |
+| `~/.codex/config.toml`（選用） | 步驟 4 的 model provider、quota-pilot 0.2.x 的 hook，以及[狀態列的服務](#在-codex-的狀態列) | 刪掉這些設定；狀態列的服務用 `setup remove --codex` 移除。 |
+| `~/.local/share/cliproxy-kit/quota-session/`（選用） | [終端機指令](#在終端機裡)：使用中的版本和上一個版本 | `setup remove` |
+| `~/.local/bin/quota-session`（選用） | 指向使用中版本的連結 | `setup remove --link` |
 | `~/.cache/cliproxy-kit/session-switched`（選用） | `quota-session switch` 會更新的空檔案，讓 Codex 狀態列重新讀取 session | 刪掉這個檔案。 |
 | `~/.local/bin/quota-pool`（選用） | [給 agent 用的指令](#給-agent-用) | 刪掉這個檔案。 |
 | 額度提前重置後，CLIProxyAPI 對那個帳號的冷卻 | quota-pilot 用可比較的讀數確認提前重置後，會解除一次 | 不用還原：proxy 在那個帳號下次被拒絕時會再設冷卻。 |
@@ -502,7 +537,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 
 ## 更新與移除
 
-- **更新：** 面板的插件商店會提供 quota-pilot 的新版本，商店一裝好，proxy 就改跑新版，不必重新啟動。手動用同一個檔名蓋掉舊的程式庫，要等 proxy 重新啟動才會跑新版，重新啟動會中斷所有正在經過它的請求。額度列用 `claude plugin update quota-band@cliproxy-kit` 更新，或在 `/plugin` 的 **Marketplaces** 開啟自動更新；執行中的 session 用 `/reload-plugins` 載入新版。從 0.1.19 升到 0.1.20 只要更新額度列，proxy 外掛的行為沒有變更。`quota-pool` 和它的 skill 只要再跑一次那兩行安裝指令就會更新。
+- **更新：** 面板的插件商店會提供 quota-pilot 的新版本，商店一裝好，proxy 就改跑新版，不必重新啟動。手動用同一個檔名蓋掉舊的程式庫，要等 proxy 重新啟動才會跑新版，重新啟動會中斷所有正在經過它的請求。額度列用 `claude plugin update quota-band@cliproxy-kit` 更新，或在 `/plugin` 的 **Marketplaces** 開啟自動更新；執行中的 session 用 `/reload-plugins` 載入新版。從 0.1.19 升到 0.1.20 只要更新額度列，proxy 外掛的行為沒有變更。`quota-pool` 和它的 skill 只要再跑一次那兩行安裝指令就會更新，`quota-session` 則是再跑一次[它的安裝指令](#在終端機裡)。
 - **升到 0.4.1** 後，只有 MagicDNS 查得到的裝置名稱也會顯示在用量頁。到插件商店更新 quota-pilot 即可。CLIProxyAPI 8.0.69 和 8.1.23 都能用同一個程式庫。額度列沒有變更。
 - **升到 0.4.0：** 頁面更簡潔，用量可以拆開任何一個時段。到插件商店更新 quota-pilot；額度列沒有變更。
   - **新功能：** 用量把 5 小時時段、這一週和每個模型自己的一週各做成一張卡片；點一張就把它依專案和 session 拆開。**每週 Fable** 拆的是 Fable 自己的一週；Fable 第一次讀數之前已經用掉的部分是一列 `首次讀數前已用`。帳本把每個供應商的帳號在每個時段加總，點用完時間那一行就會在預測裡打開那個時段。頁面會記住供應商、時段和用量的期間，下次打開時沿用。
@@ -522,7 +557,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 - **升到 0.2.0：** quota-pilot 需要 CLIProxyAPI 8.0.66 以上。先更新並重新啟動 proxy，再更新 quota-pilot：現在跑的 quota-pilot 在新版 proxy 上照常運作，重試也一樣；新版 quota-pilot 則不會在 CLIProxyAPI 8.0.48 以前的版本載入。
 - **從 0.1.16 升級：** 失敗的請求會先在 session 原本的帳號上重試，一直失敗的帳號會暫停使用，每次切換都會說明原因。額度列和 quota-pilot 請一起更新，額度列的文字兩邊都要新版：舊版額度列會把新版外掛的每次切換都寫成 `was unavailable`，新版額度列則把舊版外掛做的切換寫成 `reason not recorded`。
 - **從 0.1.6 升級：** 額度列改成全部走網路，用 Claude Code 本來就在用的 key，所以 `band_tokens` 不再讀取，可以從 `config.yaml` 刪掉。session、專案和記住的資料夾會自動移進 `usage/sessions.json`。
-- **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，其餘照上表還原。
+- **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，用 `~/.local/share/cliproxy-kit/quota-session/current/setup remove` 移除終端機指令和它的狀態列，其餘照上表還原。
 
 ## 疑難排解
 
@@ -555,7 +590,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 切換提示附上 `switch back` | session 離開的帳號現在又能接手。按 `switch back` 換回去，快取還熱著時會先問；quota-pilot 不會自己把 session 換回去，因為新帳號的快取才是熱的。 |
 | 額度列顯示 `Quota Pilot · too many requests` 或 `… holds back … on every account` | proxy 暫時讓所有帳號休息。等到顯示的時間，或改用其他模型。 |
 | `quota-session switch` 顯示 `Not switched` | 原因寫在後面：用 `show` 重新讀取 session 再選一次。session 會留在原帳號。 |
-| Codex 狀態列顯示 `Status line failed · /statusline` 或 `Status line unavailable · /statusline` | Codex 無法啟動或讀取這個服務：檢查 `[mcp_servers.quota-pilot]` 裡的路徑和 `python3`，再到 `/statusline` 重新選 Quota Pilot。 |
+| Codex 狀態列顯示 `Status line failed · /statusline` 或 `Status line unavailable · /statusline` | Codex 無法啟動或讀取這個服務：執行 `setup doctor`，它會說要修什麼，再到 `/statusline` 重新選 Quota Pilot。 |
+| `setup` 說某個名稱 `is not setup's` | `~/.local/bin` 裡的 `quota-session`，或 Codex 設定裡的 `quota-pilot` 服務是別人的，會保留不動：改名或移除後，再執行 `setup install --link` 或 `--codex`。 |
 | Codex 狀態列顯示 `Quota Pilot  error  no proxy address` | 服務拿不到 proxy 和 key：寫在設定的 `env` 裡，或 export `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY` 後執行 `codex app-server daemon restart`（沒有背景 app server 時重新啟動 Codex 即可）。 |
 | `quota-pool` 說 `POOL_NOT_SUPPORTED` | proxy 沒有額度池可讀：到插件商店把 quota-pilot 更新到 0.2.1 以上，並確認它已開啟。不提供外掛資源的 proxy，或那個位址上的其他服務，也會這樣回應。 |
 | `quota-pool` 說 `KEY_NOT_ACCEPTED` | proxy 最近一週沒有服務過這把 key 的請求：用它送出一個 prompt，或改用 proxy 的另一把 client key。 |
@@ -591,11 +627,12 @@ python3 scripts/test_legacy_parity.py                        # 用本機的 v0.4
 python3 scripts/test_quota_pool.py                           # 獨立 CLI，從專案根目錄執行
 python3 scripts/test_quota_session.py                        # 終端機指令，對照 stub
 python3 scripts/test_quota_statusline.py                     # Codex 狀態列，對照 stub
+python3 scripts/test_quota_session_setup.py                  # 它的封存檔和 setup，在拋棄式 home 裡
 python3 scripts/test_install_plugin.py                       # 安裝腳本，用替身執行
 python3 scripts/test_connect_claude_code.py                  # 連線腳本，對著假的 proxy
 ```
 
-`scripts/install-plugin.sh` 會安裝本機建置的版本。`git config core.hooksPath scripts/git-hooks` 會開啟 commit 前的憑證檢查（需要 PyYAML；讀 Codex 的設定需要 Python 3.11 以上）。打上 `v<版本>` tag 會發布商店安裝用的 release，版本必須和 `mod/.claude-plugin/plugin.json` 一致；release 說明是 tag 的訊息（`git tag -a`），一般 tag 則用那個 commit 的訊息。各部分怎麼決定、存了什麼：[docs/architecture.md](docs/architecture.md)。
+`scripts/install-plugin.sh` 會安裝本機建置的版本，`python3 scripts/build-client.py <版本>` 會把終端機指令的封存檔建置到 `dist/`。`git config core.hooksPath scripts/git-hooks` 會開啟 commit 前的憑證檢查（需要 PyYAML；讀 Codex 的設定需要 Python 3.11 以上）。打上 `v<版本>` tag 會發布商店安裝用的 release，版本必須和 `mod/.claude-plugin/plugin.json` 一致；release 說明是 tag 的訊息（`git tag -a`），一般 tag 則用那個 commit 的訊息。各部分怎麼決定、存了什麼：[docs/architecture.md](docs/architecture.md)。
 
 ## 授權
 

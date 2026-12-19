@@ -585,18 +585,49 @@ there is one, and its provider's accounts with their ids. It can move the sessio
 to another account of the same provider, after you say yes:
 
 ```sh
-python3 scripts/quota-session.py show --session claude:<session id>         # or codex:<thread id>
-python3 scripts/quota-session.py watch --session claude:<id>               # again whenever it changes
-python3 scripts/quota-session.py switch <account id> --session claude:<id>  # asks [y/N] first
+quota-session show --session claude:<session id>         # or codex:<thread id>
+quota-session watch --session claude:<id>               # again whenever it changes
+quota-session switch <account id> --session claude:<id>  # asks [y/N] first
 ```
 
-It runs from a clone with Python 3 and takes the proxy and key as `quota-pool` does; `QUOTA_SESSION`
-can name the session. A switch takes the account's id as `show` prints it, never a number or a
+It takes the proxy and key as `quota-pool` does; `QUOTA_SESSION` can name the session. A switch takes the account's id as `show` prints it, never a number or a
 label. It asks at a terminal and never from a pipe or a script. The proxy checks the account when
 the switch arrives, so a stale read or an account that cannot serve is refused and the session
 stays where it was. A request already running stays on its account. It changes no provider.
-Against quota-pilot 0.4.1 or older it shows the accounts alone and cannot switch.
+Against quota-pilot 0.4.1 or older it shows the accounts alone and says switch is not available.
 `--help` says the rest; [the details](docs/architecture.md#the-terminal-command).
+
+<details>
+<summary>Install the command</summary>
+
+```sh
+p=darwin_arm64   # or darwin_amd64, linux_amd64, linux_arm64
+curl -fsSLO https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-session_$p.tar.gz
+curl -fsSLO https://github.com/kuan0808/cliproxy-kit/releases/latest/download/checksums.txt
+shasum -a 256 -c --ignore-missing checksums.txt   # or sha256sum -c --ignore-missing
+tar -xzf quota-session_$p.tar.gz && quota-session/setup install --link
+```
+
+It needs Python 3.9 or newer as `python3`. `setup` checks each file against the archive's manifest,
+puts the version in `~/.local/share/cliproxy-kit/quota-session/` (under `$XDG_DATA_HOME` when set)
+and links `~/.local/bin/quota-session` to it. Without `--link` nothing goes on your `PATH`: run the
+command by the path `setup` prints. `setup` never replaces a `quota-session` it did not add, says
+when `~/.local/bin` is not on your `PATH` or another `quota-session` comes first, asks the proxy
+nothing and writes no key.
+
+Afterwards `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`:
+
+| To | Run |
+| --- | --- |
+| Update | The lines above again. The link and the footer's entry follow the version in use. |
+| Go back | `setup rollback` uses the version before again. For an older one, run `setup install` from its archive, under `releases/download/v<version>/`. |
+| Check it | `setup doctor`: the files against their manifest, the link, `PATH` and the footer's entry, offline. |
+| Remove it | `setup remove`: the link and the footer's entry while they are still the ones it added, then its folder. `--link` or `--codex` removes only that. |
+| Fix `command not found` | Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc` and open a new terminal. |
+
+From a clone, `python3 scripts/quota-session.py` runs the same command.
+
+</details>
 
 #### In Codex's footer
 
@@ -616,17 +647,27 @@ no button: a switch stays with `quota-session switch`, which the footer shows at
 <details>
 <summary>Turn it on</summary>
 
-1. Add the server to `~/.codex/config.toml`, with the path of your clone:
+1. With [the command installed](#in-a-terminal) and `codex` on your `PATH`, add its server:
+
+   ```sh
+   ~/.local/share/cliproxy-kit/quota-session/current/setup install --codex
+   ```
+
+   It adds this table to `~/.codex/config.toml` (under `$CODEX_HOME` when set), at the installed
+   copy's path, leaves every other line as it is, and has Codex read it back:
 
    ```toml
    [mcp_servers.quota-pilot]
-   command = "python3"
-   args = ["-u", "/path/to/cliproxy-kit/scripts/quota-session.py", "statusline"]
+   command = "/Users/you/.local/share/cliproxy-kit/quota-session/current/bin/quota-session"
+   args = ["statusline"]
    env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]
    ```
 
+   A `quota-pilot` server already there, such as one written by hand from an older README, stays:
+   take it out with `codex mcp remove quota-pilot`, then run `setup install --codex` again.
    Codex hands the server only the variables it names, and skips one that is unset: export the
-   address and key before you start Codex, or give their values in an `env = { … }` line instead.
+   address and key before you start Codex, or add their values yourself in an `env = { … }` line,
+   after which `setup` leaves the entry to you.
    A Codex that shares a background app server takes them from the shell that started it, until
    `codex app-server daemon restart`; an `env` line does not depend on that. `ALLOW_HTTP` passes on
    the [plain http](#where-the-proxy-runs) choice `show` and `watch` take.
@@ -639,7 +680,7 @@ thread, and at once after a switch, a model change or the end of a turn. A proxy
 answer within 5 s leaves the last reading marked `stale`, or shows `error` when there is none.
 Codex's `notify` and hooks stay as they are. Without the experimental setting, in an older Codex or
 in `codex exec`, nothing shows and `show` and `watch` work as before. To remove it, pick the default
-under `/statusline` and delete the table.
+under `/statusline`, then run `setup remove --codex`.
 
 </details>
 
@@ -844,7 +885,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | `~/.claude/settings.json`, on each machine with Claude Code | The `env` keys of step 3, and `cliproxy-kit` under `extraKnownMarketplaces` | Take `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_TOOL_SEARCH` and `ENABLE_CLAUDEAI_MCP_SERVERS` out of `env`, and `cliproxy-kit` out of `extraKnownMarketplaces`. A `settings.json.bak-<time>` copy is the file before one run of the script: putting it back also undoes every later change. |
 | Claude Code's plugins | The `cliproxy-kit` marketplace and `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`, then `claude plugin marketplace remove cliproxy-kit` |
 | `~/.cache/cliproxy-kit/handoff/`, beside the band | The notes handoffs wrote | Delete the folder. |
-| `~/.codex/config.toml` (optional) | The model provider of step 4, the hooks of quota-pilot 0.2.x, and the [footer's server](#in-codexs-footer) | Remove them. |
+| `~/.codex/config.toml` (optional) | The model provider of step 4, the hooks of quota-pilot 0.2.x, and the [footer's server](#in-codexs-footer) | Remove them; `setup remove --codex` removes the footer's server. |
+| `~/.local/share/cliproxy-kit/quota-session/` (optional) | The [terminal command](#in-a-terminal): the version in use and the one before | `setup remove` |
+| `~/.local/bin/quota-session` (optional) | A link to the command's version in use | `setup remove --link` |
 | `~/.cache/cliproxy-kit/session-switched` (optional) | An empty file `quota-session switch` touches, so Codex's footer reads the session again | Delete the file. |
 | `~/.local/bin/quota-pool` (optional) | The [agents' command](#for-agents) | Delete the file. |
 | CLIProxyAPI's cooldown on an account, after a reset before its time | quota-pilot clears it once a reset in place is confirmed or settles on comparable readings | Nothing to undo: the proxy sets a new cooldown at the account's next refusal. |
@@ -859,7 +902,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   `claude plugin update quota-band@cliproxy-kit`, or by itself once auto-update is on for the
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   From 0.1.19 to 0.1.20, updating the band is enough; the proxy plugin's behaviour is unchanged.
-  `quota-pool` and its skill update when you run their two install lines again.
+  `quota-pool` and its skill update when you run their two install lines again, and
+  `quota-session` when you run [its install lines](#in-a-terminal) again.
 - **0.4.1** restores device names in Usage when only MagicDNS knows them. Update quota-pilot in
   the Plugin Store. The same library works on CLIProxyAPI 8.0.69 and 8.1.23. The band is unchanged.
 - **From 0.4.0:** the page is plainer, and Usage splits any window. Update quota-pilot from the
@@ -923,8 +967,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   remembered folders move into `usage/sessions.json` by themselves.
 - **Uninstall:** delete Quota Pilot on the panel's **Plugins** page,
   `claude plugin uninstall quota-band@cliproxy-kit` removes the band, `rm ~/.local/bin/quota-pool`
-  and `npx skills remove quota-pool -g` remove the agents' command, then undo the rest as the table
-  above says.
+  and `npx skills remove quota-pool -g` remove the agents' command,
+  `~/.local/share/cliproxy-kit/quota-session/current/setup remove` removes the terminal command and
+  its footer, then undo the rest as the table above says.
 
 ## Troubleshooting
 
@@ -957,7 +1002,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | A move offers `switch back` | The account the session left can take it again. `switch back` returns, asking first while the cache is warm; quota-pilot never moves a session back on its own, as the new account's cache is the warm one. |
 | The band says `Quota Pilot · too many requests` or `… holds back … on every account` | The proxy holds every account back for a short while. Wait for the time shown, or pick another model. |
 | `quota-session switch` says `Not switched` | The reason follows it: read the session again with `show` and choose again. The session stays on its account. |
-| Codex's footer says `Status line failed · /statusline` or `Status line unavailable · /statusline` | Codex could not start the server or read it: check the path and `python3` in `[mcp_servers.quota-pilot]`, then choose Quota Pilot again under `/statusline`. |
+| Codex's footer says `Status line failed · /statusline` or `Status line unavailable · /statusline` | Codex could not start the server or read it: run `setup doctor`, which says what to fix, then choose Quota Pilot again under `/statusline`. |
+| `setup` says a name `is not setup's` | A `quota-session` in `~/.local/bin`, or a `quota-pilot` server in Codex's config, is someone else's and stays: rename or remove it, then run `setup install --link` or `--codex` again. |
 | Codex's footer says `Quota Pilot  error  no proxy address` | The server has no proxy and key: set them in the table's `env`, or export `QUOTA_POOL_URL` and `QUOTA_POOL_KEY` and run `codex app-server daemon restart` (or start Codex again if it runs no background app server). |
 | `quota-pool` says `POOL_NOT_SUPPORTED` | The proxy has no pool to read: update quota-pilot to 0.2.1 or newer from the Plugin Store and check it is on. A proxy that serves no plugin resources, or another service at that address, answers the same. |
 | `quota-pool` says `KEY_NOT_ACCEPTED` | The proxy has not served a request with that key in the last week: send one prompt with it, or use another of its client keys. |
@@ -1022,11 +1068,13 @@ python3 scripts/test_legacy_parity.py                        # an unconverted in
 python3 scripts/test_quota_pool.py                           # the standalone CLI, from the repo root
 python3 scripts/test_quota_session.py                        # the terminal command, against a stub
 python3 scripts/test_quota_statusline.py                     # Codex's footer, against a stub
+python3 scripts/test_quota_session_setup.py                  # its archives and setup, in throwaway homes
 python3 scripts/test_install_plugin.py                       # the install script, against stand-ins
 python3 scripts/test_connect_claude_code.py                  # the connect script, against a stub
 ```
 
-`scripts/install-plugin.sh` installs a local build. `git config core.hooksPath scripts/git-hooks`
+`scripts/install-plugin.sh` installs a local build, and `python3 scripts/build-client.py <version>`
+builds the terminal command's archives into `dist/`. `git config core.hooksPath scripts/git-hooks`
 turns on a pre-commit check for credentials (PyYAML; Python 3.11+ to read Codex's config). A
 `v<version>` tag publishes the release the store installs, and must match
 `mod/.claude-plugin/plugin.json`; the release's notes are the tag's message (`git tag -a`), or the

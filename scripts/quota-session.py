@@ -23,6 +23,7 @@ Usage: quota-session [show] [--session <id>]
        quota-session watch [--session <id>]
        quota-session switch <account id> [--session <id>]
        quota-session statusline
+       quota-session --version
 
   show      the session: its model, its account, the stop reason its next request meets, and the
             accounts of its provider, each with its id
@@ -36,6 +37,7 @@ Usage: quota-session [show] [--session <id>]
             thread the footer displays, its account, how old that account's reading is and its
             model. It only reads: no switch, no other command. Register it with Codex, then pick it
             under /statusline (Custom status line in /experimental).
+  --version the installed version, read from the copy itself (nothing is asked of the proxy)
   --session the session's canonical id: claude: and Claude Code's session id, or codex: and the
             Codex thread id; else QUOTA_SESSION
 
@@ -607,10 +609,24 @@ def serve_statusline(env, stdin=None, stdout=None):
     return 0
 
 
+def version():
+    """The bundle's version, from the manifest an installed copy sits beside (<version>/bin/..)."""
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    try:
+        with open(os.path.join(root, 'manifest.json'), encoding='utf-8') as f:
+            found = json.load(f).get('version')
+    except (OSError, ValueError, AttributeError):
+        found = None
+    return found if isinstance(found, str) and found else 'dev (not an installed copy)'
+
+
 def main(argv, env):
     args = list(argv)
     if '--help' in args or '-h' in args:
         print(USAGE, end='')
+        return 0
+    if args == ['--version']:
+        print(f'quota-session {version()}')
         return 0
     session = env.get('QUOTA_SESSION', '')
     named = '--session' in args

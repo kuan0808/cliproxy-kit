@@ -1,0 +1,622 @@
+#!/usr/bin/env python3
+"""setup: installs, checks and removes quota-session from its release archive, as the file `setup`
+at the archive's root. It owns one versioned tree in the user's data folder; the link in
+~/.local/bin and the Codex status line entry are added only when asked, and taken out only while
+they are still the ones it added. Run setup --help for the details."""
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+
+USAGE = """\
+Usage: setup install [--link] [--codex]   install the quota-session of this archive and use it
+       setup rollback                     use the version used before again
+       setup doctor                       check the installed copy, its link and its Codex entry
+       setup remove [--link] [--codex]    remove what setup added: everything, or only the link
+                                          or only the Codex entry
+       setup --version
+
+  install   copies this archive's files, checked against its manifest, into
+            $XDG_DATA_HOME/cliproxy-kit/quota-session/<version> (else ~/.local/share/..), then
+            switches the current version to it in one step. The version used before stays, for
+            rollback; older ones are removed. Installing the current version again repairs it.
+  --link    also link ~/.local/bin/quota-session to the current version, unless that name is
+            taken by something setup did not add
+  --codex   also add the Quota Pilot status line server to Codex's config.toml as
+            [mcp_servers.quota-pilot], at this copy's absolute path, passing QUOTA_POOL_URL,
+            QUOTA_POOL_KEY and ALLOW_HTTP by name: no value is written. Needs codex on PATH,
+            which checks the entry.
+  doctor    reads only files on this machine and asks the proxy nothing.
+  remove    takes out the link and the Codex entry only while they are the ones setup added,
+            then the versioned tree. Your other Codex settings and files stay as they are.
+
+Exit 0: done. 1: done, but something was left for you (setup says what). 2: a usage error.
+3: nothing was changed (a damaged archive, another platform, a file that could not be written).
+"""
+
+NAME = 'quota-session'
+SERVER = 'quota-pilot'  # the MCP server name Codex lists, and the name /statusline shows
+ENV_VARS = ('QUOTA_POOL_URL', 'QUOTA_POOL_KEY', 'ALLOW_HTTP')
+VERSION = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$')
+FILE = re.compile(r'^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*$')
+EXECUTABLES = ('setup', 'bin/quota-session')
+MARK = '# Added by quota-session setup, which takes it out: setup remove --codex'
+ENTRY = re.compile(r'(?m)^' + re.escape(MARK) + r'\n\[mcp_servers\.quota-pilot\]\ncommand = "((?:[^"\\]|\\.)*)"\n'
+                   r'args = \["statusline"\]\nenv_vars = \["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"\]\n')
+NO_SERVER = f"No MCP server named '{SERVER}' found."
+
+
+class Fail(Exception):
+    """A failure to say on stderr, with the exit code it ends with."""
+
+    def __init__(self, text, code=3):
+        super().__init__(text)
+        self.code = code
+
+
+class Raw(str):
+    """A command or a path to copy whole: printed as it is, never wrapped."""
+
+
+def say(lines, file=None):
+    """Print lines, the words wrapped at spaces within the terminal's width (78 columns at most), a
+    continuation under the line's own text (after its indent, a row's label or a step's number)."""
+    width = max(40, min(78, shutil.get_terminal_size((80, 24)).columns - 1))
+    out = []
+    for item in lines:
+        for line in [item] if isinstance(item, Raw) else str(item).split('\n'):
+            m = re.match(r'^(\s*)(\d+\. |[a-z ]*?\S\s{2,}(?=\S))?', line) if line.startswith(' ') else None
+            indent = len(m.group(0)) if m else 0
+            out.append(line if isinstance(item, Raw) or not line else textwrap.fill(
+                line, width, subsequent_indent=' ' * indent, break_long_words=False, break_on_hyphens=False))
+    print('\n'.join(out), file=file or sys.stdout)
+
+
+def tilde(path, home):
+    return '~' + path[len(home):] if path == home or path.startswith(home + '/') else path
+
+
+class Places:
+    """Where setup keeps its files, from HOME, XDG_DATA_HOME and CODEX_HOME."""
+
+    def __init__(self, env):
+        self.home = os.path.abspath(env.get('HOME') or os.path.expanduser('~'))
+        data = env.get('XDG_DATA_HOME', '')
+        data = data if os.path.isabs(data) else os.path.join(self.home, '.local', 'share')
+        self.root = os.path.join(data, 'cliproxy-kit', NAME)
+        self.versions = os.path.join(self.root, 'versions')
+        self.current = os.path.join(self.root, 'current')
+        self.previous = os.path.join(self.root, 'previous')
+        # The one path every link and the Codex entry name: a version switch never touches them.
+        self.exe = os.path.join(self.current, 'bin', NAME)
+        self.bin_dir = os.path.join(self.home, '.local', 'bin')
+        self.link = os.path.join(self.bin_dir, NAME)
+        codex_home = env.get('CODEX_HOME', '')
+        self.codex_home = codex_home if os.path.isabs(codex_home) else os.path.join(self.home, '.codex')
+        self.codex_config = os.path.join(self.codex_home, 'config.toml')
+        self.stamp = os.path.join(self.home, '.cache', 'cliproxy-kit', 'session-switched')
+        self.env = env
+
+    def show(self, path):
+        return tilde(path, self.home)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def read_manifest(tree):
+    """The manifest of a tree: its version, platform and each file's SHA-256."""
+    try:
+        with open(os.path.join(tree, 'manifest.json'), encoding='utf-8') as f:
+            m = json.load(f)
+    except (OSError, ValueError):
+        raise Fail(f'{tree} has no readable manifest.json: download the archive again')
+    files = m.get('files') if isinstance(m, dict) else None
+    if (m.get('name') != NAME or not VERSION.match(str(m.get('version'))) or not isinstance(m.get('platform'), str)
+            or not isinstance(files, dict) or not all(FILE.match(p) and re.match(r'^[0-9a-f]{64}$', str(h))
+                                                      for p, h in files.items())
+            or not all(p in files for p in EXECUTABLES)):
+        raise Fail(f'{tree}/manifest.json is not a quota-session manifest: download the archive again')
+    return m
+
+
+def mismatched(tree, manifest):
+    """The files of a tree that are missing or differ from its manifest."""
+    bad = []
+    for rel, want in sorted(manifest['files'].items()):
+        path = os.path.join(tree, rel)
+        try:
+            if os.path.islink(path) or sha256(path) != want:
+                bad.append(rel)
+        except OSError:
+            bad.append(rel)
+    return bad
+
+
+def this_platform():
+    system = {'darwin': 'darwin', 'linux': 'linux'}.get(sys.platform.rstrip('0123456789'), sys.platform)
+    machine = platform.machine().lower()
+    return f"{system}-{ {'aarch64': 'arm64', 'arm64': 'arm64', 'x86_64': 'amd64', 'amd64': 'amd64'}.get(machine, machine)}"
+
+
+def runs(exe, env):
+    """What exe --version prints, run as Codex and a shell run it: by its own #! line."""
+    try:
+        out = subprocess.run([exe, '--version'], capture_output=True, text=True, timeout=30, env=env,
+                             stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f'it did not start ({type(e).__name__}): it needs python3 3.9 or newer on PATH'
+    if out.returncode != 0 or not out.stdout.startswith(NAME + ' '):
+        return None, f'it exited {out.returncode}: it needs python3 3.9 or newer on PATH'
+    return out.stdout.strip(), None
+
+
+def target(link):
+    try:
+        return os.readlink(link)
+    except OSError:
+        return None
+
+
+def version_of(link):
+    t = target(link)
+    return os.path.basename(t) if t else None
+
+
+def swap_link(link, to):
+    """Point link at `to` in one step: a reader sees the old target or the new, never neither."""
+    tmp = f'{link}.new-{os.getpid()}'
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(tmp)
+    os.symlink(to, tmp)
+    os.replace(tmp, link)
+
+
+@contextlib.contextmanager
+def locked(places):
+    os.makedirs(places.versions, exist_ok=True)
+    with open(os.path.join(places.root, '.lock'), 'a') as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def clean(places, keep):
+    """Remove versions other than `keep` and what an interrupted install left."""
+    for name in os.listdir(places.versions):
+        if name not in keep:
+            shutil.rmtree(os.path.join(places.versions, name), ignore_errors=True)
+    for name in os.listdir(places.root):
+        if '.new-' in name:
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(places.root, name))
+
+
+def copy_version(source, manifest, places):
+    """The archive's files as versions/<version>, checked, or the copy already there when intact."""
+    dest = os.path.join(places.versions, manifest['version'])
+    if os.path.realpath(source) == os.path.realpath(dest):
+        return dest
+    if os.path.isdir(dest) and not os.path.islink(dest):
+        try:
+            if read_manifest(dest) == manifest and not mismatched(dest, manifest):
+                return dest
+        except Fail:
+            pass
+    partial = os.path.join(places.versions, f".{manifest['version']}.partial-{os.getpid()}")
+    shutil.rmtree(partial, ignore_errors=True)
+    for rel in [*manifest['files'], 'manifest.json']:
+        os.makedirs(os.path.dirname(os.path.join(partial, rel)), exist_ok=True)
+        shutil.copyfile(os.path.join(source, rel), os.path.join(partial, rel))
+        os.chmod(os.path.join(partial, rel), 0o755 if rel in EXECUTABLES else 0o644)
+    if mismatched(partial, manifest):
+        shutil.rmtree(partial, ignore_errors=True)
+        raise Fail('the copy did not match the manifest: nothing was changed; try again')
+    # Only now does a version of that name change: the old copy goes aside, the new one comes in.
+    aside = None
+    if os.path.lexists(dest):
+        aside = os.path.join(places.versions, f".{manifest['version']}.old-{os.getpid()}")
+        os.rename(dest, aside)
+    os.rename(partial, dest)
+    if aside:
+        shutil.rmtree(aside, ignore_errors=True)
+    return dest
+
+
+def install(source, places, link, codex):
+    manifest = read_manifest(source)
+    version = manifest['version']
+    here = this_platform()
+    if manifest['platform'] != here:
+        raise Fail(f"this archive is for {manifest['platform']} and this machine is {here}: download "
+                   f"quota-session_{here.replace('-', '_')}.tar.gz")
+    bad = mismatched(source, manifest)
+    if bad:
+        raise Fail(f"{', '.join(bad)} differ from the archive's manifest: nothing was changed; download it again")
+    with locked(places):
+        dest = copy_version(source, manifest, places)
+        ran, why = runs(os.path.join(dest, 'bin', NAME), places.env)
+        if ran is None:
+            raise Fail(f'{places.show(dest)}/bin/{NAME} does not run, {why}; the version in use did not change')
+        was = version_of(places.current)
+        if was and was != version and os.path.isdir(os.path.join(places.versions, was)):
+            swap_link(places.previous, os.path.join('versions', was))
+        swap_link(places.current, os.path.join('versions', version))
+        kept = {version, version_of(places.previous)} - {None}
+        clean(places, kept)
+    lines = [f'{NAME} {version} is installed and in use:', Raw(f'  {places.show(places.exe)}')]
+    previous = version_of(places.previous)
+    if previous and previous != version:
+        lines.append(f'The version before, {previous}, stays: setup rollback uses it again.')
+    left = False
+    if previous and previous != version or link or codex:
+        lines.insert(2, '')
+    if link:
+        text, ok = add_link(places)
+        lines.append(text)
+        left |= not ok
+    if codex:
+        try:
+            text, ok = register(places)
+        except Fail as e:  # the version is in use all the same
+            text, ok = f'No status line entry was added: {e}.', False
+        lines.append(text)
+        left |= not ok
+    lines += next_steps(places)
+    say(lines)
+    return 1 if left else 0
+
+
+def add_link(places):
+    """Link ~/.local/bin/quota-session to the current version, unless the name is someone else's."""
+    have = target(places.link)
+    if have == places.exe:
+        return f'{places.show(places.link)} already runs the current version.' + path_note(places), True
+    if have is not None or os.path.lexists(places.link):
+        what = f'a link to {places.show(have)}' if have is not None else 'a file'
+        return (f"{places.show(places.link)} is not setup's ({what}), so it is left as it is: rename or remove it, "
+                f'then run setup install --link again.'), False
+    os.makedirs(places.bin_dir, exist_ok=True)
+    try:
+        os.symlink(places.exe, places.link)  # never replaces: a name taken meanwhile fails here
+    except FileExistsError:
+        return f'{places.show(places.link)} appeared meanwhile and is left as it is.', False
+    return f'Linked {places.show(places.link)} to the current version.' + path_note(places), True
+
+
+def path_note(places):
+    """Whether a shell finds the link: ~/.local/bin on PATH, and no other quota-session before it."""
+    dirs = [os.path.realpath(d) for d in places.env.get('PATH', '').split(os.pathsep) if d]
+    if os.path.realpath(places.bin_dir) not in dirs:
+        return (f'\n{places.show(places.bin_dir)} is not on your PATH: add export PATH="$HOME/.local/bin:$PATH" '
+                f'to ~/.zshrc or ~/.bashrc, and open a new terminal.')
+    found = shutil.which(NAME, path=places.env.get('PATH', ''))
+    if found and os.path.realpath(found) != os.path.realpath(places.link):
+        return (f'\nAnother {NAME} comes first on your PATH: {places.show(found)}. Remove it, or put '
+                f'{places.show(places.bin_dir)} before its folder.')
+    return ''
+
+
+def toml_string(value):
+    if any(ord(c) < 0x20 or c == '\x7f' for c in value):
+        raise Fail('the install path has a control character, which a Codex entry cannot name')
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def entry_text(exe):
+    return (f'{MARK}\n[mcp_servers.{SERVER}]\ncommand = {toml_string(exe)}\nargs = ["statusline"]\n'
+            f'env_vars = [{", ".join(chr(34) + v + chr(34) for v in ENV_VARS)}]\n')
+
+
+def codex_get(places, codex):
+    """Codex's own reading of the entry: its transport, or None when there is none."""
+    try:
+        out = subprocess.run([codex, 'mcp', 'get', SERVER, '--json'], capture_output=True, text=True, timeout=60,
+                             env=places.env, cwd=places.home, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Fail(f'codex mcp get did not run ({type(e).__name__}): nothing was changed in Codex')
+    if out.returncode != 0:
+        if NO_SERVER in out.stderr:
+            return None
+        # Its message can quote the file, and the file can hold a key: it is not repeated here.
+        raise Fail(f'Codex cannot read {places.show(places.codex_config)} (codex mcp get exited {out.returncode}): '
+                   'run codex mcp list to see why; nothing was changed in Codex')
+    try:
+        transport = json.loads(out.stdout).get('transport')
+    except (ValueError, AttributeError):
+        transport = None
+    if not isinstance(transport, dict):
+        raise Fail('codex mcp get answered with something setup does not read; nothing was changed in Codex')
+    return transport
+
+
+def is_ours(transport, exe):
+    return (transport.get('type') == 'stdio' and transport.get('command') == exe and transport.get('args') == ['statusline']
+            and transport.get('env_vars') == list(ENV_VARS) and not transport.get('env') and not transport.get('cwd'))
+
+
+def read_config(places):
+    try:
+        with open(places.codex_config, encoding='utf-8') as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError):
+        raise Fail(f'{places.show(places.codex_config)} could not be read: nothing was changed in Codex')
+
+
+def write_config(places, text):
+    """Replace config.toml in one step, where it really is (a link to a dotfiles copy stays a link)."""
+    path = os.path.realpath(places.codex_config)
+    if text is None:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path)
+        return
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    try:
+        mode = os.stat(path).st_mode & 0o7777
+    except FileNotFoundError:
+        mode = 0o600
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.config.toml.')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def owned_block(text):
+    """The entry setup wrote, as (match, command), when the file still has it unchanged."""
+    m = ENTRY.search(text or '')
+    if not m:
+        return None
+    rest = text[m.end():]
+    # A key written after the entry, before any other table, would belong to it in TOML.
+    following = next((ln.strip() for ln in rest.splitlines() if ln.strip() and not ln.strip().startswith('#')), '')
+    if following and not following.startswith('['):
+        return None
+    return m
+
+
+def cut(text, m):
+    start = m.start()
+    # The blank line setup put before the entry goes with it.
+    if text[:start].endswith('\n\n'):
+        start -= 1
+    out = text[:start] + text[m.end():]
+    return out if out.strip() else ''
+
+
+def register(places):
+    """Add [mcp_servers.quota-pilot] for the current version, checked by Codex itself."""
+    codex = shutil.which('codex', path=places.env.get('PATH', ''))
+    shown = places.show(places.codex_config)
+    if not codex:
+        return 'Codex is not on PATH, so no status line entry was added: install Codex, then run setup install --codex.', False
+    before = read_config(places)
+    # Codex refuses a CODEX_HOME that does not exist; the entry goes there all the same.
+    os.makedirs(places.codex_home, mode=0o700, exist_ok=True)
+    have = codex_get(places, codex)
+    block = owned_block(before)
+    if have is not None and block is None:
+        return (f"{shown} already has a server named {SERVER} that is not setup's (command "
+                f"{places.show(str(have.get('command')))}), so it is left as it is. To use this one, take that "
+                f'entry out (codex mcp remove {SERVER}), then run setup install --codex again.'), False
+    if have is not None and is_ours(have, places.exe):
+        return f'The Quota Pilot status line server is already in {shown}.', True
+    base = cut(before, block) if block else (before or '')
+    text = base + ('\n' if base and not base.endswith('\n') else '') + ('\n' if base else '') + entry_text(places.exe)
+    write_config(places, text)
+    try:
+        now = codex_get(places, codex)
+    except Fail:
+        now = None
+    if now is None or not is_ours(now, places.exe):
+        write_config(places, before)
+        return f'Codex did not read the new entry as written, so {shown} was put back as it was.', False
+    return f'Added the Quota Pilot server to {shown}; no key is written there.', True
+
+
+def unregister(places):
+    """Take out the entry setup added; any other entry of that name stays."""
+    before = read_config(places)
+    block = owned_block(before)
+    shown = places.show(places.codex_config)
+    codex = shutil.which('codex', path=places.env.get('PATH', ''))
+    if block is None:
+        if before and re.search(r'(?m)^\s*\[mcp_servers\.("?)quota-pilot\1\]', before):
+            return f'The {SERVER} entry in {shown} is not the one setup added, so it stays.', True
+        return None, True
+    if codex:
+        have = codex_get(places, codex)
+        if have is not None and not (have.get('type') == 'stdio' and have.get('args') == ['statusline']
+                                     and have.get('env_vars') == list(ENV_VARS) and not have.get('env')):
+            return f'The {SERVER} entry in {shown} was changed after setup added it, so it stays.', False
+    write_config(places, cut(before, block))
+    if codex and codex_get(places, codex) is not None:
+        write_config(places, before)
+        return f'Codex still lists {SERVER} after the entry was taken out, so {shown} was put back as it was.', False
+    return (f'Took the Quota Pilot status line server out of {shown}. If /statusline in Codex still names Quota Pilot, '
+            'pick another provider there.'), True
+
+
+def next_steps(places):
+    """What to do next, as the Settings page's local examples word it (C4)."""
+    setup = places.show(os.path.join(places.current, 'setup'))
+    lines = []
+    if target(places.link) != places.exe:
+        lines += ['', f'To run it as {NAME}, link it into {places.show(places.bin_dir)}:', Raw(f'  {setup} install --link')]
+    lines += ['', 'Commands:', Raw(f'  {NAME} show --session codex:<thread id>   # or claude:<session id>'),
+              Raw(f'  {NAME} watch --session codex:<thread id>')]
+    text = read_config(places)
+    block = owned_block(text)
+    in_codex = ['In Codex, open /experimental and turn on Custom status line.', 'Restart Codex.',
+                'Open /statusline and pick Quota Pilot.']
+    if block is None:
+        lines += ['', "Codex's status line (experimental), optional:", '  1. Add the Quota Pilot server:',
+                  Raw(f'     {setup} install --codex')]
+        lines += [f'  {n}. {step}' for n, step in enumerate(in_codex, 2)]
+    elif SERVER not in cut(text, block):
+        # Until /statusline names the server, Codex's own steps are still to do.
+        lines += ['', "Codex's status line (experimental), in Codex:"]
+        lines += [f'  {n}. {step}' for n, step in enumerate(['Open /experimental and turn on Custom status line.',
+                                                             *in_codex[1:]], 1)]
+    lines += ['', Raw(f'Check it:  {setup} doctor'), Raw(f'Remove it: {setup} remove')]
+    return lines
+
+
+def rollback(places):
+    with locked(places):
+        was, back = version_of(places.current), version_of(places.previous)
+        if not back or back == was or not os.path.isdir(os.path.join(places.versions, back)):
+            raise Fail('there is no version before this one to go back to: install the archive of the one you want', 1)
+        tree = os.path.join(places.versions, back)
+        bad = mismatched(tree, read_manifest(tree))
+        if bad:
+            raise Fail(f"{back}'s {', '.join(bad)} differ from its manifest: install its archive again")
+        swap_link(places.previous, os.path.join('versions', was))
+        swap_link(places.current, os.path.join('versions', back))
+    say([f'{NAME} {back} is in use again; {was} stays as the version before.'])
+    return 0
+
+
+def doctor(places):
+    """Offline: the installed trees against their manifests, the copy running, the link and the entry."""
+    problems, lines = [], []
+    current = version_of(places.current)
+    if not current:
+        say([f'{NAME} is not installed here ({places.show(places.root)}): run setup install from its archive.'])
+        return 1
+    for label, link in (('in use', places.current), ('before', places.previous)):
+        v = version_of(link)
+        if not v:
+            continue
+        tree = os.path.join(places.versions, v)
+        try:
+            bad = mismatched(tree, read_manifest(tree))
+        except Fail:
+            bad = ['manifest.json']
+        lines.append(f"  {label:<9}{v}  {'its files match its manifest' if not bad else 'changed: ' + ', '.join(bad)}")
+        if bad:
+            problems.append(f'{v} is damaged: install its archive again')
+    ran, why = runs(places.exe, places.env)
+    lines.append(f"  runs     {ran or 'no: ' + why}")
+    if not ran:
+        problems.append(f'{places.show(places.exe)} does not run: {why}')
+    have = target(places.link)
+    if have == places.exe:
+        note = path_note(places).strip()
+        lines.append(f"  link     {places.show(places.link)}{', ' + note if note else ', found first on PATH'}")
+        if note:
+            problems.append(note)
+    elif have is not None or os.path.lexists(places.link):
+        lines.append(f'  link     {places.show(places.link)} is not setup\'s; {NAME} runs as {places.show(places.exe)}')
+    else:
+        lines.append(f'  link     none (setup install --link adds {places.show(places.link)})')
+    text = read_config(places)
+    block = owned_block(text)
+    codex = shutil.which('codex', path=places.env.get('PATH', ''))
+    if block:
+        command = json.loads('"' + block.group(1) + '"')
+        state = 'registered'
+        if command != places.exe or not os.path.exists(command):
+            state = f'stale: it names {places.show(command)}'
+            problems.append(f'the Codex entry is stale: run setup install --codex to point it at {places.show(places.exe)}')
+        elif codex:
+            try:
+                ok = is_ours(codex_get(places, codex) or {}, places.exe)
+            except Fail as e:
+                ok, state = False, str(e)
+            if not ok:
+                state = state if state != 'registered' else 'Codex reads it differently from what setup wrote'
+                problems.append(f'the Codex entry: {state}')
+        lines.append(f'  codex    {state} in {places.show(places.codex_config)}')
+    elif text and re.search(r'(?m)^\s*\[mcp_servers\.("?)quota-pilot\1\]', text):
+        lines.append(f"  codex    {places.show(places.codex_config)} has a {SERVER} entry that is not setup's")
+    else:
+        lines.append('  codex    no status line entry (setup install --codex adds it)')
+    say([f'{NAME} {current} in {places.show(places.root)}', *lines,
+         *(['Healthy.'] if not problems else ['To fix:', *(f'  {p}' for p in problems)])])
+    return 0 if not problems else 1
+
+
+def remove(places, link, codex):
+    both = not link and not codex
+    lines, left = [], False
+    if both or codex:
+        text, ok = unregister(places)
+        if text:
+            lines.append(text)
+        left |= not ok
+        if both and not ok:
+            say(lines + ['Nothing else was removed, so the entry still names an installed copy.'])
+            return 1
+    if both or link:
+        have = target(places.link)
+        if have == places.exe:
+            os.unlink(places.link)
+            lines.append(f'Removed the link {places.show(places.link)}.')
+        elif have is not None or os.path.lexists(places.link):
+            lines.append(f'{places.show(places.link)} is not setup\'s, so it stays.')
+    if both:
+        if os.path.isdir(places.root):
+            with locked(places):
+                shutil.rmtree(places.root)
+            lines.append(f'Removed {places.show(places.root)}.')
+        with contextlib.suppress(OSError):
+            os.rmdir(os.path.dirname(places.root))
+        with contextlib.suppress(OSError):
+            os.unlink(places.stamp)
+        lines.append(f'{NAME} is removed. quota-pool, the band and the proxy are not touched.')
+    say(lines or ['Nothing of setup\'s was there to remove.'])
+    return 1 if left else 0
+
+
+def main(argv, env):
+    args = list(argv)
+    if not args or '--help' in args or '-h' in args:
+        print(USAGE, end='')
+        return 0 if args else 2
+    here = os.path.dirname(os.path.realpath(__file__))
+    if args == ['--version']:
+        print(f"setup {read_manifest(here)['version']}")
+        return 0
+    verb, flags = args[0], set(args[1:])
+    if len(flags) != len(args) - 1 or not flags <= {'--link', '--codex'} or (flags and verb not in ('install', 'remove')):
+        raise Fail('unknown option (see setup --help)', 2)
+    places = Places(env)
+    if verb == 'install':
+        return install(here, places, '--link' in flags, '--codex' in flags)
+    if verb == 'rollback':
+        return rollback(places)
+    if verb == 'doctor':
+        return doctor(places)
+    if verb == 'remove':
+        return remove(places, '--link' in flags, '--codex' in flags)
+    raise Fail(f'{verb}: the commands are install, rollback, doctor and remove (see setup --help)', 2)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:], os.environ))
+    except Fail as e:
+        say([f'setup: {e}'], file=sys.stderr)
+        sys.exit(e.code)

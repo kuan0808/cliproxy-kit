@@ -1643,8 +1643,9 @@ answer as before.
 
 #### The terminal command
 
-`quota-session` ([`scripts/quota-session.py`](../scripts/quota-session.py), Python 3 alone) is the
-companion for a person at a terminal, and the only client that sends `/session` a command. It takes
+`quota-session` ([`scripts/quota-session.py`](../scripts/quota-session.py), Python 3 alone,
+[installed](#installing-the-command) from its own release archive) is the companion for a person at
+a terminal, and the only client that sends `/session` a command. It takes
 the session as `--session claude:<id>` or `codex:<thread id>`, else `QUOTA_SESSION`, and the proxy
 and key as `quota-pool` does, with the same refusal of a key over plain `http` to another machine,
 no redirect, and a loopback address reached without `http_proxy`.
@@ -1697,6 +1698,50 @@ shows the thread's account. A failed read, or one still running 5 s after it sta
 the last answer, keeps that answer led by `stale` and ending with why; with none, `error` and why.
 Why is the first clause of the command's error, without the address. It reads no hook, transcript or
 `notify` payload and sends no project data.
+
+#### Installing the command
+
+The command and its status line ship apart from the proxy library, in the same release:
+`quota-session_<goos>_<goarch>.tar.gz` for the library's four platforms, listed in
+`checksums.txt`. The plugin store takes only the zip of its own name and reads `checksums.txt` as a
+map, so the extra lines change nothing for it (`SelectReleaseAssets` and `ParseChecksums` in
+CLIProxyAPI's `internal/pluginstore`, 8.0.68 to 8.1.23). Each archive is a folder `quota-session/`
+with `bin/quota-session`, `setup` (from
+[`scripts/quota-session-setup.py`](../scripts/quota-session-setup.py)) and `manifest.json`: the
+version, the platform, the commands (`show`, `watch`, `switch`, `statusline`) and each file's
+SHA-256. [`scripts/build-client.py`](../scripts/build-client.py) builds them, byte for byte the same
+from the same input. No transfer, advisory dismissal or provider change is in it. `quota-session
+--version` reads the manifest beside the running copy and asks the proxy nothing.
+
+`setup install`, run from the unpacked archive, checks the platform and every file against the
+manifest, copies them into `versions/.<version>.partial-<pid>` under
+`$XDG_DATA_HOME/cliproxy-kit/quota-session/` (else `~/.local/share/...`), checks the copy again,
+renames it to `versions/<version>`, runs its `--version` by its own `#!` line, then points
+`previous` at the version in use and `current` at the new one, each by renaming a new symlink over
+the old. A run stopped at any point leaves `current` on a whole version, and the next run, under a
+lock, removes what it left with every version but `current` and `previous`. `setup rollback` swaps
+the two; an older archive's `setup install` is a downgrade. `setup doctor` checks the trees against
+their manifests, runs the copy, and checks the link and the entry, offline.
+
+The link and the Codex entry name `current/bin/quota-session`, so a switch of version never
+touches them, and each is added only when asked. `--link` makes `~/.local/bin/quota-session` a
+symlink, never over an existing file or link, and says when `~/.local/bin` is not on `PATH` or
+another `quota-session` comes first. `--codex` appends to Codex's `config.toml` (`$CODEX_HOME`, else
+`~/.codex`; the real file when it is a link) one table under a comment of its own:
+`[mcp_servers.quota-pilot]` with that path, `args = ["statusline"]` and `env_vars` naming
+`QUOTA_POOL_URL`, `QUOTA_POOL_KEY` and `ALLOW_HTTP`. Codex 0.177.3 passes a stdio server its
+default variables (with `HOME` and `PATH`) and the set ones `env_vars` names, by name
+([`rmcp-client/src/utils.rs`](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/rmcp-client/src/utils.rs#L16-L60),
+L161-L173); `codex mcp add` can only write values (`--env KEY=VALUE`,
+[`cli/src/mcp_cmd.rs`](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/cli/src/mcp_cmd.rs#L128-L146)),
+which is why `setup` writes the table itself and never a value. It asks `codex mcp get quota-pilot
+--json` first and refuses a name already taken, then again after writing, and puts the file back
+as it was when Codex reads anything else. Codex refuses a `CODEX_HOME` that does not exist, so
+`setup` creates it first. `setup remove` takes the table out only while it is the one written:
+same lines, no key added after it, and Codex reading what was written; any other `quota-pilot`
+entry stays. It then removes the link if it is `setup`'s, the folder, and
+`~/.cache/cliproxy-kit/session-switched`, nothing else of `~/.cache/cliproxy-kit/`. Codex's own
+`/statusline` choice is Codex's and stays.
 
 ## The page
 
