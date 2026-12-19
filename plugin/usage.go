@@ -329,6 +329,7 @@ type sessionInfo struct {
 	Remote     bool   // it ran on another device, as its requests said
 	Device     string // that device's name, where known
 	addr       string // and its address, which tells devices apart where names may not
+	named      bool   // its companion named its project, as the band names it: by its main repository
 }
 
 // sessionMeta is a session's title and project for the report, as its requests, its band and a
@@ -1567,7 +1568,7 @@ func placeProjects(ids map[string]bool) map[string]projectRef {
 func mergeProjects(infos map[string]sessionInfo, home string) map[string]projectRef {
 	type project struct {
 		name, path, device, addr string
-		repo, here               bool
+		repo, here, named        bool
 	}
 	// A folder is a device's: two devices may each have a /home/me/app of their own.
 	folderOf := func(info sessionInfo) string {
@@ -1595,6 +1596,21 @@ func mergeProjects(infos map[string]sessionInfo, home string) map[string]project
 		}
 		return "name:" + info.Project
 	}
+	// A repository on several devices is shown by its folder here, else by the first one; one folder
+	// by the name its companion gave, else by the first name, so every report shows the same.
+	better := func(p, old project) bool {
+		switch {
+		case p.here != old.here:
+			return p.here
+		case p.path != old.path:
+			return p.path < old.path
+		case p.named != old.named:
+			return p.named
+		case p.repo != old.repo:
+			return p.repo
+		}
+		return p.name+"\x00"+p.device+"\x00"+p.addr < old.name+"\x00"+old.device+"\x00"+old.addr
+	}
 	byKey := map[string]project{}
 	keys := map[string]string{}  // session to its project key
 	folders := map[string]bool{} // every project's folder, on any device
@@ -1602,12 +1618,11 @@ func mergeProjects(infos map[string]sessionInfo, home string) map[string]project
 		k := keyOf(info)
 		keys[id] = k
 		folders[info.Path] = info.Path != ""
-		// A repository on several devices is shown by its folder here, else by the first one.
-		p := project{name: info.Project, path: info.Path, repo: info.Repo, here: !info.Remote}
+		p := project{name: info.Project, path: info.Path, repo: info.Repo, here: !info.Remote, named: info.named}
 		if info.Remote {
 			p.device, p.addr = cmp.Or(info.Device, info.addr), info.addr
 		}
-		if old, ok := byKey[k]; !ok || p.here && !old.here || p.here == old.here && p.path < old.path {
+		if old, ok := byKey[k]; !ok || better(p, old) {
 			byKey[k] = p
 		}
 	}

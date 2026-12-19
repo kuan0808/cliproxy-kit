@@ -5,6 +5,7 @@ package main
 // keys and folders only; the upstream is a stand-in.
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -16,6 +17,8 @@ import (
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 	"github.com/tidwall/gjson"
 )
 
@@ -215,6 +218,43 @@ func TestAFolderHerePlacesItsSessionBeforeACompanion(t *testing.T) {
 	companionRead(t, contractKey, "claude:same", projectHeaders("repo-b", "github.com/me/repo-b"))
 	if info := sessionMeta("same"); info.Project != "repo-a" || info.Path != repo || info.Repository != "" {
 		t.Fatalf("a session in a folder here = %+v", info)
+	}
+}
+
+// Without a band, a session its companion named and one it did not, in one folder of another
+// device, are one project under the companion's name, the main repository's, in every report: not
+// under the folder's name in some.
+func TestACompanionsNameShowsInEveryReport(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	resetNamed()
+	t.Cleanup(resetNamed)
+	request := func(id string) {
+		raw, _ := json.Marshal(map[string]any{
+			"system":   []map[string]string{{"type": "text", "text": "You are Claude Code."}, {"type": "text", "text": "# Environment\n - Primary working directory: /Users/me/app/web\n"}},
+			"messages": []any{map[string]any{"role": "user", "content": "Fix the build"}},
+			"tools":    make([]map[string]string, 3),
+		})
+		request, _ := json.Marshal(pluginapi.RequestInterceptRequest{
+			SourceFormat: "claude", Body: raw, Metadata: map[string]any{"canonical_session_id": "claude:" + id},
+			Headers: http.Header{"X-Claude-Code-Session-Id": {id}, "User-Agent": {"claude-cli/2.1.288 (external, cli)"}, "X-Forwarded-For": {"100.64.0.9"}},
+		})
+		if _, errHandle := handleMethod(pluginabi.MethodRequestInterceptAfter, request); errHandle != nil {
+			t.Fatal(errHandle)
+		}
+	}
+	watched, other := "7e0a1b2c-0000-4000-8000-000000000001", "7e0a1b2c-0000-4000-8000-000000000002"
+	request(watched)
+	request(other)
+	noteCompanionSession(watched, projectHeaders("app", "github.com/me/app"), time.Now())
+	infos := map[string]sessionInfo{watched: sessionMeta(watched), other: sessionMeta(other)}
+	if infos[watched].Project != "app" || infos[other].Project != "web" || !infos[other].Remote {
+		t.Fatalf("the sessions = %+v", infos)
+	}
+	for range 50 {
+		refs := mergeProjects(infos, os.Getenv("HOME"))
+		if refs[watched].Name != "app" || refs[other].Name != "app" {
+			t.Fatalf("a report shows %+v", refs)
+		}
 	}
 }
 

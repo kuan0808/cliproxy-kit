@@ -291,7 +291,7 @@ func namedMeta(id string) (sessionInfo, bool) {
 	if info.Path != "" {
 		info.Project = projectName(info.Path)
 	}
-	info.Project, info.Repository = cmp.Or(s.Project, info.Project), cmp.Or(s.Repo, s.ProjectRepo)
+	info.Project, info.Repository, info.named = cmp.Or(s.Project, info.Project), cmp.Or(s.Repo, s.ProjectRepo), s.Project != ""
 	return info, true
 }
 

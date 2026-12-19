@@ -865,7 +865,7 @@ places a session first, then a folder of the proxy's machine its requests came f
 companion: a session either of those placed keeps its project whatever the companion says and
 whichever reads first, and what the companion said goes once the band says where the session runs.
 Any other session shows the companion's name, and its remote joins it to the same project as on
-other devices.
+other devices; a session it did not name in the same folder shows under that name too.
 
 A request came from another device when the last `X-Forwarded-For` entry (which a reverse proxy
 such as Tailscale Serve appends, so a client cannot forge it) is not one of this machine's
