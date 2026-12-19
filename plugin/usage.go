@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -1487,7 +1488,7 @@ func usageSessionResponse(query url.Values) ([]byte, error) {
 		labels[id] = info.Label
 	}
 	events := u.sessionEvents(id, u.eventsFrom(accounts, now), labels)
-	meta := sessionMeta(id)
+	meta, ref := sessionMeta(id), placeProjects(map[string]bool{id: true})[id]
 	body, errMarshal := json.Marshal(struct {
 		ID      string `json:"id"`
 		Title   string `json:"title"`
@@ -1499,7 +1500,7 @@ func usageSessionResponse(query url.Values) ([]byte, error) {
 		Attempts core.Attempts  `json:"attempts"` // its attempts in the scope, as usageDoc.Attempts
 		Accounts []account      `json:"accounts"`
 		Events   []sessionEvent `json:"events"`
-	}{ID: id, Title: meta.Title, Project: meta.Project, Path: meta.Path, Origin: meta.Origin, Remote: meta.Remote || u.remote[id], SessionDetail: detail, Attempts: attempts.Sorted(), Accounts: served, Events: events})
+	}{ID: id, Title: meta.Title, Project: ref.Name, Path: ref.Path, Origin: meta.Origin, Remote: meta.Remote || u.remote[id], SessionDetail: detail, Attempts: attempts.Sorted(), Accounts: served, Events: events})
 	if errMarshal != nil {
 		return nil, errMarshal
 	}
@@ -1553,9 +1554,10 @@ type projectRef struct {
 // a folder of folders (~/Documents) would take every project under it. One that sits directly
 // in another project's folder is named after both (web-app/docs). A project known only by
 // its git remote (a removed worktree) joins the local project of the same name. A repository the
-// band names by its remote is one project on every device, and a session in its folder that no
-// band named, as a Codex session, joins it. Two projects left with one name are told apart by
-// their parent folder.
+// band names by its remote is one project on every device, shown by its remote's own name whatever
+// its folders are called, and a session in its folder that no band named, as a Codex session,
+// joins it. Two projects left with one name are told apart by their parent folder, or a repository
+// whose folder is named otherwise by its remote.
 func placeProjects(ids map[string]bool) map[string]projectRef {
 	infos := map[string]sessionInfo{}
 	for id := range ids {
@@ -1621,6 +1623,9 @@ func mergeProjects(infos map[string]sessionInfo, home string) map[string]project
 		keys[id] = k
 		folders[info.Path] = info.Path != ""
 		p := project{name: info.Project, path: info.Path, repo: info.Repo, here: !info.Remote, named: info.named}
+		if repo, ok := strings.CutPrefix(k, "repo:"); ok {
+			p.name = path.Base(repo) // the repository's own name, whichever folder holds it
+		}
 		if info.Remote {
 			p.device, p.addr = cmp.Or(info.Device, info.addr), info.addr
 		}
@@ -1687,7 +1692,14 @@ func mergeProjects(infos map[string]sessionInfo, home string) map[string]project
 				continue
 			}
 			for _, k := range ks {
-				if p := byKey[k]; p.path != "" && shown[k] != p.path {
+				p := byKey[k]
+				repo, byRemote := strings.CutPrefix(k, "repo:")
+				byRemote = byRemote && p.name != filepath.Base(p.path)
+				switch {
+				case p.path == "" || shown[k] == p.path || byRemote && shown[k] == repo:
+				case byRemote: // its folder is not named after it, so its parent folders would mislead
+					shown[k], clash = repo, true
+				default:
 					depth[k]++
 					shown[k], clash = withParents(k, depth[k]), true
 				}

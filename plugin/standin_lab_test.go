@@ -103,6 +103,11 @@ func TestStandInLab(t *testing.T) {
 		if s.project != "" {
 			info = namedSession{Title: s.title, Cwd: "/work/" + s.project, Root: "/work/" + s.project, Repo: "github.com/acme/" + s.project, Placed: true, Origin: s.origin}
 		}
+		if s.origin == "sdk-py" {
+			// The scheduled check runs in a tool's own copy of the repository, a bare repository
+			// kept in a folder named by a hash: the page still shows it as the repository.
+			info.Cwd, info.Root = "/work/.tool/worktrees/7c41e9a0b3d2/nightly", "/work/.tool/repos/7c41e9a0b3d2"
+		}
 		if s.remote {
 			info.Remote, info.Device = true, "studio"
 		}

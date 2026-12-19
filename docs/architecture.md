@@ -889,10 +889,14 @@ on the proxy's machine (its requests came from here and no band placed it) is pl
 `.git`, `.jj` or `.hg`, with worktrees (relative ones, and those of a bare repository) under their
 main repository, remembered once the folder is gone. A folder outside any repository is its own
 project. A session its band placed, and a folder on another device, on Windows or on a share, is
-never looked up: its project is the repository root its device named, else its folder's name. A
-repository known by no remote on another device stays that device's own; one path on two devices is
-told apart by the repository's remote, else the device's name. Codex counts only what goes
-through the proxy, as Claude does, so Codex should be set up to use it (see the README).
+never looked up: its project is the repository root its device named, else its folder. A project
+is shown by its folder's name, and a repository known by its remote by the remote's own name
+(`github.com/owner/name` as `name`), whichever of its folders the report keeps, so a copy a tool
+keeps in a folder named by a hash shows as the repository. A repository known by no remote on
+another device stays that device's own; one path on two devices is told apart by the repository's
+remote, else the device's name, and two repositories of one name by their parent folders where
+their folders carry that name, else by their remotes. Codex counts only what goes through the
+proxy, as Claude does, so Codex should be set up to use it (see the README).
 
 ### Quota left over time
 
