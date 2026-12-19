@@ -767,7 +767,7 @@ function Replacements({
     const parts: string[] = [];
     if (step.provider !== provider)
       parts.push(
-        t(CROSSING_TEXT[crossing(step)] ?? CROSSING_TEXT.crossing_inactive, { model: name })
+        t(CROSSING_TEXT[crossing(step)] ?? 'quota_settings.step_other_provider', { model: name })
       );
     else
       parts.push(

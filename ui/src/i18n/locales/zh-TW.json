@@ -567,6 +567,7 @@
     "step_auto": "{{model}}：自動換。",
     "step_ask": "{{model}}：換之前先確認。",
     "step_crossing": "{{model}}：其他供應商的新規則尚未開放，會略過。原本的手動選單仍隨模型更新。",
+    "step_other_provider": "{{model}}：其他供應商。",
     "step_next": "它也用完時，再試下一個。",
     "step_last": "它也用完時，不再嘗試其他模型。",
     "step_unregistered": "沒有帳號登錄 {{model}}，會略過。",

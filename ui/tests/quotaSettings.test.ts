@@ -332,9 +332,8 @@ describe('Settings stages, previews and writes nothing', () => {
 
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     expect(text()).toContain('What the example would set for Fable 5.2');
-    expect(text()).toContain(
-      'gpt-6.3-astra: another provider. A new step there is not available yet, so it is skipped; the switch menu still follows the models.'
-    );
+    expect(text()).toContain('gpt-6.3-astra: another provider.');
+    expect(text()).not.toContain('the switch menu still follows the models');
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
 
@@ -431,10 +430,9 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
-    // Without a reason from the preview, Settings judges nothing: the general text, not inactive.
-    expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider. A new step there is not available yet, so it is skipped'
-    );
+    // Without a reason from the preview, Settings judges nothing: only the provider, not inactive.
+    expect(crossing().textContent).toContain('gpt-6.3-astra: another provider.');
+    expect(crossing().textContent).not.toContain('A new step there is not available yet');
     expect(crossing().hasAttribute('data-inactive')).toBe(false);
 
     crossingReason = 'transfer_manual';
@@ -460,6 +458,34 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     expect(crossing().textContent).toContain(
       'gpt-6.3-astra: another provider. The band keeps the use alert the earlier settings showed for it; it never switches on its own.'
     );
+    expect(crossing().hasAttribute('data-inactive')).toBe(false);
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('off without a preview claims no reason, least of all the switch menu', async () => {
+    stepsRun = true;
+    crossingReason = 'crossing_inactive';
+    const page = await openSettings();
+    const text = () => document.body.textContent ?? '';
+    const crossing = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find((item) =>
+        item.textContent?.includes('another provider')
+      )!;
+    await page.run(() => byText(document, 'Try the Fable example')!.click());
+    await page.run(() => byText(document, 'Apply to the draft')!.click());
+    await settle(700);
+    expect(crossing().textContent).toContain(
+      'gpt-6.3-astra: another provider. A new step there is not available yet, so it is skipped; the switch menu still follows the models.'
+    );
+    expect(crossing().hasAttribute('data-inactive')).toBe(true);
+
+    previewDown = true;
+    await page.run(() => choose(document.getElementById(MODE), 'off'));
+    await settle(700);
+    expect(text()).toContain('The draft could not be previewed:');
+    expect(crossing().textContent).toContain('gpt-6.3-astra: another provider.');
+    expect(text()).not.toContain('the switch menu still follows the models');
     expect(crossing().hasAttribute('data-inactive')).toBe(false);
     expect(writes()).toEqual([]);
     page.unmount();

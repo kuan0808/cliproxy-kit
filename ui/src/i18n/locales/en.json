@@ -584,6 +584,7 @@
     "step_auto": "{{model}}: switches on its own.",
     "step_ask": "{{model}}: asks before switching.",
     "step_crossing": "{{model}}: another provider. A new step there is not available yet, so it is skipped; the switch menu still follows the models.",
+    "step_other_provider": "{{model}}: another provider.",
     "step_next": "If it is used up too, the next one is tried.",
     "step_last": "If it is used up too, nothing else is tried.",
     "step_unregistered": "No account has registered {{model}}, so it is skipped.",
