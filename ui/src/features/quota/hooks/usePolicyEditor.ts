@@ -301,14 +301,15 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     record: Record<string, unknown> | null,
     back: Rejected | null = null
   ) => {
-    setSave({ phase: 'review', review: null, failure: null, back });
+    const opened: SaveState = { phase: 'review', review: null, failure: null, back };
+    setSave(opened);
     Promise.all([
       readSettings(),
       quotaPilotApi.getPolicySchema(),
       policy ? quotaPilotApi.validatePolicy(policy) : Promise.resolve(null),
     ])
       .then(([known, fresh, verdict]) => {
-        if (saveRef.current.phase !== 'review') return;
+        if (saveRef.current !== opened) return;
         setSave({
           phase: 'review',
           failure: null,
@@ -325,7 +326,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         });
       })
       .catch((err: unknown) => {
-        if (saveRef.current.phase === 'review')
+        if (saveRef.current === opened)
           setSave({ phase: 'review', review: null, failure: failureOf(err), back });
       });
   };

@@ -48,6 +48,8 @@ let duringWrite: (() => void) | null = null;
  */
 let dropAnswer: 'after' | 'before' | 'late' | null = null;
 let landLate: (() => void) | null = null;
+/** The next read of the plugin settings answers only once this settles. */
+let slowRead: Promise<void> | null = null;
 /** The plugin turns its next loads away. */
 let rejectLoads = false;
 let plugin: {
@@ -139,7 +141,13 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
   if (url.pathname === SETTINGS_PATH || url.pathname === POLICY_PATH) {
     if (method === 'GET') {
       if (!stanza()) return json({ error: 'not_found' }, 404, etag());
-      return json(structuredClone(stanza()), 200, etag());
+      const answer = json(structuredClone(stanza()), 200, etag());
+      if (slowRead) {
+        const wait = slowRead;
+        slowRead = null;
+        await wait;
+      }
+      return answer;
     }
     if (method === 'PUT') {
       if (sent.get('If-Match') !== tag())
@@ -276,6 +284,7 @@ beforeEach(() => {
   duringWrite = null;
   dropAnswer = null;
   landLate = null;
+  slowRead = null;
   rejectLoads = false;
   plugin = {
     mode: 'unconfigured',
@@ -404,6 +413,33 @@ describe('Settings saves the policy through one conditional write and then only 
     expect(editor.history?.draft).toEqual({ ...RUNNING, idle_poll_minutes: 20 });
     expect(text()).toContain('The draft holds the version the file has.');
     expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('a slow review that answers after Back and a second review never fills the second one', async () => {
+    const page = await openSettings();
+    await edit(page, idle(20));
+    let release = () => {};
+    slowRead = new Promise<void>((resolve) => (release = resolve));
+    await click(page, 'Review changes');
+    expect(text()).toContain('Review before saving');
+    await click(page, 'Back to editing');
+    expect(editor.save.phase).toBe('idle');
+
+    await edit(page, idle(30));
+    await click(page, 'Review changes');
+    const rows = () => [...document.querySelectorAll('dl')].map((dl) => dl.textContent ?? '');
+    expect(rows().some((row) => row.endsWith('Now12After30'))).toBe(true);
+    // The first review's read answers now, for the draft that asked for 20.
+    await page.run(() => release());
+    await settle(200);
+    expect(rows().some((row) => row.endsWith('Now12After30'))).toBe(true);
+    expect(rows().some((row) => row.includes('After20'))).toBe(false);
+
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0].body).toEqual({ ...RUNNING, idle_poll_minutes: 30 });
+    expect(editor.history?.draft.idle_poll_minutes).toBe(30);
     page.unmount();
   });
 
