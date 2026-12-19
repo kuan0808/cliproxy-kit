@@ -1340,6 +1340,16 @@ button.lensCard {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  // The choices fit a phone's width; one still too long wraps inside its button, never past it.
+  .segmented {
+    max-width: 100%;
+
+    button {
+      padding-inline: 8px;
+      white-space: normal;
+    }
+  }
+
   .lens {
     gap: 6px;
   }
@@ -1386,6 +1396,13 @@ button.lensCard {
   .projectText {
     display: grid;
     row-gap: 2px;
+  }
+
+  // A name too long for the column wraps rather than ending in an ellipsis: a touch screen has
+  // no hover to show the rest, and two repositories can share their first letters.
+  .projectName {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   // The title takes the row; where the session came from goes beneath it.

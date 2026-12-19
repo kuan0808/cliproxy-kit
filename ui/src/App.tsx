@@ -148,28 +148,15 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                   {t('quota_pilot.meta_sessions', { count: sessions })}
                 </span>
                 {attention > 0 && (
-                  <>
-                    <span className={headerStyles.metaDot} aria-hidden="true">
-                      ·
-                    </span>
-                    <span className={headerStyles.metaAttention}>
-                      {t('quota_pilot.meta_attention', { count: attention })}
-                    </span>
-                  </>
+                  <span className={headerStyles.metaAttention}>
+                    {t('quota_pilot.meta_attention', { count: attention })}
+                  </span>
                 )}
                 {resting > 0 && (
-                  <>
-                    <span className={headerStyles.metaDot} aria-hidden="true">
-                      ·
-                    </span>
-                    <span className={headerStyles.metaResting}>
-                      {t('quota_pilot.meta_resting', { count: resting })}
-                    </span>
-                  </>
+                  <span className={headerStyles.metaResting}>
+                    {t('quota_pilot.meta_resting', { count: resting })}
+                  </span>
                 )}
-                <span className={headerStyles.metaDot} aria-hidden="true">
-                  ·
-                </span>
                 <SnapshotAge generatedAtMs={live.generatedAtMs} />
               </>
             ) : (

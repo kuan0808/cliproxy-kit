@@ -28,12 +28,19 @@
   color: var(--text-primary);
 }
 
+// The room a separator takes between two parts of the meta line: its dot and a space each side.
+$meta-sep: 24px;
+
+/* Every part after the first carries its separator in the room before it. The line starts that
+ * room early and clips it off, so a part that wraps to a new line starts that line clean, and no
+ * line ends or starts on a dot. */
 .meta {
-  margin: 0;
+  margin: 0 0 0 (-$meta-sep);
+  clip-path: inset(-1em -1em -1em $meta-sep);
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  row-gap: 4px;
   font-family: $font-mono;
   font-size: 13px;
   font-weight: 500;
@@ -48,13 +55,24 @@
     font-size: 13px;
     line-height: 1;
     align-self: center;
-    margin-right: 1px;
+    margin: 0 9px 0 $meta-sep;
   }
-}
 
-.metaDot {
-  color: var(--text-quaternary);
-  user-select: none;
+  > * + * {
+    position: relative;
+    padding-left: $meta-sep;
+
+    &::before {
+      // Drawn only: no alternative text, so a screen reader reads the parts alone.
+      content: '·' / '';
+      position: absolute;
+      left: 0;
+      width: $meta-sep;
+      color: var(--text-quaternary);
+      text-align: center;
+      user-select: none;
+    }
+  }
 }
 
 .metaLoaded {

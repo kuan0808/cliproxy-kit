@@ -866,13 +866,16 @@ function LedgerRowItem({
         ) : blocked ? (
           <span className={styles.blocked}>{reason}</span>
         ) : row.resting ? (
-          // Not used up: it rests after failures in a row, and is tried again at a time.
-          <span className={styles.resting}>
-            {t('quota_ledger.resting', {
-              count: row.resting.moments,
-              ...retryWhen(t, row.resting.untilMs, now, locale),
-            })}
-          </span>
+          // Not used up: it rests after failures in a row, and is tried again at a time. Each on
+          // its own line, so neither wraps on a separator.
+          <>
+            <span className={styles.resting}>
+              {t('quota_ledger.resting', { count: row.resting.moments })}
+            </span>
+            <span className={styles.resting}>
+              {t('quota_ledger.resting_back', retryWhen(t, row.resting.untilMs, now, locale))}
+            </span>
+          </>
         ) : row.next && !soleAccount && !pickOutcome ? (
           // With a model chosen, the pick says who is first; the provider's order does not.
           <span className={styles.next} title={t('quota_ledger.next_title')}>

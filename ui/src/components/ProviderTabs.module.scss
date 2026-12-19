@@ -1,20 +1,22 @@
 @use '../styles/mixins' as *;
 
 /* The provider filter: a compact segmented control beside the search. Brand colour only on the
- * icons; the count says how many accounts the provider has. */
+ * icons; the count says how many accounts the provider has. Where the tabs do not fit on one
+ * line they wrap to another, so each tab and its count shows; on a phone they scroll instead. */
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   flex: 0 1 auto;
   gap: 2px;
   min-width: 0;
   max-width: 100%;
-  height: 36px;
   padding: 3px;
   overflow-x: auto;
   border: 1px solid var(--border-color);
-  border-radius: 999px;
+  // Half a line's height: a pill on one line, rounded corners on two.
+  border-radius: 18px;
   background: var(--bg-tertiary);
   scrollbar-width: none;
 
@@ -53,7 +55,7 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  height: 100%;
+  height: 28px;
   padding: 0 11px;
   border: 1px solid transparent;
   border-radius: 999px;
@@ -129,6 +131,10 @@
 }
 
 @include mobile {
+  .tabs {
+    flex-wrap: nowrap;
+  }
+
   .tabCount {
     display: none;
   }

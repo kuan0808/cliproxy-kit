@@ -94,7 +94,8 @@
   position: relative;
   display: flex;
   align-items: center;
-  flex: 0 1 270px;
+  // Its full width, so the placeholder is never cut: the provider tabs beside it wrap instead.
+  flex: 0 0 270px;
   min-width: 0;
   height: 36px;
   border: 1px solid transparent;
@@ -214,6 +215,9 @@
   .search {
     flex: 0 0 36px;
     height: 36px;
+    // The input keeps its padding for the open field; closed, it is cut to the icon's box rather
+    // than widening the page past the screen.
+    overflow: clip;
 
     .searchInput::placeholder {
       color: transparent;
@@ -235,8 +239,16 @@
   .views {
     flex: 1 1 100%;
 
+    // Each view takes its own width and a share of the rest, so the longest, with the draft's
+    // dot, stays inside the row.
     button {
-      flex: 1 1 0;
+      flex: 1 1 auto;
+      padding-inline: 4px;
+
+      &::after {
+        right: 2px;
+        left: 2px;
+      }
     }
   }
 

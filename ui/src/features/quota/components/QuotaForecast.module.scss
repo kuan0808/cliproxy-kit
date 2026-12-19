@@ -478,6 +478,16 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 /* ---------- narrow ---------- */
 
 @container forecast (max-width: 580px) {
+  // The choices fit a phone's width; one still too long wraps inside its button, never past it.
+  .segmented {
+    max-width: 100%;
+
+    button {
+      padding-inline: 8px;
+      white-space: normal;
+    }
+  }
+
   // The name and the switch keep the first line; the window buttons take the one beneath.
   .cardHead {
     display: grid;
