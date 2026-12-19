@@ -622,11 +622,12 @@ no button: a switch stays with `quota-session switch`, which the footer shows at
    [mcp_servers.quota-pilot]
    command = "python3"
    args = ["-u", "/path/to/cliproxy-kit/scripts/quota-session.py", "statusline"]
-   env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY"]
+   env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]
    ```
 
-   Codex hands the server only the variables it names: export both before you start Codex, or
-   give their values in an `env = { … }` line instead.
+   Codex hands the server only the variables it names, and skips one that is unset: export the
+   address and key before you start Codex, or give their values in an `env = { … }` line instead.
+   `ALLOW_HTTP` passes on the [plain http](#where-the-proxy-runs) choice `show` and `watch` take.
 
 2. In Codex, open `/experimental`, turn on **Custom status line**, and restart Codex.
 3. Open `/statusline`, choose **Choose a status line provider**, then **Quota Pilot**.

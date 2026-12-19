@@ -389,10 +389,10 @@ Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
    [mcp_servers.quota-pilot]
    command = "python3"
    args = ["-u", "/path/to/cliproxy-kit/scripts/quota-session.py", "statusline"]
-   env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY"]
+   env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]
    ```
 
-   Codex 只把列出的環境變數交給這個服務：啟動 Codex 前先 export 這兩個變數，或改用一行 `env = { … }` 直接寫值。
+   Codex 只把列出的環境變數交給這個服務，沒設定的會略過：啟動 Codex 前先 export 位址和 key，或改用一行 `env = { … }` 直接寫值。`ALLOW_HTTP` 讓狀態列沿用 `show` 和 `watch` 的[純 http](#proxy-跑在哪裡) 設定。
 
 2. 在 Codex 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。
 3. 輸入 `/statusline`，選 **Choose a status line provider**，再選 **Quota Pilot**。
