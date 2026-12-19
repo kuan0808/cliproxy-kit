@@ -298,6 +298,8 @@ def render(doc, now):
     route = session.get('route')
     if isinstance(route, dict) and route.get('model'):
         lines.append(f"  routed to {short_model(route['model'])}{' from ' + short_model(route['from']) if route.get('from') else ''}")
+        if session.get('route_note'):
+            lines.append(f"  {session['route_note']}")
     if session.get('takeover'):
         lines.append(f"  if {label.get(on, 'its account')} cannot serve, {label.get(session['takeover'], 'another account')} takes over")
     if isinstance(doc.get('stop'), dict):
@@ -702,8 +704,8 @@ def main(argv, env):
     want = args.pop(0) if verb == 'switch' and args else ''
     if args or (verb == 'switch' and not want):
         usage_error('switch takes one account' if verb == 'switch' else f'{verb} takes no argument')
-    if re.match(r'^[A-Za-z][\w-]*:', session) and not SESSION_ID.match(session):
-        usage_error(f'{session.split(":", 1)[0]}: quota-session takes Claude Code and Codex sessions only; a Gemini request shows in the Usage page and the proxy picks its sign-in')
+    if session.startswith('gemini:'):
+        usage_error('gemini: quota-session takes Claude Code and Codex sessions only; a Gemini request shows in the Usage page and the proxy picks its sign-in')
     if not SESSION_ID.match(session):
         usage_error('the session is --session claude:<session id> or codex:<thread id>, or QUOTA_SESSION')
     if verb == 'switch' and not ACCOUNT_ID.match(want):

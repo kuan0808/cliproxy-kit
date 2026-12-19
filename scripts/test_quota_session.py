@@ -157,6 +157,14 @@ code, out, _ = run('show', '--session', SESSION)
 clock = datetime.datetime.fromtimestamp(at).strftime('%H:%M')
 check(f'Quota Pilot · every Claude account is resting · try again at {clock}, in about 9 min · nothing was sent' in out, f'qualified all resting: {out!r}')
 
+# A route the proxy does not follow is shown with its note.
+kept = doc()
+kept['session']['route'] = {'provider': 'gemini', 'model': 'gemini-pro', 'auto': False, 'at': iso(-60)}
+kept['session']['route_note'] = 'gemini shows usage only, so a route to it is not verified: the route an earlier version saved is not in effect. Use back in the band to clear it.'
+answers[BASE + 'session'] = (200, kept)
+code, out, _ = run('show', '--session', SESSION)
+check(code == 0 and f"  routed to gemini-pro\n  {kept['session']['route_note']}\n" in out, f'route not in effect: {out!r}')
+
 # The session's account gone from the proxy's list, and a session on no account yet.
 gone = doc(stop=stop('all_resting'))
 gone['session']['auth_label'] = ''
@@ -264,6 +272,9 @@ for args in [('show',), ('show', '--session', 'gemini:x'), ('stop', '--session',
     check(code == 2 and seen == [], f'usage {args}: {code} {err!r}')
 code, _, err = run('show', '--session', 'gemini:x')
 check(code == 2 and 'gemini: quota-session takes Claude Code and Codex sessions only' in err and 'claude:<session id>' not in err, f'gemini: {err!r}')
+for bad in ('claude:', 'claude:bad id', 'codex:' + 'x' * 241, 'kimi:x'):
+    code, _, err = run('show', '--session', bad)
+    check(code == 2 and 'claude:<session id> or codex:<thread id>' in err and 'Gemini' not in err, f'format hint for {bad!r}: {err!r}')
 
 # The project goes only when QUOTA_SESSION_PROJECT=1 asks, only to the session resource, and only
 # as a repository's name (a worktree's main repository) and its remote without credentials: never a

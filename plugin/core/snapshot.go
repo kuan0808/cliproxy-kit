@@ -126,14 +126,10 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 			return "route needs provider and model"
 		}
 		r := Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now}
-		// Neither band entry offers another destination than Claude or Codex, and a command cannot
-		// add one: a Google product shows usage only, and nothing proves its tools and conversation
-		// carry over (observed.go).
-		switch {
-		case Observed(r.Provider):
+		// A command cannot add a Google product as a destination: it shows usage only, and nothing
+		// proves its tools and conversation carry over (observed.go).
+		if Observed(r.Provider) {
 			return r.Provider + " shows usage only, so a route to it is not verified"
-		case !Supported(r.Provider):
-			return "quota-pilot routes a session to Claude or Codex only"
 		}
 		// Whichever band sent it, the menu or the alert: a route the policy turns off never starts.
 		if s.transferOffLocked(root, r) {
@@ -161,6 +157,10 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 	s.dirty = true
 	return ""
 }
+
+// observedRouteNote follows the provider of a route to a Google product an earlier version saved:
+// it is kept, not followed, until back clears it or it expires.
+const observedRouteNote = " shows usage only, so a route to it is not verified: the route an earlier version saved is not in effect. Use back in the band to clear it."
 
 // switchedReason marks a binding the user chose.
 const switchedReason = "switched by user"
@@ -591,6 +591,9 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 		}
 		if s.transferOffLocked(root, r) {
 			v.RouteNote = transferOffNote
+		}
+		if Observed(r.Provider) {
+			v.RouteNote = r.Provider + observedRouteNote
 		}
 	}
 	now := s.now()

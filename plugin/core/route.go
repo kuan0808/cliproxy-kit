@@ -83,9 +83,10 @@ func (s *State) routeOfLocked(root, requested string) (Route, bool) {
 }
 
 // routeActiveLocked is whether the session's route runs: not an automatic one policy v1 did not
-// commit, nor one to another provider the policy turned off (transfer.go).
+// commit, nor one to another provider the policy turned off (transfer.go), nor one to a Google
+// product, which an earlier version could save and this one does not verify (observed.go).
 func (s *State) routeActiveLocked(root string, r Route) bool {
-	return (!r.Auto || r.qualified || !s.scopedLocked()) && !s.transferOffLocked(root, r)
+	return (!r.Auto || r.qualified || !s.scopedLocked()) && !s.transferOffLocked(root, r) && !Observed(r.Provider)
 }
 
 // scopedLocked is policy v1 in effect: an automatic replacement then needs a verified caller.
@@ -597,8 +598,9 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 	}
 	from := ProviderOfModel(in.RequestedModel)
 	r, routed := s.routeOfLocked(root, in.RequestedModel)
-	// Another caller's request is not the route's to stop or to send elsewhere (see Route).
-	routed = routed && !s.mismatchLocked(root, in.Identity.Scope)
+	// Another caller's request is not the route's to stop or to send elsewhere (see Route), and a
+	// route to a Google product is not followed: the request goes on as if there were none.
+	routed = routed && !s.mismatchLocked(root, in.Identity.Scope) && !Observed(r.Provider)
 	redirect := routed && from != "" && !(r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel))
 	if redirect && r.Auto && !r.qualified && s.cfg.Policy.Mode == "policy" {
 		return InterceptDecision{Terminate: true, Message: suspendedFallback}

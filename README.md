@@ -432,7 +432,9 @@ filter, the search and the window you look at, and it opens as you left it.
   requests and tokens over 7 or 30 days and never a share of a limit; requests that skip the proxy
   are not counted. Nothing moves a session to or from a Google product: a replacement step there
   stops its list with the reason, Settings shows a rule kept for one as never run, and the band's
-  route command and `quota-session` turn a Google session or destination away in words. See
+  route command and `quota-session` turn a Google session or destination away in words. A route
+  to one that an earlier version saved is kept but not followed, and the band says so: press
+  **back** in the band to clear it. See
   [providers whose quota is not read](docs/architecture.md#providers-whose-quota-is-not-read).
 - **Settings:** stage a draft of a provider's account order and of what replaces a model when it is
   used up, and compare the pick it gives with the one running now, from the plugin's own preview.

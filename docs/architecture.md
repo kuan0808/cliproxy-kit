@@ -1112,10 +1112,12 @@ Requests that do not go through the proxy are not counted, and an absent reading
 
 No session moves to or from a Google product, as nothing proves its tools and conversation carry
 over. The band's `route` command to one is refused (`<product> shows usage only, so a route to it is
-not verified`), and so is a route to any provider other than Claude or Codex; any command on a
-session whose root is not `claude:` or `codex:` is refused before it is read (`quota-pilot moves
-Claude Code and Codex sessions only`), though the proxy saw the session and its key served it. The
-legacy alert and the switch menu never offer one, the replacement walk stops at a Google step
+not verified`); any command on a session whose root is not `claude:` or `codex:` is refused before
+it is read (`quota-pilot moves Claude Code and Codex sessions only`), though the proxy saw the
+session and its key served it. A route to one that an earlier version saved is restored and kept,
+not followed: the session's turns go where they would with no route, and its `route_note` says the
+route is not in effect, for the band and `quota-session show`, until back clears it or it expires.
+The legacy alert and the switch menu never offer one, the replacement walk stops at a Google step
 (`crossing_unverified`) and runs no rule of a Google model (`provider_observed`), the
 [owned session](#the-owned-session) answers `no_session` for one, and `quota-session` turns a
 `gemini:` id away in words (exit 2). Its sessions still show where the proxy served them, and a
@@ -1893,7 +1895,7 @@ proof it waits for. Its Usage scope is a chip named for the product, whatever it
 7 and 30 days only, a card of its requests and failures, and the table in tokens with no switch to
 quota and no chart of shares. Among all providers it has no quota column and no block. Its Forecast
 and Settings say it shows usage only and link to Usage; its Ledger offers no pick to preview, as
-the proxy picks its sign-ins. Settings also lists the running policy's rules for its models, each
+the proxy picks its sign-ins. Settings also lists the draft's rules for its models (the running policy's until the draft is changed), each
 step with its provider, as kept in the settings and never run. A provider strip too long for its row
 scrolls, fades at an end that hides tabs, and keeps the picked tab in sight.
 

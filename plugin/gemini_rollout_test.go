@@ -230,3 +230,97 @@ func TestGoogleStandInsAreCountedAndNeverControlled(t *testing.T) {
 		}
 	}
 }
+
+// geminiTurn is the session's next main turn through the router and the request check: where it
+// goes, and the stop the check answers with ("" when it lets the request through).
+func geminiTurn(t *testing.T, available ...string) (string, string) {
+	t.Helper()
+	h := http.Header{"X-Claude-Code-Session-Id": {"s1"}}
+	body := []byte(`{"tools":[{"name":"Read"}]}`)
+	route := manualCall[pluginapi.ModelRouteResponse](t, pluginabi.MethodModelRoute, pluginapi.ModelRouteRequest{
+		RequestedModel: "claude-opus-5-5", Headers: h, Body: body, AvailableProviders: available,
+	})
+	target, model := "claude", "claude-opus-5-5"
+	if route.Handled {
+		target, model = route.Target, route.TargetModel
+	}
+	check := manualCall[pluginapi.RequestInterceptResponse](t, pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{
+		SourceFormat: "claude", Model: model, RequestedModel: "claude-opus-5-5", Headers: h, Body: body,
+	})
+	stop := ""
+	if check.Terminate {
+		stop = string(check.ResponseBody)
+	}
+	return target + ":" + model, stop
+}
+
+// A route to a Google product that an earlier version saved comes back on a restart, and is not
+// followed: the turn goes to the model the session asks for, as with no route, and nothing stops
+// it, under the legacy settings or a policy that turns routes to another provider off. The band
+// names the route as not in effect and back clears it. A saved route to Codex still runs.
+func TestASavedGeminiRouteIsKeptButNotFollowed(t *testing.T) {
+	for name, settings := range map[string]string{"legacy": "", "transfer off": modeSettings("off")} {
+		t.Run(name, func(t *testing.T) {
+			now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+			geminiRouteState(t, now, settings)
+			state.Import(core.Persisted{SchemaVersion: core.SchemaVersion, Routes: map[string]core.Route{
+				"claude:s1": {Provider: "gemini", Model: "gemini-pro", At: now.Add(-24 * time.Hour)},
+			}})
+			if got, stop := geminiTurn(t, "claude", "codex", "gemini"); got != "claude:claude-opus-5-5" || stop != "" {
+				t.Fatalf("the saved Gemini route sent the turn to %s, stop %q", got, stop)
+			}
+			var snap core.Snapshot
+			if err := json.Unmarshal(manualRead(t, "owner", nil, 200), &snap); err != nil || snap.Sessions["s1"] == nil {
+				t.Fatalf("no session: %v", err)
+			}
+			v := snap.Sessions["s1"]
+			if v.Route == nil || v.Route.Provider != "gemini" || v.Model != "claude-opus-5-5" ||
+				!strings.Contains(v.RouteNote, "not in effect") || !strings.Contains(v.RouteNote, "Use back") {
+				t.Fatalf("the band shows route %+v on %s, note %q", v.Route, v.Model, v.RouteNote)
+			}
+			if _, kept := state.Export().Routes["claude:s1"]; !kept {
+				t.Fatal("the saved route was dropped unasked")
+			}
+			cmd := map[string]string{"command_id": "back", "session": "s1", "boot_id": "boot",
+				"created_at": now.Format("2006-01-02T15:04:05.000Z"), "action": "unroute"}
+			if err := json.Unmarshal(manualRead(t, "owner", cmd, 200), &snap); err != nil {
+				t.Fatal(err)
+			}
+			if ack := snap.Acks[len(snap.Acks)-1]; ack.Status != "applied" || snap.Sessions["s1"].Route != nil || snap.Sessions["s1"].RouteNote != "" {
+				t.Fatalf("back: %+v, session %+v", ack, snap.Sessions["s1"])
+			}
+			if _, kept := state.Export().Routes["claude:s1"]; kept {
+				t.Fatal("back left the route saved")
+			}
+		})
+	}
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	geminiRouteState(t, now, "")
+	state.Import(core.Persisted{SchemaVersion: core.SchemaVersion, Routes: map[string]core.Route{
+		"claude:s1": {Provider: "codex", Model: "gpt-6.1-sol", At: now.Add(-24 * time.Hour)},
+	}})
+	if got, stop := geminiTurn(t, "claude", "codex", "gemini"); got != "codex:gpt-6.1-sol" || stop != "" {
+		t.Fatalf("the saved Codex route sent the turn to %s, stop %q", got, stop)
+	}
+	if v := state.Build().Sessions["s1"]; v == nil || v.RouteNote != "" {
+		t.Fatalf("the saved Codex route is named: %+v", v)
+	}
+}
+
+// A route command to a provider that is neither Google's nor Claude or Codex runs as in 0.4.1.
+func TestARouteToAnotherProviderStillRuns(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	geminiRouteState(t, now, "context_lengths: {kimi-k3: 256000}\n")
+	cmd := map[string]string{"command_id": "to-kimi", "session": "s1", "boot_id": "boot",
+		"created_at": now.Format("2006-01-02T15:04:05.000Z"), "action": "route", "provider": "kimi", "model": "kimi-k3"}
+	var snap core.Snapshot
+	if err := json.Unmarshal(manualRead(t, "owner", cmd, 200), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if ack := snap.Acks[len(snap.Acks)-1]; ack.Status != "applied" {
+		t.Fatalf("route to Kimi: %+v", ack)
+	}
+	if got, stop := geminiTurn(t, "claude", "codex", "kimi"); got != "kimi:kimi-k3" || stop != "" {
+		t.Fatalf("the Kimi route sent the turn to %s, stop %q", got, stop)
+	}
+}
