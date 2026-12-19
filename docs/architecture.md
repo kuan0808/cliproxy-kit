@@ -1384,13 +1384,13 @@ key the panel saved when "remember password" was ticked, else one typed into the
 the tab; a refused key is not retried, since five wrong keys ban the address for 30 minutes. It
 follows the panel's theme, language and width.
 
-The page is titled Quota Pilot. One line under the title says how many sessions are in use, how
-many accounts need attention or rest, and how old the snapshot is; beside it, **Refresh**. Below
-are the four views as tabs (Ledger, Usage, Forecast, Settings), the provider filter and the search. The
-quota window looked at (Weekly, a model's week such as Weekly Fable, and on Usage the 5-hour one)
-is one choice for the whole page, and a run-out line on the Ledger opens the Forecast on its own.
-The view, the provider, the window, the Usage period and view, and each Forecast card's Details are
-kept in the browser (`quota-pilot.uiState`), so the page opens as it was left.
+The page is titled Quota Pilot. One line under the title says how many sessions are in use, how many
+accounts need attention or rest, and how old the snapshot is; beside it, **Refresh**. Below are the
+four views as tabs (Ledger, Usage, Forecast, Settings), the provider filter and the search. The
+quota window looked at (Weekly, a model's week such as Weekly Fable, and on Usage the 5-hour one) is
+one choice for the whole page, and a run-out line on the Ledger opens the Forecast on its own. The
+view, the provider, the window, the Usage period and view, and each Forecast card's Details are kept
+in the browser (`quota-pilot.uiState`), so the page opens as it was left.
 
 The Ledger has a card per provider. Its first row adds up use for each window the displayed
 accounts report, with a segment and 100% capacity per account. The row names unread accounts
@@ -1484,37 +1484,35 @@ the range on 7 days, for each opening of the page.
 Settings stages a draft policy and writes nothing: it reads `schema` and the snapshots, and posts
 only to `validate` and `preview` ([Policy operations](#policy-operations)). The draft starts from
 `active.effective`, or from `defaults.policy` while the flat fields run, and lives in the page's
-memory, never in the browser's storage. It shows one requested model, chosen from those the
-filtered providers registered, with two cards. The first stages its provider's
-[account order](#account-order) (Claude and Codex only; another provider's accounts are the
-proxy's to pick): a method, and for `listed` the references in order, starting from the order the
-plugin ranks them now, with each account's deciding reading, the unlisted or unverified accounts
-after them and the references on demand. Under it, the plugin's own preview of a new session on
-that model under the draft, with its reason, beside the running pick from the model snapshot
-while the draft differs or whenever it started from the shipped defaults, which then name its
-labels; the page ranks nothing itself. A preview sends the draft with each option this build accepts only at
-its default (`capabilities.options`) put back, and says so. The second card stages the model's
-replacement list (`fallback_map`): its own key, the pattern it inherits (the longest
-`provider:prefix*`, then `provider:*`, with the other models that pattern covers), an explicit
-empty list, or none, with each step's mode and why it would be tried or skipped. A step to another
-provider is staged inactive and can only ask, an unregistered target is skipped, and an empty list
-counts the sessions whose replacement route it would suspend (`fallbacks`). A named example
-(Fable's) shows its steps and touches only that model's key when applied. Since this build accepts
-no replacement rule, `validate` refuses a list (`policy.fallback_map`, `unsupported`); the card
-says the list is staged and the page shows no error for it. Both lists reorder by dragging an
-item's handle or by its arrow buttons, named for the item and direction; focus stays on the moved
-item's same arrow, or its other one at an end, and a live region always in the page announces the
-new place. Undo, Discard changes and Restore defaults (after a confirmation) change only the
-draft. While the draft differs from what it started from, the Settings tab carries a dot, the other
-views a line back to Settings, and leaving the page asks first. When what runs changes (boot,
-mode, digest, rejection or ignored fields), Settings reads `schema` again: a clean draft restarts
-from it and an edited one is kept and says so. Its status lines follow the snapshot, as the
-Ledger's do. A search
-marks matching items and never hides one. The other views keep showing what runs, and the
-Ledger, like Settings, names flat fields the policy ignores (`ignored_fields`). The Ledger's footer and its
-likely pick open Settings, the latter on the chosen model; **Plugin settings** still opens the
-panel's own page and, since leaving through it fires no `beforeunload`, asks first while the draft
-differs.
+memory, never in the browser's storage. It shows one requested model, chosen from those the filtered
+providers registered, with two cards. The first stages its provider's
+[account order](#account-order) (Claude and Codex only; another provider's accounts are the proxy's
+to pick): a method, and for `listed` the references in order, starting from the order the plugin
+ranks them now, with each account's deciding reading, the unlisted or unverified accounts after them
+and the references on demand. Under it, the plugin's own preview of a new session on that model
+under the draft, with its reason, beside the running pick from the model snapshot while the draft
+differs or whenever it started from the shipped defaults, which then name its labels; the page ranks
+nothing itself. A preview sends the draft with each option this build accepts only at its default
+(`capabilities.options`) put back, and says so. The second card stages the model's replacement list
+(`fallback_map`): its own key, the pattern it inherits (the longest `provider:prefix*`, then
+`provider:*`, with the other models that pattern covers), an explicit empty list, or none, with each
+step's mode and why it would be tried or skipped. A step to another provider is staged inactive and
+can only ask, an unregistered target is skipped, and an empty list counts the sessions whose
+replacement route it would suspend (`fallbacks`). A named example (Fable's) shows its steps and
+touches only that model's key when applied. Since this build accepts no replacement rule, `validate`
+refuses a list (`policy.fallback_map`, `unsupported`); the card says the list is staged and the page
+shows no error for it. Both lists reorder by dragging an item's handle or by its arrow buttons,
+named for the item and direction; focus stays on the moved item's same arrow, or its other one at an
+end, and a live region always in the page announces the new place. Undo, Discard changes and Restore
+defaults (after a confirmation) change only the draft. While the draft differs from what it started
+from, the Settings tab carries a dot, the other views a line back to Settings, and leaving the page
+asks first. When what runs changes (boot, mode, digest, rejection or ignored fields), Settings reads
+`schema` again: a clean draft restarts from it and an edited one is kept and says so. Its status
+lines follow the snapshot, as the Ledger's do. A search marks matching items and never hides one.
+The other views keep showing what runs, and the Ledger, like Settings, names flat fields the policy
+ignores (`ignored_fields`). The Ledger's footer and its likely pick open Settings, the latter on the
+chosen model; **Plugin settings** still opens the panel's own page and, since leaving through it
+fires no `beforeunload`, asks first while the draft differs.
 
 ### Stand-in screenshots
 

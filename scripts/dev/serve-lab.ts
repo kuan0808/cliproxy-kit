@@ -17,7 +17,9 @@ const answer = (doc: unknown) =>
     : new Response('{"error":"not in this stand-in"}', { status: 404 });
 
 const api = process.env.LAB_API;
-const operations = ['schema', 'validate', 'preview'].map((name) => `/v0/management/quota-pilot/${name}`);
+const operations = ['schema', 'validate', 'preview'].map(
+  (name) => `/v0/management/quota-pilot/${name}`
+);
 
 const server = Bun.serve({
   hostname: '127.0.0.1',
@@ -29,7 +31,10 @@ const server = Bun.serve({
     const range = q.get('range') || 'week';
     const key = `${scope}|${range}${q.get('kind') ? `|${q.get('kind')}` : ''}`;
     if (api && operations.includes(url.pathname))
-      return fetch(`${api}${url.pathname}`, { method: req.method, body: await req.text() || undefined });
+      return fetch(`${api}${url.pathname}`, {
+        method: req.method,
+        body: (await req.text()) || undefined,
+      });
     if (url.pathname === '/v0/management/quota-pilot/snapshot')
       return q.has('model')
         ? answer(
