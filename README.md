@@ -581,20 +581,21 @@ the answer before the command prints it. Schema 2 and `--session` need a quota-p
 ### In a terminal
 
 `quota-session` shows one session of yours, the reason its next request cannot be served when
-there is one, and its provider's accounts, numbered. It can move the session's next request to
-another account of the same provider, after you say yes:
+there is one, and its provider's accounts with their ids. It can move the session's next request
+to another account of the same provider, after you say yes:
 
 ```sh
-python3 scripts/quota-session.py show --session claude:<session id>    # or codex:<thread id>
-python3 scripts/quota-session.py watch --session claude:<id>          # again whenever it changes
-python3 scripts/quota-session.py switch 2 --session claude:<id>       # asks [y/N] first
+python3 scripts/quota-session.py show --session claude:<session id>         # or codex:<thread id>
+python3 scripts/quota-session.py watch --session claude:<id>               # again whenever it changes
+python3 scripts/quota-session.py switch <account id> --session claude:<id>  # asks [y/N] first
 ```
 
 It runs from a clone with Python 3 and takes the proxy and key as `quota-pool` does; `QUOTA_SESSION`
-can name the session. A switch asks at a terminal and never from a pipe or a script. The proxy
-checks the account when the switch arrives, so a stale read or an account that cannot serve is
-refused and the session stays where it was. A request already running stays on its account. It
-changes no provider. Against quota-pilot 0.4.1 or older it shows the accounts alone and cannot switch.
+can name the session. A switch takes the account's id as `show` prints it, never a number or a
+label. It asks at a terminal and never from a pipe or a script. The proxy checks the account when
+the switch arrives, so a stale read or an account that cannot serve is refused and the session
+stays where it was. A request already running stays on its account. It changes no provider.
+Against quota-pilot 0.4.1 or older it shows the accounts alone and cannot switch.
 `--help` says the rest; [the details](docs/architecture.md#the-terminal-command).
 
 ### Good to know

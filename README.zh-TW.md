@@ -360,15 +360,15 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 
 ### 在終端機裡
 
-`quota-session` 顯示你的一個 session、它下一個請求無法處理時的原因，以及同一個供應商的帳號和編號。你確認後，它能把這個 session 的下一個請求改到同一個供應商的另一個帳號：
+`quota-session` 顯示你的一個 session、它下一個請求無法處理時的原因，以及同一個供應商的帳號和各自的 id。你確認後，它能把這個 session 的下一個請求改到同一個供應商的另一個帳號：
 
 ```sh
-python3 scripts/quota-session.py show --session claude:<session id>    # 或 codex:<thread id>
-python3 scripts/quota-session.py watch --session claude:<id>          # 有變化就再顯示一次
-python3 scripts/quota-session.py switch 2 --session claude:<id>       # 先問 [y/N]
+python3 scripts/quota-session.py show --session claude:<session id>         # 或 codex:<thread id>
+python3 scripts/quota-session.py watch --session claude:<id>               # 有變化就再顯示一次
+python3 scripts/quota-session.py switch <account id> --session claude:<id>  # 先問 [y/N]
 ```
 
-它從 clone 下來的專案用 Python 3 執行，取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，不能切換。其餘說明見 `--help`；[詳細規則](docs/architecture.md#the-terminal-command)。
+它從 clone 下來的專案用 Python 3 執行，取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，不能切換。其餘說明見 `--help`；[詳細規則](docs/architecture.md#the-terminal-command)。
 
 ### 值得知道
 

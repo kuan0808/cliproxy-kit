@@ -1617,15 +1617,18 @@ no redirect, and a loopback address reached without `http_proxy`.
 
 - `show` prints the session's model, account and generation, its route and takeover, the
   [stop reason](#stop-reasons) in the band's words (on an unqualified path every account resting
-  reads as the original order's notice instead), and its provider's accounts, numbered.
+  reads as the original order's notice instead), and its provider's accounts, each with its opaque
+  id.
 - `watch` prints it again each time it changes, read every 10 s as the band reads, until Ctrl-C.
-- `switch <account>` takes a number from `show`, an opaque id or a label. It reads the session
-  first, refuses another provider's account before sending anything, and asks `[y/N]` at a
-  terminal: from a pipe or a script it sends nothing (exit 2), and anything but yes sends nothing
-  (exit 1). Yes sends `switch` with the generation it read; the plugin checks the account when the
-  command arrives, so one that became used up meanwhile, a stale generation or an account gone is
-  refused, and the session stays where it was. An applied switch moves the session's next request;
-  one already running stays on its account.
+- `switch <account id>` takes only the opaque id `show` prints: a number would be counted again
+  from a fresh read and could name another account after the inventory changed, and a masked label
+  is not unique, so either is refused before any request (exit 2). It reads the session first,
+  refuses another provider's account before sending anything, and asks `[y/N]`, naming the label
+  and the id, at a terminal: from a pipe or a script it sends nothing (exit 2), and anything but
+  yes sends nothing (exit 1). Yes sends `switch` with the generation it read; the plugin checks the
+  account when the command arrives, so one that became used up meanwhile, a stale generation or an
+  account gone is refused, and the session stays where it was. An applied switch moves the
+  session's next request; one already running stays on its account.
 
 It has no other command: no route, no provider change, no advisory, transfer or dismissal. A
 session it cannot read shows the reason and the pool, with no switch. Against quota-pilot 0.4.1 or

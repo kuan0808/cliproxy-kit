@@ -18,14 +18,15 @@ import uuid
 USAGE = """\
 Usage: quota-session [show] [--session <id>]
        quota-session watch [--session <id>]
-       quota-session switch <account> [--session <id>]
+       quota-session switch <account id> [--session <id>]
 
   show      the session: its model, its account, the stop reason its next request meets, and the
-            accounts of its provider, numbered
+            accounts of its provider, each with its id
   watch     show, again whenever it changes (every 10 s), until Ctrl-C
-  switch    the account the session's next request goes to: its number in show, its id or its
-            label. It asks you first, at a terminal, and never from a pipe or a script. The proxy
-            checks the account when the switch arrives; a request already running stays where it is.
+  switch    the account the session's next request goes to, by the id show prints beside it (not
+            a number or a label). It asks you first, at a terminal, and never from a pipe or a
+            script. The proxy checks the account when the switch arrives; a request already
+            running stays where it is.
   --session the session's canonical id: claude: and Claude Code's session id, or codex: and the
             Codex thread id; else QUOTA_SESSION
 
@@ -42,6 +43,7 @@ could not be asked, or has no session resource for a switch.
 
 RESOURCE = '/v0/resource/plugins/quota-pilot/'
 SESSION_ID = re.compile(r'^(claude|codex):[A-Za-z0-9._:-]{1,240}$')
+ACCOUNT_ID = re.compile(r'^[0-9a-f]{16}$')  # the plugin's opaque account id
 LOOPBACK = re.compile(r'^(127\.0\.0\.1|localhost)(:[0-9]+)?$')
 WATCH_SECONDS = 10  # the band's own read cadence
 DAY = 86400
@@ -204,7 +206,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def accounts(doc, provider):
-    """The provider's accounts in the pool's order: the numbers show and switch use."""
+    """The provider's accounts in the pool's order."""
     creds = ((doc.get('pool') or {}).get(provider) or {}).get('credentials') or []
     return sorted((c for c in creds if isinstance(c, dict) and c.get('id')), key=lambda c: c.get('order') or 0)
 
@@ -234,11 +236,11 @@ def render(doc, now):
     if isinstance(doc.get('stop'), dict):
         lines.append(stop_line(doc['stop'], now))
     lines.append('Accounts:')
-    for n, c in enumerate(listed, 1):
+    for c in listed:
         mark = 'this session · ' if c['id'] == on else ''
-        lines.append(f"  {n}  {c.get('label', ''):<8}{mark}{c.get('reason', '')}")
+        lines.append(f"  {c['id']}  {c.get('label', ''):<8}{mark}{c.get('reason', '')}")
     if len(listed) > 1:
-        lines.append('Switch its next request: quota-session switch <number>')
+        lines.append('Switch its next request: quota-session switch <id>')
     return '\n'.join(lines)
 
 
@@ -284,23 +286,18 @@ def switch(proxy, session, want):
         raise Fail(f"cannot switch: {READ_REASONS.get(doc.get('reason'), doc.get('reason') or 'no session')}; nothing was sent", 1)
     provider, model = current.get('provider', ''), short_model(current.get('model'))
     listed = accounts(doc, provider)
-    target = None
-    if want.isdigit() and 1 <= int(want) <= len(listed):
-        target = listed[int(want) - 1]
-    else:
-        same = [c for c in listed if want in (c['id'], c.get('label'))]
-        target = same[0] if len(same) == 1 else None
+    target = next((c for c in listed if c['id'] == want), None)
     if target is None:
-        others = [p for p in doc['pool'] if p != provider and any(want in (c['id'], c.get('label')) for c in accounts(doc, p))]
+        others = [p for p in doc['pool'] if p != provider and any(c['id'] == want for c in accounts(doc, p))]
         if others:
             raise Fail(f"{want} is a {others[0].capitalize()} account; this command changes no provider. Nothing was sent.", 1)
-        raise Fail(f'no {provider.capitalize()} account {want}: run quota-session show for the numbers. Nothing was sent.', 1)
+        raise Fail(f'no {provider.capitalize()} account has the id {want}: pass the id quota-session show prints beside the account. Nothing was sent.', 1)
     labels = {c['id']: c.get('label', '') for c in listed}
     on = labels.get(current.get('auth_id', ''), 'its account')
     if target['id'] == current.get('auth_id'):
         print(f"{session} is already on {target.get('label', '')}.")
         return 0
-    question = (f"Switch {session} to {target.get('label', '')}? Its next request goes there and starts "
+    question = (f"Switch {session} to {target.get('label', '')} ({target['id']})? Its next request goes there and starts "
                 f"with a cold cache; a request already running stays on {on}. [y/N] ")
     try:
         answer = input(question)
@@ -347,6 +344,8 @@ def main(argv, env):
         usage_error('switch takes one account' if verb == 'switch' else f'{verb} takes no argument')
     if not SESSION_ID.match(session):
         usage_error('the session is --session claude:<session id> or codex:<thread id>, or QUOTA_SESSION')
+    if verb == 'switch' and not ACCOUNT_ID.match(want):
+        raise Fail(f'{want} is not an account id, and a number or a label is not taken: pass the id quota-session show prints beside the account. Nothing was sent.', 2)
     proxy = Proxy(env)
     if verb == 'watch':
         try:
