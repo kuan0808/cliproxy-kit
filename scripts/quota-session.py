@@ -373,7 +373,7 @@ STATUSLINE_TOOL = {
     '_meta': {'openai/ui': {'entrypoints': [{'type': 'statusline', 'resourceUri': STATUSLINE_URI}]}},
 }
 READ_WAIT = 2.5  # how long a footer read waits for the proxy before it shows what it has
-OLD_SECONDS = 60  # 0.4.1's /pool has the providers read at most once a minute; no need to ask sooner
+LATE_SECONDS = 5  # a read running this long is drawn as not answered
 KEPT_THREADS = 32  # answers kept; the thread read longest ago goes first
 
 
@@ -410,8 +410,8 @@ class Reading:
 
 class Statusline:
     """The footer's reads: one cached answer per host, principal and thread. A read of the proxy
-    runs in the background at most every WATCH_SECONDS (OLD_SECONDS against 0.4.1), sooner after a
-    switch, a model change or the end of a turn; Codex's reads, every second, draw what is cached."""
+    runs in the background at most every WATCH_SECONDS, sooner after a switch, a model change or
+    the end of a turn; Codex's reads, every second, draw what is cached."""
 
     def __init__(self, env, clock=time.time):
         self.clock = clock
@@ -449,15 +449,14 @@ class Statusline:
             if r.stamp is not None and stamp != r.stamp:
                 r.changed = True
             r.stamp = stamp
-            every = OLD_SECONDS if r.kind == 'pool' else WATCH_SECONDS
-            if r.busy is None and (r.changed or now - r.tried >= every):
+            if r.busy is None and (r.changed or now - r.tried >= WATCH_SECONDS):
                 r.busy, r.tried, r.changed = threading.Event(), now, False
                 threading.Thread(target=self.read, args=(r, 'codex:' + tid, r.busy), daemon=True).start()
-            busy = r.busy
+            busy, since = r.busy, r.tried
         if busy is not None:
-            busy.wait(READ_WAIT)
+            busy.wait(max(0, min(READ_WAIT, since + LATE_SECONDS - self.clock())))
         with self.lock:
-            return draw(r.kind, r.doc, r.error, r.at, asked, self.clock(), r.busy is not None)
+            return draw(r.kind, r.doc, r.error, r.at, asked, self.clock(), r.tried if r.busy is not None else None)
 
     def read(self, r, session, done):
         try:
@@ -513,14 +512,16 @@ def labels(creds):
     return ', '.join(c.get('label') or '?' for c in creds) or 'none'
 
 
-def draw(kind, doc, error, at, asked, now, busy):
+def draw(kind, doc, error, at, asked, now, since):
     """The footer for what was read: the session's account, its model and how old the account's
     reading is, or the stop reason in its place; without a session its Codex accounts and why;
-    against 0.4.1 the accounts alone. A failed or overdue read keeps the last answer, marked stale."""
+    against 0.4.1 the accounts alone. A failed read, or one running since `since` that is overdue,
+    keeps the last answer marked stale, or is an error without one."""
     model = ui_text(asked, 'status-model')
+    late = since is not None and now - since >= LATE_SECONDS
     if doc is None:
-        if error:
-            return footer(ui_text('error', 'red', bold=True), ui_text(error))
+        if error or late:
+            return footer(ui_text('error', 'red', bold=True), ui_text(error or 'the proxy has not answered yet'))
         return footer(model, ui_text('reading the proxy…', 'status-metadata'))
     pool_only = ui_text('pool only', 'yellow', bold=True)
     if kind == 'pool':
@@ -547,8 +548,7 @@ def draw(kind, doc, error, at, asked, now, busy):
             parts.append(ui_text(stop_line(doc['stop'], now).removeprefix('Quota Pilot · '), 'status-limit'))
         else:
             parts.append(ui_text(f'read {ago(now - max(seen))}' if seen else 'no reading yet', 'status-metadata'))
-    every = OLD_SECONDS if kind == 'pool' else WATCH_SECONDS
-    if error or (busy and now - at > 3 * every):
+    if error or late or (since is not None and now - at > 3 * WATCH_SECONDS):
         parts = [ui_text('stale', 'yellow', bold=True), *parts, ui_text(error or 'the proxy has not answered yet', 'status-metadata')]
     return footer(*parts)
 

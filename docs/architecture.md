@@ -1651,19 +1651,18 @@ always answers with a tree, an error drawn in it.
 The session is `codex:` and the snapshot's `thread.id`, read from `/session` with the server's key
 as `show` reads it, and never with a command. One answer is kept for each proxy, key (by its hash)
 and thread, for the last 32 threads. A read of the proxy runs in the background at most every 10 s,
-or 60 s from a quota-pilot without `/session`, whose `/pool` reads the providers at most once a
-minute; at once after the switch file changes, the thread's model changes or its run state turns
-`ready` from `working` or `thinking` (a turn ended). A footer read waits for a running read up to
-2.5 s, then draws what it has as one line of text, most important first, since Codex gives the
-footer one row (up to three in a tall terminal) and cuts the rest: the session's account label, its
-served model (`served for requested` when they differ), then the [stop reason](#stop-reasons) in
-`show`'s words or, without one, the age of that account's newest window reading; without a session,
-`pool only`, the Codex accounts, the model and a short reason; from 0.4.1's `/pool`, `pool only`,
-the enabled Codex accounts, the model and that updating the version shows the thread's account. A
-failed read, or one still running three intervals after the last answer, keeps that answer led by
-`stale` and ending with why; with none, `error` and why. Why is the first clause of the command's
-error, without the address. It reads no hook, transcript or `notify` payload and sends no project
-data.
+and at once after the switch file changes, the thread's model changes or its run state turns `ready`
+from `working` or `thinking` (a turn ended). A footer read waits for a running read up to 2.5 s, and
+never past the read's fifth second, then draws what it has as one line of text, most important
+first, since Codex gives the footer one row (up to three in a tall terminal) and cuts the rest: the
+session's account label, its served model (`served for requested` when they differ), then the [stop
+reason](#stop-reasons) in `show`'s words or, without one, the age of that account's newest window
+reading; without a session, `pool only`, the Codex accounts, the model and a short reason; from
+0.4.1's `/pool`, `pool only`, the enabled Codex accounts, the model and that updating the version
+shows the thread's account. A failed read, or one still running 5 s after it started or 30 s after
+the last answer, keeps that answer led by `stale` and ending with why; with none, `error` and why.
+Why is the first clause of the command's error, without the address. It reads no hook, transcript or
+`notify` payload and sends no project data.
 
 ## The page
 

@@ -397,7 +397,7 @@ Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
 2. 在 Codex 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。
 3. 輸入 `/statusline`，選 **Choose a status line provider**，再選 **Quota Pilot**。
 
-Codex 大約每秒讀一次狀態列；這個服務每個 thread 最多每 10 秒問一次 proxy，切換帳號、換模型或一輪回答結束後會馬上再問。proxy 沒有回應時，狀態列保留上次的讀數並標上 `stale`。Codex 的 `notify` 和 hook 都不會改動。沒有開啟實驗設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再刪掉這段設定。
+Codex 大約每秒讀一次狀態列；這個服務每個 thread 最多每 10 秒問一次 proxy，切換帳號、換模型或一輪回答結束後會馬上再問。proxy 5 秒內沒有回應時，狀態列保留上次的讀數並標上 `stale`，沒有讀數時顯示 `error`。Codex 的 `notify` 和 hook 都不會改動。沒有開啟實驗設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再刪掉這段設定。
 
 </details>
 

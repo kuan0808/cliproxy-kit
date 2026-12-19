@@ -11,6 +11,7 @@ import datetime
 import importlib.util
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -258,11 +259,42 @@ tree = line.tree(snapshot())
 check(time.time() - started < 3 and flat(tree).startswith('Quota Pilot x••• gpt-6.3-astra') and 'stale' not in flat(tree), f'cached while refreshing: {flat(tree)!r}')
 time.sleep(2)
 delay['seconds'] = 0
-# A read still running 30 s after the last answer marks it stale.
-tree = qs.draw('session', owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 31, True)
-check(flat(tree) == 'Quota Pilot stale x••• gpt-6.3-astra read 3 min ago the proxy has not answered yet', f'stale while it hangs: {flat(tree)!r}')
-tree = qs.draw('session', owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 29, True)
+# A read that just started after a pause is stale at once when the last answer is over 30 s old.
+tree = qs.draw('session', owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 31, clock.now + 30)
+check(flat(tree) == 'Quota Pilot stale x••• gpt-6.3-astra read 3 min ago the proxy has not answered yet', f'stale after a pause: {flat(tree)!r}')
+tree = qs.draw('session', owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 29, clock.now + 28)
 check('stale' not in flat(tree), f'not stale before: {flat(tree)!r}')
+
+# A proxy that takes the connection and never answers: within 5 s of the read's start the footer
+# says so, an error with no answer cached and the cached answer marked stale with one.
+mute = socket.socket()
+mute.bind(('127.0.0.1', 0))
+mute.listen(8)
+quick = Clock()
+quiet = qs.Statusline({'QUOTA_POOL_URL': f'http://127.0.0.1:{mute.getsockname()[1]}', 'QUOTA_POOL_KEY': KEY}, quick)
+started = time.time()
+tree = quiet.tree(snapshot())
+check(time.time() - started < 3 and flat(tree) == 'Quota Pilot gpt-6.3-astra reading the proxy…', f'first read, mute proxy: {flat(tree)!r}')
+quick.now += 4.8
+check(flat(quiet.tree(snapshot())) == 'Quota Pilot gpt-6.3-astra reading the proxy…', 'still reading at 4.8 s')
+quick.now += 0.3
+tree = quiet.tree(snapshot())
+check(flat(tree) == 'Quota Pilot error the proxy has not answered yet', f'an error past 5 s: {flat(tree)!r}')
+sclock = Clock()
+slow = qs.Statusline(ENV, sclock)
+slow.tree(snapshot())
+gate = threading.Event()
+answers[BASE + 'session'] = (200, lambda key, session: (gate.wait(20), (200, owned(session)))[1])
+sclock.now += 10
+started = time.time()
+tree = slow.tree(snapshot())
+check(time.time() - started < 3 and flat(tree) == 'Quota Pilot x••• gpt-6.3-astra read 3 min ago', f'cached while the refresh hangs: {flat(tree)!r}')
+sclock.now += 4.8
+check(flat(slow.tree(snapshot())) == 'Quota Pilot x••• gpt-6.3-astra read 3 min ago', 'unmarked at 4.8 s')
+sclock.now += 0.3
+tree = slow.tree(snapshot())
+check(flat(tree) == 'Quota Pilot stale x••• gpt-6.3-astra read 3 min ago the proxy has not answered yet', f'stale past 5 s: {flat(tree)!r}')
+gate.set()
 
 # A proxy that fails: the last reading marked stale with why; with none, the error alone.
 answers[BASE + 'session'] = (500, {})
@@ -284,7 +316,7 @@ tree = qs.Statusline(ENV, Clock()).tree({'thread': {}})
 check(flat(tree) == 'Quota Pilot no Codex thread named: pick Quota Pilot under /statusline' and seen == [], f'no thread: {flat(tree)!r}')
 
 # quota-pilot 0.4.1: no /session; the Codex accounts from /pool and why there is no more, read at
-# most once a minute, and never the band.
+# most every 10 s like /session, and never the band.
 seen.clear()
 answers.pop(BASE + 'session')
 answers[BASE + 'pool'] = (200, {'schema_version': 1, 'quota_pilot': '0.4.1', 'accounts': [
@@ -295,13 +327,13 @@ clock = Clock()
 line = qs.Statusline(ENV, clock)
 tree = line.tree(snapshot())
 check(flat(tree) == "Quota Pilot pool only Codex x••• gpt-6.3-astra update quota-pilot 0.4.1 to see this thread's account", f'0.4.1: {flat(tree)!r}')
-for _ in range(50):
-    clock.now += 1
+for _ in range(30):
+    clock.now += 0.3
     line.tree(snapshot())
-check(len(reads('pool')) == 1 and len(reads()) == 1, f'0.4.1 read once in 50 s: {seen}')
-clock.now += 11
+check(len(reads('pool')) == 1 and len(reads()) == 1, f'0.4.1 read once in 9 s: {seen}')
+clock.now += 1.1
 line.tree(snapshot())
-check(len(reads('pool')) == 2, f'and again after a minute: {seen}')
+check(len(reads('pool')) == 2, f'and again once 10 s have passed: {seen}')
 
 check(no_writes(), f'no command, band or write ever: {seen}')
 

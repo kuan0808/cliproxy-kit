@@ -634,11 +634,12 @@ no button: a switch stays with `quota-session switch`, which the footer shows at
 2. In Codex, open `/experimental`, turn on **Custom status line**, and restart Codex.
 3. Open `/statusline`, choose **Choose a status line provider**, then **Quota Pilot**.
 
-Codex asks for the footer about once a second; the server asks the proxy at most every 10 s for
-each thread, and at once after a switch, a model change or the end of a turn. A proxy that does not
-answer leaves the last reading marked `stale`. Codex's `notify` and hooks stay as they are. Without
-the experimental setting, in an older Codex or in `codex exec`, nothing shows and `show` and `watch`
-work as before. To remove it, pick the default under `/statusline` and delete the table.
+Codex asks for the footer about once a second; the server asks the proxy at most every 10 s for each
+thread, and at once after a switch, a model change or the end of a turn. A proxy that does not
+answer within 5 s leaves the last reading marked `stale`, or shows `error` when there is none.
+Codex's `notify` and hooks stay as they are. Without the experimental setting, in an older Codex or
+in `codex exec`, nothing shows and `show` and `watch` work as before. To remove it, pick the default
+under `/statusline` and delete the table.
 
 </details>
 
