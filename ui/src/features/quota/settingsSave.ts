@@ -80,7 +80,7 @@ export interface Submission {
   readTag: string;
   server: string;
   bootId: string;
-  /** The plugin's `load` when confirmed: a later load is one that can have read this write. */
+  /** The plugin's `load` read just before the write: a later load can have read this write. */
   load: number;
   /**
    * What ran when confirmed: its mode, digest and, in policy or unconfigured mode, the policy;
@@ -128,6 +128,15 @@ export function submitAbsent(
     ...common(read, schema, original),
   };
 }
+
+/** Whether `now` names the same server, boot and running policy as `then`, and still saves. */
+export const sameRun = (then: QuotaPilotPolicySchema, now: QuotaPilotPolicySchema) =>
+  now.save &&
+  now.bootId === then.bootId &&
+  now.server === then.server &&
+  now.active.mode === then.active.mode &&
+  now.active.digest === then.active.digest &&
+  sameValue(now.active.rejection ?? null, then.active.rejection ?? null);
 
 const common = (
   read: PluginSettingsRead,

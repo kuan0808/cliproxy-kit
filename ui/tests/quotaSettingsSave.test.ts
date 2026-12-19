@@ -386,6 +386,32 @@ describe('Settings saves the policy through one conditional write and then only 
     page.unmount();
   });
 
+  test('a rejected load while the review is open is never counted as this save: the review opens again, then pending until a load after the write', async () => {
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    rejectLoads = true;
+    deliver();
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(0);
+    expect(editor.save.phase).toBe('review');
+    expect(text()).toContain('Review before saving');
+
+    rejectLoads = false;
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(1);
+    expect(editor.save.phase).toBe('pending');
+    expect(text()).not.toContain('Reason: policy.recovery.max_rest_minutes: out_of_range.');
+    await click(page, 'Check again');
+    expect(editor.save.phase).toBe('pending');
+    deliver();
+    await click(page, 'Check again');
+    const sent = { ...RUNNING, idle_poll_minutes: 20 };
+    expect(text()).toContain(`Checked the file and the plugin: revision ${short(sent)} runs.`);
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
   test('scenario 13: a rejection keeps what ran, and Revert puts it back through another conditional write', async () => {
     const page = await openSettings();
     rejectLoads = true;
@@ -761,6 +787,7 @@ describe('Settings saves the policy through one conditional write and then only 
     deliver();
     await click(page, 'Confirm save');
     expect(editor.save.phase).toBe('conflict');
+    expect(writes()).toHaveLength(0);
 
     let release = () => {};
     slowSchema = new Promise<void>((resolve) => (release = resolve));
@@ -773,7 +800,7 @@ describe('Settings saves the policy through one conditional write and then only 
     });
     await settle();
     expect(editor.save.phase).toBe('idle');
-    expect(writes()).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
 
     await page.run(() => release());
     await settle(350);
@@ -836,11 +863,11 @@ describe('Settings saves the policy through one conditional write and then only 
     await edit(page, idle(22));
     await click(page, 'Review changes');
     setStanza({ ...stanza(), policy: { ...RUNNING, idle_poll_minutes: 45 } });
-    deliver();
     await click(page, 'Confirm save');
     expect(writes()).toHaveLength(3);
     expect(text()).toContain('nothing was saved');
     expect(stanza()?.policy).toMatchObject({ idle_poll_minutes: 45 });
+    deliver();
 
     await click(page, 'Reload');
     await settle(350);

@@ -21,6 +21,7 @@ import {
   refusal,
   revertOf,
   revertUndoes,
+  sameRun,
   saveGate,
   submitAbsent,
   submitPolicy,
@@ -426,37 +427,55 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     const { review } = now;
     const { gate: allowed, read, schema: fresh } = review;
     if (!allowed.save || !read) return;
-    let sent: Submission;
-    if (review.kind === 'policy') {
-      // Only the reviewed draft, and only one the plugin checked and runs as it is.
-      const verdict = review.verdict;
-      if (!review.policy || !verdict?.valid || verdict.errors.length > 0) return;
-      sent = submitPolicy(review.policy, verdict.digest, allowed.at, read, fresh);
-    } else {
-      if (!review.record || revertUndoes(review.record, read).length > 0) return;
-      sent = submitAbsent(review.record, read, fresh);
-    }
-    setSave({ phase: 'saving', sent });
-    quotaPilotApi
-      .writePluginSettings(sent.at, sent.body, sent.readTag)
-      .then((answer) => {
-        const written = { ...sent, writtenTag: answer.tag };
-        if (answer.server !== sent.server)
-          setSave({ phase: 'unverified', sent: written, why: 'server' });
-        else checkSent(written, 'pending');
-      })
-      .catch((err: unknown) => {
-        if (err instanceof ApiError && (err.status === 409 || err.status === 412))
-          setSave({ phase: 'conflict', sent });
-        // Any other answer, or none: read before anything else.
-        else
-          checkSent(
-            sent,
-            'uncertain',
-            err instanceof ApiError ? { status: err.status, message: err.message } : null,
-            now.back
-          );
-      });
+    const submit = (schema: QuotaPilotPolicySchema): Submission | null => {
+      if (review.kind === 'policy') {
+        // Only the reviewed draft, and only one the plugin checked and runs as it is.
+        const verdict = review.verdict;
+        if (!review.policy || !verdict?.valid || verdict.errors.length > 0) return null;
+        return submitPolicy(review.policy, verdict.digest, allowed.at, read, schema);
+      }
+      if (!review.record || revertUndoes(review.record, read).length > 0) return null;
+      return submitAbsent(review.record, read, schema);
+    };
+    const reviewed = submit(fresh);
+    if (!reviewed) return;
+    const saving: SaveState = { phase: 'saving', sent: reviewed };
+    setSave(saving);
+    (async () => {
+      const atWrite = await quotaPilotApi.getPolicySchema();
+      if (saveRef.current !== saving) return;
+      const sent = submit(atWrite);
+      if (!sent || !sameRun(fresh, atWrite)) {
+        const file = await quotaPilotApi.readPluginSettings();
+        if (saveRef.current !== saving) return;
+        if (file.tag !== read.tag) setSave({ phase: 'conflict', sent: reviewed });
+        else openReview(review.policy, review.record, now.back);
+        return;
+      }
+      setSave({ phase: 'saving', sent });
+      quotaPilotApi
+        .writePluginSettings(sent.at, sent.body, sent.readTag)
+        .then((answer) => {
+          const written = { ...sent, writtenTag: answer.tag };
+          if (answer.server !== sent.server)
+            setSave({ phase: 'unverified', sent: written, why: 'server' });
+          else checkSent(written, 'pending');
+        })
+        .catch((err: unknown) => {
+          if (err instanceof ApiError && (err.status === 409 || err.status === 412))
+            setSave({ phase: 'conflict', sent });
+          // Any other answer, or none: read before anything else.
+          else
+            checkSent(
+              sent,
+              'uncertain',
+              err instanceof ApiError ? { status: err.status, message: err.message } : null,
+              now.back
+            );
+        });
+    })().catch(() => {
+      if (saveRef.current === saving) openReview(review.policy, review.record, now.back);
+    });
   };
 
   const recheck = () => {

@@ -1784,8 +1784,10 @@ replacing the whole stanza once (`PUT .../quota-pilot`) with every key it holds 
 after the review says how editing changes and the reader downloads the stanza as it is or chooses to
 go without it; a file without the stanza stays export only. **Review changes** reads the file,
 `schema` and `validate` again and shows each setting that changes, now and after, the revision that
-runs and the one that will, and where the write goes. **Confirm save** sends one `PUT` with
-`If-Match` naming the tag just read, never twice. A 409 or 412 means the file changed since,
+runs and the one that will, and where the write goes. **Confirm save** reads `schema` once more
+and, when the server, boot or what runs (mode, digest, rejection) changed since the review, sends
+nothing: a file changed since is a conflict, as below, and otherwise the review opens again from
+fresh reads. Else it sends one `PUT` with `If-Match` naming the tag the review read, never twice. A 409 or 412 means the file changed since,
 whatever field changed, and nothing was written: the draft stays locked, unsent, with **Reload** to
 start from the file and what runs. Any other outcome reads the file before anything else, and is
 never sent again. A 4xx other than 408 refused the write and ended the request: the page shows its
@@ -1800,7 +1802,7 @@ sent, and is otherwise a conflict (the file as it was) or unverified. From the c
 its outcome is known, the draft and its controls are locked, and **Check again** only reads. A save
 shows as running only when the file still holds exactly what was sent under the tag the write
 answered, on the same server and boot, the plugin's digest of it is the one sent, and a load after
-the confirmation (`active.load`) runs that digest without a rejection. A rejection gives its reason
+the read just before the write (`active.load`) runs that digest without a rejection. A rejection gives its reason
 and what still runs, with **Fix and save again** (edit the version the file holds) and **Revert to**
 a version this server verified, another reviewed write: the policy that ran without a rejection when
 the save was confirmed, or after an adoption, the stanza as it was, without the policy, refused with
