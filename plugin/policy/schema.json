@@ -518,10 +518,10 @@
           "default": [],
           "x-help-id": "policy.claude_extra_usage",
           "x-help": {
-            "en": "Accounts that may pay with extra usage, per model and caller. None by default.",
-            "zh-TW": "可以用額外用量付費的帳號，依模型和呼叫端列出。預設沒有。",
-            "zh-CN": "可以用额外用量付费的账号，按模型和调用方列出。默认没有。",
-            "ru": "Аккаунты, которые могут платить доп. использованием, по модели и вызывающему. По умолчанию нет."
+            "en": "Accounts that may pay with extra usage, per model and caller. None by default. A rule covers a request as the client sent it: anthropic-beta-append, anthropic-beta-strip, payload, oauth-model-alias and server-side-fallback rewrite it after its account is picked and can make a covered request draw on a model or context size no rule names.",
+            "zh-TW": "可以用額外用量付費的帳號，依模型和呼叫端列出。預設沒有。規則只涵蓋用戶端送出的原始請求：anthropic-beta-append、anthropic-beta-strip、payload、oauth-model-alias 和 server-side-fallback 會在選定帳號後改寫請求，已涵蓋的請求可能因此用到規則沒列出的模型或 context 大小。",
+            "zh-CN": "可以用额外用量付费的账号，按模型和调用方列出。默认没有。规则只涵盖客户端发出的原始请求：anthropic-beta-append、anthropic-beta-strip、payload、oauth-model-alias 和 server-side-fallback 会在选定账号后改写请求，已涵盖的请求可能因此用到规则没列出的模型或 context 大小。",
+            "ru": "Аккаунты, которые могут платить доп. использованием, по модели и вызывающему. По умолчанию нет. Правило охватывает запрос в том виде, в каком его отправил клиент: anthropic-beta-append, anthropic-beta-strip, payload, oauth-model-alias и server-side-fallback меняют его после выбора аккаунта, и охваченный запрос может использовать модель или размер контекста, которых нет ни в одном правиле."
           },
           "x-control": "list",
           "x-unit": null

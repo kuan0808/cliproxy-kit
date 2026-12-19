@@ -115,7 +115,7 @@ export interface QuotaPilotSessionInUse {
 
 /**
  * Claude extra usage as one usage answer said it: categories only, never an amount. Evidence
- * beside the included quota: nothing picks, orders or permits by it.
+ * beside the included quota: only an automatic payer rule picks by it.
  */
 export interface QuotaPilotExtraUsage {
   enabled: string;
