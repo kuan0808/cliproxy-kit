@@ -496,7 +496,37 @@ describe('Settings saves the policy through one conditional write and then only 
     page.unmount();
   });
 
-  test('reload from an unanswered save, then a save that the late write overtakes: one conditional write, 412, frozen', async () => {
+  test('reload from an unanswered save, then the late write lands before the next review: the review starts from it and saves on its tag', async () => {
+    const page = await openSettings();
+    dropAnswer = 'late';
+    await save(page, idle(25));
+    expect(editor.save.phase).toBe('uncertain');
+    await click(page, 'Reload');
+    await settle(350);
+    expect(editor.locked).toBe(false);
+
+    // The held write lands and the plugin loads it, before the next review reads the file.
+    landLate!();
+    deliver();
+    const lateTag = tag();
+    await edit(page, idle(30));
+    await click(page, 'Review changes');
+    // What the file holds and what runs is the late write: the review compares with it.
+    const rows = [...document.querySelectorAll('dl')].map((dl) => dl.textContent ?? '');
+    expect(rows.some((row) => row.endsWith('Now25After30'))).toBe(true);
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({
+      path: POLICY_PATH,
+      ifMatch: lateTag,
+      body: { ...RUNNING, idle_poll_minutes: 30 },
+    });
+    expect(editor.save.phase).toBe('pending');
+    expect(stanza()?.policy).toMatchObject({ idle_poll_minutes: 30 });
+    page.unmount();
+  });
+
+  test('reload from an unanswered save, then the late write lands between the review and Confirm: one conditional write, 412, frozen', async () => {
     const page = await openSettings();
     dropAnswer = 'late';
     await save(page, idle(25));

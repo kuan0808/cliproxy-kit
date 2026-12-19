@@ -840,7 +840,7 @@
     "save_check_failed": "Could not check ({{why}}). Nothing was sent again.",
     "save_uncertain": "The save got no answer, so it is not known whether the file changed.",
     "save_uncertain_body": "The draft stays locked. Settings reads the file before anything else and never sends the save twice.",
-    "save_uncertain_unchanged": "No answer came back, and the file did not hold this save when last read; it can still arrive. The draft stays locked and the save is never sent twice. Check again, or reload to start from the file as it is: if the save arrives later, the next save is refused and nothing is overwritten.",
+    "save_uncertain_unchanged": "No answer came back, and the file did not hold this save when last read; it can still arrive. The draft stays locked and the save is never sent twice. Check again, or reload to start from the file as it is: a save that still arrives after that shows as what the file holds and what runs, and the next review starts from it.",
     "save_applied": "Checked the file and the plugin: revision {{digest}} runs.",
     "save_applied_absent": "Checked the file and the plugin: no policy is left, and the shipped defaults run.",
     "save_rejected": "The plugin did not run revision {{next}}; {{running}} still runs.",
