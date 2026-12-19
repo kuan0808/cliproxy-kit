@@ -1,9 +1,10 @@
 """Compare an unconverted installation of this build with the tagged 0.4.1 plugin, CLI and skill.
 
 Runs plugin/legacy_parity_test.go in the v0.4.1 plugin and in this one, on CLIProxyAPI 8.0.66,
-8.0.69 and 8.1.23, and both quota-pool commands against each plugin over loopback. Requires the
-local v0.4.1 tag and Go with those modules in its cache; it fetches nothing. --suites also runs
-the whole plugin suite, the host contract included, on each of the three.
+8.0.69 and 8.1.23, and both quota-pool commands, with each skill's commands, against each plugin
+over loopback. Requires the local v0.4.1 tag and Go with those modules in its cache; it fetches
+nothing. --suites also runs the whole plugin suite, the host contract included, on each of the
+three.
 """
 
 from datetime import datetime
@@ -28,6 +29,7 @@ READING_FACT = re.compile(r"^\.body\.providers\.[a-z]+\.credentials\[\]\.windows
                           r"(coverage|duration_seconds|family|metric|scope|slot|source)$")
 V1 = ("weekly", "weekly-two", "weekly-unknown", "figures", "floor-no-model", "wrong-key-week")
 V2 = ("v2-month", "v2-week", "wrong-key-month")
+SKILL_VALUES = {"--model": "claude-opus-5-5", "--floor": "25", "--window": "30d", "--session": "claude:s1"}
 failures = []
 
 
@@ -45,8 +47,8 @@ def run(args, cwd, env):
     return result.stdout
 
 
-def record(plugin, env, clis, out):
-    env = dict(env, QP_PARITY_OUT=str(out), QP_PARITY_CLIS=json.dumps(clis))
+def record(plugin, env, clis, skill, out):
+    env = dict(env, QP_PARITY_OUT=str(out), QP_PARITY_CLIS=json.dumps(clis), QP_PARITY_SKILL=json.dumps(skill))
     run(["go", "test", "-count=1", "-run", "^TestLegacyParity$", "."], plugin, env)
     return {e["name"]: e["got"] for e in json.loads(out.read_text())}
 
@@ -227,12 +229,51 @@ def json_or(got):
     return got
 
 
-def compare_skill(old_skill, new_skill):
-    spans = sorted(set(re.findall(r"`(quota-pool[^`]*)`", old_skill)))
-    check(spans and all(f"`{s}`" in new_skill for s in spans),
-          f"skill: every command 0.4.1's skill gives is given alike ({len(spans)}: {', '.join(spans)})")
-    check("Never decide on the weekly call instead" in new_skill,
-          "skill: a failed schema 2 query is never answered from the weekly call")
+def skill_commands(skill):
+    """Each quota-pool command a skill gives, by its text, with a made-up value in each placeholder."""
+    out = {}
+    for span in re.findall(r"`(quota-pool[^`]*)`", skill):
+        words = re.sub(r"(--[a-z-]+) <[^>]*>", lambda m: m[1] + " " + SKILL_VALUES[m[1]], span).split()
+        if any("<" in w for w in words):
+            raise SystemExit(f"skill command with an unfilled placeholder: {span}")
+        out[span] = words[1:]
+    return out
+
+
+def compare_skill(old, new, old_spans, new_spans):
+    # 0.4.1's skill on every pairing: its own CLI on its own plugin answers first, and each command
+    # it gives must be answered alike by either CLI on either plugin.
+    for span in sorted(old_spans):
+        oracle = json_or(old[f"cli 0.4.1 skill {span}"])
+        for plugin, got in (("0.4.1", old), ("this", new)):
+            for cli in ("0.4.1", "candidate"):
+                r = json_or(got[f"cli {cli} skill {span}"])
+                if isinstance(oracle["stdout"], str):
+                    lines = str(r["stdout"]).splitlines()
+                    same = all(line in lines for line in oracle["stdout"].splitlines())
+                else:
+                    want = pinned(oracle["stdout"]) if got is new else oracle["stdout"]
+                    same = normal(want) == normal(r["stdout"])
+                check(r["exit"] == oracle["exit"] and r["paths"] == oracle["paths"] and same,
+                      f"skill `{span}`: the {cli} command on plugin {plugin} answers as 0.4.1's own "
+                      f"(exit {r['exit']}, asked {r['paths']})")
+    # The commands only the new skill gives: a usage error on the 0.4.1 command, the documented exit
+    # 3 object on the 0.4.1 plugin without /pool asked, so no weekly verdict, and a reading here.
+    for span in sorted(set(new_spans) - set(old_spans)):
+        for plugin, got in (("0.4.1", old), ("this", new)):
+            r = got[f"cli 0.4.1 skill {span}"]
+            check(r["exit"] == 2 and not r["paths"],
+                  f"skill `{span}`: 0.4.1's command refuses it on plugin {plugin}, asking nothing")
+        r = json_or(old[f"cli candidate skill {span}"])
+        check(r["exit"] == 3 and isinstance(r["stdout"], dict)
+              and set(r["stdout"]) == {"error", "code", "help"}
+              and "/v0/resource/plugins/quota-pilot/pool" not in r["paths"],
+              f"skill `{span}` on plugin 0.4.1: exit {r['exit']} with "
+              f"{r['stdout'].get('code') if isinstance(r['stdout'], dict) else r['stdout'][:80]}, "
+              f"no verdict, /pool never asked")
+        r = json_or(new[f"cli candidate skill {span}"])
+        check(r["exit"] == 0 and isinstance(r["stdout"], dict) and "schema_version" in r["stdout"],
+              f"skill `{span}` on this plugin: exit {r['exit']} with a document")
 
 
 def main(tmp, suites):
@@ -253,17 +294,19 @@ def main(tmp, suites):
         env["GOCACHE"] = subprocess.check_output(["go", "env", "GOCACHE"], text=True).strip()
     clis = {"0.4.1": str(old / "scripts/quota-pool.sh"),
             "candidate": str(ROOT / "scripts/quota-pool.sh")}
-    baseline = record(old / "plugin", env, clis, tmp / "0.4.1.json")
+    old_spans = skill_commands((old / "skills/quota-pool/SKILL.md").read_text())
+    new_spans = skill_commands((ROOT / "skills/quota-pool/SKILL.md").read_text())
+    skill = old_spans | new_spans
+    baseline = record(old / "plugin", env, clis, skill, tmp / "0.4.1.json")
     hosts = {}
     for version in HOSTS:
         plugin = ROOT / "plugin" if version == "8.0.69" else on_host(tmp, version, env)
-        hosts[version] = (plugin, record(plugin, env, clis, tmp / f"{version}.json"))
+        hosts[version] = (plugin, record(plugin, env, clis, skill, tmp / f"{version}.json"))
     print(f"== 0.4.1 ({BASE_COMMIT[:7]}, CLIProxyAPI 8.0.69) against this build on 8.0.69")
     candidate = hosts["8.0.69"][1]
     compare(baseline, candidate)
     compare_cli(baseline, candidate)
-    compare_skill((old / "skills/quota-pool/SKILL.md").read_text(),
-                  (ROOT / "skills/quota-pool/SKILL.md").read_text())
+    compare_skill(baseline, candidate, old_spans, new_spans)
     for version in ("8.0.66", "8.1.23"):
         # The host's ABI is its own: 8.1 registers schema 13 and its replies carry fields 8.0 has not.
         other = normal(hosts[version][1])

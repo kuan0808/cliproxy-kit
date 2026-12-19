@@ -25,8 +25,8 @@ import (
 // tagged v0.4.1 plugin and in this one, drives each only through the methods and resources the
 // proxy calls, on the same made-up accounts in the same bubble of time, and with QP_PARITY_OUT
 // writes what each answered for the script to compare. With QP_PARITY_CLIS it also runs the
-// quota-pool commands named there against each plugin over loopback. Every account, key and
-// figure is made up; nothing leaves this machine.
+// quota-pool commands named there against each plugin over loopback, with QP_PARITY_SKILL the
+// skills' commands as well. Every account, key and figure is made up; nothing leaves this machine.
 
 const parityKey = "sk-made-up-parity"
 
@@ -262,10 +262,20 @@ func parityCLI(t *testing.T, rec *parityRecord, clis map[string]string) {
 	proxy := &parityProxy{}
 	server := httptest.NewServer(proxy)
 	defer server.Close()
+	commands := maps.Clone(parityCommands)
+	if raw := os.Getenv("QP_PARITY_SKILL"); raw != "" {
+		var skill map[string][]string
+		if err := json.Unmarshal([]byte(raw), &skill); err != nil {
+			t.Fatal(err)
+		}
+		for span, args := range skill {
+			commands["skill "+span] = args
+		}
+	}
 	for _, cli := range slices.Sorted(maps.Keys(clis)) {
 		script := clis[cli]
-		for _, name := range slices.Sorted(maps.Keys(parityCommands)) {
-			args := parityCommands[name]
+		for _, name := range slices.Sorted(maps.Keys(commands)) {
+			args := commands[name]
 			key := parityKey
 			if len(args) >= 2 && args[len(args)-2] == "--key" {
 				key, args = "sk-made-up-"+args[len(args)-1], args[:len(args)-2]
