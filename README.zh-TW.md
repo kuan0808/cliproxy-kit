@@ -545,7 +545,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   2. 更新額度列：`claude plugin update quota-band@cliproxy-kit`，再執行 `/reload-plugins`。
   3. 選用：再跑一次 `quota-pool` 的兩行安裝指令，並安裝 [`quota-session`](#在終端機裡)。
   - **新功能：** 頁面的**設定**檢視可以預覽 policy 並匯出，也能照檔案原樣備份；它不會儲存，因為還沒有任何 CLIProxyAPI 證明過有保護的儲存（見疑難排解的「只能匯出」）。policy v1 新增帳號順序和每個模型各自的替代清單。帳本會寫出可能分到的帳號和原因。另有 `quota-pool --schema-version 2` 和 `--session`、`quota-session` 和 Codex 狀態列，以及 Gemini 用量。[各功能的支援範圍](docs/architecture.md#what-this-release-runs-where)列出哪些已檢查、哪些還不能用：新的跨供應商路由、提醒、所有帳號都在暫停時擋下新 session，以及直接儲存。
-  - **預設行為的變化：** 只要檔案保留那四個設定就沒有變化：選帳號、替代模型、面板欄位、額度列的提示、切換選單和 `back` 都和以前一樣。面板側欄的說明多列出第四個檢視。
+  - **預設行為的變化：** 只要檔案保留那四個設定就沒有變化：選帳號、替代模型、面板欄位、額度列的提示、切換選單和 `back` 都和以前一樣。面板側欄的說明多列出第四個檢視。額度列依 remote 認出的 repo，在用量頁改用 remote 的名稱顯示，所以工具放在以雜湊命名的資料夾裡的副本，也會顯示成那個 repo。
   - **為什麼是 0.5.0：** 改用 policy v1 後多了一個條件。同供應商的第一則訊息要自動換模型，需要 proxy 從 client key 推得的呼叫端範圍；只用 session 標頭指名 session 的請求，例如經過不要求 key 的 proxy，會拿到它要求的模型。只升級不會改變 0.4.1 的行為。
   - **還原方式**，照這個順序：用「匯出目前設定（備份）」放回四個設定，並在同一次編輯移除 `policy`；仍在 0.5.0 時確認快照的 `policy.mode` 是 `legacy`、沒有 `ignored_fields`，面板也列出四個欄位；再照[快速開始](#快速開始)的「手動安裝」從 release 安裝 quota-pilot 0.4.1，這一步要重新啟動 CLIProxyAPI，會中斷所有正在經過它的請求。0.5.0 的額度列、`quota-pool` 和 `quota-session` 搭配它仍可使用（`quota-session` 只列出帳號，不能切換）；`setup rollback` 或 `setup remove` 可以還原終端機指令。用量紀錄和每個 session 的帳號，升級和降級都會保留。0.4.1 最後儲存過的 session，再次更新後對 `quota-session` 和 `--session` 會一直是 `unattributed`：開新的 session 才讀得到。
   - **0.4.1 遇到留著的 `policy`** 會忽略它，改用自己的預設值：沒有替代模型、每 10 分鐘讀一次、門檻 25%。做同樣的編輯即可；proxy 重新載入 `config.yaml` 後，0.4.1 就會採用這四個設定。不要同時保留兩種格式：下次更新會改跑 policy，忽略這四個設定。

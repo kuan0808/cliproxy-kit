@@ -948,7 +948,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
     stopping a new session when every account rests, and direct save.
   - **Changed by default:** nothing while the file keeps the four settings: the same picks,
     fallbacks, panel fields, band alert, switch menu and Back. The panel's sidebar description
-    names the fourth view.
+    names the fourth view. Usage shows a repository the band names by its remote under the
+    remote's name, so a copy a tool keeps in a folder named by a hash shows as the repository.
   - **Why 0.5.0:** adopting policy v1 adds a condition. An automatic first-turn fallback within a
     provider then needs the caller scope the proxy derives from a client key: a request that names
     its session by the header alone, such as through a proxy that asks for no key, gets the model it
