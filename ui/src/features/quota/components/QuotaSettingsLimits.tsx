@@ -19,11 +19,11 @@ import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import { getTypeLabel } from '@/utils/providers';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
-import { useDraftPick, type PolicyEditor } from '../hooks/usePolicyEditor';
+import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
 import { modelChoice, parseModelChoice } from '../pickModel';
 import type { NameOfRow } from '../pickText';
 import * as drafts from '../settingsDraft';
-import { formatTime, modelName } from '../usageFormat';
+import { failureText, formatTime, modelName } from '../usageFormat';
 import {
   amount,
   fieldId,
@@ -201,9 +201,7 @@ export function LimitsSection({
         onChoice={onChoice}
         problems={problems}
         noModel={noModel}
-        context={draftPick.status === 'live' ? draftPick.context : null}
-        previewing={draftPick.status === 'loading'}
-        running={draftPick.status === 'live' ? draftPick.runningContext : null}
+        draftPick={draftPick}
         check={check}
         checkBad={size !== null && inputTokens === undefined}
         onCheck={setCheck}
@@ -363,9 +361,7 @@ function ContextCard({
   onChoice,
   problems,
   noModel,
-  context,
-  previewing,
-  running,
+  draftPick,
   check,
   checkBad,
   onCheck,
@@ -380,9 +376,7 @@ function ContextCard({
   onChoice: (choice: string) => void;
   problems: Map<string, QuotaPilotPolicyProblem[]>;
   noModel: string;
-  context: QuotaPilotContextLimit | null;
-  previewing: boolean;
-  running: QuotaPilotContextLimit | null;
+  draftPick: DraftPickState;
   check: string;
   checkBad: boolean;
   onCheck: (text: string) => void;
@@ -391,6 +385,8 @@ function ContextCard({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   const draft = editor.history!.draft;
+  const context = draftPick.status === 'live' ? draftPick.context : null;
+  const running = draftPick.status === 'live' ? draftPick.runningContext : null;
   const own = Object.prototype.hasOwnProperty.call(draft.context_lengths, model)
     ? (draft.context_lengths[model] as unknown)
     : null;
@@ -452,9 +448,11 @@ function ContextCard({
             <p className={styles.answerWhy}>
               {context
                 ? sourceText(t, context, model, locale)
-                : previewing
+                : draftPick.status === 'loading'
                   ? t('quota_settings.context_wait')
-                  : t('quota_settings.context_invalid')}
+                  : draftPick.status === 'unavailable' && draftPick.failure
+                    ? t('quota_settings.pick_failed', { why: failureText(t, draftPick.failure) })
+                    : t('quota_settings.context_invalid')}
             </p>
             {context && need !== null && (
               <p className={styles.answerWhy}>{fitText(t, context, need, locale)}</p>

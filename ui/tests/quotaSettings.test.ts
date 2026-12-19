@@ -112,6 +112,8 @@ const realFetch = globalThis.fetch;
  * flat fields run (`legacy`) no policy runs for a draft to start from.
  */
 let policyStatus: Record<string, unknown> = snapshot.policy;
+/** The plugin cannot answer a preview now, as while it reloads. */
+let previewDown = false;
 
 /** The plugin, on this machine alone: reads and the two checks answer; anything else is 404. */
 const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -134,6 +136,8 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
       schema: policySchema,
       server: { boot_id: 'boot-1' },
     });
+  if (previewDown && method === 'POST' && route === 'preview')
+    return json({ error: 'unavailable' }, 503);
   const draft = body?.policy as Effective;
   const errors = draft ? problemsOf(draft) : [];
   if (method === 'POST' && (route === 'validate' || route === 'preview') && errors.length > 0)
@@ -194,6 +198,7 @@ beforeAll(async () => {
 beforeEach(() => {
   calls = [];
   policyStatus = snapshot.policy;
+  previewDown = false;
   globalThis.fetch = plugin;
   localStorage.clear();
   submitKey('test-key');
@@ -702,6 +707,18 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     await settle(700);
     expect(errorOf(CHECK).invalid).toBe(false);
     expect(previews().pop()!.body!.request).toMatchObject({ input_tokens: 2147483647 });
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('a preview the plugin cannot answer is not blamed on a valid draft', async () => {
+    previewDown = true;
+    const page = await openLimits();
+    const text = () => document.body.textContent ?? '';
+    expect(calls.some((call) => call.path.endsWith('preview'))).toBe(true);
+    expect(text()).not.toContain('No preview while the draft has a problem.');
+    expect(text()).not.toContain('The plugin turned the draft away.');
+    expect(text()).toContain('The draft could not be previewed:');
     expect(writes()).toEqual([]);
     page.unmount();
   });
