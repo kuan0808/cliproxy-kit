@@ -529,6 +529,16 @@ and 8.1.23. `/band` may add only reading facts and `transfer: suggest`; any othe
 Its one expected difference is a Claude usage answer that leaves out a model week's key: 0.4.1
 called that window absent, this build calls it unknown.
 
+Under a policy, [one fixture](../plugin/controls_gate_test.go) holds every reader to the same
+answer: two Claude accounts with B listed first, and Fable's order a local automatic step to
+Opus followed by an `ask` step to Codex, whose account has quota left. Through B listed first,
+B low, Fable used up and both used up, the loaded, validated, previewed and running digests
+match; the preview, the Ledger, the route of a scoped first main turn and the pick take the same
+model and account; `quota-pool` schema 2 ranks alike and counts no Codex account; and the
+forecast runs the same two accounts. The local step runs once Fable is used up. The crossing
+never runs, even when it is the only step left, and a turn known only by its session header is
+never replaced.
+
 ### Reading quota
 
 Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Codex's `x-codex-*`)
