@@ -174,7 +174,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 ```
 
 - **裝置。** Tailscale Serve 這類反向代理轉送 client 位址時，用量頁會標出裝置的短名稱，查不到名稱時顯示「其他裝置」。位址在 `100.64.0.0/10` 範圍內時，quota-pilot 會先問 Tailscale 的 MagicDNS，查不到再問系統的 DNS。其他位址只問系統的 DNS。直接連到 port 的 client 無法區分。
-- **名稱。** proxy 只有和 Claude Code 在同一台、用同一個使用者執行時，才會讀它的對話記錄。其他情況由額度列替每個 session 命名；沒裝額度列時，session 會沿用第一個請求當標題。
+- **名稱。** proxy 不讀 Claude Code 的任何檔案。額度列會在任何裝置上替 session 命名；沒裝額度列時，session 用第一個請求的第一行當標題，請求沒說資料夾的 session 會列在「沒有回報專案」。
 - **純 http。** 其他機器上的 `http://` 位址會被腳本拒絕；網路本身已經加密時（例如 VPN），可以設定 `ALLOW_HTTP=1`。
 
 ### 有沒有裝額度列
@@ -192,7 +192,7 @@ quota-pilot 單獨就能運作；額度列補上只有 Claude Code 裡才能顯�
 | 手動切換帳號或供應商 | | ✅ | |
 | 冷啟動前的提醒和費用、交接 | | ✅ | ✅ |
 
-¹ proxy 和 Claude Code 在同一台、用同一個使用者執行時，也會是 Claude Code 取的標題。
+¹ 第一行，最多 60 個字元。Claude Code 自己取的標題只會經由額度列傳到 proxy。
 
 ² 桌面版，或不經過 proxy、直接登入 claude.ai 的 Claude Code。
 
@@ -369,7 +369,7 @@ quota-session watch --session claude:<id>               # 有變化就再顯示�
 quota-session switch <account id> --session claude:<id>  # 先問 [y/N]
 ```
 
-它取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，並說明無法切換。其餘說明見 `--help`；[詳細規則](docs/architecture.md#the-terminal-command)。
+它取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。設定 `QUOTA_SESSION_PROJECT=1` 並在 git repository 裡執行時，它也會把這個 repository 的名稱和 `origin` remote 告訴 proxy，只用於你的 key 擁有的 session，讓沒有額度列的 session 在用量頁歸到它的專案；它不送路徑、標題或 prompt。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，並說明無法切換。其餘說明見 `--help`；[詳細規則](docs/architecture.md#the-terminal-command)。
 
 <details>
 <summary>安裝指令</summary>
@@ -614,7 +614,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 
 - **單一擁有者。** proxy 的每一把 client key 都視為可信。proxy 接受過某把 key 的請求後，這把 key 就能讀到所有帳號的額度（遮蔽過的名稱，不含 email 或路徑）和每個 Codex 帳號的點數餘額。session 的第一筆成功請求決定哪把 key 能用[額度列](docs/architecture.md#management-routes-and-the-page)替它命名、切換帳號。其他 key 送出同一個 session ID 時，會用它自己指定的模型，不會套用擁有者的路由。外掛只在記憶體裡記住這個對應，所以重新啟動後，要等擁有者下一輪成功，[才會再次生效](docs/route-identity.md#compatibility-boundary)。不同的 key 仍請勿共用同一個 Claude session ID。只把 key 給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的 key 最多還能讀這兩樣一週。不要求 key 的 proxy，只要最近一週服務過不帶 key 的請求，任何連得到它位址的人都能讀到同樣的內容；開啟 key 之後，直到它第一次收到帶 key 的請求為止也是如此。透過 [`quota-pool`](#給-agent-用)，key 還能讀到每個帳號註冊了幾個模型、[額度讀取失敗或逾時的資訊](docs/architecture.md#the-pool)、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本；schema 2 還會讀到每個帳號的所有時段，以及新 session 最可能分到哪個帳號和原因。key 也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。加上 `--session` 時，key 只能讀一個 session，而且必須是它自己有一輪主要對話成功、沒有其他 key 被服務過的 session。
 - **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`（權限 0600），client key 只存雜湊。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
-- **對話記錄。** 它只讀自己那台機器上、同一個使用者的 Claude Code 對話記錄。
+- **Client 的檔案。** 它不讀 Claude Code 或 Codex 的檔案。標題和專案來自請求、額度列，以及你要求時的 `quota-session`，存在 `usage/sessions.json`，和 token 記錄分開。
 - **額度列送出的內容。** 額度列每 10 秒向 `ANTHROPIC_BASE_URL` 讀取快照，帶著 Claude Code 用的 client key、session 的 id 和模型。要等這個位址回過 quota-pilot 的快照，它才會再附上 session 的標題、開始時的資料夾，以及 repository 的根目錄和 remote（放在 header 裡，不會進 proxy 的請求記錄），也才會讀你這台裝置上的對話記錄來找標題。不是 quota-pilot 的 gateway 永遠收不到這些資料。[讀取期限與連線上限](docs/architecture.md#quota-band)會限制沒有回應時的等待時間。
 - **都在金鑰後面。** 頁面本身不含任何資料，一切都經過 management 路由讀取，需要 management key。額度列和 `quota-pool` 的路由需要 proxy 接受過的 client key。腳本和本文件裡的指令把 key 送往 `127.0.0.1` 或 `localhost` 的 proxy 時一律直連，不經過 `http_proxy` 或 `ALL_PROXY`，也不讀 `.curlrc`。
 

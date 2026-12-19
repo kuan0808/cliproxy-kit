@@ -91,13 +91,18 @@ func TestStandInLab(t *testing.T) {
 		{"x-engine", "Port the matcher to Rust", "trading-engine", gptM, "codex-tui", false, 1.2, 0, []string{eve, fay}},
 		{"x-dash", "Dashboard chart polish", "dashboard", gptM, "codex-tui", false, 0.8, 0, []string{eve}},
 		{"x-design", "Token audit for the design system", "design-system", gptM, "Claude Code", false, 0.5, 0, []string{fay}},
+		// A claude -p run with no band and no folder in its requests: its project is not reported.
+		{"s-nightly", "Summarize the nightly build log", "", haikuM, "sdk-cli", false, 0.2, 0, []string{cy}},
 	}
 	byAccount := map[string][]labSession{}
 	for _, s := range sessions {
 		for _, a := range s.accounts {
 			byAccount[a] = append(byAccount[a], s)
 		}
-		info := namedSession{Title: s.title, Cwd: "/work/" + s.project, Root: "/work/" + s.project, Repo: "github.com/acme/" + s.project, Placed: true, Origin: s.origin}
+		info := namedSession{Asked: s.title, Origin: s.origin}
+		if s.project != "" {
+			info = namedSession{Title: s.title, Cwd: "/work/" + s.project, Root: "/work/" + s.project, Repo: "github.com/acme/" + s.project, Placed: true, Origin: s.origin}
+		}
 		if s.remote {
 			info.Remote, info.Device = true, "studio"
 		}

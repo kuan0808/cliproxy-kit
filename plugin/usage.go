@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -332,182 +331,14 @@ type sessionInfo struct {
 	addr       string // and its address, which tells devices apart where names may not
 }
 
-// fileStamp tells a file that changed from one that did not.
-type fileStamp struct{ size, mod int64 }
-
-var (
-	metaMu      sync.Mutex
-	transcripts = map[string]string{}          // session id to transcript path
-	reads       = map[string]*transcriptRead{} // session id to how far its transcript was read
-	indexedAt   time.Time
-)
-
-// transcriptRead is how far a session's transcript was read and what it said so far: the next
-// read takes only what was written since.
-type transcriptRead struct {
-	stamp      fileStamp
-	offset     int64          // read up to here: the end of its last whole line
-	mark       []byte         // the bytes it read last, before offset: a file written anew differs
-	head       transcriptHead // its folder, how Claude Code was run and its first request
-	custom, ai string         // the name the user gave it last, and Claude Code's latest title
-}
-
-var (
-	cwdField    = regexp.MustCompile(`"cwd":"((?:[^"\\]|\\.)*)"`)
-	titleField  = regexp.MustCompile(`"aiTitle":"((?:[^"\\]|\\.)*)"`)
-	customField = regexp.MustCompile(`"customTitle":"((?:[^"\\]|\\.)*)"`)
-	entryField  = regexp.MustCompile(`"entrypoint":"([a-z-]+)"`)
-)
-
-// sessionMeta is a session's title and project for the report: what its transcript here says,
-// read again once it changed, over what the band and its requests said (see noteSession).
+// sessionMeta is a session's title and project for the report, as its requests, its band and a
+// companion its key owns said them (see noteSession). Nothing of a client's own files is read.
 func sessionMeta(id string) sessionInfo {
 	if id == "" {
 		return sessionInfo{}
 	}
-	noteTranscript(id)
 	info, _ := namedMeta(id)
 	return info
-}
-
-// noteTranscript reads a session's transcript on this machine, when it changed since it was last
-// read, for its folder, how Claude Code was run, its title (the name the user gave it, else Claude
-// Code's latest) and its first request. It reads its head once and from then on only what was
-// written since, at most its last 8 MiB, outside the lock, so a report over hundreds of sessions
-// reads only what is new in those that went on.
-func noteTranscript(id string) {
-	metaMu.Lock()
-	path, ok := transcripts[id]
-	if !ok && time.Since(indexedAt) > time.Minute {
-		indexTranscripts()
-		path, ok = transcripts[id]
-	}
-	last := reads[id]
-	metaMu.Unlock()
-	st, errStat := os.Stat(path)
-	if !ok || errStat != nil {
-		return
-	}
-	r := transcriptRead{stamp: fileStamp{st.Size(), st.ModTime().UnixNano()}}
-	if last != nil && last.stamp == r.stamp {
-		return
-	}
-	from := max(0, st.Size()-8<<20)
-	goesOn := last != nil && st.Size() >= last.offset &&
-		bytes.Equal(readRange(path, last.offset-int64(len(last.mark)), last.offset), last.mark)
-	if goesOn {
-		// It goes on where the last read stopped: what was read there is still there.
-		r.head, r.custom, r.ai = last.head, last.custom, last.ai
-		from = max(from, last.offset)
-	} else {
-		r.head = readTranscriptHead(path) // new, or written anew
-	}
-	chunk := readRange(path, from, st.Size())
-	chunk = chunk[:bytes.LastIndexByte(chunk, '\n')+1] // whole lines: the rest is read next time
-	r.offset = from + int64(len(chunk))
-	r.mark = bytes.Clone(chunk[max(0, len(chunk)-64):])
-	if len(chunk) == 0 && last != nil && from == last.offset {
-		r.mark = last.mark // nothing whole was added
-	}
-	if title := lastMatch(chunk, customField, true); title != "" {
-		r.custom = title
-	}
-	if title := lastMatch(chunk, titleField, true); title != "" {
-		r.ai = title
-	}
-	for line := range bytes.Lines(chunk) {
-		if r.head.whole() {
-			break
-		}
-		r.head.take(line)
-	}
-	origin := r.head.entrypoint // how Claude Code was run: an SDK, claude -p, Claude Desktop
-	if origin == "cli" {
-		origin = ""
-	}
-	// Told only by the read that went furthest: one that another report overtook says nothing.
-	metaMu.Lock()
-	defer metaMu.Unlock()
-	if reads[id] != last {
-		return
-	}
-	reads[id] = &r
-	noteSession(id, namedSession{Title: cmp.Or(r.custom, r.ai), Asked: r.head.prompt, Cwd: r.head.cwd, Origin: origin, Here: true}, time.Now())
-}
-
-type transcriptHead struct{ cwd, entrypoint, prompt string }
-
-// whole tells whether the head says all it can.
-func (h transcriptHead) whole() bool { return h.cwd != "" && h.entrypoint != "" && h.prompt != "" }
-
-// take fills in what a line of the transcript says of its head that is not known yet.
-func (h *transcriptHead) take(line []byte) {
-	if h.cwd == "" {
-		h.cwd = lastMatch(line, cwdField, false)
-	}
-	if h.entrypoint == "" {
-		h.entrypoint = lastMatch(line, entryField, false)
-	}
-	if h.prompt == "" && bytes.Contains(line[:min(len(line), 300)], []byte(`"type":"user"`)) {
-		h.prompt = userPrompt(line)
-	}
-}
-
-// readTranscriptHead streams a transcript from the start for its folder, how Claude Code was run
-// and the first request: a large first prompt can push them far into the file.
-func readTranscriptHead(path string) transcriptHead {
-	var h transcriptHead
-	f, errOpen := os.Open(path)
-	if errOpen != nil {
-		return h
-	}
-	defer f.Close()
-	r := bufio.NewReaderSize(f, 4<<20)
-	for read := 0; read < 64<<20 && !h.whole(); {
-		line, errRead := r.ReadSlice('\n')
-		read += len(line)
-		if errors.Is(errRead, bufio.ErrBufferFull) {
-			for errors.Is(errRead, bufio.ErrBufferFull) {
-				line, errRead = r.ReadSlice('\n')
-				read += len(line)
-			}
-			continue
-		}
-		h.take(line)
-		if errRead != nil {
-			break
-		}
-	}
-	return h
-}
-
-// userPrompt is the title a transcript's user message gives, past tool results (see requestTitle).
-func userPrompt(line []byte) string {
-	var e struct {
-		Message struct {
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-	}
-	if json.Unmarshal(line, &e) != nil {
-		return ""
-	}
-	var texts []string
-	var one string
-	if json.Unmarshal(e.Message.Content, &one) == nil {
-		texts = []string{one}
-	} else {
-		var parts []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(e.Message.Content, &parts)
-		for _, p := range parts {
-			if p.Type == "text" {
-				texts = append(texts, p.Text)
-			}
-		}
-	}
-	return requestTitle(texts)
 }
 
 // requestTitle is the opening line of the first text a client did not add to the user's request:
@@ -535,19 +366,21 @@ func requestTitle(texts []string) string {
 
 var openingTag = regexp.MustCompile(`^<([a-z_ -]+)>`)
 
-// cleanTitle is one line of a title, without invisible characters, at most 90 characters.
+// cleanTitle is one line of a title, without control or invisible characters, at most 60
+// characters: what a request says of its session is kept to what names it.
 func cleanTitle(t string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(t), "\n")
 	line = strings.Join(strings.Fields(strings.Map(visible, line)), " ")
-	if r := []rune(line); len(r) > 90 {
-		return string(r[:89]) + "…"
+	if r := []rune(line); len(r) > 60 {
+		return string(r[:59]) + "…"
 	}
 	return line
 }
 
-// visible drops format characters (zero-width and invisible separators) from a title.
+// visible drops control characters other than spaces, and format characters (zero-width and
+// invisible separators, direction overrides), from a title or a name.
 func visible(r rune) rune {
-	if unicode.Is(unicode.Cf, r) {
+	if unicode.Is(unicode.Cf, r) || unicode.IsControl(r) && !unicode.IsSpace(r) {
 		return -1
 	}
 	return r
@@ -568,56 +401,6 @@ func placeSession(id, cwd string, remembered *placedProject, info *sessionInfo) 
 		return true
 	}
 	return false
-}
-
-func indexTranscripts() {
-	home, _ := os.UserHomeDir()
-	root := filepath.Join(home, ".claude", "projects")
-	dirs, _ := os.ReadDir(root)
-	for _, d := range dirs {
-		if !d.IsDir() {
-			continue
-		}
-		files, _ := os.ReadDir(filepath.Join(root, d.Name()))
-		for _, f := range files {
-			if name := f.Name(); !f.IsDir() && strings.HasSuffix(name, ".jsonl") {
-				transcripts[strings.TrimSuffix(name, ".jsonl")] = filepath.Join(root, d.Name(), name)
-			}
-		}
-	}
-	indexedAt = time.Now()
-}
-
-// readRange reads a file's bytes from from to to.
-func readRange(path string, from, to int64) []byte {
-	if to <= from {
-		return nil
-	}
-	f, errOpen := os.Open(path)
-	if errOpen != nil {
-		return nil
-	}
-	defer f.Close()
-	buf := make([]byte, to-from)
-	read, _ := f.ReadAt(buf, from)
-	return buf[:read]
-}
-
-// lastMatch returns the first (or last) capture of re in body, JSON-unescaped.
-func lastMatch(body []byte, re *regexp.Regexp, last bool) string {
-	all := re.FindAllSubmatch(body, -1)
-	if len(all) == 0 {
-		return ""
-	}
-	m := all[0]
-	if last {
-		m = all[len(all)-1]
-	}
-	var s string
-	if json.Unmarshal(append(append([]byte{'"'}, m[1]...), '"'), &s) != nil {
-		return string(m[1])
-	}
-	return s
 }
 
 // folders remembers where each folder belongs (see folderRoot) for folderFor: folders become
@@ -1275,10 +1058,9 @@ func (u *reading) covers(scope string) (func(core.LogEntry) bool, []string, bool
 	}, accounts, true
 }
 
-// warmReport reads the log into its index and the transcript of every session in the current
+// warmReport reads the log into its index and looks up the folder of every session in the current
 // weeks once, shortly after start, so the first report a page asks for does not wait on that. What
-// it reads is what the report would (see logView, noteTranscript); a stop ends it between two
-// transcripts.
+// it reads is what the report would (see logView, namedMeta); a stop ends it between two sessions.
 func warmReport(ctx context.Context) {
 	select {
 	case <-ctx.Done():
@@ -1759,7 +1541,7 @@ func weekStart(info core.AccountInfo, now time.Time) time.Time {
 
 // projectRef is the project a session counts under in one report.
 type projectRef struct {
-	Name string // as shown; "" for sessions with no transcript here
+	Name string // as shown; "" for sessions nothing placed
 	Path string
 }
 

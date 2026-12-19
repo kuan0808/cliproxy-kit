@@ -53,7 +53,7 @@ func band(t *testing.T, token string, q url.Values) int {
 	return reply.Result.StatusCode
 }
 
-// A session on another device has its transcript and folders there: the band there tells the
+// A session on another device has its folders there: the band there tells the
 // report its title and where it runs, so it shows by name in its project, marked as elsewhere.
 func TestTheBandOnAnotherDeviceNamesItsSession(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -166,7 +166,7 @@ func TestABandOnAnotherDeviceSwitchesItsSession(t *testing.T) {
 	}
 }
 
-// A Codex session has no transcript the proxy can read: its first request says where it runs and
+// A Codex session is named by its requests: its first request says where it runs and
 // what it asked, past what Codex adds, and the session is placed like a local one.
 func TestACodexSessionIsNamedByItsFirstRequest(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -207,7 +207,7 @@ func TestACodexSessionIsNamedByItsFirstRequest(t *testing.T) {
 	if info := sessionMeta(id); info.Title != "Add a dark mode toggle" || info.Project != "web-app" {
 		t.Fatalf("after a later request = %+v", info)
 	}
-	// A Claude Code request names nothing: its transcript does.
+	// A request in Claude's shape names nothing of a Codex session.
 	intercept(map[string]any{"messages": []any{map[string]string{"role": "user", "content": "hi"}}})
 
 	// A folder on a share or on Windows is kept as said and never looked up (a share's lookup would
@@ -374,7 +374,7 @@ func TestTheNamedStoreIsBounded(t *testing.T) {
 }
 
 // A session's first request stays the one first said, whatever comes later; its title is the
-// current one, from the band or its transcript, and shows over the first request. The bound holds
+// current one, from the band, and shows over the first request. The bound holds
 // for what is loaded from disk too.
 func TestNamesKeepTheirFirstRequestAndTheStoreStaysBounded(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -410,7 +410,7 @@ func TestNamesKeepTheirFirstRequestAndTheStoreStaysBounded(t *testing.T) {
 
 // What 0.1.6 kept in two files is read into the one store, once: a band's session with its
 // current title, from another device; one named by its requests with its first request; where a
-// session's folder was placed, kept once the folder is gone, without a transcript to say it. A
+// session's folder was placed, kept once the folder is gone. A
 // file it cannot read stays.
 func TestTheStoreTakesWhat016Kept(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
@@ -513,10 +513,5 @@ func TestTheBandsRepositoryRootWinsOverAFolderHere(t *testing.T) {
 	noteSession(notes, namedSession{Title: "Notes", Cwd: filepath.Join(dir, "src"), Placed: true}, time.Now())
 	if info := sessionMeta(notes); info.Path != filepath.Join(dir, "src") || info.Repo {
 		t.Fatalf("a band's folder = %+v", info)
-	}
-	// One whose transcript is here ran here: its folder places it.
-	noteSession(id, namedSession{Here: true}, time.Now())
-	if info := sessionMeta(id); info.Path != filepath.Dir(dir) || !info.Repo {
-		t.Fatalf("a session that ran here = %+v", info)
 	}
 }

@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -40,6 +41,11 @@ Usage: quota-session [show] [--session <id>]
   --version the installed version, read from the copy itself (nothing is asked of the proxy)
   --session the session's canonical id: claude: and Claude Code's session id, or codex: and the
             Codex thread id; else QUOTA_SESSION
+
+QUOTA_SESSION_PROJECT=1 has show, watch and switch also tell the proxy the project of the folder
+they run in, for the session this key owns: the git repository's name (a worktree's main
+repository) and its origin remote as host/owner/name, without credentials. No path, title or
+prompt is sent, nothing outside a git repository, and nothing by default or from statusline.
 
 The proxy and its client key, as a pair, never mixed:
   QUOTA_POOL_URL with QUOTA_POOL_KEY, else
@@ -147,10 +153,58 @@ def stop_line(stop, now):
     return f"Quota Pilot · {text}{' · nothing was sent' if stop.get('qualified') else ''}"
 
 
+# A repository as its git remote names it, the band's rule (repoOf in mod/hooks/logic.ts):
+# "host/owner/name" without credentials or ".git"; none for a remote on a path of this machine.
+REMOTE_URL = re.compile(r'^([a-z][a-z0-9+.-]*)://(?:[^@/]+@)?([^/:]+)(?::\d+)?/(.+?)(?:\.git)?/?$', re.I)
+REMOTE_SCP = re.compile(r'^(?:([^@/:]+)@)?([^@/:\\]+):(?!//)(.+?)(?:\.git)?/?$')
+
+
+def repo_of(remote):
+    r = (remote or '').strip()
+    url = REMOTE_URL.match(r)
+    scp = None if url else REMOTE_SCP.match(r)
+    if url and url[1].lower() != 'file':
+        host, path = url[2], url[3]
+    elif scp and not (not scp[1] and len(scp[2]) == 1):  # a one-letter host is a drive (C:\repos)
+        host, path = scp[2], scp[3]
+    else:
+        return ''
+    name = re.sub(r'^(?:\.?/)+', '', path)
+    return f'{host.lower()}/{name}' if host and name else ''
+
+
+def project_headers(env):
+    """What QUOTA_SESSION_PROJECT=1 has a read tell of its session's project: the name of the git
+    repository the current folder is in (a worktree's main repository, as the band names it) and its
+    origin remote. Nothing without the opt-in or outside a repository, and never a path."""
+    if env.get('QUOTA_SESSION_PROJECT') != '1':
+        return {}
+
+    def git(*args):
+        try:
+            r = subprocess.run(['git', *args], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return ''
+        return r.stdout.strip() if r.returncode == 0 else ''
+
+    # The repository's own git folder, shared by its worktrees: <repo>/.git, <repo>/.bare or <repo>.git.
+    common = git('rev-parse', '--path-format=absolute', '--git-common-dir').rstrip('/')
+    if not common:
+        return {}
+    base = os.path.basename(common)
+    root = os.path.dirname(common) if base.startswith('.') else common.removesuffix('.git')
+    headers = {'X-Quota-Project': os.path.basename(root)}
+    repo = repo_of(git('remote', 'get-url', 'origin'))
+    if repo:
+        headers['X-Quota-Repo'] = repo
+    return {k: urllib.parse.quote(v, safe='') for k, v in headers.items() if v}
+
+
 class Proxy:
     """The proxy's client resources, asked with the key over the address the environment pairs it with."""
 
     def __init__(self, env):
+        self.project = {}  # what a session read also tells of its project (project_headers)
         if env.get('QUOTA_POOL_URL'):
             raw, self.key = env['QUOTA_POOL_URL'], env.get('QUOTA_POOL_KEY', '')
         elif env.get('ANTHROPIC_BASE_URL'):
@@ -202,7 +256,7 @@ class Proxy:
 
     def session(self, session, command=None):
         """The session document, None when the proxy has no session resource (0.4.1 or older)."""
-        headers = {'X-Quota-Session': session}
+        headers = {'X-Quota-Session': session, **self.project}
         if command is not None:
             headers['X-Quota-Session-Command'] = urllib.parse.quote(json.dumps(command, separators=(',', ':')), safe='')
         doc = self.get('session', headers)
@@ -651,6 +705,7 @@ def main(argv, env):
     if verb == 'switch' and not ACCOUNT_ID.match(want):
         raise Fail(f'{want} is not an account id, and a number or a label is not taken: pass the id quota-session show prints beside the account. Nothing was sent.', 2)
     proxy = Proxy(env)
+    proxy.project = project_headers(env)
     if verb == 'watch':
         try:
             watch(proxy, session)

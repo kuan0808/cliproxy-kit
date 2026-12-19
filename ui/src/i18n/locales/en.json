@@ -367,7 +367,7 @@
     "empty_search": "No project or session matches the search.",
     "unavailable_title": "No usage data",
     "unavailable_desc": "Could not read it: {{why}}. The page tries again every minute.",
-    "project_unknown": "Unsorted",
+    "project_unknown": "No project",
     "project_home": "Home folder (~)",
     "project_root": "Root folder (/)",
     "method_title": "How these numbers are made",

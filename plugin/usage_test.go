@@ -148,7 +148,7 @@ func TestProjectsAreTheFoldersSessionsRanIn(t *testing.T) {
 		"g": {Project: "voice-notes", Path: home + "/dev/voice-notes", Repo: true}, // a repository
 		"h": {Project: "voice-notes", Repo: true},                                  // a removed worktree, known by its remote
 		"i": {Project: "panel", Path: home + "/dev/voice-notes/panel", Repo: true}, // a nested repository stays apart
-		"j": {},                                                                    // no transcript here
+		"j": {},                                                                    // nothing known of it
 		"k": {Project: "Documents", Path: home + "/Documents"},                     // a session started in a folder of folders
 		"l": {Project: "ambient", Path: home + "/Documents/dev/ambient"},           // which takes no project under it
 	}, home)
@@ -165,18 +165,6 @@ func TestProjectsAreTheFoldersSessionsRanIn(t *testing.T) {
 	if refs["b"].Path != home+"/dev/web-app/docs" || refs["l"].Path != home+"/Documents/dev/ambient" ||
 		refs["h"].Path != home+"/dev/voice-notes" {
 		t.Errorf("paths: %+v %+v %+v", refs["b"], refs["l"], refs["h"])
-	}
-}
-
-func TestClaudeTranscriptHead(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
-	body := `{"type":"queue-operation","content":"` + strings.Repeat("y", 300<<10) + `"}` + "\n" +
-		`{"type":"user","entrypoint":"sdk-py","cwd":"/x/repo","message":{"role":"user","content":"<system-reminder>be good</system-reminder>"}}` + "\n" +
-		`{"type":"user","cwd":"/x/repo","message":{"role":"user","content":[{"type":"text","text":"Caveat: local command"},{"type":"text","text":"Summarize the release notes\nplease"}]}}` + "\n"
-	os.WriteFile(path, []byte(body), 0o600)
-	h := readTranscriptHead(path)
-	if h.cwd != "/x/repo" || h.entrypoint != "sdk-py" || h.prompt != "Summarize the release notes" {
-		t.Fatalf("head = %+v", h)
 	}
 }
 
@@ -358,65 +346,6 @@ func TestLinesTheDiskRefusesComeBack(t *testing.T) {
 	}
 	if got := state.Build().LastError; got != "" {
 		t.Fatalf("a write went through, yet the error stays: %q", got)
-	}
-}
-
-// A transcript is read again once it changed, and only then.
-func TestSessionTitlesFollowTheirTranscript(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	dir := filepath.Join(home, ".claude", "projects", "p")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "title-test.jsonl")
-	write := func(title string) {
-		if err := os.WriteFile(path, []byte(`{"type":"user","cwd":"/tmp","aiTitle":"`+title+`"}`+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("First")
-	resetNamed()
-	metaMu.Lock()
-	transcripts, reads, indexedAt = map[string]string{}, map[string]*transcriptRead{}, time.Time{}
-	metaMu.Unlock()
-	if got := sessionMeta("title-test").Title; got != "First" {
-		t.Fatalf("title = %q", got)
-	}
-	write("Second title")
-	if got := sessionMeta("title-test").Title; got != "Second title" {
-		t.Fatalf("after the transcript was written anew, title = %q", got)
-	}
-	// As Claude Code writes it, line by line: a rename shows, a line that names nothing keeps it,
-	// and only what was written since is read.
-	add := func(text string) {
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.WriteString(text)
-		f.Close()
-	}
-	add(`{"type":"custom-title","customTitle":"Login revamp"}` + "\n")
-	if got := sessionMeta("title-test").Title; got != "Login revamp" {
-		t.Fatalf("after a rename, title = %q", got)
-	}
-	add(`{"type":"assistant","message":{"content":"done"}}` + "\n")
-	add(`{"type":"assistant","message":{"content":"half a li`) // still being written
-	if got := sessionMeta("title-test").Title; got != "Login revamp" {
-		t.Fatalf("after other lines, title = %q", got)
-	}
-	st, _ := os.Stat(path)
-	metaMu.Lock()
-	offset := reads["title-test"].offset
-	metaMu.Unlock()
-	if offset != st.Size()-int64(len(`{"type":"assistant","message":{"content":"half a li`)) {
-		t.Fatalf("read up to %d of %d", offset, st.Size())
-	}
-	// Claude Code deletes old transcripts; what this one said stays as long as the log.
-	os.Remove(path)
-	if got := sessionMeta("title-test").Title; got != "Login revamp" {
-		t.Fatalf("after the transcript was deleted, title = %q", got)
 	}
 }
 

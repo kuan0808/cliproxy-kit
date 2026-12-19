@@ -352,7 +352,7 @@
     "empty_search": "沒有專案或 session 符合搜尋。",
     "unavailable_title": "讀不到用量資料",
     "unavailable_desc": "讀取失敗：{{why}}。頁面每分鐘會再試一次。",
-    "project_unknown": "未歸類",
+    "project_unknown": "沒有回報專案",
     "project_home": "家目錄（~）",
     "project_root": "根目錄（/）",
     "method_title": "這些數字怎麼算的",

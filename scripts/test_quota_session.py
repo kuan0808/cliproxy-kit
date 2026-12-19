@@ -26,6 +26,7 @@ SESSION = 'claude:made-up-session'
 BASE = '/v0/resource/plugins/quota-pilot/'
 
 seen = []  # (path, Authorization, X-Quota-Session, the command it carried) of each request
+told = []  # (path, X-Quota-Project, X-Quota-Repo) of each request, unescaped
 answers = {}  # path -> (status, body or a function of the command)
 
 
@@ -34,6 +35,7 @@ class Stub(BaseHTTPRequestHandler):
         raw = self.headers.get('X-Quota-Session-Command')
         command = json.loads(unquote(raw)) if raw else None
         seen.append((self.path, self.headers.get('Authorization'), self.headers.get('X-Quota-Session'), command))
+        told.append((self.path, *(unquote(self.headers.get(h) or '') for h in ('X-Quota-Project', 'X-Quota-Repo'))))
         status, body = answers.get(self.path, (404, '{}'))
         if callable(body):
             body = body(command)
@@ -82,17 +84,18 @@ def doc(generation=0, on=A, stop=None, ack=None, pool=None):
     return d
 
 
-def run(*args, env=None, tty_answer=None):
-    """Runs quota-session with only the environment given (and PATH, HOME); at a terminal when
-    tty_answer is given, typing it at the question."""
+def run(*args, env=None, tty_answer=None, cwd=None):
+    """Runs quota-session with only the environment given (and PATH, HOME), in cwd when given; at a
+    terminal when tty_answer is given, typing it at the question."""
     seen.clear()
+    told.clear()
     full = {'PATH': os.environ['PATH'], 'HOME': HOME}
     full.update(ENV if env is None else env)
     if tty_answer is None:
-        p = subprocess.run([sys.executable, SCRIPT, *args], env=full, capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
+        p = subprocess.run([sys.executable, SCRIPT, *args], env=full, capture_output=True, timeout=30, stdin=subprocess.DEVNULL, cwd=cwd)
         return p.returncode, p.stdout.decode(), p.stderr.decode()
     m, s = pty.openpty()
-    p = subprocess.Popen([sys.executable, SCRIPT, *args], env=full, stdin=s, stdout=s, stderr=s, close_fds=True)
+    p = subprocess.Popen([sys.executable, SCRIPT, *args], env=full, stdin=s, stdout=s, stderr=s, close_fds=True, cwd=cwd)
     os.close(s)
     out, typed = b'', False
     while True:
@@ -259,6 +262,38 @@ check(code == 3 and 'did not accept the key' in err, f'401: {err!r}')
 for args in [('show',), ('show', '--session', 'gemini:x'), ('stop', '--session', SESSION), ('switch', '--session', SESSION), ('show', 'x', '--session', SESSION)]:
     code, _, err = run(*args)
     check(code == 2 and seen == [], f'usage {args}: {code} {err!r}')
+
+# The project goes only when QUOTA_SESSION_PROJECT=1 asks, only to the session resource, and only
+# as a repository's name (a worktree's main repository) and its remote without credentials: never a
+# path, a title or a folder outside a repository. A made-up repository in this run's own folder.
+def git(*args, cwd):
+    subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True,
+                   env={'PATH': os.environ['PATH'], 'HOME': HOME, 'GIT_CONFIG_NOSYSTEM': '1'})
+
+
+REPOS = os.path.join(HOME, 'made-up-dev')
+MAIN, TREE, LOOSE = os.path.join(REPOS, 'web-app'), os.path.join(REPOS, 'web-app-feature'), os.path.join(REPOS, 'notes')
+os.makedirs(os.path.join(MAIN, 'src'))
+os.makedirs(LOOSE)
+git('init', '-q', '-b', 'main', cwd=MAIN)
+git('-c', 'user.name=x', '-c', 'user.email=x@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x', cwd=MAIN)
+git('remote', 'add', 'origin', 'https://made-up:secret@github.com/made-up/web-app.git', cwd=MAIN)
+git('worktree', 'add', '-q', TREE, cwd=MAIN)
+OPT_IN = {**ENV, 'QUOTA_SESSION_PROJECT': '1'}
+answers[BASE + 'session'] = (200, doc())
+for where in (os.path.join(MAIN, 'src'), TREE):
+    code, out, _ = run('show', '--session', SESSION, env=OPT_IN, cwd=where)
+    check(code == 0 and told == [(BASE + 'session', 'web-app', 'github.com/made-up/web-app')], f'project from {where}: {told}')
+    check(not any(HOME in v or 'secret' in v for s in told for v in s), f'a path or a credential went: {told}')
+code, out, _ = run('show', '--session', SESSION, cwd=os.path.join(MAIN, 'src'))
+check(code == 0 and told == [(BASE + 'session', '', '')], f'without the opt-in: {told}')
+code, out, _ = run('show', '--session', SESSION, env=OPT_IN, cwd=LOOSE)
+check(code == 0 and told == [(BASE + 'session', '', '')], f'outside a repository: {told}')
+# Against quota-pilot 0.4.1 the pool is read without it.
+answers[BASE + 'session'] = (404, '{}')
+answers[BASE + 'pool'] = (200, {'schema_version': 1, 'accounts': [{'id': 'p1', 'label': 'a•••', 'provider': 'claude', 'disabled': False}], 'models': []})
+code, out, _ = run('show', '--session', SESSION, env=OPT_IN, cwd=MAIN)
+check(code == 0 and [s for s in told if s[0] != BASE + 'session'] == [(BASE + 'pool', '', '')], f'to an older plugin: {told}')
 
 # watch prints the session, again only when it changes, and Ctrl-C ends it.
 answers[BASE + 'session'] = (200, doc(stop=stop('retry_unknown')))

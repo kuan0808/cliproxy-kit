@@ -352,7 +352,7 @@
     "empty_search": "没有项目或 session 符合搜索。",
     "unavailable_title": "读不到用量数据",
     "unavailable_desc": "读取失败：{{why}}。页面每分钟会再试一次。",
-    "project_unknown": "未归类",
+    "project_unknown": "没有报告项目",
     "project_home": "主目录（~）",
     "project_root": "根目录（/）",
     "method_title": "这些数字是怎么算的",

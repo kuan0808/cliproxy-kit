@@ -216,8 +216,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
   shows the device's short name or "Other device" if DNS has no name. For `100.64.0.0/10`,
   quota-pilot asks Tailscale's MagicDNS first, then the system resolver if needed. Other addresses
   use only the system resolver. A client that reaches the port directly is not told apart.
-- **Names.** The proxy reads Claude Code's transcripts only beside them, as the same user. Elsewhere
-  the band names each session; without it a session keeps the title of its first request.
+- **Names.** The proxy reads no file of Claude Code's. The band names each session on any device;
+  without it a session keeps the first line of its first request as its title, and one whose
+  requests name no folder shows under "No project".
 - **Plain http.** The script refuses an `http://` address on another machine; set `ALLOW_HTTP=1`
   when the network already encrypts it (a VPN).
 
@@ -237,7 +238,8 @@ own too.
 | Switch an account or a provider by hand | | ✅ | |
 | A warning before a cold turn, with its cost; handoff | | ✅ | ✅ |
 
-¹ Claude Code's title too when the proxy runs beside Claude Code, as the same user.
+¹ Its first line, up to 60 characters. Claude Code's own title reaches the proxy only through the
+band.
 
 ² The desktop app, or Claude Code signed in to claude.ai without the proxy.
 
@@ -605,6 +607,9 @@ It takes the proxy and key as `quota-pool` does; `QUOTA_SESSION` can name the se
 takes the account's id as `show` prints it, never a number or a label. It asks at a terminal and
 never from a pipe or a script. The proxy checks the account when the switch arrives, so a stale
 read or an account that cannot serve is refused and the session stays where it was. A request already running stays on its account. It changes no provider.
+With `QUOTA_SESSION_PROJECT=1`, run inside a git repository, it also tells the proxy that
+repository's name and `origin` remote, for the session your key owns only, so Usage files a
+session without the band under its project. It sends no path, title or prompt.
 Against quota-pilot 0.4.1 or older it shows the accounts alone and says switch is not available.
 `--help` says the rest; [the details](docs/architecture.md#the-terminal-command).
 
@@ -1056,7 +1061,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 - **Local.** State and usage files stay in `~/.cache/cliproxy-kit/` (mode 0600) of the proxy's user,
   client keys only as hashes. Besides the requests it routes, the plugin calls only the providers'
   own usage and profile endpoints, with the accounts' existing tokens, and DNS for device names.
-- **Transcripts.** It reads Claude Code's transcripts only on its own machine, as its own user.
+- **Client files.** It reads no file of Claude Code's or Codex's. Titles and projects come from the
+  requests, the band and, when you ask, `quota-session`, and stay in `usage/sessions.json`, apart
+  from the token log.
 - **What the band sends.** Every 10 seconds the band asks `ANTHROPIC_BASE_URL` for its snapshot,
   with the client key Claude Code uses, the session's id and its model. Only after that address has
   answered with a quota-pilot snapshot does it add the session's title, the folder it started in and

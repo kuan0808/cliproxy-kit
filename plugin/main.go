@@ -851,7 +851,15 @@ func ownedResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 		}
 	}
 	token, _ := strings.CutPrefix(req.Headers.Get("Authorization"), "Bearer ")
-	return jsonResponse(http.StatusOK, state.Owned(headerText(req.Headers, "X-Quota-Session"), client, cliproxysession.CallerScope(token), cmd))
+	doc := state.Owned(headerText(req.Headers, "X-Quota-Session"), client, cliproxysession.CallerScope(token), cmd)
+	// Only the session this key owns takes its companion's project, under the id its requests named
+	// it by: a Claude Code id shaped as a Codex thread's ("codex:…") would name that thread instead.
+	if doc.Session != nil {
+		if raw := core.RawSession(doc.Session.ID); !strings.HasPrefix(doc.Session.ID, "claude:") || !strings.Contains(raw, ":") {
+			noteCompanionSession(raw, req.Headers, time.Now())
+		}
+	}
+	return jsonResponse(http.StatusOK, doc)
 }
 
 // poolFloor is a floor as /pool takes it: one unsigned decimal number, from 0 to 100.

@@ -22,7 +22,6 @@ flowchart LR
   ag["an agent<br/>+ quota-pool"] -. "GET /pool (client key)" .-> qp
   panel["management panel"] -- "management API (management key)" --> qp
   qp -- "state, log, sessions" --> files[("~/.cache/cliproxy-kit")]
-  qp -. "reads, when beside them" .-> logs[("Claude Code transcripts")]
 ```
 
 ## quota-pilot
@@ -833,9 +832,8 @@ members. When two masked labels would read alike, the report adds letters, then 
 The report reads the log from memory: the last 38 days are read from the files once, shortly
 after start, and each line is added as it is written, every account's in time order. A report
 then hands each account's lines of those 38 days to the split, which copies and sorts them and
-passes over the lines outside its range. A transcript is read once from its start for its folder,
-how it was run and its first request, then only for what was written since; where a folder
-belongs is looked up again after ten minutes. A busy machine gives the proxy, a background service,
+passes over the lines outside its range. Where a session's folder belongs is looked up again after
+ten minutes. A busy machine gives the proxy, a background service,
 little CPU, so a report that did all of this anew took seconds and grew with the log. The page
 waits 30 seconds for a read; one that fails keeps what was read before and says why.
 
@@ -844,13 +842,27 @@ windows of the last day, told apart by the reset each reading names (logged from
 earlier windows are not listed). For an idle account Claude still names a reset, a later one with
 each reading: a window that used nothing and served no request shows as not running.
 
-Each session has one record (`usage/sessions.json`, kept as long as the log), filled by whichever
-source knows it. Its title is the current one, from its transcript on the proxy's machine (the
-user's rename, else Claude Code's title) or from the band on any device; until it has one, its
-first request. The folder it started in, how it was run and its first request also come from its
-own requests: Claude Code's system prompt (from 2.1.328, a system message) and User-Agent, Codex's
-environment context and originator. What a transcript said stays after Claude Code deletes it (30
-days by default).
+Each session has one record (`usage/sessions.json`, kept as long as the log and apart from it),
+filled by whichever source knows it. The plugin reads no file of a client's
+([ADR-0009](adr/0009-quota-pilot-reads-no-claude-code-file.md)): what it knows of a session is
+what its requests, its band and its [companion](#the-terminal-command) say. Its title is the
+current one from the band on any device (the user's rename, else Claude Code's title); until it has
+one, the first line of its first request, at most 60 characters with control and format characters
+dropped. The folder it started in, how it was run and its first request come from its own
+requests: Claude Code's system prompt (from 2.1.328, a system message) and User-Agent, Codex's
+environment context and originator. A session with neither band nor folder in its requests (the
+SDK, `claude -p` started by a program, an older client, a request that names no session) has no
+project, and the page says so: "No project", never a guess.
+
+A companion may name the project of one session: the one its key owns, as `/session` decides it
+(see [The owned session](#the-owned-session)). With `X-Quota-Project`, a project name alone,
+and `X-Quota-Repo`, a remote as `host/owner/name`, on a read that answers with that session, the
+record takes them; a read that names another session, a session another key also used, or a key
+that never ran the session is answered as before and changes nothing. A value with a path
+separator, a name of only dots, or a remote of another shape is dropped whole. Any `X-Band-*` or
+`X-Forwarded-For` on that read is ignored, so a companion places no session on a device. A session
+whose requests came from the proxy's machine with a folder stays placed by that folder; any other
+shows the companion's name, and its remote joins it to the same project as on other devices.
 
 A request came from another device when the last `X-Forwarded-For` entry (which a reverse proxy
 such as Tailscale Serve appends, so a client cannot forge it) is not one of this machine's
@@ -865,7 +877,7 @@ page.
 Sessions are placed in projects by their repository. The band names it by its remote
 (`github.com/owner/name`), the same on every device and in every worktree, and a session no band
 named in one of that device's folders, as a Codex session, joins it. Otherwise a session that ran
-on the proxy's machine (its transcript is here, or no band placed it) is placed by the nearest
+on the proxy's machine (its requests came from here and no band placed it) is placed by the nearest
 `.git`, `.jj` or `.hg`, with worktrees (relative ones, and those of a bare repository) under their
 main repository, remembered once the folder is gone. A folder outside any repository is its own
 project. A session its band placed, and a folder on another device, on Windows or on a share, is
@@ -1680,6 +1692,14 @@ advisory, transfer or dismissal. A session it cannot read shows the reason and t
 switch. Against quota-pilot 0.4.1 or older, which has no `/session`, it shows the accounts from
 `/pool`, read only, and `switch` exits 3. An applied switch touches
 `~/.cache/cliproxy-kit/session-switched`, an empty file, for the status line.
+
+With `QUOTA_SESSION_PROJECT=1`, and only then, `show`, `watch` and `switch` also name the session's
+[project](#where-quota-went) on each read: run inside a git repository, they send the main
+repository's folder name (a worktree's too, from `git rev-parse --git-common-dir`) as
+`X-Quota-Project` and its `origin` remote as `host/owner/name`, without credentials, as
+`X-Quota-Repo`. No path, title, prompt or file of the client's is read or sent, nothing outside a
+repository, and the status line never sends it. The plugin takes them only for the session the key
+owns.
 
 #### The Codex status line
 
@@ -2516,9 +2536,9 @@ only twice, at 0.6 and 1.1 s; and after a failure that reached it as an `event: 
   be observed, and a change Claude Code makes to its own prompt (`/reload-plugins`, another tool
   list) also starts the cache over.
 - Prices are API list prices, for comparison: a subscription is not billed per token.
-- Transcripts are read only on the machine that runs the proxy, as the same user as Claude Code.
-  Elsewhere, and in a container, the band names a session, else its requests do; without the band a
-  session there keeps the title of its first request, and its project is its folder's.
+- The plugin reads no client's file. Without the band a session keeps the title of its first
+  request, and its project is its folder's; one whose requests name no folder has none unless its
+  companion names it.
 - A client key removed from the proxy can read quota with `/band`, `/pool` and `/pool-v2` for up
   to a week, Codex credit balances included.
 - The pool takes who serves a model from the names the host's registry holds and resolves no

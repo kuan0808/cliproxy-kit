@@ -343,7 +343,7 @@ describe('usage view', () => {
     expect(markup).not.toContain('role="columnheader">Accounts<');
     expect(markup).toContain('Untitled session bbbbbbbb');
     expect(markup).toContain('Home folder (~)');
-    expect(markup).toContain('Unsorted');
+    expect(markup).toContain('No project<');
     expect(markup).toContain('Requests not in any session');
     expect(markup).toContain('Cache hit rate');
     expect(markup).toContain('How these numbers are made');
