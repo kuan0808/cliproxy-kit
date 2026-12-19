@@ -399,22 +399,21 @@ function SurfaceNote({
     : 'CLIProxyAPI';
   // Whether this page saves here, and why not; never decided by the version.
   const gate = editor.gate;
-  const saving =
-    !editor.schema?.save
-      ? t('quota_settings.surface_export_only', { host })
-      : !gate
-        ? t('quota_settings.surface_save_reading', { host })
-        : gate.save
-          ? t(
-              gate.at === 'settings'
-                ? 'quota_settings.surface_save_adopt'
-                : 'quota_settings.surface_save',
-              { host }
-            )
-          : t('quota_settings.surface_export_reason', {
-              host,
-              why: blockText(t, gate.why, gate.fields),
-            });
+  const saving = !editor.schema?.save
+    ? t('quota_settings.surface_export_only', { host })
+    : !gate
+      ? t('quota_settings.surface_save_reading', { host })
+      : gate.save
+        ? t(
+            gate.at === 'settings'
+              ? 'quota_settings.surface_save_adopt'
+              : 'quota_settings.surface_save',
+            { host }
+          )
+        : t('quota_settings.surface_export_reason', {
+            host,
+            why: blockText(t, gate.why, gate.fields),
+          });
   return (
     <div className={styles.surface}>
       <p className={styles.surfaceHead}>
