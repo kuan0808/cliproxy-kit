@@ -458,7 +458,7 @@ Codex 大約每秒讀一次狀態列；這個服務每個 thread 最多每 10 �
 自訂目標的 context 大小不明時，也要設定 `context_lengths`。Fallback 選擇、手動選項與自動換回的詳細規則，見[路由說明](docs/architecture.md#running-another-model-when-one-is-used-up)。0.3.0 以前留下的 `cross_provider` 設定會被忽略。
 
 <details>
-<summary>從原始碼建置這一版時，可選用新版設定檔</summary>
+<summary>可選用的新版設定檔（v1，0.5.0 起）</summary>
 
 **改用 v1 前，請先備份上面四個欄位。** 如果還需要改用其他供應商的替代模型，或每 90 分鐘讀取一次額度，請保留舊格式。改用 v1 後，額度列依規則顯示的提示只在兩個條件都成立時保留：舊設定原本就會顯示、policy 的順序仍把同一個目標列為 `ask` 步驟；而且外掛要在執行中看到舊設定換成 policy。只升級外掛不會改變第一則訊息的處理方式。v1 生效後，若只有 session 標頭，第一則訊息就不能自動換成同供應商的模型，還需要 proxy 確認請求來自誰。啟用 v1 期間，外掛會擋下符合既有自動路由的請求。可在額度列按 `back` 移除該路由，手動切換選單仍可使用。v1 不讀舊格式的 `fallback_map`。四個欄位生效期間，「設定」的草稿會從它們轉換而來，「匯出草稿」可以取得：每個鍵把它原本決定的模型寫成開頭比對，替代順序寫到第一個其他供應商的模型為止，該步驟維持 `ask`；無法照原樣表達的鍵，頁面都會寫出來。轉換不會放寬舊設定允許的範圍：舊設定遇到沒有帳號提供的替代模型就停下，v1 則會略過它、改試下一個，所以替代順序有兩個自動替代模型時，要先修改從第一個換到第二個的那一項才能轉換，例如改成順序原本到達的其他供應商模型，它的提示就會保留，之後再到 policy 加入後面的步驟。v1 放不下的值，例如每 90 分鐘讀一次，會照原樣保留並標出可填範圍，改成範圍內的值之前不會轉換，也不會自動四捨五入。
 
@@ -469,7 +469,7 @@ Codex 大約每秒讀一次狀態列；這個服務每個 thread 最多每 10 �
 > [!IMPORTANT]
 > 自動付費規則只在 CLIProxyAPI 8.1.23 上驗證過。8.0.66 到 8.0.69 的挑選不帶 request id，規則在那裡不會生效，session 會說明原因（`extra_pick_unjoined`）。只有在 proxy 的設定不改動 Claude 請求的模型、beta 和速度時才支援：`anthropic-beta-append`、`anthropic-beta-strip`、`payload`、`oauth-model-alias` 和 `server-side-fallback` 會在選定帳號後改寫請求，quota-pilot 看不到這些改動，已涵蓋的請求可能因此用到規則沒列出的模型或 context 大小。詳見[付費規則](docs/architecture.md#payer-rules)。
 
-要恢復面板編輯或降回 0.4.1，請同時移除 `policy` 並還原原本的四個欄位。先確認模式和四個欄位都已恢復，再降版。若兩種格式並存，舊版外掛可能套用過時的設定。改用新格式前，可以用設定分頁的「匯出目前設定（備份）」照檔案原樣取得這四個欄位。
+要恢復面板編輯或降回 0.4.1，請同時移除 `policy` 並還原原本的四個欄位。先確認模式和四個欄位都已恢復，再降版。若兩種格式並存，舊版外掛可能套用過時的設定。改用新格式前，可以用設定分頁的「匯出目前設定（備份）」照檔案原樣取得這四個欄位。完整順序見[更新與移除](#更新與移除)。
 
 </details>
 
@@ -540,6 +540,15 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 ## 更新與移除
 
 - **更新：** 面板的插件商店會提供 quota-pilot 的新版本，商店一裝好，proxy 就改跑新版，不必重新啟動。手動用同一個檔名蓋掉舊的程式庫，要等 proxy 重新啟動才會跑新版，重新啟動會中斷所有正在經過它的請求。額度列用 `claude plugin update quota-band@cliproxy-kit` 更新，或在 `/plugin` 的 **Marketplaces** 開啟自動更新；執行中的 session 用 `/reload-plugins` 載入新版。從 0.1.19 升到 0.1.20 只要更新額度列，proxy 外掛的行為沒有變更。`quota-pool` 和它的 skill 只要再跑一次那兩行安裝指令就會更新，`quota-session` 則是再跑一次[它的安裝指令](#在終端機裡)。
+- **從 0.4.1 升到 0.5.0：** 所有部分一次安裝。在你自己改用 policy 之前，quota-pilot 選帳號的方式不變。
+  1. 到面板的插件商店更新 quota-pilot；商店會直接載入，不必重新啟動。CLIProxyAPI 不必更新或重新啟動：最低支援版本仍是 8.0.66。
+  2. 更新額度列：`claude plugin update quota-band@cliproxy-kit`，再執行 `/reload-plugins`。
+  3. 選用：再跑一次 `quota-pool` 的兩行安裝指令，並安裝 [`quota-session`](#在終端機裡)。
+  - **新功能：** 頁面的**設定**檢視可以預覽 policy 並匯出，也能照檔案原樣備份；它不會儲存，因為還沒有任何 CLIProxyAPI 證明過有保護的儲存（見疑難排解的「只能匯出」）。policy v1 新增帳號順序和每個模型各自的替代清單。帳本會寫出可能分到的帳號和原因。另有 `quota-pool --schema-version 2` 和 `--session`、`quota-session` 和 Codex 狀態列，以及 Gemini 用量。[各功能的支援範圍](docs/architecture.md#what-this-release-runs-where)列出哪些已檢查、哪些還不能用：新的跨供應商路由、提醒、所有帳號都在暫停時擋下新 session，以及直接儲存。
+  - **預設行為的變化：** 只要檔案保留那四個設定就沒有變化：選帳號、替代模型、面板欄位、額度列的提示、切換選單和 `back` 都和以前一樣。面板側欄的說明多列出第四個檢視。
+  - **為什麼是 0.5.0：** 改用 policy v1 後多了一個條件。同供應商的第一則訊息要自動換模型，需要 proxy 從 client key 推得的呼叫端範圍；只用 session 標頭指名 session 的請求，例如經過不要求 key 的 proxy，會拿到它要求的模型。只升級不會改變 0.4.1 的行為。
+  - **還原方式**，照這個順序：用「匯出目前設定（備份）」放回四個設定，並在同一次編輯移除 `policy`；仍在 0.5.0 時確認快照的 `policy.mode` 是 `legacy`、沒有 `ignored_fields`，面板也列出四個欄位；再從 release 手動安裝 quota-pilot 0.4.1（步驟 1）。0.5.0 的額度列、`quota-pool` 和 `quota-session` 搭配它仍可使用（`quota-session` 只列出帳號，不能切換）；`setup rollback` 或 `setup remove` 可以還原終端機指令。用量紀錄和每個 session 的帳號，升級和降級都會保留。0.4.1 最後儲存過的 session，再次更新後對 `quota-session` 和 `--session` 會一直是 `unattributed`：開新的 session 才讀得到。
+  - **0.4.1 遇到留著的 `policy`** 會忽略它，改用自己的預設值：沒有替代模型、每 10 分鐘讀一次、門檻 25%。做同樣的編輯即可；proxy 重新載入 `config.yaml` 後，0.4.1 就會採用這四個設定。不要同時保留兩種格式：下次更新會改跑 policy，忽略這四個設定。
 - **升到 0.4.1** 後，只有 MagicDNS 查得到的裝置名稱也會顯示在用量頁。到插件商店更新 quota-pilot 即可。CLIProxyAPI 8.0.69 和 8.1.23 都能用同一個程式庫。額度列沒有變更。
 - **升到 0.4.0：** 頁面更簡潔，用量可以拆開任何一個時段。到插件商店更新 quota-pilot；額度列沒有變更。
   - **新功能：** 用量把 5 小時時段、這一週和每個模型自己的一週各做成一張卡片；點一張就把它依專案和 session 拆開。**每週 Fable** 拆的是 Fable 自己的一週；Fable 第一次讀數之前已經用掉的部分是一列 `首次讀數前已用`。帳本把每個供應商的帳號在每個時段加總，點用完時間那一行就會在預測裡打開那個時段。頁面會記住供應商、時段和用量的期間，下次打開時沿用。
@@ -565,6 +574,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 
 | 你看到 | 這樣處理 |
 | --- | --- |
+| 降回 0.4.1 後，用完的模型不再換成替代模型，面板上的四個值也不見了 | 0.4.1 會忽略 `policy`。用備份放回四個設定，並在同一次編輯移除 `policy`（見[更新與移除](#更新與移除)）。 |
+| 設定分頁顯示「只能匯出」 | 還沒有任何 CLIProxyAPI 證明過儲存時會在寫入當下核對檔案、而且之後會套用。請用「匯出草稿」編輯 `config.yaml`，或繼續在面板的**插件**頁面編輯四個設定。 |
 | 從商店安裝失敗 | 面板只等 30 秒，從 GitHub 下載 2 MB 太慢就會失敗：改用手動安裝（步驟 1）。 |
 | 桌面版的額度列還沒有額度 | 桌面版的 session 在第一則回覆時才回報額度。 |
 | 插件底下沒有 quota-pilot | 重新整理面板，並確認 `plugins.enabled: true`。 |
@@ -626,6 +637,7 @@ cd ui && bun install && bun run verify                       # 頁面：測試�
 cd mod && claude plugin test . && claude plugin validate .   # 額度列
 python3 scripts/test_manual_routes.py                        # 用本機的 v0.4.1 標籤比對新舊額度列與外掛
 python3 scripts/test_legacy_parity.py                        # 用本機的 v0.4.1 標籤比對未轉換的安裝
+python3 scripts/test_upgrade_rollback.py                     # 用本機的 v0.4.1 標籤演練升級和還原
 python3 scripts/test_quota_pool.py                           # 獨立 CLI，從專案根目錄執行
 python3 scripts/test_quota_session.py                        # 終端機指令，對照 stub
 python3 scripts/test_quota_statusline.py                     # Codex 狀態列，對照 stub

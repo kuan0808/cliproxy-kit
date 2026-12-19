@@ -1,6 +1,6 @@
 # How cliproxy-kit works
 
-Four parts, one version, released together:
+Five parts, one version, released together:
 
 | Part | Folder | Language | Runs in |
 | --- | --- | --- | --- |
@@ -8,6 +8,7 @@ Four parts, one version, released together:
 | quota-pilot page | `ui/` | React, built into one HTML file | the management panel, served by the plugin |
 | quota-band | `mod/` | TypeScript | Claude Code, as a mod (function hooks) |
 | quota-pool | `scripts/quota-pool.sh`, `skills/quota-pool/` | bash and curl, with an Agent Skills skill | an agent's shell, wherever it runs |
+| quota-session | `scripts/quota-session.py`, `scripts/quota-session-setup.py` | Python 3 | a terminal, and Codex's status line as a stdio server |
 
 ```mermaid
 flowchart LR
@@ -20,6 +21,7 @@ flowchart LR
   qp -- "quota polls" --> up
   cc -. "GET /band (client key)" .-> qp
   ag["an agent<br/>+ quota-pool"] -. "GET /pool (client key)" .-> qp
+  ts["a terminal or Codex<br/>+ quota-session"] -. "GET /session (client key)" .-> qp
   panel["management panel"] -- "management API (management key)" --> qp
   qp -- "state, log, sessions" --> files[("~/.cache/cliproxy-kit")]
 ```
@@ -2383,6 +2385,74 @@ script maps that tree to HTML with the rules above, and a browser screenshots it
 files after. The app's dark theme, sampled: page `#151515`, band frame and card `#212121`, card
 border `#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#459625`, warning text
 `#c78b28`, muted text about `#9c9a92`.
+
+## Upgrading and rolling back
+
+Every part carries the version in `mod/.claude-plugin/plugin.json`; a `v<version>` tag on that
+commit publishes the library, `quota-pool` and the `quota-session` archives, with the tag's message
+as the release notes. The last number moves when everything a user had still works as it did; the
+middle number when a release removes or renames something a user can be using (a setting, a
+command, a language, a control's words), or raises the oldest CLIProxyAPI or Quota Pilot it needs.
+0.5.0 takes the middle number: the upgrade alone removes nothing, but adopting policy v1 adds the
+caller-scope condition below, which can end a fallback a 0.4.1 installation ran.
+
+**One installation.** Update quota-pilot from the Plugin Store (the store loads it without a
+restart), then the band, then, if wanted, `quota-pool` with its skill and the `quota-session`
+archive. Nothing here upgrades or restarts CLIProxyAPI, and the oldest one supported stays 8.0.66
+([ADR-0010](adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)); no 8.1 pick id is
+required (a payer rule that needs one says `extra_pick_unjoined`). With the four flat settings in
+the file, the upgraded plugin runs them through the legacy resolver: the same picks, the same
+header-only first-turn fallback within a provider, the same four panel fields, alert, switch menu
+and Back. Only a deliberate policy v1 adoption changes how settings are edited, and from then on an
+automatic first-turn fallback within a provider needs the host's caller scope
+([Route identity](route-identity.md#compatibility-boundary)); a request named by its session header
+alone gets the model it asked for.
+
+**Rollback**, in this order: put back the four fields (Settings' **Export current settings
+(backup)** gives them as the file held them) and remove `policy` in the same edit; check, still on
+this build, that the snapshot's `policy.mode` is `legacy` with no `ignored_fields` and the panel
+lists the four fields; then install 0.4.1. 0.4.1 never reads `policy`: left on a file that holds
+only `policy`, it runs its defaults (no fallback, the 10-minute interval, the 25% floor) and lists
+the four fields without the user's values. The recovery is the same edit, after which 0.4.1 runs
+the four fields at its next settings load. A file that keeps both makes the next upgrade run the
+policy and ignore the fields again.
+
+[`scripts/test_upgrade_rollback.py`](../scripts/test_upgrade_rollback.py) rehearses this on one
+proxy home, in disposable directories, on CLIProxyAPI 8.0.69 and 8.1.23: the tagged 0.4.1 with
+the four fields, this build on them, the policy adopted, a restart, 0.4.1 on the policy alone, the
+fields restored and the policy removed under this build, 0.4.1 again and this build again. Each run
+of [`plugin/upgrade_rehearsal_test.go`](../plugin/upgrade_rehearsal_test.go) is one proxy run that
+reads the state file, session names and usage log the run before left. It checks that every build
+reads them without error, that the session bound on 0.4.1 keeps its account throughout, that usage
+counts every turn of every run once, the first-turn fallback in each mode (with and without caller
+scope), the panel's fields, `policy.mode` and `ignored_fields`, that Settings never offers a direct
+save, and that a session this build owned is `unattributed` once 0.4.1 has rewritten the state: no
+ownership comes back from before a downgrade. Beside it the `quota-session` archive is installed
+in a throwaway home (link, Codex entry, `doctor`, `rollback`, reinstall), the installed command and
+footer and both `quota-pool` commands run against 0.4.1 after the rollback and against this build
+after the re-upgrade, the 0.4.1 band and this one draw the same on both answers, and `setup
+remove` leaves the user's other Codex settings and files as they were.
+[`test_legacy_parity.py`](../scripts/test_legacy_parity.py) and
+[`test_manual_routes.py`](../scripts/test_manual_routes.py) hold the rest of the 0.4.1 comparison,
+and `check-window-compat.sh` and `check-usage-compat.sh` the old decoders.
+
+### What this release runs where
+
+| Capability | Status in 0.5.0 | Checked by |
+| --- | --- | --- |
+| Ledger, Usage, Forecast, weekly `/pool` (schema 1) | Runs on CLIProxyAPI 8.0.66, 8.0.69 and 8.1.23 as 0.4.1 answered, plus reading facts | legacy parity on the three hosts |
+| Legacy mode (the four flat fields) | Unchanged after the upgrade, editable on the panel | legacy parity, upgrade rehearsal |
+| Policy v1 from the file: account order, replacement lists, waiting and rest timings | Runs once adopted; a header-only first turn is then not replaced | policy, replacement and controls-gate tests, upgrade rehearsal |
+| Settings: preview and export | Every host | page tests, upgrade rehearsal |
+| Settings: direct save | Not available on any host: no CLIProxyAPI has shown a write-time check of the file and verified activation (8.1.21, the last reported here, included; 8.1.23 needs that proof too) | `save: false` in `schema`, page tests |
+| The band's `use <model>` alert, switch menu and Back | Kept as in 0.4.1; `transfer.mode` only restricts them | manual routes, 8 pairings |
+| New cross-provider routes, reminders, approvals | Not available: no client or host path is verified | transfer tests |
+| Stopping a new session when every account rests | Not available: no path qualifies; the 0.4.1 ranking may pick a resting account, and Ledger, preview and help say so | [stop proof](stop-proof.md), unqualified-peer tests |
+| Claude extra usage payer rule | Acts on 8.1.23 only; on 8.0.x it says `extra_pick_unjoined` | payer rule tests |
+| Gemini and other Google products | Usage only: no order, rest, replacement or route | Gemini rollout tests |
+| `quota-pool --schema-version 2`, `--session` | This build; against 0.4.1, exit 3 with no verdict | legacy parity |
+| `quota-session` and Codex's footer | This build; against 0.4.1, the accounts only and no switch | setup tests, upgrade rehearsal |
+| CLIProxyAPI 8.1.21, 8.1.24 and later | Not exercised separately: they share 8.1.23's plugin schema (13), which does not tell them apart | none |
 
 ## Upstream behaviour it relies on
 

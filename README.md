@@ -751,7 +751,7 @@ manual offers and automatic return follow the
 line left from before 0.3.0 is ignored.
 
 <details>
-<summary>Optional policy file in this source build</summary>
+<summary>Optional policy file (v1, from 0.5.0)</summary>
 
 **Before adopting v1**, back up the four settings above. Keep them if you rely on a fallback to
 another provider or values such as a 90-minute poll interval. The band's mapped alert stays under
@@ -843,7 +843,8 @@ with its range until you change it; nothing is rounded.
 To restore panel editing or downgrade to 0.4.1, remove `policy` and restore the original fields
 together. Verify the mode and the four controls before downgrading. Leaving both formats in
 place can revive stale values on an older plugin. Settings' **Export current settings (backup)**
-gives those original fields, as the file holds them, before you adopt a policy.
+gives those original fields, as the file holds them, before you adopt a policy. The full order is
+under [Update and uninstall](#update-and-uninstall).
 
 </details>
 
@@ -930,6 +931,39 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   From 0.1.19 to 0.1.20, updating the band is enough; the proxy plugin's behaviour is unchanged.
   `quota-pool` and its skill update when you run their two install lines again, and
   `quota-session` when you run [its install lines](#in-a-terminal) again.
+- **From 0.4.1 to 0.5.0:** one installation for every part. quota-pilot picks as before until you
+  adopt a policy yourself.
+  1. Update quota-pilot from the panel's Plugin Store; the store loads it without a restart.
+     CLIProxyAPI needs no update or restart: 8.0.66 is still the oldest supported.
+  2. Update the band: `claude plugin update quota-band@cliproxy-kit`, then `/reload-plugins`.
+  3. Optional: run the two `quota-pool` install lines again, and install
+     [`quota-session`](#in-a-terminal).
+  - **New:** the page's **Settings** view previews a policy and exports it, with a backup of what
+    the file holds; it saves nothing, as no CLIProxyAPI has yet shown a guarded save (Troubleshooting,
+    `Export only`). Policy v1 adds account order and a replacement list per model. The Ledger gives
+    the likely pick and why. `quota-pool --schema-version 2` and `--session`, `quota-session` and
+    Codex's footer, and Gemini usage. [What runs where](docs/architecture.md#what-this-release-runs-where)
+    lists what is checked and what is not available yet: new cross-provider routes, reminders,
+    stopping a new session when every account rests, and direct save.
+  - **Changed by default:** nothing while the file keeps the four settings: the same picks,
+    fallbacks, panel fields, band alert, switch menu and Back. The panel's sidebar description
+    names the fourth view.
+  - **Why 0.5.0:** adopting policy v1 adds a condition. An automatic first-turn fallback within a
+    provider then needs the caller scope the proxy derives from a client key: a request that names
+    its session by the header alone, such as through a proxy that asks for no key, gets the model it
+    asked for. The upgrade alone keeps the 0.4.1 behaviour.
+  - **To undo,** in this order: put back the four settings from **Export current settings
+    (backup)** and remove `policy` in the same edit; check, still on 0.5.0, that the snapshot's
+    `policy.mode` is `legacy` with no `ignored_fields` and the panel lists the four fields; then
+    install quota-pilot 0.4.1 by hand from its release (step 1). The 0.5.0 band, `quota-pool` and
+    `quota-session` keep working with it (`quota-session` lists the accounts, without switch);
+    `setup rollback` or `setup remove` undoes the terminal command. Usage history and each session's
+    account carry over both ways. A session 0.4.1 last saved stays `unattributed` to
+    `quota-session` and `--session` after you update again: start a new session to read one.
+  - **0.4.1 with `policy` left in** ignores it and runs its defaults: no fallback, a 10-minute
+    interval and a 25% floor. Make the same edit; 0.4.1 runs the four settings once the proxy
+    reloads `config.yaml`. Do not keep both formats: the next update runs the policy and ignores
+    the four settings.
 - **0.4.1** restores device names in Usage when only MagicDNS knows them. Update quota-pilot in
   the Plugin Store. The same library works on CLIProxyAPI 8.0.69 and 8.1.23. The band is unchanged.
 - **From 0.4.0:** the page is plainer, and Usage splits any window. Update quota-pilot from the
@@ -1001,6 +1035,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 
 | You see | Do this |
 | --- | --- |
+| After going back to 0.4.1, a used-up model no longer falls back and the panel lost your four values | 0.4.1 ignores `policy`. Put the four settings back from your backup and remove `policy` in the same edit ([Update and uninstall](#update-and-uninstall)). |
+| Settings says `Export only` | No CLIProxyAPI has shown yet that a save is checked against the file as it is written and then runs. Use **Export draft** and edit `config.yaml`, or keep editing the four settings on the panel's **Plugins** page. |
 | The store install fails | The panel waits 30 seconds for the 2 MB download from GitHub: install by hand (step 1). |
 | The band in the desktop app shows no quota yet | The app's session reports its limits with its first reply. |
 | No quota-pilot page under Plugins | Refresh the panel, and check `plugins.enabled: true`. |
@@ -1093,6 +1129,7 @@ cd ui && bun install && bun run verify                       # the page: tests, 
 cd mod && claude plugin test . && claude plugin validate .   # the band
 python3 scripts/test_manual_routes.py                        # mixed bands and plugins, local v0.4.1 tag
 python3 scripts/test_legacy_parity.py                        # an unconverted install against 0.4.1, local v0.4.1 tag
+python3 scripts/test_upgrade_rollback.py                     # upgrade to this build and back, local v0.4.1 tag
 python3 scripts/test_quota_pool.py                           # the standalone CLI, from the repo root
 python3 scripts/test_quota_session.py                        # the terminal command, against a stub
 python3 scripts/test_quota_statusline.py                     # Codex's footer, against a stub

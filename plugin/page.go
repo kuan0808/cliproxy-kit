@@ -27,7 +27,7 @@ var logo = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(logo
 var pageResource = map[string]string{
 	"Path":        "/ui",
 	"Menu":        "Quota Pilot",
-	"Description": "帳本、用量、預測 · Ledger, Usage, Forecast",
+	"Description": "帳本、用量、預測、設定 · Ledger, Usage, Forecast, Settings",
 }
 
 // pageResponse serves the page. Resource routes are not authenticated, so the page carries no
