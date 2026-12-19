@@ -16,6 +16,7 @@ import {
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { quotaPilotApi } from '@/services/api';
+import type { QuotaPilotPolicyStatus } from '@/types';
 import type { Effective } from '@/types/policy.gen';
 import {
   cleanupAllowed,
@@ -36,6 +37,7 @@ import {
   refusal,
   revertOf,
   revertUndoes,
+  runsSent,
   saveGate,
   type Backup,
   type Change,
@@ -846,14 +848,18 @@ function Status({
 
 /**
  * Where a save stands, at the top of Settings; nothing while none is under way. After a conflict
- * the comparison opens below it; Later or Escape closes it, and the line stays with Compare.
+ * the comparison opens below it; Later or Escape closes it, and the line stays with Compare. A
+ * pending save that what runs (`status`, as the Running card reads it) already shows is checked
+ * at once, as Check again does, and never said not to run meanwhile.
  */
 export function SaveStatus({
   editor,
+  status = null,
   models = [],
   choice = null,
 }: {
   editor: PolicyEditor;
+  status?: QuotaPilotPolicyStatus | null;
   /** The models each provider's accounts registered, and the one edited, for order effects. */
   models?: ModelGroups;
   choice?: { provider: string; model: string } | null;
@@ -867,6 +873,19 @@ export function SaveStatus({
     if (save.phase !== 'idle' && save.phase !== 'review')
       head.current?.scrollIntoView?.({ block: 'nearest' });
   }, [save.phase]);
+  const shows = save.phase === 'pending' && !!status && runsSent(save.sent, status);
+  // Checked once for each status that shows it, when no check reads; one that fails waits for
+  // Check again.
+  const sighted =
+    shows && !save.checking && !save.failure ? `${status!.load}|${status!.digest}` : '';
+  const checkedFor = useRef('');
+  useEffect(() => {
+    if (!sighted || checkedFor.current === sighted) return;
+    checkedFor.current = sighted;
+    editor.recheck();
+    // `editor.recheck` reads the save as it is when called.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sighted]);
   // A comparison opens by itself once read, and again whenever the file or what runs changed.
   const seen = save.phase === 'conflict' ? save.seen : null;
   const compared = seen
@@ -913,24 +932,30 @@ export function SaveStatus({
       shown = (
         <Status
           head={
-            pending
-              ? sent.kind === 'policy'
-                ? t('quota_settings.save_pending', { next: short(sent.digest) })
-                : t('quota_settings.save_pending_absent')
-              : refusal(save.answer)
-                ? t('quota_settings.save_refused', { answer: answerText(save.answer) })
-                : save.answer
-                  ? t('quota_settings.save_uncertain_status', { answer: answerText(save.answer) })
-                  : t('quota_settings.save_uncertain')
+            shows
+              ? t('quota_settings.save_pending_seen', {
+                  running: runningName(t, status!.mode, status!.digest),
+                })
+              : pending
+                ? sent.kind === 'policy'
+                  ? t('quota_settings.save_pending', { next: short(sent.digest) })
+                  : t('quota_settings.save_pending_absent')
+                : refusal(save.answer)
+                  ? t('quota_settings.save_refused', { answer: answerText(save.answer) })
+                  : save.answer
+                    ? t('quota_settings.save_uncertain_status', { answer: answerText(save.answer) })
+                    : t('quota_settings.save_uncertain')
           }
           body={
-            pending
-              ? t('quota_settings.save_pending_body', { running: ranBefore(t, sent) })
-              : refused
-                ? t('quota_settings.save_refused_body')
-                : unanswered
-                  ? t('quota_settings.save_uncertain_unchanged')
-                  : t('quota_settings.save_uncertain_body')
+            shows
+              ? undefined
+              : pending
+                ? t('quota_settings.save_pending_body', { running: ranBefore(t, sent) })
+                : refused
+                  ? t('quota_settings.save_refused_body')
+                  : unanswered
+                    ? t('quota_settings.save_uncertain_unchanged')
+                    : t('quota_settings.save_uncertain_body')
           }
           warn={!pending}
         >

@@ -336,6 +336,24 @@ const button = (text: string) =>
   );
 const text = () => document.body.textContent ?? '';
 const writes = () => calls.filter((call) => call.method === 'PUT');
+/**
+ * Watches every change the page draws from now on and returns the pairs of texts that were on
+ * screen together at any moment, as `a + b`.
+ */
+const watch = (...pairs: [string, string][]) => {
+  const both: string[] = [];
+  const look = () =>
+    pairs
+      .filter(([a, b]) => text().includes(a) && text().includes(b))
+      .forEach(([a, b]) => both.includes(`${a} + ${b}`) || both.push(`${a} + ${b}`));
+  const observer = new MutationObserver(look);
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return () => {
+    look();
+    observer.disconnect();
+    return both;
+  };
+};
 const short = (policy: unknown) => digestOf(policy).slice(0, 8);
 
 let editor: PolicyEditor;
@@ -477,6 +495,33 @@ describe('Settings saves the policy through one conditional write and then only 
     expect(text()).toContain(`Running: a policy, revision ${short(sent)}`);
     expect(editor.locked).toBe(false);
     expect(editor.previous).toMatchObject({ server: 'srv-1', policy: RUNNING });
+    page.unmount();
+  });
+
+  test('once the Running card shows the saved revision the save reads as applied without a click; never both at once', async () => {
+    const page = await openSettings();
+    await save(page, idle(20));
+    const sent = { ...RUNNING, idle_poll_minutes: 20 };
+    const pending = `The file is saved; the plugin does not run revision ${short(sent)} yet.`;
+    const runs = `Running: a policy, revision ${short(sent)}`;
+    // A snapshot with nothing new: the banner and Check again stay.
+    await page.run(() => poll());
+    await settle(300);
+    expect(text()).toContain(pending);
+    expect(text()).toContain('Saved, not running yet');
+    await click(page, 'Check again');
+    expect(text()).toContain(pending);
+
+    const seen = watch([pending, runs], ['Saved, not running yet', runs]);
+    deliver();
+    await page.run(() => poll());
+    await settle(300);
+    expect(seen()).toEqual([]);
+    expect(text()).toContain(runs);
+    expect(text()).toContain(`Checked the file and the plugin: revision ${short(sent)} runs.`);
+    expect(editor.save.phase).toBe('applied');
+    expect(editor.locked).toBe(false);
+    expect(writes()).toHaveLength(1);
     page.unmount();
   });
 
@@ -1698,6 +1743,31 @@ describe('the earlier four fields convert only after an informed review, with a 
     expect(text()).toContain('no policy is left, and the four fields run again');
     expect(stanza()).toEqual(EARLIER);
     expect(plugin.mode).toBe('legacy');
+    page.unmount();
+  });
+
+  test('a conversion reads as applied once the Running card shows its revision, without a click', async () => {
+    const page = await earlier();
+    await click(page, 'Review changes');
+    await page.run(() => button('Download backup')!.click());
+    await page.run(() => check('The copy is saved')!.click());
+    await click(page, CONVERT);
+    const next = short(CONVERTED);
+    const pending = `The file is saved; the plugin does not run revision ${next} yet.`;
+    const runs = `Running: a policy, revision ${next}`;
+    expect(text()).toContain(pending);
+    expect(text()).toContain('Running: the four fields in Plugin settings');
+
+    const seen = watch([pending, runs], ['Saved, not running yet', runs]);
+    deliver();
+    await page.run(() => poll());
+    await settle(300);
+    expect(seen()).toEqual([]);
+    expect(text()).toContain(runs);
+    expect(text()).toContain(
+      `Checked the file and the plugin: the four fields are converted, and revision ${next} runs.`
+    );
+    expect(writes()).toHaveLength(1);
     page.unmount();
   });
 

@@ -13,6 +13,7 @@ import type {
   QuotaPilotConvertAnswer,
   QuotaPilotPolicyProblem,
   QuotaPilotPolicySchema,
+  QuotaPilotPolicyStatus,
 } from '@/types';
 import type { Effective } from '@/types/policy.gen';
 import { sameValue } from './settingsDraft';
@@ -244,6 +245,17 @@ export const modeWithout = (settings: Record<string, unknown>) =>
     : 'unconfigured';
 
 /**
+ * Whether `active`, what runs, is a load since the write that runs what `sent` put in the file and
+ * turned nothing away. Only the reads after the write (`verify`) prove the save took effect.
+ */
+export const runsSent = (sent: Submission, active: QuotaPilotPolicyStatus) =>
+  active.load > sent.load &&
+  !active.rejection &&
+  (sent.kind === 'policy'
+    ? active.mode === 'policy' && active.digest === sent.digest
+    : !active.present && active.mode === modeWithout(sent.expected));
+
+/**
  * Compares the reads after a write with it. `fileDigest` is the plugin's digest of the policy the
  * file now holds, from validate; '' when it holds none or validate turned it away.
  */
@@ -266,11 +278,7 @@ export function verify(
   const active = schema.active;
   // A load no later than the write's confirmation cannot have read it.
   if (active.load <= sent.load) return { state: 'pending' };
-  const runs =
-    sent.kind === 'policy'
-      ? active.mode === 'policy' && active.digest === sent.digest
-      : !active.present && active.mode === modeWithout(sent.expected);
-  if (runs && !active.rejection) return { state: 'applied' };
+  if (runsSent(sent, active)) return { state: 'applied' };
   // The file is as written since the write, so the latest load read it.
   if (active.rejection) return { state: 'rejected', problem: active.rejection };
   return { state: 'pending' };

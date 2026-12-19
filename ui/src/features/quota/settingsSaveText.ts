@@ -4,12 +4,23 @@
  */
 
 import type { TFunction } from 'i18next';
-import type { QuotaPilotConvertFlag, QuotaPilotOutcomeStep, QuotaPilotPolicyField } from '@/types';
+import type {
+  QuotaPilotConvertFlag,
+  QuotaPilotOutcomeStep,
+  QuotaPilotPolicyField,
+  QuotaPilotPolicyStatus,
+} from '@/types';
 import type { Order, Target } from '@/types/policy.gen';
 import { getTypeLabel } from '@/utils/providers';
 import type { SaveState } from './hooks/usePolicyEditor';
 import { amount, fieldKey, LIMIT_FIELDS } from './settingsFields';
-import { refusal, type SaveBlock, type Submission, type WriteAnswer } from './settingsSave';
+import {
+  refusal,
+  runsSent,
+  type SaveBlock,
+  type Submission,
+  type WriteAnswer,
+} from './settingsSave';
 import { modelName } from './usageFormat';
 
 export const short = (digest: string) => digest.slice(0, 8);
@@ -118,12 +129,21 @@ export function flagText(t: TFunction, flag: QuotaPilotConvertFlag) {
   });
 }
 
-/** The action bar's word for where the draft and its save stand, '' while none is under way. */
-export function saveStateText(t: TFunction, save: SaveState) {
+/**
+ * The action bar's word for where the draft and its save stand, '' while none is under way. A
+ * pending save that what runs (`status`) already shows is being checked, not waiting.
+ */
+export function saveStateText(
+  t: TFunction,
+  save: SaveState,
+  status: QuotaPilotPolicyStatus | null = null
+) {
   switch (save.phase) {
     case 'saving':
       return t('quota_settings.state_saving');
     case 'pending':
+      if (status && runsSent(save.sent, status))
+        return t(save.failure ? 'quota_settings.state_unverified' : 'quota_settings.save_checking');
       return t('quota_settings.state_pending');
     case 'uncertain':
       return t(

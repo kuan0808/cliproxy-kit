@@ -262,7 +262,12 @@ export function QuotaSettings({
 
   return (
     <section className={styles.settings} aria-label={t('quota_settings.title')}>
-      <SaveStatus editor={editor} models={all} choice={chosen} />
+      <SaveStatus
+        editor={editor}
+        status={runningStatus(snapshot, editor)}
+        models={all}
+        choice={chosen}
+      />
       <SurfaceNote snapshot={snapshot} editor={editor} />
       <div className={styles.sections} role="group" aria-label={t('quota_settings.section_label')}>
         {SETTINGS_SECTIONS.map((name) => (
@@ -1416,7 +1421,7 @@ function ActionBar({
       ? t('quota_settings.state_dirty')
       : t(`quota_settings.state_clean${baseSuffix(editor)}`);
   const stateText =
-    saveStateText(t, editor.save) ||
+    saveStateText(t, editor.save, status) ||
     (canSave ? draftState : t('quota_settings.state_export_only', { state: draftState }));
   const exportButton = (kind: ExportKind) => (
     <button

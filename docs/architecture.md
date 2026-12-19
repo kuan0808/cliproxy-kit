@@ -2096,7 +2096,10 @@ sent, and is otherwise a conflict (the file as it was) or unverified. From the c
 its outcome is known, the draft and its controls are locked, and **Check again** only reads. A save
 shows as running only when the file still holds exactly what was sent under the tag the write
 answered, on the same server and boot, the plugin's digest of it is the one sent, and a load after
-the read just before the write (`active.load`) runs that digest without a rejection. A rejection gives its reason
+the read just before the write (`active.load`) runs that digest without a rejection. Once the
+snapshot the Running card reads shows that load, the line says the plugin runs it and the page
+checks at once, as **Check again** does, so it never says the save does not run beside a card
+that shows it running; while the snapshot does not change, only **Check again** reads. A rejection gives its reason
 and what still runs, with **Fix and save again** (edit the version the file holds) and **Revert to**
 a version this server verified, another reviewed write: the policy that ran without a rejection when
 the save was confirmed, or after an adoption, the stanza as it was, without the policy, refused with

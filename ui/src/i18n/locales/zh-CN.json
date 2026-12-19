@@ -903,6 +903,7 @@
     "save_pending": "文件已保存，等待插件应用版本 {{next}}。",
     "save_pending_absent": "文件已保存，policy 已移除；插件还没加载。",
     "save_pending_body": "当前仍使用{{running}}。等插件应用或退回这一版后才能再改。",
+    "save_pending_seen": "插件已在使用{{running}}，核对文件后才算保存完成。",
     "save_recheck": "重新检查",
     "save_checking": "检查中…",
     "save_check_failed": "无法检查（{{why}}），没有重新发送。",
