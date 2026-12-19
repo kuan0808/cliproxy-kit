@@ -1467,8 +1467,8 @@ four fields (`auto` steps, then the band's `alert`) and under the draft (`auto`,
 `inactive`, `manual` or `off` by its transfer mode), and whether they are the same. Each automatic
 step of a model's legacy chain adds a row with that step served by no account (`unserved` names it,
 and the step's kind is `unserved`): the four fields stop there, the draft goes on to its next
-automatic step, and a step on another provider after it is offered by neither, as the band's alert
-stops there too. A fallback the registry cannot check, or a context window the draft cannot fit,
+automatic step, and neither offers a step on another provider, whatever the draft's order holds, as
+the band's alert walks the legacy chain and stops there too. A fallback the registry cannot check, or a context window the draft cannot fit,
 only stops the draft where the four fields went on, so neither adds a row.
 
 `request` names a request without any of its content: `provider`, `model`, `client` (`claude`,
