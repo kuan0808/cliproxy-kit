@@ -138,6 +138,15 @@ export function ruleFor(policy: Effective, provider: string, model: string): Rep
 }
 
 /** The requested models among `models` whose rule is the pattern `key`, not a key of their own. */
+/**
+ * The replacement orders a draft holds for a provider quota-pilot only observes (a Google product),
+ * by source key: kept as written, never run, since no replacement there is verified.
+ */
+export const observedRules = (policy: Effective, provider: string): [string, Target[]][] =>
+  Object.entries(policy.fallback_map)
+    .filter(([key]) => key.startsWith(`${provider}:`))
+    .sort(([a], [b]) => a.localeCompare(b));
+
 export const modelsUnder = (policy: Effective, key: string, provider: string, models: string[]) =>
   models.filter((model) => ruleFor(policy, provider, model).key === key);
 

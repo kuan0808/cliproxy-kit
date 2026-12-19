@@ -521,6 +521,75 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
   });
 });
 
+describe('Gemini stays at observation: nothing switches to or from it (ticket 38)', () => {
+  /** The plugin as before, with a Gemini API product the proxy holds sign-ins of. */
+  const withGemini = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://lab.invalid');
+    const answer = await plugin(input, init);
+    if ((init?.method ?? 'GET') !== 'GET' || !url.pathname.endsWith('/quota-pilot/snapshot'))
+      return answer;
+    if (url.searchParams.has('model')) return answer;
+    const controls = [
+      { control: 'replacement', status: 'unavailable', needs: ['tool_continuity'] },
+    ];
+    const body = await answer.json();
+    const gemini = { accounts: 2, disabled: 0, unchecked: 0, projects: 1, no_project: 0, controls };
+    return new Response(JSON.stringify({ ...body, observed: { gemini } }), { status: 200 });
+  }) as typeof fetch;
+
+  test('a Gemini step says it is not verified, and a Gemini rule is named as kept, never run', async () => {
+    stepsRun = true;
+    crossingReason = 'crossing_unverified';
+    const saved = running.fallback_map;
+    running.fallback_map = {
+      [`claude:${FABLE}`]: [{ provider: 'gemini', model: 'gemini-pro', mode: 'ask' }],
+      'gemini:*': [{ provider: 'codex', model: 'gpt-6.3-astra', mode: 'ask' }],
+    };
+    globalThis.fetch = withGemini;
+    try {
+      const page = await openSettings();
+      const text = () => document.body.textContent ?? '';
+      const step = [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find(
+        (item) => item.textContent?.includes('gemini-pro')
+      )!;
+      expect(step.textContent).toContain(
+        'gemini-pro: a Google product, which shows usage only. Changing to it is not verified, so the list stops here and nothing after it is tried.'
+      );
+      expect(step.hasAttribute('data-inactive')).toBe(true);
+      // The Gemini API tab: usage only, and the draft's rule for it stays in the settings, unrun.
+      await page.run(() =>
+        [...document.querySelectorAll<HTMLElement>('button')]
+          .find((b) => b.textContent?.startsWith('Gemini API'))!
+          .click()
+      );
+      await settle(700);
+      expect(text()).toContain('Gemini API shows usage only');
+      expect(text()).toContain('Gemini API cannot change models yet');
+      expect(text()).toContain('even with a replacement set, nothing switches');
+      expect(text()).toContain('gemini:* → gpt-6.3-astra (Codex)');
+      expect(document.querySelector('#settings-model')).toBeNull();
+      expect(writes()).toEqual([]);
+      page.unmount();
+    } finally {
+      running.fallback_map = saved;
+    }
+  });
+
+  test('a Gemini tab without a rule for it has no rule card', async () => {
+    globalThis.fetch = withGemini;
+    const page = await openSettings();
+    await page.run(() =>
+      [...document.querySelectorAll<HTMLElement>('button')]
+        .find((b) => b.textContent?.startsWith('Gemini API'))!
+        .click()
+    );
+    await settle(700);
+    expect(document.body.textContent).toContain('Gemini API shows usage only');
+    expect(document.body.textContent).not.toContain('cannot change models yet');
+    page.unmount();
+  });
+});
+
 describe('the Ledger keeps the panel’s link and gives the editor its own', () => {
   test('Settings opens from the footer and from the chosen model, beside Plugin settings', async () => {
     const page = await mount(createElement(App));
@@ -1056,6 +1125,19 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     // Gemini: the extension stays off, and Usage is where its requests are.
     const extension = byText(document, 'Gemini extension · not verified')!;
     expect((extension as HTMLButtonElement).disabled).toBe(true);
+    // Gemini CLI through the proxy is its own part: two variables with placeholders, never a key,
+    // a command or an expansion, then /auth.
+    const env = document.getElementById('local-gemini-env')?.textContent ?? '';
+    expect(env).toBe('GOOGLE_GEMINI_BASE_URL="<proxy address>"\nGEMINI_API_KEY="<client key>"');
+    expect(env).not.toMatch(/\$|`|\bexport\b/);
+    expect(text()).toContain('type /auth and choose Use Gemini API key');
+    expect(text()).toContain('delete the two lines and choose another method under /auth');
+    // Every other way in is said, as unsupported where it is.
+    const other = document.getElementById('local-gemini-unsupported')?.textContent ?? '';
+    expect(other).toContain('Sign in with Google: Gemini CLI goes to Google directly');
+    expect(other).toContain('Vertex AI in Gemini CLI: not verified through the proxy');
+    expect(other).toContain('the proxy picks the sign-in');
+    expect(text()).toContain('quota-session takes Claude Code and Codex sessions only');
     expect(sentSince(from)).toEqual([]);
     await page.run(() => byText(document, 'Open Usage')!.click());
     await settle();

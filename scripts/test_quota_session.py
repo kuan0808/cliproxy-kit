@@ -262,6 +262,8 @@ check(code == 3 and 'did not accept the key' in err, f'401: {err!r}')
 for args in [('show',), ('show', '--session', 'gemini:x'), ('stop', '--session', SESSION), ('switch', '--session', SESSION), ('show', 'x', '--session', SESSION)]:
     code, _, err = run(*args)
     check(code == 2 and seen == [], f'usage {args}: {code} {err!r}')
+code, _, err = run('show', '--session', 'gemini:x')
+check(code == 2 and 'gemini: quota-session takes Claude Code and Codex sessions only' in err and 'claude:<session id>' not in err, f'gemini: {err!r}')
 
 # The project goes only when QUOTA_SESSION_PROJECT=1 asks, only to the session resource, and only
 # as a repository's name (a worktree's main repository) and its remote without credentials: never a

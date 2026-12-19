@@ -21,6 +21,7 @@ const (
 // Why a walk ends where it does (Replacement.ReasonCode), each beside its sentence.
 const (
 	ReplaceUnrouted        = "provider_unrouted"  // quota-pilot routes Claude and Codex requests only
+	ReplaceObserved        = "provider_observed"  // a Google product: usage only, no replacement is verified
 	ReplaceNoRule          = "no_rule"            // no source matches the requested model
 	ReplaceRuleEmpty       = "rule_empty"         // the matched source lists no replacement
 	ReplaceNotMain         = "not_main"           // reason_params.why: not a qualified main turn
@@ -46,21 +47,23 @@ const (
 // Why a step comes out as it does (ReplacementStep.ReasonCode).
 const (
 	StepReplacement    = "replacement_chosen"
-	StepCrossing       = "crossing_inactive" // another provider: a new destination, inactive in this build
-	StepLegacyAlert    = "legacy_alert"      // another provider: the band's use alert the legacy settings showed, kept
-	StepTransferManual = "transfer_manual"   // another provider: manual mode keeps the band's switch menu only
-	StepTransferOff    = "transfer_off"      // another provider: the policy turns routes there off
-	StepAsk            = "ask_unavailable"   // a step that asks: no confirmation exists in this build
-	StepUnchecked      = "target_unchecked"  // the accounts serving it are not all known
-	StepUnserved       = "target_unserved"   // no enabled account serves it
-	StepUsedUp         = "target_used_up"    // every account serving it is used up, a shared limit included
-	StepContextUnknown = "context_unknown"   // its context size is not known
-	StepTooLong        = "target_unfit"      // reason_params.need, limit: the conversation does not fit it
+	StepCrossing       = "crossing_inactive"   // another provider: a new destination, inactive in this build
+	StepUnverified     = "crossing_unverified" // a Google product: usage only, a route there is not verified
+	StepLegacyAlert    = "legacy_alert"        // another provider: the band's use alert the legacy settings showed, kept
+	StepTransferManual = "transfer_manual"     // another provider: manual mode keeps the band's switch menu only
+	StepTransferOff    = "transfer_off"        // another provider: the policy turns routes there off
+	StepAsk            = "ask_unavailable"     // a step that asks: no confirmation exists in this build
+	StepUnchecked      = "target_unchecked"    // the accounts serving it are not all known
+	StepUnserved       = "target_unserved"     // no enabled account serves it
+	StepUsedUp         = "target_used_up"      // every account serving it is used up, a shared limit included
+	StepContextUnknown = "context_unknown"     // its context size is not known
+	StepTooLong        = "target_unfit"        // reason_params.need, limit: the conversation does not fit it
 	StepWalkEnded      = "not_reached"
 )
 
 var replaceReasons = map[string]string{
 	ReplaceUnrouted:        "quota-pilot replaces the models of Claude and Codex requests only",
+	ReplaceObserved:        "this Google product shows usage only, so replacing its model is not verified",
 	ReplaceNoRule:          "no replacement order matches this model",
 	ReplaceRuleEmpty:       "the replacement order of this model is empty",
 	ReplaceNotMain:         "only a main turn from a caller the proxy accepted can take a replacement",
@@ -75,6 +78,7 @@ var replaceReasons = map[string]string{
 	ReplaceStepStopped:     "used up on every account; a step of its order cannot run",
 	StepReplacement:        "the first step that can serve",
 	StepCrossing:           "a replacement on another provider is not available in this build",
+	StepUnverified:         "this Google product shows usage only, so a replacement there is not verified",
 	StepLegacyAlert:        "kept as the band's use alert the earlier settings showed; it never runs on its own",
 	StepTransferManual:     "in manual mode only the band's switch menu goes to another provider",
 	StepTransferOff:        "routes to another provider are off in the policy",
@@ -153,6 +157,8 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 		return w
 	}
 	switch {
+	case Observed(in.provider):
+		return end(ReplaceObserved, nil)
 	case !slices.Contains(policy.OrderProviders, in.provider):
 		return end(ReplaceUnrouted, nil)
 	case !found:
@@ -225,10 +231,13 @@ func (s *State) stepLocked(in walkInput, t policy.Target, now time.Time) (outcom
 	return StepChosen, StepReplacement, nil
 }
 
-// crossingLocked is why a step on another provider does not run: what the transfer mode leaves of
-// the existing manual routes, and, in suggest mode, whether the step keeps the legacy alert.
+// crossingLocked is why a step on another provider does not run: a Google product's is never
+// verified, whatever the mode; else what the transfer mode leaves of the existing manual routes,
+// and, in suggest mode, whether the step keeps the legacy alert.
 func (s *State) crossingLocked(in walkInput, t policy.Target) string {
 	switch {
+	case Observed(t.Provider):
+		return StepUnverified
 	case s.cfg.Transfer == TransferOff:
 		return StepTransferOff
 	case s.cfg.Transfer == TransferManual:
@@ -262,7 +271,7 @@ func spentOn(v ServingView) bool {
 // the band's use alert, which says it instead.
 func (w Replacement) note() string {
 	switch w.ReasonCode {
-	case ReplaceChosen, ReplaceUnrouted, ReplaceNoRule, ReplaceRuleEmpty, ReplaceNotMain, ReplaceSourceAvailable, ReplaceExtraServes:
+	case ReplaceChosen, ReplaceUnrouted, ReplaceObserved, ReplaceNoRule, ReplaceRuleEmpty, ReplaceNotMain, ReplaceSourceAvailable, ReplaceExtraServes:
 		return ""
 	case ReplaceSourceUnchecked, ReplaceSourceUnread:
 		if !w.spent {

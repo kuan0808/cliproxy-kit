@@ -200,8 +200,43 @@ func TestOnlyAMainTurnWalksTheOrder(t *testing.T) {
 		t.Fatalf("side request: %+v", w)
 	}
 	_, w, _ = s.PreviewDraft(s.Config(), DraftRequest{Provider: "gemini", Model: "gemini-3-pro", Main: true})
-	if w.ReasonCode != ReplaceUnrouted {
+	if w.ReasonCode != ReplaceObserved {
 		t.Fatalf("Gemini request: %+v", w)
+	}
+	_, w, _ = s.PreviewDraft(s.Config(), DraftRequest{Provider: "kimi", Model: "kimi-k3", Main: true})
+	if w.ReasonCode != ReplaceUnrouted {
+		t.Fatalf("Kimi request: %+v", w)
+	}
+}
+
+// A Google product is usage only (ticket 38): a step there never runs, under any transfer mode, and
+// says that changing to it is not verified; a rule for its own models walks nothing, saying the
+// same of it. The order of the Claude model goes no further than the Google step.
+func TestAGoogleStepOrRuleIsNamedUnverified(t *testing.T) {
+	gemini := policy.Target{Provider: "gemini", Model: "gemini-pro", Mode: "ask"}
+	for _, mode := range []string{TransferSuggest, TransferManual, TransferOff} {
+		s, _, _ := policyOrder(t, map[string][]policy.Target{
+			"claude:claude-fable*": {gemini, auto(opus)},
+			"gemini:*":             {ask(astra)},
+		})
+		cfg := s.Config()
+		cfg.Transfer = mode
+		s.SetConfig(cfg)
+		w := walk(s, fable, 0)
+		if w.ReasonCode != ReplaceStepStopped || outcomes(w) != "gemini-pro stopped crossing_unverified, "+opus+" not_reached not_reached" {
+			t.Fatalf("%s: %s %s", mode, w.ReasonCode, outcomes(w))
+		}
+		if !strings.Contains(w.note(), "not verified") {
+			t.Fatalf("%s: route note %q", mode, w.note())
+		}
+		_, w, _ = s.PreviewDraft(s.Config(), DraftRequest{Provider: "gemini", Model: "gemini-pro", Main: true})
+		crossing := map[string]string{TransferSuggest: StepCrossing, TransferManual: StepTransferManual, TransferOff: StepTransferOff}[mode]
+		if w.ReasonCode != ReplaceObserved || w.Source != "gemini:*" || outcomes(w) != astra+" not_reached "+crossing {
+			t.Fatalf("%s: Gemini rule %s %s", mode, w.ReasonCode, outcomes(w))
+		}
+		if w.note() != "" || w.chosen != nil {
+			t.Fatalf("%s: a Gemini rule chose %+v", mode, w.chosen)
+		}
 	}
 }
 

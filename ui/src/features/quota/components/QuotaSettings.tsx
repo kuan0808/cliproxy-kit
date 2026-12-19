@@ -813,9 +813,52 @@ function AccountOrder({
   );
 }
 
+/**
+ * The replacement orders the draft holds for a Google product, which quota-pilot only observes:
+ * kept as written and never run, since nothing proves its tools and conversation carry over.
+ * Nothing when the draft holds none, or is not read yet.
+ */
+export function ObservedRules({ editor, provider }: { editor: PolicyEditor; provider: string }) {
+  const { t } = useTranslation();
+  const draft = editor.history?.draft;
+  const rules = draft ? drafts.observedRules(draft, provider) : [];
+  if (rules.length === 0) return null;
+  const name = getTypeLabel(t, provider);
+  return (
+    <section className={styles.card} aria-labelledby="observed-rules-title">
+      <h2 className={styles.cardTitle} id="observed-rules-title">
+        {t('quota_settings.observed_rules_title', { provider: name })}
+      </h2>
+      <div className={styles.answer}>
+        <p className={styles.answerWhy}>{t('quota_settings.observed_rules_why')}</p>
+        <p className={styles.answerLabel}>{t('quota_settings.observed_rules_kept')}</p>
+        <ul className={styles.explain}>
+          {rules.map(([source, steps]) => (
+            <li key={source}>
+              <code>{source}</code>
+              {' → '}
+              {steps.length > 0
+                ? steps
+                    .map((step) =>
+                      t('quota_settings.observed_rules_step', {
+                        model: step.model,
+                        provider: getTypeLabel(t, step.provider),
+                      })
+                    )
+                    .join(', ')
+                : t('quota_settings.observed_rules_none')}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 /** A step on another provider by the preview's reason code: why it never switches on its own. */
 const CROSSING_TEXT: Record<string, string> = {
   crossing_inactive: 'quota_settings.step_crossing',
+  crossing_unverified: 'quota_settings.step_unverified',
   legacy_alert: 'quota_settings.step_legacy_alert',
   transfer_manual: 'quota_settings.step_transfer_manual',
   transfer_off: 'quota_settings.step_transfer_off',

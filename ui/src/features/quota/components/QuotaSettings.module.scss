@@ -1078,6 +1078,11 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   overflow-wrap: anywhere;
 }
 
+// A list of ways in, each said on its own, not steps.
+ul.localSteps {
+  list-style: disc;
+}
+
 .localHead {
   margin: 6px 0 0;
   padding-top: 12px;
@@ -1085,6 +1090,13 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   font-size: 13.5px;
   font-weight: 650;
   color: var(--text-primary);
+}
+
+// A card that opens on its first part needs no rule between its title and that part.
+.cardTitle + .localHead {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 // A copied text and its Copy button, kept together. The text keeps its lines as copied and

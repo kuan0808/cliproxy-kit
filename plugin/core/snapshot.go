@@ -55,6 +55,10 @@ func (s *State) Apply(cmd Command) Ack {
 		ack.Reason = "command too old"
 	case s.sessions[root] == nil:
 		ack.Reason = "the proxy has not seen this session"
+	case !Supported(strings.SplitN(root, ":", 2)[0]):
+		// A Google client's session shows usage only: nothing proves its tools and conversation
+		// carry over to another account or provider (observed.go).
+		ack.Reason = "quota-pilot moves Claude Code and Codex sessions only"
 	case !s.sessions[root].Owned || s.sessions[root].Client != cmd.Client:
 		ack.Reason = "the session runs on another client key"
 	case cmd.CreatedAt.Before(s.sessions[root].LastCommandAt):
@@ -122,6 +126,15 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 			return "route needs provider and model"
 		}
 		r := Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now}
+		// Neither band entry offers another destination than Claude or Codex, and a command cannot
+		// add one: a Google product shows usage only, and nothing proves its tools and conversation
+		// carry over (observed.go).
+		switch {
+		case Observed(r.Provider):
+			return r.Provider + " shows usage only, so a route to it is not verified"
+		case !Supported(r.Provider):
+			return "quota-pilot routes a session to Claude or Codex only"
+		}
 		// Whichever band sent it, the menu or the alert: a route the policy turns off never starts.
 		if s.transferOffLocked(root, r) {
 			return "routes to another provider are off in the policy"

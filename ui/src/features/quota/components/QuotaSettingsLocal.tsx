@@ -17,6 +17,7 @@ import {
   CODEX_FOOTER_SETUP,
   CODEX_READ,
   CODEX_SWITCH,
+  GEMINI_ENV,
   POOL_WINDOWS,
   poolCommand,
   type BandSetting,
@@ -244,7 +245,28 @@ export function LocalSection({ models, choices, onChange, onOpenUsage }: LocalPr
         <h2 className={styles.cardTitle} id="local-card-gemini">
           Gemini
         </h2>
+        {/* Three parts that never depend on each other: Gemini CLI's own setup through the proxy,
+            the other ways in, said plainly, and the read-only status beside the extension. */}
+        <h3 className={styles.localHead}>{t('quota_settings.local_gemini_cli_head')}</h3>
+        <p className={styles.fieldNote}>{t('quota_settings.local_gemini_cli_env')}</p>
+        <CopyBlock id="local-gemini-env" text={GEMINI_ENV} />
+        <ol className={styles.localSteps}>
+          <li>{t('quota_settings.local_gemini_cli_fill')}</li>
+          <li>{t('quota_settings.local_gemini_cli_auth')}</li>
+        </ol>
+        <p className={styles.fieldNote}>{t('quota_settings.local_gemini_cli_file')}</p>
+        <p className={styles.fieldNote}>{t('quota_settings.local_gemini_cli_undo')}</p>
+
+        <h3 className={styles.localHead}>{t('quota_settings.local_gemini_other_head')}</h3>
+        <ul className={styles.localSteps} id="local-gemini-unsupported">
+          <li>{t('quota_settings.local_gemini_google_login')}</li>
+          <li>{t('quota_settings.local_gemini_vertex')}</li>
+          <li>{t('quota_settings.local_gemini_clients')}</li>
+        </ul>
+
+        <h3 className={styles.localHead}>{t('quota_settings.local_gemini_status_head')}</h3>
         <p className={styles.fieldNote}>{t('quota_settings.local_gemini_usage')}</p>
+        <p className={styles.fieldNote}>{t('quota_settings.local_gemini_session')}</p>
         <div className={styles.buttons}>
           <button
             type="button"

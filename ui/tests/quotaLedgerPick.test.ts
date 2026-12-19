@@ -23,7 +23,7 @@ import {
   type LedgerPick,
 } from '@/features/quota/pickModel';
 import { rankText } from '@/features/quota/pickText';
-import type { QuotaPilotModelView } from '@/types';
+import type { QuotaPilotModelView, QuotaPilotObserved } from '@/types';
 import { rawModelView } from './fixtures/quotaPilotModelView';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
 
@@ -335,6 +335,24 @@ describe('a result with no ready account, in the C3 words (ticket 19)', () => {
     expect(text(panel(buildLedgerPick(cooling)))).toContain(
       'cooling down on some model, so the proxy holds it back; when that ends is not shown'
     );
+  });
+
+  test('a Google product’s tab offers no pick to preview: the proxy picks its sign-ins', () => {
+    const pick = buildLedgerPick(view);
+    const gemini: QuotaPilotObserved = {
+      accounts: 2,
+      disabled: 0,
+      unchecked: 0,
+      projects: 1,
+      noProject: 0,
+      controls: [{ control: 'account', needs: ['account_identity'] }],
+    };
+    const observed = { gemini };
+    const live = { status: 'live' as const, snapshot: { ...snapshot, observed }, failure: null };
+    expect(ledger(pick, { snapshot: live })).toContain('name="pick-model"');
+    const tabbed = ledger(pick, { snapshot: live, tab: 'gemini' });
+    expect(tabbed).not.toContain('name="pick-model"');
+    expect(tabbed).toContain('aria-label="Gemini API" data-observed="true"');
   });
 
   test('reads in Traditional Chinese with the explanation under its heading', async () => {

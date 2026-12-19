@@ -421,7 +421,9 @@ walked: a step's model is never looked up again, so a replacement never follows 
 One walk serves the real route, the [preview operation](#policy-operations) and the Ledger's route
 lines. It stops at the first check that fails, each with a reason code:
 
-1. The provider is routed (`provider_unrouted`), a key matches (`no_rule`), its order is not
+1. The requested provider is no Google product (`provider_observed`: one
+   [observed](#providers-whose-quota-is-not-read) shows usage only, so its rule runs no step), the
+   provider is routed (`provider_unrouted`), a key matches (`no_rule`), its order is not
    empty (`rule_empty`), and the turn is a main turn (`not_main`): side requests such as titles,
    compaction, reviews and child threads keep the model they asked for.
 2. Same-model service first. Every account in the requested model's exact
@@ -432,7 +434,8 @@ lines. It stops at the first check that fails, each with a reason code:
    account reads fresh with extra usage left serves the requested model (`same_model_extra`). A
    covered account whose extra usage reading is unknown stops the walk (`extra_usage_unread`).
 4. Each step in order. A step on another provider stops the walk: dispatch across providers stays
-   off. Its code says why: `crossing_inactive`, or `legacy_alert` for the band's earlier alert the
+   off. Its code says why: `crossing_unverified` for a Google product, which no mode crosses to,
+   `crossing_inactive`, or `legacy_alert` for the band's earlier alert the
    [transfer mode](#transfer-mode) keeps, or `transfer_manual` and `transfer_off` under those modes.
    An `ask` step (`ask_unavailable`) and an unread registry (`target_unchecked`) stop it too. A
    model no account serves (`target_unserved`) or one used up on every serving account
@@ -1106,6 +1109,17 @@ sign-in the proxy holds of it (none is "no longer on the proxy" for having no re
 its attempts, failures and tokens in `attempts`. It gives it no week: with no reading there is no
 reset, so its current window is empty and a range of 7 or 30 days is the only way to see it.
 Requests that do not go through the proxy are not counted, and an absent reading stays unknown.
+
+No session moves to or from a Google product, as nothing proves its tools and conversation carry
+over. The band's `route` command to one is refused (`<product> shows usage only, so a route to it is
+not verified`), and so is a route to any provider other than Claude or Codex; any command on a
+session whose root is not `claude:` or `codex:` is refused before it is read (`quota-pilot moves
+Claude Code and Codex sessions only`), though the proxy saw the session and its key served it. The
+legacy alert and the switch menu never offer one, the replacement walk stops at a Google step
+(`crossing_unverified`) and runs no rule of a Google model (`provider_observed`), the
+[owned session](#the-owned-session) answers `no_session` for one, and `quota-session` turns a
+`gemini:` id away in words (exit 2). Its sessions still show where the proxy served them, and a
+restart keeps that, with no binding, route or rest.
 
 ### The pool
 
@@ -1878,7 +1892,9 @@ proxy over the last 7 days with a link to Usage, and under Quota unknown, each c
 proof it waits for. Its Usage scope is a chip named for the product, whatever its count; it offers
 7 and 30 days only, a card of its requests and failures, and the table in tokens with no switch to
 quota and no chart of shares. Among all providers it has no quota column and no block. Its Forecast
-and Settings say it shows usage only and link to Usage. A provider strip too long for its row
+and Settings say it shows usage only and link to Usage; its Ledger offers no pick to preview, as
+the proxy picks its sign-ins. Settings also lists the running policy's rules for its models, each
+step with its provider, as kept in the settings and never run. A provider strip too long for its row
 scrolls, fades at an end that hides tabs, and keeps the picked tab in sight.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
@@ -2013,7 +2029,12 @@ another's.
   [the status line](#the-codex-status-line) needs: `setup install --codex`, Custom status line
   under `/experimental`, a restart, and **Quota Pilot** under `/statusline`, then how to remove it.
   Only a Codex through the proxy has a session; no command changes provider.
-- **Gemini.** A link to Usage, where requests through the proxy show, and the extension's button
+- **Gemini.** Three parts apart. Gemini CLI with an API key: the two `.env` lines
+  (`GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY`, placeholders only, no `export` or command
+  expansion), Use Gemini API key under `/auth`, that the first `.env` found wins, and how to undo
+  it. The paths with no setup: Sign in with Google goes to Google directly, Vertex AI is not
+  verified through the proxy, and another client's requests only show in Usage. Status: a link to
+  Usage, that `quota-session` takes Claude Code and Codex sessions only, and the extension's button
   disabled: none is verified.
 
 The page's search finds these settings too and focuses them, while the draft loads or not.

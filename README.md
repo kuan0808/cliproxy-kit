@@ -430,7 +430,10 @@ filter, the search and the window you look at, and it opens as you left it.
   that went through the proxy in the last 7 days, and why Quota Pilot cannot yet check its quota,
   choose its account or change its model. The proxy keeps picking its sign-in. Usage shows its
   requests and tokens over 7 or 30 days and never a share of a limit; requests that skip the proxy
-  are not counted. See [providers whose quota is not read](docs/architecture.md#providers-whose-quota-is-not-read).
+  are not counted. Nothing moves a session to or from a Google product: a replacement step there
+  stops its list with the reason, Settings shows a rule kept for one as never run, and the band's
+  route command and `quota-session` turn a Google session or destination away in words. See
+  [providers whose quota is not read](docs/architecture.md#providers-whose-quota-is-not-read).
 - **Settings:** stage a draft of a provider's account order and of what replaces a model when it is
   used up, and compare the pick it gives with the one running now, from the plugin's own preview.
   Drag an item or use its arrow buttons; focus stays on the moved item and its new place is read
@@ -461,8 +464,10 @@ filter, the search and the window you look at, and it opens as you left it.
   you pick: an empty floor asks for no verdict, 0 is a floor, and another window than the week adds
   why it needs `python3` and that an unsupported answer is never replaced by the weekly one. For
   Codex, [`quota-session`](#in-a-terminal)'s commands and, if you want it,
-  [the footer's](#in-codexs-footer) steps. For Gemini, Usage; its extension stays off, as none is
-  verified. Each client is set up on its own, and Restore defaults leaves these choices as they are.
+  [the footer's](#in-codexs-footer) steps. For Gemini CLI, the two `.env` lines that send it
+  through the proxy with an API key, and how to undo them; the paths with no setup here (Sign in
+  with Google goes to Google directly, Vertex AI is not verified through the proxy); and Usage,
+  as its extension stays off while none is verified. Each client is set up on its own, and Restore defaults leaves these choices as they are.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a

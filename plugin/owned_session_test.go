@@ -101,6 +101,7 @@ func TestOnlyTheVerifiedOwnerReadsItsSession(t *testing.T) {
 		{contractKey, "same", core.OwnedNoSession}, // the band's raw id: no guess at its protocol
 		{contractKey, "claude:same:agent:x", core.OwnedNoSession},
 		{contractKey, "pck:same", core.OwnedNoSession},
+		{contractKey, "gemini:same", core.OwnedNoSession}, // a Google session has no control to read
 		{contractKey, "claude:other", core.OwnedNotOwned},
 	} {
 		status, doc := ownedGet(t, s, c.key, c.session, nil)

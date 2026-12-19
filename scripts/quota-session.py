@@ -702,6 +702,8 @@ def main(argv, env):
     want = args.pop(0) if verb == 'switch' and args else ''
     if args or (verb == 'switch' and not want):
         usage_error('switch takes one account' if verb == 'switch' else f'{verb} takes no argument')
+    if re.match(r'^[A-Za-z][\w-]*:', session) and not SESSION_ID.match(session):
+        usage_error(f'{session.split(":", 1)[0]}: quota-session takes Claude Code and Codex sessions only; a Gemini request shows in the Usage page and the proxy picks its sign-in')
     if not SESSION_ID.match(session):
         usage_error('the session is --session claude:<session id> or codex:<thread id>, or QUOTA_SESSION')
     if verb == 'switch' and not ACCOUNT_ID.match(want):

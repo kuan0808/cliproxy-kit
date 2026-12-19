@@ -237,7 +237,8 @@ export function QuotaLedgerView({
         </p>
       )}
 
-      {live && (
+      {/* A Google product's tab has no pick to preview: the proxy picks its sign-ins. */}
+      {live && !live.observed[tab] && (
         <PickPanel
           snapshot={live}
           choice={choice}

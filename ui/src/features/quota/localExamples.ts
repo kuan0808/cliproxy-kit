@@ -128,3 +128,14 @@ export const CODEX_FOOTER_SETUP =
   '~/.local/share/cliproxy-kit/quota-session/current/setup install --codex';
 export const CODEX_FOOTER_REMOVE =
   '~/.local/share/cliproxy-kit/quota-session/current/setup remove --codex';
+
+/**
+ * Gemini CLI through the proxy with an API key: the two variables it reads for the Gemini API's
+ * address and key (Gemini CLI docs/reference/configuration.md, GOOGLE_GEMINI_BASE_URL and
+ * GEMINI_API_KEY), as placeholders the reader fills in. Plain lines, never a command: no key and
+ * no shell expansion is ever in it.
+ */
+export const GEMINI_ENV = [
+  'GOOGLE_GEMINI_BASE_URL="<proxy address>"',
+  'GEMINI_API_KEY="<client key>"',
+].join('\n');

@@ -17,7 +17,7 @@ import { getTypeLabel } from '@/utils/providers';
 import { submitKey, useKeyRefused, useManagementKey } from '@/services/api';
 import { QuotaForecast } from '@/features/quota/components/QuotaForecast';
 import { QuotaLedger } from '@/features/quota/components/QuotaLedger';
-import { QuotaSettings } from '@/features/quota/components/QuotaSettings';
+import { ObservedRules, QuotaSettings } from '@/features/quota/components/QuotaSettings';
 import { QuotaUsage } from '@/features/quota/components/QuotaUsage';
 import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/constants';
 import { usePolicyEditor } from '@/features/quota/hooks/usePolicyEditor';
@@ -268,20 +268,24 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
         )}
 
         {live?.observed[tab] && (view === 'forecast' || view === 'settings') ? (
-          // A provider whose quota is not read has nothing to forecast or set.
-          <EmptyState
-            title={t('quota_ledger.observed_view_title', { provider: getTypeLabel(t, tab) })}
-            description={t('quota_ledger.observed_view_desc')}
-            action={
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => pickView('usage')}
-              >
-                {t('quota_ledger.observed_see_usage')}
-              </button>
-            }
-          />
+          // A provider whose quota is not read has nothing to forecast or set; Settings names the
+          // replacement orders the draft holds for it, which never run.
+          <>
+            <EmptyState
+              title={t('quota_ledger.observed_view_title', { provider: getTypeLabel(t, tab) })}
+              description={t('quota_ledger.observed_view_desc')}
+              action={
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => pickView('usage')}
+                >
+                  {t('quota_ledger.observed_see_usage')}
+                </button>
+              }
+            />
+            {view === 'settings' && <ObservedRules editor={editor} provider={tab} />}
+          </>
         ) : view === 'settings' ? (
           <QuotaSettings
             snapshot={live}
