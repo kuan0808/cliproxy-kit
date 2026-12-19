@@ -506,7 +506,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | `quota-pool` 說 `POOL_SCHEMA_UNSUPPORTED` | proxy 上的 quota-pilot 沒有 schema 2 額度池，或用每週文件回應：到插件商店更新 quota-pilot。在那之前，你問的時段視為無法判斷，每週的結論不能拿來回答它。 |
 | `quota-pool` 說 `POOL_RESPONSE_INVALID` | Schema 2 呼叫收到的回應和呼叫不符，例如模型或時段不同：把位址直接指向 CLIProxyAPI。 |
 | `quota-pool --session` 說 `SESSION_NOT_SUPPORTED` | proxy 上的 quota-pilot 沒有 session 資源：到插件商店更新 quota-pilot。在那之前，這個 session 的狀態無從得知。 |
-| `quota-pool --session` 回應 `session: null` | `reason` 說明原因。`not_verified`：proxy 啟動後，這把 key 在這個 session 還沒有一輪主要對話成功，送出一輪即可。`not_owned`：這把 key 沒有在這個 ID 的 session 被服務過。`ambiguous`：另一把 key 也在這個 session 被服務過，所以誰都讀不到。`no_session`：ID 不是 `claude:` 或 `codex:` 加上 session 自己的 ID。`no_caller_scope`：proxy 不要求 client key，所以沒有任何 session 有擁有者。 |
+| `quota-pool --session` 回應 `session: null` | `reason` 說明原因。`not_verified`：proxy 啟動後，這把 key 在這個 session 還沒有一輪主要對話成功，送出一輪即可。`not_owned`：這把 key 沒有在這個 ID 的 session 被服務過。`ambiguous`：另一把 key 也在這個 session 被服務過，所以誰都讀不到，重啟後也一樣。`unattributed`：這個 session 最後由 quota-pilot 0.4.1 或更舊的版本存下，沒有記錄是否有其他 key 被服務過，所以誰都讀不到；開一個新的 session 才能讀。`no_session`：ID 不是 `claude:` 或 `codex:` 加上 session 自己的 ID。`no_caller_scope`：proxy 不要求 client key，所以沒有任何 session 有擁有者。 |
 | `quota-pool` 說 `POOL_V2_UNAVAILABLE` | Schema 2 需要 `PATH` 裡有 `python3` 來檢查回應：安裝 Python 3。 |
 | `quota-pool` 說 `PROXY_ERROR` | proxy 回應其他 HTTP 狀態，包含重新導向：查看錯誤裡的狀態碼，把位址直接指向 CLIProxyAPI；指令不會跟隨重新導向。 |
 | 每個 verdict 都是 `unmeasured`，原因是 `inventory` 或 `registry` | 一分鐘後再查。若啟用中的帳號顯示 `registered_models: 0`，請替它註冊模型或停用該帳號。否則請依[額度池的判斷規則](docs/architecture.md#the-pool)核對 proxy 的帳號清單和模型註冊資料。 |

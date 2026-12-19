@@ -1457,16 +1457,18 @@ is that scope, verified by a correlated main success under that same key, and no
 session came from another scope or from none. A first turn that failed, a provisional replacement
 not yet confirmed, a side request, a child, a fork, a cache key and conflicting thread signals
 verify nothing. A key shared by several people is one principal. The principal lives in memory: after
-a restart the session waits for the owner's next main success. Every read and command checks all of
-this again.
+a restart the session waits for the owner's next main success. Only whether the session is
+ambiguous is saved with it, so a restart never makes an ambiguous session readable; a session saved
+without that mark (by quota-pilot 0.4.1 or older, or rewritten by one) is `unattributed` and nobody
+reads it either. Every read and command checks all of this again.
 
 The answer, `{schema_version: 1, boot_id, generated_at, reason?, session, ack?, pool}`, is
 bounded. `session` is that one session, or `null` with a `reason`: `no_session`,
 `no_caller_scope` (a proxy without `api-keys`), `not_owned` (another principal's session, or none
 by that id: the two read alike), `not_verified` (this key's session, without a main success since
-the proxy started) or `ambiguous`. It holds `id`, `generation`, `context_length` and the band's
-[session view](#quota-band), with every account id opaque, but no fallback offer and no extra usage
-state. `pool` holds every provider's accounts as `band` shows them, without sessions.
+the proxy started), `ambiguous` or `unattributed`. It holds `id`, `generation`, `context_length`
+and the band's [session view](#quota-band), with every account id opaque, but no fallback offer and
+no extra usage state. `pool` holds every provider's accounts as `band` shows them, without sessions.
 
 A command travels with a read in `X-Quota-Session-Command`, URL-escaped JSON
 `{command_id, action, account, generation}`. The only action is `switch`: the session's next request

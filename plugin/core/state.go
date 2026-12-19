@@ -298,11 +298,12 @@ type session struct {
 	extraPick *SessionExtra
 	// servedScope is the caller scope its first success was served under, once scopeSeen; ambiguous
 	// marks one also served under another scope or under none, which no principal reads or
-	// commands (owned.go). commands are the owned-session commands it took, to answer each again.
-	// In memory only.
-	servedScope          string
-	scopeSeen, ambiguous bool
-	commands             []ownedCommand
+	// commands (owned.go), for its life: it alone is saved. unattributed marks one restored from a
+	// record that does not say whether it was ambiguous, which no principal reads either. The rest,
+	// and commands, the owned-session commands it took to answer each again, live in memory only.
+	servedScope                        string
+	scopeSeen, ambiguous, unattributed bool
+	commands                           []ownedCommand
 }
 
 // Tokens are summed or single-request token counts of a session's main thread.
@@ -726,6 +727,9 @@ type SavedSession struct {
 	Last        Tokens `json:"last,omitzero"`
 	RoutedModel string `json:"routed_model,omitempty"`
 	Generation  uint64 `json:"generation,omitempty"`
+	// Ambiguous is whether another caller, or none, was also served under it; a record without it
+	// cannot say whose its history is.
+	Ambiguous *bool `json:"ambiguous,omitempty"`
 }
 
 // Export returns the bindings, routes, sessions and quota readings to save.
@@ -747,9 +751,13 @@ func (s *State) Export() Persisted {
 		p.Routes[k] = r
 	}
 	for root, sess := range s.sessions {
-		p.Sessions[root] = SavedSession{Provider: sess.Provider, Model: sess.Model, ServedAuth: sess.ServedAuth,
+		saved := SavedSession{Provider: sess.Provider, Model: sess.Model, ServedAuth: sess.ServedAuth,
 			RequestedModel: sess.RequestedModel, LastMainAt: sess.LastMainAt, LastSeen: sess.LastSeen, LastSwitch: sess.LastSwitch, Client: sess.Client,
 			Owned: sess.Owned, Last: sess.Last, RoutedModel: sess.RoutedModel, Generation: sess.Generation}
+		if !sess.unattributed {
+			saved.Ambiguous = &sess.ambiguous
+		}
+		p.Sessions[root] = saved
 	}
 	for id, c := range s.creds {
 		if len(c.Windows) == 0 && len(c.Absent) == 0 && c.Plan == "" {
@@ -817,7 +825,8 @@ func (s *State) Import(p Persisted) {
 		if now.Sub(saved.LastSeen) <= sessionTTL || chosen[root] {
 			s.sessions[root] = &session{Provider: saved.Provider, Model: saved.Model, ServedAuth: saved.ServedAuth,
 				RequestedModel: saved.RequestedModel, LastMainAt: saved.LastMainAt, LastSeen: saved.LastSeen, LastSwitch: saved.LastSwitch,
-				Client: saved.Client, Owned: saved.Owned, Last: saved.Last, RoutedModel: saved.RoutedModel, Generation: saved.Generation}
+				Client: saved.Client, Owned: saved.Owned, Last: saved.Last, RoutedModel: saved.RoutedModel, Generation: saved.Generation,
+				ambiguous: saved.Ambiguous != nil && *saved.Ambiguous, unattributed: saved.Ambiguous == nil}
 		}
 	}
 	for id, ident := range p.Identities {

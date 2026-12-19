@@ -56,8 +56,8 @@ The id is the session's canonical id: claude: and Claude Code's session id, or c
 Codex thread id. Exit 0 prints the answer as it came: a reading only when it parses, schema_version
 is 1, and it has session and pool. session is that session alone, and only when this key's
 requests were served under it and no other key's were; otherwise it is null and reason says why
-(not_owned, not_verified, ambiguous, no_session, no_caller_scope), with pool beside it. Exit 3
-adds SESSION_NOT_SUPPORTED: the proxy has no session resource (quota-pilot 0.4.1 or older);
+(not_owned, not_verified, ambiguous, unattributed, no_session, no_caller_scope), with pool beside
+it. Exit 3 adds SESSION_NOT_SUPPORTED: the proxy has no session resource (quota-pilot 0.4.1 or older);
 nothing is known of the session then, and the band's snapshot cannot say whose it is.
 EOF
 }
