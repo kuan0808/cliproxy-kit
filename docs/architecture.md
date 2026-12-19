@@ -1011,6 +1011,36 @@ names no request, so no [payer rule](#payer-rules) can decide it, and it carries
   A reference is correlatable and grants no access. Historical identities alone cannot
   mint one. The band, pool, usage log and state file carry no account references.
 
+### Providers whose quota is not read
+
+quota-pilot reads quota for Claude and Codex only. A sign-in of any other provider the proxy holds
+is observed: the management snapshot's `observed` object has one entry per provider, keyed by the
+proxy's own name for it, so the Gemini API (`gemini`, an API key), native Interactions
+(`gemini-interactions`), Vertex (`vertex`), AI Studio (`aistudio`), Antigravity (`antigravity`)
+and Code Assist (`gemini-cli`, the Gemini CLI login) are never added together. Each entry counts
+`accounts` (enabled sign-ins), `disabled`, `unchecked` (enabled sign-ins the proxy's model list
+does not hold yet), `projects` (the distinct projects the enabled sign-ins report, each once
+however many keys report it) and `no_project`. Project names, emails and ids stay out of it. It
+reads the inventory and registry the proxy already gave and asks nothing new.
+
+`controls` lists the three controls quota-pilot gives a provider it reads, each `unavailable`
+with what it would need proven first: `quota` needs each limit's window (`quota_window`) and what
+shares each limit (`quota_scope`); `account` needs each sign-in's account (`account_identity`) and
+the session a request belongs to (`session_identity`); `replacement` needs tools
+(`tool_continuity`) and the conversation (`conversation_continuity`) to carry over safely.
+Google documents its limits per project, with daily requests reset at midnight Pacific time, but
+no Google answer or recorded fixture proves which limit a refusal hit or what is left, so nothing
+here reads, guesses or forecasts a limit. The band's snapshot carries no `observed`.
+
+Nothing an observed sign-in does reaches a decision: the pick leaves its requests to the proxy, a
+failure on one starts no retry hold, rest or cooldown clearing, and no fallback or crossing is
+taken from its counts. The [usage log](#where-quota-went) keeps its attempts like any other, on
+the provider that served them. The usage report marks such a provider `observed`, lists every
+sign-in the proxy holds of it (none is "no longer on the proxy" for having no reading), and counts
+its attempts, failures and tokens in `attempts`. It gives it no week: with no reading there is no
+reset, so its current window is empty and a range of 7 or 30 days is the only way to see it.
+Requests that do not go through the proxy are not counted, and an absent reading stays unknown.
+
 ### The pool
 
 `quota-pool` asks `GET /v0/resource/plugins/quota-pilot/pool?model=<id>&model=<id>&floor=<percent>`
@@ -1621,6 +1651,17 @@ every leg; the search matches a session's title, id or project. Once the report 
 only, the page shows the scope's breakdown again, and the view picked returns with a second
 provider.
 
+A provider whose quota is [not read](#providers-whose-quota-is-not-read) gets its own tab, named
+for its product (Gemini API, Gemini Interactions, Vertex, AI Studio, Antigravity, Gemini Code
+Assist) and counted by its enabled sign-ins. Its Ledger card is marked Usage only: its sign-ins,
+projects, those with no project, unchecked and disabled ones, the requests and failures through the
+proxy over the last 7 days with a link to Usage, and under Quota unknown, each control with the
+proof it waits for. Its Usage scope is a chip named for the product, whatever its count; it offers
+7 and 30 days only, a card of its requests and failures, and the table in tokens with no switch to
+quota and no chart of shares. Among all providers it has no quota column and no block. Its Forecast
+and Settings say it shows usage only and link to Usage. A provider strip too long for its row
+scrolls, fades at an end that hides tabs, and keeps the picked tab in sight.
+
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
 weeks in that timeline. It shows the pooled line, then the chosen pace's forecast dashed, on an
 axis of every account full, half of it and nothing, with a point where no account can serve
@@ -1765,6 +1806,9 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
    `LAB_POLICY=<file>` loads a plugin settings file in place of the default flat settings, to see
    the page under a policy. `LAB_REST=claude` (or `codex`) rests every held account of that
    provider after two failures a minute ago, to see the page when all of them rest.
+   `LAB_GOOGLE=1` adds made-up sign-ins of the six Google products (two API keys sharing one
+   project, one not in the model list, the others with no project) and their attempts, failures
+   included, to see the observed tabs and cards.
    `LAB_SERVE=127.0.0.1:18442` (with `-timeout 0`) then keeps the
    stand-in running and answers the management routes from it, so Settings' `validate` and
    `preview` run the plugin's own code. Its readings age like real ones: restart it before

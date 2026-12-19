@@ -25,6 +25,7 @@ import type {
   QuotaPilotUsageSession,
   QuotaPilotUsageSessionDetail,
 } from '@/types';
+import { getTypeLabel } from '@/utils/providers';
 import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import { useQuotaPilotUsageSession } from '../hooks/useQuotaPilotUsage';
 import { useUsageFocus } from '../usageFocus';
@@ -47,7 +48,6 @@ import {
   projectSources,
   providerColour,
   modelOf,
-  providerTitle,
   rangeKey,
   ranLine,
   scopeAccounts,
@@ -93,6 +93,7 @@ export function UsageTable({
   search,
   now,
   onClearSearch,
+  tokensOnly = false,
 }: {
   usage: QuotaPilotUsage;
   /** The share column's head: the window the shares are parts of. */
@@ -105,10 +106,17 @@ export function UsageTable({
   now: number;
   /** Clears the page's search, so a session the chart asks for that it hides shows. */
   onClearSearch?: () => void;
+  /** No quota is read for the scope: tokens are all a row can show, so there is no switch. */
+  tokensOnly?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
-  const [columns, setColumns] = useState<Columns>('quota');
+  const [picked, setColumns] = useState<Columns>('quota');
+  // Among all providers, none of whose quota is read, there is no quota column either.
+  const noQuota =
+    tokensOnly ||
+    (usage.mode === 'all' && usage.providers.length > 0 && usage.providers.every((p) => p.observed));
+  const columns: Columns = noQuota ? 'tokens' : picked;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [more, setMore] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<string | null>(null);
@@ -193,7 +201,8 @@ export function UsageTable({
   }, [open, more, detail]);
 
   const colourOf = projectColours(usage.projects);
-  const providers = usage.providers.map((p) => p.provider);
+  // One quota column per provider whose quota is read; another's tokens show under Tokens.
+  const providers = usage.providers.filter((p) => !p.observed).map((p) => p.provider);
   const covered = coveredFrom(scopeAccounts(usage).filter((a) => a.beforeLog > 0));
   const peak = Math.max(...usage.projects.map((p) => p.used), 0);
   const layout = columns === 'tokens' ? 'tokens' : all ? 'quotaAll' : 'quota';
@@ -332,7 +341,7 @@ export function UsageTable({
         </h3>
         <span className={styles.tableControls}>
           {controls}
-          {usage.projects.length > 0 && (
+          {usage.projects.length > 0 && !noQuota && (
             <div
               className={styles.segmented}
               role="group"
@@ -379,7 +388,7 @@ export function UsageTable({
                 {all ? (
                   providers.map((p) => (
                     <span key={p} role="columnheader" className={styles.num}>
-                      {t('quota_usage.col_provider_quota', { provider: providerTitle(p) })}
+                      {t('quota_usage.col_provider_quota', { provider: getTypeLabel(t, p) })}
                     </span>
                   ))
                 ) : (
@@ -809,7 +818,7 @@ export function SessionDetailView({
     const a = d.accounts.find((x) => x.id === id);
     if (!id) return t('quota_usage.account_unknown');
     if (!a?.label) return t('quota_usage.account_removed');
-    return `${a.label}${a.provider !== 'claude' ? ` (${providerTitle(a.provider)})` : ''}`;
+    return `${a.label}${a.provider !== 'claude' ? ` (${getTypeLabel(t, a.provider)})` : ''}`;
   };
   const oneProvider = new Set(d.accounts.map((a) => a.provider)).size <= 1;
   // A stretch's quota: each provider's part where readings settled its requests, or why not.
@@ -826,7 +835,7 @@ export function SessionDetailView({
         quiet: false,
       };
     return {
-      text: parts.map(([p, x]) => `${providerTitle(p)} ${formatShare(x)}`).join(' · '),
+      text: parts.map(([p, x]) => `${getTypeLabel(t, p)} ${formatShare(x)}`).join(' · '),
       quiet: false,
     };
   };
@@ -845,7 +854,7 @@ export function SessionDetailView({
     // Codex calls its priority tier Fast; a tier with no name of ours shows as the provider names it.
     const key = tier === 'priority' && provider === 'codex' ? 'fast' : tier;
     const name = TIER_NAMES.has(key) ? t(`quota_usage.tier_${key}`) : tier;
-    return tierProviders > 1 ? `${providerTitle(provider)} ${name}` : name;
+    return tierProviders > 1 ? `${getTypeLabel(t, provider)} ${name}` : name;
   };
   const tierRow = (side: 'asked' | 'served') => {
     const counts = new Map<string, number>();

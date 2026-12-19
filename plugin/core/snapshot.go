@@ -172,11 +172,14 @@ type Snapshot struct {
 	GeneratedAt   time.Time                `json:"generated_at"`
 	Config        SnapshotConfig           `json:"config"`
 	Providers     map[string]*ProviderView `json:"providers"`
-	Sessions      map[string]*SessionView  `json:"sessions"`
-	Acks          []Ack                    `json:"acks"`
-	Contexts      map[string]int           `json:"context_lengths"`
-	LastError     string                   `json:"last_error,omitempty"`
-	LastErrorAt   time.Time                `json:"last_error_at,omitzero"`
+	// Observed are the providers the proxy holds sign-ins of and quota-pilot reads no quota of
+	// (observed.go), by host provider name; management only.
+	Observed    map[string]*ObservedProvider `json:"observed,omitempty"`
+	Sessions    map[string]*SessionView      `json:"sessions"`
+	Acks        []Ack                        `json:"acks"`
+	Contexts    map[string]int               `json:"context_lengths"`
+	LastError   string                       `json:"last_error,omitempty"`
+	LastErrorAt time.Time                    `json:"last_error_at,omitzero"`
 	// Expected is, for a band, the account a new session of each provider gets for the model it
 	// names ("" for none), as a pick ranks them.
 	Expected map[string]string `json:"expected,omitempty"`
@@ -405,6 +408,7 @@ func (s *State) managementSnapshotLocked() Snapshot {
 	snap := s.buildLocked()
 	status := s.cfg.Policy
 	snap.Policy = &status
+	snap.Observed = s.observedLocked()
 	models := map[string]map[string]bool{}
 	for id, info := range s.inventory {
 		r := s.registry[id]

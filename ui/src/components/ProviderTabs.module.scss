@@ -21,6 +21,31 @@
   &::-webkit-scrollbar {
     display: none;
   }
+
+  // A tab cut off at an end fades into the strip: there are more tabs to scroll to.
+  &[data-hidden='start']::before,
+  &[data-hidden='both']::before,
+  &[data-hidden='end']::after,
+  &[data-hidden='both']::after {
+    content: '';
+    position: sticky;
+    z-index: 1;
+    flex: 0 0 28px;
+    align-self: stretch;
+    pointer-events: none;
+  }
+
+  &::before {
+    left: 0;
+    margin-right: -28px;
+    background: linear-gradient(to left, transparent, var(--bg-tertiary));
+  }
+
+  &::after {
+    right: 0;
+    margin-left: -28px;
+    background: linear-gradient(to right, transparent, var(--bg-tertiary));
+  }
 }
 
 .tab {

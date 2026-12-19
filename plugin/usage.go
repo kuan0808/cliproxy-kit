@@ -814,6 +814,9 @@ type usageAccount struct {
 type usageProvider struct {
 	Provider string         `json:"provider"`
 	Accounts []usageAccount `json:"accounts"` // accounts in use first, then routing order
+	// Observed is a provider quota-pilot reads no quota of (core.ObservedProvider): only its
+	// requests, failures and tokens through the proxy are known, never a share of a window.
+	Observed bool `json:"observed,omitempty"`
 }
 
 // usageDoc answers one scope over one range: an account, a provider's accounts or every
@@ -1065,7 +1068,24 @@ func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading
 		if weekly != nil && weekly.Reset7 > 0 {
 			info.ResetAt = time.UnixMilli(weekly.Reset7)
 		}
-		byProvider[latest.Provider] = append(byProvider[latest.Provider], account{info: info, order: math.MaxInt32, off: true})
+		// A sign-in of a provider whose quota quota-pilot reads none of is held all the same.
+		listed, holds := state.Held(id)
+		if holds && listed.Email != "" {
+			info.Email = listed.Email
+		}
+		byProvider[latest.Provider] = append(byProvider[latest.Provider], account{info: info, order: math.MaxInt32, off: !holds})
+		held[id] = true
+	}
+	// A sign-in of an observed provider the proxy holds is listed whatever its lines, as an
+	// account of a provider it reads is: one whose every attempt failed still has its failures.
+	for _, info := range state.HeldObserved() {
+		if !held[info.ID] {
+			email := info.Email
+			if email == "" {
+				email = offProxyEmail(info.ID)
+			}
+			byProvider[info.Provider] = append(byProvider[info.Provider], account{info: core.AccountInfo{ID: info.ID, Email: email, Provider: info.Provider}, order: math.MaxInt32})
+		}
 	}
 	// Each provider's accounts, those it holds and those gone, named apart from one another.
 	for _, accounts := range byProvider {
@@ -1094,7 +1114,7 @@ func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		up := usageProvider{Provider: name, Accounts: []usageAccount{}}
+		up := usageProvider{Provider: name, Accounts: []usageAccount{}, Observed: !core.Supported(name)}
 		for _, a := range byProvider[name] {
 			id := a.info.ID
 			u.owner[id] = name
@@ -1105,11 +1125,14 @@ func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading
 				continue
 			}
 			// The weekly schedule, when known, places readings that do not say their window.
+			// An account with no reading of its week has none: a provider quota-pilot reads no
+			// quota of, or one the proxy no longer holds, is given no week of the clock's.
+			read := core.Supported(name) && !a.off
 			ws, schedule := weekStart(a.info, now).UnixMilli(), int64(0)
-			if !a.off || !a.info.ResetAt.IsZero() {
+			if read || !a.info.ResetAt.IsZero() {
 				schedule = ws
 			}
-			if a.off && !a.info.ResetAt.After(now) {
+			if !read && !a.info.ResetAt.After(now) {
 				ws = now.UnixMilli() // its window is over, and the next one is not known
 			}
 			// The window's start is known to about a minute: the walk takes its first requests in.

@@ -243,6 +243,7 @@ func TestStandInLab(t *testing.T) {
 	failed.Poll, failed.F, failed.St = true, core.FailServer, 502
 	lines = append(lines, failed)
 	appendLines(lines)
+	google := labGoogle(t, now, held, served)
 
 	// The live readings the snapshot shows, the same as each held account's last line.
 	for _, a := range accounts {
@@ -348,6 +349,7 @@ func TestStandInLab(t *testing.T) {
 	for _, a := range accounts {
 		scopes = append(scopes, a.id)
 	}
+	scopes = append(scopes, google...)
 	usageDocs, details := map[string]json.RawMessage{}, map[string]json.RawMessage{}
 	ids := []string{"s-route"}
 	for _, s := range sessions {

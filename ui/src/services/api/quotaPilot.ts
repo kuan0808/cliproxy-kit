@@ -7,6 +7,7 @@
 import { ApiError, apiClient } from './client';
 import { isRecord } from '@/utils/helpers';
 import type {
+  QuotaPilotAttempts,
   QuotaPilotComposition,
   QuotaPilotConfig,
   QuotaPilotCredential,
@@ -14,6 +15,8 @@ import type {
   QuotaPilotExtraUsage,
   QuotaPilotHealth,
   QuotaPilotModelView,
+  QuotaPilotObserved,
+  QuotaPilotObservedControl,
   QuotaPilotContextLimit,
   QuotaPilotPolicyField,
   QuotaPilotPolicyProblem,
@@ -235,8 +238,45 @@ export function normalizeQuotaPilotSnapshot(value: unknown): QuotaPilotSnapshot 
           .sort((a, b) => (b.lastSeenMs ?? 0) - (a.lastSeenMs ?? 0) || a.id.localeCompare(b.id))
       : [],
     policy: normalizePolicyStatus(value.policy),
+    observed: normalizeObserved(value.observed),
   };
 }
+
+const OBSERVED_CONTROLS = new Set(['quota', 'account', 'replacement']);
+// The proof codes the page words; one it does not know is left out rather than shown raw.
+const OBSERVED_NEEDS = new Set([
+  'quota_window',
+  'quota_scope',
+  'account_identity',
+  'session_identity',
+  'tool_continuity',
+  'conversation_continuity',
+]);
+
+const normalizeObserved = (value: unknown): Record<string, QuotaPilotObserved> => {
+  const out: Record<string, QuotaPilotObserved> = {};
+  if (!isRecord(value)) return out;
+  Object.entries(value).forEach(([provider, view]) => {
+    const key = provider.trim().toLowerCase();
+    if (!key || !isRecord(view)) return;
+    out[key] = {
+      accounts: Math.max(0, asNumber(view.accounts)),
+      disabled: Math.max(0, asNumber(view.disabled)),
+      unchecked: Math.max(0, asNumber(view.unchecked)),
+      projects: Math.max(0, asNumber(view.projects)),
+      noProject: Math.max(0, asNumber(view.no_project)),
+      controls: listOf(view.controls, (c) =>
+        isRecord(c) && OBSERVED_CONTROLS.has(asString(c.control))
+          ? {
+              control: asString(c.control) as QuotaPilotObservedControl['control'],
+              needs: asStrings(c.needs).filter((need) => OBSERVED_NEEDS.has(need)),
+            }
+          : null
+      ),
+    };
+  });
+  return out;
+};
 
 const normalizeProblem = (value: unknown): QuotaPilotPolicyProblem | null =>
   isRecord(value) && asString(value.code)
@@ -631,7 +671,7 @@ const normalizeUsageProvider = (value: unknown): QuotaPilotUsageProvider | null 
   const provider = asString(value.provider).toLowerCase();
   const accounts = listOf(value.accounts, normalizeUsageAccount);
   // A provider without an account here still has its tokens over a range.
-  return provider ? { provider, accounts } : null;
+  return provider ? { provider, accounts, observed: value.observed === true } : null;
 };
 
 const normalizeUsageDay = (value: unknown): QuotaPilotUsageDay | null => {
@@ -703,6 +743,31 @@ const normalizeTotals = (value: unknown): QuotaPilotUsageTotals => {
   };
 };
 
+const normalizeAttempts = (value: unknown): QuotaPilotAttempts => {
+  const record = isRecord(value) ? value : {};
+  const reasons: Record<string, number> = {};
+  if (isRecord(record.reasons)) {
+    Object.entries(record.reasons).forEach(([kind, count]) => {
+      if (typeof count === 'number' && count > 0) reasons[kind] = count;
+    });
+  }
+  return {
+    total: Math.max(0, asNumber(record.total)),
+    failed: Math.max(0, asNumber(record.failed)),
+    reasons,
+    paths: listOf(record.paths, (p) =>
+      isRecord(p) && asString(p.provider)
+        ? {
+            provider: asString(p.provider).toLowerCase(),
+            attempts: Math.max(0, asNumber(p.attempts)),
+            failed: Math.max(0, asNumber(p.failed)),
+            tokens: normalizeTokens(p.tokens),
+          }
+        : null
+    ),
+  };
+};
+
 const USAGE_MODES = new Set(['account', 'provider', 'all']);
 const USAGE_RANGES = new Set(['5h', 'week', '7d', '30d']);
 
@@ -746,6 +811,7 @@ export function normalizeQuotaPilotUsage(value: unknown): QuotaPilotUsage | null
     outside: Math.max(0, asNumber(value.outside)),
     totals,
     composition: normalizeComposition(value.composition),
+    attempts: normalizeAttempts(value.attempts),
     projects: listOf(value.projects, normalizeUsageProject),
     providers: listOf(value.providers, normalizeUsageProvider),
     daily,

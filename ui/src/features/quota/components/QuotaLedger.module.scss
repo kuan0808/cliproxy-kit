@@ -147,6 +147,63 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 }
 
+/* ---------- a provider whose quota is not read ---------- */
+
+.observedSeen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-color);
+
+  > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  strong {
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--text-primary);
+  }
+
+  > div > span {
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .pluginLink {
+    flex: 0 0 auto;
+    font-size: 13px;
+  }
+}
+
+.observedAnswer {
+  margin: 14px 0 10px;
+  padding: 12px 14px;
+  border-radius: $radius-md;
+  background: var(--bg-secondary);
+
+  strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--text-primary);
+  }
+
+  p {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+}
+
 /* ---------- rows: one template for the head, the pool and every account ---------- */
 
 .row {

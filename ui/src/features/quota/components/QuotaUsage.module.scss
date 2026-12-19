@@ -209,6 +209,11 @@ $selected: color-mix(in srgb, var(--text-primary) 72%, transparent);
   text-align: left;
 }
 
+// One provider whose quota is not read: its card as wide as one of three windows' would be.
+.lensOne {
+  grid-template-columns: minmax(0, calc((100% - 20px) / 3));
+}
+
 button.lensCard {
   cursor: pointer;
 
@@ -1329,6 +1334,10 @@ button.lensCard {
 @container usage (max-width: 580px) {
   .tableBlock {
     padding: 14px 14px 4px;
+  }
+
+  .lensOne {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .lens {

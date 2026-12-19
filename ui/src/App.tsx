@@ -8,10 +8,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ProviderTabs } from '@/components/ProviderTabs';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { IconRefreshCw, IconSearch, IconX } from '@/components/ui/icons';
 import { useNow } from '@/hooks/useNow';
 import { useResolvedTheme, type ResolvedTheme } from '@/host';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
+import { getTypeLabel } from '@/utils/providers';
 import { submitKey, useKeyRefused, useManagementKey } from '@/services/api';
 import { QuotaForecast } from '@/features/quota/components/QuotaForecast';
 import { QuotaLedger } from '@/features/quota/components/QuotaLedger';
@@ -74,14 +76,22 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       ([, provider]) => provider.credentials.length > 0
     );
     const credentials = providers.flatMap(([, provider]) => provider.credentials);
-    const tabCounts: Record<string, number> = { all: credentials.length };
+    // A provider whose quota is not read gets its tab too, counted by the sign-ins the proxy holds.
+    const observed = Object.entries(live?.observed ?? {}).filter(([, o]) => o.accounts > 0);
+    const tabCounts: Record<string, number> = {
+      all: credentials.length + observed.reduce((sum, [, o]) => sum + o.accounts, 0),
+    };
     providers.forEach(([name, provider]) => (tabCounts[name] = provider.credentials.length));
+    observed.forEach(([name, o]) => (tabCounts[name] = o.accounts));
     return {
       types: [
         'all',
         ...providers
           .map(([name]) => name)
           .sort((a, b) => providerRank(a) - providerRank(b) || a.localeCompare(b)),
+        ...observed
+          .map(([name]) => name)
+          .sort((a, b) => getTypeLabel(t, a).localeCompare(getTypeLabel(t, b))),
       ],
       counts: tabCounts,
       sessions: credentials.reduce((sum, credential) => sum + credential.sessions, 0),
@@ -95,7 +105,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           credential.rest.untilMs > (live?.generatedAtMs ?? 0)
       ).length,
     };
-  }, [live]);
+  }, [live, t]);
   // A remembered tab whose provider is gone falls back to all; while loading it is kept.
   const tab = !live || types.includes(pickedTab) ? pickedTab : 'all';
 
@@ -257,7 +267,22 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           </p>
         )}
 
-        {view === 'settings' ? (
+        {live?.observed[tab] && (view === 'forecast' || view === 'settings') ? (
+          // A provider whose quota is not read has nothing to forecast or set.
+          <EmptyState
+            title={t('quota_ledger.observed_view_title', { provider: getTypeLabel(t, tab) })}
+            description={t('quota_ledger.observed_view_desc')}
+            action={
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => pickView('usage')}
+              >
+                {t('quota_ledger.observed_see_usage')}
+              </button>
+            }
+          />
+        ) : view === 'settings' ? (
           <QuotaSettings
             snapshot={live}
             editor={editor}
@@ -298,6 +323,10 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             onOpenSettings={(choice) => {
               if (choice) setSettingsChoice(choice);
               pickView('settings');
+            }}
+            onOpenUsage={(provider) => {
+              pickTab(provider);
+              pickView('usage');
             }}
             draftDirty={dirty}
           />

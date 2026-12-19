@@ -150,6 +150,14 @@
     margin-top: 4px;
   }
 
+  .empty-action {
+    flex: 0 0 auto;
+  }
+
+  .empty-action .btn {
+    white-space: nowrap;
+  }
+
   .empty-action .btn > span {
     display: inline-flex;
     align-items: center;
@@ -161,5 +169,15 @@
   .empty-action .btn svg {
     display: block;
     flex-shrink: 0;
+  }
+}
+
+// On the panel's mobile layout the action goes under the words, which keep the full width.
+:root[data-mobile] .empty-state {
+  flex-direction: column;
+  align-items: stretch;
+
+  .empty-action {
+    padding-left: calc(42px + #{$spacing-md});
   }
 }

@@ -36,7 +36,6 @@ import {
   projectLabel,
   providerColour,
   REST_COLOUR,
-  providerTitle,
   rangeKey,
   ranLine,
   scopeAccounts,
@@ -44,6 +43,7 @@ import {
   windowKey,
   type CacheWrites,
 } from '../usageFormat';
+import { getTypeLabel } from '@/utils/providers';
 import { BarCard, PickableBars } from './QuotaUsageBars';
 import { focusUsageSession } from '../usageFocus';
 import styles from './QuotaUsage.module.scss';
@@ -85,7 +85,8 @@ interface Block {
 
 function blocksOf(usage: QuotaPilotUsage): Block[] {
   if (usage.mode === 'all') {
-    return usage.providers.map((p) => ({
+    // A provider whose quota is not read has no share to draw; its own scope shows its counts.
+    return usage.providers.filter((p) => !p.observed).map((p) => ({
       provider: p.provider,
       accounts: p.accounts,
       ...(usage.totals[p.provider] ?? {
@@ -173,6 +174,7 @@ export function UsageTokens({ usage }: { usage: QuotaPilotUsage }) {
 
 /** Among all providers, the provider a block is for, and what it used over a range of days. */
 function BlockHead({ block, figure }: { block: Block; figure?: string }) {
+  const { t } = useTranslation();
   return (
     <div className={styles.blockHead}>
       <div className={styles.crumb}>
@@ -181,7 +183,7 @@ function BlockHead({ block, figure }: { block: Block; figure?: string }) {
           style={{ background: providerColour(block.provider) }}
           aria-hidden="true"
         />
-        <strong>{providerTitle(block.provider)}</strong>
+        <strong>{getTypeLabel(t, block.provider)}</strong>
       </div>
       {figure && <span className={styles.period}>{figure}</span>}
     </div>

@@ -1174,9 +1174,85 @@ describe('usage view', () => {
     expect(picker).not.toContain('Gemini');
     // Its block and its column say what is known: its tokens, not its quota.
     expect(markup).toContain(
-      '<strong>Gemini</strong></div><span class="period">9/29 → 10/5 · Used —'
+      '<strong>Gemini API</strong></div><span class="period">9/29 → 10/5 · Used —'
     );
-    expect(markup).toContain('Gemini quota');
+    expect(markup).toContain('Gemini API quota');
+  });
+
+  test('a provider whose quota is not read shows its counts and tokens, never a share', () => {
+    const gemini = {
+      provider: 'gemini',
+      observed: true,
+      accounts: [
+        account('gemini-key-1', 'gemini•••1', { provider: 'gemini', plan: '', known: false }),
+      ],
+    };
+    const google = report({
+      mode: 'provider',
+      scope: 'provider:gemini',
+      range: '7d',
+      provider: 'gemini',
+      known: false,
+      providers: [...providers, gemini],
+      attempts: {
+        total: 8,
+        failed: 2,
+        reasons: { rate: 1, server: 1 },
+        paths: [{ provider: 'gemini', model: 'gemini-pro', attempts: 8, failed: 2, tokens: {} }],
+      },
+    });
+    expect(google.providers.find((p) => p.provider === 'gemini')?.observed).toBe(true);
+    expect(google.attempts).toMatchObject({ total: 8, failed: 2, reasons: { rate: 1, server: 1 } });
+    const markup = render({
+      scope: 'provider:gemini',
+      observed: 'gemini',
+      period: '7d',
+      state: { status: 'ready', usage: google, failure: null, latest: google },
+    });
+    // Its own chip names the product, even with one sign-in.
+    expect(markup).toMatch(/aria-pressed="true"><span class="icon"><img[^>]*\/><\/span>Gemini API</);
+    expect(markup).toContain('<strong>8 requests</strong><span>2 failed</span>');
+    expect(markup).toContain('Quota unknown');
+    expect(markup).toContain('Only requests through the proxy count. Gemini API gives no quota reading');
+    expect(markup).toContain('With quota unknown, request counts and tokens are kept');
+    // No current window, no quota column and no switch to one; no chart of shares.
+    expect(markup).not.toContain('Current window');
+    expect(markup).not.toContain('aria-label="Table columns"');
+    expect(markup).not.toContain('class="chartWrap"');
+    expect(markup).toContain('data-layout="tokens"');
+    expect(markup).not.toContain('Weekly quota %');
+
+    // Among all providers its quota has no column and no block: only its chip.
+    const all = report({
+      mode: 'all',
+      scope: 'all',
+      range: '30d',
+      provider: '',
+      providers: [...providers, gemini],
+    });
+    const allMarkup = render({
+      scope: 'all',
+      period: '30d',
+      state: { status: 'ready', usage: all, failure: null, latest: all },
+    });
+    expect(allMarkup).not.toContain('Gemini API quota');
+    expect(allMarkup).not.toContain('<strong>Gemini API</strong>');
+    expect(allMarkup).toContain('Claude quota');
+    // With only such providers there is no quota column at all.
+    const onlyGoogle = report({
+      mode: 'all',
+      scope: 'all',
+      range: '30d',
+      provider: '',
+      providers: [gemini, { ...gemini, provider: 'vertex' }],
+    });
+    const onlyMarkup = render({
+      scope: 'all',
+      period: '30d',
+      state: { status: 'ready', usage: onlyGoogle, failure: null, latest: onlyGoogle },
+    });
+    expect(onlyMarkup).toContain('data-layout="tokens"');
+    expect(onlyMarkup).not.toContain('aria-label="Table columns"');
   });
 
   test('nothing used is said only when every account was read', () => {

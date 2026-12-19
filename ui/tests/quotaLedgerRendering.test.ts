@@ -339,6 +339,63 @@ describe('QuotaLedger rendering', () => {
     expect(render({ search: 'nobody@' })).toContain('quota-pilot reports no credentials for this provider or search.');
   });
 
+  test('a provider whose quota is not read shows what the proxy sent and why each control is off', async () => {
+    const controls = [
+      { control: 'quota', status: 'unavailable', needs: ['quota_window', 'quota_scope'] },
+      { control: 'account', status: 'unavailable', needs: ['account_identity', 'a_future_need'] },
+      { control: 'replacement', status: 'unavailable', needs: ['tool_continuity'] },
+    ];
+    const google = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      providers: {},
+      observed: {
+        gemini: { accounts: 2, disabled: 1, unchecked: 0, projects: 1, no_project: 0, controls },
+        vertex: { accounts: 1, disabled: 0, unchecked: 1, projects: 0, no_project: 1, controls },
+        'gemini-cli': { accounts: 0, disabled: 1, unchecked: 0, projects: 0, no_project: 0, controls },
+      },
+    })!;
+    const live = { status: 'live' as const, snapshot: google, failure: null };
+    const seen = { gemini: { attempts: 3, failed: 1 } };
+    const markup = render({ snapshot: live, observedSeen: seen, onOpenUsage: () => {} });
+    // No account of a provider whose quota is read, but the page is not empty.
+    expect(markup).not.toContain('No Claude or Codex account is logged in to the proxy yet.');
+    expect(markup).toContain('aria-label="Gemini API" data-observed="true"');
+    expect(markup).toContain('aria-label="Vertex" data-observed="true"');
+    // A provider with only disabled sign-ins has no card.
+    expect(markup).not.toContain('Gemini Code Assist');
+    expect(markup).toContain('2 sign-ins · 1 project · 1 disabled · A project counts once');
+    expect(markup).toContain('1 sign-in · 1 with no project reported · 1 not in the proxy');
+    expect(markup).toContain('3 requests through the proxy in the last 7 days · 1 failed');
+    expect(markup).toContain('No request through the proxy in the last 7 days');
+    expect(markup).toContain('Quota not verified: needs each limit&#x27;s window and what shares each limit.');
+    // A proof the page cannot word is left out, not shown raw.
+    expect(markup).toContain('Account choice not verified: needs each sign-in&#x27;s account.');
+    expect(markup).not.toContain('a_future_need');
+    expect(markup).toContain('Changing models not verified: needs tools.');
+    expect(markup).toContain('See usage');
+    // Nothing on a card is a share of a limit.
+    const cards = markup.slice(markup.indexOf('data-observed'), markup.indexOf('<footer'));
+    expect(cards).not.toContain('%');
+    expect(cards).not.toMatch(/runs out|resets/i);
+
+    expect(render({ snapshot: live })).toContain('Requests through the proxy are counted in Usage');
+    const vertexOnly = render({ snapshot: live, tab: 'vertex' });
+    expect(vertexOnly).toContain('aria-label="Vertex"');
+    expect(vertexOnly).not.toContain('aria-label="Gemini API"');
+    expect(render({ snapshot: live, search: 'vert' })).not.toContain('aria-label="Gemini API"');
+
+    await i18n.changeLanguage('zh-TW');
+    try {
+      const zh = render({ snapshot: live, observedSeen: seen });
+      expect(zh).toContain('只能查看用量');
+      expect(zh).toContain('額度未知');
+      expect(zh).toContain('帳號額度尚未驗證，須確認額度時段和共用範圍。');
+      expect(zh).toContain('換模型尚未驗證，須確認工具。');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   test('waits for the first snapshot', () => {
     const markup = render({ snapshot: { status: 'loading' } });
     expect(markup).toContain('class="skeleton"');

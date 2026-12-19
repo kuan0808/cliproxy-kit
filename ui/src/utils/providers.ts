@@ -40,6 +40,8 @@ const PROVIDER_ICONS: Record<string, IconAsset> = {
   meta: iconMeta,
   devin: { light: iconDevin, dark: iconDevinDark },
   gemini: iconGemini,
+  'gemini-cli': iconGemini,
+  'gemini-interactions': iconGemini,
   xai: { light: iconGrok, dark: iconGrokDark },
   iflow: iconIflow,
   kimi: { light: iconKimiDark, dark: iconKimiLight },

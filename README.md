@@ -409,6 +409,13 @@ filter, the search and the window you look at, and it opens as you left it.
   draws nothing ahead and says why instead of a date: an account on the proxy has no reading of
   the window or is measured on another window, the accounts are on different plans, a limit
   changed within the pace, or requests ran while the reading did not change.
+- **Google products (usage only):** a sign-in of the Gemini API, Gemini Interactions, Vertex,
+  AI Studio, Antigravity or Gemini Code Assist gets its own tab and a **Usage only** card: its
+  sign-ins and projects (a project shared by several keys counts once), the requests and failures
+  that went through the proxy in the last 7 days, and why Quota Pilot cannot yet check its quota,
+  choose its account or change its model. The proxy keeps picking its sign-in. Usage shows its
+  requests and tokens over 7 or 30 days and never a share of a limit; requests that skip the proxy
+  are not counted. See [providers whose quota is not read](docs/architecture.md#providers-whose-quota-is-not-read).
 - **Settings:** stage a draft of a provider's account order and of what replaces a model when it is
   used up, and compare the pick it gives with the one running now, from the plugin's own preview.
   Drag an item or use its arrow buttons; focus stays on the moved item and its new place is read

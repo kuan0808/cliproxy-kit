@@ -38,7 +38,7 @@ import {
   type LedgerWindow,
 } from '../ledgerModel';
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
-import { useQuotaPilotTimeline } from '../hooks/useQuotaPilotUsage';
+import { useQuotaPilotTimeline, useQuotaPilotUsage } from '../hooks/useQuotaPilotUsage';
 import {
   useClaudeModelCooling,
   useQuotaPilotPick,
@@ -52,7 +52,7 @@ import {
   type LedgerPick,
   type PickRow,
 } from '../pickModel';
-import type { QuotaPilotExtraUsage } from '@/types';
+import type { QuotaPilotExtraUsage, QuotaPilotObserved, QuotaPilotSnapshot } from '@/types';
 import { rankText, rankTone, retryWhen } from '../pickText';
 import { PickPanel } from './QuotaPick';
 import { lastingOf, type Lasting } from '../timelineModel';
@@ -84,6 +84,19 @@ export interface QuotaLedgerProps {
   onOpenSettings?: (choice: string) => void;
   /** Settings holds an unsaved draft, so leaving for Plugin settings asks first. */
   draftDirty?: boolean;
+  /** Opens the Usage view on a provider whose quota is not read. */
+  onOpenUsage?: (provider: string) => void;
+}
+
+/** The providers whose sign-ins the proxy holds but whose quota is not read, the tab and search shown. */
+function observedShown(
+  snapshot: QuotaPilotSnapshot | null,
+  tab: QuotaTabId,
+  label: (provider: string) => string
+): [string, QuotaPilotObserved][] {
+  return Object.entries(snapshot?.observed ?? {})
+    .filter(([provider, o]) => o.accounts > 0 && (tab === 'all' || tab === provider))
+    .sort(([a], [b]) => label(a).localeCompare(label(b)));
 }
 
 export function QuotaLedger(props: QuotaLedgerProps) {
@@ -93,6 +106,8 @@ export function QuotaLedger(props: QuotaLedgerProps) {
   const [chosenSession, setSession] = useState('');
   const timeline = useQuotaPilotTimeline('7d');
   const live = props.snapshot.status === 'live' ? props.snapshot.snapshot : null;
+  // What the proxy sent for a provider whose quota is not read, over the last 7 days.
+  const observed = useQuotaPilotUsage(live && Object.keys(live.observed).length ? 'all' : '', '7d');
   const session = previewedSession(live?.sessions ?? [], choice, chosenSession);
   const pick = useQuotaPilotPick(choice, session, live?.generatedAtMs ?? null);
   const cooling = useClaudeModelCooling(
@@ -115,6 +130,7 @@ export function QuotaLedger(props: QuotaLedgerProps) {
       onSession={setSession}
       pick={pick}
       cooling={cooling}
+      observedSeen={observed.status === 'ready' ? seenOf(observed.usage.attempts.paths) : null}
     />
   );
 }
@@ -135,7 +151,22 @@ export interface QuotaLedgerViewProps extends QuotaLedgerProps {
   pick?: QuotaPilotPickState;
   /** The proxy's model-level cooling for Claude, when a rule needs it; null when not read. */
   cooling?: boolean | 'unknown' | null;
+  /** By provider, the attempts the proxy sent over the last 7 days; null when not read. */
+  observedSeen?: Record<string, Seen> | null;
 }
+
+interface Seen {
+  attempts: number;
+  failed: number;
+}
+
+const seenOf = (paths: { provider: string; attempts: number; failed: number }[]) =>
+  paths.reduce<Record<string, Seen>>((out, path) => {
+    const seen = (out[path.provider] ??= { attempts: 0, failed: 0 });
+    seen.attempts += path.attempts;
+    seen.failed += path.failed;
+    return out;
+  }, {});
 
 /** How a row names its account: its label, or its email when emails are shown. */
 type IdentityOf = (row: Pick<LedgerRow, 'fileName' | 'email' | 'label'>) => {
@@ -162,6 +193,8 @@ export function QuotaLedgerView({
   onSession = () => {},
   pick: pickState = { status: 'idle' },
   cooling = null,
+  onOpenUsage,
+  observedSeen = null,
 }: QuotaLedgerViewProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
@@ -177,6 +210,10 @@ export function QuotaLedgerView({
     name: showEmails ? row.email || row.fileName : row.label,
     file: showEmails ? row.fileName : maskFileName(row.fileName, row.email),
   });
+  const needle = search.trim().toLowerCase();
+  const observed = observedShown(live, tab, (p) => getTypeLabel(t, p)).filter(
+    ([provider]) => !needle || getTypeLabel(t, provider).toLowerCase().includes(needle)
+  );
   const pick = pickState.status === 'live' ? pickState.pick : null;
   // An account the pick names, as its row names it, else by the plugin's masked label.
   const nameOf = (id: string, label: string) => {
@@ -229,7 +266,7 @@ export function QuotaLedgerView({
               : undefined
           }
         />
-      ) : ledger.groups.length === 0 ? (
+      ) : ledger.groups.length === 0 && observed.length === 0 ? (
         <EmptyState
           title={t('quota_ledger.empty_title')}
           description={t(
@@ -254,6 +291,17 @@ export function QuotaLedgerView({
           />
         ))
       )}
+      {live &&
+        observed.map(([provider, o]) => (
+          <ObservedCard
+            key={provider}
+            provider={provider}
+            observed={o}
+            seen={observedSeen ? (observedSeen[provider] ?? { attempts: 0, failed: 0 }) : null}
+            resolvedTheme={resolvedTheme}
+            onOpenUsage={onOpenUsage}
+          />
+        ))}
 
       {live && (
         <footer className={styles.foot}>
@@ -358,6 +406,81 @@ function ProviderName({ provider, resolvedTheme }: { provider: string; resolvedT
       )}
       <span className={styles.providerName}>{getTypeLabel(t, provider)}</span>
     </span>
+  );
+}
+
+/**
+ * A provider whose sign-ins the proxy holds but whose quota is not read: what the proxy sent
+ * through them, and for each control what it waits on. Nothing here is a share of a limit.
+ */
+function ObservedCard({
+  provider,
+  observed,
+  seen,
+  resolvedTheme,
+  onOpenUsage,
+}: {
+  provider: string;
+  observed: QuotaPilotObserved;
+  seen: Seen | null;
+  resolvedTheme: ResolvedTheme;
+  onOpenUsage?: (provider: string) => void;
+}) {
+  const { t } = useTranslation();
+  const facts = [
+    t('quota_ledger.observed_signins', { count: observed.accounts }),
+    observed.projects > 0 && t('quota_ledger.observed_projects', { count: observed.projects }),
+    observed.noProject > 0 && t('quota_ledger.observed_no_project', { count: observed.noProject }),
+    observed.unchecked > 0 && t('quota_ledger.observed_unchecked', { count: observed.unchecked }),
+    observed.disabled > 0 && t('quota_ledger.observed_disabled', { count: observed.disabled }),
+  ].filter(Boolean);
+  return (
+    <section className={styles.card} aria-label={getTypeLabel(t, provider)} data-observed="true">
+      <header className={styles.cardHead}>
+        <ProviderName provider={provider} resolvedTheme={resolvedTheme} />
+        <span className={styles.pill}>{t('quota_ledger.observed_badge')}</span>
+      </header>
+      <p className={styles.groupNote}>
+        {facts.join(' · ')}
+        {observed.projects > 0 && ` · ${t('quota_ledger.observed_project_once')}`}
+      </p>
+      <div className={styles.observedSeen}>
+        <div>
+          <strong>
+            {seen === null
+              ? t('quota_ledger.observed_seen_unread')
+              : seen.attempts > 0
+                ? t('quota_ledger.observed_seen', { count: seen.attempts })
+                : t('quota_ledger.observed_seen_none')}
+            {seen !== null &&
+              seen.failed > 0 &&
+              ` · ${t('quota_ledger.observed_failed', { count: seen.failed })}`}
+          </strong>
+          <span>{t('quota_ledger.observed_host')}</span>
+        </div>
+        {onOpenUsage && (
+          <button type="button" className={styles.pluginLink} onClick={() => onOpenUsage(provider)}>
+            {t('quota_ledger.observed_see_usage')}
+            <span aria-hidden="true">›</span>
+          </button>
+        )}
+      </div>
+      <div className={styles.observedAnswer}>
+        <strong>{t('quota_ledger.observed_quota_unknown')}</strong>
+        <p>{t('quota_ledger.observed_usage_visible')}</p>
+        {observed.controls.map((control) => (
+          <p key={control.control}>
+            {t('quota_ledger.observed_control', {
+              control: t(`quota_ledger.observed_control_${control.control}`),
+              needs: control.needs
+                .map((need) => t(`quota_ledger.observed_need_${need}`))
+                .join(t('quota_ledger.observed_and')),
+            })}
+          </p>
+        ))}
+        <p>{t('quota_ledger.observed_direct')}</p>
+      </div>
+    </section>
   );
 }
 

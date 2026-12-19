@@ -105,6 +105,32 @@ export interface QuotaPilotSnapshot {
   sessions: QuotaPilotSessionInUse[];
   /** Which settings run (docs/architecture.md, "Policy files"); null from a plugin before 0.5. */
   policy: QuotaPilotPolicyStatus | null;
+  /**
+   * Providers the proxy holds sign-ins of and quota-pilot reads no quota of (the Gemini API,
+   * Interactions, Vertex, AI Studio, Antigravity, Code Assist), each apart, by host provider name.
+   */
+  observed: Record<string, QuotaPilotObserved>;
+}
+
+/** A control quota-pilot gives a provider it reads, and the proof it waits for here. */
+export interface QuotaPilotObservedControl {
+  control: 'quota' | 'account' | 'replacement';
+  needs: string[];
+}
+
+/** What the proxy holds of a provider quota-pilot reads no quota of; never a reading. */
+export interface QuotaPilotObserved {
+  /** Enabled sign-ins; no identity groups them into accounts. */
+  accounts: number;
+  disabled: number;
+  /** Enabled sign-ins whose registration the proxy has not listed. */
+  unchecked: number;
+  /** Distinct projects the enabled sign-ins report, each once. */
+  projects: number;
+  /** Enabled sign-ins that report no project. */
+  noProject: number;
+  /** Every one unavailable: counts of what the proxy sent prove none. */
+  controls: QuotaPilotObservedControl[];
 }
 
 /** A policy problem: a path of schema names and positions, and a code; never a value sent. */
@@ -424,6 +450,26 @@ export interface QuotaPilotUsageProvider {
   provider: string;
   /** Accounts in use first, then routing order. */
   accounts: QuotaPilotUsageAccount[];
+  /** quota-pilot reads none of its quota: only its requests, failures and tokens are known. */
+  observed: boolean;
+}
+
+/** The attempts of one path that a provider served, as the report counts them. */
+export interface QuotaPilotAttemptPath {
+  /** The provider that served them. */
+  provider: string;
+  attempts: number;
+  failed: number;
+  tokens: QuotaPilotTokens;
+}
+
+/** How a range's attempts ended, each once, on what served it. */
+export interface QuotaPilotAttempts {
+  total: number;
+  failed: number;
+  /** The failed ones by failure kind. */
+  reasons: Record<string, number>;
+  paths: QuotaPilotAttemptPath[];
 }
 
 /** One provider's local day in a 7- or 30-day range. */
@@ -549,6 +595,8 @@ export interface QuotaPilotUsage {
   /** Mode `all`: each provider's part. */
   totals: Record<string, QuotaPilotUsageTotals>;
   composition: QuotaPilotComposition;
+  /** How the range's attempts ended, failures included. */
+  attempts: QuotaPilotAttempts;
   projects: QuotaPilotUsageProject[];
   providers: QuotaPilotUsageProvider[];
   /** Each provider's days, oldest first; none over 5h. */
