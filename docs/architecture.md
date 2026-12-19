@@ -1659,8 +1659,8 @@ model's key out of `context_lengths` (inherit), other models' own limits are lis
 action, and a conversation size to check is sent as `input_tokens` to show how far it fits or runs
 over (`need_tokens`). The page's search box on Settings searches every setting by its words or
 key: a result button opens its section, focuses the field and announces it, and a setting this
-page cannot change (an account order without models or for another provider, the transfer mode)
-says why instead. Restore defaults replaces the whole draft policy with `defaults.policy`; the
+page cannot change says why instead: a model's setting while no model is registered or the
+provider filter leaves none, an account order for another provider, the transfer mode. Restore defaults replaces the whole draft policy with `defaults.policy`; the
 page's own preferences, sessions and their accounts are not touched.
 
 ### Stand-in screenshots
