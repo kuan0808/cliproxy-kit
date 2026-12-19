@@ -98,7 +98,7 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 	maskProviders(snap.Providers)
 	doc := OwnedDoc{SchemaVersion: OwnedSchemaVersion, BootID: snap.BootID, GeneratedAt: snap.GeneratedAt,
 		Reason: reason, Ack: ack, Pool: snap.Providers}
-	if v := snap.Sessions[RawSession(root)]; reason == "" && v != nil {
+	if v := snap.roots[root]; reason == "" && v != nil {
 		maskSession(v)
 		// Neither a cross-provider offer nor the extra usage preference is this surface's.
 		v.Fallback, v.ExtraUsage = nil, nil

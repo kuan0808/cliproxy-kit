@@ -755,7 +755,8 @@ func (s *State) Export() Persisted {
 			RequestedModel: sess.RequestedModel, LastMainAt: sess.LastMainAt, LastSeen: sess.LastSeen, LastSwitch: sess.LastSwitch, Client: sess.Client,
 			Owned: sess.Owned, Last: sess.Last, RoutedModel: sess.RoutedModel, Generation: sess.Generation}
 		if !sess.unattributed {
-			saved.Ambiguous = &sess.ambiguous
+			ambiguous := sess.ambiguous
+			saved.Ambiguous = &ambiguous
 		}
 		p.Sessions[root] = saved
 	}

@@ -195,3 +195,21 @@ func TestASessionRewrittenBy041IsUnattributed(t *testing.T) {
 		s = restarted(t, s, c, unchanged)
 	}
 }
+
+// "claude:codex:x" and "codex:x" are two sessions the band's raw ids name alike: each owner reads
+// its own alone.
+func TestEachOwnerReadsItsOwnRootAlone(t *testing.T) {
+	s, _, _ := policyFable(t)
+	roots := map[string]string{"claude:codex:x": "a", "codex:x": "b"}
+	for root, k := range roots {
+		interceptedAs(s, "t-"+k, RouteIdentity{Scope: "scope-" + k, Protocol: "claude", Root: root, Purpose: PurposeMain}, opus)
+		s.Observe(Usage{RequestID: "r-" + k, TraceID: "t-" + k, Provider: "claude", Model: opus, SessionID: root,
+			AuthID: "claude-" + k, ClientKey: "key-" + k, Scope: "scope-" + k, RequestedAt: s.now()})
+	}
+	for root, k := range roots {
+		doc := s.Owned(root, clientID("key-"+k), "scope-"+k, nil)
+		if doc.Session == nil || doc.Session.ID != root || doc.Session.ServedAuthID != opaqueID("claude-"+k) {
+			t.Fatalf("%s read %+v %+v", root, doc, doc.Session)
+		}
+	}
+}

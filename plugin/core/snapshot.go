@@ -175,6 +175,8 @@ type Snapshot struct {
 	// Expected is, for a band, the account a new session of each provider gets for the model it
 	// names ("" for none), as a pick ranks them.
 	Expected map[string]string `json:"expected,omitempty"`
+	// roots are the sessions by their canonical root, which Sessions' raw ids can merge.
+	roots map[string]*SessionView
 }
 
 // SnapshotConfig exposes the settings the band and panel display.
@@ -518,6 +520,7 @@ func (s *State) buildLocked() Snapshot {
 		v.AuthLabel = labels[v.AuthID]
 		snap.Sessions[RawSession(root)] = v
 	}
+	snap.roots = sessions
 	return snap
 }
 
