@@ -96,6 +96,8 @@ type Replacement struct {
 	Uncertain []string `json:"uncertain,omitempty"`
 
 	chosen *policy.Target
+	// spent: every account known to serve the model is known used up.
+	spent bool
 }
 
 // ReplacementStep is one destination of the order as the walk met it.
@@ -150,6 +152,7 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 		return end(ReplaceNotMain, map[string]string{"why": in.notMain})
 	}
 	v := s.servingLocked(in.provider, in.model, now)
+	w.spent = spentOn(v)
 	switch {
 	case v.Status == StopUnchecked:
 		return end(ReplaceSourceUnchecked, nil)
@@ -211,12 +214,34 @@ func (s *State) stepLocked(in walkInput, t policy.Target, now time.Time) (outcom
 	return StepChosen, StepReplacement, nil
 }
 
+// spentOn is whether at least one account is known to serve the model and every such account is
+// known used up.
+func spentOn(v ServingView) bool {
+	n := 0
+	for _, row := range v.Rows {
+		if row.Status != "serving" {
+			continue
+		}
+		if row.Health != "exhausted" {
+			return false
+		}
+		n++
+	}
+	return n > 0
+}
+
 // note is the walk's word for the session's route note: why a model that ran out took no
-// replacement; "" when it took one, or when there was nothing to replace.
+// replacement; "" when it took one, when there was nothing to replace, and while an account
+// serving the model may still serve it (a reading or a membership the walk cannot check stops it
+// all the same) or a payer rule serves it on extra usage.
 func (w Replacement) note() string {
 	switch w.ReasonCode {
-	case ReplaceChosen, ReplaceUnrouted, ReplaceNoRule, ReplaceRuleEmpty, ReplaceNotMain, ReplaceSourceAvailable:
+	case ReplaceChosen, ReplaceUnrouted, ReplaceNoRule, ReplaceRuleEmpty, ReplaceNotMain, ReplaceSourceAvailable, ReplaceExtraServes:
 		return ""
+	case ReplaceSourceUnchecked, ReplaceSourceUnread:
+		if !w.spent {
+			return ""
+		}
 	case ReplaceStepStopped:
 		for _, step := range w.Steps {
 			if step.Outcome == StepStopped {

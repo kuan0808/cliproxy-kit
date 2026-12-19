@@ -329,7 +329,8 @@ func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
 	id := RouteIdentity{Scope: xScope, Protocol: "claude", Root: "claude:s1", Purpose: PurposeMain}
 	in := RouteInput{Session: "s1", RequestedModel: xOpus, Available: []string{"claude"}, Identity: id, Facts: RequestFacts{Mode: ModeStandard}}
 	note := func() string { return f.s.Build().Sessions["s1"].RouteNote }
-	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), replaceReasons[ReplaceExtraServes]) {
+	// The payer rule serving Opus on extra usage is the configured path: the band gets no warning.
+	if d := f.s.Route(in); d.Handled || note() != "" {
 		t.Fatalf("extra usage with some left: %+v, %q", d, note())
 	}
 	// A Fast turn gets nothing from the payer rule: the walk goes on (the shared week leaves Sonnet
@@ -339,6 +340,9 @@ func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
 	if d := f.s.Route(fast); d.Handled || !strings.Contains(note(), "every replacement in its order is used up") {
 		t.Fatalf("a Fast turn: %+v, %q", d, note())
 	}
+	if d := f.s.Route(in); d.Handled || note() != "" {
+		t.Fatalf("a standard turn after the Fast one: %+v, %q", d, note())
+	}
 	f.set("c", 100, `{"is_enabled":true}`)
 	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), replaceReasons[ReplaceExtraUnknown]) {
 		t.Fatalf("extra usage left unknown: %+v, %q", d, note())
@@ -346,5 +350,63 @@ func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
 	f.set("c", 100, `{"is_enabled":false}`)
 	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), "every replacement in its order is used up") {
 		t.Fatalf("extra usage off: %+v, %q", d, note())
+	}
+}
+
+// The band's route note is a live warning: a turn the requested model's accounts may still serve
+// gets none, though the walk stops short of a replacement; once every account known to serve the
+// model is used up, the note says why nothing took over.
+func TestTheRouteNoteWarnsOnlyWhenTheModelIsUsedUp(t *testing.T) {
+	order := map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}}
+	cfg := Config{Policy: policy.Status{Present: true, Mode: "policy"}, ReplacementOrder: order}
+	// unlisted adds an enabled Claude account whose registration lists no models.
+	unlisted := func(s *State) {
+		s.UpdateInventory(append(slices.Clone(inventory), CredInfo{ID: "claude-c", Provider: "claude"}))
+		s.UpdateRegistry(append(registered(fable, opus), Registered{ID: "claude-c", Provider: "claude"}))
+	}
+	for _, tc := range []struct {
+		name  string
+		state func(t *testing.T) (*State, RouteInput)
+		code  string
+		note  string
+	}{
+		{name: "an account lists no models while the others have Fable left", code: ReplaceSourceUnchecked,
+			state: func(t *testing.T) (*State, RouteInput) {
+				s, c, in := fableSetup(t, cfg)
+				unlisted(s)
+				fableLeft(s, c, claudes[0], 0.4)
+				fableLeft(s, c, claudes[1], 0.4)
+				in.Identity = mainTurn("scope-a")
+				return s, in
+			}},
+		{name: "right after boot, before the first quota poll", code: ReplaceSourceUnread,
+			state: func(t *testing.T) (*State, RouteInput) {
+				s, _ := newTestState()
+				s.UpdateInventory(inventory)
+				s.SetConfig(cfg)
+				s.UpdateRegistry(registered(fable, opus))
+				return s, RouteInput{Session: "s1", RequestedModel: fable, BodyBytes: 30000, Available: []string{"claude", "codex"},
+					Identity: mainTurn("scope-a")}
+			}},
+		{name: "every known account is used up and membership is unknown", code: ReplaceSourceUnchecked,
+			note: "no automatic replacement for claude-fable-5-2: the accounts serving this model are not all known",
+			state: func(t *testing.T) (*State, RouteInput) {
+				s, _, in := policyOrder(t, order)
+				unlisted(s)
+				return s, in
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, in := tc.state(t)
+			if w := walk(s, fable, 0); w.ReasonCode != tc.code || w.Outcome != ReplaceRequested {
+				t.Fatalf("walk: %s %s", w.Outcome, w.ReasonCode)
+			}
+			if d := s.Route(in); d.Handled {
+				t.Fatalf("route %+v", d)
+			}
+			if note := s.Build().Sessions["s1"].RouteNote; note != tc.note {
+				t.Fatalf("route note %q, want %q", note, tc.note)
+			}
+		})
 	}
 }

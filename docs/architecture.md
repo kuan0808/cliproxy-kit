@@ -417,6 +417,10 @@ turn succeeds, is committed only then, and is never saved as a legacy route. Eac
 on the route decides again from the requested model's key: a used-up replacement moves on to the
 next step, and the session returns after an idle rest once the requested model can serve.
 
+The band's route note says why a used-up model took no replacement. A turn served normally gets
+none: no note for `same_model_extra`, nor for `source_unread` or `source_unchecked` while an
+account serving the model is not known to be used up. The preview still gives every reason.
+
 #### Existing manual routes
 
 The 0.4.1 Claude Code band has two independent ways to choose another model.
