@@ -1468,7 +1468,8 @@ bounded. `session` is that one session, or `null` with a `reason`: `no_session`,
 by that id: the two read alike), `not_verified` (this key's session, without a main success since
 the proxy started), `ambiguous` or `unattributed`. It holds `id`, `generation`, `context_length`
 and the band's [session view](#quota-band), with every account id opaque, but no fallback offer and
-no extra usage state. `pool` holds every provider's accounts as `band` shows them, without sessions.
+no extra usage state. `pool` holds every provider's accounts, masked as `band` masks them (opaque
+ids, no email, no credits) but with every window, and no sessions.
 
 A command travels with a read in `X-Quota-Session-Command`, URL-escaped JSON
 `{command_id, action, account, generation}`. The only action is `switch`: the session's next request
