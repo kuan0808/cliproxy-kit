@@ -112,7 +112,15 @@ const convertedOf = (flat: Record<string, unknown>) =>
     ...(flat.idle_poll_minutes !== undefined ? { idle_poll_minutes: flat.idle_poll_minutes } : {}),
   } as Effective);
 /** What the next conversion answer says about the earlier fallback_map, and whether they run. */
-let convertFlags: { code: string; key: string; source?: string; blocking?: boolean }[] = [];
+let convertFlags: {
+  code: string;
+  key: string;
+  source?: string;
+  models?: string[];
+  blocking?: boolean;
+}[] = [];
+/** The next conversion answer's outcome rows beyond the first. */
+let convertRows: Record<string, unknown>[] = [];
 let legacyRuns = true;
 
 /** The host reloaded the file and handed the plugin its settings. */
@@ -271,6 +279,7 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
           policy: [],
           same: true,
         },
+        ...convertRows,
       ],
     });
   }
@@ -395,6 +404,7 @@ beforeEach(() => {
   answerWrite = null;
   rejectLoads = false;
   convertFlags = [];
+  convertRows = [];
   legacyRuns = true;
   plugin = {
     mode: 'unconfigured',
@@ -1751,6 +1761,42 @@ describe('the earlier four fields convert only after an informed review, with a 
     page = await earlier();
     await click(page, 'Review changes');
     expect(text()).toContain('the plugin has not loaded them yet');
+    await page.run(() => check('Convert without a backup')!.click());
+    expect(button(CONVERT)?.disabled).toBe(true);
+    expect(writes()).toHaveLength(0);
+    page.unmount();
+  });
+
+  test('a chain past its first step shows where the policy goes on and keeps the conversion from saving', async () => {
+    convertFlags = [
+      {
+        code: 'skips_unserved',
+        key: 'claude-fable',
+        source: 'claude:claude-fable*',
+        models: ['claude-opus-5-5'],
+        blocking: true,
+      },
+    ];
+    convertRows = [
+      {
+        provider: 'claude',
+        model: 'claude-fable-5-2',
+        unserved: 'claude-opus-5-5',
+        legacy: [{ provider: 'claude', model: 'claude-opus-5-5', kind: 'unserved' }],
+        policy: [
+          { provider: 'claude', model: 'claude-opus-5-5', kind: 'unserved' },
+          { provider: 'claude', model: 'claude-sonnet-5-1', kind: 'auto' },
+        ],
+        same: false,
+      },
+    ];
+    const page = await earlier();
+    await click(page, 'Review changes');
+    expect(text()).toContain('if no account serves Opus 5.5');
+    expect(text()).toContain(
+      '1. No account serves Opus 5.5. 2. Switches to Sonnet 5.1 on its own.'
+    );
+    expect(text()).toContain('Converting waits: in Plugin settings, end this chain at Opus 5.5');
     await page.run(() => check('Convert without a backup')!.click());
     expect(button(CONVERT)?.disabled).toBe(true);
     expect(writes()).toHaveLength(0);

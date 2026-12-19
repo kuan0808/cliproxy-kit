@@ -234,7 +234,8 @@ export interface QuotaPilotConversion {
 
 /**
  * One step of what happens once a model is used up on every account: `auto`, `alert` (the band's
- * use alert), and under a policy `ask`, `inactive`, `manual` or `off`.
+ * use alert), `unserved` (no account serves it: the legacy fields stop there, a policy goes on), and
+ * under a policy `ask`, `inactive`, `manual` or `off`.
  */
 export interface QuotaPilotOutcomeStep {
   provider: string;
@@ -242,10 +243,14 @@ export interface QuotaPilotOutcomeStep {
   kind: string;
 }
 
-/** A registered model's outcome under the legacy fields and under a policy, side by side. */
+/**
+ * A registered model's outcome under the legacy fields and under a policy, side by side, with every
+ * step served or, when `unserved` names one, with that step served by no account.
+ */
 export interface QuotaPilotConvertOutcome {
   provider: string;
   model: string;
+  unserved: string;
   legacyKey: string;
   legacy: QuotaPilotOutcomeStep[];
   source: string;

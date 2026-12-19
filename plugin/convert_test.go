@@ -182,7 +182,7 @@ func TestConvertExpandsEachChain(t *testing.T) {
 	flags := map[string]bool{}
 	for _, flag := range doc.Get("flags").Array() {
 		flags[flag.Get("code").Str+" "+flag.Get("key").Str+" "+flag.Get("models").Raw] = true
-		if flag.Get("blocking").Bool() {
+		if flag.Get("blocking").Bool() != (flag.Get("code").Str == "skips_unserved") {
 			t.Errorf("blocking flag %s", flag.Raw)
 		}
 	}
@@ -191,7 +191,8 @@ func TestConvertExpandsEachChain(t *testing.T) {
 		`covers codex ["gpt-5-sol","gpt-6.1-sol"]`,
 		`beyond_crossing claude-fable ["gpt-6.1-sol"]`,
 		`beyond_crossing claude-sonnet ["gpt-6.1-sol"]`,
-		`skips_unserved claude-fable `,
+		`skips_unserved claude-fable ["claude-opus-5-5"]`,
+		`skips_unserved claude-opus ["claude-sonnet-5-1"]`,
 		`loop codex ["gpt-6.1-sol"]`,
 		`own_key codex ["gpt-6.1-sol"]`,
 		`unresolved_target claude-haiku ["gemini-3-pro"]`,
@@ -200,10 +201,16 @@ func TestConvertExpandsEachChain(t *testing.T) {
 			t.Errorf("missing flag %s in %s", flag, doc.Get("flags").Raw)
 		}
 	}
+	// With every step served each model ends where it did; with a step of a longer chain served by
+	// no account, the legacy settings stop there and the policy goes on.
+	differ := []string{}
 	for _, o := range doc.Get("outcomes").Array() {
 		if !o.Get("same").Bool() {
-			t.Errorf("outcome differs: %s", o.Raw)
+			differ = append(differ, o.Get("model").Str+" "+o.Get("unserved").Str)
 		}
+	}
+	if want := []string{"claude-fable-5-2 claude-opus-5-5", "claude-fable-5-2 claude-sonnet-5-1", "claude-opus-5-5 claude-sonnet-5-1"}; !slices.Equal(differ, want) {
+		t.Errorf("differing outcomes %q, want %q", differ, want)
 	}
 	if !doc.Get(`outcomes.#(model=="claude-fable-5-2").legacy.2`).Exists() {
 		t.Fatalf("Fable's chain: %s", doc.Get("outcomes").Raw)
@@ -228,6 +235,56 @@ func TestConvertExpandsEachChain(t *testing.T) {
 	}
 	if n := len(doc.Get("policy.fallback_map").Map()); n != 0 {
 		t.Errorf("a blocked key was converted: %s", doc.Get("policy.fallback_map").Raw)
+	}
+}
+
+// The legacy settings stop at a fallback no account serves (fallbackLocked); a policy skips such a
+// step and tries the next (stepLocked). A chain that goes on past its first automatic step is
+// compared in that state too and blocks the conversion; ended at that step, it converts, and the two
+// agree with every step served and with it unserved.
+func TestConvertComparesAnUnservedStep(t *testing.T) {
+	f := newTransferFixture(t, "fallback_map:\n  claude-fable: claude-opus-5-5\n  claude-opus: claude-sonnet-5-1\n")
+	state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{"claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-1"}}})
+	_, doc := convert(t, `{"schema_version":1}`)
+	flag := doc.Get(`flags.#(code=="skips_unserved")#`)
+	if len(flag.Array()) != 1 || flag.Get("0.key").Str != "claude-fable" || flag.Get("0.models").Raw != `["claude-opus-5-5"]` || !flag.Get("0.blocking").Bool() {
+		t.Fatalf("flags %s", doc.Get("flags").Raw)
+	}
+	rows := doc.Get(`outcomes.#(model=="claude-fable-5-2")#`).Array()
+	if len(rows) != 3 || rows[0].Get("unserved").Exists() || !rows[0].Get("same").Bool() {
+		t.Fatalf("Fable's rows %s", doc.Get("outcomes").Raw)
+	}
+	for at, want := range map[int][2]string{
+		1: {`[{"provider":"claude","model":"claude-opus-5-5","kind":"unserved"}]`,
+			`[{"provider":"claude","model":"claude-opus-5-5","kind":"unserved"},{"provider":"claude","model":"claude-sonnet-5-1","kind":"auto"}]`},
+		2: {`[{"provider":"claude","model":"claude-opus-5-5","kind":"auto"},{"provider":"claude","model":"claude-sonnet-5-1","kind":"unserved"}]`,
+			`[{"provider":"claude","model":"claude-opus-5-5","kind":"auto"},{"provider":"claude","model":"claude-sonnet-5-1","kind":"unserved"}]`},
+	} {
+		row := rows[at]
+		if row.Get("legacy").Raw != want[0] || row.Get("policy").Raw != want[1] || row.Get("same").Bool() != (at == 2) {
+			t.Errorf("row %d: %s", at, row.Raw)
+		}
+	}
+	if opus := doc.Get(`outcomes.#(model=="claude-opus-5-5")#`).Array(); len(opus) != 2 || !opus[0].Get("same").Bool() || !opus[1].Get("same").Bool() {
+		t.Errorf("Opus's one-step chain: %s", doc.Get("outcomes").Raw)
+	}
+	// The owner ends Fable's chain at its first fallback: nothing blocks, and every row agrees.
+	f.load("fallback_map:\n  claude-fable: claude-opus-5-5\n")
+	_, doc = convert(t, `{"schema_version":1}`)
+	if doc.Get(`flags.#(blocking==true)`).Exists() || doc.Get(`flags.#(code=="skips_unserved")`).Exists() {
+		t.Fatalf("flags %s", doc.Get("flags").Raw)
+	}
+	rows = doc.Get(`outcomes.#(model=="claude-fable-5-2")#`).Array()
+	if len(rows) != 2 || rows[1].Get("unserved").Str != "claude-opus-5-5" || rows[1].Get("legacy").Raw != `[{"provider":"claude","model":"claude-opus-5-5","kind":"unserved"}]` {
+		t.Fatalf("Fable's rows %s", doc.Get("outcomes").Raw)
+	}
+	for _, o := range doc.Get("outcomes").Array() {
+		if !o.Get("same").Bool() {
+			t.Errorf("outcome differs: %s", o.Raw)
+		}
+	}
+	if status, v := validate(t, doc.Get("policy").Raw); status != 200 {
+		t.Fatalf("%d %s", status, v.Raw)
 	}
 }
 

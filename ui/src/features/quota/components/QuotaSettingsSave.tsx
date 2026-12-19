@@ -198,9 +198,11 @@ function ConversionView({ review }: { review: SaveReview }) {
       {conversion.outcomes.length > 0 ? (
         <dl className={styles.changes}>
           {conversion.outcomes.map((row) => (
-            <div key={`${row.provider}:${row.model}`} className={styles.change}>
+            <div key={`${row.provider}:${row.model}:${row.unserved}`} className={styles.change}>
               <dt>
                 {modelName(row.model)}
+                {row.unserved &&
+                  ` (${t('quota_settings.convert_unserved_row', { model: modelName(row.unserved) })})`}
                 {!row.same && (
                   <span className={styles.convertDiffers}>
                     {t('quota_settings.convert_differs')}

@@ -431,6 +431,7 @@ export function normalizeQuotaPilotConvertAnswer(value: unknown): QuotaPilotConv
         ? {
             provider: asString(o.provider),
             model: asString(o.model),
+            unserved: asString(o.unserved),
             legacyKey: asString(o.legacy_key),
             legacy: outcomeSteps(o.legacy),
             source: asString(o.source),
