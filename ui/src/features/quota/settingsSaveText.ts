@@ -46,7 +46,9 @@ export function valueText(
   path: string,
   value: unknown,
   fields: Record<string, QuotaPilotPolicyField>,
-  locale?: string
+  locale?: string,
+  /** An account reference's label, where one is known. */
+  labelOf: (reference: string) => string | undefined = () => undefined
 ): string {
   // A provider the account order leaves out ranks by the earliest reset.
   if (path.startsWith('account_order.')) {
@@ -55,7 +57,9 @@ export function valueText(
     return order.by === 'listed'
       ? t('quota_settings.review_listed', {
           method,
-          accounts: order.accounts.map((ref) => `${ref.slice(0, 10)}…`).join(', '),
+          accounts: order.accounts
+            .map((ref) => labelOf(ref) ?? `${ref.slice(0, 10)}…`)
+            .join(t('quota_usage.list_separator')),
         })
       : method;
   }

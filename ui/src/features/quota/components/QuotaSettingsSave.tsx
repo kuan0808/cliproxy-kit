@@ -5,12 +5,35 @@
  * (docs/architecture.md, "The page").
  */
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { quotaPilotApi } from '@/services/api';
+import type { Effective } from '@/types/policy.gen';
 import type { PolicyEditor, SaveReview, SaveState } from '../hooks/usePolicyEditor';
+import { buildLedgerPick } from '../pickModel';
+import { runnable } from '../settingsDraft';
 import { FLAT_FIELDS, settingsYaml } from '../settingsExport';
 import { sentences } from '../settingsFields';
-import { changes, refusal, revertOf, revertUndoes, type Change } from '../settingsSave';
+import {
+  besidePolicy,
+  changes,
+  differences,
+  refusal,
+  revertOf,
+  revertUndoes,
+  saveGate,
+  type Backup,
+  type Change,
+  type Difference,
+} from '../settingsSave';
 import {
   answerText,
   blockText,
@@ -21,10 +44,21 @@ import {
   short,
   valueText,
 } from '../settingsSaveText';
-import { failureText } from '../usageFormat';
+import { failureText, modelName } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
 
-function ChangeRows({ rows, fields }: { rows: Change[]; fields: SaveReview['schema']['fields'] }) {
+function ChangeRows({
+  rows,
+  fields,
+  before = 'quota_settings.review_now',
+  after = 'quota_settings.review_after',
+}: {
+  rows: Change[];
+  fields: SaveReview['schema']['fields'];
+  /** The words for the two sides. */
+  before?: string;
+  after?: string;
+}) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   return (
@@ -34,11 +68,11 @@ function ChangeRows({ rows, fields }: { rows: Change[]; fields: SaveReview['sche
           <dt>{labelText(t, row.path)}</dt>
           <dd>
             <span className={styles.changeBefore}>
-              <span className={styles.changeWhen}>{t('quota_settings.review_now')}</span>
+              <span className={styles.changeWhen}>{t(before)}</span>
               {valueText(t, row.path, row.before, fields, locale)}
             </span>
             <span className={styles.changeAfter}>
-              <span className={styles.changeWhen}>{t('quota_settings.review_after')}</span>
+              <span className={styles.changeWhen}>{t(after)}</span>
               {valueText(t, row.path, row.after, fields, locale)}
             </span>
           </dd>
@@ -73,7 +107,11 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
   const save = editor.save as Extract<SaveState, { phase: 'review' }>;
   const review = save.review;
   const heading = useRef<HTMLHeadingElement>(null);
-  const [kept, setKept] = useState<'downloaded' | 'skipped' | null>(null);
+  // The copy's fate holds only for the file as this review read it: any change of it asks again.
+  const [keptFor, setKeptFor] = useState<{ tag: string; backup: Backup } | null>(null);
+  const kept = keptFor && keptFor.tag === review?.read?.tag ? keptFor.backup : null;
+  const setKept = (backup: Backup | null) =>
+    setKeptFor(backup && review?.read ? { tag: review.read.tag, backup } : null);
   useLayoutEffect(() => heading.current?.focus(), []);
   const title = t(
     review?.kind === 'absent' ? 'quota_settings.revert_title' : 'quota_settings.review_title'
@@ -217,7 +255,7 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
             type="button"
             className="btn btn-primary btn-sm"
             disabled={!ready}
-            onClick={editor.confirm}
+            onClick={() => editor.confirm(kept)}
           >
             {t('quota_settings.review_confirm')}
           </button>
@@ -226,6 +264,292 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
       </div>
     </div>
   );
+}
+
+type ConflictState = Extract<SaveState, { phase: 'conflict' }>;
+type Which = 'original' | 'file' | 'draft';
+const WHICH: Which[] = ['original', 'file', 'draft'];
+
+/** The models a provider's accounts registered, to say an account order's effect on one. */
+export type ModelGroups = { provider: string; models: string[] }[];
+
+/**
+ * Each changed account order's effect under the original, the file and the draft: the accounts a
+ * new session on one of the provider's models would meet, in order, from the plugin's own preview.
+ * Read once per comparison; a version or model it cannot preview shows its method alone.
+ */
+function useOrderEffects(
+  rows: Difference[],
+  versions: Record<Which, Effective>,
+  schema: NonNullable<ConflictState['seen']>['schema'],
+  models: ModelGroups,
+  choice: { provider: string; model: string } | null,
+  asked: string
+) {
+  const [effects, setEffects] = useState<{
+    asked: string;
+    byRow: Record<string, { model: string; accounts: string[] }>;
+    labels: Map<string, string>;
+  }>({ asked: '', byRow: {}, labels: new Map() });
+  const wanted = rows
+    .filter((row) => row.keys[0] === 'account_order' && row.keys.length === 2)
+    .map((row) => {
+      const provider = row.keys[1];
+      const model =
+        choice?.provider === provider
+          ? choice.model
+          : (models.find((group) => group.provider === provider)?.models[0] ?? '');
+      return { path: row.path, provider, model };
+    })
+    .filter((row) => row.model);
+  useEffect(() => {
+    if (wanted.length === 0) return;
+    let disposed = false;
+    const byRow: Record<string, { model: string; accounts: string[] }> = {};
+    const labels = new Map<string, string>();
+    Promise.all(
+      wanted.flatMap(({ path, provider, model }) =>
+        WHICH.map(async (which) => {
+          const policy = versions[which];
+          const body = runnable(policy, schema.defaults, schema.options) ?? policy;
+          const [verdict, view] = await Promise.all([
+            quotaPilotApi.previewPolicy(body, provider, model),
+            quotaPilotApi.getModelView(provider, model),
+          ]);
+          for (const row of view.serving.rows)
+            if (row.reference && row.label) labels.set(row.reference, row.label);
+          if (!verdict.decision) return;
+          const pick = buildLedgerPick({ serving: view.serving, preview: verdict.decision });
+          const accounts = pick.order.map((id) => pick.rows.get(id)?.row.label || id);
+          byRow[`${path}|${which}`] = { model, accounts };
+        }).map((read) => read.catch(() => undefined))
+      )
+    ).then(() => !disposed && setEffects({ asked, byRow, labels }));
+    return () => {
+      disposed = true;
+    };
+    // `asked` names the comparison; the rows and versions come from it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
+  const none: Record<string, { model: string; accounts: string[] }> = {};
+  return effects.asked === asked ? effects : { byRow: none, labels: new Map<string, string>() };
+}
+
+/** Closes a panel on Escape, as Later does. */
+const onEscape = (close: () => void) => (event: KeyboardEvent) => {
+  if (event.key !== 'Escape') return;
+  event.stopPropagation();
+  close();
+};
+
+/**
+ * After a conflict: every setting where the file and the draft differ, with what the settings
+ * held when the draft was saved against them, and a deliberate choice of the file's or the
+ * draft's value for each. A list is one value. Applying makes the draft, to review again.
+ */
+function ConflictPanel({
+  editor,
+  conflict,
+  models,
+  choice,
+  onClose,
+}: {
+  editor: PolicyEditor;
+  conflict: ConflictState;
+  models: ModelGroups;
+  choice: { provider: string; model: string } | null;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
+  const seen = conflict.seen!;
+  const read = seen.read!;
+  const sent = conflict.sent;
+  const draft = sent.policy!;
+  const rows = differences(seen.original, seen.file, draft);
+  const beside = besidePolicy(sent.original, read.subtree);
+  const versions = { original: seen.original, file: seen.file, draft };
+  const effects = useOrderEffects(rows, versions, seen.schema, models, choice, read.tag);
+  const [chosen, setChosen] = useState<Record<string, 'file' | 'draft'>>({});
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => heading.current?.focus(), []);
+  const title = t('quota_settings.compare_title');
+  const fields = seen.schema.fields;
+  return (
+    <div
+      className={`${styles.confirm} ${styles.compare}`}
+      role="group"
+      aria-label={title}
+      onKeyDown={onEscape(onClose)}
+    >
+      <h3 ref={heading} className={styles.exportTitle} tabIndex={-1}>
+        {title}
+      </h3>
+      {rows.length === 0 ? (
+        <p className={styles.muted}>{t('quota_settings.compare_none')}</p>
+      ) : (
+        <div className={styles.compareRows}>
+          {rows.map((row) => {
+            const name = labelText(t, row.path);
+            return (
+              <div key={row.path} className={styles.compareRow}>
+                <div className={styles.compareValues}>
+                  <p className={styles.compareName}>{name}</p>
+                  <dl className={styles.compareLines}>
+                    {WHICH.map((which) => {
+                      const effect = effects.byRow[`${row.path}|${which}`];
+                      return (
+                        <div key={which}>
+                          <dt>{t(`quota_settings.compare_${which}`)}</dt>
+                          <dd>
+                            {valueText(t, row.path, row[which], fields, locale, (ref) =>
+                              effects.labels.get(ref)
+                            )}
+                            {effect && effect.accounts.length > 0 && (
+                              <span className={styles.compareOrder}>
+                                {t('quota_settings.compare_order', {
+                                  model: modelName(effect.model),
+                                  accounts: effect.accounts.join(t('quota_usage.list_separator')),
+                                })}
+                              </span>
+                            )}
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </div>
+                <select
+                  className={styles.smallSelect}
+                  aria-label={t('quota_settings.compare_keep', { setting: name })}
+                  value={chosen[row.path] ?? ''}
+                  onChange={(event) =>
+                    setChosen((prev) => ({
+                      ...prev,
+                      [row.path]: event.target.value as 'file' | 'draft',
+                    }))
+                  }
+                >
+                  <option value="" disabled>
+                    {t('quota_settings.compare_choose')}
+                  </option>
+                  <option value="file">{t('quota_settings.compare_use_file')}</option>
+                  <option value="draft">{t('quota_settings.compare_use_draft')}</option>
+                </select>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {beside.length > 0 && (
+        <p className={styles.muted}>
+          {t('quota_settings.compare_beside', { keys: beside.join(', ') })}
+        </p>
+      )}
+      <p className={styles.muted}>{t('quota_settings.compare_note')}</p>
+      <div className={styles.buttons}>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={rows.some((row) => !chosen[row.path])}
+          onClick={() => editor.choose(chosen)}
+        >
+          {t('quota_settings.compare_apply')}
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+          {t('quota_settings.compare_later')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * After a conflict where only another part of the file changed: the draft as it still differs
+ * from the file, checked again, and one confirmation to send it against the file as read since.
+ */
+function ElsewherePanel({
+  editor,
+  conflict,
+  onClose,
+}: {
+  editor: PolicyEditor;
+  conflict: ConflictState;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
+  const seen = conflict.seen!;
+  const read = seen.read!;
+  const sent = conflict.sent;
+  const gate = saveGate(seen.schema, read);
+  const verdict = seen.verdict;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => heading.current?.focus(), []);
+  const title = t('quota_settings.elsewhere_title');
+  let why = '';
+  if (!gate.save)
+    why = t('quota_settings.review_blocked', { why: blockText(t, gate.why, gate.fields) });
+  else if (sent.kind === 'policy' && !(verdict?.valid && verdict.errors.length === 0))
+    why = t(verdict ? 'quota_settings.review_invalid' : 'quota_settings.review_unchecked');
+  const rows = sent.policy ? changes(seen.file, sent.policy) : [];
+  return (
+    <div
+      className={`${styles.confirm} ${styles.compare}`}
+      role="group"
+      aria-label={title}
+      onKeyDown={onEscape(onClose)}
+    >
+      <h3 ref={heading} className={styles.exportTitle} tabIndex={-1}>
+        {title}
+      </h3>
+      {why && (
+        <p className={styles.warn} role="status">
+          {why}
+        </p>
+      )}
+      {sent.kind === 'absent' ? (
+        <p>{t('quota_settings.revert_body', { keys: keysText(t, sent.expected) })}</p>
+      ) : rows.length > 0 ? (
+        <ChangeRows
+          rows={rows}
+          fields={seen.schema.fields}
+          before="quota_settings.compare_file"
+          after="quota_settings.compare_draft"
+        />
+      ) : (
+        <p className={styles.muted}>{t('quota_settings.elsewhere_same')}</p>
+      )}
+      {sent.backup && gate.save && gate.at === 'settings' && (
+        <p className={styles.muted}>{t('quota_settings.elsewhere_backup')}</p>
+      )}
+      <p className={styles.muted}>
+        {sentences(locale, [t('quota_settings.elsewhere_then'), t('quota_settings.review_then')])}
+      </p>
+      <div className={styles.buttons}>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={!!why}
+          onClick={editor.confirmElsewhere}
+        >
+          {t('quota_settings.elsewhere_confirm')}
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+          {t('quota_settings.compare_later')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** What the file holds after a conflict, in words. */
+function fileName(t: TFunction, seen: NonNullable<ConflictState['seen']>) {
+  if (!Object.prototype.hasOwnProperty.call(seen.read?.subtree ?? {}, 'policy'))
+    return t('quota_settings.conflict_file_none');
+  return seen.fileDigest
+    ? t('quota_settings.running_policy', { digest: short(seen.fileDigest) })
+    : t('quota_settings.conflict_file_invalid');
 }
 
 /** One line on where a save stands, with its action. */
@@ -249,16 +573,39 @@ function Status({
   );
 }
 
-/** Where a save stands, at the top of Settings; nothing while none is under way. */
-export function SaveStatus({ editor }: { editor: PolicyEditor }) {
+/**
+ * Where a save stands, at the top of Settings; nothing while none is under way. After a conflict
+ * the comparison opens below it; Later or Escape closes it, and the line stays with Compare.
+ */
+export function SaveStatus({
+  editor,
+  models = [],
+  choice = null,
+}: {
+  editor: PolicyEditor;
+  /** The models each provider's accounts registered, and the one edited, for order effects. */
+  models?: ModelGroups;
+  choice?: { provider: string; model: string } | null;
+}) {
   const { t } = useTranslation();
   const save = editor.save;
   const head = useRef<HTMLDivElement>(null);
+  const compare = useRef<HTMLButtonElement>(null);
   // Once a write is out, what it led to is where the reader looks next.
   useLayoutEffect(() => {
     if (save.phase !== 'idle' && save.phase !== 'review')
       head.current?.scrollIntoView?.({ block: 'nearest' });
   }, [save.phase]);
+  // A comparison opens by itself once read, and again whenever the file or what runs changed.
+  const seen = save.phase === 'conflict' ? save.seen : null;
+  const compared = seen
+    ? `${seen.read?.tag ?? ''}|${seen.fileDigest}|${seen.schema.active.digest}`
+    : '';
+  const [closed, setClosed] = useState('');
+  const close = () => {
+    setClosed(compared);
+    compare.current?.focus();
+  };
   const button = (label: string, onClick: () => void, primary = false, disabled = false) => (
     <button
       type="button"
@@ -273,6 +620,7 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
   switch (save.phase) {
     case 'idle':
       if (save.note === 'fix') shown = <Status head={t('quota_settings.save_fix_note')} />;
+      if (save.note === 'merged') shown = <Status head={t('quota_settings.save_merged_note')} />;
       if (save.note === 'refused')
         shown = (
           <Status
@@ -361,17 +709,78 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
       );
       break;
     }
-    case 'conflict':
+    case 'conflict': {
+      const elsewhere = !!seen?.elsewhere;
+      // Only a policy's conflict is compared setting by setting, and only against a stanza.
+      const comparable = !!seen?.read && (elsewhere || save.sent.kind === 'policy');
+      const running = seen && runningName(t, seen.schema.active.mode, seen.schema.active.digest);
       shown = (
-        <Status
-          head={t('quota_settings.save_conflict')}
-          body={t('quota_settings.save_conflict_body')}
-          warn
-        >
-          {button(t('quota_settings.save_reload'), editor.reload)}
-        </Status>
+        <>
+          <Status
+            head={t(elsewhere ? 'quota_settings.elsewhere_head' : 'quota_settings.save_conflict')}
+            body={
+              !seen
+                ? save.failure
+                  ? t('quota_settings.conflict_failed', { why: failureText(t, save.failure) })
+                  : t('quota_settings.conflict_reading')
+                : elsewhere
+                  ? t('quota_settings.elsewhere_body')
+                  : !seen.read
+                    ? t('quota_settings.conflict_missing')
+                    : t(
+                        save.sent.kind === 'policy'
+                          ? 'quota_settings.conflict_body'
+                          : 'quota_settings.conflict_body_absent',
+                        { file: fileName(t, seen), running }
+                      )
+            }
+            warn
+          >
+            {comparable && (
+              <button
+                ref={compare}
+                type="button"
+                className="btn btn-primary btn-sm"
+                aria-expanded={closed !== compared}
+                onClick={() => setClosed('')}
+              >
+                {t('quota_settings.compare')}
+              </button>
+            )}
+            {(save.failure || seen) &&
+              button(
+                save.checking
+                  ? t('quota_settings.save_checking')
+                  : t('quota_settings.save_recheck'),
+                editor.recheck,
+                false,
+                save.checking
+              )}
+            {button(t('quota_settings.save_reload'), editor.reload)}
+            {seen && save.failure && (
+              <span className={styles.warn}>
+                {t('quota_settings.save_check_failed', { why: failureText(t, save.failure) })}
+              </span>
+            )}
+          </Status>
+          {comparable &&
+            closed !== compared &&
+            (elsewhere ? (
+              <ElsewherePanel key={compared} editor={editor} conflict={save} onClose={close} />
+            ) : (
+              <ConflictPanel
+                key={compared}
+                editor={editor}
+                conflict={save}
+                models={models}
+                choice={choice}
+                onClose={close}
+              />
+            ))}
+        </>
       );
       break;
+    }
     case 'unverified':
       shown = (
         <Status
@@ -391,9 +800,21 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
               ? t('quota_settings.save_applied', { digest: short(save.sent.digest) })
               : t('quota_settings.save_applied_absent')
           }
-        />
+        >
+          {editor.undoable &&
+            button(
+              t('quota_settings.save_undo', {
+                running: runningName(t, editor.undoable.mode, editor.undoable.digest),
+              }),
+              editor.undoSave
+            )}
+        </Status>
       );
       break;
   }
-  return shown ? <div ref={head}>{shown}</div> : null;
+  return shown ? (
+    <div ref={head} className={styles.saveWrap}>
+      {shown}
+    </div>
+  ) : null;
 }

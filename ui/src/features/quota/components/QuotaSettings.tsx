@@ -233,7 +233,7 @@ export function QuotaSettings({
 
   return (
     <section className={styles.settings} aria-label={t('quota_settings.title')}>
-      <SaveStatus editor={editor} />
+      <SaveStatus editor={editor} models={all} choice={chosen} />
       <SurfaceNote snapshot={snapshot} editor={editor} />
       <div className={styles.sections} role="group" aria-label={t('quota_settings.section_label')}>
         {SETTINGS_SECTIONS.map((name) => (

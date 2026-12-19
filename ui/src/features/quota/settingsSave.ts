@@ -89,7 +89,14 @@ export interface Submission {
   before: { mode: string; digest: string; effective: Effective | null; verified: boolean };
   /** The tag the write answered; '' until it answered. */
   writtenTag: string;
+  /**
+   * For a first policy, what became of the copy of `original` the review offered: downloaded or
+   * explicitly skipped. It holds only for those settings exactly as read.
+   */
+  backup: Backup | null;
 }
+
+export type Backup = 'downloaded' | 'skipped';
 
 /** The write that sends `policy`, as `gate` allows, against the settings as `read`. */
 export function submitPolicy(
@@ -97,7 +104,8 @@ export function submitPolicy(
   digest: string,
   at: 'policy' | 'settings',
   read: PluginSettingsRead,
-  schema: QuotaPilotPolicySchema
+  schema: QuotaPilotPolicySchema,
+  backup: Backup | null = null
 ): Submission {
   const expected = { ...read.subtree, policy };
   return {
@@ -107,6 +115,7 @@ export function submitPolicy(
     digest,
     body: at === 'policy' ? policy : expected,
     ...common(read, schema, expected),
+    backup,
   };
 }
 
@@ -156,6 +165,7 @@ const common = (
     verified: schema.active.mode === 'policy' && !schema.active.rejection,
   },
   writtenTag: '',
+  backup: null,
 });
 
 /**
@@ -262,9 +272,13 @@ export function revertUndoes(record: Record<string, unknown>, read: PluginSettin
   return changes(now as Effective, record as Effective);
 }
 
-/** One setting the draft changes: its path, and its value before and after (undefined: not set). */
+/**
+ * One setting the draft changes: its path, the keys it is made of (a model's key can hold a dot),
+ * and its value before and after (undefined: not set).
+ */
 export interface Change {
   path: string;
+  keys: string[];
   before: unknown;
   after: unknown;
 }
@@ -279,29 +293,87 @@ const isMap = (value: unknown): value is Record<string, unknown> =>
 /** The settings `after` changes from `before`, in the order of the policy's keys. */
 export function changes(before: Effective | null, after: Effective | null): Change[] {
   const out: Change[] = [];
-  const walk = (a: unknown, b: unknown, path: string, parent: string) => {
+  const walk = (a: unknown, b: unknown, keys: string[]) => {
     if (sameValue(a, b)) return;
-    if (isMap(a) && isMap(b) && !WHOLE_UNDER.has(parent)) {
-      for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
-        walk(a[key], b[key], path ? `${path}.${key}` : key, path);
+    const whole = WHOLE_UNDER.has(keys.slice(0, -1).join('.'));
+    // Two maps, or a map and nothing: each key either holds is its own setting.
+    if (!whole && (isMap(a) || a === undefined) && (isMap(b) || b === undefined)) {
+      for (const key of new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]))
+        walk(isMap(a) ? a[key] : undefined, isMap(b) ? b[key] : undefined, [...keys, key]);
       return;
     }
-    // Absent on one side and a map on the other: each key it holds is its own setting.
-    if ((a === undefined && isMap(b)) || (isMap(a) && b === undefined)) {
-      const map = (a ?? b) as Record<string, unknown>;
-      if (!WHOLE_UNDER.has(parent)) {
-        for (const key of Object.keys(map))
-          walk(
-            isMap(a) ? a[key] : undefined,
-            isMap(b) ? b[key] : undefined,
-            `${path}.${key}`,
-            path
-          );
-        return;
-      }
-    }
-    out.push({ path, before: a, after: b });
+    out.push({ path: keys.join('.'), keys, before: a, after: b });
   };
-  walk(before ?? {}, after ?? {}, '', '');
+  walk(before ?? {}, after ?? {}, []);
   return out.filter((change) => change.path !== 'version');
+}
+
+/**
+ * One setting the file and the draft hold differently after a conflict: its value in the settings
+ * the draft was saved against (`original`), in the file now and in the draft. A list is one value.
+ */
+export interface Difference {
+  path: string;
+  keys: string[];
+  original: unknown;
+  file: unknown;
+  draft: unknown;
+}
+
+/** The policy plugin settings hold, as written; `defaults`, which then run, when they hold none. */
+export const policyOf = (
+  settings: Record<string, unknown> | null,
+  defaults: Effective
+): Effective => (isMap(settings?.policy) ? (settings.policy as unknown as Effective) : defaults);
+
+const at = (policy: Effective, keys: string[]): unknown =>
+  keys.reduce<unknown>((value, key) => (isMap(value) ? value[key] : undefined), policy);
+
+/**
+ * After a write the file refused because it changed, every setting where the file's policy now
+ * differs from the draft, with the policy the draft was saved against. Each is compared as the
+ * plugin runs it, defaults filled in, so a setting a file leaves out is not a difference.
+ */
+export function differences(original: Effective, file: Effective, draft: Effective): Difference[] {
+  return changes(file, draft).map((change) => ({
+    path: change.path,
+    keys: change.keys,
+    original: at(original, change.keys),
+    file: change.before,
+    draft: change.after,
+  }));
+}
+
+/**
+ * The keys beside the policy that the file holds otherwise than `original`: they stay as the
+ * file has them, whatever is chosen for the policy.
+ */
+export const besidePolicy = (original: Record<string, unknown>, file: Record<string, unknown>) =>
+  [...new Set([...Object.keys(original), ...Object.keys(file)])].filter(
+    (key) => key !== 'policy' && !sameValue(original[key], file[key])
+  );
+
+/**
+ * The draft after a conflict: the file's policy, with the draft's value for each setting chosen
+ * as `draft`. Every difference needs its choice; null while one is missing.
+ */
+export function chooseEach(
+  file: Effective,
+  rows: Difference[],
+  chosen: Record<string, 'file' | 'draft'>
+): Effective | null {
+  if (rows.some((row) => !chosen[row.path])) return null;
+  const next = structuredClone(file) as unknown as Record<string, unknown>;
+  for (const row of rows) {
+    if (chosen[row.path] !== 'draft') continue;
+    let parent = next;
+    for (const key of row.keys.slice(0, -1)) {
+      if (!isMap(parent[key])) parent[key] = {};
+      parent = parent[key] as Record<string, unknown>;
+    }
+    const last = row.keys[row.keys.length - 1];
+    if (row.draft === undefined) delete parent[last];
+    else parent[last] = structuredClone(row.draft);
+  }
+  return next as unknown as Effective;
 }

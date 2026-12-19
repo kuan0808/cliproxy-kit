@@ -1852,7 +1852,22 @@ fresh reads with a line saying nothing was saved because what runs changed. When
 read fails, the review stays open with its failure and that nothing was saved, and the page does
 not try again by itself. Else it sends one `PUT` with `If-Match` naming the tag the review read,
 never twice. A 409 or 412 means the file changed since, whatever field changed, and nothing was
-written: the draft stays locked, unsent, with **Reload** to start from the file and what runs. Any
+written. The draft stays locked and unsent, and the page at once reads the file and, on its own,
+what runs (`schema`), and checks the draft again: the line says what the file holds and what the
+plugin runs. **Check again** reads them anew and never writes; **Reload** drops the draft and
+starts from the file and what runs. When the plugin settings are exactly as the draft was saved
+against, only another part of `config.yaml` changed: the page says so, shows how the draft still
+differs from the file, and **Confirm save draft** sends the same draft once against the new tag,
+a first policy's copy still holding. Otherwise **Compare versions** lists each setting where the
+file and the draft differ, with the value both were saved against, the file's and the draft's: an
+account order by its method and, from the plugin's preview for one of the provider's models, the
+order it gives, and each list as one value. Keys beside the policy that changed stay as the file
+has them. Each setting needs a deliberate choice of the file's or the draft's value, and **Apply
+choices** makes the draft the file's policy with those values, unlocked: nothing is saved until it
+is reviewed and confirmed again, and a review that finds the file changed since the comparison
+compares again and sends nothing. **Later** or Escape closes the comparison and leaves the line
+with **Compare versions**; a new comparison opens by itself. Putting back plugin settings without
+a policy is not compared setting by setting: its conflict offers **Reload**. Any
 other outcome reads the file before anything else, and is never sent again. A 4xx other than 408
 refused the write and ended the request: the page shows its status and error, and when the file
 keeps the tag it was read with, says it was not saved and unlocks the draft for a correction.
@@ -1876,7 +1891,11 @@ and offers only the fix. Leaving that review, or a revert the proxy refuses with
 was, returns to the rejection, with the refusal's reason; the draft takes the reverted policy only
 once the file holds it. A file changed again, another server or a restart after the write leaves the
 save unverified, and nothing is claimed for it. The page keeps the version a checked save replaced,
-for that server and boot. While the flat fields run, the four fields stay editable in Plugin
+for that server and boot, in memory only: while what that save put running still runs and the
+draft has no edit, **Undo this save** reviews putting it back, the policy that ran checked or the
+stanza as it was without one, as another conditional write. A first policy's copy, downloaded or
+skipped, holds only for the plugin settings exactly as the review read them: any change asks for
+it again, even one that keeps their meaning. While the flat fields run, the four fields stay editable in Plugin
 settings, each save there applying by itself and leaving the draft as it is. The action bar holds
 two exports, each opening below it with its YAML and **Copy**, the backup also with **Download**:
 

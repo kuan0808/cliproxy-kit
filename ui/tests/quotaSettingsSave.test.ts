@@ -11,6 +11,7 @@ import { act, createElement, useState } from 'react';
 import i18n from '@/i18n';
 import { QuotaSettings } from '@/features/quota/components/QuotaSettings';
 import { usePolicyEditor, type PolicyEditor } from '@/features/quota/hooks/usePolicyEditor';
+import { chooseEach, differences } from '@/features/quota/settingsSave';
 import { submitKey } from '@/services/api/client';
 import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
 import type { Effective } from '@/types/policy.gen';
@@ -83,7 +84,9 @@ const stanza = () => configs()['quota-pilot'] as Record<string, unknown> | undef
 const setStanza = (value: Record<string, unknown>) => {
   configs()['quota-pilot'] = value;
 };
-const validPolicy = (policy: Effective) => policy.transfer?.mode === 'suggest';
+/** A policy as the plugin runs it: each top-level setting a file leaves out takes its default. */
+const filled = (policy: Effective): Effective => ({ ...structuredClone(DEFAULTS), ...policy });
+const validPolicy = (policy: Effective) => filled(policy).transfer.mode === 'suggest';
 
 /** The host reloaded the file and handed the plugin its settings. */
 const deliver = () => {
@@ -210,8 +213,19 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
     });
   if (method === 'POST' && (route === 'validate' || route === 'preview')) {
     const draft = (body as { policy: Effective }).policy;
+    const checked = {
+      valid: true,
+      digest: digestOf(filled(draft)),
+      effective: filled(draft),
+      warnings: [],
+      errors: [],
+    };
     return validPolicy(draft)
-      ? json({ valid: true, digest: digestOf(draft), warnings: [], errors: [] })
+      ? json(
+          route === 'preview'
+            ? { ...checked, preview: { decision: decisionUnder(draft) } }
+            : checked
+        )
       : json(
           {
             valid: false,
@@ -223,6 +237,18 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
   }
   return json({ error: 'not_found' }, 404);
 }) as typeof fetch;
+
+/** The plugin's pick under `policy`: b••• then a•••, or a••• first with most quota left first. */
+const decisionUnder = (policy: Effective) => {
+  const decision = structuredClone(rawModelView.preview);
+  if (policy.account_order?.claude?.by === 'most_left') {
+    decision.rows.reverse();
+    decision.rows.forEach((row: Record<string, unknown>, index: number) =>
+      Object.assign(row, { order: index + 1, chosen: index === 0 })
+    );
+  }
+  return decision;
+};
 
 /** config.yaml with `quota-pilot` holding `settings`, beside keys no save may touch. */
 const fileWith = (settings: Record<string, unknown> | undefined) => {
@@ -645,7 +671,7 @@ describe('Settings saves the policy through one conditional write and then only 
     await settle(300);
     expect(writes()).toHaveLength(1);
     expect(stanza()?.policy).toEqual(RUNNING);
-    expect(text()).toContain('The file changed after Settings read it, so nothing was saved.');
+    expect(text()).toContain('Nothing was saved.');
     await page.run(() => editor.change(idle(30)));
     expect(editor.history?.draft.idle_poll_minutes).toBe(20);
 
@@ -1154,4 +1180,361 @@ describe('anything not verifiable stays export only and writes nothing', () => {
       if (!saveOffered) expect(calls.some((call) => call.path === SETTINGS_PATH)).toBe(false);
       page.unmount();
     });
+});
+
+describe('after a conflict the draft is compared with the file and saved only on a new confirmation', () => {
+  const listed = { by: 'listed' as const, accounts: ['claude:bob-ref', 'claude:alice-ref'] };
+  const ORDER = 'How Claude accounts are chosen';
+  const INTERVAL = 'Read quota every';
+  const COMPARE = 'The file changed too; nothing is saved yet';
+  const ELSEWHERE = 'Other settings in the file changed';
+  const panel = (title: string) =>
+    document.querySelector<HTMLElement>(`[role="group"][aria-label="${title}"]`);
+  const keep = async (page: Page, setting: string, value: 'file' | 'draft') => {
+    const select = document.querySelector<HTMLSelectElement>(
+      `select[aria-label="Keep for ${setting}"]`
+    );
+    if (!select) throw new Error(`no choice for ${setting}`);
+    await page.run(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(
+        select,
+        value
+      );
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  const escape = (page: Page, from: HTMLElement) =>
+    page.run(() =>
+      from.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    );
+  const mostLeft = (policy: Effective) => ({
+    ...policy,
+    account_order: { ...policy.account_order, claude: { by: 'most_left' as const } },
+  });
+  /** The second writer: a listed order and a 15 minute interval, not yet loaded by the plugin. */
+  const secondWriter = () =>
+    setStanza({
+      ...stanza(),
+      policy: {
+        ...RUNNING,
+        idle_poll_minutes: 15,
+        account_order: { ...RUNNING.account_order, claude: listed },
+      },
+    });
+
+  test('scenario 3: two fields, Escape keeps the banner, nothing is written until a fresh confirmation', async () => {
+    const page = await openSettings();
+    await edit(page, (policy) => idle(20)(mostLeft(policy)));
+    await click(page, 'Review changes');
+    secondWriter();
+    const fileTag = tag();
+    await click(page, 'Confirm save');
+    await settle(300);
+    expect(writes()).toHaveLength(1);
+
+    // The file and what runs were read at once, each on its own; the draft is kept and locked.
+    const file = stanza()!.policy;
+    expect(text()).toContain('The file changed after Settings read it, so nothing was saved.');
+    expect(text()).toContain(
+      `The file now holds revision ${short(file)}; the plugin runs revision ${short(RUNNING)}.`
+    );
+    expect(editor.locked).toBe(true);
+    expect(editor.history?.draft).toMatchObject({
+      idle_poll_minutes: 20,
+      account_order: { claude: { by: 'most_left' } },
+    });
+    const compared = panel(COMPARE)!;
+    expect(compared).toBeTruthy();
+    // Each row: what the draft was saved against, the file and the draft; a list is one value.
+    expect(compared.textContent).toContain(`${INTERVAL}Original12File15Draft20`);
+    expect(compared.textContent).toContain(
+      `${ORDER}OriginalEarliest reset first` +
+        'Order for Opus 5.5: b•••, a•••' +
+        'FileMy own order: claude:bob…, a•••' +
+        'Order for Opus 5.5: b•••, a•••' +
+        'DraftMost quota left first' +
+        'Order for Opus 5.5: a•••, b•••'
+    );
+    expect(compared.querySelectorAll('select')).toHaveLength(2);
+    expect(button('Apply choices')?.disabled).toBe(true);
+
+    // Escape closes the comparison; the banner stays with Compare, and focus returns to it.
+    await keep(page, ORDER, 'file');
+    await escape(page, compared);
+    expect(panel(COMPARE)).toBeNull();
+    expect(text()).toContain('The file changed after Settings read it, so nothing was saved.');
+    expect(document.activeElement?.textContent).toBe('Compare versions');
+    // Checking again reads what runs anew: the plugin has loaded the file since.
+    deliver();
+    await click(page, 'Check again');
+    await settle(300);
+    expect(text()).toContain(
+      `The file now holds revision ${short(file)}; the plugin runs revision ${short(file)}.`
+    );
+    expect(writes()).toHaveLength(1);
+
+    await click(page, 'Compare versions');
+    expect(button('Apply choices')?.disabled).toBe(true);
+    await keep(page, ORDER, 'file');
+    await keep(page, INTERVAL, 'draft');
+    await click(page, 'Apply choices');
+    expect(writes()).toHaveLength(1);
+    expect(editor.locked).toBe(false);
+    expect(text()).toContain('Compared again. Review the changes before saving');
+    expect(editor.history?.draft).toEqual({
+      ...RUNNING,
+      idle_poll_minutes: 20,
+      account_order: { ...RUNNING.account_order, claude: listed },
+    });
+
+    // One fresh confirmation, one conditional write against the file as compared.
+    await click(page, 'Review changes');
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({ path: POLICY_PATH, ifMatch: fileTag });
+    expect(stanza()?.policy).toMatchObject({
+      idle_poll_minutes: 20,
+      account_order: { claude: listed },
+    });
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('Checked the file and the plugin');
+    page.unmount();
+  });
+
+  test('a file that leaves settings out is compared as the plugin runs it, defaults filled in', async () => {
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    setStanza({ ...stanza(), policy: { version: 1, idle_poll_minutes: 15 } });
+    await click(page, 'Confirm save');
+    await settle(300);
+    const compared = panel(COMPARE)!;
+    expect(compared.querySelectorAll('select')).toHaveLength(1);
+    expect(compared.textContent).toContain(`${INTERVAL}Original12File15Draft20`);
+    await keep(page, INTERVAL, 'draft');
+    await click(page, 'Apply choices');
+    // The draft is whole, as every draft is: the file's settings as they run, and the choice.
+    expect(editor.history?.draft).toEqual({ ...DEFAULTS, idle_poll_minutes: 20 });
+    page.unmount();
+  });
+
+  test('a second writer before the new confirmation makes a new conflict, never a write over it', async () => {
+    const page = await openSettings();
+    await edit(page, (policy) => idle(20)(mostLeft(policy)));
+    await click(page, 'Review changes');
+    secondWriter();
+    await click(page, 'Confirm save');
+    await settle(300);
+    await keep(page, ORDER, 'draft');
+    await keep(page, INTERVAL, 'draft');
+    await click(page, 'Apply choices');
+
+    // Between the review and its confirmation: refused by the file's tag, compared again.
+    await click(page, 'Review changes');
+    setStanza({
+      ...stanza(),
+      policy: { ...(stanza()!.policy as Effective), idle_poll_minutes: 30 },
+    });
+    await click(page, 'Confirm save');
+    await settle(300);
+    expect(writes()).toHaveLength(2);
+    expect(stanza()?.policy).toMatchObject({ idle_poll_minutes: 30 });
+    expect(panel(COMPARE)?.textContent).toContain(`${INTERVAL}Original15File30Draft20`);
+
+    // Between the choices and the review: the review compares again and sends nothing.
+    await keep(page, ORDER, 'draft');
+    await keep(page, INTERVAL, 'file');
+    await click(page, 'Apply choices');
+    setStanza({ ...stanza(), priority: 7 });
+    await click(page, 'Review changes');
+    await settle(300);
+    expect(editor.save.phase).toBe('conflict');
+    expect(writes()).toHaveLength(2);
+    expect(panel(COMPARE)?.textContent).toContain(
+      'Also changed beside the policy, kept as the file has them: priority.'
+    );
+    page.unmount();
+  });
+
+  test('scenario 21: only another part of the file changed, so one confirmation saves the same draft against the new tag', async () => {
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    doc.port = 9000;
+    await click(page, 'Confirm save');
+    await settle(300);
+    expect(writes()).toHaveLength(1);
+    expect(text()).toContain(
+      'Other settings in config.yaml changed; the Quota Pilot settings did not.'
+    );
+    const shown = panel(ELSEWHERE)!;
+    expect(shown.textContent).toContain(`${INTERVAL}File12Draft20`);
+    expect(editor.history?.draft.idle_poll_minutes).toBe(20);
+
+    // Dismissed or checked again, it sends nothing.
+    await escape(page, shown);
+    expect(panel(ELSEWHERE)).toBeNull();
+    await click(page, 'Check again');
+    await settle(300);
+    expect(writes()).toHaveLength(1);
+
+    // A further change before the confirmation is a new conflict.
+    await click(page, 'Compare versions');
+    doc.port = 9001;
+    await click(page, 'Confirm save draft');
+    await settle(300);
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1].ifMatch).not.toBe(tag());
+    expect(panel(ELSEWHERE)).toBeTruthy();
+
+    const now = tag();
+    await click(page, 'Confirm save draft');
+    expect(writes()).toHaveLength(3);
+    expect(writes()[2]).toMatchObject({ path: POLICY_PATH, ifMatch: now });
+    expect(stanza()?.policy).toMatchObject({ idle_poll_minutes: 20 });
+    expect(doc.port).toBe(9001);
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('Checked the file and the plugin');
+    page.unmount();
+  });
+
+  test('a changed copy of the plugin settings asks again for its backup, even with the same meaning', async () => {
+    fileWith({ enabled: true, priority: 0 });
+    deliver();
+    calls = [];
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    const skip = () =>
+      [...document.querySelectorAll('label')]
+        .find((label) => label.textContent === 'Save without downloading this copy')!
+        .querySelector('input')!;
+    await page.run(() => skip().click());
+    // The same plugin settings, spelled otherwise: no policy either way.
+    setStanza({ enabled: true, priority: '0' });
+    await click(page, 'Confirm save');
+    await settle(300);
+    expect(writes()).toHaveLength(1);
+    expect(panel(COMPARE)?.textContent).toContain(
+      'Also changed beside the policy, kept as the file has them: priority.'
+    );
+    await keep(page, INTERVAL, 'draft');
+    await click(page, 'Apply choices');
+    await click(page, 'Review changes');
+    expect(skip().checked).toBe(false);
+    expect(button('Confirm save')?.disabled).toBe(true);
+    await page.run(() => editor.confirm());
+    await settle();
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('a first policy whose plugin settings are exactly as copied keeps that choice through one confirmation', async () => {
+    fileWith({ enabled: true, priority: 0 });
+    deliver();
+    calls = [];
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    await page.run(() =>
+      [...document.querySelectorAll('label')]
+        .find((label) => label.textContent === 'Save without downloading this copy')!
+        .querySelector('input')!
+        .click()
+    );
+    doc.port = 9000;
+    await click(page, 'Confirm save');
+    await settle(300);
+    expect(panel(ELSEWHERE)?.textContent).toContain(
+      'The copy of the plugin settings you kept or skipped before still matches the file.'
+    );
+    const now = tag();
+    await click(page, 'Confirm save draft');
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({ path: SETTINGS_PATH, ifMatch: now });
+    page.unmount();
+  });
+});
+
+describe('Undo puts back only the version a checked save replaced, through another reviewed write', () => {
+  test('after a checked save, Undo reviews the previous policy and writes it once', async () => {
+    const page = await openSettings();
+    await save(page, idle(20));
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('Checked the file and the plugin');
+    const back = `Undo this save: put back revision ${short(RUNNING)}`;
+    await click(page, back);
+    expect(text()).toContain('Review before saving');
+    expect(writes()).toHaveLength(1);
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({ path: POLICY_PATH, body: RUNNING });
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain(`revision ${short(RUNNING)} runs`);
+    page.unmount();
+  });
+
+  test('Undo is not offered after a restart, on another server or once the file changed what runs', async () => {
+    const cases: (() => void)[] = [
+      () => (boot = 'boot-2'),
+      () => (server = 'srv-2'),
+      () => {
+        setStanza({ ...stanza(), policy: { ...RUNNING, idle_poll_minutes: 45 } });
+        deliver();
+      },
+    ];
+    for (const meddle of cases) {
+      fileWith({ enabled: true, priority: 0, policy: structuredClone(RUNNING) });
+      server = 'srv-1';
+      boot = 'boot-1';
+      deliver();
+      calls = [];
+      const page = await openSettings();
+      await save(page, idle(20));
+      deliver();
+      await click(page, 'Check again');
+      expect(editor.undoable).not.toBeNull();
+      meddle();
+      await page.run(() => poll());
+      await settle(300);
+      expect(editor.undoable).toBeNull();
+      await page.run(() => editor.undoSave());
+      await settle();
+      expect(editor.save.phase).not.toBe('review');
+      expect(writes()).toHaveLength(1);
+      page.unmount();
+    }
+  });
+});
+
+describe('the comparison after a conflict', () => {
+  test('a model key with a dot is one setting, and choosing the draft can take a setting out', () => {
+    const step = { provider: 'codex', model: 'gpt-6.2-sol', mode: 'auto' as const };
+    const original: Effective = {
+      ...structuredClone(RUNNING),
+      context_lengths: { 'gpt-6.3-astra': 9 },
+    };
+    const file: Effective = {
+      ...structuredClone(original),
+      fallback_map: { 'codex:gpt-6.3-astra': [step] },
+      context_lengths: { 'gpt-6.3-astra': 8 },
+    };
+    const draft: Effective = { ...structuredClone(original), context_lengths: {} };
+    const rows = differences(original, file, draft);
+    expect(rows.map((row) => [row.path, row.original, row.file, row.draft])).toEqual([
+      ['context_lengths.gpt-6.3-astra', 9, 8, undefined],
+      ['fallback_map.codex:gpt-6.3-astra', undefined, [step], undefined],
+    ]);
+    expect(chooseEach(file, rows, { [rows[0].path]: 'draft' })).toBeNull();
+    const next = chooseEach(file, rows, {
+      [rows[0].path]: 'draft',
+      [rows[1].path]: 'file',
+    });
+    expect(next?.context_lengths).toEqual({});
+    expect(next?.fallback_map).toEqual({ 'codex:gpt-6.3-astra': [step] });
+  });
 });

@@ -227,6 +227,8 @@ export interface QuotaPilotPolicyTiming {
 export interface QuotaPilotPolicyVerdict {
   valid: boolean;
   digest: string;
+  /** A valid draft's canonical policy, every default filled in; null when not given. */
+  effective: Effective | null;
   warnings: QuotaPilotPolicyProblem[];
   /** Every problem the compiler found: each field's own in the draft's order, then cross-field. */
   errors: QuotaPilotPolicyProblem[];

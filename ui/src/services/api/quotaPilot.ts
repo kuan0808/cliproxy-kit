@@ -388,6 +388,7 @@ export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPoli
   return {
     valid: value.valid === true,
     digest: asString(value.digest),
+    effective: value.valid === true ? asPolicy(value.effective) : null,
     warnings: problems(value.warnings),
     errors: problems(value.errors),
     timing: isRecord(value.timing)

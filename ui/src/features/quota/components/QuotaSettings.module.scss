@@ -818,6 +818,13 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 }
 
+// Where a save stands, and below it a conflict's comparison when one is open.
+.saveWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .saveStatus {
   display: flex;
   flex-direction: column;
@@ -927,8 +934,86 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 }
 
+/* ---------- a conflict: the file, the draft and a choice for each setting ---------- */
+
+// The comparison opens below the line on where the save stands, as a card of its own.
+.compare {
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: $radius-lg;
+  background: var(--bg-primary);
+}
+
+.compareRows {
+  display: flex;
+  flex-direction: column;
+}
+
+.compareRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-color);
+
+  &:last-child {
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .smallSelect {
+    margin-top: 2px;
+  }
+}
+
+.compareValues {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.compareName {
+  font-weight: 650;
+}
+
+// Original, file and draft, their words in one column whatever the language.
+.compareLines {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+
+  div {
+    display: contents;
+  }
+
+  dt {
+    color: var(--text-secondary);
+  }
+
+  dd {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.compareOrder {
+  color: var(--text-secondary);
+}
+
 @include mobile {
   .change {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .compareRow {
+    grid-template-columns: minmax(0, 1fr);
+
+    .smallSelect {
+      justify-self: start;
+    }
   }
 }

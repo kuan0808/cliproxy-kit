@@ -18,6 +18,9 @@ import { buildLedgerPick, type LedgerPick } from '../pickModel';
 import * as drafts from '../settingsDraft';
 import {
   afterUnanswered,
+  chooseEach,
+  differences,
+  policyOf,
   refusal,
   revertOf,
   revertUndoes,
@@ -26,6 +29,7 @@ import {
   submitAbsent,
   submitPolicy,
   verify,
+  type Backup,
   type SaveGate,
   type Submission,
   type WriteAnswer,
@@ -61,11 +65,13 @@ export interface SaveReview {
  *   no answer, or one that does not say it succeeded (`answer`), and the file was not yet read or,
  *   for no answer, a 408 or a 5xx, still had the tag it was read with, so the write may still land;
  * - `rejected`: the plugin turned it away and what ran before still runs;
- * - `conflict`: the file changed after it was read (409 or 412), so nothing was written;
+ * - `conflict`: the file changed after it was read (409 or 412), so nothing was written; the file
+ *   and what runs are read again at once (`seen`) to compare with the draft;
  * - `unverified`: the file changed again after the write, or another server or a restart
  *   answered, so this page cannot say what runs;
  * - `applied`: the plugin runs it, checked;
- * - `idle` `refused`: the proxy refused the write (a 4xx) and the file was read as it was.
+ * - `idle` `refused`: the proxy refused the write (a 4xx) and the file was read as it was;
+ *   `merged`: a conflict's choices made the draft, which needs a review and a confirmation.
  * `checking` while a recheck reads; `failure` when the latest read failed.
  */
 /** `refused`: the answer that refused the revert reviewed from here, the file read as it was. */
@@ -76,8 +82,35 @@ type Rejected = {
   refused?: WriteAnswer;
 };
 
+/**
+ * What a conflict leaves to compare, read at once after it: the plugin settings the file holds
+ * now (null: the file has no stanza) and the plugin's digest of their policy ('' for none or one
+ * it turns away), what runs, read on its own, and the draft checked again. `original` and `file`
+ * are the policies the draft was saved against and the file holds, as the plugin runs them: the
+ * shipped defaults without one, and as written where the plugin turns one away. `elsewhere`: the
+ * plugin settings are exactly as the draft was saved against, so only another part changed.
+ */
+export interface ConflictSeen {
+  read: PluginSettingsRead | null;
+  fileDigest: string;
+  original: Effective;
+  file: Effective;
+  schema: QuotaPilotPolicySchema;
+  verdict: QuotaPilotPolicyVerdict | null;
+  elsewhere: boolean;
+}
+
+type Conflict = {
+  phase: 'conflict';
+  sent: Submission;
+  /** The latest reads; kept while Check again reads anew. */
+  seen: ConflictSeen | null;
+  checking: boolean;
+  failure: ReadFailure | null;
+};
+
 export type SaveState =
-  | { phase: 'idle'; note: 'fix' | null }
+  | { phase: 'idle'; note: 'fix' | 'merged' | null }
   | { phase: 'idle'; note: 'refused'; answer: WriteAnswer }
   | {
       phase: 'review';
@@ -99,7 +132,7 @@ export type SaveState =
       back: Rejected | null;
     }
   | Rejected
-  | { phase: 'conflict'; sent: Submission }
+  | Conflict
   | { phase: 'unverified'; sent: Submission; why: 'changed' | 'server' | 'boot' }
   | { phase: 'applied'; sent: Submission };
 
@@ -110,7 +143,10 @@ export type SaveState =
 export interface PreviousVersion {
   server: string;
   bootId: string;
+  mode: string;
   digest: string;
+  /** The digest the checked save put running; Undo holds only while it still runs. */
+  replacedBy: string;
   policy: Effective | null;
   settings: Record<string, unknown>;
 }
@@ -137,6 +173,12 @@ export interface PolicyEditor {
   locked: boolean;
   /** The version the latest checked save replaced, kept for this server and boot. */
   previous: PreviousVersion | null;
+  /**
+   * `previous`, when Undo may review putting it back: the same server and boot, what that save
+   * put running still runs, the draft has no edit, and it is a policy that ran checked or plugin
+   * settings without one.
+   */
+  undoable: PreviousVersion | null;
   change: (edit: (policy: Effective) => Effective) => void;
   undo: () => void;
   discard: () => void;
@@ -144,10 +186,25 @@ export interface PolicyEditor {
   /** Reads the file and the plugin again and opens the confirmation of the draft. */
   review: () => void;
   cancelReview: () => void;
-  /** Sends the reviewed write once. */
-  confirm: () => void;
-  /** Reads again what a write left; it never writes. */
+  /**
+   * Sends the reviewed write once; a first policy needs what became of the copy of the settings
+   * as they are.
+   */
+  confirm: (backup?: Backup | null) => void;
+  /** Reads again what a write left, or after a conflict the file and what runs; it never writes. */
   recheck: () => void;
+  /**
+   * After a conflict where only another part of the file changed: sends the same draft once,
+   * against the file as read since. Another change makes it a conflict again.
+   */
+  confirmElsewhere: () => void;
+  /**
+   * After a conflict: the draft becomes the file's policy with the draft's value for each setting
+   * chosen `draft`, unlocked, to be reviewed and confirmed again. Every difference needs a choice.
+   */
+  choose: (chosen: Record<string, 'file' | 'draft'>) => void;
+  /** Reviews putting back `undoable`, another conditional write. */
+  undoSave: () => void;
   /** After a rejection: edit the version the file holds. */
   fix: () => void;
   /** After a rejection: review putting back the version verified before, when there is one. */
@@ -168,6 +225,16 @@ const LOCKED: SaveState['phase'][] = [
   'conflict',
   'unverified',
 ];
+
+/** The plugin settings; null when the file has no stanza. Any other failure throws. */
+async function readFile(): Promise<PluginSettingsRead | null> {
+  try {
+    return await quotaPilotApi.readPluginSettings();
+  } catch (err: unknown) {
+    if (err instanceof ApiError && err.status === 404 && err.fromPlugin) return null;
+    throw err;
+  }
+}
 
 /** The plugin settings, or why they could not be read (`missing`: the file has no stanza). */
 async function readSettings(): Promise<{ read: PluginSettingsRead | null; missing: boolean }> {
@@ -225,6 +292,9 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     setSaveState(next);
   }, []);
   const [previous, setPrevious] = useState<PreviousVersion | null>(null);
+  // The file a conflict's choices were made against: until a write is sent, a review that reads
+  // the file changed since compares again instead of writing over it.
+  const basis = useRef<PluginSettingsRead | null>(null);
   // Reload drops the draft and asks for the schema again, which starts the next one.
   const [reloads, setReloads] = useState(0);
   const active = wanted || loaded !== null;
@@ -330,6 +400,22 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     ])
       .then(([known, fresh, verdict]) => {
         if (saveRef.current !== opened) return;
+        const since = basis.current;
+        if (since && policy && known.read && known.read.tag !== since.tag) {
+          // The file changed again after its comparison: compare again, never write over it.
+          basis.current = null;
+          const gate = saveGate(fresh, since);
+          enterConflict(
+            submitPolicy(
+              policy,
+              verdict?.valid ? verdict.digest : '',
+              gate.save ? gate.at : 'policy',
+              since,
+              fresh
+            )
+          );
+          return;
+        }
         setSave({
           phase: 'review',
           failure: null,
@@ -351,6 +437,51 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
           setSave({ phase: 'review', review: null, failure: failureOf(err), back, stopped });
       });
   };
+
+  /**
+   * After a write the file refused because it changed: reads the file, what runs and the plugin's
+   * check of the draft again, at once and again on Check again. Never writes.
+   */
+  const readConflict = (sent: Submission, seen: ConflictSeen | null) => {
+    const reading: SaveState = { phase: 'conflict', sent, seen, checking: true, failure: null };
+    setSave(reading);
+    (async () => {
+      const read = await readFile();
+      const fresh = await quotaPilotApi.getPolicySchema();
+      // A policy as the plugin runs it, its digest '' when it turns it away.
+      const asRun = async (settings: Record<string, unknown> | null) => {
+        const policy = policyOf(settings, fresh.defaults);
+        if (policy === fresh.defaults) return { policy, digest: '' };
+        const verdict = await quotaPilotApi.validatePolicy(policy);
+        return verdict.valid
+          ? { policy: verdict.effective ?? policy, digest: verdict.digest }
+          : { policy, digest: '' };
+      };
+      const file = await asRun(read?.subtree ?? null);
+      const original = await asRun(sent.original);
+      const verdict = sent.policy ? await quotaPilotApi.validatePolicy(sent.policy) : null;
+      if (saveRef.current !== reading) return;
+      setSave({
+        phase: 'conflict',
+        sent,
+        checking: false,
+        failure: null,
+        seen: {
+          read,
+          fileDigest: file.digest,
+          original: original.policy,
+          file: file.policy,
+          schema: fresh,
+          verdict,
+          elsewhere: !!read && drafts.sameValue(read.subtree, sent.original),
+        },
+      });
+    })().catch((err: unknown) => {
+      if (saveRef.current === reading)
+        setSave({ ...reading, checking: false, failure: failureOf(err) });
+    });
+  };
+  const enterConflict = (sent: Submission) => readConflict(sent, null);
 
   /** Reads what the write left and says what it proves; never writes. */
   const checkSent = (
@@ -380,7 +511,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
                   : { phase: 'idle', note: 'refused', answer }
                 : { phase: 'uncertain', sent, checking: false, failure: null, answer, back }
             );
-          else if (found.state === 'conflict') setSave({ phase: 'conflict', sent });
+          else if (found.state === 'conflict') enterConflict(sent);
           else setSave({ phase: 'unverified', sent, why: 'changed' });
           return;
         }
@@ -394,10 +525,13 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       const outcome = verify(written, file, digest, fresh);
       setLoaded({ key, running, schema: fresh, failure: null });
       if (outcome.state === 'applied') {
+        basis.current = null;
         setPrevious({
           server: written.server,
           bootId: written.bootId,
+          mode: written.before.mode,
           digest: written.before.digest,
+          replacedBy: written.digest,
           policy: written.before.verified ? written.before.effective : null,
           settings: written.original,
         });
@@ -425,7 +559,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     });
   };
 
-  const confirm = () => {
+  const confirm = (backup: Backup | null = null) => {
     const now = saveRef.current;
     if (now.phase !== 'review' || !now.review || !now.review.gate.save || !now.review.read) return;
     const { review } = now;
@@ -436,7 +570,9 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         // Only the reviewed draft, and only one the plugin checked and runs as it is.
         const verdict = review.verdict;
         if (!review.policy || !verdict?.valid || verdict.errors.length > 0) return null;
-        return submitPolicy(review.policy, verdict.digest, allowed.at, read, schema);
+        // A first policy only with its copy of the settings downloaded or explicitly skipped.
+        if (allowed.at === 'settings' && !backup) return null;
+        return submitPolicy(review.policy, verdict.digest, allowed.at, read, schema, backup);
       }
       if (!review.record || revertUndoes(review.record, read).length > 0) return null;
       return submitAbsent(review.record, read, schema);
@@ -452,11 +588,13 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       if (!sent || !sameRun(fresh, atWrite)) {
         const file = await quotaPilotApi.readPluginSettings().catch(() => null);
         if (saveRef.current !== saving) return;
-        if (file && file.tag !== read.tag) setSave({ phase: 'conflict', sent: reviewed });
+        if (file && file.tag !== read.tag) enterConflict(reviewed);
         else openReview(review.policy, review.record, now.back, 'changed');
         return;
       }
       setSave({ phase: 'saving', sent });
+      // The write itself is now conditional on the file the comparison was made against.
+      basis.current = null;
       quotaPilotApi
         .writePluginSettings(sent.at, sent.body, sent.readTag)
         .then((answer) => {
@@ -467,7 +605,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         })
         .catch((err: unknown) => {
           if (err instanceof ApiError && (err.status === 409 || err.status === 412))
-            setSave({ phase: 'conflict', sent });
+            enterConflict(sent);
           // Any other answer, or none: read before anything else.
           else
             checkSent(
@@ -486,7 +624,66 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     const now = saveRef.current;
     if ((now.phase === 'pending' || now.phase === 'uncertain') && !now.checking)
       checkSent(now.sent, now.phase, now.answer, now.back);
+    // Another change to the file since restarts the comparison.
+    if (now.phase === 'conflict' && !now.checking) readConflict(now.sent, now.seen);
   };
+
+  const confirmElsewhere = () => {
+    const now = saveRef.current;
+    if (now.phase !== 'conflict' || now.checking || !now.seen?.elsewhere || !now.seen.read) return;
+    const { sent, seen } = now;
+    // The same draft, checked again, against the file as read since: one confirmation, one write.
+    setSave({
+      phase: 'review',
+      failure: null,
+      back: null,
+      stopped: null,
+      review: {
+        kind: sent.kind,
+        policy: sent.policy,
+        verdict: seen.verdict,
+        record: sent.kind === 'absent' ? sent.expected : null,
+        read: seen.read,
+        schema: seen.schema,
+        gate: saveGate(seen.schema, seen.read),
+      },
+    });
+    // The plugin settings are exactly as the copy was made of them, so it still holds.
+    confirm(sent.backup);
+  };
+
+  const choose = (chosen: Record<string, 'file' | 'draft'>) => {
+    const now = saveRef.current;
+    if (now.phase !== 'conflict' || now.checking || !now.seen?.read || now.seen.elsewhere) return;
+    const { sent, seen } = now;
+    const read = seen.read!;
+    if (sent.kind !== 'policy' || !sent.policy) return;
+    const rows = differences(seen.original, seen.file, sent.policy);
+    const next = chooseEach(seen.file, rows, chosen);
+    if (!next) return;
+    basis.current = read;
+    reconciled.current = seen.schema.active.effective ?? seen.schema.defaults;
+    setLoaded({ key, running, schema: seen.schema, failure: null });
+    // The file is the new base: Discard returns to it, Undo steps back to it.
+    setHistory(drafts.edit(drafts.startDraft(seen.file), next));
+    setBaseMoved(false);
+    setSave({ phase: 'idle', note: 'merged' });
+  };
+
+  const undoable =
+    previous &&
+    schema &&
+    history &&
+    !drafts.isDirty(history) &&
+    (save.phase === 'idle' || save.phase === 'applied') &&
+    previous.server === schema.server &&
+    previous.bootId === schema.bootId &&
+    schema.active.mode === 'policy' &&
+    schema.active.digest === previous.replacedBy &&
+    !schema.active.rejection &&
+    (previous.policy || !Object.prototype.hasOwnProperty.call(previous.settings, 'policy'))
+      ? previous
+      : null;
 
   return {
     status: !active
@@ -508,6 +705,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     save,
     locked: LOCKED.includes(save.phase),
     previous,
+    undoable,
     change,
     undo: () => mutate(drafts.undo),
     discard: () => {
@@ -527,6 +725,13 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     },
     confirm,
     recheck,
+    confirmElsewhere,
+    choose,
+    undoSave: () => {
+      if (!undoable || isLocked()) return;
+      if (undoable.policy) openReview(undoable.policy, null);
+      else openReview(null, undoable.settings);
+    },
     fix: () => {
       const now = saveRef.current;
       if (now.phase !== 'rejected') return;
@@ -548,6 +753,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       const now = saveRef.current;
       const unanswered = now.phase === 'uncertain' && !now.checking && !now.failure;
       if (now.phase !== 'conflict' && now.phase !== 'unverified' && !unanswered) return;
+      basis.current = null;
       setHistory(null);
       setSave({ phase: 'idle', note: null });
       setReloads((n) => n + 1);
