@@ -244,6 +244,42 @@ func TestAHeaderOnlyFirstTurnAcrossActivation(t *testing.T) {
 	}
 }
 
+// A route to Gemini an earlier version saved leaves the session's own replacement as it is with
+// no route: a used-up Fable turn runs on Opus under legacy settings and under a policy, where the
+// success makes Opus the session's route in place of the Gemini one.
+func TestASavedGeminiRouteLeavesTheSameProviderFallback(t *testing.T) {
+	up := &sent{}
+	s := pluginService(t, 0, map[string][]upstreamReply{"A": up.replies("A", 8, false)})
+	gemini := func(root string) {
+		state.Import(core.Persisted{SchemaVersion: core.SchemaVersion, Routes: map[string]core.Route{
+			root: {Provider: "gemini", Model: "gemini-pro", At: time.Now().Add(-time.Hour)},
+		}})
+	}
+	load(t, legacyYAML)
+	fableUsedUp(t, s)
+	gemini("claude:legacy")
+	raw, _ := json.Marshal(pluginapi.ModelRouteRequest{SourceFormat: "claude", RequestedModel: fableModel, AvailableProviders: []string{"claude", "codex", "gemini"},
+		Headers: http.Header{"X-Claude-Code-Session-Id": {"legacy"}}, Body: []byte(fableTurn())})
+	out, err := route(raw)
+	var env struct{ Result pluginapi.ModelRouteResponse }
+	if err != nil || json.Unmarshal(out, &env) != nil || env.Result.TargetModel != contractModel {
+		t.Fatalf("legacy turn with a saved Gemini route: %+v %v", env.Result, err)
+	}
+	if r := sessionRoute("legacy"); r == nil || r.Model != contractModel || !r.Auto {
+		t.Fatalf("legacy route: %+v", r)
+	}
+	load(t, policyYAML)
+	gemini("claude:same")
+	sendIdentity(t, s, messages, fableTurn(), nativeHeaders(messages, contractKey), false)
+	s.records(t, 1)
+	if got := up.list(); got != "A "+contractModel {
+		t.Fatalf("policy turn with a saved Gemini route: upstream saw %q", got)
+	}
+	if r := sessionRoute("same"); r == nil || r.Model != contractModel || r.From != fableModel || !r.Auto {
+		t.Fatalf("the success did not start the route: %+v", r)
+	}
+}
+
 // usageFable is a Claude usage answer with the shared week weekUsed percent used and Fable's own
 // week fableUsed, both resetting in weekly.
 func usageFable(weekUsed, fableUsed int, weekly time.Duration) func() (int, string) {

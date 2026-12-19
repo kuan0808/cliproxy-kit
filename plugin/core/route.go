@@ -141,7 +141,9 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		available[strings.ToLower(p)] = true
 	}
 
+	// A route to a Google product counts as none: the session's turns go where they would without it.
 	r, routed := s.routeOfLocked(root, in.RequestedModel)
+	routed = routed && !Observed(r.Provider)
 	if routed && !s.routeActiveLocked(root, r) {
 		return RouteDecision{}
 	}
