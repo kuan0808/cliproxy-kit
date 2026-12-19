@@ -128,6 +128,8 @@ export type Snap = {
     fallback_stops?: Record<string, string>
     min_five_hour_left_percent: number
     idle_poll_minutes: number
+    /** The policy's transfer mode, absent under legacy settings: `off` leaves the switch menu no provider. */
+    transfer?: 'suggest' | 'manual' | 'off'
   }
   providers: Record<string, SnapProvider>
   sessions: Record<string, SnapSession>

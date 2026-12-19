@@ -299,6 +299,7 @@ When every account has used up a model, the alert can offer `use <model>` for th
 in `fallback_map`. The `switch` menu works independently, even with quota left and no map.
 It lists the newest model in each recognized product line, up to three per provider. A failed
 refresh keeps the last list. While routed, you can choose another model there or use `back`.
+A policy file's [`transfer`](#configuration) mode can keep the menu alone or turn both away.
 
 Either choice can send the conversation and tool data to the selected provider on **every
 request in this session**, including titles and subagents. The next turn may start cold. With
@@ -414,7 +415,9 @@ filter, the search and the window you look at, and it opens as you left it.
   out. Undo, Discard changes and Restore defaults act on the draft only. Nothing here is saved:
   the page holds the draft, marks the Settings tab while it differs and asks before you leave.
   A replacement list's steps on the same provider would run once the draft is in the policy
-  file, and a model of another provider stays inactive in it. **Quota and waiting** holds the
+  file, and a model of another provider stays inactive in it, with the reason.
+  **Across providers** chooses for every model whether the band keeps its `use <model>` alert and
+  switch menu, the menu alone, or neither. **Quota and waiting** holds the
   timings every model shares (the 5-hour floor, reading interval, idle switches, retry and rests)
   and, apart from them, one model's context limit: each field gives its range, unit and effect
   now, a value the plugin turns away is named at its field, and the bar's
@@ -598,8 +601,10 @@ line left from before 0.3.0 is ignored.
 <details>
 <summary>Optional policy file in this source build</summary>
 
-**Before adopting v1**, back up the four settings above. Keep them if you rely on the band's
-mapped alert, a fallback to another provider, or values such as a 90-minute poll interval. An
+**Before adopting v1**, back up the four settings above. Keep them if you rely on a fallback to
+another provider or values such as a 90-minute poll interval. The band's mapped alert stays under
+v1 only where these settings showed it and the policy's order still lists that target as an
+`ask` step, and only when the plugin sees these settings give way to the policy. An
 upgrade alone keeps the old first turn. Once v1 takes effect, a session header alone cannot
 authorize an automatic first-turn fallback within a provider. That needs verified caller scope.
 While v1 is active, this build blocks requests matching a saved automatic route. Use Back
@@ -640,7 +645,12 @@ in the band to remove that route. The manual switch menu remains available. A le
    no longer lists as an `auto` step ends at the session's next request. The checker
    rejects a step naming its own key's model, duplicates, automatic cycles, malformed keys,
    automatic steps to another provider, unversioned names such as `claude-opus-latest`, and more
-   than 256 keys. `transfer` must keep its default, as in the
+   than 256 keys. `transfer.mode` limits the band's two existing manual routes and adds none:
+   `suggest` (the default) keeps the switch menu and the mapped alert above, `manual` keeps the
+   menu alone, and `off` turns away every route to another provider, even from an older band,
+   while Back and the account switch still work. `remind_below_percent` (0 to 50, `suggest`
+   only) is accepted but sends no reminder yet. See
+   [Transfer mode](docs/architecture.md#transfer-mode) and the
    [example](plugin/policy/example.yaml).
 2. From `plugin/`, run `go run ./cmd/check-policy < snippet.yaml` on the plugin settings alone,
    including the `policy:` key, before applying them. This catches duplicate keys a host may

@@ -292,6 +292,16 @@ export function setValue(policy: Effective, path: string, value: FieldValue): Ef
   return next;
 }
 
+/** The ways a session may reach another provider, in the order Settings offers them. */
+export const TRANSFER_MODES = ['suggest', 'manual', 'off'] as const;
+
+/** Sets how sessions reach another provider; a mode chosen starts without a reminder. */
+export function setTransferMode(policy: Effective, mode: Effective['transfer']['mode']): Effective {
+  const next = copy(policy);
+  next.transfer = { mode, remind_below_percent: 0 };
+  return next;
+}
+
 /**
  * A model's own context limit; null takes it off, so the model inherits the built-in size of its
  * family again. Never a silent zero.

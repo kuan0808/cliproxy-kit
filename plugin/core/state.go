@@ -56,6 +56,9 @@ type Config struct {
 	// ReplacementOrder is the active policy's fallback_map: each source's own order (replacement.go).
 	// Legacy settings use FallbackMap instead; the two are never blended.
 	ReplacementOrder map[string][]policy.Target
+	// Transfer is the policy's transfer mode, which restricts the existing manual routes across
+	// providers (transfer.go); "" under legacy settings, which restrict nothing.
+	Transfer string
 }
 
 var shipped = policy.Defaults().Effective
@@ -387,6 +390,9 @@ type State struct {
 	bindings map[string]*Binding
 	sessions map[string]*session // keyed by root session id
 	routes   map[string]Route    // keyed by root session id
+	// legacyAlert is the fallback map the legacy settings ran when a policy replaced them: the only
+	// evidence a policy's step can keep the band's use alert by (transfer.go). Never a permission.
+	legacyAlert map[string]string
 	// traces describe inbound requests by id until their usage record arrives, so the record can
 	// tell a conversation turn from a side request of the same session; and, once an attempt
 	// answered one, what answered it, so a tool's own record is told from another attempt.
@@ -502,6 +508,7 @@ const settingsRejected = "settings rejected: "
 func (s *State) SetConfig(cfg Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.keepLegacyAlertLocked(cfg.Policy.Mode)
 	s.cfg = cfg.Normalized()
 	s.clearErrorLocked(settingsRejected)
 	s.dirty = true
@@ -604,6 +611,9 @@ type Persisted struct {
 	KeyedAt time.Time            `json:"keyed_at,omitzero"`
 	// Selectors is the caller association of the payer rules' selectors (selector.go).
 	Selectors *SavedSelectors `json:"selectors,omitempty"`
+	// LegacyAlert is the fallback map legacy settings ran before a policy replaced them, kept
+	// while that policy runs (transfer.go).
+	LegacyAlert map[string]string `json:"legacy_alert,omitempty"`
 }
 
 // Identity is the provider account a credential logs in to, and when that was last read.
@@ -807,6 +817,7 @@ func (s *State) Export() Persisted {
 	}
 	p.KeyedAt = s.keyedAt
 	p.Selectors = s.selectors.saved()
+	p.LegacyAlert = s.legacyAlert
 	return p
 }
 
@@ -849,6 +860,11 @@ func (s *State) Import(p Persisted) {
 	}
 	s.keyedAt = p.KeyedAt
 	s.selectors.restore(p.Selectors)
+	// The settings are read before the state: a record outlives a restart only while a policy runs,
+	// so one saved under any other settings is no evidence for a later policy.
+	if s.cfg.Policy.Mode == "policy" && s.legacyAlert == nil {
+		s.legacyAlert = p.LegacyAlert
+	}
 	for h, seen := range p.Clients {
 		if now.Sub(seen) <= clientTTL {
 			s.clients[h] = seen

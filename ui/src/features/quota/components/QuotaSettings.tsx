@@ -27,15 +27,20 @@ import {
   LIMIT_FIELDS,
   otherLimitId,
   problemsByField,
+  problemText,
   sentences,
 } from '../settingsFields';
 import { PickAnswer } from './QuotaSettingsPick';
-import { LimitsSection } from './QuotaSettingsLimits';
+import { LimitsSection, NumberField } from './QuotaSettingsLimits';
 import { ExportPanel, type ExportKind } from './QuotaSettingsExport';
 import styles from './QuotaSettings.module.scss';
 
 /** The providers whose accounts quota-pilot picks, so the only ones an account order names. */
 const ORDER_PROVIDERS = ['claude', 'codex'];
+
+/** The transfer mode's control, which the finder and a problem there focus. */
+const TRANSFER_ID = 'settings-transfer-mode';
+const REMIND = 'transfer.remind_below_percent';
 
 /** The Settings sections: the account and model orders, or quota and waiting. */
 type SettingsSection = 'routing' | 'limits';
@@ -109,12 +114,15 @@ export function QuotaSettings({
     ? problemsByField(shownErrors, draft)
     : new Map<string, QuotaPilotPolicyProblem[]>();
   // A problem no field in this view holds is listed by itself.
-  const held = (field: string) =>
+  const inLimits = (field: string) =>
     LIMIT_FIELDS.includes(field) || field.startsWith('context_lengths:');
+  const inTransfer = (field: string) => field.startsWith('transfer.');
   const loose = [...byField.entries()]
-    .filter(([field]) => !held(field))
+    .filter(([field]) => !inLimits(field) && !inTransfer(field))
     .flatMap(([, problems]) => problems);
-  const limitProblems = shownErrors.length - loose.length;
+  const limitProblems = [...byField.entries()]
+    .filter(([field]) => inLimits(field))
+    .reduce((sum, [, problems]) => sum + problems.length, 0);
 
   useLayoutEffect(() => {
     if (!target) return;
@@ -161,10 +169,10 @@ export function QuotaSettings({
     {
       key: 'transfer remind_below_percent',
       section: 'routing',
-      id: '',
+      id: TRANSFER_ID,
       label: t('quota_settings.find_transfer'),
       help: t('quota_settings.find_transfer_help'),
-      why: t('quota_settings.why_transfer'),
+      why: '',
     },
     ...LIMIT_FIELDS.map((path) => {
       const words = path === 'context_lengths' ? '' : fieldKey(path);
@@ -189,6 +197,8 @@ export function QuotaSettings({
 
   /** Focuses the first control the plugin turned away, in the order the sections show them. */
   const firstProblem = () => {
+    if (byField.has('transfer.mode')) return goTo('routing', TRANSFER_ID, '');
+    if (byField.has(REMIND)) return goTo('routing', fieldId(REMIND), '');
     const own = chosen ? `context_lengths:${chosen.model}` : '';
     const field = LIMIT_FIELDS.map((path) => (path === 'context_lengths' ? own : path)).find(
       (path) => path && byField.has(path)
@@ -310,20 +320,27 @@ export function QuotaSettings({
           noModel={noModel}
           now={nowProp}
         />
-      ) : !chosen ? (
-        <p className={styles.muted}>{all.length === 0 ? t('quota_settings.no_models') : noModel}</p>
       ) : (
-        <Editor
-          key={edited}
-          snapshot={snapshot}
-          editor={editor}
-          provider={chosen.provider}
-          model={chosen.model}
-          models={all}
-          search={search}
-          now={nowProp}
-          announce={setAnnounced}
-        />
+        <>
+          {!chosen ? (
+            <p className={styles.muted}>
+              {all.length === 0 ? t('quota_settings.no_models') : noModel}
+            </p>
+          ) : (
+            <Editor
+              key={edited}
+              snapshot={snapshot}
+              editor={editor}
+              provider={chosen.provider}
+              model={chosen.model}
+              models={all}
+              search={search}
+              now={nowProp}
+              announce={setAnnounced}
+            />
+          )}
+          <TransferCard snapshot={snapshot} editor={editor} problems={byField} />
+        </>
       )}
 
       {ready && <ProblemList problems={loose} />}
@@ -494,6 +511,7 @@ function Editor({
       <Replacements
         snapshot={snapshot}
         editor={editor}
+        draftPick={draftPick}
         provider={provider}
         model={model}
         models={models}
@@ -684,10 +702,26 @@ function AccountOrder({
   );
 }
 
+/** A step on another provider by the preview's reason code: why it never switches on its own. */
+const CROSSING_TEXT: Record<string, string> = {
+  crossing_inactive: 'quota_settings.step_crossing',
+  legacy_alert: 'quota_settings.step_legacy_alert',
+  transfer_manual: 'quota_settings.step_transfer_manual',
+  transfer_off: 'quota_settings.step_transfer_off',
+};
+
+/** The reason code a transfer mode alone gives a step on another provider. */
+const CROSSING_BY_MODE: Record<string, string> = {
+  suggest: 'crossing_inactive',
+  manual: 'transfer_manual',
+  off: 'transfer_off',
+};
+
 /** Which model replaces the edited one when it is used up, staged as a list of its own. */
 function Replacements({
   snapshot,
   editor,
+  draftPick,
   provider,
   model,
   models,
@@ -696,6 +730,7 @@ function Replacements({
 }: {
   snapshot: QuotaPilotSnapshot | null;
   editor: PolicyEditor;
+  draftPick: DraftPickState;
   provider: string;
   model: string;
   models: { provider: string; models: string[] }[];
@@ -730,10 +765,19 @@ function Replacements({
     .reduce((sum, fallback) => sum + fallback.sessions, 0);
   const offer = drafts.exampleFor(provider, model);
   const set = (next: (policy: Effective) => Effective) => editor.change(next);
+  // Why a step on another provider stays inactive, as the plugin's preview says; until it does,
+  // what the draft's transfer mode alone says.
+  const previewed = draftPick.status === 'live' ? draftPick.steps : [];
+  const crossing = (step: Pick<Target, 'provider' | 'model'>) =>
+    previewed.find((p) => p.provider === step.provider && p.model === step.model)?.reasonCode ||
+    CROSSING_BY_MODE[draft.transfer.mode];
   const stepText = (step: Target, index: number, count: number) => {
     const name = modelName(step.model);
     const parts: string[] = [];
-    if (step.provider !== provider) parts.push(t('quota_settings.step_crossing', { model: name }));
+    if (step.provider !== provider)
+      parts.push(
+        t(CROSSING_TEXT[crossing(step)] ?? CROSSING_TEXT.crossing_inactive, { model: name })
+      );
     else
       parts.push(
         t(step.mode === 'auto' ? 'quota_settings.step_auto' : 'quota_settings.step_ask', {
@@ -806,7 +850,7 @@ function Replacements({
               step.provider !== provider || !registered(step)
                 ? stepText(step, index, rule.steps.length)
                 : '',
-            inactive: step.provider !== provider,
+            inactive: step.provider !== provider && crossing(step) !== 'legacy_alert',
             match: matches(search, step.model, modelName(step.model)),
             control:
               step.provider === provider && rule.kind === 'exact' ? (
@@ -965,6 +1009,95 @@ function Replacements({
         <p>{t('quota_settings.manual_body', { model: own })}</p>
         <p>{t('quota_settings.header_turns')}</p>
       </details>
+    </section>
+  );
+}
+
+/**
+ * How a session may reach another provider, for every model: the band's alert and switch menu,
+ * the menu alone, or neither. Only Ask when used up takes a reminder, which this version stages.
+ */
+function TransferCard({
+  snapshot,
+  editor,
+  problems,
+}: {
+  snapshot: QuotaPilotSnapshot | null;
+  editor: PolicyEditor;
+  problems: Map<string, QuotaPilotPolicyProblem[]>;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
+  const transfer = editor.history!.draft.transfer;
+  const field = editor.schema?.fields[REMIND];
+  const modeProblems = problems.get('transfer.mode') ?? [];
+  const remindProblems = problems.get(REMIND) ?? [];
+  // Sessions on another provider now, which off would stop until back is chosen.
+  const routes =
+    transfer.mode === 'off'
+      ? (snapshot?.sessions ?? []).filter((session) => session.crossing).length
+      : 0;
+  return (
+    <section className={styles.card} aria-labelledby="settings-transfer-title">
+      <div className={styles.cardHead}>
+        <h2 className={styles.cardTitle} id="settings-transfer-title">
+          {t('quota_settings.transfer_title')}
+        </h2>
+        <select
+          id={TRANSFER_ID}
+          className={styles.select}
+          aria-label={t('quota_settings.transfer_title')}
+          aria-describedby="settings-transfer-help"
+          aria-invalid={modeProblems.length > 0 || undefined}
+          value={transfer.mode}
+          onChange={(event) =>
+            editor.change((policy) =>
+              drafts.setTransferMode(
+                policy,
+                event.target.value as (typeof drafts.TRANSFER_MODES)[number]
+              )
+            )
+          }
+        >
+          {drafts.TRANSFER_MODES.map((mode) => (
+            <option key={mode} value={mode}>
+              {t(`quota_settings.transfer_${mode}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {modeProblems.length > 0 && (
+        <p className={styles.fieldError}>
+          {modeProblems
+            .map((problem) => problemText(t, problem, transfer.mode, undefined, { max: 0 }, locale))
+            .join(' ')}
+        </p>
+      )}
+      <p className={styles.ruleText}>{t('quota_settings.transfer_scope')}</p>
+      <p className={styles.muted} id="settings-transfer-help">
+        {sentences(locale, [
+          t('quota_settings.transfer_help'),
+          transfer.mode === 'off' ? t('quota_settings.transfer_old_band') : '',
+        ])}
+      </p>
+      {routes > 0 && (
+        <p className={styles.rest}>{t('quota_settings.transfer_routes_off', { count: routes })}</p>
+      )}
+      {(transfer.mode === 'suggest' || transfer.remind_below_percent !== 0) && (
+        <NumberField
+          path={REMIND}
+          id={fieldId(REMIND)}
+          label={t(fieldKey(REMIND))}
+          help={t(`${fieldKey(REMIND)}_help`)}
+          value={transfer.remind_below_percent}
+          field={field}
+          off={field?.min === 0 ? t(`${fieldKey(REMIND)}_off`) : ''}
+          notes={[]}
+          problems={remindProblems}
+          maxRest={null}
+          onChange={(value) => editor.change((policy) => drafts.setValue(policy, REMIND, value))}
+        />
+      )}
     </section>
   );
 }

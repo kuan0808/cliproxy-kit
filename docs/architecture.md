@@ -299,7 +299,8 @@ recorded`.
 
 The map and automatic fallback rules below apply in [legacy mode](#policy-files). Policy v1
 uses [replacement orders](#replacement-orders) instead, and the two are never blended.
-The [manual switch menu](#existing-manual-routes) works in every mode.
+The [manual switch menu](#existing-manual-routes) works in every mode, within the limits of a
+policy's [transfer mode](#transfer-mode).
 
 A model can run out before its account does: Fable has a weekly limit of its own. When the model a
 session asks for is used up on every account of its provider (fresh readings, an account list read
@@ -402,10 +403,12 @@ lines. It stops at the first check that fails, each with a reason code:
 3. The [payer rules](#payer-rules) have their turn. An automatic rule covering the turn whose
    account reads fresh with extra usage left serves the requested model (`same_model_extra`). A
    covered account whose extra usage reading is unknown stops the walk (`extra_usage_unread`).
-4. Each step in order. A step on another provider stops the walk (`crossing_inactive`; dispatch
-   across providers stays off), as does an `ask` step (`ask_unavailable`) and an unread registry
-   (`target_unchecked`). A model no account serves (`target_unserved`) or one used up on every
-   serving account (`target_used_up`) is skipped. An unknown context size (`context_unknown`) or
+4. Each step in order. A step on another provider stops the walk: dispatch across providers stays
+   off. Its code says why: `crossing_inactive`, or `legacy_alert` for the band's earlier alert the
+   [transfer mode](#transfer-mode) keeps, or `transfer_manual` and `transfer_off` under those modes.
+   An `ask` step (`ask_unavailable`) and an unread registry (`target_unchecked`) stop it too. A
+   model no account serves (`target_unserved`) or one used up on every serving account
+   (`target_used_up`) is skipped. An unknown context size (`context_unknown`) or
    a conversation that does not fit (`target_unfit`, with `need` and `limit` in tokens, measured as
    above) stops the walk. Otherwise the step is chosen (`replacement_chosen`). Unknown target quota
    does not skip a step, as in legacy mode.
@@ -447,6 +450,37 @@ including side requests. Back sends `unroute` between turns. Neither command sub
 A manual route expires after 30 days without a routed request. The estimate cannot guarantee
 translated size or tool continuity. New cross-provider actions are unavailable. Wait for a
 reset or use a separate session with an available model.
+
+#### Transfer mode
+
+Policy v1's `transfer.mode` restricts the two existing manual routes and adds no destination, offer
+or command (`plugin/core/transfer.go`). Legacy settings and the shipped defaults keep both routes as
+0.4.1 runs them.
+
+- `suggest`, the default, keeps the switch menu and the alert where the earlier settings gave it.
+  When the running settings change from the flat fields to a policy, the plugin records the flat
+  `fallback_map` that ran. The record is saved with the state while a policy runs; any other
+  settings drop it, and a policy after a policy keeps it. Under a policy, the alert's target is
+  the 0.4.1 computation over that record. It is offered only when that target is on another
+  provider, is the first crossing of the recorded chain, and the policy's matched key names it as
+  an `ask` step and is no broader than the recorded key. A new target, a broader wildcard, an
+  alias, a raw command, a new client or a policy the plugin first loads without the flat fields
+  before it gives no alert. The preview names such a kept step `legacy_alert`; it never runs on
+  its own.
+- `manual` keeps the switch menu alone. No alert is offered, and a crossing step's code is
+  `transfer_manual`.
+- `off` turns away every route to another provider than the requested model's. The plugin rejects
+  the `route` command, from a band of any version, with `routes to another provider are off in
+  the policy`. A route already standing is suspended: routing does not run it, and a main or side
+  request that matches it ends with a message naming Back. The session view keeps `route` for
+  Back with `crossing: true` and a `route_note`. `unroute` and the account switch still work, and
+  the band's switch menu offers no provider while the snapshot's `config.transfer` is `off`.
+  Choosing another mode resumes a standing route. A crossing step's code is `transfer_off`.
+
+`remind_below_percent` (0 to 50) is accepted only under `suggest` (`incompatible_mode`
+otherwise). This build sends no reminder: a value above zero is kept, and `preview` answers
+`reminder: {below_percent, code: "reminder_unavailable", reason}` beside it. The menu itself is
+never filtered by the alert's record, and the alert never adds a model to the menu.
 
 The resource checks the client key, session header, owner and boot. It timestamps commands
 on receipt. Neither the entry point nor the inventory travels with the provider and model.
@@ -1189,8 +1223,8 @@ same policy with the digest it had before the list existed. The boot, wrapper, i
 and host file tag are outside the digest. A matching digest cannot prove persistence or guard a
 write.
 
-Every option but `transfer` supports nondefault values here, and the compiler rejects a
-nondefault `transfer`. In `fallback_map` it rejects a step naming its own key's model
+Every option supports nondefault values here. A `transfer.remind_below_percent` above 0 needs
+`mode: suggest` (`incompatible_mode`). In `fallback_map` the compiler rejects a step naming its own key's model
 (`self_replacement`), a repeated step (`duplicate_target`), automatic steps that lead back to a
 key already walked (`automatic_cycle`; confirmed `ask` steps may point at each other), a key
 that is not `provider:model`, `provider:prefix*` or `provider:*` or a step model holding a
@@ -1632,7 +1666,9 @@ step's mode and why it would be tried or skipped. A step to another provider is 
 can only ask, an unregistered target is skipped, and the card counts the automatic replacement
 routes the draft would stop (`fallbacks`): under a running policy, those whose target the draft's
 order no longer runs as an `auto` step, which end at their next request; while legacy settings run,
-every one, which a policy once active suspends until Back. A named example (Fable's) shows its steps and
+every one, which a policy once active suspends until Back. Each step on another provider says why
+it stays inactive by its code in `preview.replacement.steps`, and until the preview answers, by
+the draft's transfer mode alone. A named example (Fable's) shows its steps and
 touches only that model's key when applied. While `capabilities.options.fallback_map` is true, as
 in this build, a step on the same provider carries no "cannot run yet" mark; a build that refuses
 a list (`policy.fallback_map`, `unsupported`) gets the mark on those steps, and the page shows no
@@ -1668,8 +1704,15 @@ action, and a conversation size to check is sent as `input_tokens` to show how f
 over (`need_tokens`). The page's search box on Settings searches every setting by its words or
 key: a result button opens its section, focuses the field and announces it, and a setting this
 page cannot change says why instead: a model's setting while no model is registered or the
-provider filter leaves none, an account order for another provider, the transfer mode. Restore defaults replaces the whole draft policy with `defaults.policy`; the
-page's own preferences, sessions and their accounts are not touched.
+provider filter leaves none, or an account order for another provider. Restore defaults replaces
+the whole draft policy with `defaults.policy`; the page's own preferences, sessions and their
+accounts are not touched.
+
+The Across providers card under the orders sets [`transfer.mode`](#transfer-mode) for every model.
+Choosing a mode sets `remind_below_percent` to 0, and its field shows only under Ask when used up
+or while it holds a value, labelled as not available yet. Under Never switch providers the card
+says that a band of an earlier version is turned away too, and counts the sessions routed to
+another provider now (`crossing`) that would stop until Back.
 
 **Export only.** Settings has no save: `capabilities.save` is false
 ([ADR-0013](adr/0013-policy-in-the-plugin-settings.md)), so on every proxy the tab says it can only

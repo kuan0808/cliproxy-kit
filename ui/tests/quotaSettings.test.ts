@@ -102,7 +102,7 @@ const problemsOf = (policy: Effective) => {
   const { first_rest_minutes: first, max_rest_minutes: max } = policy.recovery;
   if (typeof first === 'number' && typeof max === 'number' && first > max)
     problems.push({ path: 'policy.recovery.first_rest_minutes', code: 'above_max_rest' });
-  if (Object.keys(policy.fallback_map).length > 0)
+  if (!stepsRun && Object.keys(policy.fallback_map).length > 0)
     problems.push({ path: 'policy.fallback_map', code: 'unsupported' });
   return problems;
 };
@@ -114,6 +114,12 @@ const realFetch = globalThis.fetch;
 let policyStatus: Record<string, unknown> = snapshot.policy;
 /** The plugin cannot answer a preview now, as while it reloads. */
 let previewDown = false;
+/** Replacement orders compile, as in a build that runs them, and the preview walks their steps. */
+let stepsRun = false;
+/** The reason code the preview gives a step on another provider; '' for the draft mode's own. */
+let crossingReason = '';
+/** The sessions the snapshot holds. */
+let sessionsNow: Record<string, unknown> = rawSnapshot.sessions;
 
 /** The plugin, on this machine alone: reads and the two checks answer; anything else is 404. */
 const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -126,12 +132,12 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
   if (method === 'GET' && route === 'snapshot')
     return url.searchParams.has('model')
       ? json(decisionWith(false))
-      : json({ ...snapshot, policy: policyStatus });
+      : json({ ...snapshot, policy: policyStatus, sessions: sessionsNow });
   if (method === 'GET' && route === 'schema')
     return json({
       active:
         policyStatus.mode === 'legacy' ? policyStatus : { ...policyStatus, effective: running },
-      capabilities: { options: { account_order: true, fallback_map: false }, save: false },
+      capabilities: { options: { account_order: true, fallback_map: stepsRun }, save: false },
       defaults: { digest: 'ffff', policy: DEFAULTS },
       schema: policySchema,
       server: { boot_id: 'boot-1' },
@@ -162,6 +168,19 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
       preview: {
         decision: decisionWith(draft.account_order.claude?.by === 'listed').preview,
         context,
+        replacement: {
+          steps: (draft.fallback_map[`claude:${request.model}`] ?? []).map((step) => ({
+            provider: step.provider,
+            model: step.model,
+            reason_code:
+              step.provider === 'claude'
+                ? ''
+                : crossingReason ||
+                  { suggest: 'crossing_inactive', manual: 'transfer_manual', off: 'transfer_off' }[
+                    draft.transfer.mode
+                  ],
+          })),
+        },
       },
     });
   }
@@ -199,6 +218,9 @@ beforeEach(() => {
   calls = [];
   policyStatus = snapshot.policy;
   previewDown = false;
+  stepsRun = false;
+  crossingReason = '';
+  sessionsNow = rawSnapshot.sessions;
   globalThis.fetch = plugin;
   localStorage.clear();
   submitKey('test-key');
@@ -319,7 +341,9 @@ describe('Settings stages, previews and writes nothing', () => {
 
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     expect(text()).toContain('What the example would set for Fable 5.2');
-    expect(text()).toContain('gpt-6.3-astra: another provider, inactive. It is skipped.');
+    expect(text()).toContain(
+      'gpt-6.3-astra: another provider. A new step there is not available yet, so it is skipped; the switch menu still follows the models.'
+    );
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
 
@@ -369,6 +393,81 @@ describe('Settings stages, previews and writes nothing', () => {
     expect(document.body.textContent).toContain(
       '1 match highlighted. The whole list stays in order.'
     );
+    page.unmount();
+  });
+});
+
+describe('Across providers restricts the manual routes and adds none (ticket 22)', () => {
+  const MODE = 'settings-transfer-mode';
+  const REMIND = 'settings-field-transfer-remind-below-percent';
+
+  test('a mode applies to every model, starts without a reminder and counts what off stops', async () => {
+    sessionsNow = {
+      's-cross': {
+        provider: 'codex',
+        model: 'gpt-6.3-astra',
+        requested_model: FABLE,
+        crossing: true,
+        auth_id: '',
+        last_seen: '2026-10-01T00:00:00Z',
+      },
+    };
+    const page = await openSettings();
+    const text = () => document.body.textContent ?? '';
+    const mode = () => document.getElementById(MODE) as HTMLSelectElement;
+    expect(mode().value).toBe('suggest');
+    expect(text()).toContain('Applies to every model');
+    expect(document.getElementById(REMIND)).toBeTruthy();
+    expect(text()).toContain('Remind below (not available yet)');
+    expect(text()).not.toContain('turns it away all the same');
+
+    await page.run(() => choose(mode(), 'off'));
+    await settle(700);
+    expect(lastBody('validate').policy.transfer).toEqual({
+      mode: 'off',
+      remind_below_percent: 0,
+    });
+    expect(document.getElementById(REMIND)).toBeNull();
+    expect(text()).toContain('the plugin turns it away all the same');
+    expect(text()).toContain(
+      '1 session routed to another provider would stop until back is chosen.'
+    );
+
+    await page.run(() => choose(mode(), 'manual'));
+    await settle(700);
+    expect(lastBody('validate').policy.transfer.mode).toBe('manual');
+    expect(text()).not.toContain('would stop until back is chosen');
+    // A band of an earlier version keeps its menu under manual: only off turns it away.
+    expect(text()).not.toContain('turns it away all the same');
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('a step on another provider says the preview’s reason, never that it runs', async () => {
+    stepsRun = true;
+    crossingReason = 'legacy_alert';
+    const page = await openSettings();
+    const text = () => document.body.textContent ?? '';
+    await page.run(() => byText(document, 'Try the Fable example')!.click());
+    await page.run(() => byText(document, 'Apply to the draft')!.click());
+    await settle(700);
+    expect(text()).toContain(
+      'gpt-6.3-astra: another provider. The band keeps the use alert the earlier settings showed for it; it never switches on its own.'
+    );
+
+    crossingReason = '';
+    await page.run(() => choose(document.getElementById(MODE), 'manual'));
+    await settle(700);
+    expect(text()).toContain(
+      'gpt-6.3-astra: another provider. "Only by hand" keeps the switch menu alone, so this step is skipped.'
+    );
+    await page.run(() => choose(document.getElementById(MODE), 'off'));
+    await settle(700);
+    expect(text()).toContain(
+      'gpt-6.3-astra: another provider, which this policy turns off. It is skipped.'
+    );
+    expect(text()).not.toContain('The band keeps the use alert');
+    expect(writes()).toEqual([]);
     page.unmount();
   });
 });
@@ -769,15 +868,14 @@ describe('the finder reaches any setting from the search', () => {
     page.unmount();
   });
 
-  test('a setting this page cannot change says why', async () => {
+  test('the transfer mode is found and takes focus', async () => {
     const page = await mount(createElement(searched('providers', () => {})));
     await settle(700);
-    expect(document.body.textContent).toContain(
-      'Accounts and models · Across providers and early reminders: not changed here.'
+    await page.run(() =>
+      byText(document, 'Accounts and models · Across providers and early reminders')!.click()
     );
-    expect(
-      byText(document, 'Accounts and models · Across providers and early reminders')
-    ).toBeUndefined();
+    await settle(100);
+    expect(document.activeElement?.id).toBe('settings-transfer-mode');
     page.unmount();
   });
 

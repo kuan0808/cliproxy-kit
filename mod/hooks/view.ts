@@ -235,8 +235,9 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   // The provider the session asks for, which `back` returns a routed session to.
   const original = acct?.session.requested_model ? providerOfModel(acct.session.requested_model) : acct?.provider ?? ''
   // Providers this proxy has accounts and models for: the switch menu offers the others, and while
-  // routed the route's own too, for another of its models.
-  const switchProviders = acct && snap
+  // routed the route's own too, for another of its models. None while a policy turns routes to
+  // another provider off; a plugin that does not say so keeps the menu.
+  const switchProviders = acct && snap && snap.config.transfer !== 'off'
     ? Object.keys(snap.providers).filter(p => (route ? p !== original : p !== acct.provider) && latestModels(models, p).length)
     : []
   // Commands reach the proxy as the snapshot does: not while it gives none.

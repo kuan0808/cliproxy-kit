@@ -195,7 +195,9 @@ export function savedRouteFor(session: SnapSession | undefined, asked: string): 
 
 export function routeFor(session: SnapSession | undefined, asked: string): SnapSession['route'] {
   const route = savedRouteFor(session, asked)
-  return route?.auto && route.model !== session?.model ? undefined : route
+  // A route the plugin suspends (an automatic one a policy did not commit, or one to another
+  // provider a policy turned off) is kept for back, but the next turn does not run it.
+  return route && route.model !== session?.model ? undefined : route
 }
 
 export function windowOf(cred: SnapCred | undefined, kind: string): SnapWindow | undefined {

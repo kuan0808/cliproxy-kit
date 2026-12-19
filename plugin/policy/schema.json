@@ -372,10 +372,10 @@
               "default": "suggest",
               "x-help-id": "policy.transfer.mode",
               "x-help": {
-                "en": "Choose whether to allow the existing alert and menu.",
-                "zh-TW": "選擇是否保留原有提示和選單。",
-                "zh-CN": "选择是否保留原有提示和菜单。",
-                "ru": "Разрешить прежние оповещения и меню."
+                "en": "suggest keeps the existing alert and menu; manual keeps the menu alone; off turns both away. Back always works.",
+                "zh-TW": "suggest 保留原有提示和選單；manual 只保留選單；off 兩者都擋，仍可用 back 換回。",
+                "zh-CN": "suggest 保留原有提示和菜单；manual 只保留菜单；off 两者都拦，仍可用 back 换回。",
+                "ru": "suggest оставляет прежние оповещение и меню; manual оставляет только меню; off отклоняет оба. back работает всегда."
               },
               "x-control": "select",
               "x-unit": null
@@ -387,10 +387,10 @@
               "default": 0,
               "x-help-id": "policy.transfer.remind_below_percent",
               "x-help": {
-                "en": "Early reminders are unavailable. Leave at zero.",
-                "zh-TW": "尚未開放提前提醒。請保留 0。",
-                "zh-CN": "暂不支持提前提醒。请保留 0。",
-                "ru": "Ранние напоминания недоступны. Оставьте ноль."
+                "en": "Early reminders are not available yet: a value above zero is kept and sends none.",
+                "zh-TW": "尚未開放提前提醒：大於 0 的值會保留，但不會提醒。",
+                "zh-CN": "暂未开放提前提醒：大于 0 的值会保留，但不会提醒。",
+                "ru": "Ранние напоминания пока недоступны: значение больше нуля сохраняется, но напоминаний нет."
               },
               "x-control": "number",
               "x-unit": "percent"

@@ -46,7 +46,10 @@ const (
 // Why a step comes out as it does (ReplacementStep.ReasonCode).
 const (
 	StepReplacement    = "replacement_chosen"
-	StepCrossing       = "crossing_inactive" // another provider: inactive for dispatch in this build
+	StepCrossing       = "crossing_inactive" // another provider: a new destination, inactive in this build
+	StepLegacyAlert    = "legacy_alert"      // another provider: the band's use alert the legacy settings showed, kept
+	StepTransferManual = "transfer_manual"   // another provider: manual mode keeps the band's switch menu only
+	StepTransferOff    = "transfer_off"      // another provider: the policy turns routes there off
 	StepAsk            = "ask_unavailable"   // a step that asks: no confirmation exists in this build
 	StepUnchecked      = "target_unchecked"  // the accounts serving it are not all known
 	StepUnserved       = "target_unserved"   // no enabled account serves it
@@ -72,6 +75,9 @@ var replaceReasons = map[string]string{
 	ReplaceStepStopped:     "used up on every account; a step of its order cannot run",
 	StepReplacement:        "the first step that can serve",
 	StepCrossing:           "a replacement on another provider is not available in this build",
+	StepLegacyAlert:        "kept as the band's use alert the earlier settings showed; it never runs on its own",
+	StepTransferManual:     "in manual mode only the band's switch menu goes to another provider",
+	StepTransferOff:        "routes to another provider are off in the policy",
 	StepAsk:                "a step that asks for confirmation is not available in this build",
 	StepUnchecked:          "the accounts serving this model are not all known",
 	StepUnserved:           "no enabled account serves this model",
@@ -133,9 +139,14 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 	w := Replacement{Provider: in.provider, Model: in.model, Outcome: ReplaceRequested, Steps: []ReplacementStep{}}
 	source, order, found := policy.Rule(s.cfg.ReplacementOrder, in.provider, in.model)
 	w.Source = source
+	// A step on another provider never runs on its own, so it says why from the start, reached or not.
 	for _, t := range order {
+		code := StepWalkEnded
+		if t.Provider != in.provider {
+			code = s.crossingLocked(in, t)
+		}
 		w.Steps = append(w.Steps, ReplacementStep{Provider: t.Provider, Model: t.Model, Mode: t.Mode, Outcome: StepNotReached,
-			ReasonCode: StepWalkEnded, Reason: replaceReasons[StepWalkEnded]})
+			ReasonCode: code, Reason: replaceReasons[code]})
 	}
 	end := func(code string, params map[string]string) Replacement {
 		w.ReasonCode, w.Reason, w.Params = code, replaceReasons[code], params
@@ -190,7 +201,7 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 // a destination known not to serve, or used up on every account serving it, is skipped.
 func (s *State) stepLocked(in walkInput, t policy.Target, now time.Time) (outcome, code string, params map[string]string) {
 	if t.Provider != in.provider {
-		return StepStopped, StepCrossing, nil
+		return StepStopped, s.crossingLocked(in, t), nil
 	}
 	if t.Mode != "auto" {
 		return StepStopped, StepAsk, nil
@@ -212,6 +223,20 @@ func (s *State) stepLocked(in walkInput, t policy.Target, now time.Time) (outcom
 		return StepStopped, StepTooLong, map[string]string{"need": strconv.Itoa(in.need), "limit": strconv.Itoa(limit)}
 	}
 	return StepChosen, StepReplacement, nil
+}
+
+// crossingLocked is why a step on another provider does not run: what the transfer mode leaves of
+// the existing manual routes, and, in suggest mode, whether the step keeps the legacy alert.
+func (s *State) crossingLocked(in walkInput, t policy.Target) string {
+	switch {
+	case s.cfg.Transfer == TransferOff:
+		return StepTransferOff
+	case s.cfg.Transfer == TransferManual:
+		return StepTransferManual
+	case s.legacyStepLocked(in.provider, in.model, t):
+		return StepLegacyAlert
+	}
+	return StepCrossing
 }
 
 // spentOn is whether at least one account is known to serve the model and every such account is

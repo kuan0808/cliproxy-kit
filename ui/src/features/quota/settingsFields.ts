@@ -97,6 +97,8 @@ export function problemText(
       return t('quota_settings.error_range', { range });
     case 'precision':
       return t('quota_settings.error_precision', { range });
+    case 'incompatible_mode':
+      return t('quota_settings.error_incompatible_mode');
     case 'above_max_rest':
       return t('quota_settings.error_above_max_rest', {
         max: typeof draft.max === 'number' ? amount(t, draft.max, 'minutes', locale) : '',

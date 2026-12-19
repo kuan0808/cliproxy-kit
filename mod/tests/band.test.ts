@@ -780,6 +780,47 @@ test('switch walks from the provider to its newest models and routes the session
 })
 
 
+test('under transfer off the menu offers no provider, and a suspended route keeps back', async ($, on) => {
+  const codex = { health: 'healthy', credentials: [{ id: 'codex-k', auth_index: '3', label: 'k•••', order: 1, tier: 1, reason: 'weekly quota resets soonest', sessions: 0, windows: [] }] }
+  const note = 'Routes to another provider are off in the policy. Use back in the band to return to the model this session asks for.'
+  const off: Snap = {
+    ...SNAP,
+    config: { ...SNAP.config, fallback_map: {}, transfer: 'off' },
+    providers: { ...SNAP.providers, codex },
+    sessions: {
+      s1: {
+        ...SNAP.sessions.s1!, requested_model: 'claude-opus-5-5', route_note: note,
+        route: { provider: 'codex', model: 'gpt-6.1-sol', auto: false, at: iso(-60_000) },
+      },
+    },
+  }
+  stubSession(on, off)
+  models = [{ id: 'gpt-6.1-sol', owned_by: 'openai', created: 3 }] // listed, yet not offered
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+  expect(await ui.find({ text: /^→ gpt-6.1-sol$/ })).toBeUndefined() // the next turn does not run it
+  expect(await ui.find({ text: /Routes to another provider are off in the policy/ })).toBeDefined()
+  await ui.press({ key: 'switch' })
+  expect(await ui.find({ key: 'to-claude-k' })).toBeDefined() // the account switch stays
+  expect(await ui.find({ key: 'prov-codex' })).toBeUndefined()
+  await ui.press({ key: 'unroute' })
+  expect(commands).toMatchObject([{ action: 'unroute', session: 's1' }])
+  await ui.unmount()
+})
+
+test('under transfer manual the menu keeps every provider it lists', async ($, on) => {
+  const codex = { health: 'healthy', credentials: [{ id: 'codex-k', auth_index: '3', label: 'k•••', order: 1, tier: 1, reason: 'weekly quota resets soonest', sessions: 0, windows: [] }] }
+  stubSession(on, { ...SNAP, config: { ...SNAP.config, fallback_map: {}, transfer: 'manual' }, providers: { ...SNAP.providers, codex } })
+  models = [{ id: 'gpt-6.1-sol', owned_by: 'openai', created: 3 }]
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+  await ui.press({ key: 'switch' })
+  await ui.press({ key: 'prov-codex' })
+  await ui.press({ key: 'model-gpt-6.1-sol' })
+  expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6.1-sol', session: 's1' }])
+  await ui.unmount()
+})
+
 test('cards on request while Claude works, one line on request while it waits', async ($, on) => {
   stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)

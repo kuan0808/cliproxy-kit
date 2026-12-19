@@ -83,8 +83,9 @@ func Locales() []string {
 
 // defaultOnly are the option groups this build runs only at their defaults: no nondefault behavior
 // may silently run with the old evaluator. A slice that implements a group takes it off here,
-// which changes both what Compile accepts and what Capabilities reports.
-var defaultOnly = []string{"transfer"}
+// which changes both what Compile accepts and what Capabilities reports. None is left: transfer
+// restricts the existing manual routes, and a reminder above zero is kept but sends nothing.
+var defaultOnly []string
 
 // OrderProviders are the providers whose picks quota-pilot makes, so the only ones an account order
 // can name: the proxy selects for every other one itself.

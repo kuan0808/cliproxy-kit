@@ -117,7 +117,7 @@ func TestPolicyRejection(t *testing.T) {
 		t.Fatal(bad)
 	}
 	good := p.load(mixed+"{version: 1, idle_poll_minutes: 22}", false)
-	for _, badPolicy := range []string{"null", "{}", "{version: 9}", "{version: 1, secret_name: secret_value}", "{version: 1, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}}", "{version: 1, idle_poll_minutes: 31, transfer: {mode: off}}"} {
+	for _, badPolicy := range []string{"null", "{}", "{version: 9}", "{version: 1, secret_name: secret_value}", "{version: 1, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}}", "{version: 1, idle_poll_minutes: 31, transfer: {mode: off, remind_below_percent: 5}}"} {
 		hot := p.load(mixed+badPolicy, false)
 		if hot.Get("policy.mode").Str != "policy" || hot.Get("policy.digest").Str != good.Get("policy.digest").Str || hot.Get("config.idle_poll_minutes").Int() != 22 || !hot.Get("policy.rejection.code").Exists() || strings.Contains(hot.Raw, "secret") || len(p.fields) != 0 {
 			t.Fatal(hot)

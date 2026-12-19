@@ -192,6 +192,16 @@ export interface QuotaPilotPolicyVerdict {
   decision: QuotaPilotDecision | null;
   /** Preview only: the requested model's context window under the draft. */
   context: QuotaPilotContextLimit | null;
+  /** Preview only: each step of the requested model's replacement order, with why it does what it does. */
+  steps: QuotaPilotReplacementStep[];
+}
+
+/** A step of a replacement order as the plugin's preview walked it. */
+export interface QuotaPilotReplacementStep {
+  provider: string;
+  model: string;
+  /** For a step on another provider: crossing_inactive, legacy_alert, transfer_manual or transfer_off. */
+  reasonCode: string;
 }
 
 /** A session the plugin holds: its raw id, which a model view's preview can be asked for. */
@@ -202,6 +212,8 @@ export interface QuotaPilotSessionInUse {
   authId: string;
   authLabel: string;
   lastSeenMs: number | null;
+  /** Runs a model of another provider than the one asked for, which transfer mode off stops. */
+  crossing: boolean;
 }
 
 /**

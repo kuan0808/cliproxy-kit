@@ -230,6 +230,7 @@ export function normalizeQuotaPilotSnapshot(value: unknown): QuotaPilotSnapshot 
             authId: asString(session.auth_id),
             authLabel: asString(session.auth_label),
             lastSeenMs: asInstantMs(session.last_seen),
+            crossing: session.crossing === true,
           }))
           .filter((session) => session.id.trim() && session.provider)
           .sort((a, b) => (b.lastSeenMs ?? 0) - (a.lastSeenMs ?? 0) || a.id.localeCompare(b.id))
@@ -346,6 +347,18 @@ export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPoli
       : null,
     decision: isRecord(value.preview) ? normalizeDecision(value.preview.decision) : null,
     context: isRecord(value.preview) ? normalizeContextLimit(value.preview.context) : null,
+    steps:
+      isRecord(value.preview) && isRecord(value.preview.replacement)
+        ? listOf(value.preview.replacement.steps, (step) =>
+            isRecord(step)
+              ? {
+                  provider: asString(step.provider),
+                  model: asString(step.model),
+                  reasonCode: asString(step.reason_code),
+                }
+              : null
+          )
+        : [],
   };
 }
 

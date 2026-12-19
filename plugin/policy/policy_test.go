@@ -97,7 +97,6 @@ func TestPolicyFileChecks(t *testing.T) {
 		{"policy: {version: 1, recovery: {max_rest_minutes: 61}}", "out_of_range"},
 		{"policy: {version: 1, recovery: {retry_window_seconds: 2.5}}", "expected_integer"},
 		{"policy: {version: 1, transfer: {mode: off, remind_below_percent: 10}}", "incompatible_mode"},
-		{"policy: {version: 1, transfer: {remind_below_percent: 10}}", "unsupported"},
 		{"policy: {version: 1, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}}", "above_max_rest"},
 		{"policy: [", "invalid_document"},
 		{"policy: {version: 1}\n---\n{}", "invalid_document"},
@@ -337,20 +336,20 @@ func TestPayerRuleChecks(t *testing.T) {
 	}
 }
 
-// Rules open no guard this build keeps closed: transfer stays default-only.
-func TestPayerRulesKeepOldGuardsClosed(t *testing.T) {
+// Every option takes a value other than its default: transfer restricts the existing manual
+// routes, and a reminder in suggest mode is kept though none is sent.
+func TestEveryOptionTakesANondefaultValue(t *testing.T) {
 	rules := "claude_extra_usage: [" + ruleA + ", manual: true, automatic: true}]"
-	for _, tc := range []struct{ fields, path string }{
-		{"transfer: {mode: off}", "policy.transfer.mode"},
-	} {
-		_, problem := policy.Read([]byte("policy: {version: 1, " + rules + ", " + tc.fields + "}"))
-		if problem == nil || problem.Code != "unsupported" || problem.Path != tc.path {
-			t.Errorf("%s: %v", tc.fields, problem)
+	for _, transfer := range []string{"{mode: off}", "{mode: manual}", "{mode: suggest, remind_below_percent: 50}"} {
+		got, problem := policy.Read([]byte("policy: {version: 1, " + rules + ", transfer: " + transfer + "}"))
+		if problem != nil || got.Revision.Transfer.Mode == "" {
+			t.Errorf("%s: %v", transfer, problem)
 		}
 	}
-	caps := policy.Capabilities()
-	if !caps["claude_extra_usage"] || caps["transfer"] || !caps["fallback_map"] {
-		t.Fatal(caps)
+	for name, on := range policy.Capabilities() {
+		if !on {
+			t.Errorf("%s runs only at its default", name)
+		}
 	}
 }
 

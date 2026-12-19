@@ -268,6 +268,7 @@ func revisionConfig(status policy.Status, rev policy.Revision) core.Config {
 		AccountOrder:           rev.AccountOrder,
 		Switching:              &rev.Switching,
 		ReplacementOrder:       rev.FallbackMap,
+		Transfer:               rev.Transfer.Mode,
 	}
 }
 

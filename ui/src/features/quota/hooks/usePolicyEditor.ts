@@ -161,6 +161,8 @@ export type DraftPickState =
       runningContext: QuotaPilotContextLimit | null;
       /** The plugin turned the draft away; its problems. */
       errors: QuotaPilotPolicyVerdict['errors'];
+      /** The model's replacement steps as the preview walked them. */
+      steps: QuotaPilotPolicyVerdict['steps'];
     }
   | {
       status: 'unavailable';
@@ -211,6 +213,7 @@ export function useDraftPick(
                 pick: buildLedgerPick({ serving: view.serving, preview: verdict.decision }),
                 leftOut: false,
                 errors: verdict.errors,
+                steps: verdict.steps,
                 context: verdict.context,
                 runningContext: view.serving.context,
               }

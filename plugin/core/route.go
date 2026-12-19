@@ -82,8 +82,10 @@ func (s *State) routeOfLocked(root, requested string) (Route, bool) {
 	return r, ok && (r.From == "" || r.From == modelKey(requested))
 }
 
-func (s *State) routeActiveLocked(r Route) bool {
-	return !r.Auto || r.qualified || !s.scopedLocked()
+// routeActiveLocked is whether the session's route runs: not an automatic one policy v1 did not
+// commit, nor one to another provider the policy turned off (transfer.go).
+func (s *State) routeActiveLocked(root string, r Route) bool {
+	return (!r.Auto || r.qualified || !s.scopedLocked()) && !s.transferOffLocked(root, r)
 }
 
 // scopedLocked is policy v1 in effect: an automatic replacement then needs a verified caller.
@@ -139,7 +141,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	}
 
 	r, routed := s.routeOfLocked(root, in.RequestedModel)
-	if routed && !s.routeActiveLocked(r) {
+	if routed && !s.routeActiveLocked(root, r) {
 		return RouteDecision{}
 	}
 	// Under policy v1 an automatic route runs only while the requested model's order names its
@@ -220,7 +222,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		}
 		note = w.note()
 	case s.healthLocked(from, in.RequestedModel, now) == "exhausted":
-		to, note = s.fallbackLocked(from, in.RequestedModel, available, now, true)
+		to, note = s.fallbackLocked(s.cfg.FallbackMap, from, in.RequestedModel, available, now, true)
 		if to.Model != "" {
 			if note = s.fitsLocked(to.Model, needOf(sess, in)); note != "" {
 				to = Route{}
@@ -255,16 +257,17 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: reason}
 }
 
-// fallbackOf is what the fallback map names for a model: the entry of the longest key its id
-// starts with, else its provider's. A value is a model, or provider:model.
-func (s *State) fallbackOf(source, model string) (provider, target string) {
+// fallbackOf is what a fallback map names for a model: the entry of the longest key its id starts
+// with, else its provider's, and that key. A value is a model, or provider:model.
+func fallbackOf(m map[string]string, source, model string) (key, provider, target string) {
 	id, key := modelKey(model), source
-	for k := range s.cfg.FallbackMap {
+	for k := range m {
 		if k != "" && strings.HasPrefix(id, k) && (len(k) > len(key) || !strings.HasPrefix(id, key)) {
 			key = k
 		}
 	}
-	return fallbackTarget(s.cfg.FallbackMap[key])
+	provider, target = fallbackTarget(m[key])
+	return key, provider, target
 }
 
 // fallbackTarget reads a fallback map value: "provider:model", or a model of the provider its id
@@ -280,10 +283,10 @@ func fallbackTarget(value string) (provider, model string) {
 // first model that can serve: what the map names for it, and for that in turn when it is used up
 // too. An automatic lookup stops silently at a provider boundary. Only a manual route command
 // can authorize crossing it.
-func (s *State) fallbackLocked(from, requested string, available map[string]bool, now time.Time, automatic bool) (Route, string) {
+func (s *State) fallbackLocked(m map[string]string, from, requested string, available map[string]bool, now time.Time, automatic bool) (Route, string) {
 	seen := map[string]bool{from + ":" + modelKey(requested): true}
 	for source, model := from, requested; ; {
-		provider, target := s.fallbackOf(source, model)
+		_, provider, target := fallbackOf(m, source, model)
 		crossing := provider != from
 		switch {
 		case automatic && crossing:
@@ -600,7 +603,12 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 	if redirect && r.Auto && !r.qualified && s.cfg.Policy.Mode == "policy" {
 		return InterceptDecision{Terminate: true, Message: suspendedFallback}
 	}
-	if redirect && s.routeActiveLocked(r) {
+	// A route the user chose to another provider, which the policy now turns off: suspended, so the
+	// request goes neither there nor, unasked, back to the model the session asks for.
+	if redirect && s.transferOffLocked(root, r) {
+		return InterceptDecision{Terminate: true, Message: "quota-pilot: " + transferOffNote}
+	}
+	if redirect && s.routeActiveLocked(root, r) {
 		// A thread keeps one model, on one provider: its continuation cannot run on another.
 		if in.Thread != "" {
 			s.replayLineLocked(in, root, "route", now)

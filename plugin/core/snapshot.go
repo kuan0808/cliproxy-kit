@@ -121,8 +121,13 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		if cmd.Provider == "" || cmd.Model == "" {
 			return "route needs provider and model"
 		}
+		r := Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now}
+		// Whichever band sent it, the menu or the alert: a route the policy turns off never starts.
+		if s.transferOffLocked(root, r) {
+			return "routes to another provider are off in the policy"
+		}
 		// No account is chosen until the first routed reply, so a route writes no switch record.
-		s.startRouteLocked(root, Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now}, "user", "", now)
+		s.startRouteLocked(root, r, "user", "", now)
 		sess.Generation++
 		sess.GenerationAt = now
 		s.endEpisodesOfLocked(root)
@@ -187,6 +192,10 @@ type SnapshotConfig struct {
 	// FallbackStops marks the fallback map's entries whose target cannot be checked or that no
 	// account serves (docs/adr/0008), by key: StopUnchecked or StopUnserved.
 	FallbackStops map[string]string `json:"fallback_stops,omitempty"`
+	// Transfer is the policy's transfer mode (transfer.go), absent under legacy settings: a band
+	// offers no route to another provider while it is off. A band that does not read it still has
+	// such a command turned away.
+	Transfer string `json:"transfer,omitempty"`
 }
 
 // ProviderView lists a provider's credentials in routing order.
@@ -272,17 +281,20 @@ type FallbackOffer struct {
 // and AuthID reflect only active routes. A suspended route stays in Route for Back.
 // ServedAuthID answered the last turn and can differ from AuthID after a switch.
 type SessionView struct {
-	Provider       string  `json:"provider"`
-	Model          string  `json:"model"`
-	RequestedModel string  `json:"requested_model,omitempty"`
-	RouteNote      string  `json:"route_note,omitempty"`
-	AuthID         string  `json:"auth_id"`
-	ServedAuthID   string  `json:"served_auth_id,omitempty"`
-	AuthLabel      string  `json:"auth_label"`
-	BindingReason  string  `json:"binding_reason"`
-	Switched       bool    `json:"switched,omitempty"` // the user chose this account
-	Route          *Route  `json:"route,omitempty"`
-	LastSwitch     *Switch `json:"last_switch,omitempty"`
+	Provider       string `json:"provider"`
+	Model          string `json:"model"`
+	RequestedModel string `json:"requested_model,omitempty"`
+	RouteNote      string `json:"route_note,omitempty"`
+	AuthID         string `json:"auth_id"`
+	ServedAuthID   string `json:"served_auth_id,omitempty"`
+	AuthLabel      string `json:"auth_label"`
+	BindingReason  string `json:"binding_reason"`
+	Switched       bool   `json:"switched,omitempty"` // the user chose this account
+	Route          *Route `json:"route,omitempty"`
+	// Crossing marks a Route to another provider than the requested model's, which transfer mode
+	// off suspends.
+	Crossing   bool    `json:"crossing,omitempty"`
+	LastSwitch *Switch `json:"last_switch,omitempty"`
 
 	Fallback *FallbackOffer `json:"fallback,omitempty"`
 
@@ -439,6 +451,7 @@ func (s *State) buildLocked() Snapshot {
 			MinFiveHourLeftPercent: s.cfg.MinFiveHourLeftPercent,
 			IdlePollMinutes:        s.cfg.IdlePollMinutes,
 			FallbackStops:          s.stopsLocked(),
+			Transfer:               s.cfg.Transfer,
 		},
 		Providers:   map[string]*ProviderView{},
 		Sessions:    map[string]*SessionView{},
@@ -459,7 +472,7 @@ func (s *State) buildLocked() Snapshot {
 		if v.AuthID != "" && now.Sub(sess.LastSeen) <= activeAfter {
 			sessionsPerCred[v.AuthID]++
 		}
-		if r := v.Route; r != nil && r.Auto && r.From != "" && s.routeActiveLocked(*r) && now.Sub(sess.LastSeen) <= activeAfter {
+		if r := v.Route; r != nil && r.Auto && r.From != "" && s.routeActiveLocked(root, *r) && now.Sub(sess.LastSeen) <= activeAfter {
 			fallbacks[FallbackView{From: r.From, Model: r.Model}]++
 		}
 		s.fillImminentLocked(v, root, sess, now)
@@ -531,7 +544,7 @@ func (s *State) nextLocked(root string, sess *session) (provider, model string) 
 	if p := ProviderOfModel(sess.RequestedModel); p != "" {
 		provider, model = p, sess.RequestedModel
 	}
-	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok && s.routeActiveLocked(r) {
+	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok && s.routeActiveLocked(root, r) {
 		provider, model = r.Provider, r.Model
 	}
 	return provider, model
@@ -545,22 +558,22 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 	v.Provider, v.Model = s.nextLocked(root, sess)
 	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok {
 		v.Route = &r
+		v.Crossing = s.crossesLocked(root, r)
 		if r.Auto && !r.qualified && s.cfg.Policy.Mode == "policy" {
 			v.RouteNote = suspendedFallback
 		}
+		if s.transferOffLocked(root, r) {
+			v.RouteNote = transferOffNote
+		}
 	}
 	now := s.now()
-	model := s.lookupModelLocked(sess, v.Route, v.Model)
+	model := s.lookupModelLocked(root, sess, v.Route, v.Model)
 	if sw := sess.LastSwitch; sw != nil && sw.Kind != "" && sw.Kind != MoveUser && s.canTakeLocked(sw.From, model, now) {
 		v.SwitchBack = sw.From
 	}
 	v.Retry, v.RetryOutcome = s.retryViewLocked(v.Provider, root, model, now), sess.RetryOutcome
 	if s.healthLocked(v.Provider, v.Model, now) == "exhausted" {
-		available := map[string]bool{}
-		for _, c := range s.creds {
-			available[c.Provider] = true
-		}
-		if to, _ := s.fallbackLocked(v.Provider, v.Model, available, now, false); to.Model != "" {
+		if to, ok := s.alertLocked(v.Provider, v.Model, now); ok {
 			v.Fallback = &FallbackOffer{Provider: to.Provider, Model: to.Model}
 		}
 	}
@@ -583,8 +596,8 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 
 // lookupModelLocked is the model the proxy's picks name for a session's next turn: the one its last
 // turn was picked for (an alias as the client named it), else where its next turn goes.
-func (s *State) lookupModelLocked(sess *session, route *Route, next string) string {
-	if sess.RoutedModel != "" && (route == nil || s.routeActiveLocked(*route)) {
+func (s *State) lookupModelLocked(root string, sess *session, route *Route, next string) string {
+	if sess.RoutedModel != "" && (route == nil || s.routeActiveLocked(root, *route)) {
 		return sess.RoutedModel
 	}
 	return next
@@ -604,7 +617,7 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 		model = v.RequestedModel
 	}
 	r := s.classifyLocked(c, model, now)
-	hung := s.hung[episodeKey{v.Provider + "|" + root, modelKey(s.lookupModelLocked(sess, v.Route, model))}]
+	hung := s.hung[episodeKey{v.Provider + "|" + root, modelKey(s.lookupModelLocked(root, sess, v.Route, model))}]
 	if r.Resting || hung {
 		// Its next turn goes to the account a failover would take now, when one is known to be
 		// offered: no warning without it.
@@ -774,8 +787,8 @@ func (s *State) contextsLocked() map[string]int {
 		out[k] = v
 	}
 	var models []string
-	for _, r := range s.routes {
-		if s.routeActiveLocked(r) {
+	for root, r := range s.routes {
+		if s.routeActiveLocked(root, r) {
 			models = append(models, r.Model)
 		}
 	}
