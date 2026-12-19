@@ -416,7 +416,12 @@ or `step_stopped`. A chosen step routes only a turn with
 turn succeeds, is committed only then, and is never saved as a legacy route. Each later main turn
 on the route decides again from the requested model's key: a replacement used up on its exact
 serving set, or one no enabled account serves any longer, moves on to the next step, and the
-session returns after an idle rest once the requested model can serve.
+session returns after an idle rest once the requested model can serve. A policy edit after which
+the requested model's order no longer names the route's target as an `auto` step (an empty list,
+the step removed or set to `ask`, or the key removed with no broader key that lists it) ends the
+route at the session's next request, before it is sent (`route-end`, note `policy`); a main turn
+then walks the new order. A reorder that keeps the step changes nothing, and a request already
+sent finishes where it went.
 
 The band's route note says why a used-up model took no replacement. A turn served normally gets
 none: no note for `same_model_extra`, nor for `source_unread` or `source_unchecked` while an
@@ -701,7 +706,8 @@ acts: `decline` (a pick declined to keep a retry on its account), `replay` (a th
 answered `thread_unsupported_request`), `pick-read` (the pick that started a quota check,
 excluding other picks that joined it),
 `cooldown-clear` (the proxy asked to clear an account's cooldown, and whether it did), `route` and
-`route-end` (who started or ended a route, and why it ended) and `refused` (a band command the
+`route-end` (who started or ended a route, and why it ended: `policy` when an edit dropped its
+step) and `refused` (a band command the
 plugin refused, with the reason). A
 quota reading's line also keeps Claude model weeks, such as Fable's, as `x` (by kind,
 the used share and the reset in ms: `"x":{"7d_fable":[0.6,1797465600000]}`), which
@@ -1555,8 +1561,9 @@ nothing itself. A preview sends the draft with each option this build accepts on
 (`fallback_map`): its own key, the pattern it inherits (the longest `provider:prefix*`, then
 `provider:*`, with the other models that pattern covers), an explicit empty list, or none, with each
 step's mode and why it would be tried or skipped. A step to another provider is staged inactive and
-can only ask, an unregistered target is skipped, and an empty list counts the sessions whose
-replacement route it would suspend (`fallbacks`). A named example (Fable's) shows its steps and
+can only ask, an unregistered target is skipped, and the card counts the sessions whose
+replacement route the draft's order no longer runs as an `auto` step, which would end at their next
+request (`fallbacks`). A named example (Fable's) shows its steps and
 touches only that model's key when applied. While `capabilities.options.fallback_map` is true, as
 in this build, a step on the same provider carries no "cannot run yet" mark; a build that refuses
 a list (`policy.fallback_map`, `unsupported`) gets the mark on those steps, and the page shows no

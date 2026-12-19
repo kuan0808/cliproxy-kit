@@ -16,6 +16,16 @@ func Rule(rules map[string][]Target, provider, model string) (source string, ord
 	return source, rules[source], found
 }
 
+// Automatic is whether the order a request for model on provider matches still names the
+// destination toProvider:toModel as an automatic step: what a running automatic replacement needs
+// to go on.
+func Automatic(rules map[string][]Target, provider, model, toProvider, toModel string) bool {
+	_, order, _ := Rule(rules, provider, model)
+	return slices.ContainsFunc(order, func(t Target) bool {
+		return t.Mode == "auto" && t.Provider == toProvider && strings.EqualFold(t.Model, toModel)
+	})
+}
+
 func match(rules map[string][]Target, provider, model string) (string, bool) {
 	id := ModelKey(model)
 	if exact := provider + ":" + id; id != "" {
@@ -44,20 +54,18 @@ func unqualified(model string) bool {
 // that source through the sources automatic steps resolve to, wildcards included; -1 when none
 // does. A step that asks is a confirmed choice and closes no cycle, so reciprocal offers stay legal.
 func automaticCycle(rules map[string][]Target) int {
-	next := func(source string) []string {
-		var out []string
-		for _, t := range rules[source] {
-			if t.Mode != "auto" {
-				out = append(out, "")
-				continue
+	next := map[string][]string{}
+	for source, order := range rules {
+		for _, t := range order {
+			to := ""
+			if t.Mode == "auto" {
+				to, _ = match(rules, t.Provider, t.Model)
 			}
-			to, _ := match(rules, t.Provider, t.Model)
-			out = append(out, to)
+			next[source] = append(next[source], to)
 		}
-		return out
 	}
 	for _, source := range slices.Sorted(maps.Keys(rules)) {
-		for i, first := range next(source) {
+		for i, first := range next[source] {
 			seen := map[string]bool{}
 			for queue := []string{first}; len(queue) > 0; queue = queue[1:] {
 				at := queue[0]
@@ -68,7 +76,7 @@ func automaticCycle(rules map[string][]Target) int {
 					return i
 				}
 				seen[at] = true
-				queue = append(queue, next(at)...)
+				queue = append(queue, next[at]...)
 			}
 		}
 	}

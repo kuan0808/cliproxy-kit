@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // contextFamilies are the context windows of the model families the proxy serves, from its catalogs
@@ -139,6 +141,15 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	r, routed := s.routeOfLocked(root, in.RequestedModel)
 	if routed && !s.routeActiveLocked(r) {
 		return RouteDecision{}
+	}
+	// Under policy v1 an automatic route runs only while the requested model's order names its
+	// target as an automatic step: once an edit drops it, the route ends before this request is
+	// sent, and the request decides again from that order.
+	if routed && r.Auto && scoped && !policy.Automatic(s.cfg.ReplacementOrder, from, in.RequestedModel, r.Provider, r.Model) {
+		delete(s.routes, root)
+		s.routeLineLocked(EventRouteEnd, root, r, "policy", "", now)
+		s.dirty = true
+		routed = false
 	}
 	// An automatic route is decided again when going back costs nothing (what it stood in for can
 	// serve, and the session has rested past its cache), or when its own target has run out. Under

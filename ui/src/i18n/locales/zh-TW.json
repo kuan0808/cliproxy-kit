@@ -575,7 +575,7 @@
     "cancel": "取消",
     "steps_changed": "和 {{model}} 目前生效的設定不同。",
     "steps_changed_defaults": "和 {{model}} 的預設值不同。",
-    "routes_suspended": "目前有 {{count}} 個 session 正用替代模型取代 {{model}}。設成不換模型後，這些路線會暫停。",
+    "routes_suspended": "目前有 {{count}} 個 session 用這個順序不會自動改用的模型取代 {{model}}。照這個順序，這些路線會在該 session 的下一個請求結束。",
     "steps_staged": "只是草稿：外掛會預覽這份清單，但這一版不會執行。",
     "manual_title": "手動換模型",
     "manual_body": "額度列的「use <model>」提示和 switch 選單不受這份清單影響。選單依帳號最近回報的模型更新，每家最多 3 個，設定檔不能替選單增加選項。換模型後整個 session 都會使用指定的模型，包含其他請求，對話內容和工具資料可能送到指定的供應商。長度靠估算，不保證放得下。選 back 可換回 {{model}}，不會重送上一則訊息。",

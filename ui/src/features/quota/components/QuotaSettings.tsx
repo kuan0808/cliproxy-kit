@@ -580,8 +580,14 @@ function Replacements({
     rule.kind === 'inherited'
       ? drafts.modelsUnder(draft, rule.key, provider, providerModels).filter((m) => m !== model)
       : [];
+  // Automatic routes from the model whose target the draft's order no longer runs automatically;
+  // sessions switched by hand keep their route.
+  const automatic = (target: string) =>
+    rule.steps.some(
+      (step) => step.mode === 'auto' && step.provider === provider && step.model === target
+    );
   const routes = (snapshot?.providers[provider]?.fallbacks ?? [])
-    .filter((fallback) => fallback.from === model)
+    .filter((fallback) => fallback.from === model && !automatic(fallback.model))
     .reduce((sum, fallback) => sum + fallback.sessions, 0);
   const offer = drafts.exampleFor(provider, model);
   const set = (next: (policy: Effective) => Effective) => editor.change(next);
@@ -603,8 +609,7 @@ function Replacements({
   const chosen = new Set(rule.steps.map((step) => `${step.provider}:${step.model}`));
   const changed =
     before.key !== rule.key || JSON.stringify(before.steps) !== JSON.stringify(rule.steps);
-  // Sessions switched by hand from the model keep their route; an explicit empty list offers none.
-  const suspended = rule.kind === 'exact' && rule.steps.length === 0 && routes > 0;
+  const suspended = routes > 0;
   const ruleText =
     rule.kind === 'exact'
       ? rule.steps.length > 0

@@ -159,7 +159,7 @@ const (
 	EventPickRead      = "pick-read"      // a pick read the quota first (OK: every account read)
 	EventCooldownClear = "cooldown-clear" // the proxy was asked to clear an account's cooldown (OK: it did)
 	EventRoute         = "route"          // a route started (Note: auto or user; Cause.Model: the model it stands in for)
-	EventRouteEnd      = "route-end"      // a route ended (Note: auto, user, expired or replaced)
+	EventRouteEnd      = "route-end"      // a route ended (Note: auto, user, expired, replaced or policy)
 	EventRefused       = "refused"        // the band's command was refused (Note: action: reason)
 )
 

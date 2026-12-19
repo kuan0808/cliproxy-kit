@@ -496,3 +496,137 @@ func TestIdleReturnReadsOnlyTheAccountsServingTheModel(t *testing.T) {
 		t.Fatalf("the route after the rest: %+v", r)
 	}
 }
+
+// routeLedger is the route lines written since the log was last taken: event, note and model.
+func routeLedger(s *State) string {
+	var out []string
+	for _, e := range s.TakeLog() {
+		if e.Ev == EventRoute || e.Ev == EventRouteEnd {
+			out = append(out, e.Ev+" "+e.Note+" "+e.Model)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// fableOnOpus is policyOrder with a committed Fable-to-Opus route, Sonnet also served with quota
+// left, and the log taken.
+func fableOnOpus(t *testing.T) (*State, RouteInput) {
+	t.Helper()
+	s, _, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}})
+	if d := s.Route(in); !d.Handled || d.Model != opus {
+		t.Fatalf("t1: %+v", d)
+	}
+	interceptedAs(s, "t1", mainTurn("scope-a"), opus)
+	servedAs(s, "t1", "key-a", "scope-a", opus, false)
+	if r := routeOf(s); r == nil || r.Model != opus || !r.Auto {
+		t.Fatalf("t1 did not commit the route: %+v", r)
+	}
+	s.TakeLog()
+	return s, in
+}
+
+func setOrder(s *State, order map[string][]policy.Target) {
+	cfg := s.Config()
+	cfg.ReplacementOrder = order
+	s.SetConfig(cfg)
+}
+
+// A policy edit after which Fable's order no longer runs Opus automatically ends the committed
+// Fable-to-Opus route before the next request is sent, and that turn walks the new order; an edit
+// that keeps Opus an automatic step leaves the route as it was. The oracle is the order as edited:
+// a route runs only to an auto step of the requested model's own rule (docs/architecture.md,
+// "Replacement orders").
+func TestAPolicyEditThatDropsTheStepEndsTheRoute(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		order map[string][]policy.Target
+		sent  string // the model the next main turn is sent to
+		route string // the session's route after it, "" for none
+		lines string
+	}{
+		{"explicit empty list", map[string][]policy.Target{"claude:claude-fable*": {}}, fable, "", "route-end policy " + opus},
+		{"step removed", map[string][]policy.Target{"claude:claude-fable*": {ask(sonnet)}}, fable, "", "route-end policy " + opus},
+		{"step set to ask", map[string][]policy.Target{"claude:claude-fable*": {ask(opus)}}, fable, "", "route-end policy " + opus},
+		{"key removed", map[string][]policy.Target{"claude:claude-opus*": {auto(sonnet)}}, fable, "", "route-end policy " + opus},
+		{"key removed, a broader key lists Opus", map[string][]policy.Target{"claude:claude-f*": {auto(opus)}}, opus, opus, ""},
+		{"key removed, a broader key lists Sonnet", map[string][]policy.Target{"claude:claude-f*": {auto(sonnet)}}, sonnet, "", "route-end policy " + opus},
+		{"reordered, Opus still automatic", map[string][]policy.Target{"claude:claude-fable*": {auto(sonnet), auto(opus)}}, opus, opus, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, in := fableOnOpus(t)
+			setOrder(s, tc.order)
+			d := s.Route(in)
+			sent := fable
+			if d.Handled {
+				sent = d.Model
+			}
+			route := ""
+			if r := routeOf(s); r != nil {
+				route = r.Model
+			}
+			if sent != tc.sent || route != tc.route {
+				t.Fatalf("next main turn sent to %s with route %q, want %s with route %q (%+v)", sent, route, tc.sent, tc.route, d)
+			}
+			if got := routeLedger(s); got != tc.lines {
+				t.Fatalf("Ledger lines %q, want %q", got, tc.lines)
+			}
+		})
+	}
+}
+
+// A new order with another automatic step starts a new route by the usual rule: the turn is sent
+// to Sonnet at once, and the route is Sonnet's only once a turn it served succeeds.
+func TestAnEditedOrderStartsItsNewRouteOnlyOnSuccess(t *testing.T) {
+	s, in := fableOnOpus(t)
+	setOrder(s, map[string][]policy.Target{"claude:claude-fable*": {auto(sonnet)}})
+	for _, tc := range []struct {
+		trace  string
+		failed bool
+		route  string
+	}{{"t2", true, ""}, {"t3", false, sonnet}} {
+		if d := s.Route(in); !d.Handled || d.Model != sonnet {
+			t.Fatalf("%s: %+v", tc.trace, d)
+		}
+		interceptedAs(s, tc.trace, mainTurn("scope-a"), sonnet)
+		servedAs(s, tc.trace, "key-a", "scope-a", sonnet, tc.failed)
+		route := ""
+		if r := routeOf(s); r != nil {
+			route = r.Model
+		}
+		if route != tc.route {
+			t.Fatalf("%s: route %q, want %q", tc.trace, route, tc.route)
+		}
+	}
+}
+
+// A request sent to Opus before the edit finishes there: the edit stops only what is sent after it.
+func TestARequestSentBeforeThePolicyEditFinishesOnItsRoute(t *testing.T) {
+	s, in := fableOnOpus(t)
+	if d := s.Route(in); !d.Handled || d.Model != opus {
+		t.Fatalf("t2: %+v", d)
+	}
+	setOrder(s, map[string][]policy.Target{"claude:claude-fable*": {}})
+	if d := interceptedAs(s, "t2", mainTurn("scope-a"), opus); d.Terminate {
+		t.Fatalf("the request in flight was stopped: %+v", d)
+	}
+	servedAs(s, "t2", "key-a", "scope-a", opus, false)
+	if d := s.Route(in); d.Handled || routeOf(s) != nil {
+		t.Fatalf("the next main turn kept Opus: %+v, %+v", d, routeOf(s))
+	}
+}
+
+// Legacy settings keep a running route when the flat map changes: the edit check is policy v1's.
+func TestALegacyMapEditLeavesTheRoute(t *testing.T) {
+	s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": opus}})
+	fableLeft(s, c, "claude-a", 0)
+	fableLeft(s, c, "claude-b", 0)
+	if d := s.Route(in); !d.Handled || d.Model != opus {
+		t.Fatalf("t1: %+v", d)
+	}
+	cfg := s.Config()
+	cfg.FallbackMap = map[string]string{"claude-fable": sonnet}
+	s.SetConfig(cfg)
+	if d := s.Route(in); !d.Handled || d.Model != opus {
+		t.Fatalf("the legacy route left Opus: %+v", d)
+	}
+}

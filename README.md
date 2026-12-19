@@ -606,9 +606,11 @@ in the band to remove that route. The manual switch menu remains available. A le
    prefix. An empty list means no replacement, and deleting a key lets a broader one apply. Only
    a verified caller's main turn walks the order, and only once every account serving the
    requested model reads fresh as used up and no extra usage payer rule above can serve it. Each
-   `auto` step on the same provider runs when an account serves it with quota left and the
-   conversation fits. A step that cannot be judged, an `ask` step, or a step on another provider
-   (not run yet) ends the walk. The replacement never follows its own model's order. The checker
+   `auto` step on the same provider runs when an enabled account serves it and the conversation
+   fits, unless every account serving it reads as used up; an unread quota does not skip it. A
+   step that cannot be judged, an `ask` step, or a step on another provider (not run yet) ends the
+   walk. The replacement never follows its own model's order. A running replacement that an edit
+   no longer lists as an `auto` step ends at the session's next request. The checker
    rejects a step naming its own key's model, duplicates, automatic cycles, malformed keys,
    automatic steps to another provider, unversioned names such as `claude-opus-latest`, and more
    than 256 keys. `transfer` must keep its default, as in the

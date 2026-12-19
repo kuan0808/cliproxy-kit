@@ -157,6 +157,30 @@ func TestAFirstMainTurnUnderPolicyRunsOnItsReplacementAlone(t *testing.T) {
 	}
 }
 
+// A policy edit that leaves Fable with no replacement ends the session's running Fable-to-Opus
+// route: the next Fable main turn is not sent to Opus, and the route is gone.
+func TestAnEmptyOrderEndsTheRunningReplacement(t *testing.T) {
+	up := &sent{}
+	s := pluginService(t, 0, map[string][]upstreamReply{"A": up.replies("A", 8, false)})
+	load(t, policyYAML)
+	fableUsedUp(t, s)
+	h := nativeHeaders(messages, contractKey)
+	sendIdentity(t, s, messages, fableTurn(), h, false)
+	s.records(t, 1)
+	if r := sessionRoute("same"); r == nil || r.Model != contractModel {
+		t.Fatalf("the success did not start the route: %+v", r)
+	}
+	load(t, strings.Replace(policyYAML, "'claude:claude-fable*': [{provider: claude, model: claude-opus-5-5, mode: auto}]",
+		"'claude:claude-fable*': []", 1))
+	_ = postIdentity(t.Context(), s.url+messages, fableTurn(), h)
+	if got := up.list(); strings.Count(got, contractModel) != 1 {
+		t.Fatalf("upstream saw %q: the edited order still sent Fable to Opus", got)
+	}
+	if r := sessionRoute("same"); r != nil {
+		t.Fatalf("the route outlived the edit: %+v", r)
+	}
+}
+
 // F3, F6: a native Codex main turn without a Claude header, named by its identity alone, takes Sol
 // when Astra is used up on every account serving it and Sol's account has quota of its own.
 func TestACodexFirstMainTurnUnderPolicyRunsOnSol(t *testing.T) {
