@@ -1557,9 +1557,10 @@ nothing itself. A preview sends the draft with each option this build accepts on
 step's mode and why it would be tried or skipped. A step to another provider is staged inactive and
 can only ask, an unregistered target is skipped, and an empty list counts the sessions whose
 replacement route it would suspend (`fallbacks`). A named example (Fable's) shows its steps and
-touches only that model's key when applied. Since this build accepts no replacement rule, `validate`
-refuses a list (`policy.fallback_map`, `unsupported`); the card says the list is staged and the page
-shows no error for it. Both lists reorder by dragging an item's handle or by its arrow buttons,
+touches only that model's key when applied. While `capabilities.options.fallback_map` is true, as
+in this build, a step on the same provider carries no "cannot run yet" mark; a build that refuses
+a list (`policy.fallback_map`, `unsupported`) gets the mark on those steps, and the page shows no
+error for the refusal. Both lists reorder by dragging an item's handle or by its arrow buttons,
 named for the item and direction; focus stays on the moved item's same arrow, or its other one at an
 end, and a live region always in the page announces the new place. Undo, Discard changes and Restore
 defaults (after a confirmation) change only the draft. While the draft differs from what it started
