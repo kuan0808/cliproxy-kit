@@ -323,7 +323,10 @@ check(code == 0 and [s for s in told if s[0] != BASE + 'session'] == [(BASE + 'p
 
 # watch prints the session, again only when it changes, and Ctrl-C ends it.
 answers[BASE + 'session'] = (200, doc(stop=stop('retry_unknown')))
-p = subprocess.Popen([sys.executable, SCRIPT, 'watch', '--session', SESSION], env={'PATH': os.environ['PATH'], **ENV}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+# Ctrl-C as a terminal sends it, even when this test runs as a background job that ignores SIGINT
+# (the ignore is inherited, and Python then installs no handler for it).
+p = subprocess.Popen([sys.executable, SCRIPT, 'watch', '--session', SESSION], env={'PATH': os.environ['PATH'], **ENV}, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                     preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
 first = p.stdout.readline() + p.stdout.readline()
 p.send_signal(signal.SIGINT)
 check(p.wait(timeout=10) == 0 and first.decode().endswith(f'{SESSION} · opus-5-5 · on a•••  (generation 0)\n'), f'watch: {first!r}')

@@ -638,6 +638,7 @@ cd mod && claude plugin test . && claude plugin validate .   # 額度列
 python3 scripts/test_manual_routes.py                        # 用本機的 v0.4.1 標籤比對新舊額度列與外掛
 python3 scripts/test_legacy_parity.py                        # 用本機的 v0.4.1 標籤比對未轉換的安裝
 python3 scripts/test_upgrade_rollback.py                     # 用本機的 v0.4.1 標籤演練升級和還原
+python3 scripts/test_client_gate.py                          # 用本機的 v0.4.1 標籤比對每個用戶端與額度列
 python3 scripts/test_quota_pool.py                           # 獨立 CLI，從專案根目錄執行
 python3 scripts/test_quota_session.py                        # 終端機指令，對照 stub
 python3 scripts/test_quota_statusline.py                     # Codex 狀態列，對照 stub

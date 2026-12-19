@@ -1132,6 +1132,7 @@ cd mod && claude plugin test . && claude plugin validate .   # the band
 python3 scripts/test_manual_routes.py                        # mixed bands and plugins, local v0.4.1 tag
 python3 scripts/test_legacy_parity.py                        # an unconverted install against 0.4.1, local v0.4.1 tag
 python3 scripts/test_upgrade_rollback.py                     # upgrade to this build and back, local v0.4.1 tag
+python3 scripts/test_client_gate.py                          # every client and band on one fixture, local v0.4.1 tag
 python3 scripts/test_quota_pool.py                           # the standalone CLI, from the repo root
 python3 scripts/test_quota_session.py                        # the terminal command, against a stub
 python3 scripts/test_quota_statusline.py                     # Codex's footer, against a stub

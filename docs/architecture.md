@@ -2438,6 +2438,27 @@ user's other Codex settings and files as they were.
 [`test_manual_routes.py`](../scripts/test_manual_routes.py) hold the rest of the 0.4.1 comparison,
 and `check-window-compat.sh` and `check-usage-compat.sh` the old decoders.
 
+[`plugin/client_gate_test.go`](../plugin/client_gate_test.go) reads one fixture through every client
+surface: two Claude accounts with the second listed first, a Codex account, a Gemini API key, one
+session the key owns, and later a third Claude account whose usage read fails. The file holds a
+policy the proxy has not loaded yet, then loads it, then the account order, a low 5-hour window, a
+model week used up and every week used up take turns, and at last every Claude account rests. At
+each stage the band's `/band` and the session read show the same accounts in the same order with
+the same reasons, the same account and the same stop; `quota-pool`'s two schemas rank the model's
+accounts alike with the real pick first; the account read as failing is unknown in every reader; no
+Google account is pooled or offered; no stop is qualified; and a header-only first turn falls back
+until the policy loads and not after. [`scripts/test_client_gate.py`](../scripts/test_client_gate.py)
+runs it on CLIProxyAPI 8.0.66, 8.0.69 and 8.1.23 with the real `quota-pool` (schema 1, schema 2,
+`--session`), `quota-session show` (a Claude session and a refused Gemini one) and Codex's footer
+asked over loopback at each stage, draws each stage's `/band` answer with the tagged 0.4.1 band
+and this one (this band must draw everything the old one draws, with the same buttons), and
+requires every client and answer to be the same on the three hosts, since nothing in the plugin may
+tell builds of one plugin schema apart. It then serves drifted answers (unknown fields, an unknown
+stop code, another schema version, a missing part) to the same clients and both bands: unknown
+fields change nothing, an unknown stop is given in the plugin's own sentence, and the rest are
+refused as a document the client does not read, with no command sent and no word that nothing was
+sent.
+
 ### What this release runs where
 
 | Capability | Status in 0.5.0 | Checked by |
@@ -2447,13 +2468,13 @@ and `check-window-compat.sh` and `check-usage-compat.sh` the old decoders.
 | Policy v1 from the file: account order, replacement lists, waiting and rest timings | Runs once adopted; a header-only first turn is then not replaced | policy, replacement and controls-gate tests, upgrade rehearsal |
 | Settings: preview and export | Every host | page tests, upgrade rehearsal |
 | Settings: direct save | Not available on any host: no CLIProxyAPI has shown a write-time check of the file and verified activation (8.1.21, the last reported here, included; 8.1.23 needs that proof too) | `save: false` in `schema`, page tests |
-| The band's `use <model>` alert, switch menu and Back | Kept as in 0.4.1; `transfer.mode` only restricts them | manual routes, 8 pairings |
+| The band's `use <model>` alert, switch menu and Back | Kept as in 0.4.1; `transfer.mode` only restricts them | manual routes, 8 pairings; client gate |
 | New cross-provider routes, reminders, approvals | Not available: no client or host path is verified | transfer tests |
-| Stopping a new session when every account rests | Not available: no path qualifies; the 0.4.1 ranking may pick a resting account, and Ledger, preview and help say so | [stop proof](stop-proof.md), unqualified-peer tests |
+| Stopping a new session when every account rests | Not available: no path qualifies; the 0.4.1 ranking may pick a resting account, and Ledger, preview and help say so | [stop proof](stop-proof.md), unqualified-peer tests, client gate |
 | Claude extra usage payer rule | Acts on 8.1.23 only; on 8.0.x it says `extra_pick_unjoined` | payer rule tests |
-| Gemini and other Google products | Usage only: no order, rest, replacement or route | Gemini rollout tests |
+| Gemini and other Google products | Usage only: no order, rest, replacement or route | Gemini rollout tests, client gate |
 | `quota-pool --schema-version 2`, `--session` | This build; against 0.4.1, exit 3 with no verdict | legacy parity |
-| `quota-session` and Codex's footer | This build; against 0.4.1, the accounts only and no switch | setup tests, upgrade rehearsal |
+| `quota-session` and Codex's footer | This build; against 0.4.1, the accounts only and no switch | setup tests, upgrade rehearsal, client gate |
 | CLIProxyAPI 8.1.21 and 8.1.24 | Not exercised separately: they share 8.1.23's plugin schema (13), which does not tell them apart; later releases are untested | none |
 
 ## Upstream behaviour it relies on
