@@ -1678,8 +1678,8 @@ it named none) and what saving would need that is not verified: a write checked 
 the moment it is written, and a check that the plugin then runs it. No version, 8.1.23 included,
 changes that, and the page sends no `PATCH` or `PUT` anywhere. While the flat fields run, the four
 fields stay editable in Plugin settings, each save there applying by itself and leaving the draft as
-it is. The action bar holds two exports, each opening below it with its YAML, **Copy** and
-**Download**:
+it is. The action bar holds two exports, each opening below it with its YAML and **Copy**,
+the backup also with **Download**:
 
 - **Export current settings (backup)** reads `GET /v8/management/config/plugins/configs/quota-pilot`
   each time it opens, never the whole configuration. It keeps only the plugin's own keys there

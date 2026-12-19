@@ -127,8 +127,8 @@
     "pick_stop": "新 session 先停，{{when}} 再试{{about}}",
     "pick_stop_unknown": "还不知道何时能再试。请等任一账号成功一次或读数更新。",
     "retry_clock": "{{time}}",
-    "retry_about_minutes": "，约 {{count}} 分钟后",
-    "retry_about_hours": "，约 {{count}} 小时后",
+    "retry_about_minutes": "，约\u00a0{{count}}\u00a0分钟后",
+    "retry_about_hours": "，约\u00a0{{count}}\u00a0小时后",
     "pick_new": "新 session 预估会用 {{account}}",
     "pick_session_gets": "这个 session 预估会用 {{account}}",
     "pick_host_unserved": "没有账号能用 {{model}}",
@@ -723,8 +723,7 @@
     "draft_checking": "插件还在检查草稿。",
     "draft_turned_away": "这个插件不接受这份草稿（{{count}} 个问题）。放进文件后，当前的设置会继续生效，账本会列出问题。请先修正草稿，或留着给之后的插件使用。",
     "draft_check": "改好后，「设置」最上方应显示「{{running}}」。",
-    "draft_reload": "config.yaml 改变时，proxy 会自动重新加载，不需要重启。重启会中断所有进行中的请求。",
-    "draft_download": "下载草稿"
+    "draft_reload": "config.yaml 改变时，proxy 会自动重新加载，不需要重启。重启会中断所有进行中的请求。"
   },
   "quota_management": {
     "search_clear": "清空搜索",

@@ -127,8 +127,8 @@
     "pick_stop": "新 session 先停，{{when}} 再試{{about}}",
     "pick_stop_unknown": "還不知道何時能再試。請等任一帳號成功一次或讀數更新。",
     "retry_clock": "{{time}}",
-    "retry_about_minutes": "，約 {{count}} 分鐘後",
-    "retry_about_hours": "，約 {{count}} 小時後",
+    "retry_about_minutes": "，約\u00a0{{count}}\u00a0分鐘後",
+    "retry_about_hours": "，約\u00a0{{count}}\u00a0小時後",
     "pick_new": "新 session 預估會用 {{account}}",
     "pick_session_gets": "這個 session 預估會用 {{account}}",
     "pick_host_unserved": "沒有帳號能用 {{model}}",
@@ -723,8 +723,7 @@
     "draft_checking": "外掛還在檢查草稿。",
     "draft_turned_away": "這個外掛不接受這份草稿（{{count}} 個問題）。放進檔案後，目前的設定會繼續生效，帳本會列出問題。請先修正草稿，或留著給之後的外掛使用。",
     "draft_check": "改好後，「設定」最上方應顯示「{{running}}」。",
-    "draft_reload": "config.yaml 改變時，proxy 會自動重新載入，不需要重新啟動。重新啟動會中斷所有進行中的請求。",
-    "draft_download": "下載草稿"
+    "draft_reload": "config.yaml 改變時，proxy 會自動重新載入，不需要重新啟動。重新啟動會中斷所有進行中的請求。"
   },
   "quota_management": {
     "search_clear": "清除搜尋",

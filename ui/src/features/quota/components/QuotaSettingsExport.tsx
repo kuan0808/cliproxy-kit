@@ -57,16 +57,14 @@ function useBackup(): Backup {
   return backup;
 }
 
-/** One YAML document with Copy and Download, and Close; Close alone while there is none. */
+/** One YAML document with Copy, Download when given, and Close; Close alone while there is none. */
 function Actions({
   yaml,
-  file,
   download,
   onClose,
 }: {
   yaml: string | null;
-  file: string;
-  download: string;
+  download?: { file: string; label: string };
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -85,13 +83,13 @@ function Actions({
       }
     }
   };
-  const save = (yaml: string) => {
+  const save = (yaml: string, file: string) => {
     const url = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = file;
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return (
     <>
@@ -112,9 +110,15 @@ function Actions({
                 ? t('quota_settings.export_copied')
                 : t('quota_settings.export_copy')}
             </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => save(yaml)}>
-              {download}
-            </button>
+            {download && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => save(yaml, download.file)}
+              >
+                {download.label}
+              </button>
+            )}
           </>
         )}
         <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
@@ -136,8 +140,7 @@ function BackupBody({ onClose }: { onClose: () => void }) {
   const actions = (yaml: string | null) => (
     <Actions
       yaml={yaml}
-      file="quota-pilot-backup.yaml"
-      download={t('quota_settings.backup_download')}
+      download={{ file: 'quota-pilot-backup.yaml', label: t('quota_settings.backup_download') }}
       onClose={onClose}
     />
   );
@@ -215,12 +218,7 @@ function DraftBody({
         ])}
       </p>
       <p className={styles.muted}>{t('quota_settings.export_saves_nothing')}</p>
-      <Actions
-        yaml={draftYaml(draft)}
-        file="quota-pilot-draft.yaml"
-        download={t('quota_settings.draft_download')}
-        onClose={onClose}
-      />
+      <Actions yaml={draftYaml(draft)} onClose={onClose} />
     </>
   );
 }

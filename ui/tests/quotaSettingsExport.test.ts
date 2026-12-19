@@ -311,6 +311,52 @@ describe('Settings exports the settings in the file and the draft, and saves not
     page.unmount();
   });
 
+  test('Download saves the backup as a file and frees its URL only after the click; the draft has no Download', async () => {
+    const events: string[] = [];
+    let saved: { name: string; blob: Blob } | null = null;
+    const blobs = new Map<string, Blob>();
+    const { createObjectURL, revokeObjectURL } = URL;
+    const anchorClick = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = (blob: Blob) => {
+      const url = `blob:lab/${blobs.size}`;
+      blobs.set(url, blob);
+      return url;
+    };
+    URL.revokeObjectURL = (url: string) => {
+      events.push(`revoke ${url}`);
+    };
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      events.push(`click ${this.getAttribute('href')}`);
+      saved = { name: this.download, blob: blobs.get(this.getAttribute('href')!)! };
+    };
+    try {
+      const page = await openSettings();
+      await openExport(page, 'Export current settings (backup)');
+      await page.run(() => byText('Download backup')!.click());
+      // A browser that reads the URL after the click returns still finds it.
+      expect(events).toEqual(['click blob:lab/0']);
+      await settle(1100);
+      expect(events).toEqual(['click blob:lab/0', 'revoke blob:lab/0']);
+      const file = saved as { name: string; blob: Blob } | null;
+      expect(file?.name).toBe('quota-pilot-backup.yaml');
+      const doc = Bun.YAML.parse(await file!.blob.text()) as {
+        plugins: { configs: Record<string, unknown> };
+      };
+      expect(doc.plugins.configs['quota-pilot']).toEqual(LEGACY);
+
+      await openExport(page, 'Export draft');
+      expect(byText('Copy')).toBeDefined();
+      expect(
+        [...document.querySelectorAll('button')].some((b) => /download/i.test(b.textContent ?? ''))
+      ).toBe(false);
+      page.unmount();
+    } finally {
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+      HTMLAnchorElement.prototype.click = anchorClick;
+    }
+  });
+
   test('a file that sets none of the plugin settings backs up as none', async () => {
     file = { ...HOST_KEYS };
     status = { present: false, mode: 'unconfigured', digest: 'ffff' };
