@@ -59,6 +59,8 @@ export const QUOTA_PILOT_TIMELINE_PATH = '/v0/management/quota-pilot/timeline';
 export const QUOTA_PILOT_SCHEMA_PATH = '/v0/management/quota-pilot/schema';
 export const QUOTA_PILOT_VALIDATE_PATH = '/v0/management/quota-pilot/validate';
 export const QUOTA_PILOT_PREVIEW_PATH = '/v0/management/quota-pilot/preview';
+/** The plugin settings in the proxy's file, by their own path and nothing else. */
+export const PLUGIN_SETTINGS_PATH = '/v8/management/config/plugins/configs/quota-pilot';
 export const CLAUDE_MODEL_COOLING_PATH =
   '/v8/management/config/upstream/claude/model-level-cooling';
 
@@ -298,7 +300,10 @@ function policyFields(schema: unknown): Record<string, QuotaPilotPolicyField> {
 }
 
 /** Null when the answer is not a schema answer. */
-export function normalizeQuotaPilotPolicySchema(value: unknown): QuotaPilotPolicySchema | null {
+export function normalizeQuotaPilotPolicySchema(
+  value: unknown,
+  host = ''
+): QuotaPilotPolicySchema | null {
   if (!isRecord(value) || !isRecord(value.defaults) || !isRecord(value.capabilities)) return null;
   const defaults = asPolicy(value.defaults.policy);
   const status = normalizePolicyStatus(value.active);
@@ -315,6 +320,8 @@ export function normalizeQuotaPilotPolicySchema(value: unknown): QuotaPilotPolic
     options,
     save: value.capabilities.save === true,
     bootId: isRecord(value.server) ? asString(value.server.boot_id) : '',
+    pluginVersion: isRecord(value.server) ? asString(value.server.version) : '',
+    host,
     active: {
       ...status,
       effective: asPolicy(isRecord(value.active) ? value.active.effective : null),
@@ -1009,11 +1016,25 @@ export const quotaPilotApi = {
     }
   },
 
-  /** The policy schema, defaults, capabilities and what runs; reads only. */
+  /** The policy schema, defaults, capabilities, what runs and the proxy's version; reads only. */
   async getPolicySchema(): Promise<QuotaPilotPolicySchema> {
-    const schema = normalizeQuotaPilotPolicySchema(await apiClient.get(QUOTA_PILOT_SCHEMA_PATH));
+    const { data, headers } = await apiClient.getWithHeaders(QUOTA_PILOT_SCHEMA_PATH);
+    const host = headers.get('X-CPA-VERSION')?.trim() ?? '';
+    const schema = normalizeQuotaPilotPolicySchema(data, host);
     if (!schema) throw new Error('quota-pilot returned a malformed policy schema');
     return schema;
+  },
+
+  /**
+   * `plugins.configs.quota-pilot` as the proxy's file holds it now, read by its own path and
+   * nothing else, never the whole file. The answer is the host's, keys and values as written; a
+   * stanza with nothing in it is an empty mapping.
+   */
+  async getPluginSettings(): Promise<Record<string, unknown>> {
+    const settings = await apiClient.get(PLUGIN_SETTINGS_PATH);
+    if (settings === null) return {};
+    if (!isRecord(settings)) throw new Error('the plugin settings are not a mapping');
+    return settings;
   },
 
   /** Checks a draft policy with the plugin's own compiler. It writes nothing. */

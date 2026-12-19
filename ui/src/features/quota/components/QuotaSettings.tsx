@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } fro
 import { useTranslation } from 'react-i18next';
 import { openPluginsPage } from '@/host';
 import { useNow } from '@/hooks/useNow';
-import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
+import type { QuotaPilotPolicyProblem, QuotaPilotPolicyStatus, QuotaPilotSnapshot } from '@/types';
 import type { Effective, Target } from '@/types/policy.gen';
 import { getTypeLabel } from '@/utils/providers';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
@@ -31,6 +31,7 @@ import {
 } from '../settingsFields';
 import { PickAnswer } from './QuotaSettingsPick';
 import { LimitsSection } from './QuotaSettingsLimits';
+import { ExportPanel, type ExportKind } from './QuotaSettingsExport';
 import styles from './QuotaSettings.module.scss';
 
 /** The providers whose accounts quota-pilot picks, so the only ones an account order names. */
@@ -327,7 +328,12 @@ export function QuotaSettings({
 
       {ready && <ProblemList problems={loose} />}
       {editor.history && (
-        <ActionBar editor={editor} problems={shownErrors.length} onFirstProblem={firstProblem} />
+        <ActionBar
+          editor={editor}
+          status={snapshot?.policy ?? editor.schema?.active ?? null}
+          problems={shownErrors.length}
+          onFirstProblem={firstProblem}
+        />
       )}
       {/* Always in the page, so a reader hears every move as it happens. */}
       <p className={styles.srOnly} role="status" aria-live="polite">
@@ -349,6 +355,11 @@ function SurfaceNote({
   const status = snapshot?.policy ?? editor.schema?.active ?? null;
   const mode = status?.mode ?? '';
   const policy = mode === 'policy';
+  const host = editor.schema
+    ? editor.schema.host
+      ? t('quota_settings.host_named', { version: editor.schema.host })
+      : t('quota_settings.host_unknown')
+    : 'CLIProxyAPI';
   return (
     <div className={styles.surface}>
       <p className={styles.surfaceHead}>
@@ -363,10 +374,10 @@ function SurfaceNote({
       <p className={styles.surfaceBody}>
         {sentences(i18n.resolvedLanguage, [
           t(policy ? 'quota_settings.surface_policy_body' : 'quota_settings.surface_flat_body'),
-          t('quota_settings.surface_no_save'),
           policy ? '' : t('quota_settings.surface_adopt'),
         ])}
       </p>
+      <p className={styles.surfaceBody}>{t('quota_settings.surface_export_only', { host })}</p>
       {status && status.ignoredFields.length > 0 && (
         <p className={styles.warn}>
           {t('quota_settings.mixed', { fields: status.ignoredFields.join(', ') })}
@@ -1102,26 +1113,47 @@ function ProblemList({ problems }: { problems: QuotaPilotPolicyProblem[] }) {
   );
 }
 
-/** Undo, discard and restore, in the draft only; nothing here writes. */
+/**
+ * Undo, discard and restore, in the draft only, and the two exports; nothing here writes. There is
+ * no save: the page has not verified a guarded write and its activation (docs/adr/0013).
+ */
 function ActionBar({
   editor,
+  status,
   problems,
   onFirstProblem,
 }: {
   editor: PolicyEditor;
+  status: QuotaPilotPolicyStatus | null;
   /** How many problems the plugin found with the draft, a staged list's left out. */
   problems: number;
   onFirstProblem: () => void;
 }) {
   const { t } = useTranslation();
-  const [confirming, setConfirming] = useState(false);
+  // At most one of restore's confirmation and an export is open below the bar.
+  const [open, setOpen] = useState<ExportKind | 'restore' | null>(null);
+  const confirming = open === 'restore';
   const confirm = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
     if (confirming) confirm.current?.focus();
   }, [confirming]);
   const history = editor.history!;
   const invalid = problems > 0;
+  const exportButton = (kind: ExportKind) => (
+    <button
+      type="button"
+      className={styles.link}
+      aria-expanded={open === kind}
+      onClick={(event) => {
+        opener.current = event.currentTarget;
+        setOpen(kind);
+      }}
+    >
+      {t(kind === 'backup' ? 'quota_settings.export_backup' : 'quota_settings.export_draft')}
+    </button>
+  );
   return (
     <div className={styles.bar} data-dirty={editor.dirty || undefined}>
       <div className={styles.barStart}>
@@ -1129,7 +1161,7 @@ function ActionBar({
           ref={restore}
           type="button"
           className={styles.link}
-          onClick={() => setConfirming(true)}
+          onClick={() => setOpen('restore')}
         >
           {t('quota_settings.restore')}
         </button>
@@ -1141,16 +1173,20 @@ function ActionBar({
         >
           {t('quota_settings.undo')}
         </button>
+        {exportButton('backup')}
+        {exportButton('draft')}
       </div>
       <div className={styles.barEnd}>
         <span className={styles.state} role="status">
-          {invalid
-            ? t('quota_settings.state_invalid')
-            : editor.dirty
-              ? t('quota_settings.state_dirty')
-              : editor.from === 'active'
-                ? t('quota_settings.state_clean')
-                : t('quota_settings.state_clean_defaults')}
+          {t('quota_settings.state_export_only', {
+            state: invalid
+              ? t('quota_settings.state_invalid')
+              : editor.dirty
+                ? t('quota_settings.state_dirty')
+                : editor.from === 'active'
+                  ? t('quota_settings.state_clean')
+                  : t('quota_settings.state_clean_defaults'),
+          })}
         </span>
         {invalid && (
           <button type="button" className={styles.link} onClick={onFirstProblem}>
@@ -1178,7 +1214,7 @@ function ActionBar({
               className="btn btn-secondary btn-sm"
               onClick={() => {
                 editor.restoreDefaults();
-                setConfirming(false);
+                setOpen(null);
                 restore.current?.focus();
               }}
             >
@@ -1188,7 +1224,7 @@ function ActionBar({
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => {
-                setConfirming(false);
+                setOpen(null);
                 restore.current?.focus();
               }}
             >
@@ -1196,6 +1232,17 @@ function ActionBar({
             </button>
           </div>
         </div>
+      )}
+      {(open === 'backup' || open === 'draft') && (
+        <ExportPanel
+          kind={open}
+          editor={editor}
+          status={status}
+          onClose={() => {
+            setOpen(null);
+            opener.current?.focus();
+          }}
+        />
       )}
     </div>
   );

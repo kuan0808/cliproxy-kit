@@ -152,6 +152,10 @@ export interface QuotaPilotPolicySchema {
   /** Whether Settings may write; false until guarded writes are proven (docs/adr/0013). */
   save: boolean;
   bootId: string;
+  /** This plugin's version, which a policy in the file needs at least. */
+  pluginVersion: string;
+  /** The proxy's CLIProxyAPI version as its answer named it (`X-CPA-VERSION`); '' if it did not. */
+  host: string;
   /** The running status and, in policy or unconfigured mode, the running policy in full. */
   active: QuotaPilotPolicyStatus & { effective: Effective | null };
 }

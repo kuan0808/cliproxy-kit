@@ -499,6 +499,8 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   flex-direction: column;
   gap: 8px;
   flex: 1 1 100%;
+  // An export's YAML scrolls in its own box rather than widening the bar on a phone.
+  min-width: 0;
   padding-top: 10px;
   border-top: 1px solid var(--border-color);
   font-size: 12.5px;
@@ -507,6 +509,7 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 
   p {
     margin: 0;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -760,5 +763,38 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   .fieldControl {
     grid-column: 1;
     grid-row: auto;
+  }
+}
+
+/* ---------- the exports ---------- */
+
+.exportTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.yaml {
+  max-height: 320px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: $font-mono;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
   }
 }

@@ -97,12 +97,12 @@ const errorOf = (body: string) => {
  * `answered`: statuses whose JSON body is the answer rather than an error, as a policy operation's
  * verdict on a draft it turns away (400, 413, 422).
  */
-async function call(
+async function send(
   method: 'GET' | 'POST',
   path: string,
   json?: unknown,
   answered: readonly number[] = []
-): Promise<unknown> {
+): Promise<{ data: unknown; headers: Headers }> {
   const used = currentKey();
   const response = await fetch(path, {
     method,
@@ -125,7 +125,7 @@ async function call(
   }
   if (!response.ok && answered.includes(response.status)) {
     try {
-      return JSON.parse(body) as unknown;
+      return { data: JSON.parse(body) as unknown, headers: response.headers };
     } catch {
       // Not the operation's answer: an error like any other.
     }
@@ -134,11 +134,15 @@ async function call(
     const named = errorOf(body);
     throw new ApiError(named || `HTTP ${response.status}`, response.status, named !== '');
   }
-  return body ? JSON.parse(body) : null;
+  return { data: body ? JSON.parse(body) : null, headers: response.headers };
 }
+
+const call = async (...args: Parameters<typeof send>) => (await send(...args)).data;
 
 export const apiClient = {
   get: (path: string) => call('GET', path),
+  /** A read with the answer's headers, such as the proxy's `X-CPA-VERSION`. */
+  getWithHeaders: (path: string) => send('GET', path),
   post: (path: string) => call('POST', path),
   /** Sends a JSON body; an `answered` status returns its JSON body instead of throwing. */
   postJson: (path: string, json: unknown, answered: readonly number[] = []) =>

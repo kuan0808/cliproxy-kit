@@ -421,7 +421,12 @@ filter, the search and the window you look at, and it opens as you left it.
   **Go to the first of N problems** reaches the first from either section. An emptied field stays empty, never zero; an empty context
   limit uses the built-in size. Search settings from the page's search box. Settings opens from the Ledger's footer and from its
   likely pick; **Plugin settings** still opens the panel's own page, asking first while a
-  draft is unsaved. The other views keep showing what runs.
+  draft is unsaved. The other views keep showing what runs. Settings only exports: it names the
+  proxy's CLIProxyAPI version and says a guarded save is not verified there. **Export current
+  settings (backup)** reads the plugin settings from the proxy's file and gives `policy` and the
+  four fields exactly as written, without the draft, defaults or the proxy's other keys, or says
+  there is no exact backup. **Export draft** gives the draft at `plugins.configs.quota-pilot.policy`
+  with where to put it and how to check it took effect. Neither changes the proxy.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a
@@ -667,7 +672,8 @@ in the band to remove that route. The manual switch menu remains available. A le
 
 To restore panel editing or downgrade to 0.4.1, remove `policy` and restore the original fields
 together. Verify the mode and the four controls before downgrading. Leaving both formats in
-place can revive stale values on an older plugin.
+place can revive stale values on an older plugin. Settings' **Export current settings (backup)**
+gives those original fields, as the file holds them, before you adopt a policy.
 
 </details>
 

@@ -115,6 +115,10 @@ func TestStandInLab(t *testing.T) {
 	// names it with the band's offer. LAB_POLICY names a settings file to load in its place, as
 	// the host delivers one, to see the page under a policy.
 	state.SetConfig(core.Config{FallbackMap: map[string]string{"claude": "codex:" + gptM}})
+	// LAB_VERSION stamps the plugin's version, as a release build is, for Settings' export.
+	if v := os.Getenv("LAB_VERSION"); v != "" {
+		version = v
+	}
 	if file := os.Getenv("LAB_POLICY"); file != "" {
 		yaml, err := os.ReadFile(file)
 		if err != nil {

@@ -1612,7 +1612,8 @@ changed its limit are listed with Details on, or to answer a search. The pace op
 the range on 7 days, for each opening of the page.
 
 Settings stages a draft policy and writes nothing: it reads `schema` and the snapshots, and posts
-only to `validate` and `preview` ([Policy operations](#policy-operations)). The draft starts from
+only to `validate` and `preview` ([Policy operations](#policy-operations)); its exports read one
+more path, below. The draft starts from
 `active.effective`, or from `defaults.policy` while the flat fields run, and lives in the page's
 memory, never in the browser's storage. It shows one requested model, chosen from those the filtered
 providers registered, in two sections.
@@ -1670,6 +1671,37 @@ page cannot change says why instead: a model's setting while no model is registe
 provider filter leaves none, an account order for another provider, the transfer mode. Restore defaults replaces the whole draft policy with `defaults.policy`; the
 page's own preferences, sessions and their accounts are not touched.
 
+**Export only.** Settings has no save: `capabilities.save` is false
+([ADR-0013](adr/0013-policy-in-the-plugin-settings.md)), so on every proxy the tab says it can only
+export, names the CLIProxyAPI version the proxy put on its `schema` answer (`X-CPA-VERSION`, or that
+it named none) and what saving would need that is not verified: a write checked against the file at
+the moment it is written, and a check that the plugin then runs it. No version, 8.1.23 included,
+changes that, and the page sends no `PATCH` or `PUT` anywhere. While the flat fields run, the four
+fields stay editable in Plugin settings, each save there applying by itself and leaving the draft as
+it is. The action bar holds two exports, each opening below it with its YAML, **Copy** and
+**Download**:
+
+- **Export current settings (backup)** reads `GET /v8/management/config/plugins/configs/quota-pilot`
+  each time it opens, never the whole configuration. It keeps only the plugin's own keys there
+  (`policy` and the four flat fields), as the host's JSON view of the file has them: a key left
+  out stays out, values are not normalized, no default is filled in, and the host's keys such as
+  `enabled` and anything else there are left out. Neither the draft nor what runs ever stands in:
+  when the read fails (a proxy without that route, a file without the stanza, any error), the panel
+  says there is no exact backup and why, and offers nothing to copy. It says how to roll back: put
+  these keys back in one edit, delete `policy` or any flat field the copy does not hold, and check
+  that Settings shows what ran before before an earlier plugin loads.
+- **Export draft** gives the draft as `plugins.configs.quota-pilot.policy`, with its parents, and
+  says to keep the stanza's other keys; while flat fields run or sit beside a policy, to export the
+  backup and delete the four fields in the same edit; that a policy needs this plugin's version
+  (`server.version`) or later; and, from the latest `validate`, either the revision Settings should
+  show once the proxy has reloaded the file, or that this plugin turns the draft away and with how
+  many problems, a staged list's included. It says the proxy reloads `config.yaml` by itself and
+  that a restart would interrupt every request in flight.
+
+Both exports are block YAML with every string quoted, so a value such as `off` stays a string, and
+one shape, the plugin settings, holds both: the backup's `policy`, when the file has one, is the
+same policy the draft edits and the loader reads.
+
 ### Stand-in screenshots
 
 The README's pictures of the page come from fictional stand-in data, never a real log. The same
@@ -1695,6 +1727,9 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
 3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and that data. A config
    path answers 404, so model-level cooling reads as off. With `LAB_API=http://127.0.0.1:18442`
    it passes `schema`, `validate` and `preview` to that stand-in; without it they answer 404.
+   With the same `LAB_POLICY` it answers the backup's read of the plugin settings from that file;
+   without it, that read answers 404. Its management answers name CLIProxyAPI `LAB_HOST` (8.1.21
+   by default), and `LAB_VERSION` on the stand-in stamps the plugin's version.
 4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
    `all`, `forecast` with `claude`), `cli-proxy-language` to `{"state":{"language":"en"}}` (or
