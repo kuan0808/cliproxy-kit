@@ -163,6 +163,7 @@ describe('the likely pick, from the model snapshot', () => {
       'a•••: Resting · back at 00:30, in about 30 min. Every account offered is resting.'
     );
     expect(words.match(/00:30/g)).toHaveLength(1);
+    expect(words).not.toContain('The earliest an account can serve again');
     expect(words.toLowerCase()).not.toMatch(/stop|wait/);
 
     // C3 is worded only for a path qualified to stop, which none is: a synthetic capability.
@@ -170,6 +171,26 @@ describe('the likely pick, from the model snapshot', () => {
     expect(qualified.stop).toEqual({ retryAtMs: Date.parse('2026-10-04T00:30:00Z') });
     expect(text(panel(qualified))).toContain(
       'New sessions wait; try again at 00:30, in about 30 min'
+    );
+  });
+
+  test('every account resting still gives the earliest retry when another rests less', () => {
+    const resting = viewWith((raw) => {
+      Object.assign(raw.preview, { auth_id: ALICE, retry_at: '2026-10-04T00:10:00Z' });
+      for (const row of raw.preview.rows) {
+        const until = row.auth_id === ALICE ? '2026-10-04T00:30:00Z' : '2026-10-04T00:10:00Z';
+        Object.assign(row, {
+          reason_code: 'resting',
+          chosen: row.auth_id === ALICE,
+          reason_params: { until },
+          back_at: until,
+        });
+      }
+    });
+    const pick = buildLedgerPick(resting);
+    expect(pick.allResting).toBe(true);
+    expect(text(panel(pick))).toContain(
+      'a•••: Resting · back at 00:30, in about 30 min. Every account offered is resting. The earliest an account can serve again is at 00:10, in about 10 min.'
     );
   });
 });
@@ -272,7 +293,8 @@ describe('a result with no ready account, in the C3 words (ticket 19)', () => {
     // A qualified path stops only when every account offered rests.
     expect(buildLedgerPick(cooling, null, { stopQualified: true }).stop).toBeNull();
     const none = text(panel(buildLedgerPick(unserved)));
-    expect(none).toContain('No account serves Fable 5.2 Choose a model an account is confirmed');
+    expect(none).toContain('No account serves Fable 5.2');
+    expect(none).not.toContain('Choose a model');
     expect(text(panel(buildLedgerPick(cooling)))).toContain(
       'cooling down on some model, so the proxy holds it back; when that ends is not shown'
     );

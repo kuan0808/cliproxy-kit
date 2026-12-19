@@ -168,11 +168,6 @@ function PickSummary({
         // under the heading, so a phone keeps the two together above the choices.
         <p className={styles.notice}>{t('quota_ledger.pick_all_resting')}</p>
       )}
-      {decision.outcome === 'host' &&
-        decision.params.why === 'no_candidates' &&
-        pick.serving === 'unserved' && (
-          <p className={styles.why}>{t('quota_ledger.pick_host_unserved_hint')}</p>
-        )}
       {!pick.stop && decision.outcome === 'pick' && chosen && (
         <p className={styles.why}>{whyText(t, pick, name, now, locale)}</p>
       )}

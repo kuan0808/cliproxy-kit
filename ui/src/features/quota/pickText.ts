@@ -242,17 +242,25 @@ export function whyText(
   const own = rankText(t, chosen, now, locale);
   if (chosen.reasonCode !== 'ready') {
     const account = name(chosen);
-    // Every account offered rests: the original order still gives one, and the notice says so.
-    if (pick.allResting) return t('quota_ledger.pick_why_all_resting', { account, rank: own });
     const retry =
       decision.retryAtMs !== null && decision.retryAtMs > now ? decision.retryAtMs : null;
     const back = instant(chosen.params.until) ?? chosen.backAtMs ?? instant(chosen.params.back_at);
     // Its own rank already says when it is back; the retry is said only when it differs.
-    if (retry !== null && (back === null || !sameSecond(retry, back)))
+    const earliest = retry !== null && (back === null || !sameSecond(retry, back)) ? retry : null;
+    // Every account offered rests: the original order still gives one, and the notice says so.
+    if (pick.allResting)
+      return earliest !== null
+        ? t('quota_ledger.pick_why_all_resting_retry', {
+            account,
+            rank: own,
+            ...retryWhen(t, earliest, now, locale),
+          })
+        : t('quota_ledger.pick_why_all_resting', { account, rank: own });
+    if (earliest !== null)
       return t('quota_ledger.pick_why_held_retry', {
         account,
         rank: own,
-        ...retryWhen(t, retry, now, locale),
+        ...retryWhen(t, earliest, now, locale),
       });
     // It cannot serve or rests with no time known: what can change it said instead.
     if (retry === null && (back === null || back <= now) && rankTone(chosen.reasonCode) !== 'plain')
