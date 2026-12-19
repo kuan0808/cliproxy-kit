@@ -53,7 +53,7 @@ import {
   type PickRow,
 } from '../pickModel';
 import type { QuotaPilotExtraUsage } from '@/types';
-import { rankText, rankTone } from '../pickText';
+import { rankText, rankTone, retryWhen } from '../pickText';
 import { PickPanel } from './QuotaPick';
 import { lastingOf, type Lasting } from '../timelineModel';
 import {
@@ -747,7 +747,7 @@ function LedgerRowItem({
           <span className={styles.resting}>
             {t('quota_ledger.resting', {
               count: row.resting.moments,
-              minutes: Math.max(1, Math.round((row.resting.untilMs - now) / 60000)),
+              ...retryWhen(t, row.resting.untilMs, now, locale),
             })}
           </span>
         ) : row.next && !soleAccount && !pickOutcome ? (

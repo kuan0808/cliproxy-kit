@@ -381,7 +381,10 @@ filter, the search and the window you look at, and it opens as you left it.
   next request would meet, with its bound account and the one that would take over. The accounts
   follow that order, each with why it ranks there. A Claude account adds its extra usage reading as
   a line of its own: what was read, never an amount. Quota Pilot picks an account for its extra
-  usage only under an automatic payer rule. Choosing reads the pick and changes nothing.
+  usage only under an automatic payer rule. Choosing reads the pick and changes nothing. When
+  every account offered rests, it says right under the heading that the original order stands and
+  may still pick a resting account. A time to try again reads as a clock and about how long until
+  then; a time it does not know is left out, with what can bring it.
 - **Usage:** cards for the 5-hour window, the week and Claude models' own weeks, added up as
   in the Ledger. Pick one to split it by project and session, over its current run or the last 7 or 30
   days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.

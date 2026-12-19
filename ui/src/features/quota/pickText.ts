@@ -8,7 +8,7 @@ import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import type { QuotaPilotDecision, QuotaPilotDecisionRow, QuotaPilotSessionInUse } from '@/types';
 import type { LedgerPick } from './pickModel';
 import { DAY_MS } from './timelineModel';
-import { formatDayTime, kindLabel, modelName } from './usageFormat';
+import { formatDayTime, formatTime, kindLabel, modelName } from './usageFormat';
 import { moveWhy } from './usageEvents';
 
 /** An instant as the Ledger gives a reset: how long from now within a day, the day beyond. */
@@ -16,6 +16,26 @@ export const whenText = (atMs: number, now: number, locale?: string) =>
   atMs - now < DAY_MS && atMs > now
     ? formatRelativeInstant(atMs, now, locale)
     : formatDayTime(atMs, locale);
+
+/**
+ * When a rest ends or an account can serve again, as the C3 copy gives a retry: within a day the
+ * clock and about how long until then, later the day and time alone. `when` fills the clock's
+ * place, `about` follows the sentence's verb ('' for a later day).
+ */
+export function retryWhen(t: TFunction, atMs: number, now: number, locale?: string) {
+  if (atMs - now >= DAY_MS) return { when: formatDayTime(atMs, locale), about: '' };
+  const minutes = Math.max(1, Math.ceil((atMs - now) / 60_000));
+  return {
+    when: t('quota_ledger.retry_clock', { time: formatTime(atMs, locale) }),
+    about:
+      minutes < 90
+        ? t('quota_ledger.retry_about_minutes', { count: minutes })
+        : t('quota_ledger.retry_about_hours', { count: Math.round(minutes / 60) }),
+  };
+}
+
+/** Two instants the plugin wrote at different precisions, the same to the second. */
+const sameSecond = (a: number, b: number) => Math.floor(a / 1000) === Math.floor(b / 1000);
 
 /** A window's quota, "Weekly Fable quota", with the space Chinese keeps before Latin text. */
 function quotaOf(t: TFunction, window: string, locale?: string) {
@@ -83,7 +103,7 @@ export function rankText(
     case 'resting': {
       const until = instant(params.until) ?? back;
       return until !== null && until > now
-        ? t('quota_ledger.pick_rank_resting', { when: whenText(until, now, locale) })
+        ? t('quota_ledger.pick_rank_resting', retryWhen(t, until, now, locale))
         : t('quota_ledger.pick_rank_resting_plain');
     }
     case 'disabled':
@@ -152,10 +172,7 @@ export function headText(
     // A qualified path only (synthetic in this release): the C3 words, with the retry when known.
     const at = pick.stop.retryAtMs;
     return at !== null && at > now
-      ? t('quota_ledger.pick_stop', {
-          time: formatDayTime(at, locale),
-          minutes: Math.max(1, Math.ceil((at - now) / 60_000)),
-        })
+      ? t('quota_ledger.pick_stop', retryWhen(t, at, now, locale))
       : t('quota_ledger.pick_stop_unknown');
   }
   return outcomeText(t, decision, pick, model, name, now, locale, 'new');
@@ -224,16 +241,22 @@ export function whyText(
   if (!chosen) return '';
   const own = rankText(t, chosen, now, locale);
   if (chosen.reasonCode !== 'ready') {
+    const account = name(chosen);
+    // Every account offered rests: the original order still gives one, and the notice says so.
+    if (pick.allResting) return t('quota_ledger.pick_why_all_resting', { account, rank: own });
     const retry = decision.retryAtMs;
+    // An uncertain time is left out, and what can change it said instead.
+    if (retry === null || retry <= now)
+      return t('quota_ledger.pick_why_held_unknown', { account, rank: own });
     // Its own rank already says when it is back; the retry is said only when it differs.
     const back = instant(chosen.params.until) ?? chosen.backAtMs ?? instant(chosen.params.back_at);
-    return retry !== null && retry > now && retry !== back
-      ? t('quota_ledger.pick_why_held_retry', {
-          account: name(chosen),
+    return back !== null && sameSecond(retry, back)
+      ? t('quota_ledger.pick_why_held', { account, rank: own })
+      : t('quota_ledger.pick_why_held_retry', {
+          account,
           rank: own,
-          when: whenText(retry, now, locale),
-        })
-      : t('quota_ledger.pick_why_held', { account: name(chosen), rank: own });
+          ...retryWhen(t, retry, now, locale),
+        });
   }
   if (!runnerUp) return t('quota_ledger.pick_why_only', { account: name(chosen), rank: own });
   const ordered = orderWhy(t, chosen, runnerUp, name, now, locale);

@@ -1539,8 +1539,15 @@ it names what the preview cannot know (`uncertain`). The model's card then lists
 accounts in pick order, each with its rank in words (ready and its reset, low or used up and
 when it is back, resting, disabled, cooling, not offered, not registered); a code the page does
 not know reads as the plugin's sentence and nothing follows from it. When every offered account
-rests, the page says the original order stands and may still give a resting account
-([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)); it never says a session stops. A folded
+rests, the page says the original order stands and may still give a resting account, right under
+the heading so a phone keeps the two together above the choices
+([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)); it never says a session stops. A
+time to try again, a rest's end on a row or in the pick and the earliest time an account can serve
+again, reads as a clock and about how long until then (`at 14:25, in about 8 min`), or as a day and
+time when a day or more away. A time the preview does not know is left out, and the page says what
+can bring it (an account succeeding once or a reading updating). No serving account, a cooldown
+the proxy holds (whose end the plugin does not see) and used-up quota each have their own words, and
+none of them, nor a model the proxy offers no account for, reads as every account resting. A folded
 list gives each sign-in's full account reference to copy. Choosing a model asks for nothing
 else and changes nothing.
 
@@ -1679,7 +1686,9 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
    Grep the folder for any identity outside `@example.com` before going on.
    Each stand-in account has a verified identity, so the model snapshots carry account references.
    `LAB_POLICY=<file>` loads a plugin settings file in place of the default flat settings, to see
-   the page under a policy. `LAB_SERVE=127.0.0.1:18442` (with `-timeout 0`) then keeps the
+   the page under a policy. `LAB_REST=claude` (or `codex`) rests every held account of that
+   provider after two failures a minute ago, to see the page when all of them rest.
+   `LAB_SERVE=127.0.0.1:18442` (with `-timeout 0`) then keeps the
    stand-in running and answers the management routes from it, so Settings' `validate` and
    `preview` run the plugin's own code. Its readings age like real ones: restart it before
    shooting Settings after about ten minutes.

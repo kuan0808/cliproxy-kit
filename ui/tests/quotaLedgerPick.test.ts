@@ -155,17 +155,120 @@ describe('the likely pick, from the model snapshot', () => {
     expect(pick.stop).toBeNull();
     expect(pick.chosen?.authId).toBe(ALICE);
     const words = text(panel(pick));
-    expect(words).toContain('New sessions likely get a•••');
-    expect(words).toContain('Keeps the original account order');
-    // The time it is back is said once.
-    expect(words.match(/30 minutes/g)).toHaveLength(1);
+    expect(words).toContain(
+      'New sessions likely get a••• Keeps the original account order, so it may still pick a resting account.'
+    );
+    // The time it is back is said once, by the clock and about how long until then (C3).
+    expect(words).toContain(
+      'a•••: Resting · back at 00:30, in about 30 min. Every account offered is resting.'
+    );
+    expect(words.match(/00:30/g)).toHaveLength(1);
     expect(words.toLowerCase()).not.toMatch(/stop|wait/);
 
     // C3 is worded only for a path qualified to stop, which none is: a synthetic capability.
     const qualified = buildLedgerPick(resting, null, { stopQualified: true });
     expect(qualified.stop).toEqual({ retryAtMs: Date.parse('2026-10-04T00:30:00Z') });
-    expect(text(panel(qualified))).toContain('New sessions wait; try again at');
-    expect(text(panel(qualified))).toContain('in about 30 min');
+    expect(text(panel(qualified))).toContain(
+      'New sessions wait; try again at 00:30, in about 30 min'
+    );
+  });
+});
+
+describe('a result with no ready account, in the C3 words (ticket 19)', () => {
+  /** The fixture with only a offered and chosen, held as `code` says, and the decision's retry. */
+  const held = (code: string, params: Record<string, string>, retry: string | null) =>
+    viewWith((raw) => {
+      raw.preview.rows = raw.preview.rows.filter((row) => row.auth_id === ALICE);
+      Object.assign(raw.preview, { auth_id: ALICE, retry_at: retry ?? undefined });
+      Object.assign(raw.preview.rows[0], {
+        chosen: true,
+        reason_code: code,
+        reason_params: params,
+        back_at: params.back_at ?? params.until,
+      });
+    });
+
+  test('gives a known retry by its clock and about how long until then', () => {
+    const resting = held(
+      'resting',
+      { until: '2026-10-04T00:08:00.000Z' },
+      '2026-10-04T00:08:00.317Z'
+    );
+    const words = text(panel(buildLedgerPick(resting)));
+    // Alone and resting, it is all the accounts offered: the order stands, the time said once.
+    expect(words).toContain('Keeps the original account order');
+    expect(words).toContain('a•••: Resting · back at 00:08, in about 8 min. Every account offered');
+    expect(words.match(/00:08/g)).toHaveLength(1);
+
+    const used = held(
+      'used_up',
+      { window: '7d', back_at: '2026-10-04T02:00:00Z' },
+      '2026-10-04T01:20:00Z'
+    );
+    const later = text(panel(buildLedgerPick(used)));
+    expect(later).toContain(
+      'The earliest an account can serve again is at 01:20, in about 80 min.'
+    );
+    expect(later).not.toContain('Keeps the original account order');
+  });
+
+  test('a retry a day or more away gives its day and time, without a guessed delay', () => {
+    const used = held('used_up', { window: '7d' }, '2026-10-06T09:00:00Z');
+    const words = text(panel(buildLedgerPick(used)));
+    expect(words).toMatch(/serve again is [^.]*10\/6[^.]*09:00\./);
+    expect(words).not.toContain('in about');
+  });
+
+  test('an unknown retry is left out and what can change it said instead', () => {
+    const words = text(panel(buildLedgerPick(held('quota_unknown', { window: '7d' }, null))));
+    expect(words).toContain(
+      'No account offered can serve now. It is not known yet when to try again. Wait until an account succeeds once or a reading updates.'
+    );
+    expect(words).not.toMatch(/\d\d:\d\d/);
+  });
+
+  test('no serving account, a cooldown and used-up quota never read as all resting or a stop', () => {
+    const unserved = viewWith((raw) => {
+      raw.serving.status = 'unserved';
+      raw.serving.rows = [];
+      Object.assign(raw.preview, {
+        outcome: 'host',
+        auth_id: '',
+        reason_code: 'host_selects',
+        reason_params: { why: 'no_candidates' },
+        rows: [],
+      });
+    });
+    const cooling = held('cooling_other_model', {}, null);
+    const used = held('used_up', { window: '7d', back_at: '2026-10-04T02:00:00Z' }, null);
+    for (const pick of [unserved, cooling, used].map((v) => buildLedgerPick(v))) {
+      expect(pick.allResting).toBe(false);
+      expect(pick.stop).toBeNull();
+      expect(text(panel(pick))).not.toContain('Keeps the original account order');
+    }
+    // A qualified path stops only when every account offered rests.
+    expect(buildLedgerPick(cooling, null, { stopQualified: true }).stop).toBeNull();
+    const none = text(panel(buildLedgerPick(unserved)));
+    expect(none).toContain('No account serves Fable 5.2 Choose a model an account is confirmed');
+    expect(text(panel(buildLedgerPick(cooling)))).toContain(
+      'cooling down on some model, so the proxy holds it back; when that ends is not shown'
+    );
+  });
+
+  test('reads in Traditional Chinese with the explanation under its heading', async () => {
+    await i18n.changeLanguage('zh-TW');
+    try {
+      const resting = held('resting', { until: '2026-10-04T00:08:00Z' }, '2026-10-04T00:08:00Z');
+      const html = panel(buildLedgerPick(resting));
+      expect(html).toMatch(
+        /<h2[^>]*>新 session 預估會用 a•••<\/h2><p[^>]*>沿用原本的帳號順序，仍可能選到暫停中的帳號。<\/p>/
+      );
+      expect(text(html)).toContain('a•••：暫停中 · 00:08 恢復，約 8 分鐘後。所有帳號都暫停。');
+      const unknown = text(panel(buildLedgerPick(held('quota_unknown', { window: '7d' }, null))));
+      expect(unknown).toContain('還不知道何時能再試。請等任一帳號成功一次或讀數更新。');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });
 
@@ -202,7 +305,7 @@ describe('the pick in words', () => {
       words('five_hour_low', { window: '5h', floor_percent: '30', back_at: '2026-10-04T02:00:00Z' })
     ).toBe('5-hour quota below the 30% floor · back in 2 hours');
     expect(words('resting', { until: '2026-10-04T00:20:00Z' })).toBe(
-      'Resting · back in 20 minutes'
+      'Resting · back at 00:20, in\u00a0about\u00a020\u00a0min'
     );
     expect(words('not_offered', {})).toBe('Not offered now');
     expect(words('not_registered', {})).toBe('The proxy does not run this model on it');

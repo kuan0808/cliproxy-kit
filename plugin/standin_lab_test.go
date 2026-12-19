@@ -276,6 +276,24 @@ func TestStandInLab(t *testing.T) {
 		}
 	}
 
+	// LAB_REST names a provider whose held accounts each failed twice a minute ago, so all of them
+	// rest: the page as it is when the original order can still give a resting account.
+	if provider := os.Getenv("LAB_REST"); provider != "" {
+		for _, a := range accounts {
+			if a.until != 0 || a.provider != provider {
+				continue
+			}
+			model := fableM
+			if provider == "codex" {
+				model = gptM
+			}
+			for _, ago := range []time.Duration{90 * time.Second, 60 * time.Second} {
+				state.Observe(core.Usage{Provider: provider, Model: model, SessionID: provider + ":lab-rest", AuthID: a.id,
+					RequestedAt: time.Now().Add(-ago), Failed: true, StatusCode: 529, Latency: time.Second})
+			}
+		}
+	}
+
 	write := func(name string, doc any) {
 		body, err := json.MarshalIndent(doc, "", " ")
 		if err != nil {

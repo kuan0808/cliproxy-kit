@@ -5,7 +5,8 @@ still allows a resting account as a last resort on every path.
 
 ## What the clients did
 
-Local arm64 macOS fixtures, 2026-12-14. Each numbered result is a separate run. The number counts
+Local arm64 macOS fixtures, 2026-12-14, repeated on 2026-12-19 for the same hosts and clients
+with the same counts; the times are from the first runs. Each numbered result is a separate run. The number counts
 inference submissions at ingress for one synthetic intent, including automatic resends.
 A visible reason means the exact unknown-time explanation appeared in the CLI output. Times
 run from launching the process to reading the line. A generic error fails that check.

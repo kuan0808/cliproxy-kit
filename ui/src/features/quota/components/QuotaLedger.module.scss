@@ -398,6 +398,9 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 
 /* Why the row ranks here for the model chosen: red only where it cannot serve now. */
 .rank {
+  // Chinese wraps at its punctuation, so a time and its delay stay whole on a phone.
+  word-break: keep-all;
+
   &[data-tone='blocked'] {
     font-weight: 600;
     color: var(--danger-color);
@@ -451,6 +454,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 .resting {
   font-weight: 600;
   color: var(--rest-color);
+  word-break: keep-all;
 }
 
 /* A read that failed: the figures are the last ones read, so a warning, not the red of an account

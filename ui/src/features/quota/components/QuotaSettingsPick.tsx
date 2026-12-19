@@ -56,10 +56,11 @@ export function PickAnswer({
           )}
         </p>
         <p className={styles.answerHead}>{draft.head}</p>
-        {draft.why && <p className={styles.answerWhy}>{draft.why}</p>}
         {draftPick.pick.allResting && (
+          // Kept with the heading it explains, before the why (C3).
           <p className={styles.rest}>{t('quota_ledger.pick_all_resting')}</p>
         )}
+        {draft.why && <p className={styles.answerWhy}>{draft.why}</p>}
         {draftPick.pick.orderUnknown > 0 && (
           <p className={styles.rest}>
             {t('quota_ledger.pick_order_unknown', { count: draftPick.pick.orderUnknown })}

@@ -163,12 +163,18 @@ function PickSummary({
   return (
     <>
       <h2 className={styles.head}>{headText(t, pick, model, name, now, locale)}</h2>
+      {pick.allResting && !pick.stop && (
+        // ADR-0014: no client path is qualified to stop, so the original order stands. Said right
+        // under the heading, so a phone keeps the two together above the choices.
+        <p className={styles.notice}>{t('quota_ledger.pick_all_resting')}</p>
+      )}
+      {decision.outcome === 'host' &&
+        decision.params.why === 'no_candidates' &&
+        pick.serving === 'unserved' && (
+          <p className={styles.why}>{t('quota_ledger.pick_host_unserved_hint')}</p>
+        )}
       {!pick.stop && decision.outcome === 'pick' && chosen && (
         <p className={styles.why}>{whyText(t, pick, name, now, locale)}</p>
-      )}
-      {pick.allResting && !pick.stop && (
-        // ADR-0014: no client path is qualified to stop, so the original order stands.
-        <p className={styles.notice}>{t('quota_ledger.pick_all_resting')}</p>
       )}
       {pick.orderUnknown > 0 && (
         <p className={styles.notice}>
