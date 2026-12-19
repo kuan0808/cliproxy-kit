@@ -286,7 +286,9 @@ describe('a result with no ready account, in the C3 words (ticket 19)', () => {
       expect(html).toMatch(
         /<h2[^>]*>新 session 預估會用 a•••<\/h2><p[^>]*>沿用原本的帳號順序，仍可能選到暫停中的帳號。<\/p>/
       );
-      expect(text(html)).toContain('a•••：暫停中 · 00:08 恢復，約 8 分鐘後。所有提供的帳號都暫停。');
+      expect(text(html)).toContain(
+        'a•••：暫停中 · 00:08 恢復，約 8 分鐘後。所有提供的帳號都暫停。'
+      );
       const unknown = text(panel(buildLedgerPick(held('disabled', {}, null))));
       expect(unknown).toContain('還不知道何時能再試。請等任一帳號成功一次或讀數更新。');
     } finally {
