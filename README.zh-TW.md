@@ -392,7 +392,7 @@ Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
    env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]
    ```
 
-   Codex 只把列出的環境變數交給這個服務，沒設定的會略過：啟動 Codex 前先 export 位址和 key，或改用一行 `env = { … }` 直接寫值。`ALLOW_HTTP` 讓狀態列沿用 `show` 和 `watch` 的[純 http](#proxy-跑在哪裡) 設定。
+   Codex 只把列出的環境變數交給這個服務，沒設定的會略過：啟動 Codex 前先 export 位址和 key，或改用一行 `env = { … }` 直接寫值。共用背景 app server 的 Codex 會沿用啟動它的 shell 的變數，直到 `codex app-server daemon restart`；寫在 `env` 裡則不受影響。`ALLOW_HTTP` 讓狀態列沿用 `show` 和 `watch` 的[純 http](#proxy-跑在哪裡) 設定。
 
 2. 在 Codex 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。
 3. 輸入 `/statusline`，選 **Choose a status line provider**，再選 **Quota Pilot**。
@@ -556,7 +556,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 額度列顯示 `Quota Pilot · too many requests` 或 `… holds back … on every account` | proxy 暫時讓所有帳號休息。等到顯示的時間，或改用其他模型。 |
 | `quota-session switch` 顯示 `Not switched` | 原因寫在後面：用 `show` 重新讀取 session 再選一次。session 會留在原帳號。 |
 | Codex 狀態列顯示 `Status line failed · /statusline` 或 `Status line unavailable · /statusline` | Codex 無法啟動或讀取這個服務：檢查 `[mcp_servers.quota-pilot]` 裡的路徑和 `python3`，再到 `/statusline` 重新選 Quota Pilot。 |
-| Codex 狀態列顯示 `Quota Pilot  error  no proxy address` | 服務拿不到 proxy 和 key：啟動 Codex 前先 export `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`，或寫在設定的 `env` 裡。 |
+| Codex 狀態列顯示 `Quota Pilot  error  no proxy address` | 服務拿不到 proxy 和 key：寫在設定的 `env` 裡，或 export `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY` 後執行 `codex app-server daemon restart`（沒有背景 app server 時重新啟動 Codex 即可）。 |
 | `quota-pool` 說 `POOL_NOT_SUPPORTED` | proxy 沒有額度池可讀：到插件商店把 quota-pilot 更新到 0.2.1 以上，並確認它已開啟。不提供外掛資源的 proxy，或那個位址上的其他服務，也會這樣回應。 |
 | `quota-pool` 說 `KEY_NOT_ACCEPTED` | proxy 最近一週沒有服務過這把 key 的請求：用它送出一個 prompt，或改用 proxy 的另一把 client key。 |
 | `quota-pool` 說 `NO_PROXY_URL` | 缺少 proxy 位址，或位址沒有以 `http://` 或 `https://` 開頭：把 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`，或 `ANTHROPIC_BASE_URL` 和它的 token，設為 proxy 的 HTTP(S) 位址。 |

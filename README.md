@@ -627,7 +627,9 @@ no button: a switch stays with `quota-session switch`, which the footer shows at
 
    Codex hands the server only the variables it names, and skips one that is unset: export the
    address and key before you start Codex, or give their values in an `env = { … }` line instead.
-   `ALLOW_HTTP` passes on the [plain http](#where-the-proxy-runs) choice `show` and `watch` take.
+   A Codex that shares a background app server takes them from the shell that started it, until
+   `codex app-server daemon restart`; an `env` line does not depend on that. `ALLOW_HTTP` passes on
+   the [plain http](#where-the-proxy-runs) choice `show` and `watch` take.
 
 2. In Codex, open `/experimental`, turn on **Custom status line**, and restart Codex.
 3. Open `/statusline`, choose **Choose a status line provider**, then **Quota Pilot**.
@@ -947,7 +949,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | The band says `Quota Pilot · too many requests` or `… holds back … on every account` | The proxy holds every account back for a short while. Wait for the time shown, or pick another model. |
 | `quota-session switch` says `Not switched` | The reason follows it: read the session again with `show` and choose again. The session stays on its account. |
 | Codex's footer says `Status line failed · /statusline` or `Status line unavailable · /statusline` | Codex could not start the server or read it: check the path and `python3` in `[mcp_servers.quota-pilot]`, then choose Quota Pilot again under `/statusline`. |
-| Codex's footer says `Quota Pilot  error  no proxy address` | The server has no proxy and key: export `QUOTA_POOL_URL` and `QUOTA_POOL_KEY` before starting Codex, or set them in the table's `env`. |
+| Codex's footer says `Quota Pilot  error  no proxy address` | The server has no proxy and key: set them in the table's `env`, or export `QUOTA_POOL_URL` and `QUOTA_POOL_KEY` and run `codex app-server daemon restart` (or start Codex again if it runs no background app server). |
 | `quota-pool` says `POOL_NOT_SUPPORTED` | The proxy has no pool to read: update quota-pilot to 0.2.1 or newer from the Plugin Store and check it is on. A proxy that serves no plugin resources, or another service at that address, answers the same. |
 | `quota-pool` says `KEY_NOT_ACCEPTED` | The proxy has not served a request with that key in the last week: send one prompt with it, or use another of its client keys. |
 | `quota-pool` says `NO_PROXY_URL` | The proxy address is missing or does not start with `http://` or `https://`: set `QUOTA_POOL_URL` with `QUOTA_POOL_KEY`, or `ANTHROPIC_BASE_URL` with its token, to the proxy's HTTP(S) address. |
