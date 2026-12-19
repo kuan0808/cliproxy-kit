@@ -187,13 +187,13 @@ func TestValidateOperation(t *testing.T) {
 		`{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}]` {
 		t.Fatalf("several problems = %d %s", status, doc.Raw)
 	}
-	// A draft and the same document loaded as the settings file go through one compiler: the same
-	// problems in the same order, and an emptied field is a missing number, never a zero.
+	// A draft and the same document loaded as the settings file go through one compiler: the file
+	// names the first of validate's problems, and an emptied field is a missing number, never a zero.
 	bad := `{"version":1,"min_five_hour_left_percent":0,"idle_poll_minutes":61,"switching":{"refill_soon_minutes":null},"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}}`
 	_, doc = validate(t, bad)
-	loaded, first := policy.Read([]byte(`{"policy":` + bad + `}`))
-	if fromFile, _ := json.Marshal(loaded.Problems); doc.Get("errors").Raw != string(fromFile) || first != loaded.Problems[0] ||
-		!strings.Contains(string(fromFile), `{"path":"policy.switching.refill_soon_minutes","code":"expected_number"}`) {
+	_, first := policy.Read([]byte(`{"policy":` + bad + `}`))
+	if fromFile, _ := json.Marshal(first); doc.Get("errors.0").Raw != string(fromFile) ||
+		!strings.Contains(doc.Get("errors").Raw, `{"path":"policy.switching.refill_soon_minutes","code":"expected_number"}`) {
 		t.Fatalf("validate %s, file %s", doc.Get("errors").Raw, fromFile)
 	}
 	_, valid := validate(t, `{"version":1,"min_five_hour_left_percent":12.5,"context_lengths":{"Claude-Opus-5-5[1m]":900000}}`)

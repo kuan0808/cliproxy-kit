@@ -688,6 +688,7 @@
     "context_routes_other": "{{count}} sessions run on {{model}} as a replacement now.",
     "context_check_label": "Conversation to check",
     "context_check_help": "The tokens a conversation holds, to see whether it fits. Only the number is sent, and it changes no pick.",
+    "context_check_invalid": "Not a size the check takes. Enter a whole number of tokens from 0 to {{max}}.",
     "context_others": "Other models' own limits in the draft",
     "context_other": "{{model}}: {{tokens}} tokens",
     "context_wait": "Previewing the draft…",

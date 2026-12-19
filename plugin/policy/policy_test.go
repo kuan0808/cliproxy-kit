@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
+	"gopkg.in/yaml.v3"
 )
 
 func TestCanonicalRevision(t *testing.T) {
@@ -138,13 +139,19 @@ func TestEveryProblemAtOnce(t *testing.T) {
 			"policy.recovery.max_rest_minutes: expected_number|policy.switching.refill_soon_minutes: expected_integer|policy.switching.move_after_idle_hours: out_of_range"},
 		{"policy: {version: 1, idle_poll_minutes: null, bogus: 1}", "policy.idle_poll_minutes: expected_number|policy: unknown_field"},
 	} {
-		got, problem := policy.Read([]byte(tc.doc))
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(tc.doc), &doc); err != nil {
+			t.Fatal(err)
+		}
+		rev, problems := policy.Compile(doc.Content[0].Content[1])
 		var all []string
-		for _, p := range got.Problems {
+		for _, p := range problems {
 			all = append(all, p.Error())
 		}
-		if strings.Join(all, "|") != tc.want || problem == nil || problem != got.Problems[0] || got.Revision.Digest != "" {
-			t.Errorf("%s:\n got %v (first %v)\nwant %s", tc.doc, all, problem, tc.want)
+		got, problem := policy.Read([]byte(tc.doc))
+		if strings.Join(all, "|") != tc.want || rev.Digest != "" || problem == nil ||
+			problem.Error() != all[0] || got.Revision.Digest != "" {
+			t.Errorf("%s:\n got %v (file names %v)\nwant %s", tc.doc, all, problem, tc.want)
 		}
 	}
 }

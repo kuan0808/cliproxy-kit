@@ -19,12 +19,6 @@ import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/u
 import { modelChoice, parseModelChoice, type LedgerPick } from '../pickModel';
 import { rankText, type NameOfRow } from '../pickText';
 import * as drafts from '../settingsDraft';
-import {
-  readQuotaUiState,
-  SETTINGS_SECTIONS,
-  writeQuotaUiState,
-  type SettingsSection,
-} from '../uiState';
 import { failureText, modelName } from '../usageFormat';
 import { References } from './QuotaPick';
 import {
@@ -41,6 +35,10 @@ import styles from './QuotaSettings.module.scss';
 
 /** The providers whose accounts quota-pilot picks, so the only ones an account order names. */
 const ORDER_PROVIDERS = ['claude', 'codex'];
+
+/** The Settings sections: the account and model orders, or quota and waiting. */
+type SettingsSection = 'routing' | 'limits';
+const SETTINGS_SECTIONS: readonly SettingsSection[] = ['routing', 'limits'];
 
 export interface QuotaSettingsProps {
   snapshot: QuotaPilotSnapshot | null;
@@ -92,9 +90,7 @@ export function QuotaSettings({
 }: QuotaSettingsProps) {
   const { t } = useTranslation();
   const [announced, setAnnounced] = useState('');
-  const [section, setSection] = useState<SettingsSection>(
-    () => readQuotaUiState()?.settingsSection ?? 'routing'
-  );
+  const [section, setSection] = useState<SettingsSection>('routing');
   // The control to focus once the section it is in has drawn.
   const [target, setTarget] = useState<string | null>(null);
   const all = modelsOf(snapshot);
@@ -127,19 +123,14 @@ export function QuotaSettings({
     setTarget(null);
   }, [target]);
 
-  const pickSection = (next: SettingsSection) => {
-    setSection(next);
-    writeQuotaUiState({ settingsSection: next });
-  };
   const sectionName = (name: SettingsSection) => t(`quota_settings.section_${name}`);
   /** Opens a section, focuses a control in it and, for a setting found, says where focus went. */
   const goTo = (next: SettingsSection, id: string, label: string) => {
-    pickSection(next);
+    setSection(next);
     setTarget(id);
     if (label) setAnnounced(t('quota_settings.find_moved', { label, section: sectionName(next) }));
   };
 
-  const noModels = all.length === 0;
   const findings: Finding[] = [
     {
       key: 'account_order',
@@ -147,9 +138,9 @@ export function QuotaSettings({
       id: 'settings-order-method',
       label: t('quota_settings.find_account_order'),
       help: t('quota_settings.order_hint'),
-      why: noModels
+      why: !chosen
         ? t('quota_settings.why_no_models')
-        : chosen && !ORDER_PROVIDERS.includes(chosen.provider)
+        : !ORDER_PROVIDERS.includes(chosen.provider)
           ? t('quota_settings.why_order_host', { provider: getTypeLabel(t, chosen.provider) })
           : '',
     },
@@ -159,7 +150,7 @@ export function QuotaSettings({
       id: 'settings-steps',
       label: t('quota_settings.find_fallback_map'),
       help: t('quota_settings.find_fallback_map_help'),
-      why: noModels ? t('quota_settings.why_no_models') : '',
+      why: !chosen ? t('quota_settings.why_no_models') : '',
     },
     {
       key: 'transfer remind_below_percent',
@@ -177,7 +168,7 @@ export function QuotaSettings({
         id: fieldId(path),
         label: words ? t(words) : t('quota_settings.card_context'),
         help: words ? t(`${words}_help`) : t('quota_settings.context_help'),
-        why: !words && noModels ? t('quota_settings.why_no_models') : '',
+        why: !words && !chosen ? t('quota_settings.why_no_models') : '',
       };
     }),
   ];
@@ -217,7 +208,7 @@ export function QuotaSettings({
             key={name}
             type="button"
             aria-pressed={section === name}
-            onClick={() => pickSection(name)}
+            onClick={() => setSection(name)}
           >
             {sectionName(name)}
             {name === 'limits' && limitProblems > 0 && (

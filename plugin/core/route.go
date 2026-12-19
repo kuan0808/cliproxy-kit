@@ -412,7 +412,7 @@ func needOf(sess *session, in RouteInput) int {
 	if in.MaxOutput > 0 {
 		return need + in.MaxOutput
 	}
-	return need + outputReserveTokens
+	return ContextNeed(need)
 }
 
 // fitsLocked returns "" when a turn needing need tokens fits the model, otherwise the reason.

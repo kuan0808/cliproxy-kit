@@ -17,13 +17,13 @@ func TestOfflineCheck(t *testing.T) {
 		{"policy: {version: 1, idle_poll_minutes: 15, idle_poll_minutes: 20}", "duplicate_key", false},
 		{"plugins: {configs: {quota-pilot: {policy: null}}}", "required", false},
 		{"policy: {version: 1, secret_key: secret_value}", "unknown_field", false},
-		// Every bad field, one a line.
 		{"policy: {version: 1, min_five_hour_left_percent: 0, idle_poll_minutes: 90}",
-			"policy.min_five_hour_left_percent: out_of_range\npolicy.idle_poll_minutes: out_of_range\n", false},
+			"policy.min_five_hour_left_percent: out_of_range\n", false},
 	} {
 		var out bytes.Buffer
 		ok := check(strings.NewReader(tc.input), &out)
-		if ok != tc.valid || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "secret") {
+		if ok != tc.valid || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "secret") ||
+			!tc.valid && strings.Count(out.String(), "\n") != 1 {
 			t.Fatal(ok, out.String())
 		}
 	}

@@ -639,9 +639,8 @@ in the band to remove that route. The manual switch menu remains available. A le
    discard. With the management key, the running proxy's `validate` and `preview`
    [policy operations](docs/architecture.md#policy-operations) give the same digest and show
    which account and model a named request would get under the draft, with each replacement step
-   and why, without writing anything. The checker and `validate` name every problem at once, one
-   per line or error. The page's **Settings** view runs the same checks on a draft you stage
-   there.
+   and why, without writing anything. `validate` names every problem at once and the checker the
+   first. The page's **Settings** view runs the same checks on a draft you stage there.
    The panel hides all four fields on registration while `policy` is present.
    Editing is file-only. A cached form cannot override the policy.
 3. After reload, check the authenticated [snapshot](docs/architecture.md#policy-files).

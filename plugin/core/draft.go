@@ -27,7 +27,7 @@ func (s *State) PreviewDraft(cfg Config, req DraftRequest) (Decision, Replacemen
 	s.cfg = cfg.Normalized()
 	defer func() { s.cfg = running }()
 	now := s.now()
-	in := walkInput{provider: req.Provider, model: req.Model, need: req.InputTokens + outputReserveTokens}
+	in := walkInput{provider: req.Provider, model: req.Model, need: ContextNeed(req.InputTokens)}
 	if !req.Main {
 		in.notMain = PurposeSide
 	}

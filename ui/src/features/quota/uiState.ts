@@ -14,12 +14,7 @@ export type QuotaUiState = {
   usagePeriod?: UsagePeriod;
   /** Usage by provider, or the sessions that crossed providers. */
   usageView?: UsageView;
-  /** The Settings section open: the account and model orders, or quota and waiting. */
-  settingsSection?: SettingsSection;
 };
-
-export type SettingsSection = 'routing' | 'limits';
-export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['routing', 'limits'];
 
 export type UsagePeriod = 'now' | '7d' | '30d';
 export const USAGE_PERIODS: readonly UsagePeriod[] = ['now', '7d', '30d'];
@@ -57,9 +52,6 @@ export const readQuotaUiState = (): QuotaUiState | null => {
         ? parsed.usagePeriod
         : undefined,
       usageView: USAGE_VIEWS.includes(parsed.usageView as UsageView) ? parsed.usageView : undefined,
-      settingsSection: SETTINGS_SECTIONS.includes(parsed.settingsSection as SettingsSection)
-        ? parsed.settingsSection
-        : undefined,
     };
   } catch {
     return null;

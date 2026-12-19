@@ -36,6 +36,9 @@ import {
 import { PickAnswer } from './QuotaSettingsPick';
 import styles from './QuotaSettings.module.scss';
 
+/** The largest `input_tokens` a preview takes (docs/architecture.md, "Policy operations"). */
+const MAX_INPUT_TOKENS = 2_147_483_647;
+
 interface LimitsProps {
   snapshot: QuotaPilotSnapshot | null;
   editor: PolicyEditor;
@@ -66,7 +69,9 @@ export function LimitsSection({
   const [check, setCheck] = useState('');
   const size = drafts.fromText(check);
   const inputTokens =
-    typeof size === 'number' && Number.isInteger(size) && size >= 0 ? size : undefined;
+    typeof size === 'number' && Number.isInteger(size) && size >= 0 && size <= MAX_INPUT_TOKENS
+      ? size
+      : undefined;
   const after = snapshot?.generatedAtMs ?? null;
   const active = useQuotaPilotPick(model ? modelChoice(provider, model) : '', '', after);
   const draftPick = useDraftPick(editor, provider, model, after, inputTokens);
@@ -196,6 +201,7 @@ export function LimitsSection({
         previewing={draftPick.status === 'loading'}
         running={draftPick.status === 'live' ? draftPick.runningContext : null}
         check={check}
+        checkBad={size !== null && inputTokens === undefined}
         onCheck={setCheck}
         field={fields.context_lengths}
       />
@@ -356,6 +362,7 @@ function ContextCard({
   previewing,
   running,
   check,
+  checkBad,
   onCheck,
   field,
 }: {
@@ -371,6 +378,7 @@ function ContextCard({
   previewing: boolean;
   running: QuotaPilotContextLimit | null;
   check: string;
+  checkBad: boolean;
   onCheck: (text: string) => void;
   field: QuotaPilotPolicyField | undefined;
 }) {
@@ -460,7 +468,7 @@ function ContextCard({
               </p>
             )}
           </div>
-          <div className={styles.field}>
+          <div className={styles.field} data-invalid={checkBad || undefined}>
             <label className={styles.fieldLabel} htmlFor="settings-context-check">
               {t('quota_settings.context_check_label')}
             </label>
@@ -472,11 +480,23 @@ function ContextCard({
                 inputMode="numeric"
                 autoComplete="off"
                 value={check}
-                aria-describedby="settings-context-check-help"
+                aria-invalid={checkBad || undefined}
+                aria-describedby={
+                  checkBad
+                    ? 'settings-context-check-error settings-context-check-help'
+                    : 'settings-context-check-help'
+                }
                 onChange={(event) => onCheck(event.target.value)}
               />
               <span className={styles.unit}>{t('quota_settings.unit_tokens')}</span>
             </div>
+            {checkBad && (
+              <p className={styles.fieldError} id="settings-context-check-error">
+                {t('quota_settings.context_check_invalid', {
+                  max: MAX_INPUT_TOKENS.toLocaleString(locale),
+                })}
+              </p>
+            )}
             <p className={styles.fieldHelp} id="settings-context-check-help">
               {t('quota_settings.context_check_help')}
             </p>

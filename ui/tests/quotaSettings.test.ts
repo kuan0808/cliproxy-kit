@@ -377,11 +377,27 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
       choose(document.querySelector('select[name="pick-model"]'), `claude|${FABLE}`)
     );
     await settle(700);
+    const pressed = (name: string) => byText(document, name)!.getAttribute('aria-pressed');
     await page.run(() => byText(document, 'Change the order for Fable 5.2 in Settings')!.click());
     await settle(700);
+    expect(pressed('Accounts and models')).toBe('true');
     expect((document.querySelector('#settings-model') as HTMLSelectElement).value).toBe(
       `claude|${FABLE}`
     );
+
+    // The pick's link is about the orders: it lands there after the other section was open.
+    await page.run(() => byText(document, 'Quota and waiting')!.click());
+    expect(pressed('Quota and waiting')).toBe('true');
+    await page.run(() => byText(document, 'Ledger')!.click());
+    await settle();
+    await page.run(() =>
+      choose(document.querySelector('select[name="pick-model"]'), `claude|${FABLE}`)
+    );
+    await settle(700);
+    await page.run(() => byText(document, 'Change the order for Fable 5.2 in Settings')!.click());
+    await settle(700);
+    expect(pressed('Accounts and models')).toBe('true');
+    expect(document.querySelector('#settings-model')).toBeTruthy();
 
     await page.run(() => byText(document, 'Ledger')!.click());
     await settle();
@@ -574,8 +590,6 @@ describe('Quota and waiting names each problem at its field and writes nothing (
   test('bad numbers are named where they are, the first is focused across sections, a fix previews again', async () => {
     const page = await openLimits();
     const text = () => document.body.textContent ?? '';
-    // The section remembers itself for this browser, beside the page's other preferences.
-    expect(JSON.parse(localStorage.getItem('quota-pilot.uiState')!).settingsSection).toBe('limits');
     expect(text()).toContain('a reading older than 25 minutes counts as stale');
     // The running policy started the replacement Fable runs on, so the return timing reaches it.
     expect(text()).toContain('1 session runs a model that took over now');
@@ -667,6 +681,31 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     page.unmount();
   });
 
+  test('a conversation size the preview cannot take is named at its own field, not the draft', async () => {
+    const page = await openLimits();
+    const text = () => document.body.textContent ?? '';
+    const CHECK = 'settings-context-check';
+    const previews = () => calls.filter((call) => call.path.endsWith('preview'));
+    // One past the preview's documented bound on input_tokens, 2,147,483,647.
+    await page.run(() => type(CHECK, '2147483648'));
+    await settle(700);
+    expect(errorOf(CHECK)).toEqual({
+      invalid: true,
+      error: 'Not a size the check takes. Enter a whole number of tokens from 0 to 2,147,483,647.',
+    });
+    expect(previews().pop()!.body!.request).not.toHaveProperty('input_tokens');
+    // The valid draft still previews: no draft problem is claimed.
+    expect(text()).not.toContain('No preview while the draft has a problem.');
+    expect(text()).toContain('1,000,000 tokens: built in for claude-fable-5 models.');
+
+    await page.run(() => type(CHECK, '2147483647'));
+    await settle(700);
+    expect(errorOf(CHECK).invalid).toBe(false);
+    expect(previews().pop()!.body!.request).toMatchObject({ input_tokens: 2147483647 });
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
   test('restoring defaults stages the whole policy and keeps the page’s own preferences', async () => {
     const page = await openLimits();
     await page.run(() => type(POLL, '17'));
@@ -683,14 +722,14 @@ describe('Quota and waiting names each problem at its field and writes nothing (
 });
 
 describe('the finder reaches any setting from the search', () => {
-  const searched = (search: string, onSearch: (text: string) => void) => {
+  const searched = (search: string, onSearch: (text: string) => void, tab = 'all') => {
     const live = normalizeQuotaPilotSnapshot(snapshot)!;
     return function Searched() {
       const editor = usePolicyEditor(true, 'boot-1');
       return createElement(QuotaSettings, {
         snapshot: live,
         editor,
-        tab: 'all',
+        tab,
         search,
         onSearch,
         choice: '',
@@ -723,5 +762,22 @@ describe('the finder reaches any setting from the search', () => {
       byText(document, 'Accounts and models · Across providers and early reminders')
     ).toBeUndefined();
     page.unmount();
+  });
+
+  test('a setting the filtered provider leaves no model for says why, not a dead link', async () => {
+    // Codex registered no model while Claude did: the Codex tab has nothing to edit.
+    for (const [query, found] of [
+      ['account order', 'Accounts and models · Account order'],
+      ['replacement models', 'Accounts and models · Replacement models'],
+      ['context limit', 'Quota and waiting · Context limit'],
+    ]) {
+      const page = await mount(createElement(searched(query, () => {}, 'codex')));
+      await settle(700);
+      expect(byText(document, found)).toBeUndefined();
+      expect(document.body.textContent).toContain(
+        `${found}: No account has registered a model yet.`
+      );
+      page.unmount();
+    }
   });
 });

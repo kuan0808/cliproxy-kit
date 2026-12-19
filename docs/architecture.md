@@ -1322,7 +1322,7 @@ effective policy, which keeps a save locked. `errors` names every problem at onc
 the document: a field it turns away keeps its default in place so the rest is still checked, and
 a check across fields (a first rest above the maximum, a mode against its reminder, the
 replacement steps, the payer rules) skips a field already turned away. A file the loader rejects
-names the first of the same problems, and `check-policy` prints them all, one per line. An empty
+names the first of the same problems, as `check-policy` does. An empty
 value (`null`) is `expected_number`, never a zero. A body that is not one JSON object of at most 1 MiB,
 repeats a key, lacks `schema_version: 1` or names anything else answers 400 or 413 the same way.
 A secret such as `api_key` or `authorization` answers `secret_data`, and conversation data such
@@ -1608,7 +1608,7 @@ Settings stages a draft policy and writes nothing: it reads `schema` and the sna
 only to `validate` and `preview` ([Policy operations](#policy-operations)). The draft starts from
 `active.effective`, or from `defaults.policy` while the flat fields run, and lives in the page's
 memory, never in the browser's storage. It shows one requested model, chosen from those the filtered
-providers registered, in two sections the browser remembers like the page's other choices.
+providers registered, in two sections.
 **Accounts and models** has two cards. The first stages its provider's
 [account order](#account-order) (Claude and Codex only; another provider's accounts are the proxy's
 to pick): a method, and for `listed` the references in order, starting from the order the plugin
