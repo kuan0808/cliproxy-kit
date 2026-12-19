@@ -1561,9 +1561,10 @@ nothing itself. A preview sends the draft with each option this build accepts on
 (`fallback_map`): its own key, the pattern it inherits (the longest `provider:prefix*`, then
 `provider:*`, with the other models that pattern covers), an explicit empty list, or none, with each
 step's mode and why it would be tried or skipped. A step to another provider is staged inactive and
-can only ask, an unregistered target is skipped, and the card counts the sessions whose
-replacement route the draft's order no longer runs as an `auto` step, which would end at their next
-request (`fallbacks`). A named example (Fable's) shows its steps and
+can only ask, an unregistered target is skipped, and the card counts the automatic replacement
+routes the draft would stop (`fallbacks`): under a running policy, those whose target the draft's
+order no longer runs as an `auto` step, which end at their next request; while legacy settings run,
+every one, which a policy once active suspends until Back. A named example (Fable's) shows its steps and
 touches only that model's key when applied. While `capabilities.options.fallback_map` is true, as
 in this build, a step on the same provider carries no "cannot run yet" mark; a build that refuses
 a list (`policy.fallback_map`, `unsupported`) gets the mark on those steps, and the page shows no

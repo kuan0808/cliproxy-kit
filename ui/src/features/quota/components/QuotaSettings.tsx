@@ -580,14 +580,16 @@ function Replacements({
     rule.kind === 'inherited'
       ? drafts.modelsUnder(draft, rule.key, provider, providerModels).filter((m) => m !== model)
       : [];
-  // Automatic routes from the model whose target the draft's order no longer runs automatically;
-  // sessions switched by hand keep their route.
+  // Automatic routes from the model that the draft would stop: under a running policy, those whose
+  // target its order no longer runs automatically; otherwise every one, since a policy suspends
+  // routes it did not start. Sessions switched by hand keep their route.
+  const policy = (snapshot?.policy ?? editor.schema?.active)?.mode === 'policy';
   const automatic = (target: string) =>
     rule.steps.some(
       (step) => step.mode === 'auto' && step.provider === provider && step.model === target
     );
   const routes = (snapshot?.providers[provider]?.fallbacks ?? [])
-    .filter((fallback) => fallback.from === model && !automatic(fallback.model))
+    .filter((fallback) => fallback.from === model && !(policy && automatic(fallback.model)))
     .reduce((sum, fallback) => sum + fallback.sessions, 0);
   const offer = drafts.exampleFor(provider, model);
   const set = (next: (policy: Effective) => Effective) => editor.change(next);
@@ -808,7 +810,10 @@ function Replacements({
           )}
           {suspended && (
             <p className={styles.rest}>
-              {t('quota_settings.routes_suspended', { count: routes, model: own })}
+              {t(policy ? 'quota_settings.routes_ending' : 'quota_settings.routes_suspended', {
+                count: routes,
+                model: own,
+              })}
             </p>
           )}
           {rule.steps.length > 0 && (

@@ -262,7 +262,10 @@ describe('Settings stages, previews and writes nothing', () => {
     await page.run(() => byText(document, 'No replacement')!.click());
     await settle(700);
     expect(text()).toContain('Fable 5.2 has no replacement: none is tried.');
-    expect(text()).toContain('1 session runs a replacement for Fable 5.2 now.');
+    // Under the running policy, a route the draft's order no longer runs automatically ends.
+    expect(text()).toContain(
+      "1 session runs a replacement for Fable 5.2 now. This order does not run it automatically, so that route ends at the session's next request."
+    );
 
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     expect(text()).toContain('What the example would set for Fable 5.2');
@@ -270,6 +273,8 @@ describe('Settings stages, previews and writes nothing', () => {
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
 
+    // The example runs Opus automatically: the session's route to Opus goes on.
+    expect(text()).not.toContain('runs a replacement for Fable 5.2 now');
     const map = lastBody('validate').policy.fallback_map;
     expect(Object.keys(map)).toEqual([`claude:${FABLE}`]);
     expect(map[`claude:${FABLE}`].map((step) => `${step.provider}:${step.mode}`)).toEqual([
@@ -359,6 +364,23 @@ describe('a draft from the shipped defaults is not called what runs', () => {
     await settle(700);
     expect(text()).toContain('Changed from the shipped defaults for Fable 5.2.');
     expect(text()).not.toContain('Changed from what runs');
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('while the flat fields run, every automatic route is counted as one a policy suspends', async () => {
+    policyStatus = { present: false, mode: 'legacy', digest: '', ignored_fields: [] };
+    const page = await openSettings();
+    const text = () => document.body.textContent ?? '';
+    const suspended =
+      '1 session runs a replacement for Fable 5.2 now. Once a policy runs, that route is suspended until back is chosen in the band.';
+    expect(text()).toContain(suspended);
+    // A draft that runs Opus automatically does not keep a route the legacy settings started.
+    await page.run(() => byText(document, 'Try the Fable example')!.click());
+    await page.run(() => byText(document, 'Apply to the draft')!.click());
+    await settle(700);
+    expect(text()).toContain(suspended);
+    expect(text()).not.toContain('route ends at the session');
     expect(writes()).toEqual([]);
     page.unmount();
   });
