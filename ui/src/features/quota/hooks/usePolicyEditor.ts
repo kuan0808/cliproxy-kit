@@ -25,6 +25,8 @@ export interface PolicyEditor {
   dirty: boolean;
   /** The plugin's check of the whole draft, null until it answers for this draft. */
   verdict: QuotaPilotPolicyVerdict | null;
+  /** Why the plugin's check of this draft failed; null while it runs or once it answered. */
+  checkFailure: ReadFailure | null;
   change: (edit: (policy: Effective) => Effective) => void;
   undo: () => void;
   discard: () => void;
@@ -52,9 +54,11 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     current.current = history;
   }, [history]);
   const [baseMoved, setBaseMoved] = useState(false);
-  const [verdict, setVerdict] = useState<{ text: string; verdict: QuotaPilotPolicyVerdict } | null>(
-    null
-  );
+  const [checked, setChecked] = useState<{
+    text: string;
+    verdict: QuotaPilotPolicyVerdict | null;
+    failure: ReadFailure | null;
+  } | null>(null);
   const active = wanted || loaded !== null;
 
   useEffect(() => {
@@ -97,8 +101,11 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     const timer = setTimeout(() => {
       quotaPilotApi
         .validatePolicy(draft)
-        .then((next) => !disposed && setVerdict({ text, verdict: next }))
-        .catch(() => !disposed && setVerdict(null));
+        .then((next) => !disposed && setChecked({ text, verdict: next, failure: null }))
+        .catch(
+          (err: unknown) =>
+            !disposed && setChecked({ text, verdict: null, failure: failureOf(err) })
+        );
     }, CHECK_AFTER_MS);
     return () => {
       disposed = true;
@@ -113,6 +120,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
   );
   const schema = loaded?.key === key ? loaded.schema : null;
   const dirty = history ? drafts.isDirty(history) : false;
+  const check = checked?.text === text ? checked : null;
 
   return {
     status: !active
@@ -128,7 +136,8 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     from: schema?.active.effective ? 'active' : 'defaults',
     baseMoved: baseMoved && dirty,
     dirty,
-    verdict: verdict?.text === text ? verdict.verdict : null,
+    verdict: check?.verdict ?? null,
+    checkFailure: check?.failure ?? null,
     change,
     undo: () => setHistory((prev) => (prev ? drafts.undo(prev) : prev)),
     discard: () => {

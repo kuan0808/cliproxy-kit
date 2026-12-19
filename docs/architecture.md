@@ -1695,8 +1695,8 @@ the backup also with **Download**:
   backup and delete the four fields in the same edit; that a policy needs this plugin's version
   (`server.version`) or later; and, from the latest `validate`, either the revision Settings should
   show once the proxy has reloaded the file, or that this plugin turns the draft away and with how
-  many problems, a staged list's included. It says the proxy reloads `config.yaml` by itself and
-  that a restart would interrupt every request in flight.
+  many problems, a staged list's included, or why the plugin could not check it. It says the proxy
+  reloads `config.yaml` by itself and that a restart would interrupt every request in flight.
 
 Both exports are block YAML with every string quoted, so a value such as `off` stays a string, and
 one shape, the plugin settings, holds both: the backup's `policy`, when the file has one, is the

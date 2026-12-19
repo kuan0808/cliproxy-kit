@@ -721,6 +721,7 @@
     "draft_flat": "新格式会取代四个字段 {{fields}}：请先导出备份，再在同一次修改中删掉它们。和新格式并存时，这些字段会被忽略，「插件设置」也不再编辑它们。",
     "draft_version": "新格式需要 quota-pilot {{version}} 或更新的版本，旧版插件会忽略它。",
     "draft_checking": "插件还在检查草稿。",
+    "draft_check_failed": "插件无法检查草稿（{{why}}），所以还不知道它会不会执行这份草稿。",
     "draft_turned_away": "这个插件不接受这份草稿（{{count}} 个问题）。放进文件后，当前的设置会继续生效，账本会列出问题。请先修正草稿，或留着给之后的插件使用。",
     "draft_check": "改好后，「设置」最上方应显示「{{running}}」。",
     "draft_reload": "config.yaml 改变时，proxy 会自动重新加载，不需要重启。重启会中断所有进行中的请求。"

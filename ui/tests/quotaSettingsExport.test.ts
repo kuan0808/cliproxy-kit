@@ -37,6 +37,7 @@ let status: Record<string, unknown> = {};
 let host: string | null = '8.1.21';
 /** `route`: no settings route on this proxy (a bare 404), as on a proxy before the v8 one. */
 let settingsRead: 'file' | 'route' | 'down' = 'file';
+let validateDown = false;
 let calls: { method: string; path: string }[] = [];
 
 const legacyStatus = { present: false, mode: 'legacy' };
@@ -67,6 +68,8 @@ const proxy = (async (input: string | URL | Request, init?: RequestInit) => {
       schema: {},
       server: { boot_id: 'boot-1', version: '0.5.0' },
     });
+  if (method === 'POST' && route === 'validate' && validateDown)
+    return json({ error: 'validate_failed' }, 500);
   if (method === 'POST' && (route === 'validate' || route === 'preview')) {
     const draft = JSON.parse(String(init?.body)).policy as Effective;
     // This build runs transfer only at its default, as the plugin's compiler says.
@@ -148,6 +151,7 @@ beforeEach(() => {
   status = legacyStatus;
   host = '8.1.21';
   settingsRead = 'file';
+  validateDown = false;
   calls = [];
   globalThis.fetch = proxy;
   localStorage.clear();
@@ -355,6 +359,17 @@ describe('Settings exports the settings in the file and the draft, and saves not
       URL.revokeObjectURL = revokeObjectURL;
       HTMLAnchorElement.prototype.click = anchorClick;
     }
+  });
+
+  test('a failed check of the draft says so, and never that the plugin is still checking', async () => {
+    validateDown = true;
+    const page = await openSettings();
+    await openExport(page, 'Export draft');
+    expect(text()).toContain(
+      'The plugin could not check the draft (the proxy answered: validate_failed), so it is not known whether it would run it.'
+    );
+    expect(text()).not.toContain('still checking');
+    page.unmount();
   });
 
   test('a file that sets none of the plugin settings backs up as none', async () => {

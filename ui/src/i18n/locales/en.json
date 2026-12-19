@@ -745,6 +745,7 @@
     "draft_flat": "The policy replaces the four fields {{fields}}: export the backup first, then delete them in the same edit. Beside a policy they are ignored, and Plugin settings stops editing them.",
     "draft_version": "A policy needs quota-pilot {{version}} or later; an earlier plugin ignores it.",
     "draft_checking": "The plugin is still checking the draft.",
+    "draft_check_failed": "The plugin could not check the draft ({{why}}), so it is not known whether it would run it.",
     "draft_turned_away_one": "This plugin turns the draft away ({{count}} problem): in the file, it leaves what runs now running, and the Ledger names the problem. Fix the draft first, or keep this copy for a later plugin.",
     "draft_turned_away_other": "This plugin turns the draft away ({{count}} problems): in the file, it leaves what runs now running, and the Ledger names the first problem. Fix the draft first, or keep this copy for a later plugin.",
     "draft_check": "After the change, the top of Settings should say: {{running}}.",

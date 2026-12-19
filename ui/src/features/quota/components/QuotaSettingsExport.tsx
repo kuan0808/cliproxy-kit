@@ -190,6 +190,16 @@ function DraftBody({
   const problems = verdict?.errors.length ?? 0;
   const flat = status?.mode === 'legacy' || (status?.ignoredFields.length ?? 0) > 0;
   const version = editor.schema?.pluginVersion ?? '';
+  const failure = editor.checkFailure;
+  const checked = failure
+    ? t('quota_settings.draft_check_failed', { why: failureText(t, failure) })
+    : !verdict
+      ? t('quota_settings.draft_checking')
+      : problems > 0
+        ? t('quota_settings.draft_turned_away', { count: problems })
+        : t('quota_settings.draft_check', {
+            running: t('quota_settings.surface_policy', { digest: verdict.digest.slice(0, 8) }),
+          });
   return (
     <>
       <p>
@@ -203,19 +213,8 @@ function DraftBody({
           version ? t('quota_settings.draft_version', { version }) : '',
         ])}
       </p>
-      <p className={problems > 0 ? styles.warn : undefined}>
-        {sentences(i18n.resolvedLanguage, [
-          !verdict
-            ? t('quota_settings.draft_checking')
-            : problems > 0
-              ? t('quota_settings.draft_turned_away', { count: problems })
-              : t('quota_settings.draft_check', {
-                  running: t('quota_settings.surface_policy', {
-                    digest: verdict.digest.slice(0, 8),
-                  }),
-                }),
-          t('quota_settings.draft_reload'),
-        ])}
+      <p className={problems > 0 || failure ? styles.warn : undefined}>
+        {sentences(i18n.resolvedLanguage, [checked, t('quota_settings.draft_reload')])}
       </p>
       <p className={styles.muted}>{t('quota_settings.export_saves_nothing')}</p>
       <Actions yaml={draftYaml(draft)} onClose={onClose} />
