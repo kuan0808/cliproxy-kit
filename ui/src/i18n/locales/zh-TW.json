@@ -904,7 +904,7 @@
     "save_pending_absent": "檔案已儲存，policy 已移除；外掛還沒載入。",
     "save_pending_body": "目前仍使用{{running}}。等外掛套用或退回這一版後才能再改。",
     "save_pending_seen": "外掛已在使用{{running}}，核對檔案後才算儲存完成。",
-    "save_pending_reload": "檔案已儲存。外掛還沒重新載入；仍在執行修訂 {{running}}，執行的規則不變。",
+    "save_pending_reload": "檔案已儲存。外掛還沒重新載入；仍在執行版本 {{running}}，執行的規則不變。",
     "save_recheck": "重新檢查",
     "save_checking": "檢查中…",
     "save_check_failed": "無法檢查（{{why}}），沒有重新送出。",
