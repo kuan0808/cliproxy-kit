@@ -454,7 +454,7 @@ export interface QuotaPilotComposition {
 export interface QuotaPilotUsageSession {
   /** Claude Code session id; '' for requests that carried none. */
   id: string;
-  /** Claude Code's title for the session; '' when its transcript is not on this machine. */
+  /** Its band's title, else the first line of its first request; '' when neither says one. */
   title: string;
   /** Part of one account's weekly quota (account, provider) or of all usage (all), 0..1. */
   used: number;
@@ -504,7 +504,7 @@ export interface QuotaPilotUsageLeg {
 }
 
 export interface QuotaPilotUsageProject {
-  /** Repository or folder name; '' for sessions with no transcript here. */
+  /** Repository or folder name; '' when no band, folder or companion names one ("No project"). */
   name: string;
   path: string;
   used: number;

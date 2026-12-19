@@ -319,8 +319,8 @@ func (c *Composition) Add(e LogEntry) {
 }
 
 // ViewSession is the session a log line counts under in the panel. The proxy names a
-// conversation sent without a session id after its content ("lcp:..."); no transcript matches
-// those, so they count as requests without a session.
+// conversation sent without a session id after its content ("lcp:..."); no client knows those
+// ids, so they count as requests without a session.
 func ViewSession(id string) string {
 	if strings.HasPrefix(id, "lcp:") {
 		return ""
