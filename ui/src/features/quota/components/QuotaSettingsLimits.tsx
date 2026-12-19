@@ -47,6 +47,8 @@ interface LimitsProps {
   options: string[];
   onChoice: (choice: string) => void;
   problems: Map<string, QuotaPilotPolicyProblem[]>;
+  /** Why no model is there to edit, when none is. */
+  noModel: string;
   now?: number;
 }
 
@@ -57,6 +59,7 @@ export function LimitsSection({
   options,
   onChoice,
   problems,
+  noModel,
   now: nowProp,
 }: LimitsProps) {
   const { t, i18n } = useTranslation();
@@ -197,6 +200,7 @@ export function LimitsSection({
         options={options}
         onChoice={onChoice}
         problems={problems}
+        noModel={noModel}
         context={draftPick.status === 'live' ? draftPick.context : null}
         previewing={draftPick.status === 'loading'}
         running={draftPick.status === 'live' ? draftPick.runningContext : null}
@@ -358,6 +362,7 @@ function ContextCard({
   options,
   onChoice,
   problems,
+  noModel,
   context,
   previewing,
   running,
@@ -374,6 +379,7 @@ function ContextCard({
   options: string[];
   onChoice: (choice: string) => void;
   problems: Map<string, QuotaPilotPolicyProblem[]>;
+  noModel: string;
   context: QuotaPilotContextLimit | null;
   previewing: boolean;
   running: QuotaPilotContextLimit | null;
@@ -503,7 +509,9 @@ function ContextCard({
           </div>
         </>
       ) : (
-        <p className={styles.muted}>{t('quota_settings.no_models')}</p>
+        <p className={styles.muted}>
+          {sentences(locale, [t('quota_settings.context_no_models'), noModel])}
+        </p>
       )}
       {others.length > 0 && (
         <div className={styles.others}>

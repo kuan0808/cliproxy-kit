@@ -766,6 +766,7 @@ describe('the finder reaches any setting from the search', () => {
 
   test('a setting the filtered provider leaves no model for says why, not a dead link', async () => {
     // Codex registered no model while Claude did: the Codex tab has nothing to edit.
+    const filtered = 'Codex has no registered model. Choose All or another provider.';
     for (const [query, found] of [
       ['account order', 'Accounts and models · Account order'],
       ['replacement models', 'Accounts and models · Replacement models'],
@@ -774,10 +775,21 @@ describe('the finder reaches any setting from the search', () => {
       const page = await mount(createElement(searched(query, () => {}, 'codex')));
       await settle(700);
       expect(byText(document, found)).toBeUndefined();
-      expect(document.body.textContent).toContain(
-        `${found}: No account has registered a model yet.`
-      );
+      // Claude has models, so the cause is the filter, and the way out is another provider.
+      expect(document.body.textContent).toContain(`${found}: ${filtered}`);
+      expect(document.body.textContent).not.toContain('No account has registered a model yet');
       page.unmount();
     }
+    // Each section says the same cause; the context card does not speak of ordering.
+    const page = await mount(createElement(searched('', () => {}, 'codex')));
+    await settle(700);
+    expect(document.body.textContent).toContain(filtered);
+    await page.run(() => byText(document, 'Quota and waiting')!.click());
+    await settle(100);
+    expect(document.body.textContent).toContain(
+      `There is no model to set a context limit for. ${filtered}`
+    );
+    expect(document.body.textContent).not.toContain('nothing to order');
+    page.unmount();
   });
 });

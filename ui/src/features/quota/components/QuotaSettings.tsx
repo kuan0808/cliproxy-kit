@@ -131,6 +131,11 @@ export function QuotaSettings({
     if (label) setAnnounced(t('quota_settings.find_moved', { label, section: sectionName(next) }));
   };
 
+  // Why no model is there to edit: none registered, or none under the provider filter.
+  const noModel =
+    all.length === 0
+      ? t('quota_settings.why_no_models')
+      : t('quota_settings.why_filtered', { provider: getTypeLabel(t, tab) });
   const findings: Finding[] = [
     {
       key: 'account_order',
@@ -139,7 +144,7 @@ export function QuotaSettings({
       label: t('quota_settings.find_account_order'),
       help: t('quota_settings.order_hint'),
       why: !chosen
-        ? t('quota_settings.why_no_models')
+        ? noModel
         : !ORDER_PROVIDERS.includes(chosen.provider)
           ? t('quota_settings.why_order_host', { provider: getTypeLabel(t, chosen.provider) })
           : '',
@@ -150,7 +155,7 @@ export function QuotaSettings({
       id: 'settings-steps',
       label: t('quota_settings.find_fallback_map'),
       help: t('quota_settings.find_fallback_map_help'),
-      why: !chosen ? t('quota_settings.why_no_models') : '',
+      why: !chosen ? noModel : '',
     },
     {
       key: 'transfer remind_below_percent',
@@ -168,7 +173,7 @@ export function QuotaSettings({
         id: fieldId(path),
         label: words ? t(words) : t('quota_settings.card_context'),
         help: words ? t(`${words}_help`) : t('quota_settings.context_help'),
-        why: !words && !chosen ? t('quota_settings.why_no_models') : '',
+        why: !words && !chosen ? noModel : '',
       };
     }),
   ];
@@ -301,10 +306,11 @@ export function QuotaSettings({
           options={options}
           onChoice={onChoice}
           problems={byField}
+          noModel={noModel}
           now={nowProp}
         />
       ) : !chosen ? (
-        <p className={styles.muted}>{t('quota_settings.no_models')}</p>
+        <p className={styles.muted}>{all.length === 0 ? t('quota_settings.no_models') : noModel}</p>
       ) : (
         <Editor
           key={edited}
