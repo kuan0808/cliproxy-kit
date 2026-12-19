@@ -372,8 +372,9 @@ locally.
 _Avoid_: Routing (the proxy's page), preferences tab
 
 **Companion**:
-A planned local client control for viewing one owned session or choosing its next account between
-turns. New route controls remain deferred.
+A local client control for viewing one owned session or choosing its next account between turns,
+such as [`quota-session`](docs/architecture.md#the-terminal-command) in a terminal. New route
+controls remain deferred.
 _Avoid_: band (Claude Code's display), agent
 
 **Band**:
