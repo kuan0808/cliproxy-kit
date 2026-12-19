@@ -320,8 +320,8 @@ export interface ProjectSources {
 }
 
 /**
- * Where a project's sessions came from, for its summary: "75 sessions · [Automated] 74", and
- * "[Other device] 3 sessions" when all share one source.
+ * Where a project's sessions came from, for its summary: "75 sessions · [Automated] 74 sessions",
+ * and "[Other device] 3 sessions" when all share one source.
  */
 export function projectSources<S extends { id: string }>(
   sessions: S[],
