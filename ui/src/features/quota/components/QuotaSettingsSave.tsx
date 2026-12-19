@@ -10,8 +10,9 @@ import { useTranslation } from 'react-i18next';
 import type { PolicyEditor, SaveReview, SaveState } from '../hooks/usePolicyEditor';
 import { FLAT_FIELDS, settingsYaml } from '../settingsExport';
 import { sentences } from '../settingsFields';
-import { changes, revertOf, revertUndoes, type Change } from '../settingsSave';
+import { changes, refusal, revertOf, revertUndoes, type Change } from '../settingsSave';
 import {
+  answerText,
   blockText,
   keysText,
   labelText,
@@ -265,6 +266,13 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
   switch (save.phase) {
     case 'idle':
       if (save.note === 'fix') shown = <Status head={t('quota_settings.save_fix_note')} />;
+      if (save.note === 'refused')
+        shown = (
+          <Status
+            head={t('quota_settings.save_not_saved', { answer: answerText(save.answer) })}
+            warn
+          />
+        );
       break;
     case 'saving':
       shown = <Status head={t('quota_settings.save_saving')} />;
@@ -273,8 +281,9 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
     case 'uncertain': {
       const sent = save.sent;
       const pending = save.phase === 'pending';
+      const refused = !pending && refusal(save.answer);
       // Read since, with the tag it was read with: the write may still land.
-      const unanswered = !pending && !save.checking && !save.failure;
+      const unanswered = !pending && !refused && !save.checking && !save.failure;
       shown = (
         <Status
           head={
@@ -282,14 +291,20 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
               ? sent.kind === 'policy'
                 ? t('quota_settings.save_pending', { next: short(sent.digest) })
                 : t('quota_settings.save_pending_absent')
-              : t('quota_settings.save_uncertain')
+              : refusal(save.answer)
+                ? t('quota_settings.save_refused', { answer: answerText(save.answer) })
+                : save.answer
+                  ? t('quota_settings.save_uncertain_status', { answer: answerText(save.answer) })
+                  : t('quota_settings.save_uncertain')
           }
           body={
             pending
               ? t('quota_settings.save_pending_body', { running: ranBefore(t, sent) })
-              : unanswered
-                ? t('quota_settings.save_uncertain_unchanged')
-                : t('quota_settings.save_uncertain_body')
+              : refused
+                ? t('quota_settings.save_refused_body')
+                : unanswered
+                  ? t('quota_settings.save_uncertain_unchanged')
+                  : t('quota_settings.save_uncertain_body')
           }
           warn={!pending}
         >

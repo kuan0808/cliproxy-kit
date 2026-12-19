@@ -46,10 +46,14 @@ let duringWrite: (() => void) | null = null;
  * The next PUT gets no answer: `after` the write landed, `before` it reached the file, or `late`:
  * the host still holds it and writes it when `landLate` runs.
  */
-let dropAnswer: 'after' | 'before' | 'late' | null = null;
+let dropAnswer: 'after' | 'before' | 'late' | 'timeout' | null = null;
 let landLate: (() => void) | null = null;
 /** The next read of the plugin settings answers only once this settles. */
 let slowRead: Promise<void> | null = null;
+/** The next schema read answers only once this settles. */
+let slowSchema: Promise<void> | null = null;
+/** The next PUT is answered with this status and named error, after `meddle` changes the file. */
+let answerWrite: { status: number; error: string; meddle?: () => void } | null = null;
 /** The plugin turns its next loads away. */
 let rejectLoads = false;
 let plugin: {
@@ -150,6 +154,12 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
       return answer;
     }
     if (method === 'PUT') {
+      if (answerWrite) {
+        const { status: code, error, meddle } = answerWrite;
+        answerWrite = null;
+        meddle?.();
+        return json({ error }, code, etag());
+      }
       if (sent.get('If-Match') !== tag())
         return json({ error: 'precondition_failed' }, 412, etag());
       if (duringWrite) {
@@ -162,6 +172,10 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
         if (url.pathname === POLICY_PATH) setStanza({ ...stanza(), policy: structuredClone(body) });
         else setStanza(structuredClone(body) as Record<string, unknown>);
       };
+      if (dropAnswer === 'timeout') {
+        dropAnswer = null;
+        throw new DOMException('The operation timed out.', 'TimeoutError');
+      }
       if (dropAnswer === 'before' || dropAnswer === 'late') {
         if (dropAnswer === 'late') landLate = write;
         dropAnswer = null;
@@ -178,6 +192,11 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
   const route = url.pathname.replace('/v0/management/quota-pilot/', '');
   if (method === 'GET' && route === 'snapshot')
     return url.searchParams.has('model') ? json(rawModelView) : json(snapshotNow());
+  if (method === 'GET' && route === 'schema' && slowSchema) {
+    const wait = slowSchema;
+    slowSchema = null;
+    await wait;
+  }
   if (method === 'GET' && route === 'schema')
     return json({
       active: {
@@ -285,6 +304,8 @@ beforeEach(() => {
   dropAnswer = null;
   landLate = null;
   slowRead = null;
+  slowSchema = null;
+  answerWrite = null;
   rejectLoads = false;
   plugin = {
     mode: 'unconfigured',
@@ -493,7 +514,7 @@ describe('Settings saves the policy through one conditional write and then only 
     page = await openSettings();
     dropAnswer = 'before';
     await save(page, idle(25));
-    expect(text()).toContain('the file did not hold this save when last read');
+    expect(text()).toContain('The file did not hold this save when last read');
     expect(editor.save.phase).toBe('uncertain');
     expect(editor.locked).toBe(true);
     expect(writes()).toHaveLength(1);
@@ -508,7 +529,7 @@ describe('Settings saves the policy through one conditional write and then only 
     // The host still holds the write: the file has the tag the review read.
     expect(tag()).toBe(readTag);
     expect(editor.save.phase).toBe('uncertain');
-    expect(text()).toContain('the file did not hold this save when last read');
+    expect(text()).toContain('The file did not hold this save when last read');
     expect(text()).not.toContain('did not reach the file');
     expect(editor.locked).toBe(true);
     await page.run(() => editor.change(idle(40)));
@@ -585,6 +606,98 @@ describe('Settings saves the policy through one conditional write and then only 
     // The late write is what the file holds; the frozen save was not sent again.
     expect(stanza()?.policy).toMatchObject({ idle_poll_minutes: 25 });
     expect(writes()).toHaveLength(2);
+    page.unmount();
+  });
+
+  test('a write the proxy refuses is not saved once the file reads as it was: the reason shows and the draft unlocks', async () => {
+    const answers: [number, string][] = [
+      [401, 'management key refused'],
+      [422, 'policy not accepted'],
+    ];
+    for (const [code, error] of answers) {
+      fileWith({ enabled: true, priority: 0, policy: structuredClone(RUNNING) });
+      submitKey('test-key');
+      calls = [];
+      const page = await openSettings();
+      answerWrite = { status: code, error };
+      await save(page, idle(25));
+      const put = calls.findIndex((call) => call.method === 'PUT');
+      expect(writes()).toHaveLength(1);
+      // The one re-read after the answer, and nothing sent again.
+      expect(calls.slice(put + 1).some((call) => call.path === SETTINGS_PATH)).toBe(true);
+      expect(calls.slice(put + 1).every((call) => call.method !== 'PUT')).toBe(true);
+      expect(text()).toContain(`Not saved: the proxy refused it (HTTP ${code}: ${error})`);
+      expect(text()).not.toMatch(/no answer/i);
+      expect(editor.locked).toBe(false);
+      expect(editor.history?.draft.idle_poll_minutes).toBe(25);
+      expect(stanza()?.policy).toEqual(RUNNING);
+      page.unmount();
+    }
+  });
+
+  test('a refused write while the file changed is never called not saved: it goes to the frozen comparison', async () => {
+    const page = await openSettings();
+    answerWrite = {
+      status: 403,
+      error: 'forbidden',
+      meddle: () => setStanza({ ...stanza(), priority: 5 }),
+    };
+    await save(page, idle(25));
+    expect(text()).not.toContain('Not saved');
+    expect(['conflict', 'unverified']).toContain(editor.save.phase);
+    expect(editor.locked).toBe(true);
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('a 500 or a timeout leaves the save uncertain and locked; the 500 shows its status, not "no answer"', async () => {
+    let page = await openSettings();
+    answerWrite = { status: 500, error: 'internal error' };
+    await save(page, idle(25));
+    expect(editor.save.phase).toBe('uncertain');
+    expect(editor.locked).toBe(true);
+    expect(text()).toContain('The proxy answered HTTP 500: internal error');
+    expect(text()).not.toMatch(/no answer/i);
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+
+    calls = [];
+    page = await openSettings();
+    dropAnswer = 'timeout';
+    await save(page, idle(26));
+    expect(editor.save.phase).toBe('uncertain');
+    expect(editor.locked).toBe(true);
+    expect(text()).toContain('The save got no answer');
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('Reload drops the frozen draft at once: nothing can review or write it before the file is read again', async () => {
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    setStanza({ ...stanza(), policy: { ...RUNNING, idle_poll_minutes: 45 } });
+    deliver();
+    await click(page, 'Confirm save');
+    expect(editor.save.phase).toBe('conflict');
+
+    let release = () => {};
+    slowSchema = new Promise<void>((resolve) => (release = resolve));
+    await click(page, 'Reload');
+    expect(editor.history).toBeNull();
+    expect(button('Review changes')).toBeUndefined();
+    await page.run(() => {
+      editor.review();
+      editor.change(idle(21));
+    });
+    await settle();
+    expect(editor.save.phase).toBe('idle');
+    expect(writes()).toHaveLength(1);
+
+    await page.run(() => release());
+    await settle(350);
+    expect(editor.history?.draft).toEqual({ ...RUNNING, idle_poll_minutes: 45 });
+    expect(editor.dirty).toBe(false);
     page.unmount();
   });
 

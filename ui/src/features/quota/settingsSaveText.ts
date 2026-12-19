@@ -9,7 +9,7 @@ import type { Order, Target } from '@/types/policy.gen';
 import { getTypeLabel } from '@/utils/providers';
 import type { SaveState } from './hooks/usePolicyEditor';
 import { amount, fieldKey, LIMIT_FIELDS } from './settingsFields';
-import type { SaveBlock, Submission } from './settingsSave';
+import { refusal, type SaveBlock, type Submission, type WriteAnswer } from './settingsSave';
 
 export const short = (digest: string) => digest.slice(0, 8);
 
@@ -23,6 +23,12 @@ export function runningName(t: TFunction, mode: string, digest: string) {
 
 export const ranBefore = (t: TFunction, sent: Submission) =>
   runningName(t, sent.before.mode, sent.before.digest);
+
+/** A write's answer: its status and the error it named. */
+export const answerText = (answer: WriteAnswer) =>
+  answer.message === `HTTP ${answer.status}`
+    ? answer.message
+    : `HTTP ${answer.status}: ${answer.message}`;
 
 /** Why Settings can only export, in words. */
 export function blockText(t: TFunction, why: SaveBlock, fields: string[] = []) {
@@ -90,7 +96,9 @@ export function saveStateText(t: TFunction, save: SaveState) {
     case 'pending':
       return t('quota_settings.state_pending');
     case 'uncertain':
-      return t('quota_settings.state_uncertain');
+      return t(
+        refusal(save.answer) ? 'quota_settings.state_refused' : 'quota_settings.state_uncertain'
+      );
     case 'rejected':
       return t('quota_settings.state_rejected');
     case 'conflict':

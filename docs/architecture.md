@@ -1786,11 +1786,14 @@ go without it; a file without the stanza stays export only. **Review changes** r
 runs and the one that will, and where the write goes. **Confirm save** sends one `PUT` with
 `If-Match` naming the tag just read, never twice. A 409 or 412 means the file changed since,
 whatever field changed, and nothing was written: the draft stays locked, unsent, with **Reload** to
-start from the file and what runs. A write without an answer reads the file before anything else.
-While the file keeps the tag it was read with, the write can still land, so the save stays
-uncertain: the page says no answer came and the file did not hold the save when last read, never
-that it was not saved, and offers **Check again** and **Reload**, which starts from the file as it
-is; a write that still lands after that shows as what the file holds and what runs, and the next
+start from the file and what runs. Any other outcome reads the file before anything else, and is
+never sent again. A 4xx other than 408 refused the write and ended the request: the page shows its
+status and error, and when the file keeps the tag it was read with, says it was not saved and
+unlocks the draft for a correction. With no answer, a 408 or a 5xx, the write can still land, so
+while the file keeps its tag the save stays uncertain: the page says no answer came, or shows the
+status that came, and that the file did not hold the save when last read, never that it was not
+saved, and offers **Check again** and **Reload**, which drops the draft and starts from the file as
+it is; a write that still lands after that shows as what the file holds and what runs, and the next
 review starts from it. A changed tag is checked like an answered write when the file holds what was
 sent, and is otherwise a conflict (the file as it was) or unverified. From the confirmation until
 its outcome is known, the draft and its controls are locked, and **Check again** only reads. A save

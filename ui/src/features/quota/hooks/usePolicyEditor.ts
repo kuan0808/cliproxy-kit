@@ -18,6 +18,7 @@ import { buildLedgerPick, type LedgerPick } from '../pickModel';
 import * as drafts from '../settingsDraft';
 import {
   afterUnanswered,
+  refusal,
   revertOf,
   revertUndoes,
   saveGate,
@@ -26,6 +27,7 @@ import {
   verify,
   type SaveGate,
   type Submission,
+  type WriteAnswer,
 } from '../settingsSave';
 
 /** How long a draft rests before the plugin checks it, so typing is not a request per key. */
@@ -55,19 +57,21 @@ export interface SaveReview {
  *   (`back`) or from the draft;
  * - `saving`: the one write is out;
  * - `pending`: the file holds it and the plugin does not run it yet; `uncertain`: the write got
- *   no answer, and the file was not yet read or still had the tag it was read with, so the write
- *   may still land;
+ *   no answer, or one that does not say it succeeded (`answer`), and the file was not yet read or,
+ *   for no answer, a 408 or a 5xx, still had the tag it was read with, so the write may still land;
  * - `rejected`: the plugin turned it away and what ran before still runs;
  * - `conflict`: the file changed after it was read (409 or 412), so nothing was written;
  * - `unverified`: the file changed again after the write, or another server or a restart
  *   answered, so this page cannot say what runs;
- * - `applied`: the plugin runs it, checked.
+ * - `applied`: the plugin runs it, checked;
+ * - `idle` `refused`: the proxy refused the write (a 4xx) and the file was read as it was.
  * `checking` while a recheck reads; `failure` when the latest read failed.
  */
 type Rejected = { phase: 'rejected'; sent: Submission; problem: QuotaPilotPolicyProblem };
 
 export type SaveState =
   | { phase: 'idle'; note: 'fix' | null }
+  | { phase: 'idle'; note: 'refused'; answer: WriteAnswer }
   | {
       phase: 'review';
       review: SaveReview | null;
@@ -80,6 +84,8 @@ export type SaveState =
       sent: Submission;
       checking: boolean;
       failure: ReadFailure | null;
+      /** The write's answer, null when none came; always null while pending. */
+      answer: WriteAnswer | null;
     }
   | Rejected
   | { phase: 'conflict'; sent: Submission }
@@ -206,9 +212,8 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     setSaveState(next);
   }, []);
   const [previous, setPrevious] = useState<PreviousVersion | null>(null);
-  // Reload asks for the schema again and restarts the draft from it.
+  // Reload drops the draft and asks for the schema again, which starts the next one.
   const [reloads, setReloads] = useState(0);
-  const restart = useRef(false);
   const active = wanted || loaded !== null;
   const isLocked = () => LOCKED.includes(saveRef.current.phase);
 
@@ -228,8 +233,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         if (isLocked()) return;
         const base = schema.active.effective ?? schema.defaults;
         const prev = current.current;
-        if (restart.current || !prev || !drafts.isDirty(prev)) {
-          restart.current = false;
+        if (!prev || !drafts.isDirty(prev)) {
           setHistory(drafts.startDraft(base));
           setBaseMoved(false);
         } else if (!drafts.samePolicy(prev.base, base)) {
@@ -332,8 +336,12 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
   };
 
   /** Reads what the write left and says what it proves; never writes. */
-  const checkSent = (sent: Submission, after: 'pending' | 'uncertain') => {
-    setSave({ phase: after, sent, checking: true, failure: null });
+  const checkSent = (
+    sent: Submission,
+    after: 'pending' | 'uncertain',
+    answer: WriteAnswer | null = null
+  ) => {
+    setSave({ phase: after, sent, checking: true, failure: null, answer });
     const still = () => {
       const now = saveRef.current;
       return (now.phase === 'pending' || now.phase === 'uncertain') && now.sent === sent;
@@ -346,7 +354,11 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         if (found.state !== 'written') {
           if (!still()) return;
           if (found.state === 'unchanged')
-            setSave({ phase: 'uncertain', sent, checking: false, failure: null });
+            setSave(
+              refusal(answer)
+                ? { phase: 'idle', note: 'refused', answer }
+                : { phase: 'uncertain', sent, checking: false, failure: null, answer }
+            );
           else if (found.state === 'conflict') setSave({ phase: 'conflict', sent });
           else setSave({ phase: 'unverified', sent, why: 'changed' });
           return;
@@ -369,14 +381,15 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         setBaseMoved(false);
         setSave({ phase: 'applied', sent: written });
       } else if (outcome.state === 'pending') {
-        setSave({ phase: 'pending', sent: written, checking: false, failure: null });
+        setSave({ phase: 'pending', sent: written, checking: false, failure: null, answer: null });
       } else if (outcome.state === 'rejected') {
         setSave({ phase: 'rejected', sent: written, problem: outcome.problem });
       } else {
         setSave({ phase: 'unverified', sent: written, why: outcome.why });
       }
     })().catch((err: unknown) => {
-      if (still()) setSave({ phase: after, sent, checking: false, failure: failureOf(err) });
+      if (still())
+        setSave({ phase: after, sent, checking: false, failure: failureOf(err), answer });
     });
   };
 
@@ -411,15 +424,20 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       .catch((err: unknown) => {
         if (err instanceof ApiError && (err.status === 409 || err.status === 412))
           setSave({ phase: 'conflict', sent });
-        // No answer, or one that does not say nothing was written: read before anything else.
-        else checkSent(sent, 'uncertain');
+        // Any other answer, or none: read before anything else.
+        else
+          checkSent(
+            sent,
+            'uncertain',
+            err instanceof ApiError ? { status: err.status, message: err.message } : null
+          );
       });
   };
 
   const recheck = () => {
     const now = saveRef.current;
     if ((now.phase === 'pending' || now.phase === 'uncertain') && !now.checking)
-      checkSent(now.sent, now.phase);
+      checkSent(now.sent, now.phase, now.answer);
   };
 
   return {
@@ -480,7 +498,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       const now = saveRef.current;
       const unanswered = now.phase === 'uncertain' && !now.checking && !now.failure;
       if (now.phase !== 'conflict' && now.phase !== 'unverified' && !unanswered) return;
-      restart.current = true;
+      setHistory(null);
       setSave({ phase: 'idle', note: null });
       setReloads((n) => n + 1);
     },

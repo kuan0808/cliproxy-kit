@@ -196,8 +196,21 @@ export function verify(
   return { state: 'pending' };
 }
 
+/** An answer to a write that was not a success, 409 or 412: its status and the error it named. */
+export interface WriteAnswer {
+  status: number;
+  message: string;
+}
+
 /**
- * After a write whose answer never came, what a read of the file says of it: `unchanged` when the
+ * Whether `answer` refused the write: a 4xx other than 408 ends the request, so nothing of it can
+ * still arrive. No answer, a 408 or a 5xx says nothing of what was written.
+ */
+export const refusal = (answer: WriteAnswer | null): answer is WriteAnswer =>
+  !!answer && answer.status >= 400 && answer.status < 500 && answer.status !== 408;
+
+/**
+ * After a write whose answer never came, or did not say it succeeded, what a read of the file says of it: `unchanged` when the
  * file still has the tag it was read with, so the write may still land; `written` with the tag to
  * check when it holds exactly what was sent; `conflict` when another edit came first and the file
  * holds the settings as they were, so the conditional write can no longer land; `changed` when it
