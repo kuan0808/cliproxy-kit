@@ -955,11 +955,13 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   - **To undo,** in this order: put back the four settings from **Export current settings
     (backup)** and remove `policy` in the same edit; check, still on 0.5.0, that the snapshot's
     `policy.mode` is `legacy` with no `ignored_fields` and the panel lists the four fields; then
-    install quota-pilot 0.4.1 by hand from its release (step 1). The 0.5.0 band, `quota-pool` and
-    `quota-session` keep working with it (`quota-session` lists the accounts, without switch);
-    `setup rollback` or `setup remove` undoes the terminal command. Usage history and each session's
-    account carry over both ways. A session 0.4.1 last saved stays `unattributed` to
-    `quota-session` and `--session` after you update again: start a new session to read one.
+    install quota-pilot 0.4.1 from its release as in the [Quick start](#quick-start)'s **Install by
+    hand**, which restarts CLIProxyAPI and interrupts every request in flight. The 0.5.0 band,
+    `quota-pool` and `quota-session` keep working with it (`quota-session` lists the accounts,
+    without switch); `setup rollback` or `setup remove` undoes the terminal command. Usage history
+    and each session's account carry over both ways. A session 0.4.1 last saved stays
+    `unattributed` to `quota-session` and `--session` after you update again: start a new session
+    to read one.
   - **0.4.1 with `policy` left in** ignores it and runs its defaults: no fallback, a 10-minute
     interval and a 25% floor. Make the same edit; 0.4.1 runs the four settings once the proxy
     reloads `config.yaml`. Do not keep both formats: the next update runs the policy and ignores

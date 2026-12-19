@@ -23,7 +23,7 @@ import (
 // Each step is one proxy run of one build on the same home, so each build starts from the state
 // file, the session names and the usage log the build before it left: QP_REHEARSAL_HOME is that
 // home, QP_REHEARSAL_SETTINGS the plugin settings the step loads, QP_REHEARSAL_HOURS how long
-// after the first step it runs. Every step asks the same questions; QP_REHEARSAL_OUT receives the
+// after the first step it runs. Every step asks the same questions; QP_PARITY_OUT receives the
 // answers for the script to compare. Every account, key, session and figure is made up.
 
 const (

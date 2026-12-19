@@ -7,8 +7,9 @@ restored and the policy removed under this build (the file checked), 0.4.1 again
 again. Each run reads the state, session names and usage log the run before it left. Beside it the
 terminal command is installed from this build's client archive in a throwaway home, its link and
 Codex entry checked, rolled back, reinstalled and, at the end, removed; that installed copy and both
-quota-pool commands are run against 0.4.1 after the rollback and against this build after the
-re-upgrade, and the 0.4.1 band and this one are drawn on the same 0.4.1 answer.
+quota-pool commands are run against this build after the upgrade, against 0.4.1 after the rollback
+and against this build after the re-upgrade, and the 0.4.1 band and this one are drawn on the same
+0.4.1 answer.
 
 Requires the local v0.4.1 tag, Go with plugin/go.mod's modules in its cache, Python 3.11+ and the
 claude command for the band; it fetches nothing, starts no proxy and reads nothing of this machine:
@@ -19,7 +20,6 @@ key of the user's. python3 scripts/test_upgrade_rollback.py
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -250,7 +250,7 @@ def clients(client, old):
 
 def step(plugin, env, home, out, settings, hours, own, client_json):
     env = dict(env, QP_REHEARSAL_HOME=str(home), QP_REHEARSAL_SETTINGS=settings, QP_REHEARSAL_HOURS=str(hours),
-               QP_REHEARSAL_OUT=str(out), QP_PARITY_OUT=str(out))
+               QP_PARITY_OUT=str(out))
     if own:
         env["QP_REHEARSAL_OWN"] = "1"
     if client_json:
@@ -418,8 +418,8 @@ def compare(got):
     check(owned(got["re-upgrade"], "owned before") == "not_verified" and owned(got["re-upgrade"], "owned after") == "unattributed",
           f"re-upgrade: after 0.4.1 rewrote the state no turn makes the session readable again "
           f"({owned(got['re-upgrade'], 'owned before')}, {owned(got['re-upgrade'], 'owned after')})")
-    # Clients after the rollback, and after the re-upgrade.
-    for name in ("rollback", "re-upgrade"):
+    # Clients after the upgrade, after the rollback and after the re-upgrade.
+    for name in ("upgrade", "rollback", "re-upgrade"):
         g = got[name]
         a, b = g["client quota-pool 0.4.1"], g["client quota-pool candidate"]
         check(a["exit"] == b["exit"] == 0 and a["stdout"] == b["stdout"] and a["paths"] == b["paths"] == [POOL],
@@ -433,6 +433,13 @@ def compare(got):
                   and "switch is not available" in show["stdout"], f"rollback: quota-session show on 0.4.1 lists the accounts, no switch")
             words = statusline(footer)
             check("pool only" in words and "update quota-pilot" in words, f"rollback: Codex's footer on 0.4.1: {words}")
+        elif name == "upgrade":
+            check(show["exit"] == 0 and show["paths"] == [SESSION] and "has no session resource" not in show["stdout"]
+                  and "this key owns no session by that id" in show["stdout"],
+                  f"upgrade: quota-session show reads this build's session resource: {show['stdout'].splitlines()[0]}")
+            words = statusline(footer)
+            check("update quota-pilot" not in words and "this key owns no session here" in words,
+                  f"upgrade: Codex's footer reads this build's session resource: {words}")
         else:
             check(show["exit"] == 0 and show["paths"] == [SESSION] and "cannot say whose it is" in show["stdout"],
                   f"re-upgrade: quota-session show finds the session unattributed: {show['stdout'].splitlines()[0]}")

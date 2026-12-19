@@ -2411,9 +2411,10 @@ alone gets the model it asked for.
 **Rollback**, in this order: put back the four fields (Settings' **Export current settings
 (backup)** gives them as the file held them) and remove `policy` in the same edit; check, still on
 this build, that the snapshot's `policy.mode` is `legacy` with no `ignored_fields` and the panel
-lists the four fields; then install 0.4.1. 0.4.1 never reads `policy`: left on a file that holds
-only `policy`, it runs its defaults (no fallback, the 10-minute interval, the 25% floor) and lists
-the four fields without the user's values. The recovery is the same edit, after which 0.4.1 runs
+lists the four fields; then install 0.4.1 by hand ([Quick start](../README.md#quick-start)),
+which restarts CLIProxyAPI and so interrupts every request in flight. 0.4.1 never reads `policy`:
+left on a file that holds only `policy`, it runs its defaults (no fallback, the 10-minute interval,
+the 25% floor) and lists the four fields without the user's values. The recovery is the same edit, after which 0.4.1 runs
 the four fields at its next settings load. A file that keeps both makes the next upgrade run the
 policy and ignore the fields again.
 
@@ -2429,9 +2430,10 @@ scope), the panel's fields, `policy.mode` and `ignored_fields`, that Settings ne
 save, and that a session this build owned is `unattributed` once 0.4.1 has rewritten the state: no
 ownership comes back from before a downgrade. Beside it the `quota-session` archive is installed
 in a throwaway home (link, Codex entry, `doctor`, `rollback`, reinstall), the installed command and
-footer and both `quota-pool` commands run against 0.4.1 after the rollback and against this build
-after the re-upgrade, the 0.4.1 band and this one draw the same on both answers, and `setup
-remove` leaves the user's other Codex settings and files as they were.
+footer and both `quota-pool` commands run against this build after the upgrade, against 0.4.1
+after the rollback and against this build after the re-upgrade, the 0.4.1 band and this one draw
+the same on the answers after the rollback and after the re-upgrade, and `setup remove` leaves the
+user's other Codex settings and files as they were.
 [`test_legacy_parity.py`](../scripts/test_legacy_parity.py) and
 [`test_manual_routes.py`](../scripts/test_manual_routes.py) hold the rest of the 0.4.1 comparison,
 and `check-window-compat.sh` and `check-usage-compat.sh` the old decoders.
@@ -2452,7 +2454,7 @@ and `check-window-compat.sh` and `check-usage-compat.sh` the old decoders.
 | Gemini and other Google products | Usage only: no order, rest, replacement or route | Gemini rollout tests |
 | `quota-pool --schema-version 2`, `--session` | This build; against 0.4.1, exit 3 with no verdict | legacy parity |
 | `quota-session` and Codex's footer | This build; against 0.4.1, the accounts only and no switch | setup tests, upgrade rehearsal |
-| CLIProxyAPI 8.1.21, 8.1.24 and later | Not exercised separately: they share 8.1.23's plugin schema (13), which does not tell them apart | none |
+| CLIProxyAPI 8.1.21 and 8.1.24 | Not exercised separately: they share 8.1.23's plugin schema (13), which does not tell them apart; later releases are untested | none |
 
 ## Upstream behaviour it relies on
 
