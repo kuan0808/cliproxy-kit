@@ -119,7 +119,7 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
         )}
         <p>{t('quota_settings.revert_body', { keys: keysText(t, record) })}</p>
         <p className={styles.muted}>
-          {t('quota_settings.review_where_settings', { keys: keysText(t, review.read.subtree) })}
+          {t('quota_settings.revert_where', { keys: keysText(t, record) })}
         </p>
       </>
     );

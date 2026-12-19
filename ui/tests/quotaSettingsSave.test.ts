@@ -390,7 +390,7 @@ describe('Settings saves the policy through one conditional write and then only 
     const old = short(RUNNING);
     const sent = { ...RUNNING, idle_poll_minutes: 20 };
     expect(text()).toContain(
-      `The plugin did not run revision ${short(sent)}; revision ${old} still runs.`
+      `The plugin did not run revision ${short(sent)}; it still runs revision ${old}.`
     );
     expect(text()).toContain('Reason: policy.recovery.max_rest_minutes: out_of_range.');
     expect(plugin).toMatchObject({ mode: 'policy', digest: digestOf(RUNNING) });
@@ -836,13 +836,25 @@ describe('a first policy on an empty stanza is a deliberate adoption that can re
     rejectLoads = true;
     deliver();
     await click(page, 'Check again');
-    expect(text()).toContain('still runs');
+    expect(text()).toContain(
+      `The plugin did not run revision ${short(sent)}; it still runs the shipped defaults.`
+    );
     rejectLoads = false;
     await click(page, 'Revert to the shipped defaults');
     expect(text()).toContain('Put back the plugin settings without a policy');
+    // The revert removes the policy: its review must not say it adds one, nor list it as kept.
+    expect(text()).toContain(
+      'Writes plugins.configs.quota-pilot in config.yaml once, as it was before the policy (enabled, priority)'
+    );
+    expect(text()).not.toContain('adding policy');
     await click(page, 'Confirm save');
     expect(writes()).toHaveLength(2);
     expect(writes()[1]).toMatchObject({ path: SETTINGS_PATH, body: original });
+    // Pending: the rejected policy never ran, so the head must not say the plugin runs it.
+    expect(text()).toContain(
+      'The file is saved without the policy; the plugin has not loaded it yet.'
+    );
+    expect(text()).not.toContain('still runs the policy');
     deliver();
     await click(page, 'Check again');
     expect(text()).toContain('no policy is left, and the shipped defaults run');
