@@ -146,8 +146,8 @@ Claude header. No client ownership claim or pick ID is needed.
   only its main turns: a compact, review, child thread or request without tools goes on the
   ordinary host path, and interception does not stop it. A Codex main turn the route cannot send
   is stopped with the routed model and the reason. Codex has no band, so the explanation points
-  to a new session, which the route does not follow. Policy v1 accepts no replacement rules yet,
-  so this path has no effect until a later release adds them.
+  to a new session, which the route does not follow. The policy's
+  [replacement orders](architecture.md#replacement-orders) decide what it runs.
 * **Legacy mode.** The header-only first turn is unchanged. A route it starts belongs to the
   caller scope that started it, when the host supplied one.
 
@@ -190,7 +190,9 @@ accepts: `Session-Id`, else `Session_id`, and `Thread-Id`, else `Thread_id`. Two
 header that name different ids are a conflict. The fixture sends both spellings, but no live trace
 has yet shown which one a Codex client sends.
 
-The host fixture does not test policy v1 activation. [Core tests](../plugin/core/principal_test.go)
+[The replacement host tests](../plugin/replacement_test.go) activate policy v1 on the same
+service fixture: a first Fable turn on Opus, a Codex Astra turn on Sol and a header-only first
+turn across activation. [Core tests](../plugin/core/principal_test.go)
 cover the provisional choice, the principal and the legacy fallback across activation.
 [ADR-0017](adr/0017-client-companions-and-session-ownership.md) defines the first-turn,
 generation and ownership checks. A local first turn needs no trusted build match.

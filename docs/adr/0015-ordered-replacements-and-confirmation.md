@@ -4,8 +4,10 @@ status: accepted
 
 # Each requested model owns its replacement order
 
-Implementation pending. Following a destination's rule makes an Opus edit change what happens to a
-Fable request. Keep the [flat map](0006-a-fallback-is-a-route-by-the-fallback-map.md) until
+Policy v1 now walks each requested model's own order for same-provider automatic steps
+([replacement orders](../architecture.md#replacement-orders)). Confirmed steps, crossings and
+the band's paths under policy remain pending. Following a destination's rule makes an Opus
+edit change what happens to a Fable request. Keep the [flat map](0006-a-fallback-is-a-route-by-the-fallback-map.md) until
 explicit [policy adoption](0013-policy-in-the-plugin-settings.md). Once policy v1 is active,
 walk only the requested model's list, once. Match the provider's exact model first, then the
 longest matching prefix, then the provider wildcard. An empty list blocks inheritance. Never

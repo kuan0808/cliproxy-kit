@@ -414,8 +414,9 @@ The walk answers `replace` with `replaced`, or `requested` with `order_spent` (e
 or `step_stopped`. A chosen step routes only a turn with
 [verified caller scope](route-identity.md#route-principal). The route is provisional until that
 turn succeeds, is committed only then, and is never saved as a legacy route. Each later main turn
-on the route decides again from the requested model's key: a used-up replacement moves on to the
-next step, and the session returns after an idle rest once the requested model can serve.
+on the route decides again from the requested model's key: a replacement used up on its exact
+serving set, or one no enabled account serves any longer, moves on to the next step, and the
+session returns after an idle rest once the requested model can serve.
 
 The band's route note says why a used-up model took no replacement. A turn served normally gets
 none: no note for `same_model_extra`, nor for `source_unread` or `source_unchecked` while an
