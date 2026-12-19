@@ -31,6 +31,9 @@ var googleFiles = []pluginapi.HostAuthFileEntry{
 	{ID: "gemini-cli-1.json", AuthIndex: "g7", Provider: "gemini-cli"},
 }
 
+// A sign-in of a provider that is neither read nor Google, as CLIProxyAPI's Kimi executor names it.
+var kimiFile = pluginapi.HostAuthFileEntry{ID: "kimi-1.json", AuthIndex: "k1", Provider: "kimi", Email: "kim@example.com"}
+
 type observedView struct {
 	Accounts  int `json:"accounts"`
 	Disabled  int `json:"disabled"`
@@ -52,7 +55,7 @@ func TestGoogleSignInsAreObservedNeverReadOrPicked(t *testing.T) {
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = append(h.files, googleFiles...)
 		disabled := pluginapi.HostAuthFileEntry{ID: "gemini-key-3", AuthIndex: "g8", Provider: "gemini", ProjectID: "made-up-other", Disabled: true}
-		h.files = append(h.files, disabled)
+		h.files = append(h.files, disabled, kimiFile)
 		callHost = func(method string, payload any) (json.RawMessage, error) {
 			if method == pluginabi.MethodHostAuthModels {
 				// The registry lists every sign-in but the Vertex one.
@@ -115,7 +118,7 @@ func TestGoogleSignInsAreObservedNeverReadOrPicked(t *testing.T) {
 			"gemini-cli":          {Accounts: 1, NoProject: 1},
 		}
 		if len(snap.Observed) != len(want) {
-			t.Fatalf("observed products = %v, want each Google product apart", slices.Sorted(func(yield func(string) bool) {
+			t.Fatalf("observed products = %v, want each Google product apart and nothing else", slices.Sorted(func(yield func(string) bool) {
 				for k := range snap.Observed {
 					if !yield(k) {
 						return
@@ -200,7 +203,7 @@ func TestGoogleUsageIsCountedPerProductOverDays(t *testing.T) {
 			held = append(held, core.CredInfo{ID: c.ID, Index: c.Index, Provider: provider})
 		}
 	}
-	for _, f := range googleFiles {
+	for _, f := range append(googleFiles, kimiFile) {
 		held = append(held, core.CredInfo{ID: f.ID, Index: f.AuthIndex, Provider: f.Provider, Email: f.Email, ProjectID: f.ProjectID})
 	}
 	state.UpdateInventory(held)
@@ -224,6 +227,7 @@ func TestGoogleUsageIsCountedPerProductOverDays(t *testing.T) {
 	busy := record("aistudio", "aistudio-1", "gemini-flash", 0, 0)
 	busy.Failed, busy.Failure, busy.Detail = true, pluginapi.UsageFailure{StatusCode: 503}, pluginapi.UsageDetail{}
 	deliver(t, busy)
+	deliver(t, record("kimi", "kimi-1.json", "kimi-k2", 500, 90))
 	appendLog(state.TakeLog())
 
 	doc := observedUsage(t, "all", "7d")
@@ -256,14 +260,18 @@ func TestGoogleUsageIsCountedPerProductOverDays(t *testing.T) {
 	for _, p := range doc.Providers {
 		observed[p.Provider] = p.Observed
 		for _, a := range p.Accounts {
-			if a.OffProxy {
-				t.Fatalf("%s is held by the proxy, not gone from it", a.ID)
+			// Kimi is listed from its lines alone, as before Google sign-ins were observed.
+			if a.OffProxy != (p.Provider == "kimi") {
+				t.Fatalf("%s of %s: off_proxy %v", a.ID, p.Provider, a.OffProxy)
 			}
 		}
 	}
-	if observed["claude"] || observed["codex"] || !observed["gemini"] || !observed["gemini-interactions"] ||
-		!observed["gemini-cli"] || !observed["aistudio"] {
-		t.Fatalf("observed providers = %v", observed)
+	want := map[string]bool{"claude": false, "codex": false, "kimi": false, "gemini": true, "gemini-interactions": true,
+		"vertex": true, "aistudio": true, "antigravity": true, "gemini-cli": true}
+	for provider, w := range want {
+		if got, ok := observed[provider]; !ok || got != w {
+			t.Fatalf("observed providers = %v, want %v", observed, want)
+		}
 	}
 
 	// The current window of a Google product is none: no week, no reading, nothing in it.

@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// ObservedProvider is a provider whose sign-ins the proxy holds and whose quota quota-pilot reads
-// none of, as the Gemini API, native Interactions, Vertex, AI Studio, Antigravity and Code Assist
+// ObservedProvider is a Google product whose sign-ins the proxy holds and whose quota quota-pilot
+// reads none of: the Gemini API, native Interactions, Vertex, AI Studio, Antigravity and Code Assist
 // (Gemini CLI) are. Each keeps its own host provider name, so no two are ever added together. The
 // proxy's own records of the requests it sent are all a surface can show of one, in the usage
 // report; this view says what the proxy holds and why each control stays off. Nothing here ranks,
@@ -47,6 +47,17 @@ var observedControls = []ObservedControl{
 	{Control: "replacement", Status: "unavailable", Needs: []string{"tool_continuity", "conversation_continuity"}},
 }
 
+// observedProviders are the Google products' host provider names, as CLIProxyAPI names them: the
+// Gemini API and native Interactions (the GeminiExecutor's identifiers), Vertex, AI Studio,
+// Antigravity (their executors' identifiers) and Code Assist (a Gemini CLI login's file provider).
+// Every other provider quota-pilot reads no quota of is left to the proxy, unlisted.
+var observedProviders = []string{"gemini", "gemini-interactions", "vertex", "aistudio", "antigravity", "gemini-cli"}
+
+// Observed reports whether a provider is one whose sign-ins quota-pilot observes (ObservedProvider).
+func Observed(provider string) bool {
+	return slices.Contains(observedProviders, provider)
+}
+
 // observedLocked is each observed provider the proxy holds a sign-in of, from its inventory and
 // registry alone; nil before an inventory was read.
 func (s *State) observedLocked() map[string]*ObservedProvider {
@@ -57,7 +68,7 @@ func (s *State) observedLocked() map[string]*ObservedProvider {
 	projects := map[string]map[string]bool{}
 	for id, info := range s.inventory {
 		provider := info.Provider
-		if Supported(provider) || provider == "unknown" {
+		if !Observed(provider) {
 			continue
 		}
 		o := out[provider]
@@ -94,7 +105,7 @@ func (s *State) HeldObserved() []CredInfo {
 	defer s.mu.Unlock()
 	var out []CredInfo
 	for _, info := range s.inventory {
-		if !Supported(info.Provider) && info.Provider != "unknown" && !info.Disabled {
+		if Observed(info.Provider) && !info.Disabled {
 			out = append(out, info)
 		}
 	}
@@ -102,10 +113,10 @@ func (s *State) HeldObserved() []CredInfo {
 	return out
 }
 
-// Held is the host's listing of a credential the proxy holds now, whatever its provider.
-func (s *State) Held(id string) (CredInfo, bool) {
+// ObservedHeld is the host's listing of a sign-in of an observed provider the proxy holds now.
+func (s *State) ObservedHeld(id string) (CredInfo, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	info, ok := s.inventory[id]
-	return info, ok
+	return info, ok && Observed(info.Provider)
 }

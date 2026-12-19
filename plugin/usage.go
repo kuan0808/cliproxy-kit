@@ -814,7 +814,7 @@ type usageAccount struct {
 type usageProvider struct {
 	Provider string         `json:"provider"`
 	Accounts []usageAccount `json:"accounts"` // accounts in use first, then routing order
-	// Observed is a provider quota-pilot reads no quota of (core.ObservedProvider): only its
+	// Observed is a Google product quota-pilot reads no quota of (core.ObservedProvider): only its
 	// requests, failures and tokens through the proxy are known, never a share of a window.
 	Observed bool `json:"observed,omitempty"`
 }
@@ -1068,8 +1068,8 @@ func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading
 		if weekly != nil && weekly.Reset7 > 0 {
 			info.ResetAt = time.UnixMilli(weekly.Reset7)
 		}
-		// A sign-in of a provider whose quota quota-pilot reads none of is held all the same.
-		listed, holds := state.Held(id)
+		// A sign-in of an observed provider is held all the same.
+		listed, holds := state.ObservedHeld(id)
 		if holds && listed.Email != "" {
 			info.Email = listed.Email
 		}
@@ -1114,7 +1114,7 @@ func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		up := usageProvider{Provider: name, Accounts: []usageAccount{}, Observed: !core.Supported(name)}
+		up := usageProvider{Provider: name, Accounts: []usageAccount{}, Observed: core.Observed(name)}
 		for _, a := range byProvider[name] {
 			id := a.info.ID
 			u.owner[id] = name

@@ -1013,8 +1013,8 @@ names no request, so no [payer rule](#payer-rules) can decide it, and it carries
 
 ### Providers whose quota is not read
 
-quota-pilot reads quota for Claude and Codex only. A sign-in of any other provider the proxy holds
-is observed: the management snapshot's `observed` object has one entry per provider, keyed by the
+quota-pilot reads quota for Claude and Codex only. A sign-in of a Google product the proxy holds
+is observed: the management snapshot's `observed` object has one entry per product, keyed by the
 proxy's own name for it, so the Gemini API (`gemini`, an API key), native Interactions
 (`gemini-interactions`), Vertex (`vertex`), AI Studio (`aistudio`), Antigravity (`antigravity`)
 and Code Assist (`gemini-cli`, the Gemini CLI login) are never added together. Each entry counts
@@ -1030,7 +1030,9 @@ the session a request belongs to (`session_identity`); `replacement` needs tools
 (`tool_continuity`) and the conversation (`conversation_continuity`) to carry over safely.
 Google documents its limits per project, with daily requests reset at midnight Pacific time, but
 no Google answer or recorded fixture proves which limit a refusal hit or what is left, so nothing
-here reads, guesses or forecasts a limit. The band's snapshot carries no `observed`.
+here reads, guesses or forecasts a limit. The band's snapshot carries no `observed`. Any other
+provider, such as Qwen, Kimi, xAI or an OpenAI-compatible one, is not observed: it gets no entry,
+no tab and no `observed` mark, and the usage report shows only what its lines carry.
 
 Nothing an observed sign-in does reaches a decision: the pick leaves its requests to the proxy, a
 failure on one starts no retry hold, rest or cooldown clearing, and no fallback or crossing is
