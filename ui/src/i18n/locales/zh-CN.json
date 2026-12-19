@@ -566,7 +566,7 @@
     "mode_ask": "先确认",
     "step_auto": "{{model}}：自动换。",
     "step_ask": "{{model}}：换之前先确认。",
-    "step_crossing": "{{model}}：其他供应商的新规则尚未开放，会跳过。原本的手动菜单仍随模型更新。",
+    "step_crossing": "{{model}}：其他供应商的新规则尚未开放，列表停在这一步，之后的步骤都不会尝试。原本的手动菜单仍随模型更新。",
     "step_other_provider": "{{model}}：其他供应商。",
     "step_next": "它也用完时，再试下一个。",
     "step_last": "它也用完时，不再尝试其他模型。",
@@ -737,8 +737,8 @@
     "field_remind_below_percent_help": "可先设置，暂时不会提醒。",
     "field_remind_below_percent_off": "填 0 关闭。",
     "step_legacy_alert": "{{model}}：其他供应商。额度栏保留原本设置的 use 提示，不会自动换。",
-    "step_transfer_manual": "{{model}}：其他供应商，没有新增手动选项，会跳过。",
-    "step_transfer_off": "{{model}}：其他供应商，已停用，会跳过。"
+    "step_transfer_manual": "{{model}}：其他供应商。「只允许手动指定」只保留菜单，列表停在这一步，之后的步骤都不会尝试。",
+    "step_transfer_off": "{{model}}：其他供应商，已停用。列表停在这一步，之后的步骤都不会尝试。"
   },
   "quota_management": {
     "search_clear": "清空搜索",

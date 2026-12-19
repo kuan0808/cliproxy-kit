@@ -583,7 +583,7 @@
     "mode_ask": "Ask first",
     "step_auto": "{{model}}: switches on its own.",
     "step_ask": "{{model}}: asks before switching.",
-    "step_crossing": "{{model}}: another provider. A new step there is not available yet, so it is skipped; the switch menu still follows the models.",
+    "step_crossing": "{{model}}: another provider. A new step there is not available yet, so the list stops here and nothing after it is tried; the switch menu still follows the models.",
     "step_other_provider": "{{model}}: another provider.",
     "step_next": "If it is used up too, the next one is tried.",
     "step_last": "If it is used up too, nothing else is tried.",
@@ -762,8 +762,8 @@
     "field_remind_below_percent_help": "Can be set now; no reminder is sent yet.",
     "field_remind_below_percent_off": "0 turns it off.",
     "step_legacy_alert": "{{model}}: another provider. The band keeps the use alert the earlier settings showed for it; it never switches on its own.",
-    "step_transfer_manual": "{{model}}: another provider. \"Only by hand\" keeps the switch menu alone, so this step is skipped.",
-    "step_transfer_off": "{{model}}: another provider, which this policy turns off. It is skipped."
+    "step_transfer_manual": "{{model}}: another provider. \"Only by hand\" keeps the switch menu alone, so the list stops here and nothing after it is tried.",
+    "step_transfer_off": "{{model}}: another provider, which this policy turns off. The list stops here and nothing after it is tried."
   },
   "quota_management": {
     "search_clear": "Clear search",

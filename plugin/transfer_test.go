@@ -182,6 +182,13 @@ func TestTransferAlertOutlivesAMainTurn(t *testing.T) {
 	if route.Handled {
 		t.Fatalf("a policy step started a route: %+v", route)
 	}
+	// The walk reached the kept step and stopped there, rather than ending before it.
+	status, doc := previewDraft(t, kept, opusRequest)
+	walk := doc.Get("preview.replacement")
+	if status != 200 || walk.Get("reason_code").Str != core.ReplaceStepStopped ||
+		walk.Get("steps.0.outcome").Str != core.StepStopped || walk.Get("steps.0.reason_code").Str != core.StepLegacyAlert {
+		t.Fatalf("walk under the running policy: %d %s", status, walk.Raw)
+	}
 	v := f.session()
 	if v.Fallback == nil || v.Fallback.Provider+":"+v.Fallback.Model != "codex:"+transferAlert {
 		t.Fatalf("alert after a main turn: %+v", v.Fallback)

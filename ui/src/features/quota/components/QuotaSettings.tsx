@@ -841,7 +841,7 @@ function Replacements({
               step.provider !== provider || !registered(step)
                 ? stepText(step, index, rule.steps.length)
                 : '',
-            inactive: step.provider !== provider && !['', 'legacy_alert'].includes(crossing(step)),
+            inactive: step.provider !== provider && crossing(step) !== 'legacy_alert',
             match: matches(search, step.model, modelName(step.model)),
             control:
               step.provider === provider && rule.kind === 'exact' ? (

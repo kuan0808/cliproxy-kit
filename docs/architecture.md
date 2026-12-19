@@ -1669,8 +1669,8 @@ routes the draft would stop (`fallbacks`): under a running policy, those whose t
 order no longer runs as an `auto` step, which end at their next request; while legacy settings run,
 every one, which a policy once active suspends until Back. Each step on another provider says why
 it stays inactive by its code in `preview.replacement.steps`; until the preview gives one, it says
-only that the step is on another provider and is not marked inactive. A named example (Fable's)
-shows its steps and touches only that model's key when applied. While
+only that the step is on another provider, and only `legacy_alert` lifts its inactive mark. A named
+example (Fable's) shows its steps and touches only that model's key when applied. While
 `capabilities.options.fallback_map` is true, as in this build, a step on the same provider carries
 no "cannot run yet" mark; a build that refuses a list (`policy.fallback_map`, `unsupported`) gets
 the mark on those steps, and the page shows no error for the refusal. Both lists reorder by

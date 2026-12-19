@@ -430,16 +430,16 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
-    // Without a reason from the preview, Settings judges nothing: only the provider, not inactive.
+    // Without a reason from the preview, Settings names only the provider; the step stays inactive.
     expect(crossing().textContent).toContain('gpt-6.3-astra: another provider.');
     expect(crossing().textContent).not.toContain('A new step there is not available yet');
-    expect(crossing().hasAttribute('data-inactive')).toBe(false);
+    expect(crossing().hasAttribute('data-inactive')).toBe(true);
 
     crossingReason = 'transfer_manual';
     await page.run(() => choose(document.getElementById(MODE), 'manual'));
     await settle(700);
     expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider. "Only by hand" keeps the switch menu alone, so this step is skipped.'
+      'gpt-6.3-astra: another provider. "Only by hand" keeps the switch menu alone, so the list stops here and nothing after it is tried.'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
 
@@ -447,7 +447,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => choose(document.getElementById(MODE), 'off'));
     await settle(700);
     expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider, which this policy turns off. It is skipped.'
+      'gpt-6.3-astra: another provider, which this policy turns off. The list stops here and nothing after it is tried.'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
     expect(text()).not.toContain('The band keeps the use alert');
@@ -476,7 +476,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
     expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider. A new step there is not available yet, so it is skipped; the switch menu still follows the models.'
+      'gpt-6.3-astra: another provider. A new step there is not available yet, so the list stops here and nothing after it is tried; the switch menu still follows the models.'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
 
@@ -486,7 +486,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     expect(text()).toContain('The draft could not be previewed:');
     expect(crossing().textContent).toContain('gpt-6.3-astra: another provider.');
     expect(text()).not.toContain('the switch menu still follows the models');
-    expect(crossing().hasAttribute('data-inactive')).toBe(false);
+    expect(crossing().hasAttribute('data-inactive')).toBe(true);
     expect(writes()).toEqual([]);
     page.unmount();
   });
