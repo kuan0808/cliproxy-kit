@@ -314,16 +314,20 @@ func legacySteps(m map[string]string, provider, model string) chain {
 // account, read without any account's state: each automatic step on the same provider in turn,
 // leaving out the model itself, up to the first step that asks or names another provider, which
 // the walk stops at. record is the legacy map the policy keeps the band's alert from. An automatic
-// step on unserved, which no account serves, is skipped, as stepLocked skips it; a step on another
-// provider after it is not offered, as alertLocked stops at it too.
+// step on unserved, which no account serves, is skipped, as stepLocked skips it. When unserved is an
+// automatic step of the record's chain, no step on another provider is offered, whatever the order
+// holds, as alertLocked's walk of the record stops there too.
 func policySteps(record map[string]string, rules map[string][]policy.Target, transfer, provider, model, unserved string) (string, []OutcomeStep) {
 	source, order, _ := policy.Rule(rules, provider, model)
 	steps := []OutcomeStep{}
+	stopped := unserved != "" && slices.ContainsFunc(legacySteps(record, provider, model).steps, func(s OutcomeStep) bool {
+		return s.Kind == "auto" && modelKey(s.Model) == modelKey(unserved)
+	})
 	for _, t := range order {
 		if t.Provider == provider && modelKey(t.Model) == modelKey(model) {
 			continue
 		}
-		if t.Provider != provider && slices.ContainsFunc(steps, func(s OutcomeStep) bool { return s.Kind == "unserved" }) {
+		if t.Provider != provider && stopped {
 			break
 		}
 		step := OutcomeStep{t.Provider, t.Model, "auto"}

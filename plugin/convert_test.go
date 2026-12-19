@@ -325,6 +325,21 @@ func TestConvertedUnservedStepOffersNoAlert(t *testing.T) {
 	if r := preview.Get("preview.replacement"); r.Get("outcome").Str == "replace" || r.Get("steps.0.outcome").Str != "skipped" {
 		t.Fatalf("replacement %s", r.Raw)
 	}
+	// A draft the reader edited to ask for the crossing at once: with Sonnet unserved the record's
+	// alert stops at Sonnet all the same, so neither the comparison nor the band offers it.
+	opusAsks := map[string]any{"version": 1, "fallback_map": map[string]any{
+		"claude:claude-opus*": []map[string]string{{"provider": "codex", "model": transferAlert, "mode": "ask"}}}}
+	draft, _ := json.Marshal(opusAsks)
+	f.load(legacy)
+	_, doc = convert(t, `{"schema_version":1,"policy":`+string(draft)+`}`)
+	row = doc.Get(`outcomes.#(unserved=="claude-sonnet-5-1")`)
+	if !row.Exists() || strings.Contains(row.Get("policy").Raw, `"alert"`) {
+		t.Fatalf("edited draft's unserved row %s", doc.Get("outcomes").Raw)
+	}
+	f.load("policy: " + string(draft) + "\n")
+	if got := f.alert(); got != "" {
+		t.Fatalf("the edited draft offered %q past an unserved step", got)
+	}
 	// Served and used up on every account: both go on to the crossing and offer its alert.
 	state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{transferSource, "claude-sonnet-5-1"}},
 		{ID: "a2", Provider: "claude", Models: []string{transferSource, "claude-sonnet-5-1"}},
