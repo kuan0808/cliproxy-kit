@@ -386,7 +386,7 @@ def brief(failure):
 FOOTER_REASONS = {
     'no_session': 'no session named',
     'no_caller_scope': 'the proxy takes no client keys',
-    'not_owned': "not this key's session",
+    'not_owned': 'this key owns no session here',
     'not_verified': 'no turn here has succeeded through this key yet',
     'ambiguous': 'another key was served in this thread too',
     'unattributed': 'its record cannot say whose it is',

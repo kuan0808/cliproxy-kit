@@ -228,7 +228,7 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session) if k
 mine, theirs = qs.Statusline(ENV, Clock()), qs.Statusline({'QUOTA_POOL_URL': URL, 'QUOTA_POOL_KEY': OTHER}, Clock())
 check(flat(mine.tree(snapshot())).startswith('Quota Pilot x•••'), 'my key')
 tree = theirs.tree(snapshot())
-check(flat(tree) == "Quota Pilot pool only Codex x•••, y••• gpt-6.3-astra not this key's session", f'another key: {flat(tree)!r}')
+check(flat(tree) == "Quota Pilot pool only Codex x•••, y••• gpt-6.3-astra this key owns no session here", f'another key: {flat(tree)!r}')
 check(sorted(s[1] for s in reads()) == sorted([KEY, OTHER]), f'each with its key: {seen}')
 check(KEY not in json.dumps(tree) and OTHER not in json.dumps(tree), 'no key in a tree')
 for reason, said in [('not_verified', 'no turn here has succeeded through this key yet'),
