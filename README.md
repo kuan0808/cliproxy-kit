@@ -590,10 +590,10 @@ quota-session watch --session claude:<id>               # again whenever it chan
 quota-session switch <account id> --session claude:<id>  # asks [y/N] first
 ```
 
-It takes the proxy and key as `quota-pool` does; `QUOTA_SESSION` can name the session. A switch takes the account's id as `show` prints it, never a number or a
-label. It asks at a terminal and never from a pipe or a script. The proxy checks the account when
-the switch arrives, so a stale read or an account that cannot serve is refused and the session
-stays where it was. A request already running stays on its account. It changes no provider.
+It takes the proxy and key as `quota-pool` does; `QUOTA_SESSION` can name the session. A switch
+takes the account's id as `show` prints it, never a number or a label. It asks at a terminal and
+never from a pipe or a script. The proxy checks the account when the switch arrives, so a stale
+read or an account that cannot serve is refused and the session stays where it was. A request already running stays on its account. It changes no provider.
 Against quota-pilot 0.4.1 or older it shows the accounts alone and says switch is not available.
 `--help` says the rest; [the details](docs/architecture.md#the-terminal-command).
 
