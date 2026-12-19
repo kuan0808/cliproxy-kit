@@ -56,6 +56,8 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 .rest {
   font-weight: 600;
   color: var(--rest-color);
+  // Chinese wraps at its punctuation, so no lone character ends the notice on a phone.
+  word-break: keep-all;
 }
 
 /* ---------- what runs and who edits it ---------- */
