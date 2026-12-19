@@ -180,7 +180,7 @@ export interface QuotaPilotPolicyVerdict {
   valid: boolean;
   digest: string;
   warnings: QuotaPilotPolicyProblem[];
-  /** Every problem the compiler found, in the order of the draft. */
+  /** Every problem the compiler found: each field's own in the draft's order, then cross-field. */
   errors: QuotaPilotPolicyProblem[];
   /** A valid draft's only. */
   timing: QuotaPilotPolicyTiming | null;

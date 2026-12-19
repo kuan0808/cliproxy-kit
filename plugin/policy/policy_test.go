@@ -127,9 +127,10 @@ func manySources(n int) string {
 	return strings.Join(sources, ", ")
 }
 
-// A policy with several bad fields names each at its own path in the order of the document, the
-// first being the one a file's rejection names; a check across fields skips a field already
-// turned away rather than judge the default that stands in for it.
+// A policy with several bad fields names each at its own path, each field's own in the order of
+// the document and then the checks across fields, the first being the one a file's rejection
+// names; a check across fields skips a field already turned away rather than judge the default
+// that stands in for it.
 func TestEveryProblemAtOnce(t *testing.T) {
 	for _, tc := range []struct{ doc, want string }{
 		{"policy: {version: 1, min_five_hour_left_percent: 0, idle_poll_minutes: 90, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}, context_lengths: {m: 0, n: 5}}",

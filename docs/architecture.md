@@ -1318,15 +1318,15 @@ Validation runs the file loader's compiler. A valid draft gets defaults recursiv
 SHA-256 digest the loader would apply, so reordered keys or written-out defaults digest alike and
 array order counts. A structurally valid but impossible draft, such as a first rest of 40 minutes
 under a 20-minute maximum, answers HTTP 422 with its `{path, code}` errors and no digest or
-effective policy, which keeps a save locked. `errors` names every problem at once, in the order of
-the document: a field it turns away keeps its default in place so the rest is still checked, and
-a check across fields (a first rest above the maximum, a mode against its reminder, the
-replacement steps, the payer rules) skips a field already turned away. A file the loader rejects
-names the first of the same problems, as `check-policy` does. An empty
-value (`null`) is `expected_number`, never a zero. A body that is not one JSON object of at most 1 MiB,
-repeats a key, lacks `schema_version: 1` or names anything else answers 400 or 413 the same way.
-A secret such as `api_key` or `authorization` answers `secret_data`, and conversation data such
-as `messages` or `tools` answers `conversation_data`. An error path holds only schema names and
+effective policy, which keeps a save locked. `errors` names every problem at once: each field's own
+in the order of the document, then the checks across fields. A field it turns away keeps its default
+in place so the rest is still checked, and a check across fields (a first rest above the maximum, a
+mode against its reminder, the replacement steps, the payer rules) skips a field already turned
+away. A file the loader rejects names the first of the same problems, as `check-policy` does. An
+empty value (`null`) is `expected_number`, never a zero. A body that is not one JSON object of at
+most 1 MiB, repeats a key, lacks `schema_version: 1` or names anything else answers 400 or 413 the
+same way. A secret such as `api_key` or `authorization` answers `secret_data`, and conversation data
+such as `messages` or `tools` answers `conversation_data`. An error path holds only schema names and
 positions, never what was sent.
 
 `request` names a request without any of its content: `provider`, `model`, `client` (`claude`,

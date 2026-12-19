@@ -104,8 +104,8 @@ func Capabilities() map[string]bool {
 
 // Compile is the one semantic check of a policy object, shared by file loading, validation and
 // preview. A valid policy gets defaults recursively and the digest of its canonical form. An
-// invalid one answers every problem found, in the order of the document, the first being the one a
-// file's rejection names.
+// invalid one answers every problem found: each field's own in the order of the document, then
+// the checks across fields. The first is the one a file's rejection names.
 func Compile(node *yaml.Node) (Revision, []*Problem) {
 	raw, problems := decode(node, contract["policy"], "policy")
 	root, _ := raw.(map[string]any)
