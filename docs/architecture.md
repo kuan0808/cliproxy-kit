@@ -464,10 +464,10 @@ or command (`plugin/core/transfer.go`). Legacy settings and the shipped defaults
   keeps a saved record pending, unused, so the next policy loaded keeps it. Under a policy, the
   alert's target is the 0.4.1 computation over that record. It is offered only when that target is
   on another provider, is the first crossing of the recorded chain, and the policy's matched key
-  names it as an `ask` step and is no broader than the recorded key. A new target, a broader wildcard, an
-  alias, a raw command, a new client or a policy the plugin first loads without the flat fields
-  before it gives no alert. The preview names such a kept step `legacy_alert`; it never runs on
-  its own.
+  names it as an `ask` step and is no broader than the recorded key. A new target, a broader
+  wildcard, an alias, a raw command, a new client or a policy the plugin first loads without the
+  flat fields before it gives no alert. The preview names such a kept step `legacy_alert`; it never
+  runs on its own.
 - `manual` keeps the switch menu alone. No alert is offered, and a crossing step's code is
   `transfer_manual`.
 - `off` turns away every route to another provider than the requested model's. The plugin rejects
@@ -1225,11 +1225,11 @@ and host file tag are outside the digest. A matching digest cannot prove persist
 write.
 
 Every option supports nondefault values here. A `transfer.remind_below_percent` above 0 needs
-`mode: suggest` (`incompatible_mode`). In `fallback_map` the compiler rejects a step naming its own key's model
-(`self_replacement`), a repeated step (`duplicate_target`), automatic steps that lead back to a
-key already walked (`automatic_cycle`; confirmed `ask` steps may point at each other), a key
-that is not `provider:model`, `provider:prefix*` or `provider:*` or a step model holding a
-wildcard or a space (`invalid_name`), an
+`mode: suggest` (`incompatible_mode`). In `fallback_map` the compiler rejects a step naming its
+own key's model (`self_replacement`), a repeated step (`duplicate_target`), automatic steps that
+lead back to a key already walked (`automatic_cycle`; confirmed `ask` steps may point at each
+other), a key that is not `provider:model`, `provider:prefix*` or `provider:*` or a step model
+holding a wildcard or a space (`invalid_name`), an
 automatic step to another provider (`cross_provider_auto`) or to a provider quota-pilot does not
 route (`unsupported_provider`), a model without a version such as `claude-opus-latest`
 (`unqualified_alias`), more than 8 steps (`array_size`) and more than 256 keys (`too_many_keys`).
@@ -1671,11 +1671,12 @@ every one, which a policy once active suspends until Back. Each step on another 
 it stays inactive by its code in `preview.replacement.steps`; until the preview gives one, it says
 only that the step is on another provider and is not marked inactive. A named example (Fable's)
 shows its steps and touches only that model's key when applied. While
-`capabilities.options.fallback_map` is true, as in this build, a step on the same provider carries no "cannot run yet" mark; a build that refuses
-a list (`policy.fallback_map`, `unsupported`) gets the mark on those steps, and the page shows no
-error for the refusal. Both lists reorder by dragging an item's handle or by its arrow buttons,
-named for the item and direction; focus stays on the moved item's same arrow, or its other one at an
-end, and a live region always in the page announces the new place. Undo, Discard changes and Restore
+`capabilities.options.fallback_map` is true, as in this build, a step on the same provider carries
+no "cannot run yet" mark; a build that refuses a list (`policy.fallback_map`, `unsupported`) gets
+the mark on those steps, and the page shows no error for the refusal. Both lists reorder by
+dragging an item's handle or by its arrow buttons, named for the item and direction; focus stays
+on the moved item's same arrow, or its other one at an end,
+and a live region always in the page announces the new place. Undo, Discard changes and Restore
 defaults (after a confirmation) change only the draft. While the draft differs from what it started
 from, the Settings tab carries a dot, the other views a line back to Settings, and leaving the page
 asks first. When what runs changes (boot, mode, digest, rejection or ignored fields), Settings reads
