@@ -67,7 +67,13 @@ export interface SaveReview {
  * - `idle` `refused`: the proxy refused the write (a 4xx) and the file was read as it was.
  * `checking` while a recheck reads; `failure` when the latest read failed.
  */
-type Rejected = { phase: 'rejected'; sent: Submission; problem: QuotaPilotPolicyProblem };
+/** `refused`: the answer that refused the revert reviewed from here, the file read as it was. */
+type Rejected = {
+  phase: 'rejected';
+  sent: Submission;
+  problem: QuotaPilotPolicyProblem;
+  refused?: WriteAnswer;
+};
 
 export type SaveState =
   | { phase: 'idle'; note: 'fix' | null }
@@ -86,6 +92,8 @@ export type SaveState =
       failure: ReadFailure | null;
       /** The write's answer, null when none came; always null while pending. */
       answer: WriteAnswer | null;
+      /** The rejection a revert was reviewed from, which a refused revert returns to. */
+      back: Rejected | null;
     }
   | Rejected
   | { phase: 'conflict'; sent: Submission }
@@ -339,9 +347,10 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
   const checkSent = (
     sent: Submission,
     after: 'pending' | 'uncertain',
-    answer: WriteAnswer | null = null
+    answer: WriteAnswer | null = null,
+    back: Rejected | null = null
   ) => {
-    setSave({ phase: after, sent, checking: true, failure: null, answer });
+    setSave({ phase: after, sent, checking: true, failure: null, answer, back });
     const still = () => {
       const now = saveRef.current;
       return (now.phase === 'pending' || now.phase === 'uncertain') && now.sent === sent;
@@ -356,8 +365,10 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
           if (found.state === 'unchanged')
             setSave(
               refusal(answer)
-                ? { phase: 'idle', note: 'refused', answer }
-                : { phase: 'uncertain', sent, checking: false, failure: null, answer }
+                ? back
+                  ? { ...back, refused: answer }
+                  : { phase: 'idle', note: 'refused', answer }
+                : { phase: 'uncertain', sent, checking: false, failure: null, answer, back }
             );
           else if (found.state === 'conflict') setSave({ phase: 'conflict', sent });
           else setSave({ phase: 'unverified', sent, why: 'changed' });
@@ -367,6 +378,9 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       }
       const [digest, fresh] = await Promise.all([digestOf(file), quotaPilotApi.getPolicySchema()]);
       if (!still()) return;
+      // The file took the write: a revert's draft becomes the policy it sent.
+      const policy = written.policy;
+      if (policy) setHistory((prev) => (prev ? drafts.edit(prev, policy) : prev));
       const outcome = verify(written, file, digest, fresh);
       setLoaded({ key, running, schema: fresh, failure: null });
       if (outcome.state === 'applied') {
@@ -381,7 +395,14 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         setBaseMoved(false);
         setSave({ phase: 'applied', sent: written });
       } else if (outcome.state === 'pending') {
-        setSave({ phase: 'pending', sent: written, checking: false, failure: null, answer: null });
+        setSave({
+          phase: 'pending',
+          sent: written,
+          checking: false,
+          failure: null,
+          answer: null,
+          back: null,
+        });
       } else if (outcome.state === 'rejected') {
         setSave({ phase: 'rejected', sent: written, problem: outcome.problem });
       } else {
@@ -389,7 +410,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       }
     })().catch((err: unknown) => {
       if (still())
-        setSave({ phase: after, sent, checking: false, failure: failureOf(err), answer });
+        setSave({ phase: after, sent, checking: false, failure: failureOf(err), answer, back });
     });
   };
 
@@ -405,9 +426,6 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       const verdict = review.verdict;
       if (!review.policy || !verdict?.valid || verdict.errors.length > 0) return;
       sent = submitPolicy(review.policy, verdict.digest, allowed.at, read, fresh);
-      // A revert's draft becomes the policy it sends; a reviewed draft is already that policy.
-      const policy = review.policy;
-      setHistory((prev) => (prev ? drafts.edit(prev, policy) : prev));
     } else {
       if (!review.record || revertUndoes(review.record, read).length > 0) return;
       sent = submitAbsent(review.record, read, fresh);
@@ -429,7 +447,8 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
           checkSent(
             sent,
             'uncertain',
-            err instanceof ApiError ? { status: err.status, message: err.message } : null
+            err instanceof ApiError ? { status: err.status, message: err.message } : null,
+            now.back
           );
       });
   };
@@ -437,7 +456,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
   const recheck = () => {
     const now = saveRef.current;
     if ((now.phase === 'pending' || now.phase === 'uncertain') && !now.checking)
-      checkSent(now.sent, now.phase, now.answer);
+      checkSent(now.sent, now.phase, now.answer, now.back);
   };
 
   return {

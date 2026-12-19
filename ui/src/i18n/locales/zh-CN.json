@@ -824,6 +824,7 @@
     "save_rejected_body_fix": "原因：{{problem}}。文件里是被退回的这一版。这里没有确认生效过的旧版本可以改回，请修正这一版。",
     "save_fix": "修正后再存",
     "save_revert": "改回{{running}}",
+    "save_revert_refused": "改回没有保存：proxy 拒绝了它（{{answer}}），文件保持原样。",
     "save_fix_note": "草稿已换成文件里的这一版。请先修正，再检查更改。",
     "save_conflict": "读取后配置文件被改过，所以没有保存。",
     "save_conflict_body": "你的草稿保留并锁定，不会重新发送。请先导出草稿留存，再重新加载，从当前的文件和生效设置开始。",

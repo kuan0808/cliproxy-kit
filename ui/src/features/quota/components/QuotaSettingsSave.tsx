@@ -345,6 +345,11 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
         >
           {(sent.kind === 'policy' || !revert) && button(t('quota_settings.save_fix'), editor.fix)}
           {revert && button(t('quota_settings.save_revert', { running: back }), editor.revert)}
+          {save.refused && (
+            <span className={styles.warn}>
+              {t('quota_settings.save_revert_refused', { answer: answerText(save.refused) })}
+            </span>
+          )}
         </Status>
       );
       break;

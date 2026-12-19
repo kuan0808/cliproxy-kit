@@ -1805,12 +1805,13 @@ a version this server verified, another reviewed write: the policy that ran with
 the save was confirmed, or after an adoption, the stanza as it was, without the policy, refused with
 each key that changed beside the policy since, which it would undo. When the file held a policy the
 plugin never ran checked (safe mode, or not loaded yet), the page says there is nothing to revert to
-and offers only the fix. Leaving that review returns to the rejection. A file changed again, another
-server or a restart after the write leaves the save unverified, and nothing is claimed for it. The
-page keeps the version a checked save replaced, for that server and boot. While the flat fields run,
-the four fields stay editable in Plugin settings, each save there applying by itself and leaving the
-draft as it is. The action bar holds two exports, each opening below it with its YAML and **Copy**,
-the backup also with **Download**:
+and offers only the fix. Leaving that review, or a revert the proxy refuses with the file read as it
+was, returns to the rejection, with the refusal's reason; the draft takes the reverted policy only
+once the file holds it. A file changed again, another server or a restart after the write leaves the
+save unverified, and nothing is claimed for it. The page keeps the version a checked save replaced,
+for that server and boot. While the flat fields run, the four fields stay editable in Plugin
+settings, each save there applying by itself and leaving the draft as it is. The action bar holds
+two exports, each opening below it with its YAML and **Copy**, the backup also with **Download**:
 
 - **Export current settings (backup)** reads `GET /v8/management/config/plugins/configs/quota-pilot`
   each time it opens, never the whole configuration. It keeps only the plugin's own keys there

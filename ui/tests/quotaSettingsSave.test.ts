@@ -423,6 +423,33 @@ describe('Settings saves the policy through one conditional write and then only 
     page.unmount();
   });
 
+  test('a revert the proxy refuses returns to the rejection with its reason; the draft stays as it was', async () => {
+    const page = await openSettings();
+    rejectLoads = true;
+    await save(page, idle(20));
+    deliver();
+    await click(page, 'Check again');
+    const old = short(RUNNING);
+    const sent = { ...RUNNING, idle_poll_minutes: 20 };
+    await click(page, `Revert to revision ${old}`);
+    answerWrite = { status: 403, error: 'forbidden' };
+    await click(page, 'Confirm save');
+
+    expect(writes()).toHaveLength(2);
+    expect(editor.save.phase).toBe('rejected');
+    expect(text()).toContain('Reason: policy.recovery.max_rest_minutes: out_of_range.');
+    expect(text()).toContain(
+      'The revert was not saved: the proxy refused it (HTTP 403: forbidden), and the file is as it was.'
+    );
+    expect(text()).not.toContain('Not saved: the proxy refused it');
+    expect(button(`Revert to revision ${old}`)).toBeTruthy();
+    expect(button('Fix and save again')).toBeTruthy();
+    expect(editor.locked).toBe(true);
+    expect(editor.history?.draft).toEqual(sent);
+    expect(stanza()?.policy).toEqual(sent);
+    page.unmount();
+  });
+
   test('Fix after a rejection opens the version the file holds for editing', async () => {
     const page = await openSettings();
     rejectLoads = true;
