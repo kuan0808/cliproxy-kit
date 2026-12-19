@@ -474,7 +474,7 @@ or command (`plugin/core/transfer.go`). Legacy settings and the shipped defaults
   the `route` command, from a band of any version, with `routes to another provider are off in
   the policy`. A route already standing is suspended: routing does not run it, and a main or side
   request that matches it ends with a message naming Back. The session view keeps `route` for
-  Back with `crossing: true` and a `route_note`. `unroute` and the account switch still work, and
+  Back with a `route_note`. `unroute` and the account switch still work, and
   the band's switch menu offers no provider while the snapshot's `config.transfer` is `off`.
   Choosing another mode resumes a standing route. A crossing step's code is `transfer_off`.
 
