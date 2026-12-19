@@ -68,18 +68,19 @@ function Actions({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState<'' | 'copied' | 'selected'>('');
+  const [copy, setCopy] = useState<{ yaml: string; how: 'copied' | 'selected' } | null>(null);
+  const copied = copy?.yaml === yaml ? copy.how : '';
   const text = useRef<HTMLPreElement>(null);
-  const copy = async (yaml: string) => {
+  const copyOut = async (yaml: string) => {
     try {
       await navigator.clipboard.writeText(yaml);
-      setCopied('copied');
+      setCopy({ yaml, how: 'copied' });
     } catch {
       // No clipboard on an http page from another machine: select it for the system's copy.
       const selection = window.getSelection();
       if (text.current && selection) {
         selection.selectAllChildren(text.current);
-        setCopied('selected');
+        setCopy({ yaml, how: 'selected' });
       }
     }
   };
@@ -104,7 +105,7 @@ function Actions({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => void copy(yaml)}
+              onClick={() => void copyOut(yaml)}
             >
               {copied === 'copied'
                 ? t('quota_settings.export_copied')

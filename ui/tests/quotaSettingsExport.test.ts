@@ -372,6 +372,36 @@ describe('Settings exports the settings in the file and the draft, and saves not
     page.unmount();
   });
 
+  test('Copied speaks of the draft that was copied: an edit after it shows Copy again', async () => {
+    const clipboard: string[] = [];
+    const realClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (yaml: string) => void clipboard.push(yaml) },
+    });
+    try {
+      const page = await openSettings();
+      await page.run(() =>
+        editor.change((policy) => ({ ...policy, transfer: { ...policy.transfer, mode: 'off' } }))
+      );
+      await settle();
+      await openExport(page, 'Export draft');
+      await page.run(() => byText('Copy')!.click());
+      expect(byText('Copied')).toBeDefined();
+      expect(clipboard).toEqual([document.querySelector('pre')!.textContent!]);
+
+      await page.run(() => byText('Undo')!.click());
+      await settle();
+      expect(document.querySelector('pre')!.textContent).not.toBe(clipboard[0]);
+      expect(byText('Copied')).toBeUndefined();
+      expect(byText('Copy')).toBeDefined();
+      page.unmount();
+    } finally {
+      if (realClipboard) Object.defineProperty(navigator, 'clipboard', realClipboard);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
   test('a file that sets none of the plugin settings backs up as none', async () => {
     file = { ...HOST_KEYS };
     status = { present: false, mode: 'unconfigured', digest: 'ffff' };
