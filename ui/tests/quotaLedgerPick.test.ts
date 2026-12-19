@@ -260,7 +260,9 @@ describe('the extra usage line', () => {
       lines.find((l) => l.includes('off')),
     ];
     expect(alice).toContain('Extra usage was on, some left');
-    expect(alice).toContain('Quota Pilot picks an account by extra usage only under an automatic payer rule');
+    expect(alice).toContain(
+      'Quota Pilot picks an account by extra usage only under an automatic payer rule'
+    );
     expect(bob).toContain('Extra usage: off');
     expect(bob).not.toContain('automatic payer rule');
     for (const line of lines) {
