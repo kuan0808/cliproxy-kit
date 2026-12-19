@@ -1,0 +1,355 @@
+"""Checks quota-session statusline, the Codex footer, against a local stub of the proxy: the MCP
+messages Codex CLI 0.177.3 sends, one cached read per host, key and thread at most every 10 s
+however often Codex asks, a fresh read after a switch, a model change or a turn's end, an answer
+within Codex's 5 s even from a proxy that hangs, stale and error states, the accounts alone
+against quota-pilot 0.4.1, and no command or band request ever:
+python3 scripts/test_quota_statusline.py
+
+Nothing of this machine is read and no proxy is reached: the keys, threads and accounts are made
+up, and HOME is a temporary directory."""
+import datetime
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, 'quota-session.py')
+HOME = tempfile.mkdtemp(prefix='quota-statusline-')
+os.environ['HOME'] = HOME  # the switch stamp lives under it
+spec = importlib.util.spec_from_file_location('quota_session', SCRIPT)
+qs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qs)
+
+KEY, OTHER = 'made-up-footer-key-' + 'F' * 8, 'made-up-other-key-' + 'G' * 8
+BASE = '/v0/resource/plugins/quota-pilot/'
+T1, T2 = '0199aaaa-0000-7000-8000-000000000001', '0199aaaa-0000-7000-8000-000000000002'
+X, Y = '0123456789abcdef', 'fedcba9876543210'
+
+seen = []  # (path, key, X-Quota-Session, X-Quota-Session-Command) of each request
+answers = {}  # path -> (status, body, or a function of (key, session))
+delay = {'seconds': 0}
+
+
+class Stub(BaseHTTPRequestHandler):
+    def do_GET(self):
+        key = (self.headers.get('Authorization') or '').removeprefix('Bearer ')
+        seen.append((self.path, key, self.headers.get('X-Quota-Session'), self.headers.get('X-Quota-Session-Command')))
+        time.sleep(delay['seconds'])
+        status, body = answers.get(self.path, (404, {'error': 'not found'}))
+        if callable(body):
+            status, body = body(key, self.headers.get('X-Quota-Session'))
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        seen.append((self.path, 'POST', None, None))
+        self.send_response(405)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), Stub)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+URL = f'http://127.0.0.1:{server.server_address[1]}'
+ENV = {'QUOTA_POOL_URL': URL, 'QUOTA_POOL_KEY': KEY}
+
+
+def iso(seconds):
+    return datetime.datetime.fromtimestamp(time.time() + seconds, datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def cred(id_, label, observed=None):
+    windows = [] if observed is None else [{'kind': 'weekly', 'remaining': 50, 'observed_at': iso(observed)},
+                                           {'kind': 'five_hour', 'remaining': 80, 'observed_at': iso(observed - 600)}]
+    return {'id': id_, 'auth_index': '', 'label': label, 'order': 1, 'tier': 1, 'reason': 'ready', 'sessions': 0, 'windows': windows}
+
+
+POOL = {'codex': {'health': 'healthy', 'credentials': [cred(X, 'x•••', observed=-180), cred(Y, 'y•••')]},
+        'claude': {'health': 'healthy', 'credentials': [cred('a' * 16, 'a•••')]}}
+
+
+def owned(session, on=X, model='gpt-6.3-astra', requested='', stop=None):
+    s = {'id': session, 'generation': 2, 'provider': 'codex', 'model': model, 'auth_id': on, 'auth_label': 'x•••',
+         'binding_reason': '', 'switch_imminent': False, 'totals': {}, 'last': {}, 'last_seen': iso(-30)}
+    if requested:
+        s['requested_model'] = requested
+    d = {'schema_version': 1, 'boot_id': 'b', 'generated_at': iso(0), 'session': s, 'pool': POOL}
+    if stop:
+        d['stop'] = stop
+    return d
+
+
+def unowned(reason):
+    return {'schema_version': 1, 'boot_id': 'b', 'generated_at': iso(0), 'reason': reason, 'session': None, 'pool': POOL}
+
+
+def snapshot(thread=T1, model='gpt-6.3-astra', state='ready'):
+    """A Codex 0.177.3 statusline snapshot (statusline.d.ts StatuslineState), made up."""
+    return {'account': {'rate_limits': []}, 'app': {'cli_version': '0.177.3', 'display_mode': 'standard'},
+            'config': {'statusline_items': []},
+            'thread': {'id': thread, 'name': None, 'agent': {'state': state},
+                       'model': {'display_name': model, 'id': model, 'provider': 'cliproxyapi'},
+                       'workspace': {'cwd': '/made/up'}, 'usage': {'context': {}}}}
+
+
+class Clock:
+    def __init__(self):
+        self.now = time.time()
+
+    def __call__(self):
+        return self.now
+
+
+failures = []
+
+
+def check(cond, what):
+    if not cond:
+        failures.append(what)
+        print('FAIL', what)
+
+
+def strings(node):
+    """The tree's text, its leaves in order joined by a space."""
+    if isinstance(node, str):
+        return [node]
+    if not isinstance(node, dict):
+        return []
+    return [s for child in node.get('children') or [] for s in strings(child)]
+
+
+def flat(tree):
+    """The tree's words, its parts one space apart."""
+    return ' '.join(s for s in strings(tree) if s.strip())
+
+
+def bounded(tree):
+    """The limits Codex 0.177.3 puts on a tree (SKILL.md, statusline.d.ts UiTree)."""
+    text = json.dumps(tree, ensure_ascii=False)
+    nodes, depth = 0, 0
+
+    def walk(node, level):
+        nonlocal nodes, depth
+        if node is None:
+            return
+        nodes, depth = nodes + 1, max(depth, level)
+        if isinstance(node, dict):
+            for child in node.get('children') or []:
+                walk(child, level + 1)
+    walk(tree, 0)
+    return len(text.encode()) <= 65536 and nodes <= 256 and depth <= 16 and sum(len(s.encode()) for s in strings(tree)) <= 16384
+
+
+def reads(path='session'):
+    return [s for s in seen if s[0] == BASE + path]
+
+
+def no_writes():
+    return all(cmd is None for *_, cmd in seen) and not [s for s in seen if s[0].endswith('/band') or s[1] == 'POST']
+
+
+# A session this key owns: its account, how old its reading is, its model; one read for many draws.
+answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
+clock = Clock()
+line = qs.Statusline(ENV, clock)
+tree = line.tree(snapshot())
+check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra read 3 min ago', f'owned: {flat(tree)!r}')
+check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago' and bounded(tree), f'one line of text, parts two columns apart: {tree}')
+check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)], f'one read with the key and the thread: {seen}')
+for _ in range(30):
+    clock.now += 0.3  # Codex reads about once a second, debounced at 300 ms
+    line.tree(snapshot())
+check(len(reads()) == 1, f'no read within 10 s however often Codex asks: {len(reads())}')
+clock.now += 1.1
+line.tree(snapshot())
+check(len(reads()) == 2, f'a read once 10 s have passed: {len(reads())}')
+
+# Another thread has its own reading; the first one's stays cached.
+seen.clear()
+check(flat(line.tree(snapshot(T2))).startswith('Quota Pilot x•••'), 'second thread')
+line.tree(snapshot(T1))
+check([s[2] for s in reads()] == [f'codex:{T2}'], f'each thread read once: {seen}')
+
+# At most 32 threads are kept: a 33rd drops the one read longest ago, which is read again.
+seen.clear()
+many = qs.Statusline(ENV, Clock())
+threads = [f'0199bbbb-0000-7000-8000-{n:012d}' for n in range(33)]
+for t in threads:
+    many.tree(snapshot(t))
+many.tree(snapshot(threads[-1]))
+many.tree(snapshot(threads[0]))
+check(len(many.readings) == 32 and [s[2] for s in reads()].count(f'codex:{threads[0]}') == 2
+      and [s[2] for s in reads()].count(f'codex:{threads[-1]}') == 1, f'32 kept: {len(many.readings)}')
+
+# The end of a turn and a model change read again at once; a turn running does not.
+seen.clear()
+line.tree(snapshot(state='working'))
+line.tree(snapshot(state='thinking'))
+check(reads() == [], f'no read while the turn runs: {seen}')
+line.tree(snapshot(state='ready'))
+check(len(reads()) == 1, f'one read at the end of a turn: {seen}')
+line.tree(snapshot(model='gpt-6.2-sol'))
+check(len(reads()) == 2, f'one read on a model change: {seen}')
+
+# A switch at a terminal reads again at once.
+seen.clear()
+line.tree(snapshot(model='gpt-6.2-sol'))
+check(reads() == [], 'cached before the switch')
+time.sleep(0.01)
+qs.note_switch()
+check(os.path.exists(os.path.join(HOME, '.cache', 'cliproxy-kit', 'session-switched')), 'the switch stamp')
+answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session, on=Y)))
+check(flat(line.tree(snapshot(model='gpt-6.2-sol'))).startswith('Quota Pilot y••• gpt-6.3-astra no reading yet'), f'the switched account: {seen}')
+check(len(reads()) == 1, f'one read after the switch: {seen}')
+line.tree(snapshot(model='gpt-6.2-sol'))
+check(len(reads()) == 1, f'and only one: {seen}')
+
+# A routed session shows both models, and a stop reason a second row, in the band's words.
+answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session, model='claude-opus-5-5', requested='gpt-6.3-astra',
+                                                                      stop={'code': 'all_resting', 'qualified': False, 'provider': 'codex'})))
+line = qs.Statusline(ENV, Clock())
+tree = line.tree(snapshot())
+check(flat(tree) == 'Quota Pilot x••• opus-5-5 for gpt-6.3-astra keeps the original account order, so it may still pick a resting account', f'routed, with the stop in place of the age: {flat(tree)!r}')
+
+# Different keys: each reads with its own and sees only what the proxy gives that key.
+seen.clear()
+answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session) if key == KEY else unowned('not_owned')))
+mine, theirs = qs.Statusline(ENV, Clock()), qs.Statusline({'QUOTA_POOL_URL': URL, 'QUOTA_POOL_KEY': OTHER}, Clock())
+check(flat(mine.tree(snapshot())).startswith('Quota Pilot x•••'), 'my key')
+tree = theirs.tree(snapshot())
+check(flat(tree) == "Quota Pilot pool only Codex x•••, y••• gpt-6.3-astra not this key's session", f'another key: {flat(tree)!r}')
+check(sorted(s[1] for s in reads()) == sorted([KEY, OTHER]), f'each with its key: {seen}')
+check(KEY not in json.dumps(tree) and OTHER not in json.dumps(tree), 'no key in a tree')
+for reason, said in [('not_verified', 'no turn here has succeeded through this key yet'),
+                     ('ambiguous', 'another key was served in this thread too'),
+                     ('later_code', 'later_code')]:
+    answers[BASE + 'session'] = (200, unowned(reason))
+    check(said in flat(qs.Statusline(ENV, Clock()).tree(snapshot())), f'{reason}')
+
+# A proxy that hangs: a read answers within Codex's 5 s, never more than one read runs.
+seen.clear()
+answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
+delay['seconds'] = 4
+clock = Clock()
+line = qs.Statusline(ENV, clock)
+started = time.time()
+tree = line.tree(snapshot())
+took = time.time() - started
+check(took < 3 and flat(tree) == 'Quota Pilot gpt-6.3-astra reading the proxy…', f'first read while the proxy hangs: {took:.1f}s {flat(tree)!r}')
+line.tree(snapshot())
+check(len(reads()) == 1, f'one read in flight: {seen}')
+time.sleep(2)
+check(flat(line.tree(snapshot())).startswith('Quota Pilot x•••'), 'the answer once it came')
+# Refreshing from a proxy that hangs shows the reading it has, within the 5 s.
+clock.now += 11
+started = time.time()
+tree = line.tree(snapshot())
+check(time.time() - started < 3 and flat(tree).startswith('Quota Pilot x••• gpt-6.3-astra') and 'stale' not in flat(tree), f'cached while refreshing: {flat(tree)!r}')
+time.sleep(2)
+delay['seconds'] = 0
+# A read still running 30 s after the last answer marks it stale.
+tree = qs.draw('session', owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 31, True)
+check(flat(tree) == 'Quota Pilot stale x••• gpt-6.3-astra read 3 min ago the proxy has not answered yet', f'stale while it hangs: {flat(tree)!r}')
+tree = qs.draw('session', owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 29, True)
+check('stale' not in flat(tree), f'not stale before: {flat(tree)!r}')
+
+# A proxy that fails: the last reading marked stale with why; with none, the error alone.
+answers[BASE + 'session'] = (500, {})
+clock.now += 11
+line.tree(snapshot())
+time.sleep(0.2)
+tree = line.tree(snapshot())
+check(flat(tree) == 'Quota Pilot stale x••• gpt-6.3-astra read 3 min ago the proxy answered HTTP 500', f'stale first, with why last: {flat(tree)!r}')
+tree = qs.Statusline(ENV, Clock()).tree(snapshot())
+check(flat(tree) == 'Quota Pilot error the proxy answered HTTP 500', f'error alone: {flat(tree)!r}')
+seen.clear()
+dead = qs.Statusline({'QUOTA_POOL_URL': 'http://127.0.0.1:9', 'QUOTA_POOL_KEY': KEY}, Clock())
+started = time.time()
+tree = dead.tree(snapshot())
+check(time.time() - started < 3 and flat(tree) == 'Quota Pilot error the proxy did not answer', f'no proxy: {flat(tree)!r}')
+tree = qs.Statusline({}, Clock()).tree(snapshot())
+check(flat(tree).startswith('Quota Pilot error no proxy address'), f'no address: {flat(tree)!r}')
+tree = qs.Statusline(ENV, Clock()).tree({'thread': {}})
+check(flat(tree) == 'Quota Pilot no Codex thread named: pick Quota Pilot under /statusline' and seen == [], f'no thread: {flat(tree)!r}')
+
+# quota-pilot 0.4.1: no /session; the Codex accounts from /pool and why there is no more, read at
+# most once a minute, and never the band.
+seen.clear()
+answers.pop(BASE + 'session')
+answers[BASE + 'pool'] = (200, {'schema_version': 1, 'quota_pilot': '0.4.1', 'accounts': [
+    {'id': 'p1', 'label': 'x•••', 'provider': 'codex', 'disabled': False},
+    {'id': 'p2', 'label': 'z•••', 'provider': 'codex', 'disabled': True},
+    {'id': 'p3', 'label': 'a•••', 'provider': 'claude', 'disabled': False}], 'models': []})
+clock = Clock()
+line = qs.Statusline(ENV, clock)
+tree = line.tree(snapshot())
+check(flat(tree) == "Quota Pilot pool only Codex x••• gpt-6.3-astra update quota-pilot 0.4.1 to see this thread's account", f'0.4.1: {flat(tree)!r}')
+for _ in range(50):
+    clock.now += 1
+    line.tree(snapshot())
+check(len(reads('pool')) == 1 and len(reads()) == 1, f'0.4.1 read once in 50 s: {seen}')
+clock.now += 11
+line.tree(snapshot())
+check(len(reads('pool')) == 2, f'and again after a minute: {seen}')
+
+check(no_writes(), f'no command, band or write ever: {seen}')
+
+# Over stdio, as Codex speaks to it: one tool advertising the footer, read only; the resource.
+answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
+seen.clear()
+messages = [
+    {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'codex', 'version': '0.177.3'}}},
+    {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+    {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list', 'params': {}},
+    {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'statusline', 'arguments': {'switch': Y}}},
+    {'jsonrpc': '2.0', 'id': 4, 'method': 'resources/list', 'params': {}},
+    {'jsonrpc': '2.0', 'id': 5, 'method': 'resources/templates/list', 'params': {}},
+    {'jsonrpc': '2.0', 'id': 6, 'method': 'resources/read', 'params': {'uri': 'ui://quota-pilot/statusline', '_meta': {'com.openai/codex-statusline-state': snapshot()}}},
+    {'jsonrpc': '2.0', 'id': 7, 'method': 'resources/read', 'params': {'uri': 'ui://quota-pilot/other'}},
+    {'jsonrpc': '2.0', 'id': 8, 'method': 'tools/call', 'params': {'name': 'switch', 'arguments': {}}},
+    {'jsonrpc': '2.0', 'id': 9, 'method': 'prompts/list', 'params': {}},
+    {'jsonrpc': '2.0', 'id': 10, 'method': 'resources/read', 'params': {'uri': 'ui://quota-pilot/statusline'}},
+]
+p = subprocess.run([sys.executable, SCRIPT, 'statusline'], input=''.join(json.dumps(m) + '\n' for m in messages) + 'not json\n',
+                   env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV}, capture_output=True, text=True, timeout=30)
+replies = [json.loads(line) for line in p.stdout.splitlines()]
+by_id = {r['id']: r for r in replies}
+check(p.returncode == 0 and p.stderr == '' and len(replies) == 11, f'one reply a request, none to a notification: {p.returncode} {p.stderr!r} {replies}')
+check(by_id[1]['result']['serverInfo']['name'] == 'quota-pilot' and by_id[1]['result']['capabilities'] == {'tools': {}, 'resources': {}}, f'initialize: {by_id[1]}')
+tools = by_id[2]['result']['tools']
+check(len(tools) == 1 and tools[0]['name'] == 'statusline' and tools[0]['title'] == 'Quota Pilot'
+      and tools[0]['_meta'] == {'openai/ui': {'entrypoints': [{'type': 'statusline', 'resourceUri': 'ui://quota-pilot/statusline'}]}}
+      and tools[0]['annotations']['readOnlyHint'] is True and tools[0]['annotations']['destructiveHint'] is False, f'one read-only tool: {tools}')
+check('Nothing was read or changed' in by_id[3]['result']['content'][0]['text'], f'calling the tool does nothing: {by_id[3]}')
+check(by_id[4]['result']['resources'] == [{'name': 'statusline', 'uri': 'ui://quota-pilot/statusline', 'mimeType': 'application/json'}], f'resources: {by_id[4]}')
+check(by_id[5]['result'] == {'resourceTemplates': []}, 'no templates')
+contents = by_id[6]['result']['contents']
+check(len(contents) == 1 and contents[0]['uri'] == 'ui://quota-pilot/statusline' and contents[0]['mimeType'] == 'application/json'
+      and flat(json.loads(contents[0]['text'])) == 'Quota Pilot x••• gpt-6.3-astra read 3 min ago', f'one JSON tree: {contents}')
+check(by_id[7]['error']['code'] == -32602 and by_id[8]['error']['code'] == -32602 and by_id[9]['error']['code'] == -32601, 'unknown uri, tool, method')
+check(flat(json.loads(by_id[10]['result']['contents'][0]['text'])).startswith('Quota Pilot no Codex thread named'), 'a read without a snapshot (the model\'s) names no session')
+check(by_id[None]['error']['code'] == -32700, 'a line that is not JSON')
+check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)] and no_writes(), f'the one read, no command: {seen}')
+
+# statusline takes nothing else, and help names it.
+for args in (['statusline', 'x'], ['statusline', '--session', f'codex:{T1}'], ['--session', f'codex:{T1}', 'statusline']):
+    p = subprocess.run([sys.executable, SCRIPT, *args], env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV}, capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    check(p.returncode == 2 and 'statusline takes no argument' in p.stderr, f'{args}: {p.returncode} {p.stderr!r}')
+p = subprocess.run([sys.executable, SCRIPT, '--help'], capture_output=True, text=True, timeout=10)
+check('quota-session statusline' in p.stdout, 'help')
+
+server.shutdown()
+if failures:
+    sys.exit(f'{len(failures)} failed')
+print('quota-session statusline: all checks passed')

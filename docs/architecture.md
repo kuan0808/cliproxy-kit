@@ -1630,9 +1630,40 @@ no redirect, and a loopback address reached without `http_proxy`.
   account gone is refused, and the session stays where it was. An applied switch moves the
   session's next request; one already running stays on its account.
 
-It has no other command: no route, no provider change, no advisory, transfer or dismissal. A
-session it cannot read shows the reason and the pool, with no switch. Against quota-pilot 0.4.1 or
-older, which has no `/session`, it shows the accounts from `/pool`, read only, and `switch` exits 3.
+It has no other command but the read-only status line below: no route, no provider change, no
+advisory, transfer or dismissal. A session it cannot read shows the reason and the pool, with no
+switch. Against quota-pilot 0.4.1 or older, which has no `/session`, it shows the accounts from
+`/pool`, read only, and `switch` exits 3. An applied switch touches
+`~/.cache/cliproxy-kit/session-switched`, an empty file, for the status line.
+
+#### The Codex status line
+
+`quota-session statusline` is a stdio MCP server for Codex CLI 0.177.3's experimental custom status
+line (`tui_extensions_statusline`, Custom status line in `/experimental`; the contract is the
+[`create-statusline` skill](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
+Codex ships). Its one tool, `statusline`, titled Quota Pilot, carries the footer's entrypoint
+`ui://quota-pilot/statusline` in `_meta["openai/ui"]`, is marked read-only, and calling it reads
+nothing. Codex reads the resource with `resources/read` about once a second, with the displayed
+thread's snapshot in `_meta["com.openai/codex-statusline-state"]`, and stops the footer on a read
+that takes 5 s, an error after two retries or an answer that is not one JSON UI tree; so the server
+always answers with a tree, an error drawn in it.
+
+The session is `codex:` and the snapshot's `thread.id`, read from `/session` with the server's key
+as `show` reads it, and never with a command. One answer is kept for each proxy, key (by its hash)
+and thread, for the last 32 threads. A read of the proxy runs in the background at most every 10 s, or 60 s from a
+quota-pilot without `/session`, whose `/pool` reads the providers at most once a minute; at once
+after the switch file changes, the thread's model changes or its run state turns `ready` from
+`working` or `thinking` (a turn ended). A footer read waits for a running read up to 2.5 s, then
+draws what it has as one line of text, most important first, since Codex gives the footer one row
+(up to three in a tall terminal) and cuts the rest: the session's account label, its served model
+(`served for requested` when they differ), then the [stop reason](#stop-reasons) in `show`'s
+words or, without one, the age of that account's newest window reading; without a session,
+`pool only`, the Codex accounts, the model and a short reason; from 0.4.1's `/pool`, `pool only`,
+the enabled Codex accounts, the model and that updating the version shows the thread's account. A
+failed read, or one still running three intervals after the last answer, keeps that answer led by
+`stale` and ending with why; with none, `error` and why. Why is the first clause of the command's
+error, without the address. It reads no hook, transcript or `notify` payload and sends no project
+data.
 
 ## The page
 

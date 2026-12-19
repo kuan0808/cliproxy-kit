@@ -14,6 +14,7 @@ import select
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -52,6 +53,8 @@ server = ThreadingHTTPServer(('127.0.0.1', 0), Stub)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 URL = f'http://127.0.0.1:{server.server_address[1]}'
 ENV = {'QUOTA_POOL_URL': URL, 'QUOTA_POOL_KEY': KEY}
+HOME = tempfile.mkdtemp(prefix='quota-session-')
+STAMP = os.path.join(HOME, '.cache', 'cliproxy-kit', 'session-switched')  # what a Codex status line watches
 
 
 def iso(seconds):
@@ -83,7 +86,7 @@ def run(*args, env=None, tty_answer=None):
     """Runs quota-session with only the environment given (and PATH, HOME); at a terminal when
     tty_answer is given, typing it at the question."""
     seen.clear()
-    full = {'PATH': os.environ['PATH'], 'HOME': '/nonexistent'}
+    full = {'PATH': os.environ['PATH'], 'HOME': HOME}
     full.update(ENV if env is None else env)
     if tty_answer is None:
         p = subprocess.run([sys.executable, SCRIPT, *args], env=full, capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
@@ -202,9 +205,12 @@ for answer, code_want, said in [
     ({'status': 'rejected', 'reason': 'unknown_account', 'generation': 3}, 1, 'Not switched: the proxy no longer holds that account. claude:made-up-session stays on a•••.'),
 ]:
     answers[BASE + 'session'] = (200, lambda c, a=answer: doc(generation=3, ack={'command_id': c['command_id'], 'at': iso(0), **a}) if c else doc(generation=3))
+    if os.path.exists(STAMP):
+        os.remove(STAMP)
     code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
     sent = [c for *_, c in seen if c]
     check(code == code_want and said in out, f'{answer}: {code} {out!r}')
+    check(os.path.exists(STAMP) == (code_want == 0), f'only an applied switch touches the status line stamp: {answer}')
     check(f'Switch {SESSION} to b••• ({B})? ' in out, f'the question names the label and the id: {out!r}')
     check(len(sent) == 1 and sent[0]['action'] == 'switch' and sent[0]['account'] == B and sent[0]['generation'] == 3 and sent[0]['command_id'], f'the command: {sent}')
 

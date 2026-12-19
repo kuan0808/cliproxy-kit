@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """quota-session: the one session this key owns, read from quota-pilot's /session resource, with
 the C3 stop reason its next request meets, and a switch of the account its next request goes to,
-which a person confirms at a terminal. It changes no provider and asks nothing of the pool.
+which a person confirms at a terminal. It changes no provider and asks nothing of the pool. Its
+statusline command shows the same session, read only, in Codex's footer.
 Run quota-session --help for the details."""
 import datetime
+import hashlib
 import json
 import math
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -19,6 +22,7 @@ USAGE = """\
 Usage: quota-session [show] [--session <id>]
        quota-session watch [--session <id>]
        quota-session switch <account id> [--session <id>]
+       quota-session statusline
 
   show      the session: its model, its account, the stop reason its next request meets, and the
             accounts of its provider, each with its id
@@ -27,6 +31,11 @@ Usage: quota-session [show] [--session <id>]
             a number or a label). It asks you first, at a terminal, and never from a pipe or a
             script. The proxy checks the account when the switch arrives; a request already
             running stays where it is.
+  statusline
+            Codex's custom status line: a stdio MCP server whose one resource shows, for the
+            thread the footer displays, its account, how old that account's reading is and its
+            model. It only reads: no switch, no other command. Register it with Codex, then pick it
+            under /statusline (Custom status line in /experimental).
   --session the session's canonical id: claude: and Claude Code's session id, or codex: and the
             Codex thread id; else QUOTA_SESSION
 
@@ -314,6 +323,7 @@ def switch(proxy, session, want):
     if not isinstance(ack, dict):
         raise Fail(f'the proxy did not acknowledge the switch: run quota-session show to see where {session} is')
     if ack.get('status') == 'applied':
+        note_switch()
         print(f"Switched: the next request of {session} goes to {target.get('label', '')} (generation {ack.get('generation')}).")
         return 0
     why = ACK_REASONS.get(ack.get('reason'))
@@ -324,21 +334,299 @@ def switch(proxy, session, want):
     return 1
 
 
+def switch_stamp():
+    """The file an applied switch touches, so a status line reads its session again at once."""
+    return os.path.join(os.path.expanduser('~'), '.cache', 'cliproxy-kit', 'session-switched')
+
+
+def note_switch():
+    path = switch_stamp()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'a'):
+            pass
+        os.utime(path)
+    except OSError:
+        pass  # a status line then shows the switch at its next read, within WATCH_SECONDS
+
+
+def switched_at():
+    try:
+        return os.stat(switch_stamp()).st_mtime
+    except OSError:
+        return 0.0
+
+
+# Codex CLI 0.177.3's custom status line (codex-rs/skills/src/assets/samples/create-statusline):
+# one tool advertises the footer's resource, and Codex reads it with resources/read about once a
+# second, the displayed thread's snapshot in _meta[STATE_KEY]. A read that takes 5 s, or a reply
+# that is not one JSON UI tree, stops the footer until the provider is picked again.
+STATUSLINE_URI = 'ui://quota-pilot/statusline'
+STATE_KEY = 'com.openai/codex-statusline-state'
+STATUSLINE_TOOL = {
+    'name': 'statusline',
+    'title': 'Quota Pilot',
+    'description': "Quota Pilot's status line for Codex's footer, which reads it from this tool's resource. "
+                   'Calling the tool reads nothing and changes nothing.',
+    'inputSchema': {'type': 'object', 'properties': {}},
+    'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False},
+    '_meta': {'openai/ui': {'entrypoints': [{'type': 'statusline', 'resourceUri': STATUSLINE_URI}]}},
+}
+READ_WAIT = 2.5  # how long a footer read waits for the proxy before it shows what it has
+OLD_SECONDS = 60  # 0.4.1's /pool has the providers read at most once a minute; no need to ask sooner
+KEPT_THREADS = 32  # answers kept; the thread read longest ago goes first
+
+
+def brief(failure):
+    """A failure as the footer says it: what failed, without the address or the fix."""
+    return re.sub(r' (at|to) https?://\S+', '', str(failure).split(': ', 1)[0])
+
+
+# Why the footer has no session, short enough for one row (READ_REASONS says it in full).
+FOOTER_REASONS = {
+    'no_session': 'no session named',
+    'no_caller_scope': 'the proxy takes no client keys',
+    'not_owned': "not this key's session",
+    'not_verified': 'no turn here has succeeded through this key yet',
+    'ambiguous': 'another key was served in this thread too',
+    'unattributed': 'its record cannot say whose it is',
+}
+
+
+class Reading:
+    """What the status line read last for one host, principal and thread."""
+
+    def __init__(self):
+        self.kind = None  # 'session', or 'pool' from a quota-pilot without /session
+        self.doc = None
+        self.at = 0.0  # when doc was read
+        self.error = None  # why the last read failed, until one works
+        self.tried = 0.0  # when the last read started
+        self.busy = None  # an Event while a read runs
+        self.marks = None  # the thread's model and run state when last drawn
+        self.stamp = None  # the switch stamp when last drawn
+        self.changed = False  # something changed since the last read started
+
+
+class Statusline:
+    """The footer's reads: one cached answer per host, principal and thread. A read of the proxy
+    runs in the background at most every WATCH_SECONDS (OLD_SECONDS against 0.4.1), sooner after a
+    switch, a model change or the end of a turn; Codex's reads, every second, draw what is cached."""
+
+    def __init__(self, env, clock=time.time):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.readings = {}
+        try:
+            self.proxy, self.problem = Proxy(env), None
+        except Fail as e:
+            self.proxy, self.problem = None, brief(e)
+
+    def tree(self, state):
+        thread = state.get('thread') if isinstance(state, dict) else None
+        thread = thread if isinstance(thread, dict) else {}
+        model = thread.get('model') if isinstance(thread.get('model'), dict) else {}
+        asked = short_model(model.get('id') or model.get('display_name') or '')
+        if self.proxy is None:
+            return footer(ui_text('error', 'red', bold=True), ui_text(self.problem))
+        tid = thread.get('id')
+        if not isinstance(tid, str) or not SESSION_ID.match('codex:' + tid):
+            return footer(ui_text('no Codex thread named: pick Quota Pilot under /statusline', 'status-metadata'))
+        key = (self.proxy.base, hashlib.sha256(self.proxy.key.encode()).hexdigest(), tid)
+        run = thread['agent'].get('state') if isinstance(thread.get('agent'), dict) else None
+        with self.lock:
+            if key not in self.readings and len(self.readings) >= KEPT_THREADS:
+                idle = [k for k, v in self.readings.items() if v.busy is None]
+                if idle:
+                    del self.readings[min(idle, key=lambda k: self.readings[k].tried)]
+            r = self.readings.setdefault(key, Reading())
+            now = self.clock()
+            # A turn that ended can have moved the session; a new model is a new question.
+            if r.marks and (r.marks[0] != asked or (run == 'ready' and r.marks[1] in ('working', 'thinking'))):
+                r.changed = True
+            r.marks = (asked, run)
+            stamp = switched_at()
+            if r.stamp is not None and stamp != r.stamp:
+                r.changed = True
+            r.stamp = stamp
+            every = OLD_SECONDS if r.kind == 'pool' else WATCH_SECONDS
+            if r.busy is None and (r.changed or now - r.tried >= every):
+                r.busy, r.tried, r.changed = threading.Event(), now, False
+                threading.Thread(target=self.read, args=(r, 'codex:' + tid, r.busy), daemon=True).start()
+            busy = r.busy
+        if busy is not None:
+            busy.wait(READ_WAIT)
+        with self.lock:
+            return draw(r.kind, r.doc, r.error, r.at, asked, self.clock(), r.busy is not None)
+
+    def read(self, r, session, done):
+        try:
+            kind, doc = 'session', self.proxy.session(session)
+            if doc is None:
+                kind, doc = 'pool', self.proxy.get('pool', {})
+                if doc is None:
+                    raise Fail(f'the proxy at {self.proxy.shown} has no quota-pilot: check that the address is the proxy itself')
+            with self.lock:
+                r.kind, r.doc, r.at, r.error = kind, doc, self.clock(), None
+        except Fail as e:
+            with self.lock:
+                r.error = brief(e)
+        except Exception as e:  # the footer stays up whatever the answer was
+            with self.lock:
+                r.error = f'the answer could not be read ({type(e).__name__})'
+        finally:
+            with self.lock:
+                r.busy = None
+            done.set()
+
+
+def ui_text(value, color=None, bold=False):
+    node = {'type': 'text', 'children': [value]}
+    props = {k: v for k, v in {'color': color, 'weight': 'bold' if bold else None}.items() if v}
+    if props:
+        node['props'] = props
+    return node
+
+
+def footer(*parts):
+    """The UI tree: one line of text, the name and then each part two columns apart. Codex 0.177.3
+    gives the footer one row, or up to three in a tall terminal, and cuts the rest with an
+    ellipsis: the parts come most important first."""
+    children = [{'type': 'bold', 'children': ['Quota Pilot']}]
+    for part in parts:
+        if part and part.get('children') != ['']:
+            children += ['  ', part]
+    return {'type': 'text', 'props': {'preserveWhitespace': True}, 'children': children}
+
+
+def ago(seconds):
+    minutes = int(max(0, seconds) // 60)
+    if minutes < 1:
+        return 'just now'
+    if minutes < 90:
+        return f'{minutes} min ago'
+    hours = round(minutes / 60)
+    return f'{hours} h ago' if hours < 48 else f'{round(hours / 24)} d ago'
+
+
+def labels(creds):
+    return ', '.join(c.get('label') or '?' for c in creds) or 'none'
+
+
+def draw(kind, doc, error, at, asked, now, busy):
+    """The footer for what was read: the session's account, its model and how old the account's
+    reading is, or the stop reason in its place; without a session its Codex accounts and why;
+    against 0.4.1 the accounts alone. A failed or overdue read keeps the last answer, marked stale."""
+    model = ui_text(asked, 'status-model')
+    if doc is None:
+        if error:
+            return footer(ui_text('error', 'red', bold=True), ui_text(error))
+        return footer(model, ui_text('reading the proxy…', 'status-metadata'))
+    pool_only = ui_text('pool only', 'yellow', bold=True)
+    if kind == 'pool':
+        codex = [a for a in doc.get('accounts') or [] if isinstance(a, dict) and a.get('provider') == 'codex' and not a.get('disabled')]
+        version = doc.get('quota_pilot') if isinstance(doc.get('quota_pilot'), str) else '0.4.1 or older'
+        parts = [pool_only, ui_text(f'Codex {labels(codex)}', 'status-thread'), model,
+                 ui_text(f"update quota-pilot {version} to see this thread's account", 'status-metadata')]
+    elif not isinstance(doc.get('session'), dict):
+        why = FOOTER_REASONS.get(doc.get('reason'), doc.get('reason') or 'no reason given')
+        parts = [pool_only, ui_text(f"Codex {labels(accounts(doc, 'codex'))}", 'status-thread'), model,
+                 ui_text(why, 'status-metadata')]
+    else:
+        s = doc['session']
+        listed = accounts(doc, s.get('provider', ''))
+        on = next((c for c in listed if c['id'] == s.get('auth_id')), {})
+        label = on.get('label') or s.get('auth_label') or ('an account the proxy no longer lists' if s.get('auth_id') else 'no account yet')
+        served, requested = short_model(s.get('model')), short_model(s.get('requested_model'))
+        seen = [instant(w.get('observed_at')) for w in on.get('windows') or [] if isinstance(w, dict)]
+        seen = [t for t in seen if t]
+        parts = [ui_text(label, 'status-thread'),
+                 ui_text(f'{served} for {requested}' if requested and requested != served else served or asked, 'status-model')]
+        # A stop reason matters more than the reading's age, and takes its place on the one row.
+        if isinstance(doc.get('stop'), dict):
+            parts.append(ui_text(stop_line(doc['stop'], now).removeprefix('Quota Pilot · '), 'status-limit'))
+        else:
+            parts.append(ui_text(f'read {ago(now - max(seen))}' if seen else 'no reading yet', 'status-metadata'))
+    every = OLD_SECONDS if kind == 'pool' else WATCH_SECONDS
+    if error or (busy and now - at > 3 * every):
+        parts = [ui_text('stale', 'yellow', bold=True), *parts, ui_text(error or 'the proxy has not answered yet', 'status-metadata')]
+    return footer(*parts)
+
+
+def statusline_answer(line, method, params):
+    if method == 'initialize':
+        return {'protocolVersion': '2025-06-18', 'capabilities': {'tools': {}, 'resources': {}},
+                'serverInfo': {'name': 'quota-pilot', 'version': '1'}}
+    if method == 'ping':
+        return {}
+    if method == 'tools/list':
+        return {'tools': [STATUSLINE_TOOL]}
+    if method == 'tools/call':
+        if params.get('name') != STATUSLINE_TOOL['name']:
+            raise ValueError('unknown tool')
+        return {'content': [{'type': 'text', 'text': f"Quota Pilot's status line is the resource {STATUSLINE_URI}, "
+                                                     'for the Codex footer. Nothing was read or changed.'}]}
+    if method == 'resources/list':
+        return {'resources': [{'name': 'statusline', 'uri': STATUSLINE_URI, 'mimeType': 'application/json'}]}
+    if method == 'resources/templates/list':
+        return {'resourceTemplates': []}
+    if method == 'resources/read':
+        if params.get('uri') != STATUSLINE_URI:
+            raise ValueError('unknown resource')
+        try:
+            tree = line.tree((params.get('_meta') or {}).get(STATE_KEY))
+        except Exception as e:  # never an error: one stops the footer until it is picked again
+            tree = footer(ui_text('error', 'red', bold=True), ui_text(f'the status line failed ({type(e).__name__})'))
+        return {'contents': [{'uri': STATUSLINE_URI, 'mimeType': 'application/json',
+                              'text': json.dumps(tree, ensure_ascii=False)}]}
+    raise KeyError(method)
+
+
+def serve_statusline(env, stdin=None, stdout=None):
+    """The stdio MCP server, one JSON-RPC message a line, until Codex closes stdin."""
+    line = Statusline(env)
+    stdout = stdout or sys.stdout
+    for raw in stdin or sys.stdin.buffer:
+        reply = {'jsonrpc': '2.0', 'id': None}
+        try:
+            request = json.loads(raw)
+            if not isinstance(request, dict) or not isinstance(request.get('method'), str):
+                reply['error'] = {'code': -32600, 'message': 'Invalid request'}
+            elif 'id' not in request:
+                continue  # a notification
+            else:
+                reply['id'] = request['id']
+                reply['result'] = statusline_answer(line, request['method'], request.get('params') or {})
+        except json.JSONDecodeError:
+            reply['error'] = {'code': -32700, 'message': 'Parse error'}
+        except KeyError:
+            reply['error'] = {'code': -32601, 'message': 'Method not found'}
+        except (TypeError, ValueError, AttributeError):
+            reply['error'] = {'code': -32602, 'message': 'Invalid parameters'}
+        print(json.dumps(reply), file=stdout, flush=True)
+    return 0
+
+
 def main(argv, env):
     args = list(argv)
     if '--help' in args or '-h' in args:
         print(USAGE, end='')
         return 0
     session = env.get('QUOTA_SESSION', '')
-    if '--session' in args:
+    named = '--session' in args
+    if named:
         at = args.index('--session')
         if at + 1 >= len(args) or args.count('--session') > 1:
             usage_error('--session is given once, with an id')
         session = args[at + 1]
         del args[at:at + 2]
     verb = args.pop(0) if args else 'show'
+    if verb == 'statusline':
+        if args or named:
+            usage_error('statusline takes no argument: Codex names the thread with each read')
+        return serve_statusline(env)
     if verb not in ('show', 'watch', 'switch'):
-        usage_error(f'{verb}: the commands are show, watch and switch')
+        usage_error(f'{verb}: the commands are show, watch, switch and statusline')
     want = args.pop(0) if verb == 'switch' and args else ''
     if args or (verb == 'switch' and not want):
         usage_error('switch takes one account' if verb == 'switch' else f'{verb} takes no argument')

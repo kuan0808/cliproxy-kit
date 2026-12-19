@@ -370,6 +370,37 @@ python3 scripts/quota-session.py switch <account id> --session claude:<id>  # �
 
 它從 clone 下來的專案用 Python 3 執行，取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，不能切換。其餘說明見 `--help`；[詳細規則](docs/architecture.md#the-terminal-command)。
 
+#### 在 Codex 的狀態列
+
+Codex CLI 0.177.3 可以在輸入框下方顯示同一個 session，只供查看：
+
+```text
+Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
+```
+
+依序是這個 thread 所在的帳號、實際回答的模型（有路由時顯示 `gpt-6.2-sol for gpt-6.3-astra`），以及這個帳號的額度讀數有多舊。有停止原因時，原因取代讀數時間。這個 thread 透過你的 key 第一次成功回答之前，它顯示 `pool only`、Codex 的帳號、模型和原因；搭配 quota-pilot 0.4.1 或更舊的版本時，顯示帳號、模型和更新提示。Codex 只給狀態列一行，終端機夠高時最多三行，超出的部分會被截掉。狀態列沒有按鈕：切換仍用 `quota-session switch`，切換後狀態列會馬上更新。
+
+<details>
+<summary>開啟方式</summary>
+
+1. 在 `~/.codex/config.toml` 加入這個服務，路徑換成你 clone 的位置：
+
+   ```toml
+   [mcp_servers.quota-pilot]
+   command = "python3"
+   args = ["-u", "/path/to/cliproxy-kit/scripts/quota-session.py", "statusline"]
+   env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY"]
+   ```
+
+   Codex 只把列出的環境變數交給這個服務：啟動 Codex 前先 export 這兩個變數，或改用一行 `env = { … }` 直接寫值。
+
+2. 在 Codex 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。
+3. 輸入 `/statusline`，選 **Choose a status line provider**，再選 **Quota Pilot**。
+
+Codex 大約每秒讀一次狀態列；這個服務每個 thread 最多每 10 秒問一次 proxy，切換帳號、換模型或一輪回答結束後會馬上再問。proxy 沒有回應時，狀態列保留上次的讀數並標上 `stale`。Codex 的 `notify` 和 hook 都不會改動。沒有開啟實驗設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再刪掉這段設定。
+
+</details>
+
 ### 值得知道
 
 - **額度提前重新計算時**（例如變更方案），從那一刻重新計算；之前的用量仍在近 7、30 天的檢視裡。
@@ -463,7 +494,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 每台跑 Claude Code 的 `~/.claude/settings.json` | 步驟 3 的 `env` 設定，以及 `extraKnownMarketplaces` 底下的 `cliproxy-kit` | 從 `env` 拿掉 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_PROMPT_CACHE_TTL`、`ENABLE_TOOL_SEARCH` 和 `ENABLE_CLAUDEAI_MCP_SERVERS`，再從 `extraKnownMarketplaces` 拿掉 `cliproxy-kit`。`settings.json.bak-<時間>` 是某一次執行腳本前的檔案：放回去也會撤銷之後的所有變更。 |
 | Claude Code 的外掛 | `cliproxy-kit` marketplace 和 `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`，再執行 `claude plugin marketplace remove cliproxy-kit` |
 | 額度列那台的 `~/.cache/cliproxy-kit/handoff/` | 交接寫的筆記 | 刪掉這個資料夾。 |
-| `~/.codex/config.toml`（選用） | 步驟 4 的 model provider，以及 quota-pilot 0.2.x 的 hook | 刪掉這些設定。 |
+| `~/.codex/config.toml`（選用） | 步驟 4 的 model provider、quota-pilot 0.2.x 的 hook，以及[狀態列的服務](#在-codex-的狀態列) | 刪掉這些設定。 |
+| `~/.cache/cliproxy-kit/session-switched`（選用） | `quota-session switch` 會更新的空檔案，讓 Codex 狀態列重新讀取 session | 刪掉這個檔案。 |
 | `~/.local/bin/quota-pool`（選用） | [給 agent 用的指令](#給-agent-用) | 刪掉這個檔案。 |
 | 額度提前重置後，CLIProxyAPI 對那個帳號的冷卻 | quota-pilot 用可比較的讀數確認提前重置後，會解除一次 | 不用還原：proxy 在那個帳號下次被拒絕時會再設冷卻。 |
 | agent 的 skill 資料夾（選用） | `quota-pool` skill | `npx skills remove quota-pool -g` |
@@ -523,6 +555,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | 切換提示附上 `switch back` | session 離開的帳號現在又能接手。按 `switch back` 換回去，快取還熱著時會先問；quota-pilot 不會自己把 session 換回去，因為新帳號的快取才是熱的。 |
 | 額度列顯示 `Quota Pilot · too many requests` 或 `… holds back … on every account` | proxy 暫時讓所有帳號休息。等到顯示的時間，或改用其他模型。 |
 | `quota-session switch` 顯示 `Not switched` | 原因寫在後面：用 `show` 重新讀取 session 再選一次。session 會留在原帳號。 |
+| Codex 狀態列顯示 `Status line failed · /statusline` 或 `Status line unavailable · /statusline` | Codex 無法啟動或讀取這個服務：檢查 `[mcp_servers.quota-pilot]` 裡的路徑和 `python3`，再到 `/statusline` 重新選 Quota Pilot。 |
+| Codex 狀態列顯示 `Quota Pilot  error  no proxy address` | 服務拿不到 proxy 和 key：啟動 Codex 前先 export `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`，或寫在設定的 `env` 裡。 |
 | `quota-pool` 說 `POOL_NOT_SUPPORTED` | proxy 沒有額度池可讀：到插件商店把 quota-pilot 更新到 0.2.1 以上，並確認它已開啟。不提供外掛資源的 proxy，或那個位址上的其他服務，也會這樣回應。 |
 | `quota-pool` 說 `KEY_NOT_ACCEPTED` | proxy 最近一週沒有服務過這把 key 的請求：用它送出一個 prompt，或改用 proxy 的另一把 client key。 |
 | `quota-pool` 說 `NO_PROXY_URL` | 缺少 proxy 位址，或位址沒有以 `http://` 或 `https://` 開頭：把 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`，或 `ANTHROPIC_BASE_URL` 和它的 token，設為 proxy 的 HTTP(S) 位址。 |
@@ -556,6 +590,7 @@ python3 scripts/test_manual_routes.py                        # 用本機的 v0.4
 python3 scripts/test_legacy_parity.py                        # 用本機的 v0.4.1 標籤比對未轉換的安裝
 python3 scripts/test_quota_pool.py                           # 獨立 CLI，從專案根目錄執行
 python3 scripts/test_quota_session.py                        # 終端機指令，對照 stub
+python3 scripts/test_quota_statusline.py                     # Codex 狀態列，對照 stub
 python3 scripts/test_install_plugin.py                       # 安裝腳本，用替身執行
 python3 scripts/test_connect_claude_code.py                  # 連線腳本，對著假的 proxy
 ```

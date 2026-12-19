@@ -598,6 +598,47 @@ stays where it was. A request already running stays on its account. It changes n
 Against quota-pilot 0.4.1 or older it shows the accounts alone and cannot switch.
 `--help` says the rest; [the details](docs/architecture.md#the-terminal-command).
 
+#### In Codex's footer
+
+Codex CLI 0.177.3 can show the same session under its prompt, read only:
+
+```text
+Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
+```
+
+That is the account the thread is on, the model it was served (`gpt-6.2-sol for gpt-6.3-astra` when
+routed) and how old that account's quota reading is, or the stop reason in its place when there is
+one. Until the thread's first turn through your key succeeds it shows `pool only`, the Codex
+accounts, the model and why; against quota-pilot 0.4.1 or older, the accounts, the model and a note
+to update. Codex gives the footer one row, up to three in a tall terminal, and cuts the rest. It has
+no button: a switch stays with `quota-session switch`, which the footer shows at once.
+
+<details>
+<summary>Turn it on</summary>
+
+1. Add the server to `~/.codex/config.toml`, with the path of your clone:
+
+   ```toml
+   [mcp_servers.quota-pilot]
+   command = "python3"
+   args = ["-u", "/path/to/cliproxy-kit/scripts/quota-session.py", "statusline"]
+   env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY"]
+   ```
+
+   Codex hands the server only the variables it names: export both before you start Codex, or
+   give their values in an `env = { … }` line instead.
+
+2. In Codex, open `/experimental`, turn on **Custom status line**, and restart Codex.
+3. Open `/statusline`, choose **Choose a status line provider**, then **Quota Pilot**.
+
+Codex asks for the footer about once a second; the server asks the proxy at most every 10 s for
+each thread, and at once after a switch, a model change or the end of a turn. A proxy that does not
+answer leaves the last reading marked `stale`. Codex's `notify` and hooks stay as they are. Without
+the experimental setting, in an older Codex or in `codex exec`, nothing shows and `show` and `watch`
+work as before. To remove it, pick the default under `/statusline` and delete the table.
+
+</details>
+
 ### Good to know
 
 - **A window that starts over** before its reset, as after a plan change, counts from then; the use
@@ -791,7 +832,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | `~/.claude/settings.json`, on each machine with Claude Code | The `env` keys of step 3, and `cliproxy-kit` under `extraKnownMarketplaces` | Take `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_TOOL_SEARCH` and `ENABLE_CLAUDEAI_MCP_SERVERS` out of `env`, and `cliproxy-kit` out of `extraKnownMarketplaces`. A `settings.json.bak-<time>` copy is the file before one run of the script: putting it back also undoes every later change. |
 | Claude Code's plugins | The `cliproxy-kit` marketplace and `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`, then `claude plugin marketplace remove cliproxy-kit` |
 | `~/.cache/cliproxy-kit/handoff/`, beside the band | The notes handoffs wrote | Delete the folder. |
-| `~/.codex/config.toml` (optional) | The model provider of step 4, and the hooks of quota-pilot 0.2.x | Remove them. |
+| `~/.codex/config.toml` (optional) | The model provider of step 4, the hooks of quota-pilot 0.2.x, and the [footer's server](#in-codexs-footer) | Remove them. |
+| `~/.cache/cliproxy-kit/session-switched` (optional) | An empty file `quota-session switch` touches, so Codex's footer reads the session again | Delete the file. |
 | `~/.local/bin/quota-pool` (optional) | The [agents' command](#for-agents) | Delete the file. |
 | CLIProxyAPI's cooldown on an account, after a reset before its time | quota-pilot clears it once a reset in place is confirmed or settles on comparable readings | Nothing to undo: the proxy sets a new cooldown at the account's next refusal. |
 | Your agents' skills folders (optional) | The `quota-pool` skill | `npx skills remove quota-pool -g` |
@@ -903,6 +945,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | A move offers `switch back` | The account the session left can take it again. `switch back` returns, asking first while the cache is warm; quota-pilot never moves a session back on its own, as the new account's cache is the warm one. |
 | The band says `Quota Pilot · too many requests` or `… holds back … on every account` | The proxy holds every account back for a short while. Wait for the time shown, or pick another model. |
 | `quota-session switch` says `Not switched` | The reason follows it: read the session again with `show` and choose again. The session stays on its account. |
+| Codex's footer says `Status line failed · /statusline` or `Status line unavailable · /statusline` | Codex could not start the server or read it: check the path and `python3` in `[mcp_servers.quota-pilot]`, then choose Quota Pilot again under `/statusline`. |
+| Codex's footer says `Quota Pilot  error  no proxy address` | The server has no proxy and key: export `QUOTA_POOL_URL` and `QUOTA_POOL_KEY` before starting Codex, or set them in the table's `env`. |
 | `quota-pool` says `POOL_NOT_SUPPORTED` | The proxy has no pool to read: update quota-pilot to 0.2.1 or newer from the Plugin Store and check it is on. A proxy that serves no plugin resources, or another service at that address, answers the same. |
 | `quota-pool` says `KEY_NOT_ACCEPTED` | The proxy has not served a request with that key in the last week: send one prompt with it, or use another of its client keys. |
 | `quota-pool` says `NO_PROXY_URL` | The proxy address is missing or does not start with `http://` or `https://`: set `QUOTA_POOL_URL` with `QUOTA_POOL_KEY`, or `ANTHROPIC_BASE_URL` with its token, to the proxy's HTTP(S) address. |
@@ -965,6 +1009,7 @@ python3 scripts/test_manual_routes.py                        # mixed bands and p
 python3 scripts/test_legacy_parity.py                        # an unconverted install against 0.4.1, local v0.4.1 tag
 python3 scripts/test_quota_pool.py                           # the standalone CLI, from the repo root
 python3 scripts/test_quota_session.py                        # the terminal command, against a stub
+python3 scripts/test_quota_statusline.py                     # Codex's footer, against a stub
 python3 scripts/test_install_plugin.py                       # the install script, against stand-ins
 python3 scripts/test_connect_claude_code.py                  # the connect script, against a stub
 ```
