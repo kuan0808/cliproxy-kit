@@ -302,7 +302,7 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 
 ### 服務指定模型的帳號
 
-從這一版原始碼建置後，可用管理金鑰查詢[單一模型的快照](docs/architecture.md#serving-accounts)。要查 Astra，請送出 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`。`serving.accounts` 是服務 Astra 的帳號總數，`serving.health` 是 Astra 的額度判斷結果。舊版可能忽略查詢參數。快照若缺少 `serving`，就沒有單一模型的判斷結果。
+從 0.5.0 起，可用管理金鑰查詢[單一模型的快照](docs/architecture.md#serving-accounts)。要查 Astra，請送出 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`。`serving.accounts` 是服務 Astra 的帳號總數，`serving.health` 是 Astra 的額度判斷結果。舊版可能忽略查詢參數。快照若缺少 `serving`，就沒有單一模型的判斷結果。
 
 在 `serving.rows` 中，已啟用但只能用 Sol 的帳號會列為 `not_registered`，不影響 Astra 的帳號總數和額度判斷。若這個帳號還有額度，即使 `serving.health` 顯示 `exhausted`，`providers.codex.health` 仍可能顯示 `healthy`。重複登入的紀錄會標為 `same_account`，`counted_under` 會指出計入的是哪一列。清單不完整時會顯示 `unchecked`。`serving.health` 只看帳號共用額度和指定 Claude 模型的專屬週額度，不計入 Codex 特定模型系列的額度。
 

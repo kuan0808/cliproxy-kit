@@ -490,7 +490,7 @@ filter, the search and the window you look at, and it opens as you left it.
 
 ### Serving accounts
 
-In this source build, use the management key to request a
+From 0.5.0, use the management key to request a
 [snapshot for one model](docs/architecture.md#serving-accounts). To check Astra, send
 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`.
 Read `serving.accounts` for the count and `serving.health` for Astra's quota verdict.

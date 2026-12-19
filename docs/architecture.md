@@ -1287,7 +1287,7 @@ this folder, or a restart loses the log and the state.
 
 ### Policy files
 
-In this source build the plugin accepts one optional `policy` mapping in its existing
+From 0.5.0 the plugin accepts one optional `policy` mapping in its existing
 `plugins.configs.quota-pilot` subtree. The host supplies this subtree as `config_yaml` on
 registration and reconfiguration. The plugin never reads the whole host file or writes settings.
 The [schema](../plugin/policy/schema.json) also describes separately owned client examples.
@@ -2414,9 +2414,9 @@ this build, that the snapshot's `policy.mode` is `legacy` with no `ignored_field
 lists the four fields; then install 0.4.1 by hand ([Quick start](../README.md#quick-start)),
 which restarts CLIProxyAPI and so interrupts every request in flight. 0.4.1 never reads `policy`:
 left on a file that holds only `policy`, it runs its defaults (no fallback, the 10-minute interval,
-the 25% floor) and lists the four fields without the user's values. The recovery is the same edit, after which 0.4.1 runs
-the four fields at its next settings load. A file that keeps both makes the next upgrade run the
-policy and ignore the fields again.
+the 25% floor) and lists the four fields without the user's values. The recovery is the same
+edit, after which 0.4.1 runs the four fields at its next settings load. A file that keeps both
+makes the next upgrade run the policy and ignore the fields again.
 
 [`scripts/test_upgrade_rollback.py`](../scripts/test_upgrade_rollback.py) rehearses this on one
 proxy home, in disposable directories, on CLIProxyAPI 8.0.69 and 8.1.23: the tagged 0.4.1 with
