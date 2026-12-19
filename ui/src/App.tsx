@@ -54,10 +54,11 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   // The model Settings edits, `provider|model`; the Ledger's link opens Settings on its model.
   const [settingsChoice, setSettingsChoice] = useState('');
   // Settings' draft lives for the page, so it survives a look at the other views. It is read again
-  // when what runs changes: another boot, policy or digest.
+  // when what runs changes: another boot, or any change in the policy status, a rejection or an
+  // ignored flat field included.
   const editor = usePolicyEditor(
     view === 'settings',
-    live ? `${live.bootId}|${live.policy?.mode ?? ''}|${live.policy?.digest ?? ''}` : ''
+    live ? `${live.bootId}|${JSON.stringify(live.policy)}` : ''
   );
   const dirty = editor.dirty;
   useEffect(() => {

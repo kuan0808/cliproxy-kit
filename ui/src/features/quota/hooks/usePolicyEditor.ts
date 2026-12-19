@@ -29,7 +29,7 @@ export interface PolicyEditor {
 
 /**
  * Settings' draft for the page: read the schema once Settings is wanted and again whenever what
- * runs changes (`running`, the snapshot's policy mode, digest and boot), keep the draft and its
+ * runs changes (`running`, the snapshot's boot and policy status), keep the draft and its
  * history in memory and let the plugin validate it. Nothing here writes: it reads the schema and
  * posts only to validate.
  */

@@ -1507,7 +1507,9 @@ item's same arrow, or its other one at an end, and a live region always in the p
 new place. Undo, Discard changes and Restore defaults (after a confirmation) change only the
 draft. While the draft differs from what it started from, the Settings tab carries a dot, the other
 views a line back to Settings, and leaving the page asks first. When what runs changes (boot,
-mode or digest), a clean draft restarts from it and an edited one is kept and says so. A search
+mode, digest, rejection or ignored fields), Settings reads `schema` again: a clean draft restarts
+from it and an edited one is kept and says so. Its status lines follow the snapshot, as the
+Ledger's do. A search
 marks matching items and never hides one. The other views keep showing what runs, and the
 Ledger, like Settings, names flat fields the policy ignores (`ignored_fields`). The Ledger's footer and its
 likely pick open Settings, the latter on the chosen model; **Plugin settings** still opens the

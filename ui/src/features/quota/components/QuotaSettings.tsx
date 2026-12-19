@@ -137,7 +137,7 @@ function SurfaceNote({
   editor: PolicyEditor;
 }) {
   const { t, i18n } = useTranslation();
-  const status = editor.schema?.active ?? snapshot?.policy ?? null;
+  const status = snapshot?.policy ?? editor.schema?.active ?? null;
   const mode = status?.mode ?? '';
   const policy = mode === 'policy';
   return (

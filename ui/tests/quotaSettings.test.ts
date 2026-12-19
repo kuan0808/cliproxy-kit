@@ -68,8 +68,11 @@ interface Call {
 }
 let calls: Call[] = [];
 const realFetch = globalThis.fetch;
-/** The plugin settings hold the four flat fields, so no policy runs for a draft to start from. */
-let legacy = false;
+/**
+ * The policy status the plugin reports now, in its snapshot and its schema alike. While the four
+ * flat fields run (`legacy`) no policy runs for a draft to start from.
+ */
+let policyStatus: Record<string, unknown> = snapshot.policy;
 
 /** The plugin, on this machine alone: reads and the two checks answer; anything else is 404. */
 const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -80,12 +83,13 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
   const route = url.pathname.replace('/v0/management/quota-pilot/', '');
   if (method === 'GET' && route === 'snapshot')
-    return url.searchParams.has('model') ? json(decisionWith(false)) : json(snapshot);
+    return url.searchParams.has('model')
+      ? json(decisionWith(false))
+      : json({ ...snapshot, policy: policyStatus });
   if (method === 'GET' && route === 'schema')
     return json({
-      active: legacy
-        ? { present: true, mode: 'legacy', digest: '', ignored_fields: [] }
-        : { ...snapshot.policy, effective: running },
+      active:
+        policyStatus.mode === 'legacy' ? policyStatus : { ...policyStatus, effective: running },
       capabilities: { options: { account_order: true, fallback_map: false }, save: false },
       defaults: { digest: 'ffff', policy: DEFAULTS },
       server: { boot_id: 'boot-1' },
@@ -144,7 +148,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   calls = [];
-  legacy = false;
+  policyStatus = snapshot.policy;
   globalThis.fetch = plugin;
   localStorage.clear();
   submitKey('test-key');
@@ -340,7 +344,7 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
 
 describe('a draft from the shipped defaults is not called what runs', () => {
   test('while the flat fields run, the labels name the defaults and the running pick stays beside', async () => {
-    legacy = true;
+    policyStatus = { present: false, mode: 'legacy', digest: '', ignored_fields: [] };
     const page = await openSettings();
     const text = () => document.body.textContent ?? '';
     expect(text()).toContain('Running: the four fields in Plugin settings');
@@ -423,6 +427,43 @@ describe('Plugin settings asks before an unsaved draft is lost', () => {
     answer = true;
     await page.run(() => byText(document, 'Plugin settings›')!.click());
     expect(opened).toEqual(['/management.html#/plugins']);
+    page.unmount();
+  });
+});
+
+describe('Settings follows the running status the Ledger shows', () => {
+  test('a rejected reload and a flat field added keep boot, mode and digest, yet Settings reads again (F5)', async () => {
+    policyStatus = { ...snapshot.policy, ignored_fields: [] };
+    const page = await openSettings();
+    const text = () => document.body.textContent ?? '';
+    const schemaReads = () => calls.filter((call) => call.path.endsWith('/schema')).length;
+    /** The next snapshot poll, which a page shown again asks for at once. */
+    const poll = async () => {
+      await page.run(() => document.dispatchEvent(new Event('visibilitychange')));
+      await settle(700);
+    };
+    expect(text()).not.toContain('The latest settings were turned away');
+    expect(text()).not.toContain('The plugin settings also hold');
+
+    let read = schemaReads();
+    policyStatus = {
+      ...snapshot.policy,
+      ignored_fields: [],
+      rejection: { path: 'policy.recovery.first_rest_minutes', code: 'above_max_rest' },
+    };
+    await poll();
+    expect(schemaReads()).toBeGreaterThan(read);
+    expect(text()).toContain(
+      'The latest settings were turned away (policy.recovery.first_rest_minutes: above_max_rest)'
+    );
+
+    read = schemaReads();
+    policyStatus = { ...snapshot.policy, ignored_fields: ['idle_poll_minutes'] };
+    await poll();
+    expect(schemaReads()).toBeGreaterThan(read);
+    expect(text()).not.toContain('The latest settings were turned away');
+    expect(text()).toContain('The plugin settings also hold idle_poll_minutes');
+    expect(writes()).toEqual([]);
     page.unmount();
   });
 });
