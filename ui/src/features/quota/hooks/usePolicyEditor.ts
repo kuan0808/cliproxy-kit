@@ -206,6 +206,8 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     current.current = history;
   }, [history]);
   const [baseMoved, setBaseMoved] = useState(false);
+  // What ran when the draft last started or its base moved: only a change of it moves the draft.
+  const reconciled = useRef<Effective | null>(null);
   const [checked, setChecked] = useState<{
     text: string;
     verdict: QuotaPilotPolicyVerdict | null;
@@ -241,6 +243,8 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         if (isLocked()) return;
         const base = schema.active.effective ?? schema.defaults;
         const prev = current.current;
+        if (prev && reconciled.current && drafts.samePolicy(reconciled.current, base)) return;
+        reconciled.current = base;
         if (!prev || !drafts.isDirty(prev)) {
           setHistory(drafts.startDraft(base));
           setBaseMoved(false);
@@ -356,6 +360,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       return (now.phase === 'pending' || now.phase === 'uncertain') && now.sent === sent;
     };
     (async () => {
+      const fresh = await quotaPilotApi.getPolicySchema();
       const file = await quotaPilotApi.readPluginSettings();
       let written = sent;
       if (after === 'uncertain') {
@@ -376,7 +381,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         }
         written = { ...sent, writtenTag: found.tag };
       }
-      const [digest, fresh] = await Promise.all([digestOf(file), quotaPilotApi.getPolicySchema()]);
+      const digest = await digestOf(file);
       if (!still()) return;
       // The file took the write: a revert's draft becomes the policy it sent.
       const policy = written.policy;
@@ -391,7 +396,8 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
           policy: written.before.verified ? written.before.effective : null,
           settings: written.original,
         });
-        setHistory(drafts.startDraft(fresh.active.effective ?? fresh.defaults));
+        reconciled.current = fresh.active.effective ?? fresh.defaults;
+        setHistory(drafts.startDraft(reconciled.current));
         setBaseMoved(false);
         setSave({ phase: 'applied', sent: written });
       } else if (outcome.state === 'pending') {
@@ -504,6 +510,8 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       // Settings without a policy leave the shipped defaults as the version the file holds.
       const held = now.sent.policy ?? schema?.defaults;
       if (held) setHistory(drafts.startDraft(held));
+      if (schema) reconciled.current = schema.active.effective ?? schema.defaults;
+      setBaseMoved(false);
       setSave({ phase: 'idle', note: 'fix' });
     },
     revert: () => {

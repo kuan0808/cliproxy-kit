@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from 'bun:test';
-import { act, createElement } from 'react';
+import { act, createElement, useState } from 'react';
 import i18n from '@/i18n';
 import { QuotaSettings } from '@/features/quota/components/QuotaSettings';
 import { usePolicyEditor, type PolicyEditor } from '@/features/quota/hooks/usePolicyEditor';
@@ -248,11 +248,16 @@ const writes = () => calls.filter((call) => call.method === 'PUT');
 const short = (policy: unknown) => digestOf(policy).slice(0, 8);
 
 let editor: PolicyEditor;
+/** The next snapshot poll: App's `running`, its boot and policy status, read again. */
+let poll: () => void = () => {};
 type Page = Awaited<ReturnType<typeof mount>>;
 const openSettings = async () => {
   const live = normalizeQuotaPilotSnapshot(snapshotNow())!;
+  const running = () => `${boot}|${JSON.stringify(status())}`;
   function Settings() {
-    editor = usePolicyEditor(true, 'boot-1');
+    const [now, setNow] = useState(running);
+    poll = () => setNow(running());
+    editor = usePolicyEditor(true, now);
     return createElement(QuotaSettings, {
       snapshot: live,
       editor,
@@ -460,6 +465,55 @@ describe('Settings saves the policy through one conditional write and then only 
     expect(editor.locked).toBe(false);
     expect(editor.history?.draft).toEqual({ ...RUNNING, idle_poll_minutes: 20 });
     expect(text()).toContain('The draft holds the version the file has.');
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('a snapshot poll that sees only the load and the rejection keeps the Fix draft and its base', async () => {
+    const page = await openSettings();
+    rejectLoads = true;
+    await save(page, idle(20));
+    deliver();
+    await click(page, 'Check again');
+    await click(page, 'Fix and save again');
+    const held = { ...RUNNING, idle_poll_minutes: 20 };
+
+    await page.run(() => poll());
+    await settle(300);
+    expect(editor.history?.draft).toEqual(held);
+    expect(text()).toContain('The draft holds the version the file has.');
+
+    await edit(page, idle(25));
+    deliver();
+    await page.run(() => poll());
+    await settle(300);
+    expect(editor.history?.draft).toEqual({ ...RUNNING, idle_poll_minutes: 25 });
+    expect(editor.baseMoved).toBe(false);
+    await page.run(() => editor.discard());
+    expect(editor.history?.draft).toEqual(held);
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('another party writes and is rejected while Check again reads: never called this save rejected', async () => {
+    const page = await openSettings();
+    await save(page, idle(20));
+    deliver();
+    let release = () => {};
+    slowSchema = new Promise<void>((resolve) => (release = resolve));
+    await click(page, 'Check again');
+    const other = { ...RUNNING, transfer: { ...RUNNING.transfer, mode: 'off' as const } };
+    setStanza({ ...stanza(), policy: other });
+    deliver();
+    await page.run(() => release());
+    await settle();
+
+    expect(editor.save.phase).toBe('unverified');
+    expect(text()).toContain(
+      'The file changed again after the save, so Settings cannot say what runs.'
+    );
+    expect(text()).not.toContain('Reason: policy.recovery.max_rest_minutes: out_of_range.');
+    expect(button(`Revert to revision ${short(RUNNING)}`)).toBeUndefined();
     expect(writes()).toHaveLength(1);
     page.unmount();
   });
