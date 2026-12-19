@@ -2455,10 +2455,12 @@ asked over loopback at each stage, draws each stage's `/band` answer with the ta
 and this one (this band must draw everything the old one draws, with the same buttons), and
 requires every client and answer to be the same on the three hosts, since nothing in the plugin may
 tell builds of one plugin schema apart. It then serves drifted answers (unknown fields, an unknown
-stop code, another schema version, a missing part) to the same clients and both bands: unknown
-fields change nothing, an unknown stop is given in the plugin's own sentence, and the rest are
-refused as a document the client does not read, with no command sent and no word that nothing was
-sent.
+stop code, another schema version, a missing part) to the same clients and both bands. Unknown
+fields change nothing anywhere. An unknown stop is given in the plugin's own sentence by
+`quota-session`, the footer and this band; the 0.4.1 band reads no stop and draws the plain answer.
+Another schema or a missing part is refused by `quota-session`, shown as an error by the footer and
+as a form the band does not read by both bands, while `quota-pool --session` prints every answer as
+it came. No client sends a command or says that nothing was sent.
 
 ### What this release runs where
 

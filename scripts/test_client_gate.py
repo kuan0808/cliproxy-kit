@@ -8,8 +8,12 @@ what the plugin decided: the account the session is on, quota-pool's order with 
 first, the account whose read fails shown as unknown, no Google account controlled, no stop called
 qualified and no word that nothing was sent. The three hosts must answer alike, since nothing in
 the plugin may tell two builds of one plugin schema apart. Then it serves drifted answers (unknown
-fields, an unknown stop code, another schema, a missing part) to the same clients and both bands:
-each must say what it can and cannot read, never claim more, and send no command.
+fields, an unknown stop code, another schema, a missing part) to the same clients and both bands.
+Unknown fields change nothing anywhere. The unknown stop is given in the plugin's own sentence by
+quota-session, the footer and this band; the 0.4.1 band, which reads no stop, draws the plain
+answer. Another schema or a missing part is refused by quota-session, shown as an error by the
+footer and as a form the band does not read by both bands; quota-pool --session prints every answer
+as it came. None claims that nothing was sent, and none sends a command.
 
 Requires the local v0.4.1 tag, Go with the three CLIProxyAPI modules in its cache, Python 3.11+ and
 the claude command for the bands; it fetches nothing, starts no proxy and reads nothing of this
@@ -154,8 +158,8 @@ def check_stage(host, name, got):
 
 
 def normal(v):
-    """An answer as two hosts can be held to it: instants, the loopback port and the host-built
-    fields dropped (8.1 registers schema 13 and its replies say so)."""
+    """An answer as two hosts can be held to it: the time keys dropped, ISO instants and the
+    loopback port rewritten."""
     if isinstance(v, dict):
         return {k: normal(x) for k, x in v.items() if k not in ("generated_at", "observed_at", "read_at", "at", "last_seen")}
     if isinstance(v, list):
@@ -277,19 +281,21 @@ def check_drift(base, client, old, tmp):
     candidate = tmp / "drift-band"
     for folder in ("hooks", ".claude-plugin", "types"):
         shutil.copytree(ROOT / "mod" / folder, candidate / "mod" / folder)
-    plain_band = drawn(candidate / "mod", {"plain": base["B low band"]["body"]}, tmp)
+    answers["plain"] = base["B low band"]["body"]
     for label, mod in (("0.4.1", old / "mod"), ("this", candidate / "mod")):
         rows_ = drawn(mod, answers, tmp)
         for key, r in sorted(rows_.items()):
             name, surface = key.rsplit(" ", 1)
+            if name == "plain":
+                continue
             text = " ".join(r["words"])
-            if name == "unknown-fields" and label == "this":
-                ok = r == plain_band[f"plain {surface}"]
-            elif name in ("another-schema", "a-missing-part"):
+            if name == "unknown-fields" or (name == "unknown-stop-code" and label == "0.4.1"):
+                ok = r == rows_[f"plain {surface}"]
+            elif name == "unknown-stop-code":
+                ok = "Quota Pilot \u00b7 a made-up reason" in text
+            else:
                 # The band's own menu and collapse stay; no switch or other action on an account.
                 ok = "not in a form this band reads" in text and "switch" not in [b.lower() for b in r["buttons"]]
-            else:
-                ok = True
             check(ok and SENT not in text, f"drift band {label} {key}: {text[:160]!r} {r['buttons']}")
 
 
@@ -312,9 +318,6 @@ def main(tmp):
     answers, then, now = bands(old, base, tmp / "bands")
     check_bands(answers, then, now)
     check_drift(base, client, old, tmp / "drift")
-    dump = os.environ.get("QP_CLIENT_GATE_DUMP")
-    if dump:
-        Path(dump).write_text(json.dumps({"hosts": hosts, "bands": {"0.4.1": then, "this": now}}, indent=1, ensure_ascii=False))
     if failures:
         raise SystemExit(f"{len(failures)} failed")
 
