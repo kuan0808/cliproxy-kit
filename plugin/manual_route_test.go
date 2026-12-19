@@ -142,7 +142,7 @@ func TestManualRoutes(t *testing.T) {
 			const source = "claude-opus-5-5"
 			target, remaining := "gpt-6.1-sol", 0.5
 			// A policy-shaped addition has no authority, even for a model the menu lists.
-			const settings = `policy:
+			settings := `policy:
   version: 1
   transfer: {mode: suggest, remind_below_percent: 50}
   fallback_map:
@@ -152,6 +152,23 @@ func TestManualRoutes(t *testing.T) {
 `
 			if entry == "alert" {
 				target, remaining = "gpt-5-sol", 0
+			}
+			// QUOTA_TEST_MANUAL_SETTINGS=legacy runs an unconverted installation instead: no policy, and
+			// the flat map saved through the plugin's settings as the panel saves it.
+			legacy := os.Getenv("QUOTA_TEST_MANUAL_SETTINGS") == "legacy"
+			setRules := func(rules map[string]string) {
+				if !legacy {
+					state.SetConfig(core.Config{FallbackMap: rules})
+					return
+				}
+				flat, _ := json.Marshal(rules)
+				raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("fallback_map: " + string(flat) + "\n")})
+				if err := configure(raw); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if legacy {
+				settings = ""
 			}
 			raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte(settings)})
 			if err := configure(raw); err != nil {
@@ -172,12 +189,12 @@ func TestManualRoutes(t *testing.T) {
 			if entry == "alert" {
 				rules["claude"] = "codex:gpt-5-sol"
 			}
-			state.SetConfig(core.Config{FallbackMap: rules})
+			setRules(rules)
 			manualRequest(t, "s1", source, history, "", "")
 			before := manualRead(t, "owner", nil, 200)
 			editedRules := maps.Clone(rules)
 			editedRules["claude-haiku"] = "codex:gpt-9-forged"
-			state.SetConfig(core.Config{FallbackMap: editedRules})
+			setRules(editedRules)
 			edited := manualRead(t, "owner", nil, 200)
 			var snap core.Snapshot
 			if err := json.Unmarshal(before, &snap); err != nil || snap.Sessions["s1"] == nil {

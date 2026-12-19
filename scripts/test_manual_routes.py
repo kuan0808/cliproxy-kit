@@ -67,16 +67,19 @@ def compare(tmp):
     if "GOMODCACHE" not in env:
         env["GOMODCACHE"] = subprocess.check_output(["go", "env", "GOMODCACHE"], text=True).strip()
     baseline = None
+    # Each plugin with a policy-shaped settings block it must give no authority, and as an
+    # unconverted installation whose flat fallback_map is saved through its settings.
     for server, plugin in [(BASE, old / "plugin"), ("candidate", ROOT / "plugin")]:
-        cases = replies(plugin, env)
-        for client, mod in [(BASE, old / "mod"), ("candidate", candidate / "mod")]:
-            rows = transcript(mod, cases, env)
-            if baseline is None:
-                baseline = rows
-                print(json.dumps(rows, indent=2, ensure_ascii=False))
-            if rows != baseline:
-                raise SystemExit(f"band {client}, plugin {server}: {rows}")
-            print(f"band {client}, plugin {server}: {len(rows)} matching transcripts")
+        for settings in ("policy-shaped", "legacy"):
+            cases = replies(plugin, dict(env, QUOTA_TEST_MANUAL_SETTINGS=settings))
+            for client, mod in [(BASE, old / "mod"), ("candidate", candidate / "mod")]:
+                rows = transcript(mod, cases, env)
+                if baseline is None:
+                    baseline = rows
+                    print(json.dumps(rows, indent=2, ensure_ascii=False))
+                if rows != baseline:
+                    raise SystemExit(f"band {client}, plugin {server}, {settings} settings: {rows}")
+                print(f"band {client}, plugin {server}, {settings} settings: {len(rows)} matching transcripts")
 
 
 if __name__ == "__main__":

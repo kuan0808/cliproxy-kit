@@ -489,6 +489,16 @@ The plugin cannot prove what the band offered from its per-account registry or a
 The [mixed-version test](../scripts/test_manual_routes.py) compares each path separately with
 the tagged band using the same snapshots and model-list history. This checks compatibility
 only. It adds no runtime membership check or permission for a [new crossing](adr/0015-ordered-replacements-and-confirmation.md).
+Each plugin runs it twice: with a policy-shaped block it must give no authority, and unconverted,
+with the flat `fallback_map` saved through its settings as the panel saves it.
+
+The [0.4.1 parity check](../scripts/test_legacy_parity.py) holds the rest of an unconverted
+installation to the tagged plugin, on the same made-up accounts and clock: the four panel
+controls, `/pool` schema 1, `/band`, new-session picks, a header-only first turn, provider reads,
+the weekly projection and both `quota-pool` commands and skills, on CLIProxyAPI 8.0.66, 8.0.69
+and 8.1.23. `/band` may add only reading facts and `transfer: suggest`; any other field fails it.
+Its one expected difference is a Claude usage answer that leaves out a model week's key: 0.4.1
+called that window absent, this build calls it unknown.
 
 ### Reading quota
 

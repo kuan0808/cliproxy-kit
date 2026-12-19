@@ -927,6 +927,7 @@ cd plugin && go test ./...                                   # the plugin
 cd ui && bun install && bun run verify                       # the page: tests, lint, types, build
 cd mod && claude plugin test . && claude plugin validate .   # the band
 python3 scripts/test_manual_routes.py                        # mixed bands and plugins, local v0.4.1 tag
+python3 scripts/test_legacy_parity.py                        # an unconverted install against 0.4.1, local v0.4.1 tag
 python3 scripts/test_quota_pool.py                           # the standalone CLI, from the repo root
 python3 scripts/test_install_plugin.py                       # the install script, against stand-ins
 python3 scripts/test_connect_claude_code.py                  # the connect script, against a stub

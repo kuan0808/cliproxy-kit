@@ -529,6 +529,7 @@ cd plugin && go test ./...                                   # 外掛
 cd ui && bun install && bun run verify                       # 頁面：測試、lint、型別、建置
 cd mod && claude plugin test . && claude plugin validate .   # 額度列
 python3 scripts/test_manual_routes.py                        # 用本機的 v0.4.1 標籤比對新舊額度列與外掛
+python3 scripts/test_legacy_parity.py                        # 用本機的 v0.4.1 標籤比對未轉換的安裝
 python3 scripts/test_quota_pool.py                           # 獨立 CLI，從專案根目錄執行
 python3 scripts/test_install_plugin.py                       # 安裝腳本，用替身執行
 python3 scripts/test_connect_claude_code.py                  # 連線腳本，對著假的 proxy
