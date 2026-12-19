@@ -2,7 +2,7 @@ name: release
 
 # A tag v<version> publishes the release the CLIProxyAPI plugin store installs from: one
 # quota-pilot_<version>_<goos>_<goarch>.zip per platform, with the library at its root,
-# quota-pool, quota-session_<version>_<goos>_<goarch>.tar.gz per platform (the terminal command,
+# quota-pool, quota-session_<goos>_<goarch>.tar.gz per platform (the terminal command,
 # its Codex status line and setup) and checksums.txt. Run by hand, it builds the same files as
 # version 0.0.0 without publishing them.
 on:

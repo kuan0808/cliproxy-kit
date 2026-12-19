@@ -435,6 +435,29 @@ def register(places):
     return f'Added the Quota Pilot server to {shown}; no key is written there.', True
 
 
+def entry_command(places, text, codex):
+    """The command of the quota-pilot entry: as Codex reads it when it is on PATH, else from its table."""
+    if codex:
+        have = codex_get(places, codex)
+        return None if have is None else str(have.get('command') or '')
+    m = re.search(r'(?m)^\s*\[mcp_servers\.("?)quota-pilot\1\][^\n]*((?:\n(?!\s*\[).*)*)', text or '')
+    if not m:
+        return None
+    c = re.search(r'''(?m)^\s*command\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')''', m.group(2))
+    if not c:
+        return ''
+    if c.group(2) is not None:
+        return c.group(2)
+    try:
+        return json.loads('"' + c.group(1) + '"')
+    except ValueError:
+        return c.group(1)
+
+
+def runs_installed(places, command):
+    return os.path.isabs(command) and os.path.normpath(command).startswith(os.path.join(places.root, ''))
+
+
 def unregister(places):
     """Take out the entry setup added; any other entry of that name stays."""
     before = read_config(places)
@@ -442,16 +465,24 @@ def unregister(places):
     shown = places.show(places.codex_config)
     codex = shutil.which('codex', path=places.env.get('PATH', ''))
     if block is None:
-        if before and re.search(r'(?m)^\s*\[mcp_servers\.("?)quota-pilot\1\]', before):
-            return f'The {SERVER} entry in {shown} is not the one setup added, so it stays.', True
-        return None, True
+        command = entry_command(places, before, codex)
+        if command is None:
+            return None, True
+        if runs_installed(places, command):
+            return (f'The {SERVER} entry in {shown} is not the one setup added but runs {places.show(command)}, so '
+                    f'it stays and so does that copy: take the entry out (codex mcp remove {SERVER}) first.'), False
+        return f'The {SERVER} entry in {shown} is not the one setup added, so it stays.', True
     if codex:
         have = codex_get(places, codex)
         if have is not None and not (have.get('type') == 'stdio' and have.get('args') == ['statusline']
                                      and have.get('env_vars') == list(ENV_VARS) and not have.get('env')):
             return f'The {SERVER} entry in {shown} was changed after setup added it, so it stays.', False
     write_config(places, cut(before, block))
-    if codex and codex_get(places, codex) is not None:
+    try:
+        left = codex and codex_get(places, codex) is not None
+    except Fail:
+        left = True
+    if left:
         write_config(places, before)
         return f'Codex still lists {SERVER} after the entry was taken out, so {shown} was put back as it was.', False
     return (f'Took the Quota Pilot status line server out of {shown}. If /statusline in Codex still names Quota Pilot, '
@@ -549,8 +580,9 @@ def doctor(places):
                 state = state if state != 'registered' else 'Codex reads it differently from what setup wrote'
                 problems.append(f'the Codex entry: {state}')
         lines.append(f'  codex    {state} in {places.show(places.codex_config)}')
-    elif text and re.search(r'(?m)^\s*\[mcp_servers\.("?)quota-pilot\1\]', text):
-        lines.append(f"  codex    {places.show(places.codex_config)} has a {SERVER} entry that is not setup's")
+    elif (command := entry_command(places, text, None)) is not None:
+        uses = f', and it runs {places.show(command)}' if runs_installed(places, command) else ''
+        lines.append(f"  codex    {places.show(places.codex_config)} has a {SERVER} entry that is not setup's{uses}")
     else:
         lines.append('  codex    no status line entry (setup install --codex adds it)')
     say([f'{NAME} {current} in {places.show(places.root)}', *lines,

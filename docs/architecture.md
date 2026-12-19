@@ -1739,7 +1739,8 @@ which is why `setup` writes the table itself and never a value. It asks `codex m
 as it was when Codex reads anything else. Codex refuses a `CODEX_HOME` that does not exist, so
 `setup` creates it first. `setup remove` takes the table out only while it is the one written:
 same lines, no key added after it, and Codex reading what was written; any other `quota-pilot`
-entry stays. It then removes the link if it is `setup`'s, the folder, and
+entry stays, and while that entry still runs this copy `setup remove` stops there, leaving the copy
+it runs. Codex failing to read the file once the table is out puts the file back. It then removes the link if it is `setup`'s, the folder, and
 `~/.cache/cliproxy-kit/session-switched`, nothing else of `~/.cache/cliproxy-kit/`. Codex's own
 `/statusline` choice is Codex's and stays.
 

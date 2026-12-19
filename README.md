@@ -622,7 +622,7 @@ Afterwards `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`:
 | Update | The lines above again. The link and the footer's entry follow the version in use. |
 | Go back | `setup rollback` uses the version before again. For an older one, run `setup install` from its archive, under `releases/download/v<version>/`. |
 | Check it | `setup doctor`: the files against their manifest, the link, `PATH` and the footer's entry, offline. |
-| Remove it | `setup remove`: the link and the footer's entry while they are still the ones it added, then its folder. `--link` or `--codex` removes only that. |
+| Remove it | `setup remove`: the link and the footer's entry while they are still the ones it added, then its folder. `--link` or `--codex` removes only that. An entry you changed that still runs this copy keeps the folder: take it out first with `codex mcp remove quota-pilot`. |
 | Fix `command not found` | Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc` and open a new terminal. |
 
 From a clone, `python3 scripts/quota-session.py` runs the same command.

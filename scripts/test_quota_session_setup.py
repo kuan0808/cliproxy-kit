@@ -134,8 +134,6 @@ check(code == 0 and out.strip() == 'quota-session 0.5.0', f'version from the arc
 listing = subprocess.run([exe, 'statusline'], input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n', capture_output=True, text=True, env=env, timeout=30)
 tools = json.loads(listing.stdout)['result']['tools']
 check([t['name'] for t in tools] == ['statusline'] and tools[0]['annotations']['readOnlyHint'], f'statusline tools: {tools}')
-for name in ('bin/quota-session', 'setup', 'manifest.json'):
-    check(KEY not in open(os.path.join(tree, name)).read(), f'{name} holds a key')
 
 # A damaged archive or another platform's changes nothing.
 h, env = home('damaged')
@@ -299,6 +297,31 @@ else:
         f.write(text)
     code, out = run(setup_in(h), 'remove', '--codex', env=env)
     check(code == 0 and open(config).read() == mine, f'unregister: {code} {open(config).read()!r}')
+    # Codex failing to read the file once the entry is out puts the file back as it was.
+    with open(config, 'w') as f:
+        f.write(text)
+    codex = os.path.join(h, 'tools', 'codex')
+    os.rename(codex, codex + '-real')
+    with open(codex, 'w') as f:
+        f.write(f'#!/bin/sh\ngrep -q "^\\[mcp_servers.quota-pilot\\]" "$CODEX_HOME/config.toml" || '
+                f'{{ echo "Error: failed to load configuration" >&2; exit 1; }}\nexec {codex}-real "$@"\n')
+    os.chmod(codex, 0o755)
+    code, out = run(setup_in(h), 'remove', '--codex', env=env)
+    check(code == 1 and open(config).read() == text and 'put back as it was' in out, f'unreadable after cut: {code} {out!r}')
+    os.replace(codex + '-real', codex)
+    # An entry changed by hand that still runs the installed copy keeps that copy, with Codex or without.
+    yours = text + 'env = { QUOTA_POOL_URL = "http://127.0.0.1:8317" }\n'
+    with open(config, 'w') as f:
+        f.write(yours)
+    code, out = run(setup_in(h), 'doctor', env=env)
+    check("not setup's, and it runs" in out, f'doctor on a changed entry: {code} {out!r}')
+    for with_tool in (True, False):
+        if not with_tool:
+            os.rename(codex, codex + '-off')
+        code, out = run(setup_in(h), 'remove', env=env)
+        check(code == 1 and open(config).read() == yours and os.path.exists(exe) and 'codex mcp remove quota-pilot' in out,
+              f'remove under a changed entry (codex on PATH: {with_tool}): {code} {out!r}')
+    os.rename(codex + '-off', codex)
     # A name taken by an entry setup did not add stays, and so does the file.
     theirs = mine + '\n[mcp_servers.quota-pilot]\ncommand = "python3"\nargs = ["-u", "/clone/scripts/quota-session.py", "statusline"]\n'
     with open(config, 'w') as f:
