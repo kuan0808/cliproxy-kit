@@ -412,6 +412,50 @@ describe('Settings saves the policy through one conditional write and then only 
     page.unmount();
   });
 
+  test('what runs changes between the review and Confirm save: nothing is written, and the review opens again with fresh rows and says so', async () => {
+    // The file holds another policy the plugin has not loaded yet.
+    setStanza({ ...stanza(), policy: { ...RUNNING, idle_poll_minutes: 30 } });
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    expect(text()).not.toContain('Nothing was saved');
+    const before = editor.save as Extract<PolicyEditor['save'], { phase: 'review' }>;
+    expect(before.review?.schema.active.effective?.idle_poll_minutes).toBe(12);
+    deliver();
+    await click(page, 'Confirm save');
+
+    expect(writes()).toHaveLength(0);
+    expect(editor.save.phase).toBe('review');
+    expect(text()).toContain(
+      'Nothing was saved: what runs changed since this review. Check the changes again.'
+    );
+    const save = editor.save as Extract<PolicyEditor['save'], { phase: 'review' }>;
+    expect(save.review?.schema.active.effective?.idle_poll_minutes).toBe(30);
+    page.unmount();
+  });
+
+  test('the read before the write fails: nothing is written, the review stays open with the failure, and Confirm save tries again', async () => {
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    slowSchema = Promise.reject(new TypeError('Failed to fetch'));
+    slowSchema.catch(() => {});
+    await click(page, 'Confirm save');
+
+    expect(writes()).toHaveLength(0);
+    expect(editor.save.phase).toBe('review');
+    expect(text()).toContain(
+      'Nothing was saved: what runs could not be read just before the write (the proxy cannot be reached).'
+    );
+    expect(text()).toContain('Review before saving');
+
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(1);
+    expect(editor.save.phase).toBe('pending');
+    expect(text()).not.toContain('Nothing was saved');
+    page.unmount();
+  });
+
   test('scenario 13: a rejection keeps what ran, and Revert puts it back through another conditional write', async () => {
     const page = await openSettings();
     rejectLoads = true;

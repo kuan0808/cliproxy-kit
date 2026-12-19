@@ -203,6 +203,13 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
       <h3 ref={heading} className={styles.exportTitle} tabIndex={-1}>
         {title}
       </h3>
+      {save.stopped && (
+        <p className={styles.warn} role="alert">
+          {save.stopped === 'changed'
+            ? t('quota_settings.review_stopped_changed')
+            : t('quota_settings.review_stopped_failed', { why: failureText(t, save.stopped) })}
+        </p>
+      )}
       {body}
       <div className={styles.buttons}>
         {review && (

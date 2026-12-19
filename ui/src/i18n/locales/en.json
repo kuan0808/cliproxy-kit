@@ -807,6 +807,8 @@
     "review_reading": "Reading the file and the plugin again…",
     "review_failed": "Nothing can be saved now: the file or the plugin could not be read ({{why}}).",
     "review_blocked": "Nothing can be saved now: {{why}}.",
+    "review_stopped_changed": "Nothing was saved: what runs changed since this review. Check the changes again.",
+    "review_stopped_failed": "Nothing was saved: what runs could not be read just before the write ({{why}}). Confirm save tries it again.",
     "review_invalid": "The plugin turns this draft away, so it cannot be saved. Fix the draft first.",
     "review_unchecked": "The plugin has not checked this draft, so it cannot be saved yet.",
     "review_no_change": "No setting differs from what runs; the save writes it to the file as the policy.",

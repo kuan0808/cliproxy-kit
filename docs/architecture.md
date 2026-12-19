@@ -1787,8 +1787,10 @@ go without it; a file without the stanza stays export only. **Review changes** r
 runs and the one that will, and where the write goes. **Confirm save** reads `schema` once more
 and, when the server, boot or what runs (mode, digest, rejection) changed since the review, sends
 nothing: a file changed since is a conflict, as below, and otherwise the review opens again from
-fresh reads. Else it sends one `PUT` with `If-Match` naming the tag the review read, never twice. A 409 or 412 means the file changed since,
-whatever field changed, and nothing was written: the draft stays locked, unsent, with **Reload** to
+fresh reads with a line saying nothing was saved because what runs changed. When that read fails,
+the review stays open with its failure and that nothing was saved, and the page does not try again
+by itself. Else it sends one `PUT` with `If-Match` naming the tag the review read, never twice. A
+409 or 412 means the file changed since, whatever field changed, and nothing was written: the draft stays locked, unsent, with **Reload** to
 start from the file and what runs. Any other outcome reads the file before anything else, and is
 never sent again. A 4xx other than 408 refused the write and ended the request: the page shows its
 status and error, and when the file keeps the tag it was read with, says it was not saved and

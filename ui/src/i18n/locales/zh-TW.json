@@ -778,6 +778,8 @@
     "review_reading": "正在重新讀取檔案和外掛…",
     "review_failed": "現在無法儲存：讀不到檔案或外掛（{{why}}）。",
     "review_blocked": "現在無法儲存：{{why}}。",
+    "review_stopped_changed": "沒有儲存：這次檢查之後，執行中的設定變了。請再檢查一次變更。",
+    "review_stopped_failed": "沒有儲存：寫入前讀不到執行中的設定（{{why}}）。要再試一次，請再按「確認儲存」。",
     "review_invalid": "外掛會退回這份草稿，所以不能儲存。請先修正草稿。",
     "review_unchecked": "外掛還沒檢查這份草稿，所以還不能儲存。",
     "review_no_change": "設定和目前生效的相同。儲存後會以新格式寫進檔案。",

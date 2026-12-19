@@ -778,6 +778,8 @@
     "review_reading": "正在重新读取文件和插件…",
     "review_failed": "现在无法保存：读不到文件或插件（{{why}}）。",
     "review_blocked": "现在无法保存：{{why}}。",
+    "review_stopped_changed": "没有保存：这次检查之后，运行中的设置变了。请再检查一次变更。",
+    "review_stopped_failed": "没有保存：写入前读不到运行中的设置（{{why}}）。要再试一次，请再按“确认保存”。",
     "review_invalid": "插件会退回这份草稿，所以不能保存。请先修正草稿。",
     "review_unchecked": "插件还没检查这份草稿，所以还不能保存。",
     "review_no_change": "设置和当前生效的相同。保存后会以新格式写进文件。",

@@ -84,6 +84,8 @@ export type SaveState =
       review: SaveReview | null;
       failure: ReadFailure | null;
       back: Rejected | null;
+      /** Why the last Confirm save sent nothing: what runs changed, or reading it failed. */
+      stopped: 'changed' | ReadFailure | null;
     }
   | { phase: 'saving'; sent: Submission }
   | {
@@ -311,14 +313,15 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
 
   /**
    * Reads the file, the plugin and its check of `policy` (or puts back `record`) to confirm; Back
-   * returns to `back`.
+   * returns to `back`. `stopped` says why the confirmation before this one sent nothing.
    */
   const openReview = (
     policy: Effective | null,
     record: Record<string, unknown> | null,
-    back: Rejected | null = null
+    back: Rejected | null = null,
+    stopped: 'changed' | null = null
   ) => {
-    const opened: SaveState = { phase: 'review', review: null, failure: null, back };
+    const opened: SaveState = { phase: 'review', review: null, failure: null, back, stopped };
     setSave(opened);
     Promise.all([
       readSettings(),
@@ -331,6 +334,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
           phase: 'review',
           failure: null,
           back,
+          stopped,
           review: {
             kind: policy ? 'policy' : 'absent',
             policy,
@@ -344,7 +348,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       })
       .catch((err: unknown) => {
         if (saveRef.current === opened)
-          setSave({ phase: 'review', review: null, failure: failureOf(err), back });
+          setSave({ phase: 'review', review: null, failure: failureOf(err), back, stopped });
       });
   };
 
@@ -449,7 +453,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         const file = await quotaPilotApi.readPluginSettings();
         if (saveRef.current !== saving) return;
         if (file.tag !== read.tag) setSave({ phase: 'conflict', sent: reviewed });
-        else openReview(review.policy, review.record, now.back);
+        else openReview(review.policy, review.record, now.back, 'changed');
         return;
       }
       setSave({ phase: 'saving', sent });
@@ -473,8 +477,8 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
               now.back
             );
         });
-    })().catch(() => {
-      if (saveRef.current === saving) openReview(review.policy, review.record, now.back);
+    })().catch((err: unknown) => {
+      if (saveRef.current === saving) setSave({ ...now, stopped: failureOf(err) });
     });
   };
 
