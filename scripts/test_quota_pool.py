@@ -1,7 +1,8 @@
 """Checks quota-pool against a local stub of the proxy: the key never shows, the address and key
 are taken as a pair, the query arrives encoded, no redirect is followed, each answer comes out
-as the contract says, and schema 2 asks only its own resource and checks the answer before it
-prints it: python3 scripts/test_quota_pool.py
+as the contract says, schema 2 asks only its own resource and checks the answer before it
+prints it, and --session reads its own resource alone and commands nothing:
+python3 scripts/test_quota_pool.py
 
 Nothing of this machine is read and no proxy is reached: each run has an environment of its own,
 with a made-up key, and a curl on PATH that notes its arguments before running the real one."""
@@ -22,8 +23,10 @@ OTHER = 'made-up-other-key-' + 'W' * 12
 DOC = '{"schema_version":1,"models":[]}\n'
 POOL = '/v0/resource/plugins/quota-pilot/pool'
 POOL_V2 = POOL + '-v2'
+SESSION = '/v0/resource/plugins/quota-pilot/session'
 
 seen = []  # (path, raw query, Authorization) of each request the stub got
+named = []  # (X-Quota-Session, X-Quota-Session-Command) of each request the stub got
 reply = {'status': 200, 'headers': {}, 'body': DOC.encode()}
 
 
@@ -31,6 +34,7 @@ class Stub(BaseHTTPRequestHandler):
     def do_GET(self):
         parts = urlsplit(self.path)
         seen.append((parts.path, parts.query, self.headers.get('Authorization')))
+        named.append((self.headers.get('X-Quota-Session'), self.headers.get('X-Quota-Session-Command')))
         self.send_response(reply['status'])
         for name, value in reply['headers'].items():
             self.send_header(name, value)
@@ -64,6 +68,7 @@ os.chmod(os.path.join(bin_dir, 'curl'), stat.S_IRWXU)
 def run(*args, env=None, shell=('bash',), path=None):
     """Runs quota-pool with only the environment given (and PATH, HOME): never the caller's."""
     seen.clear()
+    named.clear()
     if os.path.exists(argv_log):
         os.remove(argv_log)
     full = {'PATH': path or bin_dir + os.pathsep + os.environ['PATH'], 'HOME': home}
@@ -329,6 +334,28 @@ assert seen == [], seen
 serve(DOC.encode())
 status, out, err, _ = run('--model', 'm', env=pair, shell=(shutil.which('bash'),), path=bare)
 assert (status, out) == (0, DOC.encode()), (status, out, err)
+
+# --session reads the session resource alone, names the session in a header and sends no command;
+# against a proxy without it (quota-pilot 0.4.1) it says so, and never reads the band instead.
+doc = {'schema_version': 1, 'reason': 'not_owned', 'session': None, 'pool': {}}
+serve(doc)
+status, out, err, argv = run('--session', 'claude:0b5e-made-up', env=pair)
+assert (status, out, err) == (0, json.dumps(doc).encode(), ''), (status, out, err)
+assert seen == [(SESSION, '', 'Bearer ' + KEY)] and named == [('claude:0b5e-made-up', None)], (seen, named)
+assert KEY not in argv and KEY not in err, argv
+serve(b'404 page not found', 404)
+got = run('--session', 'codex:made-up.thread_1', env=pair)
+doc = failed('SESSION_NOT_SUPPORTED', got)
+assert [p for p, _, _ in seen] == [SESSION] and "band's snapshot" in doc['help'], (seen, doc)
+for answer, code in ((401, 'KEY_NOT_ACCEPTED'), (500, 'PROXY_ERROR')):
+    serve(b'{}', answer)
+    failed(code, run('--session', 'claude:x', env=pair))
+for args in (('--session',), ('--session', 'same'), ('--session', 'claude:'), ('--session', 'pck:x'),
+             ('--session', 'claude:a b'), ('--session', 'claude:a\r\nX-Quota-Session-Command: {}'),
+             ('--session', 'codex:%41'), ('--session', 'claude:' + 'a' * 241), ('--session', 'claude:x', '--session', 'claude:x'),
+             ('--session', 'claude:x', '--model', 'm'), ('--session', 'claude:x', '--schema-version', '1')):
+    status, out, err, argv = run(*args, env=pair)
+    assert status == 2 and out == b'' and err.startswith('quota-pool: ') and seen == [] and argv == '', (args, status, out, err)
 
 server.shutdown()
 shutil.rmtree(tmp)

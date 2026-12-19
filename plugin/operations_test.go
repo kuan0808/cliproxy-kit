@@ -73,7 +73,7 @@ func TestPolicyOperationsAreManagementOnly(t *testing.T) {
 		}
 	}
 	for _, r := range registered.Result.Resources {
-		if r["Path"] != "/band" && r["Path"] != "/pool" && r["Path"] != "/pool-v2" && r["Path"] != "/ui" {
+		if !slices.Contains([]string{"/band", "/pool", "/pool-v2", "/session", "/ui"}, r["Path"]) {
 			t.Fatalf("resource %v", r)
 		}
 	}

@@ -54,6 +54,18 @@ with `@family` for a model's own week (`7d@fable`). Without `--window` the call 
    window is unmeasured. Say so with the code. Never decide on the weekly call instead: a week with
    quota left says nothing of a 30-day limit.
 
+## One session (--session)
+
+`quota-pool --session <claude:session id | codex:thread id>` reads one session instead of the pool.
+It only reads and never changes the session.
+
+1. Exit 0: parse stdout as one JSON document with `schema_version` 1, `session` and `pool`.
+   `session` is that session alone: `auth_id` where its next turn goes, `takeover`, the last turn's
+   `served_auth_id`, `model`, `context_length`, `last` and `totals`. `null` means no session: say
+   so with `reason`.
+2. Exit 3 with `SESSION_NOT_SUPPORTED`: the proxy cannot say anything of the session. Do not read
+   the band's snapshot or guess the session another way.
+
 ## Names
 
 - Ask with a name the proxy lists for clients. A name no account has registered answers

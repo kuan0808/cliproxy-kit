@@ -512,6 +512,19 @@ verdict. The answer also gives where a new session would most likely go and why,
 account. Schema 2 reads a resource of its own and never falls back to the weekly verdict: against
 an older quota-pilot it exits with `POOL_SCHEMA_UNSUPPORTED`. The weekly call above stays as it is.
 
+To read one session of your own instead of the pool, name it by its canonical id:
+
+```sh
+quota-pool --session claude:<Claude Code session id>   # or codex:<Codex thread id>
+```
+
+The answer has that session alone, masked as the band shows it: where its next turn goes and the
+account that would take over, what served the last turn, its context, cache and notices, and the
+pool beside it. A key reads a session only after one of its own main turns there succeeded and while
+no other key has been served under it. Otherwise `session` is `null`, `reason` says why, and the
+pool is still there. The command only reads. Against quota-pilot 0.4.1 or older it exits with
+`SESSION_NOT_SUPPORTED` and never reads the band's snapshot instead.
+
 <details>
 <summary>Install the command and its skill</summary>
 
@@ -524,7 +537,8 @@ It needs quota-pilot 0.2.1 or newer, `bash` and `curl`, with `~/.local/bin` on y
 takes the proxy and its client key from `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, which a
 Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_POOL_URL` and
 `QUOTA_POOL_KEY`. `quota-pool --help` says the rest. Schema 2 also needs `python3`, which checks
-the answer before the command prints it, and a quota-pilot newer than 0.4.1.
+the answer before the command prints it. Schema 2 and `--session` need a quota-pilot newer than
+0.4.1.
 
 </details>
 
@@ -830,6 +844,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | `quota-pool` says `PROXY_UNREACHABLE` | The proxy did not answer: start CLIProxyAPI and check that the chosen address and port reach it. |
 | `quota-pool` says `POOL_SCHEMA_UNSUPPORTED` | The proxy's quota-pilot has no schema 2 pool, or answered with the weekly document: update quota-pilot from the Plugin Store. Until then the window you asked about is unmeasured; the weekly verdict does not answer it. |
 | `quota-pool` says `POOL_RESPONSE_INVALID` | The answer to a schema 2 call did not match the call, such as another model or window: point the address directly at CLIProxyAPI. |
+| `quota-pool --session` says `SESSION_NOT_SUPPORTED` | The proxy's quota-pilot has no session resource: update quota-pilot from the Plugin Store. Until then nothing is known of the session. |
+| `quota-pool --session` answers `session: null` | `reason` says why. `not_verified`: none of this key's main turns has succeeded in it since the proxy started; send one. `not_owned`: no session by that id was served under this key. `ambiguous`: another key was also served under it, so nobody reads it. `no_session`: the id is not `claude:` or `codex:` with the session's own id. `no_caller_scope`: the proxy asks for no client key, so no session has an owner. |
 | `quota-pool` says `POOL_V2_UNAVAILABLE` | Schema 2 needs `python3` on the `PATH` to check the answer: install Python 3. |
 | `quota-pool` says `PROXY_ERROR` | The proxy answered another HTTP status, including a redirect: check the status in the error and point the address directly at CLIProxyAPI; the command does not follow redirects. |
 | Every verdict is `unmeasured` with `inventory` or `registry` | Retry in a minute. If an enabled account shows `registered_models: 0`, register a model for it or disable it. Otherwise check the host's account list and registry against the [pool membership rules](docs/architecture.md#the-pool). |
@@ -855,7 +871,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   [read failures and timeouts](docs/architecture.md#the-pool), the providers of accounts
   quota-pilot does not read, and the plugin's version; schema 2 adds every window of each
   account and where a new session would most likely go and why. A key can trigger an early
-  quota check at most once a minute.
+  quota check at most once a minute. With `--session` a key reads one session, only one in
+  which its own main turn succeeded and no other key was served.
 - **Local.** State and usage files stay in `~/.cache/cliproxy-kit/` (mode 0600) of the proxy's user,
   client keys only as hashes. Besides the requests it routes, the plugin calls only the providers'
   own usage and profile endpoints, with the accounts' existing tokens, and DNS for device names.

@@ -816,43 +816,58 @@ func (s *State) BuildForBand(session, model, client string) Snapshot {
 	if own != nil {
 		snap.Sessions[session] = own
 	}
+	maskProviders(snap.Providers)
 	for _, pv := range snap.Providers {
-		pv.Fallbacks = nil
 		for _, c := range pv.Credentials {
-			c.Credits = nil
 			c.Absent = slices.DeleteFunc(c.Absent, func(k string) bool { return !legacyKind(k) })
 			c.Windows = slices.DeleteFunc(c.Windows, func(w WindowView) bool { return !legacyKind(w.Kind) })
-			c.ID, c.Email, c.SameAs = opaqueID(c.ID), "", opaqueID(c.SameAs)
 		}
 	}
 	for _, v := range snap.Sessions {
-		v.AuthID, v.ServedAuthID, v.NextAuthID, v.SwitchBack = opaqueID(v.AuthID), opaqueID(v.ServedAuthID), opaqueID(v.NextAuthID), opaqueID(v.SwitchBack)
-		v.Takeover = opaqueID(v.Takeover)
-		if v.Retry != nil {
-			r := *v.Retry
-			r.Account = opaqueID(r.Account)
-			v.Retry = &r
-		}
-		if v.RetryOutcome != nil {
-			o := *v.RetryOutcome
-			o.Account = opaqueID(o.Account)
-			v.RetryOutcome = &o
-		}
-		if v.ExtraUsage != nil {
-			x := *v.ExtraUsage
-			x.AuthID = opaqueID(x.AuthID)
-			v.ExtraUsage = &x
-		}
-		for i, id := range v.Blocked {
-			v.Blocked[i] = opaqueID(id)
-		}
-		if v.LastSwitch != nil {
-			sw := *v.LastSwitch
-			sw.From, sw.To = opaqueID(sw.From), opaqueID(sw.To)
-			v.LastSwitch = &sw
-		}
+		maskSession(v)
 	}
 	return snap
+}
+
+// maskProviders makes the accounts what a client key may read: opaque ids, no email, no credits
+// and no other sessions' fallbacks.
+func maskProviders(providers map[string]*ProviderView) {
+	for _, pv := range providers {
+		pv.Fallbacks = nil
+		for _, c := range pv.Credentials {
+			c.Credits = nil
+			c.ID, c.Email, c.SameAs = opaqueID(c.ID), "", opaqueID(c.SameAs)
+		}
+	}
+}
+
+// maskSession names every account of a session view by its opaque id.
+func maskSession(v *SessionView) {
+	v.AuthID, v.ServedAuthID, v.NextAuthID, v.SwitchBack = opaqueID(v.AuthID), opaqueID(v.ServedAuthID), opaqueID(v.NextAuthID), opaqueID(v.SwitchBack)
+	v.Takeover = opaqueID(v.Takeover)
+	if v.Retry != nil {
+		r := *v.Retry
+		r.Account = opaqueID(r.Account)
+		v.Retry = &r
+	}
+	if v.RetryOutcome != nil {
+		o := *v.RetryOutcome
+		o.Account = opaqueID(o.Account)
+		v.RetryOutcome = &o
+	}
+	if v.ExtraUsage != nil {
+		x := *v.ExtraUsage
+		x.AuthID = opaqueID(x.AuthID)
+		v.ExtraUsage = &x
+	}
+	for i, id := range v.Blocked {
+		v.Blocked[i] = opaqueID(id)
+	}
+	if v.LastSwitch != nil {
+		sw := *v.LastSwitch
+		sw.From, sw.To = opaqueID(sw.From), opaqueID(sw.To)
+		v.LastSwitch = &sw
+	}
 }
 
 // expectedLocked is the account a new session of each provider gets for model: the first a pick

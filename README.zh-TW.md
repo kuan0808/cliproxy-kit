@@ -327,6 +327,14 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 
 時段用長度命名（`5h`、`7d`、`30d`），模型專屬的每週額度加上 `@系列`（`7d@fable`）。每個模型會列出它的帳號持有哪些時段。帳號沒有的名稱回應 `unknown_window`，同一個帳號有兩個額度都符合的名稱回應 `ambiguous_window`，兩者都不給結論。回應也會逐一列出新 session 最可能分到哪個帳號和原因。Schema 2 讀取自己的資源，絕不退回每週的結論：遇到較舊的 quota-pilot 會以 `POOL_SCHEMA_UNSUPPORTED` 結束。上面的每週呼叫維持原樣。
 
+要讀自己的一個 session 而不是額度池，就用它的標準 ID 指定：
+
+```sh
+quota-pool --session claude:<Claude Code 的 session ID>   # 或 codex:<Codex 的 thread ID>
+```
+
+回應只有那一個 session，遮蔽方式和額度列相同：下一輪會分到哪個帳號、需要接手時由哪個帳號接手、上一輪由誰服務、它的上下文、快取和提示，旁邊附上額度池。必須是這把 key 自己在那個 session 有一輪主要對話成功過，而且沒有其他 key 在同一個 session 被服務過，才讀得到。否則 `session` 是 `null`，`reason` 說明原因，額度池照常附上。這個指令只會讀取。遇到 quota-pilot 0.4.1 或更舊的版本，它會以 `SESSION_NOT_SUPPORTED` 結束，絕不改讀額度列的快照。
+
 <details>
 <summary>安裝指令和它的 skill</summary>
 
@@ -335,7 +343,7 @@ mkdir -p ~/.local/bin && curl -fsSL https://github.com/kuan0808/cliproxy-kit/rel
 npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 ```
 
-需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和 client key，完成步驟 3 的 Claude Code session 已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`，指令會先用它檢查回應再印出，也需要比 0.4.1 新的 quota-pilot。
+需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和 client key，完成步驟 3 的 Claude Code session 已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`，指令會先用它檢查回應再印出。Schema 2 和 `--session` 都需要比 0.4.1 新的 quota-pilot。
 
 </details>
 
@@ -497,6 +505,8 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | `quota-pool` 說 `PROXY_UNREACHABLE` | proxy 沒有回應：啟動 CLIProxyAPI，確認選用的位址和連接埠能連到它。 |
 | `quota-pool` 說 `POOL_SCHEMA_UNSUPPORTED` | proxy 上的 quota-pilot 沒有 schema 2 額度池，或用每週文件回應：到插件商店更新 quota-pilot。在那之前，你問的時段視為無法判斷，每週的結論不能拿來回答它。 |
 | `quota-pool` 說 `POOL_RESPONSE_INVALID` | Schema 2 呼叫收到的回應和呼叫不符，例如模型或時段不同：把位址直接指向 CLIProxyAPI。 |
+| `quota-pool --session` 說 `SESSION_NOT_SUPPORTED` | proxy 上的 quota-pilot 沒有 session 資源：到插件商店更新 quota-pilot。在那之前，這個 session 的狀態無從得知。 |
+| `quota-pool --session` 回應 `session: null` | `reason` 說明原因。`not_verified`：proxy 啟動後，這把 key 在這個 session 還沒有一輪主要對話成功，送出一輪即可。`not_owned`：這把 key 沒有在這個 ID 的 session 被服務過。`ambiguous`：另一把 key 也在這個 session 被服務過，所以誰都讀不到。`no_session`：ID 不是 `claude:` 或 `codex:` 加上 session 自己的 ID。`no_caller_scope`：proxy 不要求 client key，所以沒有任何 session 有擁有者。 |
 | `quota-pool` 說 `POOL_V2_UNAVAILABLE` | Schema 2 需要 `PATH` 裡有 `python3` 來檢查回應：安裝 Python 3。 |
 | `quota-pool` 說 `PROXY_ERROR` | proxy 回應其他 HTTP 狀態，包含重新導向：查看錯誤裡的狀態碼，把位址直接指向 CLIProxyAPI；指令不會跟隨重新導向。 |
 | 每個 verdict 都是 `unmeasured`，原因是 `inventory` 或 `registry` | 一分鐘後再查。若啟用中的帳號顯示 `registered_models: 0`，請替它註冊模型或停用該帳號。否則請依[額度池的判斷規則](docs/architecture.md#the-pool)核對 proxy 的帳號清單和模型註冊資料。 |
@@ -505,7 +515,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 
 ## 隱私與安全
 
-- **單一擁有者。** proxy 的每一把 client key 都視為可信。proxy 接受過某把 key 的請求後，這把 key 就能讀到所有帳號的額度（遮蔽過的名稱，不含 email 或路徑）和每個 Codex 帳號的點數餘額。session 的第一筆成功請求決定哪把 key 能用[額度列](docs/architecture.md#management-routes-and-the-page)替它命名、切換帳號。其他 key 送出同一個 session ID 時，會用它自己指定的模型，不會套用擁有者的路由。外掛只在記憶體裡記住這個對應，所以重新啟動後，要等擁有者下一輪成功，[才會再次生效](docs/route-identity.md#compatibility-boundary)。不同的 key 仍請勿共用同一個 Claude session ID。只把 key 給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的 key 最多還能讀這兩樣一週。不要求 key 的 proxy，只要最近一週服務過不帶 key 的請求，任何連得到它位址的人都能讀到同樣的內容；開啟 key 之後，直到它第一次收到帶 key 的請求為止也是如此。透過 [`quota-pool`](#給-agent-用)，key 還能讀到每個帳號註冊了幾個模型、[額度讀取失敗或逾時的資訊](docs/architecture.md#the-pool)、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本；schema 2 還會讀到每個帳號的所有時段，以及新 session 最可能分到哪個帳號和原因。key 也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。
+- **單一擁有者。** proxy 的每一把 client key 都視為可信。proxy 接受過某把 key 的請求後，這把 key 就能讀到所有帳號的額度（遮蔽過的名稱，不含 email 或路徑）和每個 Codex 帳號的點數餘額。session 的第一筆成功請求決定哪把 key 能用[額度列](docs/architecture.md#management-routes-and-the-page)替它命名、切換帳號。其他 key 送出同一個 session ID 時，會用它自己指定的模型，不會套用擁有者的路由。外掛只在記憶體裡記住這個對應，所以重新啟動後，要等擁有者下一輪成功，[才會再次生效](docs/route-identity.md#compatibility-boundary)。不同的 key 仍請勿共用同一個 Claude session ID。只把 key 給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的 key 最多還能讀這兩樣一週。不要求 key 的 proxy，只要最近一週服務過不帶 key 的請求，任何連得到它位址的人都能讀到同樣的內容；開啟 key 之後，直到它第一次收到帶 key 的請求為止也是如此。透過 [`quota-pool`](#給-agent-用)，key 還能讀到每個帳號註冊了幾個模型、[額度讀取失敗或逾時的資訊](docs/architecture.md#the-pool)、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本；schema 2 還會讀到每個帳號的所有時段，以及新 session 最可能分到哪個帳號和原因。key 也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。加上 `--session` 時，key 只能讀一個 session，而且必須是它自己有一輪主要對話成功、沒有其他 key 被服務過的 session。
 - **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`（權限 0600），client key 只存雜湊。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
 - **對話記錄。** 它只讀自己那台機器上、同一個使用者的 Claude Code 對話記錄。
 - **額度列送出的內容。** 額度列每 10 秒向 `ANTHROPIC_BASE_URL` 讀取快照，帶著 Claude Code 用的 client key、session 的 id 和模型。要等這個位址回過 quota-pilot 的快照，它才會再附上 session 的標題、開始時的資料夾，以及 repository 的根目錄和 remote（放在 header 裡，不會進 proxy 的請求記錄），也才會讀你這台裝置上的對話記錄來找標題。不是 quota-pilot 的 gateway 永遠收不到這些資料。[讀取期限與連線上限](docs/architecture.md#quota-band)會限制沒有回應時的等待時間。

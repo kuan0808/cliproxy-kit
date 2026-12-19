@@ -296,6 +296,13 @@ type session struct {
 	RetryOutcome *RetryOutcome
 	// extraPick is what its last main pick made of the extra usage preference. In memory only.
 	extraPick *SessionExtra
+	// servedScope is the caller scope its first success was served under, once scopeSeen; ambiguous
+	// marks one also served under another scope or under none, which no principal reads or
+	// commands (owned.go). commands are the owned-session commands it took, to answer each again.
+	// In memory only.
+	servedScope          string
+	scopeSeen, ambiguous bool
+	commands             []ownedCommand
 }
 
 // Tokens are summed or single-request token counts of a session's main thread.
@@ -1412,6 +1419,11 @@ func (s *State) Observe(u Usage) {
 	if !sess.Owned {
 		// The key whose request it first served owns it; one that only failed under its id does not.
 		sess.Client, sess.Owned = clientID(u.ClientKey), true
+	}
+	if !sess.scopeSeen {
+		sess.servedScope, sess.scopeSeen = u.Scope, true
+	} else if u.Scope != sess.servedScope {
+		sess.ambiguous = true
 	}
 	if known {
 		s.verifyPrincipalLocked(sess, tr, u, root, now)

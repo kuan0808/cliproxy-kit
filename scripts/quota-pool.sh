@@ -10,6 +10,7 @@ usage() {
   cat <<'EOF'
 Usage: quota-pool [--model <id>]... [--floor <percent>] [--help]
        quota-pool --schema-version 2 [--model <id>]... [--window <name> [--floor <percent>]]
+       quota-pool --session <id>
 
 Prints quota-pilot's pool document: every account CLIProxyAPI holds and, for each model asked,
 the accounts that serve it, the weekly quota each has left, and a verdict against the floor.
@@ -18,6 +19,7 @@ the accounts that serve it, the weekly quota each has left, and a verdict agains
   --floor <percent>  a percent from 0 to 100; gives each model a verdict, and needs --model
   --schema-version   1 (the default: the weekly document) or 2 (any window; needs python3)
   --window <name>    schema 2 only: the window to judge, needs --model; see "Schema 2" below
+  --session <id>     instead of the pool: the one session this key owns; see "Session" below
   --help             this text
 
 The proxy and its client key, as a pair, never mixed:
@@ -48,6 +50,15 @@ alone. Exit 3 adds the codes POOL_SCHEMA_UNSUPPORTED (the proxy has no schema 2 
 POOL_RESPONSE_INVALID (its answer does not match this call) and POOL_V2_UNAVAILABLE (no python3
 to check the answer). After any of them the window is unmeasured: never decide on the weekly
 pool instead.
+
+Session (--session) reads quota-pilot's /session resource and nothing else; it sends no command.
+The id is the session's canonical id: claude: and Claude Code's session id, or codex: and the
+Codex thread id. Exit 0 prints the answer as it came: a reading only when it parses, schema_version
+is 1, and it has session and pool. session is that session alone, and only when this key's
+requests were served under it and no other key's were; otherwise it is null and reason says why
+(not_owned, not_verified, ambiguous, no_session, no_caller_scope), with pool beside it. Exit 3
+adds SESSION_NOT_SUPPORTED: the proxy has no session resource (quota-pilot 0.4.1 or older);
+nothing is known of the session then, and the band's snapshot cannot say whose it is.
 EOF
 }
 
@@ -86,6 +97,8 @@ schema=1
 schema_given=false
 window=
 window_given=false
+session=
+session_given=false
 while [ $# -gt 0 ]; do
   case $1 in
     --model)
@@ -111,6 +124,12 @@ while [ $# -gt 0 ]; do
       window=$2 window_given=true
       shift 2
       ;;
+    --session)
+      [ $# -ge 2 ] || usage_error "$1 needs a value"
+      $session_given && usage_error "--session is given once"
+      session=$2 session_given=true
+      shift 2
+      ;;
     --help)
       usage
       exit 0
@@ -118,6 +137,11 @@ while [ $# -gt 0 ]; do
     *) usage_error "unknown argument: $1" ;;
   esac
 done
+if $session_given; then
+  { [ ${#models[@]} -gt 0 ] || $floor_given || $schema_given || $window_given; } && usage_error "--session is read on its own"
+  # The id travels in a header: letters, digits and . _ : - alone, so it cannot add another.
+  [[ $session =~ ^(claude|codex):[A-Za-z0-9._:-]{1,240}$ ]] || usage_error "--session is claude:<session id> or codex:<thread id>"
+fi
 case $schema in
   1) $window_given && usage_error "--window needs --schema-version 2" ;;
   2)
@@ -183,7 +207,8 @@ resource=pool
 [ "$schema" = 2 ] && resource=pool-v2
 # ponytail: the body goes through a shell variable, so a NUL byte in it is dropped; a JSON document
 # has none, and a temporary file would put the balance on disk.
-reply=$({ [ -z "$key" ] || printf 'Authorization: Bearer %s\n' "$key"; } |
+$session_given && resource=session
+reply=$({ [ -z "$key" ] || printf 'Authorization: Bearer %s\n' "$key"; ! $session_given || printf 'X-Quota-Session: %s\n' "$session"; } |
   curl -q ${direct[@]+"${direct[@]}"} -g -s -m 20 -G -H @- -w '\n%{http_code}' ${query[@]+"${query[@]}"} "$base/v0/resource/plugins/quota-pilot/$resource" 2>/dev/null) ||
   fail "the proxy did not answer at $shown" PROXY_UNREACHABLE "start CLIProxyAPI, or set QUOTA_POOL_URL and QUOTA_POOL_KEY"
 status=${reply##*$'\n'}
@@ -268,6 +293,9 @@ PY
     200:10 | 404:*) fail "the proxy at $shown has no schema 2 pool" POOL_SCHEMA_UNSUPPORTED "update quota-pilot on the proxy; $unmeasured" ;;
     200:* | 400:*) fail "the proxy at $shown answered with a document that does not match the call" POOL_RESPONSE_INVALID "check that the address is the proxy itself; $unmeasured" ;;
   esac
+fi
+if $session_given && [ "$status" = 404 ]; then
+  fail "the proxy at $shown has no session resource" SESSION_NOT_SUPPORTED "update quota-pilot on the proxy; until then nothing is known of the session: never take the band's snapshot as its owner's"
 fi
 case $status in
   200)

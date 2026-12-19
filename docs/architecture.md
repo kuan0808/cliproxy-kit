@@ -1412,13 +1412,15 @@ unchanged. The plugin records its last error and time (`last_error`, `last_error
 until the same operation succeeds again. This covers reading the host's account list or
 registry, writing state, reading or writing the usage log and clearing an account's cooldown.
 
-CLIProxyAPI serves four resources without authentication under
+CLIProxyAPI serves five resources without authentication under
 `/v0/resource/plugins/quota-pilot/`: `ui`, the page (it carries no data and asks the management
-routes for everything); `band`, the snapshot for the band; and `pool` and `pool-v2`, the
-[pool document](#the-pool) and its [schema 2](#schema-2) for agents. Any other path answers 404
-with no data, `codex` included since 0.3.0.
+routes for everything); `band`, the snapshot for the band; `pool` and `pool-v2`, the
+[pool document](#the-pool) and its [schema 2](#schema-2) for agents; and `session`,
+[the owned session](#the-owned-session). Any other path answers 404 with no data, `codex`
+included since 0.3.0. The plugin serves a management route only on a `/v0/management/` path, so a
+resource path named like one (`usage`, `timeline`, `snapshot`) answers 404 too.
 
-`band`, `pool` and `pool-v2` need a client key the proxy accepted for a request in the last week: a
+`band`, `pool`, `pool-v2` and `session` need a client key the proxy accepted for a request in the last week: a
 usage record names the key the proxy let in, and the plugin keeps its SHA-256, never the key. A
 proxy without `api-keys` lets every client in, and so every band, until a request with a key shows
 it asks for keys; one without a key sent before that, answered late, does not open it again. The
@@ -1438,6 +1440,50 @@ Per-model fallback aggregates (`providers.*.fallbacks`: source, target and sessi
 management-only. `BuildForBand` removes them for every client key, including a session's owner;
 the owner's own session route stays visible. Shared quota does not grant access to other clients'
 model-specific activity.
+
+#### The owned session
+
+`session` ([`State.Owned`](../plugin/core/owned.go)) gives a client key the one session its
+principal owns, and takes a between-turn command for it. It reads the session the
+`X-Quota-Session` header names by its canonical root, `claude:<session id>` or
+`codex:<thread id>`. No other form is guessed at: a band's raw id, a child, a cache key or no
+header reads no session. The caller is the client key the proxy accepted in the last week and the
+caller scope the host derives from that key (`session.CallerScope`). The plugin derives that scope
+for the read and keeps nothing of it. A header cannot name a caller, and a scope sent as a key is
+a key the proxy never accepted.
+
+The key reads the session only when the session's [principal](route-identity.md#route-principal)
+is that scope, verified by a correlated main success under that same key, and no success under the
+session came from another scope or from none. A first turn that failed, a provisional replacement
+not yet confirmed, a side request, a child, a fork, a cache key and conflicting thread signals
+verify nothing. A key shared by several people is one principal. The principal lives in memory: after
+a restart the session waits for the owner's next main success. Every read and command checks all of
+this again.
+
+The answer, `{schema_version: 1, boot_id, generated_at, reason?, session, ack?, pool}`, is
+bounded. `session` is that one session, or `null` with a `reason`: `no_session`,
+`no_caller_scope` (a proxy without `api-keys`), `not_owned` (another principal's session, or none
+by that id: the two read alike), `not_verified` (this key's session, without a main success since
+the proxy started) or `ambiguous`. It holds `id`, `generation`, `context_length` and the band's
+[session view](#quota-band), with every account id opaque, but no fallback offer and no extra usage
+state. `pool` holds every provider's accounts as `band` shows them, without sessions.
+
+A command travels with a read in `X-Quota-Session-Command`, URL-escaped JSON
+`{command_id, action, account, generation}`. The only action is `switch`: the session's next request
+goes to `account`, an opaque id of the same provider that can serve its model now. The command
+stays on the session's provider, stops no request in flight and sends nothing again. The answer's
+`ack` is `{command_id, status, reason?, generation, at}`. The command is refused unless
+`generation` is the session's generation now, which moves when the session moves to another
+account or its route changes. The
+session keeps its last 32 commands: the same `command_id` answers the same `ack` again, and a
+different command under a used id is refused. Its codes are `invalid_command`,
+`unsupported_action`, `command_id_reused`, `stale_generation`, `unknown_account`, `other_provider`,
+`account_unavailable` and the read's reasons. `quota-pool --session` reads the resource and sends
+no command. Against a quota-pilot without it, it exits 3 with `SESSION_NOT_SUPPORTED` and asks
+nothing else.
+
+The band's own checks stay as they were: its snapshot, its commands and the seven-day key check
+answer as before.
 
 ## The page
 

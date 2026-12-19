@@ -41,7 +41,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
@@ -55,7 +55,8 @@ stub executors and no access middleware. The replacement cases script a same-pro
 model response from the router. They exercise attribution without
 testing exhaustion, fit, policy activation or the choice of replacement. The separate
 [legacy tests](../plugin/route_legacy_identity_test.go) exercise the running code's plugin entry
-points in memory.
+points in memory. [The owned-session tests](../plugin/owned_session_test.go) read and command a session
+through the plugin's resource on the same service.
 
 ### Observed host fields
 
@@ -151,8 +152,10 @@ Claude header. No client ownership claim or pick ID is needed.
 * **Legacy mode.** The header-only first turn is unchanged. A route it starts belongs to the
   caller scope that started it, when the host supplied one.
 
-This adds no personal action, crossing or reminder. Any later one needs a verified successful
-owner. Use and Back keep their 0.4.1 owner and session checks.
+This adds no crossing or reminder. A personal action needs a verified successful owner: the
+[owned session](architecture.md#the-owned-session) reads one session and switches its account
+only for its principal, and only while no other caller was served under it. Use and Back keep
+their 0.4.1 owner and session checks.
 
 ### Proof gate for extra usage
 

@@ -215,6 +215,7 @@ func handleMethod(method string, request []byte) (out []byte, err error) {
 				{"Path": "/band", "Description": "Snapshot for quota-band, and its commands; needs a client key the proxy accepted"},
 				{"Path": "/pool", "Description": "Pooled quota per model for agents, read by quota-pool; needs a client key the proxy accepted"},
 				{"Path": "/pool-v2", "Description": "Pooled quota per model and window for agents (schema 2), read by quota-pool --schema-version 2; needs a client key the proxy accepted"},
+				{"Path": "/session", "Description": "The one session a client key owns, and its between-turn commands; needs the key the session was served under"},
 				pageResource,
 			},
 		})
@@ -736,16 +737,18 @@ func sessionOf(headers http.Header, metadata map[string]any) string {
 	return core.RawSession(core.RootSession(canonical, parent))
 }
 
-// managementResponse serves the full snapshot on the management route (management key checked
-// by the host), and on the resource routes, which the host does not authenticate, the email-free
-// band snapshot and the pool, each behind a client key the proxy accepted. A path it does not know
-// gets no snapshot.
+// managementResponse serves the full snapshot on the management routes (management key checked
+// by the host). A request on any other path is a resource request, which the host does not
+// authenticate: it reaches the resources alone, never a management route.
 func managementResponse(raw []byte) ([]byte, error) {
 	var req pluginapi.ManagementRequest
 	if len(raw) > 0 {
 		if errUnmarshal := json.Unmarshal(raw, &req); errUnmarshal != nil {
 			return nil, errUnmarshal
 		}
+	}
+	if !strings.HasPrefix(req.Path, "/v0/management/") {
+		return resourceResponse(req)
 	}
 	if op, ok := policyOperations[req.Path]; ok {
 		if req.Method != op.method {
@@ -769,58 +772,83 @@ func managementResponse(raw []byte) ([]byte, error) {
 	if strings.HasSuffix(req.Path, "/timeline") {
 		return timelineResponse(req.Query)
 	}
-	if strings.HasSuffix(req.Path, pageResource["Path"]) {
+	if req.Path != "/v0/management/quota-pilot/snapshot" {
+		return httpResponse(http.StatusNotFound, []byte(`{"error":"not found"}`))
+	}
+	if !req.Query.Has("model") && !req.Query.Has("provider") {
+		return jsonResponse(http.StatusOK, state.Build())
+	}
+	provider, model := strings.TrimSpace(req.Query.Get("provider")), strings.TrimSpace(req.Query.Get("model"))
+	if len(req.Query["provider"]) != 1 || len(req.Query["model"]) != 1 || provider == "" || model == "" {
+		return httpResponse(http.StatusBadRequest, []byte(`{"error":"give one provider and one model"}`))
+	}
+	// The preview is for a new session, or for the one named, as its pick would meet it now.
+	session := strings.TrimSpace(req.Query.Get("session"))
+	if len(req.Query["session"]) > 1 || req.Query.Has("session") && session == "" {
+		return httpResponse(http.StatusBadRequest, []byte(`{"error":"give at most one session"}`))
+	}
+	return jsonResponse(http.StatusOK, state.BuildForModel(strings.ToLower(provider), model, session))
+}
+
+// resourceResponse serves the resources: the page, and behind a client key the proxy accepted the
+// email-free band snapshot, the pool and the owned session. A path it does not know, a path below
+// one, or one of another plugin gets nothing.
+func resourceResponse(req pluginapi.ManagementRequest) ([]byte, error) {
+	rest, resource := strings.CutPrefix(req.Path, "/v0/resource/plugins/")
+	_, name, _ := strings.Cut(rest, "/")
+	if !resource {
+		name = ""
+	}
+	switch "/" + name {
+	case pageResource["Path"]:
 		return pageResponse()
-	}
-	if strings.HasSuffix(req.Path, "/pool") {
+	case "/pool":
 		return poolResponse(req)
-	}
-	if strings.HasSuffix(req.Path, "/pool-v2") {
+	case "/pool-v2":
 		return poolV2Response(req)
-	}
-	var doc any
-	switch {
-	case strings.HasSuffix(req.Path, "/band"):
-		client, known := requestClient(req.Headers)
-		if !known {
-			return httpResponse(http.StatusUnauthorized, keyRequired)
-		}
-		// The session header selects a session, but another caller can reuse it. MayName
-		// allows unowned sessions. Apply requires the key recorded on successful service.
-		// Commands travel with a read because resources only accept GET.
-		session := headerText(req.Headers, "X-Band-Session")
-		if state.MayName(session, client) {
-			noteBandSession(req.Headers, time.Now())
-		}
-		var cmd core.Command
-		if raw := headerText(req.Headers, "X-Band-Command"); raw != "" && json.Unmarshal([]byte(raw), &cmd) == nil && cmd.Session == session {
-			cmd.CreatedAt, cmd.AuthID, cmd.Client = time.Now(), state.FromOpaque(cmd.AuthID), client
-			state.Apply(cmd)
-		}
-		doc = state.BuildForBand(session, headerText(req.Headers, "X-Band-Model"), client)
-	case req.Path == "/v0/management/quota-pilot/snapshot":
-		if !req.Query.Has("model") && !req.Query.Has("provider") {
-			doc = state.Build()
-			break
-		}
-		provider, model := strings.TrimSpace(req.Query.Get("provider")), strings.TrimSpace(req.Query.Get("model"))
-		if len(req.Query["provider"]) != 1 || len(req.Query["model"]) != 1 || provider == "" || model == "" {
-			return httpResponse(http.StatusBadRequest, []byte(`{"error":"give one provider and one model"}`))
-		}
-		// The preview is for a new session, or for the one named, as its pick would meet it now.
-		session := strings.TrimSpace(req.Query.Get("session"))
-		if len(req.Query["session"]) > 1 || req.Query.Has("session") && session == "" {
-			return httpResponse(http.StatusBadRequest, []byte(`{"error":"give at most one session"}`))
-		}
-		doc = state.BuildForModel(strings.ToLower(provider), model, session)
+	case "/session":
+		return ownedResponse(req)
+	case "/band":
 	default:
 		return httpResponse(http.StatusNotFound, []byte(`{"error":"not found"}`))
 	}
-	body, errMarshal := json.Marshal(doc)
-	if errMarshal != nil {
-		return nil, errMarshal
+	client, known := requestClient(req.Headers)
+	if !known {
+		return httpResponse(http.StatusUnauthorized, keyRequired)
 	}
-	return httpResponse(http.StatusOK, body)
+	// The session header selects a session, but another caller can reuse it. MayName
+	// allows unowned sessions. Apply requires the key recorded on successful service.
+	// Commands travel with a read because resources only accept GET.
+	session := headerText(req.Headers, "X-Band-Session")
+	if state.MayName(session, client) {
+		noteBandSession(req.Headers, time.Now())
+	}
+	var cmd core.Command
+	if raw := headerText(req.Headers, "X-Band-Command"); raw != "" && json.Unmarshal([]byte(raw), &cmd) == nil && cmd.Session == session {
+		cmd.CreatedAt, cmd.AuthID, cmd.Client = time.Now(), state.FromOpaque(cmd.AuthID), client
+		state.Apply(cmd)
+	}
+	return jsonResponse(http.StatusOK, state.BuildForBand(session, headerText(req.Headers, "X-Band-Model"), client))
+}
+
+// ownedResponse answers /session: the one session the caller owns, named by X-Quota-Session, and
+// a between-turn command for it in X-Quota-Session-Command (core.State.Owned). The caller is its
+// client key, which the proxy accepted in the last week, and the caller scope the host derives from
+// that key; neither header can name another.
+func ownedResponse(req pluginapi.ManagementRequest) ([]byte, error) {
+	client, known := requestClient(req.Headers)
+	if !known {
+		return httpResponse(http.StatusUnauthorized, keyRequired)
+	}
+	var cmd *core.OwnedCommand
+	if raw := headerText(req.Headers, "X-Quota-Session-Command"); raw != "" {
+		cmd = &core.OwnedCommand{}
+		if json.Unmarshal([]byte(raw), cmd) != nil {
+			cmd = &core.OwnedCommand{}
+		}
+	}
+	token, _ := strings.CutPrefix(req.Headers.Get("Authorization"), "Bearer ")
+	return jsonResponse(http.StatusOK, state.Owned(headerText(req.Headers, "X-Quota-Session"), client, cliproxysession.CallerScope(token), cmd))
 }
 
 // poolFloor is a floor as /pool takes it: one unsigned decimal number, from 0 to 100.
