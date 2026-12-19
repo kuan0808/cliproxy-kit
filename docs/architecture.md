@@ -1771,8 +1771,8 @@ Choosing a mode sets `remind_below_percent` to 0, and its field shows only under
 or while it holds a value, labelled as not available yet. Under Never switch providers the card
 says that a band of an earlier version is turned away too.
 
-**Saving.** Settings saves only where every check holds, and otherwise only exports. The plugin
-must offer it (`capabilities.save`, false in this build, so every proxy exports only); the plugin
+**Saving.** Settings saves only where every check holds, and otherwise only exports. The plugin must
+offer it (`capabilities.save`, false in this build, so every proxy exports only); the plugin
 settings must read by their path with a strong `ETag` of the whole file and an `X-CPA-SERVER-ID`,
 the same server the `schema` answer named; and the stanza must hold no flat field, which only a
 conversion removes. A version number never decides it. Otherwise the tab says it can only export,
@@ -1786,19 +1786,28 @@ go without it; a file without the stanza stays export only. **Review changes** r
 runs and the one that will, and where the write goes. **Confirm save** sends one `PUT` with
 `If-Match` naming the tag just read, never twice. A 409 or 412 means the file changed since,
 whatever field changed, and nothing was written: the draft stays locked, unsent, with **Reload** to
-start from the file and what runs. A write without an answer reads the file before anything else and
-says it was not saved when the file is as it was. From the confirmation until its outcome is known,
-the draft and its controls are locked, and **Check again** only reads. A save shows as running only
-when the file still holds exactly what was sent under the tag the write answered, on the same server
-and boot, the plugin's digest of it is the one sent, and a load after the confirmation
-(`active.load`) runs that digest without a rejection. A rejection gives its reason and what still
-runs, with **Fix and save again** (edit the version the file holds) and **Revert to** what ran
-before, another reviewed write: that policy, or after an adoption, the stanza as it was, without
-the policy. A file changed again, another server or a restart after the write leaves the save
-unverified, and nothing is claimed for it. The page keeps the version a checked save replaced, for
-that server and boot. While the flat fields run, the four fields stay editable in Plugin settings,
-each save there applying by itself and leaving the draft as it is. The action bar holds two
-exports, each opening below it with its YAML and **Copy**, the backup also with **Download**:
+start from the file and what runs. A write without an answer reads the file before anything else.
+While the file keeps the tag it was read with, the write can still land, so the save stays
+uncertain: the page says no answer came and the file did not hold the save when last read, never
+that it was not saved, and offers **Check again** and **Reload**, which starts from the file as it
+is; a write that lands after that makes the next save fail its precondition, frozen as above. A
+changed tag is checked like an answered write when the file holds what was sent, and is otherwise a
+conflict (the file as it was) or unverified. From the confirmation until its outcome is known, the
+draft and its controls are locked, and **Check again** only reads. A save shows as running only when
+the file still holds exactly what was sent under the tag the write answered, on the same server and
+boot, the plugin's digest of it is the one sent, and a load after the confirmation (`active.load`)
+runs that digest without a rejection. A rejection gives its reason and what still runs, with **Fix
+and save again** (edit the version the file holds) and **Revert to** a version this server verified,
+another reviewed write: the policy that ran without a rejection when the save was confirmed, or
+after an adoption, the stanza as it was, without the policy, refused with each key that changed
+beside the policy since, which it would undo. When the file held a policy the plugin never ran
+checked (safe mode, or not loaded yet), the page says there is nothing to revert to and offers only
+the fix. Leaving that review returns to the rejection. A file changed again, another server or a
+restart after the write leaves the save unverified, and nothing is claimed for it. The page keeps
+the version a checked save replaced, for that server and boot. While the flat fields run, the four
+fields stay editable in Plugin settings, each save there applying by itself and leaving the draft as
+it is. The action bar holds two exports, each opening below it with its YAML and **Copy**, the
+backup also with **Download**:
 
 - **Export current settings (backup)** reads `GET /v8/management/config/plugins/configs/quota-pilot`
   each time it opens, never the whole configuration. It keeps only the plugin's own keys there

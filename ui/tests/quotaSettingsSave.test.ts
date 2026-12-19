@@ -42,8 +42,12 @@ let saveOffered = true;
 let weakTag = false;
 /** Runs inside the next PUT, after its precondition held and before it writes. */
 let duringWrite: (() => void) | null = null;
-/** The next PUT gets no answer: `after` the write landed, or `before` it reached the file. */
-let dropAnswer: 'after' | 'before' | null = null;
+/**
+ * The next PUT gets no answer: `after` the write landed, `before` it reached the file, or `late`:
+ * the host still holds it and writes it when `landLate` runs.
+ */
+let dropAnswer: 'after' | 'before' | 'late' | null = null;
+let landLate: (() => void) | null = null;
 /** The plugin turns its next loads away. */
 let rejectLoads = false;
 let plugin: {
@@ -146,12 +150,16 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
         // The file changed between the check and the write: the CAS write refuses it.
         return json({ error: 'precondition_failed' }, 412, etag());
       }
-      if (dropAnswer === 'before') {
+      const write = () => {
+        if (url.pathname === POLICY_PATH) setStanza({ ...stanza(), policy: structuredClone(body) });
+        else setStanza(structuredClone(body) as Record<string, unknown>);
+      };
+      if (dropAnswer === 'before' || dropAnswer === 'late') {
+        if (dropAnswer === 'late') landLate = write;
         dropAnswer = null;
         throw new TypeError('Failed to fetch');
       }
-      if (url.pathname === POLICY_PATH) setStanza({ ...stanza(), policy: structuredClone(body) });
-      else setStanza(structuredClone(body) as Record<string, unknown>);
+      write();
       if (dropAnswer === 'after') {
         dropAnswer = null;
         throw new TypeError('Failed to fetch');
@@ -267,6 +275,7 @@ beforeEach(() => {
   weakTag = false;
   duringWrite = null;
   dropAnswer = null;
+  landLate = null;
   rejectLoads = false;
   plugin = {
     mode: 'unconfigured',
@@ -360,6 +369,17 @@ describe('Settings saves the policy through one conditional write and then only 
     expect(editor.history?.draft).toEqual(sent);
 
     rejectLoads = false;
+    // Back from the revert's review returns to the rejection, its reason and its draft.
+    await click(page, `Revert to revision ${old}`);
+    expect(text()).toContain('Review before saving');
+    await click(page, 'Back to editing');
+    expect(editor.save.phase).toBe('rejected');
+    expect(text()).toContain('Reason: policy.recovery.max_rest_minutes: out_of_range.');
+    expect(button('Fix and save again')).toBeTruthy();
+    expect(editor.locked).toBe(true);
+    expect(editor.history?.draft).toEqual(sent);
+    expect(writes()).toHaveLength(1);
+
     await click(page, `Revert to revision ${old}`);
     expect(text()).toContain('Review before saving');
     const tagNow = tag();
@@ -437,10 +457,68 @@ describe('Settings saves the policy through one conditional write and then only 
     page = await openSettings();
     dropAnswer = 'before';
     await save(page, idle(25));
-    expect(text()).toContain('The save did not reach the file, which is as it was.');
-    expect(editor.locked).toBe(false);
-    expect(editor.history?.draft.idle_poll_minutes).toBe(25);
+    expect(text()).toContain('the file did not hold this save when last read');
+    expect(editor.save.phase).toBe('uncertain');
+    expect(editor.locked).toBe(true);
     expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('no answer and the file still as read: uncertain and locked, never "not saved"; a late write is caught by the check', async () => {
+    const page = await openSettings();
+    const readTag = tag();
+    dropAnswer = 'late';
+    await save(page, idle(25));
+    // The host still holds the write: the file has the tag the review read.
+    expect(tag()).toBe(readTag);
+    expect(editor.save.phase).toBe('uncertain');
+    expect(text()).toContain('the file did not hold this save when last read');
+    expect(text()).not.toContain('did not reach the file');
+    expect(editor.locked).toBe(true);
+    await page.run(() => editor.change(idle(40)));
+    expect(editor.history?.draft.idle_poll_minutes).toBe(25);
+    expect(button('Review changes')?.disabled).toBe(true);
+
+    const before = calls.length;
+    await click(page, 'Check again');
+    expect(editor.save.phase).toBe('uncertain');
+    expect(calls.slice(before).every((call) => call.method !== 'PUT')).toBe(true);
+
+    // It lands after that read: the next check reports it through verification.
+    landLate!();
+    await click(page, 'Check again');
+    const sent = { ...RUNNING, idle_poll_minutes: 25 };
+    expect(text()).toContain(`The file is saved; the plugin does not run revision ${short(sent)}`);
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain(`Checked the file and the plugin: revision ${short(sent)} runs.`);
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('reload from an unanswered save, then a save that the late write overtakes: one conditional write, 412, frozen', async () => {
+    const page = await openSettings();
+    dropAnswer = 'late';
+    await save(page, idle(25));
+    expect(editor.save.phase).toBe('uncertain');
+    await click(page, 'Reload');
+    await settle(350);
+    expect(editor.locked).toBe(false);
+    expect(editor.history?.draft).toEqual(RUNNING);
+
+    await edit(page, idle(30));
+    await click(page, 'Review changes');
+    const reviewTag = tag();
+    landLate!();
+    await click(page, 'Confirm save');
+    await settle(300);
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({ path: POLICY_PATH, ifMatch: reviewTag });
+    expect(text()).toContain('The file changed after Settings read it, so nothing was saved.');
+    expect(editor.locked).toBe(true);
+    // The late write is what the file holds; the frozen save was not sent again.
+    expect(stanza()?.policy).toMatchObject({ idle_poll_minutes: 25 });
+    expect(writes()).toHaveLength(2);
     page.unmount();
   });
 
@@ -566,6 +644,81 @@ describe('a first policy on an empty stanza is a deliberate adoption that can re
     expect(stanza()).toEqual(original);
     expect(plugin).toMatchObject({ mode: 'unconfigured', present: false });
     page.unmount();
+  });
+
+  test('Revert to absence is refused when a key beside the policy changed since; Back keeps the rejection', async () => {
+    const original = { enabled: true, priority: 0 };
+    fileWith(structuredClone(original));
+    deliver();
+    calls = [];
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    const skip = [...document.querySelectorAll('label')]
+      .find((label) => label.textContent === 'Save without downloading this copy')!
+      .querySelector('input')!;
+    await page.run(() => skip.click());
+    await click(page, 'Confirm save');
+    rejectLoads = true;
+    deliver();
+    await click(page, 'Check again');
+    expect(editor.save.phase).toBe('rejected');
+
+    // Plugin settings changes a sibling after the adoption was written.
+    setStanza({ ...stanza(), priority: 5 });
+    await click(page, 'Revert to the shipped defaults');
+    expect(text()).toContain('The plugin settings changed after the policy was added.');
+    // The comparison: the file's value now, and the one the revert would put back.
+    expect(
+      [...document.querySelectorAll('dl')].some((dl) => dl.textContent === 'priorityNow5After0')
+    ).toBe(true);
+    expect(button('Confirm save')?.disabled).toBe(true);
+    await page.run(() => editor.confirm());
+    await settle();
+    expect(writes()).toHaveLength(1);
+    expect(stanza()?.priority).toBe(5);
+
+    await click(page, 'Back to editing');
+    expect(editor.save.phase).toBe('rejected');
+    expect(text()).toContain('Reason: policy.recovery.max_rest_minutes: out_of_range.');
+    expect(button('Revert to the shipped defaults')).toBeTruthy();
+    expect(editor.locked).toBe(true);
+    page.unmount();
+  });
+
+  test('a policy the plugin never ran checked offers no revert, only the fix', async () => {
+    const modes: [string, typeof PROBLEM | null][] = [
+      ['safe', PROBLEM],
+      ['unconfigured', null],
+    ];
+    for (const [mode, rejection] of modes) {
+      fileWith({ enabled: true, priority: 0, policy: structuredClone(RUNNING) });
+      plugin = { ...plugin, mode, digest: '', present: true, rejection, effective: null };
+      calls = [];
+      const page = await openSettings();
+      await save(page, idle(20));
+      expect(writes()[0]).toMatchObject({ path: POLICY_PATH });
+      rejectLoads = true;
+      deliver();
+      await click(page, 'Check again');
+      expect(editor.save.phase).toBe('rejected');
+      expect(text()).toContain('No earlier version was verified running here');
+      expect(
+        [...document.querySelectorAll('button')].some((el) => el.textContent?.startsWith('Revert'))
+      ).toBe(false);
+      await page.run(() => editor.revert());
+      await settle();
+      expect(editor.save.phase).toBe('rejected');
+      expect(text()).not.toContain('without a policy');
+      expect(writes()).toHaveLength(1);
+
+      await click(page, 'Fix and save again');
+      expect(editor.locked).toBe(false);
+      expect(editor.history?.draft).toEqual({ ...RUNNING, idle_poll_minutes: 20 });
+      expect(writes()).toHaveLength(1);
+      page.unmount();
+      rejectLoads = false;
+    }
   });
 
   test('Download keeps the copy and frees its URL only after the click', async () => {

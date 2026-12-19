@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import type { PolicyEditor, SaveReview, SaveState } from '../hooks/usePolicyEditor';
 import { FLAT_FIELDS, settingsYaml } from '../settingsExport';
 import { sentences } from '../settingsFields';
-import { changes, type Change } from '../settingsSave';
+import { changes, revertOf, revertUndoes, type Change } from '../settingsSave';
 import {
   blockText,
   keysText,
@@ -103,10 +103,20 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
       </p>
     );
   } else if (review.kind === 'absent') {
-    ready = true;
+    const record = review.record ?? {};
+    const undone = revertUndoes(record, review.read);
+    ready = undone.length === 0;
     body = (
       <>
-        <p>{t('quota_settings.revert_body', { keys: keysText(t, review.record ?? {}) })}</p>
+        {undone.length > 0 && (
+          <>
+            <p className={styles.warn} role="status">
+              {t('quota_settings.revert_changed')}
+            </p>
+            <ChangeRows rows={undone} fields={review.schema.fields} />
+          </>
+        )}
+        <p>{t('quota_settings.revert_body', { keys: keysText(t, record) })}</p>
         <p className={styles.muted}>
           {t('quota_settings.review_where_settings', { keys: keysText(t, review.read.subtree) })}
         </p>
@@ -254,7 +264,6 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
   let shown: ReactNode = null;
   switch (save.phase) {
     case 'idle':
-      if (save.note === 'not_saved') shown = <Status head={t('quota_settings.save_not_saved')} />;
       if (save.note === 'fix') shown = <Status head={t('quota_settings.save_fix_note')} />;
       break;
     case 'saving':
@@ -264,6 +273,8 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
     case 'uncertain': {
       const sent = save.sent;
       const pending = save.phase === 'pending';
+      // Read since, with the tag it was read with: the write may still land.
+      const unanswered = !pending && !save.checking && !save.failure;
       shown = (
         <Status
           head={
@@ -276,7 +287,9 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
           body={
             pending
               ? t('quota_settings.save_pending_body', { running: ranBefore(t, sent) })
-              : t('quota_settings.save_uncertain_body')
+              : unanswered
+                ? t('quota_settings.save_uncertain_unchanged')
+                : t('quota_settings.save_uncertain_body')
           }
           warn={!pending}
         >
@@ -286,6 +299,7 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
             true,
             save.checking
           )}
+          {unanswered && button(t('quota_settings.save_reload'), editor.reload)}
           {save.failure && (
             <span className={styles.warn}>
               {t('quota_settings.save_check_failed', { why: failureText(t, save.failure) })}
@@ -298,6 +312,9 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
     case 'rejected': {
       const sent = save.sent;
       const running = ranBefore(t, sent);
+      const revert = revertOf(sent);
+      // Without a policy, the shipped defaults run.
+      const back = revert?.kind === 'absent' ? runningName(t, 'unconfigured', '') : running;
       shown = (
         <Status
           head={
@@ -305,14 +322,14 @@ export function SaveStatus({ editor }: { editor: PolicyEditor }) {
               ? t('quota_settings.save_rejected', { next: short(sent.digest), running })
               : t('quota_settings.save_rejected_absent', { running })
           }
-          body={t('quota_settings.save_rejected_body', {
-            problem: `${save.problem.path}: ${save.problem.code}`,
-            running,
-          })}
+          body={t(
+            revert ? 'quota_settings.save_rejected_body' : 'quota_settings.save_rejected_body_fix',
+            { problem: `${save.problem.path}: ${save.problem.code}`, running: back }
+          )}
           warn
         >
-          {sent.kind === 'policy' && button(t('quota_settings.save_fix'), editor.fix)}
-          {button(t('quota_settings.save_revert', { running }), editor.revert)}
+          {(sent.kind === 'policy' || !revert) && button(t('quota_settings.save_fix'), editor.fix)}
+          {revert && button(t('quota_settings.save_revert', { running: back }), editor.revert)}
         </Status>
       );
       break;

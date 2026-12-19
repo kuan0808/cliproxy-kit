@@ -82,8 +82,11 @@ export interface Submission {
   bootId: string;
   /** The plugin's `load` when confirmed: a later load is one that can have read this write. */
   load: number;
-  /** What ran when confirmed: its mode, digest and, in policy or unconfigured mode, the policy. */
-  before: { mode: string; digest: string; effective: Effective | null };
+  /**
+   * What ran when confirmed: its mode, digest and, in policy or unconfigured mode, the policy;
+   * `verified` when that was a policy the plugin loaded without a rejection.
+   */
+  before: { mode: string; digest: string; effective: Effective | null; verified: boolean };
   /** The tag the write answered; '' until it answered. */
   writtenTag: string;
 }
@@ -141,6 +144,7 @@ const common = (
     mode: schema.active.mode,
     digest: schema.active.digest,
     effective: schema.active.effective,
+    verified: schema.active.mode === 'policy' && !schema.active.rejection,
   },
   writtenTag: '',
 });
@@ -193,18 +197,47 @@ export function verify(
 }
 
 /**
- * After a write whose answer never came, what a read of the file says of it: `not_saved` when the
- * file is untouched since it was read, or holds the settings as they were; `written` with the tag
- * to check when it holds exactly what was sent; `changed` when it holds something else.
+ * After a write whose answer never came, what a read of the file says of it: `unchanged` when the
+ * file still has the tag it was read with, so the write may still land; `written` with the tag to
+ * check when it holds exactly what was sent; `conflict` when another edit came first and the file
+ * holds the settings as they were, so the conditional write can no longer land; `changed` when it
+ * holds something else.
  */
 export function afterUnanswered(
   sent: Submission,
   file: PluginSettingsRead
-): { state: 'not_saved' } | { state: 'written'; tag: string } | { state: 'changed' } {
-  if (file.tag === sent.readTag) return { state: 'not_saved' };
+): { state: 'unchanged' | 'conflict' | 'changed' } | { state: 'written'; tag: string } {
+  if (file.tag === sent.readTag) return { state: 'unchanged' };
   if (sameValue(file.subtree, sent.expected)) return { state: 'written', tag: file.tag };
-  if (sameValue(file.subtree, sent.original)) return { state: 'not_saved' };
+  if (sameValue(file.subtree, sent.original)) return { state: 'conflict' };
   return { state: 'changed' };
+}
+
+/**
+ * What Revert puts back after `sent` was turned away, only ever a version this server verified:
+ * plugin settings that held no policy (`absent`), or the policy that ran checked when `sent` was
+ * confirmed. Null when the file held a policy the plugin never ran checked: only a fix is offered.
+ */
+export function revertOf(
+  sent: Submission
+):
+  | { kind: 'absent'; record: Record<string, unknown> }
+  | { kind: 'policy'; policy: Effective }
+  | null {
+  if (!Object.prototype.hasOwnProperty.call(sent.original, 'policy'))
+    return { kind: 'absent', record: sent.original };
+  return sent.before.verified && sent.before.effective
+    ? { kind: 'policy', policy: sent.before.effective }
+    : null;
+}
+
+/**
+ * The keys beside the policy that the file as `read` holds otherwise than `record`: putting
+ * `record` back would undo each, so a revert to it is refused while any remains.
+ */
+export function revertUndoes(record: Record<string, unknown>, read: PluginSettingsRead): Change[] {
+  const now = Object.fromEntries(Object.entries(read.subtree).filter(([key]) => key !== 'policy'));
+  return changes(now as Effective, record as Effective);
 }
 
 /** One setting the draft changes: its path, and its value before and after (undefined: not set). */
