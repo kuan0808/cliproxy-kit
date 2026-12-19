@@ -467,7 +467,7 @@ or command (`plugin/core/transfer.go`). Legacy settings and the shipped defaults
   names it as an `ask` step and is no broader than the recorded key. A new target, a broader
   wildcard, an alias, a raw command, a new client or a policy the plugin first loads without the
   flat fields before it gives no alert. The preview names such a kept step `legacy_alert`; it never
-  runs on its own.
+  runs on its own, and a main turn stopped there writes no route note, so the band shows the alert.
 - `manual` keeps the switch menu alone. No alert is offered, and a crossing step's code is
   `transfer_manual`.
 - `off` turns away every route to another provider than the requested model's. The plugin rejects

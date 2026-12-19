@@ -2,11 +2,15 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 // The two existing manual routes across providers under a policy's transfer mode (docs/adr/0015),
@@ -48,8 +52,9 @@ func (f *transferFixture) accounts() {
 	manualWeek(f.t, f.now, "a", "claude", 0)
 	manualWeek(f.t, f.now, "a2", "claude", 0)
 	manualWeek(f.t, f.now, "b", "codex", 0.7)
-	state.UpdateRegistry([]core.Registered{{ID: "a", Models: []string{transferSource}}, {ID: "a2", Models: []string{transferSource}},
-		{ID: "b", Models: []string{transferAlert, transferMenu}}})
+	state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{transferSource}},
+		{ID: "a2", Provider: "claude", Models: []string{transferSource}},
+		{ID: "b", Provider: "codex", Models: []string{transferAlert, transferMenu}}})
 }
 
 func (f *transferFixture) load(settings string) {
@@ -161,6 +166,28 @@ func TestTransferKeepsBothManualRoutesApart(t *testing.T) {
 	f.load(oldRule)
 	if got := f.alert(); got != "codex:"+transferAlert {
 		t.Fatalf("downgraded alert %q", got)
+	}
+}
+
+// A main turn after an equivalent adoption stops at the kept step silently, as 0.4.1 stopped at the
+// provider boundary: no route note takes the band's place of the "use gpt-5-sol" alert.
+func TestTransferAlertOutlivesAMainTurn(t *testing.T) {
+	f := newTransferFixture(t, oldRule)
+	f.load(keptYAML)
+	route := manualCall[pluginapi.ModelRouteResponse](t, pluginabi.MethodModelRoute, pluginapi.ModelRouteRequest{
+		RequestedModel: transferSource, SourceFormat: "claude", Headers: http.Header{"X-Claude-Code-Session-Id": {"s1"}},
+		Body: []byte(transferMain), AvailableProviders: []string{"claude", "codex"},
+		Metadata: map[string]any{cliproxyexecutor.CallerScopeMetadataKey: "owner", cliproxyexecutor.RequestPathMetadataKey: "/v1/messages"},
+	})
+	if route.Handled {
+		t.Fatalf("a policy step started a route: %+v", route)
+	}
+	v := f.session()
+	if v.Fallback == nil || v.Fallback.Provider+":"+v.Fallback.Model != "codex:"+transferAlert {
+		t.Fatalf("alert after a main turn: %+v", v.Fallback)
+	}
+	if v.RouteNote != "" {
+		t.Fatalf("route note masks the alert: %q", v.RouteNote)
 	}
 }
 

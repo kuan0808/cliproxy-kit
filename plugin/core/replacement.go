@@ -258,7 +258,8 @@ func spentOn(v ServingView) bool {
 // note is the walk's word for the session's route note: why a model that ran out took no
 // replacement; "" when it took one, when there was nothing to replace, and while an account
 // serving the model may still serve it (a reading or a membership the walk cannot check stops it
-// all the same) or a payer rule serves it on extra usage.
+// all the same), a payer rule serves it on extra usage, or the walk stops at the step that keeps
+// the band's use alert, which says it instead.
 func (w Replacement) note() string {
 	switch w.ReasonCode {
 	case ReplaceChosen, ReplaceUnrouted, ReplaceNoRule, ReplaceRuleEmpty, ReplaceNotMain, ReplaceSourceAvailable, ReplaceExtraServes:
@@ -270,6 +271,9 @@ func (w Replacement) note() string {
 	case ReplaceStepStopped:
 		for _, step := range w.Steps {
 			if step.Outcome == StepStopped {
+				if step.ReasonCode == StepLegacyAlert {
+					return ""
+				}
 				return w.Model + " is used up; its replacement " + step.Model + " cannot run: " + step.Reason
 			}
 		}
