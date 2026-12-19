@@ -285,17 +285,19 @@ for where in (MAIN, os.path.join(MAIN, 'src'), TREE):
     code, out, _ = run('show', '--session', SESSION, env=OPT_IN, cwd=where)
     check(code == 0 and told == [(BASE + 'session', 'web-app', 'github.com/made-up/web-app')], f'project from {where}: {told}')
     check(not any(HOME in v or 'secret' in v for s in told for v in s), f'a path or a credential went: {told}')
-# A git older than 2.31 echoes an option it does not know before the folder, and exits 0.
+# A git older than 2.31 echoes an option it does not know, here --path-format, before the folder,
+# and exits 0.
 OLD_GIT = os.path.join(HOME, 'old-git')
 os.makedirs(OLD_GIT)
 with open(os.path.join(OLD_GIT, 'git'), 'w') as f:
-    f.write('#!/bin/sh\nif [ "$1" = rev-parse ]; then echo --path-format=absolute; echo .git; else echo https://github.com/made-up/web-app.git; fi\n')
+    f.write('#!/bin/sh\nif [ "$1" = rev-parse ]; then for a; do case "$a" in --path-format=*) echo "$a";; esac; done; echo .git; '
+            'else echo https://github.com/made-up/web-app.git; fi\n')
 os.chmod(os.path.join(OLD_GIT, 'git'), 0o755)
 old_path = os.environ['PATH']
 os.environ['PATH'] = OLD_GIT + os.pathsep + old_path
 code, out, _ = run('show', '--session', SESSION, env=OPT_IN, cwd=MAIN)
 os.environ['PATH'] = old_path
-check(code == 0 and told == [(BASE + 'session', '', '')], f'from a git that echoes an option: {told}')
+check(code == 0 and told == [(BASE + 'session', 'web-app', 'github.com/made-up/web-app')], f'from a git older than 2.31: {told}')
 code, out, _ = run('show', '--session', SESSION, cwd=os.path.join(MAIN, 'src'))
 check(code == 0 and told == [(BASE + 'session', '', '')], f'without the opt-in: {told}')
 code, out, _ = run('show', '--session', SESSION, env=OPT_IN, cwd=LOOSE)

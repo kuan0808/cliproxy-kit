@@ -1596,10 +1596,12 @@ func mergeProjects(infos map[string]sessionInfo, home string) map[string]project
 		}
 		return "name:" + info.Project
 	}
-	// A repository on several devices is shown by its folder here, else by the first one; one folder
-	// by the name its companion gave, else by the first name, so every report shows the same.
+	// A repository on several devices is shown by a folder, the one here first, else the first one;
+	// one folder by the name its companion gave, else by the first name, so every report shows the same.
 	better := func(p, old project) bool {
 		switch {
+		case (p.path == "") != (old.path == ""):
+			return p.path != ""
 		case p.here != old.here:
 			return p.here
 		case p.path != old.path:

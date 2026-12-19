@@ -268,6 +268,21 @@ func TestARepositoryIsOneProjectOnEveryDevice(t *testing.T) {
 	}
 }
 
+// A session its companion named with no folder joins its repository, which keeps a folder, and so
+// never the one local folder of the repository's name.
+func TestARepositoryKeepsAFolderASessionWithNoneJoins(t *testing.T) {
+	for _, here := range []bool{false, true} {
+		refs := mergeProjects(map[string]sessionInfo{
+			"band":  {Project: "app", Path: "/Users/me/dev/app", Repo: true, Repository: "github.com/me/app", Remote: true, Device: "laptop"},
+			"sdk":   {Project: "app", Repository: "github.com/me/app", Remote: !here, Device: "laptop", named: true},
+			"local": {Project: "app", Path: "/Users/srv/app"},
+		}, "/Users/srv")
+		if refs["sdk"] != refs["band"] || refs["band"].Path != "/Users/me/dev/app" || refs["local"] == refs["band"] {
+			t.Fatalf("sdk here=%v: %+v", here, refs)
+		}
+	}
+}
+
 // Projects of one name stay apart however many parent folders they share.
 // A name made for a nested folder and one made to tell two projects apart must not meet: the
 // report sums by name, so two projects would show as one.

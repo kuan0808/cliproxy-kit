@@ -188,9 +188,9 @@ def project_headers(env):
         return r.stdout.strip() if r.returncode == 0 else ''
 
     # The repository's own git folder, shared by its worktrees: <repo>/.git, <repo>/.bare or <repo>.git.
-    # One line, relative to this folder or absolute; a git that echoes what it does not know says more.
+    # Relative to this folder or absolute, as every git since 2.13 prints it.
     common = git('rev-parse', '--git-common-dir')
-    if not common or '\n' in common or common.startswith('-'):
+    if not common:
         return {}
     common = os.path.abspath(common)
     base = os.path.basename(common)
