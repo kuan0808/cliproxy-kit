@@ -174,6 +174,7 @@ const status = () => ({
 /** The snapshot, with one Claude model so the editor's controls are drawn. */
 const snapshotNow = () => ({
   ...rawSnapshot,
+  boot_id: boot,
   providers: {
     ...rawSnapshot.providers,
     claude: { ...rawSnapshot.providers.claude, models: ['claude-opus-5-5'] },
@@ -357,15 +358,19 @@ const watch = (...pairs: [string, string][]) => {
 const short = (policy: unknown) => digestOf(policy).slice(0, 8);
 
 let editor: PolicyEditor;
-/** The next snapshot poll: App's `running`, its boot and policy status, read again. */
+/** The next snapshot poll: the snapshot and App's `running`, its boot and policy status, read again. */
 let poll: () => void = () => {};
 type Page = Awaited<ReturnType<typeof mount>>;
 const openSettings = async () => {
-  const live = normalizeQuotaPilotSnapshot(snapshotNow())!;
+  const read = () => normalizeQuotaPilotSnapshot(snapshotNow())!;
   const running = () => `${boot}|${JSON.stringify(status())}`;
   function Settings() {
     const [now, setNow] = useState(running);
-    poll = () => setNow(running());
+    const [live, setLive] = useState(read);
+    poll = () => {
+      setLive(read());
+      setNow(running());
+    };
     editor = usePolicyEditor(true, now);
     return createElement(QuotaSettings, {
       snapshot: live,
@@ -521,6 +526,31 @@ describe('Settings saves the policy through one conditional write and then only 
     expect(text()).toContain(`Checked the file and the plugin: revision ${short(sent)} runs.`);
     expect(editor.save.phase).toBe('applied');
     expect(editor.locked).toBe(false);
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('a restart that runs the saved revision checks the save at once, whatever its load count', async () => {
+    const page = await openSettings();
+    await save(page, idle(20));
+    const sent = { ...RUNNING, idle_poll_minutes: 20 };
+    const pending = `The file is saved; the plugin does not run revision ${short(sent)} yet.`;
+    const runs = `Running: a policy, revision ${short(sent)}`;
+    expect(text()).toContain(pending);
+
+    // The new boot counts its loads from zero: its first one is no higher than the save's.
+    const seen = watch([pending, runs], ['Saved, not running yet', runs]);
+    boot = 'boot-2';
+    plugin.load = 0;
+    deliver();
+    await page.run(() => poll());
+    await settle(300);
+    expect(seen()).toEqual([]);
+    expect(text()).toContain(runs);
+    expect(text()).toContain(
+      'The proxy restarted after the save, so Settings cannot say what runs.'
+    );
+    expect(text()).not.toContain('Checked the file and the plugin');
     expect(writes()).toHaveLength(1);
     page.unmount();
   });
@@ -1938,6 +1968,44 @@ describe('the earlier four fields convert only after an informed review, with a 
     await click(page, 'Check again');
     expect(text()).toContain('the ignored fields are gone');
     expect(plugin).toMatchObject({ mode: 'policy', digest: digestOf(RUNNING) });
+    page.unmount();
+  });
+
+  test('a cleanup, whose revision already runs, waits for a reload without saying it does not run', async () => {
+    fileWith({ enabled: true, idle_poll_minutes: 30, policy: structuredClone(RUNNING) });
+    deliver();
+    calls = [];
+    const page = await openSettings();
+    const runs = `Running: a policy, revision ${short(RUNNING)}`;
+    const seen = watch(
+      [`does not run revision ${short(RUNNING)} yet`, runs],
+      ['Saved, not running yet', runs]
+    );
+    await click(page, 'Remove ignored fields');
+    await page.run(() => button('Download backup')!.click());
+    await page.run(() => check('The copy is saved')!.click());
+    await click(page, 'Confirm removal and save');
+    expect(writes()).toHaveLength(1);
+    expect(text()).toContain(
+      `The file is saved. The plugin has not reloaded it yet; revision ${short(RUNNING)} still runs, and what it enforces does not change.`
+    );
+    expect(text()).toContain('Saved; reload pending');
+    expect(text()).toContain(runs);
+
+    // A snapshot with nothing new: it keeps waiting, and Check again still reads.
+    await page.run(() => poll());
+    await settle(300);
+    await click(page, 'Check again');
+    expect(editor.save.phase).toBe('pending');
+    expect(text()).toContain('Saved; reload pending');
+
+    deliver();
+    await page.run(() => poll());
+    await settle(300);
+    expect(seen()).toEqual([]);
+    expect(text()).toContain('the ignored fields are gone');
+    expect(editor.save.phase).toBe('applied');
+    expect(writes()).toHaveLength(1);
     page.unmount();
   });
 });

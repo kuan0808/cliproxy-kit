@@ -244,15 +244,23 @@ export const modeWithout = (settings: Record<string, unknown>) =>
     ? 'legacy'
     : 'unconfigured';
 
+/** What runs, with the boot that reported it: a load counts only within its boot. */
+export type Running = QuotaPilotPolicyStatus & { bootId: string };
+
+/** Whether `active`, what runs, already runs the revision `sent` put in the file. */
+export const runsDigest = (sent: Submission, active: QuotaPilotPolicyStatus) =>
+  sent.kind === 'policy' && active.mode === 'policy' && active.digest === sent.digest;
+
 /**
- * Whether `active`, what runs, is a load since the write that runs what `sent` put in the file and
- * turned nothing away. Only the reads after the write (`verify`) prove the save took effect.
+ * Whether `active`, what runs, is a load since the write, or one of another boot, that runs what
+ * `sent` put in the file and turned nothing away. Only the reads after the write (`verify`) prove
+ * the save took effect.
  */
-export const runsSent = (sent: Submission, active: QuotaPilotPolicyStatus) =>
-  active.load > sent.load &&
+export const runsSent = (sent: Submission, active: Running) =>
+  (active.bootId !== sent.bootId || active.load > sent.load) &&
   !active.rejection &&
   (sent.kind === 'policy'
-    ? active.mode === 'policy' && active.digest === sent.digest
+    ? runsDigest(sent, active)
     : !active.present && active.mode === modeWithout(sent.expected));
 
 /**
@@ -278,7 +286,7 @@ export function verify(
   const active = schema.active;
   // A load no later than the write's confirmation cannot have read it.
   if (active.load <= sent.load) return { state: 'pending' };
-  if (runsSent(sent, active)) return { state: 'applied' };
+  if (runsSent(sent, { ...active, bootId: schema.bootId })) return { state: 'applied' };
   // The file is as written since the write, so the latest load read it.
   if (active.rejection) return { state: 'rejected', problem: active.rejection };
   return { state: 'pending' };

@@ -16,7 +16,6 @@ import {
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { quotaPilotApi } from '@/services/api';
-import type { QuotaPilotPolicyStatus } from '@/types';
 import type { Effective } from '@/types/policy.gen';
 import {
   cleanupAllowed,
@@ -37,10 +36,12 @@ import {
   refusal,
   revertOf,
   revertUndoes,
+  runsDigest,
   runsSent,
   saveGate,
   type Backup,
   type Change,
+  type Running,
   without,
   type Difference,
 } from '../settingsSave';
@@ -850,7 +851,8 @@ function Status({
  * Where a save stands, at the top of Settings; nothing while none is under way. After a conflict
  * the comparison opens below it; Later or Escape closes it, and the line stays with Compare. A
  * pending save that what runs (`status`, as the Running card reads it) already shows is checked
- * at once, as Check again does, and never said not to run meanwhile.
+ * at once, as Check again does, and never said not to run meanwhile; one whose revision already
+ * ran before it, such as a cleanup, is said to wait for a reload.
  */
 export function SaveStatus({
   editor,
@@ -859,7 +861,7 @@ export function SaveStatus({
   choice = null,
 }: {
   editor: PolicyEditor;
-  status?: QuotaPilotPolicyStatus | null;
+  status?: Running | null;
   /** The models each provider's accounts registered, and the one edited, for order effects. */
   models?: ModelGroups;
   choice?: { provider: string; model: string } | null;
@@ -874,10 +876,13 @@ export function SaveStatus({
       head.current?.scrollIntoView?.({ block: 'nearest' });
   }, [save.phase]);
   const shows = save.phase === 'pending' && !!status && runsSent(save.sent, status);
+  const reloads = save.phase === 'pending' && !shows && !!status && runsDigest(save.sent, status);
   // Checked once for each status that shows it, when no check reads; one that fails waits for
   // Check again.
   const sighted =
-    shows && !save.checking && !save.failure ? `${status!.load}|${status!.digest}` : '';
+    shows && !save.checking && !save.failure
+      ? `${status!.bootId}|${status!.load}|${status!.digest}`
+      : '';
   const checkedFor = useRef('');
   useEffect(() => {
     if (!sighted || checkedFor.current === sighted) return;
@@ -936,18 +941,22 @@ export function SaveStatus({
               ? t('quota_settings.save_pending_seen', {
                   running: runningName(t, status!.mode, status!.digest),
                 })
-              : pending
-                ? sent.kind === 'policy'
-                  ? t('quota_settings.save_pending', { next: short(sent.digest) })
-                  : t('quota_settings.save_pending_absent')
-                : refusal(save.answer)
-                  ? t('quota_settings.save_refused', { answer: answerText(save.answer) })
-                  : save.answer
-                    ? t('quota_settings.save_uncertain_status', { answer: answerText(save.answer) })
-                    : t('quota_settings.save_uncertain')
+              : reloads
+                ? t('quota_settings.save_pending_reload', { running: short(sent.digest) })
+                : pending
+                  ? sent.kind === 'policy'
+                    ? t('quota_settings.save_pending', { next: short(sent.digest) })
+                    : t('quota_settings.save_pending_absent')
+                  : refusal(save.answer)
+                    ? t('quota_settings.save_refused', { answer: answerText(save.answer) })
+                    : save.answer
+                      ? t('quota_settings.save_uncertain_status', {
+                          answer: answerText(save.answer),
+                        })
+                      : t('quota_settings.save_uncertain')
           }
           body={
-            shows
+            shows || reloads
               ? undefined
               : pending
                 ? t('quota_settings.save_pending_body', { running: ranBefore(t, sent) })

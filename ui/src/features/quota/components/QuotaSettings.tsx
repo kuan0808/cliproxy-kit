@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } fro
 import { useTranslation } from 'react-i18next';
 import { openPluginsPage } from '@/host';
 import { useNow } from '@/hooks/useNow';
-import type { QuotaPilotPolicyProblem, QuotaPilotPolicyStatus, QuotaPilotSnapshot } from '@/types';
+import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
 import type { Effective, Target } from '@/types/policy.gen';
 import { getTypeLabel } from '@/utils/providers';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
@@ -37,6 +37,7 @@ import { ExportPanel, type ExportKind } from './QuotaSettingsExport';
 import { ReviewPanel, SaveStatus } from './QuotaSettingsSave';
 import { LocalSection } from './QuotaSettingsLocal';
 import { LOCAL_DEFAULTS, type LocalChoices } from '../localExamples';
+import type { Running } from '../settingsSave';
 import { blockText, labelText, saveStateText, valueText } from '../settingsSaveText';
 import styles from './QuotaSettings.module.scss';
 
@@ -98,13 +99,13 @@ type Finding = {
  * What runs: the snapshot's policy status, or the schema's when it is a later load on the same
  * boot, such as a save Settings just checked before the next snapshot arrives.
  */
-function runningStatus(snapshot: QuotaPilotSnapshot | null, editor: PolicyEditor) {
+function runningStatus(snapshot: QuotaPilotSnapshot | null, editor: PolicyEditor): Running | null {
   const schema = editor.schema;
-  const shown = snapshot?.policy ?? null;
+  const shown = snapshot?.policy ? { ...snapshot.policy, bootId: snapshot.bootId } : null;
   if (!schema) return shown;
-  if (!shown) return schema.active;
-  return schema.bootId === snapshot?.bootId && schema.active.load > shown.load
-    ? schema.active
+  if (!shown) return { ...schema.active, bootId: schema.bootId };
+  return schema.bootId === shown.bootId && schema.active.load > shown.load
+    ? { ...schema.active, bootId: schema.bootId }
     : shown;
 }
 
@@ -1387,7 +1388,7 @@ function ActionBar({
   onFirstProblem,
 }: {
   editor: PolicyEditor;
-  status: QuotaPilotPolicyStatus | null;
+  status: Running | null;
   /** How many problems the plugin found with the draft, a staged list's left out. */
   problems: number;
   onFirstProblem: () => void;
