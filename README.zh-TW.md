@@ -377,8 +377,9 @@ quota-session switch <account id> --session claude:<id>  # 先問 [y/N]
 p=darwin_arm64   # 或 darwin_amd64、linux_amd64、linux_arm64
 curl -fsSLO https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-session_$p.tar.gz
 curl -fsSLO https://github.com/kuan0808/cliproxy-kit/releases/latest/download/checksums.txt
-shasum -a 256 -c --ignore-missing checksums.txt   # 或 sha256sum -c --ignore-missing
-tar -xzf quota-session_$p.tar.gz && quota-session/setup install --link
+# Linux 上把 shasum -a 256 換成 sha256sum
+shasum -a 256 -c --ignore-missing checksums.txt &&
+  tar -xzf quota-session_$p.tar.gz && quota-session/setup install --link
 ```
 
 需要 Python 3.9 以上的 `python3`。`setup` 會先用封存檔的 manifest 檢查每個檔案，把這個版本放進 `~/.local/share/cliproxy-kit/quota-session/`（有設定 `$XDG_DATA_HOME` 時放在它底下），再把 `~/.local/bin/quota-session` 連到它。不加 `--link` 就不會放進 `PATH`：用 `setup` 印出的路徑執行。`setup` 不會取代不是它加的 `quota-session`；`~/.local/bin` 不在 `PATH` 裡，或 `PATH` 上有另一個 `quota-session` 排在前面時會告訴你。它不會連 proxy，也不會寫入任何 key。

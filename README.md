@@ -604,8 +604,9 @@ Against quota-pilot 0.4.1 or older it shows the accounts alone and says switch i
 p=darwin_arm64   # or darwin_amd64, linux_amd64, linux_arm64
 curl -fsSLO https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-session_$p.tar.gz
 curl -fsSLO https://github.com/kuan0808/cliproxy-kit/releases/latest/download/checksums.txt
-shasum -a 256 -c --ignore-missing checksums.txt   # or sha256sum -c --ignore-missing
-tar -xzf quota-session_$p.tar.gz && quota-session/setup install --link
+# on Linux, use sha256sum in place of shasum -a 256
+shasum -a 256 -c --ignore-missing checksums.txt &&
+  tar -xzf quota-session_$p.tar.gz && quota-session/setup install --link
 ```
 
 It needs Python 3.9 or newer as `python3`. `setup` checks each file against the archive's manifest,
