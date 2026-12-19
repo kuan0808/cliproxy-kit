@@ -425,9 +425,9 @@ function ContextCard({
           })}
         </select>
       </div>
-      <p className={styles.muted}>{t('quota_settings.context_scope', { model: shown })}</p>
       {model ? (
         <>
+          <p className={styles.muted}>{t('quota_settings.context_scope', { model: shown })}</p>
           <NumberField
             path="context_lengths"
             id={fieldId('context_lengths')}

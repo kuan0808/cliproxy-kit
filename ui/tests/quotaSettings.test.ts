@@ -790,6 +790,7 @@ describe('the finder reaches any setting from the search', () => {
       `There is no model to set a context limit for. ${filtered}`
     );
     expect(document.body.textContent).not.toContain('nothing to order');
+    expect(document.body.textContent).not.toContain('Applies to');
     page.unmount();
   });
 });
