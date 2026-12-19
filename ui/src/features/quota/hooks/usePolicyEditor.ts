@@ -450,9 +450,9 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       if (saveRef.current !== saving) return;
       const sent = submit(atWrite);
       if (!sent || !sameRun(fresh, atWrite)) {
-        const file = await quotaPilotApi.readPluginSettings();
+        const file = await quotaPilotApi.readPluginSettings().catch(() => null);
         if (saveRef.current !== saving) return;
-        if (file.tag !== read.tag) setSave({ phase: 'conflict', sent: reviewed });
+        if (file && file.tag !== read.tag) setSave({ phase: 'conflict', sent: reviewed });
         else openReview(review.policy, review.record, now.back, 'changed');
         return;
       }

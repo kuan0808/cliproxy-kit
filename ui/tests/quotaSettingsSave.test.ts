@@ -434,6 +434,27 @@ describe('Settings saves the policy through one conditional write and then only 
     page.unmount();
   });
 
+  test('what runs changed and the file read after it fails: the review opens again and says what runs changed, never that it could not be read', async () => {
+    setStanza({ ...stanza(), policy: { ...RUNNING, idle_poll_minutes: 30 } });
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    deliver();
+    slowRead = Promise.reject(new TypeError('Failed to fetch'));
+    slowRead.catch(() => {});
+    await click(page, 'Confirm save');
+
+    expect(writes()).toHaveLength(0);
+    expect(editor.save.phase).toBe('review');
+    expect(text()).toContain(
+      'Nothing was saved: what runs changed since this review. Check the changes again.'
+    );
+    expect(text()).not.toContain('could not be read just before the write');
+    const save = editor.save as Extract<PolicyEditor['save'], { phase: 'review' }>;
+    expect(save.review?.schema.active.effective?.idle_poll_minutes).toBe(30);
+    page.unmount();
+  });
+
   test('the read before the write fails: nothing is written, the review stays open with the failure, and Confirm save tries again', async () => {
     const page = await openSettings();
     await edit(page, idle(20));
