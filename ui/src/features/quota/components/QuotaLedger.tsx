@@ -52,7 +52,7 @@ import {
   type PickRow,
 } from '../pickModel';
 import type { QuotaPilotExtraUsage, QuotaPilotObserved, QuotaPilotSnapshot } from '@/types';
-import { rankText, rankTone, retryWhen, updatedText } from '../pickText';
+import { rankParts, rankTone, retryWhen, updatedText } from '../pickText';
 import { PickPanel } from './QuotaPick';
 import { lastingOf, type Lasting } from '../timelineModel';
 import {
@@ -859,9 +859,11 @@ function LedgerRowItem({
             {pickRow.takeover && (
               <span className={styles.tag}>{t('quota_ledger.pick_takes_over')}</span>
             )}
-            <span className={styles.rank} data-tone={rankTone(pickRow.row.reasonCode)}>
-              {rankText(t, pickRow.row, now, locale)}
-            </span>
+            {rankParts(t, pickRow.row, now, locale).map((part) => (
+              <span key={part} className={styles.rank} data-tone={rankTone(pickRow.row.reasonCode)}>
+                {part}
+              </span>
+            ))}
           </>
         ) : blocked ? (
           <span className={styles.blocked}>{reason}</span>

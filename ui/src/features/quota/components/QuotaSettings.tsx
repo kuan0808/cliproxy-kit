@@ -17,7 +17,7 @@ import { compareProviders } from '../ledgerModel';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
 import { modelChoice, parseModelChoice, type LedgerPick } from '../pickModel';
-import { rankText, type NameOfRow } from '../pickText';
+import { rankParts, type NameOfRow } from '../pickText';
 import * as drafts from '../settingsDraft';
 import { failureText, modelName } from '../usageFormat';
 import { References } from './QuotaPick';
@@ -689,10 +689,10 @@ function AccountOrder({
   // has left and when it resets instead.
   const rowFacts = (id: string) => {
     const row = pick?.rows.get(id)?.row;
-    if (!row) return '';
+    if (!row) return [];
     const params = { ...row.params };
     delete params.listed_position;
-    return rankText(t, { ...row, params }, now, locale);
+    return rankParts(t, { ...row, params }, now, locale);
   };
   // An account matches by its label or its reference, wherever it is shown.
   const referenceOf = (id: string) => signIns.find((row) => row.id === id)?.reference ?? '';
@@ -754,7 +754,7 @@ function AccountOrder({
                 name: row ? row.label : t('quota_settings.unknown_account'),
                 detail: row
                   ? rowFacts(row.id)
-                  : t('quota_settings.unknown_reference', { reference }),
+                  : [t('quota_settings.unknown_reference', { reference })],
                 warn: !row,
                 match: matches(search, row?.label ?? '', reference),
               };
@@ -799,7 +799,7 @@ function AccountOrder({
             <li key={id} data-match={matches(search, labelOf(id), referenceOf(id)) || undefined}>
               <span className={styles.num}>{index + 1}</span>
               <span className={styles.itemName}>{labelOf(id)}</span>
-              <span className={styles.itemDetail}>{rowFacts(id)}</span>
+              <Detail parts={rowFacts(id)} />
             </li>
           ))}
         </ol>
@@ -997,8 +997,8 @@ function Replacements({
             // The box below explains every step; a row repeats only why one is skipped.
             detail:
               step.provider !== provider || !registered(step)
-                ? stepText(step, index, rule.steps.length)
-                : '',
+                ? [stepText(step, index, rule.steps.length)]
+                : [],
             inactive: step.provider !== provider && crossing(step) !== 'legacy_alert',
             match: matches(search, step.model, modelName(step.model)),
             control:
@@ -1233,11 +1233,25 @@ function TransferCard({
   );
 }
 
+/** A row's facts, each part on its own line, so none wraps on a '·' between them. */
+function Detail({ parts, warn }: { parts: string[]; warn?: boolean }) {
+  if (parts.length === 0) return null;
+  return (
+    <span className={warn ? styles.itemWarn : styles.itemDetail}>
+      {parts.map((part) => (
+        <span key={part} className={styles.detailPart}>
+          {part}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 interface Item {
   key: string;
   name: string;
   meta?: string;
-  detail: string;
+  detail: string[];
   warn?: boolean;
   inactive?: boolean;
   match?: boolean;
@@ -1315,9 +1329,7 @@ function OrderedList({
               {item.name}
               {item.meta && <span className={styles.itemMeta}>{item.meta}</span>}
             </span>
-            {item.detail && (
-              <span className={item.warn ? styles.itemWarn : styles.itemDetail}>{item.detail}</span>
-            )}
+            <Detail parts={item.detail} warn={item.warn} />
           </span>
           <span className={styles.itemActions}>
             {item.control}

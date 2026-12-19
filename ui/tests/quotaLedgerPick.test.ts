@@ -22,7 +22,7 @@ import {
   withinClaude,
   type LedgerPick,
 } from '@/features/quota/pickModel';
-import { rankText } from '@/features/quota/pickText';
+import { rankParts, rankText } from '@/features/quota/pickText';
 import type { QuotaPilotModelView, QuotaPilotObserved } from '@/types';
 import { rawModelView } from './fixtures/quotaPilotModelView';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
@@ -178,6 +178,10 @@ describe('the likely pick, from the model snapshot', () => {
     );
     expect(words.match(/00:30/g)).toHaveLength(1);
     expect(words).not.toContain('The earliest an account can serve again');
+    // In the row's narrow cell each part is a line of its own, so no line starts or ends on '·'.
+    expect(ledger(pick)).toMatch(
+      /data-tone="resting">Resting<\/span><span class="[^"]*rank[^"]*" data-tone="resting">back at 00:30, in\u00a0about\u00a030\u00a0min<\/span>/
+    );
     expect(words.toLowerCase()).not.toMatch(/stop|wait/);
 
     // C3 is worded only for a path qualified to stop, which none is: a synthetic plugin answer.
@@ -459,6 +463,13 @@ describe('the pick in words', () => {
     expect(words('resting', { until: '2026-10-04T00:20:00Z' })).toBe(
       'Resting · back at 00:20, in\u00a0about\u00a020\u00a0min'
     );
+    const parts = (reasonCode: string, params: Record<string, string>) =>
+      rankParts(i18n.t, { ...row, reasonCode, params, backAtMs: null }, NOW_MS, 'en');
+    expect(parts('used_up', { window: '7d', back_at: '2026-10-04T02:00:00Z' })).toEqual([
+      'Weekly quota used up',
+      'back in 2 hours',
+    ]);
+    expect(parts('used_up', { window: '7d' })).toEqual(['Weekly quota used up']);
     expect(words('not_offered', {})).toBe('Not offered now');
     expect(words('not_registered', {})).toBe('The proxy does not run this model on it');
     expect(words('quota_unknown', { window: '7d_fable' })).toBe('Weekly Fable quota not known');

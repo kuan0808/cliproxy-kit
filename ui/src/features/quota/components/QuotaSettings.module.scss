@@ -299,6 +299,10 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   color: var(--warning-text);
 }
 
+.detailPart {
+  display: block;
+}
+
 .itemActions {
   display: inline-flex;
   align-items: center;

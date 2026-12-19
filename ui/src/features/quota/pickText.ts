@@ -80,23 +80,33 @@ const instant = (value: string | undefined) => {
 };
 
 /** Why a decision row ranks where it does, or was left out, in words; by its code alone. */
-export function rankText(
+export const rankText = (
   t: TFunction,
   row: QuotaPilotDecisionRow,
   now: number,
   locale?: string
-): string {
+): string => rankParts(t, row, now, locale).join(' · ');
+
+/** The same words in their parts, so a narrow cell gives each its own line and none breaks on '·'. */
+export function rankParts(
+  t: TFunction,
+  row: QuotaPilotDecisionRow,
+  now: number,
+  locale?: string
+): string[] {
   const { params } = row;
   const quota = quotaOf(t, params.window ?? '', locale);
   const back = row.backAtMs ?? instant(params.back_at);
   const backText = back !== null && back > now ? whenText(back, now, locale) : '';
+  const withBack = (first: string) =>
+    backText ? [first, t('quota_ledger.pick_rank_back', { when: backText, about: '' })] : [first];
   switch (row.reasonCode) {
     case 'ready': {
       // Ranked by the policy's account order (reason_params.order_by): its place, or what is left.
       if (params.listed_position)
-        return t('quota_ledger.pick_rank_listed', { position: params.listed_position });
+        return [t('quota_ledger.pick_rank_listed', { position: params.listed_position })];
       if (params.left_percent && params.window)
-        return t('quota_ledger.pick_rank_left', { quota, left: params.left_percent });
+        return [t('quota_ledger.pick_rank_left', { quota, left: params.left_percent })];
       const reset = instant(params.reset_at);
       if (!params.window) break;
       const ready =
@@ -106,47 +116,45 @@ export function rankText(
             ? t('quota_ledger.pick_rank_reset_unknown', { quota })
             : t('quota_ledger.pick_rank_ready_plain', { quota });
       if (params.order_fallback === 'unlisted')
-        return t('quota_ledger.pick_rank_unlisted', { rank: ready });
+        return [ready, t('quota_ledger.pick_rank_unlisted')];
       if (params.order_fallback === 'identity_unverified')
-        return t('quota_ledger.pick_rank_unverified', { rank: ready });
-      return ready;
+        return [ready, t('quota_ledger.pick_rank_unverified')];
+      return [ready];
     }
     case 'quota_unknown':
-      return params.window
-        ? t('quota_ledger.pick_rank_unknown', { quota })
-        : t('quota_ledger.reason_unknown');
+      return [
+        params.window
+          ? t('quota_ledger.pick_rank_unknown', { quota })
+          : t('quota_ledger.reason_unknown'),
+      ];
     case 'nonweekly_measured':
-      return t('quota_ledger.reason_nonweekly');
+      return [t('quota_ledger.reason_nonweekly')];
     case 'five_hour_low':
       if (!params.window) break;
-      return t(backText ? 'quota_ledger.pick_rank_low_back' : 'quota_ledger.pick_rank_low', {
-        quota,
-        floor: params.floor_percent ?? '',
-        when: backText,
-      });
+      return withBack(
+        t('quota_ledger.pick_rank_low', { quota, floor: params.floor_percent ?? '' })
+      );
     case 'used_up':
       if (!params.window) break;
-      return t(backText ? 'quota_ledger.pick_rank_used_back' : 'quota_ledger.pick_rank_used', {
-        quota,
-        when: backText,
-      });
+      return withBack(t('quota_ledger.pick_rank_used', { quota }));
     case 'resting': {
       const until = instant(params.until) ?? back;
+      const resting = t('quota_ledger.pick_rank_resting');
       return until !== null && until > now
-        ? t('quota_ledger.pick_rank_resting', retryWhen(t, until, now, locale))
-        : t('quota_ledger.pick_rank_resting_plain');
+        ? [resting, t('quota_ledger.pick_rank_back', retryWhen(t, until, now, locale))]
+        : [resting];
     }
     case 'disabled':
-      return t('quota_ledger.reason_disabled');
+      return [t('quota_ledger.reason_disabled')];
     case 'cooling_other_model':
-      return t('quota_ledger.reason_cooling');
+      return [t('quota_ledger.reason_cooling')];
     case 'not_offered':
-      return t('quota_ledger.pick_rank_not_offered');
+      return [t('quota_ledger.pick_rank_not_offered')];
     case 'not_registered':
-      return t('quota_ledger.pick_rank_not_registered');
+      return [t('quota_ledger.pick_rank_not_registered')];
   }
   // A code this page does not know: the plugin's sentence, and nothing follows from it.
-  return row.reason || t('quota_ledger.pick_no_explanation');
+  return [row.reason || t('quota_ledger.pick_no_explanation')];
 }
 
 /** How a rank reads: red where the account cannot serve now, orange for a rest. */

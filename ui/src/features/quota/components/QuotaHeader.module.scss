@@ -64,6 +64,7 @@ $meta-sep: 24px;
 
     &::before {
       // Drawn only: no alternative text, so a screen reader reads the parts alone.
+      content: '·';
       content: '·' / '';
       position: absolute;
       left: 0;
