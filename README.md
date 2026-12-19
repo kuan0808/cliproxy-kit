@@ -933,8 +933,9 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
   `quota-session` when you run [its install lines](#in-a-terminal) again.
 - **From 0.4.1 to 0.5.0:** one installation for every part. quota-pilot picks as before until you
   adopt a policy yourself.
-  1. Update quota-pilot from the panel's Plugin Store; the store loads it without a restart.
-     CLIProxyAPI needs no update or restart: 8.0.66 is still the oldest supported.
+  1. Check which CLIProxyAPI runs: the panel shows it, while Homebrew lists every version
+     installed. 8.0.66 or newer needs no update or restart; it is still the oldest supported.
+     Then update quota-pilot from the panel's Plugin Store; the store loads it without a restart.
   2. Update the band: `claude plugin update quota-band@cliproxy-kit`, then `/reload-plugins`.
   3. Optional: run the two `quota-pool` install lines again, and install
      [`quota-session`](#in-a-terminal).

@@ -541,7 +541,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 
 - **更新：** 面板的插件商店會提供 quota-pilot 的新版本，商店一裝好，proxy 就改跑新版，不必重新啟動。手動用同一個檔名蓋掉舊的程式庫，要等 proxy 重新啟動才會跑新版，重新啟動會中斷所有正在經過它的請求。額度列用 `claude plugin update quota-band@cliproxy-kit` 更新，或在 `/plugin` 的 **Marketplaces** 開啟自動更新；執行中的 session 用 `/reload-plugins` 載入新版。從 0.1.19 升到 0.1.20 只要更新額度列，proxy 外掛的行為沒有變更。`quota-pool` 和它的 skill 只要再跑一次那兩行安裝指令就會更新，`quota-session` 則是再跑一次[它的安裝指令](#在終端機裡)。
 - **從 0.4.1 升到 0.5.0：** 所有部分一次安裝。在你自己改用 policy 之前，quota-pilot 選帳號的方式不變。
-  1. 到面板的插件商店更新 quota-pilot；商店會直接載入，不必重新啟動。CLIProxyAPI 不必更新或重新啟動：最低支援版本仍是 8.0.66。
+  1. 先確認正在執行的 CLIProxyAPI 版本：面板會顯示，Homebrew 則會列出所有已安裝的版本。8.0.66 或更新的版本不必更新或重新啟動，最低支援版本仍是 8.0.66。接著到面板的插件商店更新 quota-pilot；商店會直接載入，不必重新啟動。
   2. 更新額度列：`claude plugin update quota-band@cliproxy-kit`，再執行 `/reload-plugins`。
   3. 選用：再跑一次 `quota-pool` 的兩行安裝指令，並安裝 [`quota-session`](#在終端機裡)。
   - **新功能：** 頁面的**設定**檢視可以預覽 policy 並匯出，也能照檔案原樣備份；它不會儲存，因為還沒有任何 CLIProxyAPI 證明過有保護的儲存（見疑難排解的「只能匯出」）。policy v1 新增帳號順序和每個模型各自的替代清單。帳本會寫出可能分到的帳號和原因。另有 `quota-pool --schema-version 2` 和 `--session`、`quota-session` 和 Codex 狀態列，以及 Gemini 用量。[各功能的支援範圍](docs/architecture.md#what-this-release-runs-where)列出哪些已檢查、哪些還不能用：新的跨供應商路由、提醒、所有帳號都在暫停時擋下新 session，以及直接儲存。

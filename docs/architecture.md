@@ -2396,7 +2396,8 @@ command, a language, a control's words), or raises the oldest CLIProxyAPI or Quo
 0.5.0 takes the middle number: the upgrade alone removes nothing, but adopting policy v1 adds the
 caller-scope condition below, which can end a fallback a 0.4.1 installation ran.
 
-**One installation.** Update quota-pilot from the Plugin Store (the store loads it without a
+**One installation.** Check which CLIProxyAPI runs (the panel shows it; Homebrew lists every
+version installed), update quota-pilot from the Plugin Store (the store loads it without a
 restart), then the band, then, if wanted, `quota-pool` with its skill and the `quota-session`
 archive. Nothing here upgrades or restarts CLIProxyAPI, and the oldest one supported stays 8.0.66
 ([ADR-0010](adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)); no 8.1 pick id is
