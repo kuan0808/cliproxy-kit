@@ -98,18 +98,19 @@ const errorOf = (body: string) => {
  * verdict on a draft it turns away (400, 413, 422).
  */
 async function send(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   path: string,
   json?: unknown,
-  answered: readonly number[] = []
+  answered: readonly number[] = [],
+  extra: Record<string, string> = {}
 ): Promise<{ data: unknown; headers: Headers }> {
   const used = currentKey();
   const response = await fetch(path, {
     method,
     headers:
       json === undefined
-        ? { Authorization: `Bearer ${used}` }
-        : { Authorization: `Bearer ${used}`, 'Content-Type': 'application/json' },
+        ? { ...extra, Authorization: `Bearer ${used}` }
+        : { ...extra, Authorization: `Bearer ${used}`, 'Content-Type': 'application/json' },
     body: json === undefined ? undefined : JSON.stringify(json),
     cache: 'no-store',
     // Covers reading the body too.
@@ -147,4 +148,10 @@ export const apiClient = {
   /** Sends a JSON body; an `answered` status returns its JSON body instead of throwing. */
   postJson: (path: string, json: unknown, answered: readonly number[] = []) =>
     call('POST', path, json, answered),
+  /**
+   * Replaces what a path holds with a JSON body, only if the resource is still the one `ifMatch`
+   * tags, with the answer's headers. Sent once: a failed or unanswered write is never repeated.
+   */
+  putIfMatch: (path: string, json: unknown, ifMatch: string) =>
+    send('PUT', path, json, [], { 'If-Match': ifMatch }),
 };

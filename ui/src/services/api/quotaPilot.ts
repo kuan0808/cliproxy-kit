@@ -23,6 +23,7 @@ import type {
   QuotaPilotPolicySchema,
   QuotaPilotPolicyStatus,
   QuotaPilotPolicyVerdict,
+  PluginSettingsRead,
   QuotaPilotProvider,
   QuotaPilotRefreshResult,
   QuotaPilotServing,
@@ -68,6 +69,15 @@ export const CLAUDE_MODEL_COOLING_PATH =
   '/v8/management/config/upstream/claude/model-level-cooling';
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+/** A strong entity tag, quotes included, as `If-Match` sends it back; '' for none or a weak one. */
+const strongTag = (headers: Headers) => {
+  const tag = headers.get('ETag')?.trim() ?? '';
+  return /^"[^"]+"$/.test(tag) ? tag : '';
+};
+
+/** The server a management answer names (`X-CPA-SERVER-ID`); '' when it names none. */
+const serverOf = (headers: Headers) => headers.get('X-CPA-SERVER-ID')?.trim() ?? '';
 
 const asStrings = (value: unknown): string[] =>
   Array.isArray(value) ? value.map(asString).filter(Boolean) : [];
@@ -291,6 +301,7 @@ const normalizePolicyStatus = (value: unknown): QuotaPilotPolicyStatus | null =>
     present: value.present === true,
     ignoredFields: asStrings(value.ignored_fields),
     rejection: normalizeProblem(value.rejection),
+    load: asNumber(value.load),
   };
 };
 
@@ -362,6 +373,7 @@ export function normalizeQuotaPilotPolicySchema(
     bootId: isRecord(value.server) ? asString(value.server.boot_id) : '',
     pluginVersion: isRecord(value.server) ? asString(value.server.version) : '',
     host,
+    server: '',
     active: {
       ...status,
       effective: asPolicy(isRecord(value.active) ? value.active.effective : null),
@@ -1100,7 +1112,7 @@ export const quotaPilotApi = {
     const host = headers.get('X-CPA-VERSION')?.trim() ?? '';
     const schema = normalizeQuotaPilotPolicySchema(data, host);
     if (!schema) throw new Error('quota-pilot returned a malformed policy schema');
-    return schema;
+    return { ...schema, server: serverOf(headers) };
   },
 
   /**
@@ -1109,10 +1121,34 @@ export const quotaPilotApi = {
    * stanza with nothing in it is an empty mapping.
    */
   async getPluginSettings(): Promise<Record<string, unknown>> {
-    const settings = await apiClient.get(PLUGIN_SETTINGS_PATH);
-    if (settings === null) return {};
-    if (!isRecord(settings)) throw new Error('the plugin settings are not a mapping');
-    return settings;
+    return (await quotaPilotApi.readPluginSettings()).subtree;
+  },
+
+  /**
+   * The plugin settings as `getPluginSettings` reads them, with the strong tag the proxy gave the
+   * whole file (`ETag`, '' when it gave none or a weak one) and the server that answered
+   * (`X-CPA-SERVER-ID`, '' when unnamed).
+   */
+  async readPluginSettings(): Promise<PluginSettingsRead> {
+    const { data, headers } = await apiClient.getWithHeaders(PLUGIN_SETTINGS_PATH);
+    if (data !== null && !isRecord(data)) throw new Error('the plugin settings are not a mapping');
+    return { subtree: data ?? {}, tag: strongTag(headers), server: serverOf(headers) };
+  },
+
+  /**
+   * Replaces the policy (`policy`, the child) or the whole plugin settings (`settings`, the
+   * parent, for a first policy) in the proxy's file, only while the file is still the one `tag`
+   * names. Sent once; a 409 or 412 is an `ApiError` with that status and nothing was written.
+   * Answers the new file's tag and the server that wrote it.
+   */
+  async writePluginSettings(
+    at: 'policy' | 'settings',
+    value: unknown,
+    tag: string
+  ): Promise<{ tag: string; server: string }> {
+    const path = at === 'policy' ? `${PLUGIN_SETTINGS_PATH}/policy` : PLUGIN_SETTINGS_PATH;
+    const { headers } = await apiClient.putIfMatch(path, value, tag);
+    return { tag: strongTag(headers), server: serverOf(headers) };
   },
 
   /** Checks a draft policy with the plugin's own compiler. It writes nothing. */

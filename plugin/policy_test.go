@@ -133,6 +133,36 @@ func TestPolicyRejection(t *testing.T) {
 	}
 }
 
+// Settings ties a rejection to the load that delivered a file it saved by `policy.load`: how many
+// times this boot the host delivered the settings, each counted whether the plugin ran them or
+// turned them away, in the snapshot and in schema's `active` alike.
+func TestPolicyLoadCounts(t *testing.T) {
+	p := newPanel(t)
+	schemaLoad := func() int64 {
+		t.Helper()
+		var resp pluginapi.ManagementResponse
+		p.call(pluginabi.MethodManagementHandle, pluginapi.ManagementRequest{Path: "/v0/management/quota-pilot/schema", Method: "GET"}, &resp)
+		return gjson.GetBytes(resp.Body, "active.load").Int()
+	}
+	first := p.load("enabled: true\n", true)
+	if first.Get("policy.load").Int() != 1 || schemaLoad() != 1 {
+		t.Fatal(first.Get("policy"))
+	}
+	good := p.load("policy: {version: 1, idle_poll_minutes: 22}\n", false)
+	bad := p.load("policy: {version: 9}\n", false)
+	if good.Get("policy.load").Int() != 2 || bad.Get("policy.load").Int() != 3 || schemaLoad() != 3 ||
+		!bad.Get("policy.rejection").Exists() || bad.Get("policy.digest").Str != good.Get("policy.digest").Str {
+		t.Fatal(good.Get("policy"), bad.Get("policy"))
+	}
+	again := p.load("policy: {version: 1, idle_poll_minutes: 22}\n", false)
+	if again.Get("policy.load").Int() != 4 || again.Get("policy.rejection").Exists() {
+		t.Fatal(again.Get("policy"))
+	}
+	if restarted := p.load("enabled: true\n", true); restarted.Get("policy.load").Int() != 1 || restarted.Get("boot_id").Str == first.Get("boot_id").Str {
+		t.Fatal(restarted.Get("policy"))
+	}
+}
+
 func (p *panel) firstTurn(session string, want bool) {
 	p.t.Helper()
 	state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}})

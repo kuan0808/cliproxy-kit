@@ -149,6 +149,11 @@ export interface QuotaPilotPolicyStatus {
   ignoredFields: string[];
   /** Why the latest settings were turned away; the previous ones still run. */
   rejection: QuotaPilotPolicyProblem | null;
+  /**
+   * How many times this boot the host delivered the settings, the latest included, whether they
+   * ran or were turned away; 0 from a plugin that does not count them.
+   */
+  load: number;
 }
 
 /**
@@ -163,6 +168,17 @@ export interface QuotaPilotPolicyField {
   below: number | null;
   step: number;
   unit: string;
+}
+
+/**
+ * `plugins.configs.quota-pilot` as the proxy's file holds it, with the strong tag of the whole
+ * file (`ETag`, quotes included; '' when the proxy gave none or a weak one) and the server that
+ * answered (`X-CPA-SERVER-ID`; '' when unnamed).
+ */
+export interface PluginSettingsRead {
+  subtree: Record<string, unknown>;
+  tag: string;
+  server: string;
 }
 
 /** The policy operations' `schema` answer, as Settings reads it. */
@@ -182,6 +198,8 @@ export interface QuotaPilotPolicySchema {
   pluginVersion: string;
   /** The proxy's CLIProxyAPI version as its answer named it (`X-CPA-VERSION`); '' if it did not. */
   host: string;
+  /** The server that answered (`X-CPA-SERVER-ID`); '' if it named none. */
+  server: string;
   /** The running status and, in policy or unconfigured mode, the running policy in full. */
   active: QuotaPilotPolicyStatus & { effective: Effective | null };
 }

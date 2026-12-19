@@ -33,6 +33,8 @@ import {
 import { PickAnswer } from './QuotaSettingsPick';
 import { LimitsSection, NumberField } from './QuotaSettingsLimits';
 import { ExportPanel, type ExportKind } from './QuotaSettingsExport';
+import { ReviewPanel, SaveStatus } from './QuotaSettingsSave';
+import { blockText, saveStateText } from '../settingsSaveText';
 import styles from './QuotaSettings.module.scss';
 
 /** The providers whose accounts quota-pilot picks, so the only ones an account order names. */
@@ -83,6 +85,20 @@ type Finding = {
   help: string;
   why: string;
 };
+
+/**
+ * What runs: the snapshot's policy status, or the schema's when it is a later load on the same
+ * boot, such as a save Settings just checked before the next snapshot arrives.
+ */
+function runningStatus(snapshot: QuotaPilotSnapshot | null, editor: PolicyEditor) {
+  const schema = editor.schema;
+  const shown = snapshot?.policy ?? null;
+  if (!schema) return shown;
+  if (!shown) return schema.active;
+  return schema.bootId === snapshot?.bootId && schema.active.load > shown.load
+    ? schema.active
+    : shown;
+}
 
 export function QuotaSettings({
   snapshot,
@@ -217,6 +233,7 @@ export function QuotaSettings({
 
   return (
     <section className={styles.settings} aria-label={t('quota_settings.title')}>
+      <SaveStatus editor={editor} />
       <SurfaceNote snapshot={snapshot} editor={editor} />
       <div className={styles.sections} role="group" aria-label={t('quota_settings.section_label')}>
         {SETTINGS_SECTIONS.map((name) => (
@@ -310,18 +327,21 @@ export function QuotaSettings({
             : t('quota_settings.loading')}
         </p>
       ) : section === 'limits' ? (
-        <LimitsSection
-          snapshot={snapshot}
-          editor={editor}
-          choice={edited}
-          options={options}
-          onChoice={onChoice}
-          problems={byField}
-          noModel={noModel}
-          now={nowProp}
-        />
+        // A save under way locks every control of the draft (usePolicyEditor ignores edits too).
+        <fieldset className={styles.lock} disabled={editor.locked}>
+          <LimitsSection
+            snapshot={snapshot}
+            editor={editor}
+            choice={edited}
+            options={options}
+            onChoice={onChoice}
+            problems={byField}
+            noModel={noModel}
+            now={nowProp}
+          />
+        </fieldset>
       ) : (
-        <>
+        <fieldset className={styles.lock} disabled={editor.locked}>
           {!chosen ? (
             <p className={styles.muted}>
               {all.length === 0 ? t('quota_settings.no_models') : noModel}
@@ -340,14 +360,14 @@ export function QuotaSettings({
             />
           )}
           <TransferCard editor={editor} problems={byField} />
-        </>
+        </fieldset>
       )}
 
       {ready && <ProblemList problems={loose} />}
       {editor.history && (
         <ActionBar
           editor={editor}
-          status={snapshot?.policy ?? editor.schema?.active ?? null}
+          status={runningStatus(snapshot, editor)}
           problems={shownErrors.length}
           onFirstProblem={firstProblem}
         />
@@ -369,7 +389,7 @@ function SurfaceNote({
   editor: PolicyEditor;
 }) {
   const { t, i18n } = useTranslation();
-  const status = snapshot?.policy ?? editor.schema?.active ?? null;
+  const status = runningStatus(snapshot, editor);
   const mode = status?.mode ?? '';
   const policy = mode === 'policy';
   const host = editor.schema
@@ -377,6 +397,24 @@ function SurfaceNote({
       ? t('quota_settings.host_named', { version: editor.schema.host })
       : t('quota_settings.host_unknown')
     : 'CLIProxyAPI';
+  // Whether this page saves here, and why not; never decided by the version.
+  const gate = editor.gate;
+  const saving =
+    !editor.schema?.save
+      ? t('quota_settings.surface_export_only', { host })
+      : !gate
+        ? t('quota_settings.surface_save_reading', { host })
+        : gate.save
+          ? t(
+              gate.at === 'settings'
+                ? 'quota_settings.surface_save_adopt'
+                : 'quota_settings.surface_save',
+              { host }
+            )
+          : t('quota_settings.surface_export_reason', {
+              host,
+              why: blockText(t, gate.why, gate.fields),
+            });
   return (
     <div className={styles.surface}>
       <p className={styles.surfaceHead}>
@@ -394,7 +432,7 @@ function SurfaceNote({
           policy ? '' : t('quota_settings.surface_adopt'),
         ])}
       </p>
-      <p className={styles.surfaceBody}>{t('quota_settings.surface_export_only', { host })}</p>
+      <p className={styles.surfaceBody}>{saving}</p>
       {status && status.ignoredFields.length > 0 && (
         <p className={styles.warn}>
           {t('quota_settings.mixed', { fields: status.ignoredFields.join(', ') })}
@@ -748,7 +786,7 @@ function Replacements({
   // Automatic routes from the model that the draft would stop: under a running policy, those whose
   // target its order no longer runs automatically; otherwise every one, since a policy suspends
   // routes it did not start. Sessions switched by hand keep their route.
-  const policy = (snapshot?.policy ?? editor.schema?.active)?.mode === 'policy';
+  const policy = runningStatus(snapshot, editor)?.mode === 'policy';
   const automatic = (target: string) =>
     rule.steps.some(
       (step) => step.mode === 'auto' && step.provider === provider && step.model === target
@@ -1253,6 +1291,27 @@ function ActionBar({
   }, [confirming]);
   const history = editor.history!;
   const invalid = problems > 0;
+  const locked = editor.locked;
+  const reviewing = editor.save.phase === 'review';
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const wasReviewing = useRef(reviewing);
+  // Leaving the confirmation without saving returns focus to the button that opened it.
+  useLayoutEffect(() => {
+    if (wasReviewing.current && editor.save.phase === 'idle') reviewButton.current?.focus();
+    wasReviewing.current = reviewing;
+  }, [reviewing, editor.save.phase]);
+  const gate = editor.gate;
+  const canSave = gate?.save === true;
+  const draftState = invalid
+    ? t('quota_settings.state_invalid')
+    : editor.dirty
+      ? t('quota_settings.state_dirty')
+      : editor.from === 'active'
+        ? t('quota_settings.state_clean')
+        : t('quota_settings.state_clean_defaults');
+  const stateText =
+    saveStateText(t, editor.save) ||
+    (canSave ? draftState : t('quota_settings.state_export_only', { state: draftState }));
   const exportButton = (kind: ExportKind) => (
     <button
       type="button"
@@ -1273,6 +1332,7 @@ function ActionBar({
           ref={restore}
           type="button"
           className={styles.link}
+          disabled={locked}
           onClick={() => setOpen('restore')}
         >
           {t('quota_settings.restore')}
@@ -1280,7 +1340,7 @@ function ActionBar({
         <button
           type="button"
           className={styles.link}
-          disabled={history.past.length === 0}
+          disabled={locked || history.past.length === 0}
           onClick={editor.undo}
         >
           {t('quota_settings.undo')}
@@ -1290,15 +1350,7 @@ function ActionBar({
       </div>
       <div className={styles.barEnd}>
         <span className={styles.state} role="status">
-          {t('quota_settings.state_export_only', {
-            state: invalid
-              ? t('quota_settings.state_invalid')
-              : editor.dirty
-                ? t('quota_settings.state_dirty')
-                : editor.from === 'active'
-                  ? t('quota_settings.state_clean')
-                  : t('quota_settings.state_clean_defaults'),
-          })}
+          {stateText}
         </span>
         {invalid && (
           <button type="button" className={styles.link} onClick={onFirstProblem}>
@@ -1310,13 +1362,29 @@ function ActionBar({
         <button
           type="button"
           className="btn btn-secondary btn-sm"
-          disabled={!editor.dirty}
+          disabled={locked || !editor.dirty}
           onClick={editor.discard}
         >
           {t('quota_settings.discard')}
         </button>
+        {canSave && (
+          <button
+            ref={reviewButton}
+            type="button"
+            className="btn btn-primary btn-sm"
+            // A first policy may adopt the draft as it is; a policy already there needs a change.
+            disabled={locked || invalid || (!editor.dirty && gate.at === 'policy')}
+            onClick={() => {
+              setOpen(null);
+              editor.review();
+            }}
+          >
+            {t('quota_settings.save_review')}
+          </button>
+        )}
       </div>
-      {confirming && (
+      {reviewing && <ReviewPanel editor={editor} />}
+      {confirming && !locked && (
         <div className={styles.confirm} role="group" aria-label={t('quota_settings.restore')}>
           <p>{t('quota_settings.restore_body')}</p>
           <div className={styles.buttons}>
@@ -1345,7 +1413,7 @@ function ActionBar({
           </div>
         </div>
       )}
-      {(open === 'backup' || open === 'draft') && (
+      {(open === 'backup' || open === 'draft') && !reviewing && (
         <ExportPanel
           kind={open}
           editor={editor}

@@ -1,0 +1,252 @@
+/**
+ * Settings' guarded save: whether Settings may write the plugin settings on this proxy, what one
+ * write sends and what the file should then hold, and what the reads after it prove. A save is
+ * reported as running only when the file still holds exactly what was sent under the tag the write
+ * answered, on the same server and boot, and the plugin has loaded it since and runs its digest
+ * (docs/architecture.md, "The page").
+ *
+ * Pure: no React and no request.
+ */
+
+import type { PluginSettingsRead, QuotaPilotPolicyProblem, QuotaPilotPolicySchema } from '@/types';
+import type { Effective } from '@/types/policy.gen';
+import { sameValue } from './settingsDraft';
+import { FLAT_FIELDS } from './settingsExport';
+
+/**
+ * Why Settings can only export on this proxy:
+ * - `plugin`: this plugin does not offer saving (`capabilities.save` is false);
+ * - `unread`: the plugin settings could not be read; `no_settings`: the file has no
+ *   `plugins.configs.quota-pilot` to write into;
+ * - `no_tag`: the proxy gave the file no strong tag to check a write against;
+ * - `no_server`: the proxy did not name itself, so a restart or another proxy cannot be told apart;
+ *   `other_server`: the plugin and the file were read from different servers;
+ * - `flat`: the file holds fields of the earlier format, which only a conversion may remove.
+ */
+export type SaveBlock =
+  'plugin' | 'unread' | 'no_settings' | 'no_tag' | 'no_server' | 'other_server' | 'flat';
+
+/**
+ * Where a save may write: the policy alone (`policy`, beside the keys already there), or the whole
+ * plugin settings once, to adopt a first policy beside the keys the file holds (`settings`).
+ */
+export type SaveGate =
+  { save: true; at: 'policy' | 'settings' } | { save: false; why: SaveBlock; fields?: string[] };
+
+const flatFieldsIn = (subtree: Record<string, unknown>) =>
+  FLAT_FIELDS.filter((field) => Object.prototype.hasOwnProperty.call(subtree, field));
+
+/**
+ * Whether Settings may write here, from the plugin's schema answer and a read of the plugin
+ * settings (null when that read failed: `missing`, a file without the stanza). A version number
+ * never decides it.
+ */
+export function saveGate(
+  schema: QuotaPilotPolicySchema,
+  read: PluginSettingsRead | null,
+  missing = false
+): SaveGate {
+  if (!schema.save) return { save: false, why: 'plugin' };
+  if (!read) return { save: false, why: missing ? 'no_settings' : 'unread' };
+  if (!read.tag) return { save: false, why: 'no_tag' };
+  if (!read.server) return { save: false, why: 'no_server' };
+  if (schema.server && schema.server !== read.server) return { save: false, why: 'other_server' };
+  const flat = flatFieldsIn(read.subtree);
+  if (flat.length > 0) return { save: false, why: 'flat', fields: flat };
+  return {
+    save: true,
+    at: Object.prototype.hasOwnProperty.call(read.subtree, 'policy') ? 'policy' : 'settings',
+  };
+}
+
+/**
+ * One write, frozen once confirmed. `kind` `policy` sends a policy; `absent` puts back plugin
+ * settings that held none, which removes the policy. Everything a later read is compared with is
+ * kept: what the file held before (`original`, the record of which keys were there), what it
+ * should hold after (`expected`), and what ran before (`before`).
+ */
+export interface Submission {
+  kind: 'policy' | 'absent';
+  at: 'policy' | 'settings';
+  /** The policy sent; null for `absent`. */
+  policy: Effective | null;
+  /** The plugin's digest of `policy`, from validate; '' for `absent`. */
+  digest: string;
+  /** The JSON body of the write. */
+  body: unknown;
+  original: Record<string, unknown>;
+  expected: Record<string, unknown>;
+  /** The tag the write was conditional on, and the server and boot it was confirmed against. */
+  readTag: string;
+  server: string;
+  bootId: string;
+  /** The plugin's `load` when confirmed: a later load is one that can have read this write. */
+  load: number;
+  /** What ran when confirmed: its mode, digest and, in policy or unconfigured mode, the policy. */
+  before: { mode: string; digest: string; effective: Effective | null };
+  /** The tag the write answered; '' until it answered. */
+  writtenTag: string;
+}
+
+/** The write that sends `policy`, as `gate` allows, against the settings as `read`. */
+export function submitPolicy(
+  policy: Effective,
+  digest: string,
+  at: 'policy' | 'settings',
+  read: PluginSettingsRead,
+  schema: QuotaPilotPolicySchema
+): Submission {
+  const expected = { ...read.subtree, policy };
+  return {
+    kind: 'policy',
+    at,
+    policy,
+    digest,
+    body: at === 'policy' ? policy : expected,
+    ...common(read, schema, expected),
+  };
+}
+
+/**
+ * The write that puts back `original`, plugin settings that held no policy, under the file as
+ * `read`: every key there returns as it was, and the policy goes.
+ */
+export function submitAbsent(
+  original: Record<string, unknown>,
+  read: PluginSettingsRead,
+  schema: QuotaPilotPolicySchema
+): Submission {
+  return {
+    kind: 'absent',
+    at: 'settings',
+    policy: null,
+    digest: '',
+    body: original,
+    ...common(read, schema, original),
+  };
+}
+
+const common = (
+  read: PluginSettingsRead,
+  schema: QuotaPilotPolicySchema,
+  expected: Record<string, unknown>
+) => ({
+  original: read.subtree,
+  expected,
+  readTag: read.tag,
+  server: read.server,
+  bootId: schema.bootId,
+  load: schema.active.load,
+  before: {
+    mode: schema.active.mode,
+    digest: schema.active.digest,
+    effective: schema.active.effective,
+  },
+  writtenTag: '',
+});
+
+/**
+ * What a read after a write proves:
+ * - `applied`: the plugin loaded the file since the write and runs what was sent;
+ * - `pending`: the file holds it and the plugin has not run it yet;
+ * - `rejected`: the plugin loaded it and turned it away, so what ran before still runs;
+ * - `unverified`: the file no longer holds exactly what was written under that tag (`changed`),
+ *   or another server (`server`) or a restart (`boot`) answered, so nothing can be said of it.
+ */
+export type Outcome =
+  | { state: 'applied' }
+  | { state: 'pending' }
+  | { state: 'rejected'; problem: QuotaPilotPolicyProblem }
+  | { state: 'unverified'; why: 'changed' | 'server' | 'boot' };
+
+/**
+ * Compares the reads after a write with it. `fileDigest` is the plugin's digest of the policy the
+ * file now holds, from validate; '' when it holds none or validate turned it away.
+ */
+export function verify(
+  sent: Submission,
+  file: PluginSettingsRead,
+  fileDigest: string,
+  schema: QuotaPilotPolicySchema
+): Outcome {
+  if (file.server !== sent.server || (schema.server && schema.server !== sent.server))
+    return { state: 'unverified', why: 'server' };
+  if (schema.bootId !== sent.bootId) return { state: 'unverified', why: 'boot' };
+  if (
+    !sent.writtenTag ||
+    file.tag !== sent.writtenTag ||
+    !sameValue(file.subtree, sent.expected) ||
+    fileDigest !== sent.digest
+  )
+    return { state: 'unverified', why: 'changed' };
+  const active = schema.active;
+  // A load no later than the write's confirmation cannot have read it.
+  if (active.load <= sent.load) return { state: 'pending' };
+  const runs =
+    sent.kind === 'policy'
+      ? active.mode === 'policy' && active.digest === sent.digest
+      : !active.present && (active.mode === 'unconfigured' || active.mode === 'legacy');
+  if (runs && !active.rejection) return { state: 'applied' };
+  // The file is as written since the write, so the latest load read it.
+  if (active.rejection) return { state: 'rejected', problem: active.rejection };
+  return { state: 'pending' };
+}
+
+/**
+ * After a write whose answer never came, what a read of the file says of it: `not_saved` when the
+ * file is untouched since it was read, or holds the settings as they were; `written` with the tag
+ * to check when it holds exactly what was sent; `changed` when it holds something else.
+ */
+export function afterUnanswered(
+  sent: Submission,
+  file: PluginSettingsRead
+): { state: 'not_saved' } | { state: 'written'; tag: string } | { state: 'changed' } {
+  if (file.tag === sent.readTag) return { state: 'not_saved' };
+  if (sameValue(file.subtree, sent.expected)) return { state: 'written', tag: file.tag };
+  if (sameValue(file.subtree, sent.original)) return { state: 'not_saved' };
+  return { state: 'changed' };
+}
+
+/** One setting the draft changes: its path, and its value before and after (undefined: not set). */
+export interface Change {
+  path: string;
+  before: unknown;
+  after: unknown;
+}
+
+// A provider's account order, a model's replacement list and its context limit read as one
+// setting each; a list is one value, never compared item by item.
+const WHOLE_UNDER = new Set(['account_order', 'fallback_map', 'context_lengths']);
+
+const isMap = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** The settings `after` changes from `before`, in the order of the policy's keys. */
+export function changes(before: Effective | null, after: Effective | null): Change[] {
+  const out: Change[] = [];
+  const walk = (a: unknown, b: unknown, path: string, parent: string) => {
+    if (sameValue(a, b)) return;
+    if (isMap(a) && isMap(b) && !WHOLE_UNDER.has(parent)) {
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
+        walk(a[key], b[key], path ? `${path}.${key}` : key, path);
+      return;
+    }
+    // Absent on one side and a map on the other: each key it holds is its own setting.
+    if ((a === undefined && isMap(b)) || (isMap(a) && b === undefined)) {
+      const map = (a ?? b) as Record<string, unknown>;
+      if (!WHOLE_UNDER.has(parent)) {
+        for (const key of Object.keys(map))
+          walk(
+            isMap(a) ? a[key] : undefined,
+            isMap(b) ? b[key] : undefined,
+            `${path}.${key}`,
+            path
+          );
+        return;
+      }
+    }
+    out.push({ path, before: a, after: b });
+  };
+  walk(before ?? {}, after ?? {}, '', '');
+  return out.filter((change) => change.path !== 'version');
+}

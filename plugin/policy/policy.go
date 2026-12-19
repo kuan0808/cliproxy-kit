@@ -24,6 +24,9 @@ type Status struct {
 	IgnoredFields []string `json:"ignored_fields,omitempty"`
 	Mode          string   `json:"mode"`
 	Digest        string   `json:"digest,omitempty"`
+	// Load counts the host's deliveries of the settings this boot, the latest included, whether
+	// they ran or were turned away, so an editor can tell which load a rejection came from.
+	Load uint64 `json:"load,omitempty"`
 }
 
 type Revision struct {

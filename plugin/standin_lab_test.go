@@ -388,11 +388,19 @@ func TestStandInLab(t *testing.T) {
 
 	// LAB_SERVE (host:port) keeps the stand-in running and answers the management routes live, on
 	// this machine alone, so the page's policy operations run the plugin's own validation and
-	// preview on it. It blocks until stopped: run it with -timeout 0.
+	// preview on it. POST /lab/reconfigure delivers its body as the plugin settings, as the host's
+	// reload after a save does (without the background loops). It blocks until stopped: run it with -timeout 0.
 	if addr := os.Getenv("LAB_SERVE"); addr != "" {
 		t.Logf("stand-in management routes at http://%s", addr)
 		err := http.ListenAndServe(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			payload, _ := io.ReadAll(io.LimitReader(r.Body, policy.MaxBytes+1))
+			if r.Method == http.MethodPost && r.URL.Path == "/lab/reconfigure" {
+				raw, _ := json.Marshal(map[string][]byte{"config_yaml": payload})
+				if err := configure(raw); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+				}
+				return
+			}
 			request, _ := json.Marshal(pluginapi.ManagementRequest{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Body: payload})
 			out, err := handleMethod(pluginabi.MethodManagementHandle, request)
 			var reply struct{ Result pluginapi.ManagementResponse }

@@ -1226,7 +1226,9 @@ uses invented account references and replacements, and loads as written.
 
 The authenticated `GET /v0/management/quota-pilot/snapshot` returns `boot_id` and `policy`.
 The latter is absent on the band. Read the effective `config` and `context_lengths` from that same
-snapshot. `policy.mode` and `policy.digest` describe what is running. Registration uses
+snapshot. `policy.mode` and `policy.digest` describe what is running. `policy.load` counts the
+host's deliveries of the settings this boot, accepted or rejected, the latest included, so an
+editor can tell whether a load after its write has read it. Registration uses
 `policy.present` from the latest settings mapping it could inspect. A `policy` key, even
 null, hides the four controls. If the loader rejects the input before inspecting the mapping,
 registration keeps the previous visibility. A rejected edit can hide the controls
@@ -1388,8 +1390,8 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 
 `capabilities.options` names each policy option and whether this build accepts a value other than
 its default. The compiler reads the same list, so validation, preview and file loading agree.
-`capabilities.save` is `false`: Settings may only preview and export until guarded writes and
-activation are proven on the host.
+`capabilities.save` is `false` in this build: Settings may only preview and export until the
+integrated controls of a release prove its [guarded save](#the-page) on the host.
 
 Validation runs the file loader's compiler. A valid draft gets defaults recursively and the same
 SHA-256 digest the loader would apply, so reordered keys or written-out defaults digest alike and
@@ -1699,9 +1701,9 @@ picked; Escape, or picking it again, lets it go. The accounts and how often each
 changed its limit are listed with Details on, or to answer a search. The pace opens on 24 hours and
 the range on 7 days, for each opening of the page.
 
-Settings stages a draft policy and writes nothing: it reads `schema` and the snapshots, and posts
-only to `validate` and `preview` ([Policy operations](#policy-operations)); its exports read one
-more path, below. The draft starts from
+Settings stages a draft policy and, unless its guarded save below is offered, writes nothing: it
+reads `schema` and the snapshots, and posts only to `validate` and `preview`
+([Policy operations](#policy-operations)); its exports read one more path, below. The draft starts from
 `active.effective`, or from `defaults.policy` while the flat fields run, and lives in the page's
 memory, never in the browser's storage. It shows one requested model, chosen from those the filtered
 providers registered, in two sections.
@@ -1769,15 +1771,34 @@ Choosing a mode sets `remind_below_percent` to 0, and its field shows only under
 or while it holds a value, labelled as not available yet. Under Never switch providers the card
 says that a band of an earlier version is turned away too.
 
-**Export only.** Settings has no save: `capabilities.save` is false
-([ADR-0013](adr/0013-policy-in-the-plugin-settings.md)), so on every proxy the tab says it can only
-export, names the CLIProxyAPI version the proxy put on its `schema` answer (`X-CPA-VERSION`, or that
-it named none) and what saving would need that is not verified: a write checked against the file at
-the moment it is written, and a check that the plugin then runs it. No version, 8.1.23 included,
-changes that, and the page sends no `PATCH` or `PUT` anywhere. While the flat fields run, the four
-fields stay editable in Plugin settings, each save there applying by itself and leaving the draft as
-it is. The action bar holds two exports, each opening below it with its YAML and **Copy**,
-the backup also with **Download**:
+**Saving.** Settings saves only where every check holds, and otherwise only exports. The plugin
+must offer it (`capabilities.save`, false in this build, so every proxy exports only); the plugin
+settings must read by their path with a strong `ETag` of the whole file and an `X-CPA-SERVER-ID`,
+the same server the `schema` answer named; and the stanza must hold no flat field, which only a
+conversion removes. A version number never decides it. Otherwise the tab says it can only export,
+names the CLIProxyAPI version on the `schema` answer (`X-CPA-VERSION`, or that it named none) and
+the reason, or, where the plugin offers no save, what saving would need. A stanza holding `policy`
+gets the policy alone replaced (`PUT .../quota-pilot/policy`). A stanza without one is adopted by
+replacing the whole stanza once (`PUT .../quota-pilot`) with every key it holds plus the policy,
+after the review says how editing changes and the reader downloads the stanza as it is or chooses to
+go without it; a file without the stanza stays export only. **Review changes** reads the file,
+`schema` and `validate` again and shows each setting that changes, now and after, the revision that
+runs and the one that will, and where the write goes. **Confirm save** sends one `PUT` with
+`If-Match` naming the tag just read, never twice. A 409 or 412 means the file changed since,
+whatever field changed, and nothing was written: the draft stays locked, unsent, with **Reload** to
+start from the file and what runs. A write without an answer reads the file before anything else and
+says it was not saved when the file is as it was. From the confirmation until its outcome is known,
+the draft and its controls are locked, and **Check again** only reads. A save shows as running only
+when the file still holds exactly what was sent under the tag the write answered, on the same server
+and boot, the plugin's digest of it is the one sent, and a load after the confirmation
+(`active.load`) runs that digest without a rejection. A rejection gives its reason and what still
+runs, with **Fix and save again** (edit the version the file holds) and **Revert to** what ran
+before, another reviewed write: that policy, or after an adoption, the stanza as it was, without
+the policy. A file changed again, another server or a restart after the write leaves the save
+unverified, and nothing is claimed for it. The page keeps the version a checked save replaced, for
+that server and boot. While the flat fields run, the four fields stay editable in Plugin settings,
+each save there applying by itself and leaving the draft as it is. The action bar holds two
+exports, each opening below it with its YAML and **Copy**, the backup also with **Download**:
 
 - **Export current settings (backup)** reads `GET /v8/management/config/plugins/configs/quota-pilot`
   each time it opens, never the whole configuration. It keeps only the plugin's own keys there
@@ -1823,14 +1844,20 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
    included, to see the observed tabs and cards.
    `LAB_SERVE=127.0.0.1:18442` (with `-timeout 0`) then keeps the
    stand-in running and answers the management routes from it, so Settings' `validate` and
-   `preview` run the plugin's own code. Its readings age like real ones: restart it before
+   `preview` run the plugin's own code; `POST /lab/reconfigure` with plugin settings YAML hands
+   them to it as the host's reload does. Its readings age like real ones: restart it before
    shooting Settings after about ten minutes.
 3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and that data. A config
    path answers 404, so model-level cooling reads as off. With `LAB_API=http://127.0.0.1:18442`
    it passes `schema`, `validate` and `preview` to that stand-in; without it they answer 404.
    With the same `LAB_POLICY` it answers the backup's read of the plugin settings from that file;
    without it, that read answers 404. Its management answers name CLIProxyAPI `LAB_HOST` (8.1.21
-   by default), and `LAB_VERSION` on the stand-in stamps the plugin's version.
+   by default), and `LAB_VERSION` on the stand-in stamps the plugin's version. To try the guarded
+   save on the stand-in only, `LAB_CONFIG=<made-up config.yaml>` reads and writes the plugin
+   settings in that file as 8.1.23 does (a strong `ETag`, 412 on a stale `If-Match`, the server
+   `LAB_SERVER` named), hands the stand-in what the file holds at start and `LAB_RELOAD_MS` (1500)
+   after each write, with `LAB_REJECT=1` as a policy version it turns away, and passes the snapshot
+   through live; `LAB_SAVE=1` makes `schema` offer saving.
 4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
    `all`, `forecast` with `claude`), `cli-proxy-language` to `{"state":{"language":"en"}}` (or

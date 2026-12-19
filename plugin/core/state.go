@@ -385,6 +385,7 @@ type State struct {
 	now      func() time.Time
 	bootID   string
 	sequence uint64
+	loads    uint64 // SetConfig and RejectConfig calls: the host's deliveries of the settings
 	creds    map[string]*Cred
 	// bindings are keyed by provider + "|" + canonical thread id.
 	bindings map[string]*Binding
@@ -509,7 +510,9 @@ func (s *State) SetConfig(cfg Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.keepLegacyAlertLocked(cfg.Policy.Mode)
+	s.loads++
 	s.cfg = cfg.Normalized()
+	s.cfg.Policy.Load = s.loads
 	s.clearErrorLocked(settingsRejected)
 	s.dirty = true
 }
@@ -528,6 +531,8 @@ func (s *State) RejectConfig(status policy.Status, problem *policy.Problem) {
 		status.Present = s.cfg.Policy.Present
 	}
 	status.Rejection = problem
+	s.loads++
+	status.Load = s.loads
 	s.cfg.Policy = status
 	// The rejected file may have meant to revoke a rule: no rule runs on a revision the latest
 	// settings no longer state, until a valid load says which rules hold.

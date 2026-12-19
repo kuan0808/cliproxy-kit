@@ -1,0 +1,640 @@
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from 'bun:test';
+import { act, createElement } from 'react';
+import i18n from '@/i18n';
+import { QuotaSettings } from '@/features/quota/components/QuotaSettings';
+import { usePolicyEditor, type PolicyEditor } from '@/features/quota/hooks/usePolicyEditor';
+import { submitKey } from '@/services/api/client';
+import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
+import type { Effective } from '@/types/policy.gen';
+import { rawModelView } from './fixtures/quotaPilotModelView';
+import { DEFAULTS } from './fixtures/quotaPilotPolicy';
+import { rawSnapshot } from './fixtures/quotaPilotSnapshot';
+import { mount, withDom } from './setup/dom';
+
+withDom();
+// Each test drives the page through several reads and waits, as a person would.
+setDefaultTimeout(30000);
+
+/**
+ * A temporary host as CLIProxyAPI 8.1.23 answers the config v8 API: the whole config.yaml as one
+ * document, a strong tag of it on every read and write, a conditional PUT that answers 412 when
+ * the tag no longer matches or the file changed while it was written, and a server id on each
+ * answer. Beside it, a plugin that loads the stanza only when `deliver` says the host reloaded.
+ * Every value is made up.
+ */
+const SETTINGS_PATH = '/v8/management/config/plugins/configs/quota-pilot';
+const POLICY_PATH = `${SETTINGS_PATH}/policy`;
+const RUNNING: Effective = { ...structuredClone(DEFAULTS), idle_poll_minutes: 12 };
+const PROBLEM = { path: 'policy.recovery.max_rest_minutes', code: 'out_of_range' };
+
+let doc: Record<string, unknown> = {};
+let server = 'srv-1';
+let boot = 'boot-1';
+let saveOffered = true;
+let weakTag = false;
+/** Runs inside the next PUT, after its precondition held and before it writes. */
+let duringWrite: (() => void) | null = null;
+/** The next PUT gets no answer: `after` the write landed, or `before` it reached the file. */
+let dropAnswer: 'after' | 'before' | null = null;
+/** The plugin turns its next loads away. */
+let rejectLoads = false;
+let plugin: {
+  mode: string;
+  digest: string;
+  present: boolean;
+  load: number;
+  rejection: typeof PROBLEM | null;
+  effective: Effective | null;
+} = { mode: 'unconfigured', digest: '', present: false, load: 0, rejection: null, effective: null };
+let calls: { method: string; path: string; ifMatch?: string; body?: unknown }[] = [];
+
+const stable = (value: unknown): string =>
+  Array.isArray(value)
+    ? `[${value.map(stable).join(',')}]`
+    : value && typeof value === 'object'
+      ? `{${Object.keys(value)
+          .sort()
+          .map((key) => `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`)
+          .join(',')}}`
+      : JSON.stringify(value);
+const hex = (text: string) => Bun.hash(text).toString(16).padStart(16, '0');
+const digestOf = (policy: unknown) => hex(stable(policy)).repeat(4);
+const tag = () => `"${hex(JSON.stringify(doc))}"`;
+const configs = () => (doc.plugins as { configs: Record<string, unknown> }).configs;
+const stanza = () => configs()['quota-pilot'] as Record<string, unknown> | undefined;
+const setStanza = (value: Record<string, unknown>) => {
+  configs()['quota-pilot'] = value;
+};
+const validPolicy = (policy: Effective) => policy.transfer?.mode === 'suggest';
+
+/** The host reloaded the file and handed the plugin its settings. */
+const deliver = () => {
+  plugin.load++;
+  const policy = stanza()?.policy as Effective | undefined;
+  if (rejectLoads || (policy && !validPolicy(policy))) {
+    plugin.rejection = PROBLEM;
+    return;
+  }
+  plugin = policy
+    ? {
+        ...plugin,
+        mode: 'policy',
+        digest: digestOf(policy),
+        present: true,
+        rejection: null,
+        effective: policy,
+      }
+    : {
+        ...plugin,
+        mode: 'unconfigured',
+        digest: '',
+        present: false,
+        rejection: null,
+        effective: null,
+      };
+};
+
+const status = () => ({
+  mode: plugin.mode,
+  digest: plugin.digest,
+  present: plugin.present,
+  load: plugin.load,
+  ...(plugin.rejection ? { rejection: plugin.rejection } : {}),
+});
+
+/** The snapshot, with one Claude model so the editor's controls are drawn. */
+const snapshotNow = () => ({
+  ...rawSnapshot,
+  providers: {
+    ...rawSnapshot.providers,
+    claude: { ...rawSnapshot.providers.claude, models: ['claude-opus-5-5'] },
+  },
+  policy: status(),
+});
+
+const realFetch = globalThis.fetch;
+const host = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(String(input), 'http://lab.invalid');
+  const method = init?.method ?? 'GET';
+  const sent = new Headers(init?.headers);
+  const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined;
+  calls.push({ method, path: url.pathname, ifMatch: sent.get('If-Match') ?? undefined, body });
+  const headers = { 'X-CPA-VERSION': '8.1.23', 'X-CPA-SERVER-ID': server };
+  const json = (value: unknown, code = 200, extra: Record<string, string> = {}) =>
+    new Response(JSON.stringify(value), { status: code, headers: { ...headers, ...extra } });
+  const etag = () => ({ ETag: weakTag ? `W/${tag()}` : tag() });
+
+  if (url.pathname === SETTINGS_PATH || url.pathname === POLICY_PATH) {
+    if (method === 'GET') {
+      if (!stanza()) return json({ error: 'not_found' }, 404, etag());
+      return json(structuredClone(stanza()), 200, etag());
+    }
+    if (method === 'PUT') {
+      if (sent.get('If-Match') !== tag())
+        return json({ error: 'precondition_failed' }, 412, etag());
+      if (duringWrite) {
+        duringWrite();
+        duringWrite = null;
+        // The file changed between the check and the write: the CAS write refuses it.
+        return json({ error: 'precondition_failed' }, 412, etag());
+      }
+      if (dropAnswer === 'before') {
+        dropAnswer = null;
+        throw new TypeError('Failed to fetch');
+      }
+      if (url.pathname === POLICY_PATH) setStanza({ ...stanza(), policy: structuredClone(body) });
+      else setStanza(structuredClone(body) as Record<string, unknown>);
+      if (dropAnswer === 'after') {
+        dropAnswer = null;
+        throw new TypeError('Failed to fetch');
+      }
+      return json({ status: 'ok', 'config-version': 8, 'server-id': server }, 200, etag());
+    }
+  }
+  const route = url.pathname.replace('/v0/management/quota-pilot/', '');
+  if (method === 'GET' && route === 'snapshot')
+    return url.searchParams.has('model') ? json(rawModelView) : json(snapshotNow());
+  if (method === 'GET' && route === 'schema')
+    return json({
+      active: {
+        ...status(),
+        effective: plugin.mode === 'policy' ? plugin.effective : DEFAULTS,
+      },
+      capabilities: { options: { transfer: false }, save: saveOffered },
+      defaults: { digest: digestOf(DEFAULTS), policy: DEFAULTS },
+      schema: {},
+      server: { boot_id: boot, version: '0.5.0' },
+    });
+  if (method === 'POST' && (route === 'validate' || route === 'preview')) {
+    const draft = (body as { policy: Effective }).policy;
+    return validPolicy(draft)
+      ? json({ valid: true, digest: digestOf(draft), warnings: [], errors: [] })
+      : json(
+          {
+            valid: false,
+            warnings: [],
+            errors: [{ path: 'policy.transfer.mode', code: 'unsupported' }],
+          },
+          422
+        );
+  }
+  return json({ error: 'not_found' }, 404);
+}) as typeof fetch;
+
+/** config.yaml with `quota-pilot` holding `settings`, beside keys no save may touch. */
+const fileWith = (settings: Record<string, unknown> | undefined) => {
+  doc = {
+    port: 8317,
+    'remote-management': { 'allow-remote': false },
+    plugins: {
+      configs: {
+        'other-plugin': { enabled: true, mode: 'made-up' },
+        ...(settings ? { 'quota-pilot': settings } : {}),
+      },
+    },
+  };
+};
+
+const settle = (ms = 60) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const button = (text: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (el) => el.textContent?.trim() === text
+  );
+const text = () => document.body.textContent ?? '';
+const writes = () => calls.filter((call) => call.method === 'PUT');
+const short = (policy: unknown) => digestOf(policy).slice(0, 8);
+
+let editor: PolicyEditor;
+type Page = Awaited<ReturnType<typeof mount>>;
+const openSettings = async () => {
+  const live = normalizeQuotaPilotSnapshot(snapshotNow())!;
+  function Settings() {
+    editor = usePolicyEditor(true, 'boot-1');
+    return createElement(QuotaSettings, {
+      snapshot: live,
+      editor,
+      tab: 'all',
+      search: '',
+      onSearch: () => {},
+      choice: '',
+      onChoice: () => {},
+    });
+  }
+  const page = await mount(createElement(Settings));
+  await settle(300);
+  return page;
+};
+const click = async (page: Page, name: string) => {
+  const target = button(name);
+  if (!target) throw new Error(`no button ${name}`);
+  expect(target.disabled).toBe(false);
+  await page.run(() => target.click());
+  await settle();
+};
+const edit = async (page: Page, change: (policy: Effective) => Effective) => {
+  await page.run(() => editor.change(change));
+  // The plugin checks a draft once it rests.
+  await settle(350);
+};
+/** Changes the draft, reviews it and confirms the one write. */
+const save = async (page: Page, change: (policy: Effective) => Effective) => {
+  await edit(page, change);
+  await click(page, 'Review changes');
+  expect(text()).toContain('Review before saving');
+  await click(page, 'Confirm save');
+};
+const idle = (minutes: number) => (policy: Effective) => ({
+  ...policy,
+  idle_poll_minutes: minutes,
+});
+
+beforeAll(async () => {
+  await i18n.changeLanguage('en');
+});
+beforeEach(() => {
+  fileWith({ enabled: true, priority: 0, policy: structuredClone(RUNNING) });
+  server = 'srv-1';
+  boot = 'boot-1';
+  saveOffered = true;
+  weakTag = false;
+  duringWrite = null;
+  dropAnswer = null;
+  rejectLoads = false;
+  plugin = {
+    mode: 'unconfigured',
+    digest: '',
+    present: false,
+    load: 0,
+    rejection: null,
+    effective: null,
+  };
+  deliver();
+  calls = [];
+  globalThis.fetch = host;
+  localStorage.clear();
+  submitKey('test-key');
+});
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  document.body.innerHTML = '';
+});
+
+describe('Settings saves the policy through one conditional write and then only reads', () => {
+  test('scenario 4: one child write under the tag read, locked while pending, applied only once the plugin runs it', async () => {
+    const page = await openSettings();
+    expect(text()).toContain('Saves on CLIProxyAPI 8.1.23 write only the policy');
+    const readTag = tag();
+    await save(page, idle(20));
+
+    // Exactly one write, of the policy alone, conditional on the tag the review read.
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]).toMatchObject({ path: POLICY_PATH, ifMatch: readTag });
+    const sent = { ...RUNNING, idle_poll_minutes: 20 };
+    expect(writes()[0].body).toEqual(sent);
+    expect(stanza()).toEqual({ enabled: true, priority: 0, policy: sent });
+    expect(doc.port).toBe(8317);
+    expect(configs()['other-plugin']).toEqual({ enabled: true, mode: 'made-up' });
+    expect(text()).toContain(
+      `The file is saved; the plugin does not run revision ${short(sent)} yet.`
+    );
+    expect(text()).toContain(`Still running: revision ${short(RUNNING)}.`);
+
+    // Pending: a transfer ban and every other change are turned away, whatever asks.
+    expect(editor.locked).toBe(true);
+    const fieldset = document.querySelector('fieldset');
+    expect(fieldset?.disabled).toBe(true);
+    expect(fieldset?.querySelector('select')).toBeTruthy();
+    // The transfer control itself is out of reach too.
+    expect(document.querySelector('#settings-transfer-mode')?.closest('fieldset')?.disabled).toBe(
+      true
+    );
+    await page.run(() => {
+      editor.change((policy) => ({ ...policy, transfer: { ...policy.transfer, mode: 'off' } }));
+      editor.undo();
+      editor.discard();
+      editor.restoreDefaults();
+    });
+    await settle(350);
+    expect(editor.history?.draft).toEqual(sent);
+    expect(button('Review changes')?.disabled).toBe(true);
+
+    // A recheck before the plugin loaded the file reads and stays pending.
+    await click(page, 'Check again');
+    expect(text()).toContain('the plugin does not run revision');
+    deliver();
+    const before = calls.length;
+    await click(page, 'Check again');
+    expect(calls.slice(before).every((call) => call.method !== 'PUT')).toBe(true);
+    expect(writes()).toHaveLength(1);
+    expect(text()).toContain(`Checked the file and the plugin: revision ${short(sent)} runs.`);
+    // What runs says the same before the next snapshot arrives.
+    expect(text()).toContain(`Running: a policy, revision ${short(sent)}`);
+    expect(editor.locked).toBe(false);
+    expect(editor.previous).toMatchObject({ server: 'srv-1', policy: RUNNING });
+    page.unmount();
+  });
+
+  test('scenario 13: a rejection keeps what ran, and Revert puts it back through another conditional write', async () => {
+    const page = await openSettings();
+    rejectLoads = true;
+    await save(page, idle(20));
+    deliver();
+    await click(page, 'Check again');
+    const old = short(RUNNING);
+    const sent = { ...RUNNING, idle_poll_minutes: 20 };
+    expect(text()).toContain(
+      `The plugin did not run revision ${short(sent)}; revision ${old} still runs.`
+    );
+    expect(text()).toContain('Reason: policy.recovery.max_rest_minutes: out_of_range.');
+    expect(plugin).toMatchObject({ mode: 'policy', digest: digestOf(RUNNING) });
+    expect(text()).not.toContain('Checked the file and the plugin');
+    await page.run(() => editor.change(idle(40)));
+    expect(editor.history?.draft).toEqual(sent);
+
+    rejectLoads = false;
+    await click(page, `Revert to revision ${old}`);
+    expect(text()).toContain('Review before saving');
+    const tagNow = tag();
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({ path: POLICY_PATH, ifMatch: tagNow, body: RUNNING });
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain(`Checked the file and the plugin: revision ${old} runs.`);
+    expect(stanza()).toEqual({ enabled: true, priority: 0, policy: RUNNING });
+    page.unmount();
+  });
+
+  test('Fix after a rejection opens the version the file holds for editing', async () => {
+    const page = await openSettings();
+    rejectLoads = true;
+    await save(page, idle(20));
+    deliver();
+    await click(page, 'Check again');
+    await click(page, 'Fix and save again');
+    expect(editor.locked).toBe(false);
+    expect(editor.history?.draft).toEqual({ ...RUNNING, idle_poll_minutes: 20 });
+    expect(text()).toContain('The draft holds the version the file has.');
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('a file changed before the write, in an unrelated field: one 412, nothing written, no retry, the draft frozen', async () => {
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    doc.port = 9000;
+    await click(page, 'Confirm save');
+    await settle(300);
+    expect(writes()).toHaveLength(1);
+    expect(stanza()?.policy).toEqual(RUNNING);
+    expect(text()).toContain('The file changed after Settings read it, so nothing was saved.');
+    await page.run(() => editor.change(idle(30)));
+    expect(editor.history?.draft.idle_poll_minutes).toBe(20);
+
+    await click(page, 'Reload');
+    await settle(350);
+    expect(editor.locked).toBe(false);
+    expect(editor.history?.draft).toEqual(RUNNING);
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('a file changed while it was written: the write is refused once, the other edit stays', async () => {
+    const page = await openSettings();
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    duringWrite = () => setStanza({ ...stanza(), priority: 5 });
+    await click(page, 'Confirm save');
+    await settle(300);
+    expect(writes()).toHaveLength(1);
+    expect(stanza()).toEqual({ enabled: true, priority: 5, policy: RUNNING });
+    expect(text()).toContain('The file changed after Settings read it, so nothing was saved.');
+    page.unmount();
+  });
+
+  test('a write without an answer is read before anything else and never sent again', async () => {
+    let page = await openSettings();
+    dropAnswer = 'after';
+    await save(page, idle(20));
+    // The file holds exactly what was sent: pending, checked like any other write.
+    expect(text()).toContain('the plugin does not run revision');
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('Checked the file and the plugin');
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+
+    calls = [];
+    page = await openSettings();
+    dropAnswer = 'before';
+    await save(page, idle(25));
+    expect(text()).toContain('The save did not reach the file, which is as it was.');
+    expect(editor.locked).toBe(false);
+    expect(editor.history?.draft.idle_poll_minutes).toBe(25);
+    expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('no false success: a later edit of the file, a restart or another proxy leaves the save unverified', async () => {
+    const cases: [string, () => void][] = [
+      [
+        'The file changed again after the save, so Settings cannot say what runs.',
+        () => setStanza({ ...stanza(), policy: { ...RUNNING, idle_poll_minutes: 30 } }),
+      ],
+      [
+        'The proxy restarted after the save, so Settings cannot say what runs.',
+        () => (boot = 'boot-2'),
+      ],
+      [
+        'Another proxy answered after the save, so Settings cannot say what runs.',
+        () => (server = 'srv-2'),
+      ],
+    ];
+    for (const [said, meddle] of cases) {
+      fileWith({ enabled: true, priority: 0, policy: structuredClone(RUNNING) });
+      server = 'srv-1';
+      boot = 'boot-1';
+      deliver();
+      calls = [];
+      const page = await openSettings();
+      await save(page, idle(20));
+      meddle();
+      deliver();
+      await click(page, 'Check again');
+      expect(text()).toContain(said);
+      expect(text()).not.toContain('Checked the file and the plugin');
+      expect(editor.locked).toBe(true);
+      expect(writes()).toHaveLength(1);
+      page.unmount();
+    }
+  });
+
+  test('repeated concurrent edits: each save reads the file again, a stale one is refused, a reload saves', async () => {
+    const page = await openSettings();
+    await save(page, idle(20));
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('Checked the file and the plugin');
+
+    // Plugin settings saves a sibling; the next review reads the new tag and keeps it.
+    setStanza({ ...stanza(), priority: 3 });
+    await save(page, idle(21));
+    expect(writes()).toHaveLength(2);
+    expect(stanza()).toMatchObject({ priority: 3, policy: { idle_poll_minutes: 21 } });
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('Checked the file and the plugin');
+
+    // Another editor saves between this review and its confirmation.
+    await edit(page, idle(22));
+    await click(page, 'Review changes');
+    setStanza({ ...stanza(), policy: { ...RUNNING, idle_poll_minutes: 45 } });
+    deliver();
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(3);
+    expect(text()).toContain('nothing was saved');
+    expect(stanza()?.policy).toMatchObject({ idle_poll_minutes: 45 });
+
+    await click(page, 'Reload');
+    await settle(350);
+    expect(editor.history?.draft.idle_poll_minutes).toBe(45);
+    await save(page, idle(23));
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('Checked the file and the plugin');
+    expect(writes()).toHaveLength(4);
+    expect(stanza()).toMatchObject({ priority: 3, policy: { idle_poll_minutes: 23 } });
+    page.unmount();
+  });
+});
+
+describe('a first policy on an empty stanza is a deliberate adoption that can return to absence', () => {
+  test('the parent write keeps every sibling, needs the copy or a choice, and Revert proves rollback', async () => {
+    const original = { enabled: true, priority: 0 };
+    fileWith(structuredClone(original));
+    deliver();
+    calls = [];
+    const page = await openSettings();
+    expect(text()).toContain('The first save adopts a policy beside the keys already there.');
+    await edit(page, idle(20));
+    await click(page, 'Review changes');
+    expect(text()).toContain('A first policy changes where settings are edited');
+    expect(text()).toContain('The plugin settings hold enabled, priority now, and no policy.');
+    expect(Bun.YAML.parse(document.querySelector('pre')?.textContent ?? '')).toMatchObject({
+      plugins: { configs: { 'quota-pilot': original } },
+    });
+    expect(button('Confirm save')?.disabled).toBe(true);
+    const skip = [...document.querySelectorAll('label')]
+      .find((label) => label.textContent === 'Save without downloading this copy')!
+      .querySelector('input')!;
+    await page.run(() => skip.click());
+    const readTag = tag();
+    await click(page, 'Confirm save');
+
+    const sent = { ...RUNNING, idle_poll_minutes: 20 };
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]).toMatchObject({
+      path: SETTINGS_PATH,
+      ifMatch: readTag,
+      body: { ...original, policy: sent },
+    });
+    expect(configs()['other-plugin']).toEqual({ enabled: true, mode: 'made-up' });
+
+    rejectLoads = true;
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('still runs');
+    rejectLoads = false;
+    await click(page, 'Revert to the shipped defaults');
+    expect(text()).toContain('Put back the plugin settings without a policy');
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toMatchObject({ path: SETTINGS_PATH, body: original });
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('no policy is left, and the shipped defaults run');
+    // Back to absence: the stanza as it was, key for key, with no policy.
+    expect(stanza()).toEqual(original);
+    expect(plugin).toMatchObject({ mode: 'unconfigured', present: false });
+    page.unmount();
+  });
+
+  test('Download keeps the copy and frees its URL only after the click', async () => {
+    fileWith({ enabled: true });
+    deliver();
+    const { createObjectURL, revokeObjectURL } = URL;
+    const anchorClick = HTMLAnchorElement.prototype.click;
+    const events: string[] = [];
+    let saved = '';
+    URL.createObjectURL = (blob: Blob) => {
+      void blob.text().then((yaml) => (saved = yaml));
+      return 'blob:lab/0';
+    };
+    URL.revokeObjectURL = (url: string) => void events.push(`revoke ${url}`);
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      events.push(`click ${this.download}`);
+    };
+    try {
+      const page = await openSettings();
+      await edit(page, idle(20));
+      await click(page, 'Review changes');
+      await click(page, 'Download backup');
+      expect(events[0]).toBe('click quota-pilot-backup.yaml');
+      expect(Bun.YAML.parse(saved)).toMatchObject({
+        plugins: { configs: { 'quota-pilot': { enabled: true } } },
+      });
+      expect(button('Confirm save')?.disabled).toBe(false);
+      await settle(1200);
+      expect(events).toEqual(['click quota-pilot-backup.yaml', 'revoke blob:lab/0']);
+      page.unmount();
+    } finally {
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+      HTMLAnchorElement.prototype.click = anchorClick;
+    }
+  });
+});
+
+describe('anything not verifiable stays export only and writes nothing', () => {
+  const cases: [string, () => void, string][] = [
+    [
+      'a plugin that does not offer saving',
+      () => (saveOffered = false),
+      'Export only on CLIProxyAPI 8.1.23',
+    ],
+    [
+      'a weak tag',
+      () => (weakTag = true),
+      'the proxy gave its file no tag to check a save against',
+    ],
+    [
+      'fields of the earlier format',
+      () => fileWith({ enabled: true, idle_poll_minutes: 12 }),
+      'the file still holds idle_poll_minutes of the earlier format',
+    ],
+    [
+      'no stanza',
+      () => fileWith(undefined),
+      'config.yaml has no plugins.configs.quota-pilot to write into',
+    ],
+  ];
+  for (const [name, arrange, said] of cases)
+    test(name, async () => {
+      arrange();
+      const page = await openSettings();
+      expect(text()).toContain(said);
+      expect(button('Review changes')).toBeUndefined();
+      expect(writes()).toHaveLength(0);
+      if (!saveOffered) expect(calls.some((call) => call.path === SETTINGS_PATH)).toBe(false);
+      page.unmount();
+    });
+});

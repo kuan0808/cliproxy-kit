@@ -27,6 +27,9 @@ function stable(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** The same JSON value, whatever order its object keys come in; arrays keep theirs. */
+export const sameValue = (a: unknown, b: unknown) => stable(a) === stable(b);
+
 /**
  * The same policy. An empty payer rule list is the list left out, as the plugin's digest has it.
  */

@@ -1,0 +1,104 @@
+/**
+ * Settings' guarded save in words: what runs, why Settings only exports, a changed setting's name
+ * and value, and where a save stands in the action bar. Pure: no React and no request.
+ */
+
+import type { TFunction } from 'i18next';
+import type { QuotaPilotPolicyField } from '@/types';
+import type { Order, Target } from '@/types/policy.gen';
+import { getTypeLabel } from '@/utils/providers';
+import type { SaveState } from './hooks/usePolicyEditor';
+import { amount, fieldKey, LIMIT_FIELDS } from './settingsFields';
+import type { SaveBlock, Submission } from './settingsSave';
+
+export const short = (digest: string) => digest.slice(0, 8);
+
+/** What ran or runs, in words: a policy's revision, or what runs without one. */
+export function runningName(t: TFunction, mode: string, digest: string) {
+  if (mode === 'policy') return t('quota_settings.running_policy', { digest: short(digest) });
+  if (mode === 'legacy') return t('quota_settings.running_legacy');
+  if (mode === 'safe') return t('quota_settings.running_safe');
+  return t('quota_settings.running_defaults');
+}
+
+export const ranBefore = (t: TFunction, sent: Submission) =>
+  runningName(t, sent.before.mode, sent.before.digest);
+
+/** Why Settings can only export, in words. */
+export function blockText(t: TFunction, why: SaveBlock, fields: string[] = []) {
+  return t(`quota_settings.why_${why}`, { fields: fields.join(', ') });
+}
+
+export const keysText = (t: TFunction, settings: Record<string, unknown>) => {
+  const keys = Object.keys(settings);
+  return keys.length > 0 ? keys.join(', ') : t('quota_settings.review_keys_none');
+};
+
+/** One setting's value in words. */
+export function valueText(
+  t: TFunction,
+  path: string,
+  value: unknown,
+  fields: Record<string, QuotaPilotPolicyField>,
+  locale?: string
+): string {
+  // A provider the account order leaves out ranks by the earliest reset.
+  if (path.startsWith('account_order.')) {
+    const order = (value ?? { by: 'reset_first' }) as Order;
+    const method = t(`quota_settings.order_${order.by}`);
+    return order.by === 'listed'
+      ? t('quota_settings.review_listed', {
+          method,
+          accounts: order.accounts.map((ref) => `${ref.slice(0, 10)}…`).join(', '),
+        })
+      : method;
+  }
+  if (value === undefined) return t('quota_settings.review_unset');
+  if (path === 'transfer.mode') return t(`quota_settings.transfer_${String(value)}`);
+  if (path.startsWith('fallback_map.')) {
+    const steps = value as Target[];
+    return steps.length === 0
+      ? t('quota_settings.review_no_steps')
+      : steps.map((step) => `${step.model} (${t(`quota_settings.mode_${step.mode}`)})`).join(' → ');
+  }
+  if (path === 'claude_extra_usage' && Array.isArray(value))
+    return t('quota_settings.review_rules', { count: value.length });
+  const field = fields[path.startsWith('context_lengths.') ? 'context_lengths' : path];
+  if (typeof value === 'number' && field) return amount(t, value, field.unit, locale);
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+/** One setting's name in words. */
+export function labelText(t: TFunction, path: string) {
+  const [head, ...rest] = path.split('.');
+  const name = rest.join('.');
+  if (head === 'account_order')
+    return t('quota_settings.order_title', { provider: getTypeLabel(t, name) });
+  if (head === 'fallback_map') return `${t('quota_settings.find_fallback_map')} · ${name}`;
+  if (head === 'context_lengths') return `${t('quota_settings.card_context')} · ${name}`;
+  if (path === 'transfer.mode') return t('quota_settings.transfer_title');
+  if (LIMIT_FIELDS.includes(path) || path === 'transfer.remind_below_percent')
+    return t(fieldKey(path));
+  return path;
+}
+
+/** The action bar's word for where the draft and its save stand, '' while none is under way. */
+export function saveStateText(t: TFunction, save: SaveState) {
+  switch (save.phase) {
+    case 'saving':
+      return t('quota_settings.state_saving');
+    case 'pending':
+      return t('quota_settings.state_pending');
+    case 'uncertain':
+      return t('quota_settings.state_uncertain');
+    case 'rejected':
+      return t('quota_settings.state_rejected');
+    case 'conflict':
+      return t('quota_settings.state_conflict');
+    case 'unverified':
+      return t('quota_settings.state_unverified');
+    case 'applied':
+      return t('quota_settings.state_applied');
+  }
+  return '';
+}
