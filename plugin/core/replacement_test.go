@@ -463,6 +463,17 @@ func TestAUsedUpReplacementMovesOnToTheNextStep(t *testing.T) {
 	}
 }
 
+// A committed route whose destination no enabled account serves any longer is decided again as
+// the walk decides it: with Sol's only account disabled, the next main turn takes Nova.
+func TestAReplacementNoAccountServesMovesOnToTheNextStep(t *testing.T) {
+	s, _, _, in := codexRoute(t, map[string][]policy.Target{"codex:gpt-6.3-astra": {auto(sol), auto(nova)}})
+	s.UpdateInventory(append(slices.Clone(inventory), CredInfo{ID: "codex-b", Provider: "codex", Disabled: true},
+		CredInfo{ID: "codex-c", Provider: "codex"}))
+	if d := s.Route(in); !d.Handled || d.Model != nova {
+		t.Fatalf("the turn after Sol's account was disabled: %+v", d)
+	}
+}
+
 // Idle return reads the requested model on the accounts serving it: an account serving Nova alone
 // with quota left does not make Astra look free, so a rested route on Sol is kept without ending
 // and starting again.
