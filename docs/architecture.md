@@ -1888,7 +1888,8 @@ reads `schema` and the snapshots, and posts only to `validate` and `preview`
 ([Policy operations](#policy-operations)); its exports read one more path, below. The draft starts from
 `active.effective`, or while the flat fields run from their conversion (`active.converted.policy`),
 and lives in the page's memory, never in the browser's storage. It shows one requested model,
-chosen from those the filtered providers registered, in two sections.
+chosen from those the filtered providers registered, in two sections; a third,
+[Local tools](#local-examples), holds nothing of the draft.
 **Accounts and models** has two cards. The first stages its provider's
 [account order](#account-order) (Claude and Codex only; another provider's accounts are the proxy's
 to pick): a method, and for `listed` the references in order, starting from the order the plugin
@@ -1953,6 +1954,46 @@ The Across providers card under the orders sets [`transfer.mode`](#transfer-mode
 Choosing a mode sets `remind_below_percent` to 0, and its field shows only under Ask when used up
 or while it holds a value, labelled as not available yet. Under Never switch providers the card
 says that a band of an earlier version is turned away too.
+
+#### Local examples
+
+**Local tools** generates setup examples for the reader to copy into a client on their own
+machine, from choices made in the page (`ui/src/features/quota/localExamples.ts`). It sends
+nothing: no request leaves the page from it, it asks for no key, address or file, and reads none.
+Its choices live in the page's memory apart from the draft, so Undo, Discard changes, Restore
+defaults, a save under way and a draft still loading leave them as they are, and the provider
+filter hides none of its cards. Each client is set up on its own, and no choice in one card changes
+another's.
+
+- **Claude Code.** The band's two settings as numbers (0 to 100 and 0 to 10,000,000, as the band
+  keeps them; 0 never suggests a handoff, or asks before every switch while the cache is warm),
+  given as steps in `/config` under the manifest's own titles (`mod/.claude-plugin/plugin.json`,
+  which the tests compare), with where the band asks (its row above the prompt) and the defaults to
+  undo with. The prompt cache lifetime is apart: Auto sets nothing, 5 minutes or 1 hour gives the
+  one `env` key `CLAUDE_CODE_PROMPT_CACHE_TTL` as a JSON fragment to merge into
+  `~/.claude/settings.json`, with how to take it out. The handoff note's prompt says where a file of
+  the reader's goes (`quota-band/handoff-prompt.md`) and how to undo it. A last part tells a
+  session through the proxy (the client key loads no claude.ai connectors; the connect script's
+  `ENABLE_CLAUDEAI_MCP_SERVERS`, `ENABLE_TOOL_SEARCH` and marketplace `autoUpdate`) from one signed
+  in directly, with how to undo each.
+- **Agents' quota query.** Models from those the providers registered, none for the accounts
+  alone; a floor, empty for no verdict and 0 a floor of its own; and a window, the week (schema 1)
+  or 5 hours or 30 days (schema 2). It gives the `quota-pool` call the CLI's parser takes, each
+  model judged on its own, or says at the field what is missing (a floor or a window without a
+  model, a floor outside 0 to 100). A name the shell would read is single-quoted. A schema 2 call
+  carries, as comments in the copied text, that it needs `python3` and that an exit 3
+  (`POOL_SCHEMA_UNSUPPORTED`, `POOL_RESPONSE_INVALID`, `POOL_V2_UNAVAILABLE`) leaves the window
+  unmeasured, never to be decided on the weekly answer. The tests run each generated call through
+  `scripts/quota-pool.sh`, which stops at the missing proxy (exit 3), never at a usage error.
+- **Codex.** `quota-session show` and `watch` for a thread, and apart from them the ordinary
+  same-provider `switch`, which asks at the terminal. With the footer chosen, the steps
+  [the status line](#the-codex-status-line) needs: `setup install --codex`, Custom status line
+  under `/experimental`, a restart, and **Quota Pilot** under `/statusline`, then how to remove it.
+  Only a Codex through the proxy has a session; no command changes provider.
+- **Gemini.** A link to Usage, where requests through the proxy show, and the extension's button
+  disabled: none is verified.
+
+The page's search finds these settings too and focuses them, while the draft loads or not.
 
 **Saving.** Settings saves only where every check holds, and otherwise only exports. The plugin must
 offer it (`capabilities.save`, false in this build, so every proxy exports only); the plugin

@@ -1,0 +1,162 @@
+import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  BAND_SETTINGS,
+  bandValue,
+  cacheTtlFragment,
+  poolCommand,
+} from '@/features/quota/localExamples';
+
+const manifest = JSON.parse(
+  readFileSync(new URL('../../mod/.claude-plugin/plugin.json', import.meta.url), 'utf8')
+) as { userConfig: Record<string, { title: string; default: number }> };
+const quotaPool = fileURLToPath(new URL('../../scripts/quota-pool.sh', import.meta.url));
+
+/** Runs the agents' command as generated, with no proxy named, so it stops after its parser. */
+const parse = (args: string[]) => {
+  const run = spawnSync('bash', [quotaPool, ...args], {
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+    encoding: 'utf8',
+  });
+  return { status: run.status, out: run.stdout };
+};
+
+describe('Claude Code: the band settings the steps name', () => {
+  test('are the band manifest’s own titles and defaults', () => {
+    const band: Record<string, { title: string; defaultValue: number }> = BAND_SETTINGS;
+    for (const key of ['handoffAt', 'confirmColdAbove']) {
+      expect(band[key].title).toBe(manifest.userConfig[key].title);
+      expect(band[key].defaultValue).toBe(manifest.userConfig[key].default);
+    }
+  });
+
+  test('take a whole number in the band’s range, 0 included, and nothing else', () => {
+    expect(bandValue('handoffAt', '0')).toBe(0);
+    expect(bandValue('handoffAt', ' 75 ')).toBe(75);
+    expect(bandValue('handoffAt', '100')).toBe(100);
+    expect(bandValue('handoffAt', '101')).toBeNull();
+    expect(bandValue('handoffAt', '')).toBeNull();
+    expect(bandValue('handoffAt', '7.5')).toBeNull();
+    expect(bandValue('confirmColdAbove', '10000000')).toBe(10_000_000);
+    expect(bandValue('confirmColdAbove', '10000001')).toBeNull();
+    expect(bandValue('confirmColdAbove', '-1')).toBeNull();
+  });
+});
+
+describe('Claude Code: the cache lifetime', () => {
+  test('is one env key in a JSON fragment to merge, and none on auto', () => {
+    expect(JSON.parse(cacheTtlFragment('1h')!)).toEqual({
+      env: { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' },
+    });
+    expect(JSON.parse(cacheTtlFragment('5m')!)).toEqual({
+      env: { CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' },
+    });
+    expect(cacheTtlFragment('auto')).toBeNull();
+  });
+});
+
+describe('the agents’ quota query', () => {
+  const ok = (choice: Parameters<typeof poolCommand>[0]) => {
+    const result = poolCommand(choice);
+    if (!result.ok) throw new Error(`expected a command, got ${result.problem}`);
+    return result;
+  };
+
+  test('with no model is the accounts alone, on the weekly document', () => {
+    expect(ok({ models: [], floor: '', window: '' }).command).toBe('quota-pool');
+  });
+
+  test('a blank floor asks for no verdict, and 0 is a floor of its own', () => {
+    const models = ['gpt-6.3-astra', 'claude-opus-5-5'];
+    expect(ok({ models, floor: '', window: '' }).command).toBe(
+      'quota-pool --model gpt-6.3-astra --model claude-opus-5-5'
+    );
+    expect(ok({ models, floor: '0', window: '' }).command).toBe(
+      'quota-pool --model gpt-6.3-astra --model claude-opus-5-5 --floor 0'
+    );
+  });
+
+  test('another window asks schema 2 by name, with or without a floor (N4)', () => {
+    const scoped = ok({ models: ['gpt-6.3-astra'], floor: '25', window: '30d' });
+    expect(scoped.command).toBe(
+      'quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 25'
+    );
+    // The copied example says what the scoped call needs and that a stop is never a weekly answer.
+    const [command, ...notes] = scoped.example.split('\n');
+    expect(command).toBe(scoped.command);
+    const note = notes.join(' ');
+    expect(notes.every((line) => line.startsWith('# '))).toBe(true);
+    expect(note).toContain('python3');
+    expect(note).toContain('POOL_SCHEMA_UNSUPPORTED');
+    expect(note).toContain('never decide on the weekly answer instead');
+    // The weekly call stays as the CLI has always taken it, with nothing added.
+    const weekly = ok({ models: ['gpt-6.3-astra'], floor: '25', window: '' });
+    expect(weekly.example).toBe(weekly.command);
+    expect(ok({ models: ['gpt-6.3-astra'], floor: '', window: '5h' }).command).toBe(
+      'quota-pool --schema-version 2 --model gpt-6.3-astra --window 5h'
+    );
+  });
+
+  test('says what is missing rather than give a command the CLI turns away', () => {
+    expect(poolCommand({ models: [], floor: '25', window: '' })).toEqual({
+      ok: false,
+      problem: 'floor_needs_model',
+    });
+    expect(poolCommand({ models: [], floor: '', window: '30d' })).toEqual({
+      ok: false,
+      problem: 'window_needs_model',
+    });
+    expect(poolCommand({ models: ['m'], floor: '100.5', window: '' })).toEqual({
+      ok: false,
+      problem: 'floor_range',
+    });
+    expect(poolCommand({ models: ['m'], floor: 'lots', window: '' })).toEqual({
+      ok: false,
+      problem: 'floor_range',
+    });
+    // The CLI itself: a floor without a model is a usage error, exit 2.
+    expect(parse(['--floor', '25']).status).toBe(2);
+  });
+
+  test('a name the shell would read is quoted, so it reaches the CLI as written', () => {
+    expect(ok({ models: ["team's-$(opus)"], floor: '', window: '' }).command).toBe(
+      `quota-pool --model 'team'\\''s-$(opus)'`
+    );
+  });
+
+  test('every command it gives passes the CLI’s own parser', () => {
+    const choices: Parameters<typeof poolCommand>[0][] = [
+      { models: [], floor: '', window: '' },
+      { models: ['claude-opus-5-5'], floor: '', window: '' },
+      { models: ['claude-opus-5-5', 'gpt-6.3-astra'], floor: '0', window: '' },
+      { models: ['claude-opus-5-5'], floor: '15.5', window: '' },
+      { models: ['gpt-6.3-astra'], floor: '25', window: '30d' },
+      { models: ['gpt-6.3-astra'], floor: '', window: '5h' },
+    ];
+    for (const choice of choices) {
+      const { args, example } = ok(choice);
+      // Past the parser, the CLI stops at the missing proxy: exit 3, never a usage error.
+      const run = parse(args);
+      expect(run.status).toBe(3);
+      expect(JSON.parse(run.out).code).toBe('NO_PROXY_URL');
+      // The example as copied, pasted into a shell where quota-pool is the CLI, does the same.
+      const pasted = spawnSync('bash', ['-c', `quota-pool() { bash "$Q" "$@"; }\n${example}`], {
+        env: { PATH: process.env.PATH ?? '/usr/bin:/bin', Q: quotaPool },
+        encoding: 'utf8',
+      });
+      expect(pasted.status).toBe(3);
+      expect(JSON.parse(pasted.stdout).code).toBe('NO_PROXY_URL');
+    }
+  });
+
+  test('a quoted name reaches the CLI as written when the example is pasted', () => {
+    const { example } = ok({ models: ["team's-$(opus)"], floor: '', window: '' });
+    // A stand-in for the CLI that prints its arguments, one per line.
+    const pasted = spawnSync('bash', ['-c', `quota-pool() { printf '%s\\n' "$@"; }\n${example}`], {
+      encoding: 'utf8',
+    });
+    expect(pasted.stdout).toBe("--model\nteam's-$(opus)\n");
+  });
+});

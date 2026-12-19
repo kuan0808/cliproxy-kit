@@ -35,6 +35,8 @@ import { PickAnswer } from './QuotaSettingsPick';
 import { LimitsSection, NumberField } from './QuotaSettingsLimits';
 import { ExportPanel, type ExportKind } from './QuotaSettingsExport';
 import { ReviewPanel, SaveStatus } from './QuotaSettingsSave';
+import { LocalSection } from './QuotaSettingsLocal';
+import { LOCAL_DEFAULTS, type LocalChoices } from '../localExamples';
 import { blockText, labelText, saveStateText, valueText } from '../settingsSaveText';
 import styles from './QuotaSettings.module.scss';
 
@@ -45,9 +47,12 @@ const ORDER_PROVIDERS = ['claude', 'codex'];
 const TRANSFER_ID = 'settings-transfer-mode';
 const REMIND = 'transfer.remind_below_percent';
 
-/** The Settings sections: the account and model orders, or quota and waiting. */
-type SettingsSection = 'routing' | 'limits';
-const SETTINGS_SECTIONS: readonly SettingsSection[] = ['routing', 'limits'];
+/**
+ * The Settings sections: the account and model orders, quota and waiting, or the local tools'
+ * examples, which the policy draft holds nothing of.
+ */
+type SettingsSection = 'routing' | 'limits' | 'local';
+const SETTINGS_SECTIONS: readonly SettingsSection[] = ['routing', 'limits', 'local'];
 
 export interface QuotaSettingsProps {
   snapshot: QuotaPilotSnapshot | null;
@@ -59,6 +64,8 @@ export interface QuotaSettingsProps {
   /** The requested model edited, `provider|model`; '' for the first one shown. */
   choice: string;
   onChoice: (choice: string) => void;
+  /** Opens Usage, from Local tools' Gemini card; absent where there is no Usage to open. */
+  onOpenUsage?: () => void;
   /** Injectable for tests; defaults to the real clock. */
   now?: number;
 }
@@ -109,11 +116,14 @@ export function QuotaSettings({
   onSearch,
   choice,
   onChoice,
+  onOpenUsage = () => {},
   now: nowProp,
 }: QuotaSettingsProps) {
   const { t } = useTranslation();
   const [announced, setAnnounced] = useState('');
   const [section, setSection] = useState<SettingsSection>('routing');
+  // The local examples' choices: apart from the draft, so no undo, discard or restore reaches them.
+  const [local, setLocal] = useState<LocalChoices>(LOCAL_DEFAULTS);
   // The control to focus once the section it is in has drawn.
   const [target, setTarget] = useState<string | null>(null);
   const all = modelsOf(snapshot);
@@ -202,6 +212,24 @@ export function QuotaSettings({
         why: !words && !chosen ? noModel : '',
       };
     }),
+    ...(
+      [
+        ['handoffAt', 'local-handoffAt', 'local_handoff', 'local_handoff_help'],
+        ['confirmColdAbove', 'local-confirmColdAbove', 'local_confirm', 'local_confirm_help'],
+        ['cache_ttl', 'local-cacheTtl', 'local_cache', 'local_cache_help'],
+        ['handoff_prompt', 'local-handoffPrompt', 'local_prompt', 'local_prompt_help'],
+        ['quota-pool', 'local-pool-floor', 'local_pool', 'local_pool_floor_help'],
+        ['codex statusline quota-session', 'local-codex', 'local_codex_find', 'local_codex_help'],
+        ['gemini', 'local-gemini', 'local_gemini_find', 'local_gemini_usage'],
+      ] as const
+    ).map(([key, id, label, help]) => ({
+      key,
+      section: 'local' as const,
+      id,
+      label: t(`quota_settings.${label}`),
+      help: t(`quota_settings.${help}`),
+      why: '',
+    })),
   ];
   const query = search.trim().toLowerCase();
   const hits = query
@@ -265,7 +293,7 @@ export function QuotaSettings({
             </p>
           ) : (
             hits.map((hit) =>
-              hit.why || !ready ? (
+              hit.why || (!ready && hit.section !== 'local') ? (
                 <p key={hit.key} className={styles.muted}>
                   {t('quota_settings.find_unavailable', {
                     section: sectionName(hit.section),
@@ -319,7 +347,10 @@ export function QuotaSettings({
         </div>
       )}
 
-      {!ready ? (
+      {section === 'local' ? (
+        // Apart from the draft: usable while it loads, while a save locks it, and on any host.
+        <LocalSection models={all} choices={local} onChange={setLocal} onOpenUsage={onOpenUsage} />
+      ) : !ready ? (
         <p className={editor.status === 'unavailable' ? styles.failed : styles.muted} role="status">
           {editor.status === 'unavailable'
             ? t('quota_settings.unavailable', {

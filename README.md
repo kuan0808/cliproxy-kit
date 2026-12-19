@@ -450,6 +450,17 @@ filter, the search and the window you look at, and it opens as you left it.
   four fields exactly as written, without the draft, defaults or the proxy's other keys, or says
   there is no exact backup. **Export draft** gives the draft at `plugins.configs.quota-pilot.policy`
   with where to put it and how to check it took effect. Neither changes the proxy.
+- **Local tools** (in Settings): setup examples to copy into your own clients, made from choices
+  in the page, which sends nothing and asks for no key or address. For Claude Code, the
+  `/config` steps for the band's [two settings](#configuration) under their own titles,
+  the prompt cache lifetime as a separate `env` fragment for `~/.claude/settings.json`, where your
+  own handoff prompt goes, and what changes through the proxy against a direct sign-in, each with
+  how to undo it. For agents, the [`quota-pool`](#for-agents) call for the models, floor and window
+  you pick: an empty floor asks for no verdict, 0 is a floor, and another window than the week adds
+  why it needs `python3` and that an unsupported answer is never replaced by the weekly one. For
+  Codex, [`quota-session`](#in-a-terminal)'s commands and, if you want it,
+  [the footer's](#in-codexs-footer) steps. For Gemini, Usage; its extension stays off, as none is
+  verified. Each client is set up on its own, and Restore defaults leaves these choices as they are.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a

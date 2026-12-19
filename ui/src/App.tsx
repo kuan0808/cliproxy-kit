@@ -291,6 +291,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             onSearch={setSearch}
             choice={settingsChoice}
             onChoice={setSettingsChoice}
+            onOpenUsage={() => pickView('usage')}
           />
         ) : view === 'usage' ? (
           <QuotaUsage

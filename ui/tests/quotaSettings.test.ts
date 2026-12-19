@@ -958,3 +958,148 @@ describe('the finder reaches any setting from the search', () => {
     page.unmount();
   });
 });
+
+describe('Local tools: examples to copy on your own machine, sent nowhere (ticket 37)', () => {
+  const openLocal = async () => {
+    const page = await openSettings();
+    await page.run(() => byText(document, 'Local tools')!.click());
+    await settle(100);
+    return page;
+  };
+  const text = () => document.body.textContent ?? '';
+  /** Requests the Local tools section could have caused: anything but the page's own reads. */
+  const sentSince = (count: number) =>
+    calls.slice(count).filter((call) => !(call.method === 'GET' && /snapshot$/.test(call.path)));
+
+  test('Claude Code’s steps use the band’s own titles, say what 0 does and keep the cache TTL apart (P2-10)', async () => {
+    const page = await openLocal();
+    const from = calls.length;
+    expect(text()).toContain('In Claude Code, open /config.');
+    expect(text()).toContain('Set Suggest a handoff at (% of context) to 60.');
+    expect(text()).toContain('Set Ask before a switch above (tokens) to 100000.');
+
+    await page.run(() => type('local-handoffAt', '0'));
+    await page.run(() => type('local-confirmColdAbove', '0'));
+    expect(text()).toContain('Set Suggest a handoff at (% of context) to 0.');
+    expect(text()).toContain('Set Ask before a switch above (tokens) to 0.');
+    expect(text()).toContain('0 never suggests one');
+    expect(text()).toContain('0 asks before every such switch');
+    // A value the band would not keep is named at its field, and no step gives it.
+    await page.run(() => type('local-handoffAt', '150'));
+    expect(document.getElementById('local-handoffAt-error')?.textContent).toBe(
+      'A whole number from 0 to 100.'
+    );
+    expect(text()).not.toContain('to 150.');
+
+    // No lifetime is set until one is chosen; then it is one env key, in JSON of its own.
+    expect(document.getElementById('local-cache-json')).toBeNull();
+    await page.run(() => choose(document.getElementById('local-cacheTtl'), '1h'));
+    expect(JSON.parse(document.getElementById('local-cache-json')!.textContent!)).toEqual({
+      env: { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' },
+    });
+    expect(text()).toContain('take CLAUDE_CODE_PROMPT_CACHE_TTL out of env');
+    // The handoff prompt stays a file of the reader's: where it goes and how to undo it.
+    await page.run(() => choose(document.getElementById('local-handoffPrompt'), 'local_file'));
+    expect(text()).toContain('quota-band/handoff-prompt.md');
+    expect(text()).toContain('empty or delete the file');
+    // Through the proxy against signed in directly, with what the connect script turned.
+    expect(text()).toContain('loads no claude.ai connectors');
+    expect(text()).toContain('ENABLE_TOOL_SEARCH');
+    expect(sentSince(from)).toEqual([]);
+    page.unmount();
+  });
+
+  test('the agents’ query: models optional, a blank floor is no verdict, a window asks schema 2 (N4)', async () => {
+    const page = await openLocal();
+    const from = calls.length;
+    const command = () => document.getElementById('local-pool-command')?.textContent ?? null;
+    expect(command()).toBe('quota-pool');
+    await page.run(() => type('local-pool-floor', '25'));
+    expect(command()).toBeNull();
+    expect(document.getElementById('local-pool-floor-error')?.textContent).toBe(
+      'A floor needs at least one model.'
+    );
+    const box = (name: string) =>
+      [...document.querySelectorAll<HTMLLabelElement>('#local-pool-models label')]
+        .find((label) => label.textContent === name)!
+        .querySelector('input')!;
+    await page.run(() => box('Opus 5.5').click());
+    expect(command()).toBe('quota-pool --model claude-opus-5-5 --floor 25');
+    await page.run(() => type('local-pool-floor', ''));
+    expect(command()).toBe('quota-pool --model claude-opus-5-5');
+    await page.run(() => type('local-pool-floor', '0'));
+    expect(command()).toBe('quota-pool --model claude-opus-5-5 --floor 0');
+    await page.run(() => choose(document.getElementById('local-pool-window'), '30d'));
+    expect(command()!.split('\n')[0]).toBe(
+      'quota-pool --schema-version 2 --model claude-opus-5-5 --window 30d --floor 0'
+    );
+    expect(command()).toContain('never decide on the weekly answer instead');
+    expect(text()).toContain('QUOTA_POOL_URL and QUOTA_POOL_KEY');
+    expect(sentSince(from)).toEqual([]);
+    page.unmount();
+  });
+
+  test('Codex and Gemini are set up apart, and a client choice turns no other off', async () => {
+    const page = await openLocal();
+    const from = calls.length;
+    expect(text()).toContain('quota-session show --session codex:<thread id>');
+    expect(text()).toContain('quota-session switch <account id> --session codex:<thread id>');
+    expect(text()).not.toContain('/experimental');
+    await page.run(() => choose(document.getElementById('local-codex'), 'codex_statusline'));
+    expect(text()).toContain('open /experimental and turn on Custom status line');
+    expect(text()).toContain('Restart Codex');
+    expect(text()).toContain('choose Choose a status line provider, then Quota Pilot');
+    expect(text()).toContain('setup remove --codex');
+    // The Claude Code steps are as they were: one client's choice leaves the others alone.
+    expect(text()).toContain('Set Suggest a handoff at (% of context) to 60.');
+    expect(document.getElementById('local-cache-json')).toBeNull();
+    // Gemini: the extension stays off, and Usage is where its requests are.
+    const extension = byText(document, 'Gemini extension · not verified')!;
+    expect((extension as HTMLButtonElement).disabled).toBe(true);
+    expect(sentSince(from)).toEqual([]);
+    await page.run(() => byText(document, 'Open Usage')!.click());
+    await settle();
+    expect(byText(document, 'Usage')!.getAttribute('aria-pressed')).toBe('true');
+    page.unmount();
+  });
+
+  test('restoring the policy defaults leaves the local choices, and none asks for a key or an address', async () => {
+    const page = await openLocal();
+    await page.run(() => type('local-handoffAt', '75'));
+    await page.run(() => choose(document.getElementById('local-cacheTtl'), '5m'));
+    await page.run(() => byText(document, 'Restore defaults')!.click());
+    await page.run(() => byText(document, 'Restore in the draft')!.click());
+    await settle(700);
+    expect(lastBody('validate').policy).toEqual(DEFAULTS);
+    expect((document.getElementById('local-handoffAt') as HTMLInputElement).value).toBe('75');
+    expect((document.getElementById('local-cacheTtl') as HTMLSelectElement).value).toBe('5m');
+    // Every field here is a number, a choice or a model: none takes a key, an address or a path.
+    const fields = [
+      ...document.querySelectorAll<HTMLInputElement>('[aria-labelledby^="local-card"] input'),
+    ];
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) expect(['text', 'checkbox']).toContain(field.type);
+    expect(
+      document.querySelector('[aria-labelledby^="local-card"] input[type="password"]')
+    ).toBeNull();
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('the finder reaches a local setting and focuses it', async () => {
+    const page = await openSettings();
+    await page.run(() => {
+      const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+      search.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        search,
+        'cache'
+      );
+      search.dispatchEvent(new Event('keyup', { bubbles: true }));
+    });
+    await page.run(() => byText(document, 'Local tools · Prompt cache lifetime')!.click());
+    await settle(100);
+    expect(document.activeElement?.id).toBe('local-cacheTtl');
+    page.unmount();
+  });
+});
