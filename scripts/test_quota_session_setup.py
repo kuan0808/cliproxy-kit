@@ -309,19 +309,21 @@ else:
     code, out = run(setup_in(h), 'remove', '--codex', env=env)
     check(code == 1 and open(config).read() == text and 'put back as it was' in out, f'unreadable after cut: {code} {out!r}')
     os.replace(codex + '-real', codex)
-    # An entry changed by hand that still runs the installed copy keeps that copy, with Codex or without.
-    yours = text + 'env = { QUOTA_POOL_URL = "http://127.0.0.1:8317" }\n'
-    with open(config, 'w') as f:
-        f.write(yours)
-    code, out = run(setup_in(h), 'doctor', env=env)
-    check("not setup's, and it runs" in out, f'doctor on a changed entry: {code} {out!r}')
-    for with_tool in (True, False):
-        if not with_tool:
-            os.rename(codex, codex + '-off')
-        code, out = run(setup_in(h), 'remove', env=env)
-        check(code == 1 and open(config).read() == yours and os.path.exists(exe) and 'codex mcp remove quota-pilot' in out,
-              f'remove under a changed entry (codex on PATH: {with_tool}): {code} {out!r}')
-    os.rename(codex + '-off', codex)
+    # An entry changed by hand that still runs the installed copy keeps that copy, with Codex or without,
+    # whether the change is a key or a subtable.
+    for yours in (text + 'env = { QUOTA_POOL_URL = "http://127.0.0.1:8317" }\n',
+                  text + '\n[mcp_servers.quota-pilot.env]\nQUOTA_POOL_URL = "http://127.0.0.1:8317"\n'):
+        with open(config, 'w') as f:
+            f.write(yours)
+        code, out = run(setup_in(h), 'doctor', env=env)
+        check("not setup's, and it runs" in out, f'doctor on a changed entry: {code} {out!r}')
+        for with_tool in (True, False):
+            if not with_tool:
+                os.rename(codex, codex + '-off')
+            code, out = run(setup_in(h), 'remove', env=env)
+            check(code == 1 and open(config).read() == yours and os.path.exists(exe) and 'codex mcp remove quota-pilot' in out,
+                  f'remove under a changed entry (codex on PATH: {with_tool}): {code} {out!r}')
+        os.rename(codex + '-off', codex)
     # A name taken by an entry setup did not add stays, and so does the file.
     theirs = mine + '\n[mcp_servers.quota-pilot]\ncommand = "python3"\nargs = ["-u", "/clone/scripts/quota-session.py", "statusline"]\n'
     with open(config, 'w') as f:
@@ -350,6 +352,18 @@ else:
         f.write(broken)
     code, out = run(os.path.join(tree, 'setup'), 'install', '--codex', env=env)
     check(code == 1 and KEY not in out and 'No status line entry was added: Codex cannot read' in out and open(os.path.join(env['CODEX_HOME'], 'config.toml')).read() == broken, f'broken config: {code} {out!r}')
+    # A config Codex cannot read stops removal only while it names the installed copy.
+    exe = os.path.join(h, 'data', 'cliproxy-kit', 'quota-session', 'current', 'bin', 'quota-session')
+    naming = f'[mcp_servers.quota-pilot]\ncommand = "{exe}"\n' + broken
+    with open(os.path.join(env['CODEX_HOME'], 'config.toml'), 'w') as f:
+        f.write(naming)
+    code, out = run(setup_in(h), 'remove', env=env)
+    check(code == 1 and os.path.exists(exe) and 'codex mcp remove quota-pilot' in out, f'unreadable config naming the copy: {code} {out!r}')
+    with open(os.path.join(env['CODEX_HOME'], 'config.toml'), 'w') as f:
+        f.write(broken)
+    code, out = run(setup_in(h), 'remove', env=env)
+    check(code == 0 and not os.path.exists(os.path.join(h, 'data', 'cliproxy-kit')) and open(os.path.join(env['CODEX_HOME'], 'config.toml')).read() == broken,
+          f'remove beside an unreadable config: {code} {out!r}')
     # No config yet: one with the entry alone, removed again entirely.
     h, env = home('codex-new')
     with_codex(h)

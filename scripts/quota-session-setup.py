@@ -393,6 +393,9 @@ def owned_block(text):
     following = next((ln.strip() for ln in rest.splitlines() if ln.strip() and not ln.strip().startswith('#')), '')
     if following and not following.startswith('['):
         return None
+    # So would a subtable of it, such as [mcp_servers.quota-pilot.env].
+    if re.match(r'\[\s*mcp_servers\s*\.\s*("?)quota-pilot\1\s*\.', following):
+        return None
     return m
 
 
@@ -436,10 +439,11 @@ def register(places):
 
 
 def entry_command(places, text, codex):
-    """The command of the quota-pilot entry: as Codex reads it when it is on PATH, else from its table."""
+    """The command of the quota-pilot entry: as Codex reads it when it can, else from its table."""
     if codex:
-        have = codex_get(places, codex)
-        return None if have is None else str(have.get('command') or '')
+        with contextlib.suppress(Fail):
+            have = codex_get(places, codex)
+            return None if have is None else str(have.get('command') or '')
     m = re.search(r'(?m)^\s*\[mcp_servers\.("?)quota-pilot\1\][^\n]*((?:\n(?!\s*\[).*)*)', text or '')
     if not m:
         return None
@@ -465,6 +469,8 @@ def unregister(places):
     shown = places.show(places.codex_config)
     codex = shutil.which('codex', path=places.env.get('PATH', ''))
     if block is None:
+        if SERVER not in (before or ''):
+            return None, True
         command = entry_command(places, before, codex)
         if command is None:
             return None, True
@@ -480,8 +486,9 @@ def unregister(places):
     write_config(places, cut(before, block))
     try:
         left = codex and codex_get(places, codex) is not None
-    except Fail:
-        left = True
+    except Fail as e:
+        write_config(places, before)
+        return f'Codex could not answer once the entry was out, so {shown} was put back as it was. {e}', False
     if left:
         write_config(places, before)
         return f'Codex still lists {SERVER} after the entry was taken out, so {shown} was put back as it was.', False
