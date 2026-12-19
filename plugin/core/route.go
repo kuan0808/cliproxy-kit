@@ -141,12 +141,19 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		return RouteDecision{}
 	}
 	// An automatic route is decided again when going back costs nothing (what it stood in for can
-	// serve, and the session has rested past its cache), or when its own target has run out.
+	// serve, and the session has rested past its cache), or when its own target has run out. Under
+	// policy v1 both read the model's exact serving set, as the walk does.
 	if routed && r.Auto && in.Turn && in.InventoryRead != "failed" && in.QuotaRead != "failed" {
+		healthOf := s.healthLocked
+		if scoped {
+			healthOf = func(provider, model string, now time.Time) string {
+				return s.servingLocked(provider, model, now).Health
+			}
+		}
 		rested := s.cfg.returnAfterIdle() > 0 && now.Sub(r.At) >= s.cfg.returnAfterIdle()
-		health := s.healthLocked(from, in.RequestedModel, now)
+		health := healthOf(from, in.RequestedModel, now)
 		free := rested && health == "healthy"
-		if free || s.healthLocked(r.Provider, r.Model, now) == "exhausted" {
+		if free || healthOf(r.Provider, r.Model, now) == "exhausted" {
 			if now.Sub(s.inventoryAt) > inventoryFresh {
 				if in.InventoryRead == "" {
 					return RouteDecision{Recheck: true}

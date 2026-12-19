@@ -72,6 +72,7 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 		code   string
 		steps  string
 		model  string // the replacement the route sends the turn to, "" for none
+		note   string // the band's route note: "" while Fable may serve or a replacement runs
 	}{
 		{name: "exact before prefix before provider",
 			order:  map[string][]policy.Target{"claude:*": {auto(sonnet)}, "claude:claude-fable*": {auto(sonnet)}, "claude:claude-fable-5-2": {auto(opus)}},
@@ -91,11 +92,13 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 		{name: "another provider stops the walk",
 			order:  map[string][]policy.Target{"claude:claude-fable*": {ask(sol), auto(opus)}},
 			source: "claude:claude-fable*", code: ReplaceStepStopped,
-			steps: sol + " stopped crossing_inactive, " + opus + " not_reached not_reached"},
+			steps: sol + " stopped crossing_inactive, " + opus + " not_reached not_reached",
+			note:  "claude-fable-5-2 is used up; its replacement gpt-6.1-sol cannot run: a replacement on another provider is not available in this build"},
 		{name: "a step that asks stops the walk",
 			order:  map[string][]policy.Target{"claude:claude-fable*": {ask(opus), auto(sonnet)}},
 			source: "claude:claude-fable*", code: ReplaceStepStopped,
-			steps: opus + " stopped ask_unavailable, " + sonnet + " not_reached not_reached"},
+			steps: opus + " stopped ask_unavailable, " + sonnet + " not_reached not_reached",
+			note:  "claude-fable-5-2 is used up; its replacement claude-opus-5-5 cannot run: a step that asks for confirmation is not available in this build"},
 		{name: "a model no account serves is passed over",
 			order:  map[string][]policy.Target{"claude:claude-fable*": {auto("claude-haiku-4-5"), auto(opus)}},
 			source: "claude:claude-fable*", code: ReplaceChosen,
@@ -107,7 +110,8 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 					s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ResetAt: c.t.Add(48 * time.Hour), ObservedAt: c.t}})
 				}
 			},
-			source: "claude:claude-fable*", code: ReplaceOrderSpent, steps: opus + " skipped target_used_up"},
+			source: "claude:claude-fable*", code: ReplaceOrderSpent, steps: opus + " skipped target_used_up",
+			note: "claude-fable-5-2 is used up; every replacement in its order is used up or not served"},
 		{name: "a shared week spent leaves every step used up",
 			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}},
 			adjust: func(s *State, c *clock, _ *RouteInput) {
@@ -117,27 +121,31 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 				}
 			},
 			source: "claude:claude-fable*", code: ReplaceOrderSpent,
-			steps: opus + " skipped target_used_up, " + sonnet + " skipped target_used_up"},
+			steps: opus + " skipped target_used_up, " + sonnet + " skipped target_used_up",
+			note:  "claude-fable-5-2 is used up; every replacement in its order is used up or not served"},
 		{name: "a destination of unknown membership stops the walk",
 			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}},
 			adjust: func(s *State, _ *clock, _ *RouteInput) {
 				s.UpdateRegistry(append(registered(fable, opus, sonnet), Registered{ID: "claude-c", Provider: "claude", Models: []string{opus}}))
 			},
 			source: "claude:claude-fable*", code: ReplaceStepStopped,
-			steps: opus + " stopped target_unchecked, " + sonnet + " not_reached not_reached"},
+			steps: opus + " stopped target_unchecked, " + sonnet + " not_reached not_reached",
+			note:  "claude-fable-5-2 is used up; its replacement claude-opus-5-5 cannot run: the accounts serving this model are not all known"},
 		{name: "a destination of unknown context size stops the walk",
 			order: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-team-9"), auto(opus)}},
 			adjust: func(s *State, _ *clock, _ *RouteInput) {
 				s.UpdateRegistry(registered(fable, "claude-team-9", opus))
 			},
 			source: "claude:claude-fable*", code: ReplaceStepStopped,
-			steps: "claude-team-9 stopped context_unknown, " + opus + " not_reached not_reached"},
+			steps: "claude-team-9 stopped context_unknown, " + opus + " not_reached not_reached",
+			note:  "claude-fable-5-2 is used up; its replacement claude-team-9 cannot run: its context size is not known"},
 		{name: "a conversation too long for the destination stops the walk",
 			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}},
 			adjust: func(_ *State, _ *clock, in *RouteInput) {
 				in.BodyBytes = 3 * 1000000
 			},
-			source: "claude:claude-fable*", code: ReplaceStepStopped, steps: opus + " stopped target_unfit"},
+			source: "claude:claude-fable*", code: ReplaceStepStopped, steps: opus + " stopped target_unfit",
+			note: "claude-fable-5-2 is used up; its replacement claude-opus-5-5 cannot run: the conversation is too long for it"},
 		{name: "a model that can still serve keeps its turn",
 			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}},
 			adjust: func(s *State, c *clock, _ *RouteInput) {
@@ -177,9 +185,8 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 			if d.Handled != (tc.model != "") || d.Model != tc.model {
 				t.Fatalf("route %+v, walk %s", d, w.ReasonCode)
 			}
-			note := s.Build().Sessions["s1"].RouteNote
-			if (note == "") != (w.note() == "") || note != w.note() {
-				t.Fatalf("route note %q, walk note %q", note, w.note())
+			if note := s.Build().Sessions["s1"].RouteNote; note != tc.note {
+				t.Fatalf("route note %q, want %q", note, tc.note)
 			}
 		})
 	}
@@ -408,5 +415,73 @@ func TestTheRouteNoteWarnsOnlyWhenTheModelIsUsedUp(t *testing.T) {
 				t.Fatalf("route note %q, want %q", note, tc.note)
 			}
 		})
+	}
+}
+
+// codexRoute is Astra used up on codex-a, the only account serving it, with this order active:
+// codex-b serves Sol alone and codex-c Nova alone, each with quota left. The first main turn of
+// thread codex:t1 takes Sol and succeeds, so the route is committed.
+func codexRoute(t *testing.T, order map[string][]policy.Target) (s *State, c *clock, poll func(id, used string), in RouteInput) {
+	t.Helper()
+	s, c, _ = policyOrder(t, order)
+	codex := append(slices.Clone(inventory), CredInfo{ID: "codex-b", Provider: "codex"}, CredInfo{ID: "codex-c", Provider: "codex"})
+	s.UpdateInventory(codex)
+	s.UpdateRegistry(append(registered(fable, opus)[:2], Registered{ID: "codex-a", Provider: "codex", Models: []string{astra}},
+		Registered{ID: "codex-b", Provider: "codex", Models: []string{sol}}, Registered{ID: "codex-c", Provider: "codex", Models: []string{nova}}))
+	poll = func(id, used string) {
+		s.ReadUsage(id, "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":`+used+
+			`,"reset_after_seconds":86400}}}`), c.t)
+	}
+	poll("codex-a", "100")
+	poll("codex-b", "20")
+	poll("codex-c", "20")
+	id := RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t1", Purpose: PurposeMain}
+	in = RouteInput{RequestedModel: astra, Available: []string{"codex"}, Identity: id}
+	if d := s.Route(in); !d.Handled || d.Model != sol {
+		t.Fatalf("first turn: %+v", d)
+	}
+	s.Intercept(InterceptInput{TraceID: "c1", Format: "openai-response", RequestedModel: astra, Model: sol, Tools: 1, Identity: id})
+	s.Observe(Usage{RequestID: "r1", TraceID: "c1", Provider: "codex", Model: sol, SessionID: "codex:t1", AuthID: "codex-b",
+		ClientKey: "key-a", Scope: "scope-a", RequestedAt: s.now()})
+	if r := s.routes["codex:t1"]; r.Model != sol || !r.qualified {
+		t.Fatalf("the route was not committed: %+v", r)
+	}
+	s.TakeLog()
+	return s, c, poll, in
+}
+
+const nova = "gpt-6.2-nova"
+
+// F6: a committed route reads its destination on the accounts serving it, as the walk does. When
+// Sol's only account runs out, an account serving Nova alone with quota left does not keep the
+// route on Sol: the next main turn takes Nova, the next step of Astra's order.
+func TestAUsedUpReplacementMovesOnToTheNextStep(t *testing.T) {
+	s, _, poll, in := codexRoute(t, map[string][]policy.Target{"codex:gpt-6.3-astra": {auto(sol), auto(nova)}})
+	poll("codex-b", "100")
+	if d := s.Route(in); !d.Handled || d.Model != nova {
+		t.Fatalf("the turn after Sol ran out: %+v", d)
+	}
+}
+
+// Idle return reads the requested model on the accounts serving it: an account serving Nova alone
+// with quota left does not make Astra look free, so a rested route on Sol is kept without ending
+// and starting again.
+func TestIdleReturnReadsOnlyTheAccountsServingTheModel(t *testing.T) {
+	s, c, poll, in := codexRoute(t, map[string][]policy.Target{"codex:gpt-6.3-astra": {auto(sol)}})
+	c.add(2 * time.Hour)
+	poll("codex-a", "100")
+	poll("codex-b", "20")
+	poll("codex-c", "20")
+	s.UpdateInventory(append(slices.Clone(inventory), CredInfo{ID: "codex-b", Provider: "codex"}, CredInfo{ID: "codex-c", Provider: "codex"}))
+	if d := s.Route(in); !d.Handled || d.Model != sol {
+		t.Fatalf("the rested turn: %+v", d)
+	}
+	for _, e := range s.TakeLog() {
+		if e.Ev == EventRoute || e.Ev == EventRouteEnd {
+			t.Fatalf("the route was ended and started again: %+v", e)
+		}
+	}
+	if r := s.routes["codex:t1"]; r.Model != sol || !r.qualified {
+		t.Fatalf("the route after the rest: %+v", r)
 	}
 }
