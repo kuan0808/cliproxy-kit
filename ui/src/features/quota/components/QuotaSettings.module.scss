@@ -1,5 +1,7 @@
 @use '../../../styles/mixins' as *;
 
+$selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
+
 /* ============================================================
  * Settings: the draft's cards, in the Ledger's card style. An
  * ordered list's row is handle, place, name and facts, actions;
@@ -506,6 +508,196 @@
   }
 }
 
+/* ---------- sections and the finder ---------- */
+
+.sections {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 14px;
+    border: none;
+    border-radius: 7px;
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &[aria-pressed='true'] {
+      background: $selected-bg;
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 1px;
+    }
+  }
+}
+
+.sectionMark {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.finder {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: $radius-lg;
+  background: var(--bg-primary);
+}
+
+.findHit {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- a number of the draft: words on the left, the control on the right ---------- */
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 16px;
+  padding: 12px 0;
+
+  & + & {
+    border-top: 1px solid var(--border-color);
+  }
+
+  > :not(.fieldControl) {
+    grid-column: 1;
+  }
+}
+
+.fieldLabel {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.fieldControl {
+  display: inline-flex;
+  grid-column: 2;
+  grid-row: 1;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+// A fixed width for the unit keeps every input's right edge on one line.
+.unit {
+  min-width: 56px;
+}
+
+.input {
+  width: 104px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+
+  &::placeholder {
+    color: var(--text-tertiary);
+  }
+
+  &:hover {
+    border-color: var(--border-hover);
+  }
+
+  &[aria-invalid='true'] {
+    border-color: var(--warning-text);
+    box-shadow: inset 0 0 0 1px var(--warning-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.fieldError,
+.fieldHelp,
+.fieldNote {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.fieldError {
+  font-weight: 600;
+  color: var(--warning-text);
+}
+
+.fieldHelp,
+.fieldNote {
+  color: var(--text-secondary);
+}
+
+.others {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  ul {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    min-height: 40px;
+    border-bottom: 1px solid var(--border-color);
+    font-size: 13px;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  li > span:first-child {
+    flex: 1 1 12em;
+  }
+}
+
 @include mobile {
   .card {
     padding: 14px 14px 16px;
@@ -546,5 +738,25 @@
 
   .aside {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sections {
+    align-self: stretch;
+
+    button {
+      flex: 1 1 0;
+      justify-content: center;
+      padding-inline: 6px;
+    }
+  }
+
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .fieldControl {
+    grid-column: 1;
+    grid-row: auto;
   }
 }

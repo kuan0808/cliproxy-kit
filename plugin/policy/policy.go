@@ -103,84 +103,131 @@ func Capabilities() map[string]bool {
 }
 
 // Compile is the one semantic check of a policy object, shared by file loading, validation and
-// preview. A valid policy gets defaults recursively and the digest of its canonical form.
-func Compile(node *yaml.Node) (Revision, *Problem) {
-	obj, problem := decode(node, contract["policy"], "policy")
-	if problem != nil {
-		return Revision{}, problem
+// preview. A valid policy gets defaults recursively and the digest of its canonical form. An
+// invalid one answers every problem found, in the order of the document, the first being the one a
+// file's rejection names.
+func Compile(node *yaml.Node) (Revision, []*Problem) {
+	raw, problems := decode(node, contract["policy"], "policy")
+	root, _ := raw.(map[string]any)
+	if root == nil {
+		return Revision{}, problems
+	}
+	fail := func(path, code string) { problems = append(problems, &Problem{path, code}) }
+	// A check across fields runs only when none of them failed already, so it never judges a default
+	// standing in for a value that was turned away.
+	clean := func(paths ...string) bool {
+		for _, p := range problems {
+			for _, path := range paths {
+				if p.Path == path || strings.HasPrefix(p.Path, path+".") || strings.HasPrefix(p.Path, path+"[") {
+					return false
+				}
+			}
+		}
+		return true
 	}
 	// An empty payer rule list is its default and adds nothing to the canonical form: a policy that
 	// omits the list and one that lists no rule are one policy, with the digest it had before the
 	// list existed.
-	root := obj.(map[string]any)
-	if len(root["claude_extra_usage"].([]any)) == 0 {
+	if rules, _ := root["claude_extra_usage"].([]any); len(rules) == 0 {
 		delete(root, "claude_extra_usage")
 	}
-	data := canonical(obj)
+	// A policy with problems gets no digest, and may hold an empty stand-in the canonical form has
+	// no spelling for.
+	var data []byte
+	if problems == nil {
+		data = canonical(root)
+	} else {
+		data, _ = json.Marshal(root)
+	}
 	var e Effective
 	if json.Unmarshal(data, &e) != nil {
-		return Revision{}, &Problem{"policy", "invalid_value"}
-	}
-	if e.Recovery.FirstRestMinutes > e.Recovery.MaxRestMinutes {
-		return Revision{}, &Problem{"policy.recovery.first_rest_minutes", "above_max_rest"}
-	}
-	if e.Transfer.Mode != "suggest" && e.Transfer.RemindBelowPercent != 0 {
-		return Revision{}, &Problem{"policy.transfer.remind_below_percent", "incompatible_mode"}
-	}
-	for _, source := range slices.Sorted(maps.Keys(e.FallbackMap)) {
-		targets := e.FallbackMap[source]
-		provider, _, _ := strings.Cut(source, ":")
-		seen := map[string]bool{}
-		for i, target := range targets {
-			path := fmt.Sprintf("policy.fallback_map[*][%d]", i)
-			model := ModelKey(target.Model)
-			key := target.Provider + ":" + model
-			switch {
-			case model == "":
-				return Revision{}, &Problem{path + ".model", "invalid_name"}
-			case seen[key]:
-				return Revision{}, &Problem{path + ".model", "duplicate_target"}
-			case key == source:
-				return Revision{}, &Problem{path + ".model", "self_replacement"}
-			case target.Mode == "auto" && provider != target.Provider:
-				return Revision{}, &Problem{path + ".mode", "cross_provider_auto"}
-			case target.Mode == "auto" && !slices.Contains(OrderProviders, target.Provider):
-				return Revision{}, &Problem{path + ".provider", "unsupported_provider"}
-			case unqualified(model):
-				return Revision{}, &Problem{path + ".model", "unqualified_alias"}
-			}
-			seen[key] = true
+		if problems == nil {
+			fail("policy", "invalid_value")
 		}
+		return Revision{}, problems
 	}
-	if i := automaticCycle(e.FallbackMap); i >= 0 {
-		return Revision{}, &Problem{fmt.Sprintf("policy.fallback_map[*][%d].model", i), "automatic_cycle"}
+	if e.Recovery.FirstRestMinutes > e.Recovery.MaxRestMinutes && clean("policy.recovery.first_rest_minutes", "policy.recovery.max_rest_minutes") {
+		fail("policy.recovery.first_rest_minutes", "above_max_rest")
+	}
+	if e.Transfer.Mode != "suggest" && e.Transfer.RemindBelowPercent != 0 && clean("policy.transfer") {
+		fail("policy.transfer.remind_below_percent", "incompatible_mode")
+	}
+	if clean("policy.fallback_map") {
+		before := len(problems)
+	sources:
+		for _, source := range slices.Sorted(maps.Keys(e.FallbackMap)) {
+			targets := e.FallbackMap[source]
+			provider, _, _ := strings.Cut(source, ":")
+			seen := map[string]bool{}
+			for i, target := range targets {
+				path := fmt.Sprintf("policy.fallback_map[*][%d]", i)
+				model := ModelKey(target.Model)
+				key := target.Provider + ":" + model
+				switch {
+				case model == "":
+					fail(path+".model", "invalid_name")
+				case seen[key]:
+					fail(path+".model", "duplicate_target")
+				case key == source:
+					fail(path+".model", "self_replacement")
+				case target.Mode == "auto" && provider != target.Provider:
+					fail(path+".mode", "cross_provider_auto")
+				case target.Mode == "auto" && !slices.Contains(OrderProviders, target.Provider):
+					fail(path+".provider", "unsupported_provider")
+				case unqualified(model):
+					fail(path+".model", "unqualified_alias")
+				default:
+					seen[key] = true
+					continue
+				}
+				continue sources
+			}
+		}
+		// A cycle is judged only among targets that each passed on their own.
+		if len(problems) == before {
+			if i := automaticCycle(e.FallbackMap); i >= 0 {
+				fail(fmt.Sprintf("policy.fallback_map[*][%d].model", i), "automatic_cycle")
+			}
+		}
 	}
 	// A payer rule names one literal model the way a request does: the schema leaves no variant,
 	// wildcard or other spelling, and a family name or a -latest alias names no model of its own.
 	// Flags never make a second rule for the same account, model, mode and caller.
-	rules := map[PayerRule]bool{}
-	for i, rule := range e.ClaudeExtraUsage {
-		path := fmt.Sprintf("policy.claude_extra_usage[%d]", i)
-		if unqualified(rule.Model) {
-			return Revision{}, &Problem{path + ".model", "unqualified_alias"}
+	if clean("policy.claude_extra_usage") {
+		rules := map[PayerRule]bool{}
+		for i, rule := range e.ClaudeExtraUsage {
+			path := fmt.Sprintf("policy.claude_extra_usage[%d]", i)
+			if unqualified(rule.Model) {
+				fail(path+".model", "unqualified_alias")
+				break
+			}
+			rule.Manual, rule.Automatic = false, false
+			if rules[rule] {
+				fail(path, "duplicate_rule")
+				break
+			}
+			rules[rule] = true
 		}
-		rule.Manual, rule.Automatic = false, false
-		if rules[rule] {
-			return Revision{}, &Problem{path, "duplicate_rule"}
-		}
-		rules[rule] = true
 	}
 	for _, name := range defaultOnly {
-		group := obj.(map[string]any)[name].(map[string]any)
+		group, _ := root[name].(map[string]any)
 		fields := contract["policy"].Properties[name].Properties
+		if !clean("policy." + name) {
+			continue
+		}
 		if fields == nil && len(group) != 0 {
-			return Revision{}, &Problem{"policy." + name, "unsupported"}
+			fail("policy."+name, "unsupported")
+			continue
 		}
 		for _, key := range slices.Sorted(maps.Keys(fields)) {
 			if group[key] != fields[key].Default {
-				return Revision{}, &Problem{"policy." + name + "." + key, "unsupported"}
+				fail("policy."+name+"."+key, "unsupported")
+				break
 			}
 		}
+	}
+	if problems != nil {
+		return Revision{}, problems
 	}
 	return Revision{e, fmt.Sprintf("%x", sha256.Sum256(data))}, nil
 }

@@ -24,7 +24,14 @@ func check(in io.Reader, out io.Writer) bool {
 	}
 	settings, problem := policy.Read(data)
 	if problem != nil {
-		fmt.Fprintln(out, problem)
+		// Every problem of a policy, one a line; a document turned away before it has one.
+		problems := settings.Problems
+		if problems == nil {
+			problems = []*policy.Problem{problem}
+		}
+		for _, p := range problems {
+			fmt.Fprintln(out, p)
+		}
 		return false
 	}
 	if !settings.Status.Present {

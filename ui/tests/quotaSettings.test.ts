@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { act, createElement } from 'react';
 import i18n from '@/i18n';
 import { App } from '@/App';
@@ -67,6 +68,44 @@ interface Call {
   body: Record<string, unknown> | null;
 }
 let calls: Call[] = [];
+
+/** The schema the plugin bundles, as its schema operation hands it over: bounds and units. */
+const policySchema = JSON.parse(
+  readFileSync(new URL('../../plugin/policy/schema.json', import.meta.url), 'utf8')
+);
+
+/**
+ * What the plugin's compiler says of the numbers these tests edit, as `plugin/policy` words it
+ * (its own tests hold the compiler; this stands in for it here): an emptied field is a missing
+ * number, and the first rest is checked against the longest only when both are numbers.
+ */
+const problemsOf = (policy: Effective) => {
+  const problems: { path: string; code: string }[] = [];
+  const number = (path: string, value: unknown, ok: (n: number) => boolean) => {
+    if (typeof value !== 'number') problems.push({ path, code: 'expected_number' });
+    else if (!ok(value)) problems.push({ path, code: 'out_of_range' });
+  };
+  number(
+    'policy.min_five_hour_left_percent',
+    policy.min_five_hour_left_percent,
+    (n) => n > 0 && n < 100
+  );
+  number('policy.idle_poll_minutes', policy.idle_poll_minutes, (n) => n >= 1 && n <= 60);
+  number(
+    'policy.switching.refill_soon_minutes',
+    policy.switching.refill_soon_minutes,
+    (n) => n <= 60
+  );
+  Object.values(policy.context_lengths).forEach((limit, index) =>
+    number(`policy.context_lengths[${index}]`, limit, (n) => n >= 1)
+  );
+  const { first_rest_minutes: first, max_rest_minutes: max } = policy.recovery;
+  if (typeof first === 'number' && typeof max === 'number' && first > max)
+    problems.push({ path: 'policy.recovery.first_rest_minutes', code: 'above_max_rest' });
+  if (Object.keys(policy.fallback_map).length > 0)
+    problems.push({ path: 'policy.fallback_map', code: 'unsupported' });
+  return problems;
+};
 const realFetch = globalThis.fetch;
 /**
  * The policy status the plugin reports now, in its snapshot and its schema alike. While the four
@@ -92,28 +131,34 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
         policyStatus.mode === 'legacy' ? policyStatus : { ...policyStatus, effective: running },
       capabilities: { options: { account_order: true, fallback_map: false }, save: false },
       defaults: { digest: 'ffff', policy: DEFAULTS },
+      schema: policySchema,
       server: { boot_id: 'boot-1' },
     });
+  const draft = body?.policy as Effective;
+  const errors = draft ? problemsOf(draft) : [];
+  if (method === 'POST' && (route === 'validate' || route === 'preview') && errors.length > 0)
+    return json({ valid: false, warnings: [], errors }, 422);
   if (method === 'POST' && route === 'validate') {
-    const staged = Object.keys((body?.policy as Effective).fallback_map).length > 0;
-    return staged
-      ? json(
-          {
-            valid: false,
-            warnings: [],
-            errors: [{ path: 'policy.fallback_map', code: 'unsupported' }],
-          },
-          422
-        )
-      : json({ valid: true, warnings: [], errors: [] });
+    const timing = { stale_after_minutes: 2 * draft.idle_poll_minutes + 5, idle_pause_minutes: 15 };
+    return json({ valid: true, warnings: [], errors: [], timing });
   }
   if (method === 'POST' && route === 'preview') {
-    const order = (body?.policy as Effective).account_order.claude;
+    const request = body?.request as { model: string; input_tokens?: number };
+    const own = draft.context_lengths[request.model];
+    const context = {
+      ...(own === undefined
+        ? { tokens: 1000000, source: 'family', key: 'claude-fable-5' }
+        : { tokens: own, source: 'exact' }),
+      ...(request.input_tokens === undefined ? {} : { need_tokens: request.input_tokens + 32000 }),
+    };
     return json({
       valid: true,
       warnings: [],
       errors: [],
-      preview: { decision: decisionWith(order?.by === 'listed').preview },
+      preview: {
+        decision: decisionWith(draft.account_order.claude?.by === 'listed').preview,
+        context,
+      },
     });
   }
   return json({ error: 'not_found' }, 404);
@@ -301,6 +346,7 @@ describe('Settings stages, previews and writes nothing', () => {
         editor,
         tab: 'all',
         search: 'acc_a',
+        onSearch: () => {},
         choice: '',
         onChoice: () => {},
       });
@@ -486,6 +532,196 @@ describe('Settings follows the running status the Ledger shows', () => {
     expect(text()).not.toContain('The latest settings were turned away');
     expect(text()).toContain('The plugin settings also hold idle_poll_minutes');
     expect(writes()).toEqual([]);
+    page.unmount();
+  });
+});
+
+/**
+ * Types into a field: focus, the whole text, then a key let go. Under happy-dom React finds no
+ * `oninput`, so it reads a text field's change on the focused field's keyup instead.
+ */
+const type = (id: string, text: string) => {
+  const input = document.getElementById(id) as HTMLInputElement;
+  input.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+  input.dispatchEvent(new Event('keyup', { bubbles: true }));
+};
+const FLOOR = 'settings-field-min-five-hour-left-percent';
+const POLL = 'settings-field-idle-poll-minutes';
+const REFILL = 'settings-field-switching-refill-soon-minutes';
+const FIRST = 'settings-field-recovery-first-rest-minutes';
+const LONGEST = 'settings-field-recovery-max-rest-minutes';
+const CONTEXT = 'settings-field-context-lengths';
+const errorOf = (id: string) => {
+  const input = document.getElementById(id)!;
+  const described = (input.getAttribute('aria-describedby') ?? '').split(' ');
+  return {
+    invalid: input.getAttribute('aria-invalid') === 'true',
+    error: described[0].endsWith('-error')
+      ? document.getElementById(described[0])?.textContent
+      : '',
+  };
+};
+
+const openLimits = async () => {
+  const page = await openSettings();
+  await page.run(() => byText(document, 'Quota and waiting')!.click());
+  await settle(700);
+  return page;
+};
+
+describe('Quota and waiting names each problem at its field and writes nothing (P2-11)', () => {
+  test('bad numbers are named where they are, the first is focused across sections, a fix previews again', async () => {
+    const page = await openLimits();
+    const text = () => document.body.textContent ?? '';
+    // The section remembers itself for this browser, beside the page's other preferences.
+    expect(JSON.parse(localStorage.getItem('quota-pilot.uiState')!).settingsSection).toBe('limits');
+    expect(text()).toContain('a reading older than 25 minutes counts as stale');
+    // The running policy started the replacement Fable runs on, so the return timing reaches it.
+    expect(text()).toContain('1 session runs a model that took over now');
+
+    await page.run(() => {
+      type(FLOOR, '0');
+      type(POLL, '61');
+      type(REFILL, '');
+      type(LONGEST, '20');
+      type(FIRST, '40');
+    });
+    await settle(700);
+    const sent = lastBody('validate').policy;
+    // An emptied field goes to the compiler empty; it is never sent as a zero.
+    expect(sent.min_five_hour_left_percent).toBe(0);
+    expect(sent.idle_poll_minutes).toBe(61);
+    expect(sent.switching.refill_soon_minutes).toBeNull();
+    expect(sent.recovery).toEqual({
+      ...DEFAULTS.recovery,
+      first_rest_minutes: 40,
+      max_rest_minutes: 20,
+    });
+    // Nested defaults around the edited numbers stay as they were.
+    expect(sent.switching.move_after_idle_hours).toBe(DEFAULTS.switching.move_after_idle_hours);
+    expect(sent.transfer).toEqual(DEFAULTS.transfer);
+
+    expect(errorOf(FLOOR)).toEqual({
+      invalid: true,
+      error: 'Out of range. Enter more than 0% and less than 100%, with 2 decimal places at most.',
+    });
+    expect(errorOf(POLL)).toEqual({ invalid: true, error: 'Out of range. Enter 1 to 60 minutes.' });
+    expect(errorOf(REFILL)).toEqual({ invalid: true, error: 'Empty. Enter 0 to 60 minutes.' });
+    expect(errorOf(FIRST)).toEqual({
+      invalid: true,
+      error: 'Longer than the longest rest, 20 minutes. Shorten it or lengthen the longest rest.',
+    });
+    expect(errorOf(LONGEST).invalid).toBe(false);
+    expect(text()).not.toContain('counts as stale');
+
+    // From the other section, the bar reaches the first problem: the section opens on its field.
+    await page.run(() => byText(document, 'Accounts and models')!.click());
+    expect(byText(document, 'Quota and waiting44 to fix')).toBeTruthy();
+    await page.run(() => byText(document, 'Go to the first of 4 problems')!.click());
+    await settle(100);
+    expect(document.activeElement?.id).toBe(FLOOR);
+
+    await page.run(() => {
+      type(FLOOR, '25');
+      type(POLL, '17');
+      type(REFILL, '30');
+      type(FIRST, '5');
+    });
+    await settle(700);
+    expect(errorOf(FLOOR).invalid).toBe(false);
+    expect(byText(document, 'Go to the first of 4 problems')).toBeUndefined();
+    // The corrected draft previews again, with what its interval sets.
+    expect(text()).toContain('a reading older than 39 minutes counts as stale');
+    expect(text()).toContain('With this draft');
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('a context limit under the conversation says how far over; clearing it inherits', async () => {
+    const page = await openLimits();
+    const text = () => document.body.textContent ?? '';
+    expect(text()).toContain('1,000,000 tokens: built in for claude-fable-5 models.');
+    await page.run(() => {
+      type(CONTEXT, '200000');
+      type('settings-context-check', '248000');
+    });
+    await settle(700);
+    expect(lastBody('validate').policy.context_lengths).toEqual({ [FABLE]: 200000 });
+    const asked = calls.filter((call) => call.path.endsWith('preview')).pop()!.body!;
+    expect(asked.request).toMatchObject({ model: FABLE, input_tokens: 248000 });
+    expect(text()).toContain("200,000 tokens: this model's own limit.");
+    expect(text()).toContain(
+      'Needs 280,000 tokens with room for the answer: 80,000 more than 200,000.'
+    );
+
+    await page.run(() => byText(document, 'Use the built-in size')!.click());
+    await settle(700);
+    // Inherit takes the key away; it does not leave an empty or zero limit behind.
+    expect(lastBody('validate').policy.context_lengths).toEqual({});
+    expect((document.getElementById(CONTEXT) as HTMLInputElement).value).toBe('');
+    expect(text()).toContain(
+      'Needs 280,000 tokens with room for the answer: 720,000 left of 1,000,000.'
+    );
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('restoring defaults stages the whole policy and keeps the page’s own preferences', async () => {
+    const page = await openLimits();
+    await page.run(() => type(POLL, '17'));
+    await settle(700);
+    const before = localStorage.getItem('quota-pilot.uiState');
+    await page.run(() => byText(document, 'Restore defaults')!.click());
+    await page.run(() => byText(document, 'Restore in the draft')!.click());
+    await settle(700);
+    expect(lastBody('validate').policy).toEqual(DEFAULTS);
+    expect(localStorage.getItem('quota-pilot.uiState')).toBe(before);
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+});
+
+describe('the finder reaches any setting from the search', () => {
+  const searched = (search: string, onSearch: (text: string) => void) => {
+    const live = normalizeQuotaPilotSnapshot(snapshot)!;
+    return function Searched() {
+      const editor = usePolicyEditor(true, 'boot-1');
+      return createElement(QuotaSettings, {
+        snapshot: live,
+        editor,
+        tab: 'all',
+        search,
+        onSearch,
+        choice: '',
+        onChoice: () => {},
+      });
+    };
+  };
+
+  test('a found field opens its section, takes focus and is announced', async () => {
+    const asked: string[] = [];
+    const page = await mount(createElement(searched('longest', (text) => asked.push(text))));
+    await settle(700);
+    await page.run(() => byText(document, 'Quota and waiting · Longest rest')!.click());
+    await settle(100);
+    expect(document.activeElement?.id).toBe(LONGEST);
+    expect(asked).toEqual(['']);
+    const live = [...document.querySelectorAll('[aria-live="polite"]')].map((el) => el.textContent);
+    expect(live).toContain('Longest rest, in Quota and waiting.');
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('a setting this page cannot change says why', async () => {
+    const page = await mount(createElement(searched('providers', () => {})));
+    await settle(700);
+    expect(document.body.textContent).toContain(
+      'Accounts and models · Across providers and early reminders: not changed here.'
+    );
+    expect(
+      byText(document, 'Accounts and models · Across providers and early reminders')
+    ).toBeUndefined();
     page.unmount();
   });
 });

@@ -17,15 +17,27 @@ import { compareProviders } from '../ledgerModel';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
 import { modelChoice, parseModelChoice, type LedgerPick } from '../pickModel';
-import { headText, rankText, whyText, type NameOfRow } from '../pickText';
+import { rankText, type NameOfRow } from '../pickText';
 import * as drafts from '../settingsDraft';
+import {
+  readQuotaUiState,
+  SETTINGS_SECTIONS,
+  writeQuotaUiState,
+  type SettingsSection,
+} from '../uiState';
 import { failureText, modelName } from '../usageFormat';
 import { References } from './QuotaPick';
+import {
+  fieldId,
+  fieldKey,
+  LIMIT_FIELDS,
+  otherLimitId,
+  problemsByField,
+  sentences,
+} from '../settingsFields';
+import { PickAnswer } from './QuotaSettingsPick';
+import { LimitsSection } from './QuotaSettingsLimits';
 import styles from './QuotaSettings.module.scss';
-
-/** Whole sentences in a row: a space between them, none in Chinese. */
-const sentences = (locale: string | undefined, parts: string[]) =>
-  parts.filter(Boolean).join(locale?.startsWith('zh') ? '' : ' ');
 
 /** The providers whose accounts quota-pilot picks, so the only ones an account order names. */
 const ORDER_PROVIDERS = ['claude', 'codex'];
@@ -34,7 +46,9 @@ export interface QuotaSettingsProps {
   snapshot: QuotaPilotSnapshot | null;
   editor: PolicyEditor;
   tab: string;
+  /** The page's search, which here also finds a setting by its name. */
   search: string;
+  onSearch: (text: string) => void;
   /** The requested model edited, `provider|model`; '' for the first one shown. */
   choice: string;
   onChoice: (choice: string) => void;
@@ -49,17 +63,40 @@ const modelsOf = (snapshot: QuotaPilotSnapshot | null) =>
     .sort(compareProviders)
     .map((provider) => ({ provider, models: snapshot!.providers[provider].models }));
 
+/** A replacement list this version only stages, which its card already says. */
+const staged = (problem: QuotaPilotPolicyProblem) =>
+  problem.code === 'unsupported' && problem.path.startsWith('policy.fallback_map');
+
+/**
+ * A setting the finder knows: its section, the id of the control it focuses, its words, and why
+ * it cannot be changed here when that is so.
+ */
+type Finding = {
+  key: string;
+  section: SettingsSection;
+  id: string;
+  label: string;
+  help: string;
+  why: string;
+};
+
 export function QuotaSettings({
   snapshot,
   editor,
   tab,
   search,
+  onSearch,
   choice,
   onChoice,
   now: nowProp,
 }: QuotaSettingsProps) {
   const { t } = useTranslation();
   const [announced, setAnnounced] = useState('');
+  const [section, setSection] = useState<SettingsSection>(
+    () => readQuotaUiState()?.settingsSection ?? 'routing'
+  );
+  // The control to focus once the section it is in has drawn.
+  const [target, setTarget] = useState<string | null>(null);
   const all = modelsOf(snapshot);
   // The provider filter narrows the models to edit, never where a replacement may go.
   const shown = all.filter((group) => tab === 'all' || group.provider === tab);
@@ -68,34 +105,196 @@ export function QuotaSettings({
   );
   const edited = options.includes(choice) ? choice : (options[0] ?? '');
   const chosen = parseModelChoice(edited);
+  const ready = editor.status === 'ready' && !!editor.history && !!editor.schema;
+  const draft = editor.history?.draft ?? null;
+  const shownErrors = (editor.verdict?.errors ?? []).filter((problem) => !staged(problem));
+  const byField = draft
+    ? problemsByField(shownErrors, draft)
+    : new Map<string, QuotaPilotPolicyProblem[]>();
+  // A problem no field in this view holds is listed by itself.
+  const held = (field: string) =>
+    LIMIT_FIELDS.includes(field) || field.startsWith('context_lengths:');
+  const loose = [...byField.entries()]
+    .filter(([field]) => !held(field))
+    .flatMap(([, problems]) => problems);
+  const limitProblems = shownErrors.length - loose.length;
+
+  useLayoutEffect(() => {
+    if (!target) return;
+    const element = document.getElementById(target);
+    element?.focus();
+    element?.scrollIntoView?.({ block: 'center' });
+    setTarget(null);
+  }, [target]);
+
+  const pickSection = (next: SettingsSection) => {
+    setSection(next);
+    writeQuotaUiState({ settingsSection: next });
+  };
+  const sectionName = (name: SettingsSection) => t(`quota_settings.section_${name}`);
+  /** Opens a section, focuses a control in it and, for a setting found, says where focus went. */
+  const goTo = (next: SettingsSection, id: string, label: string) => {
+    pickSection(next);
+    setTarget(id);
+    if (label) setAnnounced(t('quota_settings.find_moved', { label, section: sectionName(next) }));
+  };
+
+  const noModels = all.length === 0;
+  const findings: Finding[] = [
+    {
+      key: 'account_order',
+      section: 'routing',
+      id: 'settings-order-method',
+      label: t('quota_settings.find_account_order'),
+      help: t('quota_settings.order_hint'),
+      why: noModels
+        ? t('quota_settings.why_no_models')
+        : chosen && !ORDER_PROVIDERS.includes(chosen.provider)
+          ? t('quota_settings.why_order_host', { provider: getTypeLabel(t, chosen.provider) })
+          : '',
+    },
+    {
+      key: 'fallback_map',
+      section: 'routing',
+      id: 'settings-steps',
+      label: t('quota_settings.find_fallback_map'),
+      help: t('quota_settings.find_fallback_map_help'),
+      why: noModels ? t('quota_settings.why_no_models') : '',
+    },
+    {
+      key: 'transfer remind_below_percent',
+      section: 'routing',
+      id: '',
+      label: t('quota_settings.find_transfer'),
+      help: t('quota_settings.find_transfer_help'),
+      why: t('quota_settings.why_transfer'),
+    },
+    ...LIMIT_FIELDS.map((path) => {
+      const words = path === 'context_lengths' ? '' : fieldKey(path);
+      return {
+        key: path,
+        section: 'limits' as const,
+        id: fieldId(path),
+        label: words ? t(words) : t('quota_settings.card_context'),
+        help: words ? t(`${words}_help`) : t('quota_settings.context_help'),
+        why: !words && noModels ? t('quota_settings.why_no_models') : '',
+      };
+    }),
+  ];
+  const query = search.trim().toLowerCase();
+  const hits = query
+    ? findings.filter((finding) =>
+        [finding.label, finding.help, finding.key].some((text) =>
+          text.toLowerCase().includes(query)
+        )
+      )
+    : [];
+
+  /** Focuses the first control the plugin turned away, in the order the sections show them. */
+  const firstProblem = () => {
+    const own = chosen ? `context_lengths:${chosen.model}` : '';
+    const field = LIMIT_FIELDS.map((path) => (path === 'context_lengths' ? own : path)).find(
+      (path) => path && byField.has(path)
+    );
+    if (field) return goTo('limits', fieldId(field === own ? 'context_lengths' : field), '');
+    const other = [...byField.keys()].find((key) => key.startsWith('context_lengths:'));
+    if (other) {
+      const model = other.slice('context_lengths:'.length);
+      const option = options.find((o) => parseModelChoice(o)?.model === model);
+      if (!option) return goTo('limits', otherLimitId(model), '');
+      onChoice(option);
+      return goTo('limits', fieldId('context_lengths'), '');
+    }
+    setTarget('settings-problems');
+  };
 
   return (
     <section className={styles.settings} aria-label={t('quota_settings.title')}>
       <SurfaceNote snapshot={snapshot} editor={editor} />
-      <div className={styles.modelRow}>
-        <label className={styles.modelLabel} htmlFor="settings-model">
-          {t('quota_settings.model_label')}
-        </label>
-        <select
-          id="settings-model"
-          className={styles.select}
-          value={edited}
-          onChange={(event) => onChoice(event.target.value)}
-          disabled={options.length === 0}
-        >
-          {shown.map((group) => (
-            <optgroup key={group.provider} label={getTypeLabel(t, group.provider)}>
-              {group.models.map((model) => (
-                <option key={model} value={modelChoice(group.provider, model)}>
-                  {`${getTypeLabel(t, group.provider)} · ${modelName(model)}`}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+      <div className={styles.sections} role="group" aria-label={t('quota_settings.section_label')}>
+        {SETTINGS_SECTIONS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={section === name}
+            onClick={() => pickSection(name)}
+          >
+            {sectionName(name)}
+            {name === 'limits' && limitProblems > 0 && (
+              <span className={styles.sectionMark}>
+                <span aria-hidden="true">{limitProblems}</span>
+                <span className={styles.srOnly}>
+                  {t('quota_settings.section_problems', { count: limitProblems })}
+                </span>
+              </span>
+            )}
+          </button>
+        ))}
       </div>
 
-      {editor.status !== 'ready' || !editor.history || !editor.schema ? (
+      {query && (
+        <div className={styles.finder} role="group" aria-label={t('quota_settings.find_label')}>
+          {hits.length === 0 ? (
+            <p className={styles.muted}>
+              {t('quota_settings.find_none', { query: search.trim() })}
+            </p>
+          ) : (
+            hits.map((hit) =>
+              hit.why || !ready ? (
+                <p key={hit.key} className={styles.muted}>
+                  {t('quota_settings.find_unavailable', {
+                    section: sectionName(hit.section),
+                    label: hit.label,
+                    why: hit.why || t('quota_settings.loading'),
+                  })}
+                </p>
+              ) : (
+                <button
+                  key={hit.key}
+                  type="button"
+                  className={`${styles.link} ${styles.findHit}`}
+                  onClick={() => {
+                    onSearch('');
+                    goTo(hit.section, hit.id, hit.label);
+                  }}
+                >
+                  {t('quota_settings.find_go', {
+                    section: sectionName(hit.section),
+                    label: hit.label,
+                  })}
+                </button>
+              )
+            )
+          )}
+        </div>
+      )}
+
+      {section === 'routing' && (
+        <div className={styles.modelRow}>
+          <label className={styles.modelLabel} htmlFor="settings-model">
+            {t('quota_settings.model_label')}
+          </label>
+          <select
+            id="settings-model"
+            className={styles.select}
+            value={edited}
+            onChange={(event) => onChoice(event.target.value)}
+            disabled={options.length === 0}
+          >
+            {shown.map((group) => (
+              <optgroup key={group.provider} label={getTypeLabel(t, group.provider)}>
+                {group.models.map((model) => (
+                  <option key={model} value={modelChoice(group.provider, model)}>
+                    {`${getTypeLabel(t, group.provider)} · ${modelName(model)}`}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {!ready ? (
         <p className={editor.status === 'unavailable' ? styles.failed : styles.muted} role="status">
           {editor.status === 'unavailable'
             ? t('quota_settings.unavailable', {
@@ -103,6 +302,16 @@ export function QuotaSettings({
               })
             : t('quota_settings.loading')}
         </p>
+      ) : section === 'limits' ? (
+        <LimitsSection
+          snapshot={snapshot}
+          editor={editor}
+          choice={edited}
+          options={options}
+          onChoice={onChoice}
+          problems={byField}
+          now={nowProp}
+        />
       ) : !chosen ? (
         <p className={styles.muted}>{t('quota_settings.no_models')}</p>
       ) : (
@@ -119,7 +328,10 @@ export function QuotaSettings({
         />
       )}
 
-      {editor.history && <ActionBar editor={editor} />}
+      {ready && <ProblemList problems={loose} />}
+      {editor.history && (
+        <ActionBar editor={editor} problems={shownErrors.length} onFirstProblem={firstProblem} />
+      )}
       {/* Always in the page, so a reader hears every move as it happens. */}
       <p className={styles.srOnly} role="status" aria-live="polite">
         {announced}
@@ -280,7 +492,6 @@ function Editor({
         search={search}
         onMove={onMove}
       />
-      <ProblemList problems={editor.verdict?.errors ?? []} />
     </div>
   );
 }
@@ -357,6 +568,7 @@ function AccountOrder({
           {t('quota_settings.order_title', { provider: providerName })}
         </h2>
         <select
+          id="settings-order-method"
           className={styles.select}
           aria-label={t('quota_settings.order_method_label', { provider: providerName })}
           value={order.by}
@@ -464,89 +676,6 @@ function AccountOrder({
   );
 }
 
-/**
- * The draft's pick and why, and the pick running now beside it once the draft differs or when the
- * draft started from the shipped defaults, which need not be what runs.
- */
-function PickAnswer({
-  draftPick,
-  active,
-  dirty,
-  fromDefaults,
-  name,
-  now,
-  locale,
-}: {
-  draftPick: DraftPickState;
-  active: LedgerPick | null;
-  dirty: boolean;
-  fromDefaults: boolean;
-  name: NameOfRow;
-  now: number;
-  locale?: string;
-}) {
-  const { t } = useTranslation();
-  const say = (pick: LedgerPick) => {
-    const model = modelName(pick.model);
-    const why =
-      !pick.stop && pick.decision.outcome === 'pick' && pick.chosen
-        ? whyText(t, pick, name, now, locale)
-        : '';
-    return { head: headText(t, pick, model, name, now, locale), why };
-  };
-  if (draftPick.status === 'live') {
-    const draft = say(draftPick.pick);
-    const running = active ? say(active) : null;
-    return (
-      <div className={styles.answer}>
-        <p className={styles.answerLabel}>
-          {t(
-            dirty
-              ? 'quota_settings.pick_draft'
-              : fromDefaults
-                ? 'quota_settings.pick_defaults'
-                : 'quota_settings.pick_now'
-          )}
-        </p>
-        <p className={styles.answerHead}>{draft.head}</p>
-        {draft.why && <p className={styles.answerWhy}>{draft.why}</p>}
-        {draftPick.pick.allResting && (
-          <p className={styles.rest}>{t('quota_ledger.pick_all_resting')}</p>
-        )}
-        {draftPick.pick.orderUnknown > 0 && (
-          <p className={styles.rest}>
-            {t('quota_ledger.pick_order_unknown', { count: draftPick.pick.orderUnknown })}
-          </p>
-        )}
-        {(dirty || fromDefaults) && running && (
-          <>
-            <p className={styles.answerLabel}>{t('quota_settings.pick_running')}</p>
-            <p className={styles.runningHead}>{running.head}</p>
-            {running.why && <p className={styles.answerWhy}>{running.why}</p>}
-          </>
-        )}
-        <p className={styles.muted}>
-          {sentences(locale, [
-            t('quota_settings.pick_note'),
-            draftPick.leftOut ? t('quota_settings.pick_left_out') : '',
-          ])}
-        </p>
-      </div>
-    );
-  }
-  return (
-    <div className={styles.answer} role="status">
-      <p className={styles.muted}>
-        {draftPick.status === 'unavailable'
-          ? draftPick.failure
-            ? t('quota_settings.pick_failed', { why: failureText(t, draftPick.failure) })
-            : t('quota_settings.pick_invalid')
-          : t('quota_ledger.pick_loading')}
-      </p>
-    </div>
-  );
-}
-
 /** Which model replaces the edited one when it is used up, staged as a list of its own. */
 function Replacements({
   snapshot,
@@ -623,7 +752,9 @@ function Replacements({
 
   return (
     <section className={styles.card} data-list="steps">
-      <h2 className={styles.cardTitle}>{t('quota_settings.steps_title', { model: own })}</h2>
+      <h2 className={styles.cardTitle} id="settings-steps" tabIndex={-1}>
+        {t('quota_settings.steps_title', { model: own })}
+      </h2>
       <p className={styles.muted}>{t('quota_settings.steps_hint', { model: own })}</p>
       <div className={styles.ruleRow}>
         <span className={styles.ruleText}>{ruleText}</span>
@@ -959,18 +1090,13 @@ function OrderedList({
   );
 }
 
-/** A replacement list this version only stages, which its card already says. */
-const staged = (problem: QuotaPilotPolicyProblem) =>
-  problem.code === 'unsupported' && problem.path.startsWith('policy.fallback_map');
-
-/** The plugin's other problems with the whole draft, by path and code. */
+/** The plugin's problems with the draft that no field here holds, by path and code. */
 function ProblemList({ problems }: { problems: QuotaPilotPolicyProblem[] }) {
   const { t } = useTranslation();
-  const shown = problems.filter((problem) => !staged(problem));
-  if (shown.length === 0) return null;
+  if (problems.length === 0) return null;
   return (
-    <div className={styles.problems} role="status">
-      {shown.map((problem) => (
+    <div className={styles.problems} id="settings-problems" tabIndex={-1} role="status">
+      {problems.map((problem) => (
         <p key={`${problem.path}|${problem.code}`} className={styles.warn}>
           {t('quota_settings.problem', { path: problem.path, code: problem.code })}
         </p>
@@ -980,7 +1106,16 @@ function ProblemList({ problems }: { problems: QuotaPilotPolicyProblem[] }) {
 }
 
 /** Undo, discard and restore, in the draft only; nothing here writes. */
-function ActionBar({ editor }: { editor: PolicyEditor }) {
+function ActionBar({
+  editor,
+  problems,
+  onFirstProblem,
+}: {
+  editor: PolicyEditor;
+  /** How many problems the plugin found with the draft, a staged list's left out. */
+  problems: number;
+  onFirstProblem: () => void;
+}) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const confirm = useRef<HTMLButtonElement>(null);
@@ -989,7 +1124,7 @@ function ActionBar({ editor }: { editor: PolicyEditor }) {
     if (confirming) confirm.current?.focus();
   }, [confirming]);
   const history = editor.history!;
-  const invalid = (editor.verdict?.errors ?? []).some((problem) => !staged(problem));
+  const invalid = problems > 0;
   return (
     <div className={styles.bar} data-dirty={editor.dirty || undefined}>
       <div className={styles.barStart}>
@@ -1020,6 +1155,11 @@ function ActionBar({ editor }: { editor: PolicyEditor }) {
                 ? t('quota_settings.state_clean')
                 : t('quota_settings.state_clean_defaults')}
         </span>
+        {invalid && (
+          <button type="button" className={styles.link} onClick={onFirstProblem}>
+            {t('quota_settings.first_problem', { count: problems })}
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-secondary btn-sm"

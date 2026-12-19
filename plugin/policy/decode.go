@@ -24,79 +24,94 @@ func defaultValue(f *field) any {
 	return obj
 }
 
-func decode(n *yaml.Node, f *field, path string) (any, *Problem) {
+// decode checks a value against its schema and answers it with every problem found: a mapping
+// goes on past a field that fails, so a reader sees each bad field at once, and keeps that field's
+// default in its place for the checks that read the whole policy. The value is complete only when
+// no problem is answered.
+func decode(n *yaml.Node, f *field, path string) (any, []*Problem) {
 	if f.Ref != "" {
 		f = contract[strings.TrimPrefix(f.Ref, "#/$defs/")]
 	}
+	one := func(code string) (any, []*Problem) { return nil, []*Problem{{path, code}} }
 	if f.OneOf != nil {
 		for _, variant := range f.OneOf {
-			if value, err := decode(n, variant, path); err == nil {
+			if value, problems := decode(n, variant, path); problems == nil {
 				return value, nil
 			}
 		}
-		return nil, &Problem{path, "invalid_order"}
+		return one("invalid_order")
 	}
 	if n.Kind == yaml.AliasNode || n.Style&yaml.TaggedStyle != 0 {
-		return nil, &Problem{path, "invalid_type"}
+		return one("invalid_type")
 	}
 	switch {
 	case f.Type == "object":
 		if n.Kind != yaml.MappingNode {
-			return nil, &Problem{path, "expected_object"}
+			return one("expected_object")
 		}
 		return object(n, f, path)
 	case f.Type == "array":
 		if n.Kind != yaml.SequenceNode {
-			return nil, &Problem{path, "expected_array"}
+			return one("expected_array")
 		}
 		if len(n.Content) < f.MinItems || len(n.Content) > f.MaxItems {
-			return nil, &Problem{path, "array_size"}
+			return one("array_size")
 		}
 		values := make([]any, len(n.Content))
 		seen := map[string]bool{}
+		var problems []*Problem
 		for i, item := range n.Content {
-			v, err := decode(item, f.Items, fmt.Sprintf("%s[%d]", path, i))
-			if err != nil {
-				return nil, err
+			v, itemProblems := decode(item, f.Items, fmt.Sprintf("%s[%d]", path, i))
+			if itemProblems != nil {
+				problems = append(problems, itemProblems...)
+				continue
 			}
 			key, _ := json.Marshal(v)
 			if seen[string(key)] {
-				return nil, &Problem{path, "duplicate_item"}
+				problems = append(problems, &Problem{path, "duplicate_item"})
+				continue
 			}
 			seen[string(key)] = true
 			values[i] = v
 		}
+		if problems != nil {
+			return nil, problems
+		}
 		return values, nil
 	case f.Type == "integer" || f.Type == "number" || path == "policy.version":
-		return number(n, f, path)
+		if value, problem := number(n, f, path); problem != nil {
+			return nil, []*Problem{problem}
+		} else {
+			return value, nil
+		}
 	case f.Type == "boolean":
 		// Strict: only the plain words true and false, never yes, on, 1 or a quoted string.
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!bool" || n.Value != "true" && n.Value != "false" {
-			return nil, &Problem{path, "expected_boolean"}
+			return one("expected_boolean")
 		}
 		return n.Value == "true", nil
 	default:
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
-			return nil, &Problem{path, "expected_string"}
+			return one("expected_string")
 		}
 		s := n.Value
 		size := utf8.RuneCountInString(s)
 		if size < f.MinLength || f.MaxLength > 0 && size > f.MaxLength || strings.IndexFunc(s, unicode.IsSpace) >= 0 || strings.IndexFunc(s, unicode.IsControl) >= 0 {
-			return nil, &Problem{path, "invalid_name"}
+			return one("invalid_name")
 		}
 		if f.Pattern != "" && !regexp.MustCompile(f.Pattern).MatchString(s) {
-			return nil, &Problem{path, "invalid_name"}
+			return one("invalid_name")
 		}
 		if f.Enum != nil && !slices.Contains(f.Enum, any(s)) || f.Const != nil && f.Const != s {
-			return nil, &Problem{path, "invalid_choice"}
+			return one("invalid_choice")
 		}
 		return s, nil
 	}
 }
 
-func object(n *yaml.Node, f *field, path string) (map[string]any, *Problem) {
+func object(n *yaml.Node, f *field, path string) (map[string]any, []*Problem) {
 	if f.MaxProperties > 0 && len(n.Content)/2 > f.MaxProperties {
-		return nil, &Problem{path, "too_many_keys"}
+		return nil, []*Problem{{path, "too_many_keys"}}
 	}
 	var item *field
 	if f.PropertyNames != nil {
@@ -105,23 +120,28 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, *Problem) {
 		}
 	}
 	obj := map[string]any{}
+	var problems []*Problem
+	fail := func(path, code string) { problems = append(problems, &Problem{path, code}) }
 	for i := 0; i < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
 		if k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" {
-			return nil, &Problem{path, "invalid_key"}
+			fail(path, "invalid_key")
+			continue
 		}
 		name := k.Value
 		sub := f.Properties[name]
 		childPath := path + "." + name
 		if item != nil {
 			childPath = fmt.Sprintf("%s[%d]", path, i/2)
-			if _, err := decode(k, f.PropertyNames, childPath); err != nil {
-				return nil, err
+			if _, keyProblems := decode(k, f.PropertyNames, childPath); keyProblems != nil {
+				problems = append(problems, keyProblems...)
+				continue
 			}
 			switch path {
 			case "policy.account_order":
 				if !slices.Contains(OrderProviders, name) {
-					return nil, &Problem{childPath, "unsupported_provider"}
+					fail(childPath, "unsupported_provider")
+					continue
 				}
 			case "policy.context_lengths":
 				name = ModelKey(name)
@@ -134,30 +154,42 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, *Problem) {
 				}
 				normalized := ModelKey(pattern)
 				if pattern != "" && normalized == "" {
-					return nil, &Problem{childPath, "invalid_name"}
+					fail(childPath, "invalid_name")
+					continue
 				}
 				name = provider + ":" + normalized + suffix
 			}
 			if name == "" {
-				return nil, &Problem{childPath, "invalid_name"}
+				fail(childPath, "invalid_name")
+				continue
 			}
 			sub = item
 		}
 		if sub == nil {
-			return nil, &Problem{path, "unknown_field"}
+			fail(path, "unknown_field")
+			continue
 		}
 		if _, found := obj[name]; found {
-			return nil, &Problem{childPath, "duplicate_key"}
+			fail(childPath, "duplicate_key")
+			continue
 		}
-		val, err := decode(v, sub, childPath)
-		if err != nil {
-			return nil, err
+		val, valueProblems := decode(v, sub, childPath)
+		if valueProblems != nil {
+			problems = append(problems, valueProblems...)
+			// A named field keeps its place: a group with what it read and defaults for the rest, or
+			// its default. Map entries that fail are left out.
+			if m, ok := val.(map[string]any); ok && item == nil {
+				obj[name] = m
+			} else if item == nil {
+				obj[name] = defaultValue(sub)
+			}
+			continue
 		}
 		obj[name] = val
 	}
 	for _, k := range f.Required {
 		if _, ok := obj[k]; !ok {
-			return nil, &Problem{path + "." + k, "required"}
+			fail(path+"."+k, "required")
 		}
 	}
 	for k, sub := range f.Properties {
@@ -165,7 +197,7 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, *Problem) {
 			obj[k] = defaultValue(sub)
 		}
 	}
-	return obj, nil
+	return obj, problems
 }
 
 // Decimal text is checked before conversion to binary floating point. Limit

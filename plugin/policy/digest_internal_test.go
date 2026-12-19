@@ -20,9 +20,9 @@ func TestDigestKeepsArrayOrder(t *testing.T) {
 		if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
 			t.Fatal(err)
 		}
-		rev, problem := Compile(doc.Content[0])
-		if problem != nil {
-			t.Fatalf("%s: %v", text, problem)
+		rev, problems := Compile(doc.Content[0])
+		if problems != nil {
+			t.Fatalf("%s: %v", text, problems)
 		}
 		return rev.Digest
 	}

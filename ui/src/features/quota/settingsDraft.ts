@@ -249,6 +249,77 @@ export function runnable(
   return changed ? (next as unknown as Effective) : null;
 }
 
+// ---------- one value: the waiting times and context limits ----------
+
+/**
+ * What a number field holds in the draft: the number typed, null when the field was emptied, or
+ * text that is no number, as typed. The draft never fills an empty field with zero or a default:
+ * the plugin's compiler turns null and text away at that field's path, as it would in a file.
+ */
+export type FieldValue = number | string | null;
+
+/** A typed field's value for the draft. */
+export function fromText(text: string): FieldValue {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  const number = Number(trimmed);
+  // ponytail: a number past double precision (25.0000000000000001) reaches the compiler rounded;
+  // send the text itself as a JSON number if that ever matters.
+  return Number.isFinite(number) && /^[+-]?[\d.]+(e[+-]?\d+)?$/i.test(trimmed) ? number : trimmed;
+}
+
+/** The value at a dotted policy path (`recovery.first_rest_minutes`). */
+export function valueAt(policy: Effective, path: string): unknown {
+  return path
+    .split('.')
+    .reduce<unknown>(
+      (value, name) =>
+        value && typeof value === 'object' ? (value as Record<string, unknown>)[name] : undefined,
+      policy
+    );
+}
+
+/** Sets one value; every other value, in its group too, stays as it was. */
+export function setValue(policy: Effective, path: string, value: FieldValue): Effective {
+  const next = copy(policy);
+  const names = path.split('.');
+  const last = names.pop()!;
+  const group = names.reduce<Record<string, unknown>>(
+    (at, name) => at[name] as Record<string, unknown>,
+    next as unknown as Record<string, unknown>
+  );
+  group[last] = value;
+  return next;
+}
+
+/**
+ * A model's own context limit; null takes it off, so the model inherits the built-in size of its
+ * family again. Never a silent zero.
+ */
+export function setContextLimit(policy: Effective, model: string, value: FieldValue): Effective {
+  const next = copy(policy);
+  if (value === null) delete next.context_lengths[model];
+  else next.context_lengths[model] = value as number;
+  return next;
+}
+
+/**
+ * Which field a compiler problem is about: a number field's path (`idle_poll_minutes`), or
+ * `context_lengths:<model>` for a model's limit, whose problem the compiler names by its place
+ * among the limits sent. '' for a problem no field here holds.
+ */
+export function fieldOfProblem(problem: { path: string }, policy: Effective): string {
+  const limit = /^policy\.context_lengths\[(\d+)\]$/.exec(problem.path);
+  if (limit) {
+    const model = Object.keys(policy.context_lengths)[Number(limit[1])];
+    return model === undefined ? '' : `context_lengths:${model}`;
+  }
+  if (!problem.path.startsWith('policy.')) return '';
+  const path = problem.path.slice('policy.'.length);
+  const value = valueAt(policy, path);
+  return value !== null && typeof value === 'object' ? '' : path;
+}
+
 // ---------- the draft and its history ----------
 
 export interface DraftHistory {

@@ -17,6 +17,8 @@ type ServingView struct {
 	Scopes   int          `json:"known_scopes"`
 	Accounts int          `json:"accounts"`
 	Rows     []ServingRow `json:"rows"`
+	// Context is the model's context window under the running settings, on a model view.
+	Context *ContextLimit `json:"context,omitempty"`
 }
 
 type ServingRow struct {
@@ -55,6 +57,8 @@ func (s *State) BuildForModel(provider, model, session string) Snapshot {
 			v.Rows[i].ReferenceReason = "identity_unverified"
 		}
 	}
+	limit := s.cfg.ContextLimit(model)
+	v.Context = &limit
 	snap.Serving = &v
 	return snap
 }

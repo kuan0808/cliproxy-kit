@@ -32,9 +32,11 @@ var policyOperations = map[string]struct {
 // draftVerdict is the answer of validate and preview, and of either when it turns a body away: an
 // error's path holds only schema names and positions, never a key or value sent.
 type draftVerdict struct {
-	Valid    bool              `json:"valid"`
-	Digest   string            `json:"digest,omitempty"`
-	Policy   *policy.Effective `json:"effective,omitempty"`
+	Valid  bool              `json:"valid"`
+	Digest string            `json:"digest,omitempty"`
+	Policy *policy.Effective `json:"effective,omitempty"`
+	// Timing is what a valid draft's polling interval sets beside it.
+	Timing   *core.Timing      `json:"timing,omitempty"`
 	Warnings []*policy.Problem `json:"warnings"`
 	Errors   []*policy.Problem `json:"errors"`
 	Preview  *draftPreview     `json:"preview,omitempty"`
@@ -52,6 +54,14 @@ type draftPreview struct {
 	Decision    core.Decision    `json:"decision"`
 	Stop        *previewStop     `json:"stop"`
 	Effects     []string         `json:"effects"`
+	Context     previewContext   `json:"context"`
+}
+
+// previewContext is the requested model's context window under the draft and, for a request that
+// names its size, what a fit check would count for it: the conversation and room for the answer.
+type previewContext struct {
+	core.ContextLimit
+	NeedTokens *int64 `json:"need_tokens,omitempty"`
 }
 
 // previewRequest names a request without any of its content.
@@ -119,9 +129,9 @@ func validateResponse(body []byte) ([]byte, error) {
 	if problem != nil {
 		return rejected(status, problem)
 	}
-	rev, problem := policy.Compile(draft)
-	if problem != nil {
-		return rejected(http.StatusUnprocessableEntity, problem)
+	rev, problems := policy.Compile(draft)
+	if problems != nil {
+		return rejected(http.StatusUnprocessableEntity, problems...)
 	}
 	return jsonResponse(http.StatusOK, accepted(rev))
 }
@@ -135,9 +145,9 @@ func previewResponse(body []byte) ([]byte, error) {
 	if problem != nil {
 		return rejected(http.StatusBadRequest, problem)
 	}
-	rev, problem := policy.Compile(draft)
-	if problem != nil {
-		return rejected(http.StatusUnprocessableEntity, problem)
+	rev, problems := policy.Compile(draft)
+	if problems != nil {
+		return rejected(http.StatusUnprocessableEntity, problems...)
 	}
 	cfg := revisionConfig(policy.Status{Present: true, Mode: "policy", Digest: rev.Digest}, rev)
 	named := core.DraftRequest{Provider: req.Provider, Model: req.Model, Main: req.Purpose == "main"}
@@ -154,6 +164,11 @@ func previewResponse(body []byte) ([]byte, error) {
 		Decision:    d,
 		Stop:        stopOf(d),
 		Effects:     effectsOf(d, walk),
+		Context:     previewContext{ContextLimit: cfg.ContextLimit(req.Model)},
+	}
+	if req.InputTokens != nil {
+		need := int64(core.ContextNeed(int(*req.InputTokens)))
+		v.Preview.Context.NeedTokens = &need
 	}
 	return jsonResponse(http.StatusOK, v)
 }
@@ -165,11 +180,12 @@ func accepted(rev policy.Revision) draftVerdict {
 	if warnings == nil {
 		warnings = []*policy.Problem{}
 	}
-	return draftVerdict{Valid: true, Digest: rev.Digest, Policy: &rev.Effective, Warnings: warnings, Errors: []*policy.Problem{}}
+	timing := revisionConfig(policy.Status{}, rev).Timing()
+	return draftVerdict{Valid: true, Digest: rev.Digest, Policy: &rev.Effective, Timing: &timing, Warnings: warnings, Errors: []*policy.Problem{}}
 }
 
-func rejected(status int, problem *policy.Problem) ([]byte, error) {
-	return jsonResponse(status, draftVerdict{Warnings: []*policy.Problem{}, Errors: []*policy.Problem{problem}})
+func rejected(status int, problems ...*policy.Problem) ([]byte, error) {
+	return jsonResponse(status, draftVerdict{Warnings: []*policy.Problem{}, Errors: problems})
 }
 
 func jsonResponse(status int, doc any) ([]byte, error) {

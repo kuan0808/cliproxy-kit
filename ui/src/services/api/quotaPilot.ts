@@ -14,6 +14,8 @@ import type {
   QuotaPilotExtraUsage,
   QuotaPilotHealth,
   QuotaPilotModelView,
+  QuotaPilotContextLimit,
+  QuotaPilotPolicyField,
   QuotaPilotPolicyProblem,
   QuotaPilotPolicySchema,
   QuotaPilotPolicyStatus,
@@ -254,6 +256,47 @@ const normalizePolicyStatus = (value: unknown): QuotaPilotPolicyStatus | null =>
 const asPolicy = (value: unknown): Effective | null =>
   isRecord(value) && value.version === 1 ? (value as unknown as Effective) : null;
 
+const bound = (value: unknown) => (typeof value === 'number' ? value : null);
+
+const fieldOf = (value: Record<string, unknown>): QuotaPilotPolicyField => ({
+  min: bound(value.minimum),
+  max: bound(value.maximum),
+  above: bound(value.exclusiveMinimum),
+  below: bound(value.exclusiveMaximum),
+  step: typeof value.multipleOf === 'number' ? value.multipleOf : 1,
+  unit: asString(value['x-unit']),
+});
+
+/**
+ * The policy's number fields by path, from the bundled schema the compiler checks against, so
+ * Settings words each field's range and unit as the plugin does.
+ */
+function policyFields(schema: unknown): Record<string, QuotaPilotPolicyField> {
+  const fields: Record<string, QuotaPilotPolicyField> = {};
+  const policy =
+    isRecord(schema) && isRecord(schema.$defs) && isRecord(schema.$defs.policy)
+      ? schema.$defs.policy.properties
+      : null;
+  if (!isRecord(policy)) return fields;
+  const visit = (properties: Record<string, unknown>, prefix: string) =>
+    Object.entries(properties).forEach(([name, value]) => {
+      if (!isRecord(value)) return;
+      if (value.type === 'number' || value.type === 'integer')
+        fields[prefix + name] = fieldOf(value);
+      else if (isRecord(value.properties)) visit(value.properties, `${prefix}${name}.`);
+      else if (
+        isRecord(value.additionalProperties) &&
+        value.additionalProperties.type === 'integer'
+      )
+        fields[prefix + name] = {
+          ...fieldOf(value.additionalProperties),
+          unit: asString(value['x-unit']),
+        };
+    });
+  visit(policy, '');
+  return fields;
+}
+
 /** Null when the answer is not a schema answer. */
 export function normalizeQuotaPilotPolicySchema(value: unknown): QuotaPilotPolicySchema | null {
   if (!isRecord(value) || !isRecord(value.defaults) || !isRecord(value.capabilities)) return null;
@@ -268,6 +311,7 @@ export function normalizeQuotaPilotPolicySchema(value: unknown): QuotaPilotPolic
   }
   return {
     defaults,
+    fields: policyFields(value.schema),
     options,
     save: value.capabilities.save === true,
     bootId: isRecord(value.server) ? asString(value.server.boot_id) : '',
@@ -287,7 +331,14 @@ export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPoli
     digest: asString(value.digest),
     warnings: problems(value.warnings),
     errors: problems(value.errors),
+    timing: isRecord(value.timing)
+      ? {
+          staleAfterMinutes: asNumber(value.timing.stale_after_minutes),
+          idlePauseMinutes: asNumber(value.timing.idle_pause_minutes),
+        }
+      : null,
     decision: isRecord(value.preview) ? normalizeDecision(value.preview.decision) : null,
+    context: isRecord(value.preview) ? normalizeContextLimit(value.preview.context) : null,
   };
 }
 
@@ -295,7 +346,7 @@ export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPoli
  * The named request a preview asks about: a new main session on the model, in the format the
  * provider's own client sends; no content.
  */
-export const previewRequestFor = (provider: string, model: string) => ({
+export const previewRequestFor = (provider: string, model: string, inputTokens?: number) => ({
   provider,
   model,
   ...(provider === 'claude'
@@ -304,6 +355,7 @@ export const previewRequestFor = (provider: string, model: string) => ({
       ? { client: 'codex', format: 'openai-response' }
       : { client: 'other', format: 'openai' }),
   purpose: 'main',
+  ...(inputTokens === undefined ? {} : { input_tokens: inputTokens }),
 });
 
 /** A verdict's answer statuses: a draft turned away is an answer, not an error. */
@@ -356,8 +408,19 @@ const normalizeServing = (value: unknown): QuotaPilotServing | null => {
         extraUsage: status === 'serving' ? normalizeExtraUsage(row.extra_usage) : null,
       };
     }),
+    context: normalizeContextLimit(value.context),
   };
 };
+
+const normalizeContextLimit = (value: unknown): QuotaPilotContextLimit | null =>
+  isRecord(value) && asString(value.source)
+    ? {
+        tokens: asNumber(value.tokens),
+        source: asString(value.source),
+        key: asString(value.key),
+        needTokens: typeof value.need_tokens === 'number' ? value.need_tokens : null,
+      }
+    : null;
 
 const normalizeDecision = (value: unknown): QuotaPilotDecision | null => {
   if (!isRecord(value) || !asString(value.outcome)) return null;
@@ -973,12 +1036,13 @@ export const quotaPilotApi = {
   async previewPolicy(
     policy: Effective,
     provider: string,
-    model: string
+    model: string,
+    inputTokens?: number
   ): Promise<QuotaPilotPolicyVerdict> {
     const verdict = normalizeQuotaPilotPolicyVerdict(
       await apiClient.postJson(
         QUOTA_PILOT_PREVIEW_PATH,
-        { schema_version: 1, policy, request: previewRequestFor(provider, model) },
+        { schema_version: 1, policy, request: previewRequestFor(provider, model, inputTokens) },
         VERDICT_STATUSES
       )
     );

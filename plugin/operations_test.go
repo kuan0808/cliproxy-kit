@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 	"github.com/tidwall/gjson"
@@ -175,6 +176,26 @@ func TestValidateOperation(t *testing.T) {
 			t.Fatalf("%s = %d %s", draft, status, doc.Raw)
 		}
 	}
+	// A valid draft says what its polling interval sets, in the plugin's own terms.
+	if _, doc := validate(t, `{"version":1,"idle_poll_minutes":17}`); doc.Get("timing").Raw != `{"stale_after_minutes":39,"idle_pause_minutes":15}` {
+		t.Fatalf("timing %s", doc.Raw)
+	}
+	// Every bad field is named at once, each at its own path, and a cross-field check still runs.
+	status, doc = validate(t, `{"version":1,"min_five_hour_left_percent":0,"idle_poll_minutes":61,"recovery":{"first_rest_minutes":40,"max_rest_minutes":20},"context_lengths":{"claude-opus-5-5":null}}`)
+	if status != http.StatusUnprocessableEntity || doc.Get("timing").Exists() || doc.Get("errors").Raw != `[{"path":"policy.min_five_hour_left_percent","code":"out_of_range"},`+
+		`{"path":"policy.idle_poll_minutes","code":"out_of_range"},{"path":"policy.context_lengths[0]","code":"expected_number"},`+
+		`{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}]` {
+		t.Fatalf("several problems = %d %s", status, doc.Raw)
+	}
+	// A draft and the same document loaded as the settings file go through one compiler: the same
+	// problems in the same order, and an emptied field is a missing number, never a zero.
+	bad := `{"version":1,"min_five_hour_left_percent":0,"idle_poll_minutes":61,"switching":{"refill_soon_minutes":null},"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}}`
+	_, doc = validate(t, bad)
+	loaded, first := policy.Read([]byte(`{"policy":` + bad + `}`))
+	if fromFile, _ := json.Marshal(loaded.Problems); doc.Get("errors").Raw != string(fromFile) || first != loaded.Problems[0] ||
+		!strings.Contains(string(fromFile), `{"path":"policy.switching.refill_soon_minutes","code":"expected_number"}`) {
+		t.Fatalf("validate %s, file %s", doc.Get("errors").Raw, fromFile)
+	}
 	_, valid := validate(t, `{"version":1,"min_five_hour_left_percent":12.5,"context_lengths":{"Claude-Opus-5-5[1m]":900000}}`)
 	snap := p.load("policy: {version: 1, min_five_hour_left_percent: 12.5, context_lengths: {\"Claude-Opus-5-5[1m]\": 900000}}\n", false)
 	if d := valid.Get("digest").Str; d == "" || d == pollDigest || snap.Get("policy.digest").Str != d || snap.Get("policy.mode").Str != "policy" {
@@ -301,6 +322,25 @@ func TestPreviewOperation(t *testing.T) {
 		if ledger := gjson.GetBytes(body, "preview"); status != http.StatusOK || ledger.Get("auth_id").Str != d.Get("auth_id").Str ||
 			ledger.Get("rows.#.auth_id").Raw != d.Get("rows.#.auth_id").Raw || ledger.Get("rows.#.reason_code").Raw != d.Get("rows.#.reason_code").Raw {
 			t.Fatalf("Ledger %s, preview %s", ledger.Raw, d.Raw)
+		}
+		// The model's context window under the draft and where it comes from: an override of the
+		// exact name, of the name without suffix or case, else the family's built-in size, beside
+		// what a fit check counts for a request that names its size. The model view says the same of
+		// what runs.
+		for _, tc := range []struct{ draft, request, want string }{
+			{`{"version":1}`, opusRequest, `{"tokens":1000000,"source":"family","key":"claude-opus-5"}`},
+			{`{"version":1,"context_lengths":{"claude-opus-5-5":200000}}`, strings.Replace(opusRequest, `"main"`, `"main","input_tokens":248000`, 1),
+				`{"tokens":200000,"source":"exact","key":"claude-opus-5-5","need_tokens":280000}`},
+			{`{"version":1,"context_lengths":{"claude-opus-5-5":200000}}`, strings.Replace(opusRequest, `claude-opus-5-5`, `Claude-Opus-5-5[1m]`, 1),
+				`{"tokens":200000,"source":"normalized","key":"claude-opus-5-5"}`},
+			{`{"version":1}`, strings.Replace(opusRequest, `claude-opus-5-5`, `claude-mystery`, 1), `{"tokens":0,"source":"unknown"}`},
+		} {
+			if got := preview(tc.draft, tc.request).Get("preview.context").Raw; got != tc.want {
+				t.Fatalf("%s %s: context %s, want %s", tc.draft, tc.request, got, tc.want)
+			}
+		}
+		if got := gjson.GetBytes(body, "serving.context").Raw; got != `{"tokens":1000000,"source":"family","key":"claude-opus-5"}` {
+			t.Fatalf("model view context %s", got)
 		}
 		calls = 0
 

@@ -1306,7 +1306,7 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 | Route | Request | Answer |
 | --- | --- | --- |
 | `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files) with `effective`, the running v1 policy in full with its defaults filled in (the shipped defaults when the settings name none), absent while the flat legacy fields run; after a rejected reload it keeps the last good revision without the payer rules that reload suspended. |
-| `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
+| `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `timing` for a valid draft (`stale_after_minutes`, twice its `idle_poll_minutes` plus 5, and `idle_pause_minutes`, 15), `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
 
 `capabilities.options` names each policy option and whether this build accepts a value other than
@@ -1317,8 +1317,13 @@ activation are proven on the host.
 Validation runs the file loader's compiler. A valid draft gets defaults recursively and the same
 SHA-256 digest the loader would apply, so reordered keys or written-out defaults digest alike and
 array order counts. A structurally valid but impossible draft, such as a first rest of 40 minutes
-under a 20-minute maximum, answers HTTP 422 with one `{path, code}` error and no digest or
-effective policy, which keeps a save locked. A body that is not one JSON object of at most 1 MiB,
+under a 20-minute maximum, answers HTTP 422 with its `{path, code}` errors and no digest or
+effective policy, which keeps a save locked. `errors` names every problem at once, in the order of
+the document: a field it turns away keeps its default in place so the rest is still checked, and
+a check across fields (a first rest above the maximum, a mode against its reminder, the
+replacement steps, the payer rules) skips a field already turned away. A file the loader rejects
+names the first of the same problems, and `check-policy` prints them all, one per line. An empty
+value (`null`) is `expected_number`, never a zero. A body that is not one JSON object of at most 1 MiB,
 repeats a key, lacks `schema_version: 1` or names anything else answers 400 or 413 the same way.
 A secret such as `api_key` or `authorization` answers `secret_data`, and conversation data such
 as `messages` or `tools` answers `conversation_data`. An error path holds only schema names and
@@ -1347,6 +1352,11 @@ source format), `purpose` (`main` or `side`) and optionally `input_tokens` up to
   `caller_assumed`: the preview assumes a verified caller. `purpose: side` answers `not_main`,
   and `input_tokens` plus a 32,000-token output reserve is what must fit. When the walk replaces,
   `decision` is the replacement model's.
+- `context`: the requested model's context limit under the draft, `tokens` and its `source`:
+  `exact` (its own key), `normalized` (the key it matches with case and a `[...]` or `(...)`
+  suffix dropped, in `key`), `family` (the built-in size for the prefix in `key`) or `unknown`
+  (`tokens` 0, no switch to it). With `input_tokens`, `need_tokens` adds the 32,000-token output
+  reserve. The model snapshot's `serving.context` gives the same for the running settings.
 - `effects`: what the real pick would do beyond choosing: `replace_model` when the walk replaces
   the requested model, `read_quota` when it reads quota first, and `bind_session` when it picks an
   account. The preview does none of it.
@@ -1598,7 +1608,8 @@ Settings stages a draft policy and writes nothing: it reads `schema` and the sna
 only to `validate` and `preview` ([Policy operations](#policy-operations)). The draft starts from
 `active.effective`, or from `defaults.policy` while the flat fields run, and lives in the page's
 memory, never in the browser's storage. It shows one requested model, chosen from those the filtered
-providers registered, with two cards. The first stages its provider's
+providers registered, in two sections the browser remembers like the page's other choices.
+**Accounts and models** has two cards. The first stages its provider's
 [account order](#account-order) (Claude and Codex only; another provider's accounts are the proxy's
 to pick): a method, and for `listed` the references in order, starting from the order the plugin
 ranks them now, with each account's deciding reading, the unlisted or unverified accounts after them
@@ -1629,6 +1640,28 @@ The other views keep showing what runs, and the Ledger, like Settings, names fla
 ignores (`ignored_fields`). The Ledger's footer and its likely pick open Settings, the latter on the
 chosen model; **Plugin settings** still opens the panel's own page and, since leaving through it
 fires no `beforeunload`, asks first while the draft differs.
+
+**Quota and waiting** says first that its timings apply to every provider and model, then shows
+them in three cards (how quota is judged, how long idle before a change, retry and rest) and, last
+and per model, the context limit. Each number is a text field with its label, unit and range from
+the schema's bounds and `x-unit`, what 0 does where 0 turns it off, and its effect now: the accounts
+with no 5-hour window the floor skips, the freshness cutoff and idle pause from `validate`'s
+`timing`, the newest reading's age, the automatic routes a running policy started that the return
+timing reaches, and the rests running with their end, which an edit does not shorten. The plugin
+judges every value; the page checks none. A problem in `errors` is shown at its field with
+`aria-invalid`, and the control's `aria-describedby` names the error before the help; an emptied
+field is sent as `null` (`expected_number`, worded as empty), never as zero. The section's button
+counts its problems, problems no field holds are listed under the cards, and the action bar's
+link focuses the first problem in field order, switching section or model as needed. The context
+card picks its own model and gives the draft's and the running limit with their source from
+`preview.context` and `serving.context`; emptying the field or **Use the built-in size** takes the
+model's key out of `context_lengths` (inherit), other models' own limits are listed with the same
+action, and a conversation size to check is sent as `input_tokens` to show how far it fits or runs
+over (`need_tokens`). The page's search box on Settings searches every setting by its words or
+key: a result button opens its section, focuses the field and announces it, and a setting this
+page cannot change (an account order without models or for another provider, the transfer mode)
+says why instead. Restore defaults replaces the whole draft policy with `defaults.policy`; the
+page's own preferences, sessions and their accounts are not touched.
 
 ### Stand-in screenshots
 

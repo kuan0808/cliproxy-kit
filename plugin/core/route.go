@@ -430,20 +430,40 @@ func (s *State) fitsLocked(model string, need int) string {
 // contextLengthLocked is a model's context window: as configured, else its family's. A context or
 // thinking suffix ("[1m]", "(high)") names the same model.
 func (s *State) contextLengthLocked(model string) int {
-	if n := s.cfg.ContextLengths[model]; n > 0 {
-		return n
+	return s.cfg.ContextLimit(model).Tokens
+}
+
+// ContextLimit is the context window a fit check holds a model to, and where it comes from: the
+// model's own override (`exact`), the override of its name without case, context or thinking
+// suffix (`normalized`), its family's built-in size (`family`, Key the family's prefix), or none
+// known (`unknown`, Tokens 0).
+type ContextLimit struct {
+	Tokens int    `json:"tokens"`
+	Source string `json:"source"`
+	Key    string `json:"key,omitempty"`
+}
+
+// ContextLimit is the model's context window under these settings: the exact name before the
+// normalized name before the built-in family.
+func (c Config) ContextLimit(model string) ContextLimit {
+	if n := c.ContextLengths[model]; n > 0 {
+		return ContextLimit{n, "exact", model}
 	}
 	key := modelKey(model)
-	if n := s.cfg.ContextLengths[key]; n > 0 {
-		return n
+	if n := c.ContextLengths[key]; n > 0 {
+		return ContextLimit{n, "normalized", key}
 	}
 	for _, f := range contextFamilies {
 		if strings.HasPrefix(key, f.prefix) {
-			return f.tokens
+			return ContextLimit{f.tokens, "family", f.prefix}
 		}
 	}
-	return 0
+	return ContextLimit{Source: "unknown"}
 }
+
+// ContextNeed is what a fit check counts for a conversation of input tokens when the request does
+// not say how long the answer may be: the conversation and room for the answer.
+func ContextNeed(input int) int { return input + outputReserveTokens }
 
 // InterceptInput is the part of a request about to run upstream that the core needs.
 type InterceptInput struct {

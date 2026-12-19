@@ -113,6 +113,18 @@ func (c Config) staleAfter() time.Duration {
 	return time.Duration(2*c.IdlePollMinutes+5) * time.Minute
 }
 
+// Timing is what the polling interval sets beside the interval itself, for an editor to show a
+// draft's effect in the plugin's own terms: how old a reading may get before it no longer ranks,
+// and how long the proxy may go without a request before reading pauses.
+type Timing struct {
+	StaleAfterMinutes int `json:"stale_after_minutes"`
+	IdlePauseMinutes  int `json:"idle_pause_minutes"`
+}
+
+func (c Config) Timing() Timing {
+	return Timing{int(c.staleAfter() / time.Minute), int(idleAfter / time.Minute)}
+}
+
 // Cred is one upstream credential.
 type Cred struct {
 	ID       string

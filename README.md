@@ -411,7 +411,12 @@ filter, the search and the window you look at, and it opens as you left it.
   out. Undo, Discard changes and Restore defaults act on the draft only. Nothing here is saved:
   the page holds the draft, marks the Settings tab while it differs and asks before you leave.
   A replacement list's steps on the same provider would run once the draft is in the policy
-  file, and a model of another provider stays inactive in it. Settings opens from the Ledger's footer and from its
+  file, and a model of another provider stays inactive in it. **Quota and waiting** holds the
+  timings every model shares (the 5-hour floor, reading interval, idle switches, retry and rests)
+  and, apart from them, one model's context limit: each field gives its range, unit and effect
+  now, a value the plugin turns away is named at its field, and the bar's
+  **Go to the first of N problems** reaches the first from either section. An emptied field stays empty, never zero; an empty context
+  limit uses the built-in size. Search settings from the page's search box. Settings opens from the Ledger's footer and from its
   likely pick; **Plugin settings** still opens the panel's own page, asking first while a
   draft is unsaved. The other views keep showing what runs.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
@@ -634,8 +639,9 @@ in the band to remove that route. The manual switch menu remains available. A le
    discard. With the management key, the running proxy's `validate` and `preview`
    [policy operations](docs/architecture.md#policy-operations) give the same digest and show
    which account and model a named request would get under the draft, with each replacement step
-   and why, without writing anything. The page's **Settings** view runs the same checks on a draft
-   you stage there.
+   and why, without writing anything. The checker and `validate` name every problem at once, one
+   per line or error. The page's **Settings** view runs the same checks on a draft you stage
+   there.
    The panel hides all four fields on registration while `policy` is present.
    Editing is file-only. A cached form cannot override the policy.
 3. After reload, check the authenticated [snapshot](docs/architecture.md#policy-files).

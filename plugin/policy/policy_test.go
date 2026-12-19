@@ -126,6 +126,29 @@ func manySources(n int) string {
 	return strings.Join(sources, ", ")
 }
 
+// A policy with several bad fields names each at its own path in the order of the document, the
+// first being the one a file's rejection names; a check across fields skips a field already
+// turned away rather than judge the default that stands in for it.
+func TestEveryProblemAtOnce(t *testing.T) {
+	for _, tc := range []struct{ doc, want string }{
+		{"policy: {version: 1, min_five_hour_left_percent: 0, idle_poll_minutes: 90, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}, context_lengths: {m: 0, n: 5}}",
+			"policy.min_five_hour_left_percent: out_of_range|policy.idle_poll_minutes: out_of_range|policy.context_lengths[0]: out_of_range|policy.recovery.first_rest_minutes: above_max_rest"},
+		{"policy: {version: 1, recovery: {first_rest_minutes: 61, max_rest_minutes: 20}}", "policy.recovery.first_rest_minutes: out_of_range"},
+		{"policy: {version: 1, recovery: {first_rest_minutes: 40, max_rest_minutes: x}, switching: {refill_soon_minutes: 1.5, move_after_idle_hours: 24}}",
+			"policy.recovery.max_rest_minutes: expected_number|policy.switching.refill_soon_minutes: expected_integer|policy.switching.move_after_idle_hours: out_of_range"},
+		{"policy: {version: 1, idle_poll_minutes: null, bogus: 1}", "policy.idle_poll_minutes: expected_number|policy: unknown_field"},
+	} {
+		got, problem := policy.Read([]byte(tc.doc))
+		var all []string
+		for _, p := range got.Problems {
+			all = append(all, p.Error())
+		}
+		if strings.Join(all, "|") != tc.want || problem == nil || problem != got.Problems[0] || got.Revision.Digest != "" {
+			t.Errorf("%s:\n got %v (first %v)\nwant %s", tc.doc, all, problem, tc.want)
+		}
+	}
+}
+
 func manyNames() string {
 	var names []string
 	for i := range 257 {

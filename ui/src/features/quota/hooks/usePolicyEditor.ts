@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { failureOf, quotaPilotApi, useManagementKey, type ReadFailure } from '@/services/api';
-import type { QuotaPilotPolicySchema, QuotaPilotPolicyVerdict } from '@/types';
+import type {
+  QuotaPilotContextLimit,
+  QuotaPilotPolicySchema,
+  QuotaPilotPolicyVerdict,
+} from '@/types';
 import type { Effective } from '@/types/policy.gen';
 import { buildLedgerPick, type LedgerPick } from '../pickModel';
 import * as drafts from '../settingsDraft';
@@ -143,6 +147,9 @@ export type DraftPickState =
       pick: LedgerPick;
       /** The draft holds options this build cannot run yet; the preview left them out. */
       leftOut: boolean;
+      /** The model's context window under the draft, and under what runs. */
+      context: QuotaPilotContextLimit | null;
+      runningContext: QuotaPilotContextLimit | null;
       /** The plugin turned the draft away; its problems. */
       errors: QuotaPilotPolicyVerdict['errors'];
     }
@@ -154,14 +161,16 @@ export type DraftPickState =
 
 /**
  * The pick a new session on the model would meet under the draft, from the plugin's own preview,
- * beside the serving view the Ledger reads. Read again when the draft, the model or the snapshot
- * (`after`) changes. Previewing binds, reads and writes nothing.
+ * beside the serving view the Ledger reads, with the model's context window under both and, for a
+ * conversation of `inputTokens`, what a fit check counts for it. Read again when the draft, the
+ * model, the size or the snapshot (`after`) changes. Previewing binds, reads and writes nothing.
  */
 export function useDraftPick(
   editor: PolicyEditor,
   provider: string,
   model: string,
-  after: number | null
+  after: number | null,
+  inputTokens?: number
 ): DraftPickState {
   const key = useManagementKey();
   const draft = editor.history?.draft ?? null;
@@ -171,7 +180,10 @@ export function useDraftPick(
     [draft, schema]
   );
   const body = sent ?? draft;
-  const asked = body && provider && model ? `${provider}|${model}|${JSON.stringify(body)}` : '';
+  const asked =
+    body && provider && model
+      ? `${provider}|${model}|${inputTokens ?? ''}|${JSON.stringify(body)}`
+      : '';
   const [result, setResult] = useState<{ asked: string; state: DraftPickState } | null>(null);
 
   useEffect(() => {
@@ -179,7 +191,7 @@ export function useDraftPick(
     let disposed = false;
     const timer = setTimeout(() => {
       Promise.all([
-        quotaPilotApi.previewPolicy(body, provider, model),
+        quotaPilotApi.previewPolicy(body, provider, model, inputTokens),
         quotaPilotApi.getModelView(provider, model),
       ])
         .then(([verdict, view]) => {
@@ -190,6 +202,8 @@ export function useDraftPick(
                 pick: buildLedgerPick({ serving: view.serving, preview: verdict.decision }),
                 leftOut: false,
                 errors: verdict.errors,
+                context: verdict.context,
+                runningContext: view.serving.context,
               }
             : { status: 'unavailable', failure: null, errors: verdict.errors };
           setResult({ asked, state });

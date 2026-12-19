@@ -24,6 +24,8 @@ type Settings struct {
 	Status   Status
 	Revision Revision
 	Legacy   Legacy
+	// Problems are every problem a rejected policy has, the one Read answers first.
+	Problems []*Problem
 }
 
 // Problem never contains a YAML parser message, user key or value.
@@ -100,9 +102,10 @@ func Read(data []byte) (Settings, *Problem) {
 		}
 		return Settings{Legacy: legacy, Status: Status{Mode: "legacy"}}, nil
 	}
-	rev, problem := Compile(candidate)
-	if problem != nil {
-		return s, problem
+	rev, problems := Compile(candidate)
+	if problems != nil {
+		s.Problems = problems
+		return s, problems[0]
 	}
 	s.Revision = rev
 	s.Status.Mode = "policy"

@@ -125,9 +125,28 @@ export interface QuotaPilotPolicyStatus {
   rejection: QuotaPilotPolicyProblem | null;
 }
 
+/**
+ * A number field's bounds and unit as the bundled schema gives them, which the plugin's compiler
+ * checks: `min`/`max` inclusive, `above`/`below` exclusive, `step` the precision (1 for whole
+ * numbers), `unit` the schema's `x-unit`.
+ */
+export interface QuotaPilotPolicyField {
+  min: number | null;
+  max: number | null;
+  above: number | null;
+  below: number | null;
+  step: number;
+  unit: string;
+}
+
 /** The policy operations' `schema` answer, as Settings reads it. */
 export interface QuotaPilotPolicySchema {
   defaults: Effective;
+  /**
+   * The number fields by policy path (`idle_poll_minutes`, `recovery.first_rest_minutes`), and
+   * `context_lengths` for each of its limits.
+   */
+  fields: Record<string, QuotaPilotPolicyField>;
   /** Which options this build runs at a value other than its default. */
   options: Record<string, boolean>;
   /** Whether Settings may write; false until guarded writes are proven (docs/adr/0013). */
@@ -137,14 +156,38 @@ export interface QuotaPilotPolicySchema {
   active: QuotaPilotPolicyStatus & { effective: Effective | null };
 }
 
+/**
+ * A model's context window and where it comes from: its own override (`exact`), the override of
+ * its name without case or suffix (`normalized`), its family's built-in size (`family`, `key` the
+ * family's prefix), or none known (`unknown`, `tokens` 0).
+ */
+export interface QuotaPilotContextLimit {
+  tokens: number;
+  source: string;
+  key: string;
+  /** Preview only, for a request that names its size: what a fit check counts for it. */
+  needTokens: number | null;
+}
+
+/** What a valid draft's polling interval sets beside it, in the plugin's own terms. */
+export interface QuotaPilotPolicyTiming {
+  staleAfterMinutes: number;
+  idlePauseMinutes: number;
+}
+
 /** The verdict of validate or preview on a draft. */
 export interface QuotaPilotPolicyVerdict {
   valid: boolean;
   digest: string;
   warnings: QuotaPilotPolicyProblem[];
+  /** Every problem the compiler found, in the order of the draft. */
   errors: QuotaPilotPolicyProblem[];
+  /** A valid draft's only. */
+  timing: QuotaPilotPolicyTiming | null;
   /** Preview only: the decision a new session would meet under the draft. */
   decision: QuotaPilotDecision | null;
+  /** Preview only: the requested model's context window under the draft. */
+  context: QuotaPilotContextLimit | null;
 }
 
 /** A session the plugin holds: its raw id, which a model view's preview can be asked for. */
@@ -197,6 +240,8 @@ export interface QuotaPilotServing {
   health: QuotaPilotHealth;
   accounts: number;
   rows: QuotaPilotServingRow[];
+  /** The model's context window under what runs; null from a plugin before 0.5. */
+  context: QuotaPilotContextLimit | null;
 }
 
 /** One account as a decision ranked it; a row not offered comes after, with order 0. */

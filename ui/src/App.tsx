@@ -263,6 +263,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             editor={editor}
             tab={tab}
             search={search}
+            onSearch={setSearch}
             choice={settingsChoice}
             onChoice={setSettingsChoice}
           />
@@ -296,6 +297,8 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             }}
             onOpenSettings={(choice) => {
               if (choice) setSettingsChoice(choice);
+              // The pick's links are about the orders, which the first section holds.
+              writeQuotaUiState({ settingsSection: 'routing' });
               pickView('settings');
             }}
             draftDirty={dirty}

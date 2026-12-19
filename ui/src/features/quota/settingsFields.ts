@@ -1,0 +1,117 @@
+/**
+ * Settings' fields as the page words them: which fields the Quota and waiting section holds, a
+ * field's range and unit from the bundled schema, and a compiler problem at its field. Pure: the
+ * plugin's compiler judges every value; this only says what it said.
+ */
+
+import type { TFunction } from 'i18next';
+import type { QuotaPilotPolicyField, QuotaPilotPolicyProblem } from '@/types';
+import type { Effective } from '@/types/policy.gen';
+import * as drafts from './settingsDraft';
+
+/** Whole sentences in a row: a space between them, none in Chinese. */
+export const sentences = (locale: string | undefined, parts: string[]) =>
+  parts.filter(Boolean).join(locale?.startsWith('zh') ? '' : ' ');
+
+/** The timings every model shares, by card, in the order the section shows them. */
+export const LIMIT_CARDS = [
+  {
+    card: 'judge',
+    fields: ['min_five_hour_left_percent', 'switching.refill_soon_minutes', 'idle_poll_minutes'],
+  },
+  {
+    card: 'idle',
+    fields: ['switching.move_after_idle_hours', 'switching.return_after_idle_hours'],
+  },
+  {
+    card: 'recovery',
+    fields: [
+      'recovery.retry_window_seconds',
+      'recovery.rest_window_minutes',
+      'recovery.first_rest_minutes',
+      'recovery.max_rest_minutes',
+    ],
+  },
+] as const;
+
+/** Every field the section holds, in its order: the shared timings, then the context limit. */
+export const LIMIT_FIELDS: string[] = [
+  ...LIMIT_CARDS.flatMap((card) => [...card.fields]),
+  'context_lengths',
+];
+
+/** The DOM id of a field's control: `context_lengths` is the context limit of the model shown. */
+export const fieldId = (path: string) => `settings-field-${path.replace(/[._:]/g, '-')}`;
+
+/** The id of the way to take another model's own context limit off, which a problem focuses. */
+export const otherLimitId = (model: string) =>
+  `settings-context-other-${model.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+
+/** The i18n key of a field's name, `quota_settings.field_<last name>`; `_help` and `_off` follow it. */
+export const fieldKey = (path: string) => `quota_settings.field_${path.split('.').pop()}`;
+
+/** A number as a field's unit writes it: 25%, 10 minutes. */
+export const amount = (t: TFunction, value: number, unit: string, locale?: string) => {
+  const text = value.toLocaleString(locale);
+  return unit === 'percent' ? `${text}%` : `${text} ${t(`quota_settings.unit_${unit}`)}`;
+};
+
+/** A field's range in words, from the schema's bounds: "1 to 60 minutes". */
+export function rangeText(t: TFunction, field: QuotaPilotPolicyField | undefined, locale?: string) {
+  if (!field) return '';
+  const decimals = field.step < 1 ? Math.round(-Math.log10(field.step)) : 0;
+  const range =
+    field.above !== null && field.below !== null
+      ? t('quota_settings.range_open', {
+          above: amount(t, field.above, field.unit, locale),
+          below: amount(t, field.below, field.unit, locale),
+        })
+      : field.min !== null && field.max !== null
+        ? t('quota_settings.range', {
+            min: field.min.toLocaleString(locale),
+            max: amount(t, field.max, field.unit, locale),
+          })
+        : '';
+  return decimals > 0 ? t('quota_settings.range_decimals', { range, decimals }) : range;
+}
+
+/** A compiler problem at its field, in words, with the field's range. */
+export function problemText(
+  t: TFunction,
+  problem: QuotaPilotPolicyProblem,
+  value: unknown,
+  field: QuotaPilotPolicyField | undefined,
+  draft: { max: unknown },
+  locale?: string
+) {
+  const range = rangeText(t, field, locale);
+  switch (problem.code) {
+    case 'expected_number':
+    case 'expected_integer':
+      return value === null
+        ? t('quota_settings.error_empty', { range })
+        : t(`quota_settings.error_${problem.code === 'expected_integer' ? 'integer' : 'number'}`, {
+            range,
+          });
+    case 'out_of_range':
+      return t('quota_settings.error_range', { range });
+    case 'precision':
+      return t('quota_settings.error_precision', { range });
+    case 'above_max_rest':
+      return t('quota_settings.error_above_max_rest', {
+        max: typeof draft.max === 'number' ? amount(t, draft.max, 'minutes', locale) : '',
+      });
+  }
+  return t('quota_settings.error_other', { code: problem.code });
+}
+
+/** The draft's problems by the field they are about; '' gathers the ones no field holds. */
+export function problemsByField(problems: QuotaPilotPolicyProblem[], policy: Effective) {
+  const byField = new Map<string, QuotaPilotPolicyProblem[]>();
+  problems.forEach((problem) => {
+    const field = drafts.fieldOfProblem(problem, policy);
+    const at = field === '' || field === 'version' ? '' : field;
+    byField.set(at, [...(byField.get(at) ?? []), problem]);
+  });
+  return byField;
+}
