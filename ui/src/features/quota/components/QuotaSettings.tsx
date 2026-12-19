@@ -339,7 +339,7 @@ export function QuotaSettings({
               announce={setAnnounced}
             />
           )}
-          <TransferCard snapshot={snapshot} editor={editor} problems={byField} />
+          <TransferCard editor={editor} problems={byField} />
         </>
       )}
 
@@ -710,13 +710,6 @@ const CROSSING_TEXT: Record<string, string> = {
   transfer_off: 'quota_settings.step_transfer_off',
 };
 
-/** The reason code a transfer mode alone gives a step on another provider. */
-const CROSSING_BY_MODE: Record<string, string> = {
-  suggest: 'crossing_inactive',
-  manual: 'transfer_manual',
-  off: 'transfer_off',
-};
-
 /** Which model replaces the edited one when it is used up, staged as a list of its own. */
 function Replacements({
   snapshot,
@@ -765,12 +758,10 @@ function Replacements({
     .reduce((sum, fallback) => sum + fallback.sessions, 0);
   const offer = drafts.exampleFor(provider, model);
   const set = (next: (policy: Effective) => Effective) => editor.change(next);
-  // Why a step on another provider stays inactive, as the plugin's preview says; until it does,
-  // what the draft's transfer mode alone says.
+  // Why a step on another provider stays inactive, as the plugin's preview says; none until it does.
   const previewed = draftPick.status === 'live' ? draftPick.steps : [];
   const crossing = (step: Pick<Target, 'provider' | 'model'>) =>
-    previewed.find((p) => p.provider === step.provider && p.model === step.model)?.reasonCode ||
-    CROSSING_BY_MODE[draft.transfer.mode];
+    previewed.find((p) => p.provider === step.provider && p.model === step.model)?.reasonCode ?? '';
   const stepText = (step: Target, index: number, count: number) => {
     const name = modelName(step.model);
     const parts: string[] = [];
@@ -850,7 +841,7 @@ function Replacements({
               step.provider !== provider || !registered(step)
                 ? stepText(step, index, rule.steps.length)
                 : '',
-            inactive: step.provider !== provider && crossing(step) !== 'legacy_alert',
+            inactive: step.provider !== provider && !['', 'legacy_alert'].includes(crossing(step)),
             match: matches(search, step.model, modelName(step.model)),
             control:
               step.provider === provider && rule.kind === 'exact' ? (
@@ -1018,11 +1009,9 @@ function Replacements({
  * the menu alone, or neither. Only Ask when used up takes a reminder, which this version stages.
  */
 function TransferCard({
-  snapshot,
   editor,
   problems,
 }: {
-  snapshot: QuotaPilotSnapshot | null;
   editor: PolicyEditor;
   problems: Map<string, QuotaPilotPolicyProblem[]>;
 }) {
@@ -1032,11 +1021,6 @@ function TransferCard({
   const field = editor.schema?.fields[REMIND];
   const modeProblems = problems.get('transfer.mode') ?? [];
   const remindProblems = problems.get(REMIND) ?? [];
-  // Sessions on another provider now, which off would stop until back is chosen.
-  const routes =
-    transfer.mode === 'off'
-      ? (snapshot?.sessions ?? []).filter((session) => session.crossing).length
-      : 0;
   return (
     <section className={styles.card} aria-labelledby="settings-transfer-title">
       <div className={styles.cardHead}>
@@ -1080,9 +1064,6 @@ function TransferCard({
           transfer.mode === 'off' ? t('quota_settings.transfer_old_band') : '',
         ])}
       </p>
-      {routes > 0 && (
-        <p className={styles.rest}>{t('quota_settings.transfer_routes_off', { count: routes })}</p>
-      )}
       {(transfer.mode === 'suggest' || transfer.remind_below_percent !== 0) && (
         <NumberField
           path={REMIND}

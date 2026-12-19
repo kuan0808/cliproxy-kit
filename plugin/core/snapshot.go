@@ -281,20 +281,17 @@ type FallbackOffer struct {
 // and AuthID reflect only active routes. A suspended route stays in Route for Back.
 // ServedAuthID answered the last turn and can differ from AuthID after a switch.
 type SessionView struct {
-	Provider       string `json:"provider"`
-	Model          string `json:"model"`
-	RequestedModel string `json:"requested_model,omitempty"`
-	RouteNote      string `json:"route_note,omitempty"`
-	AuthID         string `json:"auth_id"`
-	ServedAuthID   string `json:"served_auth_id,omitempty"`
-	AuthLabel      string `json:"auth_label"`
-	BindingReason  string `json:"binding_reason"`
-	Switched       bool   `json:"switched,omitempty"` // the user chose this account
-	Route          *Route `json:"route,omitempty"`
-	// Crossing marks a Route to another provider than the requested model's, which transfer mode
-	// off suspends.
-	Crossing   bool    `json:"crossing,omitempty"`
-	LastSwitch *Switch `json:"last_switch,omitempty"`
+	Provider       string  `json:"provider"`
+	Model          string  `json:"model"`
+	RequestedModel string  `json:"requested_model,omitempty"`
+	RouteNote      string  `json:"route_note,omitempty"`
+	AuthID         string  `json:"auth_id"`
+	ServedAuthID   string  `json:"served_auth_id,omitempty"`
+	AuthLabel      string  `json:"auth_label"`
+	BindingReason  string  `json:"binding_reason"`
+	Switched       bool    `json:"switched,omitempty"` // the user chose this account
+	Route          *Route  `json:"route,omitempty"`
+	LastSwitch     *Switch `json:"last_switch,omitempty"`
 
 	Fallback *FallbackOffer `json:"fallback,omitempty"`
 
@@ -558,7 +555,6 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 	v.Provider, v.Model = s.nextLocked(root, sess)
 	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok {
 		v.Route = &r
-		v.Crossing = s.crossesLocked(root, r)
 		if r.Auto && !r.qualified && s.cfg.Policy.Mode == "policy" {
 			v.RouteNote = suspendedFallback
 		}

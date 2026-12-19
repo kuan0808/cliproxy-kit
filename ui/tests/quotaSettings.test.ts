@@ -116,10 +116,8 @@ let policyStatus: Record<string, unknown> = snapshot.policy;
 let previewDown = false;
 /** Replacement orders compile, as in a build that runs them, and the preview walks their steps. */
 let stepsRun = false;
-/** The reason code the preview gives a step on another provider; '' for the draft mode's own. */
+/** The reason code the preview gives a step on another provider; '' for none. */
 let crossingReason = '';
-/** The sessions the snapshot holds. */
-let sessionsNow: Record<string, unknown> = rawSnapshot.sessions;
 
 /** The plugin, on this machine alone: reads and the two checks answer; anything else is 404. */
 const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -132,7 +130,7 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
   if (method === 'GET' && route === 'snapshot')
     return url.searchParams.has('model')
       ? json(decisionWith(false))
-      : json({ ...snapshot, policy: policyStatus, sessions: sessionsNow });
+      : json({ ...snapshot, policy: policyStatus });
   if (method === 'GET' && route === 'schema')
     return json({
       active:
@@ -172,13 +170,7 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
           steps: (draft.fallback_map[`claude:${request.model}`] ?? []).map((step) => ({
             provider: step.provider,
             model: step.model,
-            reason_code:
-              step.provider === 'claude'
-                ? ''
-                : crossingReason ||
-                  { suggest: 'crossing_inactive', manual: 'transfer_manual', off: 'transfer_off' }[
-                    draft.transfer.mode
-                  ],
+            reason_code: step.provider === 'claude' ? '' : crossingReason,
           })),
         },
       },
@@ -220,7 +212,6 @@ beforeEach(() => {
   previewDown = false;
   stepsRun = false;
   crossingReason = '';
-  sessionsNow = rawSnapshot.sessions;
   globalThis.fetch = plugin;
   localStorage.clear();
   submitKey('test-key');
@@ -401,17 +392,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
   const MODE = 'settings-transfer-mode';
   const REMIND = 'settings-field-transfer-remind-below-percent';
 
-  test('a mode applies to every model, starts without a reminder and counts what off stops', async () => {
-    sessionsNow = {
-      's-cross': {
-        provider: 'codex',
-        model: 'gpt-6.3-astra',
-        requested_model: FABLE,
-        crossing: true,
-        auth_id: '',
-        last_seen: '2026-10-01T00:00:00Z',
-      },
-    };
+  test('a mode applies to every model and starts without a reminder', async () => {
     const page = await openSettings();
     const text = () => document.body.textContent ?? '';
     const mode = () => document.getElementById(MODE) as HTMLSelectElement;
@@ -429,14 +410,10 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     });
     expect(document.getElementById(REMIND)).toBeNull();
     expect(text()).toContain('the plugin turns it away all the same');
-    expect(text()).toContain(
-      '1 session routed to another provider would stop until back is chosen.'
-    );
 
     await page.run(() => choose(mode(), 'manual'));
     await settle(700);
     expect(lastBody('validate').policy.transfer.mode).toBe('manual');
-    expect(text()).not.toContain('would stop until back is chosen');
     // A band of an earlier version keeps its menu under manual: only off turns it away.
     expect(text()).not.toContain('turns it away all the same');
     expect(writes()).toEqual([]);
@@ -445,28 +422,45 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
 
   test('a step on another provider says the preview’s reason, never that it runs', async () => {
     stepsRun = true;
-    crossingReason = 'legacy_alert';
     const page = await openSettings();
     const text = () => document.body.textContent ?? '';
+    const crossing = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find((item) =>
+        item.textContent?.includes('another provider')
+      )!;
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
-    expect(text()).toContain(
-      'gpt-6.3-astra: another provider. The band keeps the use alert the earlier settings showed for it; it never switches on its own.'
+    // Without a reason from the preview, Settings judges nothing: the general text, not inactive.
+    expect(crossing().textContent).toContain(
+      'gpt-6.3-astra: another provider. A new step there is not available yet, so it is skipped'
     );
+    expect(crossing().hasAttribute('data-inactive')).toBe(false);
 
-    crossingReason = '';
+    crossingReason = 'transfer_manual';
     await page.run(() => choose(document.getElementById(MODE), 'manual'));
     await settle(700);
-    expect(text()).toContain(
+    expect(crossing().textContent).toContain(
       'gpt-6.3-astra: another provider. "Only by hand" keeps the switch menu alone, so this step is skipped.'
     );
+    expect(crossing().hasAttribute('data-inactive')).toBe(true);
+
+    crossingReason = 'transfer_off';
     await page.run(() => choose(document.getElementById(MODE), 'off'));
     await settle(700);
-    expect(text()).toContain(
+    expect(crossing().textContent).toContain(
       'gpt-6.3-astra: another provider, which this policy turns off. It is skipped.'
     );
+    expect(crossing().hasAttribute('data-inactive')).toBe(true);
     expect(text()).not.toContain('The band keeps the use alert');
+
+    crossingReason = 'legacy_alert';
+    await page.run(() => choose(document.getElementById(MODE), 'suggest'));
+    await settle(700);
+    expect(crossing().textContent).toContain(
+      'gpt-6.3-astra: another provider. The band keeps the use alert the earlier settings showed for it; it never switches on its own.'
+    );
+    expect(crossing().hasAttribute('data-inactive')).toBe(false);
     expect(writes()).toEqual([]);
     page.unmount();
   });

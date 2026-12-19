@@ -861,8 +861,9 @@ func (s *State) Import(p Persisted) {
 	s.keyedAt = p.KeyedAt
 	s.selectors.restore(p.Selectors)
 	// The settings are read before the state: a record outlives a restart only while a policy runs,
-	// so one saved under any other settings is no evidence for a later policy.
-	if s.cfg.Policy.Mode == "policy" && s.legacyAlert == nil {
+	// so one saved under any other settings is no evidence for a later policy. A start whose settings
+	// were rejected keeps it pending, unused, for the next settings to keep or drop.
+	if (s.cfg.Policy.Mode == "policy" || s.cfg.Policy.Rejection != nil) && s.legacyAlert == nil {
 		s.legacyAlert = p.LegacyAlert
 	}
 	for h, seen := range p.Clients {

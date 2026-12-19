@@ -220,6 +220,53 @@ func TestTransferAlertNeedsTheOldRule(t *testing.T) {
 	}
 }
 
+// A start whose policy file is rejected keeps the saved record pending, unused: the next policy
+// keeps it under the same checks, any other settings drop it.
+func TestTransferAlertSurvivesARejectedStart(t *testing.T) {
+	restart := func(f *transferFixture, saved core.Persisted) {
+		t.Helper()
+		state = core.New("boot", func() time.Time { return f.now })
+		raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("policy:\n  version: 1\n  fallback_mapp: {}\n")})
+		if err := configure(raw); err != nil {
+			t.Fatal(err)
+		}
+		if st := state.Build().Policy; st.Rejection == nil || st.Mode != "safe" {
+			t.Fatalf("typo not rejected: %+v", st)
+		}
+		state.Import(saved)
+		f.accounts()
+	}
+	for _, tc := range []struct {
+		name, next, draft, step, alert string
+	}{
+		{"corrected policy", keptYAML, kept, core.StepLegacyAlert, "codex:" + transferAlert},
+		{"policy without the step", otherYAML,
+			`{"version":1,"fallback_map":{"claude:*":[{"provider":"codex","model":"gpt-6.1-sol","mode":"ask"}]}}`, core.StepCrossing, ""},
+		{"deliberate other settings", "", kept, core.StepCrossing, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTransferFixture(t, oldRule)
+			f.load(keptYAML)
+			restart(f, state.Export())
+			if got := f.alert(); got != "" {
+				t.Fatalf("alert under the rejected start: %q", got)
+			}
+			// A second rejected start still finds the record in the saved state.
+			restart(f, state.Export())
+			f.load(tc.next)
+			if tc.next == "" {
+				f.load(keptYAML)
+			}
+			if got := f.alert(); got != tc.alert {
+				t.Fatalf("alert %q, want %q", got, tc.alert)
+			}
+			if got := f.step(tc.draft); got != tc.step {
+				t.Fatalf("step %q, want %q", got, tc.step)
+			}
+		})
+	}
+}
+
 // Off turns away every route to another provider, from either band, suspends a running one before
 // another request goes out, and keeps Back and the account switch. Manual keeps the menu alone.
 func TestTransferOffStopsCrossingsAndKeepsBack(t *testing.T) {
@@ -234,7 +281,7 @@ func TestTransferOffStopsCrossingsAndKeepsBack(t *testing.T) {
 	}
 	f.load(modeSettings("off"))
 	v := f.session()
-	if v.Route == nil || !v.Crossing || v.Provider != "claude" || v.RouteNote == "" || v.Fallback != nil {
+	if v.Route == nil || v.Route.Provider == "claude" || v.Provider != "claude" || v.RouteNote == "" || v.Fallback != nil {
 		t.Fatalf("off left the route running: %+v", v)
 	}
 	if got := state.Build().Config.Transfer; got != core.TransferOff {

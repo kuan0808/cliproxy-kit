@@ -212,8 +212,6 @@ export interface QuotaPilotSessionInUse {
   authId: string;
   authLabel: string;
   lastSeenMs: number | null;
-  /** Runs a model of another provider than the one asked for, which transfer mode off stops. */
-  crossing: boolean;
 }
 
 /**

@@ -732,7 +732,6 @@
     "transfer_manual": "只允許手動指定",
     "transfer_off": "禁止換供應商",
     "transfer_old_band": "舊版額度列即使顯示其他供應商，外掛仍會擋下。",
-    "transfer_routes_off_other": "目前有 {{count}} 個 session 換到其他供應商，選 back 前都會先停。",
     "field_remind_below_percent": "提前提醒門檻（尚未開放）",
     "field_remind_below_percent_help": "可先設定，暫時不會提醒。",
     "field_remind_below_percent_off": "填 0 關閉。",

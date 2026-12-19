@@ -51,12 +51,13 @@ func (s *State) crossesLocked(root string, r Route) bool {
 
 // keepLegacyAlertLocked keeps, as legacy settings give way to a policy, the fallback map they ran:
 // the evidence a policy step needs to keep the alert (legacyStepLocked). Any other settings drop
-// it; a policy taking over from a policy keeps it.
+// it; a policy taking over from a policy, or from the safe settings of a rejected start that left
+// a saved record pending (Import), keeps it.
 func (s *State) keepLegacyAlertLocked(next string) {
 	switch {
 	case next != "policy":
 		s.legacyAlert = nil
-	case s.cfg.Policy.Mode != "policy":
+	case s.cfg.Policy.Mode != "policy" && s.legacyAlert == nil:
 		s.legacyAlert = nil
 		if len(s.cfg.FallbackMap) > 0 {
 			s.legacyAlert = maps.Clone(s.cfg.FallbackMap)

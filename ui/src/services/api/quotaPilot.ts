@@ -230,7 +230,6 @@ export function normalizeQuotaPilotSnapshot(value: unknown): QuotaPilotSnapshot 
             authId: asString(session.auth_id),
             authLabel: asString(session.auth_label),
             lastSeenMs: asInstantMs(session.last_seen),
-            crossing: session.crossing === true,
           }))
           .filter((session) => session.id.trim() && session.provider)
           .sort((a, b) => (b.lastSeenMs ?? 0) - (a.lastSeenMs ?? 0) || a.id.localeCompare(b.id))

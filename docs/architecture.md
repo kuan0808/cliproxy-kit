@@ -460,10 +460,11 @@ or command (`plugin/core/transfer.go`). Legacy settings and the shipped defaults
 - `suggest`, the default, keeps the switch menu and the alert where the earlier settings gave it.
   When the running settings change from the flat fields to a policy, the plugin records the flat
   `fallback_map` that ran. The record is saved with the state while a policy runs; any other
-  settings drop it, and a policy after a policy keeps it. Under a policy, the alert's target is
-  the 0.4.1 computation over that record. It is offered only when that target is on another
-  provider, is the first crossing of the recorded chain, and the policy's matched key names it as
-  an `ask` step and is no broader than the recorded key. A new target, a broader wildcard, an
+  settings drop it, and a policy after a policy keeps it. A start whose settings file is rejected
+  keeps a saved record pending, unused, so the next policy loaded keeps it. Under a policy, the
+  alert's target is the 0.4.1 computation over that record. It is offered only when that target is
+  on another provider, is the first crossing of the recorded chain, and the policy's matched key
+  names it as an `ask` step and is no broader than the recorded key. A new target, a broader wildcard, an
   alias, a raw command, a new client or a policy the plugin first loads without the flat fields
   before it gives no alert. The preview names such a kept step `legacy_alert`; it never runs on
   its own.
@@ -1667,8 +1668,8 @@ can only ask, an unregistered target is skipped, and the card counts the automat
 routes the draft would stop (`fallbacks`): under a running policy, those whose target the draft's
 order no longer runs as an `auto` step, which end at their next request; while legacy settings run,
 every one, which a policy once active suspends until Back. Each step on another provider says why
-it stays inactive by its code in `preview.replacement.steps`, and until the preview answers, by
-the draft's transfer mode alone. A named example (Fable's) shows its steps and
+it stays inactive by its code in `preview.replacement.steps`; until the preview gives one, it shows
+the general text and is not marked inactive. A named example (Fable's) shows its steps and
 touches only that model's key when applied. While `capabilities.options.fallback_map` is true, as
 in this build, a step on the same provider carries no "cannot run yet" mark; a build that refuses
 a list (`policy.fallback_map`, `unsupported`) gets the mark on those steps, and the page shows no
@@ -1711,8 +1712,7 @@ accounts are not touched.
 The Across providers card under the orders sets [`transfer.mode`](#transfer-mode) for every model.
 Choosing a mode sets `remind_below_percent` to 0, and its field shows only under Ask when used up
 or while it holds a value, labelled as not available yet. Under Never switch providers the card
-says that a band of an earlier version is turned away too, and counts the sessions routed to
-another provider now (`crossing`) that would stop until Back.
+says that a band of an earlier version is turned away too.
 
 **Export only.** Settings has no save: `capabilities.save` is false
 ([ADR-0013](adr/0013-policy-in-the-plugin-settings.md)), so on every proxy the tab says it can only

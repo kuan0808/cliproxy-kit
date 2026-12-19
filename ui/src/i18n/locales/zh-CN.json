@@ -732,7 +732,6 @@
     "transfer_manual": "只允许手动指定",
     "transfer_off": "禁止换供应商",
     "transfer_old_band": "旧版额度栏即使显示其他供应商，插件仍会拦下。",
-    "transfer_routes_off_other": "目前有 {{count}} 个 session 换到其他供应商，选 back 前都会先停。",
     "field_remind_below_percent": "提前提醒阈值（尚未开放）",
     "field_remind_below_percent_help": "可先设置，暂时不会提醒。",
     "field_remind_below_percent_off": "填 0 关闭。",

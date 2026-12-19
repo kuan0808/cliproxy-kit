@@ -757,8 +757,6 @@
     "transfer_manual": "Only by hand",
     "transfer_off": "Never switch providers",
     "transfer_old_band": "A band of an earlier version may still offer a provider; the plugin turns it away all the same.",
-    "transfer_routes_off_one": "{{count}} session routed to another provider would stop until back is chosen.",
-    "transfer_routes_off_other": "{{count}} sessions routed to another provider would stop until back is chosen.",
     "field_remind_below_percent": "Remind below (not available yet)",
     "field_remind_below_percent_help": "Can be set now; no reminder is sent yet.",
     "field_remind_below_percent_off": "0 turns it off.",
