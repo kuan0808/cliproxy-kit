@@ -244,19 +244,20 @@ export function whyText(
     const account = name(chosen);
     // Every account offered rests: the original order still gives one, and the notice says so.
     if (pick.allResting) return t('quota_ledger.pick_why_all_resting', { account, rank: own });
-    const retry = decision.retryAtMs;
-    // An uncertain time is left out, and what can change it said instead.
-    if (retry === null || retry <= now)
-      return t('quota_ledger.pick_why_held_unknown', { account, rank: own });
-    // Its own rank already says when it is back; the retry is said only when it differs.
+    const retry =
+      decision.retryAtMs !== null && decision.retryAtMs > now ? decision.retryAtMs : null;
     const back = instant(chosen.params.until) ?? chosen.backAtMs ?? instant(chosen.params.back_at);
-    return back !== null && sameSecond(retry, back)
-      ? t('quota_ledger.pick_why_held', { account, rank: own })
-      : t('quota_ledger.pick_why_held_retry', {
-          account,
-          rank: own,
-          ...retryWhen(t, retry, now, locale),
-        });
+    // Its own rank already says when it is back; the retry is said only when it differs.
+    if (retry !== null && (back === null || !sameSecond(retry, back)))
+      return t('quota_ledger.pick_why_held_retry', {
+        account,
+        rank: own,
+        ...retryWhen(t, retry, now, locale),
+      });
+    // It cannot serve or rests with no time known: what can change it said instead.
+    if (retry === null && (back === null || back <= now) && rankTone(chosen.reasonCode) !== 'plain')
+      return t('quota_ledger.pick_why_held_unknown', { account, rank: own });
+    return t('quota_ledger.pick_why_held', { account, rank: own });
   }
   if (!runnerUp) return t('quota_ledger.pick_why_only', { account: name(chosen), rank: own });
   const ordered = orderWhy(t, chosen, runnerUp, name, now, locale);

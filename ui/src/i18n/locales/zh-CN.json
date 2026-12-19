@@ -143,7 +143,7 @@
     "pick_why_held_retry": "{{account}}：{{rank}}。最早 {{when}} 有账号能再用{{about}}。",
     "pick_why_held": "{{account}}：{{rank}}。目前没有能用的账号。",
     "pick_why_held_unknown": "{{account}}：{{rank}}。目前没有能用的账号。还不知道何时能再试。请等任一账号成功一次或读数更新。",
-    "pick_why_all_resting": "{{account}}：{{rank}}。所有账号都暂停。",
+    "pick_why_all_resting": "{{account}}：{{rank}}。所有提供的账号都暂停。",
     "pick_why_only": "{{account}}：{{rank}}。只有它能用这个模型。",
     "pick_why_sooner": "{{quota}}在 {{when}} 重置，比 {{runner}} 的 {{runnerWhen}} 早。",
     "pick_why_runner": "{{account}}：{{rank}}。下一个是 {{runner}}：{{runnerRank}}。",

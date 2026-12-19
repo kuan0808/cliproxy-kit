@@ -220,11 +220,34 @@ describe('a result with no ready account, in the C3 words (ticket 19)', () => {
   });
 
   test('an unknown retry is left out and what can change it said instead', () => {
-    const words = text(panel(buildLedgerPick(held('quota_unknown', { window: '7d' }, null))));
-    expect(words).toContain(
-      'No account offered can serve now. It is not known yet when to try again. Wait until an account succeeds once or a reading updates.'
-    );
-    expect(words).not.toMatch(/\d\d:\d\d/);
+    for (const row of [held('disabled', {}, null), held('used_up', { window: '7d' }, null)]) {
+      const words = text(panel(buildLedgerPick(row)));
+      expect(words).toContain(
+        'No account offered can serve now. It is not known yet when to try again. Wait until an account succeeds once or a reading updates.'
+      );
+      expect(words).not.toMatch(/\d\d:\d\d/);
+    }
+  });
+
+  test('an account that can serve, or one with a known time, is never told to wait', () => {
+    const serving = [
+      held('quota_unknown', { window: '7d' }, null),
+      held('nonweekly_measured', {}, null),
+      held(
+        'five_hour_low',
+        { window: '5h', floor_percent: '30', back_at: '2026-10-04T02:00:00Z' },
+        null
+      ),
+      held('used_up', { window: '7d', back_at: '2026-10-04T02:00:00Z' }, null),
+    ];
+    for (const row of serving) {
+      const words = text(panel(buildLedgerPick(row)));
+      expect(words).toContain('New sessions likely get a•••');
+      expect(words).not.toContain('It is not known yet when to try again');
+      expect(words).not.toContain('Wait until');
+    }
+    const low = text(panel(buildLedgerPick(serving[2])));
+    expect(low).toContain('5-hour quota below the 30% floor · back in 2 hours.');
   });
 
   test('no serving account, a cooldown and used-up quota never read as all resting or a stop', () => {
@@ -263,8 +286,8 @@ describe('a result with no ready account, in the C3 words (ticket 19)', () => {
       expect(html).toMatch(
         /<h2[^>]*>新 session 預估會用 a•••<\/h2><p[^>]*>沿用原本的帳號順序，仍可能選到暫停中的帳號。<\/p>/
       );
-      expect(text(html)).toContain('a•••：暫停中 · 00:08 恢復，約 8 分鐘後。所有帳號都暫停。');
-      const unknown = text(panel(buildLedgerPick(held('quota_unknown', { window: '7d' }, null))));
+      expect(text(html)).toContain('a•••：暫停中 · 00:08 恢復，約 8 分鐘後。所有提供的帳號都暫停。');
+      const unknown = text(panel(buildLedgerPick(held('disabled', {}, null))));
       expect(unknown).toContain('還不知道何時能再試。請等任一帳號成功一次或讀數更新。');
     } finally {
       await i18n.changeLanguage('en');
