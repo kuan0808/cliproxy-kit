@@ -525,19 +525,26 @@ func TestLegacyParity(t *testing.T) {
 			t.Errorf("the header-only first turn is not replaced by the flat map: %+v", routed)
 		}
 		var intercepted pluginapi.RequestInterceptResponse
-		if err := json.Unmarshal(parityCall(t, pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{SourceFormat: "claude",
+		if err := json.Unmarshal(parityCall(t, pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{TraceID: "5e55104a", SourceFormat: "claude",
 			Model: routed.TargetModel, RequestedModel: fable, Headers: headers, Body: []byte(turn)}), &intercepted); err != nil {
 			t.Fatal(err)
 		}
 		rec.put("s4 intercept", intercepted)
-		parityPick(t, rec, "s4 pick", "claude", opus, "claude:legacy", "made-up-claude-0.json", "made-up-claude-c.json")
+		served := parityPick(t, rec, "s4 pick", "claude", opus, "claude:legacy", "made-up-claude-0.json", "made-up-claude-c.json")
 		parityBand(rec, "s4 band", "legacy", fable)
-		// No private right comes of the header: the session resource, where there is one, answers
-		// no session to the key that sent it.
-		status, body := resourceGetQuiet("/v0/resource/plugins/quota-pilot/session", http.Header{"Authorization": {"Bearer " + parityKey}},
-			url.Values{"id": {"claude:legacy"}})
+		// The turn succeeds under the key that sent it, as the proxy reports it.
+		parityCall(t, pluginabi.MethodUsageHandle, pluginapi.UsageRecord{TraceID: "5e55104a", Provider: "claude", Model: opus,
+			APIKey: parityKey, IsNativeKey: true, SessionID: "claude:legacy", AuthID: served, RequestedAt: time.Now()})
+		// No private right comes of the header: the session resource, where there is one, refuses
+		// that session to the key it served, which no verified principal owns.
+		status, body := resourceGetQuiet("/v0/resource/plugins/quota-pilot/session",
+			http.Header{"Authorization": {"Bearer " + parityKey}, "X-Quota-Session": {"claude:legacy"}}, nil)
 		rec.put("s4 session", parityReply(status, body))
-		if status == http.StatusOK && !strings.Contains(string(body), `"session":null`) {
+		var owned struct {
+			Session any    `json:"session"`
+			Reason  string `json:"reason"`
+		}
+		if status == http.StatusOK && (json.Unmarshal(body, &owned) != nil || owned.Session != nil || owned.Reason != "not_verified") {
 			t.Errorf("a header-only first turn granted the session to its key: %s", body)
 		}
 		rec.put("s4 reads", ph.takeReads())

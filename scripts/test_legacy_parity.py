@@ -181,9 +181,10 @@ def compare(old, new):
     check(new["s4 route"]["TargetModel"] == "claude-opus-5-5",
           "S4: the header-only first turn keeps the flat map's Opus")
     o, n = old["s4 session"], new["s4 session"]
-    check(o["status"] == 404 and n["status"] == 200 and n["body"].get("session") is None,
-          f"S4: no session right from the header ({o['status']} on 0.4.1, {n['status']} with session "
-          f"{n['body'].get('session')} and reason {n['body'].get('reason')} here)")
+    check(o["status"] == 404 and n["status"] == 200 and n["body"].get("session") is None
+          and n["body"].get("reason") == "not_verified",
+          f"S4: the served key gets no session right from the header ({o['status']} on 0.4.1, "
+          f"{n['status']} with session {n['body'].get('session')} and reason {n['body'].get('reason')} here)")
 
 
 def compare_cli(old, new):
