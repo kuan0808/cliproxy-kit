@@ -1895,9 +1895,10 @@ for that server and boot, in memory only: while what that save put running still
 draft has no edit, **Undo this save** reviews putting it back, the policy that ran checked or the
 stanza as it was without one, as another conditional write. A first policy's copy, downloaded or
 skipped, holds only for the plugin settings exactly as the review read them: any change asks for
-it again, even one that keeps their meaning. While the flat fields run, the four fields stay editable in Plugin
-settings, each save there applying by itself and leaving the draft as it is. The action bar holds
-two exports, each opening below it with its YAML and **Copy**, the backup also with **Download**:
+it again, even one that keeps their meaning. While the flat fields run, the four fields stay
+editable in Plugin settings, each save there applying by itself and leaving the draft as it is. The
+action bar holds two exports, each opening below it with its YAML and **Copy**, the backup also
+with **Download**:
 
 - **Export current settings (backup)** reads `GET /v8/management/config/plugins/configs/quota-pilot`
   each time it opens, never the whole configuration. It keeps only the plugin's own keys there
