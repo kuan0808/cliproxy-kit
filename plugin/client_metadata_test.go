@@ -5,6 +5,7 @@ package main
 // keys and folders only; the upstream is a stand-in.
 
 import (
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -119,14 +120,14 @@ func TestACompanionNeverNamesAnotherOwnersSession(t *testing.T) {
 			t.Fatalf("%s read by another key: %s", c.session, doc.Raw)
 		}
 	}
-	// The other key's own Claude Code session, named as the owner's Codex thread is kept.
-	served := 2
+	// The other key's own Claude Code session, named as the owner's Codex thread is kept: the key
+	// owns it, and its companion still names nothing under the thread's id.
 	shaped := nativeHeaders(messages, secondContractKey)
 	shaped.Set("X-Claude-Code-Session-Id", "codex:same")
-	if postIdentity(t.Context(), s.url+messages, mainClaude, shaped) == nil {
-		served++
-		s.servedBy(t, served)
-		t.Logf("the shaped session read = %s", companionRead(t, secondContractKey, "claude:codex:same", evil).Get("session.id").Str)
+	sendIdentity(t, s, messages, mainClaude, shaped, false)
+	s.servedBy(t, 3)
+	if doc := companionRead(t, secondContractKey, "claude:codex:same", evil); doc.Get("session.id").Str != "claude:codex:same" {
+		t.Fatalf("the other key's own session = %s", doc.Raw)
 	}
 	if info := sessionMeta("same"); info.Project != "mine" || info.Repository != "github.com/me/mine" {
 		t.Fatalf("the owner's session after another key's reads = %+v", info)
@@ -136,7 +137,7 @@ func TestACompanionNeverNamesAnotherOwnersSession(t *testing.T) {
 	}
 	// Served under the other key too, the session is nobody's: not even its first owner names it.
 	sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, secondContractKey), false)
-	s.servedBy(t, served+1)
+	s.servedBy(t, 4)
 	for key, reason := range map[string]string{contractKey: core.OwnedAmbiguous, secondContractKey: core.OwnedNotOwned} {
 		if doc := companionRead(t, key, "claude:same", evil); doc.Get("reason").Str != reason || doc.Get("session").Type != gjson.Null {
 			t.Fatalf("an ambiguous session read = %s", doc.Raw)
@@ -144,6 +145,76 @@ func TestACompanionNeverNamesAnotherOwnersSession(t *testing.T) {
 	}
 	if info := sessionMeta("same"); info.Project != "mine" {
 		t.Fatalf("an ambiguous session was named: %+v", info)
+	}
+}
+
+// A companion fills in only where nothing else places its session. With QUOTA_SESSION_PROJECT=1 in
+// a shell profile, quota-session run from repository B names B, while the session runs in A with
+// its band: the band's A is shown, whichever reads first, and the two alternating write nothing.
+func TestTheBandPlacesItsSessionBeforeACompanion(t *testing.T) {
+	bandA := url.Values{"session": {"same"}, "cwd": {"/Users/me/dev/repo-a/web"}, "root": {"/Users/me/dev/repo-a"}, "repo": {"github.com/me/repo-a"}}
+	fromB := projectHeaders("repo-b", "github.com/me/repo-b")
+	for _, companionFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("companion first %v", companionFirst), func(t *testing.T) {
+			s := pluginService(t, 0, nil)
+			resetLogIndex()
+			sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
+			s.servedBy(t, 1)
+			if companionFirst {
+				companionRead(t, contractKey, "claude:same", fromB)
+				if info := sessionMeta("same"); info.Project != "repo-b" || info.Repository != "github.com/me/repo-b" {
+					t.Fatalf("before the band = %+v", info)
+				}
+			}
+			band(t, contractKey, bandA)
+			companionRead(t, contractKey, "claude:same", fromB)
+			writes := 0
+			pass := func() {
+				namedMu.Lock()
+				if namedDirty {
+					writes++
+				}
+				namedMu.Unlock()
+				saveNamed()
+			}
+			pass()
+			writes = 0
+			for range 3 {
+				band(t, contractKey, bandA)
+				pass()
+				companionRead(t, contractKey, "claude:same", fromB)
+				pass()
+				info := sessionMeta("same")
+				if info.Project != "repo-a" || info.Repository != "github.com/me/repo-a" || info.Path != "/Users/me/dev/repo-a" {
+					t.Fatalf("the band's session = %+v", info)
+				}
+				project := mergeProjects(map[string]sessionInfo{"same": info}, os.Getenv("HOME"))["same"]
+				if project.Name != "repo-a" {
+					t.Fatalf("filed under %+v", project)
+				}
+			}
+			if writes != 0 {
+				t.Fatalf("the alternating reads wrote the store %d times", writes)
+			}
+		})
+	}
+}
+
+// A session that ran here in a folder of this machine is placed by that folder, not by what a
+// companion run elsewhere says.
+func TestAFolderHerePlacesItsSessionBeforeACompanion(t *testing.T) {
+	s := pluginService(t, 0, nil)
+	resetLogIndex()
+	repo := filepath.Join(os.Getenv("HOME"), "dev", "repo-a")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	system := `"system":[{"type":"text","text":"You are Claude Code."},{"type":"text","text":"# Environment\n - Primary working directory: ` + repo + `\n"}],"messages":`
+	sendIdentity(t, s, messages, strings.Replace(mainClaude, `"messages":`, system, 1), nativeHeaders(messages, contractKey), false)
+	s.servedBy(t, 1)
+	companionRead(t, contractKey, "claude:same", projectHeaders("repo-b", "github.com/me/repo-b"))
+	if info := sessionMeta("same"); info.Project != "repo-a" || info.Path != repo || info.Repository != "" {
+		t.Fatalf("a session in a folder here = %+v", info)
 	}
 }
 

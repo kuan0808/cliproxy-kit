@@ -22,22 +22,24 @@ import (
 // namedSession is what is known of one session, from whichever source says it: the band on any
 // device (in headers with each read of its snapshot, so the proxy's request log never holds them),
 // a companion its key owns, when asked to say its project, and its own requests. Each source fills
-// what it knows; a field one leaves empty keeps what another said. Nothing comes from a client's
-// own files (docs/adr/0009).
+// what it knows; a field one leaves empty keeps what another said. What a companion says is kept
+// apart and only while the band says nothing of where it runs. Nothing comes from a client's own
+// files (docs/adr/0009).
 type namedSession struct {
-	Title   string         `json:"title,omitempty"`   // its current title, as its band said it
-	Asked   string         `json:"asked,omitempty"`   // its first request, its title until it has one
-	Cwd     string         `json:"cwd,omitempty"`     // the folder it started in
-	Root    string         `json:"root,omitempty"`    // the repository it runs in, as its device names it
-	Repo    string         `json:"repo,omitempty"`    // that repository by its remote, the same on every device
-	Project string         `json:"project,omitempty"` // its project by name alone, as its companion said it
-	Origin  string         `json:"origin,omitempty"`  // what ran it, as sessionInfo.Origin
-	Placed  bool           `json:"placed,omitempty"`  // its band said where it runs
-	Remote  bool           `json:"remote,omitempty"`  // its requests came from another device, so its folders are not here
-	Addr    string         `json:"addr,omitempty"`    // that device's address
-	Device  string         `json:"device,omitempty"`  // and its name, where DNS gave one (see deviceName)
-	Place   *placedProject `json:"place,omitempty"`   // where its folder was placed here, kept once the folder is gone
-	At      int64          `json:"at"`                // when it was last seen, unix milliseconds
+	Title       string         `json:"title,omitempty"`       // its current title, as its band said it
+	Asked       string         `json:"asked,omitempty"`       // its first request, its title until it has one
+	Cwd         string         `json:"cwd,omitempty"`         // the folder it started in
+	Root        string         `json:"root,omitempty"`        // the repository it runs in, as its device names it
+	Repo        string         `json:"repo,omitempty"`        // that repository by its remote, the same on every device
+	Project     string         `json:"project,omitempty"`     // its project by name alone, as its companion said it
+	ProjectRepo string         `json:"projectRepo,omitempty"` // and that project's repository by its remote
+	Origin      string         `json:"origin,omitempty"`      // what ran it, as sessionInfo.Origin
+	Placed      bool           `json:"placed,omitempty"`      // its band said where it runs
+	Remote      bool           `json:"remote,omitempty"`      // its requests came from another device, so its folders are not here
+	Addr        string         `json:"addr,omitempty"`        // that device's address
+	Device      string         `json:"device,omitempty"`      // and its name, where DNS gave one (see deviceName)
+	Place       *placedProject `json:"place,omitempty"`       // where its folder was placed here, kept once the folder is gone
+	At          int64          `json:"at"`                    // when it was last seen, unix milliseconds
 }
 
 // placedProject is the project a session's folder was placed in while the folder existed: a
@@ -175,8 +177,9 @@ func saveNamed() {
 
 // noteSession keeps what a source says of a session: what it says replaces what is known, its
 // first request excepted, which stays the one first said, and what it leaves empty keeps what is
-// known. Saying only where it runs from notes a known session as still seen. Facts rarely change,
-// so the store is written when they do, and at most hourly to note the session is still seen.
+// known. What a companion said goes once the band says where the session runs. Saying only where
+// it runs from notes a known session as still seen. Facts rarely change, so the store is written
+// when they do, and at most hourly to note the session is still seen.
 func noteSession(id string, next namedSession, now time.Time) {
 	if !sessionID.MatchString(id) {
 		return
@@ -185,7 +188,7 @@ func noteSession(id string, next namedSession, now time.Time) {
 	defer namedMu.Unlock()
 	loadNamedLocked()
 	old, had := named[id]
-	if !had && next.Title == "" && next.Asked == "" && next.Cwd == "" && next.Root == "" && next.Repo == "" && next.Project == "" {
+	if !had && next.Title == "" && next.Asked == "" && next.Cwd == "" && next.Root == "" && next.Repo == "" && next.Project == "" && next.ProjectRepo == "" {
 		return
 	}
 	s := old
@@ -207,11 +210,17 @@ func noteSession(id string, next namedSession, now time.Time) {
 	if next.Project != "" {
 		s.Project = next.Project
 	}
+	if next.ProjectRepo != "" {
+		s.ProjectRepo = next.ProjectRepo
+	}
 	if next.Origin != "" {
 		s.Origin = next.Origin
 	}
 	s.Remote = s.Remote || next.Remote
 	s.Placed = s.Placed || next.Placed
+	if s.Placed || s.Repo != "" {
+		s.Project, s.ProjectRepo = "", ""
+	}
 	if next.Addr != "" {
 		s.Addr = next.Addr
 	}
@@ -249,8 +258,9 @@ func rememberProject(id string, p placedProject) {
 // or was. One its band placed, and one that ran on another device or in a folder this machine
 // cannot look up (a Windows path, a share, which a lookup would reach over the network), is placed
 // as its device named it: a client that reaches the proxy directly looks like this machine, and
-// the same path here may be another folder. The project its companion named names it there, or
-// where nothing else does. Its device is named as DNS names its address now, else as it last did.
+// the same path here may be another folder. Where no band said where it runs and no folder here
+// places it, the project its companion named names it. Its device is named as DNS names its
+// address now, else as it last did.
 func namedMeta(id string) (sessionInfo, bool) {
 	namedMu.Lock()
 	loadNamedLocked()
@@ -281,7 +291,7 @@ func namedMeta(id string) (sessionInfo, bool) {
 	if info.Path != "" {
 		info.Project = projectName(info.Path)
 	}
-	info.Project = cmp.Or(s.Project, info.Project)
+	info.Project, info.Repository = cmp.Or(s.Project, info.Project), cmp.Or(s.Repo, s.ProjectRepo)
 	return info, true
 }
 
@@ -305,8 +315,8 @@ func noteBandSession(h http.Header, now time.Time) {
 
 // noteCompanionSession takes what a companion says of the session its key owns (see
 // ownedResponse), sent only when its user asked it to: the project's name and its repository by
-// its remote. A path, a title, a folder or where the companion runs is never taken from it: the
-// session's requests and its band say those.
+// its remote, kept while its band says nothing of where it runs. A path, a title, a folder or where
+// the companion runs is never taken from it: the session's requests and its band say those.
 func noteCompanionSession(id string, h http.Header, now time.Time) {
 	project := strings.Join(strings.Fields(strings.Map(visible, headerText(h, "X-Quota-Project"))), " ")
 	if strings.ContainsAny(project, `/\:`) || strings.Trim(project, ".") == "" || len([]rune(project)) > 60 {
@@ -316,7 +326,7 @@ func noteCompanionSession(id string, h http.Header, now time.Time) {
 	if !repoName.MatchString(repo) {
 		repo = ""
 	}
-	noteSession(id, namedSession{Project: project, Repo: repo}, now)
+	noteSession(id, namedSession{Project: project, ProjectRepo: repo}, now)
 }
 
 // deviceOf is where a request came from: another device, its address and its name where known.

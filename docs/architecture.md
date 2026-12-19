@@ -860,9 +860,12 @@ and `X-Quota-Repo`, a remote as `host/owner/name`, on a read that answers with t
 record takes them; a read that names another session, a session another key also used, or a key
 that never ran the session is answered as before and changes nothing. A value with a path
 separator, a name of only dots, or a remote of another shape is dropped whole. Any `X-Band-*` or
-`X-Forwarded-For` on that read is ignored, so a companion places no session on a device. A session
-whose requests came from the proxy's machine with a folder stays placed by that folder; any other
-shows the companion's name, and its remote joins it to the same project as on other devices.
+`X-Forwarded-For` on that read is ignored, so a companion places no session on a device. The band
+places a session first, then a folder of the proxy's machine its requests came from, then the
+companion: a session either of those placed keeps its project whatever the companion says and
+whichever reads first, and what the companion said goes once the band says where the session runs.
+Any other session shows the companion's name, and its remote joins it to the same project as on
+other devices.
 
 A request came from another device when the last `X-Forwarded-For` entry (which a reverse proxy
 such as Tailscale Serve appends, so a client cannot forge it) is not one of this machine's
@@ -1699,7 +1702,7 @@ repository's folder name (a worktree's too, from `git rev-parse --git-common-dir
 `X-Quota-Project` and its `origin` remote as `host/owner/name`, without credentials, as
 `X-Quota-Repo`. No path, title, prompt or file of the client's is read or sent, nothing outside a
 repository, and the status line never sends it. The plugin takes them only for the session the key
-owns.
+owns, and shows them only where neither its band nor a folder on the proxy's machine places it.
 
 #### The Codex status line
 
@@ -2537,8 +2540,8 @@ only twice, at 0.6 and 1.1 s; and after a failure that reached it as an `event: 
   list) also starts the cache over.
 - Prices are API list prices, for comparison: a subscription is not billed per token.
 - The plugin reads no client's file. Without the band a session keeps the title of its first
-  request, and its project is its folder's; one whose requests name no folder has none unless its
-  companion names it.
+  request, and its project is its folder's on the proxy's machine, else its companion's, else its
+  folder's; one whose requests name no folder has none unless its companion names it.
 - A client key removed from the proxy can read quota with `/band`, `/pool` and `/pool-v2` for up
   to a week, Codex credit balances included.
 - The pool takes who serves a model from the names the host's registry holds and resolves no

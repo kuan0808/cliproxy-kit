@@ -609,7 +609,8 @@ never from a pipe or a script. The proxy checks the account when the switch arri
 read or an account that cannot serve is refused and the session stays where it was. A request already running stays on its account. It changes no provider.
 With `QUOTA_SESSION_PROJECT=1`, run inside a git repository, it also tells the proxy that
 repository's name and `origin` remote, for the session your key owns only, so Usage files a
-session without the band under its project. It sends no path, title or prompt.
+session without the band under its project. The band, then a folder on the proxy's machine, still
+place a session first. It sends no path, title or prompt.
 Against quota-pilot 0.4.1 or older it shows the accounts alone and says switch is not available.
 `--help` says the rest; [the details](docs/architecture.md#the-terminal-command).
 
