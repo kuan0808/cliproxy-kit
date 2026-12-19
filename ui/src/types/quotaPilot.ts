@@ -200,8 +200,67 @@ export interface QuotaPilotPolicySchema {
   host: string;
   /** The server that answered (`X-CPA-SERVER-ID`); '' if it named none. */
   server: string;
-  /** The running status and, in policy or unconfigured mode, the running policy in full. */
-  active: QuotaPilotPolicyStatus & { effective: Effective | null };
+  /**
+   * The running status and, in policy or unconfigured mode, the running policy in full; while the
+   * four legacy fields run, them converted to a policy draft instead.
+   */
+  active: QuotaPilotPolicyStatus & {
+    effective: Effective | null;
+    converted: QuotaPilotConversion | null;
+  };
+}
+
+/**
+ * What a reader must know about a legacy fallback_map key before converting it: `covers` (the
+ * registered models it decides now, and any registered later whose name starts with it), `loop`,
+ * `beyond_crossing`, `unresolved_target`, `skips_unserved`, `own_key`, and the blocking
+ * `ambiguous_key` and `unknown_provider`.
+ */
+export interface QuotaPilotConvertFlag {
+  code: string;
+  /** The legacy key, as the legacy settings match it (lower case). */
+  key: string;
+  /** The policy key it became; '' for a key left out. */
+  source: string;
+  models: string[];
+  blocking: boolean;
+}
+
+/** The four legacy fields as a policy draft, every other option at its default. */
+export interface QuotaPilotConversion {
+  policy: Effective;
+  flags: QuotaPilotConvertFlag[];
+}
+
+/**
+ * One step of what happens once a model is used up on every account: `auto`, `alert` (the band's
+ * use alert), and under a policy `ask`, `inactive`, `manual` or `off`.
+ */
+export interface QuotaPilotOutcomeStep {
+  provider: string;
+  model: string;
+  kind: string;
+}
+
+/** A registered model's outcome under the legacy fields and under a policy, side by side. */
+export interface QuotaPilotConvertOutcome {
+  provider: string;
+  model: string;
+  legacyKey: string;
+  legacy: QuotaPilotOutcomeStep[];
+  source: string;
+  policy: QuotaPilotOutcomeStep[];
+  same: boolean;
+}
+
+/**
+ * The `convert` answer: whether the fields sent are the ones that run, the four as read, their
+ * conversion, and each affected model's outcome beside its outcome under the draft sent.
+ */
+export interface QuotaPilotConvertAnswer extends QuotaPilotConversion {
+  running: boolean;
+  legacy: Record<string, unknown>;
+  outcomes: QuotaPilotConvertOutcome[];
 }
 
 /**

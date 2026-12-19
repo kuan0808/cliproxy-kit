@@ -694,7 +694,11 @@ upgrade alone keeps the old first turn. Once v1 takes effect, a session header a
 authorize an automatic first-turn fallback within a provider. That needs verified caller scope.
 While v1 is active, this build blocks requests matching a saved automatic route. Use Back
 in the band to remove that route. The manual switch menu remains available. A legacy
-`fallback_map` is not read under v1: write the orders again inside `policy`.
+`fallback_map` is not read under v1. While the four settings run, Settings' draft starts from them
+converted, and **Export draft** gives it: each key keeps the models it decided as a prefix, its
+chain is written out up to the first model on another provider, which stays an `ask` step, and the
+page names every key it cannot say as it ran. A value v1 cannot hold, such as a 90-minute
+interval, stays as written and is named with its range until you change it; nothing is rounded.
 
 1. Under `plugins.configs.quota-pilot`, add `policy: {version: 1}` for the
    [shipped defaults](plugin/policy/default.yaml). You can set `idle_poll_minutes` from 1 to 60,

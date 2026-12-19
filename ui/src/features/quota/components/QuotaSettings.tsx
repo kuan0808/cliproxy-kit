@@ -28,13 +28,14 @@ import {
   otherLimitId,
   problemsByField,
   problemText,
+  rangeText,
   sentences,
 } from '../settingsFields';
 import { PickAnswer } from './QuotaSettingsPick';
 import { LimitsSection, NumberField } from './QuotaSettingsLimits';
 import { ExportPanel, type ExportKind } from './QuotaSettingsExport';
 import { ReviewPanel, SaveStatus } from './QuotaSettingsSave';
-import { blockText, saveStateText } from '../settingsSaveText';
+import { blockText, labelText, saveStateText, valueText } from '../settingsSaveText';
 import styles from './QuotaSettings.module.scss';
 
 /** The providers whose accounts quota-pilot picks, so the only ones an account order names. */
@@ -380,6 +381,30 @@ export function QuotaSettings({
   );
 }
 
+/** The suffix of a text that names what the draft started from. */
+const baseSuffix = (editor: PolicyEditor) => (editor.from === 'active' ? '' : `_${editor.from}`);
+
+/**
+ * The earlier fields that run with a value a policy cannot hold, kept as written in the draft
+ * until the reader changes it: never rounded, clamped or replaced.
+ */
+function outOfRange(editor: PolicyEditor) {
+  const converted = editor.schema?.active.converted?.policy;
+  const draft = editor.history?.draft;
+  if (editor.from !== 'legacy' || !converted || !draft || !editor.verdict) return [];
+  const at = (policy: Effective, field: string) =>
+    field.startsWith('context_lengths:')
+      ? policy.context_lengths[field.slice('context_lengths:'.length)]
+      : field === 'min_five_hour_left_percent' || field === 'idle_poll_minutes'
+        ? policy[field]
+        : undefined;
+  const fields = editor.verdict.errors.map((error) => drafts.fieldOfProblem(error, draft));
+  return [...new Set(fields)]
+    .map((field) => ({ field, value: at(draft, field) }))
+    .filter(({ field, value }) => value !== undefined && value === at(converted, field))
+    .map(({ field, value }) => ({ path: field.replace(':', '.'), value }));
+}
+
 /** What runs, who edits it, and what a draft here can and cannot do. */
 function SurfaceNote({
   snapshot,
@@ -433,10 +458,38 @@ function SurfaceNote({
       </p>
       <p className={styles.surfaceBody}>{saving}</p>
       {status && status.ignoredFields.length > 0 && (
-        <p className={styles.warn}>
-          {t('quota_settings.mixed', { fields: status.ignoredFields.join(', ') })}
-        </p>
+        <div className={styles.surfaceFoot}>
+          <p className={styles.warn}>
+            {t('quota_settings.mixed', { fields: status.ignoredFields.join(', ') })}
+          </p>
+          {gate && !gate.save && gate.cleanup && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={editor.locked}
+              onClick={editor.cleanup}
+            >
+              {t('quota_settings.cleanup_open')}
+            </button>
+          )}
+        </div>
       )}
+      {mode === 'legacy' &&
+        outOfRange(editor).map(({ path, value }) => (
+          <p key={path} className={styles.warn}>
+            {t('quota_settings.convert_out_of_range', {
+              field: labelText(t, path),
+              value: valueText(t, path, value, editor.schema?.fields ?? {}, i18n.resolvedLanguage),
+              range: rangeText(
+                t,
+                editor.schema?.fields[
+                  path.startsWith('context_lengths.') ? 'context_lengths' : path
+                ],
+                i18n.resolvedLanguage
+              ),
+            })}
+          </p>
+        ))}
       {status?.rejection && (
         <p className={styles.warn}>
           {t('quota_settings.rejected', {
@@ -445,20 +498,10 @@ function SurfaceNote({
         </p>
       )}
       {editor.baseMoved && (
-        <p className={styles.warn}>
-          {t(
-            editor.from === 'active'
-              ? 'quota_settings.base_moved'
-              : 'quota_settings.base_moved_defaults'
-          )}
-        </p>
+        <p className={styles.warn}>{t(`quota_settings.base_moved${baseSuffix(editor)}`)}</p>
       )}
       <p className={styles.surfaceFoot}>
-        <span>
-          {t(
-            editor.from === 'active' ? 'quota_settings.from_active' : 'quota_settings.from_defaults'
-          )}
-        </span>
+        <span>{t(`quota_settings.from_${editor.from}`)}</span>
         <button
           type="button"
           className={styles.link}
@@ -1009,12 +1052,7 @@ function Replacements({
           )}
           {changed && (
             <p className={styles.muted}>
-              {t(
-                editor.from === 'active'
-                  ? 'quota_settings.steps_changed'
-                  : 'quota_settings.steps_changed_defaults',
-                { model: own }
-              )}
+              {t(`quota_settings.steps_changed${baseSuffix(editor)}`, { model: own })}
             </p>
           )}
           {suspended && (
@@ -1305,9 +1343,7 @@ function ActionBar({
     ? t('quota_settings.state_invalid')
     : editor.dirty
       ? t('quota_settings.state_dirty')
-      : editor.from === 'active'
-        ? t('quota_settings.state_clean')
-        : t('quota_settings.state_clean_defaults');
+      : t(`quota_settings.state_clean${baseSuffix(editor)}`);
   const stateText =
     saveStateText(t, editor.save) ||
     (canSave ? draftState : t('quota_settings.state_export_only', { state: draftState }));

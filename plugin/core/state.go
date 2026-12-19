@@ -37,7 +37,10 @@ type Config struct {
 	// shipped defaults when no settings name one, without the payer rules a rejected reload
 	// suspended. Nil while the flat legacy fields run and before a first good load. An editor
 	// starts its draft from it; the rest of Config is what runs.
-	Effective              *policy.Effective
+	Effective *policy.Effective
+	// Legacy is the four flat fields as the settings held them, before Normalized: what a conversion
+	// to a policy starts from. Nil unless the flat fields run.
+	Legacy                 *policy.Legacy
 	FallbackMap            map[string]string // a provider, or the start of a model id -> "model" or "provider:model"
 	MinFiveHourLeftPercent float64
 	IdlePollMinutes        int

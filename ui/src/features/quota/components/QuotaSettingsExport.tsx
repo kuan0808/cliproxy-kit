@@ -11,6 +11,7 @@ import type { QuotaPilotPolicyStatus } from '@/types';
 import type { PolicyEditor } from '../hooks/usePolicyEditor';
 import { backupYaml, draftYaml, FLAT_FIELDS, pluginSettings } from '../settingsExport';
 import { sentences } from '../settingsFields';
+import { flagText } from '../settingsSaveText';
 import { failureText } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
 
@@ -192,6 +193,8 @@ function DraftBody({
   const flat = status?.mode === 'legacy' || (status?.ignoredFields.length ?? 0) > 0;
   const version = editor.schema?.pluginVersion ?? '';
   const failure = editor.checkFailure;
+  // While the four fields run, the draft started from their conversion: what to know about it.
+  const flags = editor.schema?.active.converted?.flags ?? [];
   const checked = failure
     ? t('quota_settings.draft_check_failed', { why: failureText(t, failure) })
     : !verdict
@@ -217,6 +220,18 @@ function DraftBody({
       <p className={problems > 0 || failure ? styles.warn : undefined}>
         {sentences(i18n.resolvedLanguage, [checked, t('quota_settings.draft_reload')])}
       </p>
+      {editor.from === 'legacy' && flags.length > 0 && (
+        <>
+          <p>{t('quota_settings.draft_converted')}</p>
+          <ul className={styles.convertNotes}>
+            {flags.map((flag, at) => (
+              <li key={at} className={flag.blocking ? styles.warn : undefined}>
+                {flagText(t, flag)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <p className={styles.muted}>{t('quota_settings.export_saves_nothing')}</p>
       <Actions yaml={draftYaml(draft)} onClose={onClose} />
     </>

@@ -412,6 +412,16 @@ func (s *State) managementSnapshotLocked() Snapshot {
 	status := s.cfg.Policy
 	snap.Policy = &status
 	snap.Observed = s.observedLocked()
+	models := s.registeredLocked()
+	for provider, view := range snap.Providers {
+		view.Models = models[provider]
+	}
+	return snap
+}
+
+// registeredLocked is, by provider, the models the held accounts are registered for, sorted, as
+// model snapshots match them.
+func (s *State) registeredLocked() map[string][]string {
 	models := map[string]map[string]bool{}
 	for id, info := range s.inventory {
 		r := s.registry[id]
@@ -427,10 +437,11 @@ func (s *State) managementSnapshotLocked() Snapshot {
 			}
 		}
 	}
-	for provider, view := range snap.Providers {
-		view.Models = slices.Sorted(maps.Keys(models[provider]))
+	out := map[string][]string{}
+	for provider, set := range models {
+		out[provider] = slices.Sorted(maps.Keys(set))
 	}
-	return snap
+	return out
 }
 
 // BuildWithCanonical is the snapshot with the credentials counted under another (see Canonical),

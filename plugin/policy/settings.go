@@ -13,11 +13,15 @@ import (
 // MaxBytes bounds the plugin settings subtree, including any ignored siblings.
 const MaxBytes = 1 << 20
 
+// Legacy is the four flat fields as the settings hold them, before any default fills one in.
 type Legacy struct {
 	FallbackMap            map[string]string `yaml:"fallback_map"`
 	MinFiveHourLeftPercent float64           `yaml:"min_five_hour_left_percent"`
 	IdlePollMinutes        int               `yaml:"idle_poll_minutes"`
 	ContextLengths         map[string]int    `yaml:"context_lengths"`
+	// Fields names the ones the settings hold, sorted: a field left out runs its default, and an
+	// explicit zero does not tell that apart.
+	Fields []string `yaml:"-"`
 }
 
 type Settings struct {
@@ -98,6 +102,8 @@ func Read(data []byte) (Settings, *Problem) {
 		if int64(legacy.IdlePollMinutes) > (math.MaxInt64/int64(time.Minute)-5)/2 {
 			return Settings{}, &Problem{"idle_poll_minutes", "overflow"}
 		}
+		sort.Strings(flatFields)
+		legacy.Fields = flatFields
 		return Settings{Legacy: legacy, Status: Status{Mode: "legacy"}}, nil
 	}
 	rev, problems := Compile(candidate)

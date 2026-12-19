@@ -8,7 +8,12 @@
  * Pure: no React and no request.
  */
 
-import type { PluginSettingsRead, QuotaPilotPolicyProblem, QuotaPilotPolicySchema } from '@/types';
+import type {
+  PluginSettingsRead,
+  QuotaPilotConvertAnswer,
+  QuotaPilotPolicyProblem,
+  QuotaPilotPolicySchema,
+} from '@/types';
 import type { Effective } from '@/types/policy.gen';
 import { sameValue } from './settingsDraft';
 import { FLAT_FIELDS } from './settingsExport';
@@ -21,17 +26,21 @@ import { FLAT_FIELDS } from './settingsExport';
  * - `no_tag`: the proxy gave the file no strong tag to check a write against;
  * - `no_server`: the proxy did not name itself, so a restart or another proxy cannot be told apart;
  *   `other_server`: the plugin and the file were read from different servers;
- * - `flat`: the file holds fields of the earlier format, which only a conversion may remove.
+ * - `flat`: the file holds fields of the earlier format beside a policy, ignored there, which only
+ *   their own cleanup removes.
  */
 export type SaveBlock =
   'plugin' | 'unread' | 'no_settings' | 'no_tag' | 'no_server' | 'other_server' | 'flat';
 
 /**
  * Where a save may write: the policy alone (`policy`, beside the keys already there), or the whole
- * plugin settings once, to adopt a first policy beside the keys the file holds (`settings`).
+ * plugin settings once, to adopt a first policy beside the keys the file holds (`settings`). A
+ * first policy over the earlier format converts it (`convert`, the four fields it removes). Beside
+ * a policy those fields block saving; `cleanup` says a write that removes them alone may run.
  */
 export type SaveGate =
-  { save: true; at: 'policy' | 'settings' } | { save: false; why: SaveBlock; fields?: string[] };
+  | { save: true; at: 'policy' | 'settings'; convert?: string[] }
+  | { save: false; why: SaveBlock; fields?: string[]; cleanup?: boolean };
 
 const flatFieldsIn = (subtree: Record<string, unknown>) =>
   FLAT_FIELDS.filter((field) => Object.prototype.hasOwnProperty.call(subtree, field));
@@ -52,12 +61,15 @@ export function saveGate(
   if (!read.server) return { save: false, why: 'no_server' };
   if (schema.server && schema.server !== read.server) return { save: false, why: 'other_server' };
   const flat = flatFieldsIn(read.subtree);
-  if (flat.length > 0) return { save: false, why: 'flat', fields: flat };
-  return {
-    save: true,
-    at: Object.prototype.hasOwnProperty.call(read.subtree, 'policy') ? 'policy' : 'settings',
-  };
+  const policy = Object.prototype.hasOwnProperty.call(read.subtree, 'policy');
+  if (flat.length > 0 && policy) return { save: false, why: 'flat', fields: flat, cleanup: true };
+  if (flat.length > 0) return { save: true, at: 'settings', convert: flat };
+  return { save: true, at: policy ? 'policy' : 'settings' };
 }
+
+/** `subtree` without `keys`. */
+export const without = (subtree: Record<string, unknown>, keys: readonly string[]) =>
+  Object.fromEntries(Object.entries(subtree).filter(([key]) => !keys.includes(key)));
 
 /**
  * One write, frozen once confirmed. `kind` `policy` sends a policy; `absent` puts back plugin
@@ -94,6 +106,12 @@ export interface Submission {
    * explicitly skipped. It holds only for those settings exactly as read.
    */
   backup: Backup | null;
+  /** The fields of the earlier format the write removes: a conversion's, or a cleanup's. */
+  removed: string[];
+  /** A cleanup: the policy as the file holds it stays, and only the ignored fields go. */
+  cleanup: boolean;
+  /** For a conversion, the plugin's conversion it was reviewed with. */
+  conversion: QuotaPilotConvertAnswer | null;
 }
 
 export type Backup = 'downloaded' | 'skipped';
@@ -105,9 +123,11 @@ export function submitPolicy(
   at: 'policy' | 'settings',
   read: PluginSettingsRead,
   schema: QuotaPilotPolicySchema,
-  backup: Backup | null = null
+  backup: Backup | null = null,
+  remove: string[] = [],
+  conversion: QuotaPilotConvertAnswer | null = null
 ): Submission {
-  const expected = { ...read.subtree, policy };
+  const expected = { ...without(read.subtree, remove), policy };
   return {
     kind: 'policy',
     at,
@@ -116,6 +136,35 @@ export function submitPolicy(
     body: at === 'policy' ? policy : expected,
     ...common(read, schema, expected),
     backup,
+    removed: at === 'settings' ? remove : [],
+    conversion,
+  };
+}
+
+/**
+ * The write that removes the fields of the earlier format a policy ignores, and nothing else: the
+ * policy stays exactly as the file holds it. `effective` and `digest` are the plugin's reading of
+ * that policy, which the write must leave running.
+ */
+export function submitCleanup(
+  effective: Effective,
+  digest: string,
+  read: PluginSettingsRead,
+  schema: QuotaPilotPolicySchema,
+  backup: Backup
+): Submission {
+  const removed = flatFieldsIn(read.subtree);
+  const expected = without(read.subtree, removed);
+  return {
+    kind: 'policy',
+    at: 'settings',
+    policy: effective,
+    digest,
+    body: expected,
+    ...common(read, schema, expected),
+    backup,
+    removed,
+    cleanup: true,
   };
 }
 
@@ -166,6 +215,9 @@ const common = (
   },
   writtenTag: '',
   backup: null,
+  removed: [],
+  cleanup: false,
+  conversion: null,
 });
 
 /**
@@ -181,6 +233,15 @@ export type Outcome =
   | { state: 'pending' }
   | { state: 'rejected'; problem: QuotaPilotPolicyProblem }
   | { state: 'unverified'; why: 'changed' | 'server' | 'boot' };
+
+/**
+ * What runs from plugin settings without a policy: the four fields of the earlier format when they
+ * hold any, else the shipped defaults.
+ */
+export const modeWithout = (settings: Record<string, unknown>) =>
+  FLAT_FIELDS.some((field) => Object.prototype.hasOwnProperty.call(settings, field))
+    ? 'legacy'
+    : 'unconfigured';
 
 /**
  * Compares the reads after a write with it. `fileDigest` is the plugin's digest of the policy the
@@ -208,7 +269,7 @@ export function verify(
   const runs =
     sent.kind === 'policy'
       ? active.mode === 'policy' && active.digest === sent.digest
-      : !active.present && (active.mode === 'unconfigured' || active.mode === 'legacy');
+      : !active.present && active.mode === modeWithout(sent.expected);
   if (runs && !active.rejection) return { state: 'applied' };
   // The file is as written since the write, so the latest load read it.
   if (active.rejection) return { state: 'rejected', problem: active.rejection };
@@ -265,11 +326,18 @@ export function revertOf(
 
 /**
  * The keys beside the policy that the file as `read` holds otherwise than `record`: putting
- * `record` back would undo each, so a revert to it is refused while any remains.
+ * `record` back would undo each, so a revert to it is refused while any remains. A field of the
+ * earlier format the file no longer holds is the one a conversion removed, which the revert is to
+ * put back; one the file holds again differently still counts.
  */
 export function revertUndoes(record: Record<string, unknown>, read: PluginSettingsRead): Change[] {
   const now = Object.fromEntries(Object.entries(read.subtree).filter(([key]) => key !== 'policy'));
-  return changes(now as Effective, record as Effective);
+  const kept = Object.fromEntries(
+    Object.entries(record).filter(
+      ([key]) => !FLAT_FIELDS.some((field) => field === key) || key in now
+    )
+  );
+  return changes(now as Effective, kept as Effective);
 }
 
 /**

@@ -4,12 +4,13 @@
  */
 
 import type { TFunction } from 'i18next';
-import type { QuotaPilotPolicyField } from '@/types';
+import type { QuotaPilotConvertFlag, QuotaPilotOutcomeStep, QuotaPilotPolicyField } from '@/types';
 import type { Order, Target } from '@/types/policy.gen';
 import { getTypeLabel } from '@/utils/providers';
 import type { SaveState } from './hooks/usePolicyEditor';
 import { amount, fieldKey, LIMIT_FIELDS } from './settingsFields';
 import { refusal, type SaveBlock, type Submission, type WriteAnswer } from './settingsSave';
+import { modelName } from './usageFormat';
 
 export const short = (digest: string) => digest.slice(0, 8);
 
@@ -90,6 +91,29 @@ export function labelText(t: TFunction, path: string) {
   if (LIMIT_FIELDS.includes(path) || path === 'transfer.remind_below_percent')
     return t(fieldKey(path));
   return path;
+}
+
+/**
+ * What happens once a model is used up on every account, step by step, under the earlier fields or
+ * a policy, as the plugin's conversion compared them.
+ */
+export function outcomeText(t: TFunction, steps: QuotaPilotOutcomeStep[]) {
+  if (steps.length === 0) return t('quota_settings.outcome_none');
+  return steps
+    .map((step, at) =>
+      t(`quota_settings.outcome_${step.kind}`, { n: at + 1, model: modelName(step.model) })
+    )
+    .join(' ');
+}
+
+/** One thing a reader must know about a fallback_map key before converting, in words. */
+export function flagText(t: TFunction, flag: QuotaPilotConvertFlag) {
+  const none = flag.code === 'covers' && !flag.models?.length;
+  return t(`quota_settings.convert_flag_${flag.code}${none ? '_none' : ''}`, {
+    key: flag.key,
+    source: flag.source,
+    models: (flag.models ?? []).map(modelName).join(t('quota_usage.list_separator')),
+  });
 }
 
 /** The action bar's word for where the draft and its save stand, '' while none is under way. */

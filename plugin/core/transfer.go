@@ -96,18 +96,24 @@ func within(source, provider, key string) bool {
 }
 
 // legacyStepLocked is whether a policy step on another provider keeps the alert the legacy
-// settings showed for the requested model: in suggest mode, its order names, as a step that asks,
-// the first destination on another provider the recorded map led to, and its source covers no
-// model the recorded entry did not. It permits no route by itself.
+// settings showed for the requested model (keepsAlert), from the recorded map.
 func (s *State) legacyStepLocked(provider, model string, step policy.Target) bool {
-	if s.cfg.Transfer != TransferSuggest || step.Provider == provider || step.Mode != "ask" {
+	return keepsAlert(s.legacyAlert, s.cfg.ReplacementOrder, s.cfg.Transfer, provider, model, step)
+}
+
+// keepsAlert is whether a policy step on another provider keeps the alert the legacy map record
+// showed for the requested model: in suggest mode, the rules' order names, as a step that asks, the
+// first destination on another provider the map led to, and its source covers no model the
+// recorded entry did not. It permits no route by itself.
+func keepsAlert(record map[string]string, rules map[string][]policy.Target, transfer, provider, model string, step policy.Target) bool {
+	if transfer != TransferSuggest || step.Provider == provider || step.Mode != "ask" {
 		return false
 	}
-	key, to, ok := legacyChain(s.legacyAlert, provider, model)
+	key, to, ok := legacyChain(record, provider, model)
 	if !ok || to.Provider != step.Provider || modelKey(to.Model) != modelKey(step.Model) {
 		return false
 	}
-	source, _, found := policy.Rule(s.cfg.ReplacementOrder, provider, model)
+	source, _, found := policy.Rule(rules, provider, model)
 	return found && within(source, provider, key)
 }
 

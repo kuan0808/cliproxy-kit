@@ -86,7 +86,34 @@ const setStanza = (value: Record<string, unknown>) => {
 };
 /** A policy as the plugin runs it: each top-level setting a file leaves out takes its default. */
 const filled = (policy: Effective): Effective => ({ ...structuredClone(DEFAULTS), ...policy });
-const validPolicy = (policy: Effective) => filled(policy).transfer.mode === 'suggest';
+/** What the plugin turns away: a transfer mode it cannot run, a reading interval out of range. */
+const problemsOf = (policy: Effective) => {
+  const full = filled(policy);
+  return [
+    ...(full.transfer.mode === 'suggest'
+      ? []
+      : [{ path: 'policy.transfer.mode', code: 'unsupported' }]),
+    ...(full.idle_poll_minutes >= 1 && full.idle_poll_minutes <= 60
+      ? []
+      : [{ path: 'policy.idle_poll_minutes', code: 'out_of_range' }]),
+  ];
+};
+const validPolicy = (policy: Effective) => problemsOf(policy).length === 0;
+const FLAT = ['min_five_hour_left_percent', 'fallback_map', 'idle_poll_minutes', 'context_lengths'];
+/** The fields of the earlier format the plugin settings hold. */
+const flatOf = (settings: Record<string, unknown> | undefined) =>
+  Object.fromEntries(Object.entries(settings ?? {}).filter(([key]) => FLAT.includes(key)));
+/** The plugin's conversion of the earlier fields: each value kept as written. */
+const convertedOf = (flat: Record<string, unknown>) =>
+  filled({
+    ...(flat.min_five_hour_left_percent !== undefined
+      ? { min_five_hour_left_percent: flat.min_five_hour_left_percent }
+      : {}),
+    ...(flat.idle_poll_minutes !== undefined ? { idle_poll_minutes: flat.idle_poll_minutes } : {}),
+  } as Effective);
+/** What the next conversion answer says about the earlier fallback_map, and whether they run. */
+let convertFlags: { code: string; key: string; source?: string; blocking?: boolean }[] = [];
+let legacyRuns = true;
 
 /** The host reloaded the file and handed the plugin its settings. */
 const deliver = () => {
@@ -94,6 +121,18 @@ const deliver = () => {
   const policy = stanza()?.policy as Effective | undefined;
   if (rejectLoads || (policy && !validPolicy(policy))) {
     plugin.rejection = PROBLEM;
+    return;
+  }
+  const flat = flatOf(stanza());
+  if (!policy && Object.keys(flat).length > 0) {
+    plugin = {
+      ...plugin,
+      mode: 'legacy',
+      digest: '',
+      present: false,
+      rejection: null,
+      effective: null,
+    };
     return;
   }
   plugin = policy
@@ -121,6 +160,7 @@ const status = () => ({
   present: plugin.present,
   load: plugin.load,
   ...(plugin.rejection ? { rejection: plugin.rejection } : {}),
+  ...(plugin.present ? { ignored_fields: Object.keys(flatOf(stanza())) } : {}),
 });
 
 /** The snapshot, with one Claude model so the editor's controls are drawn. */
@@ -204,13 +244,36 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
     return json({
       active: {
         ...status(),
-        effective: plugin.mode === 'policy' ? plugin.effective : DEFAULTS,
+        // The plugin names a running policy only: none while the four fields or the defaults run.
+        ...(plugin.mode === 'policy' ? { effective: plugin.effective } : {}),
+        ...(plugin.mode === 'legacy'
+          ? { converted: { policy: convertedOf(flatOf(stanza())), flags: convertFlags } }
+          : {}),
       },
       capabilities: { options: { transfer: false }, save: saveOffered },
       defaults: { digest: digestOf(DEFAULTS), policy: DEFAULTS },
       schema: {},
       server: { boot_id: boot, version: '0.5.0' },
     });
+  if (method === 'POST' && route === 'convert') {
+    const sent = body as { settings: Record<string, unknown>; policy: Effective };
+    const same = (a: unknown, b: unknown) => stable(a) === stable(b);
+    return json({
+      running: legacyRuns && plugin.mode === 'legacy' && same(sent.settings, flatOf(stanza())),
+      legacy: sent.settings,
+      policy: convertedOf(sent.settings),
+      flags: convertFlags,
+      outcomes: [
+        {
+          provider: 'claude',
+          model: 'claude-opus-5-5',
+          legacy: [],
+          policy: [],
+          same: true,
+        },
+      ],
+    });
+  }
   if (method === 'POST' && (route === 'validate' || route === 'preview')) {
     const draft = (body as { policy: Effective }).policy;
     const checked = {
@@ -226,14 +289,7 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
             ? { ...checked, preview: { decision: decisionUnder(draft) } }
             : checked
         )
-      : json(
-          {
-            valid: false,
-            warnings: [],
-            errors: [{ path: 'policy.transfer.mode', code: 'unsupported' }],
-          },
-          422
-        );
+      : json({ valid: false, warnings: [], errors: problemsOf(draft) }, 422);
   }
   return json({ error: 'not_found' }, 404);
 }) as typeof fetch;
@@ -338,6 +394,8 @@ beforeEach(() => {
   slowSchema = null;
   answerWrite = null;
   rejectLoads = false;
+  convertFlags = [];
+  legacyRuns = true;
   plugin = {
     mode: 'unconfigured',
     digest: '',
@@ -1160,9 +1218,9 @@ describe('anything not verifiable stays export only and writes nothing', () => {
       'the proxy gave its file no tag to check a save against',
     ],
     [
-      'fields of the earlier format',
-      () => fileWith({ enabled: true, idle_poll_minutes: 12 }),
-      'the file still holds idle_poll_minutes of the earlier format',
+      'fields of the earlier format beside a policy',
+      () => fileWith({ enabled: true, idle_poll_minutes: 12, policy: structuredClone(RUNNING) }),
+      'the file still holds idle_poll_minutes of the earlier format beside the policy',
     ],
     [
       'no stanza',
@@ -1536,5 +1594,232 @@ describe('the comparison after a conflict', () => {
     });
     expect(next?.context_lengths).toEqual({});
     expect(next?.fallback_map).toEqual({ 'codex:gpt-6.3-astra': [step] });
+  });
+});
+
+describe('the earlier four fields convert only after an informed review, with a verified way back', () => {
+  const EARLIER = { enabled: true, min_five_hour_left_percent: 31, idle_poll_minutes: 12 };
+  const CONVERTED = convertedOf(EARLIER);
+  const CONVERT = 'Confirm conversion and save';
+  const check = (label: string) =>
+    [...document.querySelectorAll('label')]
+      .find((el) => el.textContent === label)
+      ?.querySelector('input') ?? null;
+  /** Download clicks that saved a file, with the browser's download stubbed. */
+  let downloads = 0;
+  const { createObjectURL, revokeObjectURL } = URL;
+  let anchorClick: () => void;
+  beforeEach(() => {
+    downloads = 0;
+    anchorClick = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = () => 'blob:lab/0';
+    URL.revokeObjectURL = () => {};
+    HTMLAnchorElement.prototype.click = () => {
+      downloads++;
+    };
+  });
+  afterEach(() => {
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+    HTMLAnchorElement.prototype.click = anchorClick;
+  });
+  const earlier = async (settings: Record<string, unknown> = EARLIER) => {
+    fileWith(structuredClone(settings));
+    deliver();
+    calls = [];
+    return openSettings();
+  };
+
+  test('both formats side by side; Back sends nothing; a click alone is not a saved copy; one parent write; Undo restores every field', async () => {
+    const page = await earlier();
+    expect(text()).toContain('Running: the four fields in Plugin settings');
+    expect(text()).toContain('The draft starts from the four fields as they run, converted.');
+    expect(editor.history?.draft).toEqual(CONVERTED);
+
+    // Cancel: nothing is written and the earlier fields keep running.
+    await click(page, 'Review changes');
+    expect(text()).toContain('Convert the earlier settings');
+    await click(page, 'Back to editing');
+    expect(writes()).toHaveLength(0);
+    expect(stanza()).toEqual(EARLIER);
+
+    await click(page, 'Review changes');
+    const [old, next] = [...document.querySelectorAll('pre')].map((pre) =>
+      Bun.YAML.parse(pre.textContent ?? '')
+    );
+    expect(old).toEqual({
+      plugins: {
+        configs: { 'quota-pilot': { min_five_hour_left_percent: 31, idle_poll_minutes: 12 } },
+      },
+    });
+    expect(next).toMatchObject({ plugins: { configs: { 'quota-pilot': { policy: CONVERTED } } } });
+    expect(text()).toContain('Once a model is used up on every account');
+    expect(text()).toContain('A session header alone no longer proves who called');
+    expect(text()).toContain('restore this backup');
+    expect(button(CONVERT)?.disabled).toBe(true);
+    // Download alone never unlocks: the copy may have failed or been cancelled unseen.
+    await page.run(() => button('Download backup')!.click());
+    expect(downloads).toBe(1);
+    expect(button(CONVERT)?.disabled).toBe(true);
+    await page.run(() => check('The copy is saved')!.click());
+    expect(button(CONVERT)?.disabled).toBe(false);
+    const readTag = tag();
+    await click(page, CONVERT);
+
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]).toMatchObject({
+      path: SETTINGS_PATH,
+      ifMatch: readTag,
+      body: { enabled: true, policy: CONVERTED },
+    });
+    expect(configs()['other-plugin']).toEqual({ enabled: true, mode: 'made-up' });
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('the four fields are converted');
+    expect(plugin.mode).toBe('policy');
+
+    // The way back: the original stanza, every field, and the four fields running again.
+    await click(page, 'Undo this save: put back the four fields');
+    expect(text()).toContain('the four fields run again and Plugin settings edits them again');
+    await click(page, 'Confirm save');
+    expect(writes()[1]).toMatchObject({ path: SETTINGS_PATH, body: EARLIER });
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('no policy is left, and the four fields run again');
+    expect(stanza()).toEqual(EARLIER);
+    expect(plugin.mode).toBe('legacy');
+    page.unmount();
+  });
+
+  test('an explicit waiver converts; a rejected policy reverts to the original four fields', async () => {
+    const page = await earlier();
+    await click(page, 'Review changes');
+    await page.run(() => check('Convert without a backup')!.click());
+    await click(page, CONVERT);
+    expect(writes()).toHaveLength(1);
+    rejectLoads = true;
+    deliver();
+    await click(page, 'Check again');
+    expect(editor.save.phase).toBe('rejected');
+    rejectLoads = false;
+    await click(page, 'Revert to the four fields');
+    await click(page, 'Confirm save');
+    expect(writes()[1]).toMatchObject({ path: SETTINGS_PATH, body: EARLIER });
+    deliver();
+    await click(page, 'Check again');
+    expect(stanza()).toEqual(EARLIER);
+    expect(plugin.mode).toBe('legacy');
+    page.unmount();
+  });
+
+  test('a file changed after the backup writes nothing and asks for the copy again', async () => {
+    const page = await earlier();
+    await click(page, 'Review changes');
+    await page.run(() => button('Download backup')!.click());
+    await page.run(() => check('The copy is saved')!.click());
+    // Plugin settings saves another value after the copy was taken.
+    setStanza({ ...stanza(), idle_poll_minutes: 15 });
+    await click(page, CONVERT);
+    expect(editor.save.phase).toBe('conflict');
+    expect(text()).toContain('A conversion or a cleanup is not compared setting by setting');
+    expect(button('Compare versions')).toBeUndefined();
+    expect(stanza()).toEqual({ ...EARLIER, idle_poll_minutes: 15 });
+    deliver();
+    await click(page, 'Reload');
+    await click(page, 'Review changes');
+    expect(check('The copy is saved')?.checked).toBe(false);
+    expect(check('The copy is saved')?.disabled).toBe(true);
+    expect(button(CONVERT)?.disabled).toBe(true);
+    page.unmount();
+  });
+
+  test('a key a policy cannot say, or fields that do not run, keep the conversion from saving', async () => {
+    convertFlags = [{ code: 'ambiguous_key', key: 'cl', blocking: true }];
+    let page = await earlier();
+    await click(page, 'Review changes');
+    expect(text()).toContain('cl: which earlier key ran cannot be told');
+    expect(text()).toContain('Fix it in Plugin settings first');
+    await page.run(() => check('Convert without a backup')!.click());
+    expect(button(CONVERT)?.disabled).toBe(true);
+    await page.run(() => editor.confirm('skipped'));
+    await settle();
+    expect(writes()).toHaveLength(0);
+    page.unmount();
+
+    convertFlags = [];
+    legacyRuns = false;
+    page = await earlier();
+    await click(page, 'Review changes');
+    expect(text()).toContain('the plugin has not loaded them yet');
+    await page.run(() => check('Convert without a backup')!.click());
+    expect(button(CONVERT)?.disabled).toBe(true);
+    expect(writes()).toHaveLength(0);
+    page.unmount();
+  });
+
+  test('Export draft names what each earlier key becomes, so an export-only build shows it too', async () => {
+    saveOffered = false;
+    convertFlags = [
+      { code: 'covers', key: 'claude-fable', source: 'claude:claude-fable*' },
+      { code: 'ambiguous_key', key: 'cl', blocking: true },
+    ];
+    const page = await earlier();
+    await click(page, 'Export draft');
+    expect(text()).toContain('The draft is the four fields converted.');
+    expect(text()).toContain('claude-fable becomes claude:claude-fable*.');
+    expect(text()).toContain('cl: which earlier key ran cannot be told');
+    expect(writes()).toHaveLength(0);
+    page.unmount();
+  });
+
+  test('a value a policy cannot hold stays as written and blocks conversion until edited', async () => {
+    const page = await earlier({ enabled: true, idle_poll_minutes: 90 });
+    await settle(350);
+    expect(editor.history?.draft.idle_poll_minutes).toBe(90);
+    expect(text()).toContain('Read quota every: the earlier settings hold 90');
+    // Never rounded, clamped or replaced: the draft cannot even be reviewed until it is edited.
+    expect(button('Review changes')?.disabled).toBe(true);
+    await edit(page, idle(60));
+    expect(text()).not.toContain('the earlier settings hold 90');
+    await click(page, 'Review changes');
+    await page.run(() => check('Convert without a backup')!.click());
+    await click(page, CONVERT);
+    expect(writes()[0]).toMatchObject({
+      body: {
+        enabled: true,
+        policy: { ...convertedOf({ idle_poll_minutes: 90 }), idle_poll_minutes: 60 },
+      },
+    });
+    page.unmount();
+  });
+
+  test('beside a policy, removing the ignored fields needs a saved copy and keeps the policy', async () => {
+    const both = { enabled: true, idle_poll_minutes: 30, policy: structuredClone(RUNNING) };
+    fileWith(structuredClone(both));
+    deliver();
+    calls = [];
+    const page = await openSettings();
+    expect(text()).toContain('also hold idle_poll_minutes in the earlier format');
+    await click(page, 'Remove ignored fields');
+    expect(text()).toContain('Removes idle_poll_minutes and nothing else.');
+    await click(page, 'Back to editing');
+    expect(writes()).toHaveLength(0);
+
+    await click(page, 'Remove ignored fields');
+    expect(button('Confirm removal and save')?.disabled).toBe(true);
+    await page.run(() => button('Download backup')!.click());
+    expect(button('Confirm removal and save')?.disabled).toBe(true);
+    await page.run(() => check('The copy is saved')!.click());
+    await click(page, 'Confirm removal and save');
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]).toMatchObject({
+      path: SETTINGS_PATH,
+      body: { enabled: true, policy: RUNNING },
+    });
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('the ignored fields are gone');
+    expect(plugin).toMatchObject({ mode: 'policy', digest: digestOf(RUNNING) });
+    page.unmount();
   });
 });

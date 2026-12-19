@@ -1407,15 +1407,16 @@ pool or listing shows the scope or its hash.
 
 ### Policy operations
 
-Three management routes let an editor check a draft policy before anyone writes it. They answer
+Four management routes let an editor check a draft policy before anyone writes it. They answer
 only their exact paths under `/v0/management/quota-pilot/` behind the management key, never a
 client-key resource path, and none writes settings, reads quota, lists accounts or changes state.
 
 | Route | Request | Answer |
 | --- | --- | --- |
-| `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files) with `effective`, the running v1 policy in full with its defaults filled in (the shipped defaults when the settings name none), absent while the flat legacy fields run; after a rejected reload it keeps the last good revision without the payer rules that reload suspended. |
+| `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files) with `effective`, the running v1 policy in full with its defaults filled in (the shipped defaults when the settings name none), absent while the flat legacy fields run, and then `converted`, their [conversion](#converting-the-legacy-settings) (`policy`, `flags`); after a rejected reload it keeps the last good revision without the payer rules that reload suspended. |
 | `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `timing` for a valid draft (`stale_after_minutes`, twice its `idle_poll_minutes` plus 5, and `idle_pause_minutes`, 15), `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
+| `POST convert` | `{schema_version: 1}`, plus `settings`, the four flat fields as the file holds them, and `policy`, a draft to compare. | `running` (the fields sent are the ones that run), `legacy`, their conversion's `policy` and `flags`, and `outcomes`. Without `settings` it converts the fields that run, or answers 409 `not_legacy` when none do; an invalid draft answers 422 with its errors. |
 
 `capabilities.options` names each policy option and whether this build accepts a value other than
 its default. The compiler reads the same list, so validation, preview and file loading agree.
@@ -1436,6 +1437,27 @@ most 1 MiB, repeats a key, lacks `schema_version: 1` or names anything else answ
 same way. A secret such as `api_key` or `authorization` answers `secret_data`, and conversation data
 such as `messages` or `tools` answers `conversation_data`. An error path holds only schema names and
 positions, never what was sent.
+
+#### Converting the legacy settings
+
+A conversion is a draft: nothing writes it, and it runs only once a reader reviews it and the file
+holds it. It never widens what the four fields did. `min_five_hour_left_percent`,
+`idle_poll_minutes` and `context_lengths` are copied as written, so a value a policy cannot hold,
+such as a 90-minute interval or a floor in thousandths, stays in the draft and keeps it invalid
+until the reader changes it: nothing is rounded, clamped or replaced. Each `fallback_map` key keeps
+the models it decided as a prefix (`provider:key*`, or `provider:*` for a provider's name), and its
+chain is written out in the order the legacy map led through it, up to the first model on another
+provider, which stays an `ask` step whose alert the [compatibility record](#transfer-mode) keeps.
+An automatic step naming a model its own key decides gets that model its own exact key, with what
+the legacy map did for it. `flags` names, per key, what a reader must know first: `covers` (the
+registered models it decides now; a model registered later that starts with it follows it too),
+`loop`, `beyond_crossing` (the legacy chain went on past that first crossing), `unresolved_target`,
+`skips_unserved` and `own_key`. Two keys that differ only in case or spacing, or a key that starts
+its provider's own name (`ambiguous_key`), and a key naming no known provider (`unknown_provider`)
+are left out and block the conversion until the legacy map is fixed. `outcomes` lists each
+registered model a key decides, with what happens once it is used up on every account under the
+four fields (`auto` steps, then the band's `alert`) and under the draft (`auto`, `ask`, `alert`,
+`inactive`, `manual` or `off` by its transfer mode), and whether they are the same.
 
 `request` names a request without any of its content: `provider`, `model`, `client` (`claude`,
 `codex` or `other`, matching the format as the usage log names clients), `format` (the proxy's
@@ -1795,9 +1817,9 @@ the range on 7 days, for each opening of the page.
 Settings stages a draft policy and, unless its guarded save below is offered, writes nothing: it
 reads `schema` and the snapshots, and posts only to `validate` and `preview`
 ([Policy operations](#policy-operations)); its exports read one more path, below. The draft starts from
-`active.effective`, or from `defaults.policy` while the flat fields run, and lives in the page's
-memory, never in the browser's storage. It shows one requested model, chosen from those the filtered
-providers registered, in two sections.
+`active.effective`, or while the flat fields run from their conversion (`active.converted.policy`),
+and lives in the page's memory, never in the browser's storage. It shows one requested model,
+chosen from those the filtered providers registered, in two sections.
 **Accounts and models** has two cards. The first stages its provider's
 [account order](#account-order) (Claude and Codex only; another provider's accounts are the proxy's
 to pick): a method, and for `listed` the references in order, starting from the order the plugin
@@ -1866,8 +1888,8 @@ says that a band of an earlier version is turned away too.
 **Saving.** Settings saves only where every check holds, and otherwise only exports. The plugin must
 offer it (`capabilities.save`, false in this build, so every proxy exports only); the plugin
 settings must read by their path with a strong `ETag` of the whole file and an `X-CPA-SERVER-ID`,
-the same server the `schema` answer named; and the stanza must hold no flat field, which only a
-conversion removes. A version number never decides it. Otherwise the tab says it can only export,
+the same server the `schema` answer named; and a stanza holding a policy must hold no flat field
+beside it. A version number never decides it. Otherwise the tab says it can only export,
 names the CLIProxyAPI version on the `schema` answer (`X-CPA-VERSION`, or that it named none) and
 the reason, or, where the plugin offers no save, what saving would need. A stanza holding `policy`
 gets the policy alone replaced (`PUT .../quota-pilot/policy`). A stanza without one is adopted by
@@ -1925,7 +1947,28 @@ for that server and boot, in memory only: while what that save put running still
 draft has no edit, **Undo this save** reviews putting it back, the policy that ran checked or the
 stanza as it was without one, as another conditional write. A first policy's copy, downloaded or
 skipped, holds only for the plugin settings exactly as the review read them: any change asks for
-it again, even one that keeps their meaning. While the flat fields run, the four fields stay
+it again, even one that keeps their meaning.
+
+**Converting.** While the flat fields run, the tab names any value a policy cannot hold with the
+range the schema gives, and the draft cannot be reviewed until it changes. A first policy over them
+is a conversion: the review posts the four fields as the file holds them and the draft to `convert`
+and shows both formats side by side, each registered model's outcome under both with a difference
+marked, every flag, and what changes once the policy runs (Plugin settings stops editing the four
+fields, a first turn known only by its session header no longer switches by itself, an automatic
+route without a verified caller is suspended, the mapped alert stays only where it is equivalent,
+the switch menu keeps following the models, a switch moves the whole session, the stanza is
+written again so comments and key order may change, and the way back). **Confirm conversion and
+save** stays off until the fields sent are the ones that run, no flag blocks, and the backup is
+**Download**ed and then confirmed saved, a click alone never counting, or explicitly skipped. It
+replaces the whole stanza once, removing only the four fields and keeping every other key. Its
+conflict offers **Reload** only. Revert and Undo put the stanza back with the four fields, and
+the page shows it running only once the plugin runs them again (`legacy`).
+
+**Removing ignored fields.** Beside a policy, flat fields are ignored and the tab offers **Remove
+ignored fields**: a review of the file now and after, which removes only those fields and keeps the
+policy and every other key, once the backup is downloaded and confirmed saved, and only while the
+file's policy is the one that runs. It shows as done once the file holds that and the same revision
+still runs. While the flat fields run, the four fields stay
 editable in Plugin settings, each save there applying by itself and leaving the draft as it is. The
 action bar holds two exports, each opening below it with its YAML and **Copy**, the backup also
 with **Download**:
@@ -1979,7 +2022,7 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
    shooting Settings after about ten minutes.
 3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and that data. A config
    path answers 404, so model-level cooling reads as off. With `LAB_API=http://127.0.0.1:18442`
-   it passes `schema`, `validate` and `preview` to that stand-in; without it they answer 404.
+   it passes `schema`, `validate`, `preview` and `convert` to that stand-in; without it they answer 404.
    With the same `LAB_POLICY` it answers the backup's read of the plugin settings from that file;
    without it, that read answers 404. Its management answers name CLIProxyAPI `LAB_HOST` (8.1.21
    by default), and `LAB_VERSION` on the stand-in stamps the plugin's version. To try the guarded

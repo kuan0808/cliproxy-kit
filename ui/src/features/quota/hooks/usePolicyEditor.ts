@@ -9,6 +9,7 @@ import {
 import type {
   PluginSettingsRead,
   QuotaPilotContextLimit,
+  QuotaPilotConvertAnswer,
   QuotaPilotPolicyProblem,
   QuotaPilotPolicySchema,
   QuotaPilotPolicyVerdict,
@@ -16,6 +17,7 @@ import type {
 import type { Effective } from '@/types/policy.gen';
 import { buildLedgerPick, type LedgerPick } from '../pickModel';
 import * as drafts from '../settingsDraft';
+import { FLAT_FIELDS } from '../settingsExport';
 import {
   afterUnanswered,
   chooseEach,
@@ -27,6 +29,7 @@ import {
   sameRun,
   saveGate,
   submitAbsent,
+  submitCleanup,
   submitPolicy,
   verify,
   type Backup,
@@ -39,15 +42,21 @@ import {
 const CHECK_AFTER_MS = 250;
 
 /**
- * What a save is to confirm: a policy (`policy`), or plugin settings without one put back as they
- * were (`absent`, `record`), checked against the file and the plugin as read for it.
+ * What a save is to confirm: a policy (`policy`), plugin settings without one put back as they
+ * were (`absent`, `record`), or the removal of the fields of the earlier format a policy ignores
+ * (`cleanup`), checked against the file and the plugin as read for it.
  */
 export interface SaveReview {
-  kind: 'policy' | 'absent';
-  /** The policy to send; null for `absent`. */
+  kind: 'policy' | 'absent' | 'cleanup';
+  /** The policy to send; null for `absent`; for `cleanup`, the file's own, which stays. */
   policy: Effective | null;
   /** The plugin's check of `policy`; null for `absent`. */
   verdict: QuotaPilotPolicyVerdict | null;
+  /**
+   * For a first policy over the earlier format, the plugin's conversion of the four fields as the
+   * file holds them, with each affected model's outcome under them and under `policy`.
+   */
+  conversion: QuotaPilotConvertAnswer | null;
   /** For `absent`, the plugin settings to put back. */
   record: Record<string, unknown> | null;
   read: PluginSettingsRead | null;
@@ -157,8 +166,11 @@ export interface PolicyEditor {
   failure: ReadFailure | null;
   schema: QuotaPilotPolicySchema | null;
   history: drafts.DraftHistory | null;
-  /** The draft started from the running policy, or from the shipped defaults when none runs. */
-  from: 'active' | 'defaults';
+  /**
+   * The draft started from the running policy, from the four legacy fields converted while they
+   * run, or from the shipped defaults when neither runs.
+   */
+  from: 'active' | 'legacy' | 'defaults';
   /** What runs changed while the draft had edits; the draft was kept as it is. */
   baseMoved: boolean;
   dirty: boolean;
@@ -205,6 +217,11 @@ export interface PolicyEditor {
   choose: (chosen: Record<string, 'file' | 'draft'>) => void;
   /** Reviews putting back `undoable`, another conditional write. */
   undoSave: () => void;
+  /**
+   * Beside a policy, reviews removing the fields of the earlier format it ignores, and nothing
+   * else: a conditional write of the plugin settings once a copy of them is downloaded.
+   */
+  cleanup: () => void;
   /** After a rejection: edit the version the file holds. */
   fix: () => void;
   /** After a rejection: review putting back the version verified before, when there is one. */
@@ -245,6 +262,14 @@ async function readSettings(): Promise<{ read: PluginSettingsRead | null; missin
     return { read: null, missing: err instanceof ApiError && err.status === 404 && err.fromPlugin };
   }
 }
+
+/** What a draft starts from: the running policy, else the legacy fields converted, else defaults. */
+const baseOf = (schema: QuotaPilotPolicySchema): Effective =>
+  schema.active.effective ?? schema.active.converted?.policy ?? schema.defaults;
+
+/** The four legacy fields the plugin settings hold, as the file holds them. */
+const flatOf = (subtree: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(subtree).filter(([key]) => FLAT_FIELDS.some((f) => f === key)));
 
 /** The plugin's digest of the policy the file holds; '' when it holds none or one it turns away. */
 async function digestOf(read: PluginSettingsRead): Promise<string> {
@@ -314,7 +339,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         setGate({ key, gate: saveGate(schema, known?.read ?? null, known?.missing) });
         // A save under way keeps its draft whatever runs now.
         if (isLocked()) return;
-        const base = schema.active.effective ?? schema.defaults;
+        const base = baseOf(schema);
         const prev = current.current;
         if (prev && reconciled.current && drafts.samePolicy(reconciled.current, base)) return;
         reconciled.current = base;
@@ -389,16 +414,31 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     policy: Effective | null,
     record: Record<string, unknown> | null,
     back: Rejected | null = null,
-    stopped: 'changed' | null = null
+    stopped: 'changed' | null = null,
+    cleanup = false
   ) => {
     const opened: SaveState = { phase: 'review', review: null, failure: null, back, stopped };
     setSave(opened);
-    Promise.all([
-      readSettings(),
-      quotaPilotApi.getPolicySchema(),
-      policy ? quotaPilotApi.validatePolicy(policy) : Promise.resolve(null),
-    ])
-      .then(([known, fresh, verdict]) => {
+    (async () => {
+      const [known, fresh] = await Promise.all([readSettings(), quotaPilotApi.getPolicySchema()]);
+      // A cleanup keeps the policy the file holds: the plugin's reading of it is what must run.
+      const held = cleanup ? known.read?.subtree.policy : null;
+      const checked = cleanup
+        ? held && typeof held === 'object'
+          ? (held as Effective)
+          : null
+        : policy;
+      const verdict = checked ? await quotaPilotApi.validatePolicy(checked) : null;
+      const gate = saveGate(fresh, known.read, known.missing);
+      // A first policy over the earlier format: the plugin converts the four fields the file holds
+      // and compares each model's outcome under them with the draft's.
+      const conversion =
+        !cleanup && policy && known.read && gate.save && gate.convert && verdict?.valid
+          ? await quotaPilotApi.convertLegacy(flatOf(known.read.subtree), policy)
+          : null;
+      return { known, fresh, verdict, gate, conversion };
+    })()
+      .then(({ known, fresh, verdict, gate, conversion }) => {
         if (saveRef.current !== opened) return;
         const since = basis.current;
         if (since && policy && known.read && known.read.tag !== since.tag) {
@@ -422,13 +462,14 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
           back,
           stopped,
           review: {
-            kind: policy ? 'policy' : 'absent',
-            policy,
+            kind: cleanup ? 'cleanup' : policy ? 'policy' : 'absent',
+            policy: cleanup ? (verdict?.effective ?? null) : policy,
             verdict,
+            conversion,
             record,
             read: known.read,
             schema: fresh,
-            gate: saveGate(fresh, known.read, known.missing),
+            gate,
           },
         });
       })
@@ -524,7 +565,15 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       if (policy) setHistory((prev) => (prev ? drafts.edit(prev, policy) : prev));
       const outcome = verify(written, file, digest, fresh);
       setLoaded({ key, running, schema: fresh, failure: null });
-      if (outcome.state === 'applied') {
+      if (outcome.state === 'applied' && written.cleanup) {
+        // Nothing to undo: the policy that runs is the one that ran, and the copy holds the fields.
+        basis.current = null;
+        setPrevious(null);
+        reconciled.current = baseOf(fresh);
+        setHistory(drafts.startDraft(reconciled.current));
+        setBaseMoved(false);
+        setSave({ phase: 'applied', sent: written });
+      } else if (outcome.state === 'applied') {
         basis.current = null;
         setPrevious({
           server: written.server,
@@ -535,7 +584,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
           policy: written.before.verified ? written.before.effective : null,
           settings: written.original,
         });
-        reconciled.current = fresh.active.effective ?? fresh.defaults;
+        reconciled.current = baseOf(fresh);
         setHistory(drafts.startDraft(reconciled.current));
         setBaseMoved(false);
         setSave({ phase: 'applied', sent: written });
@@ -561,18 +610,35 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
 
   const confirm = (backup: Backup | null = null) => {
     const now = saveRef.current;
-    if (now.phase !== 'review' || !now.review || !now.review.gate.save || !now.review.read) return;
+    if (now.phase !== 'review' || !now.review || !now.review.read) return;
     const { review } = now;
     const { gate: allowed, read, schema: fresh } = review;
-    if (!allowed.save || !read) return;
+    if (!read || !(allowed.save || (review.kind === 'cleanup' && cleanupAllowed(review)))) return;
     const submit = (schema: QuotaPilotPolicySchema): Submission | null => {
+      if (review.kind === 'cleanup') {
+        // Only with a copy of the settings as they are, and only while the file's policy runs.
+        if (backup !== 'downloaded' || !cleanupAllowed(review) || !review.policy) return null;
+        return submitCleanup(review.policy, review.verdict!.digest, read, schema, backup);
+      }
+      if (!allowed.save) return null;
       if (review.kind === 'policy') {
         // Only the reviewed draft, and only one the plugin checked and runs as it is.
         const verdict = review.verdict;
         if (!review.policy || !verdict?.valid || verdict.errors.length > 0) return null;
         // A first policy only with its copy of the settings downloaded or explicitly skipped.
         if (allowed.at === 'settings' && !backup) return null;
-        return submitPolicy(review.policy, verdict.digest, allowed.at, read, schema, backup);
+        // A conversion only of the four fields that run, with nothing left unsaid about them.
+        if (allowed.convert && !convertAllowed(review)) return null;
+        return submitPolicy(
+          review.policy,
+          verdict.digest,
+          allowed.at,
+          read,
+          schema,
+          backup,
+          allowed.convert ?? [],
+          review.conversion
+        );
       }
       if (!review.record || revertUndoes(review.record, read).length > 0) return null;
       return submitAbsent(review.record, read, schema);
@@ -589,6 +655,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         const file = await quotaPilotApi.readPluginSettings().catch(() => null);
         if (saveRef.current !== saving) return;
         if (file && file.tag !== read.tag) enterConflict(reviewed);
+        else if (review.kind === 'cleanup') openReview(null, null, now.back, 'changed', true);
         else openReview(review.policy, review.record, now.back, 'changed');
         return;
       }
@@ -639,9 +706,12 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       back: null,
       stopped: null,
       review: {
-        kind: sent.kind,
+        kind: sent.cleanup ? 'cleanup' : sent.kind,
         policy: sent.policy,
-        verdict: seen.verdict,
+        verdict: sent.cleanup
+          ? { ...seen.verdict!, valid: true, digest: sent.digest }
+          : seen.verdict,
+        conversion: sent.conversion,
         record: sent.kind === 'absent' ? sent.expected : null,
         read: seen.read,
         schema: seen.schema,
@@ -657,12 +727,12 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     if (now.phase !== 'conflict' || now.checking || !now.seen?.read || now.seen.elsewhere) return;
     const { sent, seen } = now;
     const read = seen.read!;
-    if (sent.kind !== 'policy' || !sent.policy) return;
+    if (sent.kind !== 'policy' || !sent.policy || sent.removed.length > 0) return;
     const rows = differences(seen.original, seen.file, sent.policy);
     const next = chooseEach(seen.file, rows, chosen);
     if (!next) return;
     basis.current = read;
-    reconciled.current = seen.schema.active.effective ?? seen.schema.defaults;
+    reconciled.current = baseOf(seen.schema);
     setLoaded({ key, running, schema: seen.schema, failure: null });
     // The file is the new base: Discard returns to it, Undo steps back to it.
     setHistory(drafts.edit(drafts.startDraft(seen.file), next));
@@ -696,7 +766,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     failure: loaded?.failure ?? null,
     schema,
     history,
-    from: schema?.active.effective ? 'active' : 'defaults',
+    from: schema?.active.effective ? 'active' : schema?.active.converted ? 'legacy' : 'defaults',
     baseMoved: baseMoved && dirty,
     dirty,
     verdict: check?.verdict ?? null,
@@ -732,13 +802,17 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       if (undoable.policy) openReview(undoable.policy, null);
       else openReview(null, undoable.settings);
     },
+    cleanup: () => {
+      if (isLocked()) return;
+      openReview(null, null, null, null, true);
+    },
     fix: () => {
       const now = saveRef.current;
       if (now.phase !== 'rejected') return;
       // Settings without a policy leave the shipped defaults as the version the file holds.
       const held = now.sent.policy ?? schema?.defaults;
       if (held) setHistory(drafts.startDraft(held));
-      if (schema) reconciled.current = schema.active.effective ?? schema.defaults;
+      if (schema) reconciled.current = baseOf(schema);
       setBaseMoved(false);
       setSave({ phase: 'idle', note: 'fix' });
     },
@@ -760,6 +834,28 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     },
   };
 }
+
+/**
+ * Whether a reviewed conversion may be confirmed: the plugin converted the four fields the file
+ * holds, they are the ones that run, and nothing about them blocks it.
+ */
+export const convertAllowed = (review: SaveReview) =>
+  !!review.conversion &&
+  review.conversion.running &&
+  !review.conversion.flags.some((flag) => flag.blocking);
+
+/**
+ * Whether a reviewed cleanup may be confirmed: the file holds ignored fields beside a policy, and
+ * that policy, as the plugin reads it, is the one that runs without a rejection.
+ */
+export const cleanupAllowed = (review: SaveReview) =>
+  !review.gate.save &&
+  review.gate.why === 'flat' &&
+  !!review.gate.cleanup &&
+  !!review.verdict?.valid &&
+  review.verdict.digest === review.schema.active.digest &&
+  review.schema.active.mode === 'policy' &&
+  !review.schema.active.rejection;
 
 export type DraftPickState =
   | { status: 'idle' | 'loading' }

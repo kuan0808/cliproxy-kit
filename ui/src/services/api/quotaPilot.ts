@@ -20,6 +20,9 @@ import type {
   QuotaPilotContextLimit,
   QuotaPilotPolicyField,
   QuotaPilotPolicyProblem,
+  QuotaPilotConversion,
+  QuotaPilotConvertAnswer,
+  QuotaPilotOutcomeStep,
   QuotaPilotPolicySchema,
   QuotaPilotPolicyStatus,
   QuotaPilotPolicyVerdict,
@@ -62,6 +65,7 @@ export const QUOTA_PILOT_REFRESH_PATH = '/v0/management/quota-pilot/refresh';
 export const QUOTA_PILOT_TIMELINE_PATH = '/v0/management/quota-pilot/timeline';
 export const QUOTA_PILOT_SCHEMA_PATH = '/v0/management/quota-pilot/schema';
 export const QUOTA_PILOT_VALIDATE_PATH = '/v0/management/quota-pilot/validate';
+export const QUOTA_PILOT_CONVERT_PATH = '/v0/management/quota-pilot/convert';
 export const QUOTA_PILOT_PREVIEW_PATH = '/v0/management/quota-pilot/preview';
 /** The plugin settings in the proxy's file, by their own path and nothing else. */
 export const PLUGIN_SETTINGS_PATH = '/v8/management/config/plugins/configs/quota-pilot';
@@ -377,7 +381,64 @@ export function normalizeQuotaPilotPolicySchema(
     active: {
       ...status,
       effective: asPolicy(isRecord(value.active) ? value.active.effective : null),
+      converted: normalizeConversion(isRecord(value.active) ? value.active.converted : null),
     },
+  };
+}
+
+const outcomeSteps = (list: unknown): QuotaPilotOutcomeStep[] =>
+  listOf(list, (step) =>
+    isRecord(step)
+      ? {
+          provider: asString(step.provider),
+          model: asString(step.model),
+          kind: asString(step.kind),
+        }
+      : null
+  );
+
+/** Null when the answer holds no converted policy. */
+function normalizeConversion(value: unknown): QuotaPilotConversion | null {
+  if (!isRecord(value)) return null;
+  const policy = asPolicy(value.policy);
+  if (!policy) return null;
+  return {
+    policy,
+    flags: listOf(value.flags, (flag) =>
+      isRecord(flag)
+        ? {
+            code: asString(flag.code),
+            key: asString(flag.key),
+            source: asString(flag.source),
+            models: listOf(flag.models, (m) => (typeof m === 'string' ? m : null)),
+            blocking: flag.blocking === true,
+          }
+        : null
+    ),
+  };
+}
+
+/** Null when the answer is not a conversion. */
+export function normalizeQuotaPilotConvertAnswer(value: unknown): QuotaPilotConvertAnswer | null {
+  const conversion = normalizeConversion(value);
+  if (!conversion || !isRecord(value) || !isRecord(value.legacy)) return null;
+  return {
+    ...conversion,
+    running: value.running === true,
+    legacy: value.legacy,
+    outcomes: listOf(value.outcomes, (o) =>
+      isRecord(o)
+        ? {
+            provider: asString(o.provider),
+            model: asString(o.model),
+            legacyKey: asString(o.legacy_key),
+            legacy: outcomeSteps(o.legacy),
+            source: asString(o.source),
+            policy: outcomeSteps(o.policy),
+            same: o.same === true,
+          }
+        : null
+    ),
   };
 }
 
@@ -1159,6 +1220,27 @@ export const quotaPilotApi = {
     const path = at === 'policy' ? `${PLUGIN_SETTINGS_PATH}/policy` : PLUGIN_SETTINGS_PATH;
     const { headers } = await apiClient.putIfMatch(path, value, tag);
     return { tag: strongTag(headers), server: serverOf(headers) };
+  },
+
+  /**
+   * The four legacy fields converted to a policy draft, with each registered model's outcome under
+   * them beside its outcome under `policy` (else under the conversion itself): the fields as the
+   * file holds them (`settings`, which the answer says are what runs or not), else the ones that
+   * run. It writes nothing.
+   */
+  async convertLegacy(
+    settings: Record<string, unknown> | null,
+    policy: Effective | null
+  ): Promise<QuotaPilotConvertAnswer> {
+    const answer = normalizeQuotaPilotConvertAnswer(
+      await apiClient.postJson(QUOTA_PILOT_CONVERT_PATH, {
+        schema_version: 1,
+        ...(settings ? { settings } : {}),
+        ...(policy ? { policy } : {}),
+      })
+    );
+    if (!answer) throw new Error('quota-pilot returned a malformed conversion');
+    return answer;
   },
 
   /** Checks a draft policy with the plugin's own compiler. It writes nothing. */

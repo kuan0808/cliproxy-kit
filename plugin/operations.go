@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -27,6 +28,7 @@ var policyOperations = map[string]struct {
 	"/v0/management/quota-pilot/schema":   {http.MethodGet, func([]byte) ([]byte, error) { return schemaResponse() }},
 	"/v0/management/quota-pilot/validate": {http.MethodPost, validateResponse},
 	"/v0/management/quota-pilot/preview":  {http.MethodPost, previewResponse},
+	"/v0/management/quota-pilot/convert":  {http.MethodPost, convertResponse},
 }
 
 // draftVerdict is the answer of validate and preview, and of either when it turns a body away: an
@@ -113,6 +115,11 @@ const maxInputTokens = 2147483647
 func schemaResponse() ([]byte, error) {
 	defaults := policy.Defaults()
 	cfg := state.Config()
+	active := activePolicy{Status: cfg.Policy, Effective: cfg.Effective}
+	if legacy, ok := state.RunningLegacy(); ok {
+		conv := state.ConvertLegacy(legacy)
+		active.Converted = &conv
+	}
 	return jsonResponse(http.StatusOK, map[string]any{
 		"schema_version": defaults.Version,
 		"schema":         policy.Schema(),
@@ -122,15 +129,17 @@ func schemaResponse() ([]byte, error) {
 		// (docs/adr/0013); options lists which policy options take a nondefault value here.
 		"capabilities": map[string]any{"validate": true, "preview": true, "save": false, "options": policy.Capabilities()},
 		"server":       map[string]string{"version": version, "boot_id": state.BootID()},
-		"active":       activePolicy{cfg.Policy, cfg.Effective},
+		"active":       active,
 	})
 }
 
 // activePolicy is what runs: the policy status and, in policy or unconfigured mode, the effective
 // policy itself, which an editor's draft starts from. A rejected reload leaves the last good one.
+// While the legacy fields run, Converted is them as a policy draft instead.
 type activePolicy struct {
 	policy.Status
 	Effective *policy.Effective `json:"effective,omitempty"`
+	Converted *core.Conversion  `json:"converted,omitempty"`
 }
 
 func validateResponse(body []byte) ([]byte, error) {
@@ -208,21 +217,140 @@ func jsonResponse(status int, doc any) ([]byte, error) {
 	return httpResponse(status, body)
 }
 
+// convertAnswer is what convert says of legacy fields: whether they are the ones that run, the four
+// as read, their conversion to a policy draft with what a reader must know of it, and each
+// registered model's outcome under them beside its outcome under the draft sent, or else under the
+// conversion itself.
+type convertAnswer struct {
+	Running  bool                  `json:"running"`
+	Legacy   map[string]any        `json:"legacy"`
+	Policy   map[string]any        `json:"policy"`
+	Flags    []core.ConvertFlag    `json:"flags"`
+	Outcomes []core.ConvertOutcome `json:"outcomes"`
+}
+
+// convertResponse converts legacy fields to a policy draft and compares outcomes, writing nothing:
+// the fields sent as `settings` (a file's, to check against what runs), else the ones that run.
+func convertResponse(body []byte) ([]byte, error) {
+	root, status, problem := readBody(body)
+	if problem != nil {
+		return rejected(status, problem)
+	}
+	var version, settings, draft *yaml.Node
+	names, fields, problem := fieldsOf(root, "body")
+	if problem != nil {
+		return rejected(http.StatusBadRequest, problem)
+	}
+	for _, name := range names {
+		switch name {
+		case "schema_version":
+			version = fields[name]
+		case "settings":
+			settings = fields[name]
+		case "policy":
+			draft = fields[name]
+		default:
+			return rejected(http.StatusBadRequest, &policy.Problem{Path: "body", Code: refusal(name)})
+		}
+	}
+	if problem := checkVersion(version); problem != nil {
+		return rejected(http.StatusBadRequest, problem)
+	}
+	running, runs := state.RunningLegacy()
+	legacy, same := running, runs
+	if settings != nil {
+		read, problem := readLegacy(settings)
+		if problem != nil {
+			return rejected(http.StatusBadRequest, problem)
+		}
+		legacy, same = read, runs && sameLegacy(read, running)
+	} else if !runs {
+		return rejected(http.StatusConflict, &policy.Problem{Path: "settings", Code: "not_legacy"})
+	}
+	conv := state.ConvertLegacy(legacy)
+	rules, transfer := conv.Rules(), core.TransferSuggest
+	if draft != nil {
+		rev, problems := policy.Compile(draft)
+		if problems != nil {
+			return rejected(http.StatusUnprocessableEntity, problems...)
+		}
+		rules, transfer = rev.FallbackMap, rev.Transfer.Mode
+	}
+	return jsonResponse(http.StatusOK, convertAnswer{
+		Running:  same,
+		Legacy:   legacyValues(legacy),
+		Policy:   conv.Policy,
+		Flags:    conv.Flags,
+		Outcomes: state.LegacyOutcomes(legacy.FallbackMap, rules, transfer),
+	})
+}
+
+// readLegacy reads legacy fields sent as a mapping that holds only the four, as the loader would.
+func readLegacy(n *yaml.Node) (policy.Legacy, *policy.Problem) {
+	if n.Kind != yaml.MappingNode {
+		return policy.Legacy{}, &policy.Problem{Path: "settings", Code: "expected_object"}
+	}
+	names, _, problem := fieldsOf(n, "settings")
+	if problem != nil {
+		return policy.Legacy{}, problem
+	}
+	for _, name := range names {
+		if !slices.Contains(flatNames, name) {
+			return policy.Legacy{}, &policy.Problem{Path: "settings", Code: refusal(name)}
+		}
+	}
+	if len(names) == 0 {
+		return policy.Legacy{}, &policy.Problem{Path: "settings", Code: "not_legacy"}
+	}
+	data, err := yaml.Marshal(n)
+	if err != nil {
+		return policy.Legacy{}, &policy.Problem{Path: "settings", Code: "invalid_legacy"}
+	}
+	read, problem := policy.Read(data)
+	if problem != nil {
+		return policy.Legacy{}, problem
+	}
+	return read.Legacy, nil
+}
+
+// flatNames are the four fields of the earlier format.
+var flatNames = []string{"fallback_map", "min_five_hour_left_percent", "idle_poll_minutes", "context_lengths"}
+
+// sameLegacy is whether two reads of the legacy fields hold the same fields with the same values;
+// an empty map and none are alike.
+func sameLegacy(a, b policy.Legacy) bool {
+	return slices.Equal(a.Fields, b.Fields) &&
+		a.MinFiveHourLeftPercent == b.MinFiveHourLeftPercent &&
+		a.IdlePollMinutes == b.IdlePollMinutes &&
+		maps.Equal(a.FallbackMap, b.FallbackMap) &&
+		maps.Equal(a.ContextLengths, b.ContextLengths)
+}
+
+// legacyValues is the fields the settings hold, as read.
+func legacyValues(l policy.Legacy) map[string]any {
+	out := map[string]any{}
+	for _, name := range l.Fields {
+		switch name {
+		case "fallback_map":
+			out[name] = l.FallbackMap
+		case "min_five_hour_left_percent":
+			out[name] = l.MinFiveHourLeftPercent
+		case "idle_poll_minutes":
+			out[name] = l.IdlePollMinutes
+		case "context_lengths":
+			out[name] = l.ContextLengths
+		}
+	}
+	return out
+}
+
 // readDraft takes a JSON body {schema_version: 1, policy: {...}}, with request beside them for a
 // preview, and answers the policy and request nodes for the compiler, or why the body is turned
 // away and with what status.
 func readDraft(body []byte, preview bool) (draft, request *yaml.Node, status int, problem *policy.Problem) {
-	switch {
-	case len(body) > policy.MaxBytes:
-		return nil, nil, http.StatusRequestEntityTooLarge, &policy.Problem{Path: "body", Code: "too_large"}
-	case !json.Valid(body):
-		return nil, nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: "invalid_json"}
-	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
-	root, err := jsonNode(dec)
-	if err != nil || root.Kind != yaml.MappingNode {
-		return nil, nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: "expected_object"}
+	root, status, problem := readBody(body)
+	if problem != nil {
+		return nil, nil, status, problem
 	}
 	var version *yaml.Node
 	names, fields, problem := fieldsOf(root, "body")
@@ -242,11 +370,8 @@ func readDraft(body []byte, preview bool) (draft, request *yaml.Node, status int
 			return nil, nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: refusal(name)}
 		}
 	}
-	switch {
-	case version == nil:
-		problem = &policy.Problem{Path: "schema_version", Code: "required"}
-	case version.Kind != yaml.ScalarNode || version.ShortTag() != "!!int" || version.Value != "1":
-		problem = &policy.Problem{Path: "schema_version", Code: "unsupported_version"}
+	switch problem = checkVersion(version); {
+	case problem != nil:
 	case draft == nil:
 		problem = &policy.Problem{Path: "policy", Code: "required"}
 	case preview && request == nil:
@@ -256,6 +381,34 @@ func readDraft(body []byte, preview bool) (draft, request *yaml.Node, status int
 		return nil, nil, http.StatusBadRequest, problem
 	}
 	return draft, request, http.StatusOK, nil
+}
+
+// readBody reads a JSON body of at most policy.MaxBytes holding one object.
+func readBody(body []byte) (*yaml.Node, int, *policy.Problem) {
+	switch {
+	case len(body) > policy.MaxBytes:
+		return nil, http.StatusRequestEntityTooLarge, &policy.Problem{Path: "body", Code: "too_large"}
+	case !json.Valid(body):
+		return nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: "invalid_json"}
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	root, err := jsonNode(dec)
+	if err != nil || root.Kind != yaml.MappingNode {
+		return nil, http.StatusBadRequest, &policy.Problem{Path: "body", Code: "expected_object"}
+	}
+	return root, http.StatusOK, nil
+}
+
+// checkVersion requires schema_version 1.
+func checkVersion(version *yaml.Node) *policy.Problem {
+	switch {
+	case version == nil:
+		return &policy.Problem{Path: "schema_version", Code: "required"}
+	case version.Kind != yaml.ScalarNode || version.ShortTag() != "!!int" || version.Value != "1":
+		return &policy.Problem{Path: "schema_version", Code: "unsupported_version"}
+	}
+	return nil
 }
 
 // jsonNode reads one JSON value as the node the policy compiler takes, keeping key order and

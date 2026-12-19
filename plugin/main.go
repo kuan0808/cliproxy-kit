@@ -209,6 +209,7 @@ func handleMethod(method string, request []byte) (out []byte, err error) {
 				{"Method": http.MethodGet, "Path": "/quota-pilot/schema"},
 				{"Method": http.MethodPost, "Path": "/quota-pilot/validate"},
 				{"Method": http.MethodPost, "Path": "/quota-pilot/preview"},
+				{"Method": http.MethodPost, "Path": "/quota-pilot/convert"},
 				{"Method": http.MethodGet, "Path": "/quota-pilot/selectors"},
 			},
 			"resources": []map[string]string{
@@ -244,6 +245,7 @@ func configure(raw []byte) error {
 		cfg := settings.Legacy
 		state.SetConfig(core.Config{
 			Policy:                 settings.Status,
+			Legacy:                 &cfg,
 			FallbackMap:            cfg.FallbackMap,
 			MinFiveHourLeftPercent: cfg.MinFiveHourLeftPercent,
 			IdlePollMinutes:        cfg.IdlePollMinutes,

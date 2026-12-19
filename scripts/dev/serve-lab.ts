@@ -1,7 +1,7 @@
 // Serves the built page with what plugin/standin_lab_test.go wrote into LAB_OUT: the snapshot, each
 // model's preview, the timelines, and every usage report and session detail the page asks for, on
 // this machine alone. With LAB_API, the address of that stand-in run with LAB_SERVE, the policy
-// operations (schema, validate, preview) go to it, so Settings checks a draft with the plugin's own
+// operations (schema, validate, preview, convert) go to it, so Settings checks a draft with the plugin's own
 // code; without it they answer 404. LAB_POLICY, the settings file the stand-in loaded, answers the
 // page's read of plugins.configs.quota-pilot, as the proxy's JSON view of it; without it that read
 // answers 404, a file without the stanza. Every management answer names CLIProxyAPI LAB_HOST.
@@ -34,7 +34,7 @@ const configFile = process.env.LAB_CONFIG;
 const serverId = process.env.LAB_SERVER ?? 'lab-server';
 const reloadMs = Number(process.env.LAB_RELOAD_MS ?? 1500);
 const SETTINGS = '/v8/management/config/plugins/configs/quota-pilot';
-const operations = ['schema', 'validate', 'preview'].map(
+const operations = ['schema', 'validate', 'preview', 'convert'].map(
   (name) => `/v0/management/quota-pilot/${name}`
 );
 

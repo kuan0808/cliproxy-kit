@@ -17,28 +17,38 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { quotaPilotApi } from '@/services/api';
 import type { Effective } from '@/types/policy.gen';
-import type { PolicyEditor, SaveReview, SaveState } from '../hooks/usePolicyEditor';
+import {
+  cleanupAllowed,
+  convertAllowed,
+  type PolicyEditor,
+  type SaveReview,
+  type SaveState,
+} from '../hooks/usePolicyEditor';
 import { buildLedgerPick } from '../pickModel';
 import { runnable } from '../settingsDraft';
-import { FLAT_FIELDS, settingsYaml } from '../settingsExport';
+import { draftYaml, FLAT_FIELDS, settingsYaml } from '../settingsExport';
 import { sentences } from '../settingsFields';
 import {
   besidePolicy,
   changes,
   differences,
+  modeWithout,
   refusal,
   revertOf,
   revertUndoes,
   saveGate,
   type Backup,
   type Change,
+  without,
   type Difference,
 } from '../settingsSave';
 import {
   answerText,
   blockText,
+  flagText,
   keysText,
   labelText,
+  outcomeText,
   ranBefore,
   runningName,
   short,
@@ -97,6 +107,156 @@ function recordCopy(settings: Record<string, unknown>) {
 }
 
 /**
+ * The copy of the settings as they are, before a conversion or a cleanup: Download, then a
+ * confirmation that the copy is saved, or (`skip`) an explicit choice to go without it. A click
+ * alone never counts as a saved copy, since a download can fail or be cancelled unseen.
+ */
+function BackupChoice({
+  record,
+  kept,
+  fetched,
+  onFetch,
+  onKept,
+  skip,
+}: {
+  record: ReturnType<typeof recordCopy>;
+  kept: Backup | null;
+  fetched: boolean;
+  onFetch: () => void;
+  onKept: (backup: Backup | null) => void;
+  skip?: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.buttons}>
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm"
+        onClick={() => {
+          record.download();
+          onFetch();
+        }}
+      >
+        {t('quota_settings.backup_download')}
+      </button>
+      <label className={styles.check}>
+        <input
+          type="checkbox"
+          checked={kept === 'downloaded'}
+          disabled={!fetched || kept === 'skipped'}
+          onChange={(event) => onKept(event.target.checked ? 'downloaded' : null)}
+        />
+        {t('quota_settings.backup_saved')}
+      </label>
+      {skip && (
+        <label className={styles.check}>
+          <input
+            type="checkbox"
+            checked={kept === 'skipped'}
+            disabled={kept === 'downloaded'}
+            onChange={(event) => onKept(event.target.checked ? 'skipped' : null)}
+          />
+          {skip}
+        </label>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A conversion as the plugin gave it: the four earlier fields and the policy side by side, each
+ * affected model's outcome under both, what the reader must know about each fallback_map key, and
+ * what changes once the policy runs.
+ */
+function ConversionView({ review }: { review: SaveReview }) {
+  const { t } = useTranslation();
+  const conversion = review.conversion!;
+  const differ = conversion.outcomes.filter((row) => !row.same).length;
+  return (
+    <>
+      <p>{t('quota_settings.convert_lead')}</p>
+      {!conversion.running && (
+        <p className={styles.warn} role="status">
+          {t('quota_settings.convert_not_running')}
+        </p>
+      )}
+      <div className={styles.convertColumns}>
+        <div>
+          <p className={styles.convertHead}>{t('quota_settings.convert_old')}</p>
+          <pre className={styles.yaml} tabIndex={0}>
+            {settingsYaml(conversion.legacy)}
+          </pre>
+        </div>
+        <div>
+          <p className={styles.convertHead}>{t('quota_settings.convert_new')}</p>
+          <pre className={styles.yaml} tabIndex={0}>
+            {review.policy ? draftYaml(review.policy) : ''}
+          </pre>
+        </div>
+      </div>
+      <p className={styles.convertHead}>{t('quota_settings.convert_outcomes')}</p>
+      {conversion.outcomes.length > 0 ? (
+        <dl className={styles.changes}>
+          {conversion.outcomes.map((row) => (
+            <div key={`${row.provider}:${row.model}`} className={styles.change}>
+              <dt>
+                {modelName(row.model)}
+                {!row.same && (
+                  <span className={styles.convertDiffers}>
+                    {t('quota_settings.convert_differs')}
+                  </span>
+                )}
+              </dt>
+              <dd>
+                <span className={styles.changeBefore}>
+                  <span className={styles.changeWhen}>{t('quota_settings.convert_old')}</span>
+                  {outcomeText(t, row.legacy)}
+                </span>
+                <span className={styles.changeAfter}>
+                  <span className={styles.changeWhen}>{t('quota_settings.convert_new')}</span>
+                  {outcomeText(t, row.policy)}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className={styles.muted}>{t('quota_settings.convert_no_outcomes')}</p>
+      )}
+      {differ > 0 && <p className={styles.warn}>{t('quota_settings.convert_differ')}</p>}
+      {conversion.flags.length > 0 && (
+        <ul className={styles.convertNotes}>
+          {conversion.flags.map((flag, at) => (
+            <li key={at} className={flag.blocking ? styles.warn : undefined}>
+              {flagText(t, flag)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {conversion.flags.some((flag) => flag.blocking) && (
+        <p className={styles.warn} role="status">
+          {t('quota_settings.convert_blocked')}
+        </p>
+      )}
+      <p className={styles.convertHead}>{t('quota_settings.convert_changes')}</p>
+      <ul className={styles.convertNotes}>
+        {[
+          'convert_note_panel',
+          'convert_note_caller',
+          'convert_note_routes',
+          'convert_note_alert',
+          'convert_note_session',
+          'convert_note_format',
+          'convert_note_back',
+        ].map((key) => (
+          <li key={key}>{t(`quota_settings.${key}`)}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/**
  * Confirms one write: what changes and where it goes, then Confirm save, which sends it once. A
  * first policy also says how editing changes and needs its copy of the settings as they are, or
  * an explicit choice to go without it.
@@ -112,9 +272,20 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
   const kept = keptFor && keptFor.tag === review?.read?.tag ? keptFor.backup : null;
   const setKept = (backup: Backup | null) =>
     setKeptFor(backup && review?.read ? { tag: review.read.tag, backup } : null);
+  // Whether Download ran for the file as this review read it, before its copy counts as saved.
+  const [fetchedFor, setFetchedFor] = useState('');
+  const fetched = !!review?.read && fetchedFor === review.read.tag;
+  const fetch = () => setFetchedFor(review?.read?.tag ?? '');
   useLayoutEffect(() => heading.current?.focus(), []);
+  const converting = !!review?.gate.save && !!review.gate.convert;
   const title = t(
-    review?.kind === 'absent' ? 'quota_settings.revert_title' : 'quota_settings.review_title'
+    review?.kind === 'absent'
+      ? 'quota_settings.revert_title'
+      : review?.kind === 'cleanup'
+        ? 'quota_settings.cleanup_title'
+        : converting
+          ? 'quota_settings.convert_title'
+          : 'quota_settings.review_title'
   );
   const back = (
     <button type="button" className="btn btn-ghost btn-sm" onClick={editor.cancelReview}>
@@ -130,6 +301,58 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
           ? t('quota_settings.review_failed', { why: failureText(t, save.failure) })
           : t('quota_settings.review_reading')}
       </p>
+    );
+  } else if (review.kind === 'cleanup' && review.read) {
+    const record = recordCopy(review.read.subtree);
+    const allowed = cleanupAllowed(review);
+    const fields = review.gate.save ? [] : (review.gate.fields ?? []);
+    ready = allowed && kept === 'downloaded';
+    body = (
+      <>
+        {!allowed && (
+          <p className={styles.warn} role="status">
+            {t('quota_settings.cleanup_not_running')}
+          </p>
+        )}
+        <p>
+          {t('quota_settings.cleanup_body', {
+            fields: fields.join(', '),
+            running: runningName(t, review.schema.active.mode, review.schema.active.digest),
+          })}
+        </p>
+        <div className={styles.convertColumns}>
+          <div>
+            <p className={styles.convertHead}>{t('quota_settings.cleanup_now')}</p>
+            <pre className={styles.yaml} tabIndex={0}>
+              {record.yaml}
+            </pre>
+          </div>
+          <div>
+            <p className={styles.convertHead}>{t('quota_settings.cleanup_after')}</p>
+            <pre className={styles.yaml} tabIndex={0}>
+              {settingsYaml(
+                Object.fromEntries(
+                  Object.entries(review.read.subtree).filter(([key]) => !fields.includes(key))
+                )
+              )}
+            </pre>
+          </div>
+        </div>
+        <p className={styles.muted}>{t('quota_settings.cleanup_backup')}</p>
+        <BackupChoice
+          record={record}
+          kept={kept}
+          fetched={fetched}
+          onFetch={fetch}
+          onKept={setKept}
+        />
+        <p className={styles.muted}>
+          {sentences(locale, [
+            t('quota_settings.review_where_cleanup', { fields: fields.join(', ') }),
+            t('quota_settings.review_then'),
+          ])}
+        </p>
+      </>
     );
   } else if (!review.gate.save || !review.read) {
     body = (
@@ -155,7 +378,14 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
             <ChangeRows rows={undone} fields={review.schema.fields} />
           </>
         )}
-        <p>{t('quota_settings.revert_body', { keys: keysText(t, record) })}</p>
+        <p>
+          {t(
+            modeWithout(record) === 'legacy'
+              ? 'quota_settings.revert_body_legacy'
+              : 'quota_settings.revert_body',
+            { keys: keysText(t, record) }
+          )}
+        </p>
         <p className={styles.muted}>
           {t('quota_settings.revert_where', { keys: keysText(t, record) })}
         </p>
@@ -167,7 +397,7 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
     const adopting = review.gate.at === 'settings';
     const rows = changes(review.schema.active.effective, review.policy);
     const record = recordCopy(review.read.subtree);
-    ready = valid && (!adopting || kept !== null);
+    ready = valid && (!adopting || kept !== null) && (!converting || convertAllowed(review));
     body = (
       <>
         {!valid && (
@@ -175,7 +405,9 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
             {t(verdict ? 'quota_settings.review_invalid' : 'quota_settings.review_unchecked')}
           </p>
         )}
-        {rows.length > 0 ? (
+        {converting ? (
+          review.conversion && <ConversionView review={review} />
+        ) : rows.length > 0 ? (
           <ChangeRows rows={rows} fields={review.schema.fields} />
         ) : (
           <p className={styles.muted}>{t('quota_settings.review_no_change')}</p>
@@ -188,7 +420,24 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
             })}
           </p>
         )}
-        {adopting && (
+        {converting && (
+          <div className={styles.adopt}>
+            <p className={styles.adoptTitle}>{t('quota_settings.convert_backup_title')}</p>
+            <p>{t('quota_settings.adopt_record', { keys: keysText(t, review.read.subtree) })}</p>
+            <pre className={styles.yaml} tabIndex={0}>
+              {record.yaml}
+            </pre>
+            <BackupChoice
+              record={record}
+              kept={kept}
+              fetched={fetched}
+              onFetch={fetch}
+              onKept={setKept}
+              skip={t('quota_settings.convert_skip')}
+            />
+          </div>
+        )}
+        {adopting && !converting && (
           <div className={styles.adopt}>
             <p className={styles.adoptTitle}>{t('quota_settings.adopt_title')}</p>
             <p>{t('quota_settings.adopt_body', { fields: FLAT_FIELDS.join(', ') })}</p>
@@ -225,11 +474,18 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
         )}
         <p className={styles.muted}>
           {sentences(locale, [
-            adopting
-              ? t('quota_settings.review_where_settings', {
-                  keys: keysText(t, review.read.subtree),
+            converting
+              ? t('quota_settings.review_where_convert', {
+                  fields: (review.gate.save && review.gate.convert ? review.gate.convert : []).join(
+                    ', '
+                  ),
+                  keys: keysText(t, without(review.read.subtree, FLAT_FIELDS)),
                 })
-              : t('quota_settings.review_where_policy'),
+              : adopting
+                ? t('quota_settings.review_where_settings', {
+                    keys: keysText(t, review.read.subtree),
+                  })
+                : t('quota_settings.review_where_policy'),
             t('quota_settings.review_then'),
           ])}
         </p>
@@ -257,7 +513,13 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
             disabled={!ready}
             onClick={() => editor.confirm(kept)}
           >
-            {t('quota_settings.review_confirm')}
+            {t(
+              review.kind === 'cleanup'
+                ? 'quota_settings.cleanup_confirm'
+                : converting && review.kind === 'policy'
+                  ? 'quota_settings.convert_confirm'
+                  : 'quota_settings.review_confirm'
+            )}
           </button>
         )}
         {back}
@@ -509,7 +771,14 @@ function ElsewherePanel({
         </p>
       )}
       {sent.kind === 'absent' ? (
-        <p>{t('quota_settings.revert_body', { keys: keysText(t, sent.expected) })}</p>
+        <p>
+          {t(
+            modeWithout(sent.expected) === 'legacy'
+              ? 'quota_settings.revert_body_legacy'
+              : 'quota_settings.revert_body',
+            { keys: keysText(t, sent.expected) }
+          )}
+        </p>
       ) : rows.length > 0 ? (
         <ChangeRows
           rows={rows}
@@ -684,7 +953,8 @@ export function SaveStatus({
       const running = ranBefore(t, sent);
       const revert = revertOf(sent);
       // Without a policy, the shipped defaults run.
-      const back = revert?.kind === 'absent' ? runningName(t, 'unconfigured', '') : running;
+      const back =
+        revert?.kind === 'absent' ? runningName(t, modeWithout(revert.record), '') : running;
       shown = (
         <Status
           head={
@@ -711,8 +981,10 @@ export function SaveStatus({
     }
     case 'conflict': {
       const elsewhere = !!seen?.elsewhere;
-      // Only a policy's conflict is compared setting by setting, and only against a stanza.
-      const comparable = !!seen?.read && (elsewhere || save.sent.kind === 'policy');
+      // Only a policy's conflict is compared setting by setting, and only against a stanza; a
+      // conversion or a cleanup starts again from the file as it is now.
+      const comparable =
+        !!seen?.read && (elsewhere || (save.sent.kind === 'policy' && !save.sent.removed.length));
       const running = seen && runningName(t, seen.schema.active.mode, seen.schema.active.digest);
       shown = (
         <>
@@ -728,9 +1000,11 @@ export function SaveStatus({
                   : !seen.read
                     ? t('quota_settings.conflict_missing')
                     : t(
-                        save.sent.kind === 'policy'
-                          ? 'quota_settings.conflict_body'
-                          : 'quota_settings.conflict_body_absent',
+                        save.sent.removed.length
+                          ? 'quota_settings.conflict_body_convert'
+                          : save.sent.kind === 'policy'
+                            ? 'quota_settings.conflict_body'
+                            : 'quota_settings.conflict_body_absent',
                         { file: fileName(t, seen), running }
                       )
             }
@@ -797,8 +1071,17 @@ export function SaveStatus({
         <Status
           head={
             save.sent.kind === 'policy'
-              ? t('quota_settings.save_applied', { digest: short(save.sent.digest) })
-              : t('quota_settings.save_applied_absent')
+              ? t(
+                  save.sent.cleanup
+                    ? 'quota_settings.save_applied_cleanup'
+                    : save.sent.removed.length
+                      ? 'quota_settings.save_applied_convert'
+                      : 'quota_settings.save_applied',
+                  { digest: short(save.sent.digest) }
+                )
+              : modeWithout(save.sent.expected) === 'legacy'
+                ? t('quota_settings.save_applied_legacy')
+                : t('quota_settings.save_applied_absent')
           }
         >
           {editor.undoable &&

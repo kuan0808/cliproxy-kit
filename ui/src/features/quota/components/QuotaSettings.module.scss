@@ -934,6 +934,40 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 }
 
+/* ---------- a conversion or a cleanup: the file before and after, side by side ---------- */
+
+.convertColumns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18em), 1fr));
+  gap: 8px 12px;
+
+  > div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+}
+
+.convertHead {
+  font-weight: 650;
+}
+
+.convertDiffers {
+  margin-left: 8px;
+  font-weight: 400;
+  color: var(--warning-text);
+}
+
+.convertNotes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
 /* ---------- a conflict: the file, the draft and a choice for each setting ---------- */
 
 // The comparison opens below the line on where the save stands, as a card of its own.
