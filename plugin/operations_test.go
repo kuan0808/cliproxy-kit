@@ -119,10 +119,26 @@ func TestSchemaOperation(t *testing.T) {
 		doc.Get("active.mode").Str != "policy" || doc.Get("active.digest").Str != pollDigest {
 		t.Fatalf("server and active %s", doc.Raw)
 	}
+	// The running policy in full, defaults filled in, for an editor's draft to start from.
+	if doc.Get("active.effective.idle_poll_minutes").Int() != 17 || doc.Get("active.effective.version").Int() != 1 ||
+		doc.Get("active.effective.recovery.max_rest_minutes").Int() != 60 || doc.Get("active.effective.account_order").Raw != `{}` {
+		t.Fatalf("active effective %s", doc.Get("active").Raw)
+	}
 	p.load("policy: {version: 1, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}}\n", false)
 	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.digest").Str != pollDigest ||
-		doc.Get("active.rejection").Raw != `{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}` {
+		doc.Get("active.rejection").Raw != `{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}` ||
+		doc.Get("active.effective.idle_poll_minutes").Int() != 17 {
 		t.Fatalf("a rejected reload %s", doc.Get("active").Raw)
+	}
+	// No settings run the shipped defaults, which is the policy shown; the flat fields have none.
+	p.load("enabled: true\n", true)
+	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.mode").Str != "unconfigured" ||
+		doc.Get("active.effective.idle_poll_minutes").Int() != 10 || doc.Get("active.digest").Str != defaultDigest {
+		t.Fatalf("unconfigured %s", doc.Get("active").Raw)
+	}
+	p.load("idle_poll_minutes: 12\n", true)
+	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.mode").Str != "legacy" || doc.Get("active.effective").Exists() {
+		t.Fatalf("legacy %s", doc.Get("active").Raw)
 	}
 }
 

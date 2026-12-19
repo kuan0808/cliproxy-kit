@@ -93,11 +93,24 @@ const errorOf = (body: string) => {
   return '';
 };
 
-async function call(method: 'GET' | 'POST', path: string): Promise<unknown> {
+/**
+ * `answered`: statuses whose JSON body is the answer rather than an error, as a policy operation's
+ * verdict on a draft it turns away (400, 413, 422).
+ */
+async function call(
+  method: 'GET' | 'POST',
+  path: string,
+  json?: unknown,
+  answered: readonly number[] = []
+): Promise<unknown> {
   const used = currentKey();
   const response = await fetch(path, {
     method,
-    headers: { Authorization: `Bearer ${used}` },
+    headers:
+      json === undefined
+        ? { Authorization: `Bearer ${used}` }
+        : { Authorization: `Bearer ${used}`, 'Content-Type': 'application/json' },
+    body: json === undefined ? undefined : JSON.stringify(json),
     cache: 'no-store',
     // Covers reading the body too.
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -110,6 +123,13 @@ async function call(method: 'GET' | 'POST', path: string): Promise<unknown> {
     refuseKey(used);
     if (used === currentKey()) setKey(readManagementKey(), true);
   }
+  if (!response.ok && answered.includes(response.status)) {
+    try {
+      return JSON.parse(body) as unknown;
+    } catch {
+      // Not the operation's answer: an error like any other.
+    }
+  }
   if (!response.ok) {
     const named = errorOf(body);
     throw new ApiError(named || `HTTP ${response.status}`, response.status, named !== '');
@@ -120,4 +140,7 @@ async function call(method: 'GET' | 'POST', path: string): Promise<unknown> {
 export const apiClient = {
   get: (path: string) => call('GET', path),
   post: (path: string) => call('POST', path),
+  /** Sends a JSON body; an `answered` status returns its JSON body instead of throwing. */
+  postJson: (path: string, json: unknown, answered: readonly number[] = []) =>
+    call('POST', path, json, answered),
 };

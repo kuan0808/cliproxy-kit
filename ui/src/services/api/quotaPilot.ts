@@ -14,6 +14,10 @@ import type {
   QuotaPilotExtraUsage,
   QuotaPilotHealth,
   QuotaPilotModelView,
+  QuotaPilotPolicyProblem,
+  QuotaPilotPolicySchema,
+  QuotaPilotPolicyStatus,
+  QuotaPilotPolicyVerdict,
   QuotaPilotProvider,
   QuotaPilotRefreshResult,
   QuotaPilotServing,
@@ -43,12 +47,16 @@ import type {
   QuotaPilotTimelineView,
   QuotaPilotUnreadStretch,
 } from '@/types';
+import type { Effective } from '@/types/policy.gen';
 
 export const QUOTA_PILOT_SNAPSHOT_PATH = '/v0/management/quota-pilot/snapshot';
 export const QUOTA_PILOT_USAGE_PATH = '/v0/management/quota-pilot/usage';
 export const QUOTA_PILOT_USAGE_SESSION_PATH = '/v0/management/quota-pilot/usage/session';
 export const QUOTA_PILOT_REFRESH_PATH = '/v0/management/quota-pilot/refresh';
 export const QUOTA_PILOT_TIMELINE_PATH = '/v0/management/quota-pilot/timeline';
+export const QUOTA_PILOT_SCHEMA_PATH = '/v0/management/quota-pilot/schema';
+export const QUOTA_PILOT_VALIDATE_PATH = '/v0/management/quota-pilot/validate';
+export const QUOTA_PILOT_PREVIEW_PATH = '/v0/management/quota-pilot/preview';
 export const CLAUDE_MODEL_COOLING_PATH =
   '/v8/management/config/upstream/claude/model-level-cooling';
 
@@ -222,8 +230,84 @@ export function normalizeQuotaPilotSnapshot(value: unknown): QuotaPilotSnapshot 
           .filter((session) => session.id.trim() && session.provider)
           .sort((a, b) => (b.lastSeenMs ?? 0) - (a.lastSeenMs ?? 0) || a.id.localeCompare(b.id))
       : [],
+    policy: normalizePolicyStatus(value.policy),
   };
 }
+
+const normalizeProblem = (value: unknown): QuotaPilotPolicyProblem | null =>
+  isRecord(value) && asString(value.code)
+    ? { path: asString(value.path), code: asString(value.code) }
+    : null;
+
+const normalizePolicyStatus = (value: unknown): QuotaPilotPolicyStatus | null => {
+  if (!isRecord(value)) return null;
+  return {
+    mode: asString(value.mode),
+    digest: asString(value.digest),
+    present: value.present === true,
+    ignoredFields: asStrings(value.ignored_fields),
+    rejection: normalizeProblem(value.rejection),
+  };
+};
+
+/** A policy object as the plugin answers it: checked only for being one, and sent back as is. */
+const asPolicy = (value: unknown): Effective | null =>
+  isRecord(value) && value.version === 1 ? (value as unknown as Effective) : null;
+
+/** Null when the answer is not a schema answer. */
+export function normalizeQuotaPilotPolicySchema(value: unknown): QuotaPilotPolicySchema | null {
+  if (!isRecord(value) || !isRecord(value.defaults) || !isRecord(value.capabilities)) return null;
+  const defaults = asPolicy(value.defaults.policy);
+  const status = normalizePolicyStatus(value.active);
+  if (!defaults || !status) return null;
+  const options: Record<string, boolean> = {};
+  if (isRecord(value.capabilities.options)) {
+    Object.entries(value.capabilities.options).forEach(([name, on]) => {
+      options[name] = on === true;
+    });
+  }
+  return {
+    defaults,
+    options,
+    save: value.capabilities.save === true,
+    bootId: isRecord(value.server) ? asString(value.server.boot_id) : '',
+    active: {
+      ...status,
+      effective: asPolicy(isRecord(value.active) ? value.active.effective : null),
+    },
+  };
+}
+
+/** Null when the answer is not a verdict. */
+export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPolicyVerdict | null {
+  if (!isRecord(value) || !Array.isArray(value.errors)) return null;
+  const problems = (list: unknown) => listOf(list, normalizeProblem);
+  return {
+    valid: value.valid === true,
+    digest: asString(value.digest),
+    warnings: problems(value.warnings),
+    errors: problems(value.errors),
+    decision: isRecord(value.preview) ? normalizeDecision(value.preview.decision) : null,
+  };
+}
+
+/**
+ * The named request a preview asks about: a new main session on the model, in the format the
+ * provider's own client sends; no content.
+ */
+export const previewRequestFor = (provider: string, model: string) => ({
+  provider,
+  model,
+  ...(provider === 'claude'
+    ? { client: 'claude', format: 'claude' }
+    : provider === 'codex'
+      ? { client: 'codex', format: 'openai-response' }
+      : { client: 'other', format: 'openai' }),
+  purpose: 'main',
+});
+
+/** A verdict's answer statuses: a draft turned away is an answer, not an error. */
+const VERDICT_STATUSES = [400, 413, 422] as const;
 
 const asParams = (value: unknown): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -860,6 +944,46 @@ export const quotaPilotApi = {
       if (err instanceof ApiError && err.status === 404) return false;
       throw err;
     }
+  },
+
+  /** The policy schema, defaults, capabilities and what runs; reads only. */
+  async getPolicySchema(): Promise<QuotaPilotPolicySchema> {
+    const schema = normalizeQuotaPilotPolicySchema(await apiClient.get(QUOTA_PILOT_SCHEMA_PATH));
+    if (!schema) throw new Error('quota-pilot returned a malformed policy schema');
+    return schema;
+  },
+
+  /** Checks a draft policy with the plugin's own compiler. It writes nothing. */
+  async validatePolicy(policy: Effective): Promise<QuotaPilotPolicyVerdict> {
+    const verdict = normalizeQuotaPilotPolicyVerdict(
+      await apiClient.postJson(
+        QUOTA_PILOT_VALIDATE_PATH,
+        { schema_version: 1, policy },
+        VERDICT_STATUSES
+      )
+    );
+    if (!verdict) throw new Error('quota-pilot returned a malformed verdict');
+    return verdict;
+  },
+
+  /**
+   * The decision a new session on the model would meet now under a draft policy, from the same
+   * evaluator as a pick. It writes, binds and reads nothing.
+   */
+  async previewPolicy(
+    policy: Effective,
+    provider: string,
+    model: string
+  ): Promise<QuotaPilotPolicyVerdict> {
+    const verdict = normalizeQuotaPilotPolicyVerdict(
+      await apiClient.postJson(
+        QUOTA_PILOT_PREVIEW_PATH,
+        { schema_version: 1, policy, request: previewRequestFor(provider, model) },
+        VERDICT_STATUSES
+      )
+    );
+    if (!verdict) throw new Error('quota-pilot returned a malformed verdict');
+    return verdict;
   },
 
   async getSnapshot(): Promise<QuotaPilotSnapshot> {

@@ -1,0 +1,297 @@
+/**
+ * Settings' draft: a policy staged in this page, edited here and written nowhere. Every function
+ * returns a new policy and leaves the one given unchanged, so the draft keeps its undo history and
+ * the policy it started from stays as it was.
+ *
+ * Pure: no React and no request. It ranks no account: the plugin's own preview says what a draft
+ * would pick (docs/architecture.md, "Policy operations").
+ */
+
+import type { Effective, Order, Target } from '@/types/policy.gen';
+
+/** How a provider's equally ready accounts rank; a provider the policy leaves out is `reset_first`. */
+export const ORDER_METHODS = ['reset_first', 'most_left', 'listed'] as const;
+export type OrderMethod = (typeof ORDER_METHODS)[number];
+
+const copy = (policy: Effective): Effective => structuredClone(policy);
+
+/** JSON with object keys sorted and arrays in their order: one text for one meaning. */
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * The same policy. An empty payer rule list is the list left out, as the plugin's digest has it.
+ */
+export function samePolicy(a: Effective, b: Effective): boolean {
+  const plain = (policy: Effective) => {
+    const { claude_extra_usage: rules, ...rest } = policy;
+    return rules && rules.length > 0 ? { ...rest, claude_extra_usage: rules } : rest;
+  };
+  return stable(plain(a)) === stable(plain(b));
+}
+
+// ---------- account order ----------
+
+export const orderOf = (policy: Effective, provider: string): Order =>
+  policy.account_order[provider] ?? { by: 'reset_first' };
+
+/**
+ * The provider's accounts ranked by `by`. A list starts from `seed`, the references in the order
+ * the plugin ranks them now, and keeps a list the policy already has. `reset_first` leaves the
+ * provider out, which is what an empty account order means.
+ */
+export function setOrderMethod(
+  policy: Effective,
+  provider: string,
+  by: OrderMethod,
+  seed: string[]
+): Effective {
+  const next = copy(policy);
+  const current = orderOf(policy, provider);
+  if (by === 'reset_first') delete next.account_order[provider];
+  else if (by === 'most_left') next.account_order[provider] = { by };
+  else if (current.by === 'listed') return policy;
+  else next.account_order[provider] = { by, accounts: [...new Set(seed)] };
+  return next;
+}
+
+/** The listed references, [] unless the provider's order is a list. */
+const listedOf = (policy: Effective, provider: string): string[] => {
+  const order = orderOf(policy, provider);
+  return order.by === 'listed' ? order.accounts : [];
+};
+
+const withListed = (policy: Effective, provider: string, accounts: string[]): Effective => {
+  const next = copy(policy);
+  next.account_order[provider] = { by: 'listed', accounts };
+  return next;
+};
+
+/** Moves an item from one place to another; the others keep their order. */
+function moved<T>(items: readonly T[], from: number, to: number): T[] {
+  const next = [...items];
+  if (from < 0 || from >= next.length || to < 0 || to >= next.length) return next;
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+
+export const moveListed = (policy: Effective, provider: string, from: number, to: number) =>
+  withListed(policy, provider, moved(listedOf(policy, provider), from, to));
+
+/** Adds a reference at the end of the list. */
+export const addListed = (policy: Effective, provider: string, reference: string) =>
+  listedOf(policy, provider).includes(reference)
+    ? policy
+    : withListed(policy, provider, [...listedOf(policy, provider), reference]);
+
+/** Takes a reference off the list; a list keeps at least one, as the policy requires. */
+export function removeListed(policy: Effective, provider: string, index: number): Effective {
+  const accounts = listedOf(policy, provider);
+  if (accounts.length <= 1 || index < 0 || index >= accounts.length) return policy;
+  return withListed(
+    policy,
+    provider,
+    accounts.filter((_, at) => at !== index)
+  );
+}
+
+// ---------- replacement order (the fallback map) ----------
+
+/** The fallback map's key for one requested model: `provider:model`. */
+const sourceKey = (provider: string, model: string) => `${provider}:${model}`;
+
+/**
+ * Which rule decides a requested model's replacements in a draft: its own key (`exact`, an empty
+ * list included, which rules out replacements), else the longest `provider:prefix*` that matches,
+ * else `provider:*` (`inherited`, with that key), else none.
+ */
+export type ReplacementRule =
+  | { kind: 'exact'; key: string; steps: Target[] }
+  | { kind: 'inherited'; key: string; steps: Target[] }
+  | { kind: 'none'; key: ''; steps: [] };
+
+export function ruleFor(policy: Effective, provider: string, model: string): ReplacementRule {
+  const map = policy.fallback_map;
+  const own = sourceKey(provider, model);
+  if (Object.prototype.hasOwnProperty.call(map, own))
+    return { kind: 'exact', key: own, steps: map[own] };
+  const match = Object.keys(map)
+    .filter((key) => {
+      if (!key.startsWith(`${provider}:`) || !key.endsWith('*')) return false;
+      return model.startsWith(key.slice(provider.length + 1, -1));
+    })
+    .sort((a, b) => b.length - a.length)[0];
+  return match
+    ? { kind: 'inherited', key: match, steps: map[match] }
+    : { kind: 'none', key: '', steps: [] };
+}
+
+/** The requested models among `models` whose rule is the pattern `key`, not a key of their own. */
+export const modelsUnder = (policy: Effective, key: string, provider: string, models: string[]) =>
+  models.filter((model) => ruleFor(policy, provider, model).key === key);
+
+const withSteps = (policy: Effective, provider: string, model: string, steps: Target[]) => {
+  const next = copy(policy);
+  next.fallback_map[sourceKey(provider, model)] = steps;
+  return next;
+};
+
+/** A list of the model's own, starting as a copy of the one it inherits. */
+export const ownSteps = (policy: Effective, provider: string, model: string) =>
+  withSteps(policy, provider, model, structuredClone(ruleFor(policy, provider, model).steps));
+
+/** Drops the model's own list, so the pattern that matches it decides again. */
+export function inheritSteps(policy: Effective, provider: string, model: string): Effective {
+  const next = copy(policy);
+  delete next.fallback_map[sourceKey(provider, model)];
+  return next;
+}
+
+/** An explicit empty list: no replacement for the model, whatever a pattern says. */
+export const noReplacement = (policy: Effective, provider: string, model: string) =>
+  withSteps(policy, provider, model, []);
+
+/**
+ * Adds a step at the end. A step within the provider switches automatically; one to another
+ * provider can only ask, the one mode the policy allows for a crossing.
+ */
+export function addStep(
+  policy: Effective,
+  provider: string,
+  model: string,
+  target: Pick<Target, 'provider' | 'model'>
+): Effective {
+  const steps = ruleFor(policy, provider, model).steps;
+  if (steps.some((step) => step.provider === target.provider && step.model === target.model))
+    return policy;
+  const mode = target.provider === provider ? 'auto' : 'ask';
+  return withSteps(policy, provider, model, [...structuredClone(steps), { ...target, mode }]);
+}
+
+export const removeStep = (policy: Effective, provider: string, model: string, index: number) =>
+  withSteps(
+    policy,
+    provider,
+    model,
+    ruleFor(policy, provider, model).steps.filter((_, at) => at !== index)
+  );
+
+export const moveStep = (
+  policy: Effective,
+  provider: string,
+  model: string,
+  from: number,
+  to: number
+) => withSteps(policy, provider, model, moved(ruleFor(policy, provider, model).steps, from, to));
+
+/** Sets whether a step within the provider switches automatically or asks first. */
+export function setStepMode(
+  policy: Effective,
+  provider: string,
+  model: string,
+  index: number,
+  mode: Target['mode']
+): Effective {
+  const steps = structuredClone(ruleFor(policy, provider, model).steps);
+  if (!steps[index] || steps[index].provider !== provider) return policy;
+  steps[index].mode = mode;
+  return withSteps(policy, provider, model, steps);
+}
+
+/**
+ * Named examples, by the requested model they are for: staged as that model's own list only, so
+ * every other rule stays as it was.
+ */
+const EXAMPLES: Record<string, { name: string; steps: Target[] }> = {
+  'claude:claude-fable-5-2': {
+    name: 'fable',
+    steps: [
+      { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+      { provider: 'codex', model: 'gpt-6.3-astra', mode: 'ask' },
+    ],
+  },
+};
+
+export const exampleFor = (provider: string, model: string) =>
+  EXAMPLES[sourceKey(provider, model)] ?? null;
+
+export const applyExample = (policy: Effective, provider: string, model: string) => {
+  const example = exampleFor(provider, model);
+  return example ? withSteps(policy, provider, model, structuredClone(example.steps)) : policy;
+};
+
+/**
+ * The draft a preview of the account order can send: the options this build runs only at their
+ * defaults (`options[name] === false`) taken from `defaults`, so a staged replacement list, which
+ * the plugin cannot run yet, does not turn the whole draft away. Null when nothing is left out.
+ */
+export function runnable(
+  policy: Effective,
+  defaults: Effective,
+  options: Record<string, boolean>
+): Effective | null {
+  const next = copy(policy) as unknown as Record<string, unknown>;
+  const base = defaults as unknown as Record<string, unknown>;
+  let changed = false;
+  for (const [name, on] of Object.entries(options)) {
+    if (on || !(name in base) || stable(next[name]) === stable(base[name])) continue;
+    next[name] = structuredClone(base[name]);
+    changed = true;
+  }
+  return changed ? (next as unknown as Effective) : null;
+}
+
+// ---------- the draft and its history ----------
+
+export interface DraftHistory {
+  /** What the draft started from: the running policy, or the shipped defaults. */
+  base: Effective;
+  draft: Effective;
+  /** Earlier drafts, the latest last: undo takes them back one at a time. */
+  past: Effective[];
+}
+
+export const startDraft = (base: Effective): DraftHistory => ({ base, draft: base, past: [] });
+
+/** A new draft; an edit that changes nothing keeps no history. */
+export const edit = (history: DraftHistory, next: Effective): DraftHistory =>
+  samePolicy(next, history.draft)
+    ? history
+    : { ...history, draft: next, past: [...history.past, history.draft] };
+
+export const undo = (history: DraftHistory): DraftHistory =>
+  history.past.length === 0
+    ? history
+    : { ...history, draft: history.past[history.past.length - 1], past: history.past.slice(0, -1) };
+
+/** Back to the policy the draft started from, which undo can take back too. */
+export const discard = (history: DraftHistory) => edit(history, history.base);
+
+/** The shipped defaults, in the draft only. */
+export const restoreDefaults = (history: DraftHistory, defaults: Effective) =>
+  edit(history, structuredClone(defaults));
+
+export const isDirty = (history: DraftHistory) => !samePolicy(history.draft, history.base);
+
+/**
+ * Where focus goes after an item moved to `to` in a list of `length`: the same arrow, up or down,
+ * on the item, or the other one when the item reached the end the arrow points to.
+ */
+export function focusAfterMove(
+  from: number,
+  to: number,
+  length: number
+): { index: number; arrow: 'up' | 'down' } {
+  const arrow = to < from ? 'up' : 'down';
+  if (arrow === 'up' && to === 0) return { index: to, arrow: 'down' };
+  if (arrow === 'down' && to === length - 1) return { index: to, arrow: 'up' };
+  return { index: to, arrow };
+}

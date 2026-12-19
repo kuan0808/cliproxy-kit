@@ -9,7 +9,14 @@ const variables = (text: string) => (text.match(/\{\{\w+\}\}/g) ?? []).sort();
 const base = (key: string) => key.replace(/_(zero|one|two|few|many|other)$/, '');
 const baseKeys = (doc: Record<string, string>) => [...new Set(Object.keys(doc).map(base))].sort();
 
-const SECTIONS = ['quota_pilot', 'quota_ledger', 'quota_usage', 'quota_forecast'] as const;
+const SECTIONS = [
+  'quota_pilot',
+  'quota_ledger',
+  'quota_usage',
+  'quota_forecast',
+  'quota_settings',
+  'quota_management',
+] as const;
 
 for (const section of SECTIONS) describe(`${section} translations`, () => {
   const reference = en[section] as Record<string, string>;

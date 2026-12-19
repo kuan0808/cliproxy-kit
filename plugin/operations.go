@@ -89,6 +89,7 @@ const maxInputTokens = 2147483647
 
 func schemaResponse() ([]byte, error) {
 	defaults := policy.Defaults()
+	cfg := state.Config()
 	return jsonResponse(http.StatusOK, map[string]any{
 		"schema_version": defaults.Version,
 		"schema":         policy.Schema(),
@@ -98,8 +99,15 @@ func schemaResponse() ([]byte, error) {
 		// (docs/adr/0013); options lists which policy options take a nondefault value here.
 		"capabilities": map[string]any{"validate": true, "preview": true, "save": false, "options": policy.Capabilities()},
 		"server":       map[string]string{"version": version, "boot_id": state.BootID()},
-		"active":       state.Config().Policy,
+		"active":       activePolicy{cfg.Policy, cfg.Effective},
 	})
+}
+
+// activePolicy is what runs: the policy status and, in policy or unconfigured mode, the effective
+// policy itself, which an editor's draft starts from. A rejected reload leaves the last good one.
+type activePolicy struct {
+	policy.Status
+	Effective *policy.Effective `json:"effective,omitempty"`
 }
 
 func validateResponse(body []byte) ([]byte, error) {

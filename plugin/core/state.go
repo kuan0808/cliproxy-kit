@@ -32,7 +32,11 @@ const (
 // Config pairs the effective settings with the status of the latest delivery.
 // A rejected reload changes the status but keeps the last good settings.
 type Config struct {
-	Policy                 policy.Status
+	Policy policy.Status
+	// Effective is the running v1 policy in full, defaults filled in: the revision loaded, or the
+	// shipped defaults when no settings name one. Nil while the flat legacy fields run and before
+	// a first good load. An editor starts its draft from it; the rest of Config is what runs.
+	Effective              *policy.Effective
 	FallbackMap            map[string]string // a provider, or the start of a model id -> "model" or "provider:model"
 	MinFiveHourLeftPercent float64
 	IdlePollMinutes        int

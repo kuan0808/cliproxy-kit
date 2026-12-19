@@ -1,0 +1,1020 @@
+/**
+ * Settings: stage a provider's account order and a requested model's replacement order in a
+ * draft, compare the pick it would give with the one running now, and go back, all without
+ * writing. What a draft would pick is the plugin's own preview (docs/architecture.md, "Policy
+ * operations"); this view ranks nothing itself. Reporting views keep showing what runs.
+ */
+
+import { useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { openPanelRoute } from '@/host';
+import { useNow } from '@/hooks/useNow';
+import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
+import type { Effective, Target } from '@/types/policy.gen';
+import { getTypeLabel } from '@/utils/providers';
+import { SECOND_CLOCK } from '@/utils/time/sharedClock';
+import { compareProviders } from '../ledgerModel';
+import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
+import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
+import { modelChoice, parseModelChoice, type LedgerPick } from '../pickModel';
+import { headText, rankText, whyText, type NameOfRow } from '../pickText';
+import * as drafts from '../settingsDraft';
+import { failureText, modelName } from '../usageFormat';
+import { References } from './QuotaPick';
+import styles from './QuotaSettings.module.scss';
+
+/** Whole sentences in a row: a space between them, none in Chinese. */
+const sentences = (locale: string | undefined, parts: string[]) =>
+  parts.filter(Boolean).join(locale?.startsWith('zh') ? '' : ' ');
+
+/** The providers whose accounts quota-pilot picks, so the only ones an account order names. */
+const ORDER_PROVIDERS = ['claude', 'codex'];
+
+export interface QuotaSettingsProps {
+  snapshot: QuotaPilotSnapshot | null;
+  editor: PolicyEditor;
+  tab: string;
+  search: string;
+  /** The requested model edited, `provider|model`; '' for the first one shown. */
+  choice: string;
+  onChoice: (choice: string) => void;
+  /** Injectable for tests; defaults to the real clock. */
+  now?: number;
+}
+
+/** Every model a provider's accounts registered, as the Ledger's model select lists them. */
+const modelsOf = (snapshot: QuotaPilotSnapshot | null) =>
+  Object.keys(snapshot?.providers ?? {})
+    .filter((provider) => (snapshot?.providers[provider].models.length ?? 0) > 0)
+    .sort(compareProviders)
+    .map((provider) => ({ provider, models: snapshot!.providers[provider].models }));
+
+export function QuotaSettings({
+  snapshot,
+  editor,
+  tab,
+  search,
+  choice,
+  onChoice,
+  now: nowProp,
+}: QuotaSettingsProps) {
+  const { t } = useTranslation();
+  const [announced, setAnnounced] = useState('');
+  const all = modelsOf(snapshot);
+  // The provider filter narrows the models to edit, never where a replacement may go.
+  const shown = all.filter((group) => tab === 'all' || group.provider === tab);
+  const options = shown.flatMap((group) =>
+    group.models.map((model) => modelChoice(group.provider, model))
+  );
+  const edited = options.includes(choice) ? choice : (options[0] ?? '');
+  const chosen = parseModelChoice(edited);
+
+  return (
+    <section className={styles.settings} aria-label={t('quota_settings.title')}>
+      <SurfaceNote snapshot={snapshot} editor={editor} />
+      <div className={styles.modelRow}>
+        <label className={styles.modelLabel} htmlFor="settings-model">
+          {t('quota_settings.model_label')}
+        </label>
+        <select
+          id="settings-model"
+          className={styles.select}
+          value={edited}
+          onChange={(event) => onChoice(event.target.value)}
+          disabled={options.length === 0}
+        >
+          {shown.map((group) => (
+            <optgroup key={group.provider} label={getTypeLabel(t, group.provider)}>
+              {group.models.map((model) => (
+                <option key={model} value={modelChoice(group.provider, model)}>
+                  {`${getTypeLabel(t, group.provider)} · ${modelName(model)}`}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+
+      {editor.status !== 'ready' || !editor.history || !editor.schema ? (
+        <p className={editor.status === 'unavailable' ? styles.failed : styles.muted} role="status">
+          {editor.status === 'unavailable'
+            ? t('quota_settings.unavailable', {
+                why: editor.failure ? failureText(t, editor.failure) : '',
+              })
+            : t('quota_settings.loading')}
+        </p>
+      ) : !chosen ? (
+        <p className={styles.muted}>{t('quota_settings.no_models')}</p>
+      ) : (
+        <Editor
+          key={edited}
+          snapshot={snapshot}
+          editor={editor}
+          provider={chosen.provider}
+          model={chosen.model}
+          models={all}
+          search={search}
+          now={nowProp}
+          announce={setAnnounced}
+        />
+      )}
+
+      {editor.history && <ActionBar editor={editor} />}
+      {/* Always in the page, so a reader hears every move as it happens. */}
+      <p className={styles.srOnly} role="status" aria-live="polite">
+        {announced}
+      </p>
+    </section>
+  );
+}
+
+/** What runs, who edits it, and what a draft here can and cannot do. */
+function SurfaceNote({
+  snapshot,
+  editor,
+}: {
+  snapshot: QuotaPilotSnapshot | null;
+  editor: PolicyEditor;
+}) {
+  const { t, i18n } = useTranslation();
+  const status = editor.schema?.active ?? snapshot?.policy ?? null;
+  const mode = status?.mode ?? '';
+  const policy = mode === 'policy';
+  return (
+    <div className={styles.surface}>
+      <p className={styles.surfaceHead}>
+        {policy
+          ? t('quota_settings.surface_policy', { digest: status?.digest.slice(0, 8) ?? '' })
+          : mode === 'legacy'
+            ? t('quota_settings.surface_legacy')
+            : mode === 'safe'
+              ? t('quota_settings.surface_safe')
+              : t('quota_settings.surface_defaults')}
+      </p>
+      <p className={styles.surfaceBody}>
+        {sentences(i18n.resolvedLanguage, [
+          t(policy ? 'quota_settings.surface_policy_body' : 'quota_settings.surface_flat_body'),
+          t('quota_settings.surface_no_save'),
+          policy ? '' : t('quota_settings.surface_adopt'),
+        ])}
+      </p>
+      {status && status.ignoredFields.length > 0 && (
+        <p className={styles.warn}>
+          {t('quota_settings.mixed', { fields: status.ignoredFields.join(', ') })}
+        </p>
+      )}
+      {status?.rejection && (
+        <p className={styles.warn}>
+          {t('quota_settings.rejected', {
+            problem: `${status.rejection.path}: ${status.rejection.code}`,
+          })}
+        </p>
+      )}
+      {editor.baseMoved && <p className={styles.warn}>{t('quota_settings.base_moved')}</p>}
+      <p className={styles.surfaceFoot}>
+        <span>
+          {t(
+            editor.from === 'active' ? 'quota_settings.from_active' : 'quota_settings.from_defaults'
+          )}
+        </span>
+        <button type="button" className={styles.link} onClick={() => openPanelRoute('/plugins')}>
+          {t('quota_ledger.plugin_settings')}
+          <span aria-hidden="true">›</span>
+        </button>
+      </p>
+    </div>
+  );
+}
+
+interface EditorProps {
+  snapshot: QuotaPilotSnapshot | null;
+  editor: PolicyEditor;
+  provider: string;
+  model: string;
+  models: { provider: string; models: string[] }[];
+  search: string;
+  now?: number;
+  announce: (text: string) => void;
+}
+
+/** Where focus goes once a list's item moved: `list`, the item's place and which arrow. */
+type Focus = { list: string; index: number; arrow: 'up' | 'down' } | null;
+
+function Editor({
+  snapshot,
+  editor,
+  provider,
+  model,
+  models,
+  search,
+  now: nowProp,
+  announce,
+}: EditorProps) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
+  const tick = useNow(nowProp === undefined, SECOND_CLOCK);
+  const now = nowProp ?? tick;
+  const after = snapshot?.generatedAtMs ?? null;
+  const active = useQuotaPilotPick(modelChoice(provider, model), '', after);
+  const draftPick = useDraftPick(editor, provider, model, after);
+  const root = useRef<HTMLDivElement>(null);
+  const [focus, setFocus] = useState<Focus>(null);
+
+  useLayoutEffect(() => {
+    if (!focus) return;
+    root.current
+      ?.querySelector<HTMLButtonElement>(
+        `[data-list="${focus.list}"] [data-index="${focus.index}"] [data-arrow="${focus.arrow}"]`
+      )
+      ?.focus();
+    setFocus(null);
+  }, [focus]);
+
+  /** Moves a list's item, keeps focus on it and says where it went. */
+  const onMove = (list: string, name: string, from: number, to: number, length: number) => {
+    setFocus({ list, ...drafts.focusAfterMove(from, to, length) });
+    announce(t('quota_settings.moved', { name, position: to + 1, count: length }));
+  };
+
+  return (
+    <div ref={root} className={styles.editor}>
+      {ORDER_PROVIDERS.includes(provider) ? (
+        <AccountOrder
+          editor={editor}
+          provider={provider}
+          active={active.status === 'live' ? active.pick : null}
+          draftPick={draftPick}
+          search={search}
+          now={now}
+          locale={locale}
+          onMove={onMove}
+        />
+      ) : (
+        <section className={styles.card}>
+          <h2 className={styles.cardTitle}>
+            {t('quota_settings.order_title', { provider: getTypeLabel(t, provider) })}
+          </h2>
+          <p className={styles.muted}>
+            {t('quota_settings.order_host', { provider: getTypeLabel(t, provider) })}
+          </p>
+        </section>
+      )}
+      <Replacements
+        snapshot={snapshot}
+        editor={editor}
+        provider={provider}
+        model={model}
+        models={models}
+        search={search}
+        onMove={onMove}
+      />
+      <ProblemList problems={editor.verdict?.errors ?? []} />
+    </div>
+  );
+}
+
+type OnMove = (list: string, name: string, from: number, to: number, length: number) => void;
+
+const matches = (search: string, ...texts: string[]) => {
+  const q = search.trim().toLowerCase();
+  return q !== '' && texts.some((text) => text.toLowerCase().includes(q));
+};
+
+/** How a provider's equally ready accounts rank, and the pick the draft gives. */
+function AccountOrder({
+  editor,
+  provider,
+  active,
+  draftPick,
+  search,
+  now,
+  locale,
+  onMove,
+}: {
+  editor: PolicyEditor;
+  provider: string;
+  active: LedgerPick | null;
+  draftPick: DraftPickState;
+  search: string;
+  now: number;
+  locale?: string;
+  onMove: OnMove;
+}) {
+  const { t } = useTranslation();
+  const draft = editor.history!.draft;
+  const order = drafts.orderOf(draft, provider);
+  const pick = draftPick.status === 'live' ? draftPick.pick : null;
+  // The sign-ins as the model view counts them: their labels and references.
+  const signIns = (pick ?? active)?.references ?? [];
+  const byReference = new Map(
+    signIns.filter((row) => row.reference).map((row) => [row.reference, row])
+  );
+  const labelOf = (id: string, label = '') =>
+    signIns.find((row) => row.id === id)?.label || label || id;
+  const name: NameOfRow = (row, id = row?.authId ?? '') => labelOf(id, row?.label);
+  const ranked = (pick ?? active)?.order ?? [];
+  // A list starts in the order the plugin ranks the accounts now.
+  const seed = ranked
+    .map((id) => signIns.find((row) => row.id === id)?.reference ?? '')
+    .filter(Boolean);
+  const listed = order.by === 'listed' ? order.accounts : [];
+  const providerName = getTypeLabel(t, provider);
+  // A row's deciding facts. The list's own numbers show each place, so a listed row says what it
+  // has left and when it resets instead.
+  const rowFacts = (id: string) => {
+    const row = pick?.rows.get(id)?.row;
+    if (!row) return '';
+    const params = { ...row.params };
+    delete params.listed_position;
+    return rankText(t, { ...row, params }, now, locale);
+  };
+  // An account matches by its label or its reference, wherever it is shown.
+  const referenceOf = (id: string) => signIns.find((row) => row.id === id)?.reference ?? '';
+  const unlisted = signIns.filter((row) => !row.reference || !listed.includes(row.reference));
+  const matched =
+    order.by === 'listed'
+      ? listed.filter((reference) =>
+          matches(search, byReference.get(reference)?.label ?? '', reference)
+        ).length + unlisted.filter((row) => matches(search, row.label, row.reference)).length
+      : ranked.filter((id) => matches(search, labelOf(id), referenceOf(id))).length;
+
+  return (
+    <section className={styles.card} data-list="accounts">
+      <div className={styles.cardHead}>
+        <h2 className={styles.cardTitle}>
+          {t('quota_settings.order_title', { provider: providerName })}
+        </h2>
+        <select
+          className={styles.select}
+          aria-label={t('quota_settings.order_method_label', { provider: providerName })}
+          value={order.by}
+          onChange={(event) =>
+            editor.change((policy) =>
+              drafts.setOrderMethod(
+                policy,
+                provider,
+                event.target.value as drafts.OrderMethod,
+                seed
+              )
+            )
+          }
+        >
+          {drafts.ORDER_METHODS.map((by) => (
+            <option
+              key={by}
+              value={by}
+              disabled={by === 'listed' && seed.length === 0 && order.by !== 'listed'}
+            >
+              {t(`quota_settings.order_${by}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className={styles.muted}>{t('quota_settings.order_hint')}</p>
+      {search.trim() && (
+        <p className={styles.muted} role="status">
+          {t('quota_settings.search_kept', { count: matched })}
+        </p>
+      )}
+
+      {order.by === 'listed' ? (
+        <>
+          <OrderedList
+            items={listed.map((reference) => {
+              const row = byReference.get(reference);
+              return {
+                key: reference,
+                name: row ? row.label : t('quota_settings.unknown_account'),
+                detail: row
+                  ? rowFacts(row.id)
+                  : t('quota_settings.unknown_reference', { reference }),
+                warn: !row,
+                match: matches(search, row?.label ?? '', reference),
+              };
+            })}
+            onMove={(from, to, item) => {
+              editor.change((policy) => drafts.moveListed(policy, provider, from, to));
+              onMove('accounts', item, from, to, listed.length);
+            }}
+            onRemove={
+              listed.length > 1
+                ? (index) => editor.change((policy) => drafts.removeListed(policy, provider, index))
+                : undefined
+            }
+          />
+          {unlisted.map((row) => (
+            <div
+              key={row.id}
+              className={styles.aside}
+              data-match={matches(search, row.label, row.reference) || undefined}
+            >
+              <span className={styles.itemName}>{row.label}</span>
+              <span className={styles.itemDetail}>
+                {row.reference ? t('quota_settings.unlisted') : t('quota_settings.unverified')}
+              </span>
+              {row.reference && (
+                <button
+                  type="button"
+                  className={styles.link}
+                  onClick={() =>
+                    editor.change((policy) => drafts.addListed(policy, provider, row.reference))
+                  }
+                >
+                  {t('quota_settings.add_to_list', { name: row.label })}
+                </button>
+              )}
+            </div>
+          ))}
+        </>
+      ) : (
+        <ol className={styles.readOnly}>
+          {ranked.map((id, index) => (
+            <li key={id} data-match={matches(search, labelOf(id), referenceOf(id)) || undefined}>
+              <span className={styles.num}>{index + 1}</span>
+              <span className={styles.itemName}>{labelOf(id)}</span>
+              <span className={styles.itemDetail}>{rowFacts(id)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {pick && pick.references.length > 0 && <References pick={pick} nameOf={labelOf} />}
+      <PickAnswer
+        draftPick={draftPick}
+        active={active}
+        dirty={editor.dirty}
+        name={name}
+        now={now}
+        locale={locale}
+      />
+    </section>
+  );
+}
+
+/** The draft's pick and why, and, once the draft differs, the pick running now beside it. */
+function PickAnswer({
+  draftPick,
+  active,
+  dirty,
+  name,
+  now,
+  locale,
+}: {
+  draftPick: DraftPickState;
+  active: LedgerPick | null;
+  dirty: boolean;
+  name: NameOfRow;
+  now: number;
+  locale?: string;
+}) {
+  const { t } = useTranslation();
+  const say = (pick: LedgerPick) => {
+    const model = modelName(pick.model);
+    const why =
+      !pick.stop && pick.decision.outcome === 'pick' && pick.chosen
+        ? whyText(t, pick, name, now, locale)
+        : '';
+    return { head: headText(t, pick, model, name, now, locale), why };
+  };
+  if (draftPick.status === 'live') {
+    const draft = say(draftPick.pick);
+    const running = active ? say(active) : null;
+    return (
+      <div className={styles.answer}>
+        <p className={styles.answerLabel}>
+          {t(dirty ? 'quota_settings.pick_draft' : 'quota_settings.pick_now')}
+        </p>
+        <p className={styles.answerHead}>{draft.head}</p>
+        {draft.why && <p className={styles.answerWhy}>{draft.why}</p>}
+        {draftPick.pick.allResting && (
+          <p className={styles.rest}>{t('quota_ledger.pick_all_resting')}</p>
+        )}
+        {draftPick.pick.orderUnknown > 0 && (
+          <p className={styles.rest}>
+            {t('quota_ledger.pick_order_unknown', { count: draftPick.pick.orderUnknown })}
+          </p>
+        )}
+        {dirty && running && (
+          <>
+            <p className={styles.answerLabel}>{t('quota_settings.pick_running')}</p>
+            <p className={styles.runningHead}>{running.head}</p>
+            {running.why && <p className={styles.answerWhy}>{running.why}</p>}
+          </>
+        )}
+        <p className={styles.muted}>
+          {sentences(locale, [
+            t('quota_settings.pick_note'),
+            draftPick.leftOut ? t('quota_settings.pick_left_out') : '',
+          ])}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className={styles.answer} role="status">
+      <p className={styles.muted}>
+        {draftPick.status === 'unavailable'
+          ? draftPick.failure
+            ? t('quota_settings.pick_failed', { why: failureText(t, draftPick.failure) })
+            : t('quota_settings.pick_invalid')
+          : t('quota_ledger.pick_loading')}
+      </p>
+    </div>
+  );
+}
+
+/** Which model replaces the edited one when it is used up, staged as a list of its own. */
+function Replacements({
+  snapshot,
+  editor,
+  provider,
+  model,
+  models,
+  search,
+  onMove,
+}: {
+  snapshot: QuotaPilotSnapshot | null;
+  editor: PolicyEditor;
+  provider: string;
+  model: string;
+  models: { provider: string; models: string[] }[];
+  search: string;
+  onMove: OnMove;
+}) {
+  const { t, i18n } = useTranslation();
+  const [example, setExample] = useState(false);
+  const draft = editor.history!.draft;
+  const base = editor.history!.base;
+  const rule = drafts.ruleFor(draft, provider, model);
+  const before = drafts.ruleFor(base, provider, model);
+  const own = modelName(model);
+  const runs = editor.schema?.options.fallback_map === true;
+  const registered = (target: Pick<Target, 'provider' | 'model'>) =>
+    snapshot?.providers[target.provider]?.models.includes(target.model) ?? false;
+  const providerModels = models.find((group) => group.provider === provider)?.models ?? [];
+  const shared =
+    rule.kind === 'inherited'
+      ? drafts.modelsUnder(draft, rule.key, provider, providerModels).filter((m) => m !== model)
+      : [];
+  const routes = (snapshot?.providers[provider]?.fallbacks ?? [])
+    .filter((fallback) => fallback.from === model)
+    .reduce((sum, fallback) => sum + fallback.sessions, 0);
+  const offer = drafts.exampleFor(provider, model);
+  const set = (next: (policy: Effective) => Effective) => editor.change(next);
+  const stepText = (step: Target, index: number, count: number) => {
+    const name = modelName(step.model);
+    const parts: string[] = [];
+    if (step.provider !== provider) parts.push(t('quota_settings.step_crossing', { model: name }));
+    else
+      parts.push(
+        t(step.mode === 'auto' ? 'quota_settings.step_auto' : 'quota_settings.step_ask', {
+          model: name,
+        }),
+        index + 1 < count ? t('quota_settings.step_next') : t('quota_settings.step_last')
+      );
+    if (!registered(step)) parts.push(t('quota_settings.step_unregistered', { model: name }));
+    if (step.provider === provider && !runs) parts.push(t('quota_settings.step_not_run'));
+    return sentences(i18n.resolvedLanguage, parts);
+  };
+  const chosen = new Set(rule.steps.map((step) => `${step.provider}:${step.model}`));
+  const changed =
+    before.key !== rule.key || JSON.stringify(before.steps) !== JSON.stringify(rule.steps);
+  // Sessions switched by hand from the model keep their route; an explicit empty list offers none.
+  const suspended = rule.kind === 'exact' && rule.steps.length === 0 && routes > 0;
+  const ruleText =
+    rule.kind === 'exact'
+      ? rule.steps.length > 0
+        ? t('quota_settings.rule_own', { model: own })
+        : t('quota_settings.rule_empty', { model: own })
+      : rule.kind === 'inherited'
+        ? t('quota_settings.rule_inherited', { pattern: rule.key })
+        : t('quota_settings.rule_none', { model: own });
+
+  return (
+    <section className={styles.card} data-list="steps">
+      <h2 className={styles.cardTitle}>{t('quota_settings.steps_title', { model: own })}</h2>
+      <p className={styles.muted}>{t('quota_settings.steps_hint', { model: own })}</p>
+      <div className={styles.ruleRow}>
+        <span className={styles.ruleText}>{ruleText}</span>
+        {rule.kind === 'inherited' && (
+          <button
+            type="button"
+            className={styles.link}
+            onClick={() => set((p) => drafts.ownSteps(p, provider, model))}
+          >
+            {t('quota_settings.rule_make_own', { model: own })}
+          </button>
+        )}
+        {rule.kind === 'exact' && (
+          <button
+            type="button"
+            className={styles.link}
+            onClick={() => set((p) => drafts.inheritSteps(p, provider, model))}
+          >
+            {t('quota_settings.rule_inherit')}
+          </button>
+        )}
+      </div>
+      {shared.length > 0 && (
+        <p className={styles.muted}>
+          {t('quota_settings.rule_shared', {
+            pattern: rule.key,
+            models: shared.map(modelName).join(', '),
+          })}
+        </p>
+      )}
+
+      {rule.steps.length > 0 && (
+        <OrderedList
+          editable={rule.kind === 'exact'}
+          items={rule.steps.map((step, index) => ({
+            key: `${step.provider}:${step.model}`,
+            name: modelName(step.model),
+            meta: getTypeLabel(t, step.provider),
+            // The box below explains every step; a row repeats only why one is skipped.
+            detail:
+              step.provider !== provider || !registered(step)
+                ? stepText(step, index, rule.steps.length)
+                : '',
+            inactive: step.provider !== provider,
+            match: matches(search, step.model, modelName(step.model)),
+            control:
+              step.provider === provider && rule.kind === 'exact' ? (
+                <select
+                  className={styles.smallSelect}
+                  aria-label={t('quota_settings.step_mode_label', { model: modelName(step.model) })}
+                  value={step.mode}
+                  onChange={(event) =>
+                    set((p) =>
+                      drafts.setStepMode(
+                        p,
+                        provider,
+                        model,
+                        index,
+                        event.target.value as Target['mode']
+                      )
+                    )
+                  }
+                >
+                  <option value="auto">{t('quota_settings.mode_auto')}</option>
+                  <option value="ask">{t('quota_settings.mode_ask')}</option>
+                </select>
+              ) : (
+                <span className={styles.itemMeta}>{t(`quota_settings.mode_${step.mode}`)}</span>
+              ),
+          }))}
+          onMove={(from, to, item) => {
+            set((p) => drafts.moveStep(p, provider, model, from, to));
+            onMove('steps', item, from, to, rule.steps.length);
+          }}
+          onRemove={(index) => set((p) => drafts.removeStep(p, provider, model, index))}
+        />
+      )}
+
+      <div className={styles.stepActions}>
+        {rule.kind !== 'inherited' && (
+          <select
+            className={styles.select}
+            aria-label={t('quota_settings.add_label', { model: own })}
+            value=""
+            onChange={(event) => {
+              const [to, ...rest] = event.target.value.split(':');
+              if (to)
+                set((p) =>
+                  drafts.addStep(p, provider, model, { provider: to, model: rest.join(':') })
+                );
+            }}
+          >
+            <option value="">{t('quota_settings.add_placeholder')}</option>
+            {models.map((group) => (
+              <optgroup key={group.provider} label={getTypeLabel(t, group.provider)}>
+                {group.models
+                  .filter((m) => !(group.provider === provider && m === model))
+                  .filter((m) => !chosen.has(`${group.provider}:${m}`))
+                  .map((m) => (
+                    <option key={m} value={`${group.provider}:${m}`}>
+                      {`${getTypeLabel(t, group.provider)} · ${modelName(m)}`}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+        )}
+        {offer && (
+          <button
+            type="button"
+            className={styles.link}
+            aria-expanded={example}
+            onClick={() => setExample(!example)}
+          >
+            {t(`quota_settings.example_${offer.name}`)}
+          </button>
+        )}
+        {(rule.steps.length > 0 || rule.kind !== 'exact') && (
+          <button
+            type="button"
+            className={styles.link}
+            onClick={() => set((p) => drafts.noReplacement(p, provider, model))}
+          >
+            {t('quota_settings.rule_set_empty')}
+          </button>
+        )}
+      </div>
+
+      {example && offer && (
+        <div
+          className={styles.example}
+          role="group"
+          aria-label={t(`quota_settings.example_${offer.name}`)}
+        >
+          <p className={styles.answerLabel}>{t('quota_settings.example_effect', { model: own })}</p>
+          <ol className={styles.explain}>
+            {offer.steps.map((step, index) => (
+              <li key={step.model}>{stepText(step, index, offer.steps.length)}</li>
+            ))}
+          </ol>
+          <p className={styles.muted}>{t('quota_settings.example_scope', { model: own })}</p>
+          <div className={styles.buttons}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                set((p) => drafts.applyExample(p, provider, model));
+                setExample(false);
+              }}
+            >
+              {t('quota_settings.example_apply')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setExample(false)}
+            >
+              {t('quota_settings.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(rule.steps.length > 0 || changed || suspended) && (
+        <div className={styles.answer}>
+          {rule.steps.length > 0 && (
+            <ol className={styles.explain}>
+              {rule.steps.map((step, index) => (
+                <li key={`${step.provider}:${step.model}`}>
+                  {stepText(step, index, rule.steps.length)}
+                </li>
+              ))}
+            </ol>
+          )}
+          {changed && (
+            <p className={styles.muted}>{t('quota_settings.steps_changed', { model: own })}</p>
+          )}
+          {suspended && (
+            <p className={styles.rest}>
+              {t('quota_settings.routes_suspended', { count: routes, model: own })}
+            </p>
+          )}
+          {rule.steps.length > 0 && (
+            <p className={styles.muted}>{t('quota_settings.steps_staged')}</p>
+          )}
+        </div>
+      )}
+      <details className={styles.more}>
+        <summary>{t('quota_settings.manual_title')}</summary>
+        <p>{t('quota_settings.manual_body', { model: own })}</p>
+        <p>{t('quota_settings.header_turns')}</p>
+      </details>
+    </section>
+  );
+}
+
+interface Item {
+  key: string;
+  name: string;
+  meta?: string;
+  detail: string;
+  warn?: boolean;
+  inactive?: boolean;
+  match?: boolean;
+  control?: ReactNode;
+}
+
+/**
+ * A list the user orders: drag an item by its handle, or press its arrows, which do the same.
+ * Each arrow names its item and direction. Read-only when not `editable`.
+ */
+function OrderedList({
+  items,
+  editable = true,
+  onMove,
+  onRemove,
+}: {
+  items: Item[];
+  editable?: boolean;
+  onMove: (from: number, to: number, name: string) => void;
+  onRemove?: (index: number) => void;
+}) {
+  const { t } = useTranslation();
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const drop = (event: DragEvent, to: number) => {
+    event.preventDefault();
+    if (dragged !== null && dragged !== to) onMove(dragged, to, items[dragged].name);
+    setDragged(null);
+    setOver(null);
+  };
+  return (
+    <ol className={styles.list}>
+      {items.map((item, index) => (
+        <li
+          key={item.key}
+          className={styles.item}
+          data-index={index}
+          data-over={over === index || undefined}
+          data-match={item.match || undefined}
+          data-inactive={item.inactive || undefined}
+          onDragOver={
+            editable
+              ? (event) => {
+                  event.preventDefault();
+                  setOver(index);
+                }
+              : undefined
+          }
+          onDragLeave={editable ? () => setOver(null) : undefined}
+          onDrop={editable ? (event) => drop(event, index) : undefined}
+        >
+          {editable ? (
+            <span
+              className={styles.handle}
+              draggable
+              aria-hidden="true"
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', item.key);
+                setDragged(index);
+              }}
+              onDragEnd={() => {
+                setDragged(null);
+                setOver(null);
+              }}
+            >
+              ⠿
+            </span>
+          ) : (
+            <span className={styles.handle} aria-hidden="true" />
+          )}
+          <span className={styles.num}>{index + 1}</span>
+          <span className={styles.itemMain}>
+            <span className={styles.itemName}>
+              {item.name}
+              {item.meta && <span className={styles.itemMeta}>{item.meta}</span>}
+            </span>
+            {item.detail && (
+              <span className={item.warn ? styles.itemWarn : styles.itemDetail}>{item.detail}</span>
+            )}
+          </span>
+          <span className={styles.itemActions}>
+            {item.control}
+            {editable && onRemove && (
+              <button
+                type="button"
+                className={styles.remove}
+                aria-label={t('quota_settings.remove_label', { name: item.name })}
+                onClick={() => onRemove(index)}
+              >
+                {t('quota_settings.remove')}
+              </button>
+            )}
+            {editable && (
+              <>
+                <button
+                  type="button"
+                  className={styles.arrow}
+                  data-arrow="up"
+                  disabled={index === 0}
+                  aria-label={t('quota_settings.move_up', { name: item.name })}
+                  onClick={() => onMove(index, index - 1, item.name)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className={styles.arrow}
+                  data-arrow="down"
+                  disabled={index === items.length - 1}
+                  aria-label={t('quota_settings.move_down', { name: item.name })}
+                  onClick={() => onMove(index, index + 1, item.name)}
+                >
+                  ↓
+                </button>
+              </>
+            )}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** A replacement list this version only stages, which its card already says. */
+const staged = (problem: QuotaPilotPolicyProblem) =>
+  problem.code === 'unsupported' && problem.path.startsWith('policy.fallback_map');
+
+/** The plugin's other problems with the whole draft, by path and code. */
+function ProblemList({ problems }: { problems: QuotaPilotPolicyProblem[] }) {
+  const { t } = useTranslation();
+  const shown = problems.filter((problem) => !staged(problem));
+  if (shown.length === 0) return null;
+  return (
+    <div className={styles.problems} role="status">
+      {shown.map((problem) => (
+        <p key={`${problem.path}|${problem.code}`} className={styles.warn}>
+          {t('quota_settings.problem', { path: problem.path, code: problem.code })}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Undo, discard and restore, in the draft only; nothing here writes. */
+function ActionBar({ editor }: { editor: PolicyEditor }) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  const confirm = useRef<HTMLButtonElement>(null);
+  const restore = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (confirming) confirm.current?.focus();
+  }, [confirming]);
+  const history = editor.history!;
+  const invalid = (editor.verdict?.errors ?? []).some((problem) => !staged(problem));
+  return (
+    <div className={styles.bar} data-dirty={editor.dirty || undefined}>
+      <div className={styles.barStart}>
+        <button
+          ref={restore}
+          type="button"
+          className={styles.link}
+          onClick={() => setConfirming(true)}
+        >
+          {t('quota_settings.restore')}
+        </button>
+        <button
+          type="button"
+          className={styles.link}
+          disabled={history.past.length === 0}
+          onClick={editor.undo}
+        >
+          {t('quota_settings.undo')}
+        </button>
+      </div>
+      <div className={styles.barEnd}>
+        <span className={styles.state} role="status">
+          {invalid
+            ? t('quota_settings.state_invalid')
+            : editor.dirty
+              ? t('quota_settings.state_dirty')
+              : t('quota_settings.state_clean')}
+        </span>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={!editor.dirty}
+          onClick={editor.discard}
+        >
+          {t('quota_settings.discard')}
+        </button>
+      </div>
+      {confirming && (
+        <div className={styles.confirm} role="group" aria-label={t('quota_settings.restore')}>
+          <p>{t('quota_settings.restore_body')}</p>
+          <div className={styles.buttons}>
+            <button
+              ref={confirm}
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                editor.restoreDefaults();
+                setConfirming(false);
+                restore.current?.focus();
+              }}
+            >
+              {t('quota_settings.restore_apply')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setConfirming(false);
+                restore.current?.focus();
+              }}
+            >
+              {t('quota_settings.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

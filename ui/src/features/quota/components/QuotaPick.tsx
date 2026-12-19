@@ -31,6 +31,8 @@ interface PickPanelProps {
   state: QuotaPilotPickState;
   nameOf: NameOf;
   now: number;
+  /** Opens Settings on the chosen model, Quota Pilot's own editor; the panel's link stays apart. */
+  onOpenSettings?: () => void;
 }
 
 /**
@@ -46,6 +48,7 @@ export function PickPanel({
   state,
   nameOf,
   now,
+  onOpenSettings,
 }: PickPanelProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
@@ -81,6 +84,11 @@ export function PickPanel({
           <p className={styles.failed} role="status">
             {t('quota_pilot.not_updated', { why: failureText(t, state.failure) })}
           </p>
+        )}
+        {chosen && onOpenSettings && (
+          <button type="button" className={styles.settingsLink} onClick={onOpenSettings}>
+            {t('quota_ledger.pick_settings', { model: modelName(chosen.model) })}
+          </button>
         )}
       </div>
       <div className={styles.choices}>
@@ -192,7 +200,7 @@ function PickSummary({
 }
 
 /** Each sign-in's full account reference, to copy into a settings file; management only. */
-function References({ pick, nameOf }: { pick: LedgerPick; nameOf: NameOf }) {
+export function References({ pick, nameOf }: { pick: LedgerPick; nameOf: NameOf }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState('');
   return (

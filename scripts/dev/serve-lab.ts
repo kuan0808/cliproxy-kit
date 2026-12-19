@@ -1,7 +1,9 @@
 // Serves the built page with what plugin/standin_lab_test.go wrote into LAB_OUT: the snapshot, each
 // model's preview, the timelines, and every usage report and session detail the page asks for, on
-// this machine alone.
-//   LAB_OUT=<dir> [PORT=18441] bun scripts/dev/serve-lab.ts
+// this machine alone. With LAB_API, the address of that stand-in run with LAB_SERVE, the policy
+// operations (schema, validate, preview) go to it, so Settings checks a draft with the plugin's own
+// code; without it they answer 404.
+//   LAB_OUT=<dir> [LAB_API=http://127.0.0.1:18442] [PORT=18441] bun scripts/dev/serve-lab.ts
 const out = process.env.LAB_OUT;
 if (!out) throw new Error('LAB_OUT names the folder plugin/standin_lab_test.go wrote');
 const page = `${import.meta.dir}/../../plugin/page/index.html`;
@@ -14,6 +16,9 @@ const answer = (doc: unknown) =>
     ? Response.json(doc)
     : new Response('{"error":"not in this stand-in"}', { status: 404 });
 
+const api = process.env.LAB_API;
+const operations = ['schema', 'validate', 'preview'].map((name) => `/v0/management/quota-pilot/${name}`);
+
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: Number(process.env.PORT ?? 18441),
@@ -23,6 +28,8 @@ const server = Bun.serve({
     const scope = q.get('account') || 'all';
     const range = q.get('range') || 'week';
     const key = `${scope}|${range}${q.get('kind') ? `|${q.get('kind')}` : ''}`;
+    if (api && operations.includes(url.pathname))
+      return fetch(`${api}${url.pathname}`, { method: req.method, body: await req.text() || undefined });
     if (url.pathname === '/v0/management/quota-pilot/snapshot')
       return q.has('model')
         ? answer(

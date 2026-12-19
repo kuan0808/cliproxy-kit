@@ -1249,7 +1249,7 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 
 | Route | Request | Answer |
 | --- | --- | --- |
-| `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files). |
+| `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files) with `effective`, the running v1 policy in full with its defaults filled in (the shipped defaults when the settings name none), absent while the flat legacy fields run. |
 | `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
 
@@ -1386,7 +1386,7 @@ follows the panel's theme, language and width.
 
 The page is titled Quota Pilot. One line under the title says how many sessions are in use, how
 many accounts need attention or rest, and how old the snapshot is; beside it, **Refresh**. Below
-are the three views as tabs (Ledger, Usage, Forecast), the provider filter and the search. The
+are the four views as tabs (Ledger, Usage, Forecast, Settings), the provider filter and the search. The
 quota window looked at (Weekly, a model's week such as Weekly Fable, and on Usage the 5-hour one)
 is one choice for the whole page, and a run-out line on the Ledger opens the Forecast on its own.
 The view, the provider, the window, the Usage period and view, and each Forecast card's Details are
@@ -1481,6 +1481,37 @@ picked; Escape, or picking it again, lets it go. The accounts and how often each
 changed its limit are listed with Details on, or to answer a search. The pace opens on 24 hours and
 the range on 7 days, for each opening of the page.
 
+Settings stages a draft policy and writes nothing: it reads `schema` and the snapshots, and posts
+only to `validate` and `preview` ([Policy operations](#policy-operations)). The draft starts from
+`active.effective`, or from `defaults.policy` while the flat fields run, and lives in the page's
+memory, never in the browser's storage. It shows one requested model, chosen from those the
+filtered providers registered, with two cards. The first stages its provider's
+[account order](#account-order) (Claude and Codex only; another provider's accounts are the
+proxy's to pick): a method, and for `listed` the references in order, starting from the order the
+plugin ranks them now, with each account's deciding reading, the unlisted or unverified accounts
+after them and the references on demand. Under it, the plugin's own preview of a new session on
+that model under the draft, with its reason, beside the running pick from the model snapshot; the
+page ranks nothing itself. A preview sends the draft with each option this build accepts only at
+its default (`capabilities.options`) put back, and says so. The second card stages the model's
+replacement list (`fallback_map`): its own key, the pattern it inherits (the longest
+`provider:prefix*`, then `provider:*`, with the other models that pattern covers), an explicit
+empty list, or none, with each step's mode and why it would be tried or skipped. A step to another
+provider is staged inactive and can only ask, an unregistered target is skipped, and an empty list
+counts the sessions whose replacement route it would suspend (`fallbacks`). A named example
+(Fable's) shows its steps and touches only that model's key when applied. Since this build accepts
+no replacement rule, `validate` refuses a list (`policy.fallback_map`, `unsupported`); the card
+says the list is staged and the page shows no error for it. Both lists reorder by dragging an
+item's handle or by its arrow buttons, named for the item and direction; focus stays on the moved
+item's same arrow, or its other one at an end, and a live region always in the page announces the
+new place. Undo, Discard changes and Restore defaults (after a confirmation) change only the
+draft. While the draft differs from what it started from, the Settings tab carries a dot, the other
+views a line back to Settings, and leaving the page asks first. When what runs changes (boot,
+mode or digest), a clean draft restarts from it and an edited one is kept and says so. A search
+marks matching items and never hides one. The other views keep showing what runs, and the
+Ledger, like Settings, names flat fields the policy ignores (`ignored_fields`). The Ledger's footer and its
+likely pick open Settings, the latter on the chosen model; **Plugin settings** still opens the
+panel's own page.
+
 ### Stand-in screenshots
 
 The README's pictures of the page come from fictional stand-in data, never a real log. The same
@@ -1495,8 +1526,15 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
    Codex entries in `snapshot.json` from [synthetic usage responses](../plugin/readings_test.go)
    with 30-day and model limits, credits and an unreadable follow-up poll for one account.
    Grep the folder for any identity outside `@example.com` before going on.
+   Each stand-in account has a verified identity, so the model snapshots carry account references.
+   `LAB_POLICY=<file>` loads a plugin settings file in place of the default flat settings, to see
+   the page under a policy. `LAB_SERVE=127.0.0.1:18442` (with `-timeout 0`) then keeps the
+   stand-in running and answers the management routes from it, so Settings' `validate` and
+   `preview` run the plugin's own code. Its readings age like real ones: restart it before
+   shooting Settings after about ten minutes.
 3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and that data. A config
-   path answers 404, so model-level cooling reads as off.
+   path answers 404, so model-level cooling reads as off. With `LAB_API=http://127.0.0.1:18442`
+   it passes `schema`, `validate` and `preview` to that stand-in; without it they answer 404.
 4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
    `all`, `forecast` with `claude`), `cli-proxy-language` to `{"state":{"language":"en"}}` (or

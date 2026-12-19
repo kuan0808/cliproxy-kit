@@ -265,6 +265,51 @@
   overflow-wrap: anywhere;
 }
 
+/* Settings holds a draft: its tab carries a dot, and the other views a way back to it. */
+.dirtyMark {
+  margin-left: 6px;
+  font-size: 9px;
+  vertical-align: 2px;
+  color: var(--warning-text);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.draftBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+
+  button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+}
+
 /* ---------- 卡片网格 ----------
  * 列宽由 CSS 决定（不再用 JS 测量）：额度卡承载水位条，取 340px 下限，
  * 与认证文件页配额模式（.gridQuota）同一档。 */

@@ -5,6 +5,8 @@
  * Instants are epoch ms (null when absent); `remaining` is a 0..1 fraction.
  */
 
+import type { Effective } from './policy.gen';
+
 export type QuotaPilotHealth = 'healthy' | 'exhausted' | 'unknown';
 
 export interface QuotaPilotWindow {
@@ -101,6 +103,48 @@ export interface QuotaPilotSnapshot {
   lastErrorAtMs: number | null;
   /** Sessions the plugin holds, most recently seen first. */
   sessions: QuotaPilotSessionInUse[];
+  /** Which settings run (docs/architecture.md, "Policy files"); null from a plugin before 0.5. */
+  policy: QuotaPilotPolicyStatus | null;
+}
+
+/** A policy problem: a path of schema names and positions, and a code; never a value sent. */
+export interface QuotaPilotPolicyProblem {
+  path: string;
+  code: string;
+}
+
+/** What runs: `unconfigured`, `legacy`, `policy` or `safe`, with the running policy's digest. */
+export interface QuotaPilotPolicyStatus {
+  mode: string;
+  digest: string;
+  /** The latest settings name a policy, so the panel's four flat fields are hidden. */
+  present: boolean;
+  /** Flat fields beside a policy: the policy alone runs and these are ignored. */
+  ignoredFields: string[];
+  /** Why the latest settings were turned away; the previous ones still run. */
+  rejection: QuotaPilotPolicyProblem | null;
+}
+
+/** The policy operations' `schema` answer, as Settings reads it. */
+export interface QuotaPilotPolicySchema {
+  defaults: Effective;
+  /** Which options this build runs at a value other than its default. */
+  options: Record<string, boolean>;
+  /** Whether Settings may write; false until guarded writes are proven (docs/adr/0013). */
+  save: boolean;
+  bootId: string;
+  /** The running status and, in policy or unconfigured mode, the running policy in full. */
+  active: QuotaPilotPolicyStatus & { effective: Effective | null };
+}
+
+/** The verdict of validate or preview on a draft. */
+export interface QuotaPilotPolicyVerdict {
+  valid: boolean;
+  digest: string;
+  warnings: QuotaPilotPolicyProblem[];
+  errors: QuotaPilotPolicyProblem[];
+  /** Preview only: the decision a new session would meet under the draft. */
+  decision: QuotaPilotDecision | null;
 }
 
 /** A session the plugin holds: its raw id, which a model view's preview can be asked for. */

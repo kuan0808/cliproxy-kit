@@ -258,6 +258,7 @@ func configure(raw []byte) error {
 func revisionConfig(status policy.Status, rev policy.Revision) core.Config {
 	return core.Config{
 		Policy:                 status,
+		Effective:              &rev.Effective,
 		MinFiveHourLeftPercent: rev.MinFiveHourLeftPercent,
 		IdlePollMinutes:        rev.IdlePollMinutes,
 		ContextLengths:         rev.ContextLengths,

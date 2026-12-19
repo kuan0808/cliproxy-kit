@@ -355,7 +355,7 @@ own quota (see [without the proxy](#with-and-without-the-band)):
 ### In the management panel
 
 Open **quota-pilot** under **Plugins**. The page uses the panel's login when "remember password" is
-ticked, else it asks for the management key once per tab. Its three views share the provider
+ticked, else it asks for the management key once per tab. Its four views share the provider
 filter, the search and the window you look at, and it opens as you left it.
 
 - **Ledger:** every account in the order new sessions get them, each window, what limits it, and
@@ -405,6 +405,15 @@ filter, the search and the window you look at, and it opens as you left it.
   draws nothing ahead and says why instead of a date: an account on the proxy has no reading of
   the window or is measured on another window, the accounts are on different plans, a limit
   changed within the pace, or requests ran while the reading did not change.
+- **Settings:** stage a draft of a provider's account order and of what replaces a model when it is
+  used up, and compare the pick it gives with the one running now, from the plugin's own preview.
+  Drag an item or use its arrow buttons; focus stays on the moved item and its new place is read
+  out. Undo, Discard changes and Restore defaults act on the draft only. Nothing here is saved:
+  the page holds the draft, marks the Settings tab while it differs and asks before you leave.
+  A replacement list is staged only, since this build runs only the default, and a model of
+  another provider stays inactive in it. Settings opens from the Ledger's footer and from its
+  likely pick; **Plugin settings** still opens the panel's own page. The other views keep
+  showing what runs.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a
@@ -596,7 +605,8 @@ accepts no new replacement rules.
    including the `policy:` key, before applying them. This catches duplicate keys a host may
    discard. With the management key, the running proxy's `validate` and `preview`
    [policy operations](docs/architecture.md#policy-operations) give the same digest and show
-   which account a named request would get under the draft, without writing anything.
+   which account a named request would get under the draft, without writing anything. The page's
+   **Settings** view runs the same checks on a draft you stage there.
    The panel hides all four fields on registration while `policy` is present.
    Editing is file-only. A cached form cannot override the policy.
 3. After reload, check the authenticated [snapshot](docs/architecture.md#policy-files).

@@ -13,6 +13,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -25,6 +26,9 @@ import (
 	"unique"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 type labSession struct {
@@ -108,8 +112,19 @@ func TestStandInLab(t *testing.T) {
 	}
 	state.UpdateInventory(held)
 	// A fallback to another provider, whose target the Codex accounts serve: the ledger's footer
-	// names it with the band's offer.
+	// names it with the band's offer. LAB_POLICY names a settings file to load in its place, as
+	// the host delivers one, to see the page under a policy.
 	state.SetConfig(core.Config{FallbackMap: map[string]string{"claude": "codex:" + gptM}})
+	if file := os.Getenv("LAB_POLICY"); file != "" {
+		yaml, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(map[string][]byte{"config_yaml": yaml})
+		if err := configure(raw); err != nil || state.Config().Policy.Rejection != nil {
+			t.Fatalf("LAB_POLICY: %v %v", err, state.Config().Policy.Rejection)
+		}
+	}
 	var served []core.Registered
 	for _, c := range held {
 		models := []string{fableM, opusM, sonnetM, haikuM}
@@ -119,6 +134,15 @@ func TestStandInLab(t *testing.T) {
 		served = append(served, core.Registered{ID: c.ID, Provider: c.Provider, Models: models})
 	}
 	state.UpdateRegistry(served)
+	// Each sign-in's identity, proven by an invented login answer, gives it the account reference
+	// Settings lists an account order by.
+	for i, c := range held {
+		account := fmt.Sprintf("claude:%08x-0000-4000-8000-%012x/00000000-0000-4000-8000-0000000000aa", i+1, i+1)
+		if c.Provider == "codex" {
+			account = fmt.Sprintf("codex:%08x-0000-4000-8000-%012x", i+1, i+1)
+		}
+		state.SetLoginIdentity(c, account, "lab-user", true)
+	}
 
 	var lines []core.LogEntry
 	last := map[string][3]float64{}    // weekly, 5-hour and Fable used at the last reading
@@ -337,4 +361,25 @@ func TestStandInLab(t *testing.T) {
 	}
 	write("usage.json", usageDocs)
 	write("sessions.json", details)
+
+	// LAB_SERVE (host:port) keeps the stand-in running and answers the management routes live, on
+	// this machine alone, so the page's policy operations run the plugin's own validation and
+	// preview on it. It blocks until stopped: run it with -timeout 0.
+	if addr := os.Getenv("LAB_SERVE"); addr != "" {
+		t.Logf("stand-in management routes at http://%s", addr)
+		err := http.ListenAndServe(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			payload, _ := io.ReadAll(io.LimitReader(r.Body, policy.MaxBytes+1))
+			request, _ := json.Marshal(pluginapi.ManagementRequest{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Body: payload})
+			out, err := handleMethod(pluginabi.MethodManagementHandle, request)
+			var reply struct{ Result pluginapi.ManagementResponse }
+			if err != nil || json.Unmarshal(out, &reply) != nil {
+				http.Error(w, `{"error":"stand-in failed"}`, http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(reply.Result.StatusCode)
+			_, _ = w.Write(reply.Result.Body)
+		}))
+		t.Fatal(err)
+	}
 }

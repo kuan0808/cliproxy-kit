@@ -8,6 +8,7 @@ import {
 } from '@/services/api/quotaPilot';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { DEFAULTS } from './fixtures/quotaPilotPolicy';
 import { rawSnapshot } from './fixtures/quotaPilotSnapshot';
 
 const realFetch = globalThis.fetch;
@@ -157,5 +158,40 @@ describe('a poll that fails', () => {
       kind: 'error',
       message: 'unknown account or provider',
     });
+  });
+});
+
+describe('the policy checks', () => {
+  test('validate and preview post the draft alone and read a refusal as a verdict', async () => {
+    submitKey('k1');
+    answer(422, {
+      valid: false,
+      warnings: [],
+      errors: [{ path: 'policy.fallback_map', code: 'unsupported' }],
+    });
+    const verdict = await quotaPilotApi.validatePolicy(DEFAULTS);
+    expect(verdict.valid).toBe(false);
+    expect(verdict.errors).toEqual([{ path: 'policy.fallback_map', code: 'unsupported' }]);
+    expect(calls[0].url).toEndWith('/v0/management/quota-pilot/validate');
+    expect(calls[0].init?.method).toBe('POST');
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({
+      schema_version: 1,
+      policy: DEFAULTS,
+    });
+
+    answer(200, { valid: true, warnings: [], errors: [], preview: {} });
+    await quotaPilotApi.previewPolicy(DEFAULTS, 'codex', 'gpt-6-sol');
+    expect(calls[1].url).toEndWith('/v0/management/quota-pilot/preview');
+    expect(JSON.parse(String(calls[1].init?.body)).request).toEqual({
+      provider: 'codex',
+      model: 'gpt-6-sol',
+      client: 'codex',
+      format: 'openai-response',
+      purpose: 'main',
+    });
+
+    // Any other failure is the read failing, not a verdict.
+    answer(500, { error: 'boom' });
+    await expect(quotaPilotApi.validatePolicy(DEFAULTS)).rejects.toThrow();
   });
 });

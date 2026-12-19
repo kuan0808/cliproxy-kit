@@ -80,6 +80,8 @@ export interface QuotaLedgerProps {
   resolvedTheme: ResolvedTheme;
   /** Opens the Forecast view on a window (`7d`, `7d_fable`), from a pool's "runs out" line. */
   onOpenForecast?: (kind: string) => void;
+  /** Opens Settings, on a model (`provider|model`) when one is chosen, else ''. */
+  onOpenSettings?: (choice: string) => void;
 }
 
 export function QuotaLedger(props: QuotaLedgerProps) {
@@ -149,6 +151,7 @@ export function QuotaLedgerView({
   onShowEmailsChange,
   lasting,
   onOpenForecast,
+  onOpenSettings,
   now: nowProp,
   choice = '',
   onChoice = () => {},
@@ -188,6 +191,11 @@ export function QuotaLedgerView({
           {t('quota_pilot.not_updated', { why: failureText(t, snapshot.failure) })}
         </p>
       )}
+      {live?.policy && live.policy.ignoredFields.length > 0 && (
+        <p className={styles.notUpdated} role="status">
+          {t('quota_settings.mixed', { fields: live.policy.ignoredFields.join(', ') })}
+        </p>
+      )}
 
       {live && (
         <PickPanel
@@ -199,6 +207,7 @@ export function QuotaLedgerView({
           state={pickState}
           nameOf={nameOf}
           now={now}
+          onOpenSettings={onOpenSettings && (() => onOpenSettings(choice))}
         />
       )}
 
@@ -291,6 +300,16 @@ export function QuotaLedgerView({
               onChange={onShowEmailsChange}
               label={t('quota_ledger.show_emails')}
             />
+            {onOpenSettings && (
+              <button
+                type="button"
+                className={styles.pluginLink}
+                onClick={() => onOpenSettings('')}
+              >
+                {t('quota_ledger.view_settings')}
+                <span aria-hidden="true">›</span>
+              </button>
+            )}
             <button
               type="button"
               className={styles.pluginLink}
