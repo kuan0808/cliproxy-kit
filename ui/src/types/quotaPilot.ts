@@ -310,7 +310,10 @@ export interface QuotaPilotPolicyVerdict {
 export interface QuotaPilotReplacementStep {
   provider: string;
   model: string;
-  /** For a step on another provider: crossing_inactive, legacy_alert, transfer_manual or transfer_off. */
+  /**
+   * For a step on another provider: crossing_unverified (a Google product), crossing_inactive,
+   * legacy_alert, transfer_manual or transfer_off.
+   */
   reasonCode: string;
 }
 

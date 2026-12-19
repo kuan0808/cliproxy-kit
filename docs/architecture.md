@@ -1895,8 +1895,9 @@ proof it waits for. Its Usage scope is a chip named for the product, whatever it
 7 and 30 days only, a card of its requests and failures, and the table in tokens with no switch to
 quota and no chart of shares. Among all providers it has no quota column and no block. Its Forecast
 and Settings say it shows usage only and link to Usage; its Ledger offers no pick to preview, as
-the proxy picks its sign-ins. Settings also lists the draft's rules for its models (the running policy's until the draft is changed), each
-step with its provider, as kept in the settings and never run. A provider strip too long for its row
+the proxy picks its sign-ins. Settings also lists the draft's rules for its models (the running
+policy's until the draft is changed), each step with its provider, as kept in the settings and
+never run. A provider strip too long for its row
 scrolls, fades at an end that hides tabs, and keeps the picked tab in sight.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the

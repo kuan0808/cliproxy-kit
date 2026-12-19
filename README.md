@@ -469,7 +469,8 @@ filter, the search and the window you look at, and it opens as you left it.
   [the footer's](#in-codexs-footer) steps. For Gemini CLI, the two `.env` lines that send it
   through the proxy with an API key, and how to undo them; the paths with no setup here (Sign in
   with Google goes to Google directly, Vertex AI is not verified through the proxy); and Usage,
-  as its extension stays off while none is verified. Each client is set up on its own, and Restore defaults leaves these choices as they are.
+  as its extension stays off while none is verified. Each client is set up on its own, and
+  Restore defaults leaves these choices as they are.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a
