@@ -67,6 +67,12 @@ page in the management panel, and a band in Claude Code (**quota-band**).
   <tr>
     <td colspan="2"><img src="docs/images/forecast.png" alt="The Forecast view: Claude's weekly quota left over the last 7 days as one pooled line, then dashed a week ahead at the last 24 hours' pace, with when it runs out"></td>
   </tr>
+  <tr>
+    <td colspan="2"><b>Settings</b>: draft the account order and replacement models, preview the pick and export them</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/settings.png" alt="The Settings view while the four fields in Plugin settings run: how Claude accounts are chosen for Fable 5.2 and the likely pick, the model that replaces Fable 5.2 when it is used up, the rule across providers, and export only"></td>
+  </tr>
 </table>
 
 > [!NOTE]

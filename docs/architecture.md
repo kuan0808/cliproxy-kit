@@ -2202,13 +2202,17 @@ data checks the page by hand without a proxy. To shoot them again, from the repo
    through live; `LAB_SAVE=1` makes `schema` offer saving.
 4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
-   `all`, `forecast` with `claude`), `cli-proxy-language` to `{"state":{"language":"en"}}` (or
-   `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}` with the browser's colour scheme
-   dark too, and any key in `sessionStorage` `quota-pilot.managementKey`; reload. For the Ledger,
-   choose `claude-fable-5-2` in the page's model select for the likely pick. Fit the viewport's
-   height to the page's content, and shoot it into `docs/images/usage.png`, `ledger.png` or
-   `forecast.png` (or `docs/images/zh-TW/`). For `projects.png`, open Usage on Claude, pick the
-   Weekly Fable card and shoot only the Projects and sessions card below it.
+   `all`, `forecast` and `settings` with `claude`), `cli-proxy-language` to
+   `{"state":{"language":"en"}}` (or `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}`
+   with the browser's colour scheme dark too, and any key in `sessionStorage`
+   `quota-pilot.managementKey`; reload. For the Ledger, choose `claude-fable-5-2` in the page's
+   model select for the likely pick. For Settings, run the stand-in with `LAB_SERVE` and both it and
+   `serve-lab.ts` with `LAB_POLICY` naming a file of the four fields, `fallback_map` set to the
+   stand-in's own `claude: "codex:gpt-6.2-sol"`, so Settings runs what the Ledger's footer names.
+   Fit the viewport's height to the page's content, and shoot it into `docs/images/usage.png`,
+   `ledger.png`, `forecast.png` or `settings.png` (or `docs/images/zh-TW/`). For `projects.png`,
+   open Usage on Claude, pick the Weekly Fable card and shoot only the Projects and sessions card
+   below it.
 
 ## quota-band
 

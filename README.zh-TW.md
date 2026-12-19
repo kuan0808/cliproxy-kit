@@ -54,6 +54,12 @@
   <tr>
     <td colspan="2"><img src="docs/images/zh-TW/forecast.png" alt="預測頁：Claude 近 7 天的每週額度剩餘合成一條線，接著依過去 24 小時的速度用虛線往後推一週，標出什麼時候用完"></td>
   </tr>
+  <tr>
+    <td colspan="2"><b>設定</b>：草擬帳號順序和替代模型，預覽挑選結果並匯出</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/zh-TW/settings.png" alt="設定頁，目前生效的是「外掛設定」的四個欄位：Fable 5.2 怎麼選 Claude 帳號和預估挑選、Fable 5.2 用完時換哪個模型、跨供應商的規則，以及只能匯出"></td>
+  </tr>
 </table>
 
 > [!NOTE]
