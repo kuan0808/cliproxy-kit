@@ -1426,9 +1426,9 @@ apart from the included quota, taken from the [serving row](#serving-accounts) o
 decision row, so a seat signed in twice shows it on its counted row alone. It says what was read
 (on with some left, on and used up, on with what is left unknown, off, mentioned but not
 confirmed, not in the last reading, not read yet), "earlier" when `stale`, and how old it is;
-beside each reading that is on, that Quota Pilot does not pick accounts by extra usage and that
-Claude may charge a request that lands there once the included quota is used up. It shows no
-amount, share, bar, currency, reset or control.
+beside each reading that is on, that Quota Pilot picks an account by extra usage only under an
+automatic payer rule and that Claude may charge a request that lands there once the included quota
+is used up. It shows no amount, share, bar, currency, reset or control.
 
 The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
 (dashed once the proxy no longer holds it) and, with every provider shown, all providers. The

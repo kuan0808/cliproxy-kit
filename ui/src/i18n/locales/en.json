@@ -190,7 +190,7 @@
     "extra_absent_was": "Extra usage: not in an older reading",
     "extra_unread": "Extra usage: not read yet",
     "extra_other": "Extra usage: {{reason}}",
-    "extra_note": "Quota Pilot does not pick accounts by extra usage. Once the included quota here is used up, Claude may charge a request that lands on this account.",
+    "extra_note": "Quota Pilot picks an account by extra usage only under an automatic payer rule. Once the included quota here is used up, Claude may charge a request that lands on this account.",
     "fallback_needs_cooling": "needs upstream.claude.model-level-cooling: true on the proxy",
     "fallback_cooling_unchecked": "could not check model-level-cooling"
   },

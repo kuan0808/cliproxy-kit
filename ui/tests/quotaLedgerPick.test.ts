@@ -260,9 +260,9 @@ describe('the extra usage line', () => {
       lines.find((l) => l.includes('off')),
     ];
     expect(alice).toContain('Extra usage was on, some left');
-    expect(alice).toContain('Quota Pilot does not pick accounts by extra usage');
+    expect(alice).toContain('Quota Pilot picks an account by extra usage only under an automatic payer rule');
     expect(bob).toContain('Extra usage: off');
-    expect(bob).not.toContain('does not pick');
+    expect(bob).not.toContain('automatic payer rule');
     for (const line of lines) {
       expect(line).not.toMatch(/\d+\s*%|[$€£¥]|USD|available|can serve|will be charged|resets?\b/i);
     }
@@ -288,7 +288,7 @@ describe('the extra usage line', () => {
       );
       const line = extraLines(ledger(pick)).find((l) => !l.includes('was on'))!;
       expect(line).toContain(words);
-      expect(line.includes('does not pick accounts by extra usage')).toBe(note);
+      expect(line.includes('only under an automatic payer rule')).toBe(note);
     }
     expect(extraUsageKind({ ...view.serving.rows[0].extraUsage!, reasonCode: 'x' })).toEqual({
       key: '',
@@ -307,7 +307,7 @@ describe('the extra usage line', () => {
       const lines = extraLines(ledger(buildLedgerPick(view)));
       expect(lines.join(' ')).toContain('額外用量：之前讀到已開啟，還有剩');
       expect(lines.join(' ')).toContain(
-        'Quota Pilot 不會依額外用量挑選帳號。這個帳號的方案內額度用完後，分到這裡的請求仍可能由 Claude 計費。'
+        '只有自動付費規則會讓 Quota Pilot 依額外用量挑選帳號。這個帳號的方案內額度用完後，分到這裡的請求仍可能由 Claude 計費。'
       );
       expect(lines.join(' ')).toContain('額外用量：未開啟');
     } finally {

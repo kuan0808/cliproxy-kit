@@ -182,7 +182,7 @@
     "extra_absent_was": "額外用量：之前的讀數沒有這一項",
     "extra_unread": "額外用量：尚未讀取",
     "extra_other": "額外用量：{{reason}}",
-    "extra_note": "Quota Pilot 不會依額外用量挑選帳號。這個帳號的方案內額度用完後，分到這裡的請求仍可能由 Claude 計費。",
+    "extra_note": "只有自動付費規則會讓 Quota Pilot 依額外用量挑選帳號。這個帳號的方案內額度用完後，分到這裡的請求仍可能由 Claude 計費。",
     "fallback_needs_cooling": "proxy 需要開啟 upstream.claude.model-level-cooling",
     "fallback_cooling_unchecked": "無法確認 model-level-cooling"
   },
