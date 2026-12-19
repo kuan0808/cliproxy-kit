@@ -463,6 +463,35 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     page.unmount();
   });
 
+  test('a step on another provider no account registers gives its stop reason alone', async () => {
+    stepsRun = true;
+    crossingReason = 'transfer_off';
+    // Only Claude accounts: no account registers gpt-6.3-astra.
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await plugin(input, init);
+      const url = new URL(String(input), 'http://lab.invalid');
+      if (!url.pathname.endsWith('/snapshot') || url.searchParams.has('model')) return response;
+      const read = await response.json();
+      delete read.providers.codex;
+      return new Response(JSON.stringify(read));
+    }) as typeof fetch;
+    const page = await openSettings();
+    const crossing = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find((item) =>
+        item.textContent?.includes('another provider')
+      )!;
+    await page.run(() => byText(document, 'Try the Fable example')!.click());
+    await page.run(() => byText(document, 'Apply to the draft')!.click());
+    await page.run(() => choose(document.getElementById(MODE), 'off'));
+    await settle(700);
+    expect(crossing().textContent).toContain(
+      'gpt-6.3-astra: another provider, which this policy turns off. The list stops here and nothing after it is tried.'
+    );
+    expect(crossing().textContent).not.toContain('skipped');
+    expect(crossing().hasAttribute('data-inactive')).toBe(true);
+    page.unmount();
+  });
+
   test('off without a preview claims no reason, least of all the switch menu', async () => {
     stepsRun = true;
     crossingReason = 'crossing_inactive';

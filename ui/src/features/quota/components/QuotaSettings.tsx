@@ -764,20 +764,18 @@ function Replacements({
     previewed.find((p) => p.provider === step.provider && p.model === step.model)?.reasonCode ?? '';
   const stepText = (step: Target, index: number, count: number) => {
     const name = modelName(step.model);
-    const parts: string[] = [];
     if (step.provider !== provider)
-      parts.push(
-        t(CROSSING_TEXT[crossing(step)] ?? 'quota_settings.step_other_provider', { model: name })
-      );
-    else
-      parts.push(
-        t(step.mode === 'auto' ? 'quota_settings.step_auto' : 'quota_settings.step_ask', {
-          model: name,
-        }),
-        index + 1 < count ? t('quota_settings.step_next') : t('quota_settings.step_last')
-      );
+      return t(CROSSING_TEXT[crossing(step)] ?? 'quota_settings.step_other_provider', {
+        model: name,
+      });
+    const parts = [
+      t(step.mode === 'auto' ? 'quota_settings.step_auto' : 'quota_settings.step_ask', {
+        model: name,
+      }),
+      index + 1 < count ? t('quota_settings.step_next') : t('quota_settings.step_last'),
+    ];
     if (!registered(step)) parts.push(t('quota_settings.step_unregistered', { model: name }));
-    if (step.provider === provider && !runs) parts.push(t('quota_settings.step_not_run'));
+    if (!runs) parts.push(t('quota_settings.step_not_run'));
     return sentences(i18n.resolvedLanguage, parts);
   };
   const chosen = new Set(rule.steps.map((step) => `${step.provider}:${step.model}`));
