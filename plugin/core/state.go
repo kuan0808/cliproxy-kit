@@ -53,6 +53,9 @@ type Config struct {
 	AccountOrder map[string]policy.Order
 	// Switching times the voluntary moves and the 5-hour exception; nil runs the shipped values.
 	Switching *policy.Switching
+	// ReplacementOrder is the active policy's fallback_map: each source's own order (replacement.go).
+	// Legacy settings use FallbackMap instead; the two are never blended.
+	ReplacementOrder map[string][]policy.Target
 }
 
 var shipped = policy.Defaults().Effective

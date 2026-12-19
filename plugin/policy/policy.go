@@ -84,7 +84,7 @@ func Locales() []string {
 // defaultOnly are the option groups this build runs only at their defaults: no nondefault behavior
 // may silently run with the old evaluator. A slice that implements a group takes it off here,
 // which changes both what Compile accepts and what Capabilities reports.
-var defaultOnly = []string{"transfer", "fallback_map"}
+var defaultOnly = []string{"transfer"}
 
 // OrderProviders are the providers whose picks quota-pilot makes, so the only ones an account order
 // can name: the proxy selects for every other one itself.
@@ -144,9 +144,16 @@ func Compile(node *yaml.Node) (Revision, *Problem) {
 				return Revision{}, &Problem{path + ".model", "self_replacement"}
 			case target.Mode == "auto" && provider != target.Provider:
 				return Revision{}, &Problem{path + ".mode", "cross_provider_auto"}
+			case target.Mode == "auto" && !slices.Contains(OrderProviders, target.Provider):
+				return Revision{}, &Problem{path + ".provider", "unsupported_provider"}
+			case unqualified(model):
+				return Revision{}, &Problem{path + ".model", "unqualified_alias"}
 			}
 			seen[key] = true
 		}
+	}
+	if i := automaticCycle(e.FallbackMap); i >= 0 {
+		return Revision{}, &Problem{fmt.Sprintf("policy.fallback_map[*][%d].model", i), "automatic_cycle"}
 	}
 	// A payer rule names one literal model the way a request does: the schema leaves no variant,
 	// wildcard or other spelling, and a family name or a -latest alias names no model of its own.
@@ -154,7 +161,7 @@ func Compile(node *yaml.Node) (Revision, *Problem) {
 	rules := map[PayerRule]bool{}
 	for i, rule := range e.ClaudeExtraUsage {
 		path := fmt.Sprintf("policy.claude_extra_usage[%d]", i)
-		if !strings.ContainsAny(rule.Model, "0123456789") || strings.HasSuffix(rule.Model, "-latest") {
+		if unqualified(rule.Model) {
 			return Revision{}, &Problem{path + ".model", "unqualified_alias"}
 		}
 		rule.Manual, rule.Automatic = false, false

@@ -30,6 +30,8 @@ type poolHost struct {
 	// that call fail.
 	cleared    []string
 	clearFails bool
+	// models is what the registry says every account serves, when not nil.
+	models []string
 }
 
 func (h *poolHost) call(method string, payload any) (json.RawMessage, error) {
@@ -40,8 +42,12 @@ func (h *poolHost) call(method string, payload any) (json.RawMessage, error) {
 		return json.Marshal(map[string]any{"files": h.files})
 	case pluginabi.MethodHostAuthModels:
 		var answer pluginapi.HostAuthModelsResponse
+		models := h.models
+		if models == nil {
+			models = []string{"claude-opus-5-5", "gpt-6-sol"}
+		}
 		for _, f := range h.files {
-			answer.Credentials = append(answer.Credentials, pluginapi.HostAuthModels{ID: f.ID, AuthIndex: f.AuthIndex, Provider: f.Provider, Models: []string{"claude-opus-5-5", "gpt-6-sol"}})
+			answer.Credentials = append(answer.Credentials, pluginapi.HostAuthModels{ID: f.ID, AuthIndex: f.AuthIndex, Provider: f.Provider, Models: models})
 		}
 		return json.Marshal(answer)
 	case pluginabi.MethodHostAuthGet:

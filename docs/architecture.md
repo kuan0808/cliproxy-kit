@@ -297,7 +297,8 @@ recorded`.
 
 ### Running another model when one is used up
 
-The map and automatic fallback rules below apply in [legacy mode](#policy-files).
+The map and automatic fallback rules below apply in [legacy mode](#policy-files). Policy v1
+uses [replacement orders](#replacement-orders) instead, and the two are never blended.
 The [manual switch menu](#existing-manual-routes) works in every mode.
 
 A model can run out before its account does: Fable has a weekly limit of its own. When the model a
@@ -378,6 +379,43 @@ not serve Opus either. quota-pilot reads the model's window and mostly routes be
 but one request can cross the last percent. A refusal names the limit that refused it
 (`anthropic-ratelimit-unified-representative-claim`), which quota-pilot takes as that window used
 up until the reset the refusal gives, also where no header of that window's own came.
+
+#### Replacement orders
+
+Under policy v1, `policy.fallback_map` gives each requested model its own order of up to 8 steps
+(`{provider, model, mode}`), and the flat map is not read (`plugin/core/replacement.go`). A key
+is `provider:model`, `provider:prefix*` or `provider:*`. A request matches one key: the exact key,
+else the longest prefix, `provider:*` being the empty one. An explicit empty list matches and
+replaces nothing; deleting a key lets the next broader key apply. Only the matched key's order is
+walked: a step's model is never looked up again, so a replacement never follows its own rule.
+
+One walk serves the real route, the [preview operation](#policy-operations) and the Ledger's route
+lines. It stops at the first check that fails, each with a reason code:
+
+1. The provider is routed (`provider_unrouted`), a key matches (`no_rule`), its order is not
+   empty (`rule_empty`), and the turn is a main turn (`not_main`): side requests such as titles,
+   compaction, reviews and child threads keep the model they asked for.
+2. Same-model service first. Every account in the requested model's exact
+   [serving set](#serving-accounts) reads fresh as used up. Otherwise the reason is
+   `source_available`, `source_unread` (a stale or missing reading; nothing is sent to find out),
+   `source_unchecked` (registry not read) or `source_unserved` (no account serves it).
+3. The [payer rules](#payer-rules) have their turn. An automatic rule covering the turn whose
+   account reads fresh with extra usage left serves the requested model (`same_model_extra`). A
+   covered account whose extra usage reading is unknown stops the walk (`extra_usage_unread`).
+4. Each step in order. A step on another provider stops the walk (`crossing_inactive`; dispatch
+   across providers stays off), as does an `ask` step (`ask_unavailable`) and an unread registry
+   (`target_unchecked`). A model no account serves (`target_unserved`) or one used up on every
+   serving account (`target_used_up`) is skipped. An unknown context size (`context_unknown`) or
+   a conversation that does not fit (`target_unfit`, with `need` and `limit` in tokens, measured as
+   above) stops the walk. Otherwise the step is chosen (`replacement_chosen`). Unknown target quota
+   does not skip a step, as in legacy mode.
+
+The walk answers `replace` with `replaced`, or `requested` with `order_spent` (every step skipped)
+or `step_stopped`. A chosen step routes only a turn with
+[verified caller scope](route-identity.md#route-principal). The route is provisional until that
+turn succeeds, is committed only then, and is never saved as a legacy route. Each later main turn
+on the route decides again from the requested model's key: a used-up replacement moves on to the
+next step, and the session returns after an idle rest once the requested model can serve.
 
 #### Existing manual routes
 
@@ -1096,7 +1134,7 @@ The [schema](../plugin/policy/schema.json) also describes separately owned clien
 Only the policy belongs to this plugin. Run `go generate ./policy` from `plugin/` with Python 3
 to check help coverage against the page locales and regenerate Go and TypeScript types and
 [default.yaml](../plugin/policy/default.yaml). The [worked example](../plugin/policy/example.yaml)
-uses invented account references and replacements. It cannot activate in this build.
+uses invented account references and replacements, and loads as written.
 
 The authenticated `GET /v0/management/quota-pilot/snapshot` returns `boot_id` and `policy`.
 The latter is absent on the band. Read the effective `config` and `context_lengths` from that same
@@ -1140,9 +1178,16 @@ same policy with the digest it had before the list existed. The boot, wrapper, i
 and host file tag are outside the digest. A matching digest cannot prove persistence or guard a
 write.
 
-Only the floor, polling interval, context overrides, [recovery](#when-an-account-fails), the
-[account order](#account-order) and `switching` timings support nondefault values here, with the
-payer rules below. The compiler rejects nondefault replacement and transfer options. `switching`
+Every option but `transfer` supports nondefault values here, and the compiler rejects a
+nondefault `transfer`. In `fallback_map` it rejects a step naming its own key's model
+(`self_replacement`), a repeated step (`duplicate_target`), automatic steps that lead back to a
+key already walked (`automatic_cycle`; confirmed `ask` steps may point at each other), a key
+that is not `provider:model`, `provider:prefix*` or `provider:*` or a step model holding a
+wildcard or a space (`invalid_name`), an
+automatic step to another provider (`cross_provider_auto`) or to a provider quota-pilot does not
+route (`unsupported_provider`), a model without a version such as `claude-opus-latest`
+(`unqualified_alias`), more than 8 steps (`array_size`) and more than 256 keys (`too_many_keys`).
+`switching`
 holds `refill_soon_minutes` (0 to 60), `move_after_idle_hours` and `return_after_idle_hours`
 (0 to 23).
 An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
@@ -1277,15 +1322,23 @@ source format), `purpose` (`main` or `side`) and optionally `input_tokens` up to
   and model, from the same evaluator as a pick, on the accounts and readings held now, but under
   the draft's floor, polling interval, context overrides, account order and switching timings
   instead of the running ones. The
-  running settings never change. Client, format, purpose and size change no decision in this build.
+  running settings never change. Client and format change no decision in this build.
 - `snapshot_id` (`<boot_id>:<nanoseconds>`) and `generated_at` name the moment it read.
 - `stop`: null, or `host_selects` with the decision's `why` when quota-pilot leaves the request
   to the proxy, or `unqualified_stop` when every account it could use rests or is used up. No stop
   is qualified ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the pick still
   sends the request to the chosen account; `params.rank` says why it cannot serve and `retry_at`
   when the first one can again.
-- `effects`: what the real pick would do beyond choosing: `read_quota` when it reads quota
-  first, and `bind_session` when it picks an account. The preview does none of it.
+- `replacement`: the [replacement order](#replacement-orders) walk for that request under the
+  draft: `outcome` (`requested` or `replace`), the matched `source` key, `reason_code`, `reason`
+  and `params`, and each step's `provider`, `model`, `mode`, `outcome` (`chosen`, `skipped`,
+  `stopped` or `not_reached`), `reason_code`, `reason` and `params`. `uncertain` is
+  `caller_assumed`: the preview assumes a verified caller. `purpose: side` answers `not_main`,
+  and `input_tokens` plus a 32,000-token output reserve is what must fit. When the walk replaces,
+  `decision` is the replacement model's.
+- `effects`: what the real pick would do beyond choosing: `replace_model` when the walk replaces
+  the requested model, `read_quota` when it reads quota first, and `bind_session` when it picks an
+  account. The preview does none of it.
 
 ### Management routes and the page
 

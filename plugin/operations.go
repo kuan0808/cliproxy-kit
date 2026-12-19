@@ -46,9 +46,12 @@ type draftPreview struct {
 	SnapshotID  string         `json:"snapshot_id"`
 	GeneratedAt time.Time      `json:"generated_at"`
 	Request     previewRequest `json:"request"`
-	Decision    core.Decision  `json:"decision"`
-	Stop        *previewStop   `json:"stop"`
-	Effects     []string       `json:"effects"`
+	// Replacement is the walk of the requested model's own replacement order; Decision is the pick
+	// of the model that would run, the replacement's when the walk chose one.
+	Replacement core.Replacement `json:"replacement"`
+	Decision    core.Decision    `json:"decision"`
+	Stop        *previewStop     `json:"stop"`
+	Effects     []string         `json:"effects"`
 }
 
 // previewRequest names a request without any of its content.
@@ -72,8 +75,9 @@ type previewStop struct {
 
 // Effects the real pick has beyond choosing.
 const (
-	effectReadQuota = "read_quota"   // it reads quota first, which can change the choice
-	effectBind      = "bind_session" // it binds the new session to the account chosen
+	effectReadQuota = "read_quota"    // it reads quota first, which can change the choice
+	effectBind      = "bind_session"  // it binds the new session to the account chosen
+	effectReplace   = "replace_model" // it runs the replacement; the session's route starts on its success
 )
 
 // Names a body may never carry, wherever they appear outside the policy: secrets and conversation
@@ -136,15 +140,20 @@ func previewResponse(body []byte) ([]byte, error) {
 		return rejected(http.StatusUnprocessableEntity, problem)
 	}
 	cfg := revisionConfig(policy.Status{Present: true, Mode: "policy", Digest: rev.Digest}, rev)
-	d, at := state.PreviewDraft(cfg, req.Provider, req.Model)
+	named := core.DraftRequest{Provider: req.Provider, Model: req.Model, Main: req.Purpose == "main"}
+	if req.InputTokens != nil {
+		named.InputTokens = int(*req.InputTokens)
+	}
+	d, walk, at := state.PreviewDraft(cfg, named)
 	v := accepted(rev)
 	v.Preview = &draftPreview{
 		SnapshotID:  state.BootID() + ":" + strconv.FormatInt(at.UnixNano(), 10),
 		GeneratedAt: at.UTC(),
 		Request:     req,
+		Replacement: walk,
 		Decision:    d,
 		Stop:        stopOf(d),
-		Effects:     effectsOf(d),
+		Effects:     effectsOf(d, walk),
 	}
 	return jsonResponse(http.StatusOK, v)
 }
@@ -368,8 +377,11 @@ func stopOf(d core.Decision) *previewStop {
 	return nil
 }
 
-func effectsOf(d core.Decision) []string {
+func effectsOf(d core.Decision, walk core.Replacement) []string {
 	effects := []string{}
+	if walk.Outcome == core.ReplaceTarget {
+		effects = append(effects, effectReplace)
+	}
 	if slices.Contains(d.Uncertain, core.UncertainRead) {
 		effects = append(effects, effectReadQuota)
 	}

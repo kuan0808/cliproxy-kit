@@ -35,13 +35,9 @@ func TestDigestKeepsArrayOrder(t *testing.T) {
 	}
 }
 
-// The worked example is pinned with its payer rule; it is rejected in this build for its ordering
-// and replacements alone, so the gate is lifted for this check. Independent fixture: SHA-256 of
-// the example's effective object.
+// The worked example is pinned with its payer rule and replacement orders. Independent fixture:
+// SHA-256 of the example's effective object.
 func TestExampleDigest(t *testing.T) {
-	saved := defaultOnly
-	defaultOnly = nil
-	defer func() { defaultOnly = saved }()
 	data, err := os.ReadFile("example.yaml")
 	if err != nil {
 		t.Fatal(err)

@@ -112,7 +112,7 @@ func TestSchemaOperation(t *testing.T) {
 	}
 	caps := doc.Get("capabilities")
 	if caps.Get("validate").Bool() != true || caps.Get("preview").Bool() != true || caps.Get("save").Bool() != false ||
-		caps.Get("options").Raw != `{"account_order":true,"claude_extra_usage":true,"context_lengths":true,"fallback_map":false,"idle_poll_minutes":true,"min_five_hour_left_percent":true,"recovery":true,"switching":true,"transfer":false}` {
+		caps.Get("options").Raw != `{"account_order":true,"claude_extra_usage":true,"context_lengths":true,"fallback_map":true,"idle_poll_minutes":true,"min_five_hour_left_percent":true,"recovery":true,"switching":true,"transfer":false}` {
 		t.Fatalf("capabilities %s", caps.Raw)
 	}
 	if doc.Get("server.boot_id").Str != snap.Get("boot_id").Str || doc.Get("server.version").Str != version ||
@@ -196,7 +196,8 @@ func TestValidateOperation(t *testing.T) {
 		{`{"version":1,"switching":{"refill_soon_minutes":61}}`, `[{"path":"policy.switching.refill_soon_minutes","code":"out_of_range"}]`},
 		{`{"version":1,"account_order":{"claude":{"by":"most_left"},"gemini":{"by":"listed","accounts":["acc_A1"]}}}`, `[{"path":"policy.account_order[1]","code":"unsupported_provider"}]`},
 		{`{"version":1,"account_order":{"claude":{"by":"listed","accounts":[]}}}`, `[{"path":"policy.account_order[0]","code":"invalid_order"}]`},
-		{`{"version":1,"fallback_map":{"claude:m":[]}}`, `[{"path":"policy.fallback_map","code":"unsupported"}]`},
+		{`{"version":1,"fallback_map":{"claude:m-1":[{"provider":"claude","model":"n-2","mode":"auto"}],"claude:n*":[{"provider":"claude","model":"m-1","mode":"auto"}]}}`, `[{"path":"policy.fallback_map[*][0].model","code":"automatic_cycle"}]`},
+		{`{"version":1,"transfer":{"mode":"off"}}`, `[{"path":"policy.transfer.mode","code":"unsupported"}]`},
 		{`{"version":1,"recovery":{"retry_window_seconds":11}}`, `[{"path":"policy.recovery.retry_window_seconds","code":"out_of_range"}]`},
 		{`{"version":1,"api_key":"sk-made-up"}`, `[{"path":"policy","code":"unknown_field"}]`},
 		{`{"version":2}`, `[{"path":"policy.version","code":"unsupported_version"}]`},

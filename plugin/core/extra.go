@@ -275,6 +275,16 @@ func (s *State) coverLocked(rules []policy.PayerRule, e extraEval) ([]policy.Pay
 // registration of that exact model; c enabled, not resting, and its seat's extra usage on with
 // some of its limit left in a fresh reading. Nothing earlier supplies any of it.
 func (s *State) authorizedLocked(e extraEval, c *Cred, now time.Time) bool {
+	if !s.coveredLocked(e, c, now) {
+		return false
+	}
+	extra := s.extraUsage(s.sameAccountLocked(c), now)
+	return extra.ReasonCode == "extra_usage_some_left" && !extra.Stale
+}
+
+// coveredLocked is authorizedLocked without the reading: a rule of this caller for c's verified
+// account names every model the request names, c registers each and is enabled and not resting.
+func (s *State) coveredLocked(e extraEval, c *Cred, now time.Time) bool {
 	if !e.qualified || e.check != nil || c == nil || c.Provider != "claude" || c.Disabled || c.health.resting(now) {
 		return false
 	}
@@ -288,8 +298,53 @@ func (s *State) authorizedLocked(e extraEval, c *Cred, now time.Time) bool {
 			return false
 		}
 	}
-	extra := s.extraUsage(s.sameAccountLocked(c), now)
-	return extra.ReasonCode == "extra_usage_some_left" && !extra.Stale
+	return true
+}
+
+// What the automatic preference leaves a main turn on its own model once included quota is used up
+// on every account serving it, as a route sees it before any pick (routeExtraLocked).
+const (
+	routeExtraNone    = ""        // no automatic payer rule can serve it on extra usage
+	routeExtraServes  = "serves"  // an account a rule covers has extra usage on, some left, fresh
+	routeExtraUnknown = "unknown" // an account a rule covers has a missing, unproven or stale reading
+)
+
+// routeExtraLocked runs the automatic preference's own checks (extraEvalLocked) on a request about
+// to be routed, read as its interception will read it: a standard main turn of the caller whose
+// rules cover every model it names. It assumes no mode or offer: a turn of another mode, or one no
+// rule covers, gets nothing from the preference; an account it would place on is looked at whether
+// or not the proxy will offer it. A replacement waits for such an account, and for one whose
+// reading does not say, because the request may draw on the account's extra usage first.
+func (s *State) routeExtraLocked(id RouteIdentity, model string, facts RequestFacts, now time.Time) string {
+	var auto []policy.PayerRule
+	for _, r := range s.cfg.ClaudeExtraUsage {
+		if r.Mode == ModeStandard && r.Automatic {
+			auto = append(auto, r)
+		}
+	}
+	if len(auto) == 0 || !id.Main() || id.Protocol != "claude" || facts.Mode != ModeStandard || facts.Variant {
+		return routeExtraNone
+	}
+	x := &execution{root: id.Root, model: model, requested: model, identity: id, facts: facts}
+	e := extraEval{active: true, automatic: true, exec: x, qualified: true, models: x.models()}
+	if e.rules, e.check = s.coverLocked(auto, e); e.check != nil {
+		return routeExtraNone
+	}
+	out := routeExtraNone
+	for _, c := range s.creds {
+		if !s.coveredLocked(e, c, now) {
+			continue
+		}
+		extra := s.extraUsage(s.sameAccountLocked(c), now)
+		switch {
+		case extra.Stale || extra.ReasonCode != "extra_usage_some_left" && extra.ReasonCode != "extra_usage_off" &&
+			extra.ReasonCode != "extra_usage_used_up":
+			out = routeExtraUnknown
+		case extra.ReasonCode == "extra_usage_some_left":
+			return routeExtraServes
+		}
+	}
+	return out
 }
 
 // preferLocked is the account the preference puts first among the offered accounts that cannot

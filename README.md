@@ -571,13 +571,13 @@ line left from before 0.3.0 is ignored.
 <details>
 <summary>Optional policy file in this source build</summary>
 
-**Before adopting v1**, back up the four settings above. Keep them if you rely on a fallback
-map, including the band's mapped alert, or values such as a 90-minute poll interval. An upgrade
-alone keeps the old first turn. Once v1 takes effect, a session header alone cannot authorize
-an automatic first-turn fallback within a provider. That needs verified caller scope.
+**Before adopting v1**, back up the four settings above. Keep them if you rely on the band's
+mapped alert, a fallback to another provider, or values such as a 90-minute poll interval. An
+upgrade alone keeps the old first turn. Once v1 takes effect, a session header alone cannot
+authorize an automatic first-turn fallback within a provider. That needs verified caller scope.
 While v1 is active, this build blocks requests matching a saved automatic route. Use Back
-in the band to remove that route. The manual switch menu remains available. This build
-accepts no new replacement rules.
+in the band to remove that route. The manual switch menu remains available. A legacy
+`fallback_map` is not read under v1: write the orders again inside `policy`.
 
 1. Under `plugins.configs.quota-pilot`, add `policy: {version: 1}` for the
    [shipped defaults](plugin/policy/default.yaml). You can set `idle_poll_minutes` from 1 to 60,
@@ -599,14 +599,27 @@ accepts no new replacement rules.
    [Account order](docs/architecture.md#account-order)). An account ready only because its 5-hour
    window resets within `refill_soon_minutes` still ranks under `most_left` by what that window
    reads. `switching` sets `refill_soon_minutes` (0 to 60), `move_after_idle_hours` and
-   `return_after_idle_hours` (0 to 23). Other features require their defaults. The
-   [example](plugin/policy/example.yaml) illustrates unsupported options and will be rejected.
+   `return_after_idle_hours` (0 to 23). `fallback_map` gives each requested model its own
+   replacement order of up to 8 steps, such as
+   `'claude:claude-fable*': [{provider: claude, model: claude-opus-5-5, mode: auto}]`. A key is
+   `provider:model`, `provider:prefix*` or `provider:*`: the exact key wins, then the longest
+   prefix. An empty list means no replacement, and deleting a key lets a broader one apply. Only
+   a verified caller's main turn walks the order, and only once every account serving the
+   requested model reads fresh as used up and no extra usage payer rule above can serve it. Each
+   `auto` step on the same provider runs when an account serves it with quota left and the
+   conversation fits. A step that cannot be judged, an `ask` step, or a step on another provider
+   (not run yet) ends the walk. The replacement never follows its own model's order. The checker
+   rejects a step naming its own key's model, duplicates, automatic cycles, malformed keys,
+   automatic steps to another provider, unversioned names such as `claude-opus-latest`, and more
+   than 256 keys. `transfer` must keep its default, as in the
+   [example](plugin/policy/example.yaml).
 2. From `plugin/`, run `go run ./cmd/check-policy < snippet.yaml` on the plugin settings alone,
    including the `policy:` key, before applying them. This catches duplicate keys a host may
    discard. With the management key, the running proxy's `validate` and `preview`
    [policy operations](docs/architecture.md#policy-operations) give the same digest and show
-   which account a named request would get under the draft, without writing anything. The page's
-   **Settings** view runs the same checks on a draft you stage there.
+   which account and model a named request would get under the draft, with each replacement step
+   and why, without writing anything. The page's **Settings** view runs the same checks on a draft
+   you stage there.
    The panel hides all four fields on registration while `policy` is present.
    Editing is file-only. A cached form cannot override the policy.
 3. After reload, check the authenticated [snapshot](docs/architecture.md#policy-files).
@@ -795,7 +808,7 @@ Be specific: paths, commands, names, numbers. Write in the language the user wri
 | Codex says a hook exited with code 7 or 22 | quota-pilot 0.3.0 has no Codex hooks: remove the two from `~/.codex/config.toml`. |
 | An account has no 5-hour window | Press **Refresh** and check for a failed read. A no-limit note means the plan has no such limit. Without that note, the window may still be unread. See [band quota tiles](#in-claude-code) and [quota readings](docs/architecture.md#reading-quota). |
 | The band has no `Weekly Fable` tile | From 0.1.19 a proxied Claude account with no 5-hour limit shows Fable in the freed place for every model, regardless of which limit has less left. Plans with a 5-hour limit keep the existing two tiles and show the model's weekly limit only when tighter. Codex accounts and direct logins have no separate Fable tile; Claude Code reports no Fable limit for direct logins. |
-| A session on Fable stops when Fable's weekly limit runs out | With [legacy settings](#configuration), add `claude-fable: claude-opus-5-5` to `fallback_map`. Set `upstream.claude.model-level-cooling: true` so a refusal on Fable doesn't block every model on that account. With v1, use `back` if a saved route is suspended and choose an available model with `/model`. |
+| A session on Fable stops when Fable's weekly limit runs out | With [legacy settings](#configuration), add `claude-fable: claude-opus-5-5` to `fallback_map`. Set `upstream.claude.model-level-cooling: true` so a refusal on Fable doesn't block every model on that account. With v1, use `back` if a saved route is suspended, then add `'claude:claude-fable*': [{provider: claude, model: claude-opus-5-5, mode: auto}]` to `policy.fallback_map`. |
 | Usage's `Weekly Fable` is mostly `Used before the first reading` | quota-pilot logs Fable's readings from 0.2.3 on. What Fable had used by an account's first reading cannot be split by project or session; it stays one row, and its days hatched, until that account's Fable week resets. Nothing to do. |
 | The ledger has no `Weekly Fable` meter | Press **Refresh** and check any read failures. A no-limit note naming Fable means the displayed accounts report no separate Fable quota, so Fable uses their week. Without that note, its limit may still be unread. See [quota readings](docs/architecture.md#reading-quota). |
 | The band says `Switched d••• → k••• · reason not recorded` | quota-pilot is older than the band and does not record why a session moved: update it from the panel's Plugin Store. |

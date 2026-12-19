@@ -1,0 +1,230 @@
+package core
+
+import (
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
+)
+
+// Each requested model owns its replacement order (docs/adr/0015): under policy v1 a request reads
+// only the order of the fallback_map source it matches, once, and never a destination's own order.
+// replacementLocked walks it for the route and for the previews alike, changing nothing.
+
+// Outcomes of a walk (Replacement.Outcome).
+const (
+	ReplaceRequested = "requested" // the request runs on the model it asked for
+	ReplaceTarget    = "replace"   // a local automatic replacement runs instead
+)
+
+// Why a walk ends where it does (Replacement.ReasonCode), each beside its sentence.
+const (
+	ReplaceUnrouted        = "provider_unrouted"  // quota-pilot routes Claude and Codex requests only
+	ReplaceNoRule          = "no_rule"            // no source matches the requested model
+	ReplaceRuleEmpty       = "rule_empty"         // the matched source lists no replacement
+	ReplaceNotMain         = "not_main"           // reason_params.why: not a qualified main turn
+	ReplaceSourceAvailable = "source_available"   // an account serving the model can still serve it
+	ReplaceSourceUnread    = "source_unread"      // some serving account's reading is missing or stale
+	ReplaceSourceUnchecked = "source_unchecked"   // the accounts serving the model are not all known
+	ReplaceSourceUnserved  = "source_unserved"    // no enabled account serves the model
+	ReplaceExtraServes     = "same_model_extra"   // an automatic payer rule lets an account serve the model on extra usage
+	ReplaceExtraUnknown    = "extra_usage_unread" // such an account's extra usage reading is missing or stale
+	ReplaceChosen          = "replaced"           // reason_params.model: the step chosen
+	ReplaceOrderSpent      = "order_spent"        // every step was used up or not served
+	ReplaceStepStopped     = "step_stopped"       // reason_params.step: the position of the step that stopped the walk
+)
+
+// Outcomes of one step (ReplacementStep.Outcome).
+const (
+	StepChosen     = "chosen"
+	StepSkipped    = "skipped"     // known unusable: the walk goes on to the next step
+	StepStopped    = "stopped"     // it cannot be checked or used safely: the walk ends here
+	StepNotReached = "not_reached" // the walk ended before it
+)
+
+// Why a step comes out as it does (ReplacementStep.ReasonCode).
+const (
+	StepReplacement    = "replacement_chosen"
+	StepCrossing       = "crossing_inactive" // another provider: inactive for dispatch in this build
+	StepAsk            = "ask_unavailable"   // a step that asks: no confirmation exists in this build
+	StepUnchecked      = "target_unchecked"  // the accounts serving it are not all known
+	StepUnserved       = "target_unserved"   // no enabled account serves it
+	StepUsedUp         = "target_used_up"    // every account serving it is used up, a shared limit included
+	StepContextUnknown = "context_unknown"   // its context size is not known
+	StepTooLong        = "target_unfit"      // reason_params.need, limit: the conversation does not fit it
+	StepWalkEnded      = "not_reached"
+)
+
+var replaceReasons = map[string]string{
+	ReplaceUnrouted:        "quota-pilot replaces the models of Claude and Codex requests only",
+	ReplaceNoRule:          "no replacement order matches this model",
+	ReplaceRuleEmpty:       "the replacement order of this model is empty",
+	ReplaceNotMain:         "only a main turn from a caller the proxy accepted can take a replacement",
+	ReplaceSourceAvailable: "an account serving this model can still serve it",
+	ReplaceSourceUnread:    "a reading of an account serving this model is missing or stale",
+	ReplaceSourceUnchecked: "the accounts serving this model are not all known",
+	ReplaceSourceUnserved:  "no enabled account serves this model",
+	ReplaceExtraServes:     "an automatic payer rule lets an account serve this model on Claude extra usage first",
+	ReplaceExtraUnknown:    "the Claude extra usage reading of an account a payer rule names is missing or stale",
+	ReplaceChosen:          "used up on every account; automatic replacement",
+	ReplaceOrderSpent:      "used up on every account; every replacement in its order is used up or not served",
+	ReplaceStepStopped:     "used up on every account; a step of its order cannot run",
+	StepReplacement:        "the first step that can serve",
+	StepCrossing:           "a replacement on another provider is not available in this build",
+	StepAsk:                "a step that asks for confirmation is not available in this build",
+	StepUnchecked:          "the accounts serving this model are not all known",
+	StepUnserved:           "no enabled account serves this model",
+	StepUsedUp:             "used up on every account serving it",
+	StepContextUnknown:     "its context size is not known",
+	StepTooLong:            "the conversation is too long for it",
+	StepWalkEnded:          "the walk ended before this step",
+}
+
+// Replacement is one walk of a requested model's replacement order: the source it matched, what
+// came of the model itself, and each step with what came of it.
+type Replacement struct {
+	Provider   string            `json:"provider"`
+	Model      string            `json:"model"`
+	Source     string            `json:"source,omitempty"`
+	Outcome    string            `json:"outcome"`
+	ReasonCode string            `json:"reason_code"`
+	Reason     string            `json:"reason"`
+	Params     map[string]string `json:"reason_params,omitempty"`
+	Steps      []ReplacementStep `json:"steps"`
+	// Uncertain names what a preview takes as given (UncertainCaller).
+	Uncertain []string `json:"uncertain,omitempty"`
+
+	chosen *policy.Target
+}
+
+// ReplacementStep is one destination of the order as the walk met it.
+type ReplacementStep struct {
+	Provider   string            `json:"provider"`
+	Model      string            `json:"model"`
+	Mode       string            `json:"mode"`
+	Outcome    string            `json:"outcome"`
+	ReasonCode string            `json:"reason_code"`
+	Reason     string            `json:"reason"`
+	Params     map[string]string `json:"reason_params,omitempty"`
+}
+
+// UncertainCaller: a preview names no caller, so it walks as a qualified main turn whose caller no
+// payer rule names.
+const UncertainCaller = "caller_assumed"
+
+// walkInput is what a walk reads of the request.
+type walkInput struct {
+	provider, model string
+	need            int // the tokens the turn needs on a replacement
+	// notMain is why the request cannot take a replacement, "" for a qualified main turn.
+	notMain  string
+	identity RouteIdentity
+	facts    RequestFacts
+}
+
+// replacementLocked walks the requested model's own order under the running policy: the source
+// must be used up on every account serving it, on fresh readings of a known membership, with no
+// automatic payer rule to serve it on extra usage first; then the first step that is local,
+// automatic, served, not used up and fits is chosen. It reads and changes nothing else.
+func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
+	w := Replacement{Provider: in.provider, Model: in.model, Outcome: ReplaceRequested, Steps: []ReplacementStep{}}
+	source, order, found := policy.Rule(s.cfg.ReplacementOrder, in.provider, in.model)
+	w.Source = source
+	for _, t := range order {
+		w.Steps = append(w.Steps, ReplacementStep{Provider: t.Provider, Model: t.Model, Mode: t.Mode, Outcome: StepNotReached,
+			ReasonCode: StepWalkEnded, Reason: replaceReasons[StepWalkEnded]})
+	}
+	end := func(code string, params map[string]string) Replacement {
+		w.ReasonCode, w.Reason, w.Params = code, replaceReasons[code], params
+		return w
+	}
+	switch {
+	case !slices.Contains(policy.OrderProviders, in.provider):
+		return end(ReplaceUnrouted, nil)
+	case !found:
+		return end(ReplaceNoRule, nil)
+	case len(order) == 0:
+		return end(ReplaceRuleEmpty, nil)
+	case in.notMain != "":
+		return end(ReplaceNotMain, map[string]string{"why": in.notMain})
+	}
+	v := s.servingLocked(in.provider, in.model, now)
+	switch {
+	case v.Status == StopUnchecked:
+		return end(ReplaceSourceUnchecked, nil)
+	case v.Status == StopUnserved:
+		return end(ReplaceSourceUnserved, nil)
+	case v.Health == "healthy":
+		return end(ReplaceSourceAvailable, nil)
+	case v.Health != "exhausted":
+		return end(ReplaceSourceUnread, nil)
+	}
+	switch s.routeExtraLocked(in.identity, in.model, in.facts, now) {
+	case routeExtraServes:
+		return end(ReplaceExtraServes, nil)
+	case routeExtraUnknown:
+		return end(ReplaceExtraUnknown, nil)
+	}
+	for i, t := range order {
+		step := &w.Steps[i]
+		outcome, code, params := s.stepLocked(in, t, now)
+		step.Outcome, step.ReasonCode, step.Reason, step.Params = outcome, code, replaceReasons[code], params
+		switch outcome {
+		case StepChosen:
+			w.chosen = &order[i]
+			w.Outcome = ReplaceTarget
+			return end(ReplaceChosen, map[string]string{"model": t.Model})
+		case StepStopped:
+			return end(ReplaceStepStopped, map[string]string{"step": strconv.Itoa(i + 1)})
+		}
+	}
+	return end(ReplaceOrderSpent, nil)
+}
+
+// stepLocked is what comes of one step once the source is used up: a destination on another
+// provider, or one that asks, stops the walk, as does a membership or a fit that cannot be checked;
+// a destination known not to serve, or used up on every account serving it, is skipped.
+func (s *State) stepLocked(in walkInput, t policy.Target, now time.Time) (outcome, code string, params map[string]string) {
+	if t.Provider != in.provider {
+		return StepStopped, StepCrossing, nil
+	}
+	if t.Mode != "auto" {
+		return StepStopped, StepAsk, nil
+	}
+	v := s.servingLocked(t.Provider, t.Model, now)
+	switch {
+	case v.Status == StopUnchecked:
+		return StepStopped, StepUnchecked, nil
+	case v.Status == StopUnserved:
+		return StepSkipped, StepUnserved, nil
+	case v.Health == "exhausted":
+		return StepSkipped, StepUsedUp, nil
+	}
+	limit := s.contextLengthLocked(t.Model)
+	switch {
+	case limit == 0:
+		return StepStopped, StepContextUnknown, nil
+	case in.need > limit:
+		return StepStopped, StepTooLong, map[string]string{"need": strconv.Itoa(in.need), "limit": strconv.Itoa(limit)}
+	}
+	return StepChosen, StepReplacement, nil
+}
+
+// note is the walk's word for the session's route note: why a model that ran out took no
+// replacement; "" when it took one, or when there was nothing to replace.
+func (w Replacement) note() string {
+	switch w.ReasonCode {
+	case ReplaceChosen, ReplaceUnrouted, ReplaceNoRule, ReplaceRuleEmpty, ReplaceNotMain, ReplaceSourceAvailable:
+		return ""
+	case ReplaceStepStopped:
+		for _, step := range w.Steps {
+			if step.Outcome == StepStopped {
+				return w.Model + " is used up; its replacement " + step.Model + " cannot run: " + step.Reason
+			}
+		}
+	case ReplaceOrderSpent:
+		return w.Model + " is used up; every replacement in its order is used up or not served"
+	}
+	return "no automatic replacement for " + w.Model + ": " + w.Reason
+}

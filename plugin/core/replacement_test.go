@@ -1,0 +1,350 @@
+package core
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
+)
+
+const (
+	sonnet = "claude-sonnet-5-5"
+	sol    = "gpt-6.1-sol"
+)
+
+// claudes are the two Claude accounts of the shared inventory.
+var claudes = []string{inventory[0].ID, inventory[1].ID}
+
+func auto(model string) policy.Target {
+	return policy.Target{Provider: ProviderOfModel(model), Model: model, Mode: "auto"}
+}
+
+func ask(model string) policy.Target {
+	return policy.Target{Provider: ProviderOfModel(model), Model: model, Mode: "ask"}
+}
+
+// policyOrder is Fable used up on both Claude accounts, with this replacement order active under
+// policy v1: both accounts serve Fable, Opus and Sonnet, and the Codex account Astra and Sol. The
+// route input is a verified main turn of session s1.
+func policyOrder(t *testing.T, order map[string][]policy.Target) (*State, *clock, RouteInput) {
+	t.Helper()
+	s, c, in := fableSetup(t, Config{Policy: policy.Status{Present: true, Mode: "policy"}, ReplacementOrder: order})
+	s.UpdateRegistry(registered(fable, opus, sonnet))
+	fableLeft(s, c, claudes[0], 0)
+	fableLeft(s, c, claudes[1], 0)
+	in.Identity = mainTurn("scope-a")
+	return s, c, in
+}
+
+// registered is both Claude accounts serving these models, and the Codex account Astra and Sol.
+func registered(claude ...string) []Registered {
+	return []Registered{{ID: claudes[0], Provider: "claude", Models: claude}, {ID: claudes[1], Provider: "claude", Models: claude},
+		{ID: "codex-a", Provider: "codex", Models: []string{astra, sol}}}
+}
+
+// walk is what the draft preview says of a main turn for model under the running settings.
+func walk(s *State, model string, input int) Replacement {
+	_, w, _ := s.PreviewDraft(s.Config(), DraftRequest{Provider: ProviderOfModel(model), Model: model, Main: true, InputTokens: input})
+	return w
+}
+
+// outcomes is each step's outcome and reason code, in order.
+func outcomes(w Replacement) string {
+	var out []string
+	for _, step := range w.Steps {
+		out = append(out, step.Model+" "+step.Outcome+" "+step.ReasonCode)
+	}
+	return strings.Join(out, ", ")
+}
+
+// P2-3: each requested model reads the order of the one source it matches, once: exact before the
+// longest prefix before the provider's star, an empty order rules out a broader one, and a step on
+// another provider, one that asks, or one that cannot be checked or fits not ends the walk, while
+// one known not to serve or used up is passed over. The preview and the route agree on every case.
+func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		order  map[string][]policy.Target
+		adjust func(*State, *clock, *RouteInput)
+		source string
+		code   string
+		steps  string
+		model  string // the replacement the route sends the turn to, "" for none
+	}{
+		{name: "exact before prefix before provider",
+			order:  map[string][]policy.Target{"claude:*": {auto(sonnet)}, "claude:claude-fable*": {auto(sonnet)}, "claude:claude-fable-5-2": {auto(opus)}},
+			source: "claude:claude-fable-5-2", code: ReplaceChosen, steps: opus + " chosen replacement_chosen", model: opus},
+		{name: "longest prefix before provider",
+			order:  map[string][]policy.Target{"claude:*": {auto(sonnet)}, "claude:claude-fable*": {auto(opus)}, "claude:claude*": {auto(sonnet)}},
+			source: "claude:claude-fable*", code: ReplaceChosen, steps: opus + " chosen replacement_chosen", model: opus},
+		{name: "provider star",
+			order:  map[string][]policy.Target{"claude:*": {auto(opus)}, "claude:claude-opus-5-5": {}},
+			source: "claude:*", code: ReplaceChosen, steps: opus + " chosen replacement_chosen", model: opus},
+		{name: "an empty order rules out the broader one",
+			order:  map[string][]policy.Target{"claude:*": {auto(opus)}, "claude:claude-fable-5-2": {}},
+			source: "claude:claude-fable-5-2", code: ReplaceRuleEmpty},
+		{name: "no source matches",
+			order: map[string][]policy.Target{"claude:claude-opus*": {auto(sonnet)}},
+			code:  ReplaceNoRule},
+		{name: "another provider stops the walk",
+			order:  map[string][]policy.Target{"claude:claude-fable*": {ask(sol), auto(opus)}},
+			source: "claude:claude-fable*", code: ReplaceStepStopped,
+			steps: sol + " stopped crossing_inactive, " + opus + " not_reached not_reached"},
+		{name: "a step that asks stops the walk",
+			order:  map[string][]policy.Target{"claude:claude-fable*": {ask(opus), auto(sonnet)}},
+			source: "claude:claude-fable*", code: ReplaceStepStopped,
+			steps: opus + " stopped ask_unavailable, " + sonnet + " not_reached not_reached"},
+		{name: "a model no account serves is passed over",
+			order:  map[string][]policy.Target{"claude:claude-fable*": {auto("claude-haiku-4-5"), auto(opus)}},
+			source: "claude:claude-fable*", code: ReplaceChosen,
+			steps: "claude-haiku-4-5 skipped target_unserved, " + opus + " chosen replacement_chosen", model: opus},
+		{name: "a used-up destination is passed over, its own order never read",
+			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}, "claude:claude-opus*": {auto(sonnet)}},
+			adjust: func(s *State, c *clock, _ *RouteInput) {
+				for _, id := range claudes {
+					s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ResetAt: c.t.Add(48 * time.Hour), ObservedAt: c.t}})
+				}
+			},
+			source: "claude:claude-fable*", code: ReplaceOrderSpent, steps: opus + " skipped target_used_up"},
+		{name: "a shared week spent leaves every step used up",
+			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}},
+			adjust: func(s *State, c *clock, _ *RouteInput) {
+				for _, id := range claudes {
+					weeklyOnly(s, c, id, 0, 3*24*time.Hour)
+					fableLeft(s, c, id, 0)
+				}
+			},
+			source: "claude:claude-fable*", code: ReplaceOrderSpent,
+			steps: opus + " skipped target_used_up, " + sonnet + " skipped target_used_up"},
+		{name: "a destination of unknown membership stops the walk",
+			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}},
+			adjust: func(s *State, _ *clock, _ *RouteInput) {
+				s.UpdateRegistry(append(registered(fable, opus, sonnet), Registered{ID: "claude-c", Provider: "claude", Models: []string{opus}}))
+			},
+			source: "claude:claude-fable*", code: ReplaceStepStopped,
+			steps: opus + " stopped target_unchecked, " + sonnet + " not_reached not_reached"},
+		{name: "a destination of unknown context size stops the walk",
+			order: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-team-9"), auto(opus)}},
+			adjust: func(s *State, _ *clock, _ *RouteInput) {
+				s.UpdateRegistry(registered(fable, "claude-team-9", opus))
+			},
+			source: "claude:claude-fable*", code: ReplaceStepStopped,
+			steps: "claude-team-9 stopped context_unknown, " + opus + " not_reached not_reached"},
+		{name: "a conversation too long for the destination stops the walk",
+			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}},
+			adjust: func(_ *State, _ *clock, in *RouteInput) {
+				in.BodyBytes = 3 * 1000000
+			},
+			source: "claude:claude-fable*", code: ReplaceStepStopped, steps: opus + " stopped target_unfit"},
+		{name: "a model that can still serve keeps its turn",
+			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}},
+			adjust: func(s *State, c *clock, _ *RouteInput) {
+				c.add(4 * 24 * time.Hour) // past Fable's reset
+				for _, id := range claudes {
+					weeklyOnly(s, c, id, 0.5, 3*24*time.Hour)
+					fableLeft(s, c, id, 0.4)
+				}
+			},
+			source: "claude:claude-fable*", code: ReplaceSourceAvailable, steps: opus + " not_reached not_reached"},
+		{name: "a stale reading of a serving account keeps its turn",
+			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}},
+			adjust: func(s *State, c *clock, _ *RouteInput) {
+				c.add(time.Hour)
+				weeklyOnly(s, c, claudes[0], 0.5, 3*24*time.Hour)
+				fableLeft(s, c, claudes[0], 0)
+			},
+			source: "claude:claude-fable*", code: ReplaceSourceUnread, steps: opus + " not_reached not_reached"},
+		{name: "unknown membership of the model keeps its turn",
+			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}},
+			adjust: func(s *State, _ *clock, _ *RouteInput) {
+				s.UpdateRegistry(nil)
+			},
+			source: "claude:claude-fable*", code: ReplaceSourceUnchecked, steps: opus + " not_reached not_reached"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c, in := policyOrder(t, tc.order)
+			if tc.adjust != nil {
+				tc.adjust(s, c, &in)
+			}
+			s.UpdateInventory(inventory) // read just now
+			w := walk(s, fable, needOf(&session{}, in)-outputReserveTokens)
+			if w.Source != tc.source || w.ReasonCode != tc.code || outcomes(w) != tc.steps || (w.Outcome == ReplaceTarget) != (tc.model != "") {
+				t.Fatalf("walk: source %q, %s %s, steps %q", w.Source, w.Outcome, w.ReasonCode, outcomes(w))
+			}
+			d := s.Route(in)
+			if d.Handled != (tc.model != "") || d.Model != tc.model {
+				t.Fatalf("route %+v, walk %s", d, w.ReasonCode)
+			}
+			note := s.Build().Sessions["s1"].RouteNote
+			if (note == "") != (w.note() == "") || note != w.note() {
+				t.Fatalf("route note %q, walk note %q", note, w.note())
+			}
+		})
+	}
+}
+
+// A request that is not a qualified main turn walks nothing: its steps are listed, none reached.
+func TestOnlyAMainTurnWalksTheOrder(t *testing.T) {
+	s, _, _ := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}})
+	_, w, _ := s.PreviewDraft(s.Config(), DraftRequest{Provider: "claude", Model: fable})
+	if w.ReasonCode != ReplaceNotMain || w.Params["why"] != PurposeSide || outcomes(w) != opus+" not_reached not_reached" {
+		t.Fatalf("side request: %+v", w)
+	}
+	_, w, _ = s.PreviewDraft(s.Config(), DraftRequest{Provider: "gemini", Model: "gemini-3-pro", Main: true})
+	if w.ReasonCode != ReplaceUnrouted {
+		t.Fatalf("Gemini request: %+v", w)
+	}
+}
+
+// Legacy settings never read a policy order, and policy v1 never reads the flat map: the two are
+// never blended.
+func TestLegacySettingsAndPolicyOrdersNeverBlend(t *testing.T) {
+	both := Config{FallbackMap: map[string]string{"claude-fable": sonnet},
+		ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}}}
+	for _, tc := range []struct{ mode, model string }{{"legacy", sonnet}, {"policy", opus}} {
+		s, _, in := policyOrder(t, nil)
+		cfg := both
+		cfg.Policy = policy.Status{Present: tc.mode == "policy", Mode: tc.mode}
+		s.SetConfig(cfg)
+		if d := s.Route(in); !d.Handled || d.Model != tc.model {
+			t.Fatalf("%s: %+v", tc.mode, d)
+		}
+	}
+}
+
+// A route a policy replacement committed is carried through the session's main turns, ends by
+// itself once Fable serves again and the session has rested, and when its destination runs out the
+// next main turn walks Fable's order again from its start.
+func TestACommittedReplacementIsCarriedAndDecidedAgain(t *testing.T) {
+	s, c, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}})
+	// ledger is the route lines written since it was last read: event, note, model and the model the
+	// route stands in for.
+	ledger := func() string {
+		var out []string
+		for _, e := range s.TakeLog() {
+			if e.Ev == EventRoute || e.Ev == EventRouteEnd {
+				from := ""
+				if e.Cause != nil {
+					from = " for " + e.Cause.Model
+				}
+				out = append(out, e.Ev+" "+e.Note+" "+e.Model+from)
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	commit := func(trace, model string) {
+		t.Helper()
+		if d := s.Route(in); !d.Handled || d.Model != model {
+			t.Fatalf("%s: %+v", trace, d)
+		}
+		if lines := ledger(); !strings.HasPrefix(lines, EventRouteEnd) && lines != "" {
+			t.Fatalf("%s: a route line before the turn succeeded: %s", trace, lines)
+		}
+		interceptedAs(s, trace, mainTurn("scope-a"), model)
+		servedAs(s, trace, "key-a", "scope-a", model, false)
+		if r := routeOf(s); r == nil || r.Model != model || r.From != fable || !r.Auto {
+			t.Fatalf("%s: route %+v", trace, r)
+		}
+	}
+	commit("t1", opus)
+	if got := ledger(); got != EventRoute+" auto "+opus+" for "+fable {
+		t.Fatalf("Ledger lines %q", got)
+	}
+	c.add(time.Minute)
+	if d := s.Route(in); !d.Handled || d.Model != opus {
+		t.Fatalf("the next main turn left the route: %+v", d)
+	}
+	// Opus runs out: the next main turn walks Fable's order again and takes Sonnet.
+	for _, id := range claudes {
+		s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ResetAt: c.t.Add(48 * time.Hour), ObservedAt: c.t}})
+	}
+	s.UpdateInventory(inventory)
+	commit("t2", sonnet)
+	if got := ledger(); got != EventRoute+" auto "+sonnet+" for "+fable {
+		t.Fatalf("Ledger lines %q", got)
+	}
+	// Fable serves again and the session rests past its cache: the route ends on the next main turn.
+	c.add(2 * time.Hour)
+	for _, id := range claudes {
+		weeklyOnly(s, c, id, 0.5, 3*24*time.Hour)
+		fableLeft(s, c, id, 0.6)
+		s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0.5, ResetAt: c.t.Add(48 * time.Hour), ObservedAt: c.t}})
+	}
+	s.UpdateInventory(inventory)
+	if d := s.Route(in); d.Handled || routeOf(s) != nil {
+		t.Fatalf("the route outlived Fable's return: %+v, %+v", d, routeOf(s))
+	}
+	if got := ledger(); got != EventRouteEnd+" auto "+sonnet {
+		t.Fatalf("Ledger lines %q", got)
+	}
+}
+
+// F3, F12: a Codex Responses main turn, named by its identity alone, takes Sol when Astra is used up
+// on every account serving it and the account serving Sol has its own quota left; the route starts
+// only on that turn's success.
+func TestACodexMainTurnTakesSolWhenAstraIsUsedUp(t *testing.T) {
+	s, c, _ := policyOrder(t, map[string][]policy.Target{"codex:gpt-6.3-astra": {auto(sol)}})
+	codex := append(slices.Clone(inventory), CredInfo{ID: "codex-b", Provider: "codex"})
+	s.UpdateInventory(codex)
+	s.UpdateRegistry(append(registered(fable, opus)[:2], Registered{ID: "codex-a", Provider: "codex", Models: []string{astra}},
+		Registered{ID: "codex-b", Provider: "codex", Models: []string{sol}}))
+	poll := func(id, used string) {
+		s.ReadUsage(id, "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":`+used+
+			`,"reset_after_seconds":86400}}}`), c.t)
+	}
+	poll("codex-a", "100")
+	poll("codex-b", "20")
+	id := RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t1", Purpose: PurposeMain}
+	in := RouteInput{RequestedModel: astra, Available: []string{"claude", "codex"}, Identity: id}
+	if w := walk(s, astra, 0); w.ReasonCode != ReplaceChosen || outcomes(w) != sol+" chosen replacement_chosen" {
+		t.Fatalf("walk: %s %s", w.ReasonCode, outcomes(w))
+	}
+	if d := s.Route(in); !d.Handled || d.Provider != "codex" || d.Model != sol || s.routes["codex:t1"].Model != "" {
+		t.Fatalf("a Codex main turn: %+v", d)
+	}
+	s.Intercept(InterceptInput{TraceID: "c1", Format: "openai-response", RequestedModel: astra, Model: sol, Tools: 1, Identity: id})
+	s.Observe(Usage{RequestID: "r1", TraceID: "c1", Provider: "codex", Model: sol, SessionID: "codex:t1", AuthID: "codex-b",
+		ClientKey: "key-a", Scope: "scope-a", RequestedAt: s.now()})
+	if r := s.routes["codex:t1"]; r.Model != sol || r.From != astra || !r.qualified {
+		t.Fatalf("the Codex success did not start the route: %+v", r)
+	}
+	// Sol's account used up too: a new Codex session keeps Astra.
+	poll("codex-b", "100")
+	other := RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t2", Purpose: PurposeMain}
+	if d := s.Route(RouteInput{RequestedModel: astra, Available: []string{"codex"}, Identity: other}); d.Handled {
+		t.Fatalf("Astra was replaced by a used-up Sol: %+v", d)
+	}
+}
+
+// Same-model service first (ticket 20b): a turn an automatic payer rule may serve on Claude extra
+// usage keeps its own model, and so does one whose extra usage reading does not say; only a reading
+// that says the account cannot pay lets the walk go on.
+func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
+	f := newExtraFix(t)
+	f.s.SetConfig(Config{Policy: policy.Status{Present: true, Mode: "policy"}, ClaudeExtraUsage: []policy.PayerRule{f.rule("c", xOpus)},
+		ReplacementOrder: map[string][]policy.Target{"claude:claude-opus*": {auto(xSonnet)}}})
+	f.s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "c", Provider: "claude"}})
+	id := RouteIdentity{Scope: xScope, Protocol: "claude", Root: "claude:s1", Purpose: PurposeMain}
+	in := RouteInput{Session: "s1", RequestedModel: xOpus, Available: []string{"claude"}, Identity: id, Facts: RequestFacts{Mode: ModeStandard}}
+	note := func() string { return f.s.Build().Sessions["s1"].RouteNote }
+	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), replaceReasons[ReplaceExtraServes]) {
+		t.Fatalf("extra usage with some left: %+v, %q", d, note())
+	}
+	// A Fast turn gets nothing from the payer rule: the walk goes on (the shared week leaves Sonnet
+	// used up too).
+	fast := in
+	fast.Facts.Mode = ModeFast
+	if d := f.s.Route(fast); d.Handled || !strings.Contains(note(), "every replacement in its order is used up") {
+		t.Fatalf("a Fast turn: %+v, %q", d, note())
+	}
+	f.set("c", 100, `{"is_enabled":true}`)
+	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), replaceReasons[ReplaceExtraUnknown]) {
+		t.Fatalf("extra usage left unknown: %+v, %q", d, note())
+	}
+	f.set("c", 100, `{"is_enabled":false}`)
+	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), "every replacement in its order is used up") {
+		t.Fatalf("extra usage off: %+v, %q", d, note())
+	}
+}

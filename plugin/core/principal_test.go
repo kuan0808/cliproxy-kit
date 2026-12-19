@@ -30,10 +30,13 @@ func interceptedAs(s *State, trace string, id RouteIdentity, model string) Inter
 		Tools: 1, Tier: "auto", Identity: id})
 }
 
+// fableOrder is a policy's replacement order of Fable: Opus, by itself.
+var fableOrder = map[string][]policy.Target{"claude:claude-fable*": {{Provider: "claude", Model: opus, Mode: "auto"}}}
+
 func policyFable(t *testing.T) (*State, *clock, RouteInput) {
 	t.Helper()
-	s, c, in := fableSetup(t, Config{Policy: policy.Status{Present: true, Mode: "policy"},
-		FallbackMap: map[string]string{"claude-fable": opus}})
+	s, c, in := fableSetup(t, Config{Policy: policy.Status{Present: true, Mode: "policy"}, ReplacementOrder: fableOrder})
+	s.UpdateRegistry(registered(fable, opus))
 	fableLeft(s, c, "claude-a", 0)
 	fableLeft(s, c, "claude-b", 0)
 	return s, c, in
@@ -88,6 +91,7 @@ func TestACommittedPolicyRouteIsDecidedAfreshAfterARestart(t *testing.T) {
 	}
 	r := New("boot-2", c.now)
 	r.UpdateInventory(inventory)
+	r.UpdateRegistry(registered(fable, opus))
 	r.SetConfig(s.cfg)
 	saved, _ := json.Marshal(s.Export())
 	var p Persisted
@@ -227,13 +231,14 @@ func TestOnlyAVerifiedMainTurnIsReplacedUnderPolicy(t *testing.T) {
 // its own caller apart from another sending the same header.
 func TestLegacyKeepsTheHeaderOnlyFirstTurnAcrossActivation(t *testing.T) {
 	legacy := Config{FallbackMap: map[string]string{"claude-fable": opus}}
-	active := Config{Policy: policy.Status{Present: true, Mode: "policy"}, FallbackMap: legacy.FallbackMap}
+	active := Config{Policy: policy.Status{Present: true, Mode: "policy"}, ReplacementOrder: fableOrder}
 	for _, step := range []struct {
 		name  string
 		cfg   Config
 		route bool
 	}{{"upgraded legacy", legacy, true}, {"active policy v1", active, false}, {"restored legacy", legacy, true}} {
 		s, c, in := fableSetup(t, step.cfg)
+		s.UpdateRegistry(registered(fable, opus))
 		fableLeft(s, c, "claude-a", 0)
 		fableLeft(s, c, "claude-b", 0)
 		in.Identity = mainTurn("")

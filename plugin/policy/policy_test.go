@@ -66,10 +66,22 @@ func TestPolicyFileChecks(t *testing.T) {
 		{"policy: {version: 1, context_lengths: {m: 2147483648}}", "out_of_range"},
 		{"policy: {version: 1, context_lengths: {m: true}}", "expected_number"},
 		{"policy: {version: 1, fallback_map: {'claude:M*': [], 'claude:m*': []}}", "duplicate_key"},
-		{"policy: {version: 1, fallback_map: {'claude:m': [{provider: claude, model: N, mode: auto}, {provider: claude, model: 'n(high)', mode: auto}]}}", "duplicate_target"},
-		{"policy: {version: 1, fallback_map: {'claude:m': [{provider: codex, model: N, mode: auto}]}}", "cross_provider_auto"},
-		{"policy: {version: 1, fallback_map: {'claude:m': [{provider: claude, model: M, mode: auto}]}}", "self_replacement"},
-		{"policy: {version: 1, fallback_map: {'claude:m': [{provider: claude, model: N, mode: auto}]}}", "unsupported"},
+		{"policy: {version: 1, fallback_map: {'claude:M-1': [], 'claude:m-1[1m]': []}}", "duplicate_key"},
+		{"policy: {version: 1, fallback_map: {'claude:m-1': [{provider: claude, model: N-2, mode: auto}, {provider: claude, model: 'n-2(high)', mode: auto}]}}", "duplicate_target"},
+		{"policy: {version: 1, fallback_map: {'claude:m-1': [{provider: codex, model: N-2, mode: auto}]}}", "cross_provider_auto"},
+		{"policy: {version: 1, fallback_map: {'claude:m-1': [{provider: claude, model: M-1, mode: auto}]}}", "self_replacement"},
+		{"policy: {version: 1, fallback_map: {'claude:m-1': [{provider: claude, model: M-1, mode: ask}]}}", "self_replacement"},
+		{"policy: {version: 1, fallback_map: {'gemini:m-1': [{provider: gemini, model: n-2, mode: auto}]}}", "unsupported_provider"},
+		{"policy: {version: 1, fallback_map: {'claude:m-1': [{provider: claude, model: claude-opus-latest, mode: auto}]}}", "unqualified_alias"},
+		{"policy: {version: 1, fallback_map: {'claude:m-1': [{provider: codex, model: gpt, mode: ask}]}}", "unqualified_alias"},
+		{"policy: {version: 1, fallback_map: {'claude:m-1': [{provider: claude, model: n-2, mode: auto}], 'claude:n-2': [{provider: claude, model: m-1, mode: auto}]}}", "automatic_cycle"},
+		{"policy: {version: 1, fallback_map: {'claude:m-1': [{provider: claude, model: n-2, mode: auto}], 'claude:n*': [{provider: claude, model: o-3, mode: auto}], 'claude:o-3': [{provider: claude, model: m-1, mode: auto}]}}", "automatic_cycle"},
+		{"policy: {version: 1, fallback_map: {'claude:*': [{provider: claude, model: claude-opus-5-5, mode: auto}]}}", "automatic_cycle"},
+		{"policy: {version: 1, fallback_map: {'claude:a*b': []}}", "invalid_name"},
+		{"policy: {version: 1, fallback_map: {'claude:**': []}}", "invalid_name"},
+		{"policy: {version: 1, fallback_map: {'claude': []}}", "invalid_name"},
+		{"policy: {version: 1, fallback_map: {'claude:m-1': " + manyTargets(9) + "}}", "array_size"},
+		{"policy: {version: 1, fallback_map: {" + manySources(257) + "}}", "too_many_keys"},
 		{"policy: {version: 1, account_order: {claude: {by: listed, accounts: []}}}", "invalid_order"},
 		{"policy: {version: 1, account_order: {gemini: {by: reset_first}}}", "unsupported_provider"},
 		{"policy: {version: 1, account_order: {claude: {by: listed, accounts: [acc_B2, acc_B2]}}}", "invalid_order"},
@@ -98,6 +110,22 @@ func TestPolicyFileChecks(t *testing.T) {
 	}
 }
 
+func manyTargets(n int) string {
+	var targets []string
+	for i := range n {
+		targets = append(targets, fmt.Sprintf("{provider: claude, model: t-%d, mode: auto}", i))
+	}
+	return "[" + strings.Join(targets, ", ") + "]"
+}
+
+func manySources(n int) string {
+	var sources []string
+	for i := range n {
+		sources = append(sources, fmt.Sprintf("'claude:m-%d': []", i))
+	}
+	return strings.Join(sources, ", ")
+}
+
 func manyNames() string {
 	var names []string
 	for i := range 257 {
@@ -117,7 +145,7 @@ func TestShippedFiles(t *testing.T) {
 			if problem != nil || !reflect.DeepEqual(got.Revision, policy.Defaults()) || got.Revision.Digest != defaultDigest {
 				t.Fatalf("defaults %+v %v", got, problem)
 			}
-		} else if problem == nil || problem.Code != "unsupported" || got.Status.Digest != "" {
+		} else if problem != nil || len(got.Revision.FallbackMap) != 3 || got.Revision.Transfer.Mode != "suggest" {
 			t.Fatalf("example %+v %v", got, problem)
 		}
 	}
@@ -140,8 +168,9 @@ func TestPolicyBoundariesAndExplicitOverrides(t *testing.T) {
 		}
 	}
 	// An explicit rule without targets must not collapse into the empty map.
-	if _, err := policy.Read([]byte("policy: {version: 1, fallback_map: {'claude:m': []}}")); err == nil || err.Code != "unsupported" {
-		t.Fatal(err)
+	empty, err := policy.Read([]byte("policy: {version: 1, fallback_map: {'claude:m': []}}"))
+	if order, found := empty.Revision.FallbackMap["claude:m"]; err != nil || !found || len(order) != 0 || empty.Revision.Digest == policy.Defaults().Digest {
+		t.Fatal(empty.Revision, err)
 	}
 	// An account order is kept as written: the listed references in their order, each method by name.
 	got, err := policy.Read([]byte("policy: {version: 1, account_order: {claude: {by: listed, accounts: [acc_B2, acc_A1]}, codex: {by: most_left}}}"))
@@ -277,12 +306,11 @@ func TestPayerRuleChecks(t *testing.T) {
 	}
 }
 
-// Rules open no guard this build keeps closed: transfer and fallback_map stay default-only.
+// Rules open no guard this build keeps closed: transfer stays default-only.
 func TestPayerRulesKeepOldGuardsClosed(t *testing.T) {
 	rules := "claude_extra_usage: [" + ruleA + ", manual: true, automatic: true}]"
 	for _, tc := range []struct{ fields, path string }{
 		{"transfer: {mode: off}", "policy.transfer.mode"},
-		{"fallback_map: {'claude:m': []}", "policy.fallback_map"},
 	} {
 		_, problem := policy.Read([]byte("policy: {version: 1, " + rules + ", " + tc.fields + "}"))
 		if problem == nil || problem.Code != "unsupported" || problem.Path != tc.path {
@@ -290,7 +318,61 @@ func TestPayerRulesKeepOldGuardsClosed(t *testing.T) {
 		}
 	}
 	caps := policy.Capabilities()
-	if !caps["claude_extra_usage"] || caps["transfer"] || caps["fallback_map"] {
+	if !caps["claude_extra_usage"] || caps["transfer"] || !caps["fallback_map"] {
 		t.Fatal(caps)
+	}
+}
+
+// Each requested model owns its order: an exact source, else the longest prefix before a final
+// star, else the provider's star. An empty order keeps a broader source away; deleting it lets the
+// broader one apply again. Reciprocal steps that ask are legal; a destination's order is never read.
+func TestReplacementOrderMatchesOneSource(t *testing.T) {
+	const base = `policy:
+  version: 1
+  fallback_map:
+    'claude:*': [{provider: claude, model: claude-sonnet-5-5, mode: auto}]
+    'claude:claude-fable*': [{provider: claude, model: claude-opus-5-5, mode: auto}]
+    'claude:claude-fable-5-2[1m]': [{provider: claude, model: 'claude-opus-5-5[1m]', mode: auto}, {provider: codex, model: gpt-6.3-astra, mode: ask}]
+    'claude:claude-sonnet-5-5': []
+    'claude:claude-opus*': []
+    'codex:gpt-6.3-astra': [{provider: codex, model: gpt-6.1-sol, mode: auto}, {provider: claude, model: claude-opus-5-5, mode: ask}]
+    'codex:gpt-6.1-sol': [{provider: claude, model: claude-sonnet-5-5, mode: ask}]
+`
+	got, err := policy.Read([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		provider, model, source string
+		found                   bool
+		first                   string
+		steps                   int
+	}{
+		{"claude", "claude-fable-5-2", "claude:claude-fable-5-2", true, "claude-opus-5-5[1m]", 2},
+		{"claude", "Claude-Fable-5-2(high)", "claude:claude-fable-5-2", true, "claude-opus-5-5[1m]", 2},
+		{"claude", "claude-fable-6-0", "claude:claude-fable*", true, "claude-opus-5-5", 1},
+		{"claude", "claude-haiku-4-5", "claude:*", true, "claude-sonnet-5-5", 1},
+		{"claude", "claude-sonnet-5-5", "claude:claude-sonnet-5-5", true, "", 0},
+		{"claude", "claude-opus-5-5", "claude:claude-opus*", true, "", 0},
+		{"codex", "gpt-6.3-astra", "codex:gpt-6.3-astra", true, "gpt-6.1-sol", 2},
+		{"codex", "gpt-6.2-nova", "", false, "", 0},
+		{"gemini", "gemini-3-pro", "", false, "", 0},
+	} {
+		source, order, found := policy.Rule(got.Revision.FallbackMap, tc.provider, tc.model)
+		if source != tc.source || found != tc.found || len(order) != tc.steps || tc.steps > 0 && order[0].Model != tc.first {
+			t.Errorf("%s:%s matched %q %v %+v", tc.provider, tc.model, source, found, order)
+		}
+	}
+	// Deleting the empty Opus order lets the provider's star apply to Opus again.
+	inherited, err := policy.Read([]byte(strings.Replace(base, "    'claude:claude-opus*': []\n", "", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source, order, _ := policy.Rule(inherited.Revision.FallbackMap, "claude", "claude-opus-5-5"); source != "claude:*" || len(order) != 1 || order[0].Model != "claude-sonnet-5-5" {
+		t.Fatalf("deleted override did not inherit: %q %+v", source, order)
+	}
+	// The destination literal survives normalization.
+	if got.Revision.FallbackMap["claude:claude-fable-5-2"][0].Model != "claude-opus-5-5[1m]" {
+		t.Fatal(got.Revision.FallbackMap)
 	}
 }

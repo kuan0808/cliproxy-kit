@@ -266,6 +266,7 @@ func revisionConfig(status policy.Status, rev policy.Revision) core.Config {
 		ClaudeExtraUsage:       rev.ClaudeExtraUsage,
 		AccountOrder:           rev.AccountOrder,
 		Switching:              &rev.Switching,
+		ReplacementOrder:       rev.FallbackMap,
 	}
 }
 
@@ -544,6 +545,7 @@ func route(raw []byte) ([]byte, error) {
 		Available:      req.AvailableProviders,
 		Turn:           conversationTurn(req.Body),
 		Identity:       identityOf(req.SourceFormat, callerScope(req.Metadata), req.Headers, req.Body, req.Metadata),
+		Facts:          requestMode(req.SourceFormat, req.Headers, req.Body),
 	}
 	d := state.Route(in)
 	for {

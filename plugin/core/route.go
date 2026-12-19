@@ -54,6 +54,9 @@ type RouteInput struct {
 	Turn bool
 	// Identity is who sent the request and why. Under policy v1 it alone decides a main turn.
 	Identity RouteIdentity
+	// Facts is what the request asks of the models it names, read as its interception reads them:
+	// under policy v1 an automatic payer rule may serve the requested model before any replacement.
+	Facts RequestFacts
 }
 
 // RouteDecision sends a request to another model when Handled. Recheck asks for a fresh host
@@ -183,9 +186,18 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	}
 
 	// Without a route, the note says why the fallback could not run; each turn of the conversation
-	// decides it afresh, so it clears once the reason is gone.
+	// decides it afresh, so it clears once the reason is gone. Under policy v1 the requested model's
+	// own order decides (replacement.go); the flat map is legacy settings' alone.
 	to, note := Route{}, ""
-	if s.healthLocked(from, in.RequestedModel, now) == "exhausted" {
+	switch {
+	case scoped:
+		w := s.replacementLocked(walkInput{provider: from, model: in.RequestedModel, need: needOf(sess, in), identity: in.Identity,
+			facts: in.Facts}, now)
+		if w.chosen != nil {
+			to = Route{Provider: w.chosen.Provider, Model: w.chosen.Model, From: modelKey(in.RequestedModel)}
+		}
+		note = w.note()
+	case s.healthLocked(from, in.RequestedModel, now) == "exhausted":
 		to, note = s.fallbackLocked(from, in.RequestedModel, available, now, true)
 		if to.Model != "" {
 			if note = s.fitsLocked(to.Model, needOf(sess, in)); note != "" {
