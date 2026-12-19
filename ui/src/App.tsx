@@ -22,7 +22,7 @@ import { QuotaUsage } from '@/features/quota/components/QuotaUsage';
 import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/constants';
 import { usePolicyEditor } from '@/features/quota/hooks/usePolicyEditor';
 import { useQuotaPilotSnapshot } from '@/features/quota/hooks/useQuotaPilotSnapshot';
-import { snapshotAgeParts } from '@/features/quota/ledgerModel';
+import { updatedText } from '@/features/quota/pickText';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
 import { refreshMessage, refreshUsage } from '@/features/quota/usageRefresh';
 import pageStyles from '@/features/quota/QuotaPage.module.scss';
@@ -343,14 +343,12 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
 
 /** How old the snapshot is, ticking by the second on its own. */
 function SnapshotAge({ generatedAtMs }: { generatedAtMs: number | null }) {
-  const { t } = useTranslation();
-  const age = snapshotAgeParts(generatedAtMs, useNow(true, SECOND_CLOCK));
-  if (!age) return null;
+  const { t, i18n } = useTranslation();
+  const now = useNow(true, SECOND_CLOCK);
+  if (generatedAtMs === null) return null;
   return (
     <span className={headerStyles.metaMuted}>
-      {age.unit === 'second'
-        ? t('quota_ledger.updated_seconds', { seconds: age.value })
-        : t('quota_ledger.updated_minutes', { minutes: age.value })}
+      {updatedText(t, generatedAtMs, now, i18n.resolvedLanguage)}
     </span>
   );
 }

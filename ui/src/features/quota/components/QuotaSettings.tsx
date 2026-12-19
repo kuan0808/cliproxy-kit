@@ -1137,9 +1137,6 @@ function Replacements({
               })}
             </p>
           )}
-          {rule.steps.length > 0 && (
-            <p className={styles.muted}>{t('quota_settings.steps_staged')}</p>
-          )}
         </div>
       )}
       <details className={styles.more}>

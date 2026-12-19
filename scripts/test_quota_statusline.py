@@ -326,7 +326,7 @@ answers[BASE + 'pool'] = (200, {'schema_version': 1, 'quota_pilot': '0.4.1', 'ac
 clock = Clock()
 line = qs.Statusline(ENV, clock)
 tree = line.tree(snapshot())
-check(flat(tree) == "Quota Pilot pool only Codex x••• gpt-6.3-astra update quota-pilot 0.4.1 to see this thread's account", f'0.4.1: {flat(tree)!r}')
+check(flat(tree) == "Quota Pilot pool only Codex x••• gpt-6.3-astra update quota-pilot to see this thread's account", f'0.4.1: {flat(tree)!r}')
 for _ in range(30):
     clock.now += 0.3
     line.tree(snapshot())

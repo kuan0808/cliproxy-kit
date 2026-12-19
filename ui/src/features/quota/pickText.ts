@@ -6,6 +6,7 @@
 import type { TFunction } from 'i18next';
 import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import type { QuotaPilotDecision, QuotaPilotDecisionRow, QuotaPilotSessionInUse } from '@/types';
+import { snapshotAgeParts } from './ledgerModel';
 import type { LedgerPick } from './pickModel';
 import { DAY_MS } from './timelineModel';
 import { formatDayTime, formatTime, kindLabel, modelName } from './usageFormat';
@@ -16,6 +17,14 @@ export const whenText = (atMs: number, now: number, locale?: string) =>
   atMs - now < DAY_MS && atMs > now
     ? formatRelativeInstant(atMs, now, locale)
     : formatDayTime(atMs, locale);
+
+/** "Updated 12 s ago", "Updated 30 min ago", past an hour "Updated 2 days ago". */
+export function updatedText(t: TFunction, atMs: number, now: number, locale?: string) {
+  const age = snapshotAgeParts(atMs, now)!;
+  if (age.unit === 'second') return t('quota_ledger.updated_seconds', { seconds: age.value });
+  if (age.value < 60) return t('quota_ledger.updated_minutes', { minutes: age.value });
+  return t('quota_ledger.updated_relative', { when: formatRelativeInstant(atMs, now, locale) });
+}
 
 /**
  * When a rest ends or an account can serve again, as the C3 copy gives a retry: within a day the

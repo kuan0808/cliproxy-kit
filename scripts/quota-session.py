@@ -586,9 +586,8 @@ def draw(kind, doc, error, at, asked, now, since):
     pool_only = ui_text('pool only', 'yellow', bold=True)
     if kind == 'pool':
         codex = [a for a in doc.get('accounts') or [] if isinstance(a, dict) and a.get('provider') == 'codex' and not a.get('disabled')]
-        version = doc.get('quota_pilot') if isinstance(doc.get('quota_pilot'), str) else '0.4.1 or older'
         parts = [pool_only, ui_text(f'Codex {labels(codex)}', 'status-thread'), model,
-                 ui_text(f"update quota-pilot {version} to see this thread's account", 'status-metadata')]
+                 ui_text("update quota-pilot to see this thread's account", 'status-metadata')]
     elif not isinstance(doc.get('session'), dict):
         why = FOOTER_REASONS.get(doc.get('reason'), doc.get('reason') or 'no reason given')
         parts = [pool_only, ui_text(f"Codex {labels(accounts(doc, 'codex'))}", 'status-thread'), model,

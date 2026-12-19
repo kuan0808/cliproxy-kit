@@ -388,7 +388,12 @@ export function QuotaUsageView({
                 {!isWindowRange(usage.range) && <p>{t('quota_usage.method_range')}</p>}
                 <p>{t('quota_usage.method_tier')}</p>
                 {usage.outside > 0 && (
-                  <p>{`${t('quota_usage.outside')}: ${t('quota_usage.outside_hint')}`}</p>
+                  <p>
+                    {t('quota_usage.method_outside', {
+                      label: t('quota_usage.outside'),
+                      hint: t('quota_usage.outside_hint'),
+                    })}
+                  </p>
                 )}
               </details>
             </>

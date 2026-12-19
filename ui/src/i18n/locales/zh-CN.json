@@ -227,7 +227,7 @@
     "fallback_needs_cooling": "proxy 需要开启 upstream.claude.model-level-cooling",
     "fallback_cooling_unchecked": "无法确认 model-level-cooling",
     "view_settings": "设置",
-    "pick_settings": "到设置调整 {{model}} 的顺序"
+    "pick_settings": "调整替代模型"
   },
   "quota_usage": {
     "title": "用量",
@@ -264,6 +264,7 @@
     "not_logged_note": "开始记录后还没有请求经过 proxy，所以还分不出用在哪些项目。",
     "off_proxy_note": "已不在 proxy 上，所以计入表格、没有计入上方卡片：{{list}}。",
     "outside": "未对应到请求",
+    "method_outside": "{{label}}：{{hint}}。",
     "outside_hint": "读数上升的幅度，超过这段时间经过 proxy 的请求能解释的：多半是没有经过 proxy 的使用（供应商的网站或 App、其他工具或设备），也可能是估算误差",
     "other_projects": "其他项目",
     "daily_label": "每天的用量，按项目分色",
@@ -416,7 +417,6 @@
     "origin_claude_desktop": "Claude Desktop",
     "source_auto": "自动",
     "source_device": "其他设备",
-    "source_count": "{{count}} 个",
     "session_none_also": "另有不属于 session 的请求",
     "why_sdk_ts": "TypeScript 程序通过 Claude Agent SDK 打开的，例如插件的 hook。",
     "why_sdk_py": "Python 程序通过 Claude Agent SDK 打开的，例如插件的 hook。",
@@ -591,7 +591,7 @@
     "pick_note": "实际选择还要看 proxy 当时提供哪些账号。",
     "pick_left_out": "预览没有包含替代模型，这一版还不能执行。",
     "pick_failed": "无法预览草稿：{{why}}",
-    "pick_invalid": "插件退回了这份草稿。每个问题都标在它的字段，或列在下方。",
+    "pick_invalid": "插件退回了这份草稿。每个问题都标在它的字段；没有对应字段的问题列在页面底部。",
     "steps_title": "{{model}} 用完时换哪个模型",
     "steps_hint": "依次尝试。其他供应商的模型会列出，但不会启用。",
     "rule_own": "{{model}} 有自己的列表。",
@@ -626,7 +626,6 @@
     "steps_changed_legacy": "和 {{model}} 由四个字段转换的设置不同。",
     "routes_ending": "当前有 {{count}} 个 session 正用替代模型取代 {{model}}。这个顺序不会自动改用该模型，所以这些路线会在该 session 的下一个请求结束。",
     "routes_suspended": "当前有 {{count}} 个 session 正用替代模型取代 {{model}}。改用 policy 后，这些路线会暂停，直到在额度栏选 back。",
-    "steps_staged": "只是草稿：插件会预览这份列表，但这一版不会执行。",
     "manual_title": "手动换模型",
     "manual_body": "额度栏的 switch 菜单不受这份列表影响：菜单按账号最近报告的模型更新，每家最多 3 个，设置文件不能给菜单增加选项。「use <model>」提示只在原本设置有显示、这份列表仍列出时保留。换模型后整个 session 都会使用指定的模型，包括其他请求，对话内容和工具数据可能发送到指定的供应商。长度靠估算，不保证放得下。选 back 可换回 {{model}}，不会重发上一条消息。",
     "header_turns": "沿用原来的四个字段时，只有 session 标头的第一条消息仍会自动换成同供应商的模型。新格式生效后就不会了。",

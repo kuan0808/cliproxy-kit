@@ -238,7 +238,7 @@
     "fallback_needs_cooling": "needs upstream.claude.model-level-cooling: true on the proxy",
     "fallback_cooling_unchecked": "could not check model-level-cooling",
     "view_settings": "Settings",
-    "pick_settings": "Change the order for {{model}} in Settings"
+    "pick_settings": "Change replacement models"
   },
   "quota_usage": {
     "title": "Usage",
@@ -275,6 +275,7 @@
     "not_logged_note": "No request has gone through the proxy since logging began, so this cannot be split by project yet.",
     "off_proxy_note": "Off the proxy now, so counted in the table but not in the cards above: {{list}}.",
     "outside": "Not matched to a request",
+    "method_outside": "{{label}}: {{hint}}.",
     "outside_hint": "The reading rose more than the requests through the proxy explain: most likely use outside the proxy (the provider's website or apps, another tool or device), possibly an error of the estimate",
     "other_projects": "Other projects",
     "daily_label": "Usage per day, coloured by project",
@@ -432,7 +433,6 @@
     "origin_claude_desktop": "Claude Desktop",
     "source_auto": "Automated",
     "source_device": "Other device",
-    "source_count": "{{count}}",
     "session_none_also": "plus requests not in any session",
     "why_sdk_ts": "Opened by a TypeScript program through the Claude Agent SDK, such as a plugin hook.",
     "why_sdk_py": "Opened by a Python program through the Claude Agent SDK, such as a plugin hook.",
@@ -612,7 +612,7 @@
     "pick_note": "The proxy still decides by the accounts it offers at the time.",
     "pick_left_out": "The preview leaves out the replacement models, which this version cannot run yet.",
     "pick_failed": "The draft could not be previewed: {{why}}",
-    "pick_invalid": "The plugin turned the draft away. Each problem is named at its field or listed below.",
+    "pick_invalid": "The plugin turned the draft away. Each problem is named at its field; a problem that no field holds is listed at the foot of the page.",
     "steps_title": "Which model replaces {{model}} when it is used up",
     "steps_hint": "Tried in order. A model of another provider is listed but stays inactive.",
     "rule_own": "{{model}} has its own list.",
@@ -649,7 +649,6 @@
     "routes_ending_other": "{{count}} sessions run a replacement for {{model}} now. This order does not run them automatically, so those routes end at each session's next request.",
     "routes_suspended_one": "{{count}} session runs a replacement for {{model}} now. Once a policy runs, that route is suspended until back is chosen in the band.",
     "routes_suspended_other": "{{count}} sessions run a replacement for {{model}} now. Once a policy runs, those routes are suspended until back is chosen in the band.",
-    "steps_staged": "Staged only: the plugin previews this list but this version does not run it.",
     "manual_title": "Switching models by hand",
     "manual_body": "The band's switch menu works apart from this list: it follows the models the accounts last reported, up to 3 per provider, and a file cannot add to it. The \"use <model>\" alert stays only where the earlier settings showed it and this list still names it. A switch applies to the whole session, including other requests, and the conversation and tool data may go to the chosen provider. Length is estimated, so a fit is not guaranteed. Choose back to return to {{model}}; the last message is not sent again.",
     "header_turns": "While the four fields run, a first turn known only by its session header still switches to a model of the same provider on its own. Once a policy runs, it no longer does.",

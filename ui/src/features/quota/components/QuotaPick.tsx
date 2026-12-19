@@ -86,11 +86,6 @@ export function PickPanel({
             {t('quota_pilot.not_updated', { why: failureText(t, state.failure) })}
           </p>
         )}
-        {chosen && onOpenSettings && (
-          <button type="button" className={styles.settingsLink} onClick={onOpenSettings}>
-            {t('quota_ledger.pick_settings', { model: modelName(chosen.model) })}
-          </button>
-        )}
       </div>
       <div className={styles.choices}>
         <select
@@ -138,6 +133,11 @@ export function PickPanel({
       </div>
       {state.status === 'live' && state.pick.references.length > 0 && (
         <References pick={state.pick} nameOf={nameOf} />
+      )}
+      {chosen && onOpenSettings && (
+        <button type="button" className={styles.settingsLink} onClick={onOpenSettings}>
+          {t('quota_ledger.pick_settings')}
+        </button>
       )}
     </section>
   );

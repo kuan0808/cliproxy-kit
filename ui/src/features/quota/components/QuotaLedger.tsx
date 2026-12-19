@@ -31,7 +31,6 @@ import {
   buildLedger,
   maskFileName,
   reasonKey,
-  snapshotAgeParts,
   type LedgerGroup,
   type LedgerPool,
   type LedgerRow,
@@ -53,7 +52,7 @@ import {
   type PickRow,
 } from '../pickModel';
 import type { QuotaPilotExtraUsage, QuotaPilotObserved, QuotaPilotSnapshot } from '@/types';
-import { rankText, rankTone, retryWhen } from '../pickText';
+import { rankText, rankTone, retryWhen, updatedText } from '../pickText';
 import { PickPanel } from './QuotaPick';
 import { lastingOf, type Lasting } from '../timelineModel';
 import {
@@ -942,15 +941,7 @@ function StaleMark() {
 function ReadingAge({ at, now, stale }: { at: number | null; now: number; stale: boolean }) {
   const { t, i18n } = useTranslation();
   if (at === null) return null;
-  const age = snapshotAgeParts(at, now)!;
-  const updated =
-    age.unit === 'second'
-      ? t('quota_ledger.updated_seconds', { seconds: age.value })
-      : age.value < 60
-        ? t('quota_ledger.updated_minutes', { minutes: age.value })
-        : t('quota_ledger.updated_relative', {
-            when: formatRelativeInstant(at, now, i18n.resolvedLanguage),
-          });
+  const updated = updatedText(t, at, now, i18n.resolvedLanguage);
   return (
     <span className={styles.age}>
       {stale && `${t('quota_ledger.stale_status')} `}

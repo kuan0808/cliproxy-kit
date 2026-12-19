@@ -345,10 +345,11 @@ describe('Settings stages, previews and writes nothing', () => {
       'claude:auto',
       'codex:ask',
     ]);
-    // The preview leaves out what this build cannot run and says so; the draft stays staged.
+    // The preview leaves out what this build cannot run and says so; the list itself runs once
+    // saved, so nothing calls it staged.
     expect(lastBody('preview').policy.fallback_map).toEqual({});
     expect(text()).toContain('The preview leaves out the replacement models');
-    expect(text()).toContain('Staged only');
+    expect(text()).not.toContain('Staged only');
     expect(text()).not.toContain('policy.fallback_map: unsupported');
     expect(text()).toContain('Draft not saved');
     expect(writes()).toEqual([]);
@@ -600,7 +601,7 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
     );
     await settle(700);
     const pressed = (name: string) => byText(document, name)!.getAttribute('aria-pressed');
-    await page.run(() => byText(document, 'Change the order for Fable 5.2 in Settings')!.click());
+    await page.run(() => byText(document, 'Change replacement models')!.click());
     await settle(700);
     expect(pressed('Accounts and models')).toBe('true');
     expect((document.querySelector('#settings-model') as HTMLSelectElement).value).toBe(
@@ -616,7 +617,7 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
       choose(document.querySelector('select[name="pick-model"]'), `claude|${FABLE}`)
     );
     await settle(700);
-    await page.run(() => byText(document, 'Change the order for Fable 5.2 in Settings')!.click());
+    await page.run(() => byText(document, 'Change replacement models')!.click());
     await settle(700);
     expect(pressed('Accounts and models')).toBe('true');
     expect(document.querySelector('#settings-model')).toBeTruthy();
@@ -627,6 +628,16 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
     await settle();
     expect(document.querySelector('#settings-model')).toBeTruthy();
     expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test("the header gives the snapshot's age as the rows do, not in minutes past an hour", async () => {
+    // The fixture's snapshot is from 2026-10-03, far more than an hour before any clock now.
+    const page = await mount(createElement(App));
+    await settle();
+    const age = document.querySelector('.metaMuted')?.textContent ?? '';
+    expect(age).toMatch(/^Updated .+ ago$/);
+    expect(age).not.toContain('min ago');
     page.unmount();
   });
 });

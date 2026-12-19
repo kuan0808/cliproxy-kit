@@ -1748,7 +1748,7 @@ first, since Codex gives the footer one row (up to three in a tall terminal) and
 session's account label, its served model (`served for requested` when they differ), then the [stop
 reason](#stop-reasons) in `show`'s words or, without one, the age of that account's newest window
 reading; without a session, `pool only`, the Codex accounts, the model and a short reason; from
-0.4.1's `/pool`, `pool only`, the enabled Codex accounts, the model and that updating the version
+0.4.1's `/pool`, `pool only`, the enabled Codex accounts, the model and that updating quota-pilot
 shows the thread's account. A failed read, or one still running 5 s after it started or 30 s after
 the last answer, keeps that answer led by `stale` and ending with why; with none, `error` and why.
 Why is the first clause of the command's error, without the address. It reads no hook, transcript or

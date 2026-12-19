@@ -462,6 +462,9 @@ describe('usage view', () => {
     // What the requests cannot explain claims no source, and its hint names the proxy.
     expect(markup).toContain('Not matched to a request');
     expect(markup).toContain('requests through the proxy explain: most likely use outside the proxy');
+    // How these numbers are made ends that paragraph as a sentence.
+    expect(markup).toContain('<p>Not matched to a request: The reading rose');
+    expect(markup).toContain('possibly an error of the estimate.</p>');
     expect(markup).not.toContain('this Mac');
   });
 
@@ -604,7 +607,7 @@ describe('usage view', () => {
     const state = { status: 'ready' as const, usage: gathered, failure: null, latest: gathered };
     const closed = render({ state });
     expect(closed).toContain('4 sessions</span> · ');
-    expect(closed).toContain('Automated</span>3');
+    expect(closed).toContain('Automated</span>3 sessions');
     // One row for the three, closed, with their figures added up; the person's session is listed.
     expect(closed).toContain('Band redesign');
     expect(closed).toContain('aria-expanded="false"');

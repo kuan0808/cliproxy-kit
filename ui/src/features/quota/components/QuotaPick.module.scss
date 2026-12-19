@@ -175,6 +175,16 @@
   }
 }
 
+// At the card's foot, in its secondary text's size, as the mock places it.
+.settingsLink {
+  grid-column: 1 / -1;
+  justify-self: start;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+}
+
 // The Ledger is the container (QuotaLedger.module.scss).
 @container ledger (max-width: 560px) {
   .panel {

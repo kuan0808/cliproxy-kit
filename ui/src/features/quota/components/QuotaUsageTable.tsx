@@ -585,7 +585,7 @@ function SourceTags({ sources }: { sources: SessionSource[] }) {
   return sources.map((source) => <SourceTag key={source.kind} source={source} />);
 }
 
-/** "75 sessions · [Automated] 74", "[Other device] 3 sessions", "Requests not in any session". */
+/** "75 sessions · [Automated] 74 sessions", "[Other device] 3 sessions", "Requests not in any session". */
 function ProjectSummary({ summary }: { summary: ProjectSources }) {
   const { t } = useTranslation();
   const sessions = t('quota_usage.sessions', { count: summary.sessions });
@@ -602,7 +602,7 @@ function ProjectSummary({ summary }: { summary: ProjectSources }) {
           ...summary.sources.map(({ source, count }) => (
             <>
               <SourceTags sources={source} />
-              {t('quota_usage.source_count', { count })}
+              {t('quota_usage.sessions', { count })}
             </>
           )),
         ]
