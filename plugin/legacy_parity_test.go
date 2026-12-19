@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	cliproxysession "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
@@ -29,6 +30,11 @@ import (
 // skills' commands as well. Every account, key and figure is made up; nothing leaves this machine.
 
 const parityKey = "sk-made-up-parity"
+
+// parityScope is the caller scope the host derives from parityKey (sdk/cliproxy/session/identity.go
+// CallerScope) and puts in every execution's metadata: sdk/api/handlers/handlers.go:330 on 8.0.66
+// and 8.0.69, :422 on 8.1.23.
+var parityScope = cliproxysession.CallerScope(parityKey)
 
 // parityRecord collects what a build answered, by name, in the order asked.
 type parityRecord struct {
@@ -210,13 +216,49 @@ func resourceGetQuiet(path string, h http.Header, query url.Values) (int, []byte
 	return reply.Result.StatusCode, reply.Result.Body
 }
 
+// paritySessionDoc is the part of a /session answer S4 holds a build to.
+type paritySessionDoc struct {
+	Reason  string `json:"reason"`
+	Session *struct {
+		ID         string `json:"id"`
+		Generation uint64 `json:"generation"`
+		AuthID     string `json:"auth_id"`
+		Takeover   string `json:"takeover"`
+	} `json:"session"`
+	Ack *struct {
+		Status string `json:"status"`
+	} `json:"ack"`
+}
+
+// paritySession asks /session for claude:legacy with key, sending command when set, and answers
+// the document, nil where the build has no session resource.
+func paritySession(t *testing.T, rec *parityRecord, name, key, command string) *paritySessionDoc {
+	t.Helper()
+	h := http.Header{"Authorization": {"Bearer " + key}, "X-Quota-Session": {"claude:legacy"}}
+	if command != "" {
+		h.Set("X-Quota-Session-Command", command)
+	}
+	status, body := resourceGetQuiet("/v0/resource/plugins/quota-pilot/session", h, nil)
+	rec.put(name, parityReply(status, body))
+	if status == http.StatusNotFound {
+		return nil
+	}
+	var doc paritySessionDoc
+	if status != http.StatusOK || json.Unmarshal(body, &doc) != nil {
+		t.Errorf("%s: %d %s", name, status, body)
+		return nil
+	}
+	return &doc
+}
+
 func parityPick(t *testing.T, rec *parityRecord, name, provider, model, session string, ids ...string) string {
 	t.Helper()
 	req := pluginapi.SchedulerPickRequest{Provider: provider, Providers: []string{provider}, Model: model}
 	for _, id := range ids {
 		req.Candidates = append(req.Candidates, pluginapi.SchedulerAuthCandidate{ID: id, Provider: provider})
 	}
-	req.Options.Metadata = map[string]any{"canonical_session_id": session}
+	// The pick carries the execution's metadata (sdk/cliproxy/auth/conductor_selection.go:1240).
+	req.Options.Metadata = map[string]any{"canonical_session_id": session, "caller_scope": parityScope}
 	var got pluginapi.SchedulerPickResponse
 	if err := json.Unmarshal(parityCall(t, pluginabi.MethodSchedulerPick, req), &got); err != nil {
 		t.Fatal(err)
@@ -515,37 +557,55 @@ func TestLegacyParity(t *testing.T) {
 		readServed()
 		turn := `{"model":"` + fable + `","max_tokens":16,"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"demo","input_schema":{"type":"object"}}]}`
 		headers := http.Header{"X-Claude-Code-Session-Id": {"legacy"}}
+		// What 8.0.66, 8.0.69 and 8.1.23 send for the turn: the route's metadata
+		// (sdk/api/handlers/handlers_routing.go:372-380 on 8.0.x, :431-440 on 8.1.23) and the
+		// intercept's caller scope, trace and metadata (handlers_interceptors.go:498-509 on 8.0.x,
+		// :746-757 on 8.1.23), from requestExecutionMetadata (handlers.go:288-330 on 8.0.x).
+		meta := map[string]any{"request_path": "/v1/messages", "caller_scope": parityScope, "requested_model": fable}
 		var routed pluginapi.ModelRouteResponse
 		if err := json.Unmarshal(parityCall(t, pluginabi.MethodModelRoute, pluginapi.ModelRouteRequest{SourceFormat: "claude",
-			RequestedModel: fable, AvailableProviders: []string{"claude", "codex"}, Headers: headers, Body: []byte(turn)}), &routed); err != nil {
+			RequestedModel: fable, AvailableProviders: []string{"claude", "codex"}, Headers: headers, Body: []byte(turn), Metadata: meta}), &routed); err != nil {
 			t.Fatal(err)
 		}
 		rec.put("s4 route", routed)
-		if !routed.Handled || routed.TargetModel != opus {
-			t.Errorf("the header-only first turn is not replaced by the flat map: %+v", routed)
+		if !routed.Handled || routed.Target != "claude" || routed.TargetModel != opus {
+			t.Errorf("the header-only first turn is not replaced by the flat map on its own provider: %+v", routed)
 		}
 		var intercepted pluginapi.RequestInterceptResponse
-		if err := json.Unmarshal(parityCall(t, pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{TraceID: "5e55104a", SourceFormat: "claude",
-			Model: routed.TargetModel, RequestedModel: fable, Headers: headers, Body: []byte(turn)}), &intercepted); err != nil {
+		if err := json.Unmarshal(parityCall(t, pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{RequestID: "s4-turn",
+			TraceID: "5e55104a", SourceFormat: "claude", Model: routed.TargetModel, RequestedModel: fable, Headers: headers, Body: []byte(turn),
+			CallerScope: parityScope, Metadata: meta}), &intercepted); err != nil {
 			t.Fatal(err)
 		}
 		rec.put("s4 intercept", intercepted)
 		served := parityPick(t, rec, "s4 pick", "claude", opus, "claude:legacy", "made-up-claude-0.json", "made-up-claude-c.json")
 		parityBand(rec, "s4 band", "legacy", fable)
 		// The turn succeeds under the key that sent it, as the proxy reports it.
-		parityCall(t, pluginabi.MethodUsageHandle, pluginapi.UsageRecord{TraceID: "5e55104a", Provider: "claude", Model: opus,
-			APIKey: parityKey, IsNativeKey: true, SessionID: "claude:legacy", AuthID: served, RequestedAt: time.Now()})
-		// No private right comes of the header: the session resource, where there is one, refuses
-		// that session to the key it served, which no verified principal owns.
-		status, body := resourceGetQuiet("/v0/resource/plugins/quota-pilot/session",
-			http.Header{"Authorization": {"Bearer " + parityKey}, "X-Quota-Session": {"claude:legacy"}}, nil)
-		rec.put("s4 session", parityReply(status, body))
-		var owned struct {
-			Session any    `json:"session"`
-			Reason  string `json:"reason"`
+		parityCall(t, pluginabi.MethodUsageHandle, pluginapi.UsageRecord{RequestID: "s4-turn", TraceID: "5e55104a", Provider: "claude",
+			Model: opus, APIKey: parityKey, IsNativeKey: true, SessionID: "claude:legacy", AuthID: served, RequestedAt: time.Now()})
+		// The session resource, where there is one, gives the session to the caller scope that was
+		// served (docs/route-identity.md, "Legacy mode"), and nothing to another accepted key that
+		// sends the same session headers: no reading and no switch.
+		const other = "sk-made-up-parity-other"
+		acceptKey(other)
+		owned := paritySession(t, rec, "s4 session", parityKey, "")
+		switched := `{"command_id":"s4-other","action":"switch","account":"","generation":0}`
+		if owned != nil {
+			if owned.Session == nil || owned.Session.ID != "claude:legacy" || owned.Reason != "" || owned.Session.Takeover == "" ||
+				owned.Session.Takeover == owned.Session.AuthID {
+				t.Fatalf("the served caller scope does not own its session: %+v", owned)
+			}
+			switched = fmt.Sprintf(`{"command_id":"s4-other","action":"switch","account":%q,"generation":%d}`, owned.Session.Takeover, owned.Session.Generation)
 		}
-		if status == http.StatusOK && (json.Unmarshal(body, &owned) != nil || owned.Session != nil || owned.Reason != "not_verified") {
-			t.Errorf("a header-only first turn granted the session to its key: %s", body)
+		refused := paritySession(t, rec, "s4 session other", other, switched)
+		again := paritySession(t, rec, "s4 session after", parityKey, "")
+		if owned != nil {
+			if refused == nil || refused.Session != nil || refused.Reason != "not_owned" || refused.Ack == nil || refused.Ack.Status != "rejected" {
+				t.Errorf("the session headers granted another key the session: %+v", refused)
+			}
+			if again == nil || again.Session == nil || *again.Session != *owned.Session {
+				t.Errorf("another key's switch moved the session: %+v, was %+v", again, owned)
+			}
 		}
 		rec.put("s4 reads", ph.takeReads())
 	})

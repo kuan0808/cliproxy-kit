@@ -181,10 +181,18 @@ def compare(old, new):
     check(new["s4 route"]["TargetModel"] == "claude-opus-5-5",
           "S4: the header-only first turn keeps the flat map's Opus")
     o, n = old["s4 session"], new["s4 session"]
-    check(o["status"] == 404 and n["status"] == 200 and n["body"].get("session") is None
-          and n["body"].get("reason") == "not_verified",
-          f"S4: the served key gets no session right from the header ({o['status']} on 0.4.1, "
-          f"{n['status']} with session {n['body'].get('session')} and reason {n['body'].get('reason')} here)")
+    owned = n["body"].get("session") or {}
+    check(o["status"] == 404 and n["status"] == 200 and owned.get("id") == "claude:legacy",
+          f"S4: the served caller scope owns its session here ({n['status']}, {owned.get('id')}), "
+          f"0.4.1 has no session resource ({o['status']})")
+    refused, after = new["s4 session other"]["body"], new["s4 session after"]["body"] or {}
+    check(refused.get("session") is None and refused.get("reason") == "not_owned"
+          and (refused.get("ack") or {}).get("status") == "rejected"
+          and (after.get("session") or {}).get("auth_id") == owned.get("auth_id")
+          and old["s4 session other"]["status"] == old["s4 session after"]["status"] == 404,
+          f"S4: the session headers give another key nothing: reason {refused.get('reason')}, "
+          f"switch {(refused.get('ack') or {}).get('status')}, "
+          f"next turn still {(after.get('session') or {}).get('auth_id')}")
 
 
 def compare_cli(old, new):
