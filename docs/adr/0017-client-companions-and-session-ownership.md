@@ -38,8 +38,8 @@ that match. A shared key identifies one principal and cannot prove human intent.
 
 Keep the Claude Code band and its [manual routes](0015-ordered-replacements-and-confirmation.md),
 owner checks, whole-session scope and Back. Follow
-[ADR-0009](0009-quota-pilot-reads-no-claude-code-file.md) for titles and projects. Clients will
-supply their own metadata so the proxy can stop reading client files.
+[ADR-0009](0009-quota-pilot-reads-no-claude-code-file.md) for titles and projects. Clients
+supply their own metadata; the proxy reads no client file.
 
 Distribute the optional terminal companion and read-only Codex status provider together,
 separately from the plugin. Limit the terminal to `show`, `watch` and a human-confirmed account
