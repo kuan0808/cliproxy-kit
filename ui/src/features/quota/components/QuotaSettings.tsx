@@ -1154,7 +1154,9 @@ function ActionBar({
         </span>
         {invalid && (
           <button type="button" className={styles.link} onClick={onFirstProblem}>
-            {t('quota_settings.first_problem', { count: problems })}
+            {problems === 1
+              ? t('quota_settings.first_problem_single')
+              : t('quota_settings.first_problem', { count: problems })}
           </button>
         )}
         <button

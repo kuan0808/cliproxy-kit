@@ -636,7 +636,7 @@
     "why_filtered": "{{provider}} has no registered model. Choose All or another provider.",
     "why_order_host": "quota-pilot does not order {{provider}} accounts. Choose a Claude or Codex model.",
     "why_transfer": "not changed here. This version keeps the existing alert and switch menu across providers and sends no early reminder.",
-    "first_problem_one": "Go to the problem",
+    "first_problem_single": "Go to the problem",
     "first_problem_other": "Go to the first of {{count}} problems",
     "limits_common": "These timings apply to every provider and model. The context limit at the end is set per model.",
     "card_judge": "How quota is judged",

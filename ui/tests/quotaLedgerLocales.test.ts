@@ -28,7 +28,12 @@ for (const section of SECTIONS) describe(`${section} translations`, () => {
       for (const [key, text] of Object.entries(translated)) {
         const english = reference[key] ?? reference[`${base(key)}_other`] ?? reference[base(key)];
         expect(text.trim().length).toBeGreaterThan(0);
-        expect(variables(text)).toEqual(variables(english));
+        // A plural form may name the count where English does not: Russian `one` also covers 21
+        // and 31, which English `one` (exactly 1) never meets. Every other variable must match.
+        const plural = key !== base(key);
+        const named = (value: string) =>
+          variables(value).filter((name) => !plural || name !== '{{count}}');
+        expect(named(text)).toEqual(named(english));
       }
     });
   }

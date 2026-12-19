@@ -616,6 +616,7 @@
     "why_filtered": "{{provider}} 還沒有登錄任何模型。請選「全部」或其他供應商。",
     "why_order_host": "quota-pilot 不排序 {{provider}} 的帳號。請選 Claude 或 Codex 的模型。",
     "why_transfer": "這裡不能修改。這一版沿用原有的跨供應商提示和選單，也不會提早提醒。",
+    "first_problem_single": "前往這個問題",
     "first_problem": "前往第一個問題（共 {{count}} 個）",
     "limits_common": "以下時間適用所有供應商和模型。最後的對話長度上限依模型分開設定。",
     "card_judge": "額度怎麼判斷",
