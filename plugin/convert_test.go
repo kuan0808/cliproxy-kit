@@ -179,6 +179,14 @@ func TestConvertExpandsEachChain(t *testing.T) {
 	if len(rules.Map()) != len(want) {
 		t.Errorf("rules %s", rules.Raw)
 	}
+	// A step that asks only ever ends an order, so a second step that does not ask is automatic.
+	for source, order := range rules.Map() {
+		for at, step := range order.Array() {
+			if step.Get("mode").Str == "ask" && at != len(order.Array())-1 {
+				t.Errorf("%s: a step that asks before the end: %s", source, order.Raw)
+			}
+		}
+	}
 	flags := map[string]bool{}
 	for _, flag := range doc.Get("flags").Array() {
 		flags[flag.Get("code").Str+" "+flag.Get("key").Str+" "+flag.Get("models").Raw] = true
@@ -191,8 +199,7 @@ func TestConvertExpandsEachChain(t *testing.T) {
 		`covers codex ["gpt-5-sol","gpt-6.1-sol"]`,
 		`beyond_crossing claude-fable ["gpt-6.1-sol"]`,
 		`beyond_crossing claude-sonnet ["gpt-6.1-sol"]`,
-		`skips_unserved claude-fable ["claude-opus-5-5"]`,
-		`skips_unserved claude-opus ["claude-sonnet-5-1"]`,
+		`skips_unserved claude-fable ["claude-opus-5-5","claude-sonnet-5-1"]`,
 		`loop codex ["gpt-6.1-sol"]`,
 		`own_key codex ["gpt-6.1-sol"]`,
 		`unresolved_target claude-haiku ["gemini-3-pro"]`,
@@ -201,15 +208,18 @@ func TestConvertExpandsEachChain(t *testing.T) {
 			t.Errorf("missing flag %s in %s", flag, doc.Get("flags").Raw)
 		}
 	}
-	// With every step served each model ends where it did; with a step of a longer chain served by
-	// no account, the legacy settings stop there and the policy goes on.
+	if flags[`skips_unserved claude-opus ["claude-sonnet-5-1","gpt-5-sol"]`] {
+		t.Errorf("one automatic step before a crossing blocks: %s", doc.Get("flags").Raw)
+	}
+	// With every step served each model ends where it did; with the first of two automatic steps
+	// served by no account, the legacy settings stop there and the policy goes on to the second.
 	differ := []string{}
 	for _, o := range doc.Get("outcomes").Array() {
 		if !o.Get("same").Bool() {
 			differ = append(differ, o.Get("model").Str+" "+o.Get("unserved").Str)
 		}
 	}
-	if want := []string{"claude-fable-5-2 claude-opus-5-5", "claude-fable-5-2 claude-sonnet-5-1", "claude-opus-5-5 claude-sonnet-5-1"}; !slices.Equal(differ, want) {
+	if want := []string{"claude-fable-5-2 claude-opus-5-5"}; !slices.Equal(differ, want) {
 		t.Errorf("differing outcomes %q, want %q", differ, want)
 	}
 	if !doc.Get(`outcomes.#(model=="claude-fable-5-2").legacy.2`).Exists() {
@@ -247,7 +257,7 @@ func TestConvertComparesAnUnservedStep(t *testing.T) {
 	state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{"claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-1"}}})
 	_, doc := convert(t, `{"schema_version":1}`)
 	flag := doc.Get(`flags.#(code=="skips_unserved")#`)
-	if len(flag.Array()) != 1 || flag.Get("0.key").Str != "claude-fable" || flag.Get("0.models").Raw != `["claude-opus-5-5"]` || !flag.Get("0.blocking").Bool() {
+	if len(flag.Array()) != 1 || flag.Get("0.key").Str != "claude-fable" || flag.Get("0.models").Raw != `["claude-opus-5-5","claude-sonnet-5-1"]` || !flag.Get("0.blocking").Bool() {
 		t.Fatalf("flags %s", doc.Get("flags").Raw)
 	}
 	rows := doc.Get(`outcomes.#(model=="claude-fable-5-2")#`).Array()
@@ -285,6 +295,72 @@ func TestConvertComparesAnUnservedStep(t *testing.T) {
 	}
 	if status, v := validate(t, doc.Get("policy").Raw); status != 200 {
 		t.Fatalf("%d %s", status, v.Raw)
+	}
+}
+
+// At runtime, with the automatic step before a crossing served by no account, the legacy settings and
+// the converted policy both stop there and the band offers neither the step nor the mapped alert;
+// with it served and used up, both offer the alert. Ending a longer chain at its first automatic
+// step by pointing that step's own entry at the crossing keeps the step's alert too.
+func TestConvertedUnservedStepOffersNoAlert(t *testing.T) {
+	const legacy = "fallback_map:\n  claude-opus: claude-sonnet-5-1\n  claude-sonnet: codex:gpt-5-sol\n"
+	f := newTransferFixture(t, legacy)
+	_, doc := convert(t, `{"schema_version":1}`)
+	if doc.Get(`flags.#(blocking==true)`).Exists() {
+		t.Fatalf("flags %s", doc.Get("flags").Raw)
+	}
+	row := doc.Get(`outcomes.#(unserved=="claude-sonnet-5-1")`)
+	if !row.Get("same").Bool() || row.Get("policy").Raw != `[{"provider":"claude","model":"claude-sonnet-5-1","kind":"unserved"}]` {
+		t.Fatalf("unserved row %s", doc.Get("outcomes").Raw)
+	}
+	converted := convertedYAML(t, doc.Get("policy"))
+	if got := f.alert(); got != "" {
+		t.Fatalf("legacy offered %q past an unserved step", got)
+	}
+	f.load(converted)
+	if got := f.alert(); got != "" {
+		t.Fatalf("the converted policy offered %q past an unserved step", got)
+	}
+	_, preview := previewDraft(t, doc.Get("policy").Raw, opusRequest)
+	if r := preview.Get("preview.replacement"); r.Get("outcome").Str == "replace" || r.Get("steps.0.outcome").Str != "skipped" {
+		t.Fatalf("replacement %s", r.Raw)
+	}
+	// Served and used up on every account: both go on to the crossing and offer its alert.
+	state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{transferSource, "claude-sonnet-5-1"}},
+		{ID: "a2", Provider: "claude", Models: []string{transferSource, "claude-sonnet-5-1"}},
+		{ID: "b", Provider: "codex", Models: []string{transferAlert, transferMenu}}})
+	f.load(legacy)
+	if got := f.alert(); got != "codex:"+transferAlert {
+		t.Fatalf("legacy alert %q", got)
+	}
+	f.load(converted)
+	if got := f.alert(); got != "codex:"+transferAlert {
+		t.Fatalf("converted alert %q", got)
+	}
+	// A longer chain through Opus blocks; pointing Opus's own entry at the crossing ends it at its
+	// first step, and Opus keeps its alert once converted.
+	f.load("fallback_map:\n  claude-fable: claude-opus-5-5\n" + strings.TrimPrefix(legacy, "fallback_map:\n"))
+	_, doc = convert(t, `{"schema_version":1}`)
+	if !doc.Get(`flags.#(code=="skips_unserved").blocking`).Bool() {
+		t.Fatalf("flags %s", doc.Get("flags").Raw)
+	}
+	edited := "fallback_map:\n  claude-fable: claude-opus-5-5\n  claude-opus: codex:gpt-5-sol\n  claude-sonnet: codex:gpt-5-sol\n"
+	f.load(edited)
+	_, doc = convert(t, `{"schema_version":1}`)
+	if doc.Get(`flags.#(blocking==true)`).Exists() {
+		t.Fatalf("flags %s", doc.Get("flags").Raw)
+	}
+	for _, o := range doc.Get("outcomes").Array() {
+		if !o.Get("same").Bool() {
+			t.Errorf("outcome differs: %s", o.Raw)
+		}
+	}
+	if got := f.alert(); got != "codex:"+transferAlert {
+		t.Fatalf("edited legacy alert %q", got)
+	}
+	f.load(convertedYAML(t, doc.Get("policy")))
+	if got := f.alert(); got != "codex:"+transferAlert {
+		t.Fatalf("the conversion lost Opus's alert: %q", got)
 	}
 }
 

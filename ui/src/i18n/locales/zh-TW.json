@@ -876,7 +876,7 @@
     "convert_flag_loop": "{{key}}：舊的換模型順序會繞回 {{models}}。新設定和舊設定一樣，停在它之前。",
     "convert_flag_beyond_crossing": "{{key}}：舊的順序在其他供應商的 {{models}} 之後還有下一步。新設定停在 {{models}}，只保留它的提示。",
     "convert_flag_unresolved_target": "{{key}}：無法判斷 {{models}} 屬於哪個供應商，所以舊設定停在那裡。新設定也停在那裡。",
-    "convert_flag_skips_unserved": "{{key}}：舊的替代順序在 {{models}} 之後還有下一步。順序中的模型沒有帳號提供時，舊設定會停在那裡，新設定卻會略過它，自動換到下一個。轉換會先暫停：請在「外掛設定」把這條順序改成只到 {{models}}，轉換後再到新設定加入後面的步驟。",
+    "convert_flag_skips_unserved": "{{key}}：舊的替代順序會自動換到 {{first}}，再換到 {{second}}。順序中的模型沒有帳號提供時，舊設定會停在那裡，新設定卻會略過它，自動換到下一個。轉換會先暫停：請在「外掛設定」只修改從 {{first}} 換到 {{second}} 的那一項，例如改成順序原本到達的其他供應商模型，它的提示就會保留。轉換後再到新設定加入後面的步驟。",
     "convert_flag_own_key": "{{models}} 有自己的鍵 {{source}}，保留舊設定對它的處理，避免被它所屬的鍵替換。",
     "convert_flag_ambiguous_key": "{{key}}：無法判斷舊設定實際用了哪個鍵，因為有兩個鍵只差在大小寫或空白，或它是供應商名稱的開頭。這個鍵不會轉換，修正前無法轉換。",
     "convert_flag_unknown_provider": "{{key}} 不是任何已知供應商的模型名稱開頭。這個鍵不會轉換，修正前無法轉換。",

@@ -876,7 +876,7 @@
     "convert_flag_loop": "{{key}}：旧的换模型顺序会绕回 {{models}}。新设置和旧设置一样，停在它之前。",
     "convert_flag_beyond_crossing": "{{key}}：旧的顺序在其他供应商的 {{models}} 之后还有下一步。新设置停在 {{models}}，只保留它的提示。",
     "convert_flag_unresolved_target": "{{key}}：无法判断 {{models}} 属于哪个供应商，所以旧设置停在那里。新设置也停在那里。",
-    "convert_flag_skips_unserved": "{{key}}：旧的替代顺序在 {{models}} 之后还有下一步。顺序中的模型没有账号提供时，旧设置会停在那里，新设置却会跳过它，自动换到下一个。转换会先暂停：请在「插件设置」把这条顺序改成只到 {{models}}，转换后再到新设置加入后面的步骤。",
+    "convert_flag_skips_unserved": "{{key}}：旧的替代顺序会自动换到 {{first}}，再换到 {{second}}。顺序中的模型没有账号提供时，旧设置会停在那里，新设置却会跳过它，自动换到下一个。转换会先暂停：请在「插件设置」只修改从 {{first}} 换到 {{second}} 的那一项，例如改成顺序原本到达的其他供应商模型，它的提示就会保留。转换后再到新设置加入后面的步骤。",
     "convert_flag_own_key": "{{models}} 有自己的键 {{source}}，保留旧设置对它的处理，避免被它所属的键替换。",
     "convert_flag_ambiguous_key": "{{key}}：无法判断旧设置实际用了哪个键，因为有两个键只差在大小写或空白，或它是供应商名称的开头。这个键不会转换，修正前无法转换。",
     "convert_flag_unknown_provider": "{{key}} 不是任何已知供应商的模型名称开头。这个键不会转换，修正前无法转换。",

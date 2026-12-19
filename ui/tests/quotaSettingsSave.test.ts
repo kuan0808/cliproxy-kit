@@ -1767,13 +1767,13 @@ describe('the earlier four fields convert only after an informed review, with a 
     page.unmount();
   });
 
-  test('a chain past its first step shows where the policy goes on and keeps the conversion from saving', async () => {
+  test('a chain with a second automatic step shows where the policy goes on and blocks the conversion', async () => {
     convertFlags = [
       {
         code: 'skips_unserved',
         key: 'claude-fable',
         source: 'claude:claude-fable*',
-        models: ['claude-opus-5-5'],
+        models: ['claude-opus-5-5', 'claude-sonnet-5-1'],
         blocking: true,
       },
     ];
@@ -1796,7 +1796,9 @@ describe('the earlier four fields convert only after an informed review, with a 
     expect(text()).toContain(
       '1. No account serves Opus 5.5. 2. Switches to Sonnet 5.1 on its own.'
     );
-    expect(text()).toContain('Converting waits: in Plugin settings, end this chain at Opus 5.5');
+    expect(text()).toContain(
+      'Converting waits: in Plugin settings, change only the entry that leads from Opus 5.5 to Sonnet 5.1'
+    );
     await page.run(() => check('Convert without a backup')!.click());
     expect(button(CONVERT)?.disabled).toBe(true);
     expect(writes()).toHaveLength(0);

@@ -698,9 +698,11 @@ in the band to remove that route. The manual switch menu remains available. A le
 converted, and **Export draft** gives it: each key keeps the models it decided as a prefix, its
 chain is written out up to the first model on another provider, which stays an `ask` step, and the
 page names every key it cannot say as it ran. Conversion never widens what these settings allowed:
-they stop at a fallback no account serves, where v1 skips it and tries the next, so a chain past its
-first fallback waits until you end it there; add later steps in the policy afterwards. A value v1 cannot hold, such as a 90-minute
-interval, stays as written and is named with its range until you change it; nothing is rounded.
+they stop at a fallback no account serves, where v1 skips it and tries the next, so a chain with two
+automatic fallbacks waits until you change the entry from the first to the second, for example to
+the other provider's model the chain reached, which keeps its alert; add later steps in the policy
+afterwards. A value v1 cannot hold, such as a 90-minute interval, stays as written and is named
+with its range until you change it; nothing is rounded.
 
 1. Under `plugins.configs.quota-pilot`, add `policy: {version: 1}` for the
    [shipped defaults](plugin/policy/default.yaml). You can set `idle_poll_minutes` from 1 to 60,

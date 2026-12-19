@@ -14,8 +14,8 @@ import (
 // once a reader reviews it and the file holds it. It never widens what the legacy settings did: each
 // fallback_map key keeps the models it decided, as a prefix, and its chain is written out, in the
 // order the legacy map led through it, up to the first model on another provider, which stays a
-// step that asks. A chain whose order goes on past a first automatic step blocks the conversion: the
-// legacy settings stopped at a target no account serves, where a policy skips it and tries the next.
+// step that asks. A chain whose order holds a second automatic step blocks the conversion: the legacy
+// settings stopped at a target no account serves, where a policy skips it and tries the next.
 // A value the policy cannot hold is kept as written, so the draft stays invalid until the reader
 // changes it; nothing is rounded, clamped or replaced.
 
@@ -32,9 +32,9 @@ const (
 	// ConvertUnresolved: a target names no provider the plugin can tell, so the legacy settings stopped
 	// there; the order ends there too, empty when it was the first.
 	ConvertUnresolved = "unresolved_target"
-	// ConvertSkipsUnserved: an order that goes on past its first automatic step (Models). The legacy
-	// chain stopped at a target no account served; the order would skip it and try the next, so the
-	// conversion is blocked until the legacy chain ends at that first step.
+	// ConvertSkipsUnserved: an order that holds a second automatic step (Models: the first two). The
+	// legacy chain stopped at a target no account served; the order would skip it and switch to the
+	// next, so the conversion is blocked until the legacy chain ends at its first automatic step.
 	ConvertSkipsUnserved = "skips_unserved"
 	// ConvertOwnKey: an automatic step names a model its own key decides. The legacy settings gave
 	// that model no replacement there; it gets its own key (Source) with what they did for it.
@@ -207,8 +207,8 @@ func (c *Conversion) fallbacks(raw map[string]string, known map[string][]string)
 		for _, end := range chain.ends {
 			c.Flags = append(c.Flags, ConvertFlag{Code: end.code, Key: key, Source: source, Models: []string{end.model}})
 		}
-		if len(order) > 1 && order[0].Mode == "auto" {
-			c.Flags = append(c.Flags, ConvertFlag{Code: ConvertSkipsUnserved, Key: key, Source: source, Models: []string{order[0].Model}, Blocking: true})
+		if len(order) > 1 && order[1].Mode == "auto" {
+			c.Flags = append(c.Flags, ConvertFlag{Code: ConvertSkipsUnserved, Key: key, Source: source, Models: []string{order[0].Model, order[1].Model}, Blocking: true})
 		}
 	}
 	// A key that names, as an automatic step, a model it decides itself (codex: gpt-6.1-sol) gave
@@ -314,13 +314,17 @@ func legacySteps(m map[string]string, provider, model string) chain {
 // account, read without any account's state: each automatic step on the same provider in turn,
 // leaving out the model itself, up to the first step that asks or names another provider, which
 // the walk stops at. record is the legacy map the policy keeps the band's alert from. An automatic
-// step on unserved, which no account serves, is skipped, as stepLocked skips it.
+// step on unserved, which no account serves, is skipped, as stepLocked skips it; a step on another
+// provider after it is not offered, as alertLocked stops at it too.
 func policySteps(record map[string]string, rules map[string][]policy.Target, transfer, provider, model, unserved string) (string, []OutcomeStep) {
 	source, order, _ := policy.Rule(rules, provider, model)
 	steps := []OutcomeStep{}
 	for _, t := range order {
 		if t.Provider == provider && modelKey(t.Model) == modelKey(model) {
 			continue
+		}
+		if t.Provider != provider && slices.ContainsFunc(steps, func(s OutcomeStep) bool { return s.Kind == "unserved" }) {
+			break
 		}
 		step := OutcomeStep{t.Provider, t.Model, "auto"}
 		switch {

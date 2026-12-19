@@ -113,6 +113,8 @@ export function flagText(t: TFunction, flag: QuotaPilotConvertFlag) {
     key: flag.key,
     source: flag.source,
     models: (flag.models ?? []).map(modelName).join(t('quota_usage.list_separator')),
+    first: modelName(flag.models?.[0] ?? ''),
+    second: modelName(flag.models?.[1] ?? ''),
   });
 }
 

@@ -1441,8 +1441,8 @@ positions, never what was sent.
 #### Converting the legacy settings
 
 A conversion is a draft: nothing writes it, and it runs only once a reader reviews it and the file
-holds it. It never widens what the four fields did: a chain that goes on past its first automatic
-step blocks it, as below. `min_five_hour_left_percent`,
+holds it. It never widens what the four fields did: a chain with a second automatic step blocks it,
+as below. `min_five_hour_left_percent`,
 `idle_poll_minutes` and `context_lengths` are copied as written, so a value a policy cannot hold,
 such as a 90-minute interval or a floor in thousandths, stays in the draft and keeps it invalid
 until the reader changes it: nothing is rounded, clamped or replaced. Each `fallback_map` key keeps
@@ -1453,19 +1453,23 @@ An automatic step naming a model its own key decides gets that model its own exa
 the legacy map did for it. `flags` names, per key, what a reader must know first: `covers` (the
 registered models it decides now; a model registered later that starts with it follows it too),
 `loop`, `beyond_crossing` (the legacy chain went on past that first crossing), `unresolved_target`
-and `own_key`. `skips_unserved` names an order that goes on past its first automatic step (its
-`models`): the four fields stop at a fallback no account serves, where a policy skips that step and
-tries the next, so it blocks the conversion until the legacy chain ends at that first step; later
-steps are then an ordinary policy edit. Two keys that differ only in case or spacing, or a key that starts
-its provider's own name (`ambiguous_key`), and a key naming no known provider (`unknown_provider`)
-are left out and block the conversion until the legacy map is fixed. `outcomes` lists each
+and `own_key`. `skips_unserved` names an order with a second automatic step (`models`, the first
+two): the four fields stop at a fallback no account serves, where a policy skips that step and
+switches to the next, so it blocks the conversion until the legacy chain ends at its first automatic
+step. Changing only the entry from the first to the second does that; pointing it at the model on
+another provider the chain reached keeps that alert. Later steps are then an ordinary policy edit.
+One automatic step before the crossing does not block: with it unserved, both stop there and the
+band offers no alert. Two keys that differ only in case or spacing, or a key that starts its
+provider's own name (`ambiguous_key`), and a key naming no known provider (`unknown_provider`) are
+left out and block the conversion until the legacy map is fixed. `outcomes` lists each
 registered model a key decides, with what happens once it is used up on every account under the
 four fields (`auto` steps, then the band's `alert`) and under the draft (`auto`, `ask`, `alert`,
 `inactive`, `manual` or `off` by its transfer mode), and whether they are the same. Each automatic
 step of a model's legacy chain adds a row with that step served by no account (`unserved` names it,
-and the step's kind is `unserved`): the four fields stop there and the draft goes on to its next
-step. A fallback the registry cannot check, or a context window the draft cannot fit, only stops the
-draft where the four fields went on, so neither adds a row.
+and the step's kind is `unserved`): the four fields stop there, the draft goes on to its next
+automatic step, and a step on another provider after it is offered by neither, as the band's alert
+stops there too. A fallback the registry cannot check, or a context window the draft cannot fit,
+only stops the draft where the four fields went on, so neither adds a row.
 
 `request` names a request without any of its content: `provider`, `model`, `client` (`claude`,
 `codex` or `other`, matching the format as the usage log names clients), `format` (the proxy's
