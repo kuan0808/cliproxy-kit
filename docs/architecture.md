@@ -1249,7 +1249,7 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 
 | Route | Request | Answer |
 | --- | --- | --- |
-| `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files) with `effective`, the running v1 policy in full with its defaults filled in (the shipped defaults when the settings name none), absent while the flat legacy fields run. |
+| `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files) with `effective`, the running v1 policy in full with its defaults filled in (the shipped defaults when the settings name none), absent while the flat legacy fields run; after a rejected reload it keeps the last good revision without the payer rules that reload suspended. |
 | `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
 
@@ -1490,8 +1490,9 @@ filtered providers registered, with two cards. The first stages its provider's
 proxy's to pick): a method, and for `listed` the references in order, starting from the order the
 plugin ranks them now, with each account's deciding reading, the unlisted or unverified accounts
 after them and the references on demand. Under it, the plugin's own preview of a new session on
-that model under the draft, with its reason, beside the running pick from the model snapshot; the
-page ranks nothing itself. A preview sends the draft with each option this build accepts only at
+that model under the draft, with its reason, beside the running pick from the model snapshot
+while the draft differs or whenever it started from the shipped defaults, which then name its
+labels; the page ranks nothing itself. A preview sends the draft with each option this build accepts only at
 its default (`capabilities.options`) put back, and says so. The second card stages the model's
 replacement list (`fallback_map`): its own key, the pattern it inherits (the longest
 `provider:prefix*`, then `provider:*`, with the other models that pattern covers), an explicit
@@ -1510,7 +1511,8 @@ mode or digest), a clean draft restarts from it and an edited one is kept and sa
 marks matching items and never hides one. The other views keep showing what runs, and the
 Ledger, like Settings, names flat fields the policy ignores (`ignored_fields`). The Ledger's footer and its
 likely pick open Settings, the latter on the chosen model; **Plugin settings** still opens the
-panel's own page.
+panel's own page and, since leaving through it fires no `beforeunload`, asks first while the draft
+differs.
 
 ### Stand-in screenshots
 

@@ -34,8 +34,9 @@ const (
 type Config struct {
 	Policy policy.Status
 	// Effective is the running v1 policy in full, defaults filled in: the revision loaded, or the
-	// shipped defaults when no settings name one. Nil while the flat legacy fields run and before
-	// a first good load. An editor starts its draft from it; the rest of Config is what runs.
+	// shipped defaults when no settings name one, without the payer rules a rejected reload
+	// suspended. Nil while the flat legacy fields run and before a first good load. An editor
+	// starts its draft from it; the rest of Config is what runs.
 	Effective              *policy.Effective
 	FallbackMap            map[string]string // a provider, or the start of a model id -> "model" or "provider:model"
 	MinFiveHourLeftPercent float64
@@ -501,6 +502,11 @@ func (s *State) RejectConfig(status policy.Status, problem *policy.Problem) {
 	// The rejected file may have meant to revoke a rule: no rule runs on a revision the latest
 	// settings no longer state, until a valid load says which rules hold.
 	s.cfg.ClaudeExtraUsage = nil
+	if s.cfg.Effective != nil {
+		running := *s.cfg.Effective
+		running.ClaudeExtraUsage = nil
+		s.cfg.Effective = &running
+	}
 	s.noteErrorLocked(settingsRejected + problem.Error())
 }
 

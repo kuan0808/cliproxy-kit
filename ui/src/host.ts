@@ -259,3 +259,12 @@ export function openPanelRoute(route: string) {
   panel.location.hash = route;
   panel.location.reload();
 }
+
+/**
+ * Opens the panel's Plugins page from this page's own links. Leaving unmounts this page without a
+ * `beforeunload`, so an unsaved Settings draft asks `question` first and a decline stays here.
+ */
+export function openPluginsPage(draftDirty: boolean, question: string) {
+  if (draftDirty && !window.confirm(question)) return;
+  openPanelRoute('/plugins');
+}

@@ -7,7 +7,7 @@
 
 import { useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { openPanelRoute } from '@/host';
+import { openPluginsPage } from '@/host';
 import { useNow } from '@/hooks/useNow';
 import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
 import type { Effective, Target } from '@/types/policy.gen';
@@ -170,14 +170,26 @@ function SurfaceNote({
           })}
         </p>
       )}
-      {editor.baseMoved && <p className={styles.warn}>{t('quota_settings.base_moved')}</p>}
+      {editor.baseMoved && (
+        <p className={styles.warn}>
+          {t(
+            editor.from === 'active'
+              ? 'quota_settings.base_moved'
+              : 'quota_settings.base_moved_defaults'
+          )}
+        </p>
+      )}
       <p className={styles.surfaceFoot}>
         <span>
           {t(
             editor.from === 'active' ? 'quota_settings.from_active' : 'quota_settings.from_defaults'
           )}
         </span>
-        <button type="button" className={styles.link} onClick={() => openPanelRoute('/plugins')}>
+        <button
+          type="button"
+          className={styles.link}
+          onClick={() => openPluginsPage(editor.dirty, t('quota_settings.leave_confirm'))}
+        >
           {t('quota_ledger.plugin_settings')}
           <span aria-hidden="true">›</span>
         </button>
@@ -443,6 +455,7 @@ function AccountOrder({
         draftPick={draftPick}
         active={active}
         dirty={editor.dirty}
+        fromDefaults={editor.from === 'defaults'}
         name={name}
         now={now}
         locale={locale}
@@ -451,11 +464,15 @@ function AccountOrder({
   );
 }
 
-/** The draft's pick and why, and, once the draft differs, the pick running now beside it. */
+/**
+ * The draft's pick and why, and the pick running now beside it once the draft differs or when the
+ * draft started from the shipped defaults, which need not be what runs.
+ */
 function PickAnswer({
   draftPick,
   active,
   dirty,
+  fromDefaults,
   name,
   now,
   locale,
@@ -463,6 +480,7 @@ function PickAnswer({
   draftPick: DraftPickState;
   active: LedgerPick | null;
   dirty: boolean;
+  fromDefaults: boolean;
   name: NameOfRow;
   now: number;
   locale?: string;
@@ -482,7 +500,13 @@ function PickAnswer({
     return (
       <div className={styles.answer}>
         <p className={styles.answerLabel}>
-          {t(dirty ? 'quota_settings.pick_draft' : 'quota_settings.pick_now')}
+          {t(
+            dirty
+              ? 'quota_settings.pick_draft'
+              : fromDefaults
+                ? 'quota_settings.pick_defaults'
+                : 'quota_settings.pick_now'
+          )}
         </p>
         <p className={styles.answerHead}>{draft.head}</p>
         {draft.why && <p className={styles.answerWhy}>{draft.why}</p>}
@@ -494,7 +518,7 @@ function PickAnswer({
             {t('quota_ledger.pick_order_unknown', { count: draftPick.pick.orderUnknown })}
           </p>
         )}
-        {dirty && running && (
+        {(dirty || fromDefaults) && running && (
           <>
             <p className={styles.answerLabel}>{t('quota_settings.pick_running')}</p>
             <p className={styles.runningHead}>{running.head}</p>
@@ -768,7 +792,14 @@ function Replacements({
             </ol>
           )}
           {changed && (
-            <p className={styles.muted}>{t('quota_settings.steps_changed', { model: own })}</p>
+            <p className={styles.muted}>
+              {t(
+                editor.from === 'active'
+                  ? 'quota_settings.steps_changed'
+                  : 'quota_settings.steps_changed_defaults',
+                { model: own }
+              )}
+            </p>
           )}
           {suspended && (
             <p className={styles.rest}>
@@ -975,7 +1006,9 @@ function ActionBar({ editor }: { editor: PolicyEditor }) {
             ? t('quota_settings.state_invalid')
             : editor.dirty
               ? t('quota_settings.state_dirty')
-              : t('quota_settings.state_clean')}
+              : editor.from === 'active'
+                ? t('quota_settings.state_clean')
+                : t('quota_settings.state_clean_defaults')}
         </span>
         <button
           type="button"

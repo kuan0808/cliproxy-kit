@@ -412,8 +412,8 @@ filter, the search and the window you look at, and it opens as you left it.
   the page holds the draft, marks the Settings tab while it differs and asks before you leave.
   A replacement list is staged only, since this build runs only the default, and a model of
   another provider stays inactive in it. Settings opens from the Ledger's footer and from its
-  likely pick; **Plugin settings** still opens the panel's own page. The other views keep
-  showing what runs.
+  likely pick; **Plugin settings** still opens the panel's own page, asking first while a
+  draft is unsaved. The other views keep showing what runs.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a

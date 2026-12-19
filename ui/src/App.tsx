@@ -297,6 +297,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
               if (choice) setSettingsChoice(choice);
               pickView('settings');
             }}
+            draftDirty={dirty}
           />
         )}
       </section>

@@ -15,7 +15,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { useNow } from '@/hooks/useNow';
-import { openPanelRoute } from '@/host';
+import { openPluginsPage } from '@/host';
 import type { ResolvedTheme } from '@/types';
 import { formatInstantShort, formatRelativeInstant } from '@/utils/time/relativeTime';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
@@ -82,6 +82,8 @@ export interface QuotaLedgerProps {
   onOpenForecast?: (kind: string) => void;
   /** Opens Settings, on a model (`provider|model`) when one is chosen, else ''. */
   onOpenSettings?: (choice: string) => void;
+  /** Settings holds an unsaved draft, so leaving for Plugin settings asks first. */
+  draftDirty?: boolean;
 }
 
 export function QuotaLedger(props: QuotaLedgerProps) {
@@ -152,6 +154,7 @@ export function QuotaLedgerView({
   lasting,
   onOpenForecast,
   onOpenSettings,
+  draftDirty = false,
   now: nowProp,
   choice = '',
   onChoice = () => {},
@@ -313,7 +316,7 @@ export function QuotaLedgerView({
             <button
               type="button"
               className={styles.pluginLink}
-              onClick={() => openPanelRoute('/plugins')}
+              onClick={() => openPluginsPage(draftDirty, t('quota_settings.leave_confirm'))}
             >
               {t('quota_ledger.plugin_settings')}
               <span aria-hidden="true">›</span>

@@ -68,6 +68,8 @@ interface Call {
 }
 let calls: Call[] = [];
 const realFetch = globalThis.fetch;
+/** The plugin settings hold the four flat fields, so no policy runs for a draft to start from. */
+let legacy = false;
 
 /** The plugin, on this machine alone: reads and the two checks answer; anything else is 404. */
 const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -81,7 +83,9 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
     return url.searchParams.has('model') ? json(decisionWith(false)) : json(snapshot);
   if (method === 'GET' && route === 'schema')
     return json({
-      active: { ...snapshot.policy, effective: running },
+      active: legacy
+        ? { present: true, mode: 'legacy', digest: '', ignored_fields: [] }
+        : { ...snapshot.policy, effective: running },
       capabilities: { options: { account_order: true, fallback_map: false }, save: false },
       defaults: { digest: 'ffff', policy: DEFAULTS },
       server: { boot_id: 'boot-1' },
@@ -140,6 +144,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   calls = [];
+  legacy = false;
   globalThis.fetch = plugin;
   localStorage.clear();
   submitKey('test-key');
@@ -329,6 +334,95 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
     await settle();
     expect(document.querySelector('#settings-model')).toBeTruthy();
     expect(writes()).toEqual([]);
+    page.unmount();
+  });
+});
+
+describe('a draft from the shipped defaults is not called what runs', () => {
+  test('while the flat fields run, the labels name the defaults and the running pick stays beside', async () => {
+    legacy = true;
+    const page = await openSettings();
+    const text = () => document.body.textContent ?? '';
+    expect(text()).toContain('Running: the four fields in Plugin settings');
+    expect(text()).toContain('The draft starts from the shipped defaults');
+    expect(text()).toContain('With the shipped defaults');
+    expect(text()).toContain('Running now');
+    expect(text()).toContain('Same as the shipped defaults');
+    expect(text()).not.toContain('With the running settings');
+    expect(text()).not.toContain('Same as what runs');
+
+    await page.run(() => byText(document, 'No replacement')!.click());
+    await settle(700);
+    expect(text()).toContain('Changed from the shipped defaults for Fable 5.2.');
+    expect(text()).not.toContain('Changed from what runs');
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('a draft from the running policy keeps the running words', async () => {
+    const page = await openSettings();
+    const text = () => document.body.textContent ?? '';
+    expect(text()).toContain('With the running settings');
+    expect(text()).toContain('Same as what runs');
+    expect(text()).not.toContain('Running now');
+    page.unmount();
+  });
+});
+
+describe('Plugin settings asks before an unsaved draft is lost', () => {
+  let realConfirm: typeof window.confirm;
+  let realOpen: typeof window.open;
+  let asked: string[] = [];
+  let opened: string[] = [];
+  let answer = false;
+  beforeEach(() => {
+    asked = [];
+    opened = [];
+    realConfirm = window.confirm;
+    realOpen = window.open;
+    window.confirm = (question?: string) => {
+      asked.push(question ?? '');
+      return answer;
+    };
+    window.open = ((url?: string | URL) => {
+      opened.push(String(url));
+      return null;
+    }) as typeof window.open;
+  });
+  afterEach(() => {
+    window.confirm = realConfirm;
+    window.open = realOpen;
+  });
+  const question = 'Settings has a draft that is not saved. Leave the page and lose it?';
+
+  test('a decline keeps the page and the draft, from Settings and from the Ledger', async () => {
+    const page = await openSettings();
+    await page.run(() => byText(document, 'Plugin settings›')!.click());
+    // A clean draft has nothing to lose.
+    expect(asked).toEqual([]);
+    expect(opened).toEqual(['/management.html#/plugins']);
+    opened = [];
+
+    await page.run(() => choose(byLabel(document, 'Account order for Claude'), 'listed'));
+    await settle(700);
+    answer = false;
+    await page.run(() => byText(document, 'Plugin settings›')!.click());
+    expect(asked).toEqual([question]);
+    expect(opened).toEqual([]);
+    expect((byLabel(document, 'Account order for Claude') as HTMLSelectElement).value).toBe(
+      'listed'
+    );
+
+    await page.run(() => byText(document, 'Ledger')!.click());
+    await settle();
+    await page.run(() => byText(document, 'Plugin settings›')!.click());
+    expect(asked).toEqual([question, question]);
+    expect(opened).toEqual([]);
+    expect(byText(document, 'Settings●Draft not saved')).toBeTruthy();
+
+    answer = true;
+    await page.run(() => byText(document, 'Plugin settings›')!.click());
+    expect(opened).toEqual(['/management.html#/plugins']);
     page.unmount();
   });
 });

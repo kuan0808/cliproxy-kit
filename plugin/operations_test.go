@@ -130,6 +130,18 @@ func TestSchemaOperation(t *testing.T) {
 		doc.Get("active.effective.idle_poll_minutes").Int() != 17 {
 		t.Fatalf("a rejected reload %s", doc.Get("active").Raw)
 	}
+	// A rejected reload suspends the payer rules, so the running policy no longer lists them.
+	sel, _ := madeUpPrincipal(t)
+	withRule := "policy: {version: 1, idle_poll_minutes: 12, claude_extra_usage: [" + payerRuleYAML(sel, ", automatic: true") + "]}\n"
+	p.load(withRule, true)
+	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.effective.claude_extra_usage.#").Int() != 1 {
+		t.Fatalf("a payer rule %s", doc.Get("active").Raw)
+	}
+	p.load(strings.Replace(withRule, sel, "team-laptop", 1), false)
+	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.rejection.path").Str != "policy.claude_extra_usage[0].payer_scope" ||
+		doc.Get("active.effective.claude_extra_usage").Exists() || doc.Get("active.effective.idle_poll_minutes").Int() != 12 {
+		t.Fatalf("rules after a rejected reload %s", doc.Get("active").Raw)
+	}
 	// No settings run the shipped defaults, which is the policy shown; the flat fields have none.
 	p.load("enabled: true\n", true)
 	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.mode").Str != "unconfigured" ||
