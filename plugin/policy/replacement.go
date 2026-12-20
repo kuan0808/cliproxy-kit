@@ -26,22 +26,39 @@ func Automatic(rules map[string][]Target, provider, model, toProvider, toModel s
 	})
 }
 
-func match(rules map[string][]Target, provider, model string) (string, bool) {
+// Matches returns the requested model's rules in priority order. The
+// first one wins even when its list is empty. The rest explain inheritance.
+func Matches(rules map[string][]Target, provider, model string) []string {
 	id := ModelKey(model)
-	if exact := provider + ":" + id; id != "" {
-		if _, ok := rules[exact]; ok {
-			return exact, true
-		}
-	}
-	best, found := "", false
+	var keys []string
 	for key := range rules {
 		p, pattern, _ := strings.Cut(key, ":")
 		prefix, star := strings.CutSuffix(pattern, "*")
-		if p == provider && star && strings.HasPrefix(id, prefix) && (!found || len(key) > len(best)) {
-			best, found = key, true
+		if p == provider && (star && strings.HasPrefix(id, prefix) || !star && id != "" && pattern == id) {
+			keys = append(keys, key)
 		}
 	}
-	return best, found
+	slices.SortFunc(keys, func(a, b string) int {
+		if a == b {
+			return 0
+		}
+		if !strings.HasSuffix(a, "*") {
+			return -1
+		}
+		if !strings.HasSuffix(b, "*") {
+			return 1
+		}
+		return len(b) - len(a)
+	})
+	return keys
+}
+
+func match(rules map[string][]Target, provider, model string) (string, bool) {
+	keys := Matches(rules, provider, model)
+	if len(keys) == 0 {
+		return "", false
+	}
+	return keys[0], true
 }
 
 // unqualified tells a name that names no one model of its own: no version in it, or a -latest

@@ -414,9 +414,28 @@ export function normalizeQuotaPilotPolicySchema(
   };
 }
 
+function previewEvents(value: unknown) {
+  if (!isRecord(value)) return null;
+  const deadline = (row: unknown) => ({
+    count: isRecord(row) ? asNumber(row.count) : 0,
+    at: isRecord(row) ? asInstantMs(row.at) : null,
+  });
+  return {
+    paused: value.paused === true,
+    pollAt: asInstantMs(value.poll_at),
+    move: deadline(value.move),
+    return: deadline(value.return),
+    retry: deadline(value.retry),
+    rest: deadline(value.rest),
+  };
+}
+
 export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPolicyVerdict | null {
   if (!isRecord(value) || !Array.isArray(value.errors)) return null;
   const problems = (list: unknown) => listOf(list, normalizeProblem);
+  const preview = isRecord(value.preview) ? value.preview : {};
+  const running = isRecord(preview.running) ? preview.running : null;
+  const rule = isRecord(preview.replacement) ? preview.replacement : {};
   return {
     valid: value.valid === true,
     digest: asString(value.digest),
@@ -429,6 +448,19 @@ export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPoli
           idlePauseMinutes: asNumber(value.timing.idle_pause_minutes),
         }
       : null,
+    ...(running && {
+      comparison: {
+        decision: normalizeDecision(running.decision),
+        context: normalizeContextLimit(running.context),
+        fallback: normalizeContextLimit(preview.context_fallback),
+        source: asString(rule.source),
+        runningSource: isRecord(running.replacement) ? asString(running.replacement.source) : '',
+        shadowed: asStrings(rule.shadowed),
+        shared: asStrings(preview.shared),
+        events: previewEvents(preview.events),
+        runningEvents: previewEvents(running.events),
+      },
+    }),
     decision: isRecord(value.preview) ? normalizeDecision(value.preview.decision) : null,
     context: isRecord(value.preview) ? normalizeContextLimit(value.preview.context) : null,
     steps:
@@ -554,6 +586,7 @@ const normalizeDecision = (value: unknown): QuotaPilotDecision | null => {
     bound: asString(value.bound),
     takeover: asString(value.takeover),
     retryAtMs: asInstantMs(value.retry_at),
+    ...(value.assumes_no_payer === true && { assumesNoPayer: true }),
     offer: asString(value.offer),
     uncertain: asStrings(value.uncertain),
     warnings: listOf(value.warnings, (warning) =>
@@ -1216,12 +1249,22 @@ export const quotaPilotApi = {
     policy: Effective,
     provider: string,
     model: string,
-    inputTokens?: number
+    inputTokens?: number,
+    session?: string,
+    maxOutput?: number
   ): Promise<QuotaPilotPolicyVerdict> {
     const verdict = normalizeQuotaPilotPolicyVerdict(
       await apiClient.postJson(
         QUOTA_PILOT_PREVIEW_PATH,
-        { schema_version: 1, policy, request: previewRequestFor(provider, model, inputTokens) },
+        {
+          schema_version: 1,
+          policy,
+          request: {
+            ...previewRequestFor(provider, model, inputTokens),
+            ...(session && { session }),
+            ...(maxOutput !== undefined && { max_output: maxOutput }),
+          },
+        },
         VERDICT_STATUSES
       )
     );

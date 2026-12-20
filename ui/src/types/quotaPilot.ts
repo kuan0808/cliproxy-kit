@@ -216,6 +216,17 @@ export interface QuotaPilotPolicyTiming {
 
 /** The verdict of validate or preview on a draft. */
 export interface QuotaPilotPolicyVerdict {
+  comparison?: {
+    decision: QuotaPilotDecision | null;
+    context: QuotaPilotContextLimit | null;
+    fallback: QuotaPilotContextLimit | null;
+    source: string;
+    runningSource: string;
+    shared: string[];
+    shadowed: string[];
+    events: PreviewEvents | null;
+    runningEvents: PreviewEvents | null;
+  };
   valid: boolean;
   digest: string;
   /** A valid draft's canonical policy, every default filled in; null when not given. */
@@ -326,7 +337,13 @@ export interface QuotaPilotDecisionRow {
  * The decision a request for the model would meet now, from the code the pick runs: for a new
  * session, or for the session named. It changes nothing and permits nothing.
  */
+export type PreviewEvents = {
+  paused: boolean;
+  pollAt: number | null;
+} & Record<'move' | 'return' | 'retry' | 'rest', { count: number; at: number | null }>;
+
 export interface QuotaPilotDecision {
+  assumesNoPayer?: boolean;
   model: string;
   /** The session asked about, '' for a new one. */
   session: string;

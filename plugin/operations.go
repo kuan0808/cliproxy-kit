@@ -45,9 +45,13 @@ type draftVerdict struct {
 // draftPreview is a named request as the pick would meet it now under a draft: the decision, the
 // stop it comes to, if any, and what the real pick would also do. The preview does none of it.
 type draftPreview struct {
-	SnapshotID  string         `json:"snapshot_id"`
-	GeneratedAt time.Time      `json:"generated_at"`
-	Request     previewRequest `json:"request"`
+	Shared          []string           `json:"shared,omitempty"`
+	ContextFallback *core.ContextLimit `json:"context_fallback,omitempty"`
+	Events          core.Events        `json:"events"`
+	Running         core.Simulation    `json:"running"`
+	SnapshotID      string             `json:"snapshot_id"`
+	GeneratedAt     time.Time          `json:"generated_at"`
+	Request         previewRequest     `json:"request"`
 	// Replacement is the walk of the requested model's own replacement order; Decision is the pick
 	// of the model that would run, the replacement's when the walk chose one.
 	Replacement core.Replacement `json:"replacement"`
@@ -80,6 +84,10 @@ type previewRequest struct {
 	Client      string `json:"client"`
 	Format      string `json:"format"`
 	Purpose     string `json:"purpose"`
+	Session     string `json:"session,omitempty"`
+	BodyBytes   *int64 `json:"body_bytes,omitempty"`
+	Attachments *int64 `json:"attachments,omitempty"`
+	MaxOutput   *int64 `json:"max_output,omitempty"`
 	InputTokens *int64 `json:"input_tokens,omitempty"`
 }
 
@@ -163,20 +171,35 @@ func previewResponse(body []byte) ([]byte, error) {
 	if req.InputTokens != nil {
 		named.InputTokens = int(*req.InputTokens)
 	}
-	d, walk, at := state.PreviewDraft(cfg, named)
+	named.Session = req.Session
+	if req.BodyBytes != nil {
+		named.BodyBytes = int(*req.BodyBytes)
+	}
+	if req.Attachments != nil {
+		named.Attachments = int(*req.Attachments)
+	}
+	if req.MaxOutput != nil {
+		named.MaxOutput = int(*req.MaxOutput)
+	}
+	simulation, running, at := state.CompareDraft(cfg, named)
+	d, walk := simulation.Decision, simulation.Replacement
 	v := accepted(rev)
 	v.Preview = &draftPreview{
-		SnapshotID:  state.BootID() + ":" + strconv.FormatInt(at.UnixNano(), 10),
-		GeneratedAt: at.UTC(),
-		Request:     req,
-		Replacement: walk,
-		Decision:    d,
-		Stop:        stopOf(d),
-		Effects:     effectsOf(d, walk),
-		Context:     previewContext{ContextLimit: cfg.ContextLimit(req.Model)},
+		Shared:          simulation.Shared,
+		ContextFallback: simulation.ContextFallback,
+		Events:          simulation.Events,
+		Running:         running,
+		SnapshotID:      state.BootID() + ":" + strconv.FormatInt(at.UnixNano(), 10),
+		GeneratedAt:     at.UTC(),
+		Request:         req,
+		Replacement:     walk,
+		Decision:        d,
+		Stop:            stopOf(d),
+		Effects:         effectsOf(d, walk),
+		Context:         previewContext{ContextLimit: simulation.Context},
 	}
-	if req.InputTokens != nil {
-		need := int64(core.ContextNeed(int(*req.InputTokens)))
+	if req.InputTokens != nil || req.BodyBytes != nil || req.Attachments != nil || req.MaxOutput != nil || req.Session != "" {
+		need := int64(simulation.Need)
 		v.Preview.Context.NeedTokens = &need
 	}
 	if n := rev.Transfer.RemindBelowPercent; n > 0 {
@@ -365,7 +388,8 @@ func readRequest(n *yaml.Node) (previewRequest, *policy.Problem) {
 	if problem != nil {
 		return req, problem
 	}
-	text := map[string]*string{"provider": &req.Provider, "model": &req.Model, "client": &req.Client, "format": &req.Format, "purpose": &req.Purpose}
+	sizes := map[string]**int64{"input_tokens": &req.InputTokens, "body_bytes": &req.BodyBytes, "attachments": &req.Attachments, "max_output": &req.MaxOutput}
+	text := map[string]*string{"session": &req.Session, "provider": &req.Provider, "model": &req.Model, "client": &req.Client, "format": &req.Format, "purpose": &req.Purpose}
 	for _, name := range names {
 		value, path := fields[name], "request."+name
 		if target, ok := text[name]; ok {
@@ -375,17 +399,17 @@ func readRequest(n *yaml.Node) (previewRequest, *policy.Problem) {
 			*target = value.Value
 			continue
 		}
-		if name != "input_tokens" {
+		if sizes[name] == nil {
 			return req, &policy.Problem{Path: "request", Code: refusal(name)}
 		}
 		if value.Kind != yaml.ScalarNode || value.ShortTag() != "!!int" {
 			return req, &policy.Problem{Path: path, Code: "expected_integer"}
 		}
 		tokens, err := strconv.ParseInt(value.Value, 10, 64)
-		if err != nil || tokens < 0 || tokens > maxInputTokens {
+		if err != nil || tokens < 0 || tokens > maxInputTokens || name == "max_output" && tokens == 0 {
 			return req, &policy.Problem{Path: path, Code: "out_of_range"}
 		}
-		req.InputTokens = &tokens
+		*sizes[name] = &tokens
 	}
 	for _, name := range []string{"provider", "model", "client", "format", "purpose"} {
 		if fields[name] == nil {
@@ -393,6 +417,8 @@ func readRequest(n *yaml.Node) (previewRequest, *policy.Problem) {
 		}
 	}
 	switch {
+	case fields["session"] != nil && (strings.TrimSpace(req.Session) == "" || len(req.Session) > 512 || strings.IndexFunc(req.Session, unicode.IsControl) >= 0):
+		return req, &policy.Problem{Path: "request.session", Code: "invalid_name"}
 	case !previewProvider.MatchString(req.Provider):
 		return req, &policy.Problem{Path: "request.provider", Code: "invalid_name"}
 	case utf8.RuneCountInString(req.Model) > 200 || req.Model == "" ||
@@ -424,7 +450,7 @@ func stopOf(d core.Decision) *previewStop {
 
 func effectsOf(d core.Decision, walk core.Replacement) []string {
 	effects := []string{}
-	if walk.Outcome == core.ReplaceTarget {
+	if d.Model != walk.Model {
 		effects = append(effects, effectReplace)
 	}
 	if slices.Contains(d.Uncertain, core.UncertainRead) {

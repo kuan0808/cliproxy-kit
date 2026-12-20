@@ -8,6 +8,16 @@ const withMap = (fallback_map: Effective['fallback_map']): Effective => ({
   fallback_map,
 });
 
+test('draft numbers preserve the decimal sent to the compiler', () => {
+  for (const text of ['25.0000000000000001', '9007199254740993', '1e-400', '25,01', 'Infinity'])
+    expect(drafts.fromText(text)).toBe(text);
+  expect(drafts.fromText('2.501e1')).toBe(25.01);
+  expect(drafts.fromText('025.0100')).toBe(25.01);
+  expect(drafts.fromText('.01')).toBe(0.01);
+  expect(drafts.fromText('0.')).toBe(0);
+  expect(drafts.fromText('')).toBeNull();
+});
+
 describe('the account order in a draft', () => {
   test('a list starts from the ranked references and moves one place at a time', () => {
     const listed = drafts.setOrderMethod(DEFAULTS, 'claude', 'listed', ['acc_b', 'acc_a', 'acc_c']);
@@ -57,22 +67,8 @@ describe('a model’s replacement rule', () => {
     'claude:claude-sonnet-5-5': [],
   });
 
-  test('its own key, then the longest pattern, then the provider’s', () => {
-    expect(drafts.ruleFor(map, 'claude', 'claude-sonnet-5-5')).toEqual({
-      kind: 'exact',
-      key: 'claude:claude-sonnet-5-5',
-      steps: [],
-    });
-    expect(drafts.ruleFor(map, 'claude', 'claude-fable-5-2').key).toBe('claude:claude-fable*');
-    expect(drafts.ruleFor(map, 'claude', 'claude-haiku-5-5').key).toBe('claude:*');
-    expect(drafts.ruleFor(map, 'codex', 'gpt-6-sol')).toEqual({ kind: 'none', key: '', steps: [] });
-    expect(
-      drafts.modelsUnder(map, 'claude:*', 'claude', ['claude-haiku-5-5', 'claude-fable-5-2'])
-    ).toEqual(['claude-haiku-5-5']);
-  });
-
   test('its own list starts as a copy of the inherited one, and inheriting again drops it', () => {
-    const own = drafts.ownSteps(map, 'claude', 'claude-haiku-5-5');
+    const own = drafts.ownSteps(map, 'claude', 'claude-haiku-5-5', [opus]);
     expect(drafts.ruleFor(own, 'claude', 'claude-haiku-5-5')).toEqual({
       kind: 'exact',
       key: 'claude:claude-haiku-5-5',

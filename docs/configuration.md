@@ -70,9 +70,20 @@ the plugin stanza, including `policy:`, in `snippet.yaml`. Run
 The proxy reloads edits automatically. The [management API](architecture.md#policy-operations)
 reports the applied digest and the reason for any rejected reload.
 
+Compare the remaining fraction before rounding for display. Near reset, a positive five-hour
+balance can qualify below the floor. A fresh zero still blocks. Quota readings expire after
+twice the polling interval plus five minutes. Background checks pause after 15 idle minutes.
+Extra usage also requires evidence at most 25 minutes old, even with daily polling.
+
+The retry window defaults to 10 seconds. Two failures within 15 minutes start a five-minute
+rest, doubling on another failed trial up to 60 minutes. Moving a low account and checking
+for a return from an automatic replacement each default to one idle hour. Each takes effect
+on a subsequent turn. Zero disables the corresponding retry, near-reset exception, move
+or return. Polling, grouping and rest durations must stay positive. Saving keeps elapsed time.
+
 | Field | How it works |
 | --- | --- |
-| `min_five_hour_left_percent` | Defaults to 25. Use 0.01 to 99.99, in hundredths. New sessions prefer accounts above the floor unless the window resets soon. Plans without that window skip this check. |
+| `min_five_hour_left_percent` | Defaults to 25. Use 0.01 to 99.99, in hundredths. New sessions prefer accounts at or above the floor unless the window resets soon. Plans without that window skip this check. |
 | `idle_poll_minutes` | Whole minutes between background checks while the proxy sees traffic. Default 10, range 1 to 1,440 (one day). |
 | `context_lengths` | Override the context window for up to 256 models, each from 1 to 2,147,483,647 tokens. Set this for a custom target whose size is unknown. |
 | `account_order` | Rank equally ready accounts per provider by `reset_first`, `most_left` or `listed`. Use the Ledger's account references for a list. |

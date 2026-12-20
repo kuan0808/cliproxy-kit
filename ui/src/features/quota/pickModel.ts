@@ -56,6 +56,7 @@ export interface LedgerPick {
   model: string;
   /** `checked`, `unchecked` or `unserved`: whether which accounts serve the model is known. */
   serving: string;
+  inventory: QuotaPilotModelView['serving'];
   /** What a new session would meet. */
   decision: QuotaPilotDecision;
   /** The decision's rows by sign-in id, with the session's marks. */
@@ -134,6 +135,7 @@ export function buildLedgerPick(
   return {
     provider: view.serving.provider,
     model: view.serving.model || decision.model,
+    inventory: view.serving,
     serving: view.serving.status,
     decision,
     rows,

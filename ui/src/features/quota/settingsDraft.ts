@@ -95,7 +95,13 @@ export const addListed = (policy: Effective, provider: string, reference: string
     ? policy
     : withListed(policy, provider, [...listedOf(policy, provider), reference]);
 
-/** Takes a reference off the list; a list keeps at least one, as the policy requires. */
+export function replaceListed(policy: Effective, provider: string, index: number, ref: string) {
+  const accounts = listedOf(policy, provider);
+  if (!ref || accounts.includes(ref) || !accounts[index]) return policy;
+  return withListed(policy, provider, accounts.map((value, i) => (i === index ? ref : value)));
+}
+
+/** Removing the last missing reference restores reset order. */
 export function removeListed(policy: Effective, provider: string, index: number): Effective {
   const accounts = listedOf(policy, provider);
   if (accounts.length <= 1 || index < 0 || index >= accounts.length) return policy;
@@ -111,30 +117,16 @@ export function removeListed(policy: Effective, provider: string, index: number)
 /** The fallback map's key for one requested model: `provider:model`. */
 const sourceKey = (provider: string, model: string) => `${provider}:${model}`;
 
-/**
- * Which rule decides a requested model's replacements in a draft: its own key (`exact`, an empty
- * list included, which rules out replacements), else the longest `provider:prefix*` that matches,
- * else `provider:*` (`inherited`, with that key), else none.
- */
-export type ReplacementRule =
-  | { kind: 'exact'; key: string; steps: Target[] }
-  | { kind: 'inherited'; key: string; steps: Target[] }
-  | { kind: 'none'; key: ''; steps: [] };
-
-export function ruleFor(policy: Effective, provider: string, model: string): ReplacementRule {
-  const map = policy.fallback_map;
+/** Edit only a concrete row. Only the plugin matches inherited patterns. */
+export function ruleFor(policy: Effective, provider: string, model: string, source = '') {
   const own = sourceKey(provider, model);
+  const map = policy.fallback_map;
   if (Object.prototype.hasOwnProperty.call(map, own))
     return { kind: 'exact', key: own, steps: map[own] };
-  const match = Object.keys(map)
-    .filter((key) => {
-      if (!key.startsWith(`${provider}:`) || !key.endsWith('*')) return false;
-      return model.startsWith(key.slice(provider.length + 1, -1));
-    })
-    .sort((a, b) => b.length - a.length)[0];
-  return match
-    ? { kind: 'inherited', key: match, steps: map[match] }
-    : { kind: 'none', key: '', steps: [] };
+  if (source && Object.prototype.hasOwnProperty.call(map, source)) {
+    return { kind: 'inherited', key: source, steps: map[source] };
+  }
+  return { kind: 'none', key: '', steps: [] };
 }
 
 /**
@@ -146,10 +138,6 @@ export const observedRules = (policy: Effective, provider: string): [string, Tar
     .filter(([key]) => key.startsWith(`${provider}:`))
     .sort(([a], [b]) => a.localeCompare(b));
 
-/** The requested models among `models` whose rule is the pattern `key`, not a key of their own. */
-export const modelsUnder = (policy: Effective, key: string, provider: string, models: string[]) =>
-  models.filter((model) => ruleFor(policy, provider, model).key === key);
-
 const withSteps = (policy: Effective, provider: string, model: string, steps: Target[]) => {
   const next = copy(policy);
   next.fallback_map[sourceKey(provider, model)] = steps;
@@ -157,8 +145,8 @@ const withSteps = (policy: Effective, provider: string, model: string, steps: Ta
 };
 
 /** A list of the model's own, starting as a copy of the one it inherits. */
-export const ownSteps = (policy: Effective, provider: string, model: string) =>
-  withSteps(policy, provider, model, structuredClone(ruleFor(policy, provider, model).steps));
+export const ownSteps = (policy: Effective, provider: string, model: string, steps: Target[]) =>
+  withSteps(policy, provider, model, structuredClone(steps));
 
 /** Drops the model's own list, so the pattern that matches it decides again. */
 export function inheritSteps(policy: Effective, provider: string, model: string): Effective {
@@ -249,14 +237,24 @@ export const applyExample = (policy: Effective, provider: string, model: string)
  */
 export type FieldValue = number | string | null;
 
-/** A typed field's value for the draft. */
+// Compare significant digits and scale without expanding a user-supplied exponent.
+function decimalKey(text: string) {
+  const [mantissa, exponent = '0'] = text.toLowerCase().split('e');
+  const [whole, fraction = ''] = mantissa.replace(/^[+-]/, '').split('.');
+  const digits = (whole + fraction).replace(/^0+/, '');
+  if (!digits) return '0';
+  const significant = digits.replace(/0+$/, '');
+  const scale = Number(exponent) - fraction.length + digits.length - significant.length;
+  return `${significant}e${scale}`;
+}
+
+/** Leave invalid or lossy input as text for the compiler to reject at the field. */
 export function fromText(text: string): FieldValue {
   const trimmed = text.trim();
   if (trimmed === '') return null;
   const number = Number(trimmed);
-  // ponytail: a number past double precision (25.0000000000000001) reaches the compiler rounded;
-  // send the text itself as a JSON number if that ever matters.
-  return Number.isFinite(number) && /^[+-]?[\d.]+(e[+-]?\d+)?$/i.test(trimmed) ? number : trimmed;
+  if (!Number.isFinite(number) || !/^[+-]?[\d.]+(e[+-]?\d+)?$/i.test(trimmed)) return trimmed;
+  return decimalKey(trimmed) === decimalKey(String(number)) ? number : trimmed;
 }
 
 /** The value at a dotted policy path (`recovery.first_rest_minutes`). */

@@ -68,3 +68,9 @@ for a peer account.
   in `state.json`.
 - Five new reason codes say why the preference did not act
   ([ADR-0007](0007-surfaces-read-codes-not-sentences.md#pick-reason-codes)).
+
+## Shared preview
+
+Evidence for an extra-usage action expires at the earlier of ordinary reading expiry and
+25 minutes, the default freshness interval. A longer background interval must never extend
+that authority. A preview without caller evidence cannot authorize payment.

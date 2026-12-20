@@ -50,7 +50,8 @@ func (s *State) buildForModel(provider, model, session string, live bool) Snapsh
 	defer s.mu.Unlock()
 	snap := s.managementSnapshotLocked()
 	v := s.servingLocked(provider, model, snap.GeneratedAt)
-	snap.Preview = s.previewLocked(provider, model, session, v, snap.GeneratedAt)
+	sim := s.simulateLocked(DraftRequest{Provider: provider, Model: model, Session: session, Main: true}, snap.GeneratedAt)
+	snap.Preview = &sim.Decision
 	labels := s.labelsLocked()
 	if !Supported(provider) {
 		emails := map[string]string{}
@@ -323,7 +324,9 @@ func (s *State) extraUsage(group []*Cred, now time.Time) *ExtraUsage {
 	}
 	at := latest.extraAt
 	e.ReadAt = &at
-	e.Stale = latest.failedReadAt.After(at) || now.Sub(at) > s.cfg.staleAfter() || now.Before(at)
+	// Polling may extend ranking evidence, never spending evidence beyond
+	// the shipped 10-minute poll's 25-minute lifetime.
+	e.Stale = latest.failedReadAt.After(at) || now.Sub(at) > min(s.cfg.staleAfter(), 25*time.Minute) || now.Before(at)
 	for _, c := range group {
 		e.Stale = e.Stale || c != nil && c.outdatedAt.After(at)
 	}

@@ -32,6 +32,9 @@ const running: Effective = { ...structuredClone(DEFAULTS), min_five_hour_left_pe
 
 const snapshot = {
   ...rawSnapshot,
+  sessions: {
+    bound: { provider: 'claude', auth_label: 'b•••', auth_id: 'b', model: FABLE },
+  },
   policy: {
     digest: 'd1d1d1d1d1d1',
   },
@@ -230,20 +233,31 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
     });
   }
   if (method === 'POST' && route === 'preview') {
-    const request = body?.request as { model: string; input_tokens?: number };
+    const request = body?.request as {
+      model: string;
+      input_tokens?: number;
+      session?: string;
+      max_output?: number;
+    };
     const own = draft.context_lengths[request.model];
     const context = {
       ...(own === undefined
         ? { tokens: 1000000, source: 'family', key: 'claude-fable-5' }
         : { tokens: own, source: 'exact' }),
-      ...(request.input_tokens === undefined ? {} : { need_tokens: request.input_tokens + 32000 }),
+      ...(request.input_tokens === undefined
+        ? {}
+        : { need_tokens: request.input_tokens + (request.max_output ?? 32000) }),
     };
     return json({
       valid: true,
       warnings: [],
       errors: [],
       preview: {
-        decision: decisionWith(draft.account_order.claude?.by === 'listed').preview,
+        events: { return: { count: 1, at: '2026-10-04T01:00:00Z' } },
+        running: { decision: decisionWith(false).preview, context },
+        decision: request.session
+          ? { ...decisionWith(false).preview, outcome: 'keep', session: request.session }
+          : decisionWith(draft.account_order.claude?.by === 'listed').preview,
         context,
         replacement: {
           steps: (draft.fallback_map[`claude:${request.model}`] ?? []).map((step) => ({
@@ -312,6 +326,32 @@ const openSettings = async () => {
 };
 
 describe('Settings stages, previews and writes nothing', () => {
+  test('a bound session can preview and repair a missing last entry', async () => {
+    const previous = running.account_order;
+    running.account_order = { claude: { by: 'listed', accounts: ['acc_missing'] } };
+    try {
+      const page = await openSettings();
+      expect(document.body.textContent).not.toContain('acc_missing');
+      const order = document.querySelector('[data-list="accounts"]')!;
+      expect(order.querySelector('[data-arrow]')).toBeNull();
+      expect(order.textContent).toMatch(/b•••\s*Rank 1.*a•••\s*Rank 2/);
+      await page.run(() => choose(document.querySelector('[name="preview-session"]'), 'bound'));
+      await settle();
+      const last = calls.filter((c) => c.path.endsWith('preview')).pop()!;
+      expect(last.body!.request).toMatchObject({ session: 'bound', model: FABLE });
+      await page.run(() => choose(document.querySelector('[name="replace-account"]'), 'acc_b'));
+      await settle();
+      expect(lastBody('validate').policy.account_order.claude).toEqual({
+        by: 'listed',
+        accounts: ['acc_b'],
+      });
+      page.unmount();
+      expect(writes()).toEqual([]);
+    } finally {
+      running.account_order = previous;
+    }
+  });
+
   // A rejected file can list a reference twice (plugin/policy TestRejectedPolicyDraft): each row
   // stays its own, so removing one repeat leaves the order as the owner means it.
   test('a listed order repeating a reference shows each row and removes one repeat', async () => {
@@ -345,7 +385,7 @@ describe('Settings stages, previews and writes nothing', () => {
     const page = await openSettings();
     const text = () => document.body.textContent ?? '';
 
-    await page.run(() => choose(byLabel(document, 'Account order for Claude'), 'listed'));
+    await page.run(() => choose(byLabel(document, 'Order for Claude'), 'listed'));
     await settle(700);
     // The list starts as the plugin ranks the accounts now; a••• says why it is under the floor.
     expect(lastBody('validate').policy.account_order.claude).toEqual({
@@ -363,9 +403,9 @@ describe('Settings stages, previews and writes nothing', () => {
     // b••• reached the end: focus moves to its other arrow, the one still enabled.
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Move b••• up');
     const live = document.querySelector('[aria-live="polite"][role="status"]');
-    expect(live?.textContent).toBe('b••• moved to position 2 of 2.');
-    expect(text()).toContain('With this draft');
-    expect(text()).toContain('Running now');
+    expect(live?.textContent).toBe('b••• · Position 2 of 2');
+    expect(text()).toContain('Draft');
+    expect(text()).toContain('Running');
     expect(byText(document, 'Settings●Unsaved changes')).toBeTruthy();
 
     // Away from Settings the draft stays, says so, and leaving the page asks first.
@@ -378,7 +418,7 @@ describe('Settings stages, previews and writes nothing', () => {
 
     await page.run(() => byText(document, 'Back to Settings')!.click());
     await settle(700);
-    expect((byLabel(document, 'Account order for Claude') as HTMLSelectElement).value).toBe(
+    expect((byLabel(document, 'Order for Claude') as HTMLSelectElement).value).toBe(
       'listed'
     );
     await page.run(() => byText(document, 'Discard')!.click());
@@ -394,7 +434,7 @@ describe('Settings stages, previews and writes nothing', () => {
 
   test('dragging an item does what its arrow does', async () => {
     const page = await openSettings();
-    await page.run(() => choose(byLabel(document, 'Account order for Claude'), 'listed'));
+    await page.run(() => choose(byLabel(document, 'Order for Claude'), 'listed'));
     await settle(700);
     const items = () => [
       ...document.querySelectorAll<HTMLElement>('[data-list="accounts"] ol > li'),
@@ -415,7 +455,7 @@ describe('Settings stages, previews and writes nothing', () => {
       accounts: ['acc_a', 'acc_b'],
     });
     expect(document.querySelector('[aria-live="polite"][role="status"]')?.textContent).toBe(
-      'b••• moved to position 2 of 2.'
+      'b••• · Position 2 of 2'
     );
     await page.run(() => byText(document, 'Undo')!.click());
     await settle(700);
@@ -476,17 +516,15 @@ describe('Settings stages, previews and writes nothing', () => {
     }
     const page = await mount(createElement(Searched));
     await settle(700);
-    await page.run(() => choose(byLabel(document, 'Account order for Claude'), 'listed'));
+    await page.run(() => choose(byLabel(document, 'Order for Claude'), 'listed'));
     await settle(700);
     const items = [...document.querySelectorAll<HTMLElement>('[data-list="accounts"] ol > li')];
     expect(items.map((item) => item.querySelector('.itemName')?.textContent)).toEqual([
-      'b•••',
-      'a•••',
+      'b•••Rank 1',
+      'a•••Rank 2',
     ]);
     expect(items.map((item) => item.hasAttribute('data-match'))).toEqual([false, true]);
-    expect(document.body.textContent).toContain(
-      '1 match highlighted. The whole list stays in order.'
-    );
+    expect(document.body.textContent).toContain('1 match');
     page.unmount();
   });
 });
@@ -624,7 +662,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     previewDown = true;
     await page.run(() => choose(document.getElementById(MODE), 'off'));
     await settle(700);
-    expect(document.body.textContent).toContain('The draft could not be previewed:');
+    expect(document.body.textContent).toContain('Preview unavailable');
     expect(crossing().textContent).toContain('gpt-6.3-astra: another provider.');
     expect(document.body.textContent).not.toContain('the switch menu still follows the models');
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
@@ -848,7 +886,7 @@ describe('Plugin settings asks before an unsaved draft is lost', () => {
 
   test('a decline keeps the draft when leaving from the Ledger', async () => {
     const page = await openSettings();
-    await page.run(() => choose(byLabel(document, 'Account order for Claude'), 'listed'));
+    await page.run(() => choose(byLabel(document, 'Order for Claude'), 'listed'));
     await settle(700);
     answer = false;
     await page.run(() => byText(document, 'Ledger')!.click());
@@ -884,7 +922,7 @@ describe('Settings follows the running status the Ledger shows', () => {
     };
     await poll();
     expect(schemaReads()).toBeGreaterThan(read);
-    expect(text()).toContain('Longer than the longest rest');
+    expect(text()).toContain('Initial rest exceeds maximum');
     expect(text()).not.toContain('above_max_rest');
     expect(writes()).toEqual([]);
     page.unmount();
@@ -1025,9 +1063,9 @@ describe('Quota and waiting names each problem at its field and writes nothing (
   test('bad numbers are named where they are, the first is focused across sections, a fix previews again', async () => {
     const page = await openLimits();
     const text = () => document.body.textContent ?? '';
-    expect(text()).toContain('a reading older than 25 minutes counts as stale');
+    expect(text()).toContain('Readings expire after 25 minutes');
     // The running policy started the replacement Fable runs on, so the return timing reaches it.
-    expect(text()).toContain('1 session runs a model that took over now');
+    expect(text()).toContain('1 automatic route');
 
     await page.run(() => {
       type(FLOOR, '0');
@@ -1059,10 +1097,10 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(errorOf(REFILL)).toEqual({ invalid: true, error: 'Empty. Enter 0 to 60 minutes.' });
     expect(errorOf(FIRST)).toEqual({
       invalid: true,
-      error: 'Longer than the longest rest, 20 minutes. Shorten it or lengthen the longest rest.',
+      error: 'Initial rest exceeds maximum of 20 minutes.',
     });
     expect(errorOf(LONGEST).invalid).toBe(false);
-    expect(text()).not.toContain('counts as stale');
+    expect(text()).not.toContain('Readings expire after');
 
     // From the other section, the bar reaches the first problem: the section opens on its field.
     await page.run(() => byText(document, 'Accounts and models')!.click());
@@ -1081,8 +1119,9 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(errorOf(FLOOR).invalid).toBe(false);
     expect(byText(document, 'Go to the first of 4 problems')).toBeUndefined();
     // The corrected draft previews again, with what its interval sets.
-    expect(text()).toContain('a reading older than 39 minutes counts as stale');
-    expect(text()).toContain('With this draft');
+    expect(text()).toContain('Readings expire after 39 minutes');
+    expect(text()).toContain('Next account');
+    expect(text()).not.toContain('DraftNew sessions');
     expect(writes()).toEqual([]);
     page.unmount();
   });
@@ -1090,7 +1129,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
   test('a context limit under the conversation says how far over; clearing it inherits', async () => {
     const page = await openLimits();
     const text = () => document.body.textContent ?? '';
-    expect(text()).toContain('1,000,000 tokens: built in for claude-fable-5 models.');
+    expect(text()).toContain('Inherited · 1,000,000 tokens · claude-fable-5');
     await page.run(() => {
       type(CONTEXT, '200000');
       type('settings-context-check', '248000');
@@ -1099,9 +1138,9 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(lastBody('validate').policy.context_lengths).toEqual({ [FABLE]: 200000 });
     const asked = calls.filter((call) => call.path.endsWith('preview')).pop()!.body!;
     expect(asked.request).toMatchObject({ model: FABLE, input_tokens: 248000 });
-    expect(text()).toContain("200,000 tokens: this model's own limit.");
+    expect(text()).toContain("Override · 200,000 tokens");
     expect(text()).toContain(
-      'Needs 280,000 tokens with room for the answer: 80,000 more than 200,000.'
+      'Needs 280,000 of 200,000 · 80,000 over'
     );
 
     await page.run(() => byText(document, 'Use the built-in size')!.click());
@@ -1110,9 +1149,29 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(lastBody('validate').policy.context_lengths).toEqual({});
     expect((document.getElementById(CONTEXT) as HTMLInputElement).value).toBe('');
     expect(text()).toContain(
-      'Needs 280,000 tokens with room for the answer: 720,000 left of 1,000,000.'
+      'Needs 280,000 of 1,000,000 · 720,000 left'
     );
     expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('a requested reply fits exactly, then goes one over, and cannot be zero', async () => {
+    const page = await openLimits();
+    await page.run(() => {
+      type(CONTEXT, '200000');
+      type('settings-context-check', '199900');
+      type('settings-output', '100');
+    });
+    await settle(700);
+    const request = calls.filter((call) => call.path.endsWith('preview')).pop()!.body!.request;
+    expect(request).toMatchObject({ input_tokens: 199900, max_output: 100 });
+    expect(document.body.textContent).toContain('Needs exactly 200,000 · Fits');
+    await page.run(() => type('settings-output', '101'));
+    await settle(700);
+    expect(document.body.textContent).toContain('Needs 200,001 of 200,000 · 1 over');
+    await page.run(() => type('settings-output', '0'));
+    expect(document.getElementById('settings-output')?.getAttribute('aria-invalid')).toBe('true');
+    expect(document.body.textContent).not.toContain('1 over');
     page.unmount();
   });
 
@@ -1131,7 +1190,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(previews().pop()!.body!.request).not.toHaveProperty('input_tokens');
     // The valid draft still previews: no draft problem is claimed.
     expect(text()).not.toContain('No preview while the draft has a problem.');
-    expect(text()).toContain('1,000,000 tokens: built in for claude-fable-5 models.');
+    expect(text()).toContain('Inherited · 1,000,000 tokens · claude-fable-5');
 
     await page.run(() => type(CHECK, '2147483647'));
     await settle(700);
@@ -1148,7 +1207,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(calls.some((call) => call.path.endsWith('preview'))).toBe(true);
     expect(text()).not.toContain('No preview while the draft has a problem.');
     expect(text()).not.toContain('The plugin turned the draft away.');
-    expect(text()).toContain('The draft could not be previewed:');
+    expect(text()).toContain('Preview unavailable');
     expect(writes()).toEqual([]);
     page.unmount();
   });

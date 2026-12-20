@@ -164,6 +164,12 @@ function PickSummary({
   return (
     <>
       <h2 className={styles.head}>{headText(t, pick, model, name, now, locale)}</h2>
+      {decision.model !== pick.model && (
+        <p className={styles.why}>
+          {t('quota_settings.pick_model', { model: modelName(decision.model) })}
+        </p>
+      )}
+      {decision.assumesNoPayer && <p className={styles.notes}>{t('quota_settings.pick_payer')}</p>}
       {pick.allResting && !pick.stop && (
         // ADR-0014: no client path is qualified to stop, so the original order stands. Said right
         // under the heading, so a phone keeps the two together above the choices.

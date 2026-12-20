@@ -336,3 +336,61 @@ func TestTheReplacementReachesEveryReaderAlike(t *testing.T) {
 		}
 	})
 }
+
+// A Fable-only cap leaves Opus ready. Ask Ledger about Fable, not the
+// expected destination, so skipping the walk cannot pass this table.
+func TestModelPreviewAcrossReaders(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.models = []string{fableModel, contractModel}
+		h.files = []pluginapi.HostAuthFileEntry{{ID: "claude-one.json", AuthIndex: "1", Provider: "claude", Email: "ada@example.com"}}
+		h.usage = map[string]func() (int, string){"claude-one.json": usageFable(30, 100, 24*time.Hour)}
+		pollOnce(t.Context(), 0, false)
+		readServed()
+		const target = `[{"provider":"claude","model":"claude-opus-5-5","mode":"auto"}]`
+		const wildcard = `"claude:*":` + target + `,"claude:claude-opus-5-5":[]`
+		const prefix = wildcard + `,"claude:claude-*":[],"claude:claude-fable*":` + target
+		for _, tc := range []struct {
+			name, rows, source, model string
+			shadows                   int
+		}{
+			{"exact", prefix + `,"claude:claude-fable-5-2":` + target, "claude:claude-fable-5-2", contractModel, 3},
+			{"empty", prefix + `,"claude:claude-fable-5-2":[]`, "claude:claude-fable-5-2", fableModel, 3},
+			{"alias", prefix + `,"claude:CLAUDE-FABLE-5-2[1m]":` + target, "claude:claude-fable-5-2", contractModel, 3},
+			{"delete", prefix, "claude:claude-fable*", contractModel, 2},
+			{"wildcard", wildcard, "claude:*", contractModel, 0},
+		} {
+			draft := `{"fallback_map":{` + tc.rows + `}}`
+			settings, _ := json.Marshal(map[string]any{"config_yaml": []byte("policy: " + draft + "\n")})
+			if err := configure(settings); err != nil {
+				t.Fatal(err)
+			}
+			req := `{"provider":"claude","model":"claude-fable-5-2","client":"claude","format":"claude","purpose":"main"}`
+			status, doc := previewDraft(t, draft, req)
+			if status != 200 || doc.Get("digest").Str != state.Config().Policy.Digest || doc.Get("preview.replacement.source").Str != tc.source || len(doc.Get("preview.replacement.shadowed").Array()) != tc.shadows {
+				t.Fatalf("%s: %d %s", tc.name, status, doc.Raw)
+			}
+			status, body := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, url.Values{"provider": {"claude"}, "model": {fableModel}})
+			if status != 200 {
+				t.Fatal(status)
+			}
+			for _, decision := range []gjson.Result{doc.Get("preview.decision"), doc.Get("preview.running.decision"), gjson.GetBytes(body, "preview")} {
+				if decision.Get("model").Str != tc.model || decision.Get("auth_id").Str != "claude-one.json" {
+					t.Fatalf("%s: %s", tc.name, decision.Raw)
+				}
+			}
+			root := "claude:" + tc.name
+			chosen := fableModel
+			routed := state.Route(core.RouteInput{Session: tc.name, RequestedModel: fableModel, Available: []string{"claude"}, Identity: core.RouteIdentity{Protocol: "claude", Root: root, Scope: "test", Purpose: core.PurposeMain}})
+			if routed.Handled {
+				chosen = routed.Model
+			}
+			if chosen != tc.model {
+				t.Fatalf("%s routed %+v", tc.name, routed)
+			}
+			got := state.Pick(core.PickInput{Model: chosen, Canonical: "claude:" + tc.name, Provider: "claude", Candidates: []core.Candidate{{ID: "claude-one.json", Provider: "claude"}}})
+			if got.AuthID != "claude-one.json" {
+				t.Fatal(tc.name, got)
+			}
+		}
+	})
+}

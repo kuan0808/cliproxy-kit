@@ -189,11 +189,24 @@ func TestThePolicyTimesTheAutomaticRoutesReturn(t *testing.T) {
 			t.Fatalf("setup route = %+v", d)
 		}
 		completeRoute(s, in, opus)
-		c.add(tc.rest)
+		c.add(tc.rest - time.Second)
+		side := in
+		side.Identity.Purpose = PurposeSide
+		s.Route(side)
+		s.SetConfig(s.Config())
+		c.add(time.Second)
 		s.UpdateInventory(inventory)
 		for _, id := range claude {
 			weeklyOnly(s, c, id, 0.5, 3*24*time.Hour)
 			s.MergeWindows(id, "claude", []Window{{Kind: "7d_fable", Remaining: 1, ResetAt: c.t.Add(7 * 24 * time.Hour), ObservedAt: c.t}})
+		}
+		want := opus
+		if tc.ended {
+			want = fable
+		}
+		sim, _, _ := s.CompareDraft(s.Config(), DraftRequest{Provider: "claude", Model: fable, Session: "s1", Main: true})
+		if sim.Decision.Model != want || s.LiveLedger("claude", fable, "s1").Preview.Model != want {
+			t.Errorf("preview %s want %s", sim.Decision.Model, want)
 		}
 		if d := s.Route(in); d.Handled == tc.ended || (routeOf(s) == nil) != tc.ended {
 			t.Errorf("return after %dh, rested %s: %+v route %+v", tc.hours, tc.rest, d, routeOf(s))

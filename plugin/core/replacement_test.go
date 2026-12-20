@@ -715,3 +715,18 @@ func offers(s *State) map[string][]string {
 	}
 	return got
 }
+
+func TestContextEstimateAtTheRouteBoundary(t *testing.T) {
+	for _, limit := range []int{3000, 2999} {
+		s, _, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}})
+		cfg := s.Config()
+		cfg.ContextLengths = map[string]int{opus: limit}
+		s.SetConfig(cfg)
+		in.BodyBytes, in.Attachments, in.MaxOutput = 3000, 1, 400
+		sim, _, _ := s.CompareDraft(cfg, DraftRequest{Provider: "claude", Model: fable, Main: true, BodyBytes: 3000, Attachments: 1, MaxOutput: 400})
+		route := s.Route(in)
+		if sim.Need != 3000 || (sim.Decision.Model == opus) != (limit == 3000) || route.Handled != (limit == 3000) {
+			t.Fatalf("limit %d: preview %+v, route %+v", limit, sim, route)
+		}
+	}
+}

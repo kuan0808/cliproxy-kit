@@ -84,6 +84,7 @@ type Decision struct {
 	// leave out an account, cooling or weighted 0, that the plugin cannot see.
 	Offer                string   `json:"offer"`
 	Uncertain            []string `json:"uncertain,omitempty"`
+	AssumesNoPayer       bool     `json:"assumes_no_payer,omitempty"`
 	ExtraUsagePermission string   `json:"extra_usage_permission"`
 	// ExtraUsageCheck is why the extra usage preference does not act on this pick, while an automatic
 	// payer rule is in effect or the session's binding is extra-derived (extra.go); absent otherwise,
@@ -479,7 +480,7 @@ const previewSession = "quota-pilot:preview"
 func (s *State) previewLocked(provider, model, session string, v ServingView, now time.Time) *Decision {
 	var cands []Candidate
 	var left []DecisionRow
-	uncertain := []string{UncertainOffer}
+	var uncertain []string
 	for _, row := range v.Rows {
 		if _, held := s.inventory[row.ID]; !held {
 			continue
@@ -495,6 +496,9 @@ func (s *State) previewLocked(provider, model, session string, v ServingView, no
 				uncertain = append(uncertain, UncertainRegistry)
 			}
 		}
+	}
+	if len(cands) > 0 {
+		uncertain = append([]string{UncertainOffer}, uncertain...)
 	}
 	if !s.inventoryLoaded {
 		uncertain = append(uncertain, UncertainInventory)

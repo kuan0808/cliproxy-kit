@@ -70,3 +70,9 @@ even one with the same ABI. A version claim or a passing test on a similar host 
 The release maintainer must repeat qualification at each release candidate and after observed
 client, ABI, protocol or transport changes before enabling the path again. A stop grants no
 permission to cross providers.
+
+## Shared preview
+
+Only ready accounts within one provider can trade places. Compare readings before rounding,
+including equality at the low threshold. A list cannot override a binding or add to the host
+offer. Keep elapsed idle time and existing retry and rest deadlines across harmless saves.

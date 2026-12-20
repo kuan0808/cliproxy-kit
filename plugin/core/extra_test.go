@@ -716,3 +716,23 @@ func TestTheSessionShowsItsLastMainPick(t *testing.T) {
 		}
 	}
 }
+
+func TestLongPollingCannotAuthorizeOldExtraUsage(t *testing.T) {
+	f := newExtraFix(t)
+	f.s.SetConfig(Config{IdlePollMinutes: 1440, ClaudeExtraUsage: []policy.PayerRule{f.rule("c", xOpus)}})
+	for _, test := range []struct {
+		main  bool
+		model string
+		want  bool
+	}{{true, xOpus, true}, {false, xOpus, false}, {true, fable, false}} {
+		draft, live, _ := f.s.CompareDraft(f.s.Config(), DraftRequest{Provider: "claude", Model: test.model, Main: test.main})
+		if draft.Decision.AssumesNoPayer != test.want || live.Decision.AssumesNoPayer != test.want {
+			t.Fatalf("payer assumption for %+v: %+v", test, draft.Decision)
+		}
+	}
+	f.c.add(26 * time.Minute)
+	d, _ := f.turn(abc, nil)
+	if d.ExtraUsagePermission != ExtraUsageUnavailable || d.AuthID == "c" {
+		t.Errorf("old allowance granted %s to %s", d.ExtraUsagePermission, d.AuthID)
+	}
+}

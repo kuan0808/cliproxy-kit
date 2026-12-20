@@ -402,9 +402,20 @@ func TestSwitchingTimesTheFiveHourExceptionAndTheIdleMove(t *testing.T) {
 		s, c := orderedState(t, orderedAccount{"claude-one", 1, 0.9, 24 * time.Hour, 0}, orderedAccount{"claude-two", 2, 0.9, 4 * 24 * time.Hour, 0})
 		s.SetConfig(Config{Switching: &policy.Switching{RefillSoonMinutes: 30, MoveAfterIdleHours: tc.hours, ReturnAfterIdleHours: 1}})
 		served(s, c, "claude:s1", pick(s, "claude:s1", "claude-opus-5-5", []Candidate{a, b}).AuthID, true)
-		c.add(tc.idle)
+		c.add(tc.idle - time.Second)
+		pick(s, "claude:s1:agent:child", opus, []Candidate{a, b})
+		side := mainTurn("scope-a")
+		side.Purpose = PurposeSide
+		s.Intercept(InterceptInput{Session: "s1", RequestID: "title", Model: opus, RequestedModel: opus, Format: "claude", Identity: side})
+		checkedPick(s, PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: []Candidate{a, b}, RequestID: "title", Scope: "scope-a"})
+		s.SetConfig(s.Config())
+		c.add(time.Second)
 		setQuota(s, c, "claude-one", 0.05, 0.5, 24*time.Hour)
 		setQuota(s, c, "claude-two", 0.9, 0.5, 4*24*time.Hour)
+		sim, _, _ := s.CompareDraft(s.Config(), DraftRequest{Provider: "claude", Model: opus, Session: "s1", Main: true})
+		if sim.Decision.AuthID != tc.want || s.LiveLedger("claude", opus, "s1").Preview.AuthID != tc.want {
+			t.Errorf("preview %s want %s", sim.Decision.AuthID, tc.want)
+		}
 		if got := explained(t, s, "s1", a, b).AuthID; got != tc.want {
 			t.Errorf("move after %dh, idle %s: %s, want %s", tc.hours, tc.idle, got, tc.want)
 		}
@@ -456,5 +467,118 @@ func TestThePreviewPredictsTheOrderedPick(t *testing.T) {
 	if d := explained(t, s, "s-low", all...); preview.AuthID != "claude-one" || d.AuthID != "claude-one" || rowOrder(*preview) != rowOrder(d) ||
 		decisionRow(d, "claude-two").ReasonCode != RankLow {
 		t.Fatalf("b low: preview %s, pick %+v", rowOrder(*preview), d)
+	}
+}
+
+func TestPreciseRankingAcrossReaders(t *testing.T) {
+	for _, tc := range []struct {
+		name, method string
+		a, b         float64
+		want         string
+	}{
+		{"below", OrderResetFirst, .24999, .3, "b"},
+		{"equal", OrderResetFirst, .25, .3, "a"},
+		{"rounded but unequal", OrderMostLeft, .30001, .30002, "b"},
+		{"exact tie", OrderMostLeft, .3, .3, "a"},
+	} {
+		s, _ := orderedState(t, orderedAccount{"a", 1, tc.a, 24 * time.Hour, 0}, orderedAccount{"b", 2, tc.b, 48 * time.Hour, 0})
+		s.UpdateRegistry([]Registered{{ID: "a", Provider: "claude", Models: []string{opus}}, {ID: "b", Provider: "claude", Models: []string{opus}}})
+		withOrder(s, 25, map[string]policy.Order{"claude": {By: tc.method}})
+		draft, live, _ := s.CompareDraft(s.Config(), DraftRequest{Provider: "claude", Model: opus, Main: true})
+		for _, d := range []Decision{draft.Decision, live.Decision, *s.LiveLedger("claude", opus, "").Preview, explained(t, s, "new", Candidate{"a", "claude"}, Candidate{"b", "claude"})} {
+			if d.AuthID != tc.want {
+				t.Errorf("%s got %s want %s", tc.name, d.AuthID, tc.want)
+			}
+		}
+	}
+}
+
+// A preview changes only the projected deadlines. The original main turn
+// remains the clock origin even after an unrelated reload.
+func TestPreviewIdleImpact(t *testing.T) {
+	s, c := orderedState(t, orderedAccount{"a", 1, .9, 24 * time.Hour, 0}, orderedAccount{"b", 2, .5, 48 * time.Hour, 0})
+	served(s, c, "claude:s1", pick(s, "claude:s1", opus, []Candidate{{"a", "claude"}}).AuthID, true)
+	start := c.t
+	c.add(time.Minute)
+	setQuota(s, c, "a", .05, .5, 24*time.Hour)
+	cfg := s.Config()
+	cfg.Switching = &policy.Switching{MoveAfterIdleHours: 2}
+	draft, live, _ := s.CompareDraft(cfg, DraftRequest{Provider: "claude", Model: opus, Main: true})
+	if draft.Events.Move.Count != 1 || !draft.Events.Move.At.Equal(start.Add(2*time.Hour)) || !live.Events.Move.At.Equal(start.Add(time.Hour)) {
+		t.Fatalf("deadlines %+v / %+v", draft.Events, live.Events)
+	}
+}
+
+func TestPollClockSurvivesSaveAndPauses(t *testing.T) {
+	s, c := orderedState(t, orderedAccount{"a", 1, .9, 24 * time.Hour, 0})
+	pick(s, "claude:s1", opus, []Candidate{{"a", "claude"}})
+	s.PollCompleted()
+	start := c.t
+	c.add(9 * time.Minute)
+	cfg := s.Config()
+	cfg.MinFiveHourLeftPercent = 40
+	s.SetConfig(cfg)
+	draft, _, _ := s.CompareDraft(cfg, DraftRequest{Provider: "claude", Model: opus, Main: true})
+	if !draft.Events.PollAt.Equal(start.Add(10*time.Minute)) || s.PollDue() {
+		t.Fatalf("poll after save %+v", draft.Events)
+	}
+	c.add(time.Minute)
+	if !s.PollDue() {
+		t.Fatal("poll did not become due at equality")
+	}
+	c.add(6 * time.Minute)
+	if s.PollDue() {
+		t.Fatal("poll did not pause")
+	}
+}
+
+func TestListedAccountRequiresCurrentIdentityAcrossReaders(t *testing.T) {
+	s, _ := orderedState(t, orderedAccount{"a", 1, .9, 24 * time.Hour, 0}, orderedAccount{"b", 2, .9, 48 * time.Hour, 0})
+	ref := referenceOf(t, s, "b")
+	for _, tc := range []struct {
+		name, id string
+		seat     int
+		want     string
+	}{
+		{"verified", "b", 2, "b"}, {"deleted", "removed", 0, "a"}, {"signed in again", "new", 2, "new"}, {"different identity", "new", 3, "a"},
+	} {
+		s, c := orderedState(t, orderedAccount{"a", 1, .9, 24 * time.Hour, 0}, orderedAccount{tc.id, tc.seat, .9, 48 * time.Hour, 0})
+		s.UpdateRegistry([]Registered{{ID: "a", Provider: "claude", Models: []string{opus}}, {ID: tc.id, Provider: "claude", Models: []string{opus}}})
+		withOrder(s, 25, map[string]policy.Order{"claude": {By: OrderListed, Accounts: []string{ref}}})
+		assertPick := func(want string) {
+			t.Helper()
+			sim, live, _ := s.CompareDraft(s.Config(), DraftRequest{Provider: "claude", Model: opus, Main: true})
+			for _, d := range []Decision{sim.Decision, live.Decision, *s.LiveLedger("claude", opus, "").Preview, explained(t, s, "new", Candidate{"a", "claude"}, Candidate{tc.id, "claude"})} {
+				if d.AuthID != want {
+					t.Errorf("%s picked %s want %s", tc.name, d.AuthID, want)
+				}
+			}
+		}
+		assertPick(tc.want)
+		if tc.seat == 2 {
+			restOn(s, c, tc.id)
+			assertPick("a")
+		}
+	}
+}
+
+func TestProviderOrderCannotReorderAMixedOffer(t *testing.T) {
+	s, c := newTestState()
+	s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "x", Provider: "codex"}})
+	for i, id := range []string{"a", "b", "x"} {
+		provider := "claude"
+		if id == "x" {
+			provider = "codex"
+		}
+		s.MergeWindows(id, provider, []Window{
+			{Kind: KindFiveHour, Remaining: .4 + float64(i)*.1, ResetAt: c.t.Add(time.Hour), ObservedAt: c.t},
+			{Kind: KindWeekly, Remaining: .8, ResetAt: c.t.Add(time.Duration(i+1) * 24 * time.Hour), ObservedAt: c.t},
+		})
+	}
+	withOrder(s, 25, map[string]policy.Order{"claude": {By: OrderMostLeft}})
+	in := PickInput{Providers: []string{"claude", "codex"}, Canonical: "claude:mixed", Model: opus, Candidates: []Candidate{{"b", "claude"}, {"x", "codex"}, {"a", "claude"}}}
+	d := s.Explain(in)
+	if got := checkedPick(s, in); d.AuthID != "a" || got.AuthID != "a" || rowOrder(d) != "a,b,x" {
+		t.Fatalf("mixed pick %+v, explanation %+v", got, d)
 	}
 }

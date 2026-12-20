@@ -27,3 +27,10 @@ guarantee that tools and context will work on another provider.
 `manual` leaves provider changes to the menu. `off` blocks them and suspends standing
 routes across providers. Back is available in every mode. Google products are observed
 only. No step opens a new approval channel or sends a reminder.
+
+## Shared preview
+
+The policy matcher returns the winning source and lower-priority matches. An empty list wins
+until removed. Only the requested model's list participates. The fit check accepts equality,
+reserves the requested output or 32,000 tokens and requires a known limit. The clock for
+automatic return is independent of account movement. Known background turns renew neither.

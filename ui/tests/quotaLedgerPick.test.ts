@@ -304,7 +304,8 @@ describe('a result with no ready account, in the C3 words (ticket 19)', () => {
       expect(words).not.toContain('Wait until');
     }
     const low = text(panel(buildLedgerPick(serving[2])));
-    expect(low).toContain('5-hour quota below the 30% floor · back in 2 hours.');
+    expect(low).toContain('5-hour quota below the 30% floor · back in 2 hours');
+    expect(low).not.toContain('No account offered can serve now');
   });
 
   test('no serving account, a cooldown and used-up quota never read as all resting or a stop', () => {

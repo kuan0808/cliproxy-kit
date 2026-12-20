@@ -53,7 +53,8 @@ export const fieldKey = (path: string) => `quota_settings.field_${path.split('.'
 /** A number as a field's unit writes it: 25%, 10 minutes. */
 export const amount = (t: TFunction, value: number, unit: string, locale?: string) => {
   const text = value.toLocaleString(locale);
-  return unit === 'percent' ? `${text}%` : `${text} ${t(`quota_settings.unit_${unit}`)}`;
+  if (unit === 'percent') return `${text}%`;
+  return `${text} ${t(`quota_settings.unit_${unit}`, { count: value })}`;
 };
 
 /** A field's range in words, from the schema's bounds: "1 to 60 minutes". */

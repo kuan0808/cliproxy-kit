@@ -97,6 +97,7 @@ type Replacement struct {
 	Provider   string            `json:"provider"`
 	Model      string            `json:"model"`
 	Source     string            `json:"source,omitempty"`
+	Shadowed   []string          `json:"shadowed,omitempty"`
 	Outcome    string            `json:"outcome"`
 	ReasonCode string            `json:"reason_code"`
 	Reason     string            `json:"reason"`
@@ -141,8 +142,12 @@ type walkInput struct {
 // automatic, served, not used up and fits is chosen. It reads and changes nothing else.
 func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 	w := Replacement{Provider: in.provider, Model: in.model, Outcome: ReplaceRequested, Steps: []ReplacementStep{}}
-	source, order, found := policy.Rule(s.cfg.ReplacementOrder, in.provider, in.model)
-	w.Source = source
+	keys := policy.Matches(s.cfg.ReplacementOrder, in.provider, in.model)
+	found := len(keys) > 0
+	if found {
+		w.Source, w.Shadowed = keys[0], keys[1:]
+	}
+	order := s.cfg.ReplacementOrder[w.Source]
 	// A step on another provider never runs on its own, so it says why from the start, reached or not.
 	for _, t := range order {
 		code := StepWalkEnded

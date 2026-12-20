@@ -30,7 +30,6 @@ import {
   fieldKey,
   otherLimitId,
   problemText,
-  rangeText,
   sentences,
 } from '../settingsFields';
 import { PickAnswer } from './QuotaSettingsPick';
@@ -40,6 +39,7 @@ import styles from './QuotaSettings.module.scss';
 const MAX_INPUT_TOKENS = 2_147_483_647;
 
 interface LimitsProps {
+  session: string;
   snapshot: QuotaPilotSnapshot | null;
   editor: PolicyEditor;
   /** The model edited, `provider|model`, and every model the filtered providers registered. */
@@ -53,6 +53,7 @@ interface LimitsProps {
 }
 
 export function LimitsSection({
+  session,
   snapshot,
   editor,
   choice,
@@ -77,24 +78,56 @@ export function LimitsSection({
       : undefined;
   const after = snapshot?.generatedAtMs ?? null;
   const active = useQuotaPilotPick(model ? modelChoice(provider, model) : '', '', after);
-  const draftPick = useDraftPick(editor, provider, model, after, inputTokens);
+  const [output, setOutput] = useState('');
+  const reserve = drafts.fromText(output);
+  const maxOutput =
+    typeof reserve === 'number' &&
+    Number.isInteger(reserve) &&
+    reserve > 0 &&
+    reserve <= MAX_INPUT_TOKENS
+      ? reserve
+      : undefined;
+  const draftPick = useDraftPick(
+    editor,
+    provider,
+    model,
+    after,
+    active.status === 'live' ? active.pick : null,
+    inputTokens,
+    session,
+    maxOutput
+  );
+  const comparison = draftPick.status === 'live' ? draftPick.comparison : null;
+  const events = comparison?.events;
+  const deadline = (key: 'move' | 'return' | 'retry' | 'rest') => {
+    const next = events?.[key];
+    const live = comparison?.runningEvents?.[key];
+    const describe = (event: typeof next) =>
+      event?.at
+        ? t(`quota_settings.event_${key}`, {
+            count: event.count,
+            when: event.at <= now ? t('quota_settings.next_turn') : formatTime(event.at, locale),
+          })
+        : '';
+    const before = describe(live);
+    const after = describe(next);
+    return [
+      after,
+      before && before !== after ? `${t('quota_settings.pick_running')} · ${before}` : '',
+    ];
+  };
   const draft = editor.history!.draft;
   const fields = editor.schema?.fields ?? {};
-  const credentials = Object.values(snapshot?.providers ?? {}).flatMap((p) => p.credentials);
   const pick = draftPick.status === 'live' ? draftPick.pick : null;
   const signIns = (pick ?? (active.status === 'live' ? active.pick : null))?.references ?? [];
   const name: NameOfRow = (row, id = row?.authId ?? '') =>
-    signIns.find((sign) => sign.id === id)?.label || row?.label || id;
+    signIns.find((sign) => sign.id === id)?.label ||
+    row?.label ||
+    t('quota_settings.unknown_account');
   const timing = editor.verdict?.timing ?? null;
-  const newest = Math.max(
-    0,
-    ...credentials.flatMap((c) => c.windows.map((w) => w.observedAtMs ?? 0))
-  );
-  const noFiveHour = credentials.filter((c) => c.absent.includes('5h')).map((c) => c.label);
-  const routed = Object.values(snapshot?.providers ?? {})
-    .flatMap((p) => p.fallbacks)
-    .reduce((sum, fallback) => sum + fallback.sessions, 0);
-  const resting = credentials.filter((c) => c.rest && c.rest.untilMs > now);
+  const selected = snapshot?.providers[provider]?.credentials ?? [];
+  const noFiveHour = selected.filter((c) => c.absent.includes('5h')).map((c) => c.label);
+  const recovery = draft.recovery;
 
   const field = (path: string, notes: string[] = []) => (
     <NumberField
@@ -115,7 +148,6 @@ export function LimitsSection({
 
   return (
     <div className={styles.editor}>
-      <p className={styles.muted}>{t('quota_settings.limits_common')}</p>
       <section className={styles.card} aria-labelledby="settings-card-judge">
         <h2 className={styles.cardTitle} id="settings-card-judge">
           {t('quota_settings.card_judge')}
@@ -126,7 +158,7 @@ export function LimitsSection({
                 count: noFiveHour.length,
                 labels: noFiveHour.join(', '),
               })
-            : t('quota_settings.floor_no_five_hour_none'),
+            : '',
         ])}
         {field('switching.refill_soon_minutes')}
         {field('idle_poll_minutes', [
@@ -136,15 +168,17 @@ export function LimitsSection({
                 idle: amount(t, timing.idlePauseMinutes, 'minutes', locale),
               })
             : '',
-          newest > 0
-            ? t('quota_settings.poll_newest', { age: formatRelativeInstant(newest, now, locale) })
-            : t('quota_settings.poll_newest_none'),
+          events?.paused
+            ? t('quota_settings.poll_paused')
+            : events?.pollAt && events.pollAt > now
+              ? t('quota_settings.poll_next', {
+                  when: formatRelativeInstant(events.pollAt, now, locale),
+                })
+              : '',
         ])}
         {model && (
           <PickAnswer
             draftPick={draftPick}
-            active={active.status === 'live' ? active.pick : null}
-            dirty={editor.dirty}
             name={name}
             now={now}
             locale={locale}
@@ -156,35 +190,27 @@ export function LimitsSection({
         <h2 className={styles.cardTitle} id="settings-card-idle">
           {t('quota_settings.card_idle')}
         </h2>
-        {field('switching.move_after_idle_hours')}
-        {field('switching.return_after_idle_hours', [
-          routed > 0 ? t('quota_settings.routes_running', { count: routed }) : '',
-        ])}
+        {field('switching.move_after_idle_hours', deadline('move'))}
+        {field('switching.return_after_idle_hours', deadline('return'))}
       </section>
 
       <section className={styles.card} aria-labelledby="settings-card-recovery">
         <h2 className={styles.cardTitle} id="settings-card-recovery">
           {t('quota_settings.card_recovery')}
         </h2>
-        {field('recovery.retry_window_seconds')}
+        {field('recovery.retry_window_seconds', deadline('retry'))}
         {field('recovery.rest_window_minutes')}
         {field('recovery.first_rest_minutes')}
-        {field('recovery.max_rest_minutes', [
-          resting.length > 0
-            ? t('quota_settings.rests_running', {
-                count: resting.length,
-                list: resting
-                  .map((c) =>
-                    t('quota_settings.rest_until', {
-                      label: c.label,
-                      time: formatTime(c.rest!.untilMs, locale),
-                      in: formatRelativeInstant(c.rest!.untilMs, now, locale),
-                    })
-                  )
-                  .join(', '),
-              })
-            : t('quota_settings.rests_none'),
-        ])}
+        {field('recovery.max_rest_minutes', deadline('rest'))}
+        {timing && (
+          <p className={styles.answerWhy}>
+            {t('quota_settings.rest_example', {
+              first: recovery.first_rest_minutes,
+              next: Math.min(recovery.max_rest_minutes, recovery.first_rest_minutes * 2),
+              max: recovery.max_rest_minutes,
+            })}
+          </p>
+        )}
       </section>
 
       <ContextCard
@@ -201,6 +227,9 @@ export function LimitsSection({
         check={check}
         checkBad={size !== null && inputTokens === undefined}
         onCheck={setCheck}
+        output={output}
+        outputBad={reserve !== null && maxOutput === undefined}
+        onOutput={setOutput}
         field={fields.context_lengths}
       />
     </div>
@@ -258,7 +287,6 @@ export function NumberField({
         : textOf(value);
     });
   }, [value]);
-  const range = rangeText(t, field, locale);
   const errorId = `${id}-error`;
   const helpId = `${id}-help`;
   const invalid = problems.length > 0;
@@ -288,7 +316,9 @@ export function NumberField({
         />
         {unit && (
           <span className={styles.unit}>
-            {unit === 'percent' ? '%' : t(`quota_settings.unit_${unit}`)}
+            {unit === 'percent'
+              ? '%'
+              : t(`quota_settings.unit_${unit}`, { count: typeof value === 'number' ? value : 0 })}
           </span>
         )}
       </div>
@@ -300,11 +330,7 @@ export function NumberField({
         </p>
       )}
       <p className={styles.fieldHelp} id={helpId}>
-        {sentences(locale, [
-          help,
-          range && !invalid ? t('quota_settings.range_line', { range }) : '',
-          value === 0 ? off : '',
-        ])}
+        {value === 0 && off ? off : help}
       </p>
       {notes.filter(Boolean).map((note) => (
         <p key={note} className={styles.fieldNote}>
@@ -333,7 +359,8 @@ function sourceText(t: TFunction, limit: QuotaPilotContextLimit, model: string, 
 function fitText(t: TFunction, limit: QuotaPilotContextLimit, need: number, locale?: string) {
   const n = (value: number) => value.toLocaleString(locale);
   if (limit.tokens === 0) return t('quota_settings.context_fit_unknown', { need: n(need) });
-  return need <= limit.tokens
+  if (need === limit.tokens) return t('quota_settings.context_boundary', { limit: n(need) });
+  return need < limit.tokens
     ? t('quota_settings.context_fits', {
         need: n(need),
         left: n(limit.tokens - need),
@@ -361,6 +388,9 @@ function ContextCard({
   check,
   checkBad,
   onCheck,
+  output,
+  outputBad,
+  onOutput,
   field,
 }: {
   editor: PolicyEditor;
@@ -376,6 +406,9 @@ function ContextCard({
   check: string;
   checkBad: boolean;
   onCheck: (text: string) => void;
+  output: string;
+  outputBad: boolean;
+  onOutput: (text: string) => void;
   field: QuotaPilotPolicyField | undefined;
 }) {
   const { t, i18n } = useTranslation();
@@ -391,7 +424,14 @@ function ContextCard({
   const routes = (snapshot?.providers[provider]?.fallbacks ?? [])
     .filter((fallback) => fallback.model === model)
     .reduce((sum, fallback) => sum + fallback.sessions, 0);
-  const need = context?.needTokens ?? null;
+  const need = checkBad || outputBad ? null : context?.needTokens ?? null;
+  const changed =
+    running &&
+    context &&
+    (running.tokens !== context.tokens ||
+      running.source !== context.source ||
+      running.key !== context.key);
+  const fallback = draftPick.status === 'live' ? draftPick.comparison?.fallback : null;
   const set = (key: string, value: drafts.FieldValue) =>
     editor.change((policy) => drafts.setContextLimit(policy, key, value));
   return (
@@ -420,7 +460,6 @@ function ContextCard({
       </div>
       {model ? (
         <>
-          <p className={styles.muted}>{t('quota_settings.context_scope', { model: shown })}</p>
           <NumberField
             path="context_lengths"
             id={fieldId('context_lengths')}
@@ -441,7 +480,7 @@ function ContextCard({
             </button>
           )}
           <div className={styles.answer}>
-            <p className={styles.answerLabel}>{t('quota_settings.pick_draft')}</p>
+            {changed && <p className={styles.answerLabel}>{t('quota_settings.pick_draft')}</p>}
             <p className={styles.answerWhy}>
               {context
                 ? sourceText(t, context, model, locale)
@@ -454,7 +493,14 @@ function ContextCard({
             {context && need !== null && (
               <p className={styles.answerWhy}>{fitText(t, context, need, locale)}</p>
             )}
-            {running && (
+            {fallback && (!changed || fallback.tokens !== running?.tokens) && (
+              <p className={styles.muted}>
+                {t('quota_settings.context_without', {
+                  source: sourceText(t, fallback, model, locale),
+                })}
+              </p>
+            )}
+            {changed && (
               <>
                 <p className={styles.answerLabel}>{t('quota_settings.pick_running')}</p>
                 <p className={styles.answerWhy}>{sourceText(t, running, model, locale)}</p>
@@ -501,6 +547,31 @@ function ContextCard({
             <p className={styles.fieldHelp} id="settings-context-check-help">
               {t('quota_settings.context_check_help')}
             </p>
+          </div>
+          <div className={styles.field} data-invalid={outputBad || undefined}>
+            <label className={styles.fieldLabel} htmlFor="settings-output">
+              {t('quota_settings.context_output')}
+            </label>
+            <div className={styles.fieldControl}>
+              <input
+                id="settings-output"
+                className={styles.input}
+                inputMode="numeric"
+                placeholder="32000"
+                value={output}
+                aria-invalid={outputBad}
+                aria-describedby={outputBad ? 'output-error' : undefined}
+                onChange={(event) => onOutput(event.target.value)}
+              />
+              <span className={styles.unit}>{t('quota_settings.unit_tokens')}</span>
+            </div>
+            {outputBad && (
+              <p className={styles.fieldError} id="output-error">
+                {t('quota_settings.context_output_error', {
+                  max: MAX_INPUT_TOKENS.toLocaleString(locale),
+                })}
+              </p>
+            )}
           </div>
         </>
       ) : (

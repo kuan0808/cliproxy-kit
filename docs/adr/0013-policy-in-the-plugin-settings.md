@@ -37,3 +37,9 @@ file's policy, every value as written and the rejected one marked, or, when it c
 of that policy, from the last accepted settings with their payer rules, saying a save replaces
 the file's policy. A save never drops a rule the owner kept. [Saving settings](../architecture.md#saving-settings)
 describes the protocol and its [host contract test](../../plugin/hostcontract/operations_test.go).
+
+## Shared preview
+
+Settings compares the running revision and the compiled draft on one locked snapshot. Both use
+the Ledger simulation and the scheduler decision. Model, optional session and size inputs
+belong to the preview only. Identical outcomes need one explanation.

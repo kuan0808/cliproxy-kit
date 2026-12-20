@@ -89,7 +89,7 @@ func (s *State) orderReadyLocked(out []Ranked, model string, now time.Time) {
 		case note.listed > 0:
 			return "listed:" + strconv.Itoa(note.listed)
 		case note.by == OrderMostLeft && note.fallback == "":
-			return "left:" + hundredths(note.left)
+			return "left:" + strconv.FormatFloat(note.left, 'g', -1, 64)
 		}
 		return "reset:" + strconv.FormatInt(r.reset.UnixNano(), 10)
 	}
@@ -143,7 +143,7 @@ func (s *State) mostLeftLocked(head []Ranked, notes map[string]*orderNote, model
 		}
 	}
 	sort.SliceStable(head, func(i, j int) bool {
-		return math.Round(notes[head[i].ID].left*1e4) > math.Round(notes[head[j].ID].left*1e4)
+		return notes[head[i].ID].left > notes[head[j].ID].left
 	})
 }
 
@@ -232,7 +232,7 @@ func (n *orderNote) params(params map[string]string) {
 	}
 }
 
-// hundredths is a fraction as a percentage to two places at most, as the floor compares it.
+// hundredths is a fraction as a percentage to two places at most, for display only.
 func hundredths(fraction float64) string {
 	return strconv.FormatFloat(math.Round(fraction*1e4)/100, 'f', -1, 64)
 }

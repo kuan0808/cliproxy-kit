@@ -1,6 +1,11 @@
 package core
 
-import "time"
+import (
+	"maps"
+	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
+)
 
 // BootID names this run of the plugin; it never changes after New.
 func (s *State) BootID() string { return s.bootID }
@@ -8,35 +13,151 @@ func (s *State) BootID() string { return s.bootID }
 // DraftRequest names a request a draft is previewed for: its provider and model, whether it is a
 // main turn, and the input tokens it carries (0 when not given).
 type DraftRequest struct {
-	Provider, Model string
-	Main            bool
-	InputTokens     int
+	Provider, Model, Session          string
+	BodyBytes, Attachments, MaxOutput int
+	Main                              bool
+	InputTokens                       int
 }
 
-// PreviewDraft is what a request from a new session would meet now if cfg ran instead of the
-// running settings: the walk of the requested model's replacement order, and the decision of the
-// pick of the model that would run, the replacement when the walk chooses one. It is the evaluator
-// a route and a pick use, on the inventory and readings held now, with every enabled account the
-// proxy serves the model with taken as offered. It changes nothing: no reading, binding, route,
-// counter, timer or log line, and the running settings are back before the lock is let go. It also
-// answers the clock it read.
+// Simulation is a read-only main or side request, with no payer authority.
+// Only management readers can supply a session or see the comparison.
+type Simulation struct {
+	Shared          []string      `json:"shared,omitempty"`
+	ContextFallback *ContextLimit `json:"context_fallback,omitempty"`
+	Events          Events        `json:"events"`
+	Decision        Decision      `json:"decision"`
+	Replacement     Replacement   `json:"replacement"`
+	Context         ContextLimit  `json:"context"`
+	Need            int           `json:"-"`
+}
+
 func (s *State) PreviewDraft(cfg Config, req DraftRequest) (Decision, Replacement, time.Time) {
+	draft, _, at := s.CompareDraft(cfg, req)
+	return draft.Decision, draft.Replacement, at
+}
+
+// CompareDraft freezes both inventory and clock across the two simulations.
+// No reload, host request or change to a session is involved.
+func (s *State) CompareDraft(cfg Config, req DraftRequest) (Simulation, Simulation, time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.now()
 	running := s.cfg
+	live := s.simulateLocked(req, now)
+	live.Events = s.eventsLocked(now)
 	s.cfg = cfg.Normalized()
 	defer func() { s.cfg = running }()
-	now := s.now()
-	in := walkInput{provider: req.Provider, model: req.Model, need: ContextNeed(req.InputTokens)}
+	draft := s.simulateLocked(req, now)
+	draft.Events = s.eventsLocked(now)
+	if source := draft.Replacement.Source; source != "" {
+		for _, m := range s.registeredLocked()[req.Provider] {
+			if key, _, _ := policy.Rule(s.cfg.ReplacementOrder, req.Provider, m); key == source && m != modelKey(req.Model) {
+				draft.Shared = append(draft.Shared, m)
+			}
+		}
+	}
+	if draft.Context.Source == "exact" || draft.Context.Source == "normalized" {
+		without := s.cfg
+		without.ContextLengths = maps.Clone(without.ContextLengths)
+		delete(without.ContextLengths, draft.Context.Key)
+		fallback := without.ContextLimit(req.Model)
+		draft.ContextFallback = &fallback
+	}
+	return draft, live, now
+}
+
+func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
+	var last Tokens
+	if req.Session != "" {
+		if sess := s.sessions[rootFromRaw(req.Session)]; sess != nil {
+			last = sess.Last
+		}
+	}
+	need := estimate(last, req.InputTokens, RouteInput{BodyBytes: req.BodyBytes, Attachments: req.Attachments, MaxOutput: req.MaxOutput})
+	in := walkInput{provider: req.Provider, model: req.Model, need: need}
 	if !req.Main {
 		in.notMain = PurposeSide
 	}
 	w := s.replacementLocked(in, now)
 	w.Uncertain = []string{UncertainCaller}
 	provider, model := req.Provider, req.Model
+	root := rootFromRaw(req.Session)
+	r, held := s.routeOfLocked(root, req.Model)
 	if w.chosen != nil {
 		provider, model = w.chosen.Provider, w.chosen.Model
 	}
-	rows, _, _ := s.servingRowsLocked(provider, modelKey(model))
-	return *s.previewLocked(provider, model, "", ServingView{Rows: rows}, now), w, now
+	if req.Session != "" && held && s.routeActiveLocked(root, r) {
+		keep := !r.Auto || policy.Automatic(s.cfg.ReplacementOrder, req.Provider, req.Model, r.Provider, r.Model)
+		if keep && r.Auto && req.Main {
+			end, _ := s.autoReviewLocked(r, req.Provider, req.Model, now)
+			keep = !end
+		}
+		if keep {
+			provider, model = r.Provider, r.Model
+		}
+	}
+	v := s.servingLocked(provider, model, now)
+	d := s.previewLocked(provider, model, req.Session, v, now)
+	for _, r := range s.cfg.ClaudeExtraUsage {
+		if req.Main && req.Provider == "claude" && r.Automatic && r.Model == modelKey(req.Model) && d.Outcome != OutcomeHost {
+			d.AssumesNoPayer = true
+			break
+		}
+	}
+	return Simulation{Decision: *d, Replacement: w, Context: s.cfg.ContextLimit(req.Model), Need: need}
+}
+
+// Events reports eligibility on the next request, never a scheduled switch.
+// Existing retry and rest deadlines belong to the episode that started them.
+type Events struct {
+	Move   Deadline  `json:"move"`
+	Return Deadline  `json:"return"`
+	Retry  Deadline  `json:"retry"`
+	Rest   Deadline  `json:"rest"`
+	PollAt time.Time `json:"poll_at,omitzero"`
+	Paused bool      `json:"paused"`
+}
+
+type Deadline struct {
+	Count int       `json:"count"`
+	At    time.Time `json:"at,omitzero"`
+}
+
+func (d *Deadline) add(at time.Time) {
+	d.Count++
+	if d.At.IsZero() || at.Before(d.At) {
+		d.At = at
+	}
+}
+
+func (s *State) eventsLocked(now time.Time) Events {
+	var out Events
+	out.Paused = s.lastActivity.IsZero() || now.Sub(s.lastActivity) > idleAfter
+	if !out.Paused && !s.lastPoll.IsZero() {
+		out.PollAt = s.lastPoll.Add(time.Duration(s.cfg.IdlePollMinutes) * time.Minute)
+	}
+	for root, sess := range s.sessions {
+		if now.Sub(sess.LastSeen) > activeAfter {
+			continue
+		}
+		provider, model := s.nextLocked(root, sess)
+		b := s.bindings[provider+"|"+root]
+		if b != nil && b.Reason != switchedReason && s.cfg.moveAfterIdle() > 0 && s.classifyLocked(s.creds[b.AuthID], model, now).Tier == 3 {
+			out.Move.add(b.LastUsed.Add(s.cfg.moveAfterIdle()))
+		}
+		if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok && r.Auto && s.cfg.returnAfterIdle() > 0 && policy.Automatic(s.cfg.ReplacementOrder, ProviderOfModel(r.From), r.From, r.Provider, r.Model) {
+			out.Return.add(r.At.Add(s.cfg.returnAfterIdle()))
+		}
+	}
+	for _, e := range s.episodes {
+		if e.tryAt.IsZero() && e.giveUp().After(now) {
+			out.Retry.add(e.giveUp())
+		}
+	}
+	for _, c := range s.creds {
+		if c.health.resting(now) {
+			out.Rest.add(c.health.until)
+		}
+	}
+	return out
 }

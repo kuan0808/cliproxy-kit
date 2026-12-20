@@ -4,7 +4,6 @@ package core
 
 import (
 	"encoding/json"
-	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -438,6 +437,7 @@ type State struct {
 	log          []LogEntry // usage log lines not yet written to disk
 	acks         []Ack
 	lastActivity time.Time
+	lastPoll     time.Time
 	dirty        bool
 	// lastError is the plugin's own last error, and lastErrorAt when it happened; a read that works
 	// again clears the error it left (ClearError).
@@ -530,6 +530,20 @@ func (s *State) Config() Config {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cfg
+}
+
+// PollCompleted records the origin of the next background interval.
+func (s *State) PollCompleted() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastPoll = s.now()
+}
+
+func (s *State) PollDue() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	return s.lastPoll.IsZero() || (!s.lastActivity.IsZero() && now.Sub(s.lastActivity) <= idleAfter && now.Sub(s.lastPoll) >= time.Duration(s.cfg.IdlePollMinutes)*time.Minute)
 }
 
 // Idle reports whether no request activity happened for a while; background work pauses then.
@@ -1568,7 +1582,9 @@ func (s *State) commitLocked(provider, canonical, root, authID, model string, th
 	switch {
 	case b != nil && b.AuthID == authID:
 		// A later request served here: one sent before it, answered late elsewhere, is older news.
-		b.LastUsed = now
+		if !side {
+			b.LastUsed = now
+		}
 		if at.After(b.At) {
 			b.At = at
 		}
@@ -1874,7 +1890,11 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	s.episodeLocked(ek, root, b, now)
 	switch d.Outcome {
 	case OutcomeKeep:
-		b.LastUsed = now
+		// On older hosts a root pick without execution metadata is the
+		// only activity signal. Never count a known title or child as main.
+		if x := s.joinLocked(in, root); in.Canonical == root && (x == nil || x.identity.Purpose == PurposeMain) {
+			b.LastUsed = now
+		}
 		delete(s.displaced[key], modelKey(in.Model))
 		if e := d.episode; e != nil && e.tryAt.IsZero() && e.tries < retries {
 			e.tries++
@@ -2156,8 +2176,9 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	}
 	weekly, weeklyReset, weeklyPresent, weeklyFresh := s.effective(c, KindWeekly, now)
 	five, fiveReset, fivePresent, fiveFresh := s.effective(c, KindFiveHour, now)
-	// Too little of the 5-hour window left to start a session on, and not refilled soon.
-	fiveLow := fivePresent && math.Round(five*1e4)/100 < s.cfg.MinFiveHourLeftPercent && (fiveReset.IsZero() || fiveReset.Sub(now) > s.cfg.refillSoon())
+	// Compare before display rounding. Allow only cancellation noise from
+	// converting utilization to remaining (1 - used/100).
+	fiveLow := fivePresent && five+1e-16 < s.cfg.MinFiveHourLeftPercent/100 && (fiveReset.IsZero() || fiveReset.Sub(now) > s.cfg.refillSoon())
 	// What a reading, fresh or not, proves before its reset: a window whose reset passed reads full.
 	r.spent = weeklyPresent && weekly <= 0 || fivePresent && five <= 0 || fiveLow
 	// A fresh window at zero blocks on its own, whatever the other windows say.

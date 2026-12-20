@@ -176,6 +176,8 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 
 在**帳本**選取 Claude 模型，就能看到額外用量的每月上限、已用和剩餘金額，以及上次讀取時間。金額沿用回應裡的幣別。
 
+在「設定」選擇模型，用新 session 或使用中的 session 預覽下一輪。可以查看預計選用的帳號、套用的規則，以及對話還能不能容納回覆。預覽會比較草稿和使用中的設定，不會切換帳號或模型。
+
 [設定帳號順序、替代模型清單、重試、暫停與額度列](docs/configuration.zh-TW.md#設定)。在「設定」搜尋 `claude_extra_usage` 就能草擬 Claude 額外用量的付費規則，等 proxy 載入檔案才會生效。兩項權限預設都關閉。規則可允許自動挑選，也可讓已驗證的 session 擁有者[在額度列按「優先使用」指定一次偏好](docs/architecture.md#manual-extra-usage)。啟用前請先[確認計費與主機限制](docs/architecture.md#payer-rules)。
 
 ## 更新與移除

@@ -1060,7 +1060,6 @@ func stopLoops() {
 // The host never tells a plugin when it is disabled, so pollLoop pauses usage polls
 // when idle. Keep checking for settled falls between polls even without traffic.
 func pollLoop(ctx context.Context) {
-	var last time.Time
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
 	// The host loads credentials after plugins register; give it a moment.
@@ -1070,10 +1069,9 @@ func pollLoop(ctx context.Context) {
 	case <-time.After(5 * time.Second):
 	}
 	for {
-		interval := time.Duration(state.Config().IdlePollMinutes) * time.Minute
-		if last.IsZero() || (!state.Idle() && time.Since(last) >= interval) {
+		if state.PollDue() {
 			if complete, _ := pollOnce(ctx, minRepoll, false); complete && ctx.Err() == nil {
-				last = time.Now()
+				state.PollCompleted()
 				readServed()
 			}
 		} else {

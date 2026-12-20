@@ -6,7 +6,7 @@
 import { useTranslation } from 'react-i18next';
 import type { DraftPickState } from '../hooks/usePolicyEditor';
 import type { LedgerPick } from '../pickModel';
-import { headText, heldText, whyText, type NameOfRow } from '../pickText';
+import { headText, heldText, sessionText, whyText, type NameOfRow } from '../pickText';
 import { failureText, modelName } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
 
@@ -15,15 +15,11 @@ import styles from './QuotaSettings.module.scss';
  */
 export function PickAnswer({
   draftPick,
-  active,
-  dirty,
   name,
   now,
   locale,
 }: {
   draftPick: DraftPickState;
-  active: LedgerPick | null;
-  dirty: boolean;
   name: NameOfRow;
   now: number;
   locale?: string;
@@ -35,15 +31,23 @@ export function PickAnswer({
       !pick.stop && pick.decision.outcome === 'pick' && pick.chosen
         ? whyText(t, pick, name, now, locale)
         : '';
-    return { head: headText(t, pick, model, name, now, locale), why };
+    const head = pick.decision.session
+      ? sessionText(t, pick.decision, pick, model, name, now, locale)
+      : headText(t, pick, model, name, now, locale);
+    const target = pick.decision.model;
+    return { head: target !== pick.model ? `${modelName(target)} · ${head}` : head, why };
   };
   if (draftPick.status === 'live') {
     const draft = say(draftPick.pick);
+    const { running: active, pick } = draftPick;
     const running = active ? say(active) : null;
+    const changed = running && (draft.head !== running.head || draft.why !== running.why);
+    const offer = pick.notes.includes('offer_assumed');
+    const payer = pick.decision.assumesNoPayer;
     return (
       <div className={styles.answer}>
         <p className={styles.answerLabel}>
-          {t(dirty ? 'quota_settings.pick_draft' : 'quota_settings.pick_now')}
+          {t(changed ? 'quota_settings.pick_draft' : 'quota_settings.pick_now')}
         </p>
         <p className={styles.answerHead}>{draft.head}</p>
         {draftPick.pick.allResting && (
@@ -56,19 +60,25 @@ export function PickAnswer({
           </p>
         )}
         {draft.why && <p className={styles.answerWhy}>{draft.why}</p>}
-        {draftPick.pick.orderUnknown > 0 && (
-          <p className={styles.rest}>
-            {t('quota_ledger.pick_order_unknown', { count: draftPick.pick.orderUnknown })}
-          </p>
-        )}
-        {dirty && running && (
+        {changed && (
           <>
             <p className={styles.answerLabel}>{t('quota_settings.pick_running')}</p>
-            <p className={styles.runningHead}>{running.head}</p>
-            {running.why && <p className={styles.answerWhy}>{running.why}</p>}
+            {draft.head !== running.head && <p className={styles.runningHead}>{running.head}</p>}
+            {running.why && running.why !== draft.why && (
+              <p className={styles.answerWhy}>{running.why}</p>
+            )}
           </>
         )}
-        <p className={styles.muted}>{t('quota_settings.pick_note')}</p>
+        {(offer || payer) && (
+          <p className={styles.muted}>
+            {[offer && t('quota_settings.pick_note'), payer && t('quota_settings.pick_payer')]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        )}
+        {pick.notes.filter((note) => note !== 'offer_assumed' && note !== 'other').map((note) => (
+          <p key={note} className={styles.muted}>{t(`quota_ledger.pick_note_${note}`)}</p>
+        ))}
       </div>
     );
   }

@@ -68,8 +68,8 @@ week stays outside the weekly ordering and needs no extra read before a pick. Na
 family limits do not affect picks.
 
 Within each, an account that can serve the model comes before one that cannot (its own weekly
-window used up, as Opus's), and ties break by account id. The 5-hour threshold uses the percent
-left rounded to two decimal places. A pick that would choose blind reads quota first: when
+window used up, as Opus's), and ties break by account id. The 5-hour threshold compares the unrounded
+remaining fraction. Equality qualifies. A pick that would choose blind reads quota first: when
 the ranking decides it (a new binding, or one idle past its cache that the user did not choose) and
 the top offer has the reason `quota unknown`, as after a quiet spell in which every reading went
 stale, it [polls eligible accounts](#reading-quota) at most once a minute and waits up to
@@ -143,7 +143,7 @@ a provider. A provider left out ranks as before, and its rows carry no order par
 | `by` | Ready accounts rank by |
 | --- | --- |
 | `reset_first` | The default: the earliest relevant reset. One without a known reset comes after those with one. |
-| `most_left` | The highest fraction left of each account's tightest limit (weekly, 5-hour, the model's own week, fresh Codex slots), in hundredths. A 5-hour window ready only through the near-reset exception still ranks on what it reads. When the ready accounts' limits differ in kind, they keep the default order (`order_fallback: incomparable`). |
+| `most_left` | The highest fraction left of each account's tightest limit (weekly, 5-hour, the model's own week, fresh Codex slots), before display rounding. A 5-hour window ready only through the near-reset exception still ranks on what it reads. When the ready accounts' limits differ in kind, they keep the default order (`order_fallback: incomparable`). |
 | `listed` | `accounts`, a list of [opaque account references](#serving-accounts) (`acc_...`). An account missing from the list follows in default order (`unlisted`), as does one whose identity is unproven and so has no reference (`identity_unverified`). |
 
 Equal values break by the default order: the earliest reset, then the account ID. A row whose
@@ -866,8 +866,8 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   that alone moved to another scale breaks it. A display scale cannot authorize a payer.
   A malformed extra usage reading never costs an account its included windows. A reading
   with some left cannot predict what Claude will accept or charge.
-- `read_at` is the request time of the read. `stale` turns true past twice `idle_poll_minutes`
-  plus 5 minutes, after a later read of the sign-in it came from fails, after the plan changes or
+- `read_at` is the request time of the read. `stale` turns true past the shorter of 25 minutes and twice
+  `idle_poll_minutes` plus 5 minutes, after a later read of the sign-in it came from fails, after the plan changes or
   the account turns a request away for quota on any of its enabled sign-ins, whatever model that
   sign-in serves, and for a time ahead of now. A stale reading keeps its categories, and nothing
   but a newer reading renews it. A sign-in whose own login is refused or missing never stales the
@@ -1271,14 +1271,21 @@ positions, never what was sent.
 
 `request` names a request without any of its content: `provider`, `model`, `client` (`claude`,
 `codex` or `other`, matching the format as the usage log names clients), `format` (the proxy's
-source format), `purpose` (`main` or `side`) and optionally `input_tokens` up to 2,147,483,647.
-`preview` holds:
+source format) and `purpose` (`main` or `side`). Optional fields are the raw `session` id and
+integer `input_tokens`, `body_bytes`, `attachments` and `max_output` up to 2,147,483,647 each.
+Only `max_output` requires a positive value. The remaining counts can be zero.
 
-- `decision`: the [model snapshot's preview](#serving-accounts) of a new session for that provider
-  and model, from the same evaluator as a pick, on the accounts and readings held now, but under
-  the draft's floor, polling interval, context overrides, account order and switching timings
-  instead of the running ones. The
-  running settings never change. Client and format change no decision in this build.
+- `decision` uses the same `decideLocked` as the scheduler. `CompareDraft` captures one time
+  under the state lock and runs `simulateLocked` on the running policy and compiled draft.
+  The Ledger calls that simulation for its model and optional session. It considers the
+  enabled inventory, while a real pick considers the host offer. Neither preview supplies a
+  payer identity. `running` holds the comparison decision, replacement, context and events.
+- `events` reports counts and earliest deadlines for active low bindings, automatic returns,
+  pending retries and current rests, plus `poll_at` while active or `paused`. Move and return
+  are opportunities on a later turn. They run on independent clocks. Identified titles and
+  children do not renew main-turn idle time. A root pick without joined execution metadata
+  still counts as activity on older hosts. Saves preserve the last poll, binding and route
+  timestamps and existing retry and rest deadlines.
 - `snapshot_id` (`<boot_id>:<nanoseconds>`) and `generated_at` name the moment it read.
 - `stop`: null, or `host_selects` with the decision's `why` when quota-pilot leaves the request
   to the proxy, or `unqualified_stop` when every account it could use rests or is used up. No stop
@@ -1290,13 +1297,15 @@ source format), `purpose` (`main` or `side`) and optionally `input_tokens` up to
   and `params`, and each step's `provider`, `model`, `mode`, `outcome` (`chosen`, `skipped`,
   `stopped` or `not_reached`), `reason_code`, `reason` and `params`. `uncertain` is
   `caller_assumed`: the preview assumes a verified caller. `purpose: side` answers `not_main`,
-  and `input_tokens` plus a 32,000-token output reserve is what must fit. When the walk replaces,
-  `decision` is the replacement model's.
+  and `shadowed` lists lower-priority matching sources. `shared` names other registered models
+  using this source. `decision` names the model used for the account prediction.
 - `context`: the requested model's context limit under the draft, `tokens` and its `source`:
   `exact` (its own key), `normalized` (the key it matches with case and a `[...]` or `(...)`
   suffix dropped, in `key`), `family` (the built-in size for the prefix in `key`) or `unknown`
-  (`tokens` 0, no switch to it). With `input_tokens`, `need_tokens` adds the 32,000-token output
-  reserve. The model snapshot's `serving.context` gives the same for the running settings.
+  (`tokens` 0, no switch to it). The estimate is the greatest of `input_tokens`, the last turn's input,
+  cache read, cache creation and output combined, and `body_bytes / 3 + attachments * 1600`.
+  Add `max_output` or 32,000 to get `need_tokens`. Equality fits. The same estimate gates a
+  replacement. `context_fallback` shows the inherited limit after clearing an override.
 - `effects`: what the real pick would do beyond choosing: `replace_model` when the walk replaces
   the requested model, `read_quota` when it reads quota first, and `bind_session` when it picks an
   account. The preview does none of it.
@@ -1747,11 +1756,10 @@ in two sections; a third,
 [account order](#account-order) (Claude and Codex only; another provider's accounts are the proxy's
 to pick): a method, and for `listed` the references in order, starting from the order the plugin
 ranks them now, with each account's deciding reading, the unlisted or unverified accounts after them
-and the references on demand. Under it, the plugin's own preview of a new session on that model
-under the draft, with its reason, beside the running pick from the model snapshot while the draft
-differs from the running policy; the page ranks
-nothing itself. A preview sends the draft with each option this build accepts only at its default
-(`capabilities.options`) put back, and says so. The second card stages the model's replacement list
+and the references on demand. A missing reference can be replaced or removed. The same
+request compares the draft and running pick for a new or selected active session. The page
+shows one answer when they agree and reads the winning rule and shadowed rows from the plugin.
+The second card stages the model's replacement list
 (`fallback_map`): its own key, the pattern it inherits (the longest `provider:prefix*`, then
 `provider:*`, with the other models that pattern covers), an explicit empty list, or none, with each
 step's mode and why it would be tried or skipped. A step to another provider requires
@@ -1767,22 +1775,18 @@ The Ledger's footer and its likely pick open Settings, the latter on the
 chosen model; **Plugin settings** still opens the panel's own page and, since leaving through it
 fires no `beforeunload`, asks first in the same cases.
 
-**Quota and waiting** says first that its timings apply to every provider and model, then shows
-them in three cards (how quota is judged, how long idle before a change, retry and rest) and, last
-and per model, the context limit. Each number is a text field with its label, unit and range from
-the schema's bounds and `x-unit`, what 0 does where 0 turns it off, and its effect now: the accounts
-with no 5-hour window the floor skips, the freshness cutoff and idle pause from `validate`'s
-`timing`, the newest reading's age, the automatic routes a running policy started that the return
-timing reaches, and the rests running with their end, which an edit does not shorten. The plugin
-judges every value; the page checks none. A problem in `errors` is shown at its field with
+**Quota and waiting** groups freshness and the five-hour floor, independent idle settings,
+retry and rest, and the model's context limit. Each number shows its unit, its effect or the
+meaning of zero where allowed, and the schema bounds on error. The page shows upcoming
+checks, affected counts and a rest example. A problem in `errors` is shown at its field with
 `aria-invalid`, and the control's `aria-describedby` names the error before the help; an emptied
 field is sent as `null` (`expected_number`, worded as empty), never as zero. The section's button
 counts its problems, problems no field holds are listed under the cards, and the action bar's
 link focuses the first problem in field order, switching section or model as needed. The context
-card picks its own model and gives the draft's and the running limit with their source from
-`preview.context` and `serving.context`; emptying the field or **Use the built-in size** takes the
+card uses the selected model and gives the draft's and the running limit with their source from
+`preview.context` and `preview.running.context`; emptying the field or **Use the built-in size** takes the
 model's key out of `context_lengths` (inherit), other models' own limits are listed with the same
-action, and a conversation size to check is sent as `input_tokens` to show how far it fits or runs
+action, and a conversation size to check is sent as `input_tokens` with optional `max_output` to show how far it fits or runs
 over (`need_tokens`). The page's search box on Settings searches every setting by its words or
 key: a result button opens its section, focuses the field and announces it, and a setting this
 page cannot change says why instead: a model's setting while no model is registered or the

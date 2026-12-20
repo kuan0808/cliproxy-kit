@@ -84,6 +84,21 @@ func (s *State) routeActiveLocked(root string, r Route) bool {
 
 const unverifiedCaller = "automatic fallback needs a caller the proxy accepted"
 
+// autoReviewLocked is shared by the router and the read-only simulation.
+// Only the router can initiate a refresh or commit an end.
+func (s *State) autoReviewLocked(r Route, provider, model string, now time.Time) (end, refresh bool) {
+	target := s.servingLocked(r.Provider, r.Model, now)
+	if target.Health == "exhausted" || target.Status == StopUnserved {
+		return true, false
+	}
+	idle := s.cfg.returnAfterIdle()
+	if idle == 0 || now.Sub(r.At) < idle {
+		return false, false
+	}
+	health := s.servingLocked(provider, model, now).Health
+	return health == "healthy", health == "unknown"
+}
+
 // Route checks saved routes before consulting the fallback map. A new automatic route
 // needs fresh evidence of exhaustion and a target that fits the request. Keep suspended
 // routes for Back. Intercept rechecks the policy because it can change after routing.
@@ -137,12 +152,8 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	// Both read the model's exact serving set, as the walk does, and a target no enabled
 	// account serves is decided again too.
 	if routed && r.Auto && turn && in.InventoryRead != "failed" && in.QuotaRead != "failed" {
-		health := s.servingLocked(from, in.RequestedModel, now).Health
-		v := s.servingLocked(r.Provider, r.Model, now)
-		gone := v.Health == "exhausted" || v.Status == StopUnserved
-		rested := s.cfg.returnAfterIdle() > 0 && now.Sub(r.At) >= s.cfg.returnAfterIdle()
-		free := rested && health == "healthy"
-		if free || gone {
+		end, refresh := s.autoReviewLocked(r, from, in.RequestedModel, now)
+		if end {
 			if now.Sub(s.inventoryAt) > inventoryFresh {
 				if in.InventoryRead == "" {
 					return RouteDecision{Recheck: true}
@@ -153,16 +164,18 @@ func (s *State) Route(in RouteInput) RouteDecision {
 				s.dirty = true
 				routed = false
 			}
-		} else if rested && health == "unknown" && in.QuotaRead == "" {
+		} else if refresh && in.QuotaRead == "" {
 			return RouteDecision{Refresh: true}
 		}
 	}
 	// An established route that cannot run is not handled here: the router cannot fail a
 	// request, so Intercept stops it instead of letting it fall back to the original model.
 	if routed {
-		r.At = now
-		s.routes[root] = r
-		s.dirty = true
+		if turn {
+			r.At = now
+			s.routes[root] = r
+			s.dirty = true
+		}
 		if r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel) {
 			return RouteDecision{}
 		}
@@ -282,8 +295,11 @@ func (s *State) noteLocked(sess *session, note string) {
 // it, or the request when that is larger (a turn that continues a thread carries only what is new;
 // bytes over three over-estimate text, the safe side), and room for the answer.
 func needOf(sess *session, in RouteInput) int {
-	last := sess.Last
-	need := max(int(last.Input+last.CacheRead+last.CacheCreation+last.Output), in.BodyBytes/3+in.Attachments*attachmentTokens)
+	return estimate(sess.Last, 0, in)
+}
+
+func estimate(last Tokens, input int, in RouteInput) int {
+	need := max(input, int(last.Input+last.CacheRead+last.CacheCreation+last.Output), in.BodyBytes/3+in.Attachments*attachmentTokens)
 	if in.MaxOutput > 0 {
 		return need + in.MaxOutput
 	}

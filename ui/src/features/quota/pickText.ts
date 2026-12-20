@@ -278,6 +278,8 @@ export function whyText(
   const { chosen, runnerUp, decision } = pick;
   if (!chosen) return '';
   const own = rankText(t, chosen, now, locale);
+  if (['quota_unknown', 'nonweekly_measured', 'five_hour_low'].includes(chosen.reasonCode))
+    return own;
   if (chosen.reasonCode !== 'ready') {
     const account = name(chosen);
     const retry =
@@ -343,6 +345,9 @@ function orderWhy(
     });
   if (mine.listed_position && mine.listed_position !== theirs.listed_position)
     return t('quota_ledger.pick_why_listed', { account: name(chosen), runner: name(runnerUp) });
+  // Distinct readings can round to the same displayed percentage.
+  if (mine.left_percent && mine.left_percent === theirs.left_percent && !theirs.tie)
+    return rankText(t, chosen, now, locale);
   if (
     mine.left_percent &&
     theirs.left_percent &&

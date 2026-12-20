@@ -22,6 +22,11 @@ func TestTheRetryWindowIsTheOwners(t *testing.T) {
 		setRecovery(s, 3, 15, 5, 60)
 		failed(s, c, "claude-a", "", 0, "EOF", time.Second, 0)
 		end := c.t
+		s.SetConfig(s.Config())
+		draft, _, _ := s.CompareDraft(s.Config(), DraftRequest{Provider: "claude", Model: opus, Main: true})
+		if draft.Events.Retry.Count != 1 || !draft.Events.Retry.At.Equal(end.Add(3*time.Second)) {
+			t.Fatalf("retry preview %+v", draft.Events)
+		}
 		c.add(2 * time.Second)
 		r := pk(s, credB)
 		if !r.Reject {
@@ -172,6 +177,10 @@ func TestRestTimingIsTheOwners(t *testing.T) {
 		}
 		c.add(2 * time.Minute)
 		attemptEnds(s, c, "claude:s1", "claude-a", 529, "", time.Second, time.Second)
+		draft, _, _ := s.CompareDraft(s.Config(), DraftRequest{Provider: "claude", Model: opus, Main: true})
+		if draft.Events.Rest.Count != 1 || !draft.Events.Rest.At.Equal(c.t.Add(time.Minute)) {
+			t.Fatalf("rest preview %+v", draft.Events)
+		}
 		if !resting(s, "claude-a") || restLeft(s, "claude-a") != time.Minute {
 			t.Fatalf("first rest: %v", restLeft(s, "claude-a"))
 		}

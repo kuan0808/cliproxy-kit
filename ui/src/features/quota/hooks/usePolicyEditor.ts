@@ -340,6 +340,8 @@ export type DraftPickState =
   | {
       status: 'live';
       pick: LedgerPick;
+      running: LedgerPick | null;
+      comparison: QuotaPilotPolicyVerdict['comparison'];
       /** The model's context window under the draft, and under what runs. */
       context: QuotaPilotContextLimit | null;
       runningContext: QuotaPilotContextLimit | null;
@@ -365,13 +367,16 @@ export function useDraftPick(
   provider: string,
   model: string,
   after: number | null,
-  inputTokens?: number
+  active: LedgerPick | null,
+  inputTokens?: number,
+  session = '',
+  maxOutput?: number
 ): DraftPickState {
   const key = useManagementKey();
   const body = editor.history?.draft ?? null;
   const asked =
     body && editor.save.phase !== 'other_server' && provider && model
-      ? `${provider}|${model}|${inputTokens ?? ''}|${JSON.stringify(body)}`
+      ? JSON.stringify([provider, model, session, inputTokens, maxOutput, body])
       : '';
   const [result, setResult] = useState<{ asked: string; state: DraftPickState } | null>(null);
 
@@ -379,20 +384,25 @@ export function useDraftPick(
     if (!key || !body || !asked) return;
     let disposed = false;
     const timer = setTimeout(() => {
-      Promise.all([
-        quotaPilotApi.previewPolicy(body, provider, model, inputTokens),
-        quotaPilotApi.getModelView(provider, model),
-      ])
-        .then(([verdict, view]) => {
+      quotaPilotApi
+        .previewPolicy(body, provider, model, inputTokens, session, maxOutput)
+        .then((verdict) => {
           if (disposed) return;
-          const state: DraftPickState = verdict.decision
+          const state: DraftPickState = verdict.decision && active
             ? {
                 status: 'live',
-                pick: buildLedgerPick({ serving: view.serving, preview: verdict.decision }),
+                pick: buildLedgerPick({ serving: active.inventory, preview: verdict.decision }),
                 errors: verdict.errors,
                 steps: verdict.steps,
                 context: verdict.context,
-                runningContext: view.serving.context,
+                comparison: verdict.comparison,
+                running: verdict.comparison?.decision
+                  ? buildLedgerPick({
+                      serving: active.inventory,
+                      preview: verdict.comparison.decision,
+                    })
+                  : null,
+                runningContext: verdict.comparison?.context ?? null,
               }
             : { status: 'unavailable', failure: null, errors: verdict.errors };
           setResult({ asked, state });
@@ -411,7 +421,7 @@ export function useDraftPick(
     };
     // `body` is in `asked`, as text.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, asked, after]);
+  }, [key, asked, after, active]);
 
   if (!asked) return { status: 'idle' };
   if (result?.asked !== asked) return { status: 'loading' };

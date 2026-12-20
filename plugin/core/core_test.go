@@ -574,6 +574,12 @@ func TestARouteToAnotherModelOfTheSameProviderRunsIt(t *testing.T) {
 	s, c := newTestState()
 	served(s, c, "claude:s1", "claude-a", true)
 	s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "claude", Model: "claude-sonnet-5-5"})
+	draft, running, _ := s.CompareDraft(s.Config(), DraftRequest{Provider: "claude", Model: opus, Session: "s1", Main: true, BodyBytes: 1000})
+	for _, decision := range []Decision{draft.Decision, running.Decision, *s.LiveLedger("claude", opus, "s1").Preview} {
+		if decision.Model != sonnet {
+			t.Fatalf("manual route prediction %+v", decision)
+		}
+	}
 	d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 1000, Available: []string{"claude"}, Identity: mainTurn("scope-a")})
 	if !d.Handled || d.Provider != "claude" || d.Model != "claude-sonnet-5-5" {
 		t.Fatalf("route to sonnet = %+v", d)

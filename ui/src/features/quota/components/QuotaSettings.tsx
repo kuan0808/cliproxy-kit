@@ -9,8 +9,14 @@ import { SECOND_CLOCK } from '@/utils/time/sharedClock';
 import { compareProviders } from '../ledgerModel';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
-import { modelChoice, parseModelChoice, type LedgerPick } from '../pickModel';
-import { rankParts, type NameOfRow } from '../pickText';
+import {
+  inPickOrder,
+  modelChoice,
+  parseModelChoice,
+  previewedSession,
+  type LedgerPick,
+} from '../pickModel';
+import { rankParts, sessionOption, type NameOfRow } from '../pickText';
 import { settingsNotice } from '../settingsNotice';
 import * as drafts from '../settingsDraft';
 import { failureText, modelName } from '../usageFormat';
@@ -102,9 +108,11 @@ export function QuotaSettings({
   onOpenUsage = () => {},
   now: nowProp,
 }: QuotaSettingsProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // Until the first rule, the finder opens this opt-in editor without changing the draft.
   const [showPayers, setShowPayers] = useState(false);
+  const clock = useNow(nowProp === undefined, SECOND_CLOCK);
+  const [selectedSession, setSession] = useState('');
   const [announced, setAnnounced] = useState('');
   const [section, setSection] = useState<SettingsSection>('routing');
   // The local examples' choices: apart from the draft, so no undo, discard or restore reaches them.
@@ -119,6 +127,10 @@ export function QuotaSettings({
   );
   const edited = options.includes(choice) ? choice : (options[0] ?? '');
   const chosen = parseModelChoice(edited);
+  const sessions = (snapshot?.sessions ?? []).filter(
+    (item) => item.provider === chosen?.provider && item.authLabel
+  );
+  const session = previewedSession(sessions, edited, selectedSession);
   const ready = editor.status === 'ready' && !!editor.history && !!editor.schema;
   const draft = editor.history?.draft ?? null;
   const errors = editor.verdict?.errors ?? [];
@@ -390,6 +402,35 @@ export function QuotaSettings({
         </div>
       )}
 
+      {ready && section !== 'local' && sessions.length > 0 && (
+        <div className={styles.modelRow}>
+          <label className={styles.modelLabel} htmlFor="preview-session">
+            {t('quota_ledger.pick_session_label')}
+          </label>
+          <select
+            id="preview-session"
+            name="preview-session"
+            className={styles.select}
+            value={session}
+            onChange={(event) => setSession(event.target.value)}
+          >
+            <option value="">{t('quota_ledger.pick_session_new')}</option>
+            {sessions.map((item) => (
+              <option key={item.id} value={item.id}>
+                {sessionOption(
+                  t,
+                  item,
+                  sessions,
+                  (_, label) => label,
+                  nowProp ?? clock,
+                  i18n.resolvedLanguage
+                )}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {section === 'local' ? (
         // Apart from the draft: usable while it loads, while a save locks it, and on any host.
         <LocalSection models={all} choices={local} onChange={setLocal} onOpenUsage={onOpenUsage} />
@@ -415,6 +456,7 @@ export function QuotaSettings({
         // A save under way locks every control of the draft (usePolicyEditor ignores edits too).
         <fieldset className={styles.lock} disabled={editor.locked}>
           <LimitsSection
+            session={session}
             snapshot={snapshot}
             editor={editor}
             choice={edited}
@@ -441,6 +483,7 @@ export function QuotaSettings({
             <p className={styles.muted}>{noModel}</p>
           ) : (
             <Editor
+              session={session}
               key={edited}
               snapshot={snapshot}
               editor={editor}
@@ -481,6 +524,7 @@ export function QuotaSettings({
 }
 
 interface EditorProps {
+  session: string;
   snapshot: QuotaPilotSnapshot | null;
   editor: PolicyEditor;
   provider: string;
@@ -495,6 +539,7 @@ interface EditorProps {
 type Focus = { list: string; index: number; arrow: 'up' | 'down' } | null;
 
 function Editor({
+  session,
   snapshot,
   editor,
   provider,
@@ -510,7 +555,15 @@ function Editor({
   const now = nowProp ?? tick;
   const after = snapshot?.generatedAtMs ?? null;
   const active = useQuotaPilotPick(modelChoice(provider, model), '', after);
-  const draftPick = useDraftPick(editor, provider, model, after);
+  const draftPick = useDraftPick(
+    editor,
+    provider,
+    model,
+    after,
+    active.status === 'live' ? active.pick : null,
+    undefined,
+    session
+  );
   const root = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<Focus>(null);
 
@@ -599,18 +652,18 @@ function AccountOrder({
   const order = drafts.orderOf(draft, provider);
   const pick = draftPick.status === 'live' ? draftPick.pick : null;
   // The sign-ins as the model view counts them: their labels and references.
-  const signIns = (pick ?? active)?.references ?? [];
-  const byReference = new Map(
-    signIns.filter((row) => row.reference).map((row) => [row.reference, row])
-  );
+  const view = pick ?? active;
+  const signIns = view ? inPickOrder(view.references, (row) => row.id, view) : [];
+  const byReference = new Map<string, (typeof signIns)[number]>();
   const labelOf = (id: string, label = '') =>
-    signIns.find((row) => row.id === id)?.label || label || id;
+    signIns.find((row) => row.id === id)?.label || label || t('quota_settings.unknown_account');
   const name: NameOfRow = (row, id = row?.authId ?? '') => labelOf(id, row?.label);
-  const ranked = (pick ?? active)?.order ?? [];
+  const ranked = view?.order ?? [];
+  for (const row of signIns) {
+    if (row.reference && !byReference.has(row.reference)) byReference.set(row.reference, row);
+  }
   // A list starts in the order the plugin ranks the accounts now.
-  const seed = ranked
-    .map((id) => signIns.find((row) => row.id === id)?.reference ?? '')
-    .filter(Boolean);
+  const seed = [...byReference.keys()];
   const listed = order.by === 'listed' ? order.accounts : [];
   const providerName = getTypeLabel(t, provider);
   // A row's deciding facts. The list's own numbers show each place, so a listed row says what it
@@ -624,7 +677,15 @@ function AccountOrder({
   };
   // An account matches by its label or its reference, wherever it is shown.
   const referenceOf = (id: string) => signIns.find((row) => row.id === id)?.reference ?? '';
-  const unlisted = signIns.filter((row) => !row.reference || !listed.includes(row.reference));
+  const unlisted = signIns.filter(
+    (row) =>
+      !row.reference || (byReference.get(row.reference) === row && !listed.includes(row.reference))
+  );
+  const alternatives = unlisted.filter((row) => row.reference);
+  const rank = (id: string) => {
+    const position = pick?.rows.get(id)?.row.order;
+    return position ? t('quota_settings.rank', { position }) : '';
+  };
   const matched =
     order.by === 'listed'
       ? listed.filter((reference) =>
@@ -680,11 +741,35 @@ function AccountOrder({
               const repeat = listed.slice(0, index).filter((r) => r === reference).length;
               return {
                 key: repeat ? `${reference}#${repeat}` : reference,
-                name: row ? row.label : t('quota_settings.unknown_account'),
+                name: row
+                  ? row.label
+                  : pick || active
+                    ? t('quota_settings.unknown_account')
+                    : t('quota_settings.loading'),
+                meta: row ? rank(row.id) : '',
                 detail: row
                   ? rowFacts(row.id)
-                  : [t('quota_settings.unknown_reference', { reference })],
+                  : pick || active
+                    ? [t('quota_settings.unknown_reference')]
+                    : [],
                 warn: !row,
+                control: !row && alternatives.length > 0 && (
+                  <select
+                    className={styles.smallSelect}
+                    name="replace-account"
+                    aria-label={t('quota_settings.replace_missing', { position: index + 1 })}
+                    value=""
+                    onChange={(event) => {
+                      const ref = event.target.value;
+                      editor.change((p) => drafts.replaceListed(p, provider, index, ref));
+                    }}
+                  >
+                    <option value="" disabled>{t('quota_settings.replace')}</option>
+                    {alternatives.map((item) => (
+                      <option key={item.reference} value={item.reference}>{item.label}</option>
+                    ))}
+                  </select>
+                ),
                 match: matches(search, row?.label ?? '', reference),
               };
             })}
@@ -695,7 +780,10 @@ function AccountOrder({
             onRemove={
               listed.length > 1
                 ? (index) => editor.change((policy) => drafts.removeListed(policy, provider, index))
-                : undefined
+                : !byReference.has(listed[0])
+                  ? () =>
+                      editor.change((p) => drafts.setOrderMethod(p, provider, 'reset_first', []))
+                  : undefined
             }
           />
           {unlisted.map((row) => (
@@ -704,7 +792,9 @@ function AccountOrder({
               className={styles.aside}
               data-match={matches(search, row.label, row.reference) || undefined}
             >
-              <span className={styles.itemName}>{row.label}</span>
+              <span className={styles.itemName}>
+                {row.label} <span className={styles.itemMeta}>{rank(row.id)}</span>
+              </span>
               <span className={styles.itemDetail}>
                 {row.reference ? t('quota_settings.unlisted') : t('quota_settings.unverified')}
               </span>
@@ -724,9 +814,9 @@ function AccountOrder({
         </>
       ) : (
         <ol className={styles.readOnly}>
-          {ranked.map((id, index) => (
+          {ranked.map((id) => (
             <li key={id} data-match={matches(search, labelOf(id), referenceOf(id)) || undefined}>
-              <span className={styles.num}>{index + 1}</span>
+              <span className={styles.num}>{pick?.rows.get(id)?.row.order || ''}</span>
               <span className={styles.itemName}>{labelOf(id)}</span>
               <Detail parts={rowFacts(id)} />
             </li>
@@ -737,8 +827,6 @@ function AccountOrder({
       {pick && pick.references.length > 0 && <References pick={pick} nameOf={labelOf} />}
       <PickAnswer
         draftPick={draftPick}
-        active={active}
-        dirty={editor.dirty}
         name={name}
         now={now}
         locale={locale}
@@ -826,16 +914,13 @@ function Replacements({
   const [example, setExample] = useState(false);
   const draft = editor.history!.draft;
   const base = editor.history!.base;
-  const rule = drafts.ruleFor(draft, provider, model);
-  const before = drafts.ruleFor(base, provider, model);
+  const comparison = draftPick.status === 'live' ? draftPick.comparison : null;
+  const rule = drafts.ruleFor(draft, provider, model, comparison?.source);
+  const before = drafts.ruleFor(base, provider, model, comparison?.runningSource);
   const own = modelName(model);
   const registered = (target: Pick<Target, 'provider' | 'model'>) =>
     snapshot?.providers[target.provider]?.models.includes(target.model) ?? false;
-  const providerModels = models.find((group) => group.provider === provider)?.models ?? [];
-  const shared =
-    rule.kind === 'inherited'
-      ? drafts.modelsUnder(draft, rule.key, provider, providerModels).filter((m) => m !== model)
-      : [];
+  const shared = comparison?.shared ?? [];
   // Manual routes survive edits to the order.
   const automatic = (target: string) =>
     rule.steps.some(
@@ -876,8 +961,13 @@ function Replacements({
   const changed =
     before.key !== rule.key || JSON.stringify(before.steps) !== JSON.stringify(rule.steps);
   const suspended = routes > 0;
-  const ruleText =
-    rule.kind === 'exact'
+  const unresolved = !comparison && rule.kind === 'none' &&
+    Object.keys(draft.fallback_map).some((key) => key.endsWith('*'));
+  const ruleText = unresolved
+    ? t(
+        draftPick.status === 'loading' ? 'quota_ledger.pick_loading' : 'quota_settings.pick_invalid'
+      )
+    : rule.kind === 'exact'
       ? rule.steps.length > 0
         ? t('quota_settings.rule_own', { model: own })
         : t('quota_settings.rule_empty', { model: own })
@@ -897,7 +987,7 @@ function Replacements({
           <button
             type="button"
             className={styles.link}
-            onClick={() => set((p) => drafts.ownSteps(p, provider, model))}
+            onClick={() => set((p) => drafts.ownSteps(p, provider, model, rule.steps))}
           >
             {t('quota_settings.rule_make_own', { model: own })}
           </button>
@@ -912,6 +1002,11 @@ function Replacements({
           </button>
         )}
       </div>
+      {!!comparison?.shadowed.length && (
+        <p className={styles.muted}>
+          {t('quota_settings.shadowed', { rules: comparison.shadowed.join(', ') })}
+        </p>
+      )}
       {shared.length > 0 && (
         <p className={styles.muted}>
           {t('quota_settings.rule_shared', {
@@ -1204,6 +1299,7 @@ function OrderedList({
   onRemove?: (index: number) => void;
 }) {
   const { t } = useTranslation();
+  const movable = editable && items.length > 1;
   const [dragged, setDragged] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const drop = (event: DragEvent, to: number) => {
@@ -1223,17 +1319,17 @@ function OrderedList({
           data-match={item.match || undefined}
           data-inactive={item.inactive || undefined}
           onDragOver={
-            editable
+            movable
               ? (event) => {
                   event.preventDefault();
                   setOver(index);
                 }
               : undefined
           }
-          onDragLeave={editable ? () => setOver(null) : undefined}
-          onDrop={editable ? (event) => drop(event, index) : undefined}
+          onDragLeave={movable ? () => setOver(null) : undefined}
+          onDrop={movable ? (event) => drop(event, index) : undefined}
         >
-          {editable ? (
+          {movable ? (
             <span
               className={styles.handle}
               draggable
@@ -1273,7 +1369,7 @@ function OrderedList({
                 {t('quota_settings.remove')}
               </button>
             )}
-            {editable && (
+            {movable && (
               <>
                 <button
                   type="button"

@@ -217,6 +217,10 @@ Choose a different provider yourself in the band.
 On the **Ledger**, select a Claude model to see the monthly extra usage limit, used amount and
 balance in the reported currency, with the reading's age.
 
+In **Settings**, select a model and preview a new or active session. See which account
+would be next, what rule won and whether the conversation leaves room for the reply.
+The preview compares the draft with the running policy without moving a session.
+
 [Configure account order, replacement lists, retries, rests and band settings](docs/configuration.md#configuration).
 In **Settings**, search for `claude_extra_usage` to draft payer rules. They take effect only
 when the proxy loads the file. Both permissions default to off. A rule can allow automatic
