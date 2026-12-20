@@ -321,7 +321,8 @@ export function QuotaLedgerView({
                     : offer === 'offered'
                       ? 'fallback_step_ask'
                       : 'fallback_step';
-                const reason = stop === 'unserved' || stop === 'unchecked' ? `target_${stop}` : stop;
+                const reason =
+                  stop === 'unserved' || stop === 'unchecked' ? `target_${stop}` : stop;
                 const note = after
                   ? t('quota_settings.step_after', { n: after })
                   : stop
