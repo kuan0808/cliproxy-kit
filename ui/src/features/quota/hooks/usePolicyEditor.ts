@@ -244,9 +244,11 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     let remaining = 12;
+    let sent = save.sent;
     const poll = async () => {
-      const result = await checkSave(save.sent);
+      const result = await checkSave(sent);
       if (disposed) return;
+      if ('sent' in result) sent = result.sent;
       if ('sent' in result && --remaining > 0) {
         timer = setTimeout(poll, 750);
         return;
@@ -268,14 +270,14 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
             save: result,
             history: !rejected
               ? prev.history
-              : save.sent.previous && prev.history
+              : sent.previous && prev.history
                 ? { ...prev.history, base: rejected }
                 : drafts.startDraft(rejected),
           };
         }
         return {
           ...prev,
-          save: 'sent' in result ? { phase: 'unconfirmed', sent: save.sent } : result,
+          save: 'sent' in result ? { phase: 'unconfirmed', sent } : result,
         };
       });
     };

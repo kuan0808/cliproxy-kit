@@ -13,6 +13,8 @@ export interface Submission {
   policy: Effective;
   /** Set only when this tab submitted the edit. */
   previous?: Effective;
+  /** The host acknowledged the write or the file was seen holding the policy. */
+  stored?: boolean;
 }
 
 export type SaveState =
@@ -79,7 +81,10 @@ export async function readRevision(): Promise<Revision> {
     if (!checked.valid && rejection) return { schema, tag };
     if (!checked.valid || !checked.digest || !checked.effective) throw new Error('Unverified file');
     if (checked.digest !== schema.active.digest || (rejection && rejected)) {
-      const pending = submission(schema, raw ?? schema.defaults, checked.digest, tag);
+      const pending = {
+        ...submission(schema, raw ?? schema.defaults, checked.digest, tag),
+        stored: true,
+      };
       return { schema, tag, pending };
     }
   }
@@ -121,7 +126,7 @@ export async function savePolicy(
     sent = { ...submission(now, policy, digest, base.tag), previous: now.active.effective! };
     const written = await quotaPilotApi.writePluginSettings(policy, base.tag);
     if (written.server !== now.server) return { phase: 'other_server' };
-    return { phase: 'pending', sent };
+    return { phase: 'pending', sent: { ...sent, stored: true } };
   } catch (error) {
     if (error instanceof ApiError && [409, 412].includes(error.status))
       return { phase: 'conflict' };
@@ -149,7 +154,7 @@ export async function checkSave(sent: Submission): Promise<SaveState> {
       return { phase: 'rejected', problem: active.rejection, revision };
     if (!active.rejection && active.digest === sent.digest)
       return { phase: 'applied', revision, previous: sent.previous };
-    return { phase: 'pending', sent };
+    return { phase: 'pending', sent: { ...sent, stored: true } };
   } catch (error) {
     if (error instanceof ApiError && [401, 403].includes(error.status)) return { phase: 'refused' };
     return { phase: 'checking', sent };

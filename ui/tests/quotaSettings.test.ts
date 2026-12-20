@@ -1673,7 +1673,7 @@ describe('Leaving the page while a save is unresolved', () => {
     if (readsDown && method === 'GET' && url.pathname.endsWith('/quota-pilot/schema'))
       return Response.json({ error: 'unavailable' }, { status: 503 });
     if (method === 'GET' && url.pathname === settings && filePolicy)
-      return Response.json(filePolicy, { headers });
+      return Response.json({ policy: filePolicy }, { headers: { ...headers, ETag: '"b"' } });
     const answer = await plugin(input, init);
     const body = await answer.json();
     // The digest names the policy: only the running interval compiles to the running digest.
@@ -1712,6 +1712,9 @@ describe('Leaving the page while a save is unresolved', () => {
       expect(document.body.textContent).toContain('Checking…');
       expect(byText(document, 'Settings●Unsaved changes')).toBeFalsy();
       expect(leaving()).toBe(true);
+      await settle(9600);
+      expect(document.body.textContent).toContain('Couldn’t confirm the change.');
+      expect(leaving()).toBe(true);
     } finally {
       page.unmount();
     }
@@ -1722,6 +1725,14 @@ describe('Leaving the page while a save is unresolved', () => {
     const page = await saveInterval();
     try {
       expect(document.body.textContent).toContain('Saved. Waiting for the proxy.');
+      expect(leaving()).toBe(false);
+      // The plugin takes longer than every automatic check to load the file it holds.
+      await settle(9600);
+      expect(document.body.textContent).toContain('Couldn’t confirm the change.');
+      expect(leaving()).toBe(false);
+      readsDown = true;
+      await page.run(() => byText(document, 'Check again')!.click());
+      await settle(800);
       expect(leaving()).toBe(false);
     } finally {
       page.unmount();

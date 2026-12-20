@@ -61,7 +61,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     view === 'settings',
     live ? `${live.bootId}|${JSON.stringify(live.policy)}` : ''
   );
-  const unwritten = editor.dirty && editor.save.phase !== 'pending';
+  const unwritten = editor.dirty && !('sent' in editor.save && editor.save.sent.stored);
   const dirty = unwritten && !('sent' in editor.save) && editor.save.phase !== 'saving';
   const notice = settingsNotice(t, editor);
   useEffect(() => {
