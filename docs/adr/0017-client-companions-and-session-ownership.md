@@ -43,3 +43,6 @@ separately from the plugin. Limit the terminal to `show`, `watch` and a human-co
 hook or model-facing tool cannot approve a route. Defer new provider-change commands, approvals
 and reminders. Keep Gemini at observation of proxied activity until identity, scope and each
 control are independently proven.
+
+Recheck the provisional target before dispatch. A policy change or a different generation cannot
+commit a stale success. A choice in the band affects future requests only.

@@ -507,3 +507,31 @@ func TestManualChoiceOnARoutedSession(t *testing.T) {
 		t.Fatalf("choice: %+v", c)
 	}
 }
+
+func TestReservedTurnDoesNotOfferOrTakeAReplacement(t *testing.T) {
+	f, cmd := manualFixture(t)
+	cfg := f.s.Config()
+	cfg.ReplacementOrder = map[string][]policy.Target{"claude:" + xOpus: {ask(sol), auto(xSonnet)}}
+	f.s.SetConfig(cfg)
+	f.s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "c", Provider: "claude"}, {ID: "d", Provider: "codex"}})
+	f.s.UpdateRegistry([]Registered{{ID: "a", Provider: "claude", Models: []string{xSonnet}}, {ID: "b", Provider: "claude", Models: []string{xOpus}}, {ID: "c", Provider: "claude", Models: []string{xOpus}}, {ID: "d", Provider: "codex", Models: []string{sol}}})
+	codexWeek(f.s, f.c, "d", 50)
+	if f.band(nil).Sessions["s1"].Fallback == nil {
+		t.Fatal("missing question before choice")
+	}
+	f.press(cmd)
+	if f.band(nil).Sessions["s1"].Fallback != nil {
+		t.Fatal("question competing with a reserved preference")
+	}
+	cfg.Transfer = TransferOff
+	f.s.SetConfig(cfg)
+	weeklyOnly(f.s, f.c, "a", 0.5, 24*time.Hour)
+	in := RouteInput{Session: "s1", RequestedModel: xOpus, Available: []string{"claude"}, Identity: mainTurn(xScope), Facts: RequestFacts{Mode: ModeStandard}}
+	if d := f.s.Route(in); d.Handled {
+		t.Fatal(d)
+	}
+	d, _ := f.turn([]Candidate{xb, xc}, stateless)
+	if d.AuthID != "c" || d.ExtraUsagePermission != ExtraUsageManual {
+		t.Fatalf("reserved pick: %+v", d)
+	}
+}

@@ -45,6 +45,9 @@ type draftVerdict struct {
 // draftPreview is a named request as the pick would meet it now under a draft: the decision, the
 // stop it comes to, if any, and what the real pick would also do. The preview does none of it.
 type draftPreview struct {
+	RoutesEnding    int                `json:"routes_ending"`
+	RoutesSuspended int                `json:"routes_suspended"`
+	RoutesResuming  int                `json:"routes_resuming"`
 	Shared          []string           `json:"shared,omitempty"`
 	ContextFallback *core.ContextLimit `json:"context_fallback,omitempty"`
 	Events          core.Events        `json:"events"`
@@ -150,7 +153,7 @@ func validateResponse(body []byte) ([]byte, error) {
 	if problems != nil {
 		return rejected(http.StatusUnprocessableEntity, problems...)
 	}
-	return jsonResponse(http.StatusOK, accepted(rev))
+	return jsonResponse(http.StatusOK, accepted(rev, draft))
 }
 
 func previewResponse(body []byte) ([]byte, error) {
@@ -167,7 +170,7 @@ func previewResponse(body []byte) ([]byte, error) {
 		return rejected(http.StatusUnprocessableEntity, problems...)
 	}
 	cfg := revisionConfig(policy.Status{Digest: rev.Digest}, rev)
-	named := core.DraftRequest{Provider: req.Provider, Model: req.Model, Main: req.Purpose == "main"}
+	named := core.DraftRequest{Provider: req.Provider, Model: req.Model, Main: req.Purpose == "main" && req.Client == req.Provider}
 	if req.InputTokens != nil {
 		named.InputTokens = int(*req.InputTokens)
 	}
@@ -177,8 +180,11 @@ func previewResponse(body []byte) ([]byte, error) {
 	}
 	simulation, running, at := state.CompareDraft(cfg, named)
 	d, walk := simulation.Decision, simulation.Replacement
-	v := accepted(rev)
+	v := accepted(rev, draft)
 	v.Preview = &draftPreview{
+		RoutesEnding:    simulation.RoutesEnding,
+		RoutesSuspended: simulation.RoutesSuspended,
+		RoutesResuming:  simulation.RoutesResuming,
 		Shared:          simulation.Shared,
 		ContextFallback: simulation.ContextFallback,
 		Events:          simulation.Events,
@@ -204,8 +210,9 @@ func previewResponse(body []byte) ([]byte, error) {
 
 // accepted is the verdict on a valid draft: its effective policy and digest, and what it names
 // that the proxy does not hold (core.OrderWarnings), as read from the state, which it leaves as is.
-func accepted(rev policy.Revision) draftVerdict {
+func accepted(rev policy.Revision, draft *yaml.Node) draftVerdict {
 	warnings := state.OrderWarnings(rev.AccountOrder)
+	warnings = append(warnings, state.ReplacementWarnings(revisionConfig(policy.Status{}, rev), policy.ReplacementSources(draft))...)
 	if warnings == nil {
 		warnings = []*policy.Problem{}
 	}
@@ -415,7 +422,7 @@ func readRequest(n *yaml.Node) (previewRequest, *policy.Problem) {
 		return req, &policy.Problem{Path: "request.session", Code: "invalid_name"}
 	case !previewProvider.MatchString(req.Provider):
 		return req, &policy.Problem{Path: "request.provider", Code: "invalid_name"}
-	case utf8.RuneCountInString(req.Model) > 200 || req.Model == "" ||
+	case utf8.RuneCountInString(req.Model) > 200 || policy.ModelKey(req.Model) == "" ||
 		strings.IndexFunc(req.Model, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '*' }) >= 0:
 		return req, &policy.Problem{Path: "request.model", Code: "invalid_name"}
 	case !slices.Contains(previewFormats, req.Format):

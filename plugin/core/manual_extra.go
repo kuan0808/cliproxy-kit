@@ -103,6 +103,31 @@ func (s *State) acceptExtraLocked(root string, sess *session, c *ownedCommand, n
 	return OwnedNoAccount
 }
 
+// pendingPayerLocked is conditional on the host offering the chosen account.
+// It grants no authority to a pick. The first joined pick checks again.
+func (s *State) pendingPayerLocked(in walkInput, now time.Time) bool {
+	id := in.identity
+	sess := s.sessions[id.Root]
+	c := sess.lastChoice()
+	if c == nil || c.choice.Status != "pending" || !now.Before(c.ack.ExpiresAt) ||
+		!id.Main() || id.Protocol != "claude" || id.Scope != sess.Principal || sess.ambiguous ||
+		*c.cmd.Generation != sess.Generation || c.cmd.model != in.model {
+		return false
+	}
+	x := &execution{identity: id, requested: in.model, model: in.model, facts: in.facts}
+	e := extraEval{exec: x}
+	if s.requestCheckLocked(&e, PickInput{Canonical: id.Root}, id.Root) != nil {
+		return false
+	}
+	e.rules, e.check = s.coverLocked(s.manualRules(c.reference), e)
+	for key, cred := range s.creds {
+		if c.cmd.Account == opaqueID(key) && s.servingIDs[key].reference == c.reference {
+			return s.authorizedLocked(e, cred, now) && cred.refusedAt.IsZero()
+		}
+	}
+	return false
+}
+
 // Reserve the choice for exactly one execution. The host can answer without a
 // pick, so it is already closed to later requests. Only this execution's first
 // pick can use it. A continuation we end ourselves never reaches this point.
@@ -127,6 +152,8 @@ func (s *State) reserveChoiceLocked(root string, in InterceptInput, now time.Tim
 		sess.closeChoice(ExtraUnjoined)
 	case *c.cmd.Generation != sess.Generation:
 		sess.closeChoice(OwnedStale)
+	case x.routed:
+		sess.closeChoice(ExtraVariant)
 	case c.cmd.model != in.Model && c.cmd.model != in.RequestedModel:
 		sess.closeChoice(ExtraUncovered)
 	default:

@@ -91,6 +91,12 @@ const policySchema = JSON.parse(
  */
 const problemsOf = (policy: Effective) => {
   const problems: { path: string; code: string }[] = [];
+  Object.values(policy.fallback_map).forEach((steps, source) =>
+    steps.forEach((step, row) => {
+      if (step.mode === 'ask' && step.provider === 'claude')
+        problems.push({ path: `policy.fallback_map[${source}][${row}].mode`, code: 'local_ask' });
+    })
+  );
   const number = (path: string, value: unknown, ok: (n: number) => boolean) => {
     if (typeof value !== 'number') problems.push({ path, code: 'expected_number' });
     else if (!ok(value)) problems.push({ path, code: 'out_of_range' });
@@ -280,6 +286,7 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
       errors: [],
       preview: {
         events: { return: { count: 1, at: '2026-10-04T01:00:00Z' } },
+        routes_ending: draft.fallback_map[`claude:${request.model}`]?.length === 0 ? 1 : 0,
         running: { decision: decisionWith(false).preview, context },
         decision: request.session
           ? routeStopped
@@ -635,23 +642,23 @@ describe('Settings stages, previews and writes nothing', () => {
   test('the named example sets only that model’s list, staged inactive across providers (F14, P2-3)', async () => {
     const page = await openSettings();
     const text = () => document.body.textContent ?? '';
-    await page.run(() => byText(document, 'No replacement')!.click());
+    await page.run(() => byText(document, 'Never replace')!.click());
     await settle(700);
-    expect(text()).toContain('Fable 5.2 has no replacement: none is tried.');
+    expect(text()).toContain('Never replace Fable 5.2');
     // Under the running policy, a route the draft's order no longer runs automatically ends.
     expect(text()).toContain(
-      "1 session runs a replacement for Fable 5.2 now. This order does not run it automatically, so that route ends at the session's next request."
+      "1 active route will end on the next request."
     );
 
     await page.run(() => byText(document, 'Try the Fable example')!.click());
-    expect(text()).toContain('What the example would set for Fable 5.2');
-    expect(text()).toContain('gpt-6.3-astra: another provider.');
+    expect(text()).toContain('New order for Fable 5.2');
+    expect(text()).toContain('gpt-6.3-astra');
     expect(document.body.textContent).not.toContain('the switch menu still follows the models');
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
 
     // The example runs Opus automatically: the session's route to Opus goes on.
-    expect(text()).not.toContain('runs a replacement for Fable 5.2 now');
+    expect(text()).not.toContain('active route will end');
     const map = lastBody('validate').policy.fallback_map;
     expect(Object.keys(map)).toEqual([`claude:${FABLE}`]);
     expect(map[`claude:${FABLE}`].map((step) => `${step.provider}:${step.mode}`)).toEqual([
@@ -723,6 +730,51 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     page.unmount();
   });
 
+  test('a rejected inherited row names its source and can be removed alone', async () => {
+    const saved = running.fallback_map;
+    running.fallback_map = {
+      'claude:z*': [],
+      'claude:claude-fable*': [
+        { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+        { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'ask' },
+      ],
+    };
+    const page = await openSettings();
+    try {
+      const problem = document.getElementById('settings-problems')!;
+      expect(problem.textContent).toContain('claude:claude-fable* › step 2');
+      await page.run(() => byText(problem, 'Remove')!.click());
+      await settle(700);
+      expect(lastBody('validate').policy.fallback_map).toEqual({
+        'claude:z*': [],
+        'claude:claude-fable*': [running.fallback_map['claude:claude-fable*'][0]],
+      });
+      expect(writes()).toEqual([]);
+    } finally {
+      running.fallback_map = saved;
+      page.unmount();
+    }
+  });
+
+  test('a suspended question links to Across providers and keeps the order', async () => {
+    crossingReason = 'transfer_off';
+    const page = await openSettings();
+    await page.run(() => byText(document, 'Try the Fable example')!.click());
+    await page.run(() => byText(document, 'Apply to the draft')!.click());
+    await page.run(() => choose(document.getElementById(MODE), 'off'));
+    await settle(700);
+    const box = document.querySelector('[data-list="steps"]')!;
+    expect(box.querySelectorAll('li select')).toHaveLength(0);
+    const before = lastBody('validate').policy.fallback_map;
+    await page.run(() => byText(document, 'Change provider settings')!.click());
+    expect(document.activeElement?.id).toBe(MODE);
+    await page.run(() => choose(document.getElementById(MODE), 'suggest'));
+    await settle(700);
+    expect(lastBody('validate').policy.fallback_map).toEqual(before);
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
   test('a step on another provider says the preview’s reason, never that it runs', async () => {
     const page = await openSettings();
     const crossing = () =>
@@ -733,7 +785,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
     // Without a reason from the preview, Settings names only the provider; the step stays inactive.
-    expect(crossing().textContent).toContain('gpt-6.3-astra: another provider.');
+    expect(crossing().textContent).toContain('gpt-6.3-astra');
     expect(crossing().textContent).not.toContain('no account serves it');
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
 
@@ -741,7 +793,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => choose(document.getElementById(MODE), 'manual'));
     await settle(700);
     expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider. "Only by hand" keeps the switch menu alone, so the list stops here and nothing after it is tried.'
+      'Skipped · manual switch only'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
 
@@ -749,7 +801,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => choose(document.getElementById(MODE), 'off'));
     await settle(700);
     expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider, which this policy turns off. The list stops here and nothing after it is tried.'
+      'Skipped · provider switching off'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
 
@@ -757,14 +809,14 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => choose(document.getElementById(MODE), 'suggest'));
     await settle(700);
     expect(crossing().textContent).toContain(
-      'Choose gpt-6.3-astra in the band to switch.'
+      'Ask in Claude Code'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(false);
     expect(writes()).toEqual([]);
     page.unmount();
   });
 
-  test('a step on another provider no account registers gives its stop reason alone', async () => {
+  test('suspension takes priority over registration', async () => {
     crossingReason = 'transfer_off';
     // Only Claude accounts: no account registers gpt-6.3-astra.
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -785,15 +837,13 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => choose(document.getElementById(MODE), 'off'));
     await settle(700);
     expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider, which this policy turns off. The list stops here and nothing after it is tried.'
+      'Skipped · provider switching off'
     );
-    expect(crossing().textContent).not.toContain('skipped');
+    expect(crossing().textContent).not.toContain('no account serves');
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
     page.unmount();
   });
 
-  // plugin/core/replacement.go: target_used_up stops the walk at a step on another provider whose
-  // every serving account is used up.
   test('a step on another provider that is used up says so', async () => {
     crossingReason = 'target_used_up';
     const page = await openSettings();
@@ -804,14 +854,14 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
       (item) => item.textContent?.includes('gpt-6.3-astra')
     )!;
     expect(step.textContent).toContain(
-      'gpt-6.3-astra: another provider, used up on every account serving it. The list stops here and nothing after it is tried.'
+      'Skipped · quota used up'
     );
     expect(step.hasAttribute('data-inactive')).toBe(true);
     page.unmount();
   });
 
   test('off without a preview claims no reason, least of all the switch menu', async () => {
-    crossingReason = 'crossing_inactive';
+    crossingReason = 'target_unserved';
     const page = await openSettings();
     const crossing = () =>
       [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find((item) =>
@@ -821,7 +871,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
     expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider, and no account serves it, so the list stops here and nothing after it is tried.'
+      'Skipped · no account serves this model'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
 
@@ -829,7 +879,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => choose(document.getElementById(MODE), 'off'));
     await settle(700);
     expect(document.body.textContent).toContain('Preview unavailable');
-    expect(crossing().textContent).toContain('gpt-6.3-astra: another provider.');
+    expect(crossing().textContent).toContain('gpt-6.3-astra');
     expect(document.body.textContent).not.toContain('the switch menu still follows the models');
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
     expect(writes()).toEqual([]);
@@ -918,43 +968,6 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
       expect(writes()).toEqual([]);
     } finally {
       page.unmount();
-    }
-  });
-
-  test('a Gemini step says it is not verified, and a Gemini rule is named as kept, never run', async () => {
-    crossingReason = 'crossing_unverified';
-    const saved = running.fallback_map;
-    running.fallback_map = {
-      [`claude:${FABLE}`]: [{ provider: 'gemini', model: 'gemini-pro', mode: 'ask' }],
-      'gemini:*': [{ provider: 'codex', model: 'gpt-6.3-astra', mode: 'ask' }],
-    };
-    globalThis.fetch = withGemini;
-    try {
-      const page = await openSettings();
-      const text = () => document.body.textContent ?? '';
-      const step = [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find(
-        (item) => item.textContent?.includes('gemini-pro')
-      )!;
-      expect(step.textContent).toContain(
-        'gemini-pro: a Google product, which shows usage only. Changing to it is not verified, so the list stops here and nothing after it is tried.'
-      );
-      expect(step.hasAttribute('data-inactive')).toBe(true);
-      // The Gemini API tab: usage only, and the draft's rule for it stays in the settings, unrun.
-      await page.run(() =>
-        [...document.querySelectorAll<HTMLElement>('button')]
-          .find((b) => b.textContent?.startsWith('Gemini API'))!
-          .click()
-      );
-      await settle(700);
-      expect(text()).toContain('Gemini API shows usage only');
-      expect(text()).toContain('Gemini API cannot change models yet');
-      expect(text()).toContain('even with a replacement set, nothing switches');
-      expect(text()).toContain('gemini:* → gpt-6.3-astra (Codex)');
-      expect(document.querySelector('#settings-model')).toBeNull();
-      expect(writes()).toEqual([]);
-      page.unmount();
-    } finally {
-      running.fallback_map = saved;
     }
   });
 
@@ -1113,14 +1126,14 @@ describe('Settings follows the running status the Ledger shows', () => {
       zh: '重試和暫停 · 有 Quota Pilot 不認得的名稱。請移除或修正拼字。',
     },
     {
-      problem: { path: 'policy.fallback_map[*][1].mode', code: 'cross_provider_auto' },
-      en: 'Replacement models › an entry › step 2 › When to switch · A step on another provider never switches on its own. Choose "Ask first".',
-      zh: '替代模型 › 其中一項 › 第 2 步 › 何時換 · 跨供應商的步驟不會自動切換。請改選「先確認」。',
+      problem: { path: 'policy.fallback_map[0][1].mode', code: 'cross_provider_auto' },
+      en: 'Replacement models › entry 1 › step 2 · Choose a model from the same provider or ask in Claude Code for a switch to Codex.',
+      zh: '替代模型 › 第 1 項 › 第 2 步 · 請選擇同一供應商的模型，或在 Claude Code 詢問是否切換到 Codex。',
     },
     {
-      problem: { path: 'policy.fallback_map[*][0].model', code: 'duplicate_target' },
-      en: 'Replacement models › an entry › step 1 · This model is already a step of the order. Remove the repeat.',
-      zh: '替代模型 › 其中一項 › 第 1 步 · 這個模型已在順序中。請刪掉重複的一步。',
+      problem: { path: 'policy.fallback_map[0][0].model', code: 'duplicate_target' },
+      en: 'Replacement models › entry 1 › step 1 · This model is already a step of the order. Remove the repeat.',
+      zh: '替代模型 › 第 1 項 › 第 1 步 · 這個模型已在順序中。請刪掉重複的一步。',
     },
     {
       problem: { path: 'policy.account_order[0]', code: 'unsupported_provider' },

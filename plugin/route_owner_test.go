@@ -62,6 +62,7 @@ func TestManualRouteAssociation(t *testing.T) {
 			alert := path == "mapped alert"
 			if alert {
 				model = "claude-fable-5-2"
+				manualWeek(t, time.Now(), "x", "codex", 0.5)
 				cfg.ReplacementOrder = map[string][]policy.Target{"claude:claude-fable*": {{Provider: "codex", Model: contractCodexModel, Mode: "ask"}}}
 				state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{model}}, {ID: "b", Provider: "claude", Models: []string{model}}, {ID: "x", Provider: "codex", Models: []string{contractCodexModel}}})
 			}

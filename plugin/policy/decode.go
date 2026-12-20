@@ -75,7 +75,7 @@ func decode(n *yaml.Node, f *field, path string) (any, []*Problem) {
 				continue
 			}
 			key, _ := json.Marshal(v)
-			if seen[string(key)] {
+			if seen[string(key)] && f.Items.Ref != "#/$defs/target" {
 				problems = append(problems, &Problem{path, "duplicate_item"})
 				continue
 			}
@@ -154,18 +154,7 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, []*Problem) {
 			case "policy.context_lengths":
 				name = ModelKey(name)
 			case "policy.fallback_map":
-				provider, pattern, _ := strings.Cut(name, ":")
-				suffix := ""
-				if strings.HasSuffix(pattern, "*") {
-					suffix = "*"
-					pattern = strings.TrimSuffix(pattern, "*")
-				}
-				normalized := ModelKey(pattern)
-				if pattern != "" && normalized == "" {
-					fail(childPath, "invalid_name")
-					continue
-				}
-				name = provider + ":" + normalized + suffix
+				name = sourceKey(name)
 			}
 			if name == "" {
 				fail(childPath, "invalid_name")

@@ -144,7 +144,7 @@ const SECTIONS: Record<string, string> = {
 
 /** An entry's fields as the page labels them, by section; '' where the entry's row stands for one. */
 const ENTRY_LABELS: Record<string, Record<string, string>> = {
-  fallback_map: { mode: 'quota_settings.place_mode', model: '', provider: '' },
+  fallback_map: { mode: '', model: '', provider: '' },
   account_order: { by: '', accounts: 'quota_settings.order_listed' },
   claude_extra_usage: Object.fromEntries(
     payerLabelled.map((key) => [key, `quota_settings.payer_${key}`])
@@ -156,7 +156,7 @@ const ENTRY_LABELS: Record<string, Record<string, string>> = {
  * its section's name on the page and each entry counted from 1. A replacement order's second
  * index is its step.
  */
-export function problemPlace(t: TFunction, path: string) {
+export function problemPlace(t: TFunction, path: string, sources?: Effective['fallback_map']) {
   if (path === 'settings' || path === 'policy') return t('quota_settings.place_settings');
   const name = path.replace(/^policy\./, '');
   if (
@@ -175,7 +175,10 @@ export function problemPlace(t: TFunction, path: string) {
         return labels[part] && t(labels[part]);
       if (!part.startsWith('[')) return part;
       const index = indexes++;
-      if (part === '[*]') return t('quota_settings.place_any');
+      if (head === 'fallback_map' && index === 0 && sources) {
+        const key = Object.keys(sources)[Number(part.slice(1, -1))];
+        if (key) return key;
+      }
       const step = head === 'fallback_map' && index === 1;
       return t(`quota_settings.place_${step ? 'step' : 'item'}`, {
         n: Number(part.slice(1, -1)) + 1,
@@ -197,11 +200,11 @@ export function problemLine(
   t: TFunction,
   problem: QuotaPilotPolicyProblem,
   fields: Record<string, QuotaPilotPolicyField> | undefined,
-  draft: { max: unknown },
+  draft: { max: unknown; sources?: Effective['fallback_map'] },
   locale?: string
 ) {
   return [
-    problemPlace(t, problem.path),
+    problemPlace(t, problem.path, draft.sources),
     problemText(t, problem, undefined, schemaField(fields, problem.path), draft, locale),
   ].join(' · ');
 }

@@ -11,10 +11,12 @@ Read its list once. An empty order rules out replacements. A destination never s
 another order.
 
 A same-provider `auto` step needs a qualified main turn, known source exhaustion and
-context fit. Resolve a possible automatic payer on the source first. Skip an unserved
-or exhausted local target. Stop on uncertainty about membership or fit. A successful
+context fit. Resolve a pending manual choice and possible automatic payer on the source first.
+Skip unserved or exhausted targets and suspended questions. Stop on uncertainty about membership,
+quota or fit. Reject local `ask` and unsupported directions when authoring the list. A successful
 main turn commits the provisional choice for that caller in memory. Recheck the route
-against the running list. [ADR-0017](0017-client-companions-and-session-ownership.md)
+against the order through its target. A change there starts a fresh walk. A spent or removed
+target also sends the next main turn back through the source's list. [ADR-0017](0017-client-companions-and-session-ownership.md)
 defines identity and [the replacement order](../architecture.md#replacement-orders)
 defines return conditions.
 

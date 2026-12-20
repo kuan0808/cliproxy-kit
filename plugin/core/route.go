@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -84,6 +83,14 @@ func (s *State) routeActiveLocked(root string, r Route) bool {
 
 const unverifiedCaller = "automatic fallback needs a caller the proxy accepted"
 
+func (r Route) current(cfg Config) bool {
+	if !r.Auto {
+		return true
+	}
+	order := policy.AutomaticOrder(cfg.ReplacementOrder, r.Provider, r.From, r.Provider, r.Model)
+	return order != "" && r.order == order
+}
+
 // autoReviewLocked is shared by the router and the read-only simulation.
 // Only the router can initiate a refresh or commit an end.
 func (s *State) autoReviewLocked(r Route, provider, model string, now time.Time) (end, refresh bool) {
@@ -134,43 +141,37 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		available[strings.ToLower(p)] = true
 	}
 
-	r, routed := s.routeOfLocked(root, in.RequestedModel)
-	if routed && !s.routeActiveLocked(root, r) {
-		return RouteDecision{}
-	}
-	// An automatic route runs only while the requested model's order names its
-	// target as an automatic step: once an edit drops it, the route ends before this request is
-	// sent, and the request decides again from that order.
-	if routed && r.Auto && !policy.Automatic(s.cfg.ReplacementOrder, from, in.RequestedModel, r.Provider, r.Model) {
-		delete(s.routes, root)
-		s.routeLineLocked(EventRouteEnd, root, r, "policy", "", now)
-		s.dirty = true
-		routed = false
-	}
-	// An automatic route is decided again when going back costs nothing (what it stood in for can
-	// serve, and the session has rested past its cache), or when its own target has run out.
-	// Both read the model's exact serving set, as the walk does, and a target no enabled
-	// account serves is decided again too.
-	if routed && r.Auto && turn && in.InventoryRead != "failed" && in.QuotaRead != "failed" {
-		end, refresh := s.autoReviewLocked(r, from, in.RequestedModel, now)
-		if end {
-			if now.Sub(s.inventoryAt) > inventoryFresh {
-				if in.InventoryRead == "" {
-					return RouteDecision{Recheck: true}
-				}
-			} else {
-				delete(s.routes, root)
-				s.routeLineLocked(EventRouteEnd, root, r, "auto", "", now)
-				s.dirty = true
-				routed = false
-			}
-		} else if refresh && in.QuotaRead == "" {
-			return RouteDecision{Refresh: true}
+	input := walkInput{provider: from, model: in.RequestedModel, need: needOf(sess, in), identity: in.Identity, facts: in.Facts}
+	if !turn {
+		input.notMain = in.Identity.Purpose
+		if input.notMain == "" {
+			input.notMain = PurposeUnknown
 		}
+	}
+	plan := s.preRouteLocked(root, input, in.InventoryRead == "failed" || in.QuotaRead == "failed", now)
+	if plan.refresh && in.QuotaRead == "" {
+		return RouteDecision{Refresh: true}
+	}
+	if plan.end == "auto" && now.Sub(s.inventoryAt) > inventoryFresh {
+		if in.InventoryRead == "" {
+			return RouteDecision{Recheck: true}
+		}
+		plan = s.preRouteLocked(root, input, true, now)
+	}
+	if plan.end != "" {
+		s.routeLineLocked(EventRouteEnd, root, s.routes[root], plan.end, "", now)
+		delete(s.routes, root)
+		sess.Generation++
+		sess.GenerationAt = now
+		s.dirty = true
+	}
+	r := plan.held
+	if r.Model != "" && !s.routeActiveLocked(root, r) {
+		return RouteDecision{}
 	}
 	// An established route that cannot run is not handled here: the router cannot fail a
 	// request, so Intercept stops it instead of letting it fall back to the original model.
-	if routed {
+	if r.Model != "" {
 		if turn {
 			r.At = now
 			s.routes[root] = r
@@ -192,13 +193,12 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	if !turn {
 		return RouteDecision{}
 	}
-	w := s.replacementLocked(walkInput{provider: from, model: in.RequestedModel, need: needOf(sess, in),
-		identity: in.Identity, facts: in.Facts}, now)
+	w := plan.walk
 	if w.chosen == nil {
 		s.noteLocked(sess, w.note())
 		return RouteDecision{}
 	}
-	if !in.Identity.Main() {
+	if !in.Identity.Main() || in.Identity.Root != root || in.Identity.Protocol != from {
 		s.noteLocked(sess, unverifiedCaller)
 		return RouteDecision{Reason: in.Identity.Reason}
 	}
@@ -207,6 +207,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	}
 	to := Route{Provider: w.chosen.Provider, Model: w.chosen.Model, From: modelKey(in.RequestedModel), At: now, Auto: true}
 	s.noteLocked(sess, "")
+	to.order = policy.AutomaticOrder(s.cfg.ReplacementOrder, from, in.RequestedModel, to.Provider, to.Model)
 	// Only this caller's correlated main success commits the route.
 	s.provisional[provisionalOf(in.Identity, in.RequestedModel, sess.Generation)] = provisional{route: to, at: now}
 	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: to.From + " used up; automatic fallback"}
@@ -226,30 +227,6 @@ func (s *State) UpdateRegistry(list []Registered) {
 	defer s.mu.Unlock()
 	s.registry = registrations(list)
 	s.dirty = true
-}
-
-// targetLocked is the stop a fallback to model on provider carries: "" when an enabled account
-// serves it.
-func (s *State) targetLocked(provider, model string) string {
-	key, seen, unknown := modelKey(model), false, false
-	for _, c := range s.creds {
-		if c.Provider != provider {
-			continue
-		}
-		seen = true
-		models := s.registry[c.ID].Models
-		switch {
-		case c.Disabled:
-		case slices.ContainsFunc(models, func(m string) bool { return modelKey(m) == key }):
-			return ""
-		case len(models) == 0:
-			unknown = true
-		}
-	}
-	if !seen || unknown {
-		return StopUnchecked
-	}
-	return StopUnserved
 }
 
 // startRouteLocked sets a session's route and writes its start, after the end of the route it
@@ -407,18 +384,19 @@ func ContextNeed(input int) int { return input + outputReserveTokens }
 
 // InterceptInput is the part of a request about to run upstream that the core needs.
 type InterceptInput struct {
-	Session        string // Claude Code's own session id
-	Canonical      string // the proxy's id of the request's thread of the session, "" when not known
-	TraceID        string // id of the inbound HTTP request, shared with its usage records
-	Format         string // the client's protocol: "claude" for Claude Code, "openai-response" for Codex
-	Model          string // the model about to run, after any route
-	RequestedModel string // the model the client asked for
-	Thread         string // the request's message-thread type, "" when it carries none
-	Tools          int    // tools the request offers the model
-	Tier           string // the speed the request asked for: a service tier, "fast" for Claude's fast mode, "auto" for none
-	Remote         bool   // it reached the proxy from another device
-	Path           string // the request's path, as the proxy names it in the request's metadata
-	Identity       RouteIdentity
+	Session                           string // Claude Code's own session id
+	Canonical                         string // the proxy's id of the request's thread of the session, "" when not known
+	TraceID                           string // id of the inbound HTTP request, shared with its usage records
+	Format                            string // the client's protocol: "claude" for Claude Code, "openai-response" for Codex
+	Model                             string // the model about to run, after any route
+	RequestedModel                    string // the model the client asked for
+	BodyBytes, Attachments, MaxOutput int
+	Thread                            string // the request's message-thread type, "" when it carries none
+	Tools                             int    // tools the request offers the model
+	Tier                              string // the speed the request asked for: a service tier, "fast" for Claude's fast mode, "auto" for none
+	Remote                            bool   // it reached the proxy from another device
+	Path                              string // the request's path, as the proxy names it in the request's metadata
+	Identity                          RouteIdentity
 	// RequestID is the host's id of the execution, which a pick's metadata carries from CLIProxyAPI
 	// 8.1; Facts what the request asks of the models it names (extra.go).
 	RequestID string
@@ -508,7 +486,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	}
 	s.noteExecutionLocked(in, generation, now)
 	defer func() {
-		if out.ErrorCode != threadUnsupported {
+		if !out.Terminate {
 			s.reserveChoiceLocked(root, in, now)
 		}
 	}()
@@ -523,10 +501,28 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	if root == "" || in.Format == "openai-response" && !in.Identity.Main() {
 		return InterceptDecision{}
 	}
+	size := RouteInput{BodyBytes: in.BodyBytes, Attachments: in.Attachments, MaxOutput: in.MaxOutput}
+	var last Tokens
+	if sess := s.sessions[root]; sess != nil {
+		last = sess.Last
+	}
+	need := estimate(last, 0, size)
+	changed := InterceptDecision{Terminate: true, Message: "quota-pilot: the replacement changed before dispatch. Check the model and try again."}
 	// A turn a local automatic replacement chosen for this caller sent to its target: a route in all
 	// but name until it succeeds, so a thread it carries cannot run there either.
 	if in.Identity.Main() {
 		if p, ok := s.provisional[provisionalOf(in.Identity, in.RequestedModel, generation)]; ok && strings.EqualFold(in.Model, p.route.Model) {
+			if root != in.Identity.Root || now.Sub(p.at) >= provisionalTTL ||
+				!p.route.current(s.cfg) || s.mismatchLocked(root, in.Identity.Scope) {
+				return changed
+			}
+			plan := s.preRouteLocked(root, walkInput{
+				provider: p.route.Provider, model: in.RequestedModel, need: need,
+				identity: in.Identity, facts: in.Facts,
+			}, false, now)
+			if plan.walk.chosen == nil || plan.walk.chosen.Model != p.route.Model {
+				return changed
+			}
 			if in.Thread != "" {
 				s.replayLineLocked(in, root, "route", now)
 				return InterceptDecision{Terminate: true, ErrorCode: threadUnsupported,
@@ -552,6 +548,19 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 		return InterceptDecision{Terminate: true, Message: "quota-pilot: " + transferOffNoteFor(leaveOf(ClientOf(in.Format)))}
 	}
 	if redirect && s.routeActiveLocked(root, r) {
+		if strings.EqualFold(in.Model, r.Model) {
+			if !r.current(s.cfg) {
+				return changed
+			}
+			if cause, _ := s.heldRouteLocked(root, r, true, need); cause != "" {
+				return changed
+			}
+			if r.Auto && in.Identity.Main() {
+				if end, _ := s.autoReviewLocked(r, from, in.RequestedModel, now); end {
+					return changed
+				}
+			}
+		}
 		// A thread keeps one model, on one provider: its continuation cannot run on another.
 		if in.Thread != "" {
 			s.replayLineLocked(in, root, "route", now)

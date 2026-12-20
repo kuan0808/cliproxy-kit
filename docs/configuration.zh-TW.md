@@ -65,7 +65,11 @@ plugins:
 
 `fallback_map` 先比對 `provider:model`，再取最長的 `provider:prefix*`，最後才用 `provider:*`。空清單會排除較廣的規則。每個清單最多 8 步。所有提供原模型的帳號都用完後，通過驗證的主要請求從第一輪就能用 `auto` 在同一供應商內換模型。單靠 session 標頭無法授權。Claude 內換模型時，請開啟 `upstream.claude.model-level-cooling`。
 
-跨供應商時由你決定。`transfer.mode` 為 `suggest` 時，輪到從 Claude 切換到 Codex 的 `ask` 步驟，額度列可以顯示 **use**。切換選單獨立運作。`manual` 只保留選單，`off` 停用跨供應商路由。按 **back** 結束路由。詳見[替代順序](architecture.md#replacement-orders)。
+同一供應商內請用 `auto`。只有從 Claude 換到 Codex 才能用 `ask`。`transfer.mode` 為 `suggest` 時，遇到第一個可用的詢問步驟就會停止，等你在 Claude Code 額度列選擇 **use**。`manual` 保留獨立的切換選單。`manual` 和 `off` 都會保留並略過詢問步驟。`off` 也會暫停現有的跨供應商路線。重新啟用時，尚未按 **Back** 結束的路線會恢復。
+
+未註冊、額度用完或共用額度用完的模型會略過。無法確認帳號、額度或上下文上限，或對話超過上限時，清單就會停止。請選特定版本或已註冊且上限已知的別名。上限不明時可設定 `context_lengths`。請避開系列名稱、`-latest`、重複和循環，也要避免萬用字元讓模型替換自己。
+
+請求成功後才會建立自動路線。移除或重排目前步驟或前面的步驟，會在下次符合的請求結束這條路線。替代模型用完或移除時，會從原清單重新檢查。閒置達到設定時間且原模型恢復可用時，會改回原模型。兩輪之間按 **Back** 可結束目前的路線。詳見[替代順序](architecture.md#replacement-orders)。
 
 #### Claude 額外用量
 

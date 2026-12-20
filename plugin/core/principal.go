@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Purposes of a request, as its native signals tell them apart (docs/route-identity.md). Only a
 // main turn can take a local automatic replacement or establish a session's principal.
@@ -110,6 +113,9 @@ func (s *State) verifyPrincipalLocked(sess *session, tr trace, u Usage, root str
 		return
 	}
 	delete(s.provisional, key)
+	if now.Sub(p.at) >= provisionalTTL || !p.route.current(s.cfg) || !strings.EqualFold(tr.Model, p.route.Model) {
+		return
+	}
 	if old, routed := s.routes[root]; routed && (!old.Auto || old.From == p.route.From) {
 		return
 	}

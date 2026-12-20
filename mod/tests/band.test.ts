@@ -1458,7 +1458,7 @@ test('the pane says which fallback no account serves, and which the plugin could
       fallback_map: {
         'claude:claude-fable*': [
           { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: 'unserved' },
-          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked', offer: 'offered' },
+          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked' },
         ],
         'claude:claude-haiku*': [{ provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' }],
         'claude:claude-opus*': [{ provider: 'codex', model: 'gpt-6.1-sol', mode: 'ask', offer: 'offered' }],
@@ -1469,7 +1469,7 @@ test('the pane says which fallback no account serves, and which the plugin could
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
   expect(await pane.find({ text: /^claude-fable models used up$/ })).toBeDefined()
   expect(await pane.find({ text: /^1\. claude-opus-5-5 \(Claude\) · no account serves it$/ })).toBeDefined()
-  expect(await pane.find({ text: /^2\. gpt-6-sol \(Codex\), your choice in the band · not checked$/ })).toBeDefined()
+  expect(await pane.find({ text: /^2\. gpt-6-sol \(Codex\) · not checked$/ })).toBeDefined()
   expect(await pane.find({ text: /^claude-haiku models used up$/ })).toBeDefined()
   expect(await pane.find({ text: /^1\. claude-sonnet-5-5 \(Claude\)$/ })).toBeDefined()
   expect(await pane.find({ text: /^1\. gpt-6\.1-sol \(Codex\), your choice in the band$/ })).toBeDefined()
@@ -1489,10 +1489,7 @@ for (const [offer, words] of [['used_up', /^1\. gpt-6-sol \(Codex\), used up for
   })
 }
 
-// The plugin marks offered only a Claude to Codex ask in suggest mode that a Codex account serves. A
-// same-provider ask, a Codex source, an ask under manual or off and one to a Google product come
-// unoffered: each stops the list, with nothing after it.
-test('the pane says a step the band never offers stops the walk, and lists nothing after it', async ($, on) => {
+test('the pane shows a skipped question and the next local step', async ($, on) => {
   stubSession(on, {
     ...SNAP,
     config: {
@@ -1501,30 +1498,17 @@ test('the pane says a step the band never offers stops the walk, and lists nothi
       fallback_map: {
         'claude:claude-fable*': [
           { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
-          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked' },
+          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'transfer_manual' },
           { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
         ],
-        'claude:claude-haiku*': [
-          { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'ask' },
-          { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
-        ],
-        'codex:gpt-6-sol': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'ask' }],
-        'claude:claude-opus*': [{ provider: 'gemini', model: 'gemini-pro', mode: 'ask' }],
       },
     },
   })
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
   expect(await pane.find({ text: /^1\. claude-opus-5-5 \(Claude\)$/ })).toBeDefined()
-  expect(await pane.find({ text: /^2\. gpt-6-sol \(Codex\), stops here$/ })).toBeDefined()
-  expect(await pane.find({ text: /^3\. / })).toBeUndefined()
-  expect(await pane.find({ text: /^claude-haiku models used up$/ })).toBeDefined()
-  expect(await pane.find({ text: /^1\. claude-sonnet-5-5 \(Claude\), stops here$/ })).toBeDefined()
-  expect(await pane.find({ text: /^2\. claude-opus-5-5/ })).toBeUndefined()
-  expect(await pane.find({ text: /^gpt-6-sol used up$/ })).toBeDefined()
-  expect(await pane.find({ text: /^1\. claude-opus-5-5 \(Claude\), stops here$/ })).toBeDefined()
-  expect(await pane.find({ text: /^claude-opus models used up$/ })).toBeDefined()
-  expect(await pane.find({ text: /^1\. gemini-pro \(Gemini\), stops here$/ })).toBeDefined()
+  expect(await pane.find({ text: /^2\. gpt-6-sol \(Codex\) · skipped, manual switch only$/ })).toBeDefined()
+  expect(await pane.find({ text: /^3\. claude-sonnet-5-5 \(Claude\)$/ })).toBeDefined()
   expect(await pane.find({ text: /your choice in the band/ })).toBeUndefined()
   await pane.unmount()
 })

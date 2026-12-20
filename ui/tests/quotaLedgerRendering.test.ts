@@ -287,15 +287,14 @@ describe('QuotaLedger rendering', () => {
               model: 'gpt-6-sol',
               mode: 'ask',
               stop: 'unchecked',
-              offer: 'offered',
             },
           ],
         },
       },
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: stopped, failure: null } });
-    expect(markup).toContain('>1. claude-opus-5-5 (Claude) · no account serves it<');
-    expect(markup).toContain('>2. gpt-6-sol (Codex), your choice in the band · not checked<');
+    expect(markup).toContain('>1. claude-opus-5-5 (Claude) · Skipped · no account serves this model<');
+    expect(markup).toContain('>2. gpt-6-sol (Codex) · Stops · accounts unverified<');
   });
 
   // The plugin marks an offered step used up while every Codex account serving its target is, when
@@ -333,10 +332,7 @@ describe('QuotaLedger rendering', () => {
     }
   });
 
-  // The plugin offers only a Claude to Codex ask in suggest mode that a Codex account serves. A
-  // same-provider ask, a Codex source, an ask under manual or off and one to a Google product come
-  // unoffered: each ends its list, with nothing after it.
-  test('a step the band never offers stops the walk, and nothing after it is listed', async () => {
+  test('a suspended question keeps the next replacement visible', async () => {
     const unoffered = normalizeQuotaPilotSnapshot({
       ...rawSnapshot,
       config: {
@@ -345,15 +341,9 @@ describe('QuotaLedger rendering', () => {
         fallback_map: {
           'claude:claude-fable*': [
             { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
-            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked' },
+            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'transfer_off' },
             { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
           ],
-          'claude:claude-haiku*': [
-            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'ask' },
-            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
-          ],
-          'codex:gpt-6-sol': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'ask' }],
-          'claude:claude-opus*': [{ provider: 'gemini', model: 'gemini-pro', mode: 'ask' }],
         },
       },
     })!;
@@ -361,18 +351,8 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain(
       '<span>When a Claude model starting with claude-fable is used up:</span>' +
         '<span class="footItem">1. claude-opus-5-5 (Claude)</span>' +
-        '<span class="footItem">2. gpt-6-sol (Codex), stops here</span></span>'
-    );
-    expect(markup).toContain(
-      '<span>When a Claude model starting with claude-haiku is used up:</span>' +
-        '<span class="footItem">1. claude-sonnet-5-5 (Claude), stops here</span></span>'
-    );
-    expect(markup).toContain(
-      '<span>When gpt-6-sol (Codex) is used up:</span>' +
-        '<span class="footItem">1. claude-opus-5-5 (Claude), stops here</span></span>'
-    );
-    expect(markup).toContain(
-      '<span class="footItem">1. gemini-pro (Gemini API), stops here</span></span>'
+        '<span class="footItem">2. gpt-6-sol (Codex) · Skipped · provider switching off</span>' +
+        '<span class="footItem">3. claude-sonnet-5-5 (Claude)</span>'
     );
     expect(markup).not.toContain('your choice in the band');
     try {
@@ -381,11 +361,8 @@ describe('QuotaLedger rendering', () => {
       expect(zh).toContain(
         '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
           '<span class="footItem">1. claude-opus-5-5（Claude）</span>' +
-          '<span class="footItem">2. gpt-6-sol（Codex），到此停止</span></span>'
-      );
-      expect(zh).toContain(
-        '<span>gpt-6-sol（Codex）用完時：</span>' +
-          '<span class="footItem">1. claude-opus-5-5（Claude），到此停止</span></span>'
+          '<span class="footItem">2. gpt-6-sol（Codex） · 略過，已禁止換供應商</span>' +
+          '<span class="footItem">3. claude-sonnet-5-5（Claude）</span>'
       );
       expect(zh).not.toContain('在額度列由你選擇');
     } finally {

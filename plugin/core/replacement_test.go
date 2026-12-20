@@ -63,7 +63,7 @@ func outcomes(w Replacement) string {
 
 // P2-3: each requested model reads the order of the one source it matches, once: exact before the
 // longest prefix before the provider's star, an empty order rules out a broader one, and a step on
-// another provider, one that asks, or one that cannot be checked or fits not ends the walk, while
+// another provider that can be offered or a missing safety check ends the walk, while
 // one known not to serve or used up is passed over. The preview and the route agree on every case.
 func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 	for _, tc := range []struct {
@@ -91,15 +91,11 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 		{name: "no source matches",
 			order: map[string][]policy.Target{"claude:claude-opus*": {auto(sonnet)}},
 			code:  ReplaceNoRule},
-		{name: "another provider stops the walk",
+		{name: "an actionable question stops the walk",
+			adjust: func(s *State, c *clock, _ *RouteInput) { codexWeek(s, c, "codex-a", 50) },
 			order:  map[string][]policy.Target{"claude:claude-fable*": {ask(sol), auto(opus)}},
 			source: "claude:claude-fable*", code: ReplaceStepStopped,
 			steps: sol + " stopped mapped_alert, " + opus + " not_reached not_reached"},
-		{name: "a step that asks stops the walk",
-			order:  map[string][]policy.Target{"claude:claude-fable*": {ask(opus), auto(sonnet)}},
-			source: "claude:claude-fable*", code: ReplaceStepStopped,
-			steps: opus + " stopped ask_unavailable, " + sonnet + " not_reached not_reached",
-			note:  "claude-fable-5-2 is used up; its replacement claude-opus-5-5 cannot run: a step that asks for confirmation is not available in this build"},
 		{name: "a model no account serves is passed over",
 			order:  map[string][]policy.Target{"claude:claude-fable*": {auto("claude-haiku-4-5"), auto(opus)}},
 			source: "claude:claude-fable*", code: ReplaceChosen,
@@ -112,7 +108,7 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 				}
 			},
 			source: "claude:claude-fable*", code: ReplaceOrderSpent, steps: opus + " skipped target_used_up",
-			note: "claude-fable-5-2 is used up; every replacement in its order is used up or not served"},
+			note: "claude-fable-5-2 is used up; no replacement is available"},
 		{name: "a shared week spent leaves every step used up",
 			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}},
 			adjust: func(s *State, c *clock, _ *RouteInput) {
@@ -123,7 +119,7 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 			},
 			source: "claude:claude-fable*", code: ReplaceOrderSpent,
 			steps: opus + " skipped target_used_up, " + sonnet + " skipped target_used_up",
-			note:  "claude-fable-5-2 is used up; every replacement in its order is used up or not served"},
+			note:  "claude-fable-5-2 is used up; no replacement is available"},
 		{name: "a destination of unknown membership stops the walk",
 			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}},
 			adjust: func(s *State, _ *clock, _ *RouteInput) {
@@ -212,7 +208,7 @@ func TestOnlyAMainTurnWalksTheOrder(t *testing.T) {
 
 // A Google product is usage only (ticket 38): a step there never runs, under any transfer mode, and
 // says that changing to it is not verified; a rule for its own models walks nothing, saying the
-// same of it. The order of the Claude model goes no further than the Google step.
+// same of it. Even an invalid in-memory step cannot cross.
 func TestAGoogleStepOrRuleIsNamedUnverified(t *testing.T) {
 	gemini := policy.Target{Provider: "gemini", Model: "gemini-pro", Mode: "ask"}
 	for _, mode := range []string{TransferSuggest, TransferManual, TransferOff} {
@@ -224,11 +220,8 @@ func TestAGoogleStepOrRuleIsNamedUnverified(t *testing.T) {
 		cfg.Transfer = mode
 		s.SetConfig(cfg)
 		w := walk(s, fable, 0)
-		if w.ReasonCode != ReplaceStepStopped || outcomes(w) != "gemini-pro stopped crossing_unverified, "+opus+" not_reached not_reached" {
+		if w.ReasonCode != ReplaceChosen || outcomes(w) != "gemini-pro skipped crossing_unverified, "+opus+" chosen replacement_chosen" {
 			t.Fatalf("%s: %s %s", mode, w.ReasonCode, outcomes(w))
-		}
-		if !strings.Contains(w.note(), "not verified") {
-			t.Fatalf("%s: route note %q", mode, w.note())
 		}
 		_, w, _ = s.PreviewDraft(s.Config(), DraftRequest{Provider: "gemini", Model: "gemini-pro", Main: true})
 		crossing := map[string]string{TransferSuggest: StepCrossing, TransferManual: StepTransferManual, TransferOff: StepTransferOff}[mode]
@@ -361,7 +354,7 @@ func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
 	// used up too).
 	fast := in
 	fast.Facts.Mode = ModeFast
-	if d := f.s.Route(fast); d.Handled || !strings.Contains(note(), "every replacement in its order is used up") {
+	if d := f.s.Route(fast); d.Handled || !strings.Contains(note(), "no replacement is available") {
 		t.Fatalf("a Fast turn: %+v, %q", d, note())
 	}
 	if d := f.s.Route(in); d.Handled || note() != "" {
@@ -372,7 +365,7 @@ func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
 		t.Fatalf("extra usage left unknown: %+v, %q", d, note())
 	}
 	f.set("c", 100, `{"is_enabled":false}`)
-	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), "every replacement in its order is used up") {
+	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), "no replacement is available") {
 		t.Fatalf("extra usage off: %+v, %q", d, note())
 	}
 }
@@ -550,7 +543,7 @@ func setOrder(s *State, order map[string][]policy.Target) {
 
 // A policy edit after which Fable's order no longer runs Opus automatically ends the committed
 // Fable-to-Opus route before the next request is sent, and that turn walks the new order; an edit
-// that keeps Opus an automatic step leaves the route as it was. The oracle is the order as edited:
+// that keeps the order through Opus leaves the route as it was. The oracle is the order as edited:
 // a route runs only to an auto step of the requested model's own rule (docs/architecture.md,
 // "Replacement orders").
 func TestAPolicyEditThatDropsTheStepEndsTheRoute(t *testing.T) {
@@ -567,10 +560,16 @@ func TestAPolicyEditThatDropsTheStepEndsTheRoute(t *testing.T) {
 		{"key removed", map[string][]policy.Target{"claude:claude-opus*": {auto(sonnet)}}, fable, "", "route-end policy " + opus},
 		{"key removed, a broader key lists Opus", map[string][]policy.Target{"claude:claude-f*": {auto(opus)}}, opus, opus, ""},
 		{"key removed, a broader key lists Sonnet", map[string][]policy.Target{"claude:claude-f*": {auto(sonnet)}}, sonnet, "", "route-end policy " + opus},
-		{"reordered, Opus still automatic", map[string][]policy.Target{"claude:claude-fable*": {auto(sonnet), auto(opus)}}, opus, opus, ""},
+		{"reordered, Opus still automatic", map[string][]policy.Target{"claude:claude-fable*": {auto(sonnet), auto(opus)}}, sonnet, "", "route-end policy " + opus},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, in := fableOnOpus(t)
+			draft := s.Config()
+			draft.ReplacementOrder = tc.order
+			preview, _, _ := s.CompareDraft(draft, DraftRequest{Provider: "claude", Model: fable, Session: "s1", Main: true})
+			if (preview.RoutesEnding == 1) != (tc.route == "") || preview.Decision.Model != tc.sent {
+				t.Fatalf("preview ending %d model %s", preview.RoutesEnding, preview.Decision.Model)
+			}
 			setOrder(s, tc.order)
 			d := s.Route(in)
 			sent := fable
@@ -616,46 +615,45 @@ func TestAnEditedOrderStartsItsNewRouteOnlyOnSuccess(t *testing.T) {
 	}
 }
 
-// A request sent to Opus before the edit finishes there: the edit stops only what is sent after it.
-func TestARequestSentBeforeThePolicyEditFinishesOnItsRoute(t *testing.T) {
+// A request still at interception has not gone upstream yet.
+func TestAnEditBeforeInterceptStopsAnObsoleteRoute(t *testing.T) {
 	s, in := fableOnOpus(t)
 	if d := s.Route(in); !d.Handled || d.Model != opus {
 		t.Fatalf("t2: %+v", d)
 	}
 	setOrder(s, map[string][]policy.Target{"claude:claude-fable*": {}})
-	if d := interceptedAs(s, "t2", mainTurn("scope-a"), opus); d.Terminate {
-		t.Fatalf("the request in flight was stopped: %+v", d)
+	if d := interceptedAs(s, "t2", mainTurn("scope-a"), opus); !d.Terminate || d.ErrorCode != "" {
+		t.Fatalf("obsolete dispatch: %+v", d)
 	}
-	servedAs(s, "t2", "key-a", "scope-a", opus, false)
 	if d := s.Route(in); d.Handled || routeOf(s) != nil {
 		t.Fatalf("the next main turn kept Opus: %+v, %+v", d, routeOf(s))
 	}
 }
 
-func TestAnExhaustedManualTargetStopsTheWalk(t *testing.T) {
+func codexWeek(s *State, c *clock, id string, used int) {
+	s.ReadUsage(id, "codex", []byte(fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_after_seconds":86400}}}`, used)), c.t)
+}
+
+func TestAnExhaustedManualTargetLeavesTheNextChoice(t *testing.T) {
 	s, c, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {ask(astra), ask(sol), auto(opus)}})
 	s.UpdateInventory(append(slices.Clone(inventory), CredInfo{ID: "codex-b", Provider: "codex"}))
 	s.UpdateRegistry(append(registered(fable, opus)[:2], Registered{ID: "codex-a", Provider: "codex", Models: []string{astra}},
 		Registered{ID: "codex-b", Provider: "codex", Models: []string{sol}}))
-	if offer, ok := s.alertLocked("claude", fable, c.t); !ok || offer.Model != astra {
-		t.Fatalf("expected the first Codex offer, got %+v", offer)
-	}
-	used := []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":100,"reset_after_seconds":86400}}}`)
-	s.ReadUsage("codex-a", "codex", used, c.t)
-	if offer, ok := s.alertLocked("claude", fable, c.t); ok {
-		t.Fatalf("offered past an exhausted manual step: %+v", offer)
-	}
-	w := s.replacementLocked(walkInput{provider: "claude", model: fable}, c.t)
-	if w.ReasonCode != ReplaceStepStopped || w.Steps[0].Outcome != StepStopped || w.Steps[0].ReasonCode != StepUsedUp ||
-		w.Steps[1].Outcome != StepNotReached {
-		t.Fatalf("walk %+v", w)
+	codexWeek(s, c, "codex-a", 100)
+	codexWeek(s, c, "codex-b", 50)
+	w := walk(s, fable, 0)
+	if outcomes(w) != astra+" skipped target_used_up, "+sol+" stopped mapped_alert, "+opus+" not_reached not_reached" {
+		t.Fatalf("walk %s", outcomes(w))
 	}
 	if d := s.Route(in); d.Handled {
 		t.Fatalf("continued past a manual crossing: %+v", d)
 	}
+	if offer := s.Build().Sessions["s1"].Fallback; offer == nil || offer.Model != sol {
+		t.Fatalf("offer %+v", offer)
+	}
 }
 
-// The snapshot tells a step the band offers from one that ends the walk unoffered: only a Claude to
+// The snapshot distinguishes eligible offers from suspended or unavailable steps: only a Claude to
 // Codex ask in suggest mode, to a model a Codex account serves, is offered (docs/configuration.md,
 // "Replacement models"). A same-provider ask, a Codex source, manual and off, and a Google product
 // are never offered; an automatic step is never an offer.
@@ -667,7 +665,8 @@ func TestTheSnapshotSaysWhichAskStepTheBandOffers(t *testing.T) {
 		"claude:claude-haiku*": {{Provider: "gemini", Model: "gemini-pro", Mode: "ask"}},
 	}
 	for mode, offer := range map[string]string{TransferSuggest: OfferShown, TransferManual: "", TransferOff: ""} {
-		s, _, _ := policyOrder(t, order)
+		s, c, _ := policyOrder(t, order)
+		codexWeek(s, c, "codex-a", 50)
 		cfg := s.Config()
 		cfg.Transfer = mode
 		s.SetConfig(cfg)
@@ -687,18 +686,15 @@ func TestTheSnapshotSaysWhichAskStepTheBandOffers(t *testing.T) {
 // snapshot says so; a reading with quota left brings the offer back.
 func TestAnOfferedStepIsUsedUpWhileItsTargetIs(t *testing.T) {
 	s, c, _ := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {ask(sol)}})
-	codex := func(used int) {
-		s.ReadUsage("codex-a", "codex", []byte(fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_after_seconds":86400}}}`, used)), c.t)
-	}
 	for _, tc := range []struct {
 		used  int
 		offer string
-	}{{100, OfferUsedUp}, {40, OfferShown}} {
-		codex(tc.used)
+	}{{40, OfferShown}, {100, OfferUsedUp}} {
+		codexWeek(s, c, "codex-a", tc.used)
 		if got := offers(s)["claude:claude-fable*"]; !slices.Equal(got, []string{tc.offer}) {
 			t.Errorf("Codex %d%% used: %v, want %s", tc.used, got, tc.offer)
 		}
-		if _, alert := s.alertLocked("claude", fable, c.t); alert != (tc.offer == OfferShown) {
+		if alert := walk(s, fable, 0).Steps[0].ReasonCode == StepMappedAlert; alert != (tc.offer == OfferShown) {
 			t.Errorf("Codex %d%% used: band alert %v", tc.used, alert)
 		}
 		c.add(time.Minute)
@@ -782,8 +778,15 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 	t.Run("transfer off", func(t *testing.T) {
 		s, in := routed(t)
 		cfg := s.Config()
+		before := cfg
 		cfg.Transfer = TransferOff
+		if d, _, _ := s.CompareDraft(cfg, ask); d.RoutesSuspended != 1 || d.RoutesEnding != 0 {
+			t.Fatal("missing suspension warning")
+		}
 		s.SetConfig(cfg)
+		if d, _, _ := s.CompareDraft(before, ask); d.RoutesResuming != 1 || d.RoutesEnding != 0 {
+			t.Fatal("missing resumption warning")
+		}
 		draft, running, _ := s.CompareDraft(cfg, ask)
 		want := `stop route_suspended route_suspended back "" ""`
 		for name, d := range map[string]Decision{"draft": draft.Decision, "running": running.Decision, "ledger": *s.LiveLedger("claude", fable, "s1").Preview} {
@@ -854,7 +857,8 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 		s, c, _ := policyOrder(t, map[string][]policy.Target{"codex:gpt-6.1-sol": {auto(astra)}})
 		id := RouteIdentity{Scope: "scope-c", Protocol: "codex", Root: "codex:t1", Purpose: PurposeMain}
 		s.sessions["codex:t1"] = &session{RequestedModel: sol, Provider: "codex", LastSeen: c.t, Last: Tokens{Input: 200000}}
-		s.routes["codex:t1"] = Route{Provider: "codex", Model: astra, From: modelKey(sol), At: c.t, Auto: true, scope: "scope-c"}
+		s.routes["codex:t1"] = Route{Provider: "codex", Model: astra, From: modelKey(sol), At: c.t, Auto: true, scope: "scope-c",
+			order: policy.AutomaticOrder(s.cfg.ReplacementOrder, "codex", sol, "codex", astra)}
 		in := RouteInput{Session: "codex:t1", RequestedModel: sol, Available: []string{"claude", "codex"}, Identity: id}
 		cfg := s.Config()
 		cfg.ContextLengths = map[string]int{astra: 100000}
@@ -872,4 +876,28 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 			t.Fatalf("the Codex turn's stop says %q, want %q", msg, leaves[LeaveNewSession])
 		}
 	})
+}
+
+func TestNoReplacementWithoutTargetEvidence(t *testing.T) {
+	s, _, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}})
+	s.UpdateInventory(append(slices.Clone(inventory), CredInfo{ID: "new", Provider: "claude"}))
+	s.UpdateRegistry(append(registered(fable, sonnet), Registered{ID: "new", Provider: "claude", Models: []string{opus}}))
+	if w := walk(s, fable, 0); outcomes(w) != opus+" stopped target_unread, "+sonnet+" not_reached not_reached" {
+		t.Fatalf("missing target evidence: %s", outcomes(w))
+	}
+	if d := s.Route(in); d.Handled {
+		t.Fatalf("sent to %s", d.Model)
+	}
+}
+
+func TestRecheckBeforeReplacementDispatch(t *testing.T) {
+	s, _, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}})
+	if d := s.Route(in); d.Model != opus {
+		t.Fatal(d)
+	}
+	s.UpdateRegistry(registered(fable))
+	d := s.Intercept(InterceptInput{Identity: in.Identity, Session: in.Session, Format: "claude", RequestedModel: fable, Model: opus, Tools: 1})
+	if !d.Terminate || d.ErrorCode != "" {
+		t.Fatalf("target disappeared before dispatch: %+v", d)
+	}
 }

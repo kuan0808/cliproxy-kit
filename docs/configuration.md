@@ -98,10 +98,22 @@ main request, including the first, can use an `auto` step on its provider once a
 serving the requested model are used up. A session header alone gives no permission. Turn on
 `upstream.claude.model-level-cooling` for replacements within Claude.
 
-Switching providers always requires your choice. With `transfer.mode: suggest`, a reached
-Claude-to-Codex `ask` step can show a **use** action in the band. The switch menu works
-independently. `manual` keeps only the menu and `off` blocks cross-provider routes.
-Use **back** to end a route. See [routing](architecture.md#replacement-orders).
+Use `auto` within a provider. Only Claude to Codex accepts `ask`. With `transfer.mode: suggest`,
+the first available question stops the list and offers **use** in the Claude Code band.
+Changing providers always takes your choice. The independent switch menu stays available in
+`manual`. Both `manual` and `off` keep the saved question and skip it. `off` also pauses
+existing routes across providers. Re-enabling them resumes those routes unless you chose **Back**.
+
+A known unregistered or spent model is skipped, including one on a spent shared limit.
+Unknown membership, quota or context size, or a turn over the limit, stops the list.
+Use a specific model name or a registered alias with a known limit. Set `context_lengths`
+for an unknown limit. Avoid family names, `-latest`, repeats and cycles, including a pattern
+that would route its target back to itself.
+
+An automatic route starts on success. Removing or reordering steps through its target ends
+it on the next matching request. A spent or removed target also starts a fresh check of
+the original list. A healthy original model takes over after the return idle interval.
+**Back** ends the current route between turns. See [routing](architecture.md#replacement-orders).
 
 #### Claude extra usage
 

@@ -54,8 +54,6 @@ describe('zh-TW words', () => {
         if (text.includes('狀態列')) expect(key).toStartWith('local_codex');
       }
     }
-    expect(zhTW.quota_settings.steps_hint).toContain('額度列');
     expect(zhTW.quota_settings.manual_body).toContain('額度列');
-    expect(zhTW.quota_settings.step_mapped_alert).toContain('額度列');
   });
 });

@@ -1,8 +1,10 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
@@ -20,16 +22,17 @@ const (
 
 // Why a walk ends where it does (Replacement.ReasonCode), each beside its sentence.
 const (
-	ReplaceUnrouted        = "provider_unrouted"  // quota-pilot routes Claude and Codex requests only
-	ReplaceObserved        = "provider_observed"  // a Google product: usage only, no replacement is verified
-	ReplaceNoRule          = "no_rule"            // no source matches the requested model
-	ReplaceRuleEmpty       = "rule_empty"         // the matched source lists no replacement
-	ReplaceNotMain         = "not_main"           // reason_params.why: not a qualified main turn
-	ReplaceSourceAvailable = "source_available"   // an account serving the model can still serve it
-	ReplaceSourceUnread    = "source_unread"      // some serving account's reading is missing or stale
-	ReplaceSourceUnchecked = "source_unchecked"   // the accounts serving the model are not all known
-	ReplaceSourceUnserved  = "source_unserved"    // no enabled account serves the model
-	ReplaceExtraServes     = "same_model_extra"   // an automatic payer rule lets an account serve the model on extra usage
+	ReplaceUnrouted        = "provider_unrouted" // quota-pilot routes Claude and Codex requests only
+	ReplaceObserved        = "provider_observed" // a Google product: usage only, no replacement is verified
+	ReplaceNoRule          = "no_rule"           // no source matches the requested model
+	ReplaceRuleEmpty       = "rule_empty"        // the matched source lists no replacement
+	ReplaceNotMain         = "not_main"          // reason_params.why: not a qualified main turn
+	ReplaceSourceAvailable = "source_available"  // an account serving the model can still serve it
+	ReplaceSourceUnread    = "source_unread"     // some serving account's reading is missing or stale
+	ReplaceSourceUnchecked = "source_unchecked"  // the accounts serving the model are not all known
+	ReplaceSourceUnserved  = "source_unserved"   // no enabled account serves the model
+	ReplaceHeld            = "route_held"
+	ReplaceExtraServes     = "same_model_extra"   // a payer rule lets an account serve the model on extra usage
 	ReplaceExtraUnknown    = "extra_usage_unread" // such an account's extra usage reading is missing or stale
 	ReplaceChosen          = "replaced"           // reason_params.model: the step chosen
 	ReplaceOrderSpent      = "order_spent"        // every step was used up or not served
@@ -53,11 +56,12 @@ const (
 	StepTransferManual = "transfer_manual"     // another provider: manual mode keeps the band's switch menu only
 	StepTransferOff    = "transfer_off"        // another provider: the policy turns routes there off
 	StepAsk            = "ask_unavailable"     // a step that asks: no confirmation exists in this build
-	StepUnchecked      = "target_unchecked"    // the accounts serving it are not all known
-	StepUnserved       = "target_unserved"     // no enabled account serves it
-	StepUsedUp         = "target_used_up"      // every account serving it is used up, a shared limit included
-	StepContextUnknown = "context_unknown"     // its context size is not known
-	StepTooLong        = "target_unfit"        // reason_params.need, limit: the conversation does not fit it
+	StepUnread         = "target_unread"
+	StepUnchecked      = "target_unchecked" // the accounts serving it are not all known
+	StepUnserved       = "target_unserved"  // no enabled account serves it
+	StepUsedUp         = "target_used_up"   // every account serving it is used up, a shared limit included
+	StepContextUnknown = "context_unknown"  // its context size is not known
+	StepTooLong        = "target_unfit"     // reason_params.need, limit: the conversation does not fit it
 	StepWalkEnded      = "not_reached"
 )
 
@@ -71,18 +75,20 @@ var replaceReasons = map[string]string{
 	ReplaceSourceUnread:    "a reading of an account serving this model is missing or stale",
 	ReplaceSourceUnchecked: "the accounts serving this model are not all known",
 	ReplaceSourceUnserved:  "no enabled account serves this model",
-	ReplaceExtraServes:     "an automatic payer rule lets an account serve this model on Claude extra usage first",
+	ReplaceHeld:            "the session keeps its route",
+	ReplaceExtraServes:     "a payer rule lets an account serve this model on Claude extra usage first",
 	ReplaceExtraUnknown:    "the Claude extra usage reading of an account a payer rule names is missing or stale",
 	ReplaceChosen:          "used up on every account; automatic replacement",
-	ReplaceOrderSpent:      "used up on every account; every replacement in its order is used up or not served",
-	ReplaceStepStopped:     "used up on every account; a step of its order cannot run",
+	ReplaceOrderSpent:      "used up on every account; no replacement is available",
+	ReplaceStepStopped:     "the order stopped at a replacement step",
 	StepReplacement:        "the first step that can serve",
 	StepCrossing:           "no manual offer for this destination",
 	StepUnverified:         "this Google product shows usage only, so a replacement there is not verified",
 	StepMappedAlert:        "available by hand from the band's use alert",
 	StepTransferManual:     "in manual mode only the band's switch menu goes to another provider",
 	StepTransferOff:        "routes to another provider are off in the policy",
-	StepAsk:                "a step that asks for confirmation is not available in this build",
+	StepAsk:                "use automatic replacement within a provider",
+	StepUnread:             "the replacement model has no fresh quota reading",
 	StepUnchecked:          "the accounts serving this model are not all known",
 	StepUnserved:           "no enabled account serves this model",
 	StepUsedUp:             "used up on every account serving it",
@@ -130,10 +136,10 @@ const UncertainCaller = "caller_assumed"
 type walkInput struct {
 	provider, model string
 	need            int // the tokens the turn needs on a replacement
-	// notMain is why the request cannot take a replacement, "" for a qualified main turn.
-	notMain  string
-	identity RouteIdentity
-	facts    RequestFacts
+	held            bool
+	notMain         string // empty for a qualified main turn
+	identity        RouteIdentity
+	facts           RequestFacts
 }
 
 // replacementLocked walks the requested model's own order under the running policy: the source
@@ -166,6 +172,8 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 		return end(ReplaceObserved, nil)
 	case !slices.Contains(policy.OrderProviders, in.provider):
 		return end(ReplaceUnrouted, nil)
+	case in.held:
+		return end(ReplaceHeld, nil)
 	case !found:
 		return end(ReplaceNoRule, nil)
 	case len(order) == 0:
@@ -184,6 +192,9 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 		return end(ReplaceSourceAvailable, nil)
 	case v.Health != "exhausted":
 		return end(ReplaceSourceUnread, nil)
+	}
+	if s.pendingPayerLocked(in, now) {
+		return end(ReplaceExtraServes, nil)
 	}
 	switch s.routeExtraLocked(in.identity, in.model, in.facts, now) {
 	case routeExtraServes:
@@ -207,15 +218,25 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 	return end(ReplaceOrderSpent, nil)
 }
 
-// stepLocked is what comes of one step once the source is used up: a destination on another
-// provider, or one that asks, stops the walk, as does a membership or a fit that cannot be checked;
-// a destination known not to serve, or used up on every account serving it, is skipped.
+// A supported, actionable question stops at the user's choice. A disabled
+// or unavailable question leaves later rows reachable. Uncertainty stops.
 func (s *State) stepLocked(in walkInput, t policy.Target, now time.Time) (outcome, code string, params map[string]string) {
 	if t.Provider != in.provider {
-		return StepStopped, s.crossingLocked(in, t, now), nil
+		code = s.crossingLocked(in, t, now)
+		switch code {
+		case StepTransferManual, StepTransferOff, StepUsedUp, StepUnserved, StepCrossing, StepUnverified:
+			return StepSkipped, code, nil
+		case StepMappedAlert:
+			if limit := s.contextLengthLocked(t.Model); limit == 0 {
+				return StepStopped, StepContextUnknown, nil
+			} else if in.need > limit {
+				return StepStopped, StepTooLong, map[string]string{"need": strconv.Itoa(in.need), "limit": strconv.Itoa(limit)}
+			}
+		}
+		return StepStopped, code, nil
 	}
 	if t.Mode != "auto" {
-		return StepStopped, StepAsk, nil
+		return StepSkipped, StepAsk, nil
 	}
 	v := s.servingLocked(t.Provider, t.Model, now)
 	switch {
@@ -225,6 +246,8 @@ func (s *State) stepLocked(in walkInput, t policy.Target, now time.Time) (outcom
 		return StepSkipped, StepUnserved, nil
 	case v.Health == "exhausted":
 		return StepSkipped, StepUsedUp, nil
+	case v.Health != "healthy":
+		return StepStopped, StepUnread, nil
 	}
 	limit := s.contextLengthLocked(t.Model)
 	switch {
@@ -247,10 +270,20 @@ func (s *State) crossingLocked(in walkInput, t policy.Target, now time.Time) str
 		return StepTransferOff
 	case s.cfg.Transfer == TransferManual:
 		return StepTransferManual
-	case in.provider == "claude" && t.Provider == "codex" && t.Mode == "ask" &&
-		s.hasProviderLocked(t.Provider) && s.targetLocked(t.Provider, t.Model) != StopUnserved:
-		if s.servingLocked(t.Provider, t.Model, now).Health == "exhausted" {
+	case in.provider == "claude" && t.Provider == "codex" && t.Mode == "ask":
+		if !s.providerAvailableLocked(t.Provider) {
+			return StepUnserved
+		}
+		v := s.servingLocked(t.Provider, t.Model, now)
+		switch {
+		case v.Status == StopUnserved:
+			return StepUnserved
+		case v.Status == StopUnchecked:
+			return StepUnchecked
+		case v.Health == "exhausted":
 			return StepUsedUp
+		case v.Health != "healthy":
+			return StepUnread
 		}
 		return StepMappedAlert
 	}
@@ -280,7 +313,7 @@ func spentOn(v ServingView) bool {
 // the band's use alert, which says it instead.
 func (w Replacement) note() string {
 	switch w.ReasonCode {
-	case ReplaceChosen, ReplaceUnrouted, ReplaceObserved, ReplaceNoRule, ReplaceRuleEmpty, ReplaceNotMain, ReplaceSourceAvailable, ReplaceExtraServes:
+	case ReplaceHeld, ReplaceChosen, ReplaceUnrouted, ReplaceObserved, ReplaceNoRule, ReplaceRuleEmpty, ReplaceNotMain, ReplaceSourceAvailable, ReplaceExtraServes:
 		return ""
 	case ReplaceSourceUnchecked, ReplaceSourceUnread:
 		if !w.spent {
@@ -296,30 +329,111 @@ func (w Replacement) note() string {
 			}
 		}
 	case ReplaceOrderSpent:
-		return w.Model + " is used up; every replacement in its order is used up or not served"
+		return w.Model + " is used up; no replacement is available"
 	}
 	return "no automatic replacement for " + w.Model + ": " + w.Reason
 }
 
-// A mapped alert uses the first reachable manual destination. It cannot start a route.
-func (s *State) alertLocked(provider, model string, now time.Time) (Route, bool) {
-	if provider != "claude" || s.cfg.Transfer != TransferSuggest {
-		return Route{}, false
-	}
-	w := s.replacementLocked(walkInput{provider: provider, model: model}, now)
-	for _, step := range w.Steps {
-		if step.Outcome == StepStopped && step.ReasonCode == StepMappedAlert {
-			return Route{Provider: step.Provider, Model: step.Model}, true
-		}
-	}
-	return Route{}, false
+// routePlan decides whether to keep a route, return to the request
+// or follow its order. Only Route acts on a refresh or ends the route.
+// The preview has no caller authority. The band uses the owner's last facts.
+type routePlan struct {
+	walk    Replacement
+	held    Route
+	end     string
+	refresh bool
 }
 
-func (s *State) hasProviderLocked(provider string) bool {
-	for _, c := range s.creds {
-		if !c.Disabled && c.Provider == provider {
-			return true
+func (s *State) preRouteLocked(root string, in walkInput, readFailed bool, now time.Time) routePlan {
+	var plan routePlan
+	if r, ok := s.routeOfLocked(root, in.model); root != "" && ok {
+		if !r.current(s.cfg) {
+			plan.end = "policy"
+		} else if r.Auto && in.notMain == "" && !readFailed {
+			end, refresh := s.autoReviewLocked(r, in.provider, in.model, now)
+			plan.refresh = refresh
+			if end {
+				plan.end = "auto"
+			}
+		}
+		if plan.end == "" {
+			plan.held = r
+			in.held = true
 		}
 	}
-	return false
+	plan.walk = s.replacementLocked(in, now)
+	return plan
+}
+
+func (w Replacement) offer() *FallbackOffer {
+	for _, step := range w.Steps {
+		if step.Outcome == StepStopped && step.ReasonCode == StepMappedAlert {
+			return &FallbackOffer{Provider: step.Provider, Model: step.Model}
+		}
+	}
+	return nil
+}
+
+// ReplacementWarnings is advisory. A registration can disappear between
+// saving and dispatch. Keep such rules editable, including suspended ones.
+func (s *State) ReplacementWarnings(cfg Config, sources []string) []*policy.Problem {
+	if len(sources) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	running := s.cfg
+	s.cfg = cfg.Normalized()
+	defer func() { s.cfg = running }()
+	registered := s.registeredLocked()
+	matches, wins := map[string]bool{}, map[string]bool{}
+	for provider, models := range registered {
+		for _, model := range models {
+			for i, key := range policy.Matches(cfg.ReplacementOrder, provider, model) {
+				matches[key] = true
+				if i == 0 {
+					wins[key] = true
+				}
+			}
+		}
+	}
+	var warnings []*policy.Problem
+	now := s.now()
+	for index, key := range sources {
+		provider, source, _ := strings.Cut(key, ":")
+		blocked := false
+		for row, target := range cfg.ReplacementOrder[key] {
+			path := fmt.Sprintf("policy.fallback_map[%d][%d].model", index, row)
+			warn := func(code string) { warnings = append(warnings, &policy.Problem{Path: path, Code: code}) }
+			if !wins[key] {
+				if matches[key] {
+					warn("source_shadowed")
+				} else {
+					warn("source_missing")
+				}
+			} else if !strings.HasSuffix(source, "*") && ProviderOfModel(source) != provider {
+				warn("source_unrecognized")
+			}
+			if blocked {
+				warn("step_unreachable")
+			} else {
+				// A question or missing proof blocks the suffix for now. An
+				// automatic target can run out and leave the next row eligible.
+				outcome, _, _ := s.stepLocked(walkInput{provider: provider}, target, now)
+				blocked = outcome == StepStopped
+			}
+			v := s.servingLocked(target.Provider, target.Model, now)
+			switch {
+			case v.Status == StopUnchecked:
+				warn(StepUnchecked)
+			case v.Status == StopUnserved:
+				warn(StepUnserved)
+			case cfg.ContextLimit(target.Model).Tokens == 0:
+				warn(StepContextUnknown)
+			case v.Health == "unknown":
+				warn(StepUnread)
+			}
+		}
+	}
+	return warnings
 }

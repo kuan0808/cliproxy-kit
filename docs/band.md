@@ -48,7 +48,9 @@ read.
 ### Choosing another provider
 
 When every account has used up a model, the alert can offer `use <model>` for the destination
-in the matching replacement order. The `switch` menu works independently, even with quota left and no map.
+in the matching replacement order. The list skips a suspended or spent destination.
+A choice affects future requests only. **Back** ends the route without repeating a turn.
+The `switch` menu works independently, even with quota left and no map.
 It lists the newest model in each recognized product line, up to three per provider. A failed
 refresh keeps the last list. While routed, you can choose another model there or use `back`.
 A policy file's [`transfer`](configuration.md#policy) mode can keep the menu alone or turn both away.

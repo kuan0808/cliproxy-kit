@@ -419,7 +419,7 @@ func TestEveryOptionTakesANondefaultValue(t *testing.T) {
 
 // Each requested model owns its order: an exact source, else the longest prefix before a final
 // star, else the provider's star. An empty order keeps a broader source away; deleting it lets the
-// broader one apply again. Reciprocal steps that ask are legal; a destination's order is never read.
+// broader one apply again. A destination's order is never read.
 func TestReplacementOrderMatchesOneSource(t *testing.T) {
 	const base = `policy:
   fallback_map:
@@ -428,8 +428,8 @@ func TestReplacementOrderMatchesOneSource(t *testing.T) {
     'claude:claude-fable-5-2[1m]': [{provider: claude, model: 'claude-opus-5-5[1m]', mode: auto}, {provider: codex, model: gpt-6.3-astra, mode: ask}]
     'claude:claude-sonnet-5-5': []
     'claude:claude-opus*': []
-    'codex:gpt-6.3-astra': [{provider: codex, model: gpt-6.1-sol, mode: auto}, {provider: claude, model: claude-opus-5-5, mode: ask}]
-    'codex:gpt-6.1-sol': [{provider: claude, model: claude-sonnet-5-5, mode: ask}]
+    'codex:gpt-6.3-astra': [{provider: codex, model: gpt-6.1-sol, mode: auto}]
+    'codex:gpt-6.1-sol': []
 `
 	got, err := policy.Read([]byte(base))
 	if err != nil {
@@ -447,7 +447,7 @@ func TestReplacementOrderMatchesOneSource(t *testing.T) {
 		{"claude", "claude-haiku-4-5", "claude:*", true, "claude-sonnet-5-5", 1},
 		{"claude", "claude-sonnet-5-5", "claude:claude-sonnet-5-5", true, "", 0},
 		{"claude", "claude-opus-5-5", "claude:claude-opus*", true, "", 0},
-		{"codex", "gpt-6.3-astra", "codex:gpt-6.3-astra", true, "gpt-6.1-sol", 2},
+		{"codex", "gpt-6.3-astra", "codex:gpt-6.3-astra", true, "gpt-6.1-sol", 1},
 		{"codex", "gpt-6.2-nova", "", false, "", 0},
 		{"gemini", "gemini-3-pro", "", false, "", 0},
 	} {

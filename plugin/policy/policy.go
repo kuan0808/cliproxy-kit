@@ -145,13 +145,13 @@ func Compile(node *yaml.Node) (Revision, []*Problem) {
 	}
 	if clean("policy.fallback_map") {
 		before := len(problems)
-	sources:
-		for _, source := range slices.Sorted(maps.Keys(e.FallbackMap)) {
+		sources := ReplacementSources(node)
+		for index, source := range sources {
 			targets := e.FallbackMap[source]
 			provider, _, _ := strings.Cut(source, ":")
 			seen := map[string]bool{}
 			for i, target := range targets {
-				path := fmt.Sprintf("policy.fallback_map[*][%d]", i)
+				path := fmt.Sprintf("policy.fallback_map[%d][%d]", index, i)
 				model := ModelKey(target.Model)
 				key := target.Provider + ":" + model
 				switch {
@@ -165,19 +165,22 @@ func Compile(node *yaml.Node) (Revision, []*Problem) {
 					fail(path+".mode", "cross_provider_auto")
 				case target.Mode == "auto" && !slices.Contains(OrderProviders, target.Provider):
 					fail(path+".provider", "unsupported_provider")
-				case unqualified(model):
+				case target.Mode == "ask" && provider == target.Provider:
+					fail(path+".mode", "local_ask")
+				case target.Mode == "ask" && (provider != "claude" || target.Provider != "codex"):
+					fail(path+".mode", "unsupported_ask")
+				case ambiguousTarget(model):
 					fail(path+".model", "unqualified_alias")
 				default:
 					seen[key] = true
 					continue
 				}
-				continue sources
 			}
 		}
 		// A cycle is judged only among targets that each passed on their own.
 		if len(problems) == before {
-			if i := automaticCycle(e.FallbackMap); i >= 0 {
-				fail(fmt.Sprintf("policy.fallback_map[*][%d].model", i), "automatic_cycle")
+			if index, i := automaticCycle(e.FallbackMap, sources); i >= 0 {
+				fail(fmt.Sprintf("policy.fallback_map[%d][%d].model", index, i), "automatic_cycle")
 			}
 		}
 	}

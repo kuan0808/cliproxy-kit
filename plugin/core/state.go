@@ -217,6 +217,7 @@ type Route struct {
 	At       time.Time `json:"at"`
 	// Automatic routes and their verified callers live only in memory.
 	scope string
+	order string // effective steps through the selected automatic target
 }
 
 // ttl is how long a binding lasts unused: one the user chose as long as a session can be resumed.

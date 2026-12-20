@@ -213,8 +213,7 @@ type SnapshotConfig struct {
 
 // FallbackStep is one step of an order as the surfaces show it. Offer is what the band does with a
 // step it can offer for the owner to choose: "offered" while it shows the choice, "used_up" while
-// every account serving the target is used up. Any other step that is not automatic ends the walk
-// unoffered.
+// every account serving the target is used up. Stop records the current check.
 type FallbackStep struct {
 	policy.Target
 	Stop  string `json:"stop,omitempty"`
@@ -233,16 +232,23 @@ func (s *State) fallbacksLocked(now time.Time) map[string][]FallbackStep {
 		provider, _, _ := strings.Cut(source, ":")
 		steps := make([]FallbackStep, len(order))
 		for i, step := range order {
-			offer := ""
-			if step.Provider != provider {
-				switch s.crossingLocked(walkInput{provider: provider}, step, now) {
-				case StepMappedAlert:
-					offer = OfferShown
-				case StepUsedUp:
-					offer = OfferUsedUp
+			outcome, reason, _ := s.stepLocked(walkInput{provider: provider}, step, now)
+			offer, stop := "", ""
+			switch reason {
+			case StepMappedAlert:
+				offer = OfferShown
+			case StepUsedUp:
+				offer = OfferUsedUp
+			case StepUnserved:
+				stop = StopUnserved
+			case StepUnchecked:
+				stop = StopUnchecked
+			default:
+				if outcome != StepChosen {
+					stop = reason
 				}
 			}
-			steps[i] = FallbackStep{step, s.targetLocked(step.Provider, step.Model), offer}
+			steps[i] = FallbackStep{step, stop, offer}
 		}
 		rules[source] = steps
 	}
@@ -632,10 +638,15 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 		v.SwitchBack = sw.From
 	}
 	v.Retry, v.RetryOutcome = s.retryViewLocked(v.Provider, root, model, now), sess.RetryOutcome
-	if s.healthLocked(v.Provider, v.Model, now) == "exhausted" {
-		if to, ok := s.alertLocked(v.Provider, v.Model, now); ok {
-			v.Fallback = &FallbackOffer{Provider: to.Provider, Model: to.Model}
+	if v.Provider == "claude" && s.cfg.Transfer == TransferSuggest && len(s.cfg.ReplacementOrder) > 0 {
+		in := walkInput{provider: v.Provider, model: v.Model, need: estimate(sess.Last, 0, RouteInput{})}
+		if sess.RequestedModel != "" {
+			in.model = sess.RequestedModel
 		}
+		if x := sess.extraRequest; x != nil && x.identity.Scope == sess.Principal && x.requested == in.model && !x.shared {
+			in.identity, in.facts = x.identity, x.facts
+		}
+		v.Fallback = s.preRouteLocked(root, in, false, now).walk.offer()
 	}
 	if b := s.bindings[v.Provider+"|"+root]; b != nil {
 		v.AuthID, v.BindingReason, v.Switched = b.AuthID, b.Reason, b.Reason == switchedReason

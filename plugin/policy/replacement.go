@@ -1,10 +1,39 @@
 package policy
 
 import (
-	"maps"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
+
+func sourceKey(name string) string {
+	provider, pattern, _ := strings.Cut(name, ":")
+	prefix, star := strings.CutSuffix(pattern, "*")
+	key := ModelKey(prefix)
+	if prefix != "" && key == "" {
+		return ""
+	}
+	if star {
+		key += "*"
+	}
+	return provider + ":" + key
+}
+
+// ReplacementSources returns normalized keys in submitted order. Problems
+// can name both rows without ever echoing untrusted keys into a log.
+func ReplacementSources(node *yaml.Node) []string {
+	var keys []string
+	for i := 0; i < len(node.Content); i += 2 {
+		if node.Content[i].Value == "fallback_map" {
+			items := node.Content[i+1].Content
+			for j := 0; j < len(items); j += 2 {
+				keys = append(keys, sourceKey(items[j].Value))
+			}
+		}
+	}
+	return keys
+}
 
 // Rule is the replacement order a request for model on provider gets from a fallback_map: the
 // source it matches, by its exact name, else the longest prefix before a final star, else the
@@ -16,14 +45,19 @@ func Rule(rules map[string][]Target, provider, model string) (source string, ord
 	return source, rules[source], found
 }
 
-// Automatic is whether the order a request for model on provider matches still names the
-// destination toProvider:toModel as an automatic step: what a running automatic replacement needs
-// to go on.
-func Automatic(rules map[string][]Target, provider, model, toProvider, toModel string) bool {
+// AutomaticOrder identifies the effective order through the chosen automatic
+// row. Changes after that row cannot affect its priority. Policy names cannot
+// contain a control character.
+func AutomaticOrder(rules map[string][]Target, provider, model, toProvider, toModel string) string {
 	_, order, _ := Rule(rules, provider, model)
-	return slices.ContainsFunc(order, func(t Target) bool {
-		return t.Mode == "auto" && t.Provider == toProvider && strings.EqualFold(t.Model, toModel)
-	})
+	var prefix strings.Builder
+	for _, t := range order {
+		prefix.WriteString(t.Provider + "\x00" + t.Model + "\x00" + t.Mode + "\x00")
+		if t.Mode == "auto" && t.Provider == toProvider && t.Model == toModel {
+			return prefix.String()
+		}
+	}
+	return ""
 }
 
 // Matches returns the requested model's rules in priority order. The
@@ -61,6 +95,17 @@ func match(rules map[string][]Target, provider, model string) (string, bool) {
 	return keys[0], true
 }
 
+// Registered aliases can be names without digits. Reject family names and
+// floating versions without imposing payer rules on replacement targets.
+func ambiguousTarget(model string) bool {
+	switch model {
+	case "claude", "claude-opus", "claude-fable", "claude-sonnet", "claude-haiku",
+		"opus", "sonnet", "fable", "haiku", "gpt", "codex":
+		return true
+	}
+	return strings.HasSuffix(model, "-latest")
+}
+
 // unqualified tells a name that names no one model of its own: no version in it, or a -latest
 // alias, either of which the host can resolve to another model later.
 func unqualified(model string) bool {
@@ -68,9 +113,8 @@ func unqualified(model string) bool {
 }
 
 // automaticCycle is the position, in its source's order, of an automatic step that leads back to
-// that source through the sources automatic steps resolve to, wildcards included; -1 when none
-// does. A step that asks is a confirmed choice and closes no cycle, so reciprocal offers stay legal.
-func automaticCycle(rules map[string][]Target) int {
+// that source through the sources automatic steps resolve to, wildcards included; (-1, -1) when none does.
+func automaticCycle(rules map[string][]Target, sources []string) (int, int) {
 	next := map[string][]string{}
 	for source, order := range rules {
 		for _, t := range order {
@@ -81,7 +125,7 @@ func automaticCycle(rules map[string][]Target) int {
 			next[source] = append(next[source], to)
 		}
 	}
-	for _, source := range slices.Sorted(maps.Keys(rules)) {
+	for index, source := range sources {
 		for i, first := range next[source] {
 			seen := map[string]bool{}
 			for queue := []string{first}; len(queue) > 0; queue = queue[1:] {
@@ -90,12 +134,12 @@ func automaticCycle(rules map[string][]Target) int {
 					continue
 				}
 				if at == source {
-					return i
+					return index, i
 				}
 				seen[at] = true
 				queue = append(queue, next[at]...)
 			}
 		}
 	}
-	return -1
+	return -1, -1
 }

@@ -30,7 +30,6 @@ import {
   permissionText,
   problemsByField,
   problemText,
-  sentences,
 } from '../settingsFields';
 import { PayerRules } from './QuotaSettingsPayers';
 import { PickAnswer } from './QuotaSettingsPick';
@@ -135,6 +134,9 @@ export function QuotaSettings({
     : new Map<string, QuotaPilotPolicyProblem[]>();
   const payers = editor.schema?.options.claude_extra_usage === true;
   const payerRows = draft ? payerRules(draft) : [];
+  const ruleWarnings = (editor.verdict?.warnings ?? []).filter(
+    (warning) => warning.path.startsWith('policy.fallback_map[')
+  );
   const payerProblems = payerRows
     .flatMap((_, i) => payerFields.map((field) => payerId(i, field)))
     .filter((id) => payers && byField.has(id));
@@ -496,6 +498,12 @@ export function QuotaSettings({
         </fieldset>
       )}
 
+      {ready && section === 'routing' && ruleWarnings.length > 0 && (
+        <details className={styles.more}>
+          <summary>{t('quota_settings.review_replacements')}</summary>
+          <RuleProblems problems={ruleWarnings} editor={editor} />
+        </details>
+      )}
       {ready && (
         <ProblemList
           problems={editor.save.phase === 'rejected' && !errors.length ? [] : loose}
@@ -875,19 +883,6 @@ function ObservedRules({ editor, provider }: { editor: PolicyEditor; provider: s
   );
 }
 
-/**
- * A step on another provider by the preview's reason code: why it never switches on its own. The
- * band offers a Claude model's step to Codex only when an account serves it, and no other one.
- */
-const CROSSING_TEXT: Record<string, string> = {
-  crossing_inactive: 'quota_settings.step_crossing',
-  crossing_unverified: 'quota_settings.step_unverified',
-  mapped_alert: 'quota_settings.step_mapped_alert',
-  target_used_up: 'quota_settings.step_crossing_used_up',
-  transfer_manual: 'quota_settings.step_transfer_manual',
-  transfer_off: 'quota_settings.step_transfer_off',
-};
-
 /** Which model replaces the edited one when it is used up, staged as a list of its own. */
 function Replacements({
   snapshot,
@@ -908,57 +903,37 @@ function Replacements({
   search: string;
   onMove: OnMove;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [example, setExample] = useState(false);
   const draft = editor.history!.draft;
-  const base = editor.history!.base;
   const comparison = draftPick.status === 'live' ? draftPick.comparison : null;
   const rule = drafts.ruleFor(draft, provider, model, comparison?.source);
-  const before = drafts.ruleFor(base, provider, model, comparison?.runningSource);
   const own = modelName(model);
   const registered = (target: Pick<Target, 'provider' | 'model'>) =>
     snapshot?.providers[target.provider]?.models.includes(target.model) ?? false;
   const shared = comparison?.shared ?? [];
-  // Manual routes survive edits to the order.
-  const automatic = (target: string) =>
-    rule.steps.some(
-      (step) => step.mode === 'auto' && step.provider === provider && step.model === target
-    );
-  const routes = (snapshot?.providers[provider]?.fallbacks ?? [])
-    .filter((fallback) => fallback.from === model && !automatic(fallback.model))
-    .reduce((sum, fallback) => sum + fallback.sessions, 0);
   const offer = drafts.exampleFor(provider, model);
   const set = (next: (policy: Effective) => Effective) => editor.change(next);
-  // Why a step on another provider stays inactive, as the plugin's preview says; none until it does.
-  const previewed = draftPick.status === 'live' ? draftPick.steps : [];
-  const crossing = (step: Pick<Target, 'provider' | 'model'>) =>
-    previewed.find((p) => p.provider === step.provider && p.model === step.model)?.reasonCode ?? '';
-  const stepText = (step: Target, index: number, count: number) => {
-    const name = modelName(step.model);
-    if (step.provider !== provider) {
-      const code = crossing(step);
-      const unserved =
-        code === 'crossing_inactive' && provider === 'claude' && step.provider === 'codex';
-      return t(
-        unserved
-          ? 'quota_settings.step_crossing_unserved'
-          : (CROSSING_TEXT[code] ?? 'quota_settings.step_other_provider'),
-        { model: name }
-      );
-    }
-    const parts = [
-      t(step.mode === 'auto' ? 'quota_settings.step_auto' : 'quota_settings.step_ask', {
-        model: name,
-      }),
-      index + 1 < count ? t('quota_settings.step_next') : t('quota_settings.step_last'),
-    ];
-    if (!registered(step)) parts.push(t('quota_settings.step_unregistered', { model: name }));
-    return sentences(i18n.resolvedLanguage, parts);
-  };
+  const steps = draftPick.status === 'live' ? draftPick.steps : [];
+  const end = steps.findIndex((s) => s.outcome === 'chosen' || s.outcome === 'stopped');
+  const suspended = steps.some(
+    (s) => s.reasonCode === 'transfer_off' || s.reasonCode === 'transfer_manual'
+  );
   const chosen = new Set(rule.steps.map((step) => `${step.provider}:${step.model}`));
-  const changed =
-    before.key !== rule.key || JSON.stringify(before.steps) !== JSON.stringify(rule.steps);
-  const suspended = routes > 0;
+  const choices = models.filter((group) => drafts.supportsReplacement(provider, group.provider));
+  const describe = (step: Target, index: number) => {
+    const result = steps[index];
+    const code = result?.reasonCode;
+    if (end >= 0 && end < index) return t('quota_settings.step_after', { n: end + 1 });
+    if (code === 'mapped_alert') return t('quota_settings.mode_ask');
+    if (code && code !== 'not_reached')
+      return t(`quota_settings.reason_${code}`, {
+        ...result.params,
+        defaultValue: t('quota_settings.step_inactive'),
+      });
+    if (!registered(step)) return t('quota_settings.reason_target_unserved');
+    return t(step.mode === 'auto' ? 'quota_settings.mode_auto' : 'quota_settings.step_inactive');
+  };
   const unresolved = !comparison && rule.kind === 'none' &&
     Object.keys(draft.fallback_map).some((key) => key.endsWith('*'));
   const ruleText = unresolved
@@ -978,7 +953,6 @@ function Replacements({
       <h2 className={styles.cardTitle} id="settings-steps" tabIndex={-1}>
         {t('quota_settings.steps_title', { model: own })}
       </h2>
-      <p className={styles.muted}>{t('quota_settings.steps_hint', { model: own })}</p>
       <div className={styles.ruleRow}>
         <span className={styles.ruleText}>{ruleText}</span>
         {rule.kind === 'inherited' && (
@@ -1021,37 +995,12 @@ function Replacements({
             key: `${step.provider}:${step.model}`,
             name: modelName(step.model),
             meta: getTypeLabel(t, step.provider),
-            // The box below explains every step; a row repeats only why one is skipped.
-            detail:
-              step.provider !== provider || !registered(step)
-                ? [stepText(step, index, rule.steps.length)]
-                : [],
-            inactive: step.provider !== provider && crossing(step) !== 'mapped_alert',
+            detail: [describe(step, index)],
+            inactive:
+              (end >= 0 && end < index) ||
+              (step.mode === 'ask' && steps[index]?.reasonCode !== 'mapped_alert') ||
+              steps[index]?.outcome === 'skipped',
             match: matches(search, step.model, modelName(step.model)),
-            control:
-              step.provider === provider && rule.kind === 'exact' ? (
-                <select
-                  className={styles.smallSelect}
-                  aria-label={t('quota_settings.step_mode_label', { model: modelName(step.model) })}
-                  value={step.mode}
-                  onChange={(event) =>
-                    set((p) =>
-                      drafts.setStepMode(
-                        p,
-                        provider,
-                        model,
-                        index,
-                        event.target.value as Target['mode']
-                      )
-                    )
-                  }
-                >
-                  <option value="auto">{t('quota_settings.mode_auto')}</option>
-                  <option value="ask">{t('quota_settings.mode_ask')}</option>
-                </select>
-              ) : (
-                <span className={styles.itemMeta}>{t(`quota_settings.mode_${step.mode}`)}</span>
-              ),
           }))}
           onMove={(from, to, item) => {
             set((p) => drafts.moveStep(p, provider, model, from, to));
@@ -1062,7 +1011,16 @@ function Replacements({
       )}
 
       <div className={styles.stepActions}>
-        {rule.kind !== 'inherited' && (
+        {suspended && (
+          <button
+            type="button"
+            className={styles.link}
+            onClick={() => document.getElementById(TRANSFER_ID)?.focus()}
+          >
+            {t('quota_settings.change_transfer')}
+          </button>
+        )}
+        {rule.kind !== 'inherited' && rule.steps.length < 8 && (
           <select
             className={styles.select}
             aria-label={t('quota_settings.add_label', { model: own })}
@@ -1076,7 +1034,7 @@ function Replacements({
             }}
           >
             <option value="">{t('quota_settings.add_placeholder')}</option>
-            {models.map((group) => (
+            {choices.map((group) => (
               <optgroup key={group.provider} label={getTypeLabel(t, group.provider)}>
                 {group.models
                   .filter((m) => !(group.provider === provider && m === model))
@@ -1119,8 +1077,11 @@ function Replacements({
         >
           <p className={styles.answerLabel}>{t('quota_settings.example_effect', { model: own })}</p>
           <ol className={styles.explain}>
-            {offer.steps.map((step, index) => (
-              <li key={step.model}>{stepText(step, index, offer.steps.length)}</li>
+            {offer.steps.map((step) => (
+              <li key={step.model}>
+                {modelName(step.model)} · {getTypeLabel(t, step.provider)}
+                {!registered(step) && ` · ${t('quota_settings.reason_target_unserved')}`}
+              </li>
             ))}
           </ol>
           <p className={styles.muted}>{t('quota_settings.example_scope', { model: own })}</p>
@@ -1146,31 +1107,20 @@ function Replacements({
         </div>
       )}
 
-      {(rule.steps.length > 0 || changed || suspended) && (
-        <div className={styles.answer}>
-          {rule.steps.length > 0 && (
-            <ol className={styles.explain}>
-              {rule.steps.map((step, index) => (
-                <li key={`${step.provider}:${step.model}`}>
-                  {stepText(step, index, rule.steps.length)}
-                </li>
-              ))}
-            </ol>
-          )}
-          {changed && (
-            <p className={styles.muted}>
-              {t('quota_settings.steps_changed', { model: own })}
-            </p>
-          )}
-          {suspended && (
-            <p className={styles.rest}>
-              {t('quota_settings.routes_ending', {
-                count: routes,
-                model: own,
-              })}
-            </p>
-          )}
-        </div>
+      {!!comparison?.routesEnding && (
+        <p className={styles.rest}>
+          {t('quota_settings.routes_ending', { count: comparison.routesEnding })}
+        </p>
+      )}
+      {!!comparison?.routesSuspended && (
+        <p className={styles.rest}>
+          {t('quota_settings.routes_suspended', { count: comparison.routesSuspended })}
+        </p>
+      )}
+      {!!comparison?.routesResuming && (
+        <p className={styles.rest}>
+          {t('quota_settings.routes_resuming', { count: comparison.routesResuming })}
+        </p>
       )}
       <details className={styles.more}>
         <summary>{t('quota_settings.manual_title')}</summary>
@@ -1406,17 +1356,51 @@ function ProblemList({
   problems: QuotaPilotPolicyProblem[];
   editor: PolicyEditor;
 }) {
-  const { t } = useTranslation();
   if (problems.length === 0) return null;
   return (
     <div className={styles.problems} id="settings-problems" tabIndex={-1} role="status">
-      {problems.map((problem) => (
-        <p key={`${problem.path}|${problem.code}`} className={styles.warn}>
-          {problemWords(t, problem, editor)}
-        </p>
-      ))}
+      <RuleProblems problems={problems} editor={editor} />
     </div>
   );
+}
+
+function RuleProblems({
+  problems,
+  editor,
+}: {
+  problems: QuotaPilotPolicyProblem[];
+  editor: PolicyEditor;
+}) {
+  const { t } = useTranslation();
+  const map = editor.history?.draft.fallback_map;
+  return problems.map((problem) => {
+    const match = /^policy\.fallback_map\[(\d+)\]\[(\d+)\]/.exec(problem.path);
+    const source = match && map && Object.keys(map)[Number(match[1])];
+    const row = Number(match?.[2]);
+    const steps = source && map?.[source];
+    return (
+      <p key={`${problem.path}|${problem.code}`} className={styles.warn}>
+        {problemWords(t, problem, editor)}{' '}
+        {source && Array.isArray(steps) && row < steps.length && (
+          <button
+            type="button"
+            className={styles.link}
+            onClick={() =>
+              editor.change((policy) => ({
+                ...policy,
+                fallback_map: {
+                  ...policy.fallback_map,
+                  [source]: steps.filter((_, i) => i !== row),
+                },
+              }))
+            }
+          >
+            {t('quota_settings.remove')}
+          </button>
+        )}
+      </p>
+    );
+  });
 }
 
 function problemWords(
@@ -1425,6 +1409,7 @@ function problemWords(
   editor: PolicyEditor
 ) {
   return problemLine(t, problem, editor.schema?.fields, {
+    sources: editor.history?.draft.fallback_map,
     max: editor.history?.draft.recovery.max_rest_minutes,
   });
 }

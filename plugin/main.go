@@ -511,7 +511,7 @@ func route(raw []byte) ([]byte, error) {
 		RequestedModel: req.RequestedModel,
 		BodyBytes:      len(req.Body) - encoded,
 		Attachments:    attachments,
-		MaxOutput:      int(gjson.GetBytes(req.Body, "max_tokens").Int()),
+		MaxOutput:      requestedOutput(req.SourceFormat, req.Body),
 		Available:      req.AvailableProviders,
 		Identity:       identityOf(req.SourceFormat, callerScope(req.Metadata), req.Headers, req.Body, req.Metadata),
 		Facts:          requestMode(req.SourceFormat, req.Headers, req.Body),
@@ -556,6 +556,13 @@ func route(raw []byte) ([]byte, error) {
 		Handled: true, TargetKind: pluginapi.ModelRouteTargetProvider,
 		Target: d.Provider, TargetModel: d.Model, Reason: d.Reason,
 	})
+}
+
+func requestedOutput(format string, body []byte) int {
+	if format == "openai-response" {
+		return int(gjson.GetBytes(body, "max_output_tokens").Int())
+	}
+	return int(gjson.GetBytes(body, "max_tokens").Int())
 }
 
 // attachmentsOf counts the images and documents a Claude request carries, in its messages and in
@@ -618,7 +625,9 @@ func intercept(raw []byte) ([]byte, error) {
 			sessionID = core.RawSession(core.RootSession(canonical, parent))
 		}
 	}
+	attachments, encoded := attachmentsOf(req.Body)
 	in := core.InterceptInput{
+		BodyBytes: len(req.Body) - encoded, Attachments: attachments, MaxOutput: requestedOutput(req.SourceFormat, req.Body),
 		Session:        sessionID,
 		Canonical:      canonical,
 		TraceID:        req.TraceID,

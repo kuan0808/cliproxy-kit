@@ -450,6 +450,9 @@ export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPoli
       : null,
     ...(running && {
       comparison: {
+        routesEnding: asNumber(preview.routes_ending),
+        routesSuspended: asNumber(preview.routes_suspended),
+        routesResuming: asNumber(preview.routes_resuming),
         decision: normalizeDecision(running.decision),
         context: normalizeContextLimit(running.context),
         fallback: normalizeContextLimit(preview.context_fallback),
@@ -470,6 +473,8 @@ export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPoli
               ? {
                   provider: asString(step.provider),
                   model: asString(step.model),
+                  outcome: asString(step.outcome),
+                  params: asParams(step.reason_params),
                   reasonCode: asString(step.reason_code),
                 }
               : null

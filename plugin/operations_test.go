@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -296,7 +297,7 @@ func TestValidateOperation(t *testing.T) {
 		{`{"account_order":{"claude":{"by":"listed","accounts":[]}}}`, `[{"path":"policy.account_order[0].accounts","code":"array_size"}]`},
 		{`{"account_order":{"claude":{"by":"listed","accounts":["acc_a1","acc_x"]}}}`, `[{"path":"policy.account_order[0].accounts[1]","code":"invalid_name"}]`},
 		{`{"account_order":{"claude":{"by":"most_left","accounts":["acc_a1"]}}}`, `[{"path":"policy.account_order[0]","code":"invalid_order"}]`},
-		{`{"fallback_map":{"claude:m-1":[{"provider":"claude","model":"n-2","mode":"auto"}],"claude:n*":[{"provider":"claude","model":"m-1","mode":"auto"}]}}`, `[{"path":"policy.fallback_map[*][0].model","code":"automatic_cycle"}]`},
+		{`{"fallback_map":{"claude:m-1":[{"provider":"claude","model":"n-2","mode":"auto"}],"claude:n*":[{"provider":"claude","model":"m-1","mode":"auto"}]}}`, `[{"path":"policy.fallback_map[0][0].model","code":"automatic_cycle"}]`},
 		{`{"transfer":{"mode":"manual","remind_below_percent":10}}`, `[{"path":"policy.transfer.remind_below_percent","code":"incompatible_mode"}]`},
 		{`{"recovery":{"retry_window_seconds":11}}`, `[{"path":"policy.recovery.retry_window_seconds","code":"out_of_range"}]`},
 		{`{"api_key":"sk-made-up"}`, `[{"path":"policy","code":"unknown_field"}]`},
@@ -329,6 +330,8 @@ func TestOperationsRejectSecretsAndConversations(t *testing.T) {
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude-opus-5-5","client":"claude","format":"claude","purpose":"main","tools":[]}}`, 400, `[{"path":"request","code":"conversation_data"}]`},
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude-opus-5-5","client":"codex","format":"claude","purpose":"main"}}`, 400, `[{"path":"request.client","code":"format_mismatch"}]`},
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude-opus-5-5","client":"claude","format":"claude"}}`, 400, `[{"path":"request.purpose","code":"required"}]`},
+		{previewPath, `{` + draft + `,"request":{"provider":"claude","client":"claude","format":"claude","purpose":"main"}}`, 400, `[{"path":"request.model","code":"required"}]`},
+		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"[1m]","client":"claude","format":"claude","purpose":"main"}}`, 400, `[{"path":"request.model","code":"invalid_name"}]`},
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude opus","client":"claude","format":"claude","purpose":"main"}}`, 400, `[{"path":"request.model","code":"invalid_name"}]`},
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude-opus-5-5","client":"claude","format":"claude","purpose":"main","input_tokens":2147483648}}`, 400, `[{"path":"request.input_tokens","code":"out_of_range"}]`},
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude-opus-5-5","client":"claude","format":"claude","purpose":"main","body_bytes":3000}}`, 400, `[{"path":"request","code":"unknown_field"}]`},
@@ -473,4 +476,52 @@ func TestPreviewNamesAnUnqualifiedStop(t *testing.T) {
 			t.Fatalf("the pick took %s where the preview said %s", got, doc.Get("preview.decision.auth_id").Str)
 		}
 	})
+}
+
+func TestReplacementProblemNamesTheSubmittedSourceAndRow(t *testing.T) {
+	newPanel(t)
+	for _, tc := range []struct{ source, step, field, code string }{
+		{"claude:m-1", `{"provider":"claude","model":"n-2","mode":"ask"}`, "mode", "local_ask"},
+		{"codex:m-1", `{"provider":"claude","model":"n-2","mode":"ask"}`, "mode", "unsupported_ask"},
+		{"claude:m-1", `{"provider":"gemini","model":"gemini-3","mode":"ask"}`, "mode", "unsupported_ask"},
+		{"claude:m-1", `{"provider":"claude","mode":"auto"}`, "model", "required"},
+		{"claude:m-1", `{"provider":"claude","model":"first-1","mode":"auto"}`, "model", "duplicate_target"},
+		{"claude:m*", `{"provider":"claude","model":"M-2(high)","mode":"auto"}`, "model", "automatic_cycle"},
+	} {
+		src, _, _ := strings.Cut(tc.source, ":")
+		status, doc := validate(t, fmt.Sprintf(`{"fallback_map":{"claude:z-9":[],"%s":[{"provider":"%s","model":"first-1","mode":"auto"},%s]}}`, tc.source, src, tc.step))
+		if status != 422 || doc.Get("errors.0.path").Str != "policy.fallback_map[1][1]."+tc.field || doc.Get("errors.0.code").Str != tc.code {
+			t.Errorf("%s: %d %s", tc.code, status, doc.Get("errors").Raw)
+		}
+	}
+}
+
+func TestReplacementWarningsFollowTheDraftOrder(t *testing.T) {
+	newPanel(t)
+	state = core.New("replacement-check", nil)
+	state.UpdateInventory([]core.CredInfo{{ID: "one", Provider: "claude"}})
+	manualWeek(t, time.Now(), "one", "claude", 0.5)
+	state.UpdateRegistry([]core.Registered{{ID: "one", Provider: "claude", Models: []string{contractModel, "studio"}}})
+	status, doc := validate(t, `{"context_lengths":{"studio":100000},"fallback_map":{"claude:claude-opus-5-5":[{"provider":"claude","model":"studio","mode":"auto"},{"provider":"claude","model":"missing-1","mode":"auto"}],"claude:claude-opus*":[{"provider":"codex","model":"gpt-6.1-sol","mode":"ask"}]}}`)
+	if status != 200 || doc.Get("warnings.0.path").Str != "policy.fallback_map[0][1].model" || doc.Get("warnings.0.code").Str != "target_unserved" ||
+		doc.Get("warnings.1.path").Str != "policy.fallback_map[1][0].model" || doc.Get("warnings.1.code").Str != "source_shadowed" ||
+		doc.Get("warnings.2.code").Str != "target_unchecked" {
+		t.Fatalf("status %d warnings %s", status, doc.Get("warnings").Raw)
+	}
+}
+
+func TestQuestionBlocksOnlyWhileAvailable(t *testing.T) {
+	newPanel(t)
+	state = core.New("replacement-check", nil)
+	state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "x", Provider: "codex"}})
+	state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{fableModel, contractModel}}, {ID: "x", Provider: "codex", Models: []string{contractCodexModel}}})
+	manualWeek(t, time.Now(), "a", "claude", 0.5)
+	manualWeek(t, time.Now(), "x", "codex", 0.5)
+	for _, mode := range []string{"suggest", "manual", "off"} {
+		status, doc := validate(t, fmt.Sprintf(`{"transfer":{"mode":%q},"fallback_map":{"claude:claude-fable*":[{"provider":"codex","model":"gpt-6.1-sol","mode":"ask"},{"provider":"claude","model":"claude-opus-5-5","mode":"auto"}]}}`, mode))
+		blocked := doc.Get("warnings.0.path").Str == "policy.fallback_map[0][1].model" && doc.Get("warnings.0.code").Str == "step_unreachable"
+		if status != 200 || blocked != (mode == "suggest") || doc.Get("effective.fallback_map.claude:claude-fable*.#").Int() != 2 {
+			t.Fatalf("%s: %d %s", mode, status, doc.Get("warnings").Raw)
+		}
+	}
 }

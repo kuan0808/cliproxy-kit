@@ -95,8 +95,12 @@ describe('a model’s replacement rule', () => {
     );
     const steps = added.fallback_map['claude:claude-fable-5-2'];
     expect(steps.map((step) => step.mode)).toEqual(['ask', 'auto']);
-    // Only a step within the provider has a mode to choose.
-    expect(drafts.setStepMode(added, 'claude', 'claude-fable-5-2', 0, 'auto')).toBe(added);
+    expect(
+      drafts.addStep(own, 'codex', 'gpt-6-sol', { provider: 'claude', model: 'claude-opus-5-5' })
+    ).toBe(own);
+    expect(
+      drafts.addStep(own, 'claude', 'claude-fable-5-2', { provider: 'gemini', model: 'gemini-3' })
+    ).toBe(own);
     const moved = drafts.moveStep(added, 'claude', 'claude-fable-5-2', 1, 0);
     expect(moved.fallback_map['claude:claude-fable-5-2'].map((step) => step.model)).toEqual([
       'claude-opus-5-5',

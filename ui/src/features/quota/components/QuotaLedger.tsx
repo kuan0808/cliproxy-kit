@@ -314,27 +314,23 @@ export function QuotaLedgerView({
           {Object.entries(live.config.fallbackMap).map(([from, steps]) => (
             <span key={from} className={styles.footOrder}>
               <span>{t('quota_ledger.fallback_order', { source: fallbackSource(t, from) })}</span>
-              {reachable(steps).map(({ provider, model, mode, stop, offer }, index) => {
+              {steps.map(({ provider, model, stop, offer }, index) => {
                 const step =
-                  mode === 'auto'
-                    ? 'fallback_step'
+                  offer === 'used_up'
+                    ? 'fallback_step_used_up'
                     : offer === 'offered'
                       ? 'fallback_step_ask'
-                      : offer === 'used_up'
-                        ? 'fallback_step_used_up'
-                        : 'fallback_step_stops';
-                const note =
-                  step === 'fallback_step_stops' || step === 'fallback_step_used_up'
+                      : 'fallback_step';
+                const reason = stop === 'unserved' || stop === 'unchecked' ? `target_${stop}` : stop;
+                const note = stop
+                  ? t(`quota_settings.reason_${reason}`, {
+                      defaultValue: t('quota_settings.step_inactive'),
+                    })
+                  : offer || !withinClaude(from, provider) || cooling === true || cooling === null
                     ? ''
-                    : stop === 'unserved'
-                      ? t('quota_ledger.fallback_unserved')
-                      : stop === 'unchecked'
-                        ? t('quota_ledger.fallback_unchecked')
-                        : !withinClaude(from, provider) || cooling === true || cooling === null
-                          ? ''
-                          : cooling === false
-                            ? t('quota_ledger.fallback_needs_cooling')
-                            : t('quota_ledger.fallback_cooling_unchecked');
+                    : cooling === false
+                      ? t('quota_ledger.fallback_needs_cooling')
+                      : t('quota_ledger.fallback_cooling_unchecked');
                 return (
                   <span key={index} className={styles.footItem}>
                     {t(`quota_ledger.${step}`, {
@@ -910,12 +906,6 @@ function LedgerRowItem({
       {extraUsage && <ExtraUsageLine reading={extraUsage} now={now} />}
     </li>
   );
-}
-
-/** The steps a walk can reach: each up to the first that is not automatic, which ends it. */
-function reachable<T extends { mode: string }>(steps: T[]) {
-  const end = steps.findIndex((step) => step.mode !== 'auto');
-  return end < 0 ? steps : steps.slice(0, end + 1);
 }
 
 /** A replacement order's key in words: any model of a provider, the models a prefix starts, or one model. */

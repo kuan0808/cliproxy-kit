@@ -325,9 +325,9 @@ that turn, so the preview's decision for it has `outcome: stop`, no model, no ac
 its `reason_code` is `route_suspended`, `route_no_account`, `route_too_long` or
 `route_context_unknown`, `provider` and `model` name the route's target, and `leave` says how the
 session leaves the route, as the stopped turn tells it: `back` (Back in the band) for a Claude Code
-session, `new_session` for a Codex session, which has no band. It is carried by the model snapshot's and the draft's
-`decision.stop`, by `/band`'s `stop` for the band's model (the session's next model when the band's
-key may name it, else a new session's), and by `/session`'s `stop` for the owned session.
+session, `new_session` for a Codex session, which has no band. The named model and draft previews carry
+these route stops in the decision. The separate `/band` and `/session` stop fields report
+account availability and do not predict interception of a held route.
 
 The proxy's account list says only that every model of an account is cooling, so a cooldown on
 one model of an account that serves others gives no stop; and a 429's own retry time is known only
@@ -348,29 +348,32 @@ The route, Ledger and [preview](#policy-operations) use the same walk in
 
 1. A native main turn needs an authenticated caller and an unambiguous session root.
    A session header alone grants nothing. The source must have a known set of serving
-   accounts and fresh evidence that each is used up. An eligible automatic
-   [payer rule](#payer-rules) can still serve the requested model first. If the plugin
-   cannot decide that question it leaves the model alone.
-2. Try up to eight `{provider, model, mode}` steps in order. Skip a local `auto`
-   target no enabled account serves or that all serving accounts have used up. Unknown
-   membership, unknown context size or a turn too large for the target stops the walk.
-   A missing target reading by itself does not prove exhaustion. Use `context_lengths`
-   to supply a model's limit. A step marked `ask` or on another provider stops the walk.
+   accounts and fresh evidence that each is used up. A valid pending manual payer choice,
+   then an eligible automatic [payer rule](#payer-rules), can keep the original model.
+   The pick still has to verify the execution, permission and actual offer. A preview
+   assumes no payer authority. The owner's band uses the last joined request's facts.
+2. Walk up to eight rows of that list once. Skip an unregistered target or a target spent
+   across its serving accounts, including a shared limit. Skip a suspended question.
+   Unknown membership, missing or stale quota evidence, unknown context size and a turn
+   over the limit stop the walk. The first usable local `auto` step wins. The first
+   actionable Claude to Codex `ask` stops for the band's choice. No step replays the turn.
 3. The first eligible local target can serve the very first turn. The plugin keeps the
    choice provisional for up to 15 minutes, separate by caller, protocol, root, requested
-   model and session generation. Only a correlated main success commits it. Interception
-   checks the identity again. See [route identity](route-identity.md).
-4. The route stays in memory. Another caller cannot inherit it. Removing its automatic
-   step ends the route on the next request. A main turn checks again when the target is
-   exhausted or unserved, or when the original model is healthy and the return idle
-   interval has passed. Zero disables idle return. A restart requires a fresh decision.
+   model and session generation. Interception rechecks the walk and fit before dispatch.
+   Only a correlated main success commits a still-current choice. See [route identity](route-identity.md).
+4. The route stays in memory. The effective sequence of provider, model and mode through
+   the winning step determines its priority. A change to that sequence ends the route on
+   the next matching request. Later steps and unrelated edits leave it intact. A spent
+   or unserved target starts a new walk from the original model. A healthy source resumes
+   after the return idle interval. Only main turns renew the interval. Zero disables idle
+   return. A restart requires a fresh decision.
 
 #### Existing manual routes
 
 The Claude Code band offers **use** when the order reaches a Claude to Codex `ask` step
 in `suggest` mode and the plugin can offer that target. It needs a Codex account and
-excludes a target known to be unserved or exhausted. An exhausted Codex step stops the walk
-without an offer. The choice takes a press. The
+requires fresh quota and a known fit. An exhausted Codex step leaves later rows reachable.
+The choice takes a press and applies to future turns. The
 independent switch menu reads the proxy's `/v1/models` list and can use its last successful
 answer if refreshing fails. It does not depend on any replacement order.
 
@@ -957,8 +960,8 @@ over. The band's `route` command to one is refused (`<product> shows usage only,
 not verified`); any command on a session whose root is not `claude:` or `codex:` is refused before
 it is read (`quota-pilot moves Claude Code and Codex sessions only`), though the proxy saw the
 session and its key served it. A saved route to one is dropped when the state file is read.
-The mapped alert and the switch menu never offer one, the replacement walk stops at a Google step
-(`crossing_unverified`) and runs no rule of a Google model (`provider_observed`), the
+The mapped alert and switch menu never offer one. Validation rejects Google destinations.
+The walk runs no rule of a Google model (`provider_observed`). The
 [owned session](#the-owned-session) answers `no_session` for one, and `quota-session` turns a
 `gemini:` id away in words (exit 2). Its sessions still show where the proxy served them, and a
 restart keeps that, with no binding, route or rest.
@@ -1274,7 +1277,12 @@ empty value (`null`) is `expected_number`, never a zero. A body that is not one 
 most 1 MiB, repeats a key, lacks `schema_version: 1` or names anything else answers 400 or 413 the
 same way. A secret such as `api_key` or `authorization` answers `secret_data`, and conversation data
 such as `messages` or `tools` answers `conversation_data`. An error path holds only schema names and
-positions, never what was sent.
+positions, never what was sent. For example, `policy.fallback_map[1][2].model`
+means the third step of the second submitted source. The editor resolves the key from the
+same draft. Reject normalized duplicates, self references, cycles through winning patterns,
+ambiguous family names, local questions and unsupported directions. Registration, shadowing,
+missing quota or limits and a currently blocked suffix are advisory because the live inventory
+and transfer mode can change. A suspended question keeps its place.
 
 `request` names a request without any of its content: `provider`, `model`, `client` (`claude`,
 `codex` or `other`, matching the format as the usage log names clients), `format` (the proxy's
@@ -1305,11 +1313,13 @@ positive value; `input_tokens` can be zero.
   cannot run the turn: the real turn is stopped, and `effects` is empty.
 - `replacement`: the [replacement order](#replacement-orders) walk for that request under the
   draft: `outcome` (`requested` or `replace`), the matched `source` key, `reason_code`, `reason`
-  and `params`, and each step's `provider`, `model`, `mode`, `outcome` (`chosen`, `skipped`,
-  `stopped` or `not_reached`), `reason_code`, `reason` and `params`. `uncertain` is
+  and `reason_params`, and each step's `provider`, `model`, `mode`, `outcome` (`chosen`, `skipped`,
+  `stopped` or `not_reached`), `reason_code`, `reason` and `reason_params`. `uncertain` is
   `caller_assumed`: the preview assumes a verified caller. `purpose: side` answers `not_main`,
   and `shadowed` lists lower-priority matching sources. `shared` names other registered models
   using this source. `decision` names the model used for the account prediction.
+  `routes_ending` counts affected automatic routes for the requested model.
+  `routes_suspended` and `routes_resuming` count manual crossings affected by the mode change.
 - `context`: the requested model's context limit under the draft, `tokens` and its `source`:
   `exact` (its own key), `normalized` (the key it matches with case and a `[...]` or `(...)`
   suffix dropped, in `key`), `family` (the built-in size for the prefix in `key`) or `unknown`
@@ -1773,8 +1783,8 @@ shows one answer when they agree and reads the winning rule and shadowed rows fr
 The second card stages the model's replacement list
 (`fallback_map`): its own key, the pattern it inherits (the longest `provider:prefix*`, then
 `provider:*`, with the other models that pattern covers), an explicit empty list, or none, with each
-step's mode and why it would be tried or skipped. A step to another provider requires
-`ask`. The preview distinguishes a mapped band alert from an unavailable step. The
+step's result. The editor offers automatic steps within the provider and questions
+only from Claude to Codex. The preview distinguishes a mapped band alert from an unavailable step. The
 manual switch menu is independent of this list. Both lists reorder by
 dragging an item's handle or by its arrow buttons, named for the item and direction; focus stays
 on the moved item's same arrow, or its other one at an end,

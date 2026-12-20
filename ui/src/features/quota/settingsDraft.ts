@@ -163,6 +163,10 @@ export const noReplacement = (policy: Effective, provider: string, model: string
  * Adds a step at the end. A step within the provider switches automatically; one to another
  * provider can only ask, the one mode the policy allows for a crossing.
  */
+export const supportsReplacement = (provider: string, target: string) =>
+  (provider === 'claude' && (target === 'claude' || target === 'codex')) ||
+  (provider === 'codex' && target === 'codex');
+
 export function addStep(
   policy: Effective,
   provider: string,
@@ -170,7 +174,13 @@ export function addStep(
   target: Pick<Target, 'provider' | 'model'>
 ): Effective {
   const steps = ruleFor(policy, provider, model).steps;
-  if (steps.some((step) => step.provider === target.provider && step.model === target.model))
+  if (
+    !supportsReplacement(provider, target.provider) ||
+    !target.model ||
+    (target.provider === provider && model === target.model) ||
+    steps.length >= 8 ||
+    steps.some((step) => step.provider === target.provider && step.model === target.model)
+  )
     return policy;
   const mode = target.provider === provider ? 'auto' : 'ask';
   return withSteps(policy, provider, model, [...structuredClone(steps), { ...target, mode }]);
@@ -191,20 +201,6 @@ export const moveStep = (
   from: number,
   to: number
 ) => withSteps(policy, provider, model, moved(ruleFor(policy, provider, model).steps, from, to));
-
-/** Sets whether a step within the provider switches automatically or asks first. */
-export function setStepMode(
-  policy: Effective,
-  provider: string,
-  model: string,
-  index: number,
-  mode: Target['mode']
-): Effective {
-  const steps = structuredClone(ruleFor(policy, provider, model).steps);
-  if (!steps[index] || steps[index].provider !== provider) return policy;
-  steps[index].mode = mode;
-  return withSteps(policy, provider, model, steps);
-}
 
 /**
  * Named examples, by the requested model they are for: staged as that model's own list only, so

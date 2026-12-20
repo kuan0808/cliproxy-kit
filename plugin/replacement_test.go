@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers/claude"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 	"github.com/tidwall/gjson"
 )
@@ -157,8 +159,7 @@ func TestAFirstMainTurnUnderPolicyRunsOnItsReplacementAlone(t *testing.T) {
 // A policy edit that leaves Fable with no replacement ends the session's running Fable-to-Opus
 // route: the next Fable main turn is not sent to Opus, and the route is gone.
 func TestAnEmptyOrderEndsTheRunningReplacement(t *testing.T) {
-	up := &sent{}
-	s := pluginService(t, 0, map[string][]upstreamReply{"A": up.replies("A", 8, false)})
+	s, up := wireService(t)
 	load(t, policyYAML)
 	fableUsedUp(t, s)
 	h := nativeHeaders(messages, contractKey)
@@ -169,8 +170,9 @@ func TestAnEmptyOrderEndsTheRunningReplacement(t *testing.T) {
 	}
 	load(t, strings.Replace(policyYAML, "'claude:claude-fable*': [{provider: claude, model: claude-opus-5-5, mode: auto}]",
 		"'claude:claude-fable*': []", 1))
-	_ = postIdentity(t.Context(), s.url+messages, fableTurn(), h)
-	if got := up.list(); strings.Count(got, contractModel) != 1 {
+	sendIdentity(t, s, messages, fableTurn(), h, false)
+	s.records(t, 2)
+	if got := up.list(); got != "A "+contractModel+", A "+fableModel {
 		t.Fatalf("upstream saw %q: the edited order still sent Fable to Opus", got)
 	}
 	if r := sessionRoute("same"); r != nil {
@@ -393,4 +395,172 @@ func TestModelPreviewAcrossReaders(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Disabled questions never grant consent or hide the next local step. Editing
+// the effective order must take effect on the next turn, even with a warm route.
+func TestReplacementOrderOnTheWire(t *testing.T) {
+	up := &sent{}
+	s := pluginService(t, 0, map[string][]upstreamReply{"A": up.replies("A", 4, false)})
+	fableUsedUp(t, s)
+	send := func(first, second, want string) {
+		t.Helper()
+		load(t, fmt.Sprintf(`policy:
+  transfer: {mode: off}
+  fallback_map:
+    'claude:claude-fable*':
+    - {provider: codex, model: gpt-6.1-sol, mode: ask}
+    - {provider: claude, model: %s, mode: auto}
+    - {provider: claude, model: %s, mode: auto}
+`, first, second))
+		sendIdentity(t, s, messages, fableTurn(), nativeHeaders(messages, contractKey), false)
+		s.records(t, strings.Count(want, ",")+1)
+		if got := up.list(); got != want {
+			t.Fatalf("upstream saw %q, want %q", got, want)
+		}
+	}
+	send(contractModel, contractOtherModel, "A "+contractModel)
+	send(contractOtherModel, contractModel, "A "+contractModel+", A "+contractOtherModel)
+}
+
+// Register the requested model at the SDK as well, so abstention is
+// observable as exactly one request to the source at the stub upstream.
+func wireService(t *testing.T) (*contractService, *sent) {
+	t.Helper()
+	up := &sent{}
+	s := pluginService(t, 0, map[string][]upstreamReply{"A": up.replies("A", 6, false), "X": up.replies("X", 2, false)})
+	cliproxy.GlobalModelRegistry().RegisterClient(s.id("A"), "claude", []*cliproxy.ModelInfo{{ID: contractModel}, {ID: contractOtherModel}, {ID: fableModel}})
+	return s, up
+}
+
+func readSharedWeek(t *testing.T, s *contractService, now time.Time, used int) {
+	reset := now.Add(48 * time.Hour).UTC().Format(time.RFC3339Nano)
+	for _, name := range []string{"A", "B", "C"} {
+		raw := fmt.Sprintf(`{"five_hour":null,"seven_day":{"utilization":%d,"resets_at":%q},"limits":[{"kind":"weekly_scoped","scope":{"model":{"display_name":"Fable"}},"percent":50,"resets_at":%q}]}`, used, reset, reset)
+		if !state.ReadUsage(s.id(name), "claude", []byte(raw), now) || !state.Export().Accounts[s.id(name)].Windows[core.KindWeekly].ObservedAt.Equal(now) {
+			t.Fatal("synthetic quota was superseded")
+		}
+	}
+}
+
+func TestReplacementEvidenceOnTheWire(t *testing.T) {
+	body := strings.Replace(fableTurn(), `"hi"`, `[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]`, 1)
+	limit := (len(body)-len(`"AAAA"`))/3 + 1600 + 16
+	for _, tc := range []struct{ name, want string }{
+		{"no scope", fableModel}, {"incomplete source", fableModel}, {"unknown target", fableModel}, {"spent shared week", fableModel},
+		{"unregistered", contractOtherModel}, {"ask", fableModel}, {"fits", contractModel}, {"one over", fableModel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, up := wireService(t)
+			fableUsedUp(t, s)
+			settings := policyYAML
+			turn := fableTurn()
+			switch tc.name {
+			case "incomplete source", "unknown target":
+				state.UpdateInventory([]core.CredInfo{{ID: s.id("A"), Provider: "claude"}, {ID: "unread", Provider: "claude"}})
+				models, other := []string{fableModel, contractModel}, fableModel
+				if tc.name == "unknown target" {
+					models, other = []string{fableModel}, contractModel
+				}
+				state.UpdateRegistry([]core.Registered{{ID: s.id("A"), Provider: "claude", Models: models}, {ID: "unread", Provider: "claude", Models: []string{other}}})
+			case "spent shared week":
+				readSharedWeek(t, s, time.Now(), 100)
+			case "unregistered", "ask":
+				first := "{provider: claude, model: claude-opus-7-1, mode: auto}"
+				if tc.name == "ask" {
+					first = "{provider: codex, model: gpt-6.1-sol, mode: ask}"
+				}
+				settings = strings.Replace(settings, "{provider: claude, model: claude-opus-5-5, mode: auto}", first+", {provider: claude, model: claude-sonnet-5-5, mode: auto}", 1)
+			case "fits", "one over":
+				turn = body
+				n := limit
+				if tc.name == "one over" {
+					n--
+				}
+				settings += fmt.Sprintf("  context_lengths: {%s: %d}\n", contractModel, n)
+			}
+			load(t, settings)
+			if tc.name == "no scope" {
+				w := serve(claude.NewClaudeCodeAPIHandler(sharedProxy.handlers).ClaudeMessages, messages, turn)
+				if w.Code != http.StatusOK {
+					t.Fatal(w.Code, w.Body)
+				}
+			} else {
+				sendIdentity(t, s, messages, turn, nativeHeaders(messages, contractKey), false)
+			}
+			s.records(t, 1)
+			if got := up.list(); got != "A "+tc.want {
+				t.Fatalf("upstream saw %q, want A %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReplacementReturnOnTheWire(t *testing.T) {
+	for _, name := range []string{"spent target", "healthy after idle", "Back"} {
+		t.Run(name, func(t *testing.T) {
+			s, up := wireService(t)
+			now := time.Now()
+			state = core.New("wire", func() time.Time { return now })
+			fableUsedUp(t, s)
+			load(t, policyYAML)
+			send := func(n int, body string) {
+				sendIdentity(t, s, messages, body, nativeHeaders(messages, contractKey), false)
+				s.records(t, n)
+			}
+			if name == "Back" {
+				acceptKey(contractKey)
+				send(1, mainClaude)
+				bandCommand(t, contractKey, "same", "choose", "route")
+				send(2, mainClaude)
+				bandCommand(t, contractKey, "same", "back", "unroute")
+				send(3, mainClaude)
+				if got := up.list(); got != "A "+contractModel+", X "+contractCodexModel+", A "+contractModel {
+					t.Fatal(got)
+				}
+				return
+			}
+			send(1, fableTurn())
+			now = now.Add(time.Second)
+			n := 2
+			if name == "healthy after idle" {
+				readSharedWeek(t, s, now, 50)
+				send(2, fableTurn())
+				n++
+				now = now.Add(time.Hour)
+				fableUsedUp(t, s)
+				readSharedWeek(t, s, now, 50)
+			} else {
+				readSharedWeek(t, s, now, 100)
+			}
+			send(n, fableTurn())
+			if got := up.list(); got != strings.Repeat("A "+contractModel+", ", n-1)+"A "+fableModel || sessionRoute("same") != nil {
+				t.Fatal(got, sessionRoute("same"))
+			}
+		})
+	}
+}
+
+// A more specific empty list keeps the requested model. A rejected
+// reload must not resurrect the broader automatic route or replay a turn.
+func TestShadowAndInvalidReloadOnTheWire(t *testing.T) {
+	s, up := wireService(t)
+	fableUsedUp(t, s)
+	load(t, policyYAML+"    'claude:claude-fable-5-2': []\n")
+	for i, bad := range []string{"",
+		"policy: {fallback_map: {'claude:claude-fable*': [{provider: claude, model: claude-fable-5-2, mode: auto}]}}",
+		"policy: {fallback_map: {'claude:claude-fable*': [{provider: claude, mode: auto}]}}",
+	} {
+		if bad != "" {
+			raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte(bad)})
+			if err := configure(raw); err != nil || state.Config().Policy.Rejection == nil {
+				t.Fatalf("invalid rule applied: %v", err)
+			}
+		}
+		sendIdentity(t, s, messages, fableTurn(), nativeHeaders(messages, contractKey), false)
+		s.records(t, i+1)
+		if got := up.list(); got != strings.Repeat("A "+fableModel+", ", i)+"A "+fableModel {
+			t.Fatal(got)
+		}
+	}
 }

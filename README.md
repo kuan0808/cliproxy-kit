@@ -173,8 +173,9 @@ The band shows your account, quota windows, context and prompt cache. Before a c
 estimates the rewrite cost at API prices. Use `hand off` to start fresh from a summary, `quota`
 to inspect limits, `switch` to choose another account or model, and `back` to end a route.
 
-A configured fallback can replace a used-up model within the same provider. Only you can choose
-another provider in the band. If every offered account rests, a new session can still get a
+When a model runs out, Quota Pilot tries your [replacement list](docs/configuration.md#policy)
+in order. It skips unavailable models and stops if quota or fit is uncertain.
+Only you can choose another provider in the band. If every offered account rests, a new session can still get a
 resting account. See [band controls](docs/band.md#in-claude-code) and [retries and rests](docs/band.md#when-an-account-fails).
 
 ### In the management panel

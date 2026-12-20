@@ -15,6 +15,7 @@ export function settingsNotice(t: TFunction, editor: PolicyEditor) {
   if (rejected && (save.phase === 'rejected' || !editor.dirty || !schema?.active.file))
     return t('quota_settings.write_rejected', {
       reason: problemLine(t, rejected, schema?.fields, {
+        sources: schema.active.file?.fallback_map,
         max: history?.draft.recovery.max_rest_minutes,
       }),
     });

@@ -72,9 +72,8 @@ filter, the search and the window you look at, and it opens as you left it.
   that went through the proxy in the last 7 days, and why Quota Pilot cannot yet check its quota,
   choose its account or change its model. The proxy keeps picking its sign-in. Usage shows its
   requests and tokens over 7 or 30 days and never a share of a limit; requests that skip the proxy
-  are not counted. Nothing moves a session to or from a Google product: a replacement step there
-  stops its list with the reason, Settings shows a rule kept for one as never run, and the band's
-  route command and `quota-session` turn a Google session or destination away in words. See
+  are not counted. Google products cannot send or receive a replacement. Settings rejects
+  unsupported steps. The band and `quota-session` decline those routes. See
   [providers whose quota is not read](architecture.md#providers-whose-quota-is-not-read).
 - **Settings** shows the running five-hour floor and polling interval above the editor.
   Search the provider list by name. A usage-only product keeps the shared settings and your
@@ -90,6 +89,10 @@ filter, the search and the window you look at, and it opens as you left it.
   session to check whether its binding wins. Replace or remove a missing reference. A new
   sign-in needs a verified identity before it can inherit a place. The proxy can offer fewer
   accounts and a caller can have a payer rule. Only changed results get a second explanation.
+- **Replacement models** shows the winning rule and each step's result. **Customize** copies the
+  inherited order. **Never replace** blocks inheritance until you choose **Use inherited order**.
+  Preview an example before applying it to your draft. Check which routes will end, pause or
+  resume. **Review replacement rules** lists warnings by source and step.
 - **Quota and waiting** shows the next checks, affected active sessions and a rest example.
   Enter a conversation size and optionally reserve tokens for the reply. An exact fit counts.
   Clear an override to inherit the model limit. A missing limit leaves fit unknown.

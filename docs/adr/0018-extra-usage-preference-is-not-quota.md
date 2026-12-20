@@ -74,3 +74,8 @@ for a peer account.
 Evidence for an extra-usage action expires at the earlier of ordinary reading expiry and
 25 minutes, the default freshness interval. A longer background interval must never extend
 that authority. A preview without caller evidence cannot authorize payment.
+
+The pre-route check can keep a qualified next turn on its original model for a pending manual
+choice. The same decision suppresses a competing mapped alert. Reservation still belongs to one
+joined execution and only the actual pick can grant a preference. A miss never creates a second
+turn.

@@ -255,9 +255,10 @@ func TestACodexSessionsOtherRequestsKeepTheirModelBesideItsRoute(t *testing.T) {
 	const asked, target = "gpt-6.1-sol", "gpt-6-sol"
 	s, _ := newTestState()
 	s.UpdateInventory(inventory)
-	s.SetConfig(Config{})
+	s.SetConfig(Config{ReplacementOrder: map[string][]policy.Target{"codex:" + asked: {auto(target)}}})
 	s.sessionLocked("codex:t1", s.now()).Principal = "scope-a"
 	s.startRouteLocked("codex:t1", Route{Provider: "codex", Model: target, Auto: true, From: modelKey(asked), At: s.now(),
+		order: policy.AutomaticOrder(s.cfg.ReplacementOrder, "codex", asked, "codex", target),
 		scope: "scope-a"}, "auto", modelKey(asked), s.now())
 	for _, tc := range []struct {
 		kind, purpose, reason, path string

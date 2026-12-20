@@ -22,6 +22,9 @@ type DraftRequest struct {
 // Simulation is a read-only main or side request, with no payer authority.
 // Only management readers can supply a session or see the comparison.
 type Simulation struct {
+	RoutesEnding    int           `json:"routes_ending"`
+	RoutesSuspended int           `json:"routes_suspended"`
+	RoutesResuming  int           `json:"routes_resuming"`
 	Shared          []string      `json:"shared,omitempty"`
 	ContextFallback *ContextLimit `json:"context_fallback,omitempty"`
 	Events          Events        `json:"events"`
@@ -49,6 +52,17 @@ func (s *State) CompareDraft(cfg Config, req DraftRequest) (Simulation, Simulati
 	defer func() { s.cfg = running }()
 	draft := s.simulateLocked(req, now)
 	draft.Events = s.eventsLocked(now)
+	for root, r := range s.routes {
+		if r.Auto && r.Provider == req.Provider && r.From == modelKey(req.Model) && !r.current(s.cfg) {
+			draft.RoutesEnding++
+		}
+		if running.Transfer != TransferOff && s.transferOffLocked(root, r) {
+			draft.RoutesSuspended++
+		}
+		if running.Transfer == TransferOff && s.cfg.Transfer != TransferOff && s.crossesLocked(root, r) {
+			draft.RoutesResuming++
+		}
+	}
 	if source := draft.Replacement.Source; source != "" {
 		for _, m := range s.registeredLocked()[req.Provider] {
 			if key, _, _ := policy.Rule(s.cfg.ReplacementOrder, req.Provider, m); key == source && m != modelKey(req.Model) {
@@ -78,31 +92,26 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 	if !req.Main {
 		in.notMain = PurposeSide
 	}
-	w := s.replacementLocked(in, now)
+	root := rootFromRaw(req.Session)
+	if req.Session == "" {
+		root = ""
+	}
+	plan := s.preRouteLocked(root, in, false, now)
+	w := plan.walk
 	w.Uncertain = []string{UncertainCaller}
 	provider, model := req.Provider, req.Model
-	root := rootFromRaw(req.Session)
-	r, held := s.routeOfLocked(root, req.Model)
-	held = held && req.Session != "" && !(r.Provider == req.Provider && strings.EqualFold(r.Model, req.Model))
 	if w.chosen != nil {
 		provider, model = w.chosen.Provider, w.chosen.Model
 	}
-	if held {
-		keep := !r.Auto || policy.Automatic(s.cfg.ReplacementOrder, req.Provider, req.Model, r.Provider, r.Model)
-		if keep && r.Auto && req.Main {
-			end, _ := s.autoReviewLocked(r, req.Provider, req.Model, now)
-			keep = !end
-		}
-		if keep {
-			provider, model = r.Provider, r.Model
-			if cause, note := s.heldRouteLocked(root, r, s.providerAvailableLocked(r.Provider), need); cause != "" {
-				leave := leaveOf(clientOfRoot(root))
-				if cause == RouteSuspended {
-					note = transferOffNoteFor(leave)
-				}
-				d := routeStop(req.Session, leave, r, cause, note)
-				return Simulation{Decision: d, Replacement: w, Context: s.cfg.ContextLimit(req.Model), Need: need}
+	if r := plan.held; r.Model != "" && !(r.Provider == provider && strings.EqualFold(r.Model, model)) {
+		provider, model = r.Provider, r.Model
+		if cause, note := s.heldRouteLocked(root, r, s.providerAvailableLocked(r.Provider), need); cause != "" {
+			leave := leaveOf(clientOfRoot(root))
+			if cause == RouteSuspended {
+				note = transferOffNoteFor(leave)
 			}
+			d := routeStop(req.Session, leave, r, cause, note)
+			return Simulation{Decision: d, Replacement: w, Context: s.cfg.ContextLimit(req.Model), Need: need}
 		}
 	}
 	v := s.servingLocked(provider, model, now)
@@ -178,7 +187,7 @@ func (s *State) eventsLocked(now time.Time) Events {
 		if b != nil && b.Reason != switchedReason && s.cfg.moveAfterIdle() > 0 && s.classifyLocked(s.creds[b.AuthID], model, now).Tier == 3 {
 			out.Move.add(b.LastUsed.Add(s.cfg.moveAfterIdle()))
 		}
-		if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok && r.Auto && s.cfg.returnAfterIdle() > 0 && policy.Automatic(s.cfg.ReplacementOrder, ProviderOfModel(r.From), r.From, r.Provider, r.Model) {
+		if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok && r.Auto && s.cfg.returnAfterIdle() > 0 && r.current(s.cfg) {
 			out.Return.add(r.At.Add(s.cfg.returnAfterIdle()))
 		}
 	}

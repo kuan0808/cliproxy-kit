@@ -795,6 +795,7 @@ func TestAnotherProviderRunsOnlyFromTheUsersRoute(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory(inventory)
 	s.UpdateRegistry(registered("claude-opus-5-5"))
+	codexWeek(s, c, "codex-a", 50)
 	s.SetConfig(Config{ReplacementOrder: map[string][]policy.Target{"claude:*": {ask(sol)}}})
 	avail := []string{"claude", "codex"}
 	setQuota(s, c, "claude-a", 0, 0.5, 24*time.Hour)

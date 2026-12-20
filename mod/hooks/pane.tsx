@@ -104,10 +104,16 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   // grown old shows "~".
   const lastRead = Math.max(0, ...Object.values(snap.providers).flatMap(v => v.credentials.flatMap(c => c.windows.map(w => Date.parse(w.observed_at) || 0))))
   const items: [string, string][] = [
-    // A step that is not automatic ends the walk: none after it is reached.
-    ...fallbacks.flatMap(([from, steps]) => steps.slice(0, steps.findIndex(s => s.mode !== 'auto') + 1 || steps.length).map(({ provider, model, mode, stop, offer }, i): [string, string] => {
-      const note = stop === 'unserved' ? ' · no account serves it' : stop === 'unchecked' ? ' · not checked' : ''
-      const how = mode === 'auto' ? note : offer === 'offered' ? `, your choice in the band${note}` : offer === 'used_up' ? ', used up for now' : ', stops here'
+    ...fallbacks.flatMap(([from, steps]) => steps.map(({ provider, model, stop, offer }, i): [string, string] => {
+      const reason: Record<string, string> = {
+        unserved: 'no account serves it',
+        unchecked: 'not checked',
+        context_unknown: 'unknown context limit',
+        target_unread: 'quota unknown',
+        transfer_manual: 'skipped, manual switch only',
+        transfer_off: 'skipped, provider switching off',
+      }
+      const how = offer === 'offered' ? ', your choice in the band' : offer === 'used_up' ? ', used up for now' : stop ? ` · ${reason[stop] ?? 'unavailable'}` : ''
       return [i === 0 ? `${sourceName(from)} used up` : '', `${i + 1}. ${model} (${title(provider)})${how}`]
     })),
     ['New sessions avoid', `accounts that have used over ${100 - snap.config.min_five_hour_left_percent}% of their 5-hour quota`],

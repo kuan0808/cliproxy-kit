@@ -217,6 +217,9 @@ export interface QuotaPilotPolicyTiming {
 /** The verdict of validate or preview on a draft. */
 export interface QuotaPilotPolicyVerdict {
   comparison?: {
+    routesEnding: number;
+    routesSuspended: number;
+    routesResuming: number;
     decision: QuotaPilotDecision | null;
     context: QuotaPilotContextLimit | null;
     fallback: QuotaPilotContextLimit | null;
@@ -248,10 +251,8 @@ export interface QuotaPilotPolicyVerdict {
 export interface QuotaPilotReplacementStep {
   provider: string;
   model: string;
-  /**
-   * For a step on another provider: crossing_unverified (a Google product), crossing_inactive,
-   * mapped_alert, transfer_manual or transfer_off.
-   */
+  outcome: string;
+  params: Record<string, string>;
   reasonCode: string;
 }
 
