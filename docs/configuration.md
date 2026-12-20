@@ -21,6 +21,27 @@ manual offers and automatic return follow the
 [routing rules](architecture.md#running-another-model-when-one-is-used-up). A `cross_provider`
 line left from before 0.3.0 is ignored.
 
+<details>
+<summary>The panel's routing page (路由編排) and quota-pilot</summary>
+
+quota-pilot picks the account of every Claude Code and Codex session. The routing page still decides
+requests without a session, such as a script calling the API, and providers quota-pilot does not
+read. Its preview does not know quota-pilot is there.
+
+| On the routing page | For a session quota-pilot picks for | Set it to |
+| --- | --- | --- |
+| Tiers (首選, 備用) | Ignored: a new session can get a 備用 account while 首選 is healthy | Every account in one tier; disable an account to keep sessions off it |
+| 同層分配 | No effect | 輪詢, the default |
+| 加權輪詢 with a weight of 0 | The account is hidden, as if disabled | Only to hide that account |
+| 啟用會話親和性 | No effect: quota-pilot binds sessions itself | Off |
+| 故障轉移: 重試輪數, 每輪最多憑證 | Needed: the retry inside a request runs in these rounds | 3 and 不限, the defaults; never 0 rounds |
+
+For a fallback such as `claude-fable: claude-opus-5-5`, also turn on the proxy's per-model cooldown
+for Claude (`upstream.claude.model-level-cooling: true`), or one Fable refusal holds the whole
+account back. The Ledger says beside such a rule when the setting is off or cannot be checked.
+
+</details>
+
 ### Policy v1
 
 **Before adopting v1**, back up the four settings above. Keep them if you rely on a fallback to
@@ -121,27 +142,6 @@ together. Verify the mode and the four controls before downgrading. Leaving both
 place can revive stale values on an older plugin. Settings' **Export current settings (backup)**
 gives those original fields, as the file holds them, before you adopt a policy. The full order is
 under [Update and uninstall](maintenance.md#update-and-uninstall).
-
-<details>
-<summary>The panel's routing page (路由編排) and quota-pilot</summary>
-
-quota-pilot picks the account of every Claude Code and Codex session. The routing page still decides
-requests without a session, such as a script calling the API, and providers quota-pilot does not
-read. Its preview does not know quota-pilot is there.
-
-| On the routing page | For a session quota-pilot picks for | Set it to |
-| --- | --- | --- |
-| Tiers (首選, 備用) | Ignored: a new session can get a 備用 account while 首選 is healthy | Every account in one tier; disable an account to keep sessions off it |
-| 同層分配 | No effect | 輪詢, the default |
-| 加權輪詢 with a weight of 0 | The account is hidden, as if disabled | Only to hide that account |
-| 啟用會話親和性 | No effect: quota-pilot binds sessions itself | Off |
-| 故障轉移: 重試輪數, 每輪最多憑證 | Needed: the retry inside a request runs in these rounds | 3 and 不限, the defaults; never 0 rounds |
-
-For a fallback such as `claude-fable: claude-opus-5-5`, also turn on the proxy's per-model cooldown
-for Claude (`upstream.claude.model-level-cooling: true`), or one Fable refusal holds the whole
-account back. The Ledger says beside such a rule when the setting is off or cannot be checked.
-
-</details>
 
 ### Band settings
 

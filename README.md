@@ -255,10 +255,12 @@ week after removal. Sharing a key shares control. The plugin reads no client fil
 <details>
 <summary>Build, test and release</summary>
 
+The first three commands test the plugin, the page (tests, lint, types, build) and the band.
+
 ```sh
-(cd plugin && go test ./...)                                   # the plugin
-(cd ui && bun install && bun run verify)                       # the page: tests, lint, types, build
-(cd mod && claude plugin test . && claude plugin validate .)   # the band
+(cd plugin && go test ./...)
+(cd ui && bun install && bun run verify)
+(cd mod && claude plugin test . && claude plugin validate .)
 python3 scripts/test_manual_routes.py                        # mixed bands and plugins, local v0.4.1 tag
 python3 scripts/test_legacy_parity.py                        # an unconverted install against 0.4.1, local v0.4.1 tag
 python3 scripts/test_upgrade_rollback.py                     # upgrade to this build and back, local v0.4.1 tag

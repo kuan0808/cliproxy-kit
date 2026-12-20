@@ -209,10 +209,12 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 <details>
 <summary>建置、測試與發布</summary>
 
+前三個指令依序測試外掛、頁面（測試、lint、型別、建置）和額度列。
+
 ```sh
-(cd plugin && go test ./...)                                   # 外掛
-(cd ui && bun install && bun run verify)                       # 頁面：測試、lint、型別、建置
-(cd mod && claude plugin test . && claude plugin validate .)   # 額度列
+(cd plugin && go test ./...)
+(cd ui && bun install && bun run verify)
+(cd mod && claude plugin test . && claude plugin validate .)
 python3 scripts/test_manual_routes.py                        # 用本機的 v0.4.1 標籤比對新舊額度列與外掛
 python3 scripts/test_legacy_parity.py                        # 用本機的 v0.4.1 標籤比對未轉換的安裝
 python3 scripts/test_upgrade_rollback.py                     # 用本機的 v0.4.1 標籤演練升級和還原

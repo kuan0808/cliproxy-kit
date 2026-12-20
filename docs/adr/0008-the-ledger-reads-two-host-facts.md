@@ -51,7 +51,7 @@ or an enabled account listing no models) `unchecked`, in the snapshot's `config.
 the band's pane and the ledger say so beside the rule. It does more than annotate: an unserved
 target stops the chain, so no route starts and the band offers none, before a session is sent to a
 model that would fail there and cool the account. The cooling half is not built: no host call hands
-a plugin the setting, and the [configuration guide](../configuration.md#policy-v1) asks the owner
+a plugin the setting, and the [configuration guide](../configuration.md#configuration) asks the owner
 to turn it on.
 
 Note, the cooling half: the page reads `upstream.claude.model-level-cooling` by its own path
