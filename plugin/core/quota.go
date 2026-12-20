@@ -668,14 +668,13 @@ func CodexCredits(body []byte) Credits {
 	return Credits{State: "unknown"}
 }
 
-// ExtraAmounts keeps Claude's units. DecimalPlaces gives the scale for display.
+// ExtraAmounts keeps Claude's units, hundredths of the currency.
 // These figures never participate in permission or routing decisions.
 type ExtraAmounts struct {
-	Currency      string  `json:"currency"`
-	DecimalPlaces int     `json:"decimal_places"`
-	MonthlyLimit  float64 `json:"monthly_limit"`
-	UsedCredits   float64 `json:"used_credits"`
-	Remaining     float64 `json:"remaining"`
+	Currency     string  `json:"currency"`
+	MonthlyLimit float64 `json:"monthly_limit"`
+	UsedCredits  float64 `json:"used_credits"`
+	Remaining    float64 `json:"remaining"`
 }
 
 // ExtraUsage describes the reading independently of the included quota.
@@ -718,11 +717,8 @@ var extraMembers = []string{"is_enabled", "monthly_limit", "used_credits", "util
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
 func extraAmounts(m map[string]json.RawMessage) *ExtraAmounts {
-	a := ExtraAmounts{DecimalPlaces: 2}
+	var a ExtraAmounts
 	if json.Unmarshal(m["currency"], &a.Currency) != nil || !currencyCode.MatchString(a.Currency) {
-		return nil
-	}
-	if raw, ok := m["decimal_places"]; ok && (string(raw) == "null" || json.Unmarshal(raw, &a.DecimalPlaces) != nil || a.DecimalPlaces < 0 || a.DecimalPlaces > 9) {
 		return nil
 	}
 	limit, validLimit := plainValue(m["monthly_limit"])
@@ -748,9 +744,7 @@ func claudeExtraUsage(body []byte) extraReading {
 		return extraReading{"unknown", "unknown", "extra_usage_unverified", "shape", nil}
 	}
 	r := extraStatus(m)
-	if !dup["decimal_places"] {
-		r.amounts = extraAmounts(m)
-	}
+	r.amounts = extraAmounts(m)
 	return r
 }
 

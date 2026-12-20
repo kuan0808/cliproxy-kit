@@ -94,7 +94,7 @@ still reach the fake upstream so their resulting identities can be compared.
 | Two Codex children and a fork | Children have distinct IDs with parent `codex:same`. The fork names `codex:old` as parent. | Withhold. Grouping usage under a parent cannot authorize a child or the parent. |
 | Cache only, cache override, conflicting turn metadata or mixed protocols | Cache alone gives `pck:same`. A differing session can become the thread's parent. A conflicting cache or turn thread can be ignored. A Claude header can win on Responses. | Withhold. Never guess an alias from a cache key or a reported thread. |
 | Two Codex creates on one downstream WebSocket | Both reach the hooks with the upgrade header, same session, scope and trace. Each gets distinct intercept and usage IDs without a proven per-frame join. | Withhold. A connection trace cannot attribute a turn. |
-| No accepted principal, raw authorization and session headers still present | Both native HTTP handlers extract the session. Scope is empty at routing, before auth and at the pick. No usage record is checked. | Withhold under active policy v1. |
+| No accepted principal, raw authorization and session headers still present | Both native HTTP handlers extract the session. Scope is empty at routing, before auth and at the pick. No usage record is checked. | Withhold. |
 | Two callers with the same thread, first answer held until the second succeeds | Same canonical ID, different scopes. Reusing the first key gives its original scope and a new HTTP trace. | Keep the callers separate. A shared key identifies one principal, never a particular human or their intent. |
 
 ### Support floor control

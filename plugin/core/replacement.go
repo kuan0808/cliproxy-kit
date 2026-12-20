@@ -189,12 +189,6 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 	for i, t := range order {
 		step := &w.Steps[i]
 		outcome, code, params := s.stepLocked(in, t, now)
-		// An exhausted manual target can give way to the next manual offer on
-		// that provider. Never resume automatic routing beyond a crossing.
-		if code == StepUsedUp && t.Provider != in.provider && i+1 < len(order) &&
-			order[i+1].Provider == t.Provider && order[i+1].Mode == "ask" {
-			outcome = StepSkipped
-		}
 		step.Outcome, step.ReasonCode, step.Reason, step.Params = outcome, code, replaceReasons[code], params
 		switch outcome {
 		case StepChosen:

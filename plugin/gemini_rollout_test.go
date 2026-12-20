@@ -252,11 +252,10 @@ func geminiTurn(t *testing.T, available ...string) (string, string) {
 	return target + ":" + model, stop
 }
 
-// A saved route to a Google product comes back on a restart, and is not
-// followed: the turn goes to the model the session asks for, as with no route, and nothing stops
-// it, with defaults or a policy that turns routes to another provider off. The band
-// names the route as not in effect and back clears it. A saved route to Codex still runs.
-func TestASavedGeminiRouteIsKeptButNotFollowed(t *testing.T) {
+// A saved route to a Google product is dropped when the state is read: the turn goes to the model
+// the session asks for, as with no route, and nothing stops it, with defaults or a policy that
+// turns routes to another provider off. A saved route to Codex still runs.
+func TestASavedGeminiRouteIsDropped(t *testing.T) {
 	for name, settings := range map[string]string{"defaults": "", "transfer off": modeSettings("off")} {
 		t.Run(name, func(t *testing.T) {
 			now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
@@ -271,24 +270,11 @@ func TestASavedGeminiRouteIsKeptButNotFollowed(t *testing.T) {
 			if err := json.Unmarshal(manualRead(t, "owner", nil, 200), &snap); err != nil || snap.Sessions["s1"] == nil {
 				t.Fatalf("no session: %v", err)
 			}
-			v := snap.Sessions["s1"]
-			if v.Route == nil || v.Route.Provider != "gemini" || v.Model != "claude-opus-5-5" ||
-				!strings.Contains(v.RouteNote, "not in effect") || !strings.Contains(v.RouteNote, "Use back") {
+			if v := snap.Sessions["s1"]; v.Route != nil || v.Model != "claude-opus-5-5" || v.RouteNote != "" {
 				t.Fatalf("the band shows route %+v on %s, note %q", v.Route, v.Model, v.RouteNote)
 			}
-			if _, kept := state.Export().Routes["claude:s1"]; !kept {
-				t.Fatal("the saved route was dropped unasked")
-			}
-			cmd := map[string]string{"command_id": "back", "session": "s1", "boot_id": "boot",
-				"created_at": now.Format("2006-01-02T15:04:05.000Z"), "action": "unroute"}
-			if err := json.Unmarshal(manualRead(t, "owner", cmd, 200), &snap); err != nil {
-				t.Fatal(err)
-			}
-			if ack := snap.Acks[len(snap.Acks)-1]; ack.Status != "applied" || snap.Sessions["s1"].Route != nil || snap.Sessions["s1"].RouteNote != "" {
-				t.Fatalf("back: %+v, session %+v", ack, snap.Sessions["s1"])
-			}
 			if _, kept := state.Export().Routes["claude:s1"]; kept {
-				t.Fatal("back left the route saved")
+				t.Fatal("the Gemini route was saved again")
 			}
 		})
 	}

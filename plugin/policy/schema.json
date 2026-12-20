@@ -189,6 +189,7 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "exclusiveMaximum": 100,
+          "multipleOf": 0.01,
           "default": 25,
           "x-help-id": "policy.min_five_hour_left_percent",
           "x-help": {
@@ -203,7 +204,7 @@
         "idle_poll_minutes": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 76861431,
+          "maximum": 1440,
           "default": 10,
           "x-help-id": "policy.idle_poll_minutes",
           "x-help": {

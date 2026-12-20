@@ -556,6 +556,13 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 }
 
+.footOrder {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
 .footItem {
   white-space: nowrap;
 }

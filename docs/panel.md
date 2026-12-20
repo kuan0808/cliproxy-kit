@@ -73,9 +73,7 @@ filter, the search and the window you look at, and it opens as you left it.
   requests and tokens over 7 or 30 days and never a share of a limit; requests that skip the proxy
   are not counted. Nothing moves a session to or from a Google product: a replacement step there
   stops its list with the reason, Settings shows a rule kept for one as never run, and the band's
-  route command and `quota-session` turn a Google session or destination away in words. A route
-  to one stays inactive. Press
-  **back** in the band to clear it. See
+  route command and `quota-session` turn a Google session or destination away in words. See
   [providers whose quota is not read](architecture.md#providers-whose-quota-is-not-read).
 - **Settings** lets you edit account order, replacement models, quotas and retry timings.
   Select a model to compare the draft pick with the running pick. Other views keep showing
@@ -152,8 +150,8 @@ limit used up), `extra_usage_left_unknown` (on, what is left not known), `extra_
 `extra_usage_unverified` (the reading mentions extra usage in a form not proven),
 `extra_usage_absent` (it does not mention it) or `extra_usage_unread` (no reading yet). The row
 shows the state and age (`read_at`, `stale`). Its optional `amounts` gives `currency`,
-`decimal_places`, `monthly_limit`, `used_credits` and `remaining`. Divide by ten raised to
-`decimal_places` for display. A [payer rule](configuration.md#claude-extra-usage) governs
+`monthly_limit`, `used_credits` and `remaining`, in hundredths of the currency: divide by 100
+for display. A [payer rule](configuration.md#claude-extra-usage) governs
 preference separately. Amounts stay in memory and in the live page.
 
 The same snapshot has a `preview`: which account a request for the model would get now, and why,

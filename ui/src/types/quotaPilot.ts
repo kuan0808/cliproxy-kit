@@ -248,14 +248,14 @@ export interface QuotaPilotSessionInUse {
 }
 
 /**
- * Claude extra usage as one usage answer said it: categories only, never an amount. Evidence
- * beside the included quota. An automatic payer rule or a valid one-time manual choice for a
+ * Claude extra usage as one usage answer said it, with its amounts when the answer carries them.
+ * Evidence beside the included quota. An automatic payer rule or a valid one-time manual choice for a
  * session can give the account preference.
  */
 export interface QuotaPilotExtraUsage {
   amounts?: {
     currency: string;
-    decimalPlaces: number;
+    /** Hundredths of the currency, as Claude reports them. */
     monthlyLimit: number;
     used: number;
     left: number;

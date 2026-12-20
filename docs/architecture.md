@@ -362,7 +362,8 @@ The route, Ledger and [preview](#policy-operations) use the same walk in
 
 The Claude Code band offers **use** when the order reaches a Claude to Codex `ask` step
 in `suggest` mode and the plugin can offer that target. It needs a Codex account and
-excludes a target known to be unserved or exhausted. An exhausted Codex step can yield to the next Codex offer. The choice takes a press. The
+excludes a target known to be unserved or exhausted. An exhausted Codex step stops the walk
+without an offer. The choice takes a press. The
 independent switch menu reads the proxy's `/v1/models` list and can use its last successful
 answer if refreshing fails. It does not depend on any replacement order.
 
@@ -477,8 +478,8 @@ balance left when known, read time and freshness.
 
 The weekly view uses `5h`, `7d` and Claude model weeks such as `7d_fable`.
 The full window view keeps duration, slot and family so a 30-day limit or a Codex
-family limit cannot be mistaken for a shared week. The state file stores those windows
-under `scoped` in the same write as the weekly readings. Credits stay in memory.
+family limit cannot be mistaken for a shared week. The state file stores every window with
+the weekly readings. Credits stay in memory.
 
 The live state and the report follow one set of window rules (`core/window.go`):
 
@@ -837,10 +838,9 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   band, disk snapshots, log and state file never contain them. A restart, a new login to another
   organization or a different account clears the reading to `extra_usage_unread`.
 - For display, `extra_usage.amounts` contains `monthly_limit`, `used_credits` and
-  `remaining` (limit minus use, floored at zero), with the reported `currency` and
-  `decimal_places`. The page scales the figures once, using hundredths when the scale is
-  absent. A missing currency, malformed or missing numbers or an invalid scale leaves
-  amounts unavailable. No other currency is substituted.
+  `remaining` (limit minus use, floored at zero), in hundredths of the reported `currency`.
+  The page divides each figure by 100. A missing currency or malformed or missing numbers
+  leaves amounts unavailable. No other currency is substituted.
 - The evidence for a payer decision is checked separately. It reads `is_enabled`,
   `monthly_limit`, `used_credits`, `utilization` and `currency`. `enabled` is `on`, `off`
   or `unknown`, and `left` is `some`, `none` or `unknown`. The first of these that applies, in this
@@ -949,8 +949,7 @@ No session moves to or from a Google product, as nothing proves its tools and co
 over. The band's `route` command to one is refused (`<product> shows usage only, so a route to it is
 not verified`); any command on a session whose root is not `claude:` or `codex:` is refused before
 it is read (`quota-pilot moves Claude Code and Codex sessions only`), though the proxy saw the
-session and its key served it. A saved route to one stays inactive: the session's turns go where they would with no route, and its `route_note` says the
-route is not in effect, for the band and `quota-session show`, until back clears it or it expires.
+session and its key served it. A saved route to one is dropped when the state file is read.
 The mapped alert and the switch menu never offer one, the replacement walk stops at a Google step
 (`crossing_unverified`) and runs no rule of a Google model (`provider_observed`), the
 [owned session](#the-owned-session) answers `no_session` for one, and `quota-session` turns a
@@ -1130,9 +1129,8 @@ duplicate keys and compiles the policy with the [schema](../plugin/policy/schema
 The loader, `go run ./cmd/check-policy` in `plugin/`, validation and preview use the same
 compiler. The checker reads a plugin stanza on standard input. A field outside the schema
 inside `policy` is an error. A sibling of `policy` belongs to the host and stays outside the
-revision. Values such as 31.125 percent and a 90-minute polling interval are valid.
-The maximum interval of 76,861,431 minutes leaves room for twice the interval plus five
-minutes in a Go duration.
+revision. The floor takes hundredths of a percent, such as 31.25, and the polling interval
+takes whole minutes from 1 to 1,440, such as 90.
 
 The compiler supplies defaults and hashes canonical JSON with SHA-256. Array order matters,
 mapping order does not. The host delivers a complete settings load. Applying it replaces

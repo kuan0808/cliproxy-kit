@@ -60,8 +60,8 @@ reports the applied digest and the reason for any rejected reload.
 
 | Field | How it works |
 | --- | --- |
-| `min_five_hour_left_percent` | Defaults to 25. Use a number strictly between 0 and 100, including fractions. New sessions prefer accounts above the floor unless the window resets soon. Plans without that window skip this check. |
-| `idle_poll_minutes` | Whole minutes between background checks while the proxy sees traffic. Default 10, range 1 to 76,861,431. |
+| `min_five_hour_left_percent` | Defaults to 25. Use 0.01 to 99.99, in hundredths. New sessions prefer accounts above the floor unless the window resets soon. Plans without that window skip this check. |
+| `idle_poll_minutes` | Whole minutes between background checks while the proxy sees traffic. Default 10, range 1 to 1,440 (one day). |
 | `context_lengths` | Override the context window for up to 256 models, each from 1 to 2,147,483,647 tokens. Set this for a custom target whose size is unknown. |
 | `account_order` | Rank equally ready accounts per provider by `reset_first`, `most_left` or `listed`. Use the Ledger's account references for a list. |
 | `switching` | Set `refill_soon_minutes` from 0 to 60 and `move_after_idle_hours` and `return_after_idle_hours` from 0 to 23. |

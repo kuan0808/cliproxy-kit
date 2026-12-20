@@ -630,22 +630,23 @@ func TestARequestSentBeforeThePolicyEditFinishesOnItsRoute(t *testing.T) {
 	}
 }
 
-func TestAnExhaustedManualTargetCanGiveWayToAnotherOffer(t *testing.T) {
+func TestAnExhaustedManualTargetStopsTheWalk(t *testing.T) {
 	s, c, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {ask(astra), ask(sol), auto(opus)}})
 	s.UpdateInventory(append(slices.Clone(inventory), CredInfo{ID: "codex-b", Provider: "codex"}))
 	s.UpdateRegistry(append(registered(fable, opus)[:2], Registered{ID: "codex-a", Provider: "codex", Models: []string{astra}},
 		Registered{ID: "codex-b", Provider: "codex", Models: []string{sol}}))
+	if offer, ok := s.alertLocked("claude", fable, c.t); !ok || offer.Model != astra {
+		t.Fatalf("expected the first Codex offer, got %+v", offer)
+	}
 	used := []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":100,"reset_after_seconds":86400}}}`)
 	s.ReadUsage("codex-a", "codex", used, c.t)
-	if offer, ok := s.alertLocked("claude", fable, c.t); !ok || offer.Model != sol {
-		t.Fatalf("expected the next Codex offer, got %+v", offer)
+	if offer, ok := s.alertLocked("claude", fable, c.t); ok {
+		t.Fatalf("offered past an exhausted manual step: %+v", offer)
 	}
-	if d := s.Route(in); d.Handled {
-		t.Fatalf("manual offer routed automatically: %+v", d)
-	}
-	s.ReadUsage("codex-b", "codex", used, c.t)
-	if _, ok := s.alertLocked("claude", fable, c.t); ok {
-		t.Fatal("offered an exhausted model")
+	w := s.replacementLocked(walkInput{provider: "claude", model: fable}, c.t)
+	if w.ReasonCode != ReplaceStepStopped || w.Steps[0].Outcome != StepStopped || w.Steps[0].ReasonCode != StepUsedUp ||
+		w.Steps[1].Outcome != StepNotReached {
+		t.Fatalf("walk %+v", w)
 	}
 	if d := s.Route(in); d.Handled {
 		t.Fatalf("continued past a manual crossing: %+v", d)

@@ -917,7 +917,7 @@ func TestClaudeAmountsUseTheReportedCurrency(t *testing.T) {
 		change string
 		show   bool
 	}{
-		{`currency="EUR"`, true}, {`currency="US"`, false}, {"-used_credits", false}, {"monthly_limit=null", false}, {"decimal_places=-1", false}, {"+decimal_places=3", false},
+		{`currency="EUR"`, true}, {`currency="US"`, false}, {"-used_credits", false}, {"monthly_limit=null", false},
 	} {
 		r := claudeExtraUsage([]byte(`{"extra_usage":` + proven(tc.change) + `}`))
 		if (r.amounts != nil) != tc.show || tc.show && (r.amounts.Currency != "EUR" || r.amounts.Remaining != 3750 || r.left != "unknown") {

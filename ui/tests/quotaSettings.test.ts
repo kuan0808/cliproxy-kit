@@ -97,7 +97,7 @@ const problemsOf = (policy: Effective) => {
     policy.min_five_hour_left_percent,
     (n) => n > 0 && n < 100
   );
-  number('policy.idle_poll_minutes', policy.idle_poll_minutes, (n) => n >= 1 && n <= 76861431);
+  number('policy.idle_poll_minutes', policy.idle_poll_minutes, (n) => n >= 1 && n <= 1440);
   number(
     'policy.switching.refill_soon_minutes',
     policy.switching.refill_soon_minutes,
@@ -800,7 +800,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
 
     await page.run(() => {
       type(FLOOR, '0');
-      type(POLL, '76861432');
+      type(POLL, '1441');
       type(REFILL, '');
       type(LONGEST, '20');
       type(FIRST, '40');
@@ -809,7 +809,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     const sent = lastBody('validate').policy;
     // An emptied field goes to the compiler empty; it is never sent as a zero.
     expect(sent.min_five_hour_left_percent).toBe(0);
-    expect(sent.idle_poll_minutes).toBe(76861432);
+    expect(sent.idle_poll_minutes).toBe(1441);
     expect(sent.switching.refill_soon_minutes).toBeNull();
     expect(sent.recovery).toEqual({
       ...DEFAULTS.recovery,
@@ -822,9 +822,9 @@ describe('Quota and waiting names each problem at its field and writes nothing (
 
     expect(errorOf(FLOOR)).toEqual({
       invalid: true,
-      error: 'Out of range. Enter more than 0% and less than 100%.',
+      error: 'Out of range. Enter more than 0% and less than 100%, with 2 decimal places at most.',
     });
-    expect(errorOf(POLL)).toEqual({ invalid: true, error: 'Out of range. Enter 1 to 76,861,431 minutes.' });
+    expect(errorOf(POLL)).toEqual({ invalid: true, error: 'Out of range. Enter 1 to 1,440 minutes.' });
     expect(errorOf(REFILL)).toEqual({ invalid: true, error: 'Empty. Enter 0 to 60 minutes.' });
     expect(errorOf(FIRST)).toEqual({
       invalid: true,

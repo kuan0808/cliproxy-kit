@@ -22,9 +22,9 @@ export function quotaPane(els: Els, P: Palette, head: RenderChildren[], items: S
   const rows = [...head]
   const keyWidth = Math.max(...items.map(r => r.label.length)) + 2
   rows.push(<Box key="rule" width={cols}>{bar(0, cols, P.track, true)}</Box>)
-  for (const { label, value, act } of items) {
+  for (const [i, { label, value, act }] of items.entries()) {
     rows.push(
-      <Box key={`set-${label}`} width={cols}>
+      <Box key={`set-${i}`} width={cols}>
         <Box width={keyWidth} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>
         <Text wrap="truncate-end">{value}</Text>
         {act?.run ? <Box paddingLeft={2} flexShrink={0}><Button key={act.key} label={act.label} plain onPress={act.run} /></Box> : null}
@@ -46,6 +46,13 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   const RESET = waits ? countedText(5).length : 8
   const barCells = Math.max(6, Math.min(24, cols - LABEL - PCT - RESET - 2))
   const title = (provider: string) => provider.charAt(0).toUpperCase() + provider.slice(1)
+  // A replacement order's key in words: any model of a provider, the models a prefix starts, or one model.
+  const sourceName = (from: string) => {
+    const at = from.indexOf(':')
+    const pattern = from.slice(at + 1)
+    if (pattern === '*') return `Any ${title(from.slice(0, at))} model`
+    return pattern.endsWith('*') ? `${pattern.slice(0, -1)} models` : pattern
+  }
   const rows: RenderChildren[] = []
   for (const [provider, view] of Object.entries(snap.providers)) {
     const health = view.health === 'healthy' ? ['ready', P.green] : view.health === 'exhausted' ? ['used up', P.red] : ['unknown', P.dim]
@@ -97,11 +104,10 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   // grown old shows "~".
   const lastRead = Math.max(0, ...Object.values(snap.providers).flatMap(v => v.credentials.flatMap(c => c.windows.map(w => Date.parse(w.observed_at) || 0))))
   const items: [string, string][] = [
-    ...fallbacks.flatMap(([from, steps]) => steps.map(({ provider, model, mode, stop }): [string, string] => {
+    ...fallbacks.flatMap(([from, steps]) => steps.map(({ provider, model, mode, stop }, i): [string, string] => {
       const note = stop === 'unserved' ? ' · no account serves it' : stop === 'unchecked' ? ' · not checked' : ''
-      const source = from.split(':')[1]!
-      const who = source === '*' ? title(from.split(':')[0]!) : source
-      return [`When ${who} is used up`, `${mode === 'auto' ? 'use' : 'ask for'} ${model} (${title(provider)})${note}`]
+      const ask = mode === 'auto' ? '' : ', your choice in the band'
+      return [i === 0 ? `${sourceName(from)} used up` : '', `${i + 1}. ${model} (${title(provider)})${ask}${note}`]
     })),
     ['New sessions avoid', `accounts that have used over ${100 - snap.config.min_five_hour_left_percent}% of their 5-hour quota`],
     ['Quota last read', lastRead ? (now - lastRead < 30_000 ? 'just now' : `${fmtDuration(now - lastRead)} ago`) : 'not yet'],

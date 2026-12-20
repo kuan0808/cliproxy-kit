@@ -290,8 +290,8 @@ func TestOnlyCompatibleWindowsReachTheWeeklyProjection(t *testing.T) {
 		t.Fatal("month in weekly log")
 	}
 	p := s.Export()
-	if p.SchemaVersion != 1 || len(p.Accounts["a"].Windows) != 0 {
-		t.Fatalf("weekly view %+v", p.Accounts)
+	if w := p.Accounts["a"].Windows; p.SchemaVersion != 1 || len(w) != 1 || w["30d"].DurationSeconds != 2592000 {
+		t.Fatalf("saved windows %+v", p.Accounts)
 	}
 	b, _ := json.Marshal(p)
 	if strings.Contains(string(b), "3456.789") || strings.Contains(string(b), "credits") {

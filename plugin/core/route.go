@@ -79,7 +79,7 @@ func (s *State) routeOfLocked(root, requested string) (Route, bool) {
 }
 
 func (s *State) routeActiveLocked(root string, r Route) bool {
-	return !s.transferOffLocked(root, r) && !Observed(r.Provider)
+	return !s.transferOffLocked(root, r)
 }
 
 const unverifiedCaller = "automatic fallback needs a caller the proxy accepted"
@@ -119,9 +119,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		available[strings.ToLower(p)] = true
 	}
 
-	// A route to a Google product counts as none: the session's turns go where they would without it.
 	r, routed := s.routeOfLocked(root, in.RequestedModel)
-	routed = routed && !Observed(r.Provider)
 	if routed && !s.routeActiveLocked(root, r) {
 		return RouteDecision{}
 	}
@@ -479,9 +477,8 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	}
 	from := ProviderOfModel(in.RequestedModel)
 	r, routed := s.routeOfLocked(root, in.RequestedModel)
-	// Another caller's request is not the route's to stop or to send elsewhere (see Route), and a
-	// route to a Google product is not followed: the request goes on as if there were none.
-	routed = routed && !s.mismatchLocked(root, in.Identity.Scope) && !Observed(r.Provider)
+	// Another caller's request is not the route's to stop or to send elsewhere (see Route).
+	routed = routed && !s.mismatchLocked(root, in.Identity.Scope)
 	redirect := routed && from != "" && !(r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel))
 
 	// A route the user chose to another provider, which the policy now turns off: suspended, so the

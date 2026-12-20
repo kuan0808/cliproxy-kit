@@ -386,7 +386,7 @@ func TestClaudeAmountsStayInMemoryAndTheLedger(t *testing.T) {
 			t.Fatalf("the reading: %s", model)
 		}
 		a := snap.Serving.Rows[0].ExtraUsage.Amounts
-		if a == nil || a.Currency != "USD" || a.MonthlyLimit != 8641 || a.UsedCredits != 2160.3 || a.Remaining != 6480.7 || a.DecimalPlaces != 2 {
+		if a == nil || a.Currency != "USD" || a.MonthlyLimit != 8641 || a.UsedCredits != 2160.3 || a.Remaining != 6480.7 {
 			t.Fatal("wrong ledger amounts")
 		}
 		outputs = append(outputs, string(mustJSON(t, state.BuildForModel("claude", "claude-opus-5-5", ""))), string(mustJSON(t, snap.Preview)))

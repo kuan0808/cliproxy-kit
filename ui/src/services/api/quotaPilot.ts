@@ -453,16 +453,11 @@ const normalizeExtraUsage = (value: unknown): QuotaPilotExtraUsage | null => {
   const amounts =
     isRecord(a) &&
     /^[A-Z]{3}$/.test(asString(a.currency)) &&
-    typeof a.decimal_places === 'number' &&
-    Number.isInteger(a.decimal_places) &&
-    a.decimal_places >= 0 &&
-    a.decimal_places <= 9 &&
     [a.monthly_limit, a.used_credits, a.remaining].every(
       (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0
     )
       ? {
           currency: asString(a.currency),
-          decimalPlaces: a.decimal_places,
           monthlyLimit: asNumber(a.monthly_limit),
           used: asNumber(a.used_credits),
           left: asNumber(a.remaining),

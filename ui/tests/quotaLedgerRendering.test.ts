@@ -223,12 +223,21 @@ describe('QuotaLedger rendering', () => {
     expect(updated).toContain('>Weekly Fable </span>20%<');
   });
 
-  test('a fallback is told twice: its rule in the footer, and the sessions that run it under their provider', () => {
+  test('a fallback is told twice: its order in the footer, and the sessions that run it under their provider', async () => {
     const fell = normalizeQuotaPilotSnapshot({
       ...rawSnapshot,
       config: {
         ...rawSnapshot.config,
-        fallback_map: { 'claude:claude-fable*': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' }], 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask' }] },
+        fallback_map: {
+          'claude:claude-fable*': [
+            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask' },
+          ],
+          'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask' }],
+          'claude:claude-opus-5-5': [
+            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
+          ],
+        },
       },
       providers: {
         ...rawSnapshot.providers,
@@ -240,8 +249,29 @@ describe('QuotaLedger rendering', () => {
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: fell, failure: null } });
     expect(markup).toContain('2 sessions run claude-opus-5-5 while claude-fable-5-2 is used up');
-    expect(markup).toContain('When claude:claude-fable* is used up: claude-opus-5-5 (Claude)<');
-    expect(markup).toContain('When claude:* is used up: gpt-6-sol (Codex)<');
+    expect(markup).toContain(
+      '<span>When a Claude model starting with claude-fable is used up:</span>' +
+        '<span class="footItem">1. claude-opus-5-5 (Claude)</span>' +
+        '<span class="footItem">2. gpt-6-sol (Codex), your choice in the band</span>'
+    );
+    expect(markup).toContain(
+      '<span>When any Claude model is used up:</span>' +
+        '<span class="footItem">1. gpt-6-sol (Codex), your choice in the band</span>'
+    );
+    expect(markup).toContain('<span>When claude-opus-5-5 (Claude) is used up:</span>');
+    expect(markup).not.toMatch(/claude:\*|claude-fable\*/);
+    try {
+      await i18n.changeLanguage('zh-TW');
+      const zh = render({ snapshot: { status: 'live', snapshot: fell, failure: null } });
+      expect(zh).toContain(
+        '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
+          '<span class="footItem">1. claude-opus-5-5（Claude）</span>' +
+          '<span class="footItem">2. gpt-6-sol（Codex），由你在狀態列選擇</span>'
+      );
+      expect(zh).toContain('<span>任何 Claude 模型用完時：</span>');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   test('a fallback rule says when no account serves its target, or the plugin could not check', () => {
@@ -258,10 +288,8 @@ describe('QuotaLedger rendering', () => {
       },
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: stopped, failure: null } });
-    expect(markup).toContain(
-      'When claude:claude-fable* is used up: claude-opus-5-5 (Claude) · no account serves it<'
-    );
-    expect(markup).toContain('When claude:claude-fable* is used up: gpt-6-sol (Codex) · not checked<');
+    expect(markup).toContain('>1. claude-opus-5-5 (Claude) · no account serves it<');
+    expect(markup).toContain('>2. gpt-6-sol (Codex), your choice in the band · not checked<');
   });
 
   test('live: a pool row per window, routing markers, stale marker and the footer line', () => {
@@ -296,7 +324,7 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('Stale <span class="ageValue">Updated 4 hours ago</span>');
     expect(markup).toContain('>Weekly </span>100%<');
     expect(markup).toContain('weekly quota used up');
-    expect(markup).toContain('When claude:* is used up: gpt-6-sol (Codex)<');
+    expect(markup).toContain('When any Claude model is used up:');
     expect(markup).toContain('Not reported'); // claude-b has no Fable window, claude-a does
     expect(markup).not.toContain('Seq ');
     expect(markup).toContain('>Plugin settings<');

@@ -212,7 +212,12 @@ func number(n *yaml.Node, f *field, path string) (any, *Problem) {
 	if !ok {
 		return nil, &Problem{path, "expected_number"}
 	}
-	if f.Type == "integer" && !exact.IsInt() {
+	if f.MultipleOf != 0 {
+		step, _ := new(big.Rat).SetString(fmt.Sprint(f.MultipleOf))
+		if !new(big.Rat).Quo(exact, step).IsInt() {
+			return nil, &Problem{path, "precision"}
+		}
+	} else if !exact.IsInt() {
 		return nil, &Problem{path, "expected_integer"}
 	}
 	val, _ := exact.Float64()

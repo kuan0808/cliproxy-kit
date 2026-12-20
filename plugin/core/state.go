@@ -699,18 +699,11 @@ func (s *State) canonicalLocked() map[string]string {
 // SavedAccount is the part of an account kept across restarts. The host's inventory, read again
 // at the first poll, drops one the proxy no longer holds.
 type SavedAccount struct {
-	Scoped   *SavedReadings    `json:"scoped,omitempty"`
 	Provider string            `json:"provider"`
 	Email    string            `json:"email,omitempty"`
 	Plan     string            `json:"plan,omitempty"`
 	Windows  map[string]Window `json:"windows,omitempty"`
 	Absent   []string          `json:"absent,omitempty"`
-}
-
-// SavedReadings is part of the same atomic write.
-type SavedReadings struct {
-	Version int               `json:"version"`
-	Windows map[string]Window `json:"windows"`
 }
 
 // SavedSession is the part of a session kept across restarts.
@@ -767,25 +760,15 @@ func (s *State) Export() Persisted {
 			continue
 		}
 		windows := make(map[string]Window, len(c.Windows))
-		var scoped *SavedReadings
 		for kind, w := range c.Windows {
-			if weeklyViewKind(kind) {
-				windows[kind] = w
-				continue
-			}
-			if scoped == nil {
-				scoped = &SavedReadings{Version: 1, Windows: map[string]Window{}}
-			}
-			scoped.Windows[kind] = w
+			windows[kind] = w
 		}
 		var absent []string
 		for kind := range c.Absent {
-			if weeklyViewKind(kind) {
-				absent = append(absent, kind)
-			}
+			absent = append(absent, kind)
 		}
 		sort.Strings(absent)
-		p.Accounts[id] = SavedAccount{Provider: c.Provider, Email: c.Email, Plan: c.Plan, Windows: windows, Absent: absent, Scoped: scoped}
+		p.Accounts[id] = SavedAccount{Provider: c.Provider, Email: c.Email, Plan: c.Plan, Windows: windows, Absent: absent}
 	}
 	p.Identities = map[string]Identity{}
 	for id, ident := range s.identities {
@@ -814,7 +797,7 @@ func (s *State) Import(p Persisted) {
 		}
 	}
 	for k, r := range p.Routes {
-		if r.Auto || r.Provider == "" || r.Model == "" {
+		if r.Auto || r.Provider == "" || r.Model == "" || Observed(r.Provider) {
 			continue
 		}
 		if now.Sub(r.At) <= r.ttl() {
@@ -860,18 +843,8 @@ func (s *State) Import(p Persisted) {
 			c.Plan = saved.Plan
 		}
 		windows := make([]Window, 0, len(saved.Windows))
-		if extra := saved.Scoped; extra != nil && extra.Version == 1 {
-			for kind, w := range extra.Windows {
-				if !weeklyViewKind(kind) && w.Kind == kind && w.DurationSeconds > 0 && w.Remaining >= 0 && w.Remaining <= 1 {
-					if w.ObservedAt.After(now.Add(time.Minute)) {
-						w.ObservedAt = time.Time{}
-					}
-					windows = append(windows, w)
-				}
-			}
-		}
 		for kind, w := range saved.Windows {
-			if !weeklyViewKind(kind) {
+			if !weeklyViewKind(kind) && (w.Kind != kind || w.DurationSeconds <= 0 || w.Remaining < 0 || w.Remaining > 1) {
 				continue
 			}
 			w.Kind = kind

@@ -177,7 +177,7 @@ func TestValidateOperation(t *testing.T) {
 		t.Fatalf("timing %s", doc.Raw)
 	}
 	// Every bad field is named at once, each at its own path, and a cross-field check still runs.
-	status, doc = validate(t, `{"min_five_hour_left_percent":0,"idle_poll_minutes":76861432,"recovery":{"first_rest_minutes":40,"max_rest_minutes":20},"context_lengths":{"claude-opus-5-5":null}}`)
+	status, doc = validate(t, `{"min_five_hour_left_percent":0,"idle_poll_minutes":1441,"recovery":{"first_rest_minutes":40,"max_rest_minutes":20},"context_lengths":{"claude-opus-5-5":null}}`)
 	if status != http.StatusUnprocessableEntity || doc.Get("timing").Exists() || doc.Get("errors").Raw != `[{"path":"policy.min_five_hour_left_percent","code":"out_of_range"},`+
 		`{"path":"policy.idle_poll_minutes","code":"out_of_range"},{"path":"policy.context_lengths[0]","code":"expected_number"},`+
 		`{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}]` {
@@ -185,7 +185,7 @@ func TestValidateOperation(t *testing.T) {
 	}
 	// A draft and the same document loaded as the settings file go through one compiler: the file
 	// names the first of validate's problems, and an emptied field is a missing number, never a zero.
-	bad := `{"min_five_hour_left_percent":0,"idle_poll_minutes":76861432,"switching":{"refill_soon_minutes":null},"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}}`
+	bad := `{"min_five_hour_left_percent":0,"idle_poll_minutes":1441,"switching":{"refill_soon_minutes":null},"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}}`
 	_, doc = validate(t, bad)
 	_, first := policy.Read([]byte(`{"policy":` + bad + `}`))
 	if fromFile, _ := json.Marshal(first); doc.Get("errors.0").Raw != string(fromFile) ||

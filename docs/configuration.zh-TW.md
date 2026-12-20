@@ -46,8 +46,8 @@ plugins:
 
 | 欄位 | 用法 |
 | --- | --- |
-| `min_five_hour_left_percent` | 預設 25，須大於 0 且小於 100，可用小數。新 session 優先使用達到門檻的帳號，即將重置時例外。沒有 5 小時限制的方案不套用。 |
-| `idle_poll_minutes` | proxy 有流量時，背景讀取額度的間隔。預設 10 分鐘，可填 1 到 76,861,431 的整數。 |
+| `min_five_hour_left_percent` | 預設 25，可填 0.01 到 99.99，最多兩位小數。新 session 優先使用達到門檻的帳號，即將重置時例外。沒有 5 小時限制的方案不套用。 |
+| `idle_poll_minutes` | proxy 有流量時，背景讀取額度的間隔。預設 10 分鐘，可填 1 到 1,440（一天）的整數。 |
 | `context_lengths` | 自訂模型的 context 大小。最多 256 個模型，每個模型 1 到 2,147,483,647 個 tokens。 |
 | `account_order` | 同樣可用的帳號依 `reset_first`、`most_left` 或 `listed` 排序。自訂清單使用帳本的帳號識別碼。 |
 | `switching` | `refill_soon_minutes` 可填 0 到 60，`move_after_idle_hours` 和 `return_after_idle_hours` 可填 0 到 23。 |

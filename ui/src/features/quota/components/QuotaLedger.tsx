@@ -311,29 +311,34 @@ export function QuotaLedgerView({
                   })}
             </p>
           )}
-          {Object.entries(live.config.fallbackMap).flatMap(([from, steps]) =>
-            steps.map(({ provider, model, stop }, index) => {
-                        const note =
-              stop === 'unserved'
-                ? t('quota_ledger.fallback_unserved')
-                : stop === 'unchecked'
-                  ? t('quota_ledger.fallback_unchecked')
-                  : !withinClaude(from, provider) || cooling === true || cooling === null
-                    ? ''
-                    : cooling === false
-                      ? t('quota_ledger.fallback_needs_cooling')
-                      : t('quota_ledger.fallback_cooling_unchecked');
-            return (
-              <span key={from + index} className={styles.footItem}>
-                {t('quota_ledger.fallback_rule', {
-                  from,
-                  model,
-                  provider: getTypeLabel(t, provider),
-                })}
-                {note && ` · ${note}`}
-              </span>
-            );
-          }))}
+          {Object.entries(live.config.fallbackMap).map(([from, steps]) => (
+            <span key={from} className={styles.footOrder}>
+              <span>{t('quota_ledger.fallback_order', { source: fallbackSource(t, from) })}</span>
+              {steps.map(({ provider, model, mode, stop }, index) => {
+                const note =
+                  stop === 'unserved'
+                    ? t('quota_ledger.fallback_unserved')
+                    : stop === 'unchecked'
+                      ? t('quota_ledger.fallback_unchecked')
+                      : !withinClaude(from, provider) || cooling === true || cooling === null
+                        ? ''
+                        : cooling === false
+                          ? t('quota_ledger.fallback_needs_cooling')
+                          : t('quota_ledger.fallback_cooling_unchecked');
+                const step = mode === 'auto' ? 'fallback_step' : 'fallback_step_ask';
+                return (
+                  <span key={index} className={styles.footItem}>
+                    {t(`quota_ledger.${step}`, {
+                      n: index + 1,
+                      model,
+                      provider: getTypeLabel(t, provider),
+                    })}
+                    {note && ` · ${note}`}
+                  </span>
+                );
+              })}
+            </span>
+          ))}
           <span className={styles.footEnd}>
             <ToggleSwitch
               name="show-emails"
@@ -898,12 +903,23 @@ function LedgerRowItem({
   );
 }
 
+/** A replacement order's key in words: any model of a provider, the models a prefix starts, or one model. */
+function fallbackSource(t: TFunction, from: string) {
+  const at = from.indexOf(':');
+  const provider = getTypeLabel(t, from.slice(0, at));
+  const pattern = from.slice(at + 1);
+  if (pattern === '*') return t('quota_ledger.fallback_source_any', { provider });
+  return pattern.endsWith('*')
+    ? t('quota_ledger.fallback_source_prefix', { prefix: pattern.slice(0, -1), provider })
+    : t('quota_ledger.fallback_source_model', { model: pattern, provider });
+}
+
 function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: number }) {
   const { t, i18n } = useTranslation();
   const a = reading.amounts;
-  const money = a && new Intl.NumberFormat(i18n.resolvedLanguage, {
-    minimumFractionDigits: a.decimalPlaces,
-    maximumFractionDigits: a.decimalPlaces,
+  const money = new Intl.NumberFormat(i18n.resolvedLanguage, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   });
   const kind = extraUsageKind(reading);
   const stale = reading.stale && reading.reasonCode !== 'extra_usage_unread';
@@ -918,12 +934,14 @@ function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: 
         {text}
         <ReadingAge at={reading.readAtMs} now={now} stale={stale} />
       </span>
-      {a && money && (
+      {a && (
         <dl className={styles.amounts}>
           {(['monthlyLimit', 'used', 'left'] as const).map((key) => (
             <div key={key}>
               <dt>{t(`quota_ledger.extra_${key}`)}</dt>
-              <dd>{a.currency} {money.format(a[key] / 10 ** a.decimalPlaces)}</dd>
+              <dd>
+                {a.currency} {money.format(a[key] / 100)}
+              </dd>
             </div>
           ))}
         </dl>

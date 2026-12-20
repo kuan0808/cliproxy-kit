@@ -162,10 +162,6 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 	return ""
 }
 
-// observedRouteNote follows the provider of a saved route to a Google product:
-// it is kept, not followed, until back clears it or it expires.
-const observedRouteNote = " shows usage only, so a route to it is not verified: the saved route is not in effect. Use back in the band to clear it."
-
 // switchedReason marks a binding the user chose.
 const switchedReason = "switched by user"
 
@@ -607,9 +603,6 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 		v.Route = &r
 		if s.transferOffLocked(root, r) {
 			v.RouteNote = transferOffNote
-		}
-		if Observed(r.Provider) {
-			v.RouteNote = r.Provider + observedRouteNote
 		}
 	}
 	now := s.now()

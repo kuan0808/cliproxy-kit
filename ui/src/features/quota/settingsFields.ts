@@ -95,6 +95,8 @@ export function problemText(
           });
     case 'out_of_range':
       return t('quota_settings.error_range', { range });
+    case 'precision':
+      return t('quota_settings.error_precision', { range });
     case 'incompatible_mode':
       return t('quota_settings.error_incompatible_mode');
     case 'above_max_rest':

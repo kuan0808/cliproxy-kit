@@ -39,6 +39,7 @@ type field struct {
 	Required                                                []string
 	Enum                                                    []any
 	Minimum, Maximum, ExclusiveMinimum, ExclusiveMaximum    *int
+	MultipleOf                                              float64
 	MaxProperties, MinItems, MaxItems, MinLength, MaxLength int
 	Pattern                                                 string
 	PropertyNames, Items                                    *field

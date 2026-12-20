@@ -158,11 +158,11 @@ check(f'Quota Pilot · every Claude account is resting · try again at {clock}, 
 
 # A route the proxy does not follow is shown with its note.
 kept = doc()
-kept['session']['route'] = {'provider': 'gemini', 'model': 'gemini-pro', 'auto': False, 'at': iso(-60)}
-kept['session']['route_note'] = 'gemini shows usage only, so a route to it is not verified: the saved route is not in effect. Use back in the band to clear it.'
+kept['session']['route'] = {'provider': 'codex', 'model': 'gpt-6-sol', 'auto': False, 'at': iso(-60)}
+kept['session']['route_note'] = 'Routes to another provider are off in the policy. Use back in the band to return to the model this session asks for.'
 answers[BASE + 'session'] = (200, kept)
 code, out, _ = run('show', '--session', SESSION)
-check(code == 0 and f"  routed to gemini-pro\n  {kept['session']['route_note']}\n" in out, f'route not in effect: {out!r}')
+check(code == 0 and f"  routed to gpt-6-sol\n  {kept['session']['route_note']}\n" in out, f'route not in effect: {out!r}')
 
 # The session's account gone from the proxy's list, and a session on no account yet.
 gone = doc(stop=stop('all_resting'))

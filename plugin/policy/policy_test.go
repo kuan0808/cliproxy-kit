@@ -29,10 +29,10 @@ enabled: true`,
 }
 
 func TestPollingRangeAndFractionalFloor(t *testing.T) {
-	for _, minutes := range []int{90, 76861431} {
-		doc := fmt.Sprintf("policy: {idle_poll_minutes: %d, min_five_hour_left_percent: 31.125}", minutes)
+	for _, minutes := range []int{90, 1440} {
+		doc := fmt.Sprintf("policy: {idle_poll_minutes: %d, min_five_hour_left_percent: 31.25}", minutes)
 		got, problem := policy.Read([]byte(doc))
-		if problem != nil || got.Revision.IdlePollMinutes != minutes || got.Revision.MinFiveHourLeftPercent != 31.125 {
+		if problem != nil || got.Revision.IdlePollMinutes != minutes || got.Revision.MinFiveHourLeftPercent != 31.25 {
 			t.Fatalf("settings: %+v, %v", got, problem)
 		}
 	}
@@ -46,10 +46,12 @@ func TestPolicyFileChecks(t *testing.T) {
 		{"policy: {recovery: {secret: value}}", "unknown_field"},
 		{"policy: {recovery: null}", "expected_object"},
 		{"policy: {idle_poll_minutes: 0}", "out_of_range"},
-		{"policy: {idle_poll_minutes: 76861432}", "out_of_range"},
+		{"policy: {idle_poll_minutes: 1441}", "out_of_range"},
 		{"policy: {idle_poll_minutes: 1.1}", "expected_integer"},
 		{"policy: {min_five_hour_left_percent: .nan}", "expected_number"},
 		{"policy: {min_five_hour_left_percent: .Inf}", "expected_number"},
+		{"policy: {min_five_hour_left_percent: 31.125}", "precision"},
+		{"policy: {min_five_hour_left_percent: 1.00000000000000001}", "precision"},
 		{"policy: {min_five_hour_left_percent: 100}", "out_of_range"},
 		{"policy: {min_five_hour_left_percent: 0}", "out_of_range"},
 		{"policy: {context_lengths: {M: 2, 'm[1m]': 3}}", "duplicate_key"},
@@ -121,7 +123,7 @@ func manySources(n int) string {
 // that stands in for it.
 func TestEveryProblemAtOnce(t *testing.T) {
 	for _, tc := range []struct{ doc, want string }{
-		{"policy: {min_five_hour_left_percent: 0, idle_poll_minutes: 76861432, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}, context_lengths: {m: 0, n: 5}}",
+		{"policy: {min_five_hour_left_percent: 0, idle_poll_minutes: 1441, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}, context_lengths: {m: 0, n: 5}}",
 			"policy.min_five_hour_left_percent: out_of_range|policy.idle_poll_minutes: out_of_range|policy.context_lengths[0]: out_of_range|policy.recovery.first_rest_minutes: above_max_rest"},
 		{"policy: {recovery: {first_rest_minutes: 61, max_rest_minutes: 20}}", "policy.recovery.first_rest_minutes: out_of_range"},
 		{"policy: {recovery: {first_rest_minutes: 40, max_rest_minutes: x}, switching: {refill_soon_minutes: 1.5, move_after_idle_hours: 24}}",

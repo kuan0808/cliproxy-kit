@@ -113,7 +113,6 @@ func (x *Selectors) List() []SelectorListing {
 // SavedSelectors is the association in the state file: each selector with the hash of the caller
 // scope it was minted for and its last request.
 type SavedSelectors struct {
-	Version int             `json:"version"`
 	Entries []SavedSelector `json:"entries"`
 }
 
@@ -129,7 +128,7 @@ func (x *Selectors) saved() *SavedSelectors {
 	if len(x.byScope) == 0 {
 		return nil
 	}
-	out := &SavedSelectors{Version: 1}
+	out := &SavedSelectors{}
 	for h, e := range x.byScope {
 		out.Entries = append(out.Entries, SavedSelector{Selector: e.name, ScopeHash: h, Last: e.last})
 	}
@@ -137,9 +136,9 @@ func (x *Selectors) saved() *SavedSelectors {
 	return out
 }
 
-// restore takes the saved association, version 1 only, each selector and scope once.
+// restore takes the saved association, each selector and scope once.
 func (x *Selectors) restore(saved *SavedSelectors) {
-	if saved == nil || saved.Version != 1 {
+	if saved == nil {
 		return
 	}
 	x.mu.Lock()

@@ -521,7 +521,7 @@ describe('the extra usage line', () => {
   test('shows the three amounts in the reported currency beside the reading and its age', () => {
     const pick = buildLedgerPick(viewWith((raw) => {
       Object.assign(raw.serving.rows[0].extra_usage!, {
-        amounts: { currency: 'EUR', decimal_places: 2, monthly_limit: 5000, used_credits: 1250, remaining: 3750 },
+        amounts: { currency: 'EUR', monthly_limit: 5000, used_credits: 1250, remaining: 3750 },
       });
     }));
     const lines = [text(ledger(pick))];

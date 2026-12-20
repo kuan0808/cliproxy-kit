@@ -110,7 +110,7 @@ func (s *State) verifyPrincipalLocked(sess *session, tr trace, u Usage, root str
 		return
 	}
 	delete(s.provisional, key)
-	if old, routed := s.routes[root]; routed && !Observed(old.Provider) && (!old.Auto || old.From == p.route.From) {
+	if old, routed := s.routes[root]; routed && (!old.Auto || old.From == p.route.From) {
 		return
 	}
 	r := p.route
