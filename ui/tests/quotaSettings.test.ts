@@ -778,6 +778,22 @@ describe('Settings follows the running status the Ledger shows', () => {
       en: 'Account order › entry 1 · Only Claude and Codex work here. Choose one of them.',
       zh: '帳號順序 › 第 1 項 · 這裡只支援 Claude 和 Codex。請改選其中之一。',
     },
+    // The bounds are the schema's for every context limit: 1 to 2,147,483,647 tokens.
+    {
+      problem: { path: 'policy.context_lengths[0]', code: 'out_of_range' },
+      en: 'Context limit › entry 1 · Out of range. Enter 1 to 2,147,483,647 tokens.',
+      zh: '對話長度上限 › 第 1 項 · 超出範圍。有效範圍：1 到 2,147,483,647 tokens。',
+    },
+    {
+      problem: { path: 'policy.claude_extra_usage[0].account_reference', code: 'invalid_name' },
+      en: 'Claude extra usage › entry 1 › account_reference · Not an account reference. Choose the account in Settings, or copy its reference from the Ledger.',
+      zh: 'Claude 額外用量 › 第 1 項 › account_reference · 不是帳號識別碼。請在設定頁選擇帳號，或從帳本複製它的識別碼。',
+    },
+    {
+      problem: { path: 'policy.claude_extra_usage[0].payer_scope', code: 'invalid_name' },
+      en: 'Claude extra usage › entry 1 › payer_scope · Not a caller selector. Choose the caller in Settings.',
+      zh: 'Claude 額外用量 › 第 1 項 › payer_scope · 不是呼叫端選擇器。請在設定頁選擇呼叫端。',
+    },
   ];
   for (const language of ['en', 'zh-TW'] as const)
     test(`a reload rejected from the file says where and why, in ${language}`, async () => {

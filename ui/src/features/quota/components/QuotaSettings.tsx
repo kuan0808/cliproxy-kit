@@ -1264,7 +1264,7 @@ function problemWords(
   problem: QuotaPilotPolicyProblem,
   editor: PolicyEditor
 ) {
-  return problemLine(t, problem, editor.schema?.fields[problem.path.replace(/^policy\./, '')], {
+  return problemLine(t, problem, editor.schema?.fields, {
     max: editor.history?.draft.recovery.max_rest_minutes,
   });
 }

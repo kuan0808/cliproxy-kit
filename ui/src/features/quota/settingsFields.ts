@@ -75,7 +75,14 @@ export function rangeText(t: TFunction, field: QuotaPilotPolicyField | undefined
   return decimals > 0 ? t('quota_settings.range_decimals', { range, decimals }) : range;
 }
 
-/** A compiler problem at its field, in words, with the field's range. */
+/** What a string in a field must be, by the field's name: an account, a caller, else a name. */
+const NAME_REASONS: Record<string, string> = {
+  account_reference: 'quota_settings.reason_invalid_reference',
+  accounts: 'quota_settings.reason_invalid_reference',
+  payer_scope: 'quota_settings.reason_invalid_selector',
+};
+
+/** A compiler problem at its field, in words, with the field's range when it is known. */
 export function problemText(
   t: TFunction,
   problem: QuotaPilotPolicyProblem,
@@ -85,18 +92,25 @@ export function problemText(
   locale?: string
 ) {
   const range = rangeText(t, field, locale);
+  const ranged = (key: string) =>
+    range ? t('quota_settings.error_with_range', { error: t(key), range }) : t(key);
   switch (problem.code) {
     case 'expected_number':
     case 'expected_integer':
-      return value === null
-        ? t('quota_settings.error_empty', { range })
-        : t(`quota_settings.error_${problem.code === 'expected_integer' ? 'integer' : 'number'}`, {
-            range,
-          });
+      return ranged(
+        value === null
+          ? 'quota_settings.error_empty'
+          : `quota_settings.error_${problem.code === 'expected_integer' ? 'integer' : 'number'}`
+      );
     case 'out_of_range':
-      return t('quota_settings.error_range', { range });
+      return ranged('quota_settings.error_range');
     case 'precision':
-      return t('quota_settings.error_precision', { range });
+      return ranged('quota_settings.error_precision');
+    case 'invalid_name':
+      return t(
+        NAME_REASONS[/(\w+)(?:\[\d+\])?$/.exec(problem.path)?.[1] ?? ''] ??
+          'quota_settings.reason_invalid_name'
+      );
     case 'incompatible_mode':
       return t('quota_settings.error_incompatible_mode');
     case 'above_max_rest':
@@ -149,17 +163,23 @@ export function problemPlace(t: TFunction, path: string) {
   ].join(' › ');
 }
 
+/** The schema's number field a problem is about: every context limit is `context_lengths`. */
+const schemaField = (
+  fields: Record<string, QuotaPilotPolicyField> | undefined,
+  path: string
+) => fields?.[path.replace(/^policy\./, '').replace(/^context_lengths\b.*$/, 'context_lengths')];
+
 /** A compiler problem no field holds, as one line: where it is, then what is wrong. */
 export function problemLine(
   t: TFunction,
   problem: QuotaPilotPolicyProblem,
-  field: QuotaPilotPolicyField | undefined,
+  fields: Record<string, QuotaPilotPolicyField> | undefined,
   draft: { max: unknown },
   locale?: string
 ) {
   return [
     problemPlace(t, problem.path),
-    problemText(t, problem, undefined, field, draft, locale),
+    problemText(t, problem, undefined, schemaField(fields, problem.path), draft, locale),
   ].join(' · ');
 }
 
