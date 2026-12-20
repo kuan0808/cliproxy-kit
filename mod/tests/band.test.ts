@@ -2935,6 +2935,12 @@ for (const [lang, words] of [
       expect(text).toContain(variant)
       expect(text).not.toMatch(/Send a turn|先用這個模型/)
     }
+    // Choosing the route's target directly leaves the route: the last request asked for another model.
+    selectedModel = 'claude-opus-5-5'
+    snapshot = sent('claude-fable-5-2', 'claude-opus-5-5', route)
+    const left = await reason()
+    expect(left).toContain(zh ? '先用這個模型送出一輪對話' : 'Send a turn on this model first')
+    expect(left).not.toMatch(/variant|變體/)
     // Back to the plain model after a 1M turn is a change: the variant no longer applies.
     selectedModel = 'claude-opus-5-5'
     snapshot = sent('claude-opus-5-5[1m]', 'claude-opus-5-5[1m]')
