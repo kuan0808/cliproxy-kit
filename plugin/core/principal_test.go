@@ -35,20 +35,20 @@ var fableOrder = map[string][]policy.Target{"claude:claude-fable*": {{Provider: 
 
 func policyFable(t *testing.T) (*State, *clock, RouteInput) {
 	t.Helper()
-	s, c, in := fableSetup(t, Config{Policy: policy.Status{Present: true, Mode: "policy"}, ReplacementOrder: fableOrder})
+	s, c, in := fableSetup(t, Config{ReplacementOrder: fableOrder})
 	s.UpdateRegistry(registered(fable, opus))
 	fableLeft(s, c, "claude-a", 0)
 	fableLeft(s, c, "claude-b", 0)
 	return s, c, in
 }
 
-// Under policy v1 a local automatic replacement is chosen for one caller's main turn, with no
+// A local automatic replacement is chosen for one caller's main turn, with no
 // earlier success, and becomes the session's route only when that turn succeeds for that caller.
 func TestAPolicyReplacementWaitsForItsCallersSuccess(t *testing.T) {
 	s, _, in := policyFable(t)
 	in.Identity = mainTurn("")
 	if d := s.Route(in); d.Handled || s.Build().Sessions["s1"].RouteNote != unverifiedCaller {
-		t.Fatalf("a header-only first turn was replaced under policy v1: %+v", d)
+		t.Fatalf("a header-only first turn was replaced: %+v", d)
 	}
 	in.Identity = mainTurn("scope-a")
 	if d := s.Route(in); !d.Handled || d.Model != opus || routeOf(s) != nil {
@@ -72,13 +72,17 @@ func TestAPolicyReplacementWaitsForItsCallersSuccess(t *testing.T) {
 	if d := interceptedAs(s, "t2", mainTurn("scope-a"), opus); d.Terminate {
 		t.Fatalf("the committed route was stopped: %+v", d)
 	}
+	in.Identity = mainTurn("")
+	if d := s.Route(in); d.Handled || d.Reason != ReasonMismatch {
+		t.Fatalf("a request without a caller inherited an automatic route: %+v", d)
+	}
 	in.Identity = mainTurn("scope-b")
 	if d := s.Route(in); d.Handled || d.Reason != ReasonMismatch {
 		t.Fatalf("another caller sending the same session id got its route: %+v", d)
 	}
 }
 
-// A route a verified turn committed under policy v1 is not saved: after a restart the owner's next
+// A route a verified turn committed is not saved: after a restart the owner's next
 // main turn makes a fresh provisional choice, rather than finding a route it cannot verify stopped.
 func TestACommittedPolicyRouteIsDecidedAfreshAfterARestart(t *testing.T) {
 	s, c, in := policyFable(t)
@@ -108,7 +112,7 @@ func TestACommittedPolicyRouteIsDecidedAfreshAfterARestart(t *testing.T) {
 	if d := interceptedAs(r, "t2", mainTurn("scope-a"), opus); d.Terminate {
 		t.Fatalf("the owner's turn was stopped after a restart: %+v", d)
 	}
-	if note := r.Build().Sessions["s1"].RouteNote; note == suspendedFallback {
+	if note := r.Build().Sessions["s1"].RouteNote; note != "" {
 		t.Fatal("the band shows the restored session suspended")
 	}
 }
@@ -196,7 +200,7 @@ func TestOnlyACorrelatedMainSuccessVerifiesThePrincipal(t *testing.T) {
 	}
 }
 
-// Requests other than a verified main turn never start a replacement under policy v1, and a turn
+// Requests other than a verified main turn never start a replacement, and a turn
 // sent before the session's next turn went elsewhere commits nothing.
 func TestOnlyAVerifiedMainTurnIsReplacedUnderPolicy(t *testing.T) {
 	for _, purpose := range []string{PurposeChild, PurposeFork, PurposeReview, PurposeSide, PurposeCompact, PurposeUnknown} {
@@ -226,52 +230,12 @@ func TestOnlyAVerifiedMainTurnIsReplacedUnderPolicy(t *testing.T) {
 	}
 }
 
-// S4: legacy settings keep the header-only first turn's replacement, durable at once; policy v1
-// needs an accepted caller; restoring legacy brings the old behaviour back. A legacy route keeps
-// its own caller apart from another sending the same header.
-func TestLegacyKeepsTheHeaderOnlyFirstTurnAcrossActivation(t *testing.T) {
-	legacy := Config{FallbackMap: map[string]string{"claude-fable": opus}}
-	active := Config{Policy: policy.Status{Present: true, Mode: "policy"}, ReplacementOrder: fableOrder}
-	for _, step := range []struct {
-		name  string
-		cfg   Config
-		route bool
-	}{{"upgraded legacy", legacy, true}, {"active policy v1", active, false}, {"restored legacy", legacy, true}} {
-		s, c, in := fableSetup(t, step.cfg)
-		s.UpdateRegistry(registered(fable, opus))
-		fableLeft(s, c, "claude-a", 0)
-		fableLeft(s, c, "claude-b", 0)
-		in.Identity = mainTurn("")
-		if d := s.Route(in); d.Handled != step.route || (routeOf(s) != nil) != step.route {
-			t.Fatalf("%s: header-only first turn %+v", step.name, d)
-		}
-	}
-	s, c, in := fableSetup(t, legacy)
-	fableLeft(s, c, "claude-a", 0)
-	fableLeft(s, c, "claude-b", 0)
-	in.Identity = mainTurn("scope-a")
-	if d := s.Route(in); !d.Handled {
-		t.Fatalf("legacy first turn with a caller: %+v", d)
-	}
-	in.Identity = mainTurn("scope-b")
-	if d := s.Route(in); d.Handled || d.Reason != ReasonMismatch {
-		t.Fatalf("another caller got the legacy route: %+v", d)
-	}
-	if d := interceptedAs(s, "t1", mainTurn("scope-b"), fable); d.Terminate {
-		t.Fatalf("another caller was stopped by the route: %+v", d)
-	}
-	in.Identity = mainTurn("")
-	if d := s.Route(in); !d.Handled {
-		t.Fatalf("a header-only request lost the legacy route: %+v", d)
-	}
-}
-
 // Codex Responses names no Claude Code session: its identity alone carries the root through
 // routing, interception and attribution.
 func TestACodexTurnIsAttributedByItsIdentityAlone(t *testing.T) {
 	s, _ := newTestState()
 	s.UpdateInventory(inventory)
-	s.SetConfig(Config{Policy: policy.Status{Present: true, Mode: "policy"}})
+	s.SetConfig(Config{})
 	id := RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t1", Purpose: PurposeMain}
 	if d := s.Route(RouteInput{RequestedModel: "gpt-6.3-astra", Available: []string{"codex"}, Identity: id}); d.Handled {
 		t.Fatalf("a Codex turn with nothing used up was routed: %+v", d)
@@ -291,10 +255,10 @@ func TestACodexSessionsOtherRequestsKeepTheirModelBesideItsRoute(t *testing.T) {
 	const asked, target = "gpt-6.1-sol", "gpt-6-sol"
 	s, _ := newTestState()
 	s.UpdateInventory(inventory)
-	s.SetConfig(Config{Policy: policy.Status{Present: true, Mode: "policy"}})
+	s.SetConfig(Config{})
 	s.sessionLocked("codex:t1", s.now()).Principal = "scope-a"
 	s.startRouteLocked("codex:t1", Route{Provider: "codex", Model: target, Auto: true, From: modelKey(asked), At: s.now(),
-		scope: "scope-a", qualified: true}, "auto", modelKey(asked), s.now())
+		scope: "scope-a"}, "auto", modelKey(asked), s.now())
 	for _, tc := range []struct {
 		kind, purpose, reason, path string
 		tools                       int

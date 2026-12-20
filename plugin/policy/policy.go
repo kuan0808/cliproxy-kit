@@ -19,11 +19,8 @@ import (
 var schema json.RawMessage
 
 type Status struct {
-	Rejection     *Problem `json:"rejection,omitempty"`
-	Present       bool     `json:"present"`
-	IgnoredFields []string `json:"ignored_fields,omitempty"`
-	Mode          string   `json:"mode"`
-	Digest        string   `json:"digest,omitempty"`
+	Rejection *Problem `json:"rejection,omitempty"`
+	Digest    string   `json:"digest,omitempty"`
 	// Load counts the host's deliveries of the settings this boot, the latest included, whether
 	// they ran or were turned away, so an editor can tell which load a rejection came from.
 	Load uint64 `json:"load,omitempty"`
@@ -42,7 +39,6 @@ type field struct {
 	Required                                                []string
 	Enum                                                    []any
 	Minimum, Maximum, ExclusiveMinimum, ExclusiveMaximum    *int
-	MultipleOf                                              float64
 	MaxProperties, MinItems, MaxItems, MinLength, MaxLength int
 	Pattern                                                 string
 	PropertyNames, Items                                    *field
@@ -66,7 +62,7 @@ var contract = func() map[string]*field {
 
 func Defaults() Revision {
 	var node yaml.Node
-	if err := node.Encode(map[string]any{"version": contract["policy"].Properties["version"].Const}); err != nil {
+	if err := node.Encode(map[string]any{}); err != nil {
 		panic(err)
 	}
 	rev, err := Compile(&node)
@@ -81,27 +77,19 @@ func Schema() json.RawMessage { return schema }
 
 // Locales are the languages every field's help is written in.
 func Locales() []string {
-	return slices.Sorted(maps.Keys(contract["policy"].Properties["version"].Help))
+	return slices.Sorted(maps.Keys(contract["policy"].Properties["idle_poll_minutes"].Help))
 }
-
-// defaultOnly are the option groups this build runs only at their defaults: no nondefault behavior
-// may silently run with the old evaluator. A slice that implements a group takes it off here,
-// which changes both what Compile accepts and what Capabilities reports. None is left: transfer
-// restricts the existing manual routes, and a reminder above zero is kept but sends nothing.
-var defaultOnly []string
 
 // OrderProviders are the providers whose picks quota-pilot makes, so the only ones an account order
 // can name: the proxy selects for every other one itself.
 var OrderProviders = []string{"claude", "codex"}
 
-// Capabilities says, for each policy option but the version, whether this build accepts a
+// Capabilities says, for each policy option, whether this build accepts a
 // value other than its default.
 func Capabilities() map[string]bool {
 	caps := map[string]bool{}
 	for name := range contract["policy"].Properties {
-		if name != "version" {
-			caps[name] = !slices.Contains(defaultOnly, name)
-		}
+		caps[name] = true
 	}
 	return caps
 }
@@ -129,9 +117,7 @@ func Compile(node *yaml.Node) (Revision, []*Problem) {
 		}
 		return true
 	}
-	// An empty payer rule list is its default and adds nothing to the canonical form: a policy that
-	// omits the list and one that lists no rule are one policy, with the digest it had before the
-	// list existed.
+	// An empty payer list and an omitted list have the same canonical form.
 	if rules, _ := root["claude_extra_usage"].([]any); len(rules) == 0 {
 		delete(root, "claude_extra_usage")
 	}
@@ -211,23 +197,6 @@ func Compile(node *yaml.Node) (Revision, []*Problem) {
 				break
 			}
 			rules[rule] = true
-		}
-	}
-	for _, name := range defaultOnly {
-		group, _ := root[name].(map[string]any)
-		fields := contract["policy"].Properties[name].Properties
-		if !clean("policy." + name) {
-			continue
-		}
-		if fields == nil && len(group) != 0 {
-			fail("policy."+name, "unsupported")
-			continue
-		}
-		for _, key := range slices.Sorted(maps.Keys(fields)) {
-			if group[key] != fields[key].Default {
-				fail("policy."+name+"."+key, "unsupported")
-				break
-			}
 		}
 	}
 	if problems != nil {

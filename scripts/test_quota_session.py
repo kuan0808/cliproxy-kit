@@ -1,6 +1,5 @@
 """Checks quota-session against a local stub of the proxy: it reads the session resource with the
-key and the session id, words each C3 stop reason as the band does, falls back to the accounts
-alone against quota-pilot 0.4.1, and switches only after a person says yes at a terminal, sending
+key and the session id, words each C3 stop reason as the band does, and switches only after a person says yes at a terminal, sending
 the generation it read and saying what the proxy answered:
 python3 scripts/test_quota_session.py
 
@@ -160,7 +159,7 @@ check(f'Quota Pilot · every Claude account is resting · try again at {clock}, 
 # A route the proxy does not follow is shown with its note.
 kept = doc()
 kept['session']['route'] = {'provider': 'gemini', 'model': 'gemini-pro', 'auto': False, 'at': iso(-60)}
-kept['session']['route_note'] = 'gemini shows usage only, so a route to it is not verified: the route an earlier version saved is not in effect. Use back in the band to clear it.'
+kept['session']['route_note'] = 'gemini shows usage only, so a route to it is not verified: the saved route is not in effect. Use back in the band to clear it.'
 answers[BASE + 'session'] = (200, kept)
 code, out, _ = run('show', '--session', SESSION)
 check(code == 0 and f"  routed to gemini-pro\n  {kept['session']['route_note']}\n" in out, f'route not in effect: {out!r}')
@@ -188,15 +187,6 @@ code, out, _ = run('show', '--session', SESSION)
 check(code == 0 and 'No session to show: this key owns no session by that id.' in out and 'Switch is not available' in out and 'codex  x•••' in out, f'not owned: {out!r}')
 code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
 check(code == 1 and 'cannot switch: this key owns no session by that id; nothing was sent' in out and all(c is None for *_, c in seen), f'not owned switch: {code} {out!r}')
-
-# quota-pilot 0.4.1: no session resource; the accounts from the pool, read only, and no switch.
-answers.pop(BASE + 'session')
-answers[BASE + 'pool'] = (200, {'schema_version': 1, 'accounts': [{'id': 'p1', 'label': 'a•••', 'provider': 'claude', 'disabled': False}], 'models': []})
-code, out, _ = run('show', '--session', SESSION)
-check(code == 0 and 'has no session resource (quota-pilot 0.4.1 or older)' in out and 'switch is not available' in out and 'claude a•••' in out, f'0.4.1 show: {out!r}')
-code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
-check(code == 3 and '[y/N]' not in out and all(c is None for *_, c in seen), f'0.4.1 switch: {code} {out!r}')
-answers.pop(BASE + 'pool')
 
 # A switch is asked at a terminal only: from a pipe nothing is sent, not even a read.
 answers[BASE + 'session'] = (200, doc())
@@ -315,12 +305,6 @@ code, out, _ = run('show', '--session', SESSION, cwd=os.path.join(MAIN, 'src'))
 check(code == 0 and told == [(BASE + 'session', '', '')], f'without the opt-in: {told}')
 code, out, _ = run('show', '--session', SESSION, env=OPT_IN, cwd=LOOSE)
 check(code == 0 and told == [(BASE + 'session', '', '')], f'outside a repository: {told}')
-# Against quota-pilot 0.4.1 the pool is read without it.
-answers[BASE + 'session'] = (404, '{}')
-answers[BASE + 'pool'] = (200, {'schema_version': 1, 'accounts': [{'id': 'p1', 'label': 'a•••', 'provider': 'claude', 'disabled': False}], 'models': []})
-code, out, _ = run('show', '--session', SESSION, env=OPT_IN, cwd=MAIN)
-check(code == 0 and [s for s in told if s[0] != BASE + 'session'] == [(BASE + 'pool', '', '')], f'to an older plugin: {told}')
-
 # watch prints the session, again only when it changes, and Ctrl-C ends it.
 answers[BASE + 'session'] = (200, doc(stop=stop('retry_unknown')))
 # A caught SIGINT resets to default across exec, so watch gets Ctrl-C even when this test inherited an ignore.

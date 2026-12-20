@@ -911,3 +911,17 @@ func TestExtraLeftNeedsAPositiveLimitAndAKnownUse(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeAmountsUseTheReportedCurrency(t *testing.T) {
+	for _, tc := range []struct {
+		change string
+		show   bool
+	}{
+		{`currency="EUR"`, true}, {`currency="US"`, false}, {"-used_credits", false}, {"monthly_limit=null", false}, {"decimal_places=-1", false}, {"+decimal_places=3", false},
+	} {
+		r := claudeExtraUsage([]byte(`{"extra_usage":` + proven(tc.change) + `}`))
+		if (r.amounts != nil) != tc.show || tc.show && (r.amounts.Currency != "EUR" || r.amounts.Remaining != 3750 || r.left != "unknown") {
+			t.Errorf("display or permission for %s", tc.change)
+		}
+	}
+}

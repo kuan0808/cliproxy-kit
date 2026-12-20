@@ -10,7 +10,6 @@ import type { Effective } from './policy.gen';
 export type QuotaPilotHealth = 'healthy' | 'exhausted' | 'unknown';
 
 export interface QuotaPilotWindow {
-  /** Older plugins report only five-hour and weekly windows. */
   reading?: {
     scope: string;
     durationSeconds: number;
@@ -84,9 +83,7 @@ export interface QuotaPilotFallback {
 }
 
 export interface QuotaPilotConfig {
-  fallbackMap: Record<string, string>;
-  /** Per fallback key, why its rule cannot run yet: 'unserved' (no account serves the target) or 'unchecked'. */
-  fallbackStops: Record<string, string>;
+  fallbackMap: Record<string, { provider: string; model: string; mode: string; stop: string }[]>;
   minFiveHourLeftPercent: number;
   idlePollMinutes: number;
 }
@@ -103,7 +100,7 @@ export interface QuotaPilotSnapshot {
   lastErrorAtMs: number | null;
   /** Sessions the plugin holds, most recently seen first. */
   sessions: QuotaPilotSessionInUse[];
-  /** Which settings run (docs/architecture.md, "Policy files"); null from a plugin before 0.5. */
+  /** Which settings run (docs/architecture.md, "Policy files"). */
   policy: QuotaPilotPolicyStatus | null;
   /**
    * Providers the proxy holds sign-ins of and quota-pilot reads no quota of (the Gemini API,
@@ -139,14 +136,8 @@ export interface QuotaPilotPolicyProblem {
   code: string;
 }
 
-/** What runs: `unconfigured`, `legacy`, `policy` or `safe`, with the running policy's digest. */
 export interface QuotaPilotPolicyStatus {
-  mode: string;
   digest: string;
-  /** The latest settings name a policy, so the panel's four flat fields are hidden. */
-  present: boolean;
-  /** Flat fields beside a policy: the policy alone runs and these are ignored. */
-  ignoredFields: string[];
   /** Why the latest settings were turned away; the previous ones still run. */
   rejection: QuotaPilotPolicyProblem | null;
   /**
@@ -191,81 +182,10 @@ export interface QuotaPilotPolicySchema {
   fields: Record<string, QuotaPilotPolicyField>;
   /** Which options this build runs at a value other than its default. */
   options: Record<string, boolean>;
-  /** Whether Settings may write; false until guarded writes are proven (docs/adr/0013). */
-  save: boolean;
   bootId: string;
-  /** This plugin's version, which a policy in the file needs at least. */
-  pluginVersion: string;
-  /** The proxy's CLIProxyAPI version as its answer named it (`X-CPA-VERSION`); '' if it did not. */
-  host: string;
   /** The server that answered (`X-CPA-SERVER-ID`); '' if it named none. */
   server: string;
-  /**
-   * The running status and, in policy or unconfigured mode, the running policy in full; while the
-   * four legacy fields run, them converted to a policy draft instead.
-   */
-  active: QuotaPilotPolicyStatus & {
-    effective: Effective | null;
-    converted: QuotaPilotConversion | null;
-  };
-}
-
-/**
- * What a reader must know about a legacy fallback_map key before converting it: `covers` (the
- * registered models it decides now, and any registered later whose name starts with it), `loop`,
- * `beyond_crossing`, `unresolved_target`, `skips_unserved`, `own_key`, and the blocking
- * `ambiguous_key` and `unknown_provider`.
- */
-export interface QuotaPilotConvertFlag {
-  code: string;
-  /** The legacy key, as the legacy settings match it (lower case). */
-  key: string;
-  /** The policy key it became; '' for a key left out. */
-  source: string;
-  models: string[];
-  blocking: boolean;
-}
-
-/** The four legacy fields as a policy draft, every other option at its default. */
-export interface QuotaPilotConversion {
-  policy: Effective;
-  flags: QuotaPilotConvertFlag[];
-}
-
-/**
- * One step of what happens once a model is used up on every account: `auto`, `alert` (the band's
- * use alert), `unserved` (no account serves it: the legacy fields stop there, a policy goes on), and
- * under a policy `ask`, `inactive`, `manual` or `off`.
- */
-export interface QuotaPilotOutcomeStep {
-  provider: string;
-  model: string;
-  kind: string;
-}
-
-/**
- * A registered model's outcome under the legacy fields and under a policy, side by side, with every
- * step served or, when `unserved` names one, with that step served by no account.
- */
-export interface QuotaPilotConvertOutcome {
-  provider: string;
-  model: string;
-  unserved: string;
-  legacyKey: string;
-  legacy: QuotaPilotOutcomeStep[];
-  source: string;
-  policy: QuotaPilotOutcomeStep[];
-  same: boolean;
-}
-
-/**
- * The `convert` answer: whether the fields sent are the ones that run, the four as read, their
- * conversion, and each affected model's outcome beside its outcome under the draft sent.
- */
-export interface QuotaPilotConvertAnswer extends QuotaPilotConversion {
-  running: boolean;
-  legacy: Record<string, unknown>;
-  outcomes: QuotaPilotConvertOutcome[];
+  active: QuotaPilotPolicyStatus & { effective: Effective | null };
 }
 
 /**
@@ -312,7 +232,7 @@ export interface QuotaPilotReplacementStep {
   model: string;
   /**
    * For a step on another provider: crossing_unverified (a Google product), crossing_inactive,
-   * legacy_alert, transfer_manual or transfer_off.
+   * mapped_alert, transfer_manual or transfer_off.
    */
   reasonCode: string;
 }
@@ -333,6 +253,13 @@ export interface QuotaPilotSessionInUse {
  * session can give the account preference.
  */
 export interface QuotaPilotExtraUsage {
+  amounts?: {
+    currency: string;
+    decimalPlaces: number;
+    monthlyLimit: number;
+    used: number;
+    left: number;
+  };
   enabled: string;
   left: string;
   /** `extra_usage_some_left`, `extra_usage_off`…: the page words it by this. */
@@ -368,7 +295,7 @@ export interface QuotaPilotServing {
   health: QuotaPilotHealth;
   accounts: number;
   rows: QuotaPilotServingRow[];
-  /** The model's context window under what runs; null from a plugin before 0.5. */
+  /** The model's context window under what runs. */
   context: QuotaPilotContextLimit | null;
 }
 

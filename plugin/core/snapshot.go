@@ -122,7 +122,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		// The switch record is written when the switch is applied, not at the new account's first
 		// answer, so it says when and why it was made.
 		if from != "" && from != c.ID {
-			s.movedLocked(c.Provider, root, root, from, c.ID, model, switchedReason, MoveUser, nil, now)
+			s.movedLocked(c.Provider, root, root, from, c.ID, model, MoveUser, nil, now)
 		}
 	case "route":
 		if cmd.Provider == "" || cmd.Model == "" {
@@ -162,9 +162,9 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 	return ""
 }
 
-// observedRouteNote follows the provider of a route to a Google product an earlier version saved:
+// observedRouteNote follows the provider of a saved route to a Google product:
 // it is kept, not followed, until back clears it or it expires.
-const observedRouteNote = " shows usage only, so a route to it is not verified: the route an earlier version saved is not in effect. Use back in the band to clear it."
+const observedRouteNote = " shows usage only, so a route to it is not verified: the saved route is not in effect. Use back in the band to clear it."
 
 // switchedReason marks a binding the user chose.
 const switchedReason = "switched by user"
@@ -209,16 +209,27 @@ type Snapshot struct {
 
 // SnapshotConfig exposes the settings the band and panel display.
 type SnapshotConfig struct {
-	FallbackMap            map[string]string `json:"fallback_map"`
-	MinFiveHourLeftPercent float64           `json:"min_five_hour_left_percent"`
-	IdlePollMinutes        int               `json:"idle_poll_minutes"`
-	// FallbackStops marks the fallback map's entries whose target cannot be checked or that no
-	// account serves (docs/adr/0008), by key: StopUnchecked or StopUnserved.
-	FallbackStops map[string]string `json:"fallback_stops,omitempty"`
-	// Transfer is the policy's transfer mode (transfer.go), absent under legacy settings: a band
-	// offers no route to another provider while it is off. A band that does not read it still has
-	// such a command turned away.
-	Transfer string `json:"transfer,omitempty"`
+	FallbackMap            map[string][]FallbackStep `json:"fallback_map"`
+	MinFiveHourLeftPercent float64                   `json:"min_five_hour_left_percent"`
+	IdlePollMinutes        int                       `json:"idle_poll_minutes"`
+	Transfer               string                    `json:"transfer,omitempty"`
+}
+
+type FallbackStep struct {
+	policy.Target
+	Stop string `json:"stop,omitempty"`
+}
+
+func (s *State) fallbacksLocked() map[string][]FallbackStep {
+	rules := make(map[string][]FallbackStep, len(s.cfg.ReplacementOrder))
+	for source, order := range s.cfg.ReplacementOrder {
+		steps := make([]FallbackStep, len(order))
+		for i, step := range order {
+			steps[i] = FallbackStep{step, s.targetLocked(step.Provider, step.Model)}
+		}
+		rules[source] = steps
+	}
+	return rules
 }
 
 // ProviderView lists a provider's credentials in routing order.
@@ -484,10 +495,9 @@ func (s *State) buildLocked() Snapshot {
 		Sequence:      s.sequence,
 		GeneratedAt:   now.UTC(),
 		Config: SnapshotConfig{
-			FallbackMap:            s.cfg.FallbackMap,
+			FallbackMap:            s.fallbacksLocked(),
 			MinFiveHourLeftPercent: s.cfg.MinFiveHourLeftPercent,
 			IdlePollMinutes:        s.cfg.IdlePollMinutes,
-			FallbackStops:          s.stopsLocked(),
 			Transfer:               s.cfg.Transfer,
 		},
 		Providers:   map[string]*ProviderView{},
@@ -595,9 +605,6 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 	v.Provider, v.Model = s.nextLocked(root, sess)
 	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok {
 		v.Route = &r
-		if r.Auto && !r.qualified && s.cfg.Policy.Mode == "policy" {
-			v.RouteNote = suspendedFallback
-		}
 		if s.transferOffLocked(root, r) {
 			v.RouteNote = transferOffNote
 		}
@@ -751,7 +758,7 @@ func (s *State) windowViewsLocked(c *Cred, now time.Time) []WindowView {
 		if v.DurationSeconds == 0 {
 			if k == KindFiveHour {
 				v.DurationSeconds = 18000
-			} else if legacyKind(k) {
+			} else if weeklyViewKind(k) {
 				v.DurationSeconds = 604800
 			}
 		}
@@ -831,9 +838,10 @@ func (s *State) contextsLocked() map[string]int {
 			models = append(models, r.Model)
 		}
 	}
-	for _, target := range s.cfg.FallbackMap {
-		_, model := fallbackTarget(target)
-		models = append(models, model)
+	for _, order := range s.cfg.ReplacementOrder {
+		for _, step := range order {
+			models = append(models, step.Model)
+		}
 	}
 	for _, model := range models {
 		if n := s.contextLengthLocked(model); n > 0 && model != "" {
@@ -852,7 +860,7 @@ func (s *State) BuildForBand(session, model, client string) Snapshot {
 }
 
 // Band takes a conditional command with the same owner check as Owned. Its acknowledgement
-// belongs to that read alone. Legacy band reads and commands need no new rights.
+// belongs to that read alone.
 func (s *State) Band(session, model, client, scope string, cmd *Command) Snapshot {
 	s.mu.Lock()
 	root, reason := s.ownedLocked("claude:"+session, client, scope)
@@ -920,8 +928,8 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	maskProviders(snap.Providers)
 	for _, pv := range snap.Providers {
 		for _, c := range pv.Credentials {
-			c.Absent = slices.DeleteFunc(c.Absent, func(k string) bool { return !legacyKind(k) })
-			c.Windows = slices.DeleteFunc(c.Windows, func(w WindowView) bool { return !legacyKind(w.Kind) })
+			c.Absent = slices.DeleteFunc(c.Absent, func(k string) bool { return !weeklyViewKind(k) })
+			c.Windows = slices.DeleteFunc(c.Windows, func(w WindowView) bool { return !weeklyViewKind(w.Kind) })
 		}
 	}
 	for _, v := range snap.Sessions {

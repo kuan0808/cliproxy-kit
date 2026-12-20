@@ -51,13 +51,9 @@ type RouteInput struct {
 	Available      []string
 	InventoryRead  string
 	QuotaRead      string
-	// Turn lets the legacy router establish or reconsider an automatic route.
-	// It does not prove that the request came from the main conversation.
-	Turn bool
-	// Identity is who sent the request and why. Under policy v1 it alone decides a main turn.
-	Identity RouteIdentity
+	Identity       RouteIdentity
 	// Facts is what the request asks of the models it names, read as its interception reads them:
-	// under policy v1 an automatic payer rule may serve the requested model before any replacement.
+	// an automatic payer rule may serve the requested model before any replacement.
 	Facts RequestFacts
 }
 
@@ -82,23 +78,11 @@ func (s *State) routeOfLocked(root, requested string) (Route, bool) {
 	return r, ok && (r.From == "" || r.From == modelKey(requested))
 }
 
-// routeActiveLocked is whether the session's route runs: not an automatic one policy v1 did not
-// commit, nor one to another provider the policy turned off (transfer.go), nor one to a Google
-// product, which an earlier version could save and this one does not verify (observed.go).
 func (s *State) routeActiveLocked(root string, r Route) bool {
-	return (!r.Auto || r.qualified || !s.scopedLocked()) && !s.transferOffLocked(root, r) && !Observed(r.Provider)
+	return !s.transferOffLocked(root, r) && !Observed(r.Provider)
 }
 
-// scopedLocked is policy v1 in effect: an automatic replacement then needs a verified caller.
-func (s *State) scopedLocked() bool {
-	return s.cfg.Policy.Mode == "policy" || s.cfg.Policy.Mode == "safe"
-}
-
-// unverifiedCaller is the route note of a turn policy v1 cannot replace automatically: the session
-// header alone does not say who sent it.
-const unverifiedCaller = "automatic fallback needs a caller the proxy accepted; a session header alone is not enough under policy v1"
-
-const suspendedFallback = "Automatic fallback is suspended. The old route has no verified caller scope. Use back in the band or restore the previous settings."
+const unverifiedCaller = "automatic fallback needs a caller the proxy accepted"
 
 // Route checks saved routes before consulting the fallback map. A new automatic route
 // needs fresh evidence of exhaustion and a target that fits the request. Keep suspended
@@ -109,13 +93,12 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	now := s.now()
 	s.lastActivity = now
 	from := ProviderOfModel(in.RequestedModel)
-	scoped := s.scopedLocked()
 	root := ""
 	switch {
 	case in.Session != "":
 		root = rootFromRaw(in.Session)
-	case scoped && in.Identity.Main():
-		root = in.Identity.Root // a native session without Claude Code's header, under policy v1
+	case in.Identity.Main():
+		root = in.Identity.Root // a native session without Claude Code's header
 	}
 	if root == "" || from == "" {
 		return RouteDecision{}
@@ -125,14 +108,9 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	if s.mismatchLocked(root, in.Identity.Scope) {
 		return RouteDecision{Reason: ReasonMismatch}
 	}
-	// Under policy v1 only the native signals and the caller decide a main turn.
-	turn := in.Turn
-	if scoped {
-		turn = in.Identity.Purpose == PurposeMain
-	}
-	in.Turn = turn
+	turn := in.Identity.Purpose == PurposeMain
 	sess := s.sessionLocked(root, now)
-	if in.Turn && sess.RequestedModel != in.RequestedModel {
+	if turn && sess.RequestedModel != in.RequestedModel {
 		sess.RequestedModel = in.RequestedModel
 		s.dirty = true
 	}
@@ -147,30 +125,23 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	if routed && !s.routeActiveLocked(root, r) {
 		return RouteDecision{}
 	}
-	// Under policy v1 an automatic route runs only while the requested model's order names its
+	// An automatic route runs only while the requested model's order names its
 	// target as an automatic step: once an edit drops it, the route ends before this request is
 	// sent, and the request decides again from that order.
-	if routed && r.Auto && scoped && !policy.Automatic(s.cfg.ReplacementOrder, from, in.RequestedModel, r.Provider, r.Model) {
+	if routed && r.Auto && !policy.Automatic(s.cfg.ReplacementOrder, from, in.RequestedModel, r.Provider, r.Model) {
 		delete(s.routes, root)
 		s.routeLineLocked(EventRouteEnd, root, r, "policy", "", now)
 		s.dirty = true
 		routed = false
 	}
 	// An automatic route is decided again when going back costs nothing (what it stood in for can
-	// serve, and the session has rested past its cache), or when its own target has run out. Under
-	// policy v1 both read the model's exact serving set, as the walk does, and a target no enabled
+	// serve, and the session has rested past its cache), or when its own target has run out.
+	// Both read the model's exact serving set, as the walk does, and a target no enabled
 	// account serves is decided again too.
-	if routed && r.Auto && in.Turn && in.InventoryRead != "failed" && in.QuotaRead != "failed" {
-		var health string
-		var gone bool
-		if scoped {
-			health = s.servingLocked(from, in.RequestedModel, now).Health
-			v := s.servingLocked(r.Provider, r.Model, now)
-			gone = v.Health == "exhausted" || v.Status == StopUnserved
-		} else {
-			health = s.healthLocked(from, in.RequestedModel, now)
-			gone = s.healthLocked(r.Provider, r.Model, now) == "exhausted"
-		}
+	if routed && r.Auto && turn && in.InventoryRead != "failed" && in.QuotaRead != "failed" {
+		health := s.servingLocked(from, in.RequestedModel, now).Health
+		v := s.servingLocked(r.Provider, r.Model, now)
+		gone := v.Health == "exhausted" || v.Status == StopUnserved
 		rested := s.cfg.returnAfterIdle() > 0 && now.Sub(r.At) >= s.cfg.returnAfterIdle()
 		free := rested && health == "healthy"
 		if free || gone {
@@ -203,7 +174,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		} else {
 			note = s.fitsLocked(r.Model, needOf(sess, in))
 		}
-		if in.Turn {
+		if turn {
 			s.noteLocked(sess, note)
 		}
 		if note != "" {
@@ -212,109 +183,27 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		return RouteDecision{Handled: true, Provider: r.Provider, Model: r.Model, Reason: "session routed to " + r.Model}
 	}
 
-	// Without a route, the note says why the fallback could not run; each turn of the conversation
-	// decides it afresh, so it clears once the reason is gone. Under policy v1 the requested model's
-	// own order decides (replacement.go); the flat map is legacy settings' alone.
-	to, note := Route{}, ""
-	switch {
-	case scoped:
-		w := s.replacementLocked(walkInput{provider: from, model: in.RequestedModel, need: needOf(sess, in), identity: in.Identity,
-			facts: in.Facts}, now)
-		if w.chosen != nil {
-			to = Route{Provider: w.chosen.Provider, Model: w.chosen.Model, From: modelKey(in.RequestedModel)}
-		}
-		note = w.note()
-	case s.healthLocked(from, in.RequestedModel, now) == "exhausted":
-		to, note = s.fallbackLocked(s.cfg.FallbackMap, from, in.RequestedModel, available, now, true)
-		if to.Model != "" {
-			if note = s.fitsLocked(to.Model, needOf(sess, in)); note != "" {
-				to = Route{}
-			}
-		}
-	}
-	if to.Model == "" || !in.Turn {
-		if in.Turn {
-			s.noteLocked(sess, note)
-		}
+	if !turn {
 		return RouteDecision{}
 	}
-	if scoped && !in.Identity.Main() {
+	w := s.replacementLocked(walkInput{provider: from, model: in.RequestedModel, need: needOf(sess, in),
+		identity: in.Identity, facts: in.Facts}, now)
+	if w.chosen == nil {
+		s.noteLocked(sess, w.note())
+		return RouteDecision{}
+	}
+	if !in.Identity.Main() {
 		s.noteLocked(sess, unverifiedCaller)
 		return RouteDecision{Reason: in.Identity.Reason}
 	}
 	if now.Sub(s.inventoryAt) > inventoryFresh {
 		return RouteDecision{Recheck: in.InventoryRead == ""}
 	}
-	to.At, to.Auto = now, true
-	reason := modelKey(in.RequestedModel) + " used up; automatic fallback"
+	to := Route{Provider: w.chosen.Provider, Model: w.chosen.Model, From: modelKey(in.RequestedModel), At: now, Auto: true}
 	s.noteLocked(sess, "")
-	if scoped {
-		// Chosen for this caller's turn alone: it becomes the session's route once a turn it served
-		// succeeds (verifyPrincipalLocked), and is never another caller's.
-		s.provisional[provisionalOf(in.Identity, in.RequestedModel, sess.Generation)] = provisional{route: to, at: now}
-		return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: reason}
-	}
-	to.scope = in.Identity.Scope
-	s.startRouteLocked(root, to, "auto", modelKey(in.RequestedModel), now)
-	s.dirty = true
-	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: reason}
-}
-
-// fallbackOf is what a fallback map names for a model: the entry of the longest key its id starts
-// with, else its provider's, and that key. A value is a model, or provider:model.
-func fallbackOf(m map[string]string, source, model string) (key, provider, target string) {
-	id, key := modelKey(model), source
-	for k := range m {
-		if k != "" && strings.HasPrefix(id, k) && (len(k) > len(key) || !strings.HasPrefix(id, key)) {
-			key = k
-		}
-	}
-	provider, target = fallbackTarget(m[key])
-	return key, provider, target
-}
-
-// fallbackTarget reads a fallback map value: "provider:model", or a model of the provider its id
-// names.
-func fallbackTarget(value string) (provider, model string) {
-	if p, m, ok := strings.Cut(value, ":"); ok {
-		return strings.ToLower(strings.TrimSpace(p)), strings.TrimSpace(m)
-	}
-	return ProviderOfModel(value), strings.TrimSpace(value)
-}
-
-// fallbackLocked follows the fallback map from a model that is used up on every account to the
-// first model that can serve: what the map names for it, and for that in turn when it is used up
-// too. An automatic lookup stops silently at a provider boundary. Only a manual route command
-// can authorize crossing it.
-func (s *State) fallbackLocked(m map[string]string, from, requested string, available map[string]bool, now time.Time, automatic bool) (Route, string) {
-	seen := map[string]bool{from + ":" + modelKey(requested): true}
-	for source, model := from, requested; ; {
-		_, provider, target := fallbackOf(m, source, model)
-		crossing := provider != from
-		switch {
-		case automatic && crossing:
-			return Route{}, ""
-		case target == "" || provider == "" || seen[provider+":"+modelKey(target)]:
-			if model == requested {
-				return Route{}, from + " is used up and no fallback is configured"
-			}
-			return Route{}, from + " is used up, and so is what it falls back to"
-		case !available[provider]:
-			return Route{}, from + " is used up and its fallback " + provider + " has no account on the proxy"
-		case s.targetLocked(provider, target) == StopUnserved:
-			return Route{}, from + " is used up and no account serves its fallback " + target
-		}
-		seen[provider+":"+modelKey(target)] = true
-		if s.healthLocked(provider, target, now) == "exhausted" {
-			source, model = provider, target
-			continue
-		}
-		to := Route{Provider: provider, Model: target}
-		if !crossing {
-			to.From = modelKey(requested) // it stands in for the model asked alone
-		}
-		return to, ""
-	}
+	// Only this caller's correlated main success commits the route.
+	s.provisional[provisionalOf(in.Identity, in.RequestedModel, sess.Generation)] = provisional{route: to, at: now}
+	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: to.From + " used up; automatic fallback"}
 }
 
 // The two stops a fallback rule can carry: no enabled account of its provider serves the target,
@@ -355,24 +244,6 @@ func (s *State) targetLocked(provider, model string) string {
 		return StopUnchecked
 	}
 	return StopUnserved
-}
-
-// stopsLocked is, per fallback map entry, the stop its target carries; nil when none does.
-func (s *State) stopsLocked() map[string]string {
-	var stops map[string]string
-	for key, value := range s.cfg.FallbackMap {
-		provider, target := fallbackTarget(value)
-		if target == "" {
-			continue
-		}
-		if stop := s.targetLocked(provider, target); stop != "" {
-			if stops == nil {
-				stops = map[string]string{}
-			}
-			stops[key] = stop
-		}
-	}
-	return stops
 }
 
 // startRouteLocked sets a session's route and writes its start, after the end of the route it
@@ -586,12 +457,12 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	}
 	// Route roots a Codex request only for a scoped main turn, so any other Codex request was never
 	// the route's to send and is not its to stop.
-	if root == "" || in.Format == "openai-response" && !(s.scopedLocked() && in.Identity.Main()) {
+	if root == "" || in.Format == "openai-response" && !in.Identity.Main() {
 		return InterceptDecision{}
 	}
 	// A turn a local automatic replacement chosen for this caller sent to its target: a route in all
 	// but name until it succeeds, so a thread it carries cannot run there either.
-	if s.scopedLocked() && in.Identity.Main() {
+	if in.Identity.Main() {
 		if p, ok := s.provisional[provisionalOf(in.Identity, in.RequestedModel, generation)]; ok && strings.EqualFold(in.Model, p.route.Model) {
 			if in.Thread != "" {
 				s.replayLineLocked(in, root, "route", now)
@@ -612,9 +483,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	// route to a Google product is not followed: the request goes on as if there were none.
 	routed = routed && !s.mismatchLocked(root, in.Identity.Scope) && !Observed(r.Provider)
 	redirect := routed && from != "" && !(r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel))
-	if redirect && r.Auto && !r.qualified && s.cfg.Policy.Mode == "policy" {
-		return InterceptDecision{Terminate: true, Message: suspendedFallback}
-	}
+
 	// A route the user chose to another provider, which the policy now turns off: suspended, so the
 	// request goes neither there nor, unasked, back to the model the session asks for.
 	if redirect && s.transferOffLocked(root, r) {

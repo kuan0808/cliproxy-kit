@@ -24,7 +24,7 @@ const SNAP: Snap = {
   boot_id: 'b1',
   sequence: 7,
   generated_at: iso(-5_000),
-  config: { fallback_map: { claude: 'codex:gpt-6-sol' }, min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
+  config: { fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask' }] }, transfer: 'suggest', min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
   providers: {
     claude: {
       health: 'healthy',
@@ -745,7 +745,7 @@ test('quota pane lists every window kind for every account and says what the set
     expect(await pane.find({ text: /^Weekly Opus$/ })).toBeDefined()
     expect(await pane.find({ text: /^no such limit$/ })).toBeDefined()
     expect(await pane.find({ text: /^this session$/ })).toBeDefined()
-    expect(await pane.find({ text: /^use gpt-6-sol \(Codex\)$/ })).toBeDefined()
+    expect(await pane.find({ text: /^ask for gpt-6-sol \(Codex\)$/ })).toBeDefined()
     const unread = await pane.find({ key: 'w-claude-d-7d_fable' })
     expect((unread?.children[2] as { props: { width: number } })?.props.width).toBe(26)
     await pane.unmount()
@@ -861,7 +861,7 @@ const stepReplies = (on: On) => on('turn.step', async function* (_$, e) {
 const routeSnapshotForReply = (target: string, sequence: number): Snap => ({
   ...SNAP,
   sequence,
-  config: { ...SNAP.config, fallback_map: { 'claude-fable': target || 'claude-opus-5-5' } },
+  config: { ...SNAP.config, fallback_map: { 'claude:claude-fable*': [{ provider: 'claude', model: target || 'claude-opus-5-5', mode: 'auto' }] } },
   sessions: { s1: {
     ...SNAP.sessions.s1!, model: target || 'claude-fable-5-2', requested_model: 'claude-fable-5-2',
     served_auth_id: 'claude-d',
@@ -1431,21 +1431,6 @@ test("a handoff note follows the reader's own prompt when there is one, and the 
   expect(forks[1]).toMatch(/^Three bullet points: what is done, what is next, what to avoid\.\n\nYour latest reply, which may be missing from this request, was:\nDone\.\n\nThe new session gets this message from the user right after the note:\nthen the tests$/)
 })
 
-// 0.3.0 took holding a message and keeping the cache warm out: what set them still loads, and does
-// nothing.
-test('settings and a launcher of an older band load, and an idle session neither holds a message nor calls the model', { options: { holdColdDefault: true, keepWarmDefault: true, keepWarm: 3, confirmColdAbove: 0 } }, async ($, on) => {
-  const clock = stubSession(on, SNAP, { ...LOCAL_ENV, CLAUDE_CODE_PROMPT_CACHE_TTL: '5m', QUOTA_BAND_UNATTENDED: '1' })
-  stepReplies(on)
-  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await reply($)
-  await minutes(clock, 20)
-  expect(forks).toHaveLength(0)
-  expect(await $.prompt.submit(composer('the login page next'))).toMatchObject({ text: 'the login page next' })
-  const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
-  expect(await pane.find({ text: /^at any size, while the cache is warm$/ })).toBeDefined()
-  await pane.unmount()
-})
-
 test('with confirmColdAbove 0 a switch while the cache is warm asks first', { options: { confirmColdAbove: 0 } }, async ($, on) => {
   stubSession(on, SNAP)
   stepReplies(on)
@@ -1469,16 +1454,22 @@ test('the pane says which fallback no account serves, and which the plugin could
     ...SNAP,
     config: {
       ...SNAP.config,
-      fallback_map: { 'claude-fable': 'claude-opus-5-5', claude: 'codex:gpt-6-sol', 'claude-haiku': 'claude-sonnet-5-5', 'claude-opus': 'gpt-6.1-sol' },
-      fallback_stops: { 'claude-fable': 'unserved', claude: 'unchecked' },
+      fallback_map: {
+        'claude:claude-fable*': [
+          { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: 'unserved' },
+          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked' },
+        ],
+        'claude:claude-haiku*': [{ provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' }],
+        'claude:claude-opus*': [{ provider: 'codex', model: 'gpt-6.1-sol', mode: 'ask' }],
+      },
     },
   })
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
-  expect(await pane.find({ text: /^use claude-opus-5-5 · no account serves it$/ })).toBeDefined()
-  expect(await pane.find({ text: /^use gpt-6-sol \(Codex\) · not checked$/ })).toBeDefined()
-  expect(await pane.find({ text: /^use claude-sonnet-5-5$/ })).toBeDefined()
-  expect(await pane.find({ text: /^use gpt-6\.1-sol$/ })).toBeDefined()
+  expect(await pane.find({ text: /^use claude-opus-5-5 \(Claude\) · no account serves it$/ })).toBeDefined()
+  expect(await pane.find({ text: /^ask for gpt-6-sol \(Codex\) · not checked$/ })).toBeDefined()
+  expect(await pane.find({ text: /^use claude-sonnet-5-5 \(Claude\)$/ })).toBeDefined()
+  expect(await pane.find({ text: /^ask for gpt-6\.1-sol \(Codex\)$/ })).toBeDefined()
   await pane.unmount()
 })
 
@@ -1558,7 +1549,7 @@ test('a move offers switch back while the plugin says the account it left can ta
     sessions: {
       s1: {
         ...SNAP.sessions.s1!, auth_id: 'claude-k', served_auth_id: 'claude-k', switch_back: switchBack,
-        last_switch: { from: 'claude-d', to: 'claude-k', at: new Date(clock.now() - 60_000).toISOString(), reason: 'previous account unavailable; weekly quota resets soonest', kind, cause: { kind: 'overloaded', status: 529, count: 1 } },
+        last_switch: { from: 'claude-d', to: 'claude-k', at: new Date(clock.now() - 60_000).toISOString(), kind, cause: { kind: 'overloaded', status: 529, count: 1 } },
       },
     },
   })
@@ -1740,13 +1731,13 @@ describe('the live rows', () => {
     }, act).top
   const proxy = (skew: number) => NOW - skew
 
-  test('the band uses the serialized core offer despite zero-reset quota windows', () => {
+  test('the band uses the serialized core offer despite quota windows with no reset', () => {
     const offered: Snap = {
       ...SNAP,
-      config: { ...SNAP.config, fallback_map: { 'claude-fable': 'claude-opus-5-5', claude: 'codex:gpt-6-sol' } },
+      config: { ...SNAP.config, fallback_map: { 'claude:claude-fable*': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' }], 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask' }] } },
       providers: { claude: { ...SNAP.providers.claude!, credentials: SNAP.providers.claude!.credentials.map(c => ({
         ...c, windows: [...c.windows, ...['7d_fable', '7d_opus'].map(kind => ({
-          kind, label: kind, remaining: 0, reset_at: '0001-01-01T00:00:00Z', observed_at: iso(0), stale: false,
+          kind, label: kind, remaining: 0, observed_at: iso(0), stale: false,
         }))],
       })) }, codex: { health: 'healthy', credentials: [{ ...SNAP.providers.claude!.credentials[0]!, id: 'codex-x', auth_index: '3', label: 'x•••' }] } },
       sessions: { s1: { ...SNAP.sessions.s1!, model: 'claude-fable-5-2', fallback: { provider: 'codex', model: 'gpt-6-sol' } } },
@@ -2123,7 +2114,7 @@ test('ok on the fallback note and on the move note, in turn: neither comes back'
     ...SNAP,
     sessions: { s1: {
       ...SNAP.sessions.s1!, model: 'claude-opus-5-5', requested_model: 'claude-fable-5-2', route, auth_id: 'claude-k', auth_label: 'k•••',
-      last_switch: { from: 'claude-d', to: 'claude-k', at: iso(-5 * 60_000), reason: '', kind: 'quota', cause: { reason: 'Weekly Fable quota used up' } },
+      last_switch: { from: 'claude-d', to: 'claude-k', at: iso(-5 * 60_000), kind: 'quota', cause: { reason: 'Weekly Fable quota used up' } },
     } },
   })
   selectedModel = 'claude-fable-5-2'
@@ -2163,7 +2154,7 @@ for (const representation of ['local selection', 'proxied turn'] as const) {
       const session: Snap['sessions'][string] = {
         ...SNAP.sessions.s1!, model: route.model, requested_model: route.from, route, auth_id: 'claude-k', auth_label: 'k•••',
         ...(note === 'move'
-          ? { last_switch: { from: 'claude-d', to: 'claude-k', at: iso(-60_000), reason: '', kind: 'quota', cause: { reason: 'Weekly Fable quota used up' } } }
+          ? { last_switch: { from: 'claude-d', to: 'claude-k', at: iso(-60_000), kind: 'quota', cause: { reason: 'Weekly Fable quota used up' } } }
           : { retry_outcome: { account: 'claude-k', cause: { kind: 'overloaded', status: 529 }, tries: 1, after_ms: 61_000, cache_read: 400_000, at: iso(-60_000) } }),
       }
       const clock = stubSession(on, { ...SNAP, sessions: { s1: session } })
@@ -2594,7 +2585,6 @@ describe('stop reasons', () => {
     expect(top({ ...SNAP, stop: cooling })?.title).toBe(want)
     // Another model than the one the band named: the band waits for its next read.
     expect(top(fresh, { ...SESSION, model: 'claude-sonnet-5-5' })).toBeNull()
-    // A plugin before 0.5 sends none: the band is as it was.
     expect(top({ ...SNAP, sessions: {} })).toBeNull()
     expect(top(SNAP)).toBeNull()
   })
@@ -2622,7 +2612,7 @@ describe('stop reasons', () => {
     expect(used?.acts.map(a => a.label)).toEqual(['use gpt-6-sol'])
     const moved: Snap = {
       ...SNAP, stop: cooling,
-      sessions: { s1: { ...SNAP.sessions.s1!, last_switch: { from: 'claude-k', to: 'claude-d', at: iso(-60_000), reason: 'switched by user', kind: 'user' } } },
+      sessions: { s1: { ...SNAP.sessions.s1!, last_switch: { from: 'claude-k', to: 'claude-d', at: iso(-60_000), kind: 'user' } } },
     }
     expect(top(moved)?.title).toMatch(/^Quota Pilot · /)
     expect(top({ ...moved, stop: undefined })?.title).toBe('Switched k••• → d••• · switched by you')
@@ -2803,13 +2793,10 @@ test('a stale or refused press never claims a switch or exposes the server reaso
   expect(commands).toHaveLength(1)
 })
 
-test('no preference on a legacy reply, missing proof, changed model or 1M selection', async ($, on) => {
+test('no preference with missing proof, changed model or 1M selection', async ($, on) => {
   const doc = extraSnap()
   const clock = stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
-  const legacy = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(80, false) })
-  expect(await legacy.find({ key: 'extra' })).toBeUndefined()
-  await legacy.unmount()
   for (const [model, generation, name] of [
     [doc.sessions.s1!.model, undefined, selector], ['sonnet', 0, selector],
     ['opus[1m]', 0, selector], [doc.sessions.s1!.model, 0, 'secret-canary'],

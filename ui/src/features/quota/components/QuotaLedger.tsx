@@ -110,7 +110,9 @@ export function QuotaLedger(props: QuotaLedgerProps) {
   const session = previewedSession(live?.sessions ?? [], choice, chosenSession);
   const pick = useQuotaPilotPick(choice, session, live?.generatedAtMs ?? null);
   const cooling = useClaudeModelCooling(
-    Object.entries(live?.config.fallbackMap ?? {}).some(([from, to]) => withinClaude(from, to)),
+    Object.entries(live?.config.fallbackMap ?? {}).some(([from, steps]) =>
+      steps.some((step) => withinClaude(from, step.provider))
+    ),
     live?.generatedAtMs ?? null
   );
 
@@ -230,12 +232,6 @@ export function QuotaLedgerView({
           {t('quota_pilot.not_updated', { why: failureText(t, snapshot.failure) })}
         </p>
       )}
-      {live?.policy && live.policy.ignoredFields.length > 0 && (
-        <p className={styles.notUpdated} role="status">
-          {t('quota_settings.mixed', { fields: live.policy.ignoredFields.join(', ') })}
-        </p>
-      )}
-
       {/* A Google product's tab has no pick to preview: the proxy picks its sign-ins. */}
       {live && !live.observed[tab] && (
         <PickPanel
@@ -315,35 +311,29 @@ export function QuotaLedgerView({
                   })}
             </p>
           )}
-          {Object.entries(live.config.fallbackMap).map(([from, to]) => {
-            // A key is a provider, or the start of a model id, shown as written; a target a model
-            // whose id names its provider, or provider:model. A rule no account can run says so.
-            const fromName = live.providers[from] ? getTypeLabel(t, from) : from;
-            const [provider, model] = to.includes(':') ? to.split(':') : ['', to];
-            const stop = live.config.fallbackStops[from];
-            const note =
+          {Object.entries(live.config.fallbackMap).flatMap(([from, steps]) =>
+            steps.map(({ provider, model, stop }, index) => {
+                        const note =
               stop === 'unserved'
                 ? t('quota_ledger.fallback_unserved')
                 : stop === 'unchecked'
                   ? t('quota_ledger.fallback_unchecked')
-                  : !withinClaude(from, to) || cooling === true || cooling === null
+                  : !withinClaude(from, provider) || cooling === true || cooling === null
                     ? ''
                     : cooling === false
                       ? t('quota_ledger.fallback_needs_cooling')
                       : t('quota_ledger.fallback_cooling_unchecked');
             return (
-              <span key={from} className={styles.footItem}>
-                {provider
-                  ? t('quota_ledger.fallback_rule', {
-                      from: fromName,
-                      model,
-                      provider: getTypeLabel(t, provider),
-                    })
-                  : t('quota_ledger.fallback_rule_model', { from: fromName, model })}
+              <span key={from + index} className={styles.footItem}>
+                {t('quota_ledger.fallback_rule', {
+                  from,
+                  model,
+                  provider: getTypeLabel(t, provider),
+                })}
                 {note && ` · ${note}`}
               </span>
             );
-          })}
+          }))}
           <span className={styles.footEnd}>
             <ToggleSwitch
               name="show-emails"
@@ -908,13 +898,13 @@ function LedgerRowItem({
   );
 }
 
-/**
- * Show the last Claude extra usage reading and its age separately from included quota, with no
- * amount or action. When on, explain the automatic payer rule and the session's one-time manual
- * choice. Claude may still charge even when neither preference applies.
- */
 function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: number }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const a = reading.amounts;
+  const money = a && new Intl.NumberFormat(i18n.resolvedLanguage, {
+    minimumFractionDigits: a.decimalPlaces,
+    maximumFractionDigits: a.decimalPlaces,
+  });
   const kind = extraUsageKind(reading);
   const stale = reading.stale && reading.reasonCode !== 'extra_usage_unread';
   const text = kind.known
@@ -928,6 +918,16 @@ function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: 
         {text}
         <ReadingAge at={reading.readAtMs} now={now} stale={stale} />
       </span>
+      {a && money && (
+        <dl className={styles.amounts}>
+          {(['monthlyLimit', 'used', 'left'] as const).map((key) => (
+            <div key={key}>
+              <dt>{t(`quota_ledger.extra_${key}`)}</dt>
+              <dd>{a.currency} {money.format(a[key] / 10 ** a.decimalPlaces)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {kind.on && <span className={styles.extraNote}>{t('quota_ledger.extra_note')}</span>}
     </div>
   );

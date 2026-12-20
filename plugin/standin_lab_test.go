@@ -124,11 +124,7 @@ func TestStandInLab(t *testing.T) {
 	// A fallback to another provider, whose target the Codex accounts serve: the ledger's footer
 	// names it with the band's offer. LAB_POLICY names a settings file to load in its place, as
 	// the host delivers one, to see the page under a policy.
-	state.SetConfig(core.Config{FallbackMap: map[string]string{"claude": "codex:" + gptM}})
-	// LAB_VERSION stamps the plugin's version, as a release build is, for Settings' export.
-	if v := os.Getenv("LAB_VERSION"); v != "" {
-		version = v
-	}
+	load(t, "policy: {fallback_map: {'claude:*': [{provider: codex, model: "+gptM+", mode: ask}]}}")
 	if file := os.Getenv("LAB_POLICY"); file != "" {
 		yaml, err := os.ReadFile(file)
 		if err != nil {
@@ -279,9 +275,9 @@ func TestStandInLab(t *testing.T) {
 			model = gptM
 		}
 		state.Observe(core.Usage{Provider: a.provider, Model: model, SessionID: a.provider + ":s", AuthID: a.id, RequestedAt: now.Add(-time.Minute), ResponseHeader: h})
-		// The Claude poll's usage answer, with the same windows and made-up extra usage with no
-		// amount: on with what is left unknown for ada, off for cy, not mentioned for bo.
-		if extra, ok := map[string]string{ada: `,"extra_usage":{"is_enabled":true,"user_disabled":false,"disabled_reason":null,"currency":"EUR"}`,
+		// All figures belong to the fictional lab accounts. The live management
+		// page alone receives amounts, even when the lab writes model snapshots.
+		if extra, ok := map[string]string{ada: `,"extra_usage":{"is_enabled":true,"user_disabled":false,"disabled_reason":null,"currency":"USD","decimal_places":2,"monthly_limit":5000,"used_credits":1250,"utilization":25,"spend_limit_reached":false}`,
 			cy: `,"extra_usage":{"is_enabled":false}`, bo: ""}[a.id]; ok {
 			body := fmt.Sprintf(`{"five_hour":{"utilization":%g,"resets_at":%q},"seven_day":{"utilization":%g,"resets_at":%q},`+
 				`"limits":[{"kind":"weekly_scoped","percent":%g,"resets_at":%q,"scope":{"model":{"display_name":"Fable"}}}]%s}`,

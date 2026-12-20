@@ -97,14 +97,12 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   // grown old shows "~".
   const lastRead = Math.max(0, ...Object.values(snap.providers).flatMap(v => v.credentials.flatMap(c => c.windows.map(w => Date.parse(w.observed_at) || 0))))
   const items: [string, string][] = [
-    // A key is a provider, or the start of a model id; a target a model, or provider:model. A rule
-    // no account can run says so.
-    ...fallbacks.map(([from, to]): [string, string] => {
-      const [provider, model] = to.includes(':') ? to.split(':') : ['', to]
-      const stop = snap.config.fallback_stops?.[from]
+    ...fallbacks.flatMap(([from, steps]) => steps.map(({ provider, model, mode, stop }): [string, string] => {
       const note = stop === 'unserved' ? ' · no account serves it' : stop === 'unchecked' ? ' · not checked' : ''
-      return [`When ${snap.providers[from] ? title(from) : from} is used up`, `${provider ? `use ${model} (${title(provider)})` : `use ${model}`}${note}`]
-    }),
+      const source = from.split(':')[1]!
+      const who = source === '*' ? title(from.split(':')[0]!) : source
+      return [`When ${who} is used up`, `${mode === 'auto' ? 'use' : 'ask for'} ${model} (${title(provider)})${note}`]
+    })),
     ['New sessions avoid', `accounts that have used over ${100 - snap.config.min_five_hour_left_percent}% of their 5-hour quota`],
     ['Quota last read', lastRead ? (now - lastRead < 30_000 ? 'just now' : `${fmtDuration(now - lastRead)} ago`) : 'not yet'],
   ]

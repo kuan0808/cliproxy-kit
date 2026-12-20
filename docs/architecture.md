@@ -62,8 +62,8 @@ uses the session's account and never moves it. Quota-pilot chooses a new binding
 
 A fresh zero on any shared Codex slot, including a 30-day limit or a second weekly slot, counts
 as used up for new destinations, switches, provider health, fallback offers and 429 refusals.
-If every offered account is used up, a new session still gets the highest-ranked offer, as in
-0.4.1. Existing sessions keep the binding and move rules below. A measured month without a
+When every offered account is used up, a new session still gets the highest ranked offer.
+Existing sessions keep the binding and move rules below. A measured month without a
 week stays outside the weekly ordering and needs no extra read before a pick. Named Codex
 family limits do not affect picks.
 
@@ -126,7 +126,7 @@ across priorities (`plugin/main.go`) and keeps only each candidate's id and prov
   The tests cover the defaults (3 rounds, no cap) and a cap of one account per round; 0 rounds hands
   every failure back to the client.
 
-A fallback within Claude (`claude-fable: claude-opus-5-5`) also needs the proxy's per-model
+A replacement within Claude, such as Fable to Opus, also needs the proxy's per-model
 cooldown for Claude (`upstream.claude.model-level-cooling: true`): off, its default, one Fable
 refusal holds the whole account back and the fallback has no account to run on. The Ledger reads
 that one setting by its own path and notes beside such a rule when it is off or cannot be read
@@ -255,7 +255,7 @@ alone, so a move would be undone at the session's next continuation, and the req
 while that account cannot serve. So quota-pilot answers a continuation `400
 thread_unsupported_request`, which makes Claude Code send the turn again without the thread, once
 the thread no longer lives on the bound account (after a switch or a move), its owner is unknown
-because an older binding recorded a switch or move without the thread's account, or the bound
+because a move has no recorded thread owner, or the bound
 account should not take it (a failure there since its last success, a retry waiting, a `hung` mark,
 an account resting, used up, disabled or removed). A failure on that account in any session or model
 also requires replay until a later pick lists it for the continuation's model again. With neither
@@ -320,8 +320,7 @@ path is, so it is always `false`: the request still goes where the original orde
 surface says that nothing was sent. A session already bound keeps its account until it refuses, so
 only the proxy's cooldowns give it a stop. It is carried by the model snapshot's and the draft's
 `decision.stop`, by `/band`'s `stop` for the band's model (the session's next model when the band's
-key may name it, else a new session's), and by `/session`'s `stop` for the owned session. Older
-plugins send none, and each surface then shows what it did before.
+key may name it, else a new session's), and by `/session`'s `stop` for the owned session.
 
 The proxy's account list says only that every model of an account is cooling, so a cooldown on
 one model of an account that serves others gives no stop; and a 429's own retry time is known only
@@ -329,222 +328,60 @@ when the proxy holds the whole account for it.
 
 ### Running another model when one is used up
 
-The map and automatic fallback rules below apply in [legacy mode](#policy-files). Policy v1
-uses [replacement orders](#replacement-orders) instead, and the two are never blended.
-The [manual switch menu](#existing-manual-routes) works in every mode, within the limits of a
-policy's [transfer mode](#transfer-mode).
-
-A model can run out before its account does: Fable has a weekly limit of its own. When the model a
-session asks for is used up on every account of its provider (fresh readings, an account list read
-in the last 30 seconds, never on unknown source quota), quota-pilot resolves the configured
-[`fallback_map`](configuration.md#configuration). When the target is used up too the map is followed
-again from it, visiting each provider and model pair at most once. An explicit target provider
-stays with the model while following the chain, including custom aliases whose names do not
-identify their provider. The resolved target name also stays intact through interception. One
-account running out is not this: the session moves to another account first, as for any refusal.
-
-The flat-map router uses `X-Claude-Code-Session-Id` for lookup. To establish or reconsider an
-automatic route, it treats a request with tools or a thread continuation as a main turn unless
-the body metadata identifies a child. An agent id in a header alone escapes that check.
-See the [native request evidence](route-identity.md) for the limits of this rule. A standing
-route belongs to the session's [principal](route-identity.md#route-principal). Another accepted
-caller sending the same session id gets the model it asked for. Selecting another
-main model ignores a model-scoped route while evaluating the newly requested model's own
-fallback; a new route replaces the old one. Core publishes `session.fallback: {provider, model}`
-when the session's next-turn model is exhausted on every account. It uses the automatic route's
-resolver to skip exhausted targets, including model-specific limits, and crosses providers, as
-the offer needs the reader's press. Context fit is checked by `Route` when used, not while
-publishing the offer. Healthy or unknown source quota, unavailable targets, targets no account
-serves and exhausted chains produce no offer. An unset reset does not make a fresh zero reading
-unknown. The band's alert and use-model action read this field; it does not classify exhaustion
-or walk the map. The pane still lists the configured map. The band checks a model-scoped route
-against Claude Code's current local selection before using it for the model, price, context, cache,
-alerts or controls, so `/model` takes effect before the next request reaches the proxy.
-
-- **Within a provider** the fallback happens by itself. It stands in for that model alone: the
-  session's requests for another model (a title on Haiku, a subagent on Sonnet) run as asked. The
-  session keeps its account.
-- **To another provider** it never happens by itself. Both [existing manual routes](#existing-manual-routes)
-  cover every request in the Claude Code session. Codex chooses its own model.
-  A `cross_provider` setting left from before 0.3.0 loads and is ignored.
-- **Someone serves it, or it does not run.** quota-pilot reads `host.auth.models` with each full
-  quota poll and each refresh: the models every account has registered. A target that no enabled
-  account of its provider has registered stops the chain (`claude-fable is used up and no account
-  serves its fallback claude-opus-5-5`), with no route and no offer, before a session is sent to
-  it. While the registry has not been read, or an enabled account of that provider lists no
-  models, the target is unchecked and runs as before. The snapshot's `config.fallback_stops` names
-  each rule's state, `unserved` or `unchecked`, and the band's pane and the page say so beside the
-  rule ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
-- **It fits, or it does not run.** The conversation must fit the target's context
-  (`context_lengths`, else a table by model family). Take the larger of the last turn's tokens
-  (input, cache reads and writes, and output) and the request estimate (one token per three
-  bytes excluding encoded data, plus 1,600 per attachment). Add the requested output or 32,000
-  by default. Codex cached input counts once. Interception stops an oversized routed request
-  from falling through to the original provider. The band says why.
-- **It stays.** The fallback's prompt cache is the warm one, so an automatic route ends by itself
-  only when that costs nothing: at the session's first turn after `switching.return_after_idle_hours`
-  (1 by default; 0 never ends it this way) without a routed request,
-  once the model it stood in for can serve again. Before ending or replacing the route, an account
-  list older than 30 seconds must be read again. If source quota is unknown after that rest, the
-  request asks the existing poller for a fresh reading with a two-second deadline. The request
-  driver handles inventory and quota reads in either order, at most once each, since a refreshed
-  inventory can introduce accounts whose quota is unknown. A failed read or timeout preserves the
-  existing route and still finalizes its routing decision. Every finalized routed request advances
-  its timestamp, including after a failed or still-unknown reading: that turn warms the fallback's
-  cache again, so a free return waits for another full rest. The same timestamp keeps an active
-  route alive through Sweep and persistence. Ordinary turns never ask for this poll. This applies
-  within a provider and across providers. The read-finalization invariant is covered by
-  `TestAttemptedRouteReadsAlwaysFinalize` in `plugin/core/fallback_test.go` and the request-driver
-  cases in `plugin/route_test.go`.
-  Quota Pilot reconsiders an automatic route on the next main turn if its target runs out.
-  A new session decides afresh.
-- **Nothing in the request is rewritten.** It goes as Claude Code built it for the model it asked:
-  Fable 5.2 and Opus 5.5 take the same effort levels, thinking settings, context and output sizes.
-  A message thread keeps the model and provider it began on, so a thread continuation on a route is
-  answered `400 thread_unsupported_request`, which makes Claude Code resend the whole
-  conversation. Thinking blocks the target cannot read are dropped by the API, unbilled. The first
-  turn on a fallback is cold: the prompt cache is kept per model.
-
-For a fallback within Claude the proxy needs `upstream.claude.model-level-cooling: true`: without
-it CLIProxyAPI holds an account back for every model, until the refused limit resets, once
-Anthropic refuses a request on a unified limit, so the account that just ran out of Fable could
-not serve Opus either. quota-pilot reads the model's window and mostly routes before any refusal,
-but one request can cross the last percent. A refusal names the limit that refused it
-(`anthropic-ratelimit-unified-representative-claim`), which quota-pilot takes as that window used
-up until the reset the refusal gives, also where no header of that window's own came.
+A replacement changes the model a session uses. A switch of accounts keeps its model.
+The plugin observes Google products but never routes to them.
 
 #### Replacement orders
 
-Under policy v1, `policy.fallback_map` gives each requested model its own order of up to 8 steps
-(`{provider, model, mode}`), and the flat map is not read (`plugin/core/replacement.go`). A key
-is `provider:model`, `provider:prefix*` or `provider:*`. A request matches one key: the exact key,
-else the longest prefix, `provider:*` being the empty one. An explicit empty list matches and
-replaces nothing; deleting a key lets the next broader key apply. Only the matched key's order is
-walked: a step's model is never looked up again, so a replacement never follows its own rule.
+Each requested model has one ordered list in `policy.fallback_map`. An exact
+`provider:model` takes precedence over the longest matching `provider:prefix*` and
+then `provider:*`. An empty list stops the search. A target never brings along its own list.
+The route, Ledger and [preview](#policy-operations) use the same walk in
+[replacement.go](../plugin/core/replacement.go).
 
-One walk serves the real route, the [preview operation](#policy-operations) and the Ledger's route
-lines. It stops at the first check that fails, each with a reason code:
-
-1. The requested provider is no Google product (`provider_observed`: one
-   [observed](#providers-whose-quota-is-not-read) shows usage only, so its rule runs no step), the
-   provider is routed (`provider_unrouted`), a key matches (`no_rule`), its order is not
-   empty (`rule_empty`), and the turn is a main turn (`not_main`): side requests such as titles,
-   compaction, reviews and child threads keep the model they asked for.
-2. Same-model service first. Every account in the requested model's exact
-   [serving set](#serving-accounts) reads fresh as used up. Otherwise the reason is
-   `source_available`, `source_unread` (a stale or missing reading; nothing is sent to find out),
-   `source_unchecked` (registry not read) or `source_unserved` (no account serves it).
-3. The [payer rules](#payer-rules) have their turn. An automatic rule covering the turn whose
-   account reads fresh with extra usage left serves the requested model (`same_model_extra`). A
-   covered account whose extra usage reading is unknown stops the walk (`extra_usage_unread`).
-4. Each step in order. A step on another provider stops the walk: dispatch across providers stays
-   off. Its code says why: `crossing_unverified` for a Google product, which no mode crosses to,
-   `crossing_inactive`, or `legacy_alert` for the band's earlier alert the
-   [transfer mode](#transfer-mode) keeps, or `transfer_manual` and `transfer_off` under those modes.
-   An `ask` step (`ask_unavailable`) and an unread registry (`target_unchecked`) stop it too. A
-   model no account serves (`target_unserved`) or one used up on every serving account
-   (`target_used_up`) is skipped. An unknown context size (`context_unknown`) or
-   a conversation that does not fit (`target_unfit`, with `need` and `limit` in tokens, measured as
-   above) stops the walk. Otherwise the step is chosen (`replacement_chosen`). Unknown target quota
-   does not skip a step, as in legacy mode.
-
-The walk answers `replace` with `replaced`, or `requested` with `order_spent` (every step skipped)
-or `step_stopped`. A chosen step routes only a turn with
-[verified caller scope](route-identity.md#route-principal). The route is provisional until that
-turn succeeds, is committed only then, and is never saved as a legacy route. Each later main turn
-on the route decides again from the requested model's key: a replacement used up on its exact
-serving set, or one no enabled account serves any longer, moves on to the next step, and the
-session returns after an idle rest once the requested model can serve. A policy edit after which
-the requested model's order no longer names the route's target as an `auto` step (an empty list,
-the step removed or set to `ask`, or the key removed with no broader key that lists it) ends the
-route at the session's next request, before it is sent (`route-end`, note `policy`); a main turn
-then walks the new order. A reorder that keeps the step changes nothing, and a request already
-sent finishes where it went.
-
-The band's route note says why a used-up model took no replacement. A turn served normally gets
-none: no note for `same_model_extra`, nor for `source_unread` or `source_unchecked` while an
-account serving the model is not known to be used up. The preview still gives every reason.
+1. A native main turn needs an authenticated caller and an unambiguous session root.
+   A session header alone grants nothing. The source must have a known set of serving
+   accounts and fresh evidence that each is used up. An eligible automatic
+   [payer rule](#payer-rules) can still serve the requested model first. If the plugin
+   cannot decide that question it leaves the model alone.
+2. Try up to eight `{provider, model, mode}` steps in order. Skip a local `auto`
+   target no enabled account serves or that all serving accounts have used up. Unknown
+   membership, unknown context size or a turn too large for the target stops the walk.
+   A missing target reading by itself does not prove exhaustion. Use `context_lengths`
+   to supply a model's limit. A step marked `ask` or on another provider stops the walk.
+3. The first eligible local target can serve the very first turn. The plugin keeps the
+   choice provisional for up to 15 minutes, separate by caller, protocol, root, requested
+   model and session generation. Only a correlated main success commits it. Interception
+   checks the identity again. See [route identity](route-identity.md).
+4. The route stays in memory. Another caller cannot inherit it. Removing its automatic
+   step ends the route on the next request. A main turn checks again when the target is
+   exhausted or unserved, or when the original model is healthy and the return idle
+   interval has passed. Zero disables idle return. A restart requires a fresh decision.
 
 #### Existing manual routes
 
-The 0.4.1 Claude Code band has two independent ways to choose another model.
+The Claude Code band offers **use** when the order reaches a Claude to Codex `ask` step
+in `suggest` mode and the plugin can offer that target. It needs a Codex account and
+excludes a target known to be unserved or exhausted. An exhausted Codex step can yield to the next Codex offer. The choice takes a press. The
+independent switch menu reads the proxy's `/v1/models` list and can use its last successful
+answer if refreshing fails. It does not depend on any replacement order.
 
-- The alert uses the exact provider and model in `session.fallback` for the current model.
-  A mapped target can be absent from the switch menu.
-- The `switch` menu needs neither a fallback rule nor a used-up model. It starts with providers
-  in the snapshot and the band's last successful `/v1/models` response. A failed refresh keeps
-  that list. Without one, only account choices and any existing Back remain in the menu.
-  The band matches `owned_by` (`anthropic` for Claude, `openai` for Codex) and keeps the highest
-  numeric version per recognized product line. It sorts by version descending, then by id,
-  and takes up to three per provider. It excludes the current provider, or the original provider
-  while routed. If the current routed model makes the list, it occupies a slot but cannot be selected.
-
-Both send `route` only after selection and any [cold-turn question](#quota-band). The chosen
-provider may receive conversation history and tool data for every request in that session,
-including side requests. Back sends `unroute` between turns. Neither command submits a prompt.
-A manual route expires after 30 days without a routed request. The estimate cannot guarantee
-translated size or tool continuity. New cross-provider actions are unavailable. Wait for a
-reset or use a separate session with an available model.
+Both choices act on the whole session, including side requests. They do not prove that
+another provider accepts the conversation. The command checks ownership and the available
+target again. **Back** removes the route. A route that should still apply but cannot run
+is stopped at interception to avoid silently sending the conversation elsewhere.
 
 #### Transfer mode
 
-Policy v1's `transfer.mode` restricts the two existing manual routes and adds no destination, offer
-or command (`plugin/core/transfer.go`). Legacy settings and the shipped defaults keep both routes as
-0.4.1 runs them.
+| `transfer.mode` | Mapped alert | Switch menu | Existing cross-provider route |
+| --- | --- | --- | --- |
+| `suggest` | Available when eligible | Available | Runs |
+| `manual` | Hidden | Available | Runs |
+| `off` | Hidden | Hidden for another provider | Suspended |
 
-- `suggest`, the default, keeps the switch menu and the alert where the earlier settings gave it.
-  When the running settings change from the flat fields to a policy, the plugin records the flat
-  `fallback_map` that ran. The record is saved with the state while a policy runs; any other
-  settings drop it, and a policy after a policy keeps it. A start whose settings file is rejected
-  keeps a saved record pending, unused, so the next policy loaded keeps it. Under a policy, the
-  alert's target is the 0.4.1 computation over that record. It is offered only when that target is
-  on another provider, is the first crossing of the recorded chain, and the policy's matched key
-  names it as an `ask` step and is no broader than the recorded key. A new target, a broader
-  wildcard, an alias, a raw command, a new client or a policy the plugin first loads without the
-  flat fields before it gives no alert. The preview names such a kept step `legacy_alert`; it never
-  runs on its own, and a main turn stopped there writes no route note, so the band shows the alert.
-- `manual` keeps the switch menu alone. No alert is offered, and a crossing step's code is
-  `transfer_manual`.
-- `off` turns away every route to another provider than the requested model's. The plugin rejects
-  the `route` command, from a band of any version, with `routes to another provider are off in
-  the policy`. A route already standing is suspended: routing does not run it, and a main or side
-  request that matches it ends with a message naming Back. The session view keeps `route` for
-  Back with a `route_note`. `unroute` and the account switch still work, and
-  the band's switch menu offers no provider while the snapshot's `config.transfer` is `off`.
-  Choosing another mode resumes a standing route. A crossing step's code is `transfer_off`.
-
-`remind_below_percent` (0 to 50) is accepted only under `suggest` (`incompatible_mode`
-otherwise). This build sends no reminder: a value above zero is kept, and `preview` answers
-`reminder: {below_percent, code: "reminder_unavailable", reason}` beside it. The menu itself is
-never filtered by the alert's record, and the alert never adds a model to the menu.
-
-The resource checks the client key, session header, owner and boot. It timestamps commands
-on receipt. Neither the entry point nor the inventory travels with the provider and model.
-The plugin cannot prove what the band offered from its per-account registry or another fetch.
-The [mixed-version test](../scripts/test_manual_routes.py) compares each path separately with
-the tagged band using the same snapshots and model-list history. This checks compatibility
-only. It adds no runtime membership check or permission for a [new crossing](adr/0015-ordered-replacements-and-confirmation.md).
-Each plugin runs it twice: with a policy-shaped block it must give no authority, and unconverted,
-with the flat `fallback_map` saved through its settings as the panel saves it.
-
-The [0.4.1 parity check](../scripts/test_legacy_parity.py) holds the rest of an unconverted
-installation to the tagged plugin, on the same made-up accounts and clock: the four panel
-controls, `/pool` schema 1, `/band`, new-session picks, a header-only first turn, provider reads,
-the weekly projection and both `quota-pool` commands and skills, on CLIProxyAPI 8.0.66, 8.0.69
-and 8.1.23. `/band` may add only reading facts and `transfer: suggest`; any other field fails it.
-Its one expected difference is a Claude usage answer that leaves out a model week's key: 0.4.1
-called that window absent, this build calls it unknown.
-
-Under a policy, [one fixture](../plugin/controls_gate_test.go) holds every reader to the same
-answer: two Claude accounts with B listed first, and Fable's order a local automatic step to
-Opus followed by an `ask` step to Codex, whose account has quota left. Through B listed first,
-B low, Fable used up and both used up, the loaded, validated, previewed and running digests
-match; the preview, the Ledger, the route of a scoped first main turn and the pick take the same
-model and account; `quota-pool` schema 2 ranks alike and counts no Codex account; and the
-forecast runs the same two accounts. The local step runs once Fable is used up. The crossing
-never runs, even when it is the only step left, and a turn known only by its session header is
-never replaced.
-
+Back stays available. `remind_below_percent` is editable but sends no reminders.
+See [ADR-0015](adr/0015-ordered-replacements-and-confirmation.md) and the
+[manual route tests](../scripts/test_manual_routes.py).
 ### Reading quota
 
 Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Codex's `x-codex-*`)
@@ -622,7 +459,7 @@ All UI text displays underscores in Codex plan names as spaces. This includes th
 Usage scope tooltips, Forecast account lists and mixed-plan notices, and the band's account
 text and quota pane. State, plan history and all JSON outputs, including the management and band
 snapshots, Usage, Forecast timelines and the `/pool` and `/pool-v2` documents read by `quota-pool`,
-keep the 0.4.1 spelling with underscores so upgrading does not record a plan change. The last
+use underscores in the plan name. The last
 readings survive a restart in `state.json`, marked stale as they age.
 
 The management snapshot keeps the actual Codex duration in seconds, the primary or secondary
@@ -638,15 +475,10 @@ hours or days, switching units at 60 seconds, 60 minutes and 24 hours. While a d
 its age and stale marker alongside the countdown. Codex credits have a separate state,
 balance left when known, read time and freshness.
 
-The log, band and schema 1 pool keep the 0.4.1 window keys for five hours, the shared week
-and Claude model weeks. Usage and Forecast use only those logged windows. A 30-day limit,
-a second slot of the same duration or a separate Codex family never replaces the shared week.
-Without a measured week that account cannot satisfy a weekly floor. After a scheduled reset,
-the original windows show full until read again. Extra windows keep their last figures.
-Both are stale. The version 1 state file keeps extra windows in each account's separately
-versioned `scoped` field, ignored and dropped on rewrite by 0.4.1.
-Credits stay in memory. Run `bash scripts/dev/check-window-compat.sh` with the local 0.4.1 commit
-to exercise the old decoders and rewrite with synthetic readings.
+The weekly view uses `5h`, `7d` and Claude model weeks such as `7d_fable`.
+The full window view keeps duration, slot and family so a 30-day limit or a Codex
+family limit cannot be mistaken for a shared week. The state file stores those windows
+under `scoped` in the same write as the weekly readings. Credits stay in memory.
 
 The live state and the report follow one set of window rules (`core/window.go`):
 
@@ -766,17 +598,11 @@ there has no part, not a zero one. Nothing is added across providers, and the we
 split uses (model tier, Codex's Fast as asked, Claude's fast mode) are the ones above, for every
 line whatever its method version.
 
-These keys are additions to the same log, so no side file can fall out of step across a downgrade.
-0.4.1 ignores them: it reads the same readings, events, failures and token totals, and counts a
-tool's line as one request more, as it counted that record itself. Run
-`bash scripts/dev/check-usage-compat.sh` with the local 0.4.1 commit to reopen a synthetic log with
-the 0.4.1 report, through a downgrade and the upgrade after it.
 
 Asked for a model's own week (`kind=7d_fable`; never with the 5-hour range), the report runs the same
 split over that window: each line's weekly reading is its `x` reading of that kind, and only a
 request to that model is a request, any other a reading alone; the failures, retries and moves it
-lists are that model's alone. The window is watched from an account's first `x` reading (logged
-from 0.2.3), so what that reading showed is reported apart, as used before the first reading, and
+lists are that model's alone. The window is watched from an account's first `x` reading, so what that reading showed is reported apart, as used before the first reading, and
 never split. Its figures are parts of one account's Fable week: a Fable request counts in both
 windows, so they never add to the weekly ones.
 
@@ -845,8 +671,7 @@ little CPU, so a report that did all of this anew took seconds and grew with the
 waits 30 seconds for a read; one that fails keeps what was read before and says why.
 
 Over 5 hours the same split runs on the 5-hour readings: each account's running window, and the
-windows of the last day, told apart by the reset each reading names (logged from 0.1.4 on, so
-earlier windows are not listed). For an idle account Claude still names a reset, a later one with
+windows of the last day, told apart by the reset each reading names. For an idle account Claude still names a reset, a later one with
 each reading: a window that used nothing and served no request shows as not running.
 
 Each session has one record (`usage/sessions.json`, kept as long as the log and apart from it),
@@ -977,7 +802,7 @@ The management `snapshot` request adds a `serving` object when given one `provid
 `model`. Omit both for the ordinary snapshot. Sending only one, leaving either blank or
 repeating either returns HTTP 400. The query reads the current inventory and registry without polling.
 Both forms include the same [policy status](#policy-files) and provider totals. Only
-`serving` is specific to the query. Scheduler offers and 0.4.1 fallback rules stay unchanged.
+`serving` is specific to the query. Scheduler offers come from the host.
 
 - Match the provider and model exactly after lowercasing and dropping context and thinking
   suffixes from model names. A host offer alone cannot add a serving account. Rows distinguish
@@ -1008,13 +833,16 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   It is the latest reading among the usage answers of all the account's enabled sign-ins,
   whatever model each serves, not only the answer that gives the row its windows; a sign-in with
   no verified seat has its own. It is evidence beside the included allowance, never part of
-  `health`, a pick, a Switch, the pool, the band, the page snapshot, the log or the state file.
-  Only categories are kept, in memory: a restart, a new login to another account or another
-  organization starts it over at `extra_usage_unread`.
-- The reading decodes the `extra_usage` member only in the shape one real answer proved (proof
-  P1): `is_enabled`, `monthly_limit` in hundredths of the currency unit, `used_credits` on the same
-  scale, `utilization` as a percentage and `currency` `USD`, each matched by its exact name. It
-  compares the use with the limit and keeps the outcome, never an amount. `enabled` is `on`, `off`
+  included health or a Switch. The live management response can carry amounts. The pool,
+  band, disk snapshots, log and state file never contain them. A restart, a new login to another
+  organization or a different account clears the reading to `extra_usage_unread`.
+- For display, `extra_usage.amounts` contains `monthly_limit`, `used_credits` and
+  `remaining` (limit minus use, floored at zero), with the reported `currency` and
+  `decimal_places`. The page scales the figures once, using hundredths when the scale is
+  absent. A missing currency, malformed or missing numbers or an invalid scale leaves
+  amounts unavailable. No other currency is substituted.
+- The evidence for a payer decision is checked separately. It reads `is_enabled`,
+  `monthly_limit`, `used_credits`, `utilization` and `currency`. `enabled` is `on`, `off`
   or `unknown`, and `left` is `some`, `none` or `unknown`. The first of these that applies, in this
   order, gives `reason_code`, with `reason_params.unproven` saying what kept the reading from
   saying more:
@@ -1032,13 +860,12 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
     use is below the limit while `spend_limit_reached` is missing or `true` (`state`).
   - `extra_usage_some_left` when the use is below the limit, `extra_usage_used_up` at or above it.
 
-  A plain number has no exponent and no quotes. The tie is proof P1's test: `used_credits x 100`
+  A plain number has no exponent and no quotes. The consistency check requires `used_credits x 100`
   equals `monthly_limit x utilization` within half a unit of the last digit each was written with,
   a use written with a fraction of zeros (`1250.0`) counting as rounded to the whole unit. A use
-  that alone moved to another scale breaks it. Members it does not read, such as `decimal_places`,
-  change nothing, and one outside the shape never costs the reading its windows. Each code has an
-  English `reason` for older clients. On with some left says nothing of what Claude will accept or
-  charge, and nothing that picks an account reads it.
+  that alone moved to another scale breaks it. A display scale cannot authorize a payer.
+  A malformed extra usage reading never costs an account its included windows. A reading
+  with some left cannot predict what Claude will accept or charge.
 - `read_at` is the request time of the read. `stale` turns true past twice `idle_poll_minutes`
   plus 5 minutes, after a later read of the sign-in it came from fails, after the plan changes or
   the account turns a request away for quota on any of its enabled sign-ins, whatever model that
@@ -1122,10 +949,9 @@ No session moves to or from a Google product, as nothing proves its tools and co
 over. The band's `route` command to one is refused (`<product> shows usage only, so a route to it is
 not verified`); any command on a session whose root is not `claude:` or `codex:` is refused before
 it is read (`quota-pilot moves Claude Code and Codex sessions only`), though the proxy saw the
-session and its key served it. A route to one that an earlier version saved is restored and kept,
-not followed: the session's turns go where they would with no route, and its `route_note` says the
+session and its key served it. A saved route to one stays inactive: the session's turns go where they would with no route, and its `route_note` says the
 route is not in effect, for the band and `quota-session show`, until back clears it or it expires.
-The legacy alert and the switch menu never offer one, the replacement walk stops at a Google step
+The mapped alert and the switch menu never offer one, the replacement walk stops at a Google step
 (`crossing_unverified`) and runs no rule of a Google model (`provider_observed`), the
 [owned session](#the-owned-session) answers `no_session` for one, and `quota-session` turns a
 `gemini:` id away in words (exit 2). Its sessions still show where the proxy served them, and a
@@ -1229,7 +1055,7 @@ a call of either schema starts or joins the same once-a-minute check. A request 
 reads nothing and answers 400 with `{"schema_version": 2, "error": {"code", "message"}}`, code one
 of `invalid_window`, `window_needs_model`, `invalid_floor` or `floor_needs_window`. A path beside
 it, such as `/pool-v2/more`, answers 404 and no document. Why a separate resource:
-[ADR-0016](adr/0016-quota-belongs-to-a-scope.md#compatibility).
+[ADR-0016](adr/0016-quota-belongs-to-a-scope.md#window-queries).
 
 A window name (`core.ValidWindow`) is a duration of one to nine digits with no leading zero in its
 largest exact unit of `d`, `h`, `m` and `s` (`7d`, never `168h`), with `@family` for a model's own
@@ -1284,7 +1110,7 @@ All under `~/.cache/cliproxy-kit/` of the user the proxy runs as, mode 0600, so 
 
 | File | What |
 | --- | --- |
-| `state.json` | bindings, routes, sessions, the last quota readings, the client keys the proxy accepted (as hashes), and each selector with the caller scope it names (as a hash, in a `selectors` field an older plugin drops) |
+| `state.json` | Bindings, manual routes, sessions, included quota windows, hashes of accepted client keys and selector associations with hashed caller scopes |
 | `usage/` | the request log (`YYYY-MM.jsonl`) and what is known of each session (`sessions.json`) |
 
 Nothing else reads them: the band and `quota-pool` ask the proxy over the network, so
@@ -1293,81 +1119,28 @@ this folder, or a restart loses the log and the state.
 
 ### Policy files
 
-From 0.5.0 the plugin accepts one optional `policy` mapping in its existing
-`plugins.configs.quota-pilot` subtree. The host supplies this subtree as `config_yaml` on
-registration and reconfiguration. The plugin never reads the whole host file or writes settings.
-The [schema](../plugin/policy/schema.json) also describes separately owned client examples.
-Only the policy belongs to this plugin. Run `go generate ./policy` from `plugin/` with Python 3
-to check help coverage against the page locales and regenerate Go and TypeScript types and
-[default.yaml](../plugin/policy/default.yaml). The [worked example](../plugin/policy/example.yaml)
-uses invented account references and replacements, and loads as written.
+`plugins.configs.quota-pilot.policy` is the only Quota Pilot settings object.
+The proxy owns the surrounding mapping. A missing policy or `policy: {}` uses the
+[defaults](../plugin/policy/default.yaml). [Configuration](configuration.md) gives
+the fields, ranges and an example. The object needs no version field. Management request
+envelopes and pool responses have their own schemas.
 
-The authenticated `GET /v0/management/quota-pilot/snapshot` returns `boot_id` and `policy`.
-The latter is absent on the band. Read the effective `config` and `context_lengths` from that same
-snapshot. `policy.mode` and `policy.digest` describe what is running. `policy.load` counts the
-host's deliveries of the settings this boot, accepted or rejected, the latest included, so an
-editor can tell whether a load after its write has read it. Registration uses
-`policy.present` from the latest settings mapping it could inspect. A `policy` key, even
-null, hides the four controls. If the loader rejects the input before inspecting the mapping,
-registration keeps the previous visibility. A rejected edit can hide the controls
-while legacy settings still run, or restore them while v1 still runs.
-`policy.ignored_fields` lists flat fields beside a policy. An open form can recreate those
-fields without changing the policy.
+[Read](../plugin/policy/settings.go) accepts one YAML mapping of up to 1 MiB. It rejects
+duplicate keys and compiles the policy with the [schema](../plugin/policy/schema.json).
+The loader, `go run ./cmd/check-policy` in `plugin/`, validation and preview use the same
+compiler. The checker reads a plugin stanza on standard input. A field outside the schema
+inside `policy` is an error. A sibling of `policy` belongs to the host and stays outside the
+revision. Values such as 31.125 percent and a 90-minute polling interval are valid.
+The maximum interval of 76,861,431 minutes leaves room for twice the interval plus five
+minutes in a Go duration.
 
-| Active mode | Behavior |
-| --- | --- |
-| `unconfigured` | Neither format. Use the shipped defaults and their digest. Write nothing. |
-| `legacy` | Use the last accepted flat settings, including the fallback map and values such as a 90-minute interval or 31.125% floor. No v1 digest. |
-| `policy` | Use the complete validated v1 revision alone, even alongside invalid legacy values. |
-| `safe` | No successful load on this boot. Use basic default account order without an applied digest. Ignore saved automatic routes and make no new ones. Requests in those sessions proceed on the requested model. |
-
-A rejected load records `policy.rejection` with a code and a path containing only schema names
-and positions. The Ledger shows the same details in its last error until a valid load clears
-that error or another error replaces it. The previous good mode, digest and settings survive
-a rejected reload together, except the [payer rules](#payer-rules): a rejected reload suspends
-them until a valid load, because the file it turned away may have meant to revoke one.
-An invalid first adoption therefore leaves a running legacy resolver unchanged. No new flat value
-from that rejected edit takes effect. A valid reload clears the rejection. A host read error
-before delivery cannot appear here. Compare with the intended file again after a boot change.
-
-The Go compiler in `plugin/policy` bounds the delivered YAML to one document of at most 1 MiB
-before parsing. Use decimal numbers and plain mappings and sequences without aliases or merge
-keys inside policy. The plugin can detect duplicate keys only if the host preserves them.
-See [Policy v1](configuration.md#policy-v1) for the file checker and rollback steps.
-
-For v1, version is required. Omitted options inherit defaults recursively. Null and zero are
-explicit values. The five-hour floor is checked in exact hundredths before numeric conversion.
-Context and qualified source keys share the pick's lowercase model identity without thinking
-or context suffixes. Reject collisions. Destination literals and array order survive
-normalization. The lowercase hex `policy.digest` is SHA-256 over RFC 8785 UTF-8 JSON of the
-effective policy object alone, including version. An empty `claude_extra_usage` is left out of
-that object and its digest, so a policy that omits the list and one that lists no rule are the
-same policy with the digest it had before the list existed. The boot, wrapper, ignored siblings
-and host file tag are outside the digest. A matching digest cannot prove persistence or guard a
-write.
-
-Every option supports nondefault values here. A `transfer.remind_below_percent` above 0 needs
-`mode: suggest` (`incompatible_mode`). In `fallback_map` the compiler rejects a step naming its
-own key's model (`self_replacement`), a repeated step (`duplicate_target`), automatic steps that
-lead back to a key already walked (`automatic_cycle`; confirmed `ask` steps may point at each
-other), a key that is not `provider:model`, `provider:prefix*` or `provider:*` or a step model
-holding a wildcard or a space (`invalid_name`), an
-automatic step to another provider (`cross_provider_auto`) or to a provider quota-pilot does not
-route (`unsupported_provider`), a model without a version such as `claude-opus-latest`
-(`unqualified_alias`), more than 8 steps (`array_size`) and more than 256 keys (`too_many_keys`).
-`switching`
-holds `refill_soon_minutes` (0 to 60), `move_after_idle_hours` and `return_after_idle_hours`
-(0 to 23).
-An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
-a header cannot prove caller scope. Only a qualified main turn can take a local automatic
-replacement, provisional for its caller until that turn succeeds
-([route principal](route-identity.md#route-principal)). Existing automatic routes are suspended,
-including ones restored from disk. Only active v1 blocks requests matching a suspended route for
-lack of caller scope, even if routing raced the reload. In both `policy` and `safe`, the Ledger
-excludes inactive routes from fallback counts. The session retains `route` for Back, while
-`model` names the requested model. See [ADR-0013](adr/0013-policy-in-the-plugin-settings.md) for
-the rationale.
-
+The compiler supplies defaults and hashes canonical JSON with SHA-256. Array order matters,
+mapping order does not. The host delivers a complete settings load. Applying it replaces
+the running configuration together. The management status names the applied `digest` and
+counts deliveries in `load` within a boot, including rejections. A rejection identifies
+the field and reason without echoing the input. It leaves the last accepted revision
+in place, or the defaults on startup, and suspends payer preferences until a valid load.
+[Saving settings](#saving-settings) uses that status to confirm a write.
 #### Payer rules
 
 `claude_extra_usage` lists payer rules, none by default: which account may pay with Claude extra
@@ -1387,9 +1160,8 @@ Two rows for the same account, model, mode and selector are rejected whatever th
 (`duplicate_rule`, or `duplicate_item` for identical rows). At most 256 rows. An error names the
 row and field, such as `policy.claude_extra_usage[1].model`. `capabilities.options` reports
 `claude_extra_usage` as `true`: loading, validation and preview accept the rows, and validation
-and preview report them in `effective` with the digest the loader applies. The running settings
-carry the active rules alone. A rejected reload suspends them, and a draft, a validation, a preview
-or a restart on the old file never adopts one. The host must load the reviewed plugin settings.
+and preview report them in `effective` with the digest the loader applies. Only a successful
+load enables the configured preferences.
 
 Both permissions act only at a qualified main pick
 ([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). `manual` also requires an
@@ -1465,35 +1237,24 @@ selector clears both permissions. Enabling either attests authority for possible
 the account owner and all holders of that key. The plugin cannot verify that consent.
 A session already on the account can incur charges with both permissions off.
 
-Only the policy fields enter the draft and YAML. A payer rule in the file holding a field outside
-its six refuses the backup and blocks saving from Settings, which never copies or overwrites a
-field it would drop. Both name the rule and the field; correct or remove that field in the YAML
-file. Any other wrong value, such as a hand-edited model name or a list that is not one of rules,
-is copied by the backup as written and does not block saving a corrected policy. The compiler
-names it at its control, or beside the editor when the list has no rows to edit; a repeated row is
-matched the way the plugin's decoder matches it.
-Save review and conflict comparison show the exact scopes and both permissions, with the entire
-list as one choice. The same guarded write and activation check cover these rows during conversion.
-On an export-only host, review the backup and file diff before editing YAML and verify the active
-digest and rejection state after loading it.
+Only policy fields enter the draft. If the file has an unrecognized field in a payer
+rule, Settings refuses to discard that field. Correct it in the file. The editor shows
+validation errors by field and treats the complete list as part of the saved revision.
 
 ### Policy operations
 
-Four management routes let an editor check a draft policy before anyone writes it. They answer
+Three management routes let Settings check a draft. They answer
 only their exact paths under `/v0/management/quota-pilot/` behind the management key, never a
 client-key resource path, and none writes settings, reads quota, lists accounts or changes state.
 
 | Route | Request | Answer |
 | --- | --- | --- |
-| `GET schema` | None. | `schema_version`, the bundled `schema` with each field's owner, help, control and unit, `defaults` (`policy` and `digest`), `locales`, `capabilities`, `server` (`version`, `boot_id`) and `active`, the running [policy status](#policy-files) with `effective`, the running v1 policy in full with its defaults filled in (the shipped defaults when the settings name none), absent while the flat legacy fields run, and then `converted`, their [conversion](#converting-the-legacy-settings) (`policy`, `flags`); after a rejected reload it keeps the last good revision without the payer rules that reload suspended. |
+| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files) and the effective running values. |
 | `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `timing` for a valid draft (`stale_after_minutes`, twice its `idle_poll_minutes` plus 5, and `idle_pause_minutes`, 15), `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
-| `POST convert` | `{schema_version: 1}`, plus `settings`, the four flat fields as the file holds them, and `policy`, a draft to compare. | `running` (the fields sent are the ones that run), `legacy`, their conversion's `policy` and `flags`, and `outcomes`. Without `settings` it converts the fields that run, or answers 409 `not_legacy` when none do; an invalid draft answers 422 with its errors. |
 
 `capabilities.options` names each policy option and whether this build accepts a value other than
 its default. The compiler reads the same list, so validation, preview and file loading agree.
-`capabilities.save` is `false` in this build: Settings may only preview and export until the
-integrated controls of a release prove its [guarded save](#the-page) on the host.
 
 Validation runs the file loader's compiler. A valid draft gets defaults recursively and the same
 SHA-256 digest the loader would apply, so reordered keys or written-out defaults digest alike and
@@ -1509,39 +1270,6 @@ most 1 MiB, repeats a key, lacks `schema_version: 1` or names anything else answ
 same way. A secret such as `api_key` or `authorization` answers `secret_data`, and conversation data
 such as `messages` or `tools` answers `conversation_data`. An error path holds only schema names and
 positions, never what was sent.
-
-#### Converting the legacy settings
-
-A conversion is a draft: nothing writes it, and it runs only once a reader reviews it and the file
-holds it. It never widens what the four fields did: a chain with a second automatic step blocks it,
-as below. `min_five_hour_left_percent`,
-`idle_poll_minutes` and `context_lengths` are copied as written, so a value a policy cannot hold,
-such as a 90-minute interval or a floor in thousandths, stays in the draft and keeps it invalid
-until the reader changes it: nothing is rounded, clamped or replaced. Each `fallback_map` key keeps
-the models it decided as a prefix (`provider:key*`, or `provider:*` for a provider's name), and its
-chain is written out in the order the legacy map led through it, up to the first model on another
-provider, which stays an `ask` step whose alert the [compatibility record](#transfer-mode) keeps.
-An automatic step naming a model its own key decides gets that model its own exact key, with what
-the legacy map did for it. `flags` names, per key, what a reader must know first: `covers` (the
-registered models it decides now; a model registered later that starts with it follows it too),
-`loop`, `beyond_crossing` (the legacy chain went on past that first crossing), `unresolved_target`
-and `own_key`. `skips_unserved` names an order with a second automatic step (`models`, the first
-two): the four fields stop at a fallback no account serves, where a policy skips that step and
-switches to the next, so it blocks the conversion until the legacy chain ends at its first automatic
-step. Changing only the entry from the first to the second does that; pointing it at the model on
-another provider the chain reached keeps that alert. Later steps are then an ordinary policy edit.
-One automatic step before the crossing does not block: with it unserved, both stop there and the
-band offers no alert. Two keys that differ only in case or spacing, or a key that starts its
-provider's own name (`ambiguous_key`), and a key naming no known provider (`unknown_provider`) are
-left out and block the conversion until the legacy map is fixed. `outcomes` lists each
-registered model a key decides, with what happens once it is used up on every account under the
-four fields (`auto` steps, then the band's `alert`) and under the draft (`auto`, `ask`, `alert`,
-`inactive`, `manual` or `off` by its transfer mode), and whether they are the same. Each automatic
-step of a model's legacy chain adds a row with that step served by no account (`unserved` names it,
-and the step's kind is `unserved`): the four fields stop there, the draft goes on to its next
-automatic step, and neither offers a step on another provider, whatever the draft's order holds, as
-the band's alert walks the legacy chain and stops there too. A fallback the registry cannot check, or a context window the draft cannot fit,
-only stops the draft where the four fields went on, so neither adds a row.
 
 `request` names a request without any of its content: `provider`, `model`, `client` (`claude`,
 `codex` or `other`, matching the format as the usage log names clients), `format` (the proxy's
@@ -1640,8 +1368,7 @@ CLIProxyAPI serves five resources without authentication under
 `/v0/resource/plugins/quota-pilot/`: `ui`, the page (it carries no data and asks the management
 routes for everything); `band`, the snapshot for the band; `pool` and `pool-v2`, the
 [pool document](#the-pool) and its [schema 2](#schema-2) for agents; and `session`,
-[the owned session](#the-owned-session). Any other path answers 404 with no data, `codex`
-included since 0.3.0. The plugin serves a management route only on a `/v0/management/` path, so a
+[the owned session](#the-owned-session). Any other path answers 404 with no data. The plugin serves a management route only on a `/v0/management/` path, so a
 resource path named like one (`usage`, `timeline`, `snapshot`) answers 404 too.
 
 `band`, `pool`, `pool-v2` and `session` need a client key the proxy accepted for a request in the last week: a
@@ -1652,7 +1379,7 @@ band's snapshot carries opaque account ids and no emails or paths.
 
 Before the first success, an accepted key can name an unowned session and read its band
 snapshot, but the plugin rejects switch, route and Back commands.
-[`Observe`](../plugin/core/state.go) sets the legacy owner for the session root on the first
+[`Observe`](../plugin/core/state.go) sets the band's owner for the session root on the first
 successful usage record with an account. Even a side request or child session can establish
 that owner. From then on, only the owner's key can read, name or control that session through
 the band. The session expires after 24 hours of inactivity unless a user-chosen binding or
@@ -1683,7 +1410,7 @@ not yet confirmed, a side request, a child, a fork, a cache key and conflicting 
 verify nothing. A key shared by several people is one principal. The principal lives in memory: after
 a restart the session waits for the owner's next main success. Only whether the session is
 ambiguous is saved with it, so a restart never makes an ambiguous session readable; a session saved
-without that mark (by quota-pilot 0.4.1 or older, or rewritten by one) is `unattributed` and nobody
+without that mark is `unattributed` and nobody
 reads it either. Every read and command checks all of this again.
 
 The answer, `{schema_version: 1, boot_id, generated_at, reason?, session, ack?, stop?, pool}`, is
@@ -1732,9 +1459,7 @@ the last main request asked for it asks for a turn on the new model first, since
 read for that request's model. A pending choice names its masked target via `chosen` and counts
 down to the server deadline. The band uses English or Traditional Chinese for this line, and for
 the notices of a choice sent from it (sending, not confirmed, a proxy restart, no answer),
-according to the process locale; the rest of the band stays English. An older band ignores the
-extra fields, and a band reading an older plugin offers nothing. No manual rule means no extra
-line.
+according to the process locale. The rest of the band stays English. No manual rule means no extra line.
 
 A verified Claude session owner can send `extra_usage` between turns on
 `GET /v0/resource/plugins/quota-pilot/band`. Use the raw Claude session id in `X-Band-Session`.
@@ -1794,8 +1519,7 @@ no redirect, and a loopback address reached without `http_proxy`.
 
 It has no other command but the read-only status line below: no route, no provider change, no
 advisory, transfer or dismissal. A session it cannot read shows the reason and the pool, with no
-switch. Against quota-pilot 0.4.1 or older, which has no `/session`, it shows the accounts from
-`/pool`, read only, and `switch` exits 3. An applied switch touches
+switch. An applied switch touches
 `~/.cache/cliproxy-kit/session-switched`, an empty file, for the status line.
 
 With `QUOTA_SESSION_PROJECT=1`, and only then, `show`, `watch` and `switch` also name the session's
@@ -1827,9 +1551,8 @@ never past the read's fifth second, then draws what it has as one line of text, 
 first, since Codex gives the footer one row (up to three in a tall terminal) and cuts the rest: the
 session's account label, its served model (`served for requested` when they differ), then the [stop
 reason](#stop-reasons) in `show`'s words or, without one, the age of that account's newest window
-reading; without a session, `pool only`, the Codex accounts, the model and a short reason; from
-0.4.1's `/pool`, `pool only`, the enabled Codex accounts, the model and that updating quota-pilot
-shows the thread's account. A failed read, or one still running 5 s after it started or 30 s after
+reading. Without a session, it shows `pool only`, the Codex accounts, the model and a short reason.
+A failed read, or one still running 5 s after it started or 30 s after
 the last answer, keeps that answer led by `stale` and ending with why; with none, `error` and why.
 Why is the first clause of the command's error, without the address. It reads no hook, transcript or
 `notify` payload and sends no project data.
@@ -1942,10 +1665,10 @@ apart from the included quota, taken from the [serving row](#serving-accounts) o
 decision row, so a seat signed in twice shows it on its counted row alone. It says what was read
 (on with some left, on and used up, on with what is left unknown, off, mentioned but not
 confirmed, not in the last reading, not read yet), "earlier" when `stale`, and how old it is.
-When extra usage is on, the note explains that an automatic payer rule or a one-time
-[manual choice](#manual-extra-usage) can favor this account. Claude may still charge for a
-request that lands there once included quota runs out, even without either preference.
-The row shows no amount, share, bar, currency, reset or control.
+When the answer supplies the figures, the row shows the monthly limit, used and remaining
+amounts in the reported currency alongside that state and age. The figures live only in memory
+and the page. Claude can charge for a request once included quota runs out, even with no
+payer preference.
 
 The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
 (dashed once the proxy no longer holds it) and, with every provider shown, all providers. The
@@ -2013,10 +1736,8 @@ picked; Escape, or picking it again, lets it go. The accounts and how often each
 changed its limit are listed with Details on, or to answer a search. The pace opens on 24 hours and
 the range on 7 days, for each opening of the page.
 
-Settings stages a draft policy. In 0.5.0 it only previews and exports. It
-reads `schema` and the snapshots, and posts only to `validate` and `preview`
-([Policy operations](#policy-operations)); its exports read one more path, below. The draft starts from
-`active.effective`, or while the flat fields run from their conversion (`active.converted.policy`),
+Settings reads the [policy operations](#policy-operations) and snapshots. Its draft starts
+from `active.effective` or the defaults
 and lives in the page's memory, never in the browser's storage. It shows one requested model,
 chosen from those the filtered providers registered, in two sections; a third,
 [Local tools](#local-examples), holds nothing of the draft.
@@ -2031,29 +1752,17 @@ nothing itself. A preview sends the draft with each option this build accepts on
 (`capabilities.options`) put back, and says so. The second card stages the model's replacement list
 (`fallback_map`): its own key, the pattern it inherits (the longest `provider:prefix*`, then
 `provider:*`, with the other models that pattern covers), an explicit empty list, or none, with each
-step's mode and why it would be tried or skipped. A step to another provider is staged inactive and
-can only ask, an unregistered target on the same provider is skipped, and the card counts the
-automatic replacement routes the draft would stop (`fallbacks`): under a running policy, those
-whose target the draft's order no longer runs as an `auto` step, which end at their next request;
-while legacy settings run, every one, which a policy once active suspends until Back. Each step on
-another provider says why it stays inactive by its code in `preview.replacement.steps`; until the
-preview gives one, it says only that the step is on another provider, and only `legacy_alert` lifts
-its inactive mark. A named example (Fable's) shows its steps and touches only that model's key when
-applied. While
-`capabilities.options.fallback_map` is true, as in this build, a step on the same provider carries
-no "cannot run yet" mark; a build that refuses a list (`policy.fallback_map`, `unsupported`) gets
-the mark on those steps, and the page shows no error for the refusal. Both lists reorder by
+step's mode and why it would be tried or skipped. A step to another provider requires
+`ask`. The preview distinguishes a mapped band alert from an unavailable step. The
+manual switch menu is independent of this list. Both lists reorder by
 dragging an item's handle or by its arrow buttons, named for the item and direction; focus stays
 on the moved item's same arrow, or its other one at an end,
 and a live region always in the page announces the new place. Undo, Discard changes and Restore
 defaults (after a confirmation) change only the draft. While the draft differs from what it started
 from, the Settings tab carries a dot, the other views a line back to Settings, and leaving the page
-asks first. When what runs changes (boot, mode, digest, rejection or ignored fields), Settings reads
-`schema` again; when another policy runs, a clean draft restarts from it and an edited one is kept
-and says so. Its status lines follow the snapshot, as the Ledger's do. A search marks matching
-items and never hides one.
-The other views keep showing what runs, and the Ledger, like Settings, names flat fields the policy
-ignores (`ignored_fields`). The Ledger's footer and its likely pick open Settings, the latter on the
+asks first. A change to the running revision updates a clean draft and keeps unsaved edits.
+The other views continue to show what runs. Search highlights matching settings.
+The Ledger's footer and its likely pick open Settings, the latter on the
 chosen model; **Plugin settings** still opens the panel's own page and, since leaving through it
 fires no `beforeunload`, asks first while the draft differs.
 
@@ -2082,8 +1791,7 @@ accounts are not touched.
 
 The Across providers card under the orders sets [`transfer.mode`](#transfer-mode) for every model.
 Choosing a mode sets `remind_below_percent` to 0, and its field shows only under Ask when used up
-or while it holds a value, labelled as not available yet. Under Never switch providers the card
-says that a band of an earlier version is turned away too.
+or while it holds a value, labelled as not available yet.
 
 #### Local examples
 
@@ -2130,120 +1838,26 @@ another's.
 
 The page's search finds these settings too and focuses them, while the draft loads or not.
 
-**Guarded save (disabled in 0.5.0).** The following describes the conditional UI tested with stand-ins. The plugin must
-offer it (`capabilities.save`, false in this build, so every proxy exports only); the plugin
-settings must read by their path with a strong `ETag` of the whole file and an `X-CPA-SERVER-ID`,
-the same server the `schema` answer named; and a stanza holding a policy must hold no flat field
-beside it. A version number never decides it. Otherwise the tab says it can only export,
-names the CLIProxyAPI version on the `schema` answer (`X-CPA-VERSION`, or that it named none) and
-the reason, or, where the plugin offers no save, what saving would need. A stanza holding `policy`
-gets the policy alone replaced (`PUT .../quota-pilot/policy`). A stanza without one is adopted by
-replacing the whole stanza once (`PUT .../quota-pilot`) with every key it holds plus the policy,
-after the review says how editing changes and the reader downloads the stanza as it is or chooses to
-go without it; a file without the stanza stays export only. **Review changes** reads the file,
-`schema` and `validate` again and shows each setting that changes, now and after, the revision that
-runs and the one that will, and where the write goes. **Confirm save** reads `schema` once more
-and, when the server, boot or what runs (mode, digest, rejection) changed since the review, sends
-nothing: a file changed since is a conflict, as below, and otherwise the review opens again from
-fresh reads with a line saying nothing was saved because what runs changed. When that `schema`
-read fails, the review stays open with its failure and that nothing was saved, and the page does
-not try again by itself. Else it sends one `PUT` with `If-Match` naming the tag the review read,
-never twice. A 409 or 412 means the file changed since, whatever field changed, and nothing was
-written. The draft stays locked and unsent, and the page at once reads the file and, on its own,
-what runs (`schema`), and checks the draft again: the line says what the file holds and what the
-plugin runs. **Check again** reads them anew and never writes; **Reload** drops the draft and
-starts from the file and what runs. When the plugin settings are exactly as the draft was saved
-against, only another part of `config.yaml` changed: the page says so, shows how the draft still
-differs from the file, and **Confirm save draft** sends the same draft once against the new tag,
-a first policy's copy still holding. Otherwise **Compare versions** lists each setting where the
-file and the draft differ, with the value both were saved against, the file's and the draft's: an
-account order by its method and, from the plugin's preview for one of the provider's models, the
-order it gives, and each list as one value. Keys beside the policy that changed stay as the file
-has them. Each setting needs a deliberate choice of the file's or the draft's value, and **Apply
-choices** makes the draft the file's policy with those values, unlocked: nothing is saved until it
-is reviewed and confirmed again, and a review that finds the file changed since the comparison
-compares again and sends nothing. **Later** or Escape closes the comparison and leaves the line
-with **Compare versions**; a new comparison opens by itself. Putting back plugin settings without
-a policy is not compared setting by setting: its conflict offers **Reload**. Any
-other outcome reads the file before anything else, and is never sent again. A 4xx other than 408
-refused the write and ended the request: the page shows its status and error, and when the file
-keeps the tag it was read with, says it was not saved and unlocks the draft for a correction.
-With no answer, a 408 or a 5xx, the write can still land, so
-while the file keeps its tag the save stays uncertain: the page says no answer came, or shows the
-status that came, and that the file did not hold the save when last read, never that it was not
-saved, and offers **Check again** and **Reload**, which drops the draft and starts from the file as
-it is; a write that still lands after that shows as what the file holds and what runs, and the next
-review starts from it. A changed tag is checked like an answered write when the file holds what was
-sent, and is otherwise a conflict (the file as it was) or unverified. From the confirmation until
-its outcome is known, the draft and its controls are locked, and **Check again** only reads. A save
-shows as running only when the file still holds exactly what was sent under the tag the write
-answered, on the same server and boot, the plugin's digest of it is the one sent, and a load after
-the read just before the write (`active.load`) runs that digest without a rejection. Once the
-snapshot the Running card reads shows that load, or a load of another boot running it, the line
-says the plugin runs it and the page checks at once, as **Check again** does, so it never says the
-save does not run beside a card that shows it running; while the snapshot does not change, only
-**Check again** reads. A save whose revision already ran, such as a cleanup, says the plugin has
-not reloaded the file yet and that revision still runs, enforcing the same rules. A rejection gives its reason
-and what still runs, with **Fix and save again** (edit the version the file holds) and **Revert to**
-a version this server verified, another reviewed write: the policy that ran without a rejection when
-the save was confirmed, or after an adoption, the stanza as it was, without the policy, refused with
-each key that changed beside the policy since, which it would undo. When the file held a policy the
-plugin never ran checked (safe mode, or not loaded yet), the page says there is nothing to revert to
-and offers only the fix. Leaving that review, or a revert the proxy refuses with the file read as it
-was, returns to the rejection, with the refusal's reason; the draft takes the reverted policy only
-once the file holds it. A file changed again, another server or a restart after the write leaves the
-save unverified, and nothing is claimed for it. The page keeps the version a checked save replaced,
-for that server and boot, in memory only: while what that save put running still runs and the
-draft has no edit, **Undo this save** reviews putting it back, the policy that ran checked or the
-stanza as it was without one, as another conditional write. A first policy's copy, downloaded or
-skipped, holds only for the plugin settings exactly as the review read them: any change asks for
-it again, even one that keeps their meaning.
+#### Saving settings
 
-**Converting.** While the flat fields run, the tab names any value a policy cannot hold with the
-range the schema gives, and the draft cannot be reviewed until it changes. A first policy over them
-is a conversion: the review posts the four fields as the file holds them and the draft to `convert`
-and shows both formats side by side, each registered model's outcome under both with a difference
-marked, every flag, and what changes once the policy runs (Plugin settings stops editing the four
-fields, a first turn known only by its session header no longer switches by itself, an automatic
-route without a verified caller is suspended, the mapped alert stays only where it is equivalent,
-the switch menu keeps following the models, a switch moves the whole session, the stanza is
-written again so comments and key order may change, and the way back). **Confirm conversion and
-save** stays off until the fields sent are the ones that run, no flag blocks, and the backup is
-**Download**ed and then confirmed saved, a click alone never counting, or explicitly skipped. It
-replaces the whole stanza once, removing only the four fields and keeping every other key. Its
-conflict offers **Reload** only. Revert and Undo put the stanza back with the four fields, and
-the page shows it running only once the plugin runs them again (`legacy`).
+The page validates the current draft and uses the compiler's digest for that exact edit.
+Save locks editing and double submissions. It reads just
+`/v8/management/config/plugins/configs/quota-pilot` and refreshes the plugin's schema.
+A different server, boot, load, running revision or pending file change stops the write.
+For an existing stanza the page requires the host's strong file `ETag` and sends it as
+`If-Match`. An absent stanza has no tag. A conflict keeps the draft for review.
 
-**Removing ignored fields.** Beside a policy, flat fields are ignored and the tab offers **Remove
-ignored fields**: a review of the file now and after, which removes only those fields and keeps the
-policy and every other key, once the backup is downloaded and confirmed saved, and only while the
-file's policy is the one that runs. It shows as done once the file holds that and the same revision
-still runs. While the flat fields run, the four fields stay
-editable in Plugin settings, each save there applying by itself and leaving the draft as it is. The
-action bar holds two exports, each opening below it with its YAML and **Copy**, the backup also
-with **Download**:
+One management `PUT` replaces the `policy` child at that path, so removing a rule removes
+it from the file. The proxy writes the file. Other plugin fields, other plugins and unrelated
+settings stay under its control. [The SDK host test](../plugin/hostcontract/operations_test.go)
+reads back the policy, the surrounding settings and the host's server port.
 
-- **Export current settings (backup)** reads `GET /v8/management/config/plugins/configs/quota-pilot`
-  each time it opens, never the whole configuration. It keeps only the plugin's own keys there
-  (`policy` and the four flat fields), as the host's JSON view of the file has them: a key left
-  out stays out, values are not normalized, no default is filled in, and the host's keys such as
-  `enabled` and anything else there are left out. Neither the draft nor what runs ever stands in:
-  when the read fails (a proxy without that route, a file without the stanza, any error), the panel
-  says there is no exact backup and why, and offers nothing to copy. It says how to roll back: put
-  these keys back in one edit, delete `policy` or any flat field the copy does not hold, and check
-  that Settings shows what ran before installing an earlier plugin. The download is `quota-pilot-backup.yaml`.
-- **Export draft** gives the draft as `plugins.configs.quota-pilot.policy`, with its parents, and
-  says to keep the stanza's other keys; while flat fields run or sit beside a policy, to export the
-  backup and delete the four fields in the same edit; that a policy needs this plugin's version
-  (`server.version`) or later; and, from the latest `validate`, either the revision Settings should
-  show once the proxy has reloaded the file, or that this plugin turns the draft away and with how
-  many problems, a staged list's included, or why the plugin could not check it. It says the proxy
-  reloads `config.yaml` by itself and that a restart would interrupt every request in flight.
-
-Both exports are block YAML with every string quoted, so a value such as `off` stays a string, and
-one shape, the plugin settings, holds both: the backup's `policy`, when the file has one, is the
-same policy the draft edits and the loader reads.
-
+Once saved, the page waits for the applied digest. It reads the plugin's `active` status and
+checks the saved object again before reporting success. A new load or boot with a rejection
+shows the field and reason while retaining the edits. A rejection from the starting load
+cannot be attributed to this save. After twelve checks spaced 750 ms apart or an uncertain
+reply, **Check again** reads status without repeating the write. An accepted file write alone
+does not establish that the plugin is running the revision.
 ### Stand-in screenshots
 
 The pictures of the page in the README and docs/ come from fictional stand-in data, never a real
@@ -2260,8 +1874,7 @@ repository's root:
    with 30-day and model limits, credits and an unreadable follow-up poll for one account.
    Grep the folder for any identity outside `@example.com` before going on.
    Each stand-in account has a verified identity, so the model snapshots carry account references.
-   `LAB_POLICY=<file>` loads a plugin settings file in place of the default flat settings, to see
-   the page under a policy. `LAB_REST=claude` (or `codex`) rests every held account of that
+   `LAB_POLICY=<file>` loads a plugin stanza. `LAB_REST=claude` (or `codex`) rests every held account of that
    provider after two failures a minute ago, to see the page when all of them rest.
    `LAB_GOOGLE=1` adds made-up sign-ins of the six Google products (two API keys sharing one
    project, one not in the model list, the others with no project) and their attempts, failures
@@ -2271,26 +1884,18 @@ repository's root:
    `preview` run the plugin's own code; `POST /lab/reconfigure` with plugin settings YAML hands
    them to it as the host's reload does. Its readings age like real ones: restart it before
    shooting Settings after about ten minutes.
-3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and that data. A config
-   path answers 404, so model-level cooling reads as off. With `LAB_API=http://127.0.0.1:18442`
-   it passes `schema`, `validate`, `preview` and `convert` to that stand-in; without it they answer 404.
-   With the same `LAB_POLICY` it answers the backup's read of the plugin settings from that file;
-   without it, that read answers 404. Its management answers name CLIProxyAPI `LAB_HOST` (8.1.21
-   by default), and `LAB_VERSION` on the stand-in stamps the plugin's version. To try the guarded
-   save on the stand-in only, `LAB_CONFIG=<made-up config.yaml>` reads and writes the plugin
-   settings in that file as 8.1.23 does (a strong `ETag`, 412 on a stale `If-Match`, the server
-   `LAB_SERVER` named), hands the stand-in what the file holds at start and `LAB_RELOAD_MS` (1500)
-   after each write, with `LAB_REJECT=1` as a policy version it turns away, and passes the snapshot
-   through live; `LAB_SAVE=1` makes `schema` offer saving.
+3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and reports.
+   With `LAB_API=http://127.0.0.1:18442` the stand-in answers schema, validation, preview
+   and live snapshot requests. Use `LAB_CONFIG=<synthetic YAML file>` to exercise a scoped
+   save, strong ETag and reload after `LAB_RELOAD_MS` (1500 by default). Set `LAB_REJECT=1`
+   to test the rejection display with an out-of-range interval.
 4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
    `all`, `forecast` and `settings` with `claude`), `cli-proxy-language` to
    `{"state":{"language":"en"}}` (or `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}`
    with the browser's colour scheme dark too, and any key in `sessionStorage`
    `quota-pilot.managementKey`; reload. For the Ledger, choose `claude-fable-5-2` in the page's
-   model select for the likely pick. For Settings, run the stand-in with `LAB_SERVE` and both it and
-   `serve-lab.ts` with `LAB_POLICY` naming a file of the four fields, `fallback_map` set to the
-   stand-in's own `claude: "codex:gpt-6.2-sol"`, so Settings runs what the Ledger's footer names.
+   model select for the likely pick. For Settings, use the live stand-in.
    Fit the viewport's height to the page's content, and shoot it into `docs/images/usage.png`,
    `ledger.png`, `forecast.png` or `settings.png` (or `docs/images/zh-TW/`). For `projects.png`,
    open Usage on Claude, pick the Weekly Fable card and shoot only the Projects and sessions card
@@ -2376,7 +1981,7 @@ the outbox until its HTTP call actually answers or fails, even after the deadlin
 commands continue meanwhile. When that call ends without a snapshot (it failed, or met no
 quota-pilot), the command goes back to the outbox for the next read while its minute lasts.
 The band matches acknowledgements by `command_id`. The plugin checks each delivery independently,
-so a retry after a lost reply can apply a legacy command again. The
+so a retry after a lost reply can apply a band command again. The
 [manual extra usage command](#manual-extra-usage) answers duplicates from the owned history.
 At most three HTTP calls per URL remain open, including command-bearing calls. When all three are unanswered, refreshes
 report the same deadline error without another fetch; a completed or failed call frees its slot
@@ -2392,8 +1997,7 @@ windows in its snapshot that apply to the session's model (`5h`, `7d`, and its o
 `7d_sonnet` or `7d_fable`). A shared Codex limit outside that list can affect the countdown
 through `back_at`. An account not blocked keeps its `back_at` countdown. If any applicable
 spent window in the band snapshot has no valid reset, that account has no
-finite recovery countdown, even when `back_at` or another window has a known reset. For older
-plugins, `parseSnap` also accepts Go's zero time (`0001-01-01T00:00:00Z`) as an unknown reset.
+finite recovery countdown, even when `back_at` or another window has a known reset.
 
 After a main reply, the band confirms its route with a fresh `/band` read before recording the
 cache, waiting for it no longer than the read deadline. A failed read, one that gave up, or a
@@ -2409,8 +2013,7 @@ evidence: a failure of the account it left (`d••• hung for 2m 15s`, `d•�
 `d••• refused sign-in (HTTP 401)`, `d••• cannot serve opus-5-5`), a refusal while used up, an idle
 move, an account removed or disabled, the user's own switch, a pick that left the account out after
 its last refusal (`d••• refused sign-in (HTTP 401); the proxy left it out`); with none seen, `the
-proxy left d••• out; no failure recorded`. Never from the account's state now: a record of an older plugin, without
-a kind, says `switched by you`, `moved while idle` or `reason not recorded`. The move row offers
+proxy left d••• out; no failure recorded`. The move row offers
 `switch back` while the snapshot's `switch_back` names the account it left: quota-pilot says so per
 model, each snapshot, only when that account is held, enabled, not used up for the model, and listed
 by a pick for that model since its last failure (any failure, any model, as quota-pilot cannot
@@ -2483,101 +2086,18 @@ files after. The app's dark theme, sampled: page `#151515`, band frame and card 
 border `#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#459625`, warning text
 `#c78b28`, muted text about `#9c9a92`.
 
-## Upgrading and rolling back
+## What this release runs where
 
-Every part carries the version in `mod/.claude-plugin/plugin.json`; a `v<version>` tag on that
-commit publishes the library, `quota-pool` and the `quota-session` archives, with the tag's message
-as the release notes. The last number moves when everything a user had still works as it did; the
-middle number when a release removes or renames something a user can be using (a setting, a
-command, a language, a control's words), or raises the oldest CLIProxyAPI or Quota Pilot it needs.
-0.5.0 takes the middle number: the upgrade alone removes nothing, but adopting policy v1 adds the
-caller-scope condition below, which can end a fallback a 0.4.1 installation ran.
+The [client checks](../scripts/test_client_gate.py) exercise CLIProxyAPI 8.0.66, 8.0.69 and
+8.1.23 with synthetic accounts. The plugin tests build against the pinned SDK and run the
+same library with the newest tested host. [Manual routes](../scripts/test_manual_routes.py)
+exercise the band alert, dynamic menu and Back.
 
-**One installation.** Check which CLIProxyAPI runs (the panel shows it; Homebrew lists every
-version installed), update quota-pilot from the Plugin Store (the store loads it without a
-restart), then the band, then, if wanted, `quota-pool` with its skill and the `quota-session`
-archive. Nothing here upgrades or restarts CLIProxyAPI, and the oldest one supported stays 8.0.66
-([ADR-0010](adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)); no 8.1 pick id is
-required (a payer rule that needs one says `extra_pick_unjoined`). With the four flat settings in
-the file, the upgraded plugin runs them through the legacy resolver: the same account order and
-header-only first-turn fallback within a provider, the same four panel fields, alert, switch menu
-and Back. Only a deliberate policy v1 adoption changes how settings are edited, and from then on an
-automatic first-turn fallback within a provider needs the host's caller scope
-([Route identity](route-identity.md#compatibility-boundary)); a request named by its session header
-alone gets the model it asked for.
-
-**Rollback after policy adoption.** In one edit, restore the original flat settings (Settings' **Export current settings
-(backup)** from before adoption) and remove `policy`. Check, still on
-this build, that the snapshot's `policy.mode` is `legacy` with no `ignored_fields` and the panel
-lists the four fields. With neither format originally present, expect `unconfigured` instead.
-Then install 0.4.1 by hand ([Quick start](../README.md#quick-start)),
-which restarts CLIProxyAPI and so interrupts every request in flight. 0.4.1 never reads `policy`:
-left on a file that holds only `policy`, it runs its defaults (no fallback, the 10-minute interval,
-the 25% floor) and lists the four fields without the user's values. The recovery is the same
-edit, after which 0.4.1 runs the four fields at its next settings load. A file that keeps both
-makes the next upgrade run the policy and ignore the fields again.
-
-[`scripts/test_upgrade_rollback.py`](../scripts/test_upgrade_rollback.py) rehearses this on one
-proxy home, in disposable directories, on CLIProxyAPI 8.0.69 and 8.1.23: the tagged 0.4.1 with
-the four fields, this build on them, the policy adopted, a restart, 0.4.1 on the policy alone, the
-fields restored and the policy removed under this build, 0.4.1 again and this build again. Each run
-of [`plugin/upgrade_rehearsal_test.go`](../plugin/upgrade_rehearsal_test.go) is one proxy run that
-reads the state file, session names and usage log the run before left. It checks that every build
-reads them without error, that the session bound on 0.4.1 keeps its account throughout, that usage
-counts every turn of every run once, the first-turn fallback in each mode (with and without caller
-scope), the panel's fields, `policy.mode` and `ignored_fields`, that Settings never offers a direct
-save, and that a session this build owned is `unattributed` once 0.4.1 has rewritten the state: no
-ownership comes back from before a downgrade. Beside it the `quota-session` archive is installed
-in a throwaway home (link, Codex entry, `doctor`, `rollback`, reinstall), the installed command and
-footer and both `quota-pool` commands run against this build after the upgrade, against 0.4.1
-after the rollback and against this build after the re-upgrade, the 0.4.1 band and this one draw
-the same on the answers after the rollback and after the re-upgrade, and `setup remove` leaves the
-user's other Codex settings and files as they were.
-[`test_legacy_parity.py`](../scripts/test_legacy_parity.py) and
-[`test_manual_routes.py`](../scripts/test_manual_routes.py) hold the rest of the 0.4.1 comparison,
-and `check-window-compat.sh` and `check-usage-compat.sh` the old decoders.
-
-[`plugin/client_gate_test.go`](../plugin/client_gate_test.go) reads one fixture through every client
-surface: two Claude accounts with the second listed first, a Codex account, a Gemini API key, one
-session the key owns, and later a third Claude account whose usage read fails. The file holds a
-policy the proxy has not loaded yet, then loads it, then the account order, a low 5-hour window, a
-model week used up and every week used up take turns, and at last every Claude account rests. At
-each stage the band's `/band` and the session read show the same accounts in the same order with
-the same reasons, the same account and the same stop; `quota-pool`'s two schemas rank the model's
-accounts alike with the real pick first; the account read as failing is unknown in every reader; no
-Google account is pooled or offered; no stop is qualified; and a header-only first turn falls back
-until the policy loads and not after. [`scripts/test_client_gate.py`](../scripts/test_client_gate.py)
-runs it on CLIProxyAPI 8.0.66, 8.0.69 and 8.1.23 with the real `quota-pool` (schema 1, schema 2,
-`--session`), `quota-session show` (a Claude session and a refused Gemini one) and Codex's footer
-asked over loopback at each stage, draws each stage's `/band` answer with the tagged 0.4.1 band
-and this one (this band must draw everything the old one draws, with the same buttons), and
-requires every client and answer to be the same on the three hosts, since nothing in the plugin may
-tell builds of one plugin schema apart. It then serves drifted answers (unknown fields, an unknown
-stop code, another schema version, a missing part) to the same clients and both bands. Unknown
-fields change nothing anywhere. An unknown stop is given in the plugin's own sentence by
-`quota-session`, the footer and this band; the 0.4.1 band reads no stop and draws the plain answer.
-Another schema or a missing part is refused by `quota-session`, shown as an error by the footer and
-as a form the band does not read by both bands, while `quota-pool --session` prints every answer as
-it came. No client sends a command or says that nothing was sent.
-
-### What this release runs where
-
-| Capability | Status in 0.5.0 | Checked by |
-| --- | --- | --- |
-| Ledger, Usage, Forecast, weekly `/pool` (schema 1) | Runs on CLIProxyAPI 8.0.66, 8.0.69 and 8.1.23 as 0.4.1 answered, plus reading facts | legacy parity on the three hosts |
-| Legacy mode (the four flat fields) | Unchanged after the upgrade, editable on the panel | legacy parity, upgrade rehearsal |
-| Policy v1 from the file: account order, replacement lists, waiting and rest timings | Runs once adopted; a header-only first turn is then not replaced | policy, replacement and controls-gate tests, upgrade rehearsal |
-| Settings: preview and export | Every host | page tests, upgrade rehearsal |
-| Settings: direct save | Not available on any host: no CLIProxyAPI has shown a write-time check of the file and verified activation (`capabilities.save` is false even on 8.1.23) | `save: false` in `schema`, page tests |
-| The band's `use <model>` alert, switch menu and Back | Kept as in 0.4.1; `transfer.mode` only restricts them | manual routes, 8 pairings; client gate |
-| New cross-provider routes, reminders, approvals | Not available: no client or host path is verified | transfer tests |
-| Stopping a new session when every account rests | Not available: no path qualifies; the 0.4.1 ranking may pick a resting account, and Ledger, preview and help say so | [stop proof](stop-proof.md), unqualified-peer tests, client gate |
-| Claude extra usage payer rule | Verified on 8.1.23. Picks on 8.0.66 through 8.0.69 lack the request id required for the join (`extra_pick_unjoined`). Other versions are unverified. | payer rule tests |
-| Gemini and other Google products | Usage only: no order, rest, replacement or route | Gemini rollout tests, client gate |
-| `quota-pool --schema-version 2`, `--session` | This build; against 0.4.1, exit 3 with no verdict | legacy parity |
-| `quota-session` and Codex's footer | This build; against 0.4.1, the accounts only and no switch | setup tests, upgrade rehearsal, client gate |
-| CLIProxyAPI 8.1.21 and 8.1.24 | Not exercised separately: they share 8.1.23's plugin schema (13), which does not tell them apart; later releases are untested | none |
-
+Automatic replacement needs an authenticated caller scope on the native main turn.
+An automatic payer additionally needs the request and account pick to be joined.
+The host exposes no verified stop for every path when all accounts rest. The
+[stop reasons](#stop-reasons) describe what a caller can observe. Google activity is
+observed only. The weekly pool and the full window pool each have their own callers.
 ## Upstream behaviour it relies on
 
 Checked against CLIProxyAPI 8.0.69 and 8.1.23, the oldest supported being 8.0.66
@@ -2773,6 +2293,4 @@ only twice, at 0.6 and 1.1 s; and after a failure that reached it as an `event: 
 - A usage record handed over again after the plugin was loaded anew (a proxy restart, an update),
   or after 4,096 others, is counted again. A tool's own record whose attempt cannot be told counts
   as a request of its own.
-- Lines written while 0.4.1 runs after a downgrade are counted as 0.4.1 wrote them: it keeps a
-  record the host hands over twice as two lines, and this build counts both after the upgrade.
 - The plugin is trusted in-process code: a crash takes the proxy down with it.

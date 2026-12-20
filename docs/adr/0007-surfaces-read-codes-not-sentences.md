@@ -1,42 +1,19 @@
 # The surfaces read the plugin's codes, never its sentences
 
-Status: accepted. Pick reasons are coded in this source build: the model snapshot's `preview`
-([Serving accounts](../architecture.md#serving-accounts)) gives each `reason` its `reason_code`
-and `reason_params`, and the Ledger's likely pick words the preview by those codes alone
-([The page](../architecture.md#the-page)). The band, and the rest of the page, still read
-sentences.
+Status: accepted.
 
-quota-pilot is the only place that decides (which account, which model, why), and the band and the
-page only show it ([quota-pilot](../architecture.md#quota-pilot)). In 0.1.x they find out what
-was decided by matching the plugin's English (`switch_reason` starting with `resting`, a reason
-ending in `used up`, a map of seven sentences in the ledger), so rewording either side silently
-changes which row shows and whether a turn counts as cold. From 0.3.0 every fact a surface acts
-on travels as a code beside the sentence (`reason_code`, `switch_kind`, `route_stop`, the parsed
-`fallback_rules`), each surface words it itself, and the sentences stay only for older bands and
-the log.
-
-## Considered Options
-
-- Keep matching, with a shared fixture of sentences: catches a reworded sentence in tests, but two
-  surfaces in two languages still parse prose, and a new reason needs three edits.
-- Raise `schema_version` and drop the sentences: every band older than the plugin would refuse the
-  snapshot, and bands update days apart from the plugin.
-
-## Consequences
-
-A band is released before the plugin it describes reaches the proxy, so a band works with the
-plugin of the release before it: it reads a code when it is there, and one function keeps the old
-matching for a plugin that sends none. That function is deleted only by a release that raises the
-band's stated minimum plugin version. The band ([quota-band](../architecture.md#quota-band))
-carries that minimum as one constant and says so, once, when the proxy runs an older quota-pilot.
+Quota Pilot decides which account or model to use and records why. A surface can
+translate a decision without making the same decision again. The Ledger reads the
+preview's `reason_code` and `reason_params`. The band reads a switch's `kind` and
+`cause` and the stop attached to each replacement step. A change of wording cannot
+change a decision. A missing reason stays unknown.
 
 ## Pick reason codes
 
 One decision serves the pick and its preview (`plugin/core/decision.go`), so a code says what the
-pick does, not what a surface guessed. Each code travels with the sentence the pick already gave,
-for older readers and the log.
+pick does. The log keeps a readable sentence alongside the code.
 
-| `reason_code` | Where | `reason_params` | `reason` for older readers |
+| `reason_code` | Where | `reason_params` | `reason` |
 | --- | --- | --- | --- |
 | `host_selects` | decision | `why`: `no_session`, `no_candidates`, `unsupported_provider` | left to the proxy's own selector |
 | `binding_kept` | decision | `switched` when the user chose it | the binding's own reason |

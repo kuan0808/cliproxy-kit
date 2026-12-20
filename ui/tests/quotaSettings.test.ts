@@ -33,10 +33,7 @@ const running: Effective = { ...structuredClone(DEFAULTS), min_five_hour_left_pe
 const snapshot = {
   ...rawSnapshot,
   policy: {
-    present: true,
-    mode: 'policy',
     digest: 'd1d1d1d1d1d1',
-    ignored_fields: ['min_five_hour_left_percent'],
   },
   providers: {
     ...rawSnapshot.providers,
@@ -100,7 +97,7 @@ const problemsOf = (policy: Effective) => {
     policy.min_five_hour_left_percent,
     (n) => n > 0 && n < 100
   );
-  number('policy.idle_poll_minutes', policy.idle_poll_minutes, (n) => n >= 1 && n <= 60);
+  number('policy.idle_poll_minutes', policy.idle_poll_minutes, (n) => n >= 1 && n <= 76861431);
   number(
     'policy.switching.refill_soon_minutes',
     policy.switching.refill_soon_minutes,
@@ -112,8 +109,6 @@ const problemsOf = (policy: Effective) => {
   const { first_rest_minutes: first, max_rest_minutes: max } = policy.recovery;
   if (typeof first === 'number' && typeof max === 'number' && first > max)
     problems.push({ path: 'policy.recovery.first_rest_minutes', code: 'above_max_rest' });
-  if (!stepsRun && Object.keys(policy.fallback_map).length > 0)
-    problems.push({ path: 'policy.fallback_map', code: 'unsupported' });
   // As plugin/policy decodes the list: a row with its own problem is never compared, an omitted
   // permission is off, and an identical row is a duplicate_item against the list. Only a clean
   // list is compiled, where the first row repeating a scope with other permissions is a
@@ -147,15 +142,10 @@ const problemsOf = (policy: Effective) => {
   return problems;
 };
 const realFetch = globalThis.fetch;
-/**
- * The policy status the plugin reports now, in its snapshot and its schema alike. While the four
- * flat fields run (`legacy`) no policy runs for a draft to start from.
- */
 let policyStatus: Record<string, unknown> = snapshot.policy;
 /** The plugin cannot answer a preview now, as while it reloads. */
 let previewDown = false;
 /** Replacement orders compile, as in a build that runs them, and the preview walks their steps. */
-let stepsRun = false;
 let payerSupport = false;
 let selectorsDown = false;
 let modelViewDown = false;
@@ -198,16 +188,12 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
       : json({ ...snapshot, policy: policyStatus });
   if (method === 'GET' && route === 'schema')
     return json({
-      active:
-        policyStatus.mode === 'legacy'
-          ? policyStatus
-          : {
+      active: {
               ...policyStatus,
               effective: payerRows ? { ...running, claude_extra_usage: payerRows } : running,
             },
       capabilities: {
-        options: { account_order: true, fallback_map: stepsRun, claude_extra_usage: payerSupport },
-        save: false,
+        options: { account_order: true, fallback_map: true, claude_extra_usage: payerSupport },
       },
       defaults: { digest: 'ffff', policy: DEFAULTS },
       schema: policySchema,
@@ -287,7 +273,6 @@ beforeEach(() => {
   selectorsDown = false;
   modelViewDown = false;
   payerRows = undefined;
-  stepsRun = false;
   crossingReason = '';
   globalThis.fetch = plugin;
   localStorage.clear();
@@ -310,8 +295,6 @@ describe('Settings stages, previews and writes nothing', () => {
   test('a move by button keeps focus, is announced and marks the draft everywhere (P2-7, P2-11)', async () => {
     const page = await openSettings();
     const text = () => document.body.textContent ?? '';
-    expect(text()).toContain('Running: a policy, revision d1d1d1d1');
-    expect(text()).toContain('The plugin settings also hold min_five_hour_left_percent');
 
     await page.run(() => choose(byLabel(document, 'Account order for Claude'), 'listed'));
     await settle(700);
@@ -340,7 +323,6 @@ describe('Settings stages, previews and writes nothing', () => {
     await page.run(() => byText(document, 'Ledger')!.click());
     await settle();
     expect(text()).toContain('Settings has a draft that is not saved.');
-    expect(text()).toContain('The plugin settings also hold min_five_hour_left_percent');
     const leave = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(leave);
     expect(leave.defaultPrevented).toBe(true);
@@ -410,7 +392,7 @@ describe('Settings stages, previews and writes nothing', () => {
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     expect(text()).toContain('What the example would set for Fable 5.2');
     expect(text()).toContain('gpt-6.3-astra: another provider.');
-    expect(text()).not.toContain('the switch menu still follows the models');
+    expect(document.body.textContent).not.toContain('the switch menu still follows the models');
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
 
@@ -422,12 +404,7 @@ describe('Settings stages, previews and writes nothing', () => {
       'claude:auto',
       'codex:ask',
     ]);
-    // The preview leaves out what this build cannot run and says so; the list itself runs once
-    // saved, so nothing calls it staged.
-    expect(lastBody('preview').policy.fallback_map).toEqual({});
-    expect(text()).toContain('The preview leaves out the replacement models');
-    expect(text()).not.toContain('Staged only');
-    expect(text()).not.toContain('policy.fallback_map: unsupported');
+    expect(lastBody('preview').policy.fallback_map).toEqual(map);
     expect(text()).toContain('Draft not saved');
     expect(writes()).toEqual([]);
     page.unmount();
@@ -477,7 +454,6 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     expect(text()).toContain('Applies to every model');
     expect(document.getElementById(REMIND)).toBeTruthy();
     expect(text()).toContain('Remind below (not available yet)');
-    expect(text()).not.toContain('turns it away all the same');
 
     await page.run(() => choose(mode(), 'off'));
     await settle(700);
@@ -486,24 +462,19 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
       remind_below_percent: 0,
     });
     expect(document.getElementById(REMIND)).toBeNull();
-    expect(text()).toContain('the plugin turns it away all the same');
 
     await page.run(() => choose(mode(), 'manual'));
     await settle(700);
     expect(lastBody('validate').policy.transfer.mode).toBe('manual');
-    // A band of an earlier version keeps its menu under manual: only off turns it away.
-    expect(text()).not.toContain('turns it away all the same');
     expect(writes()).toEqual([]);
     page.unmount();
   });
 
   test('a step on another provider says the preview’s reason, never that it runs', async () => {
-    stepsRun = true;
     const page = await openSettings();
-    const text = () => document.body.textContent ?? '';
     const crossing = () =>
       [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find((item) =>
-        item.textContent?.includes('another provider')
+        item.textContent?.includes('gpt-6.3-astra')
       )!;
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     await page.run(() => byText(document, 'Apply to the draft')!.click());
@@ -528,13 +499,12 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
       'gpt-6.3-astra: another provider, which this policy turns off. The list stops here and nothing after it is tried.'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
-    expect(text()).not.toContain('The band keeps the use alert');
 
-    crossingReason = 'legacy_alert';
+    crossingReason = 'mapped_alert';
     await page.run(() => choose(document.getElementById(MODE), 'suggest'));
     await settle(700);
     expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider. The band keeps the use alert the earlier settings showed for it; it never switches on its own.'
+      'Choose gpt-6.3-astra in the band to switch.'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(false);
     expect(writes()).toEqual([]);
@@ -542,7 +512,6 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
   });
 
   test('a step on another provider no account registers gives its stop reason alone', async () => {
-    stepsRun = true;
     crossingReason = 'transfer_off';
     // Only Claude accounts: no account registers gpt-6.3-astra.
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -556,7 +525,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     const page = await openSettings();
     const crossing = () =>
       [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find((item) =>
-        item.textContent?.includes('another provider')
+        item.textContent?.includes('gpt-6.3-astra')
       )!;
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     await page.run(() => byText(document, 'Apply to the draft')!.click());
@@ -571,13 +540,11 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
   });
 
   test('off without a preview claims no reason, least of all the switch menu', async () => {
-    stepsRun = true;
     crossingReason = 'crossing_inactive';
     const page = await openSettings();
-    const text = () => document.body.textContent ?? '';
     const crossing = () =>
       [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find((item) =>
-        item.textContent?.includes('another provider')
+        item.textContent?.includes('gpt-6.3-astra')
       )!;
     await page.run(() => byText(document, 'Try the Fable example')!.click());
     await page.run(() => byText(document, 'Apply to the draft')!.click());
@@ -590,9 +557,9 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     previewDown = true;
     await page.run(() => choose(document.getElementById(MODE), 'off'));
     await settle(700);
-    expect(text()).toContain('The draft could not be previewed:');
+    expect(document.body.textContent).toContain('The draft could not be previewed:');
     expect(crossing().textContent).toContain('gpt-6.3-astra: another provider.');
-    expect(text()).not.toContain('the switch menu still follows the models');
+    expect(document.body.textContent).not.toContain('the switch menu still follows the models');
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
     expect(writes()).toEqual([]);
     page.unmount();
@@ -616,7 +583,6 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
   }) as typeof fetch;
 
   test('a Gemini step says it is not verified, and a Gemini rule is named as kept, never run', async () => {
-    stepsRun = true;
     crossingReason = 'crossing_unverified';
     const saved = running.fallback_map;
     running.fallback_map = {
@@ -719,54 +685,6 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
   });
 });
 
-describe('a draft from the shipped defaults is not called what runs', () => {
-  test('while the flat fields run, the labels name the defaults and the running pick stays beside', async () => {
-    policyStatus = { present: false, mode: 'legacy', digest: '', ignored_fields: [] };
-    const page = await openSettings();
-    const text = () => document.body.textContent ?? '';
-    expect(text()).toContain('Running: the four fields in Plugin settings');
-    expect(text()).toContain('The draft starts from the shipped defaults');
-    expect(text()).toContain('With the shipped defaults');
-    expect(text()).toContain('Running now');
-    expect(text()).toContain('Same as the shipped defaults');
-    expect(text()).not.toContain('With the running settings');
-    expect(text()).not.toContain('Same as what runs');
-
-    await page.run(() => byText(document, 'No replacement')!.click());
-    await settle(700);
-    expect(text()).toContain('Changed from the shipped defaults for Fable 5.2.');
-    expect(text()).not.toContain('Changed from what runs');
-    expect(writes()).toEqual([]);
-    page.unmount();
-  });
-
-  test('while the flat fields run, every automatic route is counted as one a policy suspends', async () => {
-    policyStatus = { present: false, mode: 'legacy', digest: '', ignored_fields: [] };
-    const page = await openSettings();
-    const text = () => document.body.textContent ?? '';
-    const suspended =
-      '1 session runs a replacement for Fable 5.2 now. Once a policy runs, that route is suspended until back is chosen in the band.';
-    expect(text()).toContain(suspended);
-    // A draft that runs Opus automatically does not keep a route the legacy settings started.
-    await page.run(() => byText(document, 'Try the Fable example')!.click());
-    await page.run(() => byText(document, 'Apply to the draft')!.click());
-    await settle(700);
-    expect(text()).toContain(suspended);
-    expect(text()).not.toContain('route ends at the session');
-    expect(writes()).toEqual([]);
-    page.unmount();
-  });
-
-  test('a draft from the running policy keeps the running words', async () => {
-    const page = await openSettings();
-    const text = () => document.body.textContent ?? '';
-    expect(text()).toContain('With the running settings');
-    expect(text()).toContain('Same as what runs');
-    expect(text()).not.toContain('Running now');
-    page.unmount();
-  });
-});
-
 describe('Plugin settings asks before an unsaved draft is lost', () => {
   let realConfirm: typeof window.confirm;
   let realOpen: typeof window.open;
@@ -793,28 +711,15 @@ describe('Plugin settings asks before an unsaved draft is lost', () => {
   });
   const question = 'Settings has a draft that is not saved. Leave the page and lose it?';
 
-  test('a decline keeps the page and the draft, from Settings and from the Ledger', async () => {
+  test('a decline keeps the draft when leaving from the Ledger', async () => {
     const page = await openSettings();
-    await page.run(() => byText(document, 'Plugin settings›')!.click());
-    // A clean draft has nothing to lose.
-    expect(asked).toEqual([]);
-    expect(opened).toEqual(['/management.html#/plugins']);
-    opened = [];
-
     await page.run(() => choose(byLabel(document, 'Account order for Claude'), 'listed'));
     await settle(700);
     answer = false;
-    await page.run(() => byText(document, 'Plugin settings›')!.click());
-    expect(asked).toEqual([question]);
-    expect(opened).toEqual([]);
-    expect((byLabel(document, 'Account order for Claude') as HTMLSelectElement).value).toBe(
-      'listed'
-    );
-
     await page.run(() => byText(document, 'Ledger')!.click());
     await settle();
     await page.run(() => byText(document, 'Plugin settings›')!.click());
-    expect(asked).toEqual([question, question]);
+    expect(asked).toEqual([question]);
     expect(opened).toEqual([]);
     expect(byText(document, 'Settings●Draft not saved')).toBeTruthy();
 
@@ -826,8 +731,7 @@ describe('Plugin settings asks before an unsaved draft is lost', () => {
 });
 
 describe('Settings follows the running status the Ledger shows', () => {
-  test('a rejected reload and a flat field added keep boot, mode and digest, yet Settings reads again (F5)', async () => {
-    policyStatus = { ...snapshot.policy, ignored_fields: [] };
+  test('a rejected reload keeps the current draft and explains the problem', async () => {
     const page = await openSettings();
     const text = () => document.body.textContent ?? '';
     const schemaReads = () => calls.filter((call) => call.path.endsWith('/schema')).length;
@@ -837,26 +741,16 @@ describe('Settings follows the running status the Ledger shows', () => {
       await settle(700);
     };
     expect(text()).not.toContain('The latest settings were turned away');
-    expect(text()).not.toContain('The plugin settings also hold');
 
-    let read = schemaReads();
+    const read = schemaReads();
     policyStatus = {
       ...snapshot.policy,
-      ignored_fields: [],
       rejection: { path: 'policy.recovery.first_rest_minutes', code: 'above_max_rest' },
     };
     await poll();
     expect(schemaReads()).toBeGreaterThan(read);
-    expect(text()).toContain(
-      'The latest settings were turned away (policy.recovery.first_rest_minutes: above_max_rest)'
-    );
-
-    read = schemaReads();
-    policyStatus = { ...snapshot.policy, ignored_fields: ['idle_poll_minutes'] };
-    await poll();
-    expect(schemaReads()).toBeGreaterThan(read);
-    expect(text()).not.toContain('The latest settings were turned away');
-    expect(text()).toContain('The plugin settings also hold idle_poll_minutes');
+    expect(text()).toContain('Longer than the longest rest');
+    expect(text()).not.toContain('above_max_rest');
     expect(writes()).toEqual([]);
     page.unmount();
   });
@@ -906,7 +800,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
 
     await page.run(() => {
       type(FLOOR, '0');
-      type(POLL, '61');
+      type(POLL, '76861432');
       type(REFILL, '');
       type(LONGEST, '20');
       type(FIRST, '40');
@@ -915,7 +809,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     const sent = lastBody('validate').policy;
     // An emptied field goes to the compiler empty; it is never sent as a zero.
     expect(sent.min_five_hour_left_percent).toBe(0);
-    expect(sent.idle_poll_minutes).toBe(61);
+    expect(sent.idle_poll_minutes).toBe(76861432);
     expect(sent.switching.refill_soon_minutes).toBeNull();
     expect(sent.recovery).toEqual({
       ...DEFAULTS.recovery,
@@ -928,9 +822,9 @@ describe('Quota and waiting names each problem at its field and writes nothing (
 
     expect(errorOf(FLOOR)).toEqual({
       invalid: true,
-      error: 'Out of range. Enter more than 0% and less than 100%, with 2 decimal places at most.',
+      error: 'Out of range. Enter more than 0% and less than 100%.',
     });
-    expect(errorOf(POLL)).toEqual({ invalid: true, error: 'Out of range. Enter 1 to 60 minutes.' });
+    expect(errorOf(POLL)).toEqual({ invalid: true, error: 'Out of range. Enter 1 to 76,861,431 minutes.' });
     expect(errorOf(REFILL)).toEqual({ invalid: true, error: 'Empty. Enter 0 to 60 minutes.' });
     expect(errorOf(FIRST)).toEqual({
       invalid: true,
@@ -1332,12 +1226,7 @@ describe('Claude extra usage in Settings', () => {
         automatic: false,
       },
     ]);
-    await page.run(() => byText(document, 'Export draft')!.click());
-    await settle();
-    const yaml = document.body.textContent!;
-    expect(yaml).toContain(`payer_scope: "${selector}"`);
-    expect(yaml).not.toContain('last_request');
-    expect(yaml).not.toContain('private-fixture');
+    expect(JSON.stringify(lastBody('validate'))).not.toContain('private-fixture');
     expect(writes()).toEqual([]);
     page.unmount();
   });

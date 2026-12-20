@@ -15,6 +15,11 @@ choice: with a verified unspent reading, an explicit permission scoped to one ac
 literal model and one verified caller, and a real offer at each pick. Neither a binding nor a
 Switch creates future spending authority.
 
+The Ledger displays Claude's monthly limit, use and remaining amount in the reported
+currency, alongside the reading state and age. Keep the figures only in memory and in
+the live management response. Exclude them from logs, persisted state, disk snapshots,
+band and client responses. The display cannot authorize a pick or rank accounts by cost.
+
 ## Where it acts
 
 Only at a **qualified main pick**: a pick the plugin joins to one standard-mode native main
@@ -60,6 +65,6 @@ for a peer account.
   model, betas and speed of Claude requests as the client sent them.
 - An extra-derived binding is kept in memory only and never saved: after a restart the session
   chooses afresh. The one saved addition is the selector association, a hash of the caller scope
-  in a versioned side field of `state.json` that an older plugin drops.
+  in `state.json`.
 - Five new reason codes say why the preference did not act
   ([ADR-0007](0007-surfaces-read-codes-not-sentences.md#pick-reason-codes)).

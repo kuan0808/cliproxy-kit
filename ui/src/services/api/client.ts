@@ -169,5 +169,5 @@ export const apiClient = {
    * tags, with the answer's headers. Sent once: a failed or unanswered write is never repeated.
    */
   putIfMatch: (path: string, json: unknown, ifMatch: string) =>
-    send('PUT', path, json, [], { 'If-Match': ifMatch }),
+    send('PUT', path, json, [], ifMatch ? { 'If-Match': ifMatch } : {}),
 };

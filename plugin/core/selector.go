@@ -14,7 +14,7 @@ import (
 // selector, one to one: a payer rule then names a principal without holding anything derived from
 // its key. A selector grants nothing by itself, never follows a key that changes, and is never
 // bound again. Only the state file keeps the association, by a hash of the host's caller scope, in
-// a versioned side field an older plugin drops (SavedSelectors); management lists the selectors
+// SavedSelectors. Management lists the selectors
 // alone, and nothing else shows or writes the scope or its hash.
 type Selectors struct {
 	mu      sync.Mutex
@@ -111,8 +111,7 @@ func (x *Selectors) List() []SelectorListing {
 }
 
 // SavedSelectors is the association in the state file: each selector with the hash of the caller
-// scope it was minted for and its last request. A downgrade rewrites the state without this field,
-// so every selector is lost with it and its rows stay inactive until a new one is written in.
+// scope it was minted for and its last request.
 type SavedSelectors struct {
 	Version int             `json:"version"`
 	Entries []SavedSelector `json:"entries"`

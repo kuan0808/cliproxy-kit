@@ -209,7 +209,7 @@ func TestTheSwitchRecordIsWrittenWhereTheBindingMoves(t *testing.T) {
 		c.add(time.Minute)
 		served(s, c, "claude:s1", pick(s, "claude:s1", "claude-opus-5-5", both).AuthID, true)
 		sw := s.Build().Sessions["s1"].LastSwitch
-		if sw == nil || sw.Kind != MoveUser || sw.From != "claude-a" || sw.To != "claude-b" || !sw.At.Equal(switchedAt) || sw.Reason != switchedReason {
+		if sw == nil || sw.Kind != MoveUser || sw.From != "claude-a" || sw.To != "claude-b" || !sw.At.Equal(switchedAt) {
 			t.Fatalf("record = %+v", sw)
 		}
 		if moves := moveLines(s.TakeLog()); len(moves) != 1 || moves[0].Move != MoveUser || moves[0].From != "claude-a" || moves[0].Account != "claude-b" {

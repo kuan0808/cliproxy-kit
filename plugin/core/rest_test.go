@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // attemptEnds records a failed attempt of session s on authID, sent `wait` before it ends now.
@@ -266,8 +268,8 @@ func TestRestLivesInMemoryAndIsNoQuotaLimit(t *testing.T) {
 	if h := s.Health("claude", "claude-opus-5-5"); h == "exhausted" {
 		t.Fatal("every account resting reads exhausted")
 	}
-	s.SetConfig(Config{FallbackMap: map[string]string{"claude-opus": "claude-sonnet-5-5"}})
-	if d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 3000, Available: []string{"claude", "codex"}, Turn: true}); d.Handled {
+	s.SetConfig(Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-opus*": {auto("claude-sonnet-5-5")}}})
+	if d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 3000, Available: []string{"claude", "codex"}, Identity: mainTurn("scope-a")}); d.Handled {
 		t.Fatalf("routed for rest: %+v", d)
 	}
 	saved, _ := json.Marshal(s.Export())

@@ -1663,18 +1663,12 @@ describe('refreshing usage', () => {
       complete: true,
       loginTimeout: false,
     });
-    // An older plugin answers with the count alone.
-    expect(normalizeQuotaPilotRefresh({ read: 1 })).toEqual({
-      read: 1,
-      failed: [],
-      complete: true,
-      loginTimeout: false,
-    });
     expect(normalizeQuotaPilotRefresh({ read: 0, failed: [], complete: false }).complete).toBe(false);
   });
 
   test('Refresh distinguishes slow login checks and counts sign-ins behind one failed read', () => {
     const failed = normalizeQuotaPilotRefresh({
+      complete: true,
       failed: [
         { account: 'x.json', label: 'x•••', failure: 'late', additional_labels: ['y•••'] },
       ],
@@ -1700,11 +1694,12 @@ describe('refreshing usage', () => {
       'not listed its accounts'
     );
     const single = normalizeQuotaPilotRefresh({
+      complete: true,
       failed: [{ account: 'x.json', label: 'x•••', failure: 'refused', status: 401 }],
     });
     expect(refreshMessage(en, single)).toContain('1 sign-in has no fresh quota reading');
     expect(refreshMessage(en, single)).toContain('login refused, HTTP 401');
-    expect(refreshMessage(en, normalizeQuotaPilotRefresh({ read: 1 }))).toBe('');
+    expect(refreshMessage(en, normalizeQuotaPilotRefresh({ read: 1, complete: true }))).toBe('');
   });
 
   test('a refresh has the view read again, even when the plugin could not read', async () => {

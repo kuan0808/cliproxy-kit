@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 // The original band sends the same command from the alert and the switch menu.
 // Exercise its resource and the plugin's own route and usage entry points.
-func legacyBand(t *testing.T, key, id, action string) core.Snapshot {
+func sessionBand(t *testing.T, key, id, action string) core.Snapshot {
 	t.Helper()
 	return bandCommand(t, key, "s1", id, action)
 }
@@ -46,29 +47,7 @@ func bandCommand(t *testing.T, key, session, id, action string) core.Snapshot {
 	return snap
 }
 
-func TestLegacyHeaderOnlyFirstTurn(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	resetNamed()
-	t.Cleanup(resetNamed)
-	saved := state
-	defer func() { state = saved }()
-	state = fallbackState()
-	if d := fableRoute(t, `{"tools":[{"name":"demo"}]}`); !d.Handled || d.Target != "claude" || d.TargetModel != contractModel {
-		t.Fatal("header-only first turn lost its local fallback")
-	}
-	h := nativeHeaders(messages, "unknown")
-	h.Set("X-Band-Session", "s1")
-	if status, _ := resourceGet(t, "/v0/resource/plugins/quota-pilot/band", h, nil); status != http.StatusUnauthorized {
-		t.Fatal("unknown client could read the band")
-	}
-	acceptKey(contractKey)
-	snap := legacyBand(t, contractKey, "before", "unroute")
-	if len(snap.Acks) != 1 || snap.Acks[0].Status != "rejected" || snap.Sessions["s1"] == nil || snap.Sessions["s1"].Route == nil {
-		t.Fatal("a session header must not grant command rights")
-	}
-}
-
-func TestLegacyManualRouteAssociation(t *testing.T) {
+func TestManualRouteAssociation(t *testing.T) {
 	for _, path := range []string{"mapped alert", "menu without a map"} {
 		t.Run(path, func(t *testing.T) {
 			saved := state
@@ -83,7 +62,8 @@ func TestLegacyManualRouteAssociation(t *testing.T) {
 			alert := path == "mapped alert"
 			if alert {
 				model = "claude-fable-5-2"
-				cfg.FallbackMap = map[string]string{"claude-fable": "codex:" + contractCodexModel}
+				cfg.ReplacementOrder = map[string][]policy.Target{"claude:claude-fable*": {{Provider: "codex", Model: contractCodexModel, Mode: "ask"}}}
+				state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{model}}, {ID: "b", Provider: "claude", Models: []string{model}}, {ID: "x", Provider: "codex", Models: []string{contractCodexModel}}})
 			}
 			state.SetConfig(cfg)
 			if alert && fableRoute(t, `{"tools":[{"name":"demo"}]}`).Handled {
@@ -101,20 +81,20 @@ func TestLegacyManualRouteAssociation(t *testing.T) {
 				}
 			}
 			observe(true)
-			before := legacyBand(t, contractKey, "failed", "route")
+			before := sessionBand(t, contractKey, "failed", "route")
 			if len(before.Acks) != 1 || before.Acks[0].Status != "rejected" || before.Sessions["s1"] != nil && before.Sessions["s1"].Route != nil {
 				t.Fatal("failed service authorized a command")
 			}
 			observe(false)
-			current := legacyBand(t, contractKey, "", "").Sessions["s1"]
+			current := sessionBand(t, contractKey, "", "").Sessions["s1"]
 			if current == nil || (current.Fallback != nil) != alert || alert && *current.Fallback != (core.FallbackOffer{Provider: "codex", Model: contractCodexModel}) {
 				t.Fatal("unexpected mapped offer")
 			}
-			other := legacyBand(t, secondContractKey, "other", "route")
-			if len(other.Sessions) != 0 || len(other.Acks) != 0 || legacyBand(t, contractKey, "", "").Sessions["s1"].Route != nil {
+			other := sessionBand(t, secondContractKey, "other", "route")
+			if len(other.Sessions) != 0 || len(other.Acks) != 0 || sessionBand(t, contractKey, "", "").Sessions["s1"].Route != nil {
 				t.Fatal("another accepted key could read or change this session")
 			}
-			selected := legacyBand(t, contractKey, "choose", "route")
+			selected := sessionBand(t, contractKey, "choose", "route")
 			route := selected.Sessions["s1"].Route
 			if route == nil || route.Model != contractCodexModel || route.Provider != "codex" || route.From != "" || route.Auto {
 				t.Fatal("owner's deliberate choice did not route the whole session")
@@ -122,11 +102,11 @@ func TestLegacyManualRouteAssociation(t *testing.T) {
 			if d := fableRoute(t, `{"tools":[]}`); !d.Handled || d.Target != "codex" || d.TargetModel != contractCodexModel {
 				t.Fatal("side request lost the manual route")
 			}
-			legacyBand(t, secondContractKey, "other-back", "unroute")
-			if legacyBand(t, contractKey, "", "").Sessions["s1"].Route == nil {
+			sessionBand(t, secondContractKey, "other-back", "unroute")
+			if sessionBand(t, contractKey, "", "").Sessions["s1"].Route == nil {
 				t.Fatal("wrong key ended the route")
 			}
-			back := legacyBand(t, contractKey, "back", "unroute")
+			back := sessionBand(t, contractKey, "back", "unroute")
 			if back.Sessions["s1"].Route != nil {
 				t.Fatal("Back did not end the route")
 			}

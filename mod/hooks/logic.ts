@@ -391,9 +391,7 @@ const movesNextTurn = (s: SnapSession | undefined): boolean =>
 /**
  * The single alert the band shows, most important first.
  */
-export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: number, dismissed: string | readonly string[] = [], asked = acct?.session.requested_model || acct?.session.model || ''): Alert | null {
-  // Each note is dismissed for itself, by its key (0.1.19 kept the last key alone, as a string).
-  const hidden = [dismissed].flat()
+export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: number, hidden: readonly string[] = [], asked = acct?.session.requested_model || acct?.session.model || ''): Alert | null {
   if (!snap) return null
   // The stop reason the next request meets (C3), for the model the band asks about: after the
   // session's own warnings, before the notes.
@@ -466,7 +464,7 @@ export function parseSnap(text: string): Snap | null {
     const providersOk = Object.values(s.providers).every(p => isObject(p) && Array.isArray(p.credentials) &&
       p.credentials.every(c => isObject(c) && typeof c.id === 'string' && Array.isArray(c.windows)))
     if (!providersOk) return null
-    // Older plugins sent Go's zero time for an unknown reset. Treat it like an omitted field.
+    // A missing or invalid reset must not produce a recovery countdown.
     for (const p of Object.values(s.providers) as { credentials: { windows: { reset_at?: unknown }[] }[] }[]) {
       for (const c of p.credentials) {
         for (const w of c.windows) if (isObject(w) && !(Date.parse(String(w.reset_at)) > 0)) delete w.reset_at
@@ -582,8 +580,7 @@ export function isAnthropicHost(base: string | undefined): boolean {
 /**
  * What the band's settings are, from the plugin's `userConfig` values, each kept in its range:
  * the context share at which it suggests a handoff (0 never), and the conversation size from which
- * a switch while the cache is warm says what it costs first (0 any size). A key of a setting the
- * band no longer has, as an older version's holdColdDefault or keepWarm, is passed over.
+ * a switch while the cache is warm says what it costs first (0 any size).
  */
 export type Settings = { handoffAt: number; confirmAbove: number }
 

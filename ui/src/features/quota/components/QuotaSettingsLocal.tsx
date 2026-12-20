@@ -462,11 +462,11 @@ function CopyBlock({ id, text }: { id: string; text: string }) {
           aria-describedby={id}
           onClick={() => void copy()}
         >
-          {shown === 'copied' ? t('quota_settings.export_copied') : t('quota_settings.export_copy')}
+          {shown === 'copied' ? t('quota_settings.local_copied') : t('quota_settings.local_copy')}
         </button>
         {shown === 'selected' && (
           <span className={styles.muted} role="status">
-            {t('quota_settings.export_selected')}
+            {t('quota_settings.local_selected')}
           </span>
         )}
       </div>

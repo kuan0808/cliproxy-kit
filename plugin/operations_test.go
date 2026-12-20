@@ -39,9 +39,9 @@ const (
 	schemaPath   = "/v0/management/quota-pilot/schema"
 	validatePath = "/v0/management/quota-pilot/validate"
 	previewPath  = "/v0/management/quota-pilot/preview"
-	// The digests TestPolicyDefaults and TestPolicyAdoption load from a settings file.
-	defaultDigest = "af019a3d32314160a5e1d3cc0d44c0556f85a9849a728c6cd907783083277fa2"
-	pollDigest    = "a170bb5674837b03b8e51fe27d8cbb0e935bd22da102b974544561e26163e560"
+	// The same digest as loading the settings file.
+	defaultDigest = "7521a448333072559cdeac0f25b43df9140c4809eb5d8ab9d75f93f4490435dc"
+	pollDigest    = "3df525125fea0d0ab6f34badfd1b2dd781ac1c173232849ac9896721801bb5ea"
 	opusRequest   = `{"provider":"claude","model":"claude-opus-5-5","client":"claude","format":"claude","purpose":"main"}`
 )
 
@@ -84,7 +84,7 @@ func TestPolicyOperationsAreManagementOnly(t *testing.T) {
 		for _, name := range []string{"schema", "validate", "preview"} {
 			for _, method := range []string{http.MethodGet, http.MethodPost} {
 				for _, prefix := range []string{"/v0/resource/plugins/quota-pilot/", "/v0/resource/plugins/quota-pilot/band/", "/v0/management/quota-pilot/x/"} {
-					if status, body := operation(t, method, prefix+name, `{"schema_version":1,"policy":{"version":1},"request":`+opusRequest+`}`, key); status != http.StatusNotFound {
+					if status, body := operation(t, method, prefix+name, `{"schema_version":1,"policy":{},"request":`+opusRequest+`}`, key); status != http.StatusNotFound {
 						t.Fatalf("%s %s%s = %d %s", method, prefix, name, status, body.Raw)
 					}
 				}
@@ -102,7 +102,7 @@ func TestPolicyOperationsAreManagementOnly(t *testing.T) {
 // with their digest, what this build accepts, and what is running on which server and boot.
 func TestSchemaOperation(t *testing.T) {
 	p := newPanel(t)
-	snap := p.load("policy: {version: 1, idle_poll_minutes: 17}\n", true)
+	snap := p.load("policy: {idle_poll_minutes: 17}\n", true)
 	status, doc := operation(t, http.MethodGet, schemaPath, "", nil)
 	if status != http.StatusOK || doc.Get("schema_version").Int() != 1 || doc.Get("defaults.digest").Str != defaultDigest ||
 		doc.Get("defaults.policy.recovery.max_rest_minutes").Int() != 60 || doc.Get("locales").Raw != `["en","ru","zh-CN","zh-TW"]` {
@@ -112,20 +112,20 @@ func TestSchemaOperation(t *testing.T) {
 		t.Fatalf("field metadata %s", doc.Get("schema").Raw)
 	}
 	caps := doc.Get("capabilities")
-	if caps.Get("validate").Bool() != true || caps.Get("preview").Bool() != true || caps.Get("save").Bool() != false ||
+	if caps.Get("validate").Bool() != true || caps.Get("preview").Bool() != true ||
 		caps.Get("options").Raw != `{"account_order":true,"claude_extra_usage":true,"context_lengths":true,"fallback_map":true,"idle_poll_minutes":true,"min_five_hour_left_percent":true,"recovery":true,"switching":true,"transfer":true}` {
 		t.Fatalf("capabilities %s", caps.Raw)
 	}
 	if doc.Get("server.boot_id").Str != snap.Get("boot_id").Str || doc.Get("server.version").Str != version ||
-		doc.Get("active.mode").Str != "policy" || doc.Get("active.digest").Str != pollDigest {
+		doc.Get("active.digest").Str != pollDigest {
 		t.Fatalf("server and active %s", doc.Raw)
 	}
 	// The running policy in full, defaults filled in, for an editor's draft to start from.
-	if doc.Get("active.effective.idle_poll_minutes").Int() != 17 || doc.Get("active.effective.version").Int() != 1 ||
+	if doc.Get("active.effective.idle_poll_minutes").Int() != 17 ||
 		doc.Get("active.effective.recovery.max_rest_minutes").Int() != 60 || doc.Get("active.effective.account_order").Raw != `{}` {
 		t.Fatalf("active effective %s", doc.Get("active").Raw)
 	}
-	p.load("policy: {version: 1, recovery: {first_rest_minutes: 40, max_rest_minutes: 20}}\n", false)
+	p.load("policy: {recovery: {first_rest_minutes: 40, max_rest_minutes: 20}}\n", false)
 	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.digest").Str != pollDigest ||
 		doc.Get("active.rejection").Raw != `{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}` ||
 		doc.Get("active.effective.idle_poll_minutes").Int() != 17 {
@@ -133,7 +133,7 @@ func TestSchemaOperation(t *testing.T) {
 	}
 	// A rejected reload suspends the payer rules, so the running policy no longer lists them.
 	sel, _ := madeUpPrincipal(t)
-	withRule := "policy: {version: 1, idle_poll_minutes: 12, claude_extra_usage: [" + payerRuleYAML(sel, ", automatic: true") + "]}\n"
+	withRule := "policy: {idle_poll_minutes: 12, claude_extra_usage: [" + payerRuleYAML(sel, ", automatic: true") + "]}\n"
 	p.load(withRule, true)
 	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.effective.claude_extra_usage.#").Int() != 1 {
 		t.Fatalf("a payer rule %s", doc.Get("active").Raw)
@@ -143,16 +143,12 @@ func TestSchemaOperation(t *testing.T) {
 		doc.Get("active.effective.claude_extra_usage").Exists() || doc.Get("active.effective.idle_poll_minutes").Int() != 12 {
 		t.Fatalf("rules after a rejected reload %s", doc.Get("active").Raw)
 	}
-	// No settings run the shipped defaults, which is the policy shown; the flat fields have none.
+	// No settings run the shipped defaults, which is the policy shown.
 	p.load("enabled: true\n", true)
-	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.mode").Str != "unconfigured" ||
-		doc.Get("active.effective.idle_poll_minutes").Int() != 10 || doc.Get("active.digest").Str != defaultDigest {
+	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.effective.idle_poll_minutes").Int() != 10 || doc.Get("active.digest").Str != defaultDigest {
 		t.Fatalf("unconfigured %s", doc.Get("active").Raw)
 	}
-	p.load("idle_poll_minutes: 12\n", true)
-	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.mode").Str != "legacy" || doc.Get("active.effective").Exists() {
-		t.Fatalf("legacy %s", doc.Get("active").Raw)
-	}
+
 }
 
 // Validation checks a draft with the loader's compiler: a structurally valid but impossible draft
@@ -160,15 +156,15 @@ func TestSchemaOperation(t *testing.T) {
 func TestValidateOperation(t *testing.T) {
 	p := newPanel(t)
 	p.load("enabled: true\n", true)
-	status, doc := validate(t, `{"version":1,"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}}`)
+	status, doc := validate(t, `{"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}}`)
 	if status != http.StatusUnprocessableEntity || doc.Get("valid").Bool() || doc.Get("digest").Exists() || doc.Get("effective").Exists() ||
 		doc.Get("errors").Raw != `[{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}]` {
 		t.Fatalf("first rest above the cap = %d %s", status, doc.Raw)
 	}
 	for _, draft := range []string{
-		`{"version":1,"idle_poll_minutes":17}`,
-		`{"switching":{},"idle_poll_minutes":17,"min_five_hour_left_percent":25.00,"context_lengths":{},"version":1}`,
-		`{"recovery":{"max_rest_minutes":60,"first_rest_minutes":5},"idle_poll_minutes":17,"version":1}`,
+		`{"idle_poll_minutes":17}`,
+		`{"switching":{},"idle_poll_minutes":17,"min_five_hour_left_percent":25.00,"context_lengths":{}}`,
+		`{"recovery":{"max_rest_minutes":60,"first_rest_minutes":5},"idle_poll_minutes":17}`,
 	} {
 		status, doc := validate(t, draft)
 		if status != http.StatusOK || !doc.Get("valid").Bool() || doc.Get("digest").Str != pollDigest || doc.Get("effective.idle_poll_minutes").Int() != 17 ||
@@ -177,11 +173,11 @@ func TestValidateOperation(t *testing.T) {
 		}
 	}
 	// A valid draft says what its polling interval sets, in the plugin's own terms.
-	if _, doc := validate(t, `{"version":1,"idle_poll_minutes":17}`); doc.Get("timing").Raw != `{"stale_after_minutes":39,"idle_pause_minutes":15}` {
+	if _, doc := validate(t, `{"idle_poll_minutes":17}`); doc.Get("timing").Raw != `{"stale_after_minutes":39,"idle_pause_minutes":15}` {
 		t.Fatalf("timing %s", doc.Raw)
 	}
 	// Every bad field is named at once, each at its own path, and a cross-field check still runs.
-	status, doc = validate(t, `{"version":1,"min_five_hour_left_percent":0,"idle_poll_minutes":61,"recovery":{"first_rest_minutes":40,"max_rest_minutes":20},"context_lengths":{"claude-opus-5-5":null}}`)
+	status, doc = validate(t, `{"min_five_hour_left_percent":0,"idle_poll_minutes":76861432,"recovery":{"first_rest_minutes":40,"max_rest_minutes":20},"context_lengths":{"claude-opus-5-5":null}}`)
 	if status != http.StatusUnprocessableEntity || doc.Get("timing").Exists() || doc.Get("errors").Raw != `[{"path":"policy.min_five_hour_left_percent","code":"out_of_range"},`+
 		`{"path":"policy.idle_poll_minutes","code":"out_of_range"},{"path":"policy.context_lengths[0]","code":"expected_number"},`+
 		`{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}]` {
@@ -189,39 +185,37 @@ func TestValidateOperation(t *testing.T) {
 	}
 	// A draft and the same document loaded as the settings file go through one compiler: the file
 	// names the first of validate's problems, and an emptied field is a missing number, never a zero.
-	bad := `{"version":1,"min_five_hour_left_percent":0,"idle_poll_minutes":61,"switching":{"refill_soon_minutes":null},"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}}`
+	bad := `{"min_five_hour_left_percent":0,"idle_poll_minutes":76861432,"switching":{"refill_soon_minutes":null},"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}}`
 	_, doc = validate(t, bad)
 	_, first := policy.Read([]byte(`{"policy":` + bad + `}`))
 	if fromFile, _ := json.Marshal(first); doc.Get("errors.0").Raw != string(fromFile) ||
 		!strings.Contains(doc.Get("errors").Raw, `{"path":"policy.switching.refill_soon_minutes","code":"expected_number"}`) {
 		t.Fatalf("validate %s, file %s", doc.Get("errors").Raw, fromFile)
 	}
-	_, valid := validate(t, `{"version":1,"min_five_hour_left_percent":12.5,"context_lengths":{"Claude-Opus-5-5[1m]":900000}}`)
-	snap := p.load("policy: {version: 1, min_five_hour_left_percent: 12.5, context_lengths: {\"Claude-Opus-5-5[1m]\": 900000}}\n", false)
-	if d := valid.Get("digest").Str; d == "" || d == pollDigest || snap.Get("policy.digest").Str != d || snap.Get("policy.mode").Str != "policy" {
+	_, valid := validate(t, `{"min_five_hour_left_percent":12.5,"context_lengths":{"Claude-Opus-5-5[1m]":900000}}`)
+	snap := p.load("policy: {min_five_hour_left_percent: 12.5, context_lengths: {\"Claude-Opus-5-5[1m]\": 900000}}\n", false)
+	if d := valid.Get("digest").Str; d == "" || d == pollDigest || snap.Get("policy.digest").Str != d {
 		t.Fatalf("validated %s, applied %s", valid.Raw, snap.Get("policy").Raw)
 	}
 	if _, doc := operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.digest").Str != valid.Get("digest").Str {
 		t.Fatalf("schema reports %s", doc.Get("active").Raw)
 	}
 	// Every JSON escape reads as JSON defines it, including an escaped slash and a surrogate pair.
-	status, doc = validate(t, `{"version":1,"context_lengths":{"vendor\/m1":5,"m\ud83d\ude00":6}}`)
+	status, doc = validate(t, `{"context_lengths":{"vendor\/m1":5,"m\ud83d\ude00":6}}`)
 	if status != http.StatusOK || doc.Get("effective.context_lengths").Raw != `{"m😀":6,"vendor/m1":5}` {
 		t.Fatalf("escapes = %d %s", status, doc.Raw)
 	}
 	for _, tc := range []struct {
 		draft, errors string
 	}{
-		{`{"version":1,"idle_poll_minutes":0}`, `[{"path":"policy.idle_poll_minutes","code":"out_of_range"}]`},
-		{`{"version":1,"min_five_hour_left_percent":25.001}`, `[{"path":"policy.min_five_hour_left_percent","code":"precision"}]`},
-		{`{"version":1,"switching":{"refill_soon_minutes":61}}`, `[{"path":"policy.switching.refill_soon_minutes","code":"out_of_range"}]`},
-		{`{"version":1,"account_order":{"claude":{"by":"most_left"},"gemini":{"by":"listed","accounts":["acc_A1"]}}}`, `[{"path":"policy.account_order[1]","code":"unsupported_provider"}]`},
-		{`{"version":1,"account_order":{"claude":{"by":"listed","accounts":[]}}}`, `[{"path":"policy.account_order[0]","code":"invalid_order"}]`},
-		{`{"version":1,"fallback_map":{"claude:m-1":[{"provider":"claude","model":"n-2","mode":"auto"}],"claude:n*":[{"provider":"claude","model":"m-1","mode":"auto"}]}}`, `[{"path":"policy.fallback_map[*][0].model","code":"automatic_cycle"}]`},
-		{`{"version":1,"transfer":{"mode":"manual","remind_below_percent":10}}`, `[{"path":"policy.transfer.remind_below_percent","code":"incompatible_mode"}]`},
-		{`{"version":1,"recovery":{"retry_window_seconds":11}}`, `[{"path":"policy.recovery.retry_window_seconds","code":"out_of_range"}]`},
-		{`{"version":1,"api_key":"sk-made-up"}`, `[{"path":"policy","code":"unknown_field"}]`},
-		{`{"version":2}`, `[{"path":"policy.version","code":"unsupported_version"}]`},
+		{`{"idle_poll_minutes":0}`, `[{"path":"policy.idle_poll_minutes","code":"out_of_range"}]`},
+		{`{"switching":{"refill_soon_minutes":61}}`, `[{"path":"policy.switching.refill_soon_minutes","code":"out_of_range"}]`},
+		{`{"account_order":{"claude":{"by":"most_left"},"gemini":{"by":"listed","accounts":["acc_A1"]}}}`, `[{"path":"policy.account_order[1]","code":"unsupported_provider"}]`},
+		{`{"account_order":{"claude":{"by":"listed","accounts":[]}}}`, `[{"path":"policy.account_order[0]","code":"invalid_order"}]`},
+		{`{"fallback_map":{"claude:m-1":[{"provider":"claude","model":"n-2","mode":"auto"}],"claude:n*":[{"provider":"claude","model":"m-1","mode":"auto"}]}}`, `[{"path":"policy.fallback_map[*][0].model","code":"automatic_cycle"}]`},
+		{`{"transfer":{"mode":"manual","remind_below_percent":10}}`, `[{"path":"policy.transfer.remind_below_percent","code":"incompatible_mode"}]`},
+		{`{"recovery":{"retry_window_seconds":11}}`, `[{"path":"policy.recovery.retry_window_seconds","code":"out_of_range"}]`},
+		{`{"api_key":"sk-made-up"}`, `[{"path":"policy","code":"unknown_field"}]`},
 		{`null`, `[{"path":"policy","code":"expected_object"}]`},
 	} {
 		status, doc := validate(t, tc.draft)
@@ -236,7 +230,7 @@ func TestValidateOperation(t *testing.T) {
 func TestOperationsRejectSecretsAndConversations(t *testing.T) {
 	p := newPanel(t)
 	p.load("enabled: true\n", true)
-	draft := `"schema_version":1,"policy":{"version":1}`
+	draft := `"schema_version":1,"policy":{}`
 	for _, tc := range []struct {
 		path, body string
 		status     int
@@ -254,14 +248,14 @@ func TestOperationsRejectSecretsAndConversations(t *testing.T) {
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude opus","client":"claude","format":"claude","purpose":"main"}}`, 400, `[{"path":"request.model","code":"invalid_name"}]`},
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude-opus-5-5","client":"claude","format":"claude","purpose":"main","input_tokens":2147483648}}`, 400, `[{"path":"request.input_tokens","code":"out_of_range"}]`},
 		{previewPath, `{` + draft + `}`, 400, `[{"path":"request","code":"required"}]`},
-		{previewPath, `{"schema_version":1,"policy":{"version":1,"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}},"request":` + opusRequest + `}`, 422, `[{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}]`},
-		{validatePath, `{"schema_version":2,"policy":{"version":1}}`, 400, `[{"path":"schema_version","code":"unsupported_version"}]`},
-		{validatePath, `{"policy":{"version":1}}`, 400, `[{"path":"schema_version","code":"required"}]`},
-		{validatePath, `{"schema_version":1,"schema_version":1,"policy":{"version":1}}`, 400, `[{"path":"body","code":"duplicate_key"}]`},
-		{validatePath, `{"schema_version":1,"policy":{"version":1,"version":1}}`, 422, `[{"path":"policy.version","code":"duplicate_key"}]`},
+		{previewPath, `{"schema_version":1,"policy":{"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}},"request":` + opusRequest + `}`, 422, `[{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}]`},
+		{validatePath, `{"schema_version":2,"policy":{}}`, 400, `[{"path":"schema_version","code":"unsupported_version"}]`},
+		{validatePath, `{"policy":{}}`, 400, `[{"path":"schema_version","code":"required"}]`},
+		{validatePath, `{"schema_version":1,"schema_version":1,"policy":{}}`, 400, `[{"path":"body","code":"duplicate_key"}]`},
+		{validatePath, `{"schema_version":1,"policy":{"switching":{},"switching":{}}}`, 422, `[{"path":"policy.switching","code":"duplicate_key"}]`},
 		{validatePath, `schema_version: 1`, 400, `[{"path":"body","code":"invalid_json"}]`},
 		{validatePath, `[]`, 400, `[{"path":"body","code":"expected_object"}]`},
-		{validatePath, `{"schema_version":1,"policy":{"version":1,"context_lengths":{"m":1}},"pad":"` + strings.Repeat("x", 1<<20) + `"}`, 413, `[{"path":"body","code":"too_large"}]`},
+		{validatePath, `{"schema_version":1,"policy":{"context_lengths":{"m":1}},"pad":"` + strings.Repeat("x", 1<<20) + `"}`, 413, `[{"path":"body","code":"too_large"}]`},
 	} {
 		status, doc := operation(t, http.MethodPost, tc.path, tc.body, nil)
 		if status != tc.status || doc.Get("valid").Bool() || doc.Get("digest").Exists() || doc.Get("errors").Raw != tc.errors ||
@@ -307,7 +301,7 @@ func TestPreviewOperation(t *testing.T) {
 			return doc
 		}
 
-		doc := preview(`{"version":1}`, opusRequest)
+		doc := preview(`{}`, opusRequest)
 		d := doc.Get("preview.decision")
 		if doc.Get("digest").Str != defaultDigest || d.Get("outcome").Str != core.OutcomePick || d.Get("auth_id").Str != "claude-c.json" ||
 			d.Get("label").Str == "" || d.Get("offer").Str != "assumed" || d.Get("rows.#").Int() != 3 || d.Get("rows.2.reason_code").Str != core.RankUsedUp {
@@ -317,7 +311,7 @@ func TestPreviewOperation(t *testing.T) {
 			!strings.HasPrefix(doc.Get("preview.snapshot_id").Str, "pool-test:") || doc.Get("preview.request").Raw != opusRequest {
 			t.Fatalf("stop, effects, snapshot or request %s", doc.Get("preview").Raw)
 		}
-		// The 0.4.1-style Ledger preview on the same snapshot agrees.
+		// The Ledger preview on the same snapshot agrees.
 		status, body := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, url.Values{"provider": {"claude"}, "model": {"claude-opus-5-5"}})
 		if ledger := gjson.GetBytes(body, "preview"); status != http.StatusOK || ledger.Get("auth_id").Str != d.Get("auth_id").Str ||
 			ledger.Get("rows.#.auth_id").Raw != d.Get("rows.#.auth_id").Raw || ledger.Get("rows.#.reason_code").Raw != d.Get("rows.#.reason_code").Raw {
@@ -328,12 +322,12 @@ func TestPreviewOperation(t *testing.T) {
 		// what a fit check counts for a request that names its size. The model view says the same of
 		// what runs.
 		for _, tc := range []struct{ draft, request, want string }{
-			{`{"version":1}`, opusRequest, `{"tokens":1000000,"source":"family","key":"claude-opus-5"}`},
-			{`{"version":1,"context_lengths":{"claude-opus-5-5":200000}}`, strings.Replace(opusRequest, `"main"`, `"main","input_tokens":248000`, 1),
+			{`{}`, opusRequest, `{"tokens":1000000,"source":"family","key":"claude-opus-5"}`},
+			{`{"context_lengths":{"claude-opus-5-5":200000}}`, strings.Replace(opusRequest, `"main"`, `"main","input_tokens":248000`, 1),
 				`{"tokens":200000,"source":"exact","key":"claude-opus-5-5","need_tokens":280000}`},
-			{`{"version":1,"context_lengths":{"claude-opus-5-5":200000}}`, strings.Replace(opusRequest, `claude-opus-5-5`, `Claude-Opus-5-5[1m]`, 1),
+			{`{"context_lengths":{"claude-opus-5-5":200000}}`, strings.Replace(opusRequest, `claude-opus-5-5`, `Claude-Opus-5-5[1m]`, 1),
 				`{"tokens":200000,"source":"normalized","key":"claude-opus-5-5"}`},
-			{`{"version":1}`, strings.Replace(opusRequest, `claude-opus-5-5`, `claude-mystery`, 1), `{"tokens":0,"source":"unknown"}`},
+			{`{}`, strings.Replace(opusRequest, `claude-opus-5-5`, `claude-mystery`, 1), `{"tokens":0,"source":"unknown"}`},
 		} {
 			if got := preview(tc.draft, tc.request).Get("preview.context").Raw; got != tc.want {
 				t.Fatalf("%s %s: context %s, want %s", tc.draft, tc.request, got, tc.want)
@@ -345,16 +339,16 @@ func TestPreviewOperation(t *testing.T) {
 		calls = 0
 
 		// A floor above what is left makes B and C low under the draft alone.
-		low := preview(`{"version":1,"min_five_hour_left_percent":95}`, opusRequest).Get("preview.decision")
+		low := preview(`{"min_five_hour_left_percent":95}`, opusRequest).Get("preview.decision")
 		if low.Get("rows.#.reason_code").Raw != `["five_hour_low","five_hour_low","used_up"]` || low.Get("rows.0.reason_params.floor_percent").Str != "95" {
 			t.Fatalf("floor 95 %s", low.Raw)
 		}
-		if again := preview(`{"version":1}`, opusRequest).Get("preview.decision"); again.Get("rows.0.reason_code").Str != core.RankReady {
+		if again := preview(`{}`, opusRequest).Get("preview.decision"); again.Get("rows.0.reason_code").Str != core.RankReady {
 			t.Fatalf("the draft floor stayed: %s", again.Raw)
 		}
 
 		// A provider with no account is left to the proxy.
-		codex := preview(`{"version":1}`, `{"provider":"codex","model":"gpt-6-sol","client":"codex","format":"openai-response","purpose":"side","input_tokens":1200}`)
+		codex := preview(`{}`, `{"provider":"codex","model":"gpt-6-sol","client":"codex","format":"openai-response","purpose":"side","input_tokens":1200}`)
 		if codex.Get("preview.stop").Raw != `{"code":"host_selects","params":{"why":"no_candidates"}}` || codex.Get("preview.effects").Raw != `[]` ||
 			codex.Get("preview.request.input_tokens").Int() != 1200 {
 			t.Fatalf("no account %s", codex.Get("preview").Raw)
@@ -381,7 +375,7 @@ func TestPreviewNamesAnUnqualifiedStop(t *testing.T) {
 		pollOnce(t.Context(), 0, false)
 		readServed()
 		before := state.Export()
-		status, doc := previewDraft(t, `{"version":1}`, opusRequest)
+		status, doc := previewDraft(t, `{}`, opusRequest)
 		stop := doc.Get("preview.stop")
 		if status != http.StatusOK || stop.Get("code").Str != "unqualified_stop" || stop.Get("params.rank").Str != core.RankUsedUp ||
 			stop.Get("retry_at").Str != doc.Get("preview.decision.retry_at").Str || stop.Get("retry_at").Str == "" || !reflect.DeepEqual(state.Export(), before) {

@@ -762,7 +762,7 @@ func readUsage(now time.Time, rng, kind string, keep func(string) bool) *reading
 	for id, ls := range lines {
 		firstSeen[id] = ls[0].T
 		if kind != "" {
-			// A model's week is watched from its first reading (logged from 0.2.3): what that reading
+			// A model's week is watched from its first reading: what that reading
 			// holds was used before, and is told apart as used before the first reading. An account
 			// with no reading of it was never watched in it (0).
 			firstSeen[id] = 0

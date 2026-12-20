@@ -55,10 +55,10 @@ Use several subscription accounts through [CLIProxyAPI](https://github.com/route
     <td colspan="2"><img src="docs/images/forecast.png" alt="The Forecast view: Claude's weekly quota left over the last 7 days as one pooled line, then dashed a week ahead at the last 24 hours' pace, with when it runs out"></td>
   </tr>
   <tr>
-    <td colspan="2"><b>Settings</b>: draft the account order and replacement models, preview the pick and export them</td>
+    <td colspan="2"><b>Settings</b> lets you preview a pick, save changes and see when they take effect.</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/settings.png" alt="The Settings view while the four fields in Plugin settings run: how Claude accounts are chosen for Fable 5.2 and the likely pick, the model that replaces Fable 5.2 when it is used up, the rule across providers, and export only"></td>
+    <td colspan="2"><img src="docs/images/settings.png" alt="Claude account order and the predicted pick for Fable 5.2 in Settings"></td>
   </tr>
 </table>
 
@@ -207,13 +207,13 @@ the session as JSON. [Codex's optional footer](docs/clients.md#in-codexs-footer)
 
 ## Configuration
 
-Keep the four fields in **Plugins** or `plugins.configs.quota-pilot` in `config.yaml` for the
-legacy fallback map, 5-hour floor, polling interval and context lengths.
+Choose **Settings**, edit the rules and press **Save**. The page shows when the proxy applies
+the change or why it rejected it. The same rules live under `plugins.configs.quota-pilot.policy`
+in `config.yaml`. An authenticated first main turn can switch models within a provider.
+Choose a different provider yourself in the band.
 
-> [!IMPORTANT]
-> **Settings** previews and exports only. Before adopting policy v1, export the current settings
-> as a backup. A policy replaces the four fields and hides their controls. Automatic first-turn
-> fallback then needs verified caller scope. A session header alone no longer suffices.
+On the **Ledger**, select a Claude model to see the monthly extra usage limit, used amount and
+balance in the reported currency, with the reading's age.
 
 [Configure account order, replacement lists, retries, rests and band settings](docs/configuration.md#configuration).
 In **Settings**, search for `claude_extra_usage` to draft payer rules. They take effect only
@@ -228,9 +228,6 @@ selection or let a verified session owner [press **Prefer** on the band for one 
 2. Run `claude plugin update quota-band@cliproxy-kit`, then `/reload-plugins`.
 3. Optionally repeat the [agent](docs/clients.md#for-agents) and [terminal](docs/clients.md#in-a-terminal) installs.
 
-**Going back to 0.4.1?** If you adopted a policy, restore your original settings and remove `policy`
-together. Verify the previous mode on 0.5.0 before installing the old plugin. A manual restart interrupts every request in flight.
-[Upgrade notes and rollback](docs/maintenance.md#update-and-uninstall).
 
 **Uninstall** Quota Pilot from **Plugins** and run `claude plugin uninstall quota-band@cliproxy-kit`.
 [Remove optional tools and undo local settings](docs/maintenance.md#what-it-changes) before deleting any history.
@@ -241,8 +238,8 @@ together. Verify the previous mode on 0.5.0 before installing the old plugin. A 
 | --- | --- |
 | No page under Plugins | Enable `plugins.enabled` and refresh the panel. |
 | The band has no quota yet | Send a request through the proxy with the same client key. |
-| Settings says `Export only` | Export the draft, [check it](docs/configuration.md#policy-v1) and edit the file. |
-| A session last saved by quota-pilot 0.4.1 or older is `unattributed` | Start a new session and complete a main turn with your key. |
+| Settings shows a rejection | Correct the reported field and save again. A rejected reload suspends extra usage preferences. |
+| The proxy has not confirmed a save | Press **Check again** to read the result without another write. |
 
 [All symptoms and fixes](docs/maintenance.md#troubleshooting)
 
@@ -257,20 +254,15 @@ week after removal. Sharing a key shares control. The plugin reads no client fil
 <details>
 <summary>Build, test and release</summary>
 
-The first three commands test the plugin, the page (tests, lint, types, build) and the band. The
-next four need a local `v0.4.1` tag: they check mixed bands and plugins, an unconverted install
-against 0.4.1, the upgrade to this build and back, and every client and band on one fixture. The
-rest test the standalone CLI (run from the repo root), the terminal command and Codex's footer
-against a stub, the command's archives and setup in throwaway homes, the install script against
-stand-ins, and the connect script against a stub.
+The first three commands test the plugin, page and band. The route and client checks use
+synthetic data, local Claude Code surfaces and cached CLIProxyAPI modules. The remaining
+commands exercise the clients and installers in temporary homes against stubs.
 
 ```sh
 (cd plugin && go test ./...)
 (cd ui && bun install && bun run verify)
 (cd mod && claude plugin test . && claude plugin validate .)
 python3 scripts/test_manual_routes.py
-python3 scripts/test_legacy_parity.py
-python3 scripts/test_upgrade_rollback.py
 python3 scripts/test_client_gate.py
 python3 scripts/test_quota_pool.py
 python3 scripts/test_quota_session.py

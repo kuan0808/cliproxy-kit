@@ -48,8 +48,7 @@ A window is named by its duration (`5h`, `7d`, `30d`), with `@family` for a mode
 (`7d@fable`). Each model lists the windows its accounts hold. A name it does not hold answers
 `unknown_window` and one that matches two limits of an account `ambiguous_window`, both without a
 verdict. The answer also gives where a new session would most likely go and why, account by
-account. Schema 2 reads a resource of its own and never falls back to the weekly verdict: against
-an older quota-pilot it exits with `POOL_SCHEMA_UNSUPPORTED`. The weekly call above stays as it is.
+account. Schema 2 uses a dedicated resource. A missing resource gives `POOL_SCHEMA_UNSUPPORTED`.
 
 To read one session of your own instead of the pool, name it by its canonical id,
 `claude:SESSION_ID` or `codex:THREAD_ID`:
@@ -62,8 +61,7 @@ The answer has that session alone, masked as the band shows it: where its next t
 account that would take over, what served the last turn, its context, cache and notices, and the
 pool beside it. A key reads a session only after one of its own main turns there succeeded and while
 no other key has been served under it. Otherwise `session` is `null`, `reason` says why, and the
-pool is still there. The command only reads. Against quota-pilot 0.4.1 or older it exits with
-`SESSION_NOT_SUPPORTED` and never reads the band's snapshot instead.
+pool is still there. The command only reads.
 
 Repeat `--model` to check several models. Without `--floor` there is no verdict. The floor
 takes 0 to 100 and requires a model. Schema 1 is the default. In schema 2, a floor also needs
@@ -113,12 +111,10 @@ With `QUOTA_SESSION_PROJECT=1`, run inside a git repository, it also tells the p
 repository's name and `origin` remote, for the session your key owns only, so Usage files a
 session without the band under its project. The band, then a folder on the proxy's machine, still
 place a session first. It sends no path, title or prompt.
-Against quota-pilot 0.4.1 or older it shows the accounts alone and says switch is not available.
 `--help` says the rest; [the details](architecture.md#the-terminal-command).
 
 The default is `show`. Use `--session` to override `QUOTA_SESSION`. After a proxy restart,
-wait for another successful main turn. A session last saved by 0.4.1 stays unattributed.
-Start a new one. `watch` polls every 10 seconds until Ctrl-C. Project reporting is off by default
+wait for another successful main turn. `watch` polls every ten seconds until Ctrl-C. Project reporting is off by default
 and never runs in `statusline`. Exit 1 means a cancelled or refused switch, 2 a usage error,
 3 a proxy error or unsupported switch. Both `quota-session` and `setup` accept `--version`
 and `--help` offline.
@@ -171,8 +167,7 @@ Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
 That is the account the thread is on, the model it was served (`gpt-6.2-sol for gpt-6.3-astra` when
 routed) and how old that account's quota reading is, or the stop reason in its place when there is
 one. Until the thread's first turn through your key succeeds it shows `pool only`, the Codex
-accounts, the model and why; against quota-pilot 0.4.1 or older, the accounts, the model and a note
-to update. Codex gives the footer one row, up to three in a tall terminal, and cuts the rest. It has
+accounts, the model and why. Codex gives the footer one row, up to three in a tall terminal. It has
 no button: a switch stays with `quota-session switch`, which the footer shows at once.
 
 <details>

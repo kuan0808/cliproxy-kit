@@ -291,7 +291,7 @@ func TestOnlyCompatibleWindowsReachTheWeeklyProjection(t *testing.T) {
 	}
 	p := s.Export()
 	if p.SchemaVersion != 1 || len(p.Accounts["a"].Windows) != 0 {
-		t.Fatalf("legacy state %+v", p.Accounts)
+		t.Fatalf("weekly view %+v", p.Accounts)
 	}
 	b, _ := json.Marshal(p)
 	if strings.Contains(string(b), "3456.789") || strings.Contains(string(b), "credits") {
@@ -1129,7 +1129,7 @@ func TestCodexAllSpentKeepsLastResortRanking(t *testing.T) {
 				}
 			}
 			if got := checkedPick(s, in); !got.Handled || got.Reject || got.AuthID != "a" {
-				t.Fatalf("0.4.1 breaks the tie by account ID: %+v", got)
+				t.Fatalf("break the tie by account ID: %+v", got)
 			}
 			in.Canonical = "codex:another"
 			in.Candidates = append(in.Candidates, Candidate{ID: "c", Provider: "codex"})

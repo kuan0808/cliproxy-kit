@@ -454,7 +454,7 @@ func TestNativeRouteIdentityMissingScope(t *testing.T) {
 				hooks.routes[0].id != tc.session || hooks.routes[0].scope != "" || hooks.before[0].scope != "" ||
 				metadataText(picks[0].Options.Metadata, "caller_scope") != "" || hooks.routes[0].mainHTTP() ||
 				hooks.routes[0].identity.Main() || hooks.before[0].identity.Reason != core.ReasonNoScope {
-				t.Fatal("expected a native session without accepted scope or policy v1 eligibility")
+				t.Fatal("expected a native session without accepted scope or automatic replacement eligibility")
 			}
 		})
 	}

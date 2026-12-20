@@ -135,7 +135,7 @@ func TestManagementModelSnapshotAndClientIsolation(t *testing.T) {
 			if status != 200 || json.Unmarshal(body, &snap) != nil || snap.Serving == nil || len(snap.Serving.Rows) != 1 || snap.Serving.Rows[0].Reference != want || snap.Serving.Health != "healthy" {
 				t.Fatalf("management: %d %s", status, body)
 			}
-			if snap.Policy == nil || snap.Policy.Mode != state.Build().Policy.Mode {
+			if snap.Policy == nil || snap.Policy.Digest != state.Build().Policy.Digest {
 				t.Fatalf("model snapshot lost management policy status: %+v", snap.Policy)
 			}
 		}
@@ -342,11 +342,8 @@ func TestClaudeExtraUsageIsEvidenceBesideUsedUpQuota(t *testing.T) {
 	}
 }
 
-// No amount of extra usage outlives the reading: with a cap and a use no other figure shares,
-// neither appears in the page snapshot, the model snapshot, the band, the pool, the state as
-// exported, or any file the plugin writes, the state file and the log included. Only the
-// categories do.
-func TestNoExtraUsageAmountLeavesTheReading(t *testing.T) {
+// Only the live ledger may receive the monthly amounts.
+func TestClaudeAmountsStayInMemoryAndTheLedger(t *testing.T) {
 	const seat = "00000000-0000-4000-8000-00000000000a"
 	t.Setenv("HOME", t.TempDir())
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
@@ -368,7 +365,7 @@ func TestNoExtraUsageAmountLeavesTheReading(t *testing.T) {
 		_, model := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, url.Values{"provider": {"claude"}, "model": {"claude-opus-5-5"}})
 		_, band := resourceGet(t, "/v0/resource/plugins/quota-pilot/band", http.Header{"Authorization": {"Bearer sk-made-up"}}, url.Values{"model": {"claude-opus-5-5"}})
 		_, pool := poolGet(t, "sk-made-up", url.Values{"model": {"claude-opus-5-5"}})
-		outputs = append(outputs, string(page), string(model), string(band), string(pool), string(mustJSON(t, state.Export())))
+		outputs = append(outputs, string(page), string(band), string(pool), string(mustJSON(t, state.Export())))
 		saveState()
 		appendLog(state.TakeLog())
 		files := 0
@@ -388,8 +385,13 @@ func TestNoExtraUsageAmountLeavesTheReading(t *testing.T) {
 			snap.Serving.Rows[0].ExtraUsage == nil || snap.Serving.Rows[0].ExtraUsage.ReasonCode != "extra_usage_some_left" {
 			t.Fatalf("the reading: %s", model)
 		}
+		a := snap.Serving.Rows[0].ExtraUsage.Amounts
+		if a == nil || a.Currency != "USD" || a.MonthlyLimit != 8641 || a.UsedCredits != 2160.3 || a.Remaining != 6480.7 || a.DecimalPlaces != 2 {
+			t.Fatal("wrong ledger amounts")
+		}
+		outputs = append(outputs, string(mustJSON(t, state.BuildForModel("claude", "claude-opus-5-5", ""))), string(mustJSON(t, snap.Preview)))
 		for i, out := range outputs {
-			for _, digits := range []string{"8641", "21603", "2160.3", "216030"} {
+			for _, digits := range []string{"monthly_limit", "used_credits", "6480.7", "2160.3"} {
 				if strings.Contains(out, digits) {
 					t.Errorf("output %d holds %s: %s", i, digits, out)
 				}

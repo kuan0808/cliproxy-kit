@@ -408,53 +408,6 @@ func TestNamesKeepTheirFirstRequestAndTheStoreStaysBounded(t *testing.T) {
 	}
 }
 
-// What 0.1.6 kept in two files is read into the one store, once: a band's session with its
-// current title, from another device; one named by its requests with its first request; where a
-// session's folder was placed, kept once the folder is gone. A
-// file it cannot read stays.
-func TestTheStoreTakesWhat016Kept(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	resetNamed()
-	at := time.Now().UnixMilli()
-	os.WriteFile(filepath.Join(usageDir(), "projects.json"), mustJSON(t, map[string]any{
-		"local-s": map[string]any{"project": "web-app", "path": "/gone/web-app", "repo": true},
-	}), 0o600)
-	os.WriteFile(filepath.Join(usageDir(), "named-sessions.json"), []byte(`{"band-s": {"title": "Login revamp", "at":`), 0o600)
-	resetNamed()
-	if info := sessionMeta("local-s"); info.Project != "web-app" || info.Path != "/gone/web-app" || !info.Repo {
-		t.Fatalf("a placed session = %+v", info)
-	}
-	if _, errStat := os.Stat(filepath.Join(usageDir(), "named-sessions.json")); errStat != nil {
-		t.Fatal("a file it could not read was removed")
-	}
-	// Read whole at a later start, into the store written meanwhile.
-	saveNamed()
-	os.WriteFile(filepath.Join(usageDir(), "named-sessions.json"), mustJSON(t, map[string]any{
-		"band-s":  map[string]any{"title": "Login revamp", "cwd": "/Users/me/dev/app", "root": "/Users/me/dev/app", "origin": "remote", "at": at},
-		"codex:c": map[string]any{"title": "Fix the tests", "cwd": "/srv/app", "origin": "codex_exec", "at": at},
-		"local-s": map[string]any{"title": "Write the docs", "cwd": "/gone/web-app/docs", "origin": "", "at": at},
-	}), 0o600)
-	resetNamed()
-	// What the old file says of a session the store holds fills in what the store lacks.
-	if s := namedKnown("local-s"); s.Asked != "Write the docs" || s.Cwd != "/gone/web-app/docs" || s.Place == nil {
-		t.Fatalf("a session the store held = %+v", s)
-	}
-	if s := namedKnown("band-s"); s.Title != "Login revamp" || !s.Remote || s.Origin != "" {
-		t.Fatalf("a band's session = %+v", s)
-	}
-	if s := namedKnown("codex:c"); s.Title != "" || s.Asked != "Fix the tests" || s.Origin != "codex_exec" {
-		t.Fatalf("a session named by its requests = %+v", s)
-	}
-	if info := sessionMeta("local-s"); info.Project != "web-app" {
-		t.Fatalf("what the store held = %+v", info)
-	}
-	for _, old := range []string{"named-sessions.json", "projects.json"} {
-		if _, errStat := os.Stat(filepath.Join(usageDir(), old)); errStat == nil {
-			t.Fatalf("%s is still there", old)
-		}
-	}
-}
-
 func mustJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	raw, errMarshal := json.Marshal(v)

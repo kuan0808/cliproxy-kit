@@ -137,7 +137,7 @@ func (s *State) ResetPassed(authID string) bool {
 	}
 	now := s.now()
 	for kind, w := range c.Windows {
-		if legacyKind(kind) && kind != KindFiveHour && !w.ResetAt.IsZero() && !now.Before(w.ResetAt) {
+		if weeklyViewKind(kind) && kind != KindFiveHour && !w.ResetAt.IsZero() && !now.Before(w.ResetAt) {
 			return true
 		}
 	}
@@ -255,14 +255,14 @@ func (s *State) poolAccountLocked(m *poolMember, labels, same map[string]string,
 	a.Rest = c.health.view(now)
 	a.Absent = []string{}
 	for kind := range c.Absent {
-		if legacyKind(kind) {
+		if weeklyViewKind(kind) {
 			a.Absent = append(a.Absent, kind)
 		}
 	}
 	sort.Strings(a.Absent)
 	a.Windows = []PoolWindow{}
 	for _, w := range s.windowViewsLocked(c, now) {
-		if !legacyKind(w.Kind) {
+		if !weeklyViewKind(w.Kind) {
 			continue
 		}
 		a.Windows = append(a.Windows, PoolWindow{Kind: w.Kind, Left: percent(w.Remaining), ResetAt: when(w.ResetAt), ReadAt: w.ObservedAt.UTC(), Stale: w.Stale})

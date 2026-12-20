@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 type clock struct{ t time.Time }
@@ -572,11 +574,11 @@ func TestARouteToAnotherModelOfTheSameProviderRunsIt(t *testing.T) {
 	s, c := newTestState()
 	served(s, c, "claude:s1", "claude-a", true)
 	s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "claude", Model: "claude-sonnet-5-5"})
-	d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 1000, Available: []string{"claude"}, Turn: true})
+	d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 1000, Available: []string{"claude"}, Identity: mainTurn("scope-a")})
 	if !d.Handled || d.Provider != "claude" || d.Model != "claude-sonnet-5-5" {
 		t.Fatalf("route to sonnet = %+v", d)
 	}
-	if d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-sonnet-5-5", BodyBytes: 1000, Available: []string{"claude"}, Turn: true}); d.Handled {
+	if d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-sonnet-5-5", BodyBytes: 1000, Available: []string{"claude"}, Identity: mainTurn("scope-a")}); d.Handled {
 		t.Fatalf("a request already on the route's model was rerouted: %+v", d)
 	}
 	// One the router could not send there is stopped, not served by the original model unasked.
@@ -594,13 +596,13 @@ func TestASwitchFollowsWhereTheNextTurnGoes(t *testing.T) {
 	setQuota(s, c, "claude-a", 0.9, 0.5, 24*time.Hour)
 	setQuota(s, c, "claude-b", 0.9, 0.5, 4*24*time.Hour)
 	s.Observe(Usage{Provider: "codex", Model: "gpt-6-sol", SessionID: "claude:s1", AuthID: "codex-a", RequestedAt: c.t})
-	s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 1000, Available: []string{"claude", "codex"}, Turn: true})
+	s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 1000, Available: []string{"claude", "codex"}, Identity: mainTurn("scope-a")})
 	if ack := s.Apply(Command{CommandID: "c1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "switch", AuthID: "claude-b"}); ack.Status != "applied" {
 		t.Fatalf("switch back on Claude after a Codex reply = %+v", ack)
 	}
 	// The next turn asks for Sonnet after an Opus reply: an account out of Sonnet quota is refused.
 	s.Observe(Usage{Provider: "claude", Model: "claude-opus-5-5", SessionID: "claude:s2", AuthID: "claude-a", RequestedAt: c.t})
-	s.Route(RouteInput{Session: "s2", RequestedModel: "claude-sonnet-5-5", BodyBytes: 1000, Available: []string{"claude"}, Turn: true})
+	s.Route(RouteInput{Session: "s2", RequestedModel: "claude-sonnet-5-5", BodyBytes: 1000, Available: []string{"claude"}, Identity: mainTurn("scope-a")})
 	s.MergeWindows("claude-b", "claude", []Window{{Kind: "7d_sonnet", Remaining: 0, ResetAt: c.t.Add(24 * time.Hour), ObservedAt: c.t}})
 	if ack := s.Apply(Command{CommandID: "c2", Session: "s2", BootID: "boot-1", CreatedAt: c.t, Action: "switch", AuthID: "claude-b"}); ack.Status != "rejected" {
 		t.Fatalf("switch to an account out of the next model's quota = %+v", ack)
@@ -786,22 +788,23 @@ func TestMaskEmail(t *testing.T) {
 func TestAnotherProviderRunsOnlyFromTheUsersRoute(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory(inventory)
-	s.SetConfig(Config{FallbackMap: map[string]string{"claude": "codex:gpt-6-sol"}})
+	s.UpdateRegistry(registered("claude-opus-5-5"))
+	s.SetConfig(Config{ReplacementOrder: map[string][]policy.Target{"claude:*": {ask(sol)}}})
 	avail := []string{"claude", "codex"}
 	setQuota(s, c, "claude-a", 0, 0.5, 24*time.Hour)
 	setQuota(s, c, "claude-b", 0.9, 0, 24*time.Hour)
-	in := RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 30000, Available: avail, Turn: true}
+	in := RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 30000, Available: avail, Identity: mainTurn("scope-a")}
 	if d := s.Route(in); d.Handled {
 		t.Fatalf("routed to another provider by itself: %+v", d)
 	}
-	if v := s.Build().Sessions["s1"]; v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "codex", Model: "gpt-6-sol"}) {
+	if v := s.Build().Sessions["s1"]; v.Fallback == nil || *v.Fallback != (FallbackOffer{Provider: "codex", Model: sol}) {
 		t.Fatalf("offer %+v", v.Fallback)
 	}
 	s.Observe(Usage{Provider: "claude", Model: "claude-opus-5-5", SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t})
-	if ack := s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"}); ack.Status != "applied" {
+	if ack := s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: sol}); ack.Status != "applied" {
 		t.Fatalf("route ack = %+v", ack)
 	}
-	if d := s.Route(in); !d.Handled || d.Provider != "codex" || d.Model != "gpt-6-sol" {
+	if d := s.Route(in); !d.Handled || d.Provider != "codex" || d.Model != sol {
 		t.Fatalf("user route = %+v", d)
 	}
 	// The route sticks after Claude recovers, until the user ends it.
@@ -821,8 +824,9 @@ func TestAnotherProviderRunsOnlyFromTheUsersRoute(t *testing.T) {
 func TestAutoRouteNeedsExhaustedAndFit(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory(inventory)
-	s.SetConfig(Config{FallbackMap: map[string]string{"claude-fable": "claude-haiku-4-5"}})
-	in := RouteInput{Session: "s1", RequestedModel: fable, BodyBytes: 30000, Available: []string{"claude", "codex"}, Turn: true}
+	s.UpdateRegistry(registered(fable, "claude-haiku-4-5"))
+	s.SetConfig(Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-haiku-4-5")}}})
+	in := RouteInput{Session: "s1", RequestedModel: fable, BodyBytes: 30000, Available: []string{"claude", "codex"}, Identity: mainTurn("scope-a")}
 	weeklyOnly(s, c, "claude-a", 0.5, 3*24*time.Hour)
 	fableLeft(s, c, "claude-a", 0) // claude-b unknown
 	if d := s.Route(in); d.Handled {
@@ -846,24 +850,24 @@ func TestAutoRouteNeedsExhaustedAndFit(t *testing.T) {
 func TestRoutedSessionDropsThreadsAndNeverFallsBack(t *testing.T) {
 	s, c := newTestState()
 	served(s, c, "claude:s1", "claude-a", true)
-	cmd := Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"}
+	cmd := Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: sol}
 	if ack := s.Apply(cmd); ack.Status != "applied" {
 		t.Fatalf("route ack = %+v", ack)
 	}
 	avail := []string{"claude", "codex"}
-	if d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 1000, Available: avail, Turn: true}); !d.Handled || d.Model != "gpt-6-sol" {
+	if d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 1000, Available: avail, Identity: mainTurn("scope-a")}); !d.Handled || d.Model != sol {
 		t.Fatalf("override route = %+v", d)
 	}
 	// A thread continuation would reach Codex without its history: Claude Code must resend it whole.
-	d := s.Intercept(InterceptInput{Session: "s1", Model: "gpt-6-sol", RequestedModel: "claude-opus-5-5", Thread: "continue"})
+	d := s.Intercept(InterceptInput{Session: "s1", Model: sol, RequestedModel: "claude-opus-5-5", Thread: "continue"})
 	if !d.Terminate || d.ErrorCode != threadUnsupported {
 		t.Fatalf("thread on a routed session = %+v", d)
 	}
-	if d := s.Intercept(InterceptInput{Session: "s1", Model: "gpt-6-sol", RequestedModel: "claude-opus-5-5"}); d.Terminate {
+	if d := s.Intercept(InterceptInput{Session: "s1", Model: sol, RequestedModel: "claude-opus-5-5"}); d.Terminate {
 		t.Fatalf("stateless routed request stopped: %+v", d)
 	}
 	// The route cannot run (Codex has no account): stop instead of serving it from Claude.
-	if d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 1000, Available: []string{"claude"}, Turn: true}); d.Handled {
+	if d := s.Route(RouteInput{Session: "s1", RequestedModel: "claude-opus-5-5", BodyBytes: 1000, Available: []string{"claude"}, Identity: mainTurn("scope-a")}); d.Handled {
 		t.Fatalf("route without a codex account handled: %+v", d)
 	}
 	d = s.Intercept(InterceptInput{Session: "s1", Model: "claude-opus-5-5", RequestedModel: "claude-opus-5-5"})
@@ -1033,7 +1037,7 @@ func TestBindingsRoutesAndSessionsSurviveARestart(t *testing.T) {
 	setQuota(s, c, "claude-b", 0.9, 0.5, 24*time.Hour)
 	served(s, c, "claude:s1", "claude-a", true)
 	served(s, c, "claude:s2", "claude-a", true)
-	s.Apply(Command{CommandID: "r", Session: "s2", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"})
+	s.Apply(Command{CommandID: "r", Session: "s2", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: sol})
 	raw, _ := json.Marshal(s.Export())
 	c.add(2 * time.Hour)
 	next := New("boot-2", c.now)
@@ -1450,8 +1454,8 @@ func TestTheViewShowsWhereTheNextTurnGoes(t *testing.T) {
 	if order := s.Build().Providers["claude"].Credentials; order[0].Sessions+order[1].Sessions != 1 {
 		t.Fatalf("the session counts once: %+v %+v", order[0], order[1])
 	}
-	s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t.Add(time.Second), Action: "route", Provider: "codex", Model: "gpt-6-sol"})
-	if v := s.Build().Sessions["s1"]; v.Provider != "codex" || v.Model != "gpt-6-sol" || v.AuthID != "" {
+	s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t.Add(time.Second), Action: "route", Provider: "codex", Model: sol})
+	if v := s.Build().Sessions["s1"]; v.Provider != "codex" || v.Model != sol || v.AuthID != "" {
 		t.Fatalf("routed, before the first routed reply: %+v", v)
 	}
 }
@@ -1479,7 +1483,7 @@ func TestASideRequestDoesNotMoveTheConversation(t *testing.T) {
 }
 
 func TestRouteNotesClearOnceTheReasonIsGone(t *testing.T) {
-	s, c, long := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-haiku-4-5"}})
+	s, c, long := fableSetup(t, Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-haiku-4-5")}}})
 	fableLeft(s, c, "claude-a", 0)
 	fableLeft(s, c, "claude-b", 0)
 	long.BodyBytes = 3 * 300000
@@ -1488,7 +1492,7 @@ func TestRouteNotesClearOnceTheReasonIsGone(t *testing.T) {
 		t.Fatalf("no note for a conversation too long to route")
 	}
 	side := long
-	side.Turn, side.BodyBytes = false, 100
+	side.Identity.Purpose, side.BodyBytes = PurposeSide, 100
 	s.Route(side) // a side request says nothing about the conversation
 	if s.Build().Sessions["s1"].RouteNote == "" {
 		t.Fatalf("a side request cleared the note")
@@ -1741,7 +1745,7 @@ func TestALateRecordDoesNotBringARemovedAccountBack(t *testing.T) {
 
 // An automatic takeover acts on the host's list as it is now: an old list asks to be read again.
 func TestATakeoverWaitsForAFreshAccountList(t *testing.T) {
-	s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5"}})
+	s, c, in := fableSetup(t, Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-opus-5-5")}}})
 	fableLeft(s, c, "claude-a", 0)
 	fableLeft(s, c, "claude-b", 0)
 	c.add(time.Minute)
@@ -1856,7 +1860,7 @@ func TestARouteMeasuresTheConversation(t *testing.T) {
 			t.Errorf("%s: %d, want %d", model, got, want)
 		}
 	}
-	if s.fitsLocked("gpt-6-sol", needOf(sess, RouteInput{BodyBytes: 3000})) == "" {
+	if s.fitsLocked(sol, needOf(sess, RouteInput{BodyBytes: 3000})) == "" {
 		t.Fatal("a 256k conversation passed for gpt-6-sol's 272k, with no room left for the answer")
 	}
 }
@@ -1869,7 +1873,7 @@ func TestASessionViewNamesTheAccountsThatCannotServeIt(t *testing.T) {
 	setQuota(s, c, "claude-b", 0.9, 0.5, 24*time.Hour)
 	s.MergeWindows("claude-b", "claude", []Window{{Kind: "7d_fable", Remaining: 0, ResetAt: c.t.Add(24 * time.Hour), ObservedAt: c.t}})
 	served(s, c, "claude:s1", "claude-a", false)
-	s.Route(RouteInput{Session: "s1", RequestedModel: "claude-fable-5-1", Turn: true})
+	s.Route(RouteInput{Session: "s1", RequestedModel: "claude-fable-5-1", Identity: mainTurn("scope-a")})
 	if v := s.Build().Sessions["s1"]; fmt.Sprint(v.Blocked) != "[claude-b]" {
 		t.Fatalf("blocked = %v", v.Blocked)
 	}
@@ -1886,7 +1890,7 @@ func TestAChoiceOutlastsAPause(t *testing.T) {
 	served(s, c, "claude:s1", "claude-a", true)
 	served(s, c, "claude:s2", "claude-a", true)
 	s.Apply(Command{CommandID: "c1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "switch", AuthID: "claude-b"})
-	s.Apply(Command{CommandID: "c2", Session: "s2", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"})
+	s.Apply(Command{CommandID: "c2", Session: "s2", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: sol})
 	c.add(3 * 24 * time.Hour) // a weekend
 	s.Sweep()
 	r, _ := newTestState()
@@ -1913,7 +1917,7 @@ func TestAChoiceOutlastsAPause(t *testing.T) {
 // from it, and a restart keeps it.
 func TestACodexTurnCountsItsCacheOnce(t *testing.T) {
 	s, c := newTestState()
-	s.Observe(Usage{Provider: "codex", Model: "gpt-6-sol", SessionID: "claude:s1", AuthID: "codex-a", RequestedAt: c.t,
+	s.Observe(Usage{Provider: "codex", Model: sol, SessionID: "claude:s1", AuthID: "codex-a", RequestedAt: c.t,
 		Input: 200_000, CacheRead: 140_000, Output: 1_000})
 	r, _ := newTestState()
 	r.Import(s.Export())
@@ -1947,69 +1951,26 @@ func TestTheBandIsToldTheAccountANewSessionGets(t *testing.T) {
 
 // From CLIProxyAPI 8.0.68 a thread continuation runs only on the account its thread lives on. After
 // the user's switch quota-pilot answers it thread_unsupported_request, so Claude Code sends the turn
-// again without the thread; so too for a binding kept by an older quota-pilot, which recorded no
-// thread account: its thread lives on the account it was bound to.
+// again without the thread.
 func TestAContinuationAfterASwitchIsSentAgainWithoutItsThread(t *testing.T) {
 	continuation := InterceptInput{Session: "s1", Format: "claude", Model: "claude-opus-5-5", RequestedModel: "claude-opus-5-5", Thread: "continue", Tools: 20}
-	for _, older := range []bool{false, true} {
-		s, c := newTestState()
-		setQuota(s, c, "claude-a", 0.9, 0.5, 24*time.Hour)
-		setQuota(s, c, "claude-b", 0.9, 0.5, 4*24*time.Hour)
-		served(s, c, "claude:s1", pick(s, "claude:s1", "claude-opus-5-5", both).AuthID, true)
-		if d := s.Intercept(continuation); d.Terminate {
-			t.Fatalf("older %v: a continuation where its thread lives was stopped: %+v", older, d)
-		}
-		if older {
-			saved := s.Export()
-			for k, b := range saved.Bindings {
-				b.ThreadAuth = ""
-				saved.Bindings[k] = b
-			}
-			s, c = newTestState()
-			setQuota(s, c, "claude-a", 0.9, 0.5, 24*time.Hour)
-			setQuota(s, c, "claude-b", 0.9, 0.5, 4*24*time.Hour)
-			s.Import(saved)
-			pick(s, "claude:s1", "claude-opus-5-5", both)
-		}
-		if ack := s.Apply(Command{CommandID: "c1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "switch", AuthID: "claude-b"}); ack.Status != "applied" {
-			t.Fatalf("older %v: switch ack = %+v", older, ack)
-		}
-		if d := s.Intercept(continuation); !d.Terminate || d.ErrorCode != threadUnsupported {
-			t.Fatalf("older %v: a continuation after the switch = %+v", older, d)
-		}
-		stateless := continuation
-		stateless.Thread = ""
-		if d := s.Intercept(stateless); d.Terminate {
-			t.Fatalf("older %v: the turn sent again without its thread was stopped: %+v", older, d)
-		}
+	s, c := newTestState()
+	setQuota(s, c, "claude-a", 0.9, 0.5, 24*time.Hour)
+	setQuota(s, c, "claude-b", 0.9, 0.5, 4*24*time.Hour)
+	served(s, c, "claude:s1", pick(s, "claude:s1", "claude-opus-5-5", both).AuthID, true)
+	if d := s.Intercept(continuation); d.Terminate {
+		t.Fatalf("a continuation where its thread lives was stopped: %+v", d)
 	}
-}
-
-func TestAContinuationRestoresPreKindBindingOwnership(t *testing.T) {
-	for _, tc := range []struct {
-		reason string
-		replay bool
-	}{
-		{"switched by user", true},
-		{"previous account unavailable; weekly quota resets soonest", true},
-		{"moved while idle; weekly quota resets soonest", true},
-		{"weekly quota resets soonest", false},
-	} {
-		t.Run(tc.reason, func(t *testing.T) {
-			s, c := newTestState()
-			setQuota(s, c, "claude-b", 0.9, 0.5, 24*time.Hour)
-			raw := fmt.Sprintf(`{"schema_version":1,"bindings":{"claude|claude:s1":{"auth_id":"claude-b","reason":%q,"last_used":%q,"at":%q}}}`,
-				tc.reason, c.t.Format(time.RFC3339Nano), c.t.Format(time.RFC3339Nano))
-			var saved Persisted
-			if err := json.Unmarshal([]byte(raw), &saved); err != nil {
-				t.Fatal(err)
-			}
-			s.Import(saved)
-			d := s.Intercept(InterceptInput{Session: "s1", Format: "claude", Model: "claude-opus-5-5", Thread: "continue"})
-			if d.Terminate != tc.replay || tc.replay && d.ErrorCode != "thread_unsupported_request" {
-				t.Fatalf("imported continuation: %+v, want replay %v", d, tc.replay)
-			}
-		})
+	if ack := s.Apply(Command{CommandID: "c1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "switch", AuthID: "claude-b"}); ack.Status != "applied" {
+		t.Fatalf("switch ack = %+v", ack)
+	}
+	if d := s.Intercept(continuation); !d.Terminate || d.ErrorCode != threadUnsupported {
+		t.Fatalf("a continuation after the switch = %+v", d)
+	}
+	stateless := continuation
+	stateless.Thread = ""
+	if d := s.Intercept(stateless); d.Terminate {
+		t.Fatalf("the turn sent again without its thread was stopped: %+v", d)
 	}
 }
 
@@ -2137,85 +2098,6 @@ func TestOnlyBoundClaudeContinuationsRefreshInventory(t *testing.T) {
 		if s.NeedsThreadAccountList(request) {
 			t.Fatalf("unrelated request asked for inventory: %+v", request)
 		}
-	}
-}
-
-func TestALegacyMoveKeepsItsThreadOwnerUnknown(t *testing.T) {
-	const model = "claude-opus-5-5"
-	for _, tc := range []struct {
-		kind, reason string
-	}{
-		{kind: MoveUser},
-		{kind: MoveLeftOut},
-		{kind: MoveUser, reason: "switched by user"},
-		{kind: MoveLeftOut, reason: "previous account unavailable; weekly quota resets soonest"},
-		{kind: MoveLeftOut, reason: "moved while idle; weekly quota resets soonest"},
-	} {
-		t.Run(tc.kind+"/"+tc.reason, func(t *testing.T) {
-			s, c := newTestState()
-			setQuota(s, c, "claude-a", 0.9, 0.5, 24*time.Hour)
-			setQuota(s, c, "claude-b", 0.9, 0.5, 4*24*time.Hour)
-			served(s, c, "claude:s1", "claude-a", true)
-			if tc.kind == MoveUser {
-				if ack := s.Apply(Command{CommandID: "original", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "switch", AuthID: "claude-b"}); ack.Status != "applied" {
-					t.Fatalf("original switch: %+v", ack)
-				}
-			} else {
-				if got := pick(s, "claude:s1", model, []Candidate{credB}); got.AuthID != "claude-b" {
-					t.Fatalf("original move: %+v", got)
-				}
-				served(s, c, "claude:s1", "claude-b", false)
-			}
-			saved := s.Export()
-			b := saved.Bindings["claude|claude:s1"]
-			if b.AuthID != "claude-b" || b.Kind != tc.kind {
-				t.Fatalf("saved binding: %+v", b)
-			}
-			b.ThreadAuth = ""
-			if tc.reason != "" {
-				b.Kind, b.Reason = "", tc.reason
-			}
-			saved.Bindings["claude|claude:s1"] = b
-			s, c = newTestState()
-			s.Import(saved)
-			continuation := InterceptInput{Session: "s1", Format: "claude", Model: model, RequestedModel: model, Thread: "continue", Tools: 20}
-			check := func(stage string) {
-				t.Helper()
-				if b := s.Export().Bindings["claude|claude:s1"]; b.ThreadAuth != "" {
-					t.Fatalf("%s inferred a thread owner: %+v", stage, b)
-				}
-				if d := s.Intercept(continuation); !d.Terminate || d.ErrorCode != threadUnsupported {
-					t.Fatalf("%s allowed an unknown thread owner: %+v", stage, d)
-				}
-			}
-			check("import")
-			if ack := s.Apply(Command{CommandID: "same", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "switch", AuthID: "claude-b"}); ack.Status != "applied" {
-				t.Fatalf("later switch: %+v", ack)
-			}
-			check("later switch")
-			if got := pick(s, "claude:s1", model, []Candidate{credA}); got.AuthID != "claude-a" {
-				t.Fatalf("later move: %+v", got)
-			}
-			served(s, c, "claude:s1", "claude-a", false)
-			check("later move")
-			stateless := continuation
-			stateless.Thread = ""
-			if d := s.Intercept(stateless); d.Terminate {
-				t.Fatalf("stateless replay: %+v", d)
-			}
-			if got := pick(s, "claude:s1", model, both); got.AuthID != "claude-a" {
-				t.Fatalf("replay moved the chosen binding: %+v", got)
-			}
-			created := continuation
-			created.Thread, created.TraceID = "create", "new-thread"
-			if d := s.Intercept(created); d.Terminate {
-				t.Fatalf("new thread: %+v", d)
-			}
-			s.Observe(Usage{Provider: "claude", Model: model, SessionID: "claude:s1", TraceID: created.TraceID, AuthID: "claude-a", RequestedAt: c.t})
-			if d := s.Intercept(continuation); d.Terminate {
-				t.Fatalf("continuation of the new thread: %+v", d)
-			}
-		})
 	}
 }
 

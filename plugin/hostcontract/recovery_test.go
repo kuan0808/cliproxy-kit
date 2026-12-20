@@ -51,8 +51,8 @@ func active(t *testing.T) map[string]any {
 // answered by another account inside the same request, and the client sees one whole answer.
 func TestARetryWindowOfZeroMovesADroppedConnectionAtOnce(t *testing.T) {
 	defer edit(t, nil)
-	edit(t, map[string]any{"policy": map[string]any{"version": 1, "recovery": map[string]any{"retry_window_seconds": 0}}})
-	if running := active(t); running["mode"] != "policy" || running["rejection"] != nil {
+	edit(t, map[string]any{"policy": map[string]any{"recovery": map[string]any{"retry_window_seconds": 0}}})
+	if running := active(t); running["digest"] == nil || running["rejection"] != nil {
 		t.Fatalf("the plugin runs %v", running)
 	}
 	proxy.manager.SetRetryConfig(3, 30*time.Second, 0)

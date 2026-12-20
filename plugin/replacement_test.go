@@ -60,14 +60,11 @@ func (u *sent) list() string {
 // policyYAML is a plugin settings mapping with Fable's own order, Opus by itself, and Astra's,
 // Sol by itself; Opus's own order would run Sonnet, which a Fable request must never follow.
 const policyYAML = `policy:
-  version: 1
   fallback_map:
     'claude:claude-fable*': [{provider: claude, model: claude-opus-5-5, mode: auto}]
     'claude:claude-opus*': [{provider: claude, model: claude-sonnet-5-5, mode: auto}]
     'codex:gpt-6.3-astra': [{provider: codex, model: gpt-6.1-sol, mode: auto}]
 `
-
-const legacyYAML = "fallback_map: {claude-fable: claude-opus-5-5}\n"
 
 func load(t *testing.T, settings string) {
 	t.Helper()
@@ -117,7 +114,7 @@ func sessionRoute(root string) *core.Route {
 	return nil
 }
 
-// N3: with no history and no successful owner, the first main turn for Fable under policy v1 runs
+// N3: with no history and no successful owner, the first main turn for Fable runs
 // on Opus alone: no Fable request reaches the upstream, nothing is bound or routed before the
 // turn succeeds, and only that success makes the route the caller's. A failed attempt on Opus
 // commits nothing; the next main turn walks Fable's order again, never Opus's own.
@@ -199,10 +196,7 @@ func TestACodexFirstMainTurnUnderPolicyRunsOnSol(t *testing.T) {
 	}
 }
 
-// R3a, S4: a Claude first turn naming its session by the header alone keeps the 0.4.1 replacement
-// under legacy settings, before and after a draft is previewed, loses it once policy v1 is active
-// (where a scoped main turn takes it), and gets it back when the legacy settings are restored.
-func TestAHeaderOnlyFirstTurnAcrossActivation(t *testing.T) {
+func TestOnlyAnAuthenticatedFirstTurnTakesALocalReplacement(t *testing.T) {
 	up := &sent{}
 	s := pluginService(t, 0, map[string][]upstreamReply{"A": up.replies("A", 8, false)})
 	headerOnly := func(session string) string {
@@ -216,37 +210,17 @@ func TestAHeaderOnlyFirstTurnAcrossActivation(t *testing.T) {
 		}
 		return env.Result.TargetModel
 	}
-	load(t, legacyYAML)
 	fableUsedUp(t, s)
-	if got := headerOnly("legacy"); got != contractModel {
-		t.Fatalf("upgraded legacy: %q", got)
-	}
-	status, doc := operation(t, http.MethodPost, previewPath, `{"schema_version":1,"policy":{"version":1,"fallback_map":{"claude:claude-fable*":[{"provider":"claude","model":"claude-opus-5-5","mode":"auto"}]}},
-		"request":{"provider":"claude","model":"claude-fable-5-2","client":"claude","format":"claude","purpose":"main"}}`, nil)
-	if status != http.StatusOK || doc.Get("preview.replacement.outcome").String() != core.ReplaceTarget ||
-		doc.Get("preview.decision.model").String() != contractModel || !strings.Contains(doc.Get("preview.effects").Raw, "replace_model") {
-		t.Fatalf("draft preview: %d %s", status, doc.Raw)
-	}
-	if got := headerOnly("draft"); got != contractModel {
-		t.Fatalf("legacy after a draft preview: %q", got)
-	}
 	load(t, policyYAML)
 	if got := headerOnly("policy"); got != "" {
-		t.Fatalf("active policy v1 replaced a header-only turn with %q", got)
+		t.Fatalf("policy replaced a header-only turn with %q", got)
 	}
 	sendIdentity(t, s, messages, fableTurn(), nativeHeaders(messages, contractKey), false)
 	if got := up.list(); got != "A "+contractModel {
 		t.Fatalf("a scoped main turn under policy: upstream saw %q", got)
 	}
-	load(t, legacyYAML)
-	if got := headerOnly("restored"); got != contractModel {
-		t.Fatalf("restored legacy: %q", got)
-	}
 }
 
-// A route to Gemini an earlier version saved leaves the session's own replacement as it is with
-// no route: a used-up Fable turn runs on Opus under legacy settings and under a policy, where the
-// success makes Opus the session's route in place of the Gemini one.
 func TestASavedGeminiRouteLeavesTheSameProviderFallback(t *testing.T) {
 	up := &sent{}
 	s := pluginService(t, 0, map[string][]upstreamReply{"A": up.replies("A", 8, false)})
@@ -255,19 +229,7 @@ func TestASavedGeminiRouteLeavesTheSameProviderFallback(t *testing.T) {
 			root: {Provider: "gemini", Model: "gemini-pro", At: time.Now().Add(-time.Hour)},
 		}})
 	}
-	load(t, legacyYAML)
 	fableUsedUp(t, s)
-	gemini("claude:legacy")
-	raw, _ := json.Marshal(pluginapi.ModelRouteRequest{SourceFormat: "claude", RequestedModel: fableModel, AvailableProviders: []string{"claude", "codex", "gemini"},
-		Headers: http.Header{"X-Claude-Code-Session-Id": {"legacy"}}, Body: []byte(fableTurn())})
-	out, err := route(raw)
-	var env struct{ Result pluginapi.ModelRouteResponse }
-	if err != nil || json.Unmarshal(out, &env) != nil || env.Result.TargetModel != contractModel {
-		t.Fatalf("legacy turn with a saved Gemini route: %+v %v", env.Result, err)
-	}
-	if r := sessionRoute("legacy"); r == nil || r.Model != contractModel || !r.Auto {
-		t.Fatalf("legacy route: %+v", r)
-	}
 	load(t, policyYAML)
 	gemini("claude:same")
 	sendIdentity(t, s, messages, fableTurn(), nativeHeaders(messages, contractKey), false)
@@ -309,7 +271,7 @@ func TestTheReplacementReachesEveryReaderAlike(t *testing.T) {
 			{ID: "claude-two.json", AuthIndex: "2", Provider: "claude", Email: "bea@example.com"},
 		}
 		acceptKey("sk-made-up-replace")
-		draft := `{"version":1,"fallback_map":{"claude:claude-fable*":[{"provider":"claude","model":"claude-opus-5-5","mode":"auto"}]}}`
+		draft := `{"fallback_map":{"claude:claude-fable*":[{"provider":"claude","model":"claude-opus-5-5","mode":"auto"}]}}`
 		fable := `{"provider":"claude","model":"claude-fable-5-2","client":"claude","format":"claude","purpose":"main","input_tokens":1000}`
 		for _, step := range []struct {
 			name                          string

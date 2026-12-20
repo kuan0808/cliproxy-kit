@@ -7,7 +7,6 @@ import { useTranslation } from 'react-i18next';
 import type { DraftPickState } from '../hooks/usePolicyEditor';
 import type { LedgerPick } from '../pickModel';
 import { headText, heldText, whyText, type NameOfRow } from '../pickText';
-import { sentences } from '../settingsFields';
 import { failureText, modelName } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
 
@@ -79,10 +78,7 @@ export function PickAnswer({
           </>
         )}
         <p className={styles.muted}>
-          {sentences(locale, [
-            t('quota_settings.pick_note'),
-            draftPick.leftOut ? t('quota_settings.pick_left_out') : '',
-          ])}
+          {t('quota_settings.pick_note')}
         </p>
       </div>
     );

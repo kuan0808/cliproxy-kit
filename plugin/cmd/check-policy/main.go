@@ -27,7 +27,7 @@ func check(in io.Reader, out io.Writer) bool {
 		fmt.Fprintln(out, problem)
 		return false
 	}
-	if !settings.Status.Present {
+	if !settings.Present {
 		fmt.Fprintln(out, "policy: required")
 		return false
 	}

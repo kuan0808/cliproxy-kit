@@ -85,10 +85,9 @@ export type SnapSession = {
 }
 
 /**
- * A change of the account the session is bound to. `kind` and `cause` say why (an older plugin
- * sends neither); `reason` is the binding's, for an older band.
+ * A change of the account the session is bound to.
  */
-export type SnapSwitch = { from: string; to: string; at: string; reason: string; kind?: string; cause?: SnapCause }
+export type SnapSwitch = { from: string; to: string; at: string; kind?: string; cause?: SnapCause }
 
 /** What quota-pilot saw of why a session left an account. */
 export type SnapCause = {
@@ -126,12 +125,10 @@ export type Snap = {
   sequence: number
   generated_at: string
   config: {
-    fallback_map: Record<string, string>
-    /** The fallback map's entries no account serves the target of (`unserved`), or that could not be checked (`unchecked`). */
-    fallback_stops?: Record<string, string>
+    fallback_map: Record<string, { provider: string; model: string; mode: 'ask' | 'auto'; stop?: string }[]>
     min_five_hour_left_percent: number
     idle_poll_minutes: number
-    /** The policy's transfer mode, absent under legacy settings: `off` leaves the switch menu no provider. */
+    /** The policy's transfer mode, `off` leaves the switch menu no provider. */
     transfer?: 'suggest' | 'manual' | 'off'
   }
   providers: Record<string, SnapProvider>
@@ -141,7 +138,7 @@ export type Snap = {
   last_error?: string
   /** The account a new session of each provider gets for the model the band named, as a pick ranks them. */
   expected?: Record<string, string>
-  /** Why the next request for the band's model cannot be served as asked now (C3), when one applies; absent before 0.5. */
+  /** Why the next request for the band's model cannot be served as asked now (C3), when one applies. */
   stop?: SnapStop
 }
 
@@ -283,7 +280,7 @@ export type UiState = {
   turns: number
   /**
    * The notes the reader dismissed (a move, a retry that kept the session, a fallback), by their
-   * keys, the last few. 0.1.19 kept one key, as a string, which still reads (`pickAlert`).
+   * keys, the last few.
    */
   dismissedSwitch: string[]
   /**

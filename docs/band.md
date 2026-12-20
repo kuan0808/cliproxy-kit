@@ -18,18 +18,7 @@ Cards while Claude waits, one line while it works:
 | **Accounts** | Every account's weekly use, and the one a switch or a new session gets next: never one that cannot serve this session's model, with the weekly limit that holds that model back, as the switch menu shows it. [Recovery countdown rules](architecture.md#quota-band). |
 | **The row above** | One thing at a time: a question for you, what came of an action, or a warning (the proxy `retrying` your account or an account `resting`, no answer yet, why the next request cannot be served now, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](architecture.md#quota-band). |
 
-<details>
-<summary>No 5-hour limit: before and after</summary>
-
-0.1.18: Fable is hidden while it has more left than the week.
-
-![0.1.18](images/fable-before.png)
-
-0.1.19: On Claude accounts, Fable fills the freed place for every model.
-
-![0.1.19](images/fable-after.png)
-
-</details>
+![Weekly Fable on a Claude account with no five-hour limit](images/fable.png)
 
 | Control | What it does |
 | --- | --- |
@@ -49,7 +38,7 @@ model in the last standard main request, with verified extra usage left. A route
 alias or 1M variant cannot qualify. After changing models, send a turn on the new model first.
 The band explains unavailable choices and shows the chosen account and time left while pending.
 This line and its notices follow the process locale (English or Traditional Chinese). The rest
-of the band stays in English. An older band or plugin shows no choice.
+of the band stays in English.
 
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
 that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
@@ -59,10 +48,10 @@ read.
 ### Choosing another provider
 
 When every account has used up a model, the alert can offer `use <model>` for the destination
-in `fallback_map`. The `switch` menu works independently, even with quota left and no map.
+in the matching replacement order. The `switch` menu works independently, even with quota left and no map.
 It lists the newest model in each recognized product line, up to three per provider. A failed
 refresh keeps the last list. While routed, you can choose another model there or use `back`.
-A policy file's [`transfer`](configuration.md#policy-v1) mode can keep the menu alone or turn both away.
+A policy file's [`transfer`](configuration.md#policy) mode can keep the menu alone or turn both away.
 
 Either choice can send the conversation and tool data to the selected provider on **every
 request in this session**, including titles and subagents. The next turn may start cold. With
@@ -80,7 +69,7 @@ separate session with an available model.
 After a lost connection, time-out or hang without an HTTP status, Quota Pilot asks for one
 immediate retry on the Claude Code session's own account to keep its prompt cache.
 If the session moves, the band says why. An account that
-keeps failing rests. The defaults need no setting. With the [optional policy](configuration.md#policy-v1), `recovery`
+keeps failing rests. The defaults need no setting. With the [optional policy](configuration.md#policy), `recovery`
 shortens the retry or turns it off and changes how long rests last; an edit leaves a retry or a
 rest already running as it was. The rules and every number are in
 [docs/architecture.md](architecture.md#when-an-account-fails).

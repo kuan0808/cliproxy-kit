@@ -32,7 +32,7 @@ On 8.1.23 it produced 400. In separate 8.1.23 pick runs Claude submitted three t
 Codex submitted once in each mode. All four displayed the reason within 0.55 s. The offer
 alone cannot establish a complete fresh inventory or protect the rest of the turn.
 
-**Legacy checks.** Each of the 12 available host and client pairings above ran three further
+**Additional checks.** Each of the 12 available host and client pairings above ran three further
 cases through the actual plugin pick handler. With one resting account it served once. With
 all resting, the resting account with the sooner weekly reset served once. With one ready,
 that account served once. Each of the 36 runs recorded one submission, dial, write and

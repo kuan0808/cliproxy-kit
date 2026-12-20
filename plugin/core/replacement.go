@@ -8,7 +8,7 @@ import (
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
-// Each requested model owns its replacement order (docs/adr/0015): under policy v1 a request reads
+// Each requested model owns its replacement order (docs/adr/0015): a request reads
 // only the order of the fallback_map source it matches, once, and never a destination's own order.
 // replacementLocked walks it for the route and for the previews alike, changing nothing.
 
@@ -47,9 +47,9 @@ const (
 // Why a step comes out as it does (ReplacementStep.ReasonCode).
 const (
 	StepReplacement    = "replacement_chosen"
-	StepCrossing       = "crossing_inactive"   // another provider: a new destination, inactive in this build
+	StepCrossing       = "crossing_inactive"   // no manual offer for this destination
 	StepUnverified     = "crossing_unverified" // a Google product: usage only, a route there is not verified
-	StepLegacyAlert    = "legacy_alert"        // another provider: the band's use alert the legacy settings showed, kept
+	StepMappedAlert    = "mapped_alert"        // another provider: the band's manual use alert
 	StepTransferManual = "transfer_manual"     // another provider: manual mode keeps the band's switch menu only
 	StepTransferOff    = "transfer_off"        // another provider: the policy turns routes there off
 	StepAsk            = "ask_unavailable"     // a step that asks: no confirmation exists in this build
@@ -77,9 +77,9 @@ var replaceReasons = map[string]string{
 	ReplaceOrderSpent:      "used up on every account; every replacement in its order is used up or not served",
 	ReplaceStepStopped:     "used up on every account; a step of its order cannot run",
 	StepReplacement:        "the first step that can serve",
-	StepCrossing:           "a replacement on another provider is not available in this build",
+	StepCrossing:           "no manual offer for this destination",
 	StepUnverified:         "this Google product shows usage only, so a replacement there is not verified",
-	StepLegacyAlert:        "kept as the band's use alert the earlier settings showed; it never runs on its own",
+	StepMappedAlert:        "available by hand from the band's use alert",
 	StepTransferManual:     "in manual mode only the band's switch menu goes to another provider",
 	StepTransferOff:        "routes to another provider are off in the policy",
 	StepAsk:                "a step that asks for confirmation is not available in this build",
@@ -147,7 +147,7 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 	for _, t := range order {
 		code := StepWalkEnded
 		if t.Provider != in.provider {
-			code = s.crossingLocked(in, t)
+			code = s.crossingLocked(in, t, now)
 		}
 		w.Steps = append(w.Steps, ReplacementStep{Provider: t.Provider, Model: t.Model, Mode: t.Mode, Outcome: StepNotReached,
 			ReasonCode: code, Reason: replaceReasons[code]})
@@ -189,6 +189,12 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 	for i, t := range order {
 		step := &w.Steps[i]
 		outcome, code, params := s.stepLocked(in, t, now)
+		// An exhausted manual target can give way to the next manual offer on
+		// that provider. Never resume automatic routing beyond a crossing.
+		if code == StepUsedUp && t.Provider != in.provider && i+1 < len(order) &&
+			order[i+1].Provider == t.Provider && order[i+1].Mode == "ask" {
+			outcome = StepSkipped
+		}
 		step.Outcome, step.ReasonCode, step.Reason, step.Params = outcome, code, replaceReasons[code], params
 		switch outcome {
 		case StepChosen:
@@ -207,7 +213,7 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 // a destination known not to serve, or used up on every account serving it, is skipped.
 func (s *State) stepLocked(in walkInput, t policy.Target, now time.Time) (outcome, code string, params map[string]string) {
 	if t.Provider != in.provider {
-		return StepStopped, s.crossingLocked(in, t), nil
+		return StepStopped, s.crossingLocked(in, t, now), nil
 	}
 	if t.Mode != "auto" {
 		return StepStopped, StepAsk, nil
@@ -233,8 +239,8 @@ func (s *State) stepLocked(in walkInput, t policy.Target, now time.Time) (outcom
 
 // crossingLocked is why a step on another provider does not run: a Google product's is never
 // verified, whatever the mode; else what the transfer mode leaves of the existing manual routes,
-// and, in suggest mode, whether the step keeps the legacy alert.
-func (s *State) crossingLocked(in walkInput, t policy.Target) string {
+// and, in suggest mode, whether the band can offer the target.
+func (s *State) crossingLocked(in walkInput, t policy.Target, now time.Time) string {
 	switch {
 	case Observed(t.Provider):
 		return StepUnverified
@@ -242,8 +248,12 @@ func (s *State) crossingLocked(in walkInput, t policy.Target) string {
 		return StepTransferOff
 	case s.cfg.Transfer == TransferManual:
 		return StepTransferManual
-	case s.legacyStepLocked(in.provider, in.model, t):
-		return StepLegacyAlert
+	case in.provider == "claude" && t.Provider == "codex" && t.Mode == "ask" &&
+		s.hasProviderLocked(t.Provider) && s.targetLocked(t.Provider, t.Model) != StopUnserved:
+		if s.servingLocked(t.Provider, t.Model, now).Health == "exhausted" {
+			return StepUsedUp
+		}
+		return StepMappedAlert
 	}
 	return StepCrossing
 }
@@ -280,7 +290,7 @@ func (w Replacement) note() string {
 	case ReplaceStepStopped:
 		for _, step := range w.Steps {
 			if step.Outcome == StepStopped {
-				if step.ReasonCode == StepLegacyAlert {
+				if step.ReasonCode == StepMappedAlert {
 					return ""
 				}
 				return w.Model + " is used up; its replacement " + step.Model + " cannot run: " + step.Reason
@@ -290,4 +300,27 @@ func (w Replacement) note() string {
 		return w.Model + " is used up; every replacement in its order is used up or not served"
 	}
 	return "no automatic replacement for " + w.Model + ": " + w.Reason
+}
+
+// A mapped alert uses the first reachable manual destination. It cannot start a route.
+func (s *State) alertLocked(provider, model string, now time.Time) (Route, bool) {
+	if provider != "claude" || s.cfg.Transfer != TransferSuggest {
+		return Route{}, false
+	}
+	w := s.replacementLocked(walkInput{provider: provider, model: model}, now)
+	for _, step := range w.Steps {
+		if step.Outcome == StepStopped && step.ReasonCode == StepMappedAlert {
+			return Route{Provider: step.Provider, Model: step.Model}, true
+		}
+	}
+	return Route{}, false
+}
+
+func (s *State) hasProviderLocked(provider string) bool {
+	for _, c := range s.creds {
+		if !c.Disabled && c.Provider == provider {
+			return true
+		}
+	}
+	return false
 }

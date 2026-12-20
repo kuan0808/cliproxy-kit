@@ -33,15 +33,8 @@ const (
 // A rejected reload changes the status but keeps the last good settings.
 type Config struct {
 	Policy policy.Status
-	// Effective is the running v1 policy in full, defaults filled in: the revision loaded, or the
-	// shipped defaults when no settings name one, without the payer rules a rejected reload
-	// suspended. Nil while the flat legacy fields run and before a first good load. An editor
-	// starts its draft from it; the rest of Config is what runs.
-	Effective *policy.Effective
-	// Legacy is the four flat fields as the settings held them, before Normalized: what a conversion
-	// to a policy starts from. Nil unless the flat fields run.
-	Legacy                 *policy.Legacy
-	FallbackMap            map[string]string // a provider, or the start of a model id -> "model" or "provider:model"
+	// Effective holds the settings for the editor, excluding suspended payer rules.
+	Effective              *policy.Effective
 	MinFiveHourLeftPercent float64
 	IdlePollMinutes        int
 	ContextLengths         map[string]int
@@ -57,11 +50,8 @@ type Config struct {
 	// Switching times the voluntary moves and the 5-hour exception; nil runs the shipped values.
 	Switching *policy.Switching
 	// ReplacementOrder is the active policy's fallback_map: each source's own order (replacement.go).
-	// Legacy settings use FallbackMap instead; the two are never blended.
 	ReplacementOrder map[string][]policy.Target
-	// Transfer is the policy's transfer mode, which restricts the existing manual routes across
-	// providers (transfer.go); "" under legacy settings, which restrict nothing.
-	Transfer string
+	Transfer         string
 }
 
 var shipped = policy.Defaults().Effective
@@ -74,12 +64,9 @@ func (c Config) Normalized() Config {
 	if c.IdlePollMinutes <= 0 {
 		c.IdlePollMinutes = shipped.IdlePollMinutes
 	}
-	// Keys are matched in lower case, whatever case they were written in.
-	fallbacks := make(map[string]string, len(c.FallbackMap))
-	for k, v := range c.FallbackMap {
-		fallbacks[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
+	if c.Transfer == "" {
+		c.Transfer = shipped.Transfer.Mode
 	}
-	c.FallbackMap = fallbacks
 	if c.ContextLengths == nil {
 		c.ContextLengths = map[string]int{}
 	}
@@ -205,8 +192,7 @@ type Binding struct {
 	Cause *Cause `json:"cause,omitempty"`
 	// ThreadAuth is the account the session's Claude message thread lives on: the one that last
 	// answered a request carrying it. A switch or a move leaves it behind (threadStaysLocked).
-	// An empty value with a move Kind, or a switch or move Reason saved by 0.1.16 or older,
-	// means unknown, not the current AuthID.
+	// A move without a recorded owner leaves the thread owner unknown.
 	ThreadAuth string `json:"thread_auth,omitempty"`
 	// extra marks a binding the extra usage preference placed (extra.go): its origin, for as long as
 	// the session stays on the account. confirmed holds the models of the requests the baseline's own
@@ -225,12 +211,8 @@ type Route struct {
 	Auto     bool      `json:"auto"`
 	From     string    `json:"from,omitempty"`
 	At       time.Time `json:"at"`
-	// scope is the caller scope of the principal the route was set for: the session's verified
-	// principal, or the caller whose request started it. qualified marks an automatic route a
-	// verified main turn committed under policy v1 (verifyPrincipalLocked). In memory only: a
-	// restart forgets both, and Export leaves a qualified route out.
-	scope     string
-	qualified bool
+	// Automatic routes and their verified callers live only in memory.
+	scope string
 }
 
 // ttl is how long a binding lasts unused: one the user chose as long as a session can be resumed.
@@ -338,15 +320,13 @@ type Tokens struct {
 	At            time.Time `json:"at,omitempty"`
 }
 
-// Switch records a change of the account a session's main conversation is bound to. Reason is the
-// binding's, for an older band; Kind and Cause say why it changed.
+// Switch records a change to the main conversation's account.
 type Switch struct {
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	At     time.Time `json:"at"`
-	Reason string    `json:"reason"`
-	Kind   string    `json:"kind,omitempty"`
-	Cause  *Cause    `json:"cause,omitempty"`
+	From  string    `json:"from"`
+	To    string    `json:"to"`
+	At    time.Time `json:"at"`
+	Kind  string    `json:"kind,omitempty"`
+	Cause *Cause    `json:"cause,omitempty"`
 }
 
 // Move kinds: why a session left an account.
@@ -399,9 +379,6 @@ type State struct {
 	bindings map[string]*Binding
 	sessions map[string]*session // keyed by root session id
 	routes   map[string]Route    // keyed by root session id
-	// legacyAlert is the fallback map the legacy settings ran when a policy replaced them: the only
-	// evidence a policy's step can keep the band's use alert by (transfer.go). Never a permission.
-	legacyAlert map[string]string
 	// traces describe inbound requests by id until their usage record arrives, so the record can
 	// tell a conversation turn from a side request of the same session; and, once an attempt
 	// answered one, what answered it, so a tool's own record is told from another attempt.
@@ -517,7 +494,6 @@ const settingsRejected = "settings rejected: "
 func (s *State) SetConfig(cfg Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.keepLegacyAlertLocked(cfg.Policy.Mode)
 	s.loads++
 	s.cfg = cfg.Normalized()
 	s.revalidateChoicesLocked()
@@ -531,14 +507,7 @@ func (s *State) SetConfig(cfg Config) {
 func (s *State) RejectConfig(status policy.Status, problem *policy.Problem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	status.Mode, status.Digest = s.cfg.Policy.Mode, s.cfg.Policy.Digest
-	if status.Mode == "" {
-		status.Mode = "safe"
-	}
-	// If we could not inspect a mapping, preserve the last registration.
-	if problem.Code == "too_large" || problem.Code == "invalid_document" || problem.Path == "settings" && problem.Code == "expected_object" {
-		status.Present = s.cfg.Policy.Present
-	}
+	status.Digest = s.cfg.Policy.Digest
 	status.Rejection = problem
 	s.loads++
 	status.Load = s.loads
@@ -626,9 +595,6 @@ type Persisted struct {
 	KeyedAt time.Time            `json:"keyed_at,omitzero"`
 	// Selectors is the caller association of the payer rules' selectors (selector.go).
 	Selectors *SavedSelectors `json:"selectors,omitempty"`
-	// LegacyAlert is the fallback map legacy settings ran before a policy replaced them, kept
-	// while that policy runs (transfer.go).
-	LegacyAlert map[string]string `json:"legacy_alert,omitempty"`
 }
 
 // Identity is the provider account a credential logs in to, and when that was last read.
@@ -741,8 +707,7 @@ type SavedAccount struct {
 	Absent   []string          `json:"absent,omitempty"`
 }
 
-// SavedReadings is part of the same atomic write. A downgrade rewrites state
-// without this field, so a later upgrade cannot resurrect obsolete side data.
+// SavedReadings is part of the same atomic write.
 type SavedReadings struct {
 	Version int               `json:"version"`
 	Windows map[string]Window `json:"windows"`
@@ -782,7 +747,7 @@ func (s *State) Export() Persisted {
 		p.Bindings[k] = *b
 	}
 	for k, r := range s.routes {
-		if r.qualified {
+		if r.Auto {
 			continue
 		}
 		p.Routes[k] = r
@@ -804,7 +769,7 @@ func (s *State) Export() Persisted {
 		windows := make(map[string]Window, len(c.Windows))
 		var scoped *SavedReadings
 		for kind, w := range c.Windows {
-			if legacyKind(kind) {
+			if weeklyViewKind(kind) {
 				windows[kind] = w
 				continue
 			}
@@ -815,7 +780,7 @@ func (s *State) Export() Persisted {
 		}
 		var absent []string
 		for kind := range c.Absent {
-			if legacyKind(kind) {
+			if weeklyViewKind(kind) {
 				absent = append(absent, kind)
 			}
 		}
@@ -832,7 +797,6 @@ func (s *State) Export() Persisted {
 	}
 	p.KeyedAt = s.keyedAt
 	p.Selectors = s.selectors.saved()
-	p.LegacyAlert = s.legacyAlert
 	return p
 }
 
@@ -850,7 +814,7 @@ func (s *State) Import(p Persisted) {
 		}
 	}
 	for k, r := range p.Routes {
-		if r.Provider == "" || r.Model == "" {
+		if r.Auto || r.Provider == "" || r.Model == "" {
 			continue
 		}
 		if now.Sub(r.At) <= r.ttl() {
@@ -875,12 +839,6 @@ func (s *State) Import(p Persisted) {
 	}
 	s.keyedAt = p.KeyedAt
 	s.selectors.restore(p.Selectors)
-	// The settings are read before the state: a record outlives a restart only while a policy runs,
-	// so one saved under any other settings is no evidence for a later policy. A start whose settings
-	// were rejected keeps it pending, unused, for the next settings to keep or drop.
-	if (s.cfg.Policy.Mode == "policy" || s.cfg.Policy.Rejection != nil) && s.legacyAlert == nil {
-		s.legacyAlert = p.LegacyAlert
-	}
 	for h, seen := range p.Clients {
 		if now.Sub(seen) <= clientTTL {
 			s.clients[h] = seen
@@ -904,7 +862,7 @@ func (s *State) Import(p Persisted) {
 		windows := make([]Window, 0, len(saved.Windows))
 		if extra := saved.Scoped; extra != nil && extra.Version == 1 {
 			for kind, w := range extra.Windows {
-				if !legacyKind(kind) && w.Kind == kind && w.DurationSeconds > 0 && w.Remaining >= 0 && w.Remaining <= 1 {
+				if !weeklyViewKind(kind) && w.Kind == kind && w.DurationSeconds > 0 && w.Remaining >= 0 && w.Remaining <= 1 {
 					if w.ObservedAt.After(now.Add(time.Minute)) {
 						w.ObservedAt = time.Time{}
 					}
@@ -913,7 +871,7 @@ func (s *State) Import(p Persisted) {
 			}
 		}
 		for kind, w := range saved.Windows {
-			if !legacyKind(kind) {
+			if !weeklyViewKind(kind) {
 				continue
 			}
 			w.Kind = kind
@@ -1687,7 +1645,7 @@ func (s *State) commitLocked(provider, canonical, root, authID, model string, th
 			delete(s.hung, ek)
 		}
 	}
-	s.movedLocked(provider, canonical, root, b.AuthID, authID, model, reason, kind, cause, now)
+	s.movedLocked(provider, canonical, root, b.AuthID, authID, model, kind, cause, now)
 }
 
 // moveCauseLocked says why a binding left its account, from what quota-pilot saw: what the pick
@@ -1744,7 +1702,7 @@ func (s *State) refusalLocked(id string, now time.Time) *Cause {
 // movedLocked records a binding that changed account: an event line for the thread, and for the
 // main conversation's own binding its switch record. A child's own thread (a Codex child) moving
 // never writes the main conversation's record.
-func (s *State) movedLocked(provider, canonical, root, from, to, model, reason, kind string, cause *Cause, now time.Time) {
+func (s *State) movedLocked(provider, canonical, root, from, to, model, kind string, cause *Cause, now time.Time) {
 	s.log = append(s.log, LogEntry{T: now.UnixMilli(), Session: RawSession(root), Agent: canonical != root, Account: to,
 		Provider: provider, Model: model, Poll: true, Ev: EventMove, From: from, Move: kind, Cause: cause})
 	s.dirty = true
@@ -1753,14 +1711,12 @@ func (s *State) movedLocked(provider, canonical, root, from, to, model, reason, 
 	}
 	sess := s.sessionLocked(root, now)
 	sess.closeChoice(OwnedStale)
-	sess.LastSwitch = &Switch{From: from, To: to, At: now, Reason: reason, Kind: kind, Cause: cause}
+	sess.LastSwitch = &Switch{From: from, To: to, At: now, Kind: kind, Cause: cause}
 	sess.Generation++
 	sess.GenerationAt = now
 }
 
 // threadAuth is the account the binding's message thread lives on: the one it last answered on.
-// Older bindings recorded none: a move Kind, or a switch or move Reason from 0.1.16 or older,
-// means an unknown owner (""); any other binding keeps its own account.
 func (b *Binding) threadAuth() string {
 	if b == nil {
 		return ""
@@ -1768,9 +1724,7 @@ func (b *Binding) threadAuth() string {
 	if b.ThreadAuth != "" {
 		return b.ThreadAuth
 	}
-	if b.Kind != "" || b.Reason == switchedReason ||
-		strings.HasPrefix(b.Reason, "previous account unavailable; ") ||
-		strings.HasPrefix(b.Reason, "moved while idle; ") {
+	if b.Kind != "" {
 		return ""
 	}
 	return b.AuthID
@@ -2086,7 +2040,7 @@ func FallbackPick(cands []Candidate) string {
 type Ranked struct {
 	ID   string
 	Tier int // 1 ready, 2 no weekly ranking, 3 limited
-	// Reason is the rank in English for older readers and the log; Code says it (decision.go), and
+	// Reason is the rank in English for the log; Code says it (decision.go), and
 	// Window names the window kind it rests on, "" for none.
 	Reason  string
 	Code    string
@@ -2181,7 +2135,7 @@ func (s *State) effective(c *Cred, kind string, now time.Time) (rem float64, res
 	if !w.ResetAt.IsZero() && !now.Before(w.ResetAt) {
 		// A weekly window runs on a fixed schedule. A 5-hour window starts at the next use, so
 		// its next reset is unknown until a reading comes.
-		if !legacyKind(kind) {
+		if !weeklyViewKind(kind) {
 			return w.Remaining, w.ResetAt, true, false
 		}
 		if kind == KindFiveHour {
@@ -2244,7 +2198,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	nonweekly := c.Provider == "codex" && fiveFresh && c.Absent[KindWeekly]
 	if c.Provider == "codex" {
 		for kind, w := range c.Windows {
-			if legacyKind(kind) || w.Family != "" || w.DurationSeconds <= 0 || w.Slot == "" {
+			if weeklyViewKind(kind) || w.Family != "" || w.DurationSeconds <= 0 || w.Slot == "" {
 				continue
 			}
 			left, reset, _, fresh := s.effective(c, kind, now)

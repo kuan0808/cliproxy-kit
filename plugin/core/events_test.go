@@ -3,6 +3,8 @@ package core
 import (
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // The counters a later audit judges mechanisms by: each writes an event line, and no report counts
@@ -61,10 +63,11 @@ func TestCountersWriteEventLines(t *testing.T) {
 		}
 	})
 	t.Run("an automatic route's start and end", func(t *testing.T) {
-		s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5"}})
+		s, c, in := fableSetup(t, Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-opus-5-5")}}})
 		fableLeft(s, c, "claude-a", 0)
 		fableLeft(s, c, "claude-b", 0)
 		s.Route(in)
+		completeRoute(s, in, opus)
 		if l := one(t, s, EventRoute); l.Session != "s1" || l.Note != "auto" || l.Provider != "claude" || l.Model != "claude-opus-5-5" ||
 			l.Cause == nil || l.Cause.Model != fable {
 			t.Fatalf("start %+v", l)
@@ -105,23 +108,25 @@ func TestCountersWriteEventLines(t *testing.T) {
 		}
 	})
 	t.Run("an automatic route the user's press replaces", func(t *testing.T) {
-		s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5"}})
-		s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t})
+		s, c, in := fableSetup(t, Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-opus-5-5")}}})
+		s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: "claude-a", ClientKey: "sk-a", RequestedAt: c.t})
 		fableLeft(s, c, "claude-a", 0)
 		fableLeft(s, c, "claude-b", 0)
 		s.Route(in)
+		completeRoute(s, in, opus)
 		s.TakeLog()
-		s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"})
+		s.Apply(Command{Client: clientID("sk-a"), CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: "gpt-6-sol"})
 		if l := routeLines(s); len(l) != 2 || l[0].Ev != EventRouteEnd || l[0].Note != "replaced" || l[0].Provider != "claude" || l[0].Model != "claude-opus-5-5" ||
 			l[1].Ev != EventRoute || l[1].Note != "user" || l[1].Model != "gpt-6-sol" {
 			t.Fatalf("lines %+v", l)
 		}
 	})
 	t.Run("a route kept for another model that an automatic one replaces", func(t *testing.T) {
-		s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5", "claude-opus": "claude-sonnet-5-5"}})
+		s, c, in := fableSetup(t, Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-opus-5-5")}, "claude:claude-opus*": {auto("claude-sonnet-5-5")}}})
 		fableLeft(s, c, "claude-a", 0)
 		fableLeft(s, c, "claude-b", 0)
 		s.Route(in)
+		completeRoute(s, in, opus)
 		s.TakeLog()
 		for _, id := range []string{"claude-a", "claude-b"} {
 			s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ResetAt: c.t.Add(3 * 24 * time.Hour), ObservedAt: c.t}})
@@ -130,6 +135,7 @@ func TestCountersWriteEventLines(t *testing.T) {
 		if d := s.Route(in); !d.Handled || d.Model != "claude-sonnet-5-5" {
 			t.Fatalf("decision %+v", d)
 		}
+		completeRoute(s, in, sonnet)
 		if l := routeLines(s); len(l) != 2 || l[0].Ev != EventRouteEnd || l[0].Note != "replaced" || l[0].Model != "claude-opus-5-5" ||
 			l[1].Ev != EventRoute || l[1].Note != "auto" || l[1].Model != "claude-sonnet-5-5" || l[1].Cause == nil || l[1].Cause.Model != opus {
 			t.Fatalf("lines %+v", l)

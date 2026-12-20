@@ -1133,8 +1133,8 @@ func runExtraUsageReplay(t *testing.T, pilot, streaming bool, extra, reading, ac
 }
 
 // The baseline an extra usage reading must not change: with every account's included quota used
-// up and only one able to serve, which accounts each request is offered and tries, as recorded
-// on 0.4.1 and f2df2ff. Reading extra usage moves none of it, whether the reading says on with
+// up and only one able to serve, which accounts each request is offered and tries.
+// Reading extra usage moves none of it, whether the reading says on with
 // some of the limit left or on with what is left unknown; stock CLIProxyAPI tries the same
 // accounts for a session it has no binding for, and the original Switch to C stays rejected.
 func TestExtraUsageReadingLeavesOffersAndAttempts(t *testing.T) {

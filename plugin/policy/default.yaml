@@ -1,5 +1,4 @@
 policy:
-  version: 1
   min_five_hour_left_percent: 25
   idle_poll_minutes: 10
   context_lengths: {}

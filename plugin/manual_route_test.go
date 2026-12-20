@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
@@ -61,7 +62,7 @@ func manualRequest(t *testing.T, session, model, body, wantTarget, stop string) 
 	t.Helper()
 	h := http.Header{"X-Claude-Code-Session-Id": {session}}
 	route := manualCall[pluginapi.ModelRouteResponse](t, pluginabi.MethodModelRoute, pluginapi.ModelRouteRequest{
-		RequestedModel: model, Headers: h, Body: []byte(body), AvailableProviders: []string{"claude", "codex"},
+		SourceFormat: "claude", Metadata: map[string]any{"request_path": "/v1/messages", "caller_scope": "owner"}, RequestedModel: model, Headers: h, Body: []byte(body), AvailableProviders: []string{"claude", "codex"},
 	})
 	actual := model
 	if route.Handled {
@@ -141,60 +142,29 @@ func TestManualRoutes(t *testing.T) {
 			state = core.New("boot", func() time.Time { return now })
 			const source = "claude-opus-5-5"
 			target, remaining := "gpt-6.1-sol", 0.5
-			// A policy-shaped addition has no authority, even for a model the menu lists.
-			settings := `policy:
-  version: 1
-  transfer: {mode: suggest, remind_below_percent: 50}
-  fallback_map:
-    claude:claude-opus-5-5:
-      - {provider: codex, model: gpt-9-forged, mode: auto}
-      - {provider: codex, model: gpt-6.1-sol, mode: ask}
-`
 			if entry == "alert" {
 				target, remaining = "gpt-5-sol", 0
 			}
-			// QUOTA_TEST_MANUAL_SETTINGS=legacy runs an unconverted installation instead: no policy, and
-			// the flat map saved through the plugin's settings as the panel saves it.
-			legacy := os.Getenv("QUOTA_TEST_MANUAL_SETTINGS") == "legacy"
-			setRules := func(rules map[string]string) {
-				if !legacy {
-					state.SetConfig(core.Config{FallbackMap: rules})
-					return
-				}
-				flat, _ := json.Marshal(rules)
-				raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("fallback_map: " + string(flat) + "\n")})
-				if err := configure(raw); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if legacy {
-				settings = ""
-			}
-			raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte(settings)})
-			if err := configure(raw); err != nil {
-				t.Fatal(err)
-			}
+			load(t, "policy: {}")
 			state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "codex"}})
 			manualWeek(t, now, "a", "claude", remaining)
 			manualWeek(t, now, "b", "codex", 0.7)
 			// The registry can check a mapped fallback. It cannot reconstruct the band's menu.
-			state.UpdateRegistry([]core.Registered{{ID: "b", Models: []string{"gpt-5-sol", "gpt-9-forged"}}})
+			state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{source}}, {ID: "b", Provider: "codex", Models: []string{"gpt-5-sol", "gpt-6.1-sol", "gpt-9-forged"}}})
 			state.Observe(core.Usage{SessionID: "claude:s1", AuthID: "a", Provider: "claude", Model: source, ClientKey: "owner", RequestedAt: now, Input: 119990, Output: 10})
 			const history = `{"tools":[{"name":"Read"}],"messages":[{"role":"user","content":"first"},{"role":"assistant","content":"reply"},{"role":"user","content":"next"}]}`
 			manualRequest(t, "s1", source, history, "", "")
 			if v := state.Build().Sessions["s1"]; v.Fallback != nil || v.Route != nil {
 				t.Fatalf("policy alone created a choice: %+v", v)
 			}
-			rules := map[string]string{}
 			if entry == "alert" {
-				rules["claude"] = "codex:gpt-5-sol"
+				load(t, keptYAML)
 			}
-			setRules(rules)
 			manualRequest(t, "s1", source, history, "", "")
 			before := manualRead(t, "owner", nil, 200)
-			editedRules := maps.Clone(rules)
-			editedRules["claude-haiku"] = "codex:gpt-9-forged"
-			setRules(editedRules)
+			settings := state.Config()
+			settings.ReplacementOrder["claude:claude-haiku*"] = []policy.Target{{Provider: "codex", Model: "gpt-9-forged", Mode: "ask"}}
+			state.SetConfig(settings)
 			edited := manualRead(t, "owner", nil, 200)
 			var snap core.Snapshot
 			if err := json.Unmarshal(before, &snap); err != nil || snap.Sessions["s1"] == nil {

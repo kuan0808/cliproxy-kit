@@ -187,8 +187,15 @@ func start() (int, error) {
 			return 0, fmt.Errorf("build the plugin: %v\n%s", err, out)
 		}
 	}
+	// The host SDK is a test-only dependency in this package, so the test
+	// binary's build info can omit it. Ask Go for the selected module before
+	// replacing HOME, independently of the version used to build the plugin.
+	version, err := exec.Command("go", "list", "-m", "-f", "{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}", "github.com/router-for-me/CLIProxyAPI/v8").Output()
+	if err != nil || len(strings.TrimSpace(string(version))) == 0 {
+		return 0, fmt.Errorf("identify host SDK: %v", err)
+	}
 	tests := exec.Command(os.Args[0], os.Args[1:]...)
-	tests.Env = append(os.Environ(), hostDir+"="+dir, "HOME="+filepath.Join(dir, "home"), "MANAGEMENT_PASSWORD="+managementKey)
+	tests.Env = append(os.Environ(), hostDir+"="+dir, "QUOTA_PILOT_HOST_VERSION="+strings.TrimSpace(string(version)), "HOME="+filepath.Join(dir, "home"), "MANAGEMENT_PASSWORD="+managementKey)
 	tests.Stdin, tests.Stdout, tests.Stderr = os.Stdin, os.Stdout, os.Stderr
 	var exit *exec.ExitError
 	if err := tests.Run(); !errors.As(err, &exit) {

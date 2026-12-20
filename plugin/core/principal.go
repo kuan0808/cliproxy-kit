@@ -44,10 +44,10 @@ func (id RouteIdentity) Main() bool {
 
 // mismatchLocked tells whether a request comes from a caller other than the session's principal:
 // the scope verified by a correlated main success, else the one that started its standing route.
-// A request or a session with no known principal is not a mismatch: the plugin cannot tell.
+// An automatic route always requires proof of its caller.
 func (s *State) mismatchLocked(root, scope string) bool {
 	if scope == "" {
-		return false
+		return s.routes[root].Auto
 	}
 	principal := ""
 	if sess := s.sessions[root]; sess != nil {
@@ -110,11 +110,11 @@ func (s *State) verifyPrincipalLocked(sess *session, tr trace, u Usage, root str
 		return
 	}
 	delete(s.provisional, key)
-	if old, routed := s.routes[root]; routed && !Observed(old.Provider) {
+	if old, routed := s.routes[root]; routed && !Observed(old.Provider) && (!old.Auto || old.From == p.route.From) {
 		return
 	}
 	r := p.route
-	r.At, r.scope, r.qualified = now, u.Scope, true
+	r.At, r.scope = now, u.Scope
 	s.startRouteLocked(root, r, "auto", r.From, now)
 	sess.Generation++
 	sess.GenerationAt = now

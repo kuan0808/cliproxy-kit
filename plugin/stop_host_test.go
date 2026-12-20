@@ -96,7 +96,7 @@ func newStopHost(t *testing.T, which string, retry int) *stopHost {
 	switch which {
 	case "all", "alone", "ready":
 		h := &stopHost{contractProxy: p, which: which, trace: tr, sink: sink}
-		h.legacy(t)
+		h.restingFixture(t)
 		return h
 	case "dispatch", "pick", "503", "keepalive":
 	default:
@@ -162,9 +162,9 @@ func TestStopUnqualifiedPeersKeepLastResort(t *testing.T) {
 	}
 }
 
-// Feed two separate failure moments into the real 0.4.1 ranking. Give B/Y
+// Feed two separate failure moments into the account ranking. Give B/Y
 // the sooner reset so that a first-candidate shortcut cannot pass.
-func (h *stopHost) legacy(t *testing.T) {
+func (h *stopHost) restingFixture(t *testing.T) {
 	now := time.Date(2026, 1, 1, 14, 17, 0, 0, time.UTC)
 	h.advance = func(d time.Duration) { now = now.Add(d) }
 	s := core.New("fixture", func() time.Time { return now })
@@ -229,7 +229,7 @@ func (h *stopHost) legacy(t *testing.T) {
 		req.Options.Metadata = map[string]any{"canonical_session_id": in.Canonical}
 		pick, handled, err := pilot.PickAuth(context.Background(), req)
 		if err != nil || !handled || pick.Reject || pick.AuthID == "" {
-			t.Errorf("legacy pick %+v %v", pick, err)
+			t.Errorf("resting pick %+v %v", pick, err)
 		}
 		return pick
 	}
@@ -253,7 +253,7 @@ func TestStopStreamingAndRetryBudgets(t *testing.T) {
 							end = "response.completed"
 						}
 						if w.Code != 200 || !strings.Contains(w.Body.String(), end) || c["call"] != 1 || c["attempt"] != 1 || c["blind"] != 0 {
-							t.Errorf("legacy %d %s %v", w.Code, w.Body, c)
+							t.Errorf("all resting %d %s %v", w.Code, w.Body, c)
 						}
 					case "replay":
 						if w.Code != 400 || !strings.Contains(w.Body.String(), `"error_code":"thread_unsupported_request"`) {

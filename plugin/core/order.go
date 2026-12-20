@@ -158,7 +158,7 @@ func (s *State) limitsLocked(c *Cred, model string, now time.Time) map[string]fl
 	}
 	if c.Provider == "codex" {
 		for kind, w := range c.Windows {
-			if !legacyKind(kind) && w.Family == "" && w.DurationSeconds > 0 && w.Slot != "" {
+			if !weeklyViewKind(kind) && w.Family == "" && w.DurationSeconds > 0 && w.Slot != "" {
 				kinds = append(kinds, kind)
 			}
 		}

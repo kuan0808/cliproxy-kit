@@ -47,7 +47,7 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
   const wanted = rules.length > 0;
   // A locked submission has its own readback status. Never infer activation from its draft.
   const running =
-    !editor.locked && !editor.failure && editor.schema?.active.mode === 'policy'
+    !editor.locked && !editor.failure && editor.schema && !editor.schema.active.rejection
       ? (editor.schema.active.effective?.claude_extra_usage ?? [])
       : null;
   // `rows` null: the listing could not be read, which says nothing about any selector.

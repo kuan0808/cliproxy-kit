@@ -1,13 +1,6 @@
-/**
- * Settings: stage a provider's account order and a requested model's replacement order in a
- * draft, compare the pick it would give with the one running now, and go back, all without
- * writing. What a draft would pick is the plugin's own preview (docs/architecture.md, "Policy
- * operations"); this view ranks nothing itself. Reporting views keep showing what runs.
- */
-
+/** Edit a policy, preview the plugin's decisions and save through the host. */
 import { useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { openPluginsPage } from '@/host';
 import { useNow } from '@/hooks/useNow';
 import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
 import type { Effective, Target } from '@/types/policy.gen';
@@ -32,18 +25,13 @@ import {
   payerText,
   problemsByField,
   problemText,
-  rangeText,
   sentences,
 } from '../settingsFields';
 import { PayerRules } from './QuotaSettingsPayers';
 import { PickAnswer } from './QuotaSettingsPick';
 import { LimitsSection, NumberField } from './QuotaSettingsLimits';
-import { ExportPanel, type ExportKind } from './QuotaSettingsExport';
-import { ReviewPanel, SaveStatus } from './QuotaSettingsSave';
 import { LocalSection } from './QuotaSettingsLocal';
 import { LOCAL_DEFAULTS, type LocalChoices } from '../localExamples';
-import type { Running } from '../settingsSave';
-import { blockText, labelText, saveStateText, valueText } from '../settingsSaveText';
 import styles from './QuotaSettings.module.scss';
 
 /** The providers whose accounts quota-pilot picks, so the only ones an account order names. */
@@ -83,10 +71,6 @@ const modelsOf = (snapshot: QuotaPilotSnapshot | null) =>
     .sort(compareProviders)
     .map((provider) => ({ provider, models: snapshot!.providers[provider].models }));
 
-/** A replacement list this version only stages, which its card already says. */
-const staged = (problem: QuotaPilotPolicyProblem) =>
-  problem.code === 'unsupported' && problem.path.startsWith('policy.fallback_map');
-
 /**
  * A setting the finder knows: its section, the id of the control it focuses, its words, and why
  * it cannot be changed here when that is so.
@@ -99,20 +83,6 @@ type Finding = {
   help: string;
   why: string;
 };
-
-/**
- * What runs: the snapshot's policy status, or the schema's when it is a later load on the same
- * boot, such as a save Settings just checked before the next snapshot arrives.
- */
-function runningStatus(snapshot: QuotaPilotSnapshot | null, editor: PolicyEditor): Running | null {
-  const schema = editor.schema;
-  const shown = snapshot?.policy ? { ...snapshot.policy, bootId: snapshot.bootId } : null;
-  if (!schema) return shown;
-  if (!shown) return { ...schema.active, bootId: schema.bootId };
-  return schema.bootId === shown.bootId && schema.active.load > shown.load
-    ? { ...schema.active, bootId: schema.bootId }
-    : shown;
-}
 
 export function QuotaSettings({
   snapshot,
@@ -144,7 +114,7 @@ export function QuotaSettings({
   const chosen = parseModelChoice(edited);
   const ready = editor.status === 'ready' && !!editor.history && !!editor.schema;
   const draft = editor.history?.draft ?? null;
-  const shownErrors = (editor.verdict?.errors ?? []).filter((problem) => !staged(problem));
+  const shownErrors = editor.verdict?.errors ?? [];
   const byField = draft
     ? problemsByField(shownErrors, draft)
     : new Map<string, QuotaPilotPolicyProblem[]>();
@@ -303,13 +273,7 @@ export function QuotaSettings({
 
   return (
     <section className={styles.settings} aria-label={t('quota_settings.title')}>
-      <SaveStatus
-        editor={editor}
-        status={runningStatus(snapshot, editor)}
-        models={all}
-        choice={chosen}
-      />
-      <SurfaceNote snapshot={snapshot} editor={editor} />
+      {editor.baseMoved && <p className={styles.warn}>{t('quota_settings.base_moved')}</p>}
       <div className={styles.sections} role="group" aria-label={t('quota_settings.section_label')}>
         {SETTINGS_SECTIONS.map((name) => (
           <button
@@ -448,7 +412,6 @@ export function QuotaSettings({
       {editor.history && (
         <ActionBar
           editor={editor}
-          status={runningStatus(snapshot, editor)}
           problems={shownErrors.length}
           onFirstProblem={firstProblem}
         />
@@ -458,140 +421,6 @@ export function QuotaSettings({
         {announced}
       </p>
     </section>
-  );
-}
-
-/** The suffix of a text that names what the draft started from. */
-const baseSuffix = (editor: PolicyEditor) => (editor.from === 'active' ? '' : `_${editor.from}`);
-
-/**
- * The earlier fields that run with a value a policy cannot hold, kept as written in the draft
- * until the reader changes it: never rounded, clamped or replaced.
- */
-function outOfRange(editor: PolicyEditor) {
-  const converted = editor.schema?.active.converted?.policy;
-  const draft = editor.history?.draft;
-  if (editor.from !== 'legacy' || !converted || !draft || !editor.verdict) return [];
-  const at = (policy: Effective, field: string) =>
-    field.startsWith('context_lengths:')
-      ? policy.context_lengths[field.slice('context_lengths:'.length)]
-      : field === 'min_five_hour_left_percent' || field === 'idle_poll_minutes'
-        ? policy[field]
-        : undefined;
-  const fields = editor.verdict.errors.map((error) => drafts.fieldOfProblem(error, draft));
-  return [...new Set(fields)]
-    .map((field) => ({ field, value: at(draft, field) }))
-    .filter(({ field, value }) => value !== undefined && value === at(converted, field))
-    .map(({ field, value }) => ({ path: field.replace(':', '.'), value }));
-}
-
-/** What runs, who edits it, and what a draft here can and cannot do. */
-function SurfaceNote({
-  snapshot,
-  editor,
-}: {
-  snapshot: QuotaPilotSnapshot | null;
-  editor: PolicyEditor;
-}) {
-  const { t, i18n } = useTranslation();
-  const status = runningStatus(snapshot, editor);
-  const mode = status?.mode ?? '';
-  const policy = mode === 'policy';
-  const host = editor.schema
-    ? editor.schema.host
-      ? t('quota_settings.host_named', { version: editor.schema.host })
-      : t('quota_settings.host_unknown')
-    : 'CLIProxyAPI';
-  // Whether this page saves here, and why not; never decided by the version.
-  const gate = editor.gate;
-  const saving = !editor.schema?.save
-    ? t('quota_settings.surface_export_only', { host })
-    : !gate
-      ? t('quota_settings.surface_save_reading', { host })
-      : gate.save
-        ? t(
-            gate.at === 'settings'
-              ? 'quota_settings.surface_save_adopt'
-              : 'quota_settings.surface_save',
-            { host }
-          )
-        : t('quota_settings.surface_export_reason', {
-            host,
-            why: blockText(t, gate.why, gate.fields, gate.rule),
-          });
-  return (
-    <div className={styles.surface}>
-      <p className={styles.surfaceHead}>
-        {policy
-          ? t('quota_settings.surface_policy', { digest: status?.digest.slice(0, 8) ?? '' })
-          : mode === 'legacy'
-            ? t('quota_settings.surface_legacy')
-            : mode === 'safe'
-              ? t('quota_settings.surface_safe')
-              : t('quota_settings.surface_defaults')}
-      </p>
-      <p className={styles.surfaceBody}>
-        {sentences(i18n.resolvedLanguage, [
-          t(policy ? 'quota_settings.surface_policy_body' : 'quota_settings.surface_flat_body'),
-          policy ? '' : t('quota_settings.surface_adopt'),
-        ])}
-      </p>
-      <p className={styles.surfaceBody}>{saving}</p>
-      {status && status.ignoredFields.length > 0 && (
-        <div className={styles.surfaceFoot}>
-          <p className={styles.warn}>
-            {t('quota_settings.mixed', { fields: status.ignoredFields.join(', ') })}
-          </p>
-          {gate && !gate.save && gate.cleanup && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={editor.locked}
-              onClick={editor.cleanup}
-            >
-              {t('quota_settings.cleanup_open')}
-            </button>
-          )}
-        </div>
-      )}
-      {mode === 'legacy' &&
-        outOfRange(editor).map(({ path, value }) => (
-          <p key={path} className={styles.warn}>
-            {t('quota_settings.convert_out_of_range', {
-              field: labelText(t, path),
-              value: valueText(t, path, value, editor.schema?.fields ?? {}, i18n.resolvedLanguage),
-              range: rangeText(
-                t,
-                editor.schema?.fields[
-                  path.startsWith('context_lengths.') ? 'context_lengths' : path
-                ],
-                i18n.resolvedLanguage
-              ),
-            })}
-          </p>
-        ))}
-      {status?.rejection && (
-        <p className={styles.warn}>
-          {t('quota_settings.rejected', {
-            problem: `${status.rejection.path}: ${status.rejection.code}`,
-          })}
-        </p>
-      )}
-      {editor.baseMoved && (
-        <p className={styles.warn}>{t(`quota_settings.base_moved${baseSuffix(editor)}`)}</p>
-      )}
-      <p className={styles.surfaceFoot}>
-        <span>{t(`quota_settings.from_${editor.from}`)}</span>
-        <button
-          type="button"
-          className={styles.link}
-          onClick={() => openPluginsPage(editor.dirty, t('quota_settings.leave_confirm'))}
-        >
-          {t('quota_ledger.plugin_settings')}
-          <span aria-hidden="true">›</span>
-        </button>
-      </p>
-    </div>
   );
 }
 
@@ -908,7 +737,7 @@ export function ObservedRules({ editor, provider }: { editor: PolicyEditor; prov
 const CROSSING_TEXT: Record<string, string> = {
   crossing_inactive: 'quota_settings.step_crossing',
   crossing_unverified: 'quota_settings.step_unverified',
-  legacy_alert: 'quota_settings.step_legacy_alert',
+  mapped_alert: 'quota_settings.step_mapped_alert',
   transfer_manual: 'quota_settings.step_transfer_manual',
   transfer_off: 'quota_settings.step_transfer_off',
 };
@@ -940,7 +769,6 @@ function Replacements({
   const rule = drafts.ruleFor(draft, provider, model);
   const before = drafts.ruleFor(base, provider, model);
   const own = modelName(model);
-  const runs = editor.schema?.options.fallback_map === true;
   const registered = (target: Pick<Target, 'provider' | 'model'>) =>
     snapshot?.providers[target.provider]?.models.includes(target.model) ?? false;
   const providerModels = models.find((group) => group.provider === provider)?.models ?? [];
@@ -948,16 +776,13 @@ function Replacements({
     rule.kind === 'inherited'
       ? drafts.modelsUnder(draft, rule.key, provider, providerModels).filter((m) => m !== model)
       : [];
-  // Automatic routes from the model that the draft would stop: under a running policy, those whose
-  // target its order no longer runs automatically; otherwise every one, since a policy suspends
-  // routes it did not start. Sessions switched by hand keep their route.
-  const policy = runningStatus(snapshot, editor)?.mode === 'policy';
+  // Manual routes survive edits to the order.
   const automatic = (target: string) =>
     rule.steps.some(
       (step) => step.mode === 'auto' && step.provider === provider && step.model === target
     );
   const routes = (snapshot?.providers[provider]?.fallbacks ?? [])
-    .filter((fallback) => fallback.from === model && !(policy && automatic(fallback.model)))
+    .filter((fallback) => fallback.from === model && !automatic(fallback.model))
     .reduce((sum, fallback) => sum + fallback.sessions, 0);
   const offer = drafts.exampleFor(provider, model);
   const set = (next: (policy: Effective) => Effective) => editor.change(next);
@@ -978,7 +803,6 @@ function Replacements({
       index + 1 < count ? t('quota_settings.step_next') : t('quota_settings.step_last'),
     ];
     if (!registered(step)) parts.push(t('quota_settings.step_unregistered', { model: name }));
-    if (!runs) parts.push(t('quota_settings.step_not_run'));
     return sentences(i18n.resolvedLanguage, parts);
   };
   const chosen = new Set(rule.steps.map((step) => `${step.provider}:${step.model}`));
@@ -1042,7 +866,7 @@ function Replacements({
               step.provider !== provider || !registered(step)
                 ? [stepText(step, index, rule.steps.length)]
                 : [],
-            inactive: step.provider !== provider && crossing(step) !== 'legacy_alert',
+            inactive: step.provider !== provider && crossing(step) !== 'mapped_alert',
             match: matches(search, step.model, modelName(step.model)),
             control:
               step.provider === provider && rule.kind === 'exact' ? (
@@ -1175,12 +999,12 @@ function Replacements({
           )}
           {changed && (
             <p className={styles.muted}>
-              {t(`quota_settings.steps_changed${baseSuffix(editor)}`, { model: own })}
+              {t('quota_settings.steps_changed', { model: own })}
             </p>
           )}
           {suspended && (
             <p className={styles.rest}>
-              {t(policy ? 'quota_settings.routes_ending' : 'quota_settings.routes_suspended', {
+              {t('quota_settings.routes_ending', {
                 count: routes,
                 model: own,
               })}
@@ -1191,7 +1015,6 @@ function Replacements({
       <details className={styles.more}>
         <summary>{t('quota_settings.manual_title')}</summary>
         <p>{t('quota_settings.manual_body', { model: own })}</p>
-        <p>{t('quota_settings.header_turns')}</p>
       </details>
     </section>
   );
@@ -1252,10 +1075,7 @@ function TransferCard({
       )}
       <p className={styles.ruleText}>{t('quota_settings.transfer_scope')}</p>
       <p className={styles.muted} id="settings-transfer-help">
-        {sentences(locale, [
-          t('quota_settings.transfer_help'),
-          transfer.mode === 'off' ? t('quota_settings.transfer_old_band') : '',
-        ])}
+        {t('quota_settings.transfer_help')}
       </p>
       {(transfer.mode === 'suggest' || transfer.remind_below_percent !== 0) && (
         <NumberField
@@ -1432,66 +1252,62 @@ function ProblemList({ problems }: { problems: QuotaPilotPolicyProblem[] }) {
   );
 }
 
-/**
- * Undo, discard and restore, in the draft only, and the two exports; nothing here writes. There is
- * no save: the page has not verified a guarded write and its activation (docs/adr/0013).
- */
+function rejectionText(
+  t: ReturnType<typeof useTranslation>['t'],
+  problem: QuotaPilotPolicyProblem,
+  editor: PolicyEditor
+) {
+  const path = problem.path.replace(/^policy\./, '');
+  const field = editor.schema?.fields[path];
+  const label = LIMIT_FIELDS.includes(path) && path !== 'context_lengths'
+    ? t(fieldKey(path))
+    : path.startsWith('fallback_map')
+      ? t('quota_settings.find_fallback_map')
+      : path.startsWith('context_lengths')
+        ? t('quota_settings.card_context')
+        : t('quota_settings.title');
+  const detail = problem.code === 'automatic_cycle'
+    ? t('quota_settings.cycle')
+    : problemText(t, problem, undefined, field, {
+        max: editor.history?.draft.recovery.max_rest_minutes,
+      });
+  return [label, detail].join(' · ');
+}
+
 function ActionBar({
   editor,
-  status,
   problems,
   onFirstProblem,
 }: {
   editor: PolicyEditor;
-  status: Running | null;
-  /** How many problems the plugin found with the draft, a staged list's left out. */
   problems: number;
   onFirstProblem: () => void;
 }) {
   const { t } = useTranslation();
-  // At most one of restore's confirmation and an export is open below the bar.
-  const [open, setOpen] = useState<ExportKind | 'restore' | null>(null);
-  const confirming = open === 'restore';
+  const [confirming, setConfirming] = useState(false);
   const confirm = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
     if (confirming) confirm.current?.focus();
   }, [confirming]);
   const history = editor.history!;
   const invalid = problems > 0;
   const locked = editor.locked;
-  const reviewing = editor.save.phase === 'review';
-  const reviewButton = useRef<HTMLButtonElement>(null);
-  const wasReviewing = useRef(reviewing);
-  // Leaving the confirmation without saving returns focus to the button that opened it.
-  useLayoutEffect(() => {
-    if (wasReviewing.current && editor.save.phase === 'idle') reviewButton.current?.focus();
-    wasReviewing.current = reviewing;
-  }, [reviewing, editor.save.phase]);
-  const gate = editor.gate;
-  const canSave = gate?.save === true;
-  const draftState = invalid
-    ? t('quota_settings.state_invalid')
-    : editor.dirty
-      ? t('quota_settings.state_dirty')
-      : t(`quota_settings.state_clean${baseSuffix(editor)}`);
-  const stateText =
-    saveStateText(t, editor.save, status) ||
-    (canSave ? draftState : t('quota_settings.state_export_only', { state: draftState }));
-  const exportButton = (kind: ExportKind) => (
-    <button
-      type="button"
-      className={styles.link}
-      aria-expanded={open === kind}
-      onClick={(event) => {
-        opener.current = event.currentTarget;
-        setOpen(kind);
-      }}
-    >
-      {t(kind === 'backup' ? 'quota_settings.export_backup' : 'quota_settings.export_draft')}
-    </button>
-  );
+  const { save, schema } = editor;
+  const rejected = save.phase === 'rejected' ? save.problem : schema?.active.rejection;
+  const reason = rejected && rejectionText(t, rejected, editor);
+  const check = save.phase === 'unconfirmed';
+  const message = save.phase === 'idle'
+    ? editor.checkFailure
+      ? t('quota_settings.check_failed')
+      : invalid
+        ? t('quota_settings.state_invalid')
+        : reason
+          ? t('quota_settings.write_rejected', { reason })
+          : editor.dirty
+            ? t('quota_settings.state_dirty')
+            : ''
+    : t(`quota_settings.write_${save.phase}`, { reason });
   return (
     <div className={styles.bar} data-dirty={editor.dirty || undefined}>
       <div className={styles.barStart}>
@@ -1500,7 +1316,7 @@ function ActionBar({
           type="button"
           className={styles.link}
           disabled={locked}
-          onClick={() => setOpen('restore')}
+          onClick={() => setConfirming(true)}
         >
           {t('quota_settings.restore')}
         </button>
@@ -1512,12 +1328,10 @@ function ActionBar({
         >
           {t('quota_settings.undo')}
         </button>
-        {exportButton('backup')}
-        {exportButton('draft')}
       </div>
       <div className={styles.barEnd}>
         <span className={styles.state} role="status">
-          {stateText}
+          {message}
         </span>
         {invalid && (
           <button type="button" className={styles.link} onClick={onFirstProblem}>
@@ -1534,23 +1348,15 @@ function ActionBar({
         >
           {t('quota_settings.discard')}
         </button>
-        {canSave && (
-          <button
-            ref={reviewButton}
-            type="button"
-            className="btn btn-primary btn-sm"
-            // A first policy may adopt the draft as it is; a policy already there needs a change.
-            disabled={locked || invalid || (!editor.dirty && gate.at === 'policy')}
-            onClick={() => {
-              setOpen(null);
-              editor.review();
-            }}
-          >
-            {t('quota_settings.save_review')}
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={locked || (!check && (!editor.verdict?.valid || (!editor.dirty && !rejected)))}
+          onClick={check ? editor.recheck : editor.submit}
+        >
+          {t(check ? 'quota_settings.check_again' : 'quota_settings.save')}
+        </button>
       </div>
-      {reviewing && <ReviewPanel editor={editor} />}
       {confirming && !locked && (
         <div className={styles.confirm} role="group" aria-label={t('quota_settings.restore')}>
           <p>{t('quota_settings.restore_body')}</p>
@@ -1561,7 +1367,7 @@ function ActionBar({
               className="btn btn-secondary btn-sm"
               onClick={() => {
                 editor.restoreDefaults();
-                setOpen(null);
+                setConfirming(false);
                 restore.current?.focus();
               }}
             >
@@ -1571,7 +1377,7 @@ function ActionBar({
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => {
-                setOpen(null);
+                setConfirming(false);
                 restore.current?.focus();
               }}
             >
@@ -1579,17 +1385,6 @@ function ActionBar({
             </button>
           </div>
         </div>
-      )}
-      {(open === 'backup' || open === 'draft') && !reviewing && (
-        <ExportPanel
-          kind={open}
-          editor={editor}
-          status={status}
-          onClose={() => {
-            setOpen(null);
-            opener.current?.focus();
-          }}
-        />
       )}
     </div>
   );

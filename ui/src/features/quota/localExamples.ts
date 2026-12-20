@@ -59,11 +59,11 @@ export type PoolCommand =
 
 /**
  * What a schema 2 call carries for the agent that runs it (scripts/quota-pool.sh, "Schema 2"): the
- * answer is checked with python3, and an older quota-pilot leaves the window unmeasured.
+ * answer is checked with python3 before any floor decision.
  */
 export const POOL_V2_NOTE = [
   '# Schema 2 needs python3, which checks the answer before it is printed.',
-  '# Exit 3 POOL_SCHEMA_UNSUPPORTED (an older quota-pilot), POOL_RESPONSE_INVALID or',
+  '# Exit 3 POOL_SCHEMA_UNSUPPORTED, POOL_RESPONSE_INVALID or',
   '# POOL_V2_UNAVAILABLE leaves this window unmeasured: never decide on the weekly answer instead.',
 ].join('\n');
 

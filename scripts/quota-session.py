@@ -52,8 +52,7 @@ The proxy and its client key, as a pair, never mixed:
   ANTHROPIC_BASE_URL with ANTHROPIC_AUTH_TOKEN, else with ANTHROPIC_API_KEY.
 Over http:// an address other than 127.0.0.1 or localhost is refused, unless ALLOW_HTTP=1.
 
-Only the key that owns the session reads it or switches it. With quota-pilot 0.4.1 or older,
-which has no session resource, it shows the accounts alone and cannot switch.
+Only the key that owns the session reads it or switches it.
 Exit 0: done. 1: the switch was not made (refused or cancelled). 2: a usage error. 3: the proxy
 could not be asked, or has no session resource for a switch.
 """
@@ -244,10 +243,8 @@ class Proxy:
             raise Fail(f'the proxy did not answer at {self.shown}: start CLIProxyAPI, or set QUOTA_POOL_URL and QUOTA_POOL_KEY')
         if status == 401:
             raise Fail(f'the proxy at {self.shown} did not accept the key: use a client key the proxy accepted for a request in the last week')
-        if status not in (200, 404):
+        if status != 200:
             raise Fail(f'the proxy at {self.shown} answered HTTP {status}: check that the address is the proxy itself; a redirect is not followed')
-        if status == 404:
-            return None
         try:
             doc = json.loads(body)
         except ValueError:
@@ -257,12 +254,11 @@ class Proxy:
         return doc
 
     def session(self, session, command=None):
-        """The session document, None when the proxy has no session resource (0.4.1 or older)."""
         headers = {'X-Quota-Session': session, **self.project}
         if command is not None:
             headers['X-Quota-Session-Command'] = urllib.parse.quote(json.dumps(command, separators=(',', ':')), safe='')
         doc = self.get('session', headers)
-        if doc is not None and not isinstance(doc.get('pool'), dict):
+        if not isinstance(doc.get('pool'), dict):
             raise Fail(f'the proxy at {self.shown} answered with a document this command does not read: check that the address is the proxy itself')
         return doc
 
@@ -313,21 +309,9 @@ def render(doc, now):
     return '\n'.join(lines)
 
 
-def render_old(proxy):
-    """With quota-pilot 0.4.1 or older: the accounts from the pool, read only."""
-    pool = proxy.get('pool', {})
-    lines = [f'The proxy at {proxy.shown} has no session resource (quota-pilot 0.4.1 or older): nothing is known of this session, and switch is not available. Update quota-pilot on the proxy.']
-    if pool is not None and isinstance(pool.get('accounts'), list):
-        lines.append('The accounts the proxy holds:')
-        for a in pool['accounts']:
-            if isinstance(a, dict):
-                lines.append(f"  {a.get('provider', ''):<7}{a.get('label') or '':<8}{'disabled' if a.get('disabled') else ''}")
-    return '\n'.join(lines)
-
-
 def show(proxy, session):
     doc = proxy.session(session)
-    return render_old(proxy) if doc is None else render(doc, time.time())
+    return render(doc, time.time())
 
 
 def watch(proxy, session):
@@ -348,8 +332,6 @@ def switch(proxy, session, want):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise Fail('switch asks you first, at a terminal; nothing was sent', 2)
     doc = proxy.session(session)
-    if doc is None:
-        raise Fail(render_old(proxy))
     current = doc.get('session')
     if not isinstance(current, dict):
         raise Fail(f"cannot switch: {READ_REASONS.get(doc.get('reason'), doc.get('reason') or 'no session')}; nothing was sent", 1)
@@ -457,7 +439,6 @@ class Reading:
     """What the status line read last for one host, principal and thread."""
 
     def __init__(self):
-        self.kind = None  # 'session', or 'pool' from a quota-pilot without /session
         self.doc = None
         self.at = 0.0  # when doc was read
         self.error = None  # why the last read failed, until one works
@@ -516,17 +497,13 @@ class Statusline:
         if busy is not None:
             busy.wait(max(0, min(READ_WAIT, since + LATE_SECONDS - self.clock())))
         with self.lock:
-            return draw(r.kind, r.doc, r.error, r.at, asked, self.clock(), r.tried if r.busy is not None else None)
+            return draw(r.doc, r.error, r.at, asked, self.clock(), r.tried if r.busy is not None else None)
 
     def read(self, r, session, done):
         try:
-            kind, doc = 'session', self.proxy.session(session)
-            if doc is None:
-                kind, doc = 'pool', self.proxy.get('pool', {})
-                if doc is None:
-                    raise Fail(f'the proxy at {self.proxy.shown} has no quota-pilot: check that the address is the proxy itself')
+            doc = self.proxy.session(session)
             with self.lock:
-                r.kind, r.doc, r.at, r.error = kind, doc, self.clock(), None
+                r.doc, r.at, r.error = doc, self.clock(), None
         except Fail as e:
             with self.lock:
                 r.error = brief(e)
@@ -572,10 +549,10 @@ def labels(creds):
     return ', '.join(c.get('label') or '?' for c in creds) or 'none'
 
 
-def draw(kind, doc, error, at, asked, now, since):
+def draw(doc, error, at, asked, now, since):
     """The footer for what was read: the session's account, its model and how old the account's
     reading is, or the stop reason in its place; without a session its Codex accounts and why;
-    against 0.4.1 the accounts alone. A failed read, or one running since `since` that is overdue,
+    A failed read, or one running since `since` that is overdue,
     keeps the last answer marked stale, or is an error without one."""
     model = ui_text(asked, 'status-model')
     late = since is not None and now - since >= LATE_SECONDS
@@ -584,11 +561,7 @@ def draw(kind, doc, error, at, asked, now, since):
             return footer(ui_text('error', 'red', bold=True), ui_text(error or 'the proxy has not answered yet'))
         return footer(model, ui_text('reading the proxy…', 'status-metadata'))
     pool_only = ui_text('pool only', 'yellow', bold=True)
-    if kind == 'pool':
-        codex = [a for a in doc.get('accounts') or [] if isinstance(a, dict) and a.get('provider') == 'codex' and not a.get('disabled')]
-        parts = [pool_only, ui_text(f'Codex {labels(codex)}', 'status-thread'), model,
-                 ui_text("update quota-pilot to see this thread's account", 'status-metadata')]
-    elif not isinstance(doc.get('session'), dict):
+    if not isinstance(doc.get('session'), dict):
         why = FOOTER_REASONS.get(doc.get('reason'), doc.get('reason') or 'no reason given')
         parts = [pool_only, ui_text(f"Codex {labels(accounts(doc, 'codex'))}", 'status-thread'), model,
                  ui_text(why, 'status-metadata')]

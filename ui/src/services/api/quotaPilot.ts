@@ -20,9 +20,6 @@ import type {
   QuotaPilotContextLimit,
   QuotaPilotPolicyField,
   QuotaPilotPolicyProblem,
-  QuotaPilotConversion,
-  QuotaPilotConvertAnswer,
-  QuotaPilotOutcomeStep,
   QuotaPilotPolicySchema,
   QuotaPilotPolicyStatus,
   QuotaPilotPolicyVerdict,
@@ -65,7 +62,6 @@ export const QUOTA_PILOT_REFRESH_PATH = '/v0/management/quota-pilot/refresh';
 export const QUOTA_PILOT_TIMELINE_PATH = '/v0/management/quota-pilot/timeline';
 export const QUOTA_PILOT_SCHEMA_PATH = '/v0/management/quota-pilot/schema';
 export const QUOTA_PILOT_VALIDATE_PATH = '/v0/management/quota-pilot/validate';
-export const QUOTA_PILOT_CONVERT_PATH = '/v0/management/quota-pilot/convert';
 export const QUOTA_PILOT_PREVIEW_PATH = '/v0/management/quota-pilot/preview';
 /** The plugin settings in the proxy's file, by their own path and nothing else. */
 export const PLUGIN_SETTINGS_PATH = '/v8/management/config/plugins/configs/quota-pilot';
@@ -198,23 +194,23 @@ const normalizeProvider = (value: unknown): QuotaPilotProvider => {
 
 const normalizeConfig = (value: unknown): QuotaPilotConfig => {
   const record = isRecord(value) ? value : {};
-  const fallbackMap: Record<string, string> = {};
+  const fallbackMap: QuotaPilotConfig['fallbackMap'] = {};
   if (isRecord(record.fallback_map)) {
-    Object.entries(record.fallback_map).forEach(([from, to]) => {
-      const target = asString(to);
-      if (from.trim() && target) fallbackMap[from.trim()] = target;
-    });
-  }
-  const fallbackStops: Record<string, string> = {};
-  if (isRecord(record.fallback_stops)) {
-    Object.entries(record.fallback_stops).forEach(([from, stop]) => {
-      const why = asString(stop);
-      if (why) fallbackStops[from] = why;
+    Object.entries(record.fallback_map).forEach(([from, steps]) => {
+      fallbackMap[from] = listOf(steps, (step) =>
+        isRecord(step) && asString(step.provider) && asString(step.model)
+          ? {
+              provider: asString(step.provider),
+              model: asString(step.model),
+              mode: asString(step.mode),
+              stop: asString(step.stop),
+            }
+          : null
+      );
     });
   }
   return {
     fallbackMap,
-    fallbackStops,
     minFiveHourLeftPercent: asNumber(record.min_five_hour_left_percent),
     idlePollMinutes: asNumber(record.idle_poll_minutes),
   };
@@ -300,18 +296,13 @@ const normalizeProblem = (value: unknown): QuotaPilotPolicyProblem | null =>
 const normalizePolicyStatus = (value: unknown): QuotaPilotPolicyStatus | null => {
   if (!isRecord(value)) return null;
   return {
-    mode: asString(value.mode),
     digest: asString(value.digest),
-    present: value.present === true,
-    ignoredFields: asStrings(value.ignored_fields),
     rejection: normalizeProblem(value.rejection),
     load: asNumber(value.load),
   };
 };
 
-// A backup must stay exact. Refuse a payer rule in config.yaml with a field no rule has at the read
-// boundary instead of copying arbitrary selector metadata into a draft, comparison, rollback or
-// download. Any other value stays as written: the compiler names a wrong one.
+// Keep unexpected selector metadata out of the editor.
 const selectorName = /^sel-[0-9a-f]{24}$/;
 const payerFields = ['account_reference', 'model', 'mode', 'payer_scope', 'manual', 'automatic'];
 
@@ -325,7 +316,7 @@ function checkPayerFields(policy: unknown) {
 
 /** A policy object as the plugin answers it: checked only for being one, and sent back as is. */
 const asPolicy = (value: unknown): Effective | null =>
-  isRecord(value) && value.version === 1 ? (value as unknown as Effective) : null;
+  isRecord(value) ? (value as unknown as Effective) : null;
 
 const bound = (value: unknown) => (typeof value === 'number' ? value : null);
 
@@ -370,8 +361,7 @@ function policyFields(schema: unknown): Record<string, QuotaPilotPolicyField> {
 
 /** Null when the answer is not a schema answer. */
 export function normalizeQuotaPilotPolicySchema(
-  value: unknown,
-  host = ''
+  value: unknown
 ): QuotaPilotPolicySchema | null {
   if (!isRecord(value) || !isRecord(value.defaults) || !isRecord(value.capabilities)) return null;
   const defaults = asPolicy(value.defaults.policy);
@@ -387,77 +377,15 @@ export function normalizeQuotaPilotPolicySchema(
     defaults,
     fields: policyFields(value.schema),
     options,
-    save: value.capabilities.save === true,
     bootId: isRecord(value.server) ? asString(value.server.boot_id) : '',
-    pluginVersion: isRecord(value.server) ? asString(value.server.version) : '',
-    host,
     server: '',
     active: {
       ...status,
       effective: asPolicy(isRecord(value.active) ? value.active.effective : null),
-      converted: normalizeConversion(isRecord(value.active) ? value.active.converted : null),
     },
   };
 }
 
-const outcomeSteps = (list: unknown): QuotaPilotOutcomeStep[] =>
-  listOf(list, (step) =>
-    isRecord(step)
-      ? {
-          provider: asString(step.provider),
-          model: asString(step.model),
-          kind: asString(step.kind),
-        }
-      : null
-  );
-
-/** Null when the answer holds no converted policy. */
-function normalizeConversion(value: unknown): QuotaPilotConversion | null {
-  if (!isRecord(value)) return null;
-  const policy = asPolicy(value.policy);
-  if (!policy) return null;
-  return {
-    policy,
-    flags: listOf(value.flags, (flag) =>
-      isRecord(flag)
-        ? {
-            code: asString(flag.code),
-            key: asString(flag.key),
-            source: asString(flag.source),
-            models: listOf(flag.models, (m) => (typeof m === 'string' ? m : null)),
-            blocking: flag.blocking === true,
-          }
-        : null
-    ),
-  };
-}
-
-/** Null when the answer is not a conversion. */
-export function normalizeQuotaPilotConvertAnswer(value: unknown): QuotaPilotConvertAnswer | null {
-  const conversion = normalizeConversion(value);
-  if (!conversion || !isRecord(value) || !isRecord(value.legacy)) return null;
-  return {
-    ...conversion,
-    running: value.running === true,
-    legacy: value.legacy,
-    outcomes: listOf(value.outcomes, (o) =>
-      isRecord(o)
-        ? {
-            provider: asString(o.provider),
-            model: asString(o.model),
-            unserved: asString(o.unserved),
-            legacyKey: asString(o.legacy_key),
-            legacy: outcomeSteps(o.legacy),
-            source: asString(o.source),
-            policy: outcomeSteps(o.policy),
-            same: o.same === true,
-          }
-        : null
-    ),
-  };
-}
-
-/** Null when the answer is not a verdict. */
 export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPolicyVerdict | null {
   if (!isRecord(value) || !Array.isArray(value.errors)) return null;
   const problems = (list: unknown) => listOf(list, normalizeProblem);
@@ -521,8 +449,27 @@ const asParams = (value: unknown): Record<string, string> => {
 
 const normalizeExtraUsage = (value: unknown): QuotaPilotExtraUsage | null => {
   if (!isRecord(value)) return null;
-  // Categories only: whatever else the object carries is not read.
+  const a = value.amounts;
+  const amounts =
+    isRecord(a) &&
+    /^[A-Z]{3}$/.test(asString(a.currency)) &&
+    typeof a.decimal_places === 'number' &&
+    Number.isInteger(a.decimal_places) &&
+    a.decimal_places >= 0 &&
+    a.decimal_places <= 9 &&
+    [a.monthly_limit, a.used_credits, a.remaining].every(
+      (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0
+    )
+      ? {
+          currency: asString(a.currency),
+          decimalPlaces: a.decimal_places,
+          monthlyLimit: asNumber(a.monthly_limit),
+          used: asNumber(a.used_credits),
+          left: asNumber(a.remaining),
+        }
+      : undefined;
   return {
+    ...(amounts && { amounts }),
     enabled: asString(value.enabled),
     left: asString(value.left),
     reasonCode: asString(value.reason_code),
@@ -1009,7 +956,6 @@ export function normalizeQuotaPilotUsageSession(
           }
         : null
     ),
-    // An older plugin answers without them.
     events: listOf(value.events, normalizeUsageEvent),
   };
 }
@@ -1029,8 +975,7 @@ export function normalizeQuotaPilotRefresh(value: unknown): QuotaPilotRefreshRes
           }
         : null
     ),
-    // An older plugin answers without it, having read what it listed.
-    complete: record.complete !== false,
+    complete: record.complete === true,
     loginTimeout: record.login_timeout === true,
   };
 }
@@ -1205,29 +1150,15 @@ export const quotaPilotApi = {
     }).sort((a, b) => a.selector.localeCompare(b.selector));
   },
 
-  /** The policy schema, defaults, capabilities, what runs and the proxy's version; reads only. */
+  /** The policy schema, defaults, capabilities, what runs and the plugin's boot id. */
   async getPolicySchema(): Promise<QuotaPilotPolicySchema> {
     const { data, headers } = await apiClient.getWithHeaders(QUOTA_PILOT_SCHEMA_PATH);
-    const host = headers.get('X-CPA-VERSION')?.trim() ?? '';
-    const schema = normalizeQuotaPilotPolicySchema(data, host);
+    const schema = normalizeQuotaPilotPolicySchema(data);
     if (!schema) throw new Error('quota-pilot returned a malformed policy schema');
     return { ...schema, server: serverOf(headers) };
   },
 
-  /**
-   * `plugins.configs.quota-pilot` as the proxy's file holds it now, read by its own path and
-   * nothing else, never the whole file. The answer is the host's, keys and values as written; a
-   * stanza with nothing in it is an empty mapping.
-   */
-  async getPluginSettings(): Promise<Record<string, unknown>> {
-    return (await quotaPilotApi.readPluginSettings()).subtree;
-  },
-
-  /**
-   * The plugin settings as `getPluginSettings` reads them, with the strong tag the proxy gave the
-   * whole file (`ETag`, '' when it gave none or a weak one) and the server that answered
-   * (`X-CPA-SERVER-ID`, '' when unnamed).
-   */
+  /** Read only the plugin stanza and the host's strong file tag and server id. */
   async readPluginSettings(): Promise<PluginSettingsRead> {
     const { data, headers } = await apiClient.getWithHeaders(PLUGIN_SETTINGS_PATH);
     if (data !== null && !isRecord(data)) throw new Error('the plugin settings are not a mapping');
@@ -1235,41 +1166,10 @@ export const quotaPilotApi = {
     return { subtree: data ?? {}, tag: strongTag(headers), server: serverOf(headers) };
   },
 
-  /**
-   * Replaces the policy (`policy`, the child) or the whole plugin settings (`settings`, the
-   * parent, for a first policy) in the proxy's file, only while the file is still the one `tag`
-   * names. Sent once; a 409 or 412 is an `ApiError` with that status and nothing was written.
-   * Answers the new file's tag and the server that wrote it.
-   */
-  async writePluginSettings(
-    at: 'policy' | 'settings',
-    value: unknown,
-    tag: string
-  ): Promise<{ tag: string; server: string }> {
-    const path = at === 'policy' ? `${PLUGIN_SETTINGS_PATH}/policy` : PLUGIN_SETTINGS_PATH;
-    const { headers } = await apiClient.putIfMatch(path, value, tag);
+  /** Replace only the policy. A missing plugin stanza has no entity tag. */
+  async writePluginSettings(value: Effective, tag: string) {
+    const { headers } = await apiClient.putIfMatch(`${PLUGIN_SETTINGS_PATH}/policy`, value, tag);
     return { tag: strongTag(headers), server: serverOf(headers) };
-  },
-
-  /**
-   * The four legacy fields converted to a policy draft, with each registered model's outcome under
-   * them beside its outcome under `policy` (else under the conversion itself): the fields as the
-   * file holds them (`settings`, which the answer says are what runs or not), else the ones that
-   * run. It writes nothing.
-   */
-  async convertLegacy(
-    settings: Record<string, unknown> | null,
-    policy: Effective | null
-  ): Promise<QuotaPilotConvertAnswer> {
-    const answer = normalizeQuotaPilotConvertAnswer(
-      await apiClient.postJson(QUOTA_PILOT_CONVERT_PATH, {
-        schema_version: 1,
-        ...(settings ? { settings } : {}),
-        ...(policy ? { policy } : {}),
-      })
-    );
-    if (!answer) throw new Error('quota-pilot returned a malformed conversion');
-    return answer;
   },
 
   /** Checks a draft policy with the plugin's own compiler. It writes nothing. */

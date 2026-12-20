@@ -317,7 +317,7 @@ func TestAnExplanationOfAnActiveBinding(t *testing.T) {
 	checkedPick(s, in)
 }
 
-// When every offered account is used up the pick still gives the first, as in 0.4.1, and the
+// When every offered account is used up the pick still gives the first, and the
 // explanation says when the first of them serves again.
 func TestAnExplanationGivesTheNextPossibleRetry(t *testing.T) {
 	s, c := newTestState()

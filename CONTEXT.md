@@ -124,15 +124,15 @@ _Avoid_: switch, fallback (a fallback runs another model)
 
 **Fallback**:
 An automatic route to another model under a fallback rule when every serving account has used up
-the requested model's quota. Under policy v1 a verified first main turn can use a same-provider
+the requested model's quota. A verified first main turn can use a same-provider
 replacement before the session has an owner.
-_Avoid_: failover (another account, same model), downgrade, use (a user's choice)
+_Avoid_: failover (another account, same model), use (a user's choice)
 
 **Move**:
 A change of binding quota-pilot makes; quota-pilot never undoes one on its own, with one
 exception: an extra-derived binding that lacks included quota for the request yields to an
 offered account ready for it at a qualified main pick.
-_Avoid_: switch, migration, detour
+_Avoid_: switch, detour
 
 **Switch**:
 A change of binding the user chooses between turns from the band or `quota-session`.
@@ -308,7 +308,7 @@ _Avoid_: first caller, header, device
 
 **Existing manual route**:
 A whole-session route the user chooses in the Claude Code band from the mapped exhaustion alert or
-the independent, dynamic switch menu in 0.4.1. Both include side requests and neither guarantees
+the independent, dynamic switch menu. Both include side requests and neither guarantees
 translated context fit or tool continuity.
 _Avoid_: general approval, automatic fallback
 
@@ -334,8 +334,8 @@ ends.
 _Avoid_: redirect, override
 
 **Fallback rule**:
-One entry in the fallback map for a model or group of models. A legacy entry names one replacement.
-Policy v1 gives a source its own ordered list, with an empty list ruling out replacements.
+One source and its ordered list of targets in `policy.fallback_map`. An empty list
+rules out replacements.
 _Avoid_: mapping, chain of routes
 
 **Use**:
@@ -347,9 +347,8 @@ The [band control](docs/band.md#in-claude-code) that ends the current route betw
 _Avoid_: return, unroute (in prose)
 
 **Stop**:
-Why a pick or route cannot proceed, or could not be checked. In 0.4.1, a fallback rule shows
-`unserved` when no account serves its target, blocking the fallback, or `unchecked` when
-quota-pilot could not check it, which does not block the fallback.
+Why a pick or route cannot proceed, or could not be checked. A local automatic step
+marked `unserved` is skipped. An `unchecked` membership stops the walk.
 _Avoid_: blocker, error
 
 ### Surfaces

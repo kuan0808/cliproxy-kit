@@ -30,17 +30,12 @@ schema 10, which CLIProxyAPI 8.0.48 and
 older refuse to load (`plugin schema version 10 is not supported` in the proxy's log), so it does
 not run there at all. CLIProxyAPI 8.0.49 to 8.0.65 load it, and there a retry's decline ends its
 request with the 503: every retry is one of Claude Code's own, which sends the request again up to
-10 times over about three minutes. Updating
-needs the proxy first: an older quota-pilot, built for 8.0.16, loads and keeps its retries on 8.0.66
-and later, so the proxy can be updated before quota-pilot and not the other way round. From
+10 times over about three minutes. From
 8.0.68 the proxy also holds a request that continues a Claude message thread on the account that
 answered the thread, which would undo a move; quota-pilot keeps its moves by answering such a
 continuation `400 thread_unsupported_request` once the session should run elsewhere
-([When an account fails](../architecture.md#when-an-account-fails)). A release
-that carries this raises the oldest CLIProxyAPI it needs, so it moves the version's middle number
-([AGENTS.md](../../AGENTS.md)): this release is 0.2.0.
+([When an account fails](../architecture.md#when-an-account-fails)).
 
-Note, 0.3.0: checked on CLIProxyAPI 8.1.23 as well. It declares plugin schema 13, loads the
-quota-pilot built against 8.0.69, and passes the contract tests; from 8.1 a pick also carries the
-request's ids, which quota-pilot does not read. The CI job `plugin-newest-proxy` runs every test
-against 8.1.23 with the library built against 8.0.69. The oldest proxy supported stays 8.0.66.
+The newest-proxy job tests CLIProxyAPI 8.1.23 with the library built against 8.0.69.
+The host can supply a request id at pick time for a verified Claude payer preference.
+See [ADR-0018](0018-extra-usage-preference-is-not-quota.md).

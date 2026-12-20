@@ -36,6 +36,16 @@ type ServingRow struct {
 // BuildForModel adds a management-only view from the same inventory and readings, with the preview
 // of a request for the model: for a new session, or for the session named by its raw id.
 func (s *State) BuildForModel(provider, model, session string) Snapshot {
+	return s.buildForModel(provider, model, session, false)
+}
+
+// LiveLedger is only for the management HTTP response. Stored snapshots,
+// decisions and the band never receive a monetary field.
+func (s *State) LiveLedger(provider, model, session string) Snapshot {
+	return s.buildForModel(provider, model, session, true)
+}
+
+func (s *State) buildForModel(provider, model, session string, live bool) Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap := s.managementSnapshotLocked()
@@ -51,6 +61,14 @@ func (s *State) BuildForModel(provider, model, session string) Snapshot {
 	}
 	for i, row := range v.Rows {
 		v.Rows[i].Label = labels[row.ID]
+		if live && row.ExtraUsage != nil {
+			if c := s.creds[row.ID]; c != nil {
+				if latest := latestExtra(s.sameAccountLocked(c)); latest != nil && latest.extra.amounts != nil {
+					a := *latest.extra.amounts
+					row.ExtraUsage.Amounts = &a
+				}
+			}
+		}
 		if ref := s.referenceLocked(row.ID); ref != "" {
 			v.Rows[i].Reference = ref
 		} else {
@@ -216,7 +234,7 @@ func (s *State) groupHealth(group []*Cred, provider, model string, now time.Time
 		}
 		for kind := range c.Windows {
 			w := c.Windows[kind]
-			if (!legacyKind(kind) && w.Family != "") || (strings.HasPrefix(kind, "7d_") && kind != ModelBucket(model)) {
+			if (!weeklyViewKind(kind) && w.Family != "") || (strings.HasPrefix(kind, "7d_") && kind != ModelBucket(model)) {
 				continue
 			}
 			// A newer complete Codex poll can retire a slot or replace its
@@ -283,17 +301,22 @@ func (r Registered) matches(info CredInfo) bool {
 	return r.ID != "" && r.Provider != "" && r.Provider == strings.ToLower(info.Provider) && (r.Index == "" || r.Index == info.Index)
 }
 
-// extraUsage is the latest extra usage reading among one account's sign-ins. It is stale past the
-// polls' age limit, once a later read of the sign-in it came from failed, once the plan changed or
-// the account turned a request away for quota on any of them after it, and when dated ahead of
-// now; it keeps its own age.
-func (s *State) extraUsage(group []*Cred, now time.Time) *ExtraUsage {
+func latestExtra(group []*Cred) *Cred {
 	var latest *Cred
 	for _, c := range group {
 		if c != nil && c.extra.code != "" && (latest == nil || c.extraAt.After(latest.extraAt)) {
 			latest = c
 		}
 	}
+	return latest
+}
+
+// extraUsage is the latest extra usage reading among one account's sign-ins. It is stale past the
+// polls' age limit, once a later read of the sign-in it came from failed, once the plan changed or
+// the account turned a request away for quota on any of them after it, and when dated ahead of
+// now; it keeps its own age.
+func (s *State) extraUsage(group []*Cred, now time.Time) *ExtraUsage {
+	latest := latestExtra(group)
 	e := &ExtraUsage{Enabled: "unknown", Left: "unknown", ReasonCode: "extra_usage_unread", Reason: extraReasons["extra_usage_unread"]}
 	if latest == nil {
 		return e

@@ -36,7 +36,7 @@ type LogEntry struct {
 	TierServed string   `json:"ts,omitempty"`   // the service tier the provider reported serving it at
 	Remote     bool     `json:"rm,omitempty"`   // it reached the proxy from another device
 	Plan       string   `json:"pl,omitempty"`   // a line of its own: the account's plan changed to this
-	// X holds Claude model weeks. Codex family limits have no 0.4.1 log representation.
+	// X holds Claude model weeks. Codex family limits have no weekly log representation.
 	X ModelWeeks `json:"x,omitempty"`
 	// A failed attempt: its kind (core.Fail*), status, how long it waited in ms, and its time to
 	// the first response in ms as the proxy gave it (for Codex the first packet when no token came).
@@ -181,7 +181,7 @@ var DayOf = func(ms int64, loc *time.Location) string { return time.UnixMilli(ms
 func readingOf(windows []Window) (LogEntry, bool) {
 	var e LogEntry
 	for _, w := range windows {
-		if !legacyKind(w.Kind) {
+		if !weeklyViewKind(w.Kind) {
 			continue
 		}
 		used := clamp01(1 - w.Remaining)

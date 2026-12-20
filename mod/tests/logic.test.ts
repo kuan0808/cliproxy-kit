@@ -46,8 +46,6 @@ import type { CacheInfo, Pending, Snap, SnapCred, SnapProvider } from '../types'
 
 const NOW = Date.parse('2026-10-04T12:00:00Z')
 const iso = (ms: number) => new Date(NOW + ms).toISOString()
-/** How the plugin writes a reset it does not know: Go's zero time. */
-const ZERO_TIME = '0001-01-01T00:00:00Z'
 /** A provider's accounts as the band reads them from the proxy's answer. */
 const fromProxy = (view: SnapProvider): SnapProvider =>
   parseSnap(JSON.stringify({ ...SNAP, providers: { claude: view } }))!.providers.claude!
@@ -58,7 +56,7 @@ const SNAP: Snap = {
   boot_id: 'b1',
   sequence: 7,
   generated_at: iso(-5_000),
-  config: { fallback_map: { claude: 'codex:gpt-6-sol' }, min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
+  config: { fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask' }] }, transfer: 'suggest', min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
   providers: {
     claude: {
       health: 'healthy',
@@ -187,8 +185,6 @@ describe('settings', () => {
     expect(settingsOf({})).toEqual({ handoffAt: 60, confirmAbove: 100_000 })
     expect(settingsOf({ handoffAt: 140, confirmColdAbove: -5 })).toEqual({ handoffAt: 100, confirmAbove: 0 })
     expect(settingsOf({ handoffAt: 'x' })).toEqual({ handoffAt: 60, confirmAbove: 100_000 })
-    // Settings an older band wrote (0.2.x's hold-cold and keep-warm) load, and change nothing.
-    expect(settingsOf({ holdColdDefault: true, keepWarmDefault: true, keepWarm: 3, confirmColdAbove: 50_000 })).toEqual({ handoffAt: 60, confirmAbove: 50_000 })
     expect(isAnthropicHost('https://api.anthropic.com')).toBe(true)
     expect(isAnthropicHost('https://api.anthropic.com/v1/')).toBe(true)
     expect(isAnthropicHost('http://127.0.0.1:8317')).toBe(false)
@@ -239,7 +235,7 @@ describe('accounts', () => {
         expect(nextUp({ ...view, credentials: [d, { ...k, windows }] }, 'claude-d', NOW, { model, blocked: ['claude-k'] })).toBe('k••• back in 2d 2h')
       }
     }
-    for (const reset_at of [undefined, 'invalid', iso(-H), ZERO_TIME]) {
+    for (const reset_at of [undefined, 'invalid', iso(-H)]) {
       const unknown = { ...k, windows: [...k.windows, { ...fableWeek(0), reset_at }] }
       expect(nextUp(fromProxy({ ...view, credentials: [d, unknown] }), 'claude-d', NOW, fable)).toBe('no other account ready')
     }
@@ -290,7 +286,7 @@ describe('accounts', () => {
       ['claude-sonnet-5-5', '7d_sonnet', '7d_fable'],
     ] as const) {
       for (const unknown of ['5h', '7d', own]) {
-        for (const reset of [undefined, '', 'invalid', ZERO_TIME]) {
+        for (const reset of [undefined, '', 'invalid']) {
           const windows = ['5h', '7d', own].map(kind => ({
             kind, label: kind, remaining: 0, reset_at: kind === unknown ? reset : iso(120_000), observed_at: iso(0), stale: false,
           }))
@@ -424,13 +420,13 @@ describe('accounts', () => {
       action: 'dismiss',
       key,
     })
-    expect(pickAlert(fell, sessionAccount(fell, 's1'), NOW, key)).toBe(null)
+    expect(pickAlert(fell, sessionAccount(fell, 's1'), NOW, [key])).toBe(null)
     // A route the reader set, or one to another provider, is theirs: nothing to tell.
     const chosen = { ...fell, sessions: { s1: { ...fell.sessions.s1!, route: { ...route, auto: false, from: undefined } } } }
     expect(pickAlert(chosen, sessionAccount(chosen, 's1'), NOW)).toBe(null)
   })
 
-  test('a note is dismissed for itself: ok on one never brings another back, and the one key 0.1.19 kept still reads', () => {
+  test('a note is dismissed for itself: ok on one never brings another back', () => {
     // A session on a fallback that moved 5 minutes ago and whose retry kept it there 2 minutes ago.
     const route = { provider: 'claude', model: 'claude-opus-5-5', auto: true, from: 'claude-fable-5-2', at: iso(-60_000) }
     const moved = iso(-5 * 60_000)
@@ -439,12 +435,12 @@ describe('accounts', () => {
       ...SNAP,
       sessions: { s1: {
         ...SNAP.sessions.s1!, model: 'claude-opus-5-5', requested_model: 'claude-fable-5-2', route, auth_id: 'claude-k',
-        last_switch: { from: 'claude-d', to: 'claude-k', at: moved, reason: '', kind: 'quota', cause: { reason: 'Weekly Fable quota used up' } },
+        last_switch: { from: 'claude-d', to: 'claude-k', at: moved, kind: 'quota', cause: { reason: 'Weekly Fable quota used up' } },
         retry_outcome: { account: 'claude-k', cause: { kind: 'overloaded', status: 529 }, tries: 1, after_ms: 61_000, cache_read: 400_000, at: stayed },
       } },
     }
     const fallback = 'fallback:claude-fable-5-2:claude-opus-5-5'
-    const note = (dismissed?: string | string[]) => pickAlert(snap, sessionAccount(snap, 's1'), NOW, dismissed)?.short ?? ''
+    const note = (dismissed?: string[]) => pickAlert(snap, sessionAccount(snap, 's1'), NOW, dismissed)?.short ?? ''
     const [fell, kept, left] = ['fable-5-2 used up · on opus-5-5', 'Stayed on k••• · retry worked', 'Switched d••• → k••• · d••• Weekly Fable quota used up']
     expect(note()).toBe(fell)
     expect(note([fallback])).toBe(kept)
@@ -454,9 +450,6 @@ describe('accounts', () => {
     expect(note([moved])).toBe(fell)
     expect(note([moved, fallback])).toBe(kept)
     expect(note([moved, fallback, stayed])).toBe('')
-    // 0.1.19 kept the last dismissal alone, as one string.
-    expect(note(fallback)).toBe(kept)
-    expect(note(moved)).toBe(fell)
   })
 
   test('an exhausted model alert names the core offer instead of a provider-wide account', () => {
@@ -490,13 +483,12 @@ describe('accounts', () => {
     const switched = {
       ...SNAP,
       providers: { claude: used },
-      sessions: { s1: { ...SNAP.sessions.s1!, auth_id: 'claude-k', last_switch: { from: 'claude-d', to: 'claude-k', at, reason: 'previous account unavailable; weekly quota resets soonest' } } },
+      sessions: { s1: { ...SNAP.sessions.s1!, auth_id: 'claude-k', last_switch: { from: 'claude-d', to: 'claude-k', at, kind: 'user' } } },
     }
-    // A record from an older plugin, without a kind: its reason names where the session went, so
-    // the band says nothing of why it left, and never reads it from d•••'s state now.
+    // The account's present quota cannot change why the user switched.
     const alert = pickAlert(switched, sessionAccount(switched, 's1'), NOW)
-    expect(alert).toEqual({ level: 'info', text: 'Switched d••• → k••• · reason not recorded', short: 'Switched d••• → k••• · reason not recorded', action: 'dismiss', key: at })
-    expect(pickAlert(switched, sessionAccount(switched, 's1'), NOW, at)).toBe(null)
+    expect(alert).toEqual({ level: 'info', text: 'Switched d••• → k••• · switched by you', short: 'Switched d••• → k••• · switched by you', action: 'dismiss', key: at })
+    expect(pickAlert(switched, sessionAccount(switched, 's1'), NOW, [at])).toBe(null)
     const later = { ...switched, generated_at: iso(20 * 60_000) }
     expect(pickAlert(later, sessionAccount(later, 's1'), NOW + 20 * 60_000)).toBe(null)
   })

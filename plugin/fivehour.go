@@ -10,7 +10,7 @@ import (
 // The 5-hour range: each account's running 5-hour window, counted as the week range counts a week,
 // beside the windows of the last day. A 5-hour window starts with the first request after the last
 // one ended, so windows follow no schedule: only readings that name their reset tell them apart,
-// and the log holds those from 0.1.4 on. The running window is told by the proxy's own reading.
+// recorded in the usage log. The running window is told by the proxy's own reading.
 
 // usageWindow is one 5-hour window of one account, in parts of that window.
 type usageWindow struct {

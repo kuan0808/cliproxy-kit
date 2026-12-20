@@ -51,10 +51,10 @@
     <td colspan="2"><img src="docs/images/zh-TW/forecast.png" alt="預測頁：Claude 近 7 天的每週額度剩餘合成一條線，接著依過去 24 小時的速度用虛線往後推一週，標出什麼時候用完"></td>
   </tr>
   <tr>
-    <td colspan="2"><b>設定</b>：草擬帳號順序和替代模型，預覽挑選結果並匯出</td>
+    <td colspan="2"><b>設定</b>可以預覽挑選結果、儲存變更，並確認設定是否生效。</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/zh-TW/settings.png" alt="設定頁，目前生效的是「外掛設定」的四個欄位：Fable 5.2 怎麼選 Claude 帳號和預估挑選、Fable 5.2 用完時換哪個模型、跨供應商的規則，以及只能匯出"></td>
+    <td colspan="2"><img src="docs/images/zh-TW/settings.png" alt="設定頁的 Claude 帳號順序與 Fable 5.2 預估挑選結果"></td>
   </tr>
 </table>
 
@@ -172,10 +172,9 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 
 ## 設定
 
-保留**插件**頁面或 `config.yaml` 裡 `plugins.configs.quota-pilot` 下的四個欄位，就能沿用舊版的替代模型對照表、5 小時門檻、讀取間隔和 context 長度。
+在**設定**編輯規則後按**儲存**，頁面會顯示設定已生效，或說明 proxy 拒絕的原因。同一份規則存放在 `config.yaml` 的 `plugins.configs.quota-pilot.policy`。呼叫端通過驗證後，第一輪主要請求就能在同一供應商內自動換模型。跨供應商時，請在額度列選擇是否切換。
 
-> [!IMPORTANT]
-> **設定**只提供預覽與匯出。改用 policy v1 前，先匯出目前設定做備份。policy 會取代四個欄位並隱藏原本的控制項。之後第一輪要自動換模型，必須能驗證呼叫端範圍，只有 session 標頭還不夠。
+在**帳本**選取 Claude 模型，就能看到額外用量的每月上限、已用和剩餘金額，以及上次讀取時間。金額沿用回應裡的幣別。
 
 [設定帳號順序、替代模型清單、重試、暫停與額度列](docs/configuration.zh-TW.md#設定)。在「設定」搜尋 `claude_extra_usage` 就能草擬 Claude 額外用量的付費規則，等 proxy 載入檔案才會生效。兩項權限預設都關閉。規則可允許自動挑選，也可讓已驗證的 session 擁有者[在額度列按「優先使用」指定一次偏好](docs/architecture.md#manual-extra-usage)。啟用前請先[確認計費與主機限制](docs/architecture.md#payer-rules)。
 
@@ -185,8 +184,6 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 2. 執行 `claude plugin update quota-band@cliproxy-kit`，再執行 `/reload-plugins`。
 3. 選用工具請重跑 [agent](docs/clients.zh-TW.md#給-agent-用) 和[終端機指令](docs/clients.zh-TW.md#在終端機裡)的安裝步驟。
 
-**要退回 0.4.1 嗎？** 若已採用 policy，請同時恢復原本設定並移除 `policy`。先在 0.5.0 確認已回到原本的模式，再安裝舊版外掛。手動重新啟動會中斷所有正在處理的請求。詳見[升級說明與還原步驟](docs/maintenance.zh-TW.md#更新與移除)。
-
 **移除時**，在**插件**頁面刪除 Quota Pilot，再執行 `claude plugin uninstall quota-band@cliproxy-kit`。刪除歷史紀錄前，請先[移除選用工具並還原本機設定](docs/maintenance.zh-TW.md#它改了什麼)。
 
 ## 疑難排解
@@ -195,8 +192,8 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 | --- | --- |
 | 插件下沒有頁面 | 啟用 `plugins.enabled` 後重新整理面板。 |
 | 額度列還沒顯示額度 | 用同一把 client key 經過 proxy 傳送一個請求。 |
-| 設定顯示「只能匯出」 | 匯出草稿，[檢查內容](docs/configuration.zh-TW.md#policy-v1)後編輯設定檔。 |
-| 最後由 quota-pilot 0.4.1 或更舊版本存下的 session 顯示 `unattributed` | 開新 session，用自己的 key 完成一輪主要請求。 |
+| 設定遭拒 | 修正畫面指出的欄位後再儲存。重新載入遭拒時，額外用量偏好會暫停生效。 |
+| 尚未確認設定是否生效 | 按**重新檢查**即可查看結果，不會再次寫入。 |
 
 [所有狀況與排解方式](docs/maintenance.zh-TW.md#疑難排解)
 
@@ -209,15 +206,13 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 <details>
 <summary>建置、測試與發布</summary>
 
-前三個指令依序測試外掛、頁面（測試、lint、型別、建置）和額度列。接下來四個需要本機的 `v0.4.1` 標籤，依序比對新舊額度列與外掛、比對未轉換的安裝、演練升級和還原，以及比對每個用戶端與額度列。其餘依序測試獨立 CLI（從專案根目錄執行）、對照 stub 的終端機指令和 Codex 狀態列、在拋棄式 home 裡的封存檔和 setup、用替身執行的安裝腳本，以及對著假的 proxy 的連線腳本。
+前三個指令依序測試外掛、頁面和額度列。路由與用戶端測試會使用模擬資料、本機 Claude Code 介面與快取的 CLIProxyAPI 模組。其餘指令在暫存資料夾測試用戶端和安裝工具。
 
 ```sh
 (cd plugin && go test ./...)
 (cd ui && bun install && bun run verify)
 (cd mod && claude plugin test . && claude plugin validate .)
 python3 scripts/test_manual_routes.py
-python3 scripts/test_legacy_parity.py
-python3 scripts/test_upgrade_rollback.py
 python3 scripts/test_client_gate.py
 python3 scripts/test_quota_pool.py
 python3 scripts/test_quota_session.py

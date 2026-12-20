@@ -13,7 +13,7 @@ import (
 // One decision for a pick and its explanation (docs/adr/0007): decideLocked reads the state as a
 // pick finds it and says what the pick does and why, changing nothing. State.Pick acts on it;
 // State.Explain and the model snapshot's preview only read it, so a preview and a pick on the same
-// clock and offer agree. Every code travels with the English sentence older readers show.
+// clock and offer agree. Every code travels with its English description.
 
 // Outcomes of a decision.
 const (
@@ -439,7 +439,7 @@ func (s *State) readAtLocked(c *Cred, model string, now time.Time) time.Time {
 	}
 	if c.Provider == "codex" {
 		for kind, w := range c.Windows {
-			if !legacyKind(kind) && w.Family == "" && w.Slot != "" {
+			if !weeklyViewKind(kind) && w.Family == "" && w.Slot != "" {
 				kinds = append(kinds, kind)
 			}
 		}

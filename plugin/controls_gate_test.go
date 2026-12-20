@@ -119,11 +119,11 @@ func TestOneFixtureEveryReaderAgrees(t *testing.T) {
 		if refs[a] == "" || refs[b] == "" {
 			t.Fatalf("no account references: %v", refs)
 		}
-		draft := fmt.Sprintf(`{"version":1,"account_order":{"claude":{"by":"listed","accounts":[%q,%q]}},`+
+		draft := fmt.Sprintf(`{"account_order":{"claude":{"by":"listed","accounts":[%q,%q]}},`+
 			`"fallback_map":{"claude:claude-fable*":[{"provider":"claude","model":%q,"mode":"auto"},{"provider":"codex","model":"gpt-6.3-astra","mode":"ask"}]}}`,
 			refs[b], refs[a], contractModel)
 		settings, _ := json.Marshal(map[string]any{"config_yaml": []byte("policy: " + draft + "\n")})
-		if err := configure(settings); err != nil || state.Config().Policy.Mode != "policy" || state.Config().Policy.Rejection != nil {
+		if err := configure(settings); err != nil || state.Config().Policy.Digest == "" || state.Config().Policy.Rejection != nil {
 			t.Fatalf("the policy did not load: %v %+v", err, state.Config().Policy)
 		}
 		acceptKey(parityKey)
@@ -135,7 +135,7 @@ func TestOneFixtureEveryReaderAgrees(t *testing.T) {
 		if status != http.StatusOK || loaded == "" || doc.Get("digest").Str != loaded {
 			t.Fatalf("validate %d digest %s, loaded %s", status, doc.Get("digest").Str, loaded)
 		}
-		if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.mode").Str != "policy" || doc.Get("active.digest").Str != loaded {
+		if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.digest").Str != loaded {
 			t.Fatalf("schema active %s, loaded %s", doc.Get("active").Raw, loaded)
 		}
 
@@ -153,19 +153,19 @@ func TestOneFixtureEveryReaderAgrees(t *testing.T) {
 		}{
 			{"B listed before A", gateUsage(60, 30, 20, 24*time.Hour), gateUsage(60, 30, 20, 3*24*time.Hour),
 				fableModel, b, []string{"b•••:ready", "a•••:ready"},
-				core.ReplaceRequested, core.ReplaceSourceAvailable, []string{"not_reached:not_reached", "not_reached:crossing_inactive"}, fableModel, "25"},
+				core.ReplaceRequested, core.ReplaceSourceAvailable, []string{"not_reached:not_reached", "not_reached:mapped_alert"}, fableModel, "25"},
 			{"B low", gateUsage(60, 30, 20, 24*time.Hour), gateUsage(10, 30, 20, 3*24*time.Hour),
 				fableModel, a, []string{"a•••:ready", "b•••:five_hour_low"},
-				core.ReplaceRequested, core.ReplaceSourceAvailable, []string{"not_reached:not_reached", "not_reached:crossing_inactive"}, fableModel, "25"},
+				core.ReplaceRequested, core.ReplaceSourceAvailable, []string{"not_reached:not_reached", "not_reached:mapped_alert"}, fableModel, "25"},
 			// Fable used up on both: the local step runs; the crossing after it is never reached.
 			{"Fable used up on both", gateUsage(60, 30, 100, 24*time.Hour), gateUsage(10, 30, 100, 3*24*time.Hour),
 				contractModel, a, []string{"a•••:ready", "b•••:five_hour_low"},
-				core.ReplaceTarget, core.ReplaceChosen, []string{"chosen:replacement_chosen", "not_reached:crossing_inactive"}, contractModel, "25"},
+				core.ReplaceTarget, core.ReplaceChosen, []string{"chosen:replacement_chosen", "not_reached:mapped_alert"}, contractModel, "25"},
 			// Both used up: the local step is skipped and the walk stops at the crossing, which has
 			// Codex quota left and still never runs. Fable stays on Fable.
 			{"both used up", gateUsage(60, 100, 100, 24*time.Hour), gateUsage(10, 100, 100, 3*24*time.Hour),
 				fableModel, "", nil,
-				core.ReplaceRequested, core.ReplaceStepStopped, []string{"skipped:target_used_up", "stopped:crossing_inactive"}, contractModel, "25"},
+				core.ReplaceRequested, core.ReplaceStepStopped, []string{"skipped:target_used_up", "stopped:mapped_alert"}, contractModel, "25"},
 		} {
 			h.usage[a], h.usage[b] = step.usageA, step.usageB
 			read()

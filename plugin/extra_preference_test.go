@@ -135,17 +135,17 @@ func startExtraRun(t *testing.T, setup extraSetup) *extraRun {
 		t.Fatalf("reference %q, selector %q", r.reference, r.selector)
 	}
 
-	settings := "policy:\n  version: 1\n  claude_extra_usage:\n"
+	settings := "policy:\n  claude_extra_usage:\n"
 	for _, rule := range setup.rules {
 		settings += "    - " + strings.NewReplacer("REF", r.reference, "SEL", r.selector).Replace(rule) + "\n"
 	}
 	if len(setup.rules) == 0 {
-		settings = "policy: {version: 1}\n"
+		settings = "policy: {}\n"
 	}
 	if _, err := handleMethod(pluginabi.MethodPluginReconfigure, mustJSON(t, map[string]any{"config_yaml": []byte(settings)})); err != nil {
 		t.Fatal(err)
 	}
-	if status := state.Build().Policy; status.Mode != "policy" || status.Rejection != nil {
+	if status := state.Build().Policy; status.Digest == "" || status.Rejection != nil {
 		t.Fatalf("the settings were not adopted: %+v", status)
 	}
 	s.scheduler.answer = func(req pluginapi.SchedulerPickRequest) pluginapi.SchedulerPickResponse {

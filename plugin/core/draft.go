@@ -23,11 +23,9 @@ type DraftRequest struct {
 func (s *State) PreviewDraft(cfg Config, req DraftRequest) (Decision, Replacement, time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// The draft runs as if adopted now: with the legacy alert record adopting it would keep.
-	running, record := s.cfg, s.legacyAlert
-	s.keepLegacyAlertLocked(cfg.Policy.Mode)
+	running := s.cfg
 	s.cfg = cfg.Normalized()
-	defer func() { s.cfg, s.legacyAlert = running, record }()
+	defer func() { s.cfg = running }()
 	now := s.now()
 	in := walkInput{provider: req.Provider, model: req.Model, need: ContextNeed(req.InputTokens)}
 	if !req.Main {

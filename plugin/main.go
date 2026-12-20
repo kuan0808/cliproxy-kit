@@ -82,7 +82,6 @@ import (
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
-
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	cliproxysession "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
@@ -209,7 +208,6 @@ func handleMethod(method string, request []byte) (out []byte, err error) {
 				{"Method": http.MethodGet, "Path": "/quota-pilot/schema"},
 				{"Method": http.MethodPost, "Path": "/quota-pilot/validate"},
 				{"Method": http.MethodPost, "Path": "/quota-pilot/preview"},
-				{"Method": http.MethodPost, "Path": "/quota-pilot/convert"},
 				{"Method": http.MethodGet, "Path": "/quota-pilot/selectors"},
 			},
 			"resources": []map[string]string{
@@ -241,23 +239,11 @@ func configure(raw []byte) error {
 		state.RejectConfig(settings.Status, problem)
 		return nil
 	}
-	if settings.Status.Mode == "legacy" {
-		cfg := settings.Legacy
-		state.SetConfig(core.Config{
-			Policy:                 settings.Status,
-			Legacy:                 &cfg,
-			FallbackMap:            cfg.FallbackMap,
-			MinFiveHourLeftPercent: cfg.MinFiveHourLeftPercent,
-			IdlePollMinutes:        cfg.IdlePollMinutes,
-			ContextLengths:         cfg.ContextLengths,
-		})
-		return nil
-	}
 	state.SetConfig(revisionConfig(settings.Status, settings.Revision))
 	return nil
 }
 
-// revisionConfig is what a v1 revision runs, for a load and a preview alike.
+// revisionConfig is what a revision runs, for a load and a preview alike.
 func revisionConfig(status policy.Status, rev policy.Revision) core.Config {
 	return core.Config{
 		Policy:                 status,
@@ -283,7 +269,6 @@ func registration() map[string]any {
 			Author:           "kuan0808",
 			GitHubRepository: "https://github.com/kuan0808/cliproxy-kit",
 			Logo:             logo,
-			ConfigFields:     legacyFields(),
 		},
 		"capabilities": map[string]any{
 			"scheduler":                   true,
@@ -293,25 +278,6 @@ func registration() map[string]any {
 			"request_interceptor":         true,
 			"management_api":              true,
 		},
-	}
-}
-
-func legacyFields() []pluginapi.ConfigField {
-	if state.Config().Policy.Present {
-		return nil
-	}
-	// Descriptions are shown as written in the management panel, which has no translations
-	// for plugin fields, so each is in English, then Chinese; no quotes, apostrophes,
-	// ampersands or angle brackets, which the panel would show escaped.
-	return []pluginapi.ConfigField{
-		{Name: "fallback_map", Type: pluginapi.ConfigFieldTypeObject,
-			Description: "What runs when a model is used up on every account, as key: target. The key is a provider or the start of a model id, the longest match wins; the target is a model, or provider:model. For example claude-fable: claude-opus-5-5 and claude: codex:gpt-6.1-sol. A target of the same provider is used by itself, and the session returns once the model is back and it has rested an hour; the band offers a target from another provider and may ask you to confirm the switch. / 模型在所有帳號都用完時改用什麼，寫成 鍵: 目標。鍵是供應商，或模型 id 的開頭，取最長相符者；目標是模型，或 供應商:模型。例如 claude-fable: claude-opus-5-5 以及 claude: codex:gpt-6.1-sol。同一個供應商的目標會自動套用，等原模型恢復且 session 閒置滿一小時後自動換回；額度列會顯示其他供應商的目標，切換前可能會請你確認。"},
-		{Name: "min_five_hour_left_percent", Type: pluginapi.ConfigFieldTypeNumber,
-			Description: "New sessions prefer accounts with at least this percentage of their 5-hour quota left or a reset within 30 minutes. Default 25. / 新 session 優先使用 5 小時額度剩餘比例達到此門檻，或額度將在 30 分鐘內重置的帳號。預設 25。"},
-		{Name: "idle_poll_minutes", Type: pluginapi.ConfigFieldTypeInteger,
-			Description: "Minutes between background quota checks for eligible Claude and Codex accounts only. Default 10. / 背景查詢額度的間隔，單位為分鐘。只查詢符合條件的 Claude 和 Codex 帳號。預設 10。"},
-		{Name: "context_lengths", Type: pluginapi.ConfigFieldTypeObject,
-			Description: "Context window per model, to tell whether a conversation fits another model. Empty uses the built-in table. / 各模型的 context 大小，用來判斷對話能不能改送到另一個模型。不填就用內建表。"},
 	}
 }
 
@@ -547,7 +513,6 @@ func route(raw []byte) ([]byte, error) {
 		Attachments:    attachments,
 		MaxOutput:      int(gjson.GetBytes(req.Body, "max_tokens").Int()),
 		Available:      req.AvailableProviders,
-		Turn:           conversationTurn(req.Body),
 		Identity:       identityOf(req.SourceFormat, callerScope(req.Metadata), req.Headers, req.Body, req.Metadata),
 		Facts:          requestMode(req.SourceFormat, req.Headers, req.Body),
 	}
@@ -616,17 +581,8 @@ func attachmentsOf(body []byte) (count, encoded int) {
 	return count, encoded
 }
 
-// conversationTurn is the legacy fallback heuristic. It cannot see an agent identified
-// only by a header or establish who owns the session (docs/route-identity.md).
-func conversationTurn(body []byte) bool {
-	if len(gjson.GetBytes(body, "tools").Array()) == 0 && gjson.GetBytes(body, "thread.type").String() != "continue" {
-		return false
-	}
-	return !fromSubagent(body)
-}
-
 // fromSubagent reads the fields the proxy's session.ClaudeMetadataIdentities reads for a parent
-// or an agent: in the JSON form of metadata.user_id, or beside the legacy form.
+// or an agent: in the JSON form of metadata.user_id, or beside a plain user id.
 func fromSubagent(body []byte) bool {
 	meta := gjson.GetBytes(body, "metadata")
 	fields := []string{"agent_id", "subagent_id", "parent_session_id", "parent_agent_id", "parent_id"}
@@ -790,7 +746,7 @@ func managementResponse(raw []byte) ([]byte, error) {
 	if len(req.Query["session"]) > 1 || req.Query.Has("session") && session == "" {
 		return httpResponse(http.StatusBadRequest, []byte(`{"error":"give at most one session"}`))
 	}
-	return jsonResponse(http.StatusOK, state.BuildForModel(strings.ToLower(provider), model, session))
+	return jsonResponse(http.StatusOK, state.LiveLedger(strings.ToLower(provider), model, session))
 }
 
 // resourceResponse serves the resources: the page, and behind a client key the proxy accepted the
@@ -1461,11 +1417,6 @@ func httpGet(ctx context.Context, url string, headers map[string][]string) ([]by
 // most once a second), and the log's trim once a day. The band reads everything over the network
 // (see /band), so nothing else is written for it.
 func storeLoop(ctx context.Context) {
-	// What 0.1.6 and earlier wrote for a band beside the proxy, and the history its backfill script
-	// recovered from transcripts, read by nothing now.
-	_ = os.Remove(filepath.Join(kitDir(), "snapshot.json"))
-	_ = os.RemoveAll(filepath.Join(kitDir(), "commands"))
-	_ = os.Remove(filepath.Join(usageDir(), "history.jsonl"))
 	var lastPrune time.Time
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()

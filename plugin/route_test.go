@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -12,13 +11,15 @@ import (
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 func fallbackState() *core.State {
 	s := core.New("route-test", nil)
-	s.SetConfig(core.Config{FallbackMap: map[string]string{"claude-fable": "claude-opus-5-5"}})
+	s.SetConfig(core.Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {{Provider: "claude", Model: contractModel, Mode: "auto"}}}})
+	s.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{fableModel, contractModel}}, {ID: "b", Provider: "claude", Models: []string{fableModel, contractModel}}})
 	s.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}})
 	for _, id := range []string{"a", "b"} {
 		now := time.Now()
@@ -32,6 +33,7 @@ func fallbackState() *core.State {
 func fableRoute(t *testing.T, body string) pluginapi.ModelRouteResponse {
 	t.Helper()
 	raw, err := json.Marshal(pluginapi.ModelRouteRequest{
+		SourceFormat: "claude", Metadata: map[string]any{"request_path": "/v1/messages", "caller_scope": "owner"},
 		RequestedModel: "claude-fable-5-2", AvailableProviders: []string{"claude", "codex"},
 		Headers: http.Header{"X-Claude-Code-Session-Id": {"s1"}}, Body: []byte(body),
 	})
@@ -49,30 +51,12 @@ func fableRoute(t *testing.T, body string) pluginapi.ModelRouteResponse {
 	return env.Result
 }
 
-// A settings file written before 0.3.0 may still name cross_provider: it loads, the rest of it
-// applies, and a fallback to another provider still runs only from the band's offer.
-func TestASettingsFileNamingCrossProviderStillLoads(t *testing.T) {
-	saved := state
-	defer func() { state = saved }()
-	state = fallbackState()
-	raw, err := json.Marshal(map[string]any{"config_yaml": []byte("cross_provider: auto\nfallback_map:\n  claude-fable: codex:gpt-6-sol\nidle_poll_minutes: 7\n")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := configure(raw); err != nil {
-		t.Fatalf("configure: %v", err)
-	}
-	if cfg := state.Config(); cfg.FallbackMap["claude-fable"] != "codex:gpt-6-sol" || cfg.IdlePollMinutes != 7 {
-		t.Fatalf("config %+v", cfg)
-	}
-	state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "x", Provider: "codex"}})
-	if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); d.Handled {
-		t.Fatalf("crossed to another provider by itself: %+v", d)
-	}
-	if v := state.Build().Sessions["s1"]; v == nil || v.Fallback == nil || *v.Fallback != (core.FallbackOffer{Provider: "codex", Model: "gpt-6-sol"}) {
-		t.Fatalf("offer %+v", v)
-	}
+func finishFableTurn() {
+	state.Intercept(core.InterceptInput{Session: "s1", Format: "claude", TraceID: "first", RequestedModel: fableModel, Model: contractModel, Tools: 1, Identity: fableIdentity})
+	state.Observe(core.Usage{TraceID: "first", RequestID: "first", SessionID: "claude:s1", Scope: fableIdentity.Scope, Provider: "claude", Model: contractModel, ClientKey: "owner", AuthID: "a", RequestedAt: time.Now()})
 }
+
+var fableIdentity = core.RouteIdentity{Scope: "owner", Protocol: "claude", Root: "claude:s1", Purpose: core.PurposeMain}
 
 func TestThreadContinuationsCreateFallbackRoutes(t *testing.T) {
 	saved := state
@@ -106,7 +90,7 @@ func TestThreadContinuationsCreateFallbackRoutes(t *testing.T) {
 			if v := state.Build().Sessions["s1"]; v.RequestedModel != "claude-fable-5-2" {
 				t.Fatalf("requested model not tracked: %+v", v)
 			}
-			if d := state.Intercept(core.InterceptInput{Session: "s1", RequestedModel: "claude-fable-5-2", Model: "claude-opus-5-5", Thread: "continue"}); !d.Terminate || d.ErrorCode != "thread_unsupported_request" {
+			if d := state.Intercept(core.InterceptInput{Session: "s1", RequestedModel: "claude-fable-5-2", Model: "claude-opus-5-5", Identity: fableIdentity, Thread: "continue"}); !d.Terminate || d.ErrorCode != "thread_unsupported_request" {
 				t.Fatalf("thread replay = %+v", d)
 			}
 			if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled || d.TargetModel != "claude-opus-5-5" {
@@ -222,6 +206,7 @@ func TestIdleRouteRefreshHasABoundedDeadline(t *testing.T) {
 		if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled {
 			t.Fatalf("initial route = %+v", d)
 		}
+		finishFableTurn()
 		quotaPolls.pollTurn <- struct{}{}
 		defer func() { <-quotaPolls.pollTurn }()
 		for range 2 {
@@ -274,6 +259,7 @@ func TestFailedQuotaReadsKeepServingTheRoute(t *testing.T) {
 				if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled {
 					t.Fatalf("initial route = %+v", d)
 				}
+				finishFableTurn()
 				time.Sleep(61 * time.Minute)
 				var lists, logins atomic.Int32
 				callHost = func(method string, _ any) (json.RawMessage, error) {
@@ -317,6 +303,7 @@ func TestInventoryRecheckCanRequestABoundedQuotaRefresh(t *testing.T) {
 		if d := fableRoute(t, `{"tools":[{"name":"Bash"}]}`); !d.Handled || d.TargetModel != model {
 			t.Fatalf("initial route = %+v", d)
 		}
+		finishFableTurn()
 		time.Sleep(61 * time.Minute)
 		for _, id := range []string{"a", "b"} {
 			now := time.Now()
@@ -363,7 +350,7 @@ func TestTheHostsRegistryMarksAFallbackNoAccountServes(t *testing.T) {
 	for _, read := range []string{"poll", "refresh", "pool"} {
 		t.Run(read, func(t *testing.T) {
 			withPoolHost(t, func(t *testing.T, h *poolHost) {
-				state.SetConfig(core.Config{FallbackMap: map[string]string{"claude-fable": "claude-sonnet-5-5", "claude-opus": "codex:gpt-6-sol"}})
+				load(t, "policy: {fallback_map: {'claude:claude-fable*': [{provider: claude, model: claude-sonnet-5-5, mode: auto}], 'claude:claude-opus*': [{provider: codex, model: gpt-6-sol, mode: ask}]}}")
 				switch read {
 				case "poll":
 					ctx, cancel := context.WithCancel(t.Context())
@@ -382,7 +369,7 @@ func TestTheHostsRegistryMarksAFallbackNoAccountServes(t *testing.T) {
 						t.Fatalf("pool = %d %s", status, body)
 					}
 				}
-				if got := state.Build().Config.FallbackStops; !maps.Equal(got, map[string]string{"claude-fable": core.StopUnserved}) {
+				if got := state.Build().Config.FallbackMap; got["claude:claude-fable*"][0].Stop != core.StopUnserved || got["claude:claude-opus*"][0].Stop != "" {
 					t.Fatalf("stops after a %s = %v", read, got)
 				}
 			})

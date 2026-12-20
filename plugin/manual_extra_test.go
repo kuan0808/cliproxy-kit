@@ -164,7 +164,7 @@ func TestManualIncludedAndRevalidation(t *testing.T) {
 				t.Fatalf("ack: %s", ack.Raw)
 			}
 			if tc.name == "revoke" {
-				if _, err := handleMethod(pluginabi.MethodPluginReconfigure, mustJSON(t, map[string]any{"config_yaml": []byte("policy: {version: 1}")})); err != nil {
+				if _, err := handleMethod(pluginabi.MethodPluginReconfigure, mustJSON(t, map[string]any{"config_yaml": []byte("policy: {}")})); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -301,7 +301,7 @@ func TestManualOtherRequestsFollowTheBinding(t *testing.T) {
 				t.Fatal(got)
 			}
 			if mode == "revoked" {
-				if _, err := handleMethod(pluginabi.MethodPluginReconfigure, mustJSON(t, map[string]any{"config_yaml": []byte("policy: {version: 1}")})); err != nil {
+				if _, err := handleMethod(pluginabi.MethodPluginReconfigure, mustJSON(t, map[string]any{"config_yaml": []byte("policy: {}")})); err != nil {
 					t.Fatal(err)
 				}
 			}

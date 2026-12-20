@@ -336,7 +336,7 @@ status, out, err, _ = run('--model', 'm', env=pair, shell=(shutil.which('bash'),
 assert (status, out) == (0, DOC.encode()), (status, out, err)
 
 # --session reads the session resource alone, names the session in a header and sends no command;
-# against a proxy without it (quota-pilot 0.4.1) it says so, and never reads the band instead.
+# against a proxy without it it says so, and never reads the band instead.
 doc = {'schema_version': 1, 'reason': 'not_owned', 'session': None, 'pool': {}}
 serve(doc)
 status, out, err, argv = run('--session', 'claude:0b5e-made-up', env=pair)

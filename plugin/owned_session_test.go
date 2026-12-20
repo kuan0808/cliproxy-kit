@@ -268,8 +268,8 @@ func TestResourcePathsNeverReachManagement(t *testing.T) {
 }
 
 // quota-pool --session, as a client runs it, after a turn the proxy really served: the owner gets
-// its session, another accepted key the pool alone, and a proxy without the resource (quota-pilot
-// 0.4.1) an error, with no other path asked.
+// its session, another accepted key the pool alone, and a proxy without the resource an error,
+// with no other path asked.
 func TestQuotaPoolReadsOnlyItsOwnSession(t *testing.T) {
 	for _, tool := range []string{"bash", "curl"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -299,6 +299,6 @@ func TestQuotaPoolReadsOnlyItsOwnSession(t *testing.T) {
 	proxy.mu.Unlock()
 	exit, out, errOut = quotaPool(t, server.URL, contractKey, "--session", "claude:same")
 	if exit != 3 || !strings.Contains(out, `"SESSION_NOT_SUPPORTED"`) || strings.Join(proxy.paths, ",") != ownedPath {
-		t.Fatalf("against 0.4.1 = %d %s %s, asked %v", exit, out, errOut, proxy.paths)
+		t.Fatalf("missing endpoint = %d %s %s, asked %v", exit, out, errOut, proxy.paths)
 	}
 }

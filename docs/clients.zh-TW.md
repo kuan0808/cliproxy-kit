@@ -33,7 +33,7 @@ quota-pool --model claude-opus-5-5 --floor 15
 quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 ```
 
-時段用長度命名（`5h`、`7d`、`30d`），模型專屬的每週額度加上 `@系列`（`7d@fable`）。每個模型會列出它的帳號持有哪些時段。帳號沒有的名稱回應 `unknown_window`，同一個帳號有兩個額度都符合的名稱回應 `ambiguous_window`，兩者都不給結論。回應也會逐一列出新 session 最可能分到哪個帳號和原因。Schema 2 讀取自己的資源，絕不退回每週的結論：遇到較舊的 quota-pilot 會以 `POOL_SCHEMA_UNSUPPORTED` 結束。上面的每週呼叫維持原樣。
+時段用長度命名（`5h`、`7d`、`30d`），模型專屬的每週額度加上 `@系列`（`7d@fable`）。每個模型會列出它的帳號持有哪些時段。帳號沒有的名稱回應 `unknown_window`，同一個帳號有兩個額度都符合的名稱回應 `ambiguous_window`，兩者都不給結論。回應也會逐一列出新 session 最可能分到哪個帳號和原因。Schema 2 使用獨立的資源。缺少該資源時，指令會回報 `POOL_SCHEMA_UNSUPPORTED`。
 
 要讀自己的一個 session 而不是額度池，就用它的標準 ID 指定，也就是 `claude:SESSION_ID` 或 `codex:THREAD_ID`：
 
@@ -41,7 +41,7 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 quota-pool --session claude:SESSION_ID
 ```
 
-回應只有那一個 session，遮蔽方式和額度列相同：下一輪會分到哪個帳號、需要接手時由哪個帳號接手、上一輪由誰服務、它的上下文、快取和提示，旁邊附上額度池。必須是這把 key 自己在那個 session 有一輪主要對話成功過，而且沒有其他 key 在同一個 session 被服務過，才讀得到。否則 `session` 是 `null`，`reason` 說明原因，額度池照常附上。這個指令只會讀取。遇到 quota-pilot 0.4.1 或更舊的版本，它會以 `SESSION_NOT_SUPPORTED` 結束，絕不改讀額度列的快照。
+回應只有那一個 session，遮蔽方式和額度列相同：下一輪會分到哪個帳號、需要接手時由哪個帳號接手、上一輪由誰服務、它的上下文、快取和提示，旁邊附上額度池。必須是這把 key 自己在那個 session 有一輪主要對話成功過，而且沒有其他 key 在同一個 session 被服務過，才讀得到。否則 `session` 是 `null`，`reason` 說明原因，額度池照常附上。這個指令只會讀取。
 
 用多個 `--model` 能一次查幾個模型。省略 `--floor` 就沒有判定。門檻範圍是 0 到 100，必須指定模型。預設是 schema 1。用 schema 2 時，設定門檻還要加上 `--window`，指定時段也要指定模型。請用能整除的最大單位，例如用 `7d` 表示 `168h`。洛杉磯當地的一天用 `day@pacific`。`--session` 必須單獨使用。
 
@@ -69,9 +69,9 @@ quota-session watch --session claude:SESSION_ID
 quota-session switch ACCOUNT_ID --session claude:SESSION_ID
 ```
 
-它取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。設定 `QUOTA_SESSION_PROJECT=1` 並在 git repository 裡執行時，它也會把這個 repository 的名稱和 `origin` remote 告訴 proxy，只用於你的 key 擁有的 session，讓沒有額度列的 session 在用量頁歸到它的專案；額度列和 proxy 那台機器上的資料夾仍優先決定 session 的專案。它不送路徑、標題或 prompt。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，並說明無法切換。其餘說明見 `--help`；[詳細規則](architecture.md#the-terminal-command)。
+它取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。設定 `QUOTA_SESSION_PROJECT=1` 並在 git repository 裡執行時，它也會把這個 repository 的名稱和 `origin` remote 告訴 proxy，只用於你的 key 擁有的 session，讓沒有額度列的 session 在用量頁歸到它的專案；額度列和 proxy 那台機器上的資料夾仍優先決定 session 的專案。它不送路徑、標題或 prompt。其餘說明見 `--help`；[詳細規則](architecture.md#the-terminal-command)。
 
-預設執行 `show`，`--session` 優先於 `QUOTA_SESSION`。proxy 重新啟動後，要等下一輪主要請求成功。最後由 0.4.1 儲存的 session 無法確認擁有者，請另開 session。`watch` 每 10 秒查一次，按 Ctrl-C 停止。預設不回報專案，`statusline` 一律不回報。結束狀態 1 表示取消或拒絕切換，2 表示參數錯誤，3 表示 proxy 錯誤或不支援切換。`quota-session` 和 `setup` 都能離線執行 `--version` 和 `--help`。
+預設執行 `show`，`--session` 優先於 `QUOTA_SESSION`。proxy 重新啟動後，要等下一輪主要請求成功。`watch` 每 10 秒查一次，按 Ctrl-C 停止。預設不回報專案，`statusline` 一律不回報。結束狀態 1 表示取消或拒絕切換，2 表示參數錯誤，3 表示 proxy 錯誤或不支援切換。`quota-session` 和 `setup` 都能離線執行 `--version` 和 `--help`。
 
 <details>
 <summary>安裝指令</summary>
@@ -113,7 +113,7 @@ Codex CLI 0.177.3 可以在輸入框下方顯示同一個 session，只供查看
 Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
 ```
 
-依序是這個 thread 所在的帳號、實際回答的模型（有路由時顯示 `gpt-6.2-sol for gpt-6.3-astra`），以及這個帳號的額度讀數有多舊。有停止原因時，原因取代讀數時間。這個 thread 透過你的 key 第一次成功回答之前，它顯示 `pool only`、Codex 的帳號、模型和原因；搭配 quota-pilot 0.4.1 或更舊的版本時，顯示帳號、模型和更新提示。Codex 只給狀態列一行，終端機夠高時最多三行，超出的部分會被截掉。狀態列沒有按鈕：切換仍用 `quota-session switch`，切換後狀態列會馬上更新。
+依序是這個 thread 所在的帳號、實際回答的模型（有路由時顯示 `gpt-6.2-sol for gpt-6.3-astra`），以及這個帳號的額度讀數有多舊。有停止原因時，原因取代讀數時間。這個 thread 透過你的 key 第一次成功回答之前，它顯示 `pool only`、Codex 的帳號、模型和原因。Codex 只給狀態列一行，終端機夠高時最多三行，超出的部分會被截掉。狀態列沒有按鈕：切換仍用 `quota-session switch`，切換後狀態列會馬上更新。
 
 <details>
 <summary>開啟方式</summary>
@@ -133,7 +133,7 @@ Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
    env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]
    ```
 
-   已經有名為 `quota-pilot` 的服務時（例如照舊版 README 手寫的），它會保留不動：先用 `codex mcp remove quota-pilot` 拿掉，再執行一次 `setup install --codex`。Codex 只把列出的環境變數交給這個服務，沒設定的會略過：啟動 Codex 前先 export 位址和 key，或自己加一行 `env = { … }` 直接寫值，之後 `setup` 就把這段設定當成你的。共用背景 app server 的 Codex 會沿用啟動它的 shell 的變數，直到 `codex app-server daemon restart`；寫在 `env` 裡則不受影響。`ALLOW_HTTP` 讓狀態列沿用 `show` 和 `watch` 的[純 http](connections.zh-TW.md#proxy-跑在哪裡) 設定。
+   已經有名為 `quota-pilot` 的服務時，它會保留不動：先用 `codex mcp remove quota-pilot` 拿掉，再執行一次 `setup install --codex`。Codex 只把列出的環境變數交給這個服務，沒設定的會略過：啟動 Codex 前先 export 位址和 key，或自己加一行 `env = { … }` 直接寫值，之後 `setup` 就把這段設定當成你的。共用背景 app server 的 Codex 會沿用啟動它的 shell 的變數，直到 `codex app-server daemon restart`；寫在 `env` 裡則不受影響。`ALLOW_HTTP` 讓狀態列沿用 `show` 和 `watch` 的[純 http](connections.zh-TW.md#proxy-跑在哪裡) 設定。
 
 2. 在 Codex 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。
 3. 輸入 `/statusline`，選 **Choose a status line provider**，再選 **Quota Pilot**。

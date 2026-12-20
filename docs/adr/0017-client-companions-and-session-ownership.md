@@ -12,13 +12,8 @@ allow only the existing pool or observation capabilities.
 
 ## Before the first success
 
-Upgrading either the band or the plugin must preserve the legacy resolver's header-only
-first-turn fallback. Drafting, exporting or a pending or failed first application does not
-activate [policy v1](0013-policy-in-the-plugin-settings.md). A verified rollback restores the
-legacy behaviour.
-
-Once policy v1 takes effect, including by file, a header alone cannot authorize automatic
-same-provider replacement. Explain this before adoption. A verified first main turn can use
+A session header alone cannot authorize automatic same-provider replacement.
+An authenticated first main turn can use
 a configured local replacement without a previous success or a failed attempt on the source.
 Require an authenticated host caller scope, an unambiguous native session root and main purpose,
 fresh proof the source is used up, usable target quota, context fit and protocol compatibility.
@@ -44,7 +39,7 @@ supply their own metadata; the proxy reads no client file.
 
 Distribute the optional terminal companion and read-only Codex status provider together,
 separately from the plugin. Limit the terminal to `show`, `watch` and a human-confirmed account
-`switch` between turns. Fall back to read-only information with an older plugin. A status line,
+`switch` between turns. A status line,
 hook or model-facing tool cannot approve a route. Defer new provider-change commands, approvals
 and reminders. Keep Gemini at observation of proxied activity until identity, scope and each
 control are independently proven.

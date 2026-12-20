@@ -75,9 +75,9 @@ func TestTheAccountOrderReachesEveryReaderAlike(t *testing.T) {
 			refs[r.ID] = r.Reference
 		}
 		order := fmt.Sprintf(`{"claude":{"by":"listed","accounts":[%q,%q]}}`, refs["claude-two.json"], refs["claude-one.json"])
-		draft := `{"version":1,"account_order":` + order + `}`
+		draft := `{"account_order":` + order + `}`
 		settings, _ := json.Marshal(map[string]any{"config_yaml": []byte("policy: " + draft + "\n")})
-		if err := configure(settings); err != nil || state.Config().Policy.Mode != "policy" || len(state.Config().AccountOrder) != 1 {
+		if err := configure(settings); err != nil || state.Config().Policy.Digest == "" || len(state.Config().AccountOrder) != 1 {
 			t.Fatalf("the host's policy did not load: %v %+v", err, state.Config().Policy)
 		}
 		acceptKey("sk-made-up-order")

@@ -1,8 +1,8 @@
 """Checks quota-session statusline, the Codex footer, against a local stub of the proxy: the MCP
 messages Codex CLI 0.177.3 sends, one cached read per host, key and thread at most every 10 s
 however often Codex asks, a fresh read after a switch, a model change or a turn's end, an answer
-within Codex's 5 s even from a proxy that hangs, stale and error states, the accounts alone
-against quota-pilot 0.4.1, and no command or band request ever:
+within Codex's 5 s even from a proxy that hangs, stale and error states,
+and no command or band request ever:
 python3 scripts/test_quota_statusline.py
 
 Nothing of this machine is read and no proxy is reached: the keys, threads and accounts are made
@@ -260,9 +260,9 @@ check(time.time() - started < 3 and flat(tree).startswith('Quota Pilot x••�
 time.sleep(2)
 delay['seconds'] = 0
 # A read that just started after a pause is stale at once when the last answer is over 30 s old.
-tree = qs.draw('session', owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 31, clock.now + 30)
+tree = qs.draw(owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 31, clock.now + 30)
 check(flat(tree) == 'Quota Pilot stale x••• gpt-6.3-astra read 3 min ago the proxy has not answered yet', f'stale after a pause: {flat(tree)!r}')
-tree = qs.draw('session', owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 29, clock.now + 28)
+tree = qs.draw(owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 29, clock.now + 28)
 check('stale' not in flat(tree), f'not stale before: {flat(tree)!r}')
 
 # A proxy that takes the connection and never answers: within 5 s of the read's start the footer
@@ -314,26 +314,6 @@ tree = qs.Statusline({}, Clock()).tree(snapshot())
 check(flat(tree).startswith('Quota Pilot error no proxy address'), f'no address: {flat(tree)!r}')
 tree = qs.Statusline(ENV, Clock()).tree({'thread': {}})
 check(flat(tree) == 'Quota Pilot no Codex thread named: pick Quota Pilot under /statusline' and seen == [], f'no thread: {flat(tree)!r}')
-
-# quota-pilot 0.4.1: no /session; the Codex accounts from /pool and why there is no more, read at
-# most every 10 s like /session, and never the band.
-seen.clear()
-answers.pop(BASE + 'session')
-answers[BASE + 'pool'] = (200, {'schema_version': 1, 'quota_pilot': '0.4.1', 'accounts': [
-    {'id': 'p1', 'label': 'x•••', 'provider': 'codex', 'disabled': False},
-    {'id': 'p2', 'label': 'z•••', 'provider': 'codex', 'disabled': True},
-    {'id': 'p3', 'label': 'a•••', 'provider': 'claude', 'disabled': False}], 'models': []})
-clock = Clock()
-line = qs.Statusline(ENV, clock)
-tree = line.tree(snapshot())
-check(flat(tree) == "Quota Pilot pool only Codex x••• gpt-6.3-astra update quota-pilot to see this thread's account", f'0.4.1: {flat(tree)!r}')
-for _ in range(30):
-    clock.now += 0.3
-    line.tree(snapshot())
-check(len(reads('pool')) == 1 and len(reads()) == 1, f'0.4.1 read once in 9 s: {seen}')
-clock.now += 1.1
-line.tree(snapshot())
-check(len(reads('pool')) == 2, f'and again once 10 s have passed: {seen}')
 
 check(no_writes(), f'no command, band or write ever: {seen}')
 

@@ -2,6 +2,7 @@ package policy
 
 import (
 	"bytes"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strconv"
@@ -18,9 +19,7 @@ func ModelKey(model string) string {
 	return strings.ToLower(strings.TrimSpace(model))
 }
 
-// RFC 8785 for the validated v1 value domain. Names and enum literals contain
-// no controls. Booleans are the JSON literals. All numbers are bounded integers or hundredths in (0,100), so
-// their shortest ECMAScript representation always uses fixed notation.
+// RFC 8785 for validated settings. Go's JSON encoder uses ECMAScript number formatting.
 func canonical(value any) []byte {
 	var b bytes.Buffer
 	appendValue(&b, value)
@@ -62,7 +61,8 @@ func appendValue(b *bytes.Buffer, value any) {
 		}
 		b.WriteByte('"')
 	case float64:
-		b.WriteString(strconv.FormatFloat(v, 'f', -1, 64))
+		number, _ := json.Marshal(v)
+		b.Write(number)
 	case bool:
 		b.WriteString(strconv.FormatBool(v))
 	default:

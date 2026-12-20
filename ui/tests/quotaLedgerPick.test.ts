@@ -518,26 +518,17 @@ describe('the pick in words', () => {
 });
 
 describe('the extra usage line', () => {
-  test('says what was read, apart from the quota, with no amount', () => {
-    const lines = extraLines(ledger(buildLedgerPick(view)));
-    expect(lines).toHaveLength(2);
-    const [alice, bob] = [
-      lines.find((l) => l.includes('was on')),
-      lines.find((l) => l.includes('off')),
-    ];
+  test('shows the three amounts in the reported currency beside the reading and its age', () => {
+    const pick = buildLedgerPick(viewWith((raw) => {
+      Object.assign(raw.serving.rows[0].extra_usage!, {
+        amounts: { currency: 'EUR', decimal_places: 2, monthly_limit: 5000, used_credits: 1250, remaining: 3750 },
+      });
+    }));
+    const lines = [text(ledger(pick))];
+    const alice = lines.find((l) => l.includes('was on'));
     expect(alice).toContain('Extra usage was on, some left');
-    expect(alice).toContain(
-      'An automatic payer rule or a one-time manual choice in a session ' +
-        'can favor this account for extra usage.'
-    );
-    expect(alice).toContain(
-      'Claude may still charge for requests here once included quota runs out.'
-    );
-    expect(bob).toContain('Extra usage: off');
-    expect(bob).not.toMatch(/automatic payer rule|manual choice|Claude may still charge/);
-    for (const line of lines) {
-      expect(line).not.toMatch(/\d+\s*%|[$€£¥]|USD|available|can serve|will be charged|resets?\b/i);
-    }
+    for (const value of ['EUR 50.00', 'EUR 12.50', 'EUR 37.50']) expect(alice).toContain(value);
+    expect(lines[0].match(/EUR/g)).toHaveLength(3);
   });
 
   test('the note sits beside every reading that is on, used up too', () => {
@@ -560,8 +551,6 @@ describe('the extra usage line', () => {
       );
       const line = extraLines(ledger(pick)).find((l) => !l.includes('was on'))!;
       expect(line).toContain(words);
-      expect(line.includes('automatic payer rule')).toBe(note);
-      expect(line.includes('one-time manual choice in a session')).toBe(note);
       expect(line.includes('Claude may still charge')).toBe(note);
     }
     expect(extraUsageKind({ ...view.serving.rows[0].extraUsage!, reasonCode: 'x' })).toEqual({
@@ -575,36 +564,12 @@ describe('the extra usage line', () => {
     expect(extraLines(ledger(buildLedgerPick(view), { pick: { status: 'idle' } }))).toEqual([]);
   });
 
-  for (const [language, automatic, manual, warning] of [
-    ['zh-CN', '自动付费规则', '为单个 session 手动选一次', 'Claude 仍可能对分到这里的请求计费'],
-    [
-      'ru',
-      'автоматическое правило оплаты',
-      'разовый ручной выбор для сессии',
-      'Claude может брать плату',
-    ],
-  ] as const) {
-    test(`names both ways to pick and warns about charges in ${language}`, async () => {
-      await i18n.changeLanguage(language);
-      try {
-        const lines = extraLines(ledger(buildLedgerPick(view)));
-        const note = lines.find((line) => line.includes(automatic));
-        expect(note).toContain(manual);
-        expect(note).toContain(warning);
-      } finally {
-        await i18n.changeLanguage('en');
-      }
-    });
-  }
-
-  test('reads in Traditional Chinese, the note in two parts', async () => {
+  test('shows the last reading and warning in Traditional Chinese', async () => {
     await i18n.changeLanguage('zh-TW');
     try {
       const lines = extraLines(ledger(buildLedgerPick(view)));
       expect(lines.join(' ')).toContain('額外用量：之前讀到已開啟，還有剩');
-      expect(lines.join(' ')).toContain(
-        '依額外用量選帳號時，可套用自動付費規則，或為單一 session 手動選一次。方案內額度用完後，Claude 仍可能對分到這裡的請求計費。'
-      );
+      expect(lines.join(' ')).toContain('方案額度用完後，Claude 仍可能收費。');
       expect(lines.join(' ')).toContain('額外用量：未開啟');
     } finally {
       await i18n.changeLanguage('en');
@@ -782,7 +747,7 @@ describe('the Ledger around the pick', () => {
   test('a fallback within Claude notes model-level cooling, from the host setting alone', () => {
     const within = {
       ...snapshot,
-      config: { ...snapshot.config, fallbackMap: { 'claude-fable-5-2': 'claude-opus-5-5' } },
+      config: { ...snapshot.config, fallbackMap: { 'claude:claude-fable-5-2': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: '' }] } },
     };
     const words = (cooling: boolean | 'unknown' | null) =>
       text(
@@ -794,8 +759,8 @@ describe('the Ledger around the pick', () => {
     expect(words(false)).toContain('model-level-cooling: true on the proxy');
     expect(words('unknown')).toContain('could not check model-level-cooling');
     expect(words(true)).not.toContain('model-level-cooling');
-    expect(withinClaude('claude-fable-5-2', 'claude-opus-5-5')).toBe(true);
-    expect(withinClaude('claude', 'codex:gpt-6-sol')).toBe(false);
+    expect(withinClaude('claude:claude-fable-5-2', 'claude')).toBe(true);
+    expect(withinClaude('claude:*', 'codex')).toBe(false);
   });
 });
 

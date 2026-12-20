@@ -1,24 +1,5 @@
-"""Ticket 40's client gate: the shared selection fixture through every client surface.
-
-Runs plugin/client_gate_test.go on CLIProxyAPI 8.0.66, 8.0.69 and 8.1.23 with the real quota-pool
-(schema 1, schema 2 and --session), quota-session show (a Claude session and a Gemini one) and
-Codex's footer (quota-session statusline) run against the plugin over loopback at each stage, then
-draws every stage's /band answer with the tagged 0.4.1 band and this one. It holds each client to
-what the plugin decided: the account the session is on, quota-pool's order with the real pick
-first, the account whose read fails shown as unknown, no Google account controlled, no stop called
-qualified and no word that nothing was sent. The three hosts must answer alike, since nothing in
-the plugin may tell two builds of one plugin schema apart. Then it serves drifted answers (unknown
-fields, an unknown stop code, another schema, a missing part) to the same clients and both bands.
-Unknown fields change nothing anywhere. The unknown stop is given in the plugin's own sentence by
-quota-session, the footer and this band; the 0.4.1 band, which reads no stop, draws the plain
-answer. Another schema or a missing part is refused by quota-session, shown as an error by the
-footer and as a form the band does not read by both bands; quota-pool --session prints every answer
-as it came. None claims that nothing was sent, and none sends a command.
-
-Requires the local v0.4.1 tag, Go with the three CLIProxyAPI modules in its cache, Python 3.11+ and
-the claude command for the bands; it fetches nothing, starts no proxy and reads nothing of this
-machine: every HOME is a temporary directory and every client environment is built here, with no
-proxy address or key of the user's. python3 scripts/test_client_gate.py
+"""Exercise the current clients on three cached CLIProxyAPI modules and synthetic loopback data.
+Check the plugin's choices on each surface, malformed replies and unknown fields.
 """
 
 import copy
@@ -34,11 +15,71 @@ import tempfile
 import threading
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-from test_upgrade_rollback import drawn, go_env, on_host, release_041, run, statusline_input  # noqa: E402
+def run(args, cwd=None, env=None, stdin=None):
+    result = subprocess.run(args, cwd=cwd, env=env, input=stdin, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise SystemExit(f"{' '.join(map(str, args))}:\n{result.stdout}")
+    return result.stdout
+
+
+def go_env(tmp):
+    env = {k: os.environ[k] for k in ("PATH", "GOCACHE", "GOMODCACHE", "TMPDIR") if k in os.environ}
+    env.update(HOME=str(tmp / "go-home"), GOTOOLCHAIN=os.environ.get("GOTOOLCHAIN", "local"), GOPROXY="off", GOTELEMETRY="off", GOWORK="off")
+    for name in ("GOMODCACHE", "GOCACHE"):
+        if name not in env:
+            env[name] = subprocess.check_output(["go", "env", name], text=True).strip()
+    return env
+
+
+def on_host(tmp, host, env):
+    """This build's plugin built against another CLIProxyAPI, from the module cache only."""
+    plugin = tmp / f"host-{host}" / "plugin"
+    shutil.copytree(ROOT / "plugin", plugin)
+    env = dict(env, GOFLAGS="-mod=mod")
+    run(["go", "mod", "edit", f"-require=github.com/router-for-me/CLIProxyAPI/v8@v{host}"], cwd=plugin, env=env)
+    run(["go", "mod", "tidy"], cwd=plugin, env=env)
+    return plugin
+
+
+def statusline_input(thread):
+    snapshot = {"account": {"rate_limits": []}, "app": {"cli_version": "0.177.3", "display_mode": "standard"},
+                "config": {"statusline_items": []},
+                "thread": {"id": thread, "name": None, "agent": {"state": "ready"},
+                           "model": {"display_name": "gpt-6.3-astra", "id": "gpt-6.3-astra", "provider": "cliproxyapi"},
+                           "workspace": {"cwd": "/made/up"}, "usage": {"context": {}}}}
+    messages = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                                       "clientInfo": {"name": "codex", "version": "0.177.3"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "resources/read",
+         "params": {"uri": "ui://quota-pilot/statusline", "_meta": {"com.openai/codex-statusline-state": snapshot}}},
+    ]
+    return "".join(json.dumps(m) + "\n" for m in messages)
+
+
+def drawn(mod, answers, tmp):
+    """What a band draws on each /band answer, on the terminal and the desktop surface."""
+    tests = mod / "tests"
+    tests.mkdir(exist_ok=True)
+    shutil.copy(ROOT / "scripts/dev/client-band.ts", tests / "client-band.test.ts")
+    (tests / "replies.ts").write_text("export default " + json.dumps(answers) + "\n")
+    env = {k: os.environ[k] for k in ("PATH", "TMPDIR") if k in os.environ}
+    env.update(HOME=str(tmp / "band-home"), CLAUDE_CONFIG_DIR=str(tmp / "band-home/.claude"),
+               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
+    out = run(["claude", "plugin", "test", str(mod)], cwd=mod, env=env)
+    rows = {}
+    for line in out.splitlines():
+        if line.startswith("drawn "):
+            _, name, surface, doc = line.split(" ", 3)
+            rows[f"{name} {surface}"] = json.loads(doc)
+    if len(rows) != 2 * len(answers):
+        raise SystemExit(out)
+    return rows
+
 
 HOSTS = ("8.0.66", "8.0.69", "8.1.23")  # 8.0.69 is plugin/go.mod's
-STAGES = ("pending", "activated", "B listed before A", "B low", "Fable used up on both", "both used up",
+STAGES = ("activated", "B listed before A", "B low", "Fable used up on both", "both used up",
           "every account resting")
 SESSION, THREAD, KEY = "claude:bound", "019a-made-up-thread", "sk-made-up-parity"
 SENT = "nothing was sent"
@@ -170,28 +211,25 @@ def normal(v):
     return v
 
 
-def bands(old, got, tmp):
-    """Every stage's /band answer drawn by the 0.4.1 band and by this one."""
+def bands(got, tmp):
+    """Draw each stage's /band answer on both surfaces."""
     answers = {f"s{i}": got[f"{name} band"]["body"] for i, name in enumerate(STAGES)}
     answers["resting-new-session"] = got["every account resting band new session"]["body"]
     candidate = tmp / "candidate-band"
     for folder in ("hooks", ".claude-plugin", "types"):
         shutil.copytree(ROOT / "mod" / folder, candidate / "mod" / folder)
-    return answers, drawn(old / "mod", answers, tmp), drawn(candidate / "mod", answers, tmp)
+    return answers, drawn(candidate / "mod", answers, tmp)
 
 
-def check_bands(answers, then, now):
+def check_bands(answers, now):
     for key in sorted(now):
         name, surface = key.rsplit(" ", 1)
         snap = answers[name]
         bound = (snap.get("sessions") or {}).get("bound")
         served = labels(snap).get(bound["auth_id"]) if bound else None
-        old, new = then[key], now[key]
-        lost = [w for w in old["words"] if w not in new["words"]]
-        check(not lost and old["buttons"] == new["buttons"] and SENT not in " ".join(new["words"])
-              and (served is None or served in new["words"]),
-              f"band {key}: this band draws all the 0.4.1 band draws, the same buttons{', on ' + served if served else ''}"
-              f"{'' if not lost else ', lost ' + str(lost)}")
+        row = now[key]
+        check(row["words"] and SENT not in " ".join(row["words"])
+              and (served is None or served in row["words"]), f"band {key} shows the serving account")
 
 
 # --- drift: answers no plugin of this build gives ---------------------------------------------
@@ -247,7 +285,7 @@ def run_clients(client, url):
     return got
 
 
-def check_drift(base, client, old, tmp):
+def check_drift(base, client, tmp):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
@@ -282,25 +320,23 @@ def check_drift(base, client, old, tmp):
     for folder in ("hooks", ".claude-plugin", "types"):
         shutil.copytree(ROOT / "mod" / folder, candidate / "mod" / folder)
     answers["plain"] = base["B low band"]["body"]
-    for label, mod in (("0.4.1", old / "mod"), ("this", candidate / "mod")):
-        rows_ = drawn(mod, answers, tmp)
-        for key, r in sorted(rows_.items()):
-            name, surface = key.rsplit(" ", 1)
-            if name == "plain":
-                continue
-            text = " ".join(r["words"])
-            if name == "unknown-fields" or (name == "unknown-stop-code" and label == "0.4.1"):
-                ok = r == rows_[f"plain {surface}"]
-            elif name == "unknown-stop-code":
-                ok = "Quota Pilot \u00b7 a made-up reason" in text
-            else:
-                # The band's own menu and collapse stay; no switch or other action on an account.
-                ok = "not in a form this band reads" in text and "switch" not in [b.lower() for b in r["buttons"]]
-            check(ok and SENT not in text, f"drift band {label} {key}: {text[:160]!r} {r['buttons']}")
+    rows_ = drawn(candidate / "mod", answers, tmp)
+    for key, r in sorted(rows_.items()):
+        name, surface = key.rsplit(" ", 1)
+        if name == "plain":
+            continue
+        text = " ".join(r["words"])
+        if name == "unknown-fields":
+            ok = r == rows_[f"plain {surface}"]
+        elif name == "unknown-stop-code":
+            ok = "Quota Pilot \u00b7 a made-up reason" in text
+        else:
+            # The band's own menu and collapse stay; no switch or other action on an account.
+            ok = "not in a form this band reads" in text and "switch" not in [b.lower() for b in r["buttons"]]
+        check(ok and SENT not in text, f"drift band {key}: {text[:160]!r} {r['buttons']}")
 
 
 def main(tmp):
-    old = release_041(tmp)
     env = go_env(tmp)
     client = client_env(tmp)
     hosts = {}
@@ -315,9 +351,9 @@ def main(tmp):
     for host in ("8.0.66", "8.1.23"):
         gone = [k for k in base if normal(base[k]) != normal(hosts[host][k])]
         check(not gone, f"CLIProxyAPI {host}: every client and every answer as on 8.0.69{'' if not gone else ': ' + ', '.join(gone)[:400]}")
-    answers, then, now = bands(old, base, tmp / "bands")
-    check_bands(answers, then, now)
-    check_drift(base, client, old, tmp / "drift")
+    answers, now = bands(base, tmp / "bands")
+    check_bands(answers, now)
+    check_drift(base, client, tmp / "drift")
     if failures:
         raise SystemExit(f"{len(failures)} failed")
 

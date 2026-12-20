@@ -332,7 +332,7 @@ func durationKind(seconds int) string {
 }
 
 // Only these readings have the meaning understood by weekly clients and the original log.
-func legacyKind(kind string) bool {
+func weeklyViewKind(kind string) bool {
 	return kind == KindFiveHour || kind == KindWeekly || strings.HasPrefix(kind, "7d_")
 }
 
@@ -595,7 +595,7 @@ func ClaudePlan(body []byte) string {
 	return ""
 }
 
-// CodexPlan keeps the 0.4.1 spelling for state and log comparisons.
+// CodexPlan keeps the plan name for state and log comparisons.
 func CodexPlan(body []byte) string {
 	var doc struct {
 		PlanType string `json:"plan_type"`
@@ -668,13 +668,19 @@ func CodexCredits(body []byte) Credits {
 	return Credits{State: "unknown"}
 }
 
-// ExtraUsage is what the latest Claude usage reading of an account says of its extra usage, apart
-// from its included quota. It keeps categories only, never an amount: Enabled is "on", "off" or
-// "unknown", and Left "some", "none" or "unknown". ReasonCode names the reading's state
-// (extraReasons), Params["unproven"] what kept an unverified or partly read one from saying more,
-// and Reason the same in English for a client that does not know the code. No reading permits,
-// prefers or spends anything (docs/architecture.md, "Serving accounts").
+// ExtraAmounts keeps Claude's units. DecimalPlaces gives the scale for display.
+// These figures never participate in permission or routing decisions.
+type ExtraAmounts struct {
+	Currency      string  `json:"currency"`
+	DecimalPlaces int     `json:"decimal_places"`
+	MonthlyLimit  float64 `json:"monthly_limit"`
+	UsedCredits   float64 `json:"used_credits"`
+	Remaining     float64 `json:"remaining"`
+}
+
+// ExtraUsage describes the reading independently of the included quota.
 type ExtraUsage struct {
+	Amounts    *ExtraAmounts     `json:"amounts,omitempty"`
 	Enabled    string            `json:"enabled"`
 	Left       string            `json:"left"`
 	ReadAt     *time.Time        `json:"read_at"`
@@ -695,10 +701,10 @@ var extraReasons = map[string]string{
 	"extra_usage_used_up":      "extra usage is on and its limit is used up",
 }
 
-// extraReading is what one Claude usage answer says of extra usage, in categories only: an
-// ExtraUsage without its age. code is "" for no reading.
+// extraReading belongs to the latest poll and is never persisted.
 type extraReading struct {
 	enabled, left, code, unproven string
+	amounts                       *ExtraAmounts
 }
 
 // plainNumber is a number as the proven answer writes them: no exponent, no quotes.
@@ -709,30 +715,53 @@ var plainNumber = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 var extraMembers = []string{"is_enabled", "monthly_limit", "used_credits", "utilization", "currency",
 	"user_disabled", "spend_limit_reached", "disabled_reason", "daily", "weekly"}
 
-// claudeExtraUsage is what a Claude usage answer says of extra usage, decoded only in the shape
-// one real answer proved (proof P1): the flag, a cap in hundredths of a US dollar, a use on the
-// cap's scale and the percentage that ties them. The first rule that applies decides. Anything
-// outside that shape reads as unverified, or as on with what is left unknown; members whose
-// meaning was never sampled can only withdraw a positive. It compares use with cap and returns
-// categories, never a number.
+var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
+func extraAmounts(m map[string]json.RawMessage) *ExtraAmounts {
+	a := ExtraAmounts{DecimalPlaces: 2}
+	if json.Unmarshal(m["currency"], &a.Currency) != nil || !currencyCode.MatchString(a.Currency) {
+		return nil
+	}
+	if raw, ok := m["decimal_places"]; ok && (string(raw) == "null" || json.Unmarshal(raw, &a.DecimalPlaces) != nil || a.DecimalPlaces < 0 || a.DecimalPlaces > 9) {
+		return nil
+	}
+	limit, validLimit := plainValue(m["monthly_limit"])
+	used, validUse := plainValue(m["used_credits"])
+	if !validLimit || !validUse || limit < 0 || used < 0 {
+		return nil
+	}
+	a.MonthlyLimit, a.UsedCredits, a.Remaining = limit, used, max(0, limit-used)
+	return &a
+}
+
 func claudeExtraUsage(body []byte) extraReading {
-	unverified := func(why string) extraReading {
-		return extraReading{"unknown", "unknown", "extra_usage_unverified", why}
-	}
-	leftUnknown := func(why string) extraReading {
-		return extraReading{"on", "unknown", "extra_usage_left_unknown", why}
-	}
 	doc, twice, ok := jsonMembers(body)
 	if !ok {
 		return extraReading{}
 	}
 	raw, found := doc["extra_usage"]
 	if !found {
-		return extraReading{"unknown", "unknown", "extra_usage_absent", ""}
+		return extraReading{"unknown", "unknown", "extra_usage_absent", "", nil}
 	}
 	m, dup, ok := jsonMembers(raw)
 	if twice["extra_usage"] || !ok || slices.ContainsFunc(extraMembers, func(k string) bool { return dup[k] }) {
-		return unverified("shape")
+		return extraReading{"unknown", "unknown", "extra_usage_unverified", "shape", nil}
+	}
+	r := extraStatus(m)
+	if !dup["decimal_places"] {
+		r.amounts = extraAmounts(m)
+	}
+	return r
+}
+
+// Only the verified combination of flag, cap, use, currency and utilization
+// can yield a positive reading. Displayable figures alone grant nothing.
+func extraStatus(m map[string]json.RawMessage) extraReading {
+	unverified := func(why string) extraReading {
+		return extraReading{"unknown", "unknown", "extra_usage_unverified", why, nil}
+	}
+	leftUnknown := func(why string) extraReading {
+		return extraReading{"on", "unknown", "extra_usage_left_unknown", why, nil}
 	}
 	literal := func(k string) (string, bool) {
 		v, ok := m[k]
@@ -741,7 +770,7 @@ func claudeExtraUsage(body []byte) extraReading {
 	not := func(k, want string) bool { v, ok := literal(k); return ok && v != want }
 	switch flag, _ := literal("is_enabled"); {
 	case flag == "false":
-		return extraReading{"off", "unknown", "extra_usage_off", ""}
+		return extraReading{"off", "unknown", "extra_usage_off", "", nil}
 	case flag != "true":
 		return unverified("flag")
 	case not("user_disabled", "false") || not("disabled_reason", "null"):
@@ -772,9 +801,9 @@ func claudeExtraUsage(body []byte) extraReading {
 	case left == "some" && reached != "false":
 		return leftUnknown("state")
 	case left == "some":
-		return extraReading{"on", "some", "extra_usage_some_left", ""}
+		return extraReading{"on", "some", "extra_usage_some_left", "", nil}
 	}
-	return extraReading{"on", "none", "extra_usage_used_up", ""}
+	return extraReading{"on", "none", "extra_usage_used_up", "", nil}
 }
 
 // jsonMembers is the members of a JSON object by exact name, with the names that appear more than

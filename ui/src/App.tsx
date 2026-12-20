@@ -55,9 +55,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [error, setError] = useState('');
   // The model Settings edits, `provider|model`; the Ledger's link opens Settings on its model.
   const [settingsChoice, setSettingsChoice] = useState('');
-  // Settings' draft lives for the page, so it survives a look at the other views. It is read again
-  // when what runs changes: another boot, or any change in the policy status, a rejection or an
-  // ignored flat field included.
+  // Keep the draft across tabs and refresh it when the running revision changes.
   const editor = usePolicyEditor(
     view === 'settings',
     live ? `${live.bootId}|${JSON.stringify(live.policy)}` : ''
@@ -65,7 +63,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const dirty = editor.dirty;
   useEffect(() => {
     if (!dirty) return;
-    // A draft is never saved, so leaving the page loses it: the browser asks first.
+    // Protect unsaved edits when leaving the page.
     const guard = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);

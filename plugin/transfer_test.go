@@ -15,12 +15,11 @@ import (
 
 // The two existing manual routes across providers under a policy's transfer mode (docs/adr/0015),
 // driven through the band resource, the router, the interceptor and the preview operation as a
-// band and the page reach them. The old rule fixture is the 0.4.1 map that offers "use gpt-5-sol"
-// once Opus is used up; each case changes one thing about it.
+// band and the page reach them.
 
 const (
 	transferSource = "claude-opus-5-5"
-	transferAlert  = "gpt-5-sol"   // the destination the old rule names
+	transferAlert  = "gpt-5-sol"   // the destination the policy names
 	transferMenu   = "gpt-6.1-sol" // another model the band's menu lists
 	transferMain   = `{"tools":[{"name":"Read"}],"messages":[{"role":"user","content":"next"}]}`
 	transferSide   = `{"messages":[{"role":"user","content":"title"}]}`
@@ -120,32 +119,22 @@ func (f *transferFixture) step(draft string) string {
 }
 
 const (
-	oldRule   = "fallback_map:\n  claude: codex:gpt-5-sol\n"
-	kept      = `{"version":1,"fallback_map":{"claude:*":[{"provider":"codex","model":"gpt-5-sol","mode":"ask"}]}}`
-	keptYAML  = "policy:\n  version: 1\n  fallback_map:\n    \"claude:*\": [{provider: codex, model: gpt-5-sol, mode: ask}]\n"
-	otherYAML = "policy:\n  version: 1\n  fallback_map:\n    \"claude:*\": [{provider: codex, model: gpt-6.1-sol, mode: ask}]\n"
+	kept      = `{"fallback_map":{"claude:*":[{"provider":"codex","model":"gpt-5-sol","mode":"ask"}]}}`
+	keptYAML  = "policy:\n  fallback_map:\n    \"claude:*\": [{provider: codex, model: gpt-5-sol, mode: ask}]\n"
+	otherYAML = "policy:\n  fallback_map:\n    \"claude:*\": [{provider: codex, model: gpt-6.1-sol, mode: ask}]\n"
 )
 
 func modeSettings(mode string) string {
-	return "policy:\n  version: 1\n  transfer: {mode: " + mode + "}\n  fallback_map:\n    \"claude:*\": [{provider: codex, model: gpt-5-sol, mode: ask}]\n"
+	return "policy:\n  transfer: {mode: " + mode + "}\n  fallback_map:\n    \"claude:*\": [{provider: codex, model: gpt-5-sol, mode: ask}]\n"
 }
 
-// Before and after conversion the alert follows its own rule and the menu its own: the alert only
-// where the old rule offered it and a policy step still names it; the menu with or without either.
 func TestTransferKeepsBothManualRoutesApart(t *testing.T) {
-	f := newTransferFixture(t, oldRule)
+	f := newTransferFixture(t, keptYAML)
 	if got := f.alert(); got != "codex:"+transferAlert {
-		t.Fatalf("legacy alert %q", got)
+		t.Fatalf("configured alert %q", got)
 	}
-	if got := f.step(kept); got != core.StepLegacyAlert {
-		t.Fatalf("draft step before adoption: %q", got)
-	}
-	f.load(keptYAML)
-	if got := f.alert(); got != "codex:"+transferAlert {
-		t.Fatalf("an equivalent policy lost the alert: %q", got)
-	}
-	if got := f.step(kept); got != core.StepLegacyAlert {
-		t.Fatalf("step after adoption: %q", got)
+	if got := f.step(kept); got != core.StepMappedAlert {
+		t.Fatalf("preview step: %q", got)
 	}
 	// The policy step never runs on its own: the session asks for Opus and no route starts.
 	manualRequest(t, "s1", transferSource, transferMain, "", "")
@@ -162,18 +151,14 @@ func TestTransferKeepsBothManualRoutesApart(t *testing.T) {
 		t.Fatalf("back: %+v", ack)
 	}
 	manualRequest(t, "s1", transferSource, transferMain, "", "")
-	// Back to the four fields: the old rule runs as before, and a later adoption reads it afresh.
-	f.load(oldRule)
-	if got := f.alert(); got != "codex:"+transferAlert {
-		t.Fatalf("downgraded alert %q", got)
+	f.load(otherYAML)
+	if got := f.alert(); got != "codex:"+transferMenu {
+		t.Fatalf("edited alert %q", got)
 	}
 }
 
-// A main turn after an equivalent adoption stops at the kept step silently, as 0.4.1 stopped at the
-// provider boundary: no route note takes the band's place of the "use gpt-5-sol" alert.
 func TestTransferAlertOutlivesAMainTurn(t *testing.T) {
-	f := newTransferFixture(t, oldRule)
-	f.load(keptYAML)
+	f := newTransferFixture(t, keptYAML)
 	route := manualCall[pluginapi.ModelRouteResponse](t, pluginabi.MethodModelRoute, pluginapi.ModelRouteRequest{
 		RequestedModel: transferSource, SourceFormat: "claude", Headers: http.Header{"X-Claude-Code-Session-Id": {"s1"}},
 		Body: []byte(transferMain), AvailableProviders: []string{"claude", "codex"},
@@ -186,7 +171,7 @@ func TestTransferAlertOutlivesAMainTurn(t *testing.T) {
 	status, doc := previewDraft(t, kept, opusRequest)
 	walk := doc.Get("preview.replacement")
 	if status != 200 || walk.Get("reason_code").Str != core.ReplaceStepStopped ||
-		walk.Get("steps.0.outcome").Str != core.StepStopped || walk.Get("steps.0.reason_code").Str != core.StepLegacyAlert {
+		walk.Get("steps.0.outcome").Str != core.StepStopped || walk.Get("steps.0.reason_code").Str != core.StepMappedAlert {
 		t.Fatalf("walk under the running policy: %d %s", status, walk.Raw)
 	}
 	v := f.session()
@@ -198,113 +183,24 @@ func TestTransferAlertOutlivesAMainTurn(t *testing.T) {
 	}
 }
 
-// Each case changes one thing about an equivalent adoption; none of them may show the alert.
-func TestTransferAlertNeedsTheOldRule(t *testing.T) {
-	for _, tc := range []struct {
-		name, legacy, policy, draft, step string
-	}{
-		{"new destination", oldRule, otherYAML,
-			`{"version":1,"fallback_map":{"claude:*":[{"provider":"codex","model":"gpt-6.1-sol","mode":"ask"}]}}`, core.StepCrossing},
-		{"broader scope, same target", "fallback_map:\n  claude-opus: codex:gpt-5-sol\n", keptYAML, kept, core.StepCrossing},
-		{"lost original evidence", "", keptYAML, kept, core.StepCrossing},
-		{"manual", oldRule, modeSettings("manual"),
-			`{"version":1,"transfer":{"mode":"manual"},"fallback_map":{"claude:*":[{"provider":"codex","model":"gpt-5-sol","mode":"ask"}]}}`, core.StepTransferManual},
-		{"off", oldRule, modeSettings("off"),
-			`{"version":1,"transfer":{"mode":"off"},"fallback_map":{"claude:*":[{"provider":"codex","model":"gpt-5-sol","mode":"ask"}]}}`, core.StepTransferOff},
-		{"alias", oldRule, "policy:\n  version: 1\n  fallback_map:\n    \"claude:*\": [{provider: codex, model: gpt-5-sol-0908, mode: ask}]\n",
-			`{"version":1,"fallback_map":{"claude:*":[{"provider":"codex","model":"gpt-5-sol-0908","mode":"ask"}]}}`, core.StepCrossing},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newTransferFixture(t, tc.legacy)
-			if got := f.step(tc.draft); got != tc.step {
-				t.Fatalf("draft step %q, want %q", got, tc.step)
-			}
-			f.load(tc.policy)
-			if got := f.alert(); got != "" {
-				t.Fatalf("alert %q", got)
-			}
-			if got := f.step(tc.draft); got != tc.step {
-				t.Fatalf("step %q, want %q", got, tc.step)
-			}
-			manualRequest(t, "s1", transferSource, transferMain, "", "")
-		})
+func TestMappedAlertFollowsTransferModeAndTargetQuota(t *testing.T) {
+	f := newTransferFixture(t, keptYAML)
+	for _, mode := range []string{"manual", "off"} {
+		f.load(modeSettings(mode))
+		if f.alert() != "" {
+			t.Fatalf("alert in %s mode", mode)
+		}
 	}
-	// A narrower source keeps the alert the old rule showed for Opus.
-	f := newTransferFixture(t, "fallback_map:\n  claude-opus: codex:gpt-5-sol\n")
-	f.load("policy:\n  version: 1\n  fallback_map:\n    \"claude:claude-opus-5-5\": [{provider: codex, model: gpt-5-sol, mode: ask}]\n")
-	if got := f.alert(); got != "codex:"+transferAlert {
-		t.Fatalf("narrower source lost the alert: %q", got)
-	}
-	// A restart while the policy runs keeps the record; one saved under other settings does not count.
-	saved := state.Export()
-	state = core.New("boot", func() time.Time { return f.now })
-	f.load("policy:\n  version: 1\n  fallback_map:\n    \"claude:claude-opus-5-5\": [{provider: codex, model: gpt-5-sol, mode: ask}]\n")
-	state.Import(saved)
-	f.accounts()
-	if got := f.alert(); got != "codex:"+transferAlert {
-		t.Fatalf("restart lost the record: %q", got)
-	}
-	state = core.New("boot", func() time.Time { return f.now })
-	f.load("")
-	state.Import(saved)
-	f.accounts()
-	f.load("policy:\n  version: 1\n  fallback_map:\n    \"claude:claude-opus-5-5\": [{provider: codex, model: gpt-5-sol, mode: ask}]\n")
-	if got := f.alert(); got != "" {
-		t.Fatalf("a record saved under other settings minted the alert: %q", got)
+	f.load(keptYAML)
+	f.now = f.now.Add(time.Minute)
+	manualWeek(t, f.now, "b", "codex", 0)
+	if f.alert() != "" {
+		t.Fatal("offered a used-up destination")
 	}
 }
 
-// A start whose policy file is rejected keeps the saved record pending, unused: the next policy
-// keeps it under the same checks, any other settings drop it.
-func TestTransferAlertSurvivesARejectedStart(t *testing.T) {
-	restart := func(f *transferFixture, saved core.Persisted) {
-		t.Helper()
-		state = core.New("boot", func() time.Time { return f.now })
-		raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("policy:\n  version: 1\n  fallback_mapp: {}\n")})
-		if err := configure(raw); err != nil {
-			t.Fatal(err)
-		}
-		if st := state.Build().Policy; st.Rejection == nil || st.Mode != "safe" {
-			t.Fatalf("typo not rejected: %+v", st)
-		}
-		state.Import(saved)
-		f.accounts()
-	}
-	for _, tc := range []struct {
-		name, next, draft, step, alert string
-	}{
-		{"corrected policy", keptYAML, kept, core.StepLegacyAlert, "codex:" + transferAlert},
-		{"policy without the step", otherYAML,
-			`{"version":1,"fallback_map":{"claude:*":[{"provider":"codex","model":"gpt-6.1-sol","mode":"ask"}]}}`, core.StepCrossing, ""},
-		{"deliberate other settings", "", kept, core.StepCrossing, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newTransferFixture(t, oldRule)
-			f.load(keptYAML)
-			restart(f, state.Export())
-			if got := f.alert(); got != "" {
-				t.Fatalf("alert under the rejected start: %q", got)
-			}
-			// A second rejected start still finds the record in the saved state.
-			restart(f, state.Export())
-			f.load(tc.next)
-			if tc.next == "" {
-				f.load(keptYAML)
-			}
-			if got := f.alert(); got != tc.alert {
-				t.Fatalf("alert %q, want %q", got, tc.alert)
-			}
-			if got := f.step(tc.draft); got != tc.step {
-				t.Fatalf("step %q, want %q", got, tc.step)
-			}
-		})
-	}
-}
-
-// Off turns away every route to another provider, from either band, suspends a running one before
-// another request goes out, and keeps Back and the account switch. Manual keeps the menu alone.
 func TestTransferOffStopsCrossingsAndKeepsBack(t *testing.T) {
-	f := newTransferFixture(t, oldRule)
+	f := newTransferFixture(t, keptYAML)
 	if ack := f.route(transferMenu); ack.Status != "applied" {
 		t.Fatalf("menu route: %+v", ack)
 	}
@@ -352,7 +248,7 @@ func TestTransferOffStopsCrossingsAndKeepsBack(t *testing.T) {
 	if status, _ := previewDraft(t, kept, opusRequest); status != 200 {
 		t.Fatal(status)
 	}
-	raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("policy: {version: 1, transfer: {mode: off, remind_below_percent: 5}}")})
+	raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte("policy: {transfer: {mode: off, remind_below_percent: 5}}")})
 	if err := configure(raw); err != nil {
 		t.Fatal(err)
 	}
@@ -371,13 +267,13 @@ func TestTransferOffStopsCrossingsAndKeepsBack(t *testing.T) {
 
 // A reminder threshold is kept, sends nothing, and says so in the preview.
 func TestTransferReminderStaysInactive(t *testing.T) {
-	f := newTransferFixture(t, oldRule)
-	status, doc := previewDraft(t, `{"version":1,"transfer":{"remind_below_percent":20}}`,
+	f := newTransferFixture(t, keptYAML)
+	status, doc := previewDraft(t, `{"transfer":{"remind_below_percent":20}}`,
 		opusRequest)
 	if status != 200 || doc.Get("preview.reminder.code").Str != "reminder_unavailable" || doc.Get("preview.reminder.below_percent").Int() != 20 {
 		t.Fatalf("%d %s", status, doc.Raw)
 	}
-	f.load("policy: {version: 1, transfer: {remind_below_percent: 20}}")
+	f.load("policy: {transfer: {remind_below_percent: 20}}")
 	if v := f.session(); v.Fallback != nil || v.RouteNote != "" {
 		t.Fatalf("a reminder acted: %+v", v)
 	}

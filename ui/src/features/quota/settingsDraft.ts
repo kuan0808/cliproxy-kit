@@ -1,5 +1,5 @@
 /**
- * Settings' draft: a policy staged in this page, edited here and written nowhere. Every function
+ * Settings' draft: a policy staged in this page, edited here until Save. Every function
  * returns a new policy and leaves the one given unchanged, so the draft keeps its undo history and
  * the policy it started from stays as it was.
  *
@@ -239,27 +239,6 @@ export const applyExample = (policy: Effective, provider: string, model: string)
   const example = exampleFor(provider, model);
   return example ? withSteps(policy, provider, model, structuredClone(example.steps)) : policy;
 };
-
-/**
- * The draft a preview of the account order can send: the options this build runs only at their
- * defaults (`options[name] === false`) taken from `defaults`, so a staged replacement list, which
- * the plugin cannot run yet, does not turn the whole draft away. Null when nothing is left out.
- */
-export function runnable(
-  policy: Effective,
-  defaults: Effective,
-  options: Record<string, boolean>
-): Effective | null {
-  const next = copy(policy) as unknown as Record<string, unknown>;
-  const base = defaults as unknown as Record<string, unknown>;
-  let changed = false;
-  for (const [name, on] of Object.entries(options)) {
-    if (on || !(name in base) || stable(next[name]) === stable(base[name])) continue;
-    next[name] = structuredClone(base[name]);
-    changed = true;
-  }
-  return changed ? (next as unknown as Effective) : null;
-}
 
 // ---------- one value: the waiting times and context limits ----------
 

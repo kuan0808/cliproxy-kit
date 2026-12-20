@@ -680,9 +680,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     seen.live = await read($, liveA)
-    // A reload keeps the band's state, perhaps an older version's, but none of the module's
-    // timers or the actions it was running: a handoff it stopped gives its message back. An
-    // older version's question about a held message, or press, is not asked again.
+    // A reload stops timers and actions. Return a held message after an interrupted handoff.
     const before = await read($, uiA)
     await update($, cacheA, c => ({ ...EMPTY_CACHE, ...c }))
     await update($, uiA, (u: UiState): UiState => ({

@@ -627,8 +627,7 @@ func TestABoundSessionMeetsThePreferenceOnlyWhenItsAccountRunsOut(t *testing.T) 
 	}
 }
 
-// The selector association lives in the state file only, as a hash, and an older plugin's rewrite
-// drops it: nothing else shows the caller scope or its hash.
+// Only the state file keeps the selector association, as a hash.
 func TestSelectorsPersistAsAHashOnly(t *testing.T) {
 	f := newExtraFix(t)
 	f.rules(f.rule("c", xOpus))
@@ -664,18 +663,6 @@ func TestSelectorsPersistAsAHashOnly(t *testing.T) {
 	d, _ = g.turn(abc, nil)
 	g.want(d, "c", ExtraUsageAutomatic, "")
 
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(saved, &doc); err != nil {
-		t.Fatal(err)
-	}
-	delete(doc, "selectors")
-	downgraded, _ := json.Marshal(doc)
-	g = restore(t, downgraded)
-	d, _ = g.turn(abc, nil)
-	g.want(d, "a", ExtraUsageUnavailable, ExtraInactive)
-	if d.ExtraUsageCheck.Params["why"] != SelectorUnknown {
-		t.Fatalf("check %+v", d.ExtraUsageCheck)
-	}
 }
 
 // The session keeps what its last main pick made of the preference, in memory.

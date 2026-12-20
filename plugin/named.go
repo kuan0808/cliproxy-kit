@@ -74,62 +74,8 @@ func loadNamedLocked() {
 	if raw, errRead := os.ReadFile(namedPath()); errRead == nil {
 		_ = json.Unmarshal(raw, &named)
 	}
-	if taken := migrateNamedLocked(); len(taken) > 0 {
-		if namedDirty = !saveNamedLocked(); !namedDirty {
-			for _, path := range taken {
-				_ = os.Remove(path)
-			}
-		}
-	}
 	// What has run out leaves the file too, though nothing may be said again.
 	namedDirty = trimNamedLocked(time.Now()) || namedDirty
-}
-
-// migrateNamedLocked takes what 0.1.6 kept in two files: what sessions said, a band's session
-// ("origin": "remote", from another device) with its current title and one named by its requests
-// with its first, and where each session's folder was placed; what the store knows already stays.
-// It returns the files it read whole, to remove once the store is written; one it could not read
-// stays, and is tried again at the next start.
-func migrateNamedLocked() (taken []string) {
-	read := func(name string, into any) {
-		path := filepath.Join(usageDir(), name)
-		if raw, errRead := os.ReadFile(path); errRead == nil && json.Unmarshal(raw, into) == nil {
-			taken = append(taken, path)
-		}
-	}
-	var said map[string]namedSession
-	var places map[string]placedProject
-	read("named-sessions.json", &said)
-	read("projects.json", &places)
-	for id, s := range said {
-		if s.Origin == "remote" {
-			s.Origin, s.Remote, s.Placed = "", true, s.Cwd != ""
-		} else {
-			s.Title, s.Asked = "", s.Title
-		}
-		// What the store says already wins; what only the old file says fills in.
-		cur, had := named[id]
-		if !had {
-			named[id] = s
-			continue
-		}
-		cur.Title, cur.Asked = cmp.Or(cur.Title, s.Title), cmp.Or(cur.Asked, s.Asked)
-		cur.Cwd, cur.Root, cur.Origin = cmp.Or(cur.Cwd, s.Cwd), cmp.Or(cur.Root, s.Root), cmp.Or(cur.Origin, s.Origin)
-		cur.Remote, cur.Placed, cur.At = cur.Remote || s.Remote, cur.Placed || s.Placed, max(cur.At, s.At)
-		named[id] = cur
-	}
-	now := time.Now().UnixMilli()
-	for id, p := range places {
-		s, had := named[id]
-		if !had {
-			s.At = now
-		}
-		if s.Place == nil {
-			s.Place = &p
-		}
-		named[id] = s
-	}
-	return taken
 }
 
 // trimNamedLocked drops what has run out and, past the bound on what clients can make the store

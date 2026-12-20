@@ -110,8 +110,6 @@ func TestClientGate(t *testing.T) {
 		}
 		state.Observe(core.Usage{Provider: "gemini", Model: "gemini-pro", AuthID: g, SessionID: "gemini:made-up", RequestedAt: time.Now()})
 
-		// The four flat settings' fallback, as a 0.4.1 user runs it, with Fable used up on both.
-		paritySettings(t, "fallback_map: {claude-fable: "+contractModel+"}\n")
 		acceptKey(parityKey)
 		h.usage[a], h.usage[b] = gateUsage(60, 30, 100, 24*time.Hour), gateUsage(60, 30, 100, 3*24*time.Hour)
 		read()
@@ -121,7 +119,7 @@ func TestClientGate(t *testing.T) {
 		for _, r := range state.BuildForModel("claude", contractModel, "").Serving.Rows {
 			refs[r.ID] = r.Reference
 		}
-		draft := fmt.Sprintf(`{"version":1,"account_order":{"claude":{"by":"listed","accounts":[%q,%q]}},`+
+		draft := fmt.Sprintf(`{"account_order":{"claude":{"by":"listed","accounts":[%q,%q]}},`+
 			`"fallback_map":{"claude:claude-fable*":[{"provider":"claude","model":%q,"mode":"auto"},{"provider":"codex","model":"gpt-6.3-astra","mode":"ask"}]}}`,
 			refs[b], refs[a], contractModel)
 
@@ -136,7 +134,6 @@ func TestClientGate(t *testing.T) {
 		// the owned session) and holds them to each other; pick is the real pick of a new session,
 		// "" where none is asked.
 		stage := func(name, model, pick string) {
-			rec.put(name+" mode", state.Config().Policy.Mode)
 			rec.put(name+" served", served)
 			band := clientGateRead(t, rec, name+" band", "/v0/resource/plugins/quota-pilot/band",
 				http.Header{"X-Band-Session": {clientGateSession}, "X-Band-Model": {model}}, nil)
@@ -147,7 +144,7 @@ func TestClientGate(t *testing.T) {
 				url.Values{"model": {model}, "window": {"7d"}, "floor": {"25"}})
 			if clients != "" {
 				got := &parityRecord{}
-				rehearsalClients(t, got, strings.ReplaceAll(clients, "{model}", model))
+				runGateClients(t, got, strings.ReplaceAll(clients, "{model}", model))
 				for _, n := range got.names {
 					rec.put(name+" "+n, got.got[n])
 				}
@@ -214,19 +211,8 @@ func TestClientGate(t *testing.T) {
 			}
 		}
 
-		// The file holds the policy, but the proxy has not loaded it yet: everything still runs the
-		// flat fallback, a header-only first turn included, and the band reads no transfer mode.
-		if got := gateRoute(t, "pending", false); got != contractModel {
-			t.Errorf("before activation a header-only Fable turn routes to %q, want the flat map's %s", got, contractModel)
-		}
-		own()
-		stage("pending", contractModel, "")
-		if state.Config().Policy.Mode == "policy" {
-			t.Errorf("the policy ran before the proxy loaded it")
-		}
-
 		settings, _ := json.Marshal(map[string]any{"config_yaml": []byte("policy: " + draft + "\n")})
-		if err := configure(settings); err != nil || state.Config().Policy.Mode != "policy" {
+		if err := configure(settings); err != nil || state.Config().Policy.Digest == "" {
 			t.Fatalf("the policy did not load: %v %+v", err, state.Config().Policy)
 		}
 		if got := gateRoute(t, "activated", false); got != "" {

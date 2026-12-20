@@ -78,7 +78,7 @@ func decode(n *yaml.Node, f *field, path string) (any, []*Problem) {
 			return nil, problems
 		}
 		return values, nil
-	case f.Type == "integer" || f.Type == "number" || path == "policy.version":
+	case f.Type == "integer" || f.Type == "number":
 		if value, problem := number(n, f, path); problem != nil {
 			return nil, []*Problem{problem}
 		} else {
@@ -212,18 +212,10 @@ func number(n *yaml.Node, f *field, path string) (any, *Problem) {
 	if !ok {
 		return nil, &Problem{path, "expected_number"}
 	}
-	if f.MultipleOf != 0 {
-		step, _ := new(big.Rat).SetString(fmt.Sprint(f.MultipleOf))
-		if !new(big.Rat).Quo(exact, step).IsInt() {
-			return nil, &Problem{path, "precision"}
-		}
-	} else if !exact.IsInt() {
+	if f.Type == "integer" && !exact.IsInt() {
 		return nil, &Problem{path, "expected_integer"}
 	}
 	val, _ := exact.Float64()
-	if f.Const != nil && val != f.Const {
-		return nil, &Problem{path, "unsupported_version"}
-	}
 	if f.Minimum != nil && val < float64(*f.Minimum) || f.Maximum != nil && val > float64(*f.Maximum) ||
 		f.ExclusiveMinimum != nil && val <= float64(*f.ExclusiveMinimum) || f.ExclusiveMaximum != nil && val >= float64(*f.ExclusiveMaximum) {
 		return nil, &Problem{path, "out_of_range"}

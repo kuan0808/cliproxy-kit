@@ -24,6 +24,10 @@ func Offline() {
 		}
 		return dial(ctx, network, addr)
 	}
+	// The HTTPS handler owns that protocol. Disable automatic HTTP/2
+	// registration so it cannot compete for the same slot on the first dial.
+	tr.Protocols = new(http.Protocols)
+	tr.Protocols.SetHTTP1(true)
 	tr.RegisterProtocol("https", versionChecks{})
 	http.DefaultTransport = tr
 }

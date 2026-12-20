@@ -31,11 +31,10 @@ filter, the search and the window you look at, and it opens as you left it.
 - **Likely pick:** choose a model above the Ledger to see which account a new session would likely
   get and why, against the account ranked after it. Choose a session in use as well to see what its
   next request would meet, with its bound account and the one that would take over. The accounts
-  follow that order, each with why it ranks there. A Claude account adds its extra usage reading as
-  a line of its own, with no amount. When extra usage is on, the Ledger explains both ways a
-  payer rule can favor this account, automatically or through the verified session owner's
-  [one-time choice on the band](architecture.md#manual-extra-usage). Claude may still charge
-  for requests on this account once included quota runs out, even with both permissions off.
+  follow that order. Each serving Claude account shows its extra usage state and reading age.
+  When Claude supplies the amounts, the Ledger shows the monthly limit, used and remaining
+  amounts in that currency. Claude may charge once included quota runs out, even with
+  both payer permissions off.
   Choosing a model in the Ledger reads the pick and changes nothing. When
   every account offered rests, it says right under the heading that the original order stands and
   may still pick a resting account; when the proxy holds back every account, it says about how long
@@ -75,31 +74,16 @@ filter, the search and the window you look at, and it opens as you left it.
   are not counted. Nothing moves a session to or from a Google product: a replacement step there
   stops its list with the reason, Settings shows a rule kept for one as never run, and the band's
   route command and `quota-session` turn a Google session or destination away in words. A route
-  to one that an earlier version saved is kept but not followed, and the band says so: press
+  to one stays inactive. Press
   **back** in the band to clear it. See
   [providers whose quota is not read](architecture.md#providers-whose-quota-is-not-read).
-- **Settings:** stage a draft of a provider's account order and of what replaces a model when it is
-  used up, and compare the pick it gives with the one running now, from the plugin's own preview.
-  Drag an item or use its arrow buttons; focus stays on the moved item and its new place is read
-  out. Undo, Discard changes and Restore defaults act on the draft only. Nothing here is saved:
-  the page holds the draft, marks the Settings tab while it differs and asks before you leave.
-  A replacement list's steps on the same provider would run once the draft is in the policy
-  file, and a model of another provider stays inactive in it, with the reason.
-  **Across providers** chooses for every model whether the band keeps its `use <model>` alert and
-  switch menu, the menu alone, or neither. **Quota and waiting** holds the
-  timings every model shares (the 5-hour floor, reading interval, idle switches, retry and rests)
-  and, apart from them, one model's context limit: each field gives its range, unit and effect
-  now, a value the plugin turns away is named at its field, and the bar's
-  **Go to the first of N problems** reaches the first from either section. An emptied field stays empty, never zero; an empty context
-  limit uses the built-in size. Search settings from the page's search box. Settings opens from the Ledger's footer and from its
-  likely pick; **Plugin settings** still opens the panel's own page, asking first while a
-  draft is unsaved. The other views keep showing what runs. Settings only exports: it names the
-  proxy's CLIProxyAPI version and says a guarded save is not verified there. **Export current
-  settings (backup)** reads the plugin settings from the proxy's file and gives `policy` and the
-  four fields as the host reports their values, without the draft, defaults or the proxy's other keys, or says
-  there is no exact backup. **Export draft** gives the draft at `plugins.configs.quota-pilot.policy`
-  with where to put it and how to check it took effect. Neither changes the proxy.
-  **Download** saves the backup as `quota-pilot-backup.yaml`. Copy the draft separately.
+- **Settings** lets you edit account order, replacement models, quotas and retry timings.
+  Select a model to compare the draft pick with the running pick. Other views keep showing
+  the active settings. **Undo** and **Discard changes** affect the draft. **Restore defaults**
+  puts the defaults in the draft. Press **Save** to write it through the proxy.
+  The page waits for the proxy to apply the saved revision. On rejection it shows the reason
+  and keeps your edits. Correct the field and save again. Use **Check again** if the proxy
+  has not confirmed the result. A conflict leaves the draft in place for review.
 - **Claude extra usage** in Settings. Search for `claude_extra_usage`, open the result and
   select **Add Claude extra usage rule**. Edit or remove existing
   [payer rules](architecture.md#payer-rules) under **Accounts and models**. Choose an exact Claude model,
@@ -109,12 +93,11 @@ filter, the search and the window you look at, and it opens as you left it.
   **Switch by hand** and **Automatic preference** start off. Changing the model, account or
   selector turns both off. Both apply only in standard mode. Manual use also needs the session
   owner's **Prefer** choice for the next main turn. Compare the draft with the running policy.
-  Exporting grants nothing. The plugin must load the reviewed file.
+  **Save** writes the rule. It takes effect only after a successful reload.
   If a selector is missing, verify the new one after an authenticated request and grant permission
   again. If Settings cannot read the selectors or accounts, the switches stay locked until a
   successful update. Edit a duplicate rule instead of adding it again. For an invalid mode,
-  remove the rule or fix the YAML. If a backup fails on an unexpected field, correct or remove
-  the named field in that rule in `config.yaml`.
+  remove the rule or correct its fields in the file.
 - **Local tools** (in Settings): setup examples to copy into your own clients, made from choices
   in the page, which sends nothing and asks for no key or address. For Claude Code, the
   `/config` steps for the band's [two settings](configuration.md#band-settings) under their own titles,
@@ -149,11 +132,10 @@ filter, the search and the window you look at, and it opens as you left it.
 
 ## Serving accounts
 
-From 0.5.0, use the management key to request a
+Use the management key to request a
 [snapshot for one model](architecture.md#serving-accounts). To check Astra, send
 `GET /v0/management/quota-pilot/snapshot?provider=codex&model=gpt-6.3-astra`.
 Read `serving.accounts` for the count and `serving.health` for Astra's quota verdict.
-Older builds can ignore the query parameters. A snapshot without `serving` gives no model verdict.
 
 In `serving.rows`, an enabled Sol-only sign-in appears as `not_registered` and contributes
 nothing to Astra's count or verdict. Its quota can still keep `providers.codex.health` at
@@ -169,15 +151,17 @@ says which: `extra_usage_some_left` (on, some of its limit left), `extra_usage_u
 limit used up), `extra_usage_left_unknown` (on, what is left not known), `extra_usage_off`,
 `extra_usage_unverified` (the reading mentions extra usage in a form not proven),
 `extra_usage_absent` (it does not mention it) or `extra_usage_unread` (no reading yet). The row
-shows categories and when they were read (`read_at`, `stale`), never an amount. A preference requires
-a payer rule (see [policy v1](configuration.md#policy-v1)). The reading stays in memory.
+shows the state and age (`read_at`, `stale`). Its optional `amounts` gives `currency`,
+`decimal_places`, `monthly_limit`, `used_credits` and `remaining`. Divide by ten raised to
+`decimal_places` for display. A [payer rule](configuration.md#claude-extra-usage) governs
+preference separately. Amounts stay in memory and in the live page.
 
 The same snapshot has a `preview`: which account a request for the model would get now, and why,
 read from the decision the scheduler itself takes. Add `session=<Claude Code session id>` to see
 that session's next request instead of a new session's. `outcome` says whether the pick keeps the
 bound account, picks one or holds the request for a retry, and `rows` list every account in pick
 order with a `reason_code` such as `used_up` or `ready`, the window it is about, when its reading
-was taken (`read_at`) and the English `reason` older readers show. `offer` is `assumed`: the proxy
+was taken (`read_at`) and the English `reason`. `offer` is `assumed`. The proxy
 can still leave out an account that cools down, which only the real pick sees. A preview reads
 nothing new and changes nothing, and never chooses an account for its Claude extra usage
 (`extra_usage_permission: unavailable`): a payer rule can do so only at the real pick. With
@@ -203,7 +187,7 @@ because it identifies the same account across sign-ins.
 - **The forecast is the pace continued,** not a guess at your week: it spends first the account
   whose week resets soonest, refills only the 5-hour and weekly windows, and counts each
   account as 100%, so it makes none for accounts on different plans. A model's week counts the
-  accounts the proxy serves that model with. Fable's week before quota-pilot 0.2.3 recorded it
+  accounts the proxy serves that model with. Fable's week before its first reading
   is estimated from Fable requests and drawn dotted with **Details** on. See
   [quota left over time](architecture.md#quota-left-over-time).
 - **Fast modes:** Codex's Fast (`service_tier = "fast"`) uses included limits 2.5 times as fast, and

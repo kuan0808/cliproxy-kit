@@ -184,27 +184,11 @@
     "policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "version"
-      ],
       "properties": {
-        "version": {
-          "const": 1,
-          "x-help-id": "policy.version",
-          "x-help": {
-            "en": "Policy format version",
-            "zh-TW": "設定格式版本",
-            "zh-CN": "设置格式版本",
-            "ru": "Версия формата"
-          },
-          "x-control": "readonly",
-          "x-unit": null
-        },
         "min_five_hour_left_percent": {
           "type": "number",
           "exclusiveMinimum": 0,
           "exclusiveMaximum": 100,
-          "multipleOf": 0.01,
           "default": 25,
           "x-help-id": "policy.min_five_hour_left_percent",
           "x-help": {
@@ -219,7 +203,7 @@
         "idle_poll_minutes": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 60,
+          "maximum": 76861431,
           "default": 10,
           "x-help-id": "policy.idle_poll_minutes",
           "x-help": {

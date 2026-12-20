@@ -60,43 +60,6 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   word-break: keep-all;
 }
 
-/* ---------- what runs and who edits it ---------- */
-
-.surface {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 16px;
-  border: 1px solid var(--border-color);
-  border-radius: $radius-lg;
-  background: var(--bg-quinary);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.surfaceHead {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 650;
-  color: var(--text-primary);
-}
-
-.surfaceBody {
-  margin: 0;
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.surfaceFoot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 16px;
-  margin: 0;
-  color: var(--text-secondary);
-}
-
 /* ---------- which model ---------- */
 
 .modelRow {
@@ -469,6 +432,10 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 /* ---------- actions on the draft ---------- */
 
 .bar {
+  position: sticky;
+  bottom: 8px;
+  z-index: 2;
+  box-shadow: 0 4px 18px rgb(0 0 0 / 8%);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -490,6 +457,9 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
 .state {
+  flex: 1 1 auto;
+  max-width: 44ch;
+  overflow-wrap: anywhere;
   font-size: 12.5px;
   color: var(--text-secondary);
 
@@ -504,7 +474,6 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   flex-direction: column;
   gap: 8px;
   flex: 1 1 100%;
-  // An export's YAML scrolls in its own box rather than widening the bar on a phone.
   min-width: 0;
   padding-top: 10px;
   border-top: 1px solid var(--border-color);
@@ -717,6 +686,21 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
     padding-inline: 14px;
   }
 
+  .barEnd {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .state {
+    flex-basis: 100%;
+    max-width: none;
+
+    &:empty {
+      display: none;
+    }
+  }
+
   .modelRow {
     flex-wrap: wrap;
 
@@ -779,19 +763,6 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 }
 
-/* ---------- the exports ---------- */
-
-.exportTitle {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 650;
-  color: var(--text-primary);
-
-  &:focus {
-    outline: none;
-  }
-}
-
 .yaml {
   max-height: 320px;
   margin: 0;
@@ -812,8 +783,6 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 }
 
-/* ---------- a save: where it stands, and its confirmation ---------- */
-
 // The draft's controls sit in a fieldset only so a save under way can disable them all at once.
 .lock {
   // Spaces its cards as the page spaces them.
@@ -828,240 +797,6 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   // A save under way: the controls still read, dimmed as the mockup draws them.
   &:disabled {
     opacity: 0.82;
-  }
-}
-
-// Where a save stands, and below it a conflict's comparison when one is open.
-.saveWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.saveStatus {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 16px;
-  border: 1px solid var(--border-color);
-  border-radius: $radius-lg;
-  background: var(--bg-primary);
-  font-size: 12.5px;
-  line-height: 1.5;
-
-  &[data-warn] {
-    border-color: color-mix(in srgb, var(--warning-text) 45%, var(--border-color));
-  }
-
-  .buttons {
-    margin-top: 4px;
-  }
-}
-
-.saveHead {
-  margin: 0;
-  font-size: 14.5px;
-  font-weight: 700;
-  line-height: 1.4;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-
-.saveBody {
-  margin: 0;
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.changes {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-}
-
-.change {
-  display: grid;
-  grid-template-columns: minmax(0, 15em) minmax(0, 1fr);
-  gap: 2px 16px;
-  padding: 8px 0;
-  border-top: 1px solid var(--border-color);
-
-  &:last-child {
-    border-bottom: 1px solid var(--border-color);
-  }
-
-  dt {
-    font-weight: 650;
-    color: var(--text-primary);
-    overflow-wrap: anywhere;
-  }
-
-  dd {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-}
-
-.changeWhen {
-  display: inline-block;
-  min-width: 3.5em;
-  margin-right: 8px;
-  font-weight: 400;
-  color: var(--text-secondary);
-}
-
-.changeBefore {
-  color: var(--text-secondary);
-}
-
-.changeAfter {
-  font-weight: 650;
-  color: var(--text-primary);
-}
-
-.adopt {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: var(--bg-secondary);
-}
-
-.adoptTitle {
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-
-  input {
-    margin: 0;
-  }
-}
-
-/* ---------- a conversion or a cleanup: the file before and after, side by side ---------- */
-
-.convertColumns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18em), 1fr));
-  gap: 8px 12px;
-
-  > div {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-}
-
-.convertHead {
-  font-weight: 650;
-}
-
-.convertDiffers {
-  margin-left: 8px;
-  font-weight: 400;
-  color: var(--warning-text);
-}
-
-.convertNotes {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding-left: 1.2em;
-  list-style: disc;
-}
-
-/* ---------- a conflict: the file, the draft and a choice for each setting ---------- */
-
-// The comparison opens below the line on where the save stands, as a card of its own.
-.compare {
-  padding: 14px 16px;
-  border: 1px solid var(--border-color);
-  border-radius: $radius-lg;
-  background: var(--bg-primary);
-}
-
-.compareRows {
-  display: flex;
-  flex-direction: column;
-}
-
-.compareRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px 16px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border-color);
-
-  &:last-child {
-    border-bottom: 1px solid var(--border-color);
-  }
-
-  .smallSelect {
-    margin-top: 2px;
-  }
-}
-
-.compareValues {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.compareName {
-  font-weight: 650;
-}
-
-// Original, file and draft, their words in one column whatever the language.
-.compareLines {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 2px 12px;
-  margin: 0;
-
-  div {
-    display: contents;
-  }
-
-  dt {
-    color: var(--text-secondary);
-  }
-
-  dd {
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-}
-
-.compareOrder {
-  color: var(--text-secondary);
-}
-
-@include mobile {
-  .change {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .compareRow {
-    grid-template-columns: minmax(0, 1fr);
-
-    .smallSelect {
-      justify-self: start;
-    }
   }
 }
 

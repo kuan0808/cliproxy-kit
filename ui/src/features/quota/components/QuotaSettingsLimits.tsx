@@ -91,9 +91,6 @@ export function LimitsSection({
     ...credentials.flatMap((c) => c.windows.map((w) => w.observedAtMs ?? 0))
   );
   const noFiveHour = credentials.filter((c) => c.absent.includes('5h')).map((c) => c.label);
-  // Routes a running policy started; under any other mode a policy suspends the routes it finds,
-  // which the replacement order says, so this timing would not reach them.
-  const policyRuns = (snapshot?.policy ?? editor.schema?.active)?.mode === 'policy';
   const routed = Object.values(snapshot?.providers ?? {})
     .flatMap((p) => p.fallbacks)
     .reduce((sum, fallback) => sum + fallback.sessions, 0);
@@ -162,7 +159,7 @@ export function LimitsSection({
         </h2>
         {field('switching.move_after_idle_hours')}
         {field('switching.return_after_idle_hours', [
-          policyRuns && routed > 0 ? t('quota_settings.routes_running', { count: routed }) : '',
+          routed > 0 ? t('quota_settings.routes_running', { count: routed }) : '',
         ])}
       </section>
 
@@ -277,7 +274,7 @@ export function NumberField({
           id={id}
           className={styles.input}
           type="text"
-          inputMode={field && field.step < 1 ? 'decimal' : 'numeric'}
+          inputMode={field?.unit === 'percent' ? 'decimal' : 'numeric'}
           autoComplete="off"
           spellCheck={false}
           value={text}

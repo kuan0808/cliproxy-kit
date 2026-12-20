@@ -41,7 +41,6 @@ export type Recovery = {
 };
 
 export type Effective = {
-  version: 1;
   min_five_hour_left_percent: number;
   idle_poll_minutes: number;
   context_lengths: Record<string, number>;

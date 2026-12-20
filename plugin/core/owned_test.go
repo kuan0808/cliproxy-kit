@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
-	"time"
 )
 
 // A provisional replacement served a first turn that has not succeeded: the turn's caller may not
@@ -85,9 +84,8 @@ func TestCanonicalRoot(t *testing.T) {
 	}
 }
 
-// restarted is s after a proxy restart from the state file it saved, passed through rewrite as
-// another plugin version would leave it.
-func restarted(t *testing.T, s *State, c *clock, rewrite func([]byte) []byte) *State {
+// restarted restores the state a proxy saved.
+func restarted(t *testing.T, s *State, c *clock) *State {
 	t.Helper()
 	r := New("boot-2", c.now)
 	r.UpdateInventory(inventory)
@@ -98,14 +96,12 @@ func restarted(t *testing.T, s *State, c *clock, rewrite func([]byte) []byte) *S
 		t.Fatal(err)
 	}
 	var p Persisted
-	if err := json.Unmarshal(rewrite(saved), &p); err != nil {
+	if err := json.Unmarshal(saved, &p); err != nil {
 		t.Fatal(err)
 	}
 	r.Import(p)
 	return r
 }
-
-func unchanged(saved []byte) []byte { return saved }
 
 // ownerSucceeds is a correlated main success of key-a's principal, as Route, Intercept and the
 // usage record see it.
@@ -123,7 +119,7 @@ func TestAnAmbiguousSessionStaysUnreadableAfterARestart(t *testing.T) {
 	ownerSucceeds(s, in, "t1")
 	servedAs(s, "t2", "key-b", "scope-b", opus, false)
 	for i := range 2 {
-		s = restarted(t, s, c, unchanged)
+		s = restarted(t, s, c)
 		ownerSucceeds(s, in, fmt.Sprint("after", i))
 		g := s.generationLocked("claude:s1")
 		doc := s.Owned("claude:s1", clientID("key-a"), "scope-a", &OwnedCommand{CommandID: "c", Action: "switch", Account: opaqueID("claude-b"), Generation: &g})
@@ -141,58 +137,13 @@ func TestAnOwnedSessionIsReadAgainAfterTheOwnersNextSuccess(t *testing.T) {
 	if saved := s.Export().Sessions["claude:s1"]; saved.Ambiguous == nil || *saved.Ambiguous {
 		t.Fatalf("the session's record: %+v", saved)
 	}
-	r := restarted(t, s, c, unchanged)
+	r := restarted(t, s, c)
 	if doc := r.Owned("claude:s1", clientID("key-a"), "scope-a", nil); doc.Session != nil || doc.Reason != OwnedUnverified {
 		t.Fatalf("ownership came back from disk: %+v", doc)
 	}
 	ownerSucceeds(r, in, "t2")
 	if doc := r.Owned("claude:s1", clientID("key-a"), "scope-a", nil); doc.Session == nil || doc.Reason != "" {
 		t.Fatalf("the owner's success after the restart: %+v", doc)
-	}
-}
-
-// session041 is a session's record as quota-pilot 0.4.1 reads and writes it (plugin/core/state.go
-// at 528c700).
-type session041 struct {
-	Provider       string    `json:"provider,omitempty"`
-	Model          string    `json:"model,omitempty"`
-	ServedAuth     string    `json:"served_auth,omitempty"`
-	RequestedModel string    `json:"requested_model,omitempty"`
-	LastMainAt     time.Time `json:"last_main_at"`
-	LastSeen       time.Time `json:"last_seen"`
-	LastSwitch     *Switch   `json:"last_switch,omitempty"`
-	Client         string    `json:"client,omitempty"`
-	Owned          bool      `json:"owned,omitempty"`
-	Last           Tokens    `json:"last,omitzero"`
-	RoutedModel    string    `json:"routed_model,omitempty"`
-	Generation     uint64    `json:"generation,omitempty"`
-}
-
-// A state file 0.4.1 rewrote has sessions it read without error and saved without the mark: such
-// a session cannot say whose its history is, so nobody reads it for its life.
-func TestASessionRewrittenBy041IsUnattributed(t *testing.T) {
-	s, c, in := policyFable(t)
-	ownerSucceeds(s, in, "t1")
-	through041 := func(saved []byte) []byte {
-		var doc map[string]json.RawMessage
-		var sessions map[string]session041
-		if err := json.Unmarshal(saved, &doc); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(doc["sessions"], &sessions); err != nil || sessions["claude:s1"].Client != clientID("key-a") {
-			t.Fatalf("0.4.1 reads %v %+v", err, sessions)
-		}
-		doc["sessions"], _ = json.Marshal(sessions)
-		rewritten, _ := json.Marshal(doc)
-		return rewritten
-	}
-	s = restarted(t, s, c, through041)
-	for i := range 2 {
-		ownerSucceeds(s, in, fmt.Sprint("after", i))
-		if doc := s.Owned("claude:s1", clientID("key-a"), "scope-a", nil); doc.Session != nil || doc.Reason != OwnedUnattributed || doc.Pool == nil {
-			t.Fatalf("restart %d: %+v", i, doc)
-		}
-		s = restarted(t, s, c, unchanged)
 	}
 }
 

@@ -1,10 +1,9 @@
-/** Policy v1 as the plugin answers it (`plugin/policy`); values are made up. */
+/** Policy as the plugin answers it (`plugin/policy`); values are made up. */
 
 import type { Effective } from '@/types/policy.gen';
 
 /** The shipped defaults' shape. */
 export const DEFAULTS: Effective = {
-  version: 1,
   min_five_hour_left_percent: 25,
   idle_poll_minutes: 10,
   context_lengths: {},

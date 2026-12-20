@@ -1,5 +1,4 @@
-// Mounted by test_upgrade_rollback.py in the 0.4.1 band and in this one, with /band answers a
-// rehearsal run gave: draws each on both surfaces and prints its words, for the script to compare.
+// test_client_gate.py mounts both surfaces with the plugin’s synthetic replies.
 import { mock, test } from 'claude-code/testing'
 import type { Snap } from '../types'
 import replies from './replies'

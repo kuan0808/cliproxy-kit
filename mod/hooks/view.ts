@@ -374,7 +374,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       : []
     const route = acct?.session.route
     const fallback = route?.auto && route.from ? `fallback:${route.from}:${route.model}` : ''
-    const dismissed = [...[ui.dismissedSwitch ?? []].flat(), alert.key ?? '']
+    const dismissed = [...ui.dismissedSwitch, alert.key ?? '']
     const kept = dismissed.filter(key => !key.startsWith('fallback:')).slice(-DISMISSED_KEPT)
     const saved = dismissed.find(key => key.startsWith('fallback:') && (route
       ? key === fallback

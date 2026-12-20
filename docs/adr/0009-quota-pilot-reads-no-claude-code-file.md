@@ -1,14 +1,10 @@
 # quota-pilot reads no file of Claude Code's
 
-Status: accepted; built in this source (after 0.4.1).
+Status: accepted.
 
-In 0.1.x the plugin reads the transcripts under Claude Code's folder on the proxy's machine to
-give a session its title and to tell that a session ran on that machine
-([Where quota went](../architecture.md#where-quota-went)), while the band reads the same transcript
-and sends the title with each quota read ([quota-band](../architecture.md#quota-band)). Now only
-the band does: what the plugin knows of a session is what its requests and its band say. The
-plugin then reads nothing that belongs to another program, works the same on the proxy's machine,
-in a container and from another device, and about 210 lines with their own index and patterns go.
+Only the band reads the Claude Code transcript to send a title for its own session.
+The proxy uses what the requests and band report, whether it runs locally, in a
+container or on another device. See [session attribution](../architecture.md#where-quota-went).
 
 ## Considered Options
 

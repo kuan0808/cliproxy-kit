@@ -52,27 +52,6 @@ func TestEachProvidersPartFollowsTheListedSession(t *testing.T) {
 	}
 }
 
-func TestConversationTurns(t *testing.T) {
-	for body, want := range map[string]bool{
-		`{"tools":[{"name":"Bash"}],"metadata":{"user_id":"{\"session_id\":\"s1\"}"}}`:                     true,
-		`{"tools":[],"metadata":{"user_id":"{\"session_id\":\"s1\"}"}}`:                                    false, // a permission check
-		`{"tools":[{"name":"Read"}],"metadata":{"user_id":"{\"session_id\":\"s1\",\"agent_id\":\"a1\"}"}}`: false, // a subagent
-		`{"tools":[{"name":"Read"}],"metadata":{"user_id":"user_x_session_s1","parent_session_id":"p"}}`:   false,
-	} {
-		if got := conversationTurn([]byte(body)); got != want {
-			t.Errorf("conversationTurn(%s) = %v", body, got)
-		}
-	}
-}
-
-// The host reads agent_id "main" as the main conversation, and so does the plugin.
-func TestTheMainAgentIsNotASubagent(t *testing.T) {
-	body := `{"tools":[{"name":"Bash"}],"metadata":{"user_id":"{\"session_id\":\"s1\",\"agent_id\":\"main\"}"}}`
-	if !conversationTurn([]byte(body)) {
-		t.Fatal("a main-agent turn read as a subagent's")
-	}
-}
-
 func TestRequestTitlesSkipWhatClientsPrepend(t *testing.T) {
 	for want, texts := range map[string][]string{
 		"Round 2 of a READ-ONLY plan review.": {"# AGENTS.md instructions for /x", "<environment_context> <cwd>/x</cwd>", "<task> Round 2 of a READ-ONLY plan review.\nmore"},
@@ -1263,7 +1242,7 @@ func TestASessionWithFailuresAndNoRequestGetsARowOfItsOwn(t *testing.T) {
 	}
 }
 
-// fableLog is one account's week: a reading before the log held Fable's own week (as before 0.2.3),
+// fableLog is one account's week: a reading before the log held Fable's own week,
 // a Fable request, the first reading of Fable's week, then, read closely, s1's Fable request and
 // Opus request and s2's Opus request, and the reading after them.
 func fableLog(now time.Time) []core.LogEntry {

@@ -500,6 +500,25 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 }
 
+.amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 4px 0;
+  color: var(--text-secondary);
+
+  dd {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .extra:not([data-stale]) & dd {
+    color: var(--text-primary);
+  }
+}
+
 .extraNote {
   flex: 1 1 320px;
   min-width: 0;

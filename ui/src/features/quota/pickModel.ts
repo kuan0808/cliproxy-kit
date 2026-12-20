@@ -205,6 +205,5 @@ const ON_CODES = new Set([
  * `upstream.claude.model-level-cooling` on (docs/adr/0008).
  */
 export const withinClaude = (from: string, to: string) => {
-  const target = to.includes(':') ? to.split(':')[0] : to;
-  return from.toLowerCase().startsWith('claude') && target.toLowerCase().startsWith('claude');
+  return from.startsWith('claude:') && to === 'claude';
 };

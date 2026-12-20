@@ -2,54 +2,31 @@
 status: accepted
 ---
 
-# One Quota Pilot policy, two editors
+# Keep one policy in the plugin stanza and save it directly
 
-The plugin loads a versioned policy from its file settings and reports the active revision
-and any rejection in the management snapshot. Management-only
-[operations](../architecture.md#policy-operations) hand out the schema and defaults, validate
-a draft and preview a named request under it, writing nothing. In 0.5.0 the [Settings tab](../architecture.md#the-page) previews and exports.
-Guarded writes remain disabled.
+The owner must be able to edit a rule, see the likely result and tell whether the proxy is
+running it. CLIProxyAPI owns the configuration file, reloads plugin settings and exposes a
+management write for an individual path. The plugin can validate a complete draft without
+changing any running decision.
 
-A separate page store could disagree with the proxy after a restart. The Settings tab
-edits a draft of that policy and shares the file loader's schema, defaults and compiler. Settings
-links back to the panel for plugin management. Client settings stay local, with examples
-to copy.
+Use one mapping under `plugins.configs.quota-pilot.policy`. Its boundary lets the host
+replace the complete rule set in one write. A merge could keep a rule the owner removed.
+Writing the whole plugin stanza could damage unrelated options. The mapping needs no
+version selector. Omitted values use the schema's defaults. One compiler supplies the
+effective values, canonical digest and field errors for the loader, checker and page.
 
-## Which settings apply
+## Saving
 
-- Without a policy, keep the original decoder, resolver and four editable panel fields
-  (`fallback_map`, `min_five_hour_left_percent`, `idle_poll_minutes` and `context_lengths`).
-  With neither format present, use the defaults without writing anything. No account, replacement
-  model or cross-provider destination comes preselected.
-- With a policy, suppress the four fields. A valid policy alone takes effect. Report any flat
-  fields left or written by an old form as ignored. A null, invalid or unsupported policy must
-  never activate them. Retain the last valid revision on a failed reload. On an invalid cold
-  start, report the failure, use basic default account order and disable automatic replacement.
-  Ignore saved automatic routes and let those requests use the requested model.
-- Require explicit adoption, including by file. Preserve legacy values outside the new bounds
-  until the user chooses valid replacements. Before conversion or first write, explain the change
-  of editor, whether Settings can save, and how to restore the form. Compare the outcomes of both
-  [manual paths](0015-ordered-replacements-and-confirmation.md) and disclose the
-  [caller scope requirement](0017-client-companions-and-session-ownership.md) that starts at
-  activation. This restriction calls for a middle-number release. An upgrade alone must preserve
-  the legacy first turn.
+1. Validate the in-memory draft. Allow a write only for the checked revision. Fetch the
+   plugin stanza with its file tag and confirm the server, boot, load and running digest.
+2. Use the panel's management API to `PUT` the policy child. Send the strong `ETag` in
+   `If-Match` for an existing stanza. A missing stanza has no tag. On a conflict leave
+   the draft available and do not retry the write automatically.
+3. Show that the file was saved while the plugin reloads. Verify the file and compare
+   the plugin's applied digest to the checked draft. Show a rejection from a new load
+   with the field and reason. Keep edits on failure. An uncertain reply offers a
+   read-only check.
 
-## What counts as saved
-
-Read only this plugin's settings and individual host facts as in
-[ADR-0008](0008-the-ledger-reads-two-host-facts.md). Preview a named request on the existing
-snapshot with the same evaluator as a pick, without polling, sending a request upstream or
-changing state. Offer separate exports of the original plugin settings and the draft. To
-downgrade, restore the saved flat settings and remove policy before loading the older plugin,
-which would ignore policy.
-
-Settings must offer preview and export only until both guarded writing and activation are proven
-on the host. Never use the panel's unchecked PATCH. A direct save would require a trusted server
-and a strong whole-file ETag checked again at write time. Preserve unrelated settings. On conflict,
-keep the draft and require a new comparison and confirmation even for an unrelated file edit.
-
-Persistence alone cannot prove activation. Compare the reviewed policy with the reread settings
-and the plugin's applied revision on the same server and boot. All three must agree by the
-server's SHA-256 digest of the canonical effective policy, also used for validation and preview.
-This digest cannot replace the file ETag. Neither a version number nor ordinary runtime support
-under [ADR-0010](0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md) proves safe saving.
+A rejected reload leaves the last accepted settings in effect, with payer preferences
+suspended. Only another valid load can enable them. [Saving settings](../architecture.md#saving-settings)
+describes the protocol and its [host contract test](../../plugin/hostcontract/operations_test.go).

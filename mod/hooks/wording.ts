@@ -36,8 +36,7 @@ const times = (n: number | undefined) => (n && n > 1 ? (n === 2 ? ' twice' : ` $
 
 /**
  * Why a session left `from`, worded from its switch record and never from the account's state
- * now: `why` for the row, `short` for a narrow one. A record from an older plugin says only what
- * it can confirm.
+ * now: `why` for the row, `short` for a narrow one.
  */
 export function moveWhy(sw: SnapSwitch, from: string, now: number): { why: string; short: string } {
   const c = sw.cause ?? {}
@@ -52,8 +51,7 @@ export function moveWhy(sw: SnapSwitch, from: string, now: number): { why: strin
   switch (sw.kind) {
     case undefined:
     case '':
-      if (sw.reason.includes('by user')) return said('switched by you')
-      return said(sw.reason.startsWith('moved while idle') ? 'moved while idle' : 'reason not recorded')
+      return said('reason not recorded')
     case 'user':
       return said('switched by you')
     case 'quota':

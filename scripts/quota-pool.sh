@@ -57,7 +57,7 @@ Codex thread id. Exit 0 prints the answer as it came: a reading only when it par
 is 1, and it has session and pool. session is that session alone, and only when this key's
 requests were served under it and no other key's were; otherwise it is null and reason says why
 (not_owned, not_verified, ambiguous, unattributed, no_session, no_caller_scope), with pool beside
-it. Exit 3 adds SESSION_NOT_SUPPORTED: the proxy has no session resource (quota-pilot 0.4.1 or older);
+it. Exit 3 adds SESSION_NOT_SUPPORTED: the proxy has no session resource;
 nothing is known of the session then, and the band's snapshot cannot say whose it is.
 EOF
 }
@@ -303,6 +303,6 @@ case $status in
     exit 0
     ;;
   401) fail "the proxy at $shown did not accept the key" KEY_NOT_ACCEPTED "use a client key the proxy accepted for a request in the last week" ;;
-  404) fail "the proxy at $shown has no pool to read" POOL_NOT_SUPPORTED "one of: quota-pilot older than 0.2.1, quota-pilot turned off, a proxy that serves no plugin resources (Home), or another service at that address" ;;
+  404) fail "the proxy at $shown has no pool to read" POOL_NOT_SUPPORTED "one of: quota-pilot turned off, a proxy that serves no plugin resources (Home), or another service at that address" ;;
   *) fail "the proxy at $shown answered HTTP $status" PROXY_ERROR "check that the address is the proxy itself; a redirect is not followed" ;;
 esac

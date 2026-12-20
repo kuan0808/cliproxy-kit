@@ -25,12 +25,12 @@ func ask(model string) policy.Target {
 	return policy.Target{Provider: ProviderOfModel(model), Model: model, Mode: "ask"}
 }
 
-// policyOrder is Fable used up on both Claude accounts, with this replacement order active under
-// policy v1: both accounts serve Fable, Opus and Sonnet, and the Codex account Astra and Sol. The
+// policyOrder is Fable used up on both Claude accounts, with the supplied replacement order.
+// Both accounts serve Fable, Opus and Sonnet. The Codex account serves Astra and Sol. The
 // route input is a verified main turn of session s1.
 func policyOrder(t *testing.T, order map[string][]policy.Target) (*State, *clock, RouteInput) {
 	t.Helper()
-	s, c, in := fableSetup(t, Config{Policy: policy.Status{Present: true, Mode: "policy"}, ReplacementOrder: order})
+	s, c, in := fableSetup(t, Config{ReplacementOrder: order})
 	s.UpdateRegistry(registered(fable, opus, sonnet))
 	fableLeft(s, c, claudes[0], 0)
 	fableLeft(s, c, claudes[1], 0)
@@ -92,8 +92,7 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 		{name: "another provider stops the walk",
 			order:  map[string][]policy.Target{"claude:claude-fable*": {ask(sol), auto(opus)}},
 			source: "claude:claude-fable*", code: ReplaceStepStopped,
-			steps: sol + " stopped crossing_inactive, " + opus + " not_reached not_reached",
-			note:  "claude-fable-5-2 is used up; its replacement gpt-6.1-sol cannot run: a replacement on another provider is not available in this build"},
+			steps: sol + " stopped mapped_alert, " + opus + " not_reached not_reached"},
 		{name: "a step that asks stops the walk",
 			order:  map[string][]policy.Target{"claude:claude-fable*": {ask(opus), auto(sonnet)}},
 			source: "claude:claude-fable*", code: ReplaceStepStopped,
@@ -240,25 +239,6 @@ func TestAGoogleStepOrRuleIsNamedUnverified(t *testing.T) {
 	}
 }
 
-// Legacy settings never read a policy order, and policy v1 never reads the flat map: the two are
-// never blended.
-func TestLegacySettingsAndPolicyOrdersNeverBlend(t *testing.T) {
-	both := Config{FallbackMap: map[string]string{"claude-fable": sonnet},
-		ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}}}
-	for _, tc := range []struct{ mode, model string }{{"legacy", sonnet}, {"policy", opus}} {
-		s, _, in := policyOrder(t, nil)
-		cfg := both
-		cfg.Policy = policy.Status{Present: tc.mode == "policy", Mode: tc.mode}
-		s.SetConfig(cfg)
-		if d := s.Route(in); !d.Handled || d.Model != tc.model {
-			t.Fatalf("%s: %+v", tc.mode, d)
-		}
-	}
-}
-
-// A route a policy replacement committed is carried through the session's main turns, ends by
-// itself once Fable serves again and the session has rested, and when its destination runs out the
-// next main turn walks Fable's order again from its start.
 func TestACommittedReplacementIsCarriedAndDecidedAgain(t *testing.T) {
 	s, c, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}})
 	// ledger is the route lines written since it was last read: event, note, model and the model the
@@ -349,7 +329,7 @@ func TestACodexMainTurnTakesSolWhenAstraIsUsedUp(t *testing.T) {
 	s.Intercept(InterceptInput{TraceID: "c1", Format: "openai-response", RequestedModel: astra, Model: sol, Tools: 1, Identity: id})
 	s.Observe(Usage{RequestID: "r1", TraceID: "c1", Provider: "codex", Model: sol, SessionID: "codex:t1", AuthID: "codex-b",
 		ClientKey: "key-a", Scope: "scope-a", RequestedAt: s.now()})
-	if r := s.routes["codex:t1"]; r.Model != sol || r.From != astra || !r.qualified {
+	if r := s.routes["codex:t1"]; r.Model != sol || r.From != astra || !r.Auto || r.scope == "" {
 		t.Fatalf("the Codex success did not start the route: %+v", r)
 	}
 	// Sol's account used up too: a new Codex session keeps Astra.
@@ -365,7 +345,7 @@ func TestACodexMainTurnTakesSolWhenAstraIsUsedUp(t *testing.T) {
 // that says the account cannot pay lets the walk go on.
 func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
 	f := newExtraFix(t)
-	f.s.SetConfig(Config{Policy: policy.Status{Present: true, Mode: "policy"}, ClaudeExtraUsage: []policy.PayerRule{f.rule("c", xOpus)},
+	f.s.SetConfig(Config{ClaudeExtraUsage: []policy.PayerRule{f.rule("c", xOpus)},
 		ReplacementOrder: map[string][]policy.Target{"claude:claude-opus*": {auto(xSonnet)}}})
 	f.s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "c", Provider: "claude"}})
 	id := RouteIdentity{Scope: xScope, Protocol: "claude", Root: "claude:s1", Purpose: PurposeMain}
@@ -400,7 +380,7 @@ func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
 // model is used up, the note says why nothing took over.
 func TestTheRouteNoteWarnsOnlyWhenTheModelIsUsedUp(t *testing.T) {
 	order := map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}}
-	cfg := Config{Policy: policy.Status{Present: true, Mode: "policy"}, ReplacementOrder: order}
+	cfg := Config{ReplacementOrder: order}
 	// unlisted adds an enabled Claude account whose registration lists no models.
 	unlisted := func(s *State) {
 		s.UpdateInventory(append(slices.Clone(inventory), CredInfo{ID: "claude-c", Provider: "claude"}))
@@ -478,7 +458,7 @@ func codexRoute(t *testing.T, order map[string][]policy.Target) (s *State, c *cl
 	s.Intercept(InterceptInput{TraceID: "c1", Format: "openai-response", RequestedModel: astra, Model: sol, Tools: 1, Identity: id})
 	s.Observe(Usage{RequestID: "r1", TraceID: "c1", Provider: "codex", Model: sol, SessionID: "codex:t1", AuthID: "codex-b",
 		ClientKey: "key-a", Scope: "scope-a", RequestedAt: s.now()})
-	if r := s.routes["codex:t1"]; r.Model != sol || !r.qualified {
+	if r := s.routes["codex:t1"]; r.Model != sol || !r.Auto || r.scope == "" {
 		t.Fatalf("the route was not committed: %+v", r)
 	}
 	s.TakeLog()
@@ -527,7 +507,7 @@ func TestIdleReturnReadsOnlyTheAccountsServingTheModel(t *testing.T) {
 			t.Fatalf("the route was ended and started again: %+v", e)
 		}
 	}
-	if r := s.routes["codex:t1"]; r.Model != sol || !r.qualified {
+	if r := s.routes["codex:t1"]; r.Model != sol || !r.Auto || r.scope == "" {
 		t.Fatalf("the route after the rest: %+v", r)
 	}
 }
@@ -650,18 +630,24 @@ func TestARequestSentBeforeThePolicyEditFinishesOnItsRoute(t *testing.T) {
 	}
 }
 
-// Legacy settings keep a running route when the flat map changes: the edit check is policy v1's.
-func TestALegacyMapEditLeavesTheRoute(t *testing.T) {
-	s, c, in := fableSetup(t, Config{FallbackMap: map[string]string{"claude-fable": opus}})
-	fableLeft(s, c, "claude-a", 0)
-	fableLeft(s, c, "claude-b", 0)
-	if d := s.Route(in); !d.Handled || d.Model != opus {
-		t.Fatalf("t1: %+v", d)
+func TestAnExhaustedManualTargetCanGiveWayToAnotherOffer(t *testing.T) {
+	s, c, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {ask(astra), ask(sol), auto(opus)}})
+	s.UpdateInventory(append(slices.Clone(inventory), CredInfo{ID: "codex-b", Provider: "codex"}))
+	s.UpdateRegistry(append(registered(fable, opus)[:2], Registered{ID: "codex-a", Provider: "codex", Models: []string{astra}},
+		Registered{ID: "codex-b", Provider: "codex", Models: []string{sol}}))
+	used := []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":100,"reset_after_seconds":86400}}}`)
+	s.ReadUsage("codex-a", "codex", used, c.t)
+	if offer, ok := s.alertLocked("claude", fable, c.t); !ok || offer.Model != sol {
+		t.Fatalf("expected the next Codex offer, got %+v", offer)
 	}
-	cfg := s.Config()
-	cfg.FallbackMap = map[string]string{"claude-fable": sonnet}
-	s.SetConfig(cfg)
-	if d := s.Route(in); !d.Handled || d.Model != opus {
-		t.Fatalf("the legacy route left Opus: %+v", d)
+	if d := s.Route(in); d.Handled {
+		t.Fatalf("manual offer routed automatically: %+v", d)
+	}
+	s.ReadUsage("codex-b", "codex", used, c.t)
+	if _, ok := s.alertLocked("claude", fable, c.t); ok {
+		t.Fatal("offered an exhausted model")
+	}
+	if d := s.Route(in); d.Handled {
+		t.Fatalf("continued past a manual crossing: %+v", d)
 	}
 }

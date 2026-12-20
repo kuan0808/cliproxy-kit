@@ -144,11 +144,5 @@ describe('the draft’s history', () => {
     expect(drafts.samePolicy(reordered, { ...DEFAULTS, claude_extra_usage: [] })).toBe(true);
   });
 
-  test('a preview sends the options this build runs only at their defaults (R1)', () => {
-    const staged = withMap({ 'claude:*': [] });
-    const options = { fallback_map: false, account_order: true };
-    expect(drafts.runnable(staged, DEFAULTS, options)!.fallback_map).toEqual({});
-    expect(drafts.runnable(DEFAULTS, DEFAULTS, options)).toBeNull();
-    expect(drafts.runnable(staged, DEFAULTS, { fallback_map: true })).toBeNull();
-  });
+
 });

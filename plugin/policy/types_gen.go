@@ -41,7 +41,6 @@ type Recovery struct {
 }
 
 type Effective struct {
-	Version                int                 `json:"version"`
 	MinFiveHourLeftPercent float64             `json:"min_five_hour_left_percent"`
 	IdlePollMinutes        int                 `json:"idle_poll_minutes"`
 	ContextLengths         map[string]int      `json:"context_lengths"`

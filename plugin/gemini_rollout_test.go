@@ -15,7 +15,7 @@ import (
 )
 
 // Gemini stays at observation (ticket 38): no Google control is verified, so none runs, and the
-// legacy manual route cannot open a new crossing to a Google product. Every key, session and
+// manual route cannot open a new crossing to a Google product. Every key, session and
 // model here is made up.
 
 // geminiRouteState is a Claude session the owner's key ran, with a used-up Claude account, a
@@ -53,14 +53,12 @@ func geminiRequest(t *testing.T) string {
 	return "claude:claude-opus-5-5"
 }
 
-// The band's route command, the legacy action both manual entry points send, takes no Google
-// product as a destination, under the legacy settings or a policy: it is refused in words and the
-// session's next turn stays where it was. The same command to Codex still runs, as in 0.4.1.
-func TestALegacyRouteCannotOpenAGeminiCrossing(t *testing.T) {
+// The band's route command, the action both manual entry points send, takes no Google
+// product as a destination, under any policy: it is refused in words and the
+// session's next turn stays where it was. The same command to Codex still runs, when allowed.
+func TestAManualRouteCannotOpenAGeminiCrossing(t *testing.T) {
 	for name, settings := range map[string]string{
-		"legacy": "fallback_map: {claude: \"gemini:gemini-pro\"}\n",
 		"policy": `policy:
-  version: 1
   transfer: {mode: suggest}
   fallback_map:
     claude:claude-opus-5-5:
@@ -209,7 +207,7 @@ func TestGoogleStandInsAreCountedAndNeverControlled(t *testing.T) {
 	again := core.New("boot-2", nil)
 	again.Import(saved)
 	ranked, _ := json.Marshal(built.Providers)
-	kept, _ := json.Marshal([]any{saved.Bindings, saved.Routes, saved.Accounts, saved.Identities, saved.LegacyAlert})
+	kept, _ := json.Marshal([]any{saved.Bindings, saved.Routes, saved.Accounts, saved.Identities})
 	restored, _ := json.Marshal(again.Build().Providers)
 	for name, doc := range map[string]string{"ranked accounts": string(ranked), "saved controls": string(kept), "restored accounts": string(restored)} {
 		for _, id := range []string{"gemini", "interactions-key-1", "vertex-1"} {
@@ -254,12 +252,12 @@ func geminiTurn(t *testing.T, available ...string) (string, string) {
 	return target + ":" + model, stop
 }
 
-// A route to a Google product that an earlier version saved comes back on a restart, and is not
+// A saved route to a Google product comes back on a restart, and is not
 // followed: the turn goes to the model the session asks for, as with no route, and nothing stops
-// it, under the legacy settings or a policy that turns routes to another provider off. The band
+// it, with defaults or a policy that turns routes to another provider off. The band
 // names the route as not in effect and back clears it. A saved route to Codex still runs.
 func TestASavedGeminiRouteIsKeptButNotFollowed(t *testing.T) {
-	for name, settings := range map[string]string{"legacy": "", "transfer off": modeSettings("off")} {
+	for name, settings := range map[string]string{"defaults": "", "transfer off": modeSettings("off")} {
 		t.Run(name, func(t *testing.T) {
 			now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 			geminiRouteState(t, now, settings)
@@ -307,10 +305,10 @@ func TestASavedGeminiRouteIsKeptButNotFollowed(t *testing.T) {
 	}
 }
 
-// A route command to a provider that is neither Google's nor Claude or Codex runs as in 0.4.1.
+// A route command to a provider that is neither Google's nor Claude or Codex runs when allowed.
 func TestARouteToAnotherProviderStillRuns(t *testing.T) {
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	geminiRouteState(t, now, "context_lengths: {kimi-k3: 256000}\n")
+	geminiRouteState(t, now, "policy: {context_lengths: {kimi-k3: 256000}}\n")
 	cmd := map[string]string{"command_id": "to-kimi", "session": "s1", "boot_id": "boot",
 		"created_at": now.Format("2006-01-02T15:04:05.000Z"), "action": "route", "provider": "kimi", "model": "kimi-k3"}
 	var snap core.Snapshot

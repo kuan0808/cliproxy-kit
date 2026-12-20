@@ -40,7 +40,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestLegacy(HeaderOnly|ManualRoute)|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
@@ -52,9 +52,8 @@ with synthetic client keys, native access middleware, real SDK handlers and exec
 callbacks and a loopback upstream. The missing-scope control calls the handlers directly with
 stub executors and no access middleware. The replacement cases script a same-provider
 model response from the router. They exercise attribution without
-testing exhaustion, fit, policy activation or the choice of replacement. The separate
-[legacy tests](../plugin/route_legacy_identity_test.go) exercise the running code's plugin entry
-points in memory. [The owned-session tests](../plugin/owned_session_test.go) read and command a session
+testing exhaustion, fit or the choice of replacement.
+[The owned-session tests](../plugin/owned_session_test.go) read and command a session
 through the plugin's resource on the same service.
 
 ### Observed host fields
@@ -74,7 +73,7 @@ through the plugin's resource on the same service.
    participates in the comparison.
 3. The usage record has its own request ID. Its trace matches interception. The tests derive
    `session.CallerScope` transiently from the accepted native principal and discard the raw value.
-   The band's legacy client hash has a different meaning. Compare the usage scope and root,
+   The band's client hash has a different meaning. Compare the usage scope and root,
    requested alias and served model against the same execution. Neither time nor arrival order
    proves a match.
 
@@ -137,7 +136,7 @@ Claude header. No client ownership claim or pick ID is needed.
   route belongs to the caller whose request started it. Another accepted caller sending the same
   session id gets the model it asked for. Its decision carries the reason `caller_mismatch`, and
   interception neither redirects nor stops its request.
-* **Local automatic replacement under policy v1.** A qualified main turn gets a provisional
+* **Local automatic replacement.** A qualified main turn gets a provisional
   choice for that caller alone. It is keyed by caller scope, protocol, root, requested model and
   the session's generation. It needs no earlier success. A thread continuation on it is replayed
   without the thread. The choice becomes the session's route only once a turn it served succeeds
@@ -148,13 +147,11 @@ Claude header. No client ownership claim or pick ID is needed.
   is stopped with the routed model and the reason. Codex has no band, so the explanation points
   to a new session, which the route does not follow. The policy's
   [replacement orders](architecture.md#replacement-orders) decide what it runs.
-* **Legacy mode.** The header-only first turn is unchanged. A route it starts belongs to the
-  caller scope that started it, when the host supplied one.
 
 This adds no crossing or reminder. A personal action needs a verified successful owner: the
 [owned session](architecture.md#the-owned-session) reads one session and switches its account
 only for its principal, and only while no other caller was served under it. Use and Back keep
-their 0.4.1 owner and session checks.
+their owner and session checks.
 
 ### Proof gate for extra usage
 
@@ -192,36 +189,17 @@ accepts: `Session-Id`, else `Session_id`, and `Thread-Id`, else `Thread_id`. Two
 header that name different ids are a conflict. The fixture sends both spellings, but no live trace
 has yet shown which one a Codex client sends.
 
-[The replacement host tests](../plugin/replacement_test.go) activate policy v1 on the same
-service fixture: a first Fable turn on Opus, a Codex Astra turn on Sol and a header-only first
-turn across activation. [Core tests](../plugin/core/principal_test.go)
-cover the provisional choice, the principal and the legacy fallback across activation.
+[The replacement host tests](../plugin/replacement_test.go) cover a first Fable turn on
+Opus, a Codex Astra turn on Sol and a header-only turn left on its requested model.
+[Core tests](../plugin/core/principal_test.go) check provisional choices and caller isolation.
 [ADR-0017](adr/0017-client-companions-and-session-ownership.md) defines the first-turn,
 generation and ownership checks. A local first turn needs no trusted build match.
 Existing pool access keeps its own checks.
 
-## Compatibility boundary
+## Route ownership
 
-| State | Header-only Claude first turn |
-| --- | --- |
-| Tagged 0.4.1 behavior | The flat map can run Opus for a used-up Fable on a main turn. A band command before successful service is rejected. |
-| Upgrade in legacy mode, draft, export, pending or failed first adoption, verified rollback | Keep the legacy resolver until a valid policy takes effect. The [upgrade rehearsal](architecture.md#upgrading-and-rolling-back) exercises activation and rollback. |
-| Active policy v1, including file adoption | Require a qualified main turn with accepted caller scope. A header-only turn gets the model it asked for. Invalid settings cannot reactivate ignored flat fields. |
-
-The [two manual paths](adr/0015-ordered-replacements-and-confirmation.md) use the same
-`route` command. Tests exercise the mapped exhaustion alert and a menu choice with quota left
-and no map separately. An unknown key cannot read the band. After successful service another
-accepted key cannot see or change the owned session. The owner can route the whole session,
-including side requests, and use Back. These are plugin-side checks. They do not establish
-which models a particular band displayed, client confirmation behavior or safe translation.
-The [mixed-version checks](architecture.md#existing-manual-routes) separately compare the
-band and plugin with the tagged 0.4.1 versions.
-
-**Legacy limitation.** The router still finds a standing route by session id. A caller the host
-accepted under another scope does not receive it. The principal and the route's caller live in
-memory only. After a restart, an active legacy route restored from disk follows the session header until the
-owner's next correlated main success. A route a verified main turn committed under policy v1 is
-not saved: after a restart the owner's next main turn decides it afresh. A request without
-caller scope, such as one to a proxy that asks for no key, is never a mismatch. Do not use the
-lookup or a legacy ownership record as proof for new controls. No new cross-provider action is
-enabled.
+An authenticated first main turn can use a configured local replacement. A session header
+without an authenticated caller can neither start nor inherit an automatic route. After
+a restart the plugin decides again. The band checks ownership for its explicit actions.
+[Manual route tests](../scripts/test_manual_routes.py) exercise the mapped alert,
+independent menu and Back with synthetic accounts.

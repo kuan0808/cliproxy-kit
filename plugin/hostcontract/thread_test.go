@@ -15,8 +15,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -173,19 +173,12 @@ func TestAfterTheUsersSwitchAContinuationIsSentAgainWithoutItsThread(t *testing.
 
 func beforeThreadPinning(t *testing.T) bool {
 	t.Helper()
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, dep := range info.Deps {
-			if dep.Path == "github.com/router-for-me/CLIProxyAPI/v8" {
-				if dep.Replace != nil {
-					dep = dep.Replace
-				}
-				t.Logf("CLIProxyAPI %s", dep.Version)
-				return dep.Version == "v8.0.66" || dep.Version == "v8.0.67"
-			}
-		}
+	version := os.Getenv("QUOTA_PILOT_HOST_VERSION")
+	if version == "" {
+		t.Fatal("missing host SDK version")
 	}
-	t.Fatal("no CLIProxyAPI module in the build")
-	return false
+	t.Logf("CLIProxyAPI %s", version)
+	return version == "v8.0.66" || version == "v8.0.67"
 }
 
 func overloaded(w http.ResponseWriter) {
@@ -254,7 +247,7 @@ func TestAChildContinuationChecksItsOwnBindingBeforeAuth(t *testing.T) {
 		{name: "headers", headers: headers},
 		{name: "header with body agent", headers: http.Header{"X-Claude-Code-Session-Id": {session}}, metadata: map[string]any{"user_id": string(user)}},
 		{name: "JSON user id", metadata: map[string]any{"user_id": string(user)}},
-		{name: "legacy user id", metadata: map[string]any{"user_id": "user_test_account_test_session_" + session, "subagent_id": "child", "parent_agent_id": "parent"}},
+		{name: "string user id", metadata: map[string]any{"user_id": "user_test_account_test_session_" + session, "subagent_id": "child", "parent_agent_id": "parent"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			status, body, _ := turnWithIdentity(t, tc.headers, tc.metadata, continuing(child))

@@ -3,7 +3,7 @@ with a manifest, install with the link only when asked, PATH and name checks, a 
 that an interruption leaves on the old version, rollback, the Codex entry added and taken out only
 while it is setup's (checked by a stand-in codex that reads config.toml as Codex does), no key
 written anywhere, removal of setup's files alone, and a bundle without transfer, confirmation or
-dismissal commands that still reads quota-pilot 0.4.1:
+dismissal commands:
 python3 scripts/test_quota_session_setup.py
 
 Nothing of this machine is read or changed: HOME, XDG_DATA_HOME and CODEX_HOME are temporary
@@ -390,34 +390,25 @@ check(os.listdir(os.path.join(h, '.local', 'bin')) == ['neighbour'] and os.listd
 code, out = run(os.path.join(tree, 'setup'), 'doctor', env=env)
 check(code == 1 and 'not installed here' in out, f'doctor after removal: {code} {out!r}')
 
-# Reinstalled, the command still reads quota-pilot 0.4.1: the accounts alone, switch unavailable.
 # doctor asks the proxy nothing.
 seen = []
 
 
-class Old(BaseHTTPRequestHandler):
+class UnexpectedRequest(BaseHTTPRequestHandler):
     def do_GET(self):
         seen.append(self.path)
-        body = b'{"schema_version": 1, "accounts": [{"id": "p1", "label": "a\\u2022\\u2022\\u2022", "provider": "codex", "disabled": false}], "models": []}'
-        status = 200 if self.path.endswith('/pool') else 404
-        self.send_response(status)
-        self.send_header('Content-Length', str(len(body) if status == 200 else 2))
-        self.end_headers()
-        self.wfile.write(body if status == 200 else b'{}')
+        self.send_error(404)
 
     def log_message(self, *args):
         pass
 
 
-server = ThreadingHTTPServer(('127.0.0.1', 0), Old)
+server = ThreadingHTTPServer(('127.0.0.1', 0), UnexpectedRequest)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 proxy = dict(env, QUOTA_POOL_URL=f'http://127.0.0.1:{server.server_address[1]}', QUOTA_POOL_KEY=KEY)
 run(os.path.join(tree, 'setup'), 'install', '--link', env=proxy)
 code, out = run(setup_in(h), 'doctor', env=proxy)
 check(code == 0 and seen == [], f'doctor asked the proxy: {seen}')
-code, out = run('quota-session', 'show', '--session', 'codex:made-up-thread', env=proxy)
-check(code == 0 and 'quota-pilot 0.4.1 or older' in out and 'switch is not available' in out and 'codex a•••' in out, f'0.4.1: {code} {out!r}')
-check(KEY not in out, 'the key was printed')
 server.shutdown()
 
 shutil.rmtree(WORK, ignore_errors=True)
