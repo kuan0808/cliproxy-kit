@@ -46,6 +46,9 @@
     Codex's footer, and Gemini usage. [What runs where](architecture.md#what-this-release-runs-where)
     lists what is checked and what is not available yet: new cross-provider routes, reminders,
     stopping a new session when every account rests, and direct save.
+  - **Claude extra usage:** draft [payer rules](architecture.md#payer-rules) in Settings.
+    Both permissions default to off. A manual rule lets the verified session owner press
+    **Prefer** on the band for one turn. Claude may charge after included quota runs out.
   - **Legacy routing:** keeping the four settings preserves the account order,
     fallbacks, panel fields, band alert, switch menu and Back. The panel's sidebar description
     names the fourth view. Usage shows a repository the band names by its remote under the

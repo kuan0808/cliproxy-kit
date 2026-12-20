@@ -41,6 +41,16 @@ Cards while Claude waits, one line while it works:
 | `quota` | Each account's 5-hour and weekly windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
 
+**When Prefer appears.** With a manual rule active, look below the alert in the terminal or
+desktop band. Only the verified owner sees the caller selector. If several callers used the
+session, the band hides both the selector and the action. Every enabled Claude account must
+have a fresh reading showing its included quota used up. Rules for the same account must cover every
+model in the last standard main request, with verified extra usage left. A route,
+alias or 1M variant cannot qualify. After changing models, send a turn on the new model first.
+The band explains unavailable choices and shows the chosen account and time left while pending.
+This line and its notices follow the process locale (English or Traditional Chinese). The rest
+of the band stays in English. An older band or plugin shows no choice.
+
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
 that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
 the cache, so an automatic fallback or return is not told as a cold turn because of an older quota

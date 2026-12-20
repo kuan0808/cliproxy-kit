@@ -216,8 +216,9 @@ legacy fallback map, 5-hour floor, polling interval and context lengths.
 > fallback then needs verified caller scope. A session header alone no longer suffices.
 
 [Configure account order, replacement lists, retries, rests and band settings](docs/configuration.md#configuration).
-Claude extra usage rules are file-only and off by default. They can allow automatic selection
-or a verified owner's [one-turn choice through the band API](docs/architecture.md#manual-extra-usage).
+In **Settings**, search for `claude_extra_usage` to draft payer rules. They take effect only
+when the proxy loads the file. Both permissions default to off. A rule can allow automatic
+selection or let a verified session owner [press **Prefer** on the band for one turn](docs/architecture.md#manual-extra-usage).
 [Check the billing and host limits](docs/architecture.md#payer-rules) before enabling one.
 
 ## Update and uninstall

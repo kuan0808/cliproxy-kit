@@ -29,6 +29,7 @@
   2. 更新額度列：`claude plugin update quota-band@cliproxy-kit`，再執行 `/reload-plugins`。
   3. 選用：再跑一次 `quota-pool` 的兩行安裝指令，並安裝 [`quota-session`](clients.zh-TW.md#在終端機裡)。
   - **新功能：** 頁面的**設定**檢視可以預覽 policy 並匯出，也能照檔案原樣備份；它不會儲存，因為還沒有任何 CLIProxyAPI 證明過有保護的儲存（見疑難排解的「只能匯出」）。policy v1 新增帳號順序和每個模型各自的替代清單。帳本會寫出可能分到的帳號和原因。另有 `quota-pool --schema-version 2` 和 `--session`、`quota-session` 和 Codex 狀態列，以及 Gemini 用量。[各功能的支援範圍](architecture.md#what-this-release-runs-where)列出哪些已檢查、哪些還不能用：新的跨供應商路由、提醒、所有帳號都在暫停時擋下新 session，以及直接儲存。
+  - **Claude 額外用量。** 在「設定」草擬[付費規則](architecture.md#payer-rules)。兩項權限預設都關閉。手動規則可讓已驗證的 session 擁有者在額度列按「優先使用」，只適用於下一輪。方案內額度用完後，Claude 可能會收費。
   - **舊版路由規則：** 保留那四個設定時，帳號順序、替代模型、面板欄位、額度列的提示、切換選單和 `back` 都和以前一樣。面板側欄的說明多列出第四個檢視。額度列依 remote 認出的 repo，在用量頁改用 remote 的名稱顯示，所以工具放在以雜湊命名的資料夾裡的副本，也會顯示成那個 repo。
   - **讀數與路由限制。** 帳本分開列出不同長度的時段和讀數狀態。共用額度的登入可共用查詢。用量依實際服務的供應商計算，讀數無法比較時，預測不提供日期。外掛不再讀取本機 Claude Code 的對話檔案。沒有回報專案的 session，用量頁會列在「沒有回報專案」。Google 產品只記錄用量，先前存下的 Google 路由也不會執行。
   - **為什麼是 0.5.0：** 改用 policy v1 後多了一個條件。同供應商的第一則訊息要自動換模型，需要 proxy 從 client key 推得的呼叫端範圍；只用 session 標頭指名 session 的請求，例如經過不要求 key 的 proxy，會拿到它要求的模型。只升級不會改變 0.4.1 的行為。

@@ -79,10 +79,12 @@ See the [schema](../plugin/policy/schema.json) for field limits.
    `automatic` stay off unless set to `true`. Both require a standard Claude main turn from that
    caller, coverage for every named model and a fresh reading with extra usage left. Every offered
    account must have exhausted its included quota. Even a low, unknown or stale included reading
-   takes precedence. With `manual: true`, the verified session owner can send a
-   [conditional choice](architecture.md#manual-extra-usage) through the band API between turns.
+   takes precedence. With `manual: true`, the verified session owner can press **Prefer** between
+   turns to send a [conditional choice](architecture.md#manual-extra-usage) through the band API.
    It sends no model request and expires in 10 minutes. Only the next main turn's first pick can
-   use it, after checking every named model and every offer again. The band has no button for it.
+   use it, after checking every named model and every offer again. The band explains why it hides
+   the button. Only the owner sees the session's selector there, and only if no other caller
+   used the session.
    A valid choice takes priority. Otherwise `automatic: true` lets the first eligible account in
    rank order serve. Removing the rule or rejecting a reload suspends its authority. List the
    selectors with `GET /v0/management/quota-pilot/selectors`. `account_order` ranks a provider's

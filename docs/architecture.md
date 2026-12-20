@@ -1453,17 +1453,17 @@ was minted for: a rotated key mints a new one and leaves rules naming the old on
 lives only in `state.json`, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
 pool or listing shows the scope or its hash.
 
-On a plugin advertising `claude_extra_usage`, the Settings finder opens the first rule editor.
-Existing rows appear in Accounts and models. Each row pairs an exact registered Claude model
-with a verified reference from its model view and a selector chosen explicitly. The selector
-listing shows a trusted label if available, otherwise “Unlabeled”, and the last authenticated
-request as a hint. It orders by selector and never chooses by time. If the association is
-missing, the row stays inactive. If the selector listing or the model's accounts cannot be read,
-the row says so instead and its permissions stay locked until a later snapshot reads them. Verify
-the new selector in a session you control. Changing the model, account or selector clears both
-permissions. Enabling either attests authority for
-possible charges from the account owner and all holders of that key. The plugin cannot verify
-that consent. A session already on the account can incur charges with both permissions off.
+On a plugin advertising `claude_extra_usage`, the Settings finder reveals and focuses
+**Add Claude extra usage rule**. Existing rows appear in **Accounts and models**. Each row pairs
+an exact registered Claude model with a verified reference from its model view and a selector
+chosen explicitly. The selector listing shows a trusted label if available, otherwise “Unlabeled”,
+and the last authenticated request as a hint. It orders by selector and never chooses by time.
+If the association is missing, the row stays inactive. If Settings cannot read the selectors or
+the model's accounts, the row says so and its permissions stay locked until a later snapshot
+reads them. Verify the new selector in a session you control. Changing the model, account or
+selector clears both permissions. Enabling either attests authority for possible charges from
+the account owner and all holders of that key. The plugin cannot verify that consent.
+A session already on the account can incur charges with both permissions off.
 
 Only the policy fields enter the draft and YAML. A payer rule in the file holding a field outside
 its six refuses the backup and blocks saving from Settings, which never copies or overwrites a
@@ -1941,11 +1941,11 @@ With a model chosen, a Claude account's row adds its seat's extra usage reading 
 apart from the included quota, taken from the [serving row](#serving-accounts) only, never a
 decision row, so a seat signed in twice shows it on its counted row alone. It says what was read
 (on with some left, on and used up, on with what is left unknown, off, mentioned but not
-confirmed, not in the last reading, not read yet), "earlier" when `stale`, and how old it is;
-beside each reading that is on, that Quota Pilot picks an account by extra usage only under an
-automatic payer rule and that Claude may charge a request that lands there once the included quota
-is used up. That note omits the [manual choice](#manual-extra-usage) available through the band
-API. The row shows no amount, share, bar, currency, reset or control.
+confirmed, not in the last reading, not read yet), "earlier" when `stale`, and how old it is.
+When extra usage is on, the note explains that an automatic payer rule or a one-time
+[manual choice](#manual-extra-usage) can favor this account. Claude may still charge for a
+request that lands there once included quota runs out, even without either preference.
+The row shows no amount, share, bar, currency, reset or control.
 
 The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
 (dashed once the proxy no longer holds it) and, with every provider shown, all providers. The

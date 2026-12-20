@@ -32,9 +32,10 @@ filter, the search and the window you look at, and it opens as you left it.
   get and why, against the account ranked after it. Choose a session in use as well to see what its
   next request would meet, with its bound account and the one that would take over. The accounts
   follow that order, each with why it ranks there. A Claude account adds its extra usage reading as
-  a line of its own: what was read, never an amount. Quota Pilot picks an account for its extra
-  usage only under a payer rule. The Ledger note describes automatic selection. A verified
-  owner can also make a [manual choice](architecture.md#manual-extra-usage) through the band API.
+  a line of its own, with no amount. When extra usage is on, the Ledger explains both ways a
+  payer rule can favor this account, automatically or through the verified session owner's
+  [one-time choice on the band](architecture.md#manual-extra-usage). Claude may still charge
+  for requests on this account once included quota runs out, even with both permissions off.
   Choosing a model in the Ledger reads the pick and changes nothing. When
   every account offered rests, it says right under the heading that the original order stands and
   may still pick a resting account; when the proxy holds back every account, it says about how long
@@ -99,14 +100,21 @@ filter, the search and the window you look at, and it opens as you left it.
   there is no exact backup. **Export draft** gives the draft at `plugins.configs.quota-pilot.policy`
   with where to put it and how to check it took effect. Neither changes the proxy.
   **Download** saves the backup as `quota-pilot-backup.yaml`. Copy the draft separately.
-- **Claude extra usage** in Settings. Search for `claude_extra_usage` and open the result to
-  add the first [payer rule](architecture.md#payer-rules). Choose an exact Claude model,
+- **Claude extra usage** in Settings. Search for `claude_extra_usage`, open the result and
+  select **Add Claude extra usage rule**. Edit or remove existing
+  [payer rules](architecture.md#payer-rules) under **Accounts and models**. Choose an exact Claude model,
   a verified account and one caller's selector. Check the selector in a session you control.
   A label or request time alone cannot identify the caller. Only enable a permission with
   authority for possible charges from the account owner and everyone sharing the key.
-  Manual and automatic permissions start off and reset when you change the scope. Both apply only in
-  standard mode. Manual use also needs the session owner's **Prefer** choice for the next main
-  turn. Exporting the draft grants nothing.
+  **Switch by hand** and **Automatic preference** start off. Changing the model, account or
+  selector turns both off. Both apply only in standard mode. Manual use also needs the session
+  owner's **Prefer** choice for the next main turn. Compare the draft with the running policy.
+  Exporting grants nothing. The plugin must load the reviewed file.
+  If a selector is missing, verify the new one after an authenticated request and grant permission
+  again. If Settings cannot read the selectors or accounts, the switches stay locked until a
+  successful update. Edit a duplicate rule instead of adding it again. For an invalid mode,
+  remove the rule or fix the YAML. If a backup fails on an unexpected field, correct or remove
+  the named field in that rule in `config.yaml`.
 - **Local tools** (in Settings): setup examples to copy into your own clients, made from choices
   in the page, which sends nothing and asks for no key or address. For Claude Code, the
   `/config` steps for the band's [two settings](configuration.md#band-settings) under their own titles,
