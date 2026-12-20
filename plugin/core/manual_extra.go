@@ -127,7 +127,7 @@ func (s *State) reserveChoiceLocked(root string, in InterceptInput, now time.Tim
 		sess.closeChoice(ExtraUnjoined)
 	case *c.cmd.Generation != sess.Generation:
 		sess.closeChoice(OwnedStale)
-	case c.cmd.model != in.RequestedModel:
+	case c.cmd.model != in.Model && c.cmd.model != in.RequestedModel:
 		sess.closeChoice(ExtraUncovered)
 	default:
 		// Without a joined pick we know nothing about the host offer.

@@ -478,3 +478,32 @@ func TestManualOriginNeverAuthorizesAnotherTurn(t *testing.T) {
 		}
 	}
 }
+
+// A choice pressed on a session a band route sends from opus to sonnet names the
+// routed model, as the band shows it. Its turn closes it as a route variant, not
+// as a model no rule covers, and the routed turn stays on its own account.
+func TestManualChoiceOnARoutedSession(t *testing.T) {
+	f := newExtraFix(t)
+	rule := f.rule(xc.ID, xSonnet)
+	rule.Automatic, rule.Manual = false, true
+	f.rules(rule)
+	_, id := f.turn([]Candidate{xb}, stateless)
+	f.success(id, xb.ID, xOpus)
+	route := Command{CommandID: "r1", Session: "s1", BootID: f.band(nil).BootID, CreatedAt: f.c.t, Client: clientID("test-owner"), Action: "route", Provider: "claude", Model: xSonnet}
+	if ack := f.s.Apply(route); ack.Status != "applied" {
+		t.Fatalf("route: %+v", ack)
+	}
+	view := f.band(nil)
+	if v := view.Sessions["s1"]; v.Model != xSonnet || v.Generation == nil {
+		t.Fatalf("band view: %+v", v)
+	}
+	f.press(Command{Session: "s1", Model: xSonnet, AuthID: opaqueID(xc.ID), Action: ExtraUsageAction,
+		CommandID: "choice", Generation: view.Sessions["s1"].Generation, BootID: view.BootID})
+	d, _ := f.turn(abc, func(ii *InterceptInput, pi *PickInput) { ii.Model, ii.Thread, pi.Model = xSonnet, "", xSonnet })
+	if d.AuthID != xb.ID || d.ExtraUsagePermission != ExtraUsageUnavailable {
+		t.Fatalf("routed turn placed: %s %s", d.AuthID, d.ExtraUsagePermission)
+	}
+	if c := f.band(nil).Sessions["s1"].ExtraChoice; c == nil || c.Status != "closed" || c.ReasonCode != ExtraVariant {
+		t.Fatalf("choice: %+v", c)
+	}
+}
