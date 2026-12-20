@@ -22,14 +22,21 @@ const fresh = () => ({
 let file = fresh();
 let running: typeof DEFAULTS = DEFAULTS;
 let load = 1;
+let boot = 'boot';
+let server = 'test';
 let rejected = false;
 let rejection = problem;
 /** The rejected file's policy as the plugin hands it to edit; null when Settings cannot hold it. */
 let fileDraft: unknown = null;
 let payers = false;
 let conflict = false;
+let blocked = false;
 let lost = false;
 let writes = 0;
+let schemaReads = 0;
+let tag = '"a"';
+const requests: { path: string; tag: string | null; redirect?: RequestRedirect }[] = [];
+let readStatus = 200;
 let editor: PolicyEditor;
 const settle = (ms = 350) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 const text = () => document.body.textContent ?? '';
@@ -41,25 +48,38 @@ beforeEach(() => {
   submitKey('test-key');
   file = fresh();
   running = DEFAULTS;
-  rejected = conflict = lost = payers = false;
+  rejected = conflict = lost = payers = blocked = false;
   rejection = problem;
   fileDraft = null;
   load = 1;
+  boot = 'boot';
+  server = 'test';
   writes = 0;
+  tag = '"a"';
+  requests.length = 0;
+  readStatus = 200;
   globalThis.fetch = (async (path: string, init: RequestInit) => {
     const stanza = file.plugins.configs['quota-pilot'];
-    const headers = { ETag: '"a"', 'X-CPA-SERVER-ID': 'test' };
+    const headers = { ETag: tag, 'X-CPA-SERVER-ID': server };
     if (path === root && init.method === 'GET') return Response.json(stanza, { headers });
     if (init.method === 'PUT') {
       writes++;
-      expect(path).toBe(root + '/policy');
-      expect(new Headers(init.headers).get('If-Match')).toBe('"a"');
+      requests.push({
+        path,
+        tag: new Headers(init.headers).get('If-Match'),
+        redirect: init.redirect,
+      });
+      if (blocked) return new Response(null, { status: 403 });
       if (conflict) return Response.json({ error: 'precondition_failed' }, { status: 412 });
       stanza.policy = JSON.parse(String(init.body));
+      tag = '"revision-' + writes + '"';
       if (lost) throw new Error('connection dropped');
       return Response.json({ status: 'ok' }, { headers });
     }
     if (path.endsWith('/schema')) {
+      schemaReads++;
+      if (readStatus !== 200)
+        return Response.json({ error: 'private-reason' }, { status: readStatus });
       return Response.json(
         {
           active: {
@@ -70,7 +90,7 @@ beforeEach(() => {
             file: rejected ? fileDraft : null,
           },
           defaults: { policy: DEFAULTS },
-          server: { boot_id: 'boot' },
+          server: { boot_id: boot },
           capabilities: { options: { fallback_map: true, claude_extra_usage: payers } },
         },
         { headers }
@@ -139,7 +159,7 @@ test('Save writes only the checked policy once and waits for the applied digest'
   expect(editor.save.phase).toBe('pending');
   running = policy;
   await settle(860);
-  expect(text()).toContain('Saved and applied');
+  expect(text()).toContain('Applied');
   expect(editor.dirty).toBe(false);
   expect(writes).toBe(1);
   page.unmount();
@@ -147,6 +167,7 @@ test('Save writes only the checked policy once and waits for the applied digest'
 
 test('a new rejection explains why and keeps the draft editable', async () => {
   rejected = true;
+  fileDraft = DEFAULTS;
   const page = await save();
   expect(editor.save.phase).toBe('pending');
   load++;
@@ -168,13 +189,13 @@ test('a concurrent edit is never overwritten or silently retried', async () => {
   page.unmount();
 });
 
-test('after losing the response, checking again only reads', async () => {
+test('after losing the response, automatic checks only read', async () => {
   lost = true;
   const page = await save();
-  expect(editor.save.phase).toBe('unconfirmed');
+  expect(text()).toContain('Checking…');
   running = policy;
   load++;
-  await page.run(() => editor.recheck());
+  await settle(860);
   expect(editor.save.phase).toBe('applied');
   expect(writes).toBe(1);
   page.unmount();
@@ -203,7 +224,7 @@ test('saving after a rejected reload writes back the payer rules the file holds'
   expect(editor.from).toBe('file');
   expect(editor.history!.draft).toEqual(edited);
   expect(text()).toContain(
-    'Not applied. Read quota every · Out of range. Correct the draft and save again.'
+    'Rejected. Previous settings still active. Read quota every · Out of range.'
   );
   expect(text()).toContain(
     'Suspended. None of these rules runs until the settings load without a problem.'
@@ -223,7 +244,7 @@ test('saving after a rejected reload writes back the payer rules the file holds'
   rejected = false;
   load++;
   await settle(860);
-  expect(text()).toContain('Saved and applied');
+  expect(text()).toContain('Applied');
   expect(text()).not.toContain('Suspended.');
   expect(editor.history!.draft.claude_extra_usage).toEqual([rule]);
   page.unmount();
@@ -238,9 +259,12 @@ test('a rejected file with no policy to read leaves the last good one, rules inc
   expect(editor.from).toBe('active');
   expect(editor.history!.draft).toEqual(running);
   expect(text()).toContain(
-    "Not applied. Plugin settings · Expected names with values. Write it as name: value lines. This page cannot show all of the file's settings as written, so saving replaces them with what it shows."
+    'Rejected. Previous settings still active. Plugin settings · Expected names with values.'
   );
   expect(text()).toContain('Suspended.');
+  await page.run(() => button('Repair settings')!.click());
+  expect(text()).toContain('Saving replaces unreadable rules with this draft.');
+  expect(writes).toBe(0);
   await clickSave(page);
   expect(file.plugins.configs['quota-pilot'].policy).toEqual(running);
   page.unmount();
@@ -267,4 +291,409 @@ test('a rejected draft keeps a repeated account reference, so no save drops the 
   expect(writes).toBe(0);
   expect(file.plugins.configs['quota-pilot'].policy).toEqual(edited);
   page.unmount();
+});
+
+const button = (name: string, root: ParentNode = document) =>
+  [...root.querySelectorAll('button')].find((b) => b.textContent === name);
+
+test('an unread response offers Retry before a model, with no defaults or raw errors', async () => {
+  readStatus = 503;
+  const page = await open();
+  try {
+    expect(document.querySelectorAll('select').length).toBe(0);
+    expect(text()).not.toContain('private-reason');
+    expect(text()).not.toContain('15 min');
+    readStatus = 200;
+    await page.run(() => button('Retry')!.click());
+    await settle();
+    expect(text()).toContain('No models yet');
+    expect(text()).toContain('10 min');
+    expect(document.querySelector('#settings-model')).toBeNull();
+    expect(writes).toBe(0);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('after losing a reply a reopened tab reads the pending file and follows a new boot', async () => {
+  lost = true;
+  const page = await save();
+  page.unmount();
+  const again = await open();
+  try {
+    expect(text()).toContain('Waiting for the proxy');
+    expect(text()).not.toContain('Unsaved changes');
+    expect(text()).toContain('10 min');
+    running = policy;
+    boot = 'next';
+    await settle(850);
+    expect(text()).toContain('Applied');
+    expect(text()).toContain('90 min');
+    expect(writes).toBe(1);
+  } finally {
+    again.unmount();
+  }
+});
+
+test('a second tab changes two shared fields and one unrelated setting during editing', async () => {
+  const page = await open();
+  try {
+    await page.run(() => editor.change(() => ({ ...policy, min_five_hour_left_percent: 12 })));
+    await settle();
+    const second = {
+      ...DEFAULTS,
+      idle_poll_minutes: 60,
+      min_five_hour_left_percent: 5,
+      recovery: { ...DEFAULTS.recovery, first_rest_minutes: 9 },
+    };
+    file.plugins.configs['quota-pilot'].policy = running = second;
+    load++;
+    await page.run(() => button('Save')!.click());
+    expect(writes).toBe(0);
+    expect(text()).toContain('Use saved value');
+    expect(document.activeElement?.getAttribute('role')).toBe('group');
+    expect(document.activeElement?.textContent).toContain('Keep edit');
+    await page.run(() => button('Use saved value')!.click());
+    expect(button('Save')?.disabled ?? true).toBe(true);
+    await page.run(() => button('Keep edit')!.click());
+    await settle();
+    await clickSave(page);
+    expect(file.plugins.configs['quota-pilot'].policy).toEqual({
+      ...second,
+      idle_poll_minutes: 90,
+    });
+  } finally {
+    page.unmount();
+  }
+});
+
+test('Undo applied change validates the prior policy and sends one fresh conditional save', async () => {
+  const page = await save();
+  try {
+    running = policy;
+    load++;
+    await settle(850);
+    const undo = button('Undo applied change');
+    expect(!!undo).toBe(true);
+    await page.run(() => {
+      undo!.click();
+      undo!.click();
+    });
+    expect(writes).toBe(2);
+    expect(file).toEqual(fresh());
+    expect(requests).toEqual([
+      { path: root + '/policy', tag: '"a"', redirect: 'error' },
+      { path: root + '/policy', tag: '"revision-1"', redirect: 'error' },
+    ]);
+    expect(text()).toContain('Waiting for the proxy');
+    running = DEFAULTS;
+    load++;
+    await settle(850);
+    expect(text()).toContain('Applied');
+    expect(writes).toBe(2);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('forbidden writes keep the edit visible and do not retry', async () => {
+  const page = await open();
+  try {
+    await page.run(() => editor.change(() => policy));
+    await settle();
+    blocked = true;
+    await clickSave(page);
+    expect(text()).toContain('Can’t save. Check your permissions.');
+    expect(button('Discard')?.disabled).toBe(false);
+    await settle(850);
+    expect(writes).toBe(1);
+    expect(file).toEqual(fresh());
+  } finally {
+    page.unmount();
+  }
+});
+
+test('a different server blocks submission until the original server is back', async () => {
+  const page = await open();
+  try {
+    await page.run(() => editor.change(() => policy));
+    await settle();
+    server = 'foreign';
+    await page.run(() => button('Save')!.click());
+    expect(text()).toContain('Different proxy');
+    expect(writes).toBe(0);
+    server = 'test';
+    await page.run(() => button('Retry')!.click());
+    await settle();
+    expect(text()).not.toContain('Different proxy');
+    expect(writes).toBe(0);
+    await clickSave(page);
+    expect(file.plugins.configs['quota-pilot'].policy).toEqual(policy);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('a partial active object and forbidden access never show default controls or issue writes', async () => {
+  running = {} as typeof DEFAULTS;
+  const page = await open();
+  try {
+    expect(text()).toContain('Couldn’t read settings');
+    expect(text()).not.toContain('floor ·');
+    running = DEFAULTS;
+    readStatus = 403;
+    await page.run(() => button('Retry')!.click());
+    expect(text()).toContain('Access denied');
+    expect(!!button('Save')).toBe(false);
+    expect(writes).toBe(0);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('a lost reply stops after twelve checks, then Check again only reads', async () => {
+  lost = true;
+  const page = await save();
+  try {
+    const before = schemaReads;
+    await settle(9600);
+    expect(schemaReads - before).toBe(12);
+    expect(text()).toContain('Couldn’t confirm the change');
+    expect(!!button('Save')).toBe(false);
+    running = policy;
+    load++;
+    await page.run(() => button('Check again')!.click());
+    await settle(850);
+    expect(text()).toContain('Applied');
+    expect(writes).toBe(1);
+  } finally {
+    page.unmount();
+  }
+}, 16000);
+
+test('a no-op edit and Undo of an unsaved edit never write', async () => {
+  const page = await open();
+  try {
+    await page.run(() => editor.change(() => ({ ...DEFAULTS })));
+    expect(!!button('Save')).toBe(false);
+    await page.run(() => editor.change(() => policy));
+    await page.run(() => button('Undo')!.click());
+    await settle();
+    expect(text()).not.toContain('Unsaved changes');
+    expect(writes).toBe(0);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('an old boot is never written without review, even if settings are identical', async () => {
+  const page = await open();
+  try {
+    await page.run(() => editor.change(() => policy));
+    await settle();
+    boot = 'second';
+    await page.run(() => button('Save')!.click());
+    expect(text()).toContain('File changed');
+    expect(writes).toBe(0);
+    await clickSave(page);
+    expect(file.plugins.configs['quota-pilot'].policy).toEqual(policy);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('a later snapshot cannot clear an unresolved choice about another field', async () => {
+  const page = await open();
+  try {
+    await page.run(() => editor.change(() => policy));
+    await settle();
+    file.plugins.configs['quota-pilot'].policy = running = { ...DEFAULTS, idle_poll_minutes: 60 };
+    load++;
+    await page.run(() => button('Save')!.click());
+    expect(!!button('Keep edit')).toBe(true);
+    file.plugins.configs['quota-pilot'].policy = running = {
+      ...running,
+      min_five_hour_left_percent: 50,
+    };
+    load++;
+    await page.run(() => editor.retry());
+    expect(!!button('Keep edit')).toBe(true);
+    expect(writes).toBe(0);
+    await page.run(() => button('Keep edit')!.click());
+    await settle();
+    await clickSave(page);
+    expect(file.plugins.configs['quota-pilot'].policy).toEqual({
+      ...policy,
+      min_five_hour_left_percent: 50,
+    });
+  } finally {
+    page.unmount();
+  }
+});
+
+test('two open tabs cannot overwrite each other after a delayed apply', async () => {
+  const first = await open();
+  const second = await open();
+  const interval = '#settings-field-idle-poll-minutes';
+  const enter = (host: HTMLElement, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(interval)!;
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('keyup', { bubbles: true }));
+  };
+  try {
+    await first.run(() => button('Quota and waiting', first.host)!.click());
+    await second.run(() => button('Quota and waiting', second.host)!.click());
+    await first.run(() => enter(first.host, '90'));
+    await second.run(() => enter(second.host, '60'));
+    await settle();
+    await first.run(() => button('Save', first.host)!.click());
+    await second.run(() => button('Save', second.host)!.click());
+    expect(file.plugins.configs['quota-pilot'].policy).toEqual(policy);
+    expect(writes).toBe(1);
+    expect(second.host.textContent).toContain('File changed');
+    running = policy;
+    load++;
+    await settle(850);
+    expect(first.host.textContent).toContain('Applied');
+    await second.run(() => button('Save', second.host)!.click());
+    expect(second.host.textContent).toContain('Saved · 90');
+    expect(second.host.textContent).toContain('Your edit · 60');
+    await second.run(() => button('Use saved value', second.host)!.click());
+    expect(second.host.querySelector<HTMLInputElement>(interval)?.value).toBe('90');
+    expect(writes).toBe(1);
+  } finally {
+    first.unmount();
+    second.unmount();
+  }
+});
+
+test('a new server cannot confirm an outstanding save even with the expected policy', async () => {
+  const page = await save();
+  try {
+    running = policy;
+    server = 'other';
+    load++;
+    await settle(860);
+    expect(text()).toContain('Different proxy');
+    expect(text()).not.toContain('Applied');
+    expect(!!button('Save')).toBe(false);
+    expect(writes).toBe(1);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('a rejected file opens the exact field and keeps the other settings when repaired', async () => {
+  rejected = true;
+  rejection = { path: 'policy.idle_poll_minutes', code: 'out_of_range' };
+  fileDraft = file.plugins.configs['quota-pilot'].policy = {
+    ...DEFAULTS,
+    min_five_hour_left_percent: 30,
+    idle_poll_minutes: 0,
+  };
+  const page = await open();
+  try {
+    await page.run(() => button('Go to the problem')!.click());
+    const input = document.activeElement as HTMLInputElement;
+    expect(input.id).toBe('settings-field-idle-poll-minutes');
+    expect(input.value).toBe('0');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(writes).toBe(0);
+    await page.run(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '91');
+      input.dispatchEvent(new Event('keyup', { bubbles: true }));
+    });
+    await settle();
+    await clickSave(page);
+    expect(file.plugins.configs['quota-pilot'].policy).toEqual({
+      ...DEFAULTS,
+      min_five_hour_left_percent: 30,
+      idle_poll_minutes: 91,
+    });
+  } finally {
+    page.unmount();
+  }
+});
+
+test('the action row names pending and applied without a competing unsaved label in each locale', async () => {
+  for (const [lang, dirty, saving, waiting, applied] of [
+    ['en', 'Unsaved changes', 'Save', 'Saved. Waiting for the proxy.', 'Applied'],
+    ['zh-TW', '尚未儲存', '儲存', '已儲存，等待套用', '已生效'],
+    ['zh-CN', '尚未保存', '保存', '已保存，等待应用', '已生效'],
+    ['ru', 'Есть несохранённые изменения', 'Сохранить', 'Сохранено. Ждём применения.', 'Применено'],
+  ]) {
+    await i18n.changeLanguage(lang);
+    file = fresh();
+    running = DEFAULTS;
+    const before = writes;
+    const page = await open();
+    try {
+      await page.run(() => editor.change(() => policy));
+      await settle();
+      expect(text()).toContain(dirty);
+      await page.run(() => button(saving)!.click());
+      expect(text()).toContain(waiting);
+      expect(text()).not.toContain(dirty);
+      running = policy;
+      load++;
+      await settle(850);
+      expect(text()).toContain(applied);
+      expect(writes).toBe(before + 1);
+    } finally {
+      page.unmount();
+      await i18n.changeLanguage('en');
+    }
+  }
+}, 12000);
+
+test('a weak file tag denies a write and leaves Discard available', async () => {
+  tag = 'W/"a"';
+  const page = await open();
+  try {
+    await page.run(() => editor.change(() => policy));
+    await settle();
+    await page.run(() => button('Save')!.click());
+    expect(text()).toContain('Can’t save');
+    expect(!!button('Discard')).toBe(true);
+    expect(writes).toBe(0);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('a repaired file awaiting reload takes precedence over the prior rejection on reopen', async () => {
+  rejected = true;
+  fileDraft = { ...DEFAULTS, idle_poll_minutes: 0 };
+  file.plugins.configs['quota-pilot'].policy = policy;
+  const page = await open();
+  try {
+    expect(text()).toContain('Waiting for the proxy');
+    expect(text()).not.toContain('Rejected.');
+    rejected = false;
+    load++;
+    running = policy;
+    await settle(850);
+    expect(text()).toContain('Applied');
+    expect(writes).toBe(0);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('a later forbidden read replaces a stale Applied result', async () => {
+  const page = await save();
+  try {
+    running = policy;
+    load++;
+    await settle(850);
+    expect(text()).toContain('Applied');
+    readStatus = 403;
+    await page.run(() => editor.retry());
+    expect(text()).toContain('Access denied');
+    expect(text()).not.toContain('Applied');
+    expect(writes).toBe(1);
+  } finally {
+    page.unmount();
+  }
 });

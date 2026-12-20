@@ -24,8 +24,12 @@ effective values, canonical digest and field errors for the loader, checker and 
    the draft available and do not retry the write automatically.
 3. Show that the file was saved while the plugin reloads. Verify the file and compare
    the plugin's applied digest to the checked draft. Show a rejection from a new load
-   with the field and reason. Keep edits on failure. An uncertain reply offers a
-   read-only check.
+   with the field and reason. Keep edits on failure. An uncertain reply starts bounded
+   read-only checks. Reopen by comparing the file to the applied revision, without persisting
+   drafts or save receipts in the browser.
+4. Reconcile independent edits against the original draft base. Require a choice for each
+   competing edit, keeping ordered lists intact. Confirm replacement of an unreadable policy.
+   Undo of an applied change validates and submits the previous policy through the same writer.
 
 A rejected reload leaves the last accepted settings in effect, with payer preferences
 suspended. Only another valid load can enable them. Settings starts its draft from the rejected

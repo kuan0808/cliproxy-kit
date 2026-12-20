@@ -1,4 +1,4 @@
-import { ApiError, quotaPilotApi } from '@/services/api';
+import { ApiError, failureOf, quotaPilotApi, type ReadFailure } from '@/services/api';
 import type { QuotaPilotPolicySchema, QuotaPilotPolicyProblem } from '@/types';
 import type { Effective } from '@/types/policy.gen';
 import { samePolicy } from './settingsDraft';
@@ -9,77 +9,138 @@ export interface Submission {
   load: number;
   server: string;
   policy: Effective;
+  /** Set only when this tab submitted the edit. */
+  previous?: Effective;
 }
 
 export type SaveState =
-  | { phase: 'idle' | 'saving' | 'failed' | 'conflict' | 'refused' }
-  | { phase: 'pending' | 'unconfirmed'; sent: Submission }
-  | { phase: 'rejected'; problem: QuotaPilotPolicyProblem }
-  | { phase: 'applied'; schema: QuotaPilotPolicySchema };
+  | { phase: 'idle' | 'saving' | 'conflict' | 'refused' | 'other_server' }
+  | { phase: 'failed'; failure: ReadFailure }
+  | { phase: 'pending' | 'checking' | 'unconfirmed'; sent: Submission }
+  | { phase: 'rejected'; problem: QuotaPilotPolicyProblem; revision: Revision }
+  | { phase: 'applied'; revision: Revision; previous?: Effective };
 
-const different = (a: string, b: string) => !!a && !!b && a !== b;
+export interface Revision {
+  schema: QuotaPilotPolicySchema;
+  tag: string;
+  pending?: Submission;
+}
+
+async function readSchema() {
+  const schema = await quotaPilotApi.getPolicySchema();
+  if (!schema.active.effective || !schema.active.digest || !schema.bootId)
+    throw new Error('Incomplete settings');
+  return schema;
+}
+
+async function readFile() {
+  try {
+    return await quotaPilotApi.readPluginSettings();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404 && error.message === 'not_found')
+      return null;
+    throw error;
+  }
+}
+
+const submission = (schema: QuotaPilotPolicySchema, policy: Effective, digest: string) => ({
+  policy,
+  digest,
+  server: schema.server,
+  boot: schema.bootId,
+  load: schema.active.load,
+});
+
+/** Recover a pending file even in a new tab. No draft or receipt in browser storage. */
+export async function readRevision(): Promise<Revision> {
+  const schema = await readSchema();
+  const file = await readFile();
+  if (file && schema.server !== file.server) throw new Error('Inconsistent server');
+  const tag = file?.tag ?? '';
+  const raw = file?.subtree.policy as Effective | undefined;
+  // A successful repair may still be queued behind the rejection shown by the plugin.
+  const { rejection, file: rejected } = schema.active;
+  const needsCheck = rejection
+    ? raw &&
+      typeof raw === 'object' &&
+      !Array.isArray(raw) &&
+      (!rejected || !samePolicy(raw, rejected))
+    : !samePolicy(raw ?? schema.defaults, schema.active.effective!);
+  if (needsCheck) {
+    const checked = await quotaPilotApi.validatePolicy(raw ?? schema.defaults);
+    if (!checked.valid && rejection) return { schema, tag };
+    if (!checked.valid || !checked.digest || !checked.effective) throw new Error('Unverified file');
+    if (checked.digest !== schema.active.digest || (rejection && rejected))
+      return { schema, tag, pending: submission(schema, raw ?? schema.defaults, checked.digest) };
+  }
+  return { schema, tag };
+}
 
 /** The proxy's write acknowledges the file. Only the plugin can confirm activation. */
 export async function savePolicy(
-  base: QuotaPilotPolicySchema,
+  base: Revision,
   policy: Effective,
-  digest: string
+  digest: string,
+  stillHere: () => boolean
 ): Promise<SaveState> {
   let sent: Submission | undefined;
   try {
-    const file = await quotaPilotApi.readPluginSettings().catch((error: unknown) => {
-      if (error instanceof ApiError && error.status === 404 && error.fromPlugin) return null;
-      throw error;
-    });
-    const now = await quotaPilotApi.getPolicySchema();
+    const file = await readFile();
+    const now = await readSchema();
+    const { schema } = base;
+    if (schema.server !== now.server || (file && file.server !== now.server))
+      return { phase: 'other_server' };
+    if (!digest || !now.server || (file && !file.tag)) return { phase: 'refused' };
     if (
-      !digest ||
-      (file && (!file.tag || different(now.server, file.server))) ||
-      different(now.server, base.server) ||
-      now.bootId !== base.bootId ||
-      now.active.digest !== base.active.digest ||
-      now.active.load !== base.active.load
-    ) {
+      now.bootId !== schema.bootId ||
+      now.active.digest !== schema.active.digest ||
+      now.active.load !== schema.active.load ||
+      (file?.tag ?? '') !== base.tag
+    )
       return { phase: 'conflict' };
-    }
-    // A file edited outside the page may still be waiting for its reload.
-    if (file?.subtree.policy && !now.active.rejection) {
-      const held = await quotaPilotApi.validatePolicy(file.subtree.policy as Effective);
+
+    // An external edit can precede delivery. The tag also protects rejected file contents
+    // that the compiler cannot represent, including removed rules.
+    if (!now.active.rejection) {
+      const raw = (file?.subtree.policy ?? now.defaults) as Effective;
+      const held = await quotaPilotApi.validatePolicy(raw);
       if (!held.valid || held.digest !== now.active.digest) return { phase: 'conflict' };
+      if (digest === held.digest) return { phase: 'idle' };
     }
-    sent = { policy, digest, server: now.server, boot: now.bootId, load: now.active.load };
-    const written = await quotaPilotApi.writePluginSettings(policy, file?.tag ?? '');
-    if (different(written.server, now.server)) return { phase: 'conflict' };
+    if (!stillHere()) return { phase: 'refused' };
+    sent = { ...submission(now, policy, digest), previous: now.active.effective! };
+    const written = await quotaPilotApi.writePluginSettings(policy, base.tag);
+    if (written.server !== now.server) return { phase: 'other_server' };
     return { phase: 'pending', sent };
   } catch (error) {
-    if (error instanceof ApiError && [409, 412].includes(error.status)) return { phase: 'conflict' };
+    if (error instanceof ApiError && [409, 412].includes(error.status))
+      return { phase: 'conflict' };
+    if (error instanceof ApiError && [401, 403].includes(error.status)) return { phase: 'refused' };
     if (sent && error instanceof ApiError && error.status >= 400 && error.status < 500)
       return { phase: 'refused' };
-    return sent ? { phase: 'unconfirmed', sent } : { phase: 'failed' };
+    return sent ? { phase: 'checking', sent } : { phase: 'failed', failure: failureOf(error) };
   }
 }
 
 /** Rechecks never repeat the write or attribute a previous rejection to this save. */
 export async function checkSave(sent: Submission): Promise<SaveState> {
   try {
-    const schema = await quotaPilotApi.getPolicySchema();
+    const schema = await readSchema();
     const { active } = schema;
-    if (different(sent.server, schema.server)) return { phase: 'conflict' };
-    const reloaded = schema.bootId !== sent.boot || active.load > sent.load;
-    if (!reloaded && (active.rejection || active.digest !== sent.digest))
-      return { phase: 'pending', sent };
-    const file = await quotaPilotApi.readPluginSettings();
-    if (
-      different(sent.server, file.server) ||
-      !file.subtree.policy ||
-      !samePolicy(file.subtree.policy as Effective, sent.policy)
-    ) {
+    if (sent.server !== schema.server) return { phase: 'other_server' };
+    const file = await readFile();
+    if (file && sent.server !== file.server) return { phase: 'other_server' };
+    if (!samePolicy((file?.subtree.policy ?? schema.defaults) as Effective, sent.policy))
       return { phase: 'conflict' };
-    }
-    if (active.rejection) return { phase: 'rejected', problem: active.rejection };
-    if (active.digest === sent.digest) return { phase: 'applied', schema };
+    const revision = { schema, tag: file?.tag ?? '' };
+    const reloaded = schema.bootId !== sent.boot || active.load > sent.load;
+    if (active.rejection && reloaded)
+      return { phase: 'rejected', problem: active.rejection, revision };
+    if (!active.rejection && active.digest === sent.digest)
+      return { phase: 'applied', revision, previous: sent.previous };
     return { phase: 'pending', sent };
-  } catch {
-    return { phase: 'unconfirmed', sent };
+  } catch (error) {
+    if (error instanceof ApiError && [401, 403].includes(error.status)) return { phase: 'refused' };
+    return { phase: 'checking', sent };
   }
 }

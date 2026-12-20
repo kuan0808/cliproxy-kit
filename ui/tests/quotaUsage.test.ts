@@ -1323,16 +1323,16 @@ describe('usage view', () => {
 
   test('with no report read it says why: not answering in time is not a missing plugin', () => {
     expect(render({ state: { status: 'unavailable', failure: { kind: 'timeout' }, latest: null } })).toContain(
-      'Could not read it: the proxy took over 30 seconds to answer'
+      'Request timed out'
     );
     expect(render({ state: { status: 'unavailable', failure: { kind: 'missing' }, latest: null } })).toContain(
-      'quota-pilot does not answer on this proxy'
+      'Check Quota Pilot under Plugins'
     );
   });
 
   test('a read that fails keeps the report read before, and says why', () => {
     const markup = render({ state: { status: 'ready', usage, failure: { kind: 'unreachable' }, latest: usage } });
-    expect(markup).toContain('Not updated: the proxy cannot be reached');
+    expect(markup).toContain('Last reading · Can’t reach the proxy');
     expect(markup).toContain('Projects and sessions');
   });
 });
@@ -1676,29 +1676,29 @@ describe('refreshing usage', () => {
     expect(failed.failed).toHaveLength(1);
     const timeout = normalizeQuotaPilotRefresh({ complete: false, login_timeout: true });
     for (const [locale, message, count] of [
-      ['en', 'checking sign-in details timed out', '2 sign-ins'],
-      ['zh-TW', '查詢登入資料時逾時', '2 份登入憑證'],
-      ['zh-CN', '查询登录信息时超时', '2 份登录凭据'],
-      ['ru', 'время проверки данных для входа истекло', '2 наборов учётных данных'],
+      ['en', 'Sign-in check timed out', '2 readings'],
+      ['zh-TW', '檢查登入狀態逾時', '2 個帳號'],
+      ['zh-CN', '检查登录状态超时', '2 个账号'],
+      ['ru', 'Проверка входа заняла слишком много времени', '2 устаревших показания'],
     ]) {
       const t = i18n.getFixedT(locale);
       expect(refreshMessage(t, timeout)).toContain(message);
       const partial = refreshMessage(t, failed);
       expect(partial).toContain(count);
-      expect(partial).toContain('x•••');
-      expect(partial).toContain('y•••');
+      expect(partial).not.toContain('x•••');
+      expect(partial).not.toContain('y•••');
       expect(partial).not.toContain('x.json');
     }
     const en = i18n.getFixedT('en');
     expect(refreshMessage(en, normalizeQuotaPilotRefresh({ complete: false }))).toContain(
-      'not listed its accounts'
+      'Account list unavailable'
     );
     const single = normalizeQuotaPilotRefresh({
       complete: true,
       failed: [{ account: 'x.json', label: 'x•••', failure: 'refused', status: 401 }],
     });
-    expect(refreshMessage(en, single)).toContain('1 sign-in has no fresh quota reading');
-    expect(refreshMessage(en, single)).toContain('login refused, HTTP 401');
+    expect(refreshMessage(en, single)).toContain('1 reading out of date');
+    expect(refreshMessage(en, single)).not.toContain('HTTP');
     expect(refreshMessage(en, normalizeQuotaPilotRefresh({ read: 1, complete: true }))).toBe('');
   });
 

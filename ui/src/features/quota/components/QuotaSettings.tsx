@@ -11,10 +11,12 @@ import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
 import { modelChoice, parseModelChoice, type LedgerPick } from '../pickModel';
 import { rankParts, type NameOfRow } from '../pickText';
+import { settingsNotice } from '../settingsNotice';
 import * as drafts from '../settingsDraft';
 import { failureText, modelName } from '../usageFormat';
 import { References } from './QuotaPick';
 import {
+  amount,
   fieldId,
   fieldKey,
   LIMIT_FIELDS,
@@ -24,6 +26,8 @@ import {
   payerRules,
   payerText,
   problemLine,
+  problemPlace,
+  permissionText,
   problemsByField,
   problemText,
   sentences,
@@ -51,6 +55,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = ['routing', 'limits', 'loc
 
 export interface QuotaSettingsProps {
   snapshot: QuotaPilotSnapshot | null;
+  snapshotStatus?: 'loading' | 'unavailable' | 'live';
   editor: PolicyEditor;
   tab: string;
   /** The page's search, which here also finds a setting by its name. */
@@ -87,6 +92,7 @@ type Finding = {
 
 export function QuotaSettings({
   snapshot,
+  snapshotStatus,
   editor,
   tab,
   search,
@@ -115,7 +121,9 @@ export function QuotaSettings({
   const chosen = parseModelChoice(edited);
   const ready = editor.status === 'ready' && !!editor.history && !!editor.schema;
   const draft = editor.history?.draft ?? null;
-  const shownErrors = editor.verdict?.errors ?? [];
+  const errors = editor.verdict?.errors ?? [];
+  const shownErrors =
+    !errors.length && editor.save.phase === 'rejected' ? [editor.save.problem] : errors;
   const byField = draft
     ? problemsByField(shownErrors, draft)
     : new Map<string, QuotaPilotPolicyProblem[]>();
@@ -158,6 +166,8 @@ export function QuotaSettings({
 
   // Why no model is there to edit: none registered, or none under the provider filter.
   const noModel =
+    snapshotStatus === 'loading' ? t('quota_ledger.source_loading') :
+    snapshotStatus === 'unavailable' ? t('quota_ledger.source_unavailable') :
     all.length === 0
       ? t('quota_settings.why_no_models')
       : t('quota_settings.why_filtered', { provider: getTypeLabel(t, tab) });
@@ -253,6 +263,16 @@ export function QuotaSettings({
 
   /** Focuses the first control the plugin turned away, in the order the sections show them. */
   const firstProblem = () => {
+    const order = loose.find((problem) => problem.path.startsWith('policy.account_order'));
+    if (order && chosen) {
+      const index = Number(/\[(\d+)\]/.exec(order.path)?.[1]);
+      const provider = Object.keys(draft!.account_order)[index];
+      const option = options.find((item) => parseModelChoice(item)?.provider === provider);
+      if (option && ORDER_PROVIDERS.includes(provider)) {
+        onChoice(option);
+        return goTo('routing', 'settings-order-method', '');
+      }
+    }
     if (byField.has('transfer.mode')) return goTo('routing', TRANSFER_ID, '');
     if (byField.has(REMIND)) return goTo('routing', fieldId(REMIND), '');
     if (payerProblems.length) return goTo('routing', payerProblems[0], '');
@@ -269,12 +289,24 @@ export function QuotaSettings({
       onChoice(option);
       return goTo('limits', fieldId('context_lengths'), '');
     }
-    setTarget('settings-problems');
+    setTarget(
+      document.getElementById('settings-problems') ? 'settings-problems' : 'settings-result'
+    );
   };
 
   return (
     <section className={styles.settings} aria-label={t('quota_settings.title')}>
-      {editor.baseMoved && <p className={styles.warn}>{t('quota_settings.base_moved')}</p>}
+      {ready &&
+        !editor.failure &&
+        editor.save.phase !== 'other_server' &&
+        editor.schema?.active.effective && (
+          <p className={styles.summary}>
+            {t('quota_settings.running_summary', {
+              floor: editor.schema.active.effective.min_five_hour_left_percent,
+              minutes: editor.schema.active.effective.idle_poll_minutes,
+            })}
+          </p>
+        )}
       <div className={styles.sections} role="group" aria-label={t('quota_settings.section_label')}>
         {SETTINGS_SECTIONS.map((name) => (
           <button
@@ -309,7 +341,7 @@ export function QuotaSettings({
                   {t('quota_settings.find_unavailable', {
                     section: sectionName(hit.section),
                     label: hit.label,
-                    why: hit.why || t('quota_settings.loading'),
+                    why: hit.why || t(editor.failure ? 'quota_settings.unavailable' : 'quota_settings.loading'),
                   })}
                 </p>
               ) : (
@@ -333,7 +365,7 @@ export function QuotaSettings({
         </div>
       )}
 
-      {section === 'routing' && (
+      {section === 'routing' && ready && chosen && (
         <div className={styles.modelRow}>
           <label className={styles.modelLabel} htmlFor="settings-model">
             {t('quota_settings.model_label')}
@@ -362,13 +394,23 @@ export function QuotaSettings({
         // Apart from the draft: usable while it loads, while a save locks it, and on any host.
         <LocalSection models={all} choices={local} onChange={setLocal} onOpenUsage={onOpenUsage} />
       ) : !ready ? (
-        <p className={editor.status === 'unavailable' ? styles.failed : styles.muted} role="status">
-          {editor.status === 'unavailable'
-            ? t('quota_settings.unavailable', {
-                why: editor.failure ? failureText(t, editor.failure) : '',
-              })
-            : t('quota_settings.loading')}
-        </p>
+        <div className={styles.card}>
+          {editor.failure ? (
+            <>
+              <h2 className={styles.cardTitle}>{t('quota_settings.unavailable')}</h2>
+              <p className={styles.failed} role="status">
+                {failureText(t, editor.failure)}
+              </p>
+              <button type="button" className={styles.link} onClick={editor.retry}>
+                {t('quota_settings.retry')}
+              </button>
+            </>
+          ) : (
+            <p className={styles.muted} role="status">
+              {t('quota_settings.loading')}
+            </p>
+          )}
+        </div>
       ) : section === 'limits' ? (
         // A save under way locks every control of the draft (usePolicyEditor ignores edits too).
         <fieldset className={styles.lock} disabled={editor.locked}>
@@ -385,10 +427,18 @@ export function QuotaSettings({
         </fieldset>
       ) : (
         <fieldset className={styles.lock} disabled={editor.locked}>
-          {!chosen ? (
-            <p className={styles.muted}>
-              {all.length === 0 ? t('quota_settings.no_models') : noModel}
-            </p>
+          {snapshot?.observed[tab] ? (
+            <div className={styles.card}>
+              <h2 className={styles.cardTitle}>
+                {t('quota_ledger.observed_view_title', { provider: getTypeLabel(t, tab) })}
+              </h2>
+              <button type="button" className={styles.link} onClick={onOpenUsage}>
+                {t('quota_ledger.observed_see_usage')}
+              </button>
+              <ObservedRules editor={editor} provider={tab} />
+            </div>
+          ) : !chosen ? (
+            <p className={styles.muted}>{noModel}</p>
           ) : (
             <Editor
               key={edited}
@@ -409,8 +459,13 @@ export function QuotaSettings({
         </fieldset>
       )}
 
-      {ready && <ProblemList problems={loose} editor={editor} />}
-      {editor.history && (
+      {ready && (
+        <ProblemList
+          problems={editor.save.phase === 'rejected' && !errors.length ? [] : loose}
+          editor={editor}
+        />
+      )}
+      {ready && (
         <ActionBar
           editor={editor}
           problems={shownErrors.length}
@@ -684,7 +739,6 @@ function AccountOrder({
         draftPick={draftPick}
         active={active}
         dirty={editor.dirty}
-        fromDefaults={editor.from === 'defaults'}
         name={name}
         now={now}
         locale={locale}
@@ -698,7 +752,7 @@ function AccountOrder({
  * kept as written and never run, since nothing proves its tools and conversation carry over.
  * Nothing when the draft holds none, or is not read yet.
  */
-export function ObservedRules({ editor, provider }: { editor: PolicyEditor; provider: string }) {
+function ObservedRules({ editor, provider }: { editor: PolicyEditor; provider: string }) {
   const { t } = useTranslation();
   const draft = editor.history?.draft;
   const rules = draft ? drafts.observedRules(draft, provider) : [];
@@ -1281,6 +1335,74 @@ function problemWords(
   });
 }
 
+function Compare({ editor }: { editor: PolicyEditor }) {
+  const { t, i18n } = useTranslation();
+  const { field, key, saved, edit } = editor.conflict!;
+  const comparison = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    comparison.current?.focus({ preventScroll: true });
+  }, [field, key]);
+  const map = ['context_lengths', 'fallback_map', 'account_order'].includes(field);
+  const path = key && !map ? field + '.' + key : field;
+  const label = [problemPlace(t, path), map && key].filter(Boolean).join(' · ');
+  const show = (value: unknown): string => {
+    if (value === undefined || value === null) return t('quota_settings.compare_missing');
+    if (Array.isArray(value)) {
+      if (!value.length) return t('quota_settings.compare_empty');
+      return value
+        .map((row) =>
+          field === 'fallback_map'
+            ? [row.provider, row.model, t('quota_settings.mode_' + row.mode)].join(' · ')
+            : [
+                row.model,
+                row.account_reference,
+                row.payer_scope,
+                t('quota_settings.payer_manual') + ' ' + permissionText(t, row.manual),
+                t('quota_settings.payer_automatic') + ' ' + permissionText(t, row.automatic),
+              ].join(' · ')
+        )
+        .join(' / ');
+    }
+    if (field === 'account_order') {
+      const order = value as import('@/types/policy.gen').Order;
+      return order.by === 'listed'
+        ? order.accounts.join(', ')
+        : t('quota_settings.order_' + order.by);
+    }
+    const unit = editor.schema?.fields[path]?.unit;
+    if (typeof value === 'number' && unit) return amount(t, value, unit, i18n.resolvedLanguage);
+    if (path === 'transfer.mode') return t('quota_settings.transfer_' + value);
+    return String(value);
+  };
+  return (
+    <div ref={comparison} tabIndex={-1} className={styles.compare} role="group" aria-label={label}>
+      <strong>{label}</strong>
+      <span>
+        {t('quota_settings.compare_saved')} · {show(saved)}
+      </span>
+      <span>
+        {t('quota_settings.compare_edit')} · {show(edit)}
+      </span>
+      <div className={styles.buttons}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => editor.resolve(true)}
+        >
+          {t('quota_settings.compare_use')}
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => editor.resolve(false)}
+        >
+          {t('quota_settings.compare_keep')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ActionBar({
   editor,
   problems,
@@ -1298,113 +1420,120 @@ function ActionBar({
     if (confirming) confirm.current?.focus();
   }, [confirming]);
   const history = editor.history!;
+  const { save, schema, locked, dirty } = editor;
+  const message = settingsNotice(t, editor);
   const invalid = problems > 0;
-  const locked = editor.locked;
-  const { save, schema } = editor;
-  const rejected = save.phase === 'rejected' ? save.problem : schema?.active.rejection;
-  const reason = rejected && problemWords(t, rejected, editor);
-  // The rejected value is in the draft while the plugin's check of the draft finds it; until the
-  // check answers, a draft from the rejected file holds it.
-  const held =
-    !!rejected &&
-    (editor.verdict
-      ? editor.verdict.errors.some(
-          (problem) => problem.path === rejected.path && problem.code === rejected.code
-        )
-      : editor.from === 'file');
-  const check = save.phase === 'unconfirmed';
-  const message =
-    save.phase === 'idle'
-      ? editor.checkFailure
-        ? t('quota_settings.check_failed')
-        : held
-          ? t('quota_settings.write_rejected', { reason })
-          : invalid
-            ? t('quota_settings.state_invalid')
-            : reason && editor.from !== 'file'
-              ? t('quota_settings.write_replaces', { reason })
-              : editor.dirty
-                ? t('quota_settings.state_dirty')
-                : ''
-      : t(`quota_settings.write_${save.phase}`, { reason });
+  const replace = !!schema?.active.rejection && !schema.active.file;
+  const retry =
+    editor.failure ||
+    editor.checkFailure ||
+    save.phase === 'failed' ||
+    save.phase === 'other_server';
+  const applied = save.phase === 'applied';
+  const showActions = !locked && !editor.conflict;
+  const [repairing, setRepairing] = useState(false);
+  const cancel = () => {
+    setConfirming(false);
+    setRepairing(false);
+    requestAnimationFrame(() => restore.current?.focus({ preventScroll: true }));
+  };
   return (
-    <div className={styles.bar} data-dirty={editor.dirty || undefined}>
-      <div className={styles.barStart}>
+    <>
+      {showActions && !replace && (
         <button
           ref={restore}
           type="button"
           className={styles.link}
-          disabled={locked}
           onClick={() => setConfirming(true)}
         >
           {t('quota_settings.restore')}
         </button>
-        <button
-          type="button"
-          className={styles.link}
-          disabled={locked || history.past.length === 0}
-          onClick={editor.undo}
-        >
-          {t('quota_settings.undo')}
-        </button>
-      </div>
-      <div className={styles.barEnd}>
-        <span className={styles.state} role="status">
+      )}
+      <div
+        className={styles.bar}
+        data-active={!!message || confirming || undefined}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && confirming) cancel();
+        }}
+      >
+        <span id="settings-result" tabIndex={-1} className={styles.state} role="status">
           {message}
         </span>
-        {invalid && (
-          <button type="button" className={styles.link} onClick={onFirstProblem}>
-            {problems === 1
-              ? t('quota_settings.first_problem_single')
-              : t('quota_settings.first_problem', { count: problems })}
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          disabled={locked || !editor.dirty}
-          onClick={editor.discard}
-        >
-          {t('quota_settings.discard')}
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          disabled={locked || (!check && (!editor.verdict?.valid || (!editor.dirty && !rejected)))}
-          onClick={check ? editor.recheck : editor.submit}
-        >
-          {t(check ? 'quota_settings.check_again' : 'quota_settings.save')}
-        </button>
-      </div>
-      {confirming && !locked && (
-        <div className={styles.confirm} role="group" aria-label={t('quota_settings.restore')}>
-          <p>{t('quota_settings.restore_body')}</p>
-          <div className={styles.buttons}>
-            <button
-              ref={confirm}
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                editor.restoreDefaults();
-                setConfirming(false);
-                restore.current?.focus();
-              }}
-            >
-              {t('quota_settings.restore_apply')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => {
-                setConfirming(false);
-                restore.current?.focus();
-              }}
-            >
-              {t('quota_settings.cancel')}
-            </button>
+        {editor.conflict ? (
+          <Compare editor={editor} />
+        ) : confirming && showActions ? (
+          <div className={styles.confirm}>
+            <p>{t(repairing ? 'quota_settings.write_replaces' : 'quota_settings.restore_body')}</p>
+            <div className={styles.buttons}>
+              <button
+                ref={confirm}
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  if (repairing) editor.submit();
+                  else editor.restoreDefaults();
+                  cancel();
+                }}
+              >
+                {t(repairing ? 'quota_settings.save' : 'quota_settings.restore_apply')}
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={cancel}>
+                {t('quota_settings.cancel')}
+              </button>
+            </div>
           </div>
-        </div>
-      )}
-    </div>
+        ) : (
+          <div className={styles.barEnd}>
+            {save.phase === 'unconfirmed' && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={editor.recheck}>
+                {t('quota_settings.check_again')}
+              </button>
+            )}
+            {retry && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={editor.retry}>
+                {t('quota_settings.retry')}
+              </button>
+            )}
+            {showActions && applied && save.previous && !retry && (
+              <button type="button" className={styles.link} onClick={editor.revert}>
+                {t('quota_settings.save_undo')}
+              </button>
+            )}
+            {showActions && history.past.length > 0 && (
+              <button type="button" className={styles.link} onClick={editor.undo}>
+                {t('quota_settings.undo')}
+              </button>
+            )}
+            {showActions && dirty && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={editor.discard}>
+                {t('quota_settings.discard')}
+              </button>
+            )}
+            {showActions && invalid && (
+              <button type="button" className={styles.link} onClick={onFirstProblem}>
+                {problems === 1
+                  ? t('quota_settings.first_problem_single')
+                  : t('quota_settings.first_problem', { count: problems })}
+              </button>
+            )}
+            {showActions && !retry && (dirty || replace || save.phase === 'rejected') && (
+              <button
+                ref={replace ? restore : undefined}
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!editor.verdict?.valid}
+                onClick={() => {
+                  if (!replace) return editor.submit();
+                  setRepairing(true);
+                  setConfirming(true);
+                }}
+              >
+                {t(replace ? 'quota_settings.repair' : 'quota_settings.save')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </>
   );
 }

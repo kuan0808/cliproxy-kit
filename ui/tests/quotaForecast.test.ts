@@ -882,7 +882,7 @@ describe('Forecast view', () => {
       state: { status: 'unavailable', failure: { kind: 'unreachable' }, latest: timeline },
     });
     expect(markup).toContain('role="slider"');
-    expect(text(markup)).toContain('Not updated:');
+    expect(text(markup)).toContain('Last reading · Can’t reach the proxy');
   });
 });
 

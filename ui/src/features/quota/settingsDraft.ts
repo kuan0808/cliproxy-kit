@@ -324,7 +324,7 @@ export function fieldOfProblem(problem: { path: string }, policy: Effective): st
 // ---------- the draft and its history ----------
 
 export interface DraftHistory {
-  /** What the draft started from: the running policy, or the shipped defaults. */
+  /** What the draft started from: the running policy or the editable rejected file. */
   base: Effective;
   draft: Effective;
   /** Earlier drafts, the latest last: undo takes them back one at a time. */
@@ -366,4 +366,77 @@ export function focusAfterMove(
   if (arrow === 'up' && to === 0) return { index: to, arrow: 'down' };
   if (arrow === 'down' && to === length - 1) return { index: to, arrow: 'up' };
   return { index: to, arrow };
+}
+
+/** An order or list is one choice. Splitting a list by index can attach permissions
+ * to a different caller or restore a deleted step. Map keys are literal model names. */
+export interface Difference {
+  field: keyof Effective;
+  key?: string;
+  saved: unknown;
+  edit: unknown;
+}
+
+export function applySavedValue(draft: Effective, { field, key, saved }: Difference): Effective {
+  const replace = (object: object, name: string) => {
+    const updated: Record<string, unknown> = { ...object, [name]: saved };
+    if (saved === undefined) delete updated[name];
+    return updated;
+  };
+  if (key === undefined) return replace(draft, field) as Effective;
+  return { ...draft, [field]: replace(draft[field] as object, key) };
+}
+
+/** Preserve only local edits over the latest revision. Never replay a stale Undo stack. */
+export function reconcile(history: DraftHistory, saved: Effective, pending: Difference[]) {
+  const { base, draft } = history;
+  let merged = draft;
+  const conflicts: Difference[] = [];
+  const compare = (difference: Difference, original: unknown) => {
+    const { edit, saved: value } = difference;
+    if (sameValue(edit, value)) return;
+    const unresolved = pending.some(
+      ({ field, key }) => field === difference.field && key === difference.key
+    );
+    if (sameValue(original, value) && !unresolved) return;
+    if (sameValue(edit, original)) merged = applySavedValue(merged, difference);
+    else conflicts.push(difference);
+  };
+  const fields = new Set([
+    ...Object.keys(base),
+    ...Object.keys(saved),
+    ...Object.keys(draft),
+  ] as (keyof Effective)[]);
+  for (const field of fields) {
+    const before = base[field];
+    const after = saved[field];
+    const local = draft[field];
+    if (
+      field !== 'claude_extra_usage' &&
+      typeof before === 'object' &&
+      before &&
+      typeof after === 'object' &&
+      after &&
+      typeof local === 'object' &&
+      local
+    ) {
+      const value = (object: object, key: string) =>
+        Object.prototype.hasOwnProperty.call(object, key)
+          ? (object as Record<string, unknown>)[key]
+          : undefined;
+      for (const key of new Set([
+        ...Object.keys(before),
+        ...Object.keys(after),
+        ...Object.keys(local),
+      ])) {
+        compare(
+          { field, key, saved: value(after, key), edit: value(local, key) },
+          value(before, key)
+        );
+      }
+    } else {
+      compare({ field, saved: after, edit: local }, before);
+    }
+  }
+  return { history: { ...startDraft(saved), draft: merged }, conflicts };
 }

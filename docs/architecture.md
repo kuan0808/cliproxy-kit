@@ -1734,10 +1734,14 @@ picked; Escape, or picking it again, lets it go. The accounts and how often each
 changed its limit are listed with Details on, or to answer a search. The pace opens on 24 hours and
 the range on 7 days, for each opening of the page.
 
-Settings reads the [policy operations](#policy-operations) and snapshots. Its draft starts
-from `active.file` after a rejected reload, else from `active.effective` or the defaults,
-and lives in the page's memory, never in the browser's storage. It shows one requested model,
-chosen from those the filtered providers registered, in two sections; a third,
+Settings reads the [policy operations](#policy-operations), the plugin stanza and snapshots.
+The searchable provider filter lists account counts and groups usage-only products. Selecting
+one keeps the shared controls, draft and action bar available. The summary uses the running
+floor and interval. Only a complete response starts the editor. It takes the rejected
+`active.file` when present, otherwise `active.effective`. The draft lives in page memory
+across view changes and reauthentication. No draft or save receipt goes into browser storage.
+Settings shows one requested model, chosen from those the filtered providers registered,
+in two sections; a third,
 [Local tools](#local-examples), holds nothing of the draft.
 **Accounts and models** has two cards. The first stages its provider's
 [account order](#account-order) (Claude and Codex only; another provider's accounts are the proxy's
@@ -1745,7 +1749,7 @@ to pick): a method, and for `listed` the references in order, starting from the 
 ranks them now, with each account's deciding reading, the unlisted or unverified accounts after them
 and the references on demand. Under it, the plugin's own preview of a new session on that model
 under the draft, with its reason, beside the running pick from the model snapshot while the draft
-differs or whenever it started from the shipped defaults, which then name its labels; the page ranks
+differs from the running policy; the page ranks
 nothing itself. A preview sends the draft with each option this build accepts only at its default
 (`capabilities.options`) put back, and says so. The second card stages the model's replacement list
 (`fallback_map`): its own key, the pattern it inherits (the longest `provider:prefix*`, then
@@ -1755,10 +1759,9 @@ step's mode and why it would be tried or skipped. A step to another provider req
 manual switch menu is independent of this list. Both lists reorder by
 dragging an item's handle or by its arrow buttons, named for the item and direction; focus stays
 on the moved item's same arrow, or its other one at an end,
-and a live region always in the page announces the new place. Undo, Discard changes and Restore
-defaults (after a confirmation) change only the draft. While the draft differs from what it started
-from, the Settings tab carries a dot, the other views a line back to Settings, and leaving the page
-asks first. A change to the running revision updates a clean draft and keeps unsaved edits.
+and a live region always in the page announces the new place. **Undo**, **Discard** and **Reset draft to defaults** affect only the draft.
+The Settings tab marks unsaved edits and leaving asks first. During a save the result
+replaces the unsaved label. Other views carry the same status and a way back.
 The other views continue to show what runs. Search highlights matching settings.
 The Ledger's footer and its likely pick open Settings, the latter on the
 chosen model; **Plugin settings** still opens the panel's own page and, since leaving through it
@@ -1783,7 +1786,7 @@ action, and a conversation size to check is sent as `input_tokens` to show how f
 over (`need_tokens`). The page's search box on Settings searches every setting by its words or
 key: a result button opens its section, focuses the field and announces it, and a setting this
 page cannot change says why instead: a model's setting while no model is registered or the
-provider filter leaves none, or an account order for another provider. Restore defaults replaces
+provider filter leaves none, or an account order for another provider. Reset draft to defaults replaces
 the whole draft policy with `defaults.policy`; the page's own preferences, sessions and their
 accounts are not touched.
 
@@ -1796,8 +1799,7 @@ or while it holds a value, labelled as not available yet.
 **Local tools** generates setup examples for the reader to copy into a client on their own
 machine, from choices made in the page (`ui/src/features/quota/localExamples.ts`). It sends
 nothing: no request leaves the page from it, it asks for no key, address or file, and reads none.
-Its choices live in the page's memory apart from the draft, so Undo, Discard changes, Restore
-defaults, a save under way and a draft still loading leave them as they are, and the provider
+Its choices live in the page's memory apart from the draft, so Undo, Discard, Reset draft to defaults, a save under way and a draft still loading leave them as they are, and the provider
 filter hides none of its cards. Each client is set up on its own, and no choice in one card changes
 another's.
 
@@ -1838,24 +1840,34 @@ The page's search finds these settings too and focuses them, while the draft loa
 
 #### Saving settings
 
-The page validates the current draft and uses the compiler's digest for that exact edit.
-Save locks editing and double submissions. It reads just
-`/v8/management/config/plugins/configs/quota-pilot` and refreshes the plugin's schema.
-A different server, boot, load, running revision or pending file change stops the write.
-For an existing stanza the page requires the host's strong file `ETag` and sends it as
-`If-Match`. An absent stanza has no tag. A conflict keeps the draft for review.
+[`usePolicyEditor`](../ui/src/features/quota/hooks/usePolicyEditor.ts) holds the revision, draft
+history, outstanding field choices and save result for the page. Opening Settings or a change
+in snapshot policy reads the running schema and the plugin stanza. The file's policy can omit
+defaults. The plugin validates it when it differs from the effective object. A valid file ahead
+of the running digest starts read-only checks, including after the page was reopened.
 
-One management `PUT` replaces the `policy` child at that path, so removing a rule removes
-it from the file. The proxy writes the file. Other plugin fields, other plugins and unrelated
-settings stay under its control. [The SDK host test](../plugin/hostcontract/operations_test.go)
-reads back the policy, the surrounding settings and the host's server port.
+[`savePolicy`](../ui/src/features/quota/settingsSave.ts) checks the exact draft against the
+compiler's digest. It locks edits and double submissions, rereads
+`/v8/management/config/plugins/configs/quota-pilot` and checks the server, boot, load, applied
+digest and file tag. Existing stanzas require a strong `ETag`, sent as `If-Match`. An absent
+stanza has no tag. One management `PUT` replaces the `policy` child. The proxy owns all other
+fields. [The SDK host test](../plugin/hostcontract/operations_test.go) checks the surrounding
+settings and the server port.
 
-Once saved, the page waits for the applied digest. It reads the plugin's `active` status and
-checks the saved object again before reporting success. A new load or boot with a rejection
-shows the field and reason while retaining the edits. A rejection from the starting load
-cannot be attributed to this save. After twelve checks spaced 750 ms apart or an uncertain
-reply, **Check again** reads status without repeating the write. An accepted file write alone
-does not establish that the plugin is running the revision.
+A changed file or precondition failure never triggers another write. Compare the base, draft
+and latest values. Keep edits to separate fields, including individual model keys, and ask
+about each field changed differently on both sides. Each provider order, replacement list or
+payer list is a unit. Combining rows by position could grant permission to a different caller.
+Drop obsolete undo history on rebase. Saving the reviewed draft requires a fresh press.
+
+After a write or lost reply, at most twelve checks spaced 750 ms apart compare the file to
+the submitted policy and the applied digest to the checked revision. An earlier rejection is
+ignored until a new load or boot. **Check again** starts another read-only round. A different
+server blocks the draft. A rejection keeps the last accepted settings, suspends payer rules
+and shows the problem. **Repair settings** asks for confirmation when the page cannot
+represent the rejected policy. **Undo applied change** submits the previous effective policy
+to the same validation and conditional write in this page.
+
 ### Stand-in screenshots
 
 The pictures of the page in the README and docs/ come from fictional stand-in data, never a real

@@ -289,12 +289,7 @@ export function sessionSources(
 
 /** Why a read of the proxy failed, in words. */
 export function failureText(t: TFunction, failure: ReadFailure): string {
-  const values =
-    failure.kind === 'error'
-      ? { message: failure.message }
-      : failure.kind === 'payer_field'
-        ? { rule: failure.rule, field: failure.field }
-        : {};
+  const values = failure.kind === 'payer_field' ? { rule: failure.rule } : {};
   return t(`quota_pilot.failure_${failure.kind}`, values);
 }
 

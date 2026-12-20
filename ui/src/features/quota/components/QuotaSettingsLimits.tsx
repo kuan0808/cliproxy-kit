@@ -145,7 +145,6 @@ export function LimitsSection({
             draftPick={draftPick}
             active={active.status === 'live' ? active.pick : null}
             dirty={editor.dirty}
-            fromDefaults={editor.from === 'defaults'}
             name={name}
             now={now}
             locale={locale}
@@ -401,22 +400,23 @@ function ContextCard({
         <h2 className={styles.cardTitle} id="settings-card-context">
           {t('quota_settings.card_context')}
         </h2>
-        <select
-          className={styles.select}
-          aria-label={t('quota_settings.context_model_label')}
-          value={choice}
-          disabled={options.length === 0}
-          onChange={(event) => onChoice(event.target.value)}
-        >
-          {options.map((option) => {
-            const parsed = parseModelChoice(option)!;
-            return (
-              <option key={option} value={option}>
-                {`${getTypeLabel(t, parsed.provider)} · ${modelName(parsed.model)}`}
-              </option>
-            );
-          })}
-        </select>
+        {options.length > 0 && (
+          <select
+            className={styles.select}
+            aria-label={t('quota_settings.context_model_label')}
+            value={choice}
+            onChange={(event) => onChoice(event.target.value)}
+          >
+            {options.map((option) => {
+              const parsed = parseModelChoice(option)!;
+              return (
+                <option key={option} value={option}>
+                  {`${getTypeLabel(t, parsed.provider)} · ${modelName(parsed.model)}`}
+                </option>
+              );
+            })}
+          </select>
+        )}
       </div>
       {model ? (
         <>

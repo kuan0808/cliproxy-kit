@@ -6,14 +6,21 @@
 
 ## Configuration
 
-Open **Settings** in Quota Pilot. Change a field to preview the pick. **Save** writes only
-`plugins.configs.quota-pilot.policy` through CLIProxyAPI. The page shows when the running
-revision matches your draft. If the plugin rejects it, the page names the setting and what to
-change: correct it and save again. After a rejected file edit, the draft starts from the file
-with every value as written and the rejected field marked. If the page cannot show all of the
-file's policy, such as an unknown name or a value of the wrong kind, the draft starts from the
-last accepted settings, and the page says saving replaces the file's policy with what it shows.
-**Check again** reads the result without repeating the write.
+In Quota Pilot, **Settings** shows the running values while you edit. **Save** writes only
+`plugins.configs.quota-pilot.policy`. Wait for **Applied**. Reopening Settings checks the
+file against what runs. After a lost reply, automatic checks stop after twelve tries.
+**Check again** only reads the result. Keep the page open while editing. Unsaved edits
+and the option to undo an applied change live only in that page.
+
+If two people edit the same field, choose **Use saved value** or **Keep edit** for each
+conflict. An ordered list is one choice. Other changes carry over. Review the result and
+save again. A different proxy blocks the save. Reconnect to the original one and retry.
+
+A rejected load keeps the previous settings active and suspends payer preferences. Follow
+the problem link, fix the marked value and save. If the draft cannot show the whole file,
+**Repair settings** asks you to confirm replacing the policy with the displayed draft.
+Check for omitted rules first. Correct unsupported payer options in the file.
+**Undo applied change** checks the previous policy and saves it through the same path.
 
 For file edits, keep the other host and plugin settings in place. This example checks quota
 every 90 minutes. If all accounts serving Fable have used it up, try Opus on Claude first.

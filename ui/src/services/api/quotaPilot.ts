@@ -360,6 +360,28 @@ function policyFields(schema: unknown): Record<string, QuotaPilotPolicyField> {
   return fields;
 }
 
+// A successful HTTP response can still lack the containers the editor needs.
+// The plugin remains responsible for value ranges and rejected field values.
+function completePolicy(value: Effective | null): value is Effective {
+  return (
+    !!value &&
+    typeof value.idle_poll_minutes === 'number' &&
+    typeof value.min_five_hour_left_percent === 'number' &&
+    isRecord(value.switching) &&
+    isRecord(value.recovery) &&
+    isRecord(value.transfer) &&
+    isRecord(value.context_lengths) &&
+    isRecord(value.account_order) &&
+    isRecord(value.fallback_map) &&
+    Object.values(value.fallback_map).every(
+      (steps) => Array.isArray(steps) && steps.every(isRecord)
+    ) &&
+    Object.values(value.account_order).every(
+      (order) => isRecord(order) && (order.by !== 'listed' || Array.isArray(order.accounts))
+    )
+  );
+}
+
 /** Null when the answer is not a schema answer. */
 export function normalizeQuotaPilotPolicySchema(
   value: unknown
@@ -367,7 +389,11 @@ export function normalizeQuotaPilotPolicySchema(
   if (!isRecord(value) || !isRecord(value.defaults) || !isRecord(value.capabilities)) return null;
   const defaults = asPolicy(value.defaults.policy);
   const status = normalizePolicyStatus(value.active);
-  if (!defaults || !status) return null;
+  if (!status || !isRecord(value.active)) return null;
+  const effective = asPolicy(value.active.effective);
+  const file = status.rejection ? asPolicy(value.active.file) : null;
+  if (!completePolicy(defaults) || !completePolicy(effective) || (file && !completePolicy(file)))
+    return null;
   const options: Record<string, boolean> = {};
   if (isRecord(value.capabilities.options)) {
     Object.entries(value.capabilities.options).forEach(([name, on]) => {
@@ -382,8 +408,8 @@ export function normalizeQuotaPilotPolicySchema(
     server: '',
     active: {
       ...status,
-      effective: asPolicy(isRecord(value.active) ? value.active.effective : null),
-      file: status.rejection && isRecord(value.active) ? asPolicy(value.active.file) : null,
+      effective,
+      file,
     },
   };
 }

@@ -26,7 +26,7 @@ export class ApiError extends Error {
  * 404), the proxy cannot be reached, or it answered with another error.
  */
 export type ReadFailure =
-  | { kind: 'timeout' }
+  | { kind: 'timeout' | 'forbidden' | 'unavailable' }
   | { kind: 'missing' }
   | { kind: 'unreachable' }
   | { kind: 'payer_field'; rule: number; field: string }
@@ -53,6 +53,8 @@ export function failureOf(err: unknown): ReadFailure {
   }
   // A 404 with no error of the plugin's is the host's: no quota-pilot route there.
   if (err instanceof ApiError) {
+    if (err.status === 403) return { kind: 'forbidden' };
+    if (err.status === 503) return { kind: 'unavailable' };
     return err.status === 404 && !err.fromPlugin ? { kind: 'missing' } : { kind: 'error', message: err.message };
   }
   // fetch rejects with a TypeError when nothing answers.
@@ -129,6 +131,8 @@ async function send(
         : { ...extra, Authorization: `Bearer ${used}`, 'Content-Type': 'application/json' },
     body: json === undefined ? undefined : JSON.stringify(json),
     cache: 'no-store',
+    // A redirect must never replay a draft or a conditional write at a different destination.
+    redirect: 'error',
     // Covers reading the body too.
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });

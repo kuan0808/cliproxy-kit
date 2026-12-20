@@ -439,14 +439,14 @@ describe('QuotaLedger rendering', () => {
   test('says why when no snapshot was read, with no rows and no footer', () => {
     const markup = render({ snapshot: { status: 'unavailable', failure: { kind: 'missing' } } });
     expect(markup).toContain('Cannot read quota-pilot');
-    expect(markup).toContain('quota-pilot does not answer on this proxy; check it under Plugins');
+    expect(markup).toContain('Check Quota Pilot under Plugins');
     expect(markup).not.toContain('Sessions bound now');
     expect(markup).not.toContain('Plugin settings');
   });
 
   test('keeps the snapshot read before when a read fails, and says why', () => {
     const markup = render({ snapshot: { status: 'live', snapshot, failure: { kind: 'timeout' } } });
-    expect(markup).toContain('Not updated: the proxy took over 30 seconds to answer');
+    expect(markup).toContain('Last reading · Request timed out');
     expect(markup).toContain('Sessions bound now');
   });
 
@@ -705,7 +705,7 @@ describe('what the plugin is still confirming or could not read', () => {
     const markup = variant((raw) => {
       Object.assign(bobOf(raw), { read_failure: 'refused', read_status: 403 });
     });
-    expect(markup).toContain('Last quota read failed: login refused, HTTP 403');
+    expect(markup).toContain('Last quota read failed: Sign-in rejected');
     expect(render()).not.toContain('Last quota read failed');
   });
 

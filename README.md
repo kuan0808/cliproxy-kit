@@ -207,8 +207,10 @@ the session as JSON. [Codex's optional footer](docs/clients.md#in-codexs-footer)
 
 ## Configuration
 
-Choose **Settings**, edit the rules and press **Save**. The page shows when the proxy applies
-the change or why it rejected it. The same rules live under `plugins.configs.quota-pilot.policy`
+In **Settings**, check the running values, edit a rule and press **Save**. Wait for **Applied**.
+If another tab edited the same field, choose **Use saved value** or **Keep edit** before saving.
+**Undo applied change** restores the previous settings with another checked save.
+The same rules live under `plugins.configs.quota-pilot.policy`
 in `config.yaml`. An authenticated first main turn can switch models within a provider.
 Choose a different provider yourself in the band.
 

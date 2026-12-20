@@ -11,14 +11,12 @@ import { failureText, modelName } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
 
 /**
- * The draft's pick and why, and the pick running now beside it once the draft differs or when the
- * draft started from the shipped defaults, which need not be what runs.
+ * The draft's pick and why, and the pick running now beside it when the draft differs.
  */
 export function PickAnswer({
   draftPick,
   active,
   dirty,
-  fromDefaults,
   name,
   now,
   locale,
@@ -26,7 +24,6 @@ export function PickAnswer({
   draftPick: DraftPickState;
   active: LedgerPick | null;
   dirty: boolean;
-  fromDefaults: boolean;
   name: NameOfRow;
   now: number;
   locale?: string;
@@ -46,13 +43,7 @@ export function PickAnswer({
     return (
       <div className={styles.answer}>
         <p className={styles.answerLabel}>
-          {t(
-            dirty
-              ? 'quota_settings.pick_draft'
-              : fromDefaults
-                ? 'quota_settings.pick_defaults'
-                : 'quota_settings.pick_now'
-          )}
+          {t(dirty ? 'quota_settings.pick_draft' : 'quota_settings.pick_now')}
         </p>
         <p className={styles.answerHead}>{draft.head}</p>
         {draftPick.pick.allResting && (
@@ -70,19 +61,19 @@ export function PickAnswer({
             {t('quota_ledger.pick_order_unknown', { count: draftPick.pick.orderUnknown })}
           </p>
         )}
-        {(dirty || fromDefaults) && running && (
+        {dirty && running && (
           <>
             <p className={styles.answerLabel}>{t('quota_settings.pick_running')}</p>
             <p className={styles.runningHead}>{running.head}</p>
             {running.why && <p className={styles.answerWhy}>{running.why}</p>}
           </>
         )}
-        <p className={styles.muted}>
-          {t('quota_settings.pick_note')}
-        </p>
+        <p className={styles.muted}>{t('quota_settings.pick_note')}</p>
       </div>
     );
   }
+  // Validation already describes the error at the field and in the action bar.
+  if (draftPick.status === 'unavailable' && draftPick.errors.length) return null;
   return (
     <div className={styles.answer} role="status">
       <p className={styles.muted}>

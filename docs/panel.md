@@ -75,14 +75,15 @@ filter, the search and the window you look at, and it opens as you left it.
   stops its list with the reason, Settings shows a rule kept for one as never run, and the band's
   route command and `quota-session` turn a Google session or destination away in words. See
   [providers whose quota is not read](architecture.md#providers-whose-quota-is-not-read).
-- **Settings** lets you edit account order, replacement models, quotas and retry timings.
-  Select a model to compare the draft pick with the running pick. Other views keep showing
-  the active settings. **Undo** and **Discard changes** affect the draft. **Restore defaults**
-  puts the defaults in the draft. Press **Save** to write it through the proxy.
-  The page waits for the proxy to apply the saved revision. On rejection it shows the reason
-  and keeps your edits. Correct the field and save again. After a rejected file edit, the
-  draft starts from the file with the rejected field marked. Use **Check again** if the proxy
-  has not confirmed the result. A conflict leaves the draft in place for review.
+- **Settings** shows the running five-hour floor and polling interval above the editor.
+  Search the provider list by name. A usage-only product keeps the shared settings and your
+  edits accessible. Select a model to compare the draft pick with the running pick.
+  **Undo**, **Discard** and **Reset draft to defaults** affect only the draft.
+  **Save** stays in view with the result, even at the end of a long form. Select a problem
+  to focus its field. If a file edit conflicts, choose **Use saved value** or **Keep edit**
+  for each difference and save again. The other views show what runs and a link back.
+  After **Applied**, **Undo applied change** writes the previous policy with the same checks.
+  [Recover a pending or rejected save](configuration.md#configuration).
 - **Claude extra usage** in Settings. Search for `claude_extra_usage`, open the result and
   select **Add Claude extra usage rule**. Edit or remove existing
   [payer rules](architecture.md#payer-rules) under **Accounts and models**. Choose an exact Claude model,

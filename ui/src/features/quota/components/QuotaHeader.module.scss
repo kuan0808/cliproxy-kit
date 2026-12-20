@@ -51,7 +51,7 @@ $meta-sep: 24px;
   /* 终端游标：结构记号，与凭证库 meta 行同语汇 */
   &::before {
     content: '▍';
-    color: var(--viz-success);
+    color: color-mix(in srgb, var(--viz-success) 44%, var(--text-primary));
     font-size: 13px;
     line-height: 1;
     align-self: center;
@@ -77,19 +77,19 @@ $meta-sep: 24px;
 }
 
 .metaLoaded {
-  color: var(--viz-success);
+  color: color-mix(in srgb, var(--viz-success) 44%, var(--text-primary));
 }
 
 .metaMuted {
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 .metaAttention {
-  color: var(--viz-failure);
+  color: color-mix(in srgb, var(--viz-failure) 60%, var(--text-primary));
 }
 
 .metaResting {
-  color: var(--rest-color);
+  color: color-mix(in srgb, var(--rest-color) 60%, var(--text-primary));
 }
 
 /* ---------- 动作区 ---------- */
@@ -173,6 +173,7 @@ $meta-sep: 24px;
 
   .primaryAction {
     padding: 9px 14px;
+    min-height: 44px;
   }
 }
 

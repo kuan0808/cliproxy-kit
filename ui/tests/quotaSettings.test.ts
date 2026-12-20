@@ -186,6 +186,19 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
     return url.searchParams.has('model')
       ? json(decisionWith(false))
       : json({ ...snapshot, policy: policyStatus });
+  if (method === 'GET' && url.pathname === '/v8/management/config/plugins/configs/quota-pilot')
+    return json({
+      policy: payerRows
+        ? {
+            ...running,
+            claude_extra_usage: payerRows.map((row) => {
+              const copy = { ...row } as PayerRule & { note?: string };
+              delete copy.note; // Extra metadata in the plugin answer only.
+              return copy;
+            }),
+          }
+        : running,
+    });
   if (method === 'GET' && route === 'schema')
     return json({
       active: {
@@ -207,7 +220,14 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
     return json({ valid: false, warnings: [], errors }, 422);
   if (method === 'POST' && route === 'validate') {
     const timing = { stale_after_minutes: 2 * draft.idle_poll_minutes + 5, idle_pause_minutes: 15 };
-    return json({ valid: true, warnings: [], errors: [], timing });
+    return json({
+      valid: true,
+      warnings: [],
+      errors: [],
+      timing,
+      digest: snapshot.policy.digest,
+      effective: draft,
+    });
   }
   if (method === 'POST' && route === 'preview') {
     const request = body?.request as { model: string; input_tokens?: number };
@@ -346,12 +366,12 @@ describe('Settings stages, previews and writes nothing', () => {
     expect(live?.textContent).toBe('b••• moved to position 2 of 2.');
     expect(text()).toContain('With this draft');
     expect(text()).toContain('Running now');
-    expect(byText(document, 'Settings●Draft not saved')).toBeTruthy();
+    expect(byText(document, 'Settings●Unsaved changes')).toBeTruthy();
 
     // Away from Settings the draft stays, says so, and leaving the page asks first.
     await page.run(() => byText(document, 'Ledger')!.click());
     await settle();
-    expect(text()).toContain('Settings has a draft that is not saved.');
+    expect(text()).toContain('Unsaved changes');
     const leave = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(leave);
     expect(leave.defaultPrevented).toBe(true);
@@ -361,9 +381,9 @@ describe('Settings stages, previews and writes nothing', () => {
     expect((byLabel(document, 'Account order for Claude') as HTMLSelectElement).value).toBe(
       'listed'
     );
-    await page.run(() => byText(document, 'Discard changes')!.click());
+    await page.run(() => byText(document, 'Discard')!.click());
     await settle(700);
-    expect(byText(document, 'Settings●Draft not saved')).toBeFalsy();
+    expect(byText(document, 'Settings●Unsaved changes')).toBeFalsy();
     const after = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
@@ -434,7 +454,7 @@ describe('Settings stages, previews and writes nothing', () => {
       'codex:ask',
     ]);
     expect(lastBody('preview').policy.fallback_map).toEqual(map);
-    expect(text()).toContain('Draft not saved');
+    expect(text()).toContain('Unsaved changes');
     expect(writes()).toEqual([]);
     page.unmount();
   });
@@ -629,6 +649,28 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
     return new Response(JSON.stringify({ ...body, observed: { gemini } }), { status: 200 });
   }) as typeof fetch;
 
+  test('provider search keeps unsaved edits and access to Settings on a usage-only product', async () => {
+    globalThis.fetch = withGemini;
+    const page = await openLimits();
+    try {
+      await page.run(() => type(POLL, '17'));
+      await settle();
+      expect(!!byLabel(document, 'Find provider')).toBe(true);
+      await page.run(() => document.querySelector('summary')!.click());
+      await page.run(() => type('provider-search', 'Gemini'));
+      await page.run(() =>
+        [...document.querySelectorAll('button')]
+          .find((b) => b.textContent?.startsWith('Gemini API'))!
+          .click()
+      );
+      expect((document.getElementById(POLL) as HTMLInputElement).value).toBe('17');
+      expect(byText(document, 'Save')?.hasAttribute('disabled')).toBe(false);
+      expect(writes()).toEqual([]);
+    } finally {
+      page.unmount();
+    }
+  });
+
   test('a Gemini step says it is not verified, and a Gemini rule is named as kept, never run', async () => {
     crossingReason = 'crossing_unverified';
     const saved = running.fallback_map;
@@ -756,7 +798,7 @@ describe('Plugin settings asks before an unsaved draft is lost', () => {
     window.confirm = realConfirm;
     window.open = realOpen;
   });
-  const question = 'Settings has a draft that is not saved. Leave the page and lose it?';
+  const question = 'Discard unsaved edits?';
 
   test('a decline keeps the draft when leaving from the Ledger', async () => {
     const page = await openSettings();
@@ -768,7 +810,7 @@ describe('Plugin settings asks before an unsaved draft is lost', () => {
     await page.run(() => byText(document, 'Plugin settings›')!.click());
     expect(asked).toEqual([question]);
     expect(opened).toEqual([]);
-    expect(byText(document, 'Settings●Draft not saved')).toBeTruthy();
+    expect(byText(document, 'Settings●Unsaved changes')).toBeTruthy();
 
     answer = true;
     await page.run(() => byText(document, 'Plugin settings›')!.click());
@@ -787,7 +829,7 @@ describe('Settings follows the running status the Ledger shows', () => {
       await page.run(() => document.dispatchEvent(new Event('visibilitychange')));
       await settle(700);
     };
-    expect(text()).not.toContain('The latest settings were turned away');
+    expect(text()).not.toContain('Rejected.');
 
     const read = schemaReads();
     policyStatus = {
@@ -885,7 +927,11 @@ describe('Settings follows the running status the Ledger shows', () => {
           policyStatus = { ...snapshot.policy, rejection: problem };
           await page.run(() => document.dispatchEvent(new Event('visibilitychange')));
           await settle(700);
-          expect(text()).toContain(language === 'en' ? `Not applied. ${en}` : `未生效。${zh}`);
+          expect(text()).toContain(
+            language === 'en'
+              ? `Rejected. Previous settings still active. ${en}`
+              : `未套用，仍使用原設定。${zh}`
+          );
           expect(text()).not.toContain(problem.code);
         }
       } finally {
@@ -1066,8 +1112,8 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     await page.run(() => type(POLL, '17'));
     await settle(700);
     const before = localStorage.getItem('quota-pilot.uiState');
-    await page.run(() => byText(document, 'Restore defaults')!.click());
-    await page.run(() => byText(document, 'Restore in the draft')!.click());
+    await page.run(() => byText(document, 'Reset draft to defaults')!.click());
+    await page.run(() => byText(document, 'Reset draft')!.click());
     await settle(700);
     expect(lastBody('validate').policy).toEqual(DEFAULTS);
     expect(localStorage.getItem('quota-pilot.uiState')).toBe(before);
@@ -1120,7 +1166,7 @@ describe('the finder reaches any setting from the search', () => {
 
   test('a setting the filtered provider leaves no model for says why, not a dead link', async () => {
     // Codex registered no model while Claude did: the Codex tab has nothing to edit.
-    const filtered = 'Codex has no registered model. Choose All or another provider.';
+    const filtered = 'No models for Codex. Choose another provider.';
     for (const [query, found] of [
       ['account order', 'Accounts and models · Account order'],
       ['replacement models', 'Accounts and models · Replacement models'],
@@ -1131,7 +1177,7 @@ describe('the finder reaches any setting from the search', () => {
       expect(byText(document, found)).toBeUndefined();
       // Claude has models, so the cause is the filter, and the way out is another provider.
       expect(document.body.textContent).toContain(`${found}: ${filtered}`);
-      expect(document.body.textContent).not.toContain('No account has registered a model yet');
+      expect(document.body.textContent).not.toContain('No models yet');
       page.unmount();
     }
     // Each section says the same cause; the context card does not speak of ordering.
@@ -1270,8 +1316,8 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     const page = await openLocal();
     await page.run(() => type('local-handoffAt', '75'));
     await page.run(() => choose(document.getElementById('local-cacheTtl'), '5m'));
-    await page.run(() => byText(document, 'Restore defaults')!.click());
-    await page.run(() => byText(document, 'Restore in the draft')!.click());
+    await page.run(() => byText(document, 'Reset draft to defaults')!.click());
+    await page.run(() => byText(document, 'Reset draft')!.click());
     await settle(700);
     expect(lastBody('validate').policy).toEqual(DEFAULTS);
     expect((document.getElementById('local-handoffAt') as HTMLInputElement).value).toBe('75');
@@ -1292,7 +1338,7 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
   test('the finder reaches a local setting and focuses it', async () => {
     const page = await openSettings();
     await page.run(() => {
-      const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+      const search = document.querySelector<HTMLInputElement>('input[name="search"]')!;
       search.focus();
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
         search,
@@ -1314,7 +1360,7 @@ const payer = (field: string, row = 0) =>
 
 const findPayers = async (page: Awaited<ReturnType<typeof openSettings>>) => {
   await page.run(() => {
-    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const search = document.querySelector<HTMLInputElement>('input[name="search"]')!;
     search.focus();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
       search,
@@ -1390,7 +1436,7 @@ describe('Claude extra usage in Settings', () => {
     expect(payer('automatic').getAttribute('aria-checked')).toBe('false');
     expect(document.body.textContent).toContain('Both off in the running policy');
     await page.run(() => payer('manual').click());
-    await page.run(() => byText(document, 'Discard changes')!.click());
+    await page.run(() => byText(document, 'Discard')!.click());
     expect(document.body.textContent).toContain('Inactive. No verified association');
     expect((payer('payer_scope') as HTMLSelectElement).value).toBe(payerRows[0].payer_scope);
     expect(writes()).toEqual([]);
@@ -1426,7 +1472,7 @@ describe('Claude extra usage in Settings', () => {
     await page.run(() => choose(payer('payer_scope', 1), unlabelled));
     await settle(400);
     expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
-    await page.run(() => byText(document, 'Discard changes')!.click());
+    await page.run(() => byText(document, 'Discard')!.click());
     expect(payer('model')).toBeNull();
     expect(writes()).toEqual([]);
     page.unmount();
@@ -1488,7 +1534,7 @@ describe('Claude extra usage in Settings', () => {
     const page = await openSettings();
     expect((payer('model') as HTMLSelectElement).value).toBe('5');
     await page.run(() => {
-      const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+      const search = document.querySelector<HTMLInputElement>('input[name="search"]')!;
       search.focus();
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
         search,
@@ -1541,4 +1587,24 @@ describe('Claude extra usage in Settings', () => {
     expect((payer('automatic') as HTMLButtonElement).disabled).toBe(true);
     page.unmount();
   });
+});
+
+test('signing in again after a refused request keeps edits without saving them', async () => {
+  const page = await openLimits();
+  try {
+    await page.run(() => type(POLL, '27'));
+    await settle();
+    globalThis.fetch = (async () => new Response(null, { status: 401 })) as unknown as typeof fetch;
+    await page.run(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect(document.body.textContent).toContain('Key rejected');
+    expect(document.getElementById(POLL) === null).toBe(true);
+    globalThis.fetch = plugin;
+    await page.run(() => submitKey('new-test-key'));
+    await settle();
+    await page.run(() => byText(document, 'Quota and waiting')!.click());
+    expect((document.getElementById(POLL) as HTMLInputElement).value).toBe('27');
+    expect(writes()).toEqual([]);
+  } finally {
+    page.unmount();
+  }
 });

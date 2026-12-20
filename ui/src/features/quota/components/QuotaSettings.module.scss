@@ -431,41 +431,90 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 
 /* ---------- actions on the draft ---------- */
 
-.bar {
-  position: sticky;
-  bottom: 8px;
-  z-index: 2;
-  box-shadow: 0 4px 18px rgb(0 0 0 / 8%);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  // The cards' side padding, so the bar's text lines up with theirs.
-  padding: 12px 24px;
-  border: 1px solid var(--border-color);
-  border-radius: $radius-lg;
-  background: var(--bg-primary);
+.summary {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
 }
 
-.barStart,
+.settings :is(input, select, button, [tabindex]) {
+  scroll-margin-block: 140px 190px;
+}
+
+.settings > .link {
+  align-self: flex-start;
+}
+
+.bar:not([data-active]):has(.barEnd:empty) {
+  display: none;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 16px;
+
+  &[data-active] {
+    position: sticky;
+    bottom: 8px;
+    z-index: 3;
+    max-height: 46dvh;
+    overflow-y: auto;
+    padding: 10px 18px;
+    border: 1px solid var(--border-hover);
+    border-radius: $radius-lg;
+    background: var(--bg-primary);
+    box-shadow: 0 4px 18px rgb(0 0 0 / 10%);
+  }
+
+  button {
+    white-space: normal;
+    max-width: 100%;
+    height: auto;
+
+    &:focus-visible {
+      outline: 2px solid var(--text-primary);
+      outline-offset: 2px;
+    }
+  }
+}
+
 .barEnd {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  justify-content: flex-end;
+  gap: 4px 16px;
+  margin-left: auto;
+}
+
+.compare {
+  &:focus {
+    outline: 2px solid var(--text-secondary);
+    outline-offset: 4px;
+    border-radius: 4px;
+  }
+
+  flex: 1 1 100%;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .state {
-  flex: 1 1 auto;
-  max-width: 44ch;
+  flex: 1 1 24ch;
   overflow-wrap: anywhere;
-  font-size: 12.5px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
 
-  .bar[data-dirty] & {
-    font-weight: 650;
-    color: var(--text-primary);
+  &:empty {
+    display: none;
   }
 }
 
@@ -682,14 +731,32 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
     padding: 14px 14px 16px;
   }
 
-  .bar {
-    padding-inline: 14px;
+  .bar[data-active] {
+    padding: 8px 12px;
+    gap: 3px;
+  }
+
+  .bar button,
+  .sections button,
+  .select,
+  .arrow,
+  .remove,
+  .link {
+    min-height: 44px;
+  }
+
+  .arrow {
+    min-width: 44px;
   }
 
   .barEnd {
     width: 100%;
     justify-content: flex-end;
-    gap: 8px;
+    gap: 0 12px;
+
+    > button:first-child:not(:only-child) {
+      margin-right: auto;
+    }
   }
 
   .state {

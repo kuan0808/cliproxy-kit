@@ -209,12 +209,14 @@
 @include mobile {
   // An icon beside the provider filter; it opens over the row while it is used or holds a search.
   .navEnd {
+    flex-basis: 100%;
     position: relative;
   }
 
   .search {
-    flex: 0 0 36px;
-    height: 36px;
+    flex: 0 0 44px;
+    height: 44px;
+    margin-left: auto;
     // The input keeps its padding for the open field; closed, it is cut to the icon's box rather
     // than widening the page past the screen.
     overflow: clip;
@@ -243,6 +245,9 @@
     // dot, stays inside the row.
     button {
       flex: 1 1 auto;
+      min-height: 44px;
+      white-space: normal;
+      overflow-wrap: anywhere;
       padding-inline: 4px;
 
       &::after {
