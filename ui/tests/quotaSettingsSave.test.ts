@@ -1518,8 +1518,13 @@ describe('after a conflict the draft is compared with the file and saved only on
     await edit(page, withRule);
     await click(page, 'Review changes');
     // YAML reads `manual: yes` as the word yes; an omitted permission is off (plugin/policy).
-    const { automatic: _omitted, ...rest } = rule;
-    const odd = { ...rest, model: 5, mode: 'fast', manual: 'yes' };
+    const odd = {
+      account_reference: rule.account_reference,
+      model: 5,
+      mode: 'fast',
+      payer_scope: rule.payer_scope,
+      manual: 'yes',
+    };
     setStanza({ ...stanza(), policy: { ...RUNNING, claude_extra_usage: [odd] } });
     deliver();
     await click(page, 'Confirm save');
