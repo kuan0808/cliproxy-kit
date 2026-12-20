@@ -683,9 +683,10 @@ function AccountOrder({
       !row.reference || (byReference.get(row.reference) === row && !listed.includes(row.reference))
   );
   const alternatives = unlisted.filter((row) => row.reference);
-  const rank = (id: string) => {
+  // Where the pick ranks an account; a listed row names it only where it is not the row's place.
+  const rank = (id: string, place = 0) => {
     const position = pick?.rows.get(id)?.row.order;
-    return position ? t('quota_settings.rank', { position }) : '';
+    return position && position !== place ? t('quota_settings.rank', { position }) : '';
   };
   const matched =
     order.by === 'listed'
@@ -743,7 +744,7 @@ function AccountOrder({
               return {
                 key: repeat ? `${reference}#${repeat}` : reference,
                 name: row ? row.label : nameless,
-                meta: row ? rank(row.id) : '',
+                meta: row ? rank(row.id, index + 1) : '',
                 detail: row
                   ? rowFacts(row.id)
                   : view

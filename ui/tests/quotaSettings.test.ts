@@ -575,6 +575,28 @@ describe('Settings stages, previews and writes nothing', () => {
     page.unmount();
   });
 
+  test('a listed row names its rank only where the pick ranks it elsewhere', async () => {
+    const page = await openSettings();
+    await page.run(() => choose(byLabel(document, 'Order for Claude'), 'listed'));
+    await settle(700);
+    const names = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-list="accounts"] ol > li')].map(
+        (item) => item.querySelector('.itemName')?.textContent
+      );
+    // b••• is ready and a••• under the floor: listed b, a, each ranks at its place.
+    expect(names()).toEqual(['b•••', 'a•••']);
+    await page.run(() => byLabel(document, 'Move a••• up')!.click());
+    await settle(700);
+    expect(lastBody('validate').policy.account_order.claude).toEqual({
+      by: 'listed',
+      accounts: ['acc_a', 'acc_b'],
+    });
+    // Listed first, a••• still ranks after the ready b•••: both rows say where they rank.
+    expect(names()).toEqual(['a•••Rank 2', 'b•••Rank 1']);
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
   test('dragging an item does what its arrow does', async () => {
     const page = await openSettings();
     await page.run(() => choose(byLabel(document, 'Order for Claude'), 'listed'));
@@ -662,9 +684,10 @@ describe('Settings stages, previews and writes nothing', () => {
     await page.run(() => choose(byLabel(document, 'Order for Claude'), 'listed'));
     await settle(700);
     const items = [...document.querySelectorAll<HTMLElement>('[data-list="accounts"] ol > li')];
+    // Every listed account ranks at its own place, so the list's numbers say it all.
     expect(items.map((item) => item.querySelector('.itemName')?.textContent)).toEqual([
-      'b•••Rank 1',
-      'a•••Rank 2',
+      'b•••',
+      'a•••',
     ]);
     expect(items.map((item) => item.hasAttribute('data-match'))).toEqual([false, true]);
     expect(document.body.textContent).toContain('1 match');
