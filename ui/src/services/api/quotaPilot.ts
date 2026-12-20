@@ -383,6 +383,7 @@ export function normalizeQuotaPilotPolicySchema(
     active: {
       ...status,
       effective: asPolicy(isRecord(value.active) ? value.active.effective : null),
+      file: status.rejection && isRecord(value.active) ? asPolicy(value.active.file) : null,
     },
   };
 }

@@ -131,16 +131,18 @@ func TestSchemaOperation(t *testing.T) {
 		doc.Get("active.effective.idle_poll_minutes").Int() != 17 {
 		t.Fatalf("a rejected reload %s", doc.Get("active").Raw)
 	}
-	// A rejected reload suspends the payer rules, so the running policy no longer lists them.
+	// A rejected reload suspends the payer rules, which the last good policy still lists for the
+	// editor, beside the file's policy with its rejected value.
 	sel, _ := madeUpPrincipal(t)
 	withRule := "policy: {idle_poll_minutes: 12, claude_extra_usage: [" + payerRuleYAML(sel, ", automatic: true") + "]}\n"
 	p.load(withRule, true)
-	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.effective.claude_extra_usage.#").Int() != 1 {
+	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.effective.claude_extra_usage.#").Int() != 1 || doc.Get("active.file").Exists() {
 		t.Fatalf("a payer rule %s", doc.Get("active").Raw)
 	}
 	p.load(strings.Replace(withRule, sel, "team-laptop", 1), false)
 	if _, doc = operation(t, http.MethodGet, schemaPath, "", nil); doc.Get("active.rejection.path").Str != "policy.claude_extra_usage[0].payer_scope" ||
-		doc.Get("active.effective.claude_extra_usage").Exists() || doc.Get("active.effective.idle_poll_minutes").Int() != 12 {
+		activeRules() != nil || doc.Get("active.effective.claude_extra_usage.0.payer_scope").Str != sel ||
+		doc.Get("active.effective.idle_poll_minutes").Int() != 12 || doc.Get("active.file.claude_extra_usage.0.payer_scope").Str != "team-laptop" {
 		t.Fatalf("rules after a rejected reload %s", doc.Get("active").Raw)
 	}
 	// No settings run the shipped defaults, which is the policy shown.
@@ -149,6 +151,58 @@ func TestSchemaOperation(t *testing.T) {
 		t.Fatalf("unconfigured %s", doc.Get("active").Raw)
 	}
 
+}
+
+// Saving from Settings after a rejected reload never drops a payer rule the owner kept. The draft
+// starts from the file's policy, its bad value included, so correcting that value and saving writes
+// the rules back and the next load runs them. A file with no policy mapping to read leaves the last
+// good policy to edit, its rules included, and saving that runs them again.
+func TestARejectedReloadKeepsPayerRulesToEdit(t *testing.T) {
+	p := newPanel(t)
+	sel, _ := madeUpPrincipal(t)
+	rule := payerRuleYAML(sel, ", automatic: true")
+	p.load("policy: {idle_poll_minutes: 12, claude_extra_usage: ["+rule+"]}\n", true)
+	want := activeRules()
+	if len(want) != 1 {
+		t.Fatalf("rules %v", want)
+	}
+	schema := func() gjson.Result {
+		t.Helper()
+		_, doc := operation(t, http.MethodGet, schemaPath, "", nil)
+		return doc.Get("active")
+	}
+
+	p.load("policy: {idle_poll_minutes: 0, claude_extra_usage: ["+rule+"]}\n", false)
+	active := schema()
+	if activeRules() != nil || active.Get("rejection").Raw != `{"path":"policy.idle_poll_minutes","code":"out_of_range"}` ||
+		active.Get("effective.claude_extra_usage.#").Int() != 1 || active.Get("file.idle_poll_minutes").Raw != "0" ||
+		active.Get("file.claude_extra_usage.0.payer_scope").Str != sel || active.Get("file.claude_extra_usage.0.automatic").Raw != "true" ||
+		active.Get("file.recovery.max_rest_minutes").Int() != 60 {
+		t.Fatalf("rejected %s, rules %v", active.Raw, activeRules())
+	}
+	if status, doc := validate(t, active.Get("file").Raw); status != http.StatusUnprocessableEntity ||
+		doc.Get("errors.0").Raw != active.Get("rejection").Raw {
+		t.Fatalf("the file's draft checks as %d %s", status, doc.Raw)
+	}
+	corrected := strings.Replace(active.Get("file").Raw, `"idle_poll_minutes":0`, `"idle_poll_minutes":30`, 1)
+	if status, doc := validate(t, corrected); status != http.StatusOK {
+		t.Fatalf("corrected draft %d %s", status, doc.Raw)
+	}
+	p.load(`{"policy":`+corrected+"}\n", false)
+	if !reflect.DeepEqual(activeRules(), want) || state.Config().IdlePollMinutes != 30 || schema().Get("file").Exists() {
+		t.Fatalf("after the save, rules %v, %s", activeRules(), schema().Raw)
+	}
+
+	p.load("policy: [1]\n", false)
+	active = schema()
+	if activeRules() != nil || active.Get("rejection").Raw != `{"path":"policy","code":"expected_object"}` || active.Get("file").Exists() ||
+		active.Get("effective.claude_extra_usage.0.payer_scope").Str != sel || active.Get("effective.idle_poll_minutes").Int() != 30 {
+		t.Fatalf("unreadable %s, rules %v", active.Raw, activeRules())
+	}
+	p.load(`{"policy":`+active.Get("effective").Raw+"}\n", false)
+	if !reflect.DeepEqual(activeRules(), want) {
+		t.Fatalf("after saving the last good policy, rules %v", activeRules())
+	}
 }
 
 // Validation checks a draft with the loader's compiler: a structurally valid but impossible draft

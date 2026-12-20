@@ -23,7 +23,8 @@ export interface PolicyEditor {
   failure: ReadFailure | null;
   schema: QuotaPilotPolicySchema | null;
   history: drafts.DraftHistory | null;
-  from: 'active' | 'defaults';
+  /** Where the draft started: the file's rejected policy, what runs, or the shipped defaults. */
+  from: 'file' | 'active' | 'defaults';
   /** What runs changed while the draft had edits; the draft was kept as it is. */
   baseMoved: boolean;
   dirty: boolean;
@@ -76,7 +77,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
       .then((schema) => {
         if (disposed || busy.current) return;
         setLoaded({ key, running, schema, failure: null });
-        const base = schema.active.effective ?? schema.defaults;
+        const base = schema.active.file ?? schema.active.effective ?? schema.defaults;
         const prev = current.current;
         if (prev && reconciled.current && drafts.samePolicy(reconciled.current, base)) return;
         reconciled.current = base;
@@ -185,7 +186,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     failure: loaded?.failure ?? null,
     schema,
     history,
-    from: schema?.active.effective ? 'active' : 'defaults',
+    from: schema?.active.file ? 'file' : schema?.active.effective ? 'active' : 'defaults',
     baseMoved: baseMoved && dirty,
     dirty,
     verdict: check?.verdict ?? null,

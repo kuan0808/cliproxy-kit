@@ -238,7 +238,7 @@ selection or let a verified session owner [press **Prefer** on the band for one 
 | --- | --- |
 | No page under Plugins | Enable `plugins.enabled` and refresh the panel. |
 | The band has no quota yet | Send a request through the proxy with the same client key. |
-| Settings shows a rejection | Correct the reported field and save again. A rejected reload suspends extra usage preferences. |
+| Settings shows a rejection | Correct the marked field and save again. Extra usage rules stay in the draft and run again once a load is accepted. |
 | The proxy has not confirmed a save | Press **Check again** to read the result without another write. |
 
 [All symptoms and fixes](docs/maintenance.md#troubleshooting)

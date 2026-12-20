@@ -2,6 +2,7 @@ package policy
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 
 	"gopkg.in/yaml.v3"
@@ -14,6 +15,9 @@ type Settings struct {
 	Status   Status
 	Revision Revision
 	Present  bool
+	// Draft is a rejected policy as Settings can edit it (see draft); nil when the file holds no
+	// policy mapping to edit.
+	Draft json.RawMessage
 }
 
 // Problem never contains a YAML parser message, user key or value.
@@ -63,6 +67,7 @@ func Read(data []byte) (Settings, *Problem) {
 	}
 	rev, problems := Compile(candidate)
 	if problems != nil {
+		s.Draft = draft(candidate)
 		return s, problems[0]
 	}
 	s.Revision = rev

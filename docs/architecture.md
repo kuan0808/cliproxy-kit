@@ -1247,7 +1247,7 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 
 | Route | Request | Answer |
 | --- | --- | --- |
-| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files) and the effective running values. |
+| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files), the last accepted values in `effective` (payer rules included while a rejection suspends them) and, after a rejected reload, the file's policy in `file`: each value of its field's kind as written, the rejected one included, defaults for the rest. |
 | `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `timing` for a valid draft (`stale_after_minutes`, twice its `idle_poll_minutes` plus 5, and `idle_pause_minutes`, 15), `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
 
@@ -1735,7 +1735,7 @@ changed its limit are listed with Details on, or to answer a search. The pace op
 the range on 7 days, for each opening of the page.
 
 Settings reads the [policy operations](#policy-operations) and snapshots. Its draft starts
-from `active.effective` or the defaults
+from `active.file` after a rejected reload, else from `active.effective` or the defaults,
 and lives in the page's memory, never in the browser's storage. It shows one requested model,
 chosen from those the filtered providers registered, in two sections; a third,
 [Local tools](#local-examples), holds nothing of the draft.

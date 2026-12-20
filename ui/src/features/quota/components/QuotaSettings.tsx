@@ -734,11 +734,15 @@ export function ObservedRules({ editor, provider }: { editor: PolicyEditor; prov
   );
 }
 
-/** A step on another provider by the preview's reason code: why it never switches on its own. */
+/**
+ * A step on another provider by the preview's reason code: why it never switches on its own. The
+ * band offers a Claude model's step to Codex only when an account serves it, and no other one.
+ */
 const CROSSING_TEXT: Record<string, string> = {
   crossing_inactive: 'quota_settings.step_crossing',
   crossing_unverified: 'quota_settings.step_unverified',
   mapped_alert: 'quota_settings.step_mapped_alert',
+  target_used_up: 'quota_settings.step_crossing_used_up',
   transfer_manual: 'quota_settings.step_transfer_manual',
   transfer_off: 'quota_settings.step_transfer_off',
 };
@@ -793,10 +797,17 @@ function Replacements({
     previewed.find((p) => p.provider === step.provider && p.model === step.model)?.reasonCode ?? '';
   const stepText = (step: Target, index: number, count: number) => {
     const name = modelName(step.model);
-    if (step.provider !== provider)
-      return t(CROSSING_TEXT[crossing(step)] ?? 'quota_settings.step_other_provider', {
-        model: name,
-      });
+    if (step.provider !== provider) {
+      const code = crossing(step);
+      const unserved =
+        code === 'crossing_inactive' && provider === 'claude' && step.provider === 'codex';
+      return t(
+        unserved
+          ? 'quota_settings.step_crossing_unserved'
+          : (CROSSING_TEXT[code] ?? 'quota_settings.step_other_provider'),
+        { model: name }
+      );
+    }
     const parts = [
       t(step.mode === 'auto' ? 'quota_settings.step_auto' : 'quota_settings.step_ask', {
         model: name,
@@ -1291,18 +1302,32 @@ function ActionBar({
   const { save, schema } = editor;
   const rejected = save.phase === 'rejected' ? save.problem : schema?.active.rejection;
   const reason = rejected && problemWords(t, rejected, editor);
+  // The rejected value is in the draft while the plugin's check of the draft finds it; until the
+  // check answers, a draft from the rejected file holds it.
+  const held =
+    !!rejected &&
+    (editor.verdict
+      ? editor.verdict.errors.some(
+          (problem) => problem.path === rejected.path && problem.code === rejected.code
+        )
+      : editor.from === 'file');
   const check = save.phase === 'unconfirmed';
-  const message = save.phase === 'idle'
-    ? editor.checkFailure
-      ? t('quota_settings.check_failed')
-      : invalid
-        ? t('quota_settings.state_invalid')
-        : reason
+  const message =
+    save.phase === 'idle'
+      ? editor.checkFailure
+        ? t('quota_settings.check_failed')
+        : held
           ? t('quota_settings.write_rejected', { reason })
-          : editor.dirty
-            ? t('quota_settings.state_dirty')
-            : ''
-    : t(`quota_settings.write_${save.phase}`, { reason });
+          : invalid
+            ? t('quota_settings.state_invalid')
+            : reason && editor.from !== 'file'
+              ? t('quota_settings.write_unreadable', { reason })
+              : reason && !editor.dirty
+                ? t('quota_settings.write_rejected_file', { reason })
+                : editor.dirty
+                  ? t('quota_settings.state_dirty')
+                  : ''
+      : t(`quota_settings.write_${save.phase}`, { reason });
   return (
     <div className={styles.bar} data-dirty={editor.dirty || undefined}>
       <div className={styles.barStart}>

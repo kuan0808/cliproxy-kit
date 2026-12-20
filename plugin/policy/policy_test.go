@@ -1,6 +1,7 @@
 package policy_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
@@ -34,6 +35,40 @@ func TestPollingRangeAndFractionalFloor(t *testing.T) {
 		got, problem := policy.Read([]byte(doc))
 		if problem != nil || got.Revision.IdlePollMinutes != minutes || got.Revision.MinFiveHourLeftPercent != 31.25 {
 			t.Fatalf("settings: %+v, %v", got, problem)
+		}
+	}
+}
+
+// A rejected policy comes with a draft an editor can hold: each value of its field's kind as written,
+// a rejected one included, the default for one missing or of another kind, and no list item or map
+// entry of another kind. A file with no policy mapping has none.
+func TestRejectedPolicyDraft(t *testing.T) {
+	got, problem := policy.Read([]byte(`policy:
+  idle_poll_minutes: 2.5
+  min_five_hour_left_percent: "x"
+  version: 1
+  context_lengths: {m-1: 0, m-2: null}
+  recovery: {max_rest_minutes: 9999}
+  claude_extra_usage: [5, {model: claude-opus-5-5, account_reference: acc_x, mode: fast}]
+`))
+	want := `{"claude_extra_usage":[{"account_reference":"acc_x","automatic":false,"manual":false,"mode":"fast","model":"claude-opus-5-5","payer_scope":null}],` +
+		`"context_lengths":{"m-1":0},"idle_poll_minutes":2.5,"max_rest_minutes":9999,"min_five_hour_left_percent":25}`
+	var draft map[string]any
+	if problem == nil || json.Unmarshal(got.Draft, &draft) != nil {
+		t.Fatalf("%v %s", problem, got.Draft)
+	}
+	recovery, _ := draft["recovery"].(map[string]any)
+	view, _ := json.Marshal(map[string]any{
+		"idle_poll_minutes": draft["idle_poll_minutes"], "min_five_hour_left_percent": draft["min_five_hour_left_percent"],
+		"context_lengths": draft["context_lengths"], "max_rest_minutes": recovery["max_rest_minutes"],
+		"claude_extra_usage": draft["claude_extra_usage"],
+	})
+	if string(view) != want || draft["version"] != nil {
+		t.Fatalf("draft %s, read as %s", got.Draft, view)
+	}
+	for _, doc := range []string{"policy: [1]", "policy: {}\npolicy: {}", "a: [", "policy: {idle_poll_minutes: 5}"} {
+		if got, _ := policy.Read([]byte(doc)); got.Draft != nil {
+			t.Fatalf("%q has draft %s", doc, got.Draft)
 		}
 	}
 }

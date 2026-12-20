@@ -113,7 +113,7 @@ const maxInputTokens = 2147483647
 func schemaResponse() ([]byte, error) {
 	defaults := policy.Defaults()
 	cfg := state.Config()
-	active := activePolicy{Status: cfg.Policy, Effective: cfg.Effective}
+	active := activePolicy{Status: cfg.Policy, Effective: cfg.Effective, File: cfg.Rejected}
 	return jsonResponse(http.StatusOK, map[string]any{
 		"schema_version": 1,
 		"schema":         policy.Schema(),
@@ -125,10 +125,12 @@ func schemaResponse() ([]byte, error) {
 	})
 }
 
-// A rejected reload leaves the last good revision available to edit.
+// A rejected reload leaves the file's policy to edit when it could be read, its rejected value
+// included, and the last good revision, payer rules included, otherwise.
 type activePolicy struct {
 	policy.Status
 	Effective *policy.Effective `json:"effective,omitempty"`
+	File      json.RawMessage   `json:"file,omitempty"`
 }
 
 func validateResponse(body []byte) ([]byte, error) {

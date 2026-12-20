@@ -3,9 +3,11 @@ package policy
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -198,6 +200,102 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, []*Problem) {
 		}
 	}
 	return obj, problems
+}
+
+// draft is a rejected policy as an editor can hold it: every value of the kind its field takes as
+// written, a value the compiler turns away included, so the editor shows it where it is wrong; the
+// default for a field missing or of another kind, and no entry for a list item or map entry of
+// another kind. Nil when the policy is not a mapping.
+func draft(n *yaml.Node) json.RawMessage {
+	value, ok := lenient(n, contract["policy"]).(map[string]any)
+	if !ok {
+		return nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+// lenient is a value as written if it is of the kind f takes, else nil.
+func lenient(n *yaml.Node, f *field) any {
+	if f.Ref != "" {
+		f = contract[strings.TrimPrefix(f.Ref, "#/$defs/")]
+	}
+	if f.OneOf != nil {
+		for _, variant := range f.OneOf {
+			if value, problems := decode(n, variant, ""); problems == nil {
+				return value
+			}
+		}
+		return nil
+	}
+	if n.Kind == yaml.AliasNode || n.Style&yaml.TaggedStyle != 0 {
+		return nil
+	}
+	switch {
+	case f.Type == "object":
+		if n.Kind != yaml.MappingNode {
+			return nil
+		}
+		var item *field
+		if f.PropertyNames != nil {
+			if err := json.Unmarshal(f.AdditionalProperties, &item); err != nil {
+				panic(err)
+			}
+		}
+		obj := map[string]any{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			sub := f.Properties[k.Value]
+			if item != nil {
+				sub = item
+			}
+			if k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" || sub == nil {
+				continue
+			}
+			if value := lenient(n.Content[i+1], sub); value != nil {
+				obj[k.Value] = value
+			}
+		}
+		for k, sub := range f.Properties {
+			if _, ok := obj[k]; !ok {
+				obj[k] = defaultValue(sub)
+			}
+		}
+		return obj
+	case f.Type == "array":
+		if n.Kind != yaml.SequenceNode {
+			return nil
+		}
+		values := []any{}
+		for _, item := range n.Content {
+			if value := lenient(item, f.Items); value != nil {
+				values = append(values, value)
+			}
+		}
+		return values
+	case f.Type == "integer" || f.Type == "number":
+		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!int" && n.ShortTag() != "!!float" {
+			return nil
+		}
+		value, err := strconv.ParseFloat(n.Value, 64)
+		if err != nil || math.IsInf(value, 0) || math.IsNaN(value) {
+			return nil
+		}
+		return value
+	case f.Type == "boolean":
+		if value, problems := decode(n, f, ""); problems == nil {
+			return value
+		}
+		return nil
+	default:
+		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
+			return nil
+		}
+		return n.Value
+	}
 }
 
 // Decimal text is checked before conversion to binary floating point. Limit

@@ -188,7 +188,11 @@ export interface QuotaPilotPolicySchema {
   bootId: string;
   /** The server that answered (`X-CPA-SERVER-ID`); '' if it named none. */
   server: string;
-  active: QuotaPilotPolicyStatus & { effective: Effective | null };
+  /**
+   * What runs, and after a rejected reload the file's policy as Settings can edit it, its rejected
+   * value included; `file` is null when the file's policy could not be read or the load was accepted.
+   */
+  active: QuotaPilotPolicyStatus & { effective: Effective | null; file: Effective | null };
 }
 
 /**

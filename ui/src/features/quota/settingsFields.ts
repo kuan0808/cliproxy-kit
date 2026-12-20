@@ -125,6 +125,11 @@ export function problemText(
   });
 }
 
+export const payerFields = ['model', 'account_reference', 'payer_scope'] as const;
+
+/** A payer rule's fields the page labels, `quota_settings.payer_<key>`; its mode has no control. */
+export const payerLabelled: readonly string[] = [...payerFields, 'manual', 'automatic'];
+
 /** The page's name for a setting, by its first name in the file. */
 const SECTIONS: Record<string, string> = {
   account_order: 'quota_settings.find_account_order',
@@ -132,10 +137,18 @@ const SECTIONS: Record<string, string> = {
   context_lengths: 'quota_settings.card_context',
   transfer: 'quota_settings.find_transfer',
   claude_extra_usage: 'quota_settings.payer_title',
+  recovery: 'quota_settings.card_recovery',
+  switching: 'quota_settings.section_limits',
 };
 
-/** A payer rule's fields the page labels; its mode has no control of its own. */
-const PAYER_LABELS = ['model', 'account_reference', 'payer_scope', 'manual', 'automatic'];
+/** An entry's fields as the page labels them, by section; '' where the entry's row stands for one. */
+const ENTRY_LABELS: Record<string, Record<string, string>> = {
+  fallback_map: { mode: 'quota_settings.place_mode', model: '', provider: '' },
+  account_order: { by: '', accounts: 'quota_settings.order_listed' },
+  claude_extra_usage: Object.fromEntries(
+    payerLabelled.map((key) => [key, `quota_settings.payer_${key}`])
+  ),
+};
 
 /**
  * Where a problem is: a field's label on the page, else the setting as the file writes it, with
@@ -143,7 +156,7 @@ const PAYER_LABELS = ['model', 'account_reference', 'payer_scope', 'manual', 'au
  * index is its step.
  */
 export function problemPlace(t: TFunction, path: string) {
-  if (path === 'settings') return t('quota_settings.place_settings');
+  if (path === 'settings' || path === 'policy') return t('quota_settings.place_settings');
   const name = path.replace(/^policy\./, '');
   if (
     (LIMIT_FIELDS.includes(name) && name !== 'context_lengths') ||
@@ -153,11 +166,12 @@ export function problemPlace(t: TFunction, path: string) {
   if (name === 'transfer.mode') return t('quota_settings.transfer_title');
   const [head = name, ...rest] = name.match(/[^.[\]]+|\[[^\]]*\]/g) ?? [];
   let indexes = 0;
+  const labels = ENTRY_LABELS[head] ?? {};
   return [
     SECTIONS[head] ? t(SECTIONS[head]) : head,
     ...rest.map((part) => {
-      if (head === 'claude_extra_usage' && PAYER_LABELS.includes(part))
-        return t(`quota_settings.payer_${part}`);
+      if (Object.prototype.hasOwnProperty.call(labels, part))
+        return labels[part] && t(labels[part]);
       if (!part.startsWith('[')) return part;
       const index = indexes++;
       if (part === '[*]') return t('quota_settings.place_any');
@@ -166,7 +180,9 @@ export function problemPlace(t: TFunction, path: string) {
         n: Number(part.slice(1, -1)) + 1,
       });
     }),
-  ].join(' › ');
+  ]
+    .filter(Boolean)
+    .join(' › ');
 }
 
 /** The schema's number field a problem is about: every context limit is `context_lengths`. */
@@ -188,8 +204,6 @@ export function problemLine(
     problemText(t, problem, undefined, schemaField(fields, problem.path), draft, locale),
   ].join(' · ');
 }
-
-export const payerFields = ['model', 'account_reference', 'payer_scope'] as const;
 
 export const payerId = (i: number, key: string) => `settings-payer-${i}-${key}`;
 

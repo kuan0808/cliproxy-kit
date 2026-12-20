@@ -3,6 +3,7 @@
 package core
 
 import (
+	"encoding/json"
 	"math"
 	"net/http"
 	"sort"
@@ -33,8 +34,12 @@ const (
 // A rejected reload changes the status but keeps the last good settings.
 type Config struct {
 	Policy policy.Status
-	// Effective holds the settings for the editor, excluding suspended payer rules.
-	Effective              *policy.Effective
+	// Effective holds the last good settings for the editor, payer rules included while a rejected
+	// reload suspends them, so a save from the editor never drops a rule the owner kept.
+	Effective *policy.Effective
+	// Rejected is the policy a rejected reload delivered, as the editor can hold it (policy.draft);
+	// nil when it could not be read, or when the latest load was accepted.
+	Rejected               json.RawMessage
 	MinFiveHourLeftPercent float64
 	IdlePollMinutes        int
 	ContextLengths         map[string]int
@@ -504,7 +509,7 @@ func (s *State) SetConfig(cfg Config) {
 
 // RejectConfig records what the host delivered without changing the last good
 // settings. Before the first good load, only the basic safe defaults apply.
-func (s *State) RejectConfig(status policy.Status, problem *policy.Problem) {
+func (s *State) RejectConfig(status policy.Status, problem *policy.Problem, rejected json.RawMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	status.Digest = s.cfg.Policy.Digest
@@ -512,15 +517,11 @@ func (s *State) RejectConfig(status policy.Status, problem *policy.Problem) {
 	s.loads++
 	status.Load = s.loads
 	s.cfg.Policy = status
+	s.cfg.Rejected = rejected
 	// The rejected file may have meant to revoke a rule: no rule runs on a revision the latest
 	// settings no longer state, until a valid load says which rules hold.
 	s.cfg.ClaudeExtraUsage = nil
 	s.revalidateChoicesLocked()
-	if s.cfg.Effective != nil {
-		running := *s.cfg.Effective
-		running.ClaudeExtraUsage = nil
-		s.cfg.Effective = &running
-	}
 	s.noteErrorLocked(settingsRejected + problem.Error())
 }
 

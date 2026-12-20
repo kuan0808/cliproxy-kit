@@ -236,7 +236,7 @@ func configure(raw []byte) error {
 	}
 	settings, problem := policy.Read(req.ConfigYAML)
 	if problem != nil {
-		state.RejectConfig(settings.Status, problem)
+		state.RejectConfig(settings.Status, problem, settings.Draft)
 		return nil
 	}
 	state.SetConfig(revisionConfig(settings.Status, settings.Revision))

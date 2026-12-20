@@ -9,7 +9,9 @@
 Open **Settings** in Quota Pilot. Change a field to preview the pick. **Save** writes only
 `plugins.configs.quota-pilot.policy` through CLIProxyAPI. The page shows when the running
 revision matches your draft. If the plugin rejects it, the page names the setting and what to
-change: correct it and save again.
+change: correct it and save again. After a rejected file edit, the draft starts from the file
+with the rejected field marked. If the file's policy cannot be read at all, the draft starts from
+the last accepted settings, and saving replaces the file's policy with what the page shows.
 **Check again** reads the result without repeating the write.
 
 For file edits, keep the other host and plugin settings in place. This example checks quota
@@ -88,7 +90,8 @@ a caller selector for `payer_scope`. Set `mode: standard`. Both `manual` and `au
 default to false. A rule can prefer a payer only with fresh evidence of extra usage left
 after every offered account has used up its included quota. The owner's one-turn **Prefer**
 choice expires after ten minutes. Claude can charge even with both permissions off.
-A rejected reload suspends payer preferences until a valid reload.
+A rejected reload suspends payer preferences until a valid reload. Settings keeps the rules in
+the draft, so saving writes them back.
 
 > [!IMPORTANT]
 > The extra usage preference is proven on CLIProxyAPI 8.1.23 only. On 8.0.66 to 8.0.69 a pick

@@ -6,7 +6,7 @@
 
 ## 設定
 
-在 Quota Pilot 的**設定**修改欄位就能預覽挑選結果。按**儲存**後，CLIProxyAPI 只會寫入 `plugins.configs.quota-pilot.policy`。頁面確認執行中的設定與草稿一致後，會顯示已生效。如果外掛拒絕套用，頁面會指出是哪個設定、該怎麼改，修正後再儲存。按**重新檢查**只會讀取結果。
+在 Quota Pilot 的**設定**修改欄位就能預覽挑選結果。按**儲存**後，CLIProxyAPI 只會寫入 `plugins.configs.quota-pilot.policy`。頁面確認執行中的設定與草稿一致後，會顯示已生效。如果外掛拒絕套用，頁面會指出是哪個設定、該怎麼改，修正後再儲存。手動修改的檔案遭拒時，草稿會從檔案內容開始，並標出遭拒的欄位。如果完全讀不到檔案中的 `policy`，草稿會從上次生效的設定開始，儲存時以頁面內容取代檔案中的 `policy`。按**重新檢查**只會讀取結果。
 
 也可以直接編輯 `config.yaml`，保留其他設定。這個範例每 90 分鐘讀取一次額度。所有提供 Fable 的帳號都用完時，先試 Claude 的 Opus。輪到 Codex 時，額度列可以讓你選用 Astra。
 
@@ -61,7 +61,7 @@ plugins:
 
 #### Claude 額外用量
 
-在 `claude_extra_usage` 選取確切的 Claude 標準模型、`account_reference` 和呼叫端的 `payer_scope`，並設定 `mode: standard`。`manual` 和 `automatic` 預設都關閉。只有候選帳號的方案額度全部用完，且最新讀數確認額外用量還有剩，才會優先選取付費帳號。擁有者按下「優先使用」後只適用於下一輪，10 分鐘後失效。即使兩項權限都關閉，Claude 仍可能收費。重新載入遭拒時，偏好會暫停到下次成功套用為止。
+在 `claude_extra_usage` 選取確切的 Claude 標準模型、`account_reference` 和呼叫端的 `payer_scope`，並設定 `mode: standard`。`manual` 和 `automatic` 預設都關閉。只有候選帳號的方案額度全部用完，且最新讀數確認額外用量還有剩，才會優先選取付費帳號。擁有者按下「優先使用」後只適用於下一輪，10 分鐘後失效。即使兩項權限都關閉，Claude 仍可能收費。重新載入遭拒時，偏好會暫停到下次成功套用為止。設定頁會把規則留在草稿中，儲存時一併寫回。
 
 > [!IMPORTANT]
 > 額外用量偏好只在 CLIProxyAPI 8.1.23 上驗證過。8.0.66 到 8.0.69 的挑選不帶 request id，偏好在那裡不會生效，session 會說明原因（`extra_pick_unjoined`）。只有在 proxy 的設定不改動 Claude 請求的模型、beta 和速度時才支援：`anthropic-beta-append`、`anthropic-beta-strip`、`payload`、`oauth-model-alias` 和 `server-side-fallback` 會在選定帳號後改寫請求，quota-pilot 看不到這些改動，已涵蓋的請求可能因此用到規則沒列出的模型或 context 大小。詳見[付費規則](architecture.md#payer-rules)。

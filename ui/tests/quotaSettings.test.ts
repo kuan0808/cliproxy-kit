@@ -481,7 +481,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await settle(700);
     // Without a reason from the preview, Settings names only the provider; the step stays inactive.
     expect(crossing().textContent).toContain('gpt-6.3-astra: another provider.');
-    expect(crossing().textContent).not.toContain('A new step there is not available yet');
+    expect(crossing().textContent).not.toContain('no account serves it');
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
 
     crossingReason = 'transfer_manual';
@@ -539,6 +539,24 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     page.unmount();
   });
 
+  // plugin/core/replacement.go: target_used_up stops the walk at a step on another provider whose
+  // every serving account is used up.
+  test('a step on another provider that is used up says so', async () => {
+    crossingReason = 'target_used_up';
+    const page = await openSettings();
+    await page.run(() => byText(document, 'Try the Fable example')!.click());
+    await page.run(() => byText(document, 'Apply to the draft')!.click());
+    await settle(700);
+    const step = [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].find(
+      (item) => item.textContent?.includes('gpt-6.3-astra')
+    )!;
+    expect(step.textContent).toContain(
+      'gpt-6.3-astra: another provider, used up on every account serving it. The list stops here and nothing after it is tried.'
+    );
+    expect(step.hasAttribute('data-inactive')).toBe(true);
+    page.unmount();
+  });
+
   test('off without a preview claims no reason, least of all the switch menu', async () => {
     crossingReason = 'crossing_inactive';
     const page = await openSettings();
@@ -550,7 +568,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await page.run(() => byText(document, 'Apply to the draft')!.click());
     await settle(700);
     expect(crossing().textContent).toContain(
-      'gpt-6.3-astra: another provider. A new step there is not available yet, so the list stops here and nothing after it is tried; the switch menu still follows the models.'
+      'gpt-6.3-astra: another provider, and no account serves it, so the list stops here and nothing after it is tried.'
     );
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
 
@@ -765,13 +783,23 @@ describe('Settings follows the running status the Ledger shows', () => {
     },
     {
       problem: { path: 'policy', code: 'unknown_field' },
-      en: 'policy · Holds a name Quota Pilot does not know. Remove it or correct its spelling.',
-      zh: 'policy · 有 Quota Pilot 不認得的名稱。請移除或修正拼字。',
+      en: 'Plugin settings · Holds a name Quota Pilot does not know. Remove it or correct its spelling.',
+      zh: '外掛設定 · 有 Quota Pilot 不認得的名稱。請移除或修正拼字。',
+    },
+    {
+      problem: { path: 'policy.recovery', code: 'unknown_field' },
+      en: 'Retry and rest · Holds a name Quota Pilot does not know. Remove it or correct its spelling.',
+      zh: '重試和暫停 · 有 Quota Pilot 不認得的名稱。請移除或修正拼字。',
     },
     {
       problem: { path: 'policy.fallback_map[*][1].mode', code: 'cross_provider_auto' },
-      en: 'Replacement models › an entry › step 2 › mode · A step on another provider never switches on its own. Set its mode to ask.',
-      zh: '替代模型 › 其中一項 › 第 2 步 › mode · 跨供應商的步驟不會自動切換。請把模式改成 ask。',
+      en: 'Replacement models › an entry › step 2 › When to switch · A step on another provider never switches on its own. Choose "Ask first".',
+      zh: '替代模型 › 其中一項 › 第 2 步 › 何時換 · 跨供應商的步驟不會自動切換。請改選「先確認」。',
+    },
+    {
+      problem: { path: 'policy.fallback_map[*][0].model', code: 'duplicate_target' },
+      en: 'Replacement models › an entry › step 1 · This model is already a step of the order. Remove the repeat.',
+      zh: '替代模型 › 其中一項 › 第 1 步 · 這個模型已在順序中。請刪掉重複的一步。',
     },
     {
       problem: { path: 'policy.account_order[0]', code: 'unsupported_provider' },

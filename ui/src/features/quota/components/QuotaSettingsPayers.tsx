@@ -8,8 +8,8 @@ import type { PolicyEditor } from '../hooks/usePolicyEditor';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { modelChoice } from '../pickModel';
 import {
-  payerFields,
   payerId,
+  payerLabelled,
   payerRules,
   payerText,
   permissionText,
@@ -34,7 +34,7 @@ function problemWords(t: TFunction, problem: QuotaPilotPolicyProblem) {
     return t('quota_settings.payer_duplicate');
   const key = /\]\.(\w+)$/.exec(problem.path)?.[1] ?? '';
   if (key === 'mode') return t('quota_settings.payer_mode_invalid');
-  const named = [...payerFields, 'manual', 'automatic'].includes(key);
+  const named = payerLabelled.includes(key);
   return t('quota_settings.payer_invalid', {
     field: t(named ? `quota_settings.payer_${key}` : 'quota_settings.payer_this_rule'),
     reason: problemText(t, problem, undefined, undefined, { max: null }),
@@ -101,6 +101,9 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
       </div>
       {wanted && (
         <>
+          {editor.schema!.active.rejection && (
+            <p className={styles.warn}>{t('quota_settings.payer_suspended')}</p>
+          )}
           <p className={styles.warn} id="payer-warning">
             {t('quota_settings.payer_warning')}
           </p>

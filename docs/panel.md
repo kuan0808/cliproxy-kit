@@ -80,7 +80,8 @@ filter, the search and the window you look at, and it opens as you left it.
   the active settings. **Undo** and **Discard changes** affect the draft. **Restore defaults**
   puts the defaults in the draft. Press **Save** to write it through the proxy.
   The page waits for the proxy to apply the saved revision. On rejection it shows the reason
-  and keeps your edits. Correct the field and save again. Use **Check again** if the proxy
+  and keeps your edits. Correct the field and save again. After a rejected file edit, the
+  draft starts from the file with the rejected field marked. Use **Check again** if the proxy
   has not confirmed the result. A conflict leaves the draft in place for review.
 - **Claude extra usage** in Settings. Search for `claude_extra_usage`, open the result and
   select **Add Claude extra usage rule**. Edit or remove existing
