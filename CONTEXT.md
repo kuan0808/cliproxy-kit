@@ -411,6 +411,7 @@ word per thing:
 | --- | --- | --- |
 | plugin | 外掛 | 插件 |
 | session | session | 工作階段 |
+| band | 額度列 | 狀態列 (Codex's status line) |
 | quota | 額度 | 配額 |
 | account | 帳號 | 憑證 |
 | window (of quota) | 時段 | 視窗 |

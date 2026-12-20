@@ -45,4 +45,17 @@ describe('zh-TW words', () => {
     expect(zhTW.quota_pilot.failure_missing).toContain('「插件」');
     expect(zhTW.quota_ledger.last_error).toContain('外掛');
   });
+
+  test('the band is 額度列 and a session is session; 狀態列 is only Codex CLI', () => {
+    // CONTEXT.md, Words in zh-TW: band 額度列, session session (not 工作階段).
+    for (const section of SECTIONS) {
+      for (const [key, text] of Object.entries(zhTW[section] as Record<string, string>)) {
+        expect(text).not.toContain('工作階段');
+        if (text.includes('狀態列')) expect(key).toStartWith('local_codex');
+      }
+    }
+    expect(zhTW.quota_settings.steps_hint).toContain('額度列');
+    expect(zhTW.quota_settings.manual_body).toContain('額度列');
+    expect(zhTW.quota_settings.step_mapped_alert).toContain('額度列');
+  });
 });
