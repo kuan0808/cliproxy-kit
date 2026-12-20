@@ -15,7 +15,7 @@ import { QuotaSettings } from '@/features/quota/components/QuotaSettings';
 import { usePolicyEditor } from '@/features/quota/hooks/usePolicyEditor';
 import { submitKey } from '@/services/api/client';
 import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
-import type { Effective } from '@/types/policy.gen';
+import type { Effective, PayerRule } from '@/types/policy.gen';
 import { rawModelView } from './fixtures/quotaPilotModelView';
 import { DEFAULTS } from './fixtures/quotaPilotPolicy';
 import { rawSnapshot } from './fixtures/quotaPilotSnapshot';
@@ -1468,6 +1468,23 @@ describe('Claude extra usage in Settings', () => {
     });
     expect(payer('model')).not.toBeNull();
     expect(byText(document, 'Exact Claude model · 1')).toBeUndefined();
+    page.unmount();
+  });
+
+  test('a field the plugin answers beyond the six is kept, never blamed on config.yaml', async () => {
+    payerSupport = true;
+    // A newer plugin's running rule with a field this page does not know (the schema read path).
+    payerRows = [{ ...runningRule(), note: 'from-a-newer-plugin' } as PayerRule];
+    const page = await openSettings();
+    expect(document.body.textContent).not.toContain('config.yaml holds the unexpected field');
+    expect((payer('payer_scope') as HTMLSelectElement).value).toBe(selector);
+    await page.run(() => choose(payer('payer_scope'), unlabelled));
+    await settle(400);
+    expect(lastBody('validate').policy.claude_extra_usage?.[0]).toMatchObject({
+      note: 'from-a-newer-plugin',
+      payer_scope: unlabelled,
+    });
+    expect(writes()).toEqual([]);
     page.unmount();
   });
 

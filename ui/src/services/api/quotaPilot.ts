@@ -309,9 +309,9 @@ const normalizePolicyStatus = (value: unknown): QuotaPilotPolicyStatus | null =>
   };
 };
 
-// A backup must stay exact. Refuse a payer rule with a field no rule has at the read boundary
-// instead of copying arbitrary selector metadata into a draft, comparison, rollback or download.
-// Any other value stays as written: the compiler names a wrong one.
+// A backup must stay exact. Refuse a payer rule in config.yaml with a field no rule has at the read
+// boundary instead of copying arbitrary selector metadata into a draft, comparison, rollback or
+// download. Any other value stays as written: the compiler names a wrong one.
 const selectorName = /^sel-[0-9a-f]{24}$/;
 const payerFields = ['account_reference', 'model', 'mode', 'payer_scope', 'manual', 'automatic'];
 
@@ -323,10 +323,9 @@ function checkPayerFields(policy: unknown) {
   });
 }
 
-const asPolicy = (value: unknown): Effective | null => {
-  checkPayerFields(value);
-  return isRecord(value) && value.version === 1 ? (value as unknown as Effective) : null;
-};
+/** A policy object as the plugin answers it: checked only for being one, and sent back as is. */
+const asPolicy = (value: unknown): Effective | null =>
+  isRecord(value) && value.version === 1 ? (value as unknown as Effective) : null;
 
 const bound = (value: unknown) => (typeof value === 'number' ? value : null);
 
