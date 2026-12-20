@@ -31,6 +31,8 @@ let fileDraft: unknown = null;
 let payers = false;
 let conflict = false;
 let blocked = false;
+/** The proxy answers the write with a 500 and leaves the file as it was. */
+let failing = false;
 let lost = false;
 let writes = 0;
 let schemaReads = 0;
@@ -48,7 +50,7 @@ beforeEach(() => {
   submitKey('test-key');
   file = fresh();
   running = DEFAULTS;
-  rejected = conflict = lost = payers = blocked = false;
+  rejected = conflict = lost = payers = blocked = failing = false;
   rejection = problem;
   fileDraft = null;
   load = 1;
@@ -70,6 +72,7 @@ beforeEach(() => {
         redirect: init.redirect,
       });
       if (blocked) return new Response(null, { status: 403 });
+      if (failing) return Response.json({ error: 'write failed' }, { status: 500 });
       if (conflict) return Response.json({ error: 'precondition_failed' }, { status: 412 });
       stanza.policy = JSON.parse(String(init.body));
       tag = '"revision-' + writes + '"';
@@ -177,6 +180,33 @@ test('a new rejection explains why and keeps the draft editable', async () => {
   expect(editor.history!.draft).toEqual(policy);
   expect(editor.locked).toBe(false);
   page.unmount();
+});
+
+test('a write the proxy failed says it was not saved, keeps saying so and waits for Save', async () => {
+  failing = true;
+  const page = await save();
+  try {
+    await settle(860);
+    const notSaved = 'Couldn’t save. The file is unchanged. Try again.';
+    expect(text()).toContain(notSaved);
+    expect(text()).not.toContain('File changed');
+    expect(editor.history!.draft).toEqual(policy);
+    expect(file).toEqual(fresh());
+    await page.run(() => editor.retry());
+    await settle();
+    expect(text()).toContain(notSaved);
+    expect(writes).toBe(1);
+    failing = false;
+    const again = button('Save')!;
+    await page.run(() => {
+      again.click();
+      again.click();
+    });
+    expect(writes).toBe(2);
+    expect(file.plugins.configs['quota-pilot'].policy).toEqual(policy);
+  } finally {
+    page.unmount();
+  }
 });
 
 test('a concurrent edit is never overwritten or silently retried', async () => {
@@ -291,6 +321,33 @@ test('a rejected draft keeps a repeated account reference, so no save drops the 
   expect(writes).toBe(0);
   expect(file.plugins.configs['quota-pilot'].policy).toEqual(edited);
   page.unmount();
+});
+
+test('editing after this tab’s save is rejected compares later reads with the rejected file', async () => {
+  const page = await save();
+  try {
+    rejected = true;
+    fileDraft = policy;
+    load++;
+    await settle(860);
+    expect(editor.save.phase).toBe('rejected');
+    expect(editor.from).toBe('file');
+    await page.run(() => editor.change((draft) => ({ ...draft, idle_poll_minutes: 45 })));
+    await settle();
+    await page.run(() => editor.retry());
+    await settle();
+    expect(editor.conflict).toBeUndefined();
+    expect(text()).not.toContain('File changed');
+    expect(editor.history!.draft).toEqual({ ...policy, idle_poll_minutes: 45 });
+    await page.run(() => button('Undo')!.click());
+    expect(editor.history!.draft).toEqual(policy);
+    await page.run(() => editor.change((draft) => ({ ...draft, idle_poll_minutes: 45 })));
+    await page.run(() => button('Discard')!.click());
+    expect(editor.history!.draft).toEqual(policy);
+    expect(writes).toBe(1);
+  } finally {
+    page.unmount();
+  }
 });
 
 const button = (name: string, root: ParentNode = document) =>

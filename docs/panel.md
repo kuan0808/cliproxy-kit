@@ -112,16 +112,16 @@ filter, the search and the window you look at, and it opens as you left it.
   through the proxy with an API key, and how to undo them; the paths with no setup here (Sign in
   with Google goes to Google directly, Vertex AI is not verified through the proxy); and Usage,
   as its extension stays off while none is verified. Each client is set up on its own, and
-  Restore defaults leaves these choices as they are.
+  Reset draft to defaults leaves these choices as they are.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a
   rate limit, Refresh skips that read for one minute from the request start.
   Sign-ins to the same [verified seat](architecture.md#reading-quota) can share one
   request. For Codex, both workspace and user IDs must match. Refresh distinguishes a timeout
-  checking sign-in details from a missing account list. If a shared read fails, Refresh lists
-  the affected sign-ins and the reason. For a 401 or 403, check the one sign-in named in
-  the message. Only its token was refused.
+  checking sign-in details from a missing account list. If a shared read fails, Refresh counts
+  the readings left out of date, and the Ledger marks each affected sign-in with the reason. For
+  a 401 or 403, check the one sign-in the Ledger marks. Only its token was refused.
   The plugin [checks sign-ins separately](architecture.md#management-routes-and-the-page)
   until every refused sign-in still enabled has read usage successfully with its own token.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,

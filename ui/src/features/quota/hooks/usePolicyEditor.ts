@@ -266,7 +266,11 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
             ...prev,
             revision: result.revision,
             save: result,
-            history: rejected && !save.sent.previous ? drafts.startDraft(rejected) : prev.history,
+            history: !rejected
+              ? prev.history
+              : save.sent.previous && prev.history
+                ? { ...prev.history, base: rejected }
+                : drafts.startDraft(rejected),
           };
         }
         return {

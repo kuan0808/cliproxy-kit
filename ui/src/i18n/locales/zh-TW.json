@@ -890,6 +890,7 @@
     "write_rejected": "未套用，仍使用原設定。{{reason}}",
     "write_replaces": "儲存時會以草稿取代無法讀取的規則。",
     "write_refused": "無法儲存。請確認權限。",
+    "write_not_saved": "無法儲存，檔案沒有變更。請再試一次。",
     "write_conflict": "檔案已變更。請確認修改。",
     "check_failed": "無法檢查修改。",
     "step_mapped_alert": "在額度列選取 {{model}} 即可切換。",

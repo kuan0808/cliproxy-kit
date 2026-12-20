@@ -1705,9 +1705,9 @@ quota and no chart of shares. Among all providers it has no quota column and no 
 and Settings say it shows usage only and link to Usage; its Ledger offers no pick to preview, as
 the proxy picks its sign-ins. Settings also lists the draft's rules for its models (the running
 policy's until the draft is changed), each step with its provider, as kept in the settings and
-never run. A provider strip too long for its row
-wraps onto another line, so every tab shows with its count; on a phone it scrolls instead, fades
-at an end that hides tabs, and keeps the picked tab in sight.
+never run. The provider filter is one menu that names the picked provider and its count, so it
+stays readable in a narrow frame; it opens on a search box, lists the providers with their counts
+(usage-only products last), and hides while there is only All.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
 weeks in that timeline. It shows the pooled line, then the chosen pace's forecast dashed, on an

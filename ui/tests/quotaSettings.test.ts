@@ -671,6 +671,52 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
     }
   });
 
+  // Safari and Firefox on macOS never focus a clicked button: unless the press is held back, focus
+  // leaves the search box for nothing (relatedTarget null) before the click lands.
+  test('a mouse pick in the provider filter lands where a click moves no focus', async () => {
+    globalThis.fetch = withGemini;
+    const page = await openSettings();
+    const press = (target: HTMLElement) => {
+      const moved = target.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      );
+      if (moved) (document.activeElement as HTMLElement | null)?.blur();
+    };
+    try {
+      const filter = byLabel(document, 'Find provider')!.closest('details')!;
+      const summary = filter.querySelector('summary')!;
+      await page.run(() => {
+        press(summary);
+        summary.click();
+      });
+      expect(filter.open).toBe(true);
+      expect(document.activeElement?.id).toBe('provider-search');
+      const gemini = [...filter.querySelectorAll('button')].find((b) =>
+        b.textContent?.startsWith('Gemini API')
+      )!;
+      await page.run(() => press(gemini));
+      expect(filter.open).toBe(true);
+      await page.run(() => gemini.click());
+      await settle();
+      expect(summary.textContent).toContain('Gemini API');
+      expect(filter.open).toBe(false);
+
+      await page.run(() => {
+        press(summary);
+        summary.click();
+      });
+      expect(filter.open).toBe(true);
+      await page.run(() => {
+        press(summary);
+        summary.click();
+      });
+      expect(filter.open).toBe(false);
+      expect(writes()).toEqual([]);
+    } finally {
+      page.unmount();
+    }
+  });
+
   test('a Gemini step says it is not verified, and a Gemini rule is named as kept, never run', async () => {
     crossingReason = 'crossing_unverified';
     const saved = running.fallback_map;

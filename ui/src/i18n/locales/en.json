@@ -917,6 +917,7 @@
     "write_rejected": "Rejected. Previous settings still active. {{reason}}",
     "write_replaces": "Saving replaces unreadable rules with this draft.",
     "write_refused": "Can’t save. Check your permissions.",
+    "write_not_saved": "Couldn’t save. The file is unchanged. Try again.",
     "write_conflict": "File changed. Review your edits.",
     "check_failed": "Couldn’t check the edit.",
     "step_mapped_alert": "Choose {{model}} in the band to switch.",

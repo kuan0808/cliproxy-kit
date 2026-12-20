@@ -51,6 +51,9 @@ export function ProviderTabs({ types, counts, active, observed, onChange }: Prov
         if (event.currentTarget.open) input.current?.focus();
         else setSearch('');
       }}
+      onMouseDown={(event) => {
+        if (event.target !== input.current) event.preventDefault();
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }}

@@ -8,13 +8,15 @@ export interface Submission {
   boot: string;
   load: number;
   server: string;
+  /** The file's tag before the write: still there means the write never landed. */
+  tag: string;
   policy: Effective;
   /** Set only when this tab submitted the edit. */
   previous?: Effective;
 }
 
 export type SaveState =
-  | { phase: 'idle' | 'saving' | 'conflict' | 'refused' | 'other_server' }
+  | { phase: 'idle' | 'saving' | 'conflict' | 'refused' | 'not_saved' | 'other_server' }
   | { phase: 'failed'; failure: ReadFailure }
   | { phase: 'pending' | 'checking' | 'unconfirmed'; sent: Submission }
   | { phase: 'rejected'; problem: QuotaPilotPolicyProblem; revision: Revision }
@@ -43,9 +45,15 @@ async function readFile() {
   }
 }
 
-const submission = (schema: QuotaPilotPolicySchema, policy: Effective, digest: string) => ({
+const submission = (
+  schema: QuotaPilotPolicySchema,
+  policy: Effective,
+  digest: string,
+  tag: string
+) => ({
   policy,
   digest,
+  tag,
   server: schema.server,
   boot: schema.bootId,
   load: schema.active.load,
@@ -70,8 +78,10 @@ export async function readRevision(): Promise<Revision> {
     const checked = await quotaPilotApi.validatePolicy(raw ?? schema.defaults);
     if (!checked.valid && rejection) return { schema, tag };
     if (!checked.valid || !checked.digest || !checked.effective) throw new Error('Unverified file');
-    if (checked.digest !== schema.active.digest || (rejection && rejected))
-      return { schema, tag, pending: submission(schema, raw ?? schema.defaults, checked.digest) };
+    if (checked.digest !== schema.active.digest || (rejection && rejected)) {
+      const pending = submission(schema, raw ?? schema.defaults, checked.digest, tag);
+      return { schema, tag, pending };
+    }
   }
   return { schema, tag };
 }
@@ -108,7 +118,7 @@ export async function savePolicy(
       if (digest === held.digest) return { phase: 'idle' };
     }
     if (!stillHere()) return { phase: 'refused' };
-    sent = { ...submission(now, policy, digest), previous: now.active.effective! };
+    sent = { ...submission(now, policy, digest, base.tag), previous: now.active.effective! };
     const written = await quotaPilotApi.writePluginSettings(policy, base.tag);
     if (written.server !== now.server) return { phase: 'other_server' };
     return { phase: 'pending', sent };
@@ -130,9 +140,10 @@ export async function checkSave(sent: Submission): Promise<SaveState> {
     if (sent.server !== schema.server) return { phase: 'other_server' };
     const file = await readFile();
     if (file && sent.server !== file.server) return { phase: 'other_server' };
+    const tag = file?.tag ?? '';
     if (!samePolicy((file?.subtree.policy ?? schema.defaults) as Effective, sent.policy))
-      return { phase: 'conflict' };
-    const revision = { schema, tag: file?.tag ?? '' };
+      return { phase: tag === sent.tag && schema.bootId === sent.boot ? 'not_saved' : 'conflict' };
+    const revision = { schema, tag };
     const reloaded = schema.bootId !== sent.boot || active.load > sent.load;
     if (active.rejection && reloaded)
       return { phase: 'rejected', problem: active.rejection, revision };
