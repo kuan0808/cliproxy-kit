@@ -255,22 +255,27 @@ week after removal. Sharing a key shares control. The plugin reads no client fil
 <details>
 <summary>Build, test and release</summary>
 
-The first three commands test the plugin, the page (tests, lint, types, build) and the band.
+The first three commands test the plugin, the page (tests, lint, types, build) and the band. The
+next four need a local `v0.4.1` tag: they check mixed bands and plugins, an unconverted install
+against 0.4.1, the upgrade to this build and back, and every client and band on one fixture. The
+rest test the standalone CLI (run from the repo root), the terminal command and Codex's footer
+against a stub, the command's archives and setup in throwaway homes, the install script against
+stand-ins, and the connect script against a stub.
 
 ```sh
 (cd plugin && go test ./...)
 (cd ui && bun install && bun run verify)
 (cd mod && claude plugin test . && claude plugin validate .)
-python3 scripts/test_manual_routes.py                        # mixed bands and plugins, local v0.4.1 tag
-python3 scripts/test_legacy_parity.py                        # an unconverted install against 0.4.1, local v0.4.1 tag
-python3 scripts/test_upgrade_rollback.py                     # upgrade to this build and back, local v0.4.1 tag
-python3 scripts/test_client_gate.py                          # every client and band on one fixture, local v0.4.1 tag
-python3 scripts/test_quota_pool.py                           # the standalone CLI, from the repo root
-python3 scripts/test_quota_session.py                        # the terminal command, against a stub
-python3 scripts/test_quota_statusline.py                     # Codex's footer, against a stub
-python3 scripts/test_quota_session_setup.py                  # its archives and setup, in throwaway homes
-python3 scripts/test_install_plugin.py                       # the install script, against stand-ins
-python3 scripts/test_connect_claude_code.py                  # the connect script, against a stub
+python3 scripts/test_manual_routes.py
+python3 scripts/test_legacy_parity.py
+python3 scripts/test_upgrade_rollback.py
+python3 scripts/test_client_gate.py
+python3 scripts/test_quota_pool.py
+python3 scripts/test_quota_session.py
+python3 scripts/test_quota_statusline.py
+python3 scripts/test_quota_session_setup.py
+python3 scripts/test_install_plugin.py
+python3 scripts/test_connect_claude_code.py
 ```
 
 `scripts/install-plugin.sh` installs a local build, and `python3 scripts/build-client.py <version>`

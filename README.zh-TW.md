@@ -209,22 +209,22 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 <details>
 <summary>建置、測試與發布</summary>
 
-前三個指令依序測試外掛、頁面（測試、lint、型別、建置）和額度列。
+前三個指令依序測試外掛、頁面（測試、lint、型別、建置）和額度列。接下來四個需要本機的 `v0.4.1` 標籤，依序比對新舊額度列與外掛、比對未轉換的安裝、演練升級和還原，以及比對每個用戶端與額度列。其餘依序測試獨立 CLI（從專案根目錄執行）、對照 stub 的終端機指令和 Codex 狀態列、在拋棄式 home 裡的封存檔和 setup、用替身執行的安裝腳本，以及對著假的 proxy 的連線腳本。
 
 ```sh
 (cd plugin && go test ./...)
 (cd ui && bun install && bun run verify)
 (cd mod && claude plugin test . && claude plugin validate .)
-python3 scripts/test_manual_routes.py                        # 用本機的 v0.4.1 標籤比對新舊額度列與外掛
-python3 scripts/test_legacy_parity.py                        # 用本機的 v0.4.1 標籤比對未轉換的安裝
-python3 scripts/test_upgrade_rollback.py                     # 用本機的 v0.4.1 標籤演練升級和還原
-python3 scripts/test_client_gate.py                          # 用本機的 v0.4.1 標籤比對每個用戶端與額度列
-python3 scripts/test_quota_pool.py                           # 獨立 CLI，從專案根目錄執行
-python3 scripts/test_quota_session.py                        # 終端機指令，對照 stub
-python3 scripts/test_quota_statusline.py                     # Codex 狀態列，對照 stub
-python3 scripts/test_quota_session_setup.py                  # 它的封存檔和 setup，在拋棄式 home 裡
-python3 scripts/test_install_plugin.py                       # 安裝腳本，用替身執行
-python3 scripts/test_connect_claude_code.py                  # 連線腳本，對著假的 proxy
+python3 scripts/test_manual_routes.py
+python3 scripts/test_legacy_parity.py
+python3 scripts/test_upgrade_rollback.py
+python3 scripts/test_client_gate.py
+python3 scripts/test_quota_pool.py
+python3 scripts/test_quota_session.py
+python3 scripts/test_quota_statusline.py
+python3 scripts/test_quota_session_setup.py
+python3 scripts/test_install_plugin.py
+python3 scripts/test_connect_claude_code.py
 ```
 
 `scripts/install-plugin.sh` 會安裝本機建置的版本，`python3 scripts/build-client.py <版本>` 會把終端機指令的封存檔建置到 `dist/`。`git config core.hooksPath scripts/git-hooks` 會開啟 commit 前的憑證檢查（需要 PyYAML；讀 Codex 的設定需要 Python 3.11 以上）。打上 `v<版本>` tag 會發布商店安裝用的 release，版本必須和 `mod/.claude-plugin/plugin.json` 一致；release 說明是 tag 的訊息（`git tag -a`），一般 tag 則用那個 commit 的訊息。各部分怎麼決定、存了什麼：[docs/architecture.md](docs/architecture.md)。
