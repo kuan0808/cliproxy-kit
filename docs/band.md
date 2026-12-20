@@ -52,7 +52,7 @@ When every account has used up a model, the alert can offer `use <model>` for th
 in `fallback_map`. The `switch` menu works independently, even with quota left and no map.
 It lists the newest model in each recognized product line, up to three per provider. A failed
 refresh keeps the last list. While routed, you can choose another model there or use `back`.
-A policy file's [`transfer`](configuration.md#configuration) mode can keep the menu alone or turn both away.
+A policy file's [`transfer`](configuration.md#policy-v1) mode can keep the menu alone or turn both away.
 
 Either choice can send the conversation and tool data to the selected provider on **every
 request in this session**, including titles and subagents. The next turn may start cold. With

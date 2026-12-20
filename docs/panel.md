@@ -107,7 +107,7 @@ filter, the search and the window you look at, and it opens as you left it.
   turn. Exporting the draft grants nothing.
 - **Local tools** (in Settings): setup examples to copy into your own clients, made from choices
   in the page, which sends nothing and asks for no key or address. For Claude Code, the
-  `/config` steps for the band's [two settings](configuration.md#configuration) under their own titles,
+  `/config` steps for the band's [two settings](configuration.md#band-settings) under their own titles,
   the prompt cache lifetime as a separate `env` fragment for `~/.claude/settings.json`, where your
   own handoff prompt goes, and what changes through the proxy against a direct sign-in, each with
   how to undo it. For agents, the [`quota-pool`](clients.md#for-agents) call for the models, floor and window

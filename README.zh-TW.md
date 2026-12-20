@@ -195,8 +195,8 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 | --- | --- |
 | 插件下沒有頁面 | 啟用 `plugins.enabled` 後重新整理面板。 |
 | 額度列還沒顯示額度 | 用同一把 client key 經過 proxy 傳送一個請求。 |
-| 設定顯示「只能匯出」 | 匯出草稿，[檢查內容](docs/configuration.zh-TW.md#設定)後編輯設定檔。 |
-| 0.5.0 之前存下的 session，或還原到 0.4.1 時存下的 session，顯示 `unattributed` | 開新 session，用自己的 key 完成一輪主要請求。 |
+| 設定顯示「只能匯出」 | 匯出草稿，[檢查內容](docs/configuration.zh-TW.md#policy-v1)後編輯設定檔。 |
+| 最後由 quota-pilot 0.4.1 或更舊版本存下的 session 顯示 `unattributed` | 開新 session，用自己的 key 完成一輪主要請求。 |
 
 [所有狀況與排解方式](docs/maintenance.zh-TW.md#疑難排解)
 
