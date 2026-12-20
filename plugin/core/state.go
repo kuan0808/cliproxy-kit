@@ -314,7 +314,11 @@ type session struct {
 	// RetryOutcome is its last retry episode that kept it on its account (retry.go). In memory only.
 	RetryOutcome *RetryOutcome
 	// extraPick is what its last main pick made of the extra usage preference. In memory only.
-	extraPick *SessionExtra
+	extraPick    *SessionExtra
+	extraRequest *execution // joined request behind extraPick, for the owner's band only
+	// A failed request can contest the selector without changing ownership.
+	selectorScope     string
+	selectorContested bool
 	// servedScope is the caller scope its first success was served under, once scopeSeen; ambiguous
 	// marks one also served under another scope or under none, which no principal reads or
 	// commands (owned.go), for its life: it alone is saved. unattributed marks one restored from a
@@ -1463,6 +1467,7 @@ func (s *State) Observe(u Usage) {
 		return
 	}
 	sess := s.sessionLocked(root, now)
+	sess.noteBandScope(u.Scope)
 	if u.Failed || u.AuthID == "" {
 		return
 	}
@@ -1924,7 +1929,7 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 		}
 	}
 	root := RootSession(in.Canonical, in.Parent)
-	s.sessionLocked(root, now)
+	s.sessionLocked(root, now).noteBandScope(in.Scope)
 	if d.choiceReason != "" {
 		s.sessions[root].closeChoice(d.choiceReason)
 	}

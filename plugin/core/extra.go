@@ -467,8 +467,9 @@ func (s *State) noteExtraPickLocked(in PickInput, root string, d Decision, e ext
 	if sess == nil || in.Canonical != root || e.exec != nil && e.exec.identity.Purpose != PurposeMain {
 		return
 	}
-	sess.extraPick = nil
+	sess.extraPick, sess.extraRequest = nil, nil
 	if e.active {
+		sess.extraRequest = e.exec
 		sess.extraPick = &SessionExtra{Permission: d.ExtraUsagePermission, AuthID: d.AuthID, At: now.UTC(), ExtraCheck: d.ExtraUsageCheck,
 			Manual: e.manual}
 	}

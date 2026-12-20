@@ -305,8 +305,9 @@ type FallbackOffer struct {
 // ServedAuthID answered the last turn and can differ from AuthID after a switch.
 type SessionView struct {
 	// Only for the verified owner reading the band.
-	Generation  *uint64      `json:"generation,omitempty"`
-	ExtraChoice *ExtraChoice `json:"extra_choice,omitempty"`
+	Generation  *uint64         `json:"generation,omitempty"`
+	ExtraChoice *ExtraChoice    `json:"extra_choice,omitempty"`
+	ExtraOffer  *BandExtraOffer `json:"extra_offer,omitempty"`
 
 	Provider       string  `json:"provider"`
 	Model          string  `json:"model"`
@@ -872,11 +873,18 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 			Generation: &a.Generation, ExpiresAt: a.ExpiresAt}
 	}
 	snap := s.buildLocked()
+	manual := slices.ContainsFunc(s.cfg.ClaudeExtraUsage, func(r policy.PayerRule) bool { return r.Manual })
+	if reason == OwnedAmbiguous && manual {
+		if v := snap.roots["claude:"+session]; v != nil {
+			v.ExtraOffer = &BandExtraOffer{ReasonCode: OwnedAmbiguous}
+		}
+	}
 	if v := snap.roots[root]; reason == "" && v != nil {
 		sess := s.sessions[root]
-		if slices.ContainsFunc(s.cfg.ClaudeExtraUsage, func(r policy.PayerRule) bool { return r.Manual }) {
+		if manual {
 			g := sess.Generation
 			v.Generation = &g
+			v.ExtraOffer = s.bandExtraLocked(sess, v, now)
 		}
 		if c := sess.lastChoice(); c != nil {
 			sess.expireChoice(now)

@@ -578,6 +578,9 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 			s.reserveChoiceLocked(root, in, now)
 		}
 	}()
+	if in.Identity.Protocol == "claude" {
+		s.sessions[in.Identity.Root].noteBandScope(in.Identity.Scope)
+	}
 	if in.Identity.Protocol != "" && s.selectors.Seen(in.Identity.Scope, now) {
 		s.dirty = true
 	}

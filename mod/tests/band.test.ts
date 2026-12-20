@@ -2670,3 +2670,158 @@ test('both ways to move and back stay as they were beside a stop, and after a li
   await walk('codex-c', /^.*Quota Pilot · the proxy holds back gpt-6\.1-sol on every account/)
   expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6-astra', session: 's1' }, { action: 'unroute', session: 's1' }])
 })
+
+const selector = 'sel-0123456789abcdef01234567'
+const payer = SNAP.providers.claude!.credentials[1]!
+const extraSnap = (): Snap => ({
+  ...SNAP,
+  sessions: {
+    s1: {
+      ...SNAP.sessions.s1!, generation: 0,
+      extra_offer: { selector, reason_code: 'conditional', targets: [payer.id] },
+    },
+  },
+})
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(surface + ' records one conditional choice without sending a turn or switching', async ($, on) => {
+    const doc = extraSnap()
+    stubSession(on, doc)
+    selectedModel = doc.sessions.s1!.model
+    await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(120, false) })
+    expect(await ui.find({ text: /sel-0123456789abcdef01234567/ })).toBeDefined()
+    expect(await ui.find({ text: /may charge/ })).toBeDefined()
+    duringFetch = async url => {
+      if (!url.endsWith('/band') || !commands.length) return
+      const command_id = commands[0]!.command_id!
+      const expires_at = iso(600_000)
+      snapshot = {
+        ...doc, sequence: 8, generated_at: iso(0),
+        sessions: { s1: {
+          ...doc.sessions.s1!, extra_offer: { selector, chosen: payer.id },
+          extra_choice: { command_id, status: 'pending', expires_at },
+        } },
+        acks: [{ command_id, status: 'applied', reason: 'conditional', generation: 0, at: iso(0), expires_at }],
+      }
+    }
+    await ui.press({ key: 'extra-' + payer.id })
+    expect(commands).toHaveLength(1)
+    expect(commands[0]).toMatchObject({
+      action: 'extra_usage', session: 's1', auth_id: payer.id, generation: 0, boot_id: 'b1', model: selectedModel,
+    })
+    expect(await ui.find({ text: /Next turn only · k••• if standard mode, offered and still allowed. Expires in 10 minutes./ })).toBeDefined()
+    expect(await ui.find({ text: /: done/ })).toBeUndefined()
+    expect(await ui.find({ text: /d•••/ })).toBeDefined()
+    expect([...forks, ...submitted, ...filled, ...runs]).toHaveLength(0)
+  })
+}
+
+for (const [lang, variant, uncovered] of [
+  ['en_US.UTF-8', 'This model variant cannot use the extra usage preference', 'This request also uses a model with no rule, so the extra usage preference does not apply'],
+  ['zh_TW.UTF-8', '這個模型變體不適用額外用量偏好', '這個請求還會用到未授權的模型，不適用額外用量偏好'],
+] as const) {
+  test(lang + ' gives a reason for skipping extra usage, never a button from words', async ($, on) => {
+    const doc = extraSnap()
+    const clock = stubSession(on, doc, { ...LOCAL_ENV, LANG: lang })
+    selectedModel = doc.sessions.s1!.model
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    for (const [code, words] of [
+      ['extra_model_variant', variant], ['extra_model_uncovered', uncovered],
+      ['ambiguous', /multiple callers|多個呼叫端/], ['included_unknown', /unknown|不明/],
+      ['included_service', /included quota|方案內額度/], ['extra_scope_inactive', /active manual rule|手動規則/],
+      ['extra_pick_unjoined', /match|比對/], ['extra_unavailable', /verified|確認/],
+      ['Prefer k•••', /unavailable|無法使用/],
+    ] as const) {
+      const extra_offer = {
+        reason_code: code, targets: [payer.id], selector: code === 'ambiguous' ? undefined : selector,
+        reason: 'conditional secret-canary',
+      }
+      snapshot = { ...doc, sequence: snapshot.sequence + 1, sessions: { s1: { ...doc.sessions.s1!, extra_offer } } }
+      await clock.advance(10_000)
+      for (const surface of ['terminal', 'desktop'] as const) {
+        const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(44, false) })
+        const text = (await ui.find({ key: 'extra' }))?.text ?? ''
+        expect(text).toMatch(typeof words === 'string' ? new RegExp(words) : words)
+        expect(text).not.toMatch(/secret-canary|Prefer k/)
+        if (code === 'ambiguous') expect(text).not.toMatch(/sel-/)
+        expect(await ui.find({ key: 'extra-' + payer.id })).toBeUndefined()
+        await ui.unmount()
+      }
+    }
+    expect(commands).toHaveLength(0)
+  })
+}
+
+test('manual choice follows the server clock, including a missing deadline and closure', async ($, on) => {
+  const doc = extraSnap()
+  const clock = stubSession(on, doc)
+  selectedModel = doc.sessions.s1!.model
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  for (const [status, expires_at, reason_code, words] of [
+    ['pending', iso(60_000), undefined, /Expires in 1 minute\./],
+    ['pending', undefined, undefined, /deadline unknown/],
+    ['pending', iso(0), undefined, /expired/],
+    ['closed', iso(0), 'expired', /expired/],
+    ['closed', iso(60_000), 'included_service', /included quota/],
+    ['closed', iso(60_000), 'extra_scope_inactive', /active manual rule/],
+    ['closed', iso(60_000), 'not_offered', /not offer/],
+    ['closed', iso(60_000), 'secret-canary', /closed/],
+  ] as const) {
+    snapshot = { ...doc, generated_at: iso(0), sequence: snapshot.sequence + 1, sessions: { s1: {
+      ...doc.sessions.s1!, extra_offer: { selector, chosen: payer.id },
+      extra_choice: { command_id: 'press', status, expires_at, reason_code },
+    } } }
+    await clock.advance(10_000)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, false) })
+    const row = await ui.find({ key: 'extra' })
+    expect(row?.text).toMatch(words)
+    expect(row?.text).not.toMatch(/secret-canary/)
+    expect(await ui.find({ key: 'extra-' + payer.id })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('a stale or refused press never claims a switch or exposes the server reason', async ($, on) => {
+  const doc = extraSnap()
+  stubSession(on, doc)
+  selectedModel = doc.sessions.s1!.model
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const busy = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, true) })
+  expect(await busy.find({ key: 'extra-' + payer.id })).toBeUndefined()
+  await busy.unmount()
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, false) })
+  duringFetch = async url => {
+    if (url.endsWith('/band') && commands.length) snapshot = {
+      ...doc, sequence: 8,
+      acks: [{ command_id: commands[0]!.command_id!, status: 'rejected', reason: 'secret-canary', at: iso(0) }],
+    }
+  }
+  await ui.press({ key: 'extra-' + payer.id })
+  expect(await ui.find({ text: /not confirmed/ })).toBeDefined()
+  expect(await ui.find({ text: /secret-canary|: done/ })).toBeUndefined()
+  expect(commands).toHaveLength(1)
+})
+
+test('no preference on a legacy reply, missing proof, changed model or 1M selection', async ($, on) => {
+  const doc = extraSnap()
+  const clock = stubSession(on, SNAP)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
+  const legacy = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(80, false) })
+  expect(await legacy.find({ key: 'extra' })).toBeUndefined()
+  await legacy.unmount()
+  for (const [model, generation, name] of [
+    [doc.sessions.s1!.model, undefined, selector], ['sonnet', 0, selector],
+    ['opus[1m]', 0, selector], [doc.sessions.s1!.model, 0, 'secret-canary'],
+  ] as const) {
+    selectedModel = model
+    snapshot = { ...doc, sequence: snapshot.sequence + 1, sessions: { s1: {
+      ...doc.sessions.s1!, generation, extra_offer: { ...doc.sessions.s1!.extra_offer, selector: name },
+    } } }
+    await clock.advance(10_000)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(80, false) })
+    expect(await ui.find({ key: 'extra-' + payer.id })).toBeUndefined()
+    expect(await ui.find({ text: /secret-canary/ })).toBeUndefined()
+    await ui.unmount()
+  }
+})

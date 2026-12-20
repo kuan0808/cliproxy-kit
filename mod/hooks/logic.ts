@@ -530,7 +530,12 @@ export function settlePending(pending: readonly Pending[], snap: Snap | null, no
   let notice: { text: string; isError: boolean; short?: string; lifeMs?: number } | null = null
   for (const p of pending) {
     const ack = snap?.acks.find(a => a.command_id === p.id)
-    if (ack) {
+    if (ack && p.extra) {
+      // The owner's live choice, never a replayed acknowledgement, says what is pending.
+      notice = ack.status === 'applied' && ack.reason === 'conditional'
+        ? { text: '', isError: false }
+        : { text: 'Extra usage preference not confirmed', isError: true }
+    } else if (ack) {
       notice = ack.status === 'applied' ? { text: W.done(p.text), isError: false, lifeMs: DONE_MS } : { text: W.refused(p.text, ack.reason), isError: true }
     } else if (snap && snap.boot_id !== p.boot) {
       notice = { text: W.restarted(p.text), isError: true }

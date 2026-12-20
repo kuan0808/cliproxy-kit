@@ -51,6 +51,9 @@ export type SnapTokens = {
  * route and savedRouteFor for Back. served_auth_id answered the last turn.
  */
 export type SnapSession = {
+  generation?: number
+  extra_offer?: { selector?: string; targets?: string[]; reason_code?: string; chosen?: string }
+  extra_choice?: { command_id: string; status: string; expires_at?: string; reason_code?: string }
   provider: string
   model: string
   requested_model?: string
@@ -115,7 +118,7 @@ export type SnapRetry = {
   try_started_at?: string
 }
 
-export type SnapAck = { command_id: string; session?: string; status: string; reason?: string; at: string }
+export type SnapAck = { expires_at?: string; generation?: number; command_id: string; session?: string; status: string; reason?: string; at: string }
 
 export type Snap = {
   schema_version: number
@@ -158,6 +161,7 @@ export type SnapStop = {
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
 export type SessionInfo = {
+  zhTW?: boolean
   id: string
   model: string
   effort: string
@@ -208,6 +212,7 @@ export type CacheInfo = {
 
 /** A command sent and not yet acknowledged: the proxy run (boot id) it was sent to, and when. */
 export type Pending = {
+  extra?: boolean
   id: string
   text: string
   boot: string
@@ -226,7 +231,12 @@ export type BandError =
 export type ModelInfo = { id: string; owned_by: string; created: number }
 
 /** A switch or a route as the band sends it: the command, its fields, and how it is told. */
-export type Move = { action: string; fields: Record<string, string>; text: string }
+export type Move = {
+  action: string
+  fields: Record<string, string>
+  text: string
+  extra?: { session: string; boot: string; generation: number }
+}
 
 /**
  * The band's own main step while it streams: when it began and its latest content chunk (text,

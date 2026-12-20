@@ -1,6 +1,7 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
 // cards read the same facts and the same row above them, with the same actions behind them.
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapWindow, UiState } from '../types'
+import { extraRow } from './extra'
 import { W, type Words } from './wording'
 import {
   answeredSince,
@@ -67,7 +68,7 @@ export type Act = { key: string; label: string; run?: () => unknown; main?: bool
  * terminal draws `title: detail` on one line; the desktop app sets the title apart.
  */
 export type Row = {
-  key: 'ask' | 'notice' | 'alert'
+  key: 'ask' | 'notice' | 'alert' | 'extra'
   tone: 'ask' | 'warn' | 'info'
   title: string
   detail: string
@@ -142,6 +143,7 @@ export type Facts = {
   pool: { left: number | null; parts: (number | null)[]; stale: boolean; caption: string } | null
   /** `quota` lists the proxy's accounts; a direct login, with none to list, opens the band's settings in its place. */
   controls: { switch?: Act; unroute?: Act; quota?: Act }
+  extra?: Row | null
   top: Row | null
 }
 
@@ -274,6 +276,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
       unroute: saved && canSend ? { key: 'unroute', label: 'back', run: () => pick(unroute) } : undefined,
       quota: sess.proxied ? { key: 'quota', label: 'quota', run: act.quota } : { key: 'settings', label: 'settings', run: act.settings },
     },
+    extra: extraRow(i, act, acct, model),
     top: null,
   }
   facts.top = topRow(i, facts, act, { pick, unroute, switchProviders, canSend, original, asks })

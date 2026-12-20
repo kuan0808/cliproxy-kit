@@ -110,7 +110,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     : { fill: c.frac, color: c.state === 'expiring' ? RING.yellow : RING.green }
 
   // -- the row above the band --
-  const top = f.top ? rowCard(els, f.top, site.bodyColumns) : null
+  const top = [f.top, f.extra].flatMap(row => row ? [rowCard(els, row, site.bodyColumns)] : [])
 
   if (strip) {
     // One line: who and what, a small ring per meter, the way into the cards.
@@ -132,7 +132,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     meters.push(mini('cache', 'cache', ring(15, [cacheRing]),
       f.isCodex ? cacheWord : c.state === 'unknown' ? '—' : cold ? 'cold' : fmtDuration(c.leftMs), cacheText, '', 'Prompt cache'))
     return frame('band', [
-        top,
+        ...top,
         <Box key="strip" alignItems="center" justifyContent="space-between" columnGap={2} paddingX={1}>
           <Box key="meters" alignItems="center" columnGap={roomy ? 3 : 2} flexWrap="wrap" flexShrink={1} minWidth={0}>
             <Box key="who" gap={1} alignItems="center">
@@ -254,7 +254,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
         </Box>,
       ]
       : [<Box key="row-account" gap={1}>{slot('slot-account', accountCard())}</Box>, ...rows(gauges, per)]
-  return frame('band', [top, <Box key="cards" flexDirection="column" gap={1}>{grid}</Box>])
+  return frame('band', [...top, <Box key="cards" flexDirection="column" gap={1}>{grid}</Box>])
 }
 
 /**
@@ -267,6 +267,25 @@ function rowCard(els: Els, row: Row, columns: number): RenderElement {
   // The sign, the border and the padding take about 6 columns; a button its label and 5.
   const controls = [...row.acts, ...(row.close ? [row.close] : [])].reduce((n, a) => n + a.label.length + 5, 0)
   const full = row.detail ? `${row.title} ${row.detail}` : row.title
+  if (row.key === 'extra') {
+    const stack = columns < 80 || controls > columns / 2
+    return (
+      <Box key="extra" borderStyle="round" gap={1} flexDirection={stack ? 'column' : 'row'} alignItems={stack ? 'stretch' : 'center'}>
+        <Box gap={1} alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>
+          <Svg source={sign('info')} alt="Note" width={16} height={16} />
+          <Box flexDirection="column" minWidth={0} flexShrink={1}>
+            <Text bold>{row.title}</Text>
+            {row.detail ? <Text color={MUTED}>{row.detail}</Text> : null}
+          </Box>
+        </Box>
+        {row.acts.length ? (
+          <Box gap={1} flexWrap="wrap" justifyContent="flex-end">
+            {row.acts.map(a => <Button key={a.key} label={a.label} onPress={a.run!} />)}
+          </Box>
+        ) : null}
+      </Box>
+    )
+  }
   const short = row.short && 6 + full.length + controls > columns ? row.short : ''
   return (
     <Box key={row.key} borderStyle="round" borderColor={border} gap={2} alignItems="center" justifyContent="space-between">

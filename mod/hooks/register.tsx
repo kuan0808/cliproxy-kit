@@ -189,12 +189,13 @@ function refresh($: $T, full: boolean): Promise<Snap | null> {
 }
 
 async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
-  const [home, base, ttl, authToken, apiKey] = await Promise.all([
+  const [home, base, ttl, authToken, apiKey, lcAll, lcMessages, lang] = await Promise.all([
     $.env.get('HOME'),
     $.env.get('ANTHROPIC_BASE_URL'),
     $.env.get('CLAUDE_CODE_PROMPT_CACHE_TTL'),
     $.env.get('ANTHROPIC_AUTH_TOKEN'),
     $.env.get('ANTHROPIC_API_KEY'),
+    $.env.get('LC_ALL'), $.env.get('LC_MESSAGES'), $.env.get('LANG'),
   ])
   const [id, model, usage, cwd] = await Promise.all([$.session.id(), $.session.model(), $.session.usage(), $.session.cwd()])
   // The desktop app points its sessions at Anthropic's own API, signed in to the app's account:
@@ -204,6 +205,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   const prev = await read($, sessA)
   const next: SessionInfo = {
     ...prev,
+    zhTW: /^zh[-_](TW|Hant)\b/i.test(lcAll || lcMessages || lang || ''),
     id, model, cwd, proxied, home: home ?? '',
     contextTokens: usage.context.tokens ?? null,
     contextWindow: usage.context.window,
@@ -471,14 +473,25 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
     await say($, bandError ? bandErrorText(bandError) : W.pluginDown, true, { confirm: '', move: null })
     return
   }
+  const extra = move.extra
+  if (extra) {
+    const row = snap.sessions[sess.id]
+    if (!row || working || mainTurn || extra.session !== sess.id || extra.boot !== snap.boot_id ||
+      extra.generation !== row.generation || row.model !== move.fields.model || row.extra_choice?.status === 'pending' ||
+      row.extra_offer?.reason_code !== 'conditional' || !Array.isArray(row.extra_offer.targets) ||
+      !row.extra_offer.targets.includes(move.fields.auth_id!)) return
+  }
   // The reader chose this move, with what it costs in front of them: its cold turn is not told again.
   const chosen = movedKey(cache, moveTarget(move))
   const id = crypto.randomUUID()
   const at = await $.clock.now()
-  const doc = { command_id: id, session: session ?? sess.id, boot_id: snap.boot_id, created_at: new Date(at).toISOString(), action: move.action, ...move.fields }
-  const pending = { id, text: move.text, boot: snap.boot_id, at }
+  const doc = {
+    command_id: id, session: session ?? sess.id, boot_id: snap.boot_id,
+    created_at: new Date(at).toISOString(), action: move.action, ...move.fields, generation: extra?.generation,
+  }
+  const pending = { id, text: move.text, boot: snap.boot_id, at, ...(extra ? { extra: true } : {}) }
   await update($, uiA, (u: UiState): UiState => ({
-    ...u, confirm: '', switchStep: '', move: null, coldDismissed: chosen,
+    ...u, confirm: '', switchStep: '', move: null, coldDismissed: extra ? u.coldDismissed : chosen,
     notice: W.sending(move.text), noticeIsError: false, pending: [...u.pending, pending],
   }))
   outbox.push(doc)

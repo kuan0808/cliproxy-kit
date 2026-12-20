@@ -290,6 +290,7 @@ Cards while Claude waits, one line while it works:
 | Control | What it does |
 | --- | --- |
 | `switch` | Choose another account, or choose a provider and model. |
+| `Prefer` | With a [manual payer rule](docs/architecture.md#manual-extra-usage), prefer the named account for the next standard main turn only. Claude may charge for extra usage. Pressing sends no turn and moves no session. The choice expires in 10 minutes. |
 | `use <model>` | Choose the replacement in the alert when the requested model is used up. |
 | `back` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. |
@@ -791,10 +792,11 @@ with its range until you change it; nothing is rounded.
    runs on that account while its fresh reading shows extra usage on with some left. Removing the
    rule, or a rejected reload, ends that at the session's next such turn. A usable included account
    always comes first. With `manual: true`, the verified session owner can send a
-   [conditional choice](docs/architecture.md#manual-extra-usage) through the band API. It sends
+   [conditional choice](docs/architecture.md#manual-extra-usage) with **Prefer** on the band. It sends
    nothing and expires in 10 minutes. Only the next main turn's first pick can use it, after
    checking every named model and every offer again. Even a low, unknown or stale included
-   reading takes precedence. The band has no button for it yet. List the selectors with
+   reading takes precedence. The band explains why the button is hidden and shows the owner
+   the session's selector unless multiple callers used it. List the selectors with
    `GET /v0/management/quota-pilot/selectors`. `account_order` ranks a provider's equally ready
    accounts: `claude: {by: most_left}`, or `by: listed` with `accounts` copied from the Ledger's
    "Account references for a settings file" (see

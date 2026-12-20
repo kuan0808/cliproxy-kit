@@ -45,6 +45,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   const width = tiled ? spanOf(tiled.rows[0]!) : rowWidth
   const top: RenderChildren[] = []
   if (f.top) top.push(rowOf(els, f.top, width))
+  if (f.extra) top.push(rowOf(els, f.extra, width))
 
   const c = f.cache
   const cacheColor = f.isCodex ? sev((c.rate ?? 0) * 100) : c.state === 'expiring' ? C.yellow : c.state === 'cold' ? C.red : C.green
@@ -258,6 +259,17 @@ function rowOf(els: Els, row: Row, width: number): RenderElement {
     ? <Button key={a.key} label={a.label} plain dimColor={!a.main} onPress={a.run} />
     : <Text key={a.key} color={C.dim}>{a.label}</Text>
   const acts = [...row.acts, ...(row.close ? [row.close] : [])]
+  if (row.key === 'extra') {
+    return (
+      <Box key={row.key} backgroundColor={bg} paddingX={2} width={width} flexDirection="column">
+        <Text><Text bold color={markColor}>{mark}</Text>{row.title}</Text>
+        {row.detail || acts.length ? <Box columnGap={2} flexWrap="wrap" justifyContent="space-between">
+          {row.detail ? <Text color={C.dim}>{row.detail}</Text> : null}
+          {acts.map(link)}
+        </Box> : null}
+      </Box>
+    )
+  }
   // The detail in fewer words, else the whole row's short form, when the row, its controls
   // included, would not fit on one line.
   // A question's title ends in `?`, which needs no colon after it.

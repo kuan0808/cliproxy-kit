@@ -1691,6 +1691,21 @@ answer as before.
 
 #### Manual extra usage
 
+With a manual rule enabled, the terminal and desktop bands show a separate line below any
+ordinary alert. The owner's `extra_offer` includes the session's `selector`. Where multiple
+callers used the session, the band explains why it shows no selector or action. The plugin
+checks the last main pick's joined request against current manual rules for the verified caller
+and every named model on the same verified account. A variant, alias, 1M beta or routed request
+cannot qualify. Every enabled Claude account, including the current one, must have fresh evidence
+that included quota for the main model is used up. An unknown or stale reading hides the action.
+
+Only `reason_code: conditional` with opaque `targets` offers **Prefer** between turns. Each target
+must still serve the models, with fresh evidence of extra usage left. Claude may charge for it.
+Other codes give a reason without a button. A pending choice names its masked target via
+`chosen` and counts down to the server deadline. The band uses English or Traditional Chinese
+for this line according to the process locale. An older band ignores the extra fields, and
+a band reading an older plugin offers nothing. No manual rule means no extra line.
+
 A verified Claude session owner can send `extra_usage` between turns on
 `GET /v0/resource/plugins/quota-pilot/band`. Use the raw Claude session id in `X-Band-Session`.
 While manual rules are active, the owner's session row includes its `generation`. Send
@@ -2328,7 +2343,8 @@ the outbox until its HTTP call actually answers or fails, even after the deadlin
 commands continue meanwhile. When that call ends without a snapshot (it failed, or met no
 quota-pilot), the command goes back to the outbox for the next read while its minute lasts.
 The band matches acknowledgements by `command_id`. The plugin checks each delivery independently,
-so a retry after a lost reply can apply the command again.
+so a retry after a lost reply can apply a legacy command again. The
+[manual extra usage command](#manual-extra-usage) answers duplicates from the owned history.
 At most three HTTP calls per URL remain open, including command-bearing calls. When all three are unanswered, refreshes
 report the same deadline error without another fetch; a completed or failed call frees its slot
 for the next refresh. One or two unanswered calls do not hold up a newer read.
