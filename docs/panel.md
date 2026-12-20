@@ -85,7 +85,8 @@ filter, the search and the window you look at, and it opens as you left it.
   for each difference and save again. The other views show what runs and a link back.
   After **Applied**, **Undo applied change** writes the previous policy with the same checks.
   [Recover a pending or rejected save](configuration.md#configuration).
-- **Account order** shows the predicted rank beside each masked account. Select an active
+- **Account order** shows the predicted rank beside each masked account. With **My own order**, a
+  rank appears only where it differs from the account's place in the list. Select an active
   session to check whether its binding wins. Replace or remove a missing reference. A new
   sign-in needs a verified identity before it can inherit a place. The proxy can offer fewer
   accounts and a caller can have a payer rule. Only changed results get a second explanation.
