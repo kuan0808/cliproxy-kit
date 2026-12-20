@@ -109,77 +109,33 @@ def short_model(model):
     return re.sub(r'^claude-', '', model or '')
 
 
-# These words are also used in the Ledger and the band. The client is
-# distributed as a single file and needs no installed translation catalog.
+# The band's stop words (stopWords in mod/hooks/wording.ts), in the same English.
 PREFLIGHT = {
-    "en": {
-        "rate_limited": "Rate limited. {retry}",
-        "cooling": "Proxy cooldown. {retry}",
-        "used_up": "Quota used up. {retry}",
-        "retry_unknown": "Quota used up. Reset time unknown. Check again later.",
-        "no_offer": "No account offer available. Check again later.",
-        "disabled": "Accounts disabled. Check account settings.",
-        "unserved": "Model unavailable. Choose another model.",
-        "all_resting": "All accounts resting. {retry} Starting now may still use a resting account.",
-        "retry": "Earliest retry {time}.",
-        "check": "Check again before starting."
-    },
-    "zh-TW": {
-        "rate_limited": "請求頻率受限。{retry}",
-        "cooling": "Proxy 冷卻中。{retry}",
-        "used_up": "額度已用完。{retry}",
-        "retry_unknown": "額度已用完。重置時間未知，請稍後再確認。",
-        "no_offer": "目前沒有可選的帳號，請稍後再確認。",
-        "disabled": "帳號已停用，請檢查帳號設定。",
-        "unserved": "沒有帳號提供這個模型，請選其他模型。",
-        "all_resting": "所有帳號都暫停中。{retry}現在開始仍可能用到暫停中的帳號。",
-        "retry": "最早可在 {time} 重試。",
-        "check": "開始前請再確認。"
-    },
-    "zh-CN": {
-        "rate_limited": "请求频率受限。{retry}",
-        "cooling": "代理冷却中。{retry}",
-        "used_up": "额度已用完。{retry}",
-        "retry_unknown": "额度已用完。重置时间未知，请稍后再确认。",
-        "no_offer": "当前没有可选账号，请稍后再确认。",
-        "disabled": "账号已禁用，请检查账号设置。",
-        "unserved": "没有账号提供此模型，请选择其他模型。",
-        "all_resting": "所有账号均已暂停。{retry}现在开始仍可能使用暂停中的账号。",
-        "retry": "最早可在 {time} 重试。",
-        "check": "开始前请再次确认。"
-    },
-    "ru": {
-        "rate_limited": "Ограничена частота запросов. {retry}",
-        "cooling": "Ограничение прокси. {retry}",
-        "used_up": "Квота исчерпана. {retry}",
-        "retry_unknown": "Квота исчерпана. Время сброса неизвестно. Проверьте позже.",
-        "no_offer": "Нет предложенных аккаунтов. Проверьте позже.",
-        "disabled": "Аккаунты отключены. Проверьте настройки.",
-        "unserved": "Модель недоступна. Выберите другую.",
-        "all_resting": "Все аккаунты на паузе. {retry} Запрос может попасть на аккаунт на паузе.",
-        "retry": "Повторите не раньше {time}.",
-        "check": "Проверьте ещё раз перед началом."
-    }
+    'rate_limited': 'Rate limited. {retry}',
+    'cooling': 'Proxy cooldown. {retry}',
+    'used_up': 'Quota used up. {retry}',
+    'retry_unknown': 'Quota used up. Reset time unknown. Check again later.',
+    'no_offer': 'No account offer available. Check again later.',
+    'disabled': 'Accounts disabled. Check account settings.',
+    'unserved': 'Model unavailable. Choose another model.',
+    'all_resting': 'All accounts resting. {retry} Starting now may still use a resting account.',
 }
 
 
 def stop_line(stop, now):
-    # The live advisory never reports the outcome of a sent request.
-    lang = (os.getenv('LC_ALL') or os.getenv('LC_MESSAGES') or os.getenv('LANG') or '').lower().replace('_', '-')
-    locale = ('zh-TW' if lang.startswith(('zh-tw', 'zh-hant')) else 'zh-CN' if lang.startswith('zh')
-              else 'ru' if lang.startswith('ru') else 'en')
-    words = PREFLIGHT[locale]
+    """The C3 stop reason, as the band words it, with the earliest retry on the local clock while it
+    is known and ahead; None for a code the band does not know. It never says a request was held."""
+    words = PREFLIGHT.get(stop.get('code'))
+    if words is None:
+        return None
     at = instant(stop.get('retry_at'))
-    retry = words['check']
+    retry = 'Check again before starting.'
     if at is not None and at > now:
         local = datetime.datetime.fromtimestamp(at)
         same_day = local.date() == datetime.datetime.fromtimestamp(now).date()
-        clock = local.strftime('%H:%M' if same_day else '%Y-%m-%d %H:%M')
-        retry = words['retry'].format(time=clock)
-    code = stop.get('code')
-    if code not in ('all_resting', 'used_up', 'rate_limited', 'cooling', 'retry_unknown', 'unserved', 'disabled', 'no_offer'):
-        return 'Availability unknown.'
-    return words[code].format(retry=retry)
+        clock = local.strftime('%H:%M') if same_day else f"{local.strftime('%b')} {local.day}, {local.strftime('%H:%M')}"
+        retry = f'Earliest retry {clock}.'
+    return words.format(retry=retry)
 
 
 # A repository as its git remote names it, the band's rule (repoOf in mod/hooks/logic.ts):
@@ -328,8 +284,9 @@ def render(doc, now):
             lines.append(f"  {session['route_note']}")
     if session.get('takeover'):
         lines.append(f"  if {label.get(on, 'its account')} cannot serve, {label.get(session['takeover'], 'another account')} takes over")
-    if isinstance(doc.get('stop'), dict):
-        lines.append(stop_line(doc['stop'], now))
+    said = stop_line(doc['stop'], now) if isinstance(doc.get('stop'), dict) else None
+    if said:
+        lines.append(said)
     lines.append('Accounts:')
     for c in listed:
         mark = 'this session · ' if c['id'] == on else ''
@@ -606,8 +563,9 @@ def draw(doc, error, at, asked, now, since):
         parts = [ui_text(label, 'status-thread'),
                  ui_text(f'{served} for {requested}' if requested and requested != served else served or asked, 'status-model')]
         # A stop reason matters more than the reading's age, and takes its place on the one row.
-        if isinstance(doc.get('stop'), dict):
-            parts.append(ui_text(stop_line(doc['stop'], now), 'status-limit'))
+        said = stop_line(doc['stop'], now) if isinstance(doc.get('stop'), dict) else None
+        if said:
+            parts.append(ui_text(said, 'status-limit'))
         else:
             parts.append(ui_text(f'read {ago(now - max(seen))}' if seen else 'no reading yet', 'status-metadata'))
     if error or late or (since is not None and now - at > 3 * WATCH_SECONDS):

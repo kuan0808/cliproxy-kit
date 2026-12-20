@@ -4,7 +4,7 @@
  * One proxy setting is read by its own path under `/v8/management/config`.
  */
 
-import { apiClient, UnexpectedPayerField } from './client';
+import { ApiError, apiClient, UnexpectedPayerField } from './client';
 import { isRecord } from '@/utils/helpers';
 import type {
   QuotaPilotAttempts,
@@ -65,6 +65,8 @@ export const QUOTA_PILOT_VALIDATE_PATH = '/v0/management/quota-pilot/validate';
 export const QUOTA_PILOT_PREVIEW_PATH = '/v0/management/quota-pilot/preview';
 /** The plugin settings in the proxy's file, by their own path and nothing else. */
 export const PLUGIN_SETTINGS_PATH = '/v8/management/config/plugins/configs/quota-pilot';
+export const CLAUDE_MODEL_COOLING_PATH =
+  '/v8/management/config/upstream/claude/model-level-cooling';
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
@@ -1185,6 +1187,19 @@ export const quotaPilotApi = {
     );
     if (!view) throw new Error('quota-pilot returned no preview for the model');
     return view;
+  },
+
+  /**
+   * The proxy's `upstream.claude.model-level-cooling`, read by its own path and nothing else
+   * (docs/adr/0008): a path not set answers 404, which is off.
+   */
+  async getClaudeModelCooling(): Promise<boolean> {
+    try {
+      return (await apiClient.get(CLAUDE_MODEL_COOLING_PATH)) === true;
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 404) return false;
+      throw err;
+    }
   },
 
   /** Only the random name is a policy value. The label and time are management hints. */

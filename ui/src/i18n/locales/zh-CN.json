@@ -231,6 +231,8 @@
     "extra_unread": "额外用量：尚未读取",
     "extra_other": "额外用量：{{reason}}",
     "extra_note": "套餐额度用完后，Claude 仍可能收费。",
+    "fallback_needs_cooling": "proxy 需要开启 upstream.claude.model-level-cooling",
+    "fallback_cooling_unchecked": "无法确认 model-level-cooling",
     "view_settings": "设置",
     "pick_settings": "调整替代模型",
     "extra_monthlyLimit": "每月上限",

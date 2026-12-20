@@ -113,11 +113,11 @@ change. None of them says a request was held back: it still goes where the origi
 
 | Reason | The band and `quota-session` |
 | --- | --- |
-| All accounts rest | All accounts resting. Earliest retry 14:20. Starting now may still use a resting account. |
-| Rate limit | Rate limited. Earliest retry 14:20. |
-| Proxy cooldown | Proxy cooldown. Earliest retry 14:20. |
-| No registration | Model unavailable. Choose another model. |
-| Quota exhausted without a reset time | Quota used up. Reset time unknown. Check again later. |
+| All accounts rest | `All accounts resting. Earliest retry 14:20. Starting now may still use a resting account.` |
+| Rate limit | `Rate limited. Earliest retry 14:20.` |
+| Proxy cooldown | `Proxy cooldown. Earliest retry 14:20.` |
+| No registration | `Model unavailable. Choose another model.` |
+| Quota exhausted without a reset time | `Quota used up. Reset time unknown. Check again later.` |
 
 A rate limit alone says nothing about remaining quota. Choose a model in the Ledger
 before starting a conversation to check availability without sending a model request.

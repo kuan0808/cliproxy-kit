@@ -71,10 +71,10 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 
 | 原因 | 額度列和 `quota-session` |
 | --- | --- |
-| 所有帳號都暫停 | 所有帳號都暫停中。最早可在 14:20 重試。現在開始仍可能用到暫停中的帳號。 |
-| 請求頻率受限 | 請求頻率受限。最早可在 14:20 重試。 |
-| Proxy 冷卻 | Proxy 冷卻中。最早可在 14:20 重試。 |
-| 沒有帳號提供這個模型 | 沒有帳號提供這個模型，請選其他模型。 |
-| 額度用完，重置時間未知 | 額度已用完。重置時間未知，請稍後再確認。 |
+| 所有帳號都暫停 | `All accounts resting. Earliest retry 14:20. Starting now may still use a resting account.` |
+| 請求頻率受限 | `Rate limited. Earliest retry 14:20.` |
+| Proxy 冷卻 | `Proxy cooldown. Earliest retry 14:20.` |
+| 沒有帳號提供這個模型 | `Model unavailable. Choose another model.` |
+| 額度用完，重置時間未知 | `Quota used up. Reset time unknown. Check again later.` |
 
 請求頻率受限無法判斷剩餘額度。開始新對話前，可在帳本選模型查詢，這不會送出模型請求。

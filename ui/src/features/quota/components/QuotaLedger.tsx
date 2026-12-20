@@ -39,6 +39,7 @@ import {
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotTimeline, useQuotaPilotUsage } from '../hooks/useQuotaPilotUsage';
 import {
+  useClaudeModelCooling,
   useQuotaPilotPick,
   type QuotaPilotPickState,
 } from '../hooks/useQuotaPilotPick';
@@ -46,6 +47,7 @@ import {
   extraUsageKind,
   inPickOrder,
   previewedSession,
+  withinClaude,
   type LedgerPick,
   type PickRow,
 } from '../pickModel';
@@ -107,6 +109,12 @@ export function QuotaLedger(props: QuotaLedgerProps) {
   const observed = useQuotaPilotUsage(live && Object.keys(live.observed).length ? 'all' : '', '7d');
   const session = previewedSession(live?.sessions ?? [], choice, chosenSession);
   const pick = useQuotaPilotPick(choice, session, live?.generatedAtMs ?? null);
+  const cooling = useClaudeModelCooling(
+    Object.entries(live?.config.fallbackMap ?? {}).some(([from, steps]) =>
+      steps.some((step) => withinClaude(from, step.provider))
+    ),
+    live?.generatedAtMs ?? null
+  );
 
   return (
     <QuotaLedgerView
@@ -122,6 +130,7 @@ export function QuotaLedger(props: QuotaLedgerProps) {
       session={session}
       onSession={setSession}
       pick={pick}
+      cooling={cooling}
       observedSeen={observed.status === 'ready' ? seenOf(observed.usage.attempts.paths) : null}
     />
   );
@@ -141,6 +150,8 @@ export interface QuotaLedgerViewProps extends QuotaLedgerProps {
   session?: string;
   onSession?: (session: string) => void;
   pick?: QuotaPilotPickState;
+  /** The proxy's model-level cooling for Claude, when a rule needs it; null when not read. */
+  cooling?: boolean | 'unknown' | null;
   /** By provider, the attempts the proxy sent over the last 7 days; null when not read. */
   observedSeen?: Record<string, Seen> | null;
 }
@@ -182,6 +193,7 @@ export function QuotaLedgerView({
   session = '',
   onSession = () => {},
   pick: pickState = { status: 'idle' },
+  cooling = null,
   onOpenUsage,
   observedSeen = null,
 }: QuotaLedgerViewProps) {
@@ -317,7 +329,11 @@ export function QuotaLedgerView({
                     ? t(`quota_settings.reason_${reason}`, {
                         defaultValue: t('quota_settings.step_inactive'),
                       })
-                    : '';
+                    : offer || !withinClaude(from, provider) || cooling === true || cooling === null
+                      ? ''
+                      : cooling === false
+                        ? t('quota_ledger.fallback_needs_cooling')
+                        : t('quota_ledger.fallback_cooling_unchecked');
                 return (
                   <span key={index} className={styles.footItem}>
                     {t(`quota_ledger.${step}`, {

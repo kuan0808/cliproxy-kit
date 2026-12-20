@@ -160,8 +160,9 @@ function PickSummary({
     nameOf(id, row?.label || pick.rows.get(id)?.row.label || '');
   const model = modelName(pick.model);
   const { decision, chosen } = pick;
-  const notice = preflightText(t, pick.session ?? decision, now, locale);
+  const notice = preflightText(t, decision, now, locale);
   const showPick = !notice || (decision.stop?.code === 'all_resting' && !decision.stop.qualified);
+  const sessionNotice = pick.session ? preflightText(t, pick.session, now, locale) : '';
 
   return (
     <>
@@ -186,6 +187,9 @@ function PickSummary({
       {pick.session && (
         <ul className={styles.facts}>
           <li>{sessionText(t, pick.session, pick, model, name, now, locale)}</li>
+          {sessionNotice && sessionNotice !== notice && (
+            <li className={styles.notice}>{sessionNotice}</li>
+          )}
           {pick.session.bound && (
             <li>
               {pick.session.takeover

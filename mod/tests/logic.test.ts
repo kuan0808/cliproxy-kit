@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { W } from '../hooks/wording'
 
 import {
   bandErrorText,
@@ -447,7 +446,7 @@ describe('accounts', () => {
     }
     const fallback = 'fallback:claude-fable-5-2:claude-opus-5-5'
     const note = (dismissed?: string[]) => pickAlert(snap, sessionAccount(snap, 's1'), NOW, dismissed)?.short ?? ''
-    const [fell, kept, left] = ['fable-5-2 used up · on opus-5-5', 'Stayed on k••• · Retry succeeded', 'Switched d••• → k••• · d••• quota used up']
+    const [fell, kept, left] = ['fable-5-2 used up · on opus-5-5', 'Stayed on k••• · Retry succeeded', 'Switched d••• → k••• · d••• Weekly Fable quota used up']
     expect(note()).toBe(fell)
     expect(note([fallback])).toBe(kept)
     expect(note([fallback, stayed])).toBe(left)
@@ -558,11 +557,11 @@ describe('accounts', () => {
     expect(readBand(200, JSON.stringify(SNAP)).snap?.sequence).toBe(7)
     expect(readBand(401, '{"error":"a client key the proxy accepted in the last week is required"}').error).toEqual({ kind: 'status', status: 401 })
     expect(readBand(200, '<html>').error).toEqual({ kind: 'body' })
-    expect(bandErrorText({ kind: 'status', status: 401 })).toBe('Check client sign-in')
-    expect(bandErrorText({ kind: 'status', status: 404 })).toMatch(/Enable Quota Pilot/)
-    expect(bandErrorText({ kind: 'status', status: 502 })).toBe('Connection failed · Retry')
-    expect(bandErrorText({ kind: 'body' })).toMatch(/Waiting for a fresh reading/)
-    expect(bandErrorText({ kind: 'network', message: 'connect ECONNREFUSED' })).toBe('Connection failed · Retry')
+    expect(bandErrorText({ kind: 'status', status: 401 })).toBe("Quota data arrives after this client key's first accepted request")
+    expect(bandErrorText({ kind: 'status', status: 404 })).toBe('Enable Quota Pilot')
+    expect(bandErrorText({ kind: 'status', status: 502 })).toBe('Proxy answered HTTP 502 for quota data')
+    expect(bandErrorText({ kind: 'body' })).toBe('Band and plugin versions differ · Update both to the same release')
+    expect(bandErrorText({ kind: 'network', message: 'connect ECONNREFUSED' })).toBe('Cannot reach the proxy · connect ECONNREFUSED')
   })
 
   test('pending commands settle by acknowledgement, restart or time', async () => {
@@ -628,19 +627,4 @@ describe('the main step', () => {
     expect(stepAfter(answered, { kind: 'tool' }, NOW + 21_000)?.contentAt).toBe(NOW + 21_000)
     expect(stepAfter(null, { kind: 'text' }, NOW)).toBe(null)
   })
-})
-
-test('retry and idle return use the same locale as the advisory', () => {
-  for (const [locale, retry, kept, off] of [
-    ['en', 'retrying', 'Retry succeeded', 'Automatic return off'],
-    ['zh-TW', '重試中', '重試成功', '已關閉自動切回'],
-    ['zh-CN', '正在重试', '重试成功', '已关闭自动切回'],
-    ['ru', 'Повторная попытка', 'Повтор удался', 'Автовозврат выключен'],
-  ] as const) {
-    const cause = { kind: 'timeout' }
-    expect(W.running('a', cause, 5000, 'b', false, locale).text).toContain(retry)
-    expect(W.kept('a', cause, 0, 1, locale).text).toContain(kept)
-    expect(W.fallback('a', 'b', 0, locale).text).toContain(off)
-    expect(W.fallback('a', 'b', 3, locale).text).toContain('3')
-  }
 })

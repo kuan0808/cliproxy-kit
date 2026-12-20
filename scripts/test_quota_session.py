@@ -140,13 +140,13 @@ cases = [
     (stop('retry_unknown'), 'Quota used up. Reset time unknown. Check again later.'),
     (stop('all_resting', retry_at=iso(480)), 'Starting now may still use a resting account.'),
     (stop('all_resting', retry_at=iso(-1)), 'All accounts resting. Check again before starting.'),
-    (stop('later'), 'Availability unknown.'),
+    (stop('later'), None),
 ]
 for s, line in cases:
     answers[BASE + 'session'] = (200, doc(stop=s))
     code, out, err = run('show', '--session', SESSION)
     check(code == 0 and out.startswith(f'{SESSION} · opus-5-5 · on a•••  (generation 0)\n'), f'show heading: {code} {out!r} {err!r}')
-    check((line in out) if line else 'Quota Pilot' not in out, f'stop {s and s["code"]}: {out!r}')
+    check((line in out) if line else not any(w in out for w in ('the plugin sentence', 'Check again', 'unknown')), f'stop {s and s["code"]}: {out!r}')
     check(f'  {A}  a•••    this session · ' in out and f'  {B}  b•••    ' in out and 'x•••' not in out, f'accounts listed: {out!r}')
     check('Switch its next request: quota-session switch <id>' in out, f'switch hint: {out!r}')
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], f'one read, no command: {seen}')
@@ -155,11 +155,12 @@ for s, line in cases:
 # Even on a short deadline, use the local clock without promising eligibility.
 at = time.time() + 8 * 60
 answers[BASE + 'session'] = (200, doc(stop=stop('all_resting', retry_at=datetime.datetime.fromtimestamp(at, datetime.timezone.utc).isoformat())))
-clock = datetime.datetime.fromtimestamp(at).strftime('%H:%M')
-for lang, warning in [('en', 'Starting now may still use a resting account.'),
-                      ('zh_TW', '暫停中'), ('zh_CN', '已暂停'), ('ru', 'на паузе')]:
+local = datetime.datetime.fromtimestamp(at)
+clock = local.strftime('%H:%M') if local.date() == datetime.date.today() else f"{local.strftime('%b')} {local.day}, {local.strftime('%H:%M')}"
+for lang in ['en_US.UTF-8', 'zh_TW.UTF-8', 'ru_RU.UTF-8']:
     code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
-    check(warning in out and clock in out and 'nothing was sent' not in out.lower(), f'{lang}: {out!r}')
+    want = f'All accounts resting. Earliest retry {clock}. Starting now may still use a resting account.'
+    check(want in out and 'nothing was sent' not in out.lower(), f'{lang}: {out!r}')
 
 # A route the proxy does not follow is shown with its note.
 kept = doc()

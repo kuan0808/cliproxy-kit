@@ -59,7 +59,13 @@ func TestStopReasons(t *testing.T) {
 		s, c := ready(t)
 		restOn(s, c, claudes[0])
 		restOn(s, c, claudes[1])
-		want(t, stopOf(t, s), StopAllResting, s.creds[claudes[0]].health.until)
+		until := s.creds[claudes[0]].health.until
+		got := stopOf(t, s)
+		want(t, got, StopAllResting, until)
+		said := "All accounts resting. Earliest retry " + until.UTC().Format("Jan 2, 15:04") + " UTC. Starting now may still use a resting account."
+		if got.Reason != said {
+			t.Fatalf("reason %q, want %q", got.Reason, said)
+		}
 	})
 	t.Run("one account resting gives none", func(t *testing.T) {
 		s, c := ready(t)
@@ -127,7 +133,11 @@ func TestStopReasons(t *testing.T) {
 	t.Run("no account serving the model is unserved", func(t *testing.T) {
 		s, _ := ready(t)
 		s.UpdateRegistry(registered(fable))
-		want(t, stopOf(t, s), StopNoAccount, time.Time{})
+		got := stopOf(t, s)
+		want(t, got, StopNoAccount, time.Time{})
+		if got.Reason != "Model unavailable. Choose another model." {
+			t.Fatalf("reason %q, the band's words for unserved", got.Reason)
+		}
 	})
 	t.Run("an unchecked registry is not unserved", func(t *testing.T) {
 		s, c := newTestState()

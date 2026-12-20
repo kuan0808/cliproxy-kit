@@ -264,6 +264,8 @@
     "extra_unread": "Доп. использование: ещё не прочитано",
     "extra_other": "Доп. использование: {{reason}}",
     "extra_note": "После исчерпания квоты Claude может списать средства.",
+    "fallback_needs_cooling": "на прокси нужно включить upstream.claude.model-level-cooling",
+    "fallback_cooling_unchecked": "не удалось проверить model-level-cooling",
     "view_settings": "Настройки",
     "pick_settings": "Изменить заменяющие модели",
     "extra_monthlyLimit": "Лимит на месяц",

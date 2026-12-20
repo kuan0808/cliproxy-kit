@@ -99,30 +99,34 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 	// A partial registry cannot establish exhaustion or rest for this model.
 	if serving == StopUnchecked && !(cooling && !blocked && !resting) {
 		if d.Params["why"] == "no_candidates" {
-			return stop(StopNoOffer, "No account offer available. Check the model again.")
+			return stop(StopNoOffer, "No account offer available. Check again later.")
 		}
 		return nil
 	}
 	if !unknown {
 		d.RetryAt = earliest.UTC()
 	}
+	retry := "Check again before starting."
+	if !d.RetryAt.IsZero() {
+		retry = "Earliest retry " + d.RetryAt.Format("Jan 2, 15:04") + " UTC."
+	}
 	switch {
 	case resting:
-		return stop(StopAllResting, "All accounts resting. Starting now may still use a resting account.")
+		return stop(StopAllResting, "All accounts resting. "+retry+" Starting now may still use a resting account.")
 	case cooling && rated:
-		return stop(StopRateLimited, "Rate limited. Try again later.")
+		return stop(StopRateLimited, "Rate limited. "+retry)
 	case cooling:
-		return stop(StopCooling, "Accounts on proxy cooldown. Try again later.")
+		return stop(StopCooling, "Proxy cooldown. "+retry)
 	case blocked && unknown:
 		return stop(StopRetryUnknown, "Quota used up. Reset time unknown. Check again later.")
 	case blocked:
-		return stop(RankUsedUp, "Quota used up. Wait for a reset.")
+		return stop(RankUsedUp, "Quota used up. "+retry)
 	case disabled:
 		return stop(DecisionDisabled, "Accounts disabled. Check account settings.")
 	case serving == StopUnserved:
-		return stop(StopNoAccount, "No account registered for this model.")
+		return stop(StopNoAccount, "Model unavailable. Choose another model.")
 	case d.Params["why"] == "no_candidates":
-		return stop(StopNoOffer, "No account offer available. Check the model again.")
+		return stop(StopNoOffer, "No account offer available. Check again later.")
 	}
 	return nil
 }

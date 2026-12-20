@@ -317,8 +317,9 @@ alone, so the three never disagree. It is read from the decision a request would
 | `route_suspended` | A session's next turn on a route the user chose to another provider, which `transfer: off` turns off | None |
 | `route_unfit` | A session's next turn on its route, whose provider has no account on the proxy, whose target the conversation no longer fits, or whose target's context limit is unknown | None |
 
-`stop` is `{code, reason, provider, model, retry_at?, qualified}`: `reason` is the English sentence
-for a reader that knows no code. `qualified` says the request would stop before anything is sent,
+`stop` is `{code, reason, provider, model, retry_at?, qualified}`: `reason` is the band's English
+sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
+code it does not know. `qualified` says the request would stop before anything is sent,
 on a path qualified for that stop ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)). No
 path is, so it is always `false`: the request still goes where the original order sends it, and no
 surface says that nothing was sent. This advisory leaves binding and manual recovery rules intact.
@@ -903,8 +904,8 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   reading among that seat's enabled sign-ins, any other sign-in, a disabled one included, its own
   last one. A reader shows it once per seat, from the serving row. After the rows come the bound
   account when it is not offered (`not_offered`), and disabled or `not_registered` accounts, with
-  `order` 0. `bound`, `takeover` and `retry_at` (when a held retry ends, or when the first offered
-  account serves again if the one given cannot or rests) complete it. `offer` is `assumed`: the
+  `order` 0. `bound`, `takeover` and `retry_at` (when a held retry ends, or the
+  [stop](#stop-reasons)'s earliest reliable retry when one applies) complete it. `offer` is `assumed`: the
   preview excludes known account-wide cooldowns (`cooling`), disabled accounts and nonmembers.
   The proxy may still omit other candidates, including those with weight 0. `uncertain` says so (`offer_assumed`) and
   adds `registry_unchecked`, `inventory_unread`, `session_unseen` or `quota_read_first` (the pick
@@ -1365,8 +1366,11 @@ passed while checking sign-ins, the response also includes `login_timeout: true`
 can explain which step timed out. Once scheduling finishes, `complete` stays true even if
 every read times out.
 
-The Ledger uses the model decision even without a replacement rule. It no longer reads the
-proxy's Claude cooldown setting ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
+The page reads one route of the proxy's own beside these, only while a fallback rule runs from one
+Claude model to another: `GET /v8/management/config/upstream/claude/model-level-cooling`, that one
+value and never the config as a whole; a path not set answers 404, which is off
+([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)). It exists in every CLIProxyAPI from
+8.0.66 on. The Ledger's preflight comes from the model decision alone, with or without a rule.
 
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
 sign-in used for the request. The page uses the masked `label` when available and falls back
@@ -1540,7 +1544,7 @@ and key as `quota-pool` does, with the same refusal of a key over plain `http` t
 no redirect, and a loopback address reached without `http_proxy`.
 
 - `show` prints the session's model, account and generation, its route and takeover, the
-  [preflight](#stop-reasons) in the terminal locale, and the provider's accounts with opaque ids.
+  [preflight](#stop-reasons) in the band's words, and the provider's accounts with opaque ids.
 - `watch` prints it again each time it changes, read every 10 s as the band reads, until Ctrl-C.
 - `switch <account id>` takes only the opaque id `show` prints: a number would be counted again
   from a fresh read and could name another account after the inventory changed, and a masked label
@@ -1664,7 +1668,8 @@ says its run-out is unknown. Selecting that line opens the Forecast for the wind
 that hides accounts also hides the line. Each account row shows future resets as a countdown
 under a day or a date beyond it, with the other form on hover. With fewer than two accounts
 shown there is no total row. A provider with one account has its run-out line in that
-account's row. The fallback rules close the page.
+account's row. The fallback rules close the page; beside a rule from one Claude model to another
+the page says when `upstream.claude.model-level-cooling` is off or could not be read.
 
 A model chosen above the cards (every model the provider's accounts registered, from the
 management snapshot) heads the Ledger with its likely pick, read from the model snapshot's

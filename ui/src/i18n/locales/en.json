@@ -242,6 +242,8 @@
     "extra_unread": "Extra usage: not read yet",
     "extra_other": "Extra usage: {{reason}}",
     "extra_note": "Claude may still charge after included quota runs out.",
+    "fallback_needs_cooling": "needs upstream.claude.model-level-cooling: true on the proxy",
+    "fallback_cooling_unchecked": "could not check model-level-cooling",
     "view_settings": "Settings",
     "pick_settings": "Change replacement models",
     "extra_monthlyLimit": "Monthly limit",

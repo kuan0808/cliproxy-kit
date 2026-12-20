@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
 import { submitKey } from '@/services/api/client';
 import {
+  CLAUDE_MODEL_COOLING_PATH,
   normalizeQuotaPilotModelView,
   normalizeQuotaPilotSnapshot,
   quotaPilotApi,
@@ -18,6 +19,7 @@ import {
   extraUsageKind,
   inPickOrder,
   previewedSession,
+  withinClaude,
   type LedgerPick,
 } from '@/features/quota/pickModel';
 import { rankParts, rankText } from '@/features/quota/pickText';
@@ -190,6 +192,40 @@ describe('the likely pick, from the model snapshot', () => {
     });
     const pick = buildLedgerPick(resting);
     expect(text(panel(pick))).toContain('Earliest retry 00:10.');
+  });
+
+  test('a session asked about keeps the new-session warning beside the new-session pick', () => {
+    const resting = viewWith((raw) => {
+      Object.assign(raw.preview, { stop: restingStop('2026-10-04T00:30:00Z') });
+    });
+    const held = viewWith((raw) => {
+      Object.assign(raw.preview, {
+        session: 's1',
+        outcome: 'decline',
+        auth_id: ALICE,
+        reason_code: 'retry_held',
+        bound: ALICE,
+        retry_at: '2026-10-04T00:01:00Z',
+      });
+    });
+    const words = text(panel(buildLedgerPick(resting, held)));
+    expect(words).toContain(
+      'All accounts resting. Earliest retry 00:30. Starting now may still use a resting account.'
+    );
+    expect(words).toContain('New sessions likely get');
+    const cooling = viewWith((raw) => {
+      Object.assign(raw.preview, {
+        session: 's1',
+        outcome: 'keep',
+        auth_id: ALICE,
+        reason_code: 'kept',
+        bound: ALICE,
+        stop: { ...restingStop('2026-10-04T00:02:00Z'), code: 'cooling' },
+      });
+    });
+    const both = text(panel(buildLedgerPick(resting, cooling)));
+    expect(both).toContain('Proxy cooldown. Earliest retry 00:02.');
+    expect(both.match(/Starting now may still use a resting account/g)).toHaveLength(1);
   });
 });
 
@@ -643,6 +679,24 @@ describe('the Ledger around the pick', () => {
     expect(html).not.toMatch(/href="[^"]*settings/i);
   });
 
+  test('a fallback within Claude notes model-level cooling, from the host setting alone', () => {
+    const within = {
+      ...snapshot,
+      config: { ...snapshot.config, fallbackMap: { 'claude:claude-fable-5-2': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: '', offer: '', after: 0 }] } },
+    };
+    const words = (cooling: boolean | 'unknown' | null) =>
+      text(
+        ledger(buildLedgerPick(view), {
+          snapshot: { status: 'live', snapshot: within, failure: null },
+          cooling,
+        })
+      );
+    expect(words(false)).toContain('model-level-cooling: true on the proxy');
+    expect(words('unknown')).toContain('could not check model-level-cooling');
+    expect(words(true)).not.toContain('model-level-cooling');
+    expect(withinClaude('claude:claude-fable-5-2', 'claude')).toBe(true);
+    expect(withinClaude('claude:*', 'codex')).toBe(false);
+  });
 });
 
 describe('reading the pick changes nothing', () => {
@@ -671,4 +725,15 @@ describe('reading the pick changes nothing', () => {
     expect(calls[1].url).toEndWith('&session=abc%2Fdef');
   });
 
+  test('model-level cooling is read by its own path; not set is off', async () => {
+    submitKey('k1');
+    answer(200, true);
+    expect(await quotaPilotApi.getClaudeModelCooling()).toBe(true);
+    answer(404, { error: 'not_found' });
+    expect(await quotaPilotApi.getClaudeModelCooling()).toBe(false);
+    answer(500, { error: 'read_failed' });
+    await expect(quotaPilotApi.getClaudeModelCooling()).rejects.toThrow();
+    expect(calls.every((call) => call.url.endsWith(CLAUDE_MODEL_COOLING_PATH))).toBe(true);
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
+  });
 });

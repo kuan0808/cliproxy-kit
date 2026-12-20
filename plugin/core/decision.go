@@ -78,8 +78,8 @@ type Decision struct {
 	Params     map[string]string `json:"reason_params,omitempty"`
 	Bound      string            `json:"bound,omitempty"`    // the bound account, offered or not
 	Takeover   string            `json:"takeover,omitempty"` // State.takeoverLocked, with this offer listed
-	// RetryAt is the next possible retry: the end of a held retry, or, when the account given cannot
-	// serve or rests, when the first offered account does again; zero when none or unknown.
+	// RetryAt is the next possible retry: the end of a held retry, or, when a stop applies, its
+	// earliest reliable retry (Stop.RetryAt); zero when none or unknown.
 	RetryAt time.Time `json:"retry_at,omitzero"`
 	// Offer is "host" for the proxy's own offer and "assumed" for a preview's: the proxy can still
 	// leave out an account, cooling or weighted 0, that the plugin cannot see.

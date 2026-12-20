@@ -159,7 +159,6 @@ export type SnapStop = {
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
 export type SessionInfo = {
-  locale?: string
   zhTW?: boolean
   id: string
   model: string

@@ -349,7 +349,7 @@ test('band whose proxy stopped shows its last snapshot, and why nothing newer ca
   failure = { deny: 'connect ECONNREFUSED 127.0.0.1:8317' }
   await clock.advance(3 * 60_000)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /Connection failed · Retry/ })).toBeDefined()
+  expect(await ui.find({ text: /Cannot reach the proxy · connect ECONNREFUSED/ })).toBeDefined()
   // The accounts it last said still show, not an empty band.
   expect(await ui.find({ text: /next up: k•••/ })).toBeDefined()
   await ui.unmount()
@@ -361,20 +361,20 @@ test('band that gets no quota data from the proxy says why', async ($, on) => {
   failure = { value: { status: 401, ok: false, headers: {}, text: '{"error":"a client key the proxy accepted in the last week is required"}' } }
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /Check client sign-in/ })).toBeDefined()
+  expect(await ui.find({ text: /Quota data arrives after this client key's first accepted request/ })).toBeDefined()
   await ui.unmount()
   const pane = await $.ui.mount({
     plugin: 'quota-band', surface: 'terminal', component: 'Pane', requestId: 'quota',
     props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 56, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   } as never)
-  expect(await pane.find({ text: /Check client sign-in/ })).toBeDefined()
+  expect(await pane.find({ text: /after this client key's first accepted request/ })).toBeDefined()
   expect(await pane.find({ text: /Is the proxy plugin running/ })).toBeUndefined()
   await pane.unmount()
   // Then the proxy cannot be reached at all.
   failure = { deny: 'connect ECONNREFUSED 100.64.0.1:8317' }
   await clock.advance(10_000)
   const line = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-  expect(await line.find({ text: /Connection failed · Retry/ })).toBeDefined()
+  expect(await line.find({ text: /Cannot reach the proxy · .*connect ECONNREFUSED/ })).toBeDefined()
   await line.unmount()
 })
 
@@ -2156,7 +2156,7 @@ test('a done notice nobody dismissed does not cover an unreachable proxy', async
   failure = { deny: 'connect ECONNREFUSED 127.0.0.1:8317' }
   await clock.advance(10_000)
   // The network's own words, without the host's name for the call (Claude Code 2.1.323).
-  expect(await rowText($)).toBe('! Connection failed · Retry ')
+  expect(await rowText($)).toBe('! Cannot reach the proxy · connect ECONNREFUSED 127.0.0.1:8317 ')
 })
 
 test('a done notice nobody dismissed does not cover a running retry', async ($, on) => {
@@ -2214,7 +2214,7 @@ test('ok on the fallback note and on the move note, in turn: neither comes back'
   }
   expect(await rowText($)).toMatch(/^↪ fable-5-2 used up · on opus-5-5/)
   await ok()
-  expect(await rowText($)).toBe('↪ Switched d••• → k••• · d••• quota used upok')
+  expect(await rowText($)).toBe('↪ Switched d••• → k••• · d••• Weekly Fable quota used upok')
   await ok()
   expect(await rowText($)).toBe('')
   await clock.advance(10_000)
@@ -2297,9 +2297,9 @@ describe('a notice and the warnings', () => {
   const takeover: Snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, takeover: 'claude-k' } } }
   /** Each warning a notice must not cover, with how its row begins. */
   const warnings: [string, Parameters<typeof top>[1], RegExp][] = [
-    ['a read error', { bandError: { kind: 'network', message: 'connect ECONNREFUSED' } }, /^Connection failed/],
+    ['a read error', { bandError: { kind: 'network', message: 'connect ECONNREFUSED' } }, /^Cannot reach the proxy · connect ECONNREFUSED/],
     ['an HTTP error', { bandError: { kind: 'status', status: 404 } }, /Enable Quota Pilot/],
-    ['an invalid snapshot', { bandError: { kind: 'body' } }, /Waiting for a fresh reading/],
+    ['an invalid snapshot', { bandError: { kind: 'body' } }, /^Band and plugin versions differ/],
     ['a running retry', { snap: retrying(NOW, 10_000), step: { startedAt: NOW - 20_000, contentAt: 0 } }, /^d••• lost its connection · retrying it/],
     ["the plugin's warning", { snap: USED_UP }, /^weekly quota used up on d•••/],
     ['the hang watch', { snap: takeover, step: { startedAt: NOW - 45_000, contentAt: 0 } }, /^no answer for 45s/],
@@ -2353,7 +2353,7 @@ test('a /band the proxy never answers gives up after 3 s: the step returns, the 
   await clock.advance(1)
   expect(step.returned).toBe(true)
   await step.done
-  expect(await rowText($)).toBe('! Connection failed · Retry ')
+  expect(await rowText($)).toBe('! Cannot reach the proxy · no answer within 3s ')
   // The single flight is free: the next periodic read is made, and a good answer clears the error.
   hang = undefined
   await clock.advance(10_000)
@@ -2421,7 +2421,7 @@ for (const [endpoint, withCommand] of [['/band', false], ['/band', true], ['/v1/
     expect(calls - initial).toBe(3)
     expect(open).toBe(3)
     expect(peak).toBe(3)
-    if (endpoint === '/band') expect(await rowText($)).toBe('! Connection failed · Retry ')
+    if (endpoint === '/band') expect(await rowText($)).toBe('! Cannot reach the proxy · no answer within 3s ')
     holding = false
     releases.shift()!()
     await clock.settle()
@@ -2685,11 +2685,6 @@ describe('stop reasons', () => {
       const row = top({ ...SNAP, sessions, stop: resting }, SESSION, at - 8 * 60_000)
       expect(row?.title).toBe('All accounts resting. Earliest retry 14:25. Starting now may still use a resting account.')
       expect(row?.acts).toEqual([])
-    }
-    for (const [locale, words] of [['zh-TW', '暫停中'], ['zh-CN', '已暂停'], ['ru', 'на паузе']]) {
-      const row = top({ ...SNAP, sessions: {}, stop: resting }, { ...SESSION, locale }, at - 60_000)
-      expect(row?.title).toContain(words)
-      expect(row?.title).toContain('14:25')
     }
     expect(top({ ...SNAP, sessions: {}, stop: resting }, SESSION, at)?.title).not.toContain('14:25')
   })
