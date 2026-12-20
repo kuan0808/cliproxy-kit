@@ -190,7 +190,7 @@ export interface QuotaPilotPolicySchema {
   server: string;
   /**
    * What runs, and after a rejected reload the file's policy as Settings can edit it, its rejected
-   * value included; `file` is null when the file's policy could not be read or the load was accepted.
+   * value included; `file` is null when Settings cannot hold all of it or the load was accepted.
    */
   active: QuotaPilotPolicyStatus & { effective: Effective | null; file: Effective | null };
 }

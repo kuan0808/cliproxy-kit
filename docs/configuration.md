@@ -10,8 +10,9 @@ Open **Settings** in Quota Pilot. Change a field to preview the pick. **Save** w
 `plugins.configs.quota-pilot.policy` through CLIProxyAPI. The page shows when the running
 revision matches your draft. If the plugin rejects it, the page names the setting and what to
 change: correct it and save again. After a rejected file edit, the draft starts from the file
-with the rejected field marked. If the file's policy cannot be read at all, the draft starts from
-the last accepted settings, and saving replaces the file's policy with what the page shows.
+with every value as written and the rejected field marked. If the page cannot show all of the
+file's policy, such as an unknown name or a value of the wrong kind, the draft starts from the
+last accepted settings, and the page says saving replaces the file's policy with what it shows.
 **Check again** reads the result without repeating the write.
 
 For file edits, keep the other host and plugin settings in place. This example checks quota

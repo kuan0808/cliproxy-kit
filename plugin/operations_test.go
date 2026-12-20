@@ -205,6 +205,34 @@ func TestARejectedReloadKeepsPayerRulesToEdit(t *testing.T) {
 	}
 }
 
+// A hand-edited file with a floor of 0, the rejection, and a listed Claude order repeating a
+// reference: the draft holds the order as written, so correcting the floor alone still fails the
+// check at the order and no save drops it. Correcting both loads both.
+func TestARejectedDraftKeepsAnInvalidAccountOrder(t *testing.T) {
+	p := newPanel(t)
+	p.load("policy: {}\n", true)
+	p.load("policy: {min_five_hour_left_percent: 0, account_order: {claude: {by: listed, accounts: [acc_a1, acc_b2, acc_b2]}}}\n", false)
+	_, doc := operation(t, http.MethodGet, schemaPath, "", nil)
+	active := doc.Get("active")
+	if active.Get("rejection").Raw != `{"path":"policy.min_five_hour_left_percent","code":"out_of_range"}` ||
+		active.Get("file.account_order.claude").Raw != `{"accounts":["acc_a1","acc_b2","acc_b2"],"by":"listed"}` {
+		t.Fatalf("rejected %s", active.Raw)
+	}
+	floor := strings.Replace(active.Get("file").Raw, `"min_five_hour_left_percent":0`, `"min_five_hour_left_percent":25`, 1)
+	if status, verdict := validate(t, floor); status != http.StatusUnprocessableEntity ||
+		verdict.Get("errors").Raw != `[{"path":"policy.account_order[0]","code":"invalid_order"}]` {
+		t.Fatalf("floor corrected: %d %s", status, verdict.Raw)
+	}
+	both := strings.Replace(floor, `["acc_a1","acc_b2","acc_b2"]`, `["acc_a1","acc_b2"]`, 1)
+	if status, verdict := validate(t, both); status != http.StatusOK {
+		t.Fatalf("both corrected: %d %s", status, verdict.Raw)
+	}
+	p.load(`{"policy":`+both+"}\n", false)
+	if order := state.Config().AccountOrder["claude"]; order.By != "listed" || !reflect.DeepEqual(order.Accounts, []string{"acc_a1", "acc_b2"}) {
+		t.Fatalf("loaded order %+v", order)
+	}
+}
+
 // Validation checks a draft with the loader's compiler: a structurally valid but impossible draft
 // fails with its path and gets no digest; equal meanings share the digest the loader applies.
 func TestValidateOperation(t *testing.T) {

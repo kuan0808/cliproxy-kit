@@ -29,6 +29,7 @@ effective values, canonical digest and field errors for the loader, checker and 
 
 A rejected reload leaves the last accepted settings in effect, with payer preferences
 suspended. Only another valid load can enable them. Settings starts its draft from the rejected
-file's policy with the rejected value marked, or, when that policy cannot be read, from the last
-accepted settings with their payer rules. A save never drops a rule the owner kept. [Saving settings](../architecture.md#saving-settings)
+file's policy, every value as written and the rejected one marked, or, when it cannot hold all
+of that policy, from the last accepted settings with their payer rules, saying a save replaces
+the file's policy. A save never drops a rule the owner kept. [Saving settings](../architecture.md#saving-settings)
 describes the protocol and its [host contract test](../../plugin/hostcontract/operations_test.go).

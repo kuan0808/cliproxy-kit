@@ -39,36 +39,50 @@ func TestPollingRangeAndFractionalFloor(t *testing.T) {
 	}
 }
 
-// A rejected policy comes with a draft an editor can hold: each value of its field's kind as written,
-// a rejected one included, the default for one missing or of another kind, and no list item or map
-// entry of another kind. A file with no policy mapping has none.
+// A rejected policy comes with a draft an editor can hold: every value as written, the rejected
+// ones included, a listed account order with a repeated or malformed reference among them, and the
+// default for a field left out. A policy holding anything the editor cannot hold, which a save from
+// it would drop, has none.
 func TestRejectedPolicyDraft(t *testing.T) {
 	got, problem := policy.Read([]byte(`policy:
+  min_five_hour_left_percent: 0
   idle_poll_minutes: 2.5
-  min_five_hour_left_percent: "x"
-  version: 1
-  context_lengths: {m-1: 0, m-2: null}
-  recovery: {max_rest_minutes: 9999}
-  claude_extra_usage: [5, {model: claude-opus-5-5, account_reference: acc_x, mode: fast}]
+  context_lengths: {m-1: 0}
+  account_order: {claude: {by: listed, accounts: [acc_a1, acc_b2, acc_b2]}, codex: {by: listed, accounts: [acc_x]}}
+  claude_extra_usage: [{model: claude-opus-5-5, account_reference: acc_x, mode: fast}]
 `))
-	want := `{"claude_extra_usage":[{"account_reference":"acc_x","automatic":false,"manual":false,"mode":"fast","model":"claude-opus-5-5","payer_scope":null}],` +
-		`"context_lengths":{"m-1":0},"idle_poll_minutes":2.5,"max_rest_minutes":9999,"min_five_hour_left_percent":25}`
+	want := `{"account_order":{"claude":{"accounts":["acc_a1","acc_b2","acc_b2"],"by":"listed"},"codex":{"accounts":["acc_x"],"by":"listed"}},` +
+		`"claude_extra_usage":[{"account_reference":"acc_x","automatic":false,"manual":false,"mode":"fast","model":"claude-opus-5-5","payer_scope":null}],` +
+		`"context_lengths":{"m-1":0},"idle_poll_minutes":2.5,"max_rest_minutes":60,"min_five_hour_left_percent":0}`
 	var draft map[string]any
-	if problem == nil || json.Unmarshal(got.Draft, &draft) != nil {
+	if problem == nil || problem.Path != "policy.min_five_hour_left_percent" || json.Unmarshal(got.Draft, &draft) != nil {
 		t.Fatalf("%v %s", problem, got.Draft)
 	}
 	recovery, _ := draft["recovery"].(map[string]any)
 	view, _ := json.Marshal(map[string]any{
-		"idle_poll_minutes": draft["idle_poll_minutes"], "min_five_hour_left_percent": draft["min_five_hour_left_percent"],
-		"context_lengths": draft["context_lengths"], "max_rest_minutes": recovery["max_rest_minutes"],
-		"claude_extra_usage": draft["claude_extra_usage"],
+		"min_five_hour_left_percent": draft["min_five_hour_left_percent"], "idle_poll_minutes": draft["idle_poll_minutes"],
+		"context_lengths": draft["context_lengths"], "account_order": draft["account_order"],
+		"claude_extra_usage": draft["claude_extra_usage"], "max_rest_minutes": recovery["max_rest_minutes"],
 	})
-	if string(view) != want || draft["version"] != nil {
+	if string(view) != want {
 		t.Fatalf("draft %s, read as %s", got.Draft, view)
 	}
-	for _, doc := range []string{"policy: [1]", "policy: {}\npolicy: {}", "a: [", "policy: {idle_poll_minutes: 5}"} {
-		if got, _ := policy.Read([]byte(doc)); got.Draft != nil {
-			t.Fatalf("%q has draft %s", doc, got.Draft)
+	for _, doc := range []string{
+		"policy: [1]",
+		"policy: {}\npolicy: {}",
+		"a: [",
+		"policy: {idle_poll_minutes: 5, version: 1}",
+		"policy: {idle_poll_minutes: 5, recovery: {secret: 1}}",
+		"policy: {idle_poll_minutes: 0, idle_poll_minutes: 5}",
+		"policy: {idle_poll_minutes: \"x\"}",
+		"policy: {context_lengths: {m-1: null}}",
+		"policy: {account_order: {claude: {by: newest}}}",
+		"policy: {account_order: {claude: {by: listed, accounts: [acc_a1], extra: 1}}}",
+		"policy: {claude_extra_usage: [5]}",
+		"policy: {transfer: {mode: suggest, remind_below_percent: 5}, switching: {refill_soon_minutes: yes}}",
+	} {
+		if got, problem := policy.Read([]byte(doc)); problem == nil || got.Draft != nil {
+			t.Fatalf("%q: %v, draft %s", doc, problem, got.Draft)
 		}
 	}
 }

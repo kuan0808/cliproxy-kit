@@ -1321,12 +1321,10 @@ function ActionBar({
           : invalid
             ? t('quota_settings.state_invalid')
             : reason && editor.from !== 'file'
-              ? t('quota_settings.write_unreadable', { reason })
-              : reason && !editor.dirty
-                ? t('quota_settings.write_rejected_file', { reason })
-                : editor.dirty
-                  ? t('quota_settings.state_dirty')
-                  : ''
+              ? t('quota_settings.write_replaces', { reason })
+              : editor.dirty
+                ? t('quota_settings.state_dirty')
+                : ''
       : t(`quota_settings.write_${save.phase}`, { reason });
   return (
     <div className={styles.bar} data-dirty={editor.dirty || undefined}>

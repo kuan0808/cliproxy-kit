@@ -38,7 +38,7 @@ type Config struct {
 	// reload suspends them, so a save from the editor never drops a rule the owner kept.
 	Effective *policy.Effective
 	// Rejected is the policy a rejected reload delivered, as the editor can hold it (policy.draft);
-	// nil when it could not be read, or when the latest load was accepted.
+	// nil when the editor cannot hold all of it, or when the latest load was accepted.
 	Rejected               json.RawMessage
 	MinFiveHourLeftPercent float64
 	IdlePollMinutes        int

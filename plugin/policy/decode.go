@@ -202,10 +202,11 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, []*Problem) {
 	return obj, problems
 }
 
-// draft is a rejected policy as an editor can hold it: every value of the kind its field takes as
-// written, a value the compiler turns away included, so the editor shows it where it is wrong; the
-// default for a field missing or of another kind, and no entry for a list item or map entry of
-// another kind. Nil when the policy is not a mapping.
+// draft is a rejected policy as an editor can hold it: every value as written, a value the compiler
+// turns away included, so the editor shows it where it is wrong, and the default for a field left
+// out. Nil when the editor cannot hold all of it: a policy that is not a mapping, or any name the
+// schema does not know, name written twice, or value not of the kind its field takes, so a save
+// from the editor never drops part of the file unannounced.
 func draft(n *yaml.Node) json.RawMessage {
 	value, ok := lenient(n, contract["policy"]).(map[string]any)
 	if !ok {
@@ -218,7 +219,8 @@ func draft(n *yaml.Node) json.RawMessage {
 	return data
 }
 
-// lenient is a value as written if it is of the kind f takes, else nil.
+// lenient is a value as written, with defaults for the fields it leaves out, if it and everything
+// in it is of the kind its field takes; else nil.
 func lenient(n *yaml.Node, f *field) any {
 	if f.Ref != "" {
 		f = contract[strings.TrimPrefix(f.Ref, "#/$defs/")]
@@ -228,6 +230,9 @@ func lenient(n *yaml.Node, f *field) any {
 			if value, problems := decode(n, variant, ""); problems == nil {
 				return value
 			}
+		}
+		if variant := fitting(n, f.OneOf); variant != nil {
+			return lenient(n, variant)
 		}
 		return nil
 	}
@@ -252,12 +257,14 @@ func lenient(n *yaml.Node, f *field) any {
 			if item != nil {
 				sub = item
 			}
-			if k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" || sub == nil {
-				continue
+			if _, twice := obj[k.Value]; twice || k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" || sub == nil {
+				return nil
 			}
-			if value := lenient(n.Content[i+1], sub); value != nil {
-				obj[k.Value] = value
+			value := lenient(n.Content[i+1], sub)
+			if value == nil {
+				return nil
 			}
+			obj[k.Value] = value
 		}
 		for k, sub := range f.Properties {
 			if _, ok := obj[k]; !ok {
@@ -271,9 +278,11 @@ func lenient(n *yaml.Node, f *field) any {
 		}
 		values := []any{}
 		for _, item := range n.Content {
-			if value := lenient(item, f.Items); value != nil {
-				values = append(values, value)
+			value := lenient(item, f.Items)
+			if value == nil {
+				return nil
 			}
+			values = append(values, value)
 		}
 		return values
 	case f.Type == "integer" || f.Type == "number":
@@ -296,6 +305,32 @@ func lenient(n *yaml.Node, f *field) any {
 		}
 		return n.Value
 	}
+}
+
+// fitting is the variant a mapping no variant takes was written for: the object variant that has a
+// field for every name written and whose fixed choices (a const or an enum) take the values written.
+func fitting(n *yaml.Node, variants []*field) *field {
+	if n.Kind != yaml.MappingNode {
+		return nil
+	}
+variants:
+	for _, variant := range variants {
+		if variant.Ref != "" {
+			variant = contract[strings.TrimPrefix(variant.Ref, "#/$defs/")]
+		}
+		if variant.Type != "object" {
+			continue
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			sub := variant.Properties[n.Content[i].Value]
+			value := any(n.Content[i+1].Value)
+			if sub == nil || sub.Const != nil && sub.Const != value || sub.Enum != nil && !slices.Contains(sub.Enum, value) {
+				continue variants
+			}
+		}
+		return variant
+	}
+	return nil
 }
 
 // Decimal text is checked before conversion to binary floating point. Limit

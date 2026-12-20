@@ -125,8 +125,8 @@ func schemaResponse() ([]byte, error) {
 	})
 }
 
-// A rejected reload leaves the file's policy to edit when it could be read, its rejected value
-// included, and the last good revision, payer rules included, otherwise.
+// A rejected reload leaves the file's policy to edit when the editor can hold all of it, its
+// rejected value included, and the last good revision, payer rules included, otherwise.
 type activePolicy struct {
 	policy.Status
 	Effective *policy.Effective `json:"effective,omitempty"`

@@ -24,7 +24,7 @@ let running: typeof DEFAULTS = DEFAULTS;
 let load = 1;
 let rejected = false;
 let rejection = problem;
-/** The rejected file's policy as the plugin hands it to edit; null when it could not be read. */
+/** The rejected file's policy as the plugin hands it to edit; null when Settings cannot hold it. */
 let fileDraft: unknown = null;
 let payers = false;
 let conflict = false;
@@ -78,16 +78,16 @@ beforeEach(() => {
     }
     if (path.endsWith('/validate')) {
       const { policy: draft } = JSON.parse(String(init.body));
-      // plugin/policy/schema.json: idle_poll_minutes runs from 1 to 1440.
+      // plugin/policy/schema.json: idle_poll_minutes runs from 1 to 1440, and a listed order's
+      // accounts are unique, else the order is none the schema knows.
+      const errors = [];
       if (draft.idle_poll_minutes < 1)
-        return Response.json(
-          {
-            valid: false,
-            warnings: [],
-            errors: [{ path: 'policy.idle_poll_minutes', code: 'out_of_range' }],
-          },
-          { status: 422 }
-        );
+        errors.push({ path: 'policy.idle_poll_minutes', code: 'out_of_range' });
+      const listed: string[] = draft.account_order?.claude?.accounts ?? [];
+      if (new Set(listed).size < listed.length)
+        errors.push({ path: 'policy.account_order[0]', code: 'invalid_order' });
+      if (errors.length)
+        return Response.json({ valid: false, warnings: [], errors }, { status: 422 });
       return Response.json({ valid: true, digest: digest(draft), effective: draft, errors: [] });
     }
     if (path.endsWith('/selectors')) return Response.json({ selectors: [] });
@@ -238,10 +238,33 @@ test('a rejected file with no policy to read leaves the last good one, rules inc
   expect(editor.from).toBe('active');
   expect(editor.history!.draft).toEqual(running);
   expect(text()).toContain(
-    "Not applied. Plugin settings · Expected names with values. Write it as name: value lines. The file's settings could not be read, so saving replaces them with this page."
+    "Not applied. Plugin settings · Expected names with values. Write it as name: value lines. This page cannot show all of the file's settings as written, so saving replaces them with what it shows."
   );
   expect(text()).toContain('Suspended.');
   await clickSave(page);
   expect(file.plugins.configs['quota-pilot'].policy).toEqual(running);
+  page.unmount();
+});
+
+// plugin/operations_test.go (TestARejectedDraftKeepsAnInvalidAccountOrder) checks the plugin hands
+// this file over with its order as written.
+test('a rejected draft keeps a repeated account reference, so no save drops the order', async () => {
+  rejected = true;
+  const order = { by: 'listed' as const, accounts: ['acc_a1', 'acc_b2', 'acc_b2'] };
+  const edited = { ...DEFAULTS, idle_poll_minutes: 0, account_order: { claude: order } };
+  file.plugins.configs['quota-pilot'].policy = edited;
+  fileDraft = edited;
+  rejection = { path: 'policy.idle_poll_minutes', code: 'out_of_range' };
+  const page = await open();
+  expect(editor.history!.draft.account_order).toEqual({ claude: order });
+
+  await page.run(() => editor.change((draft) => ({ ...draft, idle_poll_minutes: 30 })));
+  await settle();
+  expect(text()).toContain('Account order › entry 1 · Not a known order.');
+  const button = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save')!;
+  expect(button.disabled).toBe(true);
+  await page.run(() => button.click());
+  expect(writes).toBe(0);
+  expect(file.plugins.configs['quota-pilot'].policy).toEqual(edited);
   page.unmount();
 });

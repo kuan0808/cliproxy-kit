@@ -15,8 +15,8 @@ type Settings struct {
 	Status   Status
 	Revision Revision
 	Present  bool
-	// Draft is a rejected policy as Settings can edit it (see draft); nil when the file holds no
-	// policy mapping to edit.
+	// Draft is a rejected policy as Settings can edit it (see draft); nil when Settings cannot hold
+	// all of it.
 	Draft json.RawMessage
 }
 
