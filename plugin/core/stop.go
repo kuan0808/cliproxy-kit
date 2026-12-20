@@ -20,6 +20,11 @@ const (
 	StopNoAccount = "unserved"
 	// The proxy holds back every account offered on its own cooldown; retry_at as above.
 	StopCooling = "cooling"
+	// The session's held route cannot run its next turn, which Intercept stops: the transfer setting
+	// suspends it (route_suspended), or its provider has no account or the conversation does not fit
+	// its model (route_unfit). Provider and Model name the route's target.
+	StopRouteSuspended = "route_suspended"
+	StopRouteUnfit     = "route_unfit"
 )
 
 // StopReason is the C3 reason a request for Model meets now.

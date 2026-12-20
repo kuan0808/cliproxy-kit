@@ -7,15 +7,9 @@ import type { Effective, Target } from '@/types/policy.gen';
 import { getTypeLabel } from '@/utils/providers';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
 import { compareProviders } from '../ledgerModel';
-import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
+import { useQuotaPilotPick, type QuotaPilotPickState } from '../hooks/useQuotaPilotPick';
 import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
-import {
-  inPickOrder,
-  modelChoice,
-  parseModelChoice,
-  previewedSession,
-  type LedgerPick,
-} from '../pickModel';
+import { inPickOrder, modelChoice, parseModelChoice, previewedSession } from '../pickModel';
 import { rankParts, sessionOption, type NameOfRow } from '../pickText';
 import { settingsNotice } from '../settingsNotice';
 import * as drafts from '../settingsDraft';
@@ -581,7 +575,7 @@ function Editor({
         <AccountOrder
           editor={editor}
           provider={provider}
-          active={active.status === 'live' ? active.pick : null}
+          active={active}
           draftPick={draftPick}
           search={search}
           now={now}
@@ -632,7 +626,7 @@ function AccountOrder({
 }: {
   editor: PolicyEditor;
   provider: string;
-  active: LedgerPick | null;
+  active: QuotaPilotPickState;
   draftPick: DraftPickState;
   search: string;
   now: number;
@@ -642,9 +636,18 @@ function AccountOrder({
   const { t } = useTranslation();
   const draft = editor.history!.draft;
   const order = drafts.orderOf(draft, provider);
-  const pick = draftPick.status === 'live' ? draftPick.pick : null;
+  // A turn its route stops ranks no account: the order reads as a new session meets it.
+  const pick =
+    draftPick.status === 'live' && draftPick.pick.decision.outcome !== 'stop'
+      ? draftPick.pick
+      : null;
   // The sign-ins as the model view counts them: their labels and references.
-  const view = pick ?? active;
+  const view = pick ?? (active.status === 'live' ? active.pick : null);
+  // An account no view names: missing from a view read, or not known while none can be read.
+  const nameless =
+    view || active.status === 'unavailable'
+      ? t(view ? 'quota_settings.unknown_account' : 'quota_settings.unread_account')
+      : t('quota_settings.loading');
   const signIns = view ? inPickOrder(view.references, (row) => row.id, view) : [];
   const byReference = new Map<string, (typeof signIns)[number]>();
   const labelOf = (id: string, label = '') =>
@@ -733,15 +736,11 @@ function AccountOrder({
               const repeat = listed.slice(0, index).filter((r) => r === reference).length;
               return {
                 key: repeat ? `${reference}#${repeat}` : reference,
-                name: row
-                  ? row.label
-                  : pick || active
-                    ? t('quota_settings.unknown_account')
-                    : t('quota_settings.loading'),
+                name: row ? row.label : nameless,
                 meta: row ? rank(row.id) : '',
                 detail: row
                   ? rowFacts(row.id)
-                  : pick || active
+                  : view
                     ? [t('quota_settings.unknown_reference')]
                     : [],
                 warn: !row,

@@ -22,6 +22,7 @@ const (
 	OutcomeDecline = "decline" // declined: the binding's retry waits for its account
 	OutcomeWait    = "wait"    // waits for the record of the attempt just answered with the bound account
 	OutcomePick    = "pick"    // the account the ranking puts first
+	OutcomeStop    = "stop"    // a preview's turn stopped before any account is picked: Decision.Stop says why
 )
 
 // Decision reason codes (reason_code), each beside its sentence (reason).

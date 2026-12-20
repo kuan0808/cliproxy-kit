@@ -362,7 +362,8 @@ export type DraftPickState =
  * beside the serving view the Ledger reads, with the model's context window under both and, for a
  * conversation of `inputTokens`, what a fit check counts for it. Waits for that view (`active`),
  * and says why when it cannot be read. Read again when the draft, the model, the size or the view,
- * which follows each snapshot, changes. Previewing binds, reads and writes nothing.
+ * which follows each snapshot, changes; the last answer for the same model and session stays until
+ * the next one arrives. Previewing binds, reads and writes nothing.
  */
 export function useDraftPick(
   editor: PolicyEditor,
@@ -379,8 +380,13 @@ export function useDraftPick(
     body && editor.save.phase !== 'other_server' && provider && model
       ? JSON.stringify([provider, model, session, inputTokens, maxOutput, body])
       : '';
+  const scope = JSON.stringify([provider, model, session]);
   const serving = active.status === 'live' ? active.pick.inventory : null;
-  const [result, setResult] = useState<{ asked: string; state: DraftPickState } | null>(null);
+  const [result, setResult] = useState<{
+    asked: string;
+    scope: string;
+    state: DraftPickState;
+  } | null>(null);
 
   useEffect(() => {
     if (!key || !body || !asked || !serving) return;
@@ -404,12 +410,13 @@ export function useDraftPick(
                 runningContext: verdict.comparison?.context ?? null,
               }
             : { status: 'unavailable', failure: null, errors: verdict.errors };
-          setResult({ asked, state });
+          setResult({ asked, scope, state });
         })
         .catch((err: unknown) => {
           if (!disposed)
             setResult({
               asked,
+              scope,
               state: { status: 'unavailable', failure: failureOf(err), errors: [] },
             });
         });
@@ -425,6 +432,7 @@ export function useDraftPick(
   if (!asked) return { status: 'idle' };
   if (active.status === 'unavailable')
     return { status: 'unavailable', failure: active.failure, errors: [] };
-  if (result?.asked !== asked) return { status: 'loading' };
-  return result.state;
+  if (result?.asked === asked) return result.state;
+  if (result?.scope === scope && result.state.status === 'live') return result.state;
+  return { status: 'loading' };
 }

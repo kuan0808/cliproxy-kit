@@ -179,12 +179,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		if r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel) {
 			return RouteDecision{}
 		}
-		note := ""
-		if !available[r.Provider] {
-			note = r.Provider + " has no account on the proxy"
-		} else {
-			note = s.fitsLocked(r.Model, needOf(sess, in))
-		}
+		_, note := s.heldRouteLocked(root, r, available[r.Provider], needOf(sess, in))
 		if turn {
 			s.noteLocked(sess, note)
 		}
@@ -306,16 +301,35 @@ func estimate(last Tokens, input int, in RouteInput) int {
 	return ContextNeed(need)
 }
 
-// fitsLocked returns "" when a turn needing need tokens fits the model, otherwise the reason.
-func (s *State) fitsLocked(model string, need int) string {
-	limit := s.contextLengthLocked(model)
-	if limit == 0 {
-		return "context size of " + model + " unknown; hand off first"
+// Why a session's held route cannot run its next turn (Decision.ReasonCode beside StopRouteSuspended
+// or StopRouteUnfit): the transfer setting suspends a route the user chose to another provider, its
+// provider has no account on the proxy, the conversation does not fit its model, or that model's
+// context size is unknown.
+const (
+	RouteSuspended      = "route_suspended"
+	RouteNoAccount      = "route_no_account"
+	RouteTooLong        = "route_too_long"
+	RouteContextUnknown = "route_context_unknown"
+)
+
+// heldRouteLocked is why the session's held route r cannot run a turn needing need tokens, with
+// available saying whether r's provider has an account on the proxy: "" when it runs, else the
+// cause and its note. The router and the read-only simulation decide a held route by it, and
+// Intercept stops a turn the router did not send there with that note.
+func (s *State) heldRouteLocked(root string, r Route, available bool, need int) (cause, note string) {
+	if s.transferOffLocked(root, r) {
+		return RouteSuspended, transferOffNote
 	}
-	if need > limit {
-		return "conversation too long for " + model + "; compact or hand off first"
+	if !available {
+		return RouteNoAccount, r.Provider + " has no account on the proxy"
 	}
-	return ""
+	switch limit := s.contextLengthLocked(r.Model); {
+	case limit == 0:
+		return RouteContextUnknown, "context size of " + r.Model + " unknown; hand off first"
+	case need > limit:
+		return RouteTooLong, "conversation too long for " + r.Model + "; compact or hand off first"
+	}
+	return "", ""
 }
 
 // contextLengthLocked is a model's context window: as configured, else its family's. A context or

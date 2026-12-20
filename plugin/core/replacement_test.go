@@ -738,25 +738,109 @@ func TestContextEstimateAtTheRouteBoundary(t *testing.T) {
 	}
 }
 
-// A route the user chose to another provider, which transfer off suspends, sends neither there nor
-// down the requested model's order: the router leaves the request on the model it asks for, and
-// the draft preview, the running comparison and the model view predict that model too.
-func TestASuspendedRoutePredictsTheRequestedModel(t *testing.T) {
-	s, c, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}})
-	s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: claudes[0], RequestedAt: c.t})
-	if ack := s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: sol}); ack.Status != "applied" {
-		t.Fatalf("route ack = %+v", ack)
-	}
-	cfg := s.Config()
-	cfg.Transfer = TransferOff
-	s.SetConfig(cfg)
-	if d := s.Route(in); d.Handled {
-		t.Fatalf("a suspended route was routed: %+v", d)
-	}
-	draft, running, _ := s.CompareDraft(cfg, DraftRequest{Provider: "claude", Model: fable, Session: "s1", Main: true})
-	for _, d := range []Decision{draft.Decision, running.Decision, *s.LiveLedger("claude", fable, "s1").Preview} {
-		if d.Model != fable {
-			t.Fatalf("suspended route prediction %+v, want %s", d, fable)
+// A session's held route decides its next turn as the real turn does: Route, then Intercept on
+// the model Route sent it to, is the oracle. A turn Intercept stops (a route to another provider
+// that transfer off suspends, a route whose provider has no account, a route whose target no
+// longer fits the conversation) is previewed as that stop, with no model and no account, by the
+// draft preview, the running comparison and the Ledger's session view alike; a route that can
+// still run is previewed on its target with the account the pick gives there.
+func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
+	routed := func(t *testing.T) (*State, RouteInput) {
+		t.Helper()
+		s, c, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}})
+		s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: claudes[0], RequestedAt: c.t})
+		if ack := s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: sol}); ack.Status != "applied" {
+			t.Fatalf("route ack = %+v", ack)
 		}
+		return s, in
 	}
+	// realTurn is whether Intercept stops the session's next turn.
+	realTurn := func(s *State, in RouteInput) bool {
+		sent := in.RequestedModel
+		if d := s.Route(in); d.Handled {
+			sent = d.Model
+		}
+		return s.Intercept(InterceptInput{Session: in.Session, Model: sent, RequestedModel: in.RequestedModel}).Terminate
+	}
+	ask := DraftRequest{Provider: "claude", Model: fable, Session: "s1", Main: true}
+	// says is what a decision previews: the stop and its cause, or the model and account.
+	says := func(d Decision) string {
+		if d.Stop != nil && d.Outcome == OutcomeStop {
+			return fmt.Sprintf("stop %s %s %q %q", d.Stop.Code, d.ReasonCode, d.Model, d.AuthID)
+		}
+		return d.Model + " " + d.AuthID
+	}
+	runs := sol + " codex-a"
+
+	t.Run("transfer off", func(t *testing.T) {
+		s, in := routed(t)
+		cfg := s.Config()
+		cfg.Transfer = TransferOff
+		s.SetConfig(cfg)
+		draft, running, _ := s.CompareDraft(cfg, ask)
+		want := `stop route_suspended route_suspended "" ""`
+		for name, d := range map[string]Decision{"draft": draft.Decision, "running": running.Decision, "ledger": *s.LiveLedger("claude", fable, "s1").Preview} {
+			if got := says(d); got != want {
+				t.Fatalf("%s previews %s, want %s", name, got, want)
+			}
+		}
+		if !realTurn(s, in) {
+			t.Fatal("the real turn on a suspended route went through")
+		}
+	})
+
+	t.Run("no account", func(t *testing.T) {
+		s, in := routed(t)
+		s.UpdateInventory(inventory[:2])
+		in.Available = []string{"claude"}
+		draft, running, _ := s.CompareDraft(s.Config(), ask)
+		want := `stop route_unfit route_no_account "" ""`
+		for name, d := range map[string]Decision{"draft": draft.Decision, "running": running.Decision, "ledger": *s.LiveLedger("claude", fable, "s1").Preview} {
+			if got := says(d); got != want {
+				t.Fatalf("%s previews %s, want %s", name, got, want)
+			}
+		}
+		if !realTurn(s, in) {
+			t.Fatal("the real turn on a route without an account went through")
+		}
+	})
+
+	t.Run("draft context below the last turn", func(t *testing.T) {
+		s, in := routed(t)
+		s.sessions["claude:s1"].Last = Tokens{Input: 200000}
+		cfg := s.Config()
+		cfg.ContextLengths = map[string]int{sol: 100000}
+		draft, running, _ := s.CompareDraft(cfg, ask)
+		if got, want := says(draft.Decision), `stop route_unfit route_too_long "" ""`; got != want {
+			t.Fatalf("draft previews %s, want %s", got, want)
+		}
+		for name, d := range map[string]Decision{"running": running.Decision, "ledger": *s.LiveLedger("claude", fable, "s1").Preview} {
+			if got := says(d); got != runs {
+				t.Fatalf("%s previews %s, want %s", name, got, runs)
+			}
+		}
+		if realTurn(s, in) {
+			t.Fatal("the running policy's turn was stopped")
+		}
+		s.SetConfig(cfg)
+		if got := says(*s.LiveLedger("claude", fable, "s1").Preview); got != says(draft.Decision) {
+			t.Fatalf("saved draft: ledger previews %s, the draft preview said %s", got, says(draft.Decision))
+		}
+		if !realTurn(s, in) {
+			t.Fatal("the saved draft's turn went through on a route it no longer fits")
+		}
+	})
+
+	t.Run("runnable", func(t *testing.T) {
+		s, in := routed(t)
+		draft, running, _ := s.CompareDraft(s.Config(), ask)
+		for name, d := range map[string]Decision{"draft": draft.Decision, "running": running.Decision, "ledger": *s.LiveLedger("claude", fable, "s1").Preview} {
+			if got := says(d); got != runs || d.Stop != nil {
+				t.Fatalf("%s previews %s (stop %+v), want %s", name, got, d.Stop, runs)
+			}
+		}
+		if realTurn(s, in) {
+			t.Fatal("the real turn on a runnable route was stopped")
+		}
+	})
 }

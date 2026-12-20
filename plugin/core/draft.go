@@ -2,6 +2,7 @@ package core
 
 import (
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
@@ -82,12 +83,11 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 	provider, model := req.Provider, req.Model
 	root := rootFromRaw(req.Session)
 	r, held := s.routeOfLocked(root, req.Model)
-	held = held && req.Session != ""
-	suspended := held && !s.routeActiveLocked(root, r)
-	if w.chosen != nil && !suspended {
+	held = held && req.Session != "" && !(r.Provider == req.Provider && strings.EqualFold(r.Model, req.Model))
+	if w.chosen != nil {
 		provider, model = w.chosen.Provider, w.chosen.Model
 	}
-	if held && !suspended {
+	if held {
 		keep := !r.Auto || policy.Automatic(s.cfg.ReplacementOrder, req.Provider, req.Model, r.Provider, r.Model)
 		if keep && r.Auto && req.Main {
 			end, _ := s.autoReviewLocked(r, req.Provider, req.Model, now)
@@ -95,6 +95,10 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 		}
 		if keep {
 			provider, model = r.Provider, r.Model
+			if cause, note := s.heldRouteLocked(root, r, s.providerAvailableLocked(r.Provider), need); cause != "" {
+				d := routeStop(req.Session, r, cause, note)
+				return Simulation{Decision: d, Replacement: w, Context: s.cfg.ContextLimit(req.Model), Need: need}
+			}
 		}
 	}
 	v := s.servingLocked(provider, model, now)
@@ -106,6 +110,30 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 		}
 	}
 	return Simulation{Decision: *d, Replacement: w, Context: s.cfg.ContextLimit(req.Model), Need: need}
+}
+
+// routeStop is the decision of a turn on a held route that cannot run it: stopped, as Intercept
+// stops it, with no model and no account.
+func routeStop(session string, r Route, cause, note string) Decision {
+	code := StopRouteUnfit
+	if cause == RouteSuspended {
+		code = StopRouteSuspended
+	}
+	return Decision{Session: session, Outcome: OutcomeStop, ReasonCode: cause, Reason: note,
+		Params: map[string]string{"provider": r.Provider, "model": r.Model}, Offer: "assumed",
+		ExtraUsagePermission: ExtraUsageUnavailable, Rows: []DecisionRow{},
+		Stop: &StopReason{Code: code, Reason: note, Provider: r.Provider, Model: r.Model}}
+}
+
+// providerAvailableLocked says whether the proxy holds an enabled account of provider, as the
+// host's available providers do for a real turn.
+func (s *State) providerAvailableLocked(provider string) bool {
+	for _, c := range s.creds {
+		if c.Provider == provider && !c.Disabled {
+			return true
+		}
+	}
+	return false
 }
 
 // Events reports eligibility on the next request, never a scheduled switch.

@@ -30,7 +30,8 @@ filter, the search and the window you look at, and it opens as you left it.
   [quota readings](architecture.md#reading-quota) for missing limits and reset times.
 - **Likely pick:** choose a model above the Ledger to see which account a new session would likely
   get and why, against the account ranked after it. Choose a session in use as well to see what its
-  next request would meet, with its bound account and the one that would take over. The accounts
+  next request would meet, with its bound account and the one that would take over. A turn its
+  route cannot run is shown as stopped, with what clears it. The accounts
   follow that order. Each serving Claude account shows its extra usage state and reading age.
   When Claude supplies the amounts, the Ledger shows the monthly limit, used and remaining
   amounts in that currency. Claude may charge once included quota runs out, even with
@@ -166,7 +167,8 @@ preference separately. Amounts stay in memory and in the live page.
 The same snapshot has a `preview`: which account a request for the model would get now, and why,
 read from the decision the scheduler itself takes. Add `session=<Claude Code session id>` to see
 that session's next request instead of a new session's. `outcome` says whether the pick keeps the
-bound account, picks one or holds the request for a retry, and `rows` list every account in pick
+bound account, picks one or holds the request for a retry, or is `stop` when the session's route
+cannot run the turn (see [stop reasons](architecture.md#stop-reasons)), and `rows` list every account in pick
 order with a `reason_code` such as `used_up` or `ready`, the window it is about, when its reading
 was taken (`read_at`) and the English `reason`. `offer` is `assumed`. The proxy
 can still leave out an account that cools down, which only the real pick sees. A preview reads

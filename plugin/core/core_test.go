@@ -1866,7 +1866,7 @@ func TestARouteMeasuresTheConversation(t *testing.T) {
 			t.Errorf("%s: %d, want %d", model, got, want)
 		}
 	}
-	if s.fitsLocked(sol, needOf(sess, RouteInput{BodyBytes: 3000})) == "" {
+	if cause, _ := s.heldRouteLocked("", Route{Provider: "codex", Model: sol}, true, needOf(sess, RouteInput{BodyBytes: 3000})); cause != RouteTooLong {
 		t.Fatal("a 256k conversation passed for gpt-6-sol's 272k, with no room left for the answer")
 	}
 }

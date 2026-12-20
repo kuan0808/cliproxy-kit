@@ -35,7 +35,7 @@ export function PickAnswer({
       ? sessionText(t, pick.decision, pick, model, name, now, locale)
       : headText(t, pick, model, name, now, locale);
     const target = pick.decision.model;
-    return { head: target !== pick.model ? `${modelName(target)} · ${head}` : head, why };
+    return { head: target && target !== pick.model ? `${modelName(target)} · ${head}` : head, why };
   };
   if (draftPick.status === 'live') {
     const draft = say(draftPick.pick);

@@ -4,6 +4,7 @@
  */
 
 import type { TFunction } from 'i18next';
+import { getTypeLabel } from '@/utils/providers';
 import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import type { QuotaPilotDecision, QuotaPilotDecisionRow, QuotaPilotSessionInUse } from '@/types';
 import { snapshotAgeParts } from './ledgerModel';
@@ -260,9 +261,25 @@ function outcomeText(
     }
     case 'wait':
       return t('quota_ledger.pick_session_wait', { account });
+    case 'stop': {
+      const key = ROUTE_STOPS[decision.reasonCode];
+      if (key)
+        return t(key, {
+          model: modelName(decision.params.model ?? ''),
+          provider: getTypeLabel(t, decision.params.provider ?? ''),
+        });
+    }
   }
   return decision.reason || t('quota_ledger.pick_no_explanation');
 }
+
+/** Why a session's held route cannot run its next turn, which is stopped, by the plugin's cause. */
+const ROUTE_STOPS: Record<string, string> = {
+  route_suspended: 'quota_ledger.pick_route_suspended',
+  route_no_account: 'quota_ledger.pick_route_no_account',
+  route_too_long: 'quota_ledger.pick_route_too_long',
+  route_context_unknown: 'quota_ledger.pick_route_context_unknown',
+};
 
 /**
  * Why the account given wins: its deciding reading or reset against the runner-up's, or, when it

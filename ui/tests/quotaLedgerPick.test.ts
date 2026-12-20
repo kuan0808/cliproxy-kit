@@ -442,6 +442,57 @@ describe('the session previewed', () => {
     expect(previewedSession(listed, fable, 's2')).toBe('');
     expect(previewedSession(listed, '', 's1')).toBe('');
   });
+
+  // The plugin's answer for a session whose held route cannot run its next turn
+  // (docs/architecture.md, "preview"): outcome stop, no model, no account, rows empty.
+  test('a held route the turn cannot run reads as stopped, with what clears it', () => {
+    const stopped = (code: string, cause: string) =>
+      viewWith((raw) => {
+        Object.assign(raw.preview, {
+          session: 's1',
+          provider: undefined,
+          model: '',
+          outcome: 'stop',
+          auth_id: undefined,
+          label: undefined,
+          reason_code: cause,
+          reason_params: { provider: 'codex', model: 'gpt-6.1-sol' },
+          bound: undefined,
+          takeover: undefined,
+          rows: [],
+          uncertain: [],
+          stop: { code, reason: '', provider: 'codex', model: 'gpt-6.1-sol', qualified: false },
+        });
+      });
+    for (const [code, cause, words] of [
+      [
+        'route_suspended',
+        'route_suspended',
+        'Stopped: this session is routed to gpt-6.1-sol on Codex, and "Never switch providers" turns that route off. Change that setting, or choose Back in the band.',
+      ],
+      [
+        'route_unfit',
+        'route_no_account',
+        'Stopped: this session is routed to gpt-6.1-sol, but Codex has no account on the proxy. Add one, or choose Back in the band.',
+      ],
+      [
+        'route_unfit',
+        'route_too_long',
+        'Stopped: this session is routed to gpt-6.1-sol, but the conversation is too long for it. Raise or clear its context limit, or choose Back in the band.',
+      ],
+      [
+        'route_unfit',
+        'route_context_unknown',
+        'Stopped: this session is routed to gpt-6.1-sol, whose context limit is unknown. Set one, or choose Back in the band.',
+      ],
+    ]) {
+      const pick = buildLedgerPick(view, stopped(code, cause));
+      const said = text(panel(pick)).replace(/&quot;/g, '"');
+      expect(said).toContain(words);
+      expect(said).not.toContain('This session likely gets');
+      expect(said).not.toContain('takes over');
+    }
+  });
 });
 
 describe('the pick in words', () => {

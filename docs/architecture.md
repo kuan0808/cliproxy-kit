@@ -312,13 +312,18 @@ alone, so the three never disagree. It is read from the decision a request would
 | `rate_limited` | Every account offered is held back by the proxy (`unavailable` with a later `next_retry_after` in its account list), each after a 429 refused while its quota was not read as used up, within the last 30 min | The earliest `next_retry_after` |
 | `cooling` | Every account offered is held back by the proxy as above, without a rate limit on each | As above |
 | `unserved` | No account the proxy holds serves the model, by its model registry | None |
+| `route_suspended` | A session's next turn on a route the user chose to another provider, which `transfer: off` turns off | None |
+| `route_unfit` | A session's next turn on its route, whose provider has no account on the proxy, whose target the conversation no longer fits, or whose target's context limit is unknown | None |
 
 `stop` is `{code, reason, provider, model, retry_at?, qualified}`: `reason` is the English sentence
 for a reader that knows no code. `qualified` says the request would stop before anything is sent,
 on a path qualified for that stop ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)). No
 path is, so it is always `false`: the request still goes where the original order sends it, and no
 surface says that nothing was sent. A session already bound keeps its account until it refuses, so
-only the proxy's cooldowns give it a stop. It is carried by the model snapshot's and the draft's
+only the proxy's cooldowns give it a stop. The two route codes are the exception: Intercept stops
+that turn, so the preview's decision for it has `outcome: stop`, no model, no account and no rows;
+its `reason_code` is `route_suspended`, `route_no_account`, `route_too_long` or
+`route_context_unknown`, and `provider` and `model` name the route's target. It is carried by the model snapshot's and the draft's
 `decision.stop`, by `/band`'s `stop` for the band's model (the session's next model when the band's
 key may name it, else a new session's), and by `/session`'s `stop` for the owned session.
 
@@ -1278,7 +1283,9 @@ positive value; `input_tokens` can be zero.
 - `decision` uses the same `decideLocked` as the scheduler. `CompareDraft` captures one time
   under the state lock and runs `simulateLocked` on the running policy and compiled draft.
   The Ledger calls that simulation for its model and optional session. It considers the
-  enabled inventory, while a real pick considers the host offer. Neither preview supplies a
+  enabled inventory, while a real pick considers the host offer. A session's held route is
+  decided by the same check the router makes (`heldRouteLocked`): a turn the real one would stop
+  is previewed as that stop. Neither preview supplies a
   payer identity. `running` holds the comparison decision, replacement, context and events.
 - `events` reports counts and earliest deadlines for active low bindings, automatic returns,
   pending retries and current rests, plus `poll_at` while active or `paused`. Move and return
@@ -1291,7 +1298,9 @@ positive value; `input_tokens` can be zero.
   to the proxy, or `unqualified_stop` when every account it could use rests or is used up. No stop
   is qualified ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the pick still
   sends the request to the chosen account; `params.rank` says why it cannot serve and `retry_at`
-  when the first one can again.
+  when the first one can again. `route_suspended` or `route_unfit`, with `params.cause` (the
+  decision's `reason_code`), `params.provider` and `params.model`, when the session's held route
+  cannot run the turn: the real turn is stopped, and `effects` is empty.
 - `replacement`: the [replacement order](#replacement-orders) walk for that request under the
   draft: `outcome` (`requested` or `replace`), the matched `source` key, `reason_code`, `reason`
   and `params`, and each step's `provider`, `model`, `mode`, `outcome` (`chosen`, `skipped`,

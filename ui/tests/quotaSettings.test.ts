@@ -157,6 +157,26 @@ let modelViewHeld: Promise<void> | null = null;
 let payerRows: Effective['claude_extra_usage'];
 /** The reason code the preview gives a step on another provider; '' for none. */
 let crossingReason = '';
+/** The session's held route cannot run its turn under the draft (docs/architecture.md). */
+let routeStopped = false;
+const routeStop = {
+  session: 'bound',
+  model: '',
+  outcome: 'stop',
+  reason_code: 'route_too_long',
+  reason: 'conversation too long for gpt-6.1-sol; compact or hand off first',
+  reason_params: { provider: 'codex', model: 'gpt-6.1-sol' },
+  offer: 'assumed',
+  extra_usage_permission: 'unavailable',
+  rows: [],
+  stop: {
+    code: 'route_unfit',
+    reason: 'conversation too long for gpt-6.1-sol; compact or hand off first',
+    provider: 'codex',
+    model: 'gpt-6.1-sol',
+    qualified: false,
+  },
+};
 
 /** The plugin, on this machine alone: reads and the two checks answer; anything else is 404. */
 const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -260,7 +280,9 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
         events: { return: { count: 1, at: '2026-10-04T01:00:00Z' } },
         running: { decision: decisionWith(false).preview, context },
         decision: request.session
-          ? { ...decisionWith(false).preview, outcome: 'keep', session: request.session }
+          ? routeStopped
+            ? routeStop
+            : { ...decisionWith(false).preview, outcome: 'keep', session: request.session }
           : decisionWith(draft.account_order.claude?.by === 'listed').preview,
         context,
         replacement: {
@@ -313,6 +335,7 @@ beforeEach(() => {
   modelViewHeld = null;
   payerRows = undefined;
   crossingReason = '';
+  routeStopped = false;
   globalThis.fetch = plugin;
   localStorage.clear();
   submitKey('test-key');
@@ -383,11 +406,44 @@ describe('Settings stages, previews and writes nothing', () => {
     }
   });
 
-  test('an unread model view is the reason the draft pick gives', async () => {
+  test('an unread model view is the reason the draft pick gives, and no account reads forever', async () => {
+    const previous = running.account_order;
+    running.account_order = { claude: { by: 'listed', accounts: ['acc_a'] } };
     modelViewDown = true;
-    const page = await openSettings();
-    expect(document.body.textContent).toContain('Preview unavailable · ');
-    page.unmount();
+    try {
+      const page = await openSettings();
+      const order = document.querySelector('[data-list="accounts"]')!;
+      expect(document.body.textContent).toContain('Preview unavailable · ');
+      expect(order.textContent).toContain('Account not read');
+      expect(order.textContent).not.toContain('Reading settings…');
+      expect(order.textContent).not.toContain('Missing account');
+      page.unmount();
+    } finally {
+      running.account_order = previous;
+    }
+  });
+
+  test('a session whose route the draft stops is previewed as stopped, and the order stays named', async () => {
+    const previous = running.account_order;
+    running.account_order = { claude: { by: 'listed', accounts: ['acc_a'] } };
+    routeStopped = true;
+    try {
+      const page = await openSettings();
+      await page.run(() => choose(document.querySelector('[name="preview-session"]'), 'bound'));
+      await settle(700);
+      const text = document.body.textContent ?? '';
+      expect(text).toContain(
+        'Stopped: this session is routed to gpt-6.1-sol, but the conversation is too long for it. Raise or clear its context limit, or choose Back in the band.'
+      );
+      expect(text).not.toContain('This session likely gets');
+      const order = document.querySelector('[data-list="accounts"]')!;
+      expect(order.textContent).toContain('a•••');
+      expect(order.textContent).not.toContain('Missing account');
+      page.unmount();
+      expect(writes()).toEqual([]);
+    } finally {
+      running.account_order = previous;
+    }
   });
 
   // A rejected file can list a reference twice (plugin/policy TestRejectedPolicyDraft): each row
@@ -1098,6 +1154,20 @@ const openLimits = async () => {
 };
 
 describe('Quota and waiting names each problem at its field and writes nothing (P2-11)', () => {
+  test('an edit keeps the last pick on screen until the next preview answers', async () => {
+    const page = await openLimits();
+    const previews = () => calls.filter((call) => call.path.endsWith('preview')).length;
+    const before = previews();
+    expect(document.body.textContent).not.toContain('Reading the pick for this model…');
+    await page.run(() => type(POLL, '17'));
+    await settle(50);
+    expect(document.body.textContent).not.toContain('Reading the pick for this model…');
+    await settle(700);
+    expect(previews()).toBeGreaterThan(before);
+    expect(document.body.textContent).not.toContain('Reading the pick for this model…');
+    page.unmount();
+  });
+
   test('bad numbers are named where they are, the first is focused across sections, a fix previews again', async () => {
     const page = await openLimits();
     const text = () => document.body.textContent ?? '';

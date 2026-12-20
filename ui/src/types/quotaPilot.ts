@@ -347,7 +347,10 @@ export interface QuotaPilotDecision {
   model: string;
   /** The session asked about, '' for a new one. */
   session: string;
-  /** `pick`, `keep`, `decline`, `wait` or `host`. */
+  /**
+   * `pick`, `keep`, `decline`, `wait`, `host`, or `stop` for a session's turn its held route
+   * cannot run: no model and no account, and `stop` says why.
+   */
   outcome: string;
   authId: string;
   label: string;
@@ -377,6 +380,8 @@ export interface QuotaPilotDecision {
  * Why a request for the model cannot be served as asked now (C3), one code for the page, the band
  * and the terminal: `all_resting`, `retry_unknown`, `rate_limited`, `unserved` or `cooling`.
  * `qualified` holds only where the request would stop before it is sent, which no path does.
+ * `route_suspended` and `route_unfit` come with a `stop` outcome: the session's held route cannot
+ * run the turn, which is stopped.
  */
 export interface QuotaPilotStop {
   code: string;
