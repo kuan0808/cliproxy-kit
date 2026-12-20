@@ -101,15 +101,15 @@ words it for the model chosen there ([The page](#the-page)). Reading a window
 for a pick never decides a fall that waits for later readings; it reads such a fall as decided once
 it is due, and the pick takes it into the window.
 
-An automatic [payer rule](#payer-rules) adds one preference to this order, and only where every
-offered account is used up on included quota: at a qualified main pick, the first of them in rank
-order that a rule authorizes serves on its Claude extra usage
-([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). A usable included account, even a
-low one, and an account whose reading is unknown or stale come first, as above. For a session the
-preference never placed, the order stays unchanged unless a [manual choice](#manual-extra-usage)
-or an automatic rule applies. A
-session it placed is rechecked at each qualified main pick, rules or none, so a revoked or suspended
-rule leaves it on its account only where included quota or the baseline's own order supports it.
+A [payer rule](#payer-rules) can change this order only where every offered account is used up on
+included quota. At a qualified main pick, a valid [manual choice](#manual-extra-usage) comes
+first. Otherwise the first account in rank order that an automatic rule authorizes can serve on
+its Claude extra usage ([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). A usable
+included account, even a low one, and an account whose reading is unknown or stale come first, as
+above. Without either permission, a session the preference never placed keeps the usual order. A
+session it placed is rechecked at each qualified main pick, rules or none, so a revoked or
+suspended rule leaves it on its account only where included quota or the baseline's own order
+supports it.
 
 The panel's routing page (路由編排) decides only what quota-pilot leaves to the native selector:
 requests without a session id, such as a script calling the API, and providers quota-pilot does not
@@ -1752,13 +1752,14 @@ The owner's `extra_choice` shows `pending` or `closed`, with the command id, exp
 command, ownership ambiguity, generation change, revocation or rejected reload invalidates the
 choice. It lives only in memory.
 
-Only the next main execution on the same root can claim it at its first pick. Titles, children
-and side work leave it pending. If the plugin ends a continuation with
-`400 thread_unsupported_request` before any pick, the stateless resend can claim it within the
-original deadline. Otherwise even a host response without a pick closes it. An omitted target
-gets `not_offered`. Fast, unknown mode, an unjoined pick, a model change, variant or uncovered
-advisor or fallback gives no manual permission. The plugin rechecks the target's verified
-account, registration, reading, caller and manual permission for every named model at dispatch.
+Only the next main execution on the same root can claim it at its first pick. Titles, children and
+side work leave it pending. If the plugin ends a continuation with `400
+thread_unsupported_request` before any pick, the stateless resend can claim it within the original
+deadline. Otherwise even a host response without a pick closes it. An omitted target gets
+`not_offered`. Fast, unknown mode, an unjoined pick, a model change, routed model, variant or
+uncovered advisor or fallback gives no manual permission. The plugin rechecks the target's
+verified account, registration, reading, caller and manual permission for every named model at
+dispatch.
 
 A usable included offer, even the session's own, closes the choice with `included_service`.
 A low, unknown or stale reading counts. A session on an extra-derived binding still follows
@@ -1943,7 +1944,8 @@ decision row, so a seat signed in twice shows it on its counted row alone. It sa
 confirmed, not in the last reading, not read yet), "earlier" when `stale`, and how old it is;
 beside each reading that is on, that Quota Pilot picks an account by extra usage only under an
 automatic payer rule and that Claude may charge a request that lands there once the included quota
-is used up. It shows no amount, share, bar, currency, reset or control.
+is used up. That note omits the [manual choice](#manual-extra-usage) available through the band
+API. The row shows no amount, share, bar, currency, reset or control.
 
 The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
 (dashed once the proxy no longer holds it) and, with every provider shown, all providers. The

@@ -177,7 +177,7 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 > [!IMPORTANT]
 > **設定**只提供預覽與匯出。改用 policy v1 前，先匯出目前設定做備份。policy 會取代四個欄位並隱藏原本的控制項。之後第一輪要自動換模型，必須能驗證呼叫端範圍，只有 session 標頭還不夠。
 
-[設定帳號順序、替代模型清單、重試、暫停與額度列](docs/configuration.zh-TW.md#設定)。Claude 額外用量的付費規則只能在檔案中設定，預設關閉。啟用前請先[確認計費與主機限制](docs/architecture.md#payer-rules)。
+[設定帳號順序、替代模型清單、重試、暫停與額度列](docs/configuration.zh-TW.md#設定)。Claude 額外用量的付費規則只能在檔案中設定，預設關閉。規則可允許自動挑選，也可讓已驗證的 session 擁有者[用額度列 API 指定一次偏好](docs/architecture.md#manual-extra-usage)。啟用前請先[確認計費與主機限制](docs/architecture.md#payer-rules)。
 
 ## 更新與移除
 

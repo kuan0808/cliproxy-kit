@@ -33,7 +33,9 @@ filter, the search and the window you look at, and it opens as you left it.
   next request would meet, with its bound account and the one that would take over. The accounts
   follow that order, each with why it ranks there. A Claude account adds its extra usage reading as
   a line of its own: what was read, never an amount. Quota Pilot picks an account for its extra
-  usage only under an automatic payer rule. Choosing reads the pick and changes nothing. When
+  usage only under a payer rule. The Ledger note describes automatic selection. A verified
+  owner can also make a [manual choice](architecture.md#manual-extra-usage) through the band API.
+  Choosing a model in the Ledger reads the pick and changes nothing. When
   every account offered rests, it says right under the heading that the original order stands and
   may still pick a resting account; when the proxy holds back every account, it says about how long
   its cooldown lasts. A time to try again reads as a clock and about how long until then; a time it
@@ -159,8 +161,8 @@ says which: `extra_usage_some_left` (on, some of its limit left), `extra_usage_u
 limit used up), `extra_usage_left_unknown` (on, what is left not known), `extra_usage_off`,
 `extra_usage_unverified` (the reading mentions extra usage in a form not proven),
 `extra_usage_absent` (it does not mention it) or `extra_usage_unread` (no reading yet). The row
-shows categories and when they were read (`read_at`, `stale`), never an amount. Only an automatic
-payer rule (see [policy v1](configuration.md#policy-v1)) acts on it, and it is not stored.
+shows categories and when they were read (`read_at`, `stale`), never an amount. A preference requires
+a payer rule (see [policy v1](configuration.md#policy-v1)). The reading stays in memory.
 
 The same snapshot has a `preview`: which account a request for the model would get now, and why,
 read from the decision the scheduler itself takes. Add `session=<Claude Code session id>` to see
@@ -170,7 +172,7 @@ order with a `reason_code` such as `used_up` or `ready`, the window it is about,
 was taken (`read_at`) and the English `reason` older readers show. `offer` is `assumed`: the proxy
 can still leave out an account that cools down, which only the real pick sees. A preview reads
 nothing new and changes nothing, and never chooses an account for its Claude extra usage
-(`extra_usage_permission: unavailable`): only an automatic payer rule does, at the real pick. With
+(`extra_usage_permission: unavailable`): a payer rule can do so only at the real pick. With
 or without one, a request placed on an account whose included quota is used up can still be served
 there, and Claude may then charge its extra usage.
 

@@ -76,11 +76,15 @@ See the [schema](../plugin/policy/schema.json) for field limits.
    account that may pay with Claude extra usage by its `account_reference` from the Ledger, the
    exact model (no `[1m]` or `(high)` suffix, wildcard or alias), `mode: standard` and the caller's
    selector in `payer_scope` (`sel-` and 24 hex digits, never a key or a label). `manual` and
-   `automatic` stay off unless set to `true`. With `automatic: true`, a standard main turn of that
-   caller naming only covered models, whose offered accounts are all used up on included quota,
-   runs on that account while its fresh reading shows extra usage on with some left. Removing the
-   rule, or a rejected reload, ends that at the session's next such turn. A usable included account
-   always comes first, and `manual` decides nothing yet. List the selectors with
+   `automatic` stay off unless set to `true`. Both require a standard Claude main turn
+   from that caller, coverage for every named model and a fresh reading with extra usage left.
+   Every offered account must have exhausted its included quota. Even a low, unknown or stale
+   included reading takes precedence. With `manual: true`, the verified session owner can send a
+   [conditional choice](architecture.md#manual-extra-usage) through the band API between turns.
+   It sends no model request and expires in 10 minutes. Only the next main turn's first pick can
+   use it, after checking every named model and every offer again. The band has no button for it.
+   A valid choice takes priority. Otherwise `automatic: true` lets the first eligible account in
+   rank order serve. Removing the rule or rejecting a reload suspends its authority. List the selectors with
    `GET /v0/management/quota-pilot/selectors`. `account_order` ranks a provider's equally ready
    accounts: `claude: {by: most_left}`, or `by: listed` with `accounts` copied from the Ledger's
    "Account references for a settings file" (see
@@ -128,8 +132,8 @@ See the [schema](../plugin/policy/schema.json) for field limits.
    automatic routes continue on the requested model.
 
 > [!IMPORTANT]
-> The automatic payer rule is proven on CLIProxyAPI 8.1.23 only. On 8.0.66 to 8.0.69 a pick
-> carries no request id, so the rule never acts there and the session says why
+> The extra usage preference is proven on CLIProxyAPI 8.1.23 only. On 8.0.66 to 8.0.69 a pick
+> carries no request id, so the preference never acts there and the session says why
 > (`extra_pick_unjoined`). It is supported only where the proxy's settings leave the model, betas
 > and speed of Claude requests as the client sent them: `anthropic-beta-append`,
 > `anthropic-beta-strip`, `payload`, `oauth-model-alias` and `server-side-fallback` change a
