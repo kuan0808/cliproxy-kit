@@ -279,7 +279,24 @@ describe('Settings exports the settings in the file and the draft, and saves not
     page.unmount();
   });
 
-  test('the backup keeps exact payer rows or withholds a malformed copy in full', async () => {
+  test('the backup copies a hand-edited payer typo exactly', async () => {
+    // Values the bundled schema turns away (plugin/policy/schema.json): a dotted model name and a
+    // reference one character short. Only the plugin judges them; a backup keeps them as written.
+    const typo = {
+      account_reference: 'acc_x',
+      model: 'claude-opus-5.5',
+      mode: 'standard',
+      payer_scope: 'sel-' + 'a'.repeat(24),
+      automatic: true,
+    };
+    file = { policy: { version: 1, claude_extra_usage: [typo] } };
+    const page = await openSettings();
+    await openExport(page, 'Export current settings (backup)');
+    expect(settingsIn(shown())).toEqual(file);
+    page.unmount();
+  });
+
+  test('the backup keeps exact payer rows or withholds a copy with unexpected fields in full', async () => {
     const row = {
       account_reference: 'acc_lab',
       model: 'claude-opus-5-5',

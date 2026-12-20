@@ -49,6 +49,8 @@ let doc: Record<string, unknown> = {};
 let server = 'srv-1';
 let boot = 'boot-1';
 let saveOffered = true;
+/** The plugin offers Claude extra usage rules, so Settings draws their editor. */
+let payerOption = false;
 let weakTag = false;
 /** Runs inside the next PUT, after its precondition held and before it writes. */
 let duringWrite: (() => void) | null = null;
@@ -95,10 +97,18 @@ const setStanza = (value: Record<string, unknown>) => {
 };
 /** A policy as the plugin runs it: each top-level setting a file leaves out takes its default. */
 const filled = (policy: Effective): Effective => ({ ...structuredClone(DEFAULTS), ...policy });
-/** What the plugin turns away: a transfer mode it cannot run, a reading interval out of range. */
+/**
+ * What the plugin turns away: a transfer mode it cannot run, a reading interval out of range, a
+ * payer model off the schema's pattern (`invalid_name` at the row's field, as plugin/policy words it).
+ */
 const problemsOf = (policy: Effective) => {
   const full = filled(policy);
   return [
+    ...(full.claude_extra_usage ?? []).flatMap((row, i) =>
+      /^claude-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.model)
+        ? []
+        : [{ path: `policy.claude_extra_usage[${i}].model`, code: 'invalid_name' }]
+    ),
     ...(full.transfer.mode === 'suggest'
       ? []
       : [{ path: 'policy.transfer.mode', code: 'unsupported' }]),
@@ -268,7 +278,10 @@ const host = (async (input: string | URL | Request, init?: RequestInit) => {
           ? { converted: { policy: convertedOf(flatOf(stanza())), flags: convertFlags } }
           : {}),
       },
-      capabilities: { options: { transfer: false }, save: saveOffered },
+      capabilities: {
+        options: { transfer: false, claude_extra_usage: payerOption },
+        save: saveOffered,
+      },
       defaults: { digest: digestOf(DEFAULTS), policy: DEFAULTS },
       schema: {},
       server: { boot_id: boot, version: '0.5.0' },
@@ -427,6 +440,7 @@ beforeEach(() => {
   server = 'srv-1';
   boot = 'boot-1';
   saveOffered = true;
+  payerOption = false;
   weakTag = false;
   duringWrite = null;
   dropAnswer = null;
@@ -452,9 +466,10 @@ beforeEach(() => {
   localStorage.clear();
   submitKey('test-key');
 });
-afterEach(() => {
+afterEach(async () => {
   globalThis.fetch = realFetch;
   document.body.innerHTML = '';
+  await i18n.changeLanguage('en');
 });
 
 describe('Settings saves the policy through one conditional write and then only reads', () => {
@@ -1406,6 +1421,49 @@ describe('after a conflict the draft is compared with the file and saved only on
     await click(page, 'Check again');
     expect(text()).toContain('Checked the file and the plugin');
     expect(writes()).toHaveLength(2);
+    page.unmount();
+  });
+
+  test('a hand-edited payer typo never blocks a save: its error shows at the field, and the fix saves against the file', async () => {
+    payerOption = true;
+    const page = await openSettings();
+    await edit(page, withRule);
+    await click(page, 'Review changes');
+    // Someone edits the YAML by hand with a typo; the plugin turns its reload away.
+    const typo = { ...rule, model: 'claude-opus-5.5' };
+    setStanza({ ...stanza(), policy: { ...RUNNING, claude_extra_usage: [typo] } });
+    deliver();
+    await click(page, 'Confirm save');
+    await settle(300);
+    expect(panel(COMPARE)!.textContent).toContain('claude-opus-5.5');
+    await keep(page, 'Claude extra usage', 'file');
+    await click(page, 'Apply choices');
+    await settle(350);
+    const model = document.getElementById('settings-payer-0-model') as HTMLSelectElement;
+    expect(model.value).toBe('claude-opus-5.5');
+    expect(model.getAttribute('aria-invalid')).toBe('true');
+    const error = () => document.getElementById('settings-payer-0-model-error')?.textContent;
+    expect(error()).toBe('Check Exact Claude model (invalid_name).');
+    await page.run(() => i18n.changeLanguage('zh-TW'));
+    expect(error()).toBe('請檢查「完整 Claude 模型名稱」（invalid_name）。');
+    await page.run(() => i18n.changeLanguage('en'));
+    await page.run(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(
+        model,
+        rule.model
+      );
+      model.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle(350);
+    expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+    const onDisk = tag();
+    await click(page, 'Review changes');
+    await click(page, 'Confirm save');
+    expect(writes()[writes().length - 1]).toMatchObject({
+      path: POLICY_PATH,
+      ifMatch: onDisk,
+      body: { ...RUNNING, claude_extra_usage: [{ ...typo, model: rule.model, automatic: false }] },
+    });
     page.unmount();
   });
 

@@ -169,12 +169,16 @@ export function QuotaSettings({
     setTarget(null);
   }, [target]);
 
+  /** Focuses a control; the payer editor stays drawn while focus goes to its add button. */
+  const focus = (id: string) => {
+    if (id === 'settings-payer-add') setShowPayers(true);
+    setTarget(id);
+  };
   const sectionName = (name: SettingsSection) => t(`quota_settings.section_${name}`);
   /** Opens a section, focuses a control in it and, for a setting found, says where focus went. */
   const goTo = (next: SettingsSection, id: string, label: string) => {
-    if (id === 'settings-payer-add') setShowPayers(true);
     setSection(next);
-    setTarget(id);
+    focus(id);
     if (label) setAnnounced(t('quota_settings.find_moved', { label, section: sectionName(next) }));
   };
 
@@ -432,12 +436,7 @@ export function QuotaSettings({
           )}
           <TransferCard editor={editor} problems={byField} />
           {payers && (showPayers || !!draft?.claude_extra_usage?.length) && (
-            <PayerRules
-              editor={editor}
-              snapshot={snapshot}
-              focus={setTarget}
-              problems={byField}
-            />
+            <PayerRules editor={editor} snapshot={snapshot} focus={focus} problems={byField} />
           )}
         </fieldset>
       )}

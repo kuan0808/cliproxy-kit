@@ -115,12 +115,24 @@ export const payerId = (i: number, key: string) => `settings-payer-${i}-${key}`;
 export function problemsByField(problems: QuotaPilotPolicyProblem[], policy: Effective) {
   const byField = new Map<string, QuotaPilotPolicyProblem[]>();
   const rules = policy.claude_extra_usage ?? [];
-  // The compiler reports identical rows against the list, one error per repeated row.
+  // The compiler reports identical rows against the list, one error per repeated row. It skips a
+  // row with its own problem, and an omitted permission is off.
   const duplicates: number[] = [];
   if (problems.some((problem) => problem.code === 'duplicate_item')) {
+    const own = new Set(
+      problems.map((problem) => /^policy\.claude_extra_usage\[(\d+)\]/.exec(problem.path)?.[1])
+    );
     const seen = new Set<string>();
     rules.forEach(({ model, account_reference, payer_scope, mode, manual, automatic }, i) => {
-      const tuple = JSON.stringify([model, account_reference, payer_scope, mode, manual, automatic]);
+      if (own.has(String(i))) return;
+      const tuple = JSON.stringify([
+        model,
+        account_reference,
+        payer_scope,
+        mode,
+        manual ?? false,
+        automatic ?? false,
+      ]);
       if (seen.has(tuple)) duplicates.push(i);
       seen.add(tuple);
     });

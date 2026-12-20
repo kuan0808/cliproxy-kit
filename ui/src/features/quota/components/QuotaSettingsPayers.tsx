@@ -29,15 +29,17 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
     !editor.locked && !editor.failure && editor.schema?.active.mode === 'policy'
       ? (editor.schema.active.effective?.claude_extra_usage ?? [])
       : null;
-  const [read, setRead] = useState<{ rows: Selectors; boot: string } | null>(null);
+  // `rows` null: the listing could not be read, which says nothing about any selector.
+  const [read, setRead] = useState<{ rows: Selectors | null; boot: string } | null>(null);
   const boot = editor.schema!.bootId;
-  const listing = wanted && read?.boot === boot ? read.rows : null;
+  const current = wanted && read?.boot === boot ? read : null;
+  const listing = current?.rows ?? null;
   useEffect(() => {
     if (!wanted) return;
     let disposed = false;
     quotaPilotApi
       .getPayerSelectors()
-      .catch(() => [])
+      .catch(() => null)
       .then((rows) => {
         if (!disposed) setRead({ rows, boot });
       });
@@ -90,6 +92,7 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
               rule={rule}
               snapshot={snapshot}
               listing={listing}
+              unread={!!current && !listing}
               change={(next) => replace(rules.map((item, i) => (index === i ? next : item)))}
               remove={() => {
                 replace(rules.filter((_, i) => i !== index));
@@ -118,6 +121,7 @@ function Rule({
   running,
   rule,
   listing,
+  unread,
   snapshot,
   change,
   remove,
@@ -127,6 +131,7 @@ function Rule({
   running: PayerRule[] | null;
   rule: PayerRule;
   listing: Selectors | null;
+  unread: boolean;
   snapshot: QuotaPilotSnapshot | null;
   change: (rule: PayerRule) => void;
   remove: () => void;
@@ -164,6 +169,9 @@ function Rule({
     const control = payerId(index, key);
     const error = problems.get(control)?.[0];
     const label = t(`quota_settings.payer_${key}`);
+    // A hand-edited file can hold any value here; it shows as written beside its error.
+    const raw: unknown = rule[key];
+    const value = typeof raw === 'string' ? raw : raw == null ? '' : JSON.stringify(raw);
     return (
       <label className={styles.payerField}>
         {label}
@@ -172,18 +180,18 @@ function Rule({
           aria-invalid={!!error}
           aria-describedby={error ? `${control}-error` : undefined}
           className={styles.select}
-          value={rule[key]}
+          value={value}
           onChange={(event) => {
-            const value = event.target.value;
-            if (value && !values.has(value)) return;
+            const next = event.target.value;
+            if (next && !values.has(next)) return;
             // A changed tuple never inherits a permission, even after selector loss.
-            change({ ...rule, ...off, [key]: value });
+            change({ ...rule, ...off, [key]: next });
           }}
         >
           <option value="">{t('quota_settings.payer_choose')}</option>
-          {rule[key] && !values.has(rule[key]) && (
-            <option value={rule[key]} disabled>
-              {rule[key]}
+          {value && !values.has(value) && (
+            <option value={value} disabled>
+              {value}
             </option>
           )}
           {[...values].map(([value, label]) => (
@@ -227,6 +235,7 @@ function Rule({
             : t('quota_settings.payer_both_off')}
         </p>
       )}
+      {unread && <p className={styles.warn}>{t('quota_settings.payer_selectors_unread')}</p>}
       {listing && (!listing.length || (rule.payer_scope && !selectors.has(rule.payer_scope))) && (
         <p className={styles.warn}>{t('quota_settings.payer_inactive')}</p>
       )}

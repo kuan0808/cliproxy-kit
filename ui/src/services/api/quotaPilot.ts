@@ -309,8 +309,9 @@ const normalizePolicyStatus = (value: unknown): QuotaPilotPolicyStatus | null =>
   };
 };
 
-// A backup must stay exact. Refuse an unsafe policy at the read boundary instead of
-// copying arbitrary selector metadata into a draft, comparison, rollback or download.
+// A backup must stay exact. Refuse a payer row with unexpected fields at the read boundary instead
+// of copying arbitrary selector metadata into a draft, comparison, rollback or download. A known
+// field's value stays as written: the compiler names a wrong one at its control.
 const selectorName = /^sel-[0-9a-f]{24}$/;
 
 function checkPayerFields(policy: unknown) {
@@ -319,22 +320,9 @@ function checkPayerFields(policy: unknown) {
   const fields = ['account_reference', 'model', 'mode', 'payer_scope', 'manual', 'automatic'];
   if (
     !Array.isArray(list) ||
-    !list.every(
-      (row) =>
-        isRecord(row) &&
-        Object.keys(row).every((key) => fields.includes(key)) &&
-        typeof row.account_reference === 'string' &&
-        /^acc_[a-zA-Z0-9_-]{2,64}$/.test(row.account_reference) &&
-        typeof row.model === 'string' &&
-        /^claude-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.model) &&
-        row.mode === 'standard' &&
-        typeof row.payer_scope === 'string' &&
-        selectorName.test(row.payer_scope) &&
-        (!('manual' in row) || typeof row.manual === 'boolean') &&
-        (!('automatic' in row) || typeof row.automatic === 'boolean')
-    )
+    !list.every((row) => isRecord(row) && Object.keys(row).every((key) => fields.includes(key)))
   )
-    throw new Error('Invalid Claude extra usage rule');
+    throw new Error('Unexpected fields in a Claude extra usage rule');
 }
 
 const asPolicy = (value: unknown): Effective | null => {

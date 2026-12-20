@@ -104,15 +104,35 @@ const problemsOf = (policy: Effective) => {
     problems.push({ path: 'policy.recovery.first_rest_minutes', code: 'above_max_rest' });
   if (!stepsRun && Object.keys(policy.fallback_map).length > 0)
     problems.push({ path: 'policy.fallback_map', code: 'unsupported' });
+  // As plugin/policy decodes the list: a row with its own problem is never compared, an omitted
+  // permission is off, and an identical row is a duplicate_item against the list. Only a clean
+  // list is compiled, where the first row repeating a scope with other permissions is a
+  // duplicate_rule.
+  const rules = policy.claude_extra_usage ?? [];
+  const before = problems.length;
   const seen = new Set<string>();
-  for (const [i, rule] of (policy.claude_extra_usage ?? []).entries()) {
-    for (const key of ['account_reference', 'model', 'payer_scope'] as const) {
-      if (!rule[key])
-        problems.push({ path: `policy.claude_extra_usage[${i}].${key}`, code: 'invalid_name' });
-    }
-    if (seen.has(JSON.stringify(rule)))
+  for (const [i, rule] of rules.entries()) {
+    const empty = (['account_reference', 'model', 'payer_scope'] as const).filter((k) => !rule[k]);
+    for (const key of empty)
+      problems.push({ path: `policy.claude_extra_usage[${i}].${key}`, code: 'invalid_name' });
+    if (empty.length) continue;
+    const { account_reference, model, mode, payer_scope } = rule;
+    const flags = { manual: rule.manual ?? false, automatic: rule.automatic ?? false };
+    const value = JSON.stringify({ account_reference, model, mode, payer_scope, ...flags });
+    if (seen.has(value))
       problems.push({ path: 'policy.claude_extra_usage', code: 'duplicate_item' });
-    seen.add(JSON.stringify(rule));
+    seen.add(value);
+  }
+  if (problems.length === before) {
+    const scopes = new Set<string>();
+    for (const [i, { account_reference, model, mode, payer_scope }] of rules.entries()) {
+      const scope = JSON.stringify([account_reference, model, mode, payer_scope]);
+      if (scopes.has(scope)) {
+        problems.push({ path: `policy.claude_extra_usage[${i}]`, code: 'duplicate_rule' });
+        break;
+      }
+      scopes.add(scope);
+    }
   }
   return problems;
 };
@@ -127,6 +147,7 @@ let previewDown = false;
 /** Replacement orders compile, as in a build that runs them, and the preview walks their steps. */
 let stepsRun = false;
 let payerSupport = false;
+let selectorsDown = false;
 let payerRows: Effective['claude_extra_usage'];
 /** The reason code the preview gives a step on another provider; '' for none. */
 let crossingReason = '';
@@ -139,11 +160,18 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
   calls.push({ method, path: url.pathname, body });
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
   const route = url.pathname.replace('/v0/management/quota-pilot/', '');
+  if (method === 'GET' && route === 'selectors' && selectorsDown)
+    return json({ error: 'unavailable' }, 503);
   if (method === 'GET' && route === 'selectors')
     return json({
       selectors: [
         { selector: unlabelled, last_request: '2026-12-19T14:35:00Z' },
-        { selector, label: 'Studio', last_request: '2026-12-19T14:35:00Z', other: 'private-fixture' },
+        {
+          selector,
+          label: 'Studio',
+          last_request: '2026-12-19T14:35:00Z',
+          other: 'private-fixture',
+        },
       ],
     });
   if (method === 'GET' && route === 'snapshot' && payerSupport && url.searchParams.has('model')) {
@@ -243,6 +271,7 @@ beforeEach(() => {
   policyStatus = snapshot.policy;
   previewDown = false;
   payerSupport = false;
+  selectorsDown = false;
   payerRows = undefined;
   stepsRun = false;
   crossingReason = '';
@@ -1358,6 +1387,66 @@ describe('Claude extra usage in Settings', () => {
     await page.run(() => byText(document, 'Discard changes')!.click());
     expect(payer('model')).toBeNull();
     expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  const runningRule = () => ({
+    account_reference: 'acc_lab',
+    model: FABLE,
+    mode: 'standard' as const,
+    payer_scope: selector,
+    manual: false,
+    automatic: true,
+  });
+
+  test('a duplicate lands on the repeated row, never on a blank row before it', async () => {
+    payerSupport = true;
+    const page = await openSettings();
+    await findPayers(page);
+    for (let i = 0; i < 4; i++)
+      await page.run(() => byText(document, 'Add Claude extra usage rule')!.click());
+    for (const i of [0, 3]) {
+      await page.run(() => choose(payer('model', i), FABLE));
+      await settle();
+      await page.run(() => choose(payer('account_reference', i), 'acc_lab'));
+      await page.run(() => choose(payer('payer_scope', i), selector));
+    }
+    await settle(400);
+    // Rows 1 and 2 are blank and alike, but a row with its own problem is never compared.
+    expect(errorOf(payer('model', 3).id).error).toContain('already have a rule');
+    expect(errorOf(payer('model', 2).id).error).toBe('Check Exact Claude model (invalid_name).');
+    for (const n of [3, 2]) await page.run(() => byText(document, `Remove rule ${n}`)!.click());
+    await settle(400);
+    expect(errorOf(payer('model', 1).id).error).toContain('already have a rule');
+    // A permission makes the repeat another rule for the same scope: still that row's error.
+    await page.run(() => payer('manual', 1).click());
+    await settle(400);
+    expect(lastBody('validate').policy.claude_extra_usage?.[1].manual).toBe(true);
+    expect(errorOf(payer('model', 1).id).error).toContain('already have a rule');
+    expect(errorOf(payer('model').id).invalid).toBe(false);
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('removing the last rule keeps the editor and moves focus to its add button', async () => {
+    payerSupport = true;
+    payerRows = [runningRule()];
+    const page = await openSettings();
+    await page.run(() => byText(document, 'Remove rule 1')!.click());
+    expect(payer('model')).toBeNull();
+    expect(document.activeElement?.id).toBe('settings-payer-add');
+    page.unmount();
+  });
+
+  test('an unread selector listing says so and never calls the association lost', async () => {
+    payerSupport = true;
+    selectorsDown = true;
+    payerRows = [runningRule()];
+    const page = await openSettings();
+    const text = document.body.textContent;
+    expect(text).toContain('Could not read the selector listing');
+    expect(text).not.toContain('Inactive. No verified association');
+    expect((payer('automatic') as HTMLButtonElement).disabled).toBe(true);
     page.unmount();
   });
 });
