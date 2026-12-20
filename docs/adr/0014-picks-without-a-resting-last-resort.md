@@ -4,7 +4,7 @@ status: accepted
 
 # A new session can stop only on a proven client path
 
-Implementation pending. A scheduler refusal can make a client send the request again. No path yet
+A scheduler refusal can make a client send the request again. No path yet
 qualifies for a terminal stop. Keep the [current ranking](../architecture.md#when-an-account-fails)
 on every unqualified path. A new session may still get a resting account when nothing else can
 serve. Verify that outcome and say so in Ledger, preview and help. The stop can stay disabled
@@ -12,7 +12,7 @@ everywhere without blocking other features or raising the CLIProxyAPI minimum of
 
 ## Account order and recovery
 
-[Policy](0013-policy-in-the-plugin-settings.md) will order only equally ready accounts of the
+[Policy](0013-policy-in-the-plugin-settings.md) orders only equally ready accounts of the
 same provider. Default to the soonest applicable reset. Alternatives are most quota left and
 a list of verified account references. Keep unlisted peers in default order after listed peers.
 Derive references from verified provider identities so they survive re-login and local state loss.

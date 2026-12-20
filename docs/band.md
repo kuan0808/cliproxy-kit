@@ -1,0 +1,119 @@
+# The Claude Code band
+
+[README](../README.md) · [繁體中文](band.zh-TW.md)
+
+[In Claude Code](#in-claude-code) · [When an account fails](#when-an-account-fails)
+
+## In Claude Code
+
+Cards while Claude waits, one line while it works:
+
+| On the band | Means |
+| --- | --- |
+| **Account** | The account the proxy gave this session (`expected` before its first request), its plan and the model. |
+| **5-hour**, **Weekly** | That account's use of each window, and when it resets. A plan without a 5-hour limit has no 5-hour tile; `quota` says which limits the plan lacks. The model's own weekly limit takes the Weekly tile, under its name, while it has less left than the week, unless shown separately. |
+| **Weekly Fable** | On a proxied Claude account with no 5-hour limit: Fable's own weekly limit fills the freed place, whatever the session's model and whichever limit has less left. `no separate limit` when the account has none, so Fable draws on the week alone. |
+| **Context** | How full the conversation is. |
+| **Cache** | Time left before the prompt cache goes cold; once cold, what the next turn rewrites and costs. |
+| **Accounts** | Every account's weekly use, and the one a switch or a new session gets next: never one that cannot serve this session's model, with the weekly limit that holds that model back, as the switch menu shows it. [Recovery countdown rules](architecture.md#quota-band). |
+| **The row above** | One thing at a time: a question for you, what came of an action, or a warning (the proxy `retrying` your account or an account `resting`, no answer yet, why the next request cannot be served now, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](architecture.md#quota-band). |
+
+<details>
+<summary>No 5-hour limit: before and after</summary>
+
+0.1.18: Fable is hidden while it has more left than the week.
+
+![0.1.18](images/fable-before.png)
+
+0.1.19: On Claude accounts, Fable fills the freed place for every model.
+
+![0.1.19](images/fable-after.png)
+
+</details>
+
+| Control | What it does |
+| --- | --- |
+| `switch` | Choose another account, or choose a provider and model. |
+| `Prefer` | With a [manual payer rule](architecture.md#manual-extra-usage), prefer the named account for the next standard main turn only. Claude may charge for extra usage. Pressing sends no turn and moves no session. The choice expires in 10 minutes. |
+| `use <model>` | Choose the replacement in the alert when the requested model is used up. |
+| `back` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
+| `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](configuration.md#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. |
+| `quota` | Each account's 5-hour and weekly windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
+| `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
+
+**Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
+that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
+the cache, so an automatic fallback or return is not told as a cold turn because of an older quota
+read.
+
+### Choosing another provider
+
+When every account has used up a model, the alert can offer `use <model>` for the destination
+in `fallback_map`. The `switch` menu works independently, even with quota left and no map.
+It lists the newest model in each recognized product line, up to three per provider. A failed
+refresh keeps the last list. While routed, you can choose another model there or use `back`.
+A policy file's [`transfer`](configuration.md#configuration) mode can keep the menu alone or turn both away.
+
+Either choice can send the conversation and tool data to the selected provider on **every
+request in this session**, including titles and subagents. The next turn may start cold. With
+a warm cache, the band asks first at your `confirmColdAbove` threshold. If you choose
+`hand off first`, the band requests the route for the new session after the proxy sees it.
+Opening the menu, cancelling or going back never resends your last message.
+
+Quota Pilot estimates context size. It cannot guarantee that the translated conversation fits
+or that tools keep working. It never changes providers automatically. There is no cross-provider
+command for Codex. If a destination is unavailable, wait for quota to reset or start a
+separate session with an available model.
+
+## When an account fails
+
+After a lost connection, time-out or hang without an HTTP status, Quota Pilot asks for one
+immediate retry on the Claude Code session's own account to keep its prompt cache.
+If the session moves, the band says why. An account that
+keeps failing rests. The defaults need no setting. With the [optional policy](configuration.md#policy-v1), `recovery`
+shortens the retry or turns it off and changes how long rests last; an edit leaves a retry or a
+rest already running as it was. The rules and every number are in
+[docs/architecture.md](architecture.md#when-an-account-fails).
+
+A Claude thread continuation can return an error before another account gets a chance to
+answer. Claude Code can resend the turn without the thread. See the
+[replay rules](architecture.md#when-an-account-fails) and
+[retry behavior by proxy version](route-identity.md#support-floor-control).
+
+| Situation | What happens | What the band shows |
+| --- | --- | --- |
+| A lost connection or a time-out | Retried once on the same account, at once | `! d••• lost its connection · retrying it, 3s so far; k••• is next if needed`, then `↪ Stayed on d••• after a lost connection · the retry worked; cache kept` |
+| A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
+| A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account. The session moves when another account answers | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
+| A retry that fails too | The session moves if another account answers. After a retry with no answer, the move can happen on your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
+| An account keeps failing | It rests. Its sessions move on their next turn if the proxy offers a non-resting account that can serve the model. | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
+
+> [!NOTE]
+> **If all accounts rest, a new session can still get a resting account.** On every client
+> path, Quota Pilot ranks resting accounts behind any non-resting account that can serve
+> the model. A rest alone does not mean quota is used up.
+> See the [client checks](stop-proof.md).
+>
+> Quota Pilot does not request a same-account retry for Codex sessions, resting accounts,
+> HTTP errors or sign-in, quota, model or request failures. The proxy or client may still retry.
+> A failure with no status that ends within a second, as when this machine loses its network,
+> does not count toward a rest. See [how the proxy and Claude Code retry](architecture.md#upstream-behaviour-it-relies-on).
+
+In the desktop app the band draws cards in the app's own light or dark theme, with that account's
+own quota (see [without the proxy](connections.md#with-and-without-the-band)):
+
+<p align="center">
+  <img src="images/desktop.png" width="720" alt="The band in the desktop app: the signed-in account and model, its 5-hour and weekly use, the context and the cache, as cards with ring gauges">
+</p>
+
+When the next request cannot be served as asked, the band, the Ledger and
+[`quota-session`](clients.md#in-a-terminal) give the same reason, with when to try again or what has to
+change. None of them says a request was held back: it still goes where the original order sends it.
+
+| Reason | The band and `quota-session` |
+| --- | --- |
+| The proxy holds back every account after a rate limit | `Quota Pilot · too many requests · try again in about 1 min; the quota is not used up` |
+| The proxy holds back every account on its own cooldown | `Quota Pilot · the proxy holds back opus-5-5 on every account · wait for its cooldown to end, in about 3 min` |
+| No account serves the model | `Quota Pilot · no account can serve fable-5-2 · pick another model` |
+| The account given cannot serve, and when one can is not known | `Quota Pilot · not known yet when to try again · wait until an account succeeds once or a reading updates` |
+| Every account rests | No row in the band: the original order stands, as the note above says. `quota-session` says `keeps the original account order, so it may still pick a resting account` |

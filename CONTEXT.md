@@ -124,7 +124,7 @@ _Avoid_: switch, fallback (a fallback runs another model)
 
 **Fallback**:
 An automatic route to another model under a fallback rule when every serving account has used up
-the requested model's quota. Under policy v1 a verified first main turn could use a same-provider
+the requested model's quota. Under policy v1 a verified first main turn can use a same-provider
 replacement before the session has an owner.
 _Avoid_: failover (another account, same model), downgrade, use (a user's choice)
 
@@ -135,7 +135,7 @@ offered account ready for it at a qualified main pick.
 _Avoid_: switch, migration, detour
 
 **Switch**:
-A change of binding the user chooses between turns, today from the band.
+A change of binding the user chooses between turns from the band or `quota-session`.
 _Avoid_: move, use
 
 **Cold turn**:
@@ -334,8 +334,8 @@ ends.
 _Avoid_: redirect, override
 
 **Fallback rule**:
-One entry in the fallback map for a model or group of models, naming one replacement today. Policy
-v1 would give that source its own ordered list, with an empty list ruling out replacements.
+One entry in the fallback map for a model or group of models. A legacy entry names one replacement.
+Policy v1 gives a source its own ordered list, with an empty list ruling out replacements.
 _Avoid_: mapping, chain of routes
 
 **Use**:
@@ -343,7 +343,7 @@ The user's choice of a route for a particular session and scope, today from the 
 _Avoid_: route (as a verb), switch (a switch changes the account)
 
 **Back**:
-The [band control](README.md#in-claude-code) that ends the current route between turns.
+The [band control](docs/band.md#in-claude-code) that ends the current route between turns.
 _Avoid_: return, unroute (in prose)
 
 **Stop**:
@@ -367,8 +367,8 @@ The page's view of each provider's quota left over time, its burn rate and when 
 _Avoid_: timeline (the data behind it), projection, chart
 
 **Settings**:
-The page's planned fourth tab for editing policy and viewing examples of settings users apply
-locally.
+The page's fourth tab for drafting, previewing and exporting policy and viewing examples of settings
+users apply locally.
 _Avoid_: Routing (the proxy's page), preferences tab
 
 **Companion**:

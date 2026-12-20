@@ -20,7 +20,7 @@ flowchart LR
   proxy -- "upstream requests" --> up["Anthropic · OpenAI"]
   qp -- "quota polls" --> up
   cc -. "GET /band (client key)" .-> qp
-  ag["an agent<br/>+ quota-pool"] -. "GET /pool (client key)" .-> qp
+  ag["an agent<br/>+ quota-pool"] -. "GET /pool, /pool-v2 or /session (client key)" .-> qp
   ts["a terminal or Codex<br/>+ quota-session"] -. "GET /session (client key)" .-> qp
   panel["management panel"] -- "management API (management key)" --> qp
   qp -- "state, log, sessions" --> files[("~/.cache/cliproxy-kit")]
@@ -87,7 +87,8 @@ request away; from then on each of them leaves at its next request for a ready a
 waiting to be refused itself. It also moves when its session has been idle for
 `switching.move_after_idle_hours` (1 by default; 0 never moves it), so its
 prompt cache is gone anyway, while its account is no longer one a new session would get: the next
-request goes to the best account at no cost. A session the user switched stays. A binding or route
+request goes to the best account at no cost. A session the user switched stays. Except for [extra-derived bindings](#payer-rules) and
+[automatic policy routes](#replacement-orders), which live only in memory, a binding or route
 the proxy chose lives in `state.json` for 24 hours after its last use, and one the user chose for 30
 days, as long as Claude Code keeps a session to resume, so a resumed session keeps its account,
 route and prompt cache. Expiry also clears that binding's retry marks and failure history.
@@ -336,7 +337,7 @@ policy's [transfer mode](#transfer-mode).
 A model can run out before its account does: Fable has a weekly limit of its own. When the model a
 session asks for is used up on every account of its provider (fresh readings, an account list read
 in the last 30 seconds, never on unknown source quota), quota-pilot resolves the configured
-[`fallback_map`](../README.md#configuration). When the target is used up too the map is followed
+[`fallback_map`](configuration.md#configuration). When the target is used up too the map is followed
 again from it, visiting each provider and model pair at most once. An explicit target provider
 stays with the model while following the chain, including custom aliases whose names do not
 identify their provider. The resolved target name also stays intact through interception. One
@@ -856,7 +857,7 @@ current one from the band on any device (the user's rename, else Claude Code's t
 one, the first line of its first request, at most 60 characters with control and format characters
 dropped. The folder it started in, how it was run and its first request come from its own
 requests: Claude Code's system prompt (from 2.1.328, a system message) and User-Agent, Codex's
-environment context and originator. A session with neither band nor folder in its requests (the
+environment context and originator. A session without a reported project or folder (the
 SDK, `claude -p` started by a program, an older client, a request that names no session) has no
 project, and the page says so: "No project", never a guess.
 
@@ -897,7 +898,7 @@ keeps in a folder named by a hash shows as the repository. A repository known by
 another device stays that device's own; one path on two devices is told apart by the repository's
 remote, else the device's name, and two repositories of one name by their parent folders where
 their folders carry that name, else by their remotes. Codex counts only what goes through the
-proxy, as Claude does, so Codex should be set up to use it (see the README).
+proxy, as Claude does, so [connect Codex](connections.md) to it.
 
 ### Quota left over time
 
@@ -1332,7 +1333,7 @@ before delivery cannot appear here. Compare with the intended file again after a
 The Go compiler in `plugin/policy` bounds the delivered YAML to one document of at most 1 MiB
 before parsing. Use decimal numbers and plain mappings and sequences without aliases or merge
 keys inside policy. The plugin can detect duplicate keys only if the host preserves them.
-See [Configuration](../README.md#configuration) for the file checker and rollback steps.
+See [Policy v1](configuration.md#policy-v1) for the file checker and rollback steps.
 
 For v1, version is required. Omitted options inherit defaults recursively. Null and zero are
 explicit values. The five-hour floor is checked in exact hundredths before numeric conversion.
@@ -1358,7 +1359,7 @@ route (`unsupported_provider`), a model without a version such as `claude-opus-l
 holds `refill_soon_minutes` (0 to 60), `move_after_idle_hours` and `return_after_idle_hours`
 (0 to 23).
 An upgrade alone keeps Claude Code's header-only first-turn fallback. Once v1 takes effect,
-a header cannot prove caller scope. Only a qualified main turn could take a local automatic
+a header cannot prove caller scope. Only a qualified main turn can take a local automatic
 replacement, provisional for its caller until that turn succeeds
 ([route principal](route-identity.md#route-principal)). Existing automatic routes are suspended,
 including ones restored from disk. Only active v1 blocks requests matching a suspended route for
@@ -2010,7 +2011,7 @@ picked; Escape, or picking it again, lets it go. The accounts and how often each
 changed its limit are listed with Details on, or to answer a search. The pace opens on 24 hours and
 the range on 7 days, for each opening of the page.
 
-Settings stages a draft policy and, unless its guarded save below is offered, writes nothing: it
+Settings stages a draft policy. In 0.5.0 it only previews and exports. It
 reads `schema` and the snapshots, and posts only to `validate` and `preview`
 ([Policy operations](#policy-operations)); its exports read one more path, below. The draft starts from
 `active.effective`, or while the flat fields run from their conversion (`active.converted.policy`),
@@ -2127,7 +2128,7 @@ another's.
 
 The page's search finds these settings too and focuses them, while the draft loads or not.
 
-**Saving.** Settings saves only where every check holds, and otherwise only exports. The plugin must
+**Guarded save (disabled in 0.5.0).** The following describes the conditional UI tested with stand-ins. The plugin must
 offer it (`capabilities.save`, false in this build, so every proxy exports only); the plugin
 settings must read by their path with a strong `ETag` of the whole file and an `X-CPA-SERVER-ID`,
 the same server the `schema` answer named; and a stanza holding a policy must hold no flat field
@@ -2228,7 +2229,7 @@ with **Download**:
   when the read fails (a proxy without that route, a file without the stanza, any error), the panel
   says there is no exact backup and why, and offers nothing to copy. It says how to roll back: put
   these keys back in one edit, delete `policy` or any flat field the copy does not hold, and check
-  that Settings shows what ran before before an earlier plugin loads.
+  that Settings shows what ran before installing an earlier plugin. The download is `quota-pilot-backup.yaml`.
 - **Export draft** gives the draft as `plugins.configs.quota-pilot.policy`, with its parents, and
   says to keep the stanza's other keys; while flat fields run or sit beside a policy, to export the
   backup and delete the four fields in the same edit; that a policy needs this plugin's version
@@ -2495,17 +2496,18 @@ restart), then the band, then, if wanted, `quota-pool` with its skill and the `q
 archive. Nothing here upgrades or restarts CLIProxyAPI, and the oldest one supported stays 8.0.66
 ([ADR-0010](adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)); no 8.1 pick id is
 required (a payer rule that needs one says `extra_pick_unjoined`). With the four flat settings in
-the file, the upgraded plugin runs them through the legacy resolver: the same picks, the same
+the file, the upgraded plugin runs them through the legacy resolver: the same account order and
 header-only first-turn fallback within a provider, the same four panel fields, alert, switch menu
 and Back. Only a deliberate policy v1 adoption changes how settings are edited, and from then on an
 automatic first-turn fallback within a provider needs the host's caller scope
 ([Route identity](route-identity.md#compatibility-boundary)); a request named by its session header
 alone gets the model it asked for.
 
-**Rollback**, in this order: put back the four fields (Settings' **Export current settings
-(backup)** gives them as the file held them) and remove `policy` in the same edit; check, still on
+**Rollback after policy adoption.** In one edit, restore the original flat settings (Settings' **Export current settings
+(backup)** from before adoption) and remove `policy`. Check, still on
 this build, that the snapshot's `policy.mode` is `legacy` with no `ignored_fields` and the panel
-lists the four fields; then install 0.4.1 by hand ([Quick start](../README.md#quick-start)),
+lists the four fields. With neither format originally present, expect `unconfigured` instead.
+Then install 0.4.1 by hand ([Quick start](../README.md#quick-start)),
 which restarts CLIProxyAPI and so interrupts every request in flight. 0.4.1 never reads `policy`:
 left on a file that holds only `policy`, it runs its defaults (no fallback, the 10-minute interval,
 the 25% floor) and lists the four fields without the user's values. The recovery is the same
@@ -2563,11 +2565,11 @@ it came. No client sends a command or says that nothing was sent.
 | Legacy mode (the four flat fields) | Unchanged after the upgrade, editable on the panel | legacy parity, upgrade rehearsal |
 | Policy v1 from the file: account order, replacement lists, waiting and rest timings | Runs once adopted; a header-only first turn is then not replaced | policy, replacement and controls-gate tests, upgrade rehearsal |
 | Settings: preview and export | Every host | page tests, upgrade rehearsal |
-| Settings: direct save | Not available on any host: no CLIProxyAPI has shown a write-time check of the file and verified activation (8.1.21, the last reported here, included; 8.1.23 needs that proof too) | `save: false` in `schema`, page tests |
+| Settings: direct save | Not available on any host: no CLIProxyAPI has shown a write-time check of the file and verified activation (`capabilities.save` is false even on 8.1.23) | `save: false` in `schema`, page tests |
 | The band's `use <model>` alert, switch menu and Back | Kept as in 0.4.1; `transfer.mode` only restricts them | manual routes, 8 pairings; client gate |
 | New cross-provider routes, reminders, approvals | Not available: no client or host path is verified | transfer tests |
 | Stopping a new session when every account rests | Not available: no path qualifies; the 0.4.1 ranking may pick a resting account, and Ledger, preview and help say so | [stop proof](stop-proof.md), unqualified-peer tests, client gate |
-| Claude extra usage payer rule | Acts on 8.1.23 only; on 8.0.x it says `extra_pick_unjoined` | payer rule tests |
+| Claude extra usage payer rule | Verified on 8.1.23. Picks on 8.0.66 through 8.0.69 lack the request id required for the join (`extra_pick_unjoined`). Other versions are unverified. | payer rule tests |
 | Gemini and other Google products | Usage only: no order, rest, replacement or route | Gemini rollout tests, client gate |
 | `quota-pool --schema-version 2`, `--session` | This build; against 0.4.1, exit 3 with no verdict | legacy parity |
 | `quota-session` and Codex's footer | This build; against 0.4.1, the accounts only and no switch | setup tests, upgrade rehearsal, client gate |

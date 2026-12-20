@@ -7,12 +7,12 @@ status: accepted
 The plugin loads a versioned policy from its file settings and reports the active revision
 and any rejection in the management snapshot. Management-only
 [operations](../architecture.md#policy-operations) hand out the schema and defaults, validate
-a draft and preview a named request under it, writing nothing. The Settings tab and guarded
-writes remain pending.
+a draft and preview a named request under it, writing nothing. In 0.5.0 the [Settings tab](../architecture.md#the-page) previews and exports.
+Guarded writes remain disabled.
 
-A separate page store could disagree with the proxy after a restart. The planned Settings tab
-will edit the same policy and share the file loader's schema, defaults and compiler. Settings
-will link back to the panel for plugin management. Client settings stay local, with examples
+A separate page store could disagree with the proxy after a restart. The Settings tab
+edits a draft of that policy and shares the file loader's schema, defaults and compiler. Settings
+links back to the panel for plugin management. Client settings stay local, with examples
 to copy.
 
 ## Which settings apply

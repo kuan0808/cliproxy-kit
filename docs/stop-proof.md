@@ -37,7 +37,7 @@ cases through the actual plugin pick handler. With one resting account it served
 all resting, the resting account with the sooner weekly reset served once. With one ready,
 that account served once. Each of the 36 runs recorded one submission, dial, write and
 provider request, and displayed `hi`. The Ledger snapshot reported the rests. The READMEs
-disclose the last resort. These tests do not add a Ledger or preview notice.
+disclose the last resort. The [stop reasons](architecture.md#stop-reasons) explain what Ledger and preview now show.
 
 ## Negative controls on 8.0.69
 

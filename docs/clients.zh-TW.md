@@ -1,0 +1,144 @@
+# 終端機指令與 Codex 狀態列
+
+[README](../README.zh-TW.md) · [English](clients.md)
+
+[給 agent 用](#給-agent-用) · [在終端機裡](#在終端機裡)
+
+兩個指令都用 proxy 的 client key，請勿使用管理金鑰。優先使用成對的 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`，其次是 `ANTHROPIC_BASE_URL` 搭配 `ANTHROPIC_AUTH_TOKEN` 或 `ANTHROPIC_API_KEY`。除了 `127.0.0.1` 和 `localhost`，都請使用 HTTPS。只有在網路本身已加密時才能設定 `ALLOW_HTTP=1`。
+
+把 `SESSION_ID` 換成 Claude Code 的 session id。Codex 則用 `codex:THREAD_ID`，把 `THREAD_ID` 換成實際的 thread id。把 `ACCOUNT_ID` 換成 `show` 印出的帳號 id。
+
+## 給 agent 用
+
+`quota-pool` 是給 agent 用的指令，附帶一個教 agent 怎麼讀結果的 skill。每次呼叫印出一份 JSON 文件：proxy 持有的每個帳號，以及每個問到的模型由哪些帳號服務、各自還剩多少每週額度，和對照門檻得出的結論。
+
+```sh
+quota-pool --model claude-opus-5-5 --floor 15
+```
+
+| `verdict` | 意思 |
+| --- | --- |
+| `enough` | 至少有一個服務這個模型的帳號讀到了額度，而且這週剩下的不低於門檻。 |
+| `short` | 每個服務它的帳號都讀到了，而且每個剩下的都低於門檻。 |
+| `unmeasured` | 無法判斷，`unmeasured_because` 會說明原因：有帳號沒讀到、沒有帳號註冊這個名稱，或 proxy 對自己帳號的掌握還不完整。 |
+| `not_pooled` | 只有 quota-pilot 不讀取的供應商服務它。 |
+
+請用 proxy 列給 client 的名稱來問：額度池依每個帳號註冊的名稱判斷誰服務某個模型，不解析 proxy 設定裡的前綴或別名。名稱看不出模型系列的別名，只用所有模型共用的每週額度判斷。
+
+即使外掛分開查詢各個使用者的額度，每個 [Claude 席位或 Codex 工作區](architecture.md#where-quota-went)在額度池裡仍只算一個帳號。額度數字會合併每次登入持有的額度週期，包含已停用或沒有註冊所問模型的登入；只有啟用且註冊了該模型的登入能當計入的那一列。
+
+要用每週以外的時段做判斷，就指定 schema 2 並說出時段名稱：
+
+```sh
+quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
+```
+
+時段用長度命名（`5h`、`7d`、`30d`），模型專屬的每週額度加上 `@系列`（`7d@fable`）。每個模型會列出它的帳號持有哪些時段。帳號沒有的名稱回應 `unknown_window`，同一個帳號有兩個額度都符合的名稱回應 `ambiguous_window`，兩者都不給結論。回應也會逐一列出新 session 最可能分到哪個帳號和原因。Schema 2 讀取自己的資源，絕不退回每週的結論：遇到較舊的 quota-pilot 會以 `POOL_SCHEMA_UNSUPPORTED` 結束。上面的每週呼叫維持原樣。
+
+要讀自己的一個 session 而不是額度池，就用它的標準 ID 指定：
+
+```sh
+quota-pool --session claude:SESSION_ID   # 或 codex:THREAD_ID
+```
+
+回應只有那一個 session，遮蔽方式和額度列相同：下一輪會分到哪個帳號、需要接手時由哪個帳號接手、上一輪由誰服務、它的上下文、快取和提示，旁邊附上額度池。必須是這把 key 自己在那個 session 有一輪主要對話成功過，而且沒有其他 key 在同一個 session 被服務過，才讀得到。否則 `session` 是 `null`，`reason` 說明原因，額度池照常附上。這個指令只會讀取。遇到 quota-pilot 0.4.1 或更舊的版本，它會以 `SESSION_NOT_SUPPORTED` 結束，絕不改讀額度列的快照。
+
+用多個 `--model` 能一次查幾個模型。省略 `--floor` 就沒有判定。門檻範圍是 0 到 100，必須指定模型。預設是 schema 1。用 schema 2 時，設定門檻還要加上 `--window`，指定時段也要指定模型。請用能整除的最大單位，例如用 `7d` 表示 `168h`。洛杉磯當地的一天用 `day@pacific`。`--session` 必須單獨使用。
+
+結束狀態 2 表示參數錯誤，3 表示指令失敗，不能拿來判斷額度。狀態 0 時，schema 2 已檢查回覆。每週和 session 查詢則要自行檢查 JSON，確認有 `schema_version: 1`，每週查詢要有 `models`，session 查詢要有 `session` 和 `pool`。判讀方式見 [skill](../skills/quota-pool/SKILL.md)。
+
+<details>
+<summary>安裝指令和它的 skill</summary>
+
+```sh
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-pool -o ~/.local/bin/quota-pool && chmod +x ~/.local/bin/quota-pool
+npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
+```
+
+需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和 client key，完成步驟 3 的 Claude Code session 已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`，指令會先用它檢查回應再印出。Schema 2 和 `--session` 都需要 quota-pilot 0.5.0 以上。
+
+</details>
+
+## 在終端機裡
+
+`quota-session` 顯示你的一個 session、它下一個請求無法處理時的原因，以及同一個供應商的帳號和各自的 id。你確認後，它能把這個 session 的下一個請求改到同一個供應商的另一個帳號：
+
+```sh
+quota-session show --session claude:SESSION_ID               # 或 codex:THREAD_ID
+quota-session watch --session claude:SESSION_ID              # 有變化就再顯示一次
+quota-session switch ACCOUNT_ID --session claude:SESSION_ID  # 先問 [y/N]
+```
+
+它取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。設定 `QUOTA_SESSION_PROJECT=1` 並在 git repository 裡執行時，它也會把這個 repository 的名稱和 `origin` remote 告訴 proxy，只用於你的 key 擁有的 session，讓沒有額度列的 session 在用量頁歸到它的專案；額度列和 proxy 那台機器上的資料夾仍優先決定 session 的專案。它不送路徑、標題或 prompt。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，並說明無法切換。其餘說明見 `--help`；[詳細規則](architecture.md#the-terminal-command)。
+
+預設執行 `show`，`--session` 優先於 `QUOTA_SESSION`。proxy 重新啟動後，要等下一輪主要請求成功。最後由 0.4.1 儲存的 session 無法確認擁有者，請另開 session。`watch` 每 10 秒查一次，按 Ctrl-C 停止。預設不回報專案，`statusline` 一律不回報。結束狀態 1 表示取消或拒絕切換，2 表示參數錯誤，3 表示 proxy 錯誤或不支援切換。`quota-session` 和 `setup` 都能離線執行 `--version` 和 `--help`。
+
+<details>
+<summary>安裝指令</summary>
+
+請在空資料夾內操作，選用 0.5.0 以上的 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest)。若尚未提供封存檔，請用下方從原始碼執行的指令。
+
+```sh
+p=darwin_arm64   # 或 darwin_amd64、linux_amd64、linux_arm64
+release=https://github.com/kuan0808/cliproxy-kit/releases/latest
+file=quota-session_$p.tar.gz
+curl -fsSLo "$file" "$release/download/$file" &&
+  curl -fsSLo checksums.txt "$release/download/checksums.txt" &&
+  awk -v file="$file" '$2 == file { print }' checksums.txt > archive.sha256 &&
+  # Linux 上把 shasum -a 256 換成 sha256sum
+  shasum -a 256 -c archive.sha256 &&
+  tar -xzf "$file" && quota-session/setup install --link
+```
+
+需要 Python 3.9 以上的 `python3`。`setup` 會先用封存檔的 manifest 檢查每個檔案，把這個版本放進 `~/.local/share/cliproxy-kit/quota-session/`（`$XDG_DATA_HOME` 是絕對路徑時放在它底下），再把 `~/.local/bin/quota-session` 連到它。不加 `--link` 就不會放進 `PATH`：用 `setup` 印出的路徑執行。`setup` 不會取代不是它加的 `quota-session`；`~/.local/bin` 不在 `PATH` 裡，或 `PATH` 上有另一個 `quota-session` 排在前面時會告訴你。它不會連 proxy，也不會寫入任何 key。
+
+裝好之後，`setup` 在 `~/.local/share/cliproxy-kit/quota-session/current/setup`：
+
+| 要做的事 | 執行 |
+| --- | --- |
+| 更新 | 再跑一次上面幾行。連結和狀態列的設定會跟著使用中的版本。 |
+| 退回 | `setup rollback` 改回上一個版本。要更舊的版本，從 `releases/download/v<版本>/` 下載它的封存檔，執行裡面的 `setup install`。 |
+| 檢查 | `setup doctor`：離線檢查檔案和 manifest、連結、`PATH` 和狀態列的設定。 |
+| 移除 | `setup remove`：連結和狀態列的設定只要還是它加的就拿掉，再刪掉它的資料夾。加 `--link` 或 `--codex` 只移除那一項。你改過、但仍執行這份程式的設定會讓資料夾留著：先用 `codex mcp remove quota-pilot` 拿掉它。 |
+| 修正 `command not found` | 在 `~/.zshrc` 或 `~/.bashrc` 加上 `export PATH="$HOME/.local/bin:$PATH"`，再開一個新的終端機。 |
+
+在 clone 下來的專案裡，`python3 scripts/quota-session.py` 是同一個指令。
+
+</details>
+
+### 在 Codex 的狀態列
+
+Codex CLI 0.177.3 可以在輸入框下方顯示同一個 session，只供查看：
+
+```text
+Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
+```
+
+依序是這個 thread 所在的帳號、實際回答的模型（有路由時顯示 `gpt-6.2-sol for gpt-6.3-astra`），以及這個帳號的額度讀數有多舊。有停止原因時，原因取代讀數時間。這個 thread 透過你的 key 第一次成功回答之前，它顯示 `pool only`、Codex 的帳號、模型和原因；搭配 quota-pilot 0.4.1 或更舊的版本時，顯示帳號、模型和更新提示。Codex 只給狀態列一行，終端機夠高時最多三行，超出的部分會被截掉。狀態列沒有按鈕：切換仍用 `quota-session switch`，切換後狀態列會馬上更新。
+
+<details>
+<summary>開啟方式</summary>
+
+1. [裝好指令](#在終端機裡)、`PATH` 上有 `codex` 之後，加入它的服務：
+
+   ```sh
+   "${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" install --codex
+   ```
+
+   它會在 `~/.codex/config.toml`（有設定 `$CODEX_HOME` 時放在它底下）加入這段設定，指向安裝好的路徑，其他每一行都不動，再請 Codex 讀回來確認：
+
+   ```toml
+   [mcp_servers.quota-pilot]
+   command = "/Users/you/.local/share/cliproxy-kit/quota-session/current/bin/quota-session"
+   args = ["statusline"]
+   env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]
+   ```
+
+   已經有名為 `quota-pilot` 的服務時（例如照舊版 README 手寫的），它會保留不動：先用 `codex mcp remove quota-pilot` 拿掉，再執行一次 `setup install --codex`。Codex 只把列出的環境變數交給這個服務，沒設定的會略過：啟動 Codex 前先 export 位址和 key，或自己加一行 `env = { … }` 直接寫值，之後 `setup` 就把這段設定當成你的。共用背景 app server 的 Codex 會沿用啟動它的 shell 的變數，直到 `codex app-server daemon restart`；寫在 `env` 裡則不受影響。`ALLOW_HTTP` 讓狀態列沿用 `show` 和 `watch` 的[純 http](connections.zh-TW.md#proxy-跑在哪裡) 設定。
+
+2. 在 Codex 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。
+3. 輸入 `/statusline`，選 **Choose a status line provider**，再選 **Quota Pilot**。
+
+Codex 大約每秒讀一次狀態列；這個服務每個 thread 最多每 10 秒問一次 proxy，切換帳號、換模型或一輪回答結束後會馬上再問。proxy 5 秒內沒有回應時，狀態列保留上次的讀數並標上 `stale`，沒有讀數時顯示 `error`。Codex 的 `notify` 和 hook 都不會改動。沒有開啟實驗設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再執行 `setup remove --codex`。
+
+</details>

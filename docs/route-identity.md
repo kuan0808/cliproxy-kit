@@ -5,8 +5,7 @@ A header alone cannot prove who received a reply. On a reused Codex WebSocket, e
 successful executions can have the same trace. Keep personal controls unavailable on that evidence.
 
 This is an assessment for [ADR-0017](adr/0017-client-companions-and-session-ownership.md).
-The plugin now acts on it as [the route principal](#route-principal) describes. That adds no
-storage, command or permission to 0.4.1.
+The plugin now acts on it as [the route principal](#route-principal) describes. In 0.5.0, [session reads and switches](architecture.md#the-owned-session) require a verified owner.
 
 ## Reproduce the observations
 
@@ -205,8 +204,8 @@ Existing pool access keeps its own checks.
 
 | State | Header-only Claude first turn |
 | --- | --- |
-| 0.4.1 behavior, measured on this checkout | The flat map can run Opus for a used-up Fable on a main turn. A band command before successful service is rejected. |
-| Upgrade in legacy mode, draft, export, pending or failed first adoption, verified rollback | Preserve that same behavior. These transitions are expectations only. |
+| Tagged 0.4.1 behavior | The flat map can run Opus for a used-up Fable on a main turn. A band command before successful service is rejected. |
+| Upgrade in legacy mode, draft, export, pending or failed first adoption, verified rollback | Keep the legacy resolver until a valid policy takes effect. The [upgrade rehearsal](architecture.md#upgrading-and-rolling-back) exercises activation and rollback. |
 | Active policy v1, including file adoption | Require a qualified main turn with accepted caller scope. A header-only turn gets the model it asked for. Invalid settings cannot reactivate ignored flat fields. |
 
 The [two manual paths](adr/0015-ordered-replacements-and-confirmation.md) use the same
@@ -220,7 +219,7 @@ band and plugin with the tagged 0.4.1 versions.
 
 **Legacy limitation.** The router still finds a standing route by session id. A caller the host
 accepted under another scope does not receive it. The principal and the route's caller live in
-memory only. After a restart, a route restored from disk follows the session header until the
+memory only. After a restart, an active legacy route restored from disk follows the session header until the
 owner's next correlated main success. A route a verified main turn committed under policy v1 is
 not saved: after a restart the owner's next main turn decides it afresh. A request without
 caller scope, such as one to a proxy that asks for no key, is never a mismatch. Do not use the

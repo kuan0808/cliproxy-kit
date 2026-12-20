@@ -5,8 +5,8 @@ status: accepted
 # Each requested model owns its replacement order
 
 Policy v1 now walks each requested model's own order for same-provider automatic steps
-([replacement orders](../architecture.md#replacement-orders)). Confirmed steps, crossings and
-the band's paths under policy remain pending. Following a destination's rule makes an Opus
+([replacement orders](../architecture.md#replacement-orders)). [Transfer mode](../architecture.md#transfer-mode) limits the band's existing
+manual paths. New confirmations and crossings remain unavailable. Following a destination's rule makes an Opus
 edit change what happens to a Fable request. Keep the [flat map](0006-a-fallback-is-a-route-by-the-fallback-map.md) until
 explicit [policy adoption](0013-policy-in-the-plugin-settings.md). Once policy v1 is active,
 walk only the requested model's list, once. Match the provider's exact model first, then the

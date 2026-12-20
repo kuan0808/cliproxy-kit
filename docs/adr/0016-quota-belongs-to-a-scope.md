@@ -6,8 +6,9 @@ status: accepted
 
 The snapshot and Ledger now report actual window durations, scopes and freshness.
 [Usage reads](../architecture.md#reading-quota) can now be shared by seat. The 0.4.1 weekly
-projection remains available, and the schema 2 pool answers at `/pool-v2`. Scope-wide account
-selection, Usage and Forecast remain pending.
+projection remains available, and the schema 2 pool answers at `/pool-v2`. The [report](../architecture.md#where-quota-went) separates served paths and
+[Forecast](../architecture.md#quota-left-over-time) requires comparable readings. Neither view
+projects every duration reported in the Ledger.
 
 Two accounts may share a project's limit, and one account may have
 several limits. Counting per sign-in could double capacity. Treating a 30-day window as a week

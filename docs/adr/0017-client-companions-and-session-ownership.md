@@ -4,7 +4,8 @@ status: accepted
 
 # A client companion can act only for the session it proves
 
-Implementation pending. A client thread id, cache key and the session id on a pick can differ.
+The [terminal companion](../architecture.md#the-terminal-command) and read-only Codex status
+line ship in 0.5.0. A client thread id, cache key and the session id on a pick can differ.
 A control acting on a guessed match could change another session. Require an unambiguous link
 between the requesting principal and the actual session, checked again at dispatch. Without it,
 allow only the existing pool or observation capabilities.

@@ -1,0 +1,214 @@
+# Terminal commands and the Codex footer
+
+[README](../README.md) · [繁體中文](clients.zh-TW.md)
+
+[For agents](#for-agents) · [In a terminal](#in-a-terminal)
+
+Use the proxy's client key, never the management key. Both commands take a complete pair in order.
+Set `QUOTA_POOL_URL` with `QUOTA_POOL_KEY`, or use `ANTHROPIC_BASE_URL` with
+`ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`. Use HTTPS outside `127.0.0.1` and `localhost`.
+Set `ALLOW_HTTP=1` only over an already encrypted network.
+
+Replace `SESSION_ID` with the actual Claude Code session id or use `codex:THREAD_ID` for a
+Codex thread. Replace `ACCOUNT_ID` with the opaque id printed by `show`.
+
+## For agents
+
+`quota-pool` is a command for agents, with a skill that tells them how to read it. One call prints
+one JSON document: every account the proxy holds and, for each model asked, the accounts that serve
+it, the weekly quota each has left, and a verdict against a floor.
+
+```sh
+quota-pool --model claude-opus-5-5 --floor 15
+```
+
+| `verdict` | Means |
+| --- | --- |
+| `enough` | At least one account that serves the model is read and has the floor or more left this week. |
+| `short` | Every account that serves it is read, and each has less than the floor left. |
+| `unmeasured` | The pool cannot tell, and `unmeasured_because` says why: an account not read, a name no account has registered, or the proxy's picture of its accounts not complete yet. |
+| `not_pooled` | Only providers quota-pilot does not read serve it. |
+
+Ask with a name the proxy lists for clients: the pool takes who serves a model from the names each
+account has registered, and resolves no prefix or alias from the proxy's config. A listed alias
+whose name hides the model family is judged on the all-models week alone.
+
+The pool counts each [Claude seat or Codex workspace](architecture.md#where-quota-went)
+once, even when it reads users separately. Its figure combines held windows from every sign-in,
+including disabled ones and those not registered for the asked model. Only enabled sign-ins
+registered for the model can supply the counting row.
+
+To decide on another window than the week, ask for schema 2 and name the window:
+
+```sh
+quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
+```
+
+A window is named by its duration (`5h`, `7d`, `30d`), with `@family` for a model's own week
+(`7d@fable`). Each model lists the windows its accounts hold. A name it does not hold answers
+`unknown_window` and one that matches two limits of an account `ambiguous_window`, both without a
+verdict. The answer also gives where a new session would most likely go and why, account by
+account. Schema 2 reads a resource of its own and never falls back to the weekly verdict: against
+an older quota-pilot it exits with `POOL_SCHEMA_UNSUPPORTED`. The weekly call above stays as it is.
+
+To read one session of your own instead of the pool, name it by its canonical id:
+
+```sh
+quota-pool --session claude:SESSION_ID   # or codex:THREAD_ID
+```
+
+The answer has that session alone, masked as the band shows it: where its next turn goes and the
+account that would take over, what served the last turn, its context, cache and notices, and the
+pool beside it. A key reads a session only after one of its own main turns there succeeded and while
+no other key has been served under it. Otherwise `session` is `null`, `reason` says why, and the
+pool is still there. The command only reads. Against quota-pilot 0.4.1 or older it exits with
+`SESSION_NOT_SUPPORTED` and never reads the band's snapshot instead.
+
+Repeat `--model` to check several models. Without `--floor` there is no verdict. The floor
+takes 0 to 100 and requires a model. Schema 1 is the default. In schema 2, a floor also needs
+`--window`, and a window needs a model. Use the largest exact unit (`7d`, not `168h`), or
+`day@pacific` for a Los Angeles calendar day. Use `--session` alone.
+
+Exit 2 means invalid arguments. Exit 3 reports an error, never a quota decision. On exit 0,
+schema 2 has checked the reply. For the weekly and session calls check the JSON yourself.
+Require `schema_version: 1` and either `models` or both `session` and `pool`, respectively.
+See the [skill](../skills/quota-pool/SKILL.md) for how to interpret each answer.
+
+<details>
+<summary>Install the command and its skill</summary>
+
+```sh
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-pool -o ~/.local/bin/quota-pool && chmod +x ~/.local/bin/quota-pool
+npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
+```
+
+It needs quota-pilot 0.2.1 or newer, `bash` and `curl`, with `~/.local/bin` on your `PATH`. It
+takes the proxy and its client key from `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, which a
+Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_POOL_URL` and
+`QUOTA_POOL_KEY`. `quota-pool --help` says the rest. Schema 2 also needs `python3`, which checks
+the answer before the command prints it. Schema 2 and `--session` need quota-pilot 0.5.0 or later.
+
+</details>
+
+## In a terminal
+
+`quota-session` shows one session of yours, the reason its next request cannot be served when
+there is one, and its provider's accounts with their ids. It can move the session's next request
+to another account of the same provider, after you say yes:
+
+```sh
+quota-session show --session claude:SESSION_ID               # or codex:THREAD_ID
+quota-session watch --session claude:SESSION_ID              # again whenever it changes
+quota-session switch ACCOUNT_ID --session claude:SESSION_ID  # asks [y/N] first
+```
+
+It takes the proxy and key as `quota-pool` does; `QUOTA_SESSION` can name the session. A switch
+takes the account's id as `show` prints it, never a number or a label. It asks at a terminal and
+never from a pipe or a script. The proxy checks the account when the switch arrives, so a stale
+read or an account that cannot serve is refused and the session stays where it was. A request already running stays on its account. It changes no provider.
+With `QUOTA_SESSION_PROJECT=1`, run inside a git repository, it also tells the proxy that
+repository's name and `origin` remote, for the session your key owns only, so Usage files a
+session without the band under its project. The band, then a folder on the proxy's machine, still
+place a session first. It sends no path, title or prompt.
+Against quota-pilot 0.4.1 or older it shows the accounts alone and says switch is not available.
+`--help` says the rest; [the details](architecture.md#the-terminal-command).
+
+The default is `show`. Use `--session` to override `QUOTA_SESSION`. After a proxy restart,
+wait for another successful main turn. A session last saved by 0.4.1 stays unattributed.
+Start a new one. `watch` polls every 10 seconds until Ctrl-C. Project reporting is off by default
+and never runs in `statusline`. Exit 1 means a cancelled or refused switch, 2 a usage error,
+3 a proxy error or unsupported switch. Both `quota-session` and `setup` accept `--version`
+and `--help` offline.
+
+<details>
+<summary>Install the command</summary>
+
+Use an empty folder and a [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.5.0 on. If the archive is missing, use the source command below.
+
+```sh
+p=darwin_arm64   # or darwin_amd64, linux_amd64, linux_arm64
+release=https://github.com/kuan0808/cliproxy-kit/releases/latest
+file=quota-session_$p.tar.gz
+curl -fsSLo "$file" "$release/download/$file" &&
+  curl -fsSLo checksums.txt "$release/download/checksums.txt" &&
+  awk -v file="$file" '$2 == file { print }' checksums.txt > archive.sha256 &&
+  # On Linux use sha256sum instead of shasum -a 256
+  shasum -a 256 -c archive.sha256 &&
+  tar -xzf "$file" && quota-session/setup install --link
+```
+
+It needs Python 3.9 or newer as `python3`. `setup` checks each file against the archive's manifest,
+puts the version in `~/.local/share/cliproxy-kit/quota-session/` (under `$XDG_DATA_HOME` when absolute)
+and links `~/.local/bin/quota-session` to it. Without `--link` nothing goes on your `PATH`: run the
+command by the path `setup` prints. `setup` never replaces a `quota-session` it did not add, says
+when `~/.local/bin` is not on your `PATH` or another `quota-session` comes first, asks the proxy
+nothing and writes no key.
+
+Afterwards `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`:
+
+| To | Run |
+| --- | --- |
+| Update | The lines above again. The link and the footer's entry follow the version in use. |
+| Go back | `setup rollback` uses the version before again. For an older one, run `setup install` from its archive, under `releases/download/v<version>/`. |
+| Check it | `setup doctor`: the files against their manifest, the link, `PATH` and the footer's entry, offline. |
+| Remove it | `setup remove`: the link and the footer's entry while they are still the ones it added, then its folder. `--link` or `--codex` removes only that. An entry you changed that still runs this copy keeps the folder: take it out first with `codex mcp remove quota-pilot`. |
+| Fix `command not found` | Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc` and open a new terminal. |
+
+From a clone, `python3 scripts/quota-session.py` runs the same command.
+
+</details>
+
+### In Codex's footer
+
+Codex CLI 0.177.3 can show the same session under its prompt, read only:
+
+```text
+Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
+```
+
+That is the account the thread is on, the model it was served (`gpt-6.2-sol for gpt-6.3-astra` when
+routed) and how old that account's quota reading is, or the stop reason in its place when there is
+one. Until the thread's first turn through your key succeeds it shows `pool only`, the Codex
+accounts, the model and why; against quota-pilot 0.4.1 or older, the accounts, the model and a note
+to update. Codex gives the footer one row, up to three in a tall terminal, and cuts the rest. It has
+no button: a switch stays with `quota-session switch`, which the footer shows at once.
+
+<details>
+<summary>Turn it on</summary>
+
+1. With [the command installed](#in-a-terminal) and `codex` on your `PATH`, add its server:
+
+   ```sh
+   "${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" install --codex
+   ```
+
+   It adds this table to `~/.codex/config.toml` (under `$CODEX_HOME` when set), at the installed
+   copy's path, leaves every other line as it is, and has Codex read it back:
+
+   ```toml
+   [mcp_servers.quota-pilot]
+   command = "/Users/you/.local/share/cliproxy-kit/quota-session/current/bin/quota-session"
+   args = ["statusline"]
+   env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]
+   ```
+
+   A `quota-pilot` server already there, such as one written by hand from an older README, stays:
+   take it out with `codex mcp remove quota-pilot`, then run `setup install --codex` again.
+   Codex hands the server only the variables it names, and skips one that is unset: export the
+   address and key before you start Codex, or add their values yourself in an `env = { … }` line,
+   after which `setup` leaves the entry to you.
+   A Codex that shares a background app server takes them from the shell that started it, until
+   `codex app-server daemon restart`; an `env` line does not depend on that. `ALLOW_HTTP` passes on
+   the [plain http](connections.md#where-the-proxy-runs) choice `show` and `watch` take.
+
+2. In Codex, open `/experimental`, turn on **Custom status line**, and restart Codex.
+3. Open `/statusline`, choose **Choose a status line provider**, then **Quota Pilot**.
+
+Codex asks for the footer about once a second; the server asks the proxy at most every 10 s for each
+thread, and at once after a switch, a model change or the end of a turn. A proxy that does not
+answer within 5 s leaves the last reading marked `stale`, or shows `error` when there is none.
+Codex's `notify` and hooks stay as they are. Without the experimental setting, in an older Codex or
+in `codex exec`, nothing shows and `show` and `watch` work as before. To remove it, pick the default
+under `/statusline`, then run `setup remove --codex`.
+
+</details>
