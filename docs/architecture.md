@@ -2244,8 +2244,9 @@ same policy the draft edits and the loader reads.
 
 ### Stand-in screenshots
 
-The README's pictures of the page come from fictional stand-in data, never a real log. The same
-data checks the page by hand without a proxy. To shoot them again, from the repository's root:
+The pictures of the page in the README and docs/ come from fictional stand-in data, never a real
+log. The same data checks the page by hand without a proxy. To shoot them again, from the
+repository's root:
 
 1. `bun run build` in `ui/`, which writes `plugin/page/index.html`.
 2. `LAB_OUT=$(mktemp -d) go test -run TestStandInLab .` in `plugin/` (skipped without `LAB_OUT`):
@@ -2312,7 +2313,7 @@ for a new session too: after the session's own warnings (a route note, a used-up
 `use <model>`, a move at the next turn, a used-up account) and before every note. It has no
 control and no `ok`, and goes when the snapshot stops giving it; one for another model than the band
 names waits for the next read. Every account resting on an unqualified path gives no row: the
-original order stands, as the README says.
+original order stands, as [the band's page](band.md#when-an-account-fails) says.
 `ok` on a note dismisses that note alone; the current fallback's dismissal survives later move
 and stayed-note dismissals, including while `/model` suspends the route, while the eight most
 recent other keys are kept.

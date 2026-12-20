@@ -158,7 +158,7 @@ export function retryWhen(iso: string | undefined, now: number, clock = true): s
 /**
  * A C3 stop reason, as the band and quota-session say it: prefixed "Quota Pilot", with the retry
  * when known, else what can change it; "nothing was sent" only on a stop proven before dispatch.
- * Null for an all-resting stop on an unqualified path, which the band leaves to the README.
+ * Null for an all-resting stop on an unqualified path, which the band leaves to docs/band.md.
  */
 export function stopWords(stop: SnapStop, now: number): Words | null {
   const model = stop.model.replace(/^claude-/, '')
