@@ -11,12 +11,11 @@ import (
 func (s *State) BootID() string { return s.bootID }
 
 // DraftRequest names a request a draft is previewed for: its provider and model, whether it is a
-// main turn, and the input tokens it carries (0 when not given).
+// main turn, and the input tokens and answer room it carries (0 when not given).
 type DraftRequest struct {
-	Provider, Model, Session          string
-	BodyBytes, Attachments, MaxOutput int
-	Main                              bool
-	InputTokens                       int
+	Provider, Model, Session string
+	Main                     bool
+	InputTokens, MaxOutput   int
 }
 
 // Simulation is a read-only main or side request, with no payer authority.
@@ -73,7 +72,7 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 			last = sess.Last
 		}
 	}
-	need := estimate(last, req.InputTokens, RouteInput{BodyBytes: req.BodyBytes, Attachments: req.Attachments, MaxOutput: req.MaxOutput})
+	need := estimate(last, req.InputTokens, RouteInput{MaxOutput: req.MaxOutput})
 	in := walkInput{provider: req.Provider, model: req.Model, need: need}
 	if !req.Main {
 		in.notMain = PurposeSide
@@ -83,10 +82,12 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 	provider, model := req.Provider, req.Model
 	root := rootFromRaw(req.Session)
 	r, held := s.routeOfLocked(root, req.Model)
-	if w.chosen != nil {
+	held = held && req.Session != ""
+	suspended := held && !s.routeActiveLocked(root, r)
+	if w.chosen != nil && !suspended {
 		provider, model = w.chosen.Provider, w.chosen.Model
 	}
-	if req.Session != "" && held && s.routeActiveLocked(root, r) {
+	if held && !suspended {
 		keep := !r.Auto || policy.Automatic(s.cfg.ReplacementOrder, req.Provider, req.Model, r.Provider, r.Model)
 		if keep && r.Auto && req.Main {
 			end, _ := s.autoReviewLocked(r, req.Provider, req.Model, now)
@@ -99,7 +100,7 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 	v := s.servingLocked(provider, model, now)
 	d := s.previewLocked(provider, model, req.Session, v, now)
 	for _, r := range s.cfg.ClaudeExtraUsage {
-		if req.Main && req.Provider == "claude" && r.Automatic && r.Model == modelKey(req.Model) && d.Outcome != OutcomeHost {
+		if req.Main && req.Provider == "claude" && r.Automatic && r.Mode == ModeStandard && r.Model == modelKey(req.Model) && d.Outcome != OutcomeHost {
 			d.AssumesNoPayer = true
 			break
 		}

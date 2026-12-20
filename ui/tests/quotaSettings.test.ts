@@ -152,6 +152,8 @@ let previewDown = false;
 let payerSupport = false;
 let selectorsDown = false;
 let modelViewDown = false;
+/** Holds every model view until it settles; null answers at once. */
+let modelViewHeld: Promise<void> | null = null;
 let payerRows: Effective['claude_extra_usage'];
 /** The reason code the preview gives a step on another provider; '' for none. */
 let crossingReason = '';
@@ -178,6 +180,8 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
         },
       ],
     });
+  if (method === 'GET' && route === 'snapshot' && modelViewHeld && url.searchParams.has('model'))
+    await modelViewHeld;
   if (method === 'GET' && route === 'snapshot' && modelViewDown && url.searchParams.has('model'))
     return json({ error: 'unavailable' }, 503);
   if (method === 'GET' && route === 'snapshot' && payerSupport && url.searchParams.has('model')) {
@@ -306,6 +310,7 @@ beforeEach(() => {
   payerSupport = false;
   selectorsDown = false;
   modelViewDown = false;
+  modelViewHeld = null;
   payerRows = undefined;
   crossingReason = '';
   globalThis.fetch = plugin;
@@ -350,6 +355,39 @@ describe('Settings stages, previews and writes nothing', () => {
     } finally {
       running.account_order = previous;
     }
+  });
+
+  // The draft pick is built on the model view: until that view answers, the pick is still being
+  // read, not unavailable, and a listed account it cannot name yet is not offered for removal.
+  test('a slow model view leaves the pick reading and the listed order alone', async () => {
+    const previous = running.account_order;
+    running.account_order = { claude: { by: 'listed', accounts: ['acc_a'] } };
+    let release = () => {};
+    modelViewHeld = new Promise<void>((resolve) => (release = resolve));
+    try {
+      const page = await openSettings();
+      const order = () => document.querySelector('[data-list="accounts"]')!;
+      expect(document.body.textContent).toContain('Reading the pick for this model…');
+      expect(document.body.textContent).not.toContain('Preview unavailable');
+      expect(order().textContent).toContain('Reading settings…');
+      expect(order().querySelector('[aria-label^="Remove"]')).toBeNull();
+      await page.run(() => release());
+      await settle(700);
+      expect(document.body.textContent).not.toContain('Reading the pick for this model…');
+      expect(document.body.textContent).not.toContain('Preview unavailable');
+      expect(order().textContent).toContain('a•••');
+      page.unmount();
+      expect(writes()).toEqual([]);
+    } finally {
+      running.account_order = previous;
+    }
+  });
+
+  test('an unread model view is the reason the draft pick gives', async () => {
+    modelViewDown = true;
+    const page = await openSettings();
+    expect(document.body.textContent).toContain('Preview unavailable · ');
+    page.unmount();
   });
 
   // A rejected file can list a reference twice (plugin/policy TestRejectedPolicyDraft): each row

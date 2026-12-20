@@ -1272,8 +1272,8 @@ positions, never what was sent.
 `request` names a request without any of its content: `provider`, `model`, `client` (`claude`,
 `codex` or `other`, matching the format as the usage log names clients), `format` (the proxy's
 source format) and `purpose` (`main` or `side`). Optional fields are the raw `session` id and
-integer `input_tokens`, `body_bytes`, `attachments` and `max_output` up to 2,147,483,647 each.
-Only `max_output` requires a positive value. The remaining counts can be zero.
+integer `input_tokens` and `max_output` up to 2,147,483,647 each. Only `max_output` requires a
+positive value; `input_tokens` can be zero.
 
 - `decision` uses the same `decideLocked` as the scheduler. `CompareDraft` captures one time
   under the state lock and runs `simulateLocked` on the running policy and compiled draft.
@@ -1302,10 +1302,10 @@ Only `max_output` requires a positive value. The remaining counts can be zero.
 - `context`: the requested model's context limit under the draft, `tokens` and its `source`:
   `exact` (its own key), `normalized` (the key it matches with case and a `[...]` or `(...)`
   suffix dropped, in `key`), `family` (the built-in size for the prefix in `key`) or `unknown`
-  (`tokens` 0, no switch to it). The estimate is the greatest of `input_tokens`, the last turn's input,
-  cache read, cache creation and output combined, and `body_bytes / 3 + attachments * 1600`.
-  Add `max_output` or 32,000 to get `need_tokens`. Equality fits. The same estimate gates a
-  replacement. `context_fallback` shows the inherited limit after clearing an override.
+  (`tokens` 0, no switch to it). The estimate is the greater of `input_tokens` and the last turn's
+  input, cache read, cache creation and output combined; add `max_output` or 32,000 to get
+  `need_tokens`. Equality fits. The same estimate gates a replacement, where the real request also
+  counts its body bytes / 3 + attachments * 1600. `context_fallback` shows the inherited limit after clearing an override.
 - `effects`: what the real pick would do beyond choosing: `replace_model` when the walk replaces
   the requested model, `read_quota` when it reads quota first, and `bind_session` when it picks an
   account. The preview does none of it.

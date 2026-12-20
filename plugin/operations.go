@@ -85,8 +85,6 @@ type previewRequest struct {
 	Format      string `json:"format"`
 	Purpose     string `json:"purpose"`
 	Session     string `json:"session,omitempty"`
-	BodyBytes   *int64 `json:"body_bytes,omitempty"`
-	Attachments *int64 `json:"attachments,omitempty"`
 	MaxOutput   *int64 `json:"max_output,omitempty"`
 	InputTokens *int64 `json:"input_tokens,omitempty"`
 }
@@ -172,12 +170,6 @@ func previewResponse(body []byte) ([]byte, error) {
 		named.InputTokens = int(*req.InputTokens)
 	}
 	named.Session = req.Session
-	if req.BodyBytes != nil {
-		named.BodyBytes = int(*req.BodyBytes)
-	}
-	if req.Attachments != nil {
-		named.Attachments = int(*req.Attachments)
-	}
 	if req.MaxOutput != nil {
 		named.MaxOutput = int(*req.MaxOutput)
 	}
@@ -198,7 +190,7 @@ func previewResponse(body []byte) ([]byte, error) {
 		Effects:         effectsOf(d, walk),
 		Context:         previewContext{ContextLimit: simulation.Context},
 	}
-	if req.InputTokens != nil || req.BodyBytes != nil || req.Attachments != nil || req.MaxOutput != nil || req.Session != "" {
+	if req.InputTokens != nil || req.MaxOutput != nil || req.Session != "" {
 		need := int64(simulation.Need)
 		v.Preview.Context.NeedTokens = &need
 	}
@@ -388,7 +380,7 @@ func readRequest(n *yaml.Node) (previewRequest, *policy.Problem) {
 	if problem != nil {
 		return req, problem
 	}
-	sizes := map[string]**int64{"input_tokens": &req.InputTokens, "body_bytes": &req.BodyBytes, "attachments": &req.Attachments, "max_output": &req.MaxOutput}
+	sizes := map[string]**int64{"input_tokens": &req.InputTokens, "max_output": &req.MaxOutput}
 	text := map[string]*string{"session": &req.Session, "provider": &req.Provider, "model": &req.Model, "client": &req.Client, "format": &req.Format, "purpose": &req.Purpose}
 	for _, name := range names {
 		value, path := fields[name], "request."+name

@@ -7,6 +7,7 @@ import type {
 } from '@/types';
 import type { Effective } from '@/types/policy.gen';
 import { buildLedgerPick, type LedgerPick } from '../pickModel';
+import type { QuotaPilotPickState } from './useQuotaPilotPick';
 import * as drafts from '../settingsDraft';
 import {
   checkSave,
@@ -359,15 +360,15 @@ export type DraftPickState =
 /**
  * The pick a new session on the model would meet under the draft, from the plugin's own preview,
  * beside the serving view the Ledger reads, with the model's context window under both and, for a
- * conversation of `inputTokens`, what a fit check counts for it. Read again when the draft, the
- * model, the size or the snapshot (`after`) changes. Previewing binds, reads and writes nothing.
+ * conversation of `inputTokens`, what a fit check counts for it. Waits for that view (`active`),
+ * and says why when it cannot be read. Read again when the draft, the model, the size or the view,
+ * which follows each snapshot, changes. Previewing binds, reads and writes nothing.
  */
 export function useDraftPick(
   editor: PolicyEditor,
   provider: string,
   model: string,
-  after: number | null,
-  active: LedgerPick | null,
+  active: QuotaPilotPickState,
   inputTokens?: number,
   session = '',
   maxOutput?: number
@@ -378,29 +379,27 @@ export function useDraftPick(
     body && editor.save.phase !== 'other_server' && provider && model
       ? JSON.stringify([provider, model, session, inputTokens, maxOutput, body])
       : '';
+  const serving = active.status === 'live' ? active.pick.inventory : null;
   const [result, setResult] = useState<{ asked: string; state: DraftPickState } | null>(null);
 
   useEffect(() => {
-    if (!key || !body || !asked) return;
+    if (!key || !body || !asked || !serving) return;
     let disposed = false;
     const timer = setTimeout(() => {
       quotaPilotApi
         .previewPolicy(body, provider, model, inputTokens, session, maxOutput)
         .then((verdict) => {
           if (disposed) return;
-          const state: DraftPickState = verdict.decision && active
+          const state: DraftPickState = verdict.decision
             ? {
                 status: 'live',
-                pick: buildLedgerPick({ serving: active.inventory, preview: verdict.decision }),
+                pick: buildLedgerPick({ serving, preview: verdict.decision }),
                 errors: verdict.errors,
                 steps: verdict.steps,
                 context: verdict.context,
                 comparison: verdict.comparison,
                 running: verdict.comparison?.decision
-                  ? buildLedgerPick({
-                      serving: active.inventory,
-                      preview: verdict.comparison.decision,
-                    })
+                  ? buildLedgerPick({ serving, preview: verdict.comparison.decision })
                   : null,
                 runningContext: verdict.comparison?.context ?? null,
               }
@@ -421,9 +420,11 @@ export function useDraftPick(
     };
     // `body` is in `asked`, as text.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, asked, after, active]);
+  }, [key, asked, serving]);
 
   if (!asked) return { status: 'idle' };
+  if (active.status === 'unavailable')
+    return { status: 'unavailable', failure: active.failure, errors: [] };
   if (result?.asked !== asked) return { status: 'loading' };
   return result.state;
 }

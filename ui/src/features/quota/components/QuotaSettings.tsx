@@ -555,15 +555,7 @@ function Editor({
   const now = nowProp ?? tick;
   const after = snapshot?.generatedAtMs ?? null;
   const active = useQuotaPilotPick(modelChoice(provider, model), '', after);
-  const draftPick = useDraftPick(
-    editor,
-    provider,
-    model,
-    after,
-    active.status === 'live' ? active.pick : null,
-    undefined,
-    session
-  );
+  const draftPick = useDraftPick(editor, provider, model, active, undefined, session);
   const root = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<Focus>(null);
 
@@ -780,7 +772,7 @@ function AccountOrder({
             onRemove={
               listed.length > 1
                 ? (index) => editor.change((policy) => drafts.removeListed(policy, provider, index))
-                : !byReference.has(listed[0])
+                : view && !byReference.has(listed[0])
                   ? () =>
                       editor.change((p) => drafts.setOrderMethod(p, provider, 'reset_first', []))
                   : undefined

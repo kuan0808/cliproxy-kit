@@ -716,6 +716,10 @@ func offers(s *State) map[string][]string {
 	return got
 }
 
+// A real request counts its body bytes over three and 1,600 tokens per attachment, plus the room
+// it asks for its answer: 3,000 bytes, one image and 400 tokens of answer need 1,000 + 1,600 + 400
+// = 3,000 tokens (docs/architecture.md). It fits a 3,000-token replacement and not a 2,999-token
+// one, and a preview naming the same 2,600 input tokens and answer room agrees with the real pick.
 func TestContextEstimateAtTheRouteBoundary(t *testing.T) {
 	for _, limit := range []int{3000, 2999} {
 		s, _, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}})
@@ -723,10 +727,36 @@ func TestContextEstimateAtTheRouteBoundary(t *testing.T) {
 		cfg.ContextLengths = map[string]int{opus: limit}
 		s.SetConfig(cfg)
 		in.BodyBytes, in.Attachments, in.MaxOutput = 3000, 1, 400
-		sim, _, _ := s.CompareDraft(cfg, DraftRequest{Provider: "claude", Model: fable, Main: true, BodyBytes: 3000, Attachments: 1, MaxOutput: 400})
+		sim, _, _ := s.CompareDraft(cfg, DraftRequest{Provider: "claude", Model: fable, Main: true, InputTokens: 2600, MaxOutput: 400})
 		route := s.Route(in)
-		if sim.Need != 3000 || (sim.Decision.Model == opus) != (limit == 3000) || route.Handled != (limit == 3000) {
+		if route.Handled != (limit == 3000) || route.Handled && route.Model != opus {
+			t.Fatalf("limit %d: route %+v", limit, route)
+		}
+		if sim.Need != 3000 || (sim.Decision.Model == opus) != route.Handled {
 			t.Fatalf("limit %d: preview %+v, route %+v", limit, sim, route)
+		}
+	}
+}
+
+// A route the user chose to another provider, which transfer off suspends, sends neither there nor
+// down the requested model's order: the router leaves the request on the model it asks for, and
+// the draft preview, the running comparison and the model view predict that model too.
+func TestASuspendedRoutePredictsTheRequestedModel(t *testing.T) {
+	s, c, in := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}})
+	s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: claudes[0], RequestedAt: c.t})
+	if ack := s.Apply(Command{CommandID: "r1", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "route", Provider: "codex", Model: sol}); ack.Status != "applied" {
+		t.Fatalf("route ack = %+v", ack)
+	}
+	cfg := s.Config()
+	cfg.Transfer = TransferOff
+	s.SetConfig(cfg)
+	if d := s.Route(in); d.Handled {
+		t.Fatalf("a suspended route was routed: %+v", d)
+	}
+	draft, running, _ := s.CompareDraft(cfg, DraftRequest{Provider: "claude", Model: fable, Session: "s1", Main: true})
+	for _, d := range []Decision{draft.Decision, running.Decision, *s.LiveLedger("claude", fable, "s1").Preview} {
+		if d.Model != fable {
+			t.Fatalf("suspended route prediction %+v, want %s", d, fable)
 		}
 	}
 }

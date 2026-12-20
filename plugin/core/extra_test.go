@@ -736,3 +736,16 @@ func TestLongPollingCannotAuthorizeOldExtraUsage(t *testing.T) {
 		t.Errorf("old allowance granted %s to %s", d.ExtraUsagePermission, d.AuthID)
 	}
 }
+
+// Only a standard-mode automatic rule can pay for the standard main turn a preview models, so a
+// fast-mode rule alone leaves nothing to assume.
+func TestAFastModeRuleAssumesNoPayerOfAStandardTurn(t *testing.T) {
+	f := newExtraFix(t)
+	r := f.rule("c", xOpus)
+	r.Mode = ModeFast
+	f.rules(r)
+	draft, live, _ := f.s.CompareDraft(f.s.Config(), DraftRequest{Provider: "claude", Model: xOpus, Main: true})
+	if draft.Decision.AssumesNoPayer || live.Decision.AssumesNoPayer {
+		t.Fatalf("a fast-mode rule assumed a payer: %+v", draft.Decision)
+	}
+}

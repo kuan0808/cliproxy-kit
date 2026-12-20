@@ -331,6 +331,7 @@ func TestOperationsRejectSecretsAndConversations(t *testing.T) {
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude-opus-5-5","client":"claude","format":"claude"}}`, 400, `[{"path":"request.purpose","code":"required"}]`},
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude opus","client":"claude","format":"claude","purpose":"main"}}`, 400, `[{"path":"request.model","code":"invalid_name"}]`},
 		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude-opus-5-5","client":"claude","format":"claude","purpose":"main","input_tokens":2147483648}}`, 400, `[{"path":"request.input_tokens","code":"out_of_range"}]`},
+		{previewPath, `{` + draft + `,"request":{"provider":"claude","model":"claude-opus-5-5","client":"claude","format":"claude","purpose":"main","body_bytes":3000}}`, 400, `[{"path":"request","code":"unknown_field"}]`},
 		{previewPath, `{` + draft + `,"request":{"max_output":0}}`, 400, `[{"path":"request.max_output","code":"out_of_range"}]`},
 		{previewPath, `{` + draft + `}`, 400, `[{"path":"request","code":"required"}]`},
 		{previewPath, `{"schema_version":1,"policy":{"recovery":{"first_rest_minutes":40,"max_rest_minutes":20}},"request":` + opusRequest + `}`, 422, `[{"path":"policy.recovery.first_rest_minutes","code":"above_max_rest"}]`},
@@ -412,7 +413,7 @@ func TestPreviewOperation(t *testing.T) {
 				`{"tokens":200000,"source":"exact","key":"claude-opus-5-5","need_tokens":280000}`},
 			{`{"context_lengths":{"claude-opus-5-5":200000}}`, strings.Replace(opusRequest, `claude-opus-5-5`, `Claude-Opus-5-5[1m]`, 1),
 				`{"tokens":200000,"source":"normalized","key":"claude-opus-5-5"}`},
-			{`{"context_lengths":{"claude-opus-5-5":3000}}`, strings.Replace(opusRequest, `"main"`, `"main","input_tokens":1,"body_bytes":3000,"attachments":1,"max_output":400`, 1),
+			{`{"context_lengths":{"claude-opus-5-5":3000}}`, strings.Replace(opusRequest, `"main"`, `"main","input_tokens":2600,"max_output":400`, 1),
 				`{"tokens":3000,"source":"exact","key":"claude-opus-5-5","need_tokens":3000}`},
 			{`{}`, strings.Replace(opusRequest, `claude-opus-5-5`, `claude-mystery`, 1), `{"tokens":0,"source":"unknown"}`},
 		} {

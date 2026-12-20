@@ -87,16 +87,7 @@ export function LimitsSection({
     reserve <= MAX_INPUT_TOKENS
       ? reserve
       : undefined;
-  const draftPick = useDraftPick(
-    editor,
-    provider,
-    model,
-    after,
-    active.status === 'live' ? active.pick : null,
-    inputTokens,
-    session,
-    maxOutput
-  );
+  const draftPick = useDraftPick(editor, provider, model, active, inputTokens, session, maxOutput);
   const comparison = draftPick.status === 'live' ? draftPick.comparison : null;
   const events = comparison?.events;
   const deadline = (key: 'move' | 'return' | 'retry' | 'rest') => {
