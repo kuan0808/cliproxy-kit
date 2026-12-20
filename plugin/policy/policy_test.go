@@ -49,10 +49,10 @@ func TestRejectedPolicyDraft(t *testing.T) {
   idle_poll_minutes: 2.5
   context_lengths: {m-1: 0}
   account_order: {claude: {by: listed, accounts: [acc_a1, acc_b2, acc_b2]}, codex: {by: listed, accounts: [acc_x]}}
-  claude_extra_usage: [{model: claude-opus-5-5, account_reference: acc_x, mode: fast}]
+  claude_extra_usage: [{model: claude-opus-5-5, account_reference: acc_x, mode: fast, payer_scope: team-laptop}]
 `))
 	want := `{"account_order":{"claude":{"accounts":["acc_a1","acc_b2","acc_b2"],"by":"listed"},"codex":{"accounts":["acc_x"],"by":"listed"}},` +
-		`"claude_extra_usage":[{"account_reference":"acc_x","automatic":false,"manual":false,"mode":"fast","model":"claude-opus-5-5","payer_scope":null}],` +
+		`"claude_extra_usage":[{"account_reference":"acc_x","automatic":false,"manual":false,"mode":"fast","model":"claude-opus-5-5","payer_scope":"team-laptop"}],` +
 		`"context_lengths":{"m-1":0},"idle_poll_minutes":2.5,"max_rest_minutes":60,"min_five_hour_left_percent":0}`
 	var draft map[string]any
 	if problem == nil || problem.Path != "policy.min_five_hour_left_percent" || json.Unmarshal(got.Draft, &draft) != nil {
@@ -79,10 +79,32 @@ func TestRejectedPolicyDraft(t *testing.T) {
 		"policy: {account_order: {claude: {by: newest}}}",
 		"policy: {account_order: {claude: {by: listed, accounts: [acc_a1], extra: 1}}}",
 		"policy: {claude_extra_usage: [5]}",
+		"policy: {claude_extra_usage: [{model: claude-opus-5-5, account_reference: acc_x, mode: standard}]}",
+		"policy: {account_order: {claude: {by: listed}}}",
+		"policy: {fallback_map: {'claude:m-1': [{model: m-2, mode: ask}]}}",
 		"policy: {transfer: {mode: suggest, remind_below_percent: 5}, switching: {refill_soon_minutes: yes}}",
 	} {
 		if got, problem := policy.Read([]byte(doc)); problem == nil || got.Draft != nil {
 			t.Fatalf("%q: %v, draft %s", doc, problem, got.Draft)
+		}
+	}
+}
+
+// The draft keeps each mapping in the file's order, so the compiler's check of the draft names the
+// rejected entry at the same place the file's rejection does, out-of-order names included.
+func TestRejectedPolicyDraftKeepsTheFileOrder(t *testing.T) {
+	for _, doc := range []string{
+		"policy: {context_lengths: {claude-sonnet-4-5: 200000, claude-haiku-4-5: 0}}",
+		"policy: {account_order: {codex: {by: most_left}, claude: {by: listed, accounts: [acc_a1, acc_a1]}}}",
+		"policy: {fallback_map: {'claude:z-1': [{provider: claude, model: y-1, mode: auto}], 'claude:a-1': [{provider: claude, model: a-1, mode: auto}]}}",
+	} {
+		got, problem := policy.Read([]byte(doc))
+		var node yaml.Node
+		if problem == nil || yaml.Unmarshal(got.Draft, &node) != nil {
+			t.Fatalf("%q: %v, draft %s", doc, problem, got.Draft)
+		}
+		if _, problems := policy.Compile(node.Content[0]); len(problems) == 0 || *problems[0] != *problem {
+			t.Fatalf("%q rejected at %v, its draft %s at %v", doc, problem, got.Draft, problems)
 		}
 	}
 }

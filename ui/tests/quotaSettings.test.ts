@@ -292,6 +292,35 @@ const openSettings = async () => {
 };
 
 describe('Settings stages, previews and writes nothing', () => {
+  // A rejected file can list a reference twice (plugin/policy TestRejectedPolicyDraft): each row
+  // stays its own, so removing one repeat leaves the order as the owner means it.
+  test('a listed order repeating a reference shows each row and removes one repeat', async () => {
+    const saved = running.account_order;
+    running.account_order = { claude: { by: 'listed', accounts: ['acc_b', 'acc_a', 'acc_a'] } };
+    const errors: unknown[][] = [];
+    const error = console.error;
+    console.error = (...args: unknown[]) => errors.push(args);
+    try {
+      const page = await openSettings();
+      const remove = () => [
+        ...document.querySelectorAll<HTMLElement>('[aria-label="Remove a•••"]'),
+      ];
+      expect(remove().length).toBe(2);
+      await page.run(() => remove()[1].click());
+      await settle(700);
+      expect(lastBody('validate').policy.account_order.claude).toEqual({
+        by: 'listed',
+        accounts: ['acc_b', 'acc_a'],
+      });
+      expect(remove().length).toBe(1);
+      expect(errors.filter((args) => String(args[0]).includes('same key'))).toEqual([]);
+      page.unmount();
+    } finally {
+      console.error = error;
+      running.account_order = saved;
+    }
+  });
+
   test('a move by button keeps focus, is announced and marks the draft everywhere (P2-7, P2-11)', async () => {
     const page = await openSettings();
     const text = () => document.body.textContent ?? '';

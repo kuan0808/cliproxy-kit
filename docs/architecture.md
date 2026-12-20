@@ -1247,7 +1247,7 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 
 | Route | Request | Answer |
 | --- | --- | --- |
-| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files), the last accepted values in `effective` (payer rules included while a rejection suspends them) and, after a rejected reload, the file's policy in `file`: every value as written, the rejected one included, defaults for fields left out, and no `file` when any name or value is one the editor cannot hold. |
+| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files), the last accepted values in `effective` (payer rules included while a rejection suspends them) and, after a rejected reload, the file's policy in `file`: every value as written in the file's order, the rejected one included, defaults for optional fields left out, and no `file` when the editor cannot hold all of it (an unknown name, a repeated name, a required field left out or a value of another kind). |
 | `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `timing` for a valid draft (`stale_after_minutes`, twice its `idle_poll_minutes` plus 5, and `idle_pause_minutes`, 15), `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
 

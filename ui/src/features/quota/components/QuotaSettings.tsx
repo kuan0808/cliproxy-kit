@@ -620,10 +620,11 @@ function AccountOrder({
       {order.by === 'listed' ? (
         <>
           <OrderedList
-            items={listed.map((reference) => {
+            items={listed.map((reference, index) => {
               const row = byReference.get(reference);
+              const repeat = listed.slice(0, index).filter((r) => r === reference).length;
               return {
-                key: reference,
+                key: repeat ? `${reference}#${repeat}` : reference,
                 name: row ? row.label : t('quota_settings.unknown_account'),
                 detail: row
                   ? rowFacts(row.id)

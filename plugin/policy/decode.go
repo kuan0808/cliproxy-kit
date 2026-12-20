@@ -1,8 +1,10 @@
 package policy
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"regexp"
@@ -204,11 +206,13 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, []*Problem) {
 
 // draft is a rejected policy as an editor can hold it: every value as written, a value the compiler
 // turns away included, so the editor shows it where it is wrong, and the default for a field left
-// out. Nil when the editor cannot hold all of it: a policy that is not a mapping, or any name the
-// schema does not know, name written twice, or value not of the kind its field takes, so a save
-// from the editor never drops part of the file unannounced.
+// out. Each mapping keeps the file's order, so a problem the editor's check of it finds has the
+// path the file's rejection named. Nil when the editor cannot hold all of it: a policy that is not
+// a mapping, or any name the schema does not know, name written twice, required field left out, or
+// value not of the kind its field takes, so a save from the editor never drops part of the file
+// unannounced.
 func draft(n *yaml.Node) json.RawMessage {
-	value, ok := lenient(n, contract["policy"]).(map[string]any)
+	value, ok := lenient(n, contract["policy"]).(*ordered)
 	if !ok {
 		return nil
 	}
@@ -250,26 +254,30 @@ func lenient(n *yaml.Node, f *field) any {
 				panic(err)
 			}
 		}
-		obj := map[string]any{}
+		obj := &ordered{values: map[string]any{}}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k := n.Content[i]
 			sub := f.Properties[k.Value]
 			if item != nil {
 				sub = item
 			}
-			if _, twice := obj[k.Value]; twice || k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" || sub == nil {
+			if _, twice := obj.values[k.Value]; twice || k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" || sub == nil {
 				return nil
 			}
 			value := lenient(n.Content[i+1], sub)
 			if value == nil {
 				return nil
 			}
-			obj[k.Value] = value
+			obj.set(k.Value, value)
 		}
-		for k, sub := range f.Properties {
-			if _, ok := obj[k]; !ok {
-				obj[k] = defaultValue(sub)
+		for _, k := range slices.Sorted(maps.Keys(f.Properties)) {
+			if _, ok := obj.values[k]; ok {
+				continue
 			}
+			if slices.Contains(f.Required, k) {
+				return nil
+			}
+			obj.set(k, defaultValue(f.Properties[k]))
 		}
 		return obj
 	case f.Type == "array":
@@ -305,6 +313,40 @@ func lenient(n *yaml.Node, f *field) any {
 		}
 		return n.Value
 	}
+}
+
+// ordered is a mapping that writes its names as JSON in the order they were set.
+type ordered struct {
+	keys   []string
+	values map[string]any
+}
+
+func (o *ordered) set(key string, value any) {
+	o.keys = append(o.keys, key)
+	o.values[key] = value
+}
+
+func (o *ordered) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, k := range o.keys {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		key, err := json.Marshal(k)
+		if err != nil {
+			return nil, err
+		}
+		value, err := json.Marshal(o.values[k])
+		if err != nil {
+			return nil, err
+		}
+		b.Write(key)
+		b.WriteByte(':')
+		b.Write(value)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
 }
 
 // fitting is the variant a mapping no variant takes was written for: the object variant that has a

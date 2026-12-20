@@ -215,7 +215,7 @@ func TestARejectedDraftKeepsAnInvalidAccountOrder(t *testing.T) {
 	_, doc := operation(t, http.MethodGet, schemaPath, "", nil)
 	active := doc.Get("active")
 	if active.Get("rejection").Raw != `{"path":"policy.min_five_hour_left_percent","code":"out_of_range"}` ||
-		active.Get("file.account_order.claude").Raw != `{"accounts":["acc_a1","acc_b2","acc_b2"],"by":"listed"}` {
+		active.Get("file.account_order.claude").Raw != `{"by":"listed","accounts":["acc_a1","acc_b2","acc_b2"]}` {
 		t.Fatalf("rejected %s", active.Raw)
 	}
 	floor := strings.Replace(active.Get("file").Raw, `"min_five_hour_left_percent":0`, `"min_five_hour_left_percent":25`, 1)
