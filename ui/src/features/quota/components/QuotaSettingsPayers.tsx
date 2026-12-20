@@ -13,6 +13,7 @@ import {
   payerRules,
   payerText,
   permissionText,
+  problemText,
   sentences,
 } from '../settingsFields';
 import styles from './QuotaSettings.module.scss';
@@ -32,11 +33,11 @@ function problemWords(t: TFunction, problem: QuotaPilotPolicyProblem) {
   if (problem.code === 'duplicate_rule' || problem.code === 'duplicate_item')
     return t('quota_settings.payer_duplicate');
   const key = /\]\.(\w+)$/.exec(problem.path)?.[1] ?? '';
-  if (key === 'mode') return t('quota_settings.payer_mode_invalid', { code: problem.code });
+  if (key === 'mode') return t('quota_settings.payer_mode_invalid');
   const named = [...payerFields, 'manual', 'automatic'].includes(key);
   return t('quota_settings.payer_invalid', {
     field: t(named ? `quota_settings.payer_${key}` : 'quota_settings.payer_this_rule'),
-    code: problem.code,
+    reason: problemText(t, problem, undefined, undefined, { max: null }),
   });
 }
 const addId = 'settings-payer-add';

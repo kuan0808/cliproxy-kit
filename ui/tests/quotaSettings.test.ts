@@ -754,6 +754,51 @@ describe('Settings follows the running status the Ledger shows', () => {
     expect(writes()).toEqual([]);
     page.unmount();
   });
+
+  // Rejections a file edited outside the page can bring, by the path and code plugin/policy
+  // answers for them: each names where the problem is and what to change, never the code.
+  const rejections = [
+    {
+      problem: { path: 'settings', code: 'duplicate_key' },
+      en: 'Plugin settings · The same name appears twice. Keep only one.',
+      zh: '外掛設定 · 同一個名稱出現兩次。請只留一個。',
+    },
+    {
+      problem: { path: 'policy', code: 'unknown_field' },
+      en: 'policy · Holds a name Quota Pilot does not know. Remove it or correct its spelling.',
+      zh: 'policy · 有 Quota Pilot 不認得的名稱。請移除或修正拼字。',
+    },
+    {
+      problem: { path: 'policy.fallback_map[*][1].mode', code: 'cross_provider_auto' },
+      en: 'Replacement models › an entry › step 2 › mode · A step on another provider never switches on its own. Set its mode to ask.',
+      zh: '替代模型 › 其中一項 › 第 2 步 › mode · 跨供應商的步驟不會自動切換。請把模式改成 ask。',
+    },
+    {
+      problem: { path: 'policy.account_order[0]', code: 'unsupported_provider' },
+      en: 'Account order › entry 1 · Only Claude and Codex work here. Choose one of them.',
+      zh: '帳號順序 › 第 1 項 · 這裡只支援 Claude 和 Codex。請改選其中之一。',
+    },
+  ];
+  for (const language of ['en', 'zh-TW'] as const)
+    test(`a reload rejected from the file says where and why, in ${language}`, async () => {
+      const page = await openSettings();
+      try {
+        await act(async () => {
+          await i18n.changeLanguage(language);
+        });
+        const text = () => document.body.textContent ?? '';
+        for (const { problem, en, zh } of rejections) {
+          policyStatus = { ...snapshot.policy, rejection: problem };
+          await page.run(() => document.dispatchEvent(new Event('visibilitychange')));
+          await settle(700);
+          expect(text()).toContain(language === 'en' ? `Not applied. ${en}` : `未生效。${zh}`);
+          expect(text()).not.toContain(problem.code);
+        }
+      } finally {
+        page.unmount();
+        await i18n.changeLanguage('en');
+      }
+    });
 });
 
 /**
@@ -1317,7 +1362,9 @@ describe('Claude extra usage in Settings', () => {
     await settle(400);
     // Rows 1 and 2 are blank and alike, but a row with its own problem is never compared.
     expect(errorOf(payer('model', 3).id).error).toContain('already have a rule');
-    expect(errorOf(payer('model', 2).id).error).toBe('Check Exact Claude model (invalid_name).');
+    expect(errorOf(payer('model', 2).id).error).toBe(
+      'Exact Claude model · Not a valid name. Use the full model or provider name, without spaces.'
+    );
     for (const n of [3, 2]) await page.run(() => byText(document, `Remove rule ${n}`)!.click());
     await settle(400);
     expect(errorOf(payer('model', 1).id).error).toContain('already have a rule');

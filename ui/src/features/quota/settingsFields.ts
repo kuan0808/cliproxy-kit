@@ -103,8 +103,64 @@ export function problemText(
       return t('quota_settings.error_above_max_rest', {
         max: typeof draft.max === 'number' ? amount(t, draft.max, 'minutes', locale) : '',
       });
+    case 'duplicate_rule':
+      return t('quota_settings.payer_duplicate');
   }
-  return t('quota_settings.error_other', { code: problem.code });
+  return t(`quota_settings.reason_${problem.code}`, {
+    defaultValue: t('quota_settings.error_other'),
+  });
+}
+
+/** The page's name for a setting, by its first name in the file. */
+const SECTIONS: Record<string, string> = {
+  account_order: 'quota_settings.find_account_order',
+  fallback_map: 'quota_settings.find_fallback_map',
+  context_lengths: 'quota_settings.card_context',
+  transfer: 'quota_settings.find_transfer',
+  claude_extra_usage: 'quota_settings.payer_title',
+};
+
+/**
+ * Where a problem is: a field's label on the page, else the setting as the file writes it, with
+ * its section's name on the page and each entry counted from 1. A replacement order's second
+ * index is its step.
+ */
+export function problemPlace(t: TFunction, path: string) {
+  if (path === 'settings') return t('quota_settings.place_settings');
+  const name = path.replace(/^policy\./, '');
+  if (
+    (LIMIT_FIELDS.includes(name) && name !== 'context_lengths') ||
+    name === 'transfer.remind_below_percent'
+  )
+    return t(fieldKey(name));
+  const [head = name, ...rest] = name.match(/[^.[\]]+|\[[^\]]*\]/g) ?? [];
+  let indexes = 0;
+  return [
+    SECTIONS[head] ? t(SECTIONS[head]) : head,
+    ...rest.map((part) => {
+      if (!part.startsWith('[')) return part;
+      const index = indexes++;
+      if (part === '[*]') return t('quota_settings.place_any');
+      const step = head === 'fallback_map' && index === 1;
+      return t(`quota_settings.place_${step ? 'step' : 'item'}`, {
+        n: Number(part.slice(1, -1)) + 1,
+      });
+    }),
+  ].join(' › ');
+}
+
+/** A compiler problem no field holds, as one line: where it is, then what is wrong. */
+export function problemLine(
+  t: TFunction,
+  problem: QuotaPilotPolicyProblem,
+  field: QuotaPilotPolicyField | undefined,
+  draft: { max: unknown },
+  locale?: string
+) {
+  return [
+    problemPlace(t, problem.path),
+    problemText(t, problem, undefined, field, draft, locale),
+  ].join(' · ');
 }
 
 export const payerFields = ['model', 'account_reference', 'payer_scope'] as const;

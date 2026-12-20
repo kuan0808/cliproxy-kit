@@ -8,7 +8,8 @@
 
 Open **Settings** in Quota Pilot. Change a field to preview the pick. **Save** writes only
 `plugins.configs.quota-pilot.policy` through CLIProxyAPI. The page shows when the running
-revision matches your draft. If the plugin rejects it, correct the field and save again.
+revision matches your draft. If the plugin rejects it, the page names the setting and what to
+change: correct it and save again.
 **Check again** reads the result without repeating the write.
 
 For file edits, keep the other host and plugin settings in place. This example checks quota

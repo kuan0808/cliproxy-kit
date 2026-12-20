@@ -23,6 +23,7 @@ import {
   payerId,
   payerRules,
   payerText,
+  problemLine,
   problemsByField,
   problemText,
   sentences,
@@ -408,7 +409,7 @@ export function QuotaSettings({
         </fieldset>
       )}
 
-      {ready && <ProblemList problems={loose} />}
+      {ready && <ProblemList problems={loose} editor={editor} />}
       {editor.history && (
         <ActionBar
           editor={editor}
@@ -1237,41 +1238,35 @@ function OrderedList({
   );
 }
 
-/** The plugin's problems with the draft that no field here holds, by path and code. */
-function ProblemList({ problems }: { problems: QuotaPilotPolicyProblem[] }) {
+/** The plugin's problems with the draft that no field here holds, each where it is and why. */
+function ProblemList({
+  problems,
+  editor,
+}: {
+  problems: QuotaPilotPolicyProblem[];
+  editor: PolicyEditor;
+}) {
   const { t } = useTranslation();
   if (problems.length === 0) return null;
   return (
     <div className={styles.problems} id="settings-problems" tabIndex={-1} role="status">
       {problems.map((problem) => (
         <p key={`${problem.path}|${problem.code}`} className={styles.warn}>
-          {t('quota_settings.problem', { path: problem.path, code: problem.code })}
+          {problemWords(t, problem, editor)}
         </p>
       ))}
     </div>
   );
 }
 
-function rejectionText(
+function problemWords(
   t: ReturnType<typeof useTranslation>['t'],
   problem: QuotaPilotPolicyProblem,
   editor: PolicyEditor
 ) {
-  const path = problem.path.replace(/^policy\./, '');
-  const field = editor.schema?.fields[path];
-  const label = LIMIT_FIELDS.includes(path) && path !== 'context_lengths'
-    ? t(fieldKey(path))
-    : path.startsWith('fallback_map')
-      ? t('quota_settings.find_fallback_map')
-      : path.startsWith('context_lengths')
-        ? t('quota_settings.card_context')
-        : t('quota_settings.title');
-  const detail = problem.code === 'automatic_cycle'
-    ? t('quota_settings.cycle')
-    : problemText(t, problem, undefined, field, {
-        max: editor.history?.draft.recovery.max_rest_minutes,
-      });
-  return [label, detail].join(' · ');
+  return problemLine(t, problem, editor.schema?.fields[problem.path.replace(/^policy\./, '')], {
+    max: editor.history?.draft.recovery.max_rest_minutes,
+  });
 }
 
 function ActionBar({
@@ -1295,7 +1290,7 @@ function ActionBar({
   const locked = editor.locked;
   const { save, schema } = editor;
   const rejected = save.phase === 'rejected' ? save.problem : schema?.active.rejection;
-  const reason = rejected && rejectionText(t, rejected, editor);
+  const reason = rejected && problemWords(t, rejected, editor);
   const check = save.phase === 'unconfirmed';
   const message = save.phase === 'idle'
     ? editor.checkFailure

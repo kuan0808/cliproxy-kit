@@ -6,7 +6,7 @@
 
 ## 設定
 
-在 Quota Pilot 的**設定**修改欄位就能預覽挑選結果。按**儲存**後，CLIProxyAPI 只會寫入 `plugins.configs.quota-pilot.policy`。頁面確認執行中的設定與草稿一致後，會顯示已生效。如果外掛拒絕套用，請依原因修正後再儲存。按**重新檢查**只會讀取結果。
+在 Quota Pilot 的**設定**修改欄位就能預覽挑選結果。按**儲存**後，CLIProxyAPI 只會寫入 `plugins.configs.quota-pilot.policy`。頁面確認執行中的設定與草稿一致後，會顯示已生效。如果外掛拒絕套用，頁面會指出是哪個設定、該怎麼改，修正後再儲存。按**重新檢查**只會讀取結果。
 
 也可以直接編輯 `config.yaml`，保留其他設定。這個範例每 90 分鐘讀取一次額度。所有提供 Fable 的帳號都用完時，先試 Claude 的 Opus。輪到 Codex 時，額度列可以讓你選用 Astra。
 
