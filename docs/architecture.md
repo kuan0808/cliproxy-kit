@@ -1702,9 +1702,10 @@ that included quota for the main model is used up. An unknown or stale reading h
 Only `reason_code: conditional` with opaque `targets` offers **Prefer** between turns. Each target
 must still serve the models, with fresh evidence of extra usage left. Claude may charge for it.
 Other codes give a reason without a button. The band also hides the button on its own: for a
-session on a non-Claude account it says extra usage applies only to Claude accounts, and after
-the owner changes model it asks for a turn on the new model first, since the offer was read for
-the last main request's model. A pending choice names its masked target via `chosen` and counts
+session on a non-Claude account it says extra usage applies only to Claude accounts, for a 1M
+selection (`[1m]`) it gives the variant reason, and when the selected model differs from the one
+the last main request asked for it asks for a turn on the new model first, since the offer was
+read for that request's model. A pending choice names its masked target via `chosen` and counts
 down to the server deadline. The band uses English or Traditional Chinese for this line, and for
 the notices of a choice sent from it (sending, not confirmed, a proxy restart, no answer),
 according to the process locale; the rest of the band stays English. An older band ignores the

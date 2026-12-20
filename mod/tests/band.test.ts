@@ -2916,6 +2916,25 @@ for (const [lang, words] of [
     // The 1M beta on the same model is a variant.
     selectedModel = 'opus[1m]'
     expect(await reason()).toContain(zh ? '這個模型變體不適用額外用量偏好' : 'This model variant cannot use the extra usage preference')
+    // A literal 1M request and an alias kept since the last turn are variants, not a change.
+    const variant = zh ? '這個模型變體不適用額外用量偏好' : 'This model variant cannot use the extra usage preference'
+    const sent = (asked: string, served: string) => ({
+      ...doc, sequence: snapshot.sequence + 1, sessions: { s1: {
+        ...doc.sessions.s1!, model: served, requested_model: asked,
+        extra_offer: { selector, reason_code: 'extra_model_variant' },
+      } },
+    })
+    for (const [asked, served] of [['claude-opus-5-5[1m]', 'claude-opus-5-5[1m]'], ['opus', 'claude-opus-5-5']] as const) {
+      selectedModel = asked
+      snapshot = sent(asked, served)
+      const text = await reason()
+      expect(text).toContain(variant)
+      expect(text).not.toMatch(/Send a turn|先用這個模型/)
+    }
+    // Back to the plain model after a 1M turn is a change: the variant no longer applies.
+    selectedModel = 'claude-opus-5-5'
+    snapshot = sent('claude-opus-5-5[1m]', 'claude-opus-5-5[1m]')
+    expect(await reason()).toContain(zh ? '先用這個模型送出一輪對話' : 'Send a turn on this model first')
     // Routed to Codex, the plugin says variant; the account is the reason.
     selectedModel = doc.sessions.s1!.model
     snapshot = {
