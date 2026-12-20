@@ -61,15 +61,16 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     view === 'settings',
     live ? `${live.bootId}|${JSON.stringify(live.policy)}` : ''
   );
-  const dirty = editor.dirty && !('sent' in editor.save) && editor.save.phase !== 'saving';
+  const unwritten = editor.dirty && editor.save.phase !== 'pending';
+  const dirty = unwritten && !('sent' in editor.save) && editor.save.phase !== 'saving';
   const notice = settingsNotice(t, editor);
   useEffect(() => {
-    if (!dirty) return;
+    if (!unwritten) return;
     // Protect unsaved edits when leaving the page.
     const guard = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty]);
+  }, [unwritten]);
 
   const { types, counts, sessions, attention, resting } = useMemo(() => {
     const providers = Object.entries(live?.providers ?? {}).filter(
@@ -314,7 +315,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
               pickTab(provider);
               pickView('usage');
             }}
-            draftDirty={dirty}
+            draftDirty={unwritten}
           />
         )}
       </section>

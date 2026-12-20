@@ -1654,3 +1654,77 @@ test('signing in again after a refused request keeps edits without saving them',
     page.unmount();
   }
 });
+
+describe('Leaving the page while a save is unresolved', () => {
+  const headers = { ETag: '"a"', 'X-CPA-SERVER-ID': 'lab' };
+  let dropWrite = true;
+  let readsDown = false;
+  let filePolicy: Effective | null = null;
+  /** The plugin, behind a host that tags its file and answers or drops the conditional write. */
+  const host = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://lab.invalid');
+    const method = init?.method ?? 'GET';
+    const settings = '/v8/management/config/plugins/configs/quota-pilot';
+    if (method === 'PUT') {
+      if (dropWrite) throw new TypeError('Failed to fetch');
+      filePolicy = JSON.parse(String(init?.body));
+      return Response.json({ status: 'ok' }, { headers });
+    }
+    if (readsDown && method === 'GET' && url.pathname.endsWith('/quota-pilot/schema'))
+      return Response.json({ error: 'unavailable' }, { status: 503 });
+    if (method === 'GET' && url.pathname === settings && filePolicy)
+      return Response.json(filePolicy, { headers });
+    const answer = await plugin(input, init);
+    const body = await answer.json();
+    // The digest names the policy: only the running interval compiles to the running digest.
+    if (url.pathname.endsWith('/quota-pilot/validate') && body.valid)
+      body.digest =
+        body.effective.idle_poll_minutes === running.idle_poll_minutes
+          ? snapshot.policy.digest
+          : 'edited';
+    return Response.json(body, { status: answer.status, headers });
+  }) as typeof fetch;
+  const leaving = () => {
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    return leave.defaultPrevented;
+  };
+  const saveInterval = async () => {
+    globalThis.fetch = host;
+    const page = await openLimits();
+    await page.run(() => type(POLL, '17'));
+    await settle();
+    expect(leaving()).toBe(true);
+    await page.run(() => byText(document, 'Save')!.click());
+    await settle(100);
+    return page;
+  };
+  beforeEach(() => {
+    dropWrite = true;
+    readsDown = false;
+    filePolicy = null;
+  });
+
+  test('a dropped write still asks before the edit can be lost', async () => {
+    const page = await saveInterval();
+    try {
+      readsDown = true;
+      expect(document.body.textContent).toContain('Checking…');
+      expect(byText(document, 'Settings●Unsaved changes')).toBeFalsy();
+      expect(leaving()).toBe(true);
+    } finally {
+      page.unmount();
+    }
+  });
+
+  test('a write the file holds lets the page go while it waits to apply', async () => {
+    dropWrite = false;
+    const page = await saveInterval();
+    try {
+      expect(document.body.textContent).toContain('Saved. Waiting for the proxy.');
+      expect(leaving()).toBe(false);
+    } finally {
+      page.unmount();
+    }
+  });
+});
