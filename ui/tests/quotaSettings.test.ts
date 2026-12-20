@@ -778,6 +778,16 @@ describe('Settings follows the running status the Ledger shows', () => {
       en: 'Account order › entry 1 · Only Claude and Codex work here. Choose one of them.',
       zh: '帳號順序 › 第 1 項 · 這裡只支援 Claude 和 Codex。請改選其中之一。',
     },
+    {
+      problem: { path: 'policy.claude_extra_usage[1].automatic', code: 'expected_boolean' },
+      en: 'Claude extra usage › entry 2 › Automatic preference · Expected true or false. Write one of them.',
+      zh: 'Claude 額外用量 › 第 2 項 › 自動接手 · 這裡只能填 true 或 false。',
+    },
+    {
+      problem: { path: 'policy.transfer.mode', code: 'invalid_choice' },
+      en: 'Across providers · Not one of the allowed values. Choose one that Settings offers.',
+      zh: '跨供應商 · 不是允許的值。請選設定頁提供的選項。',
+    },
     // The bounds are the schema's for every context limit: 1 to 2,147,483,647 tokens.
     {
       problem: { path: 'policy.context_lengths[0]', code: 'out_of_range' },
@@ -786,13 +796,13 @@ describe('Settings follows the running status the Ledger shows', () => {
     },
     {
       problem: { path: 'policy.claude_extra_usage[0].account_reference', code: 'invalid_name' },
-      en: 'Claude extra usage › entry 1 › account_reference · Not an account reference. Choose the account in Settings, or copy its reference from the Ledger.',
-      zh: 'Claude 額外用量 › 第 1 項 › account_reference · 不是帳號識別碼。請在設定頁選擇帳號，或從帳本複製它的識別碼。',
+      en: 'Claude extra usage › entry 1 › Verified account · Not an account reference. Choose the account in Settings, or copy its reference from the Ledger.',
+      zh: 'Claude 額外用量 › 第 1 項 › 已驗證帳號 · 不是帳號識別碼。請在設定頁選擇帳號，或從帳本複製它的識別碼。',
     },
     {
       problem: { path: 'policy.claude_extra_usage[0].payer_scope', code: 'invalid_name' },
-      en: 'Claude extra usage › entry 1 › payer_scope · Not a caller selector. Choose the caller in Settings.',
-      zh: 'Claude 額外用量 › 第 1 項 › payer_scope · 不是呼叫端選擇器。請在設定頁選擇呼叫端。',
+      en: 'Claude extra usage › entry 1 › Caller selector · Not a caller selector. Choose the caller in Settings.',
+      zh: 'Claude 額外用量 › 第 1 項 › 呼叫端選擇器 · 不是呼叫端選擇器。請在設定頁選擇呼叫端。',
     },
   ];
   for (const language of ['en', 'zh-TW'] as const)

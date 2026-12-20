@@ -134,6 +134,9 @@ const SECTIONS: Record<string, string> = {
   claude_extra_usage: 'quota_settings.payer_title',
 };
 
+/** A payer rule's fields the page labels; its mode has no control of its own. */
+const PAYER_LABELS = ['model', 'account_reference', 'payer_scope', 'manual', 'automatic'];
+
 /**
  * Where a problem is: a field's label on the page, else the setting as the file writes it, with
  * its section's name on the page and each entry counted from 1. A replacement order's second
@@ -147,11 +150,14 @@ export function problemPlace(t: TFunction, path: string) {
     name === 'transfer.remind_below_percent'
   )
     return t(fieldKey(name));
+  if (name === 'transfer.mode') return t('quota_settings.transfer_title');
   const [head = name, ...rest] = name.match(/[^.[\]]+|\[[^\]]*\]/g) ?? [];
   let indexes = 0;
   return [
     SECTIONS[head] ? t(SECTIONS[head]) : head,
     ...rest.map((part) => {
+      if (head === 'claude_extra_usage' && PAYER_LABELS.includes(part))
+        return t(`quota_settings.payer_${part}`);
       if (!part.startsWith('[')) return part;
       const index = indexes++;
       if (part === '[*]') return t('quota_settings.place_any');
