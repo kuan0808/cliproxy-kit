@@ -218,6 +218,9 @@ type Route struct {
 	// Automatic routes and their verified callers live only in memory.
 	scope string
 	order string // effective steps through the selected automatic target
+	// unreviewed marks an automatic route the router kept without reviewing it, its reads having
+	// failed: Intercept keeps that hold too.
+	unreviewed bool
 }
 
 // ttl is how long a binding lasts unused: one the user chose as long as a session can be resumed.

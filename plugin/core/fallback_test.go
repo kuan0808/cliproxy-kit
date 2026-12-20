@@ -262,6 +262,43 @@ func TestAutomaticRouteChangesWaitForFreshInventory(t *testing.T) {
 	}
 }
 
+// A route the router keeps because a read failed is the one Intercept sends: its target used up
+// meanwhile does not stop the turn as a replacement that changed.
+func TestInterceptKeepsARouteHeldOnAFailedRead(t *testing.T) {
+	for _, read := range []string{"inventory", "quota"} {
+		t.Run(read, func(t *testing.T) {
+			s, c, in := fableSetup(t, Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}}})
+			for _, id := range []string{"claude-a", "claude-b"} {
+				fableLeft(s, c, id, 0)
+			}
+			if d := s.Route(in); !d.Handled || d.Model != opus {
+				t.Fatalf("initial route = %+v", d)
+			}
+			completeRoute(s, in, opus)
+			c.add(time.Minute)
+			for _, id := range []string{"claude-a", "claude-b"} {
+				s.MergeWindows(id, "claude", []Window{{Kind: "7d_opus", Remaining: 0, ResetAt: c.t.Add(24 * time.Hour), ObservedAt: c.t}})
+			}
+			if read == "inventory" {
+				if d := s.Route(in); !d.Recheck || d.Handled {
+					t.Fatalf("stale inventory = %+v, want a recheck", d)
+				}
+				in.InventoryRead = "failed"
+			} else {
+				s.UpdateInventory(inventory)
+				in.QuotaRead = "failed"
+			}
+			if d := s.Route(in); !d.Handled || d.Model != opus {
+				t.Fatalf("route after a failed %s read = %+v", read, d)
+			}
+			d := s.Intercept(InterceptInput{Session: in.Session, Format: "claude", RequestedModel: fable, Model: opus, Tools: 1, Identity: in.Identity})
+			if d.Terminate {
+				t.Fatalf("Intercept stopped the turn the router sent to %s: %+v", opus, d)
+			}
+		})
+	}
+}
+
 // A refusal names the limit that refused it, when no window of its own does.
 func TestARefusalNamesTheWindowThatIsUsedUp(t *testing.T) {
 	now := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)

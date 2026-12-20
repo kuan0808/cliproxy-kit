@@ -349,11 +349,14 @@ func (s *State) preRouteLocked(root string, in walkInput, readFailed bool, now t
 	if r, ok := s.routeOfLocked(root, in.model); root != "" && ok {
 		if !r.current(s.cfg) {
 			plan.end = "policy"
-		} else if r.Auto && in.notMain == "" && !readFailed {
-			end, refresh := s.autoReviewLocked(r, in.provider, in.model, now)
-			plan.refresh = refresh
-			if end {
-				plan.end = "auto"
+		} else if r.Auto && in.notMain == "" {
+			r.unreviewed = readFailed
+			if !readFailed {
+				end, refresh := s.autoReviewLocked(r, in.provider, in.model, now)
+				plan.refresh = refresh
+				if end {
+					plan.end = "auto"
+				}
 			}
 		}
 		if plan.end == "" {
@@ -401,19 +404,20 @@ func (s *State) ReplacementWarnings(cfg Config, sources []string) []*policy.Prob
 	now := s.now()
 	for index, key := range sources {
 		provider, source, _ := strings.Cut(key, ":")
+		at := fmt.Sprintf("policy.fallback_map[%d]", index)
+		switch {
+		case len(cfg.ReplacementOrder[key]) == 0:
+		case !wins[key] && matches[key]:
+			warnings = append(warnings, &policy.Problem{Path: at, Code: "source_shadowed"})
+		case !wins[key]:
+			warnings = append(warnings, &policy.Problem{Path: at, Code: "source_missing"})
+		case !strings.HasSuffix(source, "*") && ProviderOfModel(source) != provider:
+			warnings = append(warnings, &policy.Problem{Path: at, Code: "source_unrecognized"})
+		}
 		blocked := false
 		for row, target := range cfg.ReplacementOrder[key] {
-			path := fmt.Sprintf("policy.fallback_map[%d][%d].model", index, row)
+			path := fmt.Sprintf("%s[%d].model", at, row)
 			warn := func(code string) { warnings = append(warnings, &policy.Problem{Path: path, Code: code}) }
-			if !wins[key] {
-				if matches[key] {
-					warn("source_shadowed")
-				} else {
-					warn("source_missing")
-				}
-			} else if !strings.HasSuffix(source, "*") && ProviderOfModel(source) != provider {
-				warn("source_unrecognized")
-			}
 			if blocked {
 				warn("step_unreachable")
 			} else {

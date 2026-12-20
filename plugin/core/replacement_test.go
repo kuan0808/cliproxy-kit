@@ -701,6 +701,29 @@ func TestAnOfferedStepIsUsedUpWhileItsTargetIs(t *testing.T) {
 	}
 }
 
+// The snapshot marks every step after the one that stops the walk with that step's number, so no
+// surface shows it as one that runs. A step the walk would choose leaves the rest as backups.
+func TestTheSnapshotMarksStepsAfterTheWalkStops(t *testing.T) {
+	for _, tc := range []struct {
+		order []policy.Target
+		after []int
+	}{
+		{[]policy.Target{auto(opus), ask(sol), auto(sonnet)}, []int{0, 0, 2}},
+		{[]policy.Target{ask(sol), auto(opus), auto(sonnet)}, []int{0, 1, 1}},
+		{[]policy.Target{ask(opus), auto(sonnet), auto(opus)}, []int{0, 0, 0}},
+	} {
+		s, c, _ := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": tc.order})
+		codexWeek(s, c, "codex-a", 40)
+		var got []int
+		for _, step := range s.Build().Config.FallbackMap["claude:claude-fable*"] {
+			got = append(got, step.After)
+		}
+		if !slices.Equal(got, tc.after) {
+			t.Errorf("%v: after %v, want %v", tc.order, got, tc.after)
+		}
+	}
+}
+
 // offers is each order's steps by what the band does with them.
 func offers(s *State) map[string][]string {
 	got := map[string][]string{}

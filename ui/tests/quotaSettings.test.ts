@@ -163,6 +163,12 @@ let modelViewHeld: Promise<void> | null = null;
 let payerRows: Effective['claude_extra_usage'];
 /** The reason code the preview gives a step on another provider; '' for none. */
 let crossingReason = '';
+/** The plugin's warnings about a draft that compiles. */
+let validateWarnings: { path: string; code: string }[] = [];
+/** Holds every draft preview until it settles; null answers at once. */
+let previewHeld: Promise<void> | null = null;
+/** What the preview's walk met at each step, by model; unset steps name only a crossing reason. */
+let stepResults: Record<string, { outcome: string; reason_code: string }> = {};
 /** The session's held route cannot run its turn under the draft (docs/architecture.md). */
 let routeStopped = false;
 /** The session's held route runs its turn on Codex under the draft. */
@@ -257,7 +263,7 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
     const timing = { stale_after_minutes: 2 * draft.idle_poll_minutes + 5, idle_pause_minutes: 15 };
     return json({
       valid: true,
-      warnings: [],
+      warnings: validateWarnings,
       errors: [],
       timing,
       digest: snapshot.policy.digest,
@@ -265,6 +271,7 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
     });
   }
   if (method === 'POST' && route === 'preview') {
+    if (previewHeld) await previewHeld;
     const request = body?.request as {
       model: string;
       input_tokens?: number;
@@ -320,7 +327,10 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
           steps: (draft.fallback_map[`claude:${request.model}`] ?? []).map((step) => ({
             provider: step.provider,
             model: step.model,
-            reason_code: step.provider === 'claude' ? '' : crossingReason,
+            outcome: stepResults[step.model]?.outcome,
+            reason_code:
+              stepResults[step.model]?.reason_code ??
+              (step.provider === 'claude' ? '' : crossingReason),
           })),
         },
       },
@@ -366,6 +376,9 @@ beforeEach(() => {
   modelViewHeld = null;
   payerRows = undefined;
   crossingReason = '';
+  validateWarnings = [];
+  previewHeld = null;
+  stepResults = {};
   routeStopped = false;
   routedToCodex = false;
   globalThis.fetch = plugin;
@@ -742,7 +755,10 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     const page = await openSettings();
     try {
       const problem = document.getElementById('settings-problems')!;
-      expect(problem.textContent).toContain('claude:claude-fable* › step 2');
+      expect(problem.textContent).toContain(
+        'Replacement models › a Claude model starting with claude-fable › step 2 · '
+      );
+      expect(problem.textContent).not.toContain('claude:claude-fable*');
       await page.run(() => byText(problem, 'Remove')!.click());
       await settle(700);
       expect(lastBody('validate').policy.fallback_map).toEqual({
@@ -754,6 +770,89 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
       running.fallback_map = saved;
       page.unmount();
     }
+  });
+
+  test('a rule-wide warning shows once, and only a step Remove settles offers Remove', async () => {
+    const saved = running.fallback_map;
+    running.fallback_map = {
+      'claude:claude-fable-5-2': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' }],
+      'claude:claude-fable*': [
+        { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+        { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
+      ],
+    };
+    validateWarnings = [
+      { path: 'policy.fallback_map[1]', code: 'source_shadowed' },
+      { path: 'policy.fallback_map[1][0].model', code: 'target_unread' },
+      { path: 'policy.fallback_map[1][1].model', code: 'target_unserved' },
+    ];
+    const page = await openSettings();
+    try {
+      await page.run(() => choose(document.getElementById(MODE), 'manual'));
+      await settle(700);
+      const review = [...document.querySelectorAll('details')].find((details) =>
+        details.querySelector('summary')?.textContent?.includes('Review replacement rules')
+      )!;
+      const lines = [...review.querySelectorAll('p')].map((line) => ({
+        text: [...line.childNodes]
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent)
+          .join('')
+          .trim(),
+        remove: !!byText(line, 'Remove'),
+      }));
+      const source = 'Replacement models › a Claude model starting with claude-fable';
+      expect(lines).toEqual([
+        {
+          text: `${source} · A more specific rule takes priority for every matching model.`,
+          remove: false,
+        },
+        { text: `${source} › step 1 · Stops · quota unknown`, remove: false },
+        { text: `${source} › step 2 · Skipped · no account serves this model`, remove: true },
+      ]);
+    } finally {
+      running.fallback_map = saved;
+      page.unmount();
+    }
+  });
+
+  test('step labels follow their own results while a reorder waits for its preview', async () => {
+    stepResults = {
+      'claude-opus-5-5': { outcome: 'skipped', reason_code: 'target_used_up' },
+      'gpt-6.3-astra': { outcome: 'stopped', reason_code: 'mapped_alert' },
+    };
+    const page = await openSettings();
+    const rows = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li')].map((item) => ({
+        astra: !!item.textContent?.includes('gpt-6.3-astra'),
+        text: item.textContent ?? '',
+        inactive: item.hasAttribute('data-inactive'),
+      }));
+    await page.run(() => byText(document, 'Try the Fable example')!.click());
+    await page.run(() => byText(document, 'Apply to the draft')!.click());
+    await settle(700);
+    expect(rows().map((row) => row.astra)).toEqual([false, true]);
+    expect(rows()[0].text).toContain('Skipped · quota used up');
+    expect(rows()[1].text).toContain('Ask in Claude Code');
+
+    let release = () => {};
+    previewHeld = new Promise<void>((resolve) => (release = resolve));
+    const up = [...document.querySelectorAll<HTMLElement>('[data-list="steps"] button')].find(
+      (button) => /^Move .*astra.* up$/i.test(button.getAttribute('aria-label') ?? '')
+    )!;
+    await page.run(() => up.click());
+    await settle(400);
+    const [astra, opus] = rows();
+    expect(astra.astra).toBe(true);
+    expect(astra.text).toContain('Ask in Claude Code');
+    expect(astra.text).not.toContain('used up');
+    expect(astra.inactive).toBe(false);
+    expect(opus.text).toContain('Won’t run after step 1');
+    expect(opus.inactive).toBe(true);
+    release();
+    previewHeld = null;
+    await settle(700);
+    page.unmount();
   });
 
   test('a suspended question links to Across providers and keeps the order', async () => {

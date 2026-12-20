@@ -915,14 +915,17 @@ function Replacements({
   const offer = drafts.exampleFor(provider, model);
   const set = (next: (policy: Effective) => Effective) => editor.change(next);
   const steps = draftPick.status === 'live' ? draftPick.steps : [];
-  const end = steps.findIndex((s) => s.outcome === 'chosen' || s.outcome === 'stopped');
+  const keyOf = (step: Pick<Target, 'provider' | 'model'>) => `${step.provider}:${step.model}`;
+  const results = new Map(steps.map((result) => [keyOf(result), result]));
+  const ender = steps.find((s) => s.outcome === 'chosen' || s.outcome === 'stopped');
+  const end = ender ? rule.steps.findIndex((step) => keyOf(step) === keyOf(ender)) : -1;
   const suspended = steps.some(
     (s) => s.reasonCode === 'transfer_off' || s.reasonCode === 'transfer_manual'
   );
-  const chosen = new Set(rule.steps.map((step) => `${step.provider}:${step.model}`));
+  const chosen = new Set(rule.steps.map(keyOf));
   const choices = models.filter((group) => drafts.supportsReplacement(provider, group.provider));
   const describe = (step: Target, index: number) => {
-    const result = steps[index];
+    const result = results.get(keyOf(step));
     const code = result?.reasonCode;
     if (end >= 0 && end < index) return t('quota_settings.step_after', { n: end + 1 });
     if (code === 'mapped_alert') return t('quota_settings.mode_ask');
@@ -992,14 +995,14 @@ function Replacements({
         <OrderedList
           editable={rule.kind === 'exact'}
           items={rule.steps.map((step, index) => ({
-            key: `${step.provider}:${step.model}`,
+            key: keyOf(step),
             name: modelName(step.model),
             meta: getTypeLabel(t, step.provider),
             detail: [describe(step, index)],
             inactive:
               (end >= 0 && end < index) ||
-              (step.mode === 'ask' && steps[index]?.reasonCode !== 'mapped_alert') ||
-              steps[index]?.outcome === 'skipped',
+              (step.mode === 'ask' && results.get(keyOf(step))?.reasonCode !== 'mapped_alert') ||
+              results.get(keyOf(step))?.outcome === 'skipped',
             match: matches(search, step.model, modelName(step.model)),
           }))}
           onMove={(from, to, item) => {
@@ -1364,6 +1367,9 @@ function ProblemList({
   );
 }
 
+/** Advisories about a step's readings, which removing the step does not settle. */
+const READING_ADVISORIES = ['target_unread', 'target_unchecked', 'context_unknown'];
+
 function RuleProblems({
   problems,
   editor,
@@ -1374,7 +1380,9 @@ function RuleProblems({
   const { t } = useTranslation();
   const map = editor.history?.draft.fallback_map;
   return problems.map((problem) => {
-    const match = /^policy\.fallback_map\[(\d+)\]\[(\d+)\]/.exec(problem.path);
+    const match = READING_ADVISORIES.includes(problem.code)
+      ? null
+      : /^policy\.fallback_map\[(\d+)\]\[(\d+)\]/.exec(problem.path);
     const source = match && map && Object.keys(map)[Number(match[1])];
     const row = Number(match?.[2]);
     const steps = source && map?.[source];

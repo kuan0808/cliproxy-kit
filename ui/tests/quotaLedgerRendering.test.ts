@@ -297,6 +297,37 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('>2. gpt-6-sol (Codex) · Stops · accounts unverified<');
   });
 
+  test('every step after the one that ends the walk says it will not run', async () => {
+    const ended = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      config: {
+        ...rawSnapshot.config,
+        fallback_map: {
+          'claude:claude-fable*': [
+            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: 'target_unread' },
+            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto', after: 1 },
+            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', after: 1 },
+          ],
+        },
+      },
+    })!;
+    const markup = () => render({ snapshot: { status: 'live', snapshot: ended, failure: null } });
+    expect(markup()).toContain(
+      '<span class="footItem">1. claude-opus-5-5 (Claude) · Stops · quota unknown</span>' +
+        '<span class="footItem">2. claude-sonnet-5-5 (Claude) · Won’t run after step 1</span>' +
+        '<span class="footItem">3. gpt-6-sol (Codex) · Won’t run after step 1</span>'
+    );
+    try {
+      await i18n.changeLanguage('zh-TW');
+      expect(markup()).toContain(
+        '<span class="footItem">2. claude-sonnet-5-5（Claude） · 第 1 步後不再嘗試</span>' +
+          '<span class="footItem">3. gpt-6-sol（Codex） · 第 1 步後不再嘗試</span>'
+      );
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   // The plugin marks an offered step used up while every Codex account serving its target is, when
   // the band shows no choice; it is offered again once a reading has quota left.
   test('an offered step says when it is used up for now, and when it is a choice again', async () => {

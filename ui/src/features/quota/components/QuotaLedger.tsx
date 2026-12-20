@@ -52,7 +52,7 @@ import {
   type PickRow,
 } from '../pickModel';
 import type { QuotaPilotExtraUsage, QuotaPilotObserved, QuotaPilotSnapshot } from '@/types';
-import { rankParts, rankTone, retryWhen, updatedText } from '../pickText';
+import { fallbackSource, rankParts, rankTone, retryWhen, updatedText } from '../pickText';
 import { PickPanel } from './QuotaPick';
 import { lastingOf, type Lasting } from '../timelineModel';
 import {
@@ -314,7 +314,7 @@ export function QuotaLedgerView({
           {Object.entries(live.config.fallbackMap).map(([from, steps]) => (
             <span key={from} className={styles.footOrder}>
               <span>{t('quota_ledger.fallback_order', { source: fallbackSource(t, from) })}</span>
-              {steps.map(({ provider, model, stop, offer }, index) => {
+              {steps.map(({ provider, model, stop, offer, after }, index) => {
                 const step =
                   offer === 'used_up'
                     ? 'fallback_step_used_up'
@@ -322,15 +322,17 @@ export function QuotaLedgerView({
                       ? 'fallback_step_ask'
                       : 'fallback_step';
                 const reason = stop === 'unserved' || stop === 'unchecked' ? `target_${stop}` : stop;
-                const note = stop
-                  ? t(`quota_settings.reason_${reason}`, {
-                      defaultValue: t('quota_settings.step_inactive'),
-                    })
-                  : offer || !withinClaude(from, provider) || cooling === true || cooling === null
-                    ? ''
-                    : cooling === false
-                      ? t('quota_ledger.fallback_needs_cooling')
-                      : t('quota_ledger.fallback_cooling_unchecked');
+                const note = after
+                  ? t('quota_settings.step_after', { n: after })
+                  : stop
+                    ? t(`quota_settings.reason_${reason}`, {
+                        defaultValue: t('quota_settings.step_inactive'),
+                      })
+                    : offer || !withinClaude(from, provider) || cooling === true || cooling === null
+                      ? ''
+                      : cooling === false
+                        ? t('quota_ledger.fallback_needs_cooling')
+                        : t('quota_ledger.fallback_cooling_unchecked');
                 return (
                   <span key={index} className={styles.footItem}>
                     {t(`quota_ledger.${step}`, {
@@ -906,17 +908,6 @@ function LedgerRowItem({
       {extraUsage && <ExtraUsageLine reading={extraUsage} now={now} />}
     </li>
   );
-}
-
-/** A replacement order's key in words: any model of a provider, the models a prefix starts, or one model. */
-function fallbackSource(t: TFunction, from: string) {
-  const at = from.indexOf(':');
-  const provider = getTypeLabel(t, from.slice(0, at));
-  const pattern = from.slice(at + 1);
-  if (pattern === '*') return t('quota_ledger.fallback_source_any', { provider });
-  return pattern.endsWith('*')
-    ? t('quota_ledger.fallback_source_prefix', { prefix: pattern.slice(0, -1), provider })
-    : t('quota_ledger.fallback_source_model', { model: pattern, provider });
 }
 
 function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: number }) {

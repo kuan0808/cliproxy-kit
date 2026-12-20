@@ -7,6 +7,7 @@
 import type { TFunction } from 'i18next';
 import type { QuotaPilotPolicyField, QuotaPilotPolicyProblem } from '@/types';
 import type { Effective, PayerRule } from '@/types/policy.gen';
+import { fallbackSource } from './pickText';
 import * as drafts from './settingsDraft';
 
 /** Whole sentences in a row: a space between them, none in Chinese. */
@@ -153,8 +154,8 @@ const ENTRY_LABELS: Record<string, Record<string, string>> = {
 
 /**
  * Where a problem is: a field's label on the page, else the setting as the file writes it, with
- * its section's name on the page and each entry counted from 1. A replacement order's second
- * index is its step.
+ * its section's name on the page and each entry counted from 1. A replacement order's first index
+ * is its source in words, its second its step.
  */
 export function problemPlace(t: TFunction, path: string, sources?: Effective['fallback_map']) {
   if (path === 'settings' || path === 'policy') return t('quota_settings.place_settings');
@@ -177,7 +178,7 @@ export function problemPlace(t: TFunction, path: string, sources?: Effective['fa
       const index = indexes++;
       if (head === 'fallback_map' && index === 0 && sources) {
         const key = Object.keys(sources)[Number(part.slice(1, -1))];
-        if (key) return key;
+        if (key) return fallbackSource(t, key);
       }
       const step = head === 'fallback_map' && index === 1;
       return t(`quota_settings.place_${step ? 'step' : 'item'}`, {

@@ -811,7 +811,7 @@ describe('the Ledger around the pick', () => {
   test('a fallback within Claude notes model-level cooling, from the host setting alone', () => {
     const within = {
       ...snapshot,
-      config: { ...snapshot.config, fallbackMap: { 'claude:claude-fable-5-2': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: '', offer: '' }] } },
+      config: { ...snapshot.config, fallbackMap: { 'claude:claude-fable-5-2': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: '', offer: '', after: 0 }] } },
     };
     const words = (cooling: boolean | 'unknown' | null) =>
       text(

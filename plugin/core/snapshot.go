@@ -213,11 +213,13 @@ type SnapshotConfig struct {
 
 // FallbackStep is one step of an order as the surfaces show it. Offer is what the band does with a
 // step it can offer for the owner to choose: "offered" while it shows the choice, "used_up" while
-// every account serving the target is used up. Stop records the current check.
+// every account serving the target is used up. Stop records the current check. After is the step,
+// counted from 1, that stops the walk before this one, so this one does not run; 0 while it can.
 type FallbackStep struct {
 	policy.Target
 	Stop  string `json:"stop,omitempty"`
 	Offer string `json:"offer,omitempty"`
+	After int    `json:"after,omitempty"`
 }
 
 // Offer values of a FallbackStep.
@@ -231,8 +233,16 @@ func (s *State) fallbacksLocked(now time.Time) map[string][]FallbackStep {
 	for source, order := range s.cfg.ReplacementOrder {
 		provider, _, _ := strings.Cut(source, ":")
 		steps := make([]FallbackStep, len(order))
+		end := 0
 		for i, step := range order {
+			if end > 0 {
+				steps[i] = FallbackStep{Target: step, After: end}
+				continue
+			}
 			outcome, reason, _ := s.stepLocked(walkInput{provider: provider}, step, now)
+			if outcome == StepStopped {
+				end = i + 1
+			}
 			offer, stop := "", ""
 			switch reason {
 			case StepMappedAlert:
@@ -248,7 +258,7 @@ func (s *State) fallbacksLocked(now time.Time) map[string][]FallbackStep {
 					stop = reason
 				}
 			}
-			steps[i] = FallbackStep{step, stop, offer}
+			steps[i] = FallbackStep{Target: step, Stop: stop, Offer: offer}
 		}
 		rules[source] = steps
 	}

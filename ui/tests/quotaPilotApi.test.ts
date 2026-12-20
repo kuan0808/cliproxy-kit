@@ -97,7 +97,14 @@ describe('quota-pilot snapshot API', () => {
     expect(snapshot.config).toEqual({
       fallbackMap: {
         'claude:*': [
-          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: '', offer: 'offered' },
+          {
+            provider: 'codex',
+            model: 'gpt-6-sol',
+            mode: 'ask',
+            stop: '',
+            offer: 'offered',
+            after: 0,
+          },
         ],
       },
       minFiveHourLeftPercent: 10,

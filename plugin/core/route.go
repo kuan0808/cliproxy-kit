@@ -555,7 +555,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 			if cause, _ := s.heldRouteLocked(root, r, true, need); cause != "" {
 				return changed
 			}
-			if r.Auto && in.Identity.Main() {
+			if r.Auto && !r.unreviewed && in.Identity.Main() {
 				if end, _ := s.autoReviewLocked(r, from, in.RequestedModel, now); end {
 					return changed
 				}

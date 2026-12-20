@@ -471,3 +471,14 @@ export function sessionText(
     return t('quota_ledger.pick_session_unbound', { account });
   return outcomeText(t, asked, pick, model, name, now, locale, 'session');
 }
+
+/** A replacement order's key in words: any model of a provider, the models a prefix starts, or one model. */
+export function fallbackSource(t: TFunction, from: string) {
+  const at = from.indexOf(':');
+  const provider = getTypeLabel(t, from.slice(0, at));
+  const pattern = from.slice(at + 1);
+  if (pattern === '*') return t('quota_ledger.fallback_source_any', { provider });
+  return pattern.endsWith('*')
+    ? t('quota_ledger.fallback_source_prefix', { prefix: pattern.slice(0, -1), provider })
+    : t('quota_ledger.fallback_source_model', { model: pattern, provider });
+}

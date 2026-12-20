@@ -1513,6 +1513,28 @@ test('the pane shows a skipped question and the next local step', async ($, on) 
   await pane.unmount()
 })
 
+test('the pane marks every step after the one that ends the walk', async ($, on) => {
+  stubSession(on, {
+    ...SNAP,
+    config: {
+      ...SNAP.config,
+      fallback_map: {
+        'claude:claude-fable*': [
+          { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: 'target_unread' },
+          { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto', after: 1 },
+          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', after: 1 },
+        ],
+      },
+    },
+  })
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
+  expect(await pane.find({ text: /^1\. claude-opus-5-5 \(Claude\) · quota unknown$/ })).toBeDefined()
+  expect(await pane.find({ text: /^2\. claude-sonnet-5-5 \(Claude\) · won’t run after step 1$/ })).toBeDefined()
+  expect(await pane.find({ text: /^3\. gpt-6-sol \(Codex\) · won’t run after step 1$/ })).toBeDefined()
+  await pane.unmount()
+})
+
 test("the pane lists the band's settings, on both surfaces", async ($, on) => {
   stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
