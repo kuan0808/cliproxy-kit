@@ -52,7 +52,8 @@
     remote's name, so a copy a tool keeps in a folder named by a hash shows as the repository.
   - **Reading and routing changes:** Ledger separates durations and reading states. Verified
     sign-ins can share a quota read. Usage counts attempts where served. Forecast withholds dates
-    for incomparable readings. The plugin no longer reads local Claude Code transcripts.
+    for incomparable readings. The plugin no longer reads local Claude Code transcripts;
+    Usage lists a session that names no project under `No project`.
     Google products are usage only, even for previously saved routes.
   - **Why 0.5.0:** adopting policy v1 adds a condition. An automatic first-turn fallback within a
     provider then needs the caller scope the proxy derives from a client key: a request that names
@@ -119,8 +120,8 @@
   clears once what failed works again. `scripts/install-plugin.sh` now asks before it restarts the
   proxy (`--yes` does not ask), and the scripts never send a key through `http_proxy` to a local
   proxy.
-- **From 0.2.2:** a Claude Code 2.1.328 session through the proxy shows its project again, not
-  "Unsorted": update quota-pilot from the Plugin Store. Nothing changes for the band.
+- **From 0.2.2:** a Claude Code 2.1.328 session through the proxy shows its project again:
+  update quota-pilot from the Plugin Store. Nothing changes for the band.
 - **From 0.2.1:** agents can read the pooled quota with [`quota-pool`](clients.md#for-agents): update
   quota-pilot from the Plugin Store, then install the command and its skill. Nothing changes for
   the band or the page.

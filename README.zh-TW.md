@@ -144,7 +144,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 
 額度列顯示帳號、額度時段、context 和 prompt 快取。冷啟動前會依 API 價格估算重寫費用。用 `hand off` 從摘要開始新的 session，用 `quota` 查看限制，用 `switch` 選擇其他帳號或模型，用 `back` 結束路由。
 
-模型額度用完時，可以自動改用同一供應商的替代模型。只有你能在額度列選用其他供應商。若 proxy 提供的帳號全都暫停，新 session 仍可能分到暫停中的帳號。詳見[額度列操作](docs/band.zh-TW.md#在-claude-code-裡)與[重試和暫停](docs/band.zh-TW.md#帳號失敗時)。
+設定了替代模型時，模型額度用完可以自動改用同一供應商的替代模型。只有你能在額度列選用其他供應商。若 proxy 提供的帳號全都暫停，新 session 仍可能分到暫停中的帳號。詳見[額度列操作](docs/band.zh-TW.md#在-claude-code-裡)與[重試和暫停](docs/band.zh-TW.md#帳號失敗時)。
 
 ### 在管理面板裡
 
@@ -196,7 +196,7 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 | 插件下沒有頁面 | 啟用 `plugins.enabled` 後重新整理面板。 |
 | 額度列還沒顯示額度 | 用同一把 client key 經過 proxy 傳送一個請求。 |
 | 設定顯示「只能匯出」 | 匯出草稿，[檢查內容](docs/configuration.zh-TW.md#設定)後編輯設定檔。 |
-| 降級後 session 顯示 `unattributed` | 開新 session，用自己的 key 完成一輪主要請求。 |
+| 0.5.0 之前存下的 session，或還原到 0.4.1 時存下的 session，顯示 `unattributed` | 開新 session，用自己的 key 完成一輪主要請求。 |
 
 [所有狀況與排解方式](docs/maintenance.zh-TW.md#疑難排解)
 

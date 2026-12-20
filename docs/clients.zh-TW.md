@@ -35,10 +35,10 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 
 時段用長度命名（`5h`、`7d`、`30d`），模型專屬的每週額度加上 `@系列`（`7d@fable`）。每個模型會列出它的帳號持有哪些時段。帳號沒有的名稱回應 `unknown_window`，同一個帳號有兩個額度都符合的名稱回應 `ambiguous_window`，兩者都不給結論。回應也會逐一列出新 session 最可能分到哪個帳號和原因。Schema 2 讀取自己的資源，絕不退回每週的結論：遇到較舊的 quota-pilot 會以 `POOL_SCHEMA_UNSUPPORTED` 結束。上面的每週呼叫維持原樣。
 
-要讀自己的一個 session 而不是額度池，就用它的標準 ID 指定：
+要讀自己的一個 session 而不是額度池，就用它的標準 ID 指定，也就是 `claude:SESSION_ID` 或 `codex:THREAD_ID`：
 
 ```sh
-quota-pool --session claude:SESSION_ID   # 或 codex:THREAD_ID
+quota-pool --session claude:SESSION_ID
 ```
 
 回應只有那一個 session，遮蔽方式和額度列相同：下一輪會分到哪個帳號、需要接手時由哪個帳號接手、上一輪由誰服務、它的上下文、快取和提示，旁邊附上額度池。必須是這把 key 自己在那個 session 有一輪主要對話成功過，而且沒有其他 key 在同一個 session 被服務過，才讀得到。否則 `session` 是 `null`，`reason` 說明原因，額度池照常附上。這個指令只會讀取。遇到 quota-pilot 0.4.1 或更舊的版本，它會以 `SESSION_NOT_SUPPORTED` 結束，絕不改讀額度列的快照。
@@ -55,18 +55,18 @@ mkdir -p ~/.local/bin && curl -fsSL https://github.com/kuan0808/cliproxy-kit/rel
 npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 ```
 
-需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和 client key，完成步驟 3 的 Claude Code session 已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`，指令會先用它檢查回應再印出。Schema 2 和 `--session` 都需要 quota-pilot 0.5.0 以上。
+需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和 client key，完成[步驟 3](../README.zh-TW.md#快速開始) 的 Claude Code session 已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`，指令會先用它檢查回應再印出。Schema 2 和 `--session` 都需要 quota-pilot 0.5.0 以上。
 
 </details>
 
 ## 在終端機裡
 
-`quota-session` 顯示你的一個 session、它下一個請求無法處理時的原因，以及同一個供應商的帳號和各自的 id。你確認後，它能把這個 session 的下一個請求改到同一個供應商的另一個帳號：
+`quota-session` 顯示你的一個 session、它下一個請求無法處理時的原因，以及同一個供應商的帳號和各自的 id。你確認後，它能把這個 session 的下一個請求改到同一個供應商的另一個帳號。session 用 `claude:SESSION_ID` 或 `codex:THREAD_ID` 指定。`watch` 在有變化時再顯示一次，`switch` 會先問 `[y/N]`：
 
 ```sh
-quota-session show --session claude:SESSION_ID               # 或 codex:THREAD_ID
-quota-session watch --session claude:SESSION_ID              # 有變化就再顯示一次
-quota-session switch ACCOUNT_ID --session claude:SESSION_ID  # 先問 [y/N]
+quota-session show --session claude:SESSION_ID
+quota-session watch --session claude:SESSION_ID
+quota-session switch ACCOUNT_ID --session claude:SESSION_ID
 ```
 
 它取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。設定 `QUOTA_SESSION_PROJECT=1` 並在 git repository 裡執行時，它也會把這個 repository 的名稱和 `origin` remote 告訴 proxy，只用於你的 key 擁有的 session，讓沒有額度列的 session 在用量頁歸到它的專案；額度列和 proxy 那台機器上的資料夾仍優先決定 session 的專案。它不送路徑、標題或 prompt。搭配 quota-pilot 0.4.1 或更舊的版本時，只顯示帳號，並說明無法切換。其餘說明見 `--help`；[詳細規則](architecture.md#the-terminal-command)。
@@ -76,16 +76,15 @@ quota-session switch ACCOUNT_ID --session claude:SESSION_ID  # 先問 [y/N]
 <details>
 <summary>安裝指令</summary>
 
-請在空資料夾內操作，選用 0.5.0 以上的 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest)。若尚未提供封存檔，請用下方從原始碼執行的指令。
+請在空資料夾內操作，選用 0.5.0 以上的 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest)。若尚未提供封存檔，請用下方從原始碼執行的指令。把 `p` 設成你的平台：`darwin_arm64`、`darwin_amd64`、`linux_amd64` 或 `linux_arm64`。Linux 上把 `shasum -a 256 -c` 換成 `sha256sum -c`。
 
 ```sh
-p=darwin_arm64   # 或 darwin_amd64、linux_amd64、linux_arm64
+p=darwin_arm64
 release=https://github.com/kuan0808/cliproxy-kit/releases/latest
 file=quota-session_$p.tar.gz
 curl -fsSLo "$file" "$release/download/$file" &&
   curl -fsSLo checksums.txt "$release/download/checksums.txt" &&
   awk -v file="$file" '$2 == file { print }' checksums.txt > archive.sha256 &&
-  # Linux 上把 shasum -a 256 換成 sha256sum
   shasum -a 256 -c archive.sha256 &&
   tar -xzf "$file" && quota-session/setup install --link
 ```

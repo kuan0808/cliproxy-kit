@@ -240,7 +240,7 @@ together. Verify the previous mode on 0.5.0 before installing the old plugin. A 
 | No page under Plugins | Enable `plugins.enabled` and refresh the panel. |
 | The band has no quota yet | Send a request through the proxy with the same client key. |
 | Settings says `Export only` | Export the draft, [check it](docs/configuration.md#configuration) and edit the file. |
-| A session is `unattributed` after a downgrade | Start a new session and complete a main turn with your key. |
+| A session saved before 0.5.0, or by 0.4.1 after a rollback, is `unattributed` | Start a new session and complete a main turn with your key. |
 
 [All symptoms and fixes](docs/maintenance.md#troubleshooting)
 

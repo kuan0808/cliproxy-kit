@@ -30,7 +30,7 @@
   3. 選用：再跑一次 `quota-pool` 的兩行安裝指令，並安裝 [`quota-session`](clients.zh-TW.md#在終端機裡)。
   - **新功能：** 頁面的**設定**檢視可以預覽 policy 並匯出，也能照檔案原樣備份；它不會儲存，因為還沒有任何 CLIProxyAPI 證明過有保護的儲存（見疑難排解的「只能匯出」）。policy v1 新增帳號順序和每個模型各自的替代清單。帳本會寫出可能分到的帳號和原因。另有 `quota-pool --schema-version 2` 和 `--session`、`quota-session` 和 Codex 狀態列，以及 Gemini 用量。[各功能的支援範圍](architecture.md#what-this-release-runs-where)列出哪些已檢查、哪些還不能用：新的跨供應商路由、提醒、所有帳號都在暫停時擋下新 session，以及直接儲存。
   - **舊版路由規則：** 保留那四個設定時，帳號順序、替代模型、面板欄位、額度列的提示、切換選單和 `back` 都和以前一樣。面板側欄的說明多列出第四個檢視。額度列依 remote 認出的 repo，在用量頁改用 remote 的名稱顯示，所以工具放在以雜湊命名的資料夾裡的副本，也會顯示成那個 repo。
-  - **讀數與路由限制。** 帳本分開列出不同長度的時段和讀數狀態。共用額度的登入可共用查詢。用量依實際服務的供應商計算，讀數無法比較時，預測不提供日期。外掛不再讀取本機 Claude Code 的對話檔案。Google 產品只記錄用量，先前存下的 Google 路由也不會執行。
+  - **讀數與路由限制。** 帳本分開列出不同長度的時段和讀數狀態。共用額度的登入可共用查詢。用量依實際服務的供應商計算，讀數無法比較時，預測不提供日期。外掛不再讀取本機 Claude Code 的對話檔案。沒有回報專案的 session，用量頁會列在「沒有回報專案」。Google 產品只記錄用量，先前存下的 Google 路由也不會執行。
   - **為什麼是 0.5.0：** 改用 policy v1 後多了一個條件。同供應商的第一則訊息要自動換模型，需要 proxy 從 client key 推得的呼叫端範圍；只用 session 標頭指名 session 的請求，例如經過不要求 key 的 proxy，會拿到它要求的模型。只升級不會改變 0.4.1 的行為。
   - **改用 policy 後要還原**，請用「匯出目前設定（備份）」放回原本的舊設定，並在同一次編輯移除 `policy`；仍在 0.5.0 時確認快照的 `policy.mode` 是 `legacy`、沒有 `ignored_fields`，面板也列出四個欄位。若原本兩種格式都沒有，模式應為 `unconfigured`。再照[快速開始](../README.zh-TW.md#快速開始)的「手動安裝」從 [0.4.1 的 release](https://github.com/kuan0808/cliproxy-kit/releases/tag/v0.4.1) 安裝 quota-pilot，這一步要重新啟動 CLIProxyAPI，會中斷所有正在經過它的請求。0.5.0 的額度列、`quota-pool` 和 `quota-session` 搭配它仍可使用（`quota-session` 只列出帳號，不能切換）；`setup rollback` 或 `setup remove` 可以還原終端機指令。升降級都會保留用量紀錄和已儲存的一般帳號綁定。額外用量規則建立的綁定和 v1 自動路由只存在記憶體裡。0.4.1 最後儲存過的 session，再次更新後對 `quota-session` 和 `--session` 會一直是 `unattributed`：開新的 session 才讀得到。
   - **0.4.1 遇到只剩 `policy` 的設定檔時** 會忽略它，改用自己的預設值：沒有替代模型、每 10 分鐘讀一次、門檻 25%。做同樣的編輯即可；proxy 重新載入 `config.yaml` 後，0.4.1 就會採用這四個設定。不要同時保留兩種格式：下次更新會改跑 policy，忽略這四個設定。
@@ -48,7 +48,7 @@
 - **升到 0.2.5：** 預測的圖更簡潔：一條合計的線，往後用虛線，用完的地方一個點加一行字，速度在上方寫成一行。每個帳號的線、每個帳號都滿的位置和各種標記，改放到每張卡片的**詳細資訊**開關後面。到插件商店更新 quota-pilot；額度列沒有變更。
 - **升到 0.2.4：** 頁面多了第三個檢視[預測](panel.zh-TW.md#在管理面板裡)：每個供應商的每週額度隨時間的剩餘、消耗得多快、什麼時候用完，帳本也會在每個供應商底下寫出用完的時間。到插件商店更新 quota-pilot；額度列沒有變更。
 - **升到 0.2.3：** 到插件商店更新 quota-pilot，再用 `claude plugin update quota-band@cliproxy-kit` 更新額度列。這個版本開始支援[額度提前重置後解除冷卻](architecture.md#the-proxys-cooldown-after-a-reset-in-place)。閒置一段時間後，新 session 會優先分到還有額度的帳號。讀取 proxy 失敗時在額度列按下的切換，會跟著下一次讀取送出，不會遺失。頁面上的外掛錯誤會顯示發生時間，失敗的那項操作恢復後就消失。`scripts/install-plugin.sh` 重新啟動 proxy 前會先問（`--yes` 不問），腳本也不會再透過 `http_proxy` 把 key 送往本機 proxy。
-- **升到 0.2.2：** 經 proxy 的 Claude Code 2.1.328 session 會再顯示專案，不再是「未歸類」：到插件商店更新 quota-pilot。額度列沒有變更。
+- **升到 0.2.2：** 經 proxy 的 Claude Code 2.1.328 session 會再顯示專案：到插件商店更新 quota-pilot。額度列沒有變更。
 - **升到 0.2.1：** agent 可以用 [`quota-pool`](clients.zh-TW.md#給-agent-用) 讀取所有帳號加起來的額度：先到插件商店更新 quota-pilot，再安裝指令和 skill。額度列和頁面都沒有變更。
 - **升到 0.2.0：** quota-pilot 需要 CLIProxyAPI 8.0.66 以上。先更新並重新啟動 proxy，再更新 quota-pilot：現在跑的 quota-pilot 在新版 proxy 上照常運作，重試也一樣；新版 quota-pilot 則不會在 CLIProxyAPI 8.0.48 以前的版本載入。
 - **從 0.1.16 升級：** 失敗的請求會先在 session 原本的帳號上重試，一直失敗的帳號會暫停使用，每次切換都會說明原因。額度列和 quota-pilot 請一起更新，額度列的文字兩邊都要新版：舊版額度列會把新版外掛的每次切換都寫成 `was unavailable`，新版額度列則把舊版外掛做的切換寫成 `reason not recorded`。

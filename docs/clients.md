@@ -51,10 +51,11 @@ verdict. The answer also gives where a new session would most likely go and why,
 account. Schema 2 reads a resource of its own and never falls back to the weekly verdict: against
 an older quota-pilot it exits with `POOL_SCHEMA_UNSUPPORTED`. The weekly call above stays as it is.
 
-To read one session of your own instead of the pool, name it by its canonical id:
+To read one session of your own instead of the pool, name it by its canonical id,
+`claude:SESSION_ID` or `codex:THREAD_ID`:
 
 ```sh
-quota-pool --session claude:SESSION_ID   # or codex:THREAD_ID
+quota-pool --session claude:SESSION_ID
 ```
 
 The answer has that session alone, masked as the band shows it: where its next turn goes and the
@@ -84,7 +85,7 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 
 It needs quota-pilot 0.2.1 or newer, `bash` and `curl`, with `~/.local/bin` on your `PATH`. It
 takes the proxy and its client key from `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, which a
-Claude Code session has after step 3; anywhere else, such as Codex, set `QUOTA_POOL_URL` and
+Claude Code session has after [step 3](../README.md#quick-start); anywhere else, such as Codex, set `QUOTA_POOL_URL` and
 `QUOTA_POOL_KEY`. `quota-pool --help` says the rest. Schema 2 also needs `python3`, which checks
 the answer before the command prints it. Schema 2 and `--session` need quota-pilot 0.5.0 or later.
 
@@ -94,12 +95,14 @@ the answer before the command prints it. Schema 2 and `--session` need quota-pil
 
 `quota-session` shows one session of yours, the reason its next request cannot be served when
 there is one, and its provider's accounts with their ids. It can move the session's next request
-to another account of the same provider, after you say yes:
+to another account of the same provider, after you say yes. Name the session as
+`claude:SESSION_ID` or `codex:THREAD_ID`. `watch` shows it again whenever it changes, and
+`switch` asks `[y/N]` first:
 
 ```sh
-quota-session show --session claude:SESSION_ID               # or codex:THREAD_ID
-quota-session watch --session claude:SESSION_ID              # again whenever it changes
-quota-session switch ACCOUNT_ID --session claude:SESSION_ID  # asks [y/N] first
+quota-session show --session claude:SESSION_ID
+quota-session watch --session claude:SESSION_ID
+quota-session switch ACCOUNT_ID --session claude:SESSION_ID
 ```
 
 It takes the proxy and key as `quota-pool` does; `QUOTA_SESSION` can name the session. A switch
@@ -123,16 +126,15 @@ and `--help` offline.
 <details>
 <summary>Install the command</summary>
 
-Use an empty folder and a [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.5.0 on. If the archive is missing, use the source command below.
+Use an empty folder and a [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.5.0 on. If the archive is missing, use the source command below. Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```sh
-p=darwin_arm64   # or darwin_amd64, linux_amd64, linux_arm64
+p=darwin_arm64
 release=https://github.com/kuan0808/cliproxy-kit/releases/latest
 file=quota-session_$p.tar.gz
 curl -fsSLo "$file" "$release/download/$file" &&
   curl -fsSLo checksums.txt "$release/download/checksums.txt" &&
   awk -v file="$file" '$2 == file { print }' checksums.txt > archive.sha256 &&
-  # On Linux use sha256sum instead of shasum -a 256
   shasum -a 256 -c archive.sha256 &&
   tar -xzf "$file" && quota-session/setup install --link
 ```
