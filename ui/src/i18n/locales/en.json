@@ -211,6 +211,7 @@
     "preflight_unserved": "Model unavailable. Choose another model.",
     "pick_rank_until": "Resting until {{when}}",
     "pick_all_resting": "All accounts resting. {{retry}} Starting now may still use a resting account.",
+    "pick_resting_or_used_up": "No account is available now: some are resting and the rest are used up. {{retry}} Starting now may still use a resting account.",
     "pick_order_unknown_one": "{{count}} account in the account order matches no verified account; the order skips it.",
     "pick_order_unknown_other": "{{count}} accounts in the account order match no verified account; the order skips them.",
     "pick_note_offer_assumed": "The proxy may offer fewer accounts.",

@@ -140,6 +140,7 @@ cases = [
     (stop('retry_unknown'), 'Quota used up. Reset time unknown. Check again later.'),
     (stop('all_resting', retry_at=iso(480)), 'Starting now may still use a resting account.'),
     (stop('all_resting', retry_at=iso(-1)), 'All accounts resting. Check again before starting.'),
+    (stop('resting_or_used_up'), 'No account is available now: some are resting and the rest are used up. Check again before starting.'),
     (stop('later'), None),
 ]
 for s, line in cases:

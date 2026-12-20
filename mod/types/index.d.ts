@@ -148,7 +148,7 @@ export type Snap = {
  * not know. `qualified` is true only where the request would stop before it is sent, which no path is.
  */
 export type SnapStop = {
-  code: 'all_resting' | 'retry_unknown' | 'rate_limited' | 'unserved' | 'cooling' | (string & {})
+  code: 'all_resting' | 'resting_or_used_up' | 'retry_unknown' | 'rate_limited' | 'unserved' | 'cooling' | (string & {})
   reason: string
   provider?: string
   model: string

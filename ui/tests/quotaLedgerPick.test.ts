@@ -14,6 +14,7 @@ import {
   type QuotaLedgerViewProps,
 } from '@/features/quota/components/QuotaLedger';
 import { PickPanel } from '@/features/quota/components/QuotaPick';
+import { PickAnswer } from '@/features/quota/components/QuotaSettingsPick';
 import {
   buildLedgerPick,
   extraUsageKind,
@@ -249,6 +250,53 @@ describe('the chosen model preflight', () => {
         expect(text(panel(buildLedgerPick(heldBack(code, time))))).not.toMatch(/00:00|try again now/i);
       }
     }
+  });
+
+  test('resting beside used-up accounts is not said to be all resting', async () => {
+    try {
+      for (const [locale, words] of Object.entries({
+        en: 'No account is available now: some are resting and the rest are used up. Earliest retry 00:08. Starting now may still use a resting account.',
+        'zh-TW': '目前沒有可用帳號：部分帳號暫停中，其餘額度已用完。',
+        'zh-CN': '当前没有可用账号：部分账号已暂停，其余额度已用完。',
+        ru: 'у остальных исчерпана квота',
+      })) {
+        await i18n.changeLanguage(locale);
+        const said = text(
+          panel(buildLedgerPick(heldBack('resting_or_used_up', '2026-10-04T00:08:00Z')))
+        );
+        expect(said).toContain(words);
+        expect(said).toContain('00:08');
+      }
+      await i18n.changeLanguage('en');
+      const said = text(panel(buildLedgerPick(heldBack('resting_or_used_up', undefined))));
+      expect(said).not.toContain('All accounts resting');
+      expect(said).toContain('New sessions likely get');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  test('a draft warning for a replacement model names that model', () => {
+    const replaced = viewWith((raw) => {
+      Object.assign(raw.preview, {
+        model: 'claude-opus-5-5',
+        stop: { ...restingStop('2026-10-04T00:02:00Z'), code: 'used_up', model: 'claude-opus-5-5' },
+      });
+    });
+    const html = renderToStaticMarkup(
+      createElement(PickAnswer, {
+        draftPick: {
+          status: 'live',
+          pick: buildLedgerPick(replaced),
+          running: null,
+          comparison: null,
+          context: null,
+        } as never,
+        name: (row) => row?.label ?? '',
+        now: NOW_MS,
+      })
+    );
+    expect(text(html)).toContain('Opus 5.5 · Quota used up. Earliest retry 00:02.');
   });
 
   test('missing reset, registration, offer and disabled accounts stay distinct', () => {

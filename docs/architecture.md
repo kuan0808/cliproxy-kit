@@ -278,7 +278,7 @@ back in 5m`.
 A move the proxy made by leaving the bound account out of a pick, with no failure of it in the
 binding, says why from the account's last refusal in any session within 30 minutes (the proxy's
 cooldown after a refused sign-in, longer than most of its others), kept in memory: `d••• refused
-sign-in`. With none, it says `d••• not offered`.
+sign-in; the proxy left it out`. With none, it says `the proxy did not offer d•••`.
 
 | Constant | Value | Why |
 | --- | --- | --- |
@@ -307,6 +307,7 @@ alone, so the three never disagree. It is read from the decision a request would
 | Code | When | `retry_at` |
 | --- | --- | --- |
 | `all_resting` | Every otherwise eligible account rests, for a new or bound session | Earliest reliable retry |
+| `resting_or_used_up` | At least one eligible account rests and quota readings rule out the others | Earliest reliable retry |
 | `used_up` | Quota readings rule out every eligible account | Earliest reliable retry |
 | `retry_unknown` | An exhausted account lacks a reset time | None |
 | `rate_limited` | The proxy holds the remaining candidates on cooldown after rate limits for this model within 30 min | Earliest reliable retry |
@@ -2048,7 +2049,8 @@ moves it, and when a switch of the user's is applied. Its `kind` and `cause` say
 evidence: a failure of the account it left (`d••• hung for 2m 15s`, `d••• was busy twice`,
 `d••• refused sign-in`, `d••• cannot serve opus-5-5`), a refusal while used up, an idle
 move, an account removed or disabled, the user's own switch, a pick that left the account out after
-its last refusal (`d••• refused sign-in`); with none seen, `d••• not offered`. The move row offers
+its last refusal (`d••• refused sign-in; the proxy left it out`); with none seen, `the proxy did not offer
+d•••`. The move row offers
 `switch back` while the snapshot's `switch_back` names the account it left: quota-pilot says so per
 model, each snapshot, only when that account is held, enabled, outside rest and known cooldown, eligible for the model, and listed
 by a pick for that model since its last failure (any failure, any model, as quota-pilot cannot

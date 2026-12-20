@@ -189,8 +189,8 @@ func TestPreflightOfTheServingSet(t *testing.T) {
 		d := s.LiveLedger("claude", opus, session).Preview
 		draft, _, _ := s.PreviewDraft(s.Config(), DraftRequest{Provider: "claude", Model: opus, Main: true, Session: session})
 		for _, got := range []*StopReason{d.Stop, draft.Stop, s.BuildForBand(session, opus, "").Stop} {
-			if got == nil || got.Code != "all_resting" || !got.RetryAt.Equal(until) || got.Qualified {
-				t.Fatalf("session %q preflight %+v, want resting until %v", session, got, until)
+			if got == nil || got.Code != "resting_or_used_up" || !got.RetryAt.Equal(until) || got.Qualified {
+				t.Fatalf("session %q preflight %+v, want resting or used up until %v", session, got, until)
 			}
 		}
 		if !d.RetryAt.Equal(until) || d.AuthID != credA.ID {

@@ -11,6 +11,9 @@ const (
 	// Every otherwise usable account rests. The original order still gives one of them (no client path
 	// qualifies for a stop: docs/stop-proof.md). retry_at includes concurrent limits.
 	StopAllResting = "all_resting"
+	// At least one account rests and the others are used up. The original order still gives one of
+	// them; retry_at as for all_resting.
+	StopRestingOrUsedUp = "resting_or_used_up"
 	// The account given cannot serve or rests, and when any can again is not known.
 	StopRetryUnknown = "retry_unknown"
 	// The proxy holds back every account offered after a rate limit (429 without proof of exhaustion): its
@@ -111,6 +114,8 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 		retry = "Earliest retry " + d.RetryAt.Format("Jan 2, 15:04") + " UTC."
 	}
 	switch {
+	case resting && blocked:
+		return stop(StopRestingOrUsedUp, "No account is available now: some are resting and the rest are used up. "+retry+" Starting now may still use a resting account.")
 	case resting:
 		return stop(StopAllResting, "All accounts resting. "+retry+" Starting now may still use a resting account.")
 	case cooling && rated:

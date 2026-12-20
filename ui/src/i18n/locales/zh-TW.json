@@ -201,6 +201,7 @@
     "preflight_unserved": "沒有帳號提供這個模型，請選其他模型。",
     "pick_rank_until": "暫停至 {{when}}",
     "pick_all_resting": "所有帳號都暫停中。{{retry}}現在開始仍可能用到暫停中的帳號。",
+    "pick_resting_or_used_up": "目前沒有可用帳號：部分帳號暫停中，其餘額度已用完。{{retry}}現在開始仍可能用到暫停中的帳號。",
     "pick_order_unknown": "帳號順序中有 {{count}} 個識別碼對不到已驗證的帳號，排序時略過。",
     "pick_note_offer_assumed": "Proxy 實際提供的帳號可能較少。",
     "pick_note_registry_unchecked": "還不知道部分帳號提供哪些模型。",

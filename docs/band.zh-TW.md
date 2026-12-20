@@ -72,6 +72,7 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 | 原因 | 額度列和 `quota-session` |
 | --- | --- |
 | 所有帳號都暫停 | `All accounts resting. Earliest retry 14:20. Starting now may still use a resting account.` |
+| 部分帳號暫停，其餘額度用完 | `No account is available now: some are resting and the rest are used up. Earliest retry 14:20. Starting now may still use a resting account.` |
 | 請求頻率受限 | `Rate limited. Earliest retry 14:20.` |
 | Proxy 冷卻 | `Proxy cooldown. Earliest retry 14:20.` |
 | 沒有帳號提供這個模型 | `Model unavailable. Choose another model.` |

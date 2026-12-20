@@ -12,9 +12,9 @@ One call answers one decision: `quota-pool --model <each model the work needs> -
 
 ## Before starting a conversation
 
-Read each model's optional `stop` in either schema. For `all_resting`, report that
-starting now may still use a resting account. Offer to wait until `retry_at` when
-provided, otherwise check again later. A 429 alone says nothing about quota left.
+Read each model's optional `stop` in either schema. For `all_resting` or
+`resting_or_used_up`, report that starting now may still use a resting account.
+Offer to wait until `retry_at` when provided, otherwise check again later. A 429 alone says nothing about quota left.
 An absent or null warning does not guarantee availability. This advice is separate
 from the floor verdict and never enforces a stop.
 

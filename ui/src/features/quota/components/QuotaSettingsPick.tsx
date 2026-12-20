@@ -6,7 +6,14 @@
 import { useTranslation } from 'react-i18next';
 import type { DraftPickState } from '../hooks/usePolicyEditor';
 import type { LedgerPick } from '../pickModel';
-import { headText, preflightText, sessionText, whyText, type NameOfRow } from '../pickText';
+import {
+  headText,
+  keepsLastResort,
+  preflightText,
+  sessionText,
+  whyText,
+  type NameOfRow,
+} from '../pickText';
 import { failureText, modelName } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
 
@@ -36,9 +43,11 @@ export function PickAnswer({
       ? sessionText(t, pick.decision, pick, model, name, now, locale)
       : headText(t, pick, model, name, now, locale);
     const target = pick.decision.model;
-    if (notice && pick.decision.stop?.code !== 'all_resting') return { head: notice, why: '' };
-    if (notice) return { head: notice, why: head };
-    return { head: target && target !== pick.model ? `${modelName(target)} · ${head}` : head, why };
+    const named = (text: string) =>
+      target && target !== pick.model ? `${modelName(target)} · ${text}` : text;
+    if (notice && !keepsLastResort(pick.decision.stop)) return { head: named(notice), why: '' };
+    if (notice) return { head: named(notice), why: head };
+    return { head: named(head), why };
   };
   if (draftPick.status === 'live') {
     const draft = say(draftPick.pick);

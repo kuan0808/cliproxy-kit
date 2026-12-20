@@ -201,6 +201,7 @@
     "preflight_unserved": "没有账号提供此模型，请选择其他模型。",
     "pick_rank_until": "暂停至 {{when}}",
     "pick_all_resting": "所有账号均已暂停。{{retry}}现在开始仍可能使用暂停中的账号。",
+    "pick_resting_or_used_up": "当前没有可用账号：部分账号已暂停，其余额度已用完。{{retry}}现在开始仍可能使用暂停中的账号。",
     "pick_order_unknown": "账号顺序中有 {{count}} 个标识符对不上已验证的账号，排序时跳过。",
     "pick_note_offer_assumed": "代理实际提供的账号可能更少。",
     "pick_note_registry_unchecked": "还不知道部分账号提供哪些模型。",

@@ -63,9 +63,11 @@ export function moveWhy(sw: SnapSwitch, from: string, now: number): { why: strin
       return said(`${from} refused sign-in`)
     case 'model':
       return said(`${from} cannot serve ${(c.model ?? 'this model').replace(/^claude-/, '')}`)
-    case 'left-out':
-      if (c.kind === 'sign-in' || c.kind === 'model') return moveWhy({ ...sw, kind: c.kind }, from, now)
-      return said(c.kind ? failedWhy(c, from) : `${from} not offered`)
+    case 'left-out': {
+      if (!c.kind) return said(`the proxy did not offer ${from}`)
+      const what = c.kind === 'sign-in' || c.kind === 'model' ? moveWhy({ ...sw, kind: c.kind }, from, now).why : failedWhy(c, from)
+      return said(`${what}; the proxy left it out`)
+    }
   }
   return said(failedWhy(c, from) + retryTail(c), c.kind === 'hang' ? `${from} hung` : undefined)
 }
@@ -143,6 +145,7 @@ const preflight = {
   disabled: 'Accounts disabled. Check account settings.',
   unserved: 'Model unavailable. Choose another model.',
   all_resting: 'All accounts resting. {retry} Starting now may still use a resting account.',
+  resting_or_used_up: 'No account is available now: some are resting and the rest are used up. {retry} Starting now may still use a resting account.',
 }
 
 /** When a stop's retry comes on the local clock: "14:20", or "Dec 22, 14:20" on another day. */
@@ -165,6 +168,8 @@ export function stopWords(stop: SnapStop, now: number): Words | null {
   switch (stop.code) {
     case 'all_resting':
       return { text: preflight.all_resting.replace('{retry}', retry), short: 'All resting · may still start' }
+    case 'resting_or_used_up':
+      return { text: preflight.resting_or_used_up.replace('{retry}', retry), short: 'None ready · may still start' }
     case 'rate_limited':
     case 'cooling':
     case 'used_up':

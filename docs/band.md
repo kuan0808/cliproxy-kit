@@ -114,6 +114,7 @@ change. None of them says a request was held back: it still goes where the origi
 | Reason | The band and `quota-session` |
 | --- | --- |
 | All accounts rest | `All accounts resting. Earliest retry 14:20. Starting now may still use a resting account.` |
+| Some accounts rest, the others are used up | `No account is available now: some are resting and the rest are used up. Earliest retry 14:20. Starting now may still use a resting account.` |
 | Rate limit | `Rate limited. Earliest retry 14:20.` |
 | Proxy cooldown | `Proxy cooldown. Earliest retry 14:20.` |
 | No registration | `Model unavailable. Choose another model.` |

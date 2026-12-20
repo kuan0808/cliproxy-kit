@@ -119,6 +119,7 @@ PREFLIGHT = {
     'disabled': 'Accounts disabled. Check account settings.',
     'unserved': 'Model unavailable. Choose another model.',
     'all_resting': 'All accounts resting. {retry} Starting now may still use a resting account.',
+    'resting_or_used_up': 'No account is available now: some are resting and the rest are used up. {retry} Starting now may still use a resting account.',
 }
 
 

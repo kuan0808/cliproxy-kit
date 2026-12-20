@@ -36,8 +36,8 @@ Before a new conversation, check the chosen model in the Ledger or the pool. Use
 the same [advisory](../architecture.md#stop-reasons) in the draft preview, band and
 owned session. The check submits no inference request and cannot stop other clients.
 
-When every otherwise eligible account rests, warn that starting now may still use
-one. Include an earliest retry only when the applicable rest, cooldown and exhausted
+When every otherwise eligible account rests, or some rest and the others are used up
+(`resting_or_used_up`), warn that starting now may still use a resting one. Include an earliest retry only when the applicable rest, cooldown and exhausted
 windows support it. A ready account clears this warning. A running turn, binding
 or manual recovery follows its existing rules. No global stop setting exists.
 

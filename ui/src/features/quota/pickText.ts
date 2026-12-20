@@ -34,6 +34,10 @@ export function retryWhen(at: number, now: number, locale?: string) {
     : formatDayTime(at, locale);
 }
 
+/** A stop after which the original order still gives a resting account, so the pick is said. */
+export const keepsLastResort = (stop: QuotaPilotDecision['stop']) =>
+  !!stop && !stop.qualified && (stop.code === 'all_resting' || stop.code === 'resting_or_used_up');
+
 /** One advisory for the request being previewed. Never infer a stop from rank. */
 export function preflightText(
   t: TFunction,
@@ -50,6 +54,8 @@ export function preflightText(
   switch (stop.code) {
     case 'all_resting':
       return t(stop.qualified ? 'quota_ledger.pick_stop' : 'quota_ledger.pick_all_resting', { retry });
+    case 'resting_or_used_up':
+      return t('quota_ledger.pick_resting_or_used_up', { retry });
     case 'rate_limited':
     case 'cooling':
     case 'used_up':
