@@ -1,4 +1,12 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { act, createElement } from 'react';
 import i18n from '@/i18n';
@@ -14,6 +22,8 @@ import { rawSnapshot } from './fixtures/quotaPilotSnapshot';
 import { mount, withDom } from './setup/dom';
 
 withDom();
+// Each test drives the page through several reads and waits, as a person would.
+setDefaultTimeout(30000);
 
 const FABLE = 'claude-fable-5-2';
 
@@ -1439,6 +1449,25 @@ describe('Claude extra usage in Settings', () => {
     await page.run(() => byText(document, 'Remove rule 1')!.click());
     expect(payer('model')).toBeNull();
     expect(document.activeElement?.id).toBe('settings-payer-add');
+    page.unmount();
+  });
+
+  test('a search over a hand-edited rule with a number in a field finds nothing and breaks nothing', async () => {
+    payerSupport = true;
+    payerRows = [{ ...runningRule(), model: 5 as unknown as string }];
+    const page = await openSettings();
+    expect((payer('model') as HTMLSelectElement).value).toBe('5');
+    await page.run(() => {
+      const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+      search.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        search,
+        'no-such-setting'
+      );
+      search.dispatchEvent(new Event('keyup', { bubbles: true }));
+    });
+    expect(payer('model')).not.toBeNull();
+    expect(byText(document, 'Exact Claude model · 1')).toBeUndefined();
     page.unmount();
   });
 

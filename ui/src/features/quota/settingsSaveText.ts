@@ -5,10 +5,11 @@
 
 import type { TFunction } from 'i18next';
 import type { QuotaPilotConvertFlag, QuotaPilotOutcomeStep, QuotaPilotPolicyField } from '@/types';
-import type { Order, PayerRule, Target } from '@/types/policy.gen';
+import type { Order, Target } from '@/types/policy.gen';
+import { isRecord } from '@/utils/helpers';
 import { getTypeLabel } from '@/utils/providers';
 import type { SaveState } from './hooks/usePolicyEditor';
-import { amount, fieldKey, LIMIT_FIELDS } from './settingsFields';
+import { amount, fieldKey, LIMIT_FIELDS, payerText } from './settingsFields';
 import {
   refusal,
   runsDigest,
@@ -82,20 +83,28 @@ export function valueText(
   }
   if (path === 'claude_extra_usage' && Array.isArray(value)) {
     // The list is one choice in a conflict. Equal counts can grant entirely different permissions.
-    const rules = value as PayerRule[];
-    const flag = (key: 'manual' | 'automatic', on: boolean) =>
-      `${t(`quota_settings.payer_${key}`)} · ${t(on ? 'quota_settings.payer_on' : 'quota_settings.payer_off')}`;
+    // A file edited by hand can hold any value in a rule: each shows as written.
+    const flag = (key: 'manual' | 'automatic', on: unknown) =>
+      `${t(`quota_settings.payer_${key}`)} · ${
+        on === true
+          ? t('quota_settings.payer_on')
+          : on === false || on === undefined
+            ? t('quota_settings.payer_off')
+            : payerText(on)
+      }`;
     return [
-      t('quota_settings.review_rules', { count: rules.length }),
-      ...rules.map((rule) =>
-        [
-          rule.account_reference,
-          rule.model,
-          rule.mode,
-          rule.payer_scope,
-          flag('manual', rule.manual),
-          flag('automatic', rule.automatic),
-        ].join(' · ')
+      t('quota_settings.review_rules', { count: value.length }),
+      ...value.map((rule: unknown) =>
+        isRecord(rule)
+          ? [
+              payerText(rule.account_reference),
+              payerText(rule.model),
+              payerText(rule.mode),
+              payerText(rule.payer_scope),
+              flag('manual', rule.manual),
+              flag('automatic', rule.automatic),
+            ].join(' · ')
+          : JSON.stringify(rule)
       ),
     ].join(' / ');
   }

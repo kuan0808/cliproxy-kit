@@ -905,6 +905,8 @@
     "payer_host": "自動接手需要 CLIProxyAPI 在選帳號時附上請求識別碼。8.1.23 已驗證，8.0.66 到 8.0.69 沒有，8.1.21 尚未驗證且只能預覽和匯出。外掛看不到主機之後的改寫。只有主機保留用戶端送出的 Claude 模型、beta 和速度設定時才支援這項偏好。",
     "payer_duplicate": "這個模型、帳號和呼叫端已有規則。請編輯原規則或選擇其他組合。",
     "payer_invalid": "請檢查「{{field}}」（{{code}}）。",
+    "payer_this_rule": "這條規則",
+    "payer_mode_invalid": "只有標準模式能這樣付費（{{code}}），設定頁無法修改模式。請移除這條規則，或在 YAML 檔裡修正它的模式。",
     "review_rules": "{{count}} 條付費規則",
     "review_revision": "目前生效：{{running}}。儲存後：版本 {{next}}。",
     "review_where_policy": "只寫入 config.yaml 的 plugins.configs.quota-pilot.policy 一次，而且只在檔案和剛才讀到的相同時才寫入。proxy 的其他鍵保持原樣。",

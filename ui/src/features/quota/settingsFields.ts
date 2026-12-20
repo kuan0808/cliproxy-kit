@@ -115,6 +115,10 @@ export const payerId = (i: number, key: string) => `settings-payer-${i}-${key}`;
  * The draft's payer rules as rows to edit. A file can hold any value here; a list that is not one
  * of mappings has no editable rows, and the compiler's error about it stands alone.
  */
+/** A payer field's value as text: a hand-edited file can hold any value, written here as JSON. */
+export const payerText = (value: unknown) =>
+  typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value);
+
 export const payerRules = (policy: Effective): PayerRule[] => {
   const list: unknown = policy.claude_extra_usage;
   return Array.isArray(list) &&

@@ -29,6 +29,7 @@ import {
   payerFields,
   payerId,
   payerRules,
+  payerText,
   problemsByField,
   problemText,
   rangeText,
@@ -234,7 +235,7 @@ export function QuotaSettings({
               section: 'routing' as const,
               id: payerId(i, field),
               label: `${t(`quota_settings.payer_${field}`)} · ${i + 1}`,
-              help: rule[field],
+              help: payerText(rule[field]),
               why: '',
             }))
           ),

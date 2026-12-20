@@ -102,7 +102,8 @@ const PAYER_FIELDS = ['account_reference', 'model', 'mode', 'payer_scope', 'manu
 /**
  * What the plugin turns away, as plugin/policy decodes it: a transfer mode it cannot run, a reading
  * interval out of range; a payer list that is no list, a rule that is no mapping, a field no rule
- * has, or a model off the schema's pattern.
+ * has, a model off the schema's pattern, a mode other than standard or a permission that is not
+ * true or false.
  */
 const payerProblemsOf = (list: unknown) => {
   if (list === undefined) return [];
@@ -114,9 +115,15 @@ const payerProblemsOf = (list: unknown) => {
     const rule = row as Record<string, unknown>;
     if (Object.keys(rule).some((key) => !PAYER_FIELDS.includes(key)))
       return [{ path, code: 'unknown_field' }];
-    return /^claude-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(rule.model))
-      ? []
-      : [{ path: `${path}.model`, code: 'invalid_name' }];
+    return [
+      ...(/^claude-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(rule.model))
+        ? []
+        : [{ path: `${path}.model`, code: 'invalid_name' }]),
+      ...(rule.mode === 'standard' ? [] : [{ path: `${path}.mode`, code: 'invalid_choice' }]),
+      ...['manual', 'automatic']
+        .filter((key) => key in rule && typeof rule[key] !== 'boolean')
+        .map((key) => ({ path: `${path}.${key}`, code: 'expected_boolean' })),
+    ];
   });
 };
 const problemsOf = (policy: Effective) => {
@@ -1478,6 +1485,58 @@ describe('after a conflict the draft is compared with the file and saved only on
       ifMatch: onDisk,
       body: { ...RUNNING, claude_extra_usage: [{ ...typo, model: rule.model, automatic: false }] },
     });
+    page.unmount();
+  });
+
+  test('hand-edited rules of any shape show as written in the comparison, never break it', async () => {
+    payerOption = true;
+    const page = await openSettings();
+    await edit(page, withRule);
+    await click(page, 'Review changes');
+    // A YAML `- ` with nothing after it is null; a rule can hold a number or a word in any field.
+    const odd = { ...rule, model: 5, mode: 'fast', manual: 'yes' };
+    setStanza({ ...stanza(), policy: { ...RUNNING, claude_extra_usage: [null, odd] } });
+    deliver();
+    await click(page, 'Confirm save');
+    await settle(300);
+    const compared = panel(COMPARE)!.textContent;
+    expect(compared).toContain('payer rules: 2 / null / acc_lab · 5 · fast · ');
+    expect(compared).toContain('Switch by hand · yes · Automatic preference · On');
+    await keep(page, 'Claude extra usage', 'file');
+    await click(page, 'Apply choices');
+    await settle(350);
+    expect(document.getElementById('settings-payer-0-model')).toBeNull();
+    expect(text()).toContain('policy.claude_extra_usage[0]');
+    expect(text()).toContain('expected_object');
+    expect(writes()).toHaveLength(0);
+    page.unmount();
+  });
+
+  test('each wrong field of a hand-edited rule is named, and its mode is never editable', async () => {
+    payerOption = true;
+    const page = await openSettings();
+    await edit(page, withRule);
+    await click(page, 'Review changes');
+    const odd = { ...rule, model: 5, mode: 'fast', manual: 'yes' };
+    setStanza({ ...stanza(), policy: { ...RUNNING, claude_extra_usage: [odd] } });
+    deliver();
+    await click(page, 'Confirm save');
+    await settle(300);
+    await keep(page, 'Claude extra usage', 'file');
+    await click(page, 'Apply choices');
+    await settle(350);
+    const model = document.getElementById('settings-payer-0-model') as HTMLSelectElement;
+    expect(model.value).toBe('5');
+    expect(document.getElementById('settings-payer-0-model-error')?.textContent).toBe(
+      'Check Exact Claude model (invalid_name). Only standard mode can pay this way (invalid_choice), and Settings cannot change the mode. Remove this rule, or correct its mode in the YAML file. Check Switch by hand (expected_boolean).'
+    );
+    expect(document.getElementById('settings-payer-0-mode')).toBeNull();
+    await page.run(() => i18n.changeLanguage('zh-TW'));
+    expect(document.getElementById('settings-payer-0-model-error')?.textContent).toContain(
+      '只有標準模式能這樣付費（invalid_choice）'
+    );
+    await page.run(() => i18n.changeLanguage('en'));
+    expect(writes()).toHaveLength(0);
     page.unmount();
   });
 

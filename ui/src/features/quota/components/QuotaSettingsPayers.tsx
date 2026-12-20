@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { quotaPilotApi } from '@/services/api';
 import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
@@ -6,7 +7,7 @@ import type { PayerRule } from '@/types/policy.gen';
 import type { PolicyEditor } from '../hooks/usePolicyEditor';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { modelChoice } from '../pickModel';
-import { payerId, payerRules } from '../settingsFields';
+import { payerFields, payerId, payerRules, payerText, sentences } from '../settingsFields';
 import styles from './QuotaSettings.module.scss';
 
 type Selectors = Awaited<ReturnType<typeof quotaPilotApi.getPayerSelectors>>;
@@ -18,6 +19,19 @@ type Props = {
 };
 
 const off = { manual: false, automatic: false };
+
+/** A compiler problem about a rule, in words that name the field it is about. */
+function problemWords(t: TFunction, problem: QuotaPilotPolicyProblem) {
+  if (problem.code === 'duplicate_rule' || problem.code === 'duplicate_item')
+    return t('quota_settings.payer_duplicate');
+  const key = /\]\.(\w+)$/.exec(problem.path)?.[1] ?? '';
+  if (key === 'mode') return t('quota_settings.payer_mode_invalid', { code: problem.code });
+  const named = [...payerFields, 'manual', 'automatic'].includes(key);
+  return t('quota_settings.payer_invalid', {
+    field: t(named ? `quota_settings.payer_${key}` : 'quota_settings.payer_this_rule'),
+    code: problem.code,
+  });
+}
 const addId = 'settings-payer-add';
 
 export function PayerRules({ editor, snapshot, focus, problems }: Props) {
@@ -136,7 +150,7 @@ function Rule({
   change: (rule: PayerRule) => void;
   remove: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const id = `settings-payer-${index}`;
   const models = (snapshot?.providers.claude?.models ?? []).filter((model) =>
     /^claude-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(model)
@@ -170,18 +184,17 @@ function Rule({
     values: Map<string, string>
   ) => {
     const control = payerId(index, key);
-    const error = problems.get(control)?.[0];
+    const errors = problems.get(control) ?? [];
     const label = t(`quota_settings.payer_${key}`);
     // A hand-edited file can hold any value here; it shows as written beside its error.
-    const raw: unknown = rule[key];
-    const value = typeof raw === 'string' ? raw : raw == null ? '' : JSON.stringify(raw);
+    const value = payerText(rule[key]);
     return (
       <label className={styles.payerField}>
         {label}
         <select
           id={control}
-          aria-invalid={!!error}
-          aria-describedby={error ? `${control}-error` : undefined}
+          aria-invalid={errors.length > 0}
+          aria-describedby={errors.length > 0 ? `${control}-error` : undefined}
           className={styles.select}
           value={value}
           onChange={(event) => {
@@ -203,11 +216,12 @@ function Rule({
             </option>
           ))}
         </select>
-        {error && (
+        {errors.length > 0 && (
           <span className={styles.fieldError} id={`${control}-error`}>
-            {error.code === 'duplicate_rule' || error.code === 'duplicate_item'
-              ? t('quota_settings.payer_duplicate')
-              : t('quota_settings.payer_invalid', { field: label, code: error.code })}
+            {sentences(
+              i18n.resolvedLanguage,
+              errors.map((error) => problemWords(t, error))
+            )}
           </span>
         )}
       </label>

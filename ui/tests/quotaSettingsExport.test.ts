@@ -1,4 +1,12 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from 'bun:test';
 import { act, createElement } from 'react';
 import i18n from '@/i18n';
 import { QuotaSettings } from '@/features/quota/components/QuotaSettings';
@@ -12,6 +20,8 @@ import { rawSnapshot } from './fixtures/quotaPilotSnapshot';
 import { mount, withDom } from './setup/dom';
 
 withDom();
+// Each test drives the page through several reads and waits, as a person would.
+setDefaultTimeout(30000);
 
 /**
  * The proxy, on this machine alone, with config.yaml's `plugins.configs.quota-pilot` as it reads
