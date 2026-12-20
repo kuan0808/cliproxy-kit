@@ -159,6 +159,8 @@ let payerRows: Effective['claude_extra_usage'];
 let crossingReason = '';
 /** The session's held route cannot run its turn under the draft (docs/architecture.md). */
 let routeStopped = false;
+/** The session's held route runs its turn on Codex under the draft. */
+let routedToCodex = false;
 const routeStop = {
   session: 'bound',
   model: '',
@@ -282,7 +284,29 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
         decision: request.session
           ? routeStopped
             ? routeStop
-            : { ...decisionWith(false).preview, outcome: 'keep', session: request.session }
+            : routedToCodex
+              ? {
+                  ...decisionWith(false).preview,
+                  provider: 'codex',
+                  model: 'gpt-6.1-sol',
+                  outcome: 'keep',
+                  session: request.session,
+                  auth_id: 'codex-a.json',
+                  label: 'c•••',
+                  rows: [
+                    {
+                      auth_id: 'codex-a.json',
+                      label: 'c•••',
+                      order: 1,
+                      offered: true,
+                      chosen: true,
+                      tier: 1,
+                      reason_code: 'ready',
+                      reason: 'weekly quota resets soonest',
+                    },
+                  ],
+                }
+              : { ...decisionWith(false).preview, outcome: 'keep', session: request.session }
           : decisionWith(draft.account_order.claude?.by === 'listed').preview,
         context,
         replacement: {
@@ -336,6 +360,7 @@ beforeEach(() => {
   payerRows = undefined;
   crossingReason = '';
   routeStopped = false;
+  routedToCodex = false;
   globalThis.fetch = plugin;
   localStorage.clear();
   submitKey('test-key');
@@ -439,6 +464,30 @@ describe('Settings stages, previews and writes nothing', () => {
       const order = document.querySelector('[data-list="accounts"]')!;
       expect(order.textContent).toContain('a•••');
       expect(order.textContent).not.toContain('Missing account');
+      page.unmount();
+      expect(writes()).toEqual([]);
+    } finally {
+      running.account_order = previous;
+    }
+  });
+
+  // A session whose route runs its turn on another provider gets a pick of that provider's
+  // accounts: the Claude order is not read from it, so no Claude reference reads as missing.
+  test('a session routed to another provider leaves the order as a new session meets it', async () => {
+    const previous = running.account_order;
+    running.account_order = { claude: { by: 'listed', accounts: ['acc_a'] } };
+    routedToCodex = true;
+    try {
+      const page = await openSettings();
+      await page.run(() => choose(document.querySelector('[name="preview-session"]'), 'bound'));
+      await settle(700);
+      const order = document.querySelector('[data-list="accounts"]')!;
+      const listed = order.querySelector('ol')!;
+      expect(listed.textContent).toContain('a•••');
+      expect(listed.textContent).not.toContain('c•••');
+      expect(order.textContent).not.toContain('Missing account');
+      expect(order.textContent).toContain('This session stays on c•••');
+      expect(order.querySelector('[aria-label^="Remove"]')).toBeNull();
       page.unmount();
       expect(writes()).toEqual([]);
     } finally {

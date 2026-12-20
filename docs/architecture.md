@@ -1315,8 +1315,8 @@ positive value; `input_tokens` can be zero.
   input, cache read, cache creation and output combined; add `max_output` or 32,000 to get
   `need_tokens`. Equality fits. The same estimate gates a replacement, where the real request also
   counts its body bytes / 3 + attachments * 1600. `context_fallback` shows the inherited limit after clearing an override.
-- `effects`: what the real pick would do beyond choosing: `replace_model` when the walk replaces
-  the requested model, `read_quota` when it reads quota first, and `bind_session` when it picks an
+- `effects`: what the real pick would do beyond choosing: `replace_model` when the turn runs
+  another model than the one requested, through the walk or the session's held route, `read_quota` when it reads quota first, and `bind_session` when it picks an
   account. The preview does none of it.
 
 ### Management routes and the page

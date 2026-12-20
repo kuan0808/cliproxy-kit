@@ -575,6 +575,7 @@ const normalizeContextLimit = (value: unknown): QuotaPilotContextLimit | null =>
 const normalizeDecision = (value: unknown): QuotaPilotDecision | null => {
   if (!isRecord(value) || !asString(value.outcome)) return null;
   return {
+    provider: asString(value.provider),
     model: asString(value.model),
     session: asString(value.session),
     outcome: asString(value.outcome),

@@ -344,6 +344,8 @@ export type PreviewEvents = {
 
 export interface QuotaPilotDecision {
   assumesNoPayer?: boolean;
+  /** The provider whose accounts it ranks, '' for a stopped turn. */
+  provider: string;
   model: string;
   /** The session asked about, '' for a new one. */
   session: string;

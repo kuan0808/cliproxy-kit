@@ -636,9 +636,10 @@ function AccountOrder({
   const { t } = useTranslation();
   const draft = editor.history!.draft;
   const order = drafts.orderOf(draft, provider);
-  // A turn its route stops ranks no account: the order reads as a new session meets it.
+  // A pick that ranks no account of this provider (a route elsewhere, or a turn it stops) leaves
+  // the order as a new session meets it.
   const pick =
-    draftPick.status === 'live' && draftPick.pick.decision.outcome !== 'stop'
+    draftPick.status === 'live' && draftPick.pick.decision.provider === provider
       ? draftPick.pick
       : null;
   // The sign-ins as the model view counts them: their labels and references.
@@ -652,7 +653,12 @@ function AccountOrder({
   const byReference = new Map<string, (typeof signIns)[number]>();
   const labelOf = (id: string, label = '') =>
     signIns.find((row) => row.id === id)?.label || label || t('quota_settings.unknown_account');
-  const name: NameOfRow = (row, id = row?.authId ?? '') => labelOf(id, row?.label);
+  // The preview's own rows name an account of another provider it ranks.
+  const name: NameOfRow = (row, id = row?.authId ?? '') =>
+    labelOf(
+      id,
+      row?.label || (draftPick.status === 'live' ? draftPick.pick.rows.get(id)?.row.label : '')
+    );
   const ranked = view?.order ?? [];
   for (const row of signIns) {
     if (row.reference && !byReference.has(row.reference)) byReference.set(row.reference, row);
