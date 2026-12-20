@@ -652,3 +652,39 @@ func TestAnExhaustedManualTargetStopsTheWalk(t *testing.T) {
 		t.Fatalf("continued past a manual crossing: %+v", d)
 	}
 }
+
+// The snapshot tells a step the band offers from one that ends the walk unoffered: only a Claude to
+// Codex ask in suggest mode, to a model a Codex account serves, is offered (docs/configuration.md,
+// "Replacement models"). A same-provider ask, a Codex source, manual and off, and a Google product
+// are never offered; an automatic step is never an offer.
+func TestTheSnapshotSaysWhichAskStepTheBandOffers(t *testing.T) {
+	order := map[string][]policy.Target{
+		"claude:claude-fable*": {auto(opus), ask(sol)},
+		"claude:claude-opus*":  {ask(sonnet)},
+		"codex:gpt-6.1-sol":    {ask(opus)},
+		"claude:claude-haiku*": {{Provider: "gemini", Model: "gemini-pro", Mode: "ask"}},
+	}
+	for mode, offered := range map[string]bool{TransferSuggest: true, TransferManual: false, TransferOff: false} {
+		s, _, _ := policyOrder(t, order)
+		cfg := s.Config()
+		cfg.Transfer = mode
+		s.SetConfig(cfg)
+		got := map[string][]bool{}
+		for source, steps := range s.Build().Config.FallbackMap {
+			for _, step := range steps {
+				got[source] = append(got[source], step.Offered)
+			}
+		}
+		want := map[string][]bool{
+			"claude:claude-fable*": {false, offered},
+			"claude:claude-opus*":  {false},
+			"codex:gpt-6.1-sol":    {false},
+			"claude:claude-haiku*": {false},
+		}
+		for source, w := range want {
+			if !slices.Equal(got[source], w) {
+				t.Errorf("%s: %s offered %v, want %v", mode, source, got[source], w)
+			}
+		}
+	}
+}

@@ -95,7 +95,11 @@ describe('quota-pilot snapshot API', () => {
 
     expect(snapshot.generatedAtMs).toBe(Date.parse('2026-10-03T23:59:48Z'));
     expect(snapshot.config).toEqual({
-      fallbackMap: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: '' }] },
+      fallbackMap: {
+        'claude:*': [
+          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: '', offered: true },
+        ],
+      },
       minFiveHourLeftPercent: 10,
       idlePollMinutes: 10,
     });

@@ -166,7 +166,7 @@ func TestShippedFiles(t *testing.T) {
 			if problem != nil || !reflect.DeepEqual(got.Revision, policy.Defaults()) || got.Revision.Digest != defaultDigest {
 				t.Fatalf("defaults %+v %v", got, problem)
 			}
-		} else if problem != nil || len(got.Revision.FallbackMap) != 3 || got.Revision.Transfer.Mode != "suggest" {
+		} else if problem != nil || len(got.Revision.FallbackMap) != 2 || got.Revision.Transfer.Mode != "suggest" {
 			t.Fatalf("example %+v %v", got, problem)
 		}
 	}

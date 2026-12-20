@@ -11,7 +11,9 @@ export const rawSnapshot = {
   sequence: 37,
   generated_at: '2026-10-03T23:59:48Z',
   config: {
-    fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask' }] },
+    fallback_map: {
+      'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true }],
+    },
     min_five_hour_left_percent: 10,
     idle_poll_minutes: 10,
   },

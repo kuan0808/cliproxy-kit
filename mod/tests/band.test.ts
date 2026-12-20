@@ -24,7 +24,7 @@ const SNAP: Snap = {
   boot_id: 'b1',
   sequence: 7,
   generated_at: iso(-5_000),
-  config: { fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask' }] }, transfer: 'suggest', min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
+  config: { fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true }] }, transfer: 'suggest', min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
   providers: {
     claude: {
       health: 'healthy',
@@ -1458,10 +1458,10 @@ test('the pane says which fallback no account serves, and which the plugin could
       fallback_map: {
         'claude:claude-fable*': [
           { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: 'unserved' },
-          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked' },
+          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked', offered: true },
         ],
         'claude:claude-haiku*': [{ provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' }],
-        'claude:claude-opus*': [{ provider: 'codex', model: 'gpt-6.1-sol', mode: 'ask' }],
+        'claude:claude-opus*': [{ provider: 'codex', model: 'gpt-6.1-sol', mode: 'ask', offered: true }],
       },
     },
   })
@@ -1473,6 +1473,46 @@ test('the pane says which fallback no account serves, and which the plugin could
   expect(await pane.find({ text: /^claude-haiku models used up$/ })).toBeDefined()
   expect(await pane.find({ text: /^1\. claude-sonnet-5-5 \(Claude\)$/ })).toBeDefined()
   expect(await pane.find({ text: /^1\. gpt-6\.1-sol \(Codex\), your choice in the band$/ })).toBeDefined()
+  await pane.unmount()
+})
+
+// The plugin marks offered only a Claude to Codex ask in suggest mode that a Codex account serves. A
+// same-provider ask, a Codex source, an ask under manual or off and one to a Google product come
+// unoffered: each stops the list, with nothing after it.
+test('the pane says a step the band never offers stops the walk, and lists nothing after it', async ($, on) => {
+  stubSession(on, {
+    ...SNAP,
+    config: {
+      ...SNAP.config,
+      transfer: 'manual',
+      fallback_map: {
+        'claude:claude-fable*': [
+          { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked' },
+          { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
+        ],
+        'claude:claude-haiku*': [
+          { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'ask' },
+          { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+        ],
+        'codex:gpt-6-sol': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'ask' }],
+        'claude:claude-opus*': [{ provider: 'gemini', model: 'gemini-pro', mode: 'ask' }],
+      },
+    },
+  })
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
+  expect(await pane.find({ text: /^1\. claude-opus-5-5 \(Claude\)$/ })).toBeDefined()
+  expect(await pane.find({ text: /^2\. gpt-6-sol \(Codex\), stops here$/ })).toBeDefined()
+  expect(await pane.find({ text: /^3\. / })).toBeUndefined()
+  expect(await pane.find({ text: /^claude-haiku models used up$/ })).toBeDefined()
+  expect(await pane.find({ text: /^1\. claude-sonnet-5-5 \(Claude\), stops here$/ })).toBeDefined()
+  expect(await pane.find({ text: /^2\. claude-opus-5-5/ })).toBeUndefined()
+  expect(await pane.find({ text: /^gpt-6-sol used up$/ })).toBeDefined()
+  expect(await pane.find({ text: /^1\. claude-opus-5-5 \(Claude\), stops here$/ })).toBeDefined()
+  expect(await pane.find({ text: /^claude-opus models used up$/ })).toBeDefined()
+  expect(await pane.find({ text: /^1\. gemini-pro \(Gemini\), stops here$/ })).toBeDefined()
+  expect(await pane.find({ text: /your choice in the band/ })).toBeUndefined()
   await pane.unmount()
 })
 
@@ -1737,7 +1777,7 @@ describe('the live rows', () => {
   test('the band uses the serialized core offer despite quota windows with no reset', () => {
     const offered: Snap = {
       ...SNAP,
-      config: { ...SNAP.config, fallback_map: { 'claude:claude-fable*': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' }], 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask' }] } },
+      config: { ...SNAP.config, fallback_map: { 'claude:claude-fable*': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' }], 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true }] } },
       providers: { claude: { ...SNAP.providers.claude!, credentials: SNAP.providers.claude!.credentials.map(c => ({
         ...c, windows: [...c.windows, ...['7d_fable', '7d_opus'].map(kind => ({
           kind, label: kind, remaining: 0, observed_at: iso(0), stale: false,

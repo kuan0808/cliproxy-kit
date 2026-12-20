@@ -211,17 +211,26 @@ type SnapshotConfig struct {
 	Transfer               string                    `json:"transfer,omitempty"`
 }
 
+// FallbackStep is one step of an order as the surfaces show it. Offered marks a step the band can
+// offer for the owner to choose; any other step that is not automatic ends the walk unoffered.
 type FallbackStep struct {
 	policy.Target
-	Stop string `json:"stop,omitempty"`
+	Stop    string `json:"stop,omitempty"`
+	Offered bool   `json:"offered,omitempty"`
 }
 
-func (s *State) fallbacksLocked() map[string][]FallbackStep {
+func (s *State) fallbacksLocked(now time.Time) map[string][]FallbackStep {
 	rules := make(map[string][]FallbackStep, len(s.cfg.ReplacementOrder))
 	for source, order := range s.cfg.ReplacementOrder {
+		provider, _, _ := strings.Cut(source, ":")
 		steps := make([]FallbackStep, len(order))
 		for i, step := range order {
-			steps[i] = FallbackStep{step, s.targetLocked(step.Provider, step.Model)}
+			offered := false
+			if step.Provider != provider {
+				code := s.crossingLocked(walkInput{provider: provider}, step, now)
+				offered = code == StepMappedAlert || code == StepUsedUp
+			}
+			steps[i] = FallbackStep{step, s.targetLocked(step.Provider, step.Model), offered}
 		}
 		rules[source] = steps
 	}
@@ -491,7 +500,7 @@ func (s *State) buildLocked() Snapshot {
 		Sequence:      s.sequence,
 		GeneratedAt:   now.UTC(),
 		Config: SnapshotConfig{
-			FallbackMap:            s.fallbacksLocked(),
+			FallbackMap:            s.fallbacksLocked(now),
 			MinFiveHourLeftPercent: s.cfg.MinFiveHourLeftPercent,
 			IdlePollMinutes:        s.cfg.IdlePollMinutes,
 			Transfer:               s.cfg.Transfer,

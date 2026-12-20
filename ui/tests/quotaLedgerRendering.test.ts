@@ -231,9 +231,9 @@ describe('QuotaLedger rendering', () => {
         fallback_map: {
           'claude:claude-fable*': [
             { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
-            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask' },
+            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true },
           ],
-          'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask' }],
+          'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true }],
           'claude:claude-opus-5-5': [
             { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
           ],
@@ -266,7 +266,7 @@ describe('QuotaLedger rendering', () => {
       expect(zh).toContain(
         '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
           '<span class="footItem">1. claude-opus-5-5（Claude）</span>' +
-          '<span class="footItem">2. gpt-6-sol（Codex），由你在狀態列選擇</span>'
+          '<span class="footItem">2. gpt-6-sol（Codex），在額度列由你選擇</span>'
       );
       expect(zh).toContain('<span>任何 Claude 模型用完時：</span>');
     } finally {
@@ -282,7 +282,13 @@ describe('QuotaLedger rendering', () => {
         fallback_map: {
           'claude:claude-fable*': [
             { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: 'unserved' },
-            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked' },
+            {
+              provider: 'codex',
+              model: 'gpt-6-sol',
+              mode: 'ask',
+              stop: 'unchecked',
+              offered: true,
+            },
           ],
         },
       },
@@ -290,6 +296,66 @@ describe('QuotaLedger rendering', () => {
     const markup = render({ snapshot: { status: 'live', snapshot: stopped, failure: null } });
     expect(markup).toContain('>1. claude-opus-5-5 (Claude) · no account serves it<');
     expect(markup).toContain('>2. gpt-6-sol (Codex), your choice in the band · not checked<');
+  });
+
+  // The plugin offers only a Claude to Codex ask in suggest mode that a Codex account serves. A
+  // same-provider ask, a Codex source, an ask under manual or off and one to a Google product come
+  // unoffered: each ends its list, with nothing after it.
+  test('a step the band never offers stops the walk, and nothing after it is listed', async () => {
+    const unoffered = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      config: {
+        ...rawSnapshot.config,
+        transfer: 'off',
+        fallback_map: {
+          'claude:claude-fable*': [
+            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked' },
+            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
+          ],
+          'claude:claude-haiku*': [
+            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'ask' },
+            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+          ],
+          'codex:gpt-6-sol': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'ask' }],
+          'claude:claude-opus*': [{ provider: 'gemini', model: 'gemini-pro', mode: 'ask' }],
+        },
+      },
+    })!;
+    const markup = render({ snapshot: { status: 'live', snapshot: unoffered, failure: null } });
+    expect(markup).toContain(
+      '<span>When a Claude model starting with claude-fable is used up:</span>' +
+        '<span class="footItem">1. claude-opus-5-5 (Claude)</span>' +
+        '<span class="footItem">2. gpt-6-sol (Codex), stops here</span></span>'
+    );
+    expect(markup).toContain(
+      '<span>When a Claude model starting with claude-haiku is used up:</span>' +
+        '<span class="footItem">1. claude-sonnet-5-5 (Claude), stops here</span></span>'
+    );
+    expect(markup).toContain(
+      '<span>When gpt-6-sol (Codex) is used up:</span>' +
+        '<span class="footItem">1. claude-opus-5-5 (Claude), stops here</span></span>'
+    );
+    expect(markup).toContain(
+      '<span class="footItem">1. gemini-pro (Gemini API), stops here</span></span>'
+    );
+    expect(markup).not.toContain('your choice in the band');
+    try {
+      await i18n.changeLanguage('zh-TW');
+      const zh = render({ snapshot: { status: 'live', snapshot: unoffered, failure: null } });
+      expect(zh).toContain(
+        '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
+          '<span class="footItem">1. claude-opus-5-5（Claude）</span>' +
+          '<span class="footItem">2. gpt-6-sol（Codex），到此停止</span></span>'
+      );
+      expect(zh).toContain(
+        '<span>gpt-6-sol（Codex）用完時：</span>' +
+          '<span class="footItem">1. claude-opus-5-5（Claude），到此停止</span></span>'
+      );
+      expect(zh).not.toContain('在額度列由你選擇');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   test('live: a pool row per window, routing markers, stale marker and the footer line', () => {

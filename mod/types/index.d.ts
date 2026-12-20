@@ -125,7 +125,7 @@ export type Snap = {
   sequence: number
   generated_at: string
   config: {
-    fallback_map: Record<string, { provider: string; model: string; mode: 'ask' | 'auto'; stop?: string }[]>
+    fallback_map: Record<string, { provider: string; model: string; mode: 'ask' | 'auto'; stop?: string; offered?: boolean }[]>
     min_five_hour_left_percent: number
     idle_poll_minutes: number
     /** The policy's transfer mode, `off` leaves the switch menu no provider. */

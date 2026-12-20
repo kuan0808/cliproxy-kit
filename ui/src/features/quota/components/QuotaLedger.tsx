@@ -314,18 +314,25 @@ export function QuotaLedgerView({
           {Object.entries(live.config.fallbackMap).map(([from, steps]) => (
             <span key={from} className={styles.footOrder}>
               <span>{t('quota_ledger.fallback_order', { source: fallbackSource(t, from) })}</span>
-              {steps.map(({ provider, model, mode, stop }, index) => {
+              {reachable(steps).map(({ provider, model, mode, stop, offered }, index) => {
+                const step =
+                  mode === 'auto'
+                    ? 'fallback_step'
+                    : offered
+                      ? 'fallback_step_ask'
+                      : 'fallback_step_stops';
                 const note =
-                  stop === 'unserved'
-                    ? t('quota_ledger.fallback_unserved')
-                    : stop === 'unchecked'
-                      ? t('quota_ledger.fallback_unchecked')
-                      : !withinClaude(from, provider) || cooling === true || cooling === null
-                        ? ''
-                        : cooling === false
-                          ? t('quota_ledger.fallback_needs_cooling')
-                          : t('quota_ledger.fallback_cooling_unchecked');
-                const step = mode === 'auto' ? 'fallback_step' : 'fallback_step_ask';
+                  step === 'fallback_step_stops'
+                    ? ''
+                    : stop === 'unserved'
+                      ? t('quota_ledger.fallback_unserved')
+                      : stop === 'unchecked'
+                        ? t('quota_ledger.fallback_unchecked')
+                        : !withinClaude(from, provider) || cooling === true || cooling === null
+                          ? ''
+                          : cooling === false
+                            ? t('quota_ledger.fallback_needs_cooling')
+                            : t('quota_ledger.fallback_cooling_unchecked');
                 return (
                   <span key={index} className={styles.footItem}>
                     {t(`quota_ledger.${step}`, {
@@ -901,6 +908,12 @@ function LedgerRowItem({
       {extraUsage && <ExtraUsageLine reading={extraUsage} now={now} />}
     </li>
   );
+}
+
+/** The steps a walk can reach: each up to the first that is not automatic, which ends it. */
+function reachable<T extends { mode: string }>(steps: T[]) {
+  const end = steps.findIndex((step) => step.mode !== 'auto');
+  return end < 0 ? steps : steps.slice(0, end + 1);
 }
 
 /** A replacement order's key in words: any model of a provider, the models a prefix starts, or one model. */

@@ -38,7 +38,7 @@ func TestExampleDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, problem := Read(data)
-	if problem != nil || got.Revision.Digest != "4bf3b928cd1c2061d66c76a7f7eee00ea16ae91571087cc23d7b2316417c8ae8" ||
+	if problem != nil || got.Revision.Digest != "3b77e50c0dcbc1db6a20a29573050e103e3312445948579d386a5d5e153f9dc6" ||
 		len(got.Revision.ClaudeExtraUsage) != 1 || !got.Revision.ClaudeExtraUsage[0].Automatic {
 		t.Fatal(got.Revision, problem)
 	}

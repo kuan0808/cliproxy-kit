@@ -83,7 +83,10 @@ export interface QuotaPilotFallback {
 }
 
 export interface QuotaPilotConfig {
-  fallbackMap: Record<string, { provider: string; model: string; mode: string; stop: string }[]>;
+  fallbackMap: Record<
+    string,
+    { provider: string; model: string; mode: string; stop: string; offered: boolean }[]
+  >;
   minFiveHourLeftPercent: number;
   idlePollMinutes: number;
 }
