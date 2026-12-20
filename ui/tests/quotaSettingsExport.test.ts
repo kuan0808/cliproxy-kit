@@ -279,6 +279,26 @@ describe('Settings exports the settings in the file and the draft, and saves not
     page.unmount();
   });
 
+  test('the backup keeps exact payer rows or withholds a malformed copy in full', async () => {
+    const row = {
+      account_reference: 'acc_lab',
+      model: 'claude-opus-5-5',
+      mode: 'standard',
+      payer_scope: 'sel-' + 'a'.repeat(24),
+      manual: true,
+    };
+    file = { policy: { version: 1, claude_extra_usage: [row] } };
+    const page = await openSettings();
+    await openExport(page, 'Export current settings (backup)');
+    expect(settingsIn(shown())).toEqual(file);
+    await openExport(page, 'Export draft');
+    file = { policy: { version: 1, claude_extra_usage: [{ ...row, other: 'private-fixture' }] } };
+    await openExport(page, 'Export current settings (backup)');
+    expect(text()).not.toContain('private-fixture');
+    expect(shown()).toBeNull();
+    page.unmount();
+  });
+
   test('a proxy without the settings route gives no backup, and nothing stands in for one', async () => {
     host = '8.0.66';
     settingsRead = 'route';

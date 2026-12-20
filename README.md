@@ -464,6 +464,14 @@ filter, the search and the window you look at, and it opens as you left it.
   four fields exactly as written, without the draft, defaults or the proxy's other keys, or says
   there is no exact backup. **Export draft** gives the draft at `plugins.configs.quota-pilot.policy`
   with where to put it and how to check it took effect. Neither changes the proxy.
+- **Claude extra usage** in Settings. Search for `claude_extra_usage` and open the result to
+  add the first [payer rule](docs/architecture.md#payer-rules). Choose an exact Claude model,
+  a verified account and one caller's selector. Check the selector in a session you control.
+  A label or request time alone cannot identify the caller. Only enable a permission with
+  authority for possible charges from the account owner and everyone sharing the key.
+  Manual and automatic permissions start off and reset when you change the scope. Both apply only in
+  standard mode. Manual use also needs the session owner's **Prefer** choice for the next main
+  turn. Exporting the draft grants nothing.
 - **Local tools** (in Settings): setup examples to copy into your own clients, made from choices
   in the page, which sends nothing and asks for no key or address. For Claude Code, the
   `/config` steps for the band's [two settings](#configuration) under their own titles,

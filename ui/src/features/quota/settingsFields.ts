@@ -107,10 +107,37 @@ export function problemText(
   return t('quota_settings.error_other', { code: problem.code });
 }
 
+export const payerFields = ['model', 'account_reference', 'payer_scope'] as const;
+
+export const payerId = (i: number, key: string) => `settings-payer-${i}-${key}`;
+
 /** The draft's problems by the field they are about; '' gathers the ones no field holds. */
 export function problemsByField(problems: QuotaPilotPolicyProblem[], policy: Effective) {
   const byField = new Map<string, QuotaPilotPolicyProblem[]>();
+  const rules = policy.claude_extra_usage ?? [];
+  // The compiler reports identical rows against the list, one error per repeated row.
+  const duplicates: number[] = [];
+  if (problems.some((problem) => problem.code === 'duplicate_item')) {
+    const seen = new Set<string>();
+    rules.forEach(({ model, account_reference, payer_scope, mode, manual, automatic }, i) => {
+      const tuple = JSON.stringify([model, account_reference, payer_scope, mode, manual, automatic]);
+      if (seen.has(tuple)) duplicates.push(i);
+      seen.add(tuple);
+    });
+  }
   problems.forEach((problem) => {
+    const match = /^policy\.claude_extra_usage\[(\d+)\](?:\.(\w+))?$/.exec(problem.path);
+    const row = match
+      ? Number(match[1])
+      : problem.path === 'policy.claude_extra_usage' && problem.code === 'duplicate_item'
+        ? duplicates.shift()
+        : undefined;
+    if (row !== undefined && rules[row]) {
+      const key = payerFields.find((name) => name === match?.[2]) ?? 'model';
+      const id = payerId(row, key);
+      byField.set(id, [...(byField.get(id) ?? []), problem]);
+      return;
+    }
     const field = drafts.fieldOfProblem(problem, policy);
     const at = field === '' || field === 'version' ? '' : field;
     byField.set(at, [...(byField.get(at) ?? []), problem]);

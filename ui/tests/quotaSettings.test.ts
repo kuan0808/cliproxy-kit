@@ -104,6 +104,16 @@ const problemsOf = (policy: Effective) => {
     problems.push({ path: 'policy.recovery.first_rest_minutes', code: 'above_max_rest' });
   if (!stepsRun && Object.keys(policy.fallback_map).length > 0)
     problems.push({ path: 'policy.fallback_map', code: 'unsupported' });
+  const seen = new Set<string>();
+  for (const [i, rule] of (policy.claude_extra_usage ?? []).entries()) {
+    for (const key of ['account_reference', 'model', 'payer_scope'] as const) {
+      if (!rule[key])
+        problems.push({ path: `policy.claude_extra_usage[${i}].${key}`, code: 'invalid_name' });
+    }
+    if (seen.has(JSON.stringify(rule)))
+      problems.push({ path: 'policy.claude_extra_usage', code: 'duplicate_item' });
+    seen.add(JSON.stringify(rule));
+  }
   return problems;
 };
 const realFetch = globalThis.fetch;
@@ -116,6 +126,8 @@ let policyStatus: Record<string, unknown> = snapshot.policy;
 let previewDown = false;
 /** Replacement orders compile, as in a build that runs them, and the preview walks their steps. */
 let stepsRun = false;
+let payerSupport = false;
+let payerRows: Effective['claude_extra_usage'];
 /** The reason code the preview gives a step on another provider; '' for none. */
 let crossingReason = '';
 
@@ -127,6 +139,18 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
   calls.push({ method, path: url.pathname, body });
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
   const route = url.pathname.replace('/v0/management/quota-pilot/', '');
+  if (method === 'GET' && route === 'selectors')
+    return json({
+      selectors: [
+        { selector: unlabelled, last_request: '2026-12-19T14:35:00Z' },
+        { selector, label: 'Studio', last_request: '2026-12-19T14:35:00Z', other: 'private-fixture' },
+      ],
+    });
+  if (method === 'GET' && route === 'snapshot' && payerSupport && url.searchParams.has('model')) {
+    const view = decisionWith(false);
+    view.serving.rows[0].account_reference = 'acc_lab';
+    return json(view);
+  }
   if (method === 'GET' && route === 'snapshot')
     return url.searchParams.has('model')
       ? json(decisionWith(false))
@@ -134,8 +158,16 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
   if (method === 'GET' && route === 'schema')
     return json({
       active:
-        policyStatus.mode === 'legacy' ? policyStatus : { ...policyStatus, effective: running },
-      capabilities: { options: { account_order: true, fallback_map: stepsRun }, save: false },
+        policyStatus.mode === 'legacy'
+          ? policyStatus
+          : {
+              ...policyStatus,
+              effective: payerRows ? { ...running, claude_extra_usage: payerRows } : running,
+            },
+      capabilities: {
+        options: { account_order: true, fallback_map: stepsRun, claude_extra_usage: payerSupport },
+        save: false,
+      },
       defaults: { digest: 'ffff', policy: DEFAULTS },
       schema: policySchema,
       server: { boot_id: 'boot-1' },
@@ -210,6 +242,8 @@ beforeEach(() => {
   calls = [];
   policyStatus = snapshot.policy;
   previewDown = false;
+  payerSupport = false;
+  payerRows = undefined;
   stepsRun = false;
   crossingReason = '';
   globalThis.fetch = plugin;
@@ -1193,6 +1227,137 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     await page.run(() => byText(document, 'Local tools · Prompt cache lifetime')!.click());
     await settle(100);
     expect(document.activeElement?.id).toBe('local-cacheTtl');
+    page.unmount();
+  });
+});
+
+const selector = 'sel-' + 'a'.repeat(24);
+const unlabelled = 'sel-' + 'f'.repeat(24);
+const payer = (field: string, row = 0) =>
+  document.getElementById(`settings-payer-${row}-${field}`)!;
+
+const findPayers = async (page: Awaited<ReturnType<typeof openSettings>>) => {
+  await page.run(() => {
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      search,
+      'claude_extra_usage'
+    );
+    search.dispatchEvent(new Event('keyup', { bubbles: true }));
+  });
+  await page.run(() => byText(document, 'Accounts and models · Claude extra usage')!.click());
+  expect(document.activeElement?.id).toBe('settings-payer-add');
+};
+
+describe('Claude extra usage in Settings', () => {
+  test('only the chosen scope reaches a draft, with separate permissions and no write', async () => {
+    payerSupport = true;
+    const page = await openSettings();
+    expect(Boolean(byText(document, 'Add Claude extra usage rule'))).toBe(false);
+    expect(lastBody('validate').policy).toEqual(running);
+    expect(calls.some((call) => call.path.endsWith('/selectors'))).toBe(false);
+    await findPayers(page);
+    const add = byText(document, 'Add Claude extra usage rule')!;
+    expect(add).toBeTruthy();
+    await page.run(() => add.click());
+    await settle(400);
+    expect(document.activeElement).toBe(payer('model'));
+    expect(document.body.textContent).toContain('8.1.23');
+    expect(document.body.textContent).toContain('betas and speed');
+    expect(document.body.textContent).toContain('Studio');
+    expect(document.body.textContent).toContain('Unlabeled');
+    expect(document.body.textContent).toContain('2026-12-19');
+    expect((payer('payer_scope') as HTMLSelectElement).value).toBe('');
+    await page.run(() => choose(payer('model'), FABLE));
+    await settle();
+    await page.run(() => choose(payer('account_reference'), 'acc_lab'));
+    await page.run(() => choose(payer('payer_scope'), selector));
+    for (const flag of ['automatic', 'manual']) {
+      expect(payer(flag).getAttribute('aria-checked')).toBe('false');
+      await page.run(() => payer(flag).click());
+    }
+    await page.run(() => payer('automatic').click());
+    await settle(400);
+    expect(lastBody('validate').policy.claude_extra_usage).toEqual([
+      {
+        model: FABLE,
+        account_reference: 'acc_lab',
+        mode: 'standard',
+        payer_scope: selector,
+        manual: true,
+        automatic: false,
+      },
+    ]);
+    await page.run(() => byText(document, 'Export draft')!.click());
+    await settle();
+    const yaml = document.body.textContent!;
+    expect(yaml).toContain(`payer_scope: "${selector}"`);
+    expect(yaml).not.toContain('last_request');
+    expect(yaml).not.toContain('private-fixture');
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('a lost association stays inactive and replacement needs new permission', async () => {
+    payerSupport = true;
+    payerRows = [
+      {
+        account_reference: 'acc_lab',
+        model: FABLE,
+        mode: 'standard',
+        payer_scope: 'sel-' + '0'.repeat(24),
+        manual: false,
+        automatic: true,
+      },
+    ];
+    const page = await openSettings();
+    expect(document.body.textContent).toContain('Inactive. No verified association');
+    expect((payer('manual') as HTMLButtonElement).disabled).toBe(true);
+    expect((payer('automatic') as HTMLButtonElement).disabled).toBe(true);
+    await page.run(() => choose(payer('payer_scope'), selector));
+    expect(payer('automatic').getAttribute('aria-checked')).toBe('false');
+    expect(document.body.textContent).toContain('Both off in the running policy');
+    await page.run(() => payer('manual').click());
+    await page.run(() => byText(document, 'Discard changes')!.click());
+    expect(document.body.textContent).toContain('Inactive. No verified association');
+    expect((payer('payer_scope') as HTMLSelectElement).value).toBe(payerRows[0].payer_scope);
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('compiler errors focus the first field across sections, including a duplicate row', async () => {
+    payerSupport = true;
+    const page = await openSettings();
+    expect(Boolean(byText(document, 'Add Claude extra usage rule'))).toBe(false);
+    expect(lastBody('validate').policy).toEqual(running);
+    expect(calls.some((call) => call.path.endsWith('/selectors'))).toBe(false);
+    await findPayers(page);
+    const add = byText(document, 'Add Claude extra usage rule')!;
+    await page.run(() => add.click());
+    await settle(400);
+    expect(errorOf(payer('account_reference').id).invalid).toBe(true);
+    expect(errorOf(payer('payer_scope').id).error).toContain('Caller selector');
+    await page.run(() => byText(document, 'Quota and waiting')!.click());
+    await page.run(() => byText(document, 'Go to the first of 3 problems')!.click());
+    expect(document.activeElement).toBe(payer('model'));
+    for (const i of [0, 1]) {
+      if (i) await page.run(() => byText(document, 'Add Claude extra usage rule')!.click());
+      await page.run(() => choose(payer('model', i), FABLE));
+      await settle();
+      await page.run(() => choose(payer('account_reference', i), 'acc_lab'));
+      await page.run(() => choose(payer('payer_scope', i), selector));
+    }
+    await settle(400);
+    await page.run(() => byText(document, 'Go to the problem')!.click());
+    expect(document.activeElement).toBe(payer('model', 1));
+    expect(errorOf(payer('model', 1).id).error).toContain('already have a rule');
+    await page.run(() => choose(payer('payer_scope', 1), unlabelled));
+    await settle(400);
+    expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+    await page.run(() => byText(document, 'Discard changes')!.click());
+    expect(payer('model')).toBeNull();
+    expect(writes()).toEqual([]);
     page.unmount();
   });
 });

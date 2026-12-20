@@ -34,6 +34,15 @@ setDefaultTimeout(30000);
 const SETTINGS_PATH = '/v8/management/config/plugins/configs/quota-pilot';
 const POLICY_PATH = `${SETTINGS_PATH}/policy`;
 const RUNNING: Effective = { ...structuredClone(DEFAULTS), idle_poll_minutes: 12 };
+const rule = {
+  account_reference: 'acc_lab',
+  model: 'claude-opus-5-5',
+  mode: 'standard' as const,
+  payer_scope: 'sel-' + 'a'.repeat(24),
+  manual: false,
+  automatic: true,
+};
+const withRule = (policy: Effective) => ({ ...policy, claude_extra_usage: [rule] });
 const PROBLEM = { path: 'policy.recovery.max_rest_minutes', code: 'out_of_range' };
 
 let doc: Record<string, unknown> = {};
@@ -1365,6 +1374,41 @@ describe('after a conflict the draft is compared with the file and saved only on
       },
     });
 
+  test('payer rules compare as one list even at equal counts, then save only against the new tag', async () => {
+    const page = await openSettings();
+    await edit(page, withRule);
+    await click(page, 'Review changes');
+    expect(text()).toContain(rule.payer_scope);
+    expect(text()).toContain('Automatic preference · On');
+    expect(writes()).toHaveLength(0);
+    const other = { ...rule, payer_scope: 'sel-' + 'b'.repeat(24), automatic: false };
+    setStanza({ ...stanza(), policy: { ...RUNNING, claude_extra_usage: [other] } });
+    const reviewed = tag();
+    await click(page, 'Confirm save');
+    await settle(300);
+    const compared = panel(COMPARE)!;
+    expect(compared.querySelectorAll('select')).toHaveLength(1);
+    expect(compared.textContent).toContain(other.payer_scope);
+    expect(compared.textContent).toContain(rule.payer_scope);
+    await keep(page, 'Claude extra usage', 'draft');
+    await click(page, 'Apply choices');
+    expect(writes()).toHaveLength(1);
+    await click(page, 'Review changes');
+    await click(page, 'Confirm save');
+    expect(writes()[1]).toMatchObject({
+      path: POLICY_PATH,
+      ifMatch: reviewed,
+      body: withRule(RUNNING),
+    });
+    expect(editor.locked).toBe(true);
+    expect(text()).toContain('the plugin does not run revision');
+    deliver();
+    await click(page, 'Check again');
+    expect(text()).toContain('Checked the file and the plugin');
+    expect(writes()).toHaveLength(2);
+    page.unmount();
+  });
+
   test('scenario 3: two fields, Escape keeps the banner, nothing is written until a fresh confirmation', async () => {
     const page = await openSettings();
     await edit(page, (policy) => idle(20)(mostLeft(policy)));
@@ -1798,6 +1842,30 @@ describe('the earlier four fields convert only after an informed review, with a 
       `Checked the file and the plugin: the four fields are converted, and revision ${next} runs.`
     );
     expect(writes()).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('a payer rule in a conversion needs the same backup choice and verified activation', async () => {
+    const page = await earlier();
+    const base = tag();
+    await edit(page, withRule);
+    await click(page, 'Review changes');
+    expect(button(CONVERT)?.disabled).toBe(true);
+    expect(text()).toContain(rule.payer_scope);
+    expect(writes()).toHaveLength(0);
+    await page.run(() => check('Convert without a backup')!.click());
+    await click(page, CONVERT);
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]).toMatchObject({
+      path: SETTINGS_PATH,
+      ifMatch: base,
+      body: { enabled: true, policy: withRule(CONVERTED) },
+    });
+    expect(plugin.mode).toBe('legacy');
+    deliver();
+    await click(page, 'Check again');
+    expect(plugin.effective?.claude_extra_usage).toEqual([rule]);
+    expect(text()).toContain('the four fields are converted');
     page.unmount();
   });
 

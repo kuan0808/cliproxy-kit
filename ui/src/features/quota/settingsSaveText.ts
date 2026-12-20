@@ -5,7 +5,7 @@
 
 import type { TFunction } from 'i18next';
 import type { QuotaPilotConvertFlag, QuotaPilotOutcomeStep, QuotaPilotPolicyField } from '@/types';
-import type { Order, Target } from '@/types/policy.gen';
+import type { Order, PayerRule, Target } from '@/types/policy.gen';
 import { getTypeLabel } from '@/utils/providers';
 import type { SaveState } from './hooks/usePolicyEditor';
 import { amount, fieldKey, LIMIT_FIELDS } from './settingsFields';
@@ -80,8 +80,25 @@ export function valueText(
       ? t('quota_settings.review_no_steps')
       : steps.map((step) => `${step.model} (${t(`quota_settings.mode_${step.mode}`)})`).join(' → ');
   }
-  if (path === 'claude_extra_usage' && Array.isArray(value))
-    return t('quota_settings.review_rules', { count: value.length });
+  if (path === 'claude_extra_usage' && Array.isArray(value)) {
+    // The list is one choice in a conflict. Equal counts can grant entirely different permissions.
+    const rules = value as PayerRule[];
+    const flag = (key: 'manual' | 'automatic', on: boolean) =>
+      `${t(`quota_settings.payer_${key}`)} · ${t(on ? 'quota_settings.payer_on' : 'quota_settings.payer_off')}`;
+    return [
+      t('quota_settings.review_rules', { count: rules.length }),
+      ...rules.map((rule) =>
+        [
+          rule.account_reference,
+          rule.model,
+          rule.mode,
+          rule.payer_scope,
+          flag('manual', rule.manual),
+          flag('automatic', rule.automatic),
+        ].join(' · ')
+      ),
+    ].join(' / ');
+  }
   const field = fields[path.startsWith('context_lengths.') ? 'context_lengths' : path];
   if (typeof value === 'number' && field) return amount(t, value, field.unit, locale);
   return typeof value === 'string' ? value : JSON.stringify(value);
@@ -95,6 +112,7 @@ export function labelText(t: TFunction, path: string) {
     return t('quota_settings.order_title', { provider: getTypeLabel(t, name) });
   if (head === 'fallback_map') return `${t('quota_settings.find_fallback_map')} · ${name}`;
   if (head === 'context_lengths') return `${t('quota_settings.card_context')} · ${name}`;
+  if (path === 'claude_extra_usage') return t('quota_settings.payer_title');
   if (path === 'transfer.mode') return t('quota_settings.transfer_title');
   if (LIMIT_FIELDS.includes(path) || path === 'transfer.remind_below_percent')
     return t(fieldKey(path));

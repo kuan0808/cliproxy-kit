@@ -26,11 +26,14 @@ import {
   fieldKey,
   LIMIT_FIELDS,
   otherLimitId,
+  payerFields,
+  payerId,
   problemsByField,
   problemText,
   rangeText,
   sentences,
 } from '../settingsFields';
+import { PayerRules } from './QuotaSettingsPayers';
 import { PickAnswer } from './QuotaSettingsPick';
 import { LimitsSection, NumberField } from './QuotaSettingsLimits';
 import { ExportPanel, type ExportKind } from './QuotaSettingsExport';
@@ -121,6 +124,8 @@ export function QuotaSettings({
   now: nowProp,
 }: QuotaSettingsProps) {
   const { t } = useTranslation();
+  // Until the first rule, the finder opens this opt-in editor without changing the draft.
+  const [showPayers, setShowPayers] = useState(false);
   const [announced, setAnnounced] = useState('');
   const [section, setSection] = useState<SettingsSection>('routing');
   // The local examples' choices: apart from the draft, so no undo, discard or restore reaches them.
@@ -141,12 +146,16 @@ export function QuotaSettings({
   const byField = draft
     ? problemsByField(shownErrors, draft)
     : new Map<string, QuotaPilotPolicyProblem[]>();
+  const payers = editor.schema?.options.claude_extra_usage === true;
+  const payerProblems = (draft?.claude_extra_usage ?? [])
+    .flatMap((_, i) => payerFields.map((field) => payerId(i, field)))
+    .filter((id) => payers && byField.has(id));
   // A problem no field in this view holds is listed by itself.
   const inLimits = (field: string) =>
     LIMIT_FIELDS.includes(field) || field.startsWith('context_lengths:');
   const inTransfer = (field: string) => field.startsWith('transfer.');
   const loose = [...byField.entries()]
-    .filter(([field]) => !inLimits(field) && !inTransfer(field))
+    .filter(([field]) => !inLimits(field) && !inTransfer(field) && !payerProblems.includes(field))
     .flatMap(([, problems]) => problems);
   const limitProblems = [...byField.entries()]
     .filter(([field]) => inLimits(field))
@@ -163,6 +172,7 @@ export function QuotaSettings({
   const sectionName = (name: SettingsSection) => t(`quota_settings.section_${name}`);
   /** Opens a section, focuses a control in it and, for a setting found, says where focus went. */
   const goTo = (next: SettingsSection, id: string, label: string) => {
+    if (id === 'settings-payer-add') setShowPayers(true);
     setSection(next);
     setTarget(id);
     if (label) setAnnounced(t('quota_settings.find_moved', { label, section: sectionName(next) }));
@@ -202,6 +212,28 @@ export function QuotaSettings({
       help: t('quota_settings.find_transfer_help'),
       why: '',
     },
+    ...(payers
+      ? [
+          {
+            key: 'claude_extra_usage payer_scope account_reference manual automatic standard',
+            section: 'routing' as const,
+            id: 'settings-payer-add',
+            label: t('quota_settings.payer_title'),
+            help: t('quota_settings.payer_warning'),
+            why: '',
+          },
+          ...(draft?.claude_extra_usage ?? []).flatMap((rule, i) =>
+            payerFields.map((field) => ({
+              key: payerId(i, field),
+              section: 'routing' as const,
+              id: payerId(i, field),
+              label: `${t(`quota_settings.payer_${field}`)} · ${i + 1}`,
+              help: rule[field],
+              why: '',
+            }))
+          ),
+        ]
+      : []),
     ...LIMIT_FIELDS.map((path) => {
       const words = path === 'context_lengths' ? '' : fieldKey(path);
       return {
@@ -245,6 +277,7 @@ export function QuotaSettings({
   const firstProblem = () => {
     if (byField.has('transfer.mode')) return goTo('routing', TRANSFER_ID, '');
     if (byField.has(REMIND)) return goTo('routing', fieldId(REMIND), '');
+    if (payerProblems.length) return goTo('routing', payerProblems[0], '');
     const own = chosen ? `context_lengths:${chosen.model}` : '';
     const field = LIMIT_FIELDS.map((path) => (path === 'context_lengths' ? own : path)).find(
       (path) => path && byField.has(path)
@@ -398,6 +431,14 @@ export function QuotaSettings({
             />
           )}
           <TransferCard editor={editor} problems={byField} />
+          {payers && (showPayers || !!draft?.claude_extra_usage?.length) && (
+            <PayerRules
+              editor={editor}
+              snapshot={snapshot}
+              focus={setTarget}
+              problems={byField}
+            />
+          )}
         </fieldset>
       )}
 

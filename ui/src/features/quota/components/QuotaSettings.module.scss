@@ -1167,3 +1167,82 @@ ul.localSteps {
     accent-color: var(--primary-color);
   }
 }
+
+.selectorHint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+
+  time {
+    color: var(--text-secondary);
+  }
+}
+
+.payerRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--bg-quinary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.payerFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.payerField {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+
+  select {
+    min-width: 0;
+    width: 100%;
+
+    &[aria-invalid='true'] {
+      border-color: var(--warning-text);
+    }
+  }
+
+  gap: 6px;
+  min-width: 0;
+}
+
+.permission {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  span {
+    padding: 3px 10px;
+    border-radius: 16px;
+    background: var(--bg-quinary);
+    font-weight: 600;
+  }
+
+  &[aria-checked='true'] span {
+    color: var(--bg-primary);
+    background: var(--text-primary);
+  }
+
+  &:disabled {
+    color: var(--text-secondary);
+    cursor: default;
+  }
+}

@@ -1388,8 +1388,7 @@ row and field, such as `policy.claude_extra_usage[1].model`. `capabilities.optio
 `claude_extra_usage` as `true`: loading, validation and preview accept the rows, and validation
 and preview report them in `effective` with the digest the loader applies. The running settings
 carry the active rules alone. A rejected reload suspends them, and a draft, a validation, a preview
-or a restart on the old file never adopts one. Only the plugin YAML the operator edits and the host
-reloads does.
+or a restart on the old file never adopts one. The host must load the reviewed plugin settings.
 
 Both permissions act only at a qualified main pick
 ([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). `manual` also requires an
@@ -1452,6 +1451,23 @@ was minted for: a rotated key mints a new one and leaves rules naming the old on
 (`scope_mismatch`), and a selector this store never minted is `unknown_selector`. The association
 lives only in `state.json`, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
 pool or listing shows the scope or its hash.
+
+On a plugin advertising `claude_extra_usage`, the Settings finder opens the first rule editor.
+Existing rows appear in Accounts and models. Each row pairs an exact registered Claude model
+with a verified reference from its model view and a selector chosen explicitly. The selector
+listing shows a trusted label if available, otherwise “Unlabeled”, and the last authenticated
+request as a hint. It orders by selector and never chooses by time. If the association is
+missing, the row stays inactive. Verify the new selector in a session you control. Changing
+the model, account or selector clears both permissions. Enabling either attests authority for
+possible charges from the account owner and all holders of that key. The plugin cannot verify
+that consent. A session already on the account can incur charges with both permissions off.
+
+Only the policy fields enter the draft and YAML. Settings refuses a backup containing unexpected
+payer fields so it never silently changes the copy. The compiler names errors at the controls.
+Save review and conflict comparison show the exact scopes and both permissions, with the entire
+list as one choice. The same guarded write and activation check cover these rows during conversion.
+On an export-only host, review the backup and file diff before editing YAML and verify the active
+digest and rejection state after loading it.
 
 ### Policy operations
 

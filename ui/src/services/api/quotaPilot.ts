@@ -309,9 +309,38 @@ const normalizePolicyStatus = (value: unknown): QuotaPilotPolicyStatus | null =>
   };
 };
 
-/** A policy object as the plugin answers it: checked only for being one, and sent back as is. */
-const asPolicy = (value: unknown): Effective | null =>
-  isRecord(value) && value.version === 1 ? (value as unknown as Effective) : null;
+// A backup must stay exact. Refuse an unsafe policy at the read boundary instead of
+// copying arbitrary selector metadata into a draft, comparison, rollback or download.
+const selectorName = /^sel-[0-9a-f]{24}$/;
+
+function checkPayerFields(policy: unknown) {
+  if (!isRecord(policy) || !('claude_extra_usage' in policy)) return;
+  const list = policy.claude_extra_usage;
+  const fields = ['account_reference', 'model', 'mode', 'payer_scope', 'manual', 'automatic'];
+  if (
+    !Array.isArray(list) ||
+    !list.every(
+      (row) =>
+        isRecord(row) &&
+        Object.keys(row).every((key) => fields.includes(key)) &&
+        typeof row.account_reference === 'string' &&
+        /^acc_[a-zA-Z0-9_-]{2,64}$/.test(row.account_reference) &&
+        typeof row.model === 'string' &&
+        /^claude-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.model) &&
+        row.mode === 'standard' &&
+        typeof row.payer_scope === 'string' &&
+        selectorName.test(row.payer_scope) &&
+        (!('manual' in row) || typeof row.manual === 'boolean') &&
+        (!('automatic' in row) || typeof row.automatic === 'boolean')
+    )
+  )
+    throw new Error('Invalid Claude extra usage rule');
+}
+
+const asPolicy = (value: unknown): Effective | null => {
+  checkPayerFields(value);
+  return isRecord(value) && value.version === 1 ? (value as unknown as Effective) : null;
+};
 
 const bound = (value: unknown) => (typeof value === 'number' ? value : null);
 
@@ -1178,6 +1207,19 @@ export const quotaPilotApi = {
     }
   },
 
+  /** Only the random name is a policy value. The label and time are management hints. */
+  async getPayerSelectors() {
+    const answer = await apiClient.get('/v0/management/quota-pilot/selectors');
+    if (!isRecord(answer) || !Array.isArray(answer.selectors))
+      throw new Error('Invalid selector listing');
+    return listOf(answer.selectors, (row) => {
+      if (!isRecord(row)) return null;
+      const selector = row.selector;
+      if (typeof selector !== 'string' || !selectorName.test(selector)) return null;
+      return { selector, label: asString(row.label), last: asInstantMs(row.last_request) };
+    }).sort((a, b) => a.selector.localeCompare(b.selector));
+  },
+
   /** The policy schema, defaults, capabilities, what runs and the proxy's version; reads only. */
   async getPolicySchema(): Promise<QuotaPilotPolicySchema> {
     const { data, headers } = await apiClient.getWithHeaders(QUOTA_PILOT_SCHEMA_PATH);
@@ -1204,6 +1246,7 @@ export const quotaPilotApi = {
   async readPluginSettings(): Promise<PluginSettingsRead> {
     const { data, headers } = await apiClient.getWithHeaders(PLUGIN_SETTINGS_PATH);
     if (data !== null && !isRecord(data)) throw new Error('the plugin settings are not a mapping');
+    if (data) checkPayerFields(data.policy);
     return { subtree: data ?? {}, tag: strongTag(headers), server: serverOf(headers) };
   },
 
