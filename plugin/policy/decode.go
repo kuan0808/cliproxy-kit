@@ -43,6 +43,10 @@ func decode(n *yaml.Node, f *field, path string) (any, []*Problem) {
 				return value, nil
 			}
 		}
+		// A value written for one variant answers that variant's own problems, each at its field.
+		if variant := fitting(n, f.OneOf); variant != nil {
+			return decode(n, variant, path)
+		}
 		return one("invalid_order")
 	}
 	if n.Kind == yaml.AliasNode || n.Style&yaml.TaggedStyle != 0 {

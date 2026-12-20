@@ -220,7 +220,7 @@ func TestARejectedDraftKeepsAnInvalidAccountOrder(t *testing.T) {
 	}
 	floor := strings.Replace(active.Get("file").Raw, `"min_five_hour_left_percent":0`, `"min_five_hour_left_percent":25`, 1)
 	if status, verdict := validate(t, floor); status != http.StatusUnprocessableEntity ||
-		verdict.Get("errors").Raw != `[{"path":"policy.account_order[0]","code":"invalid_order"}]` {
+		verdict.Get("errors").Raw != `[{"path":"policy.account_order[0].accounts","code":"duplicate_item"}]` {
 		t.Fatalf("floor corrected: %d %s", status, verdict.Raw)
 	}
 	both := strings.Replace(floor, `["acc_a1","acc_b2","acc_b2"]`, `["acc_a1","acc_b2"]`, 1)
@@ -293,7 +293,9 @@ func TestValidateOperation(t *testing.T) {
 		{`{"idle_poll_minutes":0}`, `[{"path":"policy.idle_poll_minutes","code":"out_of_range"}]`},
 		{`{"switching":{"refill_soon_minutes":61}}`, `[{"path":"policy.switching.refill_soon_minutes","code":"out_of_range"}]`},
 		{`{"account_order":{"claude":{"by":"most_left"},"gemini":{"by":"listed","accounts":["acc_A1"]}}}`, `[{"path":"policy.account_order[1]","code":"unsupported_provider"}]`},
-		{`{"account_order":{"claude":{"by":"listed","accounts":[]}}}`, `[{"path":"policy.account_order[0]","code":"invalid_order"}]`},
+		{`{"account_order":{"claude":{"by":"listed","accounts":[]}}}`, `[{"path":"policy.account_order[0].accounts","code":"array_size"}]`},
+		{`{"account_order":{"claude":{"by":"listed","accounts":["acc_a1","acc_x"]}}}`, `[{"path":"policy.account_order[0].accounts[1]","code":"invalid_name"}]`},
+		{`{"account_order":{"claude":{"by":"most_left","accounts":["acc_a1"]}}}`, `[{"path":"policy.account_order[0]","code":"invalid_order"}]`},
 		{`{"fallback_map":{"claude:m-1":[{"provider":"claude","model":"n-2","mode":"auto"}],"claude:n*":[{"provider":"claude","model":"m-1","mode":"auto"}]}}`, `[{"path":"policy.fallback_map[*][0].model","code":"automatic_cycle"}]`},
 		{`{"transfer":{"mode":"manual","remind_below_percent":10}}`, `[{"path":"policy.transfer.remind_below_percent","code":"incompatible_mode"}]`},
 		{`{"recovery":{"retry_window_seconds":11}}`, `[{"path":"policy.recovery.retry_window_seconds","code":"out_of_range"}]`},

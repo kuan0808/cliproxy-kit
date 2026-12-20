@@ -835,6 +835,17 @@ describe('Settings follows the running status the Ledger shows', () => {
       en: 'Account order › entry 1 · Only Claude and Codex work here. Choose one of them.',
       zh: '帳號順序 › 第 1 項 · 這裡只支援 Claude 和 Codex。請改選其中之一。',
     },
+    // A listed order's own problems stand at its list, never as an unknown order.
+    {
+      problem: { path: 'policy.account_order[0].accounts', code: 'duplicate_item' },
+      en: 'Account order › entry 1 › My own order · The same item appears twice. Remove one.',
+      zh: '帳號順序 › 第 1 項 › 自己排順序 · 同一個項目出現兩次。請刪掉一個。',
+    },
+    {
+      problem: { path: 'policy.account_order[0].accounts[1]', code: 'invalid_name' },
+      en: 'Account order › entry 1 › My own order › entry 2 · Not an account reference. Choose the account in Settings, or copy its reference from the Ledger.',
+      zh: '帳號順序 › 第 1 項 › 自己排順序 › 第 2 項 · 不是帳號識別碼。請在設定頁選擇帳號，或從帳本複製它的識別碼。',
+    },
     {
       problem: { path: 'policy.claude_extra_usage[1].automatic', code: 'expected_boolean' },
       en: 'Claude extra usage › entry 2 › Automatic preference · Expected true or false. Write one of them.',
