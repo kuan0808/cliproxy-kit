@@ -181,7 +181,7 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 
 ## 更新與移除
 
-1. 在面板確認正在執行的 CLIProxyAPI 版本。8.0.66 以上可直接在**插件商店**更新 Quota Pilot，不必重新啟動。若清單還沒更新，請在安裝對話框選擇 `v0.5.0`。
+1. 在面板確認正在執行的 CLIProxyAPI 版本。8.0.66 以上可直接在**插件商店**更新 Quota Pilot，不必重新啟動。
 2. 執行 `claude plugin update quota-band@cliproxy-kit`，再執行 `/reload-plugins`。
 3. 選用工具請重跑 [agent](docs/clients.zh-TW.md#給-agent-用) 和[終端機指令](docs/clients.zh-TW.md#在終端機裡)的安裝步驟。
 

@@ -222,7 +222,7 @@ Claude extra usage rules are file-only and off by default.
 ## Update and uninstall
 
 1. Check the running CLIProxyAPI version in the panel. On 8.0.66 or later, update Quota Pilot
-   in the **Plugin Store** without restarting. If the listing lags, select `v0.5.0` in the dialog.
+   in the **Plugin Store** without restarting.
 2. Run `claude plugin update quota-band@cliproxy-kit`, then `/reload-plugins`.
 3. Optionally repeat the [agent](docs/clients.md#for-agents) and [terminal](docs/clients.md#in-a-terminal) installs.
 
