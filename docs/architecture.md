@@ -1862,7 +1862,9 @@ Drop obsolete undo history on rebase. Saving the reviewed draft requires a fresh
 
 After a write or lost reply, at most twelve checks spaced 750 ms apart compare the file to
 the submitted policy and the applied digest to the checked revision. An earlier rejection is
-ignored until a new load or boot. **Check again** starts another read-only round. A different
+ignored until a new load or boot. A file that still carries its tag from before the write, on
+any boot, was never written: the page says it was not saved, keeps the draft, and only a fresh
+Save sends another conditional write. **Check again** starts another read-only round. A different
 server blocks the draft. A rejection keeps the last accepted settings, suspends payer rules
 and shows the problem. **Repair settings** asks for confirmation when the page cannot
 represent the rejected policy. **Undo applied change** submits the previous effective policy

@@ -33,6 +33,8 @@ let conflict = false;
 let blocked = false;
 /** The proxy answers the write with a 500 and leaves the file as it was. */
 let failing = false;
+/** The connection drops before the proxy writes, as when it restarts. */
+let dropped = false;
 let lost = false;
 let writes = 0;
 let schemaReads = 0;
@@ -50,7 +52,7 @@ beforeEach(() => {
   submitKey('test-key');
   file = fresh();
   running = DEFAULTS;
-  rejected = conflict = lost = payers = blocked = failing = false;
+  rejected = conflict = lost = payers = blocked = failing = dropped = false;
   rejection = problem;
   fileDraft = null;
   load = 1;
@@ -73,6 +75,7 @@ beforeEach(() => {
       });
       if (blocked) return new Response(null, { status: 403 });
       if (failing) return Response.json({ error: 'write failed' }, { status: 500 });
+      if (dropped) throw new TypeError('Failed to fetch');
       if (conflict) return Response.json({ error: 'precondition_failed' }, { status: 412 });
       stanza.policy = JSON.parse(String(init.body));
       tag = '"revision-' + writes + '"';
@@ -197,6 +200,32 @@ test('a write the proxy failed says it was not saved, keeps saying so and waits 
     expect(text()).toContain(notSaved);
     expect(writes).toBe(1);
     failing = false;
+    const again = button('Save')!;
+    await page.run(() => {
+      again.click();
+      again.click();
+    });
+    expect(writes).toBe(2);
+    expect(file.plugins.configs['quota-pilot'].policy).toEqual(policy);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('a restart that dropped the write before it landed says not saved on the new boot', async () => {
+  dropped = true;
+  const page = await save();
+  try {
+    expect(text()).toContain('Checking…');
+    boot = 'next';
+    await settle(860);
+    expect(text()).toContain('Couldn’t save. The file is unchanged. Try again.');
+    expect(text()).not.toContain('File changed');
+    expect(editor.history!.draft).toEqual(policy);
+    expect(file).toEqual(fresh());
+    await settle();
+    expect(writes).toBe(1);
+    dropped = false;
     const again = button('Save')!;
     await page.run(() => {
       again.click();

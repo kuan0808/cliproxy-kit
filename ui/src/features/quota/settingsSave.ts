@@ -142,7 +142,7 @@ export async function checkSave(sent: Submission): Promise<SaveState> {
     if (file && sent.server !== file.server) return { phase: 'other_server' };
     const tag = file?.tag ?? '';
     if (!samePolicy((file?.subtree.policy ?? schema.defaults) as Effective, sent.policy))
-      return { phase: tag === sent.tag && schema.bootId === sent.boot ? 'not_saved' : 'conflict' };
+      return { phase: tag === sent.tag ? 'not_saved' : 'conflict' };
     const revision = { schema, tag };
     const reloaded = schema.bootId !== sent.boot || active.load > sent.load;
     if (active.rejection && reloaded)

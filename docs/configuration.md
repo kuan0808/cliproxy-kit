@@ -9,7 +9,8 @@
 In Quota Pilot, **Settings** shows the running values while you edit. **Save** writes only
 `plugins.configs.quota-pilot.policy`. Wait for **Applied**. Reopening Settings checks the
 file against what runs. After a lost reply, automatic checks stop after twelve tries.
-**Check again** only reads the result. Keep the page open while editing. Unsaved edits
+**Check again** only reads the result. If a failed write left the file unchanged, the page says
+it was not saved and keeps your draft; **Save** tries again with one conditional write. Keep the page open while editing. Unsaved edits
 and the option to undo an applied change live only in that page.
 
 If two people edit the same field, choose **Use saved value** or **Keep edit** for each
