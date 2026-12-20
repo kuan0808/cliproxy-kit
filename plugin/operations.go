@@ -101,6 +101,7 @@ type previewStop struct {
 	Code    string            `json:"code"`
 	Params  map[string]string `json:"params,omitempty"`
 	RetryAt time.Time         `json:"retry_at,omitzero"`
+	Counts  core.StopCounts   `json:"counts,omitzero"`
 }
 
 // Effects the real pick has beyond choosing.
@@ -442,7 +443,7 @@ func stopOf(d core.Decision) *previewStop {
 		return &previewStop{Code: d.Stop.Code, Params: map[string]string{"cause": d.ReasonCode, "provider": d.Stop.Provider, "model": d.Stop.Model, "leave": d.Params["leave"]}}
 	}
 	if d.Stop != nil {
-		return &previewStop{Code: d.Stop.Code, RetryAt: d.Stop.RetryAt}
+		return &previewStop{Code: d.Stop.Code, RetryAt: d.Stop.RetryAt, Counts: d.Stop.Counts}
 	}
 	if d.Outcome == core.OutcomeHost {
 		return &previewStop{Code: core.DecisionHost, Params: d.Params}

@@ -394,7 +394,13 @@ export interface QuotaPilotStop {
   reason: string;
   retryAtMs: number | null;
   qualified: boolean;
+  /** How many accounts each cause holds, given with `mixed` only; a cause absent holds none. */
+  counts: Partial<Record<QuotaPilotStopCause, number>>;
 }
+
+/** A cause a `mixed` stop counts. */
+export type QuotaPilotStopCause =
+  'resting' | 'cooling' | 'rate_limited' | 'used_up' | 'reset_unknown';
 
 /** The model snapshot's own parts. */
 export interface QuotaPilotModelView {

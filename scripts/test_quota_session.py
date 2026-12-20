@@ -140,7 +140,8 @@ cases = [
     (stop('retry_unknown'), 'Quota used up. Reset time unknown. Check again later.'),
     (stop('all_resting', retry_at=iso(480)), 'Starting now may still use a resting account.'),
     (stop('all_resting', retry_at=iso(-1)), 'All accounts resting. Check again before starting.'),
-    (stop('resting_or_used_up'), 'No account is available now: some are resting and the rest are used up. Check again before starting.'),
+    (stop('mixed', counts={'resting': 1, 'cooling': 1, 'used_up': 1}), 'No account free now: 1 resting, 1 on proxy cooldown, 1 used up. Check again before starting. Starting now may still use a resting account.'),
+    (stop('mixed', counts={'rate_limited': 2, 'reset_unknown': 1}), 'No account free now: 2 rate limited, 1 reset unknown. Check again before starting.\n'),
     (stop('later'), None),
 ]
 for s, line in cases:

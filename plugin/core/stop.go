@@ -1,6 +1,10 @@
 package core
 
-import "time"
+import (
+	"strconv"
+	"strings"
+	"time"
+)
 
 // The C3 stop reason (docs/adr/0014, docs/adr/0017): why a request for a model cannot be served
 // as asked now, said once, from the decision its pick takes. The page, the band and the terminal
@@ -11,17 +15,18 @@ const (
 	// Every otherwise usable account rests. The original order still gives one of them (no client path
 	// qualifies for a stop: docs/stop-proof.md). retry_at includes concurrent limits.
 	StopAllResting = "all_resting"
-	// At least one account rests and the others are used up. The original order still gives one of
-	// them; retry_at as for all_resting.
-	StopRestingOrUsedUp = "resting_or_used_up"
-	// The account given cannot serve or rests, and when any can again is not known.
+	// The accounts are held for two or more of the causes StopCounts counts. Counts says how many
+	// each; retry_at is the earliest over all of them when every one is known.
+	StopMixed = "mixed"
+	// Every account is used up, and when any can serve again is not known.
 	StopRetryUnknown = "retry_unknown"
 	// The proxy holds back every account offered after a rate limit (429 without proof of exhaustion): its
 	// cooldown's end is retry_at, when the proxy says it.
 	StopRateLimited = "rate_limited"
 	// No account the proxy holds serves the model.
 	StopNoAccount = "unserved"
-	// The proxy holds back every account offered on its own cooldown; retry_at as above.
+	// The proxy holds back every account offered on its own cooldown, with no recent rate limit on
+	// any of them; retry_at as above.
 	StopCooling = "cooling"
 	StopNoOffer = "no_offer"
 	// The session's held route cannot run its next turn, which Intercept stops: the transfer setting
@@ -44,6 +49,42 @@ type StopReason struct {
 	// for that stop (ADR-0014). No path is, so it is false: the request still goes where the
 	// original order sends it, and no reader may say that nothing was sent.
 	Qualified bool `json:"qualified"`
+	// Counts is how many accounts each cause holds, given with StopMixed only.
+	Counts StopCounts `json:"counts,omitzero"`
+}
+
+// StopCounts is how many accounts each cause holds, in the order a mixed stop names them.
+type StopCounts struct {
+	Resting      int `json:"resting,omitempty"`
+	Cooling      int `json:"cooling,omitempty"`
+	RateLimited  int `json:"rate_limited,omitempty"`
+	UsedUp       int `json:"used_up,omitempty"`
+	ResetUnknown int `json:"reset_unknown,omitempty"`
+}
+
+// causes is the number of causes that hold at least one account.
+func (n StopCounts) causes() int {
+	count := 0
+	for _, v := range []int{n.Resting, n.Cooling, n.RateLimited, n.UsedUp, n.ResetUnknown} {
+		if v > 0 {
+			count++
+		}
+	}
+	return count
+}
+
+// words is "1 resting, 1 on proxy cooldown, 1 used up": each cause present, in the fixed order.
+func (n StopCounts) words() string {
+	var parts []string
+	for _, c := range []struct {
+		n    int
+		what string
+	}{{n.Resting, "resting"}, {n.Cooling, "on proxy cooldown"}, {n.RateLimited, "rate limited"}, {n.UsedUp, "used up"}, {n.ResetUnknown, "reset unknown"}} {
+		if c.n > 0 {
+			parts = append(parts, strconv.Itoa(c.n)+" "+c.what)
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // stopLocked reads the same rows as the decision. Use the last constraint
@@ -58,7 +99,8 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 		return &StopReason{Code: code, Reason: reason, Provider: d.Provider, Model: d.Model, RetryAt: d.RetryAt}
 	}
 	var earliest time.Time
-	unknown, resting, disabled, blocked, cooling, rated := false, false, false, false, false, true
+	var n StopCounts
+	unknown, disabled := false, false
 	for _, r := range d.Rows {
 		if r.ReasonCode == DecisionDisabled {
 			disabled = true
@@ -68,27 +110,28 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 			continue
 		}
 		at := r.BackAt
-		if r.blocked {
-			blocked = true
-			if !at.After(now) {
-				unknown = true
-			}
-		} else if r.resting {
-			resting = true
-		} else if r.ReasonCode != StopCooling {
+		c := s.creds[r.AuthID]
+		cooling := r.ReasonCode == StopCooling && !r.blocked
+		switch {
+		case r.blocked && !at.After(now):
+			n.ResetUnknown++
+		case r.blocked:
+			n.UsedUp++
+		case r.resting:
+			n.Resting++
+		case !cooling:
 			return nil
+		case c != nil && s.ratedLocked(c, d.Model, now):
+			n.RateLimited++
+		default:
+			n.Cooling++
 		}
-		if c := s.creds[r.AuthID]; c != nil {
+		if c != nil {
 			if c.health.resting(now) && c.health.until.After(at) {
 				at = c.health.until
 			}
-			if r.ReasonCode == StopCooling && !r.blocked {
-				cooling = true
-				if c.NextRetryAfter.After(at) {
-					at = c.NextRetryAfter
-				}
-				f := s.refusals[c.ID]
-				rated = rated && f.kind == FailRate && modelKey(f.model) == modelKey(d.Model) && now.Sub(f.at) <= refusalLookback
+			if cooling && c.NextRetryAfter.After(at) {
+				at = c.NextRetryAfter
 			}
 		}
 		if !at.After(now) {
@@ -100,7 +143,8 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 	}
 	// An account-wide hold applies even if the model registry is unread.
 	// A partial registry cannot establish exhaustion or rest for this model.
-	if serving == StopUnchecked && !(cooling && !blocked && !resting) {
+	onlyCooling := n.Cooling+n.RateLimited > 0 && n.Resting+n.UsedUp+n.ResetUnknown == 0
+	if serving == StopUnchecked && !onlyCooling {
 		if d.Params["why"] == "no_candidates" {
 			return stop(StopNoOffer, "No account offer available. Check again later.")
 		}
@@ -114,17 +158,23 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 		retry = "Earliest retry " + d.RetryAt.Format("Jan 2, 15:04") + " UTC."
 	}
 	switch {
-	case resting && blocked:
-		return stop(StopRestingOrUsedUp, "No account is available now: some are resting and the rest are used up. "+retry+" Starting now may still use a resting account.")
-	case resting:
+	case n.causes() > 1:
+		said := "No account free now: " + n.words() + ". " + retry
+		if n.Resting > 0 {
+			said += " Starting now may still use a resting account."
+		}
+		mixed := stop(StopMixed, said)
+		mixed.Counts = n
+		return mixed
+	case n.Resting > 0:
 		return stop(StopAllResting, "All accounts resting. "+retry+" Starting now may still use a resting account.")
-	case cooling && rated:
+	case n.RateLimited > 0:
 		return stop(StopRateLimited, "Rate limited. "+retry)
-	case cooling:
+	case n.Cooling > 0:
 		return stop(StopCooling, "Proxy cooldown. "+retry)
-	case blocked && unknown:
+	case n.ResetUnknown > 0:
 		return stop(StopRetryUnknown, "Quota used up. Reset time unknown. Check again later.")
-	case blocked:
+	case n.UsedUp > 0:
 		return stop(RankUsedUp, "Quota used up. "+retry)
 	case disabled:
 		return stop(DecisionDisabled, "Accounts disabled. Check account settings.")
@@ -134,4 +184,11 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 		return stop(StopNoOffer, "No account offer available. Check again later.")
 	}
 	return nil
+}
+
+// ratedLocked says c's last refusal was a rate limit for model within the lookback, so the proxy's
+// cooldown on it follows a rate limit.
+func (s *State) ratedLocked(c *Cred, model string, now time.Time) bool {
+	f := s.refusals[c.ID]
+	return f.kind == FailRate && modelKey(f.model) == modelKey(model) && now.Sub(f.at) <= refusalLookback
 }

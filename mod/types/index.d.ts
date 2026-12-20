@@ -148,12 +148,14 @@ export type Snap = {
  * not know. `qualified` is true only where the request would stop before it is sent, which no path is.
  */
 export type SnapStop = {
-  code: 'all_resting' | 'resting_or_used_up' | 'retry_unknown' | 'rate_limited' | 'unserved' | 'cooling' | (string & {})
+  code: 'all_resting' | 'mixed' | 'retry_unknown' | 'rate_limited' | 'unserved' | 'cooling' | (string & {})
   reason: string
   provider?: string
   model: string
   retry_at?: string
   qualified: boolean
+  /** How many accounts each cause holds, with `mixed` only. */
+  counts?: { resting?: number; cooling?: number; rate_limited?: number; used_up?: number; reset_unknown?: number }
 }
 
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }

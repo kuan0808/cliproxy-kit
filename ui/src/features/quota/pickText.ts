@@ -6,7 +6,12 @@
 import type { TFunction } from 'i18next';
 import { getTypeLabel } from '@/utils/providers';
 import { formatRelativeInstant } from '@/utils/time/relativeTime';
-import type { QuotaPilotDecision, QuotaPilotDecisionRow, QuotaPilotSessionInUse } from '@/types';
+import type {
+  QuotaPilotDecision,
+  QuotaPilotDecisionRow,
+  QuotaPilotSessionInUse,
+  QuotaPilotStopCause,
+} from '@/types';
 import { snapshotAgeParts } from './ledgerModel';
 import type { LedgerPick } from './pickModel';
 import { DAY_MS } from './timelineModel';
@@ -36,7 +41,18 @@ export function retryWhen(at: number, now: number, locale?: string) {
 
 /** A stop after which the original order still gives a resting account, so the pick is said. */
 export const keepsLastResort = (stop: QuotaPilotDecision['stop']) =>
-  !!stop && !stop.qualified && (stop.code === 'all_resting' || stop.code === 'resting_or_used_up');
+  !!stop &&
+  !stop.qualified &&
+  (stop.code === 'all_resting' || (stop.code === 'mixed' && !!stop.counts.resting));
+
+/** The causes a mixed stop counts, in the order it names them. */
+const MIXED_CAUSES: QuotaPilotStopCause[] = [
+  'resting',
+  'cooling',
+  'rate_limited',
+  'used_up',
+  'reset_unknown',
+];
 
 /** One advisory for the request being previewed. Never infer a stop from rank. */
 export function preflightText(
@@ -54,8 +70,13 @@ export function preflightText(
   switch (stop.code) {
     case 'all_resting':
       return t(stop.qualified ? 'quota_ledger.pick_stop' : 'quota_ledger.pick_all_resting', { retry });
-    case 'resting_or_used_up':
-      return t('quota_ledger.pick_resting_or_used_up', { retry });
+    case 'mixed': {
+      const causes = MIXED_CAUSES.filter((cause) => stop.counts[cause])
+        .map((cause) => t(`quota_ledger.mixed_${cause}`, { count: stop.counts[cause] }))
+        .join(t('quota_usage.list_separator'));
+      const key = stop.counts.resting ? 'pick_mixed_resting' : 'pick_mixed';
+      return t(`quota_ledger.${key}`, { causes, retry });
+    }
     case 'rate_limited':
     case 'cooling':
     case 'used_up':

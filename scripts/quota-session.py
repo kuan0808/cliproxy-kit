@@ -119,8 +119,17 @@ PREFLIGHT = {
     'disabled': 'Accounts disabled. Check account settings.',
     'unserved': 'Model unavailable. Choose another model.',
     'all_resting': 'All accounts resting. {retry} Starting now may still use a resting account.',
-    'resting_or_used_up': 'No account is available now: some are resting and the rest are used up. {retry} Starting now may still use a resting account.',
+    'mixed': 'No account free now: {causes}. {retry}',
 }
+
+# Each cause a mixed stop counts, in the order it names them.
+MIXED_CAUSES = [
+    ('resting', 'resting'),
+    ('cooling', 'on proxy cooldown'),
+    ('rate_limited', 'rate limited'),
+    ('used_up', 'used up'),
+    ('reset_unknown', 'reset unknown'),
+]
 
 
 def stop_line(stop, now):
@@ -136,7 +145,12 @@ def stop_line(stop, now):
         same_day = local.date() == datetime.datetime.fromtimestamp(now).date()
         clock = local.strftime('%H:%M') if same_day else f"{local.strftime('%b')} {local.day}, {local.strftime('%H:%M')}"
         retry = f'Earliest retry {clock}.'
-    return words.format(retry=retry)
+    counts = stop.get('counts') or {}
+    causes = ', '.join(f'{counts[key]} {what}' for key, what in MIXED_CAUSES if counts.get(key))
+    line = words.format(retry=retry, causes=causes)
+    if stop.get('code') == 'mixed' and counts.get('resting'):
+        line += ' Starting now may still use a resting account.'
+    return line
 
 
 # A repository as its git remote names it, the band's rule (repoOf in mod/hooks/logic.ts):

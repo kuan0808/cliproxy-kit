@@ -252,25 +252,38 @@ describe('the chosen model preflight', () => {
     }
   });
 
-  test('resting beside used-up accounts is not said to be all resting', async () => {
+  test('a mix of causes counts each and keeps the pick only beside a rest', async () => {
+    const mixed = (counts: Record<string, number>, retry: string | undefined) =>
+      viewWith((raw) => {
+        Object.assign(raw.preview, {
+          stop: { ...restingStop(retry ?? ''), code: 'mixed', counts },
+        });
+      });
+    const all = { resting: 1, cooling: 1, rate_limited: 1, used_up: 2, reset_unknown: 1 };
     try {
       for (const [locale, words] of Object.entries({
-        en: 'No account is available now: some are resting and the rest are used up. Earliest retry 00:08. Starting now may still use a resting account.',
-        'zh-TW': '目前沒有可用帳號：部分帳號暫停中，其餘額度已用完。',
-        'zh-CN': '当前没有可用账号：部分账号已暂停，其余额度已用完。',
-        ru: 'у остальных исчерпана квота',
+        en: 'No account free now: 1 resting, 1 on proxy cooldown, 1 rate limited, 2 used up, 1 reset unknown. Earliest retry 00:08. Starting now may still use a resting account.',
+        'zh-TW':
+          '目前沒有可用帳號：1 個暫停中、1 個 Proxy 冷卻中、1 個請求頻率受限、2 個額度已用完、1 個重置時間未知。最早可在 00:08 重試。現在開始仍可能用到暫停中的帳號。',
+        'zh-CN':
+          '当前没有可用账号：1 个已暂停、1 个代理冷却中、1 个请求频率受限、2 个额度已用完、1 个重置时间未知。最早可在 00:08 重试。现在开始仍可能使用暂停中的账号。',
+        ru: 'Сейчас нет доступных аккаунтов: 1 на паузе, 1 с ограничением прокси, 1 с ограничением частоты, 2 с исчерпанной квотой, 1 с неизвестным сбросом. Повторите не раньше 00:08. Запрос может попасть на аккаунт на паузе.',
       })) {
         await i18n.changeLanguage(locale);
-        const said = text(
-          panel(buildLedgerPick(heldBack('resting_or_used_up', '2026-10-04T00:08:00Z')))
-        );
-        expect(said).toContain(words);
-        expect(said).toContain('00:08');
+        expect(text(panel(buildLedgerPick(mixed(all, '2026-10-04T00:08:00Z'))))).toContain(words);
       }
       await i18n.changeLanguage('en');
-      const said = text(panel(buildLedgerPick(heldBack('resting_or_used_up', undefined))));
-      expect(said).not.toContain('All accounts resting');
-      expect(said).toContain('New sessions likely get');
+      const resting = text(panel(buildLedgerPick(mixed({ resting: 1, cooling: 1 }, undefined))));
+      expect(resting).toContain(
+        'No account free now: 1 resting, 1 on proxy cooldown. Check again before starting. Starting now may still use a resting account.'
+      );
+      expect(resting).not.toContain('All accounts resting');
+      expect(resting).toContain('New sessions likely get');
+      const none = text(panel(buildLedgerPick(mixed({ cooling: 1, used_up: 1 }, undefined))));
+      expect(none).toContain(
+        'No account free now: 1 on proxy cooldown, 1 used up. Check again before starting.'
+      );
+      expect(none).not.toMatch(/may still use a resting account|New sessions likely get/);
     } finally {
       await i18n.changeLanguage('en');
     }

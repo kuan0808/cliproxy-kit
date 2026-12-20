@@ -101,11 +101,15 @@ func TestStopReasons(t *testing.T) {
 		coolDown(s, c, time.Minute, claudes[0], claudes[1])
 		want(t, stopOf(t, s), StopRateLimited, c.t.Add(time.Minute))
 	})
-	t.Run("a rate limit on one account and a cooldown on both is a cooldown", func(t *testing.T) {
+	t.Run("a rate limit on one account and a cooldown on both is a mix", func(t *testing.T) {
 		s, c := ready(t)
 		attemptEnds(s, c, "claude:x", claudes[0], 429, "", time.Second, 0)
 		coolDown(s, c, time.Minute, claudes[0], claudes[1])
-		want(t, stopOf(t, s), StopCooling, c.t.Add(time.Minute))
+		got := stopOf(t, s)
+		want(t, got, StopMixed, c.t.Add(time.Minute))
+		if got.Counts != (StopCounts{Cooling: 1, RateLimited: 1}) {
+			t.Fatalf("counts %+v", got.Counts)
+		}
 	})
 	t.Run("a rate limit older than the lookback is a cooldown", func(t *testing.T) {
 		s, c := ready(t)
@@ -189,8 +193,8 @@ func TestPreflightOfTheServingSet(t *testing.T) {
 		d := s.LiveLedger("claude", opus, session).Preview
 		draft, _, _ := s.PreviewDraft(s.Config(), DraftRequest{Provider: "claude", Model: opus, Main: true, Session: session})
 		for _, got := range []*StopReason{d.Stop, draft.Stop, s.BuildForBand(session, opus, "").Stop} {
-			if got == nil || got.Code != "resting_or_used_up" || !got.RetryAt.Equal(until) || got.Qualified {
-				t.Fatalf("session %q preflight %+v, want resting or used up until %v", session, got, until)
+			if got == nil || got.Code != "mixed" || got.Counts != (StopCounts{Resting: 1, UsedUp: 1}) || !got.RetryAt.Equal(until) || got.Qualified {
+				t.Fatalf("session %q preflight %+v, want a mix of one resting and one used up until %v", session, got, until)
 			}
 		}
 		if !d.RetryAt.Equal(until) || d.AuthID != credA.ID {
@@ -239,8 +243,107 @@ func TestPreflightWithAnUnknownReset(t *testing.T) {
 	setQuota(s, c, "a", 1, 0, time.Hour)
 	s.ReadUsage("b", "claude", []byte(`{"five_hour":{"utilization":100},"seven_day":{"utilization":100}}`), c.t)
 	d := s.BuildForModel("claude", opus, "").Preview
-	if d.Stop == nil || d.Stop.Code != "retry_unknown" || !d.Stop.RetryAt.IsZero() || !d.RetryAt.IsZero() {
+	if d.Stop == nil || d.Stop.Code != "mixed" || d.Stop.Counts != (StopCounts{UsedUp: 1, ResetUnknown: 1}) || !d.Stop.RetryAt.IsZero() || !d.RetryAt.IsZero() {
 		t.Fatalf("unreliable retry %+v, decision %v", d.Stop, d.RetryAt)
+	}
+	if d.Stop.Reason != "No account free now: 1 used up, 1 reset unknown. Check again before starting." {
+		t.Fatalf("reason %q", d.Stop.Reason)
+	}
+}
+
+// Each cause gives its own code only when it holds every account; any two or more give one mixed
+// code that counts each, in the order resting, proxy cooldown, rate limited, used up, reset unknown,
+// with the earliest retry over all of them while every one is known (docs/architecture.md, "Stop
+// reasons"). A first rest lasts 5 min (docs/architecture.md, "First rest").
+func TestStopCausesAndTheirMixes(t *testing.T) {
+	const (
+		rest    = "resting"
+		cool    = "cooling"
+		rated   = "rated"
+		used    = "used_up"
+		unknown = "unknown"
+	)
+	cases := []struct {
+		name   string
+		causes []string
+		code   string
+		counts StopCounts
+		known  bool
+		said   string
+	}{
+		{"every account resting", []string{rest, rest}, StopAllResting, StopCounts{}, true, ""},
+		{"every account on proxy cooldown", []string{cool, cool}, StopCooling, StopCounts{}, true, ""},
+		{"every account rate limited", []string{rated, rated}, StopRateLimited, StopCounts{}, true, ""},
+		{"every account used up", []string{used, used}, RankUsedUp, StopCounts{}, true, ""},
+		{"every account used up with no reset", []string{unknown, unknown}, StopRetryUnknown, StopCounts{}, false, ""},
+		{"resting and used up", []string{rest, used}, StopMixed, StopCounts{Resting: 1, UsedUp: 1}, true, ""},
+		{"resting and proxy cooldown", []string{rest, cool}, StopMixed, StopCounts{Resting: 1, Cooling: 1}, true, ""},
+		{"resting, proxy cooldown and used up", []string{used, cool, rest}, StopMixed, StopCounts{Resting: 1, Cooling: 1, UsedUp: 1}, true,
+			"No account free now: 1 resting, 1 on proxy cooldown, 1 used up. Earliest retry Jan 10, 12:04 UTC. Starting now may still use a resting account."},
+		{"proxy cooldown and used up", []string{cool, used, used}, StopMixed, StopCounts{Cooling: 1, UsedUp: 2}, true,
+			"No account free now: 1 on proxy cooldown, 2 used up. Earliest retry Jan 10, 12:03 UTC."},
+		{"rate limited and used up", []string{used, rated}, StopMixed, StopCounts{RateLimited: 1, UsedUp: 1}, true, ""},
+		{"rate limited and proxy cooldown", []string{rated, cool}, StopMixed, StopCounts{Cooling: 1, RateLimited: 1}, true, ""},
+		{"used up and reset unknown", []string{used, unknown}, StopMixed, StopCounts{UsedUp: 1, ResetUnknown: 1}, false, ""},
+		{"every cause", []string{unknown, used, rated, cool, rest}, StopMixed, StopCounts{1, 1, 1, 1, 1}, false,
+			"No account free now: 1 resting, 1 on proxy cooldown, 1 rate limited, 1 used up, 1 reset unknown. Check again before starting. Starting now may still use a resting account."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var ids []string
+			for i := range tc.causes {
+				ids = append(ids, string(rune('a'+i)))
+			}
+			p := newPool(ids...)
+			s, c := p.s, p.c
+			s.UpdateRegistry(p.input(nil, opus).Registry)
+			var earliest time.Time
+			ends := func(at time.Time) {
+				if earliest.IsZero() || at.Before(earliest) {
+					earliest = at
+				}
+			}
+			for i, cause := range tc.causes {
+				if cause == used || cause == unknown {
+					continue
+				}
+				setQuota(s, c, ids[i], 1, 1, 48*time.Hour)
+				if cause == rest {
+					restOn(s, c, ids[i])
+					ends(c.t.Add(5 * time.Minute))
+				}
+			}
+			cooled := false
+			for i, cause := range tc.causes {
+				switch cause {
+				case rated:
+					attemptEnds(s, c, "claude:x", ids[i], 429, "", time.Second, 0)
+					fallthrough
+				case cool:
+					p.list[i].Unavailable, p.list[i].NextRetryAfter = true, c.t.Add(3*time.Minute)
+					ends(c.t.Add(3 * time.Minute))
+					cooled = true
+				case used:
+					setQuota(s, c, ids[i], 1, 0, 2*time.Hour)
+					ends(c.t.Add(2 * time.Hour))
+				case unknown:
+					s.ReadUsage(ids[i], "claude", []byte(`{"five_hour":{"utilization":10},"seven_day":{"utilization":100}}`), c.t)
+				}
+			}
+			if cooled {
+				s.UpdateInventory(p.list)
+			}
+			got := stopOf(t, s)
+			if !tc.known {
+				earliest = time.Time{}
+			}
+			if got == nil || got.Code != tc.code || got.Counts != tc.counts || !got.RetryAt.Equal(earliest) || got.Qualified {
+				t.Fatalf("stop %+v, want %s %+v at %v", got, tc.code, tc.counts, earliest)
+			}
+			if tc.said != "" && got.Reason != tc.said {
+				t.Fatalf("reason %q, want %q", got.Reason, tc.said)
+			}
+		})
 	}
 }
 

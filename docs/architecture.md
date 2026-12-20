@@ -307,19 +307,22 @@ alone, so the three never disagree. It is read from the decision a request would
 | Code | When | `retry_at` |
 | --- | --- | --- |
 | `all_resting` | Every otherwise eligible account rests, for a new or bound session | Earliest reliable retry |
-| `resting_or_used_up` | At least one eligible account rests and quota readings rule out the others | Earliest reliable retry |
-| `used_up` | Quota readings rule out every eligible account | Earliest reliable retry |
-| `retry_unknown` | An exhausted account lacks a reset time | None |
-| `rate_limited` | The proxy holds the remaining candidates on cooldown after rate limits for this model within 30 min | Earliest reliable retry |
-| `cooling` | Proxy cooldown without that evidence on each remaining candidate | Earliest reliable retry |
+| `cooling` | The proxy holds every remaining candidate on its own cooldown, none after a rate limit for this model within 30 min | Earliest reliable retry |
+| `rate_limited` | The proxy holds every remaining candidate on cooldown after a rate limit for this model within 30 min | Earliest reliable retry |
+| `used_up` | Quota readings rule out every eligible account, each with a known reset | Earliest reliable retry |
+| `retry_unknown` | Quota readings rule out every eligible account, none with a reset time | None |
+| `mixed` | Any mix of two or more of the causes above: `counts` says how many accounts each holds | Earliest reliable retry, none when any is unknown |
 | `unserved` | Checked registrations have no account for this model | None |
 | `disabled` | The remaining accounts are disabled | None |
 | `no_offer` | No candidate and no more specific explanation | None |
 | `route_suspended` | A session's next turn on a route the user chose to another provider, which `transfer: off` turns off | None |
 | `route_unfit` | A session's next turn on its route, whose provider has no account on the proxy, whose target the conversation no longer fits, or whose target's context limit is unknown | None |
 
-`stop` is `{code, reason, provider, model, retry_at?, qualified}`: `reason` is the band's English
-sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
+`stop` is `{code, reason, provider, model, retry_at?, qualified, counts?}`. `counts` comes with
+`mixed` only, as `{resting?, cooling?, rate_limited?, used_up?, reset_unknown?}`, and each surface
+names the causes present in that order: "No account free now: 1 resting, 1 on proxy cooldown, 1
+used up. Earliest retry 14:20." A mix with a resting account adds that starting now may still use
+it. `reason` is the band's English sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
 code it does not know. `qualified` says the request would stop before anything is sent,
 on a path qualified for that stop ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)). No
 path is, so it is always `false`: the request still goes where the original order sends it, and no

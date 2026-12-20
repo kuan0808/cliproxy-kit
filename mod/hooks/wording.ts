@@ -145,8 +145,17 @@ const preflight = {
   disabled: 'Accounts disabled. Check account settings.',
   unserved: 'Model unavailable. Choose another model.',
   all_resting: 'All accounts resting. {retry} Starting now may still use a resting account.',
-  resting_or_used_up: 'No account is available now: some are resting and the rest are used up. {retry} Starting now may still use a resting account.',
+  mixed: 'No account free now: {causes}. {retry}',
 }
+
+/** Each cause a mixed stop counts, in the order it names them. */
+const mixedCauses: [keyof NonNullable<SnapStop['counts']>, string][] = [
+  ['resting', 'resting'],
+  ['cooling', 'on proxy cooldown'],
+  ['rate_limited', 'rate limited'],
+  ['used_up', 'used up'],
+  ['reset_unknown', 'reset unknown'],
+]
 
 /** When a stop's retry comes on the local clock: "14:20", or "Dec 22, 14:20" on another day. */
 function localDeadline(at: number, now: number) {
@@ -168,8 +177,16 @@ export function stopWords(stop: SnapStop, now: number): Words | null {
   switch (stop.code) {
     case 'all_resting':
       return { text: preflight.all_resting.replace('{retry}', retry), short: 'All resting · may still start' }
-    case 'resting_or_used_up':
-      return { text: preflight.resting_or_used_up.replace('{retry}', retry), short: 'None ready · may still start' }
+    case 'mixed': {
+      const counts = stop.counts ?? {}
+      const causes = mixedCauses.filter(([key]) => (counts[key] ?? 0) > 0)
+      const text = preflight.mixed
+        .replace('{causes}', causes.map(([key, what]) => `${counts[key]} ${what}`).join(', '))
+        .replace('{retry}', retry)
+      return counts.resting
+        ? { text: `${text} Starting now may still use a resting account.`, short: 'None ready · may still start' }
+        : { text }
+    }
     case 'rate_limited':
     case 'cooling':
     case 'used_up':
