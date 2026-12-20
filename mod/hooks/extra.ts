@@ -1,7 +1,11 @@
 import type { SessionAccount } from './logic'
 import type { Act, BandInput, Do, Row } from './view'
+import type { Pending } from '../types'
+import { W } from './wording'
 
 const reasons = new Map<string, [string, string]>([
+  ['claude_only', ['Extra usage applies only to Claude accounts', '額外用量只適用於 Claude 帳號']],
+  ['model_changed', ['Send a turn on this model first', '先用這個模型送出一輪對話']],
   ['extra_model_variant', ['This model variant cannot use the extra usage preference', '這個模型變體不適用額外用量偏好']],
   ['extra_model_uncovered', ['This request also uses a model with no rule, so the extra usage preference does not apply', '這個請求還會用到未授權的模型，不適用額外用量偏好']],
   ['extra_main_uncovered', ['No manual rule covers this model', '沒有手動規則涵蓋這個模型']],
@@ -18,6 +22,29 @@ const reasons = new Map<string, [string, string]>([
   ['account_unavailable', ['The chosen account was unavailable', '選定的帳號無法使用']],
   ['stale_generation', ['The session changed after the choice', '選擇後工作階段已變更']],
 ])
+
+const PREFERENCE = 'Extra usage preference'
+
+/** What the band says of a sent choice, in the locale of the row it was chosen on. */
+export function extraNotices(p: Pending) {
+  if (p.extra === 'zh-TW') {
+    return {
+      sending: '正在送出額外用量偏好…',
+      refused: '額外用量偏好未獲確認',
+      restarted: '額外用量偏好未獲確認：proxy 在確認前重新啟動了',
+      unanswered: '額外用量偏好未獲確認：proxy 沒有回應，請確認它是否正在執行',
+    }
+  }
+  return {
+    sending: W.sending(PREFERENCE),
+    refused: PREFERENCE + ' not confirmed',
+    restarted: W.restarted(PREFERENCE),
+    unanswered: W.unanswered(PREFERENCE),
+  }
+}
+
+/** How the band tells a command on its way. */
+export const sendingText = (p: Pending) => (p.extra ? extraNotices(p).sending : W.sending(p.text))
 
 /** Only the plugin verifies the caller, the last pick and the readings. A
  * label names an opaque target for the reader and never selects one. */
@@ -52,10 +79,10 @@ export function extraRow(i: BandInput, act: Do, acct: SessionAccount | null, mod
   }
   if (choice && choice.status !== 'closed') return row(unavailable)
   const closed = choice && (words(choice.reason_code) ?? (zh ? '額外用量偏好已結束' : 'Extra usage preference closed'))
+  if (acct.provider !== 'claude') return row(words('claude_only')!)
+  if (model !== acct.session.model) return row(words('model_changed')!)
   if (offer.reason_code !== 'conditional') return row(words(offer.reason_code) ?? closed ?? unavailable)
-  if (acct.provider !== 'claude' || model !== acct.session.model || /\[1m\]$/i.test(sess.model)) {
-    return row(words('extra_model_variant')!)
-  }
+  if (/\[1m\]$/i.test(sess.model)) return row(words('extra_model_variant')!)
   if (i.working || ui.busy || ui.confirm || ui.pending.length) {
     return row(zh ? '可在兩輪之間選擇額外用量偏好' : 'Choose extra usage between turns')
   }
@@ -68,8 +95,8 @@ export function extraRow(i: BandInput, act: Do, acct: SessionAccount | null, mod
       key: 'extra-' + c.id, main: true, label: (zh ? '優先使用 ' : 'Prefer ') + c.label,
       run: () => act.send({
         action: 'extra_usage', fields: { auth_id: c.id, model },
-        text: zh ? '額外用量偏好' : 'Extra usage preference',
-        extra: { session: sess.id, boot: snap.boot_id, generation },
+        text: PREFERENCE,
+        extra: { session: sess.id, boot: snap.boot_id, generation, locale: zh ? 'zh-TW' : 'en' },
       }),
     })
   }

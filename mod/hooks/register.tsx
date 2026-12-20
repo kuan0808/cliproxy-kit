@@ -5,8 +5,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionAbout, SessionInfo, Snap, UiState } from '../types'
+import type { BandError, CacheInfo, Live, ModelInfo, Move, Pending, SessionAbout, SessionInfo, Snap, UiState } from '../types'
 import { desktopBand, lengthBar } from './desktop'
+import { sendingText } from './extra'
 import {
   C,
   DESK,
@@ -489,10 +490,10 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
     command_id: id, session: session ?? sess.id, boot_id: snap.boot_id,
     created_at: new Date(at).toISOString(), action: move.action, ...move.fields, generation: extra?.generation,
   }
-  const pending = { id, text: move.text, boot: snap.boot_id, at, ...(extra ? { extra: true } : {}) }
+  const pending: Pending = { id, text: move.text, boot: snap.boot_id, at, ...(extra ? { extra: extra.locale } : {}) }
   await update($, uiA, (u: UiState): UiState => ({
     ...u, confirm: '', switchStep: '', move: null, coldDismissed: extra ? u.coldDismissed : chosen,
-    notice: W.sending(move.text), noticeIsError: false, pending: [...u.pending, pending],
+    notice: sendingText(pending), noticeIsError: false, pending: [...u.pending, pending],
   }))
   outbox.push(doc)
   await refresh($, false)

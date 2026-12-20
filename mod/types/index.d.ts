@@ -212,7 +212,8 @@ export type CacheInfo = {
 
 /** A command sent and not yet acknowledged: the proxy run (boot id) it was sent to, and when. */
 export type Pending = {
-  extra?: boolean
+  /** An extra usage choice, told in the locale of the row it was chosen on. */
+  extra?: 'en' | 'zh-TW'
   id: string
   text: string
   boot: string
@@ -235,7 +236,7 @@ export type Move = {
   action: string
   fields: Record<string, string>
   text: string
-  extra?: { session: string; boot: string; generation: number }
+  extra?: { session: string; boot: string; generation: number; locale: 'en' | 'zh-TW' }
 }
 
 /**

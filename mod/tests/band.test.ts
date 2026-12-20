@@ -2825,3 +2825,111 @@ test('no preference on a legacy reply, missing proof, changed model or 1M select
     await ui.unmount()
   }
 })
+
+// Names and ids the row shows as they are in either language.
+const kept = /sel-[a-f0-9]{24}|Claude|proxy|[a-z]•••/g
+const latin = (text: string) => /[A-Za-z]/.test(text.replace(kept, ''))
+const cjk = (text: string) => /[\u3000-\u9fff\uff00-\uffef]/.test(text)
+
+for (const [lang, words] of [
+  ['en_US.UTF-8', {
+    sending: 'Extra usage preference…',
+    restarted: 'Extra usage preference: the proxy restarted before confirming it',
+    unanswered: 'Extra usage preference: no answer from the proxy; is it running?',
+    refused: 'Extra usage preference not confirmed',
+  }],
+  ['zh_TW.UTF-8', {
+    sending: '正在送出額外用量偏好…',
+    restarted: '額外用量偏好未獲確認：proxy 在確認前重新啟動了',
+    unanswered: '額外用量偏好未獲確認：proxy 沒有回應，請確認它是否正在執行',
+    refused: '額外用量偏好未獲確認',
+  }],
+] as const) {
+  test(lang + ' tells every outcome of a press in the row\'s one language', async ($, on) => {
+    const doc = extraSnap()
+    const clock = stubSession(on, doc, { ...LOCAL_ENV, LANG: lang })
+    selectedModel = doc.sessions.s1!.model
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    const zh = lang.startsWith('zh')
+    const shown: string[] = []
+    const look = async () => {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+      // The band's own dismiss control stays as on every other notice.
+      const ok = (await ui.find({ key: 'dismiss' }))?.text ?? ''
+      const notice = (await ui.find({ key: 'notice' }))?.text ?? ''
+      shown.push(ok ? notice.slice(0, notice.lastIndexOf(ok)) : notice, (await ui.find({ key: 'extra' }))?.text ?? '')
+      await ui.unmount()
+      return notice
+    }
+    const press = async () => {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+      const button = await ui.find({ key: 'extra-' + payer.id })
+      shown.push(button?.text ?? '', (await ui.find({ key: 'extra' }))?.text ?? '')
+      await ui.press({ key: 'extra-' + payer.id })
+      await ui.unmount()
+    }
+    await press()
+    expect(await look()).toContain(words.sending)
+    await clock.advance(50_000)
+    expect(await look()).toContain(words.sending)
+    await clock.advance(20_000)
+    expect(await look()).toContain(words.unanswered)
+    duringFetch = async url => {
+      if (url.endsWith('/band') && commands.length === 2) snapshot = { ...doc, boot_id: 'b2', sequence: 1 }
+    }
+    await press()
+    expect(await look()).toContain(words.restarted)
+    duringFetch = async url => {
+      if (url.endsWith('/band') && commands.length === 3) snapshot = {
+        ...snapshot, sequence: 2,
+        acks: [{ command_id: commands[2]!.command_id!, status: 'rejected', reason: 'stale', at: iso(0) }],
+      }
+    }
+    await press()
+    expect(await look()).toContain(words.refused)
+    expect(commands).toHaveLength(3)
+    expect(shown.filter(Boolean).length).toBeGreaterThan(8)
+    for (const text of shown) {
+      if (zh) expect(latin(text), text).toBe(false)
+      else expect(cjk(text), text).toBe(false)
+    }
+  })
+
+  test(lang + ' names the true reason a changed model or a non-Claude account has no button', async ($, on) => {
+    const zh = lang.startsWith('zh')
+    const doc = extraSnap()
+    const clock = stubSession(on, doc, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    const reason = async () => {
+      await clock.advance(10_000)
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+      const text = (await ui.find({ key: 'extra' }))?.text ?? ''
+      expect(await ui.find({ key: 'extra-' + payer.id })).toBeUndefined()
+      await ui.unmount()
+      return text
+    }
+    // The last main turn ran on Opus; the owner then picks Sonnet with /model.
+    selectedModel = 'sonnet'
+    const changed = await reason()
+    expect(changed).toContain(zh ? '先用這個模型送出一輪對話' : 'Send a turn on this model first')
+    expect(changed).not.toMatch(/variant|變體/)
+    // The 1M beta on the same model is a variant.
+    selectedModel = 'opus[1m]'
+    expect(await reason()).toContain(zh ? '這個模型變體不適用額外用量偏好' : 'This model variant cannot use the extra usage preference')
+    // Routed to Codex, the plugin says variant; the account is the reason.
+    selectedModel = doc.sessions.s1!.model
+    snapshot = {
+      ...doc, sequence: snapshot.sequence + 1,
+      providers: { ...doc.providers, codex: { health: 'healthy', credentials: [{ id: 'codex-a', auth_index: '9', label: 'a•••', order: 1, tier: 1, reason: '', sessions: 1, windows: [] }] } },
+      sessions: { s1: {
+        ...doc.sessions.s1!, provider: 'codex', model: 'gpt-6.1-sol', requested_model: 'claude-opus-5-5', auth_id: 'codex-a', auth_label: 'a•••',
+        route: { provider: 'codex', model: 'gpt-6.1-sol', auto: false, at: iso(-60_000) },
+        extra_offer: { selector, reason_code: 'extra_model_variant' },
+      } },
+    }
+    const codex = await reason()
+    expect(codex).toContain(zh ? '額外用量只適用於 Claude 帳號' : 'Extra usage applies only to Claude accounts')
+    expect(codex).not.toMatch(/variant|變體/)
+    expect(commands).toHaveLength(0)
+  })
+}

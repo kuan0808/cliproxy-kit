@@ -1,5 +1,6 @@
 // Pure helpers for the band: no `$`, so the tests call them directly.
 import type { BandError, CacheInfo, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
+import { extraNotices } from './extra'
 import { fmtDuration, moveWhy, stopWords, W } from './wording'
 
 export { bandErrorText, fmtDuration, fmtWait, moveWhy } from './wording'
@@ -530,17 +531,18 @@ export function settlePending(pending: readonly Pending[], snap: Snap | null, no
   let notice: { text: string; isError: boolean; short?: string; lifeMs?: number } | null = null
   for (const p of pending) {
     const ack = snap?.acks.find(a => a.command_id === p.id)
-    if (ack && p.extra) {
+    const extra = p.extra ? extraNotices(p) : null
+    if (ack && extra) {
       // The owner's live choice, never a replayed acknowledgement, says what is pending.
       notice = ack.status === 'applied' && ack.reason === 'conditional'
         ? { text: '', isError: false }
-        : { text: 'Extra usage preference not confirmed', isError: true }
+        : { text: extra.refused, isError: true }
     } else if (ack) {
       notice = ack.status === 'applied' ? { text: W.done(p.text), isError: false, lifeMs: DONE_MS } : { text: W.refused(p.text, ack.reason), isError: true }
     } else if (snap && snap.boot_id !== p.boot) {
-      notice = { text: W.restarted(p.text), isError: true }
+      notice = { text: extra?.restarted ?? W.restarted(p.text), isError: true }
     } else if (now - p.at > PENDING_MS) {
-      notice = { text: W.unanswered(p.text), isError: true }
+      notice = { text: extra?.unanswered ?? W.unanswered(p.text), isError: true }
     } else {
       left.push(p)
     }

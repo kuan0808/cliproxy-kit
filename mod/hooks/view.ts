@@ -1,7 +1,7 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
 // cards read the same facts and the same row above them, with the same actions behind them.
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapWindow, UiState } from '../types'
-import { extraRow } from './extra'
+import { extraRow, sendingText } from './extra'
 import { W, type Words } from './wording'
 import {
   answeredSince,
@@ -333,7 +333,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   // A notice with a life of its own goes by itself.
   const life = ui.noticeLife?.text === ui.notice ? ui.noticeLife : null
   // A command still on its way has nothing to dismiss: its outcome follows.
-  const onItsWay = ui.pending.some(p => W.sending(p.text) === ui.notice)
+  const onItsWay = ui.pending.some(p => sendingText(p) === ui.notice)
   const notice: Row | null = ui.notice && !(life && now >= life.until)
     ? {
       key: 'notice', tone: ui.noticeIsError ? 'warn' : 'info', title: ui.notice, detail: '', short: life?.short || undefined, acts: [], busy: ui.busy,
