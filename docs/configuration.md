@@ -76,18 +76,18 @@ See the [schema](../plugin/policy/schema.json) for field limits.
    account that may pay with Claude extra usage by its `account_reference` from the Ledger, the
    exact model (no `[1m]` or `(high)` suffix, wildcard or alias), `mode: standard` and the caller's
    selector in `payer_scope` (`sel-` and 24 hex digits, never a key or a label). `manual` and
-   `automatic` stay off unless set to `true`. Both require a standard Claude main turn
-   from that caller, coverage for every named model and a fresh reading with extra usage left.
-   Every offered account must have exhausted its included quota. Even a low, unknown or stale
-   included reading takes precedence. With `manual: true`, the verified session owner can send a
+   `automatic` stay off unless set to `true`. Both require a standard Claude main turn from that
+   caller, coverage for every named model and a fresh reading with extra usage left. Every offered
+   account must have exhausted its included quota. Even a low, unknown or stale included reading
+   takes precedence. With `manual: true`, the verified session owner can send a
    [conditional choice](architecture.md#manual-extra-usage) through the band API between turns.
    It sends no model request and expires in 10 minutes. Only the next main turn's first pick can
    use it, after checking every named model and every offer again. The band has no button for it.
    A valid choice takes priority. Otherwise `automatic: true` lets the first eligible account in
-   rank order serve. Removing the rule or rejecting a reload suspends its authority. List the selectors with
-   `GET /v0/management/quota-pilot/selectors`. `account_order` ranks a provider's equally ready
-   accounts: `claude: {by: most_left}`, or `by: listed` with `accounts` copied from the Ledger's
-   "Account references for a settings file" (see
+   rank order serve. Removing the rule or rejecting a reload suspends its authority. List the
+   selectors with `GET /v0/management/quota-pilot/selectors`. `account_order` ranks a provider's
+   equally ready accounts: `claude: {by: most_left}`, or `by: listed` with `accounts` copied from
+   the Ledger's "Account references for a settings file" (see
    [Account order](architecture.md#account-order)). An account ready only because its 5-hour
    window resets within `refill_soon_minutes` still ranks under `most_left` by what that window
    reads. `switching` sets `refill_soon_minutes` (0 to 60), `move_after_idle_hours` and

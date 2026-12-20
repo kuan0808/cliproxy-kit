@@ -1753,9 +1753,9 @@ command, ownership ambiguity, generation change, revocation or rejected reload i
 choice. It lives only in memory.
 
 Only the next main execution on the same root can claim it at its first pick. Titles, children and
-side work leave it pending. If the plugin ends a continuation with `400
-thread_unsupported_request` before any pick, the stateless resend can claim it within the original
-deadline. Otherwise even a host response without a pick closes it. An omitted target gets
+side work leave it pending. If the plugin ends a continuation with
+`400 thread_unsupported_request` before any pick, the stateless resend can claim it within the
+original deadline. Otherwise even a host response without a pick closes it. An omitted target gets
 `not_offered`. Fast, unknown mode, an unjoined pick, a model change, routed model, variant or
 uncovered advisor or fallback gives no manual permission. The plugin rechecks the target's
 verified account, registration, reading, caller and manual permission for every named model at
