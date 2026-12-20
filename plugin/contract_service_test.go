@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/kuan0808/cliproxy-kit/plugin/internal/hosttest"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy"
@@ -191,6 +192,7 @@ var sharedProxy struct {
 }
 
 func TestMain(m *testing.M) {
+	hosttest.Offline()
 	// Forwarded addresses in the fixtures must never reach a real DNS server.
 	lookupAddr = func(context.Context, string, string) ([]string, error) { return nil, nil }
 	code := m.Run()

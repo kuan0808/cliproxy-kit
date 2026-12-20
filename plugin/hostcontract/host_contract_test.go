@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/kuan0808/cliproxy-kit/plugin/internal/hosttest"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	sdkconfig "github.com/router-for-me/CLIProxyAPI/v8/sdk/config"
@@ -197,6 +198,7 @@ func start() (int, error) {
 }
 
 func run(m *testing.M, dir string) (int, error) {
+	hosttest.Offline()
 	u := &upstream{script: map[string][]func(http.ResponseWriter){}}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
