@@ -1760,12 +1760,12 @@ manual switch menu is independent of this list. Both lists reorder by
 dragging an item's handle or by its arrow buttons, named for the item and direction; focus stays
 on the moved item's same arrow, or its other one at an end,
 and a live region always in the page announces the new place. **Undo**, **Discard** and **Reset draft to defaults** affect only the draft.
-The Settings tab marks unsaved edits and leaving asks first. During a save the result
-replaces the unsaved label. Other views carry the same status and a way back.
+The Settings tab marks unsaved edits. Leaving asks first until the file is known to hold the
+draft, even while a save waits for its reply. During a save the result replaces the unsaved label. Other views carry the same status and a way back.
 The other views continue to show what runs. Search highlights matching settings.
 The Ledger's footer and its likely pick open Settings, the latter on the
 chosen model; **Plugin settings** still opens the panel's own page and, since leaving through it
-fires no `beforeunload`, asks first while the draft differs.
+fires no `beforeunload`, asks first in the same cases.
 
 **Quota and waiting** says first that its timings apply to every provider and model, then shows
 them in three cards (how quota is judged, how long idle before a change, retry and rest) and, last
