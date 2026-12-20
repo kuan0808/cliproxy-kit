@@ -168,13 +168,15 @@ let validateWarnings: { path: string; code: string }[] = [];
 /** Holds every draft preview until it settles; null answers at once. */
 let previewHeld: Promise<void> | null = null;
 /** What the preview's walk met at each step, by model; unset steps name only a crossing reason. */
-let stepResults: Record<string, { outcome: string; reason_code: string }> = {};
+let stepResults: Record<string, { outcome: string; reason_code: string; stops?: boolean }> = {};
 /**
- * The preview's walk over an order: each step's result, and past the first stopped step, which
- * leaves the rest unreached, that step's number (docs/architecture.md).
+ * The preview's walk over an order: each step's result, and past the first step that stops the
+ * walk, reached or not, that step's number (docs/architecture.md).
  */
 const walked = (order: Effective['fallback_map'][string]) => {
-  const stop = order.findIndex((step) => stepResults[step.model]?.outcome === 'stopped');
+  const stop = order.findIndex(
+    (step) => stepResults[step.model]?.outcome === 'stopped' || stepResults[step.model]?.stops
+  );
   return order.map((step, i) =>
     stop >= 0 && i > stop
       ? { provider: step.provider, model: step.model, outcome: 'not_reached', after: stop + 1 }
@@ -865,6 +867,22 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await settle(700);
     expect(rows()[1].text).toContain('Won’t run after step 1');
     expect(rows()[1].inactive).toBe(true);
+    page.unmount();
+  });
+
+  test('while the model still serves, the step that would stop the walk says why', async () => {
+    stepResults = {
+      'claude-opus-5-5': { outcome: 'not_reached', reason_code: 'target_unread', stops: true },
+    };
+    const page = await openSettings();
+    await page.run(() => byText(document, 'Try the Fable example')!.click());
+    await page.run(() => byText(document, 'Apply to the draft')!.click());
+    await settle(700);
+    const [first, second] = document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li');
+    expect(first.textContent).toContain('Stops · quota unknown');
+    expect(first.textContent).not.toContain('Automatic');
+    expect(second.textContent).toContain('Won’t run after step 1');
+    expect(second.hasAttribute('data-inactive')).toBe(true);
     page.unmount();
   });
 

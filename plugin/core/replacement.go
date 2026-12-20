@@ -130,20 +130,30 @@ type ReplacementStep struct {
 	After int `json:"after,omitempty"`
 }
 
-// afterLocked is, for each step of an order walked for in, the step counted from 1 that stops the
-// walk before it: a question or missing proof does, and no later step runs; 0 while it can. A
-// step the walk would choose leaves the later ones as backups, eligible once its target runs out.
-func (s *State) afterLocked(in walkInput, order []policy.Target, now time.Time) []int {
-	after := make([]int, len(order))
+// walkStop is the step that stops a walk over an order, a question or missing proof, and why: no
+// later step runs. A step the walk would choose leaves the later ones as backups, eligible once
+// its target runs out. At is -1 when no step stops it.
+type walkStop struct {
+	at     int
+	code   string
+	params map[string]string
+}
+
+func (s *State) walkStopLocked(in walkInput, order []policy.Target, now time.Time) walkStop {
 	for i, t := range order {
-		if outcome, _, _ := s.stepLocked(in, t, now); outcome == StepStopped {
-			for j := i + 1; j < len(order); j++ {
-				after[j] = i + 1
-			}
-			break
+		if outcome, code, params := s.stepLocked(in, t, now); outcome == StepStopped {
+			return walkStop{i, code, params}
 		}
 	}
-	return after
+	return walkStop{at: -1}
+}
+
+// after is the step, counted from 1, that stops the walk before step i; 0 while step i can run.
+func (w walkStop) after(i int) int {
+	if w.at >= 0 && i > w.at {
+		return w.at + 1
+	}
+	return 0
 }
 
 // UncertainCaller: a preview names no caller, so it walks as a qualified main turn whose caller no
@@ -172,15 +182,19 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 		w.Source, w.Shadowed = keys[0], keys[1:]
 	}
 	order := s.cfg.ReplacementOrder[w.Source]
-	after := s.afterLocked(in, order, now)
-	// A step on another provider never runs on its own, so it says why from the start, reached or not.
+	stop := s.walkStopLocked(in, order, now)
+	// A step on another provider never runs on its own, so it says why from the start, reached or not;
+	// so does the step that stops the walk.
 	for i, t := range order {
-		code := StepWalkEnded
-		if t.Provider != in.provider {
+		code, params := StepWalkEnded, map[string]string(nil)
+		switch {
+		case i == stop.at:
+			code, params = stop.code, stop.params
+		case t.Provider != in.provider:
 			code = s.crossingLocked(in, t, now)
 		}
 		w.Steps = append(w.Steps, ReplacementStep{Provider: t.Provider, Model: t.Model, Mode: t.Mode, Outcome: StepNotReached,
-			ReasonCode: code, Reason: replaceReasons[code], After: after[i]})
+			ReasonCode: code, Reason: replaceReasons[code], Params: params, After: stop.after(i)})
 	}
 	end := func(code string, params map[string]string) Replacement {
 		w.ReasonCode, w.Reason, w.Params = code, replaceReasons[code], params
@@ -433,17 +447,12 @@ func (s *State) ReplacementWarnings(cfg Config, sources []string) []*policy.Prob
 		case !strings.HasSuffix(source, "*") && ProviderOfModel(source) != provider:
 			warnings = append(warnings, &policy.Problem{Path: at, Code: "source_unrecognized"})
 		}
-		blocked := false
+		stop := s.walkStopLocked(walkInput{provider: provider}, cfg.ReplacementOrder[key], now)
 		for row, target := range cfg.ReplacementOrder[key] {
 			path := fmt.Sprintf("%s[%d].model", at, row)
 			warn := func(code string) { warnings = append(warnings, &policy.Problem{Path: path, Code: code}) }
-			if blocked {
+			if stop.after(row) > 0 {
 				warn("step_unreachable")
-			} else {
-				// A question or missing proof blocks the suffix for now. An
-				// automatic target can run out and leave the next row eligible.
-				outcome, _, _ := s.stepLocked(walkInput{provider: provider}, target, now)
-				blocked = outcome == StepStopped
 			}
 			v := s.servingLocked(target.Provider, target.Model, now)
 			switch {

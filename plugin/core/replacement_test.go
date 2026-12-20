@@ -166,7 +166,7 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 			adjust: func(s *State, _ *clock, _ *RouteInput) {
 				s.UpdateRegistry(nil)
 			},
-			source: "claude:claude-fable*", code: ReplaceSourceUnchecked, steps: opus + " not_reached not_reached"},
+			source: "claude:claude-fable*", code: ReplaceSourceUnchecked, steps: opus + " not_reached target_unchecked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, c, in := policyOrder(t, tc.order)
@@ -725,6 +725,39 @@ func TestTheSnapshotMarksStepsAfterTheWalkStops(t *testing.T) {
 		if !slices.Equal(shown, tc.after) || !slices.Equal(walked, tc.after) {
 			t.Errorf("%v: snapshot after %v, preview after %v, want %v", tc.order, shown, walked, tc.after)
 		}
+	}
+}
+
+// A walk that ends before its steps, its source still serving, still names the step that would stop
+// it and why, as the snapshot does, so a surface showing the rows after it as not running shows
+// their cause too.
+func TestAnUnreachedStopSaysWhyAsTheSnapshotDoes(t *testing.T) {
+	s, c, _ := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}})
+	for _, id := range claudes {
+		fableLeft(s, c, id, 0.4)
+	}
+	c.add(time.Hour)
+	w := walk(s, fable, 0)
+	if w.ReasonCode != ReplaceSourceUnread && w.ReasonCode != ReplaceSourceAvailable {
+		t.Fatalf("the walk reached its steps: %s", w.ReasonCode)
+	}
+	shown := s.Build().Config.FallbackMap["claude:claude-fable*"]
+	if shown[0].Stop != StepUnread || shown[1].After != 1 {
+		t.Fatalf("snapshot %+v", shown)
+	}
+	first, second := w.Steps[0], w.Steps[1]
+	if first.Outcome != StepNotReached || first.ReasonCode != StepUnread || first.After != 0 || second.After != 1 {
+		t.Fatalf("preview steps %+v", w.Steps)
+	}
+	problems := s.ReplacementWarnings(s.Config(), []string{"claude:claude-fable*"})
+	var unreachable []string
+	for _, p := range problems {
+		if p.Code == "step_unreachable" {
+			unreachable = append(unreachable, p.Path)
+		}
+	}
+	if !slices.Equal(unreachable, []string{"policy.fallback_map[0][1].model"}) {
+		t.Fatalf("unreachable %v", unreachable)
 	}
 }
 

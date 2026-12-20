@@ -233,10 +233,10 @@ func (s *State) fallbacksLocked(now time.Time) map[string][]FallbackStep {
 	for source, order := range s.cfg.ReplacementOrder {
 		provider, _, _ := strings.Cut(source, ":")
 		steps := make([]FallbackStep, len(order))
-		after := s.afterLocked(walkInput{provider: provider}, order, now)
+		stop := s.walkStopLocked(walkInput{provider: provider}, order, now)
 		for i, step := range order {
-			if after[i] > 0 {
-				steps[i] = FallbackStep{Target: step, After: after[i]}
+			if after := stop.after(i); after > 0 {
+				steps[i] = FallbackStep{Target: step, After: after}
 				continue
 			}
 			outcome, reason, _ := s.stepLocked(walkInput{provider: provider}, step, now)
