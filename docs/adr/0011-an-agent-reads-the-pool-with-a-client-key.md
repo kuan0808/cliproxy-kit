@@ -25,7 +25,7 @@ it sends the request with a key from its environment and prints the answer uncha
 
 ## Consequences
 
-See the [README's privacy section](../../README.md#privacy-and-security) for what a client key can
+See [Privacy and security](../maintenance.md#privacy-and-security) for what a client key can
 read and trigger, and [The pool](../architecture.md#the-pool) for the read limits. Agents are built
 on the document, which is what makes this hard to undo: fields are only added under `schema_version`
 1, and a field that changes meaning raises it. The resource handler answers only the paths it knows,
