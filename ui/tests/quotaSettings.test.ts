@@ -169,6 +169,25 @@ let validateWarnings: { path: string; code: string }[] = [];
 let previewHeld: Promise<void> | null = null;
 /** What the preview's walk met at each step, by model; unset steps name only a crossing reason. */
 let stepResults: Record<string, { outcome: string; reason_code: string }> = {};
+/**
+ * The preview's walk over an order: each step's result, and past the first stopped step, which
+ * leaves the rest unreached, that step's number (docs/architecture.md).
+ */
+const walked = (order: Effective['fallback_map'][string]) => {
+  const stop = order.findIndex((step) => stepResults[step.model]?.outcome === 'stopped');
+  return order.map((step, i) =>
+    stop >= 0 && i > stop
+      ? { provider: step.provider, model: step.model, outcome: 'not_reached', after: stop + 1 }
+      : {
+          provider: step.provider,
+          model: step.model,
+          outcome: stepResults[step.model]?.outcome,
+          reason_code:
+            stepResults[step.model]?.reason_code ??
+            (step.provider === 'claude' ? '' : crossingReason),
+        }
+  );
+};
 /** The session's held route cannot run its turn under the draft (docs/architecture.md). */
 let routeStopped = false;
 /** The session's held route runs its turn on Codex under the draft. */
@@ -324,14 +343,7 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
           : decisionWith(draft.account_order.claude?.by === 'listed').preview,
         context,
         replacement: {
-          steps: (draft.fallback_map[`claude:${request.model}`] ?? []).map((step) => ({
-            provider: step.provider,
-            model: step.model,
-            outcome: stepResults[step.model]?.outcome,
-            reason_code:
-              stepResults[step.model]?.reason_code ??
-              (step.provider === 'claude' ? '' : crossingReason),
-          })),
+          steps: walked(draft.fallback_map[`claude:${request.model}`] ?? []),
         },
       },
     });
@@ -847,11 +859,30 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     expect(astra.text).toContain('Ask in Claude Code');
     expect(astra.text).not.toContain('used up');
     expect(astra.inactive).toBe(false);
-    expect(opus.text).toContain('Won’t run after step 1');
-    expect(opus.inactive).toBe(true);
+    expect(opus.text).toContain('Skipped · quota used up');
     release();
     previewHeld = null;
     await settle(700);
+    expect(rows()[1].text).toContain('Won’t run after step 1');
+    expect(rows()[1].inactive).toBe(true);
+    page.unmount();
+  });
+
+  test('a step the walk would choose leaves the next one an ordinary backup', async () => {
+    stepResults = {
+      'claude-opus-5-5': { outcome: 'chosen', reason_code: 'replacement_chosen' },
+      'gpt-6.3-astra': { outcome: 'not_reached', reason_code: 'mapped_alert' },
+    };
+    const page = await openSettings();
+    await page.run(() => byText(document, 'Try the Fable example')!.click());
+    await page.run(() => byText(document, 'Apply to the draft')!.click());
+    await settle(700);
+    const [first, second] = document.querySelectorAll<HTMLElement>('[data-list="steps"] ol > li');
+    expect(first.textContent).toContain('Selected automatically');
+    expect(second.textContent).toContain('gpt-6.3-astra');
+    expect(second.textContent).toContain('Ask in Claude Code');
+    expect(second.textContent).not.toContain('Won’t run');
+    expect(second.hasAttribute('data-inactive')).toBe(false);
     page.unmount();
   });
 

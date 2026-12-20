@@ -254,6 +254,8 @@ export interface QuotaPilotReplacementStep {
   outcome: string;
   params: Record<string, string>;
   reasonCode: string;
+  /** The step, counted from 1, that stops the walk before this one; 0 while this one can run. */
+  after: number;
 }
 
 /** A session the plugin holds: its raw id, which a model view's preview can be asked for. */

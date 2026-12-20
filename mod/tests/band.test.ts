@@ -1513,6 +1513,26 @@ test('the pane shows a skipped question and the next local step', async ($, on) 
   await pane.unmount()
 })
 
+test('the pane shows a step after one the walk would choose as an ordinary backup', async ($, on) => {
+  stubSession(on, {
+    ...SNAP,
+    config: {
+      ...SNAP.config,
+      fallback_map: {
+        'claude:claude-fable*': [
+          { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+          { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
+        ],
+      },
+    },
+  })
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
+  expect(await pane.find({ text: /^2\. claude-sonnet-5-5 \(Claude\)$/ })).toBeDefined()
+  expect(await pane.find({ text: /won’t run/ })).toBeUndefined()
+  await pane.unmount()
+})
+
 test('the pane marks every step after the one that ends the walk', async ($, on) => {
   stubSession(on, {
     ...SNAP,

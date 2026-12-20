@@ -701,8 +701,9 @@ func TestAnOfferedStepIsUsedUpWhileItsTargetIs(t *testing.T) {
 	}
 }
 
-// The snapshot marks every step after the one that stops the walk with that step's number, so no
-// surface shows it as one that runs. A step the walk would choose leaves the rest as backups.
+// The snapshot and the preview mark every step after the one that stops the walk with that step's
+// number, so no surface shows it as one that runs. A step the walk would choose leaves the rest as
+// backups: its target can run out and leave the next row eligible.
 func TestTheSnapshotMarksStepsAfterTheWalkStops(t *testing.T) {
 	for _, tc := range []struct {
 		order []policy.Target
@@ -714,12 +715,15 @@ func TestTheSnapshotMarksStepsAfterTheWalkStops(t *testing.T) {
 	} {
 		s, c, _ := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": tc.order})
 		codexWeek(s, c, "codex-a", 40)
-		var got []int
+		var shown, walked []int
 		for _, step := range s.Build().Config.FallbackMap["claude:claude-fable*"] {
-			got = append(got, step.After)
+			shown = append(shown, step.After)
 		}
-		if !slices.Equal(got, tc.after) {
-			t.Errorf("%v: after %v, want %v", tc.order, got, tc.after)
+		for _, step := range walk(s, fable, 0).Steps {
+			walked = append(walked, step.After)
+		}
+		if !slices.Equal(shown, tc.after) || !slices.Equal(walked, tc.after) {
+			t.Errorf("%v: snapshot after %v, preview after %v, want %v", tc.order, shown, walked, tc.after)
 		}
 	}
 }

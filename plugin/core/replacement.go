@@ -126,6 +126,24 @@ type ReplacementStep struct {
 	ReasonCode string            `json:"reason_code"`
 	Reason     string            `json:"reason"`
 	Params     map[string]string `json:"reason_params,omitempty"`
+	// After is the step, counted from 1, that stops the walk before this one; 0 while it can run.
+	After int `json:"after,omitempty"`
+}
+
+// afterLocked is, for each step of an order walked for in, the step counted from 1 that stops the
+// walk before it: a question or missing proof does, and no later step runs; 0 while it can. A
+// step the walk would choose leaves the later ones as backups, eligible once its target runs out.
+func (s *State) afterLocked(in walkInput, order []policy.Target, now time.Time) []int {
+	after := make([]int, len(order))
+	for i, t := range order {
+		if outcome, _, _ := s.stepLocked(in, t, now); outcome == StepStopped {
+			for j := i + 1; j < len(order); j++ {
+				after[j] = i + 1
+			}
+			break
+		}
+	}
+	return after
 }
 
 // UncertainCaller: a preview names no caller, so it walks as a qualified main turn whose caller no
@@ -154,14 +172,15 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 		w.Source, w.Shadowed = keys[0], keys[1:]
 	}
 	order := s.cfg.ReplacementOrder[w.Source]
+	after := s.afterLocked(in, order, now)
 	// A step on another provider never runs on its own, so it says why from the start, reached or not.
-	for _, t := range order {
+	for i, t := range order {
 		code := StepWalkEnded
 		if t.Provider != in.provider {
 			code = s.crossingLocked(in, t, now)
 		}
 		w.Steps = append(w.Steps, ReplacementStep{Provider: t.Provider, Model: t.Model, Mode: t.Mode, Outcome: StepNotReached,
-			ReasonCode: code, Reason: replaceReasons[code]})
+			ReasonCode: code, Reason: replaceReasons[code], After: after[i]})
 	}
 	end := func(code string, params map[string]string) Replacement {
 		w.ReasonCode, w.Reason, w.Params = code, replaceReasons[code], params
@@ -206,12 +225,12 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 		step := &w.Steps[i]
 		outcome, code, params := s.stepLocked(in, t, now)
 		step.Outcome, step.ReasonCode, step.Reason, step.Params = outcome, code, replaceReasons[code], params
-		switch outcome {
-		case StepChosen:
+		switch {
+		case outcome == StepChosen:
 			w.chosen = &order[i]
 			w.Outcome = ReplaceTarget
 			return end(ReplaceChosen, map[string]string{"model": t.Model})
-		case StepStopped:
+		case outcome == StepStopped:
 			return end(ReplaceStepStopped, map[string]string{"step": strconv.Itoa(i + 1)})
 		}
 	}

@@ -297,6 +297,24 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('>2. gpt-6-sol (Codex) · Stops · accounts unverified<');
   });
 
+  test('a step after one the walk would choose reads as an ordinary backup', () => {
+    const backup = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      config: {
+        ...rawSnapshot.config,
+        fallback_map: {
+          'claude:claude-fable*': [
+            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
+            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
+          ],
+        },
+      },
+    })!;
+    const markup = render({ snapshot: { status: 'live', snapshot: backup, failure: null } });
+    expect(markup).toContain('<span class="footItem">2. claude-sonnet-5-5 (Claude)');
+    expect(markup).not.toContain('Won’t run');
+  });
+
   test('every step after the one that ends the walk says it will not run', async () => {
     const ended = normalizeQuotaPilotSnapshot({
       ...rawSnapshot,

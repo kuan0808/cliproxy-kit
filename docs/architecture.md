@@ -1314,7 +1314,10 @@ positive value; `input_tokens` can be zero.
 - `replacement`: the [replacement order](#replacement-orders) walk for that request under the
   draft: `outcome` (`requested` or `replace`), the matched `source` key, `reason_code`, `reason`
   and `reason_params`, and each step's `provider`, `model`, `mode`, `outcome` (`chosen`, `skipped`,
-  `stopped` or `not_reached`), `reason_code`, `reason` and `reason_params`. `uncertain` is
+  `stopped` or `not_reached`), `reason_code`, `reason`, `reason_params` and `after`: the step,
+  counted from 1, that stops the walk before it, omitted while it can run. A step the walk would
+  choose leaves the later ones as backups; the snapshot's `config.fallback_map` steps carry the
+  same `after`. `uncertain` is
   `caller_assumed`: the preview assumes a verified caller. `purpose: side` answers `not_main`,
   and `shadowed` lists lower-priority matching sources. `shared` names other registered models
   using this source. `decision` names the model used for the account prediction.

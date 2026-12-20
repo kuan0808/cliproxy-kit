@@ -917,8 +917,9 @@ function Replacements({
   const steps = draftPick.status === 'live' ? draftPick.steps : [];
   const keyOf = (step: Pick<Target, 'provider' | 'model'>) => `${step.provider}:${step.model}`;
   const results = new Map(steps.map((result) => [keyOf(result), result]));
-  const ender = steps.find((s) => s.outcome === 'chosen' || s.outcome === 'stopped');
-  const end = ender ? rule.steps.findIndex((step) => keyOf(step) === keyOf(ender)) : -1;
+  const stopper = steps.find((s) => s.after > 0);
+  const stop = stopper ? steps[stopper.after - 1] : undefined;
+  const end = stop ? rule.steps.findIndex((step) => keyOf(step) === keyOf(stop)) : -1;
   const suspended = steps.some(
     (s) => s.reasonCode === 'transfer_off' || s.reasonCode === 'transfer_manual'
   );

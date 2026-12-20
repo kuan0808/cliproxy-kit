@@ -477,6 +477,7 @@ export function normalizeQuotaPilotPolicyVerdict(value: unknown): QuotaPilotPoli
                   outcome: asString(step.outcome),
                   params: asParams(step.reason_params),
                   reasonCode: asString(step.reason_code),
+                  after: asNumber(step.after),
                 }
               : null
           )
