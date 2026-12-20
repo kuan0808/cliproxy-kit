@@ -2,7 +2,7 @@
 // cards read the same facts and the same row above them, with the same actions behind them.
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapWindow, UiState } from '../types'
 import { extraRow, sendingText } from './extra'
-import { W, type Words } from './wording'
+import { W, recoveryWords, type Words } from './wording'
 import {
   answeredSince,
   bandErrorText,
@@ -194,7 +194,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     account = acct.cred.label
     // The plan only: a move is told once, by the row above the band. While the account rests, when
     // it is tried again.
-    note = restingNow(acct.cred, now) ? `resting, back in ${fmtDuration(Date.parse(acct.cred.rest!.until) - now)}` : planLabel(acct.provider, acct.cred.plan)
+    note = restingNow(acct.cred, now) ? recoveryWords(i.sess.locale)?.resting(acct.cred.rest!.until, now) ?? `resting, back in ${fmtDuration(Date.parse(acct.cred.rest!.until) - now)}` : planLabel(acct.provider, acct.cred.plan)
   } else if (likely) {
     // Before the proxy has seen this session: the account a new session gets.
     account = likely.cred.label
@@ -343,8 +343,8 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   if (notice && (ui.busy || onItsWay)) return notice
   const handoff: Act = { key: 'alert-handoff', label: 'hand off', main: true, run: () => act.ui({ confirm: 'handoff' }) }
   // Without quota data from the proxy, the reason it gave goes first.
-  if (bandError) return { key: 'alert', tone: 'warn', title: bandErrorText(bandError), detail: '', acts: [] }
-  const alert = pickAlert(snap, acct, now, ui.dismissedSwitch, i.sess.model)
+  if (bandError) return { key: 'alert', tone: 'warn', title: bandErrorText(bandError, i.sess.locale), detail: '', acts: [] }
+  const alert = pickAlert(snap, acct, now, ui.dismissedSwitch, i.sess.model, i.sess.locale)
   const live = liveRows(i, acct)
   // The proxy's alerts go before a cold turn: a retry of the session's account running first; then
   // the plugin's warnings; then the band's own hang watch. That the session moved, or stayed, comes
@@ -398,7 +398,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
  * content in its first 30 seconds (the hang watch). Times the plugin gives are on its clock,
  * compared on the band's shifted by the skew of the last read.
  */
-function liveRows(i: Pick<BandInput, 'live' | 'now'>, acct: SessionAccount | null): (Words & { kind: 'retry' | 'watch' }) | null {
+function liveRows(i: Pick<BandInput, 'live' | 'now' | 'sess'>, acct: SessionAccount | null): (Words & { kind: 'retry' | 'watch' }) | null {
   const step = i.live.step
   if (!step || !acct) return null
   const s = acct.session
@@ -410,9 +410,14 @@ function liveRows(i: Pick<BandInput, 'live' | 'now'>, acct: SessionAccount | nul
     if (answeredSince(step, r.first_failure_at, i.live.skew)) return null
     const from = label(r.account) ?? 'this account'
     const noQuota = otherAccounts(acct.view, r.account).filter(c => !c.disabled).every(c => c.unavailable)
-    if (r.try_started_at) return { kind: 'retry', ...W.running(from, r.cause, i.now - onBand(r.try_started_at), next, noQuota) }
+    if (r.try_started_at) return { kind: 'retry', ...W.running(from, r.cause, i.now - onBand(r.try_started_at), next, noQuota, i.sess.locale) }
   }
-  if (step.contentAt === 0 && i.now - step.startedAt >= HANG_WATCH_MS) return { kind: 'watch', ...W.hangWatch(i.now - step.startedAt, Boolean(next)) }
+  if (step.contentAt === 0 && i.now - step.startedAt >= HANG_WATCH_MS) {
+    const w = recoveryWords(i.sess.locale)
+    const elapsed = i.now - step.startedAt
+    if (w) return { kind: 'watch', text: `${w.watch} · ${w.waitTime(elapsed)}` }
+    return { kind: 'watch', ...W.hangWatch(elapsed, Boolean(next)) }
+  }
   return null
 }
 

@@ -137,6 +137,7 @@ func (s *State) Explain(in PickInput) Decision {
 func (s *State) explainLocked(in PickInput, now time.Time) Decision {
 	d := s.decideLocked(in, now, true)
 	s.decorateLocked(&d, in, now)
+	d.Stop = s.stopLocked(&d, "checked", now)
 	return d
 }
 
@@ -350,21 +351,11 @@ func (s *State) unboundLocked(d Decision, in PickInput, ranked []Ranked, b *Bind
 	return s.chooseLocked(d)
 }
 
-// chooseLocked marks the chosen row and, when it cannot serve or rests, when the first offered
-// account can again.
+// chooseLocked marks the chosen row. Only explanations need a preflight.
 func (s *State) chooseLocked(d Decision) Decision {
-	var chosen *DecisionRow
 	for i := range d.Rows {
 		if r := &d.Rows[i]; r.Offered && r.AuthID == d.AuthID {
-			r.Chosen, chosen = true, r
-		}
-	}
-	if chosen == nil || !chosen.blocked && !chosen.resting {
-		return d
-	}
-	for _, r := range d.Rows {
-		if r.Offered && (r.blocked || r.resting) && !r.BackAt.IsZero() && (d.RetryAt.IsZero() || r.BackAt.Before(d.RetryAt)) {
-			d.RetryAt = r.BackAt
+			r.Chosen = true
 		}
 	}
 	return d
@@ -476,8 +467,7 @@ func (s *State) sameAccountLocked(c *Cred) []*Cred {
 const previewSession = "quota-pilot:preview"
 
 // previewLocked is the decision a request for model would meet now, for a new session or the
-// session named (its raw id), taking every enabled account the proxy serves the model with as
-// offered.
+// session named (its raw id), assuming the registered, enabled accounts outside a known proxy cooldown.
 func (s *State) previewLocked(provider, model, session string, v ServingView, now time.Time) *Decision {
 	var cands []Candidate
 	var left []DecisionRow
@@ -492,7 +482,16 @@ func (s *State) previewLocked(provider, model, session string, v ServingView, no
 		case "not_registered":
 			left = append(left, DecisionRow{AuthID: row.ID, ReasonCode: DecisionUnserved, Reason: "the proxy does not serve the model with it"})
 		default:
-			cands = append(cands, Candidate{ID: row.ID, Provider: provider})
+			if c := s.creds[row.ID]; c != nil && c.Unavailable && now.Before(c.NextRetryAfter) {
+				r := s.classify(c, model, now, true)
+				at := c.NextRetryAfter
+				if r.Blocked && (r.BackAt.IsZero() || r.BackAt.After(at)) {
+					at = r.BackAt
+				}
+				left = append(left, DecisionRow{AuthID: row.ID, ReasonCode: StopCooling, Reason: "proxy cooldown", BackAt: at, blocked: r.Blocked})
+			} else {
+				cands = append(cands, Candidate{ID: row.ID, Provider: provider})
+			}
 			if row.Status == StopUnchecked && !slices.Contains(uncertain, UncertainRegistry) {
 				uncertain = append(uncertain, UncertainRegistry)
 			}
@@ -515,6 +514,11 @@ func (s *State) previewLocked(provider, model, session string, v ServingView, no
 	d := s.decideLocked(in, now, true)
 	d.Session, d.Offer, d.ExtraUsageCheck = session, "assumed", nil
 	sort.Slice(left, func(i, j int) bool { return left[i].AuthID < left[j].AuthID })
+	for _, row := range left {
+		if row.AuthID == d.Bound && len(d.Rows) > 0 && d.Rows[len(d.Rows)-1].ReasonCode == DecisionUnseen {
+			d.Rows = d.Rows[:len(d.Rows)-1]
+		}
+	}
 	d.Rows = append(d.Rows, left...)
 	s.decorateLocked(&d, in, now)
 	d.Uncertain = append(uncertain, d.Uncertain...)

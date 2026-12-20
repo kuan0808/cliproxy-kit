@@ -205,6 +205,7 @@ type Snapshot struct {
 
 // SnapshotConfig exposes the settings the band and panel display.
 type SnapshotConfig struct {
+	ReturnAfterIdleHours   int                       `json:"return_after_idle_hours"`
 	FallbackMap            map[string][]FallbackStep `json:"fallback_map"`
 	MinFiveHourLeftPercent float64                   `json:"min_five_hour_left_percent"`
 	IdlePollMinutes        int                       `json:"idle_poll_minutes"`
@@ -525,6 +526,7 @@ func (s *State) buildLocked() Snapshot {
 		Sequence:      s.sequence,
 		GeneratedAt:   now.UTC(),
 		Config: SnapshotConfig{
+			ReturnAfterIdleHours:   s.cfg.Switching.ReturnAfterIdleHours,
 			FallbackMap:            s.fallbacksLocked(now),
 			MinFiveHourLeftPercent: s.cfg.MinFiveHourLeftPercent,
 			IdlePollMinutes:        s.cfg.IdlePollMinutes,

@@ -1764,6 +1764,14 @@ func (s *State) canTakeAt(c *Cred, model string, now time.Time, listedNow bool) 
 	if c == nil || c.Disabled || c.health.resting(now) || s.classifyLocked(c, model, now).Blocked {
 		return false
 	}
+	if !listedNow {
+		if c.Unavailable && now.Before(c.NextRetryAfter) {
+			return false
+		}
+		if reg := s.registry[c.ID]; reg.matches(s.inventory[c.ID]) && len(reg.Models) > 0 && !registers(reg.Models, modelKey(model)) {
+			return false
+		}
+	}
 	at := s.listed[c.ID][modelKey(model)]
 	if listedNow {
 		at = now
@@ -2186,13 +2194,18 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	// What a reading, fresh or not, proves before its reset: a window whose reset passed reads full.
 	r.spent = weeklyPresent && weekly <= 0 || fivePresent && five <= 0 || fiveLow
 	// A fresh window at zero blocks on its own, whatever the other windows say.
-	switch {
-	case weeklyPresent && weeklyFresh && weekly <= 0:
-		r.Tier, r.Reason, r.Code, r.Window, r.Blocked, r.BackAt = 3, "weekly quota used up", RankUsedUp, KindWeekly, true, weeklyReset
-		return r
-	case fivePresent && fiveFresh && five <= 0:
-		r.Tier, r.Reason, r.Code, r.Window, r.Blocked, r.BackAt = 3, "5-hour quota used up", RankUsedUp, KindFiveHour, true, fiveReset
-		return r
+	// Each used-up window must clear. An unknown reset prevents a prediction.
+	block := func(kind, reason string, reset time.Time) {
+		if !r.Blocked || !r.BackAt.IsZero() && (reset.IsZero() || reset.After(r.BackAt)) ||
+			reset.Equal(r.BackAt) && reason < r.Reason {
+			r.Tier, r.Reason, r.Code, r.Window, r.Blocked, r.BackAt = 3, reason, RankUsedUp, kind, true, reset
+		}
+	}
+	if weeklyPresent && weeklyFresh && weekly <= 0 {
+		block(KindWeekly, "weekly quota used up", weeklyReset)
+	}
+	if fivePresent && fiveFresh && five <= 0 {
+		block(KindFiveHour, "5-hour quota used up", fiveReset)
 	}
 	nonweekly := c.Provider == "codex" && fiveFresh && c.Absent[KindWeekly]
 	if c.Provider == "codex" {
@@ -2205,9 +2218,8 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 				continue
 			}
 			nonweekly = true
-			reason := kind + " quota used up"
-			if left == 0 && (!r.Blocked || reset.After(r.BackAt) || reset.Equal(r.BackAt) && reason < r.Reason) {
-				r.Tier, r.Reason, r.Code, r.Window, r.Blocked, r.BackAt = 3, reason, RankUsedUp, kind, true, reset
+			if left == 0 {
+				block(kind, kind+" quota used up", reset)
 			}
 		}
 		if r.Blocked {
@@ -2218,16 +2230,19 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	// reset, not the account's, says which quota would expire unused first.
 	ready, readyKind, readyReset := "weekly quota resets soonest", KindWeekly, weeklyReset
 	if bucket := ModelBucket(model); bucket != "" && c.Provider == "claude" {
-		if rem, reset, present, fresh := s.effective(c, bucket, now); present && !fresh {
+		if rem, reset, present, fresh := s.effective(c, bucket, now); present && !fresh && !r.Blocked {
 			r.Tier, r.Reason, r.Code, r.Window, r.spent = 2, "quota unknown", RankUnknown, bucket, r.spent || rem <= 0
 			return r
-		} else if present {
+		} else if present && fresh {
 			if rem <= 0 {
-				r.Tier, r.Reason, r.Code, r.Window, r.Blocked, r.BackAt = 3, windowLabel(bucket)+" quota used up", RankUsedUp, bucket, true, reset
+				block(bucket, windowLabel(bucket)+" quota used up", reset)
 				return r
 			}
 			ready, readyKind, readyReset = windowLabel(bucket)+" quota resets soonest", bucket, reset
 		}
+	}
+	if r.Blocked {
+		return r
 	}
 	// A Claude account's 5-hour window is waited for until it is read, or the provider says the plan
 	// has none; a Codex account's counts only when it has one.

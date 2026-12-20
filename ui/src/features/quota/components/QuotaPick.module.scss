@@ -67,7 +67,7 @@
 }
 
 .failed {
-  color: var(--warning-text);
+  color: color-mix(in srgb, var(--warning-text) 65%, var(--text-primary));
 }
 
 .choices {

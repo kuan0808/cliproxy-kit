@@ -27,46 +27,41 @@ export function updatedText(t: TFunction, atMs: number, now: number, locale?: st
   return t('quota_ledger.updated_relative', { when: formatRelativeInstant(atMs, now, locale) });
 }
 
-/**
- * When a rest ends or an account can serve again, as the C3 copy gives a retry: within a day the
- * clock and about how long until then, later the day and time alone. `when` fills the clock's
- * place, `about` follows the sentence's verb ('' for a later day).
- */
-export function retryWhen(t: TFunction, atMs: number, now: number, locale?: string) {
-  if (atMs - now >= DAY_MS) return { when: formatDayTime(atMs, locale), about: '' };
-  const minutes = Math.max(1, Math.ceil((atMs - now) / 60_000));
-  return {
-    when: t('quota_ledger.retry_clock', { time: formatTime(atMs, locale) }),
-    about:
-      minutes < 90
-        ? t('quota_ledger.retry_about_minutes', { count: minutes })
-        : t('quota_ledger.retry_about_hours', { count: Math.round(minutes / 60) }),
-  };
+/** Display the local deadline, including the date when it crosses midnight. */
+export function retryWhen(at: number, now: number, locale?: string) {
+  return new Date(at).toDateString() === new Date(now).toDateString()
+    ? formatTime(at, locale)
+    : formatDayTime(at, locale);
 }
 
-/**
- * The proxy holding back every account offered (the plugin's rate_limited or cooling stop reason),
- * as the C3 copy says it: about how long until its cooldown ends, or only that it must, when that
- * has passed. '' when it does not.
- */
-export function heldText(t: TFunction, pick: LedgerPick, model: string, now: number) {
-  const held = pick.held;
-  if (!held) return '';
-  const left = held.retryAtMs !== null ? held.retryAtMs - now : 0;
-  const minutes = Math.max(1, Math.ceil(left / 60_000));
-  const within =
-    left <= 0
-      ? ''
-      : minutes < 90
-        ? t('quota_ledger.retry_in_minutes', { count: minutes })
-        : t('quota_ledger.retry_in_hours', { count: Math.round(minutes / 60) });
-  const key =
-    held.kind === 'rate' ? 'quota_ledger.pick_held_rate' : 'quota_ledger.pick_held_cooling';
-  return within ? t(key, { model, in: within }) : t(`${key}_plain`, { model });
+/** One advisory for the request being previewed. Never infer a stop from rank. */
+export function preflightText(
+  t: TFunction,
+  decision: QuotaPilotDecision,
+  now: number,
+  locale?: string
+) {
+  const { stop } = decision;
+  if (!stop || decision.outcome === 'stop') return '';
+  const at = stop.retryAtMs;
+  const retry = at !== null && at > now
+    ? t('quota_ledger.retry_clock', { time: retryWhen(at, now, locale) })
+    : t('quota_ledger.retry_check');
+  switch (stop.code) {
+    case 'all_resting':
+      return t(stop.qualified ? 'quota_ledger.pick_stop' : 'quota_ledger.pick_all_resting', { retry });
+    case 'rate_limited':
+    case 'cooling':
+    case 'used_up':
+    case 'retry_unknown':
+    case 'no_offer':
+    case 'disabled':
+    case 'unserved':
+      return t(`quota_ledger.preflight_${stop.code}`, { retry });
+    default:
+      return '';
+  }
 }
-
-/** Two instants the plugin wrote at different precisions, the same to the second. */
-const sameSecond = (a: number, b: number) => Math.floor(a / 1000) === Math.floor(b / 1000);
 
 /** A window's quota, "Weekly Fable quota", with the space Chinese keeps before Latin text. */
 function quotaOf(t: TFunction, window: string, locale?: string) {
@@ -139,12 +134,15 @@ export function rankParts(
       if (!params.window) break;
       return withBack(t('quota_ledger.pick_rank_used', { quota }));
     case 'resting': {
-      const until = instant(params.until) ?? back;
-      const resting = t('quota_ledger.pick_rank_resting');
-      return until !== null && until > now
-        ? [resting, t('quota_ledger.pick_rank_back', retryWhen(t, until, now, locale))]
-        : [resting];
+      const until = back ?? instant(params.until);
+      return [
+        until !== null && until > now
+          ? t('quota_ledger.pick_rank_until', { when: retryWhen(until, now, locale) })
+          : t('quota_ledger.pick_rank_resting'),
+      ];
     }
+    case 'cooling':
+      return [t('quota_ledger.reason_cooling')];
     case 'disabled':
       return [t('quota_ledger.reason_disabled')];
     case 'cooling_other_model':
@@ -207,13 +205,6 @@ export function headText(
   locale?: string
 ) {
   const { decision } = pick;
-  if (pick.stop) {
-    // A qualified path only (synthetic in this release): the C3 words, with the retry when known.
-    const at = pick.stop.retryAtMs;
-    return at !== null && at > now
-      ? t('quota_ledger.pick_stop', retryWhen(t, at, now, locale))
-      : t('quota_ledger.pick_stop_unknown');
-  }
   return outcomeText(t, decision, pick, model, name, now, locale, 'new');
 }
 
@@ -297,42 +288,15 @@ export function whyText(
   now: number,
   locale?: string
 ) {
-  const { chosen, runnerUp, decision } = pick;
+  const { chosen, runnerUp } = pick;
   if (!chosen) return '';
   const own = rankText(t, chosen, now, locale);
-  if (['quota_unknown', 'nonweekly_measured', 'five_hour_low'].includes(chosen.reasonCode))
-    return own;
-  if (chosen.reasonCode !== 'ready') {
-    const account = name(chosen);
-    const retry =
-      decision.retryAtMs !== null && decision.retryAtMs > now ? decision.retryAtMs : null;
-    const back = instant(chosen.params.until) ?? chosen.backAtMs ?? instant(chosen.params.back_at);
-    // Its own rank already says when it is back; the retry is said only when it differs.
-    const earliest = retry !== null && (back === null || !sameSecond(retry, back)) ? retry : null;
-    // Every account offered rests: the original order still gives one, and the notice says so.
-    if (pick.allResting)
-      return earliest !== null
-        ? t('quota_ledger.pick_why_all_resting_retry', {
-            account,
-            rank: own,
-            ...retryWhen(t, earliest, now, locale),
-          })
-        : t('quota_ledger.pick_why_all_resting', { account, rank: own });
-    if (earliest !== null)
-      return t('quota_ledger.pick_why_held_retry', {
-        account,
-        rank: own,
-        ...retryWhen(t, earliest, now, locale),
-      });
-    // It cannot serve or rests with no time known: what can change it said instead.
-    if (retry === null && (back === null || back <= now) && rankTone(chosen.reasonCode) !== 'plain')
-      return t('quota_ledger.pick_why_held_unknown', { account, rank: own });
-    return t('quota_ledger.pick_why_held', { account, rank: own });
-  }
+  if (chosen.reasonCode !== 'ready') return own;
   if (!runnerUp) return t('quota_ledger.pick_why_only', { account: name(chosen), rank: own });
   const ordered = orderWhy(t, chosen, runnerUp, name, now, locale);
   if (ordered) return ordered;
   const why = resetWhy(t, chosen, runnerUp, own, name, now, locale);
+
   // Most left cannot weigh accounts held to different limits; the default order decides then.
   return chosen.params.order_fallback === 'incomparable' && runnerUp.reasonCode === 'ready'
     ? t('quota_ledger.pick_why_incomparable', { why })

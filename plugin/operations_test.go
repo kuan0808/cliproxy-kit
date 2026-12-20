@@ -440,7 +440,7 @@ func TestPreviewOperation(t *testing.T) {
 
 		// A provider with no account is left to the proxy.
 		codex := preview(`{}`, `{"provider":"codex","model":"gpt-6-sol","client":"codex","format":"openai-response","purpose":"side","input_tokens":1200}`)
-		if codex.Get("preview.stop").Raw != `{"code":"host_selects","params":{"why":"no_candidates"}}` || codex.Get("preview.effects").Raw != `[]` ||
+		if codex.Get("preview.stop").Raw != `{"code":"no_offer"}` || codex.Get("preview.decision.reason_code").Str != "host_selects" || codex.Get("preview.effects").Raw != `[]` ||
 			codex.Get("preview.request.input_tokens").Int() != 1200 || strings.Contains(codex.Get("preview.decision").Raw, "offer_assumed") {
 			t.Fatalf("no account %s", codex.Get("preview").Raw)
 		}
@@ -468,7 +468,7 @@ func TestPreviewNamesAnUnqualifiedStop(t *testing.T) {
 		before := state.Export()
 		status, doc := previewDraft(t, `{}`, opusRequest)
 		stop := doc.Get("preview.stop")
-		if status != http.StatusOK || stop.Get("code").Str != "unqualified_stop" || stop.Get("params.rank").Str != core.RankUsedUp ||
+		if status != http.StatusOK || stop.Get("code").Str != core.RankUsedUp || stop.Get("code").Str != doc.Get("preview.decision.stop.code").Str ||
 			stop.Get("retry_at").Str != doc.Get("preview.decision.retry_at").Str || stop.Get("retry_at").Str == "" || !reflect.DeepEqual(state.Export(), before) {
 			t.Fatalf("%d %s", status, doc.Raw)
 		}

@@ -3,6 +3,15 @@
 **No client path qualifies for a stop.** The [existing ranking](architecture.md#when-an-account-fails)
 still allows a resting account as a last resort on every path.
 
+## Recovery controls
+
+On 2026-12-21 all 12 top-level `TestStop` controls passed against the pinned 8.0.69 SDK
+on macOS with synthetic loopback traffic only and external sockets denied. These cover
+interception, first pick, retries, streaming, concurrent requests, guard loss, cancellation,
+expiry and manual recovery. A separate model [preflight](architecture.md#stop-reasons)
+warns before a conversation without submitting it. These controls add no client qualification.
+The real-client observations below retain their original dates.
+
 ## What the clients did
 
 Local arm64 macOS fixtures, 2026-12-14, repeated on 2026-12-19 for the same hosts and clients

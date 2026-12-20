@@ -131,13 +131,16 @@ def stop(code, **more):
 # show: the session, its accounts with their ids, each C3 reason as the band words it.
 cases = [
     (None, None),
-    (stop('rate_limited', retry_at=iso(59)), 'Quota Pilot · too many requests · try again in about 1 min; the quota is not used up'),
-    (stop('cooling', retry_at=iso(170)), 'Quota Pilot · the proxy holds back opus-5-5 on every account · wait for its cooldown to end, in about 3 min'),
-    (stop('unserved', model='claude-fable-5-2'), 'Quota Pilot · no account can serve fable-5-2 · pick another model'),
-    (stop('retry_unknown'), 'Quota Pilot · not known yet when to try again · wait until an account succeeds once or a reading updates'),
-    (stop('all_resting', retry_at=iso(480)), 'Quota Pilot · keeps the original account order, so it may still pick a resting account'),
-    (stop('retry_unknown', qualified=True), 'Quota Pilot · not known yet when to try again · wait until an account succeeds once or a reading updates · nothing was sent'),
-    (stop('later'), 'Quota Pilot · the plugin sentence'),
+    (stop('rate_limited', retry_at=iso(59)), 'Rate limited. Earliest retry'),
+    (stop('cooling', retry_at=iso(170)), 'Proxy cooldown. Earliest retry'),
+    (stop('unserved'), 'Model unavailable. Choose another model.'),
+    (stop('disabled'), 'Accounts disabled. Check account settings.'),
+    (stop('no_offer'), 'No account offer available. Check again later.'),
+    (stop('used_up', retry_at=iso(170)), 'Quota used up. Earliest retry'),
+    (stop('retry_unknown'), 'Quota used up. Reset time unknown. Check again later.'),
+    (stop('all_resting', retry_at=iso(480)), 'Starting now may still use a resting account.'),
+    (stop('all_resting', retry_at=iso(-1)), 'All accounts resting. Check again before starting.'),
+    (stop('later'), 'Availability unknown.'),
 ]
 for s, line in cases:
     answers[BASE + 'session'] = (200, doc(stop=s))
@@ -149,12 +152,14 @@ for s, line in cases:
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], f'one read, no command: {seen}')
     check(KEY not in out + err, 'the key never shows')
 
-# A qualified all-resting stop gives the local clock and about how long, as the band does.
-at = time.time() + 8 * 60 + 30
-answers[BASE + 'session'] = (200, doc(stop=stop('all_resting', qualified=True, retry_at=datetime.datetime.fromtimestamp(at, datetime.timezone.utc).isoformat())))
-code, out, _ = run('show', '--session', SESSION)
+# Even on a short deadline, use the local clock without promising eligibility.
+at = time.time() + 8 * 60
+answers[BASE + 'session'] = (200, doc(stop=stop('all_resting', retry_at=datetime.datetime.fromtimestamp(at, datetime.timezone.utc).isoformat())))
 clock = datetime.datetime.fromtimestamp(at).strftime('%H:%M')
-check(f'Quota Pilot · every Claude account is resting · try again at {clock}, in about 9 min · nothing was sent' in out, f'qualified all resting: {out!r}')
+for lang, warning in [('en', 'Starting now may still use a resting account.'),
+                      ('zh_TW', '暫停中'), ('zh_CN', '已暂停'), ('ru', 'на паузе')]:
+    code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
+    check(warning in out and clock in out and 'nothing was sent' not in out.lower(), f'{lang}: {out!r}')
 
 # A route the proxy does not follow is shown with its note.
 kept = doc()

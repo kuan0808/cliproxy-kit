@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'claude-code/testing'
+import { W } from '../hooks/wording'
 
 import {
   bandErrorText,
@@ -415,11 +416,16 @@ describe('accounts', () => {
     const key = 'fallback:claude-fable-5-2:claude-opus-5-5'
     expect(pickAlert(fell, sessionAccount(fell, 's1'), NOW)).toEqual({
       level: 'info',
-      text: 'fable-5-2 is used up on every account · running opus-5-5 until it is back and this session has rested an hour',
+      text: 'fable-5-2 used up · on opus-5-5',
       short: 'fable-5-2 used up · on opus-5-5',
       action: 'dismiss',
       key,
     })
+    for (const hours of [0, 3]) {
+      const configured = { ...fell, config: { ...fell.config, return_after_idle_hours: hours } }
+      expect(pickAlert(configured, sessionAccount(configured, 's1'), NOW)?.text)
+        .toContain(hours ? 'Return when ready after 3 h idle' : 'Automatic return off')
+    }
     expect(pickAlert(fell, sessionAccount(fell, 's1'), NOW, [key])).toBe(null)
     // A route the reader set, or one to another provider, is theirs: nothing to tell.
     const chosen = { ...fell, sessions: { s1: { ...fell.sessions.s1!, route: { ...route, auto: false, from: undefined } } } }
@@ -441,7 +447,7 @@ describe('accounts', () => {
     }
     const fallback = 'fallback:claude-fable-5-2:claude-opus-5-5'
     const note = (dismissed?: string[]) => pickAlert(snap, sessionAccount(snap, 's1'), NOW, dismissed)?.short ?? ''
-    const [fell, kept, left] = ['fable-5-2 used up · on opus-5-5', 'Stayed on k••• · retry worked', 'Switched d••• → k••• · d••• Weekly Fable quota used up']
+    const [fell, kept, left] = ['fable-5-2 used up · on opus-5-5', 'Stayed on k••• · Retry succeeded', 'Switched d••• → k••• · d••• quota used up']
     expect(note()).toBe(fell)
     expect(note([fallback])).toBe(kept)
     expect(note([fallback, stayed])).toBe(left)
@@ -474,6 +480,8 @@ describe('accounts', () => {
     const imminent = (switch_reason: string) => ({ ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, switch_imminent: true, switch_reason, next_auth_id: 'claude-k' } } })
     const usedUp = imminent('weekly quota used up')
     expect(pickAlert(usedUp, sessionAccount(usedUp, 's1'), NOW)?.text).toBe('weekly quota used up on d••• · moves to k••• (7% used) once d••• stops answering')
+    const resting = { ...usedUp, stop: { code: 'all_resting', model: 'claude-opus-5-5', reason: '', qualified: false } }
+    expect(pickAlert(resting, sessionAccount(resting, 's1'), NOW)?.text).toContain('All accounts resting.')
     const disabled = imminent('disabled')
     expect(pickAlert(disabled, sessionAccount(disabled, 's1'), NOW)?.text).toBe('disabled on d••• · moves to k••• (7% used) on the next turn')
     const exhausted = { ...SNAP, providers: { claude: { ...SNAP.providers.claude!, health: 'exhausted' } }, sessions: { s1: { ...SNAP.sessions.s1!, fallback: { provider: 'codex', model: 'gpt-6-sol' } } } }
@@ -550,11 +558,11 @@ describe('accounts', () => {
     expect(readBand(200, JSON.stringify(SNAP)).snap?.sequence).toBe(7)
     expect(readBand(401, '{"error":"a client key the proxy accepted in the last week is required"}').error).toEqual({ kind: 'status', status: 401 })
     expect(readBand(200, '<html>').error).toEqual({ kind: 'body' })
-    expect(bandErrorText({ kind: 'status', status: 401 })).toBe('quota data comes once this key has sent a request through the proxy')
-    expect(bandErrorText({ kind: 'status', status: 404 })).toMatch(/no quota-pilot band route \(404\)/)
-    expect(bandErrorText({ kind: 'status', status: 502 })).toBe('the proxy answered HTTP 502 for quota data')
-    expect(bandErrorText({ kind: 'body' })).toMatch(/not in a form this band reads/)
-    expect(bandErrorText({ kind: 'network', message: 'connect ECONNREFUSED' })).toBe('cannot reach the proxy for quota data: connect ECONNREFUSED')
+    expect(bandErrorText({ kind: 'status', status: 401 })).toBe('Check client sign-in')
+    expect(bandErrorText({ kind: 'status', status: 404 })).toMatch(/Enable Quota Pilot/)
+    expect(bandErrorText({ kind: 'status', status: 502 })).toBe('Connection failed · Retry')
+    expect(bandErrorText({ kind: 'body' })).toMatch(/Waiting for a fresh reading/)
+    expect(bandErrorText({ kind: 'network', message: 'connect ECONNREFUSED' })).toBe('Connection failed · Retry')
   })
 
   test('pending commands settle by acknowledgement, restart or time', async () => {
@@ -620,4 +628,19 @@ describe('the main step', () => {
     expect(stepAfter(answered, { kind: 'tool' }, NOW + 21_000)?.contentAt).toBe(NOW + 21_000)
     expect(stepAfter(null, { kind: 'text' }, NOW)).toBe(null)
   })
+})
+
+test('retry and idle return use the same locale as the advisory', () => {
+  for (const [locale, retry, kept, off] of [
+    ['en', 'retrying', 'Retry succeeded', 'Automatic return off'],
+    ['zh-TW', '重試中', '重試成功', '已關閉自動切回'],
+    ['zh-CN', '正在重试', '重试成功', '已关闭自动切回'],
+    ['ru', 'Повторная попытка', 'Повтор удался', 'Автовозврат выключен'],
+  ] as const) {
+    const cause = { kind: 'timeout' }
+    expect(W.running('a', cause, 5000, 'b', false, locale).text).toContain(retry)
+    expect(W.kept('a', cause, 0, 1, locale).text).toContain(kept)
+    expect(W.fallback('a', 'b', 0, locale).text).toContain(off)
+    expect(W.fallback('a', 'b', 3, locale).text).toContain('3')
+  }
 })

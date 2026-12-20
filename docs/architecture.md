@@ -278,8 +278,7 @@ back in 5m`.
 A move the proxy made by leaving the bound account out of a pick, with no failure of it in the
 binding, says why from the account's last refusal in any session within 30 minutes (the proxy's
 cooldown after a refused sign-in, longer than most of its others), kept in memory: `d••• refused
-sign-in (HTTP 401); the proxy left it out`. With none, it says `the proxy left d••• out; no failure
-recorded`.
+sign-in`. With none, it says `d••• not offered`.
 
 | Constant | Value | Why |
 | --- | --- | --- |
@@ -307,11 +306,14 @@ alone, so the three never disagree. It is read from the decision a request would
 
 | Code | When | `retry_at` |
 | --- | --- | --- |
-| `all_resting` | A new session's pick: every account offered rests | The earliest rest's end |
-| `retry_unknown` | A new session's pick: the account given is used up or rests, and when any account can serve again is not known | None |
-| `rate_limited` | Every account offered is held back by the proxy (`unavailable` with a later `next_retry_after` in its account list), each after a 429 refused while its quota was not read as used up, within the last 30 min | The earliest `next_retry_after` |
-| `cooling` | Every account offered is held back by the proxy as above, without a rate limit on each | As above |
-| `unserved` | No account the proxy holds serves the model, by its model registry | None |
+| `all_resting` | Every otherwise eligible account rests, for a new or bound session | Earliest reliable retry |
+| `used_up` | Quota readings rule out every eligible account | Earliest reliable retry |
+| `retry_unknown` | An exhausted account lacks a reset time | None |
+| `rate_limited` | The proxy holds the remaining candidates on cooldown after rate limits for this model within 30 min | Earliest reliable retry |
+| `cooling` | Proxy cooldown without that evidence on each remaining candidate | Earliest reliable retry |
+| `unserved` | Checked registrations have no account for this model | None |
+| `disabled` | The remaining accounts are disabled | None |
+| `no_offer` | No candidate and no more specific explanation | None |
 | `route_suspended` | A session's next turn on a route the user chose to another provider, which `transfer: off` turns off | None |
 | `route_unfit` | A session's next turn on its route, whose provider has no account on the proxy, whose target the conversation no longer fits, or whose target's context limit is unknown | None |
 
@@ -319,8 +321,8 @@ alone, so the three never disagree. It is read from the decision a request would
 for a reader that knows no code. `qualified` says the request would stop before anything is sent,
 on a path qualified for that stop ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)). No
 path is, so it is always `false`: the request still goes where the original order sends it, and no
-surface says that nothing was sent. A session already bound keeps its account until it refuses, so
-only the proxy's cooldowns give it a stop. The two route codes are the exception: Intercept stops
+surface says that nothing was sent. This advisory leaves binding and manual recovery rules intact.
+The two route codes are the exception. Intercept stops
 that turn, so the preview's decision for it has `outcome: stop`, no model, no account and no rows;
 its `reason_code` is `route_suspended`, `route_no_account`, `route_too_long` or
 `route_context_unknown`, `provider` and `model` name the route's target, and `leave` says how the
@@ -329,9 +331,12 @@ session, `new_session` for a Codex session, which has no band. The named model a
 these route stops in the decision. The separate `/band` and `/session` stop fields report
 account availability and do not predict interception of a held route.
 
-The proxy's account list says only that every model of an account is cooling, so a cooldown on
-one model of an account that serves others gives no stop; and a 429's own retry time is known only
-when the proxy holds the whole account for it.
+For each registered, enabled sign-in, take the latest of its rest end, applicable exhausted
+window resets and known proxy cooldown (`unavailable` with a future `next_retry_after`).
+Use the earliest of those times across sign-ins. Omit the time if a relevant reset is
+unknown. Recompute at expiry. A ready candidate clears the advisory. A 429 alone says
+nothing about remaining quota. Model-only cooldowns are invisible in the host inventory.
+A later success clears live rest without rewriting prior failures or moves.
 
 ### Running another model when one is used up
 
@@ -900,8 +905,8 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   account when it is not offered (`not_offered`), and disabled or `not_registered` accounts, with
   `order` 0. `bound`, `takeover` and `retry_at` (when a held retry ends, or when the first offered
   account serves again if the one given cannot or rests) complete it. `offer` is `assumed`: the
-  preview takes every enabled serving account as offered, and the proxy can still leave out one that
-  cools down or has weight 0, which the plugin cannot see. `uncertain` says so (`offer_assumed`) and
+  preview excludes known account-wide cooldowns (`cooling`), disabled accounts and nonmembers.
+  The proxy may still omit other candidates, including those with weight 0. `uncertain` says so (`offer_assumed`) and
   adds `registry_unchecked`, `inventory_unread`, `session_unseen` or `quota_read_first` (the pick
   reads quota before it chooses). `extra_usage_permission` is always `unavailable` here: a preview
 names no request, so no [payer rule](#payer-rules) can decide it, and it carries no
@@ -974,6 +979,11 @@ given at most once, as digits with an optional fraction, at most 100, and only w
 anything else answers 400. The command is transport only; `quota-pool --help` defines its options,
 environment and exit codes. Why a client key, and why a read may poll:
 [ADR-0011](adr/0011-an-agent-reads-the-pool-with-a-client-key.md).
+
+Both schemas include `models[].stop` for the named model before a new conversation.
+It is the [preflight](#stop-reasons) for that model's serving set, independent of a floor or
+replacement. Null gives no warning or guarantee, including across multiple providers or
+incomplete registration. A pool read may refresh quota but never submits a model request.
 
 Each call first allows 10 seconds to poll [eligible accounts](#reading-quota) without a
 successful or rate-limited poll in the last two polling intervals. Once a weekly window in the
@@ -1298,17 +1308,15 @@ positive value; `input_tokens` can be zero.
   is previewed as that stop. Neither preview supplies a
   payer identity. `running` holds the comparison decision, replacement, context and events.
 - `events` reports counts and earliest deadlines for active low bindings, automatic returns,
-  pending retries and current rests, plus `poll_at` while active or `paused`. Move and return
+  pending retries and current rests. `rest_sessions` counts active sessions bound to resting accounts. The preview includes `poll_at` while active or `paused`. Move and return
   are opportunities on a later turn. They run on independent clocks. Identified titles and
   children do not renew main-turn idle time. A root pick without joined execution metadata
   still counts as activity on older hosts. Saves preserve the last poll, binding and route
   timestamps and existing retry and rest deadlines.
 - `snapshot_id` (`<boot_id>:<nanoseconds>`) and `generated_at` name the moment it read.
-- `stop`: null, or `host_selects` with the decision's `why` when quota-pilot leaves the request
-  to the proxy, or `unqualified_stop` when every account it could use rests or is used up. No stop
-  is qualified ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the pick still
-  sends the request to the chosen account; `params.rank` says why it cannot serve and `retry_at`
-  when the first one can again. `route_suspended` or `route_unfit`, with `params.cause` (the
+- `stop` is null or the [preflight code](#stop-reasons) and optional `retry_at` from
+  `decision.stop`. A remaining host decision gives `host_selects` with its `why`.
+  The two held-route exceptions are `route_suspended` or `route_unfit`, with `params.cause` (the
   decision's `reason_code`), `params.provider`, `params.model` and `params.leave`, when the session's held route
   cannot run the turn: the real turn is stopped, and `effects` is empty.
 - `replacement`: the [replacement order](#replacement-orders) walk for that request under the
@@ -1357,11 +1365,8 @@ passed while checking sign-ins, the response also includes `login_timeout: true`
 can explain which step timed out. Once scheduling finishes, `complete` stays true even if
 every read times out.
 
-The page reads one route of the proxy's own beside these, only while a fallback rule runs from one
-Claude model to another: `GET /v8/management/config/upstream/claude/model-level-cooling`, that one
-value and never the config as a whole; a path not set answers 404, which is off
-([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)). It exists in every CLIProxyAPI from
-8.0.66 on.
+The Ledger uses the model decision even without a replacement rule. It no longer reads the
+proxy's Claude cooldown setting ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
 
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
 sign-in used for the request. The page uses the masked `label` when available and falls back
@@ -1535,9 +1540,7 @@ and key as `quota-pool` does, with the same refusal of a key over plain `http` t
 no redirect, and a loopback address reached without `http_proxy`.
 
 - `show` prints the session's model, account and generation, its route and takeover, the
-  [stop reason](#stop-reasons) in the band's words (on an unqualified path every account resting
-  reads as the original order's notice instead), and its provider's accounts, each with its opaque
-  id.
+  [preflight](#stop-reasons) in the terminal locale, and the provider's accounts with opaque ids.
 - `watch` prints it again each time it changes, read every 10 s as the band reads, until Ctrl-C.
 - `switch <account id>` takes only the opaque id `show` prints: a number would be counted again
   from a fresh read and could name another account after the inventory changed, and a masked label
@@ -1661,8 +1664,7 @@ says its run-out is unknown. Selecting that line opens the Forecast for the wind
 that hides accounts also hides the line. Each account row shows future resets as a countdown
 under a day or a date beyond it, with the other form on hover. With fewer than two accounts
 shown there is no total row. A provider with one account has its run-out line in that
-account's row. The fallback rules close the page; beside a rule from one Claude model to another
-the page says when `upstream.claude.model-level-cooling` is off or could not be read.
+account's row. The fallback rules close the page.
 
 A model chosen above the cards (every model the provider's accounts registered, from the
 management snapshot) heads the Ledger with its likely pick, read from the model snapshot's
@@ -1675,20 +1677,11 @@ the snapshot no longer lists that session, the page previews a new session again
 it names what the preview cannot know (`uncertain`). The model's card then lists its
 accounts in pick order, each with its rank in words (ready and its reset, low or used up and
 when it is back, resting, disabled, cooling, not offered, not registered); a code the page does
-not know reads as the plugin's sentence and nothing follows from it. When every offered account
-rests, the page says the original order stands and may still give a resting account, right under
-the heading so a phone keeps the two together above the choices
-([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)); it never says a session stops. A
-time to try again, a rest's end on a row or in the pick and the earliest time an account can serve
-again, reads as a clock and about how long until then (`at 14:25, in about 8 min`), or as a day and
-time when a day or more away. A time the preview does not know is left out, and the page says what
-can bring it (an account succeeding once or a reading updating). No serving account, a cooldown
-the proxy holds on one model of an account (whose end the plugin does not see) and used-up quota each have their own words, and
-none of them, nor a model the proxy offers no account for, reads as every account resting.
-When the proxy holds back every account offered (the [stop reason](#stop-reasons) `rate_limited` or
-`cooling`), a line under the heading says so, with about how long until its cooldown ends (`Too
-many requests. Try again in about 1 min; the quota is not used up.`), as Settings does under a
-draft's pick. A folded
+not know reads as the plugin's sentence and nothing follows from it. The [preflight](#stop-reasons)
+appears above the pick, including before any replacement exists. For example, `All accounts
+resting. Earliest retry 14:20. Starting now may still use a resting account.` A retry on
+another day includes the date. Unknown times give an action instead. This read sends no
+model request and imposes no stop. A folded
 list gives each sign-in's full account reference to copy. Choosing a model asks for nothing
 else and changes nothing.
 
@@ -1955,13 +1948,10 @@ retries, the plugin's warnings, the hang watch and a cold next turn. A switch, r
 worked says so for 5 s after its acknowledgement is processed and goes by itself; other completed
 notices wait for `ok` below warnings. Reloading the band restores a stored matching notice's
 expiry redraw, keeping its original deadline.
-The [stop reason](#stop-reasons) the band's next request meets is a warning, `Quota Pilot · ` and
-its words (`Quota Pilot · too many requests · try again in about 1 min; the quota is not used up`),
-for a new session too: after the session's own warnings (a route note, a used-up model and its
-`use <model>`, a move at the next turn, a used-up account) and before every note. It has no
-control and no `ok`, and goes when the snapshot stops giving it; one for another model than the band
-names waits for the next read. Every account resting on an unqualified path gives no row: the
-original order stands, as [the band's page](band.md#when-an-account-fails) says.
+The [preflight](#stop-reasons) is a warning for the requested model, including a new session.
+A held route note or replacement question takes priority. The warning precedes account moves
+and recent results and clears on a fresh decision. A narrow band can say
+`All resting · may still start`. It has no dismissal or stop control.
 `ok` on a note dismisses that note alone; the current fallback's dismissal survives later move
 and stayed-note dismissals, including while `/model` suspends the route, while the eight most
 recent other keys are kept.
@@ -2050,22 +2040,20 @@ cold write. A clear or resume while confirmation is pending leaves the new conve
 A move is worded from the session's switch record (`last_switch`), which quota-pilot writes where
 the main conversation's binding changes account and nowhere else: at the success elsewhere that
 moves it, and when a switch of the user's is applied. Its `kind` and `cause` say why, only with
-evidence: a failure of the account it left (`d••• hung for 2m 15s`, `d••• returned HTTP 529 twice`,
-`d••• refused sign-in (HTTP 401)`, `d••• cannot serve opus-5-5`), a refusal while used up, an idle
+evidence: a failure of the account it left (`d••• hung for 2m 15s`, `d••• service busy twice`,
+`d••• refused sign-in`, `d••• cannot serve opus-5-5`), a refusal while used up, an idle
 move, an account removed or disabled, the user's own switch, a pick that left the account out after
-its last refusal (`d••• refused sign-in (HTTP 401); the proxy left it out`); with none seen, `the
-proxy left d••• out; no failure recorded`. The move row offers
+its last refusal (`d••• refused sign-in`); with none seen, `d••• not offered`. The move row offers
 `switch back` while the snapshot's `switch_back` names the account it left: quota-pilot says so per
-model, each snapshot, only when that account is held, enabled, not used up for the model, and listed
+model, each snapshot, only when that account is held, enabled, outside rest and known cooldown, eligible for the model, and listed
 by a pick for that model since its last failure (any failure, any model, as quota-pilot cannot
 always tell which ones the proxy cools an account for). It never moves a session back by itself. A
 row too wide for the band draws its short form (`↪ Switched d••• → k••• · d••• hung`).
 
 While a turn waits, the row says what is being tried. While the snapshot's `retry` names the
-session and its try runs, the row says so (`! d••• lost its connection · retrying it, 4s so far;
-k••• is next if needed`). The account after `next if needed` is the snapshot's `takeover`, the one a
-pick would answer once the retry ends; with none the row ends there, or says `no other account has
-quota`. Otherwise a main step with no content for the hang watch's 30 s reads `! no answer for
+session and its try runs, the row says so (`! d••• lost its connection · retrying it, 4s so far
+· may try k••• next`). That account is the snapshot's `takeover`, the one a
+pick would answer once the retry ends; with none the row ends there, or says `no other account ready`. Otherwise a main step with no content for the hang watch's 30 s reads `! no answer for
 45s`, adding `if it fails, a retry or another account takes over` while `takeover` names one: it
 names no account, as the band cannot see where the request is. These rows show only while the
 band's own main step has had no content (text, thinking, a tool call or its input) since the first
@@ -2079,7 +2067,7 @@ The rows go at the first content, the step's end or a cancel. While its step wai
 the band redraws every 2 s, and counts every live number on its own clock shifted by the snapshot's
 `generated_at`, so another device agrees with the proxy; it reads `/band` every 10 s as at any other
 time. A retry that kept the session leaves a note for 15 minutes, `↪ Stayed on d••• after a lost
-connection · the retry worked; cache kept` (`cache kept` only when the retry read the cache); one
+connection · Retry succeeded; cache kept` (`cache kept` only when the retry read the cache); one
 that ended in a move shows the move. An imminent move off a resting account or a binding whose retry
 got no answer reads `! d••• got no answer · moves to k••• (3% used) on the next turn`. Of the
 proxy's alerts, a running retry goes first, then the plugin's warnings, then the hang watch.

@@ -221,7 +221,7 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session, mode
                                                                       stop={'code': 'all_resting', 'qualified': False, 'provider': 'codex'})))
 line = qs.Statusline(ENV, Clock())
 tree = line.tree(snapshot())
-check(flat(tree) == 'Quota Pilot x••• opus-5-5 for gpt-6.3-astra keeps the original account order, so it may still pick a resting account', f'routed, with the stop in place of the age: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot x••• opus-5-5 for gpt-6.3-astra All accounts resting. Check again before starting. Starting now may still use a resting account.', f'routed, with the stop in place of the age: {flat(tree)!r}')
 
 # Different keys: each reads with its own and sees only what the proxy gives that key.
 seen.clear()

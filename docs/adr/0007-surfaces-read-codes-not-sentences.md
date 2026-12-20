@@ -8,6 +8,9 @@ preview's `reason_code` and `reason_params`. The band reads a switch's `kind` an
 `cause` and the stop attached to each replacement step. A change of wording cannot
 change a decision. A missing reason stays unknown.
 
+The [model preflight](../architecture.md#stop-reasons) carries the shared reason
+and optional retry time in `stop`. Never derive it from account counts or a 429 alone.
+
 ## Pick reason codes
 
 One decision serves the pick and its preview (`plugin/core/decision.go`), so a code says what the
@@ -28,6 +31,7 @@ pick does. The log keeps a readable sentence alongside the code.
 | `used_up` | row | `window`, `back_at` | weekly quota used up, Weekly Opus quota used up |
 | `resting` | row | `until` | resting after 2 failures |
 | `disabled` | row | | disabled |
+| `cooling` | row | `back_at` when known | Proxy cooldown |
 | `cooling_other_model` | row | | cooling down on some model |
 | `not_offered` | row | `move` | not offered |
 | `not_registered` | row | | the proxy does not serve the model with it |

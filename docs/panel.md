@@ -36,11 +36,10 @@ filter, the search and the window you look at, and it opens as you left it.
   When Claude supplies the amounts, the Ledger shows the monthly limit, used and remaining
   amounts in that currency. Claude may charge once included quota runs out, even with
   both payer permissions off.
-  Choosing a model in the Ledger reads the pick and changes nothing. When
-  every account offered rests, it says right under the heading that the original order stands and
-  may still pick a resting account; when the proxy holds back every account, it says about how long
-  its cooldown lasts. A time to try again reads as a clock and about how long until then; a time it
-  does not know is left out, with what can bring it.
+  Before starting, choose a model in the Ledger. This sends no model request.
+  When all accounts rest, the warning gives the earliest reliable retry time and says
+  starting now may still use a resting account. A rate limit alone tells you nothing
+  about remaining quota.
 - **Usage:** cards for the 5-hour window, the week and Claude models' own weeks, added up as
   in the Ledger. Pick one to split it by project and session, over its current run or the last 7 or 30
   days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.

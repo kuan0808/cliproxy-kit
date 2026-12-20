@@ -144,7 +144,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 
 額度列顯示帳號、額度時段、context 和 prompt 快取。冷啟動前會依 API 價格估算重寫費用。用 `hand off` 從摘要開始新的 session，用 `quota` 查看限制，用 `switch` 選擇其他帳號或模型，用 `back` 結束路由。
 
-模型額度用完時，Quota Pilot 會依序檢查[替代模型](docs/configuration.zh-TW.md#policy)，略過已知無法使用的模型。無法確認額度或對話長度是否符合上限時就會停止。只有你能在額度列選用其他供應商。若 proxy 提供的帳號全都暫停，新 session 仍可能分到暫停中的帳號。詳見[額度列操作](docs/band.zh-TW.md#在-claude-code-裡)與[重試和暫停](docs/band.zh-TW.md#帳號失敗時)。
+模型額度用完時，Quota Pilot 會依序檢查[替代模型](docs/configuration.zh-TW.md#policy)，略過已知無法使用的模型。無法確認額度或對話長度是否符合上限時就會停止。只有你能在額度列選用其他供應商。開始新 session 前，可在帳本選模型，或執行 `quota-pool --model claude-opus-5-5` 查看最早重試時間。兩者都不會送出模型請求。所有帳號都暫停時，現在開始仍可能用到暫停中的帳號。詳見[額度列操作](docs/band.zh-TW.md#在-claude-code-裡)與[重試和暫停](docs/band.zh-TW.md#帳號失敗時)。
 
 ### 在管理面板裡
 

@@ -13,7 +13,7 @@ import type { QuotaPilotPickState } from '../hooks/useQuotaPilotPick';
 import { modelChoice, parseModelChoice, type LedgerPick } from '../pickModel';
 import {
   headText,
-  heldText,
+  preflightText,
   sessionOption,
   sessionText,
   whyText,
@@ -160,23 +160,22 @@ function PickSummary({
     nameOf(id, row?.label || pick.rows.get(id)?.row.label || '');
   const model = modelName(pick.model);
   const { decision, chosen } = pick;
+  const notice = preflightText(t, pick.session ?? decision, now, locale);
+  const showPick = !notice || (decision.stop?.code === 'all_resting' && !decision.stop.qualified);
 
   return (
     <>
-      <h2 className={styles.head}>{headText(t, pick, model, name, now, locale)}</h2>
+      {notice && <p className={styles.notice}>{notice}</p>}
+      {showPick && (
+        <h2 className={styles.head}>{headText(t, pick, model, name, now, locale)}</h2>
+      )}
       {decision.model !== pick.model && (
         <p className={styles.why}>
           {t('quota_settings.pick_model', { model: modelName(decision.model) })}
         </p>
       )}
       {decision.assumesNoPayer && <p className={styles.notes}>{t('quota_settings.pick_payer')}</p>}
-      {pick.allResting && !pick.stop && (
-        // ADR-0014: no client path is qualified to stop, so the original order stands. Said right
-        // under the heading, so a phone keeps the two together above the choices.
-        <p className={styles.notice}>{t('quota_ledger.pick_all_resting')}</p>
-      )}
-      {pick.held && <p className={styles.notice}>{heldText(t, pick, model, now)}</p>}
-      {!pick.stop && decision.outcome === 'pick' && chosen && (
+      {!notice && decision.outcome === 'pick' && chosen && (
         <p className={styles.why}>{whyText(t, pick, name, now, locale)}</p>
       )}
       {pick.orderUnknown > 0 && (

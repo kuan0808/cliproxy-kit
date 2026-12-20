@@ -84,6 +84,9 @@ type PoolCredits struct {
 
 // PoolModel is one model asked for: its accounts and the verdict.
 type PoolModel struct {
+	Stop              *StopReason `json:"stop"`
+	order             map[string]DecisionRow
+	uncertain         []string
 	Model             string    `json:"model"`
 	Providers         []string  `json:"providers"`
 	Verdict           *string   `json:"verdict"`
@@ -230,6 +233,7 @@ func (s *State) poolLocked(in PoolInput, now time.Time) Pool {
 			pm.UnmeasuredBecause = text("registry")
 		default:
 			s.poolModelLocked(&pm, members, now)
+			s.poolPreflightLocked(&pm, now)
 		}
 		verdictOf(&pm, in.Floor)
 		doc.Models = append(doc.Models, pm)

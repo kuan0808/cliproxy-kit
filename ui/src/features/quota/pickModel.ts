@@ -66,22 +66,6 @@ export interface LedgerPick {
   /** The account a new session gets, and the one ranked after it. */
   chosen: QuotaPilotDecisionRow | null;
   runnerUp: QuotaPilotDecisionRow | null;
-  /**
-   * Every account offered rests (the plugin's all_resting stop reason): the original ranking
-   * still gives one of them, and the Ledger says so (docs/adr/0014).
-   */
-  allResting: boolean;
-  /**
-   * A new session would stop rather than be sent, and when it can try again (null when not
-   * known). Only on a path qualified for the stop (ADR-0014); no path is, so the plugin never
-   * says so and this is null.
-   */
-  stop: { retryAtMs: number | null } | null;
-  /**
-   * The proxy holds back every account offered: after a rate limit with quota left (`rate`) or
-   * on its own cooldown (`cooling`), with the cooldown's end; null otherwise.
-   */
-  held: { kind: 'rate' | 'cooling'; retryAtMs: number | null } | null;
   /** What the preview cannot know, in its words' order, `other` once for any code not known. */
   notes: string[];
   /** The session asked about: what its next request would meet. Null for a new session. */
@@ -117,9 +101,6 @@ export function buildLedgerPick(
   const offered = decision.rows.filter((row) => row.offered);
   const chosen = offered.find((row) => row.chosen) ?? null;
   const runnerUp = chosen ? (offered.find((row) => row !== chosen) ?? null) : null;
-  const stop = decision.stop;
-  const allResting = stop?.code === 'all_resting';
-
   const known = new Set<string>(KNOWN_UNCERTAIN);
   const uncertain = [...decision.uncertain, ...(asked?.uncertain ?? [])];
   const notes = KNOWN_UNCERTAIN.filter((code) => uncertain.includes(code)) as string[];
@@ -142,12 +123,6 @@ export function buildLedgerPick(
     order: [...rows.keys()],
     chosen,
     runnerUp,
-    allResting,
-    stop: allResting && stop.qualified ? { retryAtMs: stop.retryAtMs } : null,
-    held:
-      stop?.code === 'rate_limited' || stop?.code === 'cooling'
-        ? { kind: stop.code === 'cooling' ? 'cooling' : 'rate', retryAtMs: stop.retryAtMs }
-        : null,
     notes,
     session: asked,
     extraUsage,
@@ -201,11 +176,3 @@ const ON_CODES = new Set([
   'extra_usage_used_up',
   'extra_usage_left_unknown',
 ]);
-
-/**
- * A fallback rule from a Claude model to another, which the proxy can serve only with
- * `upstream.claude.model-level-cooling` on (docs/adr/0008).
- */
-export const withinClaude = (from: string, to: string) => {
-  return from.startsWith('claude:') && to === 'claude';
-};

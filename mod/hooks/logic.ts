@@ -1,7 +1,7 @@
 // Pure helpers for the band: no `$`, so the tests call them directly.
 import type { BandError, CacheInfo, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
 import { extraNotices } from './extra'
-import { fmtDuration, moveWhy, stopWords, W } from './wording'
+import { fmtDuration, moveWhy, recoveryWords, stopWords, W } from './wording'
 
 export { bandErrorText, fmtDuration, fmtWait, moveWhy } from './wording'
 
@@ -391,12 +391,12 @@ const movesNextTurn = (s: SnapSession | undefined): boolean =>
 /**
  * The single alert the band shows, most important first.
  */
-export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: number, hidden: readonly string[] = [], asked = acct?.session.requested_model || acct?.session.model || ''): Alert | null {
+export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: number, hidden: readonly string[] = [], asked = acct?.session.requested_model || acct?.session.model || '', locale = 'en'): Alert | null {
   if (!snap) return null
   // The stop reason the next request meets (C3), for the model the band asks about: after the
   // session's own warnings, before the notes.
   const stopFor = (model: string): Alert | null => {
-    const words = snap.stop && sameModel(modelKey(snap.stop.model), modelKey(model)) ? stopWords(snap.stop, now) : null
+    const words = snap.stop && sameModel(modelKey(snap.stop.model), modelKey(model)) ? stopWords(snap.stop, now, locale) : null
     return words && { level: 'warn', ...words }
   }
   if (!acct) return stopFor(asked)
@@ -408,12 +408,14 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
     const fallback = session.fallback
     return { level: 'warn', ...W.exhausted(shortModel(model), fallback.model), action: 'route', fallback }
   }
+  const stop = stopFor(model)
+  if (stop) return stop
   if (session.switch_imminent && movesNextTurn(session)) {
     // A resting account, or one whose retry got no answer, gives its session to the account the
     // plugin names, at its next turn.
     const label = acct.cred?.label ?? 'this account'
     const next = view.credentials.find(c => c.id === session.next_auth_id)
-    if (next) return { level: 'warn', ...W.movesNext(label, session.switch_reason!, next.label, usedText(windowOf(next, '7d'))) }
+    if (next) return { level: 'warn', ...W.movesNext(label, session.switch_reason!, next.label, usedText(windowOf(next, '7d')), locale) }
   }
   if (session.switch_imminent && !movesNextTurn(session)) {
     // An account read as used up often answers a while longer: the session moves once it refuses.
@@ -423,14 +425,12 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
     const when = reason.endsWith('used up') ? `once ${label} stops answering` : 'on the next turn'
     return { level: 'warn', ...W.limited(reason, label, next?.label ?? null, next ? usedText(windowOf(next, '7d')) : '', when) }
   }
-  const stop = stopFor(model)
-  if (stop) return stop
   // A fallback the proxy took by itself (the model asked for is used up on every account) is said
   // until dismissed: the band learns of it after its first turn, which was cold.
   const fell = route
   if (fell?.auto && fell.from) {
     const key = `fallback:${fell.from}:${fell.model}`
-    if (!hidden.includes(key)) return { level: 'info', ...W.fallback(shortModel(fell.from), shortModel(fell.model)), action: 'dismiss', key }
+    if (!hidden.includes(key)) return { level: 'info', ...W.fallback(shortModel(fell.from), shortModel(fell.model), snap.config.return_after_idle_hours, locale), action: 'dismiss', key }
   }
   // A retry that kept the session where it was shows for 15 minutes, or until dismissed, unless a
   // move came after it.
@@ -438,15 +438,25 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
   const sw = session.last_switch
   if (kept && !hidden.includes(kept.at) && now - Date.parse(kept.at) < 15 * MIN && (!sw || Date.parse(sw.at) < Date.parse(kept.at))) {
     const from = view.credentials.find(c => c.id === kept.account)?.label ?? 'its account'
-    return { level: 'info', ...W.kept(from, kept.cause, kept.after_ms, kept.cache_read), action: 'dismiss', key: kept.at }
+    return { level: 'info', ...W.kept(from, kept.cause, kept.after_ms, kept.cache_read, locale), action: 'dismiss', key: kept.at }
   }
   // A move shows for 15 minutes, or until dismissed, and says why the session left, from its
   // record; `switch back` while quota-pilot says the account it left can take the session again.
   if (sw && !hidden.includes(sw.at) && now - Date.parse(sw.at) < 15 * MIN) {
-    const from = view.credentials.find(c => c.id === sw.from)?.label ?? 'previous account'
+    const previous = view.credentials.find(c => c.id === sw.from)
+    const from = previous?.label ?? 'previous account'
+    // Keep the original cause. Only a current rest can supply a live deadline.
+    const move = sw.kind === 'rest' ? { ...sw, cause: { ...sw.cause, until: previous?.rest?.until } } : sw
     const to = view.credentials.find(c => c.id === sw.to)?.label ?? 'another account'
     const back = session.switch_back && session.switch_back === sw.from && sw.kind !== 'user' ? sw.from : undefined
-    return { level: 'info', ...W.moved(from, to, moveWhy(sw, from, now)), action: 'dismiss', key: sw.at, back }
+    const w = recoveryWords(locale)
+    if (w && (sw.kind === 'rest' || sw.kind === 'failed')) {
+      const rest = sw.kind === 'rest' && previous && restingNow(previous, now) ? w.resting(previous.rest!.until, now) : ''
+      const short = `${w.moved} ${from} → ${to}`
+      const text = [short, w.cause(sw.cause), rest].filter(Boolean).join(' · ')
+      return { level: 'info', text, short, action: 'dismiss', key: sw.at, back }
+    }
+    return { level: 'info', ...W.moved(from, to, moveWhy(move, from, now)), action: 'dismiss', key: sw.at, back }
   }
   return null
 }

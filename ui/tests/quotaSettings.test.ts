@@ -313,7 +313,11 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
       warnings: [],
       errors: [],
       preview: {
-        events: { return: { count: 1, at: '2026-10-04T01:00:00Z' } },
+        events: {
+          return: { count: 1, at: '2026-10-04T01:00:00Z' },
+          rest: { count: 1, at: '2026-10-04T00:05:00Z' },
+          rest_sessions: 2,
+        },
         routes_ending: draft.fallback_map[`claude:${request.model}`]?.length === 0 ? 1 : 0,
         running: { decision: decisionWith(false).preview, context },
         decision: request.session
@@ -1249,7 +1253,7 @@ describe('Settings follows the running status the Ledger shows', () => {
     };
     await poll();
     expect(schemaReads()).toBeGreaterThan(read);
-    expect(text()).toContain('Longer than the longest rest');
+    expect(text()).toContain('First rest exceeds Longest rest');
     expect(text()).not.toContain('above_max_rest');
     expect(writes()).toEqual([]);
     page.unmount();
@@ -1407,6 +1411,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(text()).toContain('Readings expire after 25 minutes');
     // The running policy started the replacement Fable runs on, so the return timing reaches it.
     expect(text()).toContain('1 automatic route');
+    expect(text()).toContain('2 active sessions on resting accounts');
 
     await page.run(() => {
       type(FLOOR, '0');
@@ -1439,7 +1444,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(errorOf(FIRST)).toEqual({
       invalid: true,
       error:
-        'Longer than the longest rest, 20 minutes. Shorten the first rest or lengthen the longest rest.',
+        'First rest exceeds Longest rest (20 minutes).',
     });
     expect(errorOf(LONGEST).invalid).toBe(false);
     expect(text()).not.toContain('Readings expire after');

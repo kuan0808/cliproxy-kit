@@ -6,7 +6,7 @@
 import { useTranslation } from 'react-i18next';
 import type { DraftPickState } from '../hooks/usePolicyEditor';
 import type { LedgerPick } from '../pickModel';
-import { headText, heldText, sessionText, whyText, type NameOfRow } from '../pickText';
+import { headText, preflightText, sessionText, whyText, type NameOfRow } from '../pickText';
 import { failureText, modelName } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
 
@@ -27,14 +27,17 @@ export function PickAnswer({
   const { t } = useTranslation();
   const say = (pick: LedgerPick) => {
     const model = modelName(pick.model);
+    const notice = preflightText(t, pick.decision, now, locale);
     const why =
-      !pick.stop && pick.decision.outcome === 'pick' && pick.chosen
+      !notice && pick.decision.outcome === 'pick' && pick.chosen
         ? whyText(t, pick, name, now, locale)
         : '';
     const head = pick.decision.session
       ? sessionText(t, pick.decision, pick, model, name, now, locale)
       : headText(t, pick, model, name, now, locale);
     const target = pick.decision.model;
+    if (notice && pick.decision.stop?.code !== 'all_resting') return { head: notice, why: '' };
+    if (notice) return { head: notice, why: head };
     return { head: target && target !== pick.model ? `${modelName(target)} · ${head}` : head, why };
   };
   if (draftPick.status === 'live') {
@@ -50,15 +53,6 @@ export function PickAnswer({
           {t(changed ? 'quota_settings.pick_draft' : 'quota_settings.pick_now')}
         </p>
         <p className={styles.answerHead}>{draft.head}</p>
-        {draftPick.pick.allResting && (
-          // Kept with the heading it explains, before the why (C3).
-          <p className={styles.rest}>{t('quota_ledger.pick_all_resting')}</p>
-        )}
-        {draftPick.pick.held && (
-          <p className={styles.rest}>
-            {heldText(t, draftPick.pick, modelName(draftPick.pick.model), now)}
-          </p>
-        )}
         {draft.why && <p className={styles.answerWhy}>{draft.why}</p>}
         {changed && (
           <>

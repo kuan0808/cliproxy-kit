@@ -152,12 +152,13 @@ func (s *State) providerAvailableLocked(provider string) bool {
 // Events reports eligibility on the next request, never a scheduled switch.
 // Existing retry and rest deadlines belong to the episode that started them.
 type Events struct {
-	Move   Deadline  `json:"move"`
-	Return Deadline  `json:"return"`
-	Retry  Deadline  `json:"retry"`
-	Rest   Deadline  `json:"rest"`
-	PollAt time.Time `json:"poll_at,omitzero"`
-	Paused bool      `json:"paused"`
+	RestSessions int       `json:"rest_sessions"`
+	Move         Deadline  `json:"move"`
+	Return       Deadline  `json:"return"`
+	Retry        Deadline  `json:"retry"`
+	Rest         Deadline  `json:"rest"`
+	PollAt       time.Time `json:"poll_at,omitzero"`
+	Paused       bool      `json:"paused"`
 }
 
 type Deadline struct {
@@ -184,6 +185,11 @@ func (s *State) eventsLocked(now time.Time) Events {
 		}
 		provider, model := s.nextLocked(root, sess)
 		b := s.bindings[provider+"|"+root]
+		if b != nil {
+			if c := s.creds[b.AuthID]; c != nil && c.health.resting(now) {
+				out.RestSessions++
+			}
+		}
 		if b != nil && b.Reason != switchedReason && s.cfg.moveAfterIdle() > 0 && s.classifyLocked(s.creds[b.AuthID], model, now).Tier == 3 {
 			out.Move.add(b.LastUsed.Add(s.cfg.moveAfterIdle()))
 		}

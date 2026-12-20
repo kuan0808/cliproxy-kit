@@ -50,9 +50,9 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 
 | 情況 | 會發生什麼 | 額度列顯示 |
 | --- | --- | --- |
-| 連線中斷或逾時 | 立刻在同一個帳號上重試一次 | `! d••• lost its connection · retrying it, 3s so far; k••• is next if needed`，成功後顯示 `↪ Stayed on d••• after a lost connection · the retry worked; cache kept` |
-| 沒有回應 | 在同一個帳號上重試一次 | 等待期間顯示 `! no answer for 45s`，接著是 `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
-| 帶狀態碼的失敗（HTTP 529、503、速率限制） | proxy 讓那個帳號冷卻。其他帳號成功回應後，session 才換到該帳號 | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
+| 連線中斷或逾時 | 立刻在同一個帳號上重試一次 | `! d••• lost its connection · retrying it, 3s so far · may try k••• next`，成功後顯示 `↪ Stayed on d••• after a lost connection · Retry succeeded; cache kept` |
+| 沒有回應 | 在同一個帳號上重試一次 | 等待期間顯示 `! no answer for 45s`，接著是 `! d••• hung for 2m 15s · retrying it, 40s so far · may try k••• next` |
+| 帶狀態碼的失敗（HTTP 529、503、速率限制） | proxy 讓那個帳號冷卻。其他帳號成功回應後，session 才換到該帳號 | `↪ Switched d••• → k••• · d••• service busy` |
 | 重試也失敗 | 其他帳號成功回應後，session 才換到該帳號。若重試沒有回應，可能要等你送出下一則訊息才會換 | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`，等 proxy 再次提供 d••• 時附上 `switch back`；或先顯示 `! d••• got no answer · moves to k••• (3% used) on the next turn` |
 | 帳號一直失敗 | 帳號會暫停使用。若 proxy 提供另一個未暫停且能服務該模型的帳號，原本的 session 會在下一輪換過去。 | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`；Account 卡片顯示 `resting, back in 4m` |
 
@@ -71,8 +71,10 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 
 | 原因 | 額度列和 `quota-session` |
 | --- | --- |
-| 請求太頻繁，proxy 暫停所有帳號 | `Quota Pilot · too many requests · try again in about 1 min; the quota is not used up` |
-| proxy 自己的冷卻暫停所有帳號 | `Quota Pilot · the proxy holds back opus-5-5 on every account · wait for its cooldown to end, in about 3 min` |
-| 沒有帳號能用這個模型 | `Quota Pilot · no account can serve fable-5-2 · pick another model` |
-| 選中的帳號無法使用，也不知道何時有帳號能用 | `Quota Pilot · not known yet when to try again · wait until an account succeeds once or a reading updates` |
-| 所有帳號都暫停 | 額度列不顯示：沿用原本的帳號順序，如上方說明。`quota-session` 顯示 `keeps the original account order, so it may still pick a resting account` |
+| 所有帳號都暫停 | 所有帳號都暫停中。最早可在 14:20 重試。現在開始仍可能用到暫停中的帳號。 |
+| 請求頻率受限 | 請求頻率受限。最早可在 14:20 重試。 |
+| Proxy 冷卻 | Proxy 冷卻中。最早可在 14:20 重試。 |
+| 沒有帳號提供這個模型 | 沒有帳號提供這個模型，請選其他模型。 |
+| 額度用完，重置時間未知 | 額度已用完。重置時間未知，請稍後再確認。 |
+
+請求頻率受限無法判斷剩餘額度。開始新對話前，可在帳本選模型查詢，這不會送出模型請求。

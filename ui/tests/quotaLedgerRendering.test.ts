@@ -635,14 +635,14 @@ describe('a resting account', () => {
     const resting = normalizeQuotaPilotSnapshot(raw)!;
     const markup = render({ snapshot: { status: 'live', snapshot: resting, failure: null } });
     expect(markup).toMatch(
-      /class="[^"]*resting[^"]*">resting after 2 failures<\/span><span class="[^"]*resting[^"]*">back at 00:04, in\u00a0about\u00a04\u00a0min</
+      /class="[^"]*resting[^"]*">Resting until 00:04 · 2 failures</
     );
     // Once the rest has ended, nothing says so.
     const later = render({
       snapshot: { status: 'live', snapshot: resting, failure: null },
       now: NOW_MS + 5 * 60_000,
     });
-    expect(later).not.toContain('resting after');
+    expect(later).not.toContain('Resting until');
   });
 });
 

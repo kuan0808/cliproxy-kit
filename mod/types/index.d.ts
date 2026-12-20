@@ -128,6 +128,7 @@ export type Snap = {
     fallback_map: Record<string, { provider: string; model: string; mode: 'ask' | 'auto'; stop?: string; offer?: 'offered' | 'used_up'; after?: number }[]>
     min_five_hour_left_percent: number
     idle_poll_minutes: number
+    return_after_idle_hours?: number
     /** The policy's transfer mode, `off` leaves the switch menu no provider. */
     transfer?: 'suggest' | 'manual' | 'off'
   }
@@ -158,6 +159,7 @@ export type SnapStop = {
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
 export type SessionInfo = {
+  locale?: string
   zhTW?: boolean
   id: string
   model: string

@@ -97,7 +97,7 @@ _Avoid_: rest, hold (in prose)
 
 **Refusal**:
 A 429 from an account read as used up.
-_Avoid_: rate limit (a 429 on an account with quota left)
+_Avoid_: rate limit (a 429 alone does not establish quota left or used up)
 
 ### Moving between accounts
 
@@ -345,6 +345,10 @@ _Avoid_: route (as a verb), switch (a switch changes the account)
 **Back**:
 The [band control](docs/band.md#in-claude-code) that ends the current route between turns.
 _Avoid_: return, unroute (in prose)
+
+**Preflight**:
+Read-only advice on starting a conversation with a model, including the earliest
+reliable retry. It submits no model request and cannot block a client.
 
 **Stop**:
 Why a pick or route cannot proceed, or could not be checked. A local automatic step

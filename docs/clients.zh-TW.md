@@ -16,6 +16,8 @@
 quota-pool --model claude-opus-5-5 --floor 15
 ```
 
+開始新對話前，查看 `models[].stop`。若 `code` 是 `all_resting`，可等到 `retry_at` 再試。時間不明時請稍後再查。查詢可能更新額度，不會送出模型請求，也無法阻止其他用戶端使用暫停中的帳號。
+
 | `verdict` | 意思 |
 | --- | --- |
 | `enough` | 至少有一個服務這個模型的帳號讀到了額度，而且這週剩下的不低於門檻。 |

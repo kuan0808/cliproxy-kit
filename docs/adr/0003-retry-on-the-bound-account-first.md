@@ -36,8 +36,8 @@ connection, hang or timeout without a status. Whether the host tries another acc
 `switch to k•••` went with [ADR-0005](0005-switch-now-stops-the-waiting-turn.md).
 Esc, then sending again, still moves a session off a retry that hangs.
 
-## Accepted design, implementation pending
+## Current policy
 
-[ADR-0014](0014-picks-without-a-resting-last-resort.md) would make the bound Claude Code retry
-window policy-controlled, including disabling the retry. New-session stops would require
-separate client-path qualification under that decision.
+The bound Claude Code retry window defaults to 10 seconds. Setting it to zero disables
+new same-account retries. This does not change the ten-second failure grouping interval
+or a retry already in progress. See [ADR-0014](0014-picks-without-a-resting-last-resort.md).

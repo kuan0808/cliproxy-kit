@@ -22,6 +22,10 @@ it, the weekly quota each has left, and a verdict against a floor.
 quota-pool --model claude-opus-5-5 --floor 15
 ```
 
+Before starting a conversation, check `models[].stop`. For `all_resting`, consider waiting
+until `retry_at`, or check again later if absent. This read may refresh quota. It sends no
+model request and cannot prevent another client from using a resting account.
+
 | `verdict` | Means |
 | --- | --- |
 | `enough` | At least one account that serves the model is read and has the floor or more left this week. |

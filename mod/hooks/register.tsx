@@ -206,6 +206,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   const prev = await read($, sessA)
   const next: SessionInfo = {
     ...prev,
+    locale: lcAll || lcMessages || lang || 'en',
     zhTW: /^zh[-_](TW|Hant)\b/i.test(lcAll || lcMessages || lang || ''),
     id, model, cwd, proxied, home: home ?? '',
     contextTokens: usage.context.tokens ?? null,

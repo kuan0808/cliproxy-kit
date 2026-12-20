@@ -10,6 +10,14 @@ description: Read the pooled quota of every account a CLIProxyAPI proxy routes t
 
 One call answers one decision: `quota-pool --model <each model the work needs> --floor <percent>`.
 
+## Before starting a conversation
+
+Read each model's optional `stop` in either schema. For `all_resting`, report that
+starting now may still use a resting account. Offer to wait until `retry_at` when
+provided, otherwise check again later. A 429 alone says nothing about quota left.
+An absent or null warning does not guarantee availability. This advice is separate
+from the floor verdict and never enforces a stop.
+
 ## Reading the output
 
 1. Parse all of stdout as one JSON document. It is a reading only when it parses, `schema_version`

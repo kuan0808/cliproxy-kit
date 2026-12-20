@@ -21,9 +21,9 @@ import { SECOND_CLOCK } from '@/utils/time/sharedClock';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
 import { modelChoice, parseModelChoice } from '../pickModel';
-import type { NameOfRow } from '../pickText';
+import { retryWhen, type NameOfRow } from '../pickText';
 import * as drafts from '../settingsDraft';
-import { failureText, formatTime, modelName } from '../usageFormat';
+import { failureText, modelName } from '../usageFormat';
 import {
   amount,
   fieldId,
@@ -94,10 +94,10 @@ export function LimitsSection({
     const next = events?.[key];
     const live = comparison?.runningEvents?.[key];
     const describe = (event: typeof next) =>
-      event?.at
+      event?.at && (event.at > now || key === 'move' || key === 'return')
         ? t(`quota_settings.event_${key}`, {
             count: event.count,
-            when: event.at <= now ? t('quota_settings.next_turn') : formatTime(event.at, locale),
+            when: event.at <= now ? t('quota_settings.next_turn') : retryWhen(event.at, now, locale),
           })
         : '';
     const before = describe(live);
@@ -193,6 +193,11 @@ export function LimitsSection({
         {field('recovery.rest_window_minutes')}
         {field('recovery.first_rest_minutes')}
         {field('recovery.max_rest_minutes', deadline('rest'))}
+        {events && events.restSessions > 0 && (
+          <p className={styles.answerWhy}>
+            {t('quota_settings.rest_sessions', { count: events.restSessions })}
+          </p>
+        )}
         {timing && (
           <p className={styles.answerWhy}>
             {t('quota_settings.rest_example', {

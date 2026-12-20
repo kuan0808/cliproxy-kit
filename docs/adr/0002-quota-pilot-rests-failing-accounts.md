@@ -39,8 +39,8 @@ Note, 0.3.0: a failure with no status that ended in under a second does not coun
 machine losing its network far more often than the account: a lost network fails every account at
 once, and resting them only moved their sessions onto cold caches.
 
-## Accepted design, implementation pending
+## Current policy
 
-[ADR-0014](0014-picks-without-a-resting-last-resort.md) would let a qualified new, unbound session
-stop instead of taking a resting account as a last resort. It would also make rest timings
-policy-bounded.
+Rest timings are configurable. Policy changes leave existing deadlines intact. A later
+success clears the live rest and keeps the recorded failures. [ADR-0014](0014-picks-without-a-resting-last-resort.md)
+keeps a resting account as a last resort until a client path qualifies.

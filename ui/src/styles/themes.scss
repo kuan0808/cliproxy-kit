@@ -4,7 +4,7 @@
 
 // 浅色主题（默认）
 :root {
-  --rest-color: #b8641c; // a resting account: orange, apart from the error colour
+  --rest-color: #91490f; // a resting account: orange, apart from the error colour
   --kept-color: #047857; // a retry that kept the session on its account
   // 极简暖灰：浅色模式
   --bg-secondary: #faf9f5; // 页面背景（纸感）
@@ -96,7 +96,7 @@
 
 // 纯白主题
 [data-theme='white'] {
-  --rest-color: #b8641c; // a resting account: orange, apart from the error colour
+  --rest-color: #91490f; // a resting account: orange, apart from the error colour
   --kept-color: #047857; // a retry that kept the session on its account
   --bg-secondary: #ffffff;
   --bg-primary: #ffffff;

@@ -204,6 +204,7 @@ func TestPoolDocumentForEnough(t *testing.T) {
   "models": [
     {
       "model": "claude-fable-5-2",
+      "stop": null,
       "providers": ["claude"],
       "verdict": "enough",
       "unmeasured_because": null,
@@ -276,6 +277,7 @@ func TestPoolDocumentForUnread(t *testing.T) {
   "models": [
     {
       "model": "claude-fable-5-2",
+      "stop": null,
       "providers": ["claude"],
       "verdict": "unmeasured",
       "unmeasured_because": "unread",

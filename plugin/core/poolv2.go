@@ -123,6 +123,7 @@ type PoolV2Reading struct {
 
 // PoolV2Model is one model asked for: the windows its accounts hold, and the one asked judged.
 type PoolV2Model struct {
+	Stop              *StopReason    `json:"stop"`
 	Model             string         `json:"model"`
 	Providers         []string       `json:"providers"`
 	Windows           []string       `json:"windows"`
@@ -237,7 +238,8 @@ func (s *State) poolV2ModelLocked(pm PoolModel, window string, floor *float64, n
 	}
 	sort.Strings(out.Windows)
 
-	order := s.poolOrderLocked(pm, now, &out.Uncertain)
+	out.Stop = pm.Stop
+	out.Uncertain = append(out.Uncertain, pm.uncertain...)
 	judged := pm.UnmeasuredBecause == nil && slices.ContainsFunc(pm.Providers, Supported)
 	if window != "" && judged {
 		status := WindowUnknownTo
@@ -248,9 +250,12 @@ func (s *State) poolV2ModelLocked(pm PoolModel, window string, floor *float64, n
 	}
 	for _, r := range pm.Rows {
 		row := PoolV2Row{Account: r.Account, Provider: r.member.provider, Counts: r.Counts, WhyNot: r.WhyNot, CountedUnder: r.CountedUnder}
-		if d, ok := order[r.member.id]; ok {
-			n := d.Order
-			row.Order, row.ReasonCode, row.Reason, row.BackAt = &n, text(d.ReasonCode), text(d.Reason), when(d.BackAt)
+		if d, ok := pm.order[r.member.id]; ok {
+			if d.Offered {
+				n := d.Order
+				row.Order = &n
+			}
+			row.ReasonCode, row.Reason, row.BackAt = text(d.ReasonCode), text(d.Reason), when(d.BackAt)
 			row.ReasonParams = paramsV2(d.Params)
 		}
 		if r.Counts && out.WindowStatus != nil && *out.WindowStatus == WindowKnown {
@@ -286,39 +291,55 @@ func paramsV2(params map[string]string) map[string]string {
 	return out
 }
 
-// poolOrderLocked is where the pick's decision (decision.go) places each eligible account for a new
-// session of the model, provider by provider, taking every enabled account that registered the
-// model as offered: a preview, so the proxy can still leave one out.
-func (s *State) poolOrderLocked(pm PoolModel, now time.Time, uncertain *[]string) map[string]DecisionRow {
-	rows := map[string]DecisionRow{}
+// Use this read's registrations, including sign-ins counted under another
+// row. Schema 2 also uses the decision for its per-provider row order.
+// Without an unambiguous provider there is no single predicted pick.
+func (s *State) poolPreflightLocked(pm *PoolModel, now time.Time) {
+	pm.order = map[string]DecisionRow{}
+	if len(pm.Providers) == 0 {
+		pm.Stop = s.previewLocked(ProviderOfModel(pm.Model), pm.Model, "", ServingView{Status: StopUnserved}, now).Stop
+		return
+	}
 	for _, provider := range pm.Providers {
 		if !Supported(provider) {
 			continue
 		}
-		var cands []Candidate
-		for _, r := range pm.Rows {
-			if r.member.provider == provider && r.member.cred != nil && (r.Counts || r.WhyNot != nil && *r.WhyNot == "same_account") {
-				cands = append(cands, Candidate{ID: r.member.id, Provider: provider})
+		v := ServingView{Status: StopUnserved}
+		for _, row := range pm.Rows {
+			m := row.member
+			if m.provider != provider {
+				continue
 			}
+			status := "serving"
+			if row.WhyNot != nil {
+				status = *row.WhyNot
+			}
+			if status == "serving" || status == "same_account" {
+				if m.cred == nil {
+					v.Status = StopUnchecked
+					continue
+				}
+				if v.Status != StopUnchecked {
+					v.Status = "checked"
+				}
+			}
+			v.Rows = append(v.Rows, ServingRow{ID: m.id, Status: status})
 		}
-		if len(cands) == 0 {
-			continue
+		d := s.previewLocked(provider, pm.Model, "", v, now)
+		if len(pm.Providers) == 1 && v.Status != StopUnchecked {
+			pm.Stop = d.Stop
 		}
-		in := PickInput{Provider: provider, Model: pm.Model, Canonical: previewSession, Candidates: cands}
-		d := s.decideLocked(in, now, false)
-		s.decorateLocked(&d, in, now)
 		for _, row := range d.Rows {
-			if row.Offered {
-				rows[row.AuthID] = row
+			if row.Offered || row.ReasonCode == StopCooling {
+				pm.order[row.AuthID] = row
 			}
 		}
-		for _, u := range append([]string{UncertainOffer}, d.Uncertain...) {
-			if !slices.Contains(*uncertain, u) {
-				*uncertain = append(*uncertain, u)
+		for _, u := range d.Uncertain {
+			if !slices.Contains(pm.uncertain, u) {
+				pm.uncertain = append(pm.uncertain, u)
 			}
 		}
 	}
-	return rows
 }
 
 // rowReadingLocked is a counting account's reading of the window named, across the sign-ins it is

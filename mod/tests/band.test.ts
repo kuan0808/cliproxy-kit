@@ -349,7 +349,7 @@ test('band whose proxy stopped shows its last snapshot, and why nothing newer ca
   failure = { deny: 'connect ECONNREFUSED 127.0.0.1:8317' }
   await clock.advance(3 * 60_000)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /cannot reach the proxy for quota data/ })).toBeDefined()
+  expect(await ui.find({ text: /Connection failed · Retry/ })).toBeDefined()
   // The accounts it last said still show, not an empty band.
   expect(await ui.find({ text: /next up: k•••/ })).toBeDefined()
   await ui.unmount()
@@ -361,20 +361,20 @@ test('band that gets no quota data from the proxy says why', async ($, on) => {
   failure = { value: { status: 401, ok: false, headers: {}, text: '{"error":"a client key the proxy accepted in the last week is required"}' } }
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /quota data comes once this key has sent a request through the proxy/ })).toBeDefined()
+  expect(await ui.find({ text: /Check client sign-in/ })).toBeDefined()
   await ui.unmount()
   const pane = await $.ui.mount({
     plugin: 'quota-band', surface: 'terminal', component: 'Pane', requestId: 'quota',
     props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 56, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   } as never)
-  expect(await pane.find({ text: /once this key has sent a request/ })).toBeDefined()
+  expect(await pane.find({ text: /Check client sign-in/ })).toBeDefined()
   expect(await pane.find({ text: /Is the proxy plugin running/ })).toBeUndefined()
   await pane.unmount()
   // Then the proxy cannot be reached at all.
   failure = { deny: 'connect ECONNREFUSED 100.64.0.1:8317' }
   await clock.advance(10_000)
   const line = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-  expect(await line.find({ text: /cannot reach the proxy for quota data: .*connect ECONNREFUSED/ })).toBeDefined()
+  expect(await line.find({ text: /Connection failed · Retry/ })).toBeDefined()
   await line.unmount()
 })
 
@@ -1585,7 +1585,7 @@ test("without quota data from the proxy the pane still shows the band's settings
   failure = { value: { status: 404, ok: false, headers: {}, text: '' } }
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
-  expect(await pane.find({ text: /no quota-pilot band route/ })).toBeDefined()
+  expect(await pane.find({ text: /Enable Quota Pilot/ })).toBeDefined()
   expect(await pane.find({ text: /^Handoff suggested$/ })).toBeDefined()
   await pane.unmount()
 })
@@ -1601,7 +1601,13 @@ test('a move says why from its record, in a short form where the row would not f
       sessions: { s1: { ...SNAP.sessions.s1!, auth_id: 'claude-k', served_auth_id: 'claude-k', last_switch: { from: 'claude-d', to: 'claude-k', at: new Date(clock.now() - 60_000).toISOString(), ...m.switch } } },
     }
     // A rest's end, from the band's now, which a read moves on 10 s.
-    if (m.until_in !== undefined) snapshot.sessions.s1!.last_switch!.cause = { ...m.switch.cause, until: new Date(clock.now() + 10_000 + m.until_in).toISOString() }
+    if (m.until_in !== undefined) {
+      const until = new Date(clock.now() + 10_000 + m.until_in).toISOString()
+      snapshot.sessions.s1!.last_switch!.cause = { ...m.switch.cause, until }
+      const view = SNAP.providers.claude!
+      const credentials = view.credentials.map(c => c.id === 'claude-d' ? { ...c, rest: { until, moments: 2 } } : c)
+      snapshot.providers = { ...SNAP.providers, claude: { ...view, credentials } }
+    }
     await clock.advance(10_000)
     const full = `Switched d••• → k••• · ${m.why}`
     const short = `Switched d••• → k••• · ${m.short}`
@@ -1638,14 +1644,14 @@ test('a move offers switch back while the plugin says the account it left can ta
   // d••• reads ready (tier 1) but the plugin names no switch_back: no button, whatever the tier.
   snapshot = moved('failed')
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• returned HTTP 529\s*ok$/)
+  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• service busy\s*ok$/)
   // Never on the user's own switch.
   snapshot = moved('user', 'claude-d')
   await clock.advance(10_000)
   expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · switched by you\s*ok$/)
   snapshot = moved('failed', 'claude-d')
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• returned HTTP 529\s*switch back\s*ok$/)
+  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• service busy\s*switch back\s*ok$/)
   // The desktop card's avatar keeps the label's case: k•••, not K•••.
   const desk = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(160, false) })
   const marks = (await desk.findAll({ type: 'Svg' })).map(x => String(x.props.source))
@@ -1780,10 +1786,10 @@ test('after a retry kept the session, a note says so for 15 minutes', async ($, 
     sessions: { s1: { ...SNAP.sessions.s1!, retry_outcome: { account: 'claude-d', cause, tries: 1, after_ms: after, cache_read: cacheRead, at: new Date(clock.now() - 1_000).toISOString() } } },
   })
   for (const [cause, after, read, row] of [
-    [{ kind: 'overloaded', status: 529 }, 61_000, 400_000, 'Stayed on d••• after HTTP 529 · the retry 61s later worked; cache kept'],
-    [{ kind: 'connection' }, 100, 400_000, 'Stayed on d••• after a lost connection · the retry worked; cache kept'],
-    [{ kind: 'hang', wait_ms: 135_000 }, 300, 400_000, 'Stayed on d••• after a 2m 15s hang · the retry worked; cache kept'],
-    [{ kind: 'overloaded', status: 529 }, 61_000, 0, 'Stayed on d••• after HTTP 529 · the retry 61s later worked'],
+    [{ kind: 'overloaded', status: 529 }, 61_000, 400_000, 'Stayed on d••• after a busy service · Retry succeeded 61s later; cache kept'],
+    [{ kind: 'connection' }, 100, 400_000, 'Stayed on d••• after a lost connection · Retry succeeded; cache kept'],
+    [{ kind: 'hang', wait_ms: 135_000 }, 300, 400_000, 'Stayed on d••• after a 2m 15s hang · Retry succeeded; cache kept'],
+    [{ kind: 'overloaded', status: 529 }, 61_000, 0, 'Stayed on d••• after a busy service · Retry succeeded 61s later'],
   ] as const) {
     snapshot = kept(cause, after, read)
     await clock.advance(10_000)
@@ -1890,7 +1896,7 @@ describe('the live rows', () => {
       expect(facts.model).toBe('claude-opus-5-5')
       expect(facts.ctx?.window).toBe(300_000)
       expect(facts.controls.unroute).toBeDefined()
-      expect(facts.top?.title).toContain('running opus-5-5')
+      expect(facts.top?.title).toContain('on opus-5-5')
       expect(nextTurn(i).cold).toBeNull()
       expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('back to fable-5-2')
     }
@@ -1919,7 +1925,7 @@ describe('the live rows', () => {
     for (const skew of [0, 60_000, -60_000]) {
       const snap = retrying(proxy(skew), 45_000, { cause: { kind: 'hang', wait_ms: 135_000 }, try: 1, try_started_at: new Date(proxy(skew) - 40_000).toISOString() })
       const r = row(snap, { startedAt: NOW - 200_000, contentAt: 0 }, skew)
-      expect(r?.title, `skew ${skew}`).toBe('d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed')
+      expect(r?.title, `skew ${skew}`).toBe('d••• hung for 2m 15s · retrying it, 40s so far · may try k••• next')
       expect(r?.short).toBe('d••• hung · retrying it, 40s so far')
     }
   })
@@ -2021,11 +2027,11 @@ test('the live rows draw while a step waits, on the terminal and in the desktop 
   await clock.advance(10_000)
   // In full at 160 columns; at 80 the terminal's short form where the full one does not fit.
   const live = (full: string, short = full) => [`! ${full}`, `! ${short}`, full, full]
-  expect(await drawn()).toEqual(live('d••• lost its connection · retrying it, 5s so far; k••• is next if needed', 'd••• lost its connection · retrying it, 5s so far'))
+  expect(await drawn()).toEqual(live('d••• lost its connection · retrying it, 5s so far · may try k••• next'))
   // A hang's retry, read 10 s later.
   snapshot = { ...retrying(clock.now() + 10_000, 6_000, { cause: { kind: 'hang', wait_ms: 135_000 } }), sequence: 9 }
   await clock.advance(10_000)
-  expect(await drawn()).toEqual(live('d••• hung for 2m 15s · retrying it, 6s so far; k••• is next if needed'))
+  expect(await drawn()).toEqual(live('d••• hung for 2m 15s · retrying it, 6s so far · may try k••• next'))
   // Content from the retry clears it.
   expect((await step.next()).done).toBe(true)
   expect(await drawn()).toEqual(['', '', '', ''])
@@ -2150,7 +2156,7 @@ test('a done notice nobody dismissed does not cover an unreachable proxy', async
   failure = { deny: 'connect ECONNREFUSED 127.0.0.1:8317' }
   await clock.advance(10_000)
   // The network's own words, without the host's name for the call (Claude Code 2.1.323).
-  expect(await rowText($)).toBe('! cannot reach the proxy for quota data: connect ECONNREFUSED 127.0.0.1:8317 ')
+  expect(await rowText($)).toBe('! Connection failed · Retry ')
 })
 
 test('a done notice nobody dismissed does not cover a running retry', async ($, on) => {
@@ -2169,7 +2175,7 @@ test('a done notice nobody dismissed does not cover a running retry', async ($, 
   const step = await holdStep($, 'w1', NO_CONTENT, steps)
   snapshot = { ...retrying(clock.now() + 10_000, 3_000), sequence: snapshot.sequence + 1 }
   await clock.advance(10_000)
-  expect(await liveText($)).toBe('! d••• lost its connection · retrying it, 3s so far; k••• is next if needed ')
+  expect(await liveText($)).toBe('! d••• lost its connection · retrying it, 3s so far · may try k••• next ')
   expect(await rowText($, 'notice')).toBe('')
   await step.return(undefined as never)
 })
@@ -2206,9 +2212,9 @@ test('ok on the fallback note and on the move note, in turn: neither comes back'
     await ui.press({ key: 'alert-ok' })
     await ui.unmount()
   }
-  expect(await rowText($)).toMatch(/^↪ fable-5-2 is used up on every account · running opus-5-5 /)
+  expect(await rowText($)).toMatch(/^↪ fable-5-2 used up · on opus-5-5/)
   await ok()
-  expect(await rowText($)).toBe('↪ Switched d••• → k••• · d••• Weekly Fable quota used upok')
+  expect(await rowText($)).toBe('↪ Switched d••• → k••• · d••• quota used upok')
   await ok()
   expect(await rowText($)).toBe('')
   await clock.advance(10_000)
@@ -2247,7 +2253,7 @@ for (const representation of ['local selection', 'proxied turn'] as const) {
         await ui.press({ key: 'alert-ok' })
         await ui.unmount()
       }
-      expect(await rowText($)).toMatch(/^↪ fable-5-2 is used up on every account/)
+      expect(await rowText($)).toMatch(/^↪ fable-5-2 used up/)
       await ok()
       selectedModel = 'claude-sonnet-5-5'
       if (representation === 'proxied turn') snapshot = { ...snapshot, sequence: snapshot.sequence + 1, sessions: { s1: { ...session, model: selectedModel, requested_model: selectedModel, route: undefined } } }
@@ -2269,7 +2275,7 @@ for (const representation of ['local selection', 'proxied turn'] as const) {
       await ok()
       snapshot = { ...snapshot, sequence: snapshot.sequence + 1, sessions: { s1: session } }
       await clock.advance(10_000)
-      expect(await rowText($)).toMatch(/^↪ fable-5-2 is used up on every account/)
+      expect(await rowText($)).toMatch(/^↪ fable-5-2 used up/)
     })
   }
 }
@@ -2291,9 +2297,9 @@ describe('a notice and the warnings', () => {
   const takeover: Snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, takeover: 'claude-k' } } }
   /** Each warning a notice must not cover, with how its row begins. */
   const warnings: [string, Parameters<typeof top>[1], RegExp][] = [
-    ['a read error', { bandError: { kind: 'network', message: 'connect ECONNREFUSED' } }, /^cannot reach the proxy/],
-    ['an HTTP error', { bandError: { kind: 'status', status: 404 } }, /quota-pilot/],
-    ['an invalid snapshot', { bandError: { kind: 'body' } }, /quota data is not in a form this band reads/],
+    ['a read error', { bandError: { kind: 'network', message: 'connect ECONNREFUSED' } }, /^Connection failed/],
+    ['an HTTP error', { bandError: { kind: 'status', status: 404 } }, /Enable Quota Pilot/],
+    ['an invalid snapshot', { bandError: { kind: 'body' } }, /Waiting for a fresh reading/],
     ['a running retry', { snap: retrying(NOW, 10_000), step: { startedAt: NOW - 20_000, contentAt: 0 } }, /^d••• lost its connection · retrying it/],
     ["the plugin's warning", { snap: USED_UP }, /^weekly quota used up on d•••/],
     ['the hang watch', { snap: takeover, step: { startedAt: NOW - 45_000, contentAt: 0 } }, /^no answer for 45s/],
@@ -2347,7 +2353,7 @@ test('a /band the proxy never answers gives up after 3 s: the step returns, the 
   await clock.advance(1)
   expect(step.returned).toBe(true)
   await step.done
-  expect(await rowText($)).toBe('! cannot reach the proxy for quota data: no answer within 3s ')
+  expect(await rowText($)).toBe('! Connection failed · Retry ')
   // The single flight is free: the next periodic read is made, and a good answer clears the error.
   hang = undefined
   await clock.advance(10_000)
@@ -2415,7 +2421,7 @@ for (const [endpoint, withCommand] of [['/band', false], ['/band', true], ['/v1/
     expect(calls - initial).toBe(3)
     expect(open).toBe(3)
     expect(peak).toBe(3)
-    if (endpoint === '/band') expect(await rowText($)).toBe('! cannot reach the proxy for quota data: no answer within 3s ')
+    if (endpoint === '/band') expect(await rowText($)).toBe('! Connection failed · Retry ')
     holding = false
     releases.shift()!()
     await clock.settle()
@@ -2659,7 +2665,7 @@ describe('stop reasons', () => {
 
   test('a new session and a session the proxy has seen get the same row, for the model the band asks about', () => {
     const fresh: Snap = { ...SNAP, sessions: {}, stop: cooling }
-    const want = 'Quota Pilot · the proxy holds back opus-5-5 on every account · wait for its cooldown to end, in about 3 min'
+    const want = 'Proxy cooldown. Earliest retry ' + new Date(NOW + 180_000).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) + '.'
     expect(top(fresh)?.title).toBe(want)
     expect(top(fresh)?.tone).toBe('warn')
     expect(top(fresh)?.acts).toEqual([]) // nothing to press, and nothing to dismiss: it goes when it stops being true
@@ -2671,15 +2677,21 @@ describe('stop reasons', () => {
     expect(top(SNAP)).toBeNull()
   })
 
-  test('every account resting says nothing on an unqualified path; a qualified one gives the clock, and that nothing was sent', () => {
+  test('all resting advises waiting on an unqualified path and preserves the last resort', () => {
     // Built on the local clock, so the expected 14:25 holds in every time zone.
     const at = new Date(2026, 9, 4, 14, 25).getTime()
     const resting = { ...cooling, code: 'all_resting', reason: 'every account offered is resting', retry_at: new Date(at).toISOString() }
-    expect(top({ ...SNAP, sessions: {}, stop: resting }, SESSION, at - 8 * 60_000)).toBeNull()
-    expect(top({ ...SNAP, sessions: {}, stop: { ...resting, qualified: true } }, SESSION, at - 8 * 60_000)?.title)
-      .toBe('Quota Pilot · every Claude account is resting · try again at 14:25, in about 8 min · nothing was sent')
-    expect(top({ ...SNAP, sessions: {}, stop: { ...resting, qualified: true, retry_at: undefined } }, SESSION, at)?.title)
-      .toBe('Quota Pilot · every Claude account is resting · not known yet when to try again · wait until an account succeeds once or a reading updates · nothing was sent')
+    for (const sessions of [{}, SNAP.sessions]) {
+      const row = top({ ...SNAP, sessions, stop: resting }, SESSION, at - 8 * 60_000)
+      expect(row?.title).toBe('All accounts resting. Earliest retry 14:25. Starting now may still use a resting account.')
+      expect(row?.acts).toEqual([])
+    }
+    for (const [locale, words] of [['zh-TW', '暫停中'], ['zh-CN', '已暂停'], ['ru', 'на паузе']]) {
+      const row = top({ ...SNAP, sessions: {}, stop: resting }, { ...SESSION, locale }, at - 60_000)
+      expect(row?.title).toContain(words)
+      expect(row?.title).toContain('14:25')
+    }
+    expect(top({ ...SNAP, sessions: {}, stop: resting }, SESSION, at)?.title).not.toContain('14:25')
   })
 
   test("the session's own warnings go first, and the stop goes before a note", () => {
@@ -2696,7 +2708,7 @@ describe('stop reasons', () => {
       ...SNAP, stop: cooling,
       sessions: { s1: { ...SNAP.sessions.s1!, last_switch: { from: 'claude-k', to: 'claude-d', at: iso(-60_000), kind: 'user' } } },
     }
-    expect(top(moved)?.title).toMatch(/^Quota Pilot · /)
+    expect(top(moved)?.title).toMatch(/^Proxy cooldown/)
     expect(top({ ...moved, stop: undefined })?.title).toBe('Switched k••• → d••• · switched by you')
   })
 })
@@ -2730,7 +2742,7 @@ test('both ways to move and back stay as they were beside a stop, and after a li
     await ui.press({ key: 'unroute' })
     await ui.unmount()
   }
-  await walk('codex-b', /^.*Quota Pilot · too many requests · try again in about 1 min; the quota is not used up/)
+  await walk('codex-b', /^.*Rate limited. Earliest retry/)
   expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6-astra', session: 's1' }, { action: 'unroute', session: 's1' }])
   // The proxy's list changes: b••• leaves, c••• comes, and the stop becomes the proxy's cooldown. It
   // acknowledges both commands (the session stays routed, as a refusal would leave it), whose notes
@@ -2739,7 +2751,7 @@ test('both ways to move and back stay as they were beside a stop, and after a li
   commands = []
   snapshot = { ...routed([codex('codex-a', 'a•••'), codex('codex-c', 'c•••')], { ...rate, code: 'cooling', retry_at: new Date(clock.now() + 3 * 60_000).toISOString() }), acks, sequence: 8, generated_at: new Date(clock.now()).toISOString() }
   await clock.advance(10_000)
-  await walk('codex-c', /^.*Quota Pilot · the proxy holds back gpt-6\.1-sol on every account/)
+  await walk('codex-c', /^.*Proxy cooldown/)
   expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6-astra', session: 's1' }, { action: 'unroute', session: 's1' }])
 })
 

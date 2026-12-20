@@ -30,6 +30,17 @@ The first rest cannot exceed the maximum. Allow 0 through 10 seconds to start th
 it. A retryable scheduler refusal serves only that retry. Edits leave scheduled deadlines and the
 host's and client's own retry budgets intact.
 
+## Read-only preflight
+
+Before a new conversation, check the chosen model in the Ledger or the pool. Use
+the same [advisory](../architecture.md#stop-reasons) in the draft preview, band and
+owned session. The check submits no inference request and cannot stop other clients.
+
+When every otherwise eligible account rests, warn that starting now may still use
+one. Include an earliest retry only when the applicable rest, cooldown and exhausted
+windows support it. A ready account clears this warning. A running turn, binding
+or manual recovery follows its existing rules. No global stop setting exists.
+
 ## What would qualify a stop
 
 Consider only a new, unbound main turn before any attempt or blind read. The guard and the

@@ -7,7 +7,6 @@ Run quota-session --help for the details."""
 import datetime
 import hashlib
 import json
-import math
 import os
 import re
 import subprocess
@@ -62,7 +61,6 @@ SESSION_ID = re.compile(r'^(claude|codex):[A-Za-z0-9._:-]{1,240}$')
 ACCOUNT_ID = re.compile(r'^[0-9a-f]{16}$')  # the plugin's opaque account id
 LOOPBACK = re.compile(r'^(127\.0\.0\.1|localhost)(:[0-9]+)?$')
 WATCH_SECONDS = 10  # the band's own read cadence
-DAY = 86400
 
 # Why a read shows no session (the plugin's OwnedDoc reason codes), and why a switch was refused
 # (its ack reasons); a code this command does not know is shown as it came.
@@ -107,49 +105,81 @@ def instant(value):
     return None if at <= 0 else at + float('0' + (m.group(2) or '.0'))
 
 
-def retry_when(value, now, clock=True):
-    """When a stop's retry comes, as the band says it: within a day the local clock and about how
-    long until then, later the day and time; '' when not known or past."""
-    at = instant(value)
-    if at is None or at <= now:
-        return ''
-    local = datetime.datetime.fromtimestamp(at)
-    if at - now >= DAY:
-        return f"on {local.strftime('%b')} {local.day} at {local.strftime('%H:%M')}"
-    minutes = max(1, math.ceil((at - now) / 60))
-    about = f'about {minutes} min' if minutes < 90 else f'about {round(minutes / 60)} h'
-    return f"at {local.strftime('%H:%M')}, in {about}" if clock else f'in {about}'
-
-
 def short_model(model):
     return re.sub(r'^claude-', '', model or '')
 
 
+# These words are also used in the Ledger and the band. The client is
+# distributed as a single file and needs no installed translation catalog.
+PREFLIGHT = {
+    "en": {
+        "rate_limited": "Rate limited. {retry}",
+        "cooling": "Proxy cooldown. {retry}",
+        "used_up": "Quota used up. {retry}",
+        "retry_unknown": "Quota used up. Reset time unknown. Check again later.",
+        "no_offer": "No account offer available. Check again later.",
+        "disabled": "Accounts disabled. Check account settings.",
+        "unserved": "Model unavailable. Choose another model.",
+        "all_resting": "All accounts resting. {retry} Starting now may still use a resting account.",
+        "retry": "Earliest retry {time}.",
+        "check": "Check again before starting."
+    },
+    "zh-TW": {
+        "rate_limited": "請求頻率受限。{retry}",
+        "cooling": "Proxy 冷卻中。{retry}",
+        "used_up": "額度已用完。{retry}",
+        "retry_unknown": "額度已用完。重置時間未知，請稍後再確認。",
+        "no_offer": "目前沒有可選的帳號，請稍後再確認。",
+        "disabled": "帳號已停用，請檢查帳號設定。",
+        "unserved": "沒有帳號提供這個模型，請選其他模型。",
+        "all_resting": "所有帳號都暫停中。{retry}現在開始仍可能用到暫停中的帳號。",
+        "retry": "最早可在 {time} 重試。",
+        "check": "開始前請再確認。"
+    },
+    "zh-CN": {
+        "rate_limited": "请求频率受限。{retry}",
+        "cooling": "代理冷却中。{retry}",
+        "used_up": "额度已用完。{retry}",
+        "retry_unknown": "额度已用完。重置时间未知，请稍后再确认。",
+        "no_offer": "当前没有可选账号，请稍后再确认。",
+        "disabled": "账号已禁用，请检查账号设置。",
+        "unserved": "没有账号提供此模型，请选择其他模型。",
+        "all_resting": "所有账号均已暂停。{retry}现在开始仍可能使用暂停中的账号。",
+        "retry": "最早可在 {time} 重试。",
+        "check": "开始前请再次确认。"
+    },
+    "ru": {
+        "rate_limited": "Ограничена частота запросов. {retry}",
+        "cooling": "Ограничение прокси. {retry}",
+        "used_up": "Квота исчерпана. {retry}",
+        "retry_unknown": "Квота исчерпана. Время сброса неизвестно. Проверьте позже.",
+        "no_offer": "Нет предложенных аккаунтов. Проверьте позже.",
+        "disabled": "Аккаунты отключены. Проверьте настройки.",
+        "unserved": "Модель недоступна. Выберите другую.",
+        "all_resting": "Все аккаунты на паузе. {retry} Запрос может попасть на аккаунт на паузе.",
+        "retry": "Повторите не раньше {time}.",
+        "check": "Проверьте ещё раз перед началом."
+    }
+}
+
+
 def stop_line(stop, now):
-    """The C3 stop reason, as the band words it; on an unqualified path every account resting gives
-    the original order's notice instead. 'nothing was sent' only on a stop proven before dispatch."""
-    model = short_model(stop.get('model'))
-    provider = (stop.get('provider') or '').capitalize()
-    unknown = 'not known yet when to try again · wait until an account succeeds once or a reading updates'
+    # The live advisory never reports the outcome of a sent request.
+    lang = (os.getenv('LC_ALL') or os.getenv('LC_MESSAGES') or os.getenv('LANG') or '').lower().replace('_', '-')
+    locale = ('zh-TW' if lang.startswith(('zh-tw', 'zh-hant')) else 'zh-CN' if lang.startswith('zh')
+              else 'ru' if lang.startswith('ru') else 'en')
+    words = PREFLIGHT[locale]
+    at = instant(stop.get('retry_at'))
+    retry = words['check']
+    if at is not None and at > now:
+        local = datetime.datetime.fromtimestamp(at)
+        same_day = local.date() == datetime.datetime.fromtimestamp(now).date()
+        clock = local.strftime('%H:%M' if same_day else '%Y-%m-%d %H:%M')
+        retry = words['retry'].format(time=clock)
     code = stop.get('code')
-    if code == 'all_resting':
-        if not stop.get('qualified'):
-            return 'Quota Pilot · keeps the original account order, so it may still pick a resting account'
-        when = retry_when(stop.get('retry_at'), now)
-        text = f"every {provider + ' ' if provider else ''}account is resting · {'try again ' + when if when else unknown}"
-    elif code == 'retry_unknown':
-        text = unknown
-    elif code == 'rate_limited':
-        when = retry_when(stop.get('retry_at'), now, clock=False)
-        text = f"too many requests · try again {when or 'now'}; the quota is not used up"
-    elif code == 'unserved':
-        text = f'no account can serve {model} · pick another model'
-    elif code == 'cooling':
-        when = retry_when(stop.get('retry_at'), now, clock=False)
-        text = f"the proxy holds back {model} on every account · wait for its cooldown to end{', ' + when if when else ''}"
-    else:
-        text = stop.get('reason') or code or 'a stop this command does not know'
-    return f"Quota Pilot · {text}{' · nothing was sent' if stop.get('qualified') else ''}"
+    if code not in ('all_resting', 'used_up', 'rate_limited', 'cooling', 'retry_unknown', 'unserved', 'disabled', 'no_offer'):
+        return 'Availability unknown.'
+    return words[code].format(retry=retry)
 
 
 # A repository as its git remote names it, the band's rule (repoOf in mod/hooks/logic.ts):
@@ -577,7 +607,7 @@ def draw(doc, error, at, asked, now, since):
                  ui_text(f'{served} for {requested}' if requested and requested != served else served or asked, 'status-model')]
         # A stop reason matters more than the reading's age, and takes its place on the one row.
         if isinstance(doc.get('stop'), dict):
-            parts.append(ui_text(stop_line(doc['stop'], now).removeprefix('Quota Pilot · '), 'status-limit'))
+            parts.append(ui_text(stop_line(doc['stop'], now), 'status-limit'))
         else:
             parts.append(ui_text(f'read {ago(now - max(seen))}' if seen else 'no reading yet', 'status-metadata'))
     if error or late or (since is not None and now - at > 3 * WATCH_SECONDS):

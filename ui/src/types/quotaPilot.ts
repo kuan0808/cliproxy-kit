@@ -341,6 +341,7 @@ export interface QuotaPilotDecisionRow {
  * session, or for the session named. It changes nothing and permits nothing.
  */
 export type PreviewEvents = {
+  restSessions: number;
   paused: boolean;
   pollAt: number | null;
 } & Record<'move' | 'return' | 'retry' | 'rest', { count: number; at: number | null }>;
@@ -383,7 +384,7 @@ export interface QuotaPilotDecision {
 
 /**
  * Why a request for the model cannot be served as asked now (C3), one code for the page, the band
- * and the terminal: `all_resting`, `retry_unknown`, `rate_limited`, `unserved` or `cooling`.
+ * and the terminal. The code distinguishes a rest from a cooldown or a quota limit.
  * `qualified` holds only where the request would stop before it is sent, which no path does.
  * `route_suspended` and `route_unfit` come with a `stop` outcome: the session's held route cannot
  * run the turn, which is stopped.

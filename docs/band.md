@@ -83,9 +83,9 @@ answer. Claude Code can resend the turn without the thread. See the
 
 | Situation | What happens | What the band shows |
 | --- | --- | --- |
-| A lost connection or a time-out | Retried once on the same account, at once | `! d••• lost its connection · retrying it, 3s so far; k••• is next if needed`, then `↪ Stayed on d••• after a lost connection · the retry worked; cache kept` |
-| A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far; k••• is next if needed` |
-| A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account. The session moves when another account answers | `↪ Switched d••• → k••• · d••• returned HTTP 529` |
+| A lost connection or a time-out | Retried once on the same account, at once | `! d••• lost its connection · retrying it, 3s so far · may try k••• next`, then `↪ Stayed on d••• after a lost connection · Retry succeeded; cache kept` |
+| A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far · may try k••• next` |
+| A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account. The session moves when another account answers | `↪ Switched d••• → k••• · d••• service busy` |
 | A retry that fails too | The session moves if another account answers. After a retry with no answer, the move can happen on your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
 | An account keeps failing | It rests. Its sessions move on their next turn if the proxy offers a non-resting account that can serve the model. | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
 
@@ -113,8 +113,11 @@ change. None of them says a request was held back: it still goes where the origi
 
 | Reason | The band and `quota-session` |
 | --- | --- |
-| The proxy holds back every account after a rate limit | `Quota Pilot · too many requests · try again in about 1 min; the quota is not used up` |
-| The proxy holds back every account on its own cooldown | `Quota Pilot · the proxy holds back opus-5-5 on every account · wait for its cooldown to end, in about 3 min` |
-| No account serves the model | `Quota Pilot · no account can serve fable-5-2 · pick another model` |
-| The account given cannot serve, and when one can is not known | `Quota Pilot · not known yet when to try again · wait until an account succeeds once or a reading updates` |
-| Every account rests | No row in the band: the original order stands, as the note above says. `quota-session` says `keeps the original account order, so it may still pick a resting account` |
+| All accounts rest | All accounts resting. Earliest retry 14:20. Starting now may still use a resting account. |
+| Rate limit | Rate limited. Earliest retry 14:20. |
+| Proxy cooldown | Proxy cooldown. Earliest retry 14:20. |
+| No registration | Model unavailable. Choose another model. |
+| Quota exhausted without a reset time | Quota used up. Reset time unknown. Check again later. |
+
+A rate limit alone says nothing about remaining quota. Choose a model in the Ledger
+before starting a conversation to check availability without sending a model request.
