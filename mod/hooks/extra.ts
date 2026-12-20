@@ -81,8 +81,10 @@ export function extraRow(i: BandInput, act: Do, acct: SessionAccount | null, mod
   const closed = choice && (words(choice.reason_code) ?? (zh ? '額外用量偏好已結束' : 'Extra usage preference closed'))
   if (acct.provider !== 'claude') return row(words('claude_only')!)
   if (/\[1m\]$/i.test(sess.model)) return row(words('extra_model_variant')!)
-  if (model !== (acct.session.requested_model || acct.session.model)) return row(words('model_changed')!)
-  if (offer.reason_code !== 'conditional') return row(words(offer.reason_code) ?? closed ?? unavailable)
+  if (model !== acct.session.model && model !== acct.session.requested_model) return row(words('model_changed')!)
+  if (offer.reason_code !== 'conditional' || model !== acct.session.model) {
+    return row(words(offer.reason_code) ?? closed ?? unavailable)
+  }
   if (i.working || ui.busy || ui.confirm || ui.pending.length) {
     return row(zh ? '可在兩輪之間選擇額外用量偏好' : 'Choose extra usage between turns')
   }

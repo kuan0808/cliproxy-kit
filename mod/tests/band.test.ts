@@ -2916,17 +2916,21 @@ for (const [lang, words] of [
     // The 1M beta on the same model is a variant.
     selectedModel = 'opus[1m]'
     expect(await reason()).toContain(zh ? '這個模型變體不適用額外用量偏好' : 'This model variant cannot use the extra usage preference')
-    // A literal 1M request and an alias kept since the last turn are variants, not a change.
+    // A literal 1M request, an alias and a Claude route kept since the last turn are variants, not a change.
     const variant = zh ? '這個模型變體不適用額外用量偏好' : 'This model variant cannot use the extra usage preference'
-    const sent = (asked: string, served: string) => ({
+    const route = { provider: 'claude', model: 'claude-opus-5-5', auto: true, from: 'claude-fable-5-2', at: iso(-60_000) }
+    const sent = (asked: string, served: string, routed?: typeof route) => ({
       ...doc, sequence: snapshot.sequence + 1, sessions: { s1: {
-        ...doc.sessions.s1!, model: served, requested_model: asked,
+        ...doc.sessions.s1!, model: served, requested_model: asked, route: routed,
         extra_offer: { selector, reason_code: 'extra_model_variant' },
       } },
     })
-    for (const [asked, served] of [['claude-opus-5-5[1m]', 'claude-opus-5-5[1m]'], ['opus', 'claude-opus-5-5']] as const) {
+    for (const [asked, served, routed] of [
+      ['claude-opus-5-5[1m]', 'claude-opus-5-5[1m]', undefined], ['opus', 'claude-opus-5-5', undefined],
+      ['claude-fable-5-2', 'claude-opus-5-5', route],
+    ] as const) {
       selectedModel = asked
-      snapshot = sent(asked, served)
+      snapshot = sent(asked, served, routed)
       const text = await reason()
       expect(text).toContain(variant)
       expect(text).not.toMatch(/Send a turn|先用這個模型/)
