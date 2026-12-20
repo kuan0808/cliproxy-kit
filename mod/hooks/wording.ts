@@ -78,7 +78,7 @@ function retryTail(c: NonNullable<SnapSwitch['cause']>): string {
   return `; ${failedWhy({ ...r, count: 1 }, 'the retry')}`
 }
 
-/** What a failure, or a run of failures of one kind, did: "d••• service busy twice". */
+/** What a failure, or a run of failures of one kind, did: "d••• was busy twice". */
 function failedWhy(c: NonNullable<SnapSwitch['cause']>, from: string): string {
   const n = times(c.count)
   switch (c.kind) {
@@ -89,16 +89,16 @@ function failedWhy(c: NonNullable<SnapSwitch['cause']>, from: string): string {
     case 'timeout':
       return `${from} timed out${n}`
     case 'overloaded':
-      return `${from} service busy${n}`
+      return `${from} was busy${n}`
     case 'server':
-      return `${from} service error${n}`
+      return `${from} had a server error${n}`
     case 'rate':
       return `${from} was rate-limited${n}`
   }
   return `${from} failed${n}`
 }
 
-/** What a failure did, as a live row says it: "service busy", "hung for 2m 15s". */
+/** What a failure did, as a live row says it: "was busy", "hung for 2m 15s". */
 export function failurePhrase(c: SnapCause): string {
   switch (c.kind) {
     case 'hang':
@@ -110,7 +110,7 @@ export function failurePhrase(c: SnapCause): string {
     case 'rate':
       return 'was rate-limited'
   }
-  return c.kind === 'overloaded' ? 'service busy' : c.kind === 'server' ? 'service error' : 'failed'
+  return c.kind === 'overloaded' ? 'was busy' : c.kind === 'server' ? 'had a server error' : 'failed'
 }
 
 const shortFailure = (c: SnapCause) => (c.kind === 'hang' ? 'hung' : failurePhrase(c))
@@ -118,7 +118,7 @@ const shortFailure = (c: SnapCause) => (c.kind === 'hang' ? 'hung' : failurePhra
 /** The tail of a live row: who takes over if the retry fails, or that nobody can. */
 const nextTail = (next: string | undefined, noQuota: boolean) => (next ? ` · may try ${next} next` : noQuota ? ' · no other account ready' : '')
 
-/** What happened before a retry that worked: "service busy", "a lost connection", "a 2m 15s hang". */
+/** What happened before a retry that worked: "a busy service", "a lost connection", "a 2m 15s hang". */
 function before(c: SnapCause): string {
   switch (c.kind) {
     case 'hang':
@@ -130,7 +130,7 @@ function before(c: SnapCause): string {
     case 'rate':
       return 'a rate limit'
   }
-  return c.kind === 'overloaded' ? 'a busy service' : 'a failure'
+  return c.kind === 'overloaded' ? 'a busy service' : c.kind === 'server' ? 'a server error' : 'a failure'
 }
 
 // This read is advice. It cannot prove a request stopped before dispatch.
@@ -182,7 +182,7 @@ export function bandErrorText(error: BandError): string {
   if (error.kind === 'network') return `Cannot reach the proxy · ${error.message}`
   if (error.kind === 'body') return 'Band and plugin versions differ · Update both to the same release'
   if (error.status === 401) return "Quota data arrives after this client key's first accepted request"
-  if (error.status === 404) return 'Enable Quota Pilot'
+  if (error.status === 404) return 'Proxy has no Quota Pilot band route (HTTP 404) · Install or enable the plugin'
   return `Proxy answered HTTP ${error.status} for quota data`
 }
 

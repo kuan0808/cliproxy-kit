@@ -85,7 +85,7 @@ answer. Claude Code can resend the turn without the thread. See the
 | --- | --- | --- |
 | A lost connection or a time-out | Retried once on the same account, at once | `! d••• lost its connection · retrying it, 3s so far · may try k••• next`, then `↪ Stayed on d••• after a lost connection · Retry succeeded; cache kept` |
 | A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far · may try k••• next` |
-| A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account. The session moves when another account answers | `↪ Switched d••• → k••• · d••• service busy` |
+| A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account. The session moves when another account answers | `↪ Switched d••• → k••• · d••• was busy` |
 | A retry that fails too | The session moves if another account answers. After a retry with no answer, the move can happen on your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
 | An account keeps failing | It rests. Its sessions move on their next turn if the proxy offers a non-resting account that can serve the model. | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
 

@@ -558,7 +558,7 @@ describe('accounts', () => {
     expect(readBand(401, '{"error":"a client key the proxy accepted in the last week is required"}').error).toEqual({ kind: 'status', status: 401 })
     expect(readBand(200, '<html>').error).toEqual({ kind: 'body' })
     expect(bandErrorText({ kind: 'status', status: 401 })).toBe("Quota data arrives after this client key's first accepted request")
-    expect(bandErrorText({ kind: 'status', status: 404 })).toBe('Enable Quota Pilot')
+    expect(bandErrorText({ kind: 'status', status: 404 })).toBe('Proxy has no Quota Pilot band route (HTTP 404) · Install or enable the plugin')
     expect(bandErrorText({ kind: 'status', status: 502 })).toBe('Proxy answered HTTP 502 for quota data')
     expect(bandErrorText({ kind: 'body' })).toBe('Band and plugin versions differ · Update both to the same release')
     expect(bandErrorText({ kind: 'network', message: 'connect ECONNREFUSED' })).toBe('Cannot reach the proxy · connect ECONNREFUSED')

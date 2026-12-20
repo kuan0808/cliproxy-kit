@@ -2045,7 +2045,7 @@ cold write. A clear or resume while confirmation is pending leaves the new conve
 A move is worded from the session's switch record (`last_switch`), which quota-pilot writes where
 the main conversation's binding changes account and nowhere else: at the success elsewhere that
 moves it, and when a switch of the user's is applied. Its `kind` and `cause` say why, only with
-evidence: a failure of the account it left (`d••• hung for 2m 15s`, `d••• service busy twice`,
+evidence: a failure of the account it left (`d••• hung for 2m 15s`, `d••• was busy twice`,
 `d••• refused sign-in`, `d••• cannot serve opus-5-5`), a refusal while used up, an idle
 move, an account removed or disabled, the user's own switch, a pick that left the account out after
 its last refusal (`d••• refused sign-in`); with none seen, `d••• not offered`. The move row offers

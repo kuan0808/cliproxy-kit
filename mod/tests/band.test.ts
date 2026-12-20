@@ -1585,7 +1585,7 @@ test("without quota data from the proxy the pane still shows the band's settings
   failure = { value: { status: 404, ok: false, headers: {}, text: '' } }
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
-  expect(await pane.find({ text: /Enable Quota Pilot/ })).toBeDefined()
+  expect(await pane.find({ text: /Proxy has no Quota Pilot band route \(HTTP 404\) · Install or enable the plugin/ })).toBeDefined()
   expect(await pane.find({ text: /^Handoff suggested$/ })).toBeDefined()
   await pane.unmount()
 })
@@ -1644,14 +1644,14 @@ test('a move offers switch back while the plugin says the account it left can ta
   // d••• reads ready (tier 1) but the plugin names no switch_back: no button, whatever the tier.
   snapshot = moved('failed')
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• service busy\s*ok$/)
+  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• was busy\s*ok$/)
   // Never on the user's own switch.
   snapshot = moved('user', 'claude-d')
   await clock.advance(10_000)
   expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · switched by you\s*ok$/)
   snapshot = moved('failed', 'claude-d')
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• service busy\s*switch back\s*ok$/)
+  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• was busy\s*switch back\s*ok$/)
   // The desktop card's avatar keeps the label's case: k•••, not K•••.
   const desk = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(160, false) })
   const marks = (await desk.findAll({ type: 'Svg' })).map(x => String(x.props.source))
@@ -2298,7 +2298,7 @@ describe('a notice and the warnings', () => {
   /** Each warning a notice must not cover, with how its row begins. */
   const warnings: [string, Parameters<typeof top>[1], RegExp][] = [
     ['a read error', { bandError: { kind: 'network', message: 'connect ECONNREFUSED' } }, /^Cannot reach the proxy · connect ECONNREFUSED/],
-    ['an HTTP error', { bandError: { kind: 'status', status: 404 } }, /Enable Quota Pilot/],
+    ['an HTTP error', { bandError: { kind: 'status', status: 404 } }, /^Proxy has no Quota Pilot band route \(HTTP 404\)/],
     ['an invalid snapshot', { bandError: { kind: 'body' } }, /^Band and plugin versions differ/],
     ['a running retry', { snap: retrying(NOW, 10_000), step: { startedAt: NOW - 20_000, contentAt: 0 } }, /^d••• lost its connection · retrying it/],
     ["the plugin's warning", { snap: USED_UP }, /^weekly quota used up on d•••/],
