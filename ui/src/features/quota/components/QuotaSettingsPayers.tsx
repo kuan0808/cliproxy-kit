@@ -7,7 +7,14 @@ import type { PayerRule } from '@/types/policy.gen';
 import type { PolicyEditor } from '../hooks/usePolicyEditor';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { modelChoice } from '../pickModel';
-import { payerFields, payerId, payerRules, payerText, sentences } from '../settingsFields';
+import {
+  payerFields,
+  payerId,
+  payerRules,
+  payerText,
+  permissionText,
+  sentences,
+} from '../settingsFields';
 import styles from './QuotaSettings.module.scss';
 
 type Selectors = Awaited<ReturnType<typeof quotaPilotApi.getPayerSelectors>>;
@@ -269,13 +276,13 @@ function Rule({
             type="button"
             className={styles.permission}
             role="switch"
-            aria-checked={rule[key]}
+            aria-checked={rule[key] === true}
             aria-describedby="payer-warning"
             disabled={!available}
-            onClick={() => change({ ...rule, [key]: !rule[key] })}
+            onClick={() => change({ ...rule, [key]: rule[key] !== true })}
           >
             {t(`quota_settings.payer_${key}`)}
-            <span aria-hidden="true">{t(`quota_settings.payer_${rule[key] ? 'on' : 'off'}`)}</span>
+            <span aria-hidden="true">{permissionText(t, rule[key])}</span>
           </button>
         ))}
       </div>

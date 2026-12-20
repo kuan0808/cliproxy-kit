@@ -9,7 +9,7 @@ import type { Order, Target } from '@/types/policy.gen';
 import { isRecord } from '@/utils/helpers';
 import { getTypeLabel } from '@/utils/providers';
 import type { SaveState } from './hooks/usePolicyEditor';
-import { amount, fieldKey, LIMIT_FIELDS, payerText } from './settingsFields';
+import { amount, fieldKey, LIMIT_FIELDS, payerText, permissionText } from './settingsFields';
 import {
   refusal,
   runsDigest,
@@ -85,13 +85,7 @@ export function valueText(
     // The list is one choice in a conflict. Equal counts can grant entirely different permissions.
     // A file edited by hand can hold any value in a rule: each shows as written.
     const flag = (key: 'manual' | 'automatic', on: unknown) =>
-      `${t(`quota_settings.payer_${key}`)} · ${
-        on === true
-          ? t('quota_settings.payer_on')
-          : on === false || on === undefined
-            ? t('quota_settings.payer_off')
-            : payerText(on)
-      }`;
+      `${t(`quota_settings.payer_${key}`)} · ${permissionText(t, on)}`;
     return [
       t('quota_settings.review_rules', { count: value.length }),
       ...value.map((rule: unknown) =>

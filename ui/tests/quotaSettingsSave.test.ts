@@ -1517,7 +1517,9 @@ describe('after a conflict the draft is compared with the file and saved only on
     const page = await openSettings();
     await edit(page, withRule);
     await click(page, 'Review changes');
-    const odd = { ...rule, model: 5, mode: 'fast', manual: 'yes' };
+    // YAML reads `manual: yes` as the word yes; an omitted permission is off (plugin/policy).
+    const { automatic: _omitted, ...rest } = rule;
+    const odd = { ...rest, model: 5, mode: 'fast', manual: 'yes' };
     setStanza({ ...stanza(), policy: { ...RUNNING, claude_extra_usage: [odd] } });
     deliver();
     await click(page, 'Confirm save');
@@ -1527,6 +1529,12 @@ describe('after a conflict the draft is compared with the file and saved only on
     await settle(350);
     const model = document.getElementById('settings-payer-0-model') as HTMLSelectElement;
     expect(model.value).toBe('5');
+    const manual = document.getElementById('settings-payer-0-manual')!;
+    const automatic = document.getElementById('settings-payer-0-automatic')!;
+    expect(manual.getAttribute('aria-checked')).toBe('false');
+    expect(manual.textContent).toBe('Switch by handyes');
+    expect(automatic.getAttribute('aria-checked')).toBe('false');
+    expect(automatic.textContent).toBe('Automatic preferenceOff');
     expect(document.getElementById('settings-payer-0-model-error')?.textContent).toBe(
       'Check Exact Claude model (invalid_name). Only standard mode can pay this way (invalid_choice), and Settings cannot change the mode. Remove this rule, or correct its mode in the YAML file. Check Switch by hand (expected_boolean).'
     );
