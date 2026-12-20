@@ -432,7 +432,7 @@ func readRequest(n *yaml.Node) (previewRequest, *policy.Problem) {
 
 func stopOf(d core.Decision) *previewStop {
 	if d.Outcome == core.OutcomeStop {
-		return &previewStop{Code: d.Stop.Code, Params: map[string]string{"cause": d.ReasonCode, "provider": d.Stop.Provider, "model": d.Stop.Model}}
+		return &previewStop{Code: d.Stop.Code, Params: map[string]string{"cause": d.ReasonCode, "provider": d.Stop.Provider, "model": d.Stop.Model, "leave": d.Params["leave"]}}
 	}
 	if d.Outcome == core.OutcomeHost {
 		return &previewStop{Code: core.DecisionHost, Params: d.Params}

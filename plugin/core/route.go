@@ -312,6 +312,41 @@ const (
 	RouteContextUnknown = "route_context_unknown"
 )
 
+// How a session leaves its route, by its client (a route stop's params.leave): Back in the band
+// for Claude Code, a new session for Codex, which has no band.
+const (
+	LeaveBack       = "back"
+	LeaveNewSession = "new_session"
+)
+
+const leaveNewSessionNote = "Start a new session to leave the route."
+
+// leaveOf is how a session of client leaves its route.
+func leaveOf(client string) string {
+	if client == ClientCodex {
+		return LeaveNewSession
+	}
+	return LeaveBack
+}
+
+// transferOffNoteFor is the stop of a turn on a route transfer off suspends, for a session that
+// leaves its route as leave says.
+func transferOffNoteFor(leave string) string {
+	if leave == LeaveNewSession {
+		return transferOffCause + " " + leaveNewSessionNote
+	}
+	return transferOffNote
+}
+
+// clientOfRoot is the client a session's canonical root names: Codex for a Codex thread, else
+// Claude Code.
+func clientOfRoot(root string) string {
+	if strings.HasPrefix(root, "codex:") {
+		return ClientCodex
+	}
+	return ClientClaude
+}
+
 // heldRouteLocked is why the session's held route r cannot run a turn needing need tokens, with
 // available saying whether r's provider has an account on the proxy: "" when it runs, else the
 // cause and its note. The router and the read-only simulation decide a held route by it, and
@@ -514,7 +549,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	// A route the user chose to another provider, which the policy now turns off: suspended, so the
 	// request goes neither there nor, unasked, back to the model the session asks for.
 	if redirect && s.transferOffLocked(root, r) {
-		return InterceptDecision{Terminate: true, Message: "quota-pilot: " + transferOffNote}
+		return InterceptDecision{Terminate: true, Message: "quota-pilot: " + transferOffNoteFor(leaveOf(ClientOf(in.Format)))}
 	}
 	if redirect && s.routeActiveLocked(root, r) {
 		// A thread keeps one model, on one provider: its continuation cannot run on another.
@@ -532,8 +567,8 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 				note = sess.RouteNote
 			}
 			out := fmt.Sprintf("Use back to %s in the band to leave the route.", from)
-			if in.Format == "openai-response" {
-				out = "Start a new session to leave the route."
+			if leaveOf(ClientOf(in.Format)) == LeaveNewSession {
+				out = leaveNewSessionNote
 			}
 			return InterceptDecision{Terminate: true, Message: fmt.Sprintf(
 				"quota-pilot: this session is routed to %s (%s), but %s. %s", r.Provider, r.Model, note, out)}

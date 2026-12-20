@@ -167,7 +167,7 @@ const routeStop = {
   outcome: 'stop',
   reason_code: 'route_too_long',
   reason: 'conversation too long for gpt-6.1-sol; compact or hand off first',
-  reason_params: { provider: 'codex', model: 'gpt-6.1-sol' },
+  reason_params: { provider: 'codex', model: 'gpt-6.1-sol', leave: 'back' },
   offer: 'assumed',
   extra_usage_permission: 'unavailable',
   rows: [],
@@ -1065,7 +1065,7 @@ describe('Settings follows the running status the Ledger shows', () => {
     };
     await poll();
     expect(schemaReads()).toBeGreaterThan(read);
-    expect(text()).toContain('Initial rest exceeds maximum');
+    expect(text()).toContain('Longer than the longest rest');
     expect(text()).not.toContain('above_max_rest');
     expect(writes()).toEqual([]);
     page.unmount();
@@ -1254,7 +1254,8 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(errorOf(REFILL)).toEqual({ invalid: true, error: 'Empty. Enter 0 to 60 minutes.' });
     expect(errorOf(FIRST)).toEqual({
       invalid: true,
-      error: 'Initial rest exceeds maximum of 20 minutes.',
+      error:
+        'Longer than the longest rest, 20 minutes. Shorten the first rest or lengthen the longest rest.',
     });
     expect(errorOf(LONGEST).invalid).toBe(false);
     expect(text()).not.toContain('Readings expire after');

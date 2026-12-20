@@ -446,7 +446,7 @@ describe('the session previewed', () => {
   // The plugin's answer for a session whose held route cannot run its next turn
   // (docs/architecture.md, "preview"): outcome stop, no model, no account, rows empty.
   test('a held route the turn cannot run reads as stopped, with what clears it', () => {
-    const stopped = (code: string, cause: string) =>
+    const stopped = (code: string, cause: string, leave: string) =>
       viewWith((raw) => {
         Object.assign(raw.preview, {
           session: 's1',
@@ -456,7 +456,7 @@ describe('the session previewed', () => {
           auth_id: undefined,
           label: undefined,
           reason_code: cause,
-          reason_params: { provider: 'codex', model: 'gpt-6.1-sol' },
+          reason_params: { provider: 'codex', model: 'gpt-6.1-sol', leave },
           bound: undefined,
           takeover: undefined,
           rows: [],
@@ -464,33 +464,45 @@ describe('the session previewed', () => {
           stop: { code, reason: '', provider: 'codex', model: 'gpt-6.1-sol', qualified: false },
         });
       });
-    for (const [code, cause, words] of [
+    for (const [code, cause, leave, words] of [
       [
         'route_suspended',
         'route_suspended',
+        'back',
         'Stopped: this session is routed to gpt-6.1-sol on Codex, and "Never switch providers" turns that route off. Change that setting, or choose Back in the band.',
       ],
       [
         'route_unfit',
         'route_no_account',
+        'back',
         'Stopped: this session is routed to gpt-6.1-sol, but Codex has no account on the proxy. Add one, or choose Back in the band.',
       ],
       [
         'route_unfit',
         'route_too_long',
+        'back',
         'Stopped: this session is routed to gpt-6.1-sol, but the conversation is too long for it. Raise or clear its context limit, or choose Back in the band.',
+      ],
+      // A Codex session has no band: like Intercept, the line says to start a new session.
+      [
+        'route_unfit',
+        'route_too_long',
+        'new_session',
+        'Stopped: this session is routed to gpt-6.1-sol, but the conversation is too long for it. Raise or clear its context limit, or start a new session to leave the route.',
       ],
       [
         'route_unfit',
         'route_context_unknown',
+        'back',
         'Stopped: this session is routed to gpt-6.1-sol, whose context limit is unknown. Set one, or choose Back in the band.',
       ],
     ]) {
-      const pick = buildLedgerPick(view, stopped(code, cause));
+      const pick = buildLedgerPick(view, stopped(code, cause, leave));
       const said = text(panel(pick)).replace(/&quot;/g, '"');
       expect(said).toContain(words);
       expect(said).not.toContain('This session likely gets');
       expect(said).not.toContain('takes over');
+      if (leave === 'new_session') expect(said).not.toContain('in the band');
     }
   });
 });

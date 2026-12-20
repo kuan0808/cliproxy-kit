@@ -96,7 +96,11 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 		if keep {
 			provider, model = r.Provider, r.Model
 			if cause, note := s.heldRouteLocked(root, r, s.providerAvailableLocked(r.Provider), need); cause != "" {
-				d := routeStop(req.Session, r, cause, note)
+				leave := leaveOf(clientOfRoot(root))
+				if cause == RouteSuspended {
+					note = transferOffNoteFor(leave)
+				}
+				d := routeStop(req.Session, leave, r, cause, note)
 				return Simulation{Decision: d, Replacement: w, Context: s.cfg.ContextLimit(req.Model), Need: need}
 			}
 		}
@@ -113,14 +117,14 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 }
 
 // routeStop is the decision of a turn on a held route that cannot run it: stopped, as Intercept
-// stops it, with no model and no account.
-func routeStop(session string, r Route, cause, note string) Decision {
+// stops it, with no model and no account, and how the session leaves the route (leaveOf).
+func routeStop(session, leave string, r Route, cause, note string) Decision {
 	code := StopRouteUnfit
 	if cause == RouteSuspended {
 		code = StopRouteSuspended
 	}
 	return Decision{Session: session, Outcome: OutcomeStop, ReasonCode: cause, Reason: note,
-		Params: map[string]string{"provider": r.Provider, "model": r.Model}, Offer: "assumed",
+		Params: map[string]string{"provider": r.Provider, "model": r.Model, "leave": leave}, Offer: "assumed",
 		ExtraUsagePermission: ExtraUsageUnavailable, Rows: []DecisionRow{},
 		Stop: &StopReason{Code: code, Reason: note, Provider: r.Provider, Model: r.Model}}
 }

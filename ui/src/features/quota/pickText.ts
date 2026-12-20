@@ -267,6 +267,11 @@ function outcomeText(
         return t(key, {
           model: modelName(decision.params.model ?? ''),
           provider: getTypeLabel(t, decision.params.provider ?? ''),
+          leave: t(
+            decision.params.leave === 'new_session'
+              ? 'quota_ledger.pick_route_leave_new_session'
+              : 'quota_ledger.pick_route_leave_back'
+          ),
         });
     }
   }

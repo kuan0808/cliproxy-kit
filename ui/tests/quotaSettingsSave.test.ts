@@ -178,7 +178,7 @@ test('a new rejection explains why and keeps the draft editable', async () => {
   expect(editor.save.phase).toBe('pending');
   load++;
   await settle(860);
-  expect(text()).toContain('Initial rest exceeds maximum');
+  expect(text()).toContain('Longer than the longest rest');
   expect(text()).not.toContain('above_max_rest');
   expect(editor.history!.draft).toEqual(policy);
   expect(editor.locked).toBe(false);

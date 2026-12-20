@@ -323,7 +323,9 @@ surface says that nothing was sent. A session already bound keeps its account un
 only the proxy's cooldowns give it a stop. The two route codes are the exception: Intercept stops
 that turn, so the preview's decision for it has `outcome: stop`, no model, no account and no rows;
 its `reason_code` is `route_suspended`, `route_no_account`, `route_too_long` or
-`route_context_unknown`, and `provider` and `model` name the route's target. It is carried by the model snapshot's and the draft's
+`route_context_unknown`, `provider` and `model` name the route's target, and `leave` says how the
+session leaves the route, as the stopped turn tells it: `back` (Back in the band) for a Claude Code
+session, `new_session` for a Codex session, which has no band. It is carried by the model snapshot's and the draft's
 `decision.stop`, by `/band`'s `stop` for the band's model (the session's next model when the band's
 key may name it, else a new session's), and by `/session`'s `stop` for the owned session.
 
@@ -1299,7 +1301,7 @@ positive value; `input_tokens` can be zero.
   is qualified ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the pick still
   sends the request to the chosen account; `params.rank` says why it cannot serve and `retry_at`
   when the first one can again. `route_suspended` or `route_unfit`, with `params.cause` (the
-  decision's `reason_code`), `params.provider` and `params.model`, when the session's held route
+  decision's `reason_code`), `params.provider`, `params.model` and `params.leave`, when the session's held route
   cannot run the turn: the real turn is stopped, and `effects` is empty.
 - `replacement`: the [replacement order](#replacement-orders) walk for that request under the
   draft: `outcome` (`requested` or `replace`), the matched `source` key, `reason_code`, `reason`

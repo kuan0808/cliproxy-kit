@@ -754,19 +754,26 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 		}
 		return s, in
 	}
-	// realTurn is whether Intercept stops the session's next turn.
-	realTurn := func(s *State, in RouteInput) bool {
+	// realTurn is Intercept's message when it stops the session's next turn, "" when it runs.
+	realTurn := func(s *State, in RouteInput, format string) string {
 		sent := in.RequestedModel
 		if d := s.Route(in); d.Handled {
 			sent = d.Model
 		}
-		return s.Intercept(InterceptInput{Session: in.Session, Model: sent, RequestedModel: in.RequestedModel}).Terminate
+		out := s.Intercept(InterceptInput{Session: in.Session, Format: format, Model: sent, RequestedModel: in.RequestedModel, Identity: in.Identity})
+		if !out.Terminate {
+			return ""
+		}
+		return out.Message
 	}
+	// Intercept tells a Claude Code session to use Back in the band, and a Codex session, which has
+	// no band, to start a new one; the preview names the same way out.
+	leaves := map[string]string{LeaveBack: "in the band", LeaveNewSession: "Start a new session to leave the route."}
 	ask := DraftRequest{Provider: "claude", Model: fable, Session: "s1", Main: true}
 	// says is what a decision previews: the stop and its cause, or the model and account.
 	says := func(d Decision) string {
 		if d.Stop != nil && d.Outcome == OutcomeStop {
-			return fmt.Sprintf("stop %s %s %q %q", d.Stop.Code, d.ReasonCode, d.Model, d.AuthID)
+			return fmt.Sprintf("stop %s %s %s %q %q", d.Stop.Code, d.ReasonCode, d.Params["leave"], d.Model, d.AuthID)
 		}
 		return d.Model + " " + d.AuthID
 	}
@@ -778,13 +785,13 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 		cfg.Transfer = TransferOff
 		s.SetConfig(cfg)
 		draft, running, _ := s.CompareDraft(cfg, ask)
-		want := `stop route_suspended route_suspended "" ""`
+		want := `stop route_suspended route_suspended back "" ""`
 		for name, d := range map[string]Decision{"draft": draft.Decision, "running": running.Decision, "ledger": *s.LiveLedger("claude", fable, "s1").Preview} {
 			if got := says(d); got != want {
 				t.Fatalf("%s previews %s, want %s", name, got, want)
 			}
 		}
-		if !realTurn(s, in) {
+		if msg := realTurn(s, in, "claude"); !strings.Contains(msg, leaves[LeaveBack]) {
 			t.Fatal("the real turn on a suspended route went through")
 		}
 	})
@@ -794,13 +801,13 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 		s.UpdateInventory(inventory[:2])
 		in.Available = []string{"claude"}
 		draft, running, _ := s.CompareDraft(s.Config(), ask)
-		want := `stop route_unfit route_no_account "" ""`
+		want := `stop route_unfit route_no_account back "" ""`
 		for name, d := range map[string]Decision{"draft": draft.Decision, "running": running.Decision, "ledger": *s.LiveLedger("claude", fable, "s1").Preview} {
 			if got := says(d); got != want {
 				t.Fatalf("%s previews %s, want %s", name, got, want)
 			}
 		}
-		if !realTurn(s, in) {
+		if msg := realTurn(s, in, "claude"); !strings.Contains(msg, leaves[LeaveBack]) {
 			t.Fatal("the real turn on a route without an account went through")
 		}
 	})
@@ -811,7 +818,7 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 		cfg := s.Config()
 		cfg.ContextLengths = map[string]int{sol: 100000}
 		draft, running, _ := s.CompareDraft(cfg, ask)
-		if got, want := says(draft.Decision), `stop route_unfit route_too_long "" ""`; got != want {
+		if got, want := says(draft.Decision), `stop route_unfit route_too_long back "" ""`; got != want {
 			t.Fatalf("draft previews %s, want %s", got, want)
 		}
 		for name, d := range map[string]Decision{"running": running.Decision, "ledger": *s.LiveLedger("claude", fable, "s1").Preview} {
@@ -819,14 +826,14 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 				t.Fatalf("%s previews %s, want %s", name, got, runs)
 			}
 		}
-		if realTurn(s, in) {
+		if msg := realTurn(s, in, "claude"); msg != "" {
 			t.Fatal("the running policy's turn was stopped")
 		}
 		s.SetConfig(cfg)
 		if got := says(*s.LiveLedger("claude", fable, "s1").Preview); got != says(draft.Decision) {
 			t.Fatalf("saved draft: ledger previews %s, the draft preview said %s", got, says(draft.Decision))
 		}
-		if !realTurn(s, in) {
+		if msg := realTurn(s, in, "claude"); !strings.Contains(msg, leaves[LeaveBack]) {
 			t.Fatal("the saved draft's turn went through on a route it no longer fits")
 		}
 	})
@@ -839,8 +846,30 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 				t.Fatalf("%s previews %s (stop %+v), want %s", name, got, d.Stop, runs)
 			}
 		}
-		if realTurn(s, in) {
+		if msg := realTurn(s, in, "claude"); msg != "" {
 			t.Fatal("the real turn on a runnable route was stopped")
+		}
+	})
+	t.Run("codex session", func(t *testing.T) {
+		s, c, _ := policyOrder(t, map[string][]policy.Target{"codex:gpt-6.1-sol": {auto(astra)}})
+		id := RouteIdentity{Scope: "scope-c", Protocol: "codex", Root: "codex:t1", Purpose: PurposeMain}
+		s.sessions["codex:t1"] = &session{RequestedModel: sol, Provider: "codex", LastSeen: c.t, Last: Tokens{Input: 200000}}
+		s.routes["codex:t1"] = Route{Provider: "codex", Model: astra, From: modelKey(sol), At: c.t, Auto: true, scope: "scope-c"}
+		in := RouteInput{Session: "codex:t1", RequestedModel: sol, Available: []string{"claude", "codex"}, Identity: id}
+		cfg := s.Config()
+		cfg.ContextLengths = map[string]int{astra: 100000}
+		codexAsk := DraftRequest{Provider: "codex", Model: sol, Session: "codex:t1", Main: true}
+		draft, _, _ := s.CompareDraft(cfg, codexAsk)
+		want := `stop route_unfit route_too_long new_session "" ""`
+		if got := says(draft.Decision); got != want {
+			t.Fatalf("draft previews %s, want %s", got, want)
+		}
+		s.SetConfig(cfg)
+		if got := says(*s.LiveLedger("codex", sol, "codex:t1").Preview); got != want {
+			t.Fatalf("saved draft: ledger previews %s, want %s", got, want)
+		}
+		if msg := realTurn(s, in, "openai-response"); !strings.Contains(msg, leaves[LeaveNewSession]) || strings.Contains(msg, leaves[LeaveBack]) {
+			t.Fatalf("the Codex turn's stop says %q, want %q", msg, leaves[LeaveNewSession])
 		}
 	})
 }
