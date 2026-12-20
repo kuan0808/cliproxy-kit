@@ -115,6 +115,7 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 		switch {
 		case r.blocked && !at.After(now):
 			n.ResetUnknown++
+			unknown = true
 		case r.blocked:
 			n.UsedUp++
 		case r.resting:

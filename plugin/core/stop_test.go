@@ -262,6 +262,8 @@ func TestStopCausesAndTheirMixes(t *testing.T) {
 		rated   = "rated"
 		used    = "used_up"
 		unknown = "unknown"
+		// restUnknown rests, and then reads used up with no reset.
+		restUnknown = "resting_unknown"
 	)
 	cases := []struct {
 		name   string
@@ -285,6 +287,9 @@ func TestStopCausesAndTheirMixes(t *testing.T) {
 		{"rate limited and used up", []string{used, rated}, StopMixed, StopCounts{RateLimited: 1, UsedUp: 1}, true, ""},
 		{"rate limited and proxy cooldown", []string{rated, cool}, StopMixed, StopCounts{Cooling: 1, RateLimited: 1}, true, ""},
 		{"used up and reset unknown", []string{used, unknown}, StopMixed, StopCounts{UsedUp: 1, ResetUnknown: 1}, false, ""},
+		{"a resting account used up with no reset", []string{restUnknown, restUnknown}, StopRetryUnknown, StopCounts{}, false, ""},
+		{"resting beside a resting account used up with no reset", []string{rest, restUnknown}, StopMixed, StopCounts{Resting: 1, ResetUnknown: 1}, false,
+			"No account free now: 1 resting, 1 reset unknown. Check again before starting. Starting now may still use a resting account."},
 		{"every cause", []string{unknown, used, rated, cool, rest}, StopMixed, StopCounts{1, 1, 1, 1, 1}, false,
 			"No account free now: 1 resting, 1 on proxy cooldown, 1 rate limited, 1 used up, 1 reset unknown. Check again before starting. Starting now may still use a resting account."},
 	}
@@ -307,6 +312,10 @@ func TestStopCausesAndTheirMixes(t *testing.T) {
 				if cause == used || cause == unknown {
 					continue
 				}
+				if cause == restUnknown {
+					restOn(s, c, ids[i])
+					continue
+				}
 				setQuota(s, c, ids[i], 1, 1, 48*time.Hour)
 				if cause == rest {
 					restOn(s, c, ids[i])
@@ -326,7 +335,7 @@ func TestStopCausesAndTheirMixes(t *testing.T) {
 				case used:
 					setQuota(s, c, ids[i], 1, 0, 2*time.Hour)
 					ends(c.t.Add(2 * time.Hour))
-				case unknown:
+				case unknown, restUnknown:
 					s.ReadUsage(ids[i], "claude", []byte(`{"five_hour":{"utilization":10},"seven_day":{"utilization":100}}`), c.t)
 				}
 			}
