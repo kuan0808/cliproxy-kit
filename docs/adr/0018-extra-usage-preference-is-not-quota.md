@@ -4,8 +4,9 @@ status: accepted
 
 # Prefer Claude extra usage only after included quota, by explicit permission
 
-The automatic preference is in this source build. Its manual counterpart, any Settings field
-and any band action are not ([Payer rules](../architecture.md#payer-rules)).
+The [manual choice](../architecture.md#manual-extra-usage) uses the owned command history.
+Mode and offer are unknown between turns. Acknowledging it therefore changes no binding.
+It expires after ten minutes and can authorize only the first pick of the next main execution.
 
 Changing the order of accounts can change who pays. A Claude account with its extra usage on
 answers after its included allowance is used up, and its payer is charged. So keep the included
@@ -19,14 +20,14 @@ Switch creates future spending authority.
 Only at a **qualified main pick**: a pick the plugin joins to one standard-mode native main
 execution on the session's canonical root, by the host's request id on the pick, with the same
 caller scope, model and generation. A retry of that execution is one too. Where every offered
-account is used up on included quota, the first one in rank order that an automatic rule
-authorizes for every model the request names serves. A usable included account, even a low one,
+account is used up on included quota, a valid manual choice comes first. Automatic selection
+prefers the first account in rank order authorized for every model the request names. A usable included account, even a low one,
 and an account whose reading is unknown or stale both come first, as they do today.
 
 A binding the preference placed keeps that origin for as long as the session stays on the account.
 At each later qualified main pick it checks, in order: the bound account's own included quota, then
 an offered account ready for the request (the one move this series makes off a serving account
-without a failure), then automatic authority, then whether the baseline's own order chose the
+without a failure), then fresh manual or automatic authority, then whether the baseline's own order chose the
 account for such a request before. When none holds, the binding is withheld from that execution:
 every pick of it is chosen as for a session with no binding, and the binding stays so its origin is
 not lost. The check runs whether or not an automatic rule is in effect, so a revoked rule, or rules

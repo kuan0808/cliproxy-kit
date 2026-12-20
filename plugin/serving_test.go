@@ -228,14 +228,17 @@ func claudeLogin(index, seat string) (json.RawMessage, error) {
 // showed (proof P1's shape file), every value is made up.
 func usedUp(extra string) func() (int, string) {
 	return func() (int, string) {
-		now := time.Now().UTC()
-		body := fmt.Sprintf(`{"five_hour":{"utilization":100,"resets_at":%q},"seven_day":{"utilization":100,"resets_at":%q}`,
-			now.Add(time.Hour).Format(time.RFC3339), now.Add(24*time.Hour).Format(time.RFC3339))
-		if extra != "" {
-			body += `,"extra_usage":` + extra
-		}
-		return http.StatusOK, body + "}"
+		return usedUpAt(extra, time.Now().UTC())
 	}
+}
+
+func usedUpAt(extra string, now time.Time) (int, string) {
+	body := fmt.Sprintf(`{"five_hour":{"utilization":100,"resets_at":%q},"seven_day":{"utilization":100,"resets_at":%q}`,
+		now.Add(time.Hour).Format(time.RFC3339), now.Add(24*time.Hour).Format(time.RFC3339))
+	if extra != "" {
+		body += `,"extra_usage":` + extra
+	}
+	return http.StatusOK, body + "}"
 }
 
 const scoutExtra = `{"is_enabled":true,"monthly_limit":5000,"used_credits":0.0,"utilization":0.0,"currency":"USD","decimal_places":2,` +

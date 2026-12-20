@@ -34,6 +34,8 @@ type OwnedCommand struct {
 	Action     string  `json:"action"`  // switch: the account the session's next turn goes to
 	Account    string  `json:"account"` // an account's id as the document shows it
 	Generation *uint64 `json:"generation"`
+	// Only the authenticated band supplies these. /session still takes switch alone.
+	boot, model string
 }
 
 // OwnedAck is the outcome of one command.
@@ -43,6 +45,7 @@ type OwnedAck struct {
 	Reason     string    `json:"reason,omitempty"`
 	Generation uint64    `json:"generation"` // the session's generation after it
 	At         time.Time `json:"at"`
+	ExpiresAt  time.Time `json:"expires_at,omitzero"`
 }
 
 // OwnedDoc is what a client key reads of the one session its principal owns: that session alone,
@@ -72,8 +75,11 @@ type OwnedView struct {
 
 // ownedCommand is a command taken for a session, kept to answer it again.
 type ownedCommand struct {
-	cmd OwnedCommand
-	ack OwnedAck
+	cmd       OwnedCommand
+	ack       OwnedAck
+	choice    *ExtraChoice
+	execution *execution
+	reference string
 }
 
 // ownedKept is how many commands a session keeps to answer again.
@@ -168,18 +174,31 @@ func (s *State) ownedCommandLocked(root string, cmd OwnedCommand, now time.Time)
 		if taken.cmd.CommandID != cmd.CommandID {
 			continue
 		}
-		if taken.cmd.Action == cmd.Action && taken.cmd.Account == cmd.Account && *taken.cmd.Generation == *cmd.Generation {
+		if taken.cmd.Action == cmd.Action && taken.cmd.Account == cmd.Account &&
+			taken.cmd.boot == cmd.boot && taken.cmd.model == cmd.model && *taken.cmd.Generation == *cmd.Generation {
 			return taken.ack
 		}
 		ack.Reason = OwnedReused
 		return ack
 	}
-	ack.Reason = s.ownedSwitchLocked(root, sess, cmd, now)
-	if ack.Reason == "" {
-		ack.Status = "applied"
+	generation := *cmd.Generation
+	cmd.Generation = &generation
+	taken := ownedCommand{cmd: cmd}
+	if cmd.Action == ExtraUsageAction && cmd.boot != "" {
+		ack.Reason = s.acceptExtraLocked(root, sess, &taken, now)
+		if ack.Reason == "" {
+			ack.Status, ack.Reason, ack.ExpiresAt = "applied", "conditional", now.UTC().Add(10*time.Minute)
+			taken.choice = &ExtraChoice{CommandID: cmd.CommandID, Status: "pending", ExpiresAt: ack.ExpiresAt}
+		}
+	} else {
+		ack.Reason = s.ownedSwitchLocked(root, sess, cmd, now)
+		if ack.Reason == "" {
+			ack.Status = "applied"
+		}
 	}
 	ack.Generation = sess.Generation
-	sess.commands = append(sess.commands, ownedCommand{cmd, ack})
+	taken.ack = ack
+	sess.commands = append(sess.commands, taken)
 	if len(sess.commands) > ownedKept {
 		sess.commands = sess.commands[len(sess.commands)-ownedKept:]
 	}

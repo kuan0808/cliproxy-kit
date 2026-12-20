@@ -40,6 +40,11 @@ type extraSetup struct {
 	rules          []string
 	// unjoined strips the request id from every pick, as a host that carries none.
 	unjoined bool
+	first    string // optional first success on a different account, before its refusals
+	replies  map[string][]upstreamReply
+	readings map[string]func() (int, string)
+	now      func() time.Time
+	thread   bool
 }
 
 // extraRun is a service set up for the preference, with the reference and selector read back.
@@ -56,13 +61,22 @@ func startExtraRun(t *testing.T, setup extraSetup) *extraRun {
 	t.Helper()
 	script := map[string][]upstreamReply{}
 	for _, name := range []string{"A", "B", "C"} {
+		if name == setup.first {
+			script[name] = append(script[name], answer)
+		}
 		if name != setup.carrier {
 			for range 32 {
 				script[name] = append(script[name], unifiedRejection)
 			}
 		}
 	}
+	for name, replies := range setup.replies {
+		script[name] = replies
+	}
 	s := pluginService(t, 3, script)
+	if setup.now != nil {
+		state = core.New("manual-clock", setup.now)
+	}
 	savedHost, savedPolls := callHost, quotaPolls
 	quotaPolls = newQuotaReads()
 	t.Cleanup(func() { stopLoops(); loaded = sync.Once{}; callHost, quotaPolls = savedHost, savedPolls })
@@ -75,6 +89,9 @@ func startExtraRun(t *testing.T, setup extraSetup) *extraRun {
 		h.usage[s.id(name)] = usedUp("")
 	}
 	h.usage[s.id(setup.carrier)] = usedUp(setup.extra)
+	for name, read := range setup.readings {
+		h.usage[s.id(name)] = read
+	}
 	callHost = func(method string, payload any) (json.RawMessage, error) {
 		switch method {
 		case pluginabi.MethodHostAuthGet:

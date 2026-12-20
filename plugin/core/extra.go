@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"slices"
 	"time"
 
@@ -79,7 +80,7 @@ const (
 )
 
 // ExtraManual is the conditional manual verdict of a pick: whether a manual payer rule would permit
-// one matching choice for it. A verdict only: manual dispatch is unavailable, and nothing acts on it.
+// one matching choice for it. A choice requires a separate owned command (manual_extra.go).
 type ExtraManual struct {
 	Verdict string `json:"verdict"`
 	*ExtraCheck
@@ -111,6 +112,7 @@ type execution struct {
 	// What its picks decided: the account the preference chose at its last pick, "" when the
 	// preference did not choose, and whether its session's extra-derived binding was withheld.
 	placed     string
+	manual     bool // the last pick took the owned choice, so only its correlated success may move
 	suppressed bool
 }
 
@@ -389,10 +391,23 @@ func (s *State) readyForLocked(ranked []Ranked, from string, models []string, no
 	return nil
 }
 
+// A manual placement has authority for one pick only. Confirmation of a
+// main model with an advisor must not confirm the advisor as a main model,
+// or any other combination. Preserve automatic-only sessions' existing keys.
+func (b *Binding) confirmationKeys(models []string) []string {
+	if !b.manualOrigin || len(models) == 0 {
+		return models
+	}
+	others := slices.Clone(models[1:])
+	slices.Sort(others)
+	key, _ := json.Marshal(append([]string{models[0]}, slices.Compact(others)...))
+	return []string{string(key)}
+}
+
 // confirmedFor tells whether the baseline's own unbound order chose the binding's account for a
 // request naming these models before.
 func (b *Binding) confirmedFor(models []string) bool {
-	for _, m := range models {
+	for _, m := range b.confirmationKeys(models) {
 		if !b.confirmed[m] {
 			return false
 		}
@@ -435,12 +450,12 @@ func (s *State) noteOriginLocked(x *execution, provider, canonical, root, authID
 	}
 	switch {
 	case x.placed == authID && !b.extra:
-		b.extra, b.confirmed = true, nil
+		b.extra, b.manualOrigin, b.confirmed = true, x.manual, nil
 	case x.placed == "" && x.suppressed && b.extra:
 		if b.confirmed == nil {
 			b.confirmed = map[string]bool{}
 		}
-		for _, m := range x.models() {
+		for _, m := range b.confirmationKeys(x.models()) {
 			b.confirmed[m] = true
 		}
 	}

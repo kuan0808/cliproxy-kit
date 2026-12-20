@@ -18,25 +18,28 @@ const SchemaVersion = 1
 
 // Command is a switch, route or back the band sends with a read of its snapshot.
 type Command struct {
-	CommandID string    `json:"command_id"`
-	Session   string    `json:"session"` // Claude Code's own session id
-	BootID    string    `json:"boot_id"`
-	CreatedAt time.Time `json:"created_at"`
-	Action    string    `json:"action"` // switch, route, unroute
-	AuthID    string    `json:"auth_id,omitempty"`
-	Provider  string    `json:"provider,omitempty"`
-	Model     string    `json:"model,omitempty"`
+	CommandID  string    `json:"command_id"`
+	Session    string    `json:"session"` // Claude Code's own session id
+	BootID     string    `json:"boot_id"`
+	Generation *uint64   `json:"generation,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	Action     string    `json:"action"` // switch, route, unroute
+	AuthID     string    `json:"auth_id,omitempty"`
+	Provider   string    `json:"provider,omitempty"`
+	Model      string    `json:"model,omitempty"`
 	// Client is who sent it, as the proxy knows its key (see State.Client); never the band's say.
 	Client string `json:"-"`
 }
 
 // Ack is the outcome of one command, published in the snapshot.
 type Ack struct {
-	CommandID string    `json:"command_id"`
-	Session   string    `json:"session,omitempty"`
-	Status    string    `json:"status"` // applied or rejected
-	Reason    string    `json:"reason,omitempty"`
-	At        time.Time `json:"at"`
+	CommandID  string    `json:"command_id"`
+	Session    string    `json:"session,omitempty"`
+	Status     string    `json:"status"` // applied or rejected
+	Reason     string    `json:"reason,omitempty"`
+	At         time.Time `json:"at"`
+	Generation *uint64   `json:"generation,omitempty"`
+	ExpiresAt  time.Time `json:"expires_at,omitzero"`
 }
 
 // Apply runs one command and records its acknowledgement.
@@ -109,7 +112,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		next := &Binding{AuthID: c.ID, Reason: switchedReason, LastUsed: now, At: now, Kind: MoveUser, ThreadAuth: thread}
 		if b := s.bindings[key]; b != nil && b.AuthID == c.ID {
 			// A switch to the account the session is on keeps the binding's origin (extra.go).
-			next.extra, next.confirmed = b.extra, b.confirmed
+			next.extra, next.manualOrigin, next.confirmed = b.extra, b.manualOrigin, b.confirmed
 		}
 		s.bindings[key] = next
 		delete(s.failures, key)
@@ -154,6 +157,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 	default:
 		return "unknown action " + cmd.Action
 	}
+	sess.closeChoice("superseded")
 	s.dirty = true
 	return ""
 }
@@ -300,6 +304,10 @@ type FallbackOffer struct {
 // and AuthID reflect only active routes. A suspended route stays in Route for Back.
 // ServedAuthID answered the last turn and can differ from AuthID after a switch.
 type SessionView struct {
+	// Only for the verified owner reading the band.
+	Generation  *uint64      `json:"generation,omitempty"`
+	ExtraChoice *ExtraChoice `json:"extra_choice,omitempty"`
+
 	Provider       string  `json:"provider"`
 	Model          string  `json:"model"`
 	RequestedModel string  `json:"requested_model,omitempty"`
@@ -839,8 +847,43 @@ func (s *State) contextsLocked() map[string]int {
 // becomes an opaque id, and internal errors (which may hold paths) are left out. Only the asking band's own session is in it, with the acknowledgements of its own
 // commands (see FromOpaque for the ids they name).
 func (s *State) BuildForBand(session, model, client string) Snapshot {
+	return s.Band(session, model, client, "", nil)
+}
+
+// Band takes a conditional command with the same owner check as Owned. Its acknowledgement
+// belongs to that read alone. Legacy band reads and commands need no new rights.
+func (s *State) Band(session, model, client, scope string, cmd *Command) Snapshot {
 	s.mu.Lock()
+	root, reason := s.ownedLocked("claude:"+session, client, scope)
+	if reason == "" && rootFromRaw(session) != root {
+		reason = OwnedNoSession
+	}
+	now := s.now()
+	var answer *Ack
+	if cmd != nil {
+		a := OwnedAck{CommandID: cmd.CommandID, Status: "rejected", Reason: reason, At: now.UTC()}
+		if reason == "" && (cmd.Session != session || cmd.Action != ExtraUsageAction) {
+			a.Reason = OwnedInvalid
+		} else if reason == "" {
+			a = s.ownedCommandLocked(root, OwnedCommand{CommandID: cmd.CommandID, Action: cmd.Action,
+				Account: cmd.AuthID, Generation: cmd.Generation, boot: cmd.BootID, model: cmd.Model}, now)
+		}
+		answer = &Ack{CommandID: a.CommandID, Session: session, Status: a.Status, Reason: a.Reason, At: a.At,
+			Generation: &a.Generation, ExpiresAt: a.ExpiresAt}
+	}
 	snap := s.buildLocked()
+	if v := snap.roots[root]; reason == "" && v != nil {
+		sess := s.sessions[root]
+		if slices.ContainsFunc(s.cfg.ClaudeExtraUsage, func(r policy.PayerRule) bool { return r.Manual }) {
+			g := sess.Generation
+			v.Generation = &g
+		}
+		if c := sess.lastChoice(); c != nil {
+			sess.expireChoice(now)
+			view := *c.choice
+			v.ExtraChoice = &view
+		}
+	}
 	snap.Expected = s.expectedLocked(model, s.now())
 	if !s.mayNameLocked(session, client) {
 		session = "" // another key's session: the band sees the accounts, not it
@@ -856,6 +899,9 @@ func (s *State) BuildForBand(session, model, client string) Snapshot {
 		if a.Session == session {
 			acks = append(acks, a)
 		}
+	}
+	if answer != nil {
+		acks = append(acks, *answer)
 	}
 	snap.Acks = acks
 	own := snap.Sessions[session]

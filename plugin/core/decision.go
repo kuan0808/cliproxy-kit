@@ -58,9 +58,8 @@ const (
 	UncertainRead      = "quota_read_first"   // the pick reads quota before it chooses, which can change it
 )
 
-// ExtraUsageUnavailable is a decision's extra_usage_permission unless an automatic payer rule
-// decided the account (ExtraUsageAutomatic): the readings are handed on as evidence and decide
-// nothing.
+// ExtraUsageUnavailable is the permission unless an automatic rule or a claimed manual
+// choice decided the account. The readings alone decide nothing.
 const ExtraUsageUnavailable = "unavailable"
 
 // Decision is one pick, explained.
@@ -98,10 +97,11 @@ type Decision struct {
 	// account (WarnUnknownReference): the order skips them. Management readers only.
 	Warnings []*policy.Problem `json:"warnings,omitempty"`
 
-	why        leaving   // a move's cause, for the displaced record
-	episode    *episode  // a held or kept retry
-	extra      extraEval // the preference's reading of the pick
-	suppressed bool      // the session's extra-derived binding is withheld from this execution
+	why          leaving   // a move's cause, for the displaced record
+	episode      *episode  // a held or kept retry
+	extra        extraEval // the preference's reading of the pick
+	choiceReason string
+	suppressed   bool // the session's extra-derived binding is withheld from this execution
 }
 
 // DecisionRow is one account as the decision ranked it, in pick order; a row not offered comes
@@ -177,7 +177,16 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	d.extra = s.extraEvalLocked(in, root, b != nil && b.extra)
 	if d.extra.automatic {
 		d.ExtraUsageCheck = d.extra.check
+		// On a manual placement the absence of an automatic rule should
+		// not hide the specific advisor or fallback the manual rule missed.
+		if b != nil && b.manualOrigin && d.extra.check != nil && d.extra.check.ReasonCode == ExtraInactive {
+			if m := d.extra.manual.ExtraCheck; m != nil && m.ReasonCode == ExtraUncovered && m.Params["role"] != "main" {
+				d.ExtraUsageCheck = m
+			}
+		}
 	}
+	manual, reason := s.manualPickLocked(sess, d.extra, ranked, now)
+	d.choiceReason = reason
 	bound := b != nil && offered[b.AuthID]
 	var boundCred *Cred
 	if b != nil {
@@ -189,6 +198,22 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 				break
 			}
 		}
+	}
+	// A conditional choice is explicit even on a warm session. Leave a
+	// missing binding's retry hold intact, and do not displace it on press.
+	if manual != nil && !bound && e != nil {
+		manual, d.choiceReason = nil, DecisionRetry
+	}
+	if manual != nil {
+		d.Outcome, d.AuthID, d.ReasonCode, d.Reason = OutcomePick, manual.ID, DecisionNew, manual.Reason
+		d.ExtraUsagePermission, d.ExtraUsageCheck = ExtraUsageManual, nil
+		rankFirst(d.Rows, manual.ID)
+		if b != nil && b.AuthID != manual.ID {
+			d.why = leaving{MoveUser, manualMove}
+			s.leftLocked(&d, b)
+			d.Reason = manualMove
+		}
+		return s.chooseLocked(d)
 	}
 	// An extra-derived binding withheld from this execution gives no warm return and no rank: every
 	// pick of the execution is chosen as unbound (extra.go, rule 5).
@@ -216,6 +241,9 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 		// included quota first, then an offered account ready for the request, then authority, then
 		// what the baseline's own order confirmed; else the binding is withheld.
 		authority := false
+		if !b.extra && d.choiceReason == manualIncluded && s.classify(boundCred, in.Model, now, true).Blocked {
+			yields = &leaving{MoveQuota, s.classifyLocked(boundCred, in.Model, now).Reason}
+		}
 		if b.extra && d.extra.qualified && !s.includedForLocked(boundCred, d.extra.models, now) {
 			if r := s.readyForLocked(ranked, b.AuthID, d.extra.models, now); r != nil {
 				best, yields = *r, &leaving{MoveQuota, s.classifyLocked(boundCred, in.Model, now).Reason}

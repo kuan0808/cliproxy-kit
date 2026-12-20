@@ -105,7 +105,8 @@ offered account is used up on included quota: at a qualified main pick, the firs
 order that a rule authorizes serves on its Claude extra usage
 ([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). A usable included account, even a
 low one, and an account whose reading is unknown or stale come first, as above. For a session the
-preference never placed, without an automatic rule or at any other pick, the order is unchanged. A
+preference never placed, the order stays unchanged unless a [manual choice](#manual-extra-usage)
+or an automatic rule applies. A
 session it placed is rechecked at each qualified main pick, rules or none, so a revoked or suspended
 rule leaves it on its account only where included quota or the baseline's own order supports it.
 
@@ -1390,17 +1391,16 @@ carry the active rules alone. A rejected reload suspends them, and a draft, a va
 or a restart on the old file never adopts one. Only the plugin YAML the operator edits and the host
 reloads does.
 
-Only `automatic` acts, at a qualified main pick
-([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). `manual` is accepted and decides
-nothing yet: it gives only a verdict; no command, setting field or band action follows from either
-flag. A pick is
+Both permissions act only at a qualified main pick
+([ADR-0018](adr/0018-extra-usage-preference-is-not-quota.md)). `manual` also requires an
+[explicit choice](#manual-extra-usage) for this turn. A pick is
 qualified when the host's request id on it (`request_id` in the pick's metadata) names one request
 quota-pilot read at interception, still running, for the same session root, model, caller scope
 and generation, and that request is a standard-mode native Claude main turn of the root itself. A
 retry of the request is one too. At such a pick:
 
-- Where every offered account is used up on included quota, the first in rank order that a rule
-  authorizes serves, and the decision's row moves to the front of the used-up rows. A rule
+- Where every offered account is used up on included quota, a valid manual choice comes first.
+  Otherwise the first in rank order that an automatic rule authorizes can serve, and the decision's row moves to the front of the used-up rows. A rule
   authorizes an account when, for every model the request names (its model, each `advisor_*`
   tool's model and each fallback's), a rule names this caller's selector, the account's verified
   `account_reference` and that exact model; the account is enabled, not resting and registered for
@@ -1417,7 +1417,8 @@ retry of the request is one too. At such a pick:
 - The preference starts nothing: no retry, attempt, stop, cooldown clear, crossing, timer or move
   of its own.
 
-A decision says `extra_usage_permission: automatic` when a rule decided the account. While an
+A decision says `extra_usage_permission: manual` or `automatic` when that permission decided
+the account. While an
 automatic rule is in effect, or the session's binding is one the preference placed, a decision the
 preference could not act on carries `extra_usage_check` with one of five codes
 (`extra_pick_unjoined`, `extra_request_unverified` for Fast, unknown mode or a pick that is not the
@@ -1687,6 +1688,39 @@ nothing else.
 
 The band's own checks stay as they were: its snapshot, its commands and the seven-day key check
 answer as before.
+
+#### Manual extra usage
+
+A verified Claude session owner can send `extra_usage` between turns on
+`GET /v0/resource/plugins/quota-pilot/band`. Use the raw Claude session id in `X-Band-Session`.
+While manual rules are active, the owner's session row includes its `generation`. Send
+URL-escaped JSON in `X-Band-Command` with `action: extra_usage`, a fresh `command_id`, the same
+`session`, the snapshot's `boot_id`, that `generation`, the exact `model` and the target's opaque
+`auth_id`. The plugin checks the successful owner, caller scope and active manual rule for that
+account and model. The existing owned command history answers duplicates. The terminal's
+`/session` command remains limited to `switch`.
+
+The reply in `acks` says `applied` with `reason: conditional`, `generation`, server time `at`
+and `expires_at` ten minutes later. It sends nothing, changes no binding and clears no cooldown.
+The owner's `extra_choice` shows `pending` or `closed`, with the command id, expiry and a
+`reason_code` on closure. A duplicate cannot extend the deadline. A restart, superseding
+command, ownership ambiguity, generation change, revocation or rejected reload invalidates the
+choice. It lives only in memory.
+
+Only the next main execution on the same root can claim it at its first pick. Titles, children
+and side work leave it pending. If the plugin ends a continuation with
+`400 thread_unsupported_request` before any pick, the stateless resend can claim it within the
+original deadline. Otherwise even a host response without a pick closes it. An omitted target
+gets `not_offered`. Fast, unknown mode, an unjoined pick, a model change, variant or uncovered
+advisor or fallback gives no manual permission. The plugin rechecks the target's verified
+account, registration, reading, caller and manual permission for every named model at dispatch.
+
+A usable included offer, even the session's own, closes the choice with `included_service`.
+A low, unknown or stale reading counts. A session on an extra-derived binding still follows
+the [ordinary recheck](#payer-rules) without that choice. Otherwise a valid choice marked
+`claimed` puts the target first. Only correlated success records a move. A refusal grants no
+retry permission. Later qualified picks need independent authority or the baseline order.
+That order can still reach a paying account, or hit the host's attempt limit first.
 
 #### The terminal command
 

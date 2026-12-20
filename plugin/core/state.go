@@ -48,8 +48,8 @@ type Config struct {
 	// Recovery times the retry and rests (retry.go, rest.go); nil runs the shipped values. A
 	// change applies to the timers that start after it: a running one keeps its deadline.
 	Recovery *policy.Recovery
-	// ClaudeExtraUsage are the active policy's payer rules. Only their automatic permission acts,
-	// at a qualified main pick (extra.go); a rejected reload suspends them (RejectConfig).
+	// ClaudeExtraUsage are the active policy's payer rules. Both permissions require a
+	// qualified main pick (extra.go). A rejected reload suspends them (RejectConfig).
 	ClaudeExtraUsage []policy.PayerRule
 	// AccountOrder orders a provider's equally ready accounts (order.go); a provider it leaves out
 	// keeps the default order, the earliest reset first, with no word of it on the rows.
@@ -211,8 +211,9 @@ type Binding struct {
 	// extra marks a binding the extra usage preference placed (extra.go): its origin, for as long as
 	// the session stays on the account. confirmed holds the models of the requests the baseline's own
 	// unbound order then chose this account for. In memory only: Export leaves such a binding out.
-	extra     bool
-	confirmed map[string]bool
+	extra        bool
+	manualOrigin bool
+	confirmed    map[string]bool
 }
 
 // Route sends a session's requests to another model: the band's choice, or the proxy's own by the
@@ -515,6 +516,7 @@ func (s *State) SetConfig(cfg Config) {
 	s.keepLegacyAlertLocked(cfg.Policy.Mode)
 	s.loads++
 	s.cfg = cfg.Normalized()
+	s.revalidateChoicesLocked()
 	s.cfg.Policy.Load = s.loads
 	s.clearErrorLocked(settingsRejected)
 	s.dirty = true
@@ -540,6 +542,7 @@ func (s *State) RejectConfig(status policy.Status, problem *policy.Problem) {
 	// The rejected file may have meant to revoke a rule: no rule runs on a revision the latest
 	// settings no longer state, until a valid load says which rules hold.
 	s.cfg.ClaudeExtraUsage = nil
+	s.revalidateChoicesLocked()
 	if s.cfg.Effective != nil {
 		running := *s.cfg.Effective
 		running.ClaudeExtraUsage = nil
@@ -1471,14 +1474,21 @@ func (s *State) Observe(u Usage) {
 		sess.servedScope, sess.scopeSeen = u.Scope, true
 	} else if u.Scope != sess.servedScope {
 		sess.ambiguous = true
+		sess.closeChoice(OwnedAmbiguous)
 	}
 	if known {
 		s.verifyPrincipalLocked(sess, tr, u, root, now)
 	}
 	if supported {
-		s.commitLocked(provider, u.SessionID, root, u.AuthID, model, tr.Thread, known && tr.Side, at, now)
-		if x := s.executions[tr.Request]; known && x != nil {
-			s.noteOriginLocked(x, provider, u.SessionID, root, u.AuthID)
+		x := s.executions[tr.Request]
+		manual := known && x != nil && x.manual
+		if !manual || !x.shared && x.root == root && u.SessionID == root && x.placed == u.AuthID &&
+			x.model == model && x.model == u.Model && provider == "claude" && x.generation == sess.Generation && !sess.ambiguous &&
+			x.identity.Scope == u.Scope && u.Scope == sess.Principal && clientID(u.ClientKey) == sess.Client {
+			s.commitLocked(provider, u.SessionID, root, u.AuthID, model, tr.Thread, known && tr.Side, manual, at, now)
+			if known && x != nil {
+				s.noteOriginLocked(x, provider, u.SessionID, root, u.AuthID)
+			}
 		}
 	}
 	if u.SessionID != root || at.Before(sess.LastMainAt) || (known && tr.Side) {
@@ -1598,7 +1608,7 @@ func (s *State) failedLocked(u Usage, provider, root, model string, compact bool
 // bound account stopped being offered. A side request (a permission check, a title) only binds a
 // thread that has no account yet: it may run on a smaller model whose limits say nothing about
 // where the conversation fits. A subagent without a thread of its own keeps following its parent.
-func (s *State) commitLocked(provider, canonical, root, authID, model string, threaded, side bool, at, now time.Time) {
+func (s *State) commitLocked(provider, canonical, root, authID, model string, threaded, side, manual bool, at, now time.Time) {
 	key := provider + "|" + canonical
 	b := s.bindings[key]
 	if b != nil && b.AuthID != authID && at.Before(b.At) {
@@ -1614,6 +1624,9 @@ func (s *State) commitLocked(provider, canonical, root, authID, model string, th
 	}
 	m := modelKey(model)
 	why, displaced := s.displaced[key][m]
+	if manual {
+		why, displaced = leaving{MoveUser, manualMove}, true
+	}
 	moved := threaded || (displaced && !side)
 	switch {
 	case b != nil && b.AuthID == authID:
@@ -1644,6 +1657,9 @@ func (s *State) commitLocked(provider, canonical, root, authID, model string, th
 		return
 	}
 	reason = "previous account unavailable; " + reason
+	if manual {
+		reason = manualMove
+	}
 	// An episode the move ends gives the move its retries.
 	if e := s.episodes[episodeKey{key, m}]; e != nil {
 		s.endEpisodeLocked(episodeKey{key, m}, root, e, nil, now)
@@ -1731,6 +1747,7 @@ func (s *State) movedLocked(provider, canonical, root, from, to, model, reason, 
 		return
 	}
 	sess := s.sessionLocked(root, now)
+	sess.closeChoice(OwnedStale)
 	sess.LastSwitch = &Switch{From: from, To: to, At: now, Reason: reason, Kind: kind, Cause: cause}
 	sess.Generation++
 	sess.GenerationAt = now
@@ -1878,6 +1895,14 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	now := s.now()
 	s.lastActivity = now
 	d := s.decideLocked(in, now, mayWait)
+	// An unjoined first pick cannot grant the choice to a later retry.
+	if d.extra.exec == nil && in.Canonical != "" && in.Parent == "" {
+		if sess := s.sessions[in.Canonical]; sess != nil {
+			if c := sess.lastChoice(); c != nil && c.execution != nil {
+				sess.closeChoice(ExtraUnjoined)
+			}
+		}
+	}
 	if d.Outcome == OutcomeHost {
 		return PickResult{}, nil
 	}
@@ -1900,9 +1925,13 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	}
 	root := RootSession(in.Canonical, in.Parent)
 	s.sessionLocked(root, now)
+	if d.choiceReason != "" {
+		s.sessions[root].closeChoice(d.choiceReason)
+	}
 	if x := d.extra.exec; x != nil {
+		x.manual = d.ExtraUsagePermission == ExtraUsageManual
 		x.placed, x.suppressed = "", x.suppressed || d.suppressed
-		if d.ExtraUsagePermission == ExtraUsageAutomatic {
+		if d.ExtraUsagePermission == ExtraUsageAutomatic || d.ExtraUsagePermission == ExtraUsageManual {
 			x.placed = d.AuthID
 		}
 	}
@@ -1930,7 +1959,9 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	case OutcomeWait:
 		return PickResult{}, s.recorded
 	}
-	if b != nil {
+	// A manual pick has its own execution. A session-wide displacement
+	// would let a late success from an unrelated request take this move.
+	if b != nil && d.ExtraUsagePermission != ExtraUsageManual {
 		if s.displaced[key] == nil {
 			s.displaced[key] = map[string]leaving{}
 		}
@@ -2274,6 +2305,7 @@ func (s *State) sweepLocked(now time.Time) {
 	}
 	chosen := s.chosenLocked()
 	for root, sess := range s.sessions {
+		sess.expireChoice(now)
 		if now.Sub(sess.LastSeen) > sessionTTL && !chosen[root] {
 			delete(s.sessions, root)
 			s.dirty = true

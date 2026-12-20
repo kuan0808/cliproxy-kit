@@ -827,11 +827,17 @@ func resourceResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 		noteBandSession(req.Headers, time.Now())
 	}
 	var cmd core.Command
+	var choice *core.Command
 	if raw := headerText(req.Headers, "X-Band-Command"); raw != "" && json.Unmarshal([]byte(raw), &cmd) == nil && cmd.Session == session {
-		cmd.CreatedAt, cmd.AuthID, cmd.Client = time.Now(), state.FromOpaque(cmd.AuthID), client
-		state.Apply(cmd)
+		if cmd.Action == core.ExtraUsageAction {
+			choice = &cmd
+		} else {
+			cmd.CreatedAt, cmd.AuthID, cmd.Client = time.Now(), state.FromOpaque(cmd.AuthID), client
+			state.Apply(cmd)
+		}
 	}
-	return jsonResponse(http.StatusOK, state.BuildForBand(session, headerText(req.Headers, "X-Band-Model"), client))
+	token, _ := strings.CutPrefix(req.Headers.Get("Authorization"), "Bearer ")
+	return jsonResponse(http.StatusOK, state.Band(session, headerText(req.Headers, "X-Band-Model"), client, cliproxysession.CallerScope(token), choice))
 }
 
 // ownedResponse answers /session: the one session the caller owns, named by X-Quota-Session, and

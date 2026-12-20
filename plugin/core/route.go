@@ -556,7 +556,7 @@ func (s *State) NeedsThreadAccountList(in InterceptInput) bool {
 // another model must send its whole history, because a message thread keeps the model and the
 // provider it began on; and a routed request that could not be sent there is stopped rather than
 // quietly served by the original model.
-func (s *State) Intercept(in InterceptInput) InterceptDecision {
+func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -573,6 +573,11 @@ func (s *State) Intercept(in InterceptInput) InterceptDecision {
 			Request: in.RequestID}
 	}
 	s.noteExecutionLocked(in, generation, now)
+	defer func() {
+		if out.ErrorCode != threadUnsupported {
+			s.reserveChoiceLocked(root, in, now)
+		}
+	}()
 	if in.Identity.Protocol != "" && s.selectors.Seen(in.Identity.Scope, now) {
 		s.dirty = true
 	}

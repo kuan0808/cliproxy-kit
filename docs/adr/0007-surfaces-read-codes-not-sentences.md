@@ -65,7 +65,8 @@ A reader that does not know a code shows the `reason` beside it, or a plain "no 
 this yet" when there is none, and acts on nothing it cannot read: no row, switch, retry or
 warning follows from an unknown code.
 
-`extra_usage_permission` is `automatic` when an automatic payer rule decided the account
+`extra_usage_permission` is `manual` when a claimed choice decided the account, `automatic`
+when an automatic payer rule did
 ([ADR-0018](0018-extra-usage-preference-is-not-quota.md)) and `unavailable` otherwise: a Claude
 extra usage reading alone is handed on as evidence and permits nothing. While an automatic rule is
 in effect, or the session's binding is one the preference placed, a decision the preference could
