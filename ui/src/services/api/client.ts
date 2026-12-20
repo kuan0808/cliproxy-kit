@@ -29,9 +29,25 @@ export type ReadFailure =
   | { kind: 'timeout' }
   | { kind: 'missing' }
   | { kind: 'unreachable' }
+  | { kind: 'payer_field'; rule: number; field: string }
   | { kind: 'error'; message: string };
 
+/**
+ * The plugin settings hold a Claude extra usage rule (`rule`, counted from 1) with a field no rule
+ * has. Settings never copies or overwrites a file whose field it would drop.
+ */
+export class UnexpectedPayerField extends Error {
+  constructor(
+    readonly rule: number,
+    readonly field: string
+  ) {
+    super(`Claude extra usage rule ${rule} holds an unexpected field: ${field}`);
+  }
+}
+
 export function failureOf(err: unknown): ReadFailure {
+  if (err instanceof UnexpectedPayerField)
+    return { kind: 'payer_field', rule: err.rule, field: err.field };
   if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
     return { kind: 'timeout' };
   }

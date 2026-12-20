@@ -157,9 +157,10 @@ beforeEach(() => {
   localStorage.clear();
   submitKey('test-key');
 });
-afterEach(() => {
+afterEach(async () => {
   globalThis.fetch = realFetch;
   document.body.innerHTML = '';
+  await i18n.changeLanguage('en');
 });
 
 describe('Settings exports the settings in the file and the draft, and saves nothing', () => {
@@ -293,6 +294,12 @@ describe('Settings exports the settings in the file and the draft, and saves not
     const page = await openSettings();
     await openExport(page, 'Export current settings (backup)');
     expect(settingsIn(shown())).toEqual(file);
+    // A list the schema turns away (expected_array, expected_object) is a value too: copied as is.
+    for (const list of [null, 'none', [typo, 'claude-opus-5-5']]) {
+      file = { policy: { version: 1, claude_extra_usage: list } };
+      await openExport(page, 'Export current settings (backup)');
+      expect(settingsIn(shown())).toEqual(file);
+    }
     page.unmount();
   });
 
@@ -309,10 +316,20 @@ describe('Settings exports the settings in the file and the draft, and saves not
     await openExport(page, 'Export current settings (backup)');
     expect(settingsIn(shown())).toEqual(file);
     await openExport(page, 'Export draft');
-    file = { policy: { version: 1, claude_extra_usage: [{ ...row, other: 'private-fixture' }] } };
+    // A misspelled permission is a field no rule has (plugin/policy/schema.json: payer_rule has
+    // additionalProperties false): no copy, and the refusal names the rule and the field.
+    const misspelled = { ...row, automatc: 'private-fixture' };
+    file = { policy: { version: 1, claude_extra_usage: [row, misspelled] } };
     await openExport(page, 'Export current settings (backup)');
     expect(text()).not.toContain('private-fixture');
     expect(shown()).toBeNull();
+    expect(text()).toContain(
+      'Claude extra usage rule 2 in config.yaml holds the unexpected field automatc; correct or remove that field in the YAML file'
+    );
+    await page.run(() => i18n.changeLanguage('zh-TW'));
+    await settle();
+    expect(text()).toContain('第 2 條規則有不認得的欄位 automatc');
+    await page.run(() => i18n.changeLanguage('en'));
     page.unmount();
   });
 

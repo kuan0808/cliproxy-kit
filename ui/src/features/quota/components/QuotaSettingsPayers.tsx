@@ -6,7 +6,7 @@ import type { PayerRule } from '@/types/policy.gen';
 import type { PolicyEditor } from '../hooks/usePolicyEditor';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { modelChoice } from '../pickModel';
-import { payerId } from '../settingsFields';
+import { payerId, payerRules } from '../settingsFields';
 import styles from './QuotaSettings.module.scss';
 
 type Selectors = Awaited<ReturnType<typeof quotaPilotApi.getPayerSelectors>>;
@@ -22,7 +22,7 @@ const addId = 'settings-payer-add';
 
 export function PayerRules({ editor, snapshot, focus, problems }: Props) {
   const { t } = useTranslation();
-  const rules = editor.history!.draft.claude_extra_usage ?? [];
+  const rules = payerRules(editor.history!.draft);
   const wanted = rules.length > 0;
   // A locked submission has its own readback status. Never infer activation from its draft.
   const running =
@@ -146,8 +146,11 @@ function Rule({
     '',
     snapshot?.generatedAtMs ?? null
   );
+  // A failed read of the model's accounts says nothing about this row's account.
+  const accountsRead = view.status === 'live' && !view.failure;
+  const accountsUnread = view.status === 'unavailable' || (view.status === 'live' && !accountsRead);
   const accounts = new Map(
-    (view.status === 'live' && !view.failure ? view.pick.references : [])
+    (accountsRead ? view.pick.references : [])
       .filter(({ reference }) => /^acc_[a-zA-Z0-9_-]{2,64}$/.test(reference))
       .map(({ reference, label }) => [reference, label])
   );
@@ -239,8 +242,8 @@ function Rule({
       {listing && (!listing.length || (rule.payer_scope && !selectors.has(rule.payer_scope))) && (
         <p className={styles.warn}>{t('quota_settings.payer_inactive')}</p>
       )}
-      {rule.model &&
-        view.status !== 'loading' &&
+      {accountsUnread && <p className={styles.warn}>{t('quota_settings.payer_accounts_unread')}</p>}
+      {accountsRead &&
         (!accounts.size || (rule.account_reference && !accounts.has(rule.account_reference))) && (
           <p className={styles.warn}>{t('quota_settings.payer_no_account')}</p>
         )}

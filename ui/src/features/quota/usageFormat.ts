@@ -289,7 +289,13 @@ export function sessionSources(
 
 /** Why a read of the proxy failed, in words. */
 export function failureText(t: TFunction, failure: ReadFailure): string {
-  return t(`quota_pilot.failure_${failure.kind}`, failure.kind === 'error' ? { message: failure.message } : {});
+  const values =
+    failure.kind === 'error'
+      ? { message: failure.message }
+      : failure.kind === 'payer_field'
+        ? { rule: failure.rule, field: failure.field }
+        : {};
+  return t(`quota_pilot.failure_${failure.kind}`, values);
 }
 
 /** A tag's text: "Automated", the device's name or "Other device", or the app's name. */

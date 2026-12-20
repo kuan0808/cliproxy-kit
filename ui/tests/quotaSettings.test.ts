@@ -148,6 +148,7 @@ let previewDown = false;
 let stepsRun = false;
 let payerSupport = false;
 let selectorsDown = false;
+let modelViewDown = false;
 let payerRows: Effective['claude_extra_usage'];
 /** The reason code the preview gives a step on another provider; '' for none. */
 let crossingReason = '';
@@ -174,6 +175,8 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
         },
       ],
     });
+  if (method === 'GET' && route === 'snapshot' && modelViewDown && url.searchParams.has('model'))
+    return json({ error: 'unavailable' }, 503);
   if (method === 'GET' && route === 'snapshot' && payerSupport && url.searchParams.has('model')) {
     const view = decisionWith(false);
     view.serving.rows[0].account_reference = 'acc_lab';
@@ -272,6 +275,7 @@ beforeEach(() => {
   previewDown = false;
   payerSupport = false;
   selectorsDown = false;
+  modelViewDown = false;
   payerRows = undefined;
   stepsRun = false;
   crossingReason = '';
@@ -1435,6 +1439,18 @@ describe('Claude extra usage in Settings', () => {
     await page.run(() => byText(document, 'Remove rule 1')!.click());
     expect(payer('model')).toBeNull();
     expect(document.activeElement?.id).toBe('settings-payer-add');
+    page.unmount();
+  });
+
+  test('an unread account view says so and never calls the account missing', async () => {
+    payerSupport = true;
+    modelViewDown = true;
+    payerRows = [runningRule()];
+    const page = await openSettings();
+    const text = document.body.textContent;
+    expect(text).toContain("Could not read this model's verified accounts");
+    expect(text).not.toContain('Choose a verified account');
+    expect((payer('automatic') as HTMLButtonElement).disabled).toBe(true);
     page.unmount();
   });
 

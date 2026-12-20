@@ -1457,16 +1457,20 @@ Existing rows appear in Accounts and models. Each row pairs an exact registered 
 with a verified reference from its model view and a selector chosen explicitly. The selector
 listing shows a trusted label if available, otherwise “Unlabeled”, and the last authenticated
 request as a hint. It orders by selector and never chooses by time. If the association is
-missing, the row stays inactive. If the listing cannot be read, the row says so instead and its
-permissions stay locked until a later snapshot reads it. Verify the new selector in a session you control. Changing
-the model, account or selector clears both permissions. Enabling either attests authority for
+missing, the row stays inactive. If the selector listing or the model's accounts cannot be read,
+the row says so instead and its permissions stay locked until a later snapshot reads them. Verify
+the new selector in a session you control. Changing the model, account or selector clears both
+permissions. Enabling either attests authority for
 possible charges from the account owner and all holders of that key. The plugin cannot verify
 that consent. A session already on the account can incur charges with both permissions off.
 
-Only the policy fields enter the draft and YAML. Settings refuses a backup containing unexpected
-payer fields so it never silently changes the copy. A wrong value in a known field, such as a
-hand-edited model name, is copied as written and does not block a save. The compiler names errors
-at the controls; a repeated row is matched the way the plugin's decoder matches it.
+Only the policy fields enter the draft and YAML. A payer rule in the file holding a field outside
+its six refuses the backup and blocks saving from Settings, which never copies or overwrites a
+field it would drop. Both name the rule and the field; correct or remove that field in the YAML
+file. Any other wrong value, such as a hand-edited model name or a list that is not one of rules,
+is copied by the backup as written and does not block saving a corrected policy. The compiler
+names it at its control, or beside the editor when the list has no rows to edit; a repeated row is
+matched the way the plugin's decoder matches it.
 Save review and conflict comparison show the exact scopes and both permissions, with the entire
 list as one choice. The same guarded write and activation check cover these rows during conversion.
 On an export-only host, review the backup and file diff before editing YAML and verify the active

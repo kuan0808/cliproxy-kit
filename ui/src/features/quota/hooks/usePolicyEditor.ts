@@ -3,6 +3,7 @@ import {
   ApiError,
   failureOf,
   quotaPilotApi,
+  UnexpectedPayerField,
   useManagementKey,
   type ReadFailure,
 } from '@/services/api';
@@ -253,13 +254,24 @@ async function readFile(): Promise<PluginSettingsRead | null> {
   }
 }
 
-/** The plugin settings, or why they could not be read (`missing`: the file has no stanza). */
-async function readSettings(): Promise<{ read: PluginSettingsRead | null; missing: boolean }> {
+/**
+ * The plugin settings, or why they could not be read (`missing`: the file has no stanza; `payer`:
+ * a payer rule holds a field a save would drop).
+ */
+async function readSettings(): Promise<{
+  read: PluginSettingsRead | null;
+  missing: boolean;
+  payer: UnexpectedPayerField | null;
+}> {
   try {
-    return { read: await quotaPilotApi.readPluginSettings(), missing: false };
+    return { read: await quotaPilotApi.readPluginSettings(), missing: false, payer: null };
   } catch (err: unknown) {
     // A 404 the proxy names is a file without the stanza; a bare one, a proxy without the route.
-    return { read: null, missing: err instanceof ApiError && err.status === 404 && err.fromPlugin };
+    return {
+      read: null,
+      missing: err instanceof ApiError && err.status === 404 && err.fromPlugin,
+      payer: err instanceof UnexpectedPayerField ? err : null,
+    };
   }
 }
 
@@ -336,7 +348,10 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         // The file is read only where saving is offered: otherwise Settings only exports.
         const known = schema.save ? await readSettings() : null;
         if (disposed) return;
-        setGate({ key, gate: saveGate(schema, known?.read ?? null, known?.missing) });
+        setGate({
+          key,
+          gate: saveGate(schema, known?.read ?? null, known?.missing, known?.payer),
+        });
         // A save under way keeps its draft whatever runs now.
         if (isLocked()) return;
         const base = baseOf(schema);
@@ -429,7 +444,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
           : null
         : policy;
       const verdict = checked ? await quotaPilotApi.validatePolicy(checked) : null;
-      const gate = saveGate(fresh, known.read, known.missing);
+      const gate = saveGate(fresh, known.read, known.missing, known.payer);
       // A first policy over the earlier format: the plugin converts the four fields the file holds
       // and compares each model's outcome under them with the draft's.
       const conversion =

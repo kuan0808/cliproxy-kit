@@ -28,6 +28,7 @@ import {
   otherLimitId,
   payerFields,
   payerId,
+  payerRules,
   problemsByField,
   problemText,
   rangeText,
@@ -147,7 +148,8 @@ export function QuotaSettings({
     ? problemsByField(shownErrors, draft)
     : new Map<string, QuotaPilotPolicyProblem[]>();
   const payers = editor.schema?.options.claude_extra_usage === true;
-  const payerProblems = (draft?.claude_extra_usage ?? [])
+  const payerRows = draft ? payerRules(draft) : [];
+  const payerProblems = payerRows
     .flatMap((_, i) => payerFields.map((field) => payerId(i, field)))
     .filter((id) => payers && byField.has(id));
   // A problem no field in this view holds is listed by itself.
@@ -226,7 +228,7 @@ export function QuotaSettings({
             help: t('quota_settings.payer_warning'),
             why: '',
           },
-          ...(draft?.claude_extra_usage ?? []).flatMap((rule, i) =>
+          ...payerRows.flatMap((rule, i) =>
             payerFields.map((field) => ({
               key: payerId(i, field),
               section: 'routing' as const,
@@ -435,7 +437,7 @@ export function QuotaSettings({
             />
           )}
           <TransferCard editor={editor} problems={byField} />
-          {payers && (showPayers || !!draft?.claude_extra_usage?.length) && (
+          {payers && (showPayers || payerRows.length > 0) && (
             <PayerRules editor={editor} snapshot={snapshot} focus={focus} problems={byField} />
           )}
         </fieldset>
@@ -514,7 +516,7 @@ function SurfaceNote({
           )
         : t('quota_settings.surface_export_reason', {
             host,
-            why: blockText(t, gate.why, gate.fields),
+            why: blockText(t, gate.why, gate.fields, gate.rule),
           });
   return (
     <div className={styles.surface}>

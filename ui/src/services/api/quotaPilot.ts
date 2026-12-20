@@ -4,7 +4,7 @@
  * One proxy setting is read by its own path under `/v8/management/config`.
  */
 
-import { ApiError, apiClient } from './client';
+import { ApiError, apiClient, UnexpectedPayerField } from './client';
 import { isRecord } from '@/utils/helpers';
 import type {
   QuotaPilotAttempts,
@@ -309,20 +309,18 @@ const normalizePolicyStatus = (value: unknown): QuotaPilotPolicyStatus | null =>
   };
 };
 
-// A backup must stay exact. Refuse a payer row with unexpected fields at the read boundary instead
-// of copying arbitrary selector metadata into a draft, comparison, rollback or download. A known
-// field's value stays as written: the compiler names a wrong one at its control.
+// A backup must stay exact. Refuse a payer rule with a field no rule has at the read boundary
+// instead of copying arbitrary selector metadata into a draft, comparison, rollback or download.
+// Any other value stays as written: the compiler names a wrong one.
 const selectorName = /^sel-[0-9a-f]{24}$/;
+const payerFields = ['account_reference', 'model', 'mode', 'payer_scope', 'manual', 'automatic'];
 
 function checkPayerFields(policy: unknown) {
-  if (!isRecord(policy) || !('claude_extra_usage' in policy)) return;
-  const list = policy.claude_extra_usage;
-  const fields = ['account_reference', 'model', 'mode', 'payer_scope', 'manual', 'automatic'];
-  if (
-    !Array.isArray(list) ||
-    !list.every((row) => isRecord(row) && Object.keys(row).every((key) => fields.includes(key)))
-  )
-    throw new Error('Unexpected fields in a Claude extra usage rule');
+  if (!isRecord(policy) || !Array.isArray(policy.claude_extra_usage)) return;
+  policy.claude_extra_usage.forEach((row: unknown, i) => {
+    const field = isRecord(row) && Object.keys(row).find((key) => !payerFields.includes(key));
+    if (typeof field === 'string') throw new UnexpectedPayerField(i + 1, field);
+  });
 }
 
 const asPolicy = (value: unknown): Effective | null => {

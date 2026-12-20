@@ -97,18 +97,32 @@ const setStanza = (value: Record<string, unknown>) => {
 };
 /** A policy as the plugin runs it: each top-level setting a file leaves out takes its default. */
 const filled = (policy: Effective): Effective => ({ ...structuredClone(DEFAULTS), ...policy });
+/** The six fields a payer rule has (plugin/policy/schema.json, payer_rule). */
+const PAYER_FIELDS = ['account_reference', 'model', 'mode', 'payer_scope', 'manual', 'automatic'];
 /**
- * What the plugin turns away: a transfer mode it cannot run, a reading interval out of range, a
- * payer model off the schema's pattern (`invalid_name` at the row's field, as plugin/policy words it).
+ * What the plugin turns away, as plugin/policy decodes it: a transfer mode it cannot run, a reading
+ * interval out of range; a payer list that is no list, a rule that is no mapping, a field no rule
+ * has, or a model off the schema's pattern.
  */
+const payerProblemsOf = (list: unknown) => {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return [{ path: 'policy.claude_extra_usage', code: 'expected_array' }];
+  return list.flatMap((row: unknown, i) => {
+    const path = `policy.claude_extra_usage[${i}]`;
+    if (!row || typeof row !== 'object' || Array.isArray(row))
+      return [{ path, code: 'expected_object' }];
+    const rule = row as Record<string, unknown>;
+    if (Object.keys(rule).some((key) => !PAYER_FIELDS.includes(key)))
+      return [{ path, code: 'unknown_field' }];
+    return /^claude-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(rule.model))
+      ? []
+      : [{ path: `${path}.model`, code: 'invalid_name' }];
+  });
+};
 const problemsOf = (policy: Effective) => {
   const full = filled(policy);
   return [
-    ...(full.claude_extra_usage ?? []).flatMap((row, i) =>
-      /^claude-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.model)
-        ? []
-        : [{ path: `policy.claude_extra_usage[${i}].model`, code: 'invalid_name' }]
-    ),
+    ...payerProblemsOf(full.claude_extra_usage),
     ...(full.transfer.mode === 'suggest'
       ? []
       : [{ path: 'policy.transfer.mode', code: 'unsupported' }]),
@@ -1463,6 +1477,66 @@ describe('after a conflict the draft is compared with the file and saved only on
       path: POLICY_PATH,
       ifMatch: onDisk,
       body: { ...RUNNING, claude_extra_usage: [{ ...typo, model: rule.model, automatic: false }] },
+    });
+    page.unmount();
+  });
+
+  test('a misspelled payer field blocks saving and names itself until the file is corrected', async () => {
+    const misspelled = { ...rule, automatc: true };
+    setStanza({ ...stanza(), policy: { ...RUNNING, claude_extra_usage: [rule, misspelled] } });
+    deliver();
+    const page = await openSettings();
+    expect(text()).toContain(
+      'Export only on CLIProxyAPI 8.1.23: Claude extra usage rule 2 in config.yaml holds the unexpected field automatc, which a save would drop; correct or remove that field in the YAML file.'
+    );
+    expect(text()).not.toContain('could not be read');
+    await page.run(() => i18n.changeLanguage('zh-TW'));
+    expect(text()).toContain('第 2 條規則有不認得的欄位 automatc，儲存會把它丟掉');
+    await page.run(() => i18n.changeLanguage('en'));
+    // Corrected by hand: the host reloads it, and Settings reads and saves as usual.
+    setStanza({ ...stanza(), policy: { ...RUNNING, claude_extra_usage: [rule] } });
+    deliver();
+    await page.run(() => poll());
+    await settle(400);
+    expect(text()).not.toContain('automatc');
+    await edit(page, idle(20));
+    const onDisk = tag();
+    await click(page, 'Review changes');
+    await click(page, 'Confirm save');
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]).toMatchObject({
+      path: POLICY_PATH,
+      ifMatch: onDisk,
+      body: { ...idle(20)(RUNNING), claude_extra_usage: [rule] },
+    });
+    page.unmount();
+  });
+
+  test('a payer list that is no list blocks nothing and leaves no rows to edit', async () => {
+    payerOption = true;
+    // Every rule deleted by hand, the key left: YAML reads it as null and the plugin turns it away.
+    setStanza({ ...stanza(), policy: { ...RUNNING, claude_extra_usage: null } });
+    deliver();
+    const page = await openSettings();
+    await edit(page, (policy) => ({
+      ...policy,
+      claude_extra_usage: 'none' as unknown as Effective['claude_extra_usage'],
+    }));
+    expect(document.getElementById('settings-payer-0-model')).toBeNull();
+    expect(text()).toContain('policy.claude_extra_usage');
+    expect(text()).toContain('expected_array');
+    await edit(page, (policy) => {
+      const next = idle(20)(policy);
+      delete next.claude_extra_usage;
+      return next;
+    });
+    const onDisk = tag();
+    await click(page, 'Review changes');
+    await click(page, 'Confirm save');
+    expect(writes()[0]).toMatchObject({
+      path: POLICY_PATH,
+      ifMatch: onDisk,
+      body: idle(20)(RUNNING),
     });
     page.unmount();
   });

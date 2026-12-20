@@ -365,7 +365,7 @@ export function ReviewPanel({ editor }: { editor: PolicyEditor }) {
         {t('quota_settings.review_blocked', {
           why: review.gate.save
             ? blockText(t, 'unread')
-            : blockText(t, review.gate.why, review.gate.fields),
+            : blockText(t, review.gate.why, review.gate.fields, review.gate.rule),
         })}
       </p>
     );
@@ -756,7 +756,9 @@ function ElsewherePanel({
   const title = t('quota_settings.elsewhere_title');
   let why = '';
   if (!gate.save)
-    why = t('quota_settings.review_blocked', { why: blockText(t, gate.why, gate.fields) });
+    why = t('quota_settings.review_blocked', {
+      why: blockText(t, gate.why, gate.fields, gate.rule),
+    });
   else if (sent.kind === 'policy' && !(verdict?.valid && verdict.errors.length === 0))
     why = t(verdict ? 'quota_settings.review_invalid' : 'quota_settings.review_unchecked');
   const rows = sent.policy ? changes(seen.file, sent.policy) : [];

@@ -6,7 +6,7 @@
 
 import type { TFunction } from 'i18next';
 import type { QuotaPilotPolicyField, QuotaPilotPolicyProblem } from '@/types';
-import type { Effective } from '@/types/policy.gen';
+import type { Effective, PayerRule } from '@/types/policy.gen';
 import * as drafts from './settingsDraft';
 
 /** Whole sentences in a row: a space between them, none in Chinese. */
@@ -111,10 +111,22 @@ export const payerFields = ['model', 'account_reference', 'payer_scope'] as cons
 
 export const payerId = (i: number, key: string) => `settings-payer-${i}-${key}`;
 
+/**
+ * The draft's payer rules as rows to edit. A file can hold any value here; a list that is not one
+ * of mappings has no editable rows, and the compiler's error about it stands alone.
+ */
+export const payerRules = (policy: Effective): PayerRule[] => {
+  const list: unknown = policy.claude_extra_usage;
+  return Array.isArray(list) &&
+    list.every((row) => row !== null && typeof row === 'object' && !Array.isArray(row))
+    ? list
+    : [];
+};
+
 /** The draft's problems by the field they are about; '' gathers the ones no field holds. */
 export function problemsByField(problems: QuotaPilotPolicyProblem[], policy: Effective) {
   const byField = new Map<string, QuotaPilotPolicyProblem[]>();
-  const rules = policy.claude_extra_usage ?? [];
+  const rules = payerRules(policy);
   // The compiler reports identical rows against the list, one error per repeated row. It skips a
   // row with its own problem, and an omitted permission is off.
   const duplicates: number[] = [];

@@ -16,13 +16,16 @@ import type {
   QuotaPilotPolicyStatus,
 } from '@/types';
 import type { Effective } from '@/types/policy.gen';
+import type { UnexpectedPayerField } from '@/services/api';
 import { sameValue } from './settingsDraft';
 import { FLAT_FIELDS } from './settingsExport';
 
 /**
  * Why Settings can only export on this proxy:
  * - `plugin`: this plugin does not offer saving (`capabilities.save` is false);
- * - `unread`: the plugin settings could not be read; `no_settings`: the file has no
+ * - `unread`: the plugin settings could not be read; `payer_field`: they hold a Claude extra
+ *   usage rule (`rule`) with a field no rule has (`fields`), which a save would drop;
+ *   `no_settings`: the file has no
  *   `plugins.configs.quota-pilot` to write into;
  * - `no_tag`: the proxy gave the file no strong tag to check a write against;
  * - `no_server`: the proxy did not name itself, so a restart or another proxy cannot be told apart;
@@ -31,7 +34,14 @@ import { FLAT_FIELDS } from './settingsExport';
  *   their own cleanup removes.
  */
 export type SaveBlock =
-  'plugin' | 'unread' | 'no_settings' | 'no_tag' | 'no_server' | 'other_server' | 'flat';
+  | 'plugin'
+  | 'unread'
+  | 'payer_field'
+  | 'no_settings'
+  | 'no_tag'
+  | 'no_server'
+  | 'other_server'
+  | 'flat';
 
 /**
  * Where a save may write: the policy alone (`policy`, beside the keys already there), or the whole
@@ -41,7 +51,7 @@ export type SaveBlock =
  */
 export type SaveGate =
   | { save: true; at: 'policy' | 'settings'; convert?: string[] }
-  | { save: false; why: SaveBlock; fields?: string[]; cleanup?: boolean };
+  | { save: false; why: SaveBlock; fields?: string[]; cleanup?: boolean; rule?: number };
 
 const flatFieldsIn = (subtree: Record<string, unknown>) =>
   FLAT_FIELDS.filter((field) => Object.prototype.hasOwnProperty.call(subtree, field));
@@ -54,9 +64,12 @@ const flatFieldsIn = (subtree: Record<string, unknown>) =>
 export function saveGate(
   schema: QuotaPilotPolicySchema,
   read: PluginSettingsRead | null,
-  missing = false
+  missing = false,
+  payer: UnexpectedPayerField | null = null
 ): SaveGate {
   if (!schema.save) return { save: false, why: 'plugin' };
+  if (!read && payer)
+    return { save: false, why: 'payer_field', fields: [payer.field], rule: payer.rule };
   if (!read) return { save: false, why: missing ? 'no_settings' : 'unread' };
   if (!read.tag) return { save: false, why: 'no_tag' };
   if (!read.server) return { save: false, why: 'no_server' };

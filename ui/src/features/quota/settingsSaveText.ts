@@ -40,8 +40,8 @@ export const answerText = (answer: WriteAnswer) =>
     : `HTTP ${answer.status}: ${answer.message}`;
 
 /** Why Settings can only export, in words. */
-export function blockText(t: TFunction, why: SaveBlock, fields: string[] = []) {
-  return t(`quota_settings.why_${why}`, { fields: fields.join(', ') });
+export function blockText(t: TFunction, why: SaveBlock, fields: string[] = [], rule?: number) {
+  return t(`quota_settings.why_${why}`, { fields: fields.join(', '), rule });
 }
 
 export const keysText = (t: TFunction, settings: Record<string, unknown>) => {
