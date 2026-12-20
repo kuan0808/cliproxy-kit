@@ -275,8 +275,7 @@ func TestStandInLab(t *testing.T) {
 			model = gptM
 		}
 		state.Observe(core.Usage{Provider: a.provider, Model: model, SessionID: a.provider + ":s", AuthID: a.id, RequestedAt: now.Add(-time.Minute), ResponseHeader: h})
-		// All figures belong to the fictional lab accounts. The live management
-		// page alone receives amounts, even when the lab writes model snapshots.
+		// All figures belong to the fictional lab accounts.
 		if extra, ok := map[string]string{ada: `,"extra_usage":{"is_enabled":true,"user_disabled":false,"disabled_reason":null,"currency":"USD","decimal_places":2,"monthly_limit":5000,"used_credits":1250,"utilization":25,"spend_limit_reached":false}`,
 			cy: `,"extra_usage":{"is_enabled":false}`, bo: ""}[a.id]; ok {
 			body := fmt.Sprintf(`{"five_hour":{"utilization":%g,"resets_at":%q},"seven_day":{"utilization":%g,"resets_at":%q},`+
@@ -344,15 +343,15 @@ func TestStandInLab(t *testing.T) {
 	}
 	snap := state.Build()
 	write("snapshot.json", snap)
-	// Each model's preview, for a new session and for each session in use of its provider, by
-	// `provider|model|session`.
+	// Each model's preview as the management page receives it, for a new session and for each
+	// session in use of its provider, by `provider|model|session`.
 	previews := map[string]core.Snapshot{}
 	for provider, view := range snap.Providers {
 		for _, model := range view.Models {
-			previews[provider+"|"+model+"|"] = state.BuildForModel(provider, model, "")
+			previews[provider+"|"+model+"|"] = state.LiveLedger(provider, model, "")
 			for id, s := range snap.Sessions {
 				if s.Provider == provider {
-					previews[provider+"|"+model+"|"+id] = state.BuildForModel(provider, model, id)
+					previews[provider+"|"+model+"|"+id] = state.LiveLedger(provider, model, id)
 				}
 			}
 		}

@@ -99,6 +99,7 @@
     "fallback_step": "{{n}}. {{model}} ({{provider}})",
     "fallback_step_ask": "{{n}}. {{model}} ({{provider}}), по вашему выбору на панели",
     "fallback_step_stops": "{{n}}. {{model}} ({{provider}}), здесь останавливается",
+    "fallback_step_used_up": "{{n}}. {{model}} ({{provider}}), пока исчерпана",
     "fallback_unserved": "ни один аккаунт его не обслуживает",
     "fallback_unchecked": "не проверено",
     "fallback_sessions_one": "{{count}} сессия работает на {{model}}, пока {{from}} исчерпан",

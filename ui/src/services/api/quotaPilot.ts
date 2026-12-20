@@ -204,7 +204,7 @@ const normalizeConfig = (value: unknown): QuotaPilotConfig => {
               model: asString(step.model),
               mode: asString(step.mode),
               stop: asString(step.stop),
-              offered: step.offered === true,
+              offer: asString(step.offer),
             }
           : null
       );

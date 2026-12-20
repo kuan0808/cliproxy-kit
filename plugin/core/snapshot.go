@@ -211,13 +211,21 @@ type SnapshotConfig struct {
 	Transfer               string                    `json:"transfer,omitempty"`
 }
 
-// FallbackStep is one step of an order as the surfaces show it. Offered marks a step the band can
-// offer for the owner to choose; any other step that is not automatic ends the walk unoffered.
+// FallbackStep is one step of an order as the surfaces show it. Offer is what the band does with a
+// step it can offer for the owner to choose: "offered" while it shows the choice, "used_up" while
+// every account serving the target is used up. Any other step that is not automatic ends the walk
+// unoffered.
 type FallbackStep struct {
 	policy.Target
-	Stop    string `json:"stop,omitempty"`
-	Offered bool   `json:"offered,omitempty"`
+	Stop  string `json:"stop,omitempty"`
+	Offer string `json:"offer,omitempty"`
 }
+
+// Offer values of a FallbackStep.
+const (
+	OfferShown  = "offered"
+	OfferUsedUp = "used_up"
+)
 
 func (s *State) fallbacksLocked(now time.Time) map[string][]FallbackStep {
 	rules := make(map[string][]FallbackStep, len(s.cfg.ReplacementOrder))
@@ -225,12 +233,16 @@ func (s *State) fallbacksLocked(now time.Time) map[string][]FallbackStep {
 		provider, _, _ := strings.Cut(source, ":")
 		steps := make([]FallbackStep, len(order))
 		for i, step := range order {
-			offered := false
+			offer := ""
 			if step.Provider != provider {
-				code := s.crossingLocked(walkInput{provider: provider}, step, now)
-				offered = code == StepMappedAlert || code == StepUsedUp
+				switch s.crossingLocked(walkInput{provider: provider}, step, now) {
+				case StepMappedAlert:
+					offer = OfferShown
+				case StepUsedUp:
+					offer = OfferUsedUp
+				}
 			}
-			steps[i] = FallbackStep{step, s.targetLocked(step.Provider, step.Model), offered}
+			steps[i] = FallbackStep{step, s.targetLocked(step.Provider, step.Model), offer}
 		}
 		rules[source] = steps
 	}

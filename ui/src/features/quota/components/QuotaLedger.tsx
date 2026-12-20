@@ -314,15 +314,17 @@ export function QuotaLedgerView({
           {Object.entries(live.config.fallbackMap).map(([from, steps]) => (
             <span key={from} className={styles.footOrder}>
               <span>{t('quota_ledger.fallback_order', { source: fallbackSource(t, from) })}</span>
-              {reachable(steps).map(({ provider, model, mode, stop, offered }, index) => {
+              {reachable(steps).map(({ provider, model, mode, stop, offer }, index) => {
                 const step =
                   mode === 'auto'
                     ? 'fallback_step'
-                    : offered
+                    : offer === 'offered'
                       ? 'fallback_step_ask'
-                      : 'fallback_step_stops';
+                      : offer === 'used_up'
+                        ? 'fallback_step_used_up'
+                        : 'fallback_step_stops';
                 const note =
-                  step === 'fallback_step_stops'
+                  step === 'fallback_step_stops' || step === 'fallback_step_used_up'
                     ? ''
                     : stop === 'unserved'
                       ? t('quota_ledger.fallback_unserved')

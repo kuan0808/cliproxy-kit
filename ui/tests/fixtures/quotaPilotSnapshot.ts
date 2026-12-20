@@ -12,7 +12,7 @@ export const rawSnapshot = {
   generated_at: '2026-10-03T23:59:48Z',
   config: {
     fallback_map: {
-      'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true }],
+      'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer: 'offered' }],
     },
     min_five_hour_left_percent: 10,
     idle_poll_minutes: 10,

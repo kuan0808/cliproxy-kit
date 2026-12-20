@@ -231,9 +231,9 @@ describe('QuotaLedger rendering', () => {
         fallback_map: {
           'claude:claude-fable*': [
             { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
-            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true },
+            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer: 'offered' },
           ],
-          'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true }],
+          'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer: 'offered' }],
           'claude:claude-opus-5-5': [
             { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
           ],
@@ -287,7 +287,7 @@ describe('QuotaLedger rendering', () => {
               model: 'gpt-6-sol',
               mode: 'ask',
               stop: 'unchecked',
-              offered: true,
+              offer: 'offered',
             },
           ],
         },
@@ -296,6 +296,41 @@ describe('QuotaLedger rendering', () => {
     const markup = render({ snapshot: { status: 'live', snapshot: stopped, failure: null } });
     expect(markup).toContain('>1. claude-opus-5-5 (Claude) · no account serves it<');
     expect(markup).toContain('>2. gpt-6-sol (Codex), your choice in the band · not checked<');
+  });
+
+  // The plugin marks an offered step used up while every Codex account serving its target is, when
+  // the band shows no choice; it is offered again once a reading has quota left.
+  test('an offered step says when it is used up for now, and when it is a choice again', async () => {
+    const withOffer = (offer: string) =>
+      normalizeQuotaPilotSnapshot({
+        ...rawSnapshot,
+        config: {
+          ...rawSnapshot.config,
+          fallback_map: {
+            'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer }],
+          },
+        },
+      })!;
+    const markup = (offer: string) =>
+      render({ snapshot: { status: 'live', snapshot: withOffer(offer), failure: null } });
+    expect(markup('used_up')).toContain(
+      '<span class="footItem">1. gpt-6-sol (Codex), used up for now</span>'
+    );
+    expect(markup('used_up')).not.toContain('your choice in the band');
+    expect(markup('offered')).toContain(
+      '<span class="footItem">1. gpt-6-sol (Codex), your choice in the band</span>'
+    );
+    try {
+      await i18n.changeLanguage('zh-TW');
+      expect(markup('used_up')).toContain(
+        '<span class="footItem">1. gpt-6-sol（Codex），目前已用完</span>'
+      );
+      expect(markup('offered')).toContain(
+        '<span class="footItem">1. gpt-6-sol（Codex），在額度列由你選擇</span>'
+      );
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   // The plugin offers only a Claude to Codex ask in suggest mode that a Codex account serves. A

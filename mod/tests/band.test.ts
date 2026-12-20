@@ -24,7 +24,7 @@ const SNAP: Snap = {
   boot_id: 'b1',
   sequence: 7,
   generated_at: iso(-5_000),
-  config: { fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true }] }, transfer: 'suggest', min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
+  config: { fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer: 'offered' }] }, transfer: 'suggest', min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
   providers: {
     claude: {
       health: 'healthy',
@@ -1458,10 +1458,10 @@ test('the pane says which fallback no account serves, and which the plugin could
       fallback_map: {
         'claude:claude-fable*': [
           { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: 'unserved' },
-          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked', offered: true },
+          { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'unchecked', offer: 'offered' },
         ],
         'claude:claude-haiku*': [{ provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' }],
-        'claude:claude-opus*': [{ provider: 'codex', model: 'gpt-6.1-sol', mode: 'ask', offered: true }],
+        'claude:claude-opus*': [{ provider: 'codex', model: 'gpt-6.1-sol', mode: 'ask', offer: 'offered' }],
       },
     },
   })
@@ -1475,6 +1475,19 @@ test('the pane says which fallback no account serves, and which the plugin could
   expect(await pane.find({ text: /^1\. gpt-6\.1-sol \(Codex\), your choice in the band$/ })).toBeDefined()
   await pane.unmount()
 })
+
+// While every Codex account serving the offered target is used up the plugin marks the step used up
+// and the band shows no choice; once a reading has quota left it is a choice again.
+for (const [offer, words] of [['used_up', /^1\. gpt-6-sol \(Codex\), used up for now$/], ['offered', /^1\. gpt-6-sol \(Codex\), your choice in the band$/]] as const) {
+  test(`the pane words an offered step the plugin marks ${offer}`, async ($, on) => {
+    stubSession(on, { ...SNAP, config: { ...SNAP.config, fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer }] } } })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
+    expect(await pane.find({ text: words })).toBeDefined()
+    expect(await pane.find({ text: offer === 'used_up' ? /your choice in the band/ : /used up for now/ })).toBeUndefined()
+    await pane.unmount()
+  })
+}
 
 // The plugin marks offered only a Claude to Codex ask in suggest mode that a Codex account serves. A
 // same-provider ask, a Codex source, an ask under manual or off and one to a Google product come
@@ -1777,7 +1790,7 @@ describe('the live rows', () => {
   test('the band uses the serialized core offer despite quota windows with no reset', () => {
     const offered: Snap = {
       ...SNAP,
-      config: { ...SNAP.config, fallback_map: { 'claude:claude-fable*': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' }], 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offered: true }] } },
+      config: { ...SNAP.config, fallback_map: { 'claude:claude-fable*': [{ provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' }], 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer: 'offered' }] } },
       providers: { claude: { ...SNAP.providers.claude!, credentials: SNAP.providers.claude!.credentials.map(c => ({
         ...c, windows: [...c.windows, ...['7d_fable', '7d_opus'].map(kind => ({
           kind, label: kind, remaining: 0, observed_at: iso(0), stale: false,

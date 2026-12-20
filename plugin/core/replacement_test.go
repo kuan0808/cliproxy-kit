@@ -1,6 +1,8 @@
 package core
 
 import (
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -664,27 +666,52 @@ func TestTheSnapshotSaysWhichAskStepTheBandOffers(t *testing.T) {
 		"codex:gpt-6.1-sol":    {ask(opus)},
 		"claude:claude-haiku*": {{Provider: "gemini", Model: "gemini-pro", Mode: "ask"}},
 	}
-	for mode, offered := range map[string]bool{TransferSuggest: true, TransferManual: false, TransferOff: false} {
+	for mode, offer := range map[string]string{TransferSuggest: OfferShown, TransferManual: "", TransferOff: ""} {
 		s, _, _ := policyOrder(t, order)
 		cfg := s.Config()
 		cfg.Transfer = mode
 		s.SetConfig(cfg)
-		got := map[string][]bool{}
-		for source, steps := range s.Build().Config.FallbackMap {
-			for _, step := range steps {
-				got[source] = append(got[source], step.Offered)
-			}
+		want := map[string][]string{
+			"claude:claude-fable*": {"", offer},
+			"claude:claude-opus*":  {""},
+			"codex:gpt-6.1-sol":    {""},
+			"claude:claude-haiku*": {""},
 		}
-		want := map[string][]bool{
-			"claude:claude-fable*": {false, offered},
-			"claude:claude-opus*":  {false},
-			"codex:gpt-6.1-sol":    {false},
-			"claude:claude-haiku*": {false},
-		}
-		for source, w := range want {
-			if !slices.Equal(got[source], w) {
-				t.Errorf("%s: %s offered %v, want %v", mode, source, got[source], w)
-			}
+		if got := offers(s); !maps.EqualFunc(got, want, slices.Equal) {
+			t.Errorf("%s: offers %v, want %v", mode, got, want)
 		}
 	}
+}
+
+// While every Codex account serving the offered target is used up the band shows no choice, and the
+// snapshot says so; a reading with quota left brings the offer back.
+func TestAnOfferedStepIsUsedUpWhileItsTargetIs(t *testing.T) {
+	s, c, _ := policyOrder(t, map[string][]policy.Target{"claude:claude-fable*": {ask(sol)}})
+	codex := func(used int) {
+		s.ReadUsage("codex-a", "codex", []byte(fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_after_seconds":86400}}}`, used)), c.t)
+	}
+	for _, tc := range []struct {
+		used  int
+		offer string
+	}{{100, OfferUsedUp}, {40, OfferShown}} {
+		codex(tc.used)
+		if got := offers(s)["claude:claude-fable*"]; !slices.Equal(got, []string{tc.offer}) {
+			t.Errorf("Codex %d%% used: %v, want %s", tc.used, got, tc.offer)
+		}
+		if _, alert := s.alertLocked("claude", fable, c.t); alert != (tc.offer == OfferShown) {
+			t.Errorf("Codex %d%% used: band alert %v", tc.used, alert)
+		}
+		c.add(time.Minute)
+	}
+}
+
+// offers is each order's steps by what the band does with them.
+func offers(s *State) map[string][]string {
+	got := map[string][]string{}
+	for source, steps := range s.Build().Config.FallbackMap {
+		for _, step := range steps {
+			got[source] = append(got[source], step.Offer)
+		}
+	}
+	return got
 }

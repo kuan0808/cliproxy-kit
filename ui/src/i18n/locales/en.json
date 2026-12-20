@@ -91,6 +91,7 @@
     "fallback_step": "{{n}}. {{model}} ({{provider}})",
     "fallback_step_ask": "{{n}}. {{model}} ({{provider}}), your choice in the band",
     "fallback_step_stops": "{{n}}. {{model}} ({{provider}}), stops here",
+    "fallback_step_used_up": "{{n}}. {{model}} ({{provider}}), used up for now",
     "fallback_unserved": "no account serves it",
     "fallback_unchecked": "not checked",
     "fallback_sessions_one": "{{count}} session runs {{model}} while {{from}} is used up",
