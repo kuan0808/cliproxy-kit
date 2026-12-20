@@ -222,7 +222,7 @@
     "extra_absent_was": "额外用量：之前的读数没有这一项",
     "extra_unread": "额外用量：尚未读取",
     "extra_other": "额外用量：{{reason}}",
-    "extra_note": "只有自动付费规则会让 Quota Pilot 依额外用量挑选账号。这个账号的方案内额度用完后，分到这里的请求仍可能由 Claude 计费。",
+    "extra_note": "按额外用量选账号时，可应用自动付费规则，或为单个 session 手动选一次。方案内额度用完后，Claude 仍可能对分到这里的请求计费。",
     "fallback_needs_cooling": "proxy 需要开启 upstream.claude.model-level-cooling",
     "fallback_cooling_unchecked": "无法确认 model-level-cooling",
     "view_settings": "设置",

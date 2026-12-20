@@ -909,9 +909,9 @@ function LedgerRowItem({
 }
 
 /**
- * A Claude account's extra usage as last read, apart from its included quota: what was read and
- * when, never an amount, and beside an "on" the note that only an automatic payer rule picks by it
- * while Claude may still charge (06c, What 08 renders). It moves nothing and offers no action.
+ * Show the last Claude extra usage reading and its age separately from included quota, with no
+ * amount or action. When on, explain the automatic payer rule and the session's one-time manual
+ * choice. Claude may still charge even when neither preference applies.
  */
 function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: number }) {
   const { t } = useTranslation();

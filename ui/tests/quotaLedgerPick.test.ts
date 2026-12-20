@@ -527,10 +527,14 @@ describe('the extra usage line', () => {
     ];
     expect(alice).toContain('Extra usage was on, some left');
     expect(alice).toContain(
-      'Quota Pilot picks an account by extra usage only under an automatic payer rule'
+      'An automatic payer rule or a one-time manual choice in a session ' +
+        'can favor this account for extra usage.'
+    );
+    expect(alice).toContain(
+      'Claude may still charge for requests here once included quota runs out.'
     );
     expect(bob).toContain('Extra usage: off');
-    expect(bob).not.toContain('automatic payer rule');
+    expect(bob).not.toMatch(/automatic payer rule|manual choice|Claude may still charge/);
     for (const line of lines) {
       expect(line).not.toMatch(/\d+\s*%|[$€£¥]|USD|available|can serve|will be charged|resets?\b/i);
     }
@@ -556,7 +560,9 @@ describe('the extra usage line', () => {
       );
       const line = extraLines(ledger(pick)).find((l) => !l.includes('was on'))!;
       expect(line).toContain(words);
-      expect(line.includes('only under an automatic payer rule')).toBe(note);
+      expect(line.includes('automatic payer rule')).toBe(note);
+      expect(line.includes('one-time manual choice in a session')).toBe(note);
+      expect(line.includes('Claude may still charge')).toBe(note);
     }
     expect(extraUsageKind({ ...view.serving.rows[0].extraUsage!, reasonCode: 'x' })).toEqual({
       key: '',
@@ -569,13 +575,35 @@ describe('the extra usage line', () => {
     expect(extraLines(ledger(buildLedgerPick(view), { pick: { status: 'idle' } }))).toEqual([]);
   });
 
+  for (const [language, automatic, manual, warning] of [
+    ['zh-CN', '自动付费规则', '为单个 session 手动选一次', 'Claude 仍可能对分到这里的请求计费'],
+    [
+      'ru',
+      'автоматическое правило оплаты',
+      'разовый ручной выбор для сессии',
+      'Claude может брать плату',
+    ],
+  ] as const) {
+    test(`names both ways to pick and warns about charges in ${language}`, async () => {
+      await i18n.changeLanguage(language);
+      try {
+        const lines = extraLines(ledger(buildLedgerPick(view)));
+        const note = lines.find((line) => line.includes(automatic));
+        expect(note).toContain(manual);
+        expect(note).toContain(warning);
+      } finally {
+        await i18n.changeLanguage('en');
+      }
+    });
+  }
+
   test('reads in Traditional Chinese, the note in two parts', async () => {
     await i18n.changeLanguage('zh-TW');
     try {
       const lines = extraLines(ledger(buildLedgerPick(view)));
       expect(lines.join(' ')).toContain('額外用量：之前讀到已開啟，還有剩');
       expect(lines.join(' ')).toContain(
-        '只有自動付費規則會讓 Quota Pilot 依額外用量挑選帳號。這個帳號的方案內額度用完後，分到這裡的請求仍可能由 Claude 計費。'
+        '依額外用量選帳號時，可套用自動付費規則，或為單一 session 手動選一次。方案內額度用完後，Claude 仍可能對分到這裡的請求計費。'
       );
       expect(lines.join(' ')).toContain('額外用量：未開啟');
     } finally {

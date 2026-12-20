@@ -329,7 +329,8 @@ export interface QuotaPilotSessionInUse {
 
 /**
  * Claude extra usage as one usage answer said it: categories only, never an amount. Evidence
- * beside the included quota: only an automatic payer rule picks by it.
+ * beside the included quota. An automatic payer rule or a valid one-time manual choice for a
+ * session can give the account preference.
  */
 export interface QuotaPilotExtraUsage {
   enabled: string;
