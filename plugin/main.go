@@ -644,7 +644,9 @@ func intercept(raw []byte) ([]byte, error) {
 		Facts:          requestMode(req.SourceFormat, req.Headers, req.Body),
 	}
 	if state.NeedsOfferRegistry(in) {
-		in.OfferRegistry = readOfferRegistry()
+		var read bool
+		in.OfferRegistry, read = readRegistry()
+		in.OfferUnread = !read
 	}
 	if state.NeedsThreadAccountList(in) {
 		if infos, ok := readInventory(); ok {
@@ -800,7 +802,9 @@ func resourceResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 	if raw := headerText(req.Headers, "X-Band-Command"); raw != "" && json.Unmarshal([]byte(raw), &cmd) == nil && cmd.Session == session {
 		if cmd.Action == core.ExtraUsageAction || cmd.Action == core.UseOffer || cmd.Action == core.KeepModel {
 			if mayName && cmd.Action != core.ExtraUsageAction {
-				cmd.OfferRegistry = readOfferRegistry()
+				var read bool
+				cmd.OfferRegistry, read = readRegistry()
+				cmd.OfferUnread = !read
 			}
 			choice = &cmd
 		} else {
@@ -988,16 +992,6 @@ func readForPick(in core.PickInput) {
 	complete = complete && ctx.Err() == nil
 	state.Note(core.LogEntry{Session: core.RawSession(core.RootSession(in.Canonical, in.Parent)), Provider: in.Provider, Model: in.Model,
 		Ev: core.EventPickRead, OK: complete})
-}
-
-// A failed read is an empty registry, never permission to use a cached
-// registration. The caller installs this result under the decision lock.
-func readOfferRegistry() []core.Registered {
-	list, ok := readRegistry()
-	if !ok {
-		return []core.Registered{}
-	}
-	return list
 }
 
 // readServed keeps the models each account serves, which a fallback rule is checked against

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -727,6 +728,69 @@ func TestMappedRouteSurvivesAccountMove(t *testing.T) {
 			sendIdentity(t, s, messages, mainClaude, owner, false)
 			if got := s.servedBy(t, n+2); got == "X" || got == "Y" {
 				t.Fatalf("after Back the turn went to %q", got)
+			}
+		})
+	}
+}
+
+// A host that does not answer the registration read refuses the one press or request it was read
+// for, keeps the choice, and leaves the last answer for every other session and provider.
+func TestMappedRegistryReadFails(t *testing.T) {
+	for _, when := range []string{"press", "dispatch"} {
+		t.Run(when, func(t *testing.T) {
+			s, calls := mappedSession(t)
+			var down atomic.Bool
+			host := callHost
+			callHost = func(method string, payload any) (json.RawMessage, error) {
+				if method == pluginabi.MethodHostAuthModels && down.Load() {
+					return nil, fmt.Errorf("host reloading")
+				}
+				return host(method, payload)
+			}
+			registered := func() {
+				t.Helper()
+				p := state.Build().Providers
+				if !slices.Contains(p["claude"].Models, contractModel) || !slices.Contains(p["codex"].Models, contractCodexModel) {
+					t.Fatalf("registered models after the failed read: claude %v, codex %v", p["claude"].Models, p["codex"].Models)
+				}
+			}
+			registered()
+			cmd := mappedPress(t, "use")
+			if when == "press" {
+				down.Store(true)
+				got := mappedBand(t, contractKey, cmd)
+				if got.Get(`acks.#(command_id=="first").reason`).Str != core.StepUnchecked || got.Get("sessions.same.route").Exists() ||
+					got.Get("sessions.same.fallback.status").Str != "pending" {
+					t.Fatalf("press without a registration read: %s %s", got.Get("acks"), got.Get("sessions.same.fallback"))
+				}
+				registered()
+				down.Store(false)
+				cmd["command_id"] = "again"
+				if got := mappedBand(t, contractKey, cmd); got.Get(`acks.#(command_id=="again").status`).Str != "applied" {
+					t.Fatalf("press once the host answers: %s", got.Get("acks"))
+				}
+			} else {
+				if mappedBand(t, contractKey, cmd).Get("acks.0.status").Str != "applied" {
+					t.Fatal("choice unavailable")
+				}
+				down.Store(true)
+				err := postIdentity(t.Context(), s.url+messages, mainClaude, nativeHeaders(messages, contractKey))
+				if err == nil || !strings.Contains(err.Error(), "HTTP 400,") {
+					t.Fatalf("expected stop before auth selection, got %v", err)
+				}
+				got := mappedBand(t, contractKey, nil)
+				if got.Get("sessions.same.fallback.status").Str != "accepted" || !got.Get("sessions.same.route").Exists() {
+					t.Fatalf("dispatch without a registration read: %s", got.Get("sessions.same"))
+				}
+				registered()
+				if calls.Load() != 1 {
+					t.Fatalf("the crossing reached upstream: %d writes", calls.Load())
+				}
+				down.Store(false)
+				sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
+				if got := s.servedBy(t, 2); got != "X" || calls.Load() != 2 {
+					t.Fatalf("once the host answers the route served on %q, writes %d", got, calls.Load())
+				}
 			}
 		})
 	}

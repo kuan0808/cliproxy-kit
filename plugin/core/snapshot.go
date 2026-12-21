@@ -32,6 +32,7 @@ type Command struct {
 	// Client is who sent it, as the proxy knows its key (see State.Client); never the band's say.
 	Client        string       `json:"-"`
 	OfferRegistry []Registered `json:"-"` // from the host, never the wire
+	OfferUnread   bool         `json:"-"` // the host did not answer that read
 }
 
 // Ack is the outcome of one command, published in the snapshot.
@@ -920,7 +921,8 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 				s.registry = registrations(cmd.OfferRegistry)
 			}
 			a = s.ownedCommandLocked(root, OwnedCommand{CommandID: cmd.CommandID, Action: cmd.Action,
-				Account: cmd.AuthID, Generation: cmd.Generation, boot: cmd.BootID, model: cmd.Model, provider: cmd.Provider, source: cmd.Source, episode: cmd.Episode}, now)
+				Account: cmd.AuthID, Generation: cmd.Generation, boot: cmd.BootID, model: cmd.Model, provider: cmd.Provider, source: cmd.Source, episode: cmd.Episode,
+				unread: cmd.OfferUnread}, now)
 		}
 		answer = &Ack{CommandID: a.CommandID, Session: session, Status: a.Status, Reason: a.Reason, At: a.At,
 			Generation: &a.Generation, ExpiresAt: a.ExpiresAt}

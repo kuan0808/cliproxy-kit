@@ -180,6 +180,8 @@ func (s *State) answerOfferLocked(root string, sess *session, cmd OwnedCommand, 
 		return "expired"
 	case cmd.source != sess.RequestedModel || cmd.source != q.Source || cmd.provider != q.Provider || cmd.model != q.Model:
 		return OfferModelChanged
+	case cmd.Action == UseOffer && cmd.unread:
+		return StepUnchecked
 	}
 	current := s.bandOfferLocked(root, cmd.source, now)
 	if current == nil || current.Status != "pending" || current.Episode != cmd.episode {

@@ -36,6 +36,7 @@ type OwnedCommand struct {
 	Generation *uint64 `json:"generation"`
 	// Only the authenticated band supplies these. /session still takes switch alone.
 	boot, model, source, provider, episode string
+	unread                                 bool
 }
 
 // OwnedAck is the outcome of one command.

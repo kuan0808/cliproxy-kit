@@ -398,6 +398,7 @@ func ContextNeed(input int) int { return input + outputReserveTokens }
 // InterceptInput is the part of a request about to run upstream that the core needs.
 type InterceptInput struct {
 	OfferRegistry                     []Registered // host registrations read for this crossing
+	OfferUnread                       bool         // the host did not answer that read
 	Session                           string       // Claude Code's own session id
 	Canonical                         string       // the proxy's id of the request's thread of the session, "" when not known
 	TraceID                           string       // id of the inbound HTTP request, shared with its usage records
@@ -581,6 +582,9 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 			s.registry = registrations(in.OfferRegistry)
 		}
 		reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, need, in.Facts, now)
+		if reason == "" && in.OfferUnread {
+			return InterceptDecision{Terminate: true, Message: "quota-pilot: cannot read the Codex model registrations now. Try again."}
+		}
 		if reason == StepTransferOff && s.transferOffLocked(root, r) {
 			reason = ""
 		}

@@ -333,7 +333,7 @@ The two route codes are the exception. Intercept stops
 that turn, so the preview's decision for it has `outcome: stop`, no model, no account and no rows;
 its `reason_code` is `route_suspended`, `route_no_account`, `route_too_long` or
 `route_context_unknown`, `provider` and `model` name the route's target, and `leave` says how the
-session leaves the route, as the stopped turn tells it: `back` (Back in the band) for a Claude Code
+session leaves the route, as the stopped turn tells it: `back` in the band for a Claude Code
 session, `new_session` for a Codex session, which has no band. The named model and draft previews carry
 these route stops in the decision. The separate `/band` and `/session` stop fields report
 account availability and do not predict interception of a held route.
@@ -395,6 +395,7 @@ generation, episode, requested model, rule through the chosen step, receiver, re
 serving accounts, transfer mode, fresh exhaustion, payer precedence, quota and context fit.
 The press and the before-auth interceptor each read `host.auth.models` directly.
 A missing or unreadable registration cannot authorize a transfer from a cached list.
+An unanswered read refuses only that press or request; the shared registry keeps its last answer.
 A changed choice expires and stays on the band until **OK** or a new episode. A refusal
 or `back` suppresses the same question across polls and restart. A confirmed refill or
 new quota cycle ends the episode; the answer then no longer suppresses a later question,
@@ -424,7 +425,7 @@ affect the whole session and neither guarantees tool support after translation.
 | `manual` | Hidden | Available | Runs |
 | `off` | Hidden | Hidden for another provider | Suspended |
 
-Back stays available. Only `suggest` accepts a positive reminder threshold.
+`back` stays available. Only `suggest` accepts a positive reminder threshold.
 See [ADR-0015](adr/0015-ordered-replacements-and-confirmation.md) and the
 [manual route tests](../scripts/test_manual_routes.py).
 
@@ -1508,7 +1509,7 @@ it asks for keys; one without a key sent before that, answered late, does not op
 band's snapshot carries opaque account ids and no emails or paths.
 
 Before the first success, an accepted key can name an unowned session and read its band
-snapshot, but the plugin rejects switch, route and Back commands.
+snapshot, but the plugin rejects switch, route and `back` commands.
 [`Observe`](../plugin/core/state.go) sets the band's owner for the session root on the first
 successful usage record with an account. Even a side request or child session can establish
 that owner. From then on, only the owner's key can read, name or control that session through
@@ -2182,7 +2183,7 @@ Context, cache and model come from Claude Code itself, so the rest works either 
   price of that TTL, against the cache-read price warm. A model without a known price shows tokens
   only. The cache meter starts only after a reply that read or wrote the cache.
 - **Moves.** With a warm cache at or above `confirmColdAbove` tokens (0 for any size), the band
-  shows the cost and asks before an account switch, a route or Back. With `hand off first`, the
+  shows the cost and asks before an account switch, a route or `back`. With `hand off first`, the
   band waits up to ten minutes for the new session to appear in the snapshot before sending
   the command for that session.
 - **Handoff.** Claude writes a note over the conversation from its cache (`$.model.fork`), in fixed
@@ -2212,7 +2213,7 @@ border `#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#45962
 The [client checks](../scripts/test_client_gate.py) exercise CLIProxyAPI 8.0.66, 8.0.69 and
 8.1.23 with synthetic accounts. The plugin tests build against the pinned SDK and run the
 same library with the newest tested host. [Manual routes](../scripts/test_manual_routes.py)
-exercise the band alert, dynamic menu and Back.
+exercise the band alert, dynamic menu and `back`.
 
 Automatic replacement needs an authenticated caller scope on the native main turn.
 An automatic payer additionally needs the request and account pick to be joined.
