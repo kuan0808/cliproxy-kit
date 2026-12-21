@@ -2687,6 +2687,11 @@ describe('stop reasons', () => {
       expect(row?.acts).toEqual([])
     }
     expect(top({ ...SNAP, sessions: {}, stop: resting }, SESSION, at)?.title).not.toContain('14:25')
+    // Seconds past the minute round up, as the plugin's reason says it: never a minute early.
+    const late = { ...resting, retry_at: new Date(at + 37_000).toISOString() }
+    expect(top({ ...SNAP, sessions: {}, stop: late }, SESSION, at - 8 * 60_000)?.title).toBe(
+      'All accounts resting. Earliest retry 14:26. Starting now may still use a resting account.'
+    )
   })
 
   test("the session's own warnings go first, and the stop goes before a note", () => {

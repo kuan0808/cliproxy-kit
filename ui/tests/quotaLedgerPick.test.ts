@@ -252,6 +252,18 @@ describe('the chosen model preflight', () => {
     }
   });
 
+  test('the retry clock rounds up to the minute, as the plugin says it', () => {
+    // Never a minute before an account can serve: 00:02:20 and 00:02:37 both read 00:03.
+    for (const [retry, clock] of [
+      ['2026-10-04T00:02:20Z', '00:03'],
+      ['2026-10-04T00:02:37Z', '00:03'],
+      ['2026-10-04T00:02:00Z', '00:02'],
+    ]) {
+      const words = text(panel(buildLedgerPick(heldBack('cooling', retry))));
+      expect(words).toContain(`Proxy cooldown. Earliest retry ${clock}.`);
+    }
+  });
+
   test('a mix of causes counts each and keeps the pick only beside a rest', async () => {
     const mixed = (counts: Record<string, number>, retry: string | undefined) =>
       viewWith((raw) => {

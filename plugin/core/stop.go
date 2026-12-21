@@ -156,7 +156,7 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 	}
 	retry := "Check again before starting."
 	if !d.RetryAt.IsZero() {
-		retry = "Earliest retry " + d.RetryAt.Format("Jan 2, 15:04") + " UTC."
+		retry = "Earliest retry " + retryMinute(d.RetryAt).Format("Jan 2, 15:04") + " UTC."
 	}
 	switch {
 	case n.causes() > 1:
@@ -185,6 +185,16 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 		return stop(StopNoOffer, "No account offer available. Check again later.")
 	}
 	return nil
+}
+
+// retryMinute is at rounded up to the next whole minute unless it is already on one, the minute a
+// retry time is said in: never one before an account can serve, and the same minute the page, the
+// band and the terminal command show for the same retry_at.
+func retryMinute(at time.Time) time.Time {
+	if m := at.Truncate(time.Minute); m.Before(at) {
+		return m.Add(time.Minute)
+	}
+	return at
 }
 
 // ratedLocked says c's last refusal was a rate limit for model within the lookback, so the proxy's

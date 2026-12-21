@@ -7,6 +7,7 @@ Run quota-session --help for the details."""
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -141,7 +142,8 @@ def stop_line(stop, now):
     at = instant(stop.get('retry_at'))
     retry = 'Check again before starting.'
     if at is not None and at > now:
-        local = datetime.datetime.fromtimestamp(at)
+        # Up to the whole minute, as every retry time is said: never a minute before the deadline.
+        local = datetime.datetime.fromtimestamp(math.ceil(at / 60) * 60)
         same_day = local.date() == datetime.datetime.fromtimestamp(now).date()
         clock = local.strftime('%H:%M') if same_day else f"{local.strftime('%b')} {local.day}, {local.strftime('%H:%M')}"
         retry = f'Earliest retry {clock}.'

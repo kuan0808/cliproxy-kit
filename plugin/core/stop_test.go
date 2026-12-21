@@ -389,6 +389,45 @@ func TestPoolPreflightUsesTheRequestedModel(t *testing.T) {
 	check(in, 0, "", time.Time{})
 }
 
+// The reason names the retry minute rounded up, never one before an account can serve, while
+// retry_at keeps the exact instant: a cooldown ending 12:03:37 is said as 12:04, as the page, the
+// band and the terminal command round it, and one ending on 12:03:00 stays 12:03.
+func TestStopReasonRoundsTheRetryMinuteUp(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		rest  bool
+		after time.Duration // from 12:00:00 UTC, when the cooldown or the rest ends
+		said  string
+	}{
+		{"cooldown seconds past the minute", false, 3*time.Minute + 37*time.Second, "Proxy cooldown. Earliest retry Oct 4, 12:04 UTC."},
+		{"cooldown a millisecond past the minute", false, 3*time.Minute + time.Millisecond, "Proxy cooldown. Earliest retry Oct 4, 12:04 UTC."},
+		{"cooldown on the minute", false, 3 * time.Minute, "Proxy cooldown. Earliest retry Oct 4, 12:03 UTC."},
+		{"rest seconds past the minute", true, 6*time.Minute + 37*time.Second, "All accounts resting. Earliest retry Oct 4, 12:07 UTC. Starting now may still use a resting account."},
+		{"rest across midnight", true, 11*time.Hour + 59*time.Minute + 30*time.Second, "All accounts resting. Earliest retry Oct 5, 00:00 UTC. Starting now may still use a resting account."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			s.UpdateInventory(inventory)
+			s.UpdateRegistry(registered(opus))
+			setQuota(s, c, claudes[0], 0.9, 0.5, 24*time.Hour)
+			setQuota(s, c, claudes[1], 0.9, 0.5, 4*24*time.Hour)
+			end := c.t.Add(tc.after)
+			if tc.rest {
+				// restOn rests for 5 min from its second failure, a minute after its first.
+				c.add(tc.after - 6*time.Minute)
+				restOn(s, c, claudes[0])
+				restOn(s, c, claudes[1])
+			} else {
+				coolDown(s, c, tc.after, claudes[0], claudes[1])
+			}
+			got := stopOf(t, s)
+			if got == nil || !got.RetryAt.Equal(end) || got.Reason != tc.said {
+				t.Fatalf("stop %+v, want retry_at %v said %q", got, end, tc.said)
+			}
+		})
+	}
+}
+
 func TestRecoveryTimelineThroughPreflight(t *testing.T) {
 	p := newPool(credA.ID)
 	s, c := p.s, p.c

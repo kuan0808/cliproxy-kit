@@ -159,7 +159,8 @@ const mixedCauses: [keyof NonNullable<SnapStop['counts']>, string][] = [
 
 /** When a stop's retry comes on the local clock: "14:20", or "Dec 22, 14:20" on another day. */
 function localDeadline(at: number, now: number) {
-  const d = new Date(at)
+  // Up to the whole minute, as every retry time is said: never a minute before the deadline.
+  const d = new Date(Math.ceil(at / 60_000) * 60_000)
   const day = d.toDateString() === new Date(now).toDateString()
   return at > now ? d.toLocaleTimeString('en', {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',

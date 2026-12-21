@@ -154,15 +154,19 @@ for s, line in cases:
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], f'one read, no command: {seen}')
     check(KEY not in out + err, 'the key never shows')
 
-# Even on a short deadline, use the local clock without promising eligibility.
-at = time.time() + 8 * 60
-answers[BASE + 'session'] = (200, doc(stop=stop('all_resting', retry_at=datetime.datetime.fromtimestamp(at, datetime.timezone.utc).isoformat())))
-local = datetime.datetime.fromtimestamp(at)
-clock = local.strftime('%H:%M') if local.date() == datetime.date.today() else f"{local.strftime('%b')} {local.day}, {local.strftime('%H:%M')}"
-for lang in ['en_US.UTF-8', 'zh_TW.UTF-8', 'ru_RU.UTF-8']:
-    code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
-    want = f'All accounts resting. Earliest retry {clock}. Starting now may still use a resting account.'
-    check(want in out and 'nothing was sent' not in out.lower(), f'{lang}: {out!r}')
+# Even on a short deadline, use the local clock without promising eligibility. The minute is
+# rounded up, as the plugin's reason, the page and the band say it: a retry 37 s past a minute is
+# the next minute, never the one before an account can serve, and one on the minute stays.
+minute = (int(time.time()) // 60 + 8) * 60
+for past, shown in [(37, minute + 60), (0, minute)]:
+    at = minute + past
+    answers[BASE + 'session'] = (200, doc(stop=stop('all_resting', retry_at=datetime.datetime.fromtimestamp(at, datetime.timezone.utc).isoformat())))
+    local = datetime.datetime.fromtimestamp(shown)
+    clock = local.strftime('%H:%M') if local.date() == datetime.date.today() else f"{local.strftime('%b')} {local.day}, {local.strftime('%H:%M')}"
+    for lang in ['en_US.UTF-8', 'zh_TW.UTF-8', 'ru_RU.UTF-8']:
+        code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
+        want = f'All accounts resting. Earliest retry {clock}. Starting now may still use a resting account.'
+        check(want in out and 'nothing was sent' not in out.lower(), f'{lang} +{past}s: {out!r}')
 
 # A route the proxy does not follow is shown with its note.
 kept = doc()

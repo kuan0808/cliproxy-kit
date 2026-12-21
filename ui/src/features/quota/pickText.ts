@@ -32,11 +32,15 @@ export function updatedText(t: TFunction, atMs: number, now: number, locale?: st
   return t('quota_ledger.updated_relative', { when: formatRelativeInstant(atMs, now, locale) });
 }
 
-/** Display the local deadline, including the date when it crosses midnight. */
+/**
+ * Display the local deadline, including the date when it crosses midnight. It rounds up to the
+ * whole minute, as every retry time is said, so it never names a minute before the deadline.
+ */
 export function retryWhen(at: number, now: number, locale?: string) {
-  return new Date(at).toDateString() === new Date(now).toDateString()
-    ? formatTime(at, locale)
-    : formatDayTime(at, locale);
+  const minute = Math.ceil(at / 60_000) * 60_000;
+  return new Date(minute).toDateString() === new Date(now).toDateString()
+    ? formatTime(minute, locale)
+    : formatDayTime(minute, locale);
 }
 
 /** A stop after which the original order still gives a resting account, so the pick is said. */
