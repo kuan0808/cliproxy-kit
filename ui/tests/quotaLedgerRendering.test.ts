@@ -795,6 +795,28 @@ describe('what the plugin is still confirming or could not read', () => {
   const scoped = { scope: 'shared', duration_seconds: 604800 };
   const staleMark = '<span aria-hidden="true">~</span><span class="srOnly"> stale</span>';
 
+  test('an idle 5-hour window has no reset pending; a reset passed and not read again is unknown', () => {
+    const meter = (markup: string, label: string) => {
+      const start = markup.indexOf(`data-label="${label}"`);
+      return markup.slice(start, markup.indexOf('class="track"', start));
+    };
+    const markup = variant((raw) => {
+      const bob = bobOf(raw);
+      raw.providers.claude.credentials = [bob as (typeof raw.providers.claude.credentials)[0]];
+      for (const w of bob.windows as Record<string, unknown>[]) {
+        // Claude sends no reset for a 5-hour window that is not running.
+        if (w.kind === '5h') Object.assign(w, { remaining: 1, reset_at: '0001-01-01T00:00:00Z' });
+        if (w.kind === '7d') w.reset_at = new Date(NOW_MS - 60 * 60_000).toISOString();
+      }
+    });
+    const idle = meter(markup, '5-hour');
+    expect(idle).toContain('0%');
+    expect(idle).toContain('>No reset pending<');
+    const passed = meter(markup, 'Weekly');
+    expect(passed).toContain('>Reset unknown<');
+    expect(passed).not.toContain('No reset pending');
+  });
+
   test('after idle refresh the old week stays marked stale while the new reading confirms', () => {
     const markup = weeklyWith({
       ...scoped,

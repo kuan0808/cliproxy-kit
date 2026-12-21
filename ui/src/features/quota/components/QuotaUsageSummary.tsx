@@ -366,7 +366,7 @@ function RangeBlock({
   // What the range used, and from when it is logged, in one line: among all providers on the
   // provider's head.
   const figure = [
-    t('quota_usage.range_used'),
+    t(noteKey('range_used', usage.kind), { model: modelOf(usage.kind) }),
     !block.known ? '—' : anyUnread || block.unread.length || block.unplaced > 0
       ? t('quota_usage.partial_used', { value: formatShare(block.used) })
       : formatShare(block.used),

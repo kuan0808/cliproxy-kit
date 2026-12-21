@@ -1143,7 +1143,12 @@ function LedgerMeter({
           </span>
         ) : (
           <span className={styles.meterReset} title={reset?.title}>
-            {reset?.text ?? t('quota_ledger.no_reset')}
+            {reset?.text ??
+              t(
+                quotaWindow.resetAtMs === null
+                  ? 'quota_ledger.no_reset'
+                  : 'quota_ledger.reset_unknown'
+              )}
           </span>
         )}
       </div>

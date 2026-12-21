@@ -590,7 +590,7 @@ describe('the extra usage line', () => {
     for (const [code, words] of [
       ['extra_usage_used_up', 'On · limit reached'],
       ['extra_usage_left_unknown', 'On · remaining unknown'],
-      ['extra_usage_unverified', 'Verify account'],
+      ['extra_usage_unverified', 'Unconfirmed'],
       ['extra_usage_absent', 'Unavailable'],
       ['extra_usage_unread', 'No reading yet'],
       ['extra_usage_from_later', 'Unavailable'],

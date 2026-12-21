@@ -1023,6 +1023,8 @@ describe('usage view', () => {
     expect(markup).toContain('Share of one weekly Fable quota');
     expect(markup).toMatch(/aria-label="[^"]+: 16% of a weekly Fable quota · /);
     expect(markup).not.toMatch(/aria-label="[^"]+: 16% of a weekly quota · /);
+    expect(markup).toContain('Fable weekly quota used per seat (sum) · ');
+    expect(markup).not.toContain('>Weekly quota used per seat (sum)');
     // The folded tokens name the period as its control does.
     expect(markup).toContain('Tokens<span>7 days</span>');
   });
