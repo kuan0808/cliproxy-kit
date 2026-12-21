@@ -1214,10 +1214,10 @@ describe('usage view', () => {
     });
     // Its own chip names the product, even with one sign-in.
     expect(markup).toMatch(/aria-pressed="true"><span class="icon"><img[^>]*\/><\/span>Gemini API</);
-    expect(markup).toContain('<strong>8 requests</strong><span>2 failed</span>');
-    expect(markup).toContain('Quota unknown');
-    expect(markup).toContain('Only requests through the proxy count. Gemini API gives no quota reading');
-    expect(markup).toContain('With quota unknown, request counts and tokens are kept');
+    expect(markup).toContain('8 attempts · 2 failed');
+    expect(markup).toContain('Usage through this proxy only');
+    expect(markup).not.toContain('How these numbers are made');
+    expect(markup.split('Gemini API')).toHaveLength(2);
     // No current window, no quota column and no switch to one; no chart of shares.
     expect(markup).not.toContain('Current window');
     expect(markup).not.toContain('aria-label="Table columns"');

@@ -331,7 +331,7 @@ export function UsageTable({
   );
 
   return (
-    <div className={styles.tableBlock}>
+    <div className={styles.tableBlock} data-observed-usage={tokensOnly || undefined}>
       <div className={styles.tableBar}>
         <h3 className={styles.tableTitle}>
           {t('quota_usage.table_title')}
@@ -487,7 +487,13 @@ export function UsageTable({
                       />
                       <span className={styles.projectText}>
                         <span className={styles.projectName}>{projectLabel(t, project.name)}</span>
-                        <ProjectSummary summary={summary} />
+                        {tokensOnly && summary.sessions > 0 && !summary.none ? (
+                          <span className={styles.projectSummary}>
+                            {t('quota_usage.sessions', { count: summary.sessions })}
+                          </span>
+                        ) : (
+                          <ProjectSummary summary={summary} />
+                        )}
                       </span>
                     </button>
                   </span>

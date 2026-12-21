@@ -36,7 +36,7 @@ interface LocalProps {
   choices: LocalChoices;
   onChange: (next: LocalChoices) => void;
   /** Opens Usage, where Gemini's requests through the proxy show. */
-  onOpenUsage: () => void;
+  onOpenUsage?: () => void;
 }
 
 export function LocalSection({ models, choices, onChange, onOpenUsage }: LocalProps) {
@@ -245,8 +245,6 @@ export function LocalSection({ models, choices, onChange, onOpenUsage }: LocalPr
         <h2 className={styles.cardTitle} id="local-card-gemini">
           Gemini
         </h2>
-        {/* Three parts that never depend on each other: Gemini CLI's own setup through the proxy,
-            the other ways in, said plainly, and the read-only status beside the extension. */}
         <h3 className={styles.localHead}>{t('quota_settings.local_gemini_cli_head')}</h3>
         <p className={styles.fieldNote}>{t('quota_settings.local_gemini_cli_env')}</p>
         <CopyBlock id="local-gemini-env" text={GEMINI_ENV} />
@@ -254,40 +252,18 @@ export function LocalSection({ models, choices, onChange, onOpenUsage }: LocalPr
           <li>{t('quota_settings.local_gemini_cli_fill')}</li>
           <li>{t('quota_settings.local_gemini_cli_auth')}</li>
         </ol>
-        <p className={styles.fieldNote}>{t('quota_settings.local_gemini_cli_file')}</p>
         <p className={styles.fieldNote}>{t('quota_settings.local_gemini_cli_undo')}</p>
-
-        <h3 className={styles.localHead}>{t('quota_settings.local_gemini_other_head')}</h3>
-        <ul className={styles.localSteps} id="local-gemini-unsupported">
-          <li>{t('quota_settings.local_gemini_google_login')}</li>
-          <li>{t('quota_settings.local_gemini_vertex')}</li>
-          <li>{t('quota_settings.local_gemini_clients')}</li>
-        </ul>
-
-        <h3 className={styles.localHead}>{t('quota_settings.local_gemini_status_head')}</h3>
-        <p className={styles.fieldNote}>{t('quota_settings.local_gemini_usage')}</p>
-        <p className={styles.fieldNote}>{t('quota_settings.local_gemini_session')}</p>
-        <div className={styles.buttons}>
+        <p className={styles.fieldNote}>{t('quota_settings.local_gemini_other')}</p>
+        {onOpenUsage && (
           <button
             type="button"
             id="local-gemini"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary"
             onClick={onOpenUsage}
           >
             {t('quota_settings.local_gemini_open')}
           </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled
-            aria-describedby="local-gemini-why"
-          >
-            {t('quota_settings.local_gemini_extension')}
-          </button>
-        </div>
-        <p className={styles.fieldNote} id="local-gemini-why">
-          {t('quota_settings.local_gemini_why')}
-        </p>
+        )}
       </section>
 
       <p className={styles.muted}>{t('quota_settings.local_own')}</p>

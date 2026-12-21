@@ -189,7 +189,9 @@ a model request. If all accounts rest, starting now may still use a resting acco
 | How a policy would change the pick, or how to set up a client | **Settings** |
 
 [Panel guide](docs/panel.md#in-the-management-panel) · [Serving accounts](docs/panel.md#serving-accounts).
-Quota Pilot records proxied Gemini usage. CLIProxyAPI still chooses the account.
+For Google products, **View usage** opens that product's attempts and failures.
+**Refresh** can also read verified Antigravity Business project limits. Other Google
+sign-ins show usage only. CLIProxyAPI chooses the account.
 
 ### For agents
 

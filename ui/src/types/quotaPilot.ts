@@ -105,20 +105,17 @@ export interface QuotaPilotSnapshot {
   sessions: QuotaPilotSessionInUse[];
   /** Which settings run (docs/architecture.md, "Policy files"). */
   policy: QuotaPilotPolicyStatus | null;
-  /**
-   * Providers the proxy holds sign-ins of and quota-pilot reads no quota of (the Gemini API,
-   * Interactions, Vertex, AI Studio, Antigravity, Code Assist), each apart, by host provider name.
-   */
+  /** Google observations never participate in a pick. */
   observed: Record<string, QuotaPilotObserved>;
 }
 
-/** A control quota-pilot gives a provider it reads, and the proof it waits for here. */
-export interface QuotaPilotObservedControl {
-  control: 'quota' | 'account' | 'replacement';
-  needs: string[];
+export interface ProjectQuota {
+  project: number;
+  state: 'fresh' | 'partial' | 'unauthenticated' | 'denied' | 'temporary' | 'stale';
+  readAt: number;
+  buckets: { bucket: string; window: string; remaining: number; reset: number }[];
 }
 
-/** What the proxy holds of a provider quota-pilot reads no quota of; never a reading. */
 export interface QuotaPilotObserved {
   /** Enabled sign-ins; no identity groups them into accounts. */
   accounts: number;
@@ -129,8 +126,7 @@ export interface QuotaPilotObserved {
   projects: number;
   /** Enabled sign-ins that report no project. */
   noProject: number;
-  /** Every one unavailable: counts of what the proxy sent prove none. */
-  controls: QuotaPilotObservedControl[];
+  quota: ProjectQuota[];
 }
 
 /** A policy problem: a path of schema names and positions, and a code; never a value sent. */
@@ -520,7 +516,7 @@ export interface QuotaPilotUsageProvider {
   provider: string;
   /** Accounts in use first, then routing order. */
   accounts: QuotaPilotUsageAccount[];
-  /** quota-pilot reads none of its quota: only its requests, failures and tokens are known. */
+  /** Usage reports only attempts, failures and tokens for this product. */
   observed: boolean;
 }
 

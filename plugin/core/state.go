@@ -177,6 +177,7 @@ type Cred struct {
 
 // CredInfo is the inventory the host reports for a credential.
 type CredInfo struct {
+	ProjectUpdatedAt                      time.Time // Host change marker for Google project observations only.
 	ID, Index, Provider, Email, ProjectID string
 	Disabled, Unavailable                 bool
 	NextRetryAfter                        time.Time
@@ -427,7 +428,10 @@ type State struct {
 	// read. In memory only.
 	registry map[string]Registered
 	// A pick can add a credential without proving inventory membership.
-	inventory map[string]CredInfo
+	inventory     map[string]CredInfo
+	projects      map[string]ProjectQuota
+	projectNumber int
+	projectAccess map[string]*ProjectAccess
 	// The retry rule (retry.go), by binding and model: the episodes running; the bindings marked
 	// `hung`, whose account a pick skips; when a pick last answered another account (the takeover
 	// boundary); when a pick last answered the bound account with no record of that attempt yet.
@@ -923,6 +927,8 @@ func (s *State) InvalidateInventory() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.inventory = nil
+	s.projects = nil
+	s.projectAccess = nil
 }
 
 // UpdateInventory merges the host's credential list.
@@ -934,9 +940,17 @@ func (s *State) UpdateInventory(list []CredInfo) {
 		info.Provider = strings.ToLower(info.Provider)
 		if _, duplicate := inventory[info.ID]; duplicate || info.ID == "" || info.Provider == "" {
 			s.inventory = nil
+			s.projects = nil
+			s.projectAccess = nil
 			return
 		}
 		inventory[info.ID] = info
+	}
+	for project, access := range s.projectAccess {
+		if inventory[access.login.ID] != access.login {
+			delete(s.projectAccess, project)
+			delete(s.projects, project)
+		}
 	}
 	s.inventory = inventory
 	for _, info := range inventory {

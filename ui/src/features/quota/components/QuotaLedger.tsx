@@ -9,6 +9,7 @@
  */
 
 import type { TFunction } from 'i18next';
+import { bumpUsageVersion } from '../usageRefresh';
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -87,7 +88,7 @@ export interface QuotaLedgerProps {
   onOpenUsage?: (provider: string) => void;
 }
 
-/** The providers whose sign-ins the proxy holds but whose quota is not read, the tab and search shown. */
+/** Google products with enabled sign-ins in this tab. */
 function observedShown(
   snapshot: QuotaPilotSnapshot | null,
   tab: QuotaTabId,
@@ -105,7 +106,7 @@ export function QuotaLedger(props: QuotaLedgerProps) {
   const [chosenSession, setSession] = useState('');
   const timeline = useQuotaPilotTimeline('7d');
   const live = props.snapshot.status === 'live' ? props.snapshot.snapshot : null;
-  // What the proxy sent for a provider whose quota is not read, over the last 7 days.
+  // Attempts through this proxy in the last 7 days.
   const observed = useQuotaPilotUsage(live && Object.keys(live.observed).length ? 'all' : '', '7d');
   const session = previewedSession(live?.sessions ?? [], choice, chosenSession);
   const pick = useQuotaPilotPick(choice, session, live?.generatedAtMs ?? null);
@@ -131,7 +132,9 @@ export function QuotaLedger(props: QuotaLedgerProps) {
       onSession={setSession}
       pick={pick}
       cooling={cooling}
-      observedSeen={observed.status === 'ready' ? seenOf(observed.usage.attempts.paths) : null}
+      observedSeen={
+        observed.status === 'ready' && !observed.failure ? seenOf(observed.usage.attempts.paths) : null
+      }
     />
   );
 }
@@ -211,6 +214,7 @@ export function QuotaLedgerView({
     name: showEmails ? row.email || row.fileName : row.label,
     file: showEmails ? row.fileName : maskFileName(row.fileName, row.email),
   });
+  const orders = live && ledger.groups.length ? Object.entries(live.config.fallbackMap) : [];
   const needle = search.trim().toLowerCase();
   const observed = observedShown(live, tab, (p) => getTypeLabel(t, p)).filter(
     ([provider]) => !needle || getTypeLabel(t, provider).toLowerCase().includes(needle)
@@ -233,7 +237,7 @@ export function QuotaLedgerView({
         </p>
       )}
       {/* A Google product's tab has no pick to preview: the proxy picks its sign-ins. */}
-      {live && !live.observed[tab] && (
+      {live && !live.observed[tab] && ledger.groups.length > 0 && (
         <PickPanel
           snapshot={live}
           choice={choice}
@@ -255,11 +259,11 @@ export function QuotaLedgerView({
         </div>
       ) : !live ? (
         <EmptyState
-          title={t('quota_ledger.unavailable_title')}
-          description={
-            snapshot.status === 'unavailable'
-              ? t('quota_ledger.unavailable_desc', { why: failureText(t, snapshot.failure) })
-              : undefined
+          title={snapshot.status === 'unavailable' ? failureText(t, snapshot.failure) : ''}
+          action={
+            <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
+              {t('quota_settings.retry')}
+            </button>
           }
         />
       ) : ledger.groups.length === 0 && observed.length === 0 ? (
@@ -287,17 +291,35 @@ export function QuotaLedgerView({
           />
         ))
       )}
-      {live &&
-        observed.map(([provider, o]) => (
-          <ObservedCard
-            key={provider}
-            provider={provider}
-            observed={o}
-            seen={observedSeen ? (observedSeen[provider] ?? { attempts: 0, failed: 0 }) : null}
-            resolvedTheme={resolvedTheme}
-            onOpenUsage={onOpenUsage}
-          />
-        ))}
+      {observed.length > 0 && (
+        <section className={styles.card}>
+          <h2 className={styles.googleTitle}>{t('quota_ledger.observed_period')}</h2>
+          {[true, false].map((hasQuota) => {
+            const rows = observed.filter(([, o]) => Boolean(o.quota.length) === hasQuota);
+            if (!rows.length) return null;
+            return (
+              <div key={String(hasQuota)}>
+                {!hasQuota && (
+                  <p className={styles.groupNote}>{t('quota_ledger.observed_usage_only')}</p>
+                )}
+                {rows.map(([provider, o]) => (
+                  <ObservedRow
+                    key={provider}
+                    provider={provider}
+                    observed={o}
+                    now={now}
+                    seen={
+                      observedSeen ? (observedSeen[provider] ?? { attempts: 0, failed: 0 }) : null
+                    }
+                    resolvedTheme={resolvedTheme}
+                    onOpenUsage={onOpenUsage}
+                  />
+                ))}
+              </div>
+            );
+          })}
+        </section>
+      )}
 
       {live && (
         <footer className={styles.foot}>
@@ -311,7 +333,7 @@ export function QuotaLedgerView({
                   })}
             </p>
           )}
-          {Object.entries(live.config.fallbackMap).map(([from, steps]) => (
+          {orders.map(([from, steps]) => (
             <span key={from} className={styles.footOrder}>
               <span>{t('quota_ledger.fallback_order', { source: fallbackSource(t, from) })}</span>
               {steps.map(({ provider, model, stop, offer, after }, index) => {
@@ -348,12 +370,12 @@ export function QuotaLedgerView({
             </span>
           ))}
           <span className={styles.footEnd}>
-            <ToggleSwitch
+            {ledger.groups.length > 0 && <ToggleSwitch
               name="show-emails"
               checked={showEmails}
               onChange={onShowEmailsChange}
               label={t('quota_ledger.show_emails')}
-            />
+            />}
             {onOpenSettings && (
               <button
                 type="button"
@@ -412,77 +434,95 @@ function ProviderName({ provider, resolvedTheme }: { provider: string; resolvedT
   );
 }
 
-/**
- * A provider whose sign-ins the proxy holds but whose quota is not read: what the proxy sent
- * through them, and for each control what it waits on. Nothing here is a share of a limit.
- */
-function ObservedCard({
+function ObservedRow({
   provider,
   observed,
+  now,
   seen,
   resolvedTheme,
   onOpenUsage,
 }: {
   provider: string;
   observed: QuotaPilotObserved;
+  now: number;
   seen: Seen | null;
   resolvedTheme: ResolvedTheme;
   onOpenUsage?: (provider: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const facts = [
     t('quota_ledger.observed_signins', { count: observed.accounts }),
     observed.projects > 0 && t('quota_ledger.observed_projects', { count: observed.projects }),
-    observed.noProject > 0 && t('quota_ledger.observed_no_project', { count: observed.noProject }),
-    observed.unchecked > 0 && t('quota_ledger.observed_unchecked', { count: observed.unchecked }),
     observed.disabled > 0 && t('quota_ledger.observed_disabled', { count: observed.disabled }),
   ].filter(Boolean);
+  const locale = i18n.resolvedLanguage;
+  const instant = (ms: number) =>
+    new Date(ms).toLocaleString(locale, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    });
+  const share = new Intl.NumberFormat(locale, { style: 'percent', maximumSignificantDigits: 6 });
+
   return (
-    <section className={styles.card} aria-label={getTypeLabel(t, provider)} data-observed="true">
-      <header className={styles.cardHead}>
+    <section
+      className={styles.googleRow}
+      aria-label={getTypeLabel(t, provider)}
+      data-observed="true"
+    >
+      <div className={styles.googleName}>
         <ProviderName provider={provider} resolvedTheme={resolvedTheme} />
-        <span className={styles.pill}>{t('quota_ledger.observed_badge')}</span>
-      </header>
-      <p className={styles.groupNote}>
-        {facts.join(' · ')}
-        {observed.projects > 0 && ` · ${t('quota_ledger.observed_project_once')}`}
-      </p>
-      <div className={styles.observedSeen}>
-        <div>
-          <strong>
-            {seen === null
-              ? t('quota_ledger.observed_seen_unread')
-              : seen.attempts > 0
-                ? t('quota_ledger.observed_seen', { count: seen.attempts })
-                : t('quota_ledger.observed_seen_none')}
-            {seen !== null &&
-              seen.failed > 0 &&
-              ` · ${t('quota_ledger.observed_failed', { count: seen.failed })}`}
-          </strong>
-          <span>{t('quota_ledger.observed_host')}</span>
-        </div>
-        {onOpenUsage && (
-          <button type="button" className={styles.pluginLink} onClick={() => onOpenUsage(provider)}>
-            {t('quota_ledger.observed_see_usage')}
-            <span aria-hidden="true">›</span>
-          </button>
-        )}
+        <span>{facts.join(' · ')}</span>
       </div>
-      <div className={styles.observedAnswer}>
-        <strong>{t('quota_ledger.observed_quota_unknown')}</strong>
-        <p>{t('quota_ledger.observed_usage_visible')}</p>
-        {observed.controls.map((control) => (
-          <p key={control.control}>
-            {t('quota_ledger.observed_control', {
-              control: t(`quota_ledger.observed_control_${control.control}`),
-              needs: control.needs
-                .map((need) => t(`quota_ledger.observed_need_${need}`))
-                .join(t('quota_ledger.observed_and')),
-            })}
-          </p>
-        ))}
-        <p>{t('quota_ledger.observed_direct')}</p>
-      </div>
+      <span className={styles.googleAttempts}>
+        {!seen
+          ? t('quota_ledger.observed_unread')
+          : seen.attempts
+            ? t('quota_usage.observed_attempts', { count: seen.attempts })
+            : t('quota_ledger.observed_empty')}
+        {seen && seen.failed > 0 &&
+          ` · ${t('quota_usage.observed_failed', { count: seen.failed })}`}
+      </span>
+      {onOpenUsage && (
+        <button
+          type="button"
+          className={styles.pluginLink}
+          aria-label={t('quota_ledger.observed_link', { provider: getTypeLabel(t, provider) })}
+          onClick={() => onOpenUsage(provider)}
+        >
+          {t('quota_ledger.observed_see_usage')}
+          <span aria-hidden="true">›</span>
+        </button>
+      )}
+      {observed.quota.length > 0 && (
+        <strong className={styles.googleSource}>Antigravity Business</strong>
+      )}
+      {observed.quota.map((q) => {
+        const expired = now - q.readAt >= 300_000;
+        const current = expired ? [] : q.buckets.filter((b) => b.reset > now);
+        const status =
+          current.length === q.buckets.length ? q.state : current.length ? 'partial' : 'stale';
+        return (
+          <div key={q.project} className={styles.googleProject}>
+            <span>{t('quota_ledger.observed_project', { n: q.project })}</span>
+            {status !== 'fresh' && <strong>{t(`quota_ledger.observed_${status}`)}</strong>}
+            {current.map((b) => (
+              <div key={b.bucket + '/' + b.window}>
+                <strong>{b.bucket} · {b.window}</strong>
+                <strong>
+                  {t('quota_ledger.observed_left', { value: share.format(b.remaining) })}
+                </strong>
+                <span>{t('quota_ledger.observed_reset', { time: instant(b.reset) })}</span>
+              </div>
+            ))}
+            {current.length > 0 && (
+              <span>{t('quota_ledger.observed_read', { time: instant(q.readAt) })}</span>
+            )}
+          </div>
+        );
+      })}
     </section>
   );
 }

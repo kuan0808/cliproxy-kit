@@ -64,7 +64,7 @@ export interface QuotaSettingsProps {
   choice: string;
   onChoice: (choice: string) => void;
   /** Opens Usage, from Local tools' Gemini card; absent where there is no Usage to open. */
-  onOpenUsage?: () => void;
+  onOpenUsage?: (provider: string) => void;
   /** Injectable for tests; defaults to the real clock. */
   now?: number;
 }
@@ -249,7 +249,7 @@ export function QuotaSettings({
         ['handoff_prompt', 'local-handoffPrompt', 'local_prompt', 'local_prompt_help'],
         ['quota-pool', 'local-pool-floor', 'local_pool', 'local_pool_floor_help'],
         ['codex statusline quota-session', 'local-codex', 'local_codex_find', 'local_codex_help'],
-        ['gemini', 'local-gemini', 'local_gemini_find', 'local_gemini_usage'],
+        ['gemini', 'local-gemini-env', 'local_gemini_find', 'local_gemini_usage'],
       ] as const
     ).map(([key, id, label, help]) => ({
       key,
@@ -429,7 +429,14 @@ export function QuotaSettings({
 
       {section === 'local' ? (
         // Apart from the draft: usable while it loads, while a save locks it, and on any host.
-        <LocalSection models={all} choices={local} onChange={setLocal} onOpenUsage={onOpenUsage} />
+        <LocalSection
+          models={all}
+          choices={local}
+          onChange={setLocal}
+          onOpenUsage={
+            snapshot?.observed.gemini?.accounts ? () => onOpenUsage('gemini') : undefined
+          }
+        />
       ) : !ready ? (
         <div className={styles.card}>
           {editor.failure ? (
@@ -468,9 +475,11 @@ export function QuotaSettings({
           {snapshot?.observed[tab] ? (
             <div className={styles.card}>
               <h2 className={styles.cardTitle}>
-                {t('quota_ledger.observed_view_title', { provider: getTypeLabel(t, tab) })}
+                {t(snapshot.observed[tab].quota.length
+                  ? 'quota_ledger.observed_host'
+                  : 'quota_ledger.observed_usage_only')}
               </h2>
-              <button type="button" className={styles.link} onClick={onOpenUsage}>
+              <button type="button" className={styles.link} onClick={() => onOpenUsage(tab)}>
                 {t('quota_ledger.observed_see_usage')}
               </button>
               <ObservedRules editor={editor} provider={tab} />
@@ -858,8 +867,6 @@ function ObservedRules({ editor, provider }: { editor: PolicyEditor; provider: s
         {t('quota_settings.observed_rules_title', { provider: name })}
       </h2>
       <div className={styles.answer}>
-        <p className={styles.answerWhy}>{t('quota_settings.observed_rules_why')}</p>
-        <p className={styles.answerLabel}>{t('quota_settings.observed_rules_kept')}</p>
         <ul className={styles.explain}>
           {rules.map(([source, steps]) => (
             <li key={source}>

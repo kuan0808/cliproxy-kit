@@ -88,7 +88,7 @@
 ## Privacy and security
 
 - **One owner.** Every client key of the proxy is trusted. Once the proxy has accepted a key for a
-  request, it reads every account's quota (masked labels, no emails or paths) and each Codex
+  request, it reads Claude and Codex account quota (masked labels, no emails or paths) and each Codex
   account's credit balance. The key on a session's first successful request owns its
   [band controls](architecture.md#management-routes-and-the-page), including naming
   the session and switching accounts. Another key sending the same session id gets the model
@@ -106,6 +106,9 @@
   account and where a new session would most likely go and why. A key can trigger an early
   quota check at most once a minute. With `--session` a key reads one session, only one in
   which its own main turn succeeded and no other key was served.
+- **Antigravity Business.** A management **Refresh** can send a verified project ID
+  and its own bearer to the provider's quota endpoint. The result is in memory only.
+  Client keys cannot trigger or read it. See [Google products](architecture.md#google-products).
 - **Local.** State and usage files stay in `~/.cache/cliproxy-kit/` (mode 0600) of the proxy's user,
   client keys only as hashes. Besides the requests it routes, the plugin calls only the providers'
   own usage and profile endpoints, with the accounts' existing tokens, and DNS for device names.

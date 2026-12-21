@@ -11,6 +11,7 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { bumpUsageVersion } from '../usageRefresh';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useNow } from '@/hooks/useNow';
@@ -94,7 +95,7 @@ export function QuotaUsage({
         view.credentials.length > 1 ? providerScope(provider) : view.credentials[0].id
       )[0];
     if (first) return first;
-    // A provider whose quota is not read is looked at as all its sign-ins together.
+    // Start an observed product on its combined attempts.
     const observed = Object.entries(snapshot.snapshot.observed)
       .filter(([provider, o]) => o.accounts > 0 && (tab === 'all' || provider === tab))
       .map(([provider]) => provider)
@@ -105,7 +106,7 @@ export function QuotaUsage({
     picked && (tab === 'all' || (picked.provider !== '' && picked.provider === tab))
       ? picked.scope
       : fallback;
-  // The provider of a scope whose quota is not read: it has no current window, so the view looks
+  // An observed product has no historical quota allocation, so the view looks
   // over days.
   const scopeProvider = scope.startsWith(providerScope(''))
     ? scope.slice(providerScope('').length)
@@ -179,7 +180,7 @@ export interface QuotaUsageViewProps {
   cards: LensCard[];
   lens: string;
   onLens: (kind: string) => void;
-  /** The provider of a scope whose quota is not read, '' otherwise: its counts, never a share. */
+  /** The product of an observed scope, '' otherwise: its counts, never a share. */
   observed?: string;
   period: UsagePeriod;
   onPeriod: (period: UsagePeriod) => void;
@@ -219,7 +220,11 @@ export function QuotaUsageView({
   const crossing = view === 'crossing' && crossable;
   // Only a report of every provider carries legs; while one loads, a provider's or an account's
   // report is not drawn as crossings.
-  const shown = state.status === 'ready' ? state.usage : loading ? state.latest : null;
+  const previous = state.latest;
+  const sameProduct = previous?.scope === scope && previous.range === period;
+  const shown = state.status === 'ready'
+    ? state.usage
+    : loading && (!observed || sameProduct) ? previous : null;
   const usage = crossing && shown?.mode !== 'all' ? null : shown;
   // The clock ticks by the minute; a report read since is newer, and nothing in it is in the future.
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
@@ -263,17 +268,13 @@ export function QuotaUsageView({
         state.status === 'loading' && <Skeleton height={32} rounded={12} />
       )}
       {observed && usage && !crossing && (
-        <div className={`${styles.lens} ${styles.lensOne}`} role="group" aria-label={t('quota_usage.lens_label')}>
-          <div className={styles.lensCard}>
-            <span className={styles.lensName}>{getTypeLabel(t, observed)}</span>
-            <span className={styles.lensFigure}>
-              <strong>{t('quota_usage.observed_requests', { count: usage.attempts.total })}</strong>
-              {usage.attempts.failed > 0 && (
-                <span>{t('quota_usage.observed_failed', { count: usage.attempts.failed })}</span>
-              )}
-            </span>
-            <span className={styles.lensName}>{t('quota_usage.observed_quota_unknown')}</span>
-          </div>
+        <div className={styles.observedSummary}>
+          <strong>
+            {t('quota_usage.observed_attempts', { count: usage.attempts.total })}
+            {usage.attempts.failed > 0 &&
+              ` · ${t('quota_usage.observed_failed', { count: usage.attempts.failed })}`}
+          </strong>
+          <span>{t('quota_usage.observed_note')}</span>
         </div>
       )}
       {cards.length > 0 && (
@@ -324,7 +325,16 @@ export function QuotaUsageView({
           })}
         </div>
       )}
-      {state.status === 'unavailable' ? (
+      {state.status === 'unavailable' && observed ? (
+        <EmptyState
+          title={failureText(t, state.failure)}
+          action={
+            <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
+              {t('quota_settings.retry')}
+            </button>
+          }
+        />
+      ) : state.status === 'unavailable' ? (
         <EmptyState
           title={t('quota_usage.unavailable_title')}
           description={t('quota_usage.unavailable_desc', { why: failureText(t, state.failure) })}
@@ -353,49 +363,39 @@ export function QuotaUsageView({
                   defaultValue: t('quota_usage.col_share', { window: kindLabel(t, drawn, locale) }),
                 })}
                 controls={lens !== '5h' && periods}
-                lead={
-                  observed ? (
-                    <p className={styles.foot}>
-                      {t('quota_usage.observed_note', { provider: getTypeLabel(t, observed) })}
-                    </p>
-                  ) : (
-                    <UsageChart usage={usage} now={now} />
-                  )
-                }
+                lead={!observed && <UsageChart usage={usage} now={now} />}
                 search={search}
                 now={now}
                 onClearSearch={onClearSearch}
                 tokensOnly={observed !== ''}
               />
-              <UsageTokens usage={usage} />
-              <details className={styles.method}>
-                <summary>{t('quota_usage.method_title')}</summary>
-                {observed ? (
-                  <p>{t('quota_usage.method_observed')}</p>
-                ) : (
+              {(!observed || usage.attempts.total > 0) && <UsageTokens usage={usage} />}
+              {!observed && (
+                <details className={styles.method}>
+                  <summary>{t('quota_usage.method_title')}</summary>
                   <p>{t('quota_usage.method_quota')}</p>
-                )}
-                {cards.length > 0 && <p>{t('quota_usage.method_cards')}</p>}
-                {usage.kind && (
-                  <p>
-                    {t('quota_usage.method_model', { window: kindLabel(t, usage.kind, locale) })}
-                  </p>
-                )}
-                {usage.mode !== 'account' && isWindowRange(usage.range) && (
-                  <p>{t(windowKey('method_total', usage.range))}</p>
-                )}
-                {usage.range === '5h' && <p>{t('quota_usage.method_5h')}</p>}
-                {!isWindowRange(usage.range) && <p>{t('quota_usage.method_range')}</p>}
-                <p>{t('quota_usage.method_tier')}</p>
-                {usage.outside > 0 && (
-                  <p>
-                    {t('quota_usage.method_outside', {
-                      label: t('quota_usage.outside'),
-                      hint: t('quota_usage.outside_hint'),
-                    })}
-                  </p>
-                )}
-              </details>
+                  {cards.length > 0 && <p>{t('quota_usage.method_cards')}</p>}
+                  {usage.kind && (
+                    <p>
+                      {t('quota_usage.method_model', { window: kindLabel(t, usage.kind, locale) })}
+                    </p>
+                  )}
+                  {usage.mode !== 'account' && isWindowRange(usage.range) && (
+                    <p>{t(windowKey('method_total', usage.range))}</p>
+                  )}
+                  {usage.range === '5h' && <p>{t('quota_usage.method_5h')}</p>}
+                  {!isWindowRange(usage.range) && <p>{t('quota_usage.method_range')}</p>}
+                  <p>{t('quota_usage.method_tier')}</p>
+                  {usage.outside > 0 && (
+                    <p>
+                      {t('quota_usage.method_outside', {
+                        label: t('quota_usage.outside'),
+                        hint: t('quota_usage.outside_hint'),
+                      })}
+                    </p>
+                  )}
+                </details>
+              )}
             </>
           )}
         </div>
@@ -433,11 +433,19 @@ function ScopeChips({
   const groups = report.providers.filter(
     (p) => p.accounts.length > 0 && (tab === 'all' || p.provider === tab)
   );
+  if (
+    tab !== 'all' &&
+    groups.length === 1 &&
+    groups[0].observed &&
+    groups[0].accounts.length === 1
+  ) {
+    return null;
+  }
   return (
     <div className={styles.scopes} role="group" aria-label={t('quota_usage.scope_label')}>
       {groups.map(({ provider, accounts, observed }) => (
         <span key={provider} className={styles.scopeGroup}>
-          {/* A provider whose quota is not read is named on its own chip, whatever its count. */}
+          {/* Only name the product where the global filter does not. */}
           {(accounts.length > 1 || observed) && (
             <button
               type="button"
@@ -446,7 +454,7 @@ function ScopeChips({
               onClick={() => onPick(providerScope(provider), provider)}
             >
               <ProviderIcon provider={provider} resolvedTheme={resolvedTheme} />
-              {observed
+              {observed && tab === 'all'
                 ? getTypeLabel(t, provider)
                 : groups.length > 1
                   ? `${getTypeLabel(t, provider)} ${t('quota_usage.total')}`

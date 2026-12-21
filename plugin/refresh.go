@@ -233,6 +233,10 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		info  core.CredInfo
 		login pollLogin
 	}
+	var projects []projectRequest
+	if asked {
+		projects = businessRequests(ctx, infos)
+	}
 	var requests []request
 	held := make(map[string]pollScope)
 	joining := make(map[pollScope]*quotaRead)
@@ -353,6 +357,11 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		r.plan = r.plan || plan
 	}
 	var batch []*quotaRead
+	for _, project := range projects {
+		if job := p.scheduleProject(project, batchInfo.until); job != nil {
+			batch = append(batch, job)
+		}
+	}
 	for _, r := range reads {
 		if r.outcome != nil {
 			batch = append(batch, r)

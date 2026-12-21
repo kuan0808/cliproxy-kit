@@ -206,7 +206,7 @@ func TestOnlyAMainTurnWalksTheOrder(t *testing.T) {
 	}
 }
 
-// A Google product is usage only (ticket 38): a step there never runs, under any transfer mode, and
+// A Google product is observed (ticket 38): a step there never runs, under any transfer mode, and
 // says that changing to it is not verified; a rule for its own models walks nothing, saying the
 // same of it. Even an invalid in-memory step cannot cross.
 func TestAGoogleStepOrRuleIsNamedUnverified(t *testing.T) {

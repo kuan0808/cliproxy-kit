@@ -65,15 +65,14 @@ filter, the search and the window you look at, and it opens as you left it.
   draws nothing ahead and says why instead of a date: an account on the proxy has no reading of
   the window or is measured on another window, the accounts are on different plans, a limit
   changed within the pace, or requests ran while the reading did not change.
-- **Google products (usage only):** a sign-in of the Gemini API, Gemini Interactions, Vertex,
-  AI Studio, Antigravity or Gemini Code Assist gets its own tab and a **Usage only** card: its
-  sign-ins and projects (a project shared by several keys counts once), the requests and failures
-  that went through the proxy in the last 7 days, and why Quota Pilot cannot yet check its quota,
-  choose its account or change its model. The proxy keeps picking its sign-in. Usage shows its
-  requests and tokens over 7 or 30 days and never a share of a limit; requests that skip the proxy
-  are not counted. Google products cannot send or receive a replacement. Settings rejects
-  unsupported steps. The band and `quota-session` decline those routes. See
-  [providers whose quota is not read](architecture.md#providers-whose-quota-is-not-read).
+- **Google products** share a section in the Ledger. **View usage** opens the selected
+  product's last seven days of attempts through this proxy, including failures. Switch to
+  30 days or choose one sign-in. Multiple keys for a project count as one project.
+  **Refresh** can check a licensed Antigravity Business project. Look for the bucket,
+  time window, share left, read time and reset. Readings expire after five minutes or at
+  reset. Other Google sign-ins show usage only. No background Google checks run.
+  CLIProxyAPI selects the account. No Google product can send or receive a replacement.
+  See [Google products](architecture.md#google-products).
 - **Settings** shows the running five-hour floor and polling interval above the editor.
   Search the provider list by name. A usage-only product keeps the shared settings and your
   edits accessible. Select a model to compare the draft pick with the running pick.
@@ -121,8 +120,8 @@ filter, the search and the window you look at, and it opens as you left it.
   [the footer's](clients.md#in-codexs-footer) steps. For Gemini CLI, the `GOOGLE_GEMINI_BASE_URL`
   and `GEMINI_API_KEY` lines in `.env` that send it
   through the proxy with an API key, and how to undo them; the paths with no setup here (Sign in
-  with Google goes to Google directly, Vertex AI is not verified through the proxy); and Usage,
-  as its extension stays off while none is verified. Each client is set up on its own, and
+  with Google goes to Google directly, Vertex AI is not verified through the proxy); and a link to Gemini
+  API usage when connected. Each client is set up on its own, and
   Reset draft to defaults leaves these choices as they are.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared

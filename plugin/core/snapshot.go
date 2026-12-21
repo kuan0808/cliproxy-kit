@@ -129,10 +129,9 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 			return "route needs provider and model"
 		}
 		r := Route{Provider: strings.ToLower(cmd.Provider), Model: cmd.Model, At: now}
-		// A command cannot add a Google product as a destination: it shows usage only, and nothing
-		// proves its tools and conversation carry over (observed.go).
+		// Project readings cannot prove that tools and conversation carry over.
 		if Observed(r.Provider) {
-			return r.Provider + " shows usage only, so a route to it is not verified"
+			return "a route to " + r.Provider + " is not verified"
 		}
 		// Whichever band sent it, the menu or the alert: a route the policy turns off never starts.
 		if s.transferOffLocked(root, r) {
@@ -185,7 +184,7 @@ type Snapshot struct {
 	GeneratedAt   time.Time                `json:"generated_at"`
 	Config        SnapshotConfig           `json:"config"`
 	Providers     map[string]*ProviderView `json:"providers"`
-	// Observed are the providers the proxy holds sign-ins of and quota-pilot reads no quota of
+	// Observed lists Google products and any verified project readings
 	// (observed.go), by host provider name; management only.
 	Observed    map[string]*ObservedProvider `json:"observed,omitempty"`
 	Sessions    map[string]*SessionView      `json:"sessions"`

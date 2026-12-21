@@ -155,7 +155,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 | 何時可能停止服務、用完額度、恢復額度 | **預測** |
 | policy 如何影響帳號選擇，或如何設定 client | **設定** |
 
-[管理面板使用指南](docs/panel.zh-TW.md#在管理面板裡) · [服務指定模型的帳號](docs/panel.zh-TW.md#服務指定模型的帳號)。經過 proxy 的 Gemini 請求只記錄用量，仍由 CLIProxyAPI 選擇帳號。
+[管理面板使用指南](docs/panel.zh-TW.md#在管理面板裡) · [服務指定模型的帳號](docs/panel.zh-TW.md#服務指定模型的帳號)。在 Google 產品旁按「查看用量」，可查看該產品經過 proxy 的請求和失敗次數。按「重新整理」也能讀取已驗證的 Antigravity Business 專案額度。其他 Google 登入僅顯示用量。帳號仍由 CLIProxyAPI 選擇。
 
 ### 給 agent 用
 

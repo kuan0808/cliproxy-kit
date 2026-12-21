@@ -77,7 +77,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       ([, provider]) => provider.credentials.length > 0
     );
     const credentials = providers.flatMap(([, provider]) => provider.credentials);
-    // A provider whose quota is not read gets its tab too, counted by the sign-ins the proxy holds.
+    // Observed products have separate tabs counted by enabled sign-ins.
     const observed = Object.entries(live?.observed ?? {}).filter(([, o]) => o.accounts > 0);
     const tabCounts: Record<string, number> = {
       all: credentials.length + observed.reduce((sum, [, o]) => sum + o.accounts, 0),
@@ -118,6 +118,14 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     setView(next);
     writeQuotaUiState({ view: next });
   };
+  const openProductUsage = (provider: string) => {
+    setSearch('');
+    pickTab(provider);
+    writeQuotaUiState({ usageView: 'providers', usagePeriod: '7d' });
+    pickView('usage');
+    document.getElementById('root')?.scrollTo?.(0, 0);
+    document.getElementById('view-usage')?.focus();
+  };
   const pickKind = (next: string) => {
     setKind(next);
     writeQuotaUiState({ window: next });
@@ -142,7 +150,12 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       <header className={headerStyles.header}>
         <div className={headerStyles.copy}>
           <h1 className={headerStyles.title}>{t('quota_pilot.title')}</h1>
-          <p className={headerStyles.meta}>
+          <p
+            className={headerStyles.meta}
+            style={
+              snapshot.status === 'unavailable' && view === 'ledger' ? { display: 'none' } : undefined
+            }
+          >
             {live ? (
               <>
                 <span className={sessions > 0 ? headerStyles.metaLoaded : headerStyles.metaMuted}>
@@ -188,6 +201,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             {QUOTA_VIEWS.map((value) => (
               <button
                 key={value}
+                id={`view-${value}`}
                 type="button"
                 aria-pressed={view === value}
                 onClick={() => pickView(value)}
@@ -259,10 +273,15 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
 
         {live?.observed[tab] && view === 'forecast' ? (
           <EmptyState
-            title={t('quota_ledger.observed_view_title', { provider: getTypeLabel(t, tab) })}
-            description={t('quota_ledger.observed_view_desc')}
+            title={t(live.observed[tab].quota.length
+              ? 'quota_ledger.observed_unavailable'
+              : 'quota_ledger.observed_usage_only')}
             action={
-              <button type="button" className="btn btn-secondary" onClick={() => pickView('usage')}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => openProductUsage(tab)}
+              >
                 {t('quota_ledger.observed_see_usage')}
               </button>
             }
@@ -277,7 +296,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             onSearch={setSearch}
             choice={settingsChoice}
             onChoice={setSettingsChoice}
-            onOpenUsage={() => pickView('usage')}
+            onOpenUsage={openProductUsage}
           />
         ) : view === 'usage' ? (
           <QuotaUsage
@@ -311,10 +330,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
               if (choice) setSettingsChoice(choice);
               pickView('settings');
             }}
-            onOpenUsage={(provider) => {
-              pickTab(provider);
-              pickView('usage');
-            }}
+            onOpenUsage={openProductUsage}
             draftDirty={unwritten}
           />
         )}

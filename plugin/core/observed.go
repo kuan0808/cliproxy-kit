@@ -1,16 +1,14 @@
 package core
 
 import (
+	"maps"
 	"slices"
 	"strings"
+	"time"
 )
 
-// ObservedProvider is a Google product whose sign-ins the proxy holds and whose quota quota-pilot
-// reads none of: the Gemini API, native Interactions, Vertex, AI Studio, Antigravity and Code Assist
-// (Gemini CLI) are. Each keeps its own host provider name, so no two are ever added together. The
-// proxy's own records of the requests it sent are all a surface can show of one, in the usage
-// report; this view says what the proxy holds and why each control stays off. Nothing here ranks,
-// binds, retries, rests, clears a cooldown or forecasts anything.
+// ObservedProvider describes inventory, never scheduler candidates. Only the
+// management view can carry a separately qualified project observation.
 type ObservedProvider struct {
 	Accounts int `json:"accounts"` // enabled sign-ins the proxy holds; no identity groups them
 	Disabled int `json:"disabled"`
@@ -19,47 +17,99 @@ type ObservedProvider struct {
 	Unchecked int `json:"unchecked"`
 	// Projects counts the distinct projects the enabled sign-ins report, each once however many
 	// keys share it; NoProject the enabled sign-ins that report none, whose project is not known.
-	Projects  int `json:"projects"`
-	NoProject int `json:"no_project"`
-	// Controls are the controls quota-pilot gives a provider it reads, each with what it would
-	// need proven first.
-	Controls []ObservedControl `json:"controls"`
+	Projects  int            `json:"projects"`
+	NoProject int            `json:"no_project"`
+	Quota     []ProjectQuota `json:"quota,omitempty"`
 }
 
-// ObservedControl is one control and the proof it waits for. Status is always "unavailable" for
-// an observed provider: counts of what the proxy sent prove none of it.
-type ObservedControl struct {
-	Control string   `json:"control"` // quota, account or replacement
-	Status  string   `json:"status"`
-	Needs   []string `json:"needs"`
+// An empty adapter means usage only. Host names are independent even for
+// products with the same project, model name or email.
+const BusinessQuota = "antigravity_business"
+
+var googleAdapters = map[string]string{
+	"gemini":              "",
+	"gemini-interactions": "",
+	"vertex":              "",
+	"aistudio":            "",
+	"gemini-cli":          "",
+	"antigravity":         BusinessQuota,
 }
 
-// The proof each control needs, as codes a surface words:
-//   - quota: a provider reading of each limit with its window (quota_window), and the project,
-//     account or model group the limit is shared by (quota_scope);
-//   - account: a verified identity for each sign-in (account_identity) and the session a request
-//     belongs to (session_identity);
-//   - replacement: that tools (tool_continuity) and the conversation (conversation_continuity)
-//     carry over safely.
-var observedControls = []ObservedControl{
-	{Control: "quota", Status: "unavailable", Needs: []string{"quota_window", "quota_scope"}},
-	{Control: "account", Status: "unavailable", Needs: []string{"account_identity", "session_identity"}},
-	{Control: "replacement", Status: "unavailable", Needs: []string{"tool_continuity", "conversation_continuity"}},
-}
-
-// observedProviders are the Google products' host provider names, as CLIProxyAPI names them: the
-// Gemini API and native Interactions (the GeminiExecutor's identifiers), Vertex, AI Studio,
-// Antigravity (their executors' identifiers) and Code Assist (a Gemini CLI login's file provider).
-// Every other provider quota-pilot reads no quota of is left to the proxy, unlisted.
-var observedProviders = []string{"gemini", "gemini-interactions", "vertex", "aistudio", "antigravity", "gemini-cli"}
-
-// Observed reports whether a provider is one whose sign-ins quota-pilot observes (ObservedProvider).
 func Observed(provider string) bool {
-	return slices.Contains(observedProviders, provider)
+	_, ok := googleAdapters[provider]
+	return ok
+}
+
+func GoogleAdapter(provider string) string { return googleAdapters[provider] }
+
+type ProjectQuota struct {
+	Project int             `json:"project"`
+	Source  string          `json:"source"`
+	State   string          `json:"state"`
+	ReadAt  time.Time       `json:"read_at"`
+	Buckets []ProjectBucket `json:"buckets,omitempty"`
+}
+
+type ProjectBucket struct {
+	Bucket    string    `json:"bucket"`
+	Metric    string    `json:"metric"`
+	Window    string    `json:"window"`
+	Remaining float64   `json:"remaining"`
+	Reset     time.Time `json:"reset_at"`
+}
+
+// ProjectAccess binds in-flight observations to a verified login. An
+// inventory or proof change invalidates even a response still on the wire.
+type ProjectAccess struct {
+	login         CredInfo
+	authenticated bool
+}
+
+func (s *State) VerifyProjects(logins map[string]CredInfo, authenticated map[string]bool) map[string]*ProjectAccess {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := map[string]*ProjectAccess{}
+	for project, login := range logins {
+		if login.Disabled || project == "" || project != login.ProjectID || googleAdapters[login.Provider] != BusinessQuota || s.inventory[login.ID] != login {
+			continue
+		}
+		access := s.projectAccess[project]
+		if access == nil || access.login != login || access.authenticated != authenticated[project] {
+			access = &ProjectAccess{login, authenticated[project]}
+		}
+		next[project] = access
+	}
+	for project, prev := range s.projectAccess {
+		if next[project] != prev {
+			delete(s.projects, project)
+		}
+	}
+	s.projectAccess = next
+	return maps.Clone(next)
+}
+
+// ObserveProject keeps a result in memory only, while its exact sign-in is held.
+func (s *State) ObserveProject(access *ProjectAccess, q ProjectQuota) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if access == nil || s.projectAccess[access.login.ProjectID] != access {
+		return
+	}
+	login := access.login
+	if s.projects == nil {
+		s.projects = make(map[string]ProjectQuota)
+	}
+	q.Project = s.projects[login.ProjectID].Project
+	if q.Project == 0 {
+		s.projectNumber++
+		q.Project = s.projectNumber
+	}
+	q.Source = BusinessQuota
+	s.projects[login.ProjectID] = q
 }
 
 // observedLocked is each observed provider the proxy holds a sign-in of, from its inventory and
-// registry alone; nil before an inventory was read.
+// registry with any management-only readings. Nil before an inventory was read.
 func (s *State) observedLocked() map[string]*ObservedProvider {
 	if s.inventory == nil {
 		return nil
@@ -73,10 +123,7 @@ func (s *State) observedLocked() map[string]*ObservedProvider {
 		}
 		o := out[provider]
 		if o == nil {
-			o = &ObservedProvider{Controls: make([]ObservedControl, len(observedControls))}
-			for i, c := range observedControls {
-				o.Controls[i] = ObservedControl{Control: c.Control, Status: c.Status, Needs: slices.Clone(c.Needs)}
-			}
+			o = &ObservedProvider{}
 			out[provider], projects[provider] = o, map[string]bool{}
 		}
 		if info.Disabled {
@@ -95,6 +142,27 @@ func (s *State) observedLocked() map[string]*ObservedProvider {
 	}
 	for provider, o := range out {
 		o.Projects = len(projects[provider])
+		if googleAdapters[provider] != BusinessQuota {
+			continue
+		}
+		now := s.now()
+		for _, entry := range s.projects {
+			q := entry
+			q.Buckets = slices.Clone(q.Buckets)
+			if len(q.Buckets) > 0 && (now.Before(q.ReadAt) || now.Sub(q.ReadAt) >= 5*time.Minute) {
+				q.State, q.Buckets = "stale", nil
+			} else {
+				q.Buckets = slices.DeleteFunc(q.Buckets, func(b ProjectBucket) bool { return !now.Before(b.Reset) })
+				if len(q.Buckets) != len(entry.Buckets) {
+					q.State = "partial"
+					if len(q.Buckets) == 0 {
+						q.State = "stale"
+					}
+				}
+			}
+			o.Quota = append(o.Quota, q)
+		}
+		slices.SortFunc(o.Quota, func(a, b ProjectQuota) int { return a.Project - b.Project })
 	}
 	return out
 }

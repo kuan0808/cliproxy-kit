@@ -40,17 +40,12 @@ type observedView struct {
 	Unchecked int `json:"unchecked"`
 	Projects  int `json:"projects"`
 	NoProject int `json:"no_project"`
-	Controls  []struct {
-		Control string   `json:"control"`
-		Status  string   `json:"status"`
-		Needs   []string `json:"needs"`
-	} `json:"controls"`
+	Quota     []projectStatus
 }
 
 // The proxy holds Google sign-ins beside Claude and Codex ones. quota-pilot reads none of their
 // quota, picks none of them and clears no cooldown of theirs; the management snapshot lists what
-// the proxy holds of each Google product apart, with every control unavailable and the proof it
-// needs, and lists none of them among the accounts it ranks.
+// the proxy holds of each Google product apart, without quota, and lists none of them among the accounts it ranks.
 func TestGoogleSignInsAreObservedNeverReadOrPicked(t *testing.T) {
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = append(h.files, googleFiles...)
@@ -132,16 +127,8 @@ func TestGoogleSignInsAreObservedNeverReadOrPicked(t *testing.T) {
 				got.Projects != w.Projects || got.NoProject != w.NoProject {
 				t.Fatalf("%s = %+v, want %+v", provider, got, w)
 			}
-			needs := map[string]string{}
-			for _, c := range got.Controls {
-				if c.Status != "unavailable" {
-					t.Fatalf("%s %s is %s with only observed counts", provider, c.Control, c.Status)
-				}
-				needs[c.Control] = strings.Join(c.Needs, ",")
-			}
-			if needs["quota"] != "quota_window,quota_scope" || needs["account"] != "account_identity,session_identity" ||
-				needs["replacement"] != "tool_continuity,conversation_continuity" {
-				t.Fatalf("%s controls = %v", provider, needs)
+			if len(got.Quota) != 0 {
+				t.Fatalf("unexpected reading for %s", provider)
 			}
 		}
 		if strings.Contains(string(body), "made-up-shared-project") || strings.Contains(string(body), "made-up-vertex-project") {

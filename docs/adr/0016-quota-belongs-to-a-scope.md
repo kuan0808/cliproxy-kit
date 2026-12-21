@@ -39,3 +39,12 @@ durations such as `30d`, independent families such as `7d@fable` and calendar da
 version, model and window or a typed schema 2 error. Unknown or ambiguous windows yield no floor
 verdict. A missing resource or a weekly response to a full window query produces an unsupported
 error without a verdict. The CLI must neither retry against `/pool` nor compute quota locally.
+
+## Google project readings
+
+Keep [Google observations](../architecture.md#google-products) separate from account
+windows. A licensed Antigravity Business project can report a bucket's remaining share
+and reset without establishing which sign-in will serve the next request. Only an
+explicit management refresh may read it. Count the project once, expire the reading at
+reset or after five minutes and never infer a common Gemini limit. No observation can
+authorize a pick, a route, a charge, a cooldown clear or a forecast.

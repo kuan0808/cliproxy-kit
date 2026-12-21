@@ -935,41 +935,60 @@ names no request, so no [payer rule](#payer-rules) can decide it, and it carries
   A reference is correlatable and grants no access. Historical identities alone cannot
   mint one. The band, pool, usage log and state file carry no account references.
 
-### Providers whose quota is not read
+### Google products
 
-quota-pilot reads quota for Claude and Codex only. A sign-in of a Google product the proxy holds
-is observed: the management snapshot's `observed` object has one entry per product, keyed by the
-proxy's own name for it, so the Gemini API (`gemini`, an API key), native Interactions
-(`gemini-interactions`), Vertex (`vertex`), AI Studio (`aistudio`), Antigravity (`antigravity`)
-and Code Assist (`gemini-cli`, the Gemini CLI login) are never added together. Each entry counts
-`accounts` (enabled sign-ins), `disabled`, `unchecked` (enabled sign-ins the proxy's model list
-does not hold yet), `projects` (the distinct projects the enabled sign-ins report, each once
-however many keys report it) and `no_project`. Project names, emails and ids stay out of it. It
-reads the inventory and registry the proxy already gave and asks nothing new.
+The [registry](../plugin/core/observed.go) separates enabled sign-ins, disabled entries,
+unchecked registrations, distinct reported projects and sign-ins without a project for
+each product in the management snapshot's `observed`. A project counts once per product.
+Project IDs, emails and credentials stay out of this summary. The band gets no `observed`.
+A shared model, project or email never grants access to another product.
 
-`controls` lists the three controls quota-pilot gives a provider it reads, each `unavailable`
-with what it would need proven first: `quota` needs each limit's window (`quota_window`) and what
-shares each limit (`quota_scope`); `account` needs each sign-in's account (`account_identity`) and
-the session a request belongs to (`session_identity`); `replacement` needs tools
-(`tool_continuity`) and the conversation (`conversation_continuity`) to carry over safely.
-Google documents its limits per project, with daily requests reset at midnight Pacific time, but
-no Google answer or recorded fixture proves which limit a refusal hit or what is left, so nothing
-here reads, guesses or forecasts a limit. The band's snapshot carries no `observed`. Any other
-provider, such as Qwen, Kimi, xAI or an OpenAI-compatible one, is not observed: it gets no entry,
-no tab and no `observed` mark, and the usage report shows only what its lines carry.
+| Host product | Evidence for a remaining share |
+| --- | --- |
+| Gemini API (`gemini`) | Keys can share a project. No authenticated per-model limit, current use and reset for that project. |
+| Native Interactions (`gemini-interactions`) | No independently verified quota scope and window for this execution path. |
+| Vertex (`vertex`) | A project alone identifies neither its regional or model limit nor a current reading. |
+| AI Studio (`aistudio`) | No verified mapping from the sign-in to a metered bucket and reset. |
+| Code Assist (`gemini-cli`) | No verified user and project window with a present fraction. A CLI login cannot borrow Antigravity access. |
+| Antigravity (`antigravity`) | Only a licensed enterprise login with a matching project and a complete Business bucket qualifies. A personal model reading without a window does not. |
+
+**Refresh** is the only trigger for the [Business adapter](../plugin/google_quota.go).
+No periodic, startup, pick, pool or page load triggers it. For an enabled Antigravity
+sign-in, match the host index, type, `business_licensed_enterprise` mode and project
+in the physical login. Reject conflicting project or mode fields. Use its own bearer
+for a GET to `businessaicode.googleapis.com/v1alpha:fetchQuotaStatus` with
+`parent=projects/<project>` and the matching `X-Goog-User-Project`. The contract follows
+CLIProxyAPI 8.1.23's `sdk/auth/antigravity_aicode_probes_test.go` Business fixture.
+No billing, reset claim, login refresh or write is involved.
+
+Concurrent requests share one job per project, subject to the four-worker limit and
+one minute between completion and the next read. A caller timing out cannot cancel
+another's job. In-memory results expire on changes to the verified login or inventory.
+A late reply cannot restore a withdrawn reading. The account refresh counts still cover
+Claude and Codex. Project results appear separately in `observed.antigravity.quota`.
+
+Each result identifies the source, a local project number, read time and state. A
+`groups[].buckets[]` entry needs a bucket ID, explicit window, numeric
+`remainingFraction` in [0, 1] and future RFC 3339 reset. Metric `share` uses fractions of
+that bucket alone. Zero counts. Missing, null, disabled or malformed entries contribute
+no value. A partial reply can retain other valid buckets. The Ledger reports the actual
+reset instant in the viewer's time zone. Each value expires at its reset or after five
+minutes, whichever comes first. No inferred calendar boundary. Unsupported products
+show usage only. An unauthenticated login, denied read, temporary failure, partial result
+and stale reading have separate states. See the [fixture tests](../plugin/google_quota_test.go).
 
 Nothing an observed sign-in does reaches a decision: the pick leaves its requests to the proxy, a
 failure on one starts no retry hold, rest or cooldown clearing, and no fallback or crossing is
 taken from its counts. The [usage log](#where-quota-went) keeps its attempts like any other, on
 the provider that served them. The usage report marks such a provider `observed`, lists every
 sign-in the proxy holds of it (none is "no longer on the proxy" for having no reading), and counts
-its attempts, failures and tokens in `attempts`. It gives it no week: with no reading there is no
-reset, so its current window is empty and a range of 7 or 30 days is the only way to see it.
+its attempts, failures and tokens in `attempts`. Project observations never enter Usage history.
+Choose 7 or 30 days to see attempts.
 Requests that do not go through the proxy are not counted, and an absent reading stays unknown.
 
 No session moves to or from a Google product, as nothing proves its tools and conversation carry
-over. The band's `route` command to one is refused (`<product> shows usage only, so a route to it is
-not verified`); any command on a session whose root is not `claude:` or `codex:` is refused before
+over. The band's `route` command to one is refused with `a route to <product> is not verified`.
+Any command on a session whose root is not `claude:` or `codex:` is refused before
 it is read (`quota-pilot moves Claude Code and Codex sessions only`), though the proxy saw the
 session and its key served it. A saved route to one is dropped when the state file is read.
 The mapped alert and switch menu never offer one. Validation rejects Google destinations.
@@ -1732,20 +1751,14 @@ every leg; the search matches a session's title, id or project. Once the report 
 only, the page shows the scope's breakdown again, and the view picked returns with a second
 provider.
 
-A provider whose quota is [not read](#providers-whose-quota-is-not-read) gets its own tab, named
-for its product (Gemini API, Gemini Interactions, Vertex, AI Studio, Antigravity, Gemini Code
-Assist) and counted by its enabled sign-ins. Its Ledger card is marked Usage only: its sign-ins,
-projects, those with no project, unchecked and disabled ones, the requests and failures through the
-proxy over the last 7 days with a link to Usage, and under Quota unknown, each control with the
-proof it waits for. Its Usage scope is a chip named for the product, whatever its count; it offers
-7 and 30 days only, a card of its requests and failures, and the table in tokens with no switch to
-quota and no chart of shares. Among all providers it has no quota column and no block. Its Forecast
-and Settings say it shows usage only and link to Usage; its Ledger offers no pick to preview, as
-the proxy picks its sign-ins. Settings also lists the draft's rules for its models (the running
-policy's until the draft is changed), each step with its provider, as kept in the settings and
-never run. The provider filter is one menu that names the picked provider and its count, so it
-stays readable in a narrow frame; it opens on a search box, lists the providers with their counts
-(usage-only products last), and hides while there is only All.
+[Google products](#google-products) have separate filters by enabled sign-in count.
+The Ledger groups their seven-day attempts and failures, with one availability note
+for products showing usage only. It lists verified project readings separately.
+**View usage** clears the search, selects that exact product and opens its last seven days,
+even after a different period or Across providers was selected. Usage also offers 30 days,
+sign-in filters and tokens. It assigns no quota shares. Settings and Forecast link to
+the same report. Settings can list inactive replacements. There is no Google pick,
+order, forecast or route.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
 weeks in that timeline. It shows the pooled line, then the chosen pace's forecast dashed, on an
@@ -1861,13 +1874,11 @@ another's.
   [the status line](#the-codex-status-line) needs: `setup install --codex`, Custom status line
   under `/experimental`, a restart, and **Quota Pilot** under `/statusline`, then how to remove it.
   Only a Codex through the proxy has a session; no command changes provider.
-- **Gemini.** Three parts apart. Gemini CLI with an API key: the two `.env` lines
-  (`GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY`, placeholders only, no `export` or command
-  expansion), Use Gemini API key under `/auth`, that the first `.env` found wins, and how to undo
-  it. The paths with no setup: Sign in with Google goes to Google directly, Vertex AI is not
-  verified through the proxy, and another client's requests only show in Usage. Status: a link to
-  Usage, that `quota-session` takes Claude Code and Codex sessions only, and the extension's button
-  disabled: none is verified.
+- **Gemini.** Put the `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` placeholders in the
+  first `.env` Gemini CLI loads, replace them locally and choose **Use Gemini API key**
+  in `/auth`. Remove both lines and change the sign-in to undo. **Sign in with Google**
+  bypasses the proxy. Vertex AI through this client is unverified. With a Gemini API
+  sign-in, **View Gemini usage** opens the product's usage. No extension is offered.
 
 The page's search finds these settings too and focuses them, while the draft loads or not.
 

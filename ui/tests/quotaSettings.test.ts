@@ -1047,13 +1047,52 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
     if ((init?.method ?? 'GET') !== 'GET' || !url.pathname.endsWith('/quota-pilot/snapshot'))
       return answer;
     if (url.searchParams.has('model')) return answer;
-    const controls = [
-      { control: 'replacement', status: 'unavailable', needs: ['tool_continuity'] },
-    ];
     const body = await answer.json();
-    const gemini = { accounts: 2, disabled: 0, unchecked: 0, projects: 1, no_project: 0, controls };
+    const gemini = { accounts: 2, disabled: 0, unchecked: 0, projects: 1, no_project: 0 };
     return new Response(JSON.stringify({ ...body, observed: { gemini } }), { status: 200 });
   }) as typeof fetch;
+
+  test('the Ledger opens the selected product for seven days despite saved filters', async () => {
+    const queries: URLSearchParams[] = [];
+    globalThis.fetch = (async (input, init) => {
+      const url = new URL(String(input), 'http://lab.invalid');
+      if (url.pathname.endsWith('/usage')) queries.push(url.searchParams);
+      return withGemini(input, init);
+    }) as typeof fetch;
+    localStorage.setItem('quota-pilot.uiState', JSON.stringify({
+      usageView: 'crossing', usagePeriod: '30d',
+    }));
+    const page = await mount(createElement(App));
+    try {
+      await settle();
+      const search = document.querySelector<HTMLInputElement>('[name="search"]')!;
+      search.id = 'google-filter';
+      await page.run(() => type(search.id, 'Gemini'));
+      await page.run(() => byLabel(document, 'View usage for Gemini API')!.click());
+      await settle();
+      expect(queries[queries.length - 1]?.get('account')).toBe('provider:gemini');
+      expect(queries[queries.length - 1]?.get('range')).toBe('7d');
+      expect((document.querySelector('[name="search"]') as HTMLInputElement).value).toBe('');
+      expect(writes()).toEqual([]);
+    } finally {
+      page.unmount();
+    }
+  });
+
+  test('Gemini setup links to Gemini API usage without editing settings', async () => {
+    globalThis.fetch = withGemini;
+    const page = await openSettings();
+    try {
+      await page.run(() => byText(document, 'Local tools')!.click());
+      await page.run(() => byText(document, 'View Gemini usage')!.click());
+      await settle();
+      expect(document.querySelector('summary')?.textContent).toContain('Gemini API');
+      expect(byText(document, 'Usage')!.getAttribute('aria-pressed')).toBe('true');
+      expect(writes()).toEqual([]);
+    } finally {
+      page.unmount();
+    }
+  });
 
   test('provider search keeps unsaved edits and access to Settings on a usage-only product', async () => {
     globalThis.fetch = withGemini;
@@ -1132,8 +1171,8 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
         .click()
     );
     await settle(700);
-    expect(document.body.textContent).toContain('Gemini API shows usage only');
-    expect(document.body.textContent).not.toContain('cannot change models yet');
+    expect(document.body.textContent).toContain('Usage only · remaining quota unavailable');
+    expect(document.getElementById('observed-rules-title')).toBeNull();
     page.unmount();
   });
 });
@@ -1741,26 +1780,18 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     // The Claude Code steps are as they were: one client's choice leaves the others alone.
     expect(text()).toContain('Set Suggest a handoff at (% of context) to 60.');
     expect(document.getElementById('local-cache-json')).toBeNull();
-    // Gemini: the extension stays off, and Usage is where its requests are.
-    const extension = byText(document, 'Gemini extension · not verified')!;
-    expect((extension as HTMLButtonElement).disabled).toBe(true);
     // Gemini CLI through the proxy is its own part: two variables with placeholders, never a key,
     // a command or an expansion, then /auth.
     const env = document.getElementById('local-gemini-env')?.textContent ?? '';
     expect(env).toBe('GOOGLE_GEMINI_BASE_URL="<proxy address>"\nGEMINI_API_KEY="<client key>"');
     expect(env).not.toMatch(/\$|`|\bexport\b/);
-    expect(text()).toContain('type /auth and choose Use Gemini API key');
-    expect(text()).toContain('delete the two lines and choose another method under /auth');
-    // Every other way in is said, as unsupported where it is.
-    const other = document.getElementById('local-gemini-unsupported')?.textContent ?? '';
-    expect(other).toContain('Sign in with Google: Gemini CLI goes to Google directly');
-    expect(other).toContain('Vertex AI in Gemini CLI: not verified through the proxy');
-    expect(other).toContain('the proxy picks the sign-in');
-    expect(text()).toContain('quota-session takes Claude Code and Codex sessions only');
+    expect(text()).toContain('Run /auth and choose Use Gemini API key');
+    expect(text()).toContain('remove both lines and change /auth');
+    expect(text()).toContain('Sign in with Google bypasses the proxy');
+    expect(text()).toContain('Vertex AI is unverified');
+    expect(text()).toContain('quota-session supports Claude Code and Codex only');
     expect(sentSince(from)).toEqual([]);
-    await page.run(() => byText(document, 'Open Usage')!.click());
-    await settle();
-    expect(byText(document, 'Usage')!.getAttribute('aria-pressed')).toBe('true');
+    expect(document.getElementById('local-gemini')).toBeNull();
     page.unmount();
   });
 

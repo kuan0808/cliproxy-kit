@@ -599,8 +599,8 @@ type usageAccount struct {
 type usageProvider struct {
 	Provider string         `json:"provider"`
 	Accounts []usageAccount `json:"accounts"` // accounts in use first, then routing order
-	// Observed is a Google product quota-pilot reads no quota of (core.ObservedProvider): only its
-	// requests, failures and tokens through the proxy are known, never a share of a window.
+	// Observed marks a Google product (core.ObservedProvider). Usage reports only its
+	// requests, failures and tokens through the proxy, never a share of a window.
 	Observed bool `json:"observed,omitempty"`
 }
 

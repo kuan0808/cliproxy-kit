@@ -361,7 +361,7 @@ describe('the chosen model preflight', () => {
       unchecked: 0,
       projects: 1,
       noProject: 0,
-      controls: [{ control: 'account', needs: ['account_identity'] }],
+      quota: [],
     };
     const observed = { gemini };
     const live = { status: 'live' as const, snapshot: { ...snapshot, observed }, failure: null };

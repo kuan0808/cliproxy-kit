@@ -209,11 +209,6 @@ $selected: color-mix(in srgb, var(--text-primary) 72%, transparent);
   text-align: left;
 }
 
-// One provider whose quota is not read: its card as wide as one of three windows' would be.
-.lensOne {
-  grid-template-columns: minmax(0, calc((100% - 20px) / 3));
-}
-
 button.lensCard {
   cursor: pointer;
 
@@ -1336,10 +1331,6 @@ button.lensCard {
     padding: 14px 14px 4px;
   }
 
-  .lensOne {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   // The choices fit a phone's width; one still too long wraps inside its button, never past it.
   .segmented {
     max-width: 100%;
@@ -1515,6 +1506,59 @@ button.lensCard {
 
     div {
       display: contents;
+    }
+  }
+}
+
+.observedSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 16px;
+  font-size: 13px;
+  color: var(--text-secondary);
+
+  strong {
+    font-size: 18px;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+[data-observed-usage] {
+  .projectText {
+    display: grid;
+    gap: 1px;
+  }
+
+  .rowButton {
+    min-height: 44px;
+
+    &:focus-visible::after {
+      outline-color: var(--text-primary);
+      border-radius: 4px;
+    }
+  }
+
+  [data-open='true'] .sessionTitle {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 480px) {
+    .row[data-layout='tokens'] {
+      grid-template-columns: minmax(0, 1fr) 56px 60px;
+      column-gap: 6px;
+    }
+
+    .sessionTitle {
+      display: block;
+      overflow-wrap: anywhere;
+    }
+
+    .sessionName {
+      padding-left: 14px;
     }
   }
 }

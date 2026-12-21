@@ -84,7 +84,7 @@ func TestAManualRouteCannotOpenAGeminiCrossing(t *testing.T) {
 				t.Fatal(err)
 			}
 			ack := snap.Acks[len(snap.Acks)-1]
-			if ack.CommandID != "to-gemini" || ack.Status != "rejected" || !strings.Contains(ack.Reason, "not verified") {
+			if ack.CommandID != "to-gemini" || ack.Status != "rejected" || ack.Reason != "a route to gemini is not verified" {
 				t.Fatalf("route to Gemini: %+v", ack)
 			}
 			if r := snap.Sessions["s1"].Route; r != nil {

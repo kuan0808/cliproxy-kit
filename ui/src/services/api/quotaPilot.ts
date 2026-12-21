@@ -16,7 +16,7 @@ import type {
   QuotaPilotHealth,
   QuotaPilotModelView,
   QuotaPilotObserved,
-  QuotaPilotObservedControl,
+  ProjectQuota,
   QuotaPilotContextLimit,
   QuotaPilotPolicyField,
   QuotaPilotPolicyProblem,
@@ -254,16 +254,38 @@ export function normalizeQuotaPilotSnapshot(value: unknown): QuotaPilotSnapshot 
   };
 }
 
-const OBSERVED_CONTROLS = new Set(['quota', 'account', 'replacement']);
-// The proof codes the page words; one it does not know is left out rather than shown raw.
-const OBSERVED_NEEDS = new Set([
-  'quota_window',
-  'quota_scope',
-  'account_identity',
-  'session_identity',
-  'tool_continuity',
-  'conversation_continuity',
-]);
+const projectQuota = (value: unknown): ProjectQuota | null => {
+  if (!isRecord(value) || value.source !== 'antigravity_business') return null;
+  const { project, state } = value;
+  const readAt = asInstantMs(value.read_at);
+  if (typeof project !== 'number' || !Number.isSafeInteger(project) || project < 1 || !readAt) {
+    return null;
+  }
+  if (
+    state === 'denied' ||
+    state === 'temporary' ||
+    state === 'stale' ||
+    state === 'unauthenticated'
+  ) {
+    return { project, state, readAt, buckets: [] };
+  }
+  if (state !== 'fresh' && state !== 'partial') return null;
+  const buckets = listOf(value.buckets, (b) => {
+    if (!isRecord(b) || b.metric !== 'share') return null;
+    const { remaining } = b;
+    const bucket = asString(b.bucket);
+    const window = asString(b.window);
+    const reset = asInstantMs(b.reset_at);
+    if (
+      !bucket || !window || !reset || reset <= readAt ||
+      typeof remaining !== 'number' || !Number.isFinite(remaining) || remaining < 0 || remaining > 1
+    ) return null;
+    return { bucket, window, reset, remaining };
+  });
+  const complete =
+    buckets.length && Array.isArray(value.buckets) && buckets.length === value.buckets.length;
+  return { project, state: complete ? state : 'partial', readAt, buckets };
+};
 
 const normalizeObserved = (value: unknown): Record<string, QuotaPilotObserved> => {
   const out: Record<string, QuotaPilotObserved> = {};
@@ -277,14 +299,7 @@ const normalizeObserved = (value: unknown): Record<string, QuotaPilotObserved> =
       unchecked: Math.max(0, asNumber(view.unchecked)),
       projects: Math.max(0, asNumber(view.projects)),
       noProject: Math.max(0, asNumber(view.no_project)),
-      controls: listOf(view.controls, (c) =>
-        isRecord(c) && OBSERVED_CONTROLS.has(asString(c.control))
-          ? {
-              control: asString(c.control) as QuotaPilotObservedControl['control'],
-              needs: asStrings(c.needs).filter((need) => OBSERVED_NEEDS.has(need)),
-            }
-          : null
-      ),
+      quota: key === 'antigravity' ? listOf(view.quota, projectQuota) : [],
     };
   });
   return out;

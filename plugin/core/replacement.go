@@ -23,7 +23,7 @@ const (
 // Why a walk ends where it does (Replacement.ReasonCode), each beside its sentence.
 const (
 	ReplaceUnrouted        = "provider_unrouted" // quota-pilot routes Claude and Codex requests only
-	ReplaceObserved        = "provider_observed" // a Google product: usage only, no replacement is verified
+	ReplaceObserved        = "provider_observed" // a Google product: no replacement is verified
 	ReplaceNoRule          = "no_rule"           // no source matches the requested model
 	ReplaceRuleEmpty       = "rule_empty"        // the matched source lists no replacement
 	ReplaceNotMain         = "not_main"          // reason_params.why: not a qualified main turn
@@ -51,7 +51,7 @@ const (
 const (
 	StepReplacement    = "replacement_chosen"
 	StepCrossing       = "crossing_inactive"   // no manual offer for this destination
-	StepUnverified     = "crossing_unverified" // a Google product: usage only, a route there is not verified
+	StepUnverified     = "crossing_unverified" // a Google product: a route there is not verified
 	StepMappedAlert    = "mapped_alert"        // another provider: the band's manual use alert
 	StepTransferManual = "transfer_manual"     // another provider: manual mode keeps the band's switch menu only
 	StepTransferOff    = "transfer_off"        // another provider: the policy turns routes there off
@@ -67,7 +67,7 @@ const (
 
 var replaceReasons = map[string]string{
 	ReplaceUnrouted:        "quota-pilot replaces the models of Claude and Codex requests only",
-	ReplaceObserved:        "this Google product shows usage only, so replacing its model is not verified",
+	ReplaceObserved:        "replacing a model from this Google product is not verified",
 	ReplaceNoRule:          "no replacement order matches this model",
 	ReplaceRuleEmpty:       "the replacement order of this model is empty",
 	ReplaceNotMain:         "only a main turn from a caller the proxy accepted can take a replacement",
@@ -83,7 +83,7 @@ var replaceReasons = map[string]string{
 	ReplaceStepStopped:     "the order stopped at a replacement step",
 	StepReplacement:        "the first step that can serve",
 	StepCrossing:           "no manual offer for this destination",
-	StepUnverified:         "this Google product shows usage only, so a replacement there is not verified",
+	StepUnverified:         "a replacement on this Google product is not verified",
 	StepMappedAlert:        "available by hand from the band's use alert",
 	StepTransferManual:     "in manual mode only the band's switch menu goes to another provider",
 	StepTransferOff:        "routes to another provider are off in the policy",
