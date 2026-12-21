@@ -72,10 +72,8 @@ export interface LedgerRow {
   absent: string[];
   /** From QuotaPilotCredential.sameAs. */
   sameAs: string;
-  /** Its place among the provider's sign-ins, from 1, as the Ledger lists them before a search. */
-  signIn: number;
   /** That credential as the ledger names it, though a search may hide its row; null for none. */
-  twin: { fileName: string; email: string; signIn: number } | null;
+  twin: { fileName: string; email: string; label: string } | null;
   /** While it rests: when it is tried again and after how many failures; null otherwise. */
   resting: { untilMs: number; moments: number } | null;
   /** Why its last quota read failed, with the HTTP status (0 for none); null once one worked. */
@@ -263,7 +261,15 @@ export function buildLedger(
       // "Next" is a routing fact, so it is decided before the search narrows the rows.
       const nextId = view.credentials.find((cred) => cred.tier === 1 && !cred.unavailable)?.id;
       const byId = new Map(view.credentials.map((cred) => [cred.id, cred]));
-      const signInOf = new Map(view.credentials.map((cred, index) => [cred.id, index + 1]));
+      const labelOf = (cred: QuotaPilotCredential) => cred.label || maskEmail(cred.email);
+      const twinLabel = (id: string) => {
+        const label = labelOf(byId.get(id)!);
+        const same = view.credentials
+          .filter((cred) => labelOf(cred) === label)
+          .map((cred) => cred.id)
+          .sort();
+        return same.length > 1 ? `${label} #${same.indexOf(id) + 1}` : label;
+      };
       const rows = view.credentials
         // Same identifiers the card search matches: the auth file name and the email.
         .filter((cred) => matchesSearch([cred.id, cred.email, cred.label], query))
@@ -271,7 +277,7 @@ export function buildLedger(
           key: cred.id,
           fileName: cred.id,
           order: cred.order > 0 ? cred.order : null,
-          label: cred.label || maskEmail(cred.email),
+          label: labelOf(cred),
           email: cred.email,
           plan: planLabel(provider, cred.plan),
           reason: cred.reason,
@@ -295,12 +301,11 @@ export function buildLedger(
           })),
           absent: cred.absent,
           sameAs: cred.sameAs,
-          signIn: signInOf.get(cred.id) ?? 0,
           twin: byId.has(cred.sameAs)
             ? {
                 fileName: cred.sameAs,
                 email: byId.get(cred.sameAs)?.email ?? '',
-                signIn: signInOf.get(cred.sameAs) ?? 0,
+                label: twinLabel(cred.sameAs),
               }
             : null,
           resting: cred.rest && cred.rest.untilMs > nowMs ? cred.rest : null,

@@ -5,7 +5,12 @@ import { mount, withDom } from './setup/dom';
 import { beforeAll, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
-import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
+import {
+  normalizeQuotaPilotModelView,
+  normalizeQuotaPilotSnapshot,
+} from '@/services/api/quotaPilot';
+import { buildLedgerPick } from '@/features/quota/pickModel';
+import { rawModelView } from './fixtures/quotaPilotModelView';
 import { QuotaLedgerView } from '@/features/quota/components/QuotaLedger';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
 
@@ -50,36 +55,75 @@ test('monthly facts beside included quota before preview, one per seat', () => {
   expect(markup).not.toContain(alice.email);
 });
 
-test('a second sign-in of one account names the counted one by its place while names are masked', async () => {
+test('a second sign-in names the counted one by its own label, whatever their rank', async () => {
+  // The counted sign-in ranks first; by id it comes second.
   const twins = [
-    { ...alice, id: 'claude-1.json', email: 'shared@example.com' },
-    { ...alice, id: 'claude-2.json', email: 'shared@example.com', same_as: 'claude-1.json' },
+    { ...alice, id: 'claude-2.json', label: 'shar•••2', email: 'shared@example.com' },
+    {
+      ...alice, id: 'claude-1.json', label: 'shar•••', email: 'shared@example.com',
+      same_as: 'claude-2.json',
+    },
   ];
   const words = {
-    en: ['Same account as sign-in 1', 'Sign-in 1', 'Sign-in 2'],
-    'zh-TW': ['與登入 1 是同一個帳號', '登入 1', '登入 2'],
-    'zh-CN': ['与登录 1 是同一个账号', '登录 1', '登录 2'],
-    ru: ['Тот же аккаунт, что вход 1', 'Вход 1', 'Вход 2'],
+    en: 'Same account as shar•••2',
+    'zh-TW': '與 shar•••2 是同一個帳號',
+    'zh-CN': '与 shar•••2 是同一个账号',
+    ru: 'Тот же аккаунт, что shar•••2',
   };
   try {
-    for (const [locale, [note, first, second]] of Object.entries(words)) {
+    for (const [locale, note] of Object.entries(words)) {
       await i18n.changeLanguage(locale);
       const markup = ledger(twins);
-      expect(markup).toContain(`title="${first}">${note}</span>`);
-      expect(markup).toContain(`title="${second}"`);
+      expect(markup.split(note)).toHaveLength(2);
+      expect(markup).toContain(`title="shar•••2">${note}</span>`);
       expect(markup).not.toContain('title="•••"');
       expect(markup).not.toContain('claude-1.json');
+      expect(markup).not.toContain('claude-2.json');
       expect(markup).not.toContain('shared@example.com');
     }
     await i18n.changeLanguage('en');
-    const shown = ledger(twins, true);
-    expect(shown).toContain('title="claude-1.json">Same account as claude-1.json</span>');
-    expect(shown).not.toContain('sign-in 1');
-    const named = ledger([{ ...alice }, { ...alice, id: 'second', same_as: alice.id }]);
-    expect(named).toContain('title="Sign-in 1 · claude-a•••@e•••.com.json"');
+    expect(ledger(twins, true)).toContain(
+      'title="claude-2.json">Same account as claude-2.json</span>'
+    );
+    // Two sign-ins the proxy labels alike are told apart by id order.
+    const alike = twins.map((cred) => ({ ...cred, label: 'shar•••' }));
+    expect(ledger(alike)).toContain('Same account as shar••• #2');
   } finally {
     await i18n.changeLanguage('en');
   }
+});
+
+test('with a model preview open, a second sign-in still names the counted one by its label', () => {
+  const [, bob] = rawSnapshot.providers.claude.credentials;
+  const snapshot = normalizeQuotaPilotSnapshot({
+    ...rawSnapshot,
+    providers: {
+      claude: {
+        models: ['claude-fable-5-2'],
+        credentials: [{ ...alice }, { ...bob, same_as: alice.id }],
+      },
+    },
+  })!;
+  const pick = buildLedgerPick(normalizeQuotaPilotModelView(rawModelView)!);
+  // The preview lists b first; b is the second sign-in of a's account.
+  expect(pick.order.slice(0, 2)).toEqual([bob.id, alice.id]);
+  const markup = renderToStaticMarkup(
+    <QuotaLedgerView
+      snapshot={{ status: 'live', snapshot, failure: null }}
+      tab="claude"
+      search=""
+      resolvedTheme="light"
+      showEmails={false}
+      onShowEmailsChange={() => {}}
+      now={NOW_MS}
+      choice="claude|claude-fable-5-2"
+      pick={{ status: 'live', pick, failure: null }}
+    />
+  );
+  const rows = [...markup.matchAll(/class="identity">([^<]+)</g)].map((m) => m[1]);
+  expect(rows).toEqual(['b•••', 'a•••']);
+  expect(markup).toContain('title="a•••">Same account as a•••</span>');
+  expect(markup).not.toContain('Same account as b•••');
 });
 
 test('a shared reading counts once, with unread seats outside the mean', () => {

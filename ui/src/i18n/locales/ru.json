@@ -159,8 +159,6 @@
     "observed_projects_many": "{{count}} проектов",
     "observed_projects_other": "{{count}} проекта",
     "same_as": "Тот же аккаунт, что {{account}}",
-    "same_as_sign_in": "Тот же аккаунт, что вход {{n}}",
-    "sign_in": "Вход {{n}}",
     "view_forecast": "Прогноз",
     "col_used": "Использовано",
     "pick_title": "Следующий аккаунт",

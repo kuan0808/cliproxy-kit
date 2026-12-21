@@ -126,8 +126,6 @@
     "observed_signins": "{{count}} 個登入",
     "observed_projects": "{{count}} 個專案",
     "same_as": "與 {{account}} 是同一個帳號",
-    "same_as_sign_in": "與登入 {{n}} 是同一個帳號",
-    "sign_in": "登入 {{n}}",
     "view_forecast": "預測",
     "col_used": "已用",
     "pick_title": "下一個帳號",

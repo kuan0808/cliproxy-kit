@@ -137,8 +137,6 @@
     "observed_projects_one": "{{count}} project",
     "observed_projects_other": "{{count}} projects",
     "same_as": "Same account as {{account}}",
-    "same_as_sign_in": "Same account as sign-in {{n}}",
-    "sign_in": "Sign-in {{n}}",
     "view_forecast": "Forecast",
     "col_used": "Used",
     "pick_title": "Next account",

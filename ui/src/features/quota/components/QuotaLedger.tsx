@@ -176,14 +176,12 @@ const seenOf = (paths: { provider: string; attempts: number; failed: number }[])
   }, {});
 
 /** How a row names its account: its label, or its email when emails are shown. */
-type IdentityOf = (
-  row: Pick<LedgerRow, 'fileName' | 'email' | 'label'> & { signIn?: number }
-) => {
+type IdentityOf = (row: Pick<LedgerRow, 'fileName' | 'email' | 'label'>) => {
   name: string;
-  /** The auth file, for the tooltip: masked unless emails are shown. */
+  /** The auth file, for the tooltip: masked unless emails are shown; '' when nothing is left. */
   file: string;
-  /** While names are masked, the sign-in's place in the list; 0 otherwise. */
-  signIn: number;
+  /** How another row names this sign-in: its file while emails are shown, else its label. */
+  ref: string;
 };
 
 export function QuotaLedgerView({
@@ -219,15 +217,11 @@ export function QuotaLedgerView({
     [live, tab, search, now]
   );
   const identityOf: IdentityOf = (row) => {
-    if (showEmails) return { name: row.email || row.fileName, file: row.fileName, signIn: 0 };
+    if (showEmails) {
+      return { name: row.email || row.fileName, file: row.fileName, ref: row.fileName };
+    }
     const masked = maskFileName(row.fileName, row.email);
-    const signIn = row.signIn ?? 0;
-    const local = signIn ? t('quota_ledger.sign_in', { n: signIn }) : '';
-    return {
-      name: row.label,
-      file: local && masked === '•••' ? local : [local, masked].filter(Boolean).join(' · '),
-      signIn,
-    };
+    return { name: row.label, file: masked === '•••' ? '' : masked, ref: row.label };
   };
   const orders = live && ledger.groups.length ? Object.entries(live.config.fallbackMap) : [];
   const needle = search.trim().toLowerCase();
@@ -719,7 +713,7 @@ function ProviderCard({
             now={now}
             locale={locale}
             identity={identityOf(row)}
-            twin={row.twin && identityOf({ ...row.twin, label: row.twin.fileName })}
+            twin={row.twin && identityOf(row.twin).ref}
             // A provider of one account has no pool row: its own row says when it runs out.
             lasting={group.accounts === 1 && accounts[0] === row ? lasting : undefined}
             onOpenForecast={onOpenForecast && ((kind) => onOpenForecast(kind, group.provider))}
@@ -866,7 +860,7 @@ interface LedgerRowItemProps {
   locale?: string;
   identity: ReturnType<IdentityOf>;
   /** The counted credential of the same provider account, as shown; null for none. */
-  twin: ReturnType<IdentityOf> | null;
+  twin: string | null;
   /** For the provider's only account, by window kind: when it runs out at the last 24 h's pace. */
   lasting?: Record<string, Lasting>;
   onOpenForecast?: (kind: string, provider?: string) => void;
@@ -900,7 +894,7 @@ function LedgerRowItem({
   const blocked = row.unavailable;
   return (
     <li className={styles.row} aria-current={target?.account === row.key || undefined}>
-      <div className={styles.account} title={identity.file}>
+      <div className={styles.account} title={identity.file || undefined}>
         <span className={styles.identity}>{identity.name}</span>
         {row.plan && <span className={styles.plan}>{row.plan}</span>}
         {commonTime && <ReadingAge at={commonTime} now={now} stale={false} />}
@@ -918,10 +912,8 @@ function LedgerRowItem({
           </div>
         )}
         {twin && (
-          <span className={styles.plan} title={twin.file}>
-            {twin.signIn
-              ? t('quota_ledger.same_as_sign_in', { n: twin.signIn })
-              : t('quota_ledger.same_as', { account: twin.file })}
+          <span className={styles.plan} title={twin}>
+            {t('quota_ledger.same_as', { account: twin })}
           </span>
         )}
       </div>

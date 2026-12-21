@@ -126,8 +126,6 @@
     "observed_signins": "{{count}} 个登录",
     "observed_projects": "{{count}} 个项目",
     "same_as": "与 {{account}} 是同一个账号",
-    "same_as_sign_in": "与登录 {{n}} 是同一个账号",
-    "sign_in": "登录 {{n}}",
     "view_forecast": "预测",
     "col_used": "已用",
     "pick_title": "下一个账号",
