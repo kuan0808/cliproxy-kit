@@ -163,7 +163,7 @@ func decodeBusiness(body []byte, q *core.ProjectQuota) {
 	if !groups.IsArray() {
 		return
 	}
-	complete, expired := true, false
+	complete := true
 	seen := map[string]bool{}
 	for _, group := range groups.Array() {
 		buckets := group.Get("buckets")
@@ -180,8 +180,7 @@ func decodeBusiness(body []byte, q *core.ProjectQuota) {
 				continue
 			}
 			if !reset.After(q.ReadAt) {
-				expired, complete = true, false
-				continue
+				bucket = core.ProjectBucket{Metric: "reset"}
 			}
 			key := id.Str + "/" + window.Str
 			if seen[key] {
@@ -193,9 +192,7 @@ func decodeBusiness(body []byte, q *core.ProjectQuota) {
 			q.Buckets = append(q.Buckets, bucket)
 		}
 	}
-	if expired && len(q.Buckets) == 0 {
-		q.State = "stale"
-	} else if complete && len(q.Buckets) > 0 {
+	if complete && len(q.Buckets) > 0 {
 		q.State = "fresh"
 	}
 }

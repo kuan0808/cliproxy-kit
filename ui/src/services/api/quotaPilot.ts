@@ -278,12 +278,16 @@ const projectQuota = (value: unknown): ProjectQuota | null => {
     const bucket = asString(b.bucket);
     const window = asString(b.window);
     const reset = asInstantMs(b.reset_at);
-    if (!bucket || !window || !reset || reset <= readAt) return null;
-    if (metric === 'disabled' || metric === 'reset') return { bucket, window, reset, metric };
+    if (!bucket || !window || !reset) return null;
+    const past = { bucket, window, reset, metric: 'reset' as const };
+    if (metric === 'reset') return past;
+    if (metric === 'disabled') return reset <= readAt ? past : { bucket, window, reset, metric };
     if (typeof remaining !== 'number' || !Number.isFinite(remaining) || remaining < 0) return null;
-    if (metric === 'share' && remaining <= 1) return { bucket, window, reset, metric, remaining };
-    if (metric === 'amount' && Number.isSafeInteger(remaining)) {
-      return { bucket, window, reset, metric, remaining };
+    if (
+      (metric === 'share' && remaining <= 1) ||
+      (metric === 'amount' && Number.isSafeInteger(remaining))
+    ) {
+      return reset <= readAt ? past : { bucket, window, reset, metric, remaining };
     }
     return null;
   });

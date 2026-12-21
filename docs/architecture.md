@@ -970,7 +970,7 @@ them. A late reply cannot restore a withdrawn reading. The account refresh count
 Claude and Codex. Project results appear separately in `observed.antigravity.quota`.
 
 Each result identifies the source, a local project number, read time and state. A
-`groups[].buckets[]` entry needs a bucket ID, explicit window and future RFC 3339 reset,
+`groups[].buckets[]` entry needs a bucket ID, explicit window and RFC 3339 reset,
 and reports one of three known shapes, each its own metric of that bucket alone:
 `share` from a numeric `remainingFraction` in [0, 1], `amount` from a whole
 `remainingAmount` (a count left; the provider names no unit, so the Ledger shows the
@@ -980,7 +980,8 @@ by the provider". Zero counts. An entry with none of the three, or a missing, nu
 malformed field, contributes no value and makes the result partial; a partial reply can
 retain other valid buckets. The Ledger reports the actual reset instant in the viewer's
 time zone. A whole reading turns `stale` five minutes after it was read. Before that, a
-bucket that passes its reset becomes metric `reset`: its value is dropped and the Ledger
+bucket whose reset has passed, whether already when the reply is decoded or later, becomes
+metric `reset`, never a malformed entry: its value is dropped and the Ledger
 keeps the bucket on one quiet line saying when it reset and that the next Refresh reads it
 again, with no bar or number. The project keeps its own state, since the reply was not
 incomplete; `partial` is only for a reply that was incomplete when it was decoded.

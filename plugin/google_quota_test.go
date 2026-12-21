@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -132,7 +133,6 @@ func TestBusinessQuotaEvidence(t *testing.T) {
 		{"fraction and amount", 200, strings.Replace(businessBucket, ":0,", `:0,"disabled":false,"remainingAmount":"3",`, 1), "partial"},
 		{"neither", 200, strings.Replace(businessBucket, `"remainingFraction":0,`, `"disabled":false,`, 1), "partial"},
 		{"fractional amount", 200, strings.Replace(businessBucket, `"remainingFraction":0,`, `"remainingAmount":"2.5",`, 1), "partial"},
-		{"expired", 200, strings.Replace(businessBucket, "03:00", "00:00", 1), "stale"},
 		{"malformed", 200, "{", "temporary"},
 		{"sign-in", 401, businessBucket, "unauthenticated"},
 		{"in-band", 200, `{"error":{"status":"PERMISSION_DENIED"}}`, "denied"},
@@ -262,6 +262,54 @@ func TestBusinessQuotaSurvivesHostStatus(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A bucket already past its reset when the reply is decoded is out of date, not malformed: the
+// same reply read at 10:02:01 gives the picture it gives when read at 10:01:59 and shown at
+// 10:02:01. A complete reply with every bucket past its reset stays fresh.
+func TestBusinessQuotaPastResetAtRead(t *testing.T) {
+	const pastA = `{"groups":[{"buckets":[` +
+		`{"bucketId":"a","window":"5h","remainingFraction":0.4,"resetTime":"2000-01-01T10:02:00Z"},` +
+		`{"bucketId":"b","window":"5h","remainingFraction":0.5,"resetTime":"%s"}]}]}`
+	view := func(name, reply, read, shown string) (got []projectStatus) {
+		t.Run(name, func(t *testing.T) {
+			withPoolHost(t, func(t *testing.T, h *poolHost) {
+				at, _ := time.Parse(time.RFC3339, read)
+				time.Sleep(time.Until(at))
+				businessHost(t, h, func(string) (int, string) { return 200, reply })
+				postRefresh(t)
+				at, _ = time.Parse(time.RFC3339, shown)
+				time.Sleep(time.Until(at))
+				got = projectSnapshot(t)
+			})
+		})
+		return got
+	}
+	reply := fmt.Sprintf(pastA, "2000-01-01T15:00:00Z")
+	atRead := view("decoded", reply, "2000-01-01T10:02:01Z", "2000-01-01T10:02:01Z")
+	afterRead := view("after read", reply, "2000-01-01T10:01:59Z", "2000-01-01T10:02:01Z")
+	if len(atRead) != 2 || !reflect.DeepEqual(atRead, afterRead) {
+		t.Fatalf("one reply, two pictures:\n%+v\n%+v", atRead, afterRead)
+	}
+	for _, q := range atRead {
+		if q.State != "fresh" || len(q.Buckets) != 2 {
+			t.Fatalf("a past reset read as an incomplete reply: %+v", q)
+		}
+		a, b := q.Buckets[0], q.Buckets[1]
+		if a.Bucket != "a" || a.Metric != "reset" || a.Remaining != nil ||
+			b.Bucket != "b" || b.Metric != "share" || b.Remaining == nil || *b.Remaining != .5 {
+			t.Fatalf("a past reset read as an incomplete reply: %+v", q)
+		}
+	}
+	allPast := view("all past", fmt.Sprintf(pastA, "2000-01-01T10:01:00Z"), "2000-01-01T10:02:01Z", "2000-01-01T10:02:01Z")
+	for _, q := range allPast {
+		if q.State != "fresh" || len(q.Buckets) != 2 || q.Buckets[0].Metric != "reset" || q.Buckets[1].Metric != "reset" {
+			t.Fatalf("a complete reply past every reset: %+v", q)
+		}
+	}
+	if len(allPast) != 2 {
+		t.Fatalf("projects %+v", allPast)
+	}
 }
 
 func TestBusinessQuotaBoundary(t *testing.T) {

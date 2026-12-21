@@ -610,7 +610,10 @@ describe('QuotaLedger rendering', () => {
     const fromPlugin = read('fresh');
     fromPlugin.buckets[0] = { bucket: 'a', metric: 'reset', window: '5h', reset_at: at(2) } as never;
     const pluginSide = render({ snapshot: live(fromPlugin), now: NOW_MS + 3 * 60_000 });
-    for (const markup of [clientSide, pluginSide]) {
+    // Read at 10:02:01, one second after A reset: the same picture, from the reply itself.
+    const lateRead = { ...read('fresh'), read_at: new Date(NOW_MS + 121_000).toISOString() };
+    const atRead = render({ snapshot: live(lateRead), now: NOW_MS + 3 * 60_000 });
+    for (const markup of [clientSide, pluginSide, atRead]) {
       expect(markup).not.toContain('Incomplete reading');
       expect(markup).not.toContain('Reading out of date');
       expect(markup).toContain('a · 5h');
@@ -619,6 +622,7 @@ describe('QuotaLedger rendering', () => {
       expect(markup.match(/Refresh to read it again/g)).toHaveLength(1);
     }
     expect(clientSide).toMatch(reset);
+    expect(atRead).toMatch(reset);
     // A reply that was itself incomplete still says so.
     expect(render({ snapshot: live(read('partial')) })).toContain('Incomplete reading');
   });
