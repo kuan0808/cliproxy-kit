@@ -652,7 +652,7 @@ describe('QuotaLedger rendering', () => {
 
     // One project answers 404, the other 200: both stay visible.
     const mixed = render({ snapshot: snapshotOf([unsupported, read]), onOpenUsage: () => {} });
-    expect(mixed).toContain('Project 1 · The provider reports no remaining quota for this project');
+    expect(mixed).toContain('Project 1 · The provider doesn’t report quota for this project');
     expect(mixed).toContain('Project 2');
     expect(mixed).toContain('50% left');
     expect(mixed).toContain('View usage for Antigravity');
@@ -661,7 +661,7 @@ describe('QuotaLedger rendering', () => {
 
     // Every project unsupported: the product is usage only, with that reason said once.
     const none = render({ snapshot: snapshotOf([unsupported, { ...unsupported, project: 2 }]), onOpenUsage: () => {} });
-    expect(none.split('Usage only · the provider reports no remaining quota for these projects')).toHaveLength(2);
+    expect(none.split('Usage only · the provider doesn’t report quota for these projects')).toHaveLength(2);
     expect(none).not.toContain('Project 1');
     expect(none).not.toContain('Antigravity Business');
     expect(none).toContain('View usage for Antigravity');
@@ -673,7 +673,7 @@ describe('QuotaLedger rendering', () => {
       none.indexOf('Usage only · remaining quota unavailable')
     );
     const one = render({ snapshot: snapshotOf([unsupported]) });
-    expect(one).toContain('Usage only · the provider reports no remaining quota for this project');
+    expect(one).toContain('Usage only · the provider doesn’t report quota for this project');
   });
 
   test('waits for the first snapshot', () => {

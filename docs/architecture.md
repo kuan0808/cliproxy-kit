@@ -991,7 +991,7 @@ project have separate states. A project the endpoint does not serve (404, 501 or
 `UNIMPLEMENTED`) is `unsupported`: the Ledger lists it as one quiet line naming the
 project, beside the product's **View usage** link, with no bar or control. When every
 project of a product is unsupported, the product joins the usage-only rows under one note
-saying the provider reports no remaining quota for its projects. See the
+saying the provider doesn't report quota for its projects. See the
 [fixture tests](../plugin/google_quota_test.go).
 
 Nothing an observed sign-in does reaches a decision: the pick leaves its requests to the proxy, a

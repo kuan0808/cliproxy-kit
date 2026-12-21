@@ -1198,7 +1198,7 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
     );
     await settle(700);
     const text = document.body.textContent;
-    expect(text).toContain('Usage only · the provider reports no remaining quota for this project');
+    expect(text).toContain('Usage only · the provider doesn’t report quota for this project');
     expect(text).not.toContain('Usage only · remaining quota unavailable');
     expect(text).not.toContain('The proxy selects the account.');
     page.unmount();

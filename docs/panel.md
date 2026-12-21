@@ -71,7 +71,7 @@ filter, the search and the window you look at, and it opens as you left it.
   **Refresh** can check a licensed Antigravity Business project. Look for the bucket,
   time window, share or count left (or "Disabled by the provider"), read time and reset.
   Readings expire after five minutes. A bucket past its reset shows when it reset until the
-  next **Refresh** reads it again. A project the provider reports no quota
+  next **Refresh** reads it again. A project the provider doesn't report quota
   for says so on one line. Other Google sign-ins show usage only. No background Google checks run.
   CLIProxyAPI selects the account. No Google product can send or receive a replacement.
   See [Google products](architecture.md#google-products).
