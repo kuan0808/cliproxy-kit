@@ -142,6 +142,7 @@
     "observed_usage_only_unsupported_many": "Только расход · остаток квоты для этих проектов провайдер не сообщает",
     "observed_usage_only_unsupported_other": "Только расход · остаток квоты для этих проектов провайдер не сообщает",
     "observed_bucket_disabled": "Отключено провайдером",
+    "observed_bucket_reset": "Сброшено {{time}} · обновите, чтобы получить снова",
     "observed_left_count_one": "Осталось {{value}}",
     "observed_left_count_few": "Осталось {{value}}",
     "observed_left_count_many": "Осталось {{value}}",

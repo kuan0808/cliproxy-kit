@@ -195,14 +195,16 @@ func TestBusinessQuotaProviderFixture(t *testing.T) {
 			if q.State != "fresh" || len(q.Buckets) != 3 {
 				t.Fatalf("a complete provider answer read as %+v", q)
 			}
+			share, count := .625, 1250.0
 			want := []struct {
 				bucket, window, metric string
-				remaining              float64
+				remaining              *float64
 				hour                   int
-			}{{"biz-frac", "5h", "share", .625, 5}, {"biz-zero-frac", "1h", "disabled", 0, 1}, {"biz-amount", "24h", "amount", 1250, 0}}
+			}{{"biz-frac", "5h", "share", &share, 5}, {"biz-zero-frac", "1h", "disabled", nil, 1}, {"biz-amount", "24h", "amount", &count, 0}}
 			for i, w := range want {
 				b := q.Buckets[i]
-				if b.Bucket != w.bucket || b.Window != w.window || b.Metric != w.metric || b.Remaining == nil || *b.Remaining != w.remaining || b.Reset.Hour() != w.hour {
+				if b.Bucket != w.bucket || b.Window != w.window || b.Metric != w.metric || (b.Remaining == nil) != (w.remaining == nil) ||
+					w.remaining != nil && *b.Remaining != *w.remaining || b.Reset.Hour() != w.hour {
 					t.Fatalf("bucket %d: %+v, want %+v", i, b, w)
 				}
 			}
@@ -278,8 +280,41 @@ func TestBusinessQuotaBoundary(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 		got = projectSnapshot(t)
-		if len(got) != 2 || got[0].State != "stale" || len(got[0].Buckets) != 0 || calls.Load() != 2 {
+		if len(got) != 2 || got[0].State != "fresh" || len(got[0].Buckets) != 1 || got[0].Buckets[0].Metric != "reset" || got[0].Buckets[0].Remaining != nil || calls.Load() != 2 {
 			t.Fatalf("reset triggered reads or kept a value: %+v", got)
+		}
+	})
+}
+
+// A complete reply read at 10:00 with bucket A resetting at 10:02 and B at 15:00. At 10:03, inside
+// the five minutes a reading holds, A is out of date and carries no value; B and the project's own
+// state are as read. Nothing in the reply was incomplete.
+func TestBusinessQuotaBucketReset(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		at, _ := time.Parse(time.RFC3339, "2000-01-01T10:00:00Z")
+		time.Sleep(time.Until(at))
+		businessHost(t, h, func(string) (int, string) {
+			return 200, `{"groups":[{"buckets":[` +
+				`{"bucketId":"a","window":"5h","remainingFraction":0.4,"resetTime":"2000-01-01T10:02:00Z"},` +
+				`{"bucketId":"b","window":"5h","remainingFraction":0.5,"resetTime":"2000-01-01T15:00:00Z"}]}]}`
+		})
+		postRefresh(t)
+		time.Sleep(3 * time.Minute)
+		got := projectSnapshot(t)
+		if len(got) != 2 {
+			t.Fatalf("projects %+v", got)
+		}
+		for _, q := range got {
+			if q.State != "fresh" || len(q.Buckets) != 2 {
+				t.Fatalf("a bucket reset changed the reading: %+v", q)
+			}
+			a, b := q.Buckets[0], q.Buckets[1]
+			if a.Bucket != "a" || a.Metric != "reset" || a.Remaining != nil || a.Reset.Minute() != 2 {
+				t.Fatalf("bucket a after its reset: %+v", a)
+			}
+			if b.Bucket != "b" || b.Metric != "share" || b.Remaining == nil || *b.Remaining != .5 || b.Reset.Hour() != 15 {
+				t.Fatalf("bucket b changed: %+v", b)
+			}
 		}
 	})
 }

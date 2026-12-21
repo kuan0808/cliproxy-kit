@@ -51,13 +51,14 @@ type ProjectQuota struct {
 }
 
 // ProjectBucket is one bucket of a reading. Metric is what it reports: "share" (Remaining is the
-// fraction left), "amount" (Remaining is the count left, in no unit the provider names) or
-// "disabled" (the provider turned the bucket off; Remaining is unused).
+// fraction left), "amount" (Remaining is the count left, in no unit the provider names),
+// "disabled" (the provider turned the bucket off) or "reset" (the bucket passed its reset after
+// the read, so its value is gone until the next read). Only share and amount carry Remaining.
 type ProjectBucket struct {
 	Bucket    string    `json:"bucket"`
 	Metric    string    `json:"metric"`
 	Window    string    `json:"window"`
-	Remaining float64   `json:"remaining"`
+	Remaining *float64  `json:"remaining,omitempty"`
 	Reset     time.Time `json:"reset_at"`
 }
 
@@ -162,11 +163,9 @@ func (s *State) observedLocked() map[string]*ObservedProvider {
 			if len(q.Buckets) > 0 && (now.Before(q.ReadAt) || now.Sub(q.ReadAt) >= 5*time.Minute) {
 				q.State, q.Buckets = "stale", nil
 			} else {
-				q.Buckets = slices.DeleteFunc(q.Buckets, func(b ProjectBucket) bool { return !now.Before(b.Reset) })
-				if len(q.Buckets) != len(entry.Buckets) {
-					q.State = "partial"
-					if len(q.Buckets) == 0 {
-						q.State = "stale"
+				for i, b := range q.Buckets {
+					if !now.Before(b.Reset) {
+						q.Buckets[i] = ProjectBucket{Bucket: b.Bucket, Metric: "reset", Window: b.Window, Reset: b.Reset}
 					}
 				}
 			}

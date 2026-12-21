@@ -118,6 +118,7 @@
     "observed_unsupported": "供應商沒有回報這個專案的剩餘額度",
     "observed_usage_only_unsupported_other": "僅顯示用量 · 供應商沒有回報專案的剩餘額度",
     "observed_bucket_disabled": "已被供應商停用",
+    "observed_bucket_reset": "已於 {{time}} 重設 · 重新整理即可再次讀取",
     "observed_left_count_other": "剩餘 {{value}}",
     "observed_temporary": "無法讀取額度，請稍後再試。",
     "observed_unavailable": "這項產品沒有預測資料",

@@ -584,6 +584,45 @@ describe('QuotaLedger rendering', () => {
     expect(markup.match(/Resets /g)).toHaveLength(2);
   });
 
+  test('a bucket past its reset is out of date; the reading it came from stays as read', () => {
+    // A complete reply read at 10:00: bucket A resets at 10:02, B at 15:00. Shown at 10:03.
+    const at = (minutes: number) => new Date(NOW_MS + minutes * 60_000).toISOString();
+    const read = (state: string) => ({
+      source: 'antigravity_business', project: 1, state, read_at: at(0),
+      buckets: [
+        { bucket: 'a', metric: 'share', window: '5h', remaining: 0.4, reset_at: at(2) },
+        { bucket: 'b', metric: 'share', window: '5h', remaining: 0.5, reset_at: at(300) },
+      ],
+    });
+    const live = (quota: unknown) => ({
+      status: 'live' as const,
+      snapshot: normalizeQuotaPilotSnapshot({
+        ...rawSnapshot,
+        providers: {},
+        observed: { antigravity: { accounts: 1, projects: 1, quota: [quota] } },
+      })!,
+      failure: null,
+    });
+    const reset = /Reset Oct 4 at 12:02\sAM UTC · Refresh to read it again/;
+    // Before the next snapshot: the Ledger's own clock passes A's reset.
+    const clientSide = render({ snapshot: live(read('fresh')), now: NOW_MS + 3 * 60_000 });
+    // From the plugin, which marks A itself.
+    const fromPlugin = read('fresh');
+    fromPlugin.buckets[0] = { bucket: 'a', metric: 'reset', window: '5h', reset_at: at(2) } as never;
+    const pluginSide = render({ snapshot: live(fromPlugin), now: NOW_MS + 3 * 60_000 });
+    for (const markup of [clientSide, pluginSide]) {
+      expect(markup).not.toContain('Incomplete reading');
+      expect(markup).not.toContain('Reading out of date');
+      expect(markup).toContain('a · 5h');
+      expect(markup).not.toContain('40% left');
+      expect(markup).toContain('50% left');
+      expect(markup.match(/Refresh to read it again/g)).toHaveLength(1);
+    }
+    expect(clientSide).toMatch(reset);
+    // A reply that was itself incomplete still says so.
+    expect(render({ snapshot: live(read('partial')) })).toContain('Incomplete reading');
+  });
+
   test('an unsupported project is one quiet line beside the projects that are read', () => {
     const read = {
       source: 'antigravity_business', project: 2, state: 'fresh',

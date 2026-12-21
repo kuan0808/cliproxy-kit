@@ -979,7 +979,11 @@ the provider sets `disabled: true`, which outranks any remainder and shows as "D
 by the provider". Zero counts. An entry with none of the three, or a missing, null or
 malformed field, contributes no value and makes the result partial; a partial reply can
 retain other valid buckets. The Ledger reports the actual reset instant in the viewer's
-time zone. Each value expires at its reset or after five minutes, whichever comes first.
+time zone. A whole reading turns `stale` five minutes after it was read. Before that, a
+bucket that passes its reset becomes metric `reset`: its value is dropped and the Ledger
+keeps the bucket on one quiet line saying when it reset and that the next Refresh reads it
+again, with no bar or number. The project keeps its own state, since the reply was not
+incomplete; `partial` is only for a reply that was incomplete when it was decoded.
 No inferred calendar boundary. Unsupported products show usage only. An unauthenticated
 login, denied read, temporary failure, partial result, stale reading and unsupported
 project have separate states. A project the endpoint does not serve (404, 501 or

@@ -215,13 +215,15 @@ func readBucket(b gjson.Result) (core.ProjectBucket, bool) {
 		if fraction.Type != gjson.Number || fraction.Float() < 0 || fraction.Float() > 1 {
 			return core.ProjectBucket{}, false
 		}
-		return core.ProjectBucket{Metric: "share", Remaining: fraction.Float()}, true
+		left := fraction.Float()
+		return core.ProjectBucket{Metric: "share", Remaining: &left}, true
 	case amount.Exists():
 		count, err := strconv.ParseInt(amount.String(), 10, 64)
 		if amount.Type != gjson.String && amount.Type != gjson.Number || err != nil || count < 0 || count > 1<<53 {
 			return core.ProjectBucket{}, false
 		}
-		return core.ProjectBucket{Metric: "amount", Remaining: float64(count)}, true
+		left := float64(count)
+		return core.ProjectBucket{Metric: "amount", Remaining: &left}, true
 	}
 	return core.ProjectBucket{}, false
 }

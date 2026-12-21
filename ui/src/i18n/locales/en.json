@@ -126,6 +126,7 @@
     "observed_usage_only_unsupported_one": "Usage only · the provider reports no remaining quota for this project",
     "observed_usage_only_unsupported_other": "Usage only · the provider reports no remaining quota for these projects",
     "observed_bucket_disabled": "Disabled by the provider",
+    "observed_bucket_reset": "Reset {{time}} · Refresh to read it again",
     "observed_left_count_one": "{{value}} left",
     "observed_left_count_other": "{{value}} left",
     "observed_temporary": "Couldn’t read quota. Try again later.",

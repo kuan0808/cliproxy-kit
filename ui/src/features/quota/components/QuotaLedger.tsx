@@ -517,20 +517,23 @@ function ObservedRow({
                 </span>
               );
             }
-            const expired = now - q.readAt >= 300_000;
-            const current = expired ? [] : q.buckets.filter((b) => b.reset > now);
-            const status =
-              current.length === q.buckets.length ? q.state : current.length ? 'partial' : 'stale';
+            const expired = now - q.readAt >= 300_000 && q.buckets.length > 0;
+            const status = expired ? 'stale' : q.state;
+            const shown = expired ? [] : q.buckets;
             return (
               <div key={q.project} className={styles.googleProject}>
                 <span>{name}</span>
                 {status !== 'fresh' && <strong>{t(`quota_ledger.observed_${status}`)}</strong>}
-                {current.map((b) => (
+                {shown.map((b) => (
                   <div key={b.bucket + '/' + b.window}>
                     <strong>
                       {b.bucket} · {b.window}
                     </strong>
-                    {b.metric === 'disabled' ? (
+                    {b.metric === 'reset' || b.reset <= now ? (
+                      <span>
+                        {t('quota_ledger.observed_bucket_reset', { time: instant(b.reset) })}
+                      </span>
+                    ) : b.metric === 'disabled' ? (
                       <strong>{t('quota_ledger.observed_bucket_disabled')}</strong>
                     ) : (
                       <>
@@ -547,7 +550,7 @@ function ObservedRow({
                     )}
                   </div>
                 ))}
-                {current.length > 0 && (
+                {shown.length > 0 && (
                   <span>{t('quota_ledger.observed_read', { time: instant(q.readAt) })}</span>
                 )}
               </div>
