@@ -576,11 +576,15 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 		(!routed || r.Provider != "codex" || r.Model != in.Model) {
 		return changed
 	}
-	if routed && r.episode != "" && (!s.transferOffLocked(root, r) || !s.offerAcceptedLocked(root, r)) {
+	if routed && r.episode != "" {
 		if in.OfferRegistry != nil {
 			s.registry = registrations(in.OfferRegistry)
 		}
-		if reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, need, in.Facts, now); reason != "" {
+		reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, need, in.Facts, now)
+		if reason == StepTransferOff && s.transferOffLocked(root, r) {
+			reason = ""
+		}
+		if reason != "" {
 			if reason == StepTooLong {
 				return InterceptDecision{Terminate: true, Message: "quota-pilot: conversation too long for " + r.Model + ". Use Back."}
 			}

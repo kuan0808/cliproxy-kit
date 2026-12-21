@@ -587,3 +587,28 @@ func TestMappedEndedWhileOff(t *testing.T) {
 		t.Fatalf("band shows %s, want the route removed and ended with source_available", v)
 	}
 }
+
+// A model change ends an accepted route even while provider changes are off:
+// the turn and its side traffic reach the model asked for, and the band says why.
+func TestMappedModelChangeWhileOff(t *testing.T) {
+	s, calls := mappedSession(t)
+	cmd := mappedPress(t, "use")
+	mappedBand(t, contractKey, cmd)
+	(&transferFixture{t: t}).load(strings.ReplaceAll(modeSettings("off"), transferAlert, contractCodexModel))
+	if f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback"); f.Get("status").Str != "suspended" {
+		t.Fatalf("band shows %s, want suspended", f)
+	}
+	owner := nativeHeaders(messages, contractKey)
+	side := strings.ReplaceAll(mainClaude, contractModel, contractOtherModel)
+	side = side[:strings.Index(side, `,"tools"`)] + "}"
+	for i, body := range []string{strings.ReplaceAll(mainClaude, contractModel, contractOtherModel), side} {
+		sendIdentity(t, s, messages, body, owner, false)
+		if got := s.servedBy(t, i+2); got == "X" || got == "" || calls.Load() != int32(i+2) {
+			t.Fatalf("request %d served by %q, writes %d", i+2, got, calls.Load())
+		}
+	}
+	v := mappedBand(t, contractKey, nil).Get("sessions.same")
+	if v.Get("route").Exists() || v.Get("fallback.status").Str != "ended" || v.Get("fallback.reason").Str != "model_changed" {
+		t.Fatalf("band shows %s, want the route removed and ended with model_changed", v)
+	}
+}

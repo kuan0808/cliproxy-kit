@@ -243,11 +243,6 @@ func (s *State) checkOfferLocked(root string, r Route, id RouteIdentity, request
 	return ""
 }
 
-func (s *State) offerAcceptedLocked(root string, r Route) bool {
-	sess := s.sessions[root]
-	return sess != nil && sess.offer != nil && sess.offer.Episode == r.episode && sess.offer.Status == "accepted"
-}
-
 func (s *State) endOfferLocked(root string, r Route, reason string) {
 	if r.episode == "" {
 		return
