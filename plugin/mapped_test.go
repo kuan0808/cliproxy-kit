@@ -149,7 +149,7 @@ func TestMappedDispatchChange(t *testing.T) {
 			case "removed":
 				state.UpdateRegistry(nil)
 			case "off":
-				(&transferFixture{t: t}).load(modeSettings("off"))
+				(&transferFixture{t: t}).load(strings.ReplaceAll(modeSettings("off"), transferAlert, contractCodexModel))
 			case "rule":
 				(&transferFixture{t: t}).load(keptYAML)
 			case "source":
@@ -552,5 +552,17 @@ func TestMappedBackSurvivesRestart(t *testing.T) {
 	manualOwner(f.now, transferSource)
 	if got := f.session().Fallback; got == nil || got.Status != "ended" || got.Episode != q.Episode {
 		t.Fatalf("restart reopened a question the owner ended: %+v", got)
+	}
+}
+
+// A route that ended while provider changes are off says it ended, not that it is paused.
+func TestMappedEndedNotPaused(t *testing.T) {
+	mappedSession(t)
+	cmd := mappedPress(t, "use")
+	mappedBand(t, contractKey, cmd)
+	(&transferFixture{t: t}).load(modeSettings("off"))
+	f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback")
+	if f.Get("status").Str != "ended" || f.Get("reason").Str != "rule_changed" || f.Get("episode").Str != cmd["episode"] {
+		t.Fatalf("band shows %s, want ended with rule_changed", f)
 	}
 }

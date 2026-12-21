@@ -410,7 +410,7 @@ describe('QuotaLedger rendering', () => {
       expect(zh).toContain(
         '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
           '<span class="footItem">1. claude-opus-5-5（Claude）</span>' +
-          '<span class="footItem">2. gpt-6-sol（Codex） · 略過，已禁止換供應商</span>' +
+          '<span class="footItem">2. gpt-6-sol（Codex） · 略過，跨供應商切換設為「關閉」</span>' +
           '<span class="footItem">3. claude-sonnet-5-5（Claude）</span>'
       );
       expect(zh).not.toContain('在額度列由你選擇');

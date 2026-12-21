@@ -16,6 +16,7 @@ const words = {
     unverified: 'Can’t verify this conversation, so no switch to Codex is offered.',
     quota: 'Quota changed. Check again.', target: 'Model unavailable. Check again.',
     fit: 'Conversation may not fit. Shorten it first.', unknown: 'Unconfirmed. Check the route.',
+    returned: 'Quota came back.', quotaNote: 'Quota changed.', targetNote: 'Codex model unavailable.', changedNote: 'Choice changed.',
   },
   'zh-TW': {
     ask: '額度已用完。要改用 Codex 嗎？',
@@ -29,6 +30,7 @@ const words = {
     unverified: '無法驗證這段對話，因此不提供改用 Codex。',
     quota: '額度已變更，請重新確認。', target: '模型無法使用，請重新確認。',
     fit: '對話可能超過上限，請先縮短。', unknown: '未確認，請查看目前模型。',
+    returned: '額度已恢復。', quotaNote: '額度已變更。', targetNote: 'Codex 模型無法使用。', changedNote: '選項已變更。',
   },
 }
 
@@ -52,6 +54,20 @@ export function offerFailure(locale: Locale, reason?: string): string {
   }
 }
 
+/** Why the proxy ended a route or expired a choice by itself: a cause, never an invitation to press again. */
+function outcomeText(locale: Locale, reason: string): string {
+  const w = words[locale]
+  switch (reason) {
+    case 'source_available': return w.returned
+    case 'source_unserved': case 'source_unread': case 'source_unchecked': return w.quotaNote
+    case 'target_unserved': case 'target_unchecked': case 'target_unread': case 'target_used_up': return w.targetNote
+    case 'transfer_off': case 'transfer_manual': case 'model_changed': case 'rule_changed': case 'target_unfit': case 'context_unknown':
+    case 'ambiguous': case 'unattributed': case 'not_verified': case 'not_owned': case 'no_caller_scope': case 'no_session':
+      return offerFailure(locale, reason)
+    default: return w.changedNote
+  }
+}
+
 export function offerRow(i: BandInput, act: Do, session: SnapSession, model: string): Row | null {
   const { sess, snap, ui } = i
   const q = session.fallback
@@ -69,7 +85,7 @@ export function offerRow(i: BandInput, act: Do, session: SnapSession, model: str
     return { ...base, title: w.accepted + ' · ' + q.model, close }
   }
   if (q.status === 'ended' || q.status === 'expired' || q.status === 'refused') {
-    const detail = q.reason && q.reason !== 'user' && q.reason !== 'replaced' && q.reason !== 'expired' ? offerFailure(locale, q.reason) : ''
+    const detail = q.reason && q.reason !== 'user' && q.reason !== 'replaced' && q.reason !== 'expired' ? outcomeText(locale, q.reason) : ''
     return { ...base, title: w[q.status] + ' · ' + (q.status === 'refused' ? source : q.model), detail, close }
   }
   const generation = session.generation

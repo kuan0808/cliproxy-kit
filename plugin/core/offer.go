@@ -114,7 +114,7 @@ func (s *State) bandOfferLocked(root, model string, now time.Time) *FallbackOffe
 			return nil
 		}
 		view := q.FallbackOffer
-		if s.transferOffLocked(root, r) {
+		if q.Status == "accepted" && s.transferOffLocked(root, r) {
 			view.Status = "suspended"
 		}
 		return &view

@@ -2723,6 +2723,22 @@ describe('stop reasons', () => {
     expect(top(replaced)?.detail).toBe('')
   })
 
+  // docs/band.md: a row the proxy wrote by itself names the cause; "Check again" belongs to a press.
+  for (const [status, reason, en, zh] of [
+    ['ended', 'source_available', 'Quota came back.', '額度已恢復。'],
+    ['expired', 'source_available', 'Quota came back.', '額度已恢復。'],
+    ['ended', 'target_unserved', 'Codex model unavailable.', 'Codex 模型無法使用。'],
+  ] as const) {
+    test(`a ${status} row with ${reason} names its cause without asking to check again`, () => {
+      const doc: Snap = {
+        ...SNAP, config: { ...SNAP.config, transfer: 'suggest' },
+        sessions: { s1: { ...SNAP.sessions.s1!, fallback: { provider: 'codex', model: 'gpt-6-sol', source: 'claude-opus-5-5', episode: 'q1', status, reason } } },
+      }
+      expect(top(doc)?.detail).toBe(en)
+      expect(top(doc, { ...SESSION, zhTW: true })?.detail).toBe(zh)
+    })
+  }
+
   test("the session's own warnings go first, and the stop goes before a note", () => {
     const fallback: Snap = {
       ...SNAP, stop: { ...cooling, model: 'claude-fable-5-2' },

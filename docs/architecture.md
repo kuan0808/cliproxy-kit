@@ -1903,7 +1903,7 @@ accounts are not touched.
 
 The Across providers card under the orders sets [`transfer.mode`](#transfer-mode) for every model.
 The [reminder](#low-quota-reminders) field requires the matching schema capability and
-Ask when used up. Changing modes keeps the draft threshold. Before saving another mode,
+Ask when exhausted. Changing modes keeps the draft threshold. Before saving another mode,
 the card warns that saving clears the value. Validation, preview and save omit it there.
 
 #### Local examples
