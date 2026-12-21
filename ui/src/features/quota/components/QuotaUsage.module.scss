@@ -1478,12 +1478,13 @@ button.lensCard {
     font-size: 18px;
   }
 
-  // What answered takes the first line; when, replies and tokens go beneath it.
+  // A previous day's timestamp needs room beside the tokens. Keep the counts together below.
   .leg {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      'what what what'
-      'when count tokens';
+      'what what'
+      'when tokens'
+      'count count';
     row-gap: 3px;
   }
 
@@ -1498,6 +1499,9 @@ button.lensCard {
   .legCount {
     white-space: normal;
     grid-area: count;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    row-gap: 2px;
   }
 
   .legTokens {

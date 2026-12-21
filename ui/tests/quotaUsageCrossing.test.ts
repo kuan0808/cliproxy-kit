@@ -183,6 +183,17 @@ describe('sessions across providers', () => {
     ]);
   });
 
+  test('after midnight the failed leg keeps its date, reply count and tokens', () => {
+    const host = render({ now: NOW_MS + 24 * H });
+    const failed = host.querySelector('[data-session="s-cross"] li:last-child')!;
+    const [when, , count, tokens] = cells(failed);
+    expect(when).toContain('10/5');
+    expect(when).toContain('01:40');
+    expect(count).toContain('5 attempts · 4 replies');
+    expect(text(failed.querySelector('small.legFailed'))).toBe('1 failed');
+    expect(tokens).toBe('43k tokens');
+  });
+
   test('filtering to Codex keeps the session with its four Astra replies and two Claude replies', () => {
     const host = render({ tab: 'codex' });
     const sessions = [...host.querySelectorAll('[data-session]')];
