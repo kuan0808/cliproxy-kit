@@ -168,12 +168,7 @@ export function QuotaUsage({
     <QuotaUsageView
       provider={scopeProvider}
       scope={scope}
-      onPick={(next, provider) =>
-        setPicked({
-          scope: next === providerScope(provider) ? providerStart(snapshot, provider) : next,
-          provider,
-        })
-      }
+      onPick={(next, provider) => setPicked({ scope: next, provider })}
       view={view}
       onView={(next) => {
         setView(next);
@@ -310,7 +305,14 @@ export function QuotaUsageView({
                 className={styles.lensCard}
                 aria-pressed={!card.provider && lens === card.kind}
                 onClick={() => {
-                  if (card.provider) onPick(providerScope(card.provider), card.provider);
+                  const group = report?.providers.find((p) => p.provider === card.provider);
+                  const lone = group?.accounts.length === 1 && !group.observed;
+                  if (card.provider) {
+                    onPick(
+                      lone ? group.accounts[0].id : providerScope(card.provider),
+                      card.provider
+                    );
+                  }
                   onLens(card.kind);
                 }}
               >

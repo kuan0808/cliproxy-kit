@@ -391,8 +391,11 @@ test('after browser Back and Forward, the next drill-down returns on the first B
   }
 });
 
-/** Claude with two accounts and Codex with one, mounted on the whole page. */
-async function mountOneCodexAccount() {
+/**
+ * Claude with two accounts and Codex with one, mounted on the whole page. With `removed`, the
+ * usage log still holds a Codex account the proxy no longer serves.
+ */
+async function mountOneCodexAccount(removed = false) {
   localStorage.clear();
   submitKey('fixture');
   const calls: URL[] = [];
@@ -412,7 +415,12 @@ async function mountOneCodexAccount() {
           { id: alice.id, provider: 'claude', label: alice.label },
           { id: bob.id, provider: 'claude', label: bob.label },
         ] },
-        { provider: 'codex', accounts: [{ id: carol.id, provider: 'codex', label: carol.label }] },
+        { provider: 'codex', accounts: [
+          { id: carol.id, provider: 'codex', label: carol.label },
+          ...(removed
+            ? [{ id: 'codex-gone.json', provider: 'codex', label: 'g•••', off_proxy: true }]
+            : []),
+        ] },
       ],
       projects: [], attempts: { total: 0, failed: 0 },
     });
@@ -477,6 +485,29 @@ test("under All providers, a one-account provider's window card selects that acc
     );
     expect(lastAccount()).toBe(carol.id);
     expect(pressedScopes()).toEqual([carol.label]);
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
+test("a provider total that holds a removed account's usage stays selectable", async () => {
+  const original = globalThis.fetch;
+  const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount(true);
+  try {
+    await click((b) => b.id === 'view-usage', 'the Usage tab');
+    await click((b) => b.textContent === 'All providers', 'the All providers chip');
+    await click(
+      (b) => b.matches('.lensCard') && (b.textContent ?? '').startsWith('Codex '),
+      'the Codex window card'
+    );
+    expect(lastAccount()).toBe('provider:codex');
+    expect(pressedScopes()).toEqual(['Codex Total']);
+    await click((b) => b.textContent === carol.label, "carol's chip");
+    expect(pressedScopes()).toEqual([carol.label]);
+    await click((b) => b.textContent === 'Codex Total', 'the Codex Total chip');
+    expect(lastAccount()).toBe('provider:codex');
+    expect(pressedScopes()).toEqual(['Codex Total']);
   } finally {
     page.unmount();
     globalThis.fetch = original;
