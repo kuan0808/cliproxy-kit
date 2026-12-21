@@ -1951,7 +1951,7 @@ repository's root:
    provider after two failures a minute ago, to see the page when all of them rest.
    `LAB_GOOGLE=1` adds made-up sign-ins of the six Google products (two API keys sharing one
    project, one not in the model list, the others with no project) and their attempts, failures
-   included, to see the observed tabs and cards.
+   included, to see their filters and the Ledger's Google section.
    `LAB_SERVE=127.0.0.1:18442` (with `-timeout 0`) then keeps the
    stand-in running and answers the management routes from it, so Settings' `validate` and
    `preview` run the plugin's own code; `POST /lab/reconfigure` with plugin settings YAML hands
