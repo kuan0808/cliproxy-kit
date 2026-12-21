@@ -28,7 +28,11 @@ guarantee that tools and context will work on another provider.
 
 `manual` leaves provider changes to the menu. `off` blocks them and suspends standing
 routes across providers. Back is available in every mode. Google products are observed
-only. No step opens a new approval channel or sends a reminder.
+only. No step opens a new approval channel.
+
+Evaluate [low-quota reminders](../architecture.md#low-quota-reminders) independently of
+the replacement order. A positive threshold in `suggest` applies while included quota
+remains. Exhaustion belongs to the replacement decision alone.
 
 ## Shared preview
 

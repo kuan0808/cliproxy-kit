@@ -276,17 +276,20 @@ type Usage struct {
 }
 
 type session struct {
-	Provider       string
-	Model          string
-	ServedAuth     string
-	LastMainAt     time.Time
-	LastSeen       time.Time
-	Totals         Tokens
-	Last           Tokens
-	LastSwitch     *Switch
-	RequestedModel string
-	RouteNote      string
-	LastCommandAt  time.Time
+	// Read-only reminders live and expire with the verified session.
+	reminders        map[reminderKey]reminderEpisode
+	reminderSequence uint64
+	Provider         string
+	Model            string
+	ServedAuth       string
+	LastMainAt       time.Time
+	LastSeen         time.Time
+	Totals           Tokens
+	Last             Tokens
+	LastSwitch       *Switch
+	RequestedModel   string
+	RouteNote        string
+	LastCommandAt    time.Time
 	// Client is the key whose request it first served (see clientID, "" for none, on a proxy
 	// without api-keys), once Owned: only that key's band commands it.
 	Client string
@@ -507,7 +510,13 @@ func (s *State) SetConfig(cfg Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loads++
+	before := s.cfg.reminderThreshold()
 	s.cfg = cfg.Normalized()
+	if before != s.cfg.reminderThreshold() {
+		for _, sess := range s.sessions {
+			sess.reminders = nil
+		}
+	}
 	s.revalidateChoicesLocked()
 	s.cfg.Policy.Load = s.loads
 	s.clearErrorLocked(settingsRejected)
@@ -1168,6 +1177,7 @@ func (s *State) MergeWindows(authID, provider string, windows []Window) {
 	defer s.mu.Unlock()
 	windows = s.mergeWindowsLocked(authID, provider, windows)
 	s.logReadingLocked(authID, provider, windows, s.now())
+	s.recoverRemindersLocked(provider, windows)
 }
 
 // ReadUsage accepts one complete provider response as a unit. A missing slot
@@ -1218,6 +1228,7 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	c.absentAfter(windows)
 	s.dirty = true
 	s.logReadingLocked(id, provider, accepted, at)
+	s.recoverRemindersLocked(provider, accepted)
 	return true
 }
 
@@ -1345,6 +1356,7 @@ func (s *State) Observe(u Usage) {
 			}
 		}
 		windows = s.mergeWindowsLocked(u.AuthID, provider, windows)
+		s.recoverRemindersLocked(provider, windows)
 	}
 	kind := ""
 	switch {

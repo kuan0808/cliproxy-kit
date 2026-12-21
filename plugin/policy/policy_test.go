@@ -401,7 +401,7 @@ func TestPayerRuleChecks(t *testing.T) {
 }
 
 // Every option takes a value other than its default: transfer restricts the existing manual
-// routes, and a reminder in suggest mode is kept though none is sent.
+// routes, and a reminder in suggest mode can use the full range.
 func TestEveryOptionTakesANondefaultValue(t *testing.T) {
 	rules := "claude_extra_usage: [" + ruleA + ", manual: true, automatic: true}]"
 	for _, transfer := range []string{"{mode: off}", "{mode: manual}", "{mode: suggest, remind_below_percent: 50}"} {

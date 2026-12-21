@@ -154,6 +154,50 @@ for s, line in cases:
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], f'one read, no command: {seen}')
     check(KEY not in out + err, 'the key never shows')
 
+# The session resource already decided the limiting window. No account in
+# the ordinary pool below supplies that figure. No client command is needed.
+low = doc()
+low['session']['reminder'] = {
+    'episode': 'first', 'provider': 'claude', 'model': 'claude-opus-5-5',
+    'window': '7d@opus', 'remaining': .12, 'below_percent': 20,
+    'observed_at': iso(-75), 'valid_until': iso(300), 'reset_at': iso(3600),
+}
+answers[BASE + 'session'] = (200, low)
+for language, text in [('en', '7d Opus · 12% left · 1m ago'), ('zh-TW', '7 天 Opus · 剩餘 12% · 1 分鐘前'),
+                       ('zh-CN', '7 天 Opus · 剩余 12% · 1 分钟前'), ('ru', '7 дн. Opus · осталось 12% · 1 мин назад')]:
+    code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': language})
+    check(code == 0 and out.count(text) == 1, f'reminder in {language}: {out!r}')
+    check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], 'only a session read')
+low['session']['reminder']['valid_until'] = iso(-1)
+code, out, _ = run('show', '--session', SESSION)
+check(code == 0 and '7d Opus' not in out, 'stale reminder')
+
+# Exercise the command over loopback, advancing only its sleep boundary.
+# The second reading changes the number but belongs to the first episode.
+watcher = """
+import runpy, sys, os, time
+from unittest.mock import patch
+main = runpy.run_path(sys.argv[1])['main']
+with patch.object(time, 'sleep', side_effect=[None, None, KeyboardInterrupt()]):
+    sys.exit(main(['watch', '--session', sys.argv[2]], os.environ))
+"""
+seen.clear()
+def watched(command):
+    reading = low['session']['reminder']
+    reading.update(valid_until=iso(300), remaining=[.12, .11, .09][len(seen) - 1],
+                   episode='next' if len(seen) == 3 else 'first')
+    return low
+
+
+answers[BASE + 'session'] = (200, watched)
+result = subprocess.run([sys.executable, '-c', watcher, SCRIPT, SESSION],
+                        env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV},
+                        capture_output=True, timeout=15)
+check(result.returncode == 0 and result.stdout.count(b'Low quota') == 2
+      and b'12% left' in result.stdout and b'9% left' in result.stdout and b'11% left' not in result.stdout,
+      f'one watch notice per episode: {result.stdout!r} {result.stderr!r}')
+check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)] * 3, 'watch only read the session')
+
 # Even on a short deadline, use the local clock without promising eligibility. The minute is
 # rounded up, as the plugin's reason, the page and the band say it: a retry 37 s past a minute is
 # the next minute, never the one before an account can serve, and one on the minute stays.

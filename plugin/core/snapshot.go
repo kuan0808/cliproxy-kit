@@ -362,6 +362,7 @@ type SessionView struct {
 	Route          *Route  `json:"route,omitempty"`
 	LastSwitch     *Switch `json:"last_switch,omitempty"`
 
+	Reminder *Reminder      `json:"reminder,omitempty"`
 	Fallback *FallbackOffer `json:"fallback,omitempty"`
 
 	// SwitchBack is the account the session last moved off, while it can take the session's model
@@ -922,6 +923,7 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	}
 	if v := snap.roots[root]; reason == "" && v != nil {
 		sess := s.sessions[root]
+		v.Reminder = s.reminderLocked(root, now)
 		if manual {
 			g := sess.Generation
 			v.Generation = &g

@@ -133,6 +133,7 @@ export function QuotaSettings({
     ? problemsByField(shownErrors, draft)
     : new Map<string, QuotaPilotPolicyProblem[]>();
   const payers = editor.schema?.options.claude_extra_usage === true;
+  const reminders = editor.schema?.options[REMIND] === true;
   const payerRows = draft ? payerRules(draft) : [];
   const ruleWarnings = (editor.verdict?.warnings ?? []).filter(
     (warning) => warning.path.startsWith('policy.fallback_map[')
@@ -201,11 +202,11 @@ export function QuotaSettings({
       why: !chosen ? noModel : '',
     },
     {
-      key: 'transfer remind_below_percent',
+      key: reminders ? 'transfer remind_below_percent' : 'transfer',
       section: 'routing',
       id: TRANSFER_ID,
-      label: t('quota_settings.find_transfer'),
-      help: t('quota_settings.find_transfer_help'),
+      label: t(reminders ? 'quota_settings.find_transfer' : 'quota_settings.transfer_title'),
+      help: t(reminders ? 'quota_settings.find_transfer_help' : 'quota_settings.transfer_scope'),
       why: '',
     },
     ...(payers
@@ -1145,7 +1146,7 @@ function Replacements({
 
 /**
  * How a session may reach another provider, for every model: the band's alert and switch menu,
- * the menu alone, or neither. Only Ask when used up takes a reminder, which this version stages.
+ * the menu alone, or neither. Only Ask allows reminders.
  */
 function TransferCard({
   editor,
@@ -1200,7 +1201,12 @@ function TransferCard({
       <p className={styles.muted} id="settings-transfer-help">
         {t('quota_settings.transfer_help')}
       </p>
-      {(transfer.mode === 'suggest' || transfer.remind_below_percent !== 0) && (
+      {transfer.mode !== 'suggest' && transfer.remind_below_percent > 0 && (
+        <p className={styles.ruleText} role="status">
+          {t('quota_settings.reminder_clear')}
+        </p>
+      )}
+      {transfer.mode === 'suggest' && editor.schema?.options[REMIND] && (
         <NumberField
           path={REMIND}
           id={fieldId(REMIND)}
@@ -1208,7 +1214,7 @@ function TransferCard({
           help={t(`${fieldKey(REMIND)}_help`)}
           value={transfer.remind_below_percent}
           field={field}
-          off={field?.min === 0 ? t(`${fieldKey(REMIND)}_off`) : ''}
+          off=""
           notes={[]}
           problems={remindProblems}
           maxRest={null}

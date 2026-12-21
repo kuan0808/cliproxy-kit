@@ -10,7 +10,7 @@ export const DEFAULTS: Effective = {
   account_order: {},
   fallback_map: {},
   switching: { refill_soon_minutes: 30, move_after_idle_hours: 1, return_after_idle_hours: 6 },
-  transfer: { mode: 'suggest', remind_below_percent: 10 },
+  transfer: { mode: 'suggest', remind_below_percent: 0 },
   recovery: {
     retry_window_seconds: 60,
     rest_window_minutes: 5,

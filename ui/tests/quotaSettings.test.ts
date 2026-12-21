@@ -268,7 +268,12 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
               effective: payerRows ? { ...running, claude_extra_usage: payerRows } : running,
             },
       capabilities: {
-        options: { account_order: true, fallback_map: true, claude_extra_usage: payerSupport },
+        options: {
+          account_order: true,
+          fallback_map: true,
+          claude_extra_usage: payerSupport,
+          'transfer.remind_below_percent': true,
+        },
       },
       defaults: { digest: 'ffff', policy: DEFAULTS },
       schema: policySchema,
@@ -737,26 +742,56 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
   const MODE = 'settings-transfer-mode';
   const REMIND = 'settings-field-transfer-remind-below-percent';
 
-  test('a mode applies to every model and starts without a reminder', async () => {
+  for (const [language, label, cleared] of [
+    ['en', 'Remind below', 'Saving clears the reminder'],
+    ['zh-TW', '剩餘額度低於此值時提醒', '儲存後會清除提醒'],
+    ['zh-CN', '剩余额度低于此值时提醒', '保存后会清除提醒'],
+    ['ru', 'Напомнить, если осталось меньше', 'При сохранении напоминание удалится'],
+  ] as const) {
+    test(`the reminder and clearing on Save in ${language}`, async () => {
+      const page = await openSettings();
+      try {
+        await page.run(async () => {
+          await i18n.changeLanguage(language);
+        });
+        expect(document.querySelector(`label[for="${REMIND}"]`)?.textContent).toBe(label);
+        await page.run(() => type(REMIND, '20'));
+        await page.run(() => choose(document.getElementById(MODE) as HTMLSelectElement, 'off'));
+        expect(document.body.textContent).toContain(cleared);
+        expect(document.getElementById(REMIND)).toBeNull();
+      } finally {
+        page.unmount();
+        await i18n.changeLanguage('en');
+      }
+    });
+  }
+
+  test('a reminder survives mode changes but only Ask sends it', async () => {
     const page = await openSettings();
     const text = () => document.body.textContent ?? '';
     const mode = () => document.getElementById(MODE) as HTMLSelectElement;
     expect(mode().value).toBe('suggest');
     expect(text()).toContain('Applies to every model');
     expect(document.getElementById(REMIND)).toBeTruthy();
-    expect(text()).toContain('Remind below (not available yet)');
+    await page.run(() => type(REMIND, '20'));
 
     await page.run(() => choose(mode(), 'off'));
     await settle(700);
-    expect(lastBody('validate').policy.transfer).toEqual({
+    expect(lastBody('validate').policy.transfer).toEqual<Partial<Effective['transfer']>>({
       mode: 'off',
-      remind_below_percent: 0,
     });
     expect(document.getElementById(REMIND)).toBeNull();
+    expect(text()).toContain('Saving clears the reminder');
 
     await page.run(() => choose(mode(), 'manual'));
     await settle(700);
-    expect(lastBody('validate').policy.transfer.mode).toBe('manual');
+    expect(lastBody('validate').policy.transfer).toEqual<Partial<Effective['transfer']>>({
+      mode: 'manual',
+    });
+    await page.run(() => choose(mode(), 'suggest'));
+    await settle(700);
+    expect((document.getElementById(REMIND) as HTMLInputElement).value).toBe('20');
+    expect(lastBody('validate').policy.transfer.remind_below_percent).toBe(20);
     expect(writes()).toEqual([]);
     page.unmount();
   });
@@ -1676,7 +1711,7 @@ describe('the finder reaches any setting from the search', () => {
     const page = await mount(createElement(searched('providers', () => {})));
     await settle(700);
     await page.run(() =>
-      byText(document, 'Accounts and models · Across providers and early reminders')!.click()
+      byText(document, 'Accounts and models · Across providers and low-quota reminders')!.click()
     );
     await settle(100);
     expect(document.activeElement?.id).toBe('settings-transfer-mode');

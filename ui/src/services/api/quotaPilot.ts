@@ -55,6 +55,7 @@ import type {
   QuotaPilotUnreadStretch,
 } from '@/types';
 import type { Effective } from '@/types/policy.gen';
+import type { PolicyInput } from '@/types/quotaPilot';
 
 export const QUOTA_PILOT_SNAPSHOT_PATH = '/v0/management/quota-pilot/snapshot';
 export const QUOTA_PILOT_USAGE_PATH = '/v0/management/quota-pilot/usage';
@@ -1263,13 +1264,13 @@ export const quotaPilotApi = {
   },
 
   /** Replace only the policy. A missing plugin stanza has no entity tag. */
-  async writePluginSettings(value: Effective, tag: string) {
+  async writePluginSettings(value: PolicyInput, tag: string) {
     const { headers } = await apiClient.putIfMatch(`${PLUGIN_SETTINGS_PATH}/policy`, value, tag);
     return { tag: strongTag(headers), server: serverOf(headers) };
   },
 
   /** Checks a draft policy with the plugin's own compiler. It writes nothing. */
-  async validatePolicy(policy: Effective): Promise<QuotaPilotPolicyVerdict> {
+  async validatePolicy(policy: PolicyInput): Promise<QuotaPilotPolicyVerdict> {
     const verdict = normalizeQuotaPilotPolicyVerdict(
       await apiClient.postJson(
         QUOTA_PILOT_VALIDATE_PATH,
@@ -1286,7 +1287,7 @@ export const quotaPilotApi = {
    * evaluator as a pick. It writes, binds and reads nothing.
    */
   async previewPolicy(
-    policy: Effective,
+    policy: PolicyInput,
     provider: string,
     model: string,
     inputTokens?: number,

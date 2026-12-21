@@ -736,6 +736,7 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
     gap: 3px;
   }
 
+  .input[data-field='transfer.remind_below_percent'],
   .bar button,
   .sections button,
   .select,

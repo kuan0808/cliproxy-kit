@@ -324,8 +324,8 @@ offers are deferred.
 _Avoid_: fallback, reminder
 
 **Reminder**:
-A deferred advisory about low quota for a configured crossing. It grants no permission to send a
-request.
+An advisory for the session owner when the requested model still has included quota but every
+eligible account is below the configured threshold. It grants no permission to send a request.
 _Avoid_: offer, approval
 
 **Route**:

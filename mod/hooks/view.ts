@@ -1,6 +1,7 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
 // cards read the same facts and the same row above them, with the same actions behind them.
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapWindow, UiState } from '../types'
+import { reminderWords } from './reminder'
 import { extraRow, sendingText } from './extra'
 import { W, type Words } from './wording'
 import {
@@ -381,6 +382,18 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       : !sameModel(acct?.session.requested_model || acct?.session.model || '', key.split(':')[1]!)))
     if (saved) kept.unshift(saved)
     return { key: 'alert', tone: alert.level, title: alert.text, detail: '', short: alert.short, acts, close: { key: 'alert-ok', label: 'ok', run: () => act.ui({ dismissedSwitch: kept }) } }
+  }
+  const reminder = acct?.session.reminder
+  const dismissed = ui.dismissedReminders ?? []
+  if (reminder && !dismissed.includes(reminder.episode)) {
+    const words = reminderWords(reminder, i.sess, now - i.live.skew)
+    if (words) return {
+      key: 'alert', tone: 'warn', title: words.title, detail: words.short, short: words.short, acts: [],
+      close: {
+        key: 'reminder-ok', label: words.ok,
+        run: () => act.ui({ dismissedReminders: [...dismissed, reminder.episode].slice(-DISMISSED_KEPT) }),
+      },
+    }
   }
   const used = f.ctx ? Math.round(100 - f.ctx.left) : 0
   if (settings.handoffAt > 0 && used >= settings.handoffAt && !working && (!ui.handoffDismissedAt || used >= ui.handoffDismissedAt + 10)) {

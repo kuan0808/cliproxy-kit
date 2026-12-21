@@ -106,6 +106,9 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 	var stop *StopReason
 	if reason == "" {
 		stop = s.nextStopLocked(root, "", now)
+		if v := snap.roots[root]; v != nil {
+			v.Reminder = s.reminderLocked(root, now)
+		}
 	}
 	s.mu.Unlock()
 	maskProviders(snap.Providers)

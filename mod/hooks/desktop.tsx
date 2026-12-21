@@ -286,7 +286,8 @@ function rowCard(els: Els, row: Row, columns: number): RenderElement {
       </Box>
     )
   }
-  const short = row.short && 6 + full.length + controls > columns ? row.short : ''
+  const short = row.short && (6 + full.length + controls > columns ||
+    (row.close?.key === 'reminder-ok' && columns < 60)) ? row.short : ''
   return (
     <Box key={row.key} borderStyle="round" borderColor={border} gap={2} alignItems="center" justifyContent="space-between">
       <Box key="words" gap={1} alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>

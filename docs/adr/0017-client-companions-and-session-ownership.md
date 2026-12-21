@@ -40,8 +40,10 @@ supply their own metadata; the proxy reads no client file.
 Distribute the optional terminal companion and read-only Codex status provider together,
 separately from the plugin. Limit the terminal to `show`, `watch` and a human-confirmed account
 `switch` between turns. A status line,
-hook or model-facing tool cannot approve a route. Defer new provider-change commands, approvals
-and reminders. Keep Gemini at observation of proxied activity until identity, scope and each
+hook or model-facing tool cannot approve a route. Defer new provider-change commands and approvals.
+Expose the same [reminder](../architecture.md#low-quota-reminders) on owned band and terminal
+reads. Keep dismissal local to the renderer and never consume a warning on a read.
+Keep Gemini at observation of proxied activity until identity, scope and each
 control are independently proven.
 
 Recheck the provisional target before dispatch. A policy change or a different generation cannot

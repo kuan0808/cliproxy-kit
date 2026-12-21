@@ -104,6 +104,11 @@ func registers(models []string, key string) bool {
 }
 
 func (s *State) servingLocked(provider, model string, now time.Time) ServingView {
+	return s.servingLimitsLocked(provider, model, now, nil)
+}
+
+// When requested, retain the same combined readings that decided each row.
+func (s *State) servingLimitsLocked(provider, model string, now time.Time, limits map[string]*Cred) ServingView {
 	key := modelKey(model)
 	v := ServingView{Provider: provider, Model: key, Status: StopUnchecked, Health: "unknown"}
 	rows, seen, complete := s.servingRowsLocked(provider, key)
@@ -142,7 +147,11 @@ func (s *State) servingLocked(provider, model string, now time.Time) ServingView
 		if row.Status != "serving" {
 			continue
 		}
-		h := s.groupHealth(groups[row.ID], provider, key, now)
+		combined := combinedLimits(groups[row.ID], provider, key, now)
+		if limits != nil {
+			limits[row.ID] = combined
+		}
+		h := s.groupHealth(combined, key, now)
 		v.Rows[i].Health = h
 		if provider == "claude" {
 			// The reading is the seat's, as on the decision rows: the latest among all its enabled
@@ -212,7 +221,7 @@ func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, seen
 
 // Read a duplicate sign-in's windows once, in observation order. Reuse the
 // window rules so a possible reset cannot turn a held zero into proof.
-func (s *State) groupHealth(group []*Cred, provider, model string, now time.Time) string {
+func combinedLimits(group []*Cred, provider, model string, now time.Time) *Cred {
 	combined := &Cred{Provider: provider, Windows: map[string]Window{}, Absent: map[string]bool{}}
 	var latest *Cred
 	for _, c := range group {
@@ -223,7 +232,7 @@ func (s *State) groupHealth(group []*Cred, provider, model string, now time.Time
 	var readings []Window
 	for _, c := range group {
 		if c == nil || c.Disabled || c.Provider != provider {
-			return "unknown"
+			return nil
 		}
 		if c.planAt.After(combined.planAt) {
 			combined.planAt = c.planAt
@@ -247,7 +256,7 @@ func (s *State) groupHealth(group []*Cred, provider, model string, now time.Time
 			}
 			c.settle(kind, now)
 			if t := c.tracks[kind]; t != nil && t.fall != nil {
-				return "unknown"
+				return nil
 			}
 			readings = append(readings, c.Windows[kind])
 		}
@@ -255,22 +264,26 @@ func (s *State) groupHealth(group []*Cred, provider, model string, now time.Time
 	sort.SliceStable(readings, func(i, j int) bool { return readings[i].ObservedAt.Before(readings[j].ObservedAt) })
 	for _, w := range readings {
 		if w.ObservedAt.Before(combined.planAt) || combined.Absent[w.Kind] {
-			return "unknown"
+			return nil
 		}
 		if prior, ok := combined.Windows[w.Kind]; ok && w.ObservedAt.Equal(prior.ObservedAt) && w.Remaining != prior.Remaining {
-			return "unknown"
+			return nil
 		}
 		if w.Slot != "" && !combined.placeSlot(&w) {
-			return "unknown"
+			return nil
 		}
 		combined.observe(w)
 	}
 	for _, t := range combined.tracks {
 		t.settle(now.UnixMilli())
 		if t.fall != nil {
-			return "unknown"
+			return nil
 		}
 	}
+	return combined
+}
+
+func (s *State) groupHealth(combined *Cred, model string, now time.Time) string {
 	r := s.quotaRank(combined, model, now, true)
 	if r.Blocked {
 		return "exhausted"

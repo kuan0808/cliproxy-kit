@@ -4,7 +4,7 @@ import i18n from '@/i18n';
 import { QuotaSettings } from '@/features/quota/components/QuotaSettings';
 import { usePolicyEditor, type PolicyEditor } from '@/features/quota/hooks/usePolicyEditor';
 import { submitKey } from '@/services/api/client';
-import type { PayerRule } from '@/types/policy.gen';
+import type { Effective, PayerRule } from '@/types/policy.gen';
 import { DEFAULTS } from './fixtures/quotaPilotPolicy';
 import { mount, withDom } from './setup/dom';
 
@@ -152,6 +152,26 @@ async function save() {
   await clickSave(page);
   return page;
 }
+
+test('without reminder support the field stays hidden and an Off save omits its value', async () => {
+  const page = await open();
+  try {
+    expect(!!document.getElementById('settings-field-transfer-remind-below-percent')).toBe(false);
+    await page.run(() =>
+      editor.change((draft) => ({
+        ...draft,
+        transfer: { mode: 'off', remind_below_percent: 20 },
+      }))
+    );
+    await settle();
+    await clickSave(page);
+    expect(writes).toBe(1);
+    const sent = file.plugins.configs['quota-pilot'].policy.transfer;
+    expect(sent).toEqual<Partial<Effective['transfer']>>({ mode: 'off' });
+  } finally {
+    page.unmount();
+  }
+});
 
 test('Save writes only the checked policy once and waits for the applied digest', async () => {
   const page = await save();

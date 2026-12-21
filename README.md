@@ -218,6 +218,10 @@ The same rules live under `plugins.configs.quota-pilot.policy`
 in `config.yaml`. An authenticated first main turn can switch models within a provider.
 Choose a different provider yourself in the band.
 
+Set [Remind below](docs/configuration.md#low-quota-reminders) to 1–50% for one warning
+when every account for your model is low or used up and some included quota remains.
+The band or `quota-session` shows it on the next read. The default is 0 (off).
+
 On the **Ledger**, select a Claude model to see the monthly extra usage limit, used amount and
 balance in the reported currency, with the reading's age.
 

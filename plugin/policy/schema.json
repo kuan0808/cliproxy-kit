@@ -372,10 +372,10 @@
               "default": 0,
               "x-help-id": "policy.transfer.remind_below_percent",
               "x-help": {
-                "en": "Early reminders are not available yet: a value above zero is kept and sends none.",
-                "zh-TW": "尚未開放提前提醒：大於 0 的值會保留，但不會提醒。",
-                "zh-CN": "暂未开放提前提醒：大于 0 的值会保留，但不会提醒。",
-                "ru": "Ранние напоминания пока недоступны: значение больше нуля сохраняется, но напоминаний нет."
+                "en": "Remind once below this percentage of included quota in the band or quota-session. 0 turns it off.",
+                "zh-TW": "方案剩餘額度低於此百分比時，額度列或 quota-session 會提醒一次。填 0 關閉。",
+                "zh-CN": "套餐剩余额度低于此百分比时，额度栏或 quota-session 会提醒一次。填 0 关闭。",
+                "ru": "Одно напоминание в панели или quota-session, когда остаток включённой квоты ниже этого процента. 0 отключает его."
               },
               "x-control": "number",
               "x-unit": "percent"

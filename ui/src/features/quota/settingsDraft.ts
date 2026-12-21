@@ -8,6 +8,7 @@
  */
 
 import type { Effective, Order, Target } from '@/types/policy.gen';
+import type { PolicyInput } from '@/types/quotaPilot';
 
 /** How a provider's equally ready accounts rank; a provider the policy leaves out is `reset_first`. */
 export const ORDER_METHODS = ['reset_first', 'most_left', 'listed'] as const;
@@ -33,8 +34,8 @@ export const sameValue = (a: unknown, b: unknown) => stable(a) === stable(b);
 /**
  * The same policy. An empty payer rule list is the list left out, as the plugin's digest has it.
  */
-export function samePolicy(a: Effective, b: Effective): boolean {
-  const plain = (policy: Effective) => {
+export function samePolicy(a: PolicyInput, b: PolicyInput): boolean {
+  const plain = (policy: PolicyInput) => {
     const { claude_extra_usage: rules, ...rest } = policy;
     return rules && rules.length > 0 ? { ...rest, claude_extra_usage: rules } : rest;
   };
@@ -280,11 +281,17 @@ export function setValue(policy: Effective, path: string, value: FieldValue): Ef
 /** The ways a session may reach another provider, in the order Settings offers them. */
 export const TRANSFER_MODES = ['suggest', 'manual', 'off'] as const;
 
-/** Sets how sessions reach another provider; a mode chosen starts without a reminder. */
+/** Keep the threshold in the undoable draft, including while its field is hidden. */
 export function setTransferMode(policy: Effective, mode: Effective['transfer']['mode']): Effective {
   const next = copy(policy);
-  next.transfer = { mode, remind_below_percent: 0 };
+  next.transfer.mode = mode;
   return next;
+}
+
+/** Only the active reminder belongs in a preview, validation or save. */
+export function submission(policy: Effective): PolicyInput {
+  const { mode } = policy.transfer;
+  return mode === 'suggest' ? policy : { ...policy, transfer: { mode } };
 }
 
 /**
@@ -345,7 +352,8 @@ export const discard = (history: DraftHistory) => edit(history, history.base);
 export const restoreDefaults = (history: DraftHistory, defaults: Effective) =>
   edit(history, structuredClone(defaults));
 
-export const isDirty = (history: DraftHistory) => !samePolicy(history.draft, history.base);
+export const isDirty = (history: DraftHistory) =>
+  !samePolicy(submission(history.draft), submission(history.base));
 
 /**
  * Where focus goes after an item moved to `to` in a list of `length`: the same arrow, up or down,

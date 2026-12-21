@@ -7,6 +7,11 @@
 
 import type { Effective } from './policy.gen';
 
+/** The checked save may omit the inactive threshold. The compiler restores its default. */
+export type PolicyInput = Omit<Effective, 'transfer'> & {
+  transfer: Effective['transfer'] | { mode: 'off' | 'manual' };
+};
+
 export type QuotaPilotHealth = 'healthy' | 'exhausted' | 'unknown';
 
 export interface QuotaPilotWindow {

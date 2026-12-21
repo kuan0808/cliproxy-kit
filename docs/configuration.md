@@ -84,6 +84,7 @@ or return. Polling, grouping and rest durations must stay positive. Saving keeps
 | Field | How it works |
 | --- | --- |
 | `min_five_hour_left_percent` | Defaults to 25. Use 0.01 to 99.99, in hundredths. New sessions prefer accounts at or above the floor unless the window resets soon. Plans without that window skip this check. |
+| `transfer.remind_below_percent` | In `suggest` mode, set a whole percentage from 1 to 50 for a [low-quota reminder](#low-quota-reminders). Default 0 turns it off. |
 | `idle_poll_minutes` | Whole minutes between background checks while the proxy sees traffic. Default 10, range 1 to 1,440 (one day). |
 | `context_lengths` | Override the context window for up to 256 models, each from 1 to 2,147,483,647 tokens. Set this for a custom target whose size is unknown. |
 | `account_order` | Rank equally ready accounts per provider by `reset_first`, `most_left` or `listed`. Use the Ledger's account references for a list. |
@@ -114,6 +115,18 @@ An automatic route starts on success. Removing or reordering steps through its t
 it on the next matching request. A spent or removed target also starts a fresh check of
 the original list. A healthy original model takes over after the return idle interval.
 **Back** ends the current route between turns. See [routing](architecture.md#replacement-orders).
+
+#### Low-quota reminders
+
+With **Remind below** set to 20%, an account with 60% weekly and 12% five-hour quota
+left has 12% available. A second account with 20% available prevents a warning. If that
+account drops to 10%, the band or `quota-session` shows the first account's five-hour
+limit, 12% remaining and the reading's age. Stale or incomplete readings give no warning.
+When all accounts run out, the replacement rules apply separately.
+
+A new warning can appear after recovery to at least 20%, a new window cycle or a rule change.
+This uses included Claude or Codex quota only. It never moves a session or approves spending.
+Switching modes preserves your draft until you save. Saving `manual` or `off` clears the reminder.
 
 #### Claude extra usage
 

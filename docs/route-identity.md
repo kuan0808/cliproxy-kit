@@ -148,7 +148,7 @@ Claude header. No client ownership claim or pick ID is needed.
   to a new session, which the route does not follow. The policy's
   [replacement orders](architecture.md#replacement-orders) decide what it runs.
 
-This adds no crossing or reminder. A personal action needs a verified successful owner: the
+A [low-quota reminder](architecture.md#low-quota-reminders) requires the same verified owner. A personal action needs a verified successful owner: the
 [owned session](architecture.md#the-owned-session) reads one session and switches its account
 only for its principal, and only while no other caller was served under it. Use and Back keep
 their owner and session checks.

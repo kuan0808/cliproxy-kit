@@ -88,7 +88,7 @@ var OrderProviders = []string{"claude", "codex"}
 // Capabilities says, for each policy option, whether this build accepts a
 // value other than its default.
 func Capabilities() map[string]bool {
-	caps := map[string]bool{}
+	caps := map[string]bool{"transfer.remind_below_percent": true}
 	for name := range contract["policy"].Properties {
 		caps[name] = true
 	}

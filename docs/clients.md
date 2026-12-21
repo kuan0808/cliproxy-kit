@@ -107,6 +107,10 @@ quota-session watch --session claude:SESSION_ID
 quota-session switch ACCOUNT_ID --session claude:SESSION_ID
 ```
 
+With [low-quota reminders](configuration.md#low-quota-reminders) enabled, `show` includes
+the current warning. Each `watch` prints it once per episode. Without a live client, check
+again with `show`. There are no background notifications.
+
 It takes the proxy and key as `quota-pool` does; `QUOTA_SESSION` can name the session. A switch
 takes the account's id as `show` prints it, never a number or a label. It asks at a terminal and
 never from a pipe or a script. The proxy checks the account when the switch arrives, so a stale

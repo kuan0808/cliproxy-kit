@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -265,16 +267,60 @@ func TestTransferOffStopsCrossingsAndKeepsBack(t *testing.T) {
 	}
 }
 
-// A reminder threshold is kept, sends nothing, and says so in the preview.
-func TestTransferReminderStaysInactive(t *testing.T) {
-	f := newTransferFixture(t, keptYAML)
-	status, doc := previewDraft(t, `{"transfer":{"remind_below_percent":20}}`,
-		opusRequest)
-	if status != 200 || doc.Get("preview.reminder.code").Str != "reminder_unavailable" || doc.Get("preview.reminder.below_percent").Int() != 20 {
-		t.Fatalf("%d %s", status, doc.Raw)
+// The real host serves one turn. Neither a preview nor the owner's successive
+// reads can spend a second one, reserve a choice or change the binding.
+func TestOwnedReminder(t *testing.T) {
+	var calls atomic.Int32
+	count := func(w http.ResponseWriter, r *http.Request) { calls.Add(1); answer(w, r) }
+	script := map[string][]upstreamReply{}
+	for _, name := range []string{"A", "B", "C", "X"} {
+		script[name] = []upstreamReply{count, count}
 	}
+	s := pluginService(t, 0, script)
+	sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
+	s.servedBy(t, 1)
+	var reg []core.Registered
+	now := time.Now()
+	reset := now.Add(time.Hour).Format(time.RFC3339Nano)
+	for i, name := range []string{"A", "B", "C"} {
+		id := s.id(name)
+		reg = append(reg, core.Registered{ID: id, Provider: "claude", Models: []string{contractModel}})
+		state.ReadUsage(id, "claude", []byte(fmt.Sprintf(`{"five_hour":{"utilization":%d,"resets_at":%q},"seven_day":{"utilization":%d,"resets_at":%q},"seven_day_opus":null}`, []int{93, 20, 100}[i], reset, []int{10, 85, 0}[i], reset)), now)
+	}
+	state.UpdateRegistry(reg)
+	read := func() string {
+		t.Helper()
+		status, doc := ownedGet(t, s, contractKey, "claude:same", nil)
+		if status != 200 || doc.Get("ack").Exists() || doc.Get("session.route").Exists() {
+			t.Fatal("unexpected command or route")
+		}
+		return doc.Get("session.reminder.episode").Str
+	}
+	if read() != "" {
+		t.Fatal("enabled by default")
+	}
+	status, doc := previewDraft(t, `{"transfer":{"remind_below_percent":20}}`, opusRequest)
+	if status != 200 || doc.Get("preview.reminder.window").Str != "7d" || doc.Get("preview.reminder.episode").Exists() || read() != "" {
+		t.Fatalf("preview %d %s", status, doc.Get("preview.reminder"))
+	}
+	f := transferFixture{t: t}
 	f.load("policy: {transfer: {remind_below_percent: 20}}")
-	if v := f.session(); v.Fallback != nil || v.RouteNote != "" {
-		t.Fatalf("a reminder acted: %+v", v)
+	first := read()
+	if first == "" {
+		t.Fatal("expected 15% weekly, the best of 7%, 15% and zero")
+	}
+	for range 3 {
+		snap := bandCommand(t, contractKey, "same", "", "")
+		v := snap.Sessions["same"]
+		if v == nil || v.Reminder == nil || v.Reminder.Episode != first || v.Reminder.Window != "7d" || v.Reminder.Remaining < .1499 || v.Reminder.Remaining > .1501 || !v.Reminder.ObservedAt.Equal(now) || v.Fallback != nil || v.Route != nil || v.ExtraChoice != nil || len(snap.Acks) != 0 || read() != first {
+			t.Fatal("band and command should read the same single weekly reminder")
+		}
+	}
+	f.load("policy: {transfer: {mode: off}}")
+	if read() != "" {
+		t.Fatal("off left a pending notice")
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("upstream requests %d, want one", got)
 	}
 }

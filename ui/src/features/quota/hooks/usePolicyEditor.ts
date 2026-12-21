@@ -163,7 +163,7 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     let disposed = false;
     const timer = setTimeout(() => {
       quotaPilotApi
-        .validatePolicy(draft)
+        .validatePolicy(drafts.submission(draft))
         .then((verdict) => !disposed && setChecked({ key, text, verdict, failure: null }))
         .catch(
           (err: unknown) =>
@@ -212,11 +212,13 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     }));
     let result: SaveState;
     try {
-      const verdict = previous ? await quotaPilotApi.validatePolicy(previous) : check?.verdict;
+      const verdict = previous
+        ? await quotaPilotApi.validatePolicy(drafts.submission(previous))
+        : check?.verdict;
       result = verdict?.valid
         ? await savePolicy(
             revision,
-            previous ?? draft,
+            drafts.submission(previous ?? draft),
             verdict.digest,
             () => request === generation.current
           )
@@ -393,7 +395,7 @@ export function useDraftPick(
     let disposed = false;
     const timer = setTimeout(() => {
       quotaPilotApi
-        .previewPolicy(body, provider, model, inputTokens, session, maxOutput)
+        .previewPolicy(drafts.submission(body), provider, model, inputTokens, session, maxOutput)
         .then((verdict) => {
           if (disposed) return;
           const state: DraftPickState = verdict.decision

@@ -402,9 +402,32 @@ is stopped at interception to avoid silently sending the conversation elsewhere.
 | `manual` | Hidden | Available | Runs |
 | `off` | Hidden | Hidden for another provider | Suspended |
 
-Back stays available. `remind_below_percent` is editable but sends no reminders.
+Back stays available. Only `suggest` accepts a positive reminder threshold.
 See [ADR-0015](adr/0015-ordered-replacements-and-confirmation.md) and the
 [manual route tests](../scripts/test_manual_routes.py).
+
+#### Low-quota reminders
+
+`transfer.remind_below_percent` defaults to 0 (off). With a threshold from 1 to 50,
+`core/reminder.go` reads the canonical requested model's serving groups and preview.
+It takes the least remaining fraction across applicable windows per account and the
+greatest of those fractions across accounts. Duplicate sign-ins share one reading.
+An exhausted account contributes zero. An alternative with quota still counts during a
+temporary rest. There must be a usable account and fresh, complete, comparable evidence.
+The five-hour start floor, refill exception, extra usage and Google observations play no part.
+
+Only a positive result strictly below the threshold qualifies. The result carries the
+limiting window, observation and reset times, and expires at the earliest stale or reset
+boundary across the evidence. Draft preview can show the fact without creating an episode.
+Only verified `/session` and `/band` reads attach an episode to the session. Its key uses
+the requested provider and model. Stale or missing evidence hides the fact. Recovery to
+the threshold, a new cycle or a changed threshold rearms it. Disabling clears it. Other
+settings reloads preserve it. Session expiry also discards the in-memory record.
+
+The band dismisses an episode locally. `quota-session watch` prints each episode once
+and `show` reads the current fact. No read consumes another client's warning. There is
+no push service, provider request, route, consent or command attached to a reminder.
+
 ### Reading quota
 
 Quota comes from response headers (Claude's `anthropic-ratelimit-unified-*`, Codex's `x-codex-*`)
@@ -1854,8 +1877,9 @@ the whole draft policy with `defaults.policy`; the page's own preferences, sessi
 accounts are not touched.
 
 The Across providers card under the orders sets [`transfer.mode`](#transfer-mode) for every model.
-Choosing a mode sets `remind_below_percent` to 0, and its field shows only under Ask when used up
-or while it holds a value, labelled as not available yet.
+The [reminder](#low-quota-reminders) field requires the matching schema capability and
+Ask when used up. Changing modes keeps the draft threshold. Before saving another mode,
+the card warns that saving clears the value. Validation, preview and save omit it there.
 
 #### Local examples
 

@@ -62,15 +62,7 @@ type draftPreview struct {
 	Stop        *previewStop     `json:"stop"`
 	Effects     []string         `json:"effects"`
 	Context     previewContext   `json:"context"`
-	// Reminder is the draft's early reminder threshold, when it sets one, with why it sends nothing.
-	Reminder *previewReminder `json:"reminder,omitempty"`
-}
-
-// previewReminder is a reminder threshold a draft keeps: no reminder exists in this build.
-type previewReminder struct {
-	BelowPercent int    `json:"below_percent"`
-	Code         string `json:"code"`
-	Reason       string `json:"reason"`
+	Reminder    *core.Reminder   `json:"reminder,omitempty"`
 }
 
 // previewContext is the requested model's context window under the draft and, for a request that
@@ -183,6 +175,7 @@ func previewResponse(body []byte) ([]byte, error) {
 	d, walk := simulation.Decision, simulation.Replacement
 	v := accepted(rev, draft)
 	v.Preview = &draftPreview{
+		Reminder:        simulation.Reminder,
 		RoutesEnding:    simulation.RoutesEnding,
 		RoutesSuspended: simulation.RoutesSuspended,
 		RoutesResuming:  simulation.RoutesResuming,
@@ -202,9 +195,6 @@ func previewResponse(body []byte) ([]byte, error) {
 	if req.InputTokens != nil || req.MaxOutput != nil || req.Session != "" {
 		need := int64(simulation.Need)
 		v.Preview.Context.NeedTokens = &need
-	}
-	if n := rev.Transfer.RemindBelowPercent; n > 0 {
-		v.Preview.Reminder = &previewReminder{n, "reminder_unavailable", "early reminders are not available in this build: none is sent"}
 	}
 	return jsonResponse(http.StatusOK, v)
 }

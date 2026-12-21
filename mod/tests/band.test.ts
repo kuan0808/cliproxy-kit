@@ -3043,3 +3043,37 @@ for (const [lang, words] of [
     expect(commands).toHaveLength(0)
   })
 }
+
+for (const [lang, words] of [
+  ['en', /5h · 12% left · 1m ago/], ['zh-TW', /5 小時 · 剩餘 12% · 1 分鐘前/],
+  ['zh-CN', /5 小时 · 剩余 12% · 1 分钟前/], ['ru', /5 ч · осталось 12% · 1 мин назад/],
+] as const) {
+  for (const surface of ['desktop', 'terminal'] as const) {
+    test(`A reminder stays dismissed across polls on ${surface} in ${lang}`, async ($, on) => {
+      const reading = {
+        episode: 'one', provider: 'claude', model: 'claude-opus-5-5', window: '5h',
+        remaining: .12, below_percent: 20, observed_at: iso(-65_000), reset_at: iso(H), valid_until: iso(60_000),
+      }
+      const snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, reminder: reading } } }
+      const clock = stubSession(on, snap, { ...LOCAL_ENV, LANG: lang })
+      stampReads = true
+      await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
+      expect(await ui.find({ text: words })).toBeDefined()
+      await ui.press({ key: 'reminder-ok' })
+      await clock.advance(20_000)
+      expect(bandReads).toBeGreaterThan(1)
+      expect(await ui.find({ text: words })).toBeUndefined()
+      reading.episode = 'next'
+      await clock.advance(10_000)
+      expect(await ui.find({ text: words })).toBeDefined()
+      reading.valid_until = iso(15_000)
+      await clock.advance(10_000)
+      expect(await ui.find({ key: 'reminder-ok' })).toBeUndefined()
+      expect(commands).toEqual([])
+      expect(forks).toEqual([])
+      expect(submitted).toEqual([])
+      await ui.unmount()
+    })
+  }
+}

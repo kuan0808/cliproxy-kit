@@ -277,7 +277,43 @@ def accounts(doc, provider):
     return sorted((c for c in creds if isinstance(c, dict) and c.get('id')), key=lambda c: c.get('order') or 0)
 
 
-def render(doc, now):
+def reminder_line(doc, now):
+    """One verified session reading. A cached or malformed fact cannot start a reminder."""
+    session = doc.get('session')
+    r = session.get('reminder') if isinstance(session, dict) else None
+    if not isinstance(r, dict) or not isinstance(r.get('episode'), str) or not r['episode']:
+        return None
+    if not all(isinstance(r.get(k), str) for k in ('window', 'observed_at', 'valid_until', 'reset_at')):
+        return None
+    match = re.fullmatch(r'([1-9][0-9]{0,8})([dhms])(?:@(opus|sonnet|fable))?', r['window'])
+    at = instant(r['observed_at'])
+    left = r.get('remaining')
+    if not (match and at and at <= now < (instant(r['valid_until']) or 0) and now < (instant(r['reset_at']) or 0)
+            and type(left) in (float, int) and 0 < left <= 1):
+        return None
+    count, unit, family = match.groups()
+    name = ' ' + family.capitalize() if family else ''
+    minutes = int((now - at) // 60)
+    percent = int(left * 100 + 1e-10)
+    value = f'{percent}%' if percent else '<1%'
+    lang = (os.getenv('LC_ALL') or os.getenv('LC_MESSAGES') or os.getenv('LANG') or '').lower().replace('_', '-')
+    if lang.startswith('zh-'):
+        tw = lang.startswith(('zh-tw', 'zh-hant'))
+        u = {'d': '天', 'h': '小時' if tw else '小时', 'm': '分', 's': '秒'}[unit]
+        if tw:
+            age = f'{minutes} 分鐘前' if minutes else '剛剛'
+            return f'額度偏低 · {count} {u}{name} · 剩餘 {value} · {age}'
+        age = f'{minutes} 分钟前' if minutes else '刚刚'
+        return f'额度偏低 · {count} {u}{name} · 剩余 {value} · {age}'
+    if lang.startswith('ru'):
+        u = {'d': 'дн.', 'h': 'ч', 'm': 'мин', 's': 'с'}[unit]
+        age = f'{minutes} мин назад' if minutes else 'сейчас'
+        return f'Мало квоты · {count} {u}{name} · осталось {value} · {age}'
+    age = f'{minutes}m ago' if minutes else 'just now'
+    return f'Low quota · {count}{unit}{name} · {value} left · {age}'
+
+
+def render(doc, now, reminder=None):
     """What show prints of a session document."""
     session = doc.get('session')
     if not isinstance(session, dict):
@@ -304,6 +340,8 @@ def render(doc, now):
     said = stop_line(doc['stop'], now) if isinstance(doc.get('stop'), dict) else None
     if said:
         lines.append(said)
+    if reminder:
+        lines.append(reminder)
     lines.append('Accounts:')
     for c in listed:
         mark = 'this session · ' if c['id'] == on else ''
@@ -315,18 +353,30 @@ def render(doc, now):
 
 def show(proxy, session):
     doc = proxy.session(session)
-    return render(doc, time.time())
+    now = time.time()
+    return render(doc, now, reminder_line(doc, now))
 
 
 def watch(proxy, session):
     last = None
+    shown = set()
     while True:
+        line = None
         try:
-            text = show(proxy, session)
+            doc = proxy.session(session)
+            now = time.time()
+            text = render(doc, now)
+            reminder = reminder_line(doc, now)
+            if reminder:
+                episode = doc['session']['reminder']['episode']
+                if episode not in shown:
+                    shown.add(episode)
+                    line = reminder
         except Fail as e:
             text = f'quota-session: {e}'
-        if text != last:
-            print(f"[{time.strftime('%H:%M:%S')}]\n{text}\n", flush=True)
+        if text != last or line:
+            output = render(doc, now, line) if line else text
+            print(f"[{time.strftime('%H:%M:%S')}]\n{output}\n", flush=True)
             last = text
         time.sleep(WATCH_SECONDS)
 

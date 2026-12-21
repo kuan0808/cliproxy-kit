@@ -51,6 +51,10 @@ export type SnapTokens = {
  * route and savedRouteFor for Back. served_auth_id answered the last turn.
  */
 export type SnapSession = {
+  reminder?: {
+    episode: string; provider: string; model: string; window: string; remaining: number
+    below_percent: number; observed_at: string; reset_at: string; valid_until: string
+  }
   generation?: number
   extra_offer?: { selector?: string; targets?: string[]; reason_code?: string; chosen?: string }
   extra_choice?: { command_id: string; status: string; expires_at?: string; reason_code?: string }
@@ -161,6 +165,7 @@ export type SnapStop = {
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
 export type SessionInfo = {
+  locale?: string
   zhTW?: boolean
   id: string
   model: string
@@ -286,6 +291,7 @@ export type UiState = {
    * keys, the last few.
    */
   dismissedSwitch: string[]
+  dismissedReminders?: string[]
   /**
    * For the notice whose words are `text` (a command that worked): when it goes by itself, on the
    * band's clock, and its short form. Any other notice stays until `ok`.

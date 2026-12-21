@@ -1,6 +1,7 @@
 import { ApiError, failureOf, quotaPilotApi, type ReadFailure } from '@/services/api';
 import type { QuotaPilotPolicySchema, QuotaPilotPolicyProblem } from '@/types';
 import type { Effective } from '@/types/policy.gen';
+import type { PolicyInput } from '@/types/quotaPilot';
 import { samePolicy } from './settingsDraft';
 
 export interface Submission {
@@ -10,7 +11,7 @@ export interface Submission {
   server: string;
   /** The file's tag before the write: still there means the write never landed. */
   tag: string;
-  policy: Effective;
+  policy: PolicyInput;
   /** Set only when this tab submitted the edit. */
   previous?: Effective;
   /** The host acknowledged the write or the file was seen holding the policy. */
@@ -49,7 +50,7 @@ async function readFile() {
 
 const submission = (
   schema: QuotaPilotPolicySchema,
-  policy: Effective,
+  policy: PolicyInput,
   digest: string,
   tag: string
 ) => ({
@@ -94,7 +95,7 @@ export async function readRevision(): Promise<Revision> {
 /** The proxy's write acknowledges the file. Only the plugin can confirm activation. */
 export async function savePolicy(
   base: Revision,
-  policy: Effective,
+  policy: PolicyInput,
   digest: string,
   stillHere: () => boolean
 ): Promise<SaveState> {
