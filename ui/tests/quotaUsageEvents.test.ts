@@ -56,10 +56,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · hung for 2m 15s',
       'eventFailure: Opus 5.5 · d••• · lost its connection',
-      'eventFailure: Opus 5.5 · d••• · retry 61s later Service error (529)',
+      'eventFailure: Opus 5.5 · d••• · retry 61s later service error (529)',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · Service error (529)',
+      'eventFailure: Sonnet 5.5 · d••• · service error (529)',
       'eventFailure: Opus 5.5 · d••• · cannot serve Opus 5.5',
       'plain: Opus 5.5 · switched to k•••: d••• cannot serve Opus 5.5',
     ],
@@ -125,10 +125,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · 2 мин 15 с без ответа',
       'eventFailure: Opus 5.5 · d••• · соединение потеряно',
-      'eventFailure: Opus 5.5 · d••• · повтор через 61 с: Ошибка сервиса (529)',
+      'eventFailure: Opus 5.5 · d••• · повтор через 61 с: ошибка сервиса (529)',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · Ошибка сервиса (529)',
+      'eventFailure: Sonnet 5.5 · d••• · ошибка сервиса (529)',
       'eventFailure: Opus 5.5 · d••• · не обслуживает Opus 5.5',
       'plain: Opus 5.5 · переключено на k•••: d••• не обслуживает Opus 5.5',
     ],
@@ -241,10 +241,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'status',
     [event({ cause: 'overloaded', status: 529 })],
     {
-      en: 'Service error (529)',
+      en: 'service error (529)',
       'zh-TW': '服務錯誤（529）',
       'zh-CN': '服务错误（529）',
-      ru: 'Ошибка сервиса (529)',
+      ru: 'ошибка сервиса (529)',
     },
   ],
   [
@@ -266,10 +266,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'sign-in',
     [event({ cause: 'sign-in', status: 401 })],
     {
-      en: 'Sign-in refused (401)',
+      en: 'sign-in refused (401)',
       'zh-TW': '登入遭拒（401）',
       'zh-CN': '登录被拒（401）',
-      ru: 'Вход отклонён (401)',
+      ru: 'вход отклонён (401)',
     },
   ],
   [
@@ -391,10 +391,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'move: left out after its refusal',
     [moved('left-out', { kind: 'sign-in', status: 401 })],
     {
-      en: 'switched to k•••: d••• Sign-in refused (401); the proxy left it out',
+      en: 'switched to k•••: d••• sign-in refused (401); the proxy left it out',
       'zh-TW': '切換到 k•••：d••• 登入遭拒（401），proxy 因此沒有提供它',
       'zh-CN': '切换到 k•••：d••• 登录被拒（401），proxy 因此没有提供它',
-      ru: 'переключено на k•••: d••• Вход отклонён (401); прокси его пропустил',
+      ru: 'переключено на k•••: d••• вход отклонён (401); прокси его пропустил',
     },
   ],
   [
@@ -451,10 +451,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'move: sign-in',
     [moved('sign-in', { kind: 'sign-in', status: 401 })],
     {
-      en: 'switched to k•••: d••• Sign-in refused (401)',
+      en: 'switched to k•••: d••• sign-in refused (401)',
       'zh-TW': '切換到 k•••：d••• 登入遭拒（401）',
       'zh-CN': '切换到 k•••：d••• 登录被拒（401）',
-      ru: 'переключено на k•••: d••• Вход отклонён (401)',
+      ru: 'переключено на k•••: d••• вход отклонён (401)',
     },
   ],
   [
