@@ -168,7 +168,12 @@ export function QuotaUsage({
     <QuotaUsageView
       provider={scopeProvider}
       scope={scope}
-      onPick={(next, provider) => setPicked({ scope: next, provider })}
+      onPick={(next, provider) =>
+        setPicked({
+          scope: next === providerScope(provider) ? providerStart(snapshot, provider) : next,
+          provider,
+        })
+      }
       view={view}
       onView={(next) => {
         setView(next);

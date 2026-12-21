@@ -391,13 +391,13 @@ test('after browser Back and Forward, the next drill-down returns on the first B
   }
 });
 
-test("a Forecast card's Usage link for a one-account provider opens with that account selected", async () => {
-  const original = globalThis.fetch;
+/** Claude with two accounts and Codex with one, mounted on the whole page. */
+async function mountOneCodexAccount() {
   localStorage.clear();
   submitKey('fixture');
   const calls: URL[] = [];
-  const [carol] = rawSnapshot.providers.codex.credentials;
   const [, bob] = rawSnapshot.providers.claude.credentials;
+  const [carol] = rawSnapshot.providers.codex.credentials;
   globalThis.fetch = (async (input: string) => {
     const url = new URL(input, 'http://localhost');
     calls.push(url);
@@ -424,25 +424,59 @@ test("a Forecast card's Usage link for a one-account provider opens with that ac
     });
   }) as unknown as typeof fetch;
   const page = await mount(<App />);
-  const click = async (match: (b: HTMLButtonElement) => boolean, name: string) => {
-    const button = [...page.host.querySelectorAll('button')].find(match);
-    expect(button, name).toBeDefined();
-    await page.run(() => button!.click());
+  return {
+    page,
+    carol,
+    click: async (match: (b: HTMLButtonElement) => boolean, name: string) => {
+      const button = [...page.host.querySelectorAll('button')].find(match);
+      expect(button, name).toBeDefined();
+      await page.run(() => button!.click());
+    },
+    lastAccount: () => {
+      const usage = calls.filter((url) => url.pathname.endsWith('/usage'));
+      return usage[usage.length - 1]?.searchParams.get('account');
+    },
+    pressedScopes: () =>
+      [
+        ...page.host.querySelectorAll(
+          '[role=group][aria-label="Whose usage"] button[aria-pressed=true]'
+        ),
+      ].map((b) => b.textContent),
   };
+}
+
+test("a Forecast card's Usage link for a one-account provider opens with that account selected", async () => {
+  const original = globalThis.fetch;
+  const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount();
   try {
     await click((b) => b.id === 'view-forecast', 'the Forecast tab');
     await click(
       (b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · Codex · '),
       "the Codex card's Usage link"
     );
-    const usage = calls.filter((url) => url.pathname.endsWith('/usage'));
-    expect(usage[usage.length - 1].searchParams.get('account')).toBe(carol.id);
-    const chips = page.host.querySelector('[role=group][aria-label="Whose usage"]');
-    expect(
-      [...(chips?.querySelectorAll('button[aria-pressed=true]') ?? [])].map((b) => b.textContent)
-    ).toEqual([carol.label]);
+    expect(lastAccount()).toBe(carol.id);
+    expect(pressedScopes()).toEqual([carol.label]);
     expect(JSON.stringify(history.state)).not.toContain('carol');
     expect(localStorage.getItem('quota-pilot.uiState') ?? '').not.toContain('carol');
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
+test("under All providers, a one-account provider's window card selects that account", async () => {
+  const original = globalThis.fetch;
+  const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount();
+  try {
+    await click((b) => b.id === 'view-usage', 'the Usage tab');
+    await click((b) => b.textContent === 'All providers', 'the All providers chip');
+    expect(pressedScopes()).toEqual(['All providers']);
+    await click(
+      (b) => b.matches('.lensCard') && (b.textContent ?? '').startsWith('Codex '),
+      'the Codex window card'
+    );
+    expect(lastAccount()).toBe(carol.id);
+    expect(pressedScopes()).toEqual([carol.label]);
   } finally {
     page.unmount();
     globalThis.fetch = original;
