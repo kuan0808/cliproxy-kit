@@ -84,12 +84,14 @@ export function QuotaUsage({
   // A pick stands while its provider's tab shows; it may be an account the proxy no longer holds,
   // which the report still names.
   const target = useContext(Navigation)?.visit.target;
+  const opened =
+    target &&
+    (target.account ?? (target.provider === 'all' ? ALL_SCOPE : providerScope(target.provider)));
   const [picked, setPicked] = useVisitState<{ scope: string; provider: string } | null>(
     'picked',
-    target ? {
-      scope: target.account ?? (target.provider === 'all' ? ALL_SCOPE : providerScope(target.provider)),
-      provider: target.provider === 'all' ? '' : target.provider,
-    } : null
+    target && opened
+      ? { scope: opened, provider: target.provider === 'all' ? '' : target.provider }
+      : null
   );
   const [period, setPeriod] = useVisitState<UsagePeriod>(
     'period',
@@ -143,7 +145,8 @@ export function QuotaUsage({
     [snapshot, tick]
   );
   const cards = useMemo(() => (ledger ? lensCards(ledger, scope) : []), [ledger, scope]);
-  const query = usageQuery(scope, cards, kind, shownPeriod, target?.kind === kind);
+  const exact = target?.kind === kind && scope === opened;
+  const query = usageQuery(scope, cards, kind, shownPeriod, exact);
   const activityOnly = !crossing && (!!observed || !hasHistory(query.lens));
   const usage = useQuotaPilotUsage(
     crossing ? ALL_SCOPE : scope,

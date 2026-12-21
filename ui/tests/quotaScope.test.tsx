@@ -137,6 +137,81 @@ test('Ledger to activity to Forecast keeps the selected limit and returns withou
   }
 });
 
+test("another account picked after a 30-day link reads that account's week, not 30 days", async () => {
+  const original = globalThis.fetch;
+  localStorage.clear();
+  submitKey('fixture');
+  const calls: URL[] = [];
+  const thirty = 'codex-thirty.json';
+  const weekly = 'codex-weekly.json';
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input, 'http://localhost');
+    calls.push(url);
+    if (url.pathname.endsWith('/snapshot')) return Response.json({
+      ...rawSnapshot,
+      providers: {
+        codex: {
+          credentials: [
+            { id: thirty, label: 'p•••', windows: [
+              { kind: '7d', remaining: 0.93 },
+              { kind: '30d', remaining: 0.38 },
+            ] },
+            { id: weekly, label: 'q•••', windows: [
+              { kind: '5h', remaining: 0.8 },
+              { kind: '7d', remaining: 0.6 },
+            ] },
+          ],
+        },
+      },
+    });
+    if (url.pathname.endsWith('/usage')) {
+      const scope = url.searchParams.get('account') ?? '';
+      return Response.json({
+        mode: 'account', scope, range: url.searchParams.get('range'),
+        from: NOW_MS - 7 * 86400000, to: NOW_MS,
+        providers: [{ provider: 'codex', accounts: [
+          { id: thirty, provider: 'codex', label: 'p•••' },
+          { id: weekly, provider: 'codex', label: 'q•••' },
+        ] }],
+        projects: [], attempts: { total: 2, failed: 0 },
+      });
+    }
+    return Response.json({
+      range: '7d', from: NOW_MS - 7 * 86400000, to: NOW_MS, until: NOW_MS + 7 * 86400000,
+      providers: [{ provider: 'codex', views: [{ kind: '7d', accounts: [], paces: [] }] }],
+    });
+  }) as unknown as typeof fetch;
+  const page = await mount(<App />);
+  const click = async (name: string) => {
+    const button = [...page.host.querySelectorAll('button')].find(
+      (b) => (b.getAttribute('aria-label') || b.textContent) === name
+    );
+    expect(button, name).toBeDefined();
+    await page.run(() => button!.click());
+  };
+  const lastUsage = () => {
+    const usage = calls.filter((url) => url.pathname.endsWith('/usage'));
+    return usage[usage.length - 1].searchParams;
+  };
+  try {
+    await click('Usage · p••• · 30-day');
+    expect(lastUsage().get('account')).toBe(thirty);
+    expect(page.host.textContent).toContain('No history for this limit');
+    await click('q•••');
+    expect(lastUsage().get('account')).toBe(weekly);
+    expect(lastUsage().get('range')).toBe('week');
+    expect(page.host.textContent).not.toContain('No history for this limit');
+    expect(page.host.querySelector('button[aria-pressed=true].lensCard')?.textContent).toContain(
+      'Weekly'
+    );
+    await click('Back to Ledger');
+    expect(page.host.querySelector('#view-ledger')?.getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
 test('a transfer opens the matching session past the preview, retaining its range on return', async () => {
   const original = globalThis.fetch;
   localStorage.clear();

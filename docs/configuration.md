@@ -57,7 +57,7 @@ read. Its preview does not know quota-pilot is there.
 
 To replace Fable with Opus, also turn on the proxy's per-model cooldown
 for Claude (`upstream.claude.model-level-cooling: true`), or one Fable refusal holds the whole
-account back.
+account back. Beside such a rule, the Ledger says when the setting is off or could not be checked.
 
 </details>
 

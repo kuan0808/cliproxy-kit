@@ -54,3 +54,30 @@ export function useQuotaPilotPick(
     ? { status: 'unavailable', failure: result.failure }
     : { status: 'loading' };
 }
+
+/**
+ * Whether the proxy cools a Claude account down for one model only: true or false, 'unknown' when
+ * it could not be read, null before (docs/adr/0008). Read only when `wanted`, and again whenever
+ * the snapshot is (`after` is its time), so a setting changed on the proxy shows on the next one.
+ */
+export function useClaudeModelCooling(
+  wanted: boolean,
+  after: number | null
+): boolean | 'unknown' | null {
+  const key = useManagementKey();
+  const [state, setState] = useState<{ key: string; value: boolean | 'unknown' } | null>(null);
+
+  useEffect(() => {
+    if (!key || !wanted) return;
+    let disposed = false;
+    quotaPilotApi
+      .getClaudeModelCooling()
+      .then((value) => !disposed && setState({ key, value }))
+      .catch(() => !disposed && setState({ key, value: 'unknown' }));
+    return () => {
+      disposed = true;
+    };
+  }, [key, wanted, after]);
+
+  return wanted && state?.key === key ? state.value : null;
+}

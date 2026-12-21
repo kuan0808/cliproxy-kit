@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
 import { submitKey } from '@/services/api/client';
 import {
+  CLAUDE_MODEL_COOLING_PATH,
   normalizeQuotaPilotModelView,
   normalizeQuotaPilotSnapshot,
   quotaPilotApi,
@@ -123,6 +124,34 @@ describe('the likely pick, from the model snapshot', () => {
 
   test('says each uncertainty it knows, and any other once', () => {
     expect(buildLedgerPick(view).notes).toEqual(['offer_assumed', 'other']);
+  });
+
+  test('one uncertainty stands beside the pick; every other cause is under Why', async () => {
+    const unsure = viewWith((raw) => {
+      raw.preview.uncertain = ['session_unseen', 'registry_unchecked', 'offer_assumed'];
+    });
+    const words = {
+      en: [
+        'Which models some accounts serve is not known yet.',
+        'The proxy has not seen this session yet.',
+      ],
+      'zh-TW': ['還不知道部分帳號提供哪些模型。', 'proxy 還沒看過這個 session。'],
+    };
+    try {
+      for (const [locale, [inline, under]] of Object.entries(words)) {
+        await i18n.changeLanguage(locale);
+        const html = panel(buildLedgerPick(unsure));
+        const why = html.slice(html.indexOf('<details'), html.indexOf('</details>'));
+        const outside = html.replace(why, '');
+        expect(why).toContain(under);
+        expect(why).not.toContain(inline);
+        expect(outside).toContain(inline);
+        expect(outside).not.toContain(under);
+        expect(html).not.toContain(i18n.t('quota_ledger.pick_note_offer_assumed'));
+      }
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   test('marks the bound account and the takeover from the session asked about', () => {
@@ -748,7 +777,35 @@ describe('the Ledger around the pick', () => {
     expect(html).not.toMatch(/href="[^"]*settings/i);
   });
 
-
+  test('a Claude-to-Claude rule notes model-level cooling from the host setting alone', () => {
+    const rule = (provider: string) => ({
+      ...snapshot,
+      config: {
+        ...snapshot.config,
+        fallbackMap: {
+          'claude:claude-fable-5-2': [
+            { provider, model: 'claude-opus-5-5', mode: 'auto', stop: '', offer: '', after: 0 },
+          ],
+        },
+      },
+    });
+    const words = (cooling: boolean | 'unknown' | null, provider = 'claude') =>
+      text(
+        ledger(buildLedgerPick(view), {
+          snapshot: { status: 'live', snapshot: rule(provider), failure: null },
+          cooling,
+        })
+      );
+    const off = 'One refusal rests the whole account · model-level-cooling off';
+    const unchecked = 'One refusal may rest the whole account · model-level-cooling unchecked';
+    expect(words(false)).toContain(off);
+    expect(words('unknown')).toContain(unchecked);
+    expect(words(false)).not.toContain(unchecked);
+    for (const quiet of [words(true), words(null), words(false, 'codex')]) {
+      expect(quiet).toContain('claude-opus-5-5');
+      expect(quiet).not.toContain('model-level-cooling');
+    }
+  });
 });
 
 describe('reading the pick changes nothing', () => {
@@ -775,6 +832,20 @@ describe('reading the pick changes nothing', () => {
       '/v0/management/quota-pilot/snapshot?provider=claude&model=claude-fable-5-2'
     );
     expect(calls[1].url).toEndWith('&session=abc%2Fdef');
+  });
+
+  test('model-level cooling is read by its own path; not set is off', async () => {
+    submitKey('k1');
+    answer(200, true);
+    expect(await quotaPilotApi.getClaudeModelCooling()).toBe(true);
+    answer(200, false);
+    expect(await quotaPilotApi.getClaudeModelCooling()).toBe(false);
+    answer(404, { error: 'not_found' });
+    expect(await quotaPilotApi.getClaudeModelCooling()).toBe(false);
+    answer(500, { error: 'read_failed' });
+    await expect(quotaPilotApi.getClaudeModelCooling()).rejects.toThrow();
+    expect(calls.every((call) => call.url.endsWith(CLAUDE_MODEL_COOLING_PATH))).toBe(true);
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
 

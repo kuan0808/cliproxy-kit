@@ -160,10 +160,19 @@ function PickSummary({
   const name: NameOfRow = (row, id = row?.authId ?? '') =>
     nameOf(id, row?.label || pick.rows.get(id)?.row.label || '');
   const model = modelName(pick.model);
-  const { decision, chosen } = pick;
+  const { decision } = pick;
   const notice = preflightText(t, decision, now, locale);
   const showPick = !notice || keepsLastResort(decision.stop);
   const sessionNotice = pick.session ? preflightText(t, pick.session, now, locale) : '';
+  const note = pick.notes.find((code) => code !== 'offer_assumed') ?? pick.notes[0];
+  const why = [
+    !notice && decision.outcome === 'pick' ? whyText(t, pick, name, now, locale) : '',
+    ...pick.notes
+      .filter((code) => code !== note && code !== 'offer_assumed')
+      .map((code) => t(`quota_ledger.pick_note_${code}`)),
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <>
@@ -177,10 +186,10 @@ function PickSummary({
         </p>
       )}
       {decision.assumesNoPayer && <p className={styles.notes}>{t('quota_settings.pick_payer')}</p>}
-      {!notice && decision.outcome === 'pick' && chosen && (
+      {why && (
         <details className={styles.why}>
           <summary>{t('quota_ledger.why')}</summary>
-          {whyText(t, pick, name, now, locale)}
+          {why}
         </details>
       )}
       {pick.orderUnknown > 0 && (
@@ -206,11 +215,7 @@ function PickSummary({
           )}
         </ul>
       )}
-      {pick.notes.length > 0 && (
-        <p className={styles.notes}>
-          {t(`quota_ledger.pick_note_${pick.notes.find((note) => note !== 'offer_assumed') ?? pick.notes[0]}`)}
-        </p>
-      )}
+      {note && <p className={styles.notes}>{t(`quota_ledger.pick_note_${note}`)}</p>}
     </>
   );
 }

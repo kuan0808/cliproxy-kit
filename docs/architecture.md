@@ -1457,8 +1457,11 @@ passed while checking sign-ins, the response also includes `login_timeout: true`
 can explain which step timed out. Once scheduling finishes, `complete` stays true even if
 every read times out.
 
-The Ledger's preflight comes from the model decision, with or without a rule.
-The page no longer reads the proxy's cooling setting ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
+The page reads one route of the proxy's own beside these, only while a fallback rule runs from one
+Claude model to another: `GET /v8/management/config/upstream/claude/model-level-cooling`, that one
+value and never the config as a whole; a path not set answers 404, which is off
+([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)). It exists in every CLIProxyAPI from
+8.0.66 on. The Ledger's preflight comes from the model decision alone, with or without a rule.
 
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
 sign-in used for the request. The page uses the masked `label` when available and falls back
@@ -1769,7 +1772,9 @@ says its run-out is unknown. Selecting that line opens the Forecast for the wind
 that hides accounts also hides the line. Each account row shows future resets as a countdown
 under a day or a date beyond it, with the other form on hover. With fewer than two accounts
 shown there is no total row. A provider with one account has its run-out line in that
-account's row. The footer lists the active replacement rules.
+account's row. The footer lists the active replacement rules. Beside a rule from one Claude
+model to another, one caveat says when `upstream.claude.model-level-cooling` is off or could not
+be read.
 
 A model chosen above the cards (every model the provider's accounts registered, from the
 management snapshot) heads the Ledger with its likely pick, read from the model snapshot's

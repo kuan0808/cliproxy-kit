@@ -43,7 +43,7 @@ describe('zh-TW words', () => {
   test("a name the panel shows is quoted as the panel shows it; the page's own words are its own", () => {
     // The panel's section is 插件; this page calls a plugin 外掛 (CONTEXT.md, Words in zh-TW).
     expect(zhTW.quota_pilot.failure_missing).toContain('「插件」');
-    expect(zhTW.quota_ledger.last_error).toBe('上次讀取失敗');
+    expect(zhTW.quota_ledger.last_error).toBe('外掛最近錯誤');
   });
 
   test('the band is 額度列 and a session is session; 狀態列 is only Codex CLI', () => {

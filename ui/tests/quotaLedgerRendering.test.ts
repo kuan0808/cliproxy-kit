@@ -870,9 +870,23 @@ describe('what the plugin is still confirming or could not read', () => {
       });
     expect(failedAt(NOW_MS - 5 * 60_000)).not.toContain('host busy');
     expect(failedAt(NOW_MS - 5 * 60_000)).toMatch(
-      /Last read failed · [^<]*23:55/
+      /Last plugin error · [^<]*23:55/
     );
     // Five past midnight reads 00:05, never 24:05.
     expect(failedAt(NOW_MS - 24 * 60 * 60_000 + 5 * 60_000)).toMatch(/ · [^<]*\b00:05/);
+  });
+
+  test('a plugin error that left no account to list still shows beside the empty Ledger', () => {
+    const markup = variant((raw) => {
+      Object.assign(raw, {
+        providers: {},
+        observed: {},
+        last_error: 'auth list: host busy',
+        last_error_at: new Date(NOW_MS - 5 * 60_000).toISOString(),
+      });
+    });
+    expect(markup).toMatch(/Last plugin error · [^<]*23:55/);
+    expect(markup).not.toContain('host busy');
+    expect(markup).not.toContain('Last read failed');
   });
 });
