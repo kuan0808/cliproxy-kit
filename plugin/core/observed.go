@@ -52,8 +52,9 @@ type ProjectQuota struct {
 
 // ProjectBucket is one bucket of a reading. Metric is what it reports: "share" (Remaining is the
 // fraction left), "amount" (Remaining is the count left, in no unit the provider names),
-// "disabled" (the provider turned the bucket off) or "reset" (the bucket passed its reset after
-// the read, so its value is gone until the next read). Only share and amount carry Remaining.
+// "disabled" (the provider turned the bucket off) or "reset" (the bucket's reset has passed,
+// whether when the reply was decoded or later, so its value is gone until the next read). Only
+// share and amount carry Remaining.
 type ProjectBucket struct {
 	Bucket    string    `json:"bucket"`
 	Metric    string    `json:"metric"`

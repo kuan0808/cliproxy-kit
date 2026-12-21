@@ -111,8 +111,9 @@ export interface QuotaPilotSnapshot {
 
 /**
  * One bucket of a project reading: a fraction left (`share`), a count left in no unit the provider
- * names (`amount`), a bucket the provider disabled, or one that passed its reset after the read
- * (`reset`), whose value is gone until the next Refresh. Only share and amount have a remainder.
+ * names (`amount`), a bucket the provider disabled, or one whose reset has passed, whether when
+ * the reply was decoded or later (`reset`), whose value is gone until the next Refresh. Only share
+ * and amount have a remainder.
  */
 export type ProjectBucket = { bucket: string; window: string; reset: number } & (
   { metric: 'share' | 'amount'; remaining: number } | { metric: 'disabled' } | { metric: 'reset' }
