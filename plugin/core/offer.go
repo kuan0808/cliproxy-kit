@@ -22,6 +22,7 @@ type mappedOffer struct {
 	generation uint64
 	revision   string
 	reset      time.Time
+	lapsed     bool
 }
 
 func (s *State) offerWalkLocked(root string, sess *session, model string, now time.Time) Replacement {
@@ -53,7 +54,7 @@ func (s *State) offerResetLocked(model string, now time.Time) time.Time {
 // back forgets only such an answer; every other outcome stays until OK or
 // a new episode.
 func (q *mappedOffer) answered() bool {
-	return q.Status == "refused" || q.Status == "ended" && (q.Reason == "user" || q.Reason == "replaced")
+	return !q.lapsed && (q.Status == "refused" || q.Status == "ended" && (q.Reason == "user" || q.Reason == "replaced"))
 }
 
 func (q *mappedOffer) outcome() *FallbackOffer {
@@ -79,10 +80,13 @@ func (s *State) recoverOffersLocked(now time.Time) {
 		if !recovered[q.Source] {
 			continue
 		}
-		if q.Status == "pending" || q.Status == "accepted" {
+		switch q.Status {
+		case "pending":
 			q.Status, q.Reason = "expired", ReplaceSourceAvailable
-		} else {
-			sess.offer = nil
+		case "accepted":
+			q.Status, q.Reason = "ended", ReplaceSourceAvailable
+		default:
+			q.lapsed = true
 		}
 		s.dirty = true
 	}
@@ -132,14 +136,13 @@ func (s *State) bandOfferLocked(root, model string, now time.Time) *FallbackOffe
 			return nil
 		}
 		if w.ReasonCode == ReplaceSourceAvailable && q.answered() {
-			sess.offer = nil
+			q.lapsed = true
 			s.dirty = true
-			return nil
 		}
 	} else {
 		reset := s.offerResetLocked(sess.RequestedModel, now)
 		revision := s.cfg.offerRevision(sess.RequestedModel, target)
-		if q == nil || q.Source != sess.RequestedModel || q.revision != revision || q.Status == "expired" || q.Status == "ended" && !q.answered() ||
+		if q == nil || q.Source != sess.RequestedModel || q.revision != revision || q.Status != "pending" && q.Status != "accepted" && !q.answered() ||
 			q.Status == "pending" && q.generation != sess.Generation || newWindow(q.reset, reset, now) {
 			target.Source, target.Status = sess.RequestedModel, "pending"
 			target.Episode = s.newEpisodeLocked(root, sess, reminderKey{"claude", target.Source}, reset)
@@ -218,7 +221,7 @@ func (s *State) checkOfferLocked(root string, r Route, id RouteIdentity, request
 	switch {
 	case q == nil || q.Episode != r.episode || q.Provider != r.Provider || q.Model != r.Model:
 		return "expired"
-	case q.Status == "expired" && q.Reason != "":
+	case q.Status != "accepted" && q.Reason != "":
 		return q.Reason
 	case q.Status != "accepted" || q.generation != sess.Generation:
 		return "expired"

@@ -13,6 +13,7 @@ const words = {
     restarted: 'Restarted. Check the current choice.', changed: 'Choice changed. Check again.',
     model: 'Model changed.', rule: 'Replacement order changed.',
     mode: 'Asking is off. Check Settings.', owner: 'Can’t verify this conversation.',
+    unverified: 'Can’t verify this conversation, so no switch to Codex is offered.',
     quota: 'Quota changed. Check again.', target: 'Model unavailable. Check again.',
     fit: 'Conversation may not fit. Shorten it first.', unknown: 'Unconfirmed. Check the route.',
   },
@@ -25,6 +26,7 @@ const words = {
     restarted: '服務已重新啟動，請重新確認。', changed: '選項已變更，請重新確認。',
     model: '模型已變更。', rule: '替代順序已變更。',
     mode: '已關閉詢問，請檢查設定。', owner: '無法驗證這段對話。',
+    unverified: '無法驗證這段對話，因此不提供改用 Codex。',
     quota: '額度已變更，請重新確認。', target: '模型無法使用，請重新確認。',
     fit: '對話可能超過上限，請先縮短。', unknown: '未確認，請查看目前模型。',
   },
@@ -55,7 +57,6 @@ export function offerRow(i: BandInput, act: Do, session: SnapSession, model: str
   const q = session.fallback
   const w = offerWords(sess)
   const base: Omit<Row, 'title'> = { key: 'alert', tone: 'info', acts: [], detail: '', wrap: true }
-  if (session.owner_unverified) return { ...base, title: w.owner }
   if (!q || !q.episode || !q.source || !q.model || q.provider !== 'codex' || !snap) return null
   const { episode, source, provider } = q
   const locale = offerLocale(sess)
@@ -68,7 +69,7 @@ export function offerRow(i: BandInput, act: Do, session: SnapSession, model: str
     return { ...base, title: w.accepted + ' · ' + q.model, close }
   }
   if (q.status === 'ended' || q.status === 'expired' || q.status === 'refused') {
-    const detail = q.reason && q.reason !== 'user' && q.reason !== 'expired' ? offerFailure(locale, q.reason) : ''
+    const detail = q.reason && q.reason !== 'user' && q.reason !== 'replaced' && q.reason !== 'expired' ? offerFailure(locale, q.reason) : ''
     return { ...base, title: w[q.status] + ' · ' + (q.status === 'refused' ? source : q.model), detail, close }
   }
   const generation = session.generation

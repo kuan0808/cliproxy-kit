@@ -386,8 +386,8 @@ In `suggest`, the verified Claude Code owner sees a question when the pre-route 
 stops at an eligible Claude to Codex step. A verified read opens the episode using the
 same session sequence and reset tolerance as reminders. No request waits for the answer.
 The band discloses the exact receiver, future full history and tool data including side
-requests, cache risk and **Back**. A session whose owner cannot be verified is told only
-that, with no question.
+requests, cache risk and **Back**. A session whose owner cannot be verified gets no
+question; its stop row keeps the retry time and adds that no switch is offered.
 
 **Use** and **Keep current model** are conditional commands on the band resource.
 Both use the session's existing owned command history. A press checks boot, owner,
@@ -396,10 +396,12 @@ serving accounts, transfer mode, fresh exhaustion, payer precedence, quota and c
 The press and the before-auth interceptor each read `host.auth.models` directly.
 A missing or unreadable registration cannot authorize a transfer from a cached list.
 A changed choice expires and stays on the band until **OK** or a new episode. A refusal
-suppresses the same question across polls and restart. A confirmed refill or new quota
-cycle ends the episode. An accepted route that stops qualifying (the model changed, quota
-came back, the order changed) ends with that cause on the band. Only a request already
-rewritten to Codex is stopped then; any other request goes to the model its client asked for.
+or **Back** suppresses the same question across polls and restart. A confirmed refill or
+new quota cycle ends the episode; the answer then no longer suppresses a later question,
+but its row stays until **OK**. An accepted route that stops qualifying (the model changed,
+quota came back, the order changed) shows as ended with that cause at once, before any new
+question. Only a request already rewritten to Codex is stopped then; any other request goes
+to the model its client asked for, and the next request removes the route.
 
 Only **Use** starts a user route, for future turns. It skips the menu's cold-cache
 confirmation. The router and interceptor check the choice again using the actual request

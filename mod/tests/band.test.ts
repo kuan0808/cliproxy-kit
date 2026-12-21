@@ -2693,6 +2693,36 @@ describe('stop reasons', () => {
     )
   })
 
+  // docs/band.md: a session the proxy cannot verify keeps the stop row and its retry time, and the
+  // row adds that no switch is offered; a route note keeps its handoff.
+  test('an unverified session keeps the stop row and its retry time', () => {
+    const retry = new Date(NOW + 180_000).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    const unverified: Snap = { ...SNAP, stop: cooling, sessions: { s1: { ...SNAP.sessions.s1!, owner_unverified: true } } }
+    for (const [sess, detail] of [
+      [SESSION, 'Can’t verify this conversation, so no switch to Codex is offered.'],
+      [{ ...SESSION, zhTW: true }, '無法驗證這段對話，因此不提供改用 Codex。'],
+    ] as const) {
+      const row = top(unverified, sess)
+      expect(row?.title).toBe(`Proxy cooldown. Earliest retry ${retry}.`)
+      expect(row?.detail).toBe(detail)
+      expect(row?.wrap).toBe(true)
+    }
+    const noted: Snap = { ...unverified, sessions: { s1: { ...unverified.sessions.s1!, route_note: 'gpt-6-sol cannot take this conversation' } } }
+    expect(top(noted)?.title).toBe('gpt-6-sol cannot take this conversation')
+    expect(top(noted)?.acts.map(a => a.label)).toEqual(['hand off'])
+    expect(top({ ...SNAP, stop: cooling })?.detail).toBe('')
+  })
+
+  // An episode the owner closed by another route has nothing left to check.
+  test('a replaced route says it ended, with no invitation to check again', () => {
+    const replaced: Snap = {
+      ...SNAP, config: { ...SNAP.config, transfer: 'suggest' },
+      sessions: { s1: { ...SNAP.sessions.s1!, fallback: { provider: 'codex', model: 'gpt-6-sol', source: 'claude-opus-5-5', episode: 'q1', status: 'ended', reason: 'replaced' } } },
+    }
+    expect(top(replaced)?.title).toBe('Route ended · gpt-6-sol')
+    expect(top(replaced)?.detail).toBe('')
+  })
+
   test("the session's own warnings go first, and the stop goes before a note", () => {
     const fallback: Snap = {
       ...SNAP, stop: { ...cooling, model: 'claude-fable-5-2' },
@@ -3129,10 +3159,10 @@ for (const [lang, [keep, history, cache, back, kept]] of [
   }
 }
 
-// docs/band.md: an ended route says why, and a session the proxy cannot verify is told only that.
-for (const [lang, ended, cause, owner] of [
-  ['en', 'Route ended · gpt-6-sol', 'Model changed.', 'Can’t verify this conversation.'],
-  ['zh-TW', '已結束替代模型 · gpt-6-sol', '模型已變更。', '無法驗證這段對話。'],
+// docs/band.md: an ended route says why, until OK.
+for (const [lang, ended, cause] of [
+  ['en', 'Route ended · gpt-6-sol', 'Model changed.'],
+  ['zh-TW', '已結束替代模型 · gpt-6-sol', '模型已變更。'],
 ] as const) {
   test(`An ended Codex route names its cause in ${lang}`, async ($, on) => {
     const source = 'claude-opus-5-5'
@@ -3152,10 +3182,6 @@ for (const [lang, ended, cause, owner] of [
     await ui.press({ key: 'alert-ok' })
     await clock.advance(20_000)
     expect(await row()).not.toContain(ended)
-    snapshot = { ...doc, sessions: { s1: { ...SNAP.sessions.s1!, owner_unverified: true } } }
-    await clock.advance(20_000)
-    expect(await row()).toContain(owner)
-    expect(await row()).not.toContain('Codex')
     expect(commands).toEqual([])
     await ui.unmount()
   })

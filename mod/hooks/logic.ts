@@ -383,7 +383,7 @@ export function missingText(cred: SnapCred | undefined, kind: string): string {
  * `key` names what a dismissal hides, for alerts that can be dismissed; `short` is the whole row in
  * fewer words, for a row too narrow for it; `back` the account `switch back` returns to.
  */
-export type Alert = { level: 'warn' | 'info'; text: string; short?: string; action?: 'handoff' | 'dismiss'; key?: string; back?: string }
+export type Alert = { level: 'warn' | 'info'; text: string; short?: string; action?: 'handoff' | 'dismiss'; key?: string; back?: string; stop?: boolean }
 
 /** Whether the session's move is certain at its next turn: its account rests, or its retry got no answer. */
 const movesNextTurn = (s: SnapSession | undefined): boolean =>
@@ -398,7 +398,7 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
   // session's own warnings, before the notes.
   const stopFor = (model: string): Alert | null => {
     const words = snap.stop && sameModel(modelKey(snap.stop.model), modelKey(model)) ? stopWords(snap.stop, now) : null
-    return words && { level: 'warn', ...words }
+    return words && { level: 'warn', ...words, stop: true }
   }
   if (!acct) return stopFor(asked)
   const { session, view } = acct

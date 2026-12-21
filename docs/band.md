@@ -69,7 +69,8 @@ Check the provider and model before choosing.
 An expired choice or an ended route stays with its cause until you press **OK**. A route
 ends by itself when it stops qualifying: you changed the model, quota came back, or the
 order changed. Your next turn then goes to the model you asked for. If the proxy cannot
-verify that the conversation is yours, the band says so and asks nothing.
+verify that the conversation is yours, the band asks nothing: the row that says when the
+model comes back adds that no switch is offered.
 
 The band never holds or replays a turn. Quota Pilot estimates fit and cannot guarantee
 that all tools will work.

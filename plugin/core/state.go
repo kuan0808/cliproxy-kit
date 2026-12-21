@@ -519,7 +519,12 @@ func (s *State) SetConfig(cfg Config) {
 		if q == nil || q.Status != "pending" && q.Status != "accepted" {
 			continue
 		}
-		if q.Status == "pending" && s.cfg.Transfer != TransferSuggest || q.revision != s.cfg.offerRevision(q.Source, &q.FallbackOffer) {
+		switch {
+		case q.Status == "pending" && s.cfg.Transfer != TransferSuggest:
+			q.Status, q.Reason = "expired", "transfer_"+s.cfg.Transfer
+		case q.revision != s.cfg.offerRevision(q.Source, &q.FallbackOffer) && q.Status == "accepted":
+			q.Status, q.Reason = "ended", OfferRuleChanged
+		case q.revision != s.cfg.offerRevision(q.Source, &q.FallbackOffer):
 			q.Status, q.Reason = "expired", OfferRuleChanged
 		}
 	}

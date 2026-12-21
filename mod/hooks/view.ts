@@ -362,7 +362,9 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   if (offer) return offer
   if (alert && alert.action !== 'dismiss') {
     const acts: Act[] = alert.action === 'handoff' && !working ? [handoff] : []
-    return { key: 'alert', tone: alert.level, title: alert.text, detail: '', short: alert.short, acts }
+    const unverified = alert.stop && acct?.session.owner_unverified
+    const detail = unverified ? offerWords(i.sess).unverified : ''
+    return { key: 'alert', tone: alert.level, title: alert.text, detail, short: alert.short, acts, wrap: unverified || undefined }
   }
   if (live?.kind === 'watch') return liveRow(live)
   const cold = c.cold

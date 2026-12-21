@@ -321,8 +321,8 @@ func TestMappedRecoveryBetweenTurns(t *testing.T) {
 	mappedBand(t, contractKey, cmd)
 	readMappedWeek(s.id("A"), 5)
 	readMappedWeek(s.id("A"), 100)
-	if got := mappedBand(t, contractKey, nil); got.Get("sessions.same.fallback.status").Str != "expired" {
-		t.Fatalf("old route still claims a new exhaustion %s", got.Get("sessions.same.fallback"))
+	if got := mappedBand(t, contractKey, nil).Get("sessions.same.fallback"); got.Get("status").Str != "ended" || got.Get("reason").Str != "source_available" {
+		t.Fatalf("old route still claims a new exhaustion %s", got)
 	}
 	id := core.RouteIdentity{Scope: session.CallerScope(contractKey), Protocol: "claude", Root: "claude:same", Purpose: core.PurposeMain}
 	if state.Route(core.RouteInput{Session: "same", RequestedModel: contractModel, Available: []string{"claude", "codex"}, Identity: id}).Handled || calls.Load() != 1 {
@@ -397,7 +397,7 @@ func TestMappedDraftEdit(t *testing.T) {
 	}
 	f.load(otherYAML)
 	f.load(keptYAML)
-	if got := f.session().Fallback; got == nil || got.Status != "expired" {
+	if got := f.session().Fallback; got == nil || got.Status != "ended" || got.Reason != core.OfferRuleChanged {
 		t.Fatal("restoring a removed step revived an old choice")
 	}
 }
@@ -443,13 +443,14 @@ func TestMappedRouteLapse(t *testing.T) {
 	side := strings.ReplaceAll(mainClaude, contractModel, contractOtherModel)
 	side = side[:strings.Index(side, `,"tools"`)] + "}"
 	sonnet := strings.ReplaceAll(mainClaude, contractModel, contractOtherModel)
-	for _, c := range []struct{ change, reason string }{
-		{"model", "model_changed"}, {"refill", "source_available"}, {"rule", "rule_changed"},
+	for _, c := range []struct{ change, reason, before string }{
+		{"model", "model_changed", "accepted"}, {"refill", "source_available", "ended"}, {"rule", "rule_changed", "ended"},
 	} {
 		t.Run(c.change, func(t *testing.T) {
 			s, calls := mappedSession(t)
 			owner := nativeHeaders(messages, contractKey)
-			mappedBand(t, contractKey, mappedPress(t, "use"))
+			cmd := mappedPress(t, "use")
+			mappedBand(t, contractKey, cmd)
 			bodies := []string{side, mainClaude}
 			switch c.change {
 			case "model":
@@ -458,6 +459,13 @@ func TestMappedRouteLapse(t *testing.T) {
 				readMappedWeek(s.id("A"), 50)
 			case "rule":
 				(&transferFixture{t: t}).load(keptYAML)
+			}
+			// The cause shows at once, as one ended record, before the next request and any new question.
+			for range 2 {
+				f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback")
+				if f.Get("status").Str != c.before || f.Get("episode").Str != cmd["episode"] || c.before == "ended" && f.Get("reason").Str != c.reason {
+					t.Fatalf("before the next request the band shows %s, want %s with %s", f, c.before, c.reason)
+				}
 			}
 			for i, body := range bodies {
 				sendIdentity(t, s, messages, body, owner, false)
@@ -469,7 +477,11 @@ func TestMappedRouteLapse(t *testing.T) {
 			if q.Get("route").Exists() {
 				t.Fatal("lapsed route kept")
 			}
-			if f := q.Get("fallback"); f.Get("status").Str != "pending" && (f.Get("status").Str != "ended" || f.Get("reason").Str != c.reason) {
+			f := q.Get("fallback")
+			if c.change == "rule" && f.Get("status").Str == "pending" && f.Get("episode").Str != cmd["episode"] {
+				return
+			}
+			if f.Get("status").Str != "ended" || f.Get("reason").Str != c.reason || f.Get("episode").Str != cmd["episode"] {
 				t.Fatalf("band shows %s, want ended with %s", f, c.reason)
 			}
 		})
@@ -479,30 +491,43 @@ func TestMappedRouteLapse(t *testing.T) {
 // What happened stays on the band until OK or a new episode, across polls
 // and later quota reads.
 func TestMappedOutcomeStays(t *testing.T) {
-	for _, accepted := range []bool{false, true} {
-		t.Run(fmt.Sprint("accepted=", accepted), func(t *testing.T) {
+	for _, c := range []struct{ answer, want, reason string }{
+		{"", "expired", "source_available"}, {"use", "ended", "source_available"},
+		{"keep", "refused", ""}, {"back", "ended", "user"},
+	} {
+		t.Run(c.want+"/"+c.answer, func(t *testing.T) {
 			s, _ := mappedSession(t)
 			cmd := mappedPress(t, "use")
-			want := "expired"
-			if accepted {
+			switch c.answer {
+			case "use", "back":
 				mappedBand(t, contractKey, cmd)
-				want = "ended"
+			case "keep":
+				cmd["action"] = "keep"
+				mappedBand(t, contractKey, cmd)
+			}
+			if c.answer == "back" {
+				bandCommand(t, contractKey, "same", "back", "unroute")
 			}
 			readMappedWeek(s.id("A"), 50)
-			if accepted {
-				sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
-				if s.servedBy(t, 2) == "X" {
-					t.Fatal("refilled source still crossed")
-				}
-			}
 			for range 3 {
 				f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback")
-				if f.Get("status").Str != want || f.Get("reason").Str != "source_available" || f.Get("episode").Str != cmd["episode"] {
-					t.Fatalf("band shows %s, want %s with source_available", f, want)
+				if f.Get("status").Str != c.want || f.Get("reason").Str != c.reason || f.Get("episode").Str != cmd["episode"] {
+					t.Fatalf("band shows %s, want %s with %q", f, c.want, c.reason)
 				}
 				readMappedWeek(s.id("A"), 40)
 			}
 		})
+	}
+}
+
+// Turning asking off says so, not that the order changed.
+func TestMappedModeChangeCause(t *testing.T) {
+	mappedSession(t)
+	cmd := mappedPress(t, "use")
+	(&transferFixture{t: t}).load(strings.ReplaceAll(modeSettings("manual"), transferAlert, contractCodexModel))
+	f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback")
+	if f.Get("status").Str != "expired" || f.Get("reason").Str != "transfer_manual" || f.Get("episode").Str != cmd["episode"] {
+		t.Fatalf("band shows %s, want expired with transfer_manual", f)
 	}
 }
 
