@@ -862,6 +862,16 @@ describe('Forecast view', () => {
     expect(text(opus)).toContain('Remaining');
   });
 
+  test("on a provider's tab, a page window the timeline does not chart keeps its week", () => {
+    const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    for (const kind of ['5h', '7d_opus']) {
+      const markup = render({ snapshot, tab: 'claude', kind });
+      expect(markup).toContain('aria-pressed="true">Weekly</button>');
+      expect(markup).toContain('role="slider"');
+      expect(text(markup)).not.toContain('No history for this limit');
+    }
+  });
+
   test('says when it cannot read, has nothing to chart, or is loading', () => {
     expect(
       text(

@@ -338,7 +338,7 @@ export function QuotaUsageView({
         <div className={styles.scopes}>
           <ScopeLink view="ledger" provider={provider} kind={lens}
             account={scope.startsWith('provider:') ? undefined : scope} />
-          {!observed && (
+          {!observed && lens !== '5h' && (
             <ScopeLink view="forecast" provider={provider} kind={lens}
               account={scope.startsWith('provider:') ? undefined : scope} />
           )}

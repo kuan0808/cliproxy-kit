@@ -172,8 +172,10 @@ export function QuotaForecastView({
   const selected = group?.credentials.filter((c) =>
     target?.account ? c.id === target.account : !c.sameAs
   );
-  const exact = providers.some((p) => p.views.some((v) => v.kind === kind));
-  if (selected && !exact && (timeline || !hasHistory(kind))) {
+  const charted = providers.some((p) => p.views.some((v) => v.kind === kind));
+  const reported = selected?.some((c) => c.windows.some((w) => w.kind === kind));
+  const explicit = target?.kind === kind && reported;
+  if (selected && explicit && !charted && (timeline || !hasHistory(kind))) {
     return (
       <article className={`${styles.card} ${styles.noHistory}`}>
         <h2 className={styles.name}>

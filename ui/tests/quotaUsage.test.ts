@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
 import { QuotaUsageView, type QuotaUsageViewProps } from '@/features/quota/components/QuotaUsage';
 import { lensCards, usageQuery } from '@/features/quota/usageLens';
+import { Navigation } from '@/features/quota/visit';
 import { buildLedger } from '@/features/quota/ledgerModel';
 import { SessionDetailView } from '@/features/quota/components/QuotaUsageTable';
 import { refreshMessage, refreshUsage, useUsageVersion } from '@/features/quota/usageRefresh';
@@ -1889,4 +1890,21 @@ test('a current 30-day limit keeps proxy activity separate from weekly history',
   expect(page).toContain('7 attempts');
   expect(page).not.toContain('Share of one weekly quota');
   expect(page).not.toContain('Current window');
+});
+
+test("a provider's 5-hour lens offers the Ledger, not a Forecast that has no 5-hour chart", () => {
+  const links = (lens: string) =>
+    [
+      ...renderToStaticMarkup(
+        createElement(
+          Navigation.Provider,
+          { value: { visit: { choices: new Map() }, open: () => {} } },
+          createElement(QuotaUsageView, { ...baseProps, provider: 'claude', lens })
+        )
+      ).matchAll(/aria-label="([^"]+)"/g),
+    ]
+      .map((m) => m[1])
+      .filter((label) => /^(Ledger|Forecast) · /.test(label));
+  expect(links('7d')).toEqual(['Ledger · Claude · Weekly', 'Forecast · Claude · Weekly']);
+  expect(links('5h')).toEqual(['Ledger · Claude · 5-hour']);
 });
