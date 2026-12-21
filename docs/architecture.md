@@ -322,7 +322,9 @@ alone, so the three never disagree. It is read from the decision a request would
 `mixed` only, as `{resting?, cooling?, rate_limited?, used_up?, reset_unknown?}`, and each surface
 names the causes present in that order: "No account free now: 1 resting, 1 on proxy cooldown, 1
 used up. Earliest retry 14:20." A mix with a resting account adds that starting now may still use
-it. `reason` is the band's English sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
+it. Every surface says the retry time rounded up to the whole minute, so it never names a minute
+before an account can serve; `retry_at` itself stays exact. `reason` is the band's English
+sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
 code it does not know. `qualified` says the request would stop before anything is sent,
 on a path qualified for that stop ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)). No
 path is, so it is always `false`: the request still goes where the original order sends it, and no
