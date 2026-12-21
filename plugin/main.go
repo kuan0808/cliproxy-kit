@@ -643,6 +643,9 @@ func intercept(raw []byte) ([]byte, error) {
 		RequestID:      req.RequestID,
 		Facts:          requestMode(req.SourceFormat, req.Headers, req.Body),
 	}
+	if state.NeedsOfferRegistry(in) {
+		in.OfferRegistry = readOfferRegistry()
+	}
 	if state.NeedsThreadAccountList(in) {
 		if infos, ok := readInventory(); ok {
 			quotaPolls.updateInventory(infos)
@@ -788,13 +791,17 @@ func resourceResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 	// allows unowned sessions. Apply requires the key recorded on successful service.
 	// Commands travel with a read because resources only accept GET.
 	session := headerText(req.Headers, "X-Band-Session")
-	if state.MayName(session, client) {
+	mayName := state.MayName(session, client)
+	if mayName {
 		noteBandSession(req.Headers, time.Now())
 	}
 	var cmd core.Command
 	var choice *core.Command
 	if raw := headerText(req.Headers, "X-Band-Command"); raw != "" && json.Unmarshal([]byte(raw), &cmd) == nil && cmd.Session == session {
-		if cmd.Action == core.ExtraUsageAction {
+		if cmd.Action == core.ExtraUsageAction || cmd.Action == core.UseOffer || cmd.Action == core.KeepModel {
+			if mayName && cmd.Action != core.ExtraUsageAction {
+				cmd.OfferRegistry = readOfferRegistry()
+			}
 			choice = &cmd
 		} else {
 			cmd.CreatedAt, cmd.AuthID, cmd.Client = time.Now(), state.FromOpaque(cmd.AuthID), client
@@ -981,6 +988,16 @@ func readForPick(in core.PickInput) {
 	complete = complete && ctx.Err() == nil
 	state.Note(core.LogEntry{Session: core.RawSession(core.RootSession(in.Canonical, in.Parent)), Provider: in.Provider, Model: in.Model,
 		Ev: core.EventPickRead, OK: complete})
+}
+
+// A failed read is an empty registry, never permission to use a cached
+// registration. The caller installs this result under the decision lock.
+func readOfferRegistry() []core.Registered {
+	list, ok := readRegistry()
+	if !ok {
+		return []core.Registered{}
+	}
+	return list
 }
 
 // readServed keeps the models each account serves, which a fallback rule is checked against

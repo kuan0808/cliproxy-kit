@@ -1828,7 +1828,7 @@ describe('the live rows', () => {
           kind, label: kind, remaining: 0, observed_at: iso(0), stale: false,
         }))],
       })) }, codex: { health: 'healthy', credentials: [{ ...SNAP.providers.claude!.credentials[0]!, id: 'codex-x', auth_index: '3', label: 'x•••' }] } },
-      sessions: { s1: { ...SNAP.sessions.s1!, model: 'claude-fable-5-2', fallback: { provider: 'codex', model: 'gpt-6-sol' } } },
+      sessions: { s1: { ...SNAP.sessions.s1!, model: 'claude-fable-5-2', generation: 0, fallback: { provider: 'codex', model: 'gpt-6-sol', source: 'claude-fable-5-2', episode: 'q1', status: 'pending' } } },
     }
     const snap = parseSnap(JSON.stringify(offered))!
     const input = {
@@ -1839,10 +1839,10 @@ describe('the live rows', () => {
     }
     const sent: Move[] = []
     const facts = bandFacts(input, { ...act, send: move => sent.push(move) })
-    expect(facts.top?.title.startsWith('fable-5-2 is used up on every account')).toBe(true)
-    expect(facts.top?.acts.map(a => a.label)).toEqual(['use gpt-6-sol'])
+    expect(facts.top?.title.includes('Codex')).toBe(true)
+    expect(facts.top?.acts.map(a => a.label)).toEqual(['Use gpt-6-sol', 'Keep current model'])
     facts.top?.acts[0]?.run?.()
-    expect(sent).toEqual([{ action: 'route', fields: { provider: 'codex', model: 'gpt-6-sol' }, text: W.routeTo('gpt-6-sol') }])
+    expect(sent).toMatchObject([{ action: 'use', fields: { provider: 'codex', model: 'gpt-6-sol', source: 'claude-fable-5-2', episode: 'q1' }, offer: { generation: 0 } }])
     const none: Snap = {
       ...snap,
       providers: { claude: { ...snap.providers.claude!, health: 'exhausted', credentials: snap.providers.claude!.credentials.map(c => ({
@@ -1857,8 +1857,7 @@ describe('the live rows', () => {
       route: { provider: 'claude', model: 'claude-opus-5-5', from: 'claude-fable-5-2', auto: true, at: iso(0) },
     } } }
     const next = bandFacts({ ...input, snap: routed }, act)
-    expect(next.top?.title.startsWith('opus-5-5 is used up on every account')).toBe(true)
-    expect(next.top?.acts.map(a => a.label)).toEqual(['use gpt-6-sol'])
+    expect(next.top?.acts.some(a => a.key === 'route') ?? false).toBe(false)
   })
 
   test('a model-scoped route follows the local model selection before another proxy turn', () => {
@@ -2698,12 +2697,12 @@ describe('stop reasons', () => {
     const fallback: Snap = {
       ...SNAP, stop: { ...cooling, model: 'claude-fable-5-2' },
       providers: { ...SNAP.providers, codex: { health: 'healthy', credentials: [{ ...SNAP.providers.claude!.credentials[0]!, id: 'codex-s', auth_index: '3', label: 'x•••' }] } },
-      sessions: { s1: { ...SNAP.sessions.s1!, model: 'claude-fable-5-2', fallback: { provider: 'codex', model: 'gpt-6-sol' } } },
+      sessions: { s1: { ...SNAP.sessions.s1!, model: 'claude-fable-5-2', generation: 0, fallback: { provider: 'codex', model: 'gpt-6-sol', source: 'claude-fable-5-2', episode: 'q1', status: 'pending' } } },
     }
     const fable = { ...SESSION, model: 'fable[1m]' }
     const used = top(fallback, fable)
-    expect(used?.title.startsWith('fable-5-2 is used up on every account')).toBe(true)
-    expect(used?.acts.map(a => a.label)).toEqual(['use gpt-6-sol'])
+    expect(used?.title.includes('Codex')).toBe(true)
+    expect(used?.acts.map(a => a.label)).toEqual(['Use gpt-6-sol', 'Keep current model'])
     const moved: Snap = {
       ...SNAP, stop: cooling,
       sessions: { s1: { ...SNAP.sessions.s1!, last_switch: { from: 'claude-k', to: 'claude-d', at: iso(-60_000), kind: 'user' } } },
@@ -3085,6 +3084,46 @@ for (const [lang, [full, short, longOnly]] of [
       expect(commands).toEqual([])
       expect(forks).toEqual([])
       expect(submitted).toEqual([])
+      await ui.unmount()
+    })
+  }
+}
+
+for (const [lang, keep, history, cache, back, kept] of [
+  ['en', 'Keep current model', 'full history', 'cache', 'Back', 'Kept current model'],
+  ['zh-TW', '沿用目前模型', '完整對話紀錄', '快取', '換回原模型', '已沿用目前模型'],
+  ['zh-CN', '保留当前模型', '完整对话记录', '缓存', '换回原模型', '已保留当前模型'],
+  ['ru', 'Оставить текущую модель', 'всю историю', 'Кеш', 'Назад', 'Текущая модель сохранена'],
+] as const) {
+  for (const surface of ['terminal', 'desktop'] as const) {
+    test(`Declining the Codex offer on ${surface} in ${lang} sends no turn`, async ($, on) => {
+      const source = 'claude-opus-5-5'
+      const q = { source, episode: 'offer1', provider: 'codex', model: 'gpt-6-sol', status: 'pending' } as const
+      const doc: Snap = {
+        ...SNAP, config: { ...SNAP.config, transfer: 'suggest' },
+        sessions: { s1: { ...SNAP.sessions.s1!, generation: 7, model: source, fallback: q } },
+      }
+      const clock = stubSession(on, doc, { ...LOCAL_ENV, LANG: lang })
+      selectedModel = source
+      stampReads = true
+      await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(40, false) })
+      const row = async () => (await ui.find({ key: 'alert' }))?.text ?? ''
+      for (const text of [keep, history, cache, back, 'Codex', q.model]) expect(await row()).toContain(text)
+      expect(commands).toEqual([])
+      await ui.press({ key: 'keep' })
+      await clock.settle()
+      expect(commands).toMatchObject([{ action: 'keep', source, episode: 'offer1', model: q.model, provider: 'codex', generation: 7 }])
+      snapshot = {
+        ...doc, sessions: { s1: { ...doc.sessions.s1!, fallback: { ...q, status: 'refused' } } },
+        acks: [{ command_id: commands[0]!.command_id!, session: 's1', status: 'applied', at: iso(0) }],
+      }
+      await clock.advance(20_000)
+      expect(await row()).toContain(kept)
+      expect(await ui.find({ key: 'route' })).toBeUndefined()
+      expect(commands).toHaveLength(1)
+      expect(submitted).toEqual([])
+      expect(forks).toEqual([])
       await ui.unmount()
     })
   }

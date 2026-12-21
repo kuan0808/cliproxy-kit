@@ -267,20 +267,22 @@ function rowCard(els: Els, row: Row, columns: number): RenderElement {
   // The sign, the border and the padding take about 6 columns; a button its label and 5.
   const controls = [...row.acts, ...(row.close ? [row.close] : [])].reduce((n, a) => n + a.label.length + 5, 0)
   const full = row.detail ? `${row.title} ${row.detail}` : row.title
-  if (row.key === 'extra') {
+  if (row.wrap || row.key === 'extra' || row.key === 'ask' && columns < 80) {
     const stack = columns < 80 || controls > columns / 2
     return (
-      <Box key="extra" borderStyle="round" gap={1} flexDirection={stack ? 'column' : 'row'} alignItems={stack ? 'stretch' : 'center'}>
+      <Box key={row.key} borderStyle="round" borderColor={border} gap={1} flexDirection={stack ? 'column' : 'row'} alignItems={stack ? 'stretch' : 'center'}>
         <Box gap={1} alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>
-          <Svg source={sign('info')} alt="Note" width={16} height={16} />
+          <Svg source={sign(row.tone)} alt="" width={16} height={16} />
           <Box flexDirection="column" minWidth={0} flexShrink={1}>
             <Text bold>{row.title}</Text>
             {row.detail ? <Text color={MUTED}>{row.detail}</Text> : null}
           </Box>
         </Box>
-        {row.acts.length ? (
+        {row.acts.length || row.close ? (
           <Box gap={1} flexWrap="wrap" justifyContent="flex-end">
-            {row.acts.map(a => <Button key={a.key} label={a.label} onPress={a.run!} />)}
+            {[...row.acts, ...(row.close ? [row.close] : [])].map(a => a.run
+              ? <Button key={a.key} label={a.label} onPress={a.run} />
+              : <Text key={a.key} color={MUTED}>{a.label}</Text>)}
           </Box>
         ) : null}
       </Box>

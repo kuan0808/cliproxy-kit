@@ -11,6 +11,7 @@ import (
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
+	cliproxysession "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
@@ -42,7 +43,7 @@ func newTransferFixture(t *testing.T, first string) *transferFixture {
 	state = core.New("boot", func() time.Time { return f.now })
 	f.load(first)
 	f.accounts()
-	state.Observe(core.Usage{SessionID: "claude:s1", AuthID: "a", Provider: "claude", Model: transferSource, ClientKey: "owner", RequestedAt: f.now})
+	manualOwner(f.now, transferSource)
 	manualRequest(t, "s1", transferSource, transferMain, "", "")
 	return f
 }
@@ -53,7 +54,7 @@ func (f *transferFixture) accounts() {
 	manualWeek(f.t, f.now, "a", "claude", 0)
 	manualWeek(f.t, f.now, "a2", "claude", 0)
 	manualWeek(f.t, f.now, "b", "codex", 0.7)
-	state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{transferSource}},
+	manualRegistry(f.t, []core.Registered{{ID: "a", Provider: "claude", Models: []string{transferSource}},
 		{ID: "a2", Provider: "claude", Models: []string{transferSource}},
 		{ID: "b", Provider: "codex", Models: []string{transferAlert, transferMenu}}})
 }
@@ -81,7 +82,7 @@ func (f *transferFixture) session() *core.SessionView {
 
 // alert is the "use <model>" the band offers, "" for none.
 func (f *transferFixture) alert() string {
-	if v := f.session(); v.Fallback != nil {
+	if v := f.session(); v.Fallback != nil && v.Fallback.Status == "pending" {
 		return v.Fallback.Provider + ":" + v.Fallback.Model
 	}
 	return ""
@@ -164,7 +165,7 @@ func TestTransferAlertOutlivesAMainTurn(t *testing.T) {
 	route := manualCall[pluginapi.ModelRouteResponse](t, pluginabi.MethodModelRoute, pluginapi.ModelRouteRequest{
 		RequestedModel: transferSource, SourceFormat: "claude", Headers: http.Header{"X-Claude-Code-Session-Id": {"s1"}},
 		Body: []byte(transferMain), AvailableProviders: []string{"claude", "codex"},
-		Metadata: map[string]any{cliproxyexecutor.CallerScopeMetadataKey: "owner", cliproxyexecutor.RequestPathMetadataKey: "/v1/messages"},
+		Metadata: map[string]any{cliproxyexecutor.CallerScopeMetadataKey: cliproxysession.CallerScope("owner"), cliproxyexecutor.RequestPathMetadataKey: "/v1/messages"},
 	})
 	if route.Handled {
 		t.Fatalf("a policy step started a route: %+v", route)

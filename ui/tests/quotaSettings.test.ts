@@ -771,7 +771,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     const text = () => document.body.textContent ?? '';
     const mode = () => document.getElementById(MODE) as HTMLSelectElement;
     expect(mode().value).toBe('suggest');
-    expect(text()).toContain('Applies to every model');
+    expect(text()).toContain('Claude Code');
     expect(document.getElementById(REMIND)).toBeTruthy();
     await page.run(() => type(REMIND, '20'));
 
@@ -953,7 +953,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     const box = document.querySelector('[data-list="steps"]')!;
     expect(box.querySelectorAll('li select')).toHaveLength(0);
     const before = lastBody('validate').policy.fallback_map;
-    await page.run(() => byText(document, 'Change provider settings')!.click());
+    await page.run(() => byText(document, 'Enable questions')!.click());
     expect(document.activeElement?.id).toBe(MODE);
     await page.run(() => choose(document.getElementById(MODE), 'suggest'));
     await settle(700);
@@ -1047,7 +1047,7 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     page.unmount();
   });
 
-  test('off without a preview claims no reason, least of all the switch menu', async () => {
+  test('Off keeps a direct link even while the preview is unavailable', async () => {
     crossingReason = 'target_unserved';
     const page = await openSettings();
     const crossing = () =>
@@ -1067,7 +1067,9 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     await settle(700);
     expect(document.body.textContent).toContain('Preview unavailable');
     expect(crossing().textContent).toContain('gpt-6.3-astra');
-    expect(document.body.textContent).not.toContain('the switch menu still follows the models');
+    await page.run(() => byText(document, 'Enable questions')!.click());
+    expect(document.activeElement?.id).toBe(MODE);
+    expect(document.body.textContent).toContain('resume');
     expect(crossing().hasAttribute('data-inactive')).toBe(true);
     expect(writes()).toEqual([]);
     page.unmount();

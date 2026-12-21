@@ -1,0 +1,256 @@
+package core
+
+import (
+	"strings"
+	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
+)
+
+// Only a verified band read opens an offer. The session owns the episode,
+// its commands own the replies, and the route alone can change dispatch.
+const (
+	UseOffer  = "use"
+	KeepModel = "keep"
+)
+
+type mappedOffer struct {
+	FallbackOffer
+	generation uint64
+	revision   string
+	reset      time.Time
+}
+
+func (s *State) offerWalkLocked(root string, sess *session, model string, now time.Time) Replacement {
+	in := walkInput{provider: "claude", model: model, need: estimate(sess.Last, 0, RouteInput{})}
+	if x := sess.extraRequest; x != nil && x.identity.Scope == sess.Principal && x.requested == in.model && !x.shared {
+		in.identity, in.facts = x.identity, x.facts
+	}
+	return s.preRouteLocked(root, in, false, now).walk
+}
+
+func (cfg Config) offerRevision(source string, target *FallbackOffer) string {
+	return opaqueID(policy.AskOrder(cfg.ReplacementOrder, "claude", source, target.Provider, target.Model))
+}
+
+func (s *State) offerResetLocked(model string, now time.Time) time.Time {
+	groups := map[string]*Cred{}
+	s.servingLimitsLocked("claude", model, now, groups)
+	var reset time.Time
+	for _, c := range groups {
+		at := s.quotaRank(c, model, now, true).BackAt
+		if !at.IsZero() && (reset.IsZero() || at.Before(reset)) {
+			reset = at
+		}
+	}
+	return reset
+}
+
+// A refill between turns ends even an accepted episode. Keep its route
+// until interception so a request already rewritten cannot slip through.
+func (s *State) recoverOffersLocked(now time.Time) {
+	recovered := map[string]bool{}
+	for _, sess := range s.sessions {
+		q := sess.offer
+		if q == nil || q.Status == "expired" {
+			continue
+		}
+		if _, seen := recovered[q.Source]; !seen {
+			recovered[q.Source] = s.servingLocked("claude", q.Source, now).Health == "healthy"
+		}
+		if !recovered[q.Source] {
+			continue
+		}
+		if q.Status == "pending" || q.Status == "accepted" {
+			q.Status, q.Reason = "expired", ReplaceSourceAvailable
+		} else {
+			sess.offer = nil
+		}
+		s.dirty = true
+	}
+}
+
+// Claude Code can report a family selector such as opus[1m]. It can
+// corroborate a known source, never select the model for a route.
+func bandSelectionMatches(selection, source string) bool {
+	selected, requested := modelKey(selection), modelKey(source)
+	if selected == requested {
+		return selected != ""
+	}
+	switch selected {
+	case "opus", "sonnet", "haiku", "fable":
+		return strings.HasPrefix(requested, "claude-"+selected+"-")
+	}
+	return false
+}
+
+func (s *State) bandOfferLocked(root, model string, now time.Time) *FallbackOffer {
+	sess := s.sessions[root]
+	q := sess.offer
+	if r, held := s.routes[root]; held {
+		if r.episode == "" || q == nil || r.episode != q.Episode {
+			return nil
+		}
+		view := q.FallbackOffer
+		if s.transferOffLocked(root, r) {
+			view.Status = "suspended"
+		}
+		return &view
+	}
+	if s.cfg.Transfer != TransferSuggest || ProviderOfModel(sess.RequestedModel) != "claude" || model != "" && !bandSelectionMatches(model, sess.RequestedModel) {
+		return nil
+	}
+	w := s.offerWalkLocked(root, sess, sess.RequestedModel, now)
+	target := w.offer()
+	if target == nil {
+		if q == nil || q.Source != sess.RequestedModel {
+			return nil
+		}
+		if q.Status == "pending" {
+			q.Status = "expired"
+			q.Reason = w.offerReason()
+		}
+		if w.ReasonCode == ReplaceExtraServes || w.ReasonCode == ReplaceExtraUnknown {
+			return nil
+		}
+		if w.ReasonCode == ReplaceSourceAvailable {
+			sess.offer = nil
+			s.dirty = true
+			if q.Status != "expired" {
+				return nil
+			}
+		}
+	} else {
+		reset := s.offerResetLocked(sess.RequestedModel, now)
+		revision := s.cfg.offerRevision(sess.RequestedModel, target)
+		if q == nil || q.Source != sess.RequestedModel || q.revision != revision || q.Status == "expired" ||
+			q.Status == "pending" && q.generation != sess.Generation || newWindow(q.reset, reset, now) {
+			target.Source, target.Status = sess.RequestedModel, "pending"
+			target.Episode = s.newEpisodeLocked(root, sess, reminderKey{"claude", target.Source}, reset)
+			q = &mappedOffer{FallbackOffer: *target, generation: sess.Generation, revision: revision, reset: reset}
+			sess.offer = q
+		}
+	}
+	view := q.FallbackOffer
+	return &view
+}
+
+func (w Replacement) offerReason() string {
+	for _, step := range w.Steps {
+		if step.Outcome == StepStopped || step.Outcome == StepSkipped && step.Mode == "ask" {
+			return step.ReasonCode
+		}
+	}
+	return w.ReasonCode
+}
+
+func (s *State) answerOfferLocked(root string, sess *session, cmd OwnedCommand, now time.Time) string {
+	q := sess.offer
+	switch {
+	case cmd.Account != "" || cmd.episode == "":
+		return OwnedInvalid
+	case cmd.boot != s.bootID:
+		return "restarted"
+	case s.cfg.Transfer != TransferSuggest:
+		return "transfer_" + s.cfg.Transfer
+	case *cmd.Generation != sess.Generation:
+		return OwnedStale
+	case q != nil && q.Episode == cmd.episode && q.Status == "expired" && q.Reason != "":
+		return q.Reason
+	case q == nil || q.Status != "pending" || q.Episode != cmd.episode || q.generation != sess.Generation:
+		return "expired"
+	case cmd.source != sess.RequestedModel || cmd.source != q.Source || cmd.provider != q.Provider || cmd.model != q.Model:
+		return "model_changed"
+	}
+	current := s.bandOfferLocked(root, cmd.source, now)
+	if current == nil || current.Status != "pending" || current.Episode != cmd.episode {
+		if q.Reason != "" {
+			return q.Reason
+		}
+		return "expired"
+	}
+	if cmd.Action == KeepModel {
+		q.Status = "refused"
+		s.dirty = true
+		return ""
+	}
+	q.Status = "accepted"
+	r := Route{Provider: q.Provider, Model: q.Model, At: now, episode: q.Episode, scope: sess.Principal}
+	s.startRouteLocked(root, r, "user", q.Source, now)
+	sess.Generation++
+	q.generation = sess.Generation
+	sess.GenerationAt = now
+	sess.closeChoice("superseded")
+	s.endEpisodesOfLocked(root)
+	s.noteLocked(sess, "")
+	s.dirty = true
+	return ""
+}
+
+// Recheck the same walk for an already chosen route. Manual mode keeps a
+// previous explicit choice but cannot make a new offer. Side requests use
+// the main model's rule, with their own actual context requirement.
+func (s *State) checkOfferLocked(root string, r Route, id RouteIdentity, requested string, need int, facts RequestFacts, now time.Time) string {
+	sess := s.sessions[root]
+	if sess == nil || id.Protocol != "claude" || id.Root != root || id.Scope != r.scope || !(id.Main() || id.Purpose == PurposeSide || id.Purpose == PurposeChild) {
+		return OwnedNotOwned
+	}
+	if _, reason := s.ownedLocked(root, sess.Client, id.Scope); reason != "" {
+		return reason
+	}
+	q := sess.offer
+	if q == nil || q.Status != "accepted" || q.Episode != r.episode || q.generation != sess.Generation ||
+		q.Provider != r.Provider || q.Model != r.Model || q.Source != sess.RequestedModel || id.Main() && requested != q.Source {
+		return "expired"
+	}
+	in := walkInput{provider: "claude", model: q.Source, need: need, identity: id, facts: facts, accepted: true}
+	w := s.replacementLocked(in, now)
+	target := w.offer()
+	if target == nil {
+		return w.offerReason()
+	}
+	if target.Provider != r.Provider || target.Model != r.Model || q.revision != s.cfg.offerRevision(q.Source, target) || newWindow(q.reset, s.offerResetLocked(q.Source, now), now) {
+		return "expired"
+	}
+	return ""
+}
+
+func (s *State) endOfferLocked(root string, r Route, reason string) {
+	if r.episode == "" {
+		return
+	}
+	sess := s.sessions[root]
+	if sess == nil {
+		return
+	}
+	if q := sess.offer; q != nil && q.Episode == r.episode {
+		q.Status, q.Reason = "ended", reason
+	}
+	s.noteLocked(sess, "")
+}
+
+// Only a negative answer survives restart. No pending action, accepted
+// route, caller scope or command can be reconstructed from this record.
+type SavedDismissal struct {
+	Source   string    `json:"source"`
+	Model    string    `json:"model"`
+	Revision string    `json:"revision"`
+	Reset    time.Time `json:"reset"`
+	Episode  string    `json:"episode"`
+	Status   string    `json:"status"`
+}
+
+func (sess *session) dismissal() *SavedDismissal {
+	q := sess.offer
+	if q == nil || q.Status != "refused" && q.Status != "ended" {
+		return nil
+	}
+	return &SavedDismissal{q.Source, q.Model, q.revision, q.reset, q.Episode, q.Status}
+}
+
+func (sess *session) restoreDismissal(d *SavedDismissal) {
+	if d == nil || d.Status != "refused" && d.Status != "ended" {
+		return
+	}
+	sess.offer = &mappedOffer{FallbackOffer: FallbackOffer{Source: d.Source, Provider: "codex", Model: d.Model, Status: d.Status, Episode: d.Episode}, revision: d.Revision, reset: d.Reset}
+}

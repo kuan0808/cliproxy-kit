@@ -1,5 +1,6 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
 // cards read the same facts and the same row above them, with the same actions behind them.
+import { offerRow, offerWords } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapWindow, UiState } from '../types'
 import { reminderWords } from './reminder'
 import { extraRow, sendingText } from './extra'
@@ -73,6 +74,8 @@ export type Row = {
   tone: 'ask' | 'warn' | 'info'
   title: string
   detail: string
+  /** Keep all disclosure text and controls on narrow surfaces. */
+  wrap?: boolean
   /** The detail in fewer words, for a row too narrow for it. */
   brief?: string
   /** The whole row in fewer words, drawn in place of title and detail when it does not fit. */
@@ -274,7 +277,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     pool: all && poolView ? { ...all, caption: nextUp(poolView, poolCurrent, now, acct?.session) } : null,
     controls: {
       switch: canSwitch ? { key: 'switch', label: 'switch', run: () => act.ui({ confirm: ui.confirm === 'switch' ? '' : 'switch', switchStep: '' }) } : undefined,
-      unroute: saved && canSend ? { key: 'unroute', label: 'back', run: () => pick(unroute) } : undefined,
+      unroute: saved && canSend ? { key: 'unroute', label: acct?.session.fallback ? offerWords(sess).back : 'back', run: () => pick(unroute) } : undefined,
       quota: sess.proxied ? { key: 'quota', label: 'quota', run: act.quota } : { key: 'settings', label: 'settings', run: act.settings },
     },
     extra: extraRow(i, act, acct, model),
@@ -310,7 +313,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       cancel(),
       q.brief)
   }
-  if (ui.confirm === 'switch' && acct) {
+  if (ui.confirm === 'switch' && acct && (!ui.switchStep || menu.switchProviders.includes(ui.switchStep))) {
     // Two steps: accounts of this provider and the providers to route to, then that provider's models.
     if (ui.switchStep) {
       const provider = ui.switchStep
@@ -351,11 +354,14 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   // the plugin's warnings; then the band's own hang watch. That the session moved, or stayed, comes
   // after the cold turn.
   if (live?.kind === 'retry') return liveRow(live)
+  const offer = acct && offerRow(i, act, acct.session, f.model)
+  if (notice && ui.noticeIsError && offer) {
+    const close = notice.close && { ...notice.close, label: offerWords(i.sess).ok }
+    return { ...notice, close, wrap: true }
+  }
+  if (offer) return offer
   if (alert && alert.action !== 'dismiss') {
-    const fallback = alert.fallback
-    const acts: Act[] = alert.action === 'route' && fallback && menu.canSend
-      ? [{ key: 'route', label: `use ${fallback.model}`, name: true, run: () => menu.pick({ action: 'route', fields: fallback, text: W.routeTo(fallback.model) }) }]
-      : alert.action === 'handoff' && !working ? [handoff] : []
+    const acts: Act[] = alert.action === 'handoff' && !working ? [handoff] : []
     return { key: 'alert', tone: alert.level, title: alert.text, detail: '', short: alert.short, acts }
   }
   if (live?.kind === 'watch') return liveRow(live)

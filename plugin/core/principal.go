@@ -103,6 +103,9 @@ func (s *State) verifyPrincipalLocked(sess *session, tr trace, u Usage, root str
 	}
 	if sess.Principal == "" {
 		sess.Principal = u.Scope
+		if sess.RequestedModel == "" {
+			sess.RequestedModel = tr.Requested
+		}
 	}
 	if sess.Principal != u.Scope {
 		return

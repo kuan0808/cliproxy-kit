@@ -165,6 +165,7 @@ type walkInput struct {
 	provider, model string
 	need            int // the tokens the turn needs on a replacement
 	held            bool
+	accepted        bool
 	notMain         string // empty for a qualified main turn
 	identity        RouteIdentity
 	facts           RequestFacts
@@ -301,7 +302,7 @@ func (s *State) crossingLocked(in walkInput, t policy.Target, now time.Time) str
 		return StepUnverified
 	case s.cfg.Transfer == TransferOff:
 		return StepTransferOff
-	case s.cfg.Transfer == TransferManual:
+	case s.cfg.Transfer == TransferManual && !in.accepted:
 		return StepTransferManual
 	case in.provider == "claude" && t.Provider == "codex" && t.Mode == "ask":
 		if !s.providerAvailableLocked(t.Provider) {

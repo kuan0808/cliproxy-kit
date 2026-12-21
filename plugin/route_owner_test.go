@@ -88,8 +88,9 @@ func TestManualRouteAssociation(t *testing.T) {
 			}
 			observe(false)
 			current := sessionBand(t, contractKey, "", "").Sessions["s1"]
-			if current == nil || (current.Fallback != nil) != alert || alert && *current.Fallback != (core.FallbackOffer{Provider: "codex", Model: contractCodexModel}) {
-				t.Fatal("unexpected mapped offer")
+			// An uncorrelated success permits the independent menu only.
+			if current == nil || current.Fallback != nil || current.TransferUnavailable != alert {
+				t.Fatal("unverified session received an offer")
 			}
 			other := sessionBand(t, secondContractKey, "other", "route")
 			if len(other.Sessions) != 0 || len(other.Acks) != 0 || sessionBand(t, contractKey, "", "").Sessions["s1"].Route != nil {

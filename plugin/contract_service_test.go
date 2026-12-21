@@ -202,7 +202,21 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func startSharedProxy() error {
+// OnAfterStart means HTTP is listening. The host publishes its configured
+// accounts afterwards. Wait for those registrations before installing test
+// accounts or the startup sweep can replace their model lists.
+type seedRegistrations map[string]chan struct{}
+
+func (ready seedRegistrations) OnModelsRegistered(_ context.Context, provider, _ string, _ []*cliproxy.ModelInfo) {
+	select {
+	case ready[provider] <- struct{}{}:
+	default:
+	}
+}
+
+func (seedRegistrations) OnModelsUnregistered(context.Context, string, string) {}
+
+func startSharedProxy(firstUpstream string) error {
 	dir, err := os.MkdirTemp("", "quota-pilot-contract-")
 	if err != nil {
 		return err
@@ -230,7 +244,13 @@ func startSharedProxy() error {
 		"models": map[string]string{"catalog": filepath.Join(dir, "none.json"), "codex-catalog": filepath.Join(dir, "none.json"),
 			"devin-catalog": filepath.Join(dir, "none.json")},
 		"claude-api-key": seed("seed-claude"),
-		"codex-api-key":  seed("seed-codex"),
+		// Startup reconciles accounts added during the initial publication.
+		// Codex API keys need an explicit configured model or that second
+		// pass can correctly withdraw X's synthetic registration.
+		"codex-api-key": []map[string]any{{
+			"api-key": "sk-X", "base-url": firstUpstream + "/X",
+			"models": []map[string]string{{"name": contractCodexModel}},
+		}},
 	}
 	if harnessStreaming != nil {
 		config["streaming"] = harnessStreaming
@@ -248,12 +268,13 @@ func startSharedProxy() error {
 		return err
 	}
 	manager := coreauth.NewManager(nil, nil, nil)
-	started := make(chan struct{})
+	ready := seedRegistrations{"claude": make(chan struct{}, 1), "codex": make(chan struct{}, 1)}
+	defer cliproxy.SetGlobalModelRegistryHook(nil)
 	svc, err := cliproxy.NewBuilder().WithConfig(&cfg).WithConfigPath(path).WithCoreAuthManager(manager).
 		WithServerOptions(api.WithRouterConfigurator(func(_ *gin.Engine, base *handlers.BaseAPIHandler, _ *sdkconfig.Config) {
 			sharedProxy.handlers = base
 		})).
-		WithHooks(cliproxy.Hooks{OnAfterStart: func(*cliproxy.Service) { close(started) }}).
+		WithHooks(cliproxy.Hooks{OnAfterStart: func(*cliproxy.Service) { cliproxy.SetGlobalModelRegistryHook(ready) }}).
 		// No file watcher: its reloads would put the proxy's own plugin host back as the scheduler.
 		WithWatcherFactory(func(string, string, func(*sdkconfig.Config)) (*cliproxy.WatcherWrapper, error) {
 			return &cliproxy.WatcherWrapper{}, nil
@@ -272,10 +293,13 @@ func startSharedProxy() error {
 		<-done
 		os.RemoveAll(dir)
 	}
-	select {
-	case <-started:
-	case <-time.After(20 * time.Second):
-		return errors.New("the proxy did not start")
+	deadline := time.After(20 * time.Second)
+	for _, registered := range ready {
+		select {
+		case <-registered:
+		case <-deadline:
+			return errors.New("the proxy did not register its seed models")
+		}
 	}
 	for _, auth := range manager.List() {
 		auth.Disabled = true
@@ -302,10 +326,6 @@ var accountSerial atomic.Int64
 // at a new stub upstream, with `retry` request-retry rounds.
 func startContractService(t *testing.T, retry int, script map[string][]upstreamReply) *contractService {
 	t.Helper()
-	sharedProxy.once.Do(func() { sharedProxy.err = startSharedProxy() })
-	if sharedProxy.err != nil {
-		t.Fatal(sharedProxy.err)
-	}
 	upstream := &stubUpstream{script: script}
 	server := &http.Server{Handler: upstream}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -316,6 +336,10 @@ func startContractService(t *testing.T, retry int, script map[string][]upstreamR
 	t.Cleanup(func() { server.Close() })
 	base := "http://" + listener.Addr().String()
 
+	sharedProxy.once.Do(func() { sharedProxy.err = startSharedProxy(base) })
+	if sharedProxy.err != nil {
+		t.Fatal(sharedProxy.err)
+	}
 	s := &contractService{url: sharedProxy.url, manager: sharedProxy.manager, names: map[string]string{}}
 	s.manager.SetRetryConfig(retry, 30*time.Second, 0)
 	registry := cliproxy.GlobalModelRegistry()
@@ -341,6 +365,7 @@ func startContractService(t *testing.T, retry int, script map[string][]upstreamR
 			infos = append(infos, &cliproxy.ModelInfo{ID: model})
 		}
 		registry.RegisterClient(auth.ID, a.provider, infos)
+		s.manager.RefreshSchedulerEntry(auth.ID)
 		s.names[auth.ID] = a.name
 		t.Cleanup(func() {
 			registry.UnregisterClient(auth.ID)

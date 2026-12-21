@@ -131,6 +131,9 @@ type reminderKey struct {
 // A confirmed recovery can fall between two client reads. Only reconsider
 // open episodes, at most once per model per update. Never open one here.
 func (s *State) recoverRemindersLocked(provider string, windows []Window) {
+	if provider == "claude" && slices.ContainsFunc(windows, func(w Window) bool { return w.Remaining > 0 }) {
+		s.recoverOffersLocked(s.now())
+	}
 	threshold := s.cfg.reminderThreshold()
 	if threshold == 0 || !slices.ContainsFunc(windows, func(w Window) bool {
 		return w.Remaining+1e-16 >= float64(threshold)/100
@@ -163,6 +166,16 @@ type reminderEpisode struct {
 	reset             time.Time
 }
 
+func newWindow(old, reset, now time.Time) bool {
+	return !old.IsZero() && (!now.Before(old.Add(WindowJitter*time.Millisecond)) || reset.UnixMilli() > old.UnixMilli()+WindowJitter)
+}
+
+func (s *State) newEpisodeLocked(root string, sess *session, key reminderKey, reset time.Time) string {
+	sess.reminderSequence++
+	s.dirty = true
+	return opaqueID(root + "/" + key.provider + ":" + key.model + "/" + reset.String() + "/" + strconv.FormatUint(sess.reminderSequence, 10))
+}
+
 func (s *State) reminderLocked(root string, now time.Time) *Reminder {
 	sess := s.sessions[root]
 	r := s.headroomLocked(s.ownProviderLocked(root), sess.RequestedModel, now)
@@ -181,10 +194,9 @@ func (s *State) reminderLocked(root string, now time.Time) *Reminder {
 		sess.reminders = map[reminderKey]reminderEpisode{}
 	}
 	prev := sess.reminders[key]
-	newCycle := prev.scope == r.scope && prev.window == r.Window && r.ResetAt.UnixMilli() > prev.reset.UnixMilli()+WindowJitter
+	newCycle := prev.scope == r.scope && prev.window == r.Window && newWindow(prev.reset, r.ResetAt, now)
 	if prev.id == "" || !now.Before(prev.reset.Add(WindowJitter*time.Millisecond)) || newCycle {
-		sess.reminderSequence++
-		id := opaqueID(root + "/" + key.provider + ":" + key.model + "/" + r.ResetAt.String() + "/" + strconv.FormatUint(sess.reminderSequence, 10))
+		id := s.newEpisodeLocked(root, sess, key, r.ResetAt)
 		prev = reminderEpisode{id, r.scope, r.Window, r.ResetAt}
 		sess.reminders[key] = prev
 		s.dirty = true

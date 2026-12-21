@@ -930,9 +930,7 @@ function Replacements({
   const stopper = steps.find((s) => s.after > 0);
   const stop = stopper ? steps[stopper.after - 1] : undefined;
   const end = stop ? rule.steps.findIndex((step) => keyOf(step) === keyOf(stop)) : -1;
-  const suspended = steps.some(
-    (s) => s.reasonCode === 'transfer_off' || s.reasonCode === 'transfer_manual'
-  );
+  const suspended = draft.transfer.mode !== 'suggest' && rule.steps.some((s) => s.mode === 'ask');
   const chosen = new Set(rule.steps.map(keyOf));
   const choices = models.filter((group) => drafts.supportsReplacement(provider, group.provider));
   const describe = (step: Target, index: number) => {
@@ -1136,10 +1134,14 @@ function Replacements({
           {t('quota_settings.routes_resuming', { count: comparison.routesResuming })}
         </p>
       )}
-      <details className={styles.more}>
-        <summary>{t('quota_settings.manual_title')}</summary>
-        <p>{t('quota_settings.manual_body', { model: own })}</p>
-      </details>
+      {provider === 'claude' ? (
+        <details className={styles.more}>
+          <summary>{t('quota_settings.manual_title')}</summary>
+          <p>{t('quota_settings.manual_body')}</p>
+        </details>
+      ) : (
+        <p className={styles.muted}>{t('quota_settings.new_conversation')}</p>
+      )}
     </section>
   );
 }
@@ -1197,9 +1199,10 @@ function TransferCard({
             .join(' ')}
         </p>
       )}
-      <p className={styles.ruleText}>{t('quota_settings.transfer_scope')}</p>
       <p className={styles.muted} id="settings-transfer-help">
-        {t('quota_settings.transfer_help')}
+        {transfer.mode === 'off' || editor.schema?.active.effective?.transfer.mode === 'off'
+          ? t('quota_settings.transfer_resume')
+          : t('quota_settings.transfer_help')}
       </p>
       {transfer.mode !== 'suggest' && transfer.remind_below_percent > 0 && (
         <p className={styles.ruleText} role="status">

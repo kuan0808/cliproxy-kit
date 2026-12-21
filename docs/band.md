@@ -54,24 +54,26 @@ extra usage line.
 
 ### Choosing another provider
 
-When every account has used up a model, the alert can offer `use <model>` for the destination
-in the matching replacement order. The list skips a suspended or spent destination.
-A choice affects future requests only. **Back** ends the route without repeating a turn.
-The `switch` menu works independently, even with quota left and no map.
-It lists the newest model in each recognized product line, up to three per provider. A failed
-refresh keeps the last list. While routed, you can choose another model there or use `back`.
-A policy file's [`transfer`](configuration.md#policy) mode can keep the menu alone or turn both away.
+When the requested model runs out on every serving account, the band can ask about the
+first eligible Codex model in your [replacement order](configuration.md#policy).
+Check the provider and model before choosing.
 
-Either choice can send the conversation and tool data to the selected provider on **every
-request in this session**, including titles and subagents. The next turn may start cold. With
-a warm cache, the band asks first at your `confirmColdAbove` threshold. If you choose
-`hand off first`, the band requests the route for the new session after the proxy sees it.
-Opening the menu, cancelling or going back never resends your last message.
+1. **Use** sends future turns in this session to that model, including side requests such
+   as titles and subagents. Codex receives the full history and tool data. The cache may
+   need rebuilding. This press is the confirmation.
+2. **Keep current model** declines for this episode. Polling and reopening the band
+   leave that choice in place. An expired choice needs a fresh check.
+3. **Back** ends the route, even when provider changes are off.
 
-Quota Pilot estimates context size. It cannot guarantee that the translated conversation fits
-or that tools keep working. It never changes providers automatically. There is no cross-provider
-command for Codex. If a destination is unavailable, wait for quota to reset or start a
-separate session with an available model.
+The band never holds or replays a turn. If the client cannot move the conversation,
+start a new one in the destination client without sharing the history. Quota Pilot
+estimates fit and cannot guarantee that all tools will work.
+
+The independent **Switch** menu works even with quota left or no order. It shows the
+latest model in each recognized line, up to three per provider. The current destination
+is disabled. A failed refresh keeps the last successful list. Only the menu asks again
+for a warm cache at your `confirmColdAbove` threshold. With `hand off first`, the band
+requests the route for the new session after the proxy sees it. Cancelling sends no turn.
 
 ## When an account fails
 

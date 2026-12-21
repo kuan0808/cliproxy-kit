@@ -382,21 +382,37 @@ The route, Ledger and [preview](#policy-operations) use the same walk in
 
 #### Existing manual routes
 
-The Claude Code band offers **use** when the order reaches a Claude to Codex `ask` step
-in `suggest` mode and the plugin can offer that target. It needs a Codex account and
-requires fresh quota and a known fit. An exhausted Codex step leaves later rows reachable.
-The choice takes a press and applies to future turns. The
-independent switch menu reads the proxy's `/v1/models` list and can use its last successful
-answer if refreshing fails. It does not depend on any replacement order.
+In `suggest`, the verified Claude Code owner sees a question when the pre-route walk
+stops at an eligible Claude to Codex step. A verified read opens the episode using the
+same session sequence and reset tolerance as reminders. No request waits for the answer.
+The band discloses the exact receiver, future full history and tool data including side
+requests, cache risk and **Back**. Unsupported clients can start a separate conversation
+without transferring history.
 
-Both choices act on the whole session, including side requests. They do not prove that
-another provider accepts the conversation. The command checks ownership and the available
-target again. **Back** removes the route. A route that should still apply but cannot run
-is stopped at interception to avoid silently sending the conversation elsewhere.
+**Use** and **Keep current model** are conditional commands on the band resource.
+Both use the session's existing owned command history. A press checks boot, owner,
+generation, episode, requested model, rule through the chosen step, receiver, registered
+serving accounts, transfer mode, fresh exhaustion, payer precedence, quota and context fit.
+The press and the before-auth interceptor each read `host.auth.models` directly.
+A missing or unreadable registration cannot authorize a transfer from a cached list.
+A changed choice expires. A refusal suppresses the same question across polls and
+restart. A confirmed refill or new quota cycle ends the episode.
+
+Only **Use** starts a user route, for future turns. It skips the menu's cold-cache
+confirmation. The router and interceptor check the choice again using the actual request
+size. Side requests follow the main model's rule. A stale rewrite stops before dispatch.
+**Back** ends the route. Only actual starts and ends enter route history. Neither pending
+nor accepted authority survives restart. A declined or ended episode can be restored
+without any authority to send a turn.
+
+The independent switch menu reads `/v1/models`, retaining its last successful answer
+on refresh failure. It disables the current destination and offers the newest model
+per recognized line, up to three per provider. It needs no replacement rule. Both paths
+affect the whole session and neither guarantees tool support after translation.
 
 #### Transfer mode
 
-| `transfer.mode` | Mapped alert | Switch menu | Existing cross-provider route |
+| `transfer.mode` | New question | Switch menu | Existing cross-provider route |
 | --- | --- | --- | --- |
 | `suggest` | Available when eligible | Available | Runs |
 | `manual` | Hidden | Available | Runs |
@@ -2080,7 +2096,8 @@ commands continue meanwhile. When that call ends without a snapshot (it failed, 
 quota-pilot), the command goes back to the outbox for the next read while its minute lasts.
 The band matches acknowledgements by `command_id`. The plugin checks each delivery independently,
 so a retry after a lost reply can apply a band command again. The
-[manual extra usage command](#manual-extra-usage) answers duplicates from the owned history.
+[manual extra usage command](#manual-extra-usage) and mapped choices answer duplicates
+from owned history. The band never requeues a mapped choice after an uncertain delivery.
 At most three HTTP calls per URL remain open, including command-bearing calls. When all three are unanswered, refreshes
 report the same deadline error without another fetch; a completed or failed call frees its slot
 for the next refresh. One or two unanswered calls do not hold up a newer read.

@@ -223,7 +223,6 @@ export const W = {
   coldTurn: (why: string, rewrite: string, brief: string) => ({ title: 'Next turn starts cold', detail: `${why}; it ${rewrite}`, brief: `${why}; ${brief}` }),
   context: (used: number) => ({ title: `Context ${used}% used`, detail: 'hand off to a new session that starts from a summary?' }),
   // The proxy's alerts.
-  exhausted: (model: string, fallback: string): Words => ({ text: `${model} is used up on every account · fallback: ${fallback}` }),
   /** An account read as used up: the session moves once it refuses, or at the next turn. */
   limited: (reason: string, label: string, next: string | null, used: string, when: string): Words => ({
     text: `${reason} on ${label} · ${next ? `moves to ${next} (${used}) ${when}` : 'no other account ready'}`,
@@ -253,10 +252,9 @@ export const W = {
   // Notes.
   /** A move, and why. */
   moved: (from: string, to: string, why: { why: string; short: string }): Words => ({ text: `Switched ${from} → ${to} · ${why.why}`, short: `Switched ${from} → ${to} · ${why.short}` }),
-  // What came of an action: a move the band sent (named by `switchTo`, `routeTo` or `backTo`), a
+  // What came of an action: a move the band sent (named by `switchTo` or `backTo`), a
   // handoff.
   switchTo: (to: string) => `Switch to ${to}`,
-  routeTo: (model: string) => `Route to ${model}`,
   backTo: (provider: string) => `Back to ${provider}`,
   sending: (what: string) => `${what}…`,
   done: (what: string) => `${what}: done`,

@@ -259,7 +259,7 @@ function rowOf(els: Els, row: Row, width: number): RenderElement {
     ? <Button key={a.key} label={a.label} plain dimColor={!a.main} onPress={a.run} />
     : <Text key={a.key} color={C.dim}>{a.label}</Text>
   const acts = [...row.acts, ...(row.close ? [row.close] : [])]
-  if (row.key === 'extra') {
+  if (row.wrap || row.key === 'extra' || row.key === 'ask' && width < 80) {
     return (
       <Box key={row.key} backgroundColor={bg} paddingX={2} width={width} flexDirection="column">
         <Text><Text bold color={markColor}>{mark}</Text>{row.title}</Text>

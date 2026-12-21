@@ -413,7 +413,7 @@ describe('the session previewed', () => {
         'route_suspended',
         'route_suspended',
         'back',
-        'Stopped: this session is routed to gpt-6.1-sol on Codex, and "Never switch providers" turns that route off. Change that setting, or choose Back in the band.',
+        'Route to Codex · gpt-6.1-sol paused. Enable provider changes or choose Back in the band.',
       ],
       [
         'route_unfit',

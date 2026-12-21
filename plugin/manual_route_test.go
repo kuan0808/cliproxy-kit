@@ -12,13 +12,14 @@ import (
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
+	cliproxysession "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 // Drive the resource handler, including its real client check and session header check.
 // Keep the wire reply for the mounted band in scripts/test_manual_routes.py.
-func manualRead(t *testing.T, key string, cmd map[string]string, status int) json.RawMessage {
+func manualRead(t *testing.T, key string, cmd any, status int) json.RawMessage {
 	t.Helper()
 	h := http.Header{"X-Band-Session": {"s1"}, "X-Band-Model": {"claude-opus-5-5"}}
 	h.Set("Authorization", "Bearer "+key)
@@ -62,7 +63,7 @@ func manualRequest(t *testing.T, session, model, body, wantTarget, stop string) 
 	t.Helper()
 	h := http.Header{"X-Claude-Code-Session-Id": {session}}
 	route := manualCall[pluginapi.ModelRouteResponse](t, pluginabi.MethodModelRoute, pluginapi.ModelRouteRequest{
-		SourceFormat: "claude", Metadata: map[string]any{"request_path": "/v1/messages", "caller_scope": "owner"}, RequestedModel: model, Headers: h, Body: []byte(body), AvailableProviders: []string{"claude", "codex"},
+		SourceFormat: "claude", Metadata: map[string]any{"request_path": "/v1/messages", "caller_scope": cliproxysession.CallerScope("owner")}, RequestedModel: model, Headers: h, Body: []byte(body), AvailableProviders: []string{"claude", "codex"},
 	})
 	actual := model
 	if route.Handled {
@@ -72,7 +73,7 @@ func manualRequest(t *testing.T, session, model, body, wantTarget, stop string) 
 		t.Fatalf("request for %s: route %+v, want %q", model, route, wantTarget)
 	}
 	result := manualCall[pluginapi.RequestInterceptResponse](t, pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{
-		SourceFormat: "claude", Model: actual, RequestedModel: model, Headers: h, Body: []byte(body),
+		CallerScope: cliproxysession.CallerScope("owner"), Metadata: map[string]any{"request_path": "/v1/messages"}, SourceFormat: "claude", Model: actual, RequestedModel: model, Headers: h, Body: []byte(body),
 	})
 	if result.Terminate != (stop != "") || (result.Terminate && (result.StatusCode != 400 || !strings.Contains(string(result.ResponseBody), stop))) {
 		t.Fatalf("request for %s: termination %t, body %s, want %q", model, result.Terminate, result.ResponseBody, stop)
@@ -132,6 +133,30 @@ func TestManualRouteGuards(t *testing.T) {
 	manualRequest(t, "s1", source, main, "", "")
 }
 
+// The fake host answers live registry checks as well as the initial read.
+func manualRegistry(t *testing.T, rows []core.Registered) {
+	t.Helper()
+	prev := callHost
+	t.Cleanup(func() { callHost = prev })
+	callHost = func(method string, payload any) (json.RawMessage, error) {
+		if method != pluginabi.MethodHostAuthModels {
+			return prev(method, payload)
+		}
+		var result pluginapi.HostAuthModelsResponse
+		for _, r := range rows {
+			result.Credentials = append(result.Credentials, pluginapi.HostAuthModels{ID: r.ID, Provider: r.Provider, Models: r.Models})
+		}
+		return json.Marshal(result)
+	}
+	readServed()
+}
+
+func manualOwner(now time.Time, model string) {
+	scope := cliproxysession.CallerScope("owner")
+	state.Intercept(core.InterceptInput{Session: "s1", TraceID: "success", Format: "claude", Model: model, RequestedModel: model, Tools: 1, Identity: core.RouteIdentity{Scope: scope, Root: "claude:s1", Protocol: "claude", Purpose: core.PurposeMain}})
+	state.Observe(core.Usage{SessionID: "claude:s1", TraceID: "success", Scope: scope, AuthID: "a", Provider: "claude", Model: model, ClientKey: "owner", RequestedAt: now, Input: 119990, Output: 10})
+}
+
 func TestManualRoutes(t *testing.T) {
 	for _, entry := range []string{"alert", "menu"} {
 		t.Run(entry, func(t *testing.T) {
@@ -150,8 +175,8 @@ func TestManualRoutes(t *testing.T) {
 			manualWeek(t, now, "a", "claude", remaining)
 			manualWeek(t, now, "b", "codex", 0.7)
 			// The registry can check a mapped fallback. It cannot reconstruct the band's menu.
-			state.UpdateRegistry([]core.Registered{{ID: "a", Provider: "claude", Models: []string{source}}, {ID: "b", Provider: "codex", Models: []string{"gpt-5-sol", "gpt-6.1-sol", "gpt-9-forged"}}})
-			state.Observe(core.Usage{SessionID: "claude:s1", AuthID: "a", Provider: "claude", Model: source, ClientKey: "owner", RequestedAt: now, Input: 119990, Output: 10})
+			manualRegistry(t, []core.Registered{{ID: "a", Provider: "claude", Models: []string{source}}, {ID: "b", Provider: "codex", Models: []string{"gpt-5-sol", "gpt-6.1-sol", "gpt-9-forged"}}})
+			manualOwner(now, source)
 			const history = `{"tools":[{"name":"Read"}],"messages":[{"role":"user","content":"first"},{"role":"assistant","content":"reply"},{"role":"user","content":"next"}]}`
 			manualRequest(t, "s1", source, history, "", "")
 			if v := state.Build().Sessions["s1"]; v.Fallback != nil || v.Route != nil {
@@ -176,9 +201,12 @@ func TestManualRoutes(t *testing.T) {
 				t.Fatalf("before use: %+v", v)
 			}
 			created := now.Format("2006-01-02T15:04:05.000Z")
-			cmd := map[string]string{
+			cmd := map[string]any{
 				"command_id": "use", "session": "s1", "boot_id": "boot", "created_at": created,
 				"action": "route", "provider": "codex", "model": target,
+			}
+			if entry == "alert" {
+				cmd["action"], cmd["episode"], cmd["source"], cmd["generation"] = "use", v.Fallback.Episode, source, v.Generation
 			}
 			manualRead(t, "unknown", cmd, 401)
 			stale := maps.Clone(cmd)
@@ -190,7 +218,7 @@ func TestManualRoutes(t *testing.T) {
 			}
 			after := manualRead(t, "owner", cmd, 200)
 			var routed core.Snapshot
-			if err := json.Unmarshal(after, &routed); err != nil || len(routed.Acks) != 2 || routed.Acks[1].CommandID != "use" || routed.Acks[1].Status != "applied" {
+			if err := json.Unmarshal(after, &routed); err != nil || len(routed.Acks) == 0 || routed.Acks[len(routed.Acks)-1].CommandID != "use" || routed.Acks[len(routed.Acks)-1].Status != "applied" {
 				t.Fatalf("route: %s", after)
 			}
 			r := routed.Sessions["s1"].Route
@@ -216,21 +244,26 @@ func TestManualRoutes(t *testing.T) {
 				"command_id": "back", "session": "s1", "boot_id": "boot", "created_at": created,
 				"action": "unroute",
 			}, 200)
-			if got := state.Build(); got.Sessions["s1"].Route != nil || len(got.Acks) != 3 || got.Acks[2].CommandID != "back" || got.Acks[2].Status != "applied" {
+			if got := state.Build(); got.Sessions["s1"].Route != nil || len(got.Acks) == 0 || got.Acks[len(got.Acks)-1].CommandID != "back" || got.Acks[len(got.Acks)-1].Status != "applied" {
 				t.Fatal("Back left the session routed")
 			}
 			manualRequest(t, "s1", source, history, "", "")
 			state.Observe(core.Usage{ClientKey: "other", RequestedAt: now})
 			var other core.Snapshot
-			if json.Unmarshal(manualRead(t, "other", cmd, 200), &other) != nil || len(other.Sessions) != 0 || len(other.Acks) != 0 {
+			if json.Unmarshal(manualRead(t, "other", cmd, 200), &other) != nil || len(other.Sessions) != 0 || len(other.Acks) != 0 && (len(other.Acks) != 1 || other.Acks[0].Reason != core.OwnedNotOwned) {
 				t.Fatal("another key could read the session or its acknowledgements")
 			}
-			if got := state.Build(); len(got.Acks) != 4 || got.Acks[3].Status != "rejected" || got.Sessions["s1"].Route != nil {
+			if got := state.Build(); entry == "menu" && (len(got.Acks) != 4 || got.Acks[3].Status != "rejected") || got.Sessions["s1"].Route != nil {
 				t.Fatal("another key replayed the route")
 			}
 			manualRequest(t, "s1", source, history, "", "")
 			if os.Getenv("QUOTA_TEST_BAND_REPLIES") == "1" {
 				t.Logf("manual %s [%s,%s,%s,%s,%s]", entry, before, edited, refusal, after, end)
+			}
+			if entry == "alert" {
+				manualRead(t, "owner", cmd, 200)
+				manualRequest(t, "s1", source, history, "", "")
+				return
 			}
 			cmd["command_id"] = "another-use"
 			manualRead(t, "owner", cmd, 200)

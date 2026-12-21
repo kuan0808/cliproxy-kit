@@ -216,8 +216,9 @@ type Route struct {
 	From     string    `json:"from,omitempty"`
 	At       time.Time `json:"at"`
 	// Automatic routes and their verified callers live only in memory.
-	scope string
-	order string // effective steps through the selected automatic target
+	episode string
+	scope   string
+	order   string // effective steps through the selected automatic target
 	// unreviewed marks an automatic route the router kept without reviewing it, its reads having
 	// failed: Intercept keeps that hold too.
 	unreviewed bool
@@ -279,6 +280,7 @@ type session struct {
 	// Read-only reminders live and expire with the verified session.
 	reminders        map[reminderKey]reminderEpisode
 	reminderSequence uint64
+	offer            *mappedOffer
 	Provider         string
 	Model            string
 	ServedAuth       string
@@ -512,6 +514,15 @@ func (s *State) SetConfig(cfg Config) {
 	s.loads++
 	before := s.cfg.reminderThreshold()
 	s.cfg = cfg.Normalized()
+	for _, sess := range s.sessions {
+		q := sess.offer
+		if q == nil || q.Status != "pending" && q.Status != "accepted" {
+			continue
+		}
+		if q.Status == "pending" && s.cfg.Transfer != TransferSuggest || q.revision != s.cfg.offerRevision(q.Source, &q.FallbackOffer) {
+			q.Status, q.Reason = "expired", "rule_changed"
+		}
+	}
 	if before != s.cfg.reminderThreshold() {
 		for _, sess := range s.sessions {
 			sess.reminders = nil
@@ -739,15 +750,16 @@ type SavedAccount struct {
 
 // SavedSession is the part of a session kept across restarts.
 type SavedSession struct {
-	Provider       string    `json:"provider,omitempty"`
-	Model          string    `json:"model,omitempty"`
-	ServedAuth     string    `json:"served_auth,omitempty"`
-	RequestedModel string    `json:"requested_model,omitempty"`
-	LastMainAt     time.Time `json:"last_main_at"`
-	LastSeen       time.Time `json:"last_seen"`
-	LastSwitch     *Switch   `json:"last_switch,omitempty"`
-	Client         string    `json:"client,omitempty"`
-	Owned          bool      `json:"owned,omitempty"`
+	Dismissal      *SavedDismissal `json:"dismissal,omitempty"`
+	Provider       string          `json:"provider,omitempty"`
+	Model          string          `json:"model,omitempty"`
+	ServedAuth     string          `json:"served_auth,omitempty"`
+	RequestedModel string          `json:"requested_model,omitempty"`
+	LastMainAt     time.Time       `json:"last_main_at"`
+	LastSeen       time.Time       `json:"last_seen"`
+	LastSwitch     *Switch         `json:"last_switch,omitempty"`
+	Client         string          `json:"client,omitempty"`
+	Owned          bool            `json:"owned,omitempty"`
 	// Last is its last main turn, so a restart does not leave routing to judge a conversation's
 	// size by a continuation that carries only what is new.
 	Last        Tokens `json:"last,omitzero"`
@@ -773,7 +785,7 @@ func (s *State) Export() Persisted {
 		p.Bindings[k] = *b
 	}
 	for k, r := range s.routes {
-		if r.Auto {
+		if r.Auto || r.episode != "" {
 			continue
 		}
 		p.Routes[k] = r
@@ -782,7 +794,7 @@ func (s *State) Export() Persisted {
 		saved := SavedSession{Provider: sess.Provider, Model: sess.Model, ServedAuth: sess.ServedAuth,
 			RequestedModel: sess.RequestedModel, LastMainAt: sess.LastMainAt, LastSeen: sess.LastSeen, LastSwitch: sess.LastSwitch, Client: sess.Client,
 			Owned: sess.Owned, Last: sess.Last, RoutedModel: sess.RoutedModel, Generation: sess.Generation,
-			Reminders: s.savedRemindersLocked(sess), ReminderSequence: sess.reminderSequence}
+			Dismissal: sess.dismissal(), Reminders: s.savedRemindersLocked(sess), ReminderSequence: sess.reminderSequence}
 		if !sess.unattributed {
 			ambiguous := sess.ambiguous
 			saved.Ambiguous = &ambiguous
@@ -849,6 +861,7 @@ func (s *State) Import(p Persisted) {
 				ambiguous: saved.Ambiguous != nil && *saved.Ambiguous, unattributed: saved.Ambiguous == nil,
 				reminderSequence: saved.ReminderSequence}
 			s.restoreRemindersLocked(s.sessions[root], saved.Reminders)
+			s.sessions[root].restoreDismissal(saved.Dismissal)
 		}
 	}
 	for id, ident := range p.Identities {
@@ -2316,6 +2329,7 @@ func (s *State) sweepLocked(now time.Time) {
 	}
 	for root, r := range s.routes {
 		if now.Sub(r.At) > r.ttl() {
+			s.endOfferLocked(root, r, "expired")
 			delete(s.routes, root)
 			s.routeLineLocked(EventRouteEnd, root, r, "expired", "", now)
 			s.dirty = true

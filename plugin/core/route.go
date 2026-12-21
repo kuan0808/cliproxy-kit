@@ -133,6 +133,9 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	turn := in.Identity.Purpose == PurposeMain
 	sess := s.sessionLocked(root, now)
 	if turn && sess.RequestedModel != in.RequestedModel {
+		if sess.offer != nil && sess.offer.Status == "pending" {
+			sess.offer.Status = "expired"
+		}
 		sess.RequestedModel = in.RequestedModel
 		s.dirty = true
 	}
@@ -172,6 +175,15 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	// An established route that cannot run is not handled here: the router cannot fail a
 	// request, so Intercept stops it instead of letting it fall back to the original model.
 	if r.Model != "" {
+		if r.episode != "" {
+			if reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, input.need, in.Facts, now); reason != "" {
+				if reason == StepTooLong {
+					_, note := s.heldRouteLocked(root, r, true, input.need)
+					s.noteLocked(sess, note)
+				}
+				return RouteDecision{Reason: reason}
+			}
+		}
 		if turn {
 			r.At = now
 			s.routes[root] = r
@@ -233,6 +245,7 @@ func (s *State) UpdateRegistry(list []Registered) {
 // replaces.
 func (s *State) startRouteLocked(root string, r Route, note, standsIn string, now time.Time) {
 	if old, ok := s.routes[root]; ok {
+		s.endOfferLocked(root, old, "replaced")
 		s.routeLineLocked(EventRouteEnd, root, old, "replaced", "", now)
 	}
 	s.routes[root] = r
@@ -384,12 +397,13 @@ func ContextNeed(input int) int { return input + outputReserveTokens }
 
 // InterceptInput is the part of a request about to run upstream that the core needs.
 type InterceptInput struct {
-	Session                           string // Claude Code's own session id
-	Canonical                         string // the proxy's id of the request's thread of the session, "" when not known
-	TraceID                           string // id of the inbound HTTP request, shared with its usage records
-	Format                            string // the client's protocol: "claude" for Claude Code, "openai-response" for Codex
-	Model                             string // the model about to run, after any route
-	RequestedModel                    string // the model the client asked for
+	OfferRegistry                     []Registered // host registrations read for this crossing
+	Session                           string       // Claude Code's own session id
+	Canonical                         string       // the proxy's id of the request's thread of the session, "" when not known
+	TraceID                           string       // id of the inbound HTTP request, shared with its usage records
+	Format                            string       // the client's protocol: "claude" for Claude Code, "openai-response" for Codex
+	Model                             string       // the model about to run, after any route
+	RequestedModel                    string       // the model the client asked for
 	BodyBytes, Attachments, MaxOutput int
 	Thread                            string // the request's message-thread type, "" when it carries none
 	Tools                             int    // tools the request offers the model
@@ -462,6 +476,22 @@ func (s *State) NeedsThreadAccountList(in InterceptInput) bool {
 	defer s.mu.Unlock()
 	_, b := s.boundLocked([]string{"claude"}, in.Canonical, rootFromRaw(in.Session))
 	return b != nil && s.now().Sub(s.inventoryAt) > inventoryAge
+}
+
+// NeedsOfferRegistry keeps live host reads off ordinary requests and
+// independent menu routes. The decision itself is made at interception.
+func (s *State) NeedsOfferRegistry(in InterceptInput) bool {
+	if in.Format != "claude" {
+		return false
+	}
+	root := in.Identity.Root
+	if in.Session != "" {
+		root = rootFromRaw(in.Session)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.routes[root]
+	return r.episode != "" && r.scope == in.Identity.Scope && !s.transferOffLocked(root, r)
 }
 
 // Intercept runs after the route decision and before credential selection. A request routed to
@@ -540,6 +570,34 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	r, routed := s.routeOfLocked(root, in.RequestedModel)
 	// Another caller's request is not the route's to stop or to send elsewhere (see Route).
 	routed = routed && !s.mismatchLocked(root, in.Identity.Scope)
+	// Back or an ownership change can land after routing but before
+	// interception. Never dispatch a previously rewritten crossing then.
+	if from == "claude" && in.Model != "" && ProviderOfModel(in.Model) == "codex" &&
+		(!routed || r.Provider != "codex" || r.Model != in.Model) {
+		return changed
+	}
+	if routed && r.episode != "" && !s.transferOffLocked(root, r) {
+		if in.OfferRegistry != nil {
+			s.registry = registrations(in.OfferRegistry)
+		}
+		if reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, need, in.Facts, now); reason != "" {
+			if reason == StepTooLong {
+				return InterceptDecision{Terminate: true, Message: "quota-pilot: conversation too long for " + r.Model + ". Use Back."}
+			}
+			if reason != OwnedNotOwned {
+				s.endOfferLocked(root, r, reason)
+				s.routeLineLocked(EventRouteEnd, root, r, reason, "", now)
+				delete(s.routes, root)
+				s.sessions[root].Generation++
+				s.sessions[root].GenerationAt = now
+				s.dirty = true
+			}
+			if reason == StepUnchecked || reason == StepUnserved {
+				return InterceptDecision{Terminate: true, Message: "quota-pilot: cannot verify the Codex model registration. Check the model before trying again."}
+			}
+			return changed
+		}
+	}
 	redirect := routed && from != "" && !(r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel))
 
 	// A route the user chose to another provider, which the policy now turns off: suspended, so the

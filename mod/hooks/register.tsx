@@ -3,6 +3,7 @@
 // What the band shows is decided once (view.ts) and drawn per surface: in character cells in a
 // terminal (terminal.tsx), as cards in the desktop app (desktop.tsx).
 import { atom, read, update } from 'claude-code'
+import { offerLocale, offerFailure } from './offer'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { BandError, CacheInfo, Live, ModelInfo, Move, Pending, SessionAbout, SessionInfo, Snap, UiState } from '../types'
@@ -156,7 +157,7 @@ async function fetchInTime($: $T, url: string, headers: Record<string, string>, 
  * acknowledgement comes from the first attempt.
  */
 function putBack(command: Command) {
-  outbox.unshift(command)
+  if (!command.episode) outbox.unshift(command)
 }
 
 // One refresh runs at a time, so a slow one never writes over the result of a newer one, and at
@@ -167,7 +168,7 @@ let waiting: Promise<Snap | null> | null = null
 let waitingFull = false
 // Commands for a proxy read over the network, each sent with the next read of /band (see
 // sendCommand): plugin resources are read-only routes.
-type Command = { command_id: string; session: string }
+type Command = { command_id: string; session: string; episode?: string }
 const outbox: Command[] = []
 let commandInFlight = false
 // The base URL whose /band has answered with a snapshot: quota-pilot is there. Only it is told
@@ -206,6 +207,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   const prev = await read($, sessA)
   const next: SessionInfo = {
     ...prev,
+    locale: offerLocale(lcAll || lcMessages || lang || ''),
     zhTW: /^zh[-_](TW|Hant)\b/i.test(lcAll || lcMessages || lang || ''),
     id, model, cwd, proxied, home: home ?? '',
     contextTokens: usage.context.tokens ?? null,
@@ -474,6 +476,15 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
     await say($, bandError ? bandErrorText(bandError) : W.pluginDown, true, { confirm: '', move: null })
     return
   }
+  const offer = move.offer
+  if (offer) {
+    const row = snap.sessions[sess.id]
+    if (offer.session !== sess.id || offer.boot !== snap.boot_id || row?.generation !== offer.generation ||
+      row.fallback?.episode !== move.fields.episode || row.fallback?.status !== 'pending') {
+      await say($, offerFailure(offer.locale, 'expired'), true)
+      return
+    }
+  }
   const extra = move.extra
   if (extra) {
     const row = snap.sessions[sess.id]
@@ -488,11 +499,11 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
   const at = await $.clock.now()
   const doc = {
     command_id: id, session: session ?? sess.id, boot_id: snap.boot_id,
-    created_at: new Date(at).toISOString(), action: move.action, ...move.fields, generation: extra?.generation,
+    created_at: new Date(at).toISOString(), action: move.action, ...move.fields, generation: extra?.generation ?? offer?.generation,
   }
-  const pending: Pending = { id, text: move.text, boot: snap.boot_id, at, ...(extra ? { extra: extra.locale } : {}) }
+  const pending: Pending = { id, text: move.text, boot: snap.boot_id, at, offer, ...(extra ? { extra: extra.locale } : {}) }
   await update($, uiA, (u: UiState): UiState => ({
-    ...u, confirm: '', switchStep: '', move: null, coldDismissed: extra ? u.coldDismissed : chosen,
+    ...u, confirm: '', switchStep: '', move: null, coldDismissed: extra || move.action === 'keep' ? u.coldDismissed : chosen,
     notice: sendingText(pending), noticeIsError: false, pending: [...u.pending, pending],
   }))
   outbox.push(doc)

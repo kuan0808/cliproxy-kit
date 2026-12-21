@@ -22,7 +22,10 @@ defines return conditions.
 
 A step on another provider requires `ask` and never runs on its own. With
 `transfer.mode: suggest`, reaching an eligible Claude to Codex step gives the band's
-**use** alert. The user chooses whether to press it. The separate switch menu follows
+question to the verified session owner. Name the provider and model, full history and
+tool data, side requests, cache risk and Back. **Use** commits the route for future turns.
+**Keep current model** declines for this exhaustion episode. Neither action replays a
+request. Recheck the same decision on press and before dispatch. The separate switch menu follows
 the proxy's model list independently. Both apply to the whole session. Neither can
 guarantee that tools and context will work on another provider.
 

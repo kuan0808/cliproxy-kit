@@ -50,10 +50,25 @@ func Rule(rules map[string][]Target, provider, model string) (source string, ord
 // contain a control character.
 func AutomaticOrder(rules map[string][]Target, provider, model, toProvider, toModel string) string {
 	_, order, _ := Rule(rules, provider, model)
+	return orderThrough(order, toProvider, toModel, "auto")
+}
+
+// AskOrder binds a mapped choice to the matching rule and its priority.
+// An unrelated edit beyond the selected step leaves the choice intact.
+func AskOrder(rules map[string][]Target, provider, model, toProvider, toModel string) string {
+	source, order, _ := Rule(rules, provider, model)
+	prefix := orderThrough(order, toProvider, toModel, "ask")
+	if prefix == "" {
+		return ""
+	}
+	return source + "\x00" + prefix
+}
+
+func orderThrough(order []Target, toProvider, toModel, mode string) string {
 	var prefix strings.Builder
 	for _, t := range order {
 		prefix.WriteString(t.Provider + "\x00" + t.Model + "\x00" + t.Mode + "\x00")
-		if t.Mode == "auto" && t.Provider == toProvider && t.Model == toModel {
+		if t.Mode == mode && t.Provider == toProvider && t.Model == toModel {
 			return prefix.String()
 		}
 	}

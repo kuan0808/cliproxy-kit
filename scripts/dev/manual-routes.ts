@@ -101,8 +101,11 @@ for (const entry of ['alert', 'menu'] as const) {
       const alert = async () => {
         expect(await ui.find({ text: /gpt-9-forged/ })).toBeUndefined()
         const action = await ui.find({ key: 'route' })
-        expect(action?.text).toBe(entry === 'alert' ? 'use gpt-5-sol' : undefined)
-        await row('alert')
+        expect(action?.text).toBe(entry === 'alert' ? 'Use gpt-5-sol' : undefined)
+        if (entry === 'alert') {
+          const text = await row('alert')
+          for (const part of ['Codex', 'full history', 'side requests', 'cache', 'Back', 'Keep current model']) expect(text).toContain(part)
+        }
       }
       // First fetch fails. The alert still works, but there is no menu inventory.
       await alert()
@@ -151,9 +154,9 @@ for (const entry of ['alert', 'menu'] as const) {
           await menu(choices)
           await press('model-' + target)
         }
-        if (warm) expect(await row('ask')).toContain('The next turn then starts cold')
+        if (warm && entry === 'menu') expect(await row('ask')).toContain('The next turn then starts cold')
       }
-      if (warm) {
+      if (warm && entry === 'menu') {
         await choose()
         await press('no')
       }
@@ -166,7 +169,11 @@ for (const entry of ['alert', 'menu'] as const) {
         const fields = action === 'route' ? { provider: 'codex', model: target } : {}
         const doc = { ...cmd, command_id: index }
         expect(doc).toEqual({
-          command_id: index, session: 's1', boot_id: 'boot', action,
+          command_id: index, session: 's1', boot_id: 'boot',
+          action: entry === 'alert' && action === 'route' ? 'use' : action,
+          ...(entry === 'alert' && action === 'route' ? {
+            generation: before.sessions.s1!.generation, episode: before.sessions.s1!.fallback!.episode, source,
+          } : {}),
           created_at: new Date(clock.now()).toISOString(), ...fields,
         })
         rows.push(doc)
@@ -175,7 +182,7 @@ for (const entry of ['alert', 'menu'] as const) {
       const accept = async () => {
         const count = sent.length
         await choose()
-        if (warm) {
+        if (warm && entry === 'menu') {
           expect(sent).toHaveLength(count)
           await press('yes-move')
         }
@@ -191,9 +198,10 @@ for (const entry of ['alert', 'menu'] as const) {
       await accept()
       expect(await row('notice')).toContain(target + '…')
       const rejection = await acknowledge(refused, await command('route', 0))
-      expect(rejection).toContain(entry === 'alert' ? 'is used up' : 'proxy restarted')
+      expect(rejection).toContain(entry === 'alert' ? 'Restarted' : 'proxy restarted')
+      if (entry === 'alert') await press('dismiss')
       await accept()
-      expect(await acknowledge(routed, await command('route', 1))).toContain(target + ': done')
+      expect(await acknowledge(routed, await command('route', 1))).toContain(entry === 'alert' ? 'Future turns' : target + ': done')
       expect(await ui.find({ key: 'unroute' })).toBeDefined()
       await menu(entry === 'menu' ? choices.slice(1) : choices)
       if (entry === 'menu') expect(await ui.find({ text: /^gpt-6\.1-sol \(now\)$/ })).toBeDefined()
@@ -204,16 +212,21 @@ for (const entry of ['alert', 'menu'] as const) {
         await press('yes-move')
       }
       const returned = await acknowledge(back, await command('unroute', 2))
-      expect(returned).toContain(entry === 'alert' ? 'is used up' : 'Back to Claude: done')
+      expect(returned).toContain(entry === 'alert' ? 'ended' : 'Back to Claude: done')
       expect(await ui.find({ key: 'unroute' })).toBeUndefined()
-      await alert()
-      await accept()
-      await command('route', 3)
-      await clock.advance(70000)
-      const expired = (await row('notice')) || (await row('alert'))
-      expect(expired).toContain(entry === 'alert' ? 'is used up' : 'no answer from the proxy')
-      expect(sent).toHaveLength(4)
-      expect(new Set(sent.map(c => c.command_id)).size).toBe(4)
+      if (entry === 'alert') {
+        expect(await ui.find({ key: 'route' })).toBeUndefined()
+        expect(sent).toHaveLength(3)
+      } else {
+        await alert()
+        await accept()
+        await command('route', 3)
+        await clock.advance(70000)
+        const expired = (await row('notice')) || (await row('alert'))
+        expect(expired).toContain('no answer from the proxy')
+        expect(sent).toHaveLength(4)
+      }
+      expect(new Set(sent.map(c => c.command_id)).size).toBe(sent.length)
       expect(prompts).toEqual([])
       expect(lists).toBe(refreshCount)
       // Hooks may handle a failed fetch. Check every URL and caller outside the hook.

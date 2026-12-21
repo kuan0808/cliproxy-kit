@@ -457,19 +457,6 @@ describe('accounts', () => {
     expect(note([moved, fallback, stayed])).toBe('')
   })
 
-  test('an exhausted model alert names the core offer instead of a provider-wide account', () => {
-    const snap: Snap = {
-      ...SNAP,
-      sessions: { s1: { ...SNAP.sessions.s1!, model: 'claude-fable-5-2', fallback: { provider: 'codex', model: 'gpt-6-sol' } } },
-    }
-    expect(pickAlert(snap, sessionAccount(snap, 's1'), NOW)).toEqual({
-      level: 'warn', text: 'fable-5-2 is used up on every account · fallback: gpt-6-sol',
-      action: 'route', fallback: { provider: 'codex', model: 'gpt-6-sol' },
-    })
-    const none: Snap = { ...snap, sessions: { s1: { ...snap.sessions.s1!, fallback: undefined } } }
-    expect(pickAlert(none, sessionAccount(none, 's1'), NOW)).toBeNull()
-  })
-
   test('alerts: imminent switch, exhausted provider', async () => {
     expect(pickAlert(SNAP, sessionAccount(SNAP, 's1'), NOW)).toBe(null)
     // An old snapshot is not a row of its own: a read that fails or gives up says why instead.
@@ -483,8 +470,6 @@ describe('accounts', () => {
     expect(pickAlert(resting, sessionAccount(resting, 's1'), NOW)?.text).toContain('All accounts resting.')
     const disabled = imminent('disabled')
     expect(pickAlert(disabled, sessionAccount(disabled, 's1'), NOW)?.text).toBe('disabled on d••• · moves to k••• (7% used) on the next turn')
-    const exhausted = { ...SNAP, providers: { claude: { ...SNAP.providers.claude!, health: 'exhausted' } }, sessions: { s1: { ...SNAP.sessions.s1!, fallback: { provider: 'codex', model: 'gpt-6-sol' } } } }
-    expect(pickAlert(exhausted, sessionAccount(exhausted, 's1'), NOW)?.action).toBe('route')
     const at = iso(-5 * 60_000)
     const used = { ...SNAP.providers.claude!, credentials: SNAP.providers.claude!.credentials.map(c => c.id === 'claude-d' ? { ...c, tier: 3, reason: 'weekly quota used up' } : c) }
     const switched = {

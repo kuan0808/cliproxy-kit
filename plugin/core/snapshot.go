@@ -18,6 +18,8 @@ const SchemaVersion = 1
 
 // Command is a switch, route or back the band sends with a read of its snapshot.
 type Command struct {
+	Episode    string    `json:"episode,omitempty"`
+	Source     string    `json:"source,omitempty"`
 	CommandID  string    `json:"command_id"`
 	Session    string    `json:"session"` // Claude Code's own session id
 	BootID     string    `json:"boot_id"`
@@ -28,7 +30,8 @@ type Command struct {
 	Provider   string    `json:"provider,omitempty"`
 	Model      string    `json:"model,omitempty"`
 	// Client is who sent it, as the proxy knows its key (see State.Client); never the band's say.
-	Client string `json:"-"`
+	Client        string       `json:"-"`
+	OfferRegistry []Registered `json:"-"` // from the host, never the wire
 }
 
 // Ack is the outcome of one command, published in the snapshot.
@@ -133,7 +136,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		if Observed(r.Provider) {
 			return "a route to " + r.Provider + " is not verified"
 		}
-		// Whichever band sent it, the menu or the alert: a route the policy turns off never starts.
+		// The independent menu still obeys the transfer mode.
 		if s.transferOffLocked(root, r) {
 			return "routes to another provider are off in the policy"
 		}
@@ -144,6 +147,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		s.endEpisodesOfLocked(root)
 	case "unroute":
 		if r, ok := s.routes[root]; ok {
+			s.endOfferLocked(root, r, "user")
 			delete(s.routes, root)
 			s.routeLineLocked(EventRouteEnd, root, r, "user", "", now)
 		}
@@ -337,6 +341,10 @@ type Confirming struct {
 }
 
 type FallbackOffer struct {
+	Status   string `json:"status,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Source   string `json:"source,omitempty"`
+	Episode  string `json:"episode,omitempty"`
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 }
@@ -345,6 +353,7 @@ type FallbackOffer struct {
 // and AuthID reflect only active routes. A suspended route stays in Route for Back.
 // ServedAuthID answered the last turn and can differ from AuthID after a switch.
 type SessionView struct {
+	TransferUnavailable bool `json:"transfer_unavailable,omitempty"`
 	// Only for the verified owner reading the band.
 	Generation  *uint64         `json:"generation,omitempty"`
 	ExtraChoice *ExtraChoice    `json:"extra_choice,omitempty"`
@@ -648,14 +657,11 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 	}
 	v.Retry, v.RetryOutcome = s.retryViewLocked(v.Provider, root, model, now), sess.RetryOutcome
 	if v.Provider == "claude" && s.cfg.Transfer == TransferSuggest && len(s.cfg.ReplacementOrder) > 0 {
-		in := walkInput{provider: v.Provider, model: v.Model, need: estimate(sess.Last, 0, RouteInput{})}
-		if sess.RequestedModel != "" {
-			in.model = sess.RequestedModel
+		requested := sess.RequestedModel
+		if requested == "" {
+			requested = v.Model
 		}
-		if x := sess.extraRequest; x != nil && x.identity.Scope == sess.Principal && x.requested == in.model && !x.shared {
-			in.identity, in.facts = x.identity, x.facts
-		}
-		v.Fallback = s.preRouteLocked(root, in, false, now).walk.offer()
+		v.Fallback = s.offerWalkLocked(root, sess, requested, now).offer()
 	}
 	if b := s.bindings[v.Provider+"|"+root]; b != nil {
 		v.AuthID, v.BindingReason, v.Switched = b.AuthID, b.Reason, b.Reason == switchedReason
@@ -905,16 +911,25 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	var answer *Ack
 	if cmd != nil {
 		a := OwnedAck{CommandID: cmd.CommandID, Status: "rejected", Reason: reason, At: now.UTC()}
-		if reason == "" && (cmd.Session != session || cmd.Action != ExtraUsageAction) {
+		if reason == "" && (cmd.Session != session || cmd.Action != ExtraUsageAction && cmd.Action != UseOffer && cmd.Action != KeepModel) {
 			a.Reason = OwnedInvalid
+		} else if reason == "" && cmd.Action != ExtraUsageAction && !bandSelectionMatches(model, cmd.Source) {
+			a.Reason = "model_changed"
 		} else if reason == "" {
+			if cmd.OfferRegistry != nil {
+				s.registry = registrations(cmd.OfferRegistry)
+			}
 			a = s.ownedCommandLocked(root, OwnedCommand{CommandID: cmd.CommandID, Action: cmd.Action,
-				Account: cmd.AuthID, Generation: cmd.Generation, boot: cmd.BootID, model: cmd.Model}, now)
+				Account: cmd.AuthID, Generation: cmd.Generation, boot: cmd.BootID, model: cmd.Model, provider: cmd.Provider, source: cmd.Source, episode: cmd.Episode}, now)
 		}
 		answer = &Ack{CommandID: a.CommandID, Session: session, Status: a.Status, Reason: a.Reason, At: a.At,
 			Generation: &a.Generation, ExpiresAt: a.ExpiresAt}
 	}
 	snap := s.buildLocked()
+	if v := snap.roots["claude:"+session]; v != nil {
+		v.TransferUnavailable = reason != "" && v.Fallback != nil
+		v.Fallback = nil
+	}
 	manual := slices.ContainsFunc(s.cfg.ClaudeExtraUsage, func(r policy.PayerRule) bool { return r.Manual })
 	if reason == OwnedAmbiguous && manual {
 		if v := snap.roots["claude:"+session]; v != nil {
@@ -924,9 +939,12 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	if v := snap.roots[root]; reason == "" && v != nil {
 		sess := s.sessions[root]
 		v.Reminder = s.reminderLocked(root, now)
-		if manual {
+		v.Fallback = s.bandOfferLocked(root, model, now)
+		if manual || v.Fallback != nil {
 			g := sess.Generation
 			v.Generation = &g
+		}
+		if manual {
 			v.ExtraOffer = s.bandExtraLocked(sess, v, now)
 		}
 		if c := sess.lastChoice(); c != nil {

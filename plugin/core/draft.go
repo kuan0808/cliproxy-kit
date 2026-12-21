@@ -56,6 +56,15 @@ func (s *State) CompareDraft(cfg Config, req DraftRequest) (Simulation, Simulati
 		if r.Auto && r.Provider == req.Provider && r.From == modelKey(req.Model) && !r.current(s.cfg) {
 			draft.RoutesEnding++
 		}
+		if sess := s.sessions[root]; r.episode != "" && sess != nil && sess.offer != nil {
+			q := sess.offer
+			if q.Status == "expired" || q.revision != s.cfg.offerRevision(q.Source, &q.FallbackOffer) {
+				if req.Provider == "claude" && modelKey(q.Source) == modelKey(req.Model) {
+					draft.RoutesEnding++
+				}
+				continue
+			}
+		}
 		if running.Transfer != TransferOff && s.transferOffLocked(root, r) {
 			draft.RoutesSuspended++
 		}

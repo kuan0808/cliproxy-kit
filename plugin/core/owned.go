@@ -35,7 +35,7 @@ type OwnedCommand struct {
 	Account    string  `json:"account"` // an account's id as the document shows it
 	Generation *uint64 `json:"generation"`
 	// Only the authenticated band supplies these. /session still takes switch alone.
-	boot, model string
+	boot, model, source, provider, episode string
 }
 
 // OwnedAck is the outcome of one command.
@@ -178,6 +178,7 @@ func (s *State) ownedCommandLocked(root string, cmd OwnedCommand, now time.Time)
 			continue
 		}
 		if taken.cmd.Action == cmd.Action && taken.cmd.Account == cmd.Account &&
+			taken.cmd.episode == cmd.episode && taken.cmd.source == cmd.source && taken.cmd.provider == cmd.provider &&
 			taken.cmd.boot == cmd.boot && taken.cmd.model == cmd.model && *taken.cmd.Generation == *cmd.Generation {
 			return taken.ack
 		}
@@ -187,7 +188,12 @@ func (s *State) ownedCommandLocked(root string, cmd OwnedCommand, now time.Time)
 	generation := *cmd.Generation
 	cmd.Generation = &generation
 	taken := ownedCommand{cmd: cmd}
-	if cmd.Action == ExtraUsageAction && cmd.boot != "" {
+	if (cmd.Action == UseOffer || cmd.Action == KeepModel) && cmd.boot != "" {
+		ack.Reason = s.answerOfferLocked(root, sess, cmd, now)
+		if ack.Reason == "" {
+			ack.Status = "applied"
+		}
+	} else if cmd.Action == ExtraUsageAction && cmd.boot != "" {
 		ack.Reason = s.acceptExtraLocked(root, sess, &taken, now)
 		if ack.Reason == "" {
 			ack.Status, ack.Reason, ack.ExpiresAt = "applied", "conditional", now.UTC().Add(10*time.Minute)

@@ -1,4 +1,5 @@
 // Pure helpers for the band: no `$`, so the tests call them directly.
+import { offerFailure } from './offer'
 import type { BandError, CacheInfo, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
 import { extraNotices } from './extra'
 import { fmtDuration, moveWhy, stopWords, W } from './wording'
@@ -382,7 +383,7 @@ export function missingText(cred: SnapCred | undefined, kind: string): string {
  * `key` names what a dismissal hides, for alerts that can be dismissed; `short` is the whole row in
  * fewer words, for a row too narrow for it; `back` the account `switch back` returns to.
  */
-export type Alert = { level: 'warn' | 'info'; text: string; short?: string; action?: 'handoff' | 'route' | 'dismiss'; key?: string; back?: string; fallback?: SnapSession['fallback'] }
+export type Alert = { level: 'warn' | 'info'; text: string; short?: string; action?: 'handoff' | 'dismiss'; key?: string; back?: string }
 
 /** Whether the session's move is certain at its next turn: its account rests, or its retry got no answer. */
 const movesNextTurn = (s: SnapSession | undefined): boolean =>
@@ -404,10 +405,6 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
   const route = routeFor(session, asked)
   const model = route?.model || currentModel(asked, session.model)
   if (session.route_note && (route || sameModel(modelKey(model), modelKey(session.requested_model || session.model)))) return { level: 'warn', text: session.route_note, action: 'handoff' }
-  if (session.fallback && modelKey(model) === modelKey(session.model)) {
-    const fallback = session.fallback
-    return { level: 'warn', ...W.exhausted(shortModel(model), fallback.model), action: 'route', fallback }
-  }
   const stop = stopFor(model)
   if (stop) return stop
   if (session.switch_imminent && movesNextTurn(session)) {
@@ -533,7 +530,12 @@ export function settlePending(pending: readonly Pending[], snap: Snap | null, no
   for (const p of pending) {
     const ack = snap?.acks.find(a => a.command_id === p.id)
     const extra = p.extra ? extraNotices(p) : null
-    if (ack && extra) {
+    if (p.offer && (ack || snap && snap.boot_id !== p.boot || now - p.at > PENDING_MS)) {
+      const valid = snap?.boot_id === p.boot && ack?.session === p.offer.session
+      notice = valid && ack?.status === 'applied'
+        ? { text: '', isError: false }
+        : { text: offerFailure(p.offer.locale, valid ? ack?.reason : 'unknown'), isError: true }
+    } else if (ack && extra) {
       // The owner's live choice, never a replayed acknowledgement, says what is pending.
       notice = ack.status === 'applied' && ack.reason === 'conditional'
         ? { text: '', isError: false }

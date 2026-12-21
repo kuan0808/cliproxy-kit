@@ -307,7 +307,7 @@ require this association.
 _Avoid_: first caller, header, device
 
 **Existing manual route**:
-A whole-session route the user chooses in the Claude Code band from the mapped exhaustion alert or
+A whole-session route the user chooses in the Claude Code band from the mapped question or
 the independent, dynamic switch menu. Both include side requests and neither guarantees
 translated context fit or tool continuity.
 _Avoid_: general approval, automatic fallback
@@ -319,8 +319,8 @@ defines the proof required before enabling it.
 _Avoid_: scheduler refusal, automatic retry
 
 **Offer**:
-A proposed replacement that needs a user's confirmation before a route begins. New cross-provider
-offers are deferred.
+A question for the verified Claude Code session owner about the first eligible mapped Codex
+model at exhaustion. Use starts a route for future turns. Keep current model declines for this episode.
 _Avoid_: fallback, reminder
 
 **Reminder**:

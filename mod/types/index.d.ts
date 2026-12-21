@@ -62,7 +62,11 @@ export type SnapSession = {
   model: string
   requested_model?: string
   route_note?: string
-  fallback?: { provider: string; model: string }
+  transfer_unavailable?: boolean
+  fallback?: {
+    provider: string; model: string; source: string; episode: string; reason?: string
+    status: 'pending' | 'accepted' | 'refused' | 'expired' | 'ended' | 'suspended'
+  }
   auth_id: string
   served_auth_id?: string
   auth_label: string
@@ -165,6 +169,7 @@ export type SnapStop = {
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
 export type SessionInfo = {
+  locale?: 'en' | 'zh-TW' | 'zh-CN' | 'ru'
   zhTW?: boolean
   id: string
   model: string
@@ -216,6 +221,7 @@ export type CacheInfo = {
 
 /** A command sent and not yet acknowledged: the proxy run (boot id) it was sent to, and when. */
 export type Pending = {
+  offer?: NonNullable<Move['offer']>
   /** An extra usage choice, told in the locale of the row it was chosen on. */
   extra?: 'en' | 'zh-TW'
   id: string
@@ -237,6 +243,7 @@ export type ModelInfo = { id: string; owned_by: string; created: number }
 
 /** A switch or a route as the band sends it: the command, its fields, and how it is told. */
 export type Move = {
+  offer?: { session: string; boot: string; generation: number; locale: NonNullable<SessionInfo['locale']> }
   action: string
   fields: Record<string, string>
   text: string

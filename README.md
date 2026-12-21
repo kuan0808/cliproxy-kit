@@ -175,7 +175,11 @@ to inspect limits, `switch` to choose another account or model, and `back` to en
 
 When a model runs out, Quota Pilot tries your [replacement list](docs/configuration.md#policy)
 in order. It skips unavailable models and stops if quota or fit is uncertain.
-Only you can choose another provider in the band. Before starting a session, choose a model
+If the band asks about Codex, **Use** sends future turns with the full history to the
+named model, including side requests. **Keep current model** declines for this episode.
+**Back** ends the route. The failed turn is never replayed.
+
+Before starting a session, choose a model
 in the Ledger or run `quota-pool --model claude-opus-5-5` to check when to retry. Neither sends
 a model request. If all accounts rest, starting now may still use a resting account. See [band controls](docs/band.md#in-claude-code) and [retries and rests](docs/band.md#when-an-account-fails).
 

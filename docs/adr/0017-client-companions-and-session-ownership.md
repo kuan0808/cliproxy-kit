@@ -32,6 +32,10 @@ crossing. Match the caller scope to the accepted principal on successful usage f
 request, root, purpose and generation. Neither a client-key hash nor a thread id establishes
 that match. A shared key identifies one principal and cannot prove human intent.
 
+Bind the mapped question to that session, principal, boot, generation and episode.
+Use the owned command history to answer duplicates. A persisted dismissal cannot grant
+permission to transfer history. A restart requires a new choice before a mapped crossing.
+
 Keep the Claude Code band and its [manual routes](0015-ordered-replacements-and-confirmation.md),
 owner checks, whole-session scope and Back. Follow
 [ADR-0009](0009-quota-pilot-reads-no-claude-code-file.md) for titles and projects. Clients
@@ -40,7 +44,7 @@ supply their own metadata; the proxy reads no client file.
 Distribute the optional terminal companion and read-only Codex status provider together,
 separately from the plugin. Limit the terminal to `show`, `watch` and a human-confirmed account
 `switch` between turns. A status line,
-hook or model-facing tool cannot approve a route. Defer new provider-change commands and approvals.
+hook or model-facing tool cannot approve a route. Only the owned Claude Code band can answer a mapped question.
 Expose the same [reminder](../architecture.md#low-quota-reminders) on owned band and terminal
 reads. Keep dismissal local to the renderer and never consume a warning on a read.
 Keep Gemini at observation of proxied activity until identity, scope and each
