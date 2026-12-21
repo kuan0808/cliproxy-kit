@@ -124,6 +124,14 @@ func (s *State) bandOfferLocked(root, model string, now time.Time) *FallbackOffe
 	if s.cfg.Transfer != TransferSuggest || ProviderOfModel(sess.RequestedModel) != "claude" || model != "" && !bandSelectionMatches(model, sess.RequestedModel) {
 		return q.outcome()
 	}
+	if s.registryUnread && q != nil && q.Status == "pending" && q.Source == sess.RequestedModel {
+		if newWindow(q.reset, time.Time{}, now) {
+			q.Status = "expired"
+			s.dirty = true
+		}
+		view := q.FallbackOffer
+		return &view
+	}
 	w := s.offerWalkLocked(root, sess, sess.RequestedModel, now)
 	target := w.offer()
 	if target == nil {

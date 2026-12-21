@@ -918,7 +918,7 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 			a.Reason = OfferModelChanged
 		} else if reason == "" {
 			if cmd.OfferRegistry != nil {
-				s.registry = registrations(cmd.OfferRegistry)
+				s.installRegistryLocked(cmd.OfferRegistry)
 			}
 			a = s.ownedCommandLocked(root, OwnedCommand{CommandID: cmd.CommandID, Action: cmd.Action,
 				Account: cmd.AuthID, Generation: cmd.Generation, boot: cmd.BootID, model: cmd.Model, provider: cmd.Provider, source: cmd.Source, episode: cmd.Episode,

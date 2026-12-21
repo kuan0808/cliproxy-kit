@@ -237,8 +237,21 @@ const (
 func (s *State) UpdateRegistry(list []Registered) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.registry = registrations(list)
+	s.installRegistryLocked(list)
 	s.dirty = true
+}
+
+// RegistryUnanswered empties the registry after a refresh got no host.auth.models answer: every
+// consumer fails closed, and the offer walk leaves a pending question as it was.
+func (s *State) RegistryUnanswered() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.registry, s.registryUnread = registrations(nil), true
+	s.dirty = true
+}
+
+func (s *State) installRegistryLocked(list []Registered) {
+	s.registry, s.registryUnread = registrations(list), false
 }
 
 // startRouteLocked sets a session's route and writes its start, after the end of the route it
@@ -579,7 +592,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	}
 	if routed && r.episode != "" {
 		if in.OfferRegistry != nil {
-			s.registry = registrations(in.OfferRegistry)
+			s.installRegistryLocked(in.OfferRegistry)
 		}
 		reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, need, in.Facts, in.OfferUnread, now)
 		if reason == offerUnread {

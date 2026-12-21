@@ -898,6 +898,8 @@ func readForPool(in *core.PoolInput) {
 	in.Registry, in.RegistryRead = readRegistry()
 	if in.RegistryRead {
 		state.UpdateRegistry(in.Registry)
+	} else {
+		state.RegistryUnanswered()
 	}
 }
 
@@ -1001,6 +1003,8 @@ func readForPick(in core.PickInput) {
 func readServed() {
 	if registry, ok := readRegistry(); ok {
 		state.UpdateRegistry(registry)
+	} else {
+		state.RegistryUnanswered()
 	}
 }
 

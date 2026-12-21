@@ -396,7 +396,9 @@ serving accounts, transfer mode, fresh exhaustion, payer precedence, quota and c
 The press and the before-auth interceptor each read `host.auth.models` directly.
 A missing or unreadable registration cannot authorize a transfer from a cached list.
 An unanswered read refuses only that **Use** or request and ends no choice; **Keep current model**
-still applies. A failed read, live or at a quota refresh, leaves the last answer in place.
+still applies. A failed live read leaves the shared registry as it was. A refresh that gets no
+answer empties it, so the serving view, payer and account checks fail closed as before; only a
+pending question waits for the next answer, and it still expires when its own window passes.
 A changed choice expires and stays on the band until **OK** or a new episode. A refusal
 or `back` suppresses the same question across polls and restart. A confirmed refill or
 new quota cycle ends the episode; the answer then no longer suppresses a later question,

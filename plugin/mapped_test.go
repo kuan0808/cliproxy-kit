@@ -734,8 +734,9 @@ func TestMappedRouteSurvivesAccountMove(t *testing.T) {
 }
 
 // A host that does not answer the registration read, at a quota refresh or at the press or
-// request itself, refuses only Use or the request it was read for. It ends no choice, Keep still
-// applies without sending, and the last answer stays for every session and provider.
+// request itself, refuses only Use or the request it was read for. It ends no choice and Keep still
+// applies without sending. A failed live read leaves the last answer; a failed refresh empties the
+// registry for every consumer, and only the question waits for the next answer.
 func TestMappedRegistryReadFails(t *testing.T) {
 	for _, refresh := range []bool{false, true} {
 		for _, when := range []string{"use", "keep", "dispatch"} {
@@ -749,14 +750,15 @@ func TestMappedRegistryReadFails(t *testing.T) {
 					}
 					return host(method, payload)
 				}
-				registered := func() {
+				registered := func(want bool) {
 					t.Helper()
 					p := state.Build().Providers
-					if !slices.Contains(p["claude"].Models, contractModel) || !slices.Contains(p["codex"].Models, contractCodexModel) {
-						t.Fatalf("registered models after the failed read: claude %v, codex %v", p["claude"].Models, p["codex"].Models)
+					got := slices.Contains(p["claude"].Models, contractModel) && slices.Contains(p["codex"].Models, contractCodexModel)
+					if got != want || !want && (len(p["claude"].Models) > 0 || len(p["codex"].Models) > 0) {
+						t.Fatalf("registered models: claude %v, codex %v, want registered %t", p["claude"].Models, p["codex"].Models, want)
 					}
 				}
-				registered()
+				registered(true)
 				cmd := mappedPress(t, "use")
 				if when == "keep" {
 					cmd = mappedPress(t, "keep")
@@ -767,7 +769,7 @@ func TestMappedRegistryReadFails(t *testing.T) {
 				down.Store(true)
 				if refresh {
 					readServed()
-					registered()
+					registered(false)
 					want := map[string]string{"dispatch": "accepted"}[when]
 					if want == "" {
 						want = "pending"
@@ -783,19 +785,20 @@ func TestMappedRegistryReadFails(t *testing.T) {
 						got.Get("sessions.same.fallback.status").Str != "pending" {
 						t.Fatalf("Use without a registration read: %s %s", got.Get("acks"), got.Get("sessions.same.fallback"))
 					}
-					registered()
+					registered(!refresh)
 					down.Store(false)
 					cmd["command_id"] = "again"
 					if got := mappedBand(t, contractKey, cmd); got.Get(`acks.#(command_id=="again").status`).Str != "applied" {
 						t.Fatalf("Use once the host answers: %s", got.Get("acks"))
 					}
+					registered(true)
 				case "keep":
 					got := mappedBand(t, contractKey, cmd)
 					if got.Get(`acks.#(command_id=="first").status`).Str != "applied" || got.Get("sessions.same.route").Exists() ||
 						got.Get("sessions.same.fallback.status").Str != "refused" {
 						t.Fatalf("Keep without a registration read: %s %s", got.Get("acks"), got.Get("sessions.same.fallback"))
 					}
-					registered()
+					registered(!refresh)
 					if calls.Load() != 1 {
 						t.Fatalf("Keep sent %d writes", calls.Load())
 					}
@@ -808,11 +811,12 @@ func TestMappedRegistryReadFails(t *testing.T) {
 					if got.Get("sessions.same.fallback.status").Str != "accepted" || !got.Get("sessions.same.route").Exists() {
 						t.Fatalf("dispatch without a registration read: %s", got.Get("sessions.same"))
 					}
-					registered()
+					registered(!refresh)
 					if calls.Load() != 1 {
 						t.Fatalf("the crossing reached upstream: %d writes", calls.Load())
 					}
 					down.Store(false)
+					readServed()
 					sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
 					if got := s.servedBy(t, 2); got != "X" || calls.Load() != 2 {
 						t.Fatalf("once the host answers the route served on %q, writes %d", got, calls.Load())

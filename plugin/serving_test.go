@@ -205,12 +205,10 @@ func TestModelReadFailsClosedWhenHostEvidenceDisappears(t *testing.T) {
 		if check().Rows[0].Reference != "" {
 			t.Error("duplicate provider field minted a reference")
 		}
-		// A missing account list fails closed. An unanswered registry read keeps the last answer:
-		// the press and the interceptor read it again before any crossing (docs/architecture.md).
-		for method, want := range map[string]string{pluginabi.MethodHostAuthList: "unchecked", pluginabi.MethodHostAuthModels: "checked"} {
+		for _, method := range []string{pluginabi.MethodHostAuthList, pluginabi.MethodHostAuthModels} {
 			unavailable = method
 			refresh()
-			if v := check(); v.Status != want || want == "unchecked" && v.Health != "unknown" {
+			if v := check(); v.Status != "unchecked" || v.Health != "unknown" {
 				t.Errorf("%s: %+v", method, v)
 			}
 			unavailable = ""

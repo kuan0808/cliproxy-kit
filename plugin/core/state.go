@@ -431,6 +431,8 @@ type State struct {
 	// registry is host.auth.models' last answer, by account: the models each serves. Nil until
 	// read. In memory only.
 	registry map[string]Registered
+	// registryUnread: the last refresh got no host.auth.models answer, so registry is empty.
+	registryUnread bool
 	// A pick can add a credential without proving inventory membership.
 	inventory     map[string]CredInfo
 	projects      map[string]ProjectQuota
