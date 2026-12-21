@@ -235,6 +235,7 @@
     "mean_percent": "平均已用 {{value}}%",
     "connect": "連結帳號",
     "extra_heading": "Claude 額外用量",
+    "extra_note": "方案額度用完後，Claude 仍可能收費。",
     "extra_edit": "編輯權限",
     "extra_last": "上次讀數",
     "why": "為什麼選這個帳號？"

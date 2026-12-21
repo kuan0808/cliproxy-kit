@@ -247,6 +247,7 @@
     "mean_percent": "{{value}}% mean used",
     "connect": "Connect account",
     "extra_heading": "Claude extra usage",
+    "extra_note": "Claude may still charge after included quota runs out.",
     "extra_edit": "Edit permissions",
     "extra_last": "Last known",
     "why": "Why this account?"

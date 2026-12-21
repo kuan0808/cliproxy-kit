@@ -126,6 +126,27 @@ describe('the likely pick, from the model snapshot', () => {
     expect(buildLedgerPick(view).notes).toEqual(['offer_assumed', 'other']);
   });
 
+  test('with no account named, the other causes sit under Details, never under Why', () => {
+    for (const edit of [
+      (preview: typeof rawModelView.preview) => Object.assign(preview, { outcome: 'host' }),
+      (preview: typeof rawModelView.preview) =>
+        Object.assign(preview, { stop: restingStop('2026-10-04T00:02:00Z') }),
+    ]) {
+      const unsure = viewWith((raw) => {
+        edit(raw.preview);
+        raw.preview.uncertain = ['registry_unchecked', 'session_unseen'];
+      });
+      const html = panel(buildLedgerPick(unsure));
+      expect(html).not.toContain('Why this account?');
+      const details = html.slice(html.indexOf('<details'), html.indexOf('</details>'));
+      expect(details).toContain('<summary>Details</summary>');
+      expect(details).toContain('The proxy has not seen this session yet.');
+      expect(html.replace(details, '')).toContain(
+        'Which models some accounts serve is not known yet.'
+      );
+    }
+  });
+
   test('one uncertainty stands beside the pick; every other cause is under Why', async () => {
     const unsure = viewWith((raw) => {
       raw.preview.uncertain = ['session_unseen', 'registry_unchecked', 'offer_assumed'];
@@ -592,6 +613,24 @@ describe('the extra usage line', () => {
       known: false,
       on: false,
     });
+  });
+
+  test('a reading that is on warns Claude may still charge; one that is off does not', () => {
+    const note = 'Claude may still charge after included quota runs out.';
+    const count = (code?: string) => {
+      const v = code
+        ? viewWith((raw) => {
+            for (const row of raw.serving.rows)
+              if (row.extra_usage) Object.assign(row.extra_usage, { reason_code: code });
+          })
+        : view;
+      return text(ledger(buildLedgerPick(v))).split(note).length - 1;
+    };
+    expect(count()).toBe(1);
+    for (const code of ['extra_usage_some_left', 'extra_usage_used_up', 'extra_usage_left_unknown'])
+      expect(count(code)).toBeGreaterThan(0);
+    for (const code of ['extra_usage_off', 'extra_usage_unverified', 'extra_usage_absent'])
+      expect(count(code)).toBe(0);
   });
 
   test('a legacy snapshot with no monthly readings shows no amounts', () => {

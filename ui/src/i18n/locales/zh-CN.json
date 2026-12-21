@@ -235,6 +235,7 @@
     "mean_percent": "平均已用 {{value}}%",
     "connect": "连接账号",
     "extra_heading": "Claude 额外用量",
+    "extra_note": "套餐额度用完后，Claude 仍可能收费。",
     "extra_edit": "编辑权限",
     "extra_last": "上次读数",
     "why": "为何选择此账号？"

@@ -1055,6 +1055,7 @@ function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: 
           ))}
         </dl>
       )}
+      {kind.on && <span className={styles.extraNote}>{t('quota_ledger.extra_note')}</span>}
     </div>
   );
 }

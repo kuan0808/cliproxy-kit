@@ -165,8 +165,9 @@ function PickSummary({
   const showPick = !notice || keepsLastResort(decision.stop);
   const sessionNotice = pick.session ? preflightText(t, pick.session, now, locale) : '';
   const note = pick.notes.find((code) => code !== 'offer_assumed') ?? pick.notes[0];
+  const reason = !notice && decision.outcome === 'pick' ? whyText(t, pick, name, now, locale) : '';
   const why = [
-    !notice && decision.outcome === 'pick' ? whyText(t, pick, name, now, locale) : '',
+    reason,
     ...pick.notes
       .filter((code) => code !== note && code !== 'offer_assumed')
       .map((code) => t(`quota_ledger.pick_note_${code}`)),
@@ -188,7 +189,7 @@ function PickSummary({
       {decision.assumesNoPayer && <p className={styles.notes}>{t('quota_settings.pick_payer')}</p>}
       {why && (
         <details className={styles.why}>
-          <summary>{t('quota_ledger.why')}</summary>
+          <summary>{t(reason ? 'quota_ledger.why' : 'quota_forecast.details')}</summary>
           {why}
         </details>
       )}
