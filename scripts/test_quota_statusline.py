@@ -71,9 +71,9 @@ def iso(seconds):
 
 
 def cred(id_, label, observed=None):
-    windows = [] if observed is None else [{'kind': 'weekly', 'remaining': 50, 'observed_at': iso(observed)},
-                                           {'kind': 'five_hour', 'remaining': 80, 'observed_at': iso(observed - 600)}]
-    return {'id': id_, 'auth_index': '', 'label': label, 'order': 1, 'tier': 1, 'reason': 'ready', 'sessions': 0, 'windows': windows}
+    windows = [] if observed is None else [{'kind': '7d', 'remaining': .5, 'observed_at': iso(observed)},
+                                           {'kind': '30d', 'remaining': .2, 'observed_at': iso(observed - 600)}]
+    return {'id': id_, 'auth_index': '', 'label': label, 'order': 1, 'tier': 1, 'reason': 'ready', 'sessions': 0, 'windows': windows, 'limiting_window': '30d'}
 
 
 POOL = {'codex': {'health': 'healthy', 'credentials': [cred(X, 'x•••', observed=-180), cred(Y, 'y•••')]},
@@ -165,8 +165,8 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
 clock = Clock()
 line = qs.Statusline(ENV, clock)
 tree = line.tree(snapshot())
-check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra read 3 min ago', f'owned: {flat(tree)!r}')
-check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago' and bounded(tree), f'one line of text, parts two columns apart: {tree}')
+check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'owned: {flat(tree)!r}')
+check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x•••  gpt-6.3-astra  30d · 80% used · 13 min ago' and bounded(tree), f'one line of text, parts two columns apart: {tree}')
 check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)], f'one read with the key and the thread: {seen}')
 for _ in range(30):
     clock.now += 0.3  # Codex reads about once a second, debounced at 300 ms
@@ -211,7 +211,7 @@ time.sleep(0.01)
 qs.note_switch()
 check(os.path.exists(os.path.join(HOME, '.cache', 'cliproxy-kit', 'session-switched')), 'the switch stamp')
 answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session, on=Y)))
-check(flat(line.tree(snapshot(model='gpt-6.2-sol'))).startswith('Quota Pilot y••• gpt-6.3-astra no reading yet'), f'the switched account: {seen}')
+check(flat(line.tree(snapshot(model='gpt-6.2-sol'))).startswith('Quota Pilot y••• gpt-6.3-astra No reading yet'), f'the switched account: {seen}')
 check(len(reads()) == 1, f'one read after the switch: {seen}')
 line.tree(snapshot(model='gpt-6.2-sol'))
 check(len(reads()) == 1, f'and only one: {seen}')
@@ -221,7 +221,7 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session, mode
                                                                       stop={'code': 'all_resting', 'qualified': False, 'provider': 'codex'})))
 line = qs.Statusline(ENV, Clock())
 tree = line.tree(snapshot())
-check(flat(tree) == 'Quota Pilot x••• opus-5-5 for gpt-6.3-astra All accounts resting. Check again before starting. Starting now may still use a resting account.', f'routed, with the stop in place of the age: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot All resting · may still start x••• opus-5-5', f'routed, with the stop in place of the age: {flat(tree)!r}')
 
 # Different keys: each reads with its own and sees only what the proxy gives that key.
 seen.clear()
@@ -229,25 +229,37 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session) if k
 mine, theirs = qs.Statusline(ENV, Clock()), qs.Statusline({'QUOTA_POOL_URL': URL, 'QUOTA_POOL_KEY': OTHER}, Clock())
 check(flat(mine.tree(snapshot())).startswith('Quota Pilot x•••'), 'my key')
 tree = theirs.tree(snapshot())
-check(flat(tree) == "Quota Pilot pool only Codex x•••, y••• gpt-6.3-astra this key owns no session here", f'another key: {flat(tree)!r}')
+check(flat(tree) == "Quota Pilot Thread not linked", f'another key: {flat(tree)!r}')
 check(sorted(s[1] for s in reads()) == sorted([KEY, OTHER]), f'each with its key: {seen}')
 check(KEY not in json.dumps(tree) and OTHER not in json.dumps(tree), 'no key in a tree')
-for reason, said in [('not_verified', 'no turn here has succeeded through this key yet'),
-                     ('ambiguous', 'another key was served in this thread too'),
-                     ('later_code', 'later_code')]:
+for reason, said in [('not_verified', 'Waiting for first reply'),
+                     ('ambiguous', 'Thread not linked'),
+                     ('later_code', 'Thread not linked')]:
     answers[BASE + 'session'] = (200, unowned(reason))
     check(said in flat(qs.Statusline(ENV, Clock()).tree(snapshot())), f'{reason}')
+
+# A new response may revoke the current thread. Do not keep its account even as stale.
+for status, reply in [(401, {}), (200, owned('codex:different')), (200, unowned('not_owned')),
+                      (200, {'schema_version': True, 'pool': {}})]:
+    answers[BASE+'session'] = (200, owned(f'codex:{T1}'))
+    timer = Clock()
+    client = qs.Statusline(ENV, timer)
+    check('30d · 80% used · 13 min ago' in flat(client.tree(snapshot())), 'older limiting window')
+    timer.now += 11
+    answers[BASE+'session'] = (status, reply)
+    cleared = flat(client.tree(snapshot()))
+    check('x•••' not in cleared and '30d' not in cleared, f'cleared after {status}: {cleared}')
 
 # A proxy that hangs: a read answers within Codex's 5 s, never more than one read runs.
 seen.clear()
 answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
-delay['seconds'] = 4
+delay['seconds'] = 1.5
 clock = Clock()
 line = qs.Statusline(ENV, clock)
 started = time.time()
 tree = line.tree(snapshot())
 took = time.time() - started
-check(took < 3 and flat(tree) == 'Quota Pilot gpt-6.3-astra reading the proxy…', f'first read while the proxy hangs: {took:.1f}s {flat(tree)!r}')
+check(took < 3 and flat(tree) == 'Quota Pilot gpt-6.3-astra Reading…', f'first read while the proxy hangs: {took:.1f}s {flat(tree)!r}')
 line.tree(snapshot())
 check(len(reads()) == 1, f'one read in flight: {seen}')
 time.sleep(2)
@@ -261,7 +273,7 @@ time.sleep(2)
 delay['seconds'] = 0
 # A read that just started after a pause is stale at once when the last answer is over 30 s old.
 tree = qs.draw(owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 31, clock.now + 30)
-check(flat(tree) == 'Quota Pilot stale x••• gpt-6.3-astra read 3 min ago the proxy has not answered yet', f'stale after a pause: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'stale after a pause: {flat(tree)!r}')
 tree = qs.draw(owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 29, clock.now + 28)
 check('stale' not in flat(tree), f'not stale before: {flat(tree)!r}')
 
@@ -274,12 +286,12 @@ quick = Clock()
 quiet = qs.Statusline({'QUOTA_POOL_URL': f'http://127.0.0.1:{mute.getsockname()[1]}', 'QUOTA_POOL_KEY': KEY}, quick)
 started = time.time()
 tree = quiet.tree(snapshot())
-check(time.time() - started < 3 and flat(tree) == 'Quota Pilot gpt-6.3-astra reading the proxy…', f'first read, mute proxy: {flat(tree)!r}')
+check(time.time() - started < 3 and flat(tree) == 'Quota Pilot gpt-6.3-astra Reading…', f'first read, mute proxy: {flat(tree)!r}')
 quick.now += 4.8
-check(flat(quiet.tree(snapshot())) == 'Quota Pilot gpt-6.3-astra reading the proxy…', 'still reading at 4.8 s')
+check(flat(quiet.tree(snapshot())) == 'Quota Pilot gpt-6.3-astra Reading…', 'still reading at 4.8 s')
 quick.now += 0.3
 tree = quiet.tree(snapshot())
-check(flat(tree) == 'Quota Pilot error the proxy has not answered yet', f'an error past 5 s: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot error Timed out', f'an error past 5 s: {flat(tree)!r}')
 sclock = Clock()
 slow = qs.Statusline(ENV, sclock)
 slow.tree(snapshot())
@@ -288,12 +300,12 @@ answers[BASE + 'session'] = (200, lambda key, session: (gate.wait(20), (200, own
 sclock.now += 10
 started = time.time()
 tree = slow.tree(snapshot())
-check(time.time() - started < 3 and flat(tree) == 'Quota Pilot x••• gpt-6.3-astra read 3 min ago', f'cached while the refresh hangs: {flat(tree)!r}')
+check(time.time() - started < 3 and flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'cached while the refresh hangs: {flat(tree)!r}')
 sclock.now += 4.8
-check(flat(slow.tree(snapshot())) == 'Quota Pilot x••• gpt-6.3-astra read 3 min ago', 'unmarked at 4.8 s')
+check(flat(slow.tree(snapshot())) == 'Quota Pilot x••• gpt-6.3-astra 30d · 80% used · 13 min ago', 'unmarked at 4.8 s')
 sclock.now += 0.3
 tree = slow.tree(snapshot())
-check(flat(tree) == 'Quota Pilot stale x••• gpt-6.3-astra read 3 min ago the proxy has not answered yet', f'stale past 5 s: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'stale past 5 s: {flat(tree)!r}')
 gate.set()
 
 # A proxy that fails: the last reading marked stale with why; with none, the error alone.
@@ -302,18 +314,18 @@ clock.now += 11
 line.tree(snapshot())
 time.sleep(0.2)
 tree = line.tree(snapshot())
-check(flat(tree) == 'Quota Pilot stale x••• gpt-6.3-astra read 3 min ago the proxy answered HTTP 500', f'stale first, with why last: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot stale · Connection failed x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'stale first, with why last: {flat(tree)!r}')
 tree = qs.Statusline(ENV, Clock()).tree(snapshot())
-check(flat(tree) == 'Quota Pilot error the proxy answered HTTP 500', f'error alone: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot error Connection failed', f'error alone: {flat(tree)!r}')
 seen.clear()
 dead = qs.Statusline({'QUOTA_POOL_URL': 'http://127.0.0.1:9', 'QUOTA_POOL_KEY': KEY}, Clock())
 started = time.time()
 tree = dead.tree(snapshot())
-check(time.time() - started < 3 and flat(tree) == 'Quota Pilot error the proxy did not answer', f'no proxy: {flat(tree)!r}')
+check(time.time() - started < 3 and flat(tree) == 'Quota Pilot error Connection failed', f'no proxy: {flat(tree)!r}')
 tree = qs.Statusline({}, Clock()).tree(snapshot())
-check(flat(tree).startswith('Quota Pilot error no proxy address'), f'no address: {flat(tree)!r}')
+check(flat(tree).startswith('Quota Pilot error Check proxy address'), f'no address: {flat(tree)!r}')
 tree = qs.Statusline(ENV, Clock()).tree({'thread': {}})
-check(flat(tree) == 'Quota Pilot no Codex thread named: pick Quota Pilot under /statusline' and seen == [], f'no thread: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot Thread not linked' and seen == [], f'no thread: {flat(tree)!r}')
 
 check(no_writes(), f'no command, band or write ever: {seen}')
 
@@ -348,9 +360,9 @@ check(by_id[4]['result']['resources'] == [{'name': 'statusline', 'uri': 'ui://qu
 check(by_id[5]['result'] == {'resourceTemplates': []}, 'no templates')
 contents = by_id[6]['result']['contents']
 check(len(contents) == 1 and contents[0]['uri'] == 'ui://quota-pilot/statusline' and contents[0]['mimeType'] == 'application/json'
-      and flat(json.loads(contents[0]['text'])) == 'Quota Pilot x••• gpt-6.3-astra read 3 min ago', f'one JSON tree: {contents}')
+      and flat(json.loads(contents[0]['text'])) == 'Quota Pilot x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'one JSON tree: {contents}')
 check(by_id[7]['error']['code'] == -32602 and by_id[8]['error']['code'] == -32602 and by_id[9]['error']['code'] == -32601, 'unknown uri, tool, method')
-check(flat(json.loads(by_id[10]['result']['contents'][0]['text'])).startswith('Quota Pilot no Codex thread named'), 'a read without a snapshot (the model\'s) names no session')
+check(flat(json.loads(by_id[10]['result']['contents'][0]['text'])).startswith('Quota Pilot Thread not linked'), 'a read without a snapshot (the model\'s) names no session')
 check(by_id[None]['error']['code'] == -32700, 'a line that is not JSON')
 check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)] and no_writes(), f'the one read, no command: {seen}')
 

@@ -51,3 +51,10 @@ and reset without establishing which sign-in will serve the next request. Only a
 explicit management refresh may read it. Count the project once, drop a bucket's
 value at its reset, expire the whole reading after five minutes and never infer a
 common Gemini limit. No observation can authorize a pick, a route, a charge, a cooldown clear or a forecast.
+
+## Client readings
+
+The band and owned session share a masked projection of the applicable limiting window,
+including extended durations. Use that window's observation time and coverage. A newer unrelated
+window cannot refresh it. Only independent seats on comparable plans can contribute to a
+displayed mean, with explicit coverage. Missing data stays unknown.

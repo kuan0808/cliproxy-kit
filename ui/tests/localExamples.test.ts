@@ -7,6 +7,7 @@ import {
   bandValue,
   cacheTtlFragment,
   poolCommand,
+  poolWindows,
 } from '@/features/quota/localExamples';
 
 const manifest = JSON.parse(
@@ -83,14 +84,10 @@ describe('the agents’ quota query', () => {
     expect(scoped.command).toBe(
       'quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 25'
     );
-    // The copied example says what the scoped call needs and that a stop is never a weekly answer.
-    const [command, ...notes] = scoped.example.split('\n');
-    expect(command).toBe(scoped.command);
-    const note = notes.join(' ');
-    expect(notes.every((line) => line.startsWith('# '))).toBe(true);
-    expect(note).toContain('python3');
-    expect(note).toContain('POOL_SCHEMA_UNSUPPORTED');
-    expect(note).toContain('never decide on the weekly answer instead');
+    expect(scoped.example).toBe(scoped.command);
+    expect(ok({ models: ['claude-fable'], floor: '', window: '7d@fable' }).command).toBe(
+      'quota-pool --schema-version 2 --model claude-fable --window 7d@fable'
+    );
     // The weekly call stays as the CLI has always taken it, with nothing added.
     const weekly = ok({ models: ['gpt-6.3-astra'], floor: '25', window: '' });
     expect(weekly.example).toBe(weekly.command);
@@ -102,7 +99,7 @@ describe('the agents’ quota query', () => {
   test('says what is missing rather than give a command the CLI turns away', () => {
     expect(poolCommand({ models: [], floor: '25', window: '' })).toEqual({
       ok: false,
-      problem: 'floor_needs_model',
+      problem: 'window_needs_model',
     });
     expect(poolCommand({ models: [], floor: '', window: '30d' })).toEqual({
       ok: false,
@@ -159,4 +156,14 @@ describe('the agents’ quota query', () => {
     });
     expect(pasted.stdout).toBe("--model\nteam's-$(opus)\n");
   });
+});
+
+test('only canonical pool names reach the chooser', () => {
+  expect(poolWindows(['168h', '60s', '120m', 'day@pacific', '7d_fable', '30d#secondary'])).toEqual([
+    '',
+    '5h',
+    '30d',
+    'day@pacific',
+    '7d@fable',
+  ]);
 });

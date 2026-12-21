@@ -2,6 +2,7 @@
 
 export type SnapWindow = {
   kind: string
+  coverage?: string
   label: string
   remaining: number
   reset_at?: string
@@ -29,6 +30,7 @@ export type SnapCred = {
   disabled?: boolean
   /** When the window that limits it resets; absent when nothing limits it or the time is unknown. */
   back_at?: string
+  limiting_window?: string
   windows: SnapWindow[]
   /** Window kinds the provider said the account does not have, as a Codex account's 5-hour one. */
   absent?: string[]
@@ -68,6 +70,7 @@ export type SnapSession = {
     status: 'pending' | 'accepted' | 'refused' | 'expired' | 'ended' | 'suspended'
   }
   auth_id: string
+  served_model?: string
   served_auth_id?: string
   auth_label: string
   binding_reason: string
@@ -221,6 +224,8 @@ export type CacheInfo = {
 
 /** A command sent and not yet acknowledged: the proxy run (boot id) it was sent to, and when. */
 export type Pending = {
+  session?: string
+  locale?: SessionInfo['clientLocale']
   offer?: NonNullable<Move['offer']>
   /** An extra usage choice, told in the locale of the row it was chosen on. */
   receipt?: { action: string; session: string; generation: number; fields: Record<string, string> }
@@ -238,13 +243,13 @@ export type Pending = {
 export type BandError =
   | { kind: 'status'; status: number }
   | { kind: 'body' }
-  | { kind: 'network'; message: string }
+  | { kind: 'network' }
 
 export type ModelInfo = { id: string; owned_by: string; created: number }
 
 /** A switch or a route as the band sends it: the command, its fields, and how it is told. */
 export type Move = {
-  offer?: { session: string; boot: string; generation: number; locale: 'en' | 'zh-TW' }
+  offer?: { session: string; boot: string; generation: number; locale: NonNullable<SessionInfo['clientLocale']> }
   action: string
   fields: Record<string, string>
   text: string

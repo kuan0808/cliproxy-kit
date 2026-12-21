@@ -1,6 +1,7 @@
 import { routeFor, type SessionAccount } from './logic'
 import type { Act, BandInput, Do, Row } from './view'
 import type { Pending, SessionInfo } from '../types'
+import { translate } from './copy'
 import { W } from './wording'
 
 type Locale = 'en' | 'zh-TW' | 'zh-CN' | 'ru'
@@ -32,7 +33,7 @@ const copy = new Map<string, string[]>([
   ['superseded', ['Replaced', '已改選', '已改选', 'Выбор заменён']],
   ['cancelled', ['Cancelled', '已取消', '已取消', 'Отменено']],
   ['skipped', ['Skipped', '已略過', '已跳过', 'Пропущено']],
-  ['warning', ['One turn · Claude may charge', '只限下一輪，Claude 可能收費', '仅限下一轮，Claude 可能收费', 'Один запрос · Claude может списать средства']],
+  ['warning', ['One turn · Claude may charge', '只限下一輪，可能產生額外費用', '仅限下一轮，可能产生额外费用', 'Один запрос · Claude может списать средства']],
   ['prefer', ['Prefer', '優先使用', '优先使用', 'Предпочесть']],
   ['cancel', ['Cancel preference', '取消單次指定', '取消单次指定', 'Отменить выбор']],
   ['identify', ['Identify this client', '辨識這個用戶端', '识别这个客户端', 'Определить клиент']],
@@ -77,13 +78,13 @@ export const sendingText = (p: Pending) => (p.extra ? extraNotices(p).sending : 
 
 function pending(locale: Locale, label: string, minutes: number) {
   switch (locale) {
-    case 'zh-TW': return `下一輪優先使用 ${label}，剩 ${minutes} 分鐘`
-    case 'zh-CN': return `下一轮优先使用 ${label}，剩余 ${minutes} 分钟`
+    case 'zh-TW': return `等待下一輪 · ${label} · ${minutes} 分鐘後到期`
+    case 'zh-CN': return `等待下一轮 · ${label} · ${minutes} 分钟后到期`
     case 'ru': {
       const unit = minutes === 1 ? 'минуту' : minutes < 5 ? 'минуты' : 'минут'
-      return `Один раз · ${label} · истекает через ${minutes} ${unit}`
+      return `Ожидает запроса · ${label} · истекает через ${minutes} ${unit}`
     }
-    default: return `Prefer ${label} once · expires in ${minutes} minute${minutes === 1 ? '' : 's'}`
+    default: return `Pending · ${label} · expires in ${minutes} minute${minutes === 1 ? '' : 's'}`
   }
 }
 
@@ -120,7 +121,7 @@ export function extraRow(i: BandInput, act: Do, acct: SessionAccount | null, mod
     const code = choice.reason_code ?? ''
     const title = ['expired', 'claimed', 'cancelled', 'superseded'].includes(code)
       ? text(code) : text('skipped') + ' · ' + text(code)
-    return { ...row(title), close: { key: 'dismiss-choice', label: 'OK',
+    return { ...row(title), close: { key: 'dismiss-choice', label: translate(locale)('ok'),
       run: () => act.ui({ dismissedChoice: choice.command_id }) } }
   }
   if (acct.provider !== 'claude' || !offer?.reason_code) return null

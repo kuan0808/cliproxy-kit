@@ -1,15 +1,15 @@
 import type { Move, SessionInfo, SnapSession } from '../types'
 import type { BandInput, Do, Row } from './view'
 
-type Locale = 'en' | 'zh-TW'
+type Locale = NonNullable<SessionInfo['clientLocale']>
 
 const words = {
   en: {
     ask: 'Quota used up. Switch to Codex?',
-    risk: 'Future turns send the full history and tool data to Codex, including side requests. The cache may rebuild. Press “back” to end it.',
-    use: 'Use', keep: 'Keep current model', back: 'back', ok: 'OK',
+    risk: 'Future turns send the full history and tool data to Codex, including side requests. The cache may rebuild. Press “Back to requested model” to end it.',
+    use: 'Use', keep: 'Keep current model', back: 'Back to requested model', ok: 'OK',
     accepted: 'Future turns go to Codex', refused: 'Kept current model', expired: 'Choice expired',
-    ended: 'Route ended', suspended: 'Route paused', off: 'Provider changes are off. Press “back” to end this route.',
+    ended: 'Route ended', suspended: 'Route paused', off: 'Provider changes are off. Press “Back to requested model” to end this route.',
     restarted: 'Restarted. Check the current choice.', changed: 'Choice changed. Check again.',
     model: 'Model changed.', rule: 'Replacement order changed.',
     mode: 'Asking is off. Check Settings.', owner: 'Can’t verify this conversation.',
@@ -32,9 +32,37 @@ const words = {
     fit: '對話可能超過上限，請先縮短。', unknown: '未確認，請查看目前模型。',
     returned: '額度已恢復。', quotaNote: '額度已變更。', targetNote: 'Codex 模型無法使用。', changedNote: '選項已變更。',
   },
+  'zh-CN': {
+    ask: '额度已用完。要切换到 Codex 吗？',
+    risk: '之后每轮都会将完整对话记录和工具数据发送到 Codex，包括附带请求。可能重建缓存。按「换回原模型」即可结束。',
+    use: '使用', keep: '沿用当前模型', back: '换回原模型', ok: '知道了',
+    accepted: '之后的请求将发送到 Codex', refused: '已沿用当前模型', expired: '选择已过期',
+    ended: '已结束替代模型', suspended: '已暂停跨供应商请求', off: '已关闭跨供应商切换。按「换回原模型」即可结束。',
+    restarted: '服务已重启，请重新确认。', changed: '选择已更改，请重新确认。',
+    model: '模型已更改。', rule: '替代顺序已更改。',
+    mode: '已关闭询问，请检查设置。', owner: '无法验证这段对话。',
+    unverified: '无法验证这段对话，因此不提供改用 Codex 的选项。',
+    quota: '额度已更改，请重新确认。', target: '模型不可用，请重新确认。',
+    fit: '对话可能超过上限，请先缩短。', unknown: '未确认，请检查当前模型。',
+    returned: '额度已恢复。', quotaNote: '额度已更改。', targetNote: 'Codex 模型不可用。', changedNote: '选择已更改。',
+  },
+  ru: {
+    ask: 'Квота исчерпана. Перейти на Codex?',
+    risk: 'Codex будет получать всю историю диалога и данные инструментов, включая фоновые запросы. Кэш может обновиться. Нажмите «Вернуть модель» для отмены.',
+    use: 'Выбрать', keep: 'Оставить модель', back: 'Вернуть модель', ok: 'ОК',
+    accepted: 'Следующие запросы получит Codex', refused: 'Модель сохранена', expired: 'Срок выбора истёк',
+    ended: 'Замена завершена', suspended: 'Замена приостановлена', off: 'Смена провайдера отключена. Нажмите «Вернуть модель».',
+    restarted: 'После перезапуска проверьте выбор.', changed: 'Выбор изменился. Проверьте ещё раз.',
+    model: 'Модель изменилась.', rule: 'Порядок замены изменился.',
+    mode: 'Подтверждение отключено. Проверьте настройки.', owner: 'Не удалось проверить диалог.',
+    unverified: 'Переход на Codex недоступен, пока диалог не подтверждён.',
+    quota: 'Квота изменилась. Проверьте ещё раз.', target: 'Модель недоступна. Проверьте ещё раз.',
+    fit: 'Сократите диалог, он может не поместиться.', unknown: 'Нет подтверждения. Проверьте модель.',
+    returned: 'Квота восстановлена.', quotaNote: 'Квота изменилась.', targetNote: 'Модель Codex недоступна.', changedNote: 'Выбор изменился.',
+  },
 }
 
-const offerLocale = (s: SessionInfo): Locale => (s.zhTW ? 'zh-TW' : 'en')
+const offerLocale = (s: SessionInfo): Locale => s.clientLocale ?? (s.zhTW ? 'zh-TW' : 'en')
 export const offerWords = (s: SessionInfo) => words[offerLocale(s)]
 
 export function offerFailure(locale: Locale, reason?: string): string {

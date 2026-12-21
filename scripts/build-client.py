@@ -18,7 +18,7 @@ KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLATFORMS = ('darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64')
 FILES = {'bin/quota-session': 'scripts/quota-session.py', 'setup': 'scripts/quota-session-setup.py'}
 # The commands the bundle answers: the companion's active ones and its read-only status line.
-COMMANDS = ['show', 'watch', 'switch', 'statusline']
+COMMANDS = ['show', 'watch', 'switch', 'identify', 'prefer', 'cancel-preference', 'statusline']
 
 
 def build(version, out):

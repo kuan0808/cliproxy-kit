@@ -293,21 +293,23 @@ type FallbackView struct {
 
 // CredView is one credential as displayed.
 type CredView struct {
-	ID          string       `json:"id"`
-	Index       string       `json:"auth_index"`
-	Label       string       `json:"label"`
-	Email       string       `json:"email,omitempty"`
-	Plan        string       `json:"plan,omitempty"`
-	Order       int          `json:"order"`
-	Tier        int          `json:"tier"`
-	Reason      string       `json:"reason"`
-	Sessions    int          `json:"sessions"`
-	Unavailable bool         `json:"unavailable,omitempty"` // disabled, or known unable to serve now
-	Disabled    bool         `json:"disabled,omitempty"`
-	ExtraUsage  *ExtraUsage  `json:"extra_usage,omitempty"` // Live management Ledger only.
-	Credits     *PoolCredits `json:"credits,omitempty"`
-	BackAt      time.Time    `json:"back_at,omitzero"` // when the window that limits it resets
-	Windows     []WindowView `json:"windows"`
+	// LimitingWindow is the tightest reported share for the client model.
+	LimitingWindow string       `json:"limiting_window,omitempty"`
+	ID             string       `json:"id"`
+	Index          string       `json:"auth_index"`
+	Label          string       `json:"label"`
+	Email          string       `json:"email,omitempty"`
+	Plan           string       `json:"plan,omitempty"`
+	Order          int          `json:"order"`
+	Tier           int          `json:"tier"`
+	Reason         string       `json:"reason"`
+	Sessions       int          `json:"sessions"`
+	Unavailable    bool         `json:"unavailable,omitempty"` // disabled, or known unable to serve now
+	Disabled       bool         `json:"disabled,omitempty"`
+	ExtraUsage     *ExtraUsage  `json:"extra_usage,omitempty"` // Live management Ledger only.
+	Credits        *PoolCredits `json:"credits,omitempty"`
+	BackAt         time.Time    `json:"back_at,omitzero"` // when the window that limits it resets
+	Windows        []WindowView `json:"windows"`
 	// Absent names the window kinds the provider said the account does not have, apart from
 	// those not read yet.
 	Absent []string `json:"absent,omitempty"`
@@ -371,6 +373,7 @@ type SessionView struct {
 	RequestedModel string  `json:"requested_model,omitempty"`
 	RouteNote      string  `json:"route_note,omitempty"`
 	AuthID         string  `json:"auth_id"`
+	ServedModel    string  `json:"served_model,omitempty"`
 	ServedAuthID   string  `json:"served_auth_id,omitempty"`
 	AuthLabel      string  `json:"auth_label"`
 	BindingReason  string  `json:"binding_reason"`
@@ -647,7 +650,7 @@ func (s *State) nextLocked(root string, sess *session) (provider, model string) 
 
 // sessionViewLocked says where a session's next turn goes.
 func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
-	v := &SessionView{ServedAuthID: sess.ServedAuth,
+	v := &SessionView{ServedModel: sess.Model, ServedAuthID: sess.ServedAuth,
 		RequestedModel: sess.RequestedModel, RouteNote: sess.RouteNote,
 		LastSwitch: sess.LastSwitch, Totals: sess.Totals, Last: sess.Last, LastSeen: sess.LastSeen, ExtraUsage: sess.extraPick}
 	v.Provider, v.Model = s.nextLocked(root, sess)
@@ -977,13 +980,10 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	if own != nil {
 		snap.Sessions[session] = own
 	}
-	maskProviders(snap.Providers)
-	for _, pv := range snap.Providers {
-		for _, c := range pv.Credentials {
-			c.Absent = slices.DeleteFunc(c.Absent, func(k string) bool { return !weeklyViewKind(k) })
-			c.Windows = slices.DeleteFunc(c.Windows, func(w WindowView) bool { return !weeklyViewKind(w.Kind) })
-		}
+	if own != nil && own.Route != nil && own.RouteNote == "" {
+		model = own.Model
 	}
+	maskProviders(snap.Providers, model)
 	for _, v := range snap.Sessions {
 		maskSession(v)
 	}
@@ -992,11 +992,21 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 
 // maskProviders makes the accounts what a client key may read: opaque ids, no email, no credits
 // and no other sessions' fallbacks.
-func maskProviders(providers map[string]*ProviderView) {
+func maskProviders(providers map[string]*ProviderView, model string) {
 	for _, pv := range providers {
 		pv.Fallbacks = nil
 		for _, c := range pv.Credentials {
 			c.Credits = nil
+			// Keep the actual kind (including the slot), age and coverage together.
+			var limit *WindowView
+			for i := range c.Windows {
+				w := &c.Windows[i]
+				if appliesTo(w.Kind, model) && (limit == nil || w.Remaining < limit.Remaining ||
+					(w.Remaining == limit.Remaining && (w.Stale && !limit.Stale || w.Stale == limit.Stale && w.ObservedAt.Before(limit.ObservedAt)))) {
+					limit = w
+					c.LimitingWindow = w.Kind
+				}
+			}
 			c.ID, c.Email, c.SameAs = opaqueID(c.ID), "", opaqueID(c.SameAs)
 		}
 	}

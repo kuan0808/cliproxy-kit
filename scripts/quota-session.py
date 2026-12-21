@@ -29,22 +29,18 @@ Usage: quota-session [show] [--session <id>]
        quota-session statusline
        quota-session --version
 
-  show      the session: its model, its account, the stop reason its next request meets, and the
-            accounts of its provider, each with its id
-  watch     show, again whenever it changes (every 10 s), until Ctrl-C
-  switch    the account the session's next request goes to, by the id show prints beside it (not
-            a number or a label). It asks you first, at a terminal, and never from a pipe or a
-            script. The proxy checks the account when the switch arrives; a request already
-            running stays where it is.
+  show      selected account, last service when different, limiting quota, warnings and
+            commands for eligible targets
+  watch     show changes every 10 s until Ctrl-C
+  switch    use the ID from show. Confirm at a terminal to change the next selection on
+            the same provider. Active requests continue. If unconfirmed, check show again.
   identify  show the verified client reference for Settings after a successful main turn
   prefer    prefer one eligible account for the next main turn. Claude may charge.
   cancel-preference
             withdraw the pending choice. Both commands require terminal confirmation.
   statusline
-            Codex's custom status line: a stdio MCP server whose one resource shows, for the
-            thread the footer displays, its account, how old that account's reading is and its
-            model. It only reads: no switch, no other command. Register it with Codex, then pick it
-            under /statusline (Custom status line in /experimental).
+            read-only Codex footer with the model, account and limiting reading or warning.
+            Register it with Codex and pick it under /statusline.
   --version the installed version, read from the copy itself (nothing is asked of the proxy)
   --session the session's canonical id: claude: and Claude Code's session id, or codex: and the
             Codex thread id; else QUOTA_SESSION
@@ -70,30 +66,16 @@ ACCOUNT_ID = re.compile(r'^[0-9a-f]{16}$')  # the plugin's opaque account id
 LOOPBACK = re.compile(r'^(127\.0\.0\.1|localhost)(:[0-9]+)?$')
 WATCH_SECONDS = 10  # the band's own read cadence
 
-# Why a read shows no session (the plugin's OwnedDoc reason codes), and why a switch was refused
-# (its ack reasons); a code this command does not know is shown as it came.
-READ_REASONS = {
-    'no_session': 'no session was named',
-    'no_caller_scope': 'the proxy gives this key no caller scope (a proxy without api-keys)',
-    'not_owned': 'this key owns no session by that id',
-    'not_verified': 'the session has had no successful turn through this key since the proxy started',
-    'ambiguous': 'another key, or a request without a key, was served under this session too',
-    'unattributed': "the session's record cannot say whose it is",
-}
-ACK_REASONS = {
-    'stale_generation': 'the session changed after it was read; read it again and choose again',
-    'unknown_account': 'the proxy no longer holds that account',
-    'other_provider': "that account is another provider's; this command changes no provider",
-    'account_unavailable': 'that account cannot serve the model now',
-}
-
-
 class Fail(Exception):
     """A failure to say on stderr, with the exit code it ends with."""
 
     def __init__(self, text, code=3):
         super().__init__(text)
         self.code = code
+
+
+class InvalidSession(Fail):
+    """The previous caller or thread can no longer be assumed."""
 
 
 def usage_error(text):
@@ -119,49 +101,33 @@ def short_model(model):
     return re.sub(r'^claude-', '', model or '')
 
 
-# The band's stop words (stopWords in mod/hooks/wording.ts), in the same English.
-PREFLIGHT = {
-    'rate_limited': 'Rate limited. {retry}',
-    'cooling': 'Proxy cooldown. {retry}',
-    'used_up': 'Quota used up. {retry}',
-    'retry_unknown': 'Quota used up. Reset time unknown. Check again later.',
-    'no_offer': 'No account offer available. Check again later.',
-    'disabled': 'Accounts disabled. Check account settings.',
-    'unserved': 'Model unavailable. Choose another model.',
-    'all_resting': 'All accounts resting. {retry} Starting now may still use a resting account.',
-    'mixed': 'No account free now: {causes}. {retry}',
-}
-
-# Each cause a mixed stop counts, in the order it names them.
-MIXED_CAUSES = [
-    ('resting', 'resting'),
-    ('cooling', 'on proxy cooldown'),
-    ('rate_limited', 'rate limited'),
-    ('used_up', 'used up'),
-    ('reset_unknown', 'reset unknown'),
-]
-
-
-def stop_line(stop, now):
-    """The C3 stop reason, as the band words it, with the earliest retry on the local clock while it
-    is known and ahead; None for a code the band does not know. It never says a request was held."""
-    words = PREFLIGHT.get(stop.get('code'))
-    if words is None:
+# Match the band. Round up to avoid suggesting a retry before the deadline.
+def stop_line(stop, now, compact=False):
+    code = stop.get('code')
+    if code in ('unserved', 'disabled'):
+        return words(code)
+    if code == 'mixed':
+        counts = stop.get('counts') or {}
+        parts = [words('mixed_rest' if counts.get('resting') else 'no_offer')]
+        if not compact:
+            for key in ('resting', 'cooling', 'rate_limited', 'used_up', 'reset_unknown'):
+                if counts.get(key):
+                    parts.append(f"{words('rest_count' if key == 'resting' else key)} × {counts[key]}")
+    elif code == 'retry_unknown':
+        parts = [words('used_up'), words('reset_unknown')]
+    elif code in ('rate_limited', 'cooling', 'used_up', 'all_resting', 'no_offer'):
+        parts = [words(code)]
+    else:
         return None
     at = instant(stop.get('retry_at'))
-    retry = 'Check again before starting.'
-    if at is not None and at > now:
-        # Up to the whole minute, as every retry time is said: never a minute before the deadline.
+    if at and at > now:
         local = datetime.datetime.fromtimestamp(math.ceil(at / 60) * 60)
         same_day = local.date() == datetime.datetime.fromtimestamp(now).date()
-        clock = local.strftime('%H:%M') if same_day else f"{local.strftime('%b')} {local.day}, {local.strftime('%H:%M')}"
-        retry = f'Earliest retry {clock}.'
-    counts = stop.get('counts') or {}
-    causes = ', '.join(f'{counts[key]} {what}' for key, what in MIXED_CAUSES if counts.get(key))
-    line = words.format(retry=retry, causes=causes)
-    if stop.get('code') == 'mixed' and counts.get('resting'):
-        line += ' Starting now may still use a resting account.'
-    return line
+        clock = local.strftime('%H:%M' if same_day else '%Y-%m-%d %H:%M')
+        parts.append(clock if compact else words('retry_at').format(clock))
+    elif not compact:
+        parts.append(words('before_start'))
+    return ' · '.join(parts)
 
 
 # A repository as its git remote names it, the band's rule (repoOf in mod/hooks/logic.ts):
@@ -252,17 +218,19 @@ class Proxy:
         except urllib.error.HTTPError as e:
             status, body = e.code, e.read(4194305)
         except (urllib.error.URLError, OSError):
-            raise Fail(f'the proxy did not answer at {self.shown}: start CLIProxyAPI, or set QUOTA_POOL_URL and QUOTA_POOL_KEY')
-        if status == 401:
-            raise Fail(f'the proxy at {self.shown} did not accept the key: use a client key the proxy accepted for a request in the last week')
+            raise Fail(words('down'))
+        if status in (401, 403):
+            raise InvalidSession(words('signin'))
+        if status != 200 and status < 500 and status != 429:
+            raise InvalidSession(words('invalid'))
         if status != 200:
-            raise Fail(f'the proxy at {self.shown} answered HTTP {status}: check that the address is the proxy itself; a redirect is not followed')
+            raise Fail(words('down'))
         try:
             doc = json.loads(body)
-        except ValueError:
+        except (ValueError, RecursionError):
             doc = None
-        if not isinstance(doc, dict) or doc.get('schema_version') != 1:
-            raise Fail(f'the proxy at {self.shown} answered with a document this command does not read: check that the address is the proxy itself')
+        if not isinstance(doc, dict) or type(doc.get('schema_version')) is not int or doc['schema_version'] != 1:
+            raise InvalidSession(words('invalid'))
         return doc
 
     def session(self, session, command=None, preference=None):
@@ -272,9 +240,53 @@ class Proxy:
         if command is not None:
             headers['X-Quota-Session-Command'] = urllib.parse.quote(json.dumps(command, separators=(',', ':')), safe='')
         doc = self.get('session', headers)
-        if not isinstance(doc.get('pool'), dict):
-            raise Fail(f'the proxy at {self.shown} answered with a document this command does not read: check that the address is the proxy itself')
+        v = doc.get('session')
+        if (not isinstance(doc.get('pool'), dict) or 'session' not in doc and not command or
+                v is not None and (not isinstance(v, dict) or v.get('id') != session or
+                not isinstance(doc.get('boot_id'), str) or not doc['boot_id'] or
+                type(v.get('generation')) is not int or v['generation'] < 0)):
+            raise InvalidSession(words('invalid'))
+        if v is not None and not valid_reading(doc, v):
+            raise InvalidSession(words('invalid'))
         return doc
+
+
+def valid_reading(doc, session):
+    # Fail closed before retaining any part of a malformed answer in a footer or watch.
+    if not all(isinstance(session.get(k), str) for k in ('provider', 'model')):
+        return False
+    for key in ('auth_id', 'served_auth_id', 'served_model', 'next_auth_id', 'requested_model', 'takeover'):
+        if key in session and not isinstance(session[key], str):
+            return False
+    if not isinstance(session.get('blocked', []), list) or not all(
+            isinstance(value, str) for value in session.get('blocked', [])):
+        return False
+    stop = doc.get('stop') or {}
+    if not isinstance(stop, dict) or not isinstance(stop.get('counts') or {}, dict):
+        return False
+    for key in ('resting', 'cooling', 'rate_limited', 'used_up', 'reset_unknown'):
+        n = (stop.get('counts') or {}).get(key, 0)
+        if type(n) is not int or n < 0:
+            return False
+    for provider in doc['pool'].values():
+        if not isinstance(provider, dict) or not isinstance(provider.get('credentials'), list):
+            return False
+        seen = set()
+        for c in provider['credentials']:
+            if (not isinstance(c, dict) or not isinstance(c.get('id'), str) or c['id'] in seen
+                    or not isinstance(c.get('label'), str) or not isinstance(c.get('windows'), list)
+                    or not all(type(c.get(k, False)) is bool for k in ('disabled', 'unavailable'))
+                    or not all(type(c.get(k, 0)) is int for k in ('order', 'tier'))):
+                return False
+            seen.add(c['id'])
+            windows = set()
+            for w in c['windows']:
+                if (not isinstance(w, dict) or not isinstance(w.get('kind'), str) or w['kind'] in windows
+                        or type(w.get('remaining')) not in (int, float) or not 0 <= w['remaining'] <= 1
+                        or type(w.get('stale', False)) is not bool or not instant(w.get('observed_at'))):
+                    return False
+                windows.add(w['kind'])
+    return True
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -304,14 +316,58 @@ def reminder_line(doc, now):
         return None
     count, unit, family = match.groups()
     name = ' ' + family.capitalize() if family else ''
-    minutes = int((now - at) // 60)
     percent = int(left * 100 + 1e-10)
     value = f'{percent}%' if percent else '<1%'
-    age = f'{minutes}m ago' if minutes else 'just now'
-    return f'Low quota · {count}{unit}{name} · {value} left · {age}'
+    return f"{words('low')} · {count}{unit}{name} · {words('left').format(n=value)} · {ago(now-at)}"
 
 
-PREFERENCE = {
+COPY = {
+    'rate_limited': ('Rate limited', '請求頻率受限', '请求频率受限', 'Ограничена частота'),
+    'cooling': ('Proxy cooldown', '代理伺服器冷卻中', '代理服务器冷却中', 'Пауза прокси'),
+    'used_up': ('Quota used up', '額度已用完', '额度已用完', 'Квота исчерпана'),
+    'reset_unknown': ('Reset time unknown', '重設時間未知', '重置时间未知', 'Срок сброса неизвестен'),
+    'disabled': ('Check account settings', '請確認帳號設定', '请检查账号设置', 'Проверьте настройки аккаунтов'),
+    'unserved': ('Model unavailable · choose another', '模型無法使用，請選擇其他模型', '模型不可用，请选择其他模型', 'Модель недоступна · выберите другую'),
+    'no_offer': ('No account ready', '暫無可用帳號', '暂无可用账号', 'Нет готовых аккаунтов'),
+    'all_resting': ('All resting · may still start', '全部暫停，仍可能啟動', '全部暂停，仍可能启动', 'Все отдыхают · запуск возможен'),
+    'mixed_rest': ('None ready · may still start', '暫無可用帳號，仍可能啟動', '暂无可用账号，仍可能启动', 'Нет готовых · запуск возможен'),
+    'rest_count': ('resting', '暫停中', '暂停中', 'на паузе'),
+    'before_start': ('Check again before starting', '開始前請重新確認', '开始前请重新确认', 'Проверьте перед запуском'),
+    'retry_at': ('Earliest retry {0}', '最早可於 {0} 重試', '最早可于 {0} 重试', 'Повтор не раньше {0}'),
+    'resting': ('Resting · may still start', '暫停中，仍可能啟動', '暂停中，仍可能启动', 'Пауза · запуск возможен'),
+    'signin': ('Check client sign-in', '請確認用戶端已登入', '请确认客户端已登录', 'Проверьте вход в клиент'),
+    'invalid': ('Check proxy address and enable Quota Pilot', '請確認代理伺服器位址並啟用 Quota Pilot', '请确认代理服务器地址并启用 Quota Pilot', 'Проверьте адрес прокси и включите Quota Pilot'),
+    'last': ('Last', '上一輪', '上一轮', 'Последний'),
+    'next': ('Next', '下一輪', '下一轮', 'Следующий'),
+    'likely': ('Likely next', '下一輪可能使用', '下一轮可能使用', 'Вероятно далее'),
+    'other': ('If unavailable', '無法使用時', '不可用时', 'Если недоступен'),
+    'removed': ('Removed account', '帳號已移除', '账号已移除', 'Аккаунт удалён'),
+    'waiting': ('Waiting for first reply', '等待首次回覆', '等待首次回复', 'Ожидание ответа'),
+    'unlinked': ('Thread not linked', '尚未連結對話', '尚未关联对话', 'Диалог не связан'),
+    'used': ('{n}% used', '已用 {n}%', '已用 {n}%', 'Использовано {n}%'),
+    'stale': ('stale', '讀數過期', '读数过期', 'устарело'),
+    'confirming': ('Reset estimated', '預估重設', '预计重置', 'Сброс уточняется'),
+    'unread': ('No reading yet', '尚無讀數', '暂无读数', 'Нет данных'),
+    'now': ('just now', '剛剛', '刚刚', 'только что'),
+    'age': ('{n} min ago', '{n} 分鐘前', '{n} 分钟前', '{n} мин назад'),
+    'age_h': ('{n} h ago', '{n} 小時前', '{n} 小时前', '{n} ч назад'),
+    'age_d': ('{n} d ago', '{n} 天前', '{n} 天前', '{n} дн. назад'),
+    'held': ('Route paused', '已暫停改用其他模型', '已暂停改用其他模型', 'Маршрут приостановлен'),
+    'auto': ('Automatic replacement', '自動改用', '自动改用', 'Автозамена'),
+    'manual': ('Chosen model', '指定模型', '指定模型', 'Выбранная модель'),
+    'requested': ('Requested', '原模型', '原模型', 'Запрошена'),
+    'switch': ('Switch account to', '切換帳號至', '切换账号至', 'Сменить аккаунт на'),
+    'cold': ('Cache may be rebuilt. Active requests continue.', '可能重建快取。執行中的請求會繼續。', '可能重建缓存。进行中的请求会继续。', 'Кэш может обновиться. Активные запросы продолжатся.'),
+    'selected': ('Switched to', '已切換至', '已切换到', 'Выбран аккаунт'),
+    'already': ('Already selected', '已選取', '已选择', 'Уже выбран'),
+    'id': ('Use the ID from show.', '請使用 show 列出的帳號 ID。', '请使用 show 列出的账号 ID。', 'Укажите ID из show.'),
+    'other_provider': ('Choose the same provider.', '請選擇相同供應商。', '请选择相同供应商。', 'Выберите того же провайдера.'),
+    'down': ('Connection failed', '連線失敗', '连接失败', 'Нет соединения'),
+    'late': ('Timed out', '等候逾時', '等待超时', 'Время истекло'),
+    'loading': ('Reading…', '讀取中…', '读取中…', 'Загрузка…'),
+    'error': ('error', '錯誤', '错误', 'ошибка'),
+    'low': ('Low quota', '額度偏低', '额度偏低', 'Мало квоты'),
+    'left': ('{n} left', '剩餘 {n}', '剩余 {n}', 'Осталось {n}'),
     'extra_other_provider': ('This conversation is now routed to another provider', '這段對話目前改走其他供應商', '这段对话目前改走其他供应商', 'Этот диалог теперь идёт через другого провайдера'),
     'extra_model_variant': ('This variant is unsupported', '此模型版本不支援單次指定', '此模型版本不支持单次指定', 'Этот вариант модели не поддерживается'),
     'extra_model_uncovered': ('Another model in this turn lacks permission', '這一輪有其他模型尚未授權', '这一轮有其他模型尚未授权', 'Нет разрешения для другой модели этого запроса'),
@@ -338,7 +394,7 @@ PREFERENCE = {
     'superseded': ('Replaced', '已改選', '已改选', 'Выбор заменён'),
     'cancelled': ('Cancelled', '已取消', '已取消', 'Отменено'),
     'skipped': ('Skipped', '已略過', '已跳过', 'Пропущено'),
-    'warning': ('One turn · Claude may charge', '只限下一輪，Claude 可能收費', '仅限下一轮，Claude 可能收费', 'Один запрос · Claude может списать средства'),
+    'warning': ('One turn · Claude may charge', '只限下一輪，可能產生額外費用', '仅限下一轮，可能产生额外费用', 'Один запрос · Claude может списать средства'),
     'prefer': ('Prefer', '優先使用', '优先使用', 'Предпочесть'),
     'cancel': ('Cancel preference', '取消單次指定', '取消单次指定', 'Отменить выбор'),
     'pending': ('Pending', '等待下一輪', '等待下一轮', 'Ожидает запроса'),
@@ -364,7 +420,7 @@ def words(key):
     locale = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG', '')
     lang = locale.lower().replace('_', '-')
     index = 1 if lang.startswith(('zh-tw', 'zh-hant')) else 2 if lang.startswith('zh') else 3 if lang.startswith('ru') else 0
-    return PREFERENCE.get(key if isinstance(key, str) else '', PREFERENCE['unconfirmed'])[index]
+    return COPY.get(key if isinstance(key, str) else '', COPY['unconfirmed'])[index]
 
 
 def preference_result(doc):
@@ -483,30 +539,65 @@ def preference(proxy, session, verb, want):
     return 0
 
 
+def eligible(c, session):
+    return (ACCOUNT_ID.fullmatch(c['id']) and c['id'] != session.get('auth_id')
+            and c.get('tier', 0) < 3 and not (c.get('same_as') or c.get('disabled') or c.get('unavailable'))
+            and c['id'] not in (session.get('blocked') or []))
+
+
+def reading(c, now):
+    kind = c.get('limiting_window')
+    w = next((w for w in c.get('windows') or [] if w.get('kind') == kind), {})
+    left = w.get('remaining')
+    observed = instant(w.get('observed_at'))
+    if not kind or type(left) not in (int, float) or not 0 <= left <= 1 or not observed:
+        return words('unread')
+    name = kind.replace('7d_', '7d ').replace('#', ' ')
+    parts = [name, words('used').format(n=math.floor((1-left)*100+.5000001))]
+    if w.get('stale') or w.get('coverage') == 'stale':
+        parts.append(words('stale'))
+    if w.get('confirming') or w.get('coverage') == 'confirming':
+        parts.append(words('confirming'))
+    return ' · '.join([*parts, ago(now-observed)])
+
+
+def summary(doc, now):
+    """Shared by show, watch and the read-only footer."""
+    s = doc['session']
+    labels = {c['id']: c['label'] for p in doc['pool'] for c in accounts(doc, p)}
+    def seat(key):
+        return labels.get(key, words('removed') if key else words('waiting'))
+    on, last = s.get('auth_id'), s.get('served_auth_id')
+    model, served = short_model(s.get('model')), short_model(s.get('served_model'))
+    current = next((c for c in accounts(doc, s['provider']) if c['id'] == on), {})
+    if last and (last != on or served and served != model):
+        previous = ' '.join(filter(None, (seat(last), served if served != model else '')))
+        heading = f"{words('last')} {previous} · {words('next')} {seat(on)}"
+    else:
+        heading = seat(on)
+    return heading, model, reading(current, now)
+
+
 def render(doc, now, reminder=None):
-    """What show prints of a session document."""
     session = doc.get('session')
     if not isinstance(session, dict):
-        why = READ_REASONS.get(doc.get('reason'), doc.get('reason') or 'no reason given')
-        lines = [f'No session to show: {why}.', 'Switch is not available. The accounts the proxy holds:']
-        for provider in sorted(doc['pool']):
-            for c in accounts(doc, provider):
-                lines.append(f"  {provider:<7}{c.get('label', ''):<8}{c.get('reason', '')}")
-        return '\n'.join(lines)
-    provider, model = session.get('provider', ''), session.get('model', '')
+        return words('ambiguous' if doc.get('reason') == 'ambiguous' else 'owner')
+    provider = session['provider']
     listed = accounts(doc, provider)
     label = {c['id']: c.get('label', '') for c in listed}
-    on = session.get('auth_id', '')
-    # An account gone from the proxy's list has no label: the next request is a new pick.
-    where = label.get(on) or session.get('auth_label') or ('an account the proxy no longer lists' if on else 'no account yet')
-    lines = [f"{session.get('id')} · {short_model(model)} · on {where}  (generation {session.get('generation', 0)})"]
+    heading, model, limit = summary(doc, now)
+    lines = [f'{heading} · {model}', limit]
+    requested = short_model(session.get('requested_model'))
+    if requested and requested != model:
+        lines.append(f"{words('requested')} {requested}")
     route = session.get('route')
     if isinstance(route, dict) and route.get('model'):
-        lines.append(f"  routed to {short_model(route['model'])}{' from ' + short_model(route['from']) if route.get('from') else ''}")
-        if session.get('route_note'):
-            lines.append(f"  {session['route_note']}")
-    if session.get('takeover'):
-        lines.append(f"  if {label.get(on, 'its account')} cannot serve, {label.get(session['takeover'], 'another account')} takes over")
+        why = 'held' if session.get('route_note') else 'auto' if route.get('auto') else 'manual'
+        lines.append(words(why) + (' · ' + short_model(route['model']) if why == 'held' else ''))
+    for field, key in [('next_auth_id', 'likely'), ('takeover', 'other')]:
+        if session.get(field) in label and session[field] != session.get('auth_id'):
+            lines.append(f"{words(key)} {label[session[field]]}")
+            break
     said = stop_line(doc['stop'], now) if isinstance(doc.get('stop'), dict) else None
     if said:
         lines.append(said)
@@ -520,19 +611,16 @@ def render(doc, now, reminder=None):
         name = session['id']
         choice = session.get('extra_choice')
         if isinstance(choice, dict) and choice.get('status') == 'pending' and result not in (words('expired'), words('unconfirmed')):
-            lines.append(f'  quota-session cancel-preference --session {name}')
+            lines.append(f"  quota-session cancel-preference --session '{name}'")
         elif offer.get('reason_code') == 'conditional' and isinstance(offer.get('targets'), list):
             for target in offer['targets']:
                 if isinstance(target, str) and ACCOUNT_ID.fullmatch(target) and target in label:
-                    lines.append(f"  {label[target]} · quota-session prefer {target} --session {name}")
+                    lines.append(f"  {label[target]} · quota-session prefer {target} --session '{name}'")
         elif not result and offer.get('reason_code'):
             lines.append(words(offer['reason_code']))
-    lines.append('Accounts:')
     for c in listed:
-        mark = 'this session · ' if c['id'] == on else ''
-        lines.append(f"  {c['id']}  {c.get('label', ''):<8}{mark}{c.get('reason', '')}")
-    if len(listed) > 1:
-        lines.append('Switch its next request: quota-session switch <id>')
+        if eligible(c, session):
+            lines.append(f"  {c['label']} · quota-session switch {c['id']} --session '{session['id']}'")
     return '\n'.join(lines)
 
 
@@ -560,6 +648,8 @@ def watch(proxy, session):
         except Fail as e:
             text = f'quota-session: {e}'
         if text != last or line:
+            if last is not None and sys.stdout.isatty():
+                print('\033[2J\033[H', end='')
             output = render(doc, now, line) if line else text
             print(f"[{time.strftime('%H:%M:%S')}]\n{output}\n", flush=True)
             last = text
@@ -569,50 +659,52 @@ def watch(proxy, session):
 def switch(proxy, session, want):
     # A switch is a person's choice, made at a terminal: never from a pipe, a script or an agent's tool.
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise Fail('switch asks you first, at a terminal; nothing was sent', 2)
+        raise Fail(words('tty'), 2)
     doc = proxy.session(session)
     current = doc.get('session')
-    if not isinstance(current, dict):
-        raise Fail(f"cannot switch: {READ_REASONS.get(doc.get('reason'), doc.get('reason') or 'no session')}; nothing was sent", 1)
-    provider, model = current.get('provider', ''), short_model(current.get('model'))
-    listed = accounts(doc, provider)
-    target = next((c for c in listed if c['id'] == want), None)
-    if target is None:
-        others = [p for p in doc['pool'] if p != provider and any(c['id'] == want for c in accounts(doc, p))]
-        if others:
-            raise Fail(f"{want} is a {others[0].capitalize()} account; this command changes no provider. Nothing was sent.", 1)
-        raise Fail(f'no {provider.capitalize()} account has the id {want}: pass the id quota-session show prints beside the account. Nothing was sent.', 1)
-    labels = {c['id']: c.get('label', '') for c in listed}
-    on = labels.get(current.get('auth_id', ''), 'its account')
-    if target['id'] == current.get('auth_id'):
-        print(f"{session} is already on {target.get('label', '')}.")
+    if not current:
+        raise Fail(words('owner'), 1)
+    provider = current['provider']
+    target = next((c for c in accounts(doc, provider) if c['id'] == want), None)
+    if not target:
+        other = any(c['id'] == want for p in doc['pool'] for c in accounts(doc, p))
+        raise Fail(words('other_provider' if other else 'id'), 1)
+    if want == current.get('auth_id'):
+        print(words('already'), target['label'])
         return 0
-    question = (f"Switch {session} to {target.get('label', '')} ({target['id']})? Its next request goes there and starts "
-                f"with a cold cache; a request already running stays on {on}. [y/N] ")
+    if not eligible(target, current):
+        raise Fail(words('account_unavailable'), 1)
+    question = f"{words('switch')} {target['label']} ({want})? {words('cold')} [y/N] "
     try:
         answer = input(question)
     except (EOFError, KeyboardInterrupt):
         print()
         answer = ''
     if answer.strip().lower() not in ('y', 'yes'):
-        print(f'Cancelled. Nothing was sent; {session} stays on {on}.')
+        print(words('cancelled'))
         return 1
-    command = {'command_id': uuid.uuid4().hex, 'action': 'switch', 'account': target['id'],
-               'generation': current.get('generation', 0)}
-    after = proxy.session(session, command)
-    ack = (after or {}).get('ack')
-    if not isinstance(ack, dict):
-        raise Fail(f'the proxy did not acknowledge the switch: run quota-session show to see where {session} is')
-    if ack.get('status') == 'applied':
-        note_switch()
-        print(f"Switched: the next request of {session} goes to {target.get('label', '')} (generation {ack.get('generation')}).")
-        return 0
-    why = ACK_REASONS.get(ack.get('reason'))
-    if ack.get('reason') == 'account_unavailable':
-        why = f"{target.get('label', '')} cannot serve {model} now"
-    why = why or READ_REASONS.get(ack.get('reason')) or f"the proxy refused it ({ack.get('reason')})"
-    print(f'Not switched: {why}. {session} stays on {on}.')
-    return 1
+    generation = current['generation']
+    command = {'command_id': uuid.uuid4().hex, 'action': 'switch', 'account': want,
+               'generation': generation, 'session': session, 'boot_id': doc['boot_id'], 'model': current['model']}
+    try:
+        after = proxy.session(session, command)
+    except Fail:
+        raise Fail(words('unconfirmed')) from None
+    ack, state = after.get('ack'), after.get('session')
+    if (after.get('boot_id') != doc['boot_id'] or not isinstance(ack, dict) or
+            any(ack.get(k) != command[k] for k in ('command_id', 'action', 'account', 'model')) or
+            type(ack.get('generation')) is not int or not instant(ack.get('at')) or
+            not state or state['model'] != current['model'] or state['provider'] != provider):
+        raise Fail(words('unconfirmed'))
+    if ack.get('status') == 'rejected':
+        reason = ack.get('reason')
+        raise Fail(words(reason if reason in REJECTED or reason == 'other_provider' else 'not_applied'), 1)
+    if (ack.get('status') != 'applied' or state.get('auth_id') != want or
+            ack['generation'] != state['generation'] or ack['generation'] != generation + 1):
+        raise Fail(words('unconfirmed'))
+    note_switch()
+    print(words('selected'), target['label'])
+    return 0
 
 
 def switch_stamp():
@@ -653,25 +745,9 @@ STATUSLINE_TOOL = {
     'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False},
     '_meta': {'openai/ui': {'entrypoints': [{'type': 'statusline', 'resourceUri': STATUSLINE_URI}]}},
 }
-READ_WAIT = 2.5  # how long a footer read waits for the proxy before it shows what it has
+READ_WAIT = 0.25  # how long a footer read waits for the proxy before it shows what it has
 LATE_SECONDS = 5  # a read running this long is drawn as not answered
 KEPT_THREADS = 32  # answers kept; the thread read longest ago goes first
-
-
-def brief(failure):
-    """A failure as the footer says it: what failed, without the address or the fix."""
-    return re.sub(r' (at|to) https?://\S+', '', str(failure).split(': ', 1)[0])
-
-
-# Why the footer has no session, short enough for one row (READ_REASONS says it in full).
-FOOTER_REASONS = {
-    'no_session': 'no session named',
-    'no_caller_scope': 'the proxy takes no client keys',
-    'not_owned': 'this key owns no session here',
-    'not_verified': 'no turn here has succeeded through this key yet',
-    'ambiguous': 'another key was served in this thread too',
-    'unattributed': 'its record cannot say whose it is',
-}
 
 
 class Reading:
@@ -700,7 +776,7 @@ class Statusline:
         try:
             self.proxy, self.problem = Proxy(env), None
         except Fail as e:
-            self.proxy, self.problem = None, brief(e)
+            self.proxy, self.problem = None, words('invalid')
 
     def tree(self, state):
         thread = state.get('thread') if isinstance(state, dict) else None
@@ -708,10 +784,10 @@ class Statusline:
         model = thread.get('model') if isinstance(thread.get('model'), dict) else {}
         asked = short_model(model.get('id') or model.get('display_name') or '')
         if self.proxy is None:
-            return footer(ui_text('error', 'red', bold=True), ui_text(self.problem))
+            return footer(ui_text(words('error'), 'red', bold=True), ui_text(self.problem))
         tid = thread.get('id')
         if not isinstance(tid, str) or not SESSION_ID.match('codex:' + tid):
-            return footer(ui_text('no Codex thread named: pick Quota Pilot under /statusline', 'status-metadata'))
+            return footer(ui_text(words('unlinked'), 'status-metadata'))
         key = (self.proxy.base, hashlib.sha256(self.proxy.key.encode()).hexdigest(), tid)
         run = thread['agent'].get('state') if isinstance(thread.get('agent'), dict) else None
         with self.lock:
@@ -745,10 +821,12 @@ class Statusline:
                 r.doc, r.at, r.error = doc, self.clock(), None
         except Fail as e:
             with self.lock:
-                r.error = brief(e)
-        except Exception as e:  # the footer stays up whatever the answer was
+                if isinstance(e, InvalidSession):
+                    r.doc = None
+                r.error = str(e) if isinstance(e, InvalidSession) else words('down')
+        except Exception:  # the footer stays up whatever the answer was
             with self.lock:
-                r.error = f'the answer could not be read ({type(e).__name__})'
+                r.doc, r.error = None, words('invalid')
         finally:
             with self.lock:
                 r.busy = None
@@ -776,52 +854,44 @@ def footer(*parts):
 
 def ago(seconds):
     minutes = int(max(0, seconds) // 60)
-    if minutes < 1:
-        return 'just now'
+    if not minutes:
+        return words('now')
     if minutes < 90:
-        return f'{minutes} min ago'
-    hours = round(minutes / 60)
-    return f'{hours} h ago' if hours < 48 else f'{round(hours / 24)} d ago'
-
-
-def labels(creds):
-    return ', '.join(c.get('label') or '?' for c in creds) or 'none'
+        return words('age').format(n=minutes)
+    if minutes < 2880:
+        return words('age_h').format(n=minutes // 60)
+    return words('age_d').format(n=minutes // 1440)
 
 
 def draw(doc, error, at, asked, now, since):
-    """The footer for what was read: the session's account, its model and how old the account's
-    reading is, or the stop reason in its place; without a session its Codex accounts and why;
-    A failed read, or one running since `since` that is overdue,
-    keeps the last answer marked stale, or is an error without one."""
-    model = ui_text(asked, 'status-model')
     late = since is not None and now - since >= LATE_SECONDS
-    if doc is None:
+    if not doc:
         if error or late:
-            return footer(ui_text('error', 'red', bold=True), ui_text(error or 'the proxy has not answered yet'))
-        return footer(model, ui_text('reading the proxy…', 'status-metadata'))
-    pool_only = ui_text('pool only', 'yellow', bold=True)
-    if not isinstance(doc.get('session'), dict):
-        why = FOOTER_REASONS.get(doc.get('reason'), doc.get('reason') or 'no reason given')
-        parts = [pool_only, ui_text(f"Codex {labels(accounts(doc, 'codex'))}", 'status-thread'), model,
-                 ui_text(why, 'status-metadata')]
-    else:
-        s = doc['session']
-        listed = accounts(doc, s.get('provider', ''))
-        on = next((c for c in listed if c['id'] == s.get('auth_id')), {})
-        label = on.get('label') or s.get('auth_label') or ('an account the proxy no longer lists' if s.get('auth_id') else 'no account yet')
-        served, requested = short_model(s.get('model')), short_model(s.get('requested_model'))
-        seen = [instant(w.get('observed_at')) for w in on.get('windows') or [] if isinstance(w, dict)]
-        seen = [t for t in seen if t]
-        parts = [ui_text(label, 'status-thread'),
-                 ui_text(f'{served} for {requested}' if requested and requested != served else served or asked, 'status-model')]
-        # A stop reason matters more than the reading's age, and takes its place on the one row.
-        said = stop_line(doc['stop'], now) if isinstance(doc.get('stop'), dict) else None
-        if said:
-            parts.append(ui_text(said, 'status-limit'))
-        else:
-            parts.append(ui_text(f'read {ago(now - max(seen))}' if seen else 'no reading yet', 'status-metadata'))
-    if error or late or (since is not None and now - at > 3 * WATCH_SECONDS):
-        parts = [ui_text('stale', 'yellow', bold=True), *parts, ui_text(error or 'the proxy has not answered yet', 'status-metadata')]
+            return footer(ui_text(words('error'), 'red', bold=True), ui_text(error or words('late')))
+        return footer(ui_text(asked, 'status-model'), ui_text(words('loading'), 'status-metadata'))
+    if not doc.get('session'):
+        return footer(ui_text(words('waiting' if doc.get('reason') == 'not_verified' else 'unlinked')))
+    heading, model, limit = summary(doc, now)
+    session = doc['session']
+    stop = doc.get('stop')
+    warning = ''
+    if isinstance(stop, dict):
+        warning = stop_line(stop, now, compact=True)
+    if not warning and session.get('route_note'):
+        warning = words('held')
+    if not warning and session.get('next_auth_id'):
+        for c in accounts(doc, session['provider']):
+            if c['id'] == session['next_auth_id']:
+                warning = f"{words('likely')} {c['label']}"
+    stale = error or late or (since is not None and now - at > 3 * WATCH_SECONDS)
+    parts = []
+    if stale:
+        parts.append(ui_text(words('stale') + ' · ' + (error or words('late')), 'yellow', bold=True))
+    if warning:
+        parts.append(ui_text(warning, 'status-limit'))
+    parts += [ui_text(heading, 'status-thread'), ui_text(model or asked, 'status-model')]
+    if not warning:
+        parts.append(ui_text(limit, 'status-metadata'))
     return footer(*parts)
 
 
@@ -848,7 +918,7 @@ def statusline_answer(line, method, params):
         try:
             tree = line.tree((params.get('_meta') or {}).get(STATE_KEY))
         except Exception as e:  # never an error: one stops the footer until it is picked again
-            tree = footer(ui_text('error', 'red', bold=True), ui_text(f'the status line failed ({type(e).__name__})'))
+            tree = footer(ui_text(words('error'), 'red', bold=True), ui_text(words('invalid')))
         return {'contents': [{'uri': STATUSLINE_URI, 'mimeType': 'application/json',
                               'text': json.dumps(tree, ensure_ascii=False)}]}
     raise KeyError(method)
@@ -921,7 +991,7 @@ def main(argv, env):
     if not SESSION_ID.match(session):
         usage_error('the session is --session claude:<session id> or codex:<thread id>, or QUOTA_SESSION')
     if verb == 'switch' and not ACCOUNT_ID.match(want):
-        raise Fail(f'{want} is not an account id, and a number or a label is not taken: pass the id quota-session show prints beside the account. Nothing was sent.', 2)
+        raise Fail(words('id'), 2)
     if verb == 'prefer' and not ACCOUNT_ID.fullmatch(want):
         raise Fail(words('choose'), 2)
     proxy = Proxy(env)

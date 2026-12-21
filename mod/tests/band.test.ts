@@ -244,7 +244,7 @@ test('band draws its cards from the snapshot, in cells or as cards in the deskto
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     expect(await ui.find({ text: /d•••/ })).toBeDefined()
     expect(await ui.find({ text: /Accounts/ })).toBeDefined()
-    expect(await ui.find({ text: /next up: k••• 7% used/ })).toBeDefined()
+    expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
     if (surface === 'terminal') {
       expect(await ui.find({ text: /^Max 20x$/ })).toBeDefined() // the plan, not the routing reason
       expect(await ui.find({ text: /^opus-5-5 1M$/ })).toBeDefined()
@@ -259,10 +259,10 @@ test('band draws its cards from the snapshot, in cells or as cards in the deskto
     expect(await ui.find({ key: 'quota' })).toBeDefined()
     expect(await ui.find({ key: 'compact' })).toBeUndefined() // a handoff replaced compacting
     await ui.press({ key: 'switch' })
-    expect(await ui.find({ text: /Switch this session to:/ })).toBeDefined()
+    expect((await ui.find({ key: 'ask' }))?.text).toMatch(/switch account/i)
     expect(await ui.find({ key: 'to-claude-k' })).toBeDefined()
     await ui.press({ key: 'no' })
-    expect(await ui.find({ text: /Switch this session to:/ })).toBeUndefined()
+    expect(await ui.find({ key: 'ask' })).toBeUndefined()
     await ui.unmount()
   }
 })
@@ -349,9 +349,22 @@ test('band whose proxy stopped shows its last snapshot, and why nothing newer ca
   failure = { deny: 'connect ECONNREFUSED 127.0.0.1:8317' }
   await clock.advance(3 * 60_000)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /Cannot reach the proxy · connect ECONNREFUSED/ })).toBeDefined()
+  expect(await ui.find({ text: /Connection failed · Retry/ })).toBeDefined()
   // The accounts it last said still show, not an empty band.
-  expect(await ui.find({ text: /next up: k•••/ })).toBeDefined()
+  expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a rejected key clears a previously loaded account and its switch controls', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+  expect(await ui.find({ key: 'switch' })).toBeDefined()
+  failure = { value: { status: 401, ok: false, headers: {}, text: '{}' } }
+  await clock.advance(20_000)
+  expect(await ui.find({ text: /Check client sign-in/ })).toBeDefined()
+  expect(await ui.find({ key: 'switch' })).toBeUndefined()
+  expect(await ui.find({ text: /d•••/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -361,20 +374,20 @@ test('band that gets no quota data from the proxy says why', async ($, on) => {
   failure = { value: { status: 401, ok: false, headers: {}, text: '{"error":"a client key the proxy accepted in the last week is required"}' } }
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /Quota data arrives after this client key's first accepted request/ })).toBeDefined()
+  expect(await ui.find({ text: /Check client sign-in/ })).toBeDefined()
   await ui.unmount()
   const pane = await $.ui.mount({
     plugin: 'quota-band', surface: 'terminal', component: 'Pane', requestId: 'quota',
     props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 56, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   } as never)
-  expect(await pane.find({ text: /after this client key's first accepted request/ })).toBeDefined()
+  expect(await pane.find({ text: /Check client sign-in/ })).toBeDefined()
   expect(await pane.find({ text: /Is the proxy plugin running/ })).toBeUndefined()
   await pane.unmount()
   // Then the proxy cannot be reached at all.
   failure = { deny: 'connect ECONNREFUSED 100.64.0.1:8317' }
   await clock.advance(10_000)
   const line = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-  expect(await line.find({ text: /Cannot reach the proxy · .*connect ECONNREFUSED/ })).toBeDefined()
+  expect(await line.find({ text: /Connection failed · Retry/ })).toBeDefined()
   await line.unmount()
 })
 
@@ -404,7 +417,7 @@ test('a switch the proxy restarts under, or never answers, does not stay pending
   await clock.advance(50_000)
   expect(await notice()).toMatch(/Switch to k•••…/)
   await clock.advance(20_000)
-  expect(await notice()).toMatch(/Switch to k•••: no answer from the proxy; is it running\?/)
+  expect(await notice()).toMatch(/Switch to k••• · Unconfirmed. Check again./)
 })
 
 test('a routed session keeps back beside switch, for another account or model of the route', async ($, on) => {
@@ -519,7 +532,7 @@ test('band on another device reads the snapshot over the network and sends its c
   expect(sent['X-Band-Cwd']).toBe('%2FUsers%2Fme%2FDocuments%2Fdeveloper%2Fjesse')
 
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /next up: k••• 7% used/ })).toBeDefined()
+  expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
   // A switch goes with the next read of /band, for this session, and settles by the snapshot's
   // acknowledgement.
   await ui.press({ key: 'switch' })
@@ -642,7 +655,7 @@ test('band reads a proxy without api-keys with no key of its own', async ($, on)
   expect(sentTo).toBe('https://mac.tailnet.ts.net:8317/v0/resource/plugins/quota-pilot/band')
   expect(sent.Authorization).toBeUndefined()
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /next up: k••• 7% used/ })).toBeDefined()
+  expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -704,7 +717,7 @@ test('a reset in place waiting for a second reading shows on the tile and in the
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
-    expect(await ui.find({ text: /^42%$/ })).toBeDefined()
+    expect(await ui.find({ text: /^42%( used)?$/ })).toBeDefined()
     expect(await ui.find({ text: /^counted in 3 min$/ })).toBeDefined()
     expect(await ui.find({ text: /^resets in 1d 3h$/ })).toBeUndefined()
     await ui.unmount()
@@ -746,7 +759,7 @@ test('quota pane lists every window kind for every account and says what the set
     expect(await pane.find({ text: /^no such limit$/ })).toBeDefined()
     expect(await pane.find({ text: /^this session$/ })).toBeDefined()
     expect(await pane.find({ text: /^Any Claude model used up$/ })).toBeDefined()
-    expect(await pane.find({ text: /^1\. gpt-6-sol \(Codex\), your choice in the band$/ })).toBeDefined()
+    expect(await pane.find({ text: /^1\. gpt-6-sol \(Codex\) · your choice in the band$/ })).toBeDefined()
     const unread = await pane.find({ key: 'w-claude-d-7d_fable' })
     expect((unread?.children[2] as { props: { width: number } })?.props.width).toBe(26)
     await pane.unmount()
@@ -769,7 +782,7 @@ test('switch walks from the provider to its newest models and routes the session
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
   await ui.press({ key: 'switch' })
-  expect(await ui.find({ text: /Switch this session to:/ })).toBeDefined()
+  expect((await ui.find({ key: 'ask' }))?.text).toMatch(/switch account/i)
   await ui.press({ key: 'prov-codex' })
   expect(await ui.find({ key: 'model-gpt-6.1-sol' })).toBeDefined()
   expect(await ui.find({ key: 'model-gpt-6-astra' })).toBeDefined()
@@ -800,7 +813,7 @@ test('under transfer off the menu offers no provider, and a suspended route keep
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
   expect(await ui.find({ text: /^→ gpt-6.1-sol$/ })).toBeUndefined() // the next turn does not run it
-  expect(await ui.find({ text: /Routes to another provider are off in the policy/ })).toBeDefined()
+  expect(await ui.find({ text: /Route paused/ })).toBeDefined()
   await ui.press({ key: 'switch' })
   expect(await ui.find({ key: 'to-claude-k' })).toBeDefined() // the account switch stays
   expect(await ui.find({ key: 'prov-codex' })).toBeUndefined()
@@ -893,8 +906,8 @@ test("band in the desktop app, signed in to Claude directly, shows that account'
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     expect(await ui.find({ text: /proxy|quota-pilot|404/ })).toBeUndefined()
     expect(await ui.find({ text: /claude\.ai/ })).toBeDefined()
-    expect(await ui.find({ text: /^31%$/ })).toBeDefined() // the 5-hour limit, as Claude Code reports it
-    expect(await ui.find({ text: /^12%$/ })).toBeDefined()
+    expect(await ui.find({ text: /^31%( used)?$/ })).toBeDefined() // the 5-hour limit, as Claude Code reports it
+    expect(await ui.find({ text: /^12%( used)?$/ })).toBeDefined()
     expect(await ui.find({ key: 'switch' })).toBeUndefined() // no accounts to switch to, or to list
     expect(await ui.find({ key: 'quota' })).toBeUndefined()
     expect(await ui.find({ text: /^Accounts$/ })).toBeUndefined()
@@ -926,7 +939,7 @@ test('band on a direct login to a plan with no 5-hour limit leaves its tile out,
   await desk.unmount()
   // The pane says it, once.
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
-  expect((await pane.findAll({ type: 'Text', text: /Its plan has no 5-hour limit\.$/ })).length).toBe(1)
+  expect((await pane.findAll({ type: 'Text', text: /No 5-hour limit$/ })).length).toBe(1)
   await pane.unmount()
 })
 
@@ -960,7 +973,7 @@ test('a plan without a 5-hour limit has no 5-hour tile, card or meter; the pane 
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, working) })
       expect(await ui.find({ text: /^(5-hour|5h)$/ })).toBeUndefined()
       expect(await ui.find({ text: /no such limit/ })).toBeUndefined()
-      expect(await ui.find({ text: /^64%$/ })).toBeDefined() // the week stays
+      expect(await ui.find({ text: /^64%( used)?$/ })).toBeDefined() // the week stays
       await ui.unmount()
     }
   }
@@ -1472,13 +1485,13 @@ test('the pane says which fallback no account serves, and which the plugin could
   expect(await pane.find({ text: /^2\. gpt-6-sol \(Codex\) · not checked$/ })).toBeDefined()
   expect(await pane.find({ text: /^claude-haiku models used up$/ })).toBeDefined()
   expect(await pane.find({ text: /^1\. claude-sonnet-5-5 \(Claude\)$/ })).toBeDefined()
-  expect(await pane.find({ text: /^1\. gpt-6\.1-sol \(Codex\), your choice in the band$/ })).toBeDefined()
+  expect(await pane.find({ text: /^1\. gpt-6\.1-sol \(Codex\) · your choice in the band$/ })).toBeDefined()
   await pane.unmount()
 })
 
 // While every Codex account serving the offered target is used up the plugin marks the step used up
 // and the band shows no choice; once a reading has quota left it is a choice again.
-for (const [offer, words] of [['used_up', /^1\. gpt-6-sol \(Codex\), used up for now$/], ['offered', /^1\. gpt-6-sol \(Codex\), your choice in the band$/]] as const) {
+for (const [offer, words] of [['used_up', /^1\. gpt-6-sol \(Codex\) · used up$/], ['offered', /^1\. gpt-6-sol \(Codex\) · your choice in the band$/]] as const) {
   test(`the pane words an offered step the plugin marks ${offer}`, async ($, on) => {
     stubSession(on, { ...SNAP, config: { ...SNAP.config, fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer }] } } })
     await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
@@ -1507,7 +1520,7 @@ test('the pane shows a skipped question and the next local step', async ($, on) 
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
   expect(await pane.find({ text: /^1\. claude-opus-5-5 \(Claude\)$/ })).toBeDefined()
-  expect(await pane.find({ text: /^2\. gpt-6-sol \(Codex\) · skipped, manual switch only$/ })).toBeDefined()
+  expect(await pane.find({ text: /^2\. gpt-6-sol \(Codex\) · manual switch only$/ })).toBeDefined()
   expect(await pane.find({ text: /^3\. claude-sonnet-5-5 \(Claude\)$/ })).toBeDefined()
   expect(await pane.find({ text: /your choice in the band/ })).toBeUndefined()
   await pane.unmount()
@@ -1529,7 +1542,7 @@ test('the pane shows a step after one the walk would choose as an ordinary backu
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
   expect(await pane.find({ text: /^2\. claude-sonnet-5-5 \(Claude\)$/ })).toBeDefined()
-  expect(await pane.find({ text: /won’t run/ })).toBeUndefined()
+  expect(await pane.find({ text: /stops/ })).toBeUndefined()
   await pane.unmount()
 })
 
@@ -1550,8 +1563,8 @@ test('the pane marks every step after the one that ends the walk', async ($, on)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
   expect(await pane.find({ text: /^1\. claude-opus-5-5 \(Claude\) · quota unknown$/ })).toBeDefined()
-  expect(await pane.find({ text: /^2\. claude-sonnet-5-5 \(Claude\) · won’t run after step 1$/ })).toBeDefined()
-  expect(await pane.find({ text: /^3\. gpt-6-sol \(Codex\) · won’t run after step 1$/ })).toBeDefined()
+  expect(await pane.find({ text: /^2\. claude-sonnet-5-5 \(Claude\) · stops after step 1$/ })).toBeDefined()
+  expect(await pane.find({ text: /^3\. gpt-6-sol \(Codex\) · stops after step 1$/ })).toBeDefined()
   await pane.unmount()
 })
 
@@ -1574,7 +1587,7 @@ test("a session signed in directly gets a settings control, and its pane shows t
     expect(await ui.find({ key: 'settings' })).toBeDefined()
     await ui.unmount()
     const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT } as never)
-    expect(await pane.find({ text: /signs in to Claude directly/ })).toBeDefined()
+    expect(await pane.find({ text: /direct login/ })).toBeDefined()
     expect(await pane.find({ text: /^A switch asks first$/ })).toBeDefined()
     await pane.unmount()
   }
@@ -1585,7 +1598,7 @@ test("without quota data from the proxy the pane still shows the band's settings
   failure = { value: { status: 404, ok: false, headers: {}, text: '' } }
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
-  expect(await pane.find({ text: /Proxy has no Quota Pilot band route \(HTTP 404\) · Install or enable the plugin/ })).toBeDefined()
+  expect(await pane.find({ text: /Enable Quota Pilot/ })).toBeDefined()
   expect(await pane.find({ text: /^Handoff suggested$/ })).toBeDefined()
   await pane.unmount()
 })
@@ -1694,18 +1707,18 @@ test('a session on a resting account is warned of its move, which counts as cold
   await cards.unmount()
   snapshot = resting(true)
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^! d••• resting after 2 failures · moves to k••• \(7% used\) on the next turn/)
+  expect(await rowText($)).toMatch(/^! d••• · resting · Likely next k•••/)
   // The cache card counts the move's turn as cold.
   cards = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
-  expect(await cards.find({ text: /^resting, back in 4m$/ })).toBeDefined()
+  expect(await cards.find({ text: /^resting · back in 4m$/ })).toBeDefined()
   expect(await cards.find({ text: /^rewrites 412k ≈\$3\.30$/ })).toBeDefined()
   await cards.unmount()
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, false) })
-  expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! d••• resting · moves to k••• next turn/)
+  expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! d••• · resting · Likely next k•••/)
   await narrow.unmount()
   // The pane says why it rests and when it is tried again, as for a limited account.
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
-  expect(await pane.find({ text: /^Max 20x · resting after 2 failures, back in 4m$/ })).toBeDefined()
+  expect(await pane.find({ text: /^Max 20x · back in 4m$/ })).toBeDefined()
   await pane.unmount()
 })
 
@@ -1720,10 +1733,10 @@ test('a session whose retry got no answer is warned of its move, which counts as
     sessions: { s1: { ...SNAP.sessions.s1!, switch_imminent: true, switch_reason: 'got no answer', next_auth_id: 'claude-k', takeover: 'claude-k' } },
   }
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^! d••• got no answer · moves to k••• \(7% used\) on the next turn/)
+  expect(await rowText($)).toMatch(/^! d••• · No answer · Likely next k•••/)
   // It fits 80 columns; narrower, its short form.
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(60, false) })
-  expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! d••• got no answer · moves next turn/)
+  expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! d••• · No answer · Likely next k•••/)
   await narrow.unmount()
   const cards = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
   expect(await cards.find({ text: /^rewrites 412k ≈\$3\.30$/ })).toBeDefined()
@@ -1880,7 +1893,7 @@ describe('the live rows', () => {
       expect(facts.model).toBe(model.replace('[1m]', ''))
       expect(facts.ctx?.window).toBe(700_000)
       expect(facts.controls.unroute).toBeUndefined()
-      expect(facts.top).toBeNull()
+      expect(facts.top?.title).toBe(facts.cache.cold ? 'Next turn starts cold' : undefined)
       expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.some(a => a.key === 'unroute')).toBe(false)
       if (model === 'claude-sonnet-5-5') {
         expect(facts.cache.cost).toEqual({ cold: 0.64, warm: 0.016 })
@@ -1897,7 +1910,7 @@ describe('the live rows', () => {
       expect(facts.controls.unroute).toBeDefined()
       expect(facts.top?.title).toContain('on opus-5-5')
       expect(nextTurn(i).cold).toBeNull()
-      expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('back to fable-5-2')
+      expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('Back to fable-5-2')
     }
     for (const from of [undefined, '']) {
       const manual: Snap = { ...snap, sessions: { s1: { ...snap.sessions.s1!, route: { ...route, from, auto: false } } } }
@@ -1914,9 +1927,9 @@ describe('the live rows', () => {
       expect(facts.route).toBe('')
       expect(facts.model).toBe(route.from)
       expect(facts.ctx?.window).toBe(700_000)
-      expect(facts.top?.title).toBe(route_note)
+      expect(facts.top?.title).toBe(route_note ? 'Route paused' : facts.cache.cold ? 'Next turn starts cold' : undefined)
       expect(facts.controls.unroute).toBeDefined()
-      expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('back to fable-5-2')
+      expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('Back to fable-5-2')
     }
   })
 
@@ -2065,7 +2078,7 @@ const applied = (clock: MockClock) => {
 
 /** The session's account read as used up: it moves to k••• once d••• refuses. */
 const USED_UP: Snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, switch_imminent: true, switch_reason: 'weekly quota used up', next_auth_id: 'claude-k' } } }
-const USED_UP_ROW = '! weekly quota used up on d••• · moves to k••• (7% used) once d••• stops answering '
+const USED_UP_ROW = '! d••• · Quota used up · Likely next k••• '
 
 test('a switch that worked says so for 5 s and goes without a press; a command on its way has no ok', async ($, on) => {
   const clock = stubSession(on, SNAP)
@@ -2155,7 +2168,7 @@ test('a done notice nobody dismissed does not cover an unreachable proxy', async
   failure = { deny: 'connect ECONNREFUSED 127.0.0.1:8317' }
   await clock.advance(10_000)
   // The network's own words, without the host's name for the call (Claude Code 2.1.323).
-  expect(await rowText($)).toBe('! Cannot reach the proxy · connect ECONNREFUSED 127.0.0.1:8317 ')
+  expect(await rowText($)).toBe('! Connection failed · Retry ')
 })
 
 test('a done notice nobody dismissed does not cover a running retry', async ($, on) => {
@@ -2213,7 +2226,7 @@ test('ok on the fallback note and on the move note, in turn: neither comes back'
   }
   expect(await rowText($)).toMatch(/^↪ fable-5-2 used up · on opus-5-5/)
   await ok()
-  expect(await rowText($)).toBe('↪ Switched d••• → k••• · d••• Weekly Fable quota used upok')
+  expect(await rowText($)).toBe('↪ Switched d••• → k••• · d••• quota used upok')
   await ok()
   expect(await rowText($)).toBe('')
   await clock.advance(10_000)
@@ -2296,18 +2309,18 @@ describe('a notice and the warnings', () => {
   const takeover: Snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, takeover: 'claude-k' } } }
   /** Each warning a notice must not cover, with how its row begins. */
   const warnings: [string, Parameters<typeof top>[1], RegExp][] = [
-    ['a read error', { bandError: { kind: 'network', message: 'connect ECONNREFUSED' } }, /^Cannot reach the proxy · connect ECONNREFUSED/],
-    ['an HTTP error', { bandError: { kind: 'status', status: 404 } }, /^Proxy has no Quota Pilot band route \(HTTP 404\)/],
-    ['an invalid snapshot', { bandError: { kind: 'body' } }, /^Band and plugin versions differ/],
+    ['a read error', { bandError: { kind: 'network' } }, /^Connection failed · Retry/],
+    ['an HTTP error', { bandError: { kind: 'status', status: 404 } }, /^Enable Quota Pilot/],
+    ['an invalid snapshot', { bandError: { kind: 'body' } }, /^Waiting for a fresh reading/],
     ['a running retry', { snap: retrying(NOW, 10_000), step: { startedAt: NOW - 20_000, contentAt: 0 } }, /^d••• lost its connection · retrying it/],
-    ["the plugin's warning", { snap: USED_UP }, /^weekly quota used up on d•••/],
+    ["the plugin's warning", { snap: USED_UP }, /^d••• · Quota used up/],
     ['the hang watch', { snap: takeover, step: { startedAt: NOW - 45_000, contentAt: 0 } }, /^no answer for 45s/],
     ['a cold next turn', { cold: true }, /^Next turn starts cold/],
   ]
 
   test('completed notices immediately yield to every warning, even with time left', () => {
     for (const [name, world, row] of warnings) {
-      for (const notice of [HANDED, 'Switch to k•••: done', 'Switch to k•••: rejected', 'Switch to k•••: no answer from the proxy; is it running?', 'Switch to k•••: the proxy restarted before confirming it']) {
+      for (const notice of [HANDED, 'Switch to k•••: done', 'Switch to k•••: rejected', 'Switch to k••• · Unconfirmed. Check again.', 'Switch to k•••: the proxy restarted before confirming it']) {
         expect(top({ notice }, world)?.title, name).toMatch(row)
         expect(top({ notice, noticeLife: { text: notice, short: '', until: NOW + 5_000 } }, world)?.title, name).toMatch(row)
       }
@@ -2317,11 +2330,11 @@ describe('a notice and the warnings', () => {
     expect(top({ noticeLife: { text: HANDED, short: '', until: NOW } })).toBeNull()
   })
 
-  test('something running or a command on its way stays on top of every warning', () => {
+  test('a live warning stays above a pending command', () => {
     const sending = { id: 'c1', text: 'Switch to k•••', boot: 'b1', at: NOW - 30_000 }
-    for (const [name, world] of warnings) {
-      expect(top({ busy: true }, world), name).toMatchObject({ key: 'notice', busy: true, close: undefined })
-      expect(top({ notice: 'Switch to k•••…', pending: [sending] }, world), name).toMatchObject({ key: 'notice', title: 'Switch to k•••…', close: undefined })
+    for (const [name, world, pattern] of warnings) {
+      expect(top({ busy: true }, world)?.title, name).toMatch(pattern)
+      expect(top({ notice: 'Switch to k•••…', pending: [sending] }, world)?.title, name).toMatch(pattern)
     }
   })
 
@@ -2352,7 +2365,7 @@ test('a /band the proxy never answers gives up after 3 s: the step returns, the 
   await clock.advance(1)
   expect(step.returned).toBe(true)
   await step.done
-  expect(await rowText($)).toBe('! Cannot reach the proxy · no answer within 3s ')
+  expect(await rowText($)).toBe('! Connection failed · Retry ')
   // The single flight is free: the next periodic read is made, and a good answer clears the error.
   hang = undefined
   await clock.advance(10_000)
@@ -2372,7 +2385,7 @@ test('a model list the proxy never answers gives up after 3 s: the read of /band
   expect(bandReads).toBe(reads + 1)
   // The band shows quota, and the switch menu its accounts.
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /next up: k••• 7% used/ })).toBeDefined()
+  expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
   await ui.press({ key: 'switch' })
   expect(await ui.find({ key: 'to-claude-k' })).toBeDefined()
   await ui.unmount()
@@ -2420,7 +2433,7 @@ for (const [endpoint, withCommand] of [['/band', false], ['/band', true], ['/v1/
     expect(calls - initial).toBe(3)
     expect(open).toBe(3)
     expect(peak).toBe(3)
-    if (endpoint === '/band') expect(await rowText($)).toBe('! Cannot reach the proxy · no answer within 3s ')
+    if (endpoint === '/band') expect(await rowText($)).toBe('! Connection failed · Retry ')
     holding = false
     releases.shift()!()
     await clock.settle()
@@ -2621,7 +2634,7 @@ test('a change of base URL in a running session starts over', async ($, on) => {
 
 // ---- next up names an account that can take the session's model ----
 
-test("the Accounts tile's next up and the switch menu name the same accounts, with the same week", async ($, on) => {
+test("the Accounts tile gives coverage and the menu shows eligible targets", async ($, on) => {
   const [d, k] = SNAP.providers.claude!.credentials as [SnapCred, SnapCred]
   const fableWeek = (remaining: number) => ({ kind: '7d_fable', label: 'Weekly Fable', remaining, reset_at: iso(50 * H), observed_at: iso(-60_000), stale: false })
   // A Fable session: k•••'s Fable week is used up (its plain week at 7%), x•••'s at 60%.
@@ -2638,12 +2651,12 @@ test("the Accounts tile's next up and the switch menu name the same accounts, wi
   selectedModel = 'claude-fable-5-2'
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /next up: x••• 60% used/ })).toBeDefined()
+  expect(await ui.find({ text: /Weekly · 3\/3/ })).toBeDefined()
   expect(await ui.find({ text: /next up: k•••/ })).toBeUndefined()
   await ui.press({ key: 'switch' })
-  expect((await ui.find({ key: 'to-claude-x' }))?.text).toMatch(/x••• 60% used/)
+  expect((await ui.find({ key: 'to-claude-x' }))?.text).toMatch(/x••• · Weekly Fable · 60% used/)
   expect(await ui.find({ key: 'to-claude-k' })).toBeUndefined()
-  expect(await ui.find({ text: /^k••• Weekly Fable used up, back in 2d 2h$/ })).toBeDefined()
+  expect(await ui.find({ text: /^k••• back in 2d 2h$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2664,7 +2677,7 @@ describe('stop reasons', () => {
 
   test('a new session and a session the proxy has seen get the same row, for the model the band asks about', () => {
     const fresh: Snap = { ...SNAP, sessions: {}, stop: cooling }
-    const want = 'Proxy cooldown. Earliest retry ' + new Date(NOW + 180_000).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) + '.'
+    const want = 'Proxy cooldown · Earliest retry ' + new Date(NOW + 180_000).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     expect(top(fresh)?.title).toBe(want)
     expect(top(fresh)?.tone).toBe('warn')
     expect(top(fresh)?.acts).toEqual([]) // nothing to press, and nothing to dismiss: it goes when it stops being true
@@ -2682,14 +2695,14 @@ describe('stop reasons', () => {
     const resting = { ...cooling, code: 'all_resting', reason: 'every account offered is resting', retry_at: new Date(at).toISOString() }
     for (const sessions of [{}, SNAP.sessions]) {
       const row = top({ ...SNAP, sessions, stop: resting }, SESSION, at - 8 * 60_000)
-      expect(row?.title).toBe('All accounts resting. Earliest retry 14:25. Starting now may still use a resting account.')
+      expect(row?.title).toBe('All resting · may still start · Earliest retry 14:25')
       expect(row?.acts).toEqual([])
     }
     expect(top({ ...SNAP, sessions: {}, stop: resting }, SESSION, at)?.title).not.toContain('14:25')
     // Seconds past the minute round up, as the plugin's reason says it: never a minute early.
     const late = { ...resting, retry_at: new Date(at + 37_000).toISOString() }
     expect(top({ ...SNAP, sessions: {}, stop: late }, SESSION, at - 8 * 60_000)?.title).toBe(
-      'All accounts resting. Earliest retry 14:26. Starting now may still use a resting account.'
+      'All resting · may still start · Earliest retry 14:26'
     )
   })
 
@@ -2703,12 +2716,12 @@ describe('stop reasons', () => {
       [{ ...SESSION, zhTW: true }, '無法驗證這段對話，因此不提供改用 Codex。'],
     ] as const) {
       const row = top(unverified, sess)
-      expect(row?.title).toBe(`Proxy cooldown. Earliest retry ${retry}.`)
+      expect(row?.title).toBe(`Proxy cooldown · Earliest retry ${retry}`)
       expect(row?.detail).toBe(detail)
       expect(row?.wrap).toBe(true)
     }
     const noted: Snap = { ...unverified, sessions: { s1: { ...unverified.sessions.s1!, route_note: 'gpt-6-sol cannot take this conversation' } } }
-    expect(top(noted)?.title).toBe('gpt-6-sol cannot take this conversation')
+    expect(top(noted)?.title).toBe('Route paused')
     expect(top(noted)?.acts.map(a => a.label)).toEqual(['hand off'])
     expect(top({ ...SNAP, stop: cooling })?.detail).toBe('')
   })
@@ -2726,7 +2739,7 @@ describe('stop reasons', () => {
       ['a mapped route', menu, { ...q, status: 'accepted' }],
       ['a paused mapped route', menu, { ...q, status: 'suspended' }],
     ]
-    for (const [sess, label] of [[SESSION, 'back'], [{ ...SESSION, zhTW: true }, '換回原模型']] as const) {
+    for (const [sess, label] of [[SESSION, 'Back to requested model'], [{ ...SESSION, zhTW: true }, '換回原模型']] as const) {
       for (const [name, route, fallback] of routes) {
         const doc: Snap = {
           ...SNAP,
@@ -2815,7 +2828,7 @@ test('both ways to move and back stay as they were beside a stop, and after a li
     await ui.press({ key: 'unroute' })
     await ui.unmount()
   }
-  await walk('codex-b', /^.*Rate limited. Earliest retry/)
+  await walk('codex-b', /^.*Rate limited · Earliest retry/)
   expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6-astra', session: 's1' }, { action: 'unroute', session: 's1' }])
   // The proxy's list changes: b••• leaves, c••• comes, and the stop becomes the proxy's cooldown. It
   // acknowledges both commands (the session stays routed, as a refusal would leave it), whose notes
@@ -2867,7 +2880,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(commands[0]).toMatchObject({
       action: 'extra_usage', session: 's1', auth_id: payer.id, generation: 0, boot_id: 'b1', model: selectedModel,
     })
-    expect(await ui.find({ text: /Prefer k••• once · expires in 10 minutes/ })).toBeDefined()
+    expect(await ui.find({ text: /Pending · k••• · expires in 10 minutes/ })).toBeDefined()
     expect(await ui.find({ text: /: done/ })).toBeUndefined()
     expect(await ui.find({ text: /d•••/ })).toBeDefined()
     expect([...forks, ...submitted, ...filled, ...runs]).toHaveLength(0)
@@ -3156,11 +3169,12 @@ for (const [lang, words] of [
   })
 }
 
-// The terminal and desktop band word their rows in English or Traditional Chinese (docs/band.md).
+// Both surfaces draw the same localized reminder.
 // A narrow band keeps what the warning is about in the row's short form.
 const EN_REMINDER = [/Low quota.*5h · 12% left · 1m ago/, /Low · 5h 12% · 1m ago/, /left/] as const
 for (const [lang, [full, short, longOnly]] of [
-  ['en', EN_REMINDER], ['zh-CN', EN_REMINDER],
+  ['en', EN_REMINDER], ['zh-CN', [/额度偏低.*5 小时 · 剩余 12% · 1 分钟前/, /额度偏低 · 5 小时 12% · 1 分钟前/, /剩余/]],
+  ['ru', [/Мало квоты.*5 ч · Осталось 12% · 1 мин назад/, /Мало квоты · 5 ч 12% · 1 мин назад/, /Осталось/]],
   ['zh-TW', [/額度偏低.*5 小時 · 剩餘 12% · 1 分鐘前/, /額度偏低 · 5 小時 12% · 1 分鐘前/, /剩餘/]],
 ] as const) {
   for (const surface of ['desktop', 'terminal'] as const) {
@@ -3182,7 +3196,7 @@ for (const [lang, [full, short, longOnly]] of [
       const row = async () => (await ui.find({ key: 'alert' }))?.text ?? ''
       expect(await row()).toMatch(full)
       // The same dismiss control as every other alert on the band, in the row's language.
-      const ok = lang === 'zh-TW' ? '知道了' : surface === 'desktop' ? 'Ok' : 'ok'
+      const ok = lang === 'ru' ? 'ОК' : lang.startsWith('zh') ? '知道了' : surface === 'desktop' ? 'Ok' : 'ok'
       expect((await ui.find({ key: 'reminder-ok' }))?.text).toBe(ok)
       await ui.press({ key: 'reminder-ok' })
       await clock.advance(20_000)
@@ -3202,10 +3216,11 @@ for (const [lang, [full, short, longOnly]] of [
   }
 }
 
-// Like every other band row, the question is English unless the locale is Traditional Chinese.
-const EN_OFFER = ['Keep current model', 'full history', 'cache', '“back”', 'Kept current model'] as const
+// Check the history and cache warning before decline in every client locale.
+const EN_OFFER = ['Keep current model', 'full history', 'cache', '“Back to requested model”', 'Kept current model'] as const
 for (const [lang, [keep, history, cache, back, kept]] of [
-  ['en', EN_OFFER], ['zh-CN', EN_OFFER], ['ru', EN_OFFER],
+  ['en', EN_OFFER], ['zh-CN', ['沿用当前模型', '完整对话记录', '缓存', '换回原模型', '已沿用当前模型']],
+  ['ru', ['Оставить модель', 'историю диалога', 'Кэш', 'Вернуть модель', 'Модель сохранена']],
   ['zh-TW', ['沿用目前模型', '完整對話紀錄', '快取', '換回原模型', '已沿用目前模型']],
 ] as const) {
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -3311,4 +3326,33 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await ui.unmount()
     })
   }
+}
+
+for (const [lang, last, next, stale, stop] of [
+  ['en', 'Last', 'Next', 'stale', 'All resting'],
+  ['zh-TW', '上一輪', '下一輪', '過期', '全部暫停'],
+  ['zh-CN', '上一轮', '下一轮', '过期', '全部暂停'],
+  ['ru', 'Последний', 'Следующий', 'устарело', 'Все отдыхают'],
+] as const) for (const surface of ['desktop', 'terminal'] as const) {
+  test(`${surface} ${lang} keeps the actual account and limiting reading while busy`, async ($, on) => {
+    const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+    snap.sessions.s1!.served_auth_id = 'claude-k'
+    const cred = snap.providers.claude!.credentials[0]!
+    cred.windows.push({ ...cred.windows[0]!, kind: '30d', label: '30d', remaining: .03, stale: true })
+    cred.limiting_window = '30d'
+    snap.stop = { code: 'all_resting', reason: '', retry_at: iso(600000), model: 'claude-opus-5-5', qualified: false }
+    stubSession(on, snap, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+    for (const width of [40, 160]) {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(width, width === 40) })
+      const tree = JSON.stringify(await ui.drawn())
+      expect(tree).toContain(`${last} k•••`)
+      expect(tree).toContain(`${next} d•••`)
+      expect(tree).toContain('30d')
+      expect(tree).toContain('97%')
+      expect(tree).toContain(stale)
+      expect((await ui.find({ key: 'alert' }))?.text).toContain(stop)
+      await ui.unmount()
+    }
+  })
 }

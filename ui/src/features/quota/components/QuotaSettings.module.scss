@@ -917,7 +917,7 @@ ul.localSteps {
 }
 
 // A copied text and its Copy button, kept together. The text keeps its lines as copied and
-// scrolls inside its box on a narrow screen, never the page.
+// wraps visually on a narrow screen.
 .localCopy {
   display: flex;
   flex-direction: column;
@@ -927,6 +927,8 @@ ul.localSteps {
 
   .yaml {
     align-self: stretch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }
 

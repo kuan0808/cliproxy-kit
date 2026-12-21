@@ -285,3 +285,14 @@ func TestValidWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestClientReadingsKeepTheLimitingMonth(t *testing.T) {
+	p := newPool()
+	p.codexAccount("x", weekAndMonth)
+	for _, view := range []*ProviderView{p.s.BuildForBand("", astra, "").Providers["codex"], p.s.Owned("", "", "", nil).Pool["codex"]} {
+		c := view.Credentials[0]
+		if c.LimitingWindow != "30d" || len(c.Windows) != 2 || c.Windows[1].Kind != "30d" || c.Windows[1].Coverage != "measured" || c.Windows[1].Remaining > .101 || c.Credits != nil {
+			t.Fatalf("expected the masked 90%% used month beside the week: %+v", c.Windows)
+		}
+	}
+}

@@ -8,6 +8,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { BandError, CacheInfo, Live, ModelInfo, Move, Pending, SessionAbout, SessionInfo, Snap, UiState } from '../types'
 import { desktopBand, lengthBar } from './desktop'
+import { translate } from './copy'
 import { clientLocale, sendingText } from './extra'
 import {
   C,
@@ -19,7 +20,6 @@ import {
   lacksFiveHour,
   movedKey,
   parseModels,
-  networkReason,
   readBand,
   repoOf,
   routeFor,
@@ -272,14 +272,22 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     try {
       const r = await fetchInTime($, bandUrl, headers, command)
       ;({ snap, error } = readBand(r.status, r.text))
-    } catch (err) {
-      error = { kind: 'network', message: networkReason(err instanceof Error ? err.message : String(err)) }
+    } catch {
+      error = { kind: 'network' }
     }
     if (snap) answeredBy = url
     // A command whose read ended without a snapshot goes with the next read. One whose read gave up
     // while its request is still open may yet arrive: it goes back only if that request ends so
     // (fetchInTime).
-    if (command && !snap && !commandInFlight) putBack(command)
+    const lost = error && (error.kind === 'body' || error.kind === 'status' && [401, 403, 404].includes(error.status))
+    if (lost) {
+      answeredBy = ''
+      seen.snap = null
+      outbox.length = 0
+      await update($, snapA, () => null)
+      await setUi($, { confirm: '', switchStep: '', move: null })
+    }
+    if (command && !snap && !lost && !commandInFlight) putBack(command)
     if (snap) seen.snap = snap
     // A read that fails keeps the last snapshot beside the reason.
     const old = await read($, snapA)
@@ -473,7 +481,7 @@ const moveTarget = (move: Move) => (move.action === 'switch' ? move.fields.auth_
 async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
   const [sess, snap, bandError, cache] = await Promise.all([read($, sessA), read($, snapA), read($, bandErrorA), read($, cacheA)])
   if (!snap || bandError) {
-    await say($, bandError ? bandErrorText(bandError) : W.pluginDown, true, { confirm: '', move: null })
+    await say($, bandError ? bandErrorText(bandError, translate(sess.clientLocale)) : translate(sess.clientLocale)('Enable Quota Pilot'), true, { confirm: '', move: null })
     return
   }
   const offer = move.offer
@@ -506,7 +514,7 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
     command_id: id, session: session ?? sess.id, boot_id: snap.boot_id,
     created_at: new Date(at).toISOString(), action: move.action, ...move.fields, generation: extra?.generation ?? offer?.generation,
   }
-  const pending: Pending = { id, text: move.text, boot: snap.boot_id, at, offer, ...(extra ? { extra: extra.locale, receipt: { session: extra.session, action: move.action, fields: move.fields, generation: extra.generation } } : {}) }
+  const pending: Pending = { locale: sess.clientLocale, session: offer || extra ? undefined : session ?? sess.id, id, text: move.text, boot: snap.boot_id, at, offer, ...(extra ? { extra: extra.locale, receipt: { session: extra.session, action: move.action, fields: move.fields, generation: extra.generation } } : {}) }
   await update($, uiA, (u: UiState): UiState => ({
     ...u, confirm: '', switchStep: '', move: null, coldDismissed: extra || move.action === 'keep' ? u.coldDismissed : chosen,
     notice: sendingText(pending), noticeIsError: false, pending: [...u.pending, pending],
@@ -599,24 +607,27 @@ const mentionsFile = (text: string) => /(^|\s)@\S/.test(text)
 async function handoffNow($: $T, given: Handoff = {}): Promise<void> {
   const ran = await exclusive(() => runHandoff($, given))
   // Pressed again while one runs, its row says so already once it is under way.
-  if (!ran && !(await read($, uiA)).busy) await say($, W.handoffBusy, true)
+  if (!ran && !(await read($, uiA)).busy) await say($, translate((await read($, sessA)).clientLocale)('Busy. Retry the handoff.'), true)
 }
 
 async function runHandoff($: $T, given: Handoff): Promise<void> {
   const then = { ...given }
   let handedOff = false
+  const locale = (await read($, sessA)).clientLocale
+  const local = locale && locale !== 'en'
+  const t = translate(locale)
   let saved = ''
   try {
     const [sess, cache, before] = await Promise.all([read($, sessA), read($, cacheA), read($, uiA)])
     const prompt = await handoffPrompt($, sess.home)
     // The message for the new session is kept in the band's state, so a reload can give it back.
-    await setUi($, { busy: true, confirm: '', move: null, held: then.held ?? '', notice: W.writingNote(prompt.own), noticeIsError: false })
+    await setUi($, { busy: true, confirm: '', move: null, held: then.held ?? '', notice: local ? t('Writing summary…') : W.writingNote(prompt.own), noticeIsError: false })
     const tail = cache.lastAnswer ? `\n\nYour latest reply, which may be missing from this request, was:\n${cache.lastAnswer.slice(0, 6000)}` : ''
     const next = then.held ? `\n\nThe new session gets this message from the user right after the note:\n${then.held}` : ''
     forking = true
     const r = await $.model.fork({ prompt: prompt.text + tail + next }).finally(() => { forking = false })
     if (!r.isAnswered || !r.text.trim()) {
-      await setNotice($, W.noNote(r.isAnswered ? 'empty' : r.reason), true)
+      await setNotice($, t('No summary. Conversation kept.'), true)
       return
     }
     // The session's short id and the local time: short enough to read in a notice.
@@ -627,7 +638,7 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
     const shown = sess.home && path.startsWith(sess.home) ? `~${path.slice(sess.home.length)}` : path
     await $.fs.write(path, r.text)
     if ((await $.fs.read(path)) !== r.text) {
-      await setNotice($, W.noteNotSaved, true)
+      await setNotice($, local ? t('Conversation kept') : W.noteNotSaved, true)
       return
     }
     saved = shown
@@ -635,7 +646,7 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
     // resume meanwhile), and not one that went on while the note was written.
     const [id, after] = await Promise.all([$.session.id(), read($, uiA)])
     if (id !== sess.id || after.turns !== before.turns || mainTurn) {
-      await setNotice($, W.noteKept(shown, 'changed'), true)
+      await setNotice($, local ? `${t('Summary saved')} · ${shown} · ${t('Conversation kept')}` : W.noteKept(shown, 'changed'), true)
       return
     }
     // The /clear runs once the session is idle, and ends one conversation: two ended meanwhile
@@ -646,7 +657,7 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
     await $.command.run({ command: 'clear' })
     const fresh = await $.session.id()
     if (fresh === sess.id || generation > gen + 1) {
-      await setNotice($, W.noteKept(shown, fresh === sess.id ? 'not cleared' : 'another first'), true)
+      await setNotice($, local ? `${t('Summary saved')} · ${shown} · ${t('Conversation kept')}` : W.noteKept(shown, fresh === sess.id ? 'not cleared' : 'another first'), true)
       return
     }
     // From here on the note is the only copy of the context: every message names where it is.
@@ -655,13 +666,13 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
     const text = `Continue from this handoff note (saved at ${path}):\n\n${r.text.trim()}${then.held ? `\n\n---\n\n${then.held}` : ''}`
     const sent = !mentionsFile(then.held ?? '') && await $.prompt.submit({ text, asUser: true }).then(s => !s.drop, () => false)
     if (sent) {
-      await setNotice($, W.handedOff(shown), false)
+      await setNotice($, local ? `${t('New conversation')} · ${shown}` : W.handedOff(shown), false)
       return
     }
     const fill = await $.prompt.fill({ text }).catch(() => ({ isFilled: false }))
-    await setNotice($, W.newSession(shown, fill.isFilled), !fill.isFilled)
+    await setNotice($, local ? fill.isFilled ? t('Press Enter to start') : `${t('Summary saved')} · ${shown}` : W.newSession(shown, fill.isFilled), !fill.isFilled)
   } catch (err) {
-    await setNotice($, W.handoffFailed(String(err), saved), true)
+    await setNotice($, saved ? `${t('Summary saved')} · ${saved}` : t('Conversation kept'), true)
   } finally {
     await giveBack($, handedOff ? undefined : then.held)
   }
@@ -696,15 +707,16 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     seen.live = await read($, liveA)
+    const reloaded = translate((await read($, sessA)).clientLocale)('Handoff interrupted. Conversation kept.')
     // A reload stops timers and actions. Return a held message after an interrupted handoff.
     const before = await read($, uiA)
     await update($, cacheA, c => ({ ...EMPTY_CACHE, ...c }))
     await update($, uiA, (u: UiState): UiState => ({
-      ...EMPTY_UI, ...u, busy: false, ...(u.busy ? { notice: W.handoffReloaded } : {}),
+      ...EMPTY_UI, ...u, busy: false, ...(u.busy ? { notice: reloaded } : {}),
       held: u.busy ? u.held : '',
       confirm: CONFIRMS.includes(u.confirm) ? u.confirm : '',
     }))
-    const notice = before.busy ? W.handoffReloaded : before.notice
+    const notice = before.busy ? reloaded : before.notice
     if (before.noticeLife?.text === notice && before.noticeLife.until > await $.clock.now()) {
       redrawAt($, before.noticeLife.until)
     }
@@ -927,17 +939,18 @@ export const register: Register = (on, options) => {
     const [snap, bandError, now0, sess] = await Promise.all([read($, snapA), read($, bandErrorA), read($, nowA), read($, sessA)])
     const now = now0 || Date.now()
     const bar = e.surface === 'desktop' && 'Svg' in els ? lengthBar(els) : cellBar(els)
-    const band = settingsRows(settings)
+    const t = translate(sess.clientLocale)
+    const band = settingsRows(settings, t)
     if (!sess.proxied || !snap) {
       const why = !sess.proxied
-        ? <Text key="why" color={P.dim}>{`This session signs in to Claude directly, not through the proxy: the band shows this account's own limits.${lacksFiveHour(sess.rateLimits) ? ' Its plan has no 5-hour limit.' : ''}`}</Text>
+        ? <Text key="why" color={P.dim}>{[t('direct login'), lacksFiveHour(sess.rateLimits) ? t('No 5-hour limit') : ''].filter(Boolean).join(' · ')}</Text>
         : bandError
-          ? <Text key="why" color={P.orange}>{`No quota data: ${bandErrorText(bandError)}`}</Text>
-          : <Text key="why" color={P.dim}>No quota-pilot snapshot found. Is the proxy plugin running?</Text>
+          ? <Text key="why" color={P.orange}>{bandErrorText(bandError, t)}</Text>
+          : <Text key="why" color={P.dim}>{t('Waiting for a fresh reading')}</Text>
       return quotaPane(els, P, [why], band, e.props.bodyColumns, bar)
     }
-    const accounts = accountsPart(els, P, snap, sessionAccount(snap, sess.id), now, e.props.bodyColumns, bar)
+    const accounts = accountsPart(els, P, snap, sessionAccount(snap, sess.id), now, e.props.bodyColumns, bar, sess.clientLocale)
     const items: SettingRow[] = [...accounts.items, ...band]
-    return quotaPane(els, P, accounts.rows, items, e.props.bodyColumns, bar, snap.last_error)
+    return quotaPane(els, P, accounts.rows, items, e.props.bodyColumns, bar)
   })
 }

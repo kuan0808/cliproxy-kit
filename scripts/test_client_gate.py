@@ -180,17 +180,17 @@ def check_stage(host, name, got):
 
     r = got[f"{name} client quota-session show"]
     lines = r["stdout"].splitlines()
-    listed = [tuple(re.split(r"\s{2,}", line.strip())[1:3]) for line in lines if re.match(r"^  [0-9a-f]{16}  ", line)]
-    listed = [(lab, why.replace("this session \u00b7 ", "")) for lab, why in listed]
-    check(r["exit"] == 0 and lines[0].startswith(f"{SESSION} \u00b7 opus-5-5 \u00b7 on {served} ") and listed == rows(session)
-          and SENT not in r["stdout"],
-          f"{at}: quota-session show: on {served}, the accounts as the band lists them {listed}")
+    targets = [c for c in session['pool']['claude']['credentials'] if c['label'] != served and
+               not c.get('unavailable') and not c.get('same_as') and c['id'] not in session['session'].get('blocked', [])]
+    check(r['exit'] == 0 and served in lines[0] and 'opus-5-5' in lines[0]
+          and all(f"switch {c['id']} --session '{SESSION}'" in r['stdout'] for c in targets)
+          and SENT not in r['stdout'], f"{at}: quota-session show: {served} and eligible targets")
     r = got[f"{name} client quota-session gemini"]
     check(r["exit"] == 2 and not r["paths"] and "Gemini request shows in the Usage page" in r["stderr"],
           f"{at}: quota-session refuses a Gemini session before asking anything")
     r = got[f"{name} client quota-session statusline"]
     words = footer_words(r["stdout"])
-    check(r["exit"] == 0 and words.startswith("Quota Pilot") and "pool only" in words and "x\u2022\u2022\u2022" in words
+    check(r["exit"] == 0 and words.startswith("Quota Pilot") and "Thread not linked" in words and "x\u2022\u2022\u2022" not in words
           and SENT not in words and all(p == "/v0/resource/plugins/quota-pilot/session" for p in r["paths"] or []),
           f"{at}: Codex's footer: {words!r}")
     for doc in (band, session):
@@ -198,14 +198,17 @@ def check_stage(host, name, got):
     return served
 
 
-def normal(v):
+def normal(v, field=None):
     """An answer as two hosts can be held to it: the time keys dropped, ISO instants and the
     loopback port rewritten."""
     if isinstance(v, dict):
-        return {k: normal(x) for k, x in v.items() if k not in ("generated_at", "observed_at", "read_at", "at", "last_seen")}
+        return {k: normal(x, k) for k, x in v.items() if k not in ("generated_at", "observed_at", "read_at", "at", "last_seen")}
     if isinstance(v, list):
         return [normal(x) for x in v]
     if isinstance(v, str):
+        # Each fixture boot signs its own opaque client reference.
+        if field == "selector" and re.fullmatch(r"sel-[a-f0-9]{24}", v):
+            return "sel-BOOT"
         v = re.sub(r"127\.0\.0\.1:\d+", "127.0.0.1:PORT", v)
         return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)", "T", v)
     return v
@@ -229,7 +232,7 @@ def check_bands(answers, now):
         served = labels(snap).get(bound["auth_id"]) if bound else None
         row = now[key]
         check(row["words"] and SENT not in " ".join(row["words"])
-              and (served is None or served in row["words"]), f"band {key} shows the serving account")
+              and (served is None or served in " ".join(row["words"])), f"band {key} shows the serving account")
 
 
 # --- drift: answers no plugin of this build gives ---------------------------------------------
@@ -301,10 +304,10 @@ def check_drift(base, client, tmp):
             ok = show == plain["quota-session show"] and footer == footer_words(plain["quota-session statusline"]["stdout"])
             what = "quota-session and the footer read it as before"
         elif name == "unknown stop code":
-            ok = show["exit"] == 0 and "Quota Pilot \u00b7 a made-up reason" in show["stdout"] and "a made-up reason" in footer
-            what = "quota-session and the footer give the plugin's own sentence"
+            ok = show["exit"] == 0 and "a made-up reason" not in said
+            what = "quota-session and the footer omit unknown prose"
         else:
-            ok = show["exit"] == 3 and "a document this command does not read" in show["stderr"] and footer.startswith("Quota Pilot") \
+            ok = show["exit"] == 3 and "Check proxy address" in show["stderr"] and footer.startswith("Quota Pilot") \
                 and "error" in footer
             what = "quota-session refuses it and the footer shows an error"
         commands_sent = [s for s in Stub.seen if s[0] != "GET" or s[2]]
@@ -329,10 +332,10 @@ def check_drift(base, client, tmp):
         if name == "unknown-fields":
             ok = r == rows_[f"plain {surface}"]
         elif name == "unknown-stop-code":
-            ok = "Quota Pilot \u00b7 a made-up reason" in text
+            ok = "a made-up reason" not in text and bool(r["words"])
         else:
             # The band's own menu and collapse stay; no switch or other action on an account.
-            ok = "not in a form this band reads" in text and "switch" not in [b.lower() for b in r["buttons"]]
+            ok = "Waiting for a fresh reading" in text and not any("switch" in b.lower() for b in r["buttons"])
         check(ok and SENT not in text, f"drift band {key}: {text[:160]!r} {r['buttons']}")
 
 

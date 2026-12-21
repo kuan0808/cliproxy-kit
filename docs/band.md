@@ -10,27 +10,28 @@ Cards while Claude waits, one line while it works:
 
 | On the band | Means |
 | --- | --- |
-| **Account** | The account the proxy gave this session (`expected` before its first request), its plan and the model. |
+| **Account** | The selected account, plan and model. Before the first turn, `expected` marks an estimate. Different serving and selected accounts appear as **Last** and **Next**. |
+| **Limiting window** | The compact band keeps this reading even while busy. An extended limit such as `30d` gets its own card when it limits the model. A stale reading shows its age. |
 | **5-hour**, **Weekly** | That account's use of each window, and when it resets. A plan without a 5-hour limit has no 5-hour tile; `quota` says which limits the plan lacks. The model's own weekly limit takes the Weekly tile, under its name, while it has less left than the week, unless shown separately. |
 | **Weekly Fable** | On a proxied Claude account with no 5-hour limit: Fable's own weekly limit fills the freed place, whatever the session's model and whichever limit has less left. `no separate limit` when the account has none, so Fable draws on the week alone. |
 | **Context** | How full the conversation is. |
 | **Cache** | Time left before the prompt cache goes cold; once cold, what the next turn rewrites and costs. |
-| **Accounts** | Every account's weekly use, and the one a switch or a new session gets next: never one that cannot serve this session's model, with the weekly limit that holds that model back, as the switch menu shows it. [Recovery countdown rules](architecture.md#quota-band). |
+| **Accounts** or **Weekly mean** | Ordinary week coverage, such as 2/3 independent accounts read. A mean appears only for complete readings on comparable plans. Open **Quota** for individual windows. |
 | **The row above** | One thing at a time: a question for you, what came of an action, or a warning (the proxy `retrying` your account or an account `resting`, no answer yet, why the next request cannot be served now, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](architecture.md#quota-band). |
 
 ![Weekly Fable on a Claude account with no five-hour limit](images/fable.png)
 
 | Control | What it does |
 | --- | --- |
-| `switch` | Choose another account, or choose a provider and model. |
+| **Switch account** or **Change model** | Choose another account, or choose a provider and model. |
 | `Prefer` | With a [manual payer rule](architecture.md#manual-extra-usage), prefer the named account for the next standard main turn only. Claude may charge for extra usage. Pressing sends no turn and moves no session. The choice expires in 10 minutes. |
 | `Use <model>` / `Keep current model` | In the [question](#choosing-another-provider) when the requested model is used up: send future turns to that Codex model, or keep the current model for this episode. |
-| `back` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
+| **Back to requested model** | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](configuration.md#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. |
-| `quota` | Each account's 5-hour and weekly windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
+| `quota` | Each account’s windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
 
-**Identify this client.** After a successful Claude turn, open **Switch** and choose
+**Identify this client.** After a successful Claude turn, open **Switch account** or **Change model** and choose
 **Identify this client**. Match the reference in [Settings](configuration.md#claude-extra-usage).
 This works before the first rule. Shared conversations cannot identify a single owner.
 
@@ -40,7 +41,7 @@ The offer is conditional. The proxy checks the actual candidates and standard mo
 Use **Cancel preference** while pending. A refused press says **Not applied** with the reason;
 **Unconfirmed** means no matching receipt came back. The result also appears in
 [`quota-session show` and `watch`](clients.md#in-a-terminal). **OK** hides it locally.
-The preference uses English, Traditional Chinese, Simplified Chinese or Russian.
+The band follows the process locale in English, Traditional Chinese, Simplified Chinese and Russian.
 
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
 that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
@@ -64,7 +65,7 @@ Check the provider and model before choosing.
    need rebuilding. This press is the confirmation.
 2. **Keep current model** declines for this episode. Polling and reopening the band
    leave that choice in place. An expired choice needs a fresh check.
-3. `back` ends the route, even when provider changes are off.
+3. **Back to requested model** ends the route, even when provider changes are off.
 
 An expired choice or an ended route stays with its cause until you press **OK**. A route
 ends by itself when it stops qualifying: you changed the model, quota came back, or the
@@ -75,7 +76,7 @@ model comes back adds that no switch is offered.
 The band never holds or replays a turn. Quota Pilot estimates fit and cannot guarantee
 that all tools will work.
 
-The independent **Switch** menu works even with quota left or no order. It shows the
+The independent account and model menu works even with quota left or no order. It shows the
 latest model in each recognized line, up to three per provider. The current destination
 is disabled. A failed refresh keeps the last successful list. Only the menu asks again
 for a warm cache at your `confirmColdAbove` threshold. With `hand off first`, the band
@@ -98,11 +99,11 @@ answer. Claude Code can resend the turn without the thread. See the
 
 | Situation | What happens | What the band shows |
 | --- | --- | --- |
-| A lost connection or a time-out | Retried once on the same account, at once | `! d••• lost its connection · retrying it, 3s so far · may try k••• next`, then `↪ Stayed on d••• after a lost connection · Retry succeeded; cache kept` |
-| A hang | Retried once on the same account | `! no answer for 45s` while it hangs, then `! d••• hung for 2m 15s · retrying it, 40s so far · may try k••• next` |
-| A failure with a status (HTTP 529, 503, a rate limit) | The proxy pauses the account. The session moves when another account answers | `↪ Switched d••• → k••• · d••• was busy` |
-| A retry that fails too | The session moves if another account answers. After a retry with no answer, the move can happen on your next message | `↪ Switched d••• → k••• · d••• hung for 2m 15s; the retry got no answer`, with `switch back` once the proxy offers d••• again; or first `! d••• got no answer · moves to k••• (3% used) on the next turn` |
-| An account keeps failing | It rests. Its sessions move on their next turn if the proxy offers a non-resting account that can serve the model. | `! d••• resting after 2 failures · moves to k••• (3% used) on the next turn`; the Account card reads `resting, back in 4m` |
+| A lost connection or timeout | One immediate retry on the same account | The cause, elapsed time and possible next account |
+| A hang | One retry on the same account | Time without an answer |
+| Service busy or rate limited | The proxy pauses the account | Cause and retry time when known |
+| A failed retry | Another account may answer | The actual move and a return action when available |
+| Repeated failures | The account rests | Rest and earliest retry time |
 
 > [!NOTE]
 > **If all accounts rest, a new session can still get a resting account.** On every client
@@ -128,12 +129,12 @@ change. None of them says a request was held back: it still goes where the origi
 
 | Reason | The band and `quota-session` |
 | --- | --- |
-| All accounts rest | `All accounts resting. Earliest retry 14:20. Starting now may still use a resting account.` |
-| Accounts held for two or more causes | `No account free now: 1 resting, 1 on proxy cooldown, 1 used up. Earliest retry 14:20. Starting now may still use a resting account.` |
-| Rate limit | `Rate limited. Earliest retry 14:20.` |
-| Proxy cooldown | `Proxy cooldown. Earliest retry 14:20.` |
-| No registration | `Model unavailable. Choose another model.` |
-| Quota exhausted without a reset time | `Quota used up. Reset time unknown. Check again later.` |
+| All accounts rest | `All resting · may still start · Earliest retry 14:20` |
+| Mixed causes | Counts by cause and the earliest retry when known |
+| Rate limit | `Rate limited` |
+| Proxy cooldown | `Proxy cooldown` |
+| No registration | `Model unavailable · choose another` |
+| Quota exhausted without a reset time | `Quota used up · Reset time unknown` |
 
 A rate limit alone says nothing about remaining quota. Choose a model in the Ledger
 before starting a conversation to check availability without sending a model request.

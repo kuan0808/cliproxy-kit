@@ -131,29 +131,49 @@ def stop(code, **more):
     return {'code': code, 'reason': 'the plugin sentence', 'provider': 'claude', 'model': 'claude-opus-5-5', 'qualified': False, **more}
 
 
-# show: the session, its accounts with their ids, each C3 reason as the band words it.
+# The previous turn ran on a different seat. Only B is eligible for a switch.
+changed = json.loads(json.dumps(doc()))
+changed['session'].update(served_auth_id=C, blocked=[C])
+changed['pool']['claude']['credentials'][0].update(limiting_window='30d', windows=[
+    dict(kind='30d', remaining=.04, observed_at=iso(-2430), stale=True),
+    dict(kind='7d', remaining=.9, observed_at=iso(-10))])
+answers[BASE+'session'] = (200, changed)
+code, out, err = run('show', '--session', SESSION)
+check(code == 0 and 'Last c•••' in out and 'Next a•••' in out and '30d' in out and '96% used' in out
+      and 'stale' in out and '40 min ago' in out and 'generation' not in out
+      and f"switch {B} --session '{SESSION}'" in out and C not in out, f'limiting month and target: {out!r}')
+code, out, err = run('switch', C, '--session', SESSION, tty_answer=b'y\n')
+check(code == 1 and len(seen) == 1 and '[y/N]' not in out, 'no blocked switch')
+
+bad_window = json.loads(json.dumps(changed))
+bad_window['pool']['claude']['credentials'][0]['windows'][0]['remaining'] = True
+answers[BASE + 'session'] = (200, bad_window)
+code, out, err = run('show', '--session', SESSION)
+check(code == 3 and not out and 'a•••' not in err, 'an invalid reading cannot name an account')
+
+# Show the current account, eligible commands and each stop reason in the band's words.
 cases = [
     (None, None),
-    (stop('rate_limited', retry_at=iso(59)), 'Rate limited. Earliest retry'),
-    (stop('cooling', retry_at=iso(170)), 'Proxy cooldown. Earliest retry'),
-    (stop('unserved'), 'Model unavailable. Choose another model.'),
-    (stop('disabled'), 'Accounts disabled. Check account settings.'),
-    (stop('no_offer'), 'No account offer available. Check again later.'),
-    (stop('used_up', retry_at=iso(170)), 'Quota used up. Earliest retry'),
-    (stop('retry_unknown'), 'Quota used up. Reset time unknown. Check again later.'),
-    (stop('all_resting', retry_at=iso(480)), 'Starting now may still use a resting account.'),
-    (stop('all_resting', retry_at=iso(-1)), 'All accounts resting. Check again before starting.'),
-    (stop('mixed', counts={'resting': 1, 'cooling': 1, 'used_up': 1}), 'No account free now: 1 resting, 1 on proxy cooldown, 1 used up. Check again before starting. Starting now may still use a resting account.'),
-    (stop('mixed', counts={'rate_limited': 2, 'reset_unknown': 1}), 'No account free now: 2 rate limited, 1 reset unknown. Check again before starting.\n'),
+    (stop('rate_limited', retry_at=iso(59)), 'Rate limited · Earliest retry'),
+    (stop('cooling', retry_at=iso(170)), 'Proxy cooldown · Earliest retry'),
+    (stop('unserved'), 'Model unavailable · choose another'),
+    (stop('disabled'), 'Check account settings'),
+    (stop('no_offer'), 'No account ready · Check again before starting'),
+    (stop('used_up', retry_at=iso(170)), 'Quota used up · Earliest retry'),
+    (stop('retry_unknown'), 'Quota used up · Reset time unknown · Check again before starting'),
+    (stop('all_resting', retry_at=iso(480)), 'All resting · may still start'),
+    (stop('all_resting', retry_at=iso(-1)), 'All resting · may still start · Check again before starting'),
+    (stop('mixed', counts={'resting': 1, 'cooling': 1, 'used_up': 1}), 'None ready · may still start · resting × 1 · Proxy cooldown × 1 · Quota used up × 1 · Check again before starting'),
+    (stop('mixed', counts={'rate_limited': 2, 'reset_unknown': 1}), 'No account ready · Rate limited × 2 · Reset time unknown × 1 · Check again before starting\n'),
     (stop('later'), None),
 ]
 for s, line in cases:
     answers[BASE + 'session'] = (200, doc(stop=s))
     code, out, err = run('show', '--session', SESSION)
-    check(code == 0 and out.startswith(f'{SESSION} · opus-5-5 · on a•••  (generation 0)\n'), f'show heading: {code} {out!r} {err!r}')
+    check(code == 0 and out.startswith('a••• · opus-5-5\n'), f'show heading: {code} {out!r} {err!r}')
     check((line in out) if line else not any(w in out for w in ('the plugin sentence', 'Check again', 'unknown')), f'stop {s and s["code"]}: {out!r}')
-    check(f'  {A}  a•••    this session · ' in out and f'  {B}  b•••    ' in out and 'x•••' not in out, f'accounts listed: {out!r}')
-    check('Switch its next request: quota-session switch <id>' in out, f'switch hint: {out!r}')
+    check(A not in out and B in out and 'x•••' not in out, f'accounts listed: {out!r}')
+    check(f"quota-session switch {C} --session '{SESSION}'" in out, f'switch hint: {out!r}')
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], f'one read, no command: {seen}')
     check(KEY not in out + err, 'the key never shows')
 
@@ -166,10 +186,10 @@ low['session']['reminder'] = {
     'observed_at': iso(-75), 'valid_until': iso(300), 'reset_at': iso(3600),
 }
 answers[BASE + 'session'] = (200, low)
-# Every other line show prints is English, whatever the locale.
+# The reminder and account use the same locale.
 for language in ('en', 'zh-TW'):
     code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': language})
-    check(code == 0 and out.count('Low quota · 7d Opus · 12% left · 1m ago') == 1, f'reminder in {language}: {out!r}')
+    check(code == 0 and out.count('Low quota · 7d Opus · 12% left · 1 min ago' if language == 'en' else '額度偏低 · 7d Opus · 剩餘 12% · 1 分鐘前') == 1, f'reminder in {language}: {out!r}')
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], 'only a session read')
 low['session']['reminder']['valid_until'] = iso(-1)
 code, out, _ = run('show', '--session', SESSION)
@@ -209,10 +229,13 @@ for past, shown in [(37, minute + 60), (0, minute)]:
     at = minute + past
     answers[BASE + 'session'] = (200, doc(stop=stop('all_resting', retry_at=datetime.datetime.fromtimestamp(at, datetime.timezone.utc).isoformat())))
     local = datetime.datetime.fromtimestamp(shown)
-    clock = local.strftime('%H:%M') if local.date() == datetime.date.today() else f"{local.strftime('%b')} {local.day}, {local.strftime('%H:%M')}"
-    for lang in ['en_US.UTF-8', 'zh_TW.UTF-8', 'ru_RU.UTF-8']:
+    clock = local.strftime('%H:%M') if local.date() == datetime.date.today() else local.strftime('%Y-%m-%d %H:%M')
+    for lang, prefix in [('en_US', 'All resting · may still start · Earliest retry'),
+                         ('zh_TW', '全部暫停，仍可能啟動 · 最早可於'),
+                         ('zh_CN', '全部暂停，仍可能启动 · 最早可于'),
+                         ('ru_RU', 'Все отдыхают · запуск возможен · Повтор не раньше')]:
         code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
-        want = f'All accounts resting. Earliest retry {clock}. Starting now may still use a resting account.'
+        want = f'{prefix} {clock}'
         check(want in out and 'nothing was sent' not in out.lower(), f'{lang} +{past}s: {out!r}')
 
 # A route the proxy does not follow is shown with its note.
@@ -221,67 +244,88 @@ kept['session']['route'] = {'provider': 'codex', 'model': 'gpt-6-sol', 'auto': F
 kept['session']['route_note'] = 'Routes to another provider are off in the policy. Use back in the band to return to the model this session asks for.'
 answers[BASE + 'session'] = (200, kept)
 code, out, _ = run('show', '--session', SESSION)
-check(code == 0 and f"  routed to gpt-6-sol\n  {kept['session']['route_note']}\n" in out, f'route not in effect: {out!r}')
+check(code == 0 and 'Route paused · gpt-6-sol' in out and 'policy' not in out, f'route not in effect: {out!r}')
 
 # The session's account gone from the proxy's list, and a session on no account yet.
 gone = doc(stop=stop('all_resting'))
 gone['session']['auth_label'] = ''
 answers[BASE + 'session'] = (200, gone)
 code, out, _ = run('show', '--session', SESSION)
-check(out.startswith(f'{SESSION} · opus-5-5 · on a•••  (generation 0)'), f'listed account: {out!r}')
+check(out.startswith('a••• · opus-5-5'), f'listed account: {out!r}')
 gone['session']['auth_id'] = D
 code, out, _ = run('show', '--session', SESSION)
-check(out.startswith(f'{SESSION} · opus-5-5 · on an account the proxy no longer lists  (generation 0)'), f'account gone: {out!r}')
+check(out.startswith('Removed account · opus-5-5'), f'account gone: {out!r}')
 gone['session']['auth_id'] = ''
 code, out, _ = run('show', '--session', SESSION)
-check(out.startswith(f'{SESSION} · opus-5-5 · on no account yet  (generation 0)'), f'no account yet: {out!r}')
+check(out.startswith('Waiting for first reply · opus-5-5'), f'no account yet: {out!r}')
 
 # The session from QUOTA_SESSION, and show by default.
 code, out, _ = run(env={**ENV, 'QUOTA_SESSION': SESSION})
 check(code == 0 and seen and seen[0][2] == SESSION, 'QUOTA_SESSION and the default verb')
 
-# Another key's session: the reason, the pool, and no switch.
+# Another key's session shows no account or switch.
 answers[BASE + 'session'] = (200, {'schema_version': 1, 'reason': 'not_owned', 'session': None, 'pool': POOL})
 code, out, _ = run('show', '--session', SESSION)
-check(code == 0 and 'No session to show: this key owns no session by that id.' in out and 'Switch is not available' in out and 'codex  x•••' in out, f'not owned: {out!r}')
+check(code == 0 and 'No owned conversation' in out and 'x•••' not in out and 'switch' not in out, f'not owned: {out!r}')
 code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
-check(code == 1 and 'cannot switch: this key owns no session by that id; nothing was sent' in out and all(c is None for *_, c in seen), f'not owned switch: {code} {out!r}')
+check(code == 1 and 'No owned conversation' in out and all(c is None for *_, c in seen), f'not owned switch: {code} {out!r}')
 
 # A switch is asked at a terminal only: from a pipe nothing is sent, not even a read.
 answers[BASE + 'session'] = (200, doc())
 code, out, err = run('switch', B, '--session', SESSION)
-check(code == 2 and 'switch asks you first, at a terminal; nothing was sent' in err and seen == [], f'no terminal: {code} {err!r} {seen}')
+check(code == 2 and 'Confirmation requires a terminal.' in err and seen == [], f'no terminal: {code} {err!r} {seen}')
 
 # No, Ctrl-D or Enter cancels: nothing is sent.
 for typed in (b'n\n', b'\n', b'\x04'):
     code, out, _ = run('switch', B, '--session', SESSION, tty_answer=typed)
-    check(code == 1 and 'Cancelled. Nothing was sent; claude:made-up-session stays on a•••.' in out and all(c is None for *_, c in seen), f'cancel {typed!r}: {code} {out!r} {seen}')
+    check(code == 1 and 'Cancelled' in out and 'stays on' not in out and all(c is None for *_, c in seen), f'cancel {typed!r}: {code} {out!r} {seen}')
 
 # Yes sends the account and the generation read, and says what the proxy answered.
 for answer, code_want, said in [
-    ({'status': 'applied', 'generation': 4}, 0, 'Switched: the next request of claude:made-up-session goes to b••• (generation 4).'),
-    ({'status': 'rejected', 'reason': 'stale_generation', 'generation': 3}, 1, 'Not switched: the session changed after it was read; read it again and choose again. claude:made-up-session stays on a•••.'),
-    ({'status': 'rejected', 'reason': 'account_unavailable', 'generation': 3}, 1, 'Not switched: b••• cannot serve opus-5-5 now. claude:made-up-session stays on a•••.'),
-    ({'status': 'rejected', 'reason': 'unknown_account', 'generation': 3}, 1, 'Not switched: the proxy no longer holds that account. claude:made-up-session stays on a•••.'),
+    ({'status': 'applied', 'generation': 4}, 0, 'Switched to b•••'),
+    ({'status': 'rejected', 'reason': 'stale_generation', 'generation': 3}, 1, 'Conversation changed. Check again.'),
+    ({'status': 'rejected', 'reason': 'account_unavailable', 'generation': 3}, 1, 'Choose another account'),
+    ({'status': 'rejected', 'reason': 'unknown_account', 'generation': 3}, 1, 'account not found'),
 ]:
-    answers[BASE + 'session'] = (200, lambda c, a=answer: doc(generation=3, ack={'command_id': c['command_id'], 'at': iso(0), **a}) if c else doc(generation=3))
+    answers[BASE + 'session'] = (200, lambda c, a=answer: doc(generation=a['generation'], on=B if a['status']=='applied' else A, ack={**c, 'at': iso(0), **a}) if c else doc(generation=3))
     if os.path.exists(STAMP):
         os.remove(STAMP)
     code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
     sent = [c for *_, c in seen if c]
     check(code == code_want and said in out, f'{answer}: {code} {out!r}')
     check(os.path.exists(STAMP) == (code_want == 0), f'only an applied switch touches the status line stamp: {answer}')
-    check(f'Switch {SESSION} to b••• ({B})? ' in out, f'the question names the label and the id: {out!r}')
+    check(f'Switch account to b••• ({B})? ' in out, f'the question names the label and the id: {out!r}')
     check(len(sent) == 1 and sent[0]['action'] == 'switch' and sent[0]['account'] == B and sent[0]['generation'] == 3 and sent[0]['command_id'], f'the command: {sent}')
+
+for wrong in ['boot', 'command', 'generation', 'session', 'account', 'action', 'model', 'target_model', 'changed']:
+    def stale_receipt(command):
+        if not command:
+            return doc(3)
+        d = doc(4, on=B, ack={**command, 'generation': 4, 'at': iso(0), 'status': 'applied'})
+        if wrong == 'boot':
+            d['boot_id'] = 'other'
+        elif wrong == 'session':
+            d['session']['id'] = 'claude:another'
+        elif wrong == 'target_model':
+            d['session']['model'] = 'changed'
+        elif wrong == 'changed':
+            d['session']['auth_id'] = A
+        else:
+            d['ack'][{'command': 'command_id'}.get(wrong, wrong)] = 'other'
+        return d
+    answers[BASE + 'session'] = (200, stale_receipt)
+    code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
+    check(code == 3 and 'Unconfirmed' in out and 'stays on' not in out and len(seen) == 2
+          and not os.path.exists(STAMP), f'{wrong} receipt: {out!r}')
 
 # Only the id show prints: a number or a label is refused before any request, as is a malformed id.
 answers[BASE + 'session'] = (200, lambda c: doc(ack={'command_id': c['command_id'], 'status': 'applied', 'generation': 1, 'at': iso(0)}) if c else doc())
 for want in ('3', 'c•••', 'cccc', C.upper()):
     code, out, _ = run('switch', want, '--session', SESSION, tty_answer=b'y\n')
-    check(code == 2 and 'pass the id quota-session show prints beside the account. Nothing was sent.' in out and '[y/N]' not in out and seen == [], f'{want}: {code} {out!r} {seen}')
+    check(code == 2 and 'Use the ID from show.' in out and '[y/N]' not in out and seen == [], f'{want}: {code} {out!r} {seen}')
 # Another provider's account, or an id the proxy does not list, is refused before anything is sent.
-for want, said in [(X, f'{X} is a Codex account; this command changes no provider. Nothing was sent.'),
-                   (D, f'no Claude account has the id {D}: pass the id quota-session show prints beside the account. Nothing was sent.')]:
+for want, said in [(X, 'Choose the same provider.'),
+                   (D, 'Use the ID from show.')]:
     code, out, _ = run('switch', want, '--session', SESSION, tty_answer=b'y\n')
     check(code == 1 and said in out and all(c is None for *_, c in seen), f'{want}: {out!r}')
 
@@ -289,17 +333,17 @@ for want, said in [(X, f'{X} is a Codex account; this command changes no provide
 # the same account, and the one gone is refused, never another.
 answers[BASE + 'session'] = (200, doc())
 code, out, _ = run('show', '--session', SESSION)
-check(f'  {C}  c•••' in out, f'c shown: {out!r}')
+check(f'c••• · quota-session switch {C}' in out, f'c shown: {out!r}')
 moved = {**POOL, 'claude': {'health': 'healthy', 'credentials': [cred(A, 'a•••', 1), cred(D, 'd•••', 2), cred(C, 'c•••', 3)]}}
-answers[BASE + 'session'] = (200, lambda c: doc(pool=moved, ack={'command_id': c['command_id'], 'status': 'applied', 'generation': 1, 'at': iso(0)}) if c else doc(pool=moved))
+answers[BASE + 'session'] = (200, lambda c: doc(generation=1, on=C, pool=moved, ack={**c, 'status': 'applied', 'generation': 1, 'at': iso(0)}) if c else doc(pool=moved))
 code, out, _ = run('switch', C, '--session', SESSION, tty_answer=b'y\n')
-check(code == 0 and f'Switch {SESSION} to c••• ({C})? ' in out and [c['account'] for *_, c in seen if c] == [C], f'same account after the change: {out!r} {seen}')
+check(code == 0 and f'Switch account to c••• ({C})? ' in out and [c['account'] for *_, c in seen if c] == [C], f'same account after the change: {out!r} {seen}')
 code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
-check(code == 1 and f'no Claude account has the id {B}' in out and all(c is None for *_, c in seen), f'gone account: {out!r} {seen}')
+check(code == 1 and 'Use the ID from show.' in out and all(c is None for *_, c in seen), f'gone account: {out!r} {seen}')
 
 answers[BASE + 'session'] = (200, doc())
 code, out, _ = run('switch', A, '--session', SESSION, tty_answer=b'y\n')
-check(code == 0 and 'is already on a•••' in out and all(c is None for *_, c in seen), f'already: {out!r}')
+check(code == 0 and 'Already selected a•••' in out and all(c is None for *_, c in seen), f'already: {out!r}')
 
 # The address and key as a pair, never over plain http to another machine, no redirect followed.
 code, _, err = run('show', '--session', SESSION, env={})
@@ -310,10 +354,10 @@ code, _, err = run('show', '--session', SESSION, env={'ANTHROPIC_BASE_URL': URL 
 check(code == 0 and seen[0][1] == f'Bearer {KEY}', f'the Anthropic pair: {err!r}')
 answers[BASE + 'session'] = (302, '{}')
 code, _, err = run('show', '--session', SESSION)
-check(code == 3 and 'a redirect is not followed' in err and [p for p, *_ in seen] == [BASE + 'session'], f'redirect: {err!r} {seen}')
+check(code == 3 and 'Check proxy address' in err and [p for p, *_ in seen] == [BASE + 'session'], f'redirect: {err!r} {seen}')
 answers[BASE + 'session'] = (401, '{}')
 code, _, err = run('show', '--session', SESSION)
-check(code == 3 and 'did not accept the key' in err, f'401: {err!r}')
+check(code == 3 and 'Check client sign-in' in err, f'401: {err!r}')
 
 # Usage errors.
 for args in [('show',), ('show', '--session', 'gemini:x'), ('stop', '--session', SESSION), ('switch', '--session', SESSION), ('show', 'x', '--session', SESSION)]:
@@ -461,7 +505,10 @@ os.makedirs(LOOSE)
 git('init', '-q', '-b', 'main', cwd=MAIN)
 git('-c', 'user.name=x', '-c', 'user.email=x@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x', cwd=MAIN)
 git('remote', 'add', 'origin', 'https://made-up:secret@github.com/made-up/web-app.git', cwd=MAIN)
-git('worktree', 'add', '-q', TREE, cwd=MAIN)
+# Represent a second checkout with a gitfile in the isolated fixture.
+os.makedirs(TREE)
+with open(os.path.join(TREE, '.git'), 'w') as gitfile:
+    gitfile.write('gitdir: ' + os.path.join(MAIN, '.git') + '\n')
 OPT_IN = {**ENV, 'QUOTA_SESSION_PROJECT': '1'}
 answers[BASE + 'session'] = (200, doc())
 for where in (MAIN, os.path.join(MAIN, 'src'), TREE):
@@ -489,18 +536,43 @@ check(code == 0 and told == [(BASE + 'session', '', '')], f'outside a repository
 answers[BASE + 'session'] = (200, doc(stop=stop('retry_unknown')))
 # A caught SIGINT resets to default across exec, so watch gets Ctrl-C even when this test inherited an ignore.
 signal.signal(signal.SIGINT, signal.default_int_handler)
-p = subprocess.Popen([sys.executable, SCRIPT, 'watch', '--session', SESSION], env={'PATH': os.environ['PATH'], **ENV}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+p = subprocess.Popen([sys.executable, SCRIPT, 'watch', '--session', SESSION], env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 first = p.stdout.readline() + p.stdout.readline()
 p.send_signal(signal.SIGINT)
-check(p.wait(timeout=10) == 0 and first.decode().endswith(f'{SESSION} · opus-5-5 · on a•••  (generation 0)\n'), f'watch: {first!r}')
+check(p.wait(timeout=10) == 0 and first.decode().endswith('a••• · opus-5-5\n'), f'watch: {first!r}')
 
 answers[BASE + 'session'] = (200, closed)
 p = subprocess.Popen([sys.executable, SCRIPT, 'watch', '--session', SESSION],
-                     env={'PATH': os.environ['PATH'], **ENV}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-first = b''.join(p.stdout.readline() for _ in range(3))
+                     env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+first = b''.join(p.stdout.readline() for _ in range(4))
 p.send_signal(signal.SIGINT)
 check(p.wait(timeout=10) == 0 and b'Skipped' in first and modes[-1] == 'view' and seen[-1][-1] is None,
       f'watch preference: {first!r}')
+# The public TTY must erase the old account on loss of ownership. The second poll
+# returns the same visible facts and must produce neither a redraw nor another command.
+seen.clear()
+answers[BASE + 'session'] = (200, lambda _: doc() if len(seen) < 3 else
+                             {'schema_version': 1, 'reason': 'not_owned', 'session': None, 'pool': POOL})
+master, slave = pty.openpty()
+p = subprocess.Popen([sys.executable, SCRIPT, 'watch', '--session', SESSION],
+                     env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV},
+                     stdin=slave, stdout=slave, stderr=slave)
+os.close(slave)
+output = b''
+deadline = time.monotonic() + 35
+try:
+    while b'No owned conversation' not in output and p.poll() is None:
+        if not select.select([master], [], [], max(0, deadline - time.monotonic()))[0]:
+            break
+        output += os.read(master, 4096)
+finally:
+    p.send_signal(signal.SIGINT)
+    p.wait(timeout=10)
+    os.close(master)
+before, clear, after = output.decode().partition('\033[2J\033[H')
+check(p.returncode == 0 and len(seen) == 3 and all(row[-1] is None for row in seen)
+      and before.count('a•••') == 1 and clear and 'No owned conversation' in after
+      and 'a•••' not in after and 'switch' not in after, f'watch lost ownership: {output!r}')
 server.shutdown()
 if failures:
     sys.exit(f'{len(failures)} failed')

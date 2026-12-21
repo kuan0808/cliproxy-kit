@@ -207,11 +207,14 @@ func TestTheOwnersSwitchIsIdempotentAndGenerationChecked(t *testing.T) {
 	if _, doc := ownedGet(t, s, secondContractKey, "claude:same", switchTo(s, "other", to, generation)); doc.Get("ack.status").Str != "rejected" || doc.Get("ack.reason").Str != core.OwnedNotOwned {
 		t.Fatalf("another key's command = %s", doc.Raw)
 	}
+	wrongBoot := switchTo(s, "restart", to, generation)
+	wrongBoot.BootID, wrongBoot.Session = "previous", "claude:same"
 	stale := generation + 1
 	for _, c := range []struct {
 		cmd    core.OwnedCommand
 		reason string
 	}{
+		{wrongBoot, core.OwnedStale},
 		{switchTo(s, "stale", to, stale), core.OwnedStale},
 		{switchTo(s, "codex", "X", generation), core.OwnedOtherSide},
 		{core.OwnedCommand{CommandID: "nobody", Action: "switch", Account: "0000000000000000", Generation: &generation}, core.OwnedNoAccount},

@@ -4,6 +4,10 @@
 
 [Configuration](#configuration) · [Policy](#policy) · [Band settings](#band-settings)
 
+**Local tools** shows one client at a time under **On this device**. Switching clients keeps
+unfinished inputs in this page. Save and Reset affect proxy settings only. For the Codex footer,
+install from the extracted archive, check with `./setup doctor` and remove with `./setup remove --codex`.
+
 ## Configuration
 
 In Quota Pilot, **Settings** shows the running values while you edit. **Save** writes only
@@ -133,7 +137,7 @@ Switching modes preserves your draft until you save. Saving `manual` or `off` cl
 
 #### Claude extra usage
 
-After one successful main turn, use **Switch** then **Identify this client** in the band
+After one successful main turn, use **Switch account** or **Change model** then **Identify this client** in the band
 or run `quota-session identify --session claude:ID`. In Claude settings choose **Add rule**.
 Match **Verified client** to that reference (`payer_scope`), select the exact model and account
 (`account_reference`) and leave `mode: standard`. Each row of `claude_extra_usage` starts with

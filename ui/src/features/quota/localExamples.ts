@@ -41,8 +41,23 @@ export function cacheTtlFragment(ttl: CacheTtl): string | null {
  * The window the agents' query judges: '' for the weekly document (schema 1), else a schema 2
  * window by its canonical name (scripts/quota-pool.sh, "Schema 2").
  */
-export type PoolWindow = '' | '5h' | '30d';
-export const POOL_WINDOWS: readonly PoolWindow[] = ['', '5h', '30d'];
+export type PoolWindow = string;
+
+export function poolWindows(kinds: string[]): string[] {
+  const names = new Set(['', '5h', '30d']);
+  for (const kind of kinds) {
+    const name = kind.split('#')[0].replace(/^7d_/, '7d@');
+    const duration = /^([1-9]\d{0,8})([dhms])(@[a-z][a-z0-9_-]{0,47})?$/.exec(name);
+    if (duration) {
+      const [, amount, unit] = duration;
+      if (unit !== 'd' && Number(amount) % (unit === 'h' ? 24 : 60) === 0) continue;
+    }
+    if (duration || name === 'day@pacific') {
+      names.add(name);
+    }
+  }
+  return [...names];
+}
 
 export interface PoolChoice {
   /** Models as the proxy lists them for clients; none asks for the accounts alone. */
@@ -52,20 +67,10 @@ export interface PoolChoice {
   window: PoolWindow;
 }
 
-export type PoolProblem = 'floor_needs_model' | 'window_needs_model' | 'floor_range';
+export type PoolProblem = 'window_needs_model' | 'floor_range';
 export type PoolCommand =
   | { ok: true; command: string; args: string[]; example: string }
   | { ok: false; problem: PoolProblem };
-
-/**
- * What a schema 2 call carries for the agent that runs it (scripts/quota-pool.sh, "Schema 2"): the
- * answer is checked with python3 before any floor decision.
- */
-export const POOL_V2_NOTE = [
-  '# Schema 2 needs python3, which checks the answer before it is printed.',
-  '# Exit 3 POOL_SCHEMA_UNSUPPORTED, POOL_RESPONSE_INVALID or',
-  '# POOL_V2_UNAVAILABLE leaves this window unmeasured: never decide on the weekly answer instead.',
-].join('\n');
 
 /** The floor the CLI takes: digits with an optional fraction, 0 to 100. */
 const floorOk = (floor: string) => /^\d{1,3}(\.\d+)?$/.test(floor) && Number(floor) <= 100;
@@ -81,7 +86,7 @@ const shellWord = (word: string) =>
 export function poolCommand({ models, floor: typed, window }: PoolChoice): PoolCommand {
   const floor = typed.trim();
   if (floor && !floorOk(floor)) return { ok: false, problem: 'floor_range' };
-  if (floor && models.length === 0) return { ok: false, problem: 'floor_needs_model' };
+  if (floor && models.length === 0) return { ok: false, problem: 'window_needs_model' };
   if (window && models.length === 0) return { ok: false, problem: 'window_needs_model' };
   const args = [
     ...(window ? ['--schema-version', '2'] : []),
@@ -90,11 +95,11 @@ export function poolCommand({ models, floor: typed, window }: PoolChoice): PoolC
     ...(floor ? ['--floor', floor] : []),
   ];
   const command = ['quota-pool', ...args.map(shellWord)].join(' ');
-  return { ok: true, args, command, example: window ? `${command}\n${POOL_V2_NOTE}` : command };
+  return { ok: true, args, command, example: command };
 }
 
 /** How Codex shows a session: the terminal commands alone, or with the experimental footer too. */
-export type CodexSurface = 'command' | 'codex_statusline';
+export type CodexSurface = 'command' | 'watch' | 'switch' | 'codex_statusline';
 
 /** Where a handoff note's prompt comes from: the band's own, or a file of the reader's. */
 export type HandoffPrompt = 'built_in' | 'local_file';
@@ -106,6 +111,9 @@ export interface LocalChoices {
   cacheTtl: CacheTtl;
   handoffPrompt: HandoffPrompt;
   pool: PoolChoice;
+  client: 'claude' | 'pool' | 'codex' | 'gemini';
+  thread: string;
+  account: string;
   codex: CodexSurface;
 }
 
@@ -115,19 +123,18 @@ export const LOCAL_DEFAULTS: LocalChoices = {
   cacheTtl: 'auto',
   handoffPrompt: 'built_in',
   pool: { models: [], floor: '', window: '' },
+  client: 'claude',
+  thread: '',
+  account: '',
   codex: 'command',
 };
 
-/** The terminal commands for one Codex thread, with its id left for the reader to fill in. */
-export const CODEX_READ = [
-  'quota-session show --session codex:<thread id>',
-  'quota-session watch --session codex:<thread id>',
-].join('\n');
-export const CODEX_SWITCH = 'quota-session switch <account id> --session codex:<thread id>';
-export const CODEX_FOOTER_SETUP =
-  '~/.local/share/cliproxy-kit/quota-session/current/setup install --codex';
-export const CODEX_FOOTER_REMOVE =
-  '~/.local/share/cliproxy-kit/quota-session/current/setup remove --codex';
+export function codexCommand({ codex, thread, account }: LocalChoices) {
+  if (!/^[A-Za-z0-9._:-]{1,240}$/.test(thread) || codex === 'codex_statusline') return '';
+  if (codex === 'switch' && !/^[0-9a-f]{16}$/.test(account)) return '';
+  const verb = codex === 'command' ? 'show' : codex === 'watch' ? 'watch' : `switch ${account}`;
+  return `quota-session ${verb} --session 'codex:${thread}'`;
+}
 
 /**
  * Gemini CLI through the proxy with an API key: the two variables it reads for the Gemini API's

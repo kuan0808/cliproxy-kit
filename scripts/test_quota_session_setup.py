@@ -119,7 +119,7 @@ check(len([ln for ln in lines if ln.strip()]) == 4 and all(ln.split()[1] in name
 tree = archive('0.5.0')
 manifest = json.load(open(os.path.join(tree, 'manifest.json')))
 check(manifest['platform'] == PLATFORM and manifest['version'] == '0.5.0' and set(manifest['files']) == {'bin/quota-session', 'setup'}, f'manifest: {manifest}')
-check(manifest['commands'] == ['show', 'watch', 'switch', 'statusline'], f'commands: {manifest["commands"]}')
+check(manifest['commands'] == ['show', 'watch', 'switch', 'identify', 'prefer', 'cancel-preference', 'statusline'], f'commands: {manifest["commands"]}')
 
 # The bundle: no transfer, confirmation or dismissal command, and its status line only reads.
 h, env = home('bundle')
@@ -128,12 +128,19 @@ code, out = run(exe, '--help', env=env)
 for verb in ('use', 'back', 'dismiss', 'transfer', 'approve', 'confirm'):
     check(f'quota-session {verb}' not in out, f'help offers {verb}')
     c, o = run(exe, verb, '--session', 'codex:t1', env=env)
-    check(c == 2 and 'the commands are show, watch, switch and statusline' in o, f'{verb} is not refused: {c} {o!r}')
+    check(c == 2 and 'show, watch, switch, identify, prefer, cancel-preference and statusline' in o, f'{verb} is not refused: {c} {o!r}')
 code, out = run(exe, '--version', env=env)
 check(code == 0 and out.strip() == 'quota-session 0.5.0', f'version from the archive: {out!r}')
 listing = subprocess.run([exe, 'statusline'], input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n', capture_output=True, text=True, env=env, timeout=30)
 tools = json.loads(listing.stdout)['result']['tools']
 check([t['name'] for t in tools] == ['statusline'] and tools[0]['annotations']['readOnlyHint'], f'statusline tools: {tools}')
+
+for locale, label in [('zh_TW.UTF-8', '檢查'), ('zh_CN', '检查'), ('ru_RU', 'Проверить')]:
+    h, env = home('local ' + locale)
+    env['LANG'] = locale
+    code, out = run(os.path.join(tree, 'setup'), 'install', env=env)
+    check(code == 0 and f"{label} '{setup_in(h)}' doctor" in out and out.count(' remove') == 1,
+          f'localized setup in a path with spaces: {out!r}')
 
 # A damaged archive or another platform's changes nothing.
 h, env = home('damaged')
@@ -155,8 +162,8 @@ h, env = home('install')
 code, out = run(os.path.join(tree, 'setup'), 'install', env=env)
 root = os.path.join(h, 'data', 'cliproxy-kit', 'quota-session')
 check(code == 0 and os.readlink(os.path.join(root, 'current')) == 'versions/0.5.0', f'install: {code} {out!r}')
-check(not os.path.lexists(os.path.join(h, '.local', 'bin', 'quota-session')) and 'install --link' in out, f'linked without --link: {out!r}')
-check('Open /statusline and pick Quota Pilot' in out and 'install --codex' in out, f'no status line steps: {out!r}')
+check(not os.path.lexists(os.path.join(h, '.local', 'bin', 'quota-session')) and 'install --link' not in out, f'linked without --link: {out!r}')
+check('doctor' in out and 'remove' in out and '<thread' not in out and 'install --codex' not in out, f'no status line steps: {out!r}')
 code, out = run(setup_in(h), 'install', '--link', env=env)
 link = os.path.join(h, '.local', 'bin', 'quota-session')
 check(code == 0 and os.readlink(link) == os.path.join(root, 'current', 'bin', 'quota-session'), f'link: {code} {out!r}')
@@ -231,7 +238,7 @@ check(out.strip() == 'quota-session 0.5.0', f'interrupted switch changed the ver
 code, out = run(setup_in(h), 'doctor', env=env)
 check(code == 0 and '0.5.0' in out, f'doctor after interruption: {code} {out!r}')
 code, out = run(os.path.join(archive('0.5.1'), 'setup'), 'install', env=env)
-check(code == 0 and 'The version before, 0.5.0, stays' in out, f'upgrade: {code} {out!r}')
+check(code == 0 and 'Previous version · 0.5.0' in out, f'upgrade: {code} {out!r}')
 check(sorted(n for n in os.listdir(places.versions)) == ['0.5.0', '0.5.1'], f'left behind: {os.listdir(places.versions)}')
 check(run('quota-session', '--version', env=env)[1].strip() == 'quota-session 0.5.1', 'upgrade not in use')
 code, out = run(setup_in(h), 'rollback', env=env)
@@ -270,7 +277,7 @@ else:
     check(code == 0 and text.startswith(mine) and f'command = "{exe}"' in text and KEY not in text, f'register: {code} {out!r} {text!r}')
     check('env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]' in text and '\nenv =' not in text, f'entry: {text!r}')
     check(os.stat(config).st_mode & 0o777 == 0o640, 'config mode changed')
-    check('install --codex' not in out and 'in Codex: 1. Open /experimental' in out and 'Open /statusline and pick Quota Pilot' in out, f'Codex steps after register: {out!r}')
+    check('install --codex' not in out and 'Open /experimental' not in out and '<thread' not in out, f'Codex steps after register: {out!r}')
     with open(config, 'a') as f:
         f.write('\n[tui]\nstatus_line_provider = { server = "quota-pilot", tool = "statusline" }\n')
     code, out = run(setup_in(h), 'install', env=env)

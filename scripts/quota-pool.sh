@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# quota-pool: the quota of every account CLIProxyAPI routes to, read from quota-pilot's /pool
+# quota-pool: model and account readings, read from quota-pilot's /pool
 # resource with a client key of the proxy. Transport only: it sends the request and prints the
 # answer unchanged; quota-pilot decides every figure. Run quota-pool --help for the details.
 # An inherited trace would print the key with the line that hands it to curl.
@@ -12,8 +12,8 @@ Usage: quota-pool [--model <id>]... [--floor <percent>] [--help]
        quota-pool --schema-version 2 [--model <id>]... [--window <name> [--floor <percent>]]
        quota-pool --session <id>
 
-Prints quota-pilot's pool document: every account CLIProxyAPI holds and, for each model asked,
-the accounts that serve it, the weekly quota each has left, and a verdict against the floor.
+Checks the requested model against its weekly quota or a named window.
+A missing, stale or ambiguous reading cannot establish a shortfall.
 
   --model <id>       a model, as the proxy lists it for clients (repeat for more than one)
   --floor <percent>  a percent from 0 to 100; gives each model a verdict, and needs --model
@@ -51,14 +51,8 @@ POOL_RESPONSE_INVALID (its answer does not match this call) and POOL_V2_UNAVAILA
 to check the answer). After any of them the window is unmeasured: never decide on the weekly
 pool instead.
 
-Session (--session) reads quota-pilot's /session resource and nothing else; it sends no command.
-The id is the session's canonical id: claude: and Claude Code's session id, or codex: and the
-Codex thread id. Exit 0 prints the answer as it came: a reading only when it parses, schema_version
-is 1, and it has session and pool. session is that session alone, and only when this key's
-requests were served under it and no other key's were; otherwise it is null and reason says why
-(not_owned, not_verified, ambiguous, unattributed, no_session, no_caller_scope), with pool beside
-it. Exit 3 adds SESSION_NOT_SUPPORTED: the proxy has no session resource;
-nothing is known of the session then, and the band's snapshot cannot say whose it is.
+Session (--session) is read-only. Use claude:ID or codex:ID. Check schema_version 1,
+pool and session. A null session carries a reason. Exit 3 adds SESSION_NOT_SUPPORTED.
 EOF
 }
 
@@ -69,7 +63,37 @@ usage_error() {
 
 # fail prints the one JSON object of exit 3; the address in its text has no userinfo.
 fail() {
-  printf '{"error": %s, "code": "%s", "help": %s}\n' "$(json "$1")" "$2" "$(json "$3")"
+  local error=$1 help=$3
+  case ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} in
+    zh_TW*|zh-TW*|zh_Hant*|zh-Hant*)
+      case $2 in
+        NO_PROXY_URL) error="請檢查代理伺服器網址。"; help="請設定 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。" ;;
+        KEY_OVER_HTTP) error="${shown:-} · 連線未加密。"; help="請使用 HTTPS。" ;;
+        KEY_NOT_ACCEPTED) error="${shown:-} · 用戶端金鑰遭拒。"; help="請使用這台代理伺服器接受的用戶端金鑰。" ;;
+        POOL_V2_UNAVAILABLE) error="${window:+$window · }無法檢查讀值。"; help="請安裝 Python 3。" ;;
+        POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }此時段沒有有效讀值。"; help="請檢查代理伺服器網址並啟用 Quota Pilot。" ;;
+        *) error="${shown:-} · 無法取得讀值。"; help="請檢查代理伺服器網址並啟用 Quota Pilot。" ;;
+      esac ;;
+    zh*)
+      case $2 in
+        NO_PROXY_URL) error="请检查代理服务器地址。"; help="请设置 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。" ;;
+        KEY_OVER_HTTP) error="${shown:-} · 连接未加密。"; help="请使用 HTTPS。" ;;
+        KEY_NOT_ACCEPTED) error="${shown:-} · 客户端密钥被拒绝。"; help="请使用此代理服务器接受的客户端密钥。" ;;
+        POOL_V2_UNAVAILABLE) error="${window:+$window · }无法检查读数。"; help="请安装 Python 3。" ;;
+        POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }该时段没有有效读数。"; help="请检查代理服务器地址并启用 Quota Pilot。" ;;
+        *) error="${shown:-} · 无法获取读数。"; help="请检查代理服务器地址并启用 Quota Pilot。" ;;
+      esac ;;
+    ru*)
+      case $2 in
+        NO_PROXY_URL) error="Проверьте адрес прокси."; help="Задайте QUOTA_POOL_URL и QUOTA_POOL_KEY." ;;
+        KEY_OVER_HTTP) error="${shown:-} · Соединение не зашифровано."; help="Используйте HTTPS." ;;
+        KEY_NOT_ACCEPTED) error="${shown:-} · Ключ клиента отклонён."; help="Используйте ключ клиента, который принимает этот прокси." ;;
+        POOL_V2_UNAVAILABLE) error="${window:+$window · }Проверка недоступна."; help="Установите Python 3." ;;
+        POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }Нет данных за этот период."; help="Проверьте адрес прокси и включите Quota Pilot." ;;
+        *) error="${shown:-} · Не удалось получить данные."; help="Проверьте адрес прокси и включите Quota Pilot." ;;
+      esac ;;
+  esac
+  printf '{"error": %s, "code": "%s", "help": %s}\n' "$(json "$error")" "$2" "$(json "$help")"
   exit 3
 }
 
@@ -188,7 +212,7 @@ if [ "$scheme" = http ] && ! [[ $scheme://$(lower "$authority") =~ ^http://(127\
   fail "the key would cross the network unencrypted to $shown" KEY_OVER_HTTP "use an https address, or set ALLOW_HTTP=1 if the network already encrypts it (a VPN)"
 fi
 # Schema 2's answer is checked before it is printed, by a strict JSON reader of Python's own.
-unmeasured="the window asked is unmeasured until then; do not decide on the weekly pool instead"
+unmeasured="${window:+$window · }No valid reading for this window. Do not use the weekly pool instead."
 if [ "$schema" = 2 ] && ! command -v python3 >/dev/null 2>&1; then
   fail "--schema-version 2 needs python3 to check the answer" POOL_V2_UNAVAILABLE "install Python 3; $unmeasured"
 fi
@@ -219,7 +243,126 @@ if [ "$schema" = 2 ]; then
   # an answer of another schema, 12 for a typed schema 2 error (its message on stdout), else 11.
   # It evaluates nothing it reads.
   read -r -d '' check_v2 <<'PY'
-import json, sys
+import datetime, json, re, sys
+
+def strings(xs):
+    return isinstance(xs, list) and all(isinstance(x, str) and x for x in xs)
+
+def count(n):
+    return type(n) is int and n >= 0
+
+def percentage(n):
+    return type(n) in (int, float) and 0 <= n <= 100
+
+def timestamp(value):
+    if not isinstance(value, str) or 'T' not in value:
+        return False
+    return datetime.datetime.fromisoformat(value.replace('Z', '+00:00')).tzinfo is not None
+
+def duration(name):
+    if name == 'day@pacific':
+        return None
+    match = re.fullmatch(r'([1-9][0-9]{0,8})([dhms])(?:@[a-z][a-z0-9_-]{0,47})?', name)
+    if not match:
+        raise ValueError()
+    n, unit = match.groups()
+    if unit != 'd' and int(n) % (24 if unit == 'h' else 60) == 0:
+        raise ValueError()
+    return int(n) * {'d':86400, 'h':3600, 'm':60, 's':1}[unit]
+
+def scope(w, name):
+    return (type(w['duration_seconds']) is int and w['duration_seconds'] == duration(name)
+            and isinstance(w['scope'], str) and w['scope'] and w['metric'] == 'share'
+            and (w['slot'] is None or isinstance(w['slot'], str)))
+
+def reading(w, name, row):
+    state = w['status']
+    if w['window'] != name or any(w[k] is not None and not timestamp(w[k]) for k in ('read_at', 'reset_at')):
+        return False
+    if row and state in ('absent', 'unknown') and w['duration_seconds'] is None:
+        return all(w[k] is None for k in ('scope', 'slot', 'metric', 'left', 'reset_at'))
+    if not scope(w, name):
+        return False
+    if row and state in ('confirming', 'unknown'):
+        return w['left'] is None and w['reset_at'] is None
+    return state in ('measured', 'stale', 'confirming') and percentage(w['left']) and w['read_at'] is not None
+
+def valid(doc):
+    if not timestamp(doc['generated_at']) or not count(doc['stale_after_seconds']) or not strings(doc['errors']):
+        return False
+    ids = {}
+    for a in doc['accounts']:
+        key = a['id']
+        if not isinstance(key, str) or not key or key in ids or not isinstance(a['provider'], str):
+            return False
+        ids[key] = a['provider']
+        if a['disabled'] is not None and type(a['disabled']) is not bool:
+            return False
+        if a['registered_models'] is not None and not count(a['registered_models']):
+            return False
+        if a['windows'] is None and a['absent'] is None:
+            continue
+        if not isinstance(a['windows'], list) or not strings(a['absent']):
+            return False
+        for name in a['absent']:
+            duration(name)
+        if any(not reading(w, w['window'], False) for w in a['windows']):
+            return False
+    name = doc['window']
+    for m in doc['models']:
+        status, verdict = m['window_status'], m['verdict']
+        if not all(strings(m[k]) for k in ('providers','windows','uncertain')):
+            return False
+        for item in m['windows']:
+            duration(item)
+        if status and (name in m['windows']) != (status != 'unknown_window'):
+            return False
+        choices = m['choices']
+        if not isinstance(choices, list) or (len(choices) < 2 if status == 'ambiguous_window' else bool(choices)):
+            return False
+        if any(c['account'] not in ids or not scope(c, name) for c in choices):
+            return False
+        seen, values, accounts = set(), [], 0
+        for row in m['rows']:
+            key = row['account']
+            if key in seen or ids[key] != row['provider'] or type(row['counts']) is not bool:
+                return False
+            seen.add(key)
+            if row['order'] is not None and (not count(row['order']) or not row['order']):
+                return False
+            if row['back_at'] is not None and not timestamp(row['back_at']):
+                return False
+            params = row['reason_params']
+            if params is not None and (not isinstance(params, dict) or any(not isinstance(v,str) for v in params.values())):
+                return False
+            w = row['reading']
+            if row['counts'] and status == 'known':
+                if not reading(w, name, True):
+                    return False
+                if w['status'] == 'measured':
+                    values.append(w['left'])
+                accounts += w['status'] != 'absent'
+            elif w is not None:
+                return False
+        measured = len(values)
+        if any(not count(m[k]) for k in ('read','accounts')) or m['read'] != measured or m['accounts'] != accounts:
+            return False
+        if m['best_left'] != max(values, default=None) or measured and not percentage(m['best_left']):
+            return False
+        above = m['at_or_above_floor']
+        # Inventory and registration failures take precedence over window arithmetic.
+        membership = verdict == 'not_pooled' or (verdict == 'unmeasured' and
+                     m['unmeasured_because'] in ('inventory', 'registry', 'name_not_registered'))
+        if doc['floor'] is not None and status == 'known' and not membership:
+            if not count(above) or above != sum(left >= doc['floor'] for left in values):
+                return False
+            if verdict == 'short' and (not accounts or measured != accounts or above):
+                return False
+            if not verdict or (verdict == 'enough') != bool(above):
+                return False
+        elif above is not None:
+            return False
+    return True
 
 def main():
     status, window, floor, models = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
@@ -276,9 +419,12 @@ def main():
             return 11
         if window == '' and known is not None or floor == '' and verdict is not None or \
                 verdict in ('enough', 'short') and known != 'known' or \
-                known in ('unknown_window', 'ambiguous_window') and verdict is not None:
+                known in ('unknown_window', 'ambiguous_window') and verdict not in (None, 'unmeasured', 'not_pooled'):
             return 11
-    return 0
+    try:
+        return 0 if valid(doc) else 11
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return 11
 
 sys.exit(main())
 PY
@@ -290,19 +436,19 @@ PY
       exit 0
       ;;
     400:12) usage_error "the proxy refused the call: $said" ;;
-    200:10 | 404:*) fail "the proxy at $shown has no schema 2 pool" POOL_SCHEMA_UNSUPPORTED "update quota-pilot on the proxy; $unmeasured" ;;
-    200:* | 400:*) fail "the proxy at $shown answered with a document that does not match the call" POOL_RESPONSE_INVALID "check that the address is the proxy itself; $unmeasured" ;;
+    200:10 | 404:*) fail "the proxy at $shown has no schema 2 pool" POOL_SCHEMA_UNSUPPORTED "Check proxy address and enable Quota Pilot. $unmeasured" ;;
+    200:* | 400:*) fail "the proxy at $shown answered with a document that does not match the call" POOL_RESPONSE_INVALID "Check proxy address and enable Quota Pilot. $unmeasured" ;;
   esac
 fi
 if $session_given && [ "$status" = 404 ]; then
-  fail "the proxy at $shown has no session resource" SESSION_NOT_SUPPORTED "update quota-pilot on the proxy; until then nothing is known of the session: never take the band's snapshot as its owner's"
+  fail "the proxy at $shown has no session resource" SESSION_NOT_SUPPORTED "Check proxy address and enable Quota Pilot."
 fi
 case $status in
   200)
     printf '%s' "$body"
     exit 0
     ;;
-  401) fail "the proxy at $shown did not accept the key" KEY_NOT_ACCEPTED "use a client key the proxy accepted for a request in the last week" ;;
-  404) fail "the proxy at $shown has no pool to read" POOL_NOT_SUPPORTED "one of: quota-pilot turned off, a proxy that serves no plugin resources (Home), or another service at that address" ;;
-  *) fail "the proxy at $shown answered HTTP $status" PROXY_ERROR "check that the address is the proxy itself; a redirect is not followed" ;;
+  401) fail "the proxy at $shown did not accept the key" KEY_NOT_ACCEPTED "Use a client key accepted by this proxy." ;;
+  404) fail "the proxy at $shown has no pool to read" POOL_NOT_SUPPORTED "Check proxy address and enable Quota Pilot." ;;
+  *) fail "the proxy at $shown could not answer" PROXY_ERROR "Check proxy address and enable Quota Pilot." ;;
 esac

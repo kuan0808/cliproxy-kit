@@ -126,7 +126,11 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 		}
 	}
 	s.mu.Unlock()
-	maskProviders(snap.Providers)
+	model := ""
+	if v := snap.roots[root]; reason == "" && v != nil {
+		model = v.Model
+	}
+	maskProviders(snap.Providers, model)
 	doc := OwnedDoc{SchemaVersion: OwnedSchemaVersion, BootID: snap.BootID, GeneratedAt: snap.GeneratedAt,
 		Reason: reason, Ack: ack, Pool: snap.Providers}
 	if v := snap.roots[root]; reason == "" && v != nil {
@@ -184,6 +188,13 @@ func canonicalRoot(id string) bool {
 func (s *State) ownedCommandLocked(root string, cmd OwnedCommand, now time.Time) OwnedAck {
 	sess := s.sessions[root]
 	ack := OwnedAck{CommandID: cmd.CommandID, Status: "rejected", Generation: sess.Generation, At: now.UTC()}
+	if cmd.Action == "switch" {
+		ack.Action, ack.Account, ack.Model = cmd.Action, cmd.Account, cmd.Model
+		if cmd.BootID != "" && cmd.BootID != s.bootID || cmd.Session != "" && cmd.Session != root {
+			ack.Reason = OwnedStale
+			return ack
+		}
+	}
 	if cmd.Action == ExtraUsageAction || cmd.Action == CancelPreference {
 		ack.Action, ack.Model, ack.Account, ack.ChoiceID = cmd.Action, cmd.Model, cmd.Account, cmd.ChoiceID
 		if cmd.Session != root || !strings.HasPrefix(root, "claude:") || cmd.BootID == "" || cmd.BootID != s.bootID {
@@ -266,6 +277,8 @@ func (s *State) ownedSwitchLocked(root string, sess *session, cmd OwnedCommand, 
 	}
 	provider, model := s.nextLocked(root, sess)
 	switch {
+	case cmd.Model != "" && cmd.Model != model:
+		return OwnedStale
 	case provider == "" || c.Provider != provider:
 		return OwnedOtherSide
 	case s.classifyLocked(c, model, now).Blocked:

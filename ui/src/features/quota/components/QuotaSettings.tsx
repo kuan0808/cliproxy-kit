@@ -172,6 +172,11 @@ export function QuotaSettings({
   const sectionName = (name: SettingsSection) => t(`quota_settings.section_${name}`);
   /** Opens a section, focuses a control in it and, for a setting found, says where focus went. */
   const goTo = (next: SettingsSection, id: string, label: string) => {
+    if (next === 'local') {
+      const client = id.startsWith('local-pool') ? 'pool' : id.startsWith('local-codex')
+        ? 'codex' : id.startsWith('local-gemini') ? 'gemini' : 'claude';
+      setLocal((previous) => ({ ...previous, client }));
+    }
     setSection(next);
     focus(id);
     if (label) setAnnounced(t('quota_settings.find_moved', { label, section: sectionName(next) }));
@@ -436,6 +441,9 @@ export function QuotaSettings({
         // Apart from the draft: usable while it loads, while a save locks it, and on any host.
         <LocalSection
           models={all}
+          kinds={Object.values(snapshot?.providers ?? {}).flatMap((provider) =>
+            provider.credentials.flatMap((account) => account.windows.map((w) => w.kind))
+          )}
           choices={local}
           onChange={setLocal}
           onOpenUsage={

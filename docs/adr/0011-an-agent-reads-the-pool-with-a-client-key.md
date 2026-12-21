@@ -30,3 +30,10 @@ read and trigger, and [The pool](../architecture.md#the-pool) for the read limit
 on the document, which is what makes this hard to undo: fields are only added under `schema_version`
 1, and a field that changes meaning raises it. The resource handler answers only the paths it knows,
 so a missed branch never falls through to the management snapshot.
+
+## Client readings
+
+The weekly and owned-session commands preserve the HTTP 200 body. Consumers must check
+the schema and scope before treating either as evidence. Schema 2 additionally checks nested
+account references, scoped values and model totals before printing. Reject malformed readings
+with `POOL_RESPONSE_INVALID` and exit 3. Never substitute another window.

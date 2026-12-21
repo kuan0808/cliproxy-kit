@@ -1121,6 +1121,7 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
     const page = await openSettings();
     try {
       await page.run(() => byText(document, 'Local tools')!.click());
+      await page.run(() => document.getElementById('client-gemini')!.click());
       await page.run(() => byText(document, 'View Gemini usage')!.click());
       await settle();
       expect(document.querySelector('summary')?.textContent).toContain('Gemini API');
@@ -1775,8 +1776,8 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     await page.run(() => type('local-confirmColdAbove', '0'));
     expect(text()).toContain('Set Suggest a handoff at (% of context) to 0.');
     expect(text()).toContain('Set Ask before a switch above (tokens) to 0.');
-    expect(text()).toContain('0 never suggests one');
-    expect(text()).toContain('0 asks before every such switch');
+    expect(text()).toContain('0 turns suggestions off');
+    expect(text()).toContain('0 always asks');
     // A value the band would not keep is named at its field, and no step gives it.
     await page.run(() => type('local-handoffAt', '150'));
     expect(document.getElementById('local-handoffAt-error')?.textContent).toBe(
@@ -1790,14 +1791,14 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     expect(JSON.parse(document.getElementById('local-cache-json')!.textContent!)).toEqual({
       env: { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' },
     });
-    expect(text()).toContain('take CLAUDE_CODE_PROMPT_CACHE_TTL out of env');
+    expect(text()).toContain('Remove CLAUDE_CODE_PROMPT_CACHE_TTL');
     // The handoff prompt stays a file of the reader's: where it goes and how to undo it.
     await page.run(() => choose(document.getElementById('local-handoffPrompt'), 'local_file'));
     expect(text()).toContain('quota-band/handoff-prompt.md');
-    expect(text()).toContain('empty or delete the file');
+    expect(text()).toContain('Remove the file');
     // Through the proxy against signed in directly, with what the connect script turned.
-    expect(text()).toContain('loads no claude.ai connectors');
-    expect(text()).toContain('ENABLE_TOOL_SEARCH');
+    expect(text()).toContain('Direct sign-in bypasses');
+    expect(text()).not.toContain('ENABLE_TOOL_SEARCH');
     expect(sentSince(from)).toEqual([]);
     page.unmount();
   });
@@ -1805,12 +1806,13 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
   test('the agents’ query: models optional, a blank floor is no verdict, a window asks schema 2 (N4)', async () => {
     const page = await openLocal();
     const from = calls.length;
+    await page.run(() => document.getElementById('client-pool')!.click());
     const command = () => document.getElementById('local-pool-command')?.textContent ?? null;
     expect(command()).toBe('quota-pool');
     await page.run(() => type('local-pool-floor', '25'));
     expect(command()).toBeNull();
     expect(document.getElementById('local-pool-floor-error')?.textContent).toBe(
-      'A floor needs at least one model.'
+      'Choose a model first.'
     );
     const box = (name: string) =>
       [...document.querySelectorAll<HTMLLabelElement>('#local-pool-models label')]
@@ -1826,7 +1828,7 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     expect(command()!.split('\n')[0]).toBe(
       'quota-pool --schema-version 2 --model claude-opus-5-5 --window 30d --floor 0'
     );
-    expect(command()).toContain('never decide on the weekly answer instead');
+    expect(command()).not.toContain('\n');
     expect(text()).toContain('QUOTA_POOL_URL and QUOTA_POOL_KEY');
     expect(sentSince(from)).toEqual([]);
     page.unmount();
@@ -1835,17 +1837,25 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
   test('Codex and Gemini are set up apart, and a client choice turns no other off', async () => {
     const page = await openLocal();
     const from = calls.length;
-    expect(text()).toContain('quota-session show --session codex:<thread id>');
-    expect(text()).toContain('quota-session switch <account id> --session codex:<thread id>');
-    expect(text()).not.toContain('/experimental');
+    await page.run(() => document.getElementById('client-codex')!.click());
+    expect(document.querySelectorAll('[aria-labelledby^="local-card"]')).toHaveLength(1);
+    expect(text()).not.toContain('<thread');
+    await page.run(() => type('local-thread', 'bad;echo'));
+    expect(document.getElementById('local-codex-read')).toBeNull();
+    await page.run(() => type('local-thread', 'my.thread'));
+    expect(document.getElementById('local-codex-read')?.textContent).toBe(
+      "quota-session show --session 'codex:my.thread'"
+    );
+    await page.run(() => choose(document.getElementById('local-codex'), 'switch'));
+    expect(document.getElementById('local-codex-read')).toBeNull();
+    await page.run(() => type('local-account', 'abcd0123456789ef'));
+    expect(text()).toContain("quota-session switch abcd0123456789ef --session 'codex:my.thread'");
     await page.run(() => choose(document.getElementById('local-codex'), 'codex_statusline'));
-    expect(text()).toContain('open /experimental and turn on Custom status line');
-    expect(text()).toContain('Restart Codex');
-    expect(text()).toContain('choose Choose a status line provider, then Quota Pilot');
+    expect(text()).toContain('setup install --codex');
+    expect(text()).toContain('setup doctor');
     expect(text()).toContain('setup remove --codex');
-    // The Claude Code steps are as they were: one client's choice leaves the others alone.
-    expect(text()).toContain('Set Suggest a handoff at (% of context) to 60.');
-    expect(document.getElementById('local-cache-json')).toBeNull();
+    expect(text()).not.toContain('quota-session switch');
+    await page.run(() => document.getElementById('client-gemini')!.click());
     // Gemini CLI through the proxy is its own part: two variables with placeholders, never a key,
     // a command or an expansion, then /auth.
     const env = document.getElementById('local-gemini-env')?.textContent ?? '';
@@ -1854,8 +1864,9 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     expect(text()).toContain('Run /auth and choose Use Gemini API key');
     expect(text()).toContain('remove both lines and change /auth');
     expect(text()).toContain('Sign in with Google bypasses the proxy');
-    expect(text()).toContain('Vertex AI is unverified');
-    expect(text()).toContain('quota-session supports Claude Code and Codex only');
+    await page.run(() => document.getElementById('client-codex')!.click());
+    await page.run(() => choose(document.getElementById('local-codex'), 'watch'));
+    expect(text()).toContain("quota-session watch --session 'codex:my.thread'");
     expect(sentSince(from)).toEqual([]);
     expect(document.getElementById('local-gemini')).toBeNull();
     page.unmount();

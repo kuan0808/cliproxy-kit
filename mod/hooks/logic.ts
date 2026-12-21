@@ -1,8 +1,9 @@
 // Pure helpers for the band: no `$`, so the tests call them directly.
+import { duration, translate, type Locale } from './copy'
 import { offerFailure } from './offer'
 import type { BandError, CacheInfo, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
 import { extraNotices } from './extra'
-import { fmtDuration, moveWhy, stopWords, W } from './wording'
+import { localizedCause, fmtDuration, moveWhy, stopWords, W } from './wording'
 
 export { bandErrorText, fmtDuration, fmtWait, moveWhy } from './wording'
 
@@ -220,27 +221,16 @@ export function untilIso(iso: string | undefined, now: number): string {
  * so is the whole.
  */
 export function pooled(view: SnapProvider): { left: number | null; parts: (number | null)[]; stale: boolean } {
-  const weekly = view.credentials.filter(c => !c.disabled && !c.same_as).map(c => windowOf(c, '7d'))
+  const seats = view.credentials.filter(c => !c.disabled && !c.same_as && !c.absent?.includes('7d'))
+  const comparable = new Set(seats.map(c => c.plan ?? '')).size === 1
+  const weekly = seats.map(c => windowOf(c, '7d'))
   const parts = weekly.map(w => (w ? Math.round(w.remaining * 100) : null))
   const known = parts.filter((p): p is number => p !== null)
   return {
-    left: known.length && known.length === parts.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : null,
+    left: comparable && known.length && known.length === parts.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : null,
     parts,
     stale: weekly.some(w => w?.stale),
   }
-}
-
-/** A window kind as the plugin labels it: "5-hour", "Weekly", "Weekly Fable". */
-export function kindLabel(kind: string): string {
-  if (kind === '5h') return '5-hour'
-  if (kind === '7d') return 'Weekly'
-  const family = kind.startsWith('7d_') ? kind.slice(3) : ''
-  return family ? `Weekly ${family.charAt(0).toUpperCase()}${family.slice(1)}` : kind
-}
-
-/** "7% used", "7%~ used" when stale, "—" without a reading. */
-export function usedText(w: SnapWindow | undefined): string {
-  return w ? `${Math.round((1 - w.remaining) * 100)}%${w.stale ? '~' : ''} used` : '—'
 }
 
 const modelBucket = (model: string) =>
@@ -288,44 +278,23 @@ export function otherAccounts(view: SnapProvider, current: string): SnapCred[] {
   return view.credentials.filter(c => !c.same_as && c.id !== own && c.id !== current)
 }
 
-/**
- * The account a new session or a switch would land on next, other than `current`. Once the proxy
- * has seen the session, by the switch menu's rule: never an account the plugin lists as unable to
- * serve the session's model, with the weekly window that limits that model.
- */
-export function nextUp(view: SnapProvider, current: string, now: number, session?: Pick<SnapSession, 'model' | 'blocked'>): string {
+// A countdown is evidence only about the current block. Never infer the next account from it.
+export function recovery(view: SnapProvider, current: string, now: number, session?: Pick<SnapSession, 'model' | 'blocked'>, locale: Locale = 'en'): string {
   const others = otherAccounts(view, current).filter(c => !c.disabled)
-  const able = others.filter(c => !session?.blocked?.includes(c.id))
-  // A resting account takes a session only when nothing else can.
-  const ready = able.find(c => c.tier < 3 && !restingNow(c, now)) ?? able.find(c => c.tier < 3)
-  if (ready) return `next up: ${ready.label} ${usedText(session ? weeklyFor(ready, session.model) : windowOf(ready, '7d'))}`
   // When the window that stops each account resets: the plugin knows which one it is.
   const back = others
     .map(c => {
       const own = session && modelBucket(session.model)
       const resets = session?.blocked?.includes(c.id)
         ? c.windows
-          .filter(w => w.remaining <= 0 && (w.kind === '5h' || w.kind === '7d' || (own && w.kind === own)))
+          .filter(w => w.remaining <= 0 && (w.kind === c.limiting_window || w.kind === '5h' || w.kind === '7d' || (own && w.kind === own)))
           .map(w => Date.parse(w.reset_at ?? ''))
         : []
       return { c, t: Math.max(Date.parse(c.back_at ?? '') || 0, ...resets) }
     })
     .filter(x => x.t > now)
     .sort((a, b) => a.t - b.t)[0]
-  if (back) return `${back.c.label} back in ${fmtDuration(back.t - now)}`
-  return others.length ? 'no other account ready' : 'single account'
-}
-
-/** Why no other account of the provider can take the session, account by account. */
-export function blockedOthers(view: SnapProvider, current: string, now: number): string {
-  return view.credentials
-    .filter(c => c.id !== current)
-    .map(c => {
-      if (c.disabled) return `${c.label} disabled`
-      const back = untilIso(c.back_at, now)
-      return `${c.label} ${c.reason}${back ? `, back in ${back}` : ''}`
-    })
-    .join('; ')
+  return back ? `${back.c.label} ${translate(locale)('back in {0}', duration(fmtDuration(back.t - now), locale))}` : ''
 }
 
 /** A model as the band names it: "opus-5-5" for "claude-opus-5-5". */
@@ -337,44 +306,27 @@ export function countedIn(w: SnapWindow | undefined, now: number): number | unde
   return left > 0 ? Math.ceil(left / 60_000) : undefined
 }
 
-/** "counted in 3 min": when a reset in place counts at the latest. */
-export const countedText = (minutes: number) => `counted in ${minutes} min`
-
-/** "resets in 3h 20m", "resetting now", or "no reset pending". */
-export function resetText(reset: string): string {
-  if (!reset) return 'no reset pending'
-  return reset === 'now' ? 'resetting now' : `resets in ${reset}`
-}
-
-/** A meter's caption: when a reset in place counts, or else its reset. */
-export function captionOf(m: { reset: string; countedIn?: number }): string {
-  return m.countedIn ? countedText(m.countedIn) : resetText(m.reset)
-}
-
 /** Accounts the switch list offers: same provider, another account, able to serve the session's next model. */
 export function switchTargets(view: SnapProvider, current: string, blocked: readonly string[] = []): SnapCred[] {
-  return otherAccounts(view, current).filter(c => c.tier < 3 && !c.unavailable && !blocked.includes(c.id))
+  return otherAccounts(view, current).filter(c => c.tier < 3 && !c.disabled && !c.unavailable && !blocked.includes(c.id))
 }
 
 /**
  * Why the switch list cannot offer an account: what stops it for every model, else what stops it
  * for the session's model alone (that model's own weekly quota used up).
  */
-export function cannotTake(c: SnapCred, model: string, now: number): string {
-  if (c.disabled || c.unavailable || c.tier >= 3) return blockedOthers({ health: '', credentials: [c] }, '', now)
-  const w = weeklyFor(c, model)
-  if (w && w.remaining <= 0) {
-    const back = untilIso(w.reset_at, now)
-    return `${c.label} ${w.label} used up${back ? `, back in ${back}` : ''}`
-  }
-  return `${c.label} cannot serve ${model} now`
+export function cannotTake(c: SnapCred, model: string, now: number, locale: Locale = 'en'): string {
+  const t = translate(locale)
+  const view = { health: '', credentials: [c] }
+  const back = recovery(view, '', now, { model, blocked: [c.id] }, locale)
+  return back || `${c.label} ${t(c.disabled ? 'disabled' : 'unavailable')}`
 }
 
 /**
  * What a meter without a reading of its window says: the provider said the account has no such
  * window, it has not reported one yet, or the account was never read.
  */
-export function missingText(cred: SnapCred | undefined, kind: string): string {
+export function missingText(cred: SnapCred | undefined, kind: string) {
   if (cred?.absent?.includes(kind)) return 'no such limit'
   return cred?.windows.length ? 'not reported yet' : 'after the first reply'
 }
@@ -392,41 +344,41 @@ const movesNextTurn = (s: SnapSession | undefined): boolean =>
 /**
  * The single alert the band shows, most important first.
  */
-export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: number, hidden: readonly string[] = [], asked = acct?.session.requested_model || acct?.session.model || ''): Alert | null {
+export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: number, hidden: readonly string[] = [], asked = acct?.session.requested_model || acct?.session.model || '', locale: Locale = 'en'): Alert | null {
+  const t = translate(locale)
   if (!snap) return null
   // The stop reason the next request meets (C3), for the model the band asks about: after the
   // session's own warnings, before the notes.
   const stopFor = (model: string): Alert | null => {
-    const words = snap.stop && sameModel(modelKey(snap.stop.model), modelKey(model)) ? stopWords(snap.stop, now) : null
+    const words = snap.stop && sameModel(modelKey(snap.stop.model), modelKey(model)) ? stopWords(snap.stop, now, locale) : null
     return words && { level: 'warn', ...words, stop: true }
   }
   if (!acct) return stopFor(asked)
   const { session, view } = acct
   const route = routeFor(session, asked)
   const model = route?.model || currentModel(asked, session.model)
-  if (session.route_note && (route || sameModel(modelKey(model), modelKey(session.requested_model || session.model)))) return { level: 'warn', text: session.route_note, action: 'handoff' }
+  if (session.route_note && (route || sameModel(modelKey(model), modelKey(session.requested_model || session.model)))) return { level: 'warn', text: t('Route paused'), action: 'handoff' }
   const stop = stopFor(model)
   if (stop) return stop
-  if (session.switch_imminent && movesNextTurn(session)) {
-    // A resting account, or one whose retry got no answer, gives its session to the account the
-    // plugin names, at its next turn.
-    const label = acct.cred?.label ?? 'this account'
+  if (session.switch_imminent) {
+    const label = acct.cred?.label ?? t('Account')
     const next = view.credentials.find(c => c.id === session.next_auth_id)
-    if (next) return { level: 'warn', ...W.movesNext(label, session.switch_reason!, next.label, usedText(windowOf(next, '7d'))) }
-  }
-  if (session.switch_imminent && !movesNextTurn(session)) {
-    // An account read as used up often answers a while longer: the session moves once it refuses.
-    const reason = session.switch_reason ?? 'quota low'
-    const label = acct.cred?.label ?? 'this account'
-    const next = view.credentials.find(c => c.id === session.next_auth_id)
-    const when = reason.endsWith('used up') ? `once ${label} stops answering` : 'on the next turn'
-    return { level: 'warn', ...W.limited(reason, label, next?.label ?? null, next ? usedText(windowOf(next, '7d')) : '', when) }
+    const reason = session.switch_reason ?? ''
+    const why = reason.startsWith('resting') ? t('resting') : reason === 'got no answer' ? t('No answer')
+      : reason === 'disabled' ? t('disabled') : reason.endsWith('used up') ? t('Quota used up') : t('unavailable')
+    const action = next ? `${t('Likely next')} ${next.label}` : t('No account ready')
+    return { level: 'warn', text: `${label} · ${why} · ${action}` }
   }
   // A fallback the proxy took by itself (the model asked for is used up on every account) is said
   // until dismissed: the band learns of it after its first turn, which was cold.
   const fell = route
   if (fell?.auto && fell.from) {
     const key = `fallback:${fell.from}:${fell.model}`
+    if (!hidden.includes(key) && locale !== 'en') {
+      const hours = snap.config.return_after_idle_hours
+      const back = hours === undefined ? '' : hours ? t('Return when ready after {0} h idle', hours) : t('Automatic return off')
+      return { level: 'info', text: [shortModel(fell.from), t('Quota used up'), shortModel(fell.model), back].filter(Boolean).join(' · '), action: 'dismiss', key }
+    }
     if (!hidden.includes(key)) return { level: 'info', ...W.fallback(shortModel(fell.from), shortModel(fell.model), snap.config.return_after_idle_hours), action: 'dismiss', key }
   }
   // A retry that kept the session where it was shows for 15 minutes, or until dismissed, unless a
@@ -435,6 +387,10 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
   const sw = session.last_switch
   if (kept && !hidden.includes(kept.at) && now - Date.parse(kept.at) < 15 * MIN && (!sw || Date.parse(sw.at) < Date.parse(kept.at))) {
     const from = view.credentials.find(c => c.id === kept.account)?.label ?? 'its account'
+    if (locale !== 'en') {
+      const text = [from, localizedCause(kept.cause, locale), t('Retry succeeded'), kept.cache_read ? t('Cache kept') : ''].filter(Boolean).join(' · ')
+      return { level: 'info', text, action: 'dismiss', key: kept.at }
+    }
     return { level: 'info', ...W.kept(from, kept.cause, kept.after_ms, kept.cache_read), action: 'dismiss', key: kept.at }
   }
   // A move shows for 15 minutes, or until dismissed, and says why the session left, from its
@@ -446,7 +402,9 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
     const move = sw.kind === 'rest' ? { ...sw, cause: { ...sw.cause, until: previous?.rest?.until } } : sw
     const to = view.credentials.find(c => c.id === sw.to)?.label ?? 'another account'
     const back = session.switch_back && session.switch_back === sw.from && sw.kind !== 'user' ? sw.from : undefined
-    return { level: 'info', ...W.moved(from, to, moveWhy(move, from, now)), action: 'dismiss', key: sw.at, back }
+    const why = moveWhy(move, from, now, locale)
+    const moved = locale === 'en' ? W.moved(from, to, why) : { text: `${t('Switched to {0}', to)} · ${why.why}` }
+    return { level: 'info', ...moved, action: 'dismiss', key: sw.at, back }
   }
   return null
 }
@@ -462,7 +420,9 @@ export function parseSnap(text: string): Snap | null {
     if (!isObject(s.config) || !isObject(s.config.fallback_map)) return null
     if (!isObject(s.providers) || !isObject(s.sessions) || !isObject(s.context_lengths) || !Array.isArray(s.acks)) return null
     const providersOk = Object.values(s.providers).every(p => isObject(p) && Array.isArray(p.credentials) &&
-      p.credentials.every(c => isObject(c) && typeof c.id === 'string' && Array.isArray(c.windows)))
+      p.credentials.every(c => isObject(c) && typeof c.id === 'string' && Array.isArray(c.windows) &&
+        c.windows.every(w => isObject(w) && typeof w.kind === 'string' &&
+          typeof w.remaining === 'number' && w.remaining >= 0 && w.remaining <= 1)))
     if (!providersOk) return null
     // A missing or invalid reset must not produce a recovery countdown.
     for (const p of Object.values(s.providers) as { credentials: { windows: { reset_at?: unknown }[] }[] }[]) {
@@ -493,15 +453,6 @@ export function repoOf(remote: string | null | undefined): string {
   return host && name ? `${host.toLowerCase()}/${name}` : ''
 }
 
-/**
- * Why a read of the proxy did not come back, in the network's own words. From Claude Code 2.1.323
- * the host's message starts with the plugin and its call (`quota-band: $.http.fetch(<url>)
- * failed: `) and may give the error's code twice, which pushed the reason off the row.
- */
-export function networkReason(message: string): string {
-  return message.replace(/^[\w-]+: \$\.http\.fetch(?:\(.*?\) failed)?: /, '').replace(/^([A-Z][A-Z_]+): \1: /, '$1: ')
-}
-
 /** The proxy's `/band` answer: a snapshot, or why there is none. */
 export function readBand(status: number, text: string): { snap: Snap; error: null } | { snap: null; error: BandError } {
   if (status < 200 || status > 299) return { snap: null, error: { kind: 'status', status } }
@@ -509,7 +460,6 @@ export function readBand(status: number, text: string): { snap: Snap; error: nul
   return snap ? { snap, error: null } : { snap: null, error: { kind: 'body' } }
 }
 
-/** Why the band has no quota data from the proxy, in words. */
 // A command goes with the band's next read of /band, which answers with its acknowledgement: a
 // minute without one means the proxy is not answering.
 const PENDING_MS = MIN
@@ -528,7 +478,9 @@ export function settlePending(pending: readonly Pending[], snap: Snap | null, no
   const left: Pending[] = []
   let notice: { text: string; isError: boolean; short?: string; lifeMs?: number } | null = null
   for (const p of pending) {
-    const ack = snap?.acks.find(a => a.command_id === p.id)
+    const t = translate(p.locale)
+    const local = p.locale && p.locale !== 'en'
+    const ack = snap?.acks.find(a => a.command_id === p.id && (!p.session || a.session === p.session))
     const extra = p.extra ? extraNotices(p) : null
     if (p.offer && (ack || snap && snap.boot_id !== p.boot || now - p.at > PENDING_MS)) {
       const valid = snap?.boot_id === p.boot && ack?.session === p.offer.session
@@ -545,12 +497,14 @@ export function settlePending(pending: readonly Pending[], snap: Snap | null, no
         (r.action === 'cancel_preference' || ack.reason === 'conditional')
         ? { text: '', isError: false }
         : { text: same && ack.status === 'rejected' ? extra.rejected(ack.reason) : extra.refused, isError: true }
-    } else if (ack) {
-      notice = ack.status === 'applied' ? { text: W.done(p.text), isError: false, lifeMs: DONE_MS } : { text: W.refused(p.text, ack.reason), isError: true }
     } else if (snap && snap.boot_id !== p.boot) {
-      notice = { text: extra?.restarted ?? W.restarted(p.text), isError: true }
+      notice = { text: extra?.restarted ?? (local ? t('Unconfirmed. Check again.') : W.restarted(p.text)), isError: true }
+    } else if (ack) {
+      notice = ack.status === 'applied'
+        ? { text: local ? `${p.text} · ${t('Done')}` : W.done(p.text), isError: false, lifeMs: DONE_MS }
+        : { text: local ? `${p.text} · ${t('Not applied')}` : W.refused(p.text), isError: true }
     } else if (now - p.at > PENDING_MS) {
-      notice = { text: extra?.unanswered ?? W.unanswered(p.text), isError: true }
+      notice = { text: extra?.unanswered ?? (local ? t('Unconfirmed. Check again.') : W.unanswered(p.text)), isError: true }
     } else {
       left.push(p)
     }
@@ -727,7 +681,7 @@ export function coldTurn(cache: CacheInfo, acct: SessionAccount | null, asked: s
   const next = movesNextTurn(s) ? acct?.view.credentials.find(c => c.id === s!.next_auth_id) : undefined
   if (s && next && !nextTurnMoves(acct)) {
     const label = acct?.cred?.label ?? 'its account'
-    const why = s.switch_reason!.startsWith('resting') ? 'resting' : s.switch_reason
+    const why = s.switch_reason!.startsWith('resting') ? 'resting' : 'got no answer'
     return { reason: 'moved', why: `moves to ${next.label}, ${label} ${why}`, key: movedKey(cache, next.id), tokens }
   }
   if (s && (nextTurnMoves(acct) || rerouted)) {

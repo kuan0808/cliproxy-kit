@@ -10,6 +10,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -235,6 +236,16 @@ def copy_version(source, manifest, places):
     return dest
 
 
+def localized(en, tw, cn, ru):
+    locale = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG', '')
+    lang = locale.lower().replace('_', '-')
+    if lang.startswith(('zh-tw', 'zh-hant')):
+        return tw
+    if lang.startswith('zh'):
+        return cn
+    return ru if lang.startswith('ru') else en
+
+
 def install(source, places, link, codex):
     manifest = read_manifest(source)
     version = manifest['version']
@@ -256,10 +267,11 @@ def install(source, places, link, codex):
         swap_link(places.current, os.path.join('versions', version))
         kept = {version, version_of(places.previous)} - {None}
         clean(places, kept)
-    lines = [f'{NAME} {version} is installed and in use:', Raw(f'  {places.show(places.exe)}')]
+    active = localized('installed', '已安裝', '已安装', 'установлен')
+    lines = [f'{NAME} {version} · {active}', Raw(f'  {places.show(places.exe)}')]
     previous = version_of(places.previous)
     if previous and previous != version:
-        lines.append(f'The version before, {previous}, stays: setup rollback uses it again.')
+        lines.append(localized('Previous version', '上一版', '上一版', 'Предыдущая версия') + f' · {previous}')
     left = False
     if previous and previous != version or link or codex:
         lines.insert(2, '')
@@ -283,7 +295,7 @@ def add_link(places):
     """Link ~/.local/bin/quota-session to the current version, unless the name is someone else's."""
     have = target(places.link)
     if have == places.exe:
-        return f'{places.show(places.link)} already runs the current version.' + path_note(places), True
+        return localized('Already linked', '已連結', '已链接', 'Ссылка уже есть') + f' · {places.show(places.link)}' + path_note(places), True
     if have is not None or os.path.lexists(places.link):
         what = f'a link to {places.show(have)}' if have is not None else 'a file'
         return (f"{places.show(places.link)} is not setup's ({what}), so it is left as it is: rename or remove it, "
@@ -293,7 +305,7 @@ def add_link(places):
         os.symlink(places.exe, places.link)  # never replaces: a name taken meanwhile fails here
     except FileExistsError:
         return f'{places.show(places.link)} appeared meanwhile and is left as it is.', False
-    return f'Linked {places.show(places.link)} to the current version.' + path_note(places), True
+    return localized('Linked', '已連結', '已链接', 'Ссылка создана') + f' · {places.show(places.link)}' + path_note(places), True
 
 
 def path_note(places):
@@ -424,7 +436,8 @@ def register(places):
                 f"{places.show(str(have.get('command')))}), so it is left as it is. To use this one, take that "
                 f'entry out (codex mcp remove {SERVER}), then run setup install --codex again.'), False
     if have is not None and is_ours(have, places.exe):
-        return f'The Quota Pilot status line server is already in {shown}.', True
+        return localized('Codex footer already in', '已設定 Codex 狀態列', '已设置 Codex 状态栏',
+                         'Строка состояния Codex уже настроена') + f' {shown}', True
     base = cut(before, block) if block else (before or '')
     text = base + ('\n' if base and not base.endswith('\n') else '') + ('\n' if base else '') + entry_text(places.exe)
     write_config(places, text)
@@ -435,7 +448,8 @@ def register(places):
     if now is None or not is_ours(now, places.exe):
         write_config(places, before)
         return f'Codex did not read the new entry as written, so {shown} was put back as it was.', False
-    return f'Added the Quota Pilot server to {shown}; no key is written there.', True
+    return localized('Added Codex footer to', '已新增 Codex 狀態列', '已添加 Codex 状态栏',
+                     'Строка состояния Codex добавлена') + f' {shown}', True
 
 
 def entry_command(places, text, codex):
@@ -497,28 +511,11 @@ def unregister(places):
 
 
 def next_steps(places):
-    """What to do next, as the Settings page's local examples word it (C4)."""
-    setup = places.show(os.path.join(places.current, 'setup'))
-    lines = []
-    if target(places.link) != places.exe:
-        lines += ['', f'To run it as {NAME}, link it into {places.show(places.bin_dir)}:', Raw(f'  {setup} install --link')]
-    lines += ['', 'Commands:', Raw(f'  {NAME} show --session codex:<thread id>   # or claude:<session id>'),
-              Raw(f'  {NAME} watch --session codex:<thread id>')]
-    text = read_config(places)
-    block = owned_block(text)
-    in_codex = ['In Codex, open /experimental and turn on Custom status line.', 'Restart Codex.',
-                'Open /statusline and pick Quota Pilot.']
-    if block is None:
-        lines += ['', "Codex's status line (experimental), optional:", '  1. Add the Quota Pilot server:',
-                  Raw(f'     {setup} install --codex')]
-        lines += [f'  {n}. {step}' for n, step in enumerate(in_codex, 2)]
-    elif SERVER not in cut(text, block):
-        # Until /statusline names the server, Codex's own steps are still to do.
-        lines += ['', "Codex's status line (experimental), in Codex:"]
-        lines += [f'  {n}. {step}' for n, step in enumerate(['Open /experimental and turn on Custom status line.',
-                                                             *in_codex[1:]], 1)]
-    lines += ['', Raw(f'Check it:  {setup} doctor'), Raw(f'Remove it: {setup} remove')]
-    return lines
+    """Only offer actions on the installation that just succeeded."""
+    setup = shlex.quote(os.path.join(places.current, 'setup'))
+    check = localized('Check', '檢查', '检查', 'Проверить')
+    remove = localized('Remove', '移除', '移除', 'Удалить')
+    return [Raw(f'{check}  {setup} doctor'), Raw(f'{remove}  {setup} remove')]
 
 
 def rollback(places):
@@ -593,7 +590,7 @@ def doctor(places):
     else:
         lines.append('  codex    no status line entry (setup install --codex adds it)')
     say([f'{NAME} {current} in {places.show(places.root)}', *lines,
-         *(['Healthy.'] if not problems else ['To fix:', *(f'  {p}' for p in problems)])])
+         *([localized('Healthy.', '運作正常。', '运行正常。', 'Всё исправно.')] if not problems else ['To fix:', *(f'  {p}' for p in problems)])])
     return 0 if not problems else 1
 
 
@@ -612,19 +609,19 @@ def remove(places, link, codex):
         have = target(places.link)
         if have == places.exe:
             os.unlink(places.link)
-            lines.append(f'Removed the link {places.show(places.link)}.')
+            lines.append(localized('Removed link', '已移除連結', '已移除链接', 'Ссылка удалена')
+                         + f' · {places.show(places.link)}')
         elif have is not None or os.path.lexists(places.link):
             lines.append(f'{places.show(places.link)} is not setup\'s, so it stays.')
     if both:
         if os.path.isdir(places.root):
             with locked(places):
                 shutil.rmtree(places.root)
-            lines.append(f'Removed {places.show(places.root)}.')
+            lines.append(localized('Removed', '已移除', '已移除', 'Удалено') + f' · {places.show(places.root)}')
         with contextlib.suppress(OSError):
             os.rmdir(os.path.dirname(places.root))
         with contextlib.suppress(OSError):
             os.unlink(places.stamp)
-        lines.append(f'{NAME} is removed. quota-pool, the band and the proxy are not touched.')
     say(lines or ['Nothing of setup\'s was there to remove.'])
     return 1 if left else 0
 

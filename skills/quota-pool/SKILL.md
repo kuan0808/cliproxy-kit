@@ -1,6 +1,6 @@
 ---
 name: quota-pool
-description: Read the pooled quota of every account a CLIProxyAPI proxy routes to, per model, with the quota-pool CLI and the proxy's quota-pilot plugin. Use when deciding whether there is quota to start work on a model served through CLIProxyAPI, on its week or on another window such as 30 days, or when asked how much quota the proxy's Claude or Codex accounts have left.
+description: Check available quota readings for a model, with the quota-pool CLI and the proxy's quota-pilot plugin. Use when deciding whether there is quota to start work on a model served through CLIProxyAPI, on its week or on another window such as 30 days, or when asked how much quota the proxy's Claude or Codex accounts have left.
 ---
 
 # quota-pool
@@ -8,7 +8,8 @@ description: Read the pooled quota of every account a CLIProxyAPI proxy routes t
 `quota-pool` reads quota-pilot's pool document from the proxy with its client key. Run
 `quota-pool --help` for the options and the environment it reads.
 
-One call answers one decision: `quota-pool --model <each model the work needs> --floor <percent>`.
+For example, `quota-pool --model 'claude-opus-5-5' --floor 25` checks the week.
+Repeat `--model` for each requested model. Name the model and window with every result.
 
 ## Before starting a conversation
 
@@ -43,12 +44,17 @@ from the floor verdict and never enforces a stop.
    the shared read continues. In that case, `weekly_read`, `weekly_left` and the verdict still
    use the readings the proxy already holds. A later call may show the completed reading.
 
+Check the requested models in order, the exact floor and window, unique account IDs and row
+references, boolean flags, timestamps with zones and numeric percentages from 0 to 100. Reject
+duplicates and malformed nested values. Report the measured count and eligible total. A missing,
+stale or pending reading cannot prove a shortfall. With partial coverage only a measured seat at
+or above the floor can establish `enough`. If validation fails, say “No valid reading for this window.”
+
 ## Another window than the week (schema 2)
 
 The call above judges the week only. To decide on another window, ask for it by name:
-`quota-pool --schema-version 2 --model <model> --window <name> --floor <percent>`, for example
-`--window 30d`. A name is a duration in its largest exact unit (`5h`, `7d`, `30d`, never `168h`),
-with `@family` for a model's own week (`7d@fable`). Without `--window` the call lists each model's
+`quota-pool --schema-version 2 --model 'gpt-6.3-astra' --window 30d --floor 25`. A name is a duration in its largest exact unit (`5h`, `7d`, `30d`, never `168h`),
+with `@family` for a model's own week (`7d@fable`) or `day@pacific` for a Los Angeles calendar day. Without `--window` the call lists each model's
 `windows` and gives no verdict. It needs `python3`.
 
 1. Exit 0 prints a schema 2 document that answers this call: `schema_version` is 2, and each
@@ -65,13 +71,14 @@ with `@family` for a model's own week (`7d@fable`). Without `--window` the call 
 
 ## One session (--session)
 
-`quota-pool --session <claude:session id | codex:thread id>` reads one session instead of the pool.
+`quota-pool --session 'claude:example-id'` reads one session instead of the pool.
 It only reads and never changes the session.
 
 1. Exit 0: parse stdout as one JSON document with `schema_version` 1, `session` and `pool`.
-   `session` is that session alone: `auth_id` where its next turn goes, `takeover`, the last turn's
-   `served_auth_id`, `model`, `context_length`, `last` and `totals`. `null` means no session: say
-   so with `reason`.
+   Check the exact session ID and match masked IDs against the provider's pool. Report a null
+   session as unavailable. When they differ, label `served_auth_id` as Last and `auth_id` as Next.
+   Use the limiting window's own age and stale flag. Omit caller references, preferences and
+   command fields. Never infer who pays from account order.
 2. Exit 3 with `SESSION_NOT_SUPPORTED`: the proxy cannot say anything of the session. Do not read
    the band's snapshot or guess the session another way.
 

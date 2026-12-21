@@ -12,9 +12,8 @@ import {
   parseModels,
   spanOf,
   tiling,
-  kindLabel,
   likelyAccount,
-  nextUp,
+  recovery,
   stepAfter,
   otherAccounts,
   coldTurn,
@@ -27,14 +26,11 @@ import {
   parseSnap,
   pickAlert,
   pooled,
-  blockedOthers,
   cannotTake,
   missingText,
   providerOfModel,
   switchTargets,
-  networkReason,
   readBand,
-  resetText,
   sessionAccount,
   settlePending,
   repoOf,
@@ -194,56 +190,38 @@ describe('settings', () => {
 })
 
 describe('accounts', () => {
-  test('pooled quota and next account', async () => {
+  test('weekly mean needs comparable seats', async () => {
     const view = SNAP.providers.claude!
     expect(pooled(view)).toEqual({ left: 76, parts: [58, 93], stale: false })
-    expect(nextUp(view, 'claude-d', NOW)).toBe('next up: k••• 7% used')
-    const used = { ...view, credentials: view.credentials.map(c => c.id === 'claude-k' ? { ...c, tier: 3, reason: 'weekly quota used up', back_at: iso(98 * H), windows: c.windows.map(w => w.kind === '7d' ? { ...w, remaining: 0 } : w) } : c) }
-    expect(blockedOthers(used, 'claude-d', NOW)).toBe('k••• weekly quota used up, back in 4d 2h')
-    expect(nextUp(used, 'claude-d', NOW)).toBe('k••• back in 4d 2h')
-    // Only its 5-hour window stops it: back when that one resets, not at the weekly reset.
-    const fiveOnly = { ...view, credentials: view.credentials.map(c => c.id === 'claude-k' ? { ...c, tier: 3, reason: '5-hour quota used up', back_at: iso(2 * H) } : c) }
-    expect(nextUp(fiveOnly, 'claude-d', NOW)).toBe('k••• back in 2h')
-    expect(nextUp(fiveOnly, 'claude-d', NOW, { model: 'claude-opus-5-5', blocked: ['claude-k'] })).toBe('k••• back in 2h')
-    expect(nextUp(used, 'claude-d', NOW, { model: 'claude-opus-5-5', blocked: ['claude-k'] })).toBe('k••• back in 4d 2h')
-    const disabled = { ...view, credentials: view.credentials.map(c => c.id === 'claude-k' ? { ...c, disabled: true, tier: 3, reason: 'disabled', back_at: iso(2 * H) } : c) }
-    expect(blockedOthers(disabled, 'claude-d', NOW)).toBe('k••• disabled')
-    expect(nextUp(disabled, 'claude-d', NOW)).toBe('single account')
-    expect(resetText('now')).toBe('resetting now')
-    expect(resetText('')).toBe('no reset pending')
+    const [a, b] = view.credentials
+    expect(pooled({ ...view, credentials: [{ ...a!, plan: 'Pro' }, { ...b!, plan: 'Max' }] }).left).toBeNull()
+    expect(pooled({ ...view, credentials: [a!, { ...b!, absent: ['7d'], windows: [] }] }).parts).toEqual([58])
   })
 
-  test('next up never names an account the plugin says cannot serve the session\'s model, and gives the week that limits it', async () => {
+  test('recovery waits for the week that limits the session model', async () => {
     const view = SNAP.providers.claude!
     const [d, k] = view.credentials as [SnapCred, SnapCred]
     const fableWeek = (remaining: number) => ({ kind: '7d_fable', label: 'Weekly Fable', remaining, reset_at: iso(50 * H), observed_at: iso(-60_000), stale: false })
-    // k•••'s Fable week is used up and its plain week at 7%; x•••'s Fable week is at 60%.
     const kOut = { ...k, windows: [...k.windows, fableWeek(0)] }
-    const x = { ...k, id: 'claude-x', auth_index: '3', label: 'x•••', order: 3, windows: [...k.windows, fableWeek(0.4)] }
     const fable = { model: 'claude-fable-5-2', blocked: ['claude-k'] }
-    expect(nextUp({ ...view, credentials: [d, kOut] }, 'claude-d', NOW, fable)).toBe('k••• back in 2d 2h')
+    expect(recovery({ ...view, credentials: [d, kOut] }, 'claude-d', NOW, fable)).toBe('k••• back in 2d 2h')
     for (const [back, expected] of [[2 * H, '2d 2h'], [60 * H, '2d 12h']] as const) {
-      expect(nextUp({ ...view, credentials: [d, { ...kOut, back_at: iso(back) }] }, 'claude-d', NOW, fable)).toBe(`k••• back in ${expected}`)
+      expect(recovery({ ...view, credentials: [d, { ...kOut, back_at: iso(back) }] }, 'claude-d', NOW, fable)).toBe(`k••• back in ${expected}`)
     }
-    expect(nextUp({ ...view, credentials: [d, { ...kOut, tier: 3, back_at: iso(2 * H) }] }, 'claude-d', NOW)).toBe('k••• back in 2h')
+    expect(recovery({ ...view, credentials: [d, { ...kOut, tier: 3, back_at: iso(2 * H) }] }, 'claude-d', NOW)).toBe('k••• back in 2h')
     for (const model of ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5']) {
       const kind = `7d_${model.split('-')[1]}`
       for (const windows of [
         k.windows.map(w => w.kind === '7d' ? { ...w, remaining: 0, reset_at: iso(50 * H) } : w),
         [...k.windows, { ...fableWeek(0), kind }],
       ]) {
-        expect(nextUp({ ...view, credentials: [d, { ...k, windows }] }, 'claude-d', NOW, { model, blocked: ['claude-k'] })).toBe('k••• back in 2d 2h')
+        expect(recovery({ ...view, credentials: [d, { ...k, windows }] }, 'claude-d', NOW, { model, blocked: ['claude-k'] })).toBe('k••• back in 2d 2h')
       }
     }
     for (const reset_at of [undefined, 'invalid', iso(-H)]) {
       const unknown = { ...k, windows: [...k.windows, { ...fableWeek(0), reset_at }] }
-      expect(nextUp(fromProxy({ ...view, credentials: [d, unknown] }), 'claude-d', NOW, fable)).toBe('no other account ready')
+      expect(recovery(fromProxy({ ...view, credentials: [d, unknown] }), 'claude-d', NOW, fable)).toBe('')
     }
-    expect(nextUp({ ...view, credentials: [d, kOut, x] }, 'claude-d', NOW, fable)).toBe('next up: x••• 60% used')
-    // On Opus nothing stops k•••, and its week is the one that limits.
-    expect(nextUp({ ...view, credentials: [d, kOut, x] }, 'claude-d', NOW, { model: 'claude-opus-5-5', blocked: [] })).toBe('next up: k••• 7% used')
-    // Before the proxy has seen the session: as before, the plain week of the first ready account.
-    expect(nextUp({ ...view, credentials: [d, kOut, x] }, 'claude-d', NOW)).toBe('next up: k••• 7% used')
   })
 
   test('a blocked account waits for every exhausted applicable window and any later account recovery', () => {
@@ -261,9 +239,9 @@ describe('accounts', () => {
         windows.push({ kind: other, label: other, remaining: 0, reset_at: iso(200 * H), observed_at: iso(0), stale: false })
         const c = { ...k, tier: 3, back_at: iso(H), windows }
         const session = { model, blocked: ['claude-k'] }
-        expect(nextUp({ ...view, credentials: [d, c] }, 'claude-d', NOW, session)).toBe('k••• back in 2d 2h')
-        expect(nextUp({ ...view, credentials: [d, { ...c, back_at: iso(60 * H) }] }, 'claude-d', NOW, session)).toBe('k••• back in 2d 12h')
-        expect(nextUp({ ...view, credentials: [d, c] }, 'claude-d', NOW, { ...session, blocked: [] })).toBe('k••• back in 1h')
+        expect(recovery({ ...view, credentials: [d, c] }, 'claude-d', NOW, session)).toBe('k••• back in 2d 2h')
+        expect(recovery({ ...view, credentials: [d, { ...c, back_at: iso(60 * H) }] }, 'claude-d', NOW, session)).toBe('k••• back in 2d 12h')
+        expect(recovery({ ...view, credentials: [d, c] }, 'claude-d', NOW, { ...session, blocked: [] })).toBe('k••• back in 1h')
       }
     }
     const c = { ...k, tier: 3, windows: [
@@ -271,7 +249,7 @@ describe('accounts', () => {
       { kind: '7d', label: 'Weekly', remaining: 0.5, reset_at: iso(98 * H), observed_at: iso(0), stale: false },
       { kind: '7d_fable', label: 'Weekly Fable', remaining: 0, reset_at: iso(50 * H), observed_at: iso(0), stale: false },
     ] }
-    expect(nextUp({ ...view, credentials: [d, c] }, 'claude-d', NOW, { model: 'gpt-6-sol', blocked: ['claude-k'] })).toBe('k••• back in 2h')
+    expect(recovery({ ...view, credentials: [d, c] }, 'claude-d', NOW, { model: 'gpt-6-sol', blocked: ['claude-k'] })).toBe('k••• back in 2h')
   })
 
   test('an unknown exhausted reset prevents a finite recovery countdown for that account', () => {
@@ -279,7 +257,7 @@ describe('accounts', () => {
     const [d, k] = view.credentials as [SnapCred, SnapCred]
     // Every case as the proxy sends it, through the snapshot's reader.
     const up = (credentials: SnapCred[], session: { model: string; blocked: string[] }) =>
-      nextUp(fromProxy({ ...view, credentials }), 'claude-d', NOW, session)
+      recovery(fromProxy({ ...view, credentials }), 'claude-d', NOW, session)
     for (const [model, own, other] of [
       ['claude-fable-5-2', '7d_fable', '7d_opus'],
       ['claude-opus-5-5', '7d_opus', '7d_sonnet'],
@@ -293,8 +271,8 @@ describe('accounts', () => {
           windows.push({ kind: other, label: other, remaining: 0, reset_at: undefined, observed_at: iso(0), stale: false })
           const c = { ...k, tier: 3, back_at: iso(120_000), windows }
           const session = { model, blocked: ['claude-k'] }
-          expect(up([d, c], session)).toBe('no other account ready')
-          expect(up([d, { ...c, back_at: iso(H) }], session)).toBe('no other account ready')
+          expect(up([d, c], session)).toBe('')
+          expect(up([d, { ...c, back_at: iso(H) }], session)).toBe('')
           const x = { ...k, id: 'claude-x', label: 'x•••', tier: 3, back_at: iso(180_000), windows: [] }
           expect(up([d, c, x], session)).toBe('x••• back in 3m')
           expect(up([d, c], { ...session, blocked: [] })).toBe('k••• back in 2m')
@@ -310,8 +288,6 @@ describe('accounts', () => {
     const view = { health: 'healthy', credentials: [d!, { ...d!, id: 'claude-d2', same_as: 'claude-d' }] }
     expect(pooled(view)).toMatchObject({ parts: [Math.round(d!.windows[1]!.remaining * 100)] })
     // Neither from the account nor from its second credential is the other one offered.
-    expect(nextUp(view, 'claude-d', NOW)).toBe('single account')
-    expect(nextUp(view, 'claude-d2', NOW)).toBe('single account')
     expect(switchTargets(view, 'claude-d')).toEqual([])
     const both = { ...SNAP.providers.claude!, credentials: [...SNAP.providers.claude!.credentials, { ...d!, id: 'claude-d2', same_as: 'claude-d' }] }
     expect(otherAccounts(both, 'claude-d2').map(c => c.id)).toEqual(['claude-k'])
@@ -322,7 +298,6 @@ describe('accounts', () => {
     // From a plugin that says none: the first in its routing order.
     expect(likelyAccount(SNAP, 'claude')?.cred.id).toBe('claude-d')
     expect(likelyAccount(SNAP, 'codex')).toBe(null)
-    expect([kindLabel('5h'), kindLabel('7d'), kindLabel('7d_fable')]).toEqual(['5-hour', 'Weekly', 'Weekly Fable'])
   })
 
   test('missing readings are unknown, not empty', async () => {
@@ -330,7 +305,6 @@ describe('accounts', () => {
     const fresh = { ...view, credentials: view.credentials.map(c => c.id === 'claude-k' ? { ...c, windows: [] } : c) }
     // An account not read yet leaves the whole unknown: its quota could be anything.
     expect(pooled(fresh)).toEqual({ left: null, parts: [58, null], stale: false })
-    expect(nextUp(fresh, 'claude-d', NOW)).toBe('next up: k••• —')
     const off = { ...view, credentials: view.credentials.map(c => c.id === 'claude-k' ? { ...c, disabled: true } : c) }
     expect(pooled(off)).toEqual({ left: 58, parts: [58], stale: false })
     const stale = { ...view, credentials: view.credentials.map(c => ({ ...c, windows: c.windows.map(w => ({ ...w, stale: true })) })) }
@@ -446,7 +420,7 @@ describe('accounts', () => {
     }
     const fallback = 'fallback:claude-fable-5-2:claude-opus-5-5'
     const note = (dismissed?: string[]) => pickAlert(snap, sessionAccount(snap, 's1'), NOW, dismissed)?.short ?? ''
-    const [fell, kept, left] = ['fable-5-2 used up · on opus-5-5', 'Stayed on k••• · Retry succeeded', 'Switched d••• → k••• · d••• Weekly Fable quota used up']
+    const [fell, kept, left] = ['fable-5-2 used up · on opus-5-5', 'Stayed on k••• · Retry succeeded', 'Switched d••• → k••• · d••• quota used up']
     expect(note()).toBe(fell)
     expect(note([fallback])).toBe(kept)
     expect(note([fallback, stayed])).toBe(left)
@@ -465,11 +439,11 @@ describe('accounts', () => {
     // A used-up account often answers a while longer; a disabled one is not offered at all.
     const imminent = (switch_reason: string) => ({ ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, switch_imminent: true, switch_reason, next_auth_id: 'claude-k' } } })
     const usedUp = imminent('weekly quota used up')
-    expect(pickAlert(usedUp, sessionAccount(usedUp, 's1'), NOW)?.text).toBe('weekly quota used up on d••• · moves to k••• (7% used) once d••• stops answering')
+    expect(pickAlert(usedUp, sessionAccount(usedUp, 's1'), NOW)?.text).toBe('d••• · Quota used up · Likely next k•••')
     const resting = { ...usedUp, stop: { code: 'all_resting', model: 'claude-opus-5-5', reason: '', qualified: false } }
-    expect(pickAlert(resting, sessionAccount(resting, 's1'), NOW)?.text).toContain('All accounts resting.')
+    expect(pickAlert(resting, sessionAccount(resting, 's1'), NOW)?.text).toContain('All resting · may still start')
     const disabled = imminent('disabled')
-    expect(pickAlert(disabled, sessionAccount(disabled, 's1'), NOW)?.text).toBe('disabled on d••• · moves to k••• (7% used) on the next turn')
+    expect(pickAlert(disabled, sessionAccount(disabled, 's1'), NOW)?.text).toBe('d••• · disabled · Likely next k•••')
     const at = iso(-5 * 60_000)
     const used = { ...SNAP.providers.claude!, credentials: SNAP.providers.claude!.credentials.map(c => c.id === 'claude-d' ? { ...c, tier: 3, reason: 'weekly quota used up' } : c) }
     const switched = {
@@ -494,8 +468,8 @@ describe('accounts', () => {
       ...view.credentials[1]!,
       windows: [...view.credentials[1]!.windows, { kind: '7d_opus', label: 'Weekly Opus', remaining: 0, reset_at: iso(30 * H), observed_at: iso(-60_000), stale: false }],
     }
-    expect(cannotTake(k, 'claude-opus-5-5', NOW)).toBe('k••• Weekly Opus used up, back in 1d 6h')
-    expect(cannotTake(view.credentials[1]!, 'claude-opus-5-5', NOW)).toBe('k••• cannot serve claude-opus-5-5 now')
+    expect(cannotTake(k, 'claude-opus-5-5', NOW)).toBe('k••• back in 1d 6h')
+    expect(cannotTake(view.credentials[1]!, 'claude-opus-5-5', NOW)).toBe('k••• unavailable')
     expect(cannotTake({ ...k, disabled: true }, 'claude-opus-5-5', NOW)).toBe('k••• disabled')
   })
 
@@ -528,25 +502,15 @@ describe('accounts', () => {
     expect(repoOf(null)).toBe('')
   })
 
-  test('a read that did not come back is told in the network\'s words, without the host\'s name for the call', () => {
-    // As Claude Code 2.1.323 words a refused connection, in a session and in the mod test kit.
-    expect(networkReason('quota-band: $.http.fetch(http://127.0.0.1:8317/v0/resource/plugins/quota-pilot/band) failed: ECONNREFUSED: ECONNREFUSED: Unable to connect. Is the computer able to access the url?'))
-      .toBe('ECONNREFUSED: Unable to connect. Is the computer able to access the url?')
-    expect(networkReason('quota-band: $.http.fetch: connect ECONNREFUSED 127.0.0.1:8317')).toBe('connect ECONNREFUSED 127.0.0.1:8317')
-    // As 2.1.322 words it, and the band's own deadline: as they are.
-    expect(networkReason('connect ECONNREFUSED 127.0.0.1:8317')).toBe('connect ECONNREFUSED 127.0.0.1:8317')
-    expect(networkReason('no answer within 3s')).toBe('no answer within 3s')
-  })
-
   test("the proxy's /band answer, or why there is none", async () => {
     expect(readBand(200, JSON.stringify(SNAP)).snap?.sequence).toBe(7)
     expect(readBand(401, '{"error":"a client key the proxy accepted in the last week is required"}').error).toEqual({ kind: 'status', status: 401 })
     expect(readBand(200, '<html>').error).toEqual({ kind: 'body' })
-    expect(bandErrorText({ kind: 'status', status: 401 })).toBe("Quota data arrives after this client key's first accepted request")
-    expect(bandErrorText({ kind: 'status', status: 404 })).toBe('Proxy has no Quota Pilot band route (HTTP 404) · Install or enable the plugin')
-    expect(bandErrorText({ kind: 'status', status: 502 })).toBe('Proxy answered HTTP 502 for quota data')
-    expect(bandErrorText({ kind: 'body' })).toBe('Band and plugin versions differ · Update both to the same release')
-    expect(bandErrorText({ kind: 'network', message: 'connect ECONNREFUSED' })).toBe('Cannot reach the proxy · connect ECONNREFUSED')
+    expect(bandErrorText({ kind: 'status', status: 401 })).toBe("Check client sign-in")
+    expect(bandErrorText({ kind: 'status', status: 404 })).toBe('Enable Quota Pilot')
+    expect(bandErrorText({ kind: 'status', status: 502 })).toBe('Connection failed · Retry')
+    expect(bandErrorText({ kind: 'body' })).toBe('Waiting for a fresh reading')
+    expect(bandErrorText({ kind: 'network' })).toBe('Connection failed · Retry')
   })
 
   test('pending commands settle by acknowledgement, restart or time', async () => {
@@ -556,15 +520,15 @@ describe('accounts', () => {
     expect(settlePending([sent('a')], SNAP, NOW + 30_000)).toEqual({ left: [sent('a')], notice: null })
     expect(settlePending([sent('a')], { ...SNAP, acks: [ack('a', 'applied')] }, NOW)).toEqual({ left: [], notice: { text: 'Switch to a: done', isError: false, lifeMs: 5_000 } })
     expect(settlePending([sent('a'), sent('b')], { ...SNAP, acks: [ack('a', 'rejected', 'unknown account')] }, NOW))
-      .toEqual({ left: [sent('b')], notice: { text: 'Switch to a: unknown account', isError: true } })
+      .toEqual({ left: [sent('b')], notice: { text: 'Switch to a · Not applied', isError: true } })
     // A new run of the proxy cannot acknowledge what the last one was sent; its own rejection still wins.
     const restarted = { ...SNAP, boot_id: 'b2' }
     expect(settlePending([sent('a')], restarted, NOW)).toEqual({ left: [], notice: { text: 'Switch to a: the proxy restarted before confirming it', isError: true } })
     expect(settlePending([sent('a')], { ...restarted, acks: [ack('a', 'rejected', 'proxy restarted since the command was written')] }, NOW).notice?.text)
-      .toBe('Switch to a: proxy restarted since the command was written')
+      .toBe('Switch to a: the proxy restarted before confirming it')
     // Unanswered for a minute, with or without a snapshot.
     for (const snap of [SNAP, null]) {
-      expect(settlePending([sent('a')], snap, NOW + 61_000)).toEqual({ left: [], notice: { text: 'Switch to a: no answer from the proxy; is it running?', isError: true } })
+      expect(settlePending([sent('a')], snap, NOW + 61_000)).toEqual({ left: [], notice: { text: 'Switch to a · Unconfirmed. Check again.', isError: true } })
     }
   })
 })
@@ -589,17 +553,6 @@ describe('models', () => {
   })
 })
 
-
-describe('rest', () => {
-  test('next up passes over a resting account while another can serve', () => {
-    const view = SNAP.providers.claude!
-    const until = iso(4 * 60_000)
-    const rested = { ...view, credentials: [view.credentials[0]!, { ...view.credentials[1]!, rest: { until, moments: 2 } }, { ...view.credentials[1]!, id: 'claude-x', label: 'x•••' }] }
-    expect(nextUp(rested, 'claude-d', NOW)).toBe('next up: x••• 7% used')
-    // Once its rest has ended it is as any other.
-    expect(nextUp(rested, 'claude-d', NOW + 5 * 60_000)).toBe('next up: k••• 7% used')
-  })
-})
 
 describe('the main step', () => {
   test('every content chunk moves its last content time; the engine\'s items never do', () => {

@@ -1,9 +1,11 @@
 // The band in a terminal: character cells, so every width is counted.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
-import { C, barFill, captionOf, fmtDuration, sev, spanOf, tiling } from './logic'
+import { C, barFill, fmtDuration, sev, spanOf, tiling } from './logic'
+import { cells, duration } from './copy'
+import { compactBand } from './compact'
 import type { BarOf } from './pane'
-import { cacheCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
+import { cacheCaption, resetCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
 /** What both surfaces' tables have: all the terminal draws with. */
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -13,6 +15,7 @@ export type BandSite = { bodyColumns: number; maxRows: number; working: boolean;
 export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: BandSite, below: RenderElement): RenderElement {
   const { Box, Text, Button } = els
   const { ui } = i
+  const { t } = f
   // One column of air before the engine's own [-] at the top right.
   const rowWidth = Math.max(20, site.bodyColumns - 1)
   // One line while Claude works and cards while it waits, unless the reader chose otherwise
@@ -29,8 +32,8 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   const bar = cellBar(els)
   // Every meter reads as used, as Claude's own /usage and the usage view do: a fresh session's
   // context and a new week start empty and fill. The colour still warns as what is left runs low.
-  const pctText = (remaining: number, stale = false) => (
-    <Text bold color={stale ? C.dim : sev(remaining)}>{`${Math.round(100 - remaining)}%${stale ? '~' : ''}`}</Text>
+  const pctText = (remaining: number, stale = false, mark = true) => (
+    <Text bold color={stale ? C.dim : sev(remaining)}>{`${Math.round(100 - remaining)}%${mark && stale ? '~' : ''}`}</Text>
   )
   const usedFrac = (remaining: number) => (100 - remaining) / 100
   const usedBar = (remaining: number, cells: number, color: string) => bar(usedFrac(remaining), cells, color)
@@ -44,8 +47,8 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   // -- the row above the band: a question, a notice or an alert --
   const width = tiled ? spanOf(tiled.rows[0]!) : rowWidth
   const top: RenderChildren[] = []
-  if (f.top) top.push(rowOf(els, f.top, width))
-  if (f.extra) top.push(rowOf(els, f.extra, width))
+  if (f.top) top.push(rowOf(els, f.top, width, t('working…')))
+  if (f.extra) top.push(rowOf(els, f.extra, width, t('working…')))
 
   const c = f.cache
   const cacheColor = f.isCodex ? sev((c.rate ?? 0) * 100) : c.state === 'expiring' ? C.yellow : c.state === 'cold' ? C.red : C.green
@@ -53,11 +56,16 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   const ctxLeft = f.ctx?.left ?? null
 
   // -- one or two rows: while Claude works, or when the terminal is too narrow for tiles --
+  if (f.empty || !tiled && f.compact) {
+    const more = !f.empty && roomy ? { key: 'view-cards', label: t('more'), run: () => setView('cards') } : undefined
+    return <Box flexDirection="column">{top}{compactBand(els, f, false, more)}{below}</Box>
+  }
+
   if (!tiled) {
     // The width of a meter's figure, which shows what is used.
     const pctWidth = (remaining: number) => `${Math.round(100 - remaining)}%`.length
-    const hit = c.rate == null ? '' : `hit ${Math.round(c.rate * 100)}%`
-    const cacheValue = f.isCodex ? (hit || '—') : c.state === 'unknown' ? '—' : c.state === 'cold' ? 'cold' : fmtDuration(c.leftMs)
+    const hit = c.rate == null ? '' : `${t('hit')} ${Math.round(c.rate * 100)}%`
+    const cacheValue = f.isCodex ? (hit || '—') : c.state === 'unknown' ? '—' : c.state === 'cold' ? t('cold') : duration(fmtDuration(c.leftMs), f.locale)
     const cacheTone = f.isCodex ? (c.rate == null ? C.dim : sev(c.rate * 100)) : c.state === 'unknown' ? C.dim : cacheColor
     const effort = f.effort ? ` · ${f.effort}` : ''
     // `drop` orders what goes first when even the plainest row is too wide: higher goes first.
@@ -110,10 +118,11 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     // The way into the switch menu, and the cards where the terminal has room for them: kept to
     // the last when space runs out.
     const controls: Slot[] = []
-    if (f.controls.switch) controls.push({ drop: -1, width: 6, node: link(f.controls.switch, false) })
-    if (roomy) controls.push({ drop: -1, width: 4, node: link({ key: 'view-cards', label: 'more', run: () => setView('cards') }, false) })
-    const budget = rowWidth - 4
-    const span = (row: Slot[]) => row.reduce((sum, s) => sum + s.width, 0) + 3 * (row.length - 1)
+    if (f.controls.switch) controls.push({ drop: -1, width: cells(f.controls.switch.label), node: link(f.controls.switch, false) })
+    if (roomy) controls.push({ drop: -1, width: cells(t('more')), node: link({ key: 'view-cards', label: t('more'), run: () => setView('cards') }, false) })
+    // Keep room for a reading even when the action has a long translation.
+    const budget = rowWidth - (rowWidth < 52 ? 0 : 4)
+    const span = (row: Slot[]) => row.reduce((sum, s) => sum + s.width, 0) + (rowWidth < 52 ? 1 : 3) * (row.length - 1)
     // The richest level that fits (level 3 also drops the effort), then items by `drop`.
     const fit = (build: (level: number) => Slot[]) => {
       let level = 0
@@ -139,7 +148,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
       <Box flexDirection="column">
         {top}
         {lines.map((row, n) => (
-          <Box key={`line-${n}`} paddingX={2} gap={3} width={rowWidth}>
+          <Box key={`line-${n}`} paddingX={rowWidth < 52 ? 0 : 2} gap={rowWidth < 52 ? 1 : 3} width={rowWidth}>
             {row.map((s, k) => (s.model && lines.length === 1 && k < row.length - 1 ? <Box key="model" gap={3}>{s.node}{dim('│')}</Box> : s.node))}
           </Box>
         ))}
@@ -157,7 +166,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     return (
       <Box key={key} width={w} paddingX={2} flexDirection="column" backgroundColor={C.tile}>
         <Box justifyContent="space-between" gap={1}>
-          <Text color={C.dim} wrap="truncate-end">{label}</Text>
+          <Text color={C.dim}>{label}</Text>
           <Box flexShrink={0}>{value}</Box>
         </Box>
         {meter(w - 4)}
@@ -168,31 +177,35 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   // A figure reads "64% used" where every quota tile has room for it beside its label ("Weekly
   // Fable" in a tile at its narrowest has not), else "64%" on every tile alike.
   const spelled = f.quota.every((q, k) => !q.meter
-    || q.meter.label.length + 1 + `${Math.round(100 - q.meter.remaining)}%${q.meter.stale ? '~' : ''} used`.length <= tws[1 + k]! - 4)
-  const figure = (remaining: number, stale = false) => spelled ? <Box>{pctText(remaining, stale)}{dim(' used')}</Box> : pctText(remaining, stale)
+    || cells(q.meter.label) + 1 + cells(`${Math.round(100 - q.meter.remaining)}% ${t('used')}`) <= tws[1 + k]! - 4)
+  const figure = (remaining: number, stale = false) => {
+    const pct = pctText(remaining, stale, false)
+    if (!spelled) return pct
+    return t('used') === '已用' ? <Box gap={1}>{dim('已用')}{pct}</Box> : <Box gap={1}>{pct}{dim(t('used'))}</Box>
+  }
   const used = (m: Meter | undefined) => m ? figure(m.remaining, m.stale) : dim('—')
   const meterBar = (m: Meter | undefined) => (cells: number) => m ? usedBar(m.remaining, cells, m.stale ? C.dim : sev(m.remaining)) : bar(0, cells, C.track)
-  const caption = (t: string) => <Text color={C.dim} wrap="truncate-end">{t}</Text>
+  const caption = (text: string) => <Text color={text.includes(t('stale')) ? C.fg : C.dim}>{text}</Text>
   // A routed session's route goes with `back` beside it: the controls row has no room for both
   // `back` and `switch`, and `switch` stays, for another account or model.
   tiles.push(
-    <Box key="account" width={tws[0]} paddingX={2} flexDirection="column" backgroundColor={C.tile}>
+    <Box key="account" width={tws[0]} paddingX={1} flexDirection="column" backgroundColor={C.tile}>
       <Box justifyContent="space-between">
-        {dim('Account')}
+        {cells(f.account) + cells(t('Account')) < tws[0]! - 4 ? dim(t('Account')) : null}
         <Text bold color={C.fg}>{f.account}</Text>
       </Box>
       {f.route
         ? (
           <Box justifyContent="space-between" gap={1}>
-            <Text color={C.aqua} wrap="truncate-end">{`→ ${f.route}`}</Text>
+            <Text color={C.aqua}>{`→ ${f.route}`}</Text>
             {f.controls.unroute ? link(f.controls.unroute, false) : null}
           </Box>
         )
-        : <Text color={C.dim} wrap="truncate-end">{f.note}</Text>}
-      <Box gap={2}>
+        : <Text color={C.dim}>{f.note}</Text>}
+      <Box gap={1} flexWrap="wrap">
         {f.controls.switch ? link(f.controls.switch, false) : null}
         {f.controls.quota ? link(f.controls.quota, false) : null}
-        {link({ key: 'view-line', label: 'less', run: () => setView('line') }, false)}
+        {link({ key: 'view-line', label: t('less'), run: () => setView('line') }, false)}
       </Box>
     </Box>,
   )
@@ -206,31 +219,32 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
         </Box>,
       )
     } else {
-      tiles.push(tile(q.key, q.meter?.label ?? q.label, used(q.meter), meterBar(q.meter), caption(q.meter ? captionOf(q.meter) : q.missing)))
+      tiles.push(tile(q.key, q.meter?.label ?? q.label, used(q.meter), meterBar(q.meter), caption(q.meter ? [q.meter.stale ? t('stale') : '', resetCaption(q.meter, i.sess)].filter(Boolean).join(' · ') : q.missing)))
     }
   }
-  tiles.push(tile('ctx', 'Context', ctxLeft != null ? figure(ctxLeft) : dim('—'),
+  tiles.push(tile('ctx', t('Context'), ctxLeft != null ? figure(ctxLeft) : dim('—'),
     cells => ctxLeft != null ? usedBar(ctxLeft, cells, sev(ctxLeft)) : bar(0, cells, C.track),
-    <Text wrap="truncate-end"><Text color={C.dim}>{f.modelName}</Text><Text color={C.dim}>{f.effort ? ` · ${f.effort}` : ''}</Text></Text>))
+    <Text><Text color={C.dim}>{f.modelName}</Text><Text color={C.dim}>{f.effort ? ` · ${f.effort}` : ''}</Text></Text>))
   const cacheWord = f.isCodex
-    ? c.rate == null ? dim('waiting') : <Text bold color={sev(c.rate * 100)}>{`hit ${Math.round(c.rate * 100)}%`}</Text>
-    : c.state === 'warm' ? <Text bold color={C.green}>Warm</Text>
-    : c.state === 'expiring' ? <Text bold color={C.yellow}>Expiring</Text>
-    : c.state === 'cold' ? <Text bold color={C.red}>Cold</Text>
-    : dim('waiting')
-  tiles.push(tile('cache', 'Cache', cacheWord, cells => bar(cacheFrac, cells, cacheColor), caption(cacheCaption(f))))
+    ? c.rate == null ? dim(t('waiting')) : <Text bold color={sev(c.rate * 100)}>{`${t('hit')} ${Math.round(c.rate * 100)}%`}</Text>
+    : c.state === 'warm' ? <Text bold color={C.green}>{t('warm')}</Text>
+    : c.state === 'expiring' ? <Text bold color={C.yellow}>{t('expiring')}</Text>
+    : c.state === 'cold' ? <Text bold color={C.red}>{t('cold')}</Text>
+    : dim(t('waiting'))
+  tiles.push(tile('cache', t('Cache'), cacheWord, cells => bar(cacheFrac, cells, cacheColor), caption(cacheCaption(f))))
   if (tiled.pool) {
     const pool = f.pool
     if (pool && pool.parts.length) {
       const parts = pool.parts
-      tiles.push(tile('all', 'Accounts', pool.left === null ? dim('—') : figure(pool.left, pool.stale),
+      tiles.push(tile('all', pool?.left != null ? t('Weekly mean') : t('Accounts'), pool.left === null ? dim('—') : figure(pool.left, pool.stale),
         cells => {
           const each = Math.floor((cells - (parts.length - 1)) / parts.length)
+          if (each < 1) return dim(pool.caption)
           return <Box gap={1}>{parts.map((p, n) => <Box key={`p-${n}`}>{p === null ? bar(0, each, C.track) : usedBar(p, each, sev(p))}</Box>)}</Box>
         },
         caption(pool.caption)))
     } else {
-      tiles.push(tile('all', 'Accounts', dim('—'), cells => bar(0, cells, C.track), caption('no quota data')))
+      tiles.push(tile('all', pool?.left != null ? t('Weekly mean') : t('Accounts'), dim('—'), cells => bar(0, cells, C.track), caption(t('No reading yet'))))
     }
   }
 
@@ -250,7 +264,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
 }
 
 /** The row above the band, as wide as what is under it: its mark, its words, its controls. */
-function rowOf(els: Els, row: Row, width: number): RenderElement {
+function rowOf(els: Els, row: Row, width: number, working: string): RenderElement {
   const { Box, Text, Button } = els
   const bg = row.tone === 'ask' ? C.askBg : row.tone === 'warn' ? C.warnBg : C.infoBg
   const mark = row.tone === 'ask' ? '? ' : row.tone === 'warn' ? '! ' : row.key === 'notice' ? '· ' : '↪ '
@@ -259,10 +273,10 @@ function rowOf(els: Els, row: Row, width: number): RenderElement {
     ? <Button key={a.key} label={a.label} plain dimColor={!a.main} onPress={a.run} />
     : <Text key={a.key} color={C.dim}>{a.label}</Text>
   const acts = [...row.acts, ...(row.close ? [row.close] : [])]
-  if (row.wrap || row.key === 'extra' || row.key === 'ask' && width < 80) {
+  if (row.wrap || row.key === 'extra' || row.key === 'ask') {
     return (
       <Box key={row.key} backgroundColor={bg} paddingX={2} width={width} flexDirection="column">
-        <Text><Text bold color={markColor}>{mark}</Text>{row.title}</Text>
+        <Text><Text bold color={markColor}>{mark}</Text>{row.title}{row.detail ? ' ' : ''}</Text>
         {row.detail || acts.length ? <Box columnGap={2} flexWrap="wrap" justifyContent="space-between">
           {row.detail ? <Text color={C.dim}>{row.detail}</Text> : null}
           {acts.map(link)}
@@ -274,8 +288,8 @@ function rowOf(els: Els, row: Row, width: number): RenderElement {
   // included, would not fit on one line.
   // A question's title ends in `?`, which needs no colon after it.
   const words = (detail: string) => (detail ? `${row.title}${row.title.endsWith('?') ? ' ' : ': '}${detail}` : row.title)
-  const controls = row.busy ? 'working…'.length : acts.reduce((n, a) => n + a.label.length + 2, 0)
-  const fits = (text: string) => 4 + mark.length + text.length + 2 + controls <= width
+  const controls = row.busy ? 'working…'.length : acts.reduce((n, a) => n + cells(a.label) + 2, 0)
+  const fits = (text: string) => 4 + mark.length + cells(text) + 2 + controls <= width
   const text = fits(words(row.detail)) ? words(row.detail)
     : row.short ? row.short
     : row.brief ? words(row.brief) : words(row.detail)
@@ -283,7 +297,7 @@ function rowOf(els: Els, row: Row, width: number): RenderElement {
     <Box key={row.key} backgroundColor={bg} paddingX={2} justifyContent="space-between" width={width}>
       <Text><Text bold color={markColor}>{mark}</Text>{text}</Text>
       {row.busy
-        ? <Text color={C.dim}>working…</Text>
+        ? <Text color={C.dim}>{working}</Text>
         : acts.length ? <Box gap={2}>{acts.map(link)}</Box> : <Text> </Text>}
     </Box>
   )

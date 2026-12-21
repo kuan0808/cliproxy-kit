@@ -14,9 +14,14 @@ Codex thread. Replace `ACCOUNT_ID` with the opaque id printed by `show`.
 
 ## For agents
 
-`quota-pool` is a command for agents, with a skill that tells them how to read it. One call prints
-one JSON document: every account the proxy holds and, for each model asked, the accounts that serve
-it, the weekly quota each has left, and a verdict against a floor.
+`quota-pool` prints one JSON document. Check each model's coverage before using a weekly
+verdict. A named window uses schema 2. The client checks nested readings, timestamps, row
+references and counts. A malformed reply exits 3. An ambiguous window has choices and no
+window verdict. Neither case falls back to a week.
+
+**Keep the output private.** Both pool formats may include Codex balances. The band and
+`--session` mask accounts and omit balances. A removed key can retain read access for up to
+a week. Management access is separate.
 
 ```sh
 quota-pool --model claude-opus-5-5 --floor 15
@@ -95,11 +100,10 @@ the answer before the command prints it. Schema 2 and `--session` need quota-pil
 
 ## In a terminal
 
-`quota-session` shows one session of yours, the reason its next request cannot be served when
-there is one, and its provider's accounts with their ids. It can move the session's next request
-to another account of the same provider, after you say yes. Name the session as
-`claude:SESSION_ID` or `codex:THREAD_ID`. `watch` shows it again whenever it changes, and
-`switch` asks `[y/N]` first:
+`show` and `watch` use the account selected for the next turn. When a different account served
+the last turn, **Last** and **Next** distinguish them. Check the limiting window and the age
+of that reading. A recent reading for another window cannot make it fresh. Copy a switch
+command from an eligible row. It includes the session even when supplied by flag.
 
 ```sh
 quota-session show --session claude:SESSION_ID
@@ -128,8 +132,9 @@ again with `show`. There are no background notifications.
 
 It takes the proxy and key as `quota-pool` does; `QUOTA_SESSION` can name the session. A switch
 takes the account's id as `show` prints it, never a number or a label. It asks at a terminal and
-never from a pipe or a script. The proxy checks the account when the switch arrives, so a stale
-read or an account that cannot serve is refused and the session stays where it was. A request already running stays on its account. It changes no provider.
+never from a pipe or a script. A switch changes the next selection on the same provider.
+Running requests continue. If the reply is lost, the proxy restarts or the target changes,
+run `show` again before deciding. The client never resends an uncertain switch.
 With `QUOTA_SESSION_PROJECT=1`, run inside a git repository, it also tells the proxy that
 repository's name and `origin` remote, for the session your key owns only, so Usage files a
 session without the band under its project. The band, then a folder on the proxy's machine, still
@@ -184,14 +189,11 @@ From a clone, `python3 scripts/quota-session.py` runs the same command.
 Codex CLI 0.177.3 can show the same session under its prompt, read only:
 
 ```text
-Quota Pilot  x•••  gpt-6.3-astra  read 3 min ago
+Quota Pilot  x•••  gpt-6.3-astra  30d · 80% used · 13 min ago
 ```
 
-That is the account the thread is on, the model it was served (`gpt-6.2-sol for gpt-6.3-astra` when
-routed) and how old that account's quota reading is, or the stop reason in its place when there is
-one. Until the thread's first turn through your key succeeds it shows `pool only`, the Codex
-accounts, the model and why. Codex gives the footer one row, up to three in a tall terminal. It has
-no button: a switch stays with `quota-session switch`, which the footer shows at once.
+The footer gives a warning priority over a meter. An unlinked thread or one awaiting its
+first successful reply shows only that state. Use `quota-session switch` in a terminal.
 
 <details>
 <summary>Turn it on</summary>
@@ -225,8 +227,8 @@ no button: a switch stays with `quota-session switch`, which the footer shows at
 3. Open `/statusline`, choose **Choose a status line provider**, then **Quota Pilot**.
 
 Codex asks for the footer about once a second; the server asks the proxy at most every 10 s for each
-thread, and at once after a switch, a model change or the end of a turn. A proxy that does not
-answer within 5 s leaves the last reading marked `stale`, or shows `error` when there is none.
+thread, and at once after a switch, a model change or the end of a turn. A connection failure marks the last reading stale for that
+thread and proxy. A rejected key, lost ownership or invalid reply clears the account.
 Codex's `notify` and hooks stay as they are. Without the experimental setting, in an older Codex or
 in `codex exec`, nothing shows and `show` and `watch` work as before. To remove it, pick the default
 under `/statusline`, then run `setup remove --codex`.

@@ -185,6 +185,11 @@ for body in (b'<!doctype html><title>Sign in</title>\n', b'{"schema_version":1,"
     assert (status, out) == (0, body), (body, status, out, err)
 reply['body'] = DOC.encode()
 
+reply.update(status=401, headers={})
+for language, word in [('zh_TW.UTF-8', '用戶端金鑰'), ('zh_CN', '客户端密钥'), ('ru_RU', 'ключ клиента')]:
+    doc = failed('KEY_NOT_ACCEPTED', run(env=dict(pair, LANG=language)))
+    assert word in doc['help'] and KEY not in str(doc), doc
+
 # Each other answer is exit 3 with its code; a redirect is not followed.
 for answer, code in ((401, 'KEY_NOT_ACCEPTED'), (404, 'POOL_NOT_SUPPORTED'), (500, 'PROXY_ERROR'), (302, 'PROXY_ERROR')):
     reply.update(status=answer, headers={'Location': url + '/elsewhere'} if answer == 302 else {})
@@ -233,11 +238,25 @@ assert status == 0 and out.startswith(b'Usage: quota-pool') and seen == [], (sta
 
 
 def v2doc(models, window=None, floor=None, verdict=None, status='known'):
+    reading = dict(window='30d', duration_seconds=2592000, scope='seat', slot='primary', metric='share',
+                   status='measured', left=10, read_at='2026-01-10T12:00:00Z', reset_at=None)
+    choice = dict(account='x', scope='seat', slot='primary', metric='share', duration_seconds=2592000)
+    ambiguous = status == 'ambiguous_window'
+    known = window and status == 'known'
+    row = dict(account='x', provider='codex', counts=True, reading=reading if known else None, order=1,
+               back_at=None, why_not=None, counted_under=None, reason=None, reason_code=None, reason_params=None)
+    account = dict(id='x', provider='codex', registered_models=1, disabled=False, same_as=None, absent=[],
+                   windows=[reading], label='x•••', plan=None, credits=None, rest=None, read_failure=None)
+    if ambiguous:
+        account['windows'].append(dict(reading, slot='secondary'))
     return {'schema_version': 2, 'quota_pilot': 'made-up', 'generated_at': '2026-01-10T12:00:00Z',
-            'stale_after_seconds': 1500, 'window': window, 'floor': floor, 'accounts': [], 'errors': [],
-            'models': [{'model': m, 'providers': ['codex'], 'windows': ['30d', '7d'],
-                        'window_status': status if window else None, 'choices': [], 'verdict': verdict,
-                        'unmeasured_because': None, 'rows': []} for m in models]}
+            'stale_after_seconds': 1500, 'window': window, 'floor': floor, 'accounts': [account], 'errors': [],
+            'models': [{'model': m, 'providers': ['codex'], 'windows': ['30d'] if status != 'unknown_window' else [],
+                        'window_status': status if window else None, 'stop': None, 'verdict': verdict,
+                        'choices': [choice, dict(choice, slot='secondary')] if ambiguous else [],
+                        'accounts': int(bool(known)), 'read': int(bool(known)), 'best_left': 10 if known else None,
+                        'at_or_above_floor': 0 if known and floor else None, 'uncertain': [],
+                        'unmeasured_because': None, 'rows': [row]} for m in models]}
 
 
 def serve(doc, status=200):
@@ -263,6 +282,15 @@ for body, answer in ((weekly, 200), (b'{"models":[]}', 200), (b'{"schema_version
     assert b'enough' not in got[1] and [p for p, _, _ in seen] == [POOL_V2], (body, got, seen)
     assert 'weekly pool instead' in doc['help'], doc
 contradictions = [
+    good.replace(b'"best_left": 10', b'"best_left": 99'),
+    good.replace(b'"at_or_above_floor": 0', b'"at_or_above_floor": 1'),
+    good.replace(b'"left": 10', b'"left": true'),
+    good.replace(b'"left": 10', b'"left": 101'),
+    good.replace(b'"counts": true', b'"counts": 1'),
+    good.replace(b'"read": 1', b'"read": 0'),
+    good.replace(b'"status": "measured"', b'"status": "stale"'),
+    good.replace(b'"duration_seconds": 2592000', b'"duration_seconds": -1'),
+    good.replace(b'"reading": {', b'"reading": {"bad": 1}, "irrelevant": {'),
     good.replace(b'"schema_version": 2,', b'"schema_version": 2, "schema_version": 2,'),
     json.dumps(v2doc(['gpt-6-sol'], '30d', 25, 'short')).encode(),
     json.dumps(v2doc(['gpt-6.3-astra'], '7d', 25, 'enough')).encode(),
@@ -318,7 +346,7 @@ for args in (('--window', '7d'), ('--schema-version', '1', '--window', '7d'), ('
     status, out, err, argv = run(*args, env=pair)
     assert status == 2 and out == b'' and err.startswith('quota-pool: ') and seen == [] and argv == '', (args, status, out, err)
 for name in ('5h', '7d', '30d', '7d@fable', 'day@pacific', '90m', '25h', '30d@unknown'):
-    serve(v2doc(['m'], name))
+    serve(v2doc(['m'], name, status='unknown_window'))
     status, _, err, _ = run('--schema-version', '2', '--model', 'm', '--window', name, env=pair)
     assert status == 0 and parse_qs(seen[0][1]) == {'model': ['m'], 'window': [name]}, (name, err, seen)
 
@@ -346,7 +374,7 @@ assert KEY not in argv and KEY not in err, argv
 serve(b'404 page not found', 404)
 got = run('--session', 'codex:made-up.thread_1', env=pair)
 doc = failed('SESSION_NOT_SUPPORTED', got)
-assert [p for p, _, _ in seen] == [SESSION] and "band's snapshot" in doc['help'], (seen, doc)
+assert [p for p, _, _ in seen] == [SESSION] and "enable Quota Pilot" in doc['help'], (seen, doc)
 for answer, code in ((401, 'KEY_NOT_ACCEPTED'), (500, 'PROXY_ERROR')):
     serve(b'{}', answer)
     failed(code, run('--session', 'claude:x', env=pair))

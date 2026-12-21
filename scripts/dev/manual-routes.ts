@@ -104,7 +104,7 @@ for (const entry of ['alert', 'menu'] as const) {
         expect(action?.text).toBe(entry === 'alert' ? 'Use gpt-5-sol' : undefined)
         if (entry === 'alert') {
           const text = await row('alert')
-          for (const part of ['Codex', 'full history', 'side requests', 'cache', '“back”', 'Keep current model']) expect(text).toContain(part)
+          for (const part of ['Codex', 'full history', 'side requests', 'cache', '“Back to requested model”', 'Keep current model']) expect(text).toContain(part)
         }
       }
       // First fetch fails. The alert still works, but there is no menu inventory.
@@ -198,7 +198,7 @@ for (const entry of ['alert', 'menu'] as const) {
       await accept()
       expect(await row('notice')).toContain(target + '…')
       const rejection = await acknowledge(refused, await command('route', 0))
-      expect(rejection).toContain(entry === 'alert' ? 'Restarted' : 'proxy restarted')
+      expect(rejection).toContain(entry === 'alert' ? 'Restarted' : 'Not applied')
       if (entry === 'alert') await press('dismiss')
       await accept()
       expect(await acknowledge(routed, await command('route', 1))).toContain(entry === 'alert' ? 'Future turns' : target + ': done')
@@ -212,7 +212,7 @@ for (const entry of ['alert', 'menu'] as const) {
         await press('yes-move')
       }
       const returned = await acknowledge(back, await command('unroute', 2))
-      expect(returned).toContain(entry === 'alert' ? 'ended' : 'Back to Claude: done')
+      expect(returned).toContain(entry === 'alert' ? 'Earliest retry' : 'Back to Claude: done')
       expect(await ui.find({ key: 'unroute' })).toBeUndefined()
       if (entry === 'alert') {
         expect(await ui.find({ key: 'route' })).toBeUndefined()
@@ -223,7 +223,7 @@ for (const entry of ['alert', 'menu'] as const) {
         await command('route', 3)
         await clock.advance(70000)
         const expired = (await row('notice')) || (await row('alert'))
-        expect(expired).toContain('no answer from the proxy')
+        expect(expired).toContain('Unconfirmed. Check again.')
         expect(sent).toHaveLength(4)
       }
       expect(new Set(sent.map(c => c.command_id)).size).toBe(sent.length)

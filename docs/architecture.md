@@ -1554,14 +1554,20 @@ and the band's [session view](#quota-band), with opaque account IDs and no fallb
 An owned Claude read with `X-Quota-Preference: view` includes the conditional offer and last
 choice. Only `identify` requests the verified client reference. Without the header these fields
 stay out of the response. `pool` holds every provider's accounts, masked as `band` masks them (opaque
-ids, no email, no credits) but with every window, and no sessions. `stop` is the
+IDs, no email, no credits). Both keep extended windows. `maskProviders` sets
+`limiting_window` to the applicable reported window with the least remaining share. It uses
+`appliesTo` and breaks ties by stale first, then oldest observation. `served_model` and
+`served_auth_id` record actual service separately from `model` and `auth_id`. This projection
+does not create a forecast or treat a missing reading as zero. `stop` is the
 [stop reason](#stop-reasons) the session's next request meets, only with a session read.
 
 A command travels with a read in `X-Quota-Session-Command`, URL-escaped JSON
-`{command_id, action, account, generation}`. For `switch`, the session's next request
+`{command_id, action, account, generation}`. The companion also sends `session`, `boot_id`
+and `model` with a switch, checked against the owned session before selection. For `switch`, the session's next request
 goes to `account`, an opaque id of the same provider that can serve its model now. The command
 stays on the session's provider, stops no request in flight and sends nothing again. The answer's
-`ack` is `{command_id, status, reason?, generation, at}`. The command is refused unless
+`ack` carries `command_id`, `status`, optional `reason`, `generation` and `at`.
+Switch receipts echo `action`, `account` and `model`. The command is refused unless
 `generation` is the session's generation now, which moves when the session moves to another
 account or its route changes. The
 session keeps up to 32 commands, retaining the latest choice: the same `command_id` answers the same `ack` again, and a
@@ -1575,7 +1581,7 @@ The band uses its existing seven-day key check. The two surfaces share the follo
 
 #### Manual extra usage
 
-After the first verified success, **Switch** offers **Identify this client** even without a rule.
+After the first verified success, the account or model menu offers **Identify this client** even without a rule.
 The owner can also run `quota-session identify --session claude:ID`. A contested client scope
 cannot identify a client or authorize a choice. The reference stays out of ordinary display.
 The verified owner sees an `extra_offer` with `reason_code: conditional` and opaque `targets` only
@@ -1639,10 +1645,11 @@ the session as `--session claude:<id>` or `codex:<thread id>`, else `QUOTA_SESSI
 and key as `quota-pool` does, with the same refusal of a key over plain `http` to another machine,
 no redirect, and a loopback address reached without `http_proxy`.
 
-- `show` prints the session's model, account and generation, its route and takeover, the
-  [preflight](#stop-reasons) in the band's words, any [low-quota reminder](#low-quota-reminders),
-  and the provider's accounts with opaque ids.
-- `watch` prints it again each time it changes, read every 10 s as the band reads, until Ctrl-C.
+- `show` uses the same `summary` as the Codex footer. It shows Last and Next when service and
+  selection differ, the limiting reading's own age and stale state, the [preflight](#stop-reasons)
+  and any [low-quota reminder](#low-quota-reminders). Only eligible targets have quoted commands.
+- `watch` polls every 10 s until Ctrl-C. It suppresses unchanged output and clears the terminal
+  before showing a change, including loss of ownership. Pipes get no terminal escapes.
 - `identify` prints the verified client reference. `prefer <account id>` and `cancel-preference`
   require a Claude session, terminal input and output, and explicit `y` or `yes`. Both default
   to No. The prompt shows the masked account, ID and literal model. Choosing a preference also
@@ -1653,10 +1660,10 @@ no redirect, and a loopback address reached without `http_proxy`.
   is not unique, so either is refused before any request (exit 2). It reads the session first,
   refuses another provider's account before sending anything, and asks `[y/N]`, naming the label
   and the id, at a terminal: from a pipe or a script it sends nothing (exit 2), and anything but
-  yes sends nothing (exit 1). Yes sends `switch` with the generation it read; the plugin checks the
-  account when the command arrives, so one that became used up meanwhile, a stale generation or an
-  account gone is refused, and the session stays where it was. An applied switch moves the
-  session's next request; one already running stays on its account.
+  yes sends nothing (exit 1). A switch only counts as applied when the boot, owned session,
+  command ID, action, account, model, receipt generation and resulting selection agree. Generation
+  must advance once. An already selected account needs no command. A missing or inconsistent
+  answer is unconfirmed. Check again with `show`. No automatic resend follows a lost reply.
 
 It cannot approve a provider change, route or transfer. The status line below is read-only. A session it cannot read shows the reason and the pool, with no
 switch. An applied switch touches
@@ -1686,15 +1693,11 @@ The session is `codex:` and the snapshot's `thread.id`, read from `/session` wit
 as `show` reads it, and never with a command. One answer is kept for each proxy, key (by its hash)
 and thread, for the last 32 threads. A read of the proxy runs in the background at most every 10 s,
 and at once after the switch file changes, the thread's model changes or its run state turns `ready`
-from `working` or `thinking` (a turn ended). A footer read waits for a running read up to 2.5 s, and
-never past the read's fifth second, then draws what it has as one line of text, most important
-first, since Codex gives the footer one row (up to three in a tall terminal) and cuts the rest: the
-session's account label, its served model (`served for requested` when they differ), then the [stop
-reason](#stop-reasons) in `show`'s words or, without one, the age of that account's newest window
-reading. Without a session, it shows `pool only`, the Codex accounts, the model and a short reason.
-A failed read, or one still running 5 s after it started or 30 s after
-the last answer, keeps that answer led by `stale` and ending with why; with none, `error` and why.
-Why is the first clause of the command's error, without the address. It reads no hook, transcript or
+from `working` or `thinking` (a turn ended). A footer read waits at most 250 ms for the background request.
+The compact row prioritizes a live warning over the limiting reading and its age. Without an owned
+thread it shows `Thread not linked` or `Waiting for first reply`. Only a transient failure or late
+read can keep a stale answer for that key, proxy and thread. Rejected keys, wrong responders,
+malformed readings and ownership loss clear the account. It reads no hook, transcript or
 `notify` payload and sends no project data.
 
 #### Installing the command
@@ -1932,8 +1935,8 @@ the card warns that saving clears the value. Validation, preview and save omit i
 machine, from choices made in the page (`ui/src/features/quota/localExamples.ts`). It sends
 nothing: no request leaves the page from it, it asks for no key, address or file, and reads none.
 Its choices live in the page's memory apart from the draft, so Undo, Discard, Reset draft to defaults, a save under way and a draft still loading leave them as they are, and the provider
-filter hides none of its cards. Each client is set up on its own, and no choice in one card changes
-another's.
+filter does not restrict client setup. **On this device** renders one client at a time. Changing
+clients preserves unfinished local input. A copy confirmation is temporary and local to that command.
 
 - **Claude Code.** The band's two settings as numbers (0 to 100 and 0 to 10,000,000, as the band
   keeps them; 0 never suggests a handoff, or asks before every switch while the cache is warm),
@@ -1948,17 +1951,15 @@ another's.
   in directly, with how to undo each.
 - **Agents' quota query.** Models from those the providers registered, none for the accounts
   alone; a floor, empty for no verdict and 0 a floor of its own; and a window, the week (schema 1)
-  or 5 hours or 30 days (schema 2). It gives the `quota-pool` call the CLI's parser takes, each
-  model judged on its own, or says at the field what is missing (a floor or a window without a
-  model, a floor outside 0 to 100). A name the shell would read is single-quoted. A schema 2 call
-  carries, as comments in the copied text, that it needs `python3` and that an exit 3
-  (`POOL_SCHEMA_UNSUPPORTED`, `POOL_RESPONSE_INVALID`, `POOL_V2_UNAVAILABLE`) leaves the window
-  unmeasured, never to be decided on the weekly answer. The tests run each generated call through
-  `scripts/quota-pool.sh`, which stops at the missing proxy (exit 3), never at a usage error.
-- **Codex.** `quota-session show` and `watch` for a thread, and apart from them the ordinary
+  or a schema 2 window. `poolWindows` adds observed canonical durations, families and calendar
+  names such as `day@pacific`. The copy action supplies one shell-quoted command. The examples
+  run through the public parser in an isolated environment. Schema 2 verifies nested rows,
+  account references, scoped readings, timestamps, counts and percentages before emitting the
+  original body. Unknown and ambiguous windows never substitute a weekly verdict.
+- **Codex.** `quota-session show` or `watch` for a validated thread ID, and apart from them the ordinary
   same-provider `switch`, which asks at the terminal. With the footer chosen, the steps
   [the status line](#the-codex-status-line) needs: `setup install --codex`, Custom status line
-  under `/experimental`, a restart, and **Quota Pilot** under `/statusline`, then how to remove it.
+  under `/experimental`, a restart, and **Quota Pilot** under `/statusline`, then `./setup doctor` and `./setup remove --codex`.
   Only a Codex through the proxy has a session; no command changes provider.
 - **Gemini.** Put the `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` placeholders in the
   first `.env` Gemini CLI loads, replace them locally and choose **Use Gemini API key**
@@ -2049,7 +2050,10 @@ The band draws above the Claude Code prompt, in a terminal and in the desktop ap
 decided once (`view.ts`: the facts, and the one row above the band) and drawn per surface: in
 character cells in a terminal (`terminal.tsx`), and as cards in the desktop app (`desktop.tsx`),
 whose font is proportional, whose widths are CSS lengths and whose colours follow its light or dark
-theme. Both show cards while Claude waits and one line while it works (also when another mod draws
+theme. The shared `copy.ts` catalog follows the process locale. `compact.tsx` renders the
+limiting reading, the selected account, any different last account and actions while busy or
+narrow. An empty or rejected view omits empty gauges. Both prefer cards while Claude waits
+and a strip while it works (also when another mod draws
 above the prompt), and the row says one thing at a time. Questions and actions still running or
 on their way come first. Completed notices yield immediately to read errors, running
 retries, the plugin's warnings, the hang watch and a cold next turn. A switch, route or back that
@@ -2077,6 +2081,8 @@ The quota cards are the account's windows, each with its reset (`view.ts`, `quot
   Fable then draws on the week alone. A Codex account has no such card. Neither does a direct
   login: Claude Code reports only the 5-hour and weekly windows there. Plans with a 5-hour limit
   keep the existing two quota cards.
+- **Limiting window** when another applicable window such as `30d` is tighter. The stale marker
+  belongs to that reading, even when other windows were read more recently.
 
 While a window's lower reading waits to be confirmed (its `confirming`), its card's caption reads
 `counted in N min`, the minutes to its `by`, in place of its reset, over the figure before the fall,
@@ -2114,7 +2120,9 @@ minute, or across a proxy restart, says so. When `/band` gives nothing the band 
 proxy has not accepted yet, no plugin there, no answer) and keeps the last snapshot beside the reason.
 Each read, `/band` and the model list a full refresh reads first, gives up after the read deadline
 (the host's fetch takes no time limit, so a timer is raced against it): a `/band` that gave up is
-`no answer within 3s`. If the [model list](#existing-manual-routes) read fails, the band
+reported without exposing network details. An invalid body or HTTP 401, 403 or 404 clears
+the snapshot, switch selection and queued commands. A transient connection failure keeps the
+last readings marked stale. If the [model list](#existing-manual-routes) read fails, the band
 still reads `/band`. A command-bearing request holds
 the outbox until its HTTP call actually answers or fails, even after the deadline; reads without
 commands continue meanwhile. When that call ends without a snapshot (it failed, or met no
@@ -2127,11 +2135,10 @@ At most three HTTP calls per URL remain open, including command-bearing calls. W
 report the same deadline error without another fetch; a completed or failed call frees its slot
 for the next refresh. One or two unanswered calls do not hold up a newer read.
 The switch menu hides duplicate sign-ins and shows why an unavailable account cannot be selected.
-An account listed as `blocked` for the session's model cannot be selected or appear as ready in
-the Accounts tile's `next up`. Both show usage for the weekly window that limits that model.
-Before the proxy has seen the session, `next up` is the first ready account by the plain week.
-When no account is ready, an enabled alternative with a known reset still counts down even if
-it is `blocked`.
+An account listed as `blocked` for the session's model cannot be selected. The Accounts
+tile gives ordinary weekly coverage across independent accounts. Only a complete set on
+comparable plans gets a mean. No predicted switch target is promised. The menu shows a
+known recovery time beside a blocked account.
 For a blocked account the band counts down to the latest of `back_at` and the resets of spent
 windows in its snapshot that apply to the session's model (`5h`, `7d`, and its own `7d_opus`,
 `7d_sonnet` or `7d_fable`). A shared Codex limit outside that list can affect the countdown
@@ -2420,8 +2427,9 @@ only twice, at 0.6 and 1.1 s; and after a failure that reached it as an `event: 
 - The plugin reads no client's file. Without the band a session keeps the title of its first
   request, and its project is its folder's on the proxy's machine, else its companion's, else its
   folder's; one whose requests name no folder has none unless its companion names it.
-- A client key removed from the proxy can read quota with `/band`, `/pool` and `/pool-v2` for up
-  to a week, Codex credit balances included.
+- A removed key can retain read access for up to a week. Only the pool formats can include
+  Codex balances among these client views. `/band` and `/session` mask accounts and omit
+  balances. Session ownership and management access have their own checks.
 - The pool takes who serves a model from the names the host's registry holds and resolves no
   credential prefix and no OAuth alias: a name the host accepts only that way is
   `name_not_registered`, and an alias that hides its model family is judged on the all-models week.

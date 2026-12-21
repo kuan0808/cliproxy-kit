@@ -4,9 +4,11 @@
 // are its native buttons.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
-import { DESK, captionOf, fmtDuration, fmtTokens } from './logic'
+import { DESK, fmtDuration, fmtTokens } from './logic'
+import { cells, duration } from './copy'
+import { compactBand } from './compact'
 import type { BarOf } from './pane'
-import { cacheCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
+import { cacheCaption, usedFigure, resetCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
 type Els = Pick<Elements['desktop'], 'Box' | 'Text' | 'Button' | 'Svg'>
 
@@ -17,8 +19,6 @@ type Els = Pick<Elements['desktop'], 'Box' | 'Text' | 'Button' | 'Svg'>
 const RING = { green: '#30a46c', yellow: '#e2a336', orange: '#ef7a33', red: '#e5484d', brand: '#d97757', ink: '#8b8b8b' }
 
 const ringTone = (remaining: number) => remaining < 10 ? RING.red : remaining < 25 ? RING.orange : remaining < 50 ? RING.yellow : RING.green
-/** The theme's text color for a remaining percentage, as the ring's: success, warning, error. */
-const textTone = (remaining: number) => remaining < 10 ? DESK.red : remaining < 50 ? DESK.yellow : DESK.green
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /** Labels and captions: the theme's muted text, a step below the secondary text of `dimColor`. */
@@ -73,19 +73,20 @@ export type DeskSite = { bodyColumns: number; working: boolean; beneath: boolean
 export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: DeskSite, below: RenderElement): RenderElement {
   const { Box, Text, Button, Svg } = els
   const { ui } = i
+  const { t } = f
   // Cards while Claude waits and one strip while it works, unless the reader chose otherwise for
   // this stretch, as in the terminal.
   const phase = site.working ? 'working' : 'idle'
   const chosen = ui.viewPhase === phase && ui.viewTurn === ui.turns ? ui.viewOverride : ''
-  const strip = chosen === 'line' || (!chosen && (site.working || site.beneath))
+  const strip = chosen === 'line' || (!chosen && (site.working || site.beneath || site.bodyColumns < 54))
   const setView = (view: 'cards' | 'line') => act.ui({ viewOverride: view, viewPhase: phase, viewTurn: ui.turns })
 
   const button = (a: Act, main = a.main) => a.run
     ? <Button key={a.key} label={labelOf(a)} variant={main ? 'primary' : undefined} onPress={a.run} />
     : <Text key={a.key} color={MUTED}>{a.label}</Text>
   // Folding to one line and back, as the band's own control: worded for the desktop.
-  const collapse: Act = { key: 'view-line', label: 'collapse', run: () => setView('line') }
-  const expand: Act = { key: 'view-cards', label: 'expand', run: () => setView('cards') }
+  const collapse: Act = { key: 'view-line', label: t('collapse'), run: () => setView('line') }
+  const expand: Act = { key: 'view-cards', label: t('expand'), run: () => setView('cards') }
   // What lies beneath goes outside the band's own column: the engine's slot, drawn by the app even
   // when the engine has nothing to show, would otherwise take the column's gap and set the band off
   // centre. Another mod's drawing keeps a gap above it.
@@ -100,17 +101,21 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   // What a meter reads as: used, with the colour of what is left.
   const usedPct = (m: Meter) => `${Math.round(100 - m.remaining)}%${m.stale ? '~' : ''}`
   const cacheWord = f.isCodex
-    ? c.rate == null ? 'Waiting' : `Hit ${Math.round(c.rate * 100)}%`
-    : c.state === 'unknown' ? 'Waiting' : cap(c.state)
+    ? c.rate == null ? cap(t('waiting')) : `${cap(t('hit'))} ${Math.round(c.rate * 100)}%`
+    : c.state === 'unknown' ? cap(t('waiting')) : cap(t(c.state))
   const cacheText = f.isCodex
-    ? c.rate == null ? DESK.dim : textTone(c.rate * 100)
+    ? c.rate == null ? DESK.dim : DESK.fg
     : c.state === 'warm' ? DESK.green : c.state === 'expiring' ? DESK.yellow : cold ? DESK.red : DESK.dim
   const cacheRing = f.isCodex
     ? { fill: c.rate ?? 0, color: ringTone((c.rate ?? 0) * 100) }
     : { fill: c.frac, color: c.state === 'expiring' ? RING.yellow : RING.green }
 
   // -- the row above the band --
-  const top = [f.top, f.extra].flatMap(row => row ? [rowCard(els, row, site.bodyColumns)] : [])
+  const top = [f.top, f.extra].flatMap(row => row ? [rowCard(els, row, site.bodyColumns, t('working…'))] : [])
+
+  if (f.empty || strip && f.compact) {
+    return frame('band', [...top, compactBand(els, f, true, f.empty ? undefined : expand)])
+  }
 
   if (strip) {
     // One line: who and what, a small ring per meter, the way into the cards.
@@ -125,18 +130,18 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     // Reset times only where the line has room for them.
     const roomy = site.bodyColumns >= 140
     const meters: RenderChildren[] = []
-    if (f.ctx) meters.push(mini('ctx', 'ctx', ring(15, [{ fill: 1 - f.ctx.left / 100, color: ringTone(f.ctx.left) }]), `${Math.round(100 - f.ctx.left)}%`, textTone(f.ctx.left), '', 'Context used'))
+    if (f.ctx) meters.push(mini('ctx', 'ctx', ring(15, [{ fill: 1 - f.ctx.left / 100, color: ringTone(f.ctx.left) }]), `${Math.round(100 - f.ctx.left)}%`, DESK.fg, '', 'Context used'))
     for (const { short, meter: m } of f.quota) {
-      if (m) meters.push(mini(short, short, ring(15, [{ fill: 1 - m.remaining / 100, color: m.stale ? RING.ink : ringTone(m.remaining) }]), usedPct(m), m.stale ? DESK.dim : textTone(m.remaining), roomy ? m.reset : '', `${m.label} quota used`))
+      if (m) meters.push(mini(short, short, ring(15, [{ fill: 1 - m.remaining / 100, color: m.stale ? RING.ink : ringTone(m.remaining) }]), usedPct(m), DESK.fg, roomy ? m.reset : '', `${m.label} quota used`))
     }
     meters.push(mini('cache', 'cache', ring(15, [cacheRing]),
-      f.isCodex ? cacheWord : c.state === 'unknown' ? '—' : cold ? 'cold' : fmtDuration(c.leftMs), cacheText, '', 'Prompt cache'))
+      f.isCodex ? cacheWord : c.state === 'unknown' ? '—' : cold ? 'cold' : duration(fmtDuration(c.leftMs), f.locale), cacheText, '', 'Prompt cache'))
     return frame('band', [
         ...top,
         <Box key="strip" alignItems="center" justifyContent="space-between" columnGap={2} paddingX={1}>
           <Box key="meters" alignItems="center" columnGap={roomy ? 3 : 2} flexWrap="wrap" flexShrink={1} minWidth={0}>
             <Box key="who" gap={1} alignItems="center">
-              <Svg source={avatar(18, f.account)} alt={`Account ${f.account}`} width={18} height={18} />
+              <Svg source={avatar(18, f.account)} alt={`${t('Account')} ${f.account}`} width={18} height={18} />
               <Text bold>{f.account}</Text>
               <Text color={f.route ? DESK.aqua : MUTED}>{f.route ? `→ ${f.route}` : `${f.modelName}${f.effort ? ` · ${f.effort}` : ''}`}</Text>
             </Box>
@@ -161,13 +166,13 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   const gauge = (key: string, label: string, ringSvg: string, alt: string, value: RenderChildren, caption: string) => card(key, [
     <Svg key="ring" source={ringSvg} alt={alt} width={40} height={40} />,
     <Box key="words" flexDirection="column" flexGrow={1} minWidth={0}>
-      <Text color={MUTED} wrap="truncate-end">{label}</Text>
+      <Text color={MUTED}>{label}</Text>
       {value}
-      <Text color={MUTED} wrap="truncate-end">{caption}</Text>
+      <Text>{caption}</Text>
     </Box>,
   ])
   const usedText = (m: Meter | undefined) => m
-    ? <Text wrap="truncate-end"><Text bold color={m.stale ? DESK.dim : textTone(m.remaining)}>{usedPct(m)}</Text><Text color={MUTED}> used</Text></Text>
+    ? <Text bold>{usedFigure(m.remaining, t)}</Text>
     : <Text bold color={MUTED}>—</Text>
   const meterRing = (m: Meter | undefined) => ring(40, [{ fill: m ? 1 - m.remaining / 100 : 0, color: m?.stale ? RING.ink : ringTone(m?.remaining ?? 100) }])
 
@@ -180,11 +185,11 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   const accountCard = () => (
     <Box key="account" borderStyle="round" flexGrow={1} width={0} minWidth={0} flexDirection="column" gap={1}>
       <Box key="who" flexGrow={1} gap={2} alignItems="center">
-        <Svg source={avatar(40, f.account)} alt={`Account ${f.account}`} width={40} height={40} />
+        <Svg source={avatar(40, f.acct?.cred?.label ?? f.account)} alt={`${t('Account')} ${f.account}`} width={40} height={40} />
         <Box flexDirection="column" minWidth={0} flexGrow={1}>
-          <Text bold wrap="truncate-end">{f.account}</Text>
-          <Text color={MUTED} wrap="truncate-end">{f.note || ' '}</Text>
-          <Text color={f.route ? DESK.aqua : MUTED} wrap="truncate-end">{model}</Text>
+          <Text bold>{f.account}</Text>
+          <Text color={MUTED}>{f.note || ' '}</Text>
+          <Text color={f.route ? DESK.aqua : MUTED}>{model}</Text>
         </Box>
       </Box>
       <Box key="controls" columnGap={1} rowGap={1} flexWrap="wrap" alignItems="center" justifyContent="space-between">
@@ -199,32 +204,32 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     if (key === 'fable' && !m) {
       gauges.push(card(key, [
         <Box flexDirection="column" minWidth={0}>
-          <Text color={MUTED} wrap="truncate-end">{name}</Text>
-          <Text color={MUTED} wrap="truncate-end">{missing}</Text>
+          <Text color={MUTED}>{name}</Text>
+          <Text color={MUTED}>{missing}</Text>
         </Box>,
       ]))
     } else {
-      gauges.push(gauge(key, name, meterRing(m), `${name} quota: ${m ? `${usedPct(m)} used` : 'no reading'}`, usedText(m), m ? captionOf(m) : missing))
+      gauges.push(gauge(key, name, meterRing(m), `${name} · ${m ? `${usedPct(m)} ${t('used')}` : t('No reading yet')}`, usedText(m), m ? [m.stale ? t('stale') : '', resetCaption(m, i.sess)].filter(Boolean).join(' · ') : missing))
     }
   }
   const ctx = f.ctx
-  gauges.push(gauge('ctx', 'Context',
+  gauges.push(gauge('ctx', t('Context'),
     ring(40, [{ fill: ctx ? 1 - ctx.left / 100 : 0, color: ringTone(ctx?.left ?? 100) }]),
-    `Context: ${ctx ? `${Math.round(100 - ctx.left)}% used` : 'not known yet'}`,
+    `${t('Context')} · ${ctx ? `${Math.round(100 - ctx.left)}% ${t('used')}` : t('No reading yet')}`,
     ctx
-      ? <Text wrap="truncate-end"><Text bold color={textTone(ctx.left)}>{`${Math.round(100 - ctx.left)}%`}</Text><Text color={MUTED}> used</Text></Text>
+      ? <Text bold>{usedFigure(ctx.left, t)}</Text>
       : <Text bold color={MUTED}>—</Text>,
-    ctx ? `${fmtTokens(ctx.used)} of ${fmtTokens(ctx.window)}` : 'after the first reply'))
-  gauges.push(gauge('cache', 'Cache', ring(40, [cacheRing]), `Prompt cache: ${cacheWord}`,
-    <Text bold color={cacheText} wrap="truncate-end">{cacheWord}</Text>,
+    ctx ? `${fmtTokens(ctx.used)}${f.locale && f.locale !== 'en' ? ' / ' : ' of '}${fmtTokens(ctx.window)}` : t('after the first reply')))
+  gauges.push(gauge('cache', t('Cache'), ring(40, [cacheRing]), `${t('Cache')} · ${cacheWord}`,
+    <Text bold color={cacheText}>{cacheWord}</Text>,
     cacheCaption(f)))
   // The proxy's accounts, which a direct login has none of.
   const pool = f.pool
-  if (f.proxied) gauges.push(gauge('all', 'Accounts',
+  if (f.proxied) gauges.push(gauge('all', pool?.left != null ? t('Weekly mean') : t('Accounts'),
     ring(40, pool && pool.parts.length ? pool.parts.map(p => ({ fill: p === null ? 0 : 1 - p / 100, color: p === null ? RING.ink : ringTone(p) })) : [{ fill: 0, color: RING.green }]),
-    `All accounts: ${pool?.left == null ? 'no reading' : `${100 - pool.left}% used`}`,
+    `${t('Accounts')} · ${pool?.left == null ? t('No reading yet') : `${100 - pool.left}% ${t('used')}`}`,
     pool?.left != null
-      ? <Text wrap="truncate-end"><Text bold color={pool.stale ? DESK.dim : textTone(pool.left)}>{`${Math.round(100 - pool.left)}%${pool.stale ? '~' : ''}`}</Text><Text color={MUTED}> used</Text></Text>
+      ? <Text bold>{usedFigure(pool.left, t)}</Text>
       : <Text bold color={MUTED}>—</Text>,
     pool?.caption ?? 'no quota data'))
 
@@ -261,54 +266,53 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
  * The row above the band as a card: its sign, its words, its controls, a close control for alerts.
  * A row with a short form draws it when the whole row would not fit `columns` on one line.
  */
-function rowCard(els: Els, row: Row, columns: number): RenderElement {
+function rowCard(els: Els, row: Row, columns: number, working: string): RenderElement {
   const { Box, Text, Button, Svg } = els
   const border = row.tone === 'warn' ? DESK.orange : row.tone === 'ask' ? DESK.aqua : undefined
   // The sign, the border and the padding take about 6 columns; a button its label and 5.
-  const controls = [...row.acts, ...(row.close ? [row.close] : [])].reduce((n, a) => n + a.label.length + 5, 0)
+  const controls = [...row.acts, ...(row.close ? [row.close] : [])].reduce((n, a) => n + cells(a.label) + 5, 0)
   const full = row.detail ? `${row.title} ${row.detail}` : row.title
-  if (row.wrap || row.key === 'extra' || row.key === 'ask' && columns < 80) {
+  if (row.wrap || row.key === 'extra' || row.key === 'ask') {
     const stack = columns < 80 || controls > columns / 2
     return (
       <Box key={row.key} borderStyle="round" borderColor={border} gap={1} flexDirection={stack ? 'column' : 'row'} alignItems={stack ? 'stretch' : 'center'}>
         <Box gap={1} alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>
           <Svg source={sign(row.tone)} alt="" width={16} height={16} />
           <Box flexDirection="column" minWidth={0} flexShrink={1}>
-            <Text bold>{row.title}</Text>
+            <Text bold>{row.key === 'ask' ? cap(row.title) : row.title}</Text>
             {row.detail ? <Text color={MUTED}>{row.detail}</Text> : null}
           </Box>
         </Box>
         {row.acts.length || row.close ? (
           <Box gap={1} flexWrap="wrap" justifyContent="flex-end">
             {[...row.acts, ...(row.close ? [row.close] : [])].map(a => a.run
-              ? <Button key={a.key} label={a.label} onPress={a.run} />
+              ? <Button key={a.key} label={labelOf(a)} onPress={a.run} />
               : <Text key={a.key} color={MUTED}>{a.label}</Text>)}
           </Box>
         ) : null}
       </Box>
     )
   }
-  const short = row.short && 6 + full.length + controls > columns ? row.short : ''
+  const short = row.short && 6 + cells(full) + controls > columns ? row.short : ''
   return (
     <Box key={row.key} borderStyle="round" borderColor={border} gap={2} alignItems="center" justifyContent="space-between">
       <Box key="words" gap={1} alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>
-        <Svg source={sign(row.tone)} alt={row.tone === 'warn' ? 'Warning' : row.tone === 'ask' ? 'Question' : 'Note'} width={16} height={16} />
+        <Svg source={sign(row.tone)} alt={''} width={16} height={16} />
         {short
           ? <Text bold>{short}</Text>
           : (
             <Text>
               <Text bold>{row.title}</Text>
-              {row.detail ? <Text color={MUTED}>{` ${cap(row.detail)}`}</Text> : null}
+              {row.detail ? <Text color={MUTED}>{` ${row.detail}`}</Text> : null}
             </Text>
           )}
       </Box>
       <Box key="acts" gap={1} alignItems="center" flexShrink={row.acts.length > 3 ? 1 : 0} flexWrap="wrap" justifyContent="flex-end">
-        {row.busy ? <Text color={MUTED}>Working…</Text> : null}
+        {row.busy ? <Text color={MUTED}>{cap(working)}</Text> : null}
         {row.busy ? null : row.acts.map(a => a.run
           ? <Button key={a.key} label={labelOf(a)} variant={a.main ? 'primary' : undefined} onPress={a.run} />
           : <Text key={a.key} color={MUTED}>{a.label}</Text>)}
-        {row.busy || !row.close ? null : row.key === 'ask'
-          ? <Button key={row.close.key} label={cap(row.close.label)} onPress={row.close.run!} />
+        {row.busy || !row.close ? null
           : <Button key={row.close.key} label={cap(row.close.label)} role="dismiss" onPress={row.close.run!} />}
       </Box>
     </Box>

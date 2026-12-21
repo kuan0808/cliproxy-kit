@@ -209,6 +209,10 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 
 ### In a terminal
 
+Under **Settings**, choose **Local tools** and pick a client. These examples stay on this device.
+The band, terminal and Codex footer show the limiting window, flag stale readings and distinguish
+the last account from the next selection when they differ.
+
 [Install `quota-session`](docs/clients.md#in-a-terminal) to `show`, `watch` or `switch` an owned session between
 turns. A switch needs confirmation and stays on the same provider. For a single Claude turn,
 use `prefer` with an eligible account ID from `show`. Undo a pending choice with `cancel-preference`.
@@ -239,7 +243,7 @@ The preview compares the draft with the running policy without moving a session.
 
 [Configure account order, replacement lists, retries, rests and band settings](docs/configuration.md#configuration).
 After a successful Claude turn, run `quota-session identify --session claude:ID` or open
-**Switch** and choose **Identify this client** on the band. In **Settings**, open **Claude
+**Switch account** or **Change model** and choose **Identify this client** on the band. In **Settings**, open **Claude
 extra usage**, choose **Add rule** and match that reference to a model and account.
 **Allow once** enables a [one-turn choice](docs/architecture.md#manual-extra-usage) in the band
 or terminal. **Allow automatic preference** works independently. Both start off.

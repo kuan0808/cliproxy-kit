@@ -1,4 +1,5 @@
 import type { SessionInfo, SnapSession } from '../types'
+import { translate, duration } from './copy'
 import { sameModel } from './logic'
 
 /** The server already compared every account. Only format its limiting
@@ -15,12 +16,12 @@ export function reminderWords(r: NonNullable<SnapSession['reminder']>, sess: Ses
   const percent = Math.floor(r.remaining * 100 + 1e-10)
   const left = percent < 1 ? '<1%' : percent + '%'
   const name = family ? ' ' + family[0]!.toUpperCase() + family.slice(1) : ''
-  if (sess.zhTW) {
-    const window = n + ' ' + { d: '天', h: '小時', m: '分', s: '秒' }[unit!] + name
-    const age = minutes ? minutes + ' 分鐘前' : '剛剛'
-    return { title: '額度偏低', detail: `${window} · 剩餘 ${left} · ${age}`, short: `額度偏低 · ${window} ${left} · ${age}`, ok: '知道了' }
-  }
-  const window = n + unit! + name
-  const age = minutes ? minutes + 'm ago' : 'just now'
-  return { title: 'Low quota', detail: `${window} · ${left} left · ${age}`, short: `Low · ${window} ${left} · ${age}`, ok: 'ok' }
+  const locale = sess.clientLocale ?? (sess.zhTW ? 'zh-TW' : 'en')
+  const t = translate(locale)
+  const window = duration(n + unit!, locale) + name
+  const ago = locale === 'zh-TW' ? `${minutes} 分鐘` : locale === 'zh-CN' ? `${minutes} 分钟` : duration(`${minutes}m`, locale)
+  const age = minutes ? t('{0} ago', ago) : t('just now')
+  const title = t('Low quota')
+  const short = `${locale === 'en' ? 'Low' : title} · ${window} ${left} · ${age}`
+  return { title, detail: `${window} · ${t('{0} left', left)} · ${age}`, short, ok: t('ok') }
 }
