@@ -22,7 +22,7 @@ const extra = {
   amounts: { currency: 'USD', monthly_limit: 5000, used_credits: 1250, remaining: 3750 },
 };
 
-function ledger(credentials: unknown[]) {
+function ledger(credentials: unknown[], showEmails = false) {
   const snapshot = normalizeQuotaPilotSnapshot({
     ...rawSnapshot,
     providers: { claude: { credentials } },
@@ -33,7 +33,7 @@ function ledger(credentials: unknown[]) {
       tab="claude"
       search=""
       resolvedTheme="light"
-      showEmails={false}
+      showEmails={showEmails}
       onShowEmailsChange={() => {}}
       now={NOW_MS}
     />
@@ -48,6 +48,38 @@ test('monthly facts beside included quota before preview, one per seat', () => {
   for (const amount of ['50.00', '12.50', '37.50'])
     expect(markup.split('USD ' + amount)).toHaveLength(2);
   expect(markup).not.toContain(alice.email);
+});
+
+test('a second sign-in of one account names the counted one by its place while names are masked', async () => {
+  const twins = [
+    { ...alice, id: 'claude-1.json', email: 'shared@example.com' },
+    { ...alice, id: 'claude-2.json', email: 'shared@example.com', same_as: 'claude-1.json' },
+  ];
+  const words = {
+    en: ['Same account as sign-in 1', 'Sign-in 1', 'Sign-in 2'],
+    'zh-TW': ['與登入 1 是同一個帳號', '登入 1', '登入 2'],
+    'zh-CN': ['与登录 1 是同一个账号', '登录 1', '登录 2'],
+    ru: ['Тот же аккаунт, что вход 1', 'Вход 1', 'Вход 2'],
+  };
+  try {
+    for (const [locale, [note, first, second]] of Object.entries(words)) {
+      await i18n.changeLanguage(locale);
+      const markup = ledger(twins);
+      expect(markup).toContain(`title="${first}">${note}</span>`);
+      expect(markup).toContain(`title="${second}"`);
+      expect(markup).not.toContain('title="•••"');
+      expect(markup).not.toContain('claude-1.json');
+      expect(markup).not.toContain('shared@example.com');
+    }
+    await i18n.changeLanguage('en');
+    const shown = ledger(twins, true);
+    expect(shown).toContain('title="claude-1.json">Same account as claude-1.json</span>');
+    expect(shown).not.toContain('sign-in 1');
+    const named = ledger([{ ...alice }, { ...alice, id: 'second', same_as: alice.id }]);
+    expect(named).toContain('title="Sign-in 1 · claude-a•••@e•••.com.json"');
+  } finally {
+    await i18n.changeLanguage('en');
+  }
 });
 
 test('a shared reading counts once, with unread seats outside the mean', () => {
@@ -206,6 +238,61 @@ test("another account picked after a 30-day link reads that account's week, not 
     );
     await click('Back to Ledger');
     expect(page.host.querySelector('#view-ledger')?.getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
+test('leaving a drill-down through a view or provider tab drops its Back link, not its history', async () => {
+  const original = globalThis.fetch;
+  localStorage.clear();
+  submitKey('fixture');
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input, 'http://localhost');
+    if (url.pathname.endsWith('/snapshot')) return Response.json(rawSnapshot);
+    if (url.pathname.endsWith('/usage')) return Response.json({
+      mode: 'provider', scope: 'provider:claude', range: url.searchParams.get('range'),
+      from: NOW_MS - 7 * 86400000, to: NOW_MS,
+      providers: [{ provider: 'claude', accounts: [] }],
+      projects: [], attempts: { total: 0, failed: 0 },
+    });
+    return Response.json({
+      range: '7d', from: NOW_MS - 7 * 86400000, to: NOW_MS, until: NOW_MS + 7 * 86400000,
+      providers: [],
+    });
+  }) as unknown as typeof fetch;
+  const page = await mount(<App />);
+  const buttons = () => [...page.host.querySelectorAll('button')];
+  const click = async (match: (b: HTMLButtonElement) => boolean, name: string) => {
+    const button = buttons().find(match);
+    expect(button, name).toBeDefined();
+    await page.run(() => button!.click());
+  };
+  const drill = () =>
+    click((b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · '), 'a Usage link');
+  const back = () =>
+    buttons()
+      .map((b) => b.textContent ?? '')
+      .filter((text) => text.startsWith('Back to '));
+  const pressed = () => page.host.querySelector('[id^="view-"][aria-pressed=true]')?.id;
+  try {
+    await drill();
+    expect(pressed()).toBe('view-usage');
+    expect(back()).toEqual(['Back to Ledger']);
+    await click((b) => b.id === 'view-ledger', 'the Ledger tab');
+    expect(back()).toEqual([]);
+    await page.run(() => history.back());
+    expect(pressed()).toBe('view-ledger');
+    expect(back()).toEqual([]);
+
+    await drill();
+    expect(back()).toEqual(['Back to Ledger']);
+    await click((b) => /^Codex\b/.test(b.textContent ?? ''), 'the Codex tab');
+    expect(back()).toEqual([]);
+    await page.run(() => history.back());
+    expect(pressed()).toBe('view-ledger');
+    expect(back()).toEqual([]);
   } finally {
     page.unmount();
     globalThis.fetch = original;

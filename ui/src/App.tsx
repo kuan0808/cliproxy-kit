@@ -369,7 +369,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           </div>
         </div>
 
-        {trail.length > 0 && (
+        {trail.length > 0 && visit.target && (
           <button type="button" className={pageStyles.scopeLink} onClick={() => history.back()}>
             {t('quota_management.back', {
               view: t(`quota_ledger.view_${trail[trail.length - 1].view}`),
