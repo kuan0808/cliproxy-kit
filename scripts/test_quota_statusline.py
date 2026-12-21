@@ -210,8 +210,8 @@ check(reads() == [], 'cached before the switch')
 time.sleep(0.01)
 qs.note_switch()
 check(os.path.exists(os.path.join(HOME, '.cache', 'cliproxy-kit', 'session-switched')), 'the switch stamp')
-answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session, on=Y)))
-check(flat(line.tree(snapshot(model='gpt-6.2-sol'))).startswith('Quota Pilot y••• gpt-6.3-astra No reading yet'), f'the switched account: {seen}')
+answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session, on=Y, model='gpt-6.2-sol')))
+check(flat(line.tree(snapshot(model='gpt-6.2-sol'))).startswith('Quota Pilot y••• gpt-6.2-sol No reading yet'), f'the switched account: {seen}')
 check(len(reads()) == 1, f'one read after the switch: {seen}')
 line.tree(snapshot(model='gpt-6.2-sol'))
 check(len(reads()) == 1, f'and only one: {seen}')
@@ -229,10 +229,16 @@ warning['session'].update(next_auth_id=Y, reminder=dict(episode='low', window='3
 answers[BASE + 'session'] = (200, warning)
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
 check(words.startswith('Quota Pilot Low quota · 30d · 12% left · 13 min ago'), f'low before prediction: {words}')
-warning['session']['retry'] = dict(account=X, try_started_at=iso(-10))
+warning['session'].update(served_auth_id=Y, served_model='gpt-6.3-astra', route_note='private reason')
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-check(words.startswith('Quota Pilot Retry in progress'), f'retry before low and prediction: {words}')
-warning['session'].pop('retry')
+check(words.startswith('Quota Pilot No replacement available'), f'no paused route: {words}')
+changed = flat(qs.Statusline(ENV, Clock()).tree(snapshot(model='gpt-6.2-sol')))
+check(changed == 'Quota Pilot Last y••• gpt-6.3-astra · Next gpt-6.2-sol', f'changed model: {changed}')
+warning['session']['route'] = dict(model='claude-opus-5-5')
+words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+check(words.startswith('Quota Pilot Route paused · opus-5-5'), f'held route: {words}')
+for field in ('route', 'route_note', 'served_auth_id', 'served_model'):
+    del warning['session'][field]
 warning['session'].pop('next_auth_id')
 warning['session']['reminder']['valid_until'] = iso(-1)
 warning['pool'] = {'codex': {'credentials': [dict(cred(X, 'x•••', -180), incomplete=True, stale_coverage=True)]}}
@@ -265,6 +271,38 @@ for status, reply in [(401, {}), (200, owned('codex:different')), (200, unowned(
     answers[BASE+'session'] = (status, reply)
     cleared = flat(client.tree(snapshot()))
     check('x•••' not in cleared and '30d' not in cleared, f'cleared after {status}: {cleared}')
+
+for status in (200, 401, 403):
+    client = qs.Statusline(ENV, Clock())
+    answers[BASE+'session'] = (200, owned('codex:' + T1))
+    check('x•••' in flat(client.tree(snapshot())), 'initial thread linked')
+    answers[BASE+'session'] = (status, unowned('not_owned'))
+    client.tree(snapshot(T2))
+    check(('x•••' in flat(client.tree(snapshot()))) == (status == 200), f'thread vs principal loss: {status}')
+
+started_read, release_read = threading.Event(), threading.Event()
+
+
+def delayed(key, session):
+    if session == 'codex:' + T1:
+        started_read.set()
+        release_read.wait(5)
+        return 200, owned(session)
+    return 401, {}
+
+
+answers[BASE+'session'] = (200, delayed)
+client = qs.Statusline(ENV, Clock())
+late_result = []
+worker = threading.Thread(target=lambda: late_result.append(flat(client.tree(snapshot()))))
+worker.start()
+assert started_read.wait(5)
+check('Check client sign-in' in flat(client.tree(snapshot(T2))), 'credential rejection')
+release_read.set()
+worker.join(5)
+answers[BASE+'session'] = (403, {})
+check(late_result and 'x•••' not in late_result[0] and 'x•••' not in flat(client.tree(snapshot())),
+      f'late answer after credential rejection: {late_result}')
 
 # A proxy that hangs: a read answers within Codex's 5 s, never more than one read runs.
 seen.clear()

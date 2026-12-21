@@ -5,7 +5,7 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 import type { Snap } from '../types'
 import { translate, duration, cells, type Locale } from './copy'
 import { countedIn, fmtDuration, missingText, planLabel, restingNow, sevIn, type Palette, type SessionAccount } from './logic'
-import { meterCaption, meterOf, windowName, type SettingRow } from './view'
+import { meterCaption, meterOf, usedPercent, windowName, type SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -69,7 +69,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       .sort((a, b) => (a === '5h' ? -1 : b === '5h' ? 1 : a === '7d' ? -1 : b === '7d' ? 1 : a.localeCompare(b)))
     for (const c of view.credentials) {
       const mine = acct?.session.auth_id === c.id
-      const blocked = c.tier === 3
+      const blocked = c.tier === 3 || acct?.session.blocked?.includes(c.id)
       // A resting account, in the form of a limited one: why, and when it is tried again.
       const rest = restingNow(c, now) ? t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale)) : ''
       const same = c.same_as ? view.credentials.find(x => x.id === c.same_as)?.label : undefined
@@ -84,14 +84,13 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       )
       for (const kind of kinds) {
         const w = c.windows.find(x => x.kind === kind)
-        const left = w ? Math.round(w.remaining * 100) : 0
         const m = w && meterOf(w, c, now, locale, failed)
-        const tone = !m || m.stale ? P.dim : sevIn(P, left)
+        const tone = !m || m.stale ? P.dim : sevIn(P, m.remaining)
         const label = windowName(kind, t)
         rows.push(
           <Box key={`w-${c.id}-${kind}`} width={cols} alignItems="center">
             <Box width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>
-            <Box width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone}>{w ? `${100 - left}%${m?.stale ? '~' : ''}` : '—'}</Text></Box>
+            <Box width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone}>{m ? `${usedPercent(m.remaining)}%${m.stale ? '~' : ''}` : '—'}</Text></Box>
             <Box width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w ? 1 - w.remaining : 0, barCells, tone)}</Box>
             <Text color={P.dim}>{m ? meterCaption(m, locale) : t(missingText(c, kind))}</Text>
           </Box>,

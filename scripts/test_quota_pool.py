@@ -360,11 +360,24 @@ invented['models'][0]['rows'][0]['reading']['left'] = 12
 invented['models'][0]['best_left'] = 12
 serve(invented)
 failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
+confirming = json.loads(good)
+model = confirming['models'][0]
+model['rows'][0]['reading'].update(status='confirming', left=None)
+model.update(verdict='unmeasured', read=0, best_left=None, unmeasured_because='unread')
+for bad in (dict(verdict='short', read=1, best_left=10, unmeasured_because=None),
+            dict(verdict='enough', read=1, best_left=90, at_or_above_floor=1, unmeasured_because=None)):
+    serve(dict(confirming, models=[dict(model, **bad)]))
+    failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
+fall = json.loads(json.dumps(grouped))
+fall['accounts'][0]['windows'][0]['left'] = 10
+fall['accounts'][1]['windows'][0]['left'] = 90
+serve(fall)
+failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
 membership = json.loads(good)
 membership.update(errors=['registry'])
 membership['models'][0].update(rows=[], windows=[], providers=[], window_status=None, accounts=0,
     read=0, best_left=None, at_or_above_floor=None, unmeasured_because='registry', verdict='unmeasured')
-for args, doc in ((asked, grouped), (asked, membership), (asked[:-2], v2doc(['gpt-6.3-astra'], '30d')),
+for args, doc in ((asked, grouped), (asked, confirming), (asked, membership), (asked[:-2], v2doc(['gpt-6.3-astra'], '30d')),
                   (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'unknown_window')),
                   (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'ambiguous_window')),
                   (('--schema-version', '2'), v2doc([])),

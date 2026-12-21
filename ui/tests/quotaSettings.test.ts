@@ -1812,6 +1812,8 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     await page.run(() => document.getElementById('client-pool')!.click());
     const command = () => document.getElementById('local-pool-command')?.textContent ?? null;
     expect(command()).toBe('quota-pool');
+    expect(document.getElementById('local-pool-install')).not.toBeNull();
+    expect(text()).toContain('remove ~/.local/bin/quota-pool');
     await page.run(() => type('local-pool-floor', '25'));
     expect(command()).toBeNull();
     expect(document.getElementById('local-pool-floor-error')?.textContent).toBe(
@@ -1833,6 +1835,7 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     );
     expect(command()).not.toContain('\n');
     expect(text()).toContain('QUOTA_POOL_URL and QUOTA_POOL_KEY');
+    expect(text()).toContain('each selected model, window and floor in the JSON');
     expect(sentSince(from)).toEqual([]);
     page.unmount();
   });
@@ -1872,6 +1875,8 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     expect(env).toBe('GOOGLE_GEMINI_BASE_URL="<proxy address>"\nGEMINI_API_KEY="<client key>"');
     expect(env).not.toMatch(/\$|`|\bexport\b/);
     expect(text()).toContain('Run /auth and choose Use Gemini API key');
+    expect(text()).toContain('Send a request and check for it under Gemini in Usage.');
+    expect(document.getElementById('local-pool-install')).toBeNull();
     expect(text()).toContain('remove both lines and change /auth');
     expect(text()).toContain('Sign in with Google bypasses the proxy');
     await page.run(() => document.getElementById('client-codex')!.click());

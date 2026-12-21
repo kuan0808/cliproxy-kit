@@ -190,16 +190,20 @@ describe('settings', () => {
 })
 
 describe('accounts', () => {
+  const weekly = (view: SnapProvider) => {
+    const { left, parts, stale } = pooled(view)
+    return { left: left === null ? null : Number(left.toFixed(3)), parts: parts.map(p => p === null ? null : Number(p.toFixed(3))), stale }
+  }
   test('weekly mean needs comparable seats', async () => {
     const view = SNAP.providers.claude!
-    expect(pooled(view)).toEqual({ left: null, parts: [58, 93], stale: false })
+    expect(weekly(view)).toEqual({ left: null, parts: [58, 93], stale: false })
     const seats = view.credentials.map(c => ({ ...c, plan: 'Pro' }))
-    expect(pooled({ ...view, credentials: seats })).toEqual({ left: 76, parts: [58, 93], stale: false })
+    expect(weekly({ ...view, credentials: seats })).toEqual({ left: 75.5, parts: [58, 93], stale: false })
     seats[1]!.windows = seats[1]!.windows.map(w => w.kind === '7d' ? { ...w, coverage: 'confirming' } : w)
-    expect(pooled({ ...view, credentials: seats })).toEqual({ left: null, parts: [58, null], stale: false })
+    expect(weekly({ ...view, credentials: seats })).toEqual({ left: null, parts: [58, null], stale: false })
     const [a, b] = view.credentials
-    expect(pooled({ ...view, credentials: [{ ...a!, plan: 'Pro' }, { ...b!, plan: 'Max' }] }).left).toBeNull()
-    expect(pooled({ ...view, credentials: [a!, { ...b!, absent: ['7d'], windows: [] }] }).parts).toEqual([58])
+    expect(weekly({ ...view, credentials: [{ ...a!, plan: 'Pro' }, { ...b!, plan: 'Max' }] }).left).toBeNull()
+    expect(weekly({ ...view, credentials: [a!, { ...b!, absent: ['7d'], windows: [] }] }).parts).toEqual([58])
   })
 
   test('recovery waits for the week that limits the session model', async () => {
@@ -290,7 +294,7 @@ describe('accounts', () => {
   test('a second credential of one account adds no quota to the pool, and is not another account', async () => {
     const [d] = SNAP.providers.claude!.credentials
     const view = { health: 'healthy', credentials: [d!, { ...d!, id: 'claude-d2', same_as: 'claude-d' }] }
-    expect(pooled(view)).toMatchObject({ parts: [Math.round(d!.windows[1]!.remaining * 100)] })
+    expect(weekly(view)).toMatchObject({ parts: [58] })
     // Neither from the account nor from its second credential is the other one offered.
     expect(switchTargets(view, 'claude-d')).toEqual([])
     const both = { ...SNAP.providers.claude!, credentials: [...SNAP.providers.claude!.credentials, { ...d!, id: 'claude-d2', same_as: 'claude-d' }] }
@@ -307,11 +311,11 @@ describe('accounts', () => {
     const view = SNAP.providers.claude!
     const fresh = { ...view, credentials: view.credentials.map(c => c.id === 'claude-k' ? { ...c, windows: [] } : c) }
     // An account not read yet leaves the whole unknown: its quota could be anything.
-    expect(pooled(fresh)).toEqual({ left: null, parts: [58, null], stale: false })
+    expect(weekly(fresh)).toEqual({ left: null, parts: [58, null], stale: false })
     const off = { ...view, credentials: view.credentials.map(c => c.id === 'claude-k' ? { ...c, disabled: true } : c) }
-    expect(pooled(off)).toEqual({ left: 58, parts: [58], stale: false })
+    expect(weekly(off)).toEqual({ left: 58, parts: [58], stale: false })
     const stale = { ...view, credentials: view.credentials.map(c => ({ ...c, windows: c.windows.map(w => ({ ...w, stale: true })) })) }
-    expect(pooled(stale).stale).toBe(true)
+    expect(weekly(stale).stale).toBe(true)
   })
 
   test('the weekly window that limits the model', async () => {

@@ -71,7 +71,7 @@ func (s *State) Apply(cmd Command) Ack {
 		// A Google client's session shows usage only: nothing proves its tools and conversation
 		// carry over to another account or provider (observed.go).
 		ack.Reason = "quota-pilot moves Claude Code and Codex sessions only"
-	case !s.sessions[root].Owned || s.sessions[root].Client != cmd.Client:
+	case !s.sessions[root].Owned || !s.mayNameLocked(cmd.Session, cmd.Client):
 		ack.Reason = "the session runs on another client key"
 	case cmd.CreatedAt.Before(s.sessions[root].LastCommandAt):
 		ack.Reason = "superseded by a newer command"
@@ -103,6 +103,9 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		provider, model := s.nextLocked(root, sess.forSelection(cmd.Model))
 		if provider != "" && c.Provider != provider {
 			return "account belongs to another provider"
+		}
+		if s.excludesLocked(c.ID, model) {
+			return "account does not serve this model"
 		}
 		if r := s.classifyLocked(c, model, now); r.Blocked {
 			return "account cannot serve now: " + r.Reason
@@ -706,7 +709,7 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 		v.Takeover = s.takeoverLocked(c, model, now)
 	}
 	for _, c := range s.creds {
-		if c.Provider == v.Provider && s.classifyLocked(c, v.Model, now).Blocked {
+		if c.Provider == v.Provider && (s.excludesLocked(c.ID, v.Model) || s.classifyLocked(c, v.Model, now).Blocked) {
 			v.Blocked = append(v.Blocked, c.ID)
 		}
 	}
@@ -737,6 +740,9 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 		model = v.RequestedModel
 	}
 	r := s.classifyLocked(c, model, now)
+	if s.excludesLocked(c.ID, model) {
+		r.Blocked, r.Reason = true, "model unavailable"
+	}
 	hung := s.hung[episodeKey{v.Provider + "|" + root, modelKey(s.lookupModelLocked(root, sess, v.Route, model))}]
 	if r.Resting || hung {
 		// Its next turn goes to the account a failover would take now, when one is known to be
@@ -755,7 +761,7 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 	v.SwitchImminent, v.SwitchReason = true, r.Reason
 	var cands []Candidate
 	for _, other := range s.creds {
-		if other.Provider == c.Provider && other.ID != c.ID {
+		if other.Provider == c.Provider && other.ID != c.ID && !s.excludesLocked(other.ID, model) {
 			cands = append(cands, Candidate{ID: other.ID, Provider: other.Provider})
 		}
 	}
@@ -963,29 +969,25 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 		answer = &Ack{Account: a.Account, Model: a.Model, ChoiceID: a.ChoiceID, Action: a.Action, CommandID: a.CommandID, Session: session, Status: a.Status, Reason: a.Reason, At: a.At,
 			Generation: &a.Generation, ExpiresAt: a.ExpiresAt}
 	}
-	if !s.mayNameLocked(session, client) {
+	held := s.sessions[rootFromRaw(session)]
+	if !s.mayNameLocked(session, client) || reason == OwnedNotOwned && held != nil && held.Owned {
 		session = ""
 	}
 	snap := s.buildLocked(rootFromRaw(session), model)
-	if v := snap.roots["claude:"+session]; v != nil {
-		v.OwnerUnverified = reason != "" && v.Fallback != nil
-		v.Fallback = nil
-	}
-	manual := slices.ContainsFunc(s.cfg.ClaudeExtraUsage, func(r policy.PayerRule) bool { return r.Manual })
-	if reason == OwnedAmbiguous && manual {
-		if v := snap.roots["claude:"+session]; v != nil {
-			v.ExtraOffer = &BandExtraOffer{ReasonCode: OwnedAmbiguous}
-		}
-	}
-	if v := snap.roots[root]; reason == "" && v != nil {
-		v.Reminder = s.reminderLocked(root, now)
-		if v.Route != nil || v.RequestedModel == s.sessions[root].RequestedModel {
-			v.Fallback = s.bandOfferLocked(root, model, now)
-		}
-		s.preferenceViewLocked(root, v, now)
-	}
-	own := snap.Sessions[session]
+	own := snap.roots[rootFromRaw(session)]
 	if own != nil {
+		own.OwnerUnverified = reason != "" && own.Fallback != nil
+		own.Fallback = nil
+		if reason == "" {
+			same := own.RequestedModel == held.RequestedModel
+			if same {
+				own.Reminder = s.reminderLocked(root, now)
+			}
+			if own.Route != nil || same {
+				own.Fallback = s.bandOfferLocked(root, model, now)
+			}
+			s.preferenceViewLocked(root, own, now)
+		}
 		model = own.Model
 	}
 	snap.Expected = s.expectedLocked(model, now)
@@ -997,7 +999,7 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	snap.LastError, snap.LastErrorAt = "", time.Time{}
 	acks := []Ack{}
 	for _, a := range snap.Acks {
-		if a.Session == session {
+		if own != nil && a.Session == session {
 			acks = append(acks, a)
 		}
 	}
@@ -1019,18 +1021,24 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 // maskProviders makes the accounts what a client key may read: opaque ids, no email, no credits
 // and no other sessions' fallbacks.
 func maskProviders(providers map[string]*ProviderView, model string) {
+	scoped := ModelBucket(model)
 	for provider, pv := range providers {
 		pv.Fallbacks = nil
+		required := provider == "claude" && scoped != "" && slices.ContainsFunc(pv.Credentials, func(c *CredView) bool {
+			return slices.ContainsFunc(c.Windows, func(w WindowView) bool { return w.Kind == scoped })
+		})
 		for _, c := range pv.Credentials {
 			c.Credits = nil
 			// Keep the actual kind (including the slot), age and coverage together.
 			var limit *WindowView
+			covered := !required || slices.Contains(c.Absent, scoped)
 			five, week := slices.Contains(c.Absent, KindFiveHour), slices.Contains(c.Absent, KindWeekly)
 			for i := range c.Windows {
 				w := &c.Windows[i]
 				if !appliesTo(w.Kind, model) {
 					continue
 				}
+				covered = covered || w.Kind == scoped
 				five = five || w.Kind == KindFiveHour
 				week = week || w.Kind == KindWeekly || provider == "codex" && !weeklyViewKind(w.Kind) && w.Family == "" && w.DurationSeconds > 0 && w.Slot != ""
 				c.StaleCoverage = c.StaleCoverage || w.Stale
@@ -1041,7 +1049,7 @@ func maskProviders(providers map[string]*ProviderView, model string) {
 					c.LimitingWindow = w.Kind
 				}
 			}
-			c.Incomplete = c.Incomplete || !week || provider == "claude" && !five
+			c.Incomplete = c.Incomplete || !covered || !week || provider == "claude" && !five
 			c.ID, c.Email, c.SameAs = opaqueID(c.ID), "", opaqueID(c.SameAs)
 		}
 	}
@@ -1087,7 +1095,7 @@ func (s *State) nextStopLocked(raw, model string, own *SessionView, now time.Tim
 		raw = ""
 	}
 	model = modelKey(model)
-	if model == "" || !Supported(provider) {
+	if model == "" || familySelector(model) || !Supported(provider) {
 		return nil
 	}
 	return s.previewLocked(provider, model, raw, s.servingLocked(provider, model, now), now).Stop
@@ -1099,13 +1107,15 @@ func (s *State) nextStopLocked(raw, model string, own *SessionView, now time.Tim
 func (s *State) expectedLocked(model string, now time.Time) map[string]string {
 	byProvider := map[string][]Candidate{}
 	for _, c := range s.creds {
-		if Supported(c.Provider) && !c.Disabled {
+		if Supported(c.Provider) && !c.Disabled && !s.excludesLocked(c.ID, model) {
 			byProvider[c.Provider] = append(byProvider[c.Provider], Candidate{ID: c.ID, Provider: c.Provider})
 		}
 	}
 	out := map[string]string{}
 	for provider, cands := range byProvider {
-		out[provider] = s.rankLocked(cands, model, now, true)[0].ID
+		if first := s.rankLocked(cands, model, now, true)[0]; !first.Blocked {
+			out[provider] = first.ID
+		}
 	}
 	return out
 }
@@ -1186,7 +1196,7 @@ func (s *State) MayName(session, client string) bool {
 
 func (s *State) mayNameLocked(session, client string) bool {
 	sess := s.sessions[rootFromRaw(session)]
-	return sess == nil || !sess.Owned || sess.Client == client
+	return sess == nil || !sess.ambiguous && !sess.unattributed && (!sess.Owned || sess.Client == client)
 }
 
 // clientID is a client key as the state keeps it: its hash, never the key; "" for none.

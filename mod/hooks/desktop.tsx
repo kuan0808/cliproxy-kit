@@ -8,7 +8,7 @@ import { DESK, fmtDuration, fmtTokens } from './logic'
 import { cells, duration } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
-import { cacheCaption, usedFigure, meterCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
+import { cacheCaption, usedFigure, usedPercent, meterCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
 type Els = Pick<Elements['desktop'], 'Box' | 'Text' | 'Button' | 'Svg'>
 
@@ -99,7 +99,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   const c = f.cache
   const cold = c.state === 'cold'
   // What a meter reads as: used, with the colour of what is left.
-  const usedPct = (m: Meter) => `${Math.round(100 - m.remaining)}%${m.stale ? '~' : ''}`
+  const usedPct = (m: Meter) => `${usedPercent(m.remaining)}%${m.stale ? '~' : ''}`
   const cacheWord = f.isCodex
     ? c.rate == null ? cap(t('waiting')) : `${cap(t('hit'))} ${Math.round(c.rate * 100)}%`
     : c.state === 'unknown' ? cap(t('waiting')) : cap(t(c.state))
@@ -111,7 +111,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     : { fill: c.frac, color: c.state === 'expiring' ? RING.yellow : RING.green }
 
   // -- the row above the band --
-  const top = [f.top, f.extra].flatMap(row => row ? [rowCard(els, row, site.bodyColumns, t('working…'))] : [])
+  const top = [f.top, f.notice, f.extra].flatMap(row => row ? [rowCard(els, row, site.bodyColumns, t('working…'))] : [])
 
   if (f.empty || strip && f.compact) {
     return frame('band', [...top, compactBand(els, f, true, f.empty ? undefined : expand)])
@@ -227,7 +227,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   const pool = f.pool
   if (f.proxied) gauges.push(gauge('all', pool?.left != null ? t('Weekly mean') : t('Accounts'),
     ring(40, pool && pool.parts.length ? pool.parts.map(p => ({ fill: p === null ? 0 : 1 - p / 100, color: p === null ? RING.ink : ringTone(p) })) : [{ fill: 0, color: RING.green }]),
-    `${t('Accounts')} · ${pool?.left == null ? t('No reading yet') : `${100 - pool.left}% ${t('used')}`}`,
+    `${t('Accounts')} · ${pool?.left == null ? t('No reading yet') : `${usedPercent(pool.left)}% ${t('used')}`}`,
     pool?.left != null
       ? <Text bold>{usedFigure(pool.left, t)}</Text>
       : <Text bold color={MUTED}>—</Text>,
@@ -324,7 +324,7 @@ export function lengthBar(els: Els): BarOf {
   const { Box } = els
   return (fill, cells, color, rule) => {
     if (rule) return <Box width="100%" height={0.06} backgroundColor={DESK.track} />
-    const pct = Math.round(Math.max(0, Math.min(1, fill)) * 100)
+    const pct = usedPercent((1 - Math.max(0, Math.min(1, fill))) * 100)
     return (
       <Box width={cells} height={0.4} backgroundColor={DESK.track} borderStyle="round" borderColor={DESK.track} padding={0} overflow="hidden">
         {pct > 0 ? <Box width={`${pct}%`} height="100%" backgroundColor={color} /> : null}

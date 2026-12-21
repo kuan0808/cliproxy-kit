@@ -15,6 +15,7 @@ import {
   cacheTtlFragment,
   codexCommand,
   GEMINI_ENV,
+  POOL_INSTALL,
   poolWindows,
   poolCommand,
   type BandSetting,
@@ -154,6 +155,11 @@ export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: 
           <h2 className={styles.cardTitle} id="local-card-pool">
             {t('quota_settings.local_pool')}
           </h2>
+          <p className={styles.fieldNote}>
+            {t('quota_settings.local_pool_install')}{' '}
+            {t('quota_settings.local_pool_where')}
+          </p>
+          <CopyBlock id="local-pool-install" text={POOL_INSTALL} />
           <fieldset className={styles.localModels} id="local-pool-models">
             <legend className={styles.fieldLabel}>{t('quota_settings.local_pool_models')}</legend>
             <p className={styles.fieldHelp}>{t('quota_settings.local_pool_models_help')}</p>
@@ -215,11 +221,14 @@ export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: 
             onPick={(window) => setPool({ window: window as PoolWindow })}
           >
             {pool.ok && <CopyBlock id="local-pool-command" text={pool.command} />}
-            <p className={styles.fieldNote}>{t('quota_settings.local_pool_where')}</p>
+            {pool.ok && (
+              <p className={styles.fieldNote}>{t('quota_settings.local_pool_verify')}</p>
+            )}
             <p className={styles.fieldNote}>
               {t(`quota_settings.local_pool_${choices.pool.window ? 'v2' : 'v1'}`)}
             </p>
           </ChoiceField>
+          <p className={styles.fieldNote}>{t('quota_settings.local_pool_undo')}</p>
         </section>
       )}
 
@@ -300,6 +309,7 @@ export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: 
           <ol className={styles.localSteps}>
             <li>{t('quota_settings.local_gemini_cli_fill')}</li>
             <li>{t('quota_settings.local_gemini_cli_auth')}</li>
+            <li>{t('quota_settings.local_gemini_cli_verify')}</li>
           </ol>
           <p className={styles.fieldNote}>{t('quota_settings.local_gemini_cli_undo')}</p>
           <p className={styles.fieldNote}>{t('quota_settings.local_gemini_other')}</p>

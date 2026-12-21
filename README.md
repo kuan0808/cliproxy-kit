@@ -212,6 +212,7 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 Under **Settings**, choose **Local tools** and pick a client. These examples stay on this device.
 The band, terminal and Codex footer show the limiting window and its age, flag stale or incomplete
 readings and distinguish the last account from the next selection. The band labels estimates.
+After you change models in Codex, the footer shows the new selection and waits for matching quota data.
 For Codex, use `show` to verify the live thread after the offline installation check.
 
 [Install `quota-session`](docs/clients.md#in-a-terminal) to `show`, `watch` or `switch` an owned session between

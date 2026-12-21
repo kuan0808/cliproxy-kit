@@ -225,10 +225,10 @@ export function pooled(view: SnapProvider): { left: number | null; parts: (numbe
   const comparable = seats.length === 1 || !!plan && plan.toLowerCase() !== 'unknown' && seats.every(c => c.plan?.trim() === plan)
   const weekly = seats.map(c => windowOf(c, '7d'))
   const parts = weekly.map(w => w && !w.confirming && w.coverage !== 'confirming'
-    ? Math.round(w.remaining * 100) : null)
+    ? w.remaining * 100 : null)
   const known = parts.filter((p): p is number => p !== null)
   return {
-    left: comparable && known.length && known.length === parts.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : null,
+    left: comparable && known.length && known.length === parts.length ? known.reduce((a, b) => a + b, 0) / known.length : null,
     parts,
     stale: weekly.some(w => w?.stale || w?.coverage === 'stale'),
   }
@@ -358,9 +358,12 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
   const { session, view } = acct
   const route = routeFor(session, asked)
   const model = route?.model || currentModel(asked, session.model)
-  if (session.route_note && (route || sameModel(modelKey(model), modelKey(session.requested_model || session.model)))) return { level: 'warn', text: t('Route paused'), action: 'handoff' }
+  if (session.route_note && savedRouteFor(session, asked)) return { level: 'warn', text: t('Route paused'), action: 'handoff' }
   const stop = stopFor(model)
   if (stop) return stop
+  if (session.route_note && !session.route && sameModel(modelKey(model), modelKey(session.requested_model || session.model))) {
+    return { level: 'warn', text: t('No replacement available'), action: 'handoff' }
+  }
   if (session.switch_imminent) {
     const label = acct.cred?.label ?? t('Account')
     const next = view.credentials.find(c => c.id === session.next_auth_id)

@@ -2455,6 +2455,7 @@ for (const [endpoint, withCommand] of [['/band', false], ['/band', true], ['/v1/
     expect(open).toBe(3)
     expect(peak).toBe(3)
     if (endpoint === '/band') expect(await rowText($)).toBe('! Connection failed · Retry ')
+    if (withCommand) expect(await rowText($, 'notice')).toContain('Unconfirmed')
     holding = false
     releases.shift()!()
     await clock.settle()
@@ -2728,7 +2729,7 @@ describe('stop reasons', () => {
   })
 
   // docs/band.md: a session the proxy cannot verify keeps the stop row and its retry time, and the
-  // row adds that no switch is offered; a route note keeps its handoff.
+  // row adds that no switch is offered.
   test('an unverified session keeps the stop row and its retry time', () => {
     const retry = new Date(NOW + 180_000).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     const unverified: Snap = { ...SNAP, stop: cooling, sessions: { s1: { ...SNAP.sessions.s1!, owner_unverified: true } } }
@@ -2742,8 +2743,8 @@ describe('stop reasons', () => {
       expect(row?.wrap).toBe(true)
     }
     const noted: Snap = { ...unverified, sessions: { s1: { ...unverified.sessions.s1!, route_note: 'gpt-6-sol cannot take this conversation' } } }
-    expect(top(noted)?.title).toBe('Route paused')
-    expect(top(noted)?.acts.map(a => a.label)).toEqual(['hand off'])
+    expect(top(noted)?.title).toBe('Proxy cooldown · Earliest retry ' + retry)
+    expect(top({ ...noted, stop: undefined })?.title).toBe('No replacement available')
     expect(top({ ...SNAP, stop: cooling })?.detail).toBe('')
   })
 
@@ -3458,3 +3459,40 @@ test('a pool-only response closes an unsubmitted move even if the session return
   expect(commands).toHaveLength(0)
   await ui.unmount()
 })
+
+for (const reason of ['clear', 'resume'] as const) {
+  test(reason + ' discards a sending notice and any late command', async ($, on) => {
+    const clock = stubSession(on, SNAP)
+    on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    let release: (result: OpEventResult<'http.fetch'>) => void = () => undefined
+    failure = new Promise(resolve => { release = resolve })
+    await switchToK($)
+    await clock.advance(3_000)
+    expect(commands).toHaveLength(1)
+    failure = undefined
+    currentId = 's2'
+    snapshot = { ...SNAP, sessions: { s2: SNAP.sessions.s1! }, sequence: 8 }
+    await $.session.end({ reason, sessionId: SESSION.id } as never)
+    release({ deny: 'connection closed' })
+    await clock.advance(20_000)
+    expect(await rowText($, 'notice')).toBe('')
+    expect(commands).toHaveLength(1)
+  })
+}
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(surface + ' rounds the used share and weekly mean once', async ($, on) => {
+    const credentials = SNAP.providers.claude!.credentials.map((c, i) => ({
+      ...c, plan: 'Pro', windows: c.windows.map(w => ({ ...w, remaining: i ? .64 : .625 })),
+    }))
+    stubSession(on, { ...SNAP, providers: { claude: { ...SNAP.providers.claude!, credentials } } })
+    await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+    const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT } as never)
+    expect((await pane.find({ key: 'w-claude-d-5h' }))?.text).toContain('38%')
+    await pane.unmount()
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(200, false) })
+    expect((await ui.find({ key: 'all' }))?.text).toContain('37%')
+    await ui.unmount()
+  })
+}

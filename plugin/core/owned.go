@@ -281,8 +281,6 @@ func (s *State) ownedSwitchLocked(root string, sess *session, cmd OwnedCommand, 
 		return OwnedStale
 	case provider == "" || c.Provider != provider:
 		return OwnedOtherSide
-	case s.classifyLocked(c, model, now).Blocked:
-		return OwnedUnavailable
 	}
 	if reason := s.applyLocked(Command{Action: "switch", AuthID: c.ID}, root, sess, now); reason != "" {
 		return OwnedUnavailable

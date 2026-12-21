@@ -349,7 +349,7 @@ func TestTheSnapshotTellsWhoRunsAFallback(t *testing.T) {
 
 func TestBandOmitsManagementFallbackActivityAcrossClientKeys(t *testing.T) {
 	s, c, in := fableSetup(t, Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-opus-5-5")}}})
-	s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t, ClientKey: "sk-a"})
+	s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: "claude-a", RequestedAt: c.t, ClientKey: "sk-a", Scope: in.Identity.Scope})
 	s.Observe(Usage{Provider: "claude", Model: "claude-opus-5-5", SessionID: "claude:s2", AuthID: "claude-b", RequestedAt: c.t, ClientKey: "sk-b"})
 	fableLeft(s, c, "claude-a", 0)
 	fableLeft(s, c, "claude-b", 0)

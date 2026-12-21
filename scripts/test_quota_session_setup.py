@@ -11,6 +11,7 @@ directories, PATH names only them and the system's own tools, and the proxy is a
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -135,12 +136,27 @@ listing = subprocess.run([exe, 'statusline'], input='{"jsonrpc":"2.0","id":1,"me
 tools = json.loads(listing.stdout)['result']['tools']
 check([t['name'] for t in tools] == ['statusline'] and tools[0]['annotations']['readOnlyHint'], f'statusline tools: {tools}')
 
-for locale, label in [('zh_TW.UTF-8', '檢查'), ('zh_CN', '检查'), ('ru_RU', 'Проверить')]:
+for locale, label, undo in [('en', 'Check', 'Remove'), ('zh_TW.UTF-8', '檢查', '移除'),
+                            ('zh_CN', '检查', '移除'), ('ru_RU', 'Проверить', 'Удалить')]:
     h, env = home('local ' + locale)
     env['LANG'] = locale
-    code, out = run(os.path.join(tree, 'setup'), 'install', env=env)
-    check(code == 0 and f"{label} '{setup_in(h)}' doctor" in out and out.count(' remove') == 1,
-          f'localized setup in a path with spaces: {out!r}')
+    args = [os.path.join(tree, 'setup'), 'install']
+    if HAVE_TOML:
+        with_codex(h)
+        args.append('--codex')
+    lines = subprocess.run(args, env=env, capture_output=True, text=True, check=True, timeout=60).stdout.splitlines()
+    commands = [lines[i+1] for i, line in enumerate(lines) if line in (label, undo)]
+    expected = [['doctor'], *([['remove', '--codex']] if HAVE_TOML else []), ['remove']]
+    assert [shlex.split(line) for line in commands] == [[setup_in(h), *args] for args in expected], lines
+    for line, args in zip(commands, expected):
+        result = subprocess.run(['sh', '-c', line], env=env, capture_output=True, text=True, timeout=60)
+        check(result.returncode == 0, f'{line}: {result.stdout} {result.stderr}')
+        if args == ['remove', '--codex']:
+            config = os.path.join(env['CODEX_HOME'], 'config.toml')
+            if os.path.exists(config):
+                with open(config, 'rb') as f:
+                    check('quota-pilot' not in tomllib.load(f).get('mcp_servers', {}), 'footer still registered')
+    check(not os.path.exists(setup_in(h)), f'installed setup still present after {undo}')
 
 # A damaged archive or another platform's changes nothing.
 h, env = home('damaged')

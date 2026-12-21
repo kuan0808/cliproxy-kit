@@ -183,19 +183,23 @@ function lostAccess(error: BandError | null) {
   return error && (error.kind === 'body' || error.kind === 'status' && [401, 403, 404].includes(error.status))
 }
 
-async function forgetOwner($: $T) {
-  ownership++
-  answeredBy = ''
+function invalidateCommands() {
   seen.snap = null
   outbox.length = 0
   commandInFlight = undefined
+}
+
+async function forgetOwner($: $T) {
+  ownership++
+  answeredBy = ''
+  invalidateCommands()
   const t = translate((await read($, sessA)).clientLocale)
   await update($, snapA, () => null)
-  await update($, cacheA, c => ({ ...c, route: null }))
+  await update($, cacheA, c => ({ ...EMPTY_CACHE, ttlMs: c.ttlMs, route: null }))
   await update($, uiA, u => {
     const unconfirmed = u.pending.length > 0 || !!u.afterHandoff || u.notice === t('Unconfirmed. Check again.')
     return {
-      ...EMPTY_UI, turns: u.turns, busy: u.busy, held: u.held,
+      ...EMPTY_UI, turns: u.turns,
       notice: unconfirmed ? t('Unconfirmed. Check again.') : '', noticeIsError: unconfirmed,
     }
   })
@@ -221,6 +225,7 @@ function refresh($: $T, full: boolean): Promise<Snap | null> {
 }
 
 async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
+  const gen = generation
   const [home, base, ttl, authToken, apiKey, lcAll, lcMessages, lang] = await Promise.all([
     $.env.get('HOME'),
     $.env.get('ANTHROPIC_BASE_URL'),
@@ -235,6 +240,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   const proxied = Boolean(base) && !isAnthropicHost(base)
   const now = await $.clock.now()
   const prev = await read($, sessA)
+  if (generation !== gen) return null
   const next: SessionInfo = {
     ...prev,
     clientLocale: clientLocale(lcAll || lcMessages || lang || ''),
@@ -258,6 +264,8 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     await forgetOwner($)
     await update($, modelsA, () => [])
   }
+  if (generation !== gen) return null
+  const current = currentConversation()
   proxy = { url, token }
   let snap: Snap | null = null
   if (url) {
@@ -278,6 +286,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     // the transcript is not read for a title before then.
     const told = answeredBy === url
     const about = await learnAbout($, id, now, told)
+    if (!current()) return null
     const headers: Record<string, string> = { ...auth }
     const said: [string, string][] = [['X-Band-Session', id], ['X-Band-Model', model]]
     if (told) {
@@ -295,6 +304,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
       // A command goes only while its pending entry waits: one that met no answer in its time is
       // not sent later.
       const waiting = new Set((await read($, uiA)).pending.map(p => p.id))
+      if (!current()) return null
       while (outbox.length) {
         const next = outbox.shift()!
         if (next.session !== id || !waiting.has(next.command_id)) continue
@@ -314,9 +324,11 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     // while its request is still open may yet arrive: it goes back only if that request ends so
     // (fetchInTime).
     const previous = await read($, snapA)
+    if (!current()) return null
     const lost = lostAccess(error) || snap && previous &&
       (previous.boot_id !== snap.boot_id || previous.sessions[id] && !snap.sessions[id])
     if (lost) await forgetOwner($)
+    if (gen !== generation) return null
     if (command && !snap && !lost && !commandInFlight) putBack(command)
     if (snap) {
       answeredBy = url
@@ -335,7 +347,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     // Every read, changed or not: a command can also expire, or its proxy be gone.
     await settle($, snap ?? old)
     // After this read: a command goes with the next one, which waits for this one to end.
-    if (snap) void moveAfterHandoff($, id, snap, now)
+    if (snap && gen === generation) void moveAfterHandoff($, id, snap, now)
   } else if (await read($, bandErrorA)) {
     await update($, bandErrorA, () => null)
   }
@@ -507,14 +519,16 @@ function redrawAt($: $T, at: number): void {
 /** The account a move takes the session to, as its cold spell's key names it: `*` when the proxy picks it. */
 const moveTarget = (move: Move) => (move.action === 'switch' ? move.fields.auth_id ?? '*' : '*')
 
-/**
- * Send a command to quota-pilot with the next read of /band, for `session` (this one when not
- * given), and track it until the snapshot that read returns, or a later one, acknowledges it.
- */
-async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
+function currentConversation() {
   const owner = ownership
+  const gen = generation
+  return () => owner === ownership && gen === generation
+}
+
+async function sendCommand($: $T, move: Move): Promise<void> {
+  const current = currentConversation()
   const [sess, snap, bandError, cache] = await Promise.all([read($, sessA), read($, snapA), read($, bandErrorA), read($, cacheA)])
-  if (owner !== ownership) return
+  if (!current()) return
   if (!snap || bandError) {
     await say($, bandError ? bandErrorText(bandError, translate(sess.clientLocale)) : translate(sess.clientLocale)('Enable Quota Pilot'), true, { confirm: '', move: null })
     return
@@ -546,17 +560,17 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
   const chosen = movedKey(cache, moveTarget(move))
   const id = crypto.randomUUID()
   const at = await $.clock.now()
-  if (owner !== ownership) return
+  if (!current()) return
   const doc = {
-    command_id: id, session: session ?? sess.id, boot_id: snap.boot_id,
+    command_id: id, session: sess.id, boot_id: snap.boot_id,
     created_at: new Date(at).toISOString(), action: move.action, ...move.fields, generation: extra?.generation ?? offer?.generation,
   }
-  const pending: Pending = { locale: sess.clientLocale, session: offer || extra ? undefined : session ?? sess.id, id, text: move.text, boot: snap.boot_id, at, offer, ...(extra ? { extra: extra.locale, receipt: { session: extra.session, action: move.action, fields: move.fields, generation: extra.generation } } : {}) }
-  await update($, uiA, (u: UiState): UiState => ({
+  const pending: Pending = { locale: sess.clientLocale, session: offer || extra ? undefined : sess.id, id, text: move.text, boot: snap.boot_id, at, offer, ...(extra ? { extra: extra.locale, receipt: { session: extra.session, action: move.action, fields: move.fields, generation: extra.generation } } : {}) }
+  await update($, uiA, (u: UiState): UiState => !current() ? u : ({
     ...u, confirm: '', switchStep: '', move: null, coldDismissed: extra || move.action === 'keep' ? u.coldDismissed : chosen,
     notice: sendingText(pending), noticeIsError: false, pending: [...u.pending, pending],
   }))
-  if (owner !== ownership) return
+  if (!current()) return
   outbox.push(doc)
   await refresh($, false)
 }
@@ -572,16 +586,16 @@ async function moveAfterHandoff($: $T, id: string, snap: Snap, now: number): Pro
   if (moving) return
   moving = true
   try {
-    const owner = ownership
+    const current = currentConversation()
     const after = (await read($, uiA)).afterHandoff
-    if (!after) return
+    if (!after || !current()) return
     if (now - after.at > 10 * 60_000) {
       await setUi($, { afterHandoff: null })
       return
     }
     if (after.to !== id || !snap.sessions[id]) return
     await setUi($, { afterHandoff: null })
-    if (owner === ownership) await sendCommand($, after, after.to)
+    if (current()) await sendCommand($, after)
   } finally {
     moving = false
   }
@@ -651,6 +665,7 @@ async function handoffNow($: $T, given: Handoff = {}): Promise<void> {
 
 async function runHandoff($: $T, given: Handoff): Promise<void> {
   const owner = ownership
+  const gen = generation
   const then = { ...given }
   let handedOff = false
   const locale = (await read($, sessA)).clientLocale
@@ -660,12 +675,14 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
   try {
     const [sess, cache, before] = await Promise.all([read($, sessA), read($, cacheA), read($, uiA)])
     const prompt = await handoffPrompt($, sess.home)
+    if (gen !== generation || owner !== ownership) return
     // The message for the new session is kept in the band's state, so a reload can give it back.
     await setUi($, { busy: true, confirm: '', move: null, held: then.held ?? '', notice: local ? t('Writing summary…') : W.writingNote(prompt.own), noticeIsError: false })
     const tail = cache.lastAnswer ? `\n\nYour latest reply, which may be missing from this request, was:\n${cache.lastAnswer.slice(0, 6000)}` : ''
     const next = then.held ? `\n\nThe new session gets this message from the user right after the note:\n${then.held}` : ''
     forking = true
     const r = await $.model.fork({ prompt: prompt.text + tail + next }).finally(() => { forking = false })
+    if (gen !== generation || owner !== ownership) return
     if (!r.isAnswered || !r.text.trim()) {
       await setNotice($, t('No summary. Conversation kept.'), true)
       return
@@ -685,6 +702,7 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
     // The conversation must be the one the note is about, as it was: not another (a /clear or a
     // resume meanwhile), and not one that went on while the note was written.
     const [id, after] = await Promise.all([$.session.id(), read($, uiA)])
+    if (gen !== generation || owner !== ownership) return
     if (id !== sess.id || after.turns !== before.turns || mainTurn) {
       await setNotice($, local ? `${t('Summary saved')} · ${shown} · ${t('Conversation kept')}` : W.noteKept(shown, 'changed'), true)
       return
@@ -693,18 +711,25 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
     // means another came first (a resume), and the note is not that one's. The band cannot hold
     // its own /clear back (a plugin's command passes none of its own hooks), so the checks above
     // come right before it.
-    const gen = generation
     await $.command.run({ command: 'clear' })
     const fresh = await $.session.id()
+    if (owner !== ownership) return
     if (fresh === sess.id || generation > gen + 1) {
       await setNotice($, local ? `${t('Summary saved')} · ${shown} · ${t('Conversation kept')}` : W.noteKept(shown, fresh === sess.id ? 'not cleared' : 'another first'), true)
       return
     }
     // From here on the note is the only copy of the context: every message names where it is.
     handedOff = true
-    if (then.move && owner === ownership) await setUi($, { afterHandoff: { ...then.move, to: fresh, at: await $.clock.now() } })
+    const current = currentConversation()
+    if (then.move) {
+      const at = await $.clock.now()
+      if (!current()) return
+      await setUi($, { afterHandoff: { ...then.move, to: fresh, at } })
+    }
+    if (!current()) return
     const text = `Continue from this handoff note (saved at ${path}):\n\n${r.text.trim()}${then.held ? `\n\n---\n\n${then.held}` : ''}`
     const sent = !mentionsFile(then.held ?? '') && await $.prompt.submit({ text, asUser: true }).then(s => !s.drop, () => false)
+    if (!current()) return
     if (sent) {
       await setNotice($, local ? `${t('New conversation')} · ${shown}` : W.handedOff(shown), false)
       return
@@ -731,13 +756,13 @@ async function giveBack($: $T, held: string | undefined): Promise<void> {
 
 /** What the band's controls do. */
 function actsOf($: $T): Do {
-  const owner = ownership
+  const current = currentConversation()
   return {
-    ui: patch => owner === ownership && setUi($, patch),
-    send: move => owner === ownership && sendCommand($, move),
-    handoff: then => owner === ownership && handoffNow($, then),
-    quota: () => $.ui.open({ id: PANE, title: 'Accounts and quota' }),
-    settings: () => $.ui.open({ id: PANE, title: 'quota-band settings' }),
+    ui: patch => current() && setUi($, patch),
+    send: move => current() && sendCommand($, move),
+    handoff: then => current() && handoffNow($, then),
+    quota: () => current() && $.ui.open({ id: PANE, title: 'Accounts and quota' }),
+    settings: () => current() && $.ui.open({ id: PANE, title: 'quota-band settings' }),
   }
 }
 
@@ -921,18 +946,16 @@ export const register: Register = (on, options) => {
   })
 
   on('session.end', async ($, e, next) => {
-    // After a clear or a resume the process goes on with another conversation: a handoff's
-    // notice and the move it leaves for the new one stay.
     if (e.reason === 'clear' || e.reason === 'resume') {
-      await updateLive($, l => ({ ...l, step: null }))
       generation++
+      invalidateCommands()
       leftTurn = mainTurn
       mainTurn = ''
+      await updateLive($, l => ({ ...l, step: null }))
+      await update($, snapA, () => null)
+      await update($, bandErrorA, () => null)
       await update($, cacheA, c => ({ ...EMPTY_CACHE, ttlMs: c.ttlMs }))
-      // A notice goes on with its times: one whose time ended is not drawn again.
-      await update($, uiA, (u: UiState): UiState => ({
-        ...EMPTY_UI, notice: u.notice, noticeIsError: u.noticeIsError, noticeLife: u.noticeLife, busy: u.busy, held: u.held, afterHandoff: u.afterHandoff,
-      }))
+      await update($, uiA, () => EMPTY_UI)
     }
     const result = await next(e)
     void refresh($, true)

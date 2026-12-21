@@ -516,7 +516,7 @@ def next_steps(places, footer):
     setup = shlex.quote(os.path.join(places.current, 'setup'))
     check = localized('Check', '檢查', '检查', 'Проверить')
     remove = localized('Remove', '移除', '移除', 'Удалить')
-    steps = [Raw(f'{check}  {setup} doctor')]
+    steps = [check, Raw(f'{setup} doctor')]
     if footer:
         steps.append(localized(
             'Export QUOTA_POOL_URL and QUOTA_POOL_KEY before starting Codex. Enable Custom status line in /experimental, restart and select Quota Pilot in /statusline.',
@@ -528,8 +528,8 @@ def next_steps(places, footer):
                                '收到代理回复后，请将 THREAD_ID 设为对话 ID。',
                                'После ответа прокси задайте THREAD_ID равным ID чата.'))
         steps.append(Raw(f'{shlex.quote(places.exe)} show --session "codex:$THREAD_ID"'))
-        steps.append(Raw(f'{remove}  {setup} remove --codex'))
-    steps.append(Raw(f'{remove}  {setup} remove'))
+        steps.extend([remove, Raw(f'{setup} remove --codex')])
+    steps.extend([remove, Raw(f'{setup} remove')])
     return steps
 
 

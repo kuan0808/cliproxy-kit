@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 )
 
 // A provisional replacement served a first turn that has not succeeded: the turn's caller may not
@@ -118,7 +119,17 @@ func TestAnAmbiguousSessionStaysUnreadableAfterARestart(t *testing.T) {
 	s, c, in := policyFable(t)
 	ownerSucceeds(s, in, "t1")
 	servedAs(s, "t2", "key-b", "scope-b", opus, false)
+	client := clientID("key-a")
+	if ack := s.Apply(Command{CommandID: "late", Client: client, Session: "s1", BootID: "boot-1", CreatedAt: c.t, Action: "switch", AuthID: "claude-b"}); ack.Status != "rejected" {
+		t.Fatal(ack)
+	}
 	for i := range 2 {
+		for _, scope := range []string{"scope-a", ""} {
+			snap := s.Band("s1", opus, client, scope, nil)
+			if len(snap.Sessions) != 0 || len(snap.Acks) != 0 || snap.Providers["claude"] == nil {
+				t.Fatalf("contested band: %+v %+v", snap.Sessions, snap.Acks)
+			}
+		}
 		s = restarted(t, s, c)
 		ownerSucceeds(s, in, fmt.Sprint("after", i))
 		g := s.generationLocked("claude:s1")
@@ -168,6 +179,7 @@ func TestEachOwnerReadsItsOwnRootAlone(t *testing.T) {
 func TestBandSelectionAndFirstBinding(t *testing.T) {
 	s, c, in := policyFable(t)
 	ownerSucceeds(s, in, "first")
+	s.UpdateRegistry(registered(fable, opus, sonnet))
 	client := clientID("key-a")
 	for _, id := range claudes {
 		s.MergeWindows(id, "claude", []Window{
@@ -178,7 +190,7 @@ func TestBandSelectionAndFirstBinding(t *testing.T) {
 	for _, selected := range []string{sonnet, "sonnet[1m]"} {
 		snap := s.BuildForBand("s1", selected, client)
 		v := snap.Sessions["s1"]
-		if v.Route != nil || v.ServedModel != opus || len(v.Blocked) != 0 || v.SwitchImminent ||
+		if snap.Stop != nil || v.Route != nil || v.ServedModel != opus || len(v.Blocked) != 0 || v.SwitchImminent ||
 			snap.Providers["claude"].Credentials[0].LimitingWindow != "7d_sonnet" {
 			t.Fatalf("after selecting %s: %+v", selected, v)
 		}
@@ -195,7 +207,7 @@ func TestBandSelectionAndFirstBinding(t *testing.T) {
 		t.Fatalf("manual route: %+v", v)
 	}
 	before := s.Owned("claude:s1", client, "scope-a", nil).Session
-	cmd := OwnedCommand{Action: "switch", CommandID: "first", Account: opaqueID("codex-a"), Generation: &before.Generation, Model: sol}
+	cmd := OwnedCommand{Action: "switch", CommandID: "first", BootID: "boot-1", Session: "claude:s1", Account: opaqueID("codex-a"), Generation: &before.Generation, Model: sol}
 	for range 2 {
 		doc := s.Owned("claude:s1", client, "scope-a", &cmd)
 		if doc.Ack.Status != "applied" || doc.Ack.Generation != before.Generation+1 || doc.Session.Generation != doc.Ack.Generation ||
@@ -203,4 +215,59 @@ func TestBandSelectionAndFirstBinding(t *testing.T) {
 			t.Fatalf("first selection: %+v %+v", doc.Ack, doc.Session)
 		}
 	}
+}
+
+func TestSwitchRespectsKnownModelExclusions(t *testing.T) {
+	s, c, in := policyFable(t)
+	ownerSucceeds(s, in, "first")
+	client, target := clientID("key-a"), opaqueID("claude-b")
+	reg := registered(opus)
+	reg[1].Models = []string{sonnet}
+	s.UpdateRegistry(reg)
+	band := s.BuildForBand("s1", opus, client)
+	doc := s.Owned("claude:s1", client, "scope-a", nil)
+	for _, v := range []*SessionView{band.Sessions["s1"], doc.Session.SessionView} {
+		if len(v.Blocked) != 1 || v.Blocked[0] != target || v.NextAuthID == target || v.Takeover == target {
+			t.Fatalf("Sonnet-only account offered for Opus: %+v", v)
+		}
+	}
+	if band.Expected["claude"] != opaqueID("claude-a") {
+		t.Fatal(band.Expected)
+	}
+	cmd := OwnedCommand{Action: "switch", CommandID: "excluded", Session: "claude:s1", BootID: "boot-1", Generation: &doc.Session.Generation, Model: opus, Account: target}
+	if ack := s.Owned(cmd.Session, client, "scope-a", &cmd).Ack; ack.Reason != OwnedUnavailable {
+		t.Fatal(ack)
+	}
+	move := Command{Action: "switch", CommandID: "band", Client: client, Session: "s1", BootID: "boot-1", CreatedAt: c.t, Model: opus, AuthID: "claude-b"}
+	if ack := s.Apply(move); ack.Status != "rejected" {
+		t.Fatal(ack)
+	}
+	s.RegistryUnanswered()
+	move.CommandID = "unknown"
+	if ack := s.Apply(move); ack.Status != "applied" {
+		t.Fatal(ack)
+	}
+}
+
+func TestBandScopedCoverage(t *testing.T) {
+	p := newPool("alpha", "beta")
+	common := []Window{win("5h", 90, poolNow.Add(time.Hour)), win("7d", 60, poolNow.Add(24*time.Hour))}
+	p.header("alpha", common...)
+	p.full("beta", append(common, win("7d_fable", 30, poolNow.Add(24*time.Hour)))...)
+	check := func(model string, incomplete bool) {
+		t.Helper()
+		for _, c := range p.s.BuildForBand("", model, "").Providers["claude"].Credentials {
+			if c.ID == opaqueID("alpha") {
+				if c.Incomplete != incomplete || c.LimitingWindow != "7d" {
+					t.Fatalf("%s: %+v", model, c)
+				}
+				return
+			}
+		}
+		t.Fatal("missing alpha")
+	}
+	check(fable, true)
+	check(opus, false)
+	p.full("alpha", common...)
+	check(fable, false)
 }

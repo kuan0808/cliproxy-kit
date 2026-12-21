@@ -147,10 +147,10 @@ check(code == 1 and len(seen) == 1 and '[y/N]' not in out, 'no blocked switch')
 
 grouped = json.loads(json.dumps(doc(on=B)))
 grouped['pool']['claude']['credentials'][1].update(same_as=A, incomplete=True, stale_coverage=True,
-    limiting_window='5h', windows=[dict(kind='5h', remaining=.3, observed_at=iso(-2))])
+    limiting_window='5h', windows=[dict(kind='5h', remaining=.625, observed_at=iso(-2))])
 answers[BASE+'session'] = (200, grouped)
 code, out, err = run('show', '--session', SESSION)
-check(code == 0 and 'Incomplete' in out and 'stale' in out and
+check(code == 0 and '38% used' in out and 'Incomplete' in out and 'stale' in out and
       [line.split(' · ')[-1] for line in out.splitlines() if 'quota-session switch' in line] ==
       [f"quota-session switch {C} --session '{SESSION}'"], f'only the other reporting group: {out!r}')
 code, out, err = run('switch', A, '--session', SESSION, tty_answer=b'y\n')
@@ -215,7 +215,12 @@ main = runpy.run_path(sys.argv[1])['main']
 with patch.object(time, 'sleep', side_effect=[None, None, KeyboardInterrupt()]):
     sys.exit(main(['watch', '--session', sys.argv[2]], os.environ))
 """
+low['session']['retry'] = dict(account=A, first_failure_at=iso(-80), try_started_at=iso(-20), give_up_at=iso(-5))
+code, out, _ = run('show', '--session', SESSION)
+check(code == 0 and out.startswith('Retry in progress\n'), f'running retry beyond start deadline: {out!r}')
 seen.clear()
+
+
 def watched(command):
     reading = low['session']['reminder']
     reading.update(valid_until=iso(300), remaining=[.12, .11, .09][len(seen) - 1],
@@ -228,6 +233,7 @@ result = subprocess.run([sys.executable, '-c', watcher, SCRIPT, SESSION],
                         env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV},
                         capture_output=True, timeout=15)
 check(result.returncode == 0 and result.stdout.count(b'Low quota') == 2
+      and result.stdout.count(b'Retry in progress') == 2
       and b'12% left' in result.stdout and b'9% left' in result.stdout and b'11% left' not in result.stdout,
       f'one watch notice per episode: {result.stdout!r} {result.stderr!r}')
 check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)] * 3, 'watch only read the session')
@@ -256,6 +262,13 @@ kept['session']['route_note'] = 'Routes to another provider are off in the polic
 answers[BASE + 'session'] = (200, kept)
 code, out, _ = run('show', '--session', SESSION)
 check(code == 0 and 'Route paused · gpt-6-sol' in out and 'policy' not in out, f'route not in effect: {out!r}')
+
+del kept['session']['route']
+code, out, _ = run('show', '--session', SESSION)
+check(code == 0 and 'No replacement available' in out and 'Route paused' not in out, f'no held route: {out!r}')
+kept['stop'] = stop('used_up')
+code, out, _ = run('show', '--session', SESSION)
+check(code == 0 and 'Quota used up' in out and 'No replacement' not in out, f'live stop: {out!r}')
 
 # The session's account gone from the proxy's list, and a session on no account yet.
 gone = doc(stop=stop('all_resting'))
@@ -291,6 +304,15 @@ for typed in (b'n\n', b'\n', b'\x04'):
     code, out, _ = run('switch', B, '--session', SESSION, tty_answer=typed)
     check(code == 1 and 'Cancelled' in out and 'stays on' not in out and all(c is None for *_, c in seen), f'cancel {typed!r}: {code} {out!r} {seen}')
 
+def switch_ack(command, target, generation, result):
+    cid = command.get('command_id')
+    expected = dict(command_id=cid, action='switch', session=SESSION, boot_id='b',
+                    model='claude-opus-5-5', account=target, generation=generation)
+    check(isinstance(cid, str) and cid and command == expected and type(command.get('generation')) is int,
+          f'outbound switch for {target} at generation {generation}: {command}')
+    return dict(command_id=cid, action='switch', model='claude-opus-5-5', account=target, at=iso(0), **result)
+
+
 # Yes sends the account and the generation read, and says what the proxy answered.
 for answer, code_want, said in [
     ({'status': 'applied', 'generation': 4}, 0, 'Switched to b•••'),
@@ -298,7 +320,7 @@ for answer, code_want, said in [
     ({'status': 'rejected', 'reason': 'account_unavailable', 'generation': 3}, 1, 'Choose another account'),
     ({'status': 'rejected', 'reason': 'unknown_account', 'generation': 3}, 1, 'account not found'),
 ]:
-    answers[BASE + 'session'] = (200, lambda c, a=answer: doc(generation=a['generation'], on=B if a['status']=='applied' else A, ack={**c, 'at': iso(0), **a}) if c else doc(generation=3))
+    answers[BASE + 'session'] = (200, lambda c, a=answer: doc(generation=a['generation'], on=B if a['status']=='applied' else A, ack=switch_ack(c, B, 3, a)) if c else doc(generation=3))
     if os.path.exists(STAMP):
         os.remove(STAMP)
     code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
@@ -306,13 +328,13 @@ for answer, code_want, said in [
     check(code == code_want and said in out, f'{answer}: {code} {out!r}')
     check(os.path.exists(STAMP) == (code_want == 0), f'only an applied switch touches the status line stamp: {answer}')
     check(f'Switch account to b••• ({B})? ' in out, f'the question names the label and the id: {out!r}')
-    check(len(sent) == 1 and sent[0]['action'] == 'switch' and sent[0]['account'] == B and sent[0]['generation'] == 3 and sent[0]['command_id'], f'the command: {sent}')
+    check(len(sent) == 1, f'the command: {sent}')
 
 for wrong in ['boot', 'command', 'generation', 'session', 'account', 'action', 'model', 'target_model', 'changed']:
     def stale_receipt(command):
         if not command:
             return doc(3)
-        d = doc(4, on=B, ack={**command, 'generation': 4, 'at': iso(0), 'status': 'applied'})
+        d = doc(4, on=B, ack=switch_ack(command, B, 3, dict(generation=4, status='applied')))
         if wrong == 'boot':
             d['boot_id'] = 'other'
         elif wrong == 'session':
@@ -346,7 +368,7 @@ answers[BASE + 'session'] = (200, doc())
 code, out, _ = run('show', '--session', SESSION)
 check(f'c••• · quota-session switch {C}' in out, f'c shown: {out!r}')
 moved = {**POOL, 'claude': {'health': 'healthy', 'credentials': [cred(A, 'a•••', 1), cred(D, 'd•••', 2), cred(C, 'c•••', 3)]}}
-answers[BASE + 'session'] = (200, lambda c: doc(generation=1, on=C, pool=moved, ack={**c, 'status': 'applied', 'generation': 1, 'at': iso(0)}) if c else doc(pool=moved))
+answers[BASE + 'session'] = (200, lambda c: doc(generation=1, on=C, pool=moved, ack=switch_ack(c, C, 0, dict(generation=1, status='applied'))) if c else doc(pool=moved))
 code, out, _ = run('switch', C, '--session', SESSION, tty_answer=b'y\n')
 check(code == 0 and f'Switch account to c••• ({C})? ' in out and [c['account'] for *_, c in seen if c] == [C], f'same account after the change: {out!r} {seen}')
 code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')

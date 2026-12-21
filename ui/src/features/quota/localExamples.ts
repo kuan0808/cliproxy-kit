@@ -37,6 +37,13 @@ export function cacheTtlFragment(ttl: CacheTtl): string | null {
   return JSON.stringify({ env: { CLAUDE_CODE_PROMPT_CACHE_TTL: ttl } }, null, 2);
 }
 
+export const POOL_INSTALL = [
+  'mkdir -p "$HOME/.local/bin"',
+  'curl -fsSL https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-pool -o "$HOME/.local/bin/quota-pool"',
+  'chmod +x "$HOME/.local/bin/quota-pool"',
+  'export PATH="$HOME/.local/bin:$PATH"',
+].join(' &&\n');
+
 /**
  * The window the agents' query judges: '' for the weekly document (schema 1), else a schema 2
  * window by its canonical name (scripts/quota-pool.sh, "Schema 2").

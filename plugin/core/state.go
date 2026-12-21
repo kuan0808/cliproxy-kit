@@ -1812,6 +1812,12 @@ func (s *State) threadStaysLocked(canonical, root, model string, now time.Time) 
 	return true
 }
 
+func (s *State) excludesLocked(id, model string) bool {
+	key := modelKey(model)
+	reg := s.registry[id]
+	return key != "" && !familySelector(key) && reg.matches(s.inventory[id]) && len(reg.Models) > 0 && !registers(reg.Models, key)
+}
+
 // canTakeLocked tells whether an account can take a session's model now, by evidence only: held,
 // enabled, not used up for it, and listed by a pick for that model since it last failed.
 func (s *State) canTakeLocked(id, model string, now time.Time) bool {
@@ -1828,7 +1834,7 @@ func (s *State) canTakeAt(c *Cred, model string, now time.Time, listedNow bool) 
 		if c.Unavailable && now.Before(c.NextRetryAfter) {
 			return false
 		}
-		if reg := s.registry[c.ID]; reg.matches(s.inventory[c.ID]) && len(reg.Models) > 0 && !registers(reg.Models, modelKey(model)) {
+		if s.excludesLocked(c.ID, model) {
 			return false
 		}
 	}

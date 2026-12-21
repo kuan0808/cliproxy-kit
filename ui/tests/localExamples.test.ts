@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   BAND_SETTINGS,
   bandValue,
   cacheTtlFragment,
+  POOL_INSTALL,
   poolCommand,
   poolWindows,
 } from '@/features/quota/localExamples';
@@ -120,6 +122,35 @@ describe('the agents’ quota query', () => {
     expect(ok({ models: ["team's-$(opus)"], floor: '', window: '' }).command).toBe(
       `quota-pool --model 'team'\\''s-$(opus)'`
     );
+  });
+
+  test('a clean shell can run the release asset after installation in a spaced path', () => {
+    const home = mkdtempSync(join(process.cwd(), 'pool home '));
+    try {
+      const shell = [
+        'curl() {',
+        '  [ "$1" = -fsSL ] && [ "$2" = "$ASSET" ] && [ "$3" = -o ] &&',
+        '  [ "$4" = "$HOME/.local/bin/quota-pool" ] && cat "$Q" > "$4"',
+        '}',
+        POOL_INSTALL,
+        'command -v quota-pool && quota-pool',
+      ].join('\n');
+      const run = spawnSync('bash', ['-c', shell], {
+        env: {
+          HOME: home,
+          PATH: '/usr/bin:/bin',
+          ASSET: 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-pool',
+          Q: quotaPool,
+        },
+        encoding: 'utf8',
+      });
+      const [path, ...out] = run.stdout.split('\n');
+      expect(path).toBe(join(home, '.local/bin/quota-pool'));
+      expect(run.status).toBe(3);
+      expect(JSON.parse(out.join('\n')).code).toBe('NO_PROXY_URL');
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test('every command it gives passes the CLI’s own parser', () => {

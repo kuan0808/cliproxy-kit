@@ -1650,7 +1650,8 @@ no redirect, and a loopback address reached without `http_proxy`.
 
 - `show` uses the same `summary` as the Codex footer. It shows Last and Next when service and
   selection differ, the limiting reading's own age and stale state, the [preflight](#stop-reasons)
-  and any [low-quota reminder](#low-quota-reminders). Only eligible targets have quoted commands.
+  and any [low-quota reminder](#low-quota-reminders). A running Claude retry appears first, even
+  past the deadline to start it. Only eligible targets have quoted commands.
 - `watch` polls every 10 s until Ctrl-C. It suppresses unchanged output and clears the terminal
   before showing a change, including loss of ownership. Pipes get no terminal escapes.
 - `identify` prints the verified client reference. `prefer <account id>` and `cancel-preference`
@@ -1699,8 +1700,10 @@ and at once after the switch file changes, the thread's model changes or its run
 from `working` or `thinking` (a turn ended). A footer read waits at most 250 ms for the background request.
 The compact row prioritizes a live warning over the limiting reading and its age. Without an owned
 thread it shows `Thread not linked` or `Waiting for first reply`. Only a transient failure or late
-read can keep a stale answer for that key, proxy and thread. Rejected keys, wrong responders,
-malformed readings and ownership loss clear the account. It reads no hook, transcript or
+read can keep a stale answer for that key, proxy and thread. A rejected key invalidates all cached and pending
+reads for that proxy and key. An unowned thread or malformed answer clears that thread alone.
+When Codex selects a different model, the footer separates the last service from the selection
+and withholds the previous quota, predictions and warnings. It reads no hook, transcript or
 `notify` payload and sends no project data.
 
 #### Installing the command
@@ -1955,7 +1958,8 @@ clients preserves unfinished local input. A copy confirmation is temporary and l
 - **Agents' quota query.** Models from those the providers registered, none for the accounts
   alone; a floor, empty for no verdict and 0 a floor of its own; and a window, the week (schema 1)
   or a schema 2 window. `poolWindows` adds observed canonical durations, families and calendar
-  names such as `day@pacific`. The copy action supplies one shell-quoted command. The examples
+  names such as `day@pacific`. The install and query commands copy separately.
+  Check the requested scope in the JSON and remove the installed script to undo. The examples
   run through the public parser in an isolated environment. Schema 2 verifies nested rows,
   account references, scoped readings, timestamps, counts and percentages before emitting the
   original body. Unknown and ambiguous windows never substitute a weekly verdict.
@@ -1968,7 +1972,7 @@ clients preserves unfinished local input. A copy confirmation is temporary and l
   `./setup remove --codex` to remove the footer alone, or `./setup remove` to uninstall.
 - **Gemini.** Put the `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` placeholders in the
   first `.env` Gemini CLI loads, replace them locally and choose **Use Gemini API key**
-  in `/auth`. Remove both lines and change the sign-in to undo. **Sign in with Google**
+  in `/auth`. Send one request and check Usage. Remove both lines and change the sign-in to undo. **Sign in with Google**
   bypasses the proxy. Vertex AI through this client is unverified. With a Gemini API
   sign-in, **View Gemini usage** opens the product's usage. No extension is offered.
 

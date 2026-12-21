@@ -152,6 +152,7 @@ export type Facts = {
   controls: { switch?: Act; unroute?: Act; quota?: Act }
   extra?: Row | null
   top: Row | null
+  notice: Row | null
 }
 
 /** Bound ordinary note history; the current fallback's dismissal is kept separately. */
@@ -186,8 +187,10 @@ export function windowName(kind: string, t: Translate) {
   return kind.replace('#', ' ')
 }
 
+export const usedPercent = (left: number) => Math.round(100 - left + 1e-7)
+
 export function usedFigure(left: number, t: Translate) {
-  const pct = `${Math.round(100 - left)}%`
+  const pct = `${usedPercent(left)}%`
   return t('used') === '已用' ? `已用 ${pct}` : `${pct} ${t('used')}`
 }
 
@@ -315,6 +318,15 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const backName = saved?.from ? shortModel(saved.from) : providerTitle(original)
   const unroute: Move = { action: 'unroute', fields: {}, text: t('Back to {0}', backName) }
 
+  const life = ui.noticeLife?.text === ui.notice ? ui.noticeLife : null
+  // A command still on its way has nothing to dismiss: its outcome follows.
+  const onItsWay = ui.pending.some(p => sendingText(p) === ui.notice)
+  const notice: Row | null = ui.notice && !(life && now >= life.until)
+    ? {
+      key: 'notice', tone: ui.noticeIsError ? 'warn' : 'info', title: ui.notice, detail: '', short: life?.short || undefined, acts: [], busy: ui.busy,
+      close: ui.busy || onItsWay ? undefined : { key: 'dismiss', label: t('ok'), run: () => act.ui({ notice: '' }) },
+    }
+    : null
   const facts: Facts = {
     t, locale: sess.clientLocale, compact, empty: sess.proxied && !shownCred,
     proxied: sess.proxied,
@@ -339,9 +351,11 @@ export function bandFacts(i: BandInput, act: Do): Facts {
       quota: sess.proxied && (shownCred || poolView?.credentials.length) ? { key: 'quota', label: t('quota'), run: act.quota } : { key: 'settings', label: t('settings'), run: act.settings },
     },
     extra: extraRow(i, act, acct, model),
+    notice,
     top: null,
   }
   facts.top = topRow(i, facts, act, { pick, unroute, switchProviders, original })
+  if (facts.top?.key === 'notice' || !ui.noticeIsError) facts.notice = null
   return facts
 }
 
@@ -359,10 +373,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   const cancel = (patch: Partial<UiState> = {}): Act => ({ key: 'no', label: t('cancel'), run: () => act.ui({ confirm: '', switchStep: '', move: null, ...patch }) })
   const ask = (title: string, detail: string, acts: Act[], close = cancel(), brief?: string): Row => ({ key: 'ask', tone: 'ask', title, detail, brief, acts, close })
 
-  if (bandError) {
-    const detail = !snap && ui.noticeIsError ? ui.notice : ''
-    return { key: 'alert', tone: 'warn', title: bandErrorText(bandError, t), detail, wrap: !!detail, acts: [] }
-  }
+  if (bandError) return { key: 'alert', tone: 'warn', title: bandErrorText(bandError, t), detail: '', acts: [] }
   const live = liveRows(i, acct)
   if (live) return liveRow(live)
   if (ui.confirm === 'handoff') {
@@ -413,25 +424,13 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       ...menu.switchProviders.map((p): Act => ({ key: `prov-${p}`, label: `${providerTitle(p)} ›`, main: true, run: () => act.ui({ switchStep: p }) })),
     ])
   }
-  // A notice with a life of its own goes by itself.
-  const life = ui.noticeLife?.text === ui.notice ? ui.noticeLife : null
-  // A command still on its way has nothing to dismiss: its outcome follows.
-  const onItsWay = ui.pending.some(p => sendingText(p) === ui.notice)
-  const notice: Row | null = ui.notice && !(life && now >= life.until)
-    ? {
-      key: 'notice', tone: ui.noticeIsError ? 'warn' : 'info', title: ui.notice, detail: '', short: life?.short || undefined, acts: [], busy: ui.busy,
-      close: ui.busy || onItsWay ? undefined : { key: 'dismiss', label: t('ok'), run: () => act.ui({ notice: '' }) },
-    }
-    : null
+  const notice = f.notice
   const handoff: Act = { key: 'alert-handoff', label: t('hand off'), main: true, run: () => act.ui({ confirm: 'handoff' }) }
   const alert = pickAlert(snap, acct, now, ui.dismissedSwitch, i.sess.model, i.sess.clientLocale)
   const offer = acct && offerRow(i, act, acct.session, f.model)
-  if (notice && onItsWay && ui.pending.some(p => p.offer)) return notice
-  if (notice && ui.noticeIsError && offer?.tone === 'ask') {
-    const close = notice.close && { ...notice.close, label: offerWords(i.sess).ok }
-    return { ...notice, close, wrap: true }
-  }
-  if (offer && offer.tone !== 'info') return offer
+  if (notice && ui.pending.some(p => p.offer && sendingText(p) === ui.notice)) return notice
+  const offerError = notice && ui.noticeIsError && offer?.tone === 'ask'
+  if (offer && offer.tone !== 'info' && !offerError) return offer
   if (alert && alert.action !== 'dismiss') {
     const acts: Act[] = alert.action === 'handoff' && !working ? [handoff] : []
     const unverified = alert.stop && acct?.session.owner_unverified
@@ -458,6 +457,10 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
         : W.coldTurn(cold.why, rewriteText(cold.tokens, c.cost), rewriteBrief(cold.tokens, c.cost))),
       acts: working ? [] : [handoff], close: { key: 'cold-ok', label: t('ok'), run: () => act.ui({ coldDismissed: cold.key }) },
     }
+  }
+  if (offerError && notice) {
+    const close = notice.close && { ...notice.close, label: offerWords(i.sess).ok }
+    return { ...notice, close, wrap: true }
   }
   if (notice?.tone === 'warn') return notice
   if (offer) return offer
@@ -509,7 +512,7 @@ function liveRows(i: Pick<BandInput, 'live' | 'now' | 'sess'>, acct: SessionAcco
   if (r) {
     if (answeredSince(step, r.first_failure_at, i.live.skew)) return null
     const from = label(r.account) ?? t('Account')
-    const noQuota = otherAccounts(acct.view, r.account).filter(c => !c.disabled).every(c => c.unavailable)
+    const noQuota = !switchTargets(acct.view, r.account, s.blocked).length
     if (local && r.try_started_at) {
       const elapsed = duration(fmtWait(i.now - onBand(r.try_started_at)), locale)
       return { text: [from, localizedCause(r.cause, locale), t('Retrying'), elapsed, next ? `${t('Likely next')} ${next}` : noQuota ? t('No account ready') : ''].filter(Boolean).join(' · ') }

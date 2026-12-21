@@ -293,24 +293,14 @@ def matches(w, name, held, absent, now, age):
     if not held:
         return (state == ('absent' if absent else 'unknown') and scope(w) == (None,)*4
                 and w['left'] is None and w['reset_at'] is None and w['read_at'] is None)
-    if scope(w) not in {scope(x) for x in held} or timestamp(w['read_at']) != max(timestamp(x['read_at']) for x in held):
+    if (scope(w) not in {scope(x) for x in held} or
+            timestamp(w['read_at']) != max(timestamp(x['read_at']) for x in held)):
         return False
-    if absent or any(x['status'] == 'confirming' for x in held) or state == 'confirming':
-        return (state == ('unknown' if absent else 'confirming') and w['left'] is None
-                and w['reset_at'] is None and (absent or len(held) > 1 or held[0]['status'] == 'confirming'))
-    if not reading(w, now, age):
-        return False
-    latest = [x for x in held if timestamp(x['read_at']) == timestamp(w['read_at'])]
-    if len(held) == 1:
-        return all(w[k] == held[0][k] for k in ('status', 'left', 'reset_at'))
-    if not any(x['status'] == state and x['reset_at'] == w['reset_at'] for x in held):
-        return False
-    resets = [timestamp(x['reset_at']) for x in held if x['reset_at'] is not None]
-    if resets and (w['reset_at'] is None or timestamp(w['reset_at']) < max(resets) - 120 * 10**9):
-        return False
-    candidates = [x for x in held if x['reset_at'] == w['reset_at'] or x['reset_at'] is None]
-    return (any(x['left'] == w['left'] for x in candidates)
-            and all(x['left'] >= w['left'] for x in latest if x['reset_at'] == w['reset_at']))
+    if state in ('unknown', 'confirming'):
+        return (absent == (state == 'unknown') and w['left'] is None and w['reset_at'] is None)
+    return (not absent and state in ('measured', 'stale') and reading(w, now, age)
+            and not any(x['status'] == 'confirming' for x in held)
+            and any(all(x[k] == w[k] for k in ('status', 'left', 'read_at', 'reset_at')) for x in held))
 
 def valid(doc):
     now = timestamp(doc['generated_at'])
@@ -391,36 +381,26 @@ def valid(doc):
                 return False
         if not providers <= registered | {a['provider'] for a in ids.values() if a['disabled'] and a['registered_models']}:
             return False
-        family = next((f for f in ('opus','sonnet','fable') if f in m['model'].lower()), None)
-        windows, evidence, choices = set(), {}, []
+        windows, evidence = set(), {}
         for group, key in counted.items():
-            held, absent, eligible = [], False, []
-            for a in groups[group]:
-                weekly = 0
-                for w in a['windows'] or []:
-                    kind = w['window']
-                    if '@' in kind and not (a['provider'] == 'claude' and family and kind == '7d@'+family):
-                        continue
-                    windows.add(kind)
-                    if kind == '7d' and not weekly:
-                        weekly = timestamp(w['read_at'])
-                    if kind == name:
-                        held.append(w)
-                if rows[a['id']]['why_not'] in (None, 'same_account'):
-                    eligible.append((-weekly, a['id']))
-                    absent |= name in (a['absent'] or [])
-            if min(eligible)[1] != key:
-                return False
-            evidence[key] = held, absent
-            limits = {scope(w) for w in held}
-            if len({w['scope'] for w in held}) > 1:
-                return False
-            if len(limits) > 1:
-                choices.extend((key, item) for item in limits)
-        if sorted(windows) != sorted(m['windows']) or not isinstance(m['choices'], list):
+            readings = [w for a in groups[group] for w in a['windows'] or []]
+            windows.update(w['window'] for w in readings)
+            absent = any(name in (a['absent'] or []) for a in groups[group]
+                         if rows[a['id']]['why_not'] in (None, 'same_account'))
+            evidence[key] = [w for w in readings if w['window'] == name], absent
+        declared = set(m['windows'])
+        if (len(declared) != len(m['windows']) or not declared <= windows
+                or any('@' not in kind and kind not in declared for kind in windows)
+                or not isinstance(m['choices'], list)):
             return False
-        offered = [(c['account'], scope(c)) for c in m['choices']]
-        if len(offered) != len(choices) or set(offered) != set(choices):
+        choices = {}
+        for choice in m['choices']:
+            key = choice['account']
+            offered = choices.setdefault(key, set())
+            if scope(choice) in offered or scope(choice) not in {scope(w) for w in evidence[key][0]}:
+                return False
+            offered.add(scope(choice))
+        if choices and (name not in declared or any(len(items) < 2 for items in choices.values())):
             return False
         status = verdict = why = above = None
         if errors or not providers:
@@ -430,7 +410,7 @@ def valid(doc):
             if floor is not None:
                 verdict = 'not_pooled'
         elif name:
-            status = 'ambiguous_window' if choices else 'known' if name in windows else 'unknown_window'
+            status = 'ambiguous_window' if choices else 'known' if name in declared else 'unknown_window'
         if m['window_status'] != status:
             return False
         values, accounts = [], 0

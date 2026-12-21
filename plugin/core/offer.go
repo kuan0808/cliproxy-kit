@@ -101,9 +101,13 @@ func bandSelectionMatches(selection, source string) bool {
 	if selected == requested {
 		return selected != ""
 	}
-	switch selected {
+	return familySelector(selected) && strings.HasPrefix(requested, "claude-"+selected+"-")
+}
+
+func familySelector(key string) bool {
+	switch key {
 	case "opus", "sonnet", "haiku", "fable":
-		return strings.HasPrefix(requested, "claude-"+selected+"-")
+		return true
 	}
 	return false
 }

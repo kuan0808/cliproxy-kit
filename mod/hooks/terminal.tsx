@@ -5,7 +5,7 @@ import { C, barFill, fmtDuration, sev, spanOf, tiling } from './logic'
 import { cells, duration } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
-import { cacheCaption, meterCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
+import { cacheCaption, meterCaption, usedPercent, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
 /** What both surfaces' tables have: all the terminal draws with. */
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -33,7 +33,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   // Every meter reads as used, as Claude's own /usage and the usage view do: a fresh session's
   // context and a new week start empty and fill. The colour still warns as what is left runs low.
   const pctText = (remaining: number, stale = false, mark = true) => (
-    <Text bold color={stale ? C.dim : sev(remaining)}>{`${Math.round(100 - remaining)}%${mark && stale ? '~' : ''}`}</Text>
+    <Text bold color={stale ? C.dim : sev(remaining)}>{`${usedPercent(remaining)}%${mark && stale ? '~' : ''}`}</Text>
   )
   const usedFrac = (remaining: number) => (100 - remaining) / 100
   const usedBar = (remaining: number, cells: number, color: string) => bar(usedFrac(remaining), cells, color)
@@ -48,6 +48,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   const width = tiled ? spanOf(tiled.rows[0]!) : rowWidth
   const top: RenderChildren[] = []
   if (f.top) top.push(rowOf(els, f.top, width, t('working…')))
+  if (f.notice) top.push(rowOf(els, f.notice, width, t('working…')))
   if (f.extra) top.push(rowOf(els, f.extra, width, t('working…')))
 
   const c = f.cache
@@ -63,7 +64,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
 
   if (!tiled) {
     // The width of a meter's figure, which shows what is used.
-    const pctWidth = (remaining: number) => `${Math.round(100 - remaining)}%`.length
+    const pctWidth = (remaining: number) => `${usedPercent(remaining)}%`.length
     const hit = c.rate == null ? '' : `${t('hit')} ${Math.round(c.rate * 100)}%`
     const cacheValue = f.isCodex ? (hit || '—') : c.state === 'unknown' ? '—' : c.state === 'cold' ? t('cold') : duration(fmtDuration(c.leftMs), f.locale)
     const cacheTone = f.isCodex ? (c.rate == null ? C.dim : sev(c.rate * 100)) : c.state === 'unknown' ? C.dim : cacheColor
@@ -177,7 +178,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   // A figure reads "64% used" where every quota tile has room for it beside its label ("Weekly
   // Fable" in a tile at its narrowest has not), else "64%" on every tile alike.
   const spelled = f.quota.every((q, k) => !q.meter
-    || cells(q.meter.label) + 1 + cells(`${Math.round(100 - q.meter.remaining)}% ${t('used')}`) <= tws[1 + k]! - 4)
+    || cells(q.meter.label) + 1 + cells(`${usedPercent(q.meter.remaining)}% ${t('used')}`) <= tws[1 + k]! - 4)
   const figure = (remaining: number, stale = false) => {
     const pct = pctText(remaining, stale, false)
     if (!spelled) return pct

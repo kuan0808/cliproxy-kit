@@ -78,6 +78,10 @@ class InvalidSession(Fail):
     """The previous caller or thread can no longer be assumed."""
 
 
+class RejectedKey(InvalidSession):
+    pass
+
+
 def usage_error(text):
     raise Fail(f'{text} (see quota-session --help)', 2)
 
@@ -220,7 +224,7 @@ class Proxy:
         except (urllib.error.URLError, OSError):
             raise Fail(words('down'))
         if status in (401, 403):
-            raise InvalidSession(words('signin'))
+            raise RejectedKey(words('signin'))
         if status != 200 and status < 500 and status != 429:
             raise InvalidSession(words('invalid'))
         if status != 200:
@@ -354,6 +358,7 @@ COPY = {
     'age': ('{n} min ago', '{n} 分鐘前', '{n} 分钟前', '{n} мин назад'),
     'age_h': ('{n} h ago', '{n} 小時前', '{n} 小时前', '{n} ч назад'),
     'age_d': ('{n} d ago', '{n} 天前', '{n} 天前', '{n} дн. назад'),
+    'no_replacement': ('No replacement available', '沒有可用的替代模型', '没有可用的替代模型', 'Нет доступной замены'),
     'held': ('Route paused', '已暫停改用其他模型', '已暂停改用其他模型', 'Маршрут приостановлен'),
     'auto': ('Automatic replacement', '自動改用', '自动改用', 'Автозамена'),
     'manual': ('Chosen model', '指定模型', '指定模型', 'Выбранная модель'),
@@ -567,7 +572,7 @@ def reading(c, now):
     return ' · '.join([*parts, ago(now-observed)])
 
 
-def summary(doc, now):
+def summary(doc, now, asked=None):
     """Shared by show, watch and the read-only footer."""
     s = doc['session']
     labels = {c['id']: c['label'] for p in doc['pool'] for c in accounts(doc, p)}
@@ -575,6 +580,10 @@ def summary(doc, now):
         return labels.get(key, words('removed') if key else words('waiting'))
     on, last = s.get('auth_id'), s.get('served_auth_id')
     model, served = short_model(s.get('model')), short_model(s.get('served_model'))
+    if asked and asked != (short_model(s.get('requested_model')) or model):
+        previous = ' '.join(filter(None, (seat(last) if last else '', served)))
+        heading = f"{words('last')} {previous} · " if previous else ''
+        return heading + words('next'), asked, None
     current = next((c for c in accounts(doc, s['provider']) if c['id'] == on), {})
     if last and (last != on or served and served != model):
         previous = ' '.join(filter(None, (seat(last), served if served != model else '')))
@@ -582,6 +591,16 @@ def summary(doc, now):
     else:
         heading = seat(on)
     return heading, model, reading(current, now)
+
+
+def route_warning(doc, now, compact=False):
+    session = doc['session']
+    route = session.get('route')
+    if session.get('route_note') and isinstance(route, dict) and route.get('model'):
+        return words('held') + ' · ' + short_model(route['model'])
+    stop = doc.get('stop')
+    said = stop_line(stop, now, compact) if isinstance(stop, dict) else None
+    return said or (words('no_replacement') if session.get('route_note') else None)
 
 
 def render(doc, now, reminder=None):
@@ -593,22 +612,24 @@ def render(doc, now, reminder=None):
     label = {c['id']: c.get('label', '') for c in listed}
     heading, model, limit = summary(doc, now)
     lines = [f'{heading} · {model}', limit]
+    retry = session.get('retry')
+    if session['id'].startswith('claude:') and isinstance(retry, dict) and instant(retry.get('try_started_at')):
+        lines.insert(0, words('retry_held'))
+    warning = route_warning(doc, now)
+    if warning:
+        lines.append(warning)
+    if reminder:
+        lines.append(reminder)
     requested = short_model(session.get('requested_model'))
     if requested and requested != model:
         lines.append(f"{words('requested')} {requested}")
     route = session.get('route')
-    if isinstance(route, dict) and route.get('model'):
-        why = 'held' if session.get('route_note') else 'auto' if route.get('auto') else 'manual'
-        lines.append(words(why) + (' · ' + short_model(route['model']) if why == 'held' else ''))
+    if isinstance(route, dict) and route.get('model') and not session.get('route_note'):
+        lines.append(words('auto' if route.get('auto') else 'manual'))
     for field, key in [('next_auth_id', 'likely'), ('takeover', 'other')]:
         if session.get(field) in label and session[field] != session.get('auth_id'):
             lines.append(f"{words(key)} {label[session[field]]}")
             break
-    said = stop_line(doc['stop'], now) if isinstance(doc.get('stop'), dict) else None
-    if said:
-        lines.append(said)
-    if reminder:
-        lines.append(reminder)
     if provider == 'claude' and isinstance(session.get('extra_offer'), dict):
         offer = session['extra_offer']
         result = preference_result(doc)
@@ -813,30 +834,35 @@ class Statusline:
             r.stamp = stamp
             if r.busy is None and (r.changed or now - r.tried >= WATCH_SECONDS):
                 r.busy, r.tried, r.changed = threading.Event(), now, False
-                threading.Thread(target=self.read, args=(r, 'codex:' + tid, r.busy), daemon=True).start()
+                threading.Thread(target=self.read, args=(key, r, r.busy), daemon=True).start()
             busy, since = r.busy, r.tried
         if busy is not None:
             busy.wait(max(0, min(READ_WAIT, since + LATE_SECONDS - self.clock())))
         with self.lock:
+            if self.readings.get(key) is not r:
+                return draw(None, words('signin'), 0, asked, self.clock(), None)
             return draw(r.doc, r.error, r.at, asked, self.clock(), r.tried if r.busy is not None else None)
 
-    def read(self, r, session, done):
+    def read(self, key, r, done):
         try:
-            doc = self.proxy.session(session)
-            with self.lock:
-                r.doc, r.at, r.error = doc, self.clock(), None
+            doc = self.proxy.session('codex:' + key[2])
+            error = None
         except Fail as e:
-            with self.lock:
-                if isinstance(e, InvalidSession):
-                    r.doc = None
-                r.error = str(e) if isinstance(e, InvalidSession) else words('down')
-        except Exception:  # the footer stays up whatever the answer was
-            with self.lock:
-                r.doc, r.error = None, words('invalid')
-        finally:
-            with self.lock:
-                r.busy = None
-            done.set()
+            error = e
+        except Exception:
+            error = InvalidSession(words('invalid'))
+        with self.lock:
+            if self.readings.get(key) is r:
+                if isinstance(error, RejectedKey):
+                    self.readings.clear()
+                elif error is None:
+                    r.doc, r.at, r.error = doc, self.clock(), None
+                elif isinstance(error, InvalidSession):
+                    r.doc, r.error = None, str(error)
+                else:
+                    r.error = words('down')
+            r.busy = None
+        done.set()
 
 
 def ui_text(value, color=None, bold=False):
@@ -877,32 +903,22 @@ def draw(doc, error, at, asked, now, since):
         return footer(ui_text(asked, 'status-model'), ui_text(words('loading'), 'status-metadata'))
     if not doc.get('session'):
         return footer(ui_text(words('waiting' if doc.get('reason') == 'not_verified' else 'unlinked')))
-    heading, model, limit = summary(doc, now)
-    session = doc['session']
-    stop = doc.get('stop')
-    retry = session.get('retry')
-    warning = ''
-    if isinstance(retry, dict):
-        started = instant(retry.get('try_started_at'))
-        if started and started <= now and ('give_up_at' not in retry or now < (instant(retry['give_up_at']) or 0)):
-            warning = words('retry_held')
-    if not warning and isinstance(stop, dict):
-        warning = stop_line(stop, now, compact=True)
-    if not warning and session.get('route_note'):
-        warning = words('held')
-    if not warning:
-        warning = reminder_line(doc, now)
-    if not warning and session.get('next_auth_id'):
-        for c in accounts(doc, session['provider']):
-            if c['id'] == session['next_auth_id']:
-                warning = f"{words('likely')} {c['label']}"
+    heading, model, limit = summary(doc, now, asked)
     stale = error or late or (since is not None and now - at > 3 * WATCH_SECONDS)
     parts = []
     if stale:
         parts.append(ui_text(words('stale') + ' · ' + (error or words('late')), 'yellow', bold=True))
+    if limit is None:
+        return footer(*parts, ui_text(heading, 'status-thread'), ui_text(model, 'status-model'))
+    session = doc['session']
+    warning = route_warning(doc, now, compact=True) or reminder_line(doc, now)
+    if not warning and session.get('next_auth_id'):
+        for c in accounts(doc, session['provider']):
+            if c['id'] == session['next_auth_id']:
+                warning = f"{words('likely')} {c['label']}"
     if warning:
         parts.append(ui_text(warning, 'status-limit'))
-    parts += [ui_text(heading, 'status-thread'), ui_text(model or asked, 'status-model')]
+    parts += [ui_text(heading, 'status-thread'), ui_text(model, 'status-model')]
     if not warning:
         parts.append(ui_text(limit, 'status-metadata'))
     return footer(*parts)
