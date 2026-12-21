@@ -3276,7 +3276,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     ['zh_TW', '辨識這個用戶端', '取消單次指定'],
     ['zh_CN', '识别这个客户端', '取消单次指定'],
     ['ru_RU', 'Определить клиент', 'Отменить выбор'],
-  ]) {
+  ] as const) {
     test(surface + lang + ' reveals the client on demand and cancels only the displayed choice', async ($, on) => {
       const doc = extraSnap()
       const row = doc.sessions.s1!

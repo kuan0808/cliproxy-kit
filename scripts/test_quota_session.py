@@ -416,10 +416,12 @@ for cancelling in (False, True):
 
 # A conversation on another provider's route, or on an unsupported Claude variant, says which.
 for provider, reason, en, zh in [('codex', 'extra_other_provider', 'This conversation is now routed to another provider', '這段對話目前改走其他供應商'),
-                                 ('claude', 'extra_model_variant', 'This variant is unsupported', '此模型版本不支援單次指定')]:
+                                 ('claude', 'extra_model_variant', 'This variant is unsupported', '此模型版本不支援單次指定'),
+                                 # No Allow once rule: the same reason a submit would be refused with.
+                                 ('claude', None, 'Allow this model in Settings', '請先在設定中允許這個模型')]:
     offered = preference_reply(None)
     offered['session']['provider'] = provider
-    offered['session']['extra_offer'] = {'selector': 'sel-' + 'e' * 24, 'reason_code': reason}
+    offered['session']['extra_offer'] = {'selector': 'sel-' + 'e' * 24, **({'reason_code': reason} if reason else {})}
     answers[BASE + 'session'] = (200, offered)
     for lang, message in (('en_US.UTF-8', en), ('zh_TW.UTF-8', zh)):
         code, out, err = run('prefer', B, '--session', SESSION, env={**ENV, 'LANG': lang}, tty_answer=b'yes\n')

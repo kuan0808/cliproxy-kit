@@ -428,7 +428,7 @@ def preference(proxy, session, verb, want):
         targets = offer.get('targets')
         model = offer.get('model')
         if v.get('provider') != 'claude' or offer.get('reason_code') != 'conditional':
-            raise Fail(words(offer.get('reason_code') or 'extra_unavailable'), 1)
+            raise Fail(words(offer.get('reason_code') or 'extra_main_uncovered'), 1)
         if not isinstance(targets, list) or want not in targets:
             raise Fail(words('choose'), 1)
     match = [c for c in accounts(doc, 'claude') if c['id'] == want]
