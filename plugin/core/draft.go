@@ -22,7 +22,6 @@ type DraftRequest struct {
 // Simulation is a read-only main or side request, with no payer authority.
 // Only management readers can supply a session or see the comparison.
 type Simulation struct {
-	Reminder        *Reminder     `json:"reminder,omitempty"`
 	RoutesEnding    int           `json:"routes_ending"`
 	RoutesSuspended int           `json:"routes_suspended"`
 	RoutesResuming  int           `json:"routes_resuming"`
@@ -49,12 +48,10 @@ func (s *State) CompareDraft(cfg Config, req DraftRequest) (Simulation, Simulati
 	running := s.cfg
 	live := s.simulateLocked(req, now)
 	live.Events = s.eventsLocked(now)
-	live.Reminder = s.previewReminderLocked(req, now)
 	s.cfg = cfg.Normalized()
 	defer func() { s.cfg = running }()
 	draft := s.simulateLocked(req, now)
 	draft.Events = s.eventsLocked(now)
-	draft.Reminder = s.previewReminderLocked(req, now)
 	for root, r := range s.routes {
 		if r.Auto && r.Provider == req.Provider && r.From == modelKey(req.Model) && !r.current(s.cfg) {
 			draft.RoutesEnding++

@@ -62,7 +62,6 @@ type draftPreview struct {
 	Stop        *previewStop     `json:"stop"`
 	Effects     []string         `json:"effects"`
 	Context     previewContext   `json:"context"`
-	Reminder    *core.Reminder   `json:"reminder,omitempty"`
 }
 
 // previewContext is the requested model's context window under the draft and, for a request that
@@ -175,7 +174,6 @@ func previewResponse(body []byte) ([]byte, error) {
 	d, walk := simulation.Decision, simulation.Replacement
 	v := accepted(rev, draft)
 	v.Preview = &draftPreview{
-		Reminder:        simulation.Reminder,
 		RoutesEnding:    simulation.RoutesEnding,
 		RoutesSuspended: simulation.RoutesSuspended,
 		RoutesResuming:  simulation.RoutesResuming,

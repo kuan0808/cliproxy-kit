@@ -388,7 +388,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   if (reminder && !dismissed.includes(reminder.episode)) {
     const words = reminderWords(reminder, i.sess, now - i.live.skew)
     if (words) return {
-      key: 'alert', tone: 'warn', title: words.title, detail: words.short, short: words.short, acts: [],
+      key: 'alert', tone: 'warn', title: words.title, detail: words.detail, short: words.short, acts: [],
       close: {
         key: 'reminder-ok', label: words.ok,
         run: () => act.ui({ dismissedReminders: [...dismissed, reminder.episode].slice(-DISMISSED_KEPT) }),

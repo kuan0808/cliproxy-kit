@@ -755,7 +755,9 @@ type SavedSession struct {
 	Generation  uint64 `json:"generation,omitempty"`
 	// Ambiguous is whether another caller, or none, was also served under it; a record without it
 	// cannot say whose its history is.
-	Ambiguous *bool `json:"ambiguous,omitempty"`
+	Ambiguous        *bool           `json:"ambiguous,omitempty"`
+	Reminders        []SavedReminder `json:"reminders,omitempty"`
+	ReminderSequence uint64          `json:"reminder_sequence,omitempty"`
 }
 
 // Export returns the bindings, routes, sessions and quota readings to save.
@@ -779,7 +781,8 @@ func (s *State) Export() Persisted {
 	for root, sess := range s.sessions {
 		saved := SavedSession{Provider: sess.Provider, Model: sess.Model, ServedAuth: sess.ServedAuth,
 			RequestedModel: sess.RequestedModel, LastMainAt: sess.LastMainAt, LastSeen: sess.LastSeen, LastSwitch: sess.LastSwitch, Client: sess.Client,
-			Owned: sess.Owned, Last: sess.Last, RoutedModel: sess.RoutedModel, Generation: sess.Generation}
+			Owned: sess.Owned, Last: sess.Last, RoutedModel: sess.RoutedModel, Generation: sess.Generation,
+			Reminders: s.savedRemindersLocked(sess), ReminderSequence: sess.reminderSequence}
 		if !sess.unattributed {
 			ambiguous := sess.ambiguous
 			saved.Ambiguous = &ambiguous
@@ -843,7 +846,9 @@ func (s *State) Import(p Persisted) {
 			s.sessions[root] = &session{Provider: saved.Provider, Model: saved.Model, ServedAuth: saved.ServedAuth,
 				RequestedModel: saved.RequestedModel, LastMainAt: saved.LastMainAt, LastSeen: saved.LastSeen, LastSwitch: saved.LastSwitch,
 				Client: saved.Client, Owned: saved.Owned, Last: saved.Last, RoutedModel: saved.RoutedModel, Generation: saved.Generation,
-				ambiguous: saved.Ambiguous != nil && *saved.Ambiguous, unattributed: saved.Ambiguous == nil}
+				ambiguous: saved.Ambiguous != nil && *saved.Ambiguous, unattributed: saved.Ambiguous == nil,
+				reminderSequence: saved.ReminderSequence}
+			s.restoreRemindersLocked(s.sessions[root], saved.Reminders)
 		}
 	}
 	for id, ident := range p.Identities {

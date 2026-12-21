@@ -163,10 +163,10 @@ low['session']['reminder'] = {
     'observed_at': iso(-75), 'valid_until': iso(300), 'reset_at': iso(3600),
 }
 answers[BASE + 'session'] = (200, low)
-for language, text in [('en', '7d Opus · 12% left · 1m ago'), ('zh-TW', '7 天 Opus · 剩餘 12% · 1 分鐘前'),
-                       ('zh-CN', '7 天 Opus · 剩余 12% · 1 分钟前'), ('ru', '7 дн. Opus · осталось 12% · 1 мин назад')]:
+# Every other line show prints is English, whatever the locale.
+for language in ('en', 'zh-TW'):
     code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': language})
-    check(code == 0 and out.count(text) == 1, f'reminder in {language}: {out!r}')
+    check(code == 0 and out.count('Low quota · 7d Opus · 12% left · 1m ago') == 1, f'reminder in {language}: {out!r}')
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], 'only a session read')
 low['session']['reminder']['valid_until'] = iso(-1)
 code, out, _ = run('show', '--session', SESSION)

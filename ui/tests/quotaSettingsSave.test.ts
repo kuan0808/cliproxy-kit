@@ -38,6 +38,7 @@ let dropped = false;
 let lost = false;
 let writes = 0;
 let schemaReads = 0;
+let validations = 0;
 let tag = '"a"';
 const requests: { path: string; tag: string | null; redirect?: RequestRedirect }[] = [];
 let readStatus = 200;
@@ -59,6 +60,7 @@ beforeEach(() => {
   boot = 'boot';
   server = 'test';
   writes = 0;
+  validations = 0;
   tag = '"a"';
   requests.length = 0;
   readStatus = 200;
@@ -103,6 +105,7 @@ beforeEach(() => {
       );
     }
     if (path.endsWith('/validate')) {
+      validations++;
       const { policy: draft } = JSON.parse(String(init.body));
       // plugin/policy/schema.json: idle_poll_minutes runs from 1 to 1440, and a listed order's
       // accounts are unique, else the order is none the schema knows.
@@ -171,6 +174,27 @@ test('without reminder support the field stays hidden and an Off save omits its 
   } finally {
     page.unmount();
   }
+});
+
+// The plugin compiles a missing threshold to 0 (plugin/policy/schema.json), so an Off file
+// without one is the running policy and needs no more requests than the full form.
+test('a saved Off file without its threshold opens as the running policy', async () => {
+  running = { ...DEFAULTS, transfer: { mode: 'off', remind_below_percent: 0 } };
+  const opened = async (policy: typeof DEFAULTS) => {
+    file.plugins.configs['quota-pilot'].policy = policy;
+    validations = 0;
+    const page = await open();
+    const seen = { validations, dirty: editor.dirty, phase: editor.save.phase };
+    page.unmount();
+    return seen;
+  };
+  const full = await opened(running);
+  const omitted = await opened({
+    ...DEFAULTS,
+    transfer: { mode: 'off' },
+  } as unknown as typeof DEFAULTS);
+  expect(omitted).toEqual(full);
+  expect(omitted).toEqual({ validations: full.validations, dirty: false, phase: 'idle' });
 });
 
 test('Save writes only the checked policy once and waits for the applied digest', async () => {

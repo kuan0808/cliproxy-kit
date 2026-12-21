@@ -37,7 +37,8 @@ have a fresh reading showing its included quota used up. Rules for the same acco
 model in the last standard main request, with verified extra usage left. A route,
 alias or 1M variant cannot qualify. After changing models, send a turn on the new model first.
 The band explains unavailable choices and shows the chosen account and time left while pending.
-This line and its notices follow the process locale (English or Traditional Chinese). Low-quota reminders also support Simplified Chinese and Russian.
+This line and its notices follow the process locale (English or Traditional Chinese). The rest
+of the band stays in English.
 
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
 that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
@@ -48,7 +49,8 @@ read.
 
 The optional [reminder](configuration.md#low-quota-reminders) shows the limiting window,
 remaining percentage and age of the reading. **OK** hides this warning on the band.
-It sends no command. More urgent alerts take precedence.
+It sends no command. More urgent alerts take precedence. It follows the same locale as the
+extra usage line.
 
 ### Choosing another provider
 

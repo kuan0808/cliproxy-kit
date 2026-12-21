@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -11,6 +12,27 @@ func reminderConfig(n int) Config {
 	e := policy.Defaults().Effective
 	e.Transfer.RemindBelowPercent = n
 	return Config{Effective: &e}
+}
+
+// ownSession serves one verified main turn of a fresh session asking for model, before any
+// reading, and returns how its owner reads the session's reminder.
+func ownSession(t *testing.T, s *State, provider, authID, model string) func() *Reminder {
+	t.Helper()
+	root := provider + ":r1"
+	id := RouteIdentity{Scope: "scope-a", Protocol: provider, Root: root, Purpose: PurposeMain}
+	format := map[string]string{"claude": "claude", "codex": "openai-response"}[provider]
+	s.Route(RouteInput{RequestedModel: model, Available: []string{provider}, Identity: id})
+	s.Intercept(InterceptInput{TraceID: "r1", Format: format, RequestedModel: model, Model: modelKey(model), Tools: 1, Identity: id})
+	s.Observe(Usage{RequestID: "r1", TraceID: "r1", Provider: provider, Model: modelKey(model), SessionID: root,
+		AuthID: authID, ClientKey: "key-a", Scope: "scope-a", RequestedAt: s.now()})
+	return func() *Reminder {
+		t.Helper()
+		doc := s.Owned(root, clientID("key-a"), "scope-a", nil)
+		if doc.Session == nil {
+			t.Fatalf("no owned session: %s", doc.Reason)
+		}
+		return doc.Session.Reminder
+	}
 }
 
 func TestReminderEpisode(t *testing.T) {
@@ -125,8 +147,8 @@ func TestReminderEvidence(t *testing.T) {
 			s, c := newTestState()
 			s.UpdateInventory(inventory)
 			s.UpdateRegistry(registered(fable))
-			cfg := reminderConfig(20)
-			s.SetConfig(cfg)
+			s.SetConfig(reminderConfig(20))
+			read := ownSession(t, s, "claude", credA.ID, fable+"[1m]")
 			reset := c.t.Add(3 * time.Hour)
 			if tc.name == "near refill" {
 				reset = c.t.Add(10 * time.Minute)
@@ -176,9 +198,9 @@ func TestReminderEvidence(t *testing.T) {
 				put(credB.ID, .1)
 			}
 			put(credA.ID, .19)
-			sim, _, _ := s.CompareDraft(cfg, DraftRequest{Provider: "claude", Model: fable + "[1m]", Main: true})
-			if tc.window == "" && sim.Reminder != nil || tc.window != "" && (sim.Reminder == nil || sim.Reminder.Window != tc.window || sim.Reminder.Remaining < .1899) {
-				t.Fatalf("reminder %+v, want %q", sim.Reminder, tc.window)
+			r := read()
+			if tc.window == "" && r != nil || tc.window != "" && (r == nil || r.Episode == "" || r.Window != tc.window || r.Remaining < .1899) {
+				t.Fatalf("reminder %+v, want %q", r, tc.window)
 			}
 		})
 	}
@@ -196,13 +218,125 @@ func TestReminderMeasuredLimits(t *testing.T) {
 			s, c := newTestState()
 			s.UpdateInventory([]CredInfo{{ID: "a", Provider: "codex"}})
 			s.UpdateRegistry([]Registered{{ID: "a", Provider: "codex", Models: []string{astra}}})
+			s.SetConfig(reminderConfig(20))
+			read := ownSession(t, s, "codex", "a", astra)
 			if !s.ReadUsage("a", "codex", []byte(tc.body), c.t) {
 				t.Fatal("fixture")
 			}
-			draft, _, _ := s.CompareDraft(reminderConfig(20), DraftRequest{Provider: "codex", Model: astra, Main: true})
-			if r := draft.Reminder; (r == nil) != (tc.want == "") || r != nil && r.Window != tc.want {
+			if r := read(); (r == nil) != (tc.want == "") || r != nil && r.Window != tc.want {
 				t.Fatalf("got %+v want %q", r, tc.want)
 			}
 		})
+	}
+}
+
+// Providers report one window's reset up to WindowJitter apart. A read between
+// the first reported reset and a later one stays in the same cycle.
+func TestReminderEpisodeAcrossResetJitter(t *testing.T) {
+	s, c, in := fableSetup(t, reminderConfig(50))
+	s.Route(in)
+	completeRoute(s, in, fable)
+	reset := c.t.Add(5 * time.Minute)
+	read := func() {
+		c.add(time.Minute)
+		for _, id := range []string{credA.ID, credB.ID} {
+			s.ReadUsage(id, "claude", claudeUsage(Window{Kind: KindWeekly, Remaining: .8, ResetAt: reset}, Window{Kind: "7d_fable", Remaining: .4, ResetAt: reset}), c.t)
+		}
+	}
+	episode := func() string {
+		t.Helper()
+		doc := s.Owned("claude:s1", clientID("sk-a"), "scope-a", nil)
+		if doc.Session == nil || doc.Session.Reminder == nil {
+			t.Fatal("no reminder")
+		}
+		return doc.Session.Reminder.Episode
+	}
+	read()
+	first := episode()
+	reset = reset.Add(40 * time.Second)
+	read()
+	c.add(3*time.Minute + 20*time.Second)
+	if !c.t.After(reset.Add(-40*time.Second)) || !c.t.Before(reset) {
+		t.Fatal("fixture: the read must fall between the two reported resets")
+	}
+	if episode() != first {
+		t.Fatal("a later report of the same reset reopened the notice")
+	}
+}
+
+// One notice per session, model and window cycle, across a plugin restart.
+func TestReminderEpisodeSurvivesRestart(t *testing.T) {
+	cfg := reminderConfig(50)
+	s, c, in := fableSetup(t, cfg)
+	reset := c.t.Add(4 * 24 * time.Hour)
+	own := func(st *State) {
+		st.Route(in)
+		completeRoute(st, in, fable)
+	}
+	read := func(st *State, left float64) {
+		c.add(time.Minute)
+		for _, id := range []string{credA.ID, credB.ID} {
+			st.ReadUsage(id, "claude", claudeUsage(Window{Kind: KindWeekly, Remaining: .8, ResetAt: reset}, Window{Kind: "7d_fable", Remaining: left, ResetAt: reset}), c.t)
+		}
+	}
+	episode := func(st *State) string {
+		t.Helper()
+		doc := st.Owned("claude:s1", clientID("sk-a"), "scope-a", nil)
+		if doc.Session == nil {
+			t.Fatalf("no owned session: %s", doc.Reason)
+		}
+		if r := doc.Session.Reminder; r != nil {
+			return r.Episode
+		}
+		return ""
+	}
+	restart := func(from *State, cfg Config) *State {
+		t.Helper()
+		raw, err := json.Marshal(from.Export())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var p Persisted
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		// The host configures the plugin before it loads the saved state.
+		r := New("boot-2", c.now)
+		r.UpdateInventory(inventory)
+		r.SetConfig(cfg)
+		r.UpdateRegistry(registered(fable, opus, sonnet, "claude-haiku-4-5"))
+		r.Import(p)
+		own(r)
+		return r
+	}
+	own(s)
+	read(s, .4)
+	first := episode(s)
+	if first == "" {
+		t.Fatal("no first notice")
+	}
+	s = restart(s, cfg)
+	reset = reset.Add(40 * time.Second)
+	read(s, .38)
+	if episode(s) != first {
+		t.Fatal("a restart in the same cycle showed the notice again")
+	}
+	reset = reset.Add(7 * 24 * time.Hour)
+	read(s, .38)
+	next := episode(s)
+	if next == "" || next == first {
+		t.Fatal("a new cycle after the restart did not rearm")
+	}
+	read(s, .37)
+	if episode(s) != next {
+		t.Fatal("more than one notice in the new cycle")
+	}
+	s = restart(s, cfg)
+	if episode(s) != next {
+		t.Fatal("a second restart changed the episode")
+	}
+	s = restart(s, reminderConfig(45))
+	if id := episode(s); id == "" || id == next || id == first {
+		t.Fatal("a threshold changed while down kept the old notice")
 	}
 }

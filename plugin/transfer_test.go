@@ -300,7 +300,7 @@ func TestOwnedReminder(t *testing.T) {
 		t.Fatal("enabled by default")
 	}
 	status, doc := previewDraft(t, `{"transfer":{"remind_below_percent":20}}`, opusRequest)
-	if status != 200 || doc.Get("preview.reminder.window").Str != "7d" || doc.Get("preview.reminder.episode").Exists() || read() != "" {
+	if status != 200 || doc.Get("preview.reminder").Exists() || read() != "" {
 		t.Fatalf("preview %d %s", status, doc.Get("preview.reminder"))
 	}
 	f := transferFixture{t: t}

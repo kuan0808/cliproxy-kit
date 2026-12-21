@@ -3044,9 +3044,12 @@ for (const [lang, words] of [
   })
 }
 
-for (const [lang, words] of [
-  ['en', /5h · 12% left · 1m ago/], ['zh-TW', /5 小時 · 剩餘 12% · 1 分鐘前/],
-  ['zh-CN', /5 小时 · 剩余 12% · 1 分钟前/], ['ru', /5 ч · осталось 12% · 1 мин назад/],
+// The terminal and desktop band word their rows in English or Traditional Chinese (docs/band.md).
+// A narrow band keeps what the warning is about in the row's short form.
+const EN_REMINDER = [/Low quota.*5h · 12% left · 1m ago/, /Low · 5h 12% · 1m ago/, /left/] as const
+for (const [lang, [full, short, longOnly]] of [
+  ['en', EN_REMINDER], ['zh-CN', EN_REMINDER],
+  ['zh-TW', [/額度偏低.*5 小時 · 剩餘 12% · 1 分鐘前/, /額度偏低 · 5 小時 12% · 1 分鐘前/, /剩餘/]],
 ] as const) {
   for (const surface of ['desktop', 'terminal'] as const) {
     test(`A reminder stays dismissed across polls on ${surface} in ${lang}`, async ($, on) => {
@@ -3058,15 +3061,21 @@ for (const [lang, words] of [
       const clock = stubSession(on, snap, { ...LOCAL_ENV, LANG: lang })
       stampReads = true
       await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+      const narrow = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(36, false) })
+      const brief = (await narrow.find({ key: 'alert' }))?.text ?? ''
+      expect(brief).toMatch(short)
+      expect(brief).not.toMatch(longOnly)
+      await narrow.unmount()
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
-      expect(await ui.find({ text: words })).toBeDefined()
+      const row = async () => (await ui.find({ key: 'alert' }))?.text ?? ''
+      expect(await row()).toMatch(full)
       await ui.press({ key: 'reminder-ok' })
       await clock.advance(20_000)
       expect(bandReads).toBeGreaterThan(1)
-      expect(await ui.find({ text: words })).toBeUndefined()
+      expect(await row()).not.toMatch(full)
       reading.episode = 'next'
       await clock.advance(10_000)
-      expect(await ui.find({ text: words })).toBeDefined()
+      expect(await row()).toMatch(full)
       reading.valid_until = iso(15_000)
       await clock.advance(10_000)
       expect(await ui.find({ key: 'reminder-ok' })).toBeUndefined()

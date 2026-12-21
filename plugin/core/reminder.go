@@ -4,11 +4,12 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // Reminder is a passive reading for the requested model. Only a verified
-// session read assigns an episode. Simulation cannot create or consume one.
+// session read assigns an episode.
 type Reminder struct {
 	scope        string
 	Episode      string    `json:"episode,omitempty"`
@@ -27,17 +28,6 @@ func (c Config) reminderThreshold() int {
 		return 0
 	}
 	return c.Effective.Transfer.RemindBelowPercent
-}
-
-func (s *State) previewReminderLocked(req DraftRequest, now time.Time) *Reminder {
-	if !req.Main {
-		return nil
-	}
-	r := s.headroomLocked(req.Provider, req.Model, now)
-	if r == nil || !r.low() {
-		return nil
-	}
-	return r
 }
 
 // Compare before display rounding, allowing for subtraction from utilization
@@ -160,6 +150,7 @@ func (s *State) recoverRemindersLocked(provider string, windows []Window) {
 			}
 			if recovered[key] {
 				delete(sess.reminders, key)
+				s.dirty = true
 			}
 		}
 	}
@@ -180,7 +171,10 @@ func (s *State) reminderLocked(root string, now time.Time) *Reminder {
 	}
 	key := reminderKey{r.Provider, r.Model}
 	if !r.low() {
-		delete(sess.reminders, key)
+		if _, ok := sess.reminders[key]; ok {
+			delete(sess.reminders, key)
+			s.dirty = true
+		}
 		return nil
 	}
 	if sess.reminders == nil {
@@ -188,12 +182,51 @@ func (s *State) reminderLocked(root string, now time.Time) *Reminder {
 	}
 	prev := sess.reminders[key]
 	newCycle := prev.scope == r.scope && prev.window == r.Window && r.ResetAt.UnixMilli() > prev.reset.UnixMilli()+WindowJitter
-	if prev.id == "" || !now.Before(prev.reset) || newCycle {
+	if prev.id == "" || !now.Before(prev.reset.Add(WindowJitter*time.Millisecond)) || newCycle {
 		sess.reminderSequence++
 		id := opaqueID(root + "/" + key.provider + ":" + key.model + "/" + r.ResetAt.String() + "/" + strconv.FormatUint(sess.reminderSequence, 10))
 		prev = reminderEpisode{id, r.scope, r.Window, r.ResetAt}
 		sess.reminders[key] = prev
+		s.dirty = true
 	}
 	r.Episode = prev.id
 	return r
+}
+
+// SavedReminder is an open episode, kept so a restart within the same window
+// cycle keeps the id a client already showed or dismissed.
+type SavedReminder struct {
+	Provider     string    `json:"provider"`
+	Model        string    `json:"model"`
+	Episode      string    `json:"episode"`
+	Scope        string    `json:"scope,omitempty"`
+	Window       string    `json:"window"`
+	ResetAt      time.Time `json:"reset_at"`
+	BelowPercent int       `json:"below_percent"`
+}
+
+func (s *State) savedRemindersLocked(sess *session) []SavedReminder {
+	var out []SavedReminder
+	below := s.cfg.reminderThreshold()
+	for key, e := range sess.reminders {
+		out = append(out, SavedReminder{key.provider, key.model, e.id, e.scope, e.window, e.reset, below})
+	}
+	slices.SortFunc(out, func(a, b SavedReminder) int {
+		return strings.Compare(a.Provider+":"+a.Model, b.Provider+":"+b.Model)
+	})
+	return out
+}
+
+// A rule changed while the proxy was down closes the episode, as a reload would.
+func (s *State) restoreRemindersLocked(sess *session, saved []SavedReminder) {
+	below := s.cfg.reminderThreshold()
+	for _, r := range saved {
+		if r.Episode == "" || below == 0 || r.BelowPercent != below {
+			continue
+		}
+		if sess.reminders == nil {
+			sess.reminders = map[reminderKey]reminderEpisode{}
+		}
+		sess.reminders[reminderKey{r.Provider, r.Model}] = reminderEpisode{r.Episode, r.Scope, r.Window, r.ResetAt}
+	}
 }

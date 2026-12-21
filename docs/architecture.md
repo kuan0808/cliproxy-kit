@@ -418,11 +418,13 @@ The five-hour start floor, refill exception, extra usage and Google observations
 
 Only a positive result strictly below the threshold qualifies. The result carries the
 limiting window, observation and reset times, and expires at the earliest stale or reset
-boundary across the evidence. Draft preview can show the fact without creating an episode.
+boundary across the evidence.
 Only verified `/session` and `/band` reads attach an episode to the session. Its key uses
 the requested provider and model. Stale or missing evidence hides the fact. Recovery to
 the threshold, a new cycle or a changed threshold rearms it. Disabling clears it. Other
-settings reloads preserve it. Session expiry also discards the in-memory record.
+settings reloads preserve it. Open episodes are saved with the session, so a restart in
+the same cycle keeps the id. A threshold changed meanwhile closes them. Session expiry
+discards them.
 
 The band dismisses an episode locally. `quota-session watch` prints each episode once
 and `show` reads the current fact. No read consumes another client's warning. There is

@@ -32,12 +32,14 @@ function stable(value: unknown): string {
 export const sameValue = (a: unknown, b: unknown) => stable(a) === stable(b);
 
 /**
- * The same policy. An empty payer rule list is the list left out, as the plugin's digest has it.
+ * The same policy. An empty payer rule list is the list left out, and a missing reminder
+ * threshold is 0, as the plugin's digest has them.
  */
 export function samePolicy(a: PolicyInput, b: PolicyInput): boolean {
   const plain = (policy: PolicyInput) => {
-    const { claude_extra_usage: rules, ...rest } = policy;
-    return rules && rules.length > 0 ? { ...rest, claude_extra_usage: rules } : rest;
+    const { claude_extra_usage: rules, transfer, ...rest } = policy;
+    const kept = transfer ? { ...rest, transfer: { remind_below_percent: 0, ...transfer } } : rest;
+    return rules && rules.length > 0 ? { ...kept, claude_extra_usage: rules } : kept;
   };
   return stable(plain(a)) === stable(plain(b));
 }

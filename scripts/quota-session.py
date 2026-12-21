@@ -296,19 +296,6 @@ def reminder_line(doc, now):
     minutes = int((now - at) // 60)
     percent = int(left * 100 + 1e-10)
     value = f'{percent}%' if percent else '<1%'
-    lang = (os.getenv('LC_ALL') or os.getenv('LC_MESSAGES') or os.getenv('LANG') or '').lower().replace('_', '-')
-    if lang.startswith('zh-'):
-        tw = lang.startswith(('zh-tw', 'zh-hant'))
-        u = {'d': '天', 'h': '小時' if tw else '小时', 'm': '分', 's': '秒'}[unit]
-        if tw:
-            age = f'{minutes} 分鐘前' if minutes else '剛剛'
-            return f'額度偏低 · {count} {u}{name} · 剩餘 {value} · {age}'
-        age = f'{minutes} 分钟前' if minutes else '刚刚'
-        return f'额度偏低 · {count} {u}{name} · 剩余 {value} · {age}'
-    if lang.startswith('ru'):
-        u = {'d': 'дн.', 'h': 'ч', 'm': 'мин', 's': 'с'}[unit]
-        age = f'{minutes} мин назад' if minutes else 'сейчас'
-        return f'Мало квоты · {count} {u}{name} · осталось {value} · {age}'
     age = f'{minutes}m ago' if minutes else 'just now'
     return f'Low quota · {count}{unit}{name} · {value} left · {age}'
 

@@ -15,15 +15,12 @@ export function reminderWords(r: NonNullable<SnapSession['reminder']>, sess: Ses
   const percent = Math.floor(r.remaining * 100 + 1e-10)
   const left = percent < 1 ? '<1%' : percent + '%'
   const name = family ? ' ' + family[0]!.toUpperCase() + family.slice(1) : ''
-  const lang = sess.locale || ''
-  const chinese = /^zh[-_]/i.test(lang)
-  const russian = /^ru\b|^ru_/i.test(lang)
-  const units: Record<string, string> = chinese
-    ? { d: '天', h: sess.zhTW ? '小時' : '小时', m: '分', s: '秒' }
-    : { d: 'дн.', h: 'ч', m: 'мин', s: 'с' }
-  const window = (chinese || russian ? n + ' ' + units[unit!] : n! + unit) + name
-  if (sess.zhTW) return { title: '額度偏低', short: `${window} · 剩餘 ${left} · ${minutes ? minutes + ' 分鐘前' : '剛剛'}`, ok: '知道了' }
-  if (chinese) return { title: '额度偏低', short: `${window} · 剩余 ${left} · ${minutes ? minutes + ' 分钟前' : '刚刚'}`, ok: '知道了' }
-  if (russian) return { title: 'Мало квоты', short: `${window} · осталось ${left} · ${minutes ? minutes + ' мин назад' : 'сейчас'}`, ok: 'ОК' }
-  return { title: 'Low quota', short: `${window} · ${left} left · ${minutes ? minutes + 'm ago' : 'just now'}`, ok: 'OK' }
+  if (sess.zhTW) {
+    const window = n + ' ' + { d: '天', h: '小時', m: '分', s: '秒' }[unit!] + name
+    const age = minutes ? minutes + ' 分鐘前' : '剛剛'
+    return { title: '額度偏低', detail: `${window} · 剩餘 ${left} · ${age}`, short: `額度偏低 · ${window} ${left} · ${age}`, ok: '知道了' }
+  }
+  const window = n + unit! + name
+  const age = minutes ? minutes + 'm ago' : 'just now'
+  return { title: 'Low quota', detail: `${window} · ${left} left · ${age}`, short: `Low · ${window} ${left} · ${age}`, ok: 'OK' }
 }
