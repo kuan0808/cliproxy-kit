@@ -1784,7 +1784,9 @@ leaves the model to the proxy (no account serves it, or which do is not known ye
 choice takes a session in use, and adds what its next request would meet: kept, moved and why,
 or held, with its bound account and the one a failover would take now as separate facts; once
 the snapshot no longer lists that session, the page previews a new session again. A line under
-it names what the preview cannot know (`uncertain`). The model's card then lists its
+it names the first thing the preview cannot know (`uncertain`). The deciding comparison and
+any other such notes fold under **Why this account?**, or **Details** when no account is
+named. The model's card then lists its
 accounts in pick order, each with its rank in words (ready and its reset, low or used up and
 when it is back, resting, disabled, cooling, not offered, not registered); unknown codes get a
 local explanation without raw plugin text. The [preflight](#stop-reasons)
