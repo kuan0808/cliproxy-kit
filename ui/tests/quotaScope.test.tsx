@@ -393,18 +393,34 @@ test('after browser Back and Forward, the next drill-down returns on the first B
 
 /**
  * Claude with two accounts and Codex with one, mounted on the whole page. With `removed`, the
- * usage log still holds a Codex account the proxy no longer serves.
+ * usage log still holds a Codex account the proxy no longer serves. With `twin`, Claude's second
+ * sign-in is alice's account again, which the usage report does not list apart.
  */
-async function mountOneCodexAccount(removed = false) {
+async function mountOneCodexAccount({ removed = false, twin = false } = {}) {
   localStorage.clear();
   submitKey('fixture');
   const calls: URL[] = [];
   const [, bob] = rawSnapshot.providers.claude.credentials;
   const [carol] = rawSnapshot.providers.codex.credentials;
+  const snapshot = twin
+    ? {
+        ...rawSnapshot,
+        providers: {
+          ...rawSnapshot.providers,
+          claude: {
+            ...rawSnapshot.providers.claude,
+            credentials: [
+              alice,
+              { ...alice, id: 'claude-alice-2.json', label: 'a•••2', same_as: alice.id },
+            ],
+          },
+        },
+      }
+    : rawSnapshot;
   globalThis.fetch = (async (input: string) => {
     const url = new URL(input, 'http://localhost');
     calls.push(url);
-    if (url.pathname.endsWith('/snapshot')) return Response.json(rawSnapshot);
+    if (url.pathname.endsWith('/snapshot')) return Response.json(snapshot);
     if (url.pathname.endsWith('/usage')) return Response.json({
       mode: url.searchParams.has('account') ? 'account' : 'provider',
       scope: url.searchParams.get('account') ?? 'provider:codex',
@@ -413,7 +429,7 @@ async function mountOneCodexAccount(removed = false) {
       providers: [
         { provider: 'claude', accounts: [
           { id: alice.id, provider: 'claude', label: alice.label },
-          { id: bob.id, provider: 'claude', label: bob.label },
+          ...(twin ? [] : [{ id: bob.id, provider: 'claude', label: bob.label }]),
         ] },
         { provider: 'codex', accounts: [
           { id: carol.id, provider: 'codex', label: carol.label },
@@ -493,7 +509,7 @@ test("under All providers, a one-account provider's window card selects that acc
 
 test("a provider total that holds a removed account's usage stays selectable", async () => {
   const original = globalThis.fetch;
-  const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount(true);
+  const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount({ removed: true });
   try {
     await click((b) => b.id === 'view-usage', 'the Usage tab');
     await click((b) => b.textContent === 'All providers', 'the All providers chip');
@@ -508,6 +524,28 @@ test("a provider total that holds a removed account's usage stays selectable", a
     await click((b) => b.textContent === 'Codex Total', 'the Codex Total chip');
     expect(lastAccount()).toBe('provider:codex');
     expect(pressedScopes()).toEqual(['Codex Total']);
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
+test("one account signed in twice opens Usage on that account's chip", async () => {
+  const original = globalThis.fetch;
+  const { page, click, lastAccount, pressedScopes } = await mountOneCodexAccount({ twin: true });
+  try {
+    await click((b) => b.id === 'view-forecast', 'the Forecast tab');
+    await click(
+      (b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · Claude · '),
+      "the Claude card's Usage link"
+    );
+    expect(lastAccount()).toBe(alice.id);
+    expect(pressedScopes()).toEqual([alice.label]);
+    await click((b) => /^Claude\b/.test(b.textContent ?? ''), 'the Claude tab');
+    await click((b) => b.id === 'view-ledger', 'the Ledger tab');
+    await click((b) => b.id === 'view-usage', 'the Usage tab');
+    expect(lastAccount()).toBe(alice.id);
+    expect(pressedScopes()).toEqual([alice.label]);
   } finally {
     page.unmount();
     globalThis.fetch = original;

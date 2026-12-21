@@ -75,7 +75,9 @@ function ledgerProvider(snapshot: QuotaPilotSnapshotState, scope: string) {
 /** Where a provider's visit starts: its only account, or its total where the picker offers one. */
 function providerStart(snapshot: QuotaPilotSnapshotState, provider: string) {
   if (snapshot.status !== 'live') return providerScope(provider);
-  const credentials = snapshot.snapshot.providers[provider]?.credentials ?? [];
+  const credentials = (snapshot.snapshot.providers[provider]?.credentials ?? []).filter(
+    (c) => !c.sameAs
+  );
   return credentials.length === 1 && !(provider in snapshot.snapshot.observed)
     ? credentials[0].id
     : providerScope(provider);
