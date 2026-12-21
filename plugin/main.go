@@ -896,7 +896,9 @@ func readForPool(in *core.PoolInput) {
 		quotaPolls.updateInventory(in.List)
 	}
 	in.Registry, in.RegistryRead = readRegistry()
-	state.UpdateRegistry(in.Registry)
+	if in.RegistryRead {
+		state.UpdateRegistry(in.Registry)
+	}
 }
 
 // poolV2Response answers /pool-v2, schema 2 of the pool (core/poolv2.go), behind the same key
@@ -997,8 +999,9 @@ func readForPick(in core.PickInput) {
 // readServed keeps the models each account serves, which a fallback rule is checked against
 // (docs/adr/0008).
 func readServed() {
-	registry, _ := readRegistry()
-	state.UpdateRegistry(registry)
+	if registry, ok := readRegistry(); ok {
+		state.UpdateRegistry(registry)
+	}
 }
 
 // readRegistry reads the model names the host's registry holds for every credential it holds;

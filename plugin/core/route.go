@@ -176,7 +176,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	// request, so Intercept stops it instead of letting it fall back to the original model.
 	if r.Model != "" {
 		if r.episode != "" {
-			if reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, input.need, in.Facts, now); reason != "" {
+			if reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, input.need, in.Facts, false, now); reason != "" {
 				if reason == StepTooLong {
 					_, note := s.heldRouteLocked(root, r, true, input.need)
 					s.noteLocked(sess, note)
@@ -581,8 +581,8 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 		if in.OfferRegistry != nil {
 			s.registry = registrations(in.OfferRegistry)
 		}
-		reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, need, in.Facts, now)
-		if reason == "" && in.OfferUnread {
+		reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, need, in.Facts, in.OfferUnread, now)
+		if reason == offerUnread {
 			return InterceptDecision{Terminate: true, Message: "quota-pilot: cannot read the Codex model registrations now. Try again."}
 		}
 		if reason == StepTransferOff && s.transferOffLocked(root, r) {
@@ -590,7 +590,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 		}
 		if reason != "" {
 			if reason == StepTooLong {
-				return InterceptDecision{Terminate: true, Message: "quota-pilot: conversation too long for " + r.Model + ". Use Back."}
+				return InterceptDecision{Terminate: true, Message: "quota-pilot: conversation too long for " + r.Model + ". Use back in the band."}
 			}
 			if reason != OwnedNotOwned {
 				s.endOfferLocked(root, r, reason)

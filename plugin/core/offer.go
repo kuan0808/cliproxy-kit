@@ -15,6 +15,8 @@ const (
 
 	OfferModelChanged = "model_changed"
 	OfferRuleChanged  = "rule_changed"
+
+	offerUnread = "registry_unread"
 )
 
 type mappedOffer struct {
@@ -183,12 +185,13 @@ func (s *State) answerOfferLocked(root string, sess *session, cmd OwnedCommand, 
 	case cmd.Action == UseOffer && cmd.unread:
 		return StepUnchecked
 	}
-	current := s.bandOfferLocked(root, cmd.source, now)
-	if current == nil || current.Status != "pending" || current.Episode != cmd.episode {
-		if q.Reason != "" {
-			return q.Reason
+	if !cmd.unread {
+		if current := s.bandOfferLocked(root, cmd.source, now); current == nil || current.Status != "pending" || current.Episode != cmd.episode {
+			if q.Reason != "" {
+				return q.Reason
+			}
+			return "expired"
 		}
-		return "expired"
 	}
 	if cmd.Action == KeepModel {
 		q.Status = "refused"
@@ -211,7 +214,7 @@ func (s *State) answerOfferLocked(root string, sess *session, cmd OwnedCommand, 
 // Recheck the same walk for an already chosen route. Manual mode keeps a
 // previous explicit choice but cannot make a new offer. Side requests use
 // the main model's rule, with their own actual context requirement.
-func (s *State) checkOfferLocked(root string, r Route, id RouteIdentity, requested string, need int, facts RequestFacts, now time.Time) string {
+func (s *State) checkOfferLocked(root string, r Route, id RouteIdentity, requested string, need int, facts RequestFacts, unread bool, now time.Time) string {
 	sess := s.sessions[root]
 	if sess == nil || id.Protocol != "claude" || id.Root != root || id.Scope != r.scope || !(id.Main() || id.Purpose == PurposeSide || id.Purpose == PurposeChild) {
 		return OwnedNotOwned
@@ -229,6 +232,8 @@ func (s *State) checkOfferLocked(root string, r Route, id RouteIdentity, request
 		return "expired"
 	case q.Source != sess.RequestedModel || id.Main() && requested != q.Source:
 		return OfferModelChanged
+	case unread:
+		return offerUnread
 	}
 	in := walkInput{provider: "claude", model: q.Source, need: need, identity: id, facts: facts, accepted: true}
 	w := s.replacementLocked(in, now)
