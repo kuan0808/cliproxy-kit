@@ -1375,6 +1375,10 @@ button.lensCard {
     grid-template-columns: minmax(0, 1fr) 62px 62px;
   }
 
+  .rowButton {
+    min-height: 44px;
+  }
+
   .optional {
     display: none !important;
   }
@@ -1527,7 +1531,7 @@ button.lensCard {
   }
 }
 
-.usage {
+[data-observed-usage] {
   .projectText {
     min-width: 0;
     display: grid;

@@ -420,7 +420,7 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1.6fr);
     gap: 4px 12px;
     align-items: baseline;
-    padding: 7px 0;
+    padding: 7px 0 7px 10px;
     border-bottom: 1px solid var(--border-color);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
@@ -523,7 +523,6 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 .accounts li[aria-current] {
   font-weight: 650;
   box-shadow: inset 3px 0 var(--text-primary);
-  padding-left: 10px;
 }
 
 .noHistory {

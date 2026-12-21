@@ -633,7 +633,7 @@ describe('the extra usage line', () => {
       expect(count(code)).toBe(0);
   });
 
-  test('a legacy snapshot with no monthly readings shows no amounts', () => {
+  test('is on no row while no model is chosen', () => {
     expect(extraLines(ledger(buildLedgerPick(view), { pick: { status: 'idle' } }))).toEqual([]);
   });
 

@@ -435,7 +435,24 @@ describe('timeline chart model', () => {
 
   test('a pool of different plans says so', () => {
     expect(mixedPlans('claude', week)).toEqual([]);
-    expect(mixedPlans('claude', { ...week, accounts: week.accounts.slice(1) })).toEqual([]);
+    const accounts = week.accounts.map((a) => (a.id === B ? { ...a, plan: 'pro' } : a));
+    const mixed = { ...week, accounts };
+    expect(mixedPlans('claude', mixed)).toEqual(['max', 'pro']);
+    expect(mixedPlans('claude', { ...mixed, accounts: accounts.filter((a) => a.id !== A) })).toEqual(
+      []
+    );
+    const shown = {
+      ...timeline,
+      providers: [{ ...timeline.providers[0], views: [mixed, ...timeline.providers[0].views.slice(1)] }],
+    };
+    const markup = renderToStaticMarkup(
+      createElement(QuotaForecastView, {
+        ...props,
+        state: { status: 'ready', timeline: shown, failure: null, latest: shown },
+      })
+    );
+    expect(markup).toContain('Plans · max, pro');
+    expect(renderToStaticMarkup(createElement(QuotaForecastView, props))).not.toContain('Plans · ');
   });
 
   test("the Ledger learns when each provider's weekly windows run out at the opening pace", () => {

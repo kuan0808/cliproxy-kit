@@ -6,7 +6,9 @@ import { QuotaUsageView, type QuotaUsageViewProps } from '@/features/quota/compo
 import { lensCards, usageQuery } from '@/features/quota/usageLens';
 import { Navigation } from '@/features/quota/visit';
 import { buildLedger } from '@/features/quota/ledgerModel';
-import { SessionDetailView } from '@/features/quota/components/QuotaUsageTable';
+import { SessionDetailView, UsageTable } from '@/features/quota/components/QuotaUsageTable';
+import { readFileSync } from 'node:fs';
+import { compileString } from 'sass';
 import { refreshMessage, refreshUsage, useUsageVersion } from '@/features/quota/usageRefresh';
 import {
   formatDate,
@@ -1907,4 +1909,35 @@ test("a provider's 5-hour lens offers the Ledger, not a Forecast that has no 5-h
       .filter((label) => /^(Ledger|Forecast) · /.test(label));
   expect(links('7d')).toEqual(['Ledger · Claude · Weekly', 'Forecast · Claude · Weekly']);
   expect(links('5h')).toEqual(['Ledger · Claude · 5-hour']);
+});
+
+describe("the tokens-only table's own layout", () => {
+  withDom();
+
+  test("stacks a project's name over its sources only where no quota is read", async () => {
+    const scss = readFileSync('src/features/quota/components/QuotaUsage.module.scss', 'utf8');
+    const style = document.createElement('style');
+    style.textContent = compileString(`@use "variables.scss" as *;\n${scss}`, {
+      loadPaths: ['src/styles'],
+    }).css;
+    document.head.append(style);
+    const layout = async (tokensOnly: boolean) => {
+      const table = createElement(UsageTable, {
+        usage, windowLabel: 'Weekly', search: '', now: NOW_MS, tokensOnly,
+      });
+      // Inside the Usage view's own section, as the page renders it.
+      const view = await mount(createElement('section', { className: 'usage' }, table));
+      const text = view.host.querySelector('.projectText');
+      expect(text).not.toBeNull();
+      const display = getComputedStyle(text!).display;
+      view.unmount();
+      return display;
+    };
+    try {
+      expect(await layout(false)).toBe('flex');
+      expect(await layout(true)).toBe('grid');
+    } finally {
+      style.remove();
+    }
+  });
 });
