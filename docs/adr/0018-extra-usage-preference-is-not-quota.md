@@ -93,6 +93,6 @@ A low or unverified included reading blocks both payer permissions. On exhaustio
 valid reservation before automatic preference and automatic replacement. An active automatic
 route yields only to that reservation, for one native execution, without changing the route.
 A prior rewritten pick can identify the original literal but never authorizes a rewritten
-request. Check all named
-models again on the first joined pick. A retry must qualify independently. Only the host join
-observed on 8.1.23 is proven. A version prefix cannot stand in for that proof.
+request. Check all named models again on the first joined pick. A retry must qualify
+independently. Only the host join observed on 8.1.23 is proven. A version prefix cannot stand
+in for that proof.
