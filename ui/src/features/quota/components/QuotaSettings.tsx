@@ -6,7 +6,7 @@ import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
 import type { Effective, Target } from '@/types/policy.gen';
 import { getTypeLabel } from '@/utils/providers';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
-import { compareProviders } from '../ledgerModel';
+import { compareProviders, observedQuota, usageOnlyNote } from '../ledgerModel';
 import { useQuotaPilotPick, type QuotaPilotPickState } from '../hooks/useQuotaPilotPick';
 import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
 import { inPickOrder, modelChoice, parseModelChoice, previewedSession } from '../pickModel';
@@ -475,9 +475,11 @@ export function QuotaSettings({
           {snapshot?.observed[tab] ? (
             <div className={styles.card}>
               <h2 className={styles.cardTitle}>
-                {t(snapshot.observed[tab].quota.length
-                  ? 'quota_ledger.observed_host'
-                  : 'quota_ledger.observed_usage_only')}
+                {observedQuota(snapshot.observed[tab]) === 'readings'
+                  ? t('quota_ledger.observed_host')
+                  : t(usageOnlyNote(snapshot.observed[tab]), {
+                      count: snapshot.observed[tab].quota.length,
+                    })}
               </h2>
               <button type="button" className={styles.link} onClick={() => onOpenUsage(tab)}>
                 {t('quota_ledger.observed_see_usage')}

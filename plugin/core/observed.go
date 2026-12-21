@@ -50,6 +50,9 @@ type ProjectQuota struct {
 	Buckets []ProjectBucket `json:"buckets,omitempty"`
 }
 
+// ProjectBucket is one bucket of a reading. Metric is what it reports: "share" (Remaining is the
+// fraction left), "amount" (Remaining is the count left, in no unit the provider names) or
+// "disabled" (the provider turned the bucket off; Remaining is unused).
 type ProjectBucket struct {
 	Bucket    string    `json:"bucket"`
 	Metric    string    `json:"metric"`
@@ -65,16 +68,23 @@ type ProjectAccess struct {
 	authenticated bool
 }
 
+// SameSignIn compares the login a project reading belongs to. The host's status fields change with
+// every request served (its update time, cooldowns), so they do not end a reading; each Refresh
+// re-verifies the login file, its mode and token before it reads.
+func (c CredInfo) SameSignIn(o CredInfo) bool {
+	return c.ID == o.ID && c.Index == o.Index && c.Provider == o.Provider && c.ProjectID == o.ProjectID && c.Disabled == o.Disabled
+}
+
 func (s *State) VerifyProjects(logins map[string]CredInfo, authenticated map[string]bool) map[string]*ProjectAccess {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := map[string]*ProjectAccess{}
 	for project, login := range logins {
-		if login.Disabled || project == "" || project != login.ProjectID || googleAdapters[login.Provider] != BusinessQuota || s.inventory[login.ID] != login {
+		if login.Disabled || project == "" || project != login.ProjectID || googleAdapters[login.Provider] != BusinessQuota || !s.inventory[login.ID].SameSignIn(login) {
 			continue
 		}
 		access := s.projectAccess[project]
-		if access == nil || access.login != login || access.authenticated != authenticated[project] {
+		if access == nil || !access.login.SameSignIn(login) || access.authenticated != authenticated[project] {
 			access = &ProjectAccess{login, authenticated[project]}
 		}
 		next[project] = access

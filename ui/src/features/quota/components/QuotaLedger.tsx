@@ -36,6 +36,7 @@ import {
   type LedgerPool,
   type LedgerRow,
   type LedgerWindow,
+  observedQuota,
 } from '../ledgerModel';
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotTimeline, useQuotaPilotUsage } from '../hooks/useQuotaPilotUsage';
@@ -294,12 +295,19 @@ export function QuotaLedgerView({
       {observed.length > 0 && (
         <section className={styles.card}>
           <h2 className={styles.googleTitle}>{t('quota_ledger.observed_period')}</h2>
-          {[true, false].map((hasQuota) => {
-            const rows = observed.filter(([, o]) => Boolean(o.quota.length) === hasQuota);
+          {(['readings', 'unsupported', 'none'] as const).map((shows) => {
+            const rows = observed.filter(([, o]) => observedQuota(o) === shows);
             if (!rows.length) return null;
             return (
-              <div key={String(hasQuota)}>
-                {!hasQuota && (
+              <div key={shows}>
+                {shows === 'unsupported' && (
+                  <p className={styles.groupNote}>
+                    {t('quota_ledger.observed_usage_only_unsupported', {
+                      count: rows.reduce((n, [, o]) => n + o.quota.length, 0),
+                    })}
+                  </p>
+                )}
+                {shows === 'none' && (
                   <p className={styles.groupNote}>{t('quota_ledger.observed_usage_only')}</p>
                 )}
                 {rows.map(([provider, o]) => (
@@ -465,6 +473,7 @@ function ObservedRow({
       timeZoneName: 'short',
     });
   const share = new Intl.NumberFormat(locale, { style: 'percent', maximumSignificantDigits: 6 });
+  const amount = new Intl.NumberFormat(locale);
 
   return (
     <section
@@ -496,33 +505,56 @@ function ObservedRow({
           <span aria-hidden="true">›</span>
         </button>
       )}
-      {observed.quota.length > 0 && (
-        <strong className={styles.googleSource}>Antigravity Business</strong>
-      )}
-      {observed.quota.map((q) => {
-        const expired = now - q.readAt >= 300_000;
-        const current = expired ? [] : q.buckets.filter((b) => b.reset > now);
-        const status =
-          current.length === q.buckets.length ? q.state : current.length ? 'partial' : 'stale';
-        return (
-          <div key={q.project} className={styles.googleProject}>
-            <span>{t('quota_ledger.observed_project', { n: q.project })}</span>
-            {status !== 'fresh' && <strong>{t(`quota_ledger.observed_${status}`)}</strong>}
-            {current.map((b) => (
-              <div key={b.bucket + '/' + b.window}>
-                <strong>{b.bucket} · {b.window}</strong>
-                <strong>
-                  {t('quota_ledger.observed_left', { value: share.format(b.remaining) })}
-                </strong>
-                <span>{t('quota_ledger.observed_reset', { time: instant(b.reset) })}</span>
+      {observedQuota(observed) === 'readings' && (
+        <>
+          <strong className={styles.googleSource}>Antigravity Business</strong>
+          {observed.quota.map((q) => {
+            const name = t('quota_ledger.observed_project', { n: q.project });
+            if (q.state === 'unsupported') {
+              return (
+                <span key={q.project} className={styles.googleQuiet}>
+                  {name} · {t('quota_ledger.observed_unsupported')}
+                </span>
+              );
+            }
+            const expired = now - q.readAt >= 300_000;
+            const current = expired ? [] : q.buckets.filter((b) => b.reset > now);
+            const status =
+              current.length === q.buckets.length ? q.state : current.length ? 'partial' : 'stale';
+            return (
+              <div key={q.project} className={styles.googleProject}>
+                <span>{name}</span>
+                {status !== 'fresh' && <strong>{t(`quota_ledger.observed_${status}`)}</strong>}
+                {current.map((b) => (
+                  <div key={b.bucket + '/' + b.window}>
+                    <strong>
+                      {b.bucket} · {b.window}
+                    </strong>
+                    {b.metric === 'disabled' ? (
+                      <strong>{t('quota_ledger.observed_bucket_disabled')}</strong>
+                    ) : (
+                      <>
+                        <strong>
+                          {b.metric === 'share'
+                            ? t('quota_ledger.observed_left', { value: share.format(b.remaining) })
+                            : t('quota_ledger.observed_left_count', {
+                                count: b.remaining,
+                                value: amount.format(b.remaining),
+                              })}
+                        </strong>
+                        <span>{t('quota_ledger.observed_reset', { time: instant(b.reset) })}</span>
+                      </>
+                    )}
+                  </div>
+                ))}
+                {current.length > 0 && (
+                  <span>{t('quota_ledger.observed_read', { time: instant(q.readAt) })}</span>
+                )}
               </div>
-            ))}
-            {current.length > 0 && (
-              <span>{t('quota_ledger.observed_read', { time: instant(q.readAt) })}</span>
-            )}
-          </div>
-        );
-      })}
+            );
+          })}
+        </>
+      )}
     </section>
   );
 }

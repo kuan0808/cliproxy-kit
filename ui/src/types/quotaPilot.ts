@@ -109,11 +109,19 @@ export interface QuotaPilotSnapshot {
   observed: Record<string, QuotaPilotObserved>;
 }
 
+/**
+ * One bucket of a project reading: a fraction left (`share`), a count left in no unit the provider
+ * names (`amount`), or a bucket the provider disabled, which has no remainder to show.
+ */
+export type ProjectBucket = { bucket: string; window: string; reset: number } & (
+  { metric: 'share' | 'amount'; remaining: number } | { metric: 'disabled' }
+);
+
 export interface ProjectQuota {
   project: number;
-  state: 'fresh' | 'partial' | 'unauthenticated' | 'denied' | 'temporary' | 'stale';
+  state: 'fresh' | 'partial' | 'unauthenticated' | 'denied' | 'temporary' | 'stale' | 'unsupported';
   readAt: number;
-  buckets: { bucket: string; window: string; remaining: number; reset: number }[];
+  buckets: ProjectBucket[];
 }
 
 export interface QuotaPilotObserved {

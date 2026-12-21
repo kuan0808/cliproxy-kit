@@ -23,6 +23,7 @@ import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/cons
 import { settingsNotice } from '@/features/quota/settingsNotice';
 import { usePolicyEditor } from '@/features/quota/hooks/usePolicyEditor';
 import { useQuotaPilotSnapshot } from '@/features/quota/hooks/useQuotaPilotSnapshot';
+import { observedQuota, usageOnlyNote } from '@/features/quota/ledgerModel';
 import { updatedText } from '@/features/quota/pickText';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
 import { refreshMessage, refreshUsage } from '@/features/quota/usageRefresh';
@@ -273,9 +274,11 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
 
         {live?.observed[tab] && view === 'forecast' ? (
           <EmptyState
-            title={t(live.observed[tab].quota.length
-              ? 'quota_ledger.observed_unavailable'
-              : 'quota_ledger.observed_usage_only')}
+            title={
+              observedQuota(live.observed[tab]) === 'readings'
+                ? t('quota_ledger.observed_unavailable')
+                : t(usageOnlyNote(live.observed[tab]), { count: live.observed[tab].quota.length })
+            }
             action={
               <button
                 type="button"

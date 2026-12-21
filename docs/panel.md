@@ -69,8 +69,9 @@ filter, the search and the window you look at, and it opens as you left it.
   product's last seven days of attempts through this proxy, including failures. Switch to
   30 days or choose one sign-in. Multiple keys for a project count as one project.
   **Refresh** can check a licensed Antigravity Business project. Look for the bucket,
-  time window, share left, read time and reset. Readings expire after five minutes or at
-  reset. Other Google sign-ins show usage only. No background Google checks run.
+  time window, share or count left (or "Disabled by the provider"), read time and reset.
+  Readings expire after five minutes or at reset. A project the provider reports no quota
+  for says so on one line. Other Google sign-ins show usage only. No background Google checks run.
   CLIProxyAPI selects the account. No Google product can send or receive a replacement.
   See [Google products](architecture.md#google-products).
 - **Settings** shows the running five-hour floor and polling interval above the editor.

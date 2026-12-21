@@ -187,6 +187,11 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   margin: 6px 0 2px;
 }
 
+.googleQuiet {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+}
+
 .googleProject {
   grid-column: 1 / -1;
   padding: 10px 12px;

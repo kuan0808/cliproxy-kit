@@ -16,6 +16,7 @@ import type {
   QuotaPilotHealth,
   QuotaPilotModelView,
   QuotaPilotObserved,
+  ProjectBucket,
   ProjectQuota,
   QuotaPilotContextLimit,
   QuotaPilotPolicyField,
@@ -265,22 +266,26 @@ const projectQuota = (value: unknown): ProjectQuota | null => {
     state === 'denied' ||
     state === 'temporary' ||
     state === 'stale' ||
-    state === 'unauthenticated'
+    state === 'unauthenticated' ||
+    state === 'unsupported'
   ) {
     return { project, state, readAt, buckets: [] };
   }
   if (state !== 'fresh' && state !== 'partial') return null;
-  const buckets = listOf(value.buckets, (b) => {
-    if (!isRecord(b) || b.metric !== 'share') return null;
-    const { remaining } = b;
+  const buckets = listOf(value.buckets, (b): ProjectBucket | null => {
+    if (!isRecord(b)) return null;
+    const { metric, remaining } = b;
     const bucket = asString(b.bucket);
     const window = asString(b.window);
     const reset = asInstantMs(b.reset_at);
-    if (
-      !bucket || !window || !reset || reset <= readAt ||
-      typeof remaining !== 'number' || !Number.isFinite(remaining) || remaining < 0 || remaining > 1
-    ) return null;
-    return { bucket, window, reset, remaining };
+    if (!bucket || !window || !reset || reset <= readAt) return null;
+    if (metric === 'disabled') return { bucket, window, reset, metric };
+    if (typeof remaining !== 'number' || !Number.isFinite(remaining) || remaining < 0) return null;
+    if (metric === 'share' && remaining <= 1) return { bucket, window, reset, metric, remaining };
+    if (metric === 'amount' && Number.isSafeInteger(remaining)) {
+      return { bucket, window, reset, metric, remaining };
+    }
+    return null;
   });
   const complete =
     buckets.length && Array.isArray(value.buckets) && buckets.length === value.buckets.length;

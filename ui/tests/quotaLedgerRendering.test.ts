@@ -554,6 +554,85 @@ describe('QuotaLedger rendering', () => {
     expect(render({ snapshot: live, now: NOW_MS + 5000 })).not.toContain('0% left');
   });
 
+  test('the provider fixture renders every bucket by its own shape, with nothing incomplete', () => {
+    // The Business reply CLIProxyAPI 8.1.23 replays (sdk/auth/antigravity_aicode_probes_test.go),
+    // as the plugin reports it.
+    const at = (ms: number) => new Date(NOW_MS + ms).toISOString();
+    const read = {
+      source: 'antigravity_business', project: 1, state: 'fresh', read_at: at(0),
+      buckets: [
+        { bucket: 'biz-frac', metric: 'share', window: '5h', remaining: 0.625, reset_at: at(5 * 3600_000) },
+        { bucket: 'biz-zero-frac', metric: 'disabled', window: '1h', remaining: 0, reset_at: at(3600_000) },
+        { bucket: 'biz-amount', metric: 'amount', window: '24h', remaining: 1250, reset_at: at(86_400_000) },
+      ],
+    };
+    const data = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      providers: {},
+      observed: { antigravity: { accounts: 1, projects: 1, quota: [read] } },
+    })!;
+    const markup = render({ snapshot: { status: 'live', snapshot: data, failure: null } });
+    expect(markup).not.toContain('Incomplete reading');
+    expect(markup).toContain('biz-frac · 5h');
+    expect(markup).toContain('62.5% left');
+    expect(markup).toContain('biz-zero-frac · 1h');
+    expect(markup).toContain('Disabled by the provider');
+    expect(markup).toContain('biz-amount · 24h');
+    expect(markup).toContain('1,250 left');
+    // A count names no limit, so it is never a share; a disabled bucket has no remainder.
+    expect(markup.match(/% left/g)).toHaveLength(1);
+    expect(markup.match(/Resets /g)).toHaveLength(2);
+  });
+
+  test('an unsupported project is one quiet line beside the projects that are read', () => {
+    const read = {
+      source: 'antigravity_business', project: 2, state: 'fresh',
+      read_at: new Date(NOW_MS).toISOString(),
+      buckets: [{
+        bucket: 'pro', metric: 'share', window: '5h', remaining: 0.5,
+        reset_at: new Date(NOW_MS + 5000).toISOString(),
+      }],
+    };
+    const unsupported = { source: 'antigravity_business', project: 1, state: 'unsupported', read_at: read.read_at };
+    const snapshotOf = (quota: unknown[]) => ({
+      status: 'live' as const,
+      snapshot: normalizeQuotaPilotSnapshot({
+        ...rawSnapshot,
+        providers: {},
+        observed: {
+          antigravity: { accounts: 2, projects: quota.length, quota },
+          gemini: { accounts: 1, projects: 1 },
+        },
+      })!,
+      failure: null,
+    });
+
+    // One project answers 404, the other 200: both stay visible.
+    const mixed = render({ snapshot: snapshotOf([unsupported, read]), onOpenUsage: () => {} });
+    expect(mixed).toContain('Project 1 · The provider reports no remaining quota for this project');
+    expect(mixed).toContain('Project 2');
+    expect(mixed).toContain('50% left');
+    expect(mixed).toContain('View usage for Antigravity');
+    expect(mixed.split('Usage only · remaining quota unavailable')).toHaveLength(2);
+    expect(mixed).not.toContain('Usage only · the provider');
+
+    // Every project unsupported: the product is usage only, with that reason said once.
+    const none = render({ snapshot: snapshotOf([unsupported, { ...unsupported, project: 2 }]), onOpenUsage: () => {} });
+    expect(none.split('Usage only · the provider reports no remaining quota for these projects')).toHaveLength(2);
+    expect(none).not.toContain('Project 1');
+    expect(none).not.toContain('Antigravity Business');
+    expect(none).toContain('View usage for Antigravity');
+    // The generic note stays for the product with no project reading at all.
+    expect(none.split('Usage only · remaining quota unavailable')).toHaveLength(2);
+    const unsupportedNote = none.indexOf('Usage only · the provider');
+    expect(none.indexOf('aria-label="Antigravity"')).toBeGreaterThan(unsupportedNote);
+    expect(none.indexOf('aria-label="Antigravity"')).toBeLessThan(
+      none.indexOf('Usage only · remaining quota unavailable')
+    );
+    const one = render({ snapshot: snapshotOf([unsupported]) });
+    expect(one).toContain('Usage only · the provider reports no remaining quota for this project');
+  });
+
   test('waits for the first snapshot', () => {
     const markup = render({ snapshot: { status: 'loading' } });
     expect(markup).toContain('class="skeleton"');

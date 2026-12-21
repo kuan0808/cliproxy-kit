@@ -963,19 +963,31 @@ No billing, reset claim, login refresh or write is involved.
 
 Concurrent requests share one job per project, subject to the four-worker limit and
 one minute between completion and the next read. A caller timing out cannot cancel
-another's job. In-memory results expire on changes to the verified login or inventory.
-A late reply cannot restore a withdrawn reading. The account refresh counts still cover
+another's job. In-memory results expire when the verified login changes: its ID, index,
+type, project or disabled flag, or its removal from the inventory. The host's per-request
+status (update time, cooldown, availability) changes with every request served and keeps
+them. A late reply cannot restore a withdrawn reading. The account refresh counts still cover
 Claude and Codex. Project results appear separately in `observed.antigravity.quota`.
 
 Each result identifies the source, a local project number, read time and state. A
-`groups[].buckets[]` entry needs a bucket ID, explicit window, numeric
-`remainingFraction` in [0, 1] and future RFC 3339 reset. Metric `share` uses fractions of
-that bucket alone. Zero counts. Missing, null, disabled or malformed entries contribute
-no value. A partial reply can retain other valid buckets. The Ledger reports the actual
-reset instant in the viewer's time zone. Each value expires at its reset or after five
-minutes, whichever comes first. No inferred calendar boundary. Unsupported products
-show usage only. An unauthenticated login, denied read, temporary failure, partial result
-and stale reading have separate states. See the [fixture tests](../plugin/google_quota_test.go).
+`groups[].buckets[]` entry needs a bucket ID, explicit window and future RFC 3339 reset,
+and reports one of three known shapes, each its own metric of that bucket alone:
+`share` from a numeric `remainingFraction` in [0, 1], `amount` from a whole
+`remainingAmount` (a count left; the provider names no unit, so the Ledger shows the
+number with the bucket's name and window, never a percentage or bar), or `disabled` when
+the provider sets `disabled: true`, which outranks any remainder and shows as "Disabled
+by the provider". Zero counts. An entry with none of the three, or a missing, null or
+malformed field, contributes no value and makes the result partial; a partial reply can
+retain other valid buckets. The Ledger reports the actual reset instant in the viewer's
+time zone. Each value expires at its reset or after five minutes, whichever comes first.
+No inferred calendar boundary. Unsupported products show usage only. An unauthenticated
+login, denied read, temporary failure, partial result, stale reading and unsupported
+project have separate states. A project the endpoint does not serve (404, 501 or
+`UNIMPLEMENTED`) is `unsupported`: the Ledger lists it as one quiet line naming the
+project, beside the product's **View usage** link, with no bar or control. When every
+project of a product is unsupported, the product joins the usage-only rows under one note
+saying the provider reports no remaining quota for its projects. See the
+[fixture tests](../plugin/google_quota_test.go).
 
 Nothing an observed sign-in does reaches a decision: the pick leaves its requests to the proxy, a
 failure on one starts no retry hold, rest or cooldown clearing, and no fallback or crossing is

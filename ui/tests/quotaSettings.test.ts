@@ -1175,6 +1175,34 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
     expect(document.getElementById('observed-rules-title')).toBeNull();
     page.unmount();
   });
+
+  test('an Antigravity tab whose only project is unsupported gives that reason', async () => {
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://lab.invalid');
+      const answer = await plugin(input, init);
+      if ((init?.method ?? 'GET') !== 'GET' || !url.pathname.endsWith('/quota-pilot/snapshot'))
+        return answer;
+      if (url.searchParams.has('model')) return answer;
+      const body = await answer.json();
+      const quota = [
+        { source: 'antigravity_business', project: 1, state: 'unsupported', read_at: body.generated_at },
+      ];
+      const antigravity = { accounts: 1, disabled: 0, unchecked: 0, projects: 1, no_project: 0, quota };
+      return new Response(JSON.stringify({ ...body, observed: { antigravity } }), { status: 200 });
+    }) as typeof fetch;
+    const page = await openSettings();
+    await page.run(() =>
+      [...document.querySelectorAll<HTMLElement>('button')]
+        .find((b) => b.textContent?.startsWith('Antigravity'))!
+        .click()
+    );
+    await settle(700);
+    const text = document.body.textContent;
+    expect(text).toContain('Usage only · the provider reports no remaining quota for this project');
+    expect(text).not.toContain('Usage only · remaining quota unavailable');
+    expect(text).not.toContain('The proxy selects the account.');
+    page.unmount();
+  });
 });
 
 describe('the Ledger keeps the panel’s link and gives the editor its own', () => {

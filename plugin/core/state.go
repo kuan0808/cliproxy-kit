@@ -177,7 +177,6 @@ type Cred struct {
 
 // CredInfo is the inventory the host reports for a credential.
 type CredInfo struct {
-	ProjectUpdatedAt                      time.Time // Host change marker for Google project observations only.
 	ID, Index, Provider, Email, ProjectID string
 	Disabled, Unavailable                 bool
 	NextRetryAfter                        time.Time
@@ -947,7 +946,7 @@ func (s *State) UpdateInventory(list []CredInfo) {
 		inventory[info.ID] = info
 	}
 	for project, access := range s.projectAccess {
-		if inventory[access.login.ID] != access.login {
+		if !inventory[access.login.ID].SameSignIn(access.login) {
 			delete(s.projectAccess, project)
 			delete(s.projects, project)
 		}

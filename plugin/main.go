@@ -1190,11 +1190,7 @@ func readInventory() (result []core.CredInfo, complete bool) {
 		if email == "" && strings.Contains(f.Label, "@") {
 			email = f.Label
 		}
-		var updated time.Time
-		if core.GoogleAdapter(provider) != "" {
-			updated = f.UpdatedAt
-		}
-		infos = append(infos, core.CredInfo{ID: f.ID, Index: f.AuthIndex, Provider: provider, Email: email, ProjectID: f.ProjectID, ProjectUpdatedAt: updated,
+		infos = append(infos, core.CredInfo{ID: f.ID, Index: f.AuthIndex, Provider: provider, Email: email, ProjectID: f.ProjectID,
 			Disabled: f.Disabled, Unavailable: f.Unavailable, NextRetryAfter: f.NextRetryAfter})
 	}
 	state.ClearError("auth list")

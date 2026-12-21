@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -109,7 +110,7 @@ func (p *quotaReads) scheduleProject(req projectRequest, until time.Time) *quota
 		p.mu.Lock()
 		expired := job.expired()
 		p.mu.Unlock()
-		if current, ok := state.ObservedHeld(info.ID); !ok || current != info || expired || p.ctx.Err() != nil {
+		if current, ok := state.ObservedHeld(info.ID); !ok || !current.SameSignIn(info) || expired || p.ctx.Err() != nil {
 			return
 		}
 		endpoint := "https://businessaicode.googleapis.com/v1alpha:fetchQuotaStatus?parent=" + url.QueryEscape("projects/"+info.ProjectID)
@@ -172,10 +173,9 @@ func decodeBusiness(body []byte, q *core.ProjectQuota) {
 		}
 		for _, b := range buckets.Array() {
 			id, window := b.Get("bucketId"), b.Get("window")
-			fraction, disabled := b.Get("remainingFraction"), b.Get("disabled")
 			reset, err := time.Parse(time.RFC3339, b.Get("resetTime").String())
-			if !b.IsObject() || !uniqueFields(b) || id.Type != gjson.String || !bucketName.MatchString(id.Str) || !bucketWindow.MatchString(window.Str) ||
-				fraction.Type != gjson.Number || fraction.Float() < 0 || fraction.Float() > 1 || err != nil || disabled.Exists() && disabled.Type != gjson.False {
+			bucket, known := readBucket(b)
+			if !known || !b.IsObject() || !uniqueFields(b) || id.Type != gjson.String || !bucketName.MatchString(id.Str) || !bucketWindow.MatchString(window.Str) || err != nil {
 				complete = false
 				continue
 			}
@@ -189,7 +189,8 @@ func decodeBusiness(body []byte, q *core.ProjectQuota) {
 				return
 			}
 			seen[key] = true
-			q.Buckets = append(q.Buckets, core.ProjectBucket{Bucket: id.Str, Metric: "share", Window: window.Str, Remaining: fraction.Float(), Reset: reset})
+			bucket.Bucket, bucket.Window, bucket.Reset = id.Str, window.Str, reset
+			q.Buckets = append(q.Buckets, bucket)
 		}
 	}
 	if expired && len(q.Buckets) == 0 {
@@ -197,4 +198,30 @@ func decodeBusiness(body []byte, q *core.ProjectQuota) {
 	} else if complete && len(q.Buckets) > 0 {
 		q.State = "fresh"
 	}
+}
+
+// readBucket reads what a bucket reports: a fraction left, a count left (the provider names no
+// unit for it) or that the provider disabled it, which no remainder outranks. Anything else is not
+// a reading.
+func readBucket(b gjson.Result) (core.ProjectBucket, bool) {
+	fraction, amount, disabled := b.Get("remainingFraction"), b.Get("remainingAmount"), b.Get("disabled")
+	if disabled.Exists() && !disabled.IsBool() || fraction.Exists() && amount.Exists() {
+		return core.ProjectBucket{}, false
+	}
+	switch {
+	case disabled.Bool():
+		return core.ProjectBucket{Metric: "disabled"}, true
+	case fraction.Exists():
+		if fraction.Type != gjson.Number || fraction.Float() < 0 || fraction.Float() > 1 {
+			return core.ProjectBucket{}, false
+		}
+		return core.ProjectBucket{Metric: "share", Remaining: fraction.Float()}, true
+	case amount.Exists():
+		count, err := strconv.ParseInt(amount.String(), 10, 64)
+		if amount.Type != gjson.String && amount.Type != gjson.Number || err != nil || count < 0 || count > 1<<53 {
+			return core.ProjectBucket{}, false
+		}
+		return core.ProjectBucket{Metric: "amount", Remaining: float64(count)}, true
+	}
+	return core.ProjectBucket{}, false
 }

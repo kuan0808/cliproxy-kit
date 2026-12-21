@@ -9,6 +9,7 @@ import type {
   QuotaPilotCredential,
   QuotaPilotFallback,
   QuotaPilotHealth,
+  QuotaPilotObserved,
   QuotaPilotSnapshot,
   QuotaPilotWindow,
 } from '@/types';
@@ -16,6 +17,23 @@ import { providerRank, type QuotaTabId } from './constants';
 import { planLabel } from './usageFormat';
 
 export const LEDGER_WEEKLY_KIND = '7d';
+
+/**
+ * What a Google product can show of its remaining quota: project readings, nothing because the
+ * provider reports none for any of its projects, or nothing.
+ */
+export const observedQuota = (o: QuotaPilotObserved): 'readings' | 'unsupported' | 'none' =>
+  !o.quota.length
+    ? 'none'
+    : o.quota.every((q) => q.state === 'unsupported')
+      ? 'unsupported'
+      : 'readings';
+
+/** The note of a Google product without project readings; give it `count: o.quota.length`. */
+export const usageOnlyNote = (o: QuotaPilotObserved) =>
+  observedQuota(o) === 'unsupported'
+    ? 'quota_ledger.observed_usage_only_unsupported'
+    : 'quota_ledger.observed_usage_only';
 
 export interface LedgerWindow {
   reading?: QuotaPilotWindow['reading'];
