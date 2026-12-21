@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy"
+	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	session "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -22,11 +24,28 @@ import (
 // turn through the host. Count actual upstream writes, including side traffic.
 func mappedSession(t *testing.T) (*contractService, *atomic.Int32) {
 	t.Helper()
+	return mappedScript(t, nil)
+}
+
+// mappedScript is mappedSession with each listed account refusing with a 429 from its n-th write on.
+func mappedScript(t *testing.T, limited map[string]int) (*contractService, *atomic.Int32) {
+	t.Helper()
 	var calls atomic.Int32
 	count := func(w http.ResponseWriter, r *http.Request) { calls.Add(1); answer(w, r) }
+	refuse := func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = fmt.Fprint(w, `{"error":{"type":"usage_limit_reached","message":"limit reached"}}`)
+	}
 	script := map[string][]upstreamReply{}
-	for _, name := range []string{"A", "B", "C", "X"} {
+	for _, name := range []string{"A", "B", "C", "X", "Y"} {
 		script[name] = []upstreamReply{count, count, count, count}
+		if n, ok := limited[name]; ok {
+			for i := n - 1; i < len(script[name]); i++ {
+				script[name][i] = refuse
+			}
+		}
 	}
 	s := pluginService(t, 0, script)
 	sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
@@ -39,11 +58,8 @@ func mappedSession(t *testing.T) (*contractService, *atomic.Int32) {
 			return host(method, payload)
 		}
 		var out pluginapi.HostAuthModelsResponse
-		for id, name := range s.names {
-			row := pluginapi.HostAuthModels{ID: id, Provider: "claude"}
-			if name == "X" {
-				row.Provider = "codex"
-			}
+		for id := range s.names {
+			row := pluginapi.HostAuthModels{ID: id, Provider: strings.SplitN(id, ":", 2)[0]}
 			for _, m := range cliproxy.GlobalModelRegistry().GetModelsForClient(id) {
 				row.Models = append(row.Models, m.ID)
 			}
@@ -610,5 +626,108 @@ func TestMappedModelChangeWhileOff(t *testing.T) {
 	v := mappedBand(t, contractKey, nil).Get("sessions.same")
 	if v.Get("route").Exists() || v.Get("fallback.status").Str != "ended" || v.Get("fallback.reason").Str != "model_changed" {
 		t.Fatalf("band shows %s, want the route removed and ended with model_changed", v)
+	}
+}
+
+// addCodex gives the mapped session a second Codex account at the same upstream.
+func addCodex(t *testing.T, s *contractService, name string) {
+	t.Helper()
+	x, _ := s.manager.GetByID(s.id("X"))
+	id := strings.Replace(x.ID, "-X", "-"+name, 1)
+	auth := &coreauth.Auth{ID: id, Provider: "codex", Label: x.Label, Status: coreauth.StatusActive,
+		Attributes: map[string]string{"api_key": "sk-" + name, "auth_kind": "apikey",
+			"base_url": strings.TrimSuffix(x.Attributes["base_url"], "/X") + "/" + name}}
+	if _, err := s.manager.Register(t.Context(), auth); err != nil {
+		t.Fatal(err)
+	}
+	cliproxy.GlobalModelRegistry().RegisterClient(id, "codex", []*cliproxy.ModelInfo{{ID: contractCodexModel}})
+	s.manager.RefreshSchedulerEntry(id)
+	s.names[id] = name
+	t.Cleanup(func() {
+		cliproxy.GlobalModelRegistry().UnregisterClient(id)
+		s.manager.Remove(context.Background(), id)
+	})
+	var infos []core.CredInfo
+	for id := range s.names {
+		infos = append(infos, core.CredInfo{ID: id, Provider: strings.SplitN(id, ":", 2)[0]})
+	}
+	state.UpdateInventory(infos)
+	manualWeek(t, time.Now(), id, "codex", 0.6)
+	readServed()
+}
+
+// A move between Codex accounts inside a chosen route keeps the choice, by hand or when the
+// first account is limited: the route goes on at the new account, a press from before is still
+// refused, and Back still ends it.
+func TestMappedRouteSurvivesAccountMove(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		limited map[string]int
+		// move moves the route from X to Y and returns how many records the test has now.
+		move func(t *testing.T, s *contractService, snap gjson.Result, boot any) int
+	}{
+		{"switch", nil, func(t *testing.T, s *contractService, snap gjson.Result, boot any) int {
+			target := ""
+			for _, c := range snap.Get("providers.codex.credentials").Array() {
+				if c.Get("id").Str != snap.Get("sessions.same.auth_id").Str {
+					target = c.Get("id").Str
+				}
+			}
+			move := map[string]any{"action": "switch", "session": "same", "command_id": "move", "auth_id": target, "boot_id": boot}
+			if got := mappedBand(t, contractKey, move); got.Get(`acks.#(command_id=="move").status`).Str != "applied" {
+				t.Fatalf("switch to Y: %s", got.Get("acks"))
+			}
+			return 2
+		}},
+		{"failover", map[string]int{"X": 2}, func(t *testing.T, s *contractService, _ gjson.Result, _ any) int {
+			owner := nativeHeaders(messages, contractKey)
+			sendIdentity(t, s, messages, mainClaude, owner, false)
+			if r := s.records(t, 3)[2]; !r.Failed || s.names[r.AuthID] != "X" {
+				t.Fatalf("the limited attempt: %+v", r)
+			}
+			if got := s.servedBy(t, 4); got != "Y" {
+				t.Fatalf("after X was limited the turn went to %q", got)
+			}
+			return 4
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, calls := mappedScript(t, c.limited)
+			addCodex(t, s, "Y")
+			s.scheduler.answer = pluginPick
+			cmd := mappedPress(t, "use")
+			mappedBand(t, contractKey, cmd)
+			owner := nativeHeaders(messages, contractKey)
+			sendIdentity(t, s, messages, mainClaude, owner, false)
+			if got := s.servedBy(t, 2); got != "X" {
+				t.Fatalf("chosen route served by %q", got)
+			}
+			snap := mappedBand(t, contractKey, nil)
+			before := snap.Get("sessions.same.generation").Uint()
+			n := c.move(t, s, snap, cmd["boot_id"])
+			v := mappedBand(t, contractKey, nil).Get("sessions.same")
+			if v.Get("generation").Uint() == before || v.Get("fallback.status").Str != "accepted" || !v.Get("route").Exists() {
+				t.Fatalf("after the move the band shows %s", v)
+			}
+			sendIdentity(t, s, messages, mainClaude, owner, false)
+			if got := s.servedBy(t, n+1); got != "Y" || calls.Load() != int32(n+1) {
+				t.Fatalf("after the move the route served on %q, writes %d", got, calls.Load())
+			}
+			if f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback"); f.Get("status").Str != "accepted" {
+				t.Fatalf("after the move's next turn the band shows %s", f)
+			}
+			cmd["command_id"] = "again"
+			if got := mappedBand(t, contractKey, cmd); got.Get(`acks.#(command_id=="again").status`).Str != "rejected" {
+				t.Fatalf("a press from before the route was accepted again: %s", got.Get("acks"))
+			}
+			bandCommand(t, contractKey, "same", "back", "unroute")
+			if f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback"); f.Get("status").Str != "ended" || f.Get("reason").Str != "user" {
+				t.Fatalf("Back shows %s", f)
+			}
+			sendIdentity(t, s, messages, mainClaude, owner, false)
+			if got := s.servedBy(t, n+2); got == "X" || got == "Y" {
+				t.Fatalf("after Back the turn went to %q", got)
+			}
+		})
 	}
 }

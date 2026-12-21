@@ -406,7 +406,9 @@ to the model its client asked for, and the next request removes the route.
 Only **Use** starts a user route, for future turns. It skips the menu's cold-cache
 confirmation. The router and interceptor check the choice again using the actual request
 size. Side requests follow the main model's rule. A stale rewrite stops before dispatch.
-**Back** ends the route. Only actual starts and ends enter route history. Neither pending
+**Back** ends the route. A move to another Codex account inside the route, by hand or after a
+limit, keeps the accepted choice; a press read before the move is still stale. Only actual
+starts and ends enter route history. Neither pending
 nor accepted authority survives restart. A declined or ended episode can be restored
 without any authority to send a turn.
 

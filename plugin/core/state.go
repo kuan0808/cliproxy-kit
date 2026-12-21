@@ -1754,8 +1754,13 @@ func (s *State) movedLocked(provider, canonical, root, from, to, model, kind str
 	sess := s.sessionLocked(root, now)
 	sess.closeChoice(OwnedStale)
 	sess.LastSwitch = &Switch{From: from, To: to, At: now, Kind: kind, Cause: cause}
+	q := sess.offer
+	carried := q != nil && q.Status == "accepted" && q.generation == sess.Generation && s.routes[root].episode == q.Episode
 	sess.Generation++
 	sess.GenerationAt = now
+	if carried {
+		q.generation = sess.Generation
+	}
 }
 
 // threadAuth is the account the binding's message thread lives on: the one it last answered on.
