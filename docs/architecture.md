@@ -1595,8 +1595,9 @@ cannot affect another choice. Switch has no payer authority.
 
 Match the receipt to the command, boot and conversation. A rejected receipt echoes the command's
 `action`, `account`, `model` and `choice_id`, even when the owner check refuses it, so both
-surfaces say **Not applied** with the reason. Only a missing or mismatched receipt is
-**Unconfirmed**. An applied preference acknowledges
+surfaces say **Not applied** with the reason. A preference whose offer changed after the read
+is rejected with the offer's own reason; `invalid_command` means the model changed. Only a
+missing or mismatched receipt is **Unconfirmed**. An applied preference acknowledges
 `conditional` with server time `at` and `expires_at` ten minutes later. A replay returns the
 original receipt without extending the deadline. Nothing is sent upstream and no binding moves.
 The band and terminal read the same `extra_choice` with account, model, command ID, deadline

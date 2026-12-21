@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -109,12 +110,12 @@ func (s *State) acceptExtraLocked(root string, sess *session, c *ownedCommand, n
 	switch {
 	case cmd.BootID != s.bootID || *cmd.Generation != sess.Generation:
 		return OwnedStale
-	case cmd.ChoiceID != "" || cmd.Account == "" || offer.Model == "" || cmd.Model != offer.Model:
+	case cmd.ChoiceID != "" || cmd.Account == "" || offer.Model != "" && cmd.Model != offer.Model:
 		return OwnedInvalid
+	case offer.ReasonCode != "conditional":
+		return cmp.Or(offer.ReasonCode, extraMainUncovered)
 	case !slices.Contains(offer.Targets, cmd.Account):
 		return OwnedUnavailable
-	case provider != "claude":
-		return OwnedOtherSide
 	}
 	for id := range s.creds {
 		if opaqueID(id) != cmd.Account {

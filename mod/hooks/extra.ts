@@ -60,7 +60,9 @@ export function identifyClient(sess: SessionInfo, acct: SessionAccount | null) {
 
 // What a receipt the proxy rejected says: the reason in words, never unconfirmed.
 const rejected = new Set(['stale_generation', 'account_unavailable', 'ambiguous', 'invalid_command', 'unknown_account',
-  'other_provider', 'command_id_reused', 'unsupported_action', 'not_owned'])
+  'other_provider', 'command_id_reused', 'unsupported_action', 'not_owned', 'extra_pick_unjoined',
+  'extra_request_unverified', 'extra_model_variant', 'extra_scope_inactive', 'extra_model_uncovered',
+  'extra_main_uncovered', 'included_service', 'included_unknown', 'extra_unavailable'])
 
 export function extraNotices(p: Pending) {
   const locale = p.extra ?? 'en'

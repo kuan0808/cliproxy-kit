@@ -396,6 +396,17 @@ for cancelling in (False, True):
         code, out, err = run(*args, tty_answer=b'yes\n')
         check(code == 1 and out.strip().endswith('quota-session: ' + message) and 'Unconfirmed' not in out and
               'secret-canary' not in out, f'rejected {reason}: {code} {out!r}')
+    # What changed between the read and the yes, as the proxy names it.
+    for reason, en, zh in [('extra_main_uncovered', 'Allow this model in Settings', '請先在設定中允許這個模型'),
+                           ('extra_pick_unjoined', "Couldn't verify the last request", '無法確認上一輪請求'),
+                           ('ambiguous', 'Shared conversation. Use a new one.', '多個用戶端共用這段對話，請另開對話'),
+                           ('included_service', 'Included quota available', '尚有方案額度'),
+                           ('invalid_command', 'Not applied: the model changed. Check again.', '未套用：模型已變更，請重新確認')]:
+        mismatch = 'rejected:' + reason
+        for lang, message in (('en_US.UTF-8', en), ('zh_TW.UTF-8', zh)):
+            code, out, err = run(*args, env={**ENV, 'LANG': lang}, tty_answer=b'yes\n')
+            check(code == 1 and out.strip().endswith('quota-session: ' + message) and reason not in out,
+                  f'rejected {reason} in {lang}: {code} {out!r}')
     mismatch = ''
     code, out, err = run('identify', '--session', SESSION)
     check(modes == ['identify'] and code == 0 and 'sel-' + 'e' * 24 in out and seen[0][-1] is None, 'identify')

@@ -129,3 +129,53 @@ func TestBandOfferIsPrivateAndRechecksAllModels(t *testing.T) {
 		t.Fatal("combined permissions from two accounts")
 	}
 }
+
+// A preference read while conditional and refused at submit names what changed in between, on
+// both owned surfaces: only a different model is an invalid command.
+func TestRefusedPreferenceNamesWhatChanged(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		change       func(f *extraFix)
+	}{
+		{"allow once off", extraMainUncovered, func(f *extraFix) { f.rules(f.rule(xc.ID, xOpus)) }},
+		{"unjoined", ExtraUnjoined, func(f *extraFix) {
+			f.turn(abc, func(in *InterceptInput, p *PickInput) { in.Thread, p.RequestID = "", "" })
+		}},
+		{"shared", ExtraUnjoined, func(f *extraFix) {
+			f.turn(abc, func(in *InterceptInput, p *PickInput) {
+				in.Thread = ""
+				f.s.Intercept(*in)
+			})
+		}},
+		{"contested", OwnedAmbiguous, func(f *extraFix) {
+			f.s.Intercept(InterceptInput{Session: "s1", Format: "claude", Identity: mainTurn("other"), Model: xOpus, Tools: 1})
+		}},
+		{"included back", manualIncluded, func(f *extraFix) { f.pass(51*time.Minute, map[string]float64{xb.ID: 99}) }},
+		{"model changed", OwnedInvalid, func(f *extraFix) {
+			f.s.Route(RouteInput{Session: "s1", Identity: mainTurn(xScope), RequestedModel: xSonnet, Available: []string{"claude"}, Facts: RequestFacts{Mode: ModeStandard}})
+			_, id := f.turn(abc, func(in *InterceptInput, p *PickInput) {
+				in.Thread, in.Model, in.RequestedModel, p.Model = "", xSonnet, xSonnet, xSonnet
+			})
+			f.success(id, xb.ID, xSonnet)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, band := range []bool{true, false} {
+				f, cmd := manualFixture(t)
+				tc.change(f)
+				var got string
+				if band {
+					acks := f.band(&cmd).Acks
+					got = acks[len(acks)-1].Reason + "/" + acks[len(acks)-1].Status
+				} else {
+					a := f.s.Owned("claude:s1", clientID("test-owner"), xScope, &OwnedCommand{CommandID: cmd.CommandID, Action: cmd.Action,
+						Session: "claude:s1", BootID: cmd.BootID, Generation: cmd.Generation, Account: cmd.AuthID, Model: cmd.Model}).Ack
+					got = a.Reason + "/" + a.Status
+				}
+				if got != tc.reason+"/rejected" {
+					t.Fatalf("band %v: got %s, want %s rejected", band, got, tc.reason)
+				}
+			}
+		})
+	}
+}

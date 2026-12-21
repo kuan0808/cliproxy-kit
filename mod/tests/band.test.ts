@@ -2995,6 +2995,10 @@ for (const [lang, words] of [
     unanswered: 'Unconfirmed. Check status.',
     refused: 'Unconfirmed. Check status.',
     rejected: 'Not applied: the model changed. Check again.',
+    changed: [
+      ['extra_main_uncovered', 'Allow this model in Settings'], ['extra_pick_unjoined', "Couldn't verify the last request"],
+      ['ambiguous', 'Shared conversation. Use a new one.'], ['included_service', 'Included quota available'],
+    ],
   }],
   ['zh_TW.UTF-8', {
     sending: '傳送中…',
@@ -3002,6 +3006,10 @@ for (const [lang, words] of [
     unanswered: '尚未確認，請查看狀態',
     refused: '尚未確認，請查看狀態',
     rejected: '未套用：模型已變更，請重新確認',
+    changed: [
+      ['extra_main_uncovered', '請先在設定中允許這個模型'], ['extra_pick_unjoined', '無法確認上一輪請求'],
+      ['ambiguous', '多個用戶端共用這段對話，請另開對話'], ['included_service', '尚有方案額度'],
+    ],
   }],
 ] as const) {
   test(lang + ' tells every outcome of a press in the row\'s one language', async ($, on) => {
@@ -3056,7 +3064,21 @@ for (const [lang, words] of [
     }
     await press()
     expect(await look()).toContain(words.rejected)
-    expect(commands).toHaveLength(4)
+    // What changed between the read and the press, as the proxy names it.
+    for (const [i, [reason, text]] of words.changed.entries()) {
+      duringFetch = async url => {
+        if (url.endsWith('/band') && commands.length === 5 + i) snapshot = {
+          ...snapshot, sequence: 4 + i,
+          acks: [{ command_id: commands[4 + i]!.command_id!, action: 'extra_usage', session: 's1', account: payer.id,
+            model: selectedModel, status: 'rejected', reason, generation: 0, at: iso(0) }],
+        }
+      }
+      await press()
+      const notice = await look()
+      expect(notice).toContain(text)
+      expect(notice).not.toContain(reason)
+    }
+    expect(commands).toHaveLength(4 + words.changed.length)
     expect(shown.filter(Boolean).length).toBeGreaterThan(8)
     for (const text of shown) {
       if (zh) expect(latin(text), text).toBe(false)

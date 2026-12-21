@@ -18,6 +18,9 @@ type BandExtraOffer struct {
 	ReasonCode string   `json:"reason_code,omitempty"`
 }
 
+// extraMainUncovered: no manual rule allows the conversation's own model.
+const extraMainUncovered = "extra_main_uncovered"
+
 func (x *Selectors) forScope(scope string) string {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -100,7 +103,7 @@ func (s *State) bandExtraLocked(sess *session, v *SessionView, now time.Time) *B
 	if e.check != nil {
 		out.ReasonCode = e.check.ReasonCode
 		if out.ReasonCode == ExtraUncovered && e.check.Params["role"] == "main" {
-			out.ReasonCode = "extra_main_uncovered"
+			out.ReasonCode = extraMainUncovered
 		}
 		return out
 	}
