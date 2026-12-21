@@ -37,8 +37,8 @@ have a fresh reading showing its included quota used up. Rules for the same acco
 model in the last standard main request, with verified extra usage left. A route,
 alias or 1M variant cannot qualify. After changing models, send a turn on the new model first.
 The band explains unavailable choices and shows the chosen account and time left while pending.
-This line and its notices follow the process locale (English or Traditional Chinese). The rest
-of the band stays in English.
+This line and its notices follow the process locale (English or Traditional Chinese). Apart from
+the [low-quota reminder](#low-quota), the rest of the band stays in English.
 
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
 that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording

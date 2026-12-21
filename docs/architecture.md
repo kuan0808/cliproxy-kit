@@ -1567,7 +1567,8 @@ the last main request asked for it asks for a turn on the new model first, since
 read for that request's model. A pending choice names its masked target via `chosen` and counts
 down to the server deadline. The band uses English or Traditional Chinese for this line, and for
 the notices of a choice sent from it (sending, not confirmed, a proxy restart, no answer),
-according to the process locale. The rest of the band stays English. No manual rule means no extra line.
+according to the process locale. The [low-quota reminder](#low-quota-reminders) follows the same
+locale. The rest of the band stays English. No manual rule means no extra line.
 
 A verified Claude session owner can send `extra_usage` between turns on
 `GET /v0/resource/plugins/quota-pilot/band`. Use the raw Claude session id in `X-Band-Session`.
@@ -1611,7 +1612,8 @@ and key as `quota-pool` does, with the same refusal of a key over plain `http` t
 no redirect, and a loopback address reached without `http_proxy`.
 
 - `show` prints the session's model, account and generation, its route and takeover, the
-  [preflight](#stop-reasons) in the band's words, and the provider's accounts with opaque ids.
+  [preflight](#stop-reasons) in the band's words, any [low-quota reminder](#low-quota-reminders),
+  and the provider's accounts with opaque ids.
 - `watch` prints it again each time it changes, read every 10 s as the band reads, until Ctrl-C.
 - `switch <account id>` takes only the opaque id `show` prints: a number would be counted again
   from a fresh read and could name another account after the inventory changed, and a masked label
@@ -2137,8 +2139,9 @@ connection · Retry succeeded; cache kept` (`cache kept` only when the retry rea
 that ended in a move shows the move. An imminent move off a resting account or a binding whose retry
 got no answer reads `! d••• got no answer · moves to k••• (3% used) on the next turn`. Of the
 proxy's alerts, a running retry goes first, then the plugin's warnings, then the hang watch.
-Every row's text and short form come from one table, `wording.ts`; `mod/tests/wording-cases.ts`
-holds what each says, and every move's wording.
+Apart from the localized extra usage and low-quota rows (`extra.ts`, `reminder.ts`), every row's
+text and short form come from one table, `wording.ts`; `mod/tests/wording-cases.ts` holds what each
+says, and every move's wording.
 
 A session signed in to Claude directly reads no proxy. The desktop app's are: it points them at
 Anthropic's own API with the app's sign-in. The band then shows that account's own limits, as Claude

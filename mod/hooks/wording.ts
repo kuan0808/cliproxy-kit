@@ -1,6 +1,7 @@
 // Every row the band shows above its cards, in words: the one wording table (spec, "Band and
-// page states"). The rows' text, short form and kind come from here and nowhere else
-// (tests/wording-cases.ts holds what each says).
+// page states"). The rows' text, short form and kind come from here and nowhere else, apart from
+// the localized extra usage and low-quota rows (extra.ts, reminder.ts); tests/wording-cases.ts
+// holds what each says.
 import type { BandError, SnapCause, SnapStop, SnapSwitch } from '../types'
 
 const MIN = 60_000
