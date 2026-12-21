@@ -1134,14 +1134,13 @@ function Replacements({
           {t('quota_settings.routes_resuming', { count: comparison.routesResuming })}
         </p>
       )}
-      {provider === 'claude' ? (
+      {provider === 'claude' && (
         <details className={styles.more}>
           <summary>{t('quota_settings.manual_title')}</summary>
           <p>{t('quota_settings.manual_body')}</p>
         </details>
-      ) : (
-        <p className={styles.muted}>{t('quota_settings.new_conversation')}</p>
       )}
+      {provider === 'codex' && <p className={styles.muted}>{t('quota_settings.new_conversation')}</p>}
     </section>
   );
 }

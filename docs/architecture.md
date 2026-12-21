@@ -386,8 +386,8 @@ In `suggest`, the verified Claude Code owner sees a question when the pre-route 
 stops at an eligible Claude to Codex step. A verified read opens the episode using the
 same session sequence and reset tolerance as reminders. No request waits for the answer.
 The band discloses the exact receiver, future full history and tool data including side
-requests, cache risk and **Back**. Unsupported clients can start a separate conversation
-without transferring history.
+requests, cache risk and **Back**. A session whose owner cannot be verified is told only
+that, with no question.
 
 **Use** and **Keep current model** are conditional commands on the band resource.
 Both use the session's existing owned command history. A press checks boot, owner,
@@ -395,8 +395,11 @@ generation, episode, requested model, rule through the chosen step, receiver, re
 serving accounts, transfer mode, fresh exhaustion, payer precedence, quota and context fit.
 The press and the before-auth interceptor each read `host.auth.models` directly.
 A missing or unreadable registration cannot authorize a transfer from a cached list.
-A changed choice expires. A refusal suppresses the same question across polls and
-restart. A confirmed refill or new quota cycle ends the episode.
+A changed choice expires and stays on the band until **OK** or a new episode. A refusal
+suppresses the same question across polls and restart. A confirmed refill or new quota
+cycle ends the episode. An accepted route that stops qualifying (the model changed, quota
+came back, the order changed) ends with that cause on the band. Only a request already
+rewritten to Codex is stopped then; any other request goes to the model its client asked for.
 
 Only **Use** starts a user route, for future turns. It skips the menu's cold-cache
 confirmation. The router and interceptor check the choice again using the actual request
@@ -1583,8 +1586,8 @@ the last main request asked for it asks for a turn on the new model first, since
 read for that request's model. A pending choice names its masked target via `chosen` and counts
 down to the server deadline. The band uses English or Traditional Chinese for this line, and for
 the notices of a choice sent from it (sending, not confirmed, a proxy restart, no answer),
-according to the process locale. The [low-quota reminder](#low-quota-reminders) follows the same
-locale. The rest of the band stays English. No manual rule means no extra line.
+according to the process locale. The [low-quota reminder](#low-quota-reminders) and the question
+before a switch to Codex follow the same locale. The rest of the band stays English. No manual rule means no extra line.
 
 A verified Claude session owner can send `extra_usage` between turns on
 `GET /v0/resource/plugins/quota-pilot/band`. Use the raw Claude session id in `X-Band-Session`.

@@ -520,7 +520,7 @@ func (s *State) SetConfig(cfg Config) {
 			continue
 		}
 		if q.Status == "pending" && s.cfg.Transfer != TransferSuggest || q.revision != s.cfg.offerRevision(q.Source, &q.FallbackOffer) {
-			q.Status, q.Reason = "expired", "rule_changed"
+			q.Status, q.Reason = "expired", OfferRuleChanged
 		}
 	}
 	if before != s.cfg.reminderThreshold() {

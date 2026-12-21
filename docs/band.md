@@ -38,7 +38,8 @@ model in the last standard main request, with verified extra usage left. A route
 alias or 1M variant cannot qualify. After changing models, send a turn on the new model first.
 The band explains unavailable choices and shows the chosen account and time left while pending.
 This line and its notices follow the process locale (English or Traditional Chinese). Apart from
-the [low-quota reminder](#low-quota), the rest of the band stays in English.
+the [low-quota reminder](#low-quota) and the [question before a switch](#choosing-another-provider),
+the rest of the band stays in English.
 
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
 that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
@@ -65,9 +66,13 @@ Check the provider and model before choosing.
    leave that choice in place. An expired choice needs a fresh check.
 3. **Back** ends the route, even when provider changes are off.
 
-The band never holds or replays a turn. If the client cannot move the conversation,
-start a new one in the destination client without sharing the history. Quota Pilot
-estimates fit and cannot guarantee that all tools will work.
+An expired choice or an ended route stays with its cause until you press **OK**. A route
+ends by itself when it stops qualifying: you changed the model, quota came back, or the
+order changed. Your next turn then goes to the model you asked for. If the proxy cannot
+verify that the conversation is yours, the band says so and asks nothing.
+
+The band never holds or replays a turn. Quota Pilot estimates fit and cannot guarantee
+that all tools will work.
 
 The independent **Switch** menu works even with quota left or no order. It shows the
 latest model in each recognized line, up to three per provider. The current destination

@@ -12,6 +12,9 @@ import (
 const (
 	UseOffer  = "use"
 	KeepModel = "keep"
+
+	OfferModelChanged = "model_changed"
+	OfferRuleChanged  = "rule_changed"
 )
 
 type mappedOffer struct {
@@ -46,13 +49,28 @@ func (s *State) offerResetLocked(model string, now time.Time) time.Time {
 	return reset
 }
 
+// A refusal or the owner's own end answers an episode. Quota that comes
+// back forgets only such an answer; every other outcome stays until OK or
+// a new episode.
+func (q *mappedOffer) answered() bool {
+	return q.Status == "refused" || q.Status == "ended" && (q.Reason == "user" || q.Reason == "replaced")
+}
+
+func (q *mappedOffer) outcome() *FallbackOffer {
+	if q == nil || q.Status == "pending" || q.Status == "accepted" {
+		return nil
+	}
+	view := q.FallbackOffer
+	return &view
+}
+
 // A refill between turns ends even an accepted episode. Keep its route
 // until interception so a request already rewritten cannot slip through.
 func (s *State) recoverOffersLocked(now time.Time) {
 	recovered := map[string]bool{}
 	for _, sess := range s.sessions {
 		q := sess.offer
-		if q == nil || q.Status == "expired" {
+		if q == nil || q.Status != "pending" && q.Status != "accepted" && !q.answered() {
 			continue
 		}
 		if _, seen := recovered[q.Source]; !seen {
@@ -98,13 +116,13 @@ func (s *State) bandOfferLocked(root, model string, now time.Time) *FallbackOffe
 		return &view
 	}
 	if s.cfg.Transfer != TransferSuggest || ProviderOfModel(sess.RequestedModel) != "claude" || model != "" && !bandSelectionMatches(model, sess.RequestedModel) {
-		return nil
+		return q.outcome()
 	}
 	w := s.offerWalkLocked(root, sess, sess.RequestedModel, now)
 	target := w.offer()
 	if target == nil {
 		if q == nil || q.Source != sess.RequestedModel {
-			return nil
+			return q.outcome()
 		}
 		if q.Status == "pending" {
 			q.Status = "expired"
@@ -113,17 +131,15 @@ func (s *State) bandOfferLocked(root, model string, now time.Time) *FallbackOffe
 		if w.ReasonCode == ReplaceExtraServes || w.ReasonCode == ReplaceExtraUnknown {
 			return nil
 		}
-		if w.ReasonCode == ReplaceSourceAvailable {
+		if w.ReasonCode == ReplaceSourceAvailable && q.answered() {
 			sess.offer = nil
 			s.dirty = true
-			if q.Status != "expired" {
-				return nil
-			}
+			return nil
 		}
 	} else {
 		reset := s.offerResetLocked(sess.RequestedModel, now)
 		revision := s.cfg.offerRevision(sess.RequestedModel, target)
-		if q == nil || q.Source != sess.RequestedModel || q.revision != revision || q.Status == "expired" ||
+		if q == nil || q.Source != sess.RequestedModel || q.revision != revision || q.Status == "expired" || q.Status == "ended" && !q.answered() ||
 			q.Status == "pending" && q.generation != sess.Generation || newWindow(q.reset, reset, now) {
 			target.Source, target.Status = sess.RequestedModel, "pending"
 			target.Episode = s.newEpisodeLocked(root, sess, reminderKey{"claude", target.Source}, reset)
@@ -160,7 +176,7 @@ func (s *State) answerOfferLocked(root string, sess *session, cmd OwnedCommand, 
 	case q == nil || q.Status != "pending" || q.Episode != cmd.episode || q.generation != sess.Generation:
 		return "expired"
 	case cmd.source != sess.RequestedModel || cmd.source != q.Source || cmd.provider != q.Provider || cmd.model != q.Model:
-		return "model_changed"
+		return OfferModelChanged
 	}
 	current := s.bandOfferLocked(root, cmd.source, now)
 	if current == nil || current.Status != "pending" || current.Episode != cmd.episode {
@@ -199,9 +215,15 @@ func (s *State) checkOfferLocked(root string, r Route, id RouteIdentity, request
 		return reason
 	}
 	q := sess.offer
-	if q == nil || q.Status != "accepted" || q.Episode != r.episode || q.generation != sess.Generation ||
-		q.Provider != r.Provider || q.Model != r.Model || q.Source != sess.RequestedModel || id.Main() && requested != q.Source {
+	switch {
+	case q == nil || q.Episode != r.episode || q.Provider != r.Provider || q.Model != r.Model:
 		return "expired"
+	case q.Status == "expired" && q.Reason != "":
+		return q.Reason
+	case q.Status != "accepted" || q.generation != sess.Generation:
+		return "expired"
+	case q.Source != sess.RequestedModel || id.Main() && requested != q.Source:
+		return OfferModelChanged
 	}
 	in := walkInput{provider: "claude", model: q.Source, need: need, identity: id, facts: facts, accepted: true}
 	w := s.replacementLocked(in, now)
@@ -209,7 +231,10 @@ func (s *State) checkOfferLocked(root string, r Route, id RouteIdentity, request
 	if target == nil {
 		return w.offerReason()
 	}
-	if target.Provider != r.Provider || target.Model != r.Model || q.revision != s.cfg.offerRevision(q.Source, target) || newWindow(q.reset, s.offerResetLocked(q.Source, now), now) {
+	if target.Provider != r.Provider || target.Model != r.Model || q.revision != s.cfg.offerRevision(q.Source, target) {
+		return OfferRuleChanged
+	}
+	if newWindow(q.reset, s.offerResetLocked(q.Source, now), now) {
 		return "expired"
 	}
 	return ""
@@ -238,19 +263,23 @@ type SavedDismissal struct {
 	Reset    time.Time `json:"reset"`
 	Episode  string    `json:"episode"`
 	Status   string    `json:"status"`
+	Reason   string    `json:"reason,omitempty"`
 }
 
 func (sess *session) dismissal() *SavedDismissal {
 	q := sess.offer
-	if q == nil || q.Status != "refused" && q.Status != "ended" {
+	if q == nil || !q.answered() {
 		return nil
 	}
-	return &SavedDismissal{q.Source, q.Model, q.revision, q.reset, q.Episode, q.Status}
+	return &SavedDismissal{q.Source, q.Model, q.revision, q.reset, q.Episode, q.Status, q.Reason}
 }
 
 func (sess *session) restoreDismissal(d *SavedDismissal) {
-	if d == nil || d.Status != "refused" && d.Status != "ended" {
+	if d == nil {
 		return
 	}
-	sess.offer = &mappedOffer{FallbackOffer: FallbackOffer{Source: d.Source, Provider: "codex", Model: d.Model, Status: d.Status, Episode: d.Episode}, revision: d.Revision, reset: d.Reset}
+	q := &mappedOffer{FallbackOffer: FallbackOffer{Source: d.Source, Provider: "codex", Model: d.Model, Status: d.Status, Reason: d.Reason, Episode: d.Episode}, revision: d.Revision, reset: d.Reset}
+	if q.answered() {
+		sess.offer = q
+	}
 }

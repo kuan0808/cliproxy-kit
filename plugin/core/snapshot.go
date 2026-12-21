@@ -353,7 +353,7 @@ type FallbackOffer struct {
 // and AuthID reflect only active routes. A suspended route stays in Route for Back.
 // ServedAuthID answered the last turn and can differ from AuthID after a switch.
 type SessionView struct {
-	TransferUnavailable bool `json:"transfer_unavailable,omitempty"`
+	OwnerUnverified bool `json:"owner_unverified,omitempty"`
 	// Only for the verified owner reading the band.
 	Generation  *uint64         `json:"generation,omitempty"`
 	ExtraChoice *ExtraChoice    `json:"extra_choice,omitempty"`
@@ -914,7 +914,7 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 		if reason == "" && (cmd.Session != session || cmd.Action != ExtraUsageAction && cmd.Action != UseOffer && cmd.Action != KeepModel) {
 			a.Reason = OwnedInvalid
 		} else if reason == "" && cmd.Action != ExtraUsageAction && !bandSelectionMatches(model, cmd.Source) {
-			a.Reason = "model_changed"
+			a.Reason = OfferModelChanged
 		} else if reason == "" {
 			if cmd.OfferRegistry != nil {
 				s.registry = registrations(cmd.OfferRegistry)
@@ -927,7 +927,7 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	}
 	snap := s.buildLocked()
 	if v := snap.roots["claude:"+session]; v != nil {
-		v.TransferUnavailable = reason != "" && v.Fallback != nil
+		v.OwnerUnverified = reason != "" && v.Fallback != nil
 		v.Fallback = nil
 	}
 	manual := slices.ContainsFunc(s.cfg.ClaudeExtraUsage, func(r policy.PayerRule) bool { return r.Manual })

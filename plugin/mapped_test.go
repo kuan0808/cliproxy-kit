@@ -436,3 +436,96 @@ func TestMappedRegistrationWithdrawn(t *testing.T) {
 		})
 	}
 }
+
+// A route that stops qualifying ends with its cause. A request Route did not
+// rewrite carries no crossing, so it reaches the model its client asked for.
+func TestMappedRouteLapse(t *testing.T) {
+	side := strings.ReplaceAll(mainClaude, contractModel, contractOtherModel)
+	side = side[:strings.Index(side, `,"tools"`)] + "}"
+	sonnet := strings.ReplaceAll(mainClaude, contractModel, contractOtherModel)
+	for _, c := range []struct{ change, reason string }{
+		{"model", "model_changed"}, {"refill", "source_available"}, {"rule", "rule_changed"},
+	} {
+		t.Run(c.change, func(t *testing.T) {
+			s, calls := mappedSession(t)
+			owner := nativeHeaders(messages, contractKey)
+			mappedBand(t, contractKey, mappedPress(t, "use"))
+			bodies := []string{side, mainClaude}
+			switch c.change {
+			case "model":
+				bodies = []string{sonnet, side}
+			case "refill":
+				readMappedWeek(s.id("A"), 50)
+			case "rule":
+				(&transferFixture{t: t}).load(keptYAML)
+			}
+			for i, body := range bodies {
+				sendIdentity(t, s, messages, body, owner, false)
+				if got := s.servedBy(t, i+2); got == "X" || got == "" || calls.Load() != int32(i+2) {
+					t.Fatalf("request %d served by %q, writes %d", i+2, got, calls.Load())
+				}
+			}
+			q := mappedBand(t, contractKey, nil).Get("sessions.same")
+			if q.Get("route").Exists() {
+				t.Fatal("lapsed route kept")
+			}
+			if f := q.Get("fallback"); f.Get("status").Str != "pending" && (f.Get("status").Str != "ended" || f.Get("reason").Str != c.reason) {
+				t.Fatalf("band shows %s, want ended with %s", f, c.reason)
+			}
+		})
+	}
+}
+
+// What happened stays on the band until OK or a new episode, across polls
+// and later quota reads.
+func TestMappedOutcomeStays(t *testing.T) {
+	for _, accepted := range []bool{false, true} {
+		t.Run(fmt.Sprint("accepted=", accepted), func(t *testing.T) {
+			s, _ := mappedSession(t)
+			cmd := mappedPress(t, "use")
+			want := "expired"
+			if accepted {
+				mappedBand(t, contractKey, cmd)
+				want = "ended"
+			}
+			readMappedWeek(s.id("A"), 50)
+			if accepted {
+				sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
+				if s.servedBy(t, 2) == "X" {
+					t.Fatal("refilled source still crossed")
+				}
+			}
+			for range 3 {
+				f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback")
+				if f.Get("status").Str != want || f.Get("reason").Str != "source_available" || f.Get("episode").Str != cmd["episode"] {
+					t.Fatalf("band shows %s, want %s with source_available", f, want)
+				}
+				readMappedWeek(s.id("A"), 40)
+			}
+		})
+	}
+}
+
+// The owner's Back answers the episode like a refusal, across a restart.
+func TestMappedBackSurvivesRestart(t *testing.T) {
+	f := newTransferFixture(t, keptYAML)
+	v := f.session()
+	q := v.Fallback
+	if q == nil {
+		t.Fatal("no offer")
+	}
+	manualRead(t, "owner", map[string]any{"command_id": "choose", "session": "s1", "boot_id": "boot", "action": "use", "source": q.Source, "provider": q.Provider, "model": q.Model, "generation": v.Generation, "episode": q.Episode}, 200)
+	f.send(map[string]string{"action": "unroute"})
+	if got := f.session().Fallback; got == nil || got.Status != "ended" || got.Reason != "user" {
+		t.Fatalf("Back recorded %+v", got)
+	}
+	saved := state.Export()
+	state = core.New("next", func() time.Time { return f.now })
+	f.load(keptYAML)
+	state.Import(saved)
+	f.accounts()
+	manualOwner(f.now, transferSource)
+	if got := f.session().Fallback; got == nil || got.Status != "ended" || got.Episode != q.Episode {
+		t.Fatalf("restart reopened a question the owner ended: %+v", got)
+	}
+}

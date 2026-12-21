@@ -3,7 +3,7 @@
 // What the band shows is decided once (view.ts) and drawn per surface: in character cells in a
 // terminal (terminal.tsx), as cards in the desktop app (desktop.tsx).
 import { atom, read, update } from 'claude-code'
-import { offerLocale, offerFailure } from './offer'
+import { offerFailure } from './offer'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { BandError, CacheInfo, Live, ModelInfo, Move, Pending, SessionAbout, SessionInfo, Snap, UiState } from '../types'
@@ -207,7 +207,6 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   const prev = await read($, sessA)
   const next: SessionInfo = {
     ...prev,
-    locale: offerLocale(lcAll || lcMessages || lang || ''),
     zhTW: /^zh[-_](TW|Hant)\b/i.test(lcAll || lcMessages || lang || ''),
     id, model, cwd, proxied, home: home ?? '',
     contextTokens: usage.context.tokens ?? null,

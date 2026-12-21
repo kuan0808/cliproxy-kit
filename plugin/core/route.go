@@ -134,7 +134,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	sess := s.sessionLocked(root, now)
 	if turn && sess.RequestedModel != in.RequestedModel {
 		if sess.offer != nil && sess.offer.Status == "pending" {
-			sess.offer.Status = "expired"
+			sess.offer.Status, sess.offer.Reason = "expired", OfferModelChanged
 		}
 		sess.RequestedModel = in.RequestedModel
 		s.dirty = true
@@ -592,10 +592,13 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 				s.sessions[root].GenerationAt = now
 				s.dirty = true
 			}
-			if reason == StepUnchecked || reason == StepUnserved {
+			if !strings.EqualFold(in.Model, r.Model) {
+				routed = false
+			} else if reason == StepUnchecked || reason == StepUnserved {
 				return InterceptDecision{Terminate: true, Message: "quota-pilot: cannot verify the Codex model registration. Check the model before trying again."}
+			} else {
+				return changed
 			}
-			return changed
 		}
 	}
 	redirect := routed && from != "" && !(r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel))

@@ -3089,11 +3089,11 @@ for (const [lang, [full, short, longOnly]] of [
   }
 }
 
-for (const [lang, keep, history, cache, back, kept] of [
-  ['en', 'Keep current model', 'full history', 'cache', 'Back', 'Kept current model'],
-  ['zh-TW', '沿用目前模型', '完整對話紀錄', '快取', '換回原模型', '已沿用目前模型'],
-  ['zh-CN', '保留当前模型', '完整对话记录', '缓存', '换回原模型', '已保留当前模型'],
-  ['ru', 'Оставить текущую модель', 'всю историю', 'Кеш', 'Назад', 'Текущая модель сохранена'],
+// Like every other band row, the question is English unless the locale is Traditional Chinese.
+const EN_OFFER = ['Keep current model', 'full history', 'cache', 'Back', 'Kept current model'] as const
+for (const [lang, [keep, history, cache, back, kept]] of [
+  ['en', EN_OFFER], ['zh-CN', EN_OFFER], ['ru', EN_OFFER],
+  ['zh-TW', ['沿用目前模型', '完整對話紀錄', '快取', '換回原模型', '已沿用目前模型']],
 ] as const) {
   for (const surface of ['terminal', 'desktop'] as const) {
     test(`Declining the Codex offer on ${surface} in ${lang} sends no turn`, async ($, on) => {
@@ -3127,4 +3127,36 @@ for (const [lang, keep, history, cache, back, kept] of [
       await ui.unmount()
     })
   }
+}
+
+// docs/band.md: an ended route says why, and a session the proxy cannot verify is told only that.
+for (const [lang, ended, cause, owner] of [
+  ['en', 'Route ended · gpt-6-sol', 'Model changed.', 'Can’t verify this conversation.'],
+  ['zh-TW', '已結束替代模型 · gpt-6-sol', '模型已變更。', '無法驗證這段對話。'],
+] as const) {
+  test(`An ended Codex route names its cause in ${lang}`, async ($, on) => {
+    const source = 'claude-opus-5-5'
+    const q = { source, episode: 'offer1', provider: 'codex', model: 'gpt-6-sol', status: 'ended', reason: 'model_changed' } as const
+    const doc: Snap = {
+      ...SNAP, config: { ...SNAP.config, transfer: 'suggest' },
+      sessions: { s1: { ...SNAP.sessions.s1!, generation: 7, model: 'claude-sonnet-5-5', fallback: q } },
+    }
+    const clock = stubSession(on, doc, { ...LOCAL_ENV, LANG: lang })
+    selectedModel = 'claude-sonnet-5-5'
+    stampReads = true
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, false) })
+    const row = async () => (await ui.find({ key: 'alert' }))?.text ?? ''
+    expect(await row()).toContain(ended)
+    expect(await row()).toContain(cause)
+    await ui.press({ key: 'alert-ok' })
+    await clock.advance(20_000)
+    expect(await row()).not.toContain(ended)
+    snapshot = { ...doc, sessions: { s1: { ...SNAP.sessions.s1!, owner_unverified: true } } }
+    await clock.advance(20_000)
+    expect(await row()).toContain(owner)
+    expect(await row()).not.toContain('Codex')
+    expect(commands).toEqual([])
+    await ui.unmount()
+  })
 }

@@ -62,7 +62,7 @@ export type SnapSession = {
   model: string
   requested_model?: string
   route_note?: string
-  transfer_unavailable?: boolean
+  owner_unverified?: boolean
   fallback?: {
     provider: string; model: string; source: string; episode: string; reason?: string
     status: 'pending' | 'accepted' | 'refused' | 'expired' | 'ended' | 'suspended'
@@ -169,7 +169,6 @@ export type SnapStop = {
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
 export type SessionInfo = {
-  locale?: 'en' | 'zh-TW' | 'zh-CN' | 'ru'
   zhTW?: boolean
   id: string
   model: string
@@ -243,7 +242,7 @@ export type ModelInfo = { id: string; owned_by: string; created: number }
 
 /** A switch or a route as the band sends it: the command, its fields, and how it is told. */
 export type Move = {
-  offer?: { session: string; boot: string; generation: number; locale: NonNullable<SessionInfo['locale']> }
+  offer?: { session: string; boot: string; generation: number; locale: 'en' | 'zh-TW' }
   action: string
   fields: Record<string, string>
   text: string

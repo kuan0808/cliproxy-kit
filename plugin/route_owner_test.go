@@ -89,7 +89,7 @@ func TestManualRouteAssociation(t *testing.T) {
 			observe(false)
 			current := sessionBand(t, contractKey, "", "").Sessions["s1"]
 			// An uncorrelated success permits the independent menu only.
-			if current == nil || current.Fallback != nil || current.TransferUnavailable != alert {
+			if current == nil || current.Fallback != nil || current.OwnerUnverified != alert {
 				t.Fatal("unverified session received an offer")
 			}
 			other := sessionBand(t, secondContractKey, "other", "route")
