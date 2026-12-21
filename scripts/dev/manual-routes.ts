@@ -104,7 +104,7 @@ for (const entry of ['alert', 'menu'] as const) {
         expect(action?.text).toBe(entry === 'alert' ? 'Use gpt-5-sol' : undefined)
         if (entry === 'alert') {
           const text = await row('alert')
-          for (const part of ['Codex', 'full history', 'side requests', 'cache', 'Back', 'Keep current model']) expect(text).toContain(part)
+          for (const part of ['Codex', 'full history', 'side requests', 'cache', '“back”', 'Keep current model']) expect(text).toContain(part)
         }
       }
       // First fetch fails. The alert still works, but there is no menu inventory.

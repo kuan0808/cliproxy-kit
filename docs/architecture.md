@@ -386,7 +386,7 @@ In `suggest`, the verified Claude Code owner sees a question when the pre-route 
 stops at an eligible Claude to Codex step. A verified read opens the episode using the
 same session sequence and reset tolerance as reminders. No request waits for the answer.
 The band discloses the exact receiver, future full history and tool data including side
-requests, cache risk and **Back**. A session whose owner cannot be verified gets no
+requests, cache risk and `back`. A session whose owner cannot be verified gets no
 question; its stop row keeps the retry time and adds that no switch is offered.
 
 **Use** and **Keep current model** are conditional commands on the band resource.
@@ -396,7 +396,7 @@ serving accounts, transfer mode, fresh exhaustion, payer precedence, quota and c
 The press and the before-auth interceptor each read `host.auth.models` directly.
 A missing or unreadable registration cannot authorize a transfer from a cached list.
 A changed choice expires and stays on the band until **OK** or a new episode. A refusal
-or **Back** suppresses the same question across polls and restart. A confirmed refill or
+or `back` suppresses the same question across polls and restart. A confirmed refill or
 new quota cycle ends the episode; the answer then no longer suppresses a later question,
 but its row stays until **OK**. An accepted route that stops qualifying (the model changed,
 quota came back, the order changed) shows as ended with that cause at once, before any new
@@ -406,11 +406,10 @@ to the model its client asked for, and the next request removes the route.
 Only **Use** starts a user route, for future turns. It skips the menu's cold-cache
 confirmation. The router and interceptor check the choice again using the actual request
 size. Side requests follow the main model's rule. A stale rewrite stops before dispatch.
-**Back** ends the route. A move to another Codex account inside the route, by hand or after a
-limit, keeps the accepted choice; a press read before the move is still stale. Only actual
-starts and ends enter route history. Neither pending
-nor accepted authority survives restart. A declined or ended episode can be restored
-without any authority to send a turn.
+`back` ends the route. A move to another Codex account inside the route, by hand or after a
+limit, keeps the accepted choice, which cannot be pressed again. Only actual starts and ends
+enter route history. Neither pending nor accepted authority survives restart. A declined or
+ended episode can be restored without any authority to send a turn.
 
 The independent switch menu reads `/v1/models`, retaining its last successful answer
 on refresh failure. It disables the current destination and offers the newest model

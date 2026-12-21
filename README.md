@@ -177,7 +177,7 @@ When a model runs out, Quota Pilot tries your [replacement list](docs/configurat
 in order. It skips unavailable models and stops if quota or fit is uncertain.
 If the band asks about Codex, **Use** sends future turns with the full history to the
 named model, including side requests. **Keep current model** declines for this episode.
-**Back** ends the route. The failed turn is never replayed.
+`back` ends the route. The failed turn is never replayed.
 
 Before starting a session, choose a model
 in the Ledger or run `quota-pool --model claude-opus-5-5` to check when to retry. Neither sends

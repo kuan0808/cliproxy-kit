@@ -6,10 +6,10 @@ type Locale = 'en' | 'zh-TW'
 const words = {
   en: {
     ask: 'Quota used up. Switch to Codex?',
-    risk: 'Future turns send the full history and tool data to Codex, including side requests. The cache may rebuild. Back ends the change.',
-    use: 'Use', keep: 'Keep current model', back: 'Back', ok: 'OK',
+    risk: 'Future turns send the full history and tool data to Codex, including side requests. The cache may rebuild. Press “back” to end it.',
+    use: 'Use', keep: 'Keep current model', back: 'back', ok: 'OK',
     accepted: 'Future turns go to Codex', refused: 'Kept current model', expired: 'Choice expired',
-    ended: 'Route ended', suspended: 'Route paused', off: 'Provider changes are off. Use Back to end this route.',
+    ended: 'Route ended', suspended: 'Route paused', off: 'Provider changes are off. Press “back” to end this route.',
     restarted: 'Restarted. Check the current choice.', changed: 'Choice changed. Check again.',
     model: 'Model changed.', rule: 'Replacement order changed.',
     mode: 'Asking is off. Check Settings.', owner: 'Can’t verify this conversation.',

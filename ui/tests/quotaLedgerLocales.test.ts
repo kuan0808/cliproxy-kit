@@ -57,3 +57,27 @@ describe('zh-TW words', () => {
     expect(zhTW.quota_settings.manual_body).toContain('額度列');
   });
 });
+
+// docs/band.md: the band labels the control that ends a route `back`, and 「換回原模型」 in
+// Traditional Chinese; every other language gets the English band. Settings must name the same word.
+describe('Settings name the band control that ends a route', () => {
+  const named = [
+    ['quota_ledger', 'pick_route_leave_back'],
+    ['quota_settings', 'manual_body'],
+    ['quota_settings', 'transfer_resume'],
+  ] as const;
+  for (const [locale, document, word] of [
+    ['en', en, '“back”'],
+    ['ru', ru, '«back»'],
+    ['zh-CN', zhCN, '“back”'],
+    ['zh-TW', zhTW, '「換回原模型」'],
+  ] as const) {
+    test(`${locale} uses ${word}`, () => {
+      for (const [section, key] of named) {
+        const text = (document[section] as Record<string, string>)[key]!;
+        expect(text).toContain(word);
+        expect(text).not.toMatch(/\bBack\b/);
+      }
+    });
+  }
+});

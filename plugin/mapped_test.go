@@ -657,8 +657,8 @@ func addCodex(t *testing.T, s *contractService, name string) {
 }
 
 // A move between Codex accounts inside a chosen route keeps the choice, by hand or when the
-// first account is limited: the route goes on at the new account, a press from before is still
-// refused, and Back still ends it.
+// first account is limited: the route goes on at the new account, the answered Use cannot be
+// pressed again, and back still ends it.
 func TestMappedRouteSurvivesAccountMove(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -718,7 +718,7 @@ func TestMappedRouteSurvivesAccountMove(t *testing.T) {
 			}
 			cmd["command_id"] = "again"
 			if got := mappedBand(t, contractKey, cmd); got.Get(`acks.#(command_id=="again").status`).Str != "rejected" {
-				t.Fatalf("a press from before the route was accepted again: %s", got.Get("acks"))
+				t.Fatalf("the answered Use was applied again: %s", got.Get("acks"))
 			}
 			bandCommand(t, contractKey, "same", "back", "unroute")
 			if f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback"); f.Get("status").Str != "ended" || f.Get("reason").Str != "user" {

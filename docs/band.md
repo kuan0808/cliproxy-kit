@@ -64,7 +64,7 @@ Check the provider and model before choosing.
    need rebuilding. This press is the confirmation.
 2. **Keep current model** declines for this episode. Polling and reopening the band
    leave that choice in place. An expired choice needs a fresh check.
-3. **Back** ends the route, even when provider changes are off.
+3. `back` ends the route, even when provider changes are off.
 
 An expired choice or an ended route stays with its cause until you press **OK**. A route
 ends by itself when it stops qualifying: you changed the model, quota came back, or the

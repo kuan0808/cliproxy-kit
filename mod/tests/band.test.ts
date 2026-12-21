@@ -2713,6 +2713,34 @@ describe('stop reasons', () => {
     expect(top({ ...SNAP, stop: cooling })?.detail).toBe('')
   })
 
+  // docs/band.md: the control that ends a route has one label per locale, whoever started the
+  // route and whatever outcome the session last had.
+  test('the control that ends a route has one label for every route', () => {
+    const q = { provider: 'codex', model: 'gpt-6-sol', source: 'claude-opus-5-5', episode: 'q1' } as const
+    const menu = { provider: 'codex', model: 'gpt-6-sol', auto: false, at: iso(-60_000) }
+    const routes: [string, Snap['sessions'][string]['route'], Snap['sessions'][string]['fallback']][] = [
+      ['a Switch menu route', menu, undefined],
+      ['a menu route after a refused question', menu, { ...q, status: 'refused' }],
+      ['a menu route after an expired question', menu, { ...q, status: 'expired', reason: 'source_available' }],
+      ['a menu route after an ended route', menu, { ...q, status: 'ended', reason: 'user' }],
+      ['a mapped route', menu, { ...q, status: 'accepted' }],
+      ['a paused mapped route', menu, { ...q, status: 'suspended' }],
+    ]
+    for (const [sess, label] of [[SESSION, 'back'], [{ ...SESSION, zhTW: true }, '換回原模型']] as const) {
+      for (const [name, route, fallback] of routes) {
+        const doc: Snap = {
+          ...SNAP,
+          providers: { ...SNAP.providers, codex: { health: 'healthy', credentials: [{ ...SNAP.providers.claude!.credentials[0]!, id: 'codex-x', auth_index: '3', label: 'x•••' }] } },
+          sessions: { s1: { ...SNAP.sessions.s1!, provider: 'codex', model: 'gpt-6-sol', requested_model: 'claude-opus-5-5', auth_id: 'codex-x', route, fallback } },
+        }
+        const facts = bandFacts({
+          snap: doc, bandError: null, now: NOW, sess, cache, ui, models: [], working: false, settings: settingsOf({}), live: { step: null, skew: 0 },
+        }, act)
+        expect([name, facts.controls.unroute?.label]).toEqual([name, label])
+      }
+    }
+  })
+
   // An episode the owner closed by another route has nothing left to check.
   test('a replaced route says it ended, with no invitation to check again', () => {
     const replaced: Snap = {
@@ -3136,7 +3164,7 @@ for (const [lang, [full, short, longOnly]] of [
 }
 
 // Like every other band row, the question is English unless the locale is Traditional Chinese.
-const EN_OFFER = ['Keep current model', 'full history', 'cache', 'Back', 'Kept current model'] as const
+const EN_OFFER = ['Keep current model', 'full history', 'cache', '“back”', 'Kept current model'] as const
 for (const [lang, [keep, history, cache, back, kept]] of [
   ['en', EN_OFFER], ['zh-CN', EN_OFFER], ['ru', EN_OFFER],
   ['zh-TW', ['沿用目前模型', '完整對話紀錄', '快取', '換回原模型', '已沿用目前模型']],

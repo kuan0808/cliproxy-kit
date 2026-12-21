@@ -277,7 +277,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     pool: all && poolView ? { ...all, caption: nextUp(poolView, poolCurrent, now, acct?.session) } : null,
     controls: {
       switch: canSwitch ? { key: 'switch', label: 'switch', run: () => act.ui({ confirm: ui.confirm === 'switch' ? '' : 'switch', switchStep: '' }) } : undefined,
-      unroute: saved && canSend ? { key: 'unroute', label: acct?.session.fallback ? offerWords(sess).back : 'back', run: () => pick(unroute) } : undefined,
+      unroute: saved && canSend ? { key: 'unroute', label: offerWords(sess).back, run: () => pick(unroute) } : undefined,
       quota: sess.proxied ? { key: 'quota', label: 'quota', run: act.quota } : { key: 'settings', label: 'settings', run: act.settings },
     },
     extra: extraRow(i, act, acct, model),
