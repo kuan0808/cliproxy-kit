@@ -2998,6 +2998,7 @@ for (const [lang, words] of [
     changed: [
       ['extra_main_uncovered', 'Allow this model in Settings'], ['extra_pick_unjoined', "Couldn't verify the last request"],
       ['ambiguous', 'Shared conversation. Use a new one.'], ['included_service', 'Included quota available'],
+      ['extra_other_provider', 'This conversation is now routed to another provider'],
     ],
   }],
   ['zh_TW.UTF-8', {
@@ -3009,6 +3010,7 @@ for (const [lang, words] of [
     changed: [
       ['extra_main_uncovered', '請先在設定中允許這個模型'], ['extra_pick_unjoined', '無法確認上一輪請求'],
       ['ambiguous', '多個用戶端共用這段對話，請另開對話'], ['included_service', '尚有方案額度'],
+      ['extra_other_provider', '這段對話目前改走其他供應商'],
     ],
   }],
 ] as const) {

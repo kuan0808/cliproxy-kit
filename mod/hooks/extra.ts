@@ -6,6 +6,7 @@ import { W } from './wording'
 type Locale = 'en' | 'zh-TW' | 'zh-CN' | 'ru'
 const copy = new Map<string, string[]>([
   ['model_changed', ['Send a turn on this model first', '請先用這個模型送出一輪', '请先用这个模型发送一轮', 'Сначала отправьте запрос этой модели']],
+  ['extra_other_provider', ['This conversation is now routed to another provider', '這段對話目前改走其他供應商', '这段对话目前改走其他供应商', 'Этот диалог теперь идёт через другого провайдера']],
   ['extra_model_variant', ['This variant is unsupported', '此模型版本不支援單次指定', '此模型版本不支持单次指定', 'Этот вариант модели не поддерживается']],
   ['extra_model_uncovered', ['Another model in this turn lacks permission', '這一輪有其他模型尚未授權', '这一轮有其他模型尚未授权', 'Нет разрешения для другой модели этого запроса']],
   ['extra_main_uncovered', ['Allow this model in Settings', '請先在設定中允許這個模型', '请先在设置中允许这个模型', 'Разрешите модель в настройках']],
@@ -25,7 +26,6 @@ const copy = new Map<string, string[]>([
   ['not_applied', ['Not applied', '未套用', '未应用', 'Не применено']],
   ['invalid_command', ['Not applied: the model changed. Check again.', '未套用：模型已變更，請重新確認', '未应用：模型已更改，请重新确认', 'Не применено: модель изменилась. Проверьте ещё раз.']],
   ['unknown_account', ['Not applied: account not found', '未套用：找不到這個帳號', '未应用：找不到这个账号', 'Не применено: аккаунт не найден']],
-  ['other_provider', ['Not applied: account is for another provider', '未套用：這個帳號屬於其他服務', '未应用：这个账号属于其他服务', 'Не применено: аккаунт другого сервиса']],
   ['command_id_reused', ['Not applied: command already used', '未套用：這個指令編號已用過', '未应用：这个命令编号已用过', 'Не применено: команда уже использована']],
   ['unsupported_action', ['Not applied: unsupported command', '未套用：不支援這個指令', '未应用：不支持这个命令', 'Не применено: команда не поддерживается']],
   ['not_owned', ['Not applied: this client does not own the conversation', '未套用：這段對話不屬於這個用戶端', '未应用：这段对话不属于这个客户端', 'Не применено: диалог не принадлежит этому клиенту']],
@@ -60,7 +60,7 @@ export function identifyClient(sess: SessionInfo, acct: SessionAccount | null) {
 
 // What a receipt the proxy rejected says: the reason in words, never unconfirmed.
 const rejected = new Set(['stale_generation', 'account_unavailable', 'ambiguous', 'invalid_command', 'unknown_account',
-  'other_provider', 'command_id_reused', 'unsupported_action', 'not_owned', 'extra_pick_unjoined',
+  'extra_other_provider', 'command_id_reused', 'unsupported_action', 'not_owned', 'extra_pick_unjoined',
   'extra_request_unverified', 'extra_model_variant', 'extra_scope_inactive', 'extra_model_uncovered',
   'extra_main_uncovered', 'included_service', 'included_unknown', 'extra_unavailable'])
 

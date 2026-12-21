@@ -1583,7 +1583,8 @@ if a manual rule covers every named model on the same verified account for that 
 The plugin checks the last joined main request, the serving registry for that model and fresh
 readings. Unrelated seats do not veto the offer. A prior automatic replacement, or a turn it
 yielded, can establish the observed original literal for a new native turn. Its rewritten pick
-cannot use the choice.
+cannot use the choice. A conversation whose next turn goes to another provider gets
+`extra_other_provider`.
 
 Both owned surfaces carry `extra_usage` and `cancel_preference`. Send the canonical Claude
 `session` on `/session` or raw session ID on `/band` with the corresponding command header,

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 func TestBandManualOffer(t *testing.T) {
@@ -177,5 +179,46 @@ func TestRefusedPreferenceNamesWhatChanged(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A conversation that accepted a mapped Codex replacement is told it now runs on another
+// provider, never that its Claude model variant is unsupported, on the read and on submit.
+func TestPreferenceOnAnotherProvider(t *testing.T) {
+	f, before := manualFixture(t)
+	f.s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "c", Provider: "claude"}, {ID: "codex-a", Provider: "codex"}})
+	f.s.UpdateRegistry([]Registered{{ID: "a", Provider: "claude", Models: []string{xOpus, xSonnet}}, {ID: "b", Provider: "claude", Models: []string{xOpus, xSonnet}},
+		{ID: "c", Provider: "claude", Models: []string{xOpus, xSonnet}}, {ID: "codex-a", Provider: "codex", Models: []string{sol}}})
+	codexWeek(f.s, f.c, "codex-a", 50)
+	cfg := f.s.Config()
+	cfg.ReplacementOrder = map[string][]policy.Target{"claude:*": {ask(sol)}}
+	cfg.Transfer = TransferSuggest
+	f.s.SetConfig(cfg)
+	v := f.band(nil).Sessions["s1"]
+	if v.ExtraOffer.ReasonCode != "conditional" || v.Fallback == nil || v.Fallback.Model != sol {
+		t.Fatalf("setup: offer %+v, question %+v", v.ExtraOffer, v.Fallback)
+	}
+	q := v.Fallback
+	acks := f.band(&Command{CommandID: "use", Session: "s1", BootID: before.BootID, Generation: v.Generation, Action: UseOffer,
+		Provider: q.Provider, Model: q.Model, Source: q.Source, Episode: q.Episode}).Acks
+	if acks[len(acks)-1].Status != "applied" {
+		t.Fatalf("accept: %+v", acks[len(acks)-1])
+	}
+	v = f.band(nil).Sessions["s1"]
+	if v.Provider != "codex" || v.ExtraOffer.ReasonCode != extraOtherProvider || len(v.ExtraOffer.Targets) != 0 {
+		t.Fatalf("routed offer %+v on %s", v.ExtraOffer, v.Provider)
+	}
+	submit := func(id string, g *uint64) string {
+		a := f.s.Owned("claude:s1", clientID("test-owner"), xScope, &OwnedCommand{CommandID: id, Action: ExtraUsageAction,
+			Session: "claude:s1", BootID: before.BootID, Generation: g, Account: before.AuthID, Model: xOpus}).Ack
+		return a.Status + "/" + a.Reason
+	}
+	// The route moved the conversation, so a choice read before it is stale; one read after it
+	// names the provider.
+	if got := submit("read-before", before.Generation); got != "rejected/"+OwnedStale {
+		t.Fatalf("choice read before the route: %s", got)
+	}
+	if got := submit("read-after", v.Generation); got != "rejected/"+extraOtherProvider {
+		t.Fatalf("choice on the route: %s", got)
 	}
 }

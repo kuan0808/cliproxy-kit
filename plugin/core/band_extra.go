@@ -18,8 +18,12 @@ type BandExtraOffer struct {
 	ReasonCode string   `json:"reason_code,omitempty"`
 }
 
-// extraMainUncovered: no manual rule allows the conversation's own model.
-const extraMainUncovered = "extra_main_uncovered"
+const (
+	// extraMainUncovered: no manual rule allows the conversation's own model.
+	extraMainUncovered = "extra_main_uncovered"
+	// extraOtherProvider: the conversation's next turn goes to another provider.
+	extraOtherProvider = "extra_other_provider"
+)
 
 func (x *Selectors) forScope(scope string) string {
 	x.mu.Lock()
@@ -67,6 +71,10 @@ func (s *State) bandExtraLocked(sess *session, v *SessionView, now time.Time) *B
 	if !slices.ContainsFunc(s.cfg.ClaudeExtraUsage, func(r policy.PayerRule) bool { return r.Manual }) {
 		return out
 	}
+	if v.Provider != "claude" {
+		out.ReasonCode = extraOtherProvider
+		return out
+	}
 	x := sess.extraRequest
 	if x == nil || x.shared || x.identity.Scope != sess.Principal {
 		out.ReasonCode = ExtraUnjoined
@@ -88,7 +96,7 @@ func (s *State) bandExtraLocked(sess *session, v *SessionView, now time.Time) *B
 		out.ReasonCode = check.ReasonCode
 		return out
 	}
-	if v.Provider != "claude" || model != x.model || x.routed {
+	if model != x.model || x.routed {
 		out.ReasonCode = ExtraVariant
 		return out
 	}

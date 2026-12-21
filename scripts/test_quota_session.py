@@ -401,6 +401,7 @@ for cancelling in (False, True):
                            ('extra_pick_unjoined', "Couldn't verify the last request", '無法確認上一輪請求'),
                            ('ambiguous', 'Shared conversation. Use a new one.', '多個用戶端共用這段對話，請另開對話'),
                            ('included_service', 'Included quota available', '尚有方案額度'),
+                           ('extra_other_provider', 'This conversation is now routed to another provider', '這段對話目前改走其他供應商'),
                            ('invalid_command', 'Not applied: the model changed. Check again.', '未套用：模型已變更，請重新確認')]:
         mismatch = 'rejected:' + reason
         for lang, message in (('en_US.UTF-8', en), ('zh_TW.UTF-8', zh)):
@@ -412,6 +413,18 @@ for cancelling in (False, True):
     check(modes == ['identify'] and code == 0 and 'sel-' + 'e' * 24 in out and seen[0][-1] is None, 'identify')
     code, out, err = run('show', '--session', SESSION)
     check(modes == ['view'] and 'sel-' not in out and ('Pending' in out if cancelling else f'prefer {B}' in out), 'passive result')
+
+# A conversation on another provider's route, or on an unsupported Claude variant, says which.
+for provider, reason, en, zh in [('codex', 'extra_other_provider', 'This conversation is now routed to another provider', '這段對話目前改走其他供應商'),
+                                 ('claude', 'extra_model_variant', 'This variant is unsupported', '此模型版本不支援單次指定')]:
+    offered = preference_reply(None)
+    offered['session']['provider'] = provider
+    offered['session']['extra_offer'] = {'selector': 'sel-' + 'e' * 24, 'reason_code': reason}
+    answers[BASE + 'session'] = (200, offered)
+    for lang, message in (('en_US.UTF-8', en), ('zh_TW.UTF-8', zh)):
+        code, out, err = run('prefer', B, '--session', SESSION, env={**ENV, 'LANG': lang}, tty_answer=b'yes\n')
+        check(code == 1 and out.strip().endswith('quota-session: ' + message) and len(seen) == 1 and seen[0][-1] is None,
+              f'{reason} read in {lang}: {code} {out!r}')
 
 # A conversation another client was also served under names no client reference.
 contested = preference_reply(None)
