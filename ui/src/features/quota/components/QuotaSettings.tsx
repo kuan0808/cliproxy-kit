@@ -1140,7 +1140,9 @@ function Replacements({
           <p>{t('quota_settings.manual_body')}</p>
         </details>
       )}
-      {provider === 'codex' && <p className={styles.muted}>{t('quota_settings.new_conversation')}</p>}
+      {provider === 'codex' && (
+        <p className={styles.muted}>{t('quota_settings.new_conversation')}</p>
+      )}
     </section>
   );
 }
