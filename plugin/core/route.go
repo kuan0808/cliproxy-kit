@@ -594,12 +594,12 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 		if in.OfferRegistry != nil {
 			s.installRegistryLocked(in.OfferRegistry)
 		}
-		reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, need, in.Facts, in.OfferUnread, now)
+		reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, need, in.Facts, in.OfferUnread || s.registryUnread, now)
+		if (reason == StepTransferOff || reason == offerUnread) && s.transferOffLocked(root, r) {
+			reason = ""
+		}
 		if reason == offerUnread {
 			return InterceptDecision{Terminate: true, Message: "quota-pilot: cannot read the Codex model registrations now. Try again."}
-		}
-		if reason == StepTransferOff && s.transferOffLocked(root, r) {
-			reason = ""
 		}
 		if reason != "" {
 			if reason == StepTooLong {

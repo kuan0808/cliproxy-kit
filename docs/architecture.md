@@ -397,8 +397,10 @@ The press and the before-auth interceptor each read `host.auth.models` directly.
 A missing or unreadable registration cannot authorize a transfer from a cached list.
 An unanswered read refuses only that **Use** or request and ends no choice; **Keep current model**
 still applies. A failed live read leaves the shared registry as it was. A refresh that gets no
-answer empties it, so the serving view, payer and account checks fail closed as before; only a
-pending question waits for the next answer, and it still expires when its own window passes.
+answer empties it, so the serving view, payer and account checks fail closed as before. A
+pending question and an accepted choice wait for the next answer instead: the question still
+expires when its own window passes, a running route's next request reads the registry live, and
+a route paused by Off stays paused.
 A changed choice expires and stays on the band until **OK** or a new episode. A refusal
 or `back` suppresses the same question across polls and restart. A confirmed refill or
 new quota cycle ends the episode; the answer then no longer suppresses a later question,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -824,5 +825,73 @@ func TestMappedRegistryReadFails(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A route paused by Off waits out a refresh that got no registration answer: the turn gets the
+// Off stop and reaches no upstream, the route stays paused, and back or turning routes on again
+// decides as before, with no refresh in between.
+func TestMappedPausedRouteWaitsOutUnreadRegistry(t *testing.T) {
+	for _, then := range []string{"back", "resume"} {
+		t.Run(then, func(t *testing.T) {
+			s, calls := mappedSession(t)
+			if mappedBand(t, contractKey, mappedPress(t, "use")).Get("acks.0.status").Str != "applied" {
+				t.Fatal("choice unavailable")
+			}
+			mode := transferFixture{t: t}
+			mode.load(strings.ReplaceAll(modeSettings("off"), transferAlert, contractCodexModel))
+			var down atomic.Bool
+			host := callHost
+			callHost = func(method string, payload any) (json.RawMessage, error) {
+				if method == pluginabi.MethodHostAuthModels && down.Load() {
+					return nil, fmt.Errorf("host reloading")
+				}
+				return host(method, payload)
+			}
+			down.Store(true)
+			readServed()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.url+messages, strings.NewReader(mainClaude))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header = nativeHeaders(messages, contractKey)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "Routes to another provider are off in the policy.") {
+				t.Fatalf("paused turn answered %d %s", resp.StatusCode, body)
+			}
+			v := mappedBand(t, contractKey, nil).Get("sessions.same")
+			if v.Get("fallback.status").Str != "suspended" || !v.Get("route").Exists() || calls.Load() != 1 {
+				t.Fatalf("after the paused turn the band shows %s, writes %d", v, calls.Load())
+			}
+			switch then {
+			case "back":
+				bandCommand(t, contractKey, "same", "back", "unroute")
+				f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback")
+				if f.Get("status").Str != "ended" || f.Get("reason").Str != "user" {
+					t.Fatalf("back shows %s", f)
+				}
+				down.Store(false)
+				sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
+				if got := s.servedBy(t, 2); got == "X" || got == "" || calls.Load() != 2 {
+					t.Fatalf("after back the turn went to %q, writes %d", got, calls.Load())
+				}
+			case "resume":
+				down.Store(false)
+				mode.load(strings.ReplaceAll(modeSettings("manual"), transferAlert, contractCodexModel))
+				sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
+				if got := s.servedBy(t, 2); got != "X" || calls.Load() != 2 {
+					t.Fatalf("once routes are on again the turn went to %q, writes %d", got, calls.Load())
+				}
+				if got := mappedBand(t, contractKey, nil).Get("sessions.same.fallback.status").Str; got != "accepted" {
+					t.Fatalf("resumed route shows %q", got)
+				}
+			}
+		})
 	}
 }
