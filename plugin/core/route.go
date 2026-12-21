@@ -576,7 +576,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 		(!routed || r.Provider != "codex" || r.Model != in.Model) {
 		return changed
 	}
-	if routed && r.episode != "" && !s.transferOffLocked(root, r) {
+	if routed && r.episode != "" && (!s.transferOffLocked(root, r) || !s.offerAcceptedLocked(root, r)) {
 		if in.OfferRegistry != nil {
 			s.registry = registrations(in.OfferRegistry)
 		}

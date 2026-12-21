@@ -566,3 +566,24 @@ func TestMappedEndedNotPaused(t *testing.T) {
 		t.Fatalf("band shows %s, want ended with rule_changed", f)
 	}
 }
+
+// An episode that ended while provider changes are off leaves no route behind:
+// the next request reaches the model it asked for.
+func TestMappedEndedWhileOff(t *testing.T) {
+	s, calls := mappedSession(t)
+	cmd := mappedPress(t, "use")
+	mappedBand(t, contractKey, cmd)
+	(&transferFixture{t: t}).load(strings.ReplaceAll(modeSettings("off"), transferAlert, contractCodexModel))
+	if f := mappedBand(t, contractKey, nil).Get("sessions.same.fallback"); f.Get("status").Str != "suspended" {
+		t.Fatalf("band shows %s, want suspended", f)
+	}
+	readMappedWeek(s.id("A"), 50)
+	sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
+	if got := s.servedBy(t, 2); got == "X" || got == "" || calls.Load() != 2 {
+		t.Fatalf("served by %q, writes %d", got, calls.Load())
+	}
+	v := mappedBand(t, contractKey, nil).Get("sessions.same")
+	if v.Get("route").Exists() || v.Get("fallback.status").Str != "ended" || v.Get("fallback.reason").Str != "source_available" {
+		t.Fatalf("band shows %s, want the route removed and ended with source_available", v)
+	}
+}
