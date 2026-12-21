@@ -816,11 +816,11 @@ func TestMappedRegistryReadFails(t *testing.T) {
 						t.Fatalf("the crossing reached upstream: %d writes", calls.Load())
 					}
 					down.Store(false)
-					readServed()
 					sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
 					if got := s.servedBy(t, 2); got != "X" || calls.Load() != 2 {
 						t.Fatalf("once the host answers the route served on %q, writes %d", got, calls.Load())
 					}
+					registered(true)
 				}
 			})
 		}

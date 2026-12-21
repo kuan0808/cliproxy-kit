@@ -176,7 +176,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	// request, so Intercept stops it instead of letting it fall back to the original model.
 	if r.Model != "" {
 		if r.episode != "" {
-			if reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, input.need, in.Facts, false, now); reason != "" {
+			if reason := s.checkOfferLocked(root, r, in.Identity, in.RequestedModel, input.need, in.Facts, s.registryUnread, now); reason != "" && reason != offerUnread {
 				if reason == StepTooLong {
 					_, note := s.heldRouteLocked(root, r, true, input.need)
 					s.noteLocked(sess, note)
