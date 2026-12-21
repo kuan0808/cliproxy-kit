@@ -2994,12 +2994,14 @@ for (const [lang, words] of [
     restarted: 'Unconfirmed. Check status.',
     unanswered: 'Unconfirmed. Check status.',
     refused: 'Unconfirmed. Check status.',
+    rejected: 'Not applied: the model changed. Check again.',
   }],
   ['zh_TW.UTF-8', {
     sending: '傳送中…',
     restarted: '尚未確認，請查看狀態',
     unanswered: '尚未確認，請查看狀態',
     refused: '尚未確認，請查看狀態',
+    rejected: '未套用：模型已變更，請重新確認',
   }],
 ] as const) {
   test(lang + ' tells every outcome of a press in the row\'s one language', async ($, on) => {
@@ -3044,7 +3046,17 @@ for (const [lang, words] of [
     }
     await press()
     expect(await look()).toContain(words.refused)
-    expect(commands).toHaveLength(3)
+    // A receipt that answers this very command says it was not applied, and why.
+    duringFetch = async url => {
+      if (url.endsWith('/band') && commands.length === 4) snapshot = {
+        ...snapshot, sequence: 3,
+        acks: [{ command_id: commands[3]!.command_id!, action: 'extra_usage', session: 's1', account: payer.id,
+          model: selectedModel, status: 'rejected', reason: 'invalid_command', generation: 1, at: iso(0) }],
+      }
+    }
+    await press()
+    expect(await look()).toContain(words.rejected)
+    expect(commands).toHaveLength(4)
     expect(shown.filter(Boolean).length).toBeGreaterThan(8)
     for (const text of shown) {
       if (zh) expect(latin(text), text).toBe(false)

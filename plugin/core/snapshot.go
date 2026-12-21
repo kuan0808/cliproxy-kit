@@ -917,6 +917,9 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	var answer *Ack
 	if cmd != nil {
 		a := OwnedAck{CommandID: cmd.CommandID, Status: "rejected", Reason: reason, At: now.UTC()}
+		if cmd.preference() {
+			a.Action, a.Model, a.Account, a.ChoiceID = cmd.Action, cmd.Model, cmd.AuthID, cmd.ChoiceID
+		}
 		if reason == "" && (cmd.Session != session || !cmd.preference() && cmd.Action != UseOffer && cmd.Action != KeepModel) {
 			a.Reason = OwnedInvalid
 		} else if reason == "" && !cmd.preference() && !bandSelectionMatches(model, cmd.Source) {

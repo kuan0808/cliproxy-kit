@@ -22,6 +22,13 @@ const copy = new Map<string, string[]>([
   ['account_unavailable', ['Choose another account', '請選擇其他帳號', '请选择其他账号', 'Выберите другой аккаунт']],
   ['stale_generation', ['Conversation changed. Check again.', '對話已變更，請重新確認', '对话已更改，请重新确认', 'Диалог изменился. Проверьте ещё раз.']],
   ['unconfirmed', ['Unconfirmed. Check status.', '尚未確認，請查看狀態', '尚未确认，请查看状态', 'Нет подтверждения. Проверьте статус.']],
+  ['not_applied', ['Not applied', '未套用', '未应用', 'Не применено']],
+  ['invalid_command', ['Not applied: the model changed. Check again.', '未套用：模型已變更，請重新確認', '未应用：模型已更改，请重新确认', 'Не применено: модель изменилась. Проверьте ещё раз.']],
+  ['unknown_account', ['Not applied: account not found', '未套用：找不到這個帳號', '未应用：找不到这个账号', 'Не применено: аккаунт не найден']],
+  ['other_provider', ['Not applied: account is for another provider', '未套用：這個帳號屬於其他服務', '未应用：这个账号属于其他服务', 'Не применено: аккаунт другого сервиса']],
+  ['command_id_reused', ['Not applied: command already used', '未套用：這個指令編號已用過', '未应用：这个命令编号已用过', 'Не применено: команда уже использована']],
+  ['unsupported_action', ['Not applied: unsupported command', '未套用：不支援這個指令', '未应用：不支持这个命令', 'Не применено: команда не поддерживается']],
+  ['not_owned', ['Not applied: this client does not own the conversation', '未套用：這段對話不屬於這個用戶端', '未应用：这段对话不属于这个客户端', 'Не применено: диалог не принадлежит этому клиенту']],
   ['superseded', ['Replaced', '已改選', '已改选', 'Выбор заменён']],
   ['cancelled', ['Cancelled', '已取消', '已取消', 'Отменено']],
   ['skipped', ['Skipped', '已略過', '已跳过', 'Пропущено']],
@@ -51,10 +58,17 @@ export function identifyClient(sess: SessionInfo, acct: SessionAccount | null) {
   return { label: words(sess.clientLocale ?? 'en', 'identify'), reference: offer.selector }
 }
 
+// What a receipt the proxy rejected says: the reason in words, never unconfirmed.
+const rejected = new Set(['stale_generation', 'account_unavailable', 'ambiguous', 'invalid_command', 'unknown_account',
+  'other_provider', 'command_id_reused', 'unsupported_action', 'not_owned'])
+
 export function extraNotices(p: Pending) {
   const locale = p.extra ?? 'en'
   const unknown = words(locale, 'unconfirmed')
-  return { sending: words(locale, 'sending'), refused: unknown, restarted: unknown, unanswered: unknown }
+  return {
+    sending: words(locale, 'sending'), refused: unknown, restarted: unknown, unanswered: unknown,
+    rejected: (reason: string | undefined) => words(locale, reason && rejected.has(reason) ? reason : 'not_applied'),
+  }
 }
 
 export const sendingText = (p: Pending) => (p.extra ? extraNotices(p).sending : W.sending(p.text))

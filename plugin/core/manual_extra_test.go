@@ -537,3 +537,27 @@ func TestReservedTurnDoesNotOfferOrTakeAReplacement(t *testing.T) {
 		t.Fatalf("reserved pick: %+v", d)
 	}
 }
+
+// A preference the owner check refuses is still answered as that command, so a client can say it
+// was not applied instead of leaving the outcome unknown.
+func TestRefusedPreferenceAnswersItsCommand(t *testing.T) {
+	f, cmd := manualFixture(t)
+	owned := OwnedCommand{CommandID: "other", Action: ExtraUsageAction, Session: "claude:s1", BootID: cmd.BootID,
+		Generation: cmd.Generation, Account: cmd.AuthID, Model: xOpus}
+	a := f.s.Owned("claude:s1", clientID("test-owner"), "another-scope", &owned).Ack
+	if a == nil || a.Status != "rejected" || a.Reason != OwnedNotOwned || a.Action != ExtraUsageAction ||
+		a.Account != cmd.AuthID || a.Model != xOpus || a.CommandID != "other" {
+		t.Fatalf("owned rejection: %+v", a)
+	}
+	acks := f.s.Band("s1", xOpus, clientID("test-owner"), "another-scope", &cmd).Acks
+	if len(acks) == 0 {
+		t.Fatal("band answered nothing")
+	}
+	b := acks[len(acks)-1]
+	if b.Status != "rejected" || b.Reason != OwnedNotOwned || b.Action != ExtraUsageAction || b.Account != cmd.AuthID || b.Model != xOpus {
+		t.Fatalf("band rejection: %+v", b)
+	}
+	if f.band(nil).Sessions["s1"].ExtraChoice != nil {
+		t.Fatal("refused command made a choice")
+	}
+}

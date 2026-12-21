@@ -328,6 +328,13 @@ PREFERENCE = {
     'account_unavailable': ('Choose another account', '請選擇其他帳號', '请选择其他账号', 'Выберите другой аккаунт'),
     'stale_generation': ('Conversation changed. Check again.', '對話已變更，請重新確認', '对话已更改，请重新确认', 'Диалог изменился. Проверьте ещё раз.'),
     'unconfirmed': ('Unconfirmed. Check status.', '尚未確認，請查看狀態', '尚未确认，请查看状态', 'Нет подтверждения. Проверьте статус.'),
+    'not_applied': ('Not applied', '未套用', '未应用', 'Не применено'),
+    'invalid_command': ('Not applied: the model changed. Check again.', '未套用：模型已變更，請重新確認', '未应用：模型已更改，请重新确认', 'Не применено: модель изменилась. Проверьте ещё раз.'),
+    'unknown_account': ('Not applied: account not found', '未套用：找不到這個帳號', '未应用：找不到这个账号', 'Не применено: аккаунт не найден'),
+    'other_provider': ('Not applied: account is for another provider', '未套用：這個帳號屬於其他服務', '未应用：这个账号属于其他服务', 'Не применено: аккаунт другого сервиса'),
+    'command_id_reused': ('Not applied: command already used', '未套用：這個指令編號已用過', '未应用：这个命令编号已用过', 'Не применено: команда уже использована'),
+    'unsupported_action': ('Not applied: unsupported command', '未套用：不支援這個指令', '未应用：不支持这个命令', 'Не применено: команда не поддерживается'),
+    'not_owned': ('Not applied: this client does not own the conversation', '未套用：這段對話不屬於這個用戶端', '未应用：这段对话不属于这个客户端', 'Не применено: диалог не принадлежит этому клиенту'),
     'superseded': ('Replaced', '已改選', '已改选', 'Выбор заменён'),
     'cancelled': ('Cancelled', '已取消', '已取消', 'Отменено'),
     'skipped': ('Skipped', '已略過', '已跳过', 'Пропущено'),
@@ -345,6 +352,11 @@ PREFERENCE = {
     'confirm': ('Confirm?', '確認嗎？', '确认吗？', 'Подтвердить?'),
     'unchanged': ('No command sent.', '未送出指令。', '未发送命令。', 'Команда не отправлена.'),
 }
+
+# What a receipt the proxy rejected says: the reason in words, never unconfirmed.
+REJECTED = ('stale_generation', 'account_unavailable', 'ambiguous', 'invalid_command', 'unknown_account',
+            'other_provider', 'command_id_reused', 'unsupported_action', 'not_owned')
+
 
 def words(key):
     locale = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG', '')
@@ -386,11 +398,13 @@ def preference(proxy, session, verb, want):
     doc = proxy.session(session, preference='identify' if verb == 'identify' else 'view')
     v = doc.get('session')
     if not isinstance(v, dict) or v.get('id') != session:
-        raise Fail(words('owner'), 1)
+        raise Fail(words('ambiguous' if doc.get('reason') == 'ambiguous' else 'owner'), 1)
     offer = v.get('extra_offer') or {}
     if not isinstance(offer, dict):
         raise Fail(words('unconfirmed'))
     if verb == 'identify':
+        if offer.get('reason_code') == 'ambiguous':
+            raise Fail(words('ambiguous'), 1)
         ref = offer.get('selector')
         if not isinstance(ref, str) or not re.fullmatch('sel-[a-f0-9]{24}', ref):
             raise Fail(words('owner'), 1)
@@ -438,12 +452,14 @@ def preference(proxy, session, verb, want):
     except Fail:
         raise Fail(words('unconfirmed')) from None
     ack, current = after.get('ack'), after.get('session')
-    if (after.get('boot_id') != boot or not isinstance(current, dict) or current.get('id') != session or
-            not isinstance(ack, dict) or any(ack.get(k) != command.get(k) for k in
+    if (after.get('boot_id') != boot or not isinstance(ack, dict) or any(ack.get(k) != command.get(k) for k in
             ('action', 'account', 'model', 'command_id', 'choice_id'))):
         raise Fail(words('unconfirmed'))
     if ack.get('status') == 'rejected':
-        raise Fail(words(ack.get('reason')), 1)
+        reason = ack.get('reason')
+        raise Fail(words(reason if reason in REJECTED else 'not_applied'), 1)
+    if not isinstance(current, dict) or current.get('id') != session:
+        raise Fail(words('unconfirmed'))
     result = current.get('extra_choice')
     issued = instant(ack.get('at'))
     generated = instant(after.get('generated_at'))

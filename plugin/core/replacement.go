@@ -113,6 +113,8 @@ type Replacement struct {
 	chosen *policy.Target
 	// spent: every account known to serve the model is known used up.
 	spent bool
+	// reserved: the owner's one-turn preference, not an automatic rule, serves the model.
+	reserved bool
 }
 
 // ReplacementStep is one destination of the order as the walk met it.
@@ -227,8 +229,11 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 	}
 	if in.provider == "claude" && len(s.cfg.ClaudeExtraUsage) > 0 {
 		seats, why := s.payerSeatsLocked(in.model, now)
-		if why == "" && (s.pendingPayerLocked(in, seats, now) || s.routeExtraLocked(in, seats, now)) {
-			return end(ReplaceExtraServes, nil)
+		if why == "" {
+			w.reserved = s.pendingPayerLocked(in, seats, now)
+			if w.reserved || s.routeExtraLocked(in, seats, now) {
+				return end(ReplaceExtraServes, nil)
+			}
 		}
 	}
 	for i, t := range order {
@@ -379,9 +384,9 @@ func (s *State) preRouteLocked(root string, in walkInput, readFailed bool, now t
 		if !r.current(s.cfg) {
 			plan.end = "policy"
 		} else if r.Auto && in.notMain == "" {
-			// An active automatic fallback yields for this execution alone.
+			// An active automatic fallback yields to a one-turn reservation alone.
 			if !readFailed && len(s.cfg.ClaudeExtraUsage) > 0 {
-				if w := s.replacementLocked(in, now); w.ReasonCode == ReplaceExtraServes {
+				if w := s.replacementLocked(in, now); w.reserved {
 					return routePlan{walk: w}
 				}
 			}

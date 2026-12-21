@@ -1581,8 +1581,9 @@ cannot identify a client or authorize a choice. The reference stays out of ordin
 The verified owner sees an `extra_offer` with `reason_code: conditional` and opaque `targets` only
 if a manual rule covers every named model on the same verified account for that caller.
 The plugin checks the last joined main request, the serving registry for that model and fresh
-readings. Unrelated seats do not veto the offer. A prior automatic replacement can establish
-the observed original literal for a new native turn. Its rewritten pick cannot use the choice.
+readings. Unrelated seats do not veto the offer. A prior automatic replacement, or a turn it
+yielded, can establish the observed original literal for a new native turn. Its rewritten pick
+cannot use the choice.
 
 Both owned surfaces carry `extra_usage` and `cancel_preference`. Send the canonical Claude
 `session` on `/session` or raw session ID on `/band` with the corresponding command header,
@@ -1592,7 +1593,10 @@ Only the owner with the accepted scope and correlated main success can act. A ne
 supersedes the previous one. Cancellation and reservation use the same lock. A late cancellation
 cannot affect another choice. Switch has no payer authority.
 
-Match the receipt to the command, boot and conversation. An applied preference acknowledges
+Match the receipt to the command, boot and conversation. A rejected receipt echoes the command's
+`action`, `account`, `model` and `choice_id`, even when the owner check refuses it, so both
+surfaces say **Not applied** with the reason. Only a missing or mismatched receipt is
+**Unconfirmed**. An applied preference acknowledges
 `conditional` with server time `at` and `expires_at` ten minutes later. A replay returns the
 original receipt without extending the deadline. Nothing is sent upstream and no binding moves.
 The band and terminal read the same `extra_choice` with account, model, command ID, deadline
@@ -1604,7 +1608,8 @@ invalidates authority. A restart requires fresh identification and a new command
 The one pre-route decision takes included service first, including low or uncertain evidence.
 A valid reservation can hold the original model for this execution ahead of an automatic
 preference or replacement, even if an automatic route already exists. An automatic payer
-needs a matching serving seat and fresh evidence to defer a replacement. Neither prediction
+needs a matching serving seat and fresh evidence to defer a replacement. It never takes turns
+back from an active automatic route; only a reservation makes that route yield. Neither prediction
 can know the actual offer. A miss creates no new request.
 
 Only the next main execution on the same root can claim it at its first pick. Titles, children and

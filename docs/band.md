@@ -37,7 +37,8 @@ This works before the first rule. Shared conversations cannot identify a single 
 **Prefer** appears between turns for a verified client with permission for every named model
 on one account. The accounts serving the model must have used up their included quota.
 The offer is conditional. The proxy checks the actual candidates and standard mode at selection.
-Use **Cancel preference** while pending. The result also appears in
+Use **Cancel preference** while pending. A refused press says **Not applied** with the reason;
+**Unconfirmed** means no matching receipt came back. The result also appears in
 [`quota-session show` and `watch`](clients.md#in-a-terminal). **OK** hides it locally.
 The preference uses English, Traditional Chinese, Simplified Chinese or Russian.
 

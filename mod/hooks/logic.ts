@@ -538,12 +538,13 @@ export function settlePending(pending: readonly Pending[], snap: Snap | null, no
     } else if (ack && extra) {
       // The owner's live choice, never a replayed acknowledgement, says what is pending.
       const r = p.receipt
-      const matches = r && snap?.boot_id === p.boot && ack.session === r.session &&
+      const same = r && snap?.boot_id === p.boot && ack.session === r.session &&
         ack.action === r.action && ack.account === r.fields.auth_id && ack.model === r.fields.model &&
-        ack.generation === r.generation && ack.choice_id === r.fields.choice_id
-      notice = matches && ack.status === 'applied' && (r.action === 'cancel_preference' || ack.reason === 'conditional')
+        ack.choice_id === r.fields.choice_id
+      notice = same && ack.generation === r.generation && ack.status === 'applied' &&
+        (r.action === 'cancel_preference' || ack.reason === 'conditional')
         ? { text: '', isError: false }
-        : { text: extra.refused, isError: true }
+        : { text: same && ack.status === 'rejected' ? extra.rejected(ack.reason) : extra.refused, isError: true }
     } else if (ack) {
       notice = ack.status === 'applied' ? { text: W.done(p.text), isError: false, lifeMs: DONE_MS } : { text: W.refused(p.text, ack.reason), isError: true }
     } else if (snap && snap.boot_id !== p.boot) {

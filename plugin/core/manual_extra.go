@@ -101,8 +101,11 @@ func (s *State) manualRules(reference string) []policy.PayerRule {
 func (s *State) acceptExtraLocked(root string, sess *session, c *ownedCommand, now time.Time) string {
 	cmd := c.cmd
 	provider, model := s.nextLocked(root, sess)
-	route, _ := s.routeOfLocked(root, sess.RequestedModel)
-	offer := s.bandExtraLocked(sess, &SessionView{Provider: provider, Model: model, RequestedModel: sess.RequestedModel, Route: &route}, now)
+	v := &SessionView{Provider: provider, Model: model, RequestedModel: sess.RequestedModel}
+	if route, ok := s.routeOfLocked(root, sess.RequestedModel); ok {
+		v.Route = &route
+	}
+	offer := s.bandExtraLocked(sess, v, now)
 	switch {
 	case cmd.BootID != s.bootID || *cmd.Generation != sess.Generation:
 		return OwnedStale

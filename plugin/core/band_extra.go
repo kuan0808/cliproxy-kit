@@ -69,10 +69,11 @@ func (s *State) bandExtraLocked(sess *session, v *SessionView, now time.Time) *B
 		out.ReasonCode = ExtraUnjoined
 		return out
 	}
-	// An automatic replacement observed the original literal too. Only
-	// that literal can be reserved, never the rewritten pick.
+	// An automatic replacement observed the original literal too, as does a
+	// turn it yielded. Only that literal can be reserved, never the rewritten pick.
 	model := v.Model
-	if v.Route != nil && v.Route.Auto && x.requested == v.RequestedModel && x.routed && x.model == v.Route.Model {
+	if v.Route != nil && v.Route.Auto && x.requested == v.RequestedModel &&
+		(x.routed && x.model == v.Route.Model || !x.routed && x.model == x.requested) {
 		original := *x
 		original.model, original.routed = x.requested, false
 		x = &original

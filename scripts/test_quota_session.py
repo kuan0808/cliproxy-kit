@@ -352,6 +352,11 @@ def preference_reply(command):
             choice['expires_at'] = ack['expires_at'] = iso(1800)
         elif mismatch == 'stale':
             ack.update(status='rejected', reason='stale_generation')
+        elif mismatch.startswith('rejected:'):
+            ack.update(status='rejected', reason=mismatch.split(':', 1)[1])
+            ack.pop('expires_at', None)
+            if ack['reason'] == 'not_owned':
+                d.pop('session')
         elif mismatch:
             ack[mismatch] = 'different'
     return d
@@ -380,10 +385,30 @@ for cancelling in (False, True):
         check(code == (1 if mismatch == 'stale' else 3 if mismatch else 0), f'{mismatch} exit {code}: {out}')
         if not mismatch:
             check('Cancelled' in out if cancelling else 'Pending' in out and 'expires' in out, 'missing result')
+    # A receipt the proxy rejected says it was not applied and why, never that it is unconfirmed,
+    # and never the proxy's own code for a reason it has no words for.
+    for reason, message in [('invalid_command', 'Not applied: the model changed. Check again.'),
+                            ('not_owned', 'Not applied: this client does not own the conversation'),
+                            ('unknown_account', 'Not applied: account not found'),
+                            ('stale_generation', 'Conversation changed. Check again.'),
+                            ('secret-canary', 'Not applied')]:
+        mismatch = 'rejected:' + reason
+        code, out, err = run(*args, tty_answer=b'yes\n')
+        check(code == 1 and out.strip().endswith('quota-session: ' + message) and 'Unconfirmed' not in out and
+              'secret-canary' not in out, f'rejected {reason}: {code} {out!r}')
+    mismatch = ''
     code, out, err = run('identify', '--session', SESSION)
     check(modes == ['identify'] and code == 0 and 'sel-' + 'e' * 24 in out and seen[0][-1] is None, 'identify')
     code, out, err = run('show', '--session', SESSION)
     check(modes == ['view'] and 'sel-' not in out and ('Pending' in out if cancelling else f'prefer {B}' in out), 'passive result')
+
+# A conversation another client was also served under names no client reference.
+contested = preference_reply(None)
+contested['session']['extra_offer'] = {'reason_code': 'ambiguous'}
+answers[BASE + 'session'] = (200, contested)
+code, out, err = run('identify', '--session', SESSION)
+check(code == 1 and 'Shared conversation. Use a new one.' in err and 'No owned conversation' not in err and
+      'sel-' not in out + err, f'contested identify: {err!r}')
 
 closed = preference_reply(None)
 closed['session']['extra_choice'].update(status='closed', reason_code='included_service')

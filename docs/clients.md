@@ -115,7 +115,8 @@ After a successful main turn, `identify` prints a reference you can match in
 With **Allow once** enabled, copy an eligible `prefer` command from `show`. Check the masked
 account, ID, exact model and possible charge. Type `yes` to reserve the next main turn for
 up to ten minutes. Use `cancel-preference` while pending. Both commands require a terminal
-and default to No. Neither sends a turn or switches the account.
+and default to No. Neither sends a turn or switches the account. A refused command says
+**Not applied** with the reason. **Unconfirmed** means no matching receipt came back; run `show`.
 
 `show`, `watch` and the band share the result. A skipped preference gives the reason.
 Used means one selection. Only Claude can confirm a charge. A retry needs its own authority.

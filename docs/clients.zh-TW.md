@@ -74,7 +74,7 @@ quota-session prefer ACCOUNT_ID --session claude:SESSION_ID
 quota-session cancel-preference --session claude:SESSION_ID
 ```
 
-成功完成一輪主要對話後，執行 `identify` 就能取得代號，到[Claude 額外用量](configuration.zh-TW.md#claude-額外用量)比對，還沒有規則也可以。開啟「允許單次指定」後，從 `show` 複製可用的 `prefer` 指令。確認遮罩帳號、ID、完整模型名稱和可能產生的費用後，輸入 `yes` 就能指定下一輪優先使用的帳號，10 分鐘後失效。等待期間可用 `cancel-preference` 取消。兩個指令都需要終端機，預設不執行。確認時不會送出請求或切換帳號。
+成功完成一輪主要對話後，執行 `identify` 就能取得代號，到[Claude 額外用量](configuration.zh-TW.md#claude-額外用量)比對，還沒有規則也可以。開啟「允許單次指定」後，從 `show` 複製可用的 `prefer` 指令。確認遮罩帳號、ID、完整模型名稱和可能產生的費用後，輸入 `yes` 就能指定下一輪優先使用的帳號，10 分鐘後失效。等待期間可用 `cancel-preference` 取消。兩個指令都需要終端機，預設不執行。確認時不會送出請求或切換帳號。proxy 拒絕時會顯示「未套用」和原因。「尚未確認」表示沒有收到相符的回條，請執行 `show` 查看。
 
 `show`、`watch` 和額度列會顯示同一筆結果。略過時會顯示原因。「已用於這一次選擇」僅表示選過帳號，實際費用請向 Claude 確認。重試時需要另有授權。切換帳號不會授權使用額外用量。
 

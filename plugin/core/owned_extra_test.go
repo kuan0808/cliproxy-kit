@@ -116,6 +116,47 @@ func TestPreferencePrecedesActiveAutomaticReplacement(t *testing.T) {
 	if got := f.s.Route(route); got.Model != xSonnet {
 		t.Fatal("reservation changed later route")
 	}
+	// The yielded turn ran on the original literal, which stays the one to reserve.
+	doc = f.band(nil)
+	v = doc.Sessions["s1"]
+	if v.ExtraOffer.ReasonCode != "conditional" || v.ExtraOffer.Model != xOpus || len(v.ExtraOffer.Targets) != 1 {
+		t.Fatalf("yielded turn left no original model choice: %+v", v.ExtraOffer)
+	}
+	f.press(Command{Session: "s1", Action: ExtraUsageAction, Model: xOpus, AuthID: opaqueID("c"), BootID: doc.BootID, Generation: v.Generation, CommandID: "again"})
+}
+
+// An automatic payer rule never takes an established automatic route's turns back to the
+// used-up model: the route keeps serving on included quota, turn after turn.
+func TestActiveAutomaticReplacementKeepsItsRouteOverAutomaticPayer(t *testing.T) {
+	f := newExtraFix(t, 10, 100, 100)
+	f.s.UpdateRegistry([]Registered{{ID: "a", Provider: "claude", Models: []string{xSonnet}}, {ID: "b", Provider: "claude", Models: []string{xOpus}}, {ID: "c", Provider: "claude", Models: []string{xOpus}}})
+	cfg := f.s.Config()
+	cfg.ReplacementOrder = map[string][]policy.Target{"claude:" + xOpus: {auto(xSonnet)}}
+	f.s.SetConfig(cfg)
+	route := RouteInput{Session: "s1", Identity: mainTurn(xScope), RequestedModel: xOpus, Available: []string{"claude"}, Facts: RequestFacts{Mode: ModeStandard}}
+	sonnet := func(ii *InterceptInput, pi *PickInput) { ii.Thread = ""; ii.Model = xSonnet; pi.Model = xSonnet }
+	if got := f.s.Route(route); got.Model != xSonnet {
+		t.Fatalf("initial route %+v", got)
+	}
+	_, id := f.turn([]Candidate{xa}, sonnet)
+	f.success(id, "a", xSonnet)
+	cfg.ClaudeExtraUsage = []policy.PayerRule{f.rule("c", xOpus)}
+	f.s.SetConfig(cfg)
+	note := f.band(nil).Sessions["s1"].RouteNote
+	for i := 0; i < 3; i++ {
+		if got := f.s.Route(route); got.Model != xSonnet {
+			t.Fatalf("turn %d: automatic payer took the route's turn: %+v", i, got)
+		}
+		d, id := f.turn([]Candidate{xa}, sonnet)
+		if d.AuthID != "a" || d.ExtraUsagePermission == ExtraUsageAutomatic || d.ExtraUsagePermission == ExtraUsageManual {
+			t.Fatalf("turn %d: routed turn drew on extra usage: %+v", i, d)
+		}
+		f.success(id, "a", xSonnet)
+		v := f.band(nil).Sessions["s1"]
+		if v.Route == nil || v.Route.Model != xSonnet || v.RouteNote != note {
+			t.Fatalf("turn %d: route %+v, note %q, want %q", i, v.Route, v.RouteNote, note)
+		}
+	}
 }
 
 // Exercise both possible winners at the reservation boundary. The command

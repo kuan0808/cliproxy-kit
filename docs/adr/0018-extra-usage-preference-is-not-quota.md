@@ -91,7 +91,8 @@ history on the band and terminal. Switching accounts grants no authority.
 Use verified serving accounts for conditional presentation and the real candidates at pick.
 A low or unverified included reading blocks both payer permissions. On exhaustion, consider a
 valid reservation before automatic preference and automatic replacement. An active automatic
-route can yield for one native execution without changing the route. A prior rewritten pick
-can identify the original literal but never authorizes a rewritten request. Check all named
+route yields only to that reservation, for one native execution, without changing the route.
+A prior rewritten pick can identify the original literal but never authorizes a rewritten
+request. Check all named
 models again on the first joined pick. A retry must qualify independently. Only the host join
 observed on 8.1.23 is proven. A version prefix cannot stand in for that proof.

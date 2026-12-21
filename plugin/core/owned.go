@@ -106,6 +106,9 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 	var ack *OwnedAck
 	if cmd != nil {
 		a := OwnedAck{CommandID: cmd.CommandID, Status: "rejected", Reason: reason, At: now.UTC()}
+		if cmd.Action == ExtraUsageAction || cmd.Action == CancelPreference {
+			a.Action, a.Model, a.Account, a.ChoiceID = cmd.Action, cmd.Model, cmd.Account, cmd.ChoiceID
+		}
 		if reason == "" && cmd.Action != ExtraUsageAction && cmd.Action != CancelPreference && cmd.Action != "switch" {
 			a.Reason = OwnedAction
 		} else if reason == "" {
