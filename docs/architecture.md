@@ -543,7 +543,7 @@ slot and any named family in a usage answer or forwarded headers. Each reading h
 scope, a share of the limit left, its source and observation time, and a reset when known.
 The provider groups the accounts. A window's `coverage` is `measured`, `stale` or `confirming`.
 A missing window is unknown unless `absent` names it. Each Ledger meter shows the account or
-model family, duration, coverage and age. Hover over the scope label for its opaque identifier.
+model family, duration, coverage and age. Equal observation times appear once per row.
 The plugin checks freshness when it builds the snapshot, using the [pool's age limit](#the-pool).
 The Ledger updates window and credit ages between snapshots. It shows whole seconds, minutes,
 hours or days, switching units at 60 seconds, 60 minutes and 24 hours. While a drop awaits confirmation,
@@ -1457,11 +1457,8 @@ passed while checking sign-ins, the response also includes `login_timeout: true`
 can explain which step timed out. Once scheduling finishes, `complete` stays true even if
 every read times out.
 
-The page reads one route of the proxy's own beside these, only while a fallback rule runs from one
-Claude model to another: `GET /v8/management/config/upstream/claude/model-level-cooling`, that one
-value and never the config as a whole; a path not set answers 404, which is off
-([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)). It exists in every CLIProxyAPI from
-8.0.66 on. The Ledger's preflight comes from the model decision alone, with or without a rule.
+The Ledger's preflight comes from the model decision, with or without a rule.
+The page no longer reads the proxy's cooling setting ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
 
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
 sign-in used for the request. The page uses the masked `label` when available and falls back
@@ -1755,22 +1752,24 @@ follows the panel's theme, language and width.
 The page is titled Quota Pilot. One line under the title says how many sessions are in use, how many
 accounts need attention or rest, and how old the snapshot is; beside it, **Refresh**. Below are the
 four views as tabs (Ledger, Usage, Forecast, Settings), the provider filter and the search. The
-quota window looked at (Weekly, a model's week such as Weekly Fable, and on Usage the 5-hour one) is
-one choice for the whole page, and a run-out line on the Ledger opens the Forecast on its own. The
-view, the provider, the window, the Usage period and view, and each Forecast card's Details are kept
-in the browser (`quota-pilot.uiState`), so the page opens as it was left.
+selected limit follows links between Ledger, Usage and Forecast. The page keeps ordinary view,
+provider, window, Usage period and Forecast detail choices in `quota-pilot.uiState`.
+An in-memory visit holds private selections, open rows, search, focus and scroll for Back.
+Browser history carries only an index. A return reads the current report again.
 
-The Ledger has a card per provider. Its first row adds up use for each window the displayed
-accounts report, with a segment and 100% capacity per account. The row names unread accounts
-and includes them in capacity unless the provider ruled out that limit. Only weeks with
+The Ledger and Usage use one current reading per provider, account and limit. A duplicate
+sign-in counts once. A shared scope within that limit contributes its latest observation once.
+Absent limits leave the denominator. Unread accounts count toward coverage only.
+Comparable plans show mean used with a segment per reading. Different or unknown plans
+keep their individual figures. A percentage opens Usage at that account or provider.
+Only weeks with
 a [forecast](#quota-left-over-time) show when they run out at the 24-hour pace (`week_empty_at`)
 or that they last the week, and a week whose 24-hour pace has `unknown` (other than `no_reading`)
 says its run-out is unknown. Selecting that line opens the Forecast for the window. A search
 that hides accounts also hides the line. Each account row shows future resets as a countdown
 under a day or a date beyond it, with the other form on hover. With fewer than two accounts
 shown there is no total row. A provider with one account has its run-out line in that
-account's row. The fallback rules close the page; beside a rule from one Claude model to another
-the page says when `upstream.claude.model-level-cooling` is off or could not be read.
+account's row. The footer lists the active replacement rules.
 
 A model chosen above the cards (every model the provider's accounts registered, from the
 management snapshot) heads the Ledger with its likely pick, read from the model snapshot's
@@ -1782,8 +1781,8 @@ or held, with its bound account and the one a failover would take now as separat
 the snapshot no longer lists that session, the page previews a new session again. A line under
 it names what the preview cannot know (`uncertain`). The model's card then lists its
 accounts in pick order, each with its rank in words (ready and its reset, low or used up and
-when it is back, resting, disabled, cooling, not offered, not registered); a code the page does
-not know reads as the plugin's sentence and nothing follows from it. The [preflight](#stop-reasons)
+when it is back, resting, disabled, cooling, not offered, not registered); unknown codes get a
+local explanation without raw plugin text. The [preflight](#stop-reasons)
 appears above the pick, including before any replacement exists. For example, `All accounts
 resting. Earliest retry 14:20. Starting now may still use a resting account.` A retry on
 another day includes the date. Unknown times give an action instead. This read sends no
@@ -1791,28 +1790,28 @@ model request and imposes no stop. A folded
 list gives each sign-in's full account reference to copy. Choosing a model asks for nothing
 else and changes nothing.
 
-With a model chosen, a Claude account's row adds its seat's extra usage reading as its own line,
-apart from the included quota, taken from the [serving row](#serving-accounts) only, never a
-decision row, so a seat signed in twice shows it on its counted row alone. It says what was read
-(on with some left, on and used up, on with what is left unknown, off, mentioned but not
-confirmed, not in the last reading, not read yet), "earlier" when `stale`, and how old it is.
+The Ledger requests `GET /v0/management/quota-pilot/snapshot?ledger=1`. The management
+snapshot adds the latest Claude `extra_usage` once per seat on its representative credential,
+using the same reading as the serving row. This needs no model selection. The plain snapshot,
+logs, exports and clients receive no monthly amounts. State, age and freshness are separate.
 When the answer supplies the figures, the row shows the monthly limit, used and remaining
 amounts in the reported currency alongside that state and age. The figures live only in memory
 and the page. Claude can charge for a request once included quota runs out, even with no
 payer preference.
 
-The Usage view picks whose use from one row of chips: a provider's accounts added up, each account
-(dashed once the proxy no longer holds it) and, with every provider shown, all providers. The
-scope's [logged windows](#reading-quota) appear as cards, added up as in the Ledger. The chart
-and table split the selected window by project and session over its current run or the last 7 or 30 days
-(the 5-hour window over its current run only). Weekly Fable asks the report for
+Usage offers the provider, individual accounts and all providers. A longer list uses one
+selector. The live cards and the dated activity report are independent. Without a logged
+window, Usage shows proxy attempts, failures, replies and tokens over 7 or 30 days and
+suppresses allocation. A current 5-hour run has its own report. For weekly limits, shares
+measure parts of one seat's limit and can sum above 100% across accounts or weeks.
+Weekly Fable asks the report for
 `kind=7d_fable` ([where quota went](#where-quota-went)), so each share is of Fable's own week, and
 what it had used by its first reading is one row, never spread over projects. Among all providers
-the cards are each provider's week, side by side, and only tell: the split is of the week. A bar's
+cards link to each provider's windows. The combined split covers weeks. A bar's
 figures show while it is pointed at or has the keyboard's focus, and stay in the page while it is
 picked; picking it again, or Escape, lets it go. The cards read the accounts the proxy holds now:
 one it no longer holds still counts in the chart and the table, and a note under the chart names
-it. What the tokens were, and how the numbers are made, are folded below.
+it. Details explains exclusions. Token composition is folded below.
 
 Where more than one provider is known, a switch before the chips turns Usage to the sessions that
 crossed providers. It reads the report of every provider over the current week or the last 7 or 30
@@ -1821,8 +1820,8 @@ and what was asked for (and whether the user or a fallback sent it there), its r
 tokens, all four kinds added, one unit. Under them the part of its own quota of each provider that
 answered at least once stands on its own line, or why it is not known: no reading of the accounts
 that served it there in the range, or no measured rise covering its replies. A provider whose
-attempts all failed has no such line: failed attempts use no quota. The cards are each provider's
-week. A provider picked keeps the view and lists the sessions it was asked for or served on, with
+attempts all failed has no such line: failed attempts use no quota. The timeline has no quota cards. A return to a provider starts a new leg. Selecting
+a title opens the canonical session for the same period. A provider picked keeps the view and lists the sessions it was asked for or served on, with
 every leg; the search matches a session's title, id or project. Once the report knows one provider
 only, the page shows the scope's breakdown again, and the view picked returns with a second
 provider.
@@ -1837,14 +1836,17 @@ the same report. Settings can list inactive replacements. There is no Google pic
 order, forecast or route.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
-weeks in that timeline. It shows the pooled line, then the chosen pace's forecast dashed, on an
-axis of every account full, half of it and nothing, with a point where no account can serve
+weeks in that timeline. Comparable accounts show mean remaining and the oldest of their
+last observations (`observed_at`, Unix milliseconds). A repeated value advances the observation.
+A family forecast takes the lesser remaining share of the family and the shared week.
+An unsupported window shows current readings only. For different plans the accounts stand
+apart. Otherwise the pooled line and dashed forecast use an axis in account equivalents, with a point where no account can serve
 (`empty_at`) and one line of words, called the week running out when `empty_at` is `week_empty_at`.
-The words go to the place nearest the point that crosses neither line nor any point, right of now by
+Under 400 px the label sits below the chart. Otherwise the words go to the place nearest the point that crosses neither line nor any point, right of now by
 preference. A place across now (now's line breaks around the words) wins when it is more than 40 px
 nearer the point than the nearest clear place right of now; one over the past only when nothing else
-is clear. One line beside the headline gives the pace's burn and when the week runs out
-(`week_empty_at`) or that it lasts; for a pace with `unknown` it says the run-out is unknown and
+is clear. The headline gives burn per account and the weekly estimate when it differs
+from the chart marker. For a pace with `unknown` it says the run-out is unknown and
 why, naming the accounts, a flat pace reads as no change read rather than nothing used, and the
 chart draws nothing ahead. A code the page does not know reads as unknown alone. Picking the point
 where no account can serve, or where the week runs out, tells when one can again (`back_at`,

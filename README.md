@@ -228,8 +228,10 @@ Set [Remind below](docs/configuration.md#low-quota-reminders) to 1–50% for one
 when every account for your model is low or used up and some included quota remains.
 The band or `quota-session` shows it on the next read. The default is 0 (off).
 
-On the **Ledger**, select a Claude model to see the monthly extra usage limit, used amount and
-balance in the reported currency, with the reading's age.
+**Ledger** shows Claude's reported monthly limit, spend and balance beside included quota.
+Select a percentage to open **Usage** for that account or group. Follow **Forecast** to see
+the same limit and use **Back** to return with your filters. Comparable accounts show a mean
+and a reading count. With no history for a limit, you can still see proxy activity.
 
 In **Settings**, select a model and preview a new or active session. See which account
 would be next, what rule won and whether the conversation leaves room for the reply.

@@ -41,7 +41,6 @@ const detailOf = (id: keyof typeof fixture, locale: string) =>
       detail: normalizeQuotaPilotUsageSession(fixture[id])!,
       title: id,
       project: '',
-      sources: [],
       range: 'week',
       kind: '',
       locale,
@@ -57,10 +56,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · hung for 2m 15s',
       'eventFailure: Opus 5.5 · d••• · lost its connection',
-      'eventFailure: Opus 5.5 · d••• · retry 61s later returned HTTP 529',
+      'eventFailure: Opus 5.5 · d••• · retry 61s later Service error (529)',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · returned HTTP 529',
+      'eventFailure: Sonnet 5.5 · d••• · Service error (529)',
       'eventFailure: Opus 5.5 · d••• · cannot serve Opus 5.5',
       'plain: Opus 5.5 · switched to k•••: d••• cannot serve Opus 5.5',
     ],
@@ -80,10 +79,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · 2 分 15 秒沒有回應',
       'eventFailure: Opus 5.5 · d••• · 連線中斷',
-      'eventFailure: Opus 5.5 · d••• · 61 秒後重試，回傳 HTTP 529',
+      'eventFailure: Opus 5.5 · d••• · 61 秒後重試，服務錯誤（529）',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · 回傳 HTTP 529',
+      'eventFailure: Sonnet 5.5 · d••• · 服務錯誤（529）',
       'eventFailure: Opus 5.5 · d••• · 無法使用 Opus 5.5',
       'plain: Opus 5.5 · 切換到 k•••：d••• 無法使用 Opus 5.5',
     ],
@@ -103,10 +102,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · 2 分 15 秒没有响应',
       'eventFailure: Opus 5.5 · d••• · 连接中断',
-      'eventFailure: Opus 5.5 · d••• · 61 秒后重试，返回 HTTP 529',
+      'eventFailure: Opus 5.5 · d••• · 61 秒后重试，服务错误（529）',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · 返回 HTTP 529',
+      'eventFailure: Sonnet 5.5 · d••• · 服务错误（529）',
       'eventFailure: Opus 5.5 · d••• · 无法使用 Opus 5.5',
       'plain: Opus 5.5 · 切换到 k•••：d••• 无法使用 Opus 5.5',
     ],
@@ -126,10 +125,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · 2 мин 15 с без ответа',
       'eventFailure: Opus 5.5 · d••• · соединение потеряно',
-      'eventFailure: Opus 5.5 · d••• · повтор через 61 с: вернул HTTP 529',
+      'eventFailure: Opus 5.5 · d••• · повтор через 61 с: Ошибка сервиса (529)',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · вернул HTTP 529',
+      'eventFailure: Sonnet 5.5 · d••• · Ошибка сервиса (529)',
       'eventFailure: Opus 5.5 · d••• · не обслуживает Opus 5.5',
       'plain: Opus 5.5 · переключено на k•••: d••• не обслуживает Opus 5.5',
     ],
@@ -173,7 +172,6 @@ describe('Failures and moves', () => {
         detail: normalizeQuotaPilotUsageSession({ ...fixture.s9, events: [] })!,
         title: 's9',
         project: '',
-        sources: [],
         range: 'week',
         kind: '',
         locale: 'en',
@@ -243,10 +241,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'status',
     [event({ cause: 'overloaded', status: 529 })],
     {
-      en: 'returned HTTP 529',
-      'zh-TW': '回傳 HTTP 529',
-      'zh-CN': '返回 HTTP 529',
-      ru: 'вернул HTTP 529',
+      en: 'Service error (529)',
+      'zh-TW': '服務錯誤（529）',
+      'zh-CN': '服务错误（529）',
+      ru: 'Ошибка сервиса (529)',
     },
   ],
   [
@@ -268,10 +266,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'sign-in',
     [event({ cause: 'sign-in', status: 401 })],
     {
-      en: 'refused sign-in (HTTP 401)',
-      'zh-TW': '拒絕登入（HTTP 401）',
-      'zh-CN': '拒绝登录（HTTP 401）',
-      ru: 'отказ во входе (HTTP 401)',
+      en: 'Sign-in refused (401)',
+      'zh-TW': '登入遭拒（401）',
+      'zh-CN': '登录被拒（401）',
+      ru: 'Вход отклонён (401)',
     },
   ],
   [
@@ -301,10 +299,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
       event({ event: 'retry', sinceFirstMs: 61_000, cause: 'overloaded', status: 529 }),
     ],
     {
-      en: 'retry 61s later returned HTTP 529 again',
-      'zh-TW': '61 秒後重試，再次回傳 HTTP 529',
-      'zh-CN': '61 秒后重试，再次返回 HTTP 529',
-      ru: 'повтор через 61 с: снова HTTP 529',
+      en: 'retry 61s later failed (529)',
+      'zh-TW': '61 秒後重試，失敗（529）',
+      'zh-CN': '61 秒后重试，失败（529）',
+      ru: 'повтор через 61 с: ошибка (529)',
     },
   ],
   [
@@ -393,10 +391,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'move: left out after its refusal',
     [moved('left-out', { kind: 'sign-in', status: 401 })],
     {
-      en: 'switched to k•••: d••• refused sign-in (HTTP 401); the proxy left it out',
-      'zh-TW': '切換到 k•••：d••• 拒絕登入（HTTP 401），proxy 因此沒有提供它',
-      'zh-CN': '切换到 k•••：d••• 拒绝登录（HTTP 401），proxy 因此没有提供它',
-      ru: 'переключено на k•••: d••• отказ во входе (HTTP 401); прокси его пропустил',
+      en: 'switched to k•••: d••• Sign-in refused (401); the proxy left it out',
+      'zh-TW': '切換到 k•••：d••• 登入遭拒（401），proxy 因此沒有提供它',
+      'zh-CN': '切换到 k•••：d••• 登录被拒（401），proxy 因此没有提供它',
+      ru: 'переключено на k•••: d••• Вход отклонён (401); прокси его пропустил',
     },
   ],
   [
@@ -453,10 +451,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'move: sign-in',
     [moved('sign-in', { kind: 'sign-in', status: 401 })],
     {
-      en: 'switched to k•••: d••• refused sign-in (HTTP 401)',
-      'zh-TW': '切換到 k•••：d••• 拒絕登入（HTTP 401）',
-      'zh-CN': '切换到 k•••：d••• 拒绝登录（HTTP 401）',
-      ru: 'переключено на k•••: d••• отказ во входе (HTTP 401)',
+      en: 'switched to k•••: d••• Sign-in refused (401)',
+      'zh-TW': '切換到 k•••：d••• 登入遭拒（401）',
+      'zh-CN': '切换到 k•••：d••• 登录被拒（401）',
+      ru: 'переключено на k•••: d••• Вход отклонён (401)',
     },
   ],
   [
@@ -544,10 +542,10 @@ describe('a session whose every attempt failed', () => {
       ],
     })!;
     const words = {
-      en: 'no successful request',
-      'zh-TW': '沒有成功的請求',
-      'zh-CN': '没有成功的请求',
-      ru: 'нет успешных запросов',
+      en: 'No successful replies',
+      'zh-TW': '沒有成功回覆',
+      'zh-CN': '没有成功回复',
+      ru: 'Нет успешных ответов',
     };
     for (const locale of LOCALES) {
       await i18n.changeLanguage(locale);

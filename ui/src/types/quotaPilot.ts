@@ -48,6 +48,7 @@ export interface QuotaPilotCredential {
   sessions: number;
   unavailable: boolean;
   windows: QuotaPilotWindow[];
+  extraUsage?: QuotaPilotExtraUsage | null;
   credits?: {
     state: string;
     balance: number | null;
@@ -701,6 +702,7 @@ export interface QuotaPilotUsageTier {
 
 /** One session within a scope and range. */
 export interface QuotaPilotUsageSessionDetail {
+  attempts?: QuotaPilotAttempts;
   id: string;
   title: string;
   project: string;
@@ -809,6 +811,7 @@ export interface QuotaPilotTimelineMark {
 }
 
 export interface QuotaPilotTimelineAccount {
+  observedAtMs?: number | null;
   id: string;
   label: string;
   /** The proxy no longer holds it: it counts until its last line. */

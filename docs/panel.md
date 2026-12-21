@@ -10,12 +10,16 @@ Open **quota-pilot** under **Plugins**. The page uses the panel's login when "re
 ticked, else it asks for the management key once per tab. Its four views share the provider
 filter, the search and the window you look at, and it opens as you left it.
 
-- **Ledger:** every account in the order new sessions get them, each window, what limits it, and
-  why its last quota read failed. Above them, each provider's accounts added up for each window,
-  with a run-out time for each week the Forecast tracks at the last 24 hours' pace, or
-  `Run-out unknown` where the readings cannot tell. Pick it to open the Forecast.
-  The Ledger separates Codex's 30-day and model limits from the shared week.
-  Usage and Forecast exclude those extra limits, so Forecast can show quota left after
+- **Ledger** shows each account in routing order. Read percentages as used. For each limit
+  the mean covers comparable readings only. Two sign-ins for one account or two readings of
+  one shared limit count once. The count shows coverage. A missing reading stays unknown.
+  Different plans stay separate. Select a percentage for **Usage** or the weekly estimate
+  for **Forecast**. The in-page Back button restores your selection and position.
+  Claude's extra usage line shows its state and age before you pick a model. The monthly limit,
+  used amount and balance appear only when reported, in the reported currency. A last known
+  reading may be stale. Claude may still charge after included quota runs out even with both
+  payer permissions off. **Edit permissions** opens Settings.
+  A weekly estimate can still show headroom after
   the 30-day limit runs out. A fresh zero on a shared limit rules
   that account out for switches and fallback offers. If every account
   the proxy offers is used up, a new session still gets the highest-ranked one.
@@ -32,36 +36,32 @@ filter, the search and the window you look at, and it opens as you left it.
   get and why, against the account ranked after it. Choose a session in use as well to see what its
   next request would meet, with its bound account and the one that would take over. A turn its
   route cannot run is shown as stopped, with what clears it. The accounts
-  follow that order. Each serving Claude account shows its extra usage state and reading age.
-  When Claude supplies the amounts, the Ledger shows the monthly limit, used and remaining
-  amounts in that currency. Claude may charge once included quota runs out, even with
-  both payer permissions off.
+  follow that order. Open **Why this account?** for the deciding comparison.
   Before starting, choose a model in the Ledger. This sends no model request.
   When all accounts rest, the warning gives the earliest reliable retry time and says
   starting now may still use a resting account. A rate limit alone tells you nothing
   about remaining quota.
-- **Usage:** cards for the 5-hour window, the week and Claude models' own weeks, added up as
-  in the Ledger. Pick one to split it by project and session, over its current run or the last 7 or 30
-  days, with tokens and the cache hit rate. **Weekly Fable** gives each share of Fable's own week.
-  Point at a bar, or pick it, for its figures. Days follow your time zone.
-  Reasoning tokens are part of output. Tool tokens add no extra attempt. Failures without tokens
-  still count. A repository identified by its remote uses the remote name even in a hashed folder.
-- **Across providers:** the switch above the chips lists the sessions that crossed providers, such
-  as a Claude Code session you sent to Astra. Each way it was served shows when it began, what was
-  asked for, the model that answered, its replies, failures and tokens; each reply counts once, on
-  the provider that answered it. Tokens share one unit. Each provider's quota part stays in that
-  provider's own unit and is never added to another's; one with no measured rise covering those
-  replies shows as not known, not 0%. Picking a provider keeps the view and both sides of each
-  session it took part in.
-- **Forecast:** each provider's weekly quota left over the last 7, 14 or 38 days as one pooled line,
-  then dashed a week ahead at the pace you pick (the last 1, 3, 6 or 24 hours, or 7 days; it opens
-  on 24 hours), with how fast it goes and when the week runs out in one line above it. A point on
-  the line says when no account can serve, which a used-up 5-hour window can bring before the week
+- **Usage** separates current readings from dated proxy activity. Pick a provider or
+  account and a window. Project shares use one account's limit as their unit, so a sum
+  over accounts or weeks can exceed 100%. The 5-hour breakdown covers the current run.
+  Weekly and model-week breakdowns also offer the last 7 or 30 days in your time zone.
+  A 30-day **limit** without history still shows attempts, replies and tokens. Choosing
+  30 **days** changes the activity period. Open Details for partial coverage and exclusions.
+  Reasoning is part of output. Tool tokens add no attempt. Tokenless failures still count.
+- **Across providers** shows each session's legs in time order. A return to the first
+  provider starts another leg. Compare the actual model with any different request and
+  see who chose the switch when known. A provider filter keeps all legs of matching
+  sessions. Select the title to inspect its replies and failures. Quota stays separate
+  by provider. An unmeasured increase has no percentage.
+- **Forecast** shows the mean remaining and the last observation for comparable accounts.
+  The vertical scale counts full accounts. Choose 7, 14 or 38 days of history and a pace
+  over 1, 3, 6 or 24 hours or 7 days. The dashed week ahead starts at the 24-hour pace.
+  A point on the line says when no account can serve, which a used-up 5-hour window can bring before the week
   runs out; pick it to see when one can again. Pick any point, or step with the arrow keys, to see
   the accounts, resets and source behind it. **Details** on a card adds each account's line, every
   account full, resets in place, limit changes and the accounts' list, and fades the line where no
   reading came; the page remembers it. On Claude's card, switch between the shared week
-  and individual model weeks, such as Fable's. Where the readings cannot carry a pace on, the card
+  and model weeks. A model is constrained by the lower of the two remaining shares. Where the readings cannot carry a pace on, the card
   draws nothing ahead and says why instead of a date: an account on the proxy has no reading of
   the window or is measured on another window, the accounts are on different plans, a limit
   changed within the pace, or requests ran while the reading did not change.

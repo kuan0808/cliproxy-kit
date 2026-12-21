@@ -232,7 +232,7 @@ export function scopeAccounts(usage: QuotaPilotUsage): QuotaPilotUsageAccount[] 
 
 export function sessionLabel(t: TFunction, id: string, title: string) {
   if (id === '') return t('quota_usage.session_none');
-  return title || t('quota_usage.session_untitled', { id: id.slice(0, 8) });
+  return title || t('quota_usage.session_untitled');
 }
 
 /**
@@ -298,11 +298,6 @@ export function sourceTag(t: TFunction, source: SessionSource): string {
   if (source.kind === 'auto') return t('quota_usage.source_auto');
   if (source.kind === 'device') return source.raw ?? t('quota_usage.source_device');
   return source.raw ?? t(`quota_usage.${source.key}`);
-}
-
-/** What a session's detail adds to its tag in plain words; nothing where the tag says it all. */
-export function sourceWhy(t: TFunction, source: SessionSource): string {
-  return source.kind === 'app' ? '' : t(`quota_usage.${source.key}`, { device: source.raw });
 }
 
 // Sessions whose tags read the same count as one source: every program run is "Automated".

@@ -40,7 +40,7 @@ plugins:
 | 啟用會話親和性 | 沒有作用：quota-pilot 自己綁定 session | 關閉 |
 | 故障轉移：重試輪數、每輪最多憑證 | 需要：請求內的重試就跑在這些輪次裡 | 3 和不限，也就是預設；不要設成 0 輪 |
 
-在 Claude 內用 Opus 替代 Fable 時，也要打開 proxy 對 Claude 的依模型冷卻（`upstream.claude.model-level-cooling: true`），否則 Fable 被拒絕一次，整個帳號都會停用。若這項設定沒開或無法確認，帳本會在這類規則旁註明。
+在 Claude 內用 Opus 替代 Fable 時，也要打開 proxy 對 Claude 的依模型冷卻（`upstream.claude.model-level-cooling: true`），否則 Fable 被拒絕一次，整個帳號都會停用。
 
 </details>
 

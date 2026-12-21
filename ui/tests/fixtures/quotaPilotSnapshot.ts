@@ -88,6 +88,7 @@ export const rawSnapshot = {
         },
         {
           id: 'claude-bob@example.com.json',
+          plan: 'Max 20x',
           auth_index: 'b1',
           label: 'b•••',
           email: 'bob@example.com',

@@ -541,26 +541,45 @@ type usageLeg struct {
 	Last  int64 `json:"last"`
 }
 
-// crossingLegs is the legs of each session whose attempts were asked for or served on more than one
-// provider; a session that kept to one has none.
-func crossingLegs(attempts map[string]*core.Attempts) map[string][]usageLeg {
+// A path can recur after the session returns. Keep consecutive stretches apart.
+// Reads arrive grouped by account, with pure failures in a separate stream.
+type journeyStep struct {
+	at   int64
+	path core.Path
+}
+
+func crossingLegs(steps map[string][]journeyStep) map[string][]usageLeg {
 	out := map[string][]usageLeg{}
-	for id, a := range attempts {
-		providers := map[string]bool{}
-		for _, p := range a.Paths {
-			providers[p.Provider] = true
-			if p.RequestedProvider != "" {
-				providers[p.RequestedProvider] = true
+	for id, journey := range steps {
+		first := journey[0].path.Provider
+		crossed := false
+		for _, step := range journey {
+			p := step.path
+			if p.Provider != first || p.RequestedProvider != "" && p.RequestedProvider != first {
+				crossed = true
+				break
 			}
 		}
-		if len(providers) < 2 {
+		if !crossed {
 			continue
 		}
-		legs := make([]usageLeg, 0, len(a.Paths))
-		for _, p := range a.Paths {
-			legs = append(legs, usageLeg{Path: p, First: p.First, Last: p.Last})
+		sort.SliceStable(journey, func(i, j int) bool { return journey[i].at < journey[j].at })
+		var legs []usageLeg
+		var previous core.Path
+		for _, step := range journey {
+			p := step.path
+			key := p
+			key.Tokens, key.Attempts, key.Failed = core.TokenSum{}, 0, 0
+			if len(legs) == 0 || previous != key {
+				legs = append(legs, usageLeg{Path: key, First: step.at})
+				previous = key
+			}
+			leg := &legs[len(legs)-1]
+			leg.Last = step.at
+			leg.Attempts += p.Attempts
+			leg.Failed += p.Failed
+			leg.Tokens.Plus(p.Tokens)
 		}
-		sort.SliceStable(legs, func(i, j int) bool { return legs[i].First < legs[j].First })
 		out[id] = legs
 	}
 	return out
@@ -1172,14 +1191,14 @@ func usageResponse(query url.Values) ([]byte, error) {
 	usedProviders := map[string]map[string]bool{} // session to the providers it used
 	used7 := map[string]map[string]*dayUse{}      // provider to day to what ran
 	failedOnly := map[string]int64{}              // a session with failures or moves and no request line: its last
-	attemptsOf := map[string]*core.Attempts{}     // mode all: each session's attempts, for its legs
+	attemptsOf := map[string][]journeyStep{}
 	countAttempt := func(e core.LogEntry) {
-		doc.Attempts.Add(e)
-		if id := core.ViewSession(e.Session); doc.Mode == "all" && id != "" {
-			if attemptsOf[id] == nil {
-				attemptsOf[id] = &core.Attempts{}
+		path, part := doc.Attempts.Add(e)
+		if doc.Mode == "all" && (part.Attempts > 0 || part.Tokens != (core.TokenSum{})) {
+			if id := core.ViewSession(e.Session); id != "" {
+				path.Attempts, path.Failed, path.Tokens = part.Attempts, part.Failed, part.Tokens
+				attemptsOf[id] = append(attemptsOf[id], journeyStep{e.T, path})
 			}
-			attemptsOf[id].Add(e)
 		}
 	}
 	noteFailure := func(e core.LogEntry) {

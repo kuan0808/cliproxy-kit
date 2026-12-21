@@ -4,7 +4,8 @@
  * are one unit across providers; quota parts never are, so they stand apart, one per provider.
  */
 
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
+import { Navigation } from '../visit';
 import { useTranslation } from 'react-i18next';
 import type { QuotaPilotUsage, QuotaPilotUsageLeg, ResolvedTheme } from '@/types';
 import { allTokens, crossings, type CrossingProvider } from '../usageCrossing';
@@ -41,6 +42,7 @@ export function UsageCrossing({
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
+  const nav = useContext(Navigation);
   const list = crossings(usage, tab, search);
   const today = new Date(now).toDateString();
   const when = (ms: number | null) =>
@@ -51,11 +53,15 @@ export function UsageCrossing({
         : formatDayTime(ms, locale);
 
   const asked = (leg: QuotaPilotUsageLeg) => {
-    if (!leg.requestedModel) return t('quota_usage.crossing_asked_unknown');
-    const model = modelName(leg.requestedModel);
-    if (leg.route === 'user') return t('quota_usage.crossing_asked_user', { model });
-    if (leg.route === 'auto') return t('quota_usage.crossing_asked_auto', { model });
-    return t('quota_usage.crossing_asked', { model });
+    const requested = !leg.requestedModel
+      ? t('quota_usage.crossing_asked_unknown')
+      : leg.requestedModel !== leg.model
+        ? t('quota_usage.crossing_asked', { model: modelName(leg.requestedModel) })
+        : '';
+    const actor = leg.route === 'user' || leg.route === 'auto'
+      ? t(`quota_usage.crossing_${leg.route}`)
+      : '';
+    return [requested, actor].filter(Boolean).join(' · ');
   };
   const quota = (p: CrossingProvider) =>
     p.used !== null
@@ -81,7 +87,18 @@ export function UsageCrossing({
         list.map(({ session, project, legs, providers }) => (
           <section key={session.id} className={styles.crossing} data-session={session.id}>
             <div className={styles.crossingHead}>
-              <strong>{sessionLabel(t, session.id, session.title)}</strong>
+              {nav ? (
+                <button
+                  className={styles.sessionLink}
+                  type="button"
+                  aria-label={[sessionLabel(t, session.id, session.title), when(session.lastMs)].join(' · ')}
+                  onClick={() => nav.open({
+                    view: 'usage', kind: '7d', provider: 'all', session: session.id,
+                  })}
+                >
+                  {sessionLabel(t, session.id, session.title)}
+                </button>
+              ) : <strong>{sessionLabel(t, session.id, session.title)}</strong>}
               <span>{projectLabel(t, project)}</span>
             </div>
             <ol className={styles.legs} aria-label={t('quota_usage.crossing_legs')}>
@@ -93,9 +110,10 @@ export function UsageCrossing({
                       <ProviderIcon provider={leg.provider} resolvedTheme={resolvedTheme} />
                       <b>{modelName(leg.model) || providerTitle(leg.provider)}</b>
                     </span>
-                    <small>{asked(leg)}</small>
+                    {asked(leg) && <small>{asked(leg)}</small>}
                   </span>
                   <span className={styles.legCount}>
+                    {t('quota_usage.observed_attempts', { count: leg.attempts })} ·{' '}
                     {t('quota_usage.crossing_replies', { count: leg.attempts - leg.failed })}
                     {leg.failed > 0 && (
                       <small className={styles.legFailed}>
@@ -124,7 +142,6 @@ export function UsageCrossing({
           </section>
         ))
       )}
-      <p className={styles.crossingNote}>{t('quota_usage.crossing_note')}</p>
     </div>
   );
 }

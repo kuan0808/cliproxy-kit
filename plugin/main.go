@@ -749,6 +749,9 @@ func managementResponse(raw []byte) ([]byte, error) {
 		return httpResponse(http.StatusNotFound, []byte(`{"error":"not found"}`))
 	}
 	if !req.Query.Has("model") && !req.Query.Has("provider") {
+		if req.Query.Get("ledger") == "1" {
+			return jsonResponse(http.StatusOK, state.LiveLedger("", "", ""))
+		}
 		return jsonResponse(http.StatusOK, state.Build())
 	}
 	provider, model := strings.TrimSpace(req.Query.Get("provider")), strings.TrimSpace(req.Query.Get("model"))

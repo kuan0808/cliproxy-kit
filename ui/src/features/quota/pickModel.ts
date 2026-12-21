@@ -176,11 +176,3 @@ const ON_CODES = new Set([
   'extra_usage_used_up',
   'extra_usage_left_unknown',
 ]);
-
-/**
- * A fallback rule from a Claude model to another, which the proxy can serve only with
- * `upstream.claude.model-level-cooling` on (docs/adr/0008).
- */
-export const withinClaude = (from: string, to: string) => {
-  return from.startsWith('claude:') && to === 'claude';
-};

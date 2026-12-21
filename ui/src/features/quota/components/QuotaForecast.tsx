@@ -8,8 +8,12 @@
  * made at the bottom.
  */
 
+import { hasHistory } from '../usageLens';
+import { bumpUsageVersion } from '../usageRefresh';
+import { ScopeLink } from './ScopeLink';
+import { Navigation, useVisitState } from '../visit';
 import {
-  useEffect,
+  useContext,
   useId,
   useLayoutEffect,
   useMemo,
@@ -24,6 +28,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import type {
+  QuotaPilotSnapshot,
   QuotaPilotPace,
   QuotaPilotTimeline,
   QuotaPilotTimelineProvider,
@@ -91,6 +96,7 @@ const RANGES: QuotaPilotTimelineRange[] = ['7d', '14d', '38d'];
 const known = (code: string) => (UNKNOWN_CODES as readonly string[]).includes(code);
 
 export interface QuotaForecastProps {
+  snapshot?: QuotaPilotSnapshot | null;
   tab: QuotaTabId;
   search: string;
   resolvedTheme: ResolvedTheme;
@@ -102,9 +108,9 @@ export interface QuotaForecastProps {
 export function QuotaForecast(props: QuotaForecastProps) {
   // Opens on the 24-hour pace and the last week, whatever was picked before; each card's Details
   // switch stays as it was left.
-  const [range, setRange] = useState<QuotaPilotTimelineRange>('7d');
-  const [pace, setPace] = useState<QuotaPilotPace>(DEFAULT_PACE);
-  const [details, setDetails] = useState(() => readQuotaUiState()?.forecastDetails ?? []);
+  const [range, setRange] = useVisitState<QuotaPilotTimelineRange>('range', '7d');
+  const [pace, setPace] = useVisitState<QuotaPilotPace>('pace', DEFAULT_PACE);
+  const [details, setDetails] = useVisitState('forecastDetails', () => readQuotaUiState()?.forecastDetails ?? []);
   const state = useQuotaPilotTimeline(range);
   return (
     <QuotaForecastView
@@ -136,6 +142,7 @@ export interface QuotaForecastViewProps extends QuotaForecastProps {
 }
 
 export function QuotaForecastView({
+  snapshot,
   tab,
   search,
   resolvedTheme,
@@ -149,7 +156,8 @@ export function QuotaForecastView({
   onDetails,
   state,
 }: QuotaForecastViewProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const target = useContext(Navigation)?.visit.target;
   const timeline = state.status === 'ready' ? state.timeline : state.latest;
   // Now is when the timeline was read: the forecast starts there. It is read again every minute.
   const now = timeline?.toMs ?? 0;
@@ -160,9 +168,49 @@ export function QuotaForecastView({
         providerRank(a.provider) - providerRank(b.provider) || a.provider.localeCompare(b.provider)
     );
 
+  const group = snapshot?.providers[tab];
+  const selected = group?.credentials.filter((c) =>
+    target?.account ? c.id === target.account : !c.sameAs
+  );
+  const exact = providers.some((p) => p.views.some((v) => v.kind === kind));
+  if (selected && !exact && (timeline || !hasHistory(kind))) {
+    return (
+      <article className={`${styles.card} ${styles.noHistory}`}>
+        <h2 className={styles.name}>
+          {providerTitle(tab)} · {kindLabel(t, kind)}
+        </h2>
+        {selected.map((account) => {
+          const reading = account.windows.find((w) => w.kind === kind);
+          return (
+            <p key={account.id} className={styles.note}>
+              {account.label || '•••'} · {reading
+                ? t('quota_forecast.account_left', { value: formatShare(reading.remaining) })
+                : t('quota_ledger.not_reported')}
+              {reading?.stale && ` · ${t('quota_ledger.stale_status')}`}
+              {reading?.resetAtMs && ' · ' + t('quota_usage.resets_at', {
+                when: formatDayTime(reading.resetAtMs, i18n.resolvedLanguage),
+              })}
+            </p>
+          );
+        })}
+        <strong>{t('quota_usage.no_history')}</strong>
+        <div className={styles.cardHead}>
+          <ScopeLink view="ledger" provider={tab} kind={kind} account={target?.account} />
+          <ScopeLink view="usage" provider={tab} kind={kind} account={target?.account} />
+          {providers[0]?.views.map((v) => (
+            <button type="button" className="btn btn-secondary" key={v.kind}
+              onClick={() => onKind(v.kind)}>
+              {kindLabel(t, v.kind)}
+            </button>
+          ))}
+        </div>
+      </article>
+    );
+  }
+
   return (
     <section className={styles.forecast} aria-label={t('quota_forecast.title')}>
-      <div className={styles.toolbar}>
+      {providers.length > 0 && <div className={styles.toolbar}>
         <div className={styles.control}>
           <span className={styles.controlLabel} id="forecast-pace-label">
             {t('quota_forecast.pace_label')}
@@ -187,7 +235,7 @@ export function QuotaForecastView({
             ))}
           </div>
         </div>
-      </div>
+      </div>}
       {/* A failed read with a chart still drawn: this range's last one, or another range's. */}
       {state.status !== 'loading' && timeline && state.failure && (
         <p className={styles.notUpdated} role="status">
@@ -197,10 +245,12 @@ export function QuotaForecastView({
       {!timeline ? (
         state.status === 'unavailable' ? (
           <EmptyState
-            title={t('quota_forecast.unavailable_title')}
-            description={t('quota_forecast.unavailable_desc', {
-              why: failureText(t, state.failure),
-            })}
+            title={failureText(t, state.failure)}
+            action={
+              <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
+                {t('quota_settings.retry')}
+              </button>
+            }
           />
         ) : (
           <div className={styles.skeleton} aria-hidden="true">
@@ -210,7 +260,11 @@ export function QuotaForecastView({
       ) : providers.length === 0 ? (
         <EmptyState
           title={t('quota_forecast.empty_title')}
-          description={t('quota_forecast.empty_desc')}
+          action={
+            <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
+              {t('quota_settings.retry')}
+            </button>
+          }
         />
       ) : (
         providers.map((p) => (
@@ -223,25 +277,19 @@ export function QuotaForecastView({
             search={search}
             resolvedTheme={resolvedTheme}
             details={details.includes(p.provider)}
+            account={target?.account}
             onDetails={(on) => onDetails(p.provider, on)}
             kind={kind}
             onKind={onKind}
           />
         ))
       )}
-      <details className={styles.method}>
-        <summary>{t('quota_forecast.method_title')}</summary>
-        <p>{t('quota_forecast.method_pace')}</p>
-        <p>{t('quota_forecast.method_order')}</p>
-        <p>{t('quota_forecast.method_size')}</p>
-        <p>{t('quota_forecast.method_lines')}</p>
-        <p>{t('quota_forecast.method_unknown')}</p>
-      </details>
     </section>
   );
 }
 
 function ProviderForecast({
+  account,
   provider,
   timeline,
   pace,
@@ -253,6 +301,7 @@ function ProviderForecast({
   kind,
   onKind,
 }: {
+  account?: string;
   provider: QuotaPilotTimelineProvider;
   timeline: QuotaPilotTimeline;
   pace: QuotaPilotPace;
@@ -274,7 +323,12 @@ function ProviderForecast({
   const model = view.kind === '7d' ? '' : modelOf(view.kind);
   const run = paceOf(view, pace);
   const paceName = t(`quota_forecast.pace_${pace}`);
-  const held = view.accounts.filter((a) => a.counted && !a.removed).length;
+  const active = view.accounts.filter((a) => !a.removed);
+  const measured = active.filter((a) => a.counted);
+  const held = measured.length;
+  const observed = Math.min(...measured.map((a) => a.observedAtMs ?? 0));
+  const separate = run?.unknown === 'plans_differ' ||
+    (held > 1 && measured.some((a) => !a.plan || a.plan !== measured[0].plan));
   const marks = marksIn(view, timeline.fromMs, now);
   const resets = marks.filter((m) => m.mark === 'reset').length;
   const plans = mixedPlans(provider.provider, view);
@@ -329,40 +383,47 @@ function ProviderForecast({
           <span className={styles.caption}>
             {model
               ? t('quota_forecast.left_title_model', { model })
-              : t('quota_forecast.left_title')}
+              : provider.views.length > 1 ? t('quota_ledger.extra_left') : t('quota_forecast.left_title')}
           </span>
           <div className={styles.big}>
-            <span className={styles.bigValue}>{held > 0 ? formatShare(view.left) : '—'}</span>
+            {!separate && (
+              <span className={styles.bigValue}>{held ? formatShare(view.left / held) : '—'}</span>
+            )}
             <span className={styles.bigOf}>
-              {t('quota_usage.of_capacity', { value: `${Math.round(view.capacity * 100)}%` })}
+              {!separate && held > 1 && t('quota_forecast.mean_left') + ' · '}
+              {t('quota_ledger.read_count', { known: held, total: active.length })}
             </span>
           </div>
         </div>
         {run && (view.forecast.length > 0 || run.unknown) && (
           <p className={styles.pace}>
-            {[
-              run.burn > 0
-                ? t('quota_forecast.pace_burn', { pace: paceName, value: formatShare(run.burn) })
-                : t(`quota_forecast.pace_${run.unknown === 'flat' ? 'flat' : 'idle'}`, {
-                    pace: paceName,
-                  }),
-              run.unknown
-                ? t(`quota_forecast.unknown_${known(run.unknown) ? run.unknown : 'other'}`, {
-                    accounts: unknownLabels(view, run).join(t('quota_usage.list_separator')),
-                  })
-                : run.weekEmptyAtMs
-                  ? t('quota_forecast.pace_runs_out', {
+            {run.unknown ? (
+              t(`quota_forecast.unknown_${known(run.unknown) ? run.unknown : 'other'}`, {
+                accounts: unknownLabels(view, run).join(t('quota_usage.list_separator')),
+              })
+            ) : separate ? (
+              t('quota_ledger.mixed_plans')
+            ) : (
+              [
+                run.burn > 0
+                  ? t('quota_forecast.pace_burn', {
+                      pace: paceName, value: formatShare(run.burn / Math.max(1, held)),
+                    })
+                  : t('quota_forecast.pace_idle', { pace: paceName }),
+                run.weekEmptyAtMs
+                  ? run.emptyAtMs !== run.weekEmptyAtMs && t('quota_forecast.pace_runs_out', {
                       when: formatDayTime(run.weekEmptyAtMs, locale),
                     })
                   : t('quota_forecast.pace_lasts', {
                       when: formatDayTime(timeline.untilMs, locale),
                     }),
-            ].join(' · ')}
+              ].filter(Boolean).join(' · ')
+            )}
           </p>
         )}
       </div>
 
-      {view.pooled.length === 0 ? (
+      {separate ? null : view.pooled.length === 0 ? (
         <p className={styles.note}>
           {model
             ? t('quota_forecast.no_readings_model', { model })
@@ -381,7 +442,15 @@ function ProviderForecast({
         />
       )}
 
+      <div className={styles.cardHead}>
+        <ScopeLink view="ledger" provider={provider.provider} kind={view.kind} account={account} />
+        <ScopeLink view="usage" provider={provider.provider} kind={view.kind} account={account} />
+      </div>
       <div className={styles.notes}>
+        {held > 0 && observed > 0 && (
+          <p>{t('quota_forecast.last_read', { when: formatDayTime(observed, locale) })}</p>
+        )}
+        {!separate && view.pooled.length > 0 && <p>{t('quota_forecast.axis')}</p>}
         {details && marks.length > 0 && (
           <p>
             {t('quota_forecast.seen', {
@@ -411,7 +480,7 @@ function ProviderForecast({
       </div>
 
       {/* The Ledger lists every account: here they show with Details, or to answer a search. */}
-      {(details || matched) && (
+      {(separate || details || matched || account) && (
         <ul className={styles.accounts} aria-label={t('quota_forecast.accounts_label')}>
           {listed.map((a) => {
             const own = a.marks.filter((m) => m.atMs >= timeline.fromMs && m.atMs <= now);
@@ -424,7 +493,7 @@ function ProviderForecast({
               .filter(Boolean)
               .join(t('quota_usage.list_separator'));
             return (
-              <li key={a.id}>
+              <li key={a.id} aria-current={account === a.id || undefined}>
                 <span className={styles.accountName}>
                   {a.label}
                   {a.plan && <small>{planLabel(provider.provider, a.plan)}</small>}
@@ -486,9 +555,10 @@ function ForecastChart({
   const locale = i18n.resolvedLanguage;
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = box.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
+    if (el.clientWidth) setWidth(Math.max(240, el.clientWidth));
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setWidth(Math.max(240, Math.round(entry.contentRect.width)));
     });
@@ -499,7 +569,7 @@ function ForecastChart({
   const run = paceOf(view, pace);
   const stops = useMemo(() => stopsOf(view, run, now), [view, run, now]);
   // A pick is a time, so it stays put when the timeline is read again or the pace changes.
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useVisitState<number | null>(`point:${title}`, null);
   const [hovered, setHovered] = useState<number | null>(null);
   // The keyboard is on the chart; a press of the pointer hands the card back to the pointer.
   const [focused, setFocused] = useState(false);
@@ -595,7 +665,7 @@ function ForecastChart({
         ? { x: xOf(f, empty), y: yOf(f, stepAt(run.points, empty) ?? 0) }
         : null;
     const label =
-      point &&
+      width < 400 ? null : point &&
       placeLabel(
         f,
         point.x,
@@ -648,7 +718,10 @@ function ForecastChart({
       s.t === now
         ? `${t('quota_forecast.now')} · ${formatDayTime(s.t, locale)}`
         : formatDayTime(s.t, locale);
-    const figure = `${formatShare(s.left)} ${t('quota_usage.of_capacity', { value: `${Math.round(s.capacity * 100)}%` })}`;
+    const figure = s.capacity > 0
+      ? t('quota_forecast.account_left', { value: formatShare(s.left / s.capacity) }) +
+        ' · ' + t('quota_forecast.accounts', { count: s.capacity })
+      : t('quota_ledger.not_reported');
     const back = servesAgainAt(run, s);
     return {
       when,
@@ -744,7 +817,7 @@ function ForecastChart({
                 mask={faint}
               />
               <text className={styles.axis} x={PAD.left - 6} y={yOf(f, v) + 3.5} textAnchor="end">
-                {`${Math.round(v * 100)}%`}
+                {v.toLocaleString(locale)}
               </text>
             </g>
           ))}
@@ -793,17 +866,17 @@ function ForecastChart({
               r={3.5}
             />
           ))}
-          {point && label && (
+          {point && (
             <g className={styles.runOut}>
               <circle cx={point.x} cy={point.y} r={5} />
-              <text
+              {label && <text
                 ref={emptyRef}
                 x={label.x + label.width / 2}
                 y={label.y - size.top}
                 textAnchor="middle"
               >
                 {emptyText}
-              </text>
+              </text>}
             </g>
           )}
           {stop && (
@@ -816,6 +889,7 @@ function ForecastChart({
           )}
         </svg>
       </div>
+      {point && !label && <p className={styles.note}>{emptyText}</p>}
       {legend.length > 0 && (
         <ul className={styles.legend}>
           {legend.map(([look, key]) => (

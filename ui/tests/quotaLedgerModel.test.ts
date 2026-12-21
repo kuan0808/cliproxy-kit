@@ -32,12 +32,12 @@ describe('ledger', () => {
   });
 
   test('sums each window as shown, and counts the accounts whatever the search shows', () => {
-    expect(claude.pools['7d']).toEqual({ used: 137, capacity: 200, known: 2, unread: [] });
-    expect(claude.pools['5h']).toEqual({ used: 32, capacity: 200, known: 2, unread: [] });
+    expect(claude.pools['7d']).toMatchObject({ used: 137, capacity: 200, known: 2, unread: [] });
+    expect(claude.pools['5h']).toMatchObject({ used: 32, capacity: 200, known: 2, unread: [] });
     // Only a reports a Fable week; b's is not known, so it is named and its 100% still counts.
     expect(claude.pools['7d_fable']).toMatchObject({ used: 0, capacity: 200, known: 1 });
     expect(claude.pools['7d_fable']?.unread.map((row) => row.label)).toEqual(['b•••']);
-    expect(codex.pools['7d']).toEqual({ used: 7, capacity: 100, known: 1, unread: [] });
+    expect(codex.pools['7d']).toMatchObject({ used: 7, capacity: 100, known: 1, unread: [] });
     expect(codex.pools['5h']).toBeUndefined();
     expect([claude.accounts, codex.accounts]).toEqual([2, 1]);
     expect(buildLedger(snapshot, 'all', 'bob@', NOW_MS).groups[0].accounts).toBe(2);
@@ -79,7 +79,7 @@ describe('ledger', () => {
     // b has an Opus window, so only the 5-hour and Fable ones are no account's.
     expect(plans([]).noLimit).toEqual(['5h', '7d_fable']);
     // The Opus pool, as its card on the Usage view, counts b alone: a has no such window.
-    expect(plans([]).pools['7d_opus']).toEqual({ used: 10, capacity: 100, known: 1, unread: [] });
+    expect(plans([]).pools['7d_opus']).toMatchObject({ used: 10, capacity: 100, known: 1, unread: [] });
     // c's 5-hour window is only not read yet: nothing says the plan has none.
     expect(
       plans([
@@ -213,7 +213,7 @@ describe('ledger helpers', () => {
   test('masks emails the way the plugin does', () => {
     expect(maskEmail('dana@example.com')).toBe('d•••');
     expect(maskFileName('claude-0f-dana@example.com.json', 'dana@example.com')).toBe('claude-0f-d•••@e•••.com.json');
-    expect(maskFileName('claude-alice.json', '')).toBe('claude-alice.json');
+    expect(maskFileName('fixture-only.json', '')).toBe('•••');
     expect(maskEmail('')).toBe('•••');
   });
 

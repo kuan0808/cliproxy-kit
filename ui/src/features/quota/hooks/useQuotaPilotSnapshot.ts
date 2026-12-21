@@ -20,7 +20,7 @@ const LOADING: QuotaPilotSnapshotState = { status: 'loading' };
  * saying why; with none it reads as "unavailable". Results are tagged with the key they were read
  * with, so an answer from before the key changed never shows.
  */
-export function useQuotaPilotSnapshot(): QuotaPilotSnapshotState {
+export function useQuotaPilotSnapshot(ledger = false): QuotaPilotSnapshotState {
   const key = useManagementKey();
   const version = useUsageVersion();
   const [result, setResult] = useState<Polled<QuotaPilotSnapshot> | null>(null);
@@ -35,7 +35,7 @@ export function useQuotaPilotSnapshot(): QuotaPilotSnapshotState {
       if (inFlight || document.visibilityState === 'hidden') return;
       inFlight = true;
       try {
-        const snapshot = await quotaPilotApi.getSnapshot();
+        const snapshot = await quotaPilotApi.getSnapshot(ledger);
         if (!disposed) setResult((prev) => polledAfter(prev, key, key, { value: snapshot }));
       } catch (err: unknown) {
         const failure = failureOf(err);
@@ -56,7 +56,7 @@ export function useQuotaPilotSnapshot(): QuotaPilotSnapshotState {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [key, version]);
+  }, [key, version, ledger]);
 
   if (!key || result?.key !== key) return LOADING;
   if (result.value) return { status: 'live', snapshot: result.value, failure: result.failure };

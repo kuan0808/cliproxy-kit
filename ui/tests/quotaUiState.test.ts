@@ -90,11 +90,11 @@ describe('quota ui state', () => {
       usageView: undefined,
     });
     // A window is the 5-hour one, the week, or a model's own week.
-    for (const window of ['5h', '7d', '7d_opus', '7d_claude_haiku', '7d_gpt_5']) {
+    for (const window of ['5h', '7d', '7d_opus', '7d_claude_haiku', '7d_gpt_5', '30d', '7d@astra', '7d#secondary']) {
       storage.setItem(KEY, JSON.stringify({ window }));
       expect(readQuotaUiState()?.window).toBe(window);
     }
-    for (const window of ['7d_', '7d__fable', '7d_fable_', '30d', '7d_Fable', 7]) {
+    for (const window of ['7d_', '7d__fable', '7d_fable_', '7d_Fable', 7]) {
       storage.setItem(KEY, JSON.stringify({ window }));
       expect(readQuotaUiState()?.window).toBeUndefined();
     }

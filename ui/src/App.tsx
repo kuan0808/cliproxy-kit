@@ -5,7 +5,8 @@
  * one header with provider tabs, a search and a refresh. Without a management key it asks for one.
  */
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Navigation, type Visit, type Destination } from '@/features/quota/visit';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ProviderTabs } from '@/components/ProviderTabs';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -44,9 +45,9 @@ export function App() {
 function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const { t } = useTranslation();
   const key = useManagementKey();
-  const snapshot = useQuotaPilotSnapshot();
-  const live = snapshot.status === 'live' ? snapshot.snapshot : null;
   const [view, setView] = useState<QuotaView>(() => readQuotaUiState()?.view ?? 'ledger');
+  const snapshot = useQuotaPilotSnapshot(view === 'ledger');
+  const live = snapshot.status === 'live' ? snapshot.snapshot : null;
   const [pickedTab, setPickedTab] = useState(() => readQuotaUiState()?.tab ?? 'all');
   const [search, setSearch] = useState('');
   // The quota window the Usage and Forecast views look at: one pick for both, and the Ledger's
@@ -109,23 +110,134 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     };
   }, [live, t]);
   // A remembered tab whose provider is gone falls back to all; while loading it is kept.
-  const tab = !live || types.includes(pickedTab) ? pickedTab : 'all';
+  const [visit, setVisit] = useState<Visit>(() => ({ choices: new Map() }));
+  const tab = visit.target || !live || types.includes(pickedTab) ? pickedTab : 'all';
+
+  // The panel owns the URL. History gets an opaque index only, never a session or account.
+  type Origin = {
+    view: QuotaView;
+    tab: string;
+    search: string;
+    kind: string;
+    visit: Visit;
+    scroll: number;
+    focus: string | null;
+    offset?: number;
+  };
+  const [trail, setTrail] = useState<Origin[]>([]);
+  const restoring = useRef<Origin | null>(null);
+  useEffect(() => {
+    if (key) return;
+    setVisit({ choices: new Map() });
+    setTrail([]);
+    setSearch('');
+    restoring.current = null;
+  }, [key]);
+  const open = (target: Destination) => {
+    const origin = {
+      view,
+      tab,
+      search,
+      kind,
+      visit,
+      scroll: document.getElementById('root')?.scrollTop ?? 0,
+      focus: document.activeElement?.getAttribute('aria-label') ?? null,
+      offset: document.activeElement?.getBoundingClientRect().top,
+    };
+    history.pushState({ quotaVisit: trail.length + 1 }, '');
+    setTrail([...trail, origin]);
+    setVisit({ target, choices: new Map() });
+    setView(target.view);
+    setSearch('');
+    setPickedTab(target.provider);
+    setKind(target.kind);
+  };
+  useEffect(() => {
+    if (!trail.length) return;
+    const restore = (event: PopStateEvent) => {
+      const index = event.state?.quotaVisit ?? 0;
+      const prev = trail[index];
+      if (!prev) return;
+      restoring.current = prev;
+      setTrail(trail.slice(0, index));
+      setVisit(prev.visit);
+      setView(prev.view);
+      setPickedTab(prev.tab);
+      setSearch(prev.search);
+      setKind(prev.kind);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [trail]);
+  useLayoutEffect(() => {
+    const origin = restoring.current;
+    restoring.current = null;
+    const root = document.getElementById('root');
+    if (!origin) {
+      if (visit.target && document.activeElement?.id !== 'settings-payer-add') {
+        root?.scrollTo?.(0, 0);
+        const meter = root?.querySelector<HTMLButtonElement>('[data-selected] button');
+        const heading = document.getElementById('view-' + visit.target.view);
+        (meter ?? heading)?.focus({ preventScroll: true });
+        meter?.scrollIntoView?.({ block: 'nearest' });
+      }
+      return;
+    }
+    const restore = () => {
+      const button = [...document.querySelectorAll('button')].find(
+        (el) => origin.focus && el.getAttribute('aria-label') === origin.focus
+      );
+      if (origin.focus && !button) return false;
+      button?.focus({ preventScroll: true });
+      root?.scrollTo?.(0, origin.scroll);
+      if (button && root && origin.offset !== undefined) {
+        // Estimates and expanded rows can arrive after their links. Keep the link in place.
+        const top = origin.offset;
+        const pin = () => {
+          if (document.activeElement !== button) return;
+          root.scrollTop += button.getBoundingClientRect().top - top;
+        };
+        pin();
+        const observer = new MutationObserver(pin);
+        observer.observe(root, { childList: true, subtree: true });
+        const stop = () => {
+          observer.disconnect();
+          root.removeEventListener('wheel', stop);
+          root.removeEventListener('touchstart', stop);
+          root.removeEventListener('keydown', stop);
+        };
+        root.addEventListener('wheel', stop);
+        root.addEventListener('touchstart', stop);
+        root.addEventListener('keydown', stop);
+        window.setTimeout(stop, 1000);
+      }
+      return true;
+    };
+    if (restore() || !root) return;
+    const observer = new MutationObserver(() => {
+      if (restore()) observer.disconnect();
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    const timer = window.setTimeout(() => observer.disconnect(), 5000);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [visit]);
 
   const pickTab = (next: string) => {
+    setVisit({ choices: new Map() });
     setPickedTab(next);
     writeQuotaUiState({ tab: next });
   };
   const pickView = (next: QuotaView) => {
+    setVisit({ choices: new Map() });
     setView(next);
     writeQuotaUiState({ view: next });
   };
   const openProductUsage = (provider: string) => {
-    setSearch('');
-    pickTab(provider);
+    open({ view: 'usage', provider, kind: '7d' });
     writeQuotaUiState({ usageView: 'providers', usagePeriod: '7d' });
-    pickView('usage');
-    document.getElementById('root')?.scrollTo?.(0, 0);
-    document.getElementById('view-usage')?.focus();
   };
   const pickKind = (next: string) => {
     setKind(next);
@@ -154,7 +266,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           <p
             className={headerStyles.meta}
             style={
-              snapshot.status === 'unavailable' && view === 'ledger' ? { display: 'none' } : undefined
+              snapshot.status === 'unavailable' && view !== 'settings' ? { display: 'none' } : undefined
             }
           >
             {live ? (
@@ -227,7 +339,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                 onChange={pickTab}
               />
             )}
-            <div className={pageStyles.search}>
+            {(types.length > 1 || search || view === 'settings') && <div className={pageStyles.search}>
               <IconSearch size={16} className={pageStyles.searchIcon} aria-hidden="true" />
               <input
                 ref={searchRef}
@@ -253,9 +365,17 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                   <IconX size={14} aria-hidden="true" />
                 </button>
               )}
-            </div>
+            </div>}
           </div>
         </div>
+
+        {trail.length > 0 && (
+          <button type="button" className={pageStyles.scopeLink} onClick={() => history.back()}>
+            {t('quota_management.back', {
+              view: t(`quota_ledger.view_${trail[trail.length - 1].view}`),
+            })}
+          </button>
+        )}
 
         {error && (
           <div className={pageStyles.errorBanner} role="alert">
@@ -272,6 +392,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           </p>
         )}
 
+        <Navigation.Provider value={{ visit, open }} key={trail.length}>
         {live?.observed[tab] && view === 'forecast' ? (
           <EmptyState
             title={
@@ -294,6 +415,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             snapshot={live}
             snapshotStatus={snapshot.status}
             editor={editor}
+            focusPermissions={visit.target?.permissions}
             tab={tab}
             search={search}
             onSearch={setSearch}
@@ -313,6 +435,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           />
         ) : view === 'forecast' ? (
           <QuotaForecast
+            snapshot={live}
             tab={tab}
             search={search}
             resolvedTheme={resolvedTheme}
@@ -325,18 +448,19 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             tab={tab}
             search={search}
             resolvedTheme={resolvedTheme}
-            onOpenForecast={(next) => {
-              pickKind(next);
-              pickView('forecast');
-            }}
-            onOpenSettings={(choice) => {
+            onOpenForecast={(next, provider) =>
+              open({ view: 'forecast', provider: provider ?? tab, kind: next })
+            }
+            onClearSearch={() => setSearch('')}
+            onOpenSettings={(choice, permissions) => {
               if (choice) setSettingsChoice(choice);
-              pickView('settings');
+              open({ view: 'settings', provider: tab, kind, permissions });
             }}
             onOpenUsage={openProductUsage}
             draftDirty={unwritten}
           />
         )}
+        </Navigation.Provider>
       </section>
     </div>
   );

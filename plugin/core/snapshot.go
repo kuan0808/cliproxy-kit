@@ -304,6 +304,7 @@ type CredView struct {
 	Sessions    int          `json:"sessions"`
 	Unavailable bool         `json:"unavailable,omitempty"` // disabled, or known unable to serve now
 	Disabled    bool         `json:"disabled,omitempty"`
+	ExtraUsage  *ExtraUsage  `json:"extra_usage,omitempty"` // Live management Ledger only.
 	Credits     *PoolCredits `json:"credits,omitempty"`
 	BackAt      time.Time    `json:"back_at,omitzero"` // when the window that limits it resets
 	Windows     []WindowView `json:"windows"`

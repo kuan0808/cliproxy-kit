@@ -19,7 +19,6 @@ import {
   projectSources,
   sessionSources,
   sourceTag,
-  sourceWhy,
   splitAutomated,
 } from '@/features/quota/usageFormat';
 import {
@@ -325,28 +324,23 @@ describe('usage view', () => {
 
   test('provider total: the table names the window it splits, and the rows no session holds', () => {
     const markup = render();
-    expect(markup).toContain('role="columnheader">Share of weekly quota<');
+    expect(markup).toContain('role="columnheader">Share of one weekly quota<');
     const fable = report({ kind: '7d_fable' });
     const ready = { status: 'ready' as const, usage: fable, failure: null, latest: fable };
     expect(render({ lens: '7d_fable', state: ready })).toContain(
-      'role="columnheader">Share of weekly Fable quota<'
+      'role="columnheader">Share of one weekly Fable quota<'
     );
-    // While the Weekly Fable report loads, the weekly one still drawn keeps its own head.
-    expect(render({ lens: '7d_fable', state: { status: 'loading', latest: usage } })).toContain(
-      'role="columnheader">Share of weekly quota<'
-    );
+    expect(render({ lens: '7d_fable', state: { status: 'loading', latest: usage } }))
+      .not.toContain('role="columnheader"');
     // Which accounts the rows no session holds come from is said once, above the table.
     expect(markup).toContain('Used before the first reading');
-    expect(markup).toContain('It goes away once d•••');
-    expect(markup).not.toContain('It goes away once k•••');
-    expect(markup).toContain('Not matched to a request');
+    expect(markup).toContain('Not attributed');
     expect(markup).not.toContain('role="columnheader">Accounts<');
-    expect(markup).toContain('Untitled session bbbbbbbb');
+    expect(markup).toContain('Untitled conversation');
     expect(markup).toContain('Home folder (~)');
-    expect(markup).toContain('No project<');
+    expect(markup).toContain('Project unknown<');
     expect(markup).toContain('Requests not in any session');
     expect(markup).toContain('Cache hit rate');
-    expect(markup).toContain('How these numbers are made');
   });
 
   test('the window cards: each window of the scope, as the Ledger adds it up', () => {
@@ -370,9 +364,11 @@ describe('usage view', () => {
       ['', '7d', 100, 100],
       ['', '7d_fable', 0, 100],
     ]);
-    // Among all providers, each one's week, side by side.
+    // Every provider retains its own periods.
     expect(figures('all')).toEqual([
+      ['claude', '5h', 32, 200],
       ['claude', '7d', 137, 200],
+      ['claude', '7d_fable', 0, 200],
       ['codex', '7d', 7, 100],
     ]);
 
@@ -380,10 +376,10 @@ describe('usage view', () => {
     const markup = render({ cards, lens: '7d_fable' });
     expect(markup).toContain('aria-pressed="false"><span class="lensName">5-hour</span>');
     expect(markup).toContain('aria-pressed="true"><span class="lensName">Weekly Fable</span>');
-    expect(markup).toContain('<strong>137%</strong><span>/ 200%</span>');
-    // Among all providers the cards only tell: nothing to press.
+    expect(markup).toContain('<strong>69% mean used</strong><span>2 of 2 read</span>');
+    // A card opens that provider and window.
     const all = render({ scope: 'all', cards: lensCards(ledger, 'all') });
-    expect(all).toContain('<div class="lensCard"><span class="lensName">Claude Weekly</span>');
+    expect(all).toContain('<span class="lensName">Claude Weekly</span>');
     expect(all).toContain('<span class="lensName">Codex Weekly</span>');
   });
 
@@ -458,13 +454,8 @@ describe('usage view', () => {
       scope: 'codex-k.json',
       state: { status: 'ready', usage: codex, failure: null, latest: codex },
     });
-    expect(markup).toContain('No request has gone through the proxy since logging began');
-    // What the requests cannot explain claims no source, and its hint names the proxy.
-    expect(markup).toContain('Not matched to a request');
-    expect(markup).toContain('requests through the proxy explain: most likely use outside the proxy');
-    // How these numbers are made ends that paragraph as a sentence.
-    expect(markup).toContain('<p>Not matched to a request: The reading rose');
-    expect(markup).toContain('possibly an error of the estimate.</p>');
+    expect(markup).toContain('No matching requests');
+    expect(markup).not.toContain('most likely use outside');
     expect(markup).not.toContain('this Mac');
   });
 
@@ -491,9 +482,9 @@ describe('usage view', () => {
     });
     expect(markup).toContain('Pro 200');
     // All of it came before the first reading, so that is the one thing to say.
-    expect(markup).toContain('Hatched: the 19% already used at the first quota reading');
+    expect(markup).toContain('19% used before tracking began');
     expect(markup).not.toContain('This Mac has no Codex use recorded');
-    expect(markup).toContain('No projects to list yet.');
+    expect(markup).toContain('No recent activity');
     expect(markup).not.toContain('Cache hit rate');
   });
 
@@ -606,8 +597,7 @@ describe('usage view', () => {
     });
     const state = { status: 'ready' as const, usage: gathered, failure: null, latest: gathered };
     const closed = render({ state });
-    expect(closed).toContain('4 sessions</span> · ');
-    expect(closed).toContain('Automated</span>3 sessions');
+    expect(closed).toContain('4 sessions</span>');
     // One row for the three, closed, with their figures added up; the person's session is listed.
     expect(closed).toContain('Band redesign');
     expect(closed).toContain('aria-expanded="false"');
@@ -687,16 +677,13 @@ describe('usage view', () => {
       state: { status: 'ready', usage: five, failure: null, latest: five },
     });
     // The running windows: the window that started over, and the last day's windows as bars.
-    expect(markup).toContain('k••• started over on');
-    expect(markup).toContain('this window counts from then. The window before shows in the bars above.');
+    expect(markup).toContain('k••• · tracking restarted');
     expect(markup).toContain('aria-label="5-hour windows of the last day, coloured by project"');
     expect(markup).toContain('60% of the window');
     expect(markup).toContain('running: 7.0% of the window');
-    expect(markup).toContain('Some earlier 5-hour windows are not listed: readings before');
+    expect(markup).toContain('Partial · resets recorded since');
     // The table counts in parts of a 5-hour window, and the method says how they add up.
-    expect(markup).toContain('role="columnheader">Share of 5-hour quota<');
-    expect(markup).toContain('5-hour window: each account');
-    expect(markup).toContain('Total: each account is worked out on its own 5-hour window');
+    expect(markup).toContain('role="columnheader">Share of one 5-hour quota<');
     expect(markup).not.toContain('Usage per day');
     // The window before is not a bar when its readings did not name their reset.
     const alone = { ...five, windows: { claude: five.windows.claude.filter((w) => w.running) } };
@@ -704,7 +691,7 @@ describe('usage view', () => {
       lens: '5h',
       state: { status: 'ready', usage: alone, failure: null, latest: alone },
     });
-    expect(aloneMarkup).toContain('this window counts from then.');
+    expect(aloneMarkup).toContain('tracking restarted');
     expect(aloneMarkup).not.toContain('The window before shows in the bars above.');
   });
 
@@ -718,10 +705,8 @@ describe('usage view', () => {
       })),
     });
     const markup = render({ state: { status: 'ready', usage: restarted, failure: null, latest: restarted } });
-    expect(markup).toContain('k••• started over on');
-    expect(markup).toContain(
-      'this week counts from then. What it used before shows in the last 7 days.'
-    );
+    expect(markup).toContain('k••• · tracking restarted');
+    expect(markup).toContain(formatDayTime(NOW_MS - 3 * H, 'en'));
   });
 
   test('an account without a reading shows no figure', () => {
@@ -744,7 +729,7 @@ describe('usage view', () => {
       scope: 'claude-k.json',
       state: { status: 'ready', usage: blank, failure: null, latest: blank },
     });
-    expect(markup).toContain('No quota reading this week yet');
+    expect(markup).toContain('No reading for this window');
     expect(markup).not.toContain('>0%<');
   });
 
@@ -830,18 +815,18 @@ describe('usage view', () => {
         .join('');
     };
     const fable = notes('7d_fable');
-    expect(fable).toContain('Hatched: the 96% already used at the first Fable reading on');
+    expect(fable).toContain('Fable · 96% used before tracking began');
     expect(fable).toContain('This week, since Fable&#x27;s first reading');
-    expect(fable).toContain('Fable&#x27;s readings began on');
+    expect(fable).toContain('Fable · 20% already used');
     expect(fable).toContain('Fable read since');
     expect(fable).toContain('Before Fable&#x27;s first reading: tokens only');
     for (const plain of ['after logging began', 'Logging began on', 'logged since'])
       expect(fable).not.toContain(plain);
     expect(fable).not.toContain('Before logging began');
     const weekly = notes('');
-    expect(weekly).toContain('the first quota reading after logging began on');
+    expect(weekly).toContain('96% used before tracking began');
     expect(weekly).toContain('This week, since logging began');
-    expect(weekly).toContain('Logging began on');
+    expect(weekly).toContain('Partial · 20% already used');
     expect(weekly).toContain('logged since');
     expect(weekly).toContain('Before logging began: tokens only');
     for (const model of ['first Fable reading', 'Fable read since', 'Fable&#x27;s readings'])
@@ -884,10 +869,10 @@ describe('usage view', () => {
     });
     // Each provider's head says what its range used, in its own unit.
     expect(markup).toContain(
-      '<strong>Claude</strong></div><span class="period">9/29 → 10/5 · Used 145%'
+      '<strong>Claude</strong></div><span class="period">Weekly quota used per seat (sum) · At least 145%'
     );
     expect(markup).toContain(
-      '<strong>Codex</strong></div><span class="period">9/29 → 10/5 · Used 40%'
+      '<strong>Codex</strong></div><span class="period">Weekly quota used per seat (sum) · At least 40%'
     );
     expect(markup).toContain('Claude quota');
     // Claude's first days come before its readings began; Codex's own records cover them all.
@@ -902,16 +887,15 @@ describe('usage view', () => {
     expect(claude).toContain('logged since');
     expect(codex).not.toContain('logged since');
     expect(codex).not.toContain('chartUnread');
-    expect(claude).toContain('Logging began on');
+    expect(claude).toContain('Partial · tracking began');
     // Use found at the first reading of a week begun before the range is said apart, not counted.
-    expect(codex).toContain('3.0% more may lie on either side of the range start');
+    expect(codex).toContain('Excluded · 3.0% spans the start');
     expect(claude).not.toContain('may lie on either side');
-    expect(markup).toContain('7 and 30 days: each account&#x27;s readings are followed');
     // Each day says what it used, in a weekly quota.
     expect(claude).toContain(': 16% of a weekly quota · ');
     // Its projects largest first, what no request explains last.
     expect(claude).toContain(
-      '16% of a weekly quota · cliproxy-kit 10%, Home folder (~) 5.0%, Not matched to a request 1.0%'
+      '16% of a weekly quota · cliproxy-kit 10%, Home folder (~) 5.0%, Not attributed 1.0%'
     );
     expect(codex).toContain(': 11% of a weekly quota · ');
   });
@@ -985,8 +969,8 @@ describe('usage view', () => {
       period: '30d',
       state: { status: 'ready', usage: blank, failure: null, latest: blank },
     });
-    expect(markup).toContain('<p class="rangeFigure">9/29 → 10/5 · Used — · ');
-    expect(markup).toContain('No quota reading fell in this range');
+    expect(markup).toContain('<p class="rangeFigure">Weekly quota used per seat (sum) · — · ');
+    expect(markup).toContain('No reading for this window');
     expect(markup).not.toContain('Nothing used in this range');
   });
 
@@ -1033,7 +1017,7 @@ describe('usage view', () => {
       period: '7d',
       state: { status: 'ready', usage: fable, failure: null, latest: fable },
     });
-    expect(markup).toContain('Share of weekly Fable quota');
+    expect(markup).toContain('Share of one weekly Fable quota');
     expect(markup).toMatch(/aria-label="[^"]+: 16% of a weekly Fable quota · /);
     expect(markup).not.toMatch(/aria-label="[^"]+: 16% of a weekly quota · /);
     // The folded tokens name the period as its control does.
@@ -1082,10 +1066,10 @@ describe('usage view', () => {
     const table = markup.slice(markup.indexOf('role="table"'));
     expect(table).toContain('<span class="value">0%</span>');
     expect(table).toContain('Claude Code via proxy');
-    expect(markup).toContain('Account not on the proxy');
+    expect(markup).toContain('Removed account');
   });
 
-  test('an account off the proxy is named under the chart, and the method says how the cards add up', () => {
+  test('an account off the proxy is named under the chart, only in the combined view', () => {
     const off = providers.map((p) =>
       p.provider === 'claude'
         ? {
@@ -1100,7 +1084,7 @@ describe('usage view', () => {
     const week = report({ providers: off });
     expect(
       render({ state: { status: 'ready', usage: week, failure: null, latest: week } })
-    ).toContain('Off the proxy now, so counted in the table but not in the cards above: x••• 30%.');
+    ).toContain('Removed accounts · x••• 30%');
     // Its own view has no cards of other accounts to set it against.
     const alone = report({
       mode: 'account',
@@ -1115,10 +1099,6 @@ describe('usage view', () => {
         state: { status: 'ready', usage: alone, failure: null, latest: alone },
       })
     ).not.toContain('Off the proxy now');
-    // How the cards add up is said only when there are cards.
-    const card = { kind: '7d', used: 37, capacity: 200, segments: [] };
-    expect(render({ cards: [card] })).toContain('The cards add up each account');
-    expect(render()).not.toContain('The cards add up each account');
   });
 
   test('a range with no reading hatches every day; accounts unread and use read across midnight are said', () => {
@@ -1152,8 +1132,8 @@ describe('usage view', () => {
       period: '7d',
       state: { status: 'ready', usage: partial, failure: null, latest: partial },
     });
-    expect(markup).toContain('d••• had no quota reading in this range');
-    expect(markup).toContain('2.0% of the use not matched to a request was read across midnight');
+    expect(markup).toContain('No reading · d•••');
+    expect(markup).toContain('Included across midnight · 2.0%');
     expect(markup).not.toContain('Nothing used in this range');
   });
 
@@ -1177,7 +1157,7 @@ describe('usage view', () => {
     expect(picker).not.toContain('Gemini');
     // Its block and its column say what is known: its tokens, not its quota.
     expect(markup).toContain(
-      '<strong>Gemini API</strong></div><span class="period">9/29 → 10/5 · Used —'
+      '<strong>Gemini API</strong></div><span class="period">Weekly quota used per seat (sum) · —'
     );
     expect(markup).toContain('Gemini API quota');
   });
@@ -1216,7 +1196,6 @@ describe('usage view', () => {
     expect(markup).toMatch(/aria-pressed="true"><span class="icon"><img[^>]*\/><\/span>Gemini API</);
     expect(markup).toContain('8 attempts · 2 failed');
     expect(markup).toContain('Usage through this proxy only');
-    expect(markup).not.toContain('How these numbers are made');
     expect(markup.split('Gemini API')).toHaveLength(2);
     // No current window, no quota column and no switch to one; no chart of shares.
     expect(markup).not.toContain('Current window');
@@ -1272,7 +1251,7 @@ describe('usage view', () => {
       period: '7d',
       state: { status: 'ready', usage: zero, failure: null, latest: zero },
     });
-    expect(ranged).toContain('d••• had no quota reading in this range');
+    expect(ranged).toContain('No reading · d•••');
     expect(ranged).not.toContain('Nothing used in this range');
     const half = providers.map((p) => ({
       ...p,
@@ -1302,11 +1281,11 @@ describe('usage view', () => {
     expect(markup.slice(0, markup.indexOf('role="table"'))).toContain('Band redesign 10%');
   });
 
-  test('while another report loads, the picker and the last report stay, marked busy', () => {
+  test('while another report loads, keep the picker but withhold old values', () => {
     const markup = render({ state: { status: 'loading', latest: usage } });
     expect(markup).toContain('All providers');
     expect(markup).toContain('aria-busy="true"');
-    expect(markup).not.toContain('class="skeleton"');
+    expect(markup).not.toContain('Band redesign');
     // With no report read yet, there is nothing to keep.
     const first = render({ state: { status: 'loading', latest: null } });
     expect(first).toContain('class="skeleton"');
@@ -1387,11 +1366,7 @@ describe('days, totals and texts that follow what is known', () => {
     expect(projectRow).not.toContain('>3.0%<');
   });
 
-  test('a total says what it adds up to, by range', () => {
-    expect(render()).toContain('Total: each account is worked out on its own week');
-    const ranged = report({ range: '7d', known: true, providers: covered, daily: { claude: [] } });
-    expect(render({ period: '7d', state: ready(ranged) })).not.toContain('Total: each account');
-  });
+
 });
 
 describe('session sources', () => {
@@ -1446,7 +1421,6 @@ describe('session sources', () => {
     expect(laptop).toEqual([{ kind: 'device', key: 'why_remote_named', raw: 'laptop' }]);
     const t = i18n.getFixedT('en');
     expect(sourceTag(t, laptop[0]!)).toBe('laptop');
-    expect(sourceWhy(t, laptop[0]!)).toBe('It ran on laptop: its requests reached the proxy from there.');
     expect(sourceTag(t, sessionSources('', false, true)[0]!)).toBe('Other device');
     const on = (id: string, device: string) => ({ id, device });
     const byDevice = (x: { device: string }) => sessionSources('', false, true, x.device);
@@ -1513,20 +1487,11 @@ describe('session detail', () => {
         detail,
         title: 'Band redesign',
         project: 'cliproxy-kit',
-        sources: [
-          { kind: 'device', key: 'why_remote' },
-          { kind: 'auto', key: 'why_claude_code' },
-        ],
         range: 'week',
         kind: '',
         locale: 'en',
       })
     );
-    // The detail says in plain words where the session ran and what ran it.
-    expect(markup).toContain(
-      'Automated</span>It ran on another device: its requests reached the proxy from there. Codex started by Claude Code, such as by its Codex plugin.'
-    );
-    expect(markup).toContain('Other device</span>');
     // Codex reports no cache writes: in a session both providers served, the count is Claude's.
     expect(markup).toContain('Claude only: Codex does not report cache writes');
     expect(markup).toContain('120 requests');
@@ -1560,7 +1525,6 @@ describe('session detail', () => {
           detail: { ...detail, accounts: [detail.accounts[0]] },
           title: 'Band redesign',
           project: '',
-          sources: [],
           range,
           kind,
           locale: 'en',
@@ -1589,7 +1553,6 @@ describe('session detail', () => {
           detail: d,
           title: 'Review',
           project: '',
-          sources: [],
           range: 'week',
           kind: '',
           locale: 'en',
@@ -1835,7 +1798,6 @@ describe("a bar's card and the view's controls", () => {
         detail: bandDetail(),
         title: 'Band redesign',
         project: 'cliproxy-kit',
-        sources: [],
         range: 'week',
         kind: '',
         locale: 'en',
@@ -1873,7 +1835,7 @@ describe("a bar's card and the view's controls", () => {
     expect(pressed.getAttribute('aria-pressed')).toBe('true');
     expect(document.activeElement).toBe(pressed);
     expect(view.host.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(view.host.querySelector('.skeleton')).toBeNull();
+    expect(view.host.textContent).not.toContain('Band redesign');
     view.unmount();
   });
 
@@ -1900,4 +1862,31 @@ describe("a bar's card and the view's controls", () => {
     expect(onPeriod.mock.calls).toEqual([['30d']]);
     view.unmount();
   });
+});
+
+test('a current 30-day limit keeps proxy activity separate from weekly history', () => {
+  const snapshot = normalizeQuotaPilotSnapshot({
+    ...rawSnapshot,
+    providers: {
+      claude: {
+        credentials: [{
+          id: 'lab',
+          windows: [{ kind: '30d', remaining: 0.38 }, { kind: '7d', remaining: 0.91 }],
+        }],
+      },
+    },
+  })!;
+  const cards = lensCards(buildLedger(snapshot, 'all', '', NOW_MS), 'provider:claude');
+  const query = usageQuery('provider:claude', cards, '30d', 'now');
+  expect(query.range).toBe('7d');
+  const activity = report({ range: '7d', attempts: { total: 7, failed: 1 } });
+  const page = render({
+    cards, lens: query.lens, period: '7d',
+    state: { status: 'ready', usage: activity, failure: null, latest: activity },
+  });
+  expect(page).toContain('62% used');
+  expect(page).toContain('No history for this limit');
+  expect(page).toContain('7 attempts');
+  expect(page).not.toContain('Share of one weekly quota');
+  expect(page).not.toContain('Current window');
 });

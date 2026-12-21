@@ -122,10 +122,7 @@ function blocksOf(usage: QuotaPilotUsage): Block[] {
 /** Under a model's own week a note's start is that model's first reading, not the log's. */
 const noteKey = (key: string, kind: string) => `quota_usage.${key}${kind ? '_model' : ''}`;
 
-const periodText = (from: number, to: number, locale?: string) =>
-  `${formatDay(from, locale)} → ${formatDay(to, locale)}`;
-
-export function UsageChart({ usage, now }: { usage: QuotaPilotUsage; now: number }) {
+export function UsageChart({ usage }: { usage: QuotaPilotUsage }) {
   const colourOf = projectColours(usage.projects);
   const blocks = blocksOf(usage);
   const all = usage.mode === 'all';
@@ -136,7 +133,7 @@ export function UsageChart({ usage, now }: { usage: QuotaPilotUsage; now: number
           {isWindowRange(usage.range) ? (
             <WindowBlock usage={usage} block={block} all={all} colourOf={colourOf} />
           ) : (
-            <RangeBlock usage={usage} block={block} all={all} colourOf={colourOf} now={now} />
+            <RangeBlock usage={usage} block={block} all={all} colourOf={colourOf} />
           )}
         </div>
       ))}
@@ -208,7 +205,6 @@ function WindowBlock({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   const range = usage.range;
-  const whenOf = (ms: number | null) => (ms ? formatDayTime(ms, locale) : '—');
   const accounts = block.accounts.filter((a) => !a.noWindow);
   const anyKnown = accounts.some((a) => a.known);
   const parts: Record<string, number> = {};
@@ -226,34 +222,23 @@ function WindowBlock({
         model: modelOf(usage.kind),
         when: formatDayTime(covered, locale),
         value: formatShare(before.reduce((sum, a) => sum + a.beforeLog, 0)),
-        accounts: before
-          .map((a) =>
-            t('quota_usage.before_note_account', { account: a.label, when: whenOf(a.resetAtMs) })
-          )
-          .join(t('quota_usage.list_separator')),
       })
     );
   }
-  // A window that started over before its reset (a plan change) counts from then. Over 5h the
-  // window before shows as a bar, unless its readings did not name their reset.
-  const barred = (id: string) =>
-    Object.values(usage.windows).some((list) => list.some((w) => w.account === id && !w.running));
+  // A change of limit starts a new accounting window.
   accounts
     .filter((a) => a.restartedAtMs !== null)
     .forEach((a) =>
       notes.push(
-        t(
-          range === '5h' && !barred(a.id)
-            ? 'quota_usage.restart_note_5h_unlisted'
-            : windowKey('restart_note', range),
+        t('quota_usage.restart_note',
           { account: a.label, when: formatDayTime(a.restartedAtMs ?? 0, locale) }
         )
       )
     );
-  if (!anyKnown) notes.push(t(windowKey('not_read_note', range)));
+  if (!anyKnown) notes.push(t('quota_usage.not_read_note'));
   // Nothing used is said only when every account was read.
   else if (block.used === 0 && accounts.every((a) => a.known))
-    notes.push(t(windowKey('unused_note', range)));
+    notes.push(t('quota_usage.unused_note'));
   else if (Object.keys(parts).length === 0 && block.used > block.beforeLog + block.outside) {
     notes.push(t('quota_usage.not_logged_note'));
   }
@@ -287,11 +272,12 @@ function WindowBlock({
       ) : (
         <DailyChart usage={usage} block={block} named={named} colourOf={colourOf} />
       )}
-      {notes.map((note) => (
-        <p key={note} className={styles.foot}>
-          {note}
-        </p>
-      ))}
+      {notes.length > 0 && (
+        <details className={styles.method}>
+          <summary>{t('quota_forecast.details')}</summary>
+          {notes.map((note) => <p key={note} className={styles.foot}>{note}</p>)}
+        </details>
+      )}
     </>
   );
 }
@@ -302,13 +288,11 @@ function RangeBlock({
   block,
   all,
   colourOf,
-  now,
 }: {
   usage: QuotaPilotUsage;
   block: Block;
   all: boolean;
   colourOf: (name: string) => string;
-  now: number;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
@@ -382,8 +366,10 @@ function RangeBlock({
   // What the range used, and from when it is logged, in one line: among all providers on the
   // provider's head.
   const figure = [
-    periodText(usage.fromMs, now, locale),
-    `${t('quota_usage.range_used')} ${block.known ? formatShare(block.used) : '—'}`,
+    t('quota_usage.range_used'),
+    !block.known ? '—' : anyUnread || block.unread.length || block.unplaced > 0
+      ? t('quota_usage.partial_used', { value: formatShare(block.used) })
+      : formatShare(block.used),
     since,
   ]
     .filter(Boolean)
@@ -396,11 +382,12 @@ function RangeBlock({
         <p className={styles.rangeFigure}>{figure}</p>
       )}
       <DailyChart usage={usage} block={block} named={top} colourOf={colourOf} />
-      {notes.map((note) => (
-        <p key={note} className={styles.foot}>
-          {note}
-        </p>
-      ))}
+      {notes.length > 0 && (
+        <details className={styles.method}>
+          <summary>{t('quota_forecast.details')}</summary>
+          {notes.map((note) => <p key={note} className={styles.foot}>{note}</p>)}
+        </details>
+      )}
     </>
   );
 }

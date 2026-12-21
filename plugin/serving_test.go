@@ -362,6 +362,21 @@ func TestClaudeAmountsStayInMemoryAndTheLedger(t *testing.T) {
 		}
 		var outputs []string
 		_, page := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, nil)
+		_, ledger := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, url.Values{"ledger": {"1"}})
+		var shown struct {
+			Providers map[string]struct {
+				Credentials []struct {
+					Extra *core.ExtraUsage `json:"extra_usage"`
+				}
+			}
+		}
+		if json.Unmarshal(ledger, &shown) != nil || len(shown.Providers["claude"].Credentials) != 1 {
+			t.Fatal("missing account")
+		}
+		e := shown.Providers["claude"].Credentials[0].Extra
+		if e == nil || e.Amounts == nil || e.Amounts.Remaining != 6480.7 || e.Amounts.Currency != "USD" || e.ReadAt == nil {
+			t.Fatal("Ledger needs this seat's monthly reading before choosing a model")
+		}
 		_, model := resourceGet(t, "/v0/management/quota-pilot/snapshot", nil, url.Values{"provider": {"claude"}, "model": {"claude-opus-5-5"}})
 		_, band := resourceGet(t, "/v0/resource/plugins/quota-pilot/band", http.Header{"Authorization": {"Bearer sk-made-up"}}, url.Values{"model": {"claude-opus-5-5"}})
 		_, pool := poolGet(t, "sk-made-up", url.Values{"model": {"claude-opus-5-5"}})

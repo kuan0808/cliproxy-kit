@@ -80,7 +80,7 @@ export function PickPanel({
         ) : state.status === 'loading' ? (
           <p className={styles.muted}>{t('quota_ledger.pick_loading')}</p>
         ) : (
-          <p className={styles.muted}>{t('quota_ledger.pick_prompt')}</p>
+          <p className={styles.muted}>{t('quota_ledger.pick_title')}</p>
         )}
         {state.status === 'live' && state.failure && (
           <p className={styles.failed} role="status">
@@ -178,7 +178,10 @@ function PickSummary({
       )}
       {decision.assumesNoPayer && <p className={styles.notes}>{t('quota_settings.pick_payer')}</p>}
       {!notice && decision.outcome === 'pick' && chosen && (
-        <p className={styles.why}>{whyText(t, pick, name, now, locale)}</p>
+        <details className={styles.why}>
+          <summary>{t('quota_ledger.why')}</summary>
+          {whyText(t, pick, name, now, locale)}
+        </details>
       )}
       {pick.orderUnknown > 0 && (
         <p className={styles.notice}>
@@ -205,7 +208,7 @@ function PickSummary({
       )}
       {pick.notes.length > 0 && (
         <p className={styles.notes}>
-          {pick.notes.map((note) => t(`quota_ledger.pick_note_${note}`)).join(' ')}
+          {t(`quota_ledger.pick_note_${pick.notes.find((note) => note !== 'offer_assumed') ?? pick.notes[0]}`)}
         </p>
       )}
     </>
@@ -219,7 +222,6 @@ export function References({ pick, nameOf }: { pick: LedgerPick; nameOf: NameOf 
   return (
     <details className={styles.references}>
       <summary>{t('quota_ledger.pick_references')}</summary>
-      <p className={styles.muted}>{t('quota_ledger.pick_references_hint')}</p>
       <ul>
         {pick.references.map((item) => (
           <li key={item.id}>

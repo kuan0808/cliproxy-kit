@@ -1244,6 +1244,7 @@ describe('Gemini stays at observation: nothing switches to or from it (ticket 38
 
 describe('the Ledger keeps the panel’s link and gives the editor its own', () => {
   test('Settings opens from the footer and from the chosen model, beside Plugin settings', async () => {
+    payerSupport = true;
     const page = await mount(createElement(App));
     await settle();
     expect(byText(document, 'Plugin settings›')).toBeTruthy();
@@ -1252,7 +1253,7 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
     );
     await settle(700);
     const pressed = (name: string) => byText(document, name)!.getAttribute('aria-pressed');
-    await page.run(() => byText(document, 'Change replacement models')!.click());
+    await page.run(() => byText(document, 'Edit order')!.click());
     await settle(700);
     expect(pressed('Accounts and models')).toBe('true');
     expect((document.querySelector('#settings-model') as HTMLSelectElement).value).toBe(
@@ -1268,16 +1269,16 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
       choose(document.querySelector('select[name="pick-model"]'), `claude|${FABLE}`)
     );
     await settle(700);
-    await page.run(() => byText(document, 'Change replacement models')!.click());
+    await page.run(() => byText(document, 'Edit order')!.click());
     await settle(700);
     expect(pressed('Accounts and models')).toBe('true');
     expect(document.querySelector('#settings-model')).toBeTruthy();
 
     await page.run(() => byText(document, 'Ledger')!.click());
     await settle();
-    await page.run(() => byText(document, 'Settings›')!.click());
+    await page.run(() => byText(document, 'Edit permissions›')!.click());
     await settle();
-    expect(document.querySelector('#settings-model')).toBeTruthy();
+    expect(document.activeElement?.id).toBe('settings-payer-add');
     expect(writes()).toEqual([]);
     page.unmount();
   });

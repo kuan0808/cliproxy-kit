@@ -731,3 +731,10 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
     }
   }
 }
+
+.meter[data-selected] {
+  border-radius: 6px;
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 3px;
+  scroll-margin: 100px;
+}

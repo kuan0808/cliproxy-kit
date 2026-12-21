@@ -191,11 +191,11 @@ describe('sessions across providers', () => {
     // are all four kinds, one unit: 10,800 a reply.
     const legs = [...sessions[0].querySelectorAll('li')].map(cells);
     expect(legs).toEqual([
-      ['01:10', 'Opus 5.5asked for Opus 5.5', '2 replies', '22k tokens'],
+      ['01:10', 'Opus 5.5', '2 attempts · 2 replies', '22k tokens'],
       [
         '01:40',
-        'gpt-6.3-astraasked for Opus 5.5; you sent it here',
-        '4 replies1 failed',
+        'gpt-6.3-astraRequested Opus 5.5 · Your choice',
+        '5 attempts · 4 replies1 failed',
         '43k tokens',
       ],
     ]);
@@ -208,7 +208,7 @@ describe('sessions across providers', () => {
     const quota = [...render().querySelectorAll('dl > div')].map(cells);
     expect(quota).toEqual([
       ['Claude quota', '2.0% of a weekly quota'],
-      ['Codex quota', 'not known: no measured rise of its reading covers these replies'],
+      ['Codex quota', 'No measured increase'],
     ]);
     // The only percentage is Claude's: never one figure summed across providers.
     expect(text(render()).match(/[\d.]+%/g)).toEqual(['2.0%']);
@@ -228,7 +228,7 @@ describe('sessions across providers', () => {
 
   test('a provider no crossing session used says so, and so does a search that finds none', () => {
     expect(text(render({ tab: 'gemini' }).querySelector('p'))).toBe(
-      'No session that crossed providers asked for or used Gemini in this range.'
+      'No transfers involving Gemini.'
     );
     expect(crossings(usage, 'all', 'invoice')).toHaveLength(1);
     expect(crossings(usage, 'all', 'matcher')).toHaveLength(0);
@@ -326,7 +326,7 @@ describe('sessions across providers', () => {
       state: { status: 'ready', usage: failed, failure: null, latest: failed },
     });
     const legs = [...host.querySelectorAll('[data-session="s-cross"] li')].map(cells);
-    expect(legs[1].slice(2)).toEqual(['0 replies3 failed', '0 tokens']);
+    expect(legs[1].slice(2)).toEqual(['3 attempts · 0 replies3 failed', '0 tokens']);
     // Failed attempts use no quota: Codex's part is nothing, not unknown.
     expect([...host.querySelectorAll('dl > div')].map(cells)).toEqual([
       ['Claude quota', '2.0% of a weekly quota'],
@@ -359,7 +359,7 @@ describe('sessions across providers', () => {
     const host = render({ state: { status: 'loading', latest: claude } });
     expect(text(host)).not.toContain('No session crossed providers');
     expect(host.querySelector('[aria-label="What Usage shows"]')).not.toBeNull();
-    expect(host.querySelector('[aria-busy]')).toBeNull();
+    expect(host.querySelector('[aria-busy]')).not.toBeNull();
   });
 });
 

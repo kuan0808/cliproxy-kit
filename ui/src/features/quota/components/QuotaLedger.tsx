@@ -8,17 +8,19 @@
  * All maths lives in ledgerModel.ts and pickModel.ts; this file is layout only.
  */
 
+import { ScopeLink } from './ScopeLink';
+import { Navigation, useVisitState } from '../visit';
 import type { TFunction } from 'i18next';
 import { bumpUsageVersion } from '../usageRefresh';
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { useNow } from '@/hooks/useNow';
-import { openPluginsPage } from '@/host';
+import { openPanelRoute, openPluginsPage } from '@/host';
 import type { ResolvedTheme } from '@/types';
-import { formatInstantShort, formatRelativeInstant } from '@/utils/time/relativeTime';
+import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
 import {
   getAuthFileIcon,
@@ -41,7 +43,6 @@ import {
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotTimeline, useQuotaPilotUsage } from '../hooks/useQuotaPilotUsage';
 import {
-  useClaudeModelCooling,
   useQuotaPilotPick,
   type QuotaPilotPickState,
 } from '../hooks/useQuotaPilotPick';
@@ -49,7 +50,6 @@ import {
   extraUsageKind,
   inPickOrder,
   previewedSession,
-  withinClaude,
   type LedgerPick,
   type PickRow,
 } from '../pickModel';
@@ -75,14 +75,15 @@ const SKELETON_ROW_COUNT = 4;
 const usedOf = (remaining: number) => 100 - remaining;
 
 export interface QuotaLedgerProps {
+  onClearSearch?: () => void;
   snapshot: QuotaPilotSnapshotState;
   tab: QuotaTabId;
   search: string;
   resolvedTheme: ResolvedTheme;
   /** Opens the Forecast view on a window (`7d`, `7d_fable`), from a pool's "runs out" line. */
-  onOpenForecast?: (kind: string) => void;
+  onOpenForecast?: (kind: string, provider?: string) => void;
   /** Opens Settings, on a model (`provider|model`) when one is chosen, else ''. */
-  onOpenSettings?: (choice: string) => void;
+  onOpenSettings?: (choice: string, permissions?: boolean) => void;
   /** Settings holds an unsaved draft, so leaving for Plugin settings asks first. */
   draftDirty?: boolean;
   /** Opens the Usage view on a provider whose quota is not read. */
@@ -103,21 +104,14 @@ function observedShown(
 export function QuotaLedger(props: QuotaLedgerProps) {
   const [showEmails, setShowEmails] = useState(() => readQuotaUiState()?.showEmails ?? false);
   // The model and session are not kept in the browser: they are chosen again each time.
-  const [choice, setChoice] = useState('');
-  const [chosenSession, setSession] = useState('');
+  const [choice, setChoice] = useVisitState('choice', '');
+  const [chosenSession, setSession] = useVisitState('session', '');
   const timeline = useQuotaPilotTimeline('7d');
   const live = props.snapshot.status === 'live' ? props.snapshot.snapshot : null;
   // Attempts through this proxy in the last 7 days.
   const observed = useQuotaPilotUsage(live && Object.keys(live.observed).length ? 'all' : '', '7d');
   const session = previewedSession(live?.sessions ?? [], choice, chosenSession);
   const pick = useQuotaPilotPick(choice, session, live?.generatedAtMs ?? null);
-  const cooling = useClaudeModelCooling(
-    Object.entries(live?.config.fallbackMap ?? {}).some(([from, steps]) =>
-      steps.some((step) => withinClaude(from, step.provider))
-    ),
-    live?.generatedAtMs ?? null
-  );
-
   return (
     <QuotaLedgerView
       {...props}
@@ -132,7 +126,6 @@ export function QuotaLedger(props: QuotaLedgerProps) {
       session={session}
       onSession={setSession}
       pick={pick}
-      cooling={cooling}
       observedSeen={
         observed.status === 'ready' && !observed.failure ? seenOf(observed.usage.attempts.paths) : null
       }
@@ -154,8 +147,6 @@ export interface QuotaLedgerViewProps extends QuotaLedgerProps {
   session?: string;
   onSession?: (session: string) => void;
   pick?: QuotaPilotPickState;
-  /** The proxy's model-level cooling for Claude, when a rule needs it; null when not read. */
-  cooling?: boolean | 'unknown' | null;
   /** By provider, the attempts the proxy sent over the last 7 days; null when not read. */
   observedSeen?: Record<string, Seen> | null;
 }
@@ -182,6 +173,7 @@ type IdentityOf = (row: Pick<LedgerRow, 'fileName' | 'email' | 'label'>) => {
 
 export function QuotaLedgerView({
   tab,
+  onClearSearch,
   search,
   resolvedTheme,
   snapshot,
@@ -197,7 +189,6 @@ export function QuotaLedgerView({
   session = '',
   onSession = () => {},
   pick: pickState = { status: 'idle' },
-  cooling = null,
   onOpenUsage,
   observedSeen = null,
 }: QuotaLedgerViewProps) {
@@ -227,7 +218,7 @@ export function QuotaLedgerView({
       live && pick ? live.providers[pick.provider]?.credentials.find((c) => c.id === id) : null;
     return cred
       ? identityOf({ fileName: cred.id, email: cred.email, label: cred.label || label }).name
-      : label || id;
+      : label || '•••';
   };
 
   return (
@@ -269,9 +260,21 @@ export function QuotaLedgerView({
         />
       ) : ledger.groups.length === 0 && observed.length === 0 ? (
         <EmptyState
+          action={
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={search ? onClearSearch : () => {
+                if (!draftDirty || window.confirm(t('quota_settings.leave_confirm')))
+                  openPanelRoute('/oauth');
+              }}
+            >
+              {t(search ? 'quota_management.search_clear' : 'quota_ledger.connect')}
+            </button>
+          }
           title={t('quota_ledger.empty_title')}
           description={t(
-            tab === 'all' && !search.trim()
+            !search.trim()
               ? 'quota_ledger.empty_none_desc'
               : 'quota_ledger.empty_live_desc'
           )}
@@ -288,7 +291,7 @@ export function QuotaLedgerView({
             resolvedTheme={resolvedTheme}
             identityOf={identityOf}
             lasting={lasting?.[group.provider]}
-            onOpenForecast={onOpenForecast}
+            onOpenForecast={onOpenForecast && ((kind) => onOpenForecast(kind, group.provider))}
           />
         ))
       )}
@@ -329,16 +332,12 @@ export function QuotaLedgerView({
         </section>
       )}
 
-      {live && (
+      {live && (ledger.groups.length > 0 || observed.length > 0) && (
         <footer className={styles.foot}>
           {live.lastError && (
             <p className={styles.lastError} role="status">
-              {live.lastErrorAtMs === null
-                ? t('quota_ledger.last_error', { message: live.lastError })
-                : t('quota_ledger.last_error_at', {
-                    message: live.lastError,
-                    when: `${formatRelativeInstant(live.lastErrorAtMs, now, locale)} · ${formatInstantShort(live.lastErrorAtMs)}`,
-                  })}
+              {t('quota_ledger.last_error')}
+              {live.lastErrorAtMs && ' · ' + formatDayTime(live.lastErrorAtMs, locale)}
             </p>
           )}
           {orders.map(([from, steps]) => (
@@ -359,11 +358,7 @@ export function QuotaLedgerView({
                     ? t(`quota_settings.reason_${reason}`, {
                         defaultValue: t('quota_settings.step_inactive'),
                       })
-                    : offer || !withinClaude(from, provider) || cooling === true || cooling === null
-                      ? ''
-                      : cooling === false
-                        ? t('quota_ledger.fallback_needs_cooling')
-                        : t('quota_ledger.fallback_cooling_unchecked');
+                    : '';
                 return (
                   <span key={index} className={styles.footItem}>
                     {t(`quota_ledger.${step}`, {
@@ -378,19 +373,23 @@ export function QuotaLedgerView({
             </span>
           ))}
           <span className={styles.footEnd}>
-            {ledger.groups.length > 0 && <ToggleSwitch
+            {ledger.groups.some((g) => g.rows.some((r) => r.email)) && <ToggleSwitch
               name="show-emails"
               checked={showEmails}
               onChange={onShowEmailsChange}
               label={t('quota_ledger.show_emails')}
             />}
-            {onOpenSettings && (
+            {onOpenSettings && ledger.groups.some((g) => g.provider === 'claude') && (
               <button
                 type="button"
                 className={styles.pluginLink}
-                onClick={() => onOpenSettings('')}
+                onClick={() => {
+                  const model = live.providers.claude.models[0];
+                  const selected = choice.startsWith('claude|') ? choice : model ? 'claude|' + model : '';
+                  onOpenSettings(selected, true);
+                }}
               >
-                {t('quota_ledger.view_settings')}
+                {t('quota_ledger.extra_edit')}
                 <span aria-hidden="true">›</span>
               </button>
             )}
@@ -572,7 +571,7 @@ interface ProviderCardProps {
   resolvedTheme: ResolvedTheme;
   identityOf: IdentityOf;
   lasting?: Record<string, Lasting>;
-  onOpenForecast?: (kind: string) => void;
+  onOpenForecast?: (kind: string, provider?: string) => void;
 }
 
 /**
@@ -644,7 +643,7 @@ function ProviderCard({
       {accounts.length > 1 && (
         <div className={`${styles.row} ${styles.poolRow}`}>
           <div className={styles.account}>
-            <span className={styles.identity}>{t('quota_usage.total')}</span>
+            <span className={styles.identity}>{t('quota_ledger.mean')}</span>
             <span className={styles.plan}>
               {t('quota_forecast.accounts', { count: accounts.length })}
             </span>
@@ -656,8 +655,8 @@ function ProviderCard({
                 key={kind}
                 kind={kind}
                 label={kindLabel(t, kind, locale)}
+                provider={group.provider}
                 pool={pool}
-                accounts={accounts}
                 identityOf={identityOf}
                 lasting={accounts.length === group.accounts ? lasting?.[kind] : undefined}
                 locale={locale}
@@ -675,10 +674,15 @@ function ProviderCard({
         {(pick ? inPickOrder(group.rows, (row) => row.key, pick) : group.rows).map((row) => (
           <LedgerRowItem
             key={row.key}
+            provider={group.provider}
             row={row}
             pickRow={pick?.rows.get(row.key) ?? null}
             pickOutcome={pick?.decision.outcome ?? null}
-            extraUsage={pick?.extraUsage.get(row.key) ?? null}
+            extraUsage={
+              row.extraUsage ?? (group.rows.some((r) => r.extraUsage)
+                ? null
+                : pick?.extraUsage.get(row.key))
+            }
             kinds={kinds}
             groupKinds={groupKinds}
             soleAccount={group.rows.length === 1}
@@ -688,7 +692,7 @@ function ProviderCard({
             sameAs={row.twin ? identityOf({ ...row.twin, label: row.twin.fileName }).file : ''}
             // A provider of one account has no pool row: its own row says when it runs out.
             lasting={group.accounts === 1 && accounts[0] === row ? lasting : undefined}
-            onOpenForecast={onOpenForecast}
+            onOpenForecast={onOpenForecast && ((kind) => onOpenForecast(kind, group.provider))}
           />
         ))}
       </ol>
@@ -702,10 +706,10 @@ function ProviderCard({
  * Forecast view on that window.
  */
 function PoolCell({
+  provider,
   kind,
   label,
   pool,
-  accounts,
   identityOf,
   lasting,
   locale,
@@ -713,41 +717,42 @@ function PoolCell({
 }: {
   kind: string;
   label: string;
+  provider: string;
   pool: LedgerPool;
-  accounts: LedgerRow[];
   identityOf: IdentityOf;
   lasting?: Lasting;
   locale?: string;
-  onOpenForecast?: (kind: string) => void;
+  onOpenForecast?: (kind: string, provider?: string) => void;
 }) {
   const { t } = useTranslation();
-  const segments = accounts.map((row) => ({
-    row,
-    quotaWindow: row.windows.find((item) => item.kind === kind),
-  }));
-  const said = ({ row, quotaWindow }: (typeof segments)[number]) =>
-    `${identityOf(row).name} ${quotaWindow ? `${usedOf(quotaWindow.remaining)}%` : '–'}`;
   return (
     <div className={styles.poolCell} data-label={label}>
       <div className={styles.poolFigure}>
-        <strong>
-          {pool.used}%
-          {segments.some(({ quotaWindow }) => quotaWindow?.stale) && <StaleMark />}
-        </strong>
-        <span>{t('quota_usage.of_capacity', { value: `${pool.capacity}%` })}</span>
+        {pool.comparable ? (
+          <ScopeLink
+            view="usage"
+            provider={provider}
+            kind={kind}
+            value={t('quota_ledger.mean_percent', { value: Math.round(pool.used / pool.known) })}
+          >
+            <strong>{Math.round(pool.used / pool.known)}%</strong>
+          </ScopeLink>
+        ) : (
+          <span>{t('quota_ledger.mixed_plans')}</span>
+        )}
+        <span>
+          {t('quota_ledger.read_count', { known: pool.known, total: pool.segments.length })}
+          {pool.stale && ` · ${t('quota_ledger.stale_status')}`}
+        </span>
       </div>
-      <div
-        className={styles.segments}
-        role="img"
-        aria-label={`${label}: ${segments.map(said).join(', ')}`}
-      >
-        {segments.map((segment) => (
-          <span key={segment.row.key} className={styles.segment} title={said(segment)}>
-            {segment.quotaWindow && (
+      <div className={styles.segments} aria-hidden="true">
+        {pool.segments.map(({ label, used }, index) => (
+          <span key={index} className={styles.segment} title={label}>
+            {used !== null && (
               <span
                 className={styles.fill}
-                data-level={levelOf(segment.quotaWindow.remaining)}
-                style={{ width: `${usedOf(segment.quotaWindow.remaining)}%` }}
+                data-level={levelOf(100 - used)}
+                style={{ width: `${used}%` }}
               />
             )}
           </span>
@@ -783,7 +788,7 @@ function RunsOut({
   kind: string;
   lasting: Lasting;
   locale?: string;
-  onOpenForecast?: (kind: string) => void;
+  onOpenForecast?: (kind: string, provider?: string) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -811,10 +816,11 @@ function reasonText(reason: string, t: TFunction, locale?: string): string {
   const spent = spentWindowReason(t, reason, locale);
   if (spent) return spent;
   const known = reasonKey(reason);
-  return known ? t(`quota_ledger.${known.key}`, known.family ? { family: known.family } : undefined) : reason;
+  return known ? t(`quota_ledger.${known.key}`, known.family ? { family: known.family } : undefined) : t('quota_ledger.unknown');
 }
 
 interface LedgerRowItemProps {
+  provider: string;
   row: LedgerRow;
   /** Its place in the likely pick for the model chosen, null when none is. */
   pickRow?: PickRow | null;
@@ -833,10 +839,11 @@ interface LedgerRowItemProps {
   sameAs: string;
   /** For the provider's only account, by window kind: when it runs out at the last 24 h's pace. */
   lasting?: Record<string, Lasting>;
-  onOpenForecast?: (kind: string) => void;
+  onOpenForecast?: (kind: string, provider?: string) => void;
 }
 
 function LedgerRowItem({
+  provider,
   row,
   pickRow = null,
   pickOutcome = null,
@@ -856,12 +863,17 @@ function LedgerRowItem({
 
   // Only what needs attention: an account that cannot serve, the one new sessions get, the
   // sessions on it. Its routing order is the order of the rows.
+  const target = useContext(Navigation)?.visit.target;
+  const commonTime = row.windows.length > 1 &&
+    row.windows.every((w) => w.observedAtMs === row.windows[0].observedAtMs)
+    ? row.windows[0].observedAtMs : null;
   const blocked = row.unavailable;
   return (
-    <li className={styles.row}>
+    <li className={styles.row} aria-current={target?.account === row.key || undefined}>
       <div className={styles.account} title={identity.file}>
         <span className={styles.identity}>{identity.name}</span>
         {row.plan && <span className={styles.plan}>{row.plan}</span>}
+        {commonTime && <ReadingAge at={commonTime} now={now} stale={false} />}
         {row.credits && (
           <div className={styles.credits}>
             {t('quota_ledger.credits')} ·{' '}
@@ -892,6 +904,20 @@ function LedgerRowItem({
               quotaWindow={quotaWindow}
               now={now}
               locale={locale}
+              commonTime={commonTime}
+              selected={target?.kind === kind && (!target.account || target.account === row.key)}
+              link={(value) => (
+                <ScopeLink
+                  view="usage"
+                  label={row.label}
+                  value={t('quota_ledger.used_percent', { value: usedOf(quotaWindow.remaining) })}
+                  provider={provider}
+                  account={row.sameAs || row.key}
+                  kind={kind}
+                >
+                  {value}
+                </ScopeLink>
+              )}
               runsOut={
                 lasting?.[kind] && (
                   <RunsOut
@@ -966,7 +992,7 @@ function LedgerRowItem({
             {t('quota_ledger.read_failed', {
               why: t(`quota_pilot.refresh_why_${row.readFailure.why}`, {
                 status: row.readFailure.status,
-                defaultValue: row.readFailure.why,
+                defaultValue: t('quota_ledger.unknown'),
               }),
             })}
           </span>
@@ -991,16 +1017,12 @@ function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: 
   });
   const kind = extraUsageKind(reading);
   const stale = reading.stale && reading.reasonCode !== 'extra_usage_unread';
-  const text = kind.known
-    ? t(`quota_ledger.extra_${kind.key}${stale ? '_was' : ''}`)
-    : t('quota_ledger.extra_other', {
-        reason: reading.reason || t('quota_ledger.pick_no_explanation'),
-      });
+  const text = kind.known ? t(`quota_ledger.extra_${kind.key}`) : t('quota_ledger.extra_other');
   return (
     <div className={styles.extra} data-stale={stale ? 'true' : undefined}>
       <span className={styles.extraReading}>
-        {text}
-        <ReadingAge at={reading.readAtMs} now={now} stale={stale} />
+        {t('quota_ledger.extra_heading')} · {stale && t('quota_ledger.extra_last') + ' · '}{text}
+        <ReadingAge at={reading.readAtMs} now={now} stale={false} />
       </span>
       {a && (
         <dl className={styles.amounts}>
@@ -1014,7 +1036,6 @@ function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: 
           ))}
         </dl>
       )}
-      {kind.on && <span className={styles.extraNote}>{t('quota_ledger.extra_note')}</span>}
     </div>
   );
 }
@@ -1046,8 +1067,14 @@ function LedgerMeter({
   quotaWindow,
   now,
   locale,
+  link,
+  selected,
+  commonTime,
   runsOut,
 }: {
+  link: (value: ReactNode) => ReactNode;
+  selected: boolean;
+  commonTime: number | null;
   label: string;
   quotaWindow: LedgerWindow;
   now: number;
@@ -1069,15 +1096,18 @@ function LedgerMeter({
     <div
       className={styles.meter}
       data-label={label}
+      data-selected={selected || undefined}
       data-stale={stale ? 'true' : undefined}
       title={stale ? t('quota_ledger.stale_title') : undefined}
     >
       <div className={styles.meterHead}>
-        <span className={styles.meterValue}>
-          <span className={styles.srOnly}>{label} </span>
-          {used}%
-          {stale && <StaleMark />}
-        </span>
+        {link(
+          <span className={styles.meterValue}>
+            <span className={styles.srOnly}>{label} </span>
+            {used}%
+            {stale && <StaleMark />}
+          </span>
+        )}
         {counted ? (
           <span
             className={styles.meterReset}
@@ -1100,11 +1130,12 @@ function LedgerMeter({
         />
       </div>
       {reading && (
-        <span className={styles.age} title={t('quota_ledger.scope', { scope: reading.scope })}>
+        <span className={styles.age}>
           {readingLabel(t, reading, locale)}
         </span>
       )}
-      <ReadingAge at={quotaWindow.observedAtMs} now={now} stale={stale && !reading} />
+      {!commonTime && <ReadingAge at={quotaWindow.observedAtMs} now={now} stale={stale && !reading} />}
+      {commonTime && stale && !reading && <span className={styles.age}>{t('quota_ledger.stale_status')}</span>}
       {runsOut}
     </div>
   );

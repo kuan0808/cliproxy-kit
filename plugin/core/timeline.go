@@ -40,7 +40,8 @@ type Stretch struct {
 
 // Series is one account's readings of one window kind, as the window rules take them.
 type Series struct {
-	Points []Point
+	ObservedAt int64 // Last actual reading, even if flat. Never a simulated reset.
+	Points     []Point
 	// Unread are the stretches longer than unwatched with no reading of the kind: the line there is
 	// the last reading kept, not a known one. Each begins just after the reading before it, which was
 	// read, and ends at the next reading or the end.
@@ -117,6 +118,7 @@ func AccountSeries(lines []LogEntry, account, kind string, until int64) Series {
 		readings = append(readings, reading{t: e.T, reset: reset, u: *used})
 		k.add(e.sample(w, *used, reset), len(readings)-1)
 	}
+	out.ObservedAt = last
 	if last > 0 && until-last > unwatched {
 		out.Unread = append(out.Unread, Stretch{From: last + 1, To: until})
 	}
@@ -223,7 +225,7 @@ func Least(week, model Series) Series {
 		return Series{}
 	}
 	from := max(week.Points[0].T, model.Points[0].T)
-	var out Series
+	out := Series{ObservedAt: min(week.ObservedAt, model.ObservedAt)}
 	i, j := 0, 0
 	a, b := -1.0, -1.0
 	fa, fb := int64(0), int64(0)

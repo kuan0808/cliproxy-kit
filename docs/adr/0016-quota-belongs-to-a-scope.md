@@ -8,7 +8,10 @@ The snapshot and Ledger now report actual window durations, scopes and freshness
 [Usage reads](../architecture.md#reading-quota) can be shared by seat. The weekly pool
 answers at `/pool` and the full window pool at `/pool-v2`. The [report](../architecture.md#where-quota-went) separates served paths and
 [Forecast](../architecture.md#quota-left-over-time) requires comparable readings. Neither view
-projects every duration reported in the Ledger.
+projects every duration reported in the Ledger. A current limit can still link to dated
+proxy activity without historical quota. Use a mean over comparable, independently measured
+limits and state coverage. Keep attribution in shares of one account's limit. A missing
+reading gives no share and a measured zero remains zero.
 
 Two accounts may share a project's limit, and one account may have
 several limits. Counting per sign-in could double capacity. Treating a 30-day window as a week

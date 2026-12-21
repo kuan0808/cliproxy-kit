@@ -72,10 +72,11 @@ type timelineView struct {
 }
 
 type timelineAccount struct {
-	ID      string `json:"id"`
-	Label   string `json:"label"`
-	Removed bool   `json:"removed,omitempty"` // the proxy no longer holds it: it counts until its last line
-	Until   int64  `json:"until,omitempty"`   // that last line, for an account removed
+	ObservedAt int64  `json:"observed_at,omitempty"`
+	ID         string `json:"id"`
+	Label      string `json:"label"`
+	Removed    bool   `json:"removed,omitempty"` // the proxy no longer holds it: it counts until its last line
+	Until      int64  `json:"until,omitempty"`   // that last line, for an account removed
 	// Plan is its subscription as last read: the pool adds unlike sizes when its accounts' differ.
 	Plan string `json:"plan,omitempty"`
 	// Counted is false for an account with no reading of the kind: it is not in the pool.
@@ -326,7 +327,7 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 	plans := map[string]bool{}
 	for _, m := range members {
 		s := shown[m.id]
-		a := timelineAccount{ID: m.id, Label: m.label, Removed: m.removed, Plan: m.plan, Counted: len(s.Points) > 0,
+		a := timelineAccount{ObservedAt: s.ObservedAt, ID: m.id, Label: m.label, Removed: m.removed, Plan: m.plan, Counted: len(s.Points) > 0,
 			Points: [][2]float64{}, Marks: []timelineMark{}}
 		if m.removed {
 			a.Until = m.until

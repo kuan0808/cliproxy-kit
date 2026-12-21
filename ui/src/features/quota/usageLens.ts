@@ -4,7 +4,7 @@
  */
 
 import type { QuotaPilotUsageRange } from '@/types';
-import { accountRows, compareKinds, type Ledger } from './ledgerModel';
+import { compareKinds, type Ledger } from './ledgerModel';
 import type { UsagePeriod } from './uiState';
 
 /** The scope of every provider together; one provider's accounts added up are `provider:<name>`. */
@@ -14,6 +14,9 @@ export const providerScope = (provider: string) => `provider:${provider}`;
 /** One window of the scope, as its card shows it. */
 export interface LensCard {
   kind: string;
+  comparable?: boolean;
+  known?: number;
+  stale?: boolean;
   /** Percent used, added over the scope's accounts. */
   used: number;
   /** 100% for each account with the window. */
@@ -24,49 +27,32 @@ export interface LensCard {
   provider?: string;
 }
 
-/**
- * The scope's windows from the snapshot, by the Ledger's own sums, so the two views show one
- * figure: a provider's pools, one account's windows, or among all providers each one's week.
- */
+export const hasHistory = (kind: string) => /^(5h|7d(_[a-z0-9]+)*)$/.test(kind);
+
 export function lensCards(ledger: Ledger, scope: string): LensCard[] {
-  // The history API has no report for extended Ledger windows.
-  const reported = (kind: string) => kind === '5h' || kind === '7d' || kind.startsWith('7d_');
-  const ofGroup = (group: Ledger['groups'][number], kind: string): LensCard | null => {
-    const pool = group.pools[kind];
-    return pool
-      ? {
-          kind,
-          used: pool.used,
-          capacity: pool.capacity,
-          segments: accountRows(group.rows).map((row) => {
-            const quotaWindow = row.windows.find((item) => item.kind === kind);
-            return { label: row.label, used: quotaWindow ? 100 - quotaWindow.remaining : null };
-          }),
-        }
-      : null;
-  };
   if (scope === ALL_SCOPE)
-    return ledger.groups.flatMap((group) => {
-      const card = ofGroup(group, '7d');
-      return card ? [{ ...card, provider: group.provider }] : [];
-    });
+    return ledger.groups.flatMap(({ provider }) =>
+      lensCards(ledger, providerScope(provider)).map((card) => ({ ...card, provider }))
+    );
   const group = ledger.groups.find(
     (g) => providerScope(g.provider) === scope || g.rows.some((row) => row.key === scope)
   );
   if (!group) return [];
   if (scope === providerScope(group.provider))
-    return Object.keys(group.pools)
-      .filter(reported)
-      .sort(compareKinds)
-      .flatMap((kind) => ofGroup(group, kind) ?? []);
+    return Object.keys(group.pools).sort(compareKinds).flatMap((kind) => {
+      const pool = group.pools[kind];
+      if (!pool) return [];
+      const { used, capacity, segments, known, comparable, stale } = pool;
+      return [{ kind, used, capacity, segments, known, comparable, stale }];
+    });
   const row = group.rows.find((item) => item.key === scope);
   return (row?.windows ?? [])
-    .filter((item) => reported(item.kind))
-    .map((quotaWindow) => ({
-      kind: quotaWindow.kind,
-      used: 100 - quotaWindow.remaining,
+    .map((window) => ({
+      kind: window.kind,
+      used: 100 - window.remaining,
       capacity: 100,
-      segments: [{ label: row?.label ?? '', used: 100 - quotaWindow.remaining }],
+      stale: window.stale,
+      segments: [{ label: row?.label ?? '', used: 100 - window.remaining }],
     }))
     .sort((a, b) => compareKinds(a.kind, b.kind));
 }
@@ -76,8 +62,12 @@ export function lensCards(ledger: Ledger, scope: string): LensCard[] {
  * else its week (all providers together are read by the week alone), over its current run or the
  * days picked; the 5-hour window has its current run only.
  */
-export function usageQuery(scope: string, cards: LensCard[], kind: string, period: UsagePeriod) {
-  const lens = scope !== ALL_SCOPE && cards.some((card) => card.kind === kind) ? kind : '7d';
+export function usageQuery(scope: string, cards: LensCard[], kind: string, period: UsagePeriod, exact = false) {
+  const fallback = cards.find((card) => card.kind === '7d')?.kind ?? cards[0]?.kind ?? kind;
+  const selected = exact || cards.some((card) => card.kind === kind);
+  const lens = scope === ALL_SCOPE ? '7d' : selected ? kind : fallback;
+  if (!hasHistory(lens))
+    return { lens, range: period === '30d' ? '30d' as const : '7d' as const, kind: '' };
   const range: QuotaPilotUsageRange = lens === '5h' ? '5h' : period === 'now' ? 'week' : period;
   return { lens, range, kind: lens.startsWith('7d_') ? lens : '' };
 }

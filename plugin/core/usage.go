@@ -420,13 +420,14 @@ type Attempts struct {
 	index   map[Path]int
 }
 
-// Add counts a line: an attempt, or a tool's own tokens under the attempt they ran within.
-func (a *Attempts) Add(e LogEntry) {
+// Add counts a line and returns the path and contribution for chronological session legs.
+// A tool adds tokens to the path of its parent without adding an attempt.
+func (a *Attempts) Add(e LogEntry) (key Path, contribution Path) {
 	tool := e.ToolOf != "" && !e.Poll && e.Ev == ""
 	if !e.Attempt() && !tool {
 		return
 	}
-	key := Path{Client: e.Client, RequestedProvider: ProviderOfModel(e.Requested), RequestedModel: e.Requested,
+	key = Path{Client: e.Client, RequestedProvider: ProviderOfModel(e.Requested), RequestedModel: e.Requested,
 		Provider: e.Provider, Model: cmp.Or(e.ToolOf, e.Model), Route: e.Route}
 	i, ok := a.index[key]
 	if !ok {
@@ -438,11 +439,13 @@ func (a *Attempts) Add(e LogEntry) {
 	}
 	p := &a.Paths[i]
 	if !e.Poll {
-		p.Tokens.Add(e)
+		contribution.Tokens.Add(e)
+		p.Tokens.Plus(contribution.Tokens)
 	}
 	if tool {
 		return
 	}
+	contribution.Attempts = 1
 	a.Total++
 	p.Attempts++
 	if p.First == 0 || e.T < p.First {
@@ -456,7 +459,9 @@ func (a *Attempts) Add(e LogEntry) {
 		a.Failed++
 		p.Failed++
 		a.Reasons[e.F]++
+		contribution.Failed = 1
 	}
+	return
 }
 
 // Sorted lists the paths with the most attempts first, for an answer.

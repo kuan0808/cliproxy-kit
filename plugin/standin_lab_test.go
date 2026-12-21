@@ -342,7 +342,7 @@ func TestStandInLab(t *testing.T) {
 		write("timeline-"+rng+".json", buildTimeline(now.UnixMilli(), rng))
 	}
 	snap := state.Build()
-	write("snapshot.json", snap)
+	write("snapshot.json", state.LiveLedger("", "", ""))
 	// Each model's preview as the management page receives it, for a new session and for each
 	// session in use of its provider, by `provider|model|session`.
 	previews := map[string]core.Snapshot{}

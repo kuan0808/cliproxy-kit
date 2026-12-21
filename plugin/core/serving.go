@@ -49,6 +49,20 @@ func (s *State) buildForModel(provider, model, session string, live bool) Snapsh
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap := s.managementSnapshotLocked()
+	if live && provider == "" && model == "" {
+		// A seat's monthly reading does not depend on model membership.
+		if view := snap.Providers["claude"]; view != nil {
+			for _, row := range view.Credentials {
+				if row.SameAs != "" {
+					continue
+				}
+				group := s.sameAccountLocked(s.creds[row.ID])
+				row.ExtraUsage = s.extraUsage(group, snap.GeneratedAt)
+				addAmounts(row.ExtraUsage, group)
+			}
+		}
+		return snap
+	}
 	v := s.servingLocked(provider, model, snap.GeneratedAt)
 	sim := s.simulateLocked(DraftRequest{Provider: provider, Model: model, Session: session, Main: true}, snap.GeneratedAt)
 	snap.Preview = &sim.Decision
@@ -64,10 +78,7 @@ func (s *State) buildForModel(provider, model, session string, live bool) Snapsh
 		v.Rows[i].Label = labels[row.ID]
 		if live && row.ExtraUsage != nil {
 			if c := s.creds[row.ID]; c != nil {
-				if latest := latestExtra(s.sameAccountLocked(c)); latest != nil && latest.extra.amounts != nil {
-					a := *latest.extra.amounts
-					row.ExtraUsage.Amounts = &a
-				}
+				addAmounts(row.ExtraUsage, s.sameAccountLocked(c))
 			}
 		}
 		if ref := s.referenceLocked(row.ID); ref != "" {
@@ -313,6 +324,13 @@ func registrations(list []Registered) map[string]Registered {
 
 func (r Registered) matches(info CredInfo) bool {
 	return r.ID != "" && r.Provider != "" && r.Provider == strings.ToLower(info.Provider) && (r.Index == "" || r.Index == info.Index)
+}
+
+func addAmounts(reading *ExtraUsage, group []*Cred) {
+	if latest := latestExtra(group); latest != nil && latest.extra.amounts != nil {
+		a := *latest.extra.amounts
+		reading.Amounts = &a
+	}
 }
 
 func latestExtra(group []*Cred) *Cred {

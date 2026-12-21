@@ -83,7 +83,7 @@ export function unknownLabels(
   pace: QuotaPilotTimelinePace
 ): string[] {
   const labels = new Map(view.accounts.map((a) => [a.id, a.label]));
-  return pace.unknownAccounts.map((id) => labels.get(id) ?? id);
+  return pace.unknownAccounts.map((id) => labels.get(id) ?? '•••');
 }
 
 /** A point the chart's card can speak for: one the pool was at, or one the forecast reaches. */
@@ -238,7 +238,7 @@ export function accountsAt(
     const point = pace.points[stop.row] ?? [];
     return view.forecast.map((id, i) => ({
       id,
-      label: labels.get(id) ?? id,
+      label: labels.get(id) ?? '•••',
       left: point[i + 2] ?? 0,
     }));
   }
@@ -265,7 +265,7 @@ export function refillsAt(
   const labels = new Map(view.accounts.map((a) => [a.id, a.label]));
   return view.forecast
     .filter((_, i) => (point[i + 2] ?? 0) > (prev[i + 2] ?? 0) + 1e-9)
-    .map((id) => labels.get(id) ?? id);
+    .map((id) => labels.get(id) ?? '•••');
 }
 
 /**
@@ -300,7 +300,7 @@ export function marksAt(view: QuotaPilotTimelineView, stops: Stop[], index: numb
 /** The plans of the accounts that count, when they are not all the same. */
 export function mixedPlans(provider: string, view: QuotaPilotTimelineView): string[] {
   const plans = new Set(
-    view.accounts.filter((a) => a.counted && a.plan).map((a) => planLabel(provider, a.plan))
+    view.accounts.filter((a) => !a.removed && a.counted && a.plan).map((a) => planLabel(provider, a.plan))
   );
   return plans.size > 1 ? [...plans].sort() : [];
 }

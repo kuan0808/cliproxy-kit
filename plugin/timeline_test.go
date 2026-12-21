@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -613,10 +614,15 @@ func TestAYearOneResetIsNoReset(t *testing.T) {
 
 // The page reads the timeline as a management route, with its range.
 func TestTheTimelineIsAManagementRoute(t *testing.T) {
-	seedTimeline(t, time.Now())
+	now := time.Now()
+	seedTimeline(t, now)
 	status, body := resourceGet(t, "/v0/management/quota-pilot/timeline", nil, url.Values{"range": {"14d"}})
 	var doc timelineDoc
 	if status != http.StatusOK || json.Unmarshal(body, &doc) != nil || doc.Range != "14d" || len(doc.Providers) != 1 {
 		t.Fatalf("timeline = %d %s", status, body)
+	}
+	// A flat reading is still an observation, even though the chart drops it.
+	if !strings.Contains(string(body), fmt.Sprintf(`"observed_at":%d`, now.Add(-time.Hour).UnixMilli())) {
+		t.Fatal("last weekly observation missing from management timeline")
 	}
 }

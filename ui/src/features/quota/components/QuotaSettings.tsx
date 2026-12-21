@@ -53,6 +53,7 @@ type SettingsSection = 'routing' | 'limits' | 'local';
 const SETTINGS_SECTIONS: readonly SettingsSection[] = ['routing', 'limits', 'local'];
 
 export interface QuotaSettingsProps {
+  focusPermissions?: boolean;
   snapshot: QuotaPilotSnapshot | null;
   snapshotStatus?: 'loading' | 'unavailable' | 'live';
   editor: PolicyEditor;
@@ -90,6 +91,7 @@ type Finding = {
 };
 
 export function QuotaSettings({
+  focusPermissions = false,
   snapshot,
   snapshotStatus,
   editor,
@@ -111,7 +113,9 @@ export function QuotaSettings({
   // The local examples' choices: apart from the draft, so no undo, discard or restore reaches them.
   const [local, setLocal] = useState<LocalChoices>(LOCAL_DEFAULTS);
   // The control to focus once the section it is in has drawn.
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(
+    focusPermissions ? 'settings-payer-add' : null
+  );
   const all = modelsOf(snapshot);
   // The provider filter narrows the models to edit, never where a replacement may go.
   const shown = all.filter((group) => tab === 'all' || group.provider === tab);
@@ -153,12 +157,12 @@ export function QuotaSettings({
     .reduce((sum, [, problems]) => sum + problems.length, 0);
 
   useLayoutEffect(() => {
-    if (!target) return;
+    if (!target || !ready) return;
     const element = document.getElementById(target);
     element?.focus();
     element?.scrollIntoView?.({ block: 'center' });
     setTarget(null);
-  }, [target]);
+  }, [target, ready]);
 
   /** Focuses a control; the payer editor stays drawn while focus goes to its add button. */
   const focus = (id: string) => {

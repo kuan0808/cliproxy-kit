@@ -128,9 +128,9 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('>Edu plus</span>');
     expect(markup).toContain('Weekly </span>25%');
     expect(markup).toContain('30-day Astra </span>90%');
-    expect(markup).toContain('title="Scope shared">Account · 7 days · Measured');
+    expect(markup).toContain('>Account · 7 days · Measured');
     expect(markup).toContain('Account · 8 hours · Confirming');
-    expect(markup).toContain('title="Scope q1">Astra · 30 days · Stale');
+    expect(markup).toContain('>Astra · 30 days · Stale');
     expect(markup).toContain('Credits · 42.5 left');
     expect(markup).not.toContain('0001');
     try {
@@ -160,7 +160,7 @@ describe('QuotaLedger rendering', () => {
         ] as const) {
           const later = renderAt(Date.parse(at) + elapsed);
           const text = locale.startsWith('zh') ? later.replace(/ /g, '') : later;
-          expect(text.match(new RegExp(expected, 'g'))).toHaveLength(4);
+          expect(text.match(new RegExp(expected, 'g'))).toHaveLength(2);
         }
       }
     } finally {
@@ -427,20 +427,11 @@ describe('QuotaLedger rendering', () => {
     );
     // Read as used, as the band and the usage view do, and said so once above the columns.
     expect(markup).toContain('<span>Used</span><span>5-hour</span><span>Weekly</span>');
-    // Claude's two accounts add up in each window, Weekly Fable too; Codex's one has no total.
-    expect(markup).toContain(
-      '<span class="identity">Total</span><span class="plan">2 accounts</span>'
-    );
-    expect(markup).toContain(
-      'data-label="5-hour"><div class="poolFigure"><strong>32%</strong><span>/ 200%</span>'
-    );
-    expect(markup).toContain(
-      'data-label="Weekly"><div class="poolFigure"><strong>137%</strong><span>/ 200%</span>'
-    );
-    expect(markup).toContain(
-      'data-label="Weekly Fable"><div class="poolFigure"><strong>0%<span aria-hidden="true">~</span>'
-    );
-    expect(markup).toContain('Not read yet: b•••');
+    // Only comparable readings enter the mean. A missing family limit does not count as zero.
+    expect(markup).toContain('Mean used');
+    expect(markup).toContain('<strong>16%</strong>');
+    expect(markup).toContain('<strong>69%</strong>');
+    expect(markup).toContain('1 of 2 read');
     expect(markup.match(/class="row poolRow"/g)).toHaveLength(1);
     expect(markup).toContain('claude-a•••@e•••.com.json');
     expect(markup).toContain('In use by 2 sessions');
@@ -452,7 +443,7 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('>Weekly </span>100%<');
     expect(markup).toContain('weekly quota used up');
     expect(markup).toContain('When any Claude model is used up:');
-    expect(markup).toContain('Not reported'); // claude-b has no Fable window, claude-a does
+    expect(markup).toContain('No reading yet'); // The second account lacks a Fable window.
     expect(markup).not.toContain('Seq ');
     expect(markup).toContain('>Plugin settings<');
   });
@@ -479,9 +470,9 @@ describe('QuotaLedger rendering', () => {
   test('with no account at all, says how to add one; with a filter, that nothing matches', () => {
     const none = { ...snapshot, providers: {} };
     expect(render({ snapshot: { status: 'live', snapshot: none, failure: null } })).toContain(
-      'No Claude or Codex account is logged in to the proxy yet.'
+      'Connect an account in OAuth, then refresh.'
     );
-    expect(render({ search: 'nobody@' })).toContain('quota-pilot reports no credentials for this provider or search.');
+    expect(render({ search: 'nobody@' })).toContain('No matching accounts');
   });
 
   test('Google products share one explanation and link separately to Usage', async () => {
@@ -498,7 +489,7 @@ describe('QuotaLedger rendering', () => {
     const seen = { gemini: { attempts: 3, failed: 1 } };
     const markup = render({ snapshot: live, observedSeen: seen, onOpenUsage: () => {} });
     // No account of a provider whose quota is read, but the page is not empty.
-    expect(markup).not.toContain('No Claude or Codex account is logged in to the proxy yet.');
+    expect(markup).not.toContain('Connect an account in OAuth, then refresh.');
     expect(markup).toContain('aria-label="Gemini API" data-observed="true"');
     expect(markup).toContain('aria-label="Vertex" data-observed="true"');
     // A provider with only disabled sign-ins has no card.
@@ -703,14 +694,14 @@ describe('when a pool runs out', () => {
 
   test('the total says it per window; a provider of one account says it on that account', () => {
     const markup = render({ lasting });
-    expect(markup).toContain('>Runs out Tue, 10/6, 12:00<');
+    expect(markup).toContain('>Estimated end Tue, 10/6, 12:00<');
     expect(markup).toContain('>Lasts past Sun, 10/11, 00:00<');
     // Codex holds one account, so it has no total row: the account's own row says it.
     const codex = markup.slice(markup.indexOf('aria-label="Codex"'));
-    expect(codex).toContain('>Runs out Thu, 10/8, 06:00<');
+    expect(codex).toContain('>Estimated end Thu, 10/8, 06:00<');
     expect(codex).not.toContain('poolRow');
     // A search that shows one of two accounts does not make it the provider's only one.
-    expect(render({ lasting, search: 'bob@' })).not.toContain('Runs out Tue, 10/6');
+    expect(render({ lasting, search: 'bob@' })).not.toContain('Estimated end Tue, 10/6');
   });
 
   test("a total of some of the provider's accounts does not say when all of them run out", () => {
@@ -733,11 +724,11 @@ describe('when a pool runs out', () => {
     };
     const all = render({ lasting, snapshot: three });
     expect(all).toContain('>3 accounts<');
-    expect(all).toContain('>Runs out Tue, 10/6, 12:00<');
+    expect(all).toContain('>Estimated end Tue, 10/6, 12:00<');
     // A search that keeps two of the three: their total, without the provider's run-out.
     const two = render({ lasting, snapshot: three, search: 'example.com' });
     expect(two).toContain('>2 accounts<');
-    expect(two).not.toContain('Runs out Tue, 10/6');
+    expect(two).not.toContain('Estimated end Tue, 10/6');
     expect(two).not.toContain('Lasts past Sun, 10/11');
   });
 
@@ -745,15 +736,15 @@ describe('when a pool runs out', () => {
     withDom();
 
     test('opens the Forecast on that window', async () => {
-      const onOpenForecast = mock((_kind: string) => {});
+      const onOpenForecast = mock((_kind: string, _provider?: string) => {});
       const page = await mount(
         createElement(QuotaLedgerView, { ...baseProps, lasting, onOpenForecast })
       );
       const button = (text: string) =>
         [...page.host.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
       await page.run(() => button('Lasts past').click());
-      await page.run(() => button('Runs out Thu').click());
-      expect(onOpenForecast.mock.calls).toEqual([['7d_fable'], ['7d']]);
+      await page.run(() => button('Estimated end Thu').click());
+      expect(onOpenForecast.mock.calls).toEqual([['7d_fable', 'claude'], ['7d', 'codex']]);
       page.unmount();
     });
   });
@@ -813,12 +804,12 @@ describe('what the plugin is still confirming or could not read', () => {
       confirming,
     });
     expect(markup).toContain(`>Weekly </span>37%${staleMark}`);
-    expect(markup).toContain(`<strong>137%${staleMark}`);
+    expect(markup).toContain('<strong>69%</strong><span>2 of 2 read · Stale');
     expect(markup).toContain('Account · 7 days · Confirming');
     expect(markup).toContain('Updated 30 min ago');
-    expect(markup).toContain('>Counted in 4 min<');
-    expect(markup).toContain('Reported usage fell to 0%.');
-    expect(markup).toContain('by the same method at least a minute after the drop');
+    expect(markup).toContain('>Reset estimated · ≤ 4 min<');
+    expect(markup).toContain('Reported use fell to 0%.');
+    expect(markup).toContain('Awaiting confirmation.');
   });
 
   test('a reading switches from hours to days at 24 hours', () => {
@@ -830,7 +821,7 @@ describe('what the plugin is still confirming or could not read', () => {
     const markup = weeklyWith({ ...scoped, coverage: 'confirming', confirming });
     expect(markup).toContain('Account · 7 days · Confirming');
     expect(markup).toContain('>Weekly </span>37%</span>');
-    expect(markup).toContain('>Counted in 4 min<');
+    expect(markup).toContain('>Reset estimated · ≤ 4 min<');
   });
 
   test('stale coverage and the older stale flag both mark the visible and spoken figure', () => {
@@ -856,17 +847,17 @@ describe('what the plugin is still confirming or could not read', () => {
   test('a weekly reading without scope or coverage still shows when a fall counts', () => {
     const markup = weeklyWith({ confirming });
     expect(markup).toContain('>Weekly </span>37%<');
-    expect(markup).toContain('>Counted in 4 min<');
-    expect(markup).toContain('Reported usage fell to 0%.');
-    expect(markup).toContain('The previous value stays in effect for up to 4 min.');
+    expect(markup).toContain('>Reset estimated · ≤ 4 min<');
+    expect(markup).toContain('Reported use fell to 0%.');
+    expect(markup).toContain('Awaiting confirmation.');
   });
 
   test('an account whose last read failed says why on its row', () => {
     const markup = variant((raw) => {
       Object.assign(bobOf(raw), { read_failure: 'refused', read_status: 403 });
     });
-    expect(markup).toContain('Last quota read failed: Sign-in rejected');
-    expect(render()).not.toContain('Last quota read failed');
+    expect(markup).toContain('Last read failed · Sign-in rejected');
+    expect(render()).not.toContain('Last read failed');
   });
 
   test('the plugin error says when it happened, on a 24-hour clock', () => {
@@ -877,10 +868,11 @@ describe('what the plugin is still confirming or could not read', () => {
           last_error_at: new Date(at).toISOString(),
         });
       });
+    expect(failedAt(NOW_MS - 5 * 60_000)).not.toContain('host busy');
     expect(failedAt(NOW_MS - 5 * 60_000)).toMatch(
-      /Last plugin error: auth list: host busy \(5 minutes ago · [^)]*23:55\)/
+      /Last read failed · [^<]*23:55/
     );
     // Five past midnight reads 00:05, never 24:05.
-    expect(failedAt(NOW_MS - 24 * 60 * 60_000 + 5 * 60_000)).toMatch(/ · [^)]*\b00:05\)/);
+    expect(failedAt(NOW_MS - 24 * 60 * 60_000 + 5 * 60_000)).toMatch(/ · [^<]*\b00:05/);
   });
 });

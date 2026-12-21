@@ -184,7 +184,7 @@ export function rankParts(
       return [t('quota_ledger.pick_rank_not_registered')];
   }
   // A code this page does not know: the plugin's sentence, and nothing follows from it.
-  return [row.reason || t('quota_ledger.pick_no_explanation')];
+  return [t('quota_ledger.pick_no_explanation')];
 }
 
 /** How a rank reads: red where the account cannot serve now, orange for a rest. */
@@ -199,7 +199,7 @@ export type NameOf = (id: string, label: string) => string;
 /** A decision row's account as the Ledger names it, or the account with that id. */
 export type NameOfRow = (row: QuotaPilotDecisionRow | null, id?: string) => string;
 
-/** "a••• · Fable 5.2 · 3 min ago", and the id's start where two would read the same. */
+/** "a••• · Fable 5.2 · 3 min ago", and a local number where two would read the same. */
 export function sessionOption(
   t: TFunction,
   item: QuotaPilotSessionInUse,
@@ -218,12 +218,12 @@ export function sessionOption(
     (other) =>
       other.authId === item.authId &&
       other.model === item.model &&
-      other.lastSeenMs !== null &&
-      item.lastSeenMs !== null &&
-      formatRelativeInstant(other.lastSeenMs, now, locale) ===
-        formatRelativeInstant(item.lastSeenMs, now, locale)
+      (other.lastSeenMs === item.lastSeenMs ||
+        (other.lastSeenMs !== null && item.lastSeenMs !== null &&
+          formatRelativeInstant(other.lastSeenMs, now, locale) ===
+            formatRelativeInstant(item.lastSeenMs, now, locale)))
   );
-  return alike.length > 1 ? `${text} · ${item.id.slice(0, 8)}` : text;
+  return alike.length > 1 ? `${text} · ${alike.findIndex((s) => s.id === item.id) + 1}` : text;
 }
 
 /** The heading: the account a new session likely gets, or why the plugin leaves it to the proxy. */
@@ -297,7 +297,7 @@ function outcomeText(
         });
     }
   }
-  return decision.reason || t('quota_ledger.pick_no_explanation');
+  return t('quota_ledger.pick_no_explanation');
 }
 
 /** Why a session's held route cannot run its next turn, which is stopped, by the plugin's cause. */

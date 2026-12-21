@@ -66,20 +66,12 @@ $selected: color-mix(in srgb, var(--text-primary) 72%, transparent);
   gap: 12px;
 }
 
-// The report shown; while the next one loads, the last one stays, dimmed, under its controls.
+// While the report changes, the filter controls remain mounted above the skeleton.
 .report {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
-
-  &[aria-busy='true'] {
-    .tableBlock > :not(.tableBar),
-    > :not(.tableBlock) {
-      opacity: 0.5;
-      transition: opacity 160ms ease;
-    }
-  }
 }
 
 .hatch {
@@ -143,7 +135,8 @@ $selected: color-mix(in srgb, var(--text-primary) 72%, transparent);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  min-height: 32px;
+  max-width: 100%;
   padding: 0 11px;
   border: 1px solid var(--border-color);
   border-radius: 999px;
@@ -190,8 +183,7 @@ $selected: color-mix(in srgb, var(--text-primary) 72%, transparent);
 
 .lens {
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -239,6 +231,8 @@ button.lensCard {
 
 .lensFigure {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: baseline;
   gap: 6px;
   font-variant-numeric: tabular-nums;
@@ -665,7 +659,7 @@ button.lensCard {
   grid-area: count;
   text-align: right;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .kindBar {
@@ -1064,6 +1058,7 @@ button.lensCard {
 }
 
 .detailHead {
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -1078,13 +1073,6 @@ button.lensCard {
     font-size: 12.5px;
     color: var(--text-secondary);
   }
-}
-
-.detailSource {
-  display: flex;
-  flex-basis: 100%;
-  align-items: center;
-  gap: 8px;
 }
 
 // A session's stretches of time: the day chart's bars, shorter.
@@ -1364,14 +1352,22 @@ button.lensCard {
   }
 
   .row[data-layout='quota'] {
-    grid-template-columns: minmax(0, 1fr) 116px;
+    grid-template-columns: minmax(0, 1fr) 102px;
   }
 
   .row[data-layout='quotaAll'] {
-    grid-template-columns: minmax(0, 1fr) repeat(var(--providers, 2), 76px);
+    grid-template-columns: minmax(0, 1fr) repeat(var(--providers, 2), 62px);
+    column-gap: 6px;
 
-    [role='columnheader'] {
-      white-space: nowrap;
+    [role='columnheader'],
+    .sourceTag,
+    .summaryPart {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .rowButton {
+      gap: 5px;
     }
   }
 
@@ -1385,6 +1381,7 @@ button.lensCard {
 
   // The summary goes under the name rather than away.
   .projectText {
+    min-width: 0;
     display: grid;
     row-gap: 2px;
   }
@@ -1411,6 +1408,7 @@ button.lensCard {
   }
 
   .sessionTitle {
+    overflow-wrap: anywhere;
     display: -webkit-box;
     flex: 1 1 100%;
     white-space: normal;
@@ -1442,13 +1440,15 @@ button.lensCard {
 
   .summaryPart,
   .sourceTag {
+    max-width: 100%;
+    overflow-wrap: anywhere;
     flex-wrap: wrap;
     white-space: normal;
   }
 
   // Count and share on the name's line, the bar beneath across the width.
   .kind {
-    grid-template-columns: minmax(0, 1fr) 60px 52px;
+    grid-template-columns: minmax(0, 1fr) 80px 60px;
     grid-template-areas:
       'name count share'
       'bar bar bar';
@@ -1457,7 +1457,8 @@ button.lensCard {
   }
 
   .kindHead {
-    grid-template-columns: minmax(0, 1fr) 60px 52px;
+    white-space: normal;
+    grid-template-columns: minmax(0, 1fr) 80px 60px;
     grid-template-areas: none;
 
     span:nth-child(3) {
@@ -1491,6 +1492,7 @@ button.lensCard {
   }
 
   .legCount {
+    white-space: normal;
     grid-area: count;
   }
 
@@ -1525,8 +1527,9 @@ button.lensCard {
   }
 }
 
-[data-observed-usage] {
+.usage {
   .projectText {
+    min-width: 0;
     display: grid;
     gap: 1px;
   }
@@ -1561,4 +1564,33 @@ button.lensCard {
       padding-left: 14px;
     }
   }
+}
+
+.sessionLink {
+  color: var(--text-primary);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: start;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  min-height: 36px;
+}
+
+.scopePicker {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 42px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  text-overflow: ellipsis;
 }

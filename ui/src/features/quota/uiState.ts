@@ -23,7 +23,7 @@ export type UsageView = 'providers' | 'crossing';
 export const USAGE_VIEWS: readonly UsageView[] = ['providers', 'crossing'];
 
 const isWindow = (value: unknown): value is string =>
-  typeof value === 'string' && /^(5h|7d(_[a-z0-9]+)*)$/.test(value);
+  typeof value === 'string' && /^(7d(_[a-z0-9]+)*|[1-9]\d*[dhms](@[a-z0-9_.-]+)?(#secondary)?)$/.test(value);
 
 const QUOTA_UI_STATE_KEY = 'quota-pilot.uiState';
 

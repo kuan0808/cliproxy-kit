@@ -4,7 +4,7 @@
  * One proxy setting is read by its own path under `/v8/management/config`.
  */
 
-import { ApiError, apiClient, UnexpectedPayerField } from './client';
+import { apiClient, UnexpectedPayerField } from './client';
 import { isRecord } from '@/utils/helpers';
 import type {
   QuotaPilotAttempts,
@@ -67,8 +67,6 @@ export const QUOTA_PILOT_VALIDATE_PATH = '/v0/management/quota-pilot/validate';
 export const QUOTA_PILOT_PREVIEW_PATH = '/v0/management/quota-pilot/preview';
 /** The plugin settings in the proxy's file, by their own path and nothing else. */
 export const PLUGIN_SETTINGS_PATH = '/v8/management/config/plugins/configs/quota-pilot';
-export const CLAUDE_MODEL_COOLING_PATH =
-  '/v8/management/config/upstream/claude/model-level-cooling';
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
@@ -103,7 +101,8 @@ const normalizeWindow = (value: unknown): QuotaPilotWindow | null => {
   const { coverage } = value;
   const stale = value.stale === true || coverage === 'stale';
   const fallback = stale ? 'stale' : 'unknown';
-  if (!kind || (scope && !Number.isFinite(value.remaining))) return null;
+  if (!kind || typeof value.remaining !== 'number' || !Number.isFinite(value.remaining) ||
+      value.remaining < 0 || value.remaining > 1) return null;
   return {
     kind,
     label: asString(value.label) || kind,
@@ -151,6 +150,7 @@ const normalizeCredential = (value: unknown): QuotaPilotCredential | null => {
           .map(normalizeWindow)
           .filter((window): window is QuotaPilotWindow => window !== null)
       : [],
+    extraUsage: normalizeExtraUsage(value.extra_usage),
     credits: isRecord(value.credits)
       ? {
           state: asString(value.credits.state),
@@ -1013,6 +1013,7 @@ export function normalizeQuotaPilotUsageSession(
     firstMs: asMs(value.first),
     lastMs: asMs(value.last),
     composition: normalizeComposition(value.composition),
+    attempts: value.attempts ? normalizeAttempts(value.attempts) : undefined,
     unit: BUCKET_UNITS.has(unit) ? (unit as QuotaPilotUsageSessionDetail['unit']) : 'day',
     buckets: listOf(value.buckets, (b) =>
       isRecord(b) && asMs(b.at)
@@ -1126,9 +1127,10 @@ const normalizeTimelineAccount = (value: unknown): QuotaPilotTimelineAccount | n
   if (!id) return null;
   return {
     id,
-    label: asString(value.label) || id,
+    label: asString(value.label) || '•••',
     removed: value.removed === true,
     untilMs: asMs(value.until),
+    observedAtMs: asMs(value.observed_at),
     plan: asString(value.plan),
     counted: value.counted === true,
     left: fraction(value.left),
@@ -1221,19 +1223,6 @@ export const quotaPilotApi = {
     return view;
   },
 
-  /**
-   * The proxy's `upstream.claude.model-level-cooling`, read by its own path and nothing else
-   * (docs/adr/0008): a path not set answers 404, which is off.
-   */
-  async getClaudeModelCooling(): Promise<boolean> {
-    try {
-      return (await apiClient.get(CLAUDE_MODEL_COOLING_PATH)) === true;
-    } catch (err: unknown) {
-      if (err instanceof ApiError && err.status === 404) return false;
-      throw err;
-    }
-  },
-
   /** Only the random name is a policy value. The label and time are management hints. */
   async getPayerSelectors() {
     const answer = await apiClient.get('/v0/management/quota-pilot/selectors');
@@ -1313,8 +1302,8 @@ export const quotaPilotApi = {
     return verdict;
   },
 
-  async getSnapshot(): Promise<QuotaPilotSnapshot> {
-    const data = await apiClient.get(QUOTA_PILOT_SNAPSHOT_PATH);
+  async getSnapshot(ledger = false): Promise<QuotaPilotSnapshot> {
+    const data = await apiClient.get(QUOTA_PILOT_SNAPSHOT_PATH + (ledger ? '?ledger=1' : ''));
     const snapshot = normalizeQuotaPilotSnapshot(data);
     if (!snapshot) throw new Error('quota-pilot returned a malformed snapshot');
     return snapshot;

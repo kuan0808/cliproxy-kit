@@ -66,6 +66,7 @@ export interface LedgerRow {
   next: boolean;
   unavailable: boolean;
   windows: LedgerWindow[];
+  extraUsage?: QuotaPilotCredential['extraUsage'];
   credits?: QuotaPilotCredential['credits'];
   /** Window kinds the provider said the account does not have. */
   absent: string[];
@@ -97,6 +98,10 @@ export interface LedgerGroup {
 }
 
 export interface LedgerPool {
+  /** Distinct readings of this limit, with unknowns kept out of the mean. */
+  segments: { label: string; used: number | null }[];
+  comparable: boolean;
+  stale: boolean;
   /** Percent used, added over the accounts read. */
   used: number;
   /** 100% for each account with the window, read or not. */
@@ -124,7 +129,7 @@ export function maskEmailAddress(email: string): string {
 
 /** The auth file name with its email masked, as the card view shows it. */
 export function maskFileName(fileName: string, email: string): string {
-  return email && fileName.includes(email) ? fileName.replace(email, maskEmailAddress(email)) : fileName;
+  return email && fileName.includes(email) ? fileName.replace(email, maskEmailAddress(email)) : '•••';
 }
 
 /** Same rule as the plugin's `MaskEmail`: first character of the local part. */
@@ -149,7 +154,13 @@ export const compareProviders = (a: string, b: string) =>
 /** A search can hide the representative row, leaving another sign-in to supply the reading. */
 export const accountRows = (rows: LedgerRow[]) => {
   const shown = new Set(rows.map((row) => row.key));
-  return rows.filter((row) => !row.sameAs || !shown.has(row.sameAs));
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const account = row.sameAs || row.key;
+    if ((row.sameAs && shown.has(account)) || seen.has(account)) return false;
+    seen.add(account);
+    return true;
+  });
 };
 
 /**
@@ -158,16 +169,33 @@ export const accountRows = (rows: LedgerRow[]) => {
  */
 const poolOf = (all: LedgerRow[], kind: string): LedgerPool | null => {
   const rows = accountRows(all);
-  const windows = rows.flatMap((row) => row.windows.filter((window) => window.kind === kind));
-  const unread = rows.filter(
-    (row) => !row.windows.some((window) => window.kind === kind) && !row.absent.includes(kind)
-  );
-  // A kind none of them reports, as the 5-hour one for weekly-only accounts, has no pool.
-  if (windows.length === 0) return null;
+  // The opaque scope is reused across durations. Deduplicate within one provider and kind.
+  const distinct = new Map<string, { row: LedgerRow; window: LedgerWindow }>();
+  const unread: LedgerRow[] = [];
+  for (const row of rows) {
+    const window = row.windows.find((w) => w.kind === kind);
+    if (!window) {
+      if (!row.absent.includes(kind)) unread.push(row);
+      continue;
+    }
+    const scope = window.reading?.scope ? 'scope:' + window.reading.scope : 'account:' + row.key;
+    const previous = distinct.get(scope);
+    if (!previous || (window.observedAtMs ?? 0) > (previous.window.observedAtMs ?? 0))
+      distinct.set(scope, { row, window });
+  }
+  if (!distinct.size) return null;
+  const readings = [...distinct.values()];
+  const plans = new Set(readings.map(({ row }) => row.plan));
   return {
-    used: windows.reduce((sum, window) => sum + 100 - window.remaining, 0),
-    capacity: (windows.length + unread.length) * 100,
-    known: windows.length,
+    segments: [
+      ...readings.map(({ row, window }) => ({ label: row.label, used: 100 - window.remaining })),
+      ...unread.map(({ label }) => ({ label, used: null })),
+    ],
+    comparable: readings.length === 1 || (plans.size === 1 && !plans.has('')),
+    stale: readings.some(({ window }) => window.stale),
+    used: readings.reduce((sum, { window }) => sum + 100 - window.remaining, 0),
+    capacity: (readings.length + unread.length) * 100,
+    known: readings.length,
     unread,
   };
 };
@@ -235,7 +263,7 @@ export function buildLedger(
       const byId = new Map(view.credentials.map((cred) => [cred.id, cred]));
       const rows = view.credentials
         // Same identifiers the card search matches: the auth file name and the email.
-        .filter((cred) => matchesSearch([cred.id, cred.email], query))
+        .filter((cred) => matchesSearch([cred.id, cred.email, cred.label], query))
         .map((cred): LedgerRow => ({
           key: cred.id,
           fileName: cred.id,
@@ -248,6 +276,7 @@ export function buildLedger(
           serving: cred.sessions > 0,
           next: cred.id === nextId,
           unavailable: cred.unavailable,
+          extraUsage: cred.extraUsage,
           credits: cred.credits,
           windows: cred.windows.map((window) => ({
             reading: window.reading,

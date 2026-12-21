@@ -6,6 +6,7 @@
 import {
   Fragment,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -28,6 +29,7 @@ import type {
 import { getTypeLabel } from '@/utils/providers';
 import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import { useQuotaPilotUsageSession } from '../hooks/useQuotaPilotUsage';
+import { Navigation, useVisitState } from '../visit';
 import { useUsageFocus } from '../usageFocus';
 import {
   averageContext,
@@ -54,7 +56,6 @@ import {
   sessionLabel,
   sessionSources,
   sourceTag,
-  sourceWhy,
   splitAutomated,
   windowKey,
   type ProjectSources,
@@ -111,15 +112,15 @@ export function UsageTable({
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
-  const [picked, setColumns] = useState<Columns>('quota');
+  const [picked, setColumns] = useVisitState<Columns>('columns', 'quota');
   // Among all providers, none of whose quota is read, there is no quota column either.
   const noQuota =
     tokensOnly ||
     (usage.mode === 'all' && usage.providers.length > 0 && usage.providers.every((p) => p.observed));
   const columns: Columns = noQuota ? 'tokens' : picked;
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [more, setMore] = useState<Record<string, boolean>>({});
-  const [detail, setDetail] = useState<string | null>(null);
+  const [open, setOpen] = useVisitState<Record<string, boolean>>('open', {});
+  const [more, setMore] = useVisitState<Record<string, boolean>>('more', {});
+  const [detail, setDetail] = useVisitState<string | null>('detail', null);
 
   const query = search.trim().toLowerCase();
   const [openFor, setOpenFor] = useState(query);
@@ -163,14 +164,18 @@ export function UsageTable({
   // few (in its project's automated row too), and its detail; a search that hides it is cleared
   // first. Each ask is handled once, so the list refreshing does not open it again; the row is
   // brought into view once it is drawn.
+  const visit = useContext(Navigation)?.visit;
   const focus = useUsageFocus();
-  const handled = useRef(0);
+  const entry = useRef(visit?.choices.has('detail') ? undefined : visit?.target?.session);
+  const handled = useRef(focus.ask);
   const reveal = useRef<string | null>(null);
   useEffect(() => {
-    if (focus.ask === handled.current) return;
-    const project = projects.find((p) => p.sessions.some((x) => x.id === focus.id));
+    if (!entry.current && focus.ask === handled.current) return;
+    const id = entry.current ?? focus.id;
+    entry.current = undefined;
+    const project = projects.find((p) => p.sessions.some((x) => x.id === id));
     if (!project) {
-      const hidden = usage.projects.some((p) => p.sessions.some((x) => x.id === focus.id));
+      const hidden = usage.projects.some((p) => p.sessions.some((x) => x.id === id));
       if (hidden && query && onClearSearch) {
         onClearSearch(); // asked again once the list shows it
         return;
@@ -181,19 +186,20 @@ export function UsageTable({
     handled.current = focus.ask;
     const key = project.name || '-';
     const { listed, automated } = splitAutomated(project.sessions, sourcesOf);
-    const inGroup = automated.some((x) => x.id === focus.id);
-    const at = (inGroup ? automated : listed).findIndex((x) => x.id === focus.id);
+    const inGroup = automated.some((x) => x.id === id);
+    const at = (inGroup ? automated : listed).findIndex((x) => x.id === id);
     const listKey = inGroup ? autoKey(key) : key;
     setOpen((o) => ({ ...o, [key]: true, ...(inGroup ? { [listKey]: true } : {}) }));
     if (at >= SESSION_PREVIEW) setMore((m) => ({ ...m, [listKey]: true }));
-    setDetail(focus.id);
-    reveal.current = focus.id;
-  }, [focus, projects, sourcesOf, usage.projects, query, onClearSearch]);
+    setDetail(id);
+    reveal.current = id;
+  }, [focus, projects, sourcesOf, usage.projects, query, onClearSearch, setOpen, setMore, setDetail]);
   useEffect(() => {
     if (reveal.current === null) return;
     const row = document.querySelector(`[data-session="${CSS.escape(reveal.current)}"]`);
     if (!row) return;
     reveal.current = null;
+    row.querySelector('button')?.focus({ preventScroll: true });
     row.scrollIntoView({
       block: 'start',
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
@@ -372,7 +378,11 @@ export function UsageTable({
       ) : projects.length === 0 ? (
         <EmptyState
           title={t('quota_usage.empty_title')}
-          description={t('quota_usage.empty_search')}
+          action={
+            <button type="button" className="btn btn-secondary" onClick={onClearSearch}>
+              {t('quota_management.search_clear')}
+            </button>
+          }
         />
       ) : (
         <div
@@ -437,10 +447,10 @@ export function UsageTable({
                 key={session.id || 'none'}
                 session={session}
                 tags={tag ? tagsOf(session) : []}
-                sources={sourcesOf(session)}
                 inner={inner}
                 project={project}
                 layout={layout}
+                tokensOnly={tokensOnly}
                 scope={usage.scope}
                 range={usage.range}
                 kind={usage.kind}
@@ -603,15 +613,7 @@ function ProjectSummary({ summary }: { summary: ProjectSources }) {
         </>,
       ]
     : summary.sessions > 0
-      ? [
-          sessions,
-          ...summary.sources.map(({ source, count }) => (
-            <>
-              <SourceTags sources={source} />
-              {t('quota_usage.sessions', { count })}
-            </>
-          )),
-        ]
+      ? [sessions]
       : [];
   if (summary.none)
     parts.push(t(summary.sessions > 0 ? 'quota_usage.session_none_also' : 'quota_usage.session_none'));
@@ -651,10 +653,10 @@ function sumRows(rows: Row[]): Row {
 function SessionRows({
   session,
   tags,
-  sources,
   inner,
   project,
   layout,
+  tokensOnly,
   scope,
   range,
   kind,
@@ -666,11 +668,11 @@ function SessionRows({
   /** Shown beside the title: the session's tags where its project's sessions differ. */
   tags: SessionSource[];
   /** Said in full in the session's detail. */
-  sources: SessionSource[];
   /** Listed under its project's automated row. */
   inner: boolean;
   project: QuotaPilotUsageProject;
   layout: string;
+  tokensOnly?: boolean;
   scope: string;
   range: QuotaPilotUsageRange;
   kind: string;
@@ -678,8 +680,12 @@ function SessionRows({
   onToggle: () => void;
   children: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const name = sessionLabel(t, session.id, session.title);
+  const { t, i18n } = useTranslation();
+  const title = sessionLabel(t, session.id, session.title);
+  const repeated = project.sessions.some((s) => s.id !== session.id && s.title === session.title);
+  const name = repeated && session.lastMs
+    ? `${title} · ${formatDayTime(session.lastMs, i18n.resolvedLanguage)}`
+    : title;
   return (
     <>
       <div
@@ -709,7 +715,7 @@ function SessionRows({
             id={session.id}
             title={name}
             project={project.name}
-            sources={sources}
+            tokensOnly={tokensOnly}
             scope={scope}
             range={range}
             kind={kind}
@@ -728,7 +734,7 @@ function SessionDetail({
   id,
   title,
   project,
-  sources,
+  tokensOnly,
   scope,
   range,
   kind,
@@ -736,7 +742,7 @@ function SessionDetail({
   id: string;
   title: string;
   project: string;
-  sources: SessionSource[];
+  tokensOnly?: boolean;
   scope: string;
   range: QuotaPilotUsageRange;
   kind: string;
@@ -763,10 +769,10 @@ function SessionDetail({
         </p>
       )}
       <SessionDetailView
+        tokensOnly={tokensOnly}
         detail={state.detail}
         title={title}
         project={project}
-        sources={sources}
         range={range}
         kind={kind}
         locale={locale}
@@ -791,19 +797,19 @@ const TIER_NAMES = new Set([
 ]);
 
 export function SessionDetailView({
+  tokensOnly,
   detail: d,
   title,
   project,
-  sources,
   range,
   kind,
   locale,
 }: {
+  tokensOnly?: boolean;
   detail: QuotaPilotUsageSessionDetail;
   title: string;
   project: string;
   /** Where the session ran and what ran it, said in plain words; none for Claude Code run here. */
-  sources: SessionSource[];
   range: QuotaPilotUsageRange;
   /** A model's own week the detail counts (`7d_fable`); '' for the window itself. */
   kind: string;
@@ -829,6 +835,10 @@ export function SessionDetailView({
   const oneProvider = new Set(d.accounts.map((a) => a.provider)).size <= 1;
   // A stretch's quota: each provider's part where readings settled its requests, or why not.
   const quotaOf = (b: QuotaPilotUsageBucket) => {
+    if (tokensOnly)
+      return { text: t('quota_usage.requests', {
+        count: b.requests, n: b.requests.toLocaleString(locale),
+      }), quiet: !b.requests };
     const parts = Object.entries(b.quota);
     if (b.requests === 0) return { text: t('quota_usage.stretch_idle'), quiet: true };
     if (parts.length === 0) return { text: t('quota_usage.stretch_unsettled'), quiet: true };
@@ -877,7 +887,8 @@ export function SessionDetailView({
   };
   const tierRows = tierShown
     ? (['asked', 'served'] as const)
-        .filter((side) => d.tiers.some((x) => x[side]))
+        .filter((side) => d.tiers.some((x) => x[side]) &&
+          (side === 'served' || d.tiers.some((x) => x.asked !== x.served)))
         .map((side) => ({ side, ...tierRow(side) }))
     : [];
   const modelsOf = (b: QuotaPilotUsageBucket) =>
@@ -898,10 +909,13 @@ export function SessionDetailView({
     d.firstMs && d.lastMs
       ? `${formatDayTime(d.firstMs, locale)} → ${formatDayTime(d.lastMs, locale)}`
       : '',
+    d.attempts ? t('quota_usage.observed_attempts', { count: d.attempts.total }) :
     t('quota_usage.requests', {
       count: d.composition.requests,
       n: d.composition.requests.toLocaleString(locale),
     }),
+    d.attempts?.failed ? t('quota_usage.crossing_failed', { count: d.attempts.failed }) : '',
+    d.attempts ? t('quota_usage.crossing_replies', { count: d.attempts.total - d.attempts.failed }) : '',
     d.accounts.length > 0
       ? t('quota_usage.detail_accounts', {
           list: d.accounts
@@ -920,15 +934,6 @@ export function SessionDetailView({
       <div className={styles.detailHead}>
         <strong>{d.title || title}</strong>
         <span>{meta.join(' · ')}</span>
-        {sources.length > 0 && (
-          <span className={styles.detailSource}>
-            <SourceTags sources={sources} />
-            {sources
-              .map((source) => sourceWhy(t, source))
-              .filter(Boolean)
-              .join(' ')}
-          </span>
-        )}
       </div>
       <div className={styles.detailGrid}>
         <Composition

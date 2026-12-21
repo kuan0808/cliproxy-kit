@@ -303,3 +303,21 @@ func TestConfirmedAndUnknownFastWeighAlike(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageShowsTheReturnToTheFirstProvider(t *testing.T) {
+	now := time.Now()
+	crossUsage(t, now, "all", "7d")
+	appendLines([]core.LogEntry{{T: now.Add(-time.Minute).UnixMilli(), Session: "s-cross",
+		Account: crossClaude, Provider: "claude", Model: crossOpus, Requested: crossOpus,
+		Client: core.ClientClaude, Route: core.RouteNone, Output: 123}})
+	_, body := resourceGet(t, "/v0/management/quota-pilot/usage", nil, url.Values{"account": {"all"}, "range": {"7d"}})
+	var report crossReport
+	if err := json.Unmarshal(body, &report); err != nil {
+		t.Fatal(err)
+	}
+	s := report.session(t, "s-cross")
+	if len(s.Legs) != 3 || s.Legs[0].Attempts != 2 || s.Legs[1].Attempts != 5 || s.Legs[1].Failed != 1 ||
+		s.Legs[2].Provider != "claude" || s.Legs[2].Attempts != 1 || sumLegTokens(s.Legs) != s.Tokens {
+		t.Fatalf("expected two Claude attempts, five Codex including a failure, one Claude: %+v", s.Legs)
+	}
+}

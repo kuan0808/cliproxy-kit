@@ -16,7 +16,8 @@ literal model and one verified caller, and a real offer at each pick. Neither a 
 Switch creates future spending authority.
 
 The Ledger displays Claude's monthly limit, use and remaining amount in the reported
-currency, alongside the reading state and age. Keep the figures only in memory and in
+currency, alongside the reading state and age. The management Ledger request
+adds them once per seat before a model is selected. Keep the figures only in memory and in
 the live management response. Exclude them from logs, persisted state, disk snapshots,
 band and client responses. The display cannot authorize a pick or rank accounts by cost.
 

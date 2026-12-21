@@ -519,3 +519,20 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
     }
   }
 }
+
+.accounts li[aria-current] {
+  font-weight: 650;
+  box-shadow: inset 3px 0 var(--text-primary);
+  padding-left: 10px;
+}
+
+.noHistory {
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+
+  .note {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
