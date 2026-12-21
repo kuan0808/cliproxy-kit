@@ -343,6 +343,112 @@ test('leaving a drill-down through a view or provider tab drops its Back link, n
   }
 });
 
+test('after browser Back and Forward, the next drill-down returns on the first Back click', async () => {
+  const original = globalThis.fetch;
+  localStorage.clear();
+  submitKey('fixture');
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input, 'http://localhost');
+    if (url.pathname.endsWith('/snapshot')) return Response.json(rawSnapshot);
+    if (url.pathname.endsWith('/usage')) return Response.json({
+      mode: 'provider', scope: 'provider:claude', range: url.searchParams.get('range'),
+      from: NOW_MS - 7 * 86400000, to: NOW_MS,
+      providers: [{ provider: 'claude', accounts: [] }],
+      projects: [], attempts: { total: 0, failed: 0 },
+    });
+    return Response.json({
+      range: '7d', from: NOW_MS - 7 * 86400000, to: NOW_MS, until: NOW_MS + 7 * 86400000,
+      providers: [],
+    });
+  }) as unknown as typeof fetch;
+  const page = await mount(<App />);
+  const buttons = () => [...page.host.querySelectorAll('button')];
+  const drill = async () => {
+    const link = buttons().find((b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · '));
+    expect(link, 'a Usage link').toBeDefined();
+    await page.run(() => link!.click());
+  };
+  const back = () => buttons().filter((b) => (b.textContent ?? '').startsWith('Back to '));
+  const pressed = () => page.host.querySelector('[id^="view-"][aria-pressed=true]')?.id;
+  try {
+    await drill();
+    expect(pressed()).toBe('view-usage');
+    await page.run(() => history.back());
+    expect(pressed()).toBe('view-ledger');
+    await page.run(() => history.forward());
+    expect(pressed()).toBe('view-ledger');
+    expect(back()).toHaveLength(0);
+
+    await drill();
+    expect(pressed()).toBe('view-usage');
+    expect(back().map((b) => b.textContent)).toEqual(['Back to Ledger']);
+    await page.run(() => back()[0].click());
+    expect(pressed()).toBe('view-ledger');
+    expect(back()).toHaveLength(0);
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
+test("a Forecast card's Usage link for a one-account provider opens with that account selected", async () => {
+  const original = globalThis.fetch;
+  localStorage.clear();
+  submitKey('fixture');
+  const calls: URL[] = [];
+  const [carol] = rawSnapshot.providers.codex.credentials;
+  const [, bob] = rawSnapshot.providers.claude.credentials;
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input, 'http://localhost');
+    calls.push(url);
+    if (url.pathname.endsWith('/snapshot')) return Response.json(rawSnapshot);
+    if (url.pathname.endsWith('/usage')) return Response.json({
+      mode: url.searchParams.has('account') ? 'account' : 'provider',
+      scope: url.searchParams.get('account') ?? 'provider:codex',
+      range: url.searchParams.get('range'),
+      from: NOW_MS - 7 * 86400000, to: NOW_MS,
+      providers: [
+        { provider: 'claude', accounts: [
+          { id: alice.id, provider: 'claude', label: alice.label },
+          { id: bob.id, provider: 'claude', label: bob.label },
+        ] },
+        { provider: 'codex', accounts: [{ id: carol.id, provider: 'codex', label: carol.label }] },
+      ],
+      projects: [], attempts: { total: 0, failed: 0 },
+    });
+    return Response.json({
+      range: '7d', from: NOW_MS - 7 * 86400000, to: NOW_MS, until: NOW_MS + 7 * 86400000,
+      providers: ['claude', 'codex'].map((provider) => ({
+        provider, views: [{ kind: '7d', accounts: [], paces: [] }],
+      })),
+    });
+  }) as unknown as typeof fetch;
+  const page = await mount(<App />);
+  const click = async (match: (b: HTMLButtonElement) => boolean, name: string) => {
+    const button = [...page.host.querySelectorAll('button')].find(match);
+    expect(button, name).toBeDefined();
+    await page.run(() => button!.click());
+  };
+  try {
+    await click((b) => b.id === 'view-forecast', 'the Forecast tab');
+    await click(
+      (b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · Codex · '),
+      "the Codex card's Usage link"
+    );
+    const usage = calls.filter((url) => url.pathname.endsWith('/usage'));
+    expect(usage[usage.length - 1].searchParams.get('account')).toBe(carol.id);
+    const chips = page.host.querySelector('[role=group][aria-label="Whose usage"]');
+    expect(
+      [...(chips?.querySelectorAll('button[aria-pressed=true]') ?? [])].map((b) => b.textContent)
+    ).toEqual([carol.label]);
+    expect(JSON.stringify(history.state)).not.toContain('carol');
+    expect(localStorage.getItem('quota-pilot.uiState') ?? '').not.toContain('carol');
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
 test('a transfer opens the matching session past the preview, retaining its range on return', async () => {
   const original = globalThis.fetch;
   localStorage.clear();

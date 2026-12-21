@@ -144,6 +144,9 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       focus: document.activeElement?.getAttribute('aria-label') ?? null,
       offset: document.activeElement?.getBoundingClientRect().top,
     };
+    if ((history.state?.quotaVisit ?? 0) !== trail.length) {
+      history.replaceState({ quotaVisit: trail.length }, '');
+    }
     history.pushState({ quotaVisit: trail.length + 1 }, '');
     setTrail([...trail, origin]);
     setVisit({ target, choices: new Map() });

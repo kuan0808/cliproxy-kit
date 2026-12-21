@@ -72,6 +72,15 @@ function ledgerProvider(snapshot: QuotaPilotSnapshotState, scope: string) {
   )?.[0] ?? '';
 }
 
+/** Where a provider's visit starts: its only account, or its total where the picker offers one. */
+function providerStart(snapshot: QuotaPilotSnapshotState, provider: string) {
+  if (snapshot.status !== 'live') return providerScope(provider);
+  const credentials = snapshot.snapshot.providers[provider]?.credentials ?? [];
+  return credentials.length === 1 && !(provider in snapshot.snapshot.observed)
+    ? credentials[0].id
+    : providerScope(provider);
+}
+
 export function QuotaUsage({
   snapshot,
   tab,
@@ -86,7 +95,8 @@ export function QuotaUsage({
   const target = useContext(Navigation)?.visit.target;
   const opened =
     target &&
-    (target.account ?? (target.provider === 'all' ? ALL_SCOPE : providerScope(target.provider)));
+    (target.account ??
+      (target.provider === 'all' ? ALL_SCOPE : providerStart(snapshot, target.provider)));
   const [picked, setPicked] = useVisitState<{ scope: string; provider: string } | null>(
     'picked',
     target && opened
@@ -113,9 +123,7 @@ export function QuotaUsage({
     const first = Object.entries(snapshot.snapshot.providers)
       .filter(([provider, view]) => (tab === 'all' || provider === tab) && view.credentials.length > 0)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([provider, view]) =>
-        view.credentials.length > 1 ? providerScope(provider) : view.credentials[0].id
-      )[0];
+      .map(([provider]) => providerStart(snapshot, provider))[0];
     if (first) return first;
     // Start an observed product on its combined attempts.
     const observed = Object.entries(snapshot.snapshot.observed)
