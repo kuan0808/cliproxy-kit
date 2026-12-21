@@ -3069,6 +3069,9 @@ for (const [lang, [full, short, longOnly]] of [
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
       const row = async () => (await ui.find({ key: 'alert' }))?.text ?? ''
       expect(await row()).toMatch(full)
+      // The same dismiss control as every other alert on the band, in the row's language.
+      const ok = lang === 'zh-TW' ? '知道了' : surface === 'desktop' ? 'Ok' : 'ok'
+      expect((await ui.find({ key: 'reminder-ok' }))?.text).toBe(ok)
       await ui.press({ key: 'reminder-ok' })
       await clock.advance(20_000)
       expect(bandReads).toBeGreaterThan(1)

@@ -22,5 +22,5 @@ export function reminderWords(r: NonNullable<SnapSession['reminder']>, sess: Ses
   }
   const window = n + unit! + name
   const age = minutes ? minutes + 'm ago' : 'just now'
-  return { title: 'Low quota', detail: `${window} · ${left} left · ${age}`, short: `Low · ${window} ${left} · ${age}`, ok: 'OK' }
+  return { title: 'Low quota', detail: `${window} · ${left} left · ${age}`, short: `Low · ${window} ${left} · ${age}`, ok: 'ok' }
 }

@@ -48,7 +48,7 @@ read.
 ### Low quota
 
 The optional [reminder](configuration.md#low-quota-reminders) shows the limiting window,
-remaining percentage and age of the reading. **OK** hides this warning on the band.
+remaining percentage and age of the reading. `ok` hides this warning on the band.
 It sends no command. More urgent alerts take precedence. It follows the same locale as the
 extra usage line.
 
