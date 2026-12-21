@@ -255,9 +255,12 @@ def percentage(n):
     return type(n) in (int, float) and 0 <= n <= 100
 
 def timestamp(value):
-    if not isinstance(value, str) or 'T' not in value:
-        return False
-    return datetime.datetime.fromisoformat(value.replace('Z', '+00:00')).tzinfo is not None
+    match = re.fullmatch(r'([0-9]{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)', value)
+    if not match:
+        raise ValueError()
+    seconds, fraction, zone = match.groups()
+    dt = datetime.datetime.fromisoformat(seconds + ('+00:00' if zone == 'Z' else zone))
+    return int(dt.timestamp()) * 10**9 + int((fraction or '').ljust(9, '0'))
 
 def duration(name):
     if name == 'day@pacific':
@@ -270,97 +273,192 @@ def duration(name):
         raise ValueError()
     return int(n) * {'d':86400, 'h':3600, 'm':60, 's':1}[unit]
 
-def scope(w, name):
-    return (type(w['duration_seconds']) is int and w['duration_seconds'] == duration(name)
-            and isinstance(w['scope'], str) and w['scope'] and w['metric'] == 'share'
-            and (w['slot'] is None or isinstance(w['slot'], str)))
+def scope(w):
+    return (w['duration_seconds'], w['scope'], w['slot'], w['metric'])
 
-def reading(w, name, row):
+def reading(w, now, age):
+    name, state = w['window'], w['status']
+    seconds, key, slot, metric = scope(w)
+    at = timestamp(w['read_at'])
+    reset = timestamp(w['reset_at']) if w['reset_at'] is not None else None
+    return (type(seconds) is int and seconds == duration(name) and isinstance(key, str) and key
+            and slot in (None, 'primary', 'secondary') and metric == 'share' and percentage(w['left'])
+            and at <= now and (state in ('stale', 'confirming') or
+                 state == 'measured' and now-at <= age and (reset is None or now < reset)))
+
+def matches(w, name, held, absent, now, age):
+    if w['window'] != name:
+        return False
     state = w['status']
-    if w['window'] != name or any(w[k] is not None and not timestamp(w[k]) for k in ('read_at', 'reset_at')):
+    if not held:
+        return (state == ('absent' if absent else 'unknown') and scope(w) == (None,)*4
+                and w['left'] is None and w['reset_at'] is None and w['read_at'] is None)
+    if scope(w) not in {scope(x) for x in held} or timestamp(w['read_at']) != max(timestamp(x['read_at']) for x in held):
         return False
-    if row and state in ('absent', 'unknown') and w['duration_seconds'] is None:
-        return all(w[k] is None for k in ('scope', 'slot', 'metric', 'left', 'reset_at'))
-    if not scope(w, name):
+    if absent or any(x['status'] == 'confirming' for x in held) or state == 'confirming':
+        return (state == ('unknown' if absent else 'confirming') and w['left'] is None
+                and w['reset_at'] is None and (absent or len(held) > 1 or held[0]['status'] == 'confirming'))
+    if not reading(w, now, age):
         return False
-    if row and state in ('confirming', 'unknown'):
-        return w['left'] is None and w['reset_at'] is None
-    return state in ('measured', 'stale', 'confirming') and percentage(w['left']) and w['read_at'] is not None
+    latest = [x for x in held if timestamp(x['read_at']) == timestamp(w['read_at'])]
+    if len(held) == 1:
+        return all(w[k] == held[0][k] for k in ('status', 'left', 'reset_at'))
+    if not any(x['status'] == state and x['reset_at'] == w['reset_at'] for x in held):
+        return False
+    resets = [timestamp(x['reset_at']) for x in held if x['reset_at'] is not None]
+    if resets and (w['reset_at'] is None or timestamp(w['reset_at']) < max(resets) - 120 * 10**9):
+        return False
+    candidates = [x for x in held if x['reset_at'] == w['reset_at'] or x['reset_at'] is None]
+    return (any(x['left'] == w['left'] for x in candidates)
+            and all(x['left'] >= w['left'] for x in latest if x['reset_at'] == w['reset_at']))
 
 def valid(doc):
-    if not timestamp(doc['generated_at']) or not count(doc['stale_after_seconds']) or not strings(doc['errors']):
+    now = timestamp(doc['generated_at'])
+    errors = doc['errors']
+    if not count(doc['stale_after_seconds']) or errors not in ([], ['inventory'], ['registry'], ['inventory','registry']):
         return False
-    ids = {}
+    age = doc['stale_after_seconds'] * 10**9
+    ids, groups, scopes = {}, {}, {}
     for a in doc['accounts']:
-        key = a['id']
-        if not isinstance(key, str) or not key or key in ids or not isinstance(a['provider'], str):
+        key, provider = a['id'], a['provider']
+        if not isinstance(key, str) or not key or key in ids or not isinstance(provider, str) or not provider:
             return False
-        ids[key] = a['provider']
+        ids[key] = a
+        parent = a['same_as']
+        if parent is not None and (not isinstance(parent, str) or not parent or parent == key):
+            return False
+        groups.setdefault(parent or key, []).append(a)
         if a['disabled'] is not None and type(a['disabled']) is not bool:
             return False
         if a['registered_models'] is not None and not count(a['registered_models']):
             return False
+        if not errors and (a['registered_models'] is None or a['registered_models'] == 0 and a['disabled'] is False):
+            return False
         if a['windows'] is None and a['absent'] is None:
             continue
-        if not isinstance(a['windows'], list) or not strings(a['absent']):
+        if not isinstance(a['windows'], list) or not strings(a['absent']) or provider not in ('codex', 'claude'):
+            return False
+        if len(set(a['absent'])) != len(a['absent']):
             return False
         for name in a['absent']:
             duration(name)
-        if any(not reading(w, w['window'], False) for w in a['windows']):
+        seen = set()
+        for w in a['windows']:
+            if not reading(w, now, age) or (w['window'], w['slot']) in seen:
+                return False
+            seen.add((w['window'], w['slot']))
+            if scopes.setdefault(w['scope'], parent or key) != (parent or key):
+                return False
+    for key, group in groups.items():
+        if ids[key]['same_as'] is not None or any(a['provider'] != ids[key]['provider'] for a in group):
             return False
-    name = doc['window']
+    name, floor = doc['window'], doc['floor']
     for m in doc['models']:
-        status, verdict = m['window_status'], m['verdict']
         if not all(strings(m[k]) for k in ('providers','windows','uncertain')):
             return False
-        for item in m['windows']:
-            duration(item)
-        if status and (name in m['windows']) != (status != 'unknown_window'):
+        providers = set(m['providers'])
+        if len(providers) != len(m['providers']) or errors and providers:
             return False
-        choices = m['choices']
-        if not isinstance(choices, list) or (len(choices) < 2 if status == 'ambiguous_window' else bool(choices)):
+        rows = {r['account']: r for r in m['rows']}
+        if len(rows) != len(m['rows']) or set(rows) != {k for k,a in ids.items() if a['provider'] in providers}:
             return False
-        if any(c['account'] not in ids or not scope(c, name) for c in choices):
-            return False
-        seen, values, accounts = set(), [], 0
-        for row in m['rows']:
-            key = row['account']
-            if key in seen or ids[key] != row['provider'] or type(row['counts']) is not bool:
+        registered, counted = set(), {}
+        for key, row in rows.items():
+            a = ids[key]
+            why, under = row['why_not'], row['counted_under']
+            if (row['provider'] != a['provider'] or row['counts'] is not (why is None)
+                    or why not in (None, 'disabled', 'not_registered', 'same_account')
+                    or (why == 'disabled') != bool(a['disabled'])
+                    or (why == 'same_account') != (under is not None)):
                 return False
-            seen.add(key)
+            if why in (None, 'same_account'):
+                registered.add(a['provider'])
+                if not a['registered_models']:
+                    return False
+                group = a['same_as'] or key
+                if why is None:
+                    if group in counted:
+                        return False
+                    counted[group] = key
+                elif not rows[under]['counts'] or (ids[under]['same_as'] or under) != group:
+                    return False
             if row['order'] is not None and (not count(row['order']) or not row['order']):
                 return False
-            if row['back_at'] is not None and not timestamp(row['back_at']):
-                return False
+            if row['back_at'] is not None:
+                timestamp(row['back_at'])
             params = row['reason_params']
             if params is not None and (not isinstance(params, dict) or any(not isinstance(v,str) for v in params.values())):
                 return False
+        if not providers <= registered | {a['provider'] for a in ids.values() if a['disabled'] and a['registered_models']}:
+            return False
+        family = next((f for f in ('opus','sonnet','fable') if f in m['model'].lower()), None)
+        windows, evidence, choices = set(), {}, []
+        for group, key in counted.items():
+            held, absent, eligible = [], False, []
+            for a in groups[group]:
+                weekly = 0
+                for w in a['windows'] or []:
+                    kind = w['window']
+                    if '@' in kind and not (a['provider'] == 'claude' and family and kind == '7d@'+family):
+                        continue
+                    windows.add(kind)
+                    if kind == '7d' and not weekly:
+                        weekly = timestamp(w['read_at'])
+                    if kind == name:
+                        held.append(w)
+                if rows[a['id']]['why_not'] in (None, 'same_account'):
+                    eligible.append((-weekly, a['id']))
+                    absent |= name in (a['absent'] or [])
+            if min(eligible)[1] != key:
+                return False
+            evidence[key] = held, absent
+            limits = {scope(w) for w in held}
+            if len({w['scope'] for w in held}) > 1:
+                return False
+            if len(limits) > 1:
+                choices.extend((key, item) for item in limits)
+        if sorted(windows) != sorted(m['windows']) or not isinstance(m['choices'], list):
+            return False
+        offered = [(c['account'], scope(c)) for c in m['choices']]
+        if len(offered) != len(choices) or set(offered) != set(choices):
+            return False
+        status = verdict = why = above = None
+        if errors or not providers:
+            if floor is not None:
+                verdict, why = 'unmeasured', errors[0] if errors else 'name_not_registered'
+        elif not providers.intersection(('claude','codex')):
+            if floor is not None:
+                verdict = 'not_pooled'
+        elif name:
+            status = 'ambiguous_window' if choices else 'known' if name in windows else 'unknown_window'
+        if m['window_status'] != status:
+            return False
+        values, accounts = [], 0
+        for key, row in rows.items():
             w = row['reading']
             if row['counts'] and status == 'known':
-                if not reading(w, name, True):
+                if not matches(w, name, *evidence[key], now, age):
                     return False
                 if w['status'] == 'measured':
                     values.append(w['left'])
                 accounts += w['status'] != 'absent'
             elif w is not None:
                 return False
-        measured = len(values)
-        if any(not count(m[k]) for k in ('read','accounts')) or m['read'] != measured or m['accounts'] != accounts:
+        if any(not count(m[k]) for k in ('read','accounts')) or m['read'] != len(values) or m['accounts'] != accounts:
             return False
-        if m['best_left'] != max(values, default=None) or measured and not percentage(m['best_left']):
+        if m['best_left'] != max(values, default=None) or values and not percentage(m['best_left']):
             return False
-        above = m['at_or_above_floor']
-        # Inventory and registration failures take precedence over window arithmetic.
-        membership = verdict == 'not_pooled' or (verdict == 'unmeasured' and
-                     m['unmeasured_because'] in ('inventory', 'registry', 'name_not_registered'))
-        if doc['floor'] is not None and status == 'known' and not membership:
-            if not count(above) or above != sum(left >= doc['floor'] for left in values):
+        if floor is not None and status == 'known':
+            above = sum(left >= floor for left in values)
+            if not count(m['at_or_above_floor']):
                 return False
-            if verdict == 'short' and (not accounts or measured != accounts or above):
-                return False
-            if not verdict or (verdict == 'enough') != bool(above):
-                return False
-        elif above is not None:
+            if above:
+                verdict = 'enough'
+            elif accounts and len(values) == accounts:
+                verdict = 'short'
+            else:
+                verdict, why = 'unmeasured', 'unread'
+        if (m['verdict'], m['unmeasured_because'], m['at_or_above_floor']) != (verdict, why, above):
             return False
     return True
 
@@ -412,14 +510,6 @@ def main():
     for asked, m in zip(models, answers):
         if not isinstance(m, dict) or m.get('model') != asked or \
                 not isinstance(m.get('windows'), list) or not isinstance(m.get('rows'), list):
-            return 11
-        known, verdict = m.get('window_status', 0), m.get('verdict', 0)
-        if known not in (None, 'known', 'unknown_window', 'ambiguous_window') or \
-                verdict not in (None, 'enough', 'short', 'unmeasured', 'not_pooled'):
-            return 11
-        if window == '' and known is not None or floor == '' and verdict is not None or \
-                verdict in ('enough', 'short') and known != 'known' or \
-                known in ('unknown_window', 'ambiguous_window') and verdict not in (None, 'unmeasured', 'not_pooled'):
             return 11
     try:
         return 0 if valid(doc) else 11

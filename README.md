@@ -210,8 +210,9 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 ### In a terminal
 
 Under **Settings**, choose **Local tools** and pick a client. These examples stay on this device.
-The band, terminal and Codex footer show the limiting window, flag stale readings and distinguish
-the last account from the next selection when they differ.
+The band, terminal and Codex footer show the limiting window and its age, flag stale or incomplete
+readings and distinguish the last account from the next selection. The band labels estimates.
+For Codex, use `show` to verify the live thread after the offline installation check.
 
 [Install `quota-session`](docs/clients.md#in-a-terminal) to `show`, `watch` or `switch` an owned session between
 turns. A switch needs confirmation and stays on the same provider. For a single Claude turn,

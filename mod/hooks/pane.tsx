@@ -4,8 +4,8 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
 import { translate, duration, cells, type Locale } from './copy'
-import { countedIn, fmtDuration, missingText, planLabel, restingNow, sevIn, untilIso, type Palette, type SessionAccount } from './logic'
-import { windowName, type SettingRow } from './view'
+import { countedIn, fmtDuration, missingText, planLabel, restingNow, sevIn, type Palette, type SessionAccount } from './logic'
+import { meterCaption, meterOf, windowName, type SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -35,7 +35,7 @@ export function quotaPane(els: Els, P: Palette, head: RenderChildren[], items: S
   return <Box flexDirection="column">{rows}</Box>
 }
 
-export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAccount | null, now: number, bodyColumns: number, bar: BarOf, locale: Locale = 'en'): { rows: RenderChildren[]; items: SettingRow[] } {
+export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAccount | null, now: number, bodyColumns: number, bar: BarOf, locale: Locale = 'en', failed = false): { rows: RenderChildren[]; items: SettingRow[] } {
   const { Box, Text } = els
   const cols = Math.max(36, bodyColumns - 1)
   // label, percent, bar, time to reset: the bar takes what is left, up to 24 cells, and leaves
@@ -56,7 +56,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   }
   const rows: RenderChildren[] = []
   for (const [provider, view] of Object.entries(snap.providers)) {
-    const health = view.health === 'healthy' ? [t('ready'), P.green] : view.health === 'exhausted' ? [t('used up'), P.red] : [t('unknown'), P.dim]
+    const health = failed ? [t('stale'), P.orange] : view.health === 'healthy' ? [t('ready'), P.green] : view.health === 'exhausted' ? [t('used up'), P.red] : [t('unknown'), P.dim]
     rows.push(
       <Box key={`h-${provider}`} marginTop={rows.length ? 1 : 0} width={cols} justifyContent="space-between">
         <Text bold color={P.fg}>{title(provider)}</Text>
@@ -79,21 +79,21 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
           {mine ? <Text color={P.accent}>{t('this session')}</Text> : null}
         </Box>,
         <Text key={`s-${c.id}`} color={blocked || rest ? P.orange : P.dim}>
-          {[planLabel(provider, c.plan), same ? t('same account as {0}', same) : '', blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Conversations')} · ${c.sessions}` : ''].filter(Boolean).join(' · ') || ' '}
+          {[planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '', blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Conversations')} · ${c.sessions}` : ''].filter(Boolean).join(' · ') || ' '}
         </Text>,
       )
       for (const kind of kinds) {
         const w = c.windows.find(x => x.kind === kind)
         const left = w ? Math.round(w.remaining * 100) : 0
-        const tone = !w || w.stale ? P.dim : sevIn(P, left)
+        const m = w && meterOf(w, c, now, locale, failed)
+        const tone = !m || m.stale ? P.dim : sevIn(P, left)
         const label = windowName(kind, t)
-        const counted = countedIn(w, now)
         rows.push(
           <Box key={`w-${c.id}-${kind}`} width={cols} alignItems="center">
             <Box width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>
-            <Box width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone}>{w ? `${100 - left}%${w.stale ? '~' : ''}` : '—'}</Text></Box>
+            <Box width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone}>{w ? `${100 - left}%${m?.stale ? '~' : ''}` : '—'}</Text></Box>
             <Box width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w ? 1 - w.remaining : 0, barCells, tone)}</Box>
-            <Text color={P.dim}>{!w ? t(missingText(c, kind)) : counted ? t('counted in {0} min', counted) : [w.stale ? t('stale') : '', duration(untilIso(w.reset_at, now), locale)].filter(Boolean).join(' · ')}</Text>
+            <Text color={P.dim}>{m ? meterCaption(m, locale) : t(missingText(c, kind))}</Text>
           </Box>,
         )
       }
@@ -101,9 +101,6 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   }
   // What the plugin is set to, in words.
   const fallbacks = Object.entries(snap.config.fallback_map)
-  // When the newest quota reading was taken, not when the snapshot was: a meter's own reading
-  // grown old shows "~".
-  const lastRead = Math.max(0, ...Object.values(snap.providers).flatMap(v => v.credentials.flatMap(c => c.windows.map(w => Date.parse(w.observed_at) || 0))))
   const items: [string, string][] = [
     ...fallbacks.flatMap(([from, steps]) => steps.map(({ provider, model, stop, offer, after }, i): [string, string] => {
       const reason: Record<string, string> = {
@@ -118,7 +115,6 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       return [i === 0 ? `${sourceName(from)} ${t('used up')}` : '', `${i + 1}. ${model} (${title(provider)})${how}`]
     })),
     [t('New sessions avoid'), t('accounts that have used over {0}% of their 5-hour quota', 100 - snap.config.min_five_hour_left_percent)],
-    [t('Quota last read'), lastRead ? (now - lastRead < 30_000 ? t('just now') : t('{0} ago', duration(fmtDuration(now - lastRead), locale))) : t('not yet')],
   ]
   return { rows, items: items.map(([label, value]) => ({ label, value })) }
 }

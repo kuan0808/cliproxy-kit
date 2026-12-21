@@ -31,6 +31,8 @@ export type SnapCred = {
   /** When the window that limits it resets; absent when nothing limits it or the time is unknown. */
   back_at?: string
   limiting_window?: string
+  incomplete?: boolean
+  stale_coverage?: boolean
   windows: SnapWindow[]
   /** Window kinds the provider said the account does not have, as a Codex account's 5-hour one. */
   absent?: string[]

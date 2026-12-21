@@ -279,14 +279,15 @@ def install(source, places, link, codex):
         text, ok = add_link(places)
         lines.append(text)
         left |= not ok
+    footer = False
     if codex:
         try:
-            text, ok = register(places)
+            text, footer = register(places)
         except Fail as e:  # the version is in use all the same
-            text, ok = f'No status line entry was added: {e}.', False
+            text = f'No status line entry was added: {e}.'
         lines.append(text)
-        left |= not ok
-    lines += next_steps(places)
+        left |= not footer
+    lines += next_steps(places, footer)
     say(lines)
     return 1 if left else 0
 
@@ -510,12 +511,26 @@ def unregister(places):
             'pick another provider there.'), True
 
 
-def next_steps(places):
+def next_steps(places, footer):
     """Only offer actions on the installation that just succeeded."""
     setup = shlex.quote(os.path.join(places.current, 'setup'))
     check = localized('Check', '檢查', '检查', 'Проверить')
     remove = localized('Remove', '移除', '移除', 'Удалить')
-    return [Raw(f'{check}  {setup} doctor'), Raw(f'{remove}  {setup} remove')]
+    steps = [Raw(f'{check}  {setup} doctor')]
+    if footer:
+        steps.append(localized(
+            'Export QUOTA_POOL_URL and QUOTA_POOL_KEY before starting Codex. Enable Custom status line in /experimental, restart and select Quota Pilot in /statusline.',
+            '啟動 Codex 前請匯出 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。在 /experimental 開啟自訂狀態列，重新啟動後在 /statusline 選擇 Quota Pilot。',
+            '启动 Codex 前请导出 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。在 /experimental 启用自定义状态栏，重启后在 /statusline 选择 Quota Pilot。',
+            'Экспортируйте QUOTA_POOL_URL и QUOTA_POOL_KEY перед запуском Codex. Включите Custom status line в /experimental, перезапустите и выберите Quota Pilot в /statusline.'))
+        steps.append(localized('Set THREAD_ID to the thread ID after a proxy reply.',
+                               '收到代理伺服器的回覆後，請將 THREAD_ID 設為對話 ID。',
+                               '收到代理回复后，请将 THREAD_ID 设为对话 ID。',
+                               'После ответа прокси задайте THREAD_ID равным ID чата.'))
+        steps.append(Raw(f'{shlex.quote(places.exe)} show --session "codex:$THREAD_ID"'))
+        steps.append(Raw(f'{remove}  {setup} remove --codex'))
+    steps.append(Raw(f'{remove}  {setup} remove'))
+    return steps
 
 
 def rollback(places):

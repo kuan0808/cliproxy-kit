@@ -796,6 +796,7 @@ func resourceResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 	// allows unowned sessions. Apply requires the key recorded on successful service.
 	// Commands travel with a read because resources only accept GET.
 	session := headerText(req.Headers, "X-Band-Session")
+	model := headerText(req.Headers, "X-Band-Model")
 	mayName := state.MayName(session, client)
 	if mayName {
 		noteBandSession(req.Headers, time.Now())
@@ -812,11 +813,14 @@ func resourceResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 			choice = &cmd
 		} else {
 			cmd.CreatedAt, cmd.AuthID, cmd.Client = time.Now(), state.FromOpaque(cmd.AuthID), client
+			if cmd.Action == "switch" {
+				cmd.Model = model
+			}
 			state.Apply(cmd)
 		}
 	}
 	token, _ := strings.CutPrefix(req.Headers.Get("Authorization"), "Bearer ")
-	return jsonResponse(http.StatusOK, state.Band(session, headerText(req.Headers, "X-Band-Model"), client, cliproxysession.CallerScope(token), choice))
+	return jsonResponse(http.StatusOK, state.Band(session, model, client, cliproxysession.CallerScope(token), choice))
 }
 
 // ownedResponse answers /session: the one session the caller owns, named by X-Quota-Session, and

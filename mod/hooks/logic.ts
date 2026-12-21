@@ -183,8 +183,7 @@ export type SessionAccount = {
 export function sessionAccount(snap: Snap | null, sessionId: string): SessionAccount | null {
   const session = snap?.sessions[sessionId]
   if (!snap || !session || !session.provider) return null
-  const view = snap.providers[session.provider]
-  if (!view) return null
+  const view = snap.providers[session.provider] ?? { health: 'unknown', credentials: [] }
   const cred = view.credentials.find(c => c.id === session.auth_id)
   return { provider: session.provider, view, cred, session }
 }
@@ -222,14 +221,16 @@ export function untilIso(iso: string | undefined, now: number): string {
  */
 export function pooled(view: SnapProvider): { left: number | null; parts: (number | null)[]; stale: boolean } {
   const seats = view.credentials.filter(c => !c.disabled && !c.same_as && !c.absent?.includes('7d'))
-  const comparable = new Set(seats.map(c => c.plan ?? '')).size === 1
+  const plan = seats[0]?.plan?.trim()
+  const comparable = seats.length === 1 || !!plan && plan.toLowerCase() !== 'unknown' && seats.every(c => c.plan?.trim() === plan)
   const weekly = seats.map(c => windowOf(c, '7d'))
-  const parts = weekly.map(w => (w ? Math.round(w.remaining * 100) : null))
+  const parts = weekly.map(w => w && !w.confirming && w.coverage !== 'confirming'
+    ? Math.round(w.remaining * 100) : null)
   const known = parts.filter((p): p is number => p !== null)
   return {
     left: comparable && known.length && known.length === parts.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : null,
     parts,
-    stale: weekly.some(w => w?.stale),
+    stale: weekly.some(w => w?.stale || w?.coverage === 'stale'),
   }
 }
 
@@ -702,11 +703,11 @@ export function coldTurn(cache: CacheInfo, acct: SessionAccount | null, asked: s
 
 /**
  * The account a new session of `provider` would get: the one the plugin ranks first for the model
- * the band named in its read, else the first in its routing order.
+ * the band named in its read.
  */
 export function likelyAccount(snap: Snap | null, provider: string): { provider: string; cred: SnapCred } | null {
   const view = snap?.providers[provider]
-  const cred = view?.credentials.find(c => c.id === snap?.expected?.[provider]) ?? view?.credentials[0]
+  const cred = view?.credentials.find(c => c.id === snap?.expected?.[provider])
   return cred ? { provider, cred } : null
 }
 

@@ -95,7 +95,7 @@ print(json.dumps({'name': sys.argv[3], 'transport': {'type': 'stdio', 'command':
       'cwd': server.get('cwd')}}))
 '''
 try:
-    import tomllib  # noqa: F401
+    import tomllib
     HAVE_TOML = True
 except ImportError:
     HAVE_TOML = False
@@ -261,6 +261,14 @@ check(code == 0 and run(setup_in(h), 'doctor', env=env)[0] == 0, f'reinstall rep
 if not HAVE_TOML:
     print('skip: the Codex entry checks need Python 3.11 or newer (tomllib)')
 else:
+    def server_entry(path):
+        with open(path, 'rb') as file:
+            return tomllib.load(file)['mcp_servers']['quota-pilot']
+
+    def expected_entry(home):
+        return {'command': os.path.join(home, 'data', 'cliproxy-kit', 'quota-session', 'current', 'bin', 'quota-session'),
+                'args': ['statusline'], 'env_vars': ['QUOTA_POOL_URL', 'QUOTA_POOL_KEY', 'ALLOW_HTTP']}
+
     h, env = home('codex')
     os.makedirs(env['CODEX_HOME'])
     config = os.path.join(env['CODEX_HOME'], 'config.toml')
@@ -274,10 +282,11 @@ else:
     code, out = run(setup_in(h), 'install', '--codex', env=dict(env, QUOTA_POOL_KEY=KEY))
     text = open(config).read()
     exe = os.path.join(h, 'data', 'cliproxy-kit', 'quota-session', 'current', 'bin', 'quota-session')
-    check(code == 0 and text.startswith(mine) and f'command = "{exe}"' in text and KEY not in text, f'register: {code} {out!r} {text!r}')
-    check('env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]' in text and '\nenv =' not in text, f'entry: {text!r}')
+    check(code == 0 and text.startswith(mine) and server_entry(config) == expected_entry(h)
+          and KEY not in text, f'register: {code} {out!r} {text!r}')
     check(os.stat(config).st_mode & 0o777 == 0o640, 'config mode changed')
-    check('install --codex' not in out and 'Open /experimental' not in out and '<thread' not in out, f'Codex steps after register: {out!r}')
+    check('/experimental' in out and '/statusline' in out and 'QUOTA_POOL_KEY' in out and
+          'show --session' in out and KEY not in out, f'Codex steps after register: {out!r}')
     with open(config, 'a') as f:
         f.write('\n[tui]\nstatus_line_provider = { server = "quota-pilot", tool = "statusline" }\n')
     code, out = run(setup_in(h), 'install', env=env)
@@ -299,7 +308,7 @@ else:
     with open(config, 'a') as f:
         f.write('startup_timeout_sec = 20\n')
     code, out = run(setup_in(h), 'remove', '--codex', env=env)
-    check('quota-pilot' in open(config).read() and 'stays' in out, f'changed entry removed: {code} {out!r}')
+    check(server_entry(config) == dict(expected_entry(h), startup_timeout_sec=20) and 'stays' in out, f'changed entry removed: {code} {out!r}')
     with open(config, 'w') as f:
         f.write(text)
     code, out = run(setup_in(h), 'remove', '--codex', env=env)
@@ -348,7 +357,7 @@ else:
         f.write(mine)
     os.symlink(real, os.path.join(env['CODEX_HOME'], 'config.toml'))
     code, out = run(os.path.join(tree, 'setup'), 'install', '--codex', env=env)
-    check(code == 0 and os.path.islink(os.path.join(env['CODEX_HOME'], 'config.toml')) and 'quota-pilot' in open(real).read(), f'linked config: {code} {out!r}')
+    check(code == 0 and os.path.islink(os.path.join(env['CODEX_HOME'], 'config.toml')) and server_entry(real) == expected_entry(h), f'linked config: {code} {out!r}')
     code, out = run(setup_in(h), 'remove', env=env)
     check(code == 0 and open(real).read() == mine and not os.path.exists(os.path.join(h, 'data', 'cliproxy-kit')), f'remove all: {code} {out!r}')
     h, env = home('codex-broken')
@@ -374,9 +383,10 @@ else:
     # No config yet: one with the entry alone, removed again entirely.
     h, env = home('codex-new')
     with_codex(h)
-    code, out = run(os.path.join(tree, 'setup'), 'install', '--codex', env=env)
+    code, out = run(os.path.join(tree, 'setup'), 'install', '--codex', '--link', env=env)
     config = os.path.join(env['CODEX_HOME'], 'config.toml')
-    check(code == 0 and open(config).read().startswith(qs_setup.MARK) and os.stat(config).st_mode & 0o777 == 0o600, f'new config: {code} {out!r}')
+    check(run('quota-session', '--version', env=env) == (0, 'quota-session 0.5.0'), f'new command: {out!r}')
+    check(code == 0 and server_entry(config) == expected_entry(h) and os.stat(config).st_mode & 0o777 == 0o600, f'new config: {code} {out!r}')
     code, out = run(setup_in(h), 'remove', '--codex', env=env)
     check(code == 0 and open(config).read() == '', f'new config removed: {open(config).read()!r}')
 
@@ -401,21 +411,29 @@ check(code == 1 and 'not installed here' in out, f'doctor after removal: {code} 
 seen = []
 
 
-class UnexpectedRequest(BaseHTTPRequestHandler):
+class SessionFixture(BaseHTTPRequestHandler):
     def do_GET(self):
-        seen.append(self.path)
-        self.send_error(404)
+        seen.append((self.path, self.headers.get('X-Quota-Session'), self.headers.get('X-Quota-Session-Command')))
+        body = json.dumps({'schema_version': 1, 'boot_id': 'test', 'session': {
+            'id': 'codex:demo', 'provider': 'codex', 'model': 'gpt-demo', 'generation': 1, 'auth_id': 'seat'},
+            'pool': {'codex': {'credentials': [{'id': 'seat', 'label': 'demo seat', 'windows': []}]}}}).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, *args):
         pass
 
 
-server = ThreadingHTTPServer(('127.0.0.1', 0), UnexpectedRequest)
+server = ThreadingHTTPServer(('127.0.0.1', 0), SessionFixture)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 proxy = dict(env, QUOTA_POOL_URL=f'http://127.0.0.1:{server.server_address[1]}', QUOTA_POOL_KEY=KEY)
 run(os.path.join(tree, 'setup'), 'install', '--link', env=proxy)
 code, out = run(setup_in(h), 'doctor', env=proxy)
 check(code == 0 and seen == [], f'doctor asked the proxy: {seen}')
+code, out = run('quota-session', 'show', '--session', 'codex:demo', env=proxy)
+check(code == 0 and 'demo seat' in out and 'gpt-demo' in out and
+      seen == [('/v0/resource/plugins/quota-pilot/session', 'codex:demo', None)], f'linked live read: {code} {out!r} {seen}')
 server.shutdown()
 
 shutil.rmtree(WORK, ignore_errors=True)

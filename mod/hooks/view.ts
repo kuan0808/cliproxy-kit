@@ -2,7 +2,7 @@
 // cards read the same facts and the same row above them, with the same actions behind them.
 import { translate, duration, type Translate } from './copy'
 import { offerRow, offerWords } from './offer'
-import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapWindow, UiState } from '../types'
+import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapCred, SnapWindow, UiState } from '../types'
 import { reminderWords } from './reminder'
 import { extraRow, identifyClient, sendingText } from './extra'
 import { localizedCause, fmtWait, W, type Words } from './wording'
@@ -50,7 +50,7 @@ import {
 } from './logic'
 
 /** `countedIn`: minutes until a reset in place counts, while `remaining` is the figure before it. */
-export type Meter = { age?: string; remaining: number; reset: string; stale: boolean; label: string; countedIn?: number }
+export type Meter = { age?: string; incomplete?: boolean; confirming?: boolean; remaining: number; reset: string; stale: boolean; label: string; countedIn?: number }
 
 /**
  * A quota window the band shows: its reading, or in `missing` why it has none. `label` names its
@@ -191,12 +191,24 @@ export function usedFigure(left: number, t: Translate) {
   return t('used') === '已用' ? `已用 ${pct}` : `${pct} ${t('used')}`
 }
 
-export function resetCaption(m: Meter, sess: SessionInfo) {
-  const t = translate(sess.clientLocale)
-  if (m.stale && m.age) return m.age
-  if (m.countedIn) return t('counted in {0} min', m.countedIn)
-  if (!m.reset) return t('no reset pending')
-  return m.reset === 'now' ? t('resetting now') : t('resets in {0}', duration(m.reset, sess.clientLocale))
+export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: SessionInfo['clientLocale'], failed: boolean): Meter {
+  const t = translate(locale)
+  const elapsed = now - Date.parse(w.observed_at)
+  const limiting = w.kind === cred.limiting_window
+  return {
+    age: !Number.isFinite(elapsed) ? t('unknown') : elapsed < 60_000 ? t('just now') : t('{0} ago', duration(fmtDuration(elapsed), locale)),
+    remaining: w.remaining * 100, reset: untilIso(w.reset_at, now),
+    stale: failed || w.stale || w.coverage === 'stale' || limiting && !!cred.stale_coverage,
+    incomplete: limiting && cred.incomplete,
+    label: windowName(w.kind, t), countedIn: countedIn(w, now), confirming: w.coverage === 'confirming',
+  }
+}
+
+export function meterCaption(m: Meter, locale: SessionInfo['clientLocale']) {
+  const t = translate(locale)
+  const reset = !m.reset ? t('no reset pending') : m.reset === 'now' ? t('resetting now') : t('resets in {0}', duration(m.reset, locale))
+  const pending = m.countedIn ? t('counted in {0} min', m.countedIn) : m.confirming ? t('confirming') : ''
+  return [m.stale ? t('stale') : '', m.incomplete ? t('incomplete') : '', m.age, pending, reset].filter(Boolean).join(' · ')
 }
 
 export function bandFacts(i: BandInput, act: Do): Facts {
@@ -211,26 +223,19 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     : null
   const longContext = !route && /\[1m\]$/.test(sess.model) ? ' 1M' : ''
 
-  const age = (w: SnapWindow) => {
-    const elapsed = now - Date.parse(w.observed_at)
-    return elapsed > 30_000 ? t('{0} ago', duration(fmtDuration(elapsed), sess.clientLocale)) : ''
-  }
-  const meterOf = (w: SnapWindow | undefined): Meter | undefined =>
-    w ? { age: age(w), remaining: w.remaining * 100, reset: untilIso(w.reset_at, now), stale: w.stale || w.coverage === 'stale' || !!bandError, label: windowName(w.kind, t), countedIn: countedIn(w, now) } : undefined
   let five: Meter | undefined
   let week: Meter | undefined
   let account = ''
   let note = ''
-  const likely = sess.proxied && !acct?.cred ? likelyAccount(snap, acct?.provider ?? providerOfModel(sess.model)) : null
+  const likely = sess.proxied && !acct?.session.auth_id ? likelyAccount(snap, acct?.provider ?? providerOfModel(sess.model)) : null
   if (acct?.cred) {
     account = acct.cred.label
     // The plan only: a move is told once, by the row above the band. While the account rests, when
     // it is tried again.
     note = restingNow(acct.cred, now) ? [t('resting'), t('back in {0}', duration(fmtDuration(Date.parse(acct.cred.rest!.until) - now), sess.clientLocale))].join(' · ') : planLabel(acct.provider, acct.cred.plan)
   } else if (likely) {
-    // Before the proxy has seen this session: the account a new session gets.
-    account = likely.cred.label
-    note = [planLabel(likely.provider, likely.cred.plan), t('expected')].filter(Boolean).join(' · ')
+    account = `${t('expected')} ${likely.cred.label}`
+    note = planLabel(likely.provider, likely.cred.plan)
   } else if (!sess.proxied) {
     account = 'claude.ai'
     note = t('direct login')
@@ -239,7 +244,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     five = r5 && { remaining: 100 - r5.percentUsed, reset: untilIso(r5.resetsAt, now), stale: false, label: '5-hour' }
     week = r7 && { remaining: 100 - r7.percentUsed, reset: untilIso(r7.resetsAt, now), stale: false, label: 'Weekly' }
   } else {
-    account = t('Waiting for first reply')
+    account = t(acct?.session.auth_id ? 'Removed account' : 'Waiting for first reply')
   }
   const shownCred = acct?.cred ?? likely?.cred
   const served = acct?.session.served_auth_id
@@ -247,27 +252,28 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   if (served && (served !== acct?.session.auth_id || previousModel && previousModel !== model)) {
     const last = Object.values(snap!.providers).flatMap(p => p.credentials).find(c => c.id === served)
     const previous = [last?.label ?? t('Removed account'), previousModel && previousModel !== model ? shortModel(previousModel) : ''].filter(Boolean).join(' ')
-    account = `${t('Last')} ${previous} · ${t('Next')} ${account}`
+    account = [`${t('Last')} ${previous}`, acct?.cred ? `${t('Next')} ${account}` : account].join(' · ')
   }
-  if (shownCred) five = meterOf(windowOf(shownCred, '5h'))
+  const meter = (w?: SnapWindow) => w && shownCred ? meterOf(w, shownCred, now, sess.clientLocale, !!bandError) : undefined
+  if (shownCred) five = meter(windowOf(shownCred, '5h'))
   // On a direct login Claude Code reports the account's limits after a reply: once it has, one it
   // does not name is one the plan does not have.
   const reported = !sess.proxied && sess.rateLimits.length > 0
   // A limit the plan does not have gets no tile; the quota pane says so.
   const noFive = !five && (sess.proxied ? Boolean(shownCred?.absent?.includes('5h')) : lacksFiveHour(sess.rateLimits))
   const fable = sess.proxied && noFive && (acct?.provider ?? likely?.provider) === 'claude'
-  if (shownCred) week = meterOf(fable && isFable(model) ? windowOf(shownCred, '7d') : weeklyFor(shownCred, model))
+  if (shownCred) week = meter(fable && isFable(model) ? windowOf(shownCred, '7d') : weeklyFor(shownCred, model))
   const quota: Quota[] = []
   if (!noFive) quota.push({ key: 'five', short: '5h', label: '5-hour', meter: five, missing: t(missingText(shownCred, '5h')) })
   quota.push({ key: 'week', short: '7d', label: 'Weekly', meter: week, missing: t(reported ? 'no such limit' : missingText(shownCred, '7d')) })
   if (fable) {
     quota.push({
-      key: 'fable', short: 'fable', label: 'Weekly Fable', meter: meterOf(windowOf(shownCred, '7d_fable')),
+      key: 'fable', short: 'fable', label: 'Weekly Fable', meter: meter(windowOf(shownCred, '7d_fable')),
       missing: t(shownCred?.absent?.includes('7d_fable') ? 'no separate limit' : missingText(shownCred, '7d_fable')),
     })
   }
   const limiting = windowOf(shownCred, shownCred?.limiting_window ?? '')
-  const primary = meterOf(limiting)
+  const primary = meter(limiting)
   if (limiting && primary && !quota.some(q => q.meter?.label === primary.label)) {
     quota.unshift({ key: 'limit', short: primary.label, label: primary.label, meter: primary, missing: '' })
   }
@@ -276,9 +282,9 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     if (q.meter && !sess.proxied) q.meter.label = q.label
   }
   const compact = primary
-    ? [primary.label, usedFigure(primary.remaining, t), primary.stale ? t('stale') : '', resetCaption(primary, sess)].filter(Boolean).join(' · ')
+    ? [primary.label, usedFigure(primary.remaining, t), meterCaption(primary, sess.clientLocale)].filter(Boolean).join(' · ')
     : shownCred && !shownCred.windows.length ? t('No reading yet') : ''
-  const poolView = acct?.view ?? (likely ? snap?.providers[likely.provider] : undefined)
+  const poolView = sess.proxied ? acct?.view ?? snap?.providers[providerOfModel(sess.model)] : undefined
   const all = poolView && poolView.credentials.length ? pooled(poolView) : null
   if (all && bandError) all.stale = true
 
@@ -295,7 +301,8 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   // Commands reach the proxy as the snapshot does: not while it gives none.
   const canSend = !bandError
   const identify = canSend && identifyClient(sess, acct)
-  const canSwitch = Boolean(acct && canSend && (acct.view.credentials.length > 1 || switchProviders.length || saved))
+  const hasOther = acct && otherAccounts(acct.view, acct.session.auth_id).length > 0
+  const canSwitch = Boolean(acct && canSend && (hasOther || switchProviders.length || saved))
 
   // A move ends what is cached: from the reader's size (confirmColdAbove; 0 any), the band says
   // what it costs first.
@@ -325,20 +332,20 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     pool: all && poolView ? { ...all, caption: [t('Weekly'), `${all.parts.filter(x => x !== null).length}/${all.parts.length}`, all.stale ? t('stale') : ''].filter(Boolean).join(' · ') } : null,
     controls: {
       switch: canSwitch
-        ? { key: 'switch', label: acct!.view.credentials.length > 1 ? t('switch account') : t('change model'),
+        ? { key: 'switch', label: hasOther ? t('switch account') : t('change model'),
           run: () => act.ui({ confirm: ui.confirm === 'switch' ? '' : 'switch', switchStep: '' }) }
         : identify ? { key: 'identify', label: identify.label, run: () => act.ui({ confirm: 'identify' }) } : undefined,
       unroute: saved && canSend ? { key: 'unroute', label: offerWords(sess).back, run: () => pick(unroute) } : undefined,
-      quota: sess.proxied && shownCred ? { key: 'quota', label: t('quota'), run: act.quota } : { key: 'settings', label: t('settings'), run: act.settings },
+      quota: sess.proxied && (shownCred || poolView?.credentials.length) ? { key: 'quota', label: t('quota'), run: act.quota } : { key: 'settings', label: t('settings'), run: act.settings },
     },
     extra: extraRow(i, act, acct, model),
     top: null,
   }
-  facts.top = topRow(i, facts, act, { pick, unroute, switchProviders, canSend, original, asks })
+  facts.top = topRow(i, facts, act, { pick, unroute, switchProviders, original })
   return facts
 }
 
-type Menu = { pick: (move: Move) => void; unroute: Move; switchProviders: string[]; canSend: boolean; original: string; asks: boolean }
+type Menu = { pick: (move: Move) => void; unroute: Move; switchProviders: string[]; original: string }
 
 /** The one row above the band: a question first, then what came of an action, then an alert. */
 function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
@@ -352,11 +359,17 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   const cancel = (patch: Partial<UiState> = {}): Act => ({ key: 'no', label: t('cancel'), run: () => act.ui({ confirm: '', switchStep: '', move: null, ...patch }) })
   const ask = (title: string, detail: string, acts: Act[], close = cancel(), brief?: string): Row => ({ key: 'ask', tone: 'ask', title, detail, brief, acts, close })
 
+  if (bandError) {
+    const detail = !snap && ui.noticeIsError ? ui.notice : ''
+    return { key: 'alert', tone: 'warn', title: bandErrorText(bandError, t), detail, wrap: !!detail, acts: [] }
+  }
+  const live = liveRows(i, acct)
+  if (live) return liveRow(live)
   if (ui.confirm === 'handoff') {
     const q = { title: t('Create a summary for a new conversation?'), detail: t('After saving the summary, Claude clears this conversation and starts a new one.') }
     return ask(q.title, q.detail, [{ key: 'yes-handoff', label: t('hand off'), main: true, run: () => act.handoff({}) }])
   }
-  if (ui.confirm === 'move' && ui.move) {
+  if (ui.confirm === 'move' && ui.move && acct) {
     const move = ui.move
     const target = move.action === 'route' ? move.fields.model ?? f.model : f.model
     const cost = turnCost(target, cache.prompt, cache.ttlMs)
@@ -372,7 +385,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       q.brief)
   }
   const client = identifyClient(i.sess, acct)
-  if (ui.confirm === 'identify' && client && !bandError)
+  if (ui.confirm === 'identify' && client)
     return { ...ask(client.label, client.reference, []), wrap: true }
   if (ui.confirm === 'switch' && acct && (!ui.switchStep || menu.switchProviders.includes(ui.switchStep))) {
     // Two steps: accounts of this provider and the providers to route to, then that provider's models.
@@ -387,15 +400,15 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
     }
     const route = savedRouteFor(acct.session, i.sess.model)
     const targetLabel = (x: NonNullable<SessionAccount['cred']>) => {
-      const w = windowOf(x, x.limiting_window ?? '') ?? weeklyFor(x, f.model)
-      return w ? [x.label, windowName(w.kind, t), usedFigure(100 * w.remaining, t), w.stale ? t('stale') : ''].filter(Boolean).join(' · ') : x.label
+      const w = windowOf(x, x.limiting_window ?? '')
+      return w ? [x.label, windowName(w.kind, t), usedFigure(100 * w.remaining, t), meterCaption(meterOf(w, x, now, f.locale, false), f.locale)].join(' · ') : [x.label, t('No reading yet')].join(' · ')
     }
     const ready = new Set(switchTargets(acct.view, acct.session.auth_id, acct.session.blocked).map(x => x.id))
     return ask(menu.switchProviders.length ? t('Switch account or change model') : t('switch account'), '', [
-      ...(client && !bandError ? [{ key: 'identify', label: client.label, run: () => act.ui({ confirm: 'identify' }) }] : []),
+      ...(client ? [{ key: 'identify', label: client.label, run: () => act.ui({ confirm: 'identify' }) }] : []),
       ...otherAccounts(acct.view, acct.session.auth_id).map((x): Act => ready.has(x.id)
         ? { key: `to-${x.id}`, label: targetLabel(x), name: true, main: true, run: () => menu.pick({ action: 'switch', fields: { auth_id: x.id }, text: t('Switch to {0}', x.label) }) }
-        : { key: `not-${x.id}`, label: cannotTake(x, acct.session.model, now, i.sess.clientLocale), name: true }),
+        : { key: `not-${x.id}`, label: cannotTake(x, f.model, now, i.sess.clientLocale), name: true }),
       ...(route ? [{ key: 'unroute', label: t('Back to {0}', route.from ? shortModel(route.from) : providerTitle(menu.original)), main: true, run: () => menu.pick(menu.unroute) }] : []),
       ...menu.switchProviders.map((p): Act => ({ key: `prov-${p}`, label: `${providerTitle(p)} ›`, main: true, run: () => act.ui({ switchStep: p }) })),
     ])
@@ -411,17 +424,10 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
     }
     : null
   const handoff: Act = { key: 'alert-handoff', label: t('hand off'), main: true, run: () => act.ui({ confirm: 'handoff' }) }
-  // Without quota data from the proxy, the reason it gave goes first.
-  if (bandError) return { key: 'alert', tone: 'warn', title: bandErrorText(bandError, t), detail: '', acts: [] }
   const alert = pickAlert(snap, acct, now, ui.dismissedSwitch, i.sess.model, i.sess.clientLocale)
-  const live = liveRows(i, acct)
-  // The proxy's alerts go before a cold turn: a retry of the session's account running first; then
-  // the plugin's warnings; then the band's own hang watch. That the session moved, or stayed, comes
-  // after the cold turn.
-  if (live?.kind === 'retry') return liveRow(live)
   const offer = acct && offerRow(i, act, acct.session, f.model)
   if (notice && onItsWay && ui.pending.some(p => p.offer)) return notice
-  if (notice && ui.noticeIsError && offer) {
+  if (notice && ui.noticeIsError && offer?.tone === 'ask') {
     const close = notice.close && { ...notice.close, label: offerWords(i.sess).ok }
     return { ...notice, close, wrap: true }
   }
@@ -431,34 +437,6 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
     const unverified = alert.stop && acct?.session.owner_unverified
     const detail = unverified ? offerWords(i.sess).unverified : ''
     return { key: 'alert', tone: alert.level, title: alert.text, detail, short: alert.short, acts, wrap: unverified || undefined }
-  }
-  if (offer) return offer
-  if (live?.kind === 'watch') return liveRow(live)
-  const cold = c.cold
-  if (cold && cold.tokens >= COLD_NOTICE_FLOOR && !coldConfirmed(cold, ui.coldDismissed)) {
-    return {
-      key: 'alert', tone: 'warn', ...(local
-        ? { title: t('Next turn starts cold'), detail: estimate(cold.tokens, c.cost) }
-        : W.coldTurn(cold.why, rewriteText(cold.tokens, c.cost), rewriteBrief(cold.tokens, c.cost))),
-      acts: working ? [] : [handoff], close: { key: 'cold-ok', label: t('ok'), run: () => act.ui({ coldDismissed: cold.key }) },
-    }
-  }
-  if (notice) return notice
-  if (alert) {
-    // Back to the account a move left, by today's switch and its question about a cold turn.
-    const back = alert.back && acct && menu.canSend ? acct.view.credentials.find(c => c.id === alert.back) : undefined
-    const acts: Act[] = back
-      ? [{ key: 'switch-back', label: t('switch back'), run: () => menu.pick({ action: 'switch', fields: { auth_id: back.id }, text: t('Switch to {0}', back.label) }) }]
-      : []
-    const route = acct?.session.route
-    const fallback = route?.auto && route.from ? `fallback:${route.from}:${route.model}` : ''
-    const dismissed = [...ui.dismissedSwitch, alert.key ?? '']
-    const kept = dismissed.filter(key => !key.startsWith('fallback:')).slice(-DISMISSED_KEPT)
-    const saved = dismissed.find(key => key.startsWith('fallback:') && (route
-      ? key === fallback
-      : !sameModel(acct?.session.requested_model || acct?.session.model || '', key.split(':')[1]!)))
-    if (saved) kept.unshift(saved)
-    return { key: 'alert', tone: alert.level, title: alert.text, detail: '', short: alert.short, acts, close: { key: 'alert-ok', label: t('ok'), run: () => act.ui({ dismissedSwitch: kept }) } }
   }
   const reminder = acct?.session.reminder
   const dismissed = ui.dismissedReminders ?? []
@@ -471,6 +449,35 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
         run: () => act.ui({ dismissedReminders: [...dismissed, reminder.episode].slice(-DISMISSED_KEPT) }),
       },
     }
+  }
+  const cold = c.cold
+  if (cold && cold.tokens >= COLD_NOTICE_FLOOR && !coldConfirmed(cold, ui.coldDismissed)) {
+    return {
+      key: 'alert', tone: 'warn', ...(local
+        ? { title: t('Next turn starts cold'), detail: estimate(cold.tokens, c.cost) }
+        : W.coldTurn(cold.why, rewriteText(cold.tokens, c.cost), rewriteBrief(cold.tokens, c.cost))),
+      acts: working ? [] : [handoff], close: { key: 'cold-ok', label: t('ok'), run: () => act.ui({ coldDismissed: cold.key }) },
+    }
+  }
+  if (notice?.tone === 'warn') return notice
+  if (offer) return offer
+  if (notice) return notice
+  if (alert) {
+    // Back to the account a move left, by today's switch and its question about a cold turn.
+    const back = alert.back && acct
+      ? switchTargets(acct.view, acct.session.auth_id, acct.session.blocked).find(c => c.id === alert.back) : undefined
+    const acts: Act[] = back
+      ? [{ key: 'switch-back', label: t('switch back'), run: () => menu.pick({ action: 'switch', fields: { auth_id: back.id }, text: t('Switch to {0}', back.label) }) }]
+      : []
+    const route = acct?.session.route
+    const fallback = route?.auto && route.from ? `fallback:${route.from}:${route.model}` : ''
+    const dismissed = [...ui.dismissedSwitch, alert.key ?? '']
+    const kept = dismissed.filter(key => !key.startsWith('fallback:')).slice(-DISMISSED_KEPT)
+    const saved = dismissed.find(key => key.startsWith('fallback:') && (route
+      ? key === fallback
+      : !sameModel(acct?.session.requested_model || acct?.session.model || '', key.split(':')[1]!)))
+    if (saved) kept.unshift(saved)
+    return { key: 'alert', tone: alert.level, title: alert.text, detail: '', short: alert.short, acts, close: { key: 'alert-ok', label: t('ok'), run: () => act.ui({ dismissedSwitch: kept }) } }
   }
   const used = f.ctx ? Math.round(100 - f.ctx.left) : 0
   if (settings.handoffAt > 0 && used >= settings.handoffAt && !working && (!ui.handoffDismissedAt || used >= ui.handoffDismissedAt + 10)) {
@@ -488,7 +495,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
  * content in its first 30 seconds (the hang watch). Times the plugin gives are on its clock,
  * compared on the band's shifted by the skew of the last read.
  */
-function liveRows(i: Pick<BandInput, 'live' | 'now' | 'sess'>, acct: SessionAccount | null): (Words & { kind: 'retry' | 'watch' }) | null {
+function liveRows(i: Pick<BandInput, 'live' | 'now' | 'sess'>, acct: SessionAccount | null): Words | null {
   const locale = i.sess.clientLocale
   const t = translate(locale)
   const local = locale && locale !== 'en'
@@ -505,11 +512,11 @@ function liveRows(i: Pick<BandInput, 'live' | 'now' | 'sess'>, acct: SessionAcco
     const noQuota = otherAccounts(acct.view, r.account).filter(c => !c.disabled).every(c => c.unavailable)
     if (local && r.try_started_at) {
       const elapsed = duration(fmtWait(i.now - onBand(r.try_started_at)), locale)
-      return { kind: 'retry', text: [from, localizedCause(r.cause, locale), t('Retrying'), elapsed, next ? `${t('Likely next')} ${next}` : noQuota ? t('No account ready') : ''].filter(Boolean).join(' · ') }
+      return { text: [from, localizedCause(r.cause, locale), t('Retrying'), elapsed, next ? `${t('Likely next')} ${next}` : noQuota ? t('No account ready') : ''].filter(Boolean).join(' · ') }
     }
-    if (r.try_started_at) return { kind: 'retry', ...W.running(from, r.cause, i.now - onBand(r.try_started_at), next, noQuota) }
+    if (r.try_started_at) return W.running(from, r.cause, i.now - onBand(r.try_started_at), next, noQuota)
   }
-  if (step.contentAt === 0 && i.now - step.startedAt >= HANG_WATCH_MS) return local ? { kind: 'watch', text: `${t('No answer')} · ${duration(fmtWait(i.now - step.startedAt), locale)}` } : { kind: 'watch', ...W.hangWatch(i.now - step.startedAt, Boolean(next)) }
+  if (step.contentAt === 0 && i.now - step.startedAt >= HANG_WATCH_MS) return local ? { text: `${t('No answer')} · ${duration(fmtWait(i.now - step.startedAt), locale)}` } : W.hangWatch(i.now - step.startedAt, Boolean(next))
   return null
 }
 

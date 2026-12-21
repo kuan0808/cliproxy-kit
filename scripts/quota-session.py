@@ -275,7 +275,8 @@ def valid_reading(doc, session):
         for c in provider['credentials']:
             if (not isinstance(c, dict) or not isinstance(c.get('id'), str) or c['id'] in seen
                     or not isinstance(c.get('label'), str) or not isinstance(c.get('windows'), list)
-                    or not all(type(c.get(k, False)) is bool for k in ('disabled', 'unavailable'))
+                    or not all(type(c.get(k, False)) is bool for k in ('disabled', 'unavailable', 'incomplete', 'stale_coverage'))
+                    or not isinstance(c.get('same_as', ''), str)
                     or not all(type(c.get(k, 0)) is int for k in ('order', 'tier'))):
                 return False
             seen.add(c['id'])
@@ -346,6 +347,7 @@ COPY = {
     'unlinked': ('Thread not linked', '尚未連結對話', '尚未关联对话', 'Диалог не связан'),
     'used': ('{n}% used', '已用 {n}%', '已用 {n}%', 'Использовано {n}%'),
     'stale': ('stale', '讀數過期', '读数过期', 'устарело'),
+    'incomplete': ('Incomplete', '讀數不完整', '读数不完整', 'Неполные данные'),
     'confirming': ('Reset estimated', '預估重設', '预计重置', 'Сброс уточняется'),
     'unread': ('No reading yet', '尚無讀數', '暂无读数', 'Нет данных'),
     'now': ('just now', '剛剛', '刚刚', 'только что'),
@@ -539,10 +541,12 @@ def preference(proxy, session, verb, want):
     return 0
 
 
-def eligible(c, session):
-    return (ACCOUNT_ID.fullmatch(c['id']) and c['id'] != session.get('auth_id')
+def switch_targets(listed, session):
+    current = session.get('auth_id')
+    group = next((c.get('same_as') for c in listed if c['id'] == current), None) or current
+    return [c for c in listed if ACCOUNT_ID.fullmatch(c['id']) and c['id'] != group
             and c.get('tier', 0) < 3 and not (c.get('same_as') or c.get('disabled') or c.get('unavailable'))
-            and c['id'] not in (session.get('blocked') or []))
+            and c['id'] not in (session.get('blocked') or [])]
 
 
 def reading(c, now):
@@ -554,7 +558,9 @@ def reading(c, now):
         return words('unread')
     name = kind.replace('7d_', '7d ').replace('#', ' ')
     parts = [name, words('used').format(n=math.floor((1-left)*100+.5000001))]
-    if w.get('stale') or w.get('coverage') == 'stale':
+    if c.get('incomplete'):
+        parts.append(words('incomplete'))
+    if c.get('stale_coverage') or w.get('stale') or w.get('coverage') == 'stale':
         parts.append(words('stale'))
     if w.get('confirming') or w.get('coverage') == 'confirming':
         parts.append(words('confirming'))
@@ -618,9 +624,8 @@ def render(doc, now, reminder=None):
                     lines.append(f"  {label[target]} · quota-session prefer {target} --session '{name}'")
         elif not result and offer.get('reason_code'):
             lines.append(words(offer['reason_code']))
-    for c in listed:
-        if eligible(c, session):
-            lines.append(f"  {c['label']} · quota-session switch {c['id']} --session '{session['id']}'")
+    for c in switch_targets(listed, session):
+        lines.append(f"  {c['label']} · quota-session switch {c['id']} --session '{session['id']}'")
     return '\n'.join(lines)
 
 
@@ -665,14 +670,15 @@ def switch(proxy, session, want):
     if not current:
         raise Fail(words('owner'), 1)
     provider = current['provider']
-    target = next((c for c in accounts(doc, provider) if c['id'] == want), None)
+    listed = accounts(doc, provider)
+    target = next((c for c in listed if c['id'] == want), None)
     if not target:
         other = any(c['id'] == want for p in doc['pool'] for c in accounts(doc, p))
         raise Fail(words('other_provider' if other else 'id'), 1)
     if want == current.get('auth_id'):
         print(words('already'), target['label'])
         return 0
-    if not eligible(target, current):
+    if target not in switch_targets(listed, current):
         raise Fail(words('account_unavailable'), 1)
     question = f"{words('switch')} {target['label']} ({want})? {words('cold')} [y/N] "
     try:
@@ -874,11 +880,18 @@ def draw(doc, error, at, asked, now, since):
     heading, model, limit = summary(doc, now)
     session = doc['session']
     stop = doc.get('stop')
+    retry = session.get('retry')
     warning = ''
-    if isinstance(stop, dict):
+    if isinstance(retry, dict):
+        started = instant(retry.get('try_started_at'))
+        if started and started <= now and ('give_up_at' not in retry or now < (instant(retry['give_up_at']) or 0)):
+            warning = words('retry_held')
+    if not warning and isinstance(stop, dict):
         warning = stop_line(stop, now, compact=True)
     if not warning and session.get('route_note'):
         warning = words('held')
+    if not warning:
+        warning = reminder_line(doc, now)
     if not warning and session.get('next_auth_id'):
         for c in accounts(doc, session['provider']):
             if c['id'] == session['next_auth_id']:

@@ -69,7 +69,7 @@ export interface PoolChoice {
 
 export type PoolProblem = 'window_needs_model' | 'floor_range';
 export type PoolCommand =
-  | { ok: true; command: string; args: string[]; example: string }
+  | { ok: true; command: string; args: string[] }
   | { ok: false; problem: PoolProblem };
 
 /** The floor the CLI takes: digits with an optional fraction, 0 to 100. */
@@ -95,7 +95,7 @@ export function poolCommand({ models, floor: typed, window }: PoolChoice): PoolC
     ...(floor ? ['--floor', floor] : []),
   ];
   const command = ['quota-pool', ...args.map(shellWord)].join(' ');
-  return { ok: true, args, command, example: command };
+  return { ok: true, args, command };
 }
 
 /** How Codex shows a session: the terminal commands alone, or with the experimental footer too. */
@@ -130,10 +130,15 @@ export const LOCAL_DEFAULTS: LocalChoices = {
 };
 
 export function codexCommand({ codex, thread, account }: LocalChoices) {
-  if (!/^[A-Za-z0-9._:-]{1,240}$/.test(thread) || codex === 'codex_statusline') return '';
-  if (codex === 'switch' && !/^[0-9a-f]{16}$/.test(account)) return '';
-  const verb = codex === 'command' ? 'show' : codex === 'watch' ? 'watch' : `switch ${account}`;
-  return `quota-session ${verb} --session 'codex:${thread}'`;
+  const validThread = /^[A-Za-z0-9._:-]{1,240}$/.test(thread);
+  const validAccount = codex !== 'switch' || /^[0-9a-f]{16}$/.test(account);
+  const run = (verb: string) =>
+    validThread ? `quota-session ${verb} --session 'codex:${thread}'` : '';
+  const verify = run('show');
+  let command = '';
+  if (codex === 'watch') command = run('watch');
+  if (codex === 'switch' && validAccount) command = run(`switch ${account}`);
+  return { validThread, validAccount, verify, command };
 }
 
 /**

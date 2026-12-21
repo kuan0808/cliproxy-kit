@@ -192,7 +192,11 @@ describe('settings', () => {
 describe('accounts', () => {
   test('weekly mean needs comparable seats', async () => {
     const view = SNAP.providers.claude!
-    expect(pooled(view)).toEqual({ left: 76, parts: [58, 93], stale: false })
+    expect(pooled(view)).toEqual({ left: null, parts: [58, 93], stale: false })
+    const seats = view.credentials.map(c => ({ ...c, plan: 'Pro' }))
+    expect(pooled({ ...view, credentials: seats })).toEqual({ left: 76, parts: [58, 93], stale: false })
+    seats[1]!.windows = seats[1]!.windows.map(w => w.kind === '7d' ? { ...w, coverage: 'confirming' } : w)
+    expect(pooled({ ...view, credentials: seats })).toEqual({ left: null, parts: [58, null], stale: false })
     const [a, b] = view.credentials
     expect(pooled({ ...view, credentials: [{ ...a!, plan: 'Pro' }, { ...b!, plan: 'Max' }] }).left).toBeNull()
     expect(pooled({ ...view, credentials: [a!, { ...b!, absent: ['7d'], windows: [] }] }).parts).toEqual([58])
@@ -295,8 +299,7 @@ describe('accounts', () => {
 
   test('the account a new session gets is the one the plugin ranks first for its model', async () => {
     expect(likelyAccount({ ...SNAP, expected: { claude: 'claude-k' } }, 'claude')?.cred.id).toBe('claude-k')
-    // From a plugin that says none: the first in its routing order.
-    expect(likelyAccount(SNAP, 'claude')?.cred.id).toBe('claude-d')
+    expect(likelyAccount(SNAP, 'claude')).toBeNull()
     expect(likelyAccount(SNAP, 'codex')).toBe(null)
   })
 

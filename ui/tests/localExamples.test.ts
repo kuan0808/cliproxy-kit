@@ -84,13 +84,12 @@ describe('the agents’ quota query', () => {
     expect(scoped.command).toBe(
       'quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 25'
     );
-    expect(scoped.example).toBe(scoped.command);
     expect(ok({ models: ['claude-fable'], floor: '', window: '7d@fable' }).command).toBe(
       'quota-pool --schema-version 2 --model claude-fable --window 7d@fable'
     );
     // The weekly call stays as the CLI has always taken it, with nothing added.
     const weekly = ok({ models: ['gpt-6.3-astra'], floor: '25', window: '' });
-    expect(weekly.example).toBe(weekly.command);
+    expect(weekly.command).toBe('quota-pool --model gpt-6.3-astra --floor 25');
     expect(ok({ models: ['gpt-6.3-astra'], floor: '', window: '5h' }).command).toBe(
       'quota-pool --schema-version 2 --model gpt-6.3-astra --window 5h'
     );
@@ -133,13 +132,13 @@ describe('the agents’ quota query', () => {
       { models: ['gpt-6.3-astra'], floor: '', window: '5h' },
     ];
     for (const choice of choices) {
-      const { args, example } = ok(choice);
+      const { args, command } = ok(choice);
       // Past the parser, the CLI stops at the missing proxy: exit 3, never a usage error.
       const run = parse(args);
       expect(run.status).toBe(3);
       expect(JSON.parse(run.out).code).toBe('NO_PROXY_URL');
       // The example as copied, pasted into a shell where quota-pool is the CLI, does the same.
-      const pasted = spawnSync('bash', ['-c', `quota-pool() { bash "$Q" "$@"; }\n${example}`], {
+      const pasted = spawnSync('bash', ['-c', `quota-pool() { bash "$Q" "$@"; }\n${command}`], {
         env: { PATH: process.env.PATH ?? '/usr/bin:/bin', Q: quotaPool },
         encoding: 'utf8',
       });
@@ -149,9 +148,9 @@ describe('the agents’ quota query', () => {
   });
 
   test('a quoted name reaches the CLI as written when the example is pasted', () => {
-    const { example } = ok({ models: ["team's-$(opus)"], floor: '', window: '' });
+    const { command } = ok({ models: ["team's-$(opus)"], floor: '', window: '' });
     // A stand-in for the CLI that prints its arguments, one per line.
-    const pasted = spawnSync('bash', ['-c', `quota-pool() { printf '%s\\n' "$@"; }\n${example}`], {
+    const pasted = spawnSync('bash', ['-c', `quota-pool() { printf '%s\\n' "$@"; }\n${command}`], {
       encoding: 'utf8',
     });
     expect(pasted.stdout).toBe("--model\nteam's-$(opus)\n");

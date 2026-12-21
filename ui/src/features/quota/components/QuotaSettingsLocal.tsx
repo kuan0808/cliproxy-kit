@@ -48,7 +48,8 @@ export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: 
     codex: 'Codex',
     gemini: 'Gemini',
   };
-  const command = codexCommand(choices);
+  const { validThread, validAccount, verify, command } = codexCommand(choices);
+  const footer = choices.codex === 'codex_statusline';
   const fragment = cacheTtlFragment(choices.cacheTtl);
   const pool = poolCommand(choices.pool);
   const step = (key: BandSetting) => {
@@ -123,9 +124,9 @@ export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: 
               <>
                 <p className={styles.fieldNote}>{t('quota_settings.local_cache_merge')}</p>
                 <CopyBlock id="local-cache-json" text={fragment} />
-                <p className={styles.fieldNote}>{t('quota_settings.local_cache_note')}</p>
               </>
             ) : null}
+            <p className={styles.fieldNote}>{t('quota_settings.local_cache_note')}</p>
           </ChoiceField>
 
           <ChoiceField
@@ -213,7 +214,7 @@ export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: 
             }
             onPick={(window) => setPool({ window: window as PoolWindow })}
           >
-            {pool.ok && <CopyBlock id="local-pool-command" text={pool.example} />}
+            {pool.ok && <CopyBlock id="local-pool-command" text={pool.command} />}
             <p className={styles.fieldNote}>{t('quota_settings.local_pool_where')}</p>
             <p className={styles.fieldNote}>
               {t(`quota_settings.local_pool_${choices.pool.window ? 'v2' : 'v1'}`)}
@@ -238,42 +239,52 @@ export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: 
             ])}
             onPick={(codex) => set({ codex: codex as CodexSurface })}
           >
-            {choices.codex === 'codex_statusline' ? (
+            <p className={styles.fieldNote}>{t('quota_settings.local_codex_step_server')}</p>
+            <CopyBlock
+              id="local-codex-setup"
+              text={footer ? './setup install --codex --link' : './setup install --link'}
+            />
+            <CopyBlock
+              id="local-codex-check"
+              text={'export PATH="$HOME/.local/bin:$PATH"\n./setup doctor'}
+            />
+            {footer && (
+              <p className={styles.fieldNote}>{t('quota_settings.local_codex_step_pick')}</p>
+            )}
+            <TextField
+              id="local-thread"
+              label={t('quota_settings.local_codex_thread')}
+              text={choices.thread}
+              help={t('quota_settings.local_codex_route')}
+              unit=""
+              error={choices.thread && !validThread ? t('quota_settings.local_codex_invalid') : ''}
+              onText={(thread) => set({ thread })}
+            />
+            {verify && <CopyBlock id="local-codex-read" text={verify} />}
+            {choices.codex === 'switch' && (
+              <TextField
+                id="local-account"
+                label={t('quota_settings.local_codex_account')}
+                text={choices.account}
+                help={t('quota_settings.local_codex_target')}
+                unit=""
+                error={choices.account && !validAccount ? t('quota_settings.local_codex_invalid') : ''}
+                onText={(account) => set({ account })}
+              />
+            )}
+            {command && <CopyBlock id="local-codex-action" text={command} />}
+            {footer && (
               <>
-                <p className={styles.fieldNote}>{t('quota_settings.local_codex_step_server')}</p>
-                <CopyBlock id="local-codex-setup" text="./setup install --codex" />
-                <CopyBlock id="local-codex-check" text="./setup doctor" />
-                <p className={styles.fieldNote}>{t('quota_settings.local_codex_step_pick')}</p>
                 <p className={styles.fieldNote}>{t('quota_settings.local_codex_footer_undo')}</p>
                 <CopyBlock id="local-codex-remove" text="./setup remove --codex" />
               </>
-            ) : (
-              <>
-                <TextField
-                  id="local-thread"
-                  label={t('quota_settings.local_codex_thread')}
-                  text={choices.thread}
-                  help={t('quota_settings.local_codex_route')}
-                  unit=""
-                  error={choices.thread && !/^[A-Za-z0-9._:-]{1,240}$/.test(choices.thread)
-                    ? t('quota_settings.local_codex_invalid') : ''}
-                  onText={(thread) => set({ thread })}
-                />
-                {choices.codex === 'switch' && (
-                  <TextField
-                    id="local-account"
-                    label={t('quota_settings.local_codex_account')}
-                    text={choices.account}
-                    help={t('quota_settings.local_codex_target')}
-                    unit=""
-                    error={choices.account && !command && !/^[0-9a-f]{16}$/.test(choices.account)
-                      ? t('quota_settings.local_codex_invalid') : ''}
-                    onText={(account) => set({ account })}
-                  />
-                )}
-                {command && <CopyBlock id="local-codex-read" text={command} />}
-              </>
             )}
+            {command && (
+              <p className={styles.fieldNote}>
+                {t(`quota_settings.local_codex_${choices.codex}_undo`)}
+              </p>
+            )}
+            <p className={styles.fieldNote}>{t('quota_settings.local_codex_undo')}</p>
           </ChoiceField>
         </section>
       )}

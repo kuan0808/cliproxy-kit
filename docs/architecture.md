@@ -1556,7 +1556,10 @@ choice. Only `identify` requests the verified client reference. Without the head
 stay out of the response. `pool` holds every provider's accounts, masked as `band` masks them (opaque
 IDs, no email, no credits). Both keep extended windows. `maskProviders` sets
 `limiting_window` to the applicable reported window with the least remaining share. It uses
-`appliesTo` and breaks ties by stale first, then oldest observation. `served_model` and
+`appliesTo` and breaks ties by stale first, then oldest observation. The band uses the current client
+selection for model-scoped routes, limits and eligibility. Unscoped routes still apply.
+`incomplete` marks a missing required reading or pending confirmation, and `stale_coverage`
+flags stale applicable windows even when a different one limits the model. `served_model` and
 `served_auth_id` record actual service separately from `model` and `auth_id`. This projection
 does not create a forecast or treat a missing reading as zero. `stop` is the
 [stop reason](#stop-reasons) the session's next request meets, only with a session read.
@@ -1568,8 +1571,8 @@ goes to `account`, an opaque id of the same provider that can serve its model no
 stays on the session's provider, stops no request in flight and sends nothing again. The answer's
 `ack` carries `command_id`, `status`, optional `reason`, `generation` and `at`.
 Switch receipts echo `action`, `account` and `model`. The command is refused unless
-`generation` is the session's generation now, which moves when the session moves to another
-account or its route changes. The
+`generation` is the session's generation now, which advances on a first selection, a move to another
+account or a route change. The
 session keeps up to 32 commands, retaining the latest choice: the same `command_id` answers the same `ack` again, and a
 different command under a used id is refused. Its codes are `invalid_command`,
 `unsupported_action`, `command_id_reused`, `stale_generation`, `unknown_account`, `other_provider`,
@@ -1944,7 +1947,7 @@ clients preserves unfinished local input. A copy confirmation is temporary and l
   which the tests compare), with where the band asks (its row above the prompt) and the defaults to
   undo with. The prompt cache lifetime is apart: Auto sets nothing, 5 minutes or 1 hour gives the
   one `env` key `CLAUDE_CODE_PROMPT_CACHE_TTL` as a JSON fragment to merge into
-  `~/.claude/settings.json`, with how to take it out. The handoff note's prompt says where a file of
+  `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`), with how to take it out. The handoff note's prompt says where a file of
   the reader's goes (`quota-band/handoff-prompt.md`) and how to undo it. A last part tells a
   session through the proxy (the client key loads no claude.ai connectors; the connect script's
   `ENABLE_CLAUDEAI_MCP_SERVERS`, `ENABLE_TOOL_SEARCH` and marketplace `autoUpdate`) from one signed
@@ -1956,11 +1959,13 @@ clients preserves unfinished local input. A copy confirmation is temporary and l
   run through the public parser in an isolated environment. Schema 2 verifies nested rows,
   account references, scoped readings, timestamps, counts and percentages before emitting the
   original body. Unknown and ambiguous windows never substitute a weekly verdict.
-- **Codex.** `quota-session show` or `watch` for a validated thread ID, and apart from them the ordinary
-  same-provider `switch`, which asks at the terminal. With the footer chosen, the steps
-  [the status line](#the-codex-status-line) needs: `setup install --codex`, Custom status line
-  under `/experimental`, a restart, and **Quota Pilot** under `/statusline`, then `./setup doctor` and `./setup remove --codex`.
-  Only a Codex through the proxy has a session; no command changes provider.
+- **Codex.** Export `QUOTA_POOL_URL` and `QUOTA_POOL_KEY` before starting Codex. In the unpacked
+  folder, `./setup install --link` adds the command. For the [footer](#the-codex-status-line)
+  use `./setup install --codex --link`, enable Custom status line under `/experimental`, restart
+  and select **Quota Pilot** under `/statusline`. With `~/.local/bin` on PATH, `./setup doctor`
+  checks the installation offline. A validated thread ID gives a live `quota-session show`
+  check before `watch` or a same-provider `switch`. Select the default and run
+  `./setup remove --codex` to remove the footer alone, or `./setup remove` to uninstall.
 - **Gemini.** Put the `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` placeholders in the
   first `.env` Gemini CLI loads, replace them locally and choose **Use Gemini API key**
   in `/auth`. Remove both lines and change the sign-in to undo. **Sign in with Google**
@@ -2121,12 +2126,13 @@ proxy has not accepted yet, no plugin there, no answer) and keeps the last snaps
 Each read, `/band` and the model list a full refresh reads first, gives up after the read deadline
 (the host's fetch takes no time limit, so a timer is raced against it): a `/band` that gave up is
 reported without exposing network details. An invalid body or HTTP 401, 403 or 404 clears
-the snapshot, switch selection and queued commands. A transient connection failure keeps the
-last readings marked stale. If the [model list](#existing-manual-routes) read fails, the band
+the snapshot, personal notices and queued commands. A change of proxy, key or boot, or a
+previously visible session disappearing from a successful read, also invalidates pending
+actions and their callbacks. Outstanding commands are unconfirmed. A transient connection
+failure keeps the last readings marked stale and hides switch choices. If the [model list](#existing-manual-routes) read fails, the band
 still reads `/band`. A command-bearing request holds
 the outbox until its HTTP call actually answers or fails, even after the deadline; reads without
-commands continue meanwhile. When that call ends without a snapshot (it failed, or met no
-quota-pilot), the command goes back to the outbox for the next read while its minute lasts.
+commands continue meanwhile. When that call ends in a transient failure, the command goes back to the outbox for the next read while its minute lasts.
 The band matches acknowledgements by `command_id`. The plugin checks each delivery independently,
 so a retry after a lost reply can apply a band command again. The
 [manual extra usage command](#manual-extra-usage) and mapped choices answer duplicates

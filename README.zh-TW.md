@@ -170,7 +170,7 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 
 ### 在終端機裡
 
-在「設定」的「本機工具」選擇用戶端。範例只留在這部裝置上。額度列、終端機和 Codex 狀態列會顯示限制模型的額度時段，並標出過期讀數。上次回覆和下一輪選用的帳號不同時，會分開列出。
+在「設定」的「本機工具」選擇用戶端。範例只留在這部裝置上。額度列、終端機和 Codex 狀態列會顯示限制模型的額度時段、讀取時間，並標出過期或不完整的讀數。上次回覆和下一輪選用的帳號不同時，會分開列出。額度列也會標明預估帳號。使用 Codex 時，請先離線檢查安裝結果，再用 `show` 確認對話的即時讀數。
 
 [安裝 `quota-session`](docs/clients.zh-TW.md#在終端機裡) 後，用 `show`、`watch` 查看自己的對話，或在兩輪之間用 `switch` 切換帳號。切換時要先確認，且只能選同一供應商的帳號。用 `prefer` 指定下一輪優先使用的 Claude 帳號，帳號 ID 請從 `show` 的可指定清單選取。用 `cancel-preference` 取消單次指定。兩個指令都需要在終端機確認，直接按 Enter 就會放棄操作。`quota-pool --session` 會以 JSON 回傳對話資料。[Codex 選用的狀態列](docs/clients.zh-TW.md#在-codex-的狀態列)只供查看。
 

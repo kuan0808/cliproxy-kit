@@ -1757,6 +1757,10 @@ func (s *State) movedLocked(provider, canonical, root, from, to, model, kind str
 	sess := s.sessionLocked(root, now)
 	sess.closeChoice(OwnedStale)
 	sess.LastSwitch = &Switch{From: from, To: to, At: now, Kind: kind, Cause: cause}
+	s.advanceBindingLocked(root, sess, now)
+}
+
+func (s *State) advanceBindingLocked(root string, sess *session, now time.Time) {
 	q := sess.offer
 	carried := q != nil && q.Status == "accepted" && q.generation == sess.Generation && s.routes[root].episode == q.Episode
 	sess.Generation++

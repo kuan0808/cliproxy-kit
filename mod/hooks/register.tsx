@@ -129,20 +129,25 @@ async function fetchInTime($: $T, url: string, headers: Record<string, string>, 
   })
   let gaveUp = false
   if (command) {
-    commandInFlight = true
+    commandInFlight = command
     call = call
       .then(
         r => {
-          if (gaveUp && !readBand(r.status, r.text).snap) putBack(command)
+          if (gaveUp && commandInFlight === command) {
+            const { snap, error } = readBand(r.status, r.text)
+            if (lostAccess(error) || snap && !snap.sessions[command.session]) return forgetOwner($).then(() => r)
+            if (!snap) putBack(command)
+          }
           return r
         },
         err => {
-          if (gaveUp) putBack(command)
+          if (gaveUp && commandInFlight === command) putBack(command)
           throw err
         }
       )
       .finally(() => {
-        commandInFlight = false
+        if (commandInFlight !== command) return
+        commandInFlight = undefined
         if (outbox.length) void refresh($, false)
       })
   }
@@ -170,7 +175,32 @@ let waitingFull = false
 // sendCommand): plugin resources are read-only routes.
 type Command = { command_id: string; session: string; episode?: string }
 const outbox: Command[] = []
-let commandInFlight = false
+let commandInFlight: Command | undefined
+let proxy: { url: string; token: string } | undefined
+let ownership = 0
+
+function lostAccess(error: BandError | null) {
+  return error && (error.kind === 'body' || error.kind === 'status' && [401, 403, 404].includes(error.status))
+}
+
+async function forgetOwner($: $T) {
+  ownership++
+  answeredBy = ''
+  seen.snap = null
+  outbox.length = 0
+  commandInFlight = undefined
+  const t = translate((await read($, sessA)).clientLocale)
+  await update($, snapA, () => null)
+  await update($, cacheA, c => ({ ...c, route: null }))
+  await update($, uiA, u => {
+    const unconfirmed = u.pending.length > 0 || !!u.afterHandoff || u.notice === t('Unconfirmed. Check again.')
+    return {
+      ...EMPTY_UI, turns: u.turns, busy: u.busy, held: u.held,
+      notice: unconfirmed ? t('Unconfirmed. Check again.') : '', noticeIsError: unconfirmed,
+    }
+  })
+}
+
 // The base URL whose /band has answered with a snapshot: quota-pilot is there. Only it is told
 // what the session is about (refreshOnce).
 let answeredBy = ''
@@ -222,10 +252,15 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   // Everything comes from the proxy, over the network, with the key Claude Code sends it (none for
   // a proxy without api-keys): the same wherever the proxy runs (beside it, in a container, on a
   // server).
-  const token = authToken || apiKey
+  const token = authToken || apiKey || ''
+  const url = proxied && base ? base.replace(/\/+$/, '') : ''
+  if (proxy && (proxy.url !== url || proxy.token !== token)) {
+    await forgetOwner($)
+    await update($, modelsA, () => [])
+  }
+  proxy = { url, token }
   let snap: Snap | null = null
-  if (proxied && base) {
-    const url = base.replace(/\/+$/, '')
+  if (url) {
     const auth: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
     if (full) {
       try {
@@ -275,23 +310,21 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     } catch {
       error = { kind: 'network' }
     }
-    if (snap) answeredBy = url
     // A command whose read ended without a snapshot goes with the next read. One whose read gave up
     // while its request is still open may yet arrive: it goes back only if that request ends so
     // (fetchInTime).
-    const lost = error && (error.kind === 'body' || error.kind === 'status' && [401, 403, 404].includes(error.status))
-    if (lost) {
-      answeredBy = ''
-      seen.snap = null
-      outbox.length = 0
-      await update($, snapA, () => null)
-      await setUi($, { confirm: '', switchStep: '', move: null })
-    }
+    const previous = await read($, snapA)
+    const lost = lostAccess(error) || snap && previous &&
+      (previous.boot_id !== snap.boot_id || previous.sessions[id] && !snap.sessions[id])
+    if (lost) await forgetOwner($)
     if (command && !snap && !lost && !commandInFlight) putBack(command)
-    if (snap) seen.snap = snap
+    if (snap) {
+      answeredBy = url
+      seen.snap = snap
+    }
     // A read that fails keeps the last snapshot beside the reason.
-    const old = await read($, snapA)
-    if (snap && (snap.sequence !== old?.sequence || snap.boot_id !== old?.boot_id || snap.generated_at !== old?.generated_at)) {
+    const old = lost ? null : previous
+    if (snap && (snap.sequence !== old?.sequence || snap.boot_id !== old?.boot_id || snap.generated_at !== old?.generated_at || !!snap.sessions[id] !== !!old?.sessions[id])) {
       await update($, snapA, () => snap)
       // How far the band's clock is ahead of the proxy's, which stamps the snapshot as it builds it:
       // the plugin's times are compared on the band's clock shifted by it, to within the read's latency.
@@ -479,11 +512,14 @@ const moveTarget = (move: Move) => (move.action === 'switch' ? move.fields.auth_
  * given), and track it until the snapshot that read returns, or a later one, acknowledges it.
  */
 async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
+  const owner = ownership
   const [sess, snap, bandError, cache] = await Promise.all([read($, sessA), read($, snapA), read($, bandErrorA), read($, cacheA)])
+  if (owner !== ownership) return
   if (!snap || bandError) {
     await say($, bandError ? bandErrorText(bandError, translate(sess.clientLocale)) : translate(sess.clientLocale)('Enable Quota Pilot'), true, { confirm: '', move: null })
     return
   }
+  if (!snap.sessions[sess.id]) return
   const offer = move.offer
   if (offer) {
     const row = snap.sessions[sess.id]
@@ -510,6 +546,7 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
   const chosen = movedKey(cache, moveTarget(move))
   const id = crypto.randomUUID()
   const at = await $.clock.now()
+  if (owner !== ownership) return
   const doc = {
     command_id: id, session: session ?? sess.id, boot_id: snap.boot_id,
     created_at: new Date(at).toISOString(), action: move.action, ...move.fields, generation: extra?.generation ?? offer?.generation,
@@ -519,6 +556,7 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
     ...u, confirm: '', switchStep: '', move: null, coldDismissed: extra || move.action === 'keep' ? u.coldDismissed : chosen,
     notice: sendingText(pending), noticeIsError: false, pending: [...u.pending, pending],
   }))
+  if (owner !== ownership) return
   outbox.push(doc)
   await refresh($, false)
 }
@@ -534,6 +572,7 @@ async function moveAfterHandoff($: $T, id: string, snap: Snap, now: number): Pro
   if (moving) return
   moving = true
   try {
+    const owner = ownership
     const after = (await read($, uiA)).afterHandoff
     if (!after) return
     if (now - after.at > 10 * 60_000) {
@@ -542,7 +581,7 @@ async function moveAfterHandoff($: $T, id: string, snap: Snap, now: number): Pro
     }
     if (after.to !== id || !snap.sessions[id]) return
     await setUi($, { afterHandoff: null })
-    await sendCommand($, after, after.to)
+    if (owner === ownership) await sendCommand($, after, after.to)
   } finally {
     moving = false
   }
@@ -611,6 +650,7 @@ async function handoffNow($: $T, given: Handoff = {}): Promise<void> {
 }
 
 async function runHandoff($: $T, given: Handoff): Promise<void> {
+  const owner = ownership
   const then = { ...given }
   let handedOff = false
   const locale = (await read($, sessA)).clientLocale
@@ -662,7 +702,7 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
     }
     // From here on the note is the only copy of the context: every message names where it is.
     handedOff = true
-    if (then.move) await setUi($, { afterHandoff: { ...then.move, to: fresh, at: await $.clock.now() } })
+    if (then.move && owner === ownership) await setUi($, { afterHandoff: { ...then.move, to: fresh, at: await $.clock.now() } })
     const text = `Continue from this handoff note (saved at ${path}):\n\n${r.text.trim()}${then.held ? `\n\n---\n\n${then.held}` : ''}`
     const sent = !mentionsFile(then.held ?? '') && await $.prompt.submit({ text, asUser: true }).then(s => !s.drop, () => false)
     if (sent) {
@@ -691,10 +731,11 @@ async function giveBack($: $T, held: string | undefined): Promise<void> {
 
 /** What the band's controls do. */
 function actsOf($: $T): Do {
+  const owner = ownership
   return {
-    ui: patch => setUi($, patch),
-    send: move => sendCommand($, move),
-    handoff: then => handoffNow($, then),
+    ui: patch => owner === ownership && setUi($, patch),
+    send: move => owner === ownership && sendCommand($, move),
+    handoff: then => owner === ownership && handoffNow($, then),
     quota: () => $.ui.open({ id: PANE, title: 'Accounts and quota' }),
     settings: () => $.ui.open({ id: PANE, title: 'quota-band settings' }),
   }
@@ -909,8 +950,8 @@ export const register: Register = (on, options) => {
     const below = await next(e)
     const beneath = below.type !== 'engine' || othersDraw
     working = e.props.isWorking
-    const input = await bandInput($, working)
     const act = actsOf($)
+    const input = await bandInput($, working)
     const f = bandFacts(input, act)
     const els = $.ui.resolve(e)
     const site = { bodyColumns: e.props.bodyColumns, maxRows: e.props.maxRows, working, beneath }
@@ -949,7 +990,7 @@ export const register: Register = (on, options) => {
           : <Text key="why" color={P.dim}>{t('Waiting for a fresh reading')}</Text>
       return quotaPane(els, P, [why], band, e.props.bodyColumns, bar)
     }
-    const accounts = accountsPart(els, P, snap, sessionAccount(snap, sess.id), now, e.props.bodyColumns, bar, sess.clientLocale)
+    const accounts = accountsPart(els, P, snap, sessionAccount(snap, sess.id), now, e.props.bodyColumns, bar, sess.clientLocale, !!bandError)
     const items: SettingRow[] = [...accounts.items, ...band]
     return quotaPane(els, P, accounts.rows, items, e.props.bodyColumns, bar)
   })

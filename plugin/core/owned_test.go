@@ -164,3 +164,43 @@ func TestEachOwnerReadsItsOwnRootAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestBandSelectionAndFirstBinding(t *testing.T) {
+	s, c, in := policyFable(t)
+	ownerSucceeds(s, in, "first")
+	client := clientID("key-a")
+	for _, id := range claudes {
+		s.MergeWindows(id, "claude", []Window{
+			{Kind: "7d_opus", Remaining: 0, ObservedAt: c.t},
+			{Kind: "7d_sonnet", Remaining: .3, ObservedAt: c.t},
+		})
+	}
+	for _, selected := range []string{sonnet, "sonnet[1m]"} {
+		snap := s.BuildForBand("s1", selected, client)
+		v := snap.Sessions["s1"]
+		if v.Route != nil || v.ServedModel != opus || len(v.Blocked) != 0 || v.SwitchImminent ||
+			snap.Providers["claude"].Credentials[0].LimitingWindow != "7d_sonnet" {
+			t.Fatalf("after selecting %s: %+v", selected, v)
+		}
+	}
+	if got := s.BuildForBand("s1", "fable(high)", client).Sessions["s1"]; got.Route == nil || len(got.Blocked) != 2 {
+		t.Fatalf("back on Fable: %+v", got)
+	}
+	codexWeek(s, c, "codex-a", 50)
+	route := Command{Action: "route", CommandID: "route", Session: "s1", Provider: "codex", Model: sol, BootID: s.bootID, Client: client, CreatedAt: c.t}
+	if ack := s.Apply(route); ack.Status != "applied" {
+		t.Fatal(ack)
+	}
+	if v := s.BuildForBand("s1", sonnet, client).Sessions["s1"]; v.Model != sol || v.AuthID != "" {
+		t.Fatalf("manual route: %+v", v)
+	}
+	before := s.Owned("claude:s1", client, "scope-a", nil).Session
+	cmd := OwnedCommand{Action: "switch", CommandID: "first", Account: opaqueID("codex-a"), Generation: &before.Generation, Model: sol}
+	for range 2 {
+		doc := s.Owned("claude:s1", client, "scope-a", &cmd)
+		if doc.Ack.Status != "applied" || doc.Ack.Generation != before.Generation+1 || doc.Session.Generation != doc.Ack.Generation ||
+			doc.Session.AuthID != cmd.Account || doc.Session.LastSwitch != nil {
+			t.Fatalf("first selection: %+v %+v", doc.Ack, doc.Session)
+		}
+	}
+}

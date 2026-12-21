@@ -5,7 +5,7 @@ import { C, barFill, fmtDuration, sev, spanOf, tiling } from './logic'
 import { cells, duration } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
-import { cacheCaption, resetCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
+import { cacheCaption, meterCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
 /** What both surfaces' tables have: all the terminal draws with. */
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -219,7 +219,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
         </Box>,
       )
     } else {
-      tiles.push(tile(q.key, q.meter?.label ?? q.label, used(q.meter), meterBar(q.meter), caption(q.meter ? [q.meter.stale ? t('stale') : '', resetCaption(q.meter, i.sess)].filter(Boolean).join(' · ') : q.missing)))
+      tiles.push(tile(q.key, q.meter?.label ?? q.label, used(q.meter), meterBar(q.meter), caption(q.meter ? meterCaption(q.meter, f.locale) : q.missing)))
     }
   }
   tiles.push(tile('ctx', t('Context'), ctxLeft != null ? figure(ctxLeft) : dim('—'),

@@ -247,6 +247,8 @@ def v2doc(models, window=None, floor=None, verdict=None, status='known'):
                back_at=None, why_not=None, counted_under=None, reason=None, reason_code=None, reason_params=None)
     account = dict(id='x', provider='codex', registered_models=1, disabled=False, same_as=None, absent=[],
                    windows=[reading], label='x•••', plan=None, credits=None, rest=None, read_failure=None)
+    if status == 'unknown_window':
+        account['windows'] = []
     if ambiguous:
         account['windows'].append(dict(reading, slot='secondary'))
     return {'schema_version': 2, 'quota_pilot': 'made-up', 'generated_at': '2026-01-10T12:00:00Z',
@@ -308,6 +310,35 @@ contradictions = [
     good[:-5], b'<!doctype html><title>Sign in</title>', b'[]',
     good[:-1] + b',"pad":"' + b'x' * (4 << 20) + b'"}',
 ]
+for changes in (dict(slot='secondary'), dict(scope='other'), dict(read_at='2026-01-10T11:59:59Z'),
+                dict(reset_at='2026-01-12T12:00:00Z'), dict(left=90)):
+    doc = json.loads(good)
+    model = doc['models'][0]
+    model['rows'][0]['reading'].update(changes)
+    if 'left' in changes:
+        model.update(verdict='enough', best_left=90, at_or_above_floor=1)
+    contradictions.append(json.dumps(doc).encode())
+for bad in ('unknown_window', 'ambiguous_window', 'known'):
+    for verdict in ('unmeasured', 'not_pooled'):
+        doc = v2doc(['gpt-6.3-astra'], '30d', 25, verdict, bad)
+        doc['models'][0].update(unmeasured_because='inventory' if verdict == 'unmeasured' else None,
+                                at_or_above_floor=None)
+        contradictions.append(json.dumps(doc).encode())
+for key, value in [('disabled', True), ('same_as', 'x'), ('same_as', 'missing'), ('absent', ['30d'])]:
+    doc = json.loads(good)
+    doc['accounts'][0][key] = value
+    contradictions.append(json.dumps(doc).encode())
+for changes in (dict(why_not='disabled'), dict(counted_under='x'), dict(provider='claude')):
+    doc = json.loads(good)
+    doc['models'][0]['rows'][0].update(changes)
+    contradictions.append(json.dumps(doc).encode())
+for changes in (dict(read_at='2026-01-10T11:34:59.999999999Z'), dict(reset_at='2026-01-10T12:00:00Z')):
+    doc = v2doc(['gpt-6.3-astra'], '30d', 25, 'short')
+    doc['accounts'][0]['windows'][0].update(changes)
+    contradictions.append(json.dumps(doc).encode())
+doc = v2doc(['gpt-6.3-astra'], '30d', 25, None, 'ambiguous_window')
+doc['models'][0]['choices'][1]['scope'] = 'different'
+contradictions.append(json.dumps(doc).encode())
 for body in contradictions:
     serve(body)
     got = run(*asked, env=pair)
@@ -315,7 +346,25 @@ for body in contradictions:
     assert b'short' not in got[1] and len(seen) == 1, (body[:120], got)
 
 # A known window without a floor, an unknown one, or none at all, answer with no verdict.
-for args, doc in ((asked[:-2], v2doc(['gpt-6.3-astra'], '30d')),
+grouped = json.loads(good)
+grouped['generated_at'] = '2026-01-10T12:00:00.123456789Z'
+model = grouped['models'][0]
+row = model['rows'][0]
+row['back_at'] = '2026-01-11T12:00:00.12Z'
+row['reading'].update(read_at='2026-01-10T12:00:00.12345678Z', reset_at='2026-01-11T12:00:00.1234Z')
+grouped['accounts'].append(dict(grouped['accounts'][0], id='y', same_as='x', windows=[row['reading']]))
+grouped['accounts'][0]['windows'] = [dict(row['reading'], left=12, read_at='2026-01-10T12:00:00Z')]
+model['rows'].append(dict(row, account='y', counts=False, counted_under='x', why_not='same_account', reading=None))
+invented = json.loads(json.dumps(grouped))
+invented['models'][0]['rows'][0]['reading']['left'] = 12
+invented['models'][0]['best_left'] = 12
+serve(invented)
+failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
+membership = json.loads(good)
+membership.update(errors=['registry'])
+membership['models'][0].update(rows=[], windows=[], providers=[], window_status=None, accounts=0,
+    read=0, best_left=None, at_or_above_floor=None, unmeasured_because='registry', verdict='unmeasured')
+for args, doc in ((asked, grouped), (asked, membership), (asked[:-2], v2doc(['gpt-6.3-astra'], '30d')),
                   (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'unknown_window')),
                   (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'ambiguous_window')),
                   (('--schema-version', '2'), v2doc([])),

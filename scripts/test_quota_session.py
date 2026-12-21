@@ -145,6 +145,17 @@ check(code == 0 and 'Last c•••' in out and 'Next a•••' in out and '3
 code, out, err = run('switch', C, '--session', SESSION, tty_answer=b'y\n')
 check(code == 1 and len(seen) == 1 and '[y/N]' not in out, 'no blocked switch')
 
+grouped = json.loads(json.dumps(doc(on=B)))
+grouped['pool']['claude']['credentials'][1].update(same_as=A, incomplete=True, stale_coverage=True,
+    limiting_window='5h', windows=[dict(kind='5h', remaining=.3, observed_at=iso(-2))])
+answers[BASE+'session'] = (200, grouped)
+code, out, err = run('show', '--session', SESSION)
+check(code == 0 and 'Incomplete' in out and 'stale' in out and
+      [line.split(' · ')[-1] for line in out.splitlines() if 'quota-session switch' in line] ==
+      [f"quota-session switch {C} --session '{SESSION}'"], f'only the other reporting group: {out!r}')
+code, out, err = run('switch', A, '--session', SESSION, tty_answer=b'y\n')
+check(code == 1 and len(seen) == 1 and '[y/N]' not in out, f'same account offered: {out!r}')
+
 bad_window = json.loads(json.dumps(changed))
 bad_window['pool']['claude']['credentials'][0]['windows'][0]['remaining'] = True
 answers[BASE + 'session'] = (200, bad_window)
@@ -505,11 +516,8 @@ os.makedirs(LOOSE)
 git('init', '-q', '-b', 'main', cwd=MAIN)
 git('-c', 'user.name=x', '-c', 'user.email=x@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x', cwd=MAIN)
 git('remote', 'add', 'origin', 'https://made-up:secret@github.com/made-up/web-app.git', cwd=MAIN)
-# Represent a second checkout with a gitfile in the isolated fixture.
-os.makedirs(TREE)
-with open(os.path.join(TREE, '.git'), 'w') as gitfile:
-    gitfile.write('gitdir: ' + os.path.join(MAIN, '.git') + '\n')
-OPT_IN = {**ENV, 'QUOTA_SESSION_PROJECT': '1'}
+git('worktree', 'add', '--detach', TREE, 'HEAD', cwd=MAIN)
+OPT_IN = {**ENV, 'QUOTA_SESSION_PROJECT': '1', 'GIT_CEILING_DIRECTORIES': REPOS, 'GIT_CONFIG_NOSYSTEM': '1'}
 answers[BASE + 'session'] = (200, doc())
 for where in (MAIN, os.path.join(MAIN, 'src'), TREE):
     code, out, _ = run('show', '--session', SESSION, env=OPT_IN, cwd=where)

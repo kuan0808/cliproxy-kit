@@ -100,7 +100,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		if c == nil {
 			return "unknown account"
 		}
-		provider, model := s.nextLocked(root, sess)
+		provider, model := s.nextLocked(root, sess.forSelection(cmd.Model))
 		if provider != "" && c.Provider != provider {
 			return "account belongs to another provider"
 		}
@@ -132,6 +132,8 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		// answer, so it says when and why it was made.
 		if from != "" && from != c.ID {
 			s.movedLocked(c.Provider, root, root, from, c.ID, model, MoveUser, nil, now)
+		} else if from == "" {
+			s.advanceBindingLocked(root, sess, now)
 		}
 	case "route":
 		if cmd.Provider == "" || cmd.Model == "" {
@@ -295,6 +297,8 @@ type FallbackView struct {
 type CredView struct {
 	// LimitingWindow is the tightest reported share for the client model.
 	LimitingWindow string       `json:"limiting_window,omitempty"`
+	Incomplete     bool         `json:"incomplete,omitempty"`
+	StaleCoverage  bool         `json:"stale_coverage,omitempty"`
 	ID             string       `json:"id"`
 	Index          string       `json:"auth_index"`
 	Label          string       `json:"label"`
@@ -491,7 +495,7 @@ func (s *State) Build() Snapshot {
 }
 
 func (s *State) managementSnapshotLocked() Snapshot {
-	snap := s.buildLocked()
+	snap := s.buildLocked("", "")
 	status := s.cfg.Policy
 	snap.Policy = &status
 	snap.Observed = s.observedLocked()
@@ -532,10 +536,10 @@ func (s *State) registeredLocked() map[string][]string {
 func (s *State) BuildWithCanonical() (Snapshot, map[string]string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.buildLocked(), s.canonicalLocked()
+	return s.buildLocked("", ""), s.canonicalLocked()
 }
 
-func (s *State) buildLocked() Snapshot {
+func (s *State) buildLocked(bandRoot, selection string) Snapshot {
 	now := s.now()
 	s.sweepLocked(now)
 	s.sequence++
@@ -566,7 +570,12 @@ func (s *State) buildLocked() Snapshot {
 		if ViewSession(RawSession(root)) == "" {
 			continue // a conversation the proxy named by its content: no Claude Code session to show
 		}
+		served := sess.Model
+		if root == bandRoot {
+			sess = sess.forSelection(selection)
+		}
 		v := s.sessionViewLocked(root, sess)
+		v.ServedModel = served
 		if v.AuthID != "" && now.Sub(sess.LastSeen) <= activeAfter {
 			sessionsPerCred[v.AuthID]++
 		}
@@ -635,6 +644,21 @@ func (s *State) buildLocked() Snapshot {
 	return snap
 }
 
+func (sess *session) forSelection(selection string) *session {
+	requested := sess.RequestedModel
+	if requested == "" {
+		requested = sess.Model
+	}
+	if selection == "" || bandSelectionMatches(selection, requested) {
+		return sess
+	}
+	selected := *sess
+	selected.RequestedModel, selected.Model = modelKey(selection), modelKey(selection)
+	selected.RoutedModel, selected.RouteNote = "", ""
+	selected.Provider = "claude"
+	return &selected
+}
+
 // nextLocked prefers an active route, then the requested model if its provider is known,
 // then the last turn's provider and model.
 func (s *State) nextLocked(root string, sess *session) (provider, model string) {
@@ -650,7 +674,7 @@ func (s *State) nextLocked(root string, sess *session) (provider, model string) 
 
 // sessionViewLocked says where a session's next turn goes.
 func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
-	v := &SessionView{ServedModel: sess.Model, ServedAuthID: sess.ServedAuth,
+	v := &SessionView{ServedAuthID: sess.ServedAuth,
 		RequestedModel: sess.RequestedModel, RouteNote: sess.RouteNote,
 		LastSwitch: sess.LastSwitch, Totals: sess.Totals, Last: sess.Last, LastSeen: sess.LastSeen, ExtraUsage: sess.extraPick}
 	v.Provider, v.Model = s.nextLocked(root, sess)
@@ -939,7 +963,10 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 		answer = &Ack{Account: a.Account, Model: a.Model, ChoiceID: a.ChoiceID, Action: a.Action, CommandID: a.CommandID, Session: session, Status: a.Status, Reason: a.Reason, At: a.At,
 			Generation: &a.Generation, ExpiresAt: a.ExpiresAt}
 	}
-	snap := s.buildLocked()
+	if !s.mayNameLocked(session, client) {
+		session = ""
+	}
+	snap := s.buildLocked(rootFromRaw(session), model)
 	if v := snap.roots["claude:"+session]; v != nil {
 		v.OwnerUnverified = reason != "" && v.Fallback != nil
 		v.Fallback = nil
@@ -952,14 +979,17 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	}
 	if v := snap.roots[root]; reason == "" && v != nil {
 		v.Reminder = s.reminderLocked(root, now)
-		v.Fallback = s.bandOfferLocked(root, model, now)
+		if v.Route != nil || v.RequestedModel == s.sessions[root].RequestedModel {
+			v.Fallback = s.bandOfferLocked(root, model, now)
+		}
 		s.preferenceViewLocked(root, v, now)
 	}
-	snap.Expected = s.expectedLocked(model, s.now())
-	if !s.mayNameLocked(session, client) {
-		session = "" // another key's session: the band sees the accounts, not it
+	own := snap.Sessions[session]
+	if own != nil {
+		model = own.Model
 	}
-	snap.Stop = s.nextStopLocked(session, model, s.now())
+	snap.Expected = s.expectedLocked(model, now)
+	snap.Stop = s.nextStopLocked(session, model, own, now)
 	s.mu.Unlock()
 	for p, id := range snap.Expected {
 		snap.Expected[p] = opaqueID(id)
@@ -975,13 +1005,9 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 		acks = append(acks, *answer)
 	}
 	snap.Acks = acks
-	own := snap.Sessions[session]
 	snap.Sessions = map[string]*SessionView{}
 	if own != nil {
 		snap.Sessions[session] = own
-	}
-	if own != nil && own.Route != nil && own.RouteNote == "" {
-		model = own.Model
 	}
 	maskProviders(snap.Providers, model)
 	for _, v := range snap.Sessions {
@@ -993,20 +1019,29 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 // maskProviders makes the accounts what a client key may read: opaque ids, no email, no credits
 // and no other sessions' fallbacks.
 func maskProviders(providers map[string]*ProviderView, model string) {
-	for _, pv := range providers {
+	for provider, pv := range providers {
 		pv.Fallbacks = nil
 		for _, c := range pv.Credentials {
 			c.Credits = nil
 			// Keep the actual kind (including the slot), age and coverage together.
 			var limit *WindowView
+			five, week := slices.Contains(c.Absent, KindFiveHour), slices.Contains(c.Absent, KindWeekly)
 			for i := range c.Windows {
 				w := &c.Windows[i]
-				if appliesTo(w.Kind, model) && (limit == nil || w.Remaining < limit.Remaining ||
-					(w.Remaining == limit.Remaining && (w.Stale && !limit.Stale || w.Stale == limit.Stale && w.ObservedAt.Before(limit.ObservedAt)))) {
+				if !appliesTo(w.Kind, model) {
+					continue
+				}
+				five = five || w.Kind == KindFiveHour
+				week = week || w.Kind == KindWeekly || provider == "codex" && !weeklyViewKind(w.Kind) && w.Family == "" && w.DurationSeconds > 0 && w.Slot != ""
+				c.StaleCoverage = c.StaleCoverage || w.Stale
+				c.Incomplete = c.Incomplete || w.Confirming != nil
+				if limit == nil || w.Remaining < limit.Remaining ||
+					(w.Remaining == limit.Remaining && (w.Stale && !limit.Stale || w.Stale == limit.Stale && w.ObservedAt.Before(limit.ObservedAt))) {
 					limit = w
 					c.LimitingWindow = w.Kind
 				}
 			}
+			c.Incomplete = c.Incomplete || !week || provider == "claude" && !five
 			c.ID, c.Email, c.SameAs = opaqueID(c.ID), "", opaqueID(c.SameAs)
 		}
 	}
@@ -1044,15 +1079,12 @@ func maskSession(v *SessionView) {
 // nextStopLocked is the stop reason the next request of the session raw names meets: for the model
 // the session's next turn asks for when the proxy has seen it, else for model as a new session's.
 // Nil when none applies or the model's provider is not one Quota Pilot picks for.
-func (s *State) nextStopLocked(raw, model string, now time.Time) *StopReason {
+func (s *State) nextStopLocked(raw, model string, own *SessionView, now time.Time) *StopReason {
 	provider := ProviderOfModel(model)
-	if raw != "" {
-		root := rootFromRaw(raw)
-		if sess := s.sessions[root]; sess == nil {
-			raw = ""
-		} else if p, m := s.nextLocked(root, sess); p != "" && m != "" {
-			provider, model = p, m
-		}
+	if own != nil {
+		provider, model = own.Provider, own.Model
+	} else {
+		raw = ""
 	}
 	model = modelKey(model)
 	if model == "" || !Supported(provider) {

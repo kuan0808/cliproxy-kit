@@ -296,3 +296,24 @@ func TestClientReadingsKeepTheLimitingMonth(t *testing.T) {
 		}
 	}
 }
+
+func TestClientLimitCoverage(t *testing.T) {
+	s, c := newTestState()
+	s.UpdateInventory(inventory[:1])
+	s.MergeWindows("claude-a", "claude", []Window{{Kind: KindFiveHour, Remaining: .2, ObservedAt: c.t}})
+	for _, view := range []*ProviderView{s.BuildForBand("", opus, "").Providers["claude"], s.Owned("", "", "", nil).Pool["claude"]} {
+		cred := view.Credentials[0]
+		if cred.ID != opaqueID("claude-a") || cred.LimitingWindow != KindFiveHour || !cred.Incomplete {
+			t.Fatalf("missing week: %+v", cred)
+		}
+	}
+	s.MergeWindows("claude-a", "claude", []Window{{Kind: KindWeekly, Remaining: .8, ObservedAt: c.t, Stale: true}})
+	if v := s.BuildForBand("", opus, "").Providers["claude"].Credentials[0]; v.Incomplete || !v.StaleCoverage || v.LimitingWindow != KindFiveHour {
+		t.Fatalf("stale week: %+v", v)
+	}
+	p := newPool()
+	p.codexAccount("x", `{"primary_window":{"limit_window_seconds":2592000,"used_percent":90,"reset_after_seconds":864000}}`)
+	if v := p.s.BuildForBand("", astra, "").Providers["codex"].Credentials[0]; v.Incomplete || v.LimitingWindow != "30d" {
+		t.Fatalf("monthly plan: %+v", v)
+	}
+}

@@ -1787,6 +1787,8 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
 
     // No lifetime is set until one is chosen; then it is one env key, in JSON of its own.
     expect(document.getElementById('local-cache-json')).toBeNull();
+    expect(text()).toContain('Remove CLAUDE_CODE_PROMPT_CACHE_TTL');
+    expect(text()).toContain('CLAUDE_CONFIG_DIR');
     await page.run(() => choose(document.getElementById('local-cacheTtl'), '1h'));
     expect(JSON.parse(document.getElementById('local-cache-json')!.textContent!)).toEqual({
       env: { CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' },
@@ -1798,7 +1800,8 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     expect(text()).toContain('Remove the file');
     // Through the proxy against signed in directly, with what the connect script turned.
     expect(text()).toContain('Direct sign-in bypasses');
-    expect(text()).not.toContain('ENABLE_TOOL_SEARCH');
+    expect(text()).toContain('ANTHROPIC_BASE_URL');
+    expect(text()).toContain('ENABLE_TOOL_SEARCH');
     expect(sentSince(from)).toEqual([]);
     page.unmount();
   });
@@ -1840,18 +1843,25 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     await page.run(() => document.getElementById('client-codex')!.click());
     expect(document.querySelectorAll('[aria-labelledby^="local-card"]')).toHaveLength(1);
     expect(text()).not.toContain('<thread');
+    expect(text()).toContain('QUOTA_POOL_URL');
+    expect(text()).toContain('QUOTA_POOL_KEY');
+    expect(document.getElementById('local-codex-setup')?.textContent).toBe('./setup install --link');
     await page.run(() => type('local-thread', 'bad;echo'));
+    expect(document.getElementById('local-thread-error')).not.toBeNull();
     expect(document.getElementById('local-codex-read')).toBeNull();
     await page.run(() => type('local-thread', 'my.thread'));
     expect(document.getElementById('local-codex-read')?.textContent).toBe(
       "quota-session show --session 'codex:my.thread'"
     );
     await page.run(() => choose(document.getElementById('local-codex'), 'switch'));
-    expect(document.getElementById('local-codex-read')).toBeNull();
+    await page.run(() => type('local-account', 'bad;echo'));
+    expect(document.getElementById('local-account-error')).not.toBeNull();
+    expect(document.getElementById('local-codex-action')).toBeNull();
     await page.run(() => type('local-account', 'abcd0123456789ef'));
     expect(text()).toContain("quota-session switch abcd0123456789ef --session 'codex:my.thread'");
     await page.run(() => choose(document.getElementById('local-codex'), 'codex_statusline'));
-    expect(text()).toContain('setup install --codex');
+    expect(text()).toContain('setup install --codex --link');
+    expect(text()).toContain("quota-session show --session 'codex:my.thread'");
     expect(text()).toContain('setup doctor');
     expect(text()).toContain('setup remove --codex');
     expect(text()).not.toContain('quota-session switch');

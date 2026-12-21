@@ -223,6 +223,22 @@ line = qs.Statusline(ENV, Clock())
 tree = line.tree(snapshot())
 check(flat(tree) == 'Quota Pilot All resting · may still start x••• opus-5-5', f'routed, with the stop in place of the age: {flat(tree)!r}')
 
+warning = owned('codex:' + T1)
+warning['session'].update(next_auth_id=Y, reminder=dict(episode='low', window='30d', model='gpt-6.3-astra',
+    provider='codex', remaining=.12, observed_at=iso(-780), valid_until=iso(60), reset_at=iso(300)))
+answers[BASE + 'session'] = (200, warning)
+words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+check(words.startswith('Quota Pilot Low quota · 30d · 12% left · 13 min ago'), f'low before prediction: {words}')
+warning['session']['retry'] = dict(account=X, try_started_at=iso(-10))
+words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+check(words.startswith('Quota Pilot Retry in progress'), f'retry before low and prediction: {words}')
+warning['session'].pop('retry')
+warning['session'].pop('next_auth_id')
+warning['session']['reminder']['valid_until'] = iso(-1)
+warning['pool'] = {'codex': {'credentials': [dict(cred(X, 'x•••', -180), incomplete=True, stale_coverage=True)]}}
+words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+check('80% used · Incomplete · stale · 13 min ago' in words and 'Low quota' not in words, f'partial quota: {words}')
+
 # Different keys: each reads with its own and sees only what the proxy gives that key.
 seen.clear()
 answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session) if key == KEY else unowned('not_owned')))

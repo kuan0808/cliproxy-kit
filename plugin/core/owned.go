@@ -116,11 +116,11 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 		}
 		ack = &a
 	}
-	snap, generation := s.buildLocked(), s.generationLocked(root)
+	snap, generation := s.buildLocked("", ""), s.generationLocked(root)
 	var stop *StopReason
 	if reason == "" {
-		stop = s.nextStopLocked(root, "", now)
 		if v := snap.roots[root]; v != nil {
+			stop = s.nextStopLocked(root, "", v, now)
 			v.Reminder = s.reminderLocked(root, now)
 			s.preferenceViewLocked(root, v, now)
 		}

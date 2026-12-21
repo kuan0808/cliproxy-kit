@@ -8,7 +8,7 @@ import { DESK, fmtDuration, fmtTokens } from './logic'
 import { cells, duration } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
-import { cacheCaption, usedFigure, resetCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
+import { cacheCaption, usedFigure, meterCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
 type Els = Pick<Elements['desktop'], 'Box' | 'Text' | 'Button' | 'Svg'>
 
@@ -209,7 +209,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
         </Box>,
       ]))
     } else {
-      gauges.push(gauge(key, name, meterRing(m), `${name} · ${m ? `${usedPct(m)} ${t('used')}` : t('No reading yet')}`, usedText(m), m ? [m.stale ? t('stale') : '', resetCaption(m, i.sess)].filter(Boolean).join(' · ') : missing))
+      gauges.push(gauge(key, name, meterRing(m), `${name} · ${m ? `${usedPct(m)} ${t('used')}` : t('No reading yet')}`, usedText(m), m ? meterCaption(m, f.locale) : missing))
     }
   }
   const ctx = f.ctx

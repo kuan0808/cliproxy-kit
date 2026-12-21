@@ -22,6 +22,7 @@ const H = 3_600_000
 const SNAP: Snap = {
   schema_version: 1,
   boot_id: 'b1',
+  expected: { claude: 'claude-d' },
   sequence: 7,
   generated_at: iso(-5_000),
   config: { fallback_map: { 'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer: 'offered' }] }, transfer: 'suggest', min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
@@ -411,7 +412,7 @@ test('a switch the proxy restarts under, or never answers, does not stay pending
   // The proxy restarts before acknowledging it: the new run never will.
   snapshot = { ...SNAP, boot_id: 'b2', sequence: 1 }
   await clock.advance(10_000)
-  expect(await notice()).toMatch(/Switch to k•••: the proxy restarted before confirming it/)
+  expect(await notice()).toMatch(/Unconfirmed. Check again./)
   // Again, and nothing reads it: a minute on it expires.
   await switchToK()
   await clock.advance(50_000)
@@ -496,7 +497,7 @@ test('band names the account a session on a Claude Code alias will get, before t
   stubSession(on, { ...SNAP, sessions: {} })
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /^Max 20x · expected$/ })).toBeDefined()
+  expect(await ui.find({ text: /^expected d•••$/ })).toBeDefined()
   expect(await ui.find({ text: /^no quota data$/ })).toBeUndefined()
   await ui.unmount()
 })
@@ -718,16 +719,15 @@ test('a reset in place waiting for a second reading shows on the tile and in the
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     expect(await ui.find({ text: /^42%( used)?$/ })).toBeDefined()
-    expect(await ui.find({ text: /^counted in 3 min$/ })).toBeDefined()
-    expect(await ui.find({ text: /^resets in 1d 3h$/ })).toBeUndefined()
+    expect(await ui.find({ text: /^1m ago · counted in 3 min · resets in 1d 3h$/ })).toBeDefined()
     await ui.unmount()
     for (const bodyColumns of [72, 56]) {
       const pane = await $.ui.mount({
         plugin: 'quota-band', surface, component: 'Pane', requestId: 'quota',
         props: { title: 'Accounts and quota', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
       } as never)
-      expect((await pane.findAll({ text: /^counted in 3 min$/ })).length).toBe(1)
-      expect(await pane.find({ text: /^4d 2h$/ })).toBeDefined()
+      expect((await pane.findAll({ text: /^1m ago · counted in 3 min · resets in 1d 3h$/ })).length).toBe(1)
+      expect(await pane.find({ text: /^1m ago · resets in 4d 2h$/ })).toBeDefined()
       await pane.unmount()
     }
   }
@@ -1093,13 +1093,18 @@ test('Fable follows Claude account ownership across Codex routes, expected picks
   ]
   for (const state of states) {
     selectedModel = state.model
-    snapshot = { ...claude, providers, sessions: state.sessions, sequence: snapshot.sequence + 1 }
+    snapshot = { ...claude, providers, expected: { codex: 'codex-a' }, sessions: state.sessions, sequence: snapshot.sequence + 1 }
     await clock.advance(10_000)
     for (const surface of ['terminal', 'desktop'] as const) {
       for (const working of [false, true]) {
         const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, working) })
         expect(Boolean(await ui.find({ key: working ? 'meter-fable' : 'fable' }))).toBe(state.fable)
-        expect((await ui.find({ key: working ? 'meter-7d' : 'week' }))?.text).toMatch(/64%/)
+        if (state.sessions.s1?.auth_id === 'removed') {
+          expect(await ui.find({ text: /Removed account/ })).toBeDefined()
+          expect(await ui.find({ text: /64%/ })).toBeUndefined()
+        } else {
+          expect((await ui.find({ key: working ? 'meter-7d' : 'week' }))?.text).toMatch(/64%/)
+        }
         expect(await ui.find({ key: 'five' })).toBeUndefined()
         expect(await ui.find({ key: 'meter-5h' })).toBeUndefined()
         expect(await ui.find({ text: /not reported yet/ })).toBeUndefined()
@@ -1893,7 +1898,8 @@ describe('the live rows', () => {
       expect(facts.model).toBe(model.replace('[1m]', ''))
       expect(facts.ctx?.window).toBe(700_000)
       expect(facts.controls.unroute).toBeUndefined()
-      expect(facts.top?.title).toBe(facts.cache.cold ? 'Next turn starts cold' : undefined)
+      const cachedOpus = model === 'claude-opus-5-5' || model === 'opus'
+      expect(facts.top?.title).toBe(cachedOpus ? undefined : 'Next turn starts cold')
       expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.some(a => a.key === 'unroute')).toBe(false)
       if (model === 'claude-sonnet-5-5') {
         expect(facts.cache.cost).toEqual({ cold: 0.64, warm: 0.016 })
@@ -1927,7 +1933,8 @@ describe('the live rows', () => {
       expect(facts.route).toBe('')
       expect(facts.model).toBe(route.from)
       expect(facts.ctx?.window).toBe(700_000)
-      expect(facts.top?.title).toBe(route_note ? 'Route paused' : facts.cache.cold ? 'Next turn starts cold' : undefined)
+      expect(facts.cache.cold?.reason).toBe('moved')
+      expect(facts.top?.title).toBe(route_note ? 'Route paused' : 'Next turn starts cold')
       expect(facts.controls.unroute).toBeDefined()
       expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('Back to fable-5-2')
     }
@@ -2318,6 +2325,20 @@ describe('a notice and the warnings', () => {
     ['a cold next turn', { cold: true }, /^Next turn starts cold/],
   ]
 
+  test('live retry, hang and low quota outrank menus and history', () => {
+    const step = { startedAt: NOW - 45_000, contentAt: 0 }
+    expect(top({ confirm: 'switch' }, { snap: retrying(NOW, 10_000), step })?.title).toContain('retrying')
+    const snap: Snap = { ...SNAP, sessions: { s1: {
+      ...SNAP.sessions.s1!,
+      fallback: { status: 'ended', provider: 'codex', episode: 'old', source: 'claude-opus-5-5', model: 'gpt-6-sol' },
+      reminder: { episode: 'live', provider: 'claude', model: 'claude-opus-5-5', window: '5h',
+        remaining: .12, below_percent: 20, observed_at: iso(-60_000), reset_at: iso(H), valid_until: iso(H) },
+    } } }
+    expect(top({}, { snap, step })?.title).toContain('no answer for 45s')
+    expect(top({}, { snap })?.title).toBe('Low quota')
+    expect(top({ dismissedReminders: ['live'] }, { snap })?.title).toContain('gpt-6-sol')
+  })
+
   test('completed notices immediately yield to every warning, even with time left', () => {
     for (const [name, world, row] of warnings) {
       for (const notice of [HANDED, 'Switch to k•••: done', 'Switch to k•••: rejected', 'Switch to k••• · Unconfirmed. Check again.', 'Switch to k•••: the proxy restarted before confirming it']) {
@@ -2643,7 +2664,7 @@ test("the Accounts tile gives coverage and the menu shows eligible targets", asy
     providers: { claude: { ...SNAP.providers.claude!, credentials: [
       d,
       { ...k, windows: [...k.windows, fableWeek(0)] },
-      { ...k, id: 'claude-x', auth_index: '3', label: 'x•••', order: 3, windows: [...k.windows, fableWeek(0.4)] },
+      { ...k, id: 'claude-x', auth_index: '3', label: 'x•••', order: 3, limiting_window: '7d_fable', windows: [...k.windows, fableWeek(0.4)] },
     ] } },
     sessions: { s1: { ...SNAP.sessions.s1!, model: 'claude-fable-5-2', blocked: ['claude-k'] } },
   }
@@ -2654,7 +2675,7 @@ test("the Accounts tile gives coverage and the menu shows eligible targets", asy
   expect(await ui.find({ text: /Weekly · 3\/3/ })).toBeDefined()
   expect(await ui.find({ text: /next up: k•••/ })).toBeUndefined()
   await ui.press({ key: 'switch' })
-  expect((await ui.find({ key: 'to-claude-x' }))?.text).toMatch(/x••• · Weekly Fable · 60% used/)
+  expect((await ui.find({ key: 'to-claude-x' }))?.text).toMatch(/x••• · Weekly Fable · 60% used · 1m ago/)
   expect(await ui.find({ key: 'to-claude-k' })).toBeUndefined()
   expect(await ui.find({ text: /^k••• back in 2d 2h$/ })).toBeDefined()
   await ui.unmount()
@@ -3004,7 +3025,7 @@ const cjk = (text: string) => /[\u3000-\u9fff\uff00-\uffef]/.test(text)
 for (const [lang, words] of [
   ['en_US.UTF-8', {
     sending: 'Sending…',
-    restarted: 'Unconfirmed. Check status.',
+    restarted: 'Unconfirmed. Check again.',
     unanswered: 'Unconfirmed. Check status.',
     refused: 'Unconfirmed. Check status.',
     rejected: 'Not applied: the model changed. Check again.',
@@ -3016,7 +3037,7 @@ for (const [lang, words] of [
   }],
   ['zh_TW.UTF-8', {
     sending: '傳送中…',
-    restarted: '尚未確認，請查看狀態',
+    restarted: '尚未確認，請重新確認。',
     unanswered: '尚未確認，請查看狀態',
     refused: '尚未確認，請查看狀態',
     rejected: '未套用：模型已變更，請重新確認',
@@ -3356,3 +3377,84 @@ for (const [lang, last, next, stale, stop] of [
     }
   })
 }
+
+test('a failed refresh hides open targets and marks the retained pane stale', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+  await ui.press({ key: 'switch' })
+  expect(await ui.find({ key: 'to-claude-k' })).toBeDefined()
+  failure = { value: { status: 500, ok: false, headers: {}, text: '' } }
+  await clock.advance(10_000)
+  expect(await ui.find({ key: 'to-claude-k' })).toBeUndefined()
+  const pane = await $.ui.mount({
+    plugin: 'quota-band', surface: 'terminal', component: 'Pane', requestId: 'quota',
+    props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 90, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  } as never)
+  expect((await pane.find({ key: 'w-claude-d-5h' }))?.text).toContain('stale')
+  await pane.unmount()
+  await ui.unmount()
+})
+
+test('a lost session invalidates late command callbacks and personal notices', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  let end: (reply: OpEventResult<'http.fetch'>) => void = () => undefined
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+  await ui.press({ key: 'switch' })
+  failure = new Promise(resolve => { end = resolve })
+  await ui.press({ key: 'to-claude-k' })
+  await clock.advance(3_000)
+  failure = undefined
+  snapshot = { ...SNAP, sessions: {}, expected: {} }
+  await clock.advance(10_000)
+  expect((await ui.find({ key: 'notice' }))?.text).toContain('Unconfirmed')
+  expect(await ui.find({ text: /k•••/ })).toBeUndefined()
+  end({ deny: 'connection closed' })
+  snapshot = { ...SNAP, sequence: 9 }
+  await clock.advance(20_000)
+  expect(commands).toHaveLength(1)
+  await ui.unmount()
+})
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(surface + ' distinguishes a routed estimate from a binding', async ($, on) => {
+    const row = { ...SNAP.sessions.s1!, auth_id: '', served_auth_id: 'claude-d', provider: 'codex',
+      model: 'gpt-6-sol', route: { provider: 'codex', model: 'gpt-6-sol', auto: false, at: iso(0) } }
+    const cred = { ...SNAP.providers.claude!.credentials[0]!, id: 'x', label: 'x•••', limiting_window: '30d',
+      incomplete: true, windows: [{ kind: '30d', label: '30d', remaining: .3, stale: false, observed_at: iso(-780_000) }] }
+    const snap = { ...SNAP, providers: { ...SNAP.providers, codex: { health: 'healthy', credentials: [cred] } },
+      sessions: { s1: row }, expected: { codex: 'x' } }
+    stubSession(on, snap)
+    await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+    for (const working of [true, false]) {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, working) })
+      const tree = JSON.stringify(await ui.drawn())
+      expect(tree).toContain('Last d••• · expected x•••')
+      expect(tree).not.toContain('Next x•••')
+      expect(tree).toContain('13m ago')
+      expect(tree).toContain('incomplete')
+      await ui.unmount()
+    }
+  })
+}
+
+test('a pool-only response closes an unsubmitted move even if the session returns', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  stepReplies(on)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  await ui.press({ key: 'switch' })
+  await ui.press({ key: 'to-claude-k' })
+  expect(await ui.find({ key: 'yes-move' })).toBeDefined()
+  snapshot = { ...SNAP, sessions: {} }
+  await clock.advance(10_000)
+  expect(await ui.find({ key: 'yes-move' })).toBeUndefined()
+  expect(await ui.find({ text: /expected d•••/ })).toBeDefined()
+  snapshot = SNAP
+  await clock.advance(10_000)
+  expect(await ui.find({ key: 'yes-move' })).toBeUndefined()
+  expect(commands).toHaveLength(0)
+  await ui.unmount()
+})

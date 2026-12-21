@@ -171,7 +171,7 @@ def check_stage(host, name, got):
     doc = json.loads(r["stdout"])
     order = [x["account"] for x in sorted(doc["models"][0]["rows"], key=lambda x: x["order"])]
     unknown = [x for x in doc["models"][0]["rows"] if who.get(x["account"]) == "c\u2022\u2022\u2022"]
-    check(r["exit"] == 0 and order[0] == first and all(x["reading"]["status"] == "unknown" for x in unknown),
+    check(r["exit"] == 0 and order[0] == first and [x["reading"]["status"] for x in unknown] == ([] if name == "activated" else ["unknown"]),
           f"{at}: quota-pool --schema-version 2 puts {who.get(first)} first and reads c\u2022\u2022\u2022 as unknown ({len(unknown)})")
     r = got[f"{name} client quota-pool session"]
     doc = json.loads(r["stdout"])
@@ -180,11 +180,17 @@ def check_stage(host, name, got):
 
     r = got[f"{name} client quota-session show"]
     lines = r["stdout"].splitlines()
-    targets = [c for c in session['pool']['claude']['credentials'] if c['label'] != served and
-               not c.get('unavailable') and not c.get('same_as') and c['id'] not in session['session'].get('blocked', [])]
-    check(r['exit'] == 0 and served in lines[0] and 'opus-5-5' in lines[0]
-          and all(f"switch {c['id']} --session '{SESSION}'" in r['stdout'] for c in targets)
-          and SENT not in r['stdout'], f"{at}: quota-session show: {served} and eligible targets")
+    available = {
+        "activated": "ab", "B listed before A": "abc", "B low": "ac",
+        "Fable used up on both": "ac", "both used up": "c", "every account resting": "abc",
+    }[name]
+    current = {"claude-one.json": "a", "claude-two.json": "b", "claude-three.json": "c"}[got[f"{name} served"]]
+    ids = {label: key for key, label in who.items()}
+    expected = sorted(f"quota-session switch {ids[letter + '•••']} --session '{SESSION}'"
+                      for letter in available if letter != current)
+    actual = sorted(line[line.index('quota-session switch'):] for line in lines if 'quota-session switch' in line)
+    check(r['exit'] == 0 and served == current + '•••' and served in lines[0] and 'opus-5-5' in lines[0] and actual == expected
+          and SENT not in r['stdout'], f"{at}: quota-session show: {served}, expected {expected}, got {actual}")
     r = got[f"{name} client quota-session gemini"]
     check(r["exit"] == 2 and not r["paths"] and "Gemini request shows in the Usage page" in r["stderr"],
           f"{at}: quota-session refuses a Gemini session before asking anything")
