@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Selectors bind each caller scope seen on authenticated native service to a random local name, a
+// Selectors bind each caller scope verified by a Claude main success to a random local name, a
 // selector, one to one: a payer rule then names a principal without holding anything derived from
 // its key. A selector grants nothing by itself, never follows a key that changes, and is never
 // bound again. Only the state file keeps the association, by a hash of the host's caller scope, in
@@ -29,7 +29,7 @@ type selectorEntry struct {
 
 // SelectorListing is what management may show of a selector: the selector itself, its trusted
 // label where the host has one ("" for none: never an invented name) and when it last served an
-// authenticated request, a hint that identifies nothing.
+// successful main turn, a hint that identifies nothing.
 type SelectorListing struct {
 	Selector    string    `json:"selector"`
 	Label       string    `json:"label,omitempty"`
@@ -53,7 +53,7 @@ func scopeHash(scope string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Seen records an authenticated native request under scope: the first one under a scope mints its
+// Seen records a verified Claude main success under scope: the first one under a scope mints its
 // selector. It tells whether the store changed.
 func (x *Selectors) Seen(scope string, at time.Time) bool {
 	if scope == "" {

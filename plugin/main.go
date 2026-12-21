@@ -292,7 +292,7 @@ func pick(raw []byte) (out []byte, err error) {
 	}
 	canonical, _ := req.Options.Metadata["canonical_session_id"].(string)
 	parent, _ := req.Options.Metadata["parent_session_id"].(string)
-	// From CLIProxyAPI 8.1 a pick names its execution: the request id its interception carried.
+	// Only a request id carried by this pick can join it (proven on 8.1.23).
 	requestID, _ := req.Options.Metadata["request_id"].(string)
 	scope, _ := req.Options.Metadata[cliproxyexecutor.CallerScopeMetadataKey].(string)
 	defer func() {
@@ -800,8 +800,8 @@ func resourceResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 	var cmd core.Command
 	var choice *core.Command
 	if raw := headerText(req.Headers, "X-Band-Command"); raw != "" && json.Unmarshal([]byte(raw), &cmd) == nil && cmd.Session == session {
-		if cmd.Action == core.ExtraUsageAction || cmd.Action == core.UseOffer || cmd.Action == core.KeepModel {
-			if mayName && cmd.Action != core.ExtraUsageAction {
+		if cmd.Action == core.ExtraUsageAction || cmd.Action == core.CancelPreference || cmd.Action == core.UseOffer || cmd.Action == core.KeepModel {
+			if mayName && (cmd.Action == core.UseOffer || cmd.Action == core.KeepModel) {
 				var read bool
 				cmd.OfferRegistry, read = readRegistry()
 				cmd.OfferUnread = !read
@@ -837,6 +837,17 @@ func ownedResponse(req pluginapi.ManagementRequest) ([]byte, error) {
 	// Only the session this key owns takes its companion's project, under the id its requests named
 	// it by: a Claude Code id shaped as a Codex thread's ("codex:…") would name that thread instead.
 	if doc.Session != nil {
+		// The pool and footer read this resource too. Including preference
+		// controls is opt-in and never changes the owner check.
+		switch headerText(req.Headers, "X-Quota-Preference") {
+		case "identify":
+		case "view":
+			if doc.Session.ExtraOffer != nil {
+				doc.Session.ExtraOffer.Selector = ""
+			}
+		default:
+			doc.Session.ExtraOffer, doc.Session.ExtraChoice = nil, nil
+		}
 		if raw := core.RawSession(doc.Session.ID); !strings.HasPrefix(doc.Session.ID, "claude:") || !strings.Contains(raw, ":") {
 			noteCompanionSession(raw, req.Headers, time.Now())
 		}

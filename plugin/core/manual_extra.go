@@ -1,12 +1,14 @@
 package core
 
 import (
+	"slices"
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 const (
+	CancelPreference = "cancel_preference"
 	ExtraUsageAction = "extra_usage"
 	ExtraUsageManual = "manual"
 	manualIncluded   = "included_service"
@@ -16,10 +18,30 @@ const (
 // ExtraChoice is the owner's view of the last conditional command. The immutable
 // acknowledgement answers duplicates even after the choice closes.
 type ExtraChoice struct {
+	Account    string    `json:"account"`
+	Model      string    `json:"model"`
 	CommandID  string    `json:"command_id"`
 	Status     string    `json:"status"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	ReasonCode string    `json:"reason_code,omitempty"`
+}
+
+func (cmd Command) preference() bool {
+	return cmd.Action == ExtraUsageAction || cmd.Action == CancelPreference
+}
+
+// Cancellation competes with reservation under the same state lock. Never
+// cancel a newer choice, even one for the exact same model and account.
+func (sess *session) cancelPreference(cmd OwnedCommand, now time.Time) string {
+	sess.expireChoice(now)
+	c := sess.lastChoice()
+	if c == nil || c.choice.Status != "pending" || cmd.ChoiceID != c.cmd.CommandID ||
+		cmd.Account != c.cmd.Account || cmd.Model != c.cmd.Model ||
+		*cmd.Generation != sess.Generation || *cmd.Generation != *c.cmd.Generation {
+		return OwnedStale
+	}
+	sess.closeChoice("cancelled")
+	return ""
 }
 
 func (sess *session) lastChoice() *ownedCommand {
@@ -46,7 +68,7 @@ func (s *State) revalidateChoicesLocked() {
 		if c == nil || c.choice.Status != "pending" && c.execution == nil {
 			continue
 		}
-		e := extraEval{exec: &execution{identity: RouteIdentity{Scope: sess.Principal}}, models: []string{c.cmd.model}}
+		e := extraEval{exec: &execution{identity: RouteIdentity{Scope: sess.Principal}}, models: []string{c.cmd.Model}}
 		if c.execution != nil {
 			e.exec = c.execution
 			e.models = e.exec.models()
@@ -79,24 +101,23 @@ func (s *State) manualRules(reference string) []policy.PayerRule {
 func (s *State) acceptExtraLocked(root string, sess *session, c *ownedCommand, now time.Time) string {
 	cmd := c.cmd
 	provider, model := s.nextLocked(root, sess)
+	route, _ := s.routeOfLocked(root, sess.RequestedModel)
+	offer := s.bandExtraLocked(sess, &SessionView{Provider: provider, Model: model, RequestedModel: sess.RequestedModel, Route: &route}, now)
 	switch {
-	case cmd.boot != s.bootID || *cmd.Generation != sess.Generation:
+	case cmd.BootID != s.bootID || *cmd.Generation != sess.Generation:
 		return OwnedStale
-	case cmd.Account == "" || model == "" || cmd.model != model:
+	case cmd.ChoiceID != "" || cmd.Account == "" || offer.Model == "" || cmd.Model != offer.Model:
 		return OwnedInvalid
+	case !slices.Contains(offer.Targets, cmd.Account):
+		return OwnedUnavailable
 	case provider != "claude":
 		return OwnedOtherSide
 	}
-	for id, cred := range s.creds {
+	for id := range s.creds {
 		if opaqueID(id) != cmd.Account {
 			continue
 		}
 		c.reference = s.servingIDs[id].reference
-		e := extraEval{qualified: true, models: []string{model}, exec: &execution{identity: RouteIdentity{Scope: sess.Principal}}}
-		e.rules, e.check = s.coverLocked(s.manualRules(c.reference), e)
-		if !s.authorizedLocked(e, cred, now) || !cred.refusedAt.IsZero() {
-			return OwnedUnavailable
-		}
 		sess.closeChoice("superseded")
 		return ""
 	}
@@ -105,13 +126,13 @@ func (s *State) acceptExtraLocked(root string, sess *session, c *ownedCommand, n
 
 // pendingPayerLocked is conditional on the host offering the chosen account.
 // It grants no authority to a pick. The first joined pick checks again.
-func (s *State) pendingPayerLocked(in walkInput, now time.Time) bool {
+func (s *State) pendingPayerLocked(in walkInput, seats []Ranked, now time.Time) bool {
 	id := in.identity
 	sess := s.sessions[id.Root]
 	c := sess.lastChoice()
 	if c == nil || c.choice.Status != "pending" || !now.Before(c.ack.ExpiresAt) ||
 		!id.Main() || id.Protocol != "claude" || id.Scope != sess.Principal || sess.ambiguous ||
-		*c.cmd.Generation != sess.Generation || c.cmd.model != in.model {
+		*c.cmd.Generation != sess.Generation || c.cmd.Model != in.model {
 		return false
 	}
 	x := &execution{identity: id, requested: in.model, model: in.model, facts: in.facts}
@@ -120,9 +141,9 @@ func (s *State) pendingPayerLocked(in walkInput, now time.Time) bool {
 		return false
 	}
 	e.rules, e.check = s.coverLocked(s.manualRules(c.reference), e)
-	for key, cred := range s.creds {
-		if c.cmd.Account == opaqueID(key) && s.servingIDs[key].reference == c.reference {
-			return s.authorizedLocked(e, cred, now) && cred.refusedAt.IsZero()
+	for _, seat := range seats {
+		if c.cmd.Account == opaqueID(seat.ID) && s.servingIDs[seat.ID].reference == c.reference {
+			return s.authorizedLocked(e, seat.cred, now) && seat.cred.refusedAt.IsZero()
 		}
 	}
 	return false
@@ -154,7 +175,7 @@ func (s *State) reserveChoiceLocked(root string, in InterceptInput, now time.Tim
 		sess.closeChoice(OwnedStale)
 	case x.routed:
 		sess.closeChoice(ExtraVariant)
-	case c.cmd.model != in.Model && c.cmd.model != in.RequestedModel:
+	case c.cmd.Model != in.Model && c.cmd.Model != in.RequestedModel:
 		sess.closeChoice(ExtraUncovered)
 	default:
 		// Without a joined pick we know nothing about the host offer.
@@ -179,7 +200,7 @@ func (s *State) manualPickLocked(sess *session, e extraEval, ranked []Ranked, no
 	if e.manual.ExtraCheck != nil {
 		return nil, e.manual.ReasonCode
 	}
-	if e.exec.model != c.cmd.model || e.exec.routed {
+	if e.exec.model != c.cmd.Model || e.exec.routed {
 		return nil, ExtraVariant
 	}
 	e.rules, e.check = s.coverLocked(s.manualRules(c.reference), e)
@@ -193,8 +214,8 @@ func (s *State) manualPickLocked(sess *session, e extraEval, ranked []Ranked, no
 		if s.servingIDs[r.ID].reference != c.reference || !s.authorizedLocked(e, r.cred, now) || !r.cred.refusedAt.IsZero() {
 			return nil, OwnedUnavailable
 		}
-		if !ranked[0].Blocked {
-			return nil, manualIncluded
+		if why := includedReason(ranked, now); why != "" {
+			return nil, why
 		}
 		return &ranked[i], "claimed"
 	}

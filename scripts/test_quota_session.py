@@ -24,6 +24,7 @@ KEY = 'made-up-session-key-' + 'Q' * 12
 SESSION = 'claude:made-up-session'
 BASE = '/v0/resource/plugins/quota-pilot/'
 
+modes = []
 seen = []  # (path, Authorization, X-Quota-Session, the command it carried) of each request
 told = []  # (path, X-Quota-Project, X-Quota-Repo) of each request, unescaped
 answers = {}  # path -> (status, body or a function of the command)
@@ -31,6 +32,7 @@ answers = {}  # path -> (status, body or a function of the command)
 
 class Stub(BaseHTTPRequestHandler):
     def do_GET(self):
+        modes.append(self.headers.get('X-Quota-Preference'))
         raw = self.headers.get('X-Quota-Session-Command')
         command = json.loads(unquote(raw)) if raw else None
         seen.append((self.path, self.headers.get('Authorization'), self.headers.get('X-Quota-Session'), command))
@@ -86,6 +88,7 @@ def doc(generation=0, on=A, stop=None, ack=None, pool=None):
 def run(*args, env=None, tty_answer=None, cwd=None):
     """Runs quota-session with only the environment given (and PATH, HOME), in cwd when given; at a
     terminal when tty_answer is given, typing it at the question."""
+    modes.clear()
     seen.clear()
     told.clear()
     full = {'PATH': os.environ['PATH'], 'HOME': HOME}
@@ -322,6 +325,76 @@ for bad in ('claude:', 'claude:bad id', 'codex:' + 'x' * 241, 'kimi:x'):
     code, _, err = run('show', '--session', bad)
     check(code == 2 and 'claude:<session id> or codex:<thread id>' in err and 'Gemini' not in err, f'format hint for {bad!r}: {err!r}')
 
+# The two commands share the session endpoint and its conditional receipt.
+def preference_reply(command):
+    d = doc(4)
+    v = d['session']
+    v['extra_offer'] = {'selector': 'sel-' + 'e' * 24, 'model': v['model'],
+                        'reason_code': 'conditional', 'targets': [B]}
+    issued = datetime.datetime.fromisoformat(d['generated_at'].replace('Z', '+00:00'))
+    deadline = (issued + datetime.timedelta(minutes=10)).isoformat()
+    choice = {'command_id': 'earlier', 'status': 'pending', 'expires_at': deadline,
+              'account': B, 'model': v['model']}
+    if cancelling:
+        v['extra_choice'] = choice
+    if command:
+        ack = {**command, 'status': 'applied', 'at': d['generated_at']}
+        d['ack'] = ack
+        v['extra_choice'] = choice
+        if cancelling:
+            choice.update(status='closed', reason_code='cancelled')
+        else:
+            ack.update(reason='conditional', expires_at=choice['expires_at'])
+            choice.update(command_id=command['command_id'])
+        if mismatch == 'boot':
+            d['boot_id'] = 'restarted'
+        elif mismatch == 'expiry':
+            choice['expires_at'] = ack['expires_at'] = iso(1800)
+        elif mismatch == 'stale':
+            ack.update(status='rejected', reason='stale_generation')
+        elif mismatch:
+            ack[mismatch] = 'different'
+    return d
+
+
+answers[BASE + 'session'] = (200, preference_reply)
+for cancelling in (False, True):
+    args = ['cancel-preference'] if cancelling else ['prefer', B]
+    args += ['--session', SESSION]
+    mismatch = ''
+    code, out, err = run(*args)
+    check(code == 2 and 'terminal' in err and not seen, 'pipe must not act')
+    code, out, err = run(*args, tty_answer=b'\n')
+    check(code == 1 and len(seen) == 1 and seen[0][-1] is None and '[y/N]' in out, 'default No')
+    for mismatch in ['boot', 'command_id', 'account', 'action', 'generation', 'model', 'at', 'stale',
+                     'choice_id' if cancelling else 'expiry', '']:
+        code, out, err = run(*args, tty_answer=b'yes\n')
+        check(modes == ['view', 'view'] and len(seen) == 2 and seen[-1][0] == BASE + 'session' and KEY not in out + err, 'one submission')
+        if len(seen) != 2:
+            continue
+        sent = seen[-1][-1]
+        check(sent['session'] == SESSION and sent['boot_id'] == 'b' and sent['generation'] == 4 and
+              sent['model'] == 'claude-opus-5-5' and sent['account'] == B and
+              (sent.get('choice_id') == 'earlier' if cancelling else sent['action'] == 'extra_usage'), 'wrong target')
+        check('claude-opus-5-5' in out and 'b•••' in out and (cancelling or 'may charge' in out), 'uninformed prompt')
+        check(code == (1 if mismatch == 'stale' else 3 if mismatch else 0), f'{mismatch} exit {code}: {out}')
+        if not mismatch:
+            check('Cancelled' in out if cancelling else 'Pending' in out and 'expires' in out, 'missing result')
+    code, out, err = run('identify', '--session', SESSION)
+    check(modes == ['identify'] and code == 0 and 'sel-' + 'e' * 24 in out and seen[0][-1] is None, 'identify')
+    code, out, err = run('show', '--session', SESSION)
+    check(modes == ['view'] and 'sel-' not in out and ('Pending' in out if cancelling else f'prefer {B}' in out), 'passive result')
+
+closed = preference_reply(None)
+closed['session']['extra_choice'].update(status='closed', reason_code='included_service')
+answers[BASE + 'session'] = (200, closed)
+for locale, message in [('en', 'Skipped · Included quota available'), ('zh_TW', '已略過 · 尚有方案額度'),
+                        ('zh_CN', '已跳过 · 套餐仍有额度'), ('ru', 'Пропущено · Доступна квота тарифа')]:
+    code, out, err = run('show', '--session', SESSION, env={**ENV, 'LANG': locale})
+    check(code == 0 and message in out and 'sel-' not in out and 'included_service' not in out and
+          modes == ['view'] and seen[0][-1] is None, f'closed result in {locale}: {out!r}')
+
+
 # The project goes only when QUOTA_SESSION_PROJECT=1 asks, only to the session resource, and only
 # as a repository's name (a worktree's main repository) and its remote without credentials: never a
 # path, a title or a folder outside a repository. A made-up repository in this run's own folder.
@@ -370,6 +443,13 @@ first = p.stdout.readline() + p.stdout.readline()
 p.send_signal(signal.SIGINT)
 check(p.wait(timeout=10) == 0 and first.decode().endswith(f'{SESSION} · opus-5-5 · on a•••  (generation 0)\n'), f'watch: {first!r}')
 
+answers[BASE + 'session'] = (200, closed)
+p = subprocess.Popen([sys.executable, SCRIPT, 'watch', '--session', SESSION],
+                     env={'PATH': os.environ['PATH'], **ENV}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+first = b''.join(p.stdout.readline() for _ in range(3))
+p.send_signal(signal.SIGINT)
+check(p.wait(timeout=10) == 0 and b'Skipped' in first and modes[-1] == 'view' and seen[-1][-1] is None,
+      f'watch preference: {first!r}')
 server.shutdown()
 if failures:
     sys.exit(f'{len(failures)} failed')

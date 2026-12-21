@@ -1409,8 +1409,8 @@ describe('Settings follows the running status the Ledger shows', () => {
     },
     {
       problem: { path: 'policy.claude_extra_usage[1].automatic', code: 'expected_boolean' },
-      en: 'Claude extra usage › entry 2 › Automatic preference · Expected true or false. Write one of them.',
-      zh: 'Claude 額外用量 › 第 2 項 › 自動接手 · 這裡只能填 true 或 false。',
+      en: 'Claude extra usage › entry 2 › Allow automatic preference · Expected true or false. Write one of them.',
+      zh: 'Claude 額外用量 › 第 2 項 › 允許自動優先使用 · 這裡只能填 true 或 false。',
     },
     {
       problem: { path: 'policy.transfer.mode', code: 'invalid_choice' },
@@ -1425,13 +1425,13 @@ describe('Settings follows the running status the Ledger shows', () => {
     },
     {
       problem: { path: 'policy.claude_extra_usage[0].account_reference', code: 'invalid_name' },
-      en: 'Claude extra usage › entry 1 › Verified account · Not an account reference. Choose the account in Settings, or copy its reference from the Ledger.',
-      zh: 'Claude 額外用量 › 第 1 項 › 已驗證帳號 · 不是帳號識別碼。請在設定頁選擇帳號，或從帳本複製它的識別碼。',
+      en: 'Claude extra usage › entry 1 › Account · Not an account reference. Choose the account in Settings, or copy its reference from the Ledger.',
+      zh: 'Claude 額外用量 › 第 1 項 › 帳號 · 不是帳號識別碼。請在設定頁選擇帳號，或從帳本複製它的識別碼。',
     },
     {
       problem: { path: 'policy.claude_extra_usage[0].payer_scope', code: 'invalid_name' },
-      en: 'Claude extra usage › entry 1 › Caller selector · Not a caller selector. Choose the caller in Settings.',
-      zh: 'Claude 額外用量 › 第 1 項 › 呼叫端選擇器 · 不是呼叫端選擇器。請在設定頁選擇呼叫端。',
+      en: 'Claude extra usage › entry 1 › Verified client · Choose a verified client in Settings.',
+      zh: 'Claude 額外用量 › 第 1 項 › 已驗證的用戶端 · 請在設定中選擇已驗證的用戶端。',
     },
   ];
   for (const language of ['en', 'zh-TW'] as const)
@@ -1924,20 +1924,17 @@ describe('Claude extra usage in Settings', () => {
   test('only the chosen scope reaches a draft, with separate permissions and no write', async () => {
     payerSupport = true;
     const page = await openSettings();
-    expect(Boolean(byText(document, 'Add Claude extra usage rule'))).toBe(false);
+    expect(Boolean(byText(document, 'Add rule'))).toBe(true);
     expect(lastBody('validate').policy).toEqual(running);
     expect(calls.some((call) => call.path.endsWith('/selectors'))).toBe(false);
     await findPayers(page);
-    const add = byText(document, 'Add Claude extra usage rule')!;
+    const add = byText(document, 'Add rule')!;
     expect(add).toBeTruthy();
     await page.run(() => add.click());
     await settle(400);
     expect(document.activeElement).toBe(payer('model'));
-    expect(document.body.textContent).toContain('8.1.23');
-    expect(document.body.textContent).toContain('betas and speed');
+    expect(document.body.textContent).toContain('Identify this client');
     expect(document.body.textContent).toContain('Studio');
-    expect(document.body.textContent).toContain('Unlabeled');
-    expect(document.body.textContent).toContain('2026-12-19');
     expect((payer('payer_scope') as HTMLSelectElement).value).toBe('');
     await page.run(() => choose(payer('model'), FABLE));
     await settle();
@@ -1977,15 +1974,15 @@ describe('Claude extra usage in Settings', () => {
       },
     ];
     const page = await openSettings();
-    expect(document.body.textContent).toContain('Inactive. No verified association');
+    expect(document.body.textContent).toContain('Choose a verified client.');
     expect((payer('manual') as HTMLButtonElement).disabled).toBe(true);
-    expect((payer('automatic') as HTMLButtonElement).disabled).toBe(true);
+    expect((payer('automatic') as HTMLButtonElement).disabled).toBe(false);
     await page.run(() => choose(payer('payer_scope'), selector));
     expect(payer('automatic').getAttribute('aria-checked')).toBe('false');
-    expect(document.body.textContent).toContain('Both off in the running policy');
+    expect(document.body.textContent).toContain('No active permission');
     await page.run(() => payer('manual').click());
     await page.run(() => byText(document, 'Discard')!.click());
-    expect(document.body.textContent).toContain('Inactive. No verified association');
+    expect(document.body.textContent).toContain('Choose a verified client.');
     expect((payer('payer_scope') as HTMLSelectElement).value).toBe(payerRows[0].payer_scope);
     expect(writes()).toEqual([]);
     page.unmount();
@@ -1994,20 +1991,20 @@ describe('Claude extra usage in Settings', () => {
   test('compiler errors focus the first field across sections, including a duplicate row', async () => {
     payerSupport = true;
     const page = await openSettings();
-    expect(Boolean(byText(document, 'Add Claude extra usage rule'))).toBe(false);
+    expect(Boolean(byText(document, 'Add rule'))).toBe(true);
     expect(lastBody('validate').policy).toEqual(running);
     expect(calls.some((call) => call.path.endsWith('/selectors'))).toBe(false);
     await findPayers(page);
-    const add = byText(document, 'Add Claude extra usage rule')!;
+    const add = byText(document, 'Add rule')!;
     await page.run(() => add.click());
     await settle(400);
     expect(errorOf(payer('account_reference').id).invalid).toBe(true);
-    expect(errorOf(payer('payer_scope').id).error).toContain('Caller selector');
+    expect(errorOf(payer('payer_scope').id).error).toContain('Verified client');
     await page.run(() => byText(document, 'Quota and waiting')!.click());
     await page.run(() => byText(document, 'Go to the first of 3 problems')!.click());
     expect(document.activeElement).toBe(payer('model'));
     for (const i of [0, 1]) {
-      if (i) await page.run(() => byText(document, 'Add Claude extra usage rule')!.click());
+      if (i) await page.run(() => byText(document, 'Add rule')!.click());
       await page.run(() => choose(payer('model', i), FABLE));
       await settle();
       await page.run(() => choose(payer('account_reference', i), 'acc_lab'));
@@ -2040,7 +2037,7 @@ describe('Claude extra usage in Settings', () => {
     const page = await openSettings();
     await findPayers(page);
     for (let i = 0; i < 4; i++)
-      await page.run(() => byText(document, 'Add Claude extra usage rule')!.click());
+      await page.run(() => byText(document, 'Add rule')!.click());
     for (const i of [0, 3]) {
       await page.run(() => choose(payer('model', i), FABLE));
       await settle();
@@ -2051,7 +2048,7 @@ describe('Claude extra usage in Settings', () => {
     // Rows 1 and 2 are blank and alike, but a row with its own problem is never compared.
     expect(errorOf(payer('model', 3).id).error).toContain('already have a rule');
     expect(errorOf(payer('model', 2).id).error).toBe(
-      'Exact Claude model · Not a valid name. Use the full model or provider name, without spaces.'
+      'Choose model · Not a valid name. Use the full model or provider name, without spaces.'
     );
     for (const n of [3, 2]) await page.run(() => byText(document, `Remove rule ${n}`)!.click());
     await settle(400);
@@ -2091,7 +2088,7 @@ describe('Claude extra usage in Settings', () => {
       search.dispatchEvent(new Event('keyup', { bubbles: true }));
     });
     expect(payer('model')).not.toBeNull();
-    expect(byText(document, 'Exact Claude model · 1')).toBeUndefined();
+    expect(byText(document, 'Choose model · 1')).toBeUndefined();
     page.unmount();
   });
 
@@ -2118,9 +2115,9 @@ describe('Claude extra usage in Settings', () => {
     payerRows = [runningRule()];
     const page = await openSettings();
     const text = document.body.textContent;
-    expect(text).toContain("Could not read this model's verified accounts");
+    expect(text).toContain("Account list unavailable");
     expect(text).not.toContain('Choose a verified account');
-    expect((payer('automatic') as HTMLButtonElement).disabled).toBe(true);
+    expect((payer('automatic') as HTMLButtonElement).disabled).toBe(false);
     page.unmount();
   });
 
@@ -2130,9 +2127,16 @@ describe('Claude extra usage in Settings', () => {
     payerRows = [runningRule()];
     const page = await openSettings();
     const text = document.body.textContent;
-    expect(text).toContain('Could not read the selector listing');
-    expect(text).not.toContain('Inactive. No verified association');
+    expect(text).toContain('Client list unavailable');
+    await page.run(() => payer('automatic').click());
+    await settle(400);
+    expect(lastBody('validate').policy.claude_extra_usage?.[0].automatic).toBe(false);
     expect((payer('automatic') as HTMLButtonElement).disabled).toBe(true);
+    selectorsDown = false;
+    await page.run(() => byText(document, 'Retry')!.click());
+    await settle();
+    expect(text).not.toContain('Choose a verified client.');
+    expect((payer('automatic') as HTMLButtonElement).disabled).toBe(false);
     page.unmount();
   });
 });

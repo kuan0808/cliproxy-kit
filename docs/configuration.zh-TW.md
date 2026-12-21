@@ -82,7 +82,9 @@ plugins:
 
 #### Claude 額外用量
 
-在 `claude_extra_usage` 選取確切的 Claude 標準模型、`account_reference` 和呼叫端的 `payer_scope`，並設定 `mode: standard`。`manual` 和 `automatic` 預設都關閉。只有候選帳號的方案額度全部用完，且最新讀數確認額外用量還有剩，才會優先選取付費帳號。擁有者按下「優先使用」後只適用於下一輪，10 分鐘後失效。即使兩項權限都關閉，Claude 仍可能收費。重新載入遭拒時，偏好會暫停到下次成功套用為止。設定頁會把規則留在草稿中，儲存時一併寫回。
+成功完成一輪主要對話後，在額度列的「Switch」選擇「辨識這個用戶端」，或執行 `quota-session identify --session claude:ID`。到 Claude 設定新增規則，在「已驗證的用戶端」比對代號（`payer_scope`），選取完整的模型名稱和帳號（`account_reference`），保留 `mode: standard`。`claude_extra_usage` 的「允許單次指定」（`manual`）和「允許自動優先使用」（`automatic`）預設都關閉。變更模型、帳號或用戶端會清除兩項授權。查詢失敗時仍可停用或移除規則。
+
+[單次指定](clients.zh-TW.md#在終端機裡)只限下一輪，10 分鐘後失效。兩項權限都需要最新讀數確認所有候選帳號的方案額度都已用完，且指定帳號還有額外用量。即使兩項權限都關閉，Claude 仍可能收費。重新載入遭拒時，偏好會暫停到下次成功套用為止。設定頁會把規則留在草稿中，儲存時一併寫回。
 
 > [!IMPORTANT]
 > 額外用量偏好只在 CLIProxyAPI 8.1.23 上驗證過。8.0.66 到 8.0.69 的挑選不帶 request id，偏好在那裡不會生效，session 會說明原因（`extra_pick_unjoined`）。只有在 proxy 的設定不改動 Claude 請求的模型、beta 和速度時才支援：`anthropic-beta-append`、`anthropic-beta-strip`、`payload`、`oauth-model-alias` 和 `server-side-fallback` 會在選定帳號後改寫請求，quota-pilot 看不到這些改動，已涵蓋的請求可能因此用到規則沒列出的模型或 context 大小。詳見[付費規則](architecture.md#payer-rules)。

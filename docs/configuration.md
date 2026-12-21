@@ -133,11 +133,16 @@ Switching modes preserves your draft until you save. Saving `manual` or `off` cl
 
 #### Claude extra usage
 
-In `claude_extra_usage`, select an exact standard Claude model, an `account_reference` and
-a caller selector for `payer_scope`. Set `mode: standard`. Both `manual` and `automatic`
-default to false. A rule can prefer a payer only with fresh evidence of extra usage left
-after every offered account has used up its included quota. The owner's one-turn **Prefer**
-choice expires after ten minutes. Claude can charge even with both permissions off.
+After one successful main turn, use **Switch** then **Identify this client** in the band
+or run `quota-session identify --session claude:ID`. In Claude settings choose **Add rule**.
+Match **Verified client** to that reference (`payer_scope`), select the exact model and account
+(`account_reference`) and leave `mode: standard`. Each row of `claude_extra_usage` starts with
+**Allow once** (`manual`) and **Allow automatic preference** (`automatic`) off. Changing any
+identity clears both grants. You can disable or remove a rule even while lookup fails.
+
+[Prefer](clients.md#in-a-terminal) reserves one turn for up to ten minutes. Both permissions
+require fresh evidence of extra usage left and exhausted included quota on all offered accounts.
+Claude can charge even with both permissions off.
 A rejected reload suspends payer preferences until a valid reload. Settings keeps the rules in
 the draft, so saving writes them back.
 

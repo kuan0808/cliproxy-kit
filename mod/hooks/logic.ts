@@ -537,7 +537,11 @@ export function settlePending(pending: readonly Pending[], snap: Snap | null, no
         : { text: offerFailure(p.offer.locale, valid ? ack?.reason : 'unknown'), isError: true }
     } else if (ack && extra) {
       // The owner's live choice, never a replayed acknowledgement, says what is pending.
-      notice = ack.status === 'applied' && ack.reason === 'conditional'
+      const r = p.receipt
+      const matches = r && snap?.boot_id === p.boot && ack.session === r.session &&
+        ack.action === r.action && ack.account === r.fields.auth_id && ack.model === r.fields.model &&
+        ack.generation === r.generation && ack.choice_id === r.fields.choice_id
+      notice = matches && ack.status === 'applied' && (r.action === 'cancel_preference' || ack.reason === 'conditional')
         ? { text: '', isError: false }
         : { text: extra.refused, isError: true }
     } else if (ack) {

@@ -33,7 +33,7 @@
 
 - **保留 prompt 快取。** 新 session 和 review 預設優先選用每週額度最快重置的就緒帳號，盡量留在同一個帳號。
 - **看懂變化。** 依專案和 session 查看用量。變更路由前，先比較目前設定和 policy 草稿各自預估會選哪個帳號。
-- **在終端機操作。** 用 [`quota-session`](docs/clients.zh-TW.md#在終端機裡) 查看一個 session 或切換帳號。用 [`quota-pool`](docs/clients.zh-TW.md#給-agent-用) 讓 agent 判斷模型的額度是否足夠。
+- **在終端機操作。** 用 [`quota-session`](docs/clients.zh-TW.md#在終端機裡) 查看對話、切換帳號，或指定下一輪優先使用的 Claude 帳號。用 [`quota-pool`](docs/clients.zh-TW.md#給-agent-用) 讓 agent 判斷模型的額度是否足夠。
 
 <table>
   <tr>
@@ -170,7 +170,7 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 
 ### 在終端機裡
 
-[安裝 `quota-session`](docs/clients.zh-TW.md#在終端機裡) 後，用 `show`、`watch` 查看自己擁有的 session，或在兩輪之間用 `switch` 切換帳號。切換時要先確認，且只能選同一供應商的帳號。`quota-pool --session` 會以 JSON 回傳 session 資料。[Codex 選用的狀態列](docs/clients.zh-TW.md#在-codex-的狀態列)只供查看。
+[安裝 `quota-session`](docs/clients.zh-TW.md#在終端機裡) 後，用 `show`、`watch` 查看自己擁有的 session，或在兩輪之間用 `switch` 切換帳號。切換時要先確認，且只能選同一供應商的帳號。用 `prefer` 指定下一輪優先使用的 Claude 帳號，帳號 ID 請從 `show` 的可指定清單選取。用 `cancel-preference` 取消單次指定。兩個指令都需要在終端機確認，直接按 Enter 就會放棄操作。`quota-pool --session` 會以 JSON 回傳 session 資料。[Codex 選用的狀態列](docs/clients.zh-TW.md#在-codex-的狀態列)只供查看。
 
 ## 設定
 
@@ -182,7 +182,7 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 
 在「設定」選擇模型，用新 session 或使用中的 session 預覽下一輪。可以查看預計選用的帳號、套用的規則，以及對話還能不能容納回覆。預覽會比較草稿和使用中的設定，不會切換帳號或模型。
 
-[設定帳號順序、替代模型清單、重試、暫停與額度列](docs/configuration.zh-TW.md#設定)。在「設定」搜尋 `claude_extra_usage` 就能草擬 Claude 額外用量的付費規則，等 proxy 載入檔案才會生效。兩項權限預設都關閉。規則可允許自動挑選，也可讓已驗證的 session 擁有者[在額度列按「優先使用」指定一次偏好](docs/architecture.md#manual-extra-usage)。啟用前請先[確認計費與主機限制](docs/architecture.md#payer-rules)。
+[設定帳號順序、替代模型清單、重試、暫停與額度列](docs/configuration.zh-TW.md#設定)。用 Claude 成功完成一輪對話後，執行 `quota-session identify --session claude:ID`，或在額度列的「Switch」選擇「辨識這個用戶端」。在「設定」的「Claude 額外用量」新增規則，選擇模型、帳號和相符的用戶端。開啟「允許單次指定」後，就能[在額度列或終端機指定下一輪的帳號](docs/architecture.md#manual-extra-usage)。「允許自動優先使用」可獨立開啟。兩項權限預設都關閉。啟用前請先[確認計費與主機限制](docs/architecture.md#payer-rules)。
 
 ## 更新與移除
 

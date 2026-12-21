@@ -56,8 +56,8 @@ export type SnapSession = {
     below_percent: number; observed_at: string; reset_at: string; valid_until: string
   }
   generation?: number
-  extra_offer?: { selector?: string; targets?: string[]; reason_code?: string; chosen?: string }
-  extra_choice?: { command_id: string; status: string; expires_at?: string; reason_code?: string }
+  extra_offer?: { model?: string; selector?: string; targets?: string[]; reason_code?: string; chosen?: string }
+  extra_choice?: { account?: string; model?: string; command_id: string; status: string; expires_at?: string; reason_code?: string }
   provider: string
   model: string
   requested_model?: string
@@ -125,7 +125,7 @@ export type SnapRetry = {
   try_started_at?: string
 }
 
-export type SnapAck = { expires_at?: string; generation?: number; command_id: string; session?: string; status: string; reason?: string; at: string }
+export type SnapAck = { action?: string; account?: string; model?: string; choice_id?: string; expires_at?: string; generation?: number; command_id: string; session?: string; status: string; reason?: string; at: string }
 
 export type Snap = {
   schema_version: number
@@ -169,6 +169,7 @@ export type SnapStop = {
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
 export type SessionInfo = {
+  clientLocale?: 'en' | 'zh-TW' | 'zh-CN' | 'ru'
   zhTW?: boolean
   id: string
   model: string
@@ -222,7 +223,8 @@ export type CacheInfo = {
 export type Pending = {
   offer?: NonNullable<Move['offer']>
   /** An extra usage choice, told in the locale of the row it was chosen on. */
-  extra?: 'en' | 'zh-TW'
+  receipt?: { action: string; session: string; generation: number; fields: Record<string, string> }
+  extra?: SessionInfo['clientLocale']
   id: string
   text: string
   boot: string
@@ -246,7 +248,7 @@ export type Move = {
   action: string
   fields: Record<string, string>
   text: string
-  extra?: { session: string; boot: string; generation: number; locale: 'en' | 'zh-TW' }
+  extra?: { session: string; boot: string; generation: number; locale: NonNullable<SessionInfo['clientLocale']> }
 }
 
 /**
@@ -261,13 +263,14 @@ export type StepInfo = { turnId: string; index: number; startedAt: number; conte
 export type Live = { step: StepInfo | null; skew: number }
 
 export type UiState = {
+  dismissedChoice?: string
   /** '' for the first switch step, else the provider whose models are listed. */
   switchStep: string
   /**
    * The question above the band: a handoff, the switch menu, or a move that would start the next
    * turn cold (`move`).
    */
-  confirm: '' | 'handoff' | 'switch' | 'move'
+  confirm: '' | 'handoff' | 'switch' | 'move' | 'identify'
   /** The move `confirm: 'move'` asks about. */
   move: Move | null
   /** The message a handoff running carries on with, kept so a reload gives it back. */

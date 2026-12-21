@@ -99,20 +99,15 @@ filter, the search and the window you look at, and it opens as you left it.
 - **Remind below** appears under **Ask when exhausted** on proxies that support
   [low-quota reminders](configuration.md#low-quota-reminders). Switch back before saving
   to keep your threshold. Saving another mode clears it.
-- **Claude extra usage** in Settings. Search for `claude_extra_usage`, open the result and
-  select **Add Claude extra usage rule**. Edit or remove existing
-  [payer rules](architecture.md#payer-rules) under **Accounts and models**. Choose an exact Claude model,
-  a verified account and one caller's selector. Check the selector in a session you control.
-  A label or request time alone cannot identify the caller. Only enable a permission with
-  authority for possible charges from the account owner and everyone sharing the key.
-  **Switch by hand** and **Automatic preference** start off. Changing the model, account or
-  selector turns both off. Both apply only in standard mode. Manual use also needs the session
-  owner's **Prefer** choice for the next main turn. Compare the draft with the running policy.
-  **Save** writes the rule. It takes effect only after a successful reload.
-  If a selector is missing, verify the new one after an authenticated request and grant permission
-  again. If Settings cannot read the selectors or accounts, the switches stay locked until a
-  successful update. Edit a duplicate rule instead of adding it again. For an invalid mode,
-  remove the rule or correct its fields in the file.
+- **Claude extra usage** in Settings. After a successful Claude turn, use **Identify this client**
+  in the band's **Switch** menu or run `quota-session identify --session claude:ID`.
+  Select **Add rule**, choose the exact model and account and match **Verified client** to
+  that reference. Get permission for possible charges from the account owner and everyone
+  sharing the key. **Allow once** requires a [one-turn choice](clients.md#in-a-terminal).
+  **Allow automatic preference** works independently. Both apply only to standard mode
+  and start off. Changing the model, account or client resets both. If lookup fails, retry,
+  disable a permission or remove a rule. [Rules](architecture.md#payer-rules) take effect
+  after you save and the proxy accepts the change.
 - **Local tools** (in Settings): setup examples to copy into your own clients, made from choices
   in the page, which sends nothing and asks for no key or address. For Claude Code, the
   `/config` steps for the band's [two settings](configuration.md#band-settings) under their own titles,

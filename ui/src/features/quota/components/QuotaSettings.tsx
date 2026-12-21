@@ -504,7 +504,7 @@ export function QuotaSettings({
             />
           )}
           <TransferCard editor={editor} problems={byField} />
-          {payers && (showPayers || payerRows.length > 0) && (
+          {payers && (tab === 'all' || tab === 'claude' || showPayers || payerRows.length > 0) && (
             <PayerRules editor={editor} snapshot={snapshot} focus={focus} problems={byField} />
           )}
         </fieldset>

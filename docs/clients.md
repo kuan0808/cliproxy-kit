@@ -105,7 +105,21 @@ to another account of the same provider, after you say yes. Name the session as
 quota-session show --session claude:SESSION_ID
 quota-session watch --session claude:SESSION_ID
 quota-session switch ACCOUNT_ID --session claude:SESSION_ID
+quota-session identify --session claude:SESSION_ID
+quota-session prefer ACCOUNT_ID --session claude:SESSION_ID
+quota-session cancel-preference --session claude:SESSION_ID
 ```
+
+After a successful main turn, `identify` prints a reference you can match in
+[Claude extra usage](configuration.md#claude-extra-usage), even before the first rule.
+With **Allow once** enabled, copy an eligible `prefer` command from `show`. Check the masked
+account, ID, exact model and possible charge. Type `yes` to reserve the next main turn for
+up to ten minutes. Use `cancel-preference` while pending. Both commands require a terminal
+and default to No. Neither sends a turn or switches the account.
+
+`show`, `watch` and the band share the result. A skipped preference gives the reason.
+Used means one selection. Only Claude can confirm a charge. A retry needs its own authority.
+Switching accounts grants no permission for extra usage.
 
 With [low-quota reminders](configuration.md#low-quota-reminders) enabled, `show` includes
 the current warning. Each `watch` prints it once per episode. Without a live client, check
@@ -123,7 +137,7 @@ place a session first. It sends no path, title or prompt.
 
 The default is `show`. Use `--session` to override `QUOTA_SESSION`. After a proxy restart,
 wait for another successful main turn. `watch` polls every ten seconds until Ctrl-C. Project reporting is off by default
-and never runs in `statusline`. Exit 1 means a cancelled or refused switch, 2 a usage error,
+and never runs in `statusline`. Exit 1 means a cancelled or refused command, 2 a usage error or missing terminal,
 3 a proxy error or unsupported switch. Both `quota-session` and `setup` accept `--version`
 and `--help` offline.
 

@@ -250,7 +250,7 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 		if b.extra && d.extra.qualified && !s.includedForLocked(boundCred, d.extra.models, now) {
 			if r := s.readyForLocked(ranked, b.AuthID, d.extra.models, now); r != nil {
 				best, yields = *r, &leaving{MoveQuota, s.classifyLocked(boundCred, in.Model, now).Reason}
-			} else if authority = s.authorizedLocked(d.extra, boundCred, now); !authority && !b.confirmedFor(d.extra.models) {
+			} else if authority = includedReason(ranked, now) == "" && s.authorizedLocked(d.extra, boundCred, now); !authority && !b.confirmedFor(d.extra.models) {
 				return s.unboundLocked(d, in, ranked, b, boundCred, bound, now)
 			}
 		}

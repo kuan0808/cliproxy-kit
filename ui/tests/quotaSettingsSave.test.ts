@@ -330,7 +330,7 @@ test('saving after a rejected reload writes back the payer rules the file holds'
     'Rejected. Previous settings still active. Read quota every · Out of range.'
   );
   expect(text()).toContain(
-    'Suspended. None of these rules runs until the settings load without a problem.'
+    'Permission suspended. Recheck settings.'
   );
 
   await page.run(() => editor.change((draft) => ({ ...draft, idle_poll_minutes: 30 })));
@@ -348,7 +348,7 @@ test('saving after a rejected reload writes back the payer rules the file holds'
   load++;
   await settle(860);
   expect(text()).toContain('Applied');
-  expect(text()).not.toContain('Suspended.');
+  expect(text()).not.toContain('Permission suspended.');
   expect(editor.history!.draft.claude_extra_usage).toEqual([rule]);
   page.unmount();
 });
@@ -364,7 +364,7 @@ test('a rejected file with no policy to read leaves the last good one, rules inc
   expect(text()).toContain(
     'Rejected. Previous settings still active. Plugin settings · Expected names with values.'
   );
-  expect(text()).toContain('Suspended.');
+  expect(text()).toContain('Permission suspended.');
   await page.run(() => button('Repair settings')!.click());
   expect(text()).toContain('Saving replaces unreadable rules with this draft.');
   expect(writes).toBe(0);

@@ -2847,7 +2847,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     selectedModel = doc.sessions.s1!.model
     await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(120, false) })
-    expect(await ui.find({ text: /sel-0123456789abcdef01234567/ })).toBeDefined()
+    expect(await ui.find({ text: /sel-0123456789abcdef01234567/ })).toBeUndefined()
     expect(await ui.find({ text: /may charge/ })).toBeDefined()
     duringFetch = async url => {
       if (!url.endsWith('/band') || !commands.length) return
@@ -2859,7 +2859,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
           ...doc.sessions.s1!, extra_offer: { selector, chosen: payer.id },
           extra_choice: { command_id, status: 'pending', expires_at },
         } },
-        acks: [{ command_id, status: 'applied', reason: 'conditional', generation: 0, at: iso(0), expires_at }],
+        acks: [{ command_id, action: 'extra_usage', session: 's1', account: payer.id, model: selectedModel, status: 'applied', reason: 'conditional', generation: 0, at: iso(0), expires_at }],
       }
     }
     await ui.press({ key: 'extra-' + payer.id })
@@ -2867,7 +2867,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(commands[0]).toMatchObject({
       action: 'extra_usage', session: 's1', auth_id: payer.id, generation: 0, boot_id: 'b1', model: selectedModel,
     })
-    expect(await ui.find({ text: /Next turn only · k••• if standard mode, offered and still allowed. Expires in 10 minutes./ })).toBeDefined()
+    expect(await ui.find({ text: /Prefer k••• once · expires in 10 minutes/ })).toBeDefined()
     expect(await ui.find({ text: /: done/ })).toBeUndefined()
     expect(await ui.find({ text: /d•••/ })).toBeDefined()
     expect([...forks, ...submitted, ...filled, ...runs]).toHaveLength(0)
@@ -2875,8 +2875,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
 }
 
 for (const [lang, variant, uncovered] of [
-  ['en_US.UTF-8', 'This model variant cannot use the extra usage preference', 'This request also uses a model with no rule, so the extra usage preference does not apply'],
-  ['zh_TW.UTF-8', '這個模型變體不適用額外用量偏好', '這個請求還會用到未授權的模型，不適用額外用量偏好'],
+  ['en_US.UTF-8', 'This variant is unsupported', 'Another model in this turn lacks permission'],
+  ['zh_TW.UTF-8', '此模型版本不支援單次指定', '這一輪有其他模型尚未授權'],
 ] as const) {
   test(lang + ' gives a reason for skipping extra usage, never a button from words', async ($, on) => {
     const doc = extraSnap()
@@ -2885,10 +2885,10 @@ for (const [lang, variant, uncovered] of [
     await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
     for (const [code, words] of [
       ['extra_model_variant', variant], ['extra_model_uncovered', uncovered],
-      ['ambiguous', /multiple callers|多個呼叫端/], ['included_unknown', /unknown|不明/],
-      ['included_service', /included quota|方案內額度/], ['extra_scope_inactive', /active manual rule|手動規則/],
-      ['extra_pick_unjoined', /match|比對/], ['extra_unavailable', /verified|確認/],
-      ['Prefer k•••', /unavailable|無法使用/],
+      ['ambiguous', /Shared conversation|多個用戶端/], ['included_unknown', /Refresh|更新/],
+      ['included_service', /Included quota|方案額度/], ['extra_scope_inactive', /lacks permission|尚未獲得授權/],
+      ['extra_pick_unjoined', /verify|確認/], ['extra_unavailable', /eligible|指定/],
+      ['Prefer k•••', /Unconfirmed|尚未確認/],
     ] as const) {
       const extra_offer = {
         reason_code: code, targets: [payer.id], selector: code === 'ambiguous' ? undefined : selector,
@@ -2916,14 +2916,15 @@ test('manual choice follows the server clock, including a missing deadline and c
   selectedModel = doc.sessions.s1!.model
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   for (const [status, expires_at, reason_code, words] of [
-    ['pending', iso(60_000), undefined, /Expires in 1 minute\./],
-    ['pending', undefined, undefined, /deadline unknown/],
+    ['pending', iso(60_000), undefined, /expires in 1 minute/],
+    ['pending', undefined, undefined, /Unconfirmed/],
     ['pending', iso(0), undefined, /expired/],
     ['closed', iso(0), 'expired', /expired/],
-    ['closed', iso(60_000), 'included_service', /included quota/],
-    ['closed', iso(60_000), 'extra_scope_inactive', /active manual rule/],
-    ['closed', iso(60_000), 'not_offered', /not offer/],
-    ['closed', iso(60_000), 'secret-canary', /closed/],
+    ['closed', iso(-601_000), 'expired', null],
+    ['closed', iso(60_000), 'included_service', /Included quota/],
+    ['closed', iso(60_000), 'extra_scope_inactive', /lacks permission/],
+    ['closed', iso(60_000), 'not_offered', /Account unavailable/],
+    ['closed', iso(60_000), 'secret-canary', /Unconfirmed/],
   ] as const) {
     snapshot = { ...doc, generated_at: iso(0), sequence: snapshot.sequence + 1, sessions: { s1: {
       ...doc.sessions.s1!, extra_offer: { selector, chosen: payer.id },
@@ -2932,8 +2933,10 @@ test('manual choice follows the server clock, including a missing deadline and c
     await clock.advance(10_000)
     const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, false) })
     const row = await ui.find({ key: 'extra' })
-    expect(row?.text).toMatch(words)
-    expect(row?.text).not.toMatch(/secret-canary/)
+    if (words) {
+      expect(row?.text).toMatch(words)
+      expect(row?.text).not.toMatch(/secret-canary/)
+    } else expect(row).toBeUndefined()
     expect(await ui.find({ key: 'extra-' + payer.id })).toBeUndefined()
     await ui.unmount()
   }
@@ -2955,7 +2958,7 @@ test('a stale or refused press never claims a switch or exposes the server reaso
     }
   }
   await ui.press({ key: 'extra-' + payer.id })
-  expect(await ui.find({ text: /not confirmed/ })).toBeDefined()
+  expect(await ui.find({ text: /Unconfirmed/ })).toBeDefined()
   expect(await ui.find({ text: /secret-canary|: done/ })).toBeUndefined()
   expect(commands).toHaveLength(1)
 })
@@ -2981,22 +2984,22 @@ test('no preference with missing proof, changed model or 1M selection', async ($
 })
 
 // Names and ids the row shows as they are in either language.
-const kept = /sel-[a-f0-9]{24}|Claude|proxy|[a-z]•••/g
+const kept = /sel-[a-f0-9]{24}|claude-opus-5-5|Claude|proxy|[a-z]•••/g
 const latin = (text: string) => /[A-Za-z]/.test(text.replace(kept, ''))
 const cjk = (text: string) => /[\u3000-\u9fff\uff00-\uffef]/.test(text)
 
 for (const [lang, words] of [
   ['en_US.UTF-8', {
-    sending: 'Extra usage preference…',
-    restarted: 'Extra usage preference: the proxy restarted before confirming it',
-    unanswered: 'Extra usage preference: no answer from the proxy; is it running?',
-    refused: 'Extra usage preference not confirmed',
+    sending: 'Sending…',
+    restarted: 'Unconfirmed. Check status.',
+    unanswered: 'Unconfirmed. Check status.',
+    refused: 'Unconfirmed. Check status.',
   }],
   ['zh_TW.UTF-8', {
-    sending: '正在送出額外用量偏好…',
-    restarted: '額外用量偏好未獲確認：proxy 在確認前重新啟動了',
-    unanswered: '額外用量偏好未獲確認：proxy 沒有回應，請確認它是否正在執行',
-    refused: '額外用量偏好未獲確認',
+    sending: '傳送中…',
+    restarted: '尚未確認，請查看狀態',
+    unanswered: '尚未確認，請查看狀態',
+    refused: '尚未確認，請查看狀態',
   }],
 ] as const) {
   test(lang + ' tells every outcome of a press in the row\'s one language', async ($, on) => {
@@ -3065,13 +3068,13 @@ for (const [lang, words] of [
     // The last main turn ran on Opus; the owner then picks Sonnet with /model.
     selectedModel = 'sonnet'
     const changed = await reason()
-    expect(changed).toContain(zh ? '先用這個模型送出一輪對話' : 'Send a turn on this model first')
+    expect(changed).toContain(zh ? '請先用這個模型送出一輪' : 'Send a turn on this model first')
     expect(changed).not.toMatch(/variant|變體/)
     // The 1M beta on the same model is a variant.
     selectedModel = 'opus[1m]'
-    expect(await reason()).toContain(zh ? '這個模型變體不適用額外用量偏好' : 'This model variant cannot use the extra usage preference')
+    expect(await reason()).toContain(zh ? '此模型版本不支援單次指定' : 'This variant is unsupported')
     // A literal 1M request, an alias and a Claude route kept since the last turn are variants, not a change.
-    const variant = zh ? '這個模型變體不適用額外用量偏好' : 'This model variant cannot use the extra usage preference'
+    const variant = zh ? '此模型版本不支援單次指定' : 'This variant is unsupported'
     const route = { provider: 'claude', model: 'claude-opus-5-5', auto: true, from: 'claude-fable-5-2', at: iso(-60_000) }
     const sent = (asked: string, served: string, routed?: typeof route) => ({
       ...doc, sequence: snapshot.sequence + 1, sessions: { s1: {
@@ -3093,12 +3096,12 @@ for (const [lang, words] of [
     selectedModel = 'claude-opus-5-5'
     snapshot = sent('claude-fable-5-2', 'claude-opus-5-5', route)
     const left = await reason()
-    expect(left).toContain(zh ? '先用這個模型送出一輪對話' : 'Send a turn on this model first')
+    expect(left).toContain(zh ? '請先用這個模型送出一輪' : 'Send a turn on this model first')
     expect(left).not.toMatch(/variant|變體/)
     // Back to the plain model after a 1M turn is a change: the variant no longer applies.
     selectedModel = 'claude-opus-5-5'
     snapshot = sent('claude-opus-5-5[1m]', 'claude-opus-5-5[1m]')
-    expect(await reason()).toContain(zh ? '先用這個模型送出一輪對話' : 'Send a turn on this model first')
+    expect(await reason()).toContain(zh ? '請先用這個模型送出一輪' : 'Send a turn on this model first')
     // Routed to Codex, the plugin says variant; the account is the reason.
     selectedModel = doc.sessions.s1!.model
     snapshot = {
@@ -3111,7 +3114,7 @@ for (const [lang, words] of [
       } },
     }
     const codex = await reason()
-    expect(codex).toContain(zh ? '額外用量只適用於 Claude 帳號' : 'Extra usage applies only to Claude accounts')
+    expect(codex).toBe('')
     expect(codex).not.toMatch(/variant|變體/)
     expect(commands).toHaveLength(0)
   })
@@ -3229,4 +3232,47 @@ for (const [lang, ended, cause] of [
     expect(commands).toEqual([])
     await ui.unmount()
   })
+}
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  for (const [lang, identify, cancel] of [
+    ['en_US', 'Identify this client', 'Cancel preference'],
+    ['zh_TW', '辨識這個用戶端', '取消單次指定'],
+    ['zh_CN', '识别这个客户端', '取消单次指定'],
+    ['ru_RU', 'Определить клиент', 'Отменить выбор'],
+  ]) {
+    test(surface + lang + ' reveals the client on demand and cancels only the displayed choice', async ($, on) => {
+      const doc = extraSnap()
+      const row = doc.sessions.s1!
+      row.extra_offer = { selector }
+      const clock = stubSession(on, doc, { ...LOCAL_ENV, LANG: lang })
+      selectedModel = row.model
+      await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(44, false) })
+      expect(await ui.find({ text: /sel-0123/ })).toBeUndefined()
+      await ui.press({ key: 'switch' })
+      expect((await ui.find({ key: 'identify' }))?.text).toContain(identify)
+      await ui.press({ key: 'identify' })
+      expect(await ui.find({ text: /sel-0123/ })).toBeDefined()
+      expect(commands).toHaveLength(0)
+      await ui.press({ key: 'no' })
+      snapshot = { ...doc, sequence: 8, generated_at: iso(0), sessions: { s1: {
+        ...row, extra_choice: { command_id: 'first', status: 'pending', model: row.model, account: payer.id, expires_at: iso(300_000) },
+      } } }
+      await clock.advance(10_000)
+      if (lang === 'ru_RU') {
+        for (const [minutes, unit] of [[1, 'минуту'], [3, 'минуты'], [8, 'минут']] as const) {
+          snapshot = { ...snapshot, sequence: snapshot.sequence + 1, generated_at: iso(0), sessions: { s1: {
+            ...row, extra_choice: { ...snapshot.sessions.s1!.extra_choice!, expires_at: iso(minutes * 60_000) },
+          } } }
+          await clock.advance(10_000)
+          expect((await ui.find({ key: 'extra' }))?.text).toContain(`${minutes} ${unit}`)
+        }
+      }
+      expect((await ui.find({ key: 'cancel-preference' }))?.text).toContain(cancel)
+      await ui.press({ key: 'cancel-preference' })
+      expect(commands).toMatchObject([{ action: 'cancel_preference', choice_id: 'first', auth_id: payer.id, model: row.model }])
+      await ui.unmount()
+    })
+  }
 }

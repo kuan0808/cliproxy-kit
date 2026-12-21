@@ -336,8 +336,7 @@ func TestACodexMainTurnTakesSolWhenAstraIsUsedUp(t *testing.T) {
 }
 
 // Same-model service first (ticket 20b): a turn an automatic payer rule may serve on Claude extra
-// usage keeps its own model, and so does one whose extra usage reading does not say; only a reading
-// that says the account cannot pay lets the walk go on.
+// usage keeps its own model, but unknown extra usage lets the walk go on.
 func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
 	f := newExtraFix(t)
 	f.s.SetConfig(Config{ClaudeExtraUsage: []policy.PayerRule{f.rule("c", xOpus)},
@@ -361,7 +360,7 @@ func TestExtraUsageOnTheSameModelComesBeforeAReplacement(t *testing.T) {
 		t.Fatalf("a standard turn after the Fast one: %+v, %q", d, note())
 	}
 	f.set("c", 100, `{"is_enabled":true}`)
-	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), replaceReasons[ReplaceExtraUnknown]) {
+	if d := f.s.Route(in); d.Handled || !strings.Contains(note(), "no replacement is available") {
 		t.Fatalf("extra usage left unknown: %+v, %q", d, note())
 	}
 	f.set("c", 100, `{"is_enabled":false}`)

@@ -85,7 +85,7 @@ func TestBandRechecksManualOffer(t *testing.T) {
 			v := f.band(nil).Sessions["s1"]
 			o := v.ExtraOffer
 			if tc.reason == "" {
-				if o != nil || v.Generation != nil {
+				if o == nil || o.Selector != f.sel || len(o.Targets) != 0 {
 					t.Fatal("manual surface while off")
 				}
 				return
@@ -105,11 +105,11 @@ func TestBandOfferIsPrivateAndRechecksAllModels(t *testing.T) {
 	for _, v := range []*SessionView{
 		f.s.Band("s1", xOpus, clientID("test-owner"), "other", nil).Sessions["s1"],
 		f.s.Band("s1", xOpus, clientID("other"), xScope, nil).Sessions["s1"],
-		f.s.Owned("claude:s1", clientID("test-owner"), xScope, nil).Session.SessionView,
+
 		f.s.Build().Sessions["s1"],
 	} {
 		if v != nil && v.ExtraOffer != nil {
-			t.Fatal("private offer outside the owner's band")
+			t.Fatal("private offer outside owned views")
 		}
 	}
 	main, advisor := f.rule(xc.ID, xOpus), f.rule(xc.ID, xSonnet)

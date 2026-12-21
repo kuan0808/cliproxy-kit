@@ -1331,7 +1331,7 @@ of them touches Claude requests, a covered request can draw on a model or a cont
 names. The preference is supported only on a host whose settings leave the model, betas and speed
 of Claude requests as the client sent them.
 
-A selector is minted on the first authenticated native request under a caller scope and listed by
+A selector is minted after a correlated, authenticated Claude main success and listed by
 `GET /v0/management/quota-pilot/selectors` as `{selectors: [{selector, last_request}]}`, newest
 first, with no label, since the host's client keys carry none. A selector matches only the scope it
 was minted for: a rotated key mints a new one and leaves rules naming the old one inactive
@@ -1339,14 +1339,10 @@ was minted for: a rotated key mints a new one and leaves rules naming the old on
 lives only in `state.json`, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
 pool or listing shows the scope or its hash.
 
-On a plugin advertising `claude_extra_usage`, the Settings finder reveals and focuses
-**Add Claude extra usage rule**. Existing rows appear in **Accounts and models**. Each row pairs
-an exact registered Claude model with a verified reference from its model view and a selector
-chosen explicitly. The selector listing shows a trusted label if available, otherwise “Unlabeled”,
-and the last authenticated request as a hint. It orders by selector and never chooses by time.
-If the association is missing, the row stays inactive. If Settings cannot read the selectors or
-the model's accounts, the row says so and its permissions stay locked until a later snapshot
-reads them. Verify the new selector in a session you control. Changing the model, account or
+In Settings, **Claude extra usage** offers **Add rule** even with no rows. Match the verified
+client reference from **Identify this client** or `quota-session identify` explicitly.
+Select the exact registered Claude model and verified account. If a lookup fails, retry or
+disable or remove a rule. Enabling a permission requires both lookups. Changing the model, account or
 selector clears both permissions. Enabling either attests authority for possible charges from
 the account owner and all holders of that key. The plugin cannot verify that consent.
 A session already on the account can incur charges with both permissions off.
@@ -1554,65 +1550,62 @@ bounded. `session` is that one session, or `null` with a `reason`: `no_session`,
 `no_caller_scope` (a proxy without `api-keys`), `not_owned` (another principal's session, or none
 by that id: the two read alike), `not_verified` (this key's session, without a main success since
 the proxy started), `ambiguous` or `unattributed`. It holds `id`, `generation`, `context_length`
-and the band's [session view](#quota-band), with every account id opaque, but no fallback offer and
-no extra usage state. `pool` holds every provider's accounts, masked as `band` masks them (opaque
+and the band's [session view](#quota-band), with opaque account IDs and no fallback offer.
+An owned Claude read with `X-Quota-Preference: view` includes the conditional offer and last
+choice. Only `identify` requests the verified client reference. Without the header these fields
+stay out of the response. `pool` holds every provider's accounts, masked as `band` masks them (opaque
 ids, no email, no credits) but with every window, and no sessions. `stop` is the
 [stop reason](#stop-reasons) the session's next request meets, only with a session read.
 
 A command travels with a read in `X-Quota-Session-Command`, URL-escaped JSON
-`{command_id, action, account, generation}`. The only action is `switch`: the session's next request
+`{command_id, action, account, generation}`. For `switch`, the session's next request
 goes to `account`, an opaque id of the same provider that can serve its model now. The command
 stays on the session's provider, stops no request in flight and sends nothing again. The answer's
 `ack` is `{command_id, status, reason?, generation, at}`. The command is refused unless
 `generation` is the session's generation now, which moves when the session moves to another
 account or its route changes. The
-session keeps its last 32 commands: the same `command_id` answers the same `ack` again, and a
+session keeps up to 32 commands, retaining the latest choice: the same `command_id` answers the same `ack` again, and a
 different command under a used id is refused. Its codes are `invalid_command`,
 `unsupported_action`, `command_id_reused`, `stale_generation`, `unknown_account`, `other_provider`,
 `account_unavailable` and the read's reasons. `quota-pool --session` reads the resource and sends
 no command. Against a quota-pilot without it, it exits 3 with `SESSION_NOT_SUPPORTED` and asks
 nothing else.
 
-The band's own checks stay as they were: its snapshot, its commands and the seven-day key check
-answer as before.
+The band uses its existing seven-day key check. The two surfaces share the following commands.
 
 #### Manual extra usage
 
-With a manual rule enabled, the terminal and desktop bands show a separate line below any
-ordinary alert. The owner's `extra_offer` includes the session's `selector`. Where multiple
-callers used the session, the band explains why it shows no selector or action. The plugin
-checks the last main pick's joined request against current manual rules for the verified caller
-and every named model on the same verified account. A variant, alias, 1M beta or routed request
-cannot qualify. Every enabled Claude account, including the current one, must have fresh evidence
-that included quota for the main model is used up. An unknown or stale reading hides the action.
+After the first verified success, **Switch** offers **Identify this client** even without a rule.
+The owner can also run `quota-session identify --session claude:ID`. A contested client scope
+cannot identify a client or authorize a choice. The reference stays out of ordinary display.
+The verified owner sees an `extra_offer` with `reason_code: conditional` and opaque `targets` only
+if a manual rule covers every named model on the same verified account for that caller.
+The plugin checks the last joined main request, the serving registry for that model and fresh
+readings. Unrelated seats do not veto the offer. A prior automatic replacement can establish
+the observed original literal for a new native turn. Its rewritten pick cannot use the choice.
 
-Only `reason_code: conditional` with opaque `targets` offers **Prefer** between turns. Each target
-must still serve the models, with fresh evidence of extra usage left. Claude may charge for it.
-Other codes give a reason without a button. The band also hides the button on its own: for a
-session on a non-Claude account it says extra usage applies only to Claude accounts, for a 1M
-selection (`[1m]`) it gives the variant reason, and when the selected model differs from the one
-the last main request asked for it asks for a turn on the new model first, since the offer was
-read for that request's model. A pending choice names its masked target via `chosen` and counts
-down to the server deadline. The band uses English or Traditional Chinese for this line, and for
-the notices of a choice sent from it (sending, not confirmed, a proxy restart, no answer),
-according to the process locale. The [low-quota reminder](#low-quota-reminders) and the question
-before a switch to Codex follow the same locale. The rest of the band stays English. No manual rule means no extra line.
+Both owned surfaces carry `extra_usage` and `cancel_preference`. Send the canonical Claude
+`session` on `/session` or raw session ID on `/band` with the corresponding command header,
+`action`, fresh `command_id`, `boot_id`, observed `generation`, literal `model` and opaque
+`account` (`auth_id` on the band). A cancellation also needs the pending command's `choice_id`.
+Only the owner with the accepted scope and correlated main success can act. A new choice
+supersedes the previous one. Cancellation and reservation use the same lock. A late cancellation
+cannot affect another choice. Switch has no payer authority.
 
-A verified Claude session owner can send `extra_usage` between turns on
-`GET /v0/resource/plugins/quota-pilot/band`. Use the raw Claude session id in `X-Band-Session`.
-While manual rules are active, the owner's session row includes its `generation`. Send
-URL-escaped JSON in `X-Band-Command` with `action: extra_usage`, a fresh `command_id`, the same
-`session`, the snapshot's `boot_id`, that `generation`, the exact `model` and the target's opaque
-`auth_id`. The plugin checks the successful owner, caller scope and active manual rule for that
-account and model. The existing owned command history answers duplicates. The terminal's
-`/session` command remains limited to `switch`.
+Match the receipt to the command, boot and conversation. An applied preference acknowledges
+`conditional` with server time `at` and `expires_at` ten minutes later. A replay returns the
+original receipt without extending the deadline. Nothing is sent upstream and no binding moves.
+The band and terminal read the same `extra_choice` with account, model, command ID, deadline
+and pending or closed status. A closed result identifies one selection, a skip with reason,
+cancellation or expiry. It proves no charge. The band can dismiss that result locally.
+Choices live in memory. Revocation, rejection of a reload, ambiguity or generation change
+invalidates authority. A restart requires fresh identification and a new command.
 
-The reply in `acks` says `applied` with `reason: conditional`, `generation`, server time `at`
-and `expires_at` ten minutes later. It sends nothing, changes no binding and clears no cooldown.
-The owner's `extra_choice` shows `pending` or `closed`, with the command id, expiry and a
-`reason_code` on closure. A duplicate cannot extend the deadline. A restart, superseding
-command, ownership ambiguity, generation change, revocation or rejected reload invalidates the
-choice. It lives only in memory.
+The one pre-route decision takes included service first, including low or uncertain evidence.
+A valid reservation can hold the original model for this execution ahead of an automatic
+preference or replacement, even if an automatic route already exists. An automatic payer
+needs a matching serving seat and fresh evidence to defer a replacement. Neither prediction
+can know the actual offer. A miss creates no new request.
 
 Only the next main execution on the same root can claim it at its first pick. Titles, children and
 side work leave it pending. If the plugin ends a continuation with
@@ -1624,7 +1617,7 @@ verified account, registration, reading, caller and manual permission for every 
 dispatch.
 
 A usable included offer, even the session's own, closes the choice with `included_service`.
-A low, unknown or stale reading counts. A session on an extra-derived binding still follows
+A low reading counts. Unknown or stale evidence closes it with `included_unknown`. A session on an extra-derived binding still follows
 the [ordinary recheck](#payer-rules) without that choice. Otherwise a valid choice marked
 `claimed` puts the target first. Only correlated success records a move. A refusal grants no
 retry permission. Later qualified picks need independent authority or the baseline order.
@@ -1643,6 +1636,11 @@ no redirect, and a loopback address reached without `http_proxy`.
   [preflight](#stop-reasons) in the band's words, any [low-quota reminder](#low-quota-reminders),
   and the provider's accounts with opaque ids.
 - `watch` prints it again each time it changes, read every 10 s as the band reads, until Ctrl-C.
+- `identify` prints the verified client reference. `prefer <account id>` and `cancel-preference`
+  require a Claude session, terminal input and output, and explicit `y` or `yes`. Both default
+  to No. The prompt shows the masked account, ID and literal model. Choosing a preference also
+  warns of possible charges. A matched receipt prints the pending deadline or cancellation.
+  `show` and `watch` read the same result as the band.
 - `switch <account id>` takes only the opaque id `show` prints: a number would be counted again
   from a fresh read and could name another account after the inventory changed, and a masked label
   is not unique, so either is refused before any request (exit 2). It reads the session first,
@@ -1653,8 +1651,7 @@ no redirect, and a loopback address reached without `http_proxy`.
   account gone is refused, and the session stays where it was. An applied switch moves the
   session's next request; one already running stays on its account.
 
-It has no other command but the read-only status line below: no route, no provider change, no
-advisory, transfer or dismissal. A session it cannot read shows the reason and the pool, with no
+It cannot approve a provider change, route or transfer. The status line below is read-only. A session it cannot read shows the reason and the pool, with no
 switch. An applied switch touches
 `~/.cache/cliproxy-kit/session-switched`, an empty file, for the status line.
 

@@ -45,6 +45,7 @@ const addId = 'settings-payer-add';
 export function PayerRules({ editor, snapshot, focus, problems }: Props) {
   const { t } = useTranslation();
   const rules = payerRules(editor.history!.draft);
+  const [retry, setRetry] = useState(0);
   const wanted = rules.length > 0;
   // A locked submission has its own readback status. Never infer activation from its draft.
   const running =
@@ -68,7 +69,7 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
     return () => {
       disposed = true;
     };
-  }, [wanted, boot, snapshot?.generatedAtMs]);
+  }, [wanted, boot, snapshot?.generatedAtMs, retry]);
 
   const replace = (next: PayerRule[]) =>
     editor.change((policy) => {
@@ -107,7 +108,15 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
           <p className={styles.warn} id="payer-warning">
             {t('quota_settings.payer_warning')}
           </p>
-          <p className={styles.muted}>{t('quota_settings.payer_effect')}</p>
+          <p className={styles.muted}>{t('quota_settings.payer_hint')}</p>
+          {current && !listing && (
+            <p className={styles.warn}>
+              {t('quota_settings.payer_selectors_unread')}{' '}
+              <button type="button" className={styles.link} onClick={() => setRetry(retry + 1)}>
+                {t('quota_settings.retry')}
+              </button>
+            </p>
+          )}
           {rules.map((rule, index) => (
             <Rule
               key={index}
@@ -117,7 +126,6 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
               rule={rule}
               snapshot={snapshot}
               listing={listing}
-              unread={!!current && !listing}
               change={(next) => replace(rules.map((item, i) => (index === i ? next : item)))}
               remove={() => {
                 replace(rules.filter((_, i) => i !== index));
@@ -125,15 +133,6 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
               }}
             />
           ))}
-          <p className={styles.muted}>{t('quota_settings.payer_hint')}</p>
-          {listing?.map(({ selector, label, last }) => (
-            <div key={selector} className={styles.selectorHint}>
-              <code>{selector}</code>
-              <span>{label || t('quota_settings.payer_unlabeled')}</span>
-              {last !== null && <time>{new Date(last).toISOString().replace('.000Z', 'Z')}</time>}
-            </div>
-          ))}
-          <p className={styles.muted}>{t('quota_settings.payer_host')}</p>
         </>
       )}
     </section>
@@ -146,7 +145,6 @@ function Rule({
   running,
   rule,
   listing,
-  unread,
   snapshot,
   change,
   remove,
@@ -156,7 +154,6 @@ function Rule({
   running: PayerRule[] | null;
   rule: PayerRule;
   listing: Selectors | null;
-  unread: boolean;
   snapshot: QuotaPilotSnapshot | null;
   change: (rule: PayerRule) => void;
   remove: () => void;
@@ -180,7 +177,7 @@ function Rule({
       .map(({ reference, label }) => [reference, label])
   );
   const selectors = new Map(
-    listing?.map(({ selector, label }) => [selector, label || t('quota_settings.payer_unlabeled')])
+    listing?.map(({ selector, label }) => [selector, label])
   );
   const active = running?.find(
     (row) =>
@@ -189,7 +186,10 @@ function Rule({
       row.payer_scope === rule.payer_scope &&
       row.mode === rule.mode
   );
-  const available = accounts.has(rule.account_reference) && selectors.has(rule.payer_scope);
+  const available =
+    models.includes(rule.model) &&
+    accounts.has(rule.account_reference) &&
+    selectors.has(rule.payer_scope);
   const field = (
     key: 'model' | 'account_reference' | 'payer_scope',
     values: Map<string, string>
@@ -212,7 +212,12 @@ function Rule({
             const next = event.target.value;
             if (next && !values.has(next)) return;
             // A changed tuple never inherits a permission, even after selector loss.
-            change({ ...rule, ...off, [key]: next });
+            change({
+              ...rule,
+              ...off,
+              ...(key === 'model' ? { account_reference: '' } : {}),
+              [key]: next,
+            });
           }}
         >
           <option value="">{t('quota_settings.payer_choose')}</option>
@@ -263,7 +268,6 @@ function Rule({
             : t('quota_settings.payer_both_off')}
         </p>
       )}
-      {unread && <p className={styles.warn}>{t('quota_settings.payer_selectors_unread')}</p>}
       {listing && (!listing.length || (rule.payer_scope && !selectors.has(rule.payer_scope))) && (
         <p className={styles.warn}>{t('quota_settings.payer_inactive')}</p>
       )}
@@ -282,7 +286,7 @@ function Rule({
             role="switch"
             aria-checked={rule[key] === true}
             aria-describedby="payer-warning"
-            disabled={!available}
+            disabled={!available && rule[key] !== true}
             onClick={() => change({ ...rule, [key]: rule[key] !== true })}
           >
             {t(`quota_settings.payer_${key}`)}

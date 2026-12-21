@@ -972,18 +972,6 @@ ul.localSteps {
   }
 }
 
-.selectorHint {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 12.5px;
-  overflow-wrap: anywhere;
-
-  time {
-    color: var(--text-secondary);
-  }
-}
-
 .payerRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

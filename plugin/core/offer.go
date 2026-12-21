@@ -142,7 +142,7 @@ func (s *State) bandOfferLocked(root, model string, now time.Time) *FallbackOffe
 			q.Status = "expired"
 			q.Reason = w.offerReason()
 		}
-		if w.ReasonCode == ReplaceExtraServes || w.ReasonCode == ReplaceExtraUnknown {
+		if w.ReasonCode == ReplaceExtraServes {
 			return nil
 		}
 		if w.ReasonCode == ReplaceSourceAvailable && q.answered() {
@@ -178,7 +178,7 @@ func (s *State) answerOfferLocked(root string, sess *session, cmd OwnedCommand, 
 	switch {
 	case cmd.Account != "" || cmd.episode == "":
 		return OwnedInvalid
-	case cmd.boot != s.bootID:
+	case cmd.BootID != s.bootID:
 		return "restarted"
 	case s.cfg.Transfer != TransferSuggest:
 		return "transfer_" + s.cfg.Transfer
@@ -188,7 +188,7 @@ func (s *State) answerOfferLocked(root string, sess *session, cmd OwnedCommand, 
 		return q.Reason
 	case q == nil || q.Status != "pending" || q.Episode != cmd.episode || q.generation != sess.Generation:
 		return "expired"
-	case cmd.source != sess.RequestedModel || cmd.source != q.Source || cmd.provider != q.Provider || cmd.model != q.Model:
+	case cmd.source != sess.RequestedModel || cmd.source != q.Source || cmd.provider != q.Provider || cmd.Model != q.Model:
 		return OfferModelChanged
 	case cmd.Action == UseOffer && cmd.unread:
 		return StepUnchecked

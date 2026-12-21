@@ -34,13 +34,21 @@ type OwnedCommand struct {
 	Action     string  `json:"action"`  // switch: the account the session's next turn goes to
 	Account    string  `json:"account"` // an account's id as the document shows it
 	Generation *uint64 `json:"generation"`
-	// Only the authenticated band supplies these. /session still takes switch alone.
-	boot, model, source, provider, episode string
-	unread                                 bool
+	Session    string  `json:"session,omitempty"`
+	BootID     string  `json:"boot_id,omitempty"`
+	Model      string  `json:"model,omitempty"`
+	ChoiceID   string  `json:"choice_id,omitempty"`
+	// Only the authenticated band can answer a mapped question.
+	source, provider, episode string
+	unread                    bool
 }
 
 // OwnedAck is the outcome of one command.
 type OwnedAck struct {
+	Account    string    `json:"account,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	ChoiceID   string    `json:"choice_id,omitempty"`
+	Action     string    `json:"action,omitempty"`
 	CommandID  string    `json:"command_id"`
 	Status     string    `json:"status"` // applied or rejected
 	Reason     string    `json:"reason,omitempty"`
@@ -98,7 +106,9 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 	var ack *OwnedAck
 	if cmd != nil {
 		a := OwnedAck{CommandID: cmd.CommandID, Status: "rejected", Reason: reason, At: now.UTC()}
-		if reason == "" {
+		if reason == "" && cmd.Action != ExtraUsageAction && cmd.Action != CancelPreference && cmd.Action != "switch" {
+			a.Reason = OwnedAction
+		} else if reason == "" {
 			a = s.ownedCommandLocked(root, *cmd, now)
 		}
 		ack = &a
@@ -109,6 +119,7 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 		stop = s.nextStopLocked(root, "", now)
 		if v := snap.roots[root]; v != nil {
 			v.Reminder = s.reminderLocked(root, now)
+			s.preferenceViewLocked(root, v, now)
 		}
 	}
 	s.mu.Unlock()
@@ -117,7 +128,7 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 		Reason: reason, Ack: ack, Pool: snap.Providers}
 	if v := snap.roots[root]; reason == "" && v != nil {
 		maskSession(v)
-		// Neither a cross-provider offer nor the extra usage preference is this surface's.
+		// Keep provider transfers and management pick diagnostics out of this view.
 		v.Fallback, v.ExtraUsage = nil, nil
 		doc.Session = &OwnedView{ID: root, Generation: generation, ContextLength: snap.Contexts[v.Model], SessionView: v}
 		doc.Stop = stop
@@ -170,6 +181,13 @@ func canonicalRoot(id string) bool {
 func (s *State) ownedCommandLocked(root string, cmd OwnedCommand, now time.Time) OwnedAck {
 	sess := s.sessions[root]
 	ack := OwnedAck{CommandID: cmd.CommandID, Status: "rejected", Generation: sess.Generation, At: now.UTC()}
+	if cmd.Action == ExtraUsageAction || cmd.Action == CancelPreference {
+		ack.Action, ack.Model, ack.Account, ack.ChoiceID = cmd.Action, cmd.Model, cmd.Account, cmd.ChoiceID
+		if cmd.Session != root || !strings.HasPrefix(root, "claude:") || cmd.BootID == "" || cmd.BootID != s.bootID {
+			ack.Reason = OwnedStale
+			return ack
+		}
+	}
 	if cmd.CommandID == "" || len(cmd.CommandID) > 128 || cmd.Generation == nil {
 		ack.Reason = OwnedInvalid
 		return ack
@@ -178,9 +196,9 @@ func (s *State) ownedCommandLocked(root string, cmd OwnedCommand, now time.Time)
 		if taken.cmd.CommandID != cmd.CommandID {
 			continue
 		}
-		if taken.cmd.Action == cmd.Action && taken.cmd.Account == cmd.Account &&
+		if taken.cmd.Session == cmd.Session && taken.cmd.ChoiceID == cmd.ChoiceID && taken.cmd.Action == cmd.Action && taken.cmd.Account == cmd.Account &&
 			taken.cmd.episode == cmd.episode && taken.cmd.source == cmd.source && taken.cmd.provider == cmd.provider &&
-			taken.cmd.boot == cmd.boot && taken.cmd.model == cmd.model && *taken.cmd.Generation == *cmd.Generation {
+			taken.cmd.BootID == cmd.BootID && taken.cmd.Model == cmd.Model && *taken.cmd.Generation == *cmd.Generation {
 			return taken.ack
 		}
 		ack.Reason = OwnedReused
@@ -189,16 +207,21 @@ func (s *State) ownedCommandLocked(root string, cmd OwnedCommand, now time.Time)
 	generation := *cmd.Generation
 	cmd.Generation = &generation
 	taken := ownedCommand{cmd: cmd}
-	if (cmd.Action == UseOffer || cmd.Action == KeepModel) && cmd.boot != "" {
+	if (cmd.Action == UseOffer || cmd.Action == KeepModel) && cmd.BootID != "" {
 		ack.Reason = s.answerOfferLocked(root, sess, cmd, now)
 		if ack.Reason == "" {
 			ack.Status = "applied"
 		}
-	} else if cmd.Action == ExtraUsageAction && cmd.boot != "" {
+	} else if cmd.Action == CancelPreference {
+		ack.Reason = sess.cancelPreference(cmd, now)
+		if ack.Reason == "" {
+			ack.Status = "applied"
+		}
+	} else if cmd.Action == ExtraUsageAction {
 		ack.Reason = s.acceptExtraLocked(root, sess, &taken, now)
 		if ack.Reason == "" {
 			ack.Status, ack.Reason, ack.ExpiresAt = "applied", "conditional", now.UTC().Add(10*time.Minute)
-			taken.choice = &ExtraChoice{CommandID: cmd.CommandID, Status: "pending", ExpiresAt: ack.ExpiresAt}
+			taken.choice = &ExtraChoice{CommandID: cmd.CommandID, Status: "pending", Account: cmd.Account, Model: cmd.Model, ExpiresAt: ack.ExpiresAt}
 		}
 	} else {
 		ack.Reason = s.ownedSwitchLocked(root, sess, cmd, now)
@@ -210,7 +233,12 @@ func (s *State) ownedCommandLocked(root string, cmd OwnedCommand, now time.Time)
 	taken.ack = ack
 	sess.commands = append(sess.commands, taken)
 	if len(sess.commands) > ownedKept {
-		sess.commands = sess.commands[len(sess.commands)-ownedKept:]
+		// Rejected commands must not evict a live reservation or renew its
+		// deadline on replay. Keep the most recent choice in the same history.
+		if first := &sess.commands[0]; first.choice != nil && first == sess.lastChoice() {
+			sess.commands[1] = *first
+		}
+		sess.commands = sess.commands[1:]
 	}
 	return ack
 }

@@ -222,6 +222,7 @@ type Route struct {
 	// unreviewed marks an automatic route the router kept without reviewing it, its reads having
 	// failed: Intercept keeps that hold too.
 	unreviewed bool
+	yielded    bool // the router kept this main turn on the original model for a payer check
 }
 
 // ttl is how long a binding lasts unused: one the user chose as long as a session can be resumed.
@@ -402,7 +403,7 @@ type State struct {
 	// executions are what Intercept read of each execution, by the host's request id, for the picks
 	// that join them (extra.go). In memory only.
 	executions map[string]*execution
-	// selectors name the caller scopes seen on authenticated native service (selector.go).
+	// selectors name caller scopes verified by successful Claude main turns (selector.go).
 	selectors *Selectors
 	// taken are the host's ids of the usage records lately taken, so one handed over again is not
 	// counted twice: in memory only, the oldest let go (takenLocked).

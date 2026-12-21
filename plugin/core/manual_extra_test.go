@@ -287,15 +287,16 @@ func TestManualOriginWhenIncludedReturns(t *testing.T) {
 				}
 				return
 			}
-			f.pass(31*time.Minute, map[string]float64{xa.ID: 10})
+			f.pass(24*time.Minute, nil)
+			f.press(cmd)
+			f.pass(7*time.Minute, map[string]float64{xa.ID: 10})
 			f.c.add(time.Second)
 			if what != "ready" {
 				setQuota(f.s, f.c, xa.ID, .1, .9, time.Hour)
 			}
-			f.press(cmd)
 			d, _ := f.turn(abc, stateless)
 			want := xa.ID
-			if what == "automatic" || what == "confirmed" {
+			if what == "confirmed" {
 				want = xc.ID
 			}
 			if d.AuthID != want || d.ExtraUsagePermission == ExtraUsageManual || f.band(nil).Sessions["s1"].ExtraChoice.ReasonCode != manualIncluded {
@@ -479,9 +480,7 @@ func TestManualOriginNeverAuthorizesAnotherTurn(t *testing.T) {
 	}
 }
 
-// A choice pressed on a session a band route sends from opus to sonnet names the
-// routed model, as the band shows it. Its turn closes it as a route variant, not
-// as a model no rule covers, and the routed turn stays on its own account.
+// A user route cannot grant a preference for the rewritten model.
 func TestManualChoiceOnARoutedSession(t *testing.T) {
 	f := newExtraFix(t)
 	rule := f.rule(xc.ID, xSonnet)
@@ -497,13 +496,16 @@ func TestManualChoiceOnARoutedSession(t *testing.T) {
 	if v := view.Sessions["s1"]; v.Model != xSonnet || v.Generation == nil {
 		t.Fatalf("band view: %+v", v)
 	}
-	f.press(Command{Session: "s1", Model: xSonnet, AuthID: opaqueID(xc.ID), Action: ExtraUsageAction,
-		CommandID: "choice", Generation: view.Sessions["s1"].Generation, BootID: view.BootID})
+	if a := f.band(&Command{Session: "s1", Model: xSonnet, AuthID: opaqueID(xc.ID), Action: ExtraUsageAction,
+		CommandID: "choice", Generation: view.Sessions["s1"].Generation, BootID: view.BootID}).Acks; len(a) == 0 || a[len(a)-1].Status != "rejected" {
+		t.Fatal("accepted a routed model")
+	}
+
 	d, _ := f.turn(abc, func(ii *InterceptInput, pi *PickInput) { ii.Model, ii.Thread, pi.Model = xSonnet, "", xSonnet })
 	if d.AuthID != xb.ID || d.ExtraUsagePermission != ExtraUsageUnavailable {
 		t.Fatalf("routed turn placed: %s %s", d.AuthID, d.ExtraUsagePermission)
 	}
-	if c := f.band(nil).Sessions["s1"].ExtraChoice; c == nil || c.Status != "closed" || c.ReasonCode != ExtraVariant {
+	if c := f.band(nil).Sessions["s1"].ExtraChoice; c != nil {
 		t.Fatalf("choice: %+v", c)
 	}
 }

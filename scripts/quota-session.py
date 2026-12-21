@@ -23,6 +23,9 @@ USAGE = """\
 Usage: quota-session [show] [--session <id>]
        quota-session watch [--session <id>]
        quota-session switch <account id> [--session <id>]
+       quota-session identify --session claude:ID
+       quota-session prefer ACCOUNT_ID --session claude:ID
+       quota-session cancel-preference --session claude:ID
        quota-session statusline
        quota-session --version
 
@@ -33,6 +36,10 @@ Usage: quota-session [show] [--session <id>]
             a number or a label). It asks you first, at a terminal, and never from a pipe or a
             script. The proxy checks the account when the switch arrives; a request already
             running stays where it is.
+  identify  show the verified client reference for Settings after a successful main turn
+  prefer    prefer one eligible account for the next main turn. Claude may charge.
+  cancel-preference
+            withdraw the pending choice. Both commands require terminal confirmation.
   statusline
             Codex's custom status line: a stdio MCP server whose one resource shows, for the
             thread the footer displays, its account, how old that account's reading is and its
@@ -53,7 +60,7 @@ The proxy and its client key, as a pair, never mixed:
 Over http:// an address other than 127.0.0.1 or localhost is refused, unless ALLOW_HTTP=1.
 
 Only the key that owns the session reads it or switches it.
-Exit 0: done. 1: the switch was not made (refused or cancelled). 2: a usage error. 3: the proxy
+Exit 0: done. 1: command refused or cancelled. 2: a usage error. 3: the proxy
 could not be asked, or has no session resource for a switch.
 """
 
@@ -95,6 +102,8 @@ def usage_error(text):
 
 def instant(value):
     """An RFC 3339 instant as Go writes it (up to nine fraction digits), in seconds; None if not one."""
+    if not isinstance(value, str):
+        return None
     m = re.match(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$', value or '')
     if not m:
         return None
@@ -256,8 +265,10 @@ class Proxy:
             raise Fail(f'the proxy at {self.shown} answered with a document this command does not read: check that the address is the proxy itself')
         return doc
 
-    def session(self, session, command=None):
+    def session(self, session, command=None, preference=None):
         headers = {'X-Quota-Session': session, **self.project}
+        if preference:
+            headers['X-Quota-Preference'] = preference
         if command is not None:
             headers['X-Quota-Session-Command'] = urllib.parse.quote(json.dumps(command, separators=(',', ':')), safe='')
         doc = self.get('session', headers)
@@ -300,6 +311,160 @@ def reminder_line(doc, now):
     return f'Low quota · {count}{unit}{name} · {value} left · {age}'
 
 
+PREFERENCE = {
+    'extra_model_variant': ('This variant is unsupported', '此模型版本不支援單次指定', '此模型版本不支持单次指定', 'Этот вариант модели не поддерживается'),
+    'extra_model_uncovered': ('Another model in this turn lacks permission', '這一輪有其他模型尚未授權', '这一轮有其他模型尚未授权', 'Нет разрешения для другой модели этого запроса'),
+    'extra_main_uncovered': ('Allow this model in Settings', '請先在設定中允許這個模型', '请先在设置中允许这个模型', 'Разрешите модель в настройках'),
+    'extra_scope_inactive': ('This client lacks permission', '這個用戶端尚未獲得授權', '这个客户端尚未获得授权', 'У клиента нет разрешения'),
+    'extra_pick_unjoined': ("Couldn't verify the last request", '無法確認上一輪請求', '无法确认上一轮请求', 'Не удалось проверить последний запрос'),
+    'extra_request_unverified': ('Standard mode required', '請確認這一輪使用標準模式', '请确认这一轮使用标准模式', 'Нужен стандартный режим'),
+    'included_service': ('Included quota available', '尚有方案額度', '套餐仍有额度', 'Доступна квота тарифа'),
+    'included_unknown': ('Refresh included quota', '請更新方案額度', '请更新套餐额度', 'Обновите данные о квоте тарифа'),
+    'extra_unavailable': ('No eligible account', '沒有可指定的帳號', '没有可指定的账号', 'Нет подходящего аккаунта'),
+    'ambiguous': ('Shared conversation. Use a new one.', '多個用戶端共用這段對話，請另開對話', '多个客户端共用这段对话，请新建对话', 'Общий диалог. Начните новый.'),
+    'expired': ('Preference expired', '單次指定已過期', '单次指定已过期', 'Срок выбора истёк'),
+    'claimed': ('Used for one selection', '已用於這一次選擇', '已用于这一次选择', 'Учтено при одном выборе'),
+    'not_offered': ('Account unavailable this turn', '這一輪無法選用此帳號', '这一轮无法选用此账号', 'Аккаунт недоступен для этого запроса'),
+    'account_unavailable': ('Choose another account', '請選擇其他帳號', '请选择其他账号', 'Выберите другой аккаунт'),
+    'stale_generation': ('Conversation changed. Check again.', '對話已變更，請重新確認', '对话已更改，请重新确认', 'Диалог изменился. Проверьте ещё раз.'),
+    'unconfirmed': ('Unconfirmed. Check status.', '尚未確認，請查看狀態', '尚未确认，请查看状态', 'Нет подтверждения. Проверьте статус.'),
+    'superseded': ('Replaced', '已改選', '已改选', 'Выбор заменён'),
+    'cancelled': ('Cancelled', '已取消', '已取消', 'Отменено'),
+    'skipped': ('Skipped', '已略過', '已跳过', 'Пропущено'),
+    'warning': ('One turn · Claude may charge', '只限下一輪，Claude 可能收費', '仅限下一轮，Claude 可能收费', 'Один запрос · Claude может списать средства'),
+    'prefer': ('Prefer', '優先使用', '优先使用', 'Предпочесть'),
+    'cancel': ('Cancel preference', '取消單次指定', '取消单次指定', 'Отменить выбор'),
+    'pending': ('Pending', '等待下一輪', '等待下一轮', 'Ожидает запроса'),
+    'retry_held': ('Retry in progress', '正在重試', '正在重试', 'Повтор запроса'),
+    'expires': ('expires', '到期時間', '到期时间', 'до'),
+    'tty': ('Confirmation requires a terminal.', '請在終端機確認。', '请在终端确认。', 'Подтвердите в терминале.'),
+    'claude': ('Choose a Claude conversation.', '請選擇 Claude 對話。', '请选择 Claude 对话。', 'Выберите диалог Claude.'),
+    'owner': ('No owned conversation. Send one successful turn with this client.', '請先用這個用戶端完成一輪對話。', '请先用这个客户端完成一轮对话。', 'Сначала получите ответ в этом клиенте.'),
+    'none': ('No pending preference.', '沒有待用的單次指定。', '没有待用的单次指定。', 'Нет ожидающего выбора.'),
+    'choose': ('Use an eligible ID from show.', '請使用 show 列出的可指定帳號 ID。', '请使用 show 列出的可指定账号 ID。', 'Выберите доступный ID из show.'),
+    'confirm': ('Confirm?', '確認嗎？', '确认吗？', 'Подтвердить?'),
+    'unchanged': ('No command sent.', '未送出指令。', '未发送命令。', 'Команда не отправлена.'),
+}
+
+def words(key):
+    locale = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG', '')
+    lang = locale.lower().replace('_', '-')
+    index = 1 if lang.startswith(('zh-tw', 'zh-hant')) else 2 if lang.startswith('zh') else 3 if lang.startswith('ru') else 0
+    return PREFERENCE.get(key if isinstance(key, str) else '', PREFERENCE['unconfirmed'])[index]
+
+
+def preference_result(doc):
+    v = doc['session']
+    choice = v.get('extra_choice')
+    if not isinstance(choice, dict):
+        return ''
+    code = choice.get('reason_code')
+    if choice.get('status') == 'closed' and isinstance(code, str):
+        if code in ('claimed', 'cancelled', 'expired', 'superseded'):
+            return words(code)
+        return f"{words('skipped')} · {words(code)}"
+    if choice.get('status') != 'pending':
+        return words('unconfirmed')
+    stamp = choice.get('expires_at')
+    deadline = instant(stamp) if isinstance(stamp, str) else None
+    generated = instant(doc.get('generated_at'))
+    if not deadline or not generated or deadline > generated + 600:
+        return words('unconfirmed')
+    if deadline <= generated:
+        return words('expired')
+    account = choice.get('account')
+    label = next((c.get('label') for c in accounts(doc, 'claude') if c['id'] == account), '')
+    expiry = time.strftime('%Y-%m-%d %H:%M:%S %Z', time.localtime(deadline))
+    return f"{words('pending')} · {label or account} · {choice.get('model')} · {words('expires')} {expiry}"
+
+
+def preference(proxy, session, verb, want):
+    if not session.startswith('claude:'):
+        raise Fail(words('claude'), 2)
+    if verb != 'identify' and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise Fail(words('tty'), 2)
+    doc = proxy.session(session, preference='identify' if verb == 'identify' else 'view')
+    v = doc.get('session')
+    if not isinstance(v, dict) or v.get('id') != session:
+        raise Fail(words('owner'), 1)
+    offer = v.get('extra_offer') or {}
+    if not isinstance(offer, dict):
+        raise Fail(words('unconfirmed'))
+    if verb == 'identify':
+        ref = offer.get('selector')
+        if not isinstance(ref, str) or not re.fullmatch('sel-[a-f0-9]{24}', ref):
+            raise Fail(words('owner'), 1)
+        print(ref)
+        return 0
+    generation, boot = v.get('generation'), doc.get('boot_id')
+    if type(generation) is not int or generation < 0 or not isinstance(boot, str) or not boot:
+        raise Fail(words('unconfirmed'))
+    cancel = verb == 'cancel-preference'
+    command = {'command_id': uuid.uuid4().hex, 'generation': generation, 'session': session,
+               'boot_id': boot, 'action': 'cancel_preference' if cancel else 'extra_usage'}
+    if cancel:
+        choice = v.get('extra_choice')
+        if not isinstance(choice, dict) or choice.get('status') != 'pending' or not choice.get('command_id'):
+            raise Fail(words('none'), 1)
+        want, model = choice.get('account'), choice.get('model')
+        command['choice_id'] = choice['command_id']
+    else:
+        targets = offer.get('targets')
+        model = offer.get('model')
+        if v.get('provider') != 'claude' or offer.get('reason_code') != 'conditional':
+            raise Fail(words(offer.get('reason_code') or 'extra_unavailable'), 1)
+        if not isinstance(targets, list) or want not in targets:
+            raise Fail(words('choose'), 1)
+    match = [c for c in accounts(doc, 'claude') if c['id'] == want]
+    if (not isinstance(want, str) or not ACCOUNT_ID.fullmatch(want) or
+            not isinstance(model, str) or not re.fullmatch('claude-[a-z0-9-]+', model) or
+            (not cancel and (len(match) != 1 or model != (v.get('requested_model') or v.get('model'))))):
+        raise Fail(words('unconfirmed'))
+    label = match[0].get('label', '') if match else ''
+    command.update(account=want, model=model)
+    title = words('cancel' if cancel else 'prefer')
+    print(f'{title} {label} ({want}) · {model}')
+    if not cancel:
+        print(words('warning'))
+    try:
+        yes = input(words('confirm') + ' [y/N] ').strip().lower() in ('y', 'yes')
+    except (EOFError, KeyboardInterrupt):
+        yes = False
+    if not yes:
+        print(words('unchanged'))
+        return 1
+    try:
+        after = proxy.session(session, command, preference='view')
+    except Fail:
+        raise Fail(words('unconfirmed')) from None
+    ack, current = after.get('ack'), after.get('session')
+    if (after.get('boot_id') != boot or not isinstance(current, dict) or current.get('id') != session or
+            not isinstance(ack, dict) or any(ack.get(k) != command.get(k) for k in
+            ('action', 'account', 'model', 'command_id', 'choice_id'))):
+        raise Fail(words('unconfirmed'))
+    if ack.get('status') == 'rejected':
+        raise Fail(words(ack.get('reason')), 1)
+    result = current.get('extra_choice')
+    issued = instant(ack.get('at'))
+    generated = instant(after.get('generated_at'))
+    expires = instant(ack.get('expires_at'))
+    if (not issued or not generated or issued > generated or type(current.get('generation')) is not int or
+            ack.get('status') != 'applied' or type(ack.get('generation')) is not int or
+            ack['generation'] != generation or current.get('generation') != generation or
+            not isinstance(result, dict) or result.get('model') != model or result.get('account') != want or
+            result.get('command_id') != command.get('choice_id', command['command_id'])):
+        raise Fail(words('unconfirmed'))
+    if cancel:
+        if result.get('status') != 'closed' or result.get('reason_code') != 'cancelled':
+            raise Fail(words('unconfirmed'))
+    elif (ack.get('reason') != 'conditional' or result.get('status') != 'pending' or
+          not expires or generated >= expires or abs(expires - issued - 600) > 0.001 or
+          ack['expires_at'] != result.get('expires_at')):
+        raise Fail(words('unconfirmed'))
+    print(preference_result(after))
+    return 0
+
+
 def render(doc, now, reminder=None):
     """What show prints of a session document."""
     session = doc.get('session')
@@ -329,6 +494,21 @@ def render(doc, now, reminder=None):
         lines.append(said)
     if reminder:
         lines.append(reminder)
+    if provider == 'claude' and isinstance(session.get('extra_offer'), dict):
+        offer = session['extra_offer']
+        result = preference_result(doc)
+        if result:
+            lines.append(result)
+        name = session['id']
+        choice = session.get('extra_choice')
+        if isinstance(choice, dict) and choice.get('status') == 'pending' and result not in (words('expired'), words('unconfirmed')):
+            lines.append(f'  quota-session cancel-preference --session {name}')
+        elif offer.get('reason_code') == 'conditional' and isinstance(offer.get('targets'), list):
+            for target in offer['targets']:
+                if isinstance(target, str) and ACCOUNT_ID.fullmatch(target) and target in label:
+                    lines.append(f"  {label[target]} · quota-session prefer {target} --session {name}")
+        elif not result and offer.get('reason_code'):
+            lines.append(words(offer['reason_code']))
     lines.append('Accounts:')
     for c in listed:
         mark = 'this session · ' if c['id'] == on else ''
@@ -339,7 +519,7 @@ def render(doc, now, reminder=None):
 
 
 def show(proxy, session):
-    doc = proxy.session(session)
+    doc = proxy.session(session, preference='view')
     now = time.time()
     return render(doc, now, reminder_line(doc, now))
 
@@ -350,7 +530,7 @@ def watch(proxy, session):
     while True:
         line = None
         try:
-            doc = proxy.session(session)
+            doc = proxy.session(session, preference='view')
             now = time.time()
             text = render(doc, now)
             reminder = reminder_line(doc, now)
@@ -713,18 +893,22 @@ def main(argv, env):
         if args or named:
             usage_error('statusline takes no argument: Codex names the thread with each read')
         return serve_statusline(env)
-    if verb not in ('show', 'watch', 'switch'):
-        usage_error(f'{verb}: the commands are show, watch, switch and statusline')
-    want = args.pop(0) if verb == 'switch' and args else ''
-    if args or (verb == 'switch' and not want):
-        usage_error('switch takes one account' if verb == 'switch' else f'{verb} takes no argument')
+    if verb not in ('show', 'watch', 'switch', 'prefer', 'cancel-preference', 'identify'):
+        usage_error(f'{verb}: the commands are show, watch, switch, identify, prefer, cancel-preference and statusline')
+    want = args.pop(0) if verb in ('switch', 'prefer') and args else ''
+    if args or (verb in ('switch', 'prefer') and not want):
+        usage_error(f'{verb} takes one account' if verb in ('switch', 'prefer') else f'{verb} takes no argument')
     if session.startswith('gemini:'):
         usage_error('gemini: quota-session takes Claude Code and Codex sessions only; a Gemini request shows in the Usage page and the proxy picks its sign-in')
     if not SESSION_ID.match(session):
         usage_error('the session is --session claude:<session id> or codex:<thread id>, or QUOTA_SESSION')
     if verb == 'switch' and not ACCOUNT_ID.match(want):
         raise Fail(f'{want} is not an account id, and a number or a label is not taken: pass the id quota-session show prints beside the account. Nothing was sent.', 2)
+    if verb == 'prefer' and not ACCOUNT_ID.fullmatch(want):
+        raise Fail(words('choose'), 2)
     proxy = Proxy(env)
+    if verb in ('prefer', 'cancel-preference', 'identify'):
+        return preference(proxy, session, verb, want)
     proxy.project = project_headers(env)
     if verb == 'watch':
         try:

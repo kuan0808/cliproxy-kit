@@ -69,13 +69,20 @@ npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 quota-session show --session claude:SESSION_ID
 quota-session watch --session claude:SESSION_ID
 quota-session switch ACCOUNT_ID --session claude:SESSION_ID
+quota-session identify --session claude:SESSION_ID
+quota-session prefer ACCOUNT_ID --session claude:SESSION_ID
+quota-session cancel-preference --session claude:SESSION_ID
 ```
+
+成功完成一輪主要對話後，執行 `identify` 就能取得代號，到[Claude 額外用量](configuration.zh-TW.md#claude-額外用量)比對，還沒有規則也可以。開啟「允許單次指定」後，從 `show` 複製可用的 `prefer` 指令。確認遮罩帳號、ID、完整模型名稱和可能產生的費用後，輸入 `yes` 就能指定下一輪優先使用的帳號，10 分鐘後失效。等待期間可用 `cancel-preference` 取消。兩個指令都需要終端機，預設不執行。確認時不會送出請求或切換帳號。
+
+`show`、`watch` 和額度列會顯示同一筆結果。略過時會顯示原因。「已用於這一次選擇」僅表示選過帳號，實際費用請向 Claude 確認。重試時需要另有授權。切換帳號不會授權使用額外用量。
 
 開啟[額度偏低提醒](configuration.zh-TW.md#額度偏低提醒)後，`show` 會顯示目前的提醒，`watch` 執行期間同一次提醒只會顯示一次。沒有背景推播。關閉用戶端後，可以再用 `show` 查看。
 
 它取得 proxy 和 key 的方式和 `quota-pool` 相同；也可以用 `QUOTA_SESSION` 指定 session。切換要用 `show` 印出的帳號 id，不接受編號或標籤。切換只會在終端機上詢問，不接受 pipe 或腳本。proxy 會在切換送到時檢查帳號，所以讀取已過時或帳號無法使用時會拒絕，session 留在原帳號。正在執行的請求留在原帳號。它不會換供應商。設定 `QUOTA_SESSION_PROJECT=1` 並在 git repository 裡執行時，它也會把這個 repository 的名稱和 `origin` remote 告訴 proxy，只用於你的 key 擁有的 session，讓沒有額度列的 session 在用量頁歸到它的專案；額度列和 proxy 那台機器上的資料夾仍優先決定 session 的專案。它不送路徑、標題或 prompt。其餘說明見 `--help`；[詳細規則](architecture.md#the-terminal-command)。
 
-預設執行 `show`，`--session` 優先於 `QUOTA_SESSION`。proxy 重新啟動後，要等下一輪主要請求成功。`watch` 每 10 秒查一次，按 Ctrl-C 停止。預設不回報專案，`statusline` 一律不回報。結束狀態 1 表示取消或拒絕切換，2 表示參數錯誤，3 表示 proxy 錯誤或不支援切換。`quota-session` 和 `setup` 都能離線執行 `--version` 和 `--help`。
+預設執行 `show`，`--session` 優先於 `QUOTA_SESSION`。proxy 重新啟動後，要等下一輪主要請求成功。`watch` 每 10 秒查一次，按 Ctrl-C 停止。預設不回報專案，`statusline` 一律不回報。結束狀態 1 表示取消或拒絕指令，2 表示參數錯誤或缺少終端機，3 表示 proxy 錯誤或不支援切換。`quota-session` 和 `setup` 都能離線執行 `--version` 和 `--help`。
 
 <details>
 <summary>安裝指令</summary>

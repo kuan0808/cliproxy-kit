@@ -3,7 +3,7 @@
 import { offerRow, offerWords } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapWindow, UiState } from '../types'
 import { reminderWords } from './reminder'
-import { extraRow, sendingText } from './extra'
+import { extraRow, identifyClient, sendingText } from './extra'
 import { W, type Words } from './wording'
 import {
   answeredSince,
@@ -248,7 +248,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     : []
   // Commands reach the proxy as the snapshot does: not while it gives none.
   const canSend = !bandError
-  const canSwitch = Boolean(acct && canSend && (acct.view.credentials.length > 1 || switchProviders.length || saved))
+  const canSwitch = Boolean(acct && canSend && (acct.view.credentials.length > 1 || switchProviders.length || saved || identifyClient(sess, acct)))
 
   // A move ends what is cached: from the reader's size (confirmColdAbove; 0 any), the band says
   // what it costs first.
@@ -313,6 +313,9 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       cancel(),
       q.brief)
   }
+  const client = identifyClient(i.sess, acct)
+  if (ui.confirm === 'identify' && client && !bandError)
+    return { ...ask(client.label, client.reference, []), wrap: true }
   if (ui.confirm === 'switch' && acct && (!ui.switchStep || menu.switchProviders.includes(ui.switchStep))) {
     // Two steps: accounts of this provider and the providers to route to, then that provider's models.
     if (ui.switchStep) {
@@ -327,6 +330,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
     const route = savedRouteFor(acct.session, i.sess.model)
     const ready = new Set(switchTargets(acct.view, acct.session.auth_id, acct.session.blocked).map(x => x.id))
     return ask(W.switchMenu, '', [
+      ...(client && !bandError ? [{ key: 'identify', label: client.label, run: () => act.ui({ confirm: 'identify' }) }] : []),
       ...otherAccounts(acct.view, acct.session.auth_id).map((x): Act => ready.has(x.id)
         ? { key: `to-${x.id}`, label: `${x.label} ${usedText(weeklyFor(x, acct.session.model))}`, name: true, main: true, run: () => menu.pick({ action: 'switch', fields: { auth_id: x.id }, text: W.switchTo(x.label) }) }
         : { key: `not-${x.id}`, label: cannotTake(x, acct.session.model, now), name: true }),

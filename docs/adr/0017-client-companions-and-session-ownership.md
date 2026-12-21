@@ -42,8 +42,10 @@ owner checks, whole-session scope and Back. Follow
 supply their own metadata; the proxy reads no client file.
 
 Distribute the optional terminal companion and read-only Codex status provider together,
-separately from the plugin. Limit the terminal to `show`, `watch` and a human-confirmed account
-`switch` between turns. A status line,
+separately from the plugin. Alongside `show`, `watch` and a human-confirmed account
+`switch`, allow a verified Claude owner to identify the client and to confirm a one-turn
+preference or its cancellation at a terminal. Share the band's command history and result
+([ADR-0018](0018-extra-usage-preference-is-not-quota.md)). A status line,
 hook or model-facing tool cannot approve a route. Only the owned Claude Code band can answer a mapped question.
 Expose the same [reminder](../architecture.md#low-quota-reminders) on owned band and terminal
 reads. Keep dismissal local to the renderer and never consume a warning on a read.

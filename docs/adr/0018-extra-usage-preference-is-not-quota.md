@@ -79,3 +79,19 @@ The pre-route check can keep a qualified next turn on its original model for a p
 choice. The same decision suppresses a competing mapped alert. Reservation still belongs to one
 joined execution and only the actual pick can grant a preference. A miss never creates a second
 turn.
+
+## Owned choices
+
+Mint a client reference on correlated Claude main success, independently of any payer rule.
+Reveal it on demand so the owner can match the first rule without guessing from timestamps.
+A preference binds the accepted owner, canonical conversation, boot, generation, literal model,
+target and nonce. Cancellation must name that exact pending choice. Both use the same command
+history on the band and terminal. Switching accounts grants no authority.
+
+Use verified serving accounts for conditional presentation and the real candidates at pick.
+A low or unverified included reading blocks both payer permissions. On exhaustion, consider a
+valid reservation before automatic preference and automatic replacement. An active automatic
+route can yield for one native execution without changing the route. A prior rewritten pick
+can identify the original literal but never authorizes a rewritten request. Check all named
+models again on the first joined pick. A retry must qualify independently. Only the host join
+observed on 8.1.23 is proven. A version prefix cannot stand in for that proof.

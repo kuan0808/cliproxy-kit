@@ -168,6 +168,11 @@ func (s *State) Route(in RouteInput) RouteDecision {
 		sess.GenerationAt = now
 		s.dirty = true
 	}
+	if active, ok := s.routes[root]; ok && active.Auto && turn {
+		active.yielded = plan.walk.ReasonCode == ReplaceExtraServes
+		s.routes[root] = active
+		plan.held.yielded = active.yielded
+	}
 	r := plan.held
 	if r.Model != "" && !s.routeActiveLocked(root, r) {
 		return RouteDecision{}
@@ -537,9 +542,6 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	if in.Identity.Protocol == "claude" {
 		s.sessions[in.Identity.Root].noteBandScope(in.Identity.Scope)
 	}
-	if in.Identity.Protocol != "" && s.selectors.Seen(in.Identity.Scope, now) {
-		s.dirty = true
-	}
 	// Route roots a Codex request only for a scoped main turn, so any other Codex request was never
 	// the route's to send and is not its to stop.
 	if root == "" || in.Format == "openai-response" && !in.Identity.Main() {
@@ -621,6 +623,11 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 				return changed
 			}
 		}
+	}
+	// The router left this native turn on its own model. A withheld
+	// automatic fallback must not block service if permission has since changed.
+	if routed && r.Auto && r.yielded && in.Identity.Main() && in.Model == in.RequestedModel {
+		routed = false
 	}
 	redirect := routed && from != "" && !(r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel))
 

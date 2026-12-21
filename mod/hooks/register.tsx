@@ -8,7 +8,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { BandError, CacheInfo, Live, ModelInfo, Move, Pending, SessionAbout, SessionInfo, Snap, UiState } from '../types'
 import { desktopBand, lengthBar } from './desktop'
-import { sendingText } from './extra'
+import { clientLocale, sendingText } from './extra'
 import {
   C,
   DESK,
@@ -207,6 +207,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   const prev = await read($, sessA)
   const next: SessionInfo = {
     ...prev,
+    clientLocale: clientLocale(lcAll || lcMessages || lang || ''),
     zhTW: /^zh[-_](TW|Hant)\b/i.test(lcAll || lcMessages || lang || ''),
     id, model, cwd, proxied, home: home ?? '',
     contextTokens: usage.context.tokens ?? null,
@@ -488,9 +489,14 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
   if (extra) {
     const row = snap.sessions[sess.id]
     if (!row || working || mainTurn || extra.session !== sess.id || extra.boot !== snap.boot_id ||
-      extra.generation !== row.generation || row.model !== move.fields.model || row.extra_choice?.status === 'pending' ||
-      row.extra_offer?.reason_code !== 'conditional' || !Array.isArray(row.extra_offer.targets) ||
-      !row.extra_offer.targets.includes(move.fields.auth_id!)) return
+      extra.generation !== row.generation) return
+    if (move.action === 'cancel_preference') {
+      const choice = row.extra_choice
+      if (choice?.status !== 'pending' || choice.command_id !== move.fields.choice_id ||
+        choice.account !== move.fields.auth_id || choice.model !== move.fields.model) return
+    } else if ((row.extra_offer?.model ?? row.model) !== move.fields.model ||
+      row.extra_choice?.status === 'pending' || row.extra_offer?.reason_code !== 'conditional' ||
+      !Array.isArray(row.extra_offer.targets) || !row.extra_offer.targets.includes(move.fields.auth_id!)) return
   }
   // The reader chose this move, with what it costs in front of them: its cold turn is not told again.
   const chosen = movedKey(cache, moveTarget(move))
@@ -500,7 +506,7 @@ async function sendCommand($: $T, move: Move, session?: string): Promise<void> {
     command_id: id, session: session ?? sess.id, boot_id: snap.boot_id,
     created_at: new Date(at).toISOString(), action: move.action, ...move.fields, generation: extra?.generation ?? offer?.generation,
   }
-  const pending: Pending = { id, text: move.text, boot: snap.boot_id, at, offer, ...(extra ? { extra: extra.locale } : {}) }
+  const pending: Pending = { id, text: move.text, boot: snap.boot_id, at, offer, ...(extra ? { extra: extra.locale, receipt: { session: extra.session, action: move.action, fields: move.fields, generation: extra.generation } } : {}) }
   await update($, uiA, (u: UiState): UiState => ({
     ...u, confirm: '', switchStep: '', move: null, coldDismissed: extra || move.action === 'keep' ? u.coldDismissed : chosen,
     notice: sendingText(pending), noticeIsError: false, pending: [...u.pending, pending],

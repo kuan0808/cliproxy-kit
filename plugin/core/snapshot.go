@@ -18,6 +18,7 @@ const SchemaVersion = 1
 
 // Command is a switch, route or back the band sends with a read of its snapshot.
 type Command struct {
+	ChoiceID   string    `json:"choice_id,omitempty"`
 	Episode    string    `json:"episode,omitempty"`
 	Source     string    `json:"source,omitempty"`
 	CommandID  string    `json:"command_id"`
@@ -37,6 +38,10 @@ type Command struct {
 
 // Ack is the outcome of one command, published in the snapshot.
 type Ack struct {
+	Account    string    `json:"account,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	ChoiceID   string    `json:"choice_id,omitempty"`
+	Action     string    `json:"action,omitempty"`
 	CommandID  string    `json:"command_id"`
 	Session    string    `json:"session,omitempty"`
 	Status     string    `json:"status"` // applied or rejected
@@ -912,19 +917,19 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	var answer *Ack
 	if cmd != nil {
 		a := OwnedAck{CommandID: cmd.CommandID, Status: "rejected", Reason: reason, At: now.UTC()}
-		if reason == "" && (cmd.Session != session || cmd.Action != ExtraUsageAction && cmd.Action != UseOffer && cmd.Action != KeepModel) {
+		if reason == "" && (cmd.Session != session || !cmd.preference() && cmd.Action != UseOffer && cmd.Action != KeepModel) {
 			a.Reason = OwnedInvalid
-		} else if reason == "" && cmd.Action != ExtraUsageAction && !bandSelectionMatches(model, cmd.Source) {
+		} else if reason == "" && !cmd.preference() && !bandSelectionMatches(model, cmd.Source) {
 			a.Reason = OfferModelChanged
 		} else if reason == "" {
 			if cmd.OfferRegistry != nil {
 				s.installRegistryLocked(cmd.OfferRegistry)
 			}
 			a = s.ownedCommandLocked(root, OwnedCommand{CommandID: cmd.CommandID, Action: cmd.Action,
-				Account: cmd.AuthID, Generation: cmd.Generation, boot: cmd.BootID, model: cmd.Model, provider: cmd.Provider, source: cmd.Source, episode: cmd.Episode,
+				Account: cmd.AuthID, Generation: cmd.Generation, Session: root, ChoiceID: cmd.ChoiceID, BootID: cmd.BootID, Model: cmd.Model, provider: cmd.Provider, source: cmd.Source, episode: cmd.Episode,
 				unread: cmd.OfferUnread}, now)
 		}
-		answer = &Ack{CommandID: a.CommandID, Session: session, Status: a.Status, Reason: a.Reason, At: a.At,
+		answer = &Ack{Account: a.Account, Model: a.Model, ChoiceID: a.ChoiceID, Action: a.Action, CommandID: a.CommandID, Session: session, Status: a.Status, Reason: a.Reason, At: a.At,
 			Generation: &a.Generation, ExpiresAt: a.ExpiresAt}
 	}
 	snap := s.buildLocked()
@@ -939,21 +944,9 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 		}
 	}
 	if v := snap.roots[root]; reason == "" && v != nil {
-		sess := s.sessions[root]
 		v.Reminder = s.reminderLocked(root, now)
 		v.Fallback = s.bandOfferLocked(root, model, now)
-		if manual || v.Fallback != nil {
-			g := sess.Generation
-			v.Generation = &g
-		}
-		if manual {
-			v.ExtraOffer = s.bandExtraLocked(sess, v, now)
-		}
-		if c := sess.lastChoice(); c != nil {
-			sess.expireChoice(now)
-			view := *c.choice
-			v.ExtraChoice = &view
-		}
+		s.preferenceViewLocked(root, v, now)
 	}
 	snap.Expected = s.expectedLocked(model, s.now())
 	if !s.mayNameLocked(session, client) {

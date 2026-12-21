@@ -45,7 +45,8 @@ func manualCase(t *testing.T, from, to string, setup extraSetup) (*extraRun, map
 	}
 	r := startExtraRun(t, setup)
 	pick := r.s.scheduler.answer
-	r.s.scheduler.answer = func(pluginapi.SchedulerPickRequest) pluginapi.SchedulerPickResponse {
+	r.s.scheduler.answer = func(req pluginapi.SchedulerPickRequest) pluginapi.SchedulerPickResponse {
+		pick(req) // Observe the joined request before seeding its starting account.
 		return pluginapi.SchedulerPickResponse{AuthID: r.s.id(from), Handled: true}
 	}
 	body := mainClaude
@@ -68,7 +69,10 @@ func TestManualExtraThroughTheBand(t *testing.T) {
 			before := len(r.s.scheduler.requests())
 			band := extraBand(t, contractKey, cmd)
 			ack := band.Get("acks.0")
-			if ack.Get("status").Str != "applied" || ack.Get("reason").Str != "conditional" || !ack.Get("generation").Exists() || ack.Get("expires_at").Time().Sub(ack.Get("at").Time()) != 10*time.Minute {
+			if !ids && (ack.Get("status").Str != "rejected" || band.Get("sessions.s1.extra_choice").Exists()) {
+				t.Fatal("accepted without an observed join")
+			}
+			if ids && (ack.Get("status").Str != "applied" || ack.Get("reason").Str != "conditional" || !ack.Get("generation").Exists() || ack.Get("expires_at").Time().Sub(ack.Get("at").Time()) != 10*time.Minute) {
 				t.Errorf("conditional acknowledgement = %s", ack.Raw)
 			}
 			if band.Get("sessions.s1.auth_id").Str != opaqueOf(r.s.id(from)) || band.Get("sessions.s1.last_switch").Exists() || before != len(r.s.scheduler.requests()) || len(sharedRecords(r.s)) != r.seen {
@@ -138,7 +142,7 @@ func TestManualIncludedAndRevalidation(t *testing.T) {
 		t.Skip("host cannot join picks")
 	}
 	low := func() (int, string) {
-		status, body := usedUp("")()
+		status, body := usedUpAt("", time.Now().Add(3*time.Hour))
 		return status, strings.ReplaceAll(body, "100,", "90,")
 	}
 	unknown := func() (int, string) { return 200, `{"five_hour":{"utilization":10}}` }
@@ -147,7 +151,7 @@ func TestManualIncludedAndRevalidation(t *testing.T) {
 		read                               func() (int, string)
 	}{
 		{"low peer", "A", mainClaude, "A", "included_service", low},
-		{"unknown peer", "A", mainClaude, "A", "included_service", unknown},
+		{"unknown peer", "A", mainClaude, "B", "included_unknown", unknown},
 		{"own quota", "B", mainClaude, "B", "included_service", low},
 		{"uncovered advisor", "", strings.Replace(mainClaude, `"tools":[`, `"tools":[{"type":"advisor_20260301","model":"`+contractOtherModel+`"},`, 1), "B", "extra_model_uncovered", nil},
 		{"Fast", "", strings.Replace(mainClaude, "{", `{"speed":"fast",`, 1), "B", "extra_request_unverified", nil},
@@ -155,10 +159,9 @@ func TestManualIncludedAndRevalidation(t *testing.T) {
 		{"revoke", "", mainClaude, "B", "extra_scope_inactive", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			setup := extraSetup{replies: map[string][]upstreamReply{"A": nil, "B": nil}}
-			if tc.read != nil {
-				setup.readings = map[string]func() (int, string){tc.peer: tc.read}
-			}
+			var shift atomic.Int64
+			now := func() time.Time { return time.Now().Add(time.Duration(shift.Load())) }
+			setup := extraSetup{now: now, replies: map[string][]upstreamReply{"A": nil, "B": nil}}
 			r, cmd := manualCase(t, "B", "C", setup)
 			if ack := extraBand(t, contractKey, cmd).Get("acks.0"); ack.Get("status").Str != "applied" {
 				t.Fatalf("ack: %s", ack.Raw)
@@ -167,6 +170,11 @@ func TestManualIncludedAndRevalidation(t *testing.T) {
 				if _, err := handleMethod(pluginabi.MethodPluginReconfigure, mustJSON(t, map[string]any{"config_yaml": []byte("policy: {}")})); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if tc.read != nil {
+				shift.Store(int64(2 * time.Minute))
+				_, body := tc.read()
+				state.ReadUsage(r.s.id(tc.peer), "claude", []byte(body), now())
 			}
 			attempts, offer := r.turn(t, "s1", tc.body, nil)
 			c := extraBand(t, contractKey, nil).Get("sessions.s1.extra_choice")
@@ -371,5 +379,56 @@ func TestManualUnboundThreadOmitsTarget(t *testing.T) {
 	c := extraBand(t, contractKey, nil).Get("sessions.s1.extra_choice")
 	if offer != "B" || attempts != "B" || c.Get("reason_code").Str != "not_offered" {
 		t.Fatalf("attempts %s on %s, choice %s", attempts, offer, c.Raw)
+	}
+}
+
+func TestPreferenceResourceIsOptInAndSharesOneReservation(t *testing.T) {
+	r, start := manualStart(t, "B", "C")
+	_, pool := ownedGet(t, r.s, contractKey, "claude:s1", nil)
+	if pool.Get("session.extra_offer").Exists() || pool.Get("session.extra_choice").Exists() {
+		t.Fatal("pool received a preference")
+	}
+	read := func(mode string, command map[string]any) gjson.Result {
+		h := http.Header{"Authorization": {"Bearer " + contractKey}, "X-Quota-Session": {"claude:s1"}, "X-Quota-Preference": {mode}}
+		if command != nil {
+			h.Set("X-Quota-Session-Command", url.PathEscape(string(mustJSON(t, command))))
+		}
+		status, raw := resourceGet(t, ownedPath, h, nil)
+		if status != 200 || strings.Contains(string(raw), contractKey) || strings.Contains(string(raw), "monthly_limit") {
+			t.Fatal("unsafe reply")
+		}
+		return gjson.ParseBytes(raw)
+	}
+	if read("identify", nil).Get("session.extra_offer.selector").Str != r.selector {
+		t.Fatal("no reference")
+	}
+	offer := read("view", nil).Get("session.extra_offer")
+	if offer.Get("selector").Exists() {
+		t.Fatal("reference in routine view")
+	}
+	if !joinable(t) {
+		if offer.Get("targets").Exists() || offer.Get("reason_code").Str != core.ExtraUnjoined {
+			t.Fatal("old host offered a choice")
+		}
+		return
+	}
+	cmd := map[string]any{"command_id": "one", "action": "extra_usage", "account": start["auth_id"], "session": "claude:s1", "boot_id": start["boot_id"], "generation": start["generation"], "model": contractModel}
+	if offer.Get("targets.0").Str != cmd["account"] {
+		t.Fatal("no target")
+	}
+	ack := read("view", cmd).Get("ack")
+	if ack.Get("status").Str != "applied" || ack.Get("account").Str != cmd["account"] || ack.Raw != read("view", cmd).Get("ack").Raw {
+		t.Fatal("missing or changed acknowledgment")
+	}
+	if extraBand(t, contractKey, nil).Get("sessions.s1.extra_choice.command_id").Str != "one" {
+		t.Fatal("different history")
+	}
+	if attempts, _ := r.turn(t, "s1", mainClaude, nil); attempts != "C" {
+		t.Fatal(attempts)
+	}
+	cmd["command_id"], cmd["action"], cmd["choice_id"] = "two", "cancel_preference", "one"
+	got := read("view", cmd)
+	if got.Get("ack.status").Str != "rejected" || got.Get("session.extra_choice.reason_code").Str != "claimed" {
+		t.Fatal("late cancel changed a claim")
 	}
 }

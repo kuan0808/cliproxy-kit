@@ -32,11 +32,10 @@ const (
 	ReplaceSourceUnchecked = "source_unchecked"  // the accounts serving the model are not all known
 	ReplaceSourceUnserved  = "source_unserved"   // no enabled account serves the model
 	ReplaceHeld            = "route_held"
-	ReplaceExtraServes     = "same_model_extra"   // a payer rule lets an account serve the model on extra usage
-	ReplaceExtraUnknown    = "extra_usage_unread" // such an account's extra usage reading is missing or stale
-	ReplaceChosen          = "replaced"           // reason_params.model: the step chosen
-	ReplaceOrderSpent      = "order_spent"        // every step was used up or not served
-	ReplaceStepStopped     = "step_stopped"       // reason_params.step: the position of the step that stopped the walk
+	ReplaceExtraServes     = "same_model_extra" // a payer rule lets an account serve the model on extra usage
+	ReplaceChosen          = "replaced"         // reason_params.model: the step chosen
+	ReplaceOrderSpent      = "order_spent"      // every step was used up or not served
+	ReplaceStepStopped     = "step_stopped"     // reason_params.step: the position of the step that stopped the walk
 )
 
 // Outcomes of one step (ReplacementStep.Outcome).
@@ -77,7 +76,6 @@ var replaceReasons = map[string]string{
 	ReplaceSourceUnserved:  "no enabled account serves this model",
 	ReplaceHeld:            "the session keeps its route",
 	ReplaceExtraServes:     "a payer rule lets an account serve this model on Claude extra usage first",
-	ReplaceExtraUnknown:    "the Claude extra usage reading of an account a payer rule names is missing or stale",
 	ReplaceChosen:          "used up on every account; automatic replacement",
 	ReplaceOrderSpent:      "used up on every account; no replacement is available",
 	ReplaceStepStopped:     "the order stopped at a replacement step",
@@ -227,14 +225,11 @@ func (s *State) replacementLocked(in walkInput, now time.Time) Replacement {
 	case v.Health != "exhausted":
 		return end(ReplaceSourceUnread, nil)
 	}
-	if s.pendingPayerLocked(in, now) {
-		return end(ReplaceExtraServes, nil)
-	}
-	switch s.routeExtraLocked(in.identity, in.model, in.facts, now) {
-	case routeExtraServes:
-		return end(ReplaceExtraServes, nil)
-	case routeExtraUnknown:
-		return end(ReplaceExtraUnknown, nil)
+	if in.provider == "claude" && len(s.cfg.ClaudeExtraUsage) > 0 {
+		seats, why := s.payerSeatsLocked(in.model, now)
+		if why == "" && (s.pendingPayerLocked(in, seats, now) || s.routeExtraLocked(in, seats, now)) {
+			return end(ReplaceExtraServes, nil)
+		}
 	}
 	for i, t := range order {
 		step := &w.Steps[i]
@@ -384,6 +379,12 @@ func (s *State) preRouteLocked(root string, in walkInput, readFailed bool, now t
 		if !r.current(s.cfg) {
 			plan.end = "policy"
 		} else if r.Auto && in.notMain == "" {
+			// An active automatic fallback yields for this execution alone.
+			if !readFailed && len(s.cfg.ClaudeExtraUsage) > 0 {
+				if w := s.replacementLocked(in, now); w.ReasonCode == ReplaceExtraServes {
+					return routePlan{walk: w}
+				}
+			}
 			r.unreviewed = readFailed
 			if !readFailed {
 				end, refresh := s.autoReviewLocked(r, in.provider, in.model, now)

@@ -36,7 +36,7 @@ Use several subscription accounts through [CLIProxyAPI](https://github.com/route
   resets soonest by default. Stay on it until you need to move.
 - **See what changed.** Track usage by project and session. Compare the likely next account
   with a draft policy before changing how requests run.
-- **Work in the terminal.** Read one session or switch accounts with
+- **Work in the terminal.** Check a session, switch accounts or prefer one Claude account for a turn with
   [`quota-session`](docs/clients.md#in-a-terminal). Give agents a model's quota verdict with [`quota-pool`](docs/clients.md#for-agents).
 
 <table>
@@ -210,7 +210,9 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 ### In a terminal
 
 [Install `quota-session`](docs/clients.md#in-a-terminal) to `show`, `watch` or `switch` an owned session between
-turns. A switch needs confirmation and stays on the same provider. `quota-pool --session` reads
+turns. A switch needs confirmation and stays on the same provider. For a single Claude turn,
+use `prefer` with an eligible account ID from `show`. Undo a pending choice with `cancel-preference`.
+Both ask at a terminal. Press Enter to decline. `quota-pool --session` reads
 the session as JSON. [Codex's optional footer](docs/clients.md#in-codexs-footer) is read-only.
 
 ## Configuration
@@ -234,9 +236,11 @@ would be next, what rule won and whether the conversation leaves room for the re
 The preview compares the draft with the running policy without moving a session.
 
 [Configure account order, replacement lists, retries, rests and band settings](docs/configuration.md#configuration).
-In **Settings**, search for `claude_extra_usage` to draft payer rules. They take effect only
-when the proxy loads the file. Both permissions default to off. A rule can allow automatic
-selection or let a verified session owner [press **Prefer** on the band for one turn](docs/architecture.md#manual-extra-usage).
+After a successful Claude turn, run `quota-session identify --session claude:ID` or open
+**Switch** and choose **Identify this client** on the band. In **Settings**, open **Claude
+extra usage**, choose **Add rule** and match that reference to a model and account.
+**Allow once** enables a [one-turn choice](docs/architecture.md#manual-extra-usage) in the band
+or terminal. **Allow automatic preference** works independently. Both start off.
 [Check the billing and host limits](docs/architecture.md#payer-rules) before enabling one.
 
 ## Update and uninstall

@@ -30,16 +30,16 @@ Cards while Claude waits, one line while it works:
 | `quota` | Each account's 5-hour and weekly windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
 
-**When Prefer appears.** With a manual rule active, look below the alert in the terminal or
-desktop band. Only the verified owner sees the caller selector. If several callers used the
-session, the band hides both the selector and the action. Every enabled Claude account must
-have a fresh reading showing its included quota used up. Rules for the same account must cover every
-model in the last standard main request, with verified extra usage left. A route,
-alias or 1M variant cannot qualify. After changing models, send a turn on the new model first.
-The band explains unavailable choices and shows the chosen account and time left while pending.
-This line and its notices follow the process locale (English or Traditional Chinese). Apart from
-the [low-quota reminder](#low-quota) and the [question before a switch](#choosing-another-provider),
-the rest of the band stays in English.
+**Identify this client.** After a successful Claude turn, open **Switch** and choose
+**Identify this client**. Match the reference in [Settings](configuration.md#claude-extra-usage).
+This works before the first rule. Shared conversations cannot identify a single owner.
+
+**Prefer** appears between turns for a verified client with permission for every named model
+on one account. The accounts serving the model must have used up their included quota.
+The offer is conditional. The proxy checks the actual candidates and standard mode at selection.
+Use **Cancel preference** while pending. The result also appears in
+[`quota-session show` and `watch`](clients.md#in-a-terminal). **OK** hides it locally.
+The preference uses English, Traditional Chinese, Simplified Chinese or Russian.
 
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
 that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
@@ -50,8 +50,7 @@ read.
 
 The optional [reminder](configuration.md#low-quota-reminders) shows the limiting window,
 remaining percentage and age of the reading. `ok` hides this warning on the band.
-It sends no command. More urgent alerts take precedence. It follows the same locale as the
-extra usage line.
+It sends no command. More urgent alerts take precedence. It follows the process locale.
 
 ### Choosing another provider
 
