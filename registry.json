@@ -4,7 +4,7 @@
     {
       "id": "quota-pilot",
       "name": "Quota Pilot",
-      "description": "Keeps each Claude Code and Codex session on one account and gives new sessions the account whose weekly quota resets soonest, or the order you set; reads the quota of every account, logs where it went by project and session, and adds a ledger, a usage view, a forecast of when it runs out and settings to the management panel. Feeds the quota band in Claude Code, the quota-session terminal command with its Codex status line, and the quota-pool command agents read, from any device.",
+      "description": "Keeps each Claude Code and Codex session on one account and gives new sessions the account whose weekly quota resets soonest, or the order you set. When a model runs out, it can ask you or move on to a replacement you set. Reads the quota of your Claude and Codex accounts and adds a ledger, usage by project and session, a forecast of when quota runs out, and settings to the management panel. Feeds the quota band in Claude Code, the quota-session terminal command and the quota-pool command agents read, from any device.",
       "author": "kuan0808",
       "repository": "https://github.com/kuan0808/cliproxy-kit",
       "logo": "https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/plugin/logo.svg",
