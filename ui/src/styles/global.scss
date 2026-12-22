@@ -9,7 +9,10 @@
 
 // The page scrolls in its root element, as the panel's pages scroll in theirs, with room kept for
 // the scrollbar: the scrollbar looks the same and the right edge lines up with the panel's pages.
+// Positioned, so absolutely placed text for screen readers scrolls in it and does not lengthen the
+// document past its end.
 #root {
+  position: relative;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
