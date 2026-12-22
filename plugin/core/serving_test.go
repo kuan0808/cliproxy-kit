@@ -29,6 +29,26 @@ func TestOnlyServingAccountsDecideModelHealth(t *testing.T) {
 	}
 }
 
+// A named Codex limit stays out of a model's health, also of a model of its name, and stays listed
+// on its account with what is left of it.
+func TestANamedCodexLimitIsListedButDecidesNoHealth(t *testing.T) {
+	const spark = "gpt-5.3-codex-spark"
+	s, c := newTestState()
+	s.UpdateInventory([]CredInfo{{ID: "a", Provider: "codex"}})
+	s.UpdateRegistry([]Registered{{ID: "a", Provider: "codex", Models: []string{spark}}})
+	s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":20},"secondary_window":null},"additional_rate_limits":[{"limit_name":"GPT-5.3-Codex-Spark","rate_limit":{"primary_window":{"limit_window_seconds":18000,"used_percent":100},"secondary_window":null}}]}`), c.t)
+	if got := s.Health("codex", spark); got != "healthy" {
+		t.Fatalf("health = %s", got)
+	}
+	listed := map[string]float64{}
+	for _, w := range s.BuildForModel("codex", spark, "").Providers["codex"].Credentials[0].Windows {
+		listed[w.Kind] = w.Remaining
+	}
+	if left, ok := listed["5h@"+spark]; !ok || left != 0 || listed[KindWeekly] != 0.8 {
+		t.Fatalf("windows = %v", listed)
+	}
+}
+
 // The management snapshot names the models each provider's accounts serve, by the registry, so the
 // page can preview a pick for one; the band's snapshot names none.
 func TestTheManagementSnapshotListsTheModelsItsAccountsServe(t *testing.T) {
