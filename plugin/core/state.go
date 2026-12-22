@@ -136,8 +136,8 @@ type Cred struct {
 	Unavailable    bool
 	NextRetryAfter time.Time
 	Windows        map[string]Window
-	// ruledOut holds the window kinds the provider's last full reading said the account does not
-	// have. A newer word can overrule it: ask absent or absences.
+	// ruledOut holds the window kinds the provider's last readable usage answer said the
+	// account does not have. A newer word can overrule it: ask absent or absences.
 	ruledOut map[string]bool
 	// Plan is the subscription, e.g. Max 20x or Pro 200; "" until a poll has read it.
 	Plan string
@@ -161,7 +161,7 @@ type Cred struct {
 	creditsStale bool
 	coverage     *pollCoverage
 	words        map[string]limitWord // by wordKeys
-	pollAt       time.Time            // request time of the most recent complete poll
+	pollAt       time.Time            // request time of the most recent readable usage answer
 	readFailure  string
 	readStatus   int // the HTTP status of that failure, 0 for none
 	// Keep the qualifying fall so TakeCooldownClears can recheck its age and window at dispatch.

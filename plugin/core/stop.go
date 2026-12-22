@@ -23,7 +23,7 @@ const (
 	// The proxy holds back every account offered after a rate limit (429 without proof of exhaustion): its
 	// cooldown's end is retry_at, when the proxy says it.
 	StopRateLimited = "rate_limited"
-	// No account the proxy holds serves the model.
+	// No enabled account serves the model, and no credential of another provider does.
 	StopNoAccount = "unserved"
 	// The proxy holds back every account offered on its own cooldown, with no recent rate limit on
 	// any of them; retry_at as above.

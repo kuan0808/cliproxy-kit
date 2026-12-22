@@ -313,7 +313,7 @@ alone, so the three never disagree. It is read from the decision a request would
 | `used_up` | Quota readings rule out every eligible account, each with a known reset | Earliest reliable retry |
 | `retry_unknown` | Quota readings rule out every eligible account, none with a reset time | None |
 | `mixed` | Any mix of two or more of the causes above: `counts` says how many accounts each holds | Earliest reliable retry, none when any is unknown |
-| `unserved` | Checked registrations have no account for this model | None |
+| `unserved` | Checked registrations have no enabled account for this model, and no credential of another provider serves it | None |
 | `disabled` | The remaining accounts are disabled | None |
 | `no_offer` | No candidate and no more specific explanation | None |
 | `route_suspended` | A session's next turn on a route the user chose to another provider, which `transfer: off` turns off | None |
@@ -526,9 +526,9 @@ out leaves the account unknown.
 
 An answer that gives no figure and withdraws no window it always names is `unreadable`: every last
 reading and the Codex credits stay, marked stale. It loses only those limits and the ones it gives
-illegibly. Transport errors and HTTP failures leave those
-readings to age from their original timestamps. A late response cannot replace or withdraw a newer
-observation. Everything else it tells still counts.
+illegibly. Transport errors and HTTP failures leave those readings to age from their original
+timestamps. A late response cannot replace or withdraw a newer observation. Everything else it
+tells still counts.
 
 A missing or null Codex `additional_rate_limits` list says nothing about family limits.
 An array rules out omitted families except `code-review`. The WebSocket bridge reports that
