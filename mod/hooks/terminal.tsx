@@ -299,16 +299,23 @@ function rowOf(els: Els, row: Row, width: number, working: string): RenderElemen
   // A question's title ends in `?`, which needs no colon after it.
   const words = (detail: string) => (detail ? `${row.title}${row.title.endsWith('?') ? ' ' : ': '}${detail}` : row.title)
   const controls = row.busy ? cells(working) : acts.reduce((n, a) => n + cells(a.label) + 2, 0)
-  const fits = (text: string) => 4 + cells(mark) + cells(text) + 2 + controls <= width
+  const room = width - 4 - cells(mark) - 2 - controls
+  const fits = (text: string) => cells(text) <= room
   const text = fits(words(row.detail)) ? words(row.detail)
     : row.short ? row.short
     : row.brief ? words(row.brief) : words(row.detail)
+  // Too long for one line, it breaks between its parts. Its controls keep their width beside it, or
+  // go under it where they leave no room for its longest word: Chinese would break inside one.
+  const beside = Math.max(...text.split(' ').map(cells)) <= room
+  const lines = linesOf(text.split(' · '), beside ? room : width - 4 - cells(mark))
   return (
-    <Box key={row.key} backgroundColor={C.row} paddingX={2} columnGap={1} justifyContent="space-between" width={width}>
-      <Text color={C.fg}><Text bold color={markColor}>{mark}</Text>{text}</Text>
+    <Box key={row.key} backgroundColor={C.row} paddingX={2} columnGap={1} flexDirection={beside ? 'row' : 'column'} justifyContent="space-between" width={width}>
+      <Box flexDirection="column">
+        {lines.map((line, n) => <Text key={`words-${n}`} color={C.fg}>{n ? null : <Text bold color={markColor}>{mark}</Text>}{line}</Text>)}
+      </Box>
       {row.busy
         ? <Box flexShrink={0}><Text color={C.dim}>{working}</Text></Box>
-        : acts.length ? <Box gap={2}>{acts.map(link)}</Box> : <Text> </Text>}
+        : acts.length ? <Box flexShrink={0} gap={2}>{acts.map(link)}</Box> : beside ? <Text> </Text> : null}
     </Box>
   )
 }

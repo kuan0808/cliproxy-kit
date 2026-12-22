@@ -120,12 +120,12 @@ $meta-sep: 24px;
     background-color var(--dur-hover, 200ms) var(--ease-out-strong, ease-out),
     box-shadow var(--dur-hover, 200ms) var(--ease-out-strong, ease-out);
 
-  &:disabled {
+  &[aria-disabled='true'] {
     cursor: not-allowed;
     opacity: 0.55;
   }
 
-  &:active:not(:disabled) {
+  &:active:not([aria-disabled='true']) {
     transform: translateY(0) scale(0.97);
   }
 
@@ -136,7 +136,7 @@ $meta-sep: 24px;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .primaryAction:hover:not(:disabled) {
+  .primaryAction:hover:not([aria-disabled='true']) {
     transform: translateY(-1px);
     background: color-mix(in srgb, var(--text-primary) 86%, var(--bg-secondary));
     box-shadow: 0 12px 26px color-mix(in srgb, var(--text-primary) 22%, transparent);
@@ -182,7 +182,7 @@ $meta-sep: 24px;
     transition: none;
   }
 
-  .primaryAction:active:not(:disabled) {
+  .primaryAction:active:not([aria-disabled='true']) {
     transform: none;
   }
 

@@ -728,6 +728,13 @@ const drawnWidth = (node: Node | null | undefined): number => {
   return typeof props.width === 'number' ? Math.max(props.width, width) : width
 }
 
+/** The lines of text under a node, as it breaks them: a button's label is not one. */
+const linesIn = (node: Node | null | undefined): string[] => {
+  if (!node || typeof node === 'string' || node.type === 'Button') return []
+  const text = (n: Node): string => typeof n === 'string' ? n : (n?.children ?? []).map(text).join('')
+  return node.type === 'Text' ? [text(node)].filter(line => line.trim()) : (node.children ?? []).flatMap(linesIn)
+}
+
 for (const [lang, labels, cold, warm, reset] of [
   ['zh-TW', ['上下文', '5 小時', '每週', '快取'], '需重建', /^\d+ 分鐘$/, '2 小時 9 分'],
   ['ru', ['конт.', '5 часов', 'Неделя', 'кэш'], 'холодный', /^\d+ мин$/, '2 ч 9 мин'],
@@ -4018,7 +4025,7 @@ for (const [lang, [full, short, longOnly]] of [
       stampReads = true
       await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
       const narrow = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(36, false) })
-      const brief = (await narrow.find({ key: 'alert' }))?.text ?? ''
+      const brief = linesIn((await narrow.find({ key: 'alert' })) as never).join(' · ')
       expect(brief).toMatch(short)
       expect(brief).not.toMatch(longOnly)
       await narrow.unmount()
@@ -4044,6 +4051,52 @@ for (const [lang, [full, short, longOnly]] of [
       await ui.unmount()
     })
   }
+}
+
+for (const [lang, short, ok] of [
+  ['en', ['Low', '5-hour 12%', '1m ago'], 'ok'],
+  ['zh-TW', ['額度偏低', '5 小時 12%', '1 分鐘前'], '知道了'],
+  ['zh-CN', ['额度偏低', '5 小时 12%', '1 分钟前'], '知道了'],
+  ['ru', ['Мало квоты', '5 часов 12%', '1 мин назад'], 'ОК'],
+] as const) {
+  test(`a narrow terminal keeps the ${lang} reminder's parts and its button whole`, async ($, on) => {
+    const reading = {
+      episode: 'one', provider: 'claude', model: 'claude-opus-5-5', window: '5h',
+      remaining: .12, below_percent: 20, observed_at: iso(-65_000), reset_at: iso(H), valid_until: iso(60_000),
+    }
+    stubSession(on, { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, reminder: reading } } }, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    // Claude Code hands the band about 5 columns fewer than the terminal has.
+    for (let cols = 30; cols <= 46; cols++) {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(cols, false) })
+      const row = (await ui.find({ key: 'alert' })) as unknown as Exclude<Node, string>
+      const lines = linesIn(row).map(line => line.replace(/^! /, ''))
+      expect(lines.flatMap(line => line.split(' · ')), `${cols} columns`).toEqual([...short])
+      // The words, the gap and the whole button fit side by side, so Yoga has nothing to shrink.
+      const words = Math.max(...linesIn(row).map(columnsOf))
+      expect(words + 1 + columnsOf(ok), `${cols} columns`).toBeLessThanOrEqual(Number(row.props?.width) - 4)
+      await ui.unmount()
+    }
+  })
+}
+
+for (const [lang, five, week] of [
+  ['zh-TW', ['1 分鐘前', '3 小時 20 分後重設'], ['1 分鐘前', '1 天 3 小時後重設']],
+  ['zh-CN', ['1 分钟前', '3 小时 20 分后重置'], ['1 分钟前', '1 天 3 小时后重置']],
+] as const) {
+  test(`the desktop cards in ${lang} break a caption only between its parts`, async ($, on) => {
+    stubSession(on, SNAP, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
+    // Three cards in a row of 100 columns are too narrow for the whole caption; in 160 they are not.
+    for (const [cols, sep] of [[100, null], [160, ' · ']] as const) {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(cols, false) })
+      for (const [key, parts] of [['five', five], ['week', week]] as const) {
+        const caption = linesIn((await ui.find({ key })) as never).slice(2)
+        expect(caption, `${key} at ${cols} columns`).toEqual(sep ? [parts.join(sep)] : [...parts])
+      }
+      await ui.unmount()
+    }
+  })
 }
 
 // Check the history and cache warning before decline in every client locale.

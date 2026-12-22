@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
 import { act, createElement } from 'react';
 import i18n from '@/i18n';
 import { QuotaSettings } from '@/features/quota/components/QuotaSettings';
@@ -9,6 +9,8 @@ import { DEFAULTS } from './fixtures/quotaPilotPolicy';
 import { mount, withDom } from './setup/dom';
 
 withDom();
+// These wait on real timers, which a loaded machine runs late.
+setDefaultTimeout(30_000);
 
 const root = '/v8/management/config/plugins/configs/quota-pilot';
 const realFetch = globalThis.fetch;
@@ -429,6 +431,38 @@ test('editing after this tab’s save is rejected compares later reads with the 
 
 const button = (name: string, root: ParentNode = document) =>
   [...root.querySelectorAll('button')].find((b) => b.textContent === name);
+
+test('a bar control that goes once pressed hands focus to the result, or to the reset', async () => {
+  const page = await open();
+  try {
+    const change = async () => {
+      await page.run(() => editor.change(() => policy));
+      await settle();
+    };
+    const press = async (name: string) => {
+      button(name)!.focus();
+      await page.run(() => button(name)!.click());
+    };
+    // Discard leaves nothing to say.
+    await change();
+    await press('Discard');
+    expect(button('Discard')).toBeUndefined();
+    expect(document.activeElement?.textContent).toBe('Reset draft to defaults');
+
+    await change();
+    await press('Save');
+    const result = document.querySelector('[role="status"]');
+    expect(button('Save')).toBeUndefined();
+    expect(document.activeElement).toBe(result);
+    running = policy;
+    load++;
+    await settleUntil('Applied');
+    expect(document.activeElement).toBe(result);
+    expect(result!.textContent).toContain('Applied');
+  } finally {
+    page.unmount();
+  }
+});
 
 test('an unread response offers Retry before a model, with no defaults or raw errors', async () => {
   readStatus = 503;

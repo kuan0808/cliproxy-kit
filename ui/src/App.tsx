@@ -247,6 +247,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     writeQuotaUiState({ window: next });
   };
   const refresh = async () => {
+    if (refreshing) return;
     setRefreshing(true);
     setError('');
     try {
@@ -297,7 +298,8 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             type="button"
             className={headerStyles.primaryAction}
             onClick={() => void refresh()}
-            disabled={refreshing}
+            // Not `disabled`, which would drop the keyboard's focus while it reads.
+            aria-disabled={refreshing || undefined}
             title={t('quota_pilot.refresh_title')}
           >
             <IconRefreshCw size={14} className={refreshing ? headerStyles.spinning : undefined} />

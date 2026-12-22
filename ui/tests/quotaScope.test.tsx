@@ -213,6 +213,40 @@ test('Ledger to activity to Forecast keeps the selected limit and returns withou
   }
 });
 
+test('Refresh keeps the keyboard focus while it reads, and reads once', async () => {
+  const original = globalThis.fetch;
+  localStorage.clear();
+  submitKey('fixture');
+  let reads = 0;
+  let done = () => {};
+  globalThis.fetch = (async (input: string) => {
+    if (!input.includes('/refresh')) return Response.json(rawSnapshot);
+    reads++;
+    await new Promise<void>((resolve) => (done = resolve));
+    return Response.json({ read: 1, failed: [], complete: true });
+  }) as unknown as typeof fetch;
+  const page = await mount(<App />);
+  const refresh = [...page.host.querySelectorAll('button')].find((b) => b.textContent === 'Refresh')!;
+  try {
+    refresh.focus();
+    await page.run(() => refresh.click());
+    // A browser takes the focus off a control that is disabled.
+    expect(refresh.disabled).toBe(false);
+    expect(refresh.getAttribute('aria-disabled')).toBe('true');
+    await page.run(() => refresh.click());
+    expect(reads).toBe(1);
+    await page.run(() => done());
+    expect(refresh.hasAttribute('aria-disabled')).toBe(false);
+    expect(document.activeElement).toBe(refresh);
+    await page.run(() => refresh.click());
+    expect(reads).toBe(2);
+    await page.run(() => done());
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
 test("another account picked after a 30-day link reads that account's week, not 30 days", async () => {
   const original = globalThis.fetch;
   localStorage.clear();

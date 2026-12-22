@@ -1539,9 +1539,22 @@ function ActionBar({
   const [confirming, setConfirming] = useState(false);
   const confirm = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
+  const result = useRef<HTMLSpanElement>(null);
+  // The bar's control that has the keyboard's focus.
+  const held = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (confirming) confirm.current?.focus();
   }, [confirming]);
+  // Most controls here go once pressed. Focus then moves to what came of it, not to the page.
+  useLayoutEffect(() => {
+    const from = held.current;
+    // The result shows no box, so holds no focus, once it has nothing to say.
+    const said = result.current?.textContent ? result.current : null;
+    if (!from || (from === result.current ? said : from.isConnected)) return;
+    held.current = null;
+    if (![document.body, from].includes(document.activeElement as HTMLElement)) return;
+    (said ?? restore.current)?.focus({ preventScroll: true });
+  });
   const history = editor.history!;
   const { save, schema, locked, dirty } = editor;
   const message = settingsNotice(t, editor);
@@ -1575,11 +1588,23 @@ function ActionBar({
       <div
         className={styles.bar}
         data-active={!!message || confirming || undefined}
+        onFocus={(event) => {
+          held.current = event.target;
+        }}
+        onBlur={() => {
+          held.current = null;
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && confirming) cancel();
         }}
       >
-        <span id="settings-result" tabIndex={-1} className={styles.state} role="status">
+        <span
+          ref={result}
+          id="settings-result"
+          tabIndex={-1}
+          className={styles.state}
+          role="status"
+        >
           {message}
         </span>
         {editor.conflict ? (

@@ -1,11 +1,11 @@
 // The band in the desktop app. Its text is set in a proportional font and its widths are CSS
-// lengths, so nothing here counts characters: cards share the width and wrap, meters are rings
-// and bars of real length, colors are the app's theme names (light or dark alike), and controls
-// are its native buttons.
+// lengths: cards share the width and wrap, meters are rings and bars of real length, colors are
+// the app's theme names (light or dark alike), and controls are its native buttons. Characters are
+// counted only to tell what surely fits: as terminal cells they take no less than they do here.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import { DESK, fmtDuration, fmtTokens } from './logic'
-import { cells, duration } from './copy'
+import { cells, duration, linesOf } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
 import { cacheCaption, foldedAct, usedFigure, usedPercent, meterCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
@@ -158,6 +158,14 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   // -- cards: who and the controls, then a ring per meter --
   // Six in a row, else rows of three or two, so the cards of every row line up; each shares its
   // row evenly.
+  const MIN = 26
+  const count = f.quota.length + (f.proxied ? 4 : 3)
+  const per = [count, 3, 2, 1].find(n => site.bodyColumns >= n * MIN + n - 1 && (n !== 3 || count % 3 === 0 || count % 2 === 1)) ?? 1
+  const odd = count % per !== 0
+  // Beside a mark a card has its share of the row, less about 10 columns: the mark, the gap after
+  // it, the border and the padding. Words too long for that break only between their parts:
+  // Chinese would wrap inside a word.
+  const folded = (text: string, across = per) => linesOf(text.split(' · '), Math.floor((site.bodyColumns - across + 1) / across) - 10)
   const card = (key: string, children: RenderChildren[]) => (
     <Box key={key} borderStyle="round" flexGrow={1} width={0} minWidth={0} alignItems="center" gap={2}>
       {children}
@@ -168,7 +176,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     <Box key="words" flexDirection="column" flexGrow={1} minWidth={0}>
       <Text color={MUTED}>{label}</Text>
       {value}
-      <Text>{caption}</Text>
+      {folded(caption).map((line, n) => <Text key={`caption-${n}`}>{line}</Text>)}
     </Box>,
   ])
   const usedText = (m: Meter | undefined) => m
@@ -187,7 +195,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
       <Box key="who" flexGrow={1} gap={2} alignItems="center">
         <Svg source={avatar(40, f.acct?.cred?.label ?? f.account)} alt={`${t('Account')} ${f.account}`} width={40} height={40} />
         <Box flexDirection="column" minWidth={0} flexGrow={1}>
-          <Text bold>{f.account}</Text>
+          {folded(f.account, odd && per !== 3 ? 1 : per).map((line, n) => <Text key={`account-${n}`} bold>{line}</Text>)}
           <Text color={MUTED}>{f.note || ' '}</Text>
           <Text color={f.route ? DESK.aqua : MUTED}>{model}</Text>
         </Box>
@@ -237,10 +245,6 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   // where they fit, else rows of three or two. With a card too many for full rows (a direct login
   // has five), the account card takes the odd space: tall beside two rows of gauges, or a row of
   // its own above them. No slot is left empty.
-  const MIN = 26
-  const count = gauges.length + 1
-  const per = [count, 3, 2, 1].find(n => site.bodyColumns >= n * MIN + n - 1 && (n !== 3 || count % 3 === 0 || gauges.length % 2 === 0)) ?? 1
-  const odd = count % per !== 0
   const slot = (key: string, card: RenderChildren, grow = 1) => <Box key={key} flexGrow={grow} width={0} minWidth={0}>{card}</Box>
   const rows = (cards: RenderChildren[], size: number) => {
     const out: RenderChildren[] = []
@@ -309,7 +313,11 @@ function rowCard(els: Els, row: Row, columns: number, working: string): RenderEl
       <Box key="words" gap={1} alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>
         <Svg source={sign(row.tone)} alt={''} width={16} height={16} />
         {short
-          ? <Text bold>{short}</Text>
+          ? (
+            <Box flexDirection="column" minWidth={0}>
+              {linesOf(short.split(' · '), columns - 6 - controls).map((line, n) => <Text key={`short-${n}`} bold>{line}</Text>)}
+            </Box>
+          )
           : (
             <Text>
               <Text bold>{row.title}</Text>
