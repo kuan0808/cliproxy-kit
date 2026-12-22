@@ -177,10 +177,12 @@ request id seen on a second frame proves nothing and both are withheld.
 
 An account the host reaches over WebSocket (`websockets: true` on it, off by default) keeps the
 client's socket: later picks offer that account alone. So after its owner switches the thread's
-account, the router names the provider, with the model unchanged, until the new account has answered,
-and the host offers every account again. The host closes the socket with code 1012 when the turn
-continues one it holds, and Codex sends the turn whole on a new socket without telling the reader. A
-turn on a replacement does the same each time, because its route always names the provider.
+account, the router names the provider, with the model unchanged, for the thread's main turns and for
+its verified owner's [compacts](#compacts) that follow no route, until the new account has answered
+either, and the host offers every account again. Any other request leaves the socket where it is. The
+host closes the socket with code 1012 when the request continues one it holds, and Codex sends it whole
+on a new socket without telling the reader. A request on a replacement does the same each time, because
+its route always names the provider.
 
 ## Route principal
 
@@ -234,7 +236,8 @@ for the same model would have to keep the route now. A provisional choice is not
 A compact only reads the route. It never starts, reviews, renews or ends one, writes no route note,
 and its success verifies nobody. Where the route cannot run it (suspended, no account, too long for
 the replacement, context size unknown) or does not apply to it, it goes on the ordinary host path to
-the model it asked for, and is not stopped. As for a main turn, one already sent to the replacement
+the model it asked for, and is not stopped. There it takes its owner's account switch as a main turn
+does ([Over WebSocket](#over-websocket)). As for a main turn, one already sent to the replacement
 is stopped if the route changes before dispatch.
 
 A compact is measured by its own rule. When the size of the thread's last reply is known, the compact

@@ -366,6 +366,39 @@ func TestASwitchTakesTheNextTurnOfAnOpenSocket(t *testing.T) {
 	}
 }
 
+// A compact sent first after the owner's switch goes to the new account too, by hand or by itself, and
+// the turn after it stays there: the switch is not undone by the socket the proxy holds to the old one.
+func TestASwitchTakesACompactOfAnOpenSocket(t *testing.T) {
+	const model = "gpt-6.1-sol"
+	for _, sockets := range []bool{false, true} {
+		t.Run(fmt.Sprintf("upstream sockets %t", sockets), func(t *testing.T) {
+			s := pluginService(t, 0, nil)
+			codexAccounts(t, s, newCodexUpstream(t), sockets, map[string][]string{"Y": {model}, "Z": {model}})
+			acceptKey(contractKey)
+			codex := &codexSender{s: s, key: contractKey}
+			turn, compact := capturedRequest(t, "0.179.0", "ws", model, "turn after a model change"), capturedRequest(t, "0.179.0", "ws", model, "compact")
+			thread := "codex:" + turn.header().Get("Thread-Id")
+			codex.send(t, turn)
+			on := s.answeredBy(t, 1)
+			to := map[string]string{"Y": "Z", "Z": "Y"}[on]
+			_, doc := ownedGet(t, s, contractKey, thread, nil)
+			_, doc = ownedGet(t, s, contractKey, thread, switchTo(s, "move", to, doc.Get("session.generation").Uint()))
+			if got := doc.Get("ack.status").Str; got != "applied" {
+				t.Fatalf("switch: %s", doc.Raw)
+			}
+			for n, r := range []codexRequest{compact, turn} {
+				codex.send(t, r)
+				if got := s.answeredBy(t, n+2); got != to {
+					t.Errorf("%s after the switch to %s went to %s", r.Name, to, got)
+				}
+			}
+			if _, doc := ownedGet(t, s, contractKey, thread, nil); doc.Get("session.auth_id").Str != opaqueOf(s.id(to)) || !doc.Get("session.switched").Bool() {
+				t.Errorf("the thread after the switch: %s", doc.Get("session").Raw)
+			}
+		})
+	}
+}
+
 // The owner's replacement takes the next turn of an open socket once the requested model is used
 // up, and the turns after it, and the thread's owner reads it as running there.
 func TestAReplacementTakesOverOnAnOpenSocket(t *testing.T) {

@@ -86,15 +86,15 @@ func TestACodexSideRequestLeavesTheThreadWhereItIs(t *testing.T) {
 }
 
 // The host keeps an open socket on the account of its last reply unless the router names a provider:
-// it does so for a main turn whose thread's owner chose another account, and only until that account
-// has answered one.
+// it does so for a main turn or a compact whose thread's owner chose another account, and only until
+// that account has answered one.
 func TestOnlyASwitchNotYetServedNamesTheProvider(t *testing.T) {
-	s, _ := codexState(t)
+	s, sess := codexState(t)
 	codexFrame(s, "turn", sol, PurposeMain)
 	s.NoteSelection("turn", "pick-1")
 	frameAnswered(s, "r1", "pick-1", "codex-a", sol)
-	named := func(purpose string, socket bool) bool {
-		id := RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t1", Purpose: purpose}
+	from := func(scope, purpose string, socket bool) bool {
+		id := RouteIdentity{Scope: scope, Protocol: "codex", Root: "codex:t1", Purpose: purpose}
 		if purpose != PurposeMain {
 			id.Reason = purpose
 		}
@@ -104,18 +104,29 @@ func TestOnlyASwitchNotYetServedNamesTheProvider(t *testing.T) {
 		}
 		return d.Handled
 	}
-	if named(PurposeMain, true) {
-		t.Fatal("a turn on the account that serves its thread was routed")
+	named := func(purpose string, socket bool) bool { return from("scope-a", purpose, socket) }
+	if named(PurposeMain, true) || named(PurposeCompact, true) {
+		t.Fatal("a request on the account that serves its thread was routed")
 	}
 	b := s.bindings["codex|codex:t1"]
 	b.AuthID, b.Reason = "codex-b", switchedReason
-	if !named(PurposeMain, true) || named(PurposeMain, false) || named(PurposeCompact, true) {
-		t.Fatal("only the switched thread's main turn on a socket is routed")
+	for _, purpose := range []string{PurposeMain, PurposeCompact} {
+		if !named(purpose, true) || named(purpose, false) || from("scope-b", purpose, true) {
+			t.Fatalf("%s: only the owner's request on a socket is routed", purpose)
+		}
 	}
+	if named(PurposeSide, true) {
+		t.Fatal("a request beside the conversation was routed")
+	}
+	sess.Principal = ""
+	if named(PurposeCompact, true) {
+		t.Fatal("a compact of a thread with no verified owner was routed")
+	}
+	sess.Principal = "scope-a"
 	codexFrame(s, "after", sol, PurposeMain)
 	s.NoteSelection("after", "pick-2")
 	frameAnswered(s, "r2", "pick-2", "codex-b", sol)
-	if named(PurposeMain, true) {
-		t.Fatal("the switch was served, and the next turn was routed again")
+	if named(PurposeMain, true) || named(PurposeCompact, true) {
+		t.Fatal("the switch was served, and the next request was routed again")
 	}
 }

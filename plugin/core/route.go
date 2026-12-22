@@ -123,11 +123,15 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	s.lastActivity = now
 	from := ProviderOfModel(in.RequestedModel)
 	if in.Identity.compact() {
-		r, ok := s.compactRouteLocked(in, now)
-		if !ok || !slices.ContainsFunc(in.Available, func(p string) bool { return strings.EqualFold(p, r.Provider) }) {
+		sess := s.compactOwnerLocked(in.Identity)
+		if sess == nil {
 			return RouteDecision{}
 		}
-		return RouteDecision{Handled: true, Provider: r.Provider, Model: r.Model, Reason: "session routed to " + r.Model}
+		r, ok := s.compactRouteLocked(in, now)
+		if ok && slices.ContainsFunc(in.Available, func(p string) bool { return strings.EqualFold(p, r.Provider) }) {
+			return RouteDecision{Handled: true, Provider: r.Provider, Model: r.Model, Reason: "session routed to " + r.Model}
+		}
+		return s.switchDecisionLocked(sess, in, from, in.Identity.Root)
 	}
 	root := ""
 	switch {
@@ -227,10 +231,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	w := plan.walk
 	if w.chosen == nil {
 		s.noteLocked(sess, w.note())
-		if in.Socket && s.switchUnservedLocked(sess, from, root) {
-			return RouteDecision{Handled: true, Provider: from, Model: in.RequestedModel, Reason: "account " + switchedReason}
-		}
-		return RouteDecision{}
+		return s.switchDecisionLocked(sess, in, from, root)
 	}
 	if !in.Identity.Main() || in.Identity.Root != root || in.Identity.Protocol != from {
 		s.noteLocked(sess, unverifiedCaller)
@@ -247,14 +248,24 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: to.From + " used up; automatic fallback"}
 }
 
+// compactOwnerLocked is the session of the thread a Codex compact names, for the thread's verified
+// owner alone; nil for any other caller.
+func (s *State) compactOwnerLocked(id RouteIdentity) *session {
+	sess := s.sessions[id.Root]
+	if sess == nil || sess.Principal == "" || sess.Principal != id.Scope {
+		return nil
+	}
+	return sess
+}
+
 // compactRouteLocked is the route a Codex compact follows: the one its thread already has, for the
 // thread's verified owner alone, while a main turn asking for the same model would keep it and the
 // compact fits it by its own measure (compactNeedOf). It only reads: a compact starts, reviews, renews
-// and ends no route. Without one the compact goes on the ordinary host path.
+// and ends no route. Without one the compact goes to the model it asks for.
 func (s *State) compactRouteLocked(in RouteInput, now time.Time) (Route, bool) {
 	root := in.Identity.Root
-	sess := s.sessions[root]
-	if sess == nil || sess.Principal == "" || sess.Principal != in.Identity.Scope {
+	sess := s.compactOwnerLocked(in.Identity)
+	if sess == nil {
 		return Route{}, false
 	}
 	from := ProviderOfModel(in.RequestedModel)
@@ -271,14 +282,18 @@ func (s *State) compactRouteLocked(in RouteInput, now time.Time) (Route, bool) {
 	return r, cause == ""
 }
 
-// switchUnservedLocked tells whether the thread's owner switched its account and no reply has come
-// from the new one yet. Where the host reaches an account over a WebSocket of its own, it keeps a
-// client's socket on the account of its last reply and offers no other: the pick would undo the
-// switch. Naming the provider, with the model unchanged, frees it to offer them all, on a new socket
-// when the turn continues one it holds.
-func (s *State) switchUnservedLocked(sess *session, provider, root string) bool {
+// switchDecisionLocked is where a request of the thread's owner with no route to follow goes: on the
+// ordinary host path, unless it comes over a socket after the owner switched the thread's account and
+// before a reply has come from the new one. Where the host reaches an account over a WebSocket of its
+// own, it keeps a client's socket on the account of its last reply and offers no other: the pick would
+// undo the switch. Naming the provider, with the model unchanged, frees it to offer them all, on a new
+// socket when the request continues one it holds.
+func (s *State) switchDecisionLocked(sess *session, in RouteInput, provider, root string) RouteDecision {
 	b := s.bindings[provider+"|"+root]
-	return b != nil && b.Reason == switchedReason && b.AuthID != sess.ServedAuth
+	if !in.Socket || b == nil || b.Reason != switchedReason || b.AuthID == sess.ServedAuth {
+		return RouteDecision{}
+	}
+	return RouteDecision{Handled: true, Provider: provider, Model: in.RequestedModel, Reason: "account " + switchedReason}
 }
 
 // The two stops a fallback rule can carry: no enabled account of its provider serves the target,
