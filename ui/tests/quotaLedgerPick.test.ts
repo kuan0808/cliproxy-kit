@@ -461,19 +461,19 @@ describe('the session previewed', () => {
         'route_suspended',
         'route_suspended',
         'back',
-        'Route to Codex · gpt-6.1-sol paused. Enable provider changes or choose “back” in the band.',
+        'Route to Codex · gpt-6.1-sol paused. Enable provider changes or choose “Back to requested model” in the band.',
       ],
       [
         'route_unfit',
         'route_no_account',
         'back',
-        'Stopped: this session is routed to gpt-6.1-sol, but Codex has no account on the proxy. Add one, or choose “back” in the band.',
+        'Stopped: this session is routed to gpt-6.1-sol, but Codex has no account on the proxy. Add one, or choose “Back to requested model” in the band.',
       ],
       [
         'route_unfit',
         'route_too_long',
         'back',
-        'Stopped: this session is routed to gpt-6.1-sol, but the conversation is too long for it. Raise or clear its context limit, or choose “back” in the band.',
+        'Stopped: this session is routed to gpt-6.1-sol, but the conversation is too long for it. Raise or clear its context limit, or choose “Back to requested model” in the band.',
       ],
       // A Codex session has no band: like Intercept, the line says to start a new session.
       [
@@ -486,7 +486,7 @@ describe('the session previewed', () => {
         'route_unfit',
         'route_context_unknown',
         'back',
-        'Stopped: this session is routed to gpt-6.1-sol, whose context limit is unknown. Set one, or choose “back” in the band.',
+        'Stopped: this session is routed to gpt-6.1-sol, whose context limit is unknown. Set one, or choose “Back to requested model” in the band.',
       ],
     ]) {
       const pick = buildLedgerPick(view, stopped(code, cause, leave));

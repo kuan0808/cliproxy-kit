@@ -58,8 +58,8 @@ describe('zh-TW words', () => {
   });
 });
 
-// docs/band.md: the band labels the control that ends a route `back`, and 「換回原模型」 in
-// Traditional Chinese; every other language gets the English band. Settings must name the same word.
+// The band labels the control that ends a route in each language (mod/hooks/offer.ts, `back`).
+// Settings must name it with the same words.
 describe('Settings name the band control that ends a route', () => {
   const named = [
     ['quota_ledger', 'pick_route_leave_back'],
@@ -67,16 +67,16 @@ describe('Settings name the band control that ends a route', () => {
     ['quota_settings', 'transfer_resume'],
   ] as const;
   for (const [locale, document, word] of [
-    ['en', en, '“back”'],
-    ['ru', ru, '«back»'],
-    ['zh-CN', zhCN, '“back”'],
+    ['en', en, '“Back to requested model”'],
+    ['ru', ru, '«Вернуть модель»'],
+    ['zh-CN', zhCN, '「换回原模型」'],
     ['zh-TW', zhTW, '「換回原模型」'],
   ] as const) {
     test(`${locale} uses ${word}`, () => {
       for (const [section, key] of named) {
         const text = (document[section] as Record<string, string>)[key]!;
         expect(text).toContain(word);
-        expect(text).not.toMatch(/\bBack\b/);
+        expect(text).not.toMatch(/\bback\b/);
       }
     });
   }
