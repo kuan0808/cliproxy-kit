@@ -857,6 +857,29 @@ describe('what the plugin is still confirming or could not read', () => {
     expect(line(2, true)).toContain('Updated 2 min ago');
   });
 
+  test("an account's credits say their age only when it is not the row's", () => {
+    const line = (minutes: number, stale = false) => {
+      const markup = variant((raw) => {
+        const bob = bobOf(raw);
+        for (const w of bob.windows as Record<string, unknown>[])
+          w.observed_at = new Date(NOW_MS - 2 * 60_000).toISOString();
+        bob.credits = {
+          state: 'some',
+          balance: 42,
+          read_at: new Date(NOW_MS - minutes * 60_000).toISOString(),
+          stale,
+        };
+      });
+      const start = markup.indexOf('class="credits"');
+      return markup.slice(start, markup.indexOf('</div>', start));
+    };
+    expect(line(2)).toContain('42 left');
+    expect(line(2)).not.toContain('Updated');
+    expect(line(9)).toContain('Updated 9 min ago');
+    expect(line(2, true)).toContain('Stale');
+    expect(line(2, true)).toContain('Updated 2 min ago');
+  });
+
   test('after idle refresh the old week stays marked stale while the new reading confirms', () => {
     const markup = weeklyWith({
       ...scoped,

@@ -1290,7 +1290,7 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
 
     await page.run(() => byText(document, 'Ledger')!.click());
     await settle();
-    await page.run(() => byText(document, 'Edit permissions\u00a0›')!.click());
+    await page.run(() => byText(document, 'Edit extra usage permissions\u00a0›')!.click());
     await settle();
     expect(document.activeElement?.id).toBe('settings-payer-add');
     expect(writes()).toEqual([]);
@@ -1823,10 +1823,10 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     await page.run(() => choose(document.getElementById('local-handoffPrompt'), 'local_file'));
     expect(text()).toContain('quota-band/handoff-prompt.md');
     expect(text()).toContain('Remove the file');
-    // Through the proxy against signed in directly, with what the connect script turned.
-    expect(text()).toContain('Direct sign-in bypasses');
-    expect(text()).toContain('ANTHROPIC_BASE_URL');
-    expect(text()).toContain('ENABLE_TOOL_SEARCH');
+    // Connecting and undoing it are the README's to explain; the page says where.
+    expect(text()).toContain('follow step 3 of the cliproxy-kit README');
+    expect(text()).toContain('see “Update and uninstall” there');
+    expect(text()).not.toContain('scripts/');
     expect(sentSince(from)).toEqual([]);
     page.unmount();
   });
@@ -1924,10 +1924,13 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     const page = await openLocal();
     await page.run(() => type('local-handoffAt', '75'));
     await page.run(() => choose(document.getElementById('local-cacheTtl'), '5m'));
+    // The reset is offered beside the settings it resets, in the other sections.
+    await page.run(() => byText(document, 'Accounts and models')!.click());
     await page.run(() => byText(document, 'Reset draft to defaults')!.click());
     await page.run(() => byText(document, 'Reset draft')!.click());
     await settle(700);
     expect(lastBody('validate').policy).toEqual(DEFAULTS);
+    await page.run(() => byText(document, 'Local tools')!.click());
     expect((document.getElementById('local-handoffAt') as HTMLInputElement).value).toBe('75');
     expect((document.getElementById('local-cacheTtl') as HTMLSelectElement).value).toBe('5m');
     // Every field here is a number, a choice or a model: none takes a key, an address or a path.

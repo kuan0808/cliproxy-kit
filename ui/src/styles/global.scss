@@ -34,6 +34,11 @@
     font-size: 16px;
   }
 
+  // The browser keeps the arrow's room by itself; the larger text needs what the list adds to it.
+  select {
+    padding-inline-end: 4px;
+  }
+
   summary {
     padding-block: max(0px, calc((44px - 1lh) / 2));
   }

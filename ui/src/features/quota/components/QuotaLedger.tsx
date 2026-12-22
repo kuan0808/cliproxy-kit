@@ -921,6 +921,7 @@ function LedgerRowItem({
                   })}
             <ReadingAge
               at={row.credits.readAtMs}
+              said={readAt}
               now={now}
               status={row.credits.stale ? t('quota_ledger.stale_status') : ''}
             />
@@ -1066,14 +1067,11 @@ function ExtraUsageLine({
   const kind = extraUsageKind(reading);
   const stale = reading.stale && reading.reasonCode !== 'extra_usage_unread';
   const text = kind.known ? t(`quota_ledger.extra_${kind.key}`) : t('quota_ledger.extra_other');
-  const age = (at: number | null) =>
-    at === null ? '' : updatedText(t, at, now, i18n.resolvedLanguage);
-  const said = !stale && age(reading.readAtMs) === age(rowReadAt);
   return (
     <div className={styles.extra} data-stale={stale ? 'true' : undefined}>
       <span className={styles.extraReading}>
         {t('quota_ledger.extra_heading')} · {stale && t('quota_ledger.extra_last') + ' · '}{text}
-        {!said && <ReadingAge at={reading.readAtMs} now={now} />}
+        <ReadingAge at={reading.readAtMs} said={stale ? null : rowReadAt} now={now} />
       </span>
       {a && (
         <dl className={styles.amounts}>
@@ -1108,16 +1106,21 @@ function StaleMark() {
 /** What is out of the ordinary about a reading, if anything, and how old it is. */
 function ReadingAge({
   at,
+  said = null,
   now,
   status = '',
 }: {
   at: number | null;
+  /** The reading whose age the account's row says already: the same words say nothing new. */
+  said?: number | null;
   now: number;
   status?: string;
 }) {
   const { t, i18n } = useTranslation();
-  const updated = at === null ? '' : updatedText(t, at, now, i18n.resolvedLanguage);
-  if (!status && !updated) return null;
+  const age = (time: number | null) =>
+    time === null ? '' : updatedText(t, time, now, i18n.resolvedLanguage);
+  const updated = age(at);
+  if (!status && (!updated || updated === age(said))) return null;
   return (
     <span className={styles.age}>
       {status}
