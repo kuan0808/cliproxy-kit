@@ -167,8 +167,8 @@ type Cred struct {
 	// extra is what its last Claude usage reading said of extra usage, in categories only
 	// (claudeExtraUsage), with no code before one, read at extraAt. failedReadAt is when a read of
 	// this sign-in last failed, which outdates its own reading; outdatedAt when the plan last changed
-	// or the account last turned a request away for quota, which outdates any reading of the seat
-	// made before it. In memory only, so a restart forgets them.
+	// or the account last turned a request away for quota, on any sign-in of the seat, which outdates
+	// any reading of the seat made before it. In memory only, so a restart forgets them.
 	extra        extraReading
 	extraAt      time.Time
 	failedReadAt time.Time
@@ -1057,12 +1057,21 @@ func (s *State) setPlanLocked(authID, provider, plan string, at time.Time) (chan
 			// A plan change can start the windows over by any amount: the log says when, for the
 			// report's walk.
 			c.planChanged(at)
+			s.outdatedLocked(c, at)
 			s.log = append(s.log, LogEntry{T: at.UnixMilli(), Account: authID, Provider: strings.ToLower(provider), Poll: true, Plan: plan})
 		}
 		c.Plan = plan
 		s.dirty = true
 	}
 	return changed
+}
+
+// outdatedLocked notes on every sign-in of the account what happened on one of them, so that it
+// stands when that one leaves the seat.
+func (s *State) outdatedLocked(c *Cred, at time.Time) {
+	for _, member := range s.sameAccountLocked(c) {
+		later(&member.outdatedAt, at)
+	}
 }
 
 func later(t *time.Time, at time.Time) {
@@ -1427,7 +1436,7 @@ func (s *State) Observe(u Usage) {
 				// Turned away for quota: a request-scoped failure (a lost thread, a bad request, a
 				// cancel) says nothing of the account.
 				c.refusedAt = at
-				later(&c.outdatedAt, at)
+				s.outdatedLocked(c, at)
 			}
 		}
 		// A failed attempt is written once: as its request line when it ran tokens, else as its

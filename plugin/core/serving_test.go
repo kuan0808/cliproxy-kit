@@ -679,6 +679,48 @@ func TestExtraUsageStalesOnAnySignInOfItsSeat(t *testing.T) {
 	}
 }
 
+// What outdated the seat's reading stays true of the account once the sign-in it happened on leaves.
+func TestExtraUsageStaysStaleWhenTheSignInThatOutdatedItLeaves(t *testing.T) {
+	const org = "claude:23456789-2345-4234-8234-bcdef0123456/"
+	events := map[string]func(s *State, c *clock){
+		"a refusal": func(s *State, c *clock) {
+			s.Observe(Usage{AuthID: "b", Provider: "claude", Model: "claude-opus-5-5", RequestedAt: c.t, Failed: true, StatusCode: http.StatusTooManyRequests})
+		},
+		"a plan change": func(s *State, c *clock) { s.SetPlan("b", "claude", "Pro"); s.SetPlan("b", "claude", "Max 20x") },
+	}
+	exits := map[string]func(s *State){
+		"disabled": func(s *State) {
+			s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude", Disabled: true}})
+		},
+		"removed":             func(s *State) { s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}}) },
+		"signed in elsewhere": func(s *State) { s.SetIdentity("b", org+"99999999-1234-4123-8123-abcdef012345") },
+	}
+	for event, happen := range events {
+		for exit, leave := range exits {
+			t.Run(event+", "+exit, func(t *testing.T) {
+				s, c := newTestState()
+				claudeServingAt(s, "a", "b")
+				for _, id := range []string{"a", "b"} {
+					s.SetIdentity(id, org+"12345678-1234-4123-8123-abcdef012345")
+					s.ReadUsage(id, "claude", usedUpWith(c, `,"extra_usage":`+proven()), c.t)
+				}
+				at := c.t
+				c.add(time.Minute)
+				happen(s, c)
+				leave(s)
+				if e := extraOf(t, s, "a"); e == nil || !e.Stale || !e.ReadAt.Equal(at) {
+					t.Fatalf("the outdated reading: %+v", e)
+				}
+				c.add(time.Minute)
+				s.ReadUsage("a", "claude", usedUpWith(c, `,"extra_usage":`+proven()), c.t)
+				if e := extraOf(t, s, "a"); e == nil || e.Stale || !e.ReadAt.Equal(c.t) {
+					t.Fatalf("a newer reading did not renew it: %+v", e)
+				}
+			})
+		}
+	}
+}
+
 // The serving row reads the whole seat, as the decision rows do: a sign-in of the seat that
 // serves another model only still gives the latest reading and stales it, while health reads only
 // the sign-ins that serve this model. A disabled sign-in and another seat's stand apart.

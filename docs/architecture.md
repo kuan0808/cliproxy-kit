@@ -966,9 +966,8 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   reading of another, with one exception: where sign-ins hold readings from one read time, the
   first by id stands for them, so a failed read of that sign-in stales the reading until the next
   one, even when only its own login was refused. It can only make the reading stale early. A
-  refusal or plan change stales the reading through the sign-in it happened on, so if that
-  sign-in leaves the seat (disabled, removed or signed in elsewhere) before the next read, the
-  reading reads as current again until then.
+  refusal or plan change stales the reading for the whole seat until a newer one, also when the
+  sign-in it happened on leaves the seat (disabled, removed or signed in elsewhere).
 - `preview` is the decision a request for the model would meet now, from the same code as the pick
   ([Choosing an account](#choosing-an-account)): for a new session, or for the Claude Code session
   given as `session` (one, not blank, else HTTP 400). `outcome` is `pick`, `keep` (the bound

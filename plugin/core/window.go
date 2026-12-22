@@ -405,7 +405,6 @@ func (c *Cred) planChanged(at time.Time) {
 	c.resetInPlace = nil
 	c.Absent, c.coverage = nil, nil
 	c.creditsStale = true
-	later(&c.outdatedAt, at)
 	for kind, w := range c.Windows {
 		w.Stale = w.Stale || !w.ObservedAt.After(at)
 		c.Windows[kind] = w
