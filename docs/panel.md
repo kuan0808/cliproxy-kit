@@ -15,10 +15,10 @@ filter, the search and the window you look at, and it opens as you left it.
   one shared limit count once. The count shows coverage. A missing reading stays unknown.
   Different plans stay separate. Select a percentage for **Usage** or the weekly estimate
   for **Forecast**. The in-page Back button restores your selection and position.
-  Claude's extra usage line shows its state and age before you pick a model. The monthly limit,
-  used amount and balance appear only when reported, in the reported currency. A last known
-  reading may be stale. Claude may still charge after included quota runs out even with both
-  permissions off. **Edit extra usage permissions** opens Settings.
+  Claude's extra usage line shows its state before you pick a model, and its age when that is not
+  the account's. The monthly limit, used amount and balance appear only when reported, in the
+  reported currency. A last known reading may be stale. Claude may still charge after included
+  quota runs out even with both permissions off. **Edit extra usage permissions** opens Settings.
   A weekly estimate can still show headroom after
   the 30-day limit runs out. A fresh zero on a shared limit rules
   that account out for switches and fallback offers. If every account
