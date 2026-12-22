@@ -123,7 +123,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	s.lastActivity = now
 	from := ProviderOfModel(in.RequestedModel)
 	if in.Identity.compact() {
-		sess := s.compactOwnerLocked(in.Identity)
+		sess := s.ownerLocked(in.Identity)
 		if sess == nil {
 			return RouteDecision{}
 		}
@@ -248,9 +248,9 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: to.From + " used up; automatic fallback"}
 }
 
-// compactOwnerLocked is the session of the thread a Codex compact names, for the thread's verified
-// owner alone; nil for any other caller.
-func (s *State) compactOwnerLocked(id RouteIdentity) *session {
+// ownerLocked is the session of the thread a request names, for the thread's verified owner alone; nil
+// for any other caller.
+func (s *State) ownerLocked(id RouteIdentity) *session {
 	sess := s.sessions[id.Root]
 	if sess == nil || sess.Principal == "" || sess.Principal != id.Scope {
 		return nil
@@ -264,7 +264,7 @@ func (s *State) compactOwnerLocked(id RouteIdentity) *session {
 // and ends no route. Without one the compact goes to the model it asks for.
 func (s *State) compactRouteLocked(in RouteInput, now time.Time) (Route, bool) {
 	root := in.Identity.Root
-	sess := s.compactOwnerLocked(in.Identity)
+	sess := s.ownerLocked(in.Identity)
 	if sess == nil {
 		return Route{}, false
 	}
@@ -610,15 +610,19 @@ type trace struct {
 	Provisional bool
 	// Request is the host's id of its execution, whose record a success finishes.
 	Request string
+	// Connection is the trace all frames of a client's WebSocket share; "" for a request over HTTP.
+	Connection string
 }
 
 // servedBy is the attempt that answered a request: its account, the model its record named and the
 // session it ran for.
 type servedBy struct{ Account, Model, Root string }
 
-// InterceptDecision stops a request with an Anthropic-style 400 when Terminate is set.
+// InterceptDecision stops a request with an Anthropic-style 400 when Terminate is set, or with a 503
+// when Reconnect is set too: Codex then sends the turn again on a new connection.
 type InterceptDecision struct {
 	Terminate bool
+	Reconnect bool
 	ErrorCode string // error.details.error_code, read by Claude Code
 	Message   string
 }
@@ -674,14 +678,25 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 			Thread: in.Thread != "" || !claude && !side, Side: side, Tier: in.Tier, Remote: in.Remote,
 			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone, Identity: in.Identity, Generation: generation,
 			Request: in.RequestID}
+		if in.Socket {
+			tr.Connection = in.TraceID
+		}
 		if _, carried := s.traces[key]; carried && in.Socket {
 			tr.Identity.Reason = ReasonSocket // two frames under one id: a reply to it is neither's for sure
 		}
 		s.traces[key] = tr
 	}
 	s.noteExecutionLocked(in, generation, now)
+	if c := s.connections[in.TraceID]; c != nil {
+		c.at = now
+	}
 	defer func() {
-		if !out.Terminate {
+		switch {
+		case out.Terminate:
+		case s.reconnectLocked(in, now):
+			out = InterceptDecision{Terminate: true, Reconnect: true,
+				Message: "quota-pilot: this connection stays on the account that compacted the conversation. Send the turn again on a new connection."}
+		default:
 			s.reserveChoiceLocked(root, in, now)
 		}
 	}()

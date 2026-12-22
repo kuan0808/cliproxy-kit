@@ -42,7 +42,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch|TestCodexSays|TestAnUnprovenCodex|TestAWebSocketFrame|TestOnlyAMainTurnGives|TestASwitchTakes|TestAReplacementTakes|TestACompactFollows|TestALongThreadCompacts|TestAStoppedCodex' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch|TestCodexSays|TestAnUnprovenCodex|TestAWebSocketFrame|TestOnlyAMainTurnGives|TestASwitchTakes|TestAReplacementTakes|TestACompactFollows|TestALongThreadCompacts|TestATurnLeaves|TestATurnWithNowhere|TestAStoppedCodex' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
@@ -183,6 +183,28 @@ either, and the host offers every account again. Any other request leaves the so
 host closes the socket with code 1012 when the request continues one it holds, and Codex sends it whole
 on a new socket without telling the reader. A request on a replacement does the same each time, because
 its route always names the provider.
+
+A compact ties the socket too, on every account, however the host reaches it. Its reply carries a
+`compaction` item, and while the turns after it ask for the same model by the same route, the host
+offers them the account that ran it alone. Naming the provider does not free a thread on a
+replacement, because its route named the same one for the compact. So the plugin keeps the account of
+the last compact of each connection. It answers a main turn of the thread's verified owner 503, before
+any account is picked, when the turn should run on another account:
+
+- the thread is bound to another account that can take the turn, as after its owner's switch; or
+- its own account is disabled, resting, used up for the model, or turned a request for it away since
+  it was last offered, and another account is known to be ready.
+
+An idle move or a better rank is no reason, and a turn that is stopped anyway keeps its own reason. The
+host passes on no status: it closes the socket, and Codex sends the turn whole on a new one, which is
+tied to nothing. This happens at most once for each connection. The 503 counts against no account,
+writes nothing to the log and leaves the binding as it was, so a switch still counts as served only
+when the new account answers. No other request is answered so. A compact held to the account its
+owner left runs there and leaves the switch in place for the next main turn.
+
+The memory is lost when the plugin restarts, and a connection with no frame for 24 hours is forgotten.
+When the plugin learns that the account is used up only from that turn's own refusal, that turn fails,
+and the next one goes to the other account.
 
 ## Route principal
 

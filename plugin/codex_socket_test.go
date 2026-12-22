@@ -147,12 +147,36 @@ func TestOnlyAMainTurnGivesACodexThreadItsOwner(t *testing.T) {
 }
 
 // codexUpstream answers Codex accounts over HTTP and WebSocket, each account under its own path,
-// and keeps which account was asked for which model.
+// and keeps which account was asked for which model. It answers a compact with the item that carries
+// the compacted conversation, by which the proxy ties the client's socket to the account.
 type codexUpstream struct {
 	*httptest.Server
 	mu   sync.Mutex
 	seen []string
-	size int // the tokens of the conversation each answer reports, its own 5 included
+	size int             // the tokens of the conversation each answer reports, its own 5 included
+	out  map[string]bool // the accounts whose quota is used up: they refuse every request
+}
+
+// usesUp has an account refuse every later request as one with no quota left.
+func (u *codexUpstream) usesUp(account string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.out[account] = true
+}
+
+func (u *codexUpstream) refuses(account string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.out[account]
+}
+
+const usageLimit = `{"type":"usage_limit_reached","message":"The usage limit has been reached","resets_in_seconds":86400}`
+
+func codexOutput(body []byte, path string) string {
+	if strings.HasSuffix(path, "/responses/compact") || gjson.GetBytes(body, `input.#(type=="compaction_trigger")`).Exists() {
+		return `[{"type":"compaction","id":"cmp_1","encrypted_content":"summary"}]`
+	}
+	return "[]"
 }
 
 // reports has every later answer report a conversation of size tokens.
@@ -169,7 +193,7 @@ func (u *codexUpstream) usage() string {
 }
 
 func newCodexUpstream(t *testing.T) *codexUpstream {
-	u := &codexUpstream{size: 15}
+	u := &codexUpstream{size: 15, out: map[string]bool{}}
 	u.Server = httptest.NewServer(u)
 	t.Cleanup(u.Close)
 	return u
@@ -191,14 +215,21 @@ func (u *codexUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !websocket.IsWebSocketUpgrade(r) {
 		body, _ := io.ReadAll(r.Body)
 		note(body)
+		if u.refuses(account) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"error":`+usageLimit+`}`)
+			return
+		}
+		output := codexOutput(body, r.URL.Path)
 		if strings.HasSuffix(r.URL.Path, "/responses/compact") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"id":"resp_1","object":"response.compaction","output":[],"usage":`+u.usage()+`}`)
+			_, _ = io.WriteString(w, `{"id":"resp_1","object":"response.compaction","output":`+output+`,"usage":`+u.usage()+`}`)
 			return
 		}
 		streamHeaders(w)
 		sse(w, codexText, `event: response.completed
-data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[],"usage":`+u.usage()+"}}\n\n")
+data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":`+output+`,"usage":`+u.usage()+"}}\n\n")
 		return
 	}
 	conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
@@ -216,10 +247,16 @@ data: {"type":"response.completed","response":{"id":"resp_1","status":"completed
 			usage = `{"input_tokens":0,"output_tokens":0,"total_tokens":0}` // a prewarm
 		} else {
 			note(body)
+			if u.refuses(account) {
+				if conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"error","status":429,"error":`+usageLimit+`}`)) != nil {
+					return
+				}
+				continue
+			}
 		}
 		for _, event := range []string{
 			`{"type":"response.created","response":{"id":"` + id + `","status":"in_progress"}}`,
-			`{"type":"response.completed","response":{"id":"` + id + `","status":"completed","output":[],"usage":` + usage + `}}`,
+			`{"type":"response.completed","response":{"id":"` + id + `","status":"completed","output":` + codexOutput(body, "") + `,"usage":` + usage + `}}`,
 		} {
 			if conn.WriteMessage(websocket.TextMessage, []byte(event)) != nil {
 				return
@@ -482,12 +519,15 @@ func TestAStoppedCodexTurnSaysWhyOverHTTPAlone(t *testing.T) {
 }
 
 // codexSender sends captured requests of one thread as Codex does over their transport: over HTTP
-// each by itself, over WebSocket on one socket, and whole on a new one when the proxy closes it.
+// each by itself, over WebSocket on one socket, and whole on a new one when the proxy closes it. A
+// request answered 503 ends so without a close code: the proxy passes on neither status nor reason.
 type codexSender struct {
 	s      *contractService
 	key    string
 	path   string // where a compact goes over HTTP
 	socket *codexSocket
+	cut    int    // how many times the proxy closed the socket without a code
+	before func() // called between such a close and the request sent again
 }
 
 func (c *codexSender) send(t *testing.T, r codexRequest) {
@@ -510,7 +550,13 @@ func (c *codexSender) send(t *testing.T, r codexRequest) {
 		c.socket.send(t, prewarmOf(t, r))
 	}
 	end, err := c.socket.try(body)
-	if websocket.IsCloseError(err, websocket.CloseServiceRestart) {
+	cut := websocket.IsCloseError(err, websocket.CloseAbnormalClosure)
+	if cut {
+		if c.cut++; c.before != nil {
+			c.before()
+		}
+	}
+	if cut || websocket.IsCloseError(err, websocket.CloseServiceRestart) {
 		c.socket = dialCodex(t, c.s, h, c.key)
 		end, err = c.socket.try(without(t, body, "previous_response_id"))
 	}
@@ -710,5 +756,170 @@ func (c *codexSender) stopped(t *testing.T, r codexRequest) {
 	h.Set("Authorization", "Bearer "+c.key)
 	if err := postIdentity(t.Context(), c.s.url+responses, string(r.Body), h); err == nil || !strings.HasPrefix(err.Error(), "HTTP 400") {
 		t.Fatalf("the turn was not stopped: %v", err)
+	}
+}
+
+// After a compact the proxy holds the socket to the account that ran it. When the thread's owner has
+// switched, or that account is used up and another is ready, the next turn is answered 503 once: Codex
+// sends it again on a new socket, where the other account answers it and the turns after it. The 503
+// counts against no account and moves nothing.
+func TestATurnLeavesTheAccountItsSocketCompactedOn(t *testing.T) {
+	const asked, target = "gpt-6.1-sol", "gpt-6-astra"
+	for _, replaced := range []bool{false, true} {
+		for _, sockets := range []bool{false, true} {
+			for _, why := range []string{"switch", "switch before another compact", "used up"} {
+				t.Run(fmt.Sprintf("replacement %t, upstream sockets %t, %s", replaced, sockets, why), func(t *testing.T) {
+					s, hooks := pluginServiceHooks(t, 0, nil)
+					upstream := newCodexUpstream(t)
+					accounts := map[string][]string{"Y": {asked}, "Z": {asked}}
+					if replaced {
+						accounts = map[string][]string{"X1": {asked}, "Y": {target}, "Z": {target}}
+					}
+					codexAccounts(t, s, upstream, sockets, accounts)
+					if replaced {
+						codexWeek(s, "X1", 100)
+						load(t, "policy:\n  fallback_map:\n    'codex:"+asked+"': [{provider: codex, model: "+target+", mode: auto}]\n")
+					}
+					codexWeek(s, "Y", 20)
+					codexWeek(s, "Z", 30)
+					acceptKey(contractKey)
+					turn, compact := capturedRequest(t, "0.179.0", "ws", asked, "turn after a model change"), capturedRequest(t, "0.179.0", "ws", asked, "compact")
+					thread := "codex:" + turn.header().Get("Thread-Id")
+					session := func() gjson.Result {
+						_, doc := ownedGet(t, s, contractKey, thread, nil)
+						return doc.Get("session")
+					}
+					codex := &codexSender{s: s, key: contractKey}
+					codex.send(t, turn)
+					on := s.answeredBy(t, 1)
+					to := map[string]string{"Y": "Z", "Z": "Y"}[on]
+					codex.send(t, compact)
+					if got := s.answeredBy(t, 2); got != on {
+						t.Fatalf("the compact ran on %s, the thread on %s", got, on)
+					}
+					answered, bound := 2, on
+					if why == "used up" {
+						codexWeek(s, on, 100)
+						upstream.usesUp(on)
+					} else {
+						bound = to
+						if _, doc := ownedGet(t, s, contractKey, thread, switchTo(s, "move", to, session().Get("generation").Uint())); doc.Get("ack.status").Str != "applied" {
+							t.Fatalf("switch: %s", doc.Raw)
+						}
+					}
+					served := on
+					if why == "switch before another compact" {
+						codex.send(t, compact)
+						answered++
+						served = s.answeredBy(t, answered)
+						if codex.cut != 0 {
+							t.Fatal("a compact was answered 503")
+						}
+					}
+					attempts := func() (n int) {
+						sharedProxy.usage.mu.Lock()
+						defer sharedProxy.usage.mu.Unlock()
+						for _, r := range sharedProxy.usage.records {
+							if s.names[r.AuthID] != "" {
+								n++
+							}
+						}
+						return n
+					}
+					state.TakeLog()
+					records := attempts()
+					codex.before = func() {
+						if lines := state.TakeLog(); len(lines) != 0 || attempts() != records {
+							t.Errorf("the 503 was recorded: %+v", lines)
+						}
+						for name := range accounts {
+							auth, _ := s.manager.GetByID(s.id(name))
+							cooled := auth.Unavailable || !auth.NextRetryAfter.IsZero()
+							for _, m := range auth.ModelStates {
+								cooled = cooled || m.Unavailable || !m.NextRetryAfter.IsZero()
+							}
+							if cooled {
+								t.Errorf("the 503 cooled %s", name)
+							}
+						}
+						if got := session(); got.Get("auth_id").Str != opaqueOf(s.id(bound)) || got.Get("served_auth_id").Str != opaqueOf(s.id(served)) || got.Get("switched").Bool() != (why != "used up") {
+							t.Errorf("the thread after the 503, bound to %s and last served by %s: %s", bound, served, got)
+						}
+					}
+					want := 1
+					if served == to {
+						want = 0 // the compact already moved there
+					}
+					for range 2 {
+						codex.send(t, turn)
+						answered++
+						if got := s.answeredBy(t, answered); got != to {
+							t.Errorf("a turn after the compact on %s went to %s, want %s", on, got, to)
+						}
+					}
+					if codex.cut != want || len(hooks.stops) != want {
+						t.Errorf("%d requests lost their socket and the plugin stopped %+v, want %d", codex.cut, hooks.stops, want)
+					}
+					for _, stop := range hooks.stops {
+						if stop.StatusCode != http.StatusServiceUnavailable || stop.ResponseHeaders.Get("Retry-After") != "" {
+							t.Errorf("the turn was stopped with %d %v", stop.StatusCode, stop.ResponseHeaders)
+						}
+					}
+					if got := session(); got.Get("auth_id").Str != opaqueOf(s.id(to)) || got.Get("served_auth_id").Str != opaqueOf(s.id(to)) {
+						t.Errorf("the thread after its turns: %s", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+// With no other account ready a turn on the socket is not asked to come back: Codex reads why the
+// account refused it.
+func TestATurnWithNowhereElseToGoIsNotSentBack(t *testing.T) {
+	const model = "gpt-6.1-sol"
+	s, hooks := pluginServiceHooks(t, 0, nil)
+	upstream := newCodexUpstream(t)
+	codexAccounts(t, s, upstream, false, map[string][]string{"Y": {model}, "Z": {model}})
+	codexWeek(s, "Y", 20)
+	codexWeek(s, "Z", 30)
+	acceptKey(contractKey)
+	codex := &codexSender{s: s, key: contractKey}
+	turn := capturedRequest(t, "0.179.0", "ws", model, "turn after a model change")
+	codex.send(t, turn)
+	codex.send(t, capturedRequest(t, "0.179.0", "ws", model, "compact"))
+	s.answeredBy(t, 2)
+	for _, name := range []string{"Y", "Z"} {
+		codexWeek(s, name, 100)
+		upstream.usesUp(name)
+	}
+	if end := codex.socket.send(t, turn.Body); end.Get("type").Str != "error" || end.Get("status").Int() != http.StatusTooManyRequests || len(hooks.stops) != 0 {
+		t.Fatalf("the turn ended with %s, stopped by the plugin with %+v", end.Raw, hooks.stops)
+	}
+}
+
+// Where the plugin learns only from the turn's own refusal that the account is used up, that turn
+// fails, and the person's next try goes to the other account.
+func TestATurnThatFindsItsAccountUsedUpFailsOnce(t *testing.T) {
+	const model = "gpt-6.1-sol"
+	s := pluginService(t, 0, nil)
+	upstream := newCodexUpstream(t)
+	codexAccounts(t, s, upstream, false, map[string][]string{"Y": {model}, "Z": {model}})
+	codexWeek(s, "Y", 20)
+	codexWeek(s, "Z", 30)
+	acceptKey(contractKey)
+	codex := &codexSender{s: s, key: contractKey}
+	turn := capturedRequest(t, "0.179.0", "ws", model, "turn after a model change")
+	codex.send(t, turn)
+	codex.send(t, capturedRequest(t, "0.179.0", "ws", model, "compact"))
+	on := s.answeredBy(t, 2)
+	upstream.usesUp(on)
+	if end := codex.socket.send(t, turn.Body); end.Get("type").Str != "error" || end.Get("status").Int() != http.StatusTooManyRequests {
+		t.Fatalf("the turn ended with %s", end.Raw)
+	}
+	codex.socket = nil // the proxy closes a socket after a refusal
+	codex.send(t, turn)
+	if got := s.answeredBy(t, 3); got == on {
+		t.Errorf("the next turn went to %s, which is used up", got)
 	}
 }

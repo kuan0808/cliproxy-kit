@@ -661,7 +661,10 @@ func intercept(raw []byte) ([]byte, error) {
 	if !d.Terminate {
 		return okEnvelope(pluginapi.RequestInterceptResponse{})
 	}
-	detail := map[string]any{"type": "invalid_request_error", "message": d.Message}
+	status, detail := http.StatusBadRequest, map[string]any{"type": "invalid_request_error", "message": d.Message}
+	if d.Reconnect {
+		status, detail["type"] = http.StatusServiceUnavailable, "server_error"
+	}
 	if d.ErrorCode != "" {
 		detail["details"] = map[string]any{"error_code": d.ErrorCode}
 	}
@@ -671,7 +674,7 @@ func intercept(raw []byte) ([]byte, error) {
 	}
 	return okEnvelope(pluginapi.RequestInterceptResponse{
 		Terminate:       true,
-		StatusCode:      http.StatusBadRequest,
+		StatusCode:      status,
 		ResponseHeaders: http.Header{"Content-Type": {"application/json"}},
 		ResponseBody:    body,
 	})

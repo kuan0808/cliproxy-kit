@@ -2443,8 +2443,10 @@ the continuation and those fixtures use the ordinary retry settings.
   (`selection_id`) reaches the after-auth hook and the usage record: quota-pilot joins them by it
   (`TestOnlyAMainTurnGivesACodexThreadItsOwner`; [route identity](route-identity.md#over-websocket)).
   A socket to an account the proxy itself reaches over WebSocket offers that account alone until the
-  router names a provider (`TestASwitchTakesTheNextTurnOfAnOpenSocket`), and a stopped frame reaches
-  Codex without the plugin's body (`TestAStoppedCodexTurnSaysWhyOverHTTPAlone`).
+  router names a provider (`TestASwitchTakesTheNextTurnOfAnOpenSocket`). A compact holds any socket to
+  its account, and only a new connection frees it, so quota-pilot answers the turn that should leave
+  503, once (`TestATurnLeavesTheAccountItsSocketCompactedOn`). A stopped frame reaches Codex without
+  the plugin's body (`TestAStoppedCodexTurnSaysWhyOverHTTPAlone`), and a 503 as a closed socket.
 - What the proxy reads as the request's own fault, a model the account does not serve and a refused
   sign-in, ported in `plugin/core/faults.go`, agrees with the proxy on one corpus
   (`TestTheRequestFaultAndSignInPortsAgreeWithTheProxy`, `TestTheModelPortAgreesWithTheProxy`). The

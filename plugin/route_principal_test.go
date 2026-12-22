@@ -60,6 +60,8 @@ type pluginHooks struct {
 	// executions is what the plugin read of each request at interception, beside its ids: the
 	// records a pick's optional request id is tried against (joinPick), never by the plugin.
 	executions []execution
+	// stops are the plugin's answers that ended a request before its account was chosen.
+	stops []pluginapi.RequestInterceptResponse
 }
 
 // execution is one intercepted execution, as the plugin read it.
@@ -86,6 +88,11 @@ func (h *pluginHooks) InterceptRequestBeforeAuth(_ context.Context, r pluginapi.
 		mode:     requestMode(r.SourceFormat, r.Headers, r.Body)})
 	h.mu.Unlock()
 	resp, _ := pluginCall[pluginapi.RequestInterceptResponse](pluginabi.MethodRequestInterceptBefore, r)
+	if resp.Terminate {
+		h.mu.Lock()
+		h.stops = append(h.stops, resp)
+		h.mu.Unlock()
+	}
 	return resp
 }
 

@@ -405,6 +405,9 @@ type State struct {
 	// tell a conversation turn from a side request of the same session; and, once an attempt
 	// answered one, what answered it, so a tool's own record is told from another attempt.
 	traces map[string]trace
+	// connections are the clients' WebSockets a Codex compact ran on, by the trace their frames share
+	// (connection.go). In memory only.
+	connections map[string]*connection
 	// selections are the picks WebSocket frames ran on, each to its frame's key in traces.
 	selections map[string]string
 	// provisional holds the local automatic replacements chosen for qualified main turns, until a
@@ -498,6 +501,7 @@ func New(bootID string, now func() time.Time) *State {
 		sessions:    map[string]*session{},
 		routes:      map[string]Route{},
 		traces:      map[string]trace{},
+		connections: map[string]*connection{},
 		selections:  map[string]string{},
 		provisional: map[provisionalKey]provisional{},
 		executions:  map[string]*execution{},
@@ -1387,6 +1391,7 @@ func (s *State) Observe(u Usage) {
 			done := tr
 			done.Served = servedBy{Account: u.AuthID, Model: u.Model, Root: root}
 			s.traces[request] = done
+			s.noteTieLocked(tr, u.AuthID, now)
 		}
 	}
 	// The model the pick named, by which every per-model state is kept: the one Intercept saw after
@@ -1516,7 +1521,7 @@ func (s *State) Observe(u Usage) {
 	if known {
 		s.verifyPrincipalLocked(sess, tr, u, root, now)
 	}
-	if supported {
+	if supported && !(tr.Identity.compact() && s.switchedElsewhereLocked(provider+"|"+u.SessionID, u.AuthID)) {
 		x := s.executions[tr.Request]
 		manual := known && x != nil && x.manual
 		if !manual || !x.shared && x.root == root && u.SessionID == root && x.placed == u.AuthID &&
@@ -1642,6 +1647,14 @@ func (s *State) failedLocked(u Usage, provider, root, model string, compact bool
 	s.failures[key][m] = &Cause{Kind: kind, Status: u.StatusCode, WaitMs: u.Latency.Milliseconds(), Count: 1}
 	s.episodeFailureLocked(episodeKey{key, m}, root, b, u, kind, at, now)
 	return kind
+}
+
+// switchedElsewhereLocked tells whether the user switched a binding to another account than the one
+// named. A connection can hold a compact to the account they left (connection.go): that moves nothing,
+// and the thread's next main turn decides.
+func (s *State) switchedElsewhereLocked(key, account string) bool {
+	b := s.bindings[key]
+	return b != nil && b.Reason == switchedReason && b.AuthID != account
 }
 
 // commitLocked moves a thread's binding only after a request succeeded. A request that carried
@@ -1830,21 +1843,34 @@ func (s *State) threadStaysLocked(canonical, root, model string, now time.Time) 
 	if b.threadAuth() != b.AuthID {
 		return false
 	}
-	ek := episodeKey{key, modelKey(model)}
-	if s.failures[key][ek.model] != nil || s.episodes[ek] != nil || s.hung[ek] {
+	if failed := s.failedAt[b.AuthID]; !failed.IsZero() && !failed.Before(s.listed[b.AuthID][modelKey(model)]) {
 		return false
 	}
-	if failed := s.failedAt[b.AuthID]; !failed.IsZero() && !failed.Before(s.listed[b.AuthID][ek.model]) {
+	if s.unfitLocked(key, b, model, now) {
 		return false
 	}
 	c := s.creds[b.AuthID]
-	if c == nil || c.Disabled || c.health.resting(now) || s.classifyLocked(c, model, now).Blocked {
-		return false
-	}
 	if other := s.takeoverLocked(c, model, now); other != "" {
 		return !s.moveIdleLocked(b, c, s.classifyLocked(s.creds[other], model, now), model, now)
 	}
 	return true
+}
+
+// unfitLocked tells whether a binding's account should not take its next turn of model: it failed the
+// session since it last answered it, or is gone, disabled, resting or used up.
+func (s *State) unfitLocked(key string, b *Binding, model string, now time.Time) bool {
+	ek := episodeKey{key, modelKey(model)}
+	if s.failures[key][ek.model] != nil || s.episodes[ek] != nil || s.hung[ek] {
+		return true
+	}
+	c := s.creds[b.AuthID]
+	return c == nil || c.Disabled || c.health.resting(now) || s.classifyLocked(c, model, now).Blocked
+}
+
+// offerableLocked tells whether nothing known keeps the proxy from offering an account for model: no
+// cooldown it reported, and no registration that leaves the model out.
+func (s *State) offerableLocked(c *Cred, model string, now time.Time) bool {
+	return !(c.Unavailable && now.Before(c.NextRetryAfter)) && !s.excludesLocked(c.ID, model)
 }
 
 func (s *State) excludesLocked(id, model string) bool {
@@ -1865,13 +1891,8 @@ func (s *State) canTakeAt(c *Cred, model string, now time.Time, listedNow bool) 
 	if c == nil || c.Disabled || c.health.resting(now) || s.classifyLocked(c, model, now).Blocked {
 		return false
 	}
-	if !listedNow {
-		if c.Unavailable && now.Before(c.NextRetryAfter) {
-			return false
-		}
-		if s.excludesLocked(c.ID, model) {
-			return false
-		}
+	if !listedNow && !s.offerableLocked(c, model, now) {
+		return false
 	}
 	at := s.listed[c.ID][modelKey(model)]
 	if listedNow {
@@ -2403,6 +2424,11 @@ func (s *State) sweepLocked(now time.Time) {
 	for id, tr := range s.traces {
 		if now.Sub(tr.At) > traceTTL {
 			delete(s.traces, id)
+		}
+	}
+	for id, c := range s.connections {
+		if now.Sub(c.at) > sessionTTL {
+			delete(s.connections, id)
 		}
 	}
 	for id, key := range s.selections {
