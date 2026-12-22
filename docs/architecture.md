@@ -556,7 +556,7 @@ balance left when known, read time and freshness.
 
 The weekly view uses `5h`, `7d` and Claude model weeks such as `7d_fable`.
 The full window view keeps duration, slot and family so a 30-day limit or a Codex
-family limit cannot be mistaken for a shared week. The state file stores every window with
+family limit cannot be mistaken for a shared week. The saved state holds every window with
 the weekly readings. Credits stay in memory.
 
 The live state and the report follow one set of window rules (`core/window.go`):
@@ -907,7 +907,7 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   user claim group by workspace alone, separately from known users, and get
   `identity_unverified` without a reference.
   Malformed or conflicting identities supply neither a scope nor a reference. The plugin
-  does not store the token or user ID in its state file or expose them in snapshots.
+  does not store the token or user ID in its saved state or expose them in snapshots.
 - A Claude `serving` row also carries `extra_usage`, once per verified seat, on the counted row.
   It is the latest reading among the usage answers of all the account's enabled sign-ins,
   whatever model each serves, not only the answer that gives the row its windows; a sign-in with
@@ -989,7 +989,7 @@ names no request, so no [payer rule](#payer-rules) can decide it, and it carries
   lowercase standard UUIDs and opaque case-sensitive IDs otherwise. Prefix the full unpadded base64url SHA-256
   digest with `acc_`. A new login to the same account reproduces it without local files.
   A reference is correlatable and grants no access. Historical identities alone cannot
-  mint one. The band, pool, usage log and state file carry no account references.
+  mint one. The band, pool, usage log and saved state carry no account references.
 
 ### Google products
 
@@ -1063,7 +1063,7 @@ No session moves to or from a Google product, as nothing proves its tools and co
 over. The band's `route` command to one is refused with `a route to <product> is not verified`.
 Any command on a session whose root is not `claude:` or `codex:` is refused before
 it is read (`quota-pilot moves Claude Code and Codex sessions only`), though the proxy saw the
-session and its key served it. A saved route to one is dropped when the state file is read.
+session and its key served it. A saved route to one is dropped when the saved state is read.
 The mapped alert and switch menu never offer one. Validation rejects Google destinations.
 The walk runs no rule of a Google model (`provider_observed`). The
 [owned session](#the-owned-session) answers `no_session` for one, and `quota-session` turns a
