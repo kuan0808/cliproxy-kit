@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -232,30 +233,43 @@ func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, comp
 	return rows, seen && complete
 }
 
-// Read a duplicate sign-in's windows once, in observation order. Reuse the
-// window rules so a possible reset cannot turn a held zero into proof.
-func combinedLimits(group []*Cred, provider, model string, now time.Time) *Cred {
-	combined := &Cred{Provider: provider, Windows: map[string]Window{}, Absent: map[string]bool{}}
+func latestPolled(group []*Cred) *Cred {
 	var latest *Cred
 	for _, c := range group {
-		if c != nil && c.coverage != nil && (latest == nil || c.pollAt.After(latest.pollAt)) {
+		if c.coverage != nil && (latest == nil || c.pollAt.After(latest.pollAt)) {
 			latest = c
 		}
 	}
+	return latest
+}
+
+// joined is what the sign-ins of one provider account say together, before any reading: the newest
+// word on each limit, the limits ruled out and the last plan change. Of a Codex account only the
+// newest answer rules limits out, as its slots take any length.
+func joined(group []*Cred) *Cred {
+	account := &Cred{Provider: group[0].Provider, Windows: map[string]Window{}, ruledOut: map[string]bool{}}
+	latest := latestPolled(group)
+	for _, c := range group {
+		account.joinWords(c)
+		if c.planAt.After(account.planAt) {
+			account.planAt = c.planAt
+		}
+		if c.Provider != "codex" || latest == nil || !c.pollAt.Before(latest.pollAt) {
+			maps.Copy(account.ruledOut, c.ruledOut)
+		}
+	}
+	return account
+}
+
+// Read a duplicate sign-in's windows once, in observation order. Reuse the
+// window rules so a possible reset cannot turn a held zero into proof.
+func combinedLimits(group []*Cred, provider, model string, now time.Time) *Cred {
+	if slices.ContainsFunc(group, func(c *Cred) bool { return c == nil || c.Disabled || c.Provider != provider }) {
+		return nil
+	}
+	combined, latest := joined(group), latestPolled(group)
 	var readings []Window
 	for _, c := range group {
-		if c == nil || c.Disabled || c.Provider != provider {
-			return nil
-		}
-		if c.planAt.After(combined.planAt) {
-			combined.planAt = c.planAt
-		}
-		combined.joinWords(c)
-		for kind := range c.Absent {
-			if provider != "codex" || latest == nil || !c.pollAt.Before(latest.pollAt) {
-				combined.Absent[kind] = true
-			}
-		}
 		for kind := range c.Windows {
 			w := c.Windows[kind]
 			if (!weeklyViewKind(kind) && w.Family != "") || (strings.HasPrefix(kind, "7d_") && kind != ModelBucket(model)) {
@@ -277,7 +291,7 @@ func combinedLimits(group []*Cred, provider, model string, now time.Time) *Cred 
 	}
 	sort.SliceStable(readings, func(i, j int) bool { return readings[i].ObservedAt.Before(readings[j].ObservedAt) })
 	for _, w := range readings {
-		if w.ObservedAt.Before(combined.planAt) || combined.Absent[w.Kind] {
+		if w.ObservedAt.Before(combined.planAt) || combined.absent(w.Kind) {
 			return nil
 		}
 		if prior, ok := combined.Windows[w.Kind]; ok && w.ObservedAt.Equal(prior.ObservedAt) && w.Remaining != prior.Remaining {

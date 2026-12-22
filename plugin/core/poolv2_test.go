@@ -2,9 +2,12 @@ package core
 
 import (
 	"encoding/json"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Every figure here is made up: no reading of a real account.
@@ -312,8 +315,142 @@ func TestClientLimitCoverage(t *testing.T) {
 		t.Fatalf("stale week: %+v", v)
 	}
 	p := newPool()
-	p.codexAccount("x", `{"primary_window":{"limit_window_seconds":2592000,"used_percent":90,"reset_after_seconds":864000}}`)
+	p.codexAccount("x", `{"primary_window":{"limit_window_seconds":2592000,"used_percent":90,"reset_after_seconds":864000},"secondary_window":null}`)
 	if v := p.s.BuildForBand("", astra, "").Providers["codex"].Credentials[0]; v.Incomplete || v.LimitingWindow != "30d" {
 		t.Fatalf("monthly plan: %+v", v)
+	}
+}
+
+// Both schemas and the band read a limit the newest answer lost as unread, whichever sign-in of the
+// account that answer went to.
+func TestClientReadingsShareALostLimit(t *testing.T) {
+	const (
+		week    = "20/604800"
+		badFive = `"10"/18000`
+		noList  = claudeShared + `,"limits":[]}`
+	)
+	codex := func(primary, secondary string) string { return "{" + codexSlots(primary, secondary) + "}" }
+	type answer struct {
+		id, body string
+		headers  map[string]string
+	}
+	for _, tc := range []struct {
+		name, provider, window string
+		answers                []answer
+		reading                string // of the window asked
+		weekly, asked          string // the verdict of each schema
+		incomplete             []string
+	}{
+		{"a Fable week one sign-in read and another lost", "claude", "7d@fable",
+			[]answer{{id: "a", body: claudeFable("40")}, {id: "b", body: claudeFable(`"100"`)}},
+			WindowStale, "unmeasured/unread", "known unmeasured/unread", []string{"a", "b"}},
+		{"lost, then read by the other", "claude", "7d@fable",
+			[]answer{{id: "b", body: claudeFable(`"100"`)}, {id: "a", body: claudeFable("40")}},
+			WindowMeasured, "enough/null", "known enough/null", []string{"b"}},
+		{"used up, then lost by the other", "claude", "7d@fable",
+			[]answer{{id: "a", body: claudeFable("100")}, {id: "b", body: claudeFable(`"100"`)}},
+			WindowMeasured, "short/null", "known short/null", []string{"b"}},
+		{"a Fable week no account holds, ruled out and then lost", "claude", "7d",
+			[]answer{{id: "a", body: noList}, {id: "a", headers: map[string]string{"Anthropic-Ratelimit-Unified-7d_oi-Utilization": "NaN"}}},
+			WindowMeasured, "unmeasured/unread", "known enough/null", []string{"a"}},
+		{"a Claude week one sign-in read and another lost", "claude", "7d",
+			[]answer{{id: "a", body: noList}, {id: "b", headers: map[string]string{"Anthropic-Ratelimit-Unified-7d-Utilization": "NaN"}}},
+			WindowStale, "unmeasured/unread", "known unmeasured/unread", []string{"a", "b"}},
+		{"a Codex 5-hour slot one sign-in read and another lost", "codex", "5h",
+			[]answer{{id: "a", body: codex("10/18000", week)}, {id: "b", body: codex(badFive, week)}},
+			WindowStale, "enough/null", "known unmeasured/unread", []string{"a", "b"}},
+		{"a Codex week one sign-in read and another lost", "codex", "7d",
+			[]answer{{id: "a", body: codex("10/18000", week)}, {id: "b", body: codex("10/18000", `"20"/604800`)}},
+			WindowStale, "unmeasured/unread", "known unmeasured/unread", []string{"a", "b"}},
+		{"a Codex slot lost beside a good week", "codex", "7d",
+			[]answer{{id: "a", body: codex(badFive, week)}},
+			WindowMeasured, "enough/null", "known enough/null", []string{"a"}},
+		{"a Codex slot ruled out", "codex", "7d",
+			[]answer{{id: "a", body: codex("null", week)}},
+			WindowMeasured, "enough/null", "known enough/null", nil},
+		{"a Codex slot that keeps its figure", "codex", "7d",
+			[]answer{{id: "a", body: codex("10/18000", week)}, {id: "a", body: codex(badFive, week)}},
+			WindowMeasured, "enough/null", "known enough/null", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPool()
+			model, account := fable, "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345"
+			if tc.provider == "codex" {
+				model, account = astra, "codex:one"
+			}
+			seen := map[string]bool{}
+			for _, a := range tc.answers {
+				if !seen[a.id] {
+					seen[a.id] = true
+					p.list = append(p.list, CredInfo{ID: a.id, Index: a.id, Provider: tc.provider, Email: a.id + "@example.com"})
+					p.reg[a.id] = []string{model}
+					p.s.UpdateInventory(p.list)
+					p.s.SetIdentity(a.id, account)
+				}
+				if a.headers != nil {
+					h := http.Header{}
+					for name, value := range a.headers {
+						h.Set(name, value)
+					}
+					p.s.Observe(Usage{AuthID: a.id, Provider: tc.provider, RequestedAt: p.c.t, ResponseHeader: h})
+				} else {
+					p.s.ReadUsage(a.id, tc.provider, []byte(a.body), p.c.t)
+				}
+				p.c.add(time.Minute)
+			}
+			if got := verdictText(p.read(floor(50), model).Models[0]); got != tc.weekly {
+				t.Errorf("schema 1: %s, want %s", got, tc.weekly)
+			}
+			m := modelV2(t, p.v2(tc.window, floor(50), model), 0)
+			if got := verdictV2Text(m); got != tc.asked {
+				t.Errorf("schema 2: %s, want %s", got, tc.asked)
+			}
+			for _, r := range m.Rows {
+				if r.Counts && (r.Reading == nil || r.Reading.Status != tc.reading) {
+					t.Errorf("schema 2 reading %+v, want %s", r.Reading, tc.reading)
+				}
+			}
+			for id := range seen {
+				for _, c := range p.s.BuildForBand("", model, "").Providers[tc.provider].Credentials {
+					if c.ID == opaqueID(id) && c.Incomplete != slices.Contains(tc.incomplete, id) {
+						t.Errorf("band: %s incomplete %v", id, c.Incomplete)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A week an answer ruled out and headers then lost is unread to the accounts beside it that hold one.
+func TestPoolV2DoesNotCallALostLimitAbsent(t *testing.T) {
+	p := newPool("a", "b")
+	p.s.ReadUsage("a", "claude", []byte(claudeShared+`,"limits":[]}`), p.c.t)
+	p.s.ReadUsage("b", "claude", []byte(claudeFable("80")), p.c.t)
+	status := func() (reading string, listed bool) {
+		doc := p.v2("7d@fable", floor(50), fable)
+		for _, r := range modelV2(t, doc, 0).Rows {
+			if r.Account == opaqueID("a") {
+				reading = r.Reading.Status
+			}
+		}
+		for _, a := range doc.Accounts {
+			listed = listed || a.ID == opaqueID("a") && slices.Contains(a.Absent, "7d@fable")
+		}
+		for _, a := range p.read(floor(50), fable).Accounts {
+			if a.ID == opaqueID("a") && slices.Contains(a.Absent, "7d_fable") != listed {
+				t.Errorf("schema 1 lists %v, schema 2 %v", a.Absent, listed)
+			}
+		}
+		return reading, listed
+	}
+	if got, listed := status(); got != WindowAbsent || !listed {
+		t.Fatalf("ruled out: %s, listed %v", got, listed)
+	}
+	p.c.add(time.Minute)
+	h := http.Header{}
+	h.Set("Anthropic-Ratelimit-Unified-7d_oi-Utilization", "NaN")
+	p.s.Observe(Usage{AuthID: "a", Provider: "claude", RequestedAt: p.c.t, ResponseHeader: h})
+	if got, listed := status(); got != WindowUnknown || listed {
+		t.Fatalf("lost: %s, listed %v", got, listed)
 	}
 }

@@ -181,7 +181,7 @@ func (s *State) PoolV2(in PoolInput, window string) PoolV2 {
 			Rest: a.Rest, RegisteredModels: a.RegisteredModels, ReadFailure: a.ReadFailure, Credits: a.Credits}
 		if c := a.cred; c != nil {
 			v.Absent, v.Windows = []string{}, []PoolV2Reading{}
-			for kind := range c.Absent {
+			for _, kind := range c.absences() {
 				if name := windowName(kind); name == "" {
 					v.Unnamed++
 				} else if !slices.Contains(v.Absent, name) {
@@ -350,15 +350,12 @@ func (s *State) rowReadingLocked(r PoolRow, window, model string, now time.Time)
 		return reading, nil
 	}
 	var kinds []string
-	absent := false
+	account := joined(r.group)
 	for _, c := range r.group {
 		for kind := range c.Windows {
 			if windowName(kind) == window && appliesTo(kind, model) && !slices.Contains(kinds, kind) {
 				kinds = append(kinds, kind)
 			}
-		}
-		for kind := range c.Absent {
-			absent = absent || windowName(kind) == window && appliesTo(kind, model)
 		}
 	}
 	sort.Strings(kinds)
@@ -379,10 +376,10 @@ func (s *State) rowReadingLocked(r PoolRow, window, model string, now time.Time)
 			choices = append(choices, PoolV2Choice{Account: r.Account, DurationSeconds: &duration, Slot: text(v.Slot), Scope: text(v.Scope), Metric: text(v.Metric)})
 		}
 		return nil, choices
-	case len(kinds) == 0 && absent:
-		reading.Status = WindowAbsent
-		return reading, nil
 	case len(kinds) == 0:
+		if slices.ContainsFunc(account.absences(), func(kind string) bool { return windowName(kind) == window && appliesTo(kind, model) }) {
+			reading.Status = WindowAbsent
+		}
 		return reading, nil
 	}
 	v := views[0]
@@ -397,7 +394,7 @@ func (s *State) rowReadingLocked(r PoolRow, window, model string, now time.Time)
 	reading.ReadAt = when(latest)
 	rem, reset, present, fresh, waits := s.readingLocked(r.group, kinds[0], now)
 	switch {
-	case absent:
+	case account.absent(kinds[0]):
 		// One sign-in holds the limit and another says it has none: the account is not read.
 	case waits:
 		reading.Status = WindowConfirming

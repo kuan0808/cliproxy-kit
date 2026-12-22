@@ -214,8 +214,8 @@ func (c *Cred) placeSlot(w *Window, alone bool) bool {
 	return true
 }
 
-// limitWord is the latest word on a limit whose loss no window shows: when an answer told of it, or
-// should have, and what. A reading that only ages is not lost.
+// limitWord is the latest word on a limit: when an answer told of it, or should have, and what. A
+// reading that only ages is not lost.
 type limitWord struct {
 	At   time.Time `json:"at"`
 	Word string    `json:"word"`
@@ -227,26 +227,27 @@ const (
 	limitLost = "lost" // told of illegibly, or left out where it should be named
 )
 
-// wordKeys are the limits words are kept of: the shared Codex slots, and a Claude model's own week.
+// wordKeys are the limits words are kept of: the shared Codex slots, and the Claude windows a model
+// can draw on.
 var wordKeys = map[string][]string{
 	"codex":  {"primary", "secondary"},
-	"claude": {"7d_opus", "7d_sonnet", "7d_fable"},
+	"claude": append([]string{"7d_fable"}, claudeKeyedKinds...),
 }
 
-// wordKey is the limit a window reads, as wordKeys names it; "" for one no word is kept of.
+// wordKey is the limit a window reads, as wordKeys names it; "" for a named Codex limit.
 func (w Window) wordKey() string {
 	switch {
 	case w.Family != "":
 		return ""
-	case w.Slot == "" && strings.HasPrefix(w.Kind, "7d_"):
-		return w.Kind
+	case w.Slot != "":
+		return w.Slot
 	}
-	return w.Slot
+	return w.Kind
 }
 
 // noteWord takes an answer's word on a limit, unless a newer one was taken.
 func (c *Cred) noteWord(key string, at time.Time, word string) {
-	if key == "" || at.Before(c.words[key].At) {
+	if !slices.Contains(wordKeys[c.Provider], key) || at.Before(c.words[key].At) {
 		return
 	}
 	if c.words == nil {
@@ -255,9 +256,9 @@ func (c *Cred) noteWord(key string, at time.Time, word string) {
 	c.words[key] = limitWord{At: at, Word: word}
 }
 
-// noteAnswer takes a usage answer's word on each limit words are kept of. A Codex slot left out is
-// lost unless an answer ruled it out before; an answer unreadable as a whole rules nothing out, and
-// loses what it told of illegibly or the account holds a figure of.
+// noteAnswer takes a usage answer's word on each limit words are kept of. One it should have named
+// and left out is lost, except a Codex slot an answer ruled out before; an answer unreadable as a
+// whole rules nothing out, and loses what it told of illegibly or the account holds a figure of.
 func (c *Cred) noteAnswer(coverage *pollCoverage, readable bool, at time.Time) {
 	for _, key := range wordKeys[c.Provider] {
 		word := coverage.word(key)
@@ -271,7 +272,7 @@ func (c *Cred) noteAnswer(coverage *pollCoverage, readable bool, at time.Time) {
 			}
 			continue
 		case word == "":
-			if c.Provider != "codex" || c.words[key].Word == limitNone {
+			if !coverage.lost(Window{Kind: key}) || c.Provider == "codex" && c.words[key].Word == limitNone {
 				continue
 			}
 			word = limitLost
@@ -280,10 +281,11 @@ func (c *Cred) noteAnswer(coverage *pollCoverage, readable bool, at time.Time) {
 	}
 }
 
-// joinWords takes the words on another sign-in of the account; of two at once, the loss.
+// joinWords takes the words on another sign-in of the account; of two at once, the loss, then the
+// absence.
 func (c *Cred) joinWords(other *Cred) {
 	for key, l := range other.words {
-		if l.Word == limitLost || !l.At.Equal(c.words[key].At) {
+		if held := c.words[key]; !l.At.Equal(held.At) || l.Word == limitLost || held.Word != limitLost && l.Word == limitNone {
 			c.noteWord(key, l.At, l.Word)
 		}
 	}
@@ -291,6 +293,32 @@ func (c *Cred) joinWords(other *Cred) {
 
 func (c *Cred) lost(key string) bool {
 	return c.words[key].Word == limitLost
+}
+
+// absent tells whether the account is known to have no limit of a kind.
+func (c *Cred) absent(kind string) bool {
+	return c.ruledOut[kind] && !c.mayHave(kind)
+}
+
+// absences lists the kinds the account is known to have no limit of.
+func (c *Cred) absences() []string {
+	kinds := []string{}
+	for kind := range c.ruledOut {
+		if c.absent(kind) {
+			kinds = append(kinds, kind)
+		}
+	}
+	slices.Sort(kinds)
+	return kinds
+}
+
+// mayHave tells whether the newest word on a limit overrules an answer that ruled its kind out: it
+// was read or lost since. A Codex slot takes any length, so a lost one can be of any shared kind.
+func (c *Cred) mayHave(kind string) bool {
+	if c.Provider == "codex" {
+		return !strings.Contains(kind, "@") && (c.lost("primary") || c.lost("secondary"))
+	}
+	return c.words[kind].Word == limitRead || c.lost(kind)
 }
 
 // among tells whether readings hold one of the same limit: the same slot of a Codex family,
@@ -423,7 +451,7 @@ func (c *Cred) apply(w Window, v verdict) {
 		return
 	}
 	c.Windows[w.Kind] = w
-	delete(c.Absent, w.Kind)
+	delete(c.ruledOut, w.Kind)
 }
 
 // settle decides a fall of a window kind that has waited long enough by now.
@@ -441,7 +469,7 @@ func (c *Cred) at(kind string, now time.Time) (Window, bool) {
 		w, ok := c.Windows[kind]
 		return w, ok
 	}
-	copied := &Cred{Windows: maps.Clone(c.Windows), Absent: maps.Clone(c.Absent)}
+	copied := &Cred{Windows: maps.Clone(c.Windows), ruledOut: maps.Clone(c.ruledOut)}
 	if copied.Windows == nil {
 		copied.Windows = map[string]Window{}
 	}
@@ -483,7 +511,7 @@ func (c *Cred) planChanged(at time.Time) {
 	c.planAt = at
 	c.tracks = nil
 	c.resetInPlace = nil
-	c.Absent, c.coverage = nil, nil
+	c.ruledOut, c.coverage = nil, nil
 	c.creditsStale = true
 	for kind, w := range c.Windows {
 		w.Stale = w.Stale || !w.ObservedAt.After(at)
@@ -503,18 +531,18 @@ func (c *Cred) absentAfter(windows []Window, at time.Time) {
 	if c.Provider == "claude" {
 		kinds = append(append([]string(nil), claudeKeyedKinds...), "7d_fable")
 	}
-	c.Absent = make(map[string]bool)
+	c.ruledOut = make(map[string]bool)
 	for kind, w := range c.Windows {
 		if !w.among(windows) && !c.latest(kind).After(at) && c.coverage.covers(w) {
 			delete(c.Windows, kind)
 			delete(c.tracks, kind)
-			c.Absent[kind] = true
+			c.ruledOut[kind] = true
 		}
 	}
 	c.invalidate(at, func(w Window) bool { return !w.among(windows) && c.coverage.lost(w) })
 	for _, kind := range kinds {
 		if _, held := c.Windows[kind]; !held && !named[kind] && c.coverage.covers(Window{Kind: kind}) {
-			c.Absent[kind] = true
+			c.ruledOut[kind] = true
 		}
 	}
 }

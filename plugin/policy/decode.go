@@ -152,6 +152,7 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, []*Problem) {
 					continue
 				}
 			case "policy.context_lengths":
+				// A suffix such as [1m] names the same model on purpose.
 				name = ModelKey(name)
 			case "policy.fallback_map":
 				name = sourceKey(name)

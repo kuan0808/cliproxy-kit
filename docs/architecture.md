@@ -511,9 +511,16 @@ usage answer make that family illegible. In headers, where a WebSocket turn can 
 ways, the later reset stands, then the higher use, and two different lengths make it illegible.
 
 A limit lost this way leaves its account's quota unknown, whatever the limits beside it say, unless
-one of those is used up: a shared Codex limit for every model, a Claude model's own week for that
-model alone. That outlasts a restart and ends when an answer reads the limit or rules it out. A
-Codex slot an answer ruled out is not lost when a later one leaves it out.
+one of those is used up: a limit of the whole account for every model, a Claude model's own week for
+that model alone. That outlasts a restart and ends when an answer reads the limit or rules it out. A
+Codex slot an answer ruled out is not lost when a later one leaves it out. A lost limit is not
+absent: an older answer that ruled it out no longer counts. A Codex slot takes any length, so while
+one is lost no shared limit is absent. A late answer cannot settle a loss newer than itself.
+
+The sign-ins to one provider account share these limits, so the newest word on one stands, whichever
+sign-in it came from: a limit read by one and lost since by another is lost. A limit read at zero
+stays used up until its reset. An older figure beside a newer answer that rules its limit out leaves
+the account unknown.
 
 An answer that gives no figure and withdraws no window it always names is `unreadable`: every last
 reading and the Codex credits stay, marked stale. It loses only those limits and the ones it gives
@@ -1165,13 +1172,14 @@ and those not registered for the asked model. Counting and representative select
 enabled sign-ins registered for that model. An ineligible sign-in contributes no absent marks:
 those marks do not expire, while a member's pending fall settles after five minutes even without
 another reading. A fall still waiting in any member or in their combined windows leaves the
-account not read, including a single sign-in. A held model-specific week and an eligible sign-in's
-absent mark also leave the group not read. The group reader summarises the readings in force at
-the time of the call and keeps no group history across calls. A fall seen across two sign-ins in
-separate calls is therefore not held as pending; the verdict follows the newest reading until
-the window rules settle it. Two windows that leave the same figure resolve to the later known
-reset, then a known reset over an unknown one, then the model's own week. A credential quota-pilot
-does not read counts when it has registered the name, and is never read.
+account not read, including a single sign-in. So does a week whose limit the account
+[lost](#reading-quota), and one a member holds that an eligible sign-in's newer answer rules out.
+The group reader summarises the readings in force at the time of the call and keeps no group
+history across calls. A fall seen across two sign-ins in separate calls is therefore not held as
+pending; the verdict follows the newest reading until the window rules settle it. Two windows that
+leave the same figure resolve to the later known reset, then a known reset over an unknown one, then
+the model's own week. A credential quota-pilot does not read counts when it has registered the name,
+and is never read.
 
 `verdict`, given a floor, is the first that holds: `unmeasured` (`inventory` or `registry`);
 `unmeasured` with `name_not_registered` (no account registered the name); `not_pooled` (only
@@ -1229,7 +1237,8 @@ takes every enabled account that registered the model as offered, so `uncertain`
 `offer_assumed`; the proxy can still leave an account out. For a known window a counting row has
 `reading`: `status` (`measured`, `stale`, `confirming`, `absent` when the provider said the
 account has no such limit, or `unknown` for no reading), and `left` and `reset_at` for a measured
-or stale one. A group of sign-ins to one provider account is read by schema 1's group rules.
+or stale one. A group of sign-ins to one provider account is read by schema 1's group rules: a
+[lost](#reading-quota) limit is `stale` with its last figure, or `unknown` without one.
 
 `verdict`, given a floor, is the first that holds: schema 1's `unmeasured` (`inventory` or
 `registry`), `unmeasured` with `name_not_registered` and `not_pooled`; `null` for an unknown or
@@ -1604,8 +1613,9 @@ catalogs the CLI test reads.
 A saved reading dated over a minute ahead of the clock at a restart loses its `observed_at` and
 reads as stale. All three keep its figure and show its age as `unknown`. The command and the footer
 refuse an answer whose `observed_at` is present but not a time.
-`incomplete` marks a missing required reading or pending confirmation, and `stale_coverage`
-flags stale applicable windows even when a different one limits the model. `served_model` and
+`incomplete` marks a missing required reading, a limit the account [lost](#reading-quota) that no
+stale window here shows, or pending confirmation, and `stale_coverage` flags stale applicable
+windows even when a different one limits the model. `served_model` and
 `served_auth_id` record actual service separately from `model` and `auth_id`. This projection
 does not create a forecast or treat a missing reading as zero. `stop` is the
 [stop reason](#stop-reasons) the session's next request meets, only with a session read.

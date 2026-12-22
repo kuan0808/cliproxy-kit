@@ -70,13 +70,13 @@ func (s *State) headroomLocked(provider, model string, now time.Time) *Reminder 
 			return nil
 		}
 		if provider == "claude" {
-			if bucket := ModelBucket(v.Model); bucket != "" && !c.Absent[bucket] {
+			if bucket := ModelBucket(v.Model); bucket != "" && !c.absent(bucket) {
 				if _, ok := c.Windows[bucket]; !ok {
 					return nil
 				}
 			}
-		} else if !c.Absent[KindFiveHour] {
-			if _, ok := c.Windows[KindFiveHour]; !ok && !c.Absent[KindWeekly] {
+		} else if !c.absent(KindFiveHour) {
+			if _, ok := c.Windows[KindFiveHour]; !ok && !c.absent(KindWeekly) {
 				return nil
 			}
 		}

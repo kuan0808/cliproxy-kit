@@ -257,13 +257,7 @@ func (s *State) poolAccountLocked(m *poolMember, labels, same map[string]string,
 		a.SameAs = text(opaqueID(to))
 	}
 	a.Rest = c.health.view(now)
-	a.Absent = []string{}
-	for kind := range c.Absent {
-		if weeklyViewKind(kind) {
-			a.Absent = append(a.Absent, kind)
-		}
-	}
-	sort.Strings(a.Absent)
+	a.Absent = slices.DeleteFunc(c.absences(), func(kind string) bool { return !weeklyViewKind(kind) })
 	a.Windows = []PoolWindow{}
 	for _, w := range s.windowViewsLocked(c, now) {
 		if !weeklyViewKind(w.Kind) {
@@ -334,7 +328,7 @@ func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, n
 					groups[account] = append(groups[account], m)
 				} else {
 					held := *c
-					held.Absent = nil
+					held.ruledOut, held.coverage = nil, nil
 					c = &held
 				}
 				observations[account] = append(observations[account], c)
@@ -407,15 +401,9 @@ func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, n
 // and the model's own week k where it bounds), and whether that figure can be used. inPool says an
 // account of the provider holds k.
 func (s *State) weeklyLocked(group []*Cred, k string, inPool bool, now time.Time) (float64, string, time.Time, bool) {
-	holds, absent := false, false
-	account := &Cred{}
-	for _, c := range group {
-		account.joinWords(c)
-		_, held := c.Windows[k]
-		holds, absent = holds || k != "" && held, absent || k != "" && !held && c.Absent[k]
-	}
+	account := joined(group)
 	kinds := []string{KindWeekly}
-	if holds {
+	if inPool || account.lost(k) {
 		kinds = append(kinds, k)
 	}
 	type bound struct {
@@ -427,8 +415,11 @@ func (s *State) weeklyLocked(group []*Cred, k string, inPool bool, now time.Time
 	var bounds []bound
 	for _, kind := range kinds {
 		rem, reset, present, fresh, waits := s.readingLocked(group, kind, now)
-		if waits {
+		switch absent := account.absent(kind); {
+		case waits, present && absent: // one sign-in has the limit and a newer answer says none
 			return 0, "", time.Time{}, false
+		case kind == k && absent:
+			continue
 		}
 		bounds = append(bounds, bound{kind, percent(rem), reset, present, fresh})
 	}
@@ -462,14 +453,9 @@ func (s *State) weeklyLocked(group []*Cred, k string, inPool bool, now time.Time
 			zeros = append(zeros, b)
 		}
 	}
-	switch {
-	case len(group) > 1 && holds && absent:
-		return 0, "", time.Time{}, false // one sign-in has the model's own week and another not
-	case len(zeros) > 0:
+	if len(zeros) > 0 {
 		z := least(zeros)
 		return 0, z.kind, z.reset, true
-	case account.lost(k), !holds && !absent && inPool:
-		return 0, "", time.Time{}, false // the week exists; this account has not said what is left
 	}
 	for _, b := range bounds {
 		if !b.present || !b.fresh {
@@ -496,14 +482,11 @@ func (s *State) readingLocked(group []*Cred, kind string, now time.Time) (rem fl
 	}
 	// Replay the group's held readings in order without changing the live windows
 	// of sign-ins that may have been polled separately.
-	scratch := &Cred{Provider: group[0].Provider, Windows: map[string]Window{}}
+	scratch := joined(group)
 	var held []Window
 	for _, c := range group {
 		if w, ok := c.Windows[kind]; ok {
 			held = append(held, w)
-		}
-		if c.planAt.After(scratch.planAt) {
-			scratch.planAt = c.planAt
 		}
 	}
 	sort.SliceStable(held, func(i, j int) bool { return held[i].ObservedAt.Before(held[j].ObservedAt) })

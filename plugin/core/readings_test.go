@@ -1610,6 +1610,143 @@ func TestAnUnreadClaudeModelWeekLeavesTheAccountUnknownForThatModel(t *testing.T
 	}
 }
 
+// claudeStep is what one step told of a sign-in's limits: a usage answer, or response headers of the
+// 5-hour window, the week and any others by name.
+type claudeStep struct {
+	id, body, five, week string
+	others               map[string]string
+}
+
+func (a claudeStep) take(s *State, at time.Time) {
+	if a.body != "" {
+		s.ReadUsage(a.id, "claude", []byte(a.body), at)
+		return
+	}
+	h := http.Header{}
+	for name, value := range map[string]string{"5h": a.five, "7d": a.week} {
+		if value != "" {
+			h.Set("Anthropic-Ratelimit-Unified-"+name+"-Utilization", value)
+		}
+	}
+	for name, value := range a.others {
+		h.Set("Anthropic-Ratelimit-Unified-"+name+"-Utilization", value)
+	}
+	s.Observe(Usage{AuthID: a.id, Provider: "claude", RequestedAt: at, ResponseHeader: h})
+}
+
+// A limit ruled out before and told of illegibly since is not known to be absent.
+func TestAnIllegibleClaudeLimitEndsItsAbsence(t *testing.T) {
+	const (
+		weekOnly = `{"five_hour":null,"seven_day":{"utilization":20}}`
+		healthy  = "healthy, ready 7d"
+		unread   = "unknown, quota_unknown 5h"
+	)
+	badFive := claudeStep{id: "a", five: "NaN", week: ".2"}
+	week := claudeStep{id: "a", week: ".2"}
+	restart := claudeStep{}
+	poll := func(body string) claudeStep { return claudeStep{id: "a", body: body} }
+	for _, tc := range []struct {
+		name  string
+		steps []claudeStep
+		want  string
+		none  bool // the 5-hour window is listed as absent
+	}{
+		{"ruled out", []claudeStep{poll(weekOnly), week}, healthy, true},
+		{"then bad in headers", []claudeStep{poll(weekOnly), badFive}, unread, false},
+		{"kept over headers without it", []claudeStep{poll(weekOnly), badFive, week}, unread, false},
+		{"kept over a restart", []claudeStep{poll(weekOnly), badFive, restart}, unread, false},
+		{"bad in an unreadable answer, then headers", []claudeStep{poll(weekOnly), poll(`{"five_hour":{"utilization":"10"}}`), week}, unread, false},
+		{"an unreadable answer without it, then headers", []claudeStep{poll(weekOnly), poll(`{}`), week}, healthy, true},
+		{"left out by an answer", []claudeStep{poll(weekOnly), poll(`{"seven_day":{"utilization":20}}`)}, unread, false},
+		{"ruled out again", []claudeStep{poll(weekOnly), badFive, poll(weekOnly)}, healthy, true},
+		{"read since", []claudeStep{poll(weekOnly), badFive, {id: "a", five: ".1", week: ".2"}}, healthy, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			serveClaude(s, "a")
+			for _, step := range tc.steps {
+				if step.id == "" {
+					s = reloadReadings(t, s, c)
+					serveClaude(s, "a")
+				} else {
+					step.take(s, c.t)
+				}
+				c.add(time.Minute)
+			}
+			if got := claudeVerdict(s, opus); got != tc.want {
+				t.Errorf("got %s, want %s with %s", got, tc.want, limitsOf(s, "claude"))
+			}
+			if got := slices.Contains(s.Build().Providers["claude"].Credentials[0].Absent, "5h"); got != tc.none {
+				t.Errorf("5h absent %v, want %v", got, tc.none)
+			}
+			if _, _, absent := s.FiveHour("a"); absent != tc.none {
+				t.Errorf("FiveHour absent %v, want %v", absent, tc.none)
+			}
+		})
+	}
+}
+
+// A state saved before words were kept loads its absences as they stand.
+func TestAStateWithoutWordsKeepsItsAbsences(t *testing.T) {
+	s, c := newTestState()
+	claudeStep{id: "a", body: `{"five_hour":null,"seven_day":{"utilization":20}}`}.take(s, c.t)
+	saved := s.Export()
+	for id, a := range saved.Accounts {
+		a.Words = nil
+		saved.Accounts[id] = a
+	}
+	s = New("old-state", c.now)
+	s.Import(saved)
+	serveClaude(s, "a")
+	if got, limits := claudeVerdict(s, opus), limitsOf(s, "claude"); got != "healthy, ready 7d" || !strings.Contains(limits, "no 5h") {
+		t.Errorf("%s with %s", got, limits)
+	}
+}
+
+// An answer asked for before the headers that lost a limit neither rules it out nor reads it.
+func TestALateAnswerCannotSettleAClaudeLimit(t *testing.T) {
+	for name, body := range map[string]string{"rules it out": `{"five_hour":null,"seven_day":{"utilization":20}}`, "reads it": claudeShared + `}`} {
+		s, c := newTestState()
+		serveClaude(s, "a")
+		asked := c.t
+		c.add(time.Second)
+		claudeStep{id: "a", five: "NaN", week: ".2"}.take(s, c.t)
+		s.ReadUsage("a", "claude", []byte(body), asked)
+		if got := claudeVerdict(s, opus); got != "unknown, quota_unknown 5h" {
+			t.Errorf("%s: %s with %s", name, got, limitsOf(s, "claude"))
+		}
+	}
+}
+
+// Of the sign-ins of one account, the newest word on a limit stands over an older absence.
+func TestDuplicateSignInsShareTheNewestWordOnAClaudeLimit(t *testing.T) {
+	const weekOnly = `{"five_hour":null,"seven_day":{"utilization":20}}`
+	s, c := newTestState()
+	serveClaude(s, "a", "b")
+	for _, id := range []string{"a", "b"} {
+		s.SetIdentity(id, "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345")
+	}
+	for i, step := range []struct {
+		claudeStep
+		want string
+	}{
+		{claudeStep{id: "a", body: weekOnly}, "healthy"},
+		{claudeStep{id: "b", five: "NaN", week: ".2"}, "unknown"},
+		{claudeStep{id: "a", body: weekOnly}, "healthy"},
+		{claudeStep{id: "b", body: `{"seven_day":{"utilization":20}}`}, "unknown"},
+		{claudeStep{id: "a", body: weekOnly}, "healthy"},
+		{claudeStep{id: "b", body: claudeShared + `}`}, "healthy"},
+		{claudeStep{id: "a", five: "NaN", week: ".2"}, "unknown"},
+		{claudeStep{id: "b", body: claudeShared + `}`}, "healthy"},
+	} {
+		step.take(s, c.t)
+		if v := s.BuildForModel("claude", opus, "").Serving; v.Accounts != 1 || v.Health != step.want {
+			t.Errorf("step %d, %s: %+v, want %s", i, step.id, v, step.want)
+		}
+		c.add(time.Minute)
+	}
+}
+
 func TestDuplicateSignInsShareAnUnreadClaudeModelWeek(t *testing.T) {
 	s, c := newTestState()
 	serveClaude(s, "a", "b")
@@ -1673,7 +1810,7 @@ func TestDuplicateSignInsShareAnUnreadCodexLimit(t *testing.T) {
 
 // A bad slot cannot hand its figure's place to the other one, which can last as long.
 func TestABadSlotKeepsItsOwnFigureBesideAnotherOfTheSameLength(t *testing.T) {
-	for source, want := range map[string]string{"poll": "7d 20 stale, 7d#secondary 60", "header": "7d 20 stale, 7d#secondary 60, no 5h"} {
+	for source, want := range map[string]string{"poll": "7d 20 stale, 7d#secondary 60", "header": "7d 20 stale, 7d#secondary 60"} {
 		s, c := newTestState()
 		s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":604800},"secondary_window":null}}`), c.t)
 		c.add(time.Minute)

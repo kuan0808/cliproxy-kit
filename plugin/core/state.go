@@ -136,9 +136,9 @@ type Cred struct {
 	Unavailable    bool
 	NextRetryAfter time.Time
 	Windows        map[string]Window
-	// Absent holds the window kinds the provider's last full reading said the account does not
-	// have, apart from those not read yet.
-	Absent map[string]bool
+	// ruledOut holds the window kinds the provider's last full reading said the account does not
+	// have. A newer word can overrule it: ask absent or absences.
+	ruledOut map[string]bool
 	// Plan is the subscription, e.g. Max 20x or Pro 200; "" until a poll has read it.
 	Plan string
 	// refusedAt is when the account last turned a request away while read as used up; a request
@@ -697,7 +697,7 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 	if changed {
 		if c := s.creds[authID]; c != nil {
 			c.Windows = map[string]Window{}
-			c.Absent, c.coverage, c.words, c.tracks, c.resetInPlace = nil, nil, nil, nil, nil
+			c.ruledOut, c.coverage, c.words, c.tracks, c.resetInPlace = nil, nil, nil, nil, nil
 			c.Plan, c.credits, c.creditsAt, c.creditsStale = "", Credits{}, time.Time{}, false
 			c.extra, c.extraAt, c.failedReadAt, c.outdatedAt = extraReading{}, time.Time{}, time.Time{}, time.Time{}
 			c.pollAt, c.planAt = time.Time{}, time.Time{}
@@ -813,7 +813,7 @@ func (s *State) Export() Persisted {
 		p.Sessions[root] = saved
 	}
 	for id, c := range s.creds {
-		if len(c.Windows) == 0 && len(c.Absent) == 0 && len(c.words) == 0 && c.Plan == "" {
+		if len(c.Windows) == 0 && len(c.ruledOut) == 0 && len(c.words) == 0 && c.Plan == "" {
 			continue
 		}
 		windows := make(map[string]Window, len(c.Windows))
@@ -821,7 +821,7 @@ func (s *State) Export() Persisted {
 			windows[kind] = w
 		}
 		var absent []string
-		for kind := range c.Absent {
+		for kind := range c.ruledOut {
 			absent = append(absent, kind)
 		}
 		sort.Strings(absent)
@@ -918,10 +918,10 @@ func (s *State) Import(p Persisted) {
 		s.mergeWindowsLocked(id, saved.Provider, windows, nil)
 		for _, kind := range saved.Absent {
 			if _, read := c.Windows[kind]; !read {
-				if c.Absent == nil {
-					c.Absent = map[string]bool{}
+				if c.ruledOut == nil {
+					c.ruledOut = map[string]bool{}
 				}
-				c.Absent[kind] = true
+				c.ruledOut[kind] = true
 			}
 		}
 		for key, l := range saved.Words {
@@ -1189,7 +1189,7 @@ func (s *State) FiveHour(authID string) (reset time.Time, present, absent bool) 
 		return time.Time{}, false, false
 	}
 	_, reset, present, _ = s.effective(c, KindFiveHour, s.now())
-	return reset, present, c.Absent[KindFiveHour]
+	return reset, present, c.absent(KindFiveHour)
 }
 
 // Accounts lists a provider's credentials for the usage view, by id.
@@ -2218,8 +2218,10 @@ func (s *State) candidateLocked(cand Candidate) *Cred {
 }
 
 // effective returns a window's remaining fraction and next reset as of now, and whether it is
-// fresh enough to rank on. It only reads: a fall due to be decided reads as decided (Cred.at). Only the original windows have refill rules. Other durations and
-// scopes need a new reading before we can show a refill.
+// fresh enough to rank on. It only reads: a fall due to be decided reads as decided (Cred.at). A
+// limit lost since is not fresh, except at zero, which stands until its reset. Only the original
+// windows have refill rules. Other durations and scopes need a new reading before we can show a
+// refill.
 func (s *State) effective(c *Cred, kind string, now time.Time) (rem float64, reset time.Time, present, fresh bool) {
 	w, ok := c.at(kind, now)
 	if !ok {
@@ -2236,7 +2238,8 @@ func (s *State) effective(c *Cred, kind string, now time.Time) (rem float64, res
 		}
 		return 1, NextWeeklyReset(w.ResetAt, now), true, false
 	}
-	return w.Remaining, w.ResetAt, true, !w.Stale && now.Sub(w.ObservedAt) <= s.cfg.staleAfter()
+	fresh = !w.Stale && now.Sub(w.ObservedAt) <= s.cfg.staleAfter() && (w.Remaining <= 0 || !c.lost(w.wordKey()))
+	return w.Remaining, w.ResetAt, true, fresh
 }
 
 // NextWeeklyReset is the first reset of a weekly window after now, given one reset of it: a
@@ -2294,7 +2297,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	if fivePresent && fiveFresh && five <= 0 {
 		block(KindFiveHour, "5-hour quota used up", fiveReset)
 	}
-	nonweekly := c.Provider == "codex" && fiveFresh && c.Absent[KindWeekly]
+	nonweekly := c.Provider == "codex" && fiveFresh && c.absent(KindWeekly)
 	if c.Provider == "codex" {
 		for kind, w := range c.Windows {
 			if weeklyViewKind(kind) || w.Family != "" || w.DurationSeconds <= 0 || w.Slot == "" {
@@ -2335,7 +2338,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	lost := c.lost("primary") || c.lost("secondary")
 	// A Claude account's 5-hour window is waited for until it is read, or the provider says the plan
 	// has none; a Codex account's counts only when it has one.
-	needFive := fivePresent || c.Provider == "claude" && !c.Absent[KindFiveHour]
+	needFive := fivePresent || c.Provider == "claude" && !c.absent(KindFiveHour)
 	switch {
 	case !offered && c.Unavailable && now.Before(c.NextRetryAfter):
 		r.Tier, r.Reason, r.Code = 2, "cooling down on some model", RankCooling

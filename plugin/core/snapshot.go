@@ -320,6 +320,9 @@ type CredView struct {
 	// Absent names the window kinds the provider said the account does not have, apart from
 	// those not read yet.
 	Absent []string `json:"absent,omitempty"`
+	// unread names the limits, by wordKeys, that the account's newest answer lost and no stale
+	// figure here shows as such.
+	unread []string
 	// SameAs names the representative for counting. It cannot establish a shared read.
 	SameAs string `json:"same_as,omitempty"`
 	// Rest is its rest and trial (rest.go), while it has one.
@@ -613,12 +616,11 @@ func (s *State) buildLocked(bandRoot, selection string) Snapshot {
 				ReadFailure: c.readFailure, ReadStatus: c.readStatus}
 			v.Windows = s.windowViewsLocked(c, now)
 			v.Credits = s.creditView(c, now)
-			for kind := range c.Absent {
-				v.Absent = append(v.Absent, kind)
-			}
+			v.Absent = c.absences()
+			v.unread = s.unreadLocked(c, now)
 			if c.coverage != nil {
 				for kind, w := range kinds {
-					if _, held := c.Windows[kind]; !held && !c.Absent[kind] && c.coverage.covers(w) {
+					if _, held := c.Windows[kind]; !held && !c.ruledOut[kind] && !c.mayHave(kind) && c.coverage.covers(w) {
 						v.Absent = append(v.Absent, kind)
 					}
 				}
@@ -813,6 +815,23 @@ func (s *State) takeoverAt(fromID, model string, now time.Time, offer []Candidat
 		}
 	}
 	return ""
+}
+
+// unreadLocked lists the limits the newest answer to any sign-in of c's account lost, except those
+// c holds a stale figure of, or one used up.
+func (s *State) unreadLocked(c *Cred, now time.Time) []string {
+	account := joined(s.sameAccountLocked(c))
+	return slices.DeleteFunc(slices.Clone(wordKeys[c.Provider]), func(key string) bool {
+		if !account.lost(key) {
+			return true
+		}
+		for kind, w := range c.Windows {
+			if rem, _, _, fresh := s.effective(c, kind, now); w.wordKey() == key && (!fresh || rem <= 0) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func (s *State) windowViewsLocked(c *Cred, now time.Time) []WindowView {
@@ -1035,6 +1054,7 @@ func maskProviders(providers map[string]*ProviderView, model string) {
 			// Keep the actual kind (including the slot), age and coverage together.
 			var limit *WindowView
 			covered := !required || slices.Contains(c.Absent, scoped)
+			unread := slices.ContainsFunc(c.unread, func(key string) bool { return appliesTo(key, model) })
 			five, week := slices.Contains(c.Absent, KindFiveHour), slices.Contains(c.Absent, KindWeekly)
 			for i := range c.Windows {
 				w := &c.Windows[i]
@@ -1052,7 +1072,7 @@ func maskProviders(providers map[string]*ProviderView, model string) {
 					c.LimitingWindow = w.Kind
 				}
 			}
-			c.Incomplete = c.Incomplete || !covered || !week || provider == "claude" && !five
+			c.Incomplete = c.Incomplete || unread || !covered || !week || provider == "claude" && !five
 			c.ID, c.Email, c.SameAs = opaqueID(c.ID), "", opaqueID(c.SameAs)
 		}
 	}
