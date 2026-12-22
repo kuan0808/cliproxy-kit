@@ -1239,14 +1239,15 @@ the proxy can run in a container or on a server that runs no client. A container
 this folder, or a restart loses the log and the state.
 
 Once a second at most, what changed in the state and the session records is added to their changes
-files, one JSON merge patch (RFC 7396) a line, so a request writes under 2 KB however much is
-stored. The first line names the whole file they follow by its SHA-256: a start ignores changes
-that follow another file, and a last line a crash tore. The next save writes the file whole and
-drops its changes when they would reach its size, when it is a day old, and after a start that
-found some. A normal stop, which a store update makes first, does so too. A crash of the proxy
-loses at most the last second. An older quota-pilot reads the whole files alone: it finds
-everything after a normal stop, and misses the changes after a crash. Why:
-[ADR-0019](adr/0019-the-data-files-keep-their-changes-beside-them.md).
+files, one JSON merge patch (RFC 7396) a line, so a request writes under 2 KB on average however
+much is stored. The first line names the whole file they follow by its SHA-256: a start ignores
+changes that follow another file, and a last line a crash tore. The next save writes the file whole
+and drops its changes when they would reach its size, when it is a day old, and after a start that
+found some. A normal stop, which a store update makes first, does so too. A crash of the proxy loses
+at most the last second, except that a client key's last request, saved at most hourly because the
+list of [selectors](#payer-rules) is written whole, can be shown up to an hour early. An older
+quota-pilot reads the whole files alone: it finds everything after a normal stop, and misses the
+changes after a crash. Why: [ADR-0019](adr/0019-the-data-files-keep-their-changes-beside-them.md).
 
 ### Policy files
 

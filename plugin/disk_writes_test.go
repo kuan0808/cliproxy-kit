@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
+	cliproxysession "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
@@ -57,8 +59,9 @@ func (m *diskMeter) read(t *testing.T) {
 }
 
 // storedHistory leaves the data folder as a busy proxy does: sessions of the last day in the
-// state, and of the last months in the session records. Everything in it is made up.
-func storedHistory(t *testing.T, daySessions, records int) {
+// state with the client keys ever used, and of the last months in the session records. Everything
+// in it is made up.
+func storedHistory(t *testing.T, daySessions, records, keys int) {
 	t.Helper()
 	now := time.Now()
 	p := core.Persisted{SchemaVersion: core.SchemaVersion, Bindings: map[string]core.Binding{}, Sessions: map[string]core.SavedSession{},
@@ -70,6 +73,15 @@ func storedHistory(t *testing.T, daySessions, records int) {
 		p.Sessions[id] = core.SavedSession{Provider: "claude", Model: "claude-opus-5-5", RoutedModel: "claude-opus-5-5", RequestedModel: "claude-opus-5-5",
 			ServedAuth: fmt.Sprintf("claude-%d@example.com.json", i%4), LastMainAt: at, LastSeen: at, Client: strings.Repeat("a", 64), Owned: true,
 			Ambiguous: &owned, Last: core.Tokens{Input: 1200, Output: 900, CacheRead: 88000, CacheCreation: 2100, At: at}}
+	}
+	if keys > 0 {
+		p.Selectors = &core.SavedSelectors{}
+	}
+	for i := range keys {
+		at := now.Add(-time.Duration(i+1) * time.Hour)
+		p.Clients[fmt.Sprintf("%064x", i+1)] = at
+		p.Selectors.Entries = append(p.Selectors.Entries, core.SavedSelector{Selector: fmt.Sprintf("sel-%024x", i+1),
+			ScopeHash: fmt.Sprintf("%064x", i+1), Last: at})
 	}
 	named = map[string]namedSession{}
 	for i := range records {
@@ -91,24 +103,26 @@ func storedHistory(t *testing.T, daySessions, records int) {
 	named = nil
 }
 
-// serveOne is one request of a session through the plugin's own entry points: it arrives, an
-// account is picked, its usage is recorded, and its band reads the snapshot.
-func serveOne(t *testing.T, i, session int, at time.Time) {
+// serveOne is one request of a session under a client key through the plugin's own entry points:
+// it arrives with the caller scope the host derives from the key, an account is picked, its usage is
+// recorded, and its band reads the snapshot.
+func serveOne(t *testing.T, i, session int, key string, at time.Time) {
 	t.Helper()
 	id, trace := fmt.Sprintf("30000000-0000-4000-8000-%012d", session), fmt.Sprintf("trace-%d", i)
-	model := "claude-opus-5-5"
+	model, scope := "claude-opus-5-5", cliproxysession.CallerScope(key)
 	h := http.Header{"X-Claude-Code-Session-Id": {id}, "User-Agent": {"claude-cli/2.1.346 (external, cli)"}}
 	body := []byte(`{"tools":[{"name":"Read"}],"system":"Primary working directory: /home/example/projects/new","messages":[{"role":"user","content":"synthetic request"}]}`)
 	manualCall[pluginapi.RequestInterceptResponse](t, pluginabi.MethodRequestInterceptBefore, pluginapi.RequestInterceptRequest{
-		TraceID: trace, SourceFormat: "claude", Model: model, RequestedModel: model, Headers: h, Body: body})
+		TraceID: trace, SourceFormat: "claude", Model: model, RequestedModel: model, Headers: h, Body: body,
+		CallerScope: scope, Metadata: map[string]any{cliproxyexecutor.RequestPathMetadataKey: "/v1/messages", cliproxyexecutor.CallerScopeMetadataKey: scope}})
 	pick := pluginapi.SchedulerPickRequest{Provider: "claude", Providers: []string{"claude"}, Model: model}
 	for a := range 4 {
 		pick.Candidates = append(pick.Candidates, pluginapi.SchedulerAuthCandidate{ID: fmt.Sprintf("claude-%d@example.com.json", a), Provider: "claude"})
 	}
-	pick.Options.Metadata = map[string]any{"canonical_session_id": "claude:" + id}
+	pick.Options.Metadata = map[string]any{"canonical_session_id": "claude:" + id, cliproxyexecutor.CallerScopeMetadataKey: scope}
 	got := manualCall[pluginapi.SchedulerPickResponse](t, pluginabi.MethodSchedulerPick, pick)
 	r := pluginapi.UsageRecord{RequestID: fmt.Sprintf("exec-%d", i), TraceID: trace, Provider: "claude", Model: model, ResponseModel: model,
-		SessionID: "claude:" + id, AuthID: got.AuthID, APIKey: "synthetic-key", IsNativeKey: true, RequestedAt: at, Latency: 4 * time.Second, TTFT: time.Second,
+		SessionID: "claude:" + id, AuthID: got.AuthID, APIKey: key, IsNativeKey: true, RequestedAt: at, Latency: 4 * time.Second, TTFT: time.Second,
 		ResponseHeaders: http.Header{
 			"Anthropic-Ratelimit-Unified-5h-Utilization": {fmt.Sprint(0.1 + float64(i)/2000)}, "Anthropic-Ratelimit-Unified-5h-Reset": {fmt.Sprint(at.Add(3 * time.Hour).Truncate(5 * time.Hour).Add(5 * time.Hour).Unix())},
 			"Anthropic-Ratelimit-Unified-7d-Utilization": {fmt.Sprint(0.2 + float64(i)/20000)}, "Anthropic-Ratelimit-Unified-7d-Reset": {fmt.Sprint(at.Truncate(24 * time.Hour).Add(72 * time.Hour).Unix())}}}
@@ -116,7 +130,7 @@ func serveOne(t *testing.T, i, session int, at time.Time) {
 	if _, err := handleMethod(pluginabi.MethodUsageHandle, mustJSON(t, r)); err != nil {
 		t.Fatal(err)
 	}
-	status, answer := resourceGet(t, "/v0/resource/plugins/quota-pilot/band", http.Header{"Authorization": {"Bearer synthetic-key"},
+	status, answer := resourceGet(t, "/v0/resource/plugins/quota-pilot/band", http.Header{"Authorization": {"Bearer " + key},
 		"X-Band-Session": {"claude:" + id}, "X-Band-Title": {fmt.Sprintf("Session%%20%d", session)}, "X-Band-Cwd": {"/home/example/projects/new"},
 		"X-Band-Root": {"/home/example/projects/new"}, "X-Band-Repo": {"github.com/example/new"}}, nil)
 	if status != http.StatusOK || !json.Valid(answer) {
@@ -149,19 +163,19 @@ func dataFolder(t *testing.T) {
 // A request writes what it adds, however much is stored: on 2026-12-22 macOS reported a proxy that
 // wrote 650 KB a second, whole files of history rewritten for each request.
 func TestARequestWritesWhatItAddsHoweverMuchIsStored(t *testing.T) {
-	const requests, sessions, bound = 100, 20, 4096
+	const requests, sessions, inUse, bound = 100, 20, 5, 4096
 	for _, stored := range []struct {
-		name         string
-		day, records int
-		log          int64
+		name               string
+		day, records, keys int
+		log                int64
 	}{
-		{"nothing stored", 0, 0, 0},
-		{"a busy proxy", 1700, 9500, 99 << 20},
-		{"twice that", 3400, 19000, 198 << 20},
+		{"nothing stored", 0, 0, 0, 0},
+		{"a busy proxy", 1700, 9500, 50, 99 << 20},
+		{"twice that", 3400, 19000, 100, 198 << 20},
 	} {
 		t.Run(stored.name, func(t *testing.T) {
 			dataFolder(t)
-			storedHistory(t, stored.day, stored.records)
+			storedHistory(t, stored.day, stored.records, stored.keys)
 			// The month's log at its size, without its blocks: it is only ever added to.
 			month := filepath.Join(usageDir(), time.Now().Format("2006-01")+".jsonl")
 			if err := os.WriteFile(month, nil, 0o600); err != nil {
@@ -177,9 +191,12 @@ func TestARequestWritesWhatItAddsHoweverMuchIsStored(t *testing.T) {
 			meter.read(t)
 			start := time.Now().Add(-requests * time.Second)
 			for i := range requests {
-				serveOne(t, i, i%sessions, start.Add(time.Duration(i)*time.Second))
+				serveOne(t, i, i%sessions, fmt.Sprintf("synthetic-key-%d", i%inUse), start.Add(time.Duration(i)*time.Second))
 				storePass(&pass) // the store loop's next second
 				meter.read(t)
+			}
+			if n := len(state.Selectors()); n != stored.keys+inUse {
+				t.Fatalf("%d selectors, want one for each of %d keys", n, stored.keys+inUse)
 			}
 			total := int64(0)
 			for name, n := range meter.wrote {

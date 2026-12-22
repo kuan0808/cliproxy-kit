@@ -2,11 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/tidwall/gjson"
 )
 
 // sessionSelectors is the session lookup of the association, which nothing in the plugin calls yet:
@@ -136,4 +139,78 @@ func TestASelectorIsBoundToExactlyOnePrincipal(t *testing.T) {
 			t.Fatal("a selector or the listing carries a caller scope")
 		}
 	}
+}
+
+// The list of selectors is one array, which a save writes whole, so the time of a key's last
+// request is saved at most hourly. What the plugin shows stays exact, a new key is saved at once,
+// a crash costs less than an hour of that time and a normal stop none.
+func TestAKeysLastRequestIsSavedHourlyAndExactlyAtAStop(t *testing.T) {
+	dataFolder(t)
+	first := time.Now().UTC().Truncate(time.Second)
+	now, served := first, 0
+	start := func() {
+		t.Helper()
+		newProxy(t)
+		state = core.New(newBootID(), func() time.Time { return now })
+		loadState()
+	}
+	pass := time.Now()
+	serve := func(key int, after time.Duration) {
+		t.Helper()
+		now = first.Add(after)
+		serveOne(t, served, key, fmt.Sprintf("synthetic-key-%d", key), now)
+		served++
+		storePass(&pass)
+	}
+	// shown is each selector's last request, as Settings reads it.
+	shown := func() map[string]time.Duration {
+		t.Helper()
+		_, raw := resourceGet(t, "/v0/management/quota-pilot/selectors", nil, nil)
+		out := map[string]time.Duration{}
+		for _, row := range gjson.GetBytes(raw, "selectors").Array() {
+			out[row.Get("selector").Str] = row.Get("last_request").Time().Sub(first)
+		}
+		return out
+	}
+	check := func(when string, want map[string]time.Duration) {
+		t.Helper()
+		if got := shown(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s the last requests are %v, want %v", when, got, want)
+		}
+	}
+
+	start()
+	serve(0, 0)
+	a := ""
+	for a = range shown() {
+	}
+	start()
+	check("a new key, after a crash:", map[string]time.Duration{a: 0})
+
+	serve(0, 59*time.Minute)
+	check("while it runs,", map[string]time.Duration{a: 59 * time.Minute})
+	start()
+	check("after a crash within the hour,", map[string]time.Duration{a: 0})
+
+	serve(0, 60*time.Minute)
+	start()
+	check("after a crash once the hour is over,", map[string]time.Duration{a: 60 * time.Minute})
+
+	serve(0, 70*time.Minute)
+	serve(1, 80*time.Minute)
+	b := ""
+	for name := range shown() {
+		if name != a {
+			b = name
+		}
+	}
+	start()
+	check("a second key, after a crash:", map[string]time.Duration{a: 70 * time.Minute, b: 80 * time.Minute})
+
+	serve(0, 90*time.Minute)
+	serve(1, 95*time.Minute)
+	loops = &loopSet{cancel: func() {}}
+	stopLoops()
+	start()
+	check("after a normal stop,", map[string]time.Duration{a: 90 * time.Minute, b: 95 * time.Minute})
 }

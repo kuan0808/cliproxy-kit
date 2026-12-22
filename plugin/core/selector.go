@@ -23,9 +23,13 @@ type Selectors struct {
 }
 
 type selectorEntry struct {
-	name string
-	last time.Time
+	name  string
+	last  time.Time
+	saved time.Time // last as the state is given it (see Seen)
 }
+
+// selectorSavedEvery is how far the saved last request of a selector may fall behind.
+const selectorSavedEvery = time.Hour
 
 // SelectorListing is what management may show of a selector: the selector itself, its trusted
 // label where the host has one ("" for none: never an invented name) and when it last served an
@@ -54,7 +58,8 @@ func scopeHash(scope string) string {
 }
 
 // Seen records a verified Claude main success under scope: the first one under a scope mints its
-// selector. It tells whether the store changed.
+// selector. It tells whether what is saved changed: at once for a new selector, at most hourly for
+// a last request, since the state keeps the list as one array, written whole each time.
 func (x *Selectors) Seen(scope string, at time.Time) bool {
 	if scope == "" {
 		return false
@@ -63,16 +68,26 @@ func (x *Selectors) Seen(scope string, at time.Time) bool {
 	defer x.mu.Unlock()
 	h := scopeHash(scope)
 	e := x.byScope[h]
-	changed := e == nil
 	if e == nil {
 		e = &selectorEntry{name: mintSelector()}
 		x.byScope[h] = e
 		x.names[e.name] = h
 	}
 	if at.After(e.last) {
-		e.last, changed = at, true
+		e.last = at
 	}
-	return changed
+	if e.last.Sub(e.saved) < selectorSavedEvery {
+		return false
+	}
+	x.settleLocked()
+	return true
+}
+
+// settleLocked has the state given every last request as it is.
+func (x *Selectors) settleLocked() {
+	for _, e := range x.byScope {
+		e.saved = e.last
+	}
 }
 
 // Match checks a selector a rule names against the verified caller scope of the request at
@@ -111,7 +126,7 @@ func (x *Selectors) List() []SelectorListing {
 }
 
 // SavedSelectors is the association in the saved state: each selector with the hash of the caller
-// scope it was minted for and its last request.
+// scope it was minted for and its last request, up to an hour behind while the plugin runs.
 type SavedSelectors struct {
 	Entries []SavedSelector `json:"entries"`
 }
@@ -130,7 +145,7 @@ func (x *Selectors) saved() *SavedSelectors {
 	}
 	out := &SavedSelectors{}
 	for h, e := range x.byScope {
-		out.Entries = append(out.Entries, SavedSelector{Selector: e.name, ScopeHash: h, Last: e.last})
+		out.Entries = append(out.Entries, SavedSelector{Selector: e.name, ScopeHash: h, Last: e.saved})
 	}
 	slices.SortFunc(out.Entries, func(a, b SavedSelector) int { return strings.Compare(a.Selector, b.Selector) })
 	return out
@@ -147,7 +162,7 @@ func (x *Selectors) restore(saved *SavedSelectors) {
 		if !validSelector(e.Selector) || len(e.ScopeHash) != 64 || x.byScope[e.ScopeHash] != nil || x.names[e.Selector] != "" {
 			continue
 		}
-		x.byScope[e.ScopeHash] = &selectorEntry{name: e.Selector, last: e.Last}
+		x.byScope[e.ScopeHash] = &selectorEntry{name: e.Selector, last: e.Last, saved: e.Last}
 		x.names[e.Selector] = e.ScopeHash
 	}
 }
@@ -168,4 +183,11 @@ func validSelector(s string) bool {
 // Selectors lists the selectors a payer rule can name (Selectors.List).
 func (s *State) Selectors() []SelectorListing {
 	return s.selectors.List()
+}
+
+// SettleSelectors has the next Export hold each selector's last request as it is, for a normal stop.
+func (s *State) SettleSelectors() {
+	s.selectors.mu.Lock()
+	defer s.selectors.mu.Unlock()
+	s.selectors.settleLocked()
 }

@@ -1099,6 +1099,7 @@ func stopLoops() {
 	}
 	loops.done.Wait()
 	loops = nil
+	state.SettleSelectors()
 	saveState(true)
 	appendLog(state.TakeLog())
 	saveNamed(true)

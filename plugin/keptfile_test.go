@@ -281,12 +281,12 @@ func stateAsKept(t *testing.T) string {
 // it all in the two files an older plugin reads.
 func TestAProxyStartsWithWhatTheLastOneKept(t *testing.T) {
 	dataFolder(t)
-	storedHistory(t, 200, 200)
+	storedHistory(t, 200, 200, 3)
 	newProxy(t)
 	pass := time.Now()
 	storePass(&pass)
 	for i := range 6 {
-		serveOne(t, i, i%2, time.Now().Add(-time.Minute))
+		serveOne(t, i, i%2, "synthetic-key", time.Now().Add(-time.Minute))
 		storePass(&pass)
 	}
 	want := stateAsKept(t)
@@ -312,8 +312,9 @@ func TestAProxyStartsWithWhatTheLastOneKept(t *testing.T) {
 			t.Errorf("%s keeps its changes after a start that read them", filepath.Base(path))
 		}
 	}
-	serveOne(t, 7, 1, time.Now())
+	serveOne(t, 7, 1, "synthetic-key", time.Now())
 	storePass(&pass)
+	state.SettleSelectors() // as a stop does first
 	want = stateAsKept(t)
 	loops = &loopSet{cancel: func() {}}
 	stopLoops()
@@ -334,11 +335,11 @@ func TestAProxyStartsWithWhatTheLastOneKept(t *testing.T) {
 // The state's error names a save the disk refused, and goes once one works.
 func TestARefusedSaveIsTheStatesErrorUntilOneWorks(t *testing.T) {
 	dataFolder(t)
-	storedHistory(t, 200, 200)
+	storedHistory(t, 200, 200, 3)
 	newProxy(t)
 	pass := time.Now()
 	storePass(&pass)
-	serveOne(t, 0, 0, time.Now().Add(-time.Minute))
+	serveOne(t, 0, 0, "synthetic-key", time.Now().Add(-time.Minute))
 	appendLog(state.TakeLog())
 	allow := refuse(t, statePath()+changesSuffix, kitDir(), usageDir())
 	saveState(false)
