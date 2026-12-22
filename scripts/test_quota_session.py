@@ -160,6 +160,18 @@ for lang in ('en', 'zh-TW', 'zh-CN', 'ru'):
         line = out.splitlines()[1]
         check(code == 0 and line.startswith(name + ' · ') and f" · {ledger['stale']} · " in line, f'{lang} {kind}: {line!r}')
 
+# Every surface names a window alike: the band's tests hold it to the same names.
+with open(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'mod', 'tests', 'window-names.ts')) as f:
+    window_names = json.loads('{' + f.read().split('= {', 1)[1])
+for lang, names in window_names.items():
+    for kind, name in names.items():
+        named = json.loads(json.dumps(doc()))
+        named['pool']['claude']['credentials'][0].update(limiting_window=kind, windows=[
+            dict(kind=kind, remaining=.04, observed_at=iso(-60))])
+        answers[BASE+'session'] = (200, named)
+        code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
+        check(code == 0 and out.splitlines()[1].startswith(name + ' · '), f'{lang} {kind}: {out!r}')
+
 # A reading that waits for a second one is worded as the band words it (mod/hooks/copy.ts).
 for lang, word in (('en', 'confirming'), ('zh-TW', '確認中'), ('zh-CN', '确认中'), ('ru', 'подтверждается')):
     waiting = json.loads(json.dumps(doc()))

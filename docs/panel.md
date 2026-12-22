@@ -100,7 +100,7 @@ filter, the search and the window you look at, and it opens as you left it.
   [low-quota reminders](configuration.md#low-quota-reminders). Switch back before saving
   to keep your threshold. Saving another mode clears it.
 - **Claude extra usage** in Settings. After a successful Claude turn, use **Identify this client**
-  in the band's **Switch** menu or run `quota-session identify --session claude:ID`.
+  in the band's **Switch account** or **Change model** menu, or run `quota-session identify --session claude:ID`.
   Select **Add rule**, choose the exact model and account and match **Verified client** to
   that reference. Get permission for possible charges from the account owner and everyone
   sharing the key. **Allow once** requires a [one-turn choice](clients.md#in-a-terminal).
@@ -108,21 +108,24 @@ filter, the search and the window you look at, and it opens as you left it.
   and start off. Changing the model, account or client resets both. If lookup fails, retry,
   disable a permission or remove a rule. [Rules](architecture.md#payer-rules) take effect
   after you save and the proxy accepts the change.
-- **Local tools** (in Settings): setup examples to copy into your own clients, made from choices
-  in the page, which sends nothing and asks for no key or address. For Claude Code, the
-  `/config` steps for the band's [two settings](configuration.md#band-settings) under their own titles,
-  the prompt cache lifetime as a separate `env` fragment for `~/.claude/settings.json`, where your
-  own handoff prompt goes, and what changes through the proxy against a direct sign-in, each with
-  how to undo it. For agents, the [`quota-pool`](clients.md#for-agents) call for the models, floor and window
-  you pick: an empty floor asks for no verdict, 0 is a floor, and another window than the week adds
-  why it needs `python3` and that an unsupported answer is never replaced by the weekly one. For
-  Codex, [`quota-session`](clients.md#in-a-terminal)'s commands and, if you want it,
-  [the footer's](clients.md#in-codexs-footer) steps. For Gemini CLI, the `GOOGLE_GEMINI_BASE_URL`
-  and `GEMINI_API_KEY` lines in `.env` that send it
-  through the proxy with an API key, and how to undo them; the paths with no setup here (Sign in
-  with Google goes to Google directly, Vertex AI is not verified through the proxy); and a link to Gemini
-  API usage when connected. Each client is set up on its own, and
-  Reset draft to defaults leaves these choices as they are.
+- **Local tools** (in Settings): setup examples to copy into your own clients, one client at a
+  time under **On this device**. They come from choices in the page, which sends nothing and asks
+  for no key or address. Each client says how to check the result and how to undo it.
+  - **Claude Code:** the `/config` steps for the band's [two settings](configuration.md#band-settings),
+    the prompt cache lifetime as an `env` fragment to merge into `settings.json` (in
+    `CLAUDE_CONFIG_DIR`, or `~/.claude` by default), where your own handoff prompt goes, and how to
+    connect to the proxy or go back to a direct sign-in.
+  - **quota-pool:** the install commands and the [query](clients.md#for-agents) for the models,
+    floor and window you pick. An empty floor asks for no verdict and 0 is a floor. A missing or
+    ambiguous limit gives no verdict. A window other than the week also requires Python 3.
+  - **Codex:** the install and check commands, then what you pick: check a thread, watch it, switch
+    its account or enable [the footer](clients.md#in-codexs-footer). See
+    [`quota-session`](clients.md#in-a-terminal).
+  - **Gemini:** the `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` lines for Gemini CLI's `.env`.
+    Sign in with Google bypasses the proxy. **View Gemini usage** appears when a Gemini API
+    sign-in is connected.
+
+  **Reset draft to defaults** leaves these choices as they are.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a

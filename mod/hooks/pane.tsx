@@ -4,11 +4,25 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
 import { translate, duration, cells, windowName, type Locale } from './copy'
-import { countedIn, fmtDuration, missingText, planLabel, restingNow, sevIn, type Palette, type SessionAccount } from './logic'
+import { fmtDuration, missingText, planLabel, restingNow, sevIn, type Palette, type SessionAccount } from './logic'
 import { meterCaption, meterOf, usedPercent, type SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
+
+/** The narrowest value column beside the settings' names; with less, a value goes under its name. */
+const VALUE = 24
+
+/** `parts` on one line of `room` cells, else broken only between them. */
+function linesOf(parts: string[], room: number): string[] {
+  const lines: string[] = []
+  for (const part of parts) {
+    const last = lines.at(-1)
+    if (last !== undefined && cells(`${last} · ${part}`) <= room) lines[lines.length - 1] = `${last} · ${part}`
+    else lines.push(part)
+  }
+  return lines
+}
 
 /** A meter as the surface draws it: `fill` of it (0 to 1) in `color`, `cells` wide; `rule` draws a divider instead. */
 export type BarOf = (fill: number, cells: number, color: string, rule?: boolean) => RenderChildren
@@ -23,14 +37,22 @@ export function quotaPane(els: Els, P: Palette, head: RenderChildren[], items: S
   const rows = [...head]
   const keyWidth = Math.max(...items.map(r => cells(r.label))) + 2
   rows.push(<Box key="rule" width={cols}>{bar(0, cols, P.track, true)}</Box>)
+  const stacked = cols - keyWidth < VALUE
   for (const [i, { label, value, act }] of items.entries()) {
-    rows.push(
+    const button = act?.run ? <Box paddingLeft={2} flexShrink={0}><Button key={act.key} label={act.label} plain onPress={act.run} /></Box> : null
+    rows.push(stacked ? (
+      <Box key={`set-${i}`} width={cols} flexDirection="column">
+        {label ? <Text color={P.dim}>{label}</Text> : null}
+        {linesOf(value.split(' · '), cols - 2).map((line, n) => <Box key={`value-${n}`} paddingLeft={2}><Text>{line}</Text></Box>)}
+        {button}
+      </Box>
+    ) : (
       <Box key={`set-${i}`} width={cols}>
         <Box width={keyWidth} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>
         <Text>{value}</Text>
-        {act?.run ? <Box paddingLeft={2} flexShrink={0}><Button key={act.key} label={act.label} plain onPress={act.run} /></Box> : null}
-      </Box>,
-    )
+        {button}
+      </Box>
+    ))
   }
   return <Box flexDirection="column">{rows}</Box>
 }
@@ -38,14 +60,31 @@ export function quotaPane(els: Els, P: Palette, head: RenderChildren[], items: S
 export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAccount | null, now: number, bodyColumns: number, bar: BarOf, locale: Locale = 'en', failed = false): { rows: RenderChildren[]; items: SettingRow[] } {
   const { Box, Text } = els
   const cols = Math.max(36, bodyColumns - 1)
-  // label, percent, bar, time to reset: the bar takes what is left, up to 24 cells, and leaves
-  // "counted in N min" whole while a reset in place waits.
   const t = translate(locale)
-  const LABEL = 14
+  const providers = Object.entries(snap.providers).map(([provider, view]) => {
+    // Every kind any account of the provider reports, or says it has not, so the accounts line up
+    // row by row.
+    const kinds = [...new Set(view.credentials.flatMap(c => [...c.windows.map(w => w.kind), ...(c.absent ?? [])]))]
+      .sort((a, b) => (a === '5h' ? -1 : b === '5h' ? 1 : a === '7d' ? -1 : b === '7d' ? 1 : a.localeCompare(b)))
+    const accounts = view.credentials.map(c => ({
+      c,
+      meters: kinds.map(kind => {
+        const w = c.windows.find(x => x.kind === kind)
+        const m = w && meterOf(w, c, now, locale, failed)
+        return { kind, w, m, label: windowName(kind, locale), caption: m ? meterCaption(m, locale) : t(missingText(c, kind)) }
+      }),
+    }))
+    return { provider, view, accounts }
+  })
+  // Label, percent, bar, caption. Every bar is as wide as the longest caption that fits beside one
+  // leaves it; a longer caption goes under its meter.
   const PCT = 5
-  const waits = Object.values(snap.providers).some(v => v.credentials.some(c => c.windows.some(w => countedIn(w, now))))
-  const RESET = waits ? cells(t('counted in {0} min', 5)) : 8
-  const barCells = Math.max(6, Math.min(24, cols - LABEL - PCT - RESET - 2))
+  const MIN_BAR = 6
+  const all = providers.flatMap(p => p.accounts.flatMap(a => a.meters))
+  const LABEL = Math.min(cols - PCT - 2 - MIN_BAR, Math.max(14, ...all.map(m => cells(m.label) + 1)))
+  const room = cols - LABEL - PCT - 2
+  const beside = all.map(m => cells(m.caption)).filter(width => width <= room - MIN_BAR)
+  const barCells = Math.min(24, room - Math.max(0, ...beside))
   const title = (provider: string) => provider.charAt(0).toUpperCase() + provider.slice(1)
   // A replacement order's key in words: any model of a provider, the models a prefix starts, or one model.
   const sourceName = (from: string) => {
@@ -55,7 +94,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
     return pattern.endsWith('*') ? t('{0} models', pattern.slice(0, -1)) : pattern
   }
   const rows: RenderChildren[] = []
-  for (const [provider, view] of Object.entries(snap.providers)) {
+  for (const { provider, view, accounts } of providers) {
     const health = failed ? [t('stale'), P.orange] : view.health === 'healthy' ? [t('ready'), P.green] : view.health === 'exhausted' ? [t('used up'), P.red] : [t('unknown'), P.dim]
     rows.push(
       <Box key={`h-${provider}`} marginTop={rows.length ? 1 : 0} width={cols} justifyContent="space-between">
@@ -63,36 +102,39 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
         <Text color={health[1]}>{health[0]}</Text>
       </Box>,
     )
-    // Every kind any account of the provider reports, or says it has not, so the accounts line up
-    // row by row.
-    const kinds = [...new Set(view.credentials.flatMap(c => [...c.windows.map(w => w.kind), ...(c.absent ?? [])]))]
-      .sort((a, b) => (a === '5h' ? -1 : b === '5h' ? 1 : a === '7d' ? -1 : b === '7d' ? 1 : a.localeCompare(b)))
-    for (const c of view.credentials) {
+    for (const { c, meters } of accounts) {
       const mine = acct?.session.auth_id === c.id
       const blocked = c.tier === 3 || acct?.session.blocked?.includes(c.id)
       // A resting account, in the form of a limited one: why, and when it is tried again.
       const rest = restingNow(c, now) ? t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale)) : ''
       const same = c.same_as ? view.credentials.find(x => x.id === c.same_as)?.label : undefined
+      const status = [planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '', blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Conversations')} · ${c.sessions}` : ''].filter(Boolean)
       rows.push(
         <Box key={`c-${c.id}`} marginTop={1} width={cols} justifyContent="space-between">
           <Text bold color={mine ? P.accent : P.fg}>{c.label}</Text>
           {mine ? <Text color={P.accent}>{t('this session')}</Text> : null}
         </Box>,
-        <Text key={`s-${c.id}`} color={blocked || rest ? P.orange : P.dim}>
-          {[planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '', blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Conversations')} · ${c.sessions}` : ''].filter(Boolean).join(' · ') || ' '}
-        </Text>,
+        <Box key={`s-${c.id}`} flexDirection="column">
+          {linesOf(status.length ? status : [' '], cols).map((line, n) => <Text key={`status-${n}`} color={blocked || rest ? P.orange : P.dim}>{line}</Text>)}
+        </Box>,
       )
-      for (const kind of kinds) {
-        const w = c.windows.find(x => x.kind === kind)
-        const m = w && meterOf(w, c, now, locale, failed)
+      for (const { kind, w, m, label, caption } of meters) {
         const tone = !m || m.stale ? P.dim : sevIn(P, m.remaining)
-        const label = windowName(kind, locale)
+        const meter = [
+          <Box key="label" width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>,
+          <Box key="used" width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone}>{m ? `${usedPercent(m.remaining)}%${m.stale ? '~' : ''}` : '—'}</Text></Box>,
+          <Box key="bar" width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w ? 1 - w.remaining : 0, barCells, tone)}</Box>,
+        ]
+        if (cells(caption) <= room - barCells) {
+          rows.push(<Box key={`w-${c.id}-${kind}`} width={cols} alignItems="center">{meter}<Text color={P.dim}>{caption}</Text></Box>)
+          continue
+        }
+        const under = LABEL + PCT + 1
+        const indent = cells(caption) <= cols - under ? under : 0
         rows.push(
-          <Box key={`w-${c.id}-${kind}`} width={cols} alignItems="center">
-            <Box width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>
-            <Box width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone}>{m ? `${usedPercent(m.remaining)}%${m.stale ? '~' : ''}` : '—'}</Text></Box>
-            <Box width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w ? 1 - w.remaining : 0, barCells, tone)}</Box>
-            <Text color={P.dim}>{m ? meterCaption(m, locale) : t(missingText(c, kind))}</Text>
+          <Box key={`w-${c.id}-${kind}`} width={cols} flexDirection="column">
+            <Box key="meter" alignItems="center">{meter}</Box>
+            {linesOf(caption.split(' · '), cols - indent).map((line, n) => <Box key={`caption-${n}`} paddingLeft={indent}><Text color={P.dim}>{line}</Text></Box>)}
           </Box>,
         )
       }

@@ -350,6 +350,10 @@ COPY = {
     '5h': ('5-hour', '5 小時', '5 小时', '5 часов'),
     '7d': ('Weekly', '每週', '每周', 'Неделя'),
     '30d': ('30-day', '30 天', '30 天', '30 дней'),
+    'span_d': ('{n}d', '{n} 天', '{n} 天', '{n} дн.'),
+    'span_h': ('{n}h', '{n} 小時', '{n} 小时', '{n} ч'),
+    'span_m': ('{n}m', '{n} 分鐘', '{n} 分钟', '{n} мин'),
+    'span_s': ('{n}s', '{n} 秒', '{n} 秒', '{n} с'),
     'secondary': ('Secondary', '次要時段', '次要时段', 'Второй лимит'),
     'used': ('{n}% used', '已用 {n}%', '已用 {n}%', 'Использовано {n}%'),
     'stale': ('stale', '資料過時', '数据过期', 'устарело'),
@@ -560,7 +564,11 @@ def window_name(kind):
     """A quota window as the Ledger names it: 7d_fable is "Weekly Fable"."""
     window, _, slot = kind.partition('#')
     span, *family = re.split('[_@]', window)
-    name = ' '.join([words(span) if span in ('5h', '7d', '30d') else span, *(w.capitalize() for w in family)])
+    if span in ('5h', '7d', '30d'):
+        span = words(span)
+    elif re.fullmatch('[0-9]+[dhms]', span):
+        span = words(f'span_{span[-1]}').format(n=span[:-1])
+    name = ' '.join([span, *(w.capitalize() for w in family)])
     return f"{name} · {words('secondary')}" if slot == 'secondary' else name
 
 

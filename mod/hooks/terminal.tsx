@@ -73,10 +73,10 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     type Slot = { width: number; node: RenderChildren; drop: number; model?: true }
     // label, a five-cell bar filled to `fill` (unless plain), the value, and an optional dim tail.
     // A quota meter fills with what is used; the cache's with what its tile's bar shows.
-    const mini = (drop: number, label: string, fill: number, color: string, value: RenderChildren, valueWidth: number, bars: boolean, tail = ''): Slot => ({
+    const mini = (key: string, drop: number, label: string, fill: number, color: string, value: RenderChildren, valueWidth: number, bars: boolean, tail = ''): Slot => ({
       drop,
       width: cells(label) + 1 + (bars ? 6 : 0) + valueWidth + (tail ? cells(tail) + 1 : 0),
-      node: <Box key={`meter-${label}`} gap={1}>{dim(label)}{bars ? bar(fill, 5, color) : null}{value}{tail ? dim(tail) : null}</Box>,
+      node: <Box key={`meter-${key}`} gap={1}>{dim(label)}{bars ? bar(fill, 5, color) : null}{value}{tail ? dim(tail) : null}</Box>,
     })
     // Who and what: the account, then the model with its effort (or the route).
     const identity = (withEffort: boolean, divider: boolean): Slot[] => {
@@ -101,18 +101,18 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     const meters = (level: number): Slot[] => {
       const bars = level < 4
       const row: Slot[] = []
-      if (ctxLeft != null) row.push(mini(1, 'ctx', usedFrac(ctxLeft), sev(ctxLeft), pctText(ctxLeft), pctWidth(ctxLeft), bars))
+      if (ctxLeft != null) row.push(mini('ctx', 1, t('ctx'), usedFrac(ctxLeft), sev(ctxLeft), pctText(ctxLeft), pctWidth(ctxLeft), bars))
       for (const q of f.quota) {
         const m = q.meter
         if (!m) continue
-        row.push(mini(q.key === 'five' ? 2 : q.key === looser ? 3.5 : 3, q.short, usedFrac(m.remaining), m.stale ? C.dim : sev(m.remaining), pctText(m.remaining, m.stale),
+        row.push(mini(q.key, q.key === 'five' ? 2 : q.key === looser ? 3.5 : 3, q.short, usedFrac(m.remaining), m.stale ? C.dim : sev(m.remaining), pctText(m.remaining, m.stale),
           pctWidth(m.remaining) + (m.stale ? 1 : 0), bars, level < 2 ? duration(m.reset, f.locale) : ''))
       }
-      row.push(mini(5, 'cache', cacheFrac, cacheTone, <Text bold color={cacheTone}>{cacheValue}</Text>, cells(cacheValue), bars,
+      row.push(mini('cache', 5, t('cache'), cacheFrac, cacheTone, <Text bold color={cacheTone}>{cacheValue}</Text>, cells(cacheValue), bars,
         level < 1 && !f.isCodex && hit ? `· ${hit}` : ''))
       const pool = f.pool
       if (level < 1 && pool && pool.left !== null && pool.parts.length > 1) {
-        row.push({ drop: 6, width: 5 + pctWidth(pool.left) + (pool.stale ? 1 : 0), node: <Box gap={1}>{dim('all')}{pctText(pool.left, pool.stale)}</Box> })
+        row.push({ drop: 6, width: cells(t('all')) + 1 + pctWidth(pool.left) + (pool.stale ? 1 : 0), node: <Box key="meter-all" gap={1}>{dim(t('all'))}{pctText(pool.left, pool.stale)}</Box> })
       }
       return row
     }

@@ -130,11 +130,11 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     // Reset times only where the line has room for them.
     const roomy = site.bodyColumns >= 140
     const meters: RenderChildren[] = []
-    if (f.ctx) meters.push(mini('ctx', 'ctx', ring(15, [{ fill: 1 - f.ctx.left / 100, color: ringTone(f.ctx.left) }]), `${Math.round(100 - f.ctx.left)}%`, DESK.fg, '', `${t('Context')} ${t('used')}`))
-    for (const { short, meter: m } of f.quota) {
-      if (m) meters.push(mini(short, short, ring(15, [{ fill: 1 - m.remaining / 100, color: m.stale ? RING.ink : ringTone(m.remaining) }]), usedPct(m), DESK.fg, roomy ? duration(m.reset, f.locale) : '', `${m.label} ${t('quota')} ${t('used')}`))
+    if (f.ctx) meters.push(mini('ctx', t('ctx'), ring(15, [{ fill: 1 - f.ctx.left / 100, color: ringTone(f.ctx.left) }]), `${Math.round(100 - f.ctx.left)}%`, DESK.fg, '', `${t('Context')} ${t('used')}`))
+    for (const { key, short, meter: m } of f.quota) {
+      if (m) meters.push(mini(key, short, ring(15, [{ fill: 1 - m.remaining / 100, color: m.stale ? RING.ink : ringTone(m.remaining) }]), usedPct(m), DESK.fg, roomy ? duration(m.reset, f.locale) : '', `${m.label} ${t('quota')} ${t('used')}`))
     }
-    meters.push(mini('cache', 'cache', ring(15, [cacheRing]),
+    meters.push(mini('cache', t('cache'), ring(15, [cacheRing]),
       f.isCodex ? cacheWord : c.state === 'unknown' ? '—' : cold ? t('cold') : duration(fmtDuration(c.leftMs), f.locale), cacheText, '', t('Cache')))
     return frame('band', [
         ...top,

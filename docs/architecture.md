@@ -1725,8 +1725,8 @@ map, so the extra lines change nothing for it (`SelectReleaseAssets` and `ParseC
 CLIProxyAPI's `internal/pluginstore`, 8.0.68 to 8.1.23). Each archive is a folder `quota-session/`
 with `bin/quota-session`, `setup` (from
 [`scripts/quota-session-setup.py`](../scripts/quota-session-setup.py)) and `manifest.json`: the
-version, the platform, the commands (`show`, `watch`, `switch`, `statusline`) and each file's
-SHA-256. [`scripts/build-client.py`](../scripts/build-client.py) builds them, byte for byte the same
+version, the platform, the commands (`show`, `watch`, `switch`, `identify`, `prefer`,
+`cancel-preference`, `statusline`) and each file's SHA-256. [`scripts/build-client.py`](../scripts/build-client.py) builds them, byte for byte the same
 from the same input. No transfer, advisory dismissal or provider change is in it. `quota-session
 --version` reads the manifest beside the running copy and asks the proxy nothing.
 
@@ -1957,14 +1957,13 @@ clients preserves unfinished local input. A copy confirmation is temporary and l
 - **Claude Code.** The band's two settings as numbers (0 to 100 and 0 to 10,000,000, as the band
   keeps them; 0 never suggests a handoff, or asks before every switch while the cache is warm),
   given as steps in `/config` under the manifest's own titles (`mod/.claude-plugin/plugin.json`,
-  which the tests compare), with where the band asks (its row above the prompt) and the defaults to
-  undo with. The prompt cache lifetime is apart: Auto sets nothing, 5 minutes or 1 hour gives the
+  which the tests compare), with the defaults to undo with. The prompt cache lifetime is apart: Auto sets nothing, 5 minutes or 1 hour gives the
   one `env` key `CLAUDE_CODE_PROMPT_CACHE_TTL` as a JSON fragment to merge into
   `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`), with how to take it out. The handoff note's prompt says where a file of
-  the reader's goes (`quota-band/handoff-prompt.md`) and how to undo it. A last part tells a
-  session through the proxy (the client key loads no claude.ai connectors; the connect script's
-  `ENABLE_CLAUDEAI_MCP_SERVERS`, `ENABLE_TOOL_SEARCH` and marketplace `autoUpdate`) from one signed
-  in directly, with how to undo each.
+  the reader's goes (`quota-band/handoff-prompt.md`) and how to undo it. A last
+  part says how to connect with `scripts/connect-claude-code.sh` and check it, and how to go back
+  to a direct sign-in, with the settings of the script's to restore (the cache,
+  `ENABLE_TOOL_SEARCH`, `ENABLE_CLAUDEAI_MCP_SERVERS` and marketplace `autoUpdate`).
 - **Agents' quota query.** Models from those the providers registered, none for the accounts
   alone; a floor, empty for no verdict and 0 a floor of its own; and a window, the week (schema 1)
   or a schema 2 window. `poolWindows` adds observed canonical durations, families and calendar
@@ -2113,14 +2112,14 @@ The quota cards are the account's windows, each with its reset (`view.ts`, `quot
 
 While a window's lower reading waits to be confirmed (its `confirming`), its card's caption reads
 `counted in N min`, the minutes to its `by`, in place of its reset, over the figure before the fall,
-and the quota pane says the same in the window's row, its bar giving up the room the words need.
+and the quota pane says the same in the window's row.
 The page's meter says the same in its own words.
 
 In a terminal the tiles are Account, these, Context, Cache and Accounts: all in a row when they fit
 (a tile that carries a name is at least 24 columns, a meter's 22), else in a row without Accounts,
 else, given seven rows, every tile in two rows of one width, Account and the quota over the rest;
 else compact meters on one or two lines. A quota meter appears only for a window with a reading
-(`5h`, `7d`, `fable`); when both do not fit, the week or Fable's with more left drops first. A figure
+(`5h`, `7d`, `fable`, or the window's name in the other languages); when both do not fit, the week or Fable's with more left drops first. A figure
 reads `64% used` where every quota tile has room for it beside its label, else `64%` on every tile.
 The desktop app's cards share one width per column: all in a row, else rows of three or two, the
 account card tall beside rows of gauges when there is a card too many.
@@ -2128,7 +2127,9 @@ account card tall beside rows of gauges when there is a card too many.
 The quota pane lists the [windows in the band snapshot](#reading-quota), one row per kind
 any account of the provider reports or says it lacks. Each row keeps its meter space and
 says `no such limit` for a limit its plan lacks, or `not reported yet` for a window it has
-not reported. On a direct login the
+not reported. The labels share one width, and the bars another (6 to 24 columns) that leaves the
+words beside them whole. A caption too long for its row goes under the meter on a line of its own,
+broken between its parts only when it is wider than the pane. On a direct login the
 pane's first line says when the plan has no 5-hour limit.
 
 Everything it shows of accounts comes from `/band`, read every 10 seconds at `ANTHROPIC_BASE_URL`

@@ -169,6 +169,19 @@ tree = line.tree(snapshot())
 check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'owned: {flat(tree)!r}')
 check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x•••  gpt-6.3-astra  30-day · 80% used · 13 min ago' and bounded(tree), f'one line of text, parts two columns apart: {tree}')
 check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)], f'one read with the key and the thread: {seen}')
+with open(os.path.join(os.path.dirname(HERE), 'mod', 'tests', 'window-names.ts')) as f:
+    window_names = json.loads('{' + f.read().split('= {', 1)[1])
+for lang, names in window_names.items():
+    for kind, name in names.items():
+        named = json.loads(json.dumps(owned(f'codex:{T1}')))
+        named['pool']['codex']['credentials'][0].update(limiting_window=kind, windows=[
+            {'kind': kind, 'remaining': .2, 'observed_at': iso(-60)}])
+        with mock.patch.dict(os.environ, {'LC_ALL': lang}):
+            answers[BASE + 'session'] = (200, named)
+            shown = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+        check(f' gpt-6.3-astra {name} · ' in shown, f'{lang} {kind} in the footer: {shown!r}')
+answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
+seen[:] = [(BASE + 'session', KEY, f'codex:{T1}', None)]
 for _ in range(30):
     clock.now += 0.3  # Codex reads about once a second, debounced at 300 ms
     line.tree(snapshot())

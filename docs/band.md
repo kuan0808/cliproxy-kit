@@ -41,7 +41,8 @@ The offer is conditional. The proxy checks the actual candidates and standard mo
 Use **Cancel preference** while pending. A refused press says **Not applied** with the reason;
 **Unconfirmed** means no matching receipt came back. The result also appears in
 [`quota-session show` and `watch`](clients.md#in-a-terminal). **OK** hides it locally.
-The band follows the process locale in English, Traditional Chinese, Simplified Chinese and Russian.
+The band, its pane and its command descriptions follow the process locale in English,
+Traditional Chinese, Simplified Chinese and Russian.
 
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
 that costs, with `hand off` and `ok`. While a turn runs it stays away, unless you switch during it:

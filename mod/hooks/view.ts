@@ -289,6 +289,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   }
   for (const q of quota) {
     if (q.key !== 'limit') q.label = windowName(q.key === 'five' ? '5h' : q.key === 'week' ? '7d' : '7d_fable', sess.clientLocale)
+    if (q.key !== 'fable' && sess.clientLocale && sess.clientLocale !== 'en') q.short = q.label
     if (q.meter && !sess.proxied) q.meter.label = q.label
   }
   const compact = primary

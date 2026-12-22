@@ -236,15 +236,21 @@ function refresh($: $T, full: boolean): Promise<Snap | null> {
   return waiting
 }
 
+/** The locale Claude Code runs in, as the environment names it. */
+async function langOf($: $T): Promise<string> {
+  const [all, messages, lang] = await Promise.all([$.env.get('LC_ALL'), $.env.get('LC_MESSAGES'), $.env.get('LANG')])
+  return all || messages || lang || ''
+}
+
 async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   const gen = generation
-  const [home, base, ttl, authToken, apiKey, lcAll, lcMessages, lang] = await Promise.all([
+  const [home, base, ttl, authToken, apiKey, lang] = await Promise.all([
     $.env.get('HOME'),
     $.env.get('ANTHROPIC_BASE_URL'),
     $.env.get('CLAUDE_CODE_PROMPT_CACHE_TTL'),
     $.env.get('ANTHROPIC_AUTH_TOKEN'),
     $.env.get('ANTHROPIC_API_KEY'),
-    $.env.get('LC_ALL'), $.env.get('LC_MESSAGES'), $.env.get('LANG'),
+    langOf($),
   ])
   const [id, model, usage, cwd] = await Promise.all([$.session.id(), $.session.model(), $.session.usage(), $.session.cwd()])
   // The desktop app points its sessions at Anthropic's own API, signed in to the app's account:
@@ -255,8 +261,8 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   if (generation !== gen) return null
   const next: SessionInfo = {
     ...prev,
-    clientLocale: clientLocale(lcAll || lcMessages || lang || ''),
-    zhTW: /^zh[-_](TW|Hant)\b/i.test(lcAll || lcMessages || lang || ''),
+    clientLocale: clientLocale(lang),
+    zhTW: /^zh[-_](TW|Hant)\b/i.test(lang),
     id, model, cwd, proxied, home: home ?? '',
     contextTokens: usage.context.tokens ?? null,
     contextWindow: usage.context.window,
@@ -740,7 +746,7 @@ async function runHandoff($: $T, then: Handoff): Promise<void> {
     const ended = (notice: string, isError: boolean) => move && owner !== ownership
       ? setNotice($, notApplied(notice, move, t), true)
       : setNotice($, notice, isError)
-    const text = `Continue from this handoff note (saved at ${path}):\n\n${r.text.trim()}${then.held ? `\n\n---\n\n${then.held}` : ''}`
+    const text = `${t('Continue from this handoff note (saved at {0}):', path)}\n\n${r.text.trim()}${then.held ? `\n\n---\n\n${then.held}` : ''}`
     const sent = !mentionsFile(then.held ?? '') && await $.prompt.submit({ text, asUser: true }).then(s => !s.drop, () => false)
     if (sent) {
       delivered = true
@@ -775,8 +781,8 @@ function actsOf($: $T): Do {
     ui: patch => current() && setUi($, patch),
     send: move => current() && sendCommand($, move),
     handoff: then => current() && handoffNow($, then),
-    quota: () => current() && $.ui.open({ id: PANE, title: 'Accounts and quota' }),
-    settings: () => current() && $.ui.open({ id: PANE, title: 'quota-band settings' }),
+    quota: () => current() && $.ui.open({ id: PANE, title: translate(seen.sess.clientLocale)('Accounts and quota') }),
+    settings: () => current() && $.ui.open({ id: PANE, title: translate(seen.sess.clientLocale)('quota-band settings') }),
   }
 }
 
@@ -787,7 +793,8 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     seen.live = await read($, liveA)
-    const reloaded = translate((await read($, sessA)).clientLocale)('Handoff interrupted. Conversation kept.')
+    const t = translate(clientLocale(await langOf($)))
+    const reloaded = t('Handoff interrupted. Conversation kept.')
     // A reload stops timers and actions. Return a held message after an interrupted handoff.
     const before = await read($, uiA)
     await update($, cacheA, c => ({ ...EMPTY_CACHE, ...c }))
@@ -801,8 +808,8 @@ export const register: Register = (on, options) => {
       redrawAt($, before.noticeLife.until)
     }
     if (before.busy && before.held) await giveBack($, before.held)
-    await $.command.register({ name: 'quota', description: 'Show proxy accounts, 5-hour and weekly quota windows, and fallback routes' })
-    await $.command.register({ name: 'handoff', description: 'Hand off to a new session: a note on this one is saved, it clears, and the new one starts from the note' })
+    await $.command.register({ name: 'quota', description: t('Show proxy accounts, 5-hour and weekly quota windows, and fallback routes') })
+    await $.command.register({ name: 'handoff', description: t('Hand off to a new session: a note on this one is saved, it clears, and the new one starts from the note') })
     await refresh($, true)
     $.clock.every(10_000, () => {
       void refresh($, false)
@@ -841,14 +848,15 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'quota' }, async $ => {
     await refresh($, true)
-    await $.ui.open({ id: PANE, title: 'Accounts and quota' })
-    return { text: 'Quota pane opened.' }
+    const t = translate(seen.sess.clientLocale)
+    await $.ui.open({ id: PANE, title: t('Accounts and quota') })
+    return { text: t('Quota pane opened.') }
   })
 
   // `/handoff`, and what follows it is the message the new session gets after the note.
   on('command.run', { command: 'handoff' }, async ($, e) => {
     void handoffNow($, { held: e.args.trim() || undefined })
-    return { text: 'Writing the handoff note…' }
+    return { text: translate(seen.sess.clientLocale)('Writing the handoff note…') }
   })
 
   // A turn of the reader's, which a prompt starts; the band's own model calls start no turn. A

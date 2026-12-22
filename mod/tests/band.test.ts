@@ -123,6 +123,8 @@ let refused: string[] = []
 /** The files the band wrote, the prompts it sent or put in the box. */
 let files: Record<string, string> = {}
 let submitted: string[] = []
+/** What the band registered with Claude Code: each command and its description. */
+let registered: Record<string, string> = {}
 let filled: string[] = []
 
 /** How many of a one-line meter's cells are filled: the first run of its bar. */
@@ -178,6 +180,7 @@ function stubSession(
   files = {}
   submitted = []
   filled = []
+  registered = {}
   on('session.id', async () => {
     await duringId?.(clock.now())
     return { value: currentId }
@@ -247,7 +250,10 @@ function stubSession(
   })
   on('session.root', () => ({ value: root }))
   on('session.repo', () => ({ value: repo as never }))
-  on('command.register', () => ({ value: { command: 'quota' } }))
+  on('command.register', (_$, e) => {
+    registered[e.name] = e.description
+    return { value: { command: e.name } }
+  })
   on('session.start', () => ({ cwd: SESSION.cwd }))
   // Nothing sits beneath a test's hooks: this one stands for the engine, or for another mod.
   on('ui.render', { component: 'AbovePrompt' }, beneath)
@@ -564,12 +570,14 @@ const drawnWidth = (node: Node | null | undefined): number => {
   if (type === 'Button') return columnsOf(String(props.label))
   const parts = children.filter(Boolean).map(drawnWidth)
   const gaps = type === 'Text' ? 0 : Number(props.gap ?? props.columnGap ?? 0) * Math.max(0, parts.length - 1)
-  return parts.reduce((a, b) => a + b, 0) + gaps + 2 * Number(props.paddingX ?? 0)
+  const inside = props.flexDirection === 'column' ? Math.max(0, ...parts) : parts.reduce((a, b) => a + b, 0) + gaps
+  const width = inside + 2 * Number(props.paddingX ?? 0) + Number(props.paddingLeft ?? 0)
+  return typeof props.width === 'number' ? Math.max(props.width, width) : width
 }
 
-for (const [lang, cold, warm, reset] of [
-  ['zh-TW', '需重建', /^\d+ 分鐘$/, '2 小時 9 分'],
-  ['ru', 'холодный', /^\d+ мин$/, '2 ч 9 мин'],
+for (const [lang, labels, cold, warm, reset] of [
+  ['zh-TW', ['上下文', '5 小時', '每週', '快取'], '需重建', /^\d+ 分鐘$/, '2 小時 9 分'],
+  ['ru', ['конт.', '5 часов', 'Неделя', 'кэш'], 'холодный', /^\d+ мин$/, '2 ч 9 мин'],
 ] as const) for (const direct of [true, false]) {
   test(`${direct ? 'a direct sign-in' : 'a proxied session'} in ${lang} draws no one-line row wider than the band`, async ($, on) => {
     const env = direct ? { HOME: SESSION.home, ANTHROPIC_BASE_URL: 'https://api.anthropic.com' } : LOCAL_ENV
@@ -590,8 +598,9 @@ for (const [lang, cold, warm, reset] of [
         }
       }
       const wide = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, true) })
-      expect((await wide.find({ key: 'meter-cache' }))?.text.replace(/^cache━*/, '').replace(/·.*$/, '')).toMatch(typeof cache === 'string' ? new RegExp(`^${cache}$`) : cache)
-      if (cache === cold) expect((await wide.find({ key: 'meter-5h' }))?.text).toMatch(new RegExp(`${reset}$`))
+      for (const [k, key] of ['ctx', 'five', 'week', 'cache'].entries()) expect((await wide.find({ key: `meter-${key}` }))?.text).toMatch(new RegExp(`^${labels[k]}━`))
+      expect((await wide.find({ key: 'meter-cache' }))?.text.replace(/^[^━]*━*/, '').replace(/·.*$/, '')).toMatch(typeof cache === 'string' ? new RegExp(`^${cache}$`) : cache)
+      if (cache === cold) expect((await wide.find({ key: 'meter-five' }))?.text).toMatch(new RegExp(`${reset}$`))
       await wide.unmount()
     }
   })
@@ -831,7 +840,7 @@ test('a reset in place waiting for a second reading shows on the tile and in the
         plugin: 'quota-band', surface, component: 'Pane', requestId: 'quota',
         props: { title: 'Accounts and quota', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
       } as never)
-      expect((await pane.findAll({ text: /^1m ago · counted in 3 min · resets in 1d 3h$/ })).length).toBe(1)
+      expect((await pane.findAll({ type: 'Text', text: /^1m ago · counted in 3 min · resets in 1d 3h$/ })).length).toBe(1)
       expect(await pane.find({ text: /^1m ago · resets in 4d 2h$/ })).toBeDefined()
       await pane.unmount()
     }
@@ -865,11 +874,98 @@ test('quota pane lists every window kind for every account and says what the set
     expect(await pane.find({ text: /^this session$/ })).toBeDefined()
     expect(await pane.find({ text: /^Any Claude model used up$/ })).toBeDefined()
     expect(await pane.find({ text: /^1\. gpt-6-sol \(Codex\) · your choice in the band$/ })).toBeDefined()
-    const unread = await pane.find({ key: 'w-claude-d-7d_fable' })
-    expect((unread?.children[2] as { props: { width: number } })?.props.width).toBe(26)
+    // Every bar leaves the longest caption beside one its whole line.
+    const bars = await Promise.all(['w-claude-d-5h', 'w-claude-d-7d_fable', 'w-claude-k-7d'].map(key => pane.find({ key })))
+    expect(bars.map(row => (row?.children[2] as { props: { width: number } })?.props.width)).toEqual([11, 11, 11])
     await pane.unmount()
   }
 })
+
+for (const [lang, ...captions] of [
+  ['en', ['5-hour', 'stale · 1m ago · resets in 3h 20m'], ['Weekly', 'incomplete · 1m ago · resets in 1d 3h'], ['30-day · Secondary', '1m ago · resets in 4d 2h']],
+  ['zh-TW', ['5 小時', '資料過時 · 1 分鐘前 · 3 小時 20 分後重設'], ['每週', '讀數不完整 · 1 分鐘前 · 1 天 3 小時後重設'], ['30 天 · 次要時段', '1 分鐘前 · 4 天 2 小時後重設']],
+  ['ru', ['5 часов', 'устарело · 1 мин назад · сброс через 3 ч 20 мин'], ['Неделя', 'неполные данные · 1 мин назад · сброс через 1 дн. 3 ч'], ['30 дней · Второй лимит', '1 мин назад · сброс через 4 дн. 2 ч']],
+] as const) {
+  test(`the quota pane in ${lang} keeps each caption whole, beside its meter or under it, at any width`, async ($, on) => {
+    const window = (kind: string, remaining: number, reset: number, stale = false): SnapWindow =>
+      ({ kind, label: kind, remaining, reset_at: iso(reset), observed_at: iso(-60_000), stale })
+    const x: SnapCred = {
+      ...SNAP.providers.claude!.credentials[0]!, incomplete: true, limiting_window: '7d',
+      windows: [window('5h', 0, 3 * H + 20 * 60_000, true), window('7d', 0.58, 27 * H), window('30d#secondary', 0.4, 98 * H)],
+    }
+    stubSession(on, { ...SNAP, providers: { claude: { health: 'healthy', credentials: [x] } } }, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    const texts = (node: Node): string[] => typeof node === 'string' ? [node]
+      : node.type === 'Text' ? [(node.children ?? []).map(c => texts(c).join('')).join('')] : (node.children ?? []).filter(Boolean).flatMap(texts)
+    for (const surface of ['terminal', 'desktop'] as const) for (const bodyColumns of [40, 56, 80, 120]) {
+      const at = `${surface} at ${bodyColumns} columns`
+      const cols = bodyColumns - 1
+      const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT, props: { ...PANE_MOUNT.props, bodyColumns } } as never)
+      for (const [k, kind] of ['5h', '7d', '30d#secondary'].entries()) {
+        const [label, caption] = captions[k]!
+        const row = (await pane.find({ key: `w-claude-d-${kind}` })) as unknown as Exclude<Node, string>
+        expect(drawnWidth(row), `${label}, ${at}`).toBeLessThanOrEqual(cols)
+        const under = row.props?.flexDirection === 'column'
+        const [name] = (under ? (row.children![0] as typeof row) : row).children as [typeof row]
+        const nameWidth = Number(name.props?.width)
+        expect(texts(name)).toEqual([label])
+        expect(nameWidth, `${label}, ${at}`).toBeGreaterThan(columnsOf(label))
+        // One line where a bar of six cells still fits beside the caption.
+        expect(under, `${label}, ${at}`).toBe(nameWidth + 7 + 6 + columnsOf(caption) > cols)
+        const lines = texts(row).slice(texts(under ? row.children![0]! : row).length - (under ? 0 : 1))
+        expect(lines.join(' · '), at).toBe(caption)
+        if (columnsOf(caption) <= cols) expect(lines, at).toEqual([caption])
+        if (under && nameWidth + 6 + columnsOf(caption) <= cols) expect((row.children![1] as typeof row).props?.paddingLeft).toBe(nameWidth + 6)
+      }
+      for (const key of ['h-claude', 'c-claude-d', 's-claude-d']) expect(drawnWidth((await pane.find({ key })) as never), `${key}, ${at}`).toBeLessThanOrEqual(cols)
+      for (let k = 0; k < 4; k++) {
+        const row = (await pane.find({ key: `set-${k}` })) as unknown as Exclude<Node, string>
+        expect(row, `set-${k}, ${at}`).toBeDefined()
+        // Beside its name a value keeps room to read; under it, it wraps only between words.
+        if (row.props?.flexDirection === 'column') for (const word of texts(row).flatMap(line => line.split(' '))) expect(columnsOf(word) + 2, `set-${k}, ${at}`).toBeLessThanOrEqual(cols)
+        else expect(cols - Number((row.children![0] as typeof row).props?.width), `set-${k}, ${at}`).toBeGreaterThanOrEqual(24)
+      }
+      await pane.unmount()
+    }
+  })
+}
+
+for (const [lang, title, settings, opened, writing, quota, handoff, from] of [
+  ['en', 'Accounts and quota', 'quota-band settings', 'Quota pane opened.', 'Writing the handoff note…', /^Show proxy accounts, 5-hour and weekly quota windows, and fallback routes$/, /^Hand off to a new session: a note on this one is saved/, 'Continue from this handoff note (saved at PATH):'],
+  ['zh-TW', '帳號與額度', 'quota-band 設定', '已開啟額度面板。', '正在撰寫摘要…', /^顯示代理伺服器帳號、5 小時與每週額度，以及替代模型順序$/, /^交接到新對話：/, '請從這份交接摘要繼續（儲存於 PATH）：'],
+  ['zh-CN', '账号与额度', 'quota-band 设置', '已打开额度面板。', '正在撰写摘要…', /^显示代理服务器账号、5 小时与每周额度，以及替代模型顺序$/, /^交接到新对话：/, '请从这份交接摘要继续（保存于 PATH）：'],
+  ['ru', 'Аккаунты и квоты', 'Настройки quota-band', 'Панель квот открыта.', 'Создаётся резюме…', /^Показать аккаунты прокси, квоты за 5 часов и неделю/, /^Передать работу в новый диалог:/, 'Продолжите с этого резюме (сохранено в PATH):'],
+] as const) {
+  test(`Claude Code gets the band's commands, titles and replies in ${lang}`, async ($, on) => {
+    const env: Record<string, string> = { ...LOCAL_ENV, LANG: lang }
+    const titles: string[] = []
+    on('ui.open', (_$, e) => {
+      titles.push(String(e.title))
+      return { value: undefined } as never
+    })
+    const clock = stubSession(on, SNAP, env)
+    stepReplies(on)
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    expect(Object.keys(registered).sort()).toEqual(['handoff', 'quota'])
+    expect(registered.quota).toMatch(quota)
+    expect(registered.handoff).toMatch(handoff)
+    const run = (command: string) => $.command.run({ command, args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
+    expect((await run('quota') as { text?: string }).text).toBe(opened)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+    await ui.press({ key: 'quota' })
+    await ui.unmount()
+    await reply($)
+    expect((await run('handoff') as { text?: string }).text).toBe(writing)
+    for (let k = 0; k < 20 && !submitted.length; k++) await clock.settle()
+    expect(submitted.at(-1)?.split('\n')[0]).toBe(from.replace('PATH', Object.keys(files)[0]!))
+    env.ANTHROPIC_BASE_URL = 'https://api.anthropic.com'
+    await clock.advance(10_000)
+    const direct = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+    await direct.press({ key: 'settings' })
+    await direct.unmount()
+    expect(titles).toEqual([title, title, settings])
+  })
+}
 
 test('switch walks from the provider to its newest models and routes the session', async ($, on) => {
   const snap: Snap = {
@@ -1112,7 +1208,7 @@ for (const model of ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5']
       await ui.unmount()
       // On one line: the week, then Fable's.
       const line = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, true) })
-      expect((await line.find({ key: 'meter-7d' }))?.text).toMatch(/64%/)
+      expect((await line.find({ key: 'meter-week' }))?.text).toMatch(/64%/)
       expect((await line.find({ key: 'meter-fable' }))?.text).toMatch(/16%/)
       await line.unmount()
     }
@@ -1140,7 +1236,7 @@ test("Fable stays visible when tighter and across model changes; other models ke
   // Too narrow for both: the one with less left stays.
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(44, true, 1) })
   expect(await narrow.find({ key: 'meter-fable' })).toBeDefined()
-  expect(await narrow.find({ key: 'meter-7d' })).toBeUndefined()
+  expect(await narrow.find({ key: 'meter-week' })).toBeUndefined()
   await narrow.unmount()
   selectedModel = 'claude-opus-5-5'
   snapshot = { ...onPlan([WEEK, tight], ['5h', '7d_opus', '7d_sonnet'], 'claude-opus-5-5'), sequence: 8 }
@@ -1208,10 +1304,10 @@ test('Fable follows Claude account ownership across Codex routes, expected picks
           expect(await ui.find({ text: /Removed account/ })).toBeDefined()
           expect(await ui.find({ text: /64%/ })).toBeUndefined()
         } else {
-          expect((await ui.find({ key: working ? 'meter-7d' : 'week' }))?.text).toMatch(/64%/)
+          expect((await ui.find({ key: working ? 'meter-week' : 'week' }))?.text).toMatch(/64%/)
         }
         expect(await ui.find({ key: 'five' })).toBeUndefined()
-        expect(await ui.find({ key: 'meter-5h' })).toBeUndefined()
+        expect(await ui.find({ key: 'meter-five' })).toBeUndefined()
         expect(await ui.find({ text: /not reported yet/ })).toBeUndefined()
         await ui.unmount()
       }
@@ -1259,8 +1355,8 @@ test('a plan with a 5-hour limit retains two quota tiles and the tighter weekly 
       await ui.unmount()
       const line = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, true) })
       expect(await line.find({ key: 'meter-fable' })).toBeUndefined()
-      expect(await line.find({ key: 'meter-5h' })).toBeDefined()
-      expect((await line.find({ key: 'meter-7d' }))?.text).toMatch(remaining === 0.84 ? /64%/ : /90%/)
+      expect(await line.find({ key: 'meter-five' })).toBeDefined()
+      expect((await line.find({ key: 'meter-week' }))?.text).toMatch(remaining === 0.84 ? /64%/ : /90%/)
       await line.unmount()
     }
   }
@@ -3922,11 +4018,11 @@ for (const [lang, last, next, caption, stop] of [
   })
 }
 
-for (const [lang, context, quota, cache, cold] of [
-  ['en', 'Context used', '5-hour quota used', 'Cache', 'cold'],
-  ['zh-TW', '上下文 已用', '5 小時 額度 已用', '快取', '需重建'],
-  ['zh-CN', '上下文 已用', '5 小时 额度 已用', '缓存', '需重建'],
-  ['ru', 'Контекст исп.', '5 часов квота исп.', 'Кэш', 'холодный'],
+for (const [lang, context, quota, cache, cold, ...strip] of [
+  ['en', 'Context used', '5-hour quota used', 'Cache', 'cold', 'ctx', '5h', '7d', 'cache'],
+  ['zh-TW', '上下文 已用', '5 小時 額度 已用', '快取', '需重建', '上下文', '5 小時', '每週', '快取'],
+  ['zh-CN', '上下文 已用', '5 小时 额度 已用', '缓存', '需重建', '上下文', '5 小时', '每周', '缓存'],
+  ['ru', 'Контекст исп.', '5 часов квота исп.', 'Кэш', 'холодный', 'конт.', '5 часов', 'Неделя', 'кэш'],
 ] as const) {
   test(`the desktop strip speaks ${lang}, its accessible names included`, async ($, on) => {
     const clock = stubSession(on, SNAP, { ...LOCAL_ENV, LANG: lang })
@@ -3935,7 +4031,11 @@ for (const [lang, context, quota, cache, cold] of [
     await reply($)
     await minutes(clock, 70)
     const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(160, true) })
-    expect((await ui.find({ key: 'meter-cache' }))?.text).toBe(`cache${cold}`)
+    const labels = await Promise.all(['ctx', 'five', 'week', 'cache'].map(async key => (await ui.find({ key: `meter-${key}` }))?.text))
+    expect(labels[0]).toBe(`${strip[0]}42%`)
+    expect(labels[1]).toMatch(new RegExp(`^${strip[1]}88%`))
+    expect(labels[2]).toMatch(new RegExp(`^${strip[2]}42%`))
+    expect(labels[3]).toBe(`${strip[3]}${cold}`)
     const names = (await ui.findAll({ type: 'Svg' })).map(x => String(x.props.alt))
     expect(names).toContain(`${context}: 42%`)
     expect(names).toContain(`${quota}: 88%`)

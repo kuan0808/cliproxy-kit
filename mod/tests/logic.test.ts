@@ -38,7 +38,8 @@ import {
   weeklyFor,
   currentModel,
 } from '../hooks/logic'
-import { windowName } from '../hooks/copy'
+import { windowName, type Locale } from '../hooks/copy'
+import { windowNames } from './window-names'
 import type { CacheInfo, Pending, Snap, SnapCred, SnapProvider } from '../types'
 
 const NOW = Date.parse('2026-10-04T12:00:00Z')
@@ -569,15 +570,11 @@ describe('models', () => {
 
 
 describe('a quota window', () => {
-  // The Ledger's names (ui/src/i18n/locales, quota_ledger.kind_* and secondary).
-  for (const [locale, ...names] of [
-    ['en', '5-hour', 'Weekly', 'Weekly Fable', '30-day', '30-day · Secondary', '12h'],
-    ['zh-TW', '5 小時', '每週', '每週 Fable', '30 天', '30 天 · 次要時段', '12 小時'],
-    ['zh-CN', '5 小时', '每周', '每周 Fable', '30 天', '30 天 · 次要时段', '12 小时'],
-    ['ru', '5 часов', 'Неделя', 'Неделя Fable', '30 дней', '30 дней · Второй лимит', '12 ч'],
-  ] as const) {
-    test(`is named as the Ledger names it in ${locale}`, () => {
-      expect(['5h', '7d', '7d_fable', '30d', '30d#secondary', '12h'].map(kind => windowName(kind, locale))).toEqual([...names])
+  // The Ledger's names, and the ones scripts/test_quota_session.py and test_quota_statusline.py
+  // hold the terminal command and the Codex footer to.
+  for (const [locale, names] of Object.entries(windowNames)) {
+    test(`is named as every surface names it in ${locale}`, () => {
+      expect(Object.fromEntries(Object.keys(names).map(kind => [kind, windowName(kind, locale as Locale)]))).toEqual(names)
     })
   }
 })

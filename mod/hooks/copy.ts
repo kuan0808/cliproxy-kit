@@ -150,6 +150,16 @@ const labels = {
   'Conversation kept': ['已保留對話', '已保留对话', 'Диалог сохранён'],
   'Summary saved': ['已儲存摘要', '已保存摘要', 'Резюме сохранено'],
   'Press Enter to start': ['按 Enter 開始', '按 Enter 开始', 'Нажмите Enter для начала'],
+  'Accounts and quota': ['帳號與額度', '账号与额度', 'Аккаунты и квоты'],
+  'quota-band settings': ['quota-band 設定', 'quota-band 设置', 'Настройки quota-band'],
+  'Quota pane opened.': ['已開啟額度面板。', '已打开额度面板。', 'Панель квот открыта.'],
+  'Writing the handoff note…': ['正在撰寫摘要…', '正在撰写摘要…', 'Создаётся резюме…'],
+  'Show proxy accounts, 5-hour and weekly quota windows, and fallback routes': ['顯示代理伺服器帳號、5 小時與每週額度，以及替代模型順序', '显示代理服务器账号、5 小时与每周额度，以及替代模型顺序', 'Показать аккаунты прокси, квоты за 5 часов и неделю и порядок замены моделей'],
+  'Hand off to a new session: a note on this one is saved, it clears, and the new one starts from the note': ['交接到新對話：儲存這段對話的摘要並清除對話，再從摘要開始新對話', '交接到新对话：保存当前对话的摘要并清除对话，再从摘要开始新对话', 'Передать работу в новый диалог: резюме сохраняется, этот диалог очищается, новый начинается с резюме'],
+  'Continue from this handoff note (saved at {0}):': ['請從這份交接摘要繼續（儲存於 {0}）：', '请从这份交接摘要继续（保存于 {0}）：', 'Продолжите с этого резюме (сохранено в {0}):'],
+  'ctx': ['上下文', '上下文', 'конт.'],
+  'cache': ['快取', '缓存', 'кэш'],
+  'all': ['全部', '全部', 'все'],
   'New conversation': ['新對話', '新对话', 'Новый диалог'],
 } as const
 
