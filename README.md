@@ -32,30 +32,57 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/band-dark.png">
-    <img src="docs/images/readme/band-light.png" alt="The quota band above the Claude Code prompt: a cold cache warning with its cost, the account, 5-hour and weekly use, context and cache">
+    <img src="docs/images/readme/band-light.png" width="838" alt="A Claude Code session with the quota band outlined above its prompt: the account, 5-hour and weekly use, context and cache">
   </picture>
 </p>
 
-The **quota band** sits above the Claude Code prompt. It shows your account, quota, context and
-cache. If the next turn has to rebuild the cache, it first estimates the cost at API prices.
+The **quota band** sits above the Claude Code prompt. It shows your account, quota, context and cache.
 
 ## Supported providers
 
-<table>
-  <thead><tr><th></th><th>One account per session</th><th>Chooses the account</th><th>Reads quota</th><th>Usage</th><th>Forecast</th><th>Replaces a used-up model</th><th>Extra usage, credits</th></tr></thead>
-  <tbody>
-  <tr align="center"><th align="left">Claude</th><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-  <tr align="center"><th align="left">Codex</th><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>credits shown</td></tr>
-  <tr align="center"><th align="left">Google products</th><td>up to CLIProxyAPI</td><td>up to CLIProxyAPI</td><td>Antigravity Business</td><td>requests, tokens</td><td>no</td><td>no</td><td>no</td></tr>
-  <tr align="center"><th align="left">Others</th><td>up to CLIProxyAPI</td><td>up to CLIProxyAPI</td><td>no</td><td>requests, tokens</td><td>no</td><td>no</td><td>no</td></tr>
-  </tbody>
-</table>
+| | Claude | Codex | Other providers |
+| --- | :---: | :---: | :---: |
+| Keeps each session on one account | ✅ | ✅ | up to the proxy |
+| Chooses the account | ✅ | ✅ | up to the proxy |
+| Reads quota | ✅ | ✅ | no |
+| Usage | ✅ | ✅ | requests, tokens |
+| Forecast | ✅ | ✅ | no |
+| Extra usage, credits | ✅ | credits shown | no |
+| Quota by the prompt | with buttons | text only | no |
+| Swaps out a used-up model | ✅ | ✅ | no |
 
-- **Google products** show usage only. The exception is a licensed Antigravity Business project: press **Refresh** to read its quota.
-- **A provider that is not listed** keeps working. CLIProxyAPI chooses its account, and Quota Pilot only counts its requests and tokens.
+- **Codex**: the last two rows are tested on Codex CLI 0.177.3 and 0.179.0 with simulated accounts. [Details](docs/clients.md#in-codexs-footer)
+- **Any other provider** keeps working. Quota Pilot only counts its requests and tokens.
 - **Extra usage** is paid use beyond a Claude plan. Quota Pilot prefers it only under a [rule you write](docs/configuration.md#claude-extra-usage). Claude can charge for it even without one.
 
 ## What you get
+
+### See quota where you type
+
+The **quota band** in Claude Code has three main buttons:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/buttons-dark.png">
+    <img src="docs/images/readme/buttons-light.png" width="838" alt="The quota band with its controls numbered: 1 switch account, 2 Codex, to change model, 3 hand off. The open menu lists each account's weekly use">
+  </picture>
+</p>
+
+1. **Switch account.** The list shows how much each account has used.
+2. **Change model.** `Codex ›` moves the session to a Codex model.
+3. **Hand off.** Claude writes a note and a new session starts from it. The band offers this when the context fills up, or when the next turn has to rebuild the cache, with the cost at API prices.
+
+**Codex** has one read-only line under its prompt:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/codex-dark.png">
+    <img src="docs/images/readme/codex-light.png" width="838" alt="Codex's footer, read only: Quota Pilot, the account, gpt-5.5, weekly quota 38% used, read 2 minutes ago">
+  </picture>
+</p>
+
+It shows the account, model, quota used and the reading's age. Run `quota-session switch` in a
+terminal to switch account. [Setup and limits](docs/clients.md#in-codexs-footer)
 
 ### Know which account is next
 
@@ -66,7 +93,7 @@ cache. If the next turn has to rebuild the cache, it first estimates the cost at
 
 **Ledger** shows a model's likely next account and why.
 
-By default a new session or review goes to the ready account whose weekly quota resets first. It
+By default a new session or review goes to the ready account whose weekly quota resets first, and
 stays there to keep its prompt cache. It can move when you switch it, when that account runs out or
 fails, or after an hour idle.
 
@@ -79,10 +106,10 @@ fails, or after an hour idle.
   <img align="right" width="400" src="docs/images/readme/usage-light.png" alt="Usage: quota used each day, stacked by project, then each session's share of one weekly quota">
 </picture>
 
-**Usage** splits it by project, session and day.
+**Usage** splits quota or tokens by project, session and day.
 
-See quota or tokens for the current window, 7 days or 30 days. **Across providers** follows a
-session that moved from one provider to another.
+See the current window, 7 days or 30 days. **Across providers** follows a session that moved between
+them.
 
 <br clear="all">
 
@@ -93,8 +120,7 @@ session that moved from one provider to another.
   <img align="right" width="400" src="docs/images/readme/forecast-light.png" alt="Forecast: Claude's weekly quota left over 7 days, then a dashed line to the time it runs out">
 </picture>
 
-**Forecast** draws the quota left and how fast it goes. It marks when quota runs out and when it
-refills.
+**Forecast** draws the quota left and marks when it runs out and refills.
 
 You pick the pace: from the last hour to the last week.
 
@@ -109,8 +135,8 @@ You pick the pace: from the last hour to the last week.
 
 List [replacement models](docs/configuration.md#replacement-models) in **Settings**. None are preset.
 
-Within one provider, Quota Pilot moves to the next model on the list by itself. It asks you before
-it sends a Claude session to Codex.
+A Claude session moves to the next Claude model by itself. Before it goes to Codex, the band asks
+you.
 
 <br clear="all">
 
@@ -168,13 +194,13 @@ the band shows your account.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/connect-dark.svg">
-    <img src="docs/images/readme/connect-light.svg" width="660" alt="Claude Code and Codex send requests to CLIProxyAPI, where quota-pilot keeps each session on one account. CLIProxyAPI chooses for Google and others. The band and commands read quota from quota-pilot.">
+    <img src="docs/images/readme/connect-light.svg" width="660" alt="Claude Code and Codex send requests to CLIProxyAPI, where quota-pilot keeps each session on one account. CLIProxyAPI chooses for other providers. The band and commands read quota from quota-pilot.">
   </picture>
 </p>
 
 - **quota-pilot** is the plugin. It chooses accounts, reads quota, logs usage and adds the page.
-- **quota-band** shows quota in Claude Code, where you can switch account or model.
-- **quota-session** shows it in a terminal, where you can switch account. Codex can show it as a footer.
+- **quota-band** shows quota and switches account in Claude Code.
+- **quota-session** does so in a terminal, and draws the line under Codex's prompt.
 - **quota-pool** tells an agent, in JSON, whether a model has quota left.
 
 ## Guides

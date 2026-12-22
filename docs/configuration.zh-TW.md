@@ -66,7 +66,7 @@ plugins:
 
 #### 替代模型
 
-`fallback_map` 先比對 `provider:model`，再取最長的 `provider:prefix*`，最後才用 `provider:*`。空清單會排除較廣的規則。每個清單最多 8 步。所有提供原模型的帳號都用完後，通過驗證的主要請求從第一輪就能用 `auto` 在同一供應商內換模型。單靠對話標頭無法授權。Claude 內換模型時，請開啟 `upstream.claude.model-level-cooling`。
+`fallback_map` 先比對 `provider:model`，再取最長的 `provider:prefix*`，最後才用 `provider:*`。空清單會排除較廣的規則。每個清單最多 8 步。所有提供原模型的帳號都用完後，通過驗證的主要請求從第一輪就能用 `auto` 在同一供應商內換模型。單靠對話標頭無法授權，[無法連結](clients.zh-TW.md#在-codex-的狀態列)的 Codex 請求也不會換模型。Claude 內換模型時，請開啟 `upstream.claude.model-level-cooling`。
 
 同一供應商內請用 `auto`。只有從 Claude 換到 Codex 才能用 `ask`。儲存設定不會傳送對話，也不會同意切換。`transfer.mode` 為 `suggest` 時，遇到第一個符合條件的詢問步驟就會停止。在 [Claude Code 額度列](band.zh-TW.md#換供應商)按「使用」會從下一輪切換，按「沿用目前模型」則會略過這次詢問。兩者都不會重送上一輪。
 

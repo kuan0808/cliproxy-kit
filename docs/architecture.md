@@ -2140,9 +2140,12 @@ repository's root:
 6. For `projects.png`, open Usage on Claude at 1100 CSS px, pick the Weekly Fable card and shoot only
    the Projects and sessions card below it.
 
-`readme/band-dark.png` and `-light.png`, `desktop.png` and `fable.png` show the band, drawn as in
-[Desktop preview](#desktop-preview). `readme/hero-*.svg` and `readme/connect-*.svg` are drawn by
-hand: the words in `connect` are live text, and the hero's are outlines of Inter.
+`readme/band-*.png`, `readme/buttons-*.png`, `desktop.png` and `fable.png` show the band, drawn as in
+[Desktop preview](#desktop-preview). `readme/codex-*.png` is the end of a real Codex 0.179.0 screen:
+in tmux at 103 columns, on `gpt-5.5`, against a made-up upstream that also answers `/session`. Its
+colours come from `tmux capture-pane -e`, and Codex picks them from the background that tmux's
+`window-style` sets. `readme/hero-*.svg` and `readme/connect-*.svg` are drawn by hand: the words in
+`connect` are live text, and the hero's are outlines of Inter.
 
 ## quota-band
 
@@ -2356,11 +2359,13 @@ To see the band there without the app: a scratch test in `mod/tests` (fixtures f
 `band.test.ts`) prints `JSON.stringify(await ui.drawn())` for a `surface: 'desktop'` mount, a small
 script maps that tree to HTML with the rules above, and a browser screenshots it; remove the scratch
 files after. A `surface: 'terminal'` mount gives the terminal's tree: widths in `ch`, a wide
-character in two, and Claude Code's own theme colours. The READMEs' band is that tree at 110 columns
-before a cold turn, in 14 px Menlo on 20 px lines, in a rounded window. `LANG` in the stubbed
-environment picks the language. The app's dark theme, sampled: page `#151515`, band frame and card
-`#212121`, card border `#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#459625`,
-warning text `#c78b28`, muted text about `#9c9a92`.
+character in two, and Claude Code's own theme colours. The READMEs' two bands are that tree at 104
+columns, in 13 px Menlo on 20 px lines, in a rounded window 838 CSS px wide: `band` with a warm cache
+and its name on it, and `buttons` before a cold turn, with the switch menu open and its three controls
+numbered as the list below it numbers them. `LANG` in the stubbed environment picks the language. The
+app's dark theme, sampled: page `#151515`, band frame and card `#212121`, card border `#373737`,
+composer `#1d1d1d` with border `#4a4a4a`, success text `#459625`, warning text `#c78b28`, muted text
+about `#9c9a92`.
 
 ## What this release runs where
 

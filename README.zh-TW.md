@@ -32,29 +32,56 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/band-dark.png">
-    <img src="docs/images/zh-TW/readme/band-light.png" alt="Claude Code 輸入框上方的額度列：重建快取的提醒和費用，以及帳號、5 小時與每週用量、上下文和快取">
+    <img src="docs/images/zh-TW/readme/band-light.png" width="838" alt="Claude Code 的對話畫面，輸入框上方框出額度列：帳號、5 小時與每週用量、上下文和快取">
   </picture>
 </p>
 
-**額度列**就在 Claude Code 的輸入框上方，顯示帳號、額度、上下文和快取。下一輪要重建快取時，會先依 API 價格估算費用。
+**額度列**就在 Claude Code 的輸入框上方，顯示帳號、額度、上下文和快取。
 
 ## 支援的供應商
 
-<table>
-  <thead><tr><th></th><th nowrap>對話留在<br>同一個帳號</th><th nowrap>選擇帳號</th><th nowrap>讀取額度</th><th nowrap>用量</th><th nowrap>預測</th><th nowrap>模型用完<br>時替換</th><th nowrap>額外用量、<br>點數</th></tr></thead>
-  <tbody>
-  <tr align="center"><th align="left">Claude</th><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-  <tr align="center"><th align="left">Codex</th><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>顯示點數</td></tr>
-  <tr align="center"><th align="left">Google 產品</th><td>由 CLIProxyAPI 決定</td><td>由 CLIProxyAPI 決定</td><td>Antigravity Business</td><td>請求、token</td><td>無</td><td>無</td><td>無</td></tr>
-  <tr align="center"><th align="left">其他</th><td>由 CLIProxyAPI 決定</td><td>由 CLIProxyAPI 決定</td><td>無</td><td>請求、token</td><td>無</td><td>無</td><td>無</td></tr>
-  </tbody>
-</table>
+| | Claude | Codex | 其他供應商 |
+| --- | :---: | :---: | :---: |
+| 對話留在同一個帳號 | ✅ | ✅ | 由 proxy 決定 |
+| 選擇帳號 | ✅ | ✅ | 由 proxy 決定 |
+| 讀取額度 | ✅ | ✅ | 無 |
+| 用量 | ✅ | ✅ | 請求、token |
+| 預測 | ✅ | ✅ | 無 |
+| 額外用量、點數 | ✅ | 顯示點數 | 無 |
+| 輸入框旁的額度 | 有按鈕 | 只有文字 | 無 |
+| 模型用完時自動替代 | ✅ | ✅ | 無 |
 
-- **Google 產品**只顯示用量。例外是已授權的 Antigravity Business 專案：按「重新整理」就能讀取額度。
-- **沒有列出的供應商**照常能用。帳號由 CLIProxyAPI 選擇，Quota Pilot 只計算請求和 token。
+- **Codex** 的最後兩項已用模擬帳號在 Codex CLI 0.177.3 和 0.179.0 上測試過。[詳情](docs/clients.zh-TW.md#在-codex-的狀態列)
+- **其他供應商**照常能用，Quota Pilot 只計算請求和 token。
 - **額外用量**是 Claude 方案外的付費用量。[寫了規則](docs/configuration.zh-TW.md#claude-額外用量)，Quota Pilot 才會優先用它。沒寫規則，Claude 仍可能收費。
 
 ## 主要功能
+
+### 在輸入框旁看額度
+
+Claude Code 的**額度列**主要有三個按鈕：
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/buttons-dark.png">
+    <img src="docs/images/zh-TW/readme/buttons-light.png" width="838" alt="標上編號的額度列：1 切換帳號、2 按 Codex 變更模型、3 交接。打開的選單列出各帳號的每週用量">
+  </picture>
+</p>
+
+1. **切換帳號**：清單會列出每個帳號用了多少。
+2. **變更模型**：按 `Codex ›`，把這段對話換到 Codex 的模型。
+3. **交接**：Claude 寫筆記，新對話從筆記開始。上下文快滿或要重建快取時會出現，並依 API 價格估算費用。
+
+**Codex** 在輸入框下方有一行唯讀文字：
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/codex-dark.png">
+    <img src="docs/images/zh-TW/readme/codex-light.png" width="838" alt="Codex 的唯讀狀態列：Quota Pilot、帳號、gpt-5.5、每週額度已用 38%、2 分鐘前讀取">
+  </picture>
+</p>
+
+顯示帳號、模型、已用額度和多久前讀取。換帳號要在終端機執行 `quota-session switch`。[設定方式和限制](docs/clients.zh-TW.md#在-codex-的狀態列)
 
 ### 知道下一個會用哪個帳號
 
@@ -76,9 +103,9 @@
   <img align="right" width="400" src="docs/images/zh-TW/readme/usage-light.png" alt="用量：每天用掉的額度依專案堆疊，下面是各專案和對話占一份每週額度的比例">
 </picture>
 
-**用量**把額度依專案、對話和日期拆開。
+**用量**把額度或 token 依專案、對話和日期拆開。
 
-可以看目前時段、近 7 天或近 30 天的額度或 token。**跨供應商**會依時間列出換過供應商的對話。
+可以看目前時段、近 7 天或近 30 天。**跨供應商**會依時間列出換過供應商的對話。
 
 <br clear="all">
 
@@ -86,10 +113,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/forecast-dark.png">
-  <img align="right" width="400" src="docs/images/zh-TW/readme/forecast-light.png" alt="預測：Claude 近 7 天剩下的每週額度，接著用虛線畫到預估用完的時間">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/forecast-light.png" alt="預測：Claude 近 7 天的每週剩餘額度，接著用虛線畫到預估用完的時間">
 </picture>
 
-**預測**畫出剩餘額度和消耗速度，標出用完和恢復的時間。
+**預測**畫出剩餘額度，標出用完和恢復的時間。
 
 可以選擇依最近多久的速度推算，從一小時到一週。
 
@@ -104,7 +131,7 @@
 
 在**設定**列出[替代模型](docs/configuration.zh-TW.md#替代模型)，這份清單預設是空的。
 
-在同一家供應商內，它會自動換成清單上的下一個模型。要把 Claude 對話送到 Codex 之前，會先問你。
+Claude 對話會自動換成下一個 Claude 模型。要送到 Codex 之前，額度列會先問你。
 
 <br clear="all">
 
@@ -157,13 +184,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/connect-dark.svg">
-    <img src="docs/images/zh-TW/readme/connect-light.svg" width="660" alt="Claude Code 和 Codex 把請求送到 CLIProxyAPI，裡面的 quota-pilot 讓每段對話留在同一個帳號。Google 和其他供應商由 CLIProxyAPI 選帳號。額度列和指令從 quota-pilot 讀取額度。">
+    <img src="docs/images/zh-TW/readme/connect-light.svg" width="660" alt="Claude Code 和 Codex 把請求送到 CLIProxyAPI，裡面的 quota-pilot 讓每段對話留在同一個帳號。其他供應商由 CLIProxyAPI 選帳號。額度列和指令從 quota-pilot 讀取額度。">
   </picture>
 </p>
 
 - **quota-pilot** 是外掛：選帳號、讀額度、記錄用量，並在面板加上一頁。
-- **quota-band** 是 Claude Code 裡的額度列，可以直接換帳號或模型。
-- **quota-session** 在終端機顯示額度，也能換帳號，還能當作 Codex 的狀態列。
+- **quota-band** 在 Claude Code 裡顯示額度、切換帳號。
+- **quota-session** 在終端機做同樣的事，也負責 Codex 的狀態列。
 - **quota-pool** 用 JSON 告訴 agent 某個模型還有沒有額度。
 
 ## 使用指南

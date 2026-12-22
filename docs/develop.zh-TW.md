@@ -2,7 +2,7 @@
 
 [README](../README.zh-TW.md) · [English](develop.md)
 
-前三個指令依序測試外掛、頁面和額度列。路由與用戶端測試會使用模擬資料、本機 Claude Code 介面與快取的 CLIProxyAPI 模組。其餘指令在暫存資料夾裡，用模擬服務測試用戶端和安裝工具。
+前三個指令依序測試外掛、頁面和額度列。路線與用戶端測試會使用模擬資料、本機 Claude Code 介面與快取的 CLIProxyAPI 模組。其餘指令在暫存資料夾裡，用模擬服務測試用戶端和安裝工具。
 
 ```sh
 (cd plugin && go test ./...)

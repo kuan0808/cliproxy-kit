@@ -100,7 +100,8 @@ or return. Polling, grouping and rest durations must stay positive. Saving keeps
 `fallback_map` matches `provider:model` first, then the longest `provider:prefix*`, then
 `provider:*`. An empty list stops a broader rule. A list has up to eight steps. An authenticated
 main request, including the first, can use an `auto` step on its provider once all accounts
-serving the requested model are used up. A session header alone gives no permission. Turn on
+serving the requested model are used up. A session header alone gives no permission, and a Codex
+turn that [cannot be linked](clients.md#in-codexs-footer) keeps its model. Turn on
 `upstream.claude.model-level-cooling` for replacements within Claude.
 
 Use `auto` within a provider. Only Claude to Codex accepts `ask`. Saving never sends

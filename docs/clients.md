@@ -199,10 +199,10 @@ selection and waits for matching quota data. Use `quota-session switch` in a ter
 
 > [!NOTE]
 > A thread is linked by the first answer to your own turn, with any model and over HTTP or
-> [WebSocket](connections.md#send-codex-through-the-proxy) (checked with Codex 0.177.3 and 0.179.0).
-> A fork, a `/side` chat, a review and a sub-agent stay at `No linked reply yet`, and so can a thread
-> another program opened without telling Codex it is yours. They are answered and counted in Usage
-> as usual.
+> [WebSocket](connections.md#send-codex-through-the-proxy) (tested on Codex 0.177.3 and 0.179.0 with
+> simulated accounts). A fork, a `/side` chat, a review and a sub-agent stay at `No linked reply yet`,
+> and so can a thread another program opened without telling Codex it is yours. They are answered and
+> counted in Usage as usual.
 
 Once a [replacement model](configuration.md#replacement-models) answers a linked thread, compacting
 the conversation, by hand or by itself, runs on that model too, as long as the conversation and room
