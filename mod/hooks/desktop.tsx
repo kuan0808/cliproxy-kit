@@ -8,7 +8,7 @@ import { DESK, fmtDuration, fmtTokens } from './logic'
 import { cells, duration } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
-import { cacheCaption, usedFigure, usedPercent, meterCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
+import { cacheCaption, foldedAct, usedFigure, usedPercent, meterCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
 type Els = Pick<Elements['desktop'], 'Box' | 'Text' | 'Button' | 'Svg'>
 
@@ -285,9 +285,18 @@ function rowCard(els: Els, row: Row, columns: number, working: string): RenderEl
         </Box>
         {row.acts.length || row.close ? (
           <Box gap={1} flexWrap="wrap" justifyContent="flex-end">
-            {[...row.acts, ...(row.close ? [row.close] : [])].map(a => a.run
-              ? <Button key={a.key} label={labelOf(a)} onPress={a.run} />
-              : <Text key={a.key} color={MUTED}>{a.label}</Text>)}
+            {[...row.acts, ...(row.close ? [row.close] : [])].map(a => {
+              if (!a.run) return <Text key={a.key} color={MUTED}>{a.label}</Text>
+              // The card's border and padding and the button's own take about 10 columns.
+              const parts = foldedAct(a, columns - 10)
+              if (!parts) return <Button key={a.key} label={labelOf(a)} onPress={a.run} />
+              return (
+                <Box key={`${a.key}-row`} width="100%" flexDirection="column" alignItems="flex-start">
+                  <Button key={a.key} label={parts[0]} onPress={a.run} />
+                  <Box paddingX={1}><Text color={MUTED}>{parts[1]}</Text></Box>
+                </Box>
+              )
+            })}
           </Box>
         ) : null}
       </Box>

@@ -3038,7 +3038,7 @@ for (const [lang, words] of [
   }],
   ['zh_TW.UTF-8', {
     sending: '傳送中…',
-    restarted: '尚未確認，請重新確認。',
+    restarted: '尚未確認，請重新確認',
     unanswered: '尚未確認，請查看狀態',
     refused: '尚未確認，請查看狀態',
     rejected: '未套用：模型已變更，請重新確認',
@@ -3193,10 +3193,10 @@ for (const [lang, words] of [
 
 // Both surfaces draw the same localized reminder.
 // A narrow band keeps what the warning is about in the row's short form.
-const EN_REMINDER = [/Low quota.*5h · 12% left · 1m ago/, /Low · 5h 12% · 1m ago/, /left/] as const
+const EN_REMINDER = [/Low quota.*5-hour · 12% left · 1m ago/, /Low · 5-hour 12% · 1m ago/, /left/] as const
 for (const [lang, [full, short, longOnly]] of [
   ['en', EN_REMINDER], ['zh-CN', [/额度偏低.*5 小时 · 剩余 12% · 1 分钟前/, /额度偏低 · 5 小时 12% · 1 分钟前/, /剩余/]],
-  ['ru', [/Мало квоты.*5 ч · Осталось 12% · 1 мин назад/, /Мало квоты · 5 ч 12% · 1 мин назад/, /Осталось/]],
+  ['ru', [/Мало квоты.*5 часов · Осталось 12% · 1 мин назад/, /Мало квоты · 5 часов 12% · 1 мин назад/, /Осталось/]],
   ['zh-TW', [/額度偏低.*5 小時 · 剩餘 12% · 1 分鐘前/, /額度偏低 · 5 小時 12% · 1 分鐘前/, /剩餘/]],
 ] as const) {
   for (const surface of ['desktop', 'terminal'] as const) {
@@ -3350,17 +3350,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
   }
 }
 
-for (const [lang, last, next, stale, stop] of [
-  ['en', 'Last', 'Next', 'stale', 'All resting'],
-  ['zh-TW', '上一輪', '下一輪', '過期', '全部暫停'],
-  ['zh-CN', '上一轮', '下一轮', '过期', '全部暂停'],
-  ['ru', 'Последний', 'Следующий', 'устарело', 'Все отдыхают'],
+for (const [lang, last, next, caption, stop] of [
+  ['en', 'Last', 'Next', '30-day · 97% used · stale · 40m ago · resets in 3h 20m', 'All resting'],
+  ['zh-TW', '上一輪', '下一輪', '30 天 · 已用 97% · 資料過時 · 40 分鐘前 · 3 小時 20 分後重設', '全部暫停'],
+  ['zh-CN', '上一轮', '下一轮', '30 天 · 已用 97% · 数据过期 · 40 分钟前 · 3 小时 20 分后重置', '全部暂停'],
+  ['ru', 'Последний', 'Следующий', '30 дней · 97% исп. · устарело · 40 мин назад · сброс через 3 ч 20 мин', 'Все отдыхают'],
 ] as const) for (const surface of ['desktop', 'terminal'] as const) {
   test(`${surface} ${lang} keeps the actual account and limiting reading while busy`, async ($, on) => {
     const snap: Snap = JSON.parse(JSON.stringify(SNAP))
     snap.sessions.s1!.served_auth_id = 'claude-k'
     const cred = snap.providers.claude!.credentials[0]!
-    cred.windows.push({ ...cred.windows[0]!, kind: '30d', label: '30d', remaining: .03, stale: true })
+    cred.windows.push({ ...cred.windows[0]!, kind: '30d', label: '30d', remaining: .03, stale: true, observed_at: iso(-40 * 60_000) })
     cred.limiting_window = '30d'
     snap.stop = { code: 'all_resting', reason: '', retry_at: iso(600000), model: 'claude-opus-5-5', qualified: false }
     stubSession(on, snap, { ...LOCAL_ENV, LANG: lang })
@@ -3370,9 +3370,8 @@ for (const [lang, last, next, stale, stop] of [
       const tree = JSON.stringify(await ui.drawn())
       expect(tree).toContain(`${last} k•••`)
       expect(tree).toContain(`${next} d•••`)
-      expect(tree).toContain('30d')
+      for (const part of width === 40 ? [caption] : caption.split(' · ').filter(p => !p.includes('97%'))) expect(tree).toContain(part)
       expect(tree).toContain('97%')
-      expect(tree).toContain(stale)
       expect((await ui.find({ key: 'alert' }))?.text).toContain(stop)
       await ui.unmount()
     }
@@ -3437,6 +3436,33 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(tree).toContain('incomplete')
       await ui.unmount()
     }
+  })
+}
+
+for (const surface of ['terminal', 'desktop'] as const) for (const lang of ['en', 'zh-TW', 'ru']) {
+  test(`${surface} ${lang} keeps a switch target's whole reading inside a narrow row`, async ($, on) => {
+    const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+    const k = snap.providers.claude!.credentials.find(c => c.id === 'claude-k')!
+    k.limiting_window = k.windows[0]!.kind
+    k.stale_coverage = true
+    stubSession(on, snap, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+    const texts: string[] = []
+    for (const width of [160, 40]) {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(width, false) })
+      await ui.press({ key: 'switch' })
+      const button = (await ui.find({ key: 'to-claude-k' }))!.text
+      texts.push(width === 40 ? (await ui.find({ key: 'to-claude-k-row' }))!.text : button)
+      if (width === 40) {
+        expect(button.trim()).toBe('k•••')
+        await ui.press({ key: 'to-claude-k' })
+        expect(commands).toMatchObject([{ action: 'switch', auth_id: 'claude-k' }])
+      } else await ui.press({ key: 'no' })
+      await ui.unmount()
+    }
+    // The same account, window, share, state, age and reset, on one line or folded.
+    const [line, folded] = texts.map(s => s.replace(/[\s·]+/g, ''))
+    expect(folded).toBe(line)
   })
 }
 

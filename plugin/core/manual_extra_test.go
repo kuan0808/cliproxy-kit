@@ -181,8 +181,12 @@ func TestManualChoiceRequiresCorrelation(t *testing.T) {
 				} else {
 					f.s.Observe(Usage{RequestID: "other", TraceID: "turn", Provider: "claude", Model: xOpus, SessionID: pi.Canonical, AuthID: xc.ID, RequestedAt: f.c.t, Scope: "another", ClientKey: "another"})
 				}
-				if got := f.s.BuildForBand("s1", xOpus, clientID("test-owner")).Sessions["s1"]; got.LastSwitch != nil || got.AuthID != opaqueID(xb.ID) {
+				if got := f.s.Build().Sessions["s1"]; got.LastSwitch != nil || got.AuthID != xb.ID {
 					t.Fatal("unrelated success committed the move")
+				}
+				// Another caller's success also makes the conversation contested: its first owner reads it no more.
+				if own := f.band(nil).Sessions["s1"]; (own == nil) != (what == "wrong scope") {
+					t.Fatalf("owner reads %+v after %s", own, what)
 				}
 				return
 			}

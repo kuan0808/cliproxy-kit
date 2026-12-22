@@ -197,7 +197,7 @@ async function forgetOwner($: $T) {
   await update($, snapA, () => null)
   await update($, cacheA, c => ({ ...EMPTY_CACHE, ttlMs: c.ttlMs, route: null }))
   await update($, uiA, u => {
-    const unconfirmed = u.pending.length > 0 || !!u.afterHandoff || u.notice === t('Unconfirmed. Check again.')
+    const unconfirmed = u.pending.length > 0 || !!u.afterHandoff || u.notice.endsWith(t('Unconfirmed. Check again.'))
     return {
       ...EMPTY_UI, turns: u.turns,
       notice: unconfirmed ? t('Unconfirmed. Check again.') : '', noticeIsError: unconfirmed,

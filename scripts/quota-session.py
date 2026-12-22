@@ -313,17 +313,15 @@ def reminder_line(doc, now):
         return None
     if not all(isinstance(r.get(k), str) for k in ('window', 'observed_at', 'valid_until', 'reset_at')):
         return None
-    match = re.fullmatch(r'([1-9][0-9]{0,8})([dhms])(?:@(opus|sonnet|fable))?', r['window'])
+    match = re.fullmatch(r'[1-9][0-9]{0,8}[dhms](?:@(?:opus|sonnet|fable))?', r['window'])
     at = instant(r['observed_at'])
     left = r.get('remaining')
     if not (match and at and at <= now < (instant(r['valid_until']) or 0) and now < (instant(r['reset_at']) or 0)
             and type(left) in (float, int) and 0 < left <= 1):
         return None
-    count, unit, family = match.groups()
-    name = ' ' + family.capitalize() if family else ''
     percent = int(left * 100 + 1e-10)
     value = f'{percent}%' if percent else '<1%'
-    return f"{words('low')} · {count}{unit}{name} · {words('left').format(n=value)} · {ago(now-at)}"
+    return f"{words('low')} · {window_name(r['window'])} · {words('left').format(n=value)} · {ago(now-at)}"
 
 
 COPY = {
@@ -349,8 +347,12 @@ COPY = {
     'removed': ('Removed account', '帳號已移除', '账号已移除', 'Аккаунт удалён'),
     'waiting': ('Waiting for first reply', '等待首次回覆', '等待首次回复', 'Ожидание ответа'),
     'unlinked': ('Thread not linked', '尚未連結對話', '尚未关联对话', 'Диалог не связан'),
+    '5h': ('5-hour', '5 小時', '5 小时', '5 часов'),
+    '7d': ('Weekly', '每週', '每周', 'Неделя'),
+    '30d': ('30-day', '30 天', '30 天', '30 дней'),
+    'secondary': ('Secondary', '次要時段', '次要时段', 'Второй лимит'),
     'used': ('{n}% used', '已用 {n}%', '已用 {n}%', 'Использовано {n}%'),
-    'stale': ('stale', '讀數過期', '读数过期', 'устарело'),
+    'stale': ('stale', '資料過時', '数据过期', 'устарело'),
     'incomplete': ('Incomplete', '讀數不完整', '读数不完整', 'Неполные данные'),
     'confirming': ('Reset estimated', '預估重設', '预计重置', 'Сброс уточняется'),
     'unread': ('No reading yet', '尚無讀數', '暂无读数', 'Нет данных'),
@@ -554,6 +556,14 @@ def switch_targets(listed, session):
             and c['id'] not in (session.get('blocked') or [])]
 
 
+def window_name(kind):
+    """A quota window as the Ledger names it: 7d_fable is "Weekly Fable"."""
+    window, _, slot = kind.partition('#')
+    span, *family = re.split('[_@]', window)
+    name = ' '.join([words(span) if span in ('5h', '7d', '30d') else span, *(w.capitalize() for w in family)])
+    return f"{name} · {words('secondary')}" if slot == 'secondary' else name
+
+
 def reading(c, now):
     kind = c.get('limiting_window')
     w = next((w for w in c.get('windows') or [] if w.get('kind') == kind), {})
@@ -561,8 +571,7 @@ def reading(c, now):
     observed = instant(w.get('observed_at'))
     if not kind or type(left) not in (int, float) or not 0 <= left <= 1 or not observed:
         return words('unread')
-    name = kind.replace('7d_', '7d ').replace('#', ' ')
-    parts = [name, words('used').format(n=math.floor((1-left)*100+.5000001))]
+    parts = [window_name(kind), words('used').format(n=math.floor((1-left)*100+.5000001))]
     if c.get('incomplete'):
         parts.append(words('incomplete'))
     if c.get('stale_coverage') or w.get('stale') or w.get('coverage') == 'stale':

@@ -125,7 +125,7 @@ curl -fsSLo "$file" "$release/download/$file" &&
 Codex CLI 0.177.3 可以在輸入框下方顯示同一段對話，只供查看：
 
 ```text
-Quota Pilot  x•••  gpt-6.3-astra  30d · 已用 80% · 13 分鐘前
+Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
 ```
 
 狀態列優先顯示警告。尚未連結對話或正在等待首次成功回覆時，只會顯示目前狀態。請在終端機用 `quota-session switch` 切換帳號。

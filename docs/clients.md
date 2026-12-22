@@ -189,7 +189,7 @@ From a clone, `python3 scripts/quota-session.py` runs the same command.
 Codex CLI 0.177.3 can show the same session under its prompt, read only:
 
 ```text
-Quota Pilot  x•••  gpt-6.3-astra  30d · 80% used · 13 min ago
+Quota Pilot  x•••  gpt-6.3-astra  30-day · 80% used · 13 min ago
 ```
 
 The footer gives a warning priority over a meter. An unlinked thread or one awaiting its

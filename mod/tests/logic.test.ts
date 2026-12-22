@@ -38,6 +38,7 @@ import {
   weeklyFor,
   currentModel,
 } from '../hooks/logic'
+import { windowName } from '../hooks/copy'
 import type { CacheInfo, Pending, Snap, SnapCred, SnapProvider } from '../types'
 
 const NOW = Date.parse('2026-10-04T12:00:00Z')
@@ -536,6 +537,8 @@ describe('accounts', () => {
     // Unanswered for a minute, with or without a snapshot.
     for (const snap of [SNAP, null]) {
       expect(settlePending([sent('a')], snap, NOW + 61_000)).toEqual({ left: [], notice: { text: 'Switch to a · Unconfirmed. Check again.', isError: true } })
+      // Every language names the account the unanswered move was for.
+      expect(settlePending([{ ...sent('a'), locale: 'zh-TW', text: '切換至 a' }], snap, NOW + 61_000).notice?.text).toBe('切換至 a · 尚未確認，請重新確認')
     }
   })
 })
@@ -560,6 +563,20 @@ describe('models', () => {
   })
 })
 
+
+describe('a quota window', () => {
+  // The Ledger's names (ui/src/i18n/locales, quota_ledger.kind_* and secondary).
+  for (const [locale, ...names] of [
+    ['en', '5-hour', 'Weekly', 'Weekly Fable', '30-day', '30-day · Secondary', '12h'],
+    ['zh-TW', '5 小時', '每週', '每週 Fable', '30 天', '30 天 · 次要時段', '12 小時'],
+    ['zh-CN', '5 小时', '每周', '每周 Fable', '30 天', '30 天 · 次要时段', '12 小时'],
+    ['ru', '5 часов', 'Неделя', 'Неделя Fable', '30 дней', '30 дней · Второй лимит', '12 ч'],
+  ] as const) {
+    test(`is named as the Ledger names it in ${locale}`, () => {
+      expect(['5h', '7d', '7d_fable', '30d', '30d#secondary', '12h'].map(kind => windowName(kind, locale))).toEqual([...names])
+    })
+  }
+})
 
 describe('the main step', () => {
   test('every content chunk moves its last content time; the engine\'s items never do', () => {

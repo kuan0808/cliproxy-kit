@@ -136,8 +136,11 @@ listing = subprocess.run([exe, 'statusline'], input='{"jsonrpc":"2.0","id":1,"me
 tools = json.loads(listing.stdout)['result']['tools']
 check([t['name'] for t in tools] == ['statusline'] and tools[0]['annotations']['readOnlyHint'], f'statusline tools: {tools}')
 
-for locale, label, undo in [('en', 'Check', 'Remove'), ('zh_TW.UTF-8', '檢查', '移除'),
-                            ('zh_CN', '检查', '移除'), ('ru_RU', 'Проверить', 'Удалить')]:
+for locale, label, footer, undo in [
+        ('en', 'Check', 'Remove the status line', 'Remove quota-session'),
+        ('zh_TW.UTF-8', '檢查', '移除狀態列', '移除 quota-session'),
+        ('zh_CN', '检查', '移除状态栏', '移除 quota-session'),
+        ('ru_RU', 'Проверить', 'Удалить строку состояния', 'Удалить quota-session')]:
     h, env = home('local ' + locale)
     env['LANG'] = locale
     args = [os.path.join(tree, 'setup'), 'install']
@@ -145,7 +148,8 @@ for locale, label, undo in [('en', 'Check', 'Remove'), ('zh_TW.UTF-8', '檢查',
         with_codex(h)
         args.append('--codex')
     lines = subprocess.run(args, env=env, capture_output=True, text=True, check=True, timeout=60).stdout.splitlines()
-    commands = [lines[i+1] for i, line in enumerate(lines) if line in (label, undo)]
+    labels = [label, *([footer] if HAVE_TOML else []), undo]
+    commands = [lines[lines.index(said)+1] for said in labels]
     expected = [['doctor'], *([['remove', '--codex']] if HAVE_TOML else []), ['remove']]
     assert [shlex.split(line) for line in commands] == [[setup_in(h), *args] for args in expected], lines
     for line, args in zip(commands, expected):

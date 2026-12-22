@@ -11,7 +11,7 @@ Cards while Claude waits, one line while it works:
 | On the band | Means |
 | --- | --- |
 | **Account** | The selected account, plan and model. Before the first turn, `expected` marks an estimate. Different serving and selected accounts appear as **Last** and **Next**. |
-| **Limiting window** | The compact band keeps this reading even while busy. An extended limit such as `30d` gets its own card when it limits the model. Each reading shows its age. Stale or incomplete coverage is marked. |
+| **Limiting window** | The compact band keeps this reading even while busy. An extended limit such as 30-day gets its own card when it limits the model. Each reading shows its age. Stale or incomplete coverage is marked. |
 | **5-hour**, **Weekly** | That account's use of each window, and when it resets. A plan without a 5-hour limit has no 5-hour tile; `quota` says which limits the plan lacks. The model's own weekly limit takes the Weekly tile, under its name, while it has less left than the week, unless shown separately. |
 | **Weekly Fable** | On a proxied Claude account with no 5-hour limit: Fable's own weekly limit fills the freed place, whatever the session's model and whichever limit has less left. `no separate limit` when the account has none, so Fable draws on the week alone. |
 | **Context** | How full the conversation is. |

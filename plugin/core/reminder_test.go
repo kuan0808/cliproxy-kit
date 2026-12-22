@@ -69,7 +69,7 @@ func TestReminderEpisode(t *testing.T) {
 	if first == "" {
 		t.Fatal("first low reading at the maximum threshold")
 	}
-	if s.Build().Sessions["s1"].Reminder != nil || s.Band("s1", fable, clientID("sk-a"), "other", nil).Sessions["s1"].Reminder != nil {
+	if s.Build().Sessions["s1"].Reminder != nil || s.Band("s1", fable, clientID("sk-a"), "other", nil).Sessions["s1"] != nil {
 		t.Fatal("unverified disclosure")
 	}
 	cfg := reminderConfig(50)

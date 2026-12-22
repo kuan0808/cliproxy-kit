@@ -970,7 +970,7 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 			Generation: &a.Generation, ExpiresAt: a.ExpiresAt}
 	}
 	held := s.sessions[rootFromRaw(session)]
-	if !s.mayNameLocked(session, client) || reason == OwnedNotOwned && held != nil && held.Owned {
+	if !s.mayNameLocked(session, client) || scope != "" && held != nil && held.Principal != "" && held.Principal != scope {
 		session = ""
 	}
 	snap := s.buildLocked(rootFromRaw(session), model)
@@ -983,7 +983,9 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 			if same {
 				own.Reminder = s.reminderLocked(root, now)
 			}
-			if own.Route != nil || same {
+			// A route held for another model says nothing of this selection. An ended one stays
+			// until dismissed, whatever is selected (bandOfferLocked).
+			if _, routed := s.routes[root]; !routed || own.Route != nil || same {
 				own.Fallback = s.bandOfferLocked(root, model, now)
 			}
 			s.preferenceViewLocked(root, own, now)

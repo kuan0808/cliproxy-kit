@@ -165,8 +165,8 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
 clock = Clock()
 line = qs.Statusline(ENV, clock)
 tree = line.tree(snapshot())
-check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'owned: {flat(tree)!r}')
-check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x•••  gpt-6.3-astra  30d · 80% used · 13 min ago' and bounded(tree), f'one line of text, parts two columns apart: {tree}')
+check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'owned: {flat(tree)!r}')
+check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x•••  gpt-6.3-astra  30-day · 80% used · 13 min ago' and bounded(tree), f'one line of text, parts two columns apart: {tree}')
 check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)], f'one read with the key and the thread: {seen}')
 for _ in range(30):
     clock.now += 0.3  # Codex reads about once a second, debounced at 300 ms
@@ -228,7 +228,7 @@ warning['session'].update(next_auth_id=Y, reminder=dict(episode='low', window='3
     provider='codex', remaining=.12, observed_at=iso(-780), valid_until=iso(60), reset_at=iso(300)))
 answers[BASE + 'session'] = (200, warning)
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-check(words.startswith('Quota Pilot Low quota · 30d · 12% left · 13 min ago'), f'low before prediction: {words}')
+check(words.startswith('Quota Pilot Low quota · 30-day · 12% left · 13 min ago'), f'low before prediction: {words}')
 warning['session'].update(served_auth_id=Y, served_model='gpt-6.3-astra', route_note='private reason')
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
 check(words.startswith('Quota Pilot No replacement available'), f'no paused route: {words}')
@@ -266,11 +266,11 @@ for status, reply in [(401, {}), (200, owned('codex:different')), (200, unowned(
     answers[BASE+'session'] = (200, owned(f'codex:{T1}'))
     timer = Clock()
     client = qs.Statusline(ENV, timer)
-    check('30d · 80% used · 13 min ago' in flat(client.tree(snapshot())), 'older limiting window')
+    check('30-day · 80% used · 13 min ago' in flat(client.tree(snapshot())), 'older limiting window')
     timer.now += 11
     answers[BASE+'session'] = (status, reply)
     cleared = flat(client.tree(snapshot()))
-    check('x•••' not in cleared and '30d' not in cleared, f'cleared after {status}: {cleared}')
+    check('x•••' not in cleared and '30-day' not in cleared, f'cleared after {status}: {cleared}')
 
 for status in (200, 401, 403):
     client = qs.Statusline(ENV, Clock())
@@ -327,7 +327,7 @@ time.sleep(2)
 delay['seconds'] = 0
 # A read that just started after a pause is stale at once when the last answer is over 30 s old.
 tree = qs.draw(owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 31, clock.now + 30)
-check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'stale after a pause: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'stale after a pause: {flat(tree)!r}')
 tree = qs.draw(owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 29, clock.now + 28)
 check('stale' not in flat(tree), f'not stale before: {flat(tree)!r}')
 
@@ -354,12 +354,12 @@ answers[BASE + 'session'] = (200, lambda key, session: (gate.wait(20), (200, own
 sclock.now += 10
 started = time.time()
 tree = slow.tree(snapshot())
-check(time.time() - started < 3 and flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'cached while the refresh hangs: {flat(tree)!r}')
+check(time.time() - started < 3 and flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'cached while the refresh hangs: {flat(tree)!r}')
 sclock.now += 4.8
-check(flat(slow.tree(snapshot())) == 'Quota Pilot x••• gpt-6.3-astra 30d · 80% used · 13 min ago', 'unmarked at 4.8 s')
+check(flat(slow.tree(snapshot())) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', 'unmarked at 4.8 s')
 sclock.now += 0.3
 tree = slow.tree(snapshot())
-check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'stale past 5 s: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'stale past 5 s: {flat(tree)!r}')
 gate.set()
 
 # A proxy that fails: the last reading marked stale with why; with none, the error alone.
@@ -368,7 +368,7 @@ clock.now += 11
 line.tree(snapshot())
 time.sleep(0.2)
 tree = line.tree(snapshot())
-check(flat(tree) == 'Quota Pilot stale · Connection failed x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'stale first, with why last: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot stale · Connection failed x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'stale first, with why last: {flat(tree)!r}')
 tree = qs.Statusline(ENV, Clock()).tree(snapshot())
 check(flat(tree) == 'Quota Pilot error Connection failed', f'error alone: {flat(tree)!r}')
 seen.clear()
@@ -414,7 +414,7 @@ check(by_id[4]['result']['resources'] == [{'name': 'statusline', 'uri': 'ui://qu
 check(by_id[5]['result'] == {'resourceTemplates': []}, 'no templates')
 contents = by_id[6]['result']['contents']
 check(len(contents) == 1 and contents[0]['uri'] == 'ui://quota-pilot/statusline' and contents[0]['mimeType'] == 'application/json'
-      and flat(json.loads(contents[0]['text'])) == 'Quota Pilot x••• gpt-6.3-astra 30d · 80% used · 13 min ago', f'one JSON tree: {contents}')
+      and flat(json.loads(contents[0]['text'])) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'one JSON tree: {contents}')
 check(by_id[7]['error']['code'] == -32602 and by_id[8]['error']['code'] == -32602 and by_id[9]['error']['code'] == -32601, 'unknown uri, tool, method')
 check(flat(json.loads(by_id[10]['result']['contents'][0]['text'])).startswith('Quota Pilot Thread not linked'), 'a read without a snapshot (the model\'s) names no session')
 check(by_id[None]['error']['code'] == -32700, 'a line that is not JSON')

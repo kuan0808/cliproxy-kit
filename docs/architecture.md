@@ -1557,7 +1557,9 @@ stay out of the response. `pool` holds every provider's accounts, masked as `ban
 IDs, no email, no credits). Both keep extended windows. `maskProviders` sets
 `limiting_window` to the applicable reported window with the least remaining share. It uses
 `appliesTo` and breaks ties by stale first, then oldest observation. The band uses the current client
-selection for model-scoped routes, limits and eligibility. Unscoped routes still apply.
+selection for model-scoped routes, limits and eligibility. Unscoped routes still apply. The band,
+`quota-session` and the footer name a window and a stale reading in the Ledger's words, whose
+catalogs the CLI test reads.
 `incomplete` marks a missing required reading or pending confirmation, and `stale_coverage`
 flags stale applicable windows even when a different one limits the model. `served_model` and
 `served_auth_id` record actual service separately from `model` and `auth_id`. This projection

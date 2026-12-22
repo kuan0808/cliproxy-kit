@@ -502,13 +502,13 @@ export function settlePending(pending: readonly Pending[], snap: Snap | null, no
         ? { text: '', isError: false }
         : { text: same && ack.status === 'rejected' ? extra.rejected(ack.reason) : extra.refused, isError: true }
     } else if (snap && snap.boot_id !== p.boot) {
-      notice = { text: extra?.restarted ?? (local ? t('Unconfirmed. Check again.') : W.restarted(p.text)), isError: true }
+      notice = { text: extra?.restarted ?? (local ? `${p.text} · ${t('Unconfirmed. Check again.')}` : W.restarted(p.text)), isError: true }
     } else if (ack) {
       notice = ack.status === 'applied'
         ? { text: local ? `${p.text} · ${t('Done')}` : W.done(p.text), isError: false, lifeMs: DONE_MS }
         : { text: local ? `${p.text} · ${t('Not applied')}` : W.refused(p.text), isError: true }
     } else if (now - p.at > PENDING_MS) {
-      notice = { text: extra?.unanswered ?? (local ? t('Unconfirmed. Check again.') : W.unanswered(p.text)), isError: true }
+      notice = { text: extra?.unanswered ?? (local ? `${p.text} · ${t('Unconfirmed. Check again.')}` : W.unanswered(p.text)), isError: true }
     } else {
       left.push(p)
     }

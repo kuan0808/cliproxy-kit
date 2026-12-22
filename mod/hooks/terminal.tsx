@@ -5,7 +5,7 @@ import { C, barFill, fmtDuration, sev, spanOf, tiling } from './logic'
 import { cells, duration } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
-import { cacheCaption, meterCaption, usedPercent, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
+import { cacheCaption, foldedAct, meterCaption, usedPercent, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
 
 /** What both surfaces' tables have: all the terminal draws with. */
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -280,7 +280,15 @@ function rowOf(els: Els, row: Row, width: number, working: string): RenderElemen
         <Text><Text bold color={markColor}>{mark}</Text>{row.title}{row.detail ? ' ' : ''}</Text>
         {row.detail || acts.length ? <Box columnGap={2} flexWrap="wrap" justifyContent="space-between">
           {row.detail ? <Text color={C.dim}>{row.detail}</Text> : null}
-          {acts.map(link)}
+          {acts.map(a => {
+            const parts = foldedAct(a, width - 4)
+            return parts ? (
+              <Box key={`${a.key}-row`} width={width - 4} flexDirection="column" alignItems="flex-start">
+                {link({ ...a, label: parts[0] })}
+                <Text color={C.dim}>{parts[1]}</Text>
+              </Box>
+            ) : link(a)
+          })}
         </Box> : null}
       </Box>
     )

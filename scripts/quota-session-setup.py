@@ -515,7 +515,6 @@ def next_steps(places, footer):
     """Only offer actions on the installation that just succeeded."""
     setup = shlex.quote(os.path.join(places.current, 'setup'))
     check = localized('Check', '檢查', '检查', 'Проверить')
-    remove = localized('Remove', '移除', '移除', 'Удалить')
     steps = [check, Raw(f'{setup} doctor')]
     if footer:
         steps.append(localized(
@@ -528,8 +527,8 @@ def next_steps(places, footer):
                                '收到代理回复后，请将 THREAD_ID 设为对话 ID。',
                                'После ответа прокси задайте THREAD_ID равным ID чата.'))
         steps.append(Raw(f'{shlex.quote(places.exe)} show --session "codex:$THREAD_ID"'))
-        steps.extend([remove, Raw(f'{setup} remove --codex')])
-    steps.extend([remove, Raw(f'{setup} remove')])
+        steps.extend([localized('Remove the status line', '移除狀態列', '移除状态栏', 'Удалить строку состояния'), Raw(f'{setup} remove --codex')])
+    steps.extend([localized('Remove quota-session', '移除 quota-session', '移除 quota-session', 'Удалить quota-session'), Raw(f'{setup} remove')])
     return steps
 
 

@@ -3,9 +3,9 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
-import { translate, duration, cells, type Locale } from './copy'
+import { translate, duration, cells, windowName, type Locale } from './copy'
 import { countedIn, fmtDuration, missingText, planLabel, restingNow, sevIn, type Palette, type SessionAccount } from './logic'
-import { meterCaption, meterOf, usedPercent, windowName, type SettingRow } from './view'
+import { meterCaption, meterOf, usedPercent, type SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -86,7 +86,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
         const w = c.windows.find(x => x.kind === kind)
         const m = w && meterOf(w, c, now, locale, failed)
         const tone = !m || m.stale ? P.dim : sevIn(P, m.remaining)
-        const label = windowName(kind, t)
+        const label = windowName(kind, locale)
         rows.push(
           <Box key={`w-${c.id}-${kind}`} width={cols} alignItems="center">
             <Box width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>

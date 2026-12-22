@@ -1,6 +1,6 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
 // cards read the same facts and the same row above them, with the same actions behind them.
-import { translate, duration, type Translate } from './copy'
+import { cells, translate, duration, windowName, type Translate } from './copy'
 import { offerRow, offerWords } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapCred, SnapWindow, UiState } from '../types'
 import { reminderWords } from './reminder'
@@ -62,7 +62,19 @@ export type Quota = { key: 'five' | 'week' | 'fable' | 'limit'; short: string; l
  * A control: pressed, it runs `run`; one without `run` is a note in its place, drawn dim. A
  * `name` label (an account, a model) is drawn as written, never recased.
  */
-export type Act = { key: string; label: string; run?: () => unknown; main?: boolean; name?: true }
+export type Act = {
+  key: string
+  label: string
+  run?: () => unknown
+  main?: boolean
+  name?: true
+  /** The label in two parts, the first on the button and the second on lines of its own, for a row
+   * too narrow for the whole: a button's label never wraps. */
+  parts?: [string, string]
+}
+
+/** The parts an act is drawn in where its label takes more than `room` cells; null for one button. */
+export const foldedAct = (a: Act, room: number) => (a.run && a.parts && cells(a.label) > room ? a.parts : null)
 
 /**
  * The row above the band: a question (`ask`), what came of an action (`notice`) or an alert. The
@@ -180,13 +192,6 @@ export function nextTurn(i: BandInput): { acct: SessionAccount | null; model: st
   return { acct, model, isCodex, cold, cost: turnCost(model, cache.prompt, cache.ttlMs) }
 }
 
-export function windowName(kind: string, t: Translate) {
-  if (kind === '5h') return t('5-hour')
-  if (kind === '7d') return t('Weekly')
-  if (kind.startsWith('7d_')) return `${t('Weekly')} ${kind[3]?.toUpperCase()}${kind.slice(4)}`
-  return kind.replace('#', ' ')
-}
-
 export const usedPercent = (left: number) => Math.round(100 - left + 1e-7)
 
 export function usedFigure(left: number, t: Translate) {
@@ -203,7 +208,7 @@ export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: Sess
     remaining: w.remaining * 100, reset: untilIso(w.reset_at, now),
     stale: failed || w.stale || w.coverage === 'stale' || limiting && !!cred.stale_coverage,
     incomplete: limiting && cred.incomplete,
-    label: windowName(w.kind, t), countedIn: countedIn(w, now), confirming: w.coverage === 'confirming',
+    label: windowName(w.kind, locale), countedIn: countedIn(w, now), confirming: w.coverage === 'confirming',
   }
 }
 
@@ -281,7 +286,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     quota.unshift({ key: 'limit', short: primary.label, label: primary.label, meter: primary, missing: '' })
   }
   for (const q of quota) {
-    if (q.key !== 'limit') q.label = windowName(q.key === 'five' ? '5h' : q.key === 'week' ? '7d' : '7d_fable', t)
+    if (q.key !== 'limit') q.label = windowName(q.key === 'five' ? '5h' : q.key === 'week' ? '7d' : '7d_fable', sess.clientLocale)
     if (q.meter && !sess.proxied) q.meter.label = q.label
   }
   const compact = primary
@@ -410,15 +415,16 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       ])
     }
     const route = savedRouteFor(acct.session, i.sess.model)
-    const targetLabel = (x: NonNullable<SessionAccount['cred']>) => {
+    const target = (x: NonNullable<SessionAccount['cred']>): Pick<Act, 'label' | 'parts'> => {
       const w = windowOf(x, x.limiting_window ?? '')
-      return w ? [x.label, windowName(w.kind, t), usedFigure(100 * w.remaining, t), meterCaption(meterOf(w, x, now, f.locale, false), f.locale)].join(' · ') : [x.label, t('No reading yet')].join(' · ')
+      const reading = w ? [windowName(w.kind, f.locale), usedFigure(100 * w.remaining, t), meterCaption(meterOf(w, x, now, f.locale, false), f.locale)].join(' · ') : t('No reading yet')
+      return { label: `${x.label} · ${reading}`, parts: [x.label, reading] }
     }
     const ready = new Set(switchTargets(acct.view, acct.session.auth_id, acct.session.blocked).map(x => x.id))
     return ask(menu.switchProviders.length ? t('Switch account or change model') : t('switch account'), '', [
       ...(client ? [{ key: 'identify', label: client.label, run: () => act.ui({ confirm: 'identify' }) }] : []),
       ...otherAccounts(acct.view, acct.session.auth_id).map((x): Act => ready.has(x.id)
-        ? { key: `to-${x.id}`, label: targetLabel(x), name: true, main: true, run: () => menu.pick({ action: 'switch', fields: { auth_id: x.id }, text: t('Switch to {0}', x.label) }) }
+        ? { key: `to-${x.id}`, ...target(x), name: true, main: true, run: () => menu.pick({ action: 'switch', fields: { auth_id: x.id }, text: t('Switch to {0}', x.label) }) }
         : { key: `not-${x.id}`, label: cannotTake(x, f.model, now, i.sess.clientLocale), name: true }),
       ...(route ? [{ key: 'unroute', label: t('Back to {0}', route.from ? shortModel(route.from) : providerTitle(menu.original)), main: true, run: () => menu.pick(menu.unroute) }] : []),
       ...menu.switchProviders.map((p): Act => ({ key: `prov-${p}`, label: `${providerTitle(p)} ›`, main: true, run: () => act.ui({ switchStep: p }) })),

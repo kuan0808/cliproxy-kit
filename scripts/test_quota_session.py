@@ -139,11 +139,26 @@ changed['pool']['claude']['credentials'][0].update(limiting_window='30d', window
     dict(kind='7d', remaining=.9, observed_at=iso(-10))])
 answers[BASE+'session'] = (200, changed)
 code, out, err = run('show', '--session', SESSION)
-check(code == 0 and 'Last c•••' in out and 'Next a•••' in out and '30d' in out and '96% used' in out
+check(code == 0 and 'Last c•••' in out and 'Next a•••' in out and '30-day' in out and '96% used' in out
       and 'stale' in out and '40 min ago' in out and 'generation' not in out
       and f"switch {B} --session '{SESSION}'" in out and C not in out, f'limiting month and target: {out!r}')
 code, out, err = run('switch', C, '--session', SESSION, tty_answer=b'y\n')
 check(code == 1 and len(seen) == 1 and '[y/N]' not in out, 'no blocked switch')
+
+# A window and a stale reading are named as the Ledger names them, in its own catalogs.
+for lang in ('en', 'zh-TW', 'zh-CN', 'ru'):
+    with open(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'ui', 'src', 'i18n', 'locales', lang + '.json')) as f:
+        ledger = json.load(f)['quota_ledger']
+    for kind, name in (('5h', ledger['kind_5h']), ('7d', ledger['kind_7d']), ('30d', ledger['kind_30d']),
+                       ('7d_fable', ledger['kind_model'].replace('{{model}}', 'Fable')),
+                       ('30d#secondary', f"{ledger['kind_30d']} · {ledger['secondary']}")):
+        named = json.loads(json.dumps(doc()))
+        named['pool']['claude']['credentials'][0].update(limiting_window=kind, windows=[
+            dict(kind=kind, remaining=.04, observed_at=iso(-2430), stale=True)])
+        answers[BASE+'session'] = (200, named)
+        code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
+        line = out.splitlines()[1]
+        check(code == 0 and line.startswith(name + ' · ') and f" · {ledger['stale']} · " in line, f'{lang} {kind}: {line!r}')
 
 grouped = json.loads(json.dumps(doc(on=B)))
 grouped['pool']['claude']['credentials'][1].update(same_as=A, incomplete=True, stale_coverage=True,
@@ -200,11 +215,11 @@ answers[BASE + 'session'] = (200, low)
 # The reminder and account use the same locale.
 for language in ('en', 'zh-TW'):
     code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': language})
-    check(code == 0 and out.count('Low quota · 7d Opus · 12% left · 1 min ago' if language == 'en' else '額度偏低 · 7d Opus · 剩餘 12% · 1 分鐘前') == 1, f'reminder in {language}: {out!r}')
+    check(code == 0 and out.count('Low quota · Weekly Opus · 12% left · 1 min ago' if language == 'en' else '額度偏低 · 每週 Opus · 剩餘 12% · 1 分鐘前') == 1, f'reminder in {language}: {out!r}')
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], 'only a session read')
 low['session']['reminder']['valid_until'] = iso(-1)
 code, out, _ = run('show', '--session', SESSION)
-check(code == 0 and '7d Opus' not in out, 'stale reminder')
+check(code == 0 and 'Weekly Opus' not in out, 'stale reminder')
 
 # Exercise the command over loopback, advancing only its sleep boundary.
 # The second reading changes the number but belongs to the first episode.

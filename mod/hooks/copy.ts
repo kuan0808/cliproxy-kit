@@ -9,8 +9,8 @@ const labels = {
   'Likely next': ['下一輪可能使用', '下一轮可能使用', 'Вероятно далее'],
   'Waiting for first reply': ['等待首次回覆', '等待首次回复', 'Ожидание ответа'],
   'incomplete': ['讀數不完整', '读数不完整', 'неполные данные'],
-  'confirming': ['等待確認', '等待确认', 'ожидает подтверждения'],
-  'stale': ['讀數過期', '读数过期', 'устарело'],
+  'confirming': ['確認中', '确认中', 'подтверждается'],
+  'stale': ['資料過時', '数据过期', 'устарело'],
   'Removed account': ['帳號已移除', '账号已移除', 'Аккаунт удалён'],
   'No replacement available': ['沒有可用的替代模型', '没有可用的替代模型', 'Нет доступной замены'],
   'Route paused': ['已暫停改用其他模型', '已暂停改用其他模型', 'Маршрут приостановлен'],
@@ -31,21 +31,23 @@ const labels = {
   'Account': ['帳號', '账号', 'Аккаунт'],
   'Accounts': ['帳號', '账号', 'Аккаунты'],
   'Weekly mean': ['每週平均', '每周平均', 'Среднее за неделю'],
-  'Weekly': ['每週', '每周', 'За неделю'],
-  '5-hour': ['5 小時', '5 小时', '5 ч'],
+  'Weekly': ['每週', '每周', 'Неделя'],
+  '5-hour': ['5 小時', '5 小时', '5 часов'],
+  '30-day': ['30 天', '30 天', '30 дней'],
+  'Secondary': ['次要時段', '次要时段', 'Второй лимит'],
   'waiting': ['等待中', '等待中', 'ожидание'],
   'warm': ['有效', '有效', 'активен'],
   'cold': ['需重建', '需重建', 'холодный'],
   'expiring': ['即將失效', '即将失效', 'истекает'],
   'hit': ['命中率', '命中率', 'попадания'],
   'used': ['已用', '已用', 'исп.'],
-  'resets in {0}': ['{0} 後重設', '{0} 后重置', 'сброс через {0}'],
+  'resets in {0}': ['{0}後重設', '{0}后重置', 'сброс через {0}'],
   'resetting now': ['重設中', '重置中', 'идёт сброс'],
   'no reset pending': ['沒有預定重設時間', '暂无重置时间', 'нет срока сброса'],
   'counted in {0} min': ['{0} 分鐘內確認', '{0} 分钟内确认', 'проверка через {0} мин'],
   'last request': ['上次請求', '上次请求', 'последний запрос'],
   'after the first reply': ['首次回覆後顯示', '首次回复后显示', 'после ответа'],
-  'expires in {0}': ['{0} 後失效', '{0} 后失效', 'истекает через {0}'],
+  'expires in {0}': ['{0}後失效', '{0}后失效', 'истекает через {0}'],
   'rewrites {0}': ['重建 {0}', '重建 {0}', 'перезапись {0}'],
   'no such limit': ['沒有此限制', '无此限制', 'нет лимита'],
   'no separate limit': ['沒有獨立限制', '无单独限制', 'нет отдельного лимита'],
@@ -84,7 +86,7 @@ const labels = {
   'Check account settings': ['請確認帳號設定', '请检查账号设置', 'Проверьте настройки аккаунтов'],
   'Model unavailable · choose another': ['模型無法使用，請選擇其他模型', '模型不可用，请选择其他模型', 'Модель недоступна · выберите другую'],
   'resting': ['暫停中', '暂停中', 'на паузе'],
-  'back in {0}': ['{0} 後重試', '{0} 后重试', 'повтор через {0}'],
+  'back in {0}': ['{0}後重試', '{0}后重试', 'повтор через {0}'],
   'unavailable': ['無法使用', '不可用', 'недоступен'],
   'disabled': ['已停用', '已停用', 'отключён'],
   'ready': ['可用', '可用', 'готов'],
@@ -120,7 +122,7 @@ const labels = {
   'Busy. Retry the handoff.': ['忙碌中，請重試交接。', '忙碌中，请重试交接。', 'Занято. Повторите передачу.'],
   'No summary. Conversation kept.': ['未產生摘要，已保留對話。', '未生成摘要，已保留对话。', 'Нет резюме. Диалог сохранён.'],
   'Handoff interrupted. Conversation kept.': ['交接中斷，已保留對話。', '交接中断，已保留对话。', 'Передача прервана. Диалог сохранён.'],
-  'Unconfirmed. Check again.': ['尚未確認，請重新確認。', '尚未确认，请重新确认。', 'Нет подтверждения. Проверьте ещё раз.'],
+  'Unconfirmed. Check again.': ['尚未確認，請重新確認', '尚未确认，请重新确认', 'Нет подтверждения. Проверьте ещё раз.'],
   'Done': ['已完成', '已完成', 'Готово'],
   'Not applied': ['未套用', '未应用', 'Не применено'],
   'Cache kept': ['已保留快取', '已保留缓存', 'Кэш сохранён'],
@@ -157,8 +159,20 @@ export const cells = (text: string) => text.replace(/[　-鿿！-｠]/g, '  ').l
 export function duration(value: string, locale: Locale = 'en') {
   if (locale === 'en') return value
   if (value === 'now') return translate(locale)('now')
+  // A figure of minutes alone reads "40 分鐘", as the Ledger says it; within a longer one, "分".
+  if (locale !== 'ru' && /^<?\d+m$/.test(value)) return value.replace('m', locale === 'zh-TW' ? ' 分鐘' : ' 分钟')
   const units: Record<string, string> = locale === 'ru'
     ? { d: 'дн.', h: 'ч', m: 'мин', s: 'с' }
     : { d: '天', h: locale === 'zh-TW' ? '小時' : '小时', m: '分', s: '秒' }
   return value.replace(/(\d+)([dhms])/g, (_, n, u) => `${n} ${units[u]}`)
+}
+
+/** A quota window as the Ledger names it: `7d_fable` is "Weekly Fable", `30d#secondary` "30-day · Secondary". */
+export function windowName(kind: string, locale: Locale = 'en') {
+  const t = translate(locale)
+  const [window = kind, slot] = kind.split('#')
+  const [span = window, ...family] = window.split(/[_@]/)
+  const base = span === '5h' ? t('5-hour') : span === '7d' ? t('Weekly') : span === '30d' ? t('30-day') : duration(span, locale)
+  const name = [base, ...family.map(w => w.charAt(0).toUpperCase() + w.slice(1))].join(' ')
+  return slot === 'secondary' ? `${name} · ${t('Secondary')}` : name
 }

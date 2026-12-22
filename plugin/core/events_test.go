@@ -109,7 +109,7 @@ func TestCountersWriteEventLines(t *testing.T) {
 	})
 	t.Run("an automatic route the user's press replaces", func(t *testing.T) {
 		s, c, in := fableSetup(t, Config{ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-opus-5-5")}}})
-		s.Observe(Usage{Provider: "claude", Model: fable, SessionID: "claude:s1", AuthID: "claude-a", ClientKey: "sk-a", RequestedAt: c.t})
+		servedAs(s, "turn", "sk-a", in.Identity.Scope, fable, false)
 		fableLeft(s, c, "claude-a", 0)
 		fableLeft(s, c, "claude-b", 0)
 		s.Route(in)
