@@ -10,6 +10,7 @@ const test = (name: string, a: TestOptions | TestBody, b?: TestBody) =>
   typeof a === 'function' ? kitTest(name, { timeoutMs: 120_000 }, a) : kitTest(name, { timeoutMs: 120_000, ...a }, b!)
 
 import type { BandError, Move, SessionInfo, Snap, SnapCred, SnapSwitch, SnapWindow, UiState } from '../types'
+import { cells } from '../hooks/copy'
 import { parseSnap, settingsOf, stepAfter, stepClock } from '../hooks/logic'
 import { terminalBand } from '../hooks/terminal'
 import { desktopBand } from '../hooks/desktop'
@@ -985,7 +986,8 @@ test('a reset in place waiting for a second reading shows on the tile and in the
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     expect(await ui.find({ text: /^42%( used)?$/ })).toBeDefined()
-    expect(await ui.find({ text: /^1m ago · counted in 3 min · resets in 1d 3h$/ })).toBeDefined()
+    // A terminal tile is narrower than the caption, which breaks between its parts.
+    expect((await ui.find({ key: 'week' }))?.text).toMatch(/1m ago( · )?counted in 3 min( · )?resets in 1d 3h$/)
     await ui.unmount()
     for (const bodyColumns of [72, 56]) {
       const pane = await $.ui.mount({
@@ -1088,8 +1090,8 @@ for (const [lang, ...captions] of [
 
 for (const [lang, title, settings, opened, writing, quota, handoff, from] of [
   ['en', 'Accounts and quota', 'quota-band settings', 'Quota pane opened.', 'Writing the handoff note…', /^Show proxy accounts, 5-hour and weekly quota windows, and fallback routes$/, /^Hand off to a new session: a note on this one is saved/, 'Continue from this handoff note (saved at PATH):'],
-  ['zh-TW', '帳號與額度', 'quota-band 設定', '已開啟額度面板。', '正在撰寫摘要…', /^顯示代理伺服器帳號、5 小時與每週額度，以及替代模型順序$/, /^交接到新對話：/, '請從這份交接摘要繼續（儲存於 PATH）：'],
-  ['zh-CN', '账号与额度', 'quota-band 设置', '已打开额度面板。', '正在撰写摘要…', /^显示代理服务器账号、5 小时与每周额度，以及替代模型顺序$/, /^交接到新对话：/, '请从这份交接摘要继续（保存于 PATH）：'],
+  ['zh-TW', '帳號與額度', 'quota-band 設定', '已開啟額度面板。', '正在撰寫摘要…', /^顯示 proxy 帳號、5 小時與每週額度，以及替代模型順序$/, /^交接到新對話：/, '請從這份交接摘要繼續（儲存於 PATH）：'],
+  ['zh-CN', '账号与额度', 'quota-band 设置', '已打开额度面板。', '正在撰写摘要…', /^显示代理账号、5 小时与每周额度，以及替代模型顺序$/, /^交接到新对话：/, '请从这份交接摘要继续（保存于 PATH）：'],
   ['ru', 'Аккаунты и квоты', 'Настройки quota-band', 'Панель квот открыта.', 'Создаётся резюме…', /^Показать аккаунты прокси, квоты за 5 часов и неделю/, /^Передать работу в новый диалог:/, 'Продолжите с этого резюме (сохранено в PATH):'],
 ] as const) {
   test(`Claude Code gets the band's commands, titles and replies in ${lang}`, async ($, on) => {
@@ -2639,7 +2641,7 @@ test('a localized move names the account it left beside the reason, wide and nar
     },
     { switch: { kind: 'left-out', cause: { kind: 'sign-in', status: 401 } }, said: { 'zh-TW': 'd••• 登入遭拒', 'zh-CN': 'd••• 登录被拒', ru: 'd••• вход отклонён' } },
     { switch: { kind: 'left-out', cause: { kind: 'other', status: 418 } }, said: FAILED },
-    { switch: { kind: 'left-out' }, said: { 'zh-TW': '代理伺服器未提供 d•••', 'zh-CN': '代理服务器未提供 d•••', ru: 'Прокси не предложил d•••' } },
+    { switch: { kind: 'left-out' }, said: { 'zh-TW': 'Proxy 未提供 d•••', 'zh-CN': '代理未提供 d•••', ru: 'Прокси не предложил d•••' } },
     { switch: {}, said: UNRECORDED },
     { switch: { kind: '' }, said: UNRECORDED },
     { switch: { kind: 'quota' }, said: { 'zh-TW': 'd••• 額度已用完', 'zh-CN': 'd••• 额度已用完', ru: 'd••• квота исчерпана' } },
@@ -4160,7 +4162,7 @@ for (const [lang, last, next, caption, stop] of [
   ['en', 'Last', 'Next', '30-day · 97% used · stale · 40m ago · resets in 3h 20m', 'All resting'],
   ['zh-TW', '上一輪', '下一輪', '30 天 · 已用 97% · 資料過時 · 40 分鐘前 · 3 小時 20 分後重設', '全部暫停'],
   ['zh-CN', '上一轮', '下一轮', '30 天 · 已用 97% · 数据过期 · 40 分钟前 · 3 小时 20 分后重置', '全部暂停'],
-  ['ru', 'Последний', 'Следующий', '30 дней · 97% исп. · устарело · 40 мин назад · сброс через 3 ч 20 мин', 'Все отдыхают'],
+  ['ru', 'Последний', 'Следующий', '30 дней · 97% исп. · устарело · 40 мин назад · сброс через 3 ч 20 мин', 'Все на паузе'],
 ] as const) for (const surface of ['desktop', 'terminal'] as const) {
   test(`${surface} ${lang} keeps the actual account and limiting reading while busy`, async ($, on) => {
     const snap: Snap = JSON.parse(JSON.stringify(SNAP))
@@ -4176,7 +4178,13 @@ for (const [lang, last, next, caption, stop] of [
       const tree = JSON.stringify(await ui.drawn())
       expect(tree).toContain(`${last} k•••`)
       expect(tree).toContain(`${next} d•••`)
-      for (const part of width === 40 ? [caption] : caption.split(' · ').filter(p => !p.includes('97%'))) expect(tree).toContain(part)
+      if (width === 40) {
+        // Too narrow for one line: the reading breaks between its parts, never inside one.
+        const strip = (await ui.find({ key: 'strip' }))!.children as { type: string; children?: unknown[] }[]
+        const lines = strip.filter(node => node.type === 'Text').map(node => (node.children ?? []).join(''))
+        expect(lines.join(' · ')).toEndWith(` · ${caption}`)
+        for (const line of lines) expect(cells(line)).toBeLessThanOrEqual(width - 2)
+      } else for (const part of caption.split(' · ').filter(p => !p.includes('97%'))) expect(tree).toContain(part)
       expect(tree).toContain('97%')
       expect((await ui.find({ key: 'alert' }))?.text).toContain(stop)
       await ui.unmount()
@@ -4262,7 +4270,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     for (const working of [true, false]) {
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, working) })
       const tree = JSON.stringify(await ui.drawn())
-      expect(tree).toContain('Last d••• · expected x•••')
+      for (const who of ['Last d•••', 'expected x•••']) expect(tree).toContain(who)
       expect(tree).not.toContain('Next x•••')
       expect(tree).toContain('13m ago')
       expect(tree).toContain('incomplete')

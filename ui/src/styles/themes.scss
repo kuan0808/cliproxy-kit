@@ -17,7 +17,7 @@
   --floating-shadow: 0 12px 26px rgba(0, 0, 0, 0.14);
 
   --text-primary: #2d2a26;
-  --text-secondary: #6d6760;
+  --text-secondary: #655f59;
   --text-tertiary: #a29c95;
   --text-quaternary: #c0bab3;
   --text-muted: var(--text-tertiary);
@@ -41,7 +41,7 @@
 
   --warning-bg: rgba(198, 87, 70, 0.12);
   --warning-border: rgba(198, 87, 70, 0.35);
-  --warning-text: var(--warning-color);
+  --warning-text: #a03c2c; // the panel's own red reads 3.7:1 on a card, this 5.7:1
 
   --success-badge-bg: #d1fae5;
   --success-badge-text: #065f46;
@@ -108,7 +108,7 @@
   --floating-shadow: 0 12px 26px rgba(0, 0, 0, 0.12);
 
   --text-primary: #2d2a26;
-  --text-secondary: #6d6760;
+  --text-secondary: #655f59;
   --text-tertiary: #a29c95;
   --text-quaternary: #c0bab3;
   --text-muted: var(--text-tertiary);
@@ -132,7 +132,7 @@
 
   --warning-bg: rgba(198, 87, 70, 0.12);
   --warning-border: rgba(198, 87, 70, 0.35);
-  --warning-text: var(--warning-color);
+  --warning-text: #a03c2c; // the panel's own red reads 3.7:1 on a card, this 5.7:1
 
   --success-badge-bg: #d1fae5;
   --success-badge-text: #065f46;

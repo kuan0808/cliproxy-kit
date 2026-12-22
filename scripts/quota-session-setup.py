@@ -523,9 +523,9 @@ def next_steps(places, footer):
             '启动 Codex 前请导出 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。在 /experimental 启用自定义状态栏，重启后在 /statusline 选择 Quota Pilot。',
             'Экспортируйте QUOTA_POOL_URL и QUOTA_POOL_KEY перед запуском Codex. Включите Custom status line в /experimental, перезапустите и выберите Quota Pilot в /statusline.'))
         steps.append(localized('Set THREAD_ID to the thread ID after a proxy reply.',
-                               '收到代理伺服器的回覆後，請將 THREAD_ID 設為對話 ID。',
+                               '收到 proxy 的回覆後，請將 THREAD_ID 設為對話 ID。',
                                '收到代理回复后，请将 THREAD_ID 设为对话 ID。',
-                               'После ответа прокси задайте THREAD_ID равным ID чата.'))
+                               'После ответа прокси задайте THREAD_ID равным ID диалога.'))
         steps.append(Raw(f'{shlex.quote(places.exe)} show --session "codex:$THREAD_ID"'))
         steps.extend([localized('Remove the status line', '移除狀態列', '移除状态栏', 'Удалить строку состояния'), Raw(f'{setup} remove --codex')])
     steps.extend([localized('Remove quota-session', '移除 quota-session', '移除 quota-session', 'Удалить quota-session'), Raw(f'{setup} remove')])

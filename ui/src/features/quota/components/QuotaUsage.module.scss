@@ -1,3 +1,5 @@
+@use '../../../styles/mixins' as *;
+
 /* ============================================================
  * Usage view: a picker of provider groups (their accounts added
  * up, then each account on a tree line) beside "all providers";
@@ -72,6 +74,13 @@ $selected: color-mix(in srgb, var(--text-primary) 72%, transparent);
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+}
+
+.usage,
+.report {
+  > .segmented {
+    align-self: flex-start;
+  }
 }
 
 .hatch {
@@ -689,6 +698,8 @@ button.lensCard {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+  // Two even lines on a phone, never one character alone on the second.
+  text-wrap: balance;
 
   strong {
     display: block;
@@ -784,7 +795,7 @@ button.lensCard {
   column-gap: 20px;
 
   &[data-layout='quota'] {
-    grid-template-columns: minmax(0, 1fr) minmax(150px, 240px) 96px;
+    grid-template-columns: minmax(0, 1fr) clamp(150px, 26%, 240px) 96px;
   }
 
   &[data-layout='tokens'] {
@@ -1296,14 +1307,6 @@ button.lensCard {
   }
 }
 
-// The card's gap already parts it from the last session.
-.crossingNote {
-  margin: 0 0 10px;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-}
-
 .crossingEmpty {
   margin: 0;
   padding: 18px 0 8px;
@@ -1313,6 +1316,14 @@ button.lensCard {
 }
 
 /* ---------- narrow ---------- */
+
+// Side by side, the token table leaves a kind's name and its explanation a few letters a line.
+@container usage (max-width: 820px) {
+  .split,
+  .detailGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 @container usage (max-width: 580px) {
   .tableBlock {
@@ -1344,11 +1355,6 @@ button.lensCard {
     strong {
       font-size: 19px;
     }
-  }
-
-  .split,
-  .detailGrid {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .row[data-layout='quota'] {
@@ -1586,7 +1592,6 @@ button.lensCard {
   text-underline-offset: 3px;
   cursor: pointer;
   overflow-wrap: anywhere;
-  min-height: 36px;
 }
 
 .scopePicker {
@@ -1601,4 +1606,11 @@ button.lensCard {
   font: inherit;
   font-size: 14px;
   text-overflow: ellipsis;
+}
+
+// A bar keeps its share of the chart on a phone, where every other button is at least 44 px wide.
+@include mobile {
+  .chartDay {
+    min-width: 0;
+  }
 }

@@ -75,12 +75,12 @@ const labels = {
   'Connection failed · Retry': ['連線失敗，請重試', '连接失败，请重试', 'Нет соединения · повторите'],
   'Enable Quota Pilot': ['請啟用 Quota Pilot', '请启用 Quota Pilot', 'Включите Quota Pilot'],
   'Waiting for a fresh reading': ['等待更新讀數', '等待读数更新', 'Ожидание свежих данных'],
-  'All resting · may still start': ['全部暫停，仍可能啟動', '全部暂停，仍可能启动', 'Все отдыхают · запуск возможен'],
+  'All resting · may still start': ['全部暫停，仍可能啟動', '全部暂停，仍可能启动', 'Все на паузе · запуск возможен'],
   'None ready · may still start': ['暫無可用帳號，仍可能啟動', '暂无可用账号，仍可能启动', 'Нет готовых · запуск возможен'],
   'Earliest retry {0}': ['最早可於 {0} 重試', '最早可于 {0} 重试', 'Повтор не раньше {0}'],
   'Check again before starting': ['開始前請重新確認', '开始前请重新确认', 'Проверьте перед запуском'],
   'Rate limited': ['請求頻率受限', '请求频率受限', 'Ограничена частота'],
-  'Proxy cooldown': ['代理伺服器冷卻中', '代理服务器冷却中', 'Пауза прокси'],
+  'Proxy cooldown': ['Proxy 冷卻中', '代理冷却中', 'Пауза прокси'],
   'Quota used up': ['額度已用完', '额度已用完', 'Квота исчерпана'],
   'Reset time unknown': ['重設時間未知', '重置时间未知', 'Срок сброса неизвестен'],
   'No account ready': ['暫無可用帳號', '暂无可用账号', 'Нет готовых аккаунтов'],
@@ -111,7 +111,7 @@ const labels = {
   'Timed out': ['等候逾時', '等待超时', 'Время истекло'],
   'Switched by you': ['你已手動切換', '你已手动切换', 'Ваш выбор'],
   'Switched to {0}': ['已切換至 {0}', '已切换到 {0}', 'Переход на {0}'],
-  'the proxy did not offer {0}': ['代理伺服器未提供 {0}', '代理服务器未提供 {0}', 'Прокси не предложил {0}'],
+  'the proxy did not offer {0}': ['Proxy 未提供 {0}', '代理未提供 {0}', 'Прокси не предложил {0}'],
   'reason not recorded': ['未記錄原因', '未记录原因', 'Причина не записана'],
   'Moved while idle': ['閒置時切換', '空闲时切换', 'Смена при простое'],
   'Automatic return off': ['已關閉自動換回', '已关闭自动换回', 'Автовозврат выключен'],
@@ -142,7 +142,7 @@ const labels = {
   'quota unknown': ['額度未知', '额度未知', 'неизвестная квота'],
   'manual switch only': ['僅限手動切換', '仅限手动切换', 'только вручную'],
   'provider switching off': ['已關閉跨供應商切換', '已关闭跨供应商切换', 'смена провайдера отключена'],
-  'your choice in the band': ['在狀態列選擇', '在状态栏选择', 'выберите на панели'],
+  'your choice in the band': ['在額度列選擇', '在额度栏选择', 'выберите на панели'],
   'stops after step {0}': ['步驟 {0} 後停止', '步骤 {0} 后停止', 'остановка после шага {0}'],
   'No 5-hour limit': ['無 5 小時限制', '无 5 小时限制', 'Нет лимита на 5 ч'],
   'Conversations': ['對話數', '对话数', 'Диалоги'],
@@ -155,7 +155,7 @@ const labels = {
   'quota-band settings': ['quota-band 設定', 'quota-band 设置', 'Настройки quota-band'],
   'Quota pane opened.': ['已開啟額度面板。', '已打开额度面板。', 'Панель квот открыта.'],
   'Writing the handoff note…': ['正在撰寫摘要…', '正在撰写摘要…', 'Создаётся резюме…'],
-  'Show proxy accounts, 5-hour and weekly quota windows, and fallback routes': ['顯示代理伺服器帳號、5 小時與每週額度，以及替代模型順序', '显示代理服务器账号、5 小时与每周额度，以及替代模型顺序', 'Показать аккаунты прокси, квоты за 5 часов и неделю и порядок замены моделей'],
+  'Show proxy accounts, 5-hour and weekly quota windows, and fallback routes': ['顯示 proxy 帳號、5 小時與每週額度，以及替代模型順序', '显示代理账号、5 小时与每周额度，以及替代模型顺序', 'Показать аккаунты прокси, квоты за 5 часов и неделю и порядок замены моделей'],
   'Hand off to a new session: a note on this one is saved, it clears, and the new one starts from the note': ['交接到新對話：儲存這段對話的摘要並清除對話，再從摘要開始新對話', '交接到新对话：保存当前对话的摘要并清除对话，再从摘要开始新对话', 'Передать работу в новый диалог: резюме сохраняется, этот диалог очищается, новый начинается с резюме'],
   'Continue from this handoff note (saved at {0}):': ['請從這份交接摘要繼續（儲存於 {0}）：', '请从这份交接摘要继续（保存于 {0}）：', 'Продолжите с этого резюме (сохранено в {0}):'],
   'ctx': ['上下文', '上下文', 'конт.'],
@@ -174,6 +174,18 @@ export function translate(locale: Locale = 'en') {
 
 export type Translate = ReturnType<typeof translate>
 export const cells = (text: string) => text.replace(/[　-鿿！-｠]/g, '  ').length
+
+/** `parts` on one line of `room` cells, else broken only between them. */
+export function linesOf(parts: string[], room: number): string[] {
+  const lines: string[] = []
+  for (const part of parts) {
+    const last = lines.at(-1)
+    if (last !== undefined && cells(`${last} · ${part}`) <= room) lines[lines.length - 1] = `${last} · ${part}`
+    else lines.push(part)
+  }
+  return lines
+}
+
 export function duration(value: string, locale: Locale = 'en') {
   if (locale === 'en') return value
   if (value === 'now') return translate(locale)('now')

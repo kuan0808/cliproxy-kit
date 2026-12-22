@@ -2,7 +2,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import { C, barFill, fmtDuration, sev, spanOf, tiling } from './logic'
-import { cells, duration } from './copy'
+import { cells, duration, linesOf } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
 import { cacheCaption, foldedAct, meterCaption, usedPercent, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
@@ -59,7 +59,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   // -- one or two rows: while Claude works, or when the terminal is too narrow for tiles --
   if (f.empty || !tiled && f.compact) {
     const more = !f.empty && roomy ? { key: 'view-cards', label: t('more'), run: () => setView('cards') } : undefined
-    return <Box flexDirection="column">{top}{compactBand(els, f, false, more)}{below}</Box>
+    return <Box flexDirection="column">{top}{compactBand(els, f, width, false, more)}{below}</Box>
   }
 
   if (!tiled) {
@@ -186,14 +186,16 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   }
   const used = (m: Meter | undefined) => m ? figure(m.remaining, m.stale) : dim('—')
   const meterBar = (m: Meter | undefined) => (cells: number) => m ? usedBar(m.remaining, cells, m.stale ? C.dim : sev(m.remaining)) : bar(0, cells, C.track)
-  const caption = (text: string) => <Text color={text.includes(t('stale')) ? C.fg : C.dim}>{text}</Text>
+  // What the next tile says, broken only between its parts where it is too narrow for one line.
+  const folded = (text: string) => linesOf(text.split(' · '), tws[tiles.length]! - 4)
+  const caption = (text: string) => folded(text).map((line, n) => <Text key={`caption-${n}`} color={text.includes(t('stale')) ? C.fg : C.dim}>{line}</Text>)
   // A routed session's route goes with `back` beside it: the controls row has no room for both
   // `back` and `switch`, and `switch` stays, for another account or model.
   tiles.push(
     <Box key="account" width={tws[0]} paddingX={2} flexDirection="column" backgroundColor={C.tile}>
       <Box justifyContent="space-between">
         {cells(f.account) + cells(t('Account')) < tws[0]! - 4 ? dim(t('Account')) : null}
-        <Text bold color={C.fg}>{f.account}</Text>
+        <Box flexDirection="column">{folded(f.account).map((line, n) => <Text key={`account-${n}`} bold color={C.fg}>{line}</Text>)}</Box>
       </Box>
       {f.route
         ? (

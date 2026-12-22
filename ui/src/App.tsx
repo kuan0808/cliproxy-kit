@@ -266,35 +266,31 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       <header className={headerStyles.header}>
         <div className={headerStyles.copy}>
           <h1 className={headerStyles.title}>{t('quota_pilot.title')}</h1>
-          <p
-            className={headerStyles.meta}
-            style={
-              snapshot.status === 'unavailable' && view !== 'settings' ? { display: 'none' } : undefined
-            }
-          >
-            {live ? (
-              <>
-                <span className={sessions > 0 ? headerStyles.metaLoaded : headerStyles.metaMuted}>
-                  {t('quota_pilot.meta_sessions', { count: sessions })}
-                </span>
-                {attention > 0 && (
-                  <span className={headerStyles.metaAttention}>
-                    {t('quota_pilot.meta_attention', { count: attention })}
+          {/* A read that failed is said once, in the view, beside its Retry. */}
+          {snapshot.status !== 'unavailable' && (
+            <p className={headerStyles.meta}>
+              {live ? (
+                <>
+                  <span className={sessions > 0 ? headerStyles.metaLoaded : headerStyles.metaMuted}>
+                    {t('quota_pilot.meta_sessions', { count: sessions })}
                   </span>
-                )}
-                {resting > 0 && (
-                  <span className={headerStyles.metaResting}>
-                    {t('quota_pilot.meta_resting', { count: resting })}
-                  </span>
-                )}
-                <SnapshotAge generatedAtMs={live.generatedAtMs} />
-              </>
-            ) : (
-              <span className={headerStyles.metaMuted}>
-                {snapshot.status === 'loading' ? t('quota_ledger.source_loading') : t('quota_ledger.source_unavailable')}
-              </span>
-            )}
-          </p>
+                  {attention > 0 && (
+                    <span className={headerStyles.metaAttention}>
+                      {t('quota_pilot.meta_attention', { count: attention })}
+                    </span>
+                  )}
+                  {resting > 0 && (
+                    <span className={headerStyles.metaResting}>
+                      {t('quota_pilot.meta_resting', { count: resting })}
+                    </span>
+                  )}
+                  <SnapshotAge generatedAtMs={live.generatedAtMs} />
+                </>
+              ) : (
+                <span className={headerStyles.metaMuted}>{t('quota_ledger.source_loading')}</span>
+              )}
+            </p>
+          )}
         </div>
         <div className={headerStyles.actions}>
           <button
@@ -342,7 +338,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                 onChange={pickTab}
               />
             )}
-            {(types.length > 1 || search || view === 'settings') && <div className={pageStyles.search}>
+            {(types.length > 1 || search || (view === 'settings' && editor.status === 'ready')) && <div className={pageStyles.search}>
               <IconSearch size={16} className={pageStyles.searchIcon} aria-hidden="true" />
               <input
                 ref={searchRef}

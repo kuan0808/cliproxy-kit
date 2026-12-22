@@ -120,6 +120,12 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   gap: 8px 14px;
 }
 
+.scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
 .name {
   display: flex;
   align-items: center;
@@ -459,20 +465,6 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 .accountSeen {
   margin-left: 8px;
   color: var(--text-secondary);
-}
-
-.method {
-  font-size: 12.5px;
-  line-height: 1.65;
-  color: var(--text-secondary);
-
-  summary {
-    cursor: pointer;
-  }
-
-  p {
-    margin: 8px 0 0;
-  }
 }
 
 /* ---------- narrow ---------- */

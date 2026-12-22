@@ -69,21 +69,21 @@ fail() {
   case ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} in
     zh_TW*|zh-TW*|zh_Hant*|zh-Hant*)
       case $2 in
-        NO_PROXY_URL) error="請檢查代理伺服器網址。"; help="請設定 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。" ;;
+        NO_PROXY_URL) error="請檢查 proxy 網址。"; help="請設定 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。" ;;
         KEY_OVER_HTTP) error="${shown:-} · 連線未加密。"; help="請使用 HTTPS。" ;;
         KEY_NOT_ACCEPTED) error="${shown:-} · 先傳一則訊息，或檢查登入"; help="這把金鑰的第一個請求獲接受後，就會顯示額度。傳送訊息後若仍未顯示，請檢查用戶端登入。" ;;
-        POOL_V2_UNAVAILABLE) error="${window:+$window · }無法檢查讀值。"; help="請安裝 Python 3。" ;;
-        POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }此時段沒有有效讀值。"; help="請檢查代理伺服器網址並啟用 Quota Pilot。" ;;
-        *) error="${shown:-} · 無法取得讀值。"; help="請檢查代理伺服器網址並啟用 Quota Pilot。" ;;
+        POOL_V2_UNAVAILABLE) error="${window:+$window · }無法檢查讀數。"; help="請安裝 Python 3。" ;;
+        POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }此時段沒有有效讀數。"; help="請檢查 proxy 網址並啟用 Quota Pilot。" ;;
+        *) error="${shown:-} · 無法取得讀數。"; help="請檢查 proxy 網址並啟用 Quota Pilot。" ;;
       esac ;;
     zh*)
       case $2 in
-        NO_PROXY_URL) error="请检查代理服务器地址。"; help="请设置 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。" ;;
+        NO_PROXY_URL) error="请检查代理地址。"; help="请设置 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。" ;;
         KEY_OVER_HTTP) error="${shown:-} · 连接未加密。"; help="请使用 HTTPS。" ;;
         KEY_NOT_ACCEPTED) error="${shown:-} · 先发一条消息，或检查登录"; help="此密钥的首个请求被接受后，就会显示额度。发送消息后若仍未显示，请检查客户端登录。" ;;
         POOL_V2_UNAVAILABLE) error="${window:+$window · }无法检查读数。"; help="请安装 Python 3。" ;;
-        POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }该时段没有有效读数。"; help="请检查代理服务器地址并启用 Quota Pilot。" ;;
-        *) error="${shown:-} · 无法获取读数。"; help="请检查代理服务器地址并启用 Quota Pilot。" ;;
+        POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }该时段没有有效读数。"; help="请检查代理地址并启用 Quota Pilot。" ;;
+        *) error="${shown:-} · 无法获取读数。"; help="请检查代理地址并启用 Quota Pilot。" ;;
       esac ;;
     ru*)
       case $2 in

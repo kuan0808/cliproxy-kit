@@ -5,7 +5,6 @@ import type {
   QuotaPilotUsage,
   QuotaPilotUsageAccount,
   QuotaPilotUsageProject,
-  QuotaPilotWindow,
 } from '@/types';
 
 /** "<0.1%", "4.2%", "52%": a share with one decimal while it is small. */
@@ -42,7 +41,9 @@ export function formatDayTime(ms: number, locale?: string): string {
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-  }).format(nearestMinute(ms));
+  })
+    .format(nearestMinute(ms))
+    .replace('） ', '）'); // a full-width bracket carries its own space
 }
 
 /** Day and weekday, e.g. "10/10 週六". */
@@ -173,21 +174,9 @@ function windowDuration(seconds: number, locale?: string) {
   );
 }
 
-export function readingLabel(
-  t: TFunction,
-  reading: NonNullable<QuotaPilotWindow['reading']>,
-  locale?: string
-): string {
-  const { family, durationSeconds, coverage } = reading;
-  const status = coverage === 'stale' ? 'stale_status' : coverage;
-  return [
-    family ? modelOf(family) : t('quota_ledger.account'),
-    windowDuration(durationSeconds, locale),
-    t(`quota_ledger.${status}`),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
+/** "Resets in 8 minutes", "Resets Fri, 12/25, 02:27"; Chinese joins its own words: 「8 分鐘後重設」. */
+export const resetsText = (t: TFunction, when: string) =>
+  t('quota_usage.resets_at', { when }).replace(/(\p{Script=Han}) (?=\p{Script=Han})/u, '$1');
 
 /** Meter colour by how much is used. */
 export const usedLevel = (used: number) => (used >= 0.9 ? 'high' : used >= 0.7 ? 'mid' : undefined);

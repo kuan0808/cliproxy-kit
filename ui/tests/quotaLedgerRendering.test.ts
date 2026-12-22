@@ -29,6 +29,14 @@ beforeAll(async () => {
   await i18n.changeLanguage('en');
 });
 
+/** The small lines on a reading: its state when out of the ordinary, and its age. */
+const ages = (markup: string) =>
+  markup
+    .split('<span class="age">')
+    .slice(1)
+    .map((part) => part.slice(0, /^[^<]*<span/.test(part) ? part.indexOf('</span></span>') : part.indexOf('</span>')))
+    .map((part) => part.replace(/<[^>]+>/g, ''));
+
 describe('QuotaLedger rendering', () => {
   test('an 8h limit uses the local long hour unit in headings, meters and reasons', async () => {
     const result = normalizeQuotaPilotSnapshot({
@@ -68,7 +76,6 @@ describe('QuotaLedger rendering', () => {
         expect(card).toContain(`<span>${hours}</span>`);
         expect(card).toContain(`data-label="${hours}"`);
         expect(card).toContain(`>${hours} </span>100%`);
-        expect(card).toContain(` · ${hours} · `);
         expect(card).toContain(reason.replace('{hours}', hours));
       }
     } finally {
@@ -128,9 +135,13 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('>Edu plus</span>');
     expect(markup).toContain('Weekly </span>25%');
     expect(markup).toContain('30-day Astra </span>90%');
-    expect(markup).toContain('>Account · 7 days · Measured');
-    expect(markup).toContain('Account · 8 hours · Confirming');
-    expect(markup).toContain('>Astra · 30 days · Stale');
+    // The column names the window; a line under the bar only says what is not an ordinary reading.
+    expect(ages(markup)).toEqual([
+      'Updated 3 min ago',
+      'Stale Updated 3 min ago',
+      'Stale',
+      'Confirming',
+    ]);
     expect(markup).toContain('Credits · 42.5 left');
     expect(markup).not.toContain('0001');
     try {
@@ -151,7 +162,7 @@ describe('QuotaLedger rendering', () => {
         const renderAt = (now: number) =>
           render({ snapshot: { status: 'live', snapshot: result, failure: null }, now });
         const card = renderAt(NOW_MS);
-        expect(card).toContain(` · ${visible}</span>`);
+        expect(card).toContain(`<span class="age">${visible}</span>`);
         expect(card).toContain(`${visible} <span class="ageValue">${age}</span>`);
         expect(card).toContain(`<span class="srOnly"> ${spoken}</span>`);
         for (const [elapsed, expected] of [
@@ -248,25 +259,25 @@ describe('QuotaLedger rendering', () => {
       },
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: fell, failure: null } });
-    expect(markup).toContain('2 sessions run claude-opus-5-5 while claude-fable-5-2 is used up');
+    expect(markup).toContain('2 sessions run Opus 5.5 while Fable 5.2 is used up');
     expect(markup).toContain(
       '<span>When a Claude model starting with claude-fable is used up:</span>' +
-        '<span class="footItem">1. claude-opus-5-5 (Claude)</span>' +
-        '<span class="footItem">2. gpt-6-sol (Codex), your choice in the band</span>'
+        '<span>1. Opus 5.5 (Claude)</span>' +
+        '<span>2. gpt-6-sol (Codex), your choice in the band</span>'
     );
     expect(markup).toContain(
       '<span>When any Claude model is used up:</span>' +
-        '<span class="footItem">1. gpt-6-sol (Codex), your choice in the band</span>'
+        '<span>1. gpt-6-sol (Codex), your choice in the band</span>'
     );
-    expect(markup).toContain('<span>When claude-opus-5-5 (Claude) is used up:</span>');
+    expect(markup).toContain('<span>When Opus 5.5 (Claude) is used up:</span>');
     expect(markup).not.toMatch(/claude:\*|claude-fable\*/);
     try {
       await i18n.changeLanguage('zh-TW');
       const zh = render({ snapshot: { status: 'live', snapshot: fell, failure: null } });
       expect(zh).toContain(
         '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
-          '<span class="footItem">1. claude-opus-5-5（Claude）</span>' +
-          '<span class="footItem">2. gpt-6-sol（Codex），在額度列由你選擇</span>'
+          '<span>1. Opus 5.5（Claude）</span>' +
+          '<span>2. gpt-6-sol（Codex），在額度列由你選擇</span>'
       );
       expect(zh).toContain('<span>任何 Claude 模型用完時：</span>');
     } finally {
@@ -293,7 +304,7 @@ describe('QuotaLedger rendering', () => {
       },
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: stopped, failure: null } });
-    expect(markup).toContain('>1. claude-opus-5-5 (Claude) · Skipped · no account serves this model<');
+    expect(markup).toContain('>1. Opus 5.5 (Claude) · Skipped · no account serves this model<');
     expect(markup).toContain('>2. gpt-6-sol (Codex) · Stops · accounts unverified<');
   });
 
@@ -311,7 +322,7 @@ describe('QuotaLedger rendering', () => {
       },
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: backup, failure: null } });
-    expect(markup).toContain('<span class="footItem">2. claude-sonnet-5-5 (Claude)');
+    expect(markup).toContain('<span>2. Sonnet 5.5 (Claude)');
     expect(markup).not.toContain('Won’t run');
   });
 
@@ -331,15 +342,15 @@ describe('QuotaLedger rendering', () => {
     })!;
     const markup = () => render({ snapshot: { status: 'live', snapshot: ended, failure: null } });
     expect(markup()).toContain(
-      '<span class="footItem">1. claude-opus-5-5 (Claude) · Stops · quota unknown</span>' +
-        '<span class="footItem">2. claude-sonnet-5-5 (Claude) · Won’t run after step 1</span>' +
-        '<span class="footItem">3. gpt-6-sol (Codex) · Won’t run after step 1</span>'
+      '<span>1. Opus 5.5 (Claude) · Stops · quota unknown</span>' +
+        '<span>2. Sonnet 5.5 (Claude) · Won’t run after step 1</span>' +
+        '<span>3. gpt-6-sol (Codex) · Won’t run after step 1</span>'
     );
     try {
       await i18n.changeLanguage('zh-TW');
       expect(markup()).toContain(
-        '<span class="footItem">2. claude-sonnet-5-5（Claude） · 第 1 步後不再嘗試</span>' +
-          '<span class="footItem">3. gpt-6-sol（Codex） · 第 1 步後不再嘗試</span>'
+        '<span>2. Sonnet 5.5（Claude） · 第 1 步後不再嘗試</span>' +
+          '<span>3. gpt-6-sol（Codex） · 第 1 步後不再嘗試</span>'
       );
     } finally {
       await i18n.changeLanguage('en');
@@ -362,19 +373,19 @@ describe('QuotaLedger rendering', () => {
     const markup = (offer: string) =>
       render({ snapshot: { status: 'live', snapshot: withOffer(offer), failure: null } });
     expect(markup('used_up')).toContain(
-      '<span class="footItem">1. gpt-6-sol (Codex), used up for now</span>'
+      '<span>1. gpt-6-sol (Codex), used up for now</span>'
     );
     expect(markup('used_up')).not.toContain('your choice in the band');
     expect(markup('offered')).toContain(
-      '<span class="footItem">1. gpt-6-sol (Codex), your choice in the band</span>'
+      '<span>1. gpt-6-sol (Codex), your choice in the band</span>'
     );
     try {
       await i18n.changeLanguage('zh-TW');
       expect(markup('used_up')).toContain(
-        '<span class="footItem">1. gpt-6-sol（Codex），目前已用完</span>'
+        '<span>1. gpt-6-sol（Codex），目前已用完</span>'
       );
       expect(markup('offered')).toContain(
-        '<span class="footItem">1. gpt-6-sol（Codex），在額度列由你選擇</span>'
+        '<span>1. gpt-6-sol（Codex），在額度列由你選擇</span>'
       );
     } finally {
       await i18n.changeLanguage('en');
@@ -399,9 +410,9 @@ describe('QuotaLedger rendering', () => {
     const markup = render({ snapshot: { status: 'live', snapshot: unoffered, failure: null } });
     expect(markup).toContain(
       '<span>When a Claude model starting with claude-fable is used up:</span>' +
-        '<span class="footItem">1. claude-opus-5-5 (Claude)</span>' +
-        '<span class="footItem">2. gpt-6-sol (Codex) · Skipped · provider switching off</span>' +
-        '<span class="footItem">3. claude-sonnet-5-5 (Claude)</span>'
+        '<span>1. Opus 5.5 (Claude)</span>' +
+        '<span>2. gpt-6-sol (Codex) · Skipped · provider switching off</span>' +
+        '<span>3. Sonnet 5.5 (Claude)</span>'
     );
     expect(markup).not.toContain('your choice in the band');
     try {
@@ -409,9 +420,9 @@ describe('QuotaLedger rendering', () => {
       const zh = render({ snapshot: { status: 'live', snapshot: unoffered, failure: null } });
       expect(zh).toContain(
         '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
-          '<span class="footItem">1. claude-opus-5-5（Claude）</span>' +
-          '<span class="footItem">2. gpt-6-sol（Codex） · 略過，跨供應商切換設為「關閉」</span>' +
-          '<span class="footItem">3. claude-sonnet-5-5（Claude）</span>'
+          '<span>1. Opus 5.5（Claude）</span>' +
+          '<span>2. gpt-6-sol（Codex） · 略過，跨供應商切換設為「關閉」</span>' +
+          '<span>3. Sonnet 5.5（Claude）</span>'
       );
       expect(zh).not.toContain('在額度列由你選擇');
     } finally {
@@ -676,8 +687,8 @@ describe('QuotaLedger rendering', () => {
   test('a reset says how long from now within a day and the day beyond, the other form on hover', () => {
     const markup = render();
     // a's week resets in 11 hours, b's in 6 days: both forms carry the weekday.
-    expect(markup).toContain('title="Sun, 10/4, 12:00">in 11 hours<');
-    expect(markup).toContain('title="in 6 days">Sat, 10/10, 00:00<');
+    expect(markup).toContain('title="Sun, 10/4, 12:00">Resets in 11 hours<');
+    expect(markup).toContain('title="in 6 days">Resets Sat, 10/10, 00:00<');
   });
 });
 
@@ -694,14 +705,14 @@ describe('when a pool runs out', () => {
 
   test('the total says it per window; a provider of one account says it on that account', () => {
     const markup = render({ lasting });
-    expect(markup).toContain('>Estimated end Tue, 10/6, 12:00<');
+    expect(markup).toContain('>Runs out around Tue, 10/6, 12:00<');
     expect(markup).toContain('>Lasts past Sun, 10/11, 00:00<');
     // Codex holds one account, so it has no total row: the account's own row says it.
     const codex = markup.slice(markup.indexOf('aria-label="Codex"'));
-    expect(codex).toContain('>Estimated end Thu, 10/8, 06:00<');
+    expect(codex).toContain('>Runs out around Thu, 10/8, 06:00<');
     expect(codex).not.toContain('poolRow');
     // A search that shows one of two accounts does not make it the provider's only one.
-    expect(render({ lasting, search: 'bob@' })).not.toContain('Estimated end Tue, 10/6');
+    expect(render({ lasting, search: 'bob@' })).not.toContain('Runs out around Tue, 10/6');
   });
 
   test("a total of some of the provider's accounts does not say when all of them run out", () => {
@@ -724,11 +735,11 @@ describe('when a pool runs out', () => {
     };
     const all = render({ lasting, snapshot: three });
     expect(all).toContain('>3 accounts<');
-    expect(all).toContain('>Estimated end Tue, 10/6, 12:00<');
+    expect(all).toContain('>Runs out around Tue, 10/6, 12:00<');
     // A search that keeps two of the three: their total, without the provider's run-out.
     const two = render({ lasting, snapshot: three, search: 'example.com' });
     expect(two).toContain('>2 accounts<');
-    expect(two).not.toContain('Estimated end Tue, 10/6');
+    expect(two).not.toContain('Runs out around Tue, 10/6');
     expect(two).not.toContain('Lasts past Sun, 10/11');
   });
 
@@ -743,7 +754,7 @@ describe('when a pool runs out', () => {
       const button = (text: string) =>
         [...page.host.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
       await page.run(() => button('Lasts past').click());
-      await page.run(() => button('Estimated end Thu').click());
+      await page.run(() => button('Runs out around Thu').click());
       expect(onOpenForecast.mock.calls).toEqual([['7d_fable', 'claude'], ['7d', 'codex']]);
       page.unmount();
     });
@@ -827,8 +838,7 @@ describe('what the plugin is still confirming or could not read', () => {
     });
     expect(markup).toContain(`>Weekly </span>37%${staleMark}`);
     expect(markup).toContain('<strong>69%</strong><span>2 of 2 read · Stale');
-    expect(markup).toContain('Account · 7 days · Confirming');
-    expect(markup).toContain('Updated 30 min ago');
+    expect(ages(markup)).toContain('Stale Updated 30 min ago');
     expect(markup).toContain('>Reset estimated · ≤ 4 min<');
     expect(markup).toContain('Reported use fell to 0%.');
     expect(markup).toContain('Awaiting confirmation.');
@@ -841,7 +851,9 @@ describe('what the plugin is still confirming or could not read', () => {
 
   test('a fresh week awaiting confirmation keeps its figure without a stale marker', () => {
     const markup = weeklyWith({ ...scoped, coverage: 'confirming', confirming });
-    expect(markup).toContain('Account · 7 days · Confirming');
+    // The countdown beside the figure says it; the line below adds nothing.
+    expect(ages(markup)).not.toContain('Confirming');
+    expect(ages(markup)).not.toContain('Stale');
     expect(markup).toContain('>Weekly </span>37%</span>');
     expect(markup).toContain('>Reset estimated · ≤ 4 min<');
   });
@@ -850,7 +862,7 @@ describe('what the plugin is still confirming or could not read', () => {
     for (const fields of [{ coverage: 'stale' }, { stale: true }]) {
       const markup = weeklyWith({ ...scoped, ...fields });
       expect(markup).toContain(`>Weekly </span>37%${staleMark}`);
-      expect(markup).toContain('Account · 7 days · Stale');
+      expect(ages(markup).filter((age) => age === 'Stale')).toHaveLength(1);
       expect(markup).toContain(
         'The last valid reading may be too old, or the latest reading may be invalid.'
       );
@@ -861,8 +873,7 @@ describe('what the plugin is still confirming or could not read', () => {
   test('missing or invalid coverage cannot label a scoped reading as measured', () => {
     for (const coverage of [undefined, null, 'future', ' measured ', ['measured']]) {
       const markup = weeklyWith({ ...scoped, coverage });
-      expect(markup).toContain('Account · 7 days · Unknown');
-      expect(markup).not.toContain('Account · 7 days · Measured');
+      expect(ages(markup).filter((age) => age.startsWith('Unconfirmed'))).toHaveLength(1);
     }
   });
 

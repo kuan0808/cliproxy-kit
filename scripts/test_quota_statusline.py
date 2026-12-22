@@ -264,7 +264,7 @@ warning['session'].pop('next_auth_id')
 warning['session']['reminder']['valid_until'] = iso(-1)
 warning['pool'] = {'codex': {'credentials': [dict(cred(X, 'x•••', -180), incomplete=True, stale_coverage=True)]}}
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-check('80% used · Incomplete · stale · 13 min ago' in words and 'Low quota' not in words, f'partial quota: {words}')
+check('80% used · incomplete · stale · 13 min ago' in words and 'Low quota' not in words, f'partial quota: {words}')
 
 warning['pool']['codex']['credentials'][0]['windows'][1]['coverage'] = 'confirming'
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))

@@ -8,6 +8,7 @@ import { Navigation } from '@/features/quota/visit';
 import { buildLedger } from '@/features/quota/ledgerModel';
 import { SessionDetailView, UsageTable } from '@/features/quota/components/QuotaUsageTable';
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { compileString } from 'sass';
 import { refreshMessage, refreshUsage, useUsageVersion } from '@/features/quota/usageRefresh';
 import {
@@ -275,6 +276,12 @@ describe('usage report', () => {
     expect(detail.buckets).toMatchObject([{ atMs: NOW_MS, weight: 3, requests: 2, quota: {} }]);
     expect(detail.accounts[0].provider).toBe('claude');
     expect(normalizeQuotaPilotUsageSession({})).toBeNull();
+  });
+
+  test('a Chinese date sets the time right after its bracket', () => {
+    const saturday = new Date(2026, 9, 10, 8).getTime();
+    expect(formatDayTime(saturday, 'zh-TW')).toBe('10/10（週六）08:00');
+    expect(formatDayTime(saturday, 'en')).toBe('Sat, 10/10, 08:00');
   });
 
   test('formats shares, rates, tokens and model names', () => {
@@ -1919,8 +1926,10 @@ describe("the tokens-only table's own layout", () => {
   test("stacks a project's name over its sources only where no quota is read", async () => {
     const scss = readFileSync('src/features/quota/components/QuotaUsage.module.scss', 'utf8');
     const style = document.createElement('style');
+    const file = pathToFileURL('src/features/quota/components/QuotaUsage.module.scss');
     style.textContent = compileString(`@use "variables.scss" as *;\n${scss}`, {
       loadPaths: ['src/styles'],
+      importer: { findFileUrl: (path) => new URL(path, file) },
     }).css;
     document.head.append(style);
     const layout = async (tokensOnly: boolean) => {

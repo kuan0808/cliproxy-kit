@@ -10,7 +10,7 @@ import { compareProviders, observedQuota, usageOnlyNote } from '../ledgerModel';
 import { useQuotaPilotPick, type QuotaPilotPickState } from '../hooks/useQuotaPilotPick';
 import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
 import { inPickOrder, modelChoice, parseModelChoice, previewedSession } from '../pickModel';
-import { rankParts, sessionOption, type NameOfRow } from '../pickText';
+import { fallbackSource, rankParts, sessionOption, type NameOfRow } from '../pickText';
 import { settingsNotice } from '../settingsNotice';
 import * as drafts from '../settingsDraft';
 import { failureText, modelName } from '../usageFormat';
@@ -969,7 +969,7 @@ function Replacements({
         ? t('quota_settings.rule_own', { model: own })
         : t('quota_settings.rule_empty', { model: own })
       : rule.kind === 'inherited'
-        ? t('quota_settings.rule_inherited', { pattern: rule.key })
+        ? t('quota_settings.rule_inherited', { pattern: fallbackSource(t, rule.key) })
         : t('quota_settings.rule_none', { model: own });
 
   return (
@@ -1000,14 +1000,18 @@ function Replacements({
       </div>
       {!!comparison?.shadowed.length && (
         <p className={styles.muted}>
-          {t('quota_settings.shadowed', { rules: comparison.shadowed.join(', ') })}
+          {t('quota_settings.shadowed', {
+            rules: comparison.shadowed
+              .map((key) => fallbackSource(t, key))
+              .join(t('quota_usage.list_separator')),
+          })}
         </p>
       )}
       {shared.length > 0 && (
         <p className={styles.muted}>
           {t('quota_settings.rule_shared', {
-            pattern: rule.key,
-            models: shared.map(modelName).join(', '),
+            pattern: fallbackSource(t, rule.key),
+            models: shared.map(modelName).join(t('quota_usage.list_separator')),
           })}
         </p>
       )}

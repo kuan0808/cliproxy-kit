@@ -56,10 +56,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · hung for 2m 15s',
       'eventFailure: Opus 5.5 · d••• · lost its connection',
-      'eventFailure: Opus 5.5 · d••• · retry 61s later service error (529)',
+      'eventFailure: Opus 5.5 · d••• · retry 61s later found the service busy',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · service error (529)',
+      'eventFailure: Sonnet 5.5 · d••• · found the service busy',
       'eventFailure: Opus 5.5 · d••• · cannot serve Opus 5.5',
       'plain: Opus 5.5 · switched to k•••: d••• cannot serve Opus 5.5',
     ],
@@ -79,10 +79,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · 2 分 15 秒沒有回應',
       'eventFailure: Opus 5.5 · d••• · 連線中斷',
-      'eventFailure: Opus 5.5 · d••• · 61 秒後重試，服務錯誤（529）',
+      'eventFailure: Opus 5.5 · d••• · 61 秒後重試，服務忙碌中',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · 服務錯誤（529）',
+      'eventFailure: Sonnet 5.5 · d••• · 服務忙碌中',
       'eventFailure: Opus 5.5 · d••• · 無法使用 Opus 5.5',
       'plain: Opus 5.5 · 切換到 k•••：d••• 無法使用 Opus 5.5',
     ],
@@ -102,10 +102,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · 2 分 15 秒没有响应',
       'eventFailure: Opus 5.5 · d••• · 连接中断',
-      'eventFailure: Opus 5.5 · d••• · 61 秒后重试，服务错误（529）',
+      'eventFailure: Opus 5.5 · d••• · 61 秒后重试，服务繁忙',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · 服务错误（529）',
+      'eventFailure: Sonnet 5.5 · d••• · 服务繁忙',
       'eventFailure: Opus 5.5 · d••• · 无法使用 Opus 5.5',
       'plain: Opus 5.5 · 切换到 k•••：d••• 无法使用 Opus 5.5',
     ],
@@ -116,8 +116,8 @@ const EXPECTED: Record<
       'eventKept: Opus 5.5 · k••• · 61 秒后重试成功',
     ],
     s10: [
-      'plain: Opus 5.5 · 切换到 k•••：d••• 2 分 15 秒没有响应，proxy 因此没有提供它',
-      'plain: Opus 5.5 · 切换到 d•••：k••• 无法使用 Sonnet 5.5，proxy 因此没有提供它',
+      'plain: Opus 5.5 · 切换到 k•••：d••• 2 分 15 秒没有响应，代理因此没有提供它',
+      'plain: Opus 5.5 · 切换到 d•••：k••• 无法使用 Sonnet 5.5，代理因此没有提供它',
     ],
   },
   ru: {
@@ -125,10 +125,10 @@ const EXPECTED: Record<
     s7: [
       'eventFailure: Opus 5.5 · d••• · 2 мин 15 с без ответа',
       'eventFailure: Opus 5.5 · d••• · соединение потеряно',
-      'eventFailure: Opus 5.5 · d••• · повтор через 61 с: ошибка сервиса (529)',
+      'eventFailure: Opus 5.5 · d••• · повтор через 61 с: сервис занят',
     ],
     s8: [
-      'eventFailure: Sonnet 5.5 · d••• · ошибка сервиса (529)',
+      'eventFailure: Sonnet 5.5 · d••• · сервис занят',
       'eventFailure: Opus 5.5 · d••• · не обслуживает Opus 5.5',
       'plain: Opus 5.5 · переключено на k•••: d••• не обслуживает Opus 5.5',
     ],
@@ -241,10 +241,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'status',
     [event({ cause: 'overloaded', status: 529 })],
     {
-      en: 'service error (529)',
-      'zh-TW': '服務錯誤（529）',
-      'zh-CN': '服务错误（529）',
-      ru: 'ошибка сервиса (529)',
+      en: 'found the service busy',
+      'zh-TW': '服務忙碌中',
+      'zh-CN': '服务繁忙',
+      ru: 'сервис занят',
     },
   ],
   [
@@ -266,10 +266,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'sign-in',
     [event({ cause: 'sign-in', status: 401 })],
     {
-      en: 'sign-in refused (401)',
-      'zh-TW': '登入遭拒（401）',
-      'zh-CN': '登录被拒（401）',
-      ru: 'вход отклонён (401)',
+      en: 'refused sign-in',
+      'zh-TW': '登入遭拒',
+      'zh-CN': '登录被拒',
+      ru: 'вход отклонён',
     },
   ],
   [
@@ -299,10 +299,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
       event({ event: 'retry', sinceFirstMs: 61_000, cause: 'overloaded', status: 529 }),
     ],
     {
-      en: 'retry 61s later failed (529)',
-      'zh-TW': '61 秒後重試，失敗（529）',
-      'zh-CN': '61 秒后重试，失败（529）',
-      ru: 'повтор через 61 с: ошибка (529)',
+      en: 'retry 61s later failed',
+      'zh-TW': '61 秒後重試，失敗',
+      'zh-CN': '61 秒后重试，失败',
+      ru: 'повтор через 61 с: сбой',
     },
   ],
   [
@@ -374,7 +374,7 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
       en: 'switched to k•••: d••• resting after 2 failures',
       'zh-TW': '切換到 k•••：d••• 失敗 2 次，暫停使用',
       'zh-CN': '切换到 k•••：d••• 失败 2 次，暂停使用',
-      ru: 'переключено на k•••: d••• в резерве после 2 сбоев',
+      ru: 'переключено на k•••: d••• на паузе после 2 сбоев',
     },
   ],
   [
@@ -383,7 +383,7 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     {
       en: 'switched to k•••: the proxy left d••• out; no failure recorded',
       'zh-TW': '切換到 k•••：proxy 沒有提供 d•••，沒有記錄到失敗',
-      'zh-CN': '切换到 k•••：proxy 没有提供 d•••，没有记录到失败',
+      'zh-CN': '切换到 k•••：代理没有提供 d•••，没有记录到失败',
       ru: 'переключено на k•••: прокси пропустил d•••; сбой не записан',
     },
   ],
@@ -391,10 +391,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'move: left out after its refusal',
     [moved('left-out', { kind: 'sign-in', status: 401 })],
     {
-      en: 'switched to k•••: d••• sign-in refused (401); the proxy left it out',
-      'zh-TW': '切換到 k•••：d••• 登入遭拒（401），proxy 因此沒有提供它',
-      'zh-CN': '切换到 k•••：d••• 登录被拒（401），proxy 因此没有提供它',
-      ru: 'переключено на k•••: d••• вход отклонён (401); прокси его пропустил',
+      en: 'switched to k•••: d••• refused sign-in; the proxy left it out',
+      'zh-TW': '切換到 k•••：d••• 登入遭拒，proxy 因此沒有提供它',
+      'zh-CN': '切换到 k•••：d••• 登录被拒，代理因此没有提供它',
+      ru: 'переключено на k•••: d••• вход отклонён; прокси его пропустил',
     },
   ],
   [
@@ -451,10 +451,10 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     'move: sign-in',
     [moved('sign-in', { kind: 'sign-in', status: 401 })],
     {
-      en: 'switched to k•••: d••• sign-in refused (401)',
-      'zh-TW': '切換到 k•••：d••• 登入遭拒（401）',
-      'zh-CN': '切换到 k•••：d••• 登录被拒（401）',
-      ru: 'переключено на k•••: d••• вход отклонён (401)',
+      en: 'switched to k•••: d••• refused sign-in',
+      'zh-TW': '切換到 k•••：d••• 登入遭拒',
+      'zh-CN': '切换到 k•••：d••• 登录被拒',
+      ru: 'переключено на k•••: d••• вход отклонён',
     },
   ],
   [

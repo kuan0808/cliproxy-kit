@@ -14,7 +14,25 @@
   scrollbar-gutter: stable;
 }
 
+// The panel's mobile layout: whatever a control looks like, a finger gets 44 px either way. The bars
+// of a chart keep their width (QuotaUsage.module.scss); the table under them says the same.
+:root[data-mobile] {
+  button,
+  select,
+  summary,
+  input:not([type='checkbox'], [type='radio']) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  summary {
+    padding-block: max(0px, calc((44px - 1lh) / 2));
+  }
+}
+
 body {
+  // No last line of one character or one short word.
+  text-wrap: pretty;
   background-color: var(--bg-secondary);
   color: var(--text-primary);
   transition:

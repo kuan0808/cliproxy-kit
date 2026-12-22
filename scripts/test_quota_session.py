@@ -206,7 +206,7 @@ grouped['pool']['claude']['credentials'][1].update(same_as=A, incomplete=True, s
     limiting_window='5h', windows=[dict(kind='5h', remaining=.625, observed_at=iso(-2))])
 answers[BASE+'session'] = (200, grouped)
 code, out, err = run('show', '--session', SESSION)
-check(code == 0 and '38% used' in out and 'Incomplete' in out and 'stale' in out and
+check(code == 0 and '38% used' in out and 'incomplete' in out and 'stale' in out and
       [line.split(' · ')[-1] for line in out.splitlines() if 'quota-session switch' in line] ==
       [f"quota-session switch {C} --session '{SESSION}'"], f'only the other reporting group: {out!r}')
 code, out, err = run('switch', A, '--session', SESSION, tty_answer=b'y\n')
@@ -339,7 +339,7 @@ for past, shown in [(37, minute + 60), (0, minute)]:
     for lang, prefix in [('en_US', 'All resting · may still start · Earliest retry'),
                          ('zh_TW', '全部暫停，仍可能啟動 · 最早可於'),
                          ('zh_CN', '全部暂停，仍可能启动 · 最早可于'),
-                         ('ru_RU', 'Все отдыхают · запуск возможен · Повтор не раньше')]:
+                         ('ru_RU', 'Все на паузе · запуск возможен · Повтор не раньше')]:
         code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
         want = f'{prefix} {clock}'
         check(want in out and 'nothing was sent' not in out.lower(), f'{lang} +{past}s: {out!r}')

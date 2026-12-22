@@ -114,7 +114,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   const top = [f.top, f.under, f.extra].flatMap(row => row ? [rowCard(els, row, site.bodyColumns, t('working…'))] : [])
 
   if (f.empty || strip && f.compact) {
-    return frame('band', [...top, compactBand(els, f, true, f.empty ? undefined : expand)])
+    return frame('band', [...top, compactBand(els, f, site.bodyColumns, true, f.empty ? undefined : expand)])
   }
 
   if (strip) {

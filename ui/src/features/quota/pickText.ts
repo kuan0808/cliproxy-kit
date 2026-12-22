@@ -475,5 +475,5 @@ export function fallbackSource(t: TFunction, from: string) {
   if (pattern === '*') return t('quota_ledger.fallback_source_any', { provider });
   return pattern.endsWith('*')
     ? t('quota_ledger.fallback_source_prefix', { prefix: pattern.slice(0, -1), provider })
-    : t('quota_ledger.fallback_source_model', { model: pattern, provider });
+    : t('quota_ledger.fallback_source_model', { model: modelName(pattern), provider });
 }

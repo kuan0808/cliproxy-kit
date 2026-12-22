@@ -25,7 +25,7 @@ export function waitText(t: TFunction, ms: number): string {
     : t('quota_usage.event_wait_h', { h: m / 60 });
 }
 
-/** What a failure did: "hung for 2m 15s", "returned HTTP 529" ("again" when the one before did too). */
+/** What a failure did: "hung for 2m 15s", "hit a service error" ("failed" when the one before did too). */
 function failureText(
   t: TFunction,
   f: { kind: string; status: number; waitMs: number; answered?: boolean; model?: string },
@@ -42,9 +42,7 @@ function failureText(
     case 'rate':
       return t('quota_usage.event_rate');
     case 'sign-in':
-      return f.status
-        ? t('quota_usage.event_sign_in', { status: f.status })
-        : t('quota_usage.event_sign_in_plain');
+      return t('quota_usage.event_sign_in');
     case 'model':
       return t('quota_usage.event_model', { model: modelName(f.model || model) });
     case 'request':
@@ -57,9 +55,9 @@ function failureText(
           }
         );
   }
-  const status = f.status || (f.kind === 'overloaded' ? 529 : 0);
-  if (!status) return t('quota_usage.event_failed');
-  return t(again ? 'quota_usage.event_status_again' : 'quota_usage.event_status', { status });
+  if (again) return t('quota_usage.event_failed');
+  if (f.kind === 'overloaded' || f.status === 529) return t('quota_usage.event_busy');
+  return t(f.status >= 500 ? 'quota_usage.event_error' : 'quota_usage.event_failed');
 }
 
 /** A quota or idle move's reading, "d••• weekly quota used up", from the plugin's English reason. */

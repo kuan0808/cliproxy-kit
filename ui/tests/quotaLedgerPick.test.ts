@@ -156,7 +156,7 @@ describe('the likely pick, from the model snapshot', () => {
         'Which models some accounts serve is not known yet.',
         'The proxy has not seen this session yet.',
       ],
-      'zh-TW': ['還不知道部分帳號提供哪些模型。', 'proxy 還沒看過這個 session。'],
+      'zh-TW': ['還不知道部分帳號提供哪些模型。', 'proxy 還沒看過這段對話。'],
     };
     try {
       for (const [locale, [inline, under]] of Object.entries(words)) {
@@ -324,7 +324,7 @@ describe('the chosen model preflight', () => {
       for (const [locale, words] of Object.entries({
         en: 'No account free now: 1 resting, 1 on proxy cooldown, 1 rate limited, 2 used up, 1 reset unknown. Earliest retry 00:08. Starting now may still use a resting account.',
         'zh-TW':
-          '目前沒有可用帳號：1 個暫停中、1 個 Proxy 冷卻中、1 個請求頻率受限、2 個額度已用完、1 個重置時間未知。最早可在 00:08 重試。現在開始仍可能用到暫停中的帳號。',
+          '目前沒有可用帳號：1 個暫停中、1 個 Proxy 冷卻中、1 個請求頻率受限、2 個額度已用完、1 個重設時間未知。最早可在 00:08 重試。現在開始仍可能用到暫停中的帳號。',
         'zh-CN':
           '当前没有可用账号：1 个已暂停、1 个代理冷却中、1 个请求频率受限、2 个额度已用完、1 个重置时间未知。最早可在 00:08 重试。现在开始仍可能使用暂停中的账号。',
         ru: 'Сейчас нет доступных аккаунтов: 1 на паузе, 1 с ограничением прокси, 1 с ограничением частоты, 2 с исчерпанной квотой, 1 с неизвестным сбросом. Повторите не раньше 00:08. Запрос может попасть на аккаунт на паузе.',
@@ -568,7 +568,7 @@ describe('the pick in words', () => {
     const html = panel(buildLedgerPick(view));
     expect(html).toContain('<details');
     expect(text(html)).toContain('claude:alice-ref');
-    expect(text(html)).toContain('Identity not verified: no reference');
+    expect(text(html)).toContain('Identity not verified: no ID');
   });
 });
 
@@ -841,7 +841,7 @@ describe('the Ledger around the pick', () => {
     expect(words('unknown')).toContain(unchecked);
     expect(words(false)).not.toContain(unchecked);
     for (const quiet of [words(true), words(null), words(false, 'codex')]) {
-      expect(quiet).toContain('claude-opus-5-5');
+      expect(quiet).toContain('Opus 5.5');
       expect(quiet).not.toContain('model-level-cooling');
     }
   });

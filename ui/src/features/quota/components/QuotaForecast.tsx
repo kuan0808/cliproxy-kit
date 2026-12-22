@@ -196,7 +196,7 @@ export function QuotaForecastView({
           );
         })}
         <strong>{t('quota_usage.no_history')}</strong>
-        <div className={styles.cardHead}>
+        <div className={styles.scopes}>
           <ScopeLink view="ledger" provider={tab} kind={kind} account={target?.account} />
           <ScopeLink view="usage" provider={tab} kind={kind} account={target?.account} />
           {providers[0]?.views.map((v) => (
@@ -444,7 +444,7 @@ function ProviderForecast({
         />
       )}
 
-      <div className={styles.cardHead}>
+      <div className={styles.scopes}>
         <ScopeLink view="ledger" provider={provider.provider} kind={view.kind} account={account} />
         <ScopeLink view="usage" provider={provider.provider} kind={view.kind} account={account} />
       </div>

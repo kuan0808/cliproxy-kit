@@ -1,3 +1,5 @@
+@use '../../../styles/mixins' as *;
+
 /* ============================================================
  * Quota Ledger: one card per provider. The windows are columns
  * named once in a head row. Each card shares its own column
@@ -210,6 +212,10 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
 
 @media (max-width: 640px) {
+  .card {
+    padding: 14px 16px 4px;
+  }
+
   .googleRow {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 2px 8px;
@@ -218,6 +224,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
       grid-row: 1 / 3;
       grid-column: 2;
       max-width: 92px;
+      text-align: end;
     }
   }
 
@@ -244,7 +251,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   overflow-wrap: anywhere;
   padding: 14px 0 6px;
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 .poolRow {
@@ -297,7 +304,8 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 .poolFigure {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 0 6px;
   font-variant-numeric: tabular-nums;
 
   strong {
@@ -412,8 +420,9 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 .meterHead {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
 }
 
 .meterValue {
@@ -424,23 +433,13 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
 
 .meterReset {
-  overflow: hidden;
   font-size: 12px;
-  color: var(--text-tertiary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 
   // Quota on its way back: the success text colour, readable in both themes.
   &[data-confirming='true'] {
     color: var(--success-badge-text);
-  }
-}
-
-:where(:root:not([data-theme='dark'])) {
-  .headRow,
-  .meterReset {
-    color: var(--text-secondary);
   }
 }
 
@@ -462,12 +461,12 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 
 .next {
   font-weight: 650;
-  color: var(--primary-color);
+  color: var(--text-primary);
 }
 
 .blocked {
   font-weight: 600;
-  color: var(--danger-color);
+  color: var(--warning-text);
 }
 
 /* The pick's facts about a session, apart from why the row ranks where it does. */
@@ -483,7 +482,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 
   &[data-tone='blocked'] {
     font-weight: 600;
-    color: var(--danger-color);
+    color: var(--warning-text);
   }
 
   &[data-tone='resting'] {
@@ -580,34 +579,32 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
 
 .footOrder {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 12px;
-}
-
-.footItem {
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .footEnd {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
+  justify-content: flex-end;
+  gap: 0 18px;
   margin-left: auto;
+  white-space: nowrap;
 }
 
 .lastError {
   flex: 1 1 100%;
   margin: 0;
-  color: var(--danger-color);
+  color: var(--warning-text);
   overflow-wrap: anywhere;
 }
 
 .pluginLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -631,9 +628,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 /* ---------- narrow: a row folds into lines, each window with its name ---------- */
 
 @mixin folded {
-  .card {
-    padding: 14px 16px 4px;
-  }
+  padding: 14px 16px 4px;
 
   .headRow {
     display: none;
@@ -681,16 +676,15 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   .poolCell {
     display: grid;
     grid-column: 1 / -1;
-    grid-template-columns: 84px minmax(0, 1fr);
-    column-gap: 12px;
+    grid-template-columns: 80px minmax(0, 1fr);
+    column-gap: 8px;
     row-gap: 5px;
-    align-items: center;
+    align-items: baseline;
 
     &::before {
       content: attr(data-label);
       overflow-wrap: anywhere;
-      grid-row: 1 / span 2;
-      align-self: start;
+      grid-row: 1;
       font-size: 12.5px;
       color: var(--text-secondary);
     }
@@ -698,19 +692,6 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
     > * {
       grid-column: 2;
     }
-  }
-
-  .meterHead {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-
-  .meterReset {
-    white-space: normal;
-  }
-
-  .poolCell::before {
-    padding-top: 5px;
   }
 
   .meterEmpty {
@@ -725,7 +706,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
 
 @each $kinds in 1, 2, 3, 4, 5, 6 {
-  @container ledger (max-width: #{130px + $kinds * 150px + 120px + ($kinds + 1) * $gutter + 2 * $gutter - 1px}) {
+  @container ledger (max-width: #{130px + $kinds * 190px + 120px + ($kinds + 1) * $gutter + 2 * $gutter - 1px}) {
     .card[data-kinds='#{$kinds}'] {
       @include folded;
     }
@@ -737,4 +718,21 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   outline: 2px solid var(--text-secondary);
   outline-offset: 3px;
   scroll-margin: 100px;
+}
+
+// A phone's targets: the run-out line, one or two lines of text, reaches into the room around it,
+// and the footer's links take a row beneath its switch.
+@include mobile {
+  .lasting {
+    margin-block: -4px;
+  }
+
+  .footEnd {
+    justify-content: space-between;
+    width: 100%;
+
+    > label {
+      flex: 1 1 100%;
+    }
+  }
 }

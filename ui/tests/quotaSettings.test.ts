@@ -458,13 +458,13 @@ describe('Settings stages, previews and writes nothing', () => {
     try {
       const page = await openSettings();
       const order = () => document.querySelector('[data-list="accounts"]')!;
-      expect(document.body.textContent).toContain('Reading the pick for this model…');
+      expect(document.body.textContent).toContain('Loading preview…');
       expect(document.body.textContent).not.toContain('Preview unavailable');
       expect(order().textContent).toContain('Reading settings…');
       expect(order().querySelector('[aria-label^="Remove"]')).toBeNull();
       await page.run(() => release());
       await settle(700);
-      expect(document.body.textContent).not.toContain('Reading the pick for this model…');
+      expect(document.body.textContent).not.toContain('Loading preview…');
       expect(document.body.textContent).not.toContain('Preview unavailable');
       expect(order().textContent).toContain('a•••');
       page.unmount();
@@ -841,6 +841,8 @@ describe('Across providers restricts the manual routes and adds none (ticket 22)
     ];
     const page = await openSettings();
     try {
+      // A rule is named in words, never by the key config.yaml holds it under.
+      expect(document.body.textContent).not.toContain('claude:claude-');
       await page.run(() => choose(document.getElementById(MODE), 'manual'));
       await settle(700);
       const review = [...document.querySelectorAll('details')].find((details) =>
@@ -1248,7 +1250,7 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
     payerSupport = true;
     const page = await mount(createElement(App));
     await settle();
-    expect(byText(document, 'Plugin settings›')).toBeTruthy();
+    expect(byText(document, 'Plugin settings\u00a0›')).toBeTruthy();
     await page.run(() =>
       choose(document.querySelector('select[name="pick-model"]'), `claude|${FABLE}`)
     );
@@ -1277,7 +1279,7 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
 
     await page.run(() => byText(document, 'Ledger')!.click());
     await settle();
-    await page.run(() => byText(document, 'Edit permissions›')!.click());
+    await page.run(() => byText(document, 'Edit permissions\u00a0›')!.click());
     await settle();
     expect(document.activeElement?.id).toBe('settings-payer-add');
     expect(writes()).toEqual([]);
@@ -1291,6 +1293,17 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
     const age = document.querySelector('.metaMuted')?.textContent ?? '';
     expect(age).toMatch(/^Updated .+ ago$/);
     expect(age).not.toContain('min ago');
+    page.unmount();
+  });
+
+  test('a read that failed is said once in Settings, beside its Retry and nothing to search', async () => {
+    globalThis.fetch = (async () =>
+      Response.json({ error: 'unavailable' }, { status: 503 })) as unknown as typeof fetch;
+    const page = await openSettings();
+    const text = document.getElementById('root')?.textContent ?? document.body.textContent ?? '';
+    expect(text.split('Service unavailable')).toHaveLength(2);
+    expect(byText(document, 'Retry')).toBeTruthy();
+    expect(document.querySelector('input[type="search"]')).toBeNull();
     page.unmount();
   });
 });
@@ -1328,13 +1341,13 @@ describe('Plugin settings asks before an unsaved draft is lost', () => {
     answer = false;
     await page.run(() => byText(document, 'Ledger')!.click());
     await settle();
-    await page.run(() => byText(document, 'Plugin settings›')!.click());
+    await page.run(() => byText(document, 'Plugin settings\u00a0›')!.click());
     expect(asked).toEqual([question]);
     expect(opened).toEqual([]);
     expect(byText(document, 'Settings●Unsaved changes')).toBeTruthy();
 
     answer = true;
-    await page.run(() => byText(document, 'Plugin settings›')!.click());
+    await page.run(() => byText(document, 'Plugin settings\u00a0›')!.click());
     expect(opened).toEqual(['/management.html#/plugins']);
     page.unmount();
   });
@@ -1423,7 +1436,7 @@ describe('Settings follows the running status the Ledger shows', () => {
     {
       problem: { path: 'policy.context_lengths[0]', code: 'out_of_range' },
       en: 'Context limit › entry 1 · Out of range. Enter 1 to 2,147,483,647 tokens.',
-      zh: '對話長度上限 › 第 1 項 · 超出範圍。有效範圍：1 到 2,147,483,647 tokens。',
+      zh: '上下文上限 › 第 1 項 · 超出範圍。有效範圍：1 到 2,147,483,647 個 token。',
     },
     {
       problem: { path: 'policy.claude_extra_usage[0].account_reference', code: 'invalid_name' },
@@ -1501,13 +1514,13 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     const page = await openLimits();
     const previews = () => calls.filter((call) => call.path.endsWith('preview')).length;
     const before = previews();
-    expect(document.body.textContent).not.toContain('Reading the pick for this model…');
+    expect(document.body.textContent).not.toContain('Loading preview…');
     await page.run(() => type(POLL, '17'));
     await settle(50);
-    expect(document.body.textContent).not.toContain('Reading the pick for this model…');
+    expect(document.body.textContent).not.toContain('Loading preview…');
     await settle(700);
     expect(previews()).toBeGreaterThan(before);
-    expect(document.body.textContent).not.toContain('Reading the pick for this model…');
+    expect(document.body.textContent).not.toContain('Loading preview…');
     page.unmount();
   });
 
@@ -1638,7 +1651,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     await settle(700);
     expect(errorOf(CHECK)).toEqual({
       invalid: true,
-      error: 'Not a size the check takes. Enter a whole number of tokens from 0 to 2,147,483,647.',
+      error: 'Enter a whole number of tokens from 0 to 2,147,483,647.',
     });
     expect(previews().pop()!.body!.request).not.toHaveProperty('input_tokens');
     // The valid draft still previews: no draft problem is claimed.

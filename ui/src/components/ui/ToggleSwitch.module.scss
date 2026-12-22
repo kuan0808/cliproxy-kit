@@ -1,3 +1,5 @@
+@use '../../styles/mixins' as *;
+
 .root {
   position: relative;
   display: inline-flex;
@@ -27,6 +29,8 @@
   width: 44px;
   height: 24px;
   background: var(--border-color);
+  // Off, the track alone is too faint to find.
+  box-shadow: inset 0 0 0 1px var(--primary-color);
   border-radius: $radius-full;
   position: relative;
   transition: background $transition-fast;
@@ -61,4 +65,16 @@
 .label {
   color: var(--text-primary);
   font-weight: 600;
+}
+
+@include mobile {
+  .root {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb {
+    transition: none;
+  }
 }

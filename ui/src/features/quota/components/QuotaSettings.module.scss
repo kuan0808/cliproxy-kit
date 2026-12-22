@@ -213,7 +213,7 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
 .handle {
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: 16px;
   line-height: 1;
   text-align: center;
@@ -329,6 +329,9 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
+  // Chinese wraps at its punctuation, so no lone character ends the line on a phone.
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .example {
@@ -660,7 +663,7 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   text-align: right;
 
   &::placeholder {
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
 
   &:hover {
@@ -737,19 +740,8 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
     gap: 3px;
   }
 
-  .input[data-field='transfer.remind_below_percent'],
-  .bar button,
-  .sections button,
-  .select,
-  .arrow,
-  .smallSelect,
-  .remove,
-  .link {
+  .localModel {
     min-height: 44px;
-  }
-
-  .arrow {
-    min-width: 44px;
   }
 
   .barEnd {
@@ -809,13 +801,15 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   }
 
   .sections {
+    display: grid;
+    grid-auto-columns: minmax(min-content, 1fr);
+    grid-auto-flow: column;
     align-self: stretch;
 
     // A section name that does not fit its share wraps inside its button, never past the control.
     button {
-      flex: 1 1 auto;
       justify-content: center;
-      padding-inline: 6px;
+      padding-inline: 4px;
       white-space: normal;
       text-align: center;
       line-height: 1.25;

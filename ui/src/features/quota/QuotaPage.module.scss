@@ -131,7 +131,7 @@
   appearance: none;
 
   &::placeholder {
-    color: var(--text-tertiary);
+    color: var(--text-secondary);
   }
 
   &::-webkit-search-cancel-button,
@@ -165,36 +165,12 @@
   }
 }
 
-.sort {
-  flex: 0 0 auto;
-  min-width: 148px;
-  max-width: 100%;
-
-  button[aria-haspopup='listbox'] {
-    height: 36px;
-    border-color: transparent;
-    border-radius: 10px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--text-secondary);
-
-    &:focus-visible,
-    &[aria-expanded='true'] {
-      outline: 2px solid var(--primary-color);
-      outline-offset: 2px;
-      background: var(--bg-secondary);
-      color: var(--text-primary);
-    }
-  }
-}
-
 @media (hover: hover) and (pointer: fine) {
   .views button:hover {
     color: var(--text-primary);
   }
 
-  .clearSearch:hover,
-  .sort button[aria-haspopup='listbox']:hover {
+  .clearSearch:hover {
     background: var(--bg-tertiary);
     color: var(--text-primary);
   }
@@ -214,8 +190,9 @@
   }
 
   .search {
-    flex: 0 0 44px;
-    height: 44px;
+    // Its border around a 44 px input.
+    flex: 0 0 46px;
+    height: 46px;
     margin-left: auto;
     // The input keeps its padding for the open field; closed, it is cut to the icon's box rather
     // than widening the page past the screen.
@@ -233,7 +210,7 @@
       border-radius: 999px;
 
       .searchInput::placeholder {
-        color: var(--text-tertiary);
+        color: var(--text-secondary);
       }
     }
   }
@@ -241,14 +218,14 @@
   .views {
     flex: 1 1 100%;
 
-    // Each view takes its own width and a share of the rest, so the longest, with the draft's
-    // dot, stays inside the row.
+    // Each view takes its own width and a share of the rest. The words shrink with a narrow frame,
+    // so the four longest names, with the draft's dot, stay whole on one row.
+    gap: 0;
+
     button {
       flex: 1 1 auto;
-      min-height: 44px;
-      white-space: normal;
-      overflow-wrap: anywhere;
       padding-inline: 4px;
+      font-size: min(14.5px, 3.7vw);
 
       &::after {
         right: 2px;
@@ -262,19 +239,14 @@
   }
 
   .clearSearch {
-    width: 36px;
-    height: 36px;
-  }
-
-  .sort button[aria-haspopup='listbox'] {
-    height: 40px;
+    right: 0;
   }
 }
 
 .errorBanner {
   font-size: 12.5px;
   line-height: 1.5;
-  color: var(--danger-color);
+  color: var(--warning-text);
   background: var(--bg-error-light);
   border: 1px solid var(--warning-border);
   border-radius: 10px;
@@ -324,37 +296,13 @@
     text-decoration: underline;
     text-underline-offset: 3px;
     cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
+      border-radius: 2px;
+    }
   }
-}
-
-/* ---------- 卡片网格 ----------
- * 列宽由 CSS 决定（不再用 JS 测量）：额度卡承载水位条，取 340px 下限，
- * 与认证文件页配额模式（.gridQuota）同一档。 */
-
-.grid {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  align-items: stretch;
-}
-
-/* ---------- 分页 ---------- */
-
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.pageInfo {
-  font-family: $font-mono;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  color: var(--text-tertiary);
-  white-space: nowrap;
 }
 
 @include mobile {
@@ -369,6 +317,8 @@
   justify-content: flex-start;
   width: fit-content;
   min-height: 32px;
+  // Room for the focus ring; the words keep the edge of what is above and below them.
+  margin-inline: -4px;
   padding: 0 4px;
   color: var(--text-primary);
   border: none;
@@ -389,9 +339,5 @@
   &:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 1px;
-  }
-
-  @media (max-width: 600px) {
-    min-height: 44px;
   }
 }

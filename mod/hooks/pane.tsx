@@ -3,7 +3,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
-import { translate, duration, cells, windowName, type Locale } from './copy'
+import { translate, duration, cells, linesOf, windowName, type Locale } from './copy'
 import { fmtDuration, missingText, planLabel, restingNow, sevIn, type Palette, type SessionAccount } from './logic'
 import { meterCaption, meterOf, usedPercent, type SettingRow } from './view'
 
@@ -12,17 +12,6 @@ type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
 
 /** The narrowest value column beside the settings' names; with less, a value goes under its name. */
 const VALUE = 24
-
-/** `parts` on one line of `room` cells, else broken only between them. */
-function linesOf(parts: string[], room: number): string[] {
-  const lines: string[] = []
-  for (const part of parts) {
-    const last = lines.at(-1)
-    if (last !== undefined && cells(`${last} · ${part}`) <= room) lines[lines.length - 1] = `${last} · ${part}`
-    else lines.push(part)
-  }
-  return lines
-}
 
 /** A meter as the surface draws it: `fill` of it (0 to 1) in `color`, `cells` wide; `rule` draws a divider instead. */
 export type BarOf = (fill: number, cells: number, color: string, rule?: boolean) => RenderChildren

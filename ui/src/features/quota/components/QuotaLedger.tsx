@@ -63,7 +63,8 @@ import {
   failureText,
   formatDayTime,
   kindLabel,
-  readingLabel,
+  modelName,
+  resetsText,
   spentWindowReason,
 } from '../usageFormat';
 import { DAY_MS } from '../timelineModel';
@@ -384,10 +385,10 @@ export function QuotaLedgerView({
                         ? t('quota_ledger.fallback_cooling_off')
                         : t('quota_ledger.fallback_cooling_unchecked');
                 return (
-                  <span key={index} className={styles.footItem}>
+                  <span key={index}>
                     {t(`quota_ledger.${step}`, {
                       n: index + 1,
-                      model,
+                      model: modelName(model),
                       provider: getTypeLabel(t, provider),
                     })}
                     {note && ` · ${note}`}
@@ -414,7 +415,7 @@ export function QuotaLedgerView({
                 }}
               >
                 {t('quota_ledger.extra_edit')}
-                <span aria-hidden="true">›</span>
+                <Chevron />
               </button>
             )}
             <button
@@ -423,7 +424,7 @@ export function QuotaLedgerView({
               onClick={() => openPluginsPage(draftDirty, t('quota_settings.leave_confirm'))}
             >
               {t('quota_ledger.plugin_settings')}
-              <span aria-hidden="true">›</span>
+              <Chevron />
             </button>
           </span>
         </footer>
@@ -436,11 +437,12 @@ export function QuotaLedgerView({
  * When a window resets, in one form: how long from now within a day, the day and time beyond; the
  * other form is the tooltip. Null when the instant has passed or is unknown.
  */
-const resetOf = (atMs: number | null, now: number, locale?: string) => {
+const resetOf = (t: TFunction, atMs: number | null, now: number, locale?: string) => {
   if (atMs === null || atMs <= now) return null;
   const relative = formatRelativeInstant(atMs, now, locale);
   const day = formatDayTime(atMs, locale);
-  return atMs - now < DAY_MS ? { text: relative, title: day } : { text: day, title: relative };
+  const [when, title] = atMs - now < DAY_MS ? [relative, day] : [day, relative];
+  return { text: resetsText(t, when), title };
 };
 
 function ProviderName({ provider, resolvedTheme }: { provider: string; resolvedTheme: ResolvedTheme }) {
@@ -525,7 +527,7 @@ function ObservedRow({
           onClick={() => onOpenUsage(provider)}
         >
           {t('quota_ledger.observed_see_usage')}
-          <span aria-hidden="true">›</span>
+          <Chevron />
         </button>
       )}
       {observedQuota(observed) === 'readings' && (
@@ -639,8 +641,8 @@ function ProviderCard({
         <p key={`${fallback.from}:${fallback.model}`} className={styles.groupNote}>
           {t('quota_ledger.fallback_sessions', {
             count: fallback.sessions,
-            model: fallback.model,
-            from: fallback.from,
+            model: modelName(fallback.model),
+            from: modelName(fallback.from),
           })}
         </p>
       ))}
@@ -829,8 +831,7 @@ function RunsOut({
         : lasting.weekEmptyAtMs
           ? t('quota_forecast.runs_out', { when: formatDayTime(lasting.weekEmptyAtMs, locale) })
           : t('quota_forecast.lasts', { when: formatDayTime(lasting.untilMs, locale) })}
-      {/* A no-break space, so a narrow row never leaves the chevron alone on a line. */}
-      <span aria-hidden="true">{'\u00a0›'}</span>
+      <Chevron />
     </button>
   );
 }
@@ -897,7 +898,7 @@ function LedgerRowItem({
       <div className={styles.account} title={identity.file || undefined}>
         <span className={styles.identity}>{identity.name}</span>
         {row.plan && <span className={styles.plan}>{row.plan}</span>}
-        {commonTime && <ReadingAge at={commonTime} now={now} stale={false} />}
+        {commonTime && <ReadingAge at={commonTime} now={now} />}
         {row.credits && (
           <div className={styles.credits}>
             {t('quota_ledger.credits')} ·{' '}
@@ -908,7 +909,11 @@ function LedgerRowItem({
                 : t('quota_ledger.credits_left', {
                     value: row.credits.balance.toLocaleString(locale),
                   })}
-            <ReadingAge at={row.credits.readAtMs} now={now} stale={row.credits.stale} />
+            <ReadingAge
+              at={row.credits.readAtMs}
+              now={now}
+              status={row.credits.stale ? t('quota_ledger.stale_status') : ''}
+            />
           </div>
         )}
         {twin && (
@@ -1046,7 +1051,7 @@ function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: 
     <div className={styles.extra} data-stale={stale ? 'true' : undefined}>
       <span className={styles.extraReading}>
         {t('quota_ledger.extra_heading')} · {stale && t('quota_ledger.extra_last') + ' · '}{text}
-        <ReadingAge at={reading.readAtMs} now={now} stale={false} />
+        <ReadingAge at={reading.readAtMs} now={now} />
       </span>
       {a && (
         <dl className={styles.amounts}>
@@ -1065,6 +1070,9 @@ function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: 
   );
 }
 
+/** After a no-break space, so a narrow row never leaves it alone on a line. */
+const Chevron = () => <span aria-hidden="true">{'\u00a0›'}</span>;
+
 function StaleMark() {
   const { t } = useTranslation();
   return (
@@ -1075,14 +1083,30 @@ function StaleMark() {
   );
 }
 
-function ReadingAge({ at, now, stale }: { at: number | null; now: number; stale: boolean }) {
+/** What is out of the ordinary about a reading, if anything, and how old it is. */
+function ReadingAge({
+  at,
+  now,
+  status = '',
+}: {
+  at: number | null;
+  now: number;
+  status?: string;
+}) {
   const { t, i18n } = useTranslation();
-  if (at === null) return null;
-  const updated = updatedText(t, at, now, i18n.resolvedLanguage);
+  const updated = at === null ? '' : updatedText(t, at, now, i18n.resolvedLanguage);
+  if (!status && !updated) return null;
   return (
     <span className={styles.age}>
-      {stale && `${t('quota_ledger.stale_status')} `}
-      {stale ? <span className={styles.ageValue}>{updated}</span> : updated}
+      {status}
+      {status && updated ? (
+        <>
+          {' '}
+          <span className={styles.ageValue}>{updated}</span>
+        </>
+      ) : (
+        updated
+      )}
     </span>
   );
 }
@@ -1108,7 +1132,7 @@ function LedgerMeter({
   runsOut?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const reset = resetOf(quotaWindow.resetAtMs, now, locale);
+  const reset = resetOf(t, quotaWindow.resetAtMs, now, locale);
   // A fall held until a reading confirms it: when it counts at the latest.
   const { confirming, reading, stale } = quotaWindow;
   const counted = confirming &&
@@ -1117,6 +1141,12 @@ function LedgerMeter({
       minutes: Math.ceil((confirming.byMs - now) / 60_000),
     };
   const used = usedOf(quotaWindow.remaining);
+  // A measured reading needs no word, and one still confirming has its own line while it counts down.
+  const status = stale
+    ? t('quota_ledger.stale_status')
+    : reading?.coverage === 'confirming'
+      ? !counted && t('quota_ledger.confirming')
+      : reading?.coverage === 'unknown' && t('quota_ledger.extra_unverified');
   return (
     <div
       className={styles.meter}
@@ -1159,13 +1189,11 @@ function LedgerMeter({
           style={{ width: `${used}%` }}
         />
       </div>
-      {reading && (
-        <span className={styles.age}>
-          {readingLabel(t, reading, locale)}
-        </span>
-      )}
-      {!commonTime && <ReadingAge at={quotaWindow.observedAtMs} now={now} stale={stale && !reading} />}
-      {commonTime && stale && !reading && <span className={styles.age}>{t('quota_ledger.stale_status')}</span>}
+      <ReadingAge
+        at={commonTime ? null : quotaWindow.observedAtMs}
+        now={now}
+        status={status || ''}
+      />
       {runsOut}
     </div>
   );

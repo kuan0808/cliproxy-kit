@@ -732,7 +732,7 @@ describe('Forecast view', () => {
 
   test('marks where it runs out with one line, and leaves when it serves again to that point', () => {
     const markup = render();
-    expect(markText(markup)).toBe(`Estimated end ${formatDayTime(NOW + 132 * H, 'en')}`);
+    expect(markText(markup)).toBe(`Runs out around ${formatDayTime(NOW + 132 * H, 'en')}`);
     expect(count(inside(markup, 'class="runOut"', '</g>'), '<text')).toBe(1);
     // Nothing tells when it serves again until that point is picked; the card starts at now.
     expect(text(markup)).not.toContain('Serves again');
@@ -1035,16 +1035,16 @@ describe('Ledger', () => {
           })
         )
       );
-    expect(ledger(lastingOf(timeline))).toContain(`Estimated end ${formatDayTime(NOW + 132 * H, 'en')}`);
+    expect(ledger(lastingOf(timeline))).toContain(`Runs out around ${formatDayTime(NOW + 132 * H, 'en')}`);
     // A 5-hour window that stops every account leaves the week lasting.
     expect(ledger(lastingOf(stall))).toContain(
       `Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`
     );
-    expect(ledger({})).not.toMatch(/Estimated end|Lasts past/);
+    expect(ledger({})).not.toMatch(/Runs out around|Lasts past/);
     // Readings that cannot carry the pace on claim neither.
     const unknown = text(ledger(lastingOf(unknownPace('unread', [B]))));
     expect(unknown).toContain('Run-out unknown');
-    expect(unknown).not.toMatch(/Estimated end|Lasts past/);
+    expect(unknown).not.toMatch(/Runs out around|Lasts past/);
   });
 });
 

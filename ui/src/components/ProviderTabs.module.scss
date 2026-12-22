@@ -33,6 +33,10 @@
     background: var(--bg-tertiary);
     font-weight: 600;
 
+    span {
+      color: inherit;
+    }
+
     &::-webkit-details-marker {
       display: none;
     }
@@ -62,6 +66,10 @@
     &[aria-pressed='true'] {
       background: var(--bg-tertiary);
       font-weight: 600;
+
+      span {
+        color: inherit;
+      }
     }
   }
 }
@@ -95,13 +103,7 @@
 }
 
 @include mobile {
-  .filter {
-    summary,
-    button {
-      min-height: 44px;
-    }
-    summary span {
-      display: none;
-    }
+  .filter summary span {
+    display: none;
   }
 }
