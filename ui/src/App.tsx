@@ -6,7 +6,15 @@
  */
 
 import { Navigation, type Visit, type Destination } from '@/features/quota/visit';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { ProviderTabs } from '@/components/ProviderTabs';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -27,9 +35,11 @@ import { useQuotaPilotSnapshot } from '@/features/quota/hooks/useQuotaPilotSnaps
 import { observedQuota, usageOnlyNote } from '@/features/quota/ledgerModel';
 import { updatedText } from '@/features/quota/pickText';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
+import { keepInPlace } from '@/features/quota/keepInPlace';
 import { refreshMessage, refreshUsage } from '@/features/quota/usageRefresh';
 import pageStyles from '@/features/quota/QuotaPage.module.scss';
 import headerStyles from '@/features/quota/components/QuotaHeader.module.scss';
+import type { QuotaPilotRefreshResult } from '@/types';
 import styles from './App.module.scss';
 
 export function App() {
@@ -46,7 +56,11 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const { t } = useTranslation();
   const key = useManagementKey();
   const [view, setView] = useState<QuotaView>(() => readQuotaUiState()?.view ?? 'ledger');
-  const snapshot = useQuotaPilotSnapshot(view === 'ledger');
+  // What the last refresh came to, until a later read succeeds after one that failed.
+  const [refreshed, setRefreshed] = useState<QuotaPilotRefreshResult | 'failed' | null>(null);
+  const recovered = useCallback(() => setRefreshed((r) => (r === 'failed' ? null : r)), []);
+  useEffect(() => setRefreshed(null), [key]);
+  const snapshot = useQuotaPilotSnapshot(view === 'ledger', recovered);
   const live = snapshot.status === 'live' ? snapshot.snapshot : null;
   const [pickedTab, setPickedTab] = useState(() => readQuotaUiState()?.tab ?? 'all');
   const [search, setSearch] = useState('');
@@ -55,7 +69,6 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [kind, setKind] = useState(() => readQuotaUiState()?.window ?? '7d');
   const searchRef = useRef<HTMLInputElement>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
   // The model Settings edits, `provider|model`; the Ledger's link opens Settings on its model.
   const [settingsChoice, setSettingsChoice] = useState('');
   // Keep the draft across tabs and refresh it when the running revision changes.
@@ -200,19 +213,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           if (document.activeElement !== button) return;
           root.scrollTop += button.getBoundingClientRect().top - top;
         };
-        pin();
-        const observer = new MutationObserver(pin);
-        observer.observe(root, { childList: true, subtree: true });
-        const stop = () => {
-          observer.disconnect();
-          root.removeEventListener('wheel', stop);
-          root.removeEventListener('touchstart', stop);
-          root.removeEventListener('keydown', stop);
-        };
-        root.addEventListener('wheel', stop);
-        root.addEventListener('touchstart', stop);
-        root.addEventListener('keydown', stop);
-        window.setTimeout(stop, 1000);
+        keepInPlace(root, pin, 1000);
       }
       return true;
     };
@@ -249,16 +250,19 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const refresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
-    setError('');
+    setRefreshed(null);
     try {
-      const result = await refreshUsage();
-      setError(refreshMessage(t, result));
+      setRefreshed(await refreshUsage());
     } catch {
-      setError(t('quota_pilot.refresh_failed'));
+      setRefreshed('failed');
     } finally {
       setRefreshing(false);
     }
   };
+  const error =
+    refreshed === 'failed'
+      ? t('quota_pilot.refresh_failed')
+      : refreshed && refreshMessage(t, refreshed);
 
   // Keep the page's local draft through reauthentication, hidden until the key works.
   if (!key) return <KeyPrompt />;

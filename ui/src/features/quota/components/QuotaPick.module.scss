@@ -22,6 +22,12 @@
   min-width: 0;
 }
 
+// Until a model is chosen the words only name the list, so they stand beside it.
+.panel[data-idle] > .summary {
+  align-self: center;
+  justify-self: end;
+}
+
 .head {
   margin: 0;
   font-size: 16px;
@@ -194,6 +200,10 @@
       'choices'
       'references';
     row-gap: 10px;
+  }
+
+  .panel[data-idle] > .summary {
+    justify-self: start;
   }
 
   .choices {

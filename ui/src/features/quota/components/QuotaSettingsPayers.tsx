@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { quotaPilotApi } from '@/services/api';
 import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
 import type { PayerRule } from '@/types/policy.gen';
+import { usePayerSelectors, type PayerSelectors } from '../hooks/usePayerSelectors';
 import type { PolicyEditor } from '../hooks/usePolicyEditor';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { modelChoice } from '../pickModel';
 import {
+  listNames,
   payerFields,
   payerId,
   payerLabelled,
@@ -16,10 +17,11 @@ import {
   permissionText,
   problemText,
   sentences,
+  unnamedAccount,
 } from '../settingsFields';
+import { modelName } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
 
-type Selectors = Awaited<ReturnType<typeof quotaPilotApi.getPayerSelectors>>;
 type Props = {
   editor: PolicyEditor;
   snapshot: QuotaPilotSnapshot | null;
@@ -28,6 +30,9 @@ type Props = {
 };
 
 const off = { manual: false, automatic: false };
+
+/** An account reference as the plugin writes them. */
+const reference = /^acc_[a-zA-Z0-9_-]{2,64}$/;
 
 /** What an empty field asks for. */
 const EMPTY: Record<string, string> = {
@@ -61,24 +66,13 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
     !editor.locked && !editor.failure && editor.schema && !editor.schema.active.rejection
       ? (editor.schema.active.effective?.claude_extra_usage ?? [])
       : null;
-  // `rows` null: the listing could not be read, which says nothing about any selector.
-  const [read, setRead] = useState<{ rows: Selectors | null; boot: string } | null>(null);
-  const boot = editor.schema!.bootId;
-  const current = wanted && read?.boot === boot ? read : null;
+  const current = usePayerSelectors(
+    wanted,
+    editor.schema!.bootId,
+    snapshot?.generatedAtMs ?? null,
+    retry
+  );
   const listing = current?.rows ?? null;
-  useEffect(() => {
-    if (!wanted) return;
-    let disposed = false;
-    quotaPilotApi
-      .getPayerSelectors()
-      .catch(() => null)
-      .then((rows) => {
-        if (!disposed) setRead({ rows, boot });
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [wanted, boot, snapshot?.generatedAtMs, retry]);
 
   const replace = (next: PayerRule[]) =>
     editor.change((policy) => {
@@ -179,7 +173,7 @@ function Rule({
   leave: (id: string) => void;
   running: PayerRule[] | null;
   rule: PayerRule;
-  listing: Selectors | null;
+  listing: PayerSelectors | null;
   snapshot: QuotaPilotSnapshot | null;
   change: (rule: PayerRule) => void;
   remove: () => void;
@@ -199,8 +193,8 @@ function Rule({
   const accountsUnread = view.status === 'unavailable' || (view.status === 'live' && !accountsRead);
   const accounts = new Map(
     (accountsRead ? view.pick.references : [])
-      .filter(({ reference }) => /^acc_[a-zA-Z0-9_-]{2,64}$/.test(reference))
-      .map(({ reference, label }) => [reference, label])
+      .filter((row) => reference.test(row.reference))
+      .map((row) => [row.reference, row.label])
   );
   const selectors = new Map(
     listing?.map(({ selector, label }) => [selector, label])
@@ -216,10 +210,16 @@ function Rule({
     models.includes(rule.model) &&
     accounts.has(rule.account_reference) &&
     selectors.has(rule.payer_scope);
-  const field = (
-    key: 'model' | 'account_reference' | 'payer_scope',
-    values: Map<string, string>
-  ) => {
+  /** What a value the list does not hold is called; one a hand-edited file broke, as written. */
+  const missing = (key: (typeof payerFields)[number], value: string) => {
+    if (key === 'model') return modelName(value);
+    if (key !== 'account_reference' || !reference.test(value)) return value;
+    return unnamedAccount(
+      t,
+      accountsRead ? 'read' : view.status === 'loading' ? 'loading' : 'unread'
+    );
+  };
+  const field = (key: (typeof payerFields)[number], values: Map<string, string>) => {
     const control = payerId(index, key);
     const errors = problems.get(control) ?? [];
     const label = t(`quota_settings.payer_${key}`);
@@ -254,12 +254,12 @@ function Rule({
           <option value="">{t('quota_settings.payer_choose')}</option>
           {value && !values.has(value) && (
             <option value={value} disabled>
-              {value}
+              {missing(key, value)}
             </option>
           )}
-          {[...values].map(([value, label]) => (
+          {[...listNames(values)].map(([value, name]) => (
             <option key={value} value={value}>
-              {label ? `${label} · ${value}` : value}
+              {name}
             </option>
           ))}
         </select>
@@ -283,7 +283,7 @@ function Rule({
         </button>
       </div>
       <div className={styles.payerFields}>
-        {field('model', new Map(models.map((model) => [model, ''])))}
+        {field('model', new Map(models.map((model) => [model, modelName(model)])))}
         {field('account_reference', accounts)}
         {field('payer_scope', selectors)}
       </div>

@@ -1,5 +1,13 @@
 /** Edit a policy, preview the plugin's decisions and save through the host. */
-import { useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNow } from '@/hooks/useNow';
 import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
@@ -11,6 +19,8 @@ import { useQuotaPilotPick, type QuotaPilotPickState } from '../hooks/useQuotaPi
 import { useDraftPick, type DraftPickState, type PolicyEditor } from '../hooks/usePolicyEditor';
 import { inPickOrder, modelChoice, parseModelChoice, previewedSession } from '../pickModel';
 import { fallbackSource, rankParts, sessionOption, type NameOfRow } from '../pickText';
+import { usePayerSelectors } from '../hooks/usePayerSelectors';
+import { keepInPlace } from '../keepInPlace';
 import { settingsNotice } from '../settingsNotice';
 import * as drafts from '../settingsDraft';
 import { failureText, modelName } from '../usageFormat';
@@ -21,6 +31,7 @@ import {
   fieldId,
   fieldKey,
   LIMIT_FIELDS,
+  listNames,
   otherLimitId,
   payerFields,
   payerId,
@@ -32,6 +43,7 @@ import {
   problemsByField,
   problemText,
   shownProblems,
+  unnamedAccount,
 } from '../settingsFields';
 import { PayerRules } from './QuotaSettingsPayers';
 import { PickAnswer } from './QuotaSettingsPick';
@@ -112,6 +124,7 @@ export function QuotaSettings({
   const [selectedSession, setSession] = useState('');
   const [announced, setAnnounced] = useState('');
   const [section, setSection] = useState<SettingsSection>('routing');
+  const sectionButton = useRef<HTMLButtonElement>(null);
   // The local examples' choices: apart from the draft, so no undo, discard or restore reaches them.
   const [local, setLocal] = useState<LocalChoices>(LOCAL_DEFAULTS);
   // The control to focus once the section it is in has drawn.
@@ -161,11 +174,20 @@ export function QuotaSettings({
     .filter(([field]) => inLimits(field))
     .reduce((sum, [, problems]) => sum + problems.length, 0);
 
+  // The cards above a control load after it, and would push it off the screen.
+  const settled = useRef(() => {});
+  useEffect(() => () => settled.current(), []);
   useLayoutEffect(() => {
     if (!target || !ready) return;
+    settled.current();
     const element = document.getElementById(target);
+    const root = document.getElementById('root');
     element?.focus();
-    element?.scrollIntoView?.({ block: 'center' });
+    const place = () => {
+      if (document.activeElement === element) element?.scrollIntoView?.({ block: 'center' });
+    };
+    if (root) settled.current = keepInPlace(root, place, 5000);
+    else place();
     setTarget(null);
   }, [target, ready]);
 
@@ -337,6 +359,7 @@ export function QuotaSettings({
         {SETTINGS_SECTIONS.map((name) => (
           <button
             key={name}
+            ref={section === name ? sectionButton : undefined}
             type="button"
             aria-pressed={section === name}
             onClick={() => setSection(name)}
@@ -545,6 +568,11 @@ export function QuotaSettings({
       {ready && (
         <ActionBar
           editor={editor}
+          snapshot={snapshot}
+          choice={edited}
+          // Local tools shows nothing of the draft, so nothing there could be reset.
+          resettable={section !== 'local'}
+          fallback={sectionButton}
           problems={[...byField.values()].flat().length}
           onFirstProblem={() => firstProblem(byField)}
           onUnfinished={
@@ -693,10 +721,10 @@ function AccountOrder({
   // The sign-ins as the model view counts them: their labels and references.
   const view = pick ?? (active.status === 'live' ? active.pick : null);
   // An account no view names: missing from a view read, or not known while none can be read.
-  const nameless =
-    view || active.status === 'unavailable'
-      ? t(view ? 'quota_settings.unknown_account' : 'quota_settings.unread_account')
-      : t('quota_settings.loading');
+  const nameless = unnamedAccount(
+    t,
+    view ? 'read' : active.status === 'unavailable' ? 'unread' : 'loading'
+  );
   const signIns = view ? inPickOrder(view.references, (row) => row.id, view) : [];
   const byReference = new Map<string, (typeof signIns)[number]>();
   const labelOf = (id: string, label = '') =>
@@ -1474,38 +1502,92 @@ function problemWords(
   });
 }
 
-function Compare({ editor }: { editor: PolicyEditor }) {
+function Compare({
+  editor,
+  snapshot,
+  choice,
+}: {
+  editor: PolicyEditor;
+  snapshot: QuotaPilotSnapshot | null;
+  choice: string;
+}) {
   const { t, i18n } = useTranslation();
-  const { field, key, saved, edit } = editor.conflict!;
+  const { field, key = '', saved, edit } = editor.conflict!;
+  // Any model view of a provider names all its accounts; the model edited has been read already.
+  const provider =
+    field === 'account_order' ? key : field === 'claude_extra_usage' ? 'claude' : '';
+  const [first] = snapshot?.providers[provider]?.models ?? [];
+  const asked =
+    parseModelChoice(choice)?.provider === provider
+      ? choice
+      : first
+        ? modelChoice(provider, first)
+        : '';
+  const after = snapshot?.generatedAtMs ?? null;
+  const view = useQuotaPilotPick(provider && asked, '', after);
+  const accounts = listNames(
+    new Map(
+      (view.status === 'live' ? view.pick.references : [])
+        .filter((row) => row.reference)
+        .map((row) => [row.reference, row.label])
+    )
+  );
+  const account = (reference: unknown) => {
+    const text = payerText(reference);
+    const listing =
+      view.status === 'live' ? 'read' : view.status === 'loading' ? 'loading' : 'unread';
+    return text && (accounts.get(text) ?? unnamedAccount(t, listing));
+  };
+  const selectors = usePayerSelectors(
+    field === 'claude_extra_usage',
+    editor.schema?.bootId ?? '',
+    after
+  );
+  const clients = listNames(
+    new Map(selectors?.rows?.map(({ selector, label }) => [selector, label]))
+  );
   const comparison = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     comparison.current?.focus({ preventScroll: true });
   }, [field, key]);
   const map = ['context_lengths', 'fallback_map', 'account_order'].includes(field);
   const path = key && !map ? field + '.' + key : field;
-  const label = [problemPlace(t, path), map && key].filter(Boolean).join(' · ');
+  const entry =
+    field === 'fallback_map'
+      ? fallbackSource(t, key)
+      : field === 'account_order'
+        ? getTypeLabel(t, key)
+        : modelName(key);
+  const label = [problemPlace(t, path), map && key && entry].filter(Boolean).join(' · ');
   const show = (value: unknown): string => {
     if (value === undefined || value === null) return t('quota_settings.compare_missing');
     if (Array.isArray(value)) {
       if (!value.length) return t('quota_settings.compare_empty');
       return value
         .map((row) =>
-          field === 'fallback_map'
-            ? [row.provider, row.model, t('quota_settings.mode_' + row.mode)].join(' · ')
+          (field === 'fallback_map'
+            ? [
+                getTypeLabel(t, row.provider),
+                modelName(row.model),
+                t('quota_settings.mode_' + row.mode),
+              ]
             : [
-                row.model,
-                row.account_reference,
-                row.payer_scope,
+                modelName(payerText(row.model)),
+                account(row.account_reference),
+                clients.get(row.payer_scope) ?? payerText(row.payer_scope),
                 t('quota_settings.payer_manual') + ' ' + permissionText(t, row.manual),
                 t('quota_settings.payer_automatic') + ' ' + permissionText(t, row.automatic),
-              ].join(' · ')
+              ]
+          )
+            .filter(Boolean)
+            .join(' · ')
         )
         .join(' / ');
     }
     if (field === 'account_order') {
       const order = value as import('@/types/policy.gen').Order;
       return order.by === 'listed'
-        ? order.accounts.join(', ')
+        ? order.accounts.map(account).join(', ')
         : t('quota_settings.order_' + order.by);
     }
     const unit = editor.schema?.fields[path]?.unit;
@@ -1544,11 +1626,22 @@ function Compare({ editor }: { editor: PolicyEditor }) {
 
 function ActionBar({
   editor,
+  snapshot,
+  choice,
+  resettable,
+  fallback,
   problems,
   onFirstProblem,
   onUnfinished,
 }: {
   editor: PolicyEditor;
+  snapshot: QuotaPilotSnapshot | null;
+  /** The model edited, `provider|model`. */
+  choice: string;
+  /** Whether the section shown holds the draft's settings, so may offer to reset them. */
+  resettable: boolean;
+  /** What takes the focus of a control that goes, when the bar has nothing else to give it to. */
+  fallback: RefObject<HTMLElement | null>;
   problems: number;
   onFirstProblem: () => void;
   /** What Save does while a rule has an empty field: marks them all and goes to the first. */
@@ -1572,7 +1665,7 @@ function ActionBar({
     if (!from || (from === result.current ? said : from.isConnected)) return;
     held.current = null;
     if (![document.body, from].includes(document.activeElement as HTMLElement)) return;
-    (said ?? restore.current)?.focus({ preventScroll: true });
+    (said ?? restore.current ?? fallback.current)?.focus({ preventScroll: true });
   });
   const history = editor.history!;
   const { save, schema, locked, dirty } = editor;
@@ -1587,6 +1680,7 @@ function ActionBar({
   const applied = save.phase === 'applied';
   const showActions = !locked && !editor.conflict;
   const [repairing, setRepairing] = useState(false);
+  const asking = confirming && showActions && (repairing || resettable);
   const cancel = () => {
     setConfirming(false);
     setRepairing(false);
@@ -1594,7 +1688,7 @@ function ActionBar({
   };
   return (
     <>
-      {showActions && !replace && (
+      {showActions && !replace && resettable && (
         <button
           ref={restore}
           type="button"
@@ -1606,7 +1700,7 @@ function ActionBar({
       )}
       <div
         className={styles.bar}
-        data-active={!!message || confirming || undefined}
+        data-active={!!message || asking || undefined}
         onFocus={(event) => {
           held.current = event.target;
         }}
@@ -1614,7 +1708,7 @@ function ActionBar({
           held.current = null;
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && confirming) cancel();
+          if (event.key === 'Escape' && asking) cancel();
         }}
       >
         <span
@@ -1627,8 +1721,8 @@ function ActionBar({
           {message}
         </span>
         {editor.conflict ? (
-          <Compare editor={editor} />
-        ) : confirming && showActions ? (
+          <Compare editor={editor} snapshot={snapshot} choice={choice} />
+        ) : asking ? (
           <div className={styles.confirm}>
             <p>{t(repairing ? 'quota_settings.write_replaces' : 'quota_settings.restore_body')}</p>
             <div className={styles.buttons}>

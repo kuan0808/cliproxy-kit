@@ -69,7 +69,11 @@ export function PickPanel({
     : [];
 
   return (
-    <section className={styles.panel} aria-label={t('quota_ledger.pick_title')}>
+    <section
+      className={styles.panel}
+      data-idle={state.status === 'idle' || undefined}
+      aria-label={t('quota_ledger.pick_title')}
+    >
       <div className={styles.summary} aria-live="polite">
         {state.status === 'live' ? (
           <PickSummary pick={state.pick} nameOf={nameOf} now={now} locale={locale} />

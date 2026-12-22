@@ -746,6 +746,11 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
     gap: 3px;
   }
 
+  // Room for the longest word a number field shows empty, in the phone's larger text.
+  .input {
+    width: 120px;
+  }
+
   .localModel {
     min-height: 44px;
   }

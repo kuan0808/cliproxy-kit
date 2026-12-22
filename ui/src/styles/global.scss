@@ -28,6 +28,12 @@
     min-height: 44px;
   }
 
+  // Safari on an iPhone zooms the page into a field whose text is smaller.
+  select,
+  input:not([type='checkbox'], [type='radio']) {
+    font-size: 16px;
+  }
+
   summary {
     padding-block: max(0px, calc((44px - 1lh) / 2));
   }

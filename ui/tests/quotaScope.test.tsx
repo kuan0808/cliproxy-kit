@@ -247,6 +247,49 @@ test('Refresh keeps the keyboard focus while it reads, and reads once', async ()
   }
 });
 
+test('a failed refresh is said until a later read succeeds or the key changes', async () => {
+  const original = globalThis.fetch;
+  localStorage.clear();
+  submitKey('fixture');
+  let down = false;
+  globalThis.fetch = (async (input: string) => {
+    if (input.includes('/refresh') || (down && input.includes('/snapshot')))
+      return Response.json({ error: 'unavailable' }, { status: 503 });
+    return Response.json(rawSnapshot);
+  }) as unknown as typeof fetch;
+  const page = await mount(<App />);
+  const failed = () => page.host.textContent!.includes('Couldn’t refresh. Try again.');
+  const press = () =>
+    page.run(() =>
+      [...page.host.querySelectorAll('button')].find((b) => b.textContent === 'Refresh')!.click()
+    );
+  /** The next read of the page's readings, as every 15 seconds. */
+  const poll = () => page.run(() => document.dispatchEvent(new Event('visibilitychange')));
+  try {
+    // The refresh reads the page again at once, which says nothing about the refresh.
+    await press();
+    expect(failed()).toBe(true);
+    await poll();
+    expect(failed()).toBe(false);
+    // While the proxy fails, no read takes the words away.
+    down = true;
+    await press();
+    await poll();
+    expect(failed()).toBe(true);
+    down = false;
+    await poll();
+    expect(failed()).toBe(false);
+    down = true;
+    await press();
+    expect(failed()).toBe(true);
+    await page.run(() => submitKey('another'));
+    expect(failed()).toBe(false);
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
 test("another account picked after a 30-day link reads that account's week, not 30 days", async () => {
   const original = globalThis.fetch;
   localStorage.clear();

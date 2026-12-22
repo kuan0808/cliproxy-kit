@@ -158,6 +158,8 @@ let previewDown = false;
 let payerSupport = false;
 let selectorsDown = false;
 let modelViewDown = false;
+/** Both of the model's accounts go by one label. */
+let twinLabels = false;
 /** Holds every model view until it settles; null answers at once. */
 let modelViewHeld: Promise<void> | null = null;
 let payerRows: Effective['claude_extra_usage'];
@@ -242,6 +244,10 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
   if (method === 'GET' && route === 'snapshot' && payerSupport && url.searchParams.has('model')) {
     const view = decisionWith(false);
     view.serving.rows[0].account_reference = 'acc_lab';
+    if (twinLabels) {
+      view.serving.rows[2].account_reference = 'acc_other';
+      view.serving.rows[2].label = view.serving.rows[0].label;
+    }
     return json(view);
   }
   if (method === 'GET' && route === 'snapshot')
@@ -400,6 +406,7 @@ beforeEach(() => {
   payerSupport = false;
   selectorsDown = false;
   modelViewDown = false;
+  twinLabels = false;
   modelViewHeld = null;
   payerRows = undefined;
   crossingReason = '';
@@ -1599,7 +1606,8 @@ describe('Quota and waiting names each problem at its field and writes nothing (
   test('a context limit under the conversation says how far over; clearing it inherits', async () => {
     const page = await openLimits();
     const text = () => document.body.textContent ?? '';
-    expect(text()).toContain('Inherited · 1,000,000 tokens · claude-fable-5');
+    expect(text()).toContain('Inherited · 1,000,000 tokens');
+    expect(text()).not.toContain('claude-fable-5');
     await page.run(() => {
       type(CONTEXT, '200000');
       type('settings-context-check', '248000');
@@ -1660,7 +1668,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(previews().pop()!.body!.request).not.toHaveProperty('input_tokens');
     // The valid draft still previews: no draft problem is claimed.
     expect(text()).not.toContain('No preview while the draft has a problem.');
-    expect(text()).toContain('Inherited · 1,000,000 tokens · claude-fable-5');
+    expect(text()).toContain('Inherited · 1,000,000 tokens');
 
     await page.run(() => type(CHECK, '2147483647'));
     await settle(700);
@@ -2026,7 +2034,7 @@ describe('Claude extra usage in Settings', () => {
     await findPayers(page);
     await page.run(() => byText(document, 'Add rule')!.click());
     await settle(400);
-    expect(document.activeElement).toBe(payer('model'));
+    expect(document.activeElement?.id).toBe(payer('model').id);
     expect(marked()).toEqual([]);
     expect(document.body.textContent).not.toContain('Check the marked fields');
     expect(document.body.textContent).not.toContain('Go to the');
@@ -2067,11 +2075,11 @@ describe('Claude extra usage in Settings', () => {
       ['0-account_reference', 'Choose an account.'],
       ['0-payer_scope', 'Choose a verified client.'],
     ]);
-    expect(document.activeElement).toBe(payer('account_reference'));
+    expect(document.activeElement?.id).toBe(payer('account_reference').id);
     // Pressed again, it goes there again: it never waits for a field without saying which.
     await page.run(() => payer('payer_scope').focus());
     await page.run(() => save().click());
-    expect(document.activeElement).toBe(payer('account_reference'));
+    expect(document.activeElement?.id).toBe(payer('account_reference').id);
     expect(writes()).toEqual([]);
     page.unmount();
   });
@@ -2084,9 +2092,9 @@ describe('Claude extra usage in Settings', () => {
     await settle(400);
     await page.run(() => byText(document, 'Remove rule 1')!.click());
     await settle(400);
-    expect(payer('model', 1)).toBeNull();
+    expect(Boolean(payer('model', 1))).toBe(false);
     // Focus went to the rule that took the removed one's place, not off it.
-    expect(document.activeElement).toBe(payer('model'));
+    expect(document.activeElement?.id).toBe(payer('model').id);
     expect(errorOf(payer('account_reference').id).invalid).toBe(false);
     expect(errorOf(payer('payer_scope').id).invalid).toBe(false);
     page.unmount();
@@ -2152,6 +2160,30 @@ describe('Claude extra usage in Settings', () => {
     expect(payer('model')).toBeNull();
     expect(writes()).toEqual([]);
     page.unmount();
+  });
+
+  test('a rule names its model, account and client, with a code only to tell twins apart', async () => {
+    payerSupport = true;
+    payerRows = [runningRule()];
+    twinLabels = true;
+    const page = await openSettings();
+    const options = (field: string) =>
+      [...payer(field).querySelectorAll('option')].map((option) => option.textContent);
+    expect(options('model')).toContain('Fable 5.2');
+    expect(options('model').join()).not.toContain('claude-');
+    expect(options('account_reference')).toEqual([
+      'Choose…',
+      'a••• · …cc_lab',
+      'a••• · …_other',
+    ]);
+    expect(options('payer_scope')).toEqual(['Choose…', 'Studio', unlabelled]);
+    page.unmount();
+    // Nothing to tell apart: the label alone. A reference no list holds is never shown.
+    twinLabels = false;
+    payerRows = [{ ...runningRule(), account_reference: 'acc_gone' }];
+    const next = await openSettings();
+    expect(options('account_reference')).toEqual(['Choose…', 'Missing account', 'a•••']);
+    next.unmount();
   });
 
   const runningRule = () => ({
@@ -2373,4 +2405,139 @@ describe('Leaving the page while a save is unresolved', () => {
       page.unmount();
     }
   });
+});
+
+describe('A setting saved elsewhere while this page edits it', () => {
+  const conflict = () => document.querySelector('[role="group"].compare') as HTMLElement;
+  /** Another editor's save, which the running proxy now answers with. */
+  const savedElsewhere = async (page: Awaited<ReturnType<typeof openSettings>>) => {
+    policyStatus = { ...snapshot.policy, digest: 'elsewhere', load: 2 };
+    await page.run(() => document.dispatchEvent(new Event('visibilitychange')));
+    await settle(700);
+  };
+
+  test('an account order names its accounts, never their references', async () => {
+    const previous = running.account_order;
+    try {
+      const page = await openSettings();
+      await page.run(() => choose(byLabel(document, 'Order for Claude'), 'listed'));
+      await settle();
+      const mine = lastBody('validate').policy.account_order.claude;
+      const accounts = mine.by === 'listed' ? [...mine.accounts] : [];
+      running.account_order = { claude: { by: 'listed', accounts: [...accounts].reverse() } };
+      await savedElsewhere(page);
+      const [first, second] = accounts.map(
+        (reference) =>
+          decisionWith(false).serving.rows.find((row) => row.account_reference === reference)!.label
+      );
+      const text = conflict().textContent;
+      expect(text).toContain('Account order · Claude');
+      expect(text).toContain(`Saved · ${second}, ${first}`);
+      expect(text).toContain(`Your edit · ${first}, ${second}`);
+      expect(text).not.toContain('acc_');
+      page.unmount();
+    } finally {
+      running.account_order = previous;
+    }
+  });
+
+  test('a replacement order names its models', async () => {
+    const previous = running.fallback_map;
+    try {
+      const page = await openSettings();
+      await page.run(() => byText(document, 'Try the Fable example')!.click());
+      await page.run(() => byText(document, 'Apply to the draft')!.click());
+      await settle();
+      running.fallback_map = {
+        [`claude:${FABLE}`]: [{ provider: 'claude', model: 'claude-sonnet-5-6', mode: 'auto' }],
+      };
+      await savedElsewhere(page);
+      const text = conflict().textContent;
+      expect(text).toContain('Fable 5.2');
+      expect(text).toContain('Saved · Claude · Sonnet 5.6 · Automatic');
+      expect(text).toContain(
+        'Your edit · Claude · Opus 5.5 · Automatic / Codex · gpt-6.3-astra · Ask in Claude Code'
+      );
+      expect(text).not.toContain('claude-');
+      page.unmount();
+    } finally {
+      running.fallback_map = previous;
+    }
+  });
+
+  test('an extra usage rule names its model, account and client', async () => {
+    payerSupport = true;
+    const rule = {
+      account_reference: 'acc_lab',
+      model: FABLE,
+      mode: 'standard' as const,
+      payer_scope: selector,
+      manual: false,
+      automatic: true,
+    };
+    payerRows = [rule];
+    const page = await openSettings();
+    await page.run(() => payer('manual').click());
+    await settle();
+    payerRows = [{ ...rule, automatic: false, payer_scope: unlabelled }];
+    await savedElsewhere(page);
+    const text = conflict().textContent;
+    expect(text).toContain('Claude extra usage');
+    const [{ label }] = decisionWith(false).serving.rows;
+    expect(text).toContain(`Your edit · Fable 5.2 · ${label} · Studio · `);
+    expect(text).toContain(`Saved · Fable 5.2 · ${label} · ${unlabelled} · `);
+    expect(text).not.toContain('acc_');
+    expect(text).not.toContain('claude-');
+    page.unmount();
+  });
+});
+
+test('Local tools offers no reset of a draft it does not show, and keeps the focus', async () => {
+  const page = await openSettings();
+  await page.run(() => byText(document, 'Local tools')!.click());
+  expect(Boolean(byText(document, 'Reset draft to defaults'))).toBe(false);
+  await page.run(() => byText(document, 'Accounts and models')!.click());
+  await page.run(() => byText(document, 'Reset draft to defaults')!.click());
+  expect(document.body.textContent).toContain('Reset all models and rules');
+  await page.run(() => byText(document, 'Local tools')!.click());
+  expect(document.body.textContent).not.toContain('Reset all models and rules');
+  await page.run(() => byText(document, 'Accounts and models')!.click());
+  await page.run(() => byText(document, 'Cancel')!.click());
+  await page.run(() => choose(byLabel(document, 'Order for Claude'), 'most_left'));
+  await page.run(() => byText(document, 'Local tools')!.click());
+  const discard = byText(document, 'Discard')!;
+  await page.run(() => discard.focus());
+  await page.run(() => discard.click());
+  expect(document.activeElement?.textContent).toBe('Local tools');
+  page.unmount();
+});
+
+test('a control asked for stays in place while the cards above it load', async () => {
+  payerSupport = true;
+  const root = document.createElement('div');
+  root.id = 'root';
+  document.body.append(root);
+  const seen: string[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    seen.push(this.id);
+  };
+  const page = await openSettings();
+  root.append(page.host);
+  try {
+    await findPayers(page);
+    const asked = seen.length;
+    expect(seen[seen.length - 1]).toBe('settings-payer-add');
+    // A card above it draws its content.
+    await page.run(() => root.prepend(document.createElement('p')));
+    expect(seen.length).toBeGreaterThan(asked);
+    // The reader takes over: nothing moves the page again.
+    await page.run(() => root.dispatchEvent(new Event('wheel')));
+    const left = seen.length;
+    await page.run(() => root.prepend(document.createElement('p')));
+    expect(seen).toHaveLength(left);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+    page.unmount();
+  }
 });

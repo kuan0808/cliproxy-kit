@@ -344,9 +344,9 @@ function sourceText(t: TFunction, limit: QuotaPilotContextLimit, model: string, 
     case 'exact':
       return t('quota_settings.context_exact', { tokens, model });
     case 'normalized':
-      return t('quota_settings.context_normalized', { tokens, key: limit.key });
+      return t('quota_settings.context_normalized', { tokens, key: modelName(limit.key) });
     case 'family':
-      return t('quota_settings.context_family', { tokens, key: limit.key });
+      return t('quota_settings.context_family', { tokens });
   }
   return t('quota_settings.context_unknown');
 }

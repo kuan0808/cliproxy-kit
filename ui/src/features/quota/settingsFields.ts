@@ -127,6 +127,30 @@ export function problemText(
   });
 }
 
+/**
+ * What to call each value of a list, from the names given by value: the name alone, with the end of
+ * its code where two values share one. A value without a name shows as it is.
+ */
+export function listNames(names: Map<string, string>): Map<string, string> {
+  const given = [...names.values()];
+  return new Map(
+    [...names].map(([value, name]) => {
+      const shared = given.filter((other) => other === name).length > 1;
+      return [value, !name ? value : shared ? `${name} · …${value.slice(-6)}` : name];
+    })
+  );
+}
+
+/** An account a setting names and no name was found for: missing from a listing read, or unread. */
+export const unnamedAccount = (t: TFunction, listing: 'read' | 'loading' | 'unread') =>
+  t(
+    listing === 'read'
+      ? 'quota_settings.unknown_account'
+      : listing === 'loading'
+        ? 'quota_settings.loading'
+        : 'quota_settings.unread_account'
+  );
+
 export const payerFields = ['model', 'account_reference', 'payer_scope'] as const;
 
 /** A payer rule's fields the page labels, `quota_settings.payer_<key>`; its mode has no control. */

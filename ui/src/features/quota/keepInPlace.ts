@@ -1,4 +1,4 @@
-/** What a reader does to move the page or leave the element: the page then stays where they put it. */
+/** What a reader does to move the page or leave the element: from then on it is theirs. */
 const TAKEN_OVER = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
 /**

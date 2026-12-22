@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { failureOf, quotaPilotApi, useManagementKey, type ReadFailure } from '@/services/api';
 import type { QuotaPilotSnapshot } from '@/types';
 import { useUsageVersion } from '../usageRefresh';
@@ -18,12 +18,18 @@ const LOADING: QuotaPilotSnapshotState = { status: 'loading' };
  * Polls the quota-pilot snapshot every 15 s while mounted and the browser tab is visible;
  * returning to the tab, or a refresh, reads it at once. A read that fails keeps the last snapshot,
  * saying why; with none it reads as "unavailable". Results are tagged with the key they were read
- * with, so an answer from before the key changed never shows.
+ * with, so an answer from before the key changed never shows. `onLaterRead` (kept the same across
+ * renders) hears of each good read but the one a refresh, good or failed, sends itself.
  */
-export function useQuotaPilotSnapshot(ledger = false): QuotaPilotSnapshotState {
+export function useQuotaPilotSnapshot(
+  ledger = false,
+  onLaterRead?: () => void
+): QuotaPilotSnapshotState {
   const key = useManagementKey();
   const version = useUsageVersion();
   const [result, setResult] = useState<Polled<QuotaPilotSnapshot> | null>(null);
+  /** The refresh whose own read was sent last. */
+  const sent = useRef<number | null>(null);
 
   useEffect(() => {
     if (!key) return;
@@ -34,9 +40,14 @@ export function useQuotaPilotSnapshot(ledger = false): QuotaPilotSnapshotState {
       // A slow response is not abandoned for a newer one; the next tick waits for it.
       if (inFlight || document.visibilityState === 'hidden') return;
       inFlight = true;
+      const later = sent.current === version;
+      sent.current = version;
       try {
         const snapshot = await quotaPilotApi.getSnapshot(ledger);
-        if (!disposed) setResult((prev) => polledAfter(prev, key, key, { value: snapshot }));
+        if (!disposed) {
+          setResult((prev) => polledAfter(prev, key, key, { value: snapshot }));
+          if (later) onLaterRead?.();
+        }
       } catch (err: unknown) {
         const failure = failureOf(err);
         if (!disposed) setResult((prev) => polledAfter(prev, key, key, { failure }));
@@ -56,7 +67,7 @@ export function useQuotaPilotSnapshot(ledger = false): QuotaPilotSnapshotState {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [key, version, ledger]);
+  }, [key, version, ledger, onLaterRead]);
 
   if (!key || result?.key !== key) return LOADING;
   if (result.value) return { status: 'live', snapshot: result.value, failure: result.failure };
