@@ -476,9 +476,13 @@ func (p *quotaReads) run(r *quotaRead) {
 		}
 		return
 	}
+	var body []byte // the usage read here, asked for at at
+	var at time.Time
 	if r.usage {
-		at := time.Now().UTC()
-		body, status, err := httpGet(p.ctx, usageEndpoint(key.provider), r.headers)
+		var status int
+		var err error
+		at = time.Now().UTC()
+		body, status, err = httpGet(p.ctx, usageEndpoint(key.provider), r.headers)
 		switch {
 		case err == context.DeadlineExceeded:
 			outcome.Failure = "late"
@@ -503,9 +507,16 @@ func (p *quotaReads) run(r *quotaRead) {
 			if err == nil && code == http.StatusOK {
 				p.mu.Lock()
 				defer p.mu.Unlock()
+				if outcome.Failure != "" || body == nil {
+					body, at = nil, now
+				}
 				for id, current := range p.current {
 					if current == key {
-						state.SetPlan(id, key.provider, core.ClaudePlan(profile))
+						// The usage read moments before is the new plan's: taken again after the
+						// change, it starts that plan's windows instead of falling to the old ones'.
+						if state.SetPlanAt(id, key.provider, core.ClaudePlan(profile), at) && body != nil {
+							state.ReadUsage(id, key.provider, body, at)
+						}
 						recordPoll(p.planReadAt, key, now)
 					}
 				}

@@ -545,6 +545,8 @@ is read from its profile (the provider's own name for it, `plan_display_name`, e
 profile's other fields). A profile check is due on first use, after an hour or when a window
 starts over. Refresh also requests one if the last successful profile check began at least
 a minute ago. A usage failure does not prevent a profile check while time remains.
+When the profile tells a new plan, the usage read just before it counts as the new plan's: the
+change is dated to that request and its figures start the new windows.
 Only usage answers update the Codex plan and credits.
 All UI text displays underscores in Codex plan names as spaces. This includes the Ledger,
 Usage scope tooltips, Forecast account lists and mixed-plan notices, and the band's account

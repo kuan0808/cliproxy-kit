@@ -1041,17 +1041,19 @@ func (s *State) credLocked(id, provider string) *Cred {
 
 // SetPlan records a credential's subscription plan.
 func (s *State) SetPlan(authID, provider, plan string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if authID == "" || plan == "" {
-		return
-	}
-	s.setPlanLocked(authID, provider, plan, s.now())
+	s.SetPlanAt(authID, provider, plan, s.now())
 }
 
-func (s *State) setPlanLocked(authID, provider, plan string, at time.Time) {
+// SetPlanAt records a plan the account had by at, and tells whether that is a change of plan.
+func (s *State) SetPlanAt(authID, provider, plan string, at time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setPlanLocked(authID, provider, plan, at)
+}
+
+func (s *State) setPlanLocked(authID, provider, plan string, at time.Time) (changed bool) {
 	if c := s.memberLocked(authID, provider); c != nil && plan != "" && c.Plan != plan {
-		if c.Plan != "" {
+		if changed = c.Plan != ""; changed {
 			// A plan change can start the windows over by any amount: the log says when, for the
 			// report's walk.
 			c.planChanged(at)
@@ -1060,6 +1062,7 @@ func (s *State) setPlanLocked(authID, provider, plan string, at time.Time) {
 		c.Plan = plan
 		s.dirty = true
 	}
+	return changed
 }
 
 func later(t *time.Time, at time.Time) {

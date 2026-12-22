@@ -902,6 +902,43 @@ func TestPoolCannotClearDuringAPlanChange(t *testing.T) {
 	})
 }
 
+// The profile that tells a new plan is read right after the usage: that usage is the new plan's.
+func TestAPlanChangeKeepsTheUsageReadJustBeforeIt(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = h.files[:1]
+		id := h.files[0].ID
+		reset := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
+		used, plan := 80, "Pro"
+		h.usage[id] = func() (int, string) {
+			return 200, fmt.Sprintf(`{"five_hour":null,"seven_day":{"utilization":%d,"resets_at":%q},"limits":[{"kind":"weekly_scoped","percent":%d,"scope":{"model":{"display_name":"Fable"}}}]}`, used, reset, used)
+		}
+		callHost = func(method string, payload any) (json.RawMessage, error) {
+			if method == pluginabi.MethodHostHTTPDo && strings.HasSuffix(payload.(map[string]any)["url"].(string), "/profile") {
+				time.Sleep(time.Second)
+				return json.Marshal(pluginapi.HTTPResponse{StatusCode: 200, Body: fmt.Appendf(nil, `{"organization":{"plan_display_name":%q}}`, plan)})
+			}
+			return h.call(method, payload)
+		}
+		postRefresh(t)
+		time.Sleep(time.Minute)
+		used, plan = 20, "Max 20x"
+		read := time.Now()
+		postRefresh(t)
+		a := credOf(t, state.Build(), id)
+		if a.Plan != "Max 20x" || len(a.Windows) != 2 || !slices.Contains(a.Absent, "5h") {
+			t.Fatalf("the new plan's account: %+v", a)
+		}
+		for _, w := range a.Windows {
+			if w.Stale || w.Confirming != nil || w.Remaining != .8 || !w.ObservedAt.Equal(read) {
+				t.Errorf("the usage read with the plan: %+v", w)
+			}
+		}
+		if len(h.cleared) != 0 {
+			t.Errorf("a plan change cleared cooldowns %v", h.cleared)
+		}
+	})
+}
+
 func TestSuccessfulRefreshReplacesAnEarlierPoolTimeout(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
