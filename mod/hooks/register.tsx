@@ -33,7 +33,7 @@ import {
 import { accountsPart, quotaPane } from './pane'
 import { cellBar, terminalBand } from './terminal'
 import { bandFacts, settingsRows, type BandInput, type Do, type Handoff, type SettingRow } from './view'
-import { W } from './wording'
+import { awaitsFirstRequest, W } from './wording'
 
 const PANE = 'quota'
 
@@ -274,6 +274,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   const url = proxied && base ? base.replace(/\/+$/, '') : ''
   if (proxy && (proxy.url !== url || proxy.token !== token)) {
     await forgetOwner($)
+    await update($, bandErrorA, () => null)
     await update($, modelsA, () => [])
   }
   if (generation !== gen) return null
@@ -335,8 +336,9 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     // A command whose read ended without a snapshot goes with the next read. One whose read gave up
     // while its request is still open may yet arrive: it goes back only if that request ends so
     // (fetchInTime).
-    const previous = await read($, snapA)
+    const [previous, failedBefore] = await Promise.all([read($, snapA), read($, bandErrorA)])
     if (!current()) return null
+    if (error && (previous || failedBefore?.hadData)) error.hadData = true
     const lost = lostAccess(error) || snap && previous &&
       (previous.boot_id !== snap.boot_id || previous.sessions[id] && !snap.sessions[id])
     if (lost) await forgetOwner($)
@@ -355,7 +357,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
       const skew = now - Date.parse(snap.generated_at)
       if (Number.isFinite(skew)) await updateLive($, l => (l.skew === skew ? l : { ...l, skew }))
     }
-    if (JSON.stringify(error) !== JSON.stringify(await read($, bandErrorA))) await update($, bandErrorA, () => error)
+    if (JSON.stringify(error) !== JSON.stringify(failedBefore)) await update($, bandErrorA, () => error)
     // Every read, changed or not: a command can also expire, or its proxy be gone.
     await settle($, snap ?? old)
     // After this read: a command goes with the next one, which waits for this one to end.
@@ -1024,7 +1026,7 @@ export const register: Register = (on, options) => {
       const why = !sess.proxied
         ? <Text key="why" color={P.dim}>{[t('direct login'), lacksFiveHour(sess.rateLimits) ? t('No 5-hour limit') : ''].filter(Boolean).join(' · ')}</Text>
         : bandError
-          ? <Text key="why" color={P.orange}>{bandErrorText(bandError, t)}</Text>
+          ? <Text key="why" color={awaitsFirstRequest(bandError) ? P.dim : P.orange}>{bandErrorText(bandError, t)}</Text>
           : <Text key="why" color={P.dim}>{t('Waiting for a fresh reading')}</Text>
       return quotaPane(els, P, [why], band, e.props.bodyColumns, bar)
     }

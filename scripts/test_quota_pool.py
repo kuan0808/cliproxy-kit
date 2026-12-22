@@ -186,9 +186,13 @@ for body in (b'<!doctype html><title>Sign in</title>\n', b'{"schema_version":1,"
 reply['body'] = DOC.encode()
 
 reply.update(status=401, headers={})
-for language, word in [('zh_TW.UTF-8', '用戶端金鑰'), ('zh_CN', '客户端密钥'), ('ru_RU', 'ключ клиента')]:
+for language, short, help_ in [
+        ('en_US.UTF-8', 'Send a message, or check sign-in', "Quota appears after this key's first accepted request. If it still does not appear after a message, check the client sign-in."),
+        ('zh_TW.UTF-8', '先傳一則訊息，或檢查登入', '這把金鑰的第一個請求獲接受後，就會顯示額度。傳送訊息後若仍未顯示，請檢查用戶端登入。'),
+        ('zh_CN', '先发一条消息，或检查登录', '此密钥的首个请求被接受后，就会显示额度。发送消息后若仍未显示，请检查客户端登录。'),
+        ('ru_RU', 'Отправьте сообщение или проверьте вход', 'Квота появится после первого принятого запроса с этим ключом. Если после сообщения её всё ещё нет, проверьте вход в клиент.')]:
     doc = failed('KEY_NOT_ACCEPTED', run(env=dict(pair, LANG=language)))
-    assert word in doc['help'] and KEY not in str(doc), doc
+    assert doc['error'].endswith(' · ' + short) and doc['help'] == help_ and KEY not in str(doc), doc
 
 # Each other answer is exit 3 with its code; a redirect is not followed.
 for answer, code in ((401, 'KEY_NOT_ACCEPTED'), (404, 'POOL_NOT_SUPPORTED'), (500, 'PROXY_ERROR'), (302, 'PROXY_ERROR')):

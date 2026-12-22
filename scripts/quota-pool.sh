@@ -35,6 +35,8 @@ Reading the output:
   verdict: enough, short, unmeasured (see unmeasured_because) or not_pooled; null without --floor.
   Exit 2 is a usage error. Exit 3 prints one JSON object {"error", "code", "help"}, code one of
   NO_PROXY_URL, KEY_OVER_HTTP, PROXY_UNREACHABLE, KEY_NOT_ACCEPTED, POOL_NOT_SUPPORTED, PROXY_ERROR.
+  KEY_NOT_ACCEPTED: Quota appears after this key's first accepted request. If it still does not
+  appear after a message, check the client sign-in.
 
 Names: ask with a name the proxy lists for clients. A name no account has registered answers
 unmeasured with name_not_registered, even when the proxy would serve it through a prefix or an
@@ -69,7 +71,7 @@ fail() {
       case $2 in
         NO_PROXY_URL) error="請檢查代理伺服器網址。"; help="請設定 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。" ;;
         KEY_OVER_HTTP) error="${shown:-} · 連線未加密。"; help="請使用 HTTPS。" ;;
-        KEY_NOT_ACCEPTED) error="${shown:-} · 用戶端金鑰遭拒。"; help="請使用這台代理伺服器接受的用戶端金鑰。" ;;
+        KEY_NOT_ACCEPTED) error="${shown:-} · 先傳一則訊息，或檢查登入"; help="這把金鑰的第一個請求獲接受後，就會顯示額度。傳送訊息後若仍未顯示，請檢查用戶端登入。" ;;
         POOL_V2_UNAVAILABLE) error="${window:+$window · }無法檢查讀值。"; help="請安裝 Python 3。" ;;
         POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }此時段沒有有效讀值。"; help="請檢查代理伺服器網址並啟用 Quota Pilot。" ;;
         *) error="${shown:-} · 無法取得讀值。"; help="請檢查代理伺服器網址並啟用 Quota Pilot。" ;;
@@ -78,7 +80,7 @@ fail() {
       case $2 in
         NO_PROXY_URL) error="请检查代理服务器地址。"; help="请设置 QUOTA_POOL_URL 和 QUOTA_POOL_KEY。" ;;
         KEY_OVER_HTTP) error="${shown:-} · 连接未加密。"; help="请使用 HTTPS。" ;;
-        KEY_NOT_ACCEPTED) error="${shown:-} · 客户端密钥被拒绝。"; help="请使用此代理服务器接受的客户端密钥。" ;;
+        KEY_NOT_ACCEPTED) error="${shown:-} · 先发一条消息，或检查登录"; help="此密钥的首个请求被接受后，就会显示额度。发送消息后若仍未显示，请检查客户端登录。" ;;
         POOL_V2_UNAVAILABLE) error="${window:+$window · }无法检查读数。"; help="请安装 Python 3。" ;;
         POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }该时段没有有效读数。"; help="请检查代理服务器地址并启用 Quota Pilot。" ;;
         *) error="${shown:-} · 无法获取读数。"; help="请检查代理服务器地址并启用 Quota Pilot。" ;;
@@ -87,7 +89,7 @@ fail() {
       case $2 in
         NO_PROXY_URL) error="Проверьте адрес прокси."; help="Задайте QUOTA_POOL_URL и QUOTA_POOL_KEY." ;;
         KEY_OVER_HTTP) error="${shown:-} · Соединение не зашифровано."; help="Используйте HTTPS." ;;
-        KEY_NOT_ACCEPTED) error="${shown:-} · Ключ клиента отклонён."; help="Используйте ключ клиента, который принимает этот прокси." ;;
+        KEY_NOT_ACCEPTED) error="${shown:-} · Отправьте сообщение или проверьте вход"; help="Квота появится после первого принятого запроса с этим ключом. Если после сообщения её всё ещё нет, проверьте вход в клиент." ;;
         POOL_V2_UNAVAILABLE) error="${window:+$window · }Проверка недоступна."; help="Установите Python 3." ;;
         POOL_SCHEMA_UNSUPPORTED|POOL_RESPONSE_INVALID) error="${window:+$window · }Нет данных за этот период."; help="Проверьте адрес прокси и включите Quota Pilot." ;;
         *) error="${shown:-} · Не удалось получить данные."; help="Проверьте адрес прокси и включите Quota Pilot." ;;
@@ -391,7 +393,7 @@ case $status in
     printf '%s' "$body"
     exit 0
     ;;
-  401) fail "the proxy at $shown did not accept the key" KEY_NOT_ACCEPTED "Use a client key accepted by this proxy." ;;
+  401) fail "$shown · Send a message, or check sign-in" KEY_NOT_ACCEPTED "Quota appears after this key's first accepted request. If it still does not appear after a message, check the client sign-in." ;;
   404) fail "the proxy at $shown has no pool to read" POOL_NOT_SUPPORTED "Check proxy address and enable Quota Pilot." ;;
   *) fail "the proxy at $shown could not answer" PROXY_ERROR "Check proxy address and enable Quota Pilot." ;;
 esac

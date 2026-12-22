@@ -255,12 +255,13 @@ export function weeklyFor(cred: SnapCred | undefined, model: string): SnapWindow
 
 /**
  * The model the next turn runs: Claude Code's own choice, which /model changes at once, shown as
- * the full id the proxy last saw for the session when that id is of the same line ("opus" to
- * "claude-opus-5-5").
+ * the full id last seen for the session when that id is of the same line ("opus" to
+ * "claude-opus-5-5"), or when the choice names no model (plugin/core/offer.go, selectedModel).
  */
 export function currentModel(ownModel: string, seen: string): string {
   const own = ownModel.replace(/\[1m\]$/, '')
   if (!seen || /^(claude|gpt)-/i.test(own)) return own
+  if (/^(default|best|opusplan)$/.test(modelKey(own))) return seen
   return seen.toLowerCase().includes(own.toLowerCase()) ? seen : own
 }
 
@@ -667,14 +668,15 @@ export function coldConfirmed(cold: ColdTurn, key: string): boolean {
 }
 
 /**
- * `asked` is the model Claude Code asks for, as `/model` set it: a route serves another, which
+ * `selection` is the model Claude Code asks for, as `/model` set it: a route serves another, which
  * the move to its account already tells.
  */
-export function coldTurn(cache: CacheInfo, acct: SessionAccount | null, asked: string, now: number): ColdTurn | null {
+export function coldTurn(cache: CacheInfo, acct: SessionAccount | null, selection: string, now: number): ColdTurn | null {
   const tokens = cache.prompt
   if (tokens <= 0) return null
   const s = acct?.session
-  const route = routeFor(s, asked)
+  const route = routeFor(s, selection)
+  const asked = currentModel(selection, cache.model)
   const cached = cache.route || cache.model
   const changed = Boolean(cached && asked && !sameModel(modelKey(route?.model || asked), modelKey(cached)))
   // A route to another model of the same account moves nothing the proxy tells, but what the

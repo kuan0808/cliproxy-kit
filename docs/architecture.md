@@ -320,10 +320,12 @@ alone, so the three never disagree. It is read from the decision a request would
 
 `stop` is `{code, reason, provider, model, retry_at?, qualified, counts?}`. `counts` comes with
 `mixed` only, as `{resting?, cooling?, rate_limited?, used_up?, reset_unknown?}`, and each surface
-names the causes present in that order: "No account free now: 1 resting, 1 on proxy cooldown, 1
-used up. Earliest retry 14:20." A mix with a resting account adds that starting now may still use
-it. Every surface says the retry time rounded up to the whole minute, so it never names a minute
-before an account can serve; `retry_at` itself stays exact. `reason` is the band's English
+names the causes present in that order. The page: "No account free now: 1 resting, 1 on proxy
+cooldown, 1 used up. Earliest retry 14:20." The band and the terminal command: `None ready · may
+still start · resting × 1 · Proxy cooldown × 1 · Quota used up × 1 · Earliest retry 14:20`. Only a
+mix with a resting account adds that starting now may still use it. Every surface says the retry
+time rounded up to the whole minute, so it never names a minute before an account can serve;
+`retry_at` itself stays exact. `reason` is the page's English
 sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
 code it does not know. `qualified` says the request would stop before anything is sent,
 on a path qualified for that stop ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)). No
@@ -1707,8 +1709,9 @@ from `working` or `thinking` (a turn ended). A footer read waits at most 250 ms 
 The compact row prioritizes a live warning over the limiting reading and its age. Without an owned
 thread it shows `Thread not linked` or `Waiting for first reply`. Only a transient failure or late
 read can keep a stale answer for that key, proxy and thread. A rejected key invalidates all cached and pending
-reads for that proxy and key, and every thread shows the sign-in error until a later read is
-accepted. An unowned thread or malformed answer clears that thread alone.
+reads for that proxy and key, and every thread shows `Send a message, or check sign-in` until a
+later read is accepted: as an error on a thread that had an answer before, else in the neutral
+color. An unowned thread or malformed answer clears that thread alone.
 When Codex selects a different model, the footer separates the last service from the selection
 and withholds the previous quota, predictions and warnings. It reads no hook, transcript or
 `notify` payload and sends no project data.
@@ -2145,7 +2148,9 @@ proxy has not accepted yet, no plugin there, no answer) and keeps the last snaps
 Each read, `/band` and the model list a full refresh reads first, gives up after the read deadline
 (the host's fetch takes no time limit, so a timer is raced against it): a `/band` that gave up is
 reported without exposing network details. An invalid body or HTTP 401, 403 or 404 clears
-the snapshot, personal notices and queued commands. A change of proxy, key or boot, or a
+the snapshot, personal notices and queued commands. The proxy answers an unused key and a wrong
+one alike, so a 401 or 403 reads `Send a message, or check sign-in`: a warning only when the
+session had data from that proxy and key before. A change of proxy, key or boot, or a
 previously visible session disappearing from a successful read, also invalidates pending
 actions and their callbacks. Outstanding commands are unconfirmed. A transient connection
 failure keeps the last readings marked stale and hides switch choices. If the [model list](#existing-manual-routes) read fails, the band
@@ -2211,7 +2216,7 @@ the band redraws every 2 s, and counts every live number on its own clock shifte
 time. A retry that kept the session leaves a note for 15 minutes, `↪ Stayed on d••• after a lost
 connection · Retry succeeded; cache kept` (`cache kept` only when the retry read the cache); one
 that ended in a move shows the move. An imminent move off a resting account or a binding whose retry
-got no answer reads `! d••• got no answer · moves to k••• (3% used) on the next turn`. Of the
+got no answer reads `! d••• · No answer · Likely next k•••`. Of the
 proxy's alerts, a running retry goes first, then the plugin's warnings, then the hang watch.
 Apart from the localized extra usage and low-quota rows (`extra.ts`, `reminder.ts`), every row's
 text and short form come from one table, `wording.ts`; `mod/tests/wording-cases.ts` holds what each

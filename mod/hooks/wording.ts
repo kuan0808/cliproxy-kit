@@ -216,11 +216,15 @@ export function stopWords(stop: SnapStop, now: number, locale: Locale = 'en'): W
   return null
 }
 
+/** A refused key with no earlier data: the proxy answers one that has served no request yet the same way. */
+export const awaitsFirstRequest = (error: BandError) =>
+  error.kind === 'status' && (error.status === 401 || error.status === 403) && !error.hadData
+
 /** Why the band has no quota data from the proxy. */
 export function bandErrorText(error: BandError, t: Translate = translate()): string {
   if (error.kind === 'body') return t('Waiting for a fresh reading')
   if (error.kind === 'status') {
-    if (error.status === 401 || error.status === 403) return t('Check client sign-in')
+    if (error.status === 401 || error.status === 403) return t('Send a message, or check sign-in')
     if (error.status === 404) return t('Enable Quota Pilot')
   }
   return t('Connection failed · Retry')

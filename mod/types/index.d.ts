@@ -242,10 +242,14 @@ export type Pending = {
  * Why the band read no snapshot from the proxy's `/band`: an error status (401 before the proxy
  * has accepted the key for a request), an answer that is not a snapshot, or no answer at all.
  */
-export type BandError =
+export type BandError = (
   | { kind: 'status'; status: number }
   | { kind: 'body' }
   | { kind: 'network' }
+) & {
+  /** The proxy gave this session quota data before. */
+  hadData?: true
+}
 
 export type ModelInfo = { id: string; owned_by: string; created: number }
 

@@ -443,7 +443,7 @@ code, _, err = run('show', '--session', SESSION)
 check(code == 3 and 'Check proxy address' in err and [p for p, *_ in seen] == [BASE + 'session'], f'redirect: {err!r} {seen}')
 answers[BASE + 'session'] = (401, '{}')
 code, _, err = run('show', '--session', SESSION)
-check(code == 3 and 'Check client sign-in' in err, f'401: {err!r}')
+check(code == 3 and 'Send a message, or check sign-in' in err, f'401: {err!r}')
 
 # Usage errors.
 for args in [('show',), ('show', '--session', 'gemini:x'), ('stop', '--session', SESSION), ('switch', '--session', SESSION), ('show', 'x', '--session', SESSION)]:

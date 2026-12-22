@@ -377,10 +377,55 @@ test('a rejected key clears a previously loaded account and its switch controls'
   expect(await ui.find({ key: 'switch' })).toBeDefined()
   failure = { value: { status: 401, ok: false, headers: {}, text: '{}' } }
   await clock.advance(20_000)
-  expect(await ui.find({ text: /Check client sign-in/ })).toBeDefined()
+  expect((await ui.find({ key: 'alert' }))?.text).toMatch(/^! Send a message, or check sign-in/)
   expect(await ui.find({ key: 'switch' })).toBeUndefined()
   expect(await ui.find({ text: /d•••/ })).toBeUndefined()
+  // The next refusal, and one after the proxy was away, are of the same session.
+  await clock.advance(20_000)
+  expect((await ui.find({ key: 'alert' }))?.text).toMatch(/^! Send a message/)
+  const refused = failure
+  failure = { deny: 'connect ECONNREFUSED 127.0.0.1:8317' }
+  await clock.advance(20_000)
+  expect((await ui.find({ key: 'alert' }))?.text).toMatch(/^! Connection failed/)
+  failure = refused
+  await clock.advance(20_000)
+  expect((await ui.find({ key: 'alert' }))?.text).toMatch(/^! Send a message/)
   await ui.unmount()
+})
+
+test('a key with no accepted request yet is no warning, in every language, and its first one brings the data', async ($, on) => {
+  const said = {
+    en: 'Send a message, or check sign-in', 'zh-TW': '先傳一則訊息，或檢查登入',
+    'zh-CN': '先发一条消息，或检查登录', ru: 'Отправьте сообщение или проверьте вход',
+  }
+  const env: Record<string, string> = { ...LOCAL_ENV }
+  const clock = stubSession(on, SNAP, env)
+  failure = { value: { status: 401, ok: false, headers: {}, text: '{}' } }
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  for (const [locale, text] of Object.entries(said)) {
+    env.LC_ALL = `${locale.replace('-', '_')}.UTF-8`
+    await clock.advance(20_000)
+    expect((await rowText($)).trim()).toBe(`↪ ${text}`)
+  }
+  env.LC_ALL = 'en_US.UTF-8'
+  failure = undefined
+  await clock.advance(20_000)
+  expect(await rowText($)).not.toMatch(/Send a message/)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
+  expect(await ui.find({ text: /d•••/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('another key on the same session starts as a new one', async ($, on) => {
+  const env: Record<string, string> = { ...LOCAL_ENV }
+  const clock = stubSession(on, SNAP, env)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  failure = { value: { status: 401, ok: false, headers: {}, text: '{}' } }
+  await clock.advance(20_000)
+  expect(await rowText($)).toMatch(/^! Send a message/)
+  env.ANTHROPIC_AUTH_TOKEN = 'sk-another'
+  await clock.advance(20_000)
+  expect(await rowText($)).toMatch(/^↪ Send a message/)
 })
 
 test('band that gets no quota data from the proxy says why', async ($, on) => {
@@ -389,13 +434,13 @@ test('band that gets no quota data from the proxy says why', async ($, on) => {
   failure = { value: { status: 401, ok: false, headers: {}, text: '{"error":"a client key the proxy accepted in the last week is required"}' } }
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /Check client sign-in/ })).toBeDefined()
+  expect((await ui.find({ key: 'alert' }))?.text).toMatch(/^↪ Send a message, or check sign-in/)
   await ui.unmount()
   const pane = await $.ui.mount({
     plugin: 'quota-band', surface: 'terminal', component: 'Pane', requestId: 'quota',
     props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 56, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   } as never)
-  expect(await pane.find({ text: /Check client sign-in/ })).toBeDefined()
+  expect(await pane.find({ text: /Send a message, or check sign-in/ })).toBeDefined()
   expect(await pane.find({ text: /Is the proxy plugin running/ })).toBeUndefined()
   await pane.unmount()
   // Then the proxy cannot be reached at all.
@@ -2084,6 +2129,47 @@ describe('the live rows', () => {
     } } }
     const next = bandFacts({ ...input, snap: routed }, act)
     expect(next.top?.acts.some(a => a.key === 'route') ?? false).toBe(false)
+  })
+
+  test('a selection that names no model keeps the model, the stop and the route last seen', () => {
+    const session = { ...SNAP.sessions.s1!, requested_model: 'claude-opus-5-5', served_auth_id: 'claude-d', served_model: 'claude-opus-5-5' }
+    const route = { provider: 'codex', model: 'gpt-6-sol', from: 'claude-opus-5-5', auto: true, at: iso(-60_000) }
+    const stop = { code: 'all_resting', reason: '', provider: 'claude', model: 'claude-opus-5-5', retry_at: iso(H), qualified: false }
+    const reminder = {
+      episode: 'low', provider: 'claude', model: 'claude-opus-5-5', window: '5h', remaining: 0.08,
+      reset_at: iso(H), observed_at: iso(-60_000), valid_until: iso(H),
+    }
+    const facts = (model: string, over: Partial<Snap>, cached = {}) => bandFacts({
+      snap: { ...SNAP, ...over }, bandError: null, now: NOW, sess: { ...SESSION, model },
+      cache: { ...cache, model: 'claude-opus-5-5', route: '', ...cached }, ui, models: [], working: false,
+      settings: settingsOf({}), live: { step: null, skew: 0 },
+    }, act)
+    const cases: [string, Partial<Snap>, object, (f: ReturnType<typeof bandFacts>) => void][] = [
+      ['unchanged', { sessions: { s1: session } }, {}, f => {
+        expect(f.account).toBe('d•••')
+        expect(f.top?.title).not.toBe('Next turn starts cold')
+      }],
+      ['live stop', { sessions: { s1: session }, stop } as Partial<Snap>, {}, f => expect(f.top?.title).toMatch(/^All resting · may still start/)],
+      ['active route', { sessions: { s1: { ...session, provider: 'codex', model: 'gpt-6-sol', route } } }, { route: 'gpt-6-sol' }, f => {
+        expect(f.route).toBe('gpt-6-sol')
+        expect(f.ctx?.window).toBe(272_000)
+        expect(f.controls.unroute).toBeDefined()
+      }],
+      ['paused route', { sessions: { s1: { ...session, route, route_note: 'paused' } } }, {}, f => {
+        expect(f.route).toBe('')
+        expect(f.top?.title).toBe('Route paused')
+      }],
+      ['reminder', { sessions: { s1: { ...session, reminder } } } as Partial<Snap>, {}, f => expect(f.top?.title).toBe('Low quota')],
+    ]
+    for (const [name, over, cached, check] of cases) {
+      const named = facts('claude-opus-5-5', over, cached)
+      check(named)
+      for (const alias of ['default', 'best', 'opusplan']) {
+        const f = facts(alias, over, cached)
+        check(f)
+        expect({ name, facts: JSON.stringify(f) }).toEqual({ name, facts: JSON.stringify(named) })
+      }
+    }
   })
 
   test('a model-scoped route follows the local model selection before another proxy turn', () => {

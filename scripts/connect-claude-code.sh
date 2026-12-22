@@ -78,7 +78,7 @@ edit '.extraKnownMarketplaces["cliproxy-kit"].autoUpdate = true'
 # request (/v1/models above is not one).
 case $(status "$base/v0/resource/plugins/quota-pilot/band") in
   200) ;;
-  401) echo "Note: the band shows quota from this key's first reply through the proxy on." ;;
+  401) echo "Quota appears after this key's first accepted request. If it still does not appear after a message, check the client sign-in." ;;
   404) echo "Note: quota-pilot does not answer at $base yet; install it on the proxy for the band to show quota." ;;
   *) echo "Note: quota-pilot at $base did not answer for the quota; the band says why once it runs." ;;
 esac

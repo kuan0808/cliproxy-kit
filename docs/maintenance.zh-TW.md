@@ -38,7 +38,7 @@
 | 插件底下沒有 quota-pilot | 重新整理面板，並確認 `plugins.enabled: true`。 |
 | 你請供應商重置額度後，proxy 仍拒絕那個帳號（`All credentials for model … are cooling down`） | 閒置後先按**重新整理**讀取目前額度。若用量查詢顯示用量下降，等一分鐘再按一次，讀數吻合且符合[重置時間條件](architecture.md#the-proxys-cooldown-after-a-reset-in-place)時就能提前確認。若是從回應標頭讀到用量下降，則等五分鐘讓帳本自動判定。檢查讀取是否失敗，以及方案或時段是否改變。同一時段較早的有效讀數仍可用來比對最高用量。 |
 | proxy 的 log 寫著 `plugin schema version 10 is not supported` | CLIProxyAPI 8.0.48 以前的版本不會載入這個 quota-pilot：把 CLIProxyAPI 更新到 8.0.66 以上，再重新啟動。 |
-| 額度列說這把 key 送出請求後才有額度資料 | 送出一個 prompt：proxy 最近一週還沒接受過這把 key 的請求。 |
+| 額度列、Codex 狀態列或 `quota-session` 顯示 `先傳一則訊息，或檢查登入` | 這把金鑰的第一個請求獲接受後，就會顯示額度。傳送訊息後若仍未顯示，請檢查用戶端登入。一週沒有請求的金鑰，proxy 會視為沒用過。 |
 | Mac 很忙時，頁面或額度列變慢 | Homebrew 把 proxy 當成低優先的服務執行。在 `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` 加上 `ProcessType` `Interactive`（`plutil -replace ProcessType -string Interactive <檔案>`），再用 `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` 和 `launchctl bootstrap gui/$(id -u) <檔案>` 重新載入。`brew services restart` 會重寫這個檔案。 |
 | 用量頁看不到 Codex 的 session | Codex 還沒經過 proxy（見 [Codex 設定](connections.zh-TW.md)）。 |
 | 打開**細節**時，預測的線在夜裡變淡、變成虛線 | 那段時間沒有讀數：15 分鐘沒有請求，輪詢就會暫停，線會沿用每個帳號上一次的讀數，直到下一次讀取。不用處理。 |
@@ -49,18 +49,18 @@
 | fallback 規則寫著 `no account serves it` | 沒有任何啟用中的帳號登記了目標模型：登入方案有提供它的帳號，或改掉這條規則。`not checked` 表示 proxy 還沒列出帳號的模型，或有帳號一個模型也沒列。 |
 | Claude Code 顯示 `API error · Retrying`，附上 `quota-pilot: … retrying it now` | quota-pilot 讓請求留在 session 原本的帳號重試一次，保住 prompt 快取。重試有回應後這一輪就在原帳號繼續，失敗就由它寫的那個帳號接手。 |
 | 額度列顯示 `retrying it, 2m so far` | 重試也卡住了。按 Esc 再送一次，session 就會換帳號。 |
-| 額度列說 `got no answer · moves to k••• on the next turn` | 沒有回應之後的重試也沒有回應；你的下一則訊息會送到 k•••。不用做什麼。 |
+| 額度列顯示 `尚未回應 · 下一輪可能使用 k•••` | 沒有回應之後的重試也沒有回應；你的下一則訊息很可能送到 k•••。不用做什麼。 |
 | 請求卡住好幾分鐘 | 經過 proxy 時，Claude Code 沒有等待第一個位元組的上限，只有請求逾時 `API_TIMEOUT_MS`（預設 600 秒）。設短一點能更早結束卡住的請求，但也會切掉大型冷啟動 prompt 比較慢的第一個回覆。按 Esc 再送一次會換帳號。 |
 | 連線中斷後，Claude Code 顯示 `API error · Retrying` 與 `503 auth_unavailable: quota-pilot: …`，而不是一個比較久的請求 | CLIProxyAPI 8.0.49 到 8.0.65 會直接結束 quota-pilot 留著要重試的請求，所以每次重試都由 Claude Code 自己送：把 CLIProxyAPI 更新到 8.0.66 以上。設成 `request-retry: 0` 時，proxy 完全不會跑重試輪次。 |
-| Account 卡片顯示 `resting, back in 4m` | 不用處理。帳號會在顯示的時間恢復，若先成功處理請求就會提早恢復。詳見 [session 何時換帳號](band.zh-TW.md#帳號失敗時)。 |
+| Account 卡片顯示 `暫停中 · 4 分鐘後重試` | 不用處理。帳號會在顯示的時間恢復，若先成功處理請求就會提早恢復。詳見 [session 何時換帳號](band.zh-TW.md#帳號失敗時)。 |
 | 切換提示附上 `switch back` | session 離開的帳號現在又能接手。按 `switch back` 換回去，快取還熱著時會先問；quota-pilot 不會自己把 session 換回去，因為新帳號的快取才是熱的。 |
-| 額度列顯示 `Quota Pilot · too many requests` 或 `… holds back … on every account` | proxy 暫時讓所有帳號休息。等到顯示的時間，或改用其他模型。 |
-| `quota-session switch` 顯示 `Not switched` | 原因寫在後面：用 `show` 重新讀取 session 再選一次。session 會留在原帳號。 |
+| 額度列顯示 `請求頻率受限 · 最早可於 14:20 重試` 或 `代理伺服器冷卻中 · 最早可於 14:20 重試` | proxy 暫時讓所有帳號休息。等到顯示的時間，或改用其他模型。 |
+| `quota-session switch` 顯示 `未套用`、`請選擇其他帳號` 或 `對話已變更，請重新確認` | 用 `show` 重新讀取 session 再選一次。session 會留在原帳號。 |
 | Codex 狀態列顯示 `Status line failed · /statusline` 或 `Status line unavailable · /statusline` | Codex 無法啟動或讀取這個服務：執行 `setup doctor`，它會說要修什麼，再到 `/statusline` 重新選 Quota Pilot。 |
 | `setup` 說某個名稱 `is not setup's` | `~/.local/bin` 裡的 `quota-session`，或 Codex 設定裡的 `quota-pilot` 服務是別人的，會保留不動：改名或移除後，再執行 `setup install --link` 或 `--codex`。 |
-| Codex 狀態列顯示 `Quota Pilot  error  no proxy address` | 服務拿不到 proxy 和 key：寫在設定的 `env` 裡，或 export `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY` 後執行 `codex app-server daemon restart`（沒有背景 app server 時重新啟動 Codex 即可）。 |
+| Codex 狀態列顯示 `Quota Pilot  錯誤  請確認代理伺服器位址並啟用 Quota Pilot` | 服務拿不到 proxy 和 key，或那個位址沒有 Quota Pilot 回應：把正確的值寫在設定的 `env` 裡，或 export `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY` 後執行 `codex app-server daemon restart`（沒有背景 app server 時重新啟動 Codex 即可）。 |
 | `quota-pool` 說 `POOL_NOT_SUPPORTED` | proxy 沒有額度池可讀：確認已安裝並啟用 Quota Pilot。不提供外掛資源的 proxy，或那個位址上的其他服務，也會這樣回應。 |
-| `quota-pool` 說 `KEY_NOT_ACCEPTED` | proxy 最近一週沒有服務過這把 key 的請求：用它送出一個 prompt，或改用 proxy 的另一把 client key。 |
+| `quota-pool` 說 `KEY_NOT_ACCEPTED` | 這把金鑰的第一個請求獲接受後，就會顯示額度。傳送訊息後若仍未顯示，請檢查用戶端登入。一週沒有請求的金鑰，proxy 會視為沒用過。 |
 | `quota-pool` 說 `NO_PROXY_URL` | 缺少 proxy 位址，或位址沒有以 `http://` 或 `https://` 開頭：把 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`，或 `ANTHROPIC_BASE_URL` 和它的 token，設為 proxy 的 HTTP(S) 位址。 |
 | `quota-pool` 說 `KEY_OVER_HTTP` | 這個位址會讓 key 以明文跨網路傳送：改用 HTTPS，或位於 `127.0.0.1` 或 `localhost` 的本機 proxy。只有網路已經加密連線，例如 VPN，才設定 `ALLOW_HTTP=1`。 |
 | `quota-pool` 說 `PROXY_UNREACHABLE` | proxy 沒有回應：啟動 CLIProxyAPI，確認選用的位址和連接埠能連到它。 |

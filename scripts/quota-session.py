@@ -338,7 +338,7 @@ COPY = {
     'before_start': ('Check again before starting', '開始前請重新確認', '开始前请重新确认', 'Проверьте перед запуском'),
     'retry_at': ('Earliest retry {0}', '最早可於 {0} 重試', '最早可于 {0} 重试', 'Повтор не раньше {0}'),
     'resting': ('Resting · may still start', '暫停中，仍可能啟動', '暂停中，仍可能启动', 'Пауза · запуск возможен'),
-    'signin': ('Check client sign-in', '請確認用戶端已登入', '请确认客户端已登录', 'Проверьте вход в клиент'),
+    'signin': ('Send a message, or check sign-in', '先傳一則訊息，或檢查登入', '先发一条消息，或检查登录', 'Отправьте сообщение или проверьте вход'),
     'invalid': ('Check proxy address and enable Quota Pilot', '請確認代理伺服器位址並啟用 Quota Pilot', '请确认代理服务器地址并启用 Quota Pilot', 'Проверьте адрес прокси и включите Quota Pilot'),
     'last': ('Last', '上一輪', '上一轮', 'Последний'),
     'next': ('Next', '下一輪', '下一轮', 'Следующий'),
@@ -792,6 +792,7 @@ class Reading:
     def __init__(self):
         self.doc = None
         self.at = 0.0  # when doc was read
+        self.had = False  # whether the proxy ever gave one
         self.error = None  # why the last read failed, until one works
         self.tried = 0.0  # when the last read started
         self.busy = None  # an Event while a read runs
@@ -849,7 +850,7 @@ class Statusline:
         if busy is not None:
             busy.wait(max(0, min(READ_WAIT, since + LATE_SECONDS - self.clock())))
         with self.lock:
-            return draw(r.doc, r.error, r.at, asked, self.clock(), r.tried if r.busy is not None else None)
+            return draw(r.doc, r.error, r.at, asked, self.clock(), r.tried if r.busy is not None else None, r.had)
 
     def read(self, key, r, done, refusals):
         try:
@@ -868,7 +869,7 @@ class Statusline:
                     held.doc, held.error = None, str(error)
             elif refusals == self.refusals:
                 if error is None:
-                    r.doc, r.at, r.error = doc, self.clock(), None
+                    r.doc, r.at, r.error, r.had = doc, self.clock(), None, True
                 elif isinstance(error, InvalidSession):
                     r.doc, r.error = None, str(error)
                 else:
@@ -907,9 +908,11 @@ def ago(seconds):
     return words('age_d').format(n=minutes // 1440)
 
 
-def draw(doc, error, at, asked, now, since):
+def draw(doc, error, at, asked, now, since, had=False):
     late = since is not None and now - since >= LATE_SECONDS
     if not doc:
+        if error == words('signin') and not had:
+            return footer(ui_text(error, 'status-metadata'))
         if error or late:
             return footer(ui_text(words('error'), 'red', bold=True), ui_text(error or words('late')))
         return footer(ui_text(asked, 'status-model'), ui_text(words('loading'), 'status-metadata'))

@@ -332,6 +332,10 @@ describe('accounts', () => {
     expect(currentModel('sonnet', 'claude-opus-5-5')).toBe('sonnet') // right after /model, before a reply
     expect(currentModel('claude-sonnet-5-5', 'claude-opus-5-5')).toBe('claude-sonnet-5-5')
     expect(currentModel('opus', '')).toBe('opus')
+    for (const alias of ['default', 'best', 'opusplan', 'opusplan[1m]', 'Default']) {
+      expect(currentModel(alias, 'claude-sonnet-5-5')).toBe('claude-sonnet-5-5')
+      expect(currentModel(alias, 'gpt-6.1-sol')).toBe('gpt-6.1-sol')
+    }
   })
 
   test('the next turn moving after a switch', async () => {
@@ -514,7 +518,7 @@ describe('accounts', () => {
     expect(readBand(200, JSON.stringify(SNAP)).snap?.sequence).toBe(7)
     expect(readBand(401, '{"error":"a client key the proxy accepted in the last week is required"}').error).toEqual({ kind: 'status', status: 401 })
     expect(readBand(200, '<html>').error).toEqual({ kind: 'body' })
-    expect(bandErrorText({ kind: 'status', status: 401 })).toBe("Check client sign-in")
+    expect(bandErrorText({ kind: 'status', status: 401 })).toBe('Send a message, or check sign-in')
     expect(bandErrorText({ kind: 'status', status: 404 })).toBe('Enable Quota Pilot')
     expect(bandErrorText({ kind: 'status', status: 502 })).toBe('Connection failed · Retry')
     expect(bandErrorText({ kind: 'body' })).toBe('Waiting for a fresh reading')

@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -298,10 +299,30 @@ for status in (401, 403):
         timer.now += 1
         said.append(flat(client.tree(snapshot())))
     check(len(reads()) == 3, f'one read per 10 s after a {status}: {len(reads())} in 30 s')
-    check(set(said[9:]) == {'Quota Pilot error Check client sign-in'}, f'said from the {status} on: {said}')
+    check(set(said[9:]) == {'Quota Pilot error Send a message, or check sign-in'}, f'said from the {status} on: {said}')
     answers[BASE+'session'] = (200, owned('codex:' + T1))
     timer.now += 10
     check('x•••' in flat(client.tree(snapshot())), f'the account once the key is accepted after a {status}')
+
+# A key with no accepted request yet is told what to do, not that something is wrong; its first
+# accepted request brings the account, and a refusal after that is an error.
+for language, said in (('en_US.UTF-8', 'Send a message, or check sign-in'), ('zh_TW.UTF-8', '先傳一則訊息，或檢查登入'),
+                       ('zh_CN.UTF-8', '先发一条消息，或检查登录'), ('ru_RU.UTF-8', 'Отправьте сообщение или проверьте вход')):
+    with mock.patch.dict(os.environ, {'LC_ALL': language}):
+        answers[BASE+'session'] = (401, {})
+        timer = Clock()
+        client = qs.Statusline(ENV, timer)
+        tree = client.tree(snapshot())
+        check(flat(tree) == 'Quota Pilot ' + said, f'an unused key: {flat(tree)}')
+        check('red' not in json.dumps(tree) and 'yellow' not in json.dumps(tree), f'an unused key is no warning: {tree}')
+        answers[BASE+'session'] = (200, owned('codex:' + T1))
+        timer.now += 10
+        check('x•••' in flat(client.tree(snapshot())) and said not in flat(client.tree(snapshot())), 'the first accepted request')
+        answers[BASE+'session'] = (401, {})
+        for _ in range(2):
+            timer.now += 10
+            tree = client.tree(snapshot())
+            check(said in flat(tree) and 'red' in json.dumps(tree), f'a refusal after data: {flat(tree)}')
 
 started_read, release_read = threading.Event(), threading.Event()
 
@@ -320,7 +341,7 @@ late_result = []
 worker = threading.Thread(target=lambda: late_result.append(flat(client.tree(snapshot()))))
 worker.start()
 assert started_read.wait(5)
-check('Check client sign-in' in flat(client.tree(snapshot(T2))), 'credential rejection')
+check('Send a message, or check sign-in' in flat(client.tree(snapshot(T2))), 'credential rejection')
 release_read.set()
 worker.join(5)
 answers[BASE+'session'] = (403, {})

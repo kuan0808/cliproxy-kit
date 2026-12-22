@@ -5,7 +5,7 @@ import { offerRow, offerWords } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapCred, SnapWindow, UiState } from '../types'
 import { reminderWords } from './reminder'
 import { extraRow, identifyClient, sendingText } from './extra'
-import { localizedCause, fmtWait, W, type Words } from './wording'
+import { awaitsFirstRequest, localizedCause, fmtWait, W, type Words } from './wording'
 import {
   answeredSince,
   bandErrorText,
@@ -186,7 +186,7 @@ export function nextTurn(i: BandInput): { acct: SessionAccount | null; model: st
   // /model changes before any reply.
   const route = routeFor(acct?.session, sess.model)
   const seen = acct?.session.requested_model || (acct?.provider === 'claude' ? acct.session.model : '')
-  const model = route ? route.model : currentModel(sess.model, seen || cache.model)
+  const model = route ? route.model : currentModel(sess.model, seen || cache.model || acct?.session.model || '')
   const isCodex = acct?.provider === 'codex'
   // Codex's cache keeps no time the band knows: only a move makes its next turn cold. The model
   // compared is the one Claude Code asks for; a route's is told by the move.
@@ -387,7 +387,7 @@ function rowsAbove(i: BandInput, f: Facts, act: Do, notice: Row | null, menu: Me
     : failed && asks ? { ...failed, close: { ...failed.close!, label: offerWords(i.sess).ok }, wrap: true } : failed
   const live = liveRows(i, acct)
   const answering = ui.pending.some(p => p.offer && sendingText(p) === ui.notice)
-  const first = bandError ? { key: 'alert', tone: 'warn', title: bandErrorText(bandError, t), detail: '', acts: [] } satisfies Row
+  const first = bandError ? { key: 'alert', tone: awaitsFirstRequest(bandError) ? 'info' : 'warn', title: bandErrorText(bandError, t), detail: '', acts: [] } satisfies Row
     : live ? liveRow(live)
     : asks && !question && !failed && !answering ? offer
     : warningRow(i, f, act, offer)
