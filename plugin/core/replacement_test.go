@@ -821,9 +821,9 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 		}
 		return out.Message
 	}
-	// Intercept tells a Claude Code session to use Back in the band, and a Codex session, which has
+	// Intercept tells a Claude Code session to use “Back to requested model”, and a Codex session, which has
 	// no band, to start a new one; the preview names the same way out.
-	leaves := map[string]string{LeaveBack: "in the band", LeaveNewSession: "Start a new session to leave the route."}
+	leaves := map[string]string{LeaveBack: "Press “Back to requested model” in the band to leave the route.", LeaveNewSession: "Start a new session to leave the route."}
 	ask := DraftRequest{Provider: "claude", Model: fable, Session: "s1", Main: true}
 	// says is what a decision previews: the stop and its cause, or the model and account.
 	says := func(d Decision) string {

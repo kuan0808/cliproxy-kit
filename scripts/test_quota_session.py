@@ -327,7 +327,7 @@ for past, shown in [(37, minute + 60), (0, minute)]:
 # A route the proxy does not follow is shown with its note.
 kept = doc()
 kept['session']['route'] = {'provider': 'codex', 'model': 'gpt-6-sol', 'auto': False, 'at': iso(-60)}
-kept['session']['route_note'] = 'Routes to another provider are off in the policy. Use back in the band to return to the model this session asks for.'
+kept['session']['route_note'] = 'Routes to another provider are off in the policy. Press “Back to requested model” in the band to leave the route.'
 answers[BASE + 'session'] = (200, kept)
 code, out, _ = run('show', '--session', SESSION)
 check(code == 0 and 'Route paused · gpt-6-sol' in out and 'policy' not in out, f'route not in effect: {out!r}')

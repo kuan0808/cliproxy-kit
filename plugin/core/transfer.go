@@ -9,7 +9,7 @@ const (
 
 // transferOffNote is the route note, and the stop, of a session whose route to another provider the
 // policy turned off: Back still ends it.
-const transferOffNote = transferOffCause + " Use back in the band to return to the model this session asks for."
+const transferOffNote = transferOffCause + " " + leaveBackNote
 
 const transferOffCause = "Routes to another provider are off in the policy."
 

@@ -320,14 +320,17 @@ const (
 	RouteContextUnknown = "route_context_unknown"
 )
 
-// How a session leaves its route, by its client (a route stop's params.leave): Back in the band
-// for Claude Code, a new session for Codex, which has no band.
+// How a session leaves its route, by its client (a route stop's params.leave): the band's
+// “Back to requested model” for Claude Code, a new session for Codex, which has no band.
 const (
 	LeaveBack       = "back"
 	LeaveNewSession = "new_session"
 )
 
-const leaveNewSessionNote = "Start a new session to leave the route."
+const (
+	leaveBackNote       = "Press “Back to requested model” in the band to leave the route."
+	leaveNewSessionNote = "Start a new session to leave the route."
+)
 
 // leaveOf is how a session of client leaves its route.
 func leaveOf(client string) string {
@@ -605,7 +608,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 		}
 		if reason != "" {
 			if reason == StepTooLong {
-				return InterceptDecision{Terminate: true, Message: "quota-pilot: conversation too long for " + r.Model + ". Use back in the band."}
+				return InterceptDecision{Terminate: true, Message: "quota-pilot: conversation too long for " + r.Model + ". " + leaveBackNote}
 			}
 			if reason != OwnedNotOwned {
 				s.endOfferLocked(root, r, reason)
@@ -664,7 +667,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 			if sess := s.sessions[root]; sess != nil && sess.RouteNote != "" {
 				note = sess.RouteNote
 			}
-			out := fmt.Sprintf("Use back to %s in the band to leave the route.", from)
+			out := leaveBackNote
 			if leaveOf(ClientOf(in.Format)) == LeaveNewSession {
 				out = leaveNewSessionNote
 			}

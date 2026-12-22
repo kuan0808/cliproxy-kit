@@ -1153,7 +1153,7 @@ test('switch walks from the provider to its newest models and routes the session
 
 test('under transfer off the menu offers no provider, and a suspended route keeps back', async ($, on) => {
   const codex = { health: 'healthy', credentials: [{ id: 'codex-k', auth_index: '3', label: 'k•••', order: 1, tier: 1, reason: 'weekly quota resets soonest', sessions: 0, windows: [] }] }
-  const note = 'Routes to another provider are off in the policy. Use back in the band to return to the model this session asks for.'
+  const note = 'Routes to another provider are off in the policy. Press “Back to requested model” in the band to leave the route.'
   const off: Snap = {
     ...SNAP,
     config: { ...SNAP.config, fallback_map: {}, transfer: 'off' },
