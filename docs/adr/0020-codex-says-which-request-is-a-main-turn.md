@@ -35,4 +35,10 @@ until the plugin learns the new word.
 A compact is no main turn: it proves no owner and starts no route. It follows the route its thread
 already has, for the thread's verified owner alone, because a long conversation on a replacement would
 otherwise break when Codex compacts it on the model that ran out. A compact of any other thread stays
-on the model it asked for. See [Compacts](../route-identity.md#compacts).
+on the model it asked for.
+
+A compact needs the known size of the thread's last reply and 13,600 tokens for the summary, not the
+32,000 an ordinary turn keeps for its answer: with that, none would run at 244,800 tokens of 272,000,
+where Codex compacts by itself. A conversation longer than the replacement's window still cannot be
+compacted on it. Raise `context_lengths` for a larger model, or wait for the quota. See
+[Compacts](../route-identity.md#compacts).

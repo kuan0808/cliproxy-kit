@@ -42,7 +42,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch|TestCodexSays|TestAnUnprovenCodex|TestAWebSocketFrame|TestOnlyAMainTurnGives|TestASwitchTakes|TestAReplacementTakes|TestACompactFollows|TestAStoppedCodex' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch|TestCodexSays|TestAnUnprovenCodex|TestAWebSocketFrame|TestOnlyAMainTurnGives|TestASwitchTakes|TestAReplacementTakes|TestACompactFollows|TestALongThreadCompacts|TestAStoppedCodex' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
@@ -229,13 +229,29 @@ their owner and session checks.
 
 A Codex compact follows the route its thread already has, over HTTP and WebSocket alike. The thread
 must have a verified principal, the compact must come from that same caller, and a main turn asking
-for the same model would have to run on the route now. A provisional choice is not a route yet.
+for the same model would have to keep the route now. A provisional choice is not a route yet.
 
 A compact only reads the route. It never starts, reviews, renews or ends one, writes no route note,
 and its success verifies nobody. Where the route cannot run it (suspended, no account, too long for
 the replacement, context size unknown) or does not apply to it, it goes on the ordinary host path to
 the model it asked for, and is not stopped. As for a main turn, one already sent to the replacement
 is stopped if the route changes before dispatch.
+
+A compact is measured by its own rule. When the size of the thread's last reply is known, the compact
+needs that size and 13,600 tokens for the summary, whatever its body weighs. When it is not known, as
+right after another compact, the estimate of an ordinary turn applies: a third of the body's bytes and
+32,000 tokens for the answer. The window is the one [`context_lengths`](configuration.md#policy) gives
+the replacement, else its family's. Codex fills at most 95% of a model's window, so on 272,000 tokens
+a compact runs up to 258,400.
+
+On such a replacement an ordinary turn is stopped above 240,000 tokens and Codex compacts by itself
+only from 244,800 (90%). A thread between the two is stopped first and continues after `/compact` by
+hand, and the note says `compact first`. It says so only where the compact would fit. A conversation
+longer than the window cannot be compacted on the replacement: raise `context_lengths` for a larger
+model, or wait for the quota.
+
+A compact reads the conversation it replaces, so its usage is not kept as the thread's size. The size
+is unknown until the next main turn is answered, and that turn is measured by its body.
 
 ### Proof gate for extra usage
 

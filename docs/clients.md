@@ -204,9 +204,17 @@ The footer gives a warning priority over a meter. A thread without a linked repl
 > as usual.
 
 Once a [replacement model](configuration.md#replacement-models) answers a linked thread, compacting
-the conversation, by hand or by itself when it grows long, runs on that model too. A conversation too
-long for the replacement is compacted on the model you chose, which fails while that model is out of
-quota: start a new session.
+the conversation, by hand or by itself, runs on that model too, as long as the conversation and room
+for its summary fit the replacement's window. That is up to 258,400 tokens on the usual 272,000.
+
+An ordinary turn needs more room. On a 272,000 replacement it is stopped above 240,000 tokens, while
+Codex compacts by itself only from 244,800. A thread between the two is stopped first: run `/compact`
+yourself and go on.
+
+A conversation that does not fit, such as one longer than the replacement's window, cannot be
+compacted on it. Codex then compacts on the model you chose, which fails while that model is out of
+quota. If the replacement has a larger window, raise its [`context_lengths`](configuration.md#policy).
+Otherwise wait for the quota, or start a new session.
 
 <details>
 <summary>Turn it on</summary>

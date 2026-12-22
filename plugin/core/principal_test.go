@@ -296,7 +296,7 @@ func TestACodexSessionsOtherRequestsKeepTheirModelBesideItsRoute(t *testing.T) {
 }
 
 // A Codex compact runs on its thread's replacement only for the thread's verified owner and only while
-// a main turn would run there now. Whatever keeps it off, it goes on to the model it asked for, and
+// a main turn would keep that route and the compact fits it. Whatever keeps it off, it goes on to the model it asked for, and
 // it never touches the route, the session or a provisional choice.
 func TestACompactReadsItsThreadsRouteAndChangesNothing(t *testing.T) {
 	const asked, target, root = "gpt-6.1-sol", "gpt-6-sol", "codex:t1"
@@ -316,6 +316,11 @@ func TestACompactReadsItsThreadsRouteAndChangesNothing(t *testing.T) {
 		{"a policy without the replacement", func(s *State, _ *clock, _ *RouteInput) { s.SetConfig(Config{}) }, false},
 		{"no account", func(_ *State, _ *clock, in *RouteInput) { in.Available = []string{"claude"} }, false},
 		{"too long", func(_ *State, _ *clock, in *RouteInput) { in.BodyBytes = 3 * 300000 }, false},
+		{"a long body and a known size that fits", func(s *State, _ *clock, in *RouteInput) {
+			in.BodyBytes, s.sessions[root].Last = 3*300000, Tokens{Input: 200000, CacheRead: 44000, Output: 800}
+		}, true},
+		{"all Codex fills of the window", func(s *State, _ *clock, _ *RouteInput) { s.sessions[root].Last = Tokens{Input: 258400} }, true},
+		{"longer than Codex fills", func(s *State, _ *clock, _ *RouteInput) { s.sessions[root].Last = Tokens{Input: 258401} }, false},
 		{"a replacement used up", func(s *State, c *clock, _ *RouteInput) { used(s, c, "codex-b", 100) }, false},
 		{"a choice not committed", func(s *State, c *clock, in *RouteInput) {
 			delete(s.routes, root)
@@ -374,13 +379,16 @@ func TestACompactReadsItsThreadsRouteAndChangesNothing(t *testing.T) {
 }
 
 // Why a held route cannot run is told in words the session can act on: Claude Code has the band to
-// hand off from and to go back with, a Codex thread has neither.
+// hand off from and to go back with. A Codex thread has neither, and is told to compact only where the
+// replacement can run the compact.
 func TestAHeldRoutesNoteFitsItsClient(t *testing.T) {
 	s, c := newTestState()
 	s.SetConfig(Config{Transfer: TransferOff})
-	for root, requested := range map[string]string{"claude:s1": opus, "codex:t1": "gpt-6.1-sol"} {
+	for root, requested := range map[string]string{"claude:s1": opus, "codex:t1": "gpt-6.1-sol", "codex:fits": "gpt-6.1-sol", "codex:over": "gpt-6.1-sol"} {
 		s.sessionLocked(root, c.t).RequestedModel = requested
 	}
+	s.sessions["codex:fits"].Last = Tokens{Input: 244800}
+	s.sessions["codex:over"].Last = Tokens{Input: 258401}
 	for _, tc := range []struct {
 		root  string
 		route Route
@@ -388,8 +396,10 @@ func TestAHeldRoutesNoteFitsItsClient(t *testing.T) {
 	}{
 		{"claude:s1", Route{Provider: "claude", Model: opus}, "conversation too long for " + opus + "; compact or hand off first"},
 		{"codex:t1", Route{Provider: "codex", Model: "gpt-6-sol"}, "conversation too long for gpt-6-sol"},
+		{"codex:fits", Route{Provider: "codex", Model: "gpt-6-sol"}, "conversation too long for gpt-6-sol; compact first"},
+		{"codex:over", Route{Provider: "codex", Model: "gpt-6-sol"}, "conversation too long for gpt-6-sol"},
 		{"claude:s1", Route{Provider: "claude", Model: "unsized"}, "context size of unsized unknown; hand off first"},
-		{"codex:t1", Route{Provider: "codex", Model: "unsized"}, "context size of unsized unknown"},
+		{"codex:fits", Route{Provider: "codex", Model: "unsized"}, "context size of unsized unknown"},
 		{"claude:s1", Route{Provider: "codex", Model: "gpt-6-sol"}, "Routes to another provider are off in the policy. Press “Back to requested model” in the band to leave the route."},
 		{"codex:t1", Route{Provider: "claude", Model: opus}, "Routes to another provider are off in the policy. Start a new session to leave the route."},
 	} {

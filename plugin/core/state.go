@@ -337,6 +337,11 @@ type Tokens struct {
 	At            time.Time `json:"at,omitempty"`
 }
 
+// size is the conversation as the reply that reported these tokens left it.
+func (t Tokens) size() int {
+	return int(t.Input + t.CacheRead + t.CacheCreation + t.Output)
+}
+
 // Switch records a change to the main conversation's account.
 type Switch struct {
 	From  string    `json:"from"`
@@ -1535,6 +1540,10 @@ func (s *State) Observe(u Usage) {
 	// Input without the cached part, which Codex counts in it: the same for every provider.
 	input := freshInput(provider, u.Input, u.CacheRead, u.CacheCreation)
 	sess.Last = Tokens{Input: input, Output: output, CacheRead: u.CacheRead, CacheCreation: u.CacheCreation, At: now}
+	if tr.Identity.Purpose == PurposeCompact {
+		// It read the conversation it replaced: how long the new one is, the next reply says.
+		sess.Last = Tokens{}
+	}
 	sess.Totals.Input += input
 	sess.Totals.Output += output
 	sess.Totals.CacheRead += u.CacheRead

@@ -152,10 +152,24 @@ type codexUpstream struct {
 	*httptest.Server
 	mu   sync.Mutex
 	seen []string
+	size int // the tokens of the conversation each answer reports, its own 5 included
+}
+
+// reports has every later answer report a conversation of size tokens.
+func (u *codexUpstream) reports(size int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.size = size
+}
+
+func (u *codexUpstream) usage() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return fmt.Sprintf(`{"input_tokens":%d,"output_tokens":5,"total_tokens":%d}`, u.size-5, u.size)
 }
 
 func newCodexUpstream(t *testing.T) *codexUpstream {
-	u := &codexUpstream{}
+	u := &codexUpstream{size: 15}
 	u.Server = httptest.NewServer(u)
 	t.Cleanup(u.Close)
 	return u
@@ -179,10 +193,12 @@ func (u *codexUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		note(body)
 		if strings.HasSuffix(r.URL.Path, "/responses/compact") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"id":"resp_1","object":"response.compaction","output":[],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}`)
+			_, _ = io.WriteString(w, `{"id":"resp_1","object":"response.compaction","output":[],"usage":`+u.usage()+`}`)
 			return
 		}
-		answer(w, r)
+		streamHeaders(w)
+		sse(w, codexText, `event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[],"usage":`+u.usage()+"}}\n\n")
 		return
 	}
 	conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
@@ -195,7 +211,7 @@ func (u *codexUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		id, usage := fmt.Sprintf("resp_%s_%d", account, n), `{"input_tokens":10,"output_tokens":5,"total_tokens":15}`
+		id, usage := fmt.Sprintf("resp_%s_%d", account, n), u.usage()
 		if gen := gjson.GetBytes(body, "generate"); gen.Exists() && !gen.Bool() {
 			usage = `{"input_tokens":0,"output_tokens":0,"total_tokens":0}` // a prewarm
 		} else {
@@ -418,7 +434,7 @@ func TestAStoppedCodexTurnSaysWhyOverHTTPAlone(t *testing.T) {
 				}
 				said = gjson.GetBytes(body, "error.message").Str
 			}
-			// Neither the band's handoff nor a compact, which does not run there either, is a way out here.
+			// Neither the band's handoff nor a compact, too long for 1000 tokens as well, is a way out here.
 			if told := strings.HasSuffix(said, "but "+why+". Start a new session to leave the route."); told != (transport == "http") {
 				t.Errorf("Codex reads %q", said)
 			}
@@ -579,5 +595,87 @@ func TestACompactFollowsTheRouteItsThreadHas(t *testing.T) {
 				t.Errorf("a compact alone gave the thread an owner: %s", doc.Raw)
 			}
 		})
+	}
+}
+
+// With the built-in window of 272,000 tokens a thread on its replacement compacts there at 244,800,
+// where Codex compacts by itself, although a turn of that length is stopped and told to compact. One
+// longer than Codex fills of that window goes to the model it asks for, and the stopped turn is not
+// told to compact. Either way the next turn is measured anew and runs on the replacement.
+func TestALongThreadCompactsOnItsReplacementAndGoesOn(t *testing.T) {
+	const asked, target = "gpt-6.1-sol", "gpt-6-astra"
+	for _, c := range []struct {
+		name, transport, path string
+		sockets               bool
+	}{
+		{"HTTP", "http", responses, false},
+		{"HTTP, the compact path", "http", responses + "/compact", false},
+		{"WebSocket", "ws", "", false},
+		{"WebSocket on both sides", "ws", "", true},
+	} {
+		for _, long := range []struct {
+			size              int
+			compactOn, advice string
+		}{
+			{244800, "Z " + target, "; compact first"},
+			{258401, "Y " + asked, ""},
+		} {
+			t.Run(fmt.Sprintf("%s, %d tokens", c.name, long.size), func(t *testing.T) {
+				s := pluginService(t, 0, nil)
+				upstream := newCodexUpstream(t)
+				codexAccounts(t, s, upstream, c.sockets, map[string][]string{"Y": {asked}, "Z": {target}})
+				codexWeek(s, "Y", 100)
+				codexWeek(s, "Z", 30)
+				load(t, "policy:\n  fallback_map:\n    'codex:"+asked+"': [{provider: codex, model: "+target+", mode: auto}]\n")
+				acceptKey(contractKey)
+				codex := &codexSender{s: s, key: contractKey, path: c.path}
+				turn := capturedRequest(t, "0.179.0", c.transport, asked, "turn after a model change")
+				compact := capturedRequest(t, "0.179.0", c.transport, asked, "compact")
+				if c.transport == "http" {
+					// Its text alone, at three bytes a token, is over the window.
+					compact.Body = []byte(strings.Replace(string(compact.Body), `"input":[`,
+						`"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"`+strings.Repeat("long ", 200000)+`"}]},`, 1))
+				}
+
+				upstream.reports(long.size)
+				codex.send(t, turn)
+				s.answeredBy(t, 1)
+				codex.stopped(t, turn)
+				thread := "codex:" + turn.header().Get("Thread-Id")
+				_, doc := ownedGet(t, s, contractKey, thread, nil)
+				if got, want := doc.Get("session.route_note").Str, "conversation too long for "+target+long.advice; got != want {
+					t.Errorf("the owner of the stopped thread reads %q, want %q", got, want)
+				}
+				codex.send(t, compact)
+				s.answeredBy(t, 2)
+				upstream.reports(3000)
+				codex.send(t, turn)
+				s.answeredBy(t, 3)
+				if got, want := upstream.asked(), "Z "+target+", "+long.compactOn+", Z "+target; got != want {
+					t.Fatalf("upstream saw %q, want %q", got, want)
+				}
+				if _, doc := ownedGet(t, s, contractKey, thread, nil); doc.Get("session.route.model").Str != target || doc.Get("session.route_note").Exists() {
+					t.Errorf("the thread after its compact: %s", doc.Get("session").Raw)
+				}
+			})
+		}
+	}
+}
+
+// stopped sends a request that the plugin must refuse. The proxy closes a socket after a refusal, so
+// the next request opens another.
+func (c *codexSender) stopped(t *testing.T, r codexRequest) {
+	t.Helper()
+	if r.Transport == "ws" {
+		if end := c.socket.send(t, r.Body); end.Get("type").Str != "error" || end.Get("status").Int() != http.StatusBadRequest {
+			t.Fatalf("the turn was not stopped: %s", end.Raw)
+		}
+		c.socket = nil
+		return
+	}
+	h := r.header()
+	h.Set("Authorization", "Bearer "+c.key)
+	if err := postIdentity(t.Context(), c.s.url+responses, string(r.Body), h); err == nil || !strings.HasPrefix(err.Error(), "HTTP 400") {
+		t.Fatalf("the turn was not stopped: %v", err)
 	}
 }

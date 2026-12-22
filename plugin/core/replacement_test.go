@@ -933,6 +933,11 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 		if got, want := draft.Decision.Reason, "conversation too long for "+astra; got != want || draft.Decision.Stop.Reason != want {
 			t.Fatalf("draft says %q, want %q", got, want)
 		}
+		roomier := s.Config()
+		roomier.ContextLengths = map[string]int{astra: 220000}
+		if d, _, _ := s.CompareDraft(roomier, codexAsk); d.Decision.Reason != "conversation too long for "+astra+"; compact first" || d.Decision.Stop.Reason != d.Decision.Reason {
+			t.Fatalf("draft of a thread that can compact says %q", d.Decision.Reason)
+		}
 		s.SetConfig(cfg)
 		if got := says(*s.LiveLedger("codex", sol, "codex:t1").Preview); got != want {
 			t.Fatalf("saved draft: ledger previews %s, want %s", got, want)

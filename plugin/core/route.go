@@ -26,6 +26,10 @@ var contextFamilies = []struct {
 // outputReserveTokens keeps room for the answer when a request does not say how long it may be.
 const outputReserveTokens = 32000
 
+// compactReserveTokens keeps room for the summary a Codex compact writes. Codex fills at most 95% of a
+// model's window (its effective_context_window_percent), 258,400 tokens of 272,000: this is the rest.
+const compactReserveTokens = 13600
+
 // attachmentTokens is what an image or a document counts for: its encoded bytes are not text.
 const attachmentTokens = 1600
 
@@ -244,9 +248,9 @@ func (s *State) Route(in RouteInput) RouteDecision {
 }
 
 // compactRouteLocked is the route a Codex compact follows: the one its thread already has, for the
-// thread's verified owner alone, while a main turn asking for the same model would run on it. It only
-// reads: a compact starts, reviews, renews and ends no route. Without one the compact goes on the
-// ordinary host path.
+// thread's verified owner alone, while a main turn asking for the same model would keep it and the
+// compact fits it by its own measure (compactNeedOf). It only reads: a compact starts, reviews, renews
+// and ends no route. Without one the compact goes on the ordinary host path.
 func (s *State) compactRouteLocked(in RouteInput, now time.Time) (Route, bool) {
 	root := in.Identity.Root
 	sess := s.sessions[root]
@@ -263,7 +267,7 @@ func (s *State) compactRouteLocked(in RouteInput, now time.Time) (Route, bool) {
 			return Route{}, false
 		}
 	}
-	cause, _ := s.heldRouteLocked(root, r, true, needOf(sess, in))
+	cause, _ := s.heldRouteLocked(root, r, true, compactNeedOf(sess.Last, needOf(sess, in)))
 	return r, cause == ""
 }
 
@@ -348,11 +352,20 @@ func needOf(sess *session, in RouteInput) int {
 }
 
 func estimate(last Tokens, input int, in RouteInput) int {
-	need := max(input, int(last.Input+last.CacheRead+last.CacheCreation+last.Output), in.BodyBytes/3+in.Attachments*attachmentTokens)
+	need := max(input, last.size(), in.BodyBytes/3+in.Attachments*attachmentTokens)
 	if in.MaxOutput > 0 {
 		return need + in.MaxOutput
 	}
 	return ContextNeed(need)
+}
+
+// compactNeedOf is the tokens a Codex compact needs on another model: the conversation as its last
+// reply measured it and room for the summary, or need, the estimate of a turn, when no reply has.
+func compactNeedOf(last Tokens, need int) int {
+	if size := last.size(); size > 0 {
+		return size + compactReserveTokens
+	}
+	return need
 }
 
 // Why a session's held route cannot run its next turn (Decision.ReasonCode beside StopRouteSuspended
@@ -407,9 +420,9 @@ func clientOfRoot(root string) string {
 // heldRouteLocked is why the session's held route r cannot run a turn needing need tokens, with
 // available saying whether r's provider has an account on the proxy: "" when it runs, else the
 // cause and its note. The router and the read-only simulation decide a held route by it, and
-// Intercept stops a turn the router did not send there with that note. The note tells a Claude Code
-// session what it can do. A Codex thread can do neither: it has no band to write a handoff, and its
-// compact does not run on a route it does not fit.
+// Intercept stops a turn the router did not send there with that note. The note tells a session what
+// it can do: Claude Code compacts or hands off. Codex has no band to write a handoff, and is told to
+// compact only when the route can run that compact.
 func (s *State) heldRouteLocked(root string, r Route, available bool, need int) (cause, note string) {
 	client := clientOfRoot(root)
 	if s.transferOffLocked(root, r) {
@@ -418,15 +431,19 @@ func (s *State) heldRouteLocked(root string, r Route, available bool, need int) 
 	if !available {
 		return RouteNoAccount, r.Provider + " has no account on the proxy"
 	}
-	advice := ""
 	switch limit := s.contextLengthLocked(r.Model); {
 	case limit == 0:
-		cause, note, advice = RouteContextUnknown, "context size of "+r.Model+" unknown", "; hand off first"
+		cause, note = RouteContextUnknown, "context size of "+r.Model+" unknown"
+		if client == ClientClaude {
+			note += "; hand off first"
+		}
 	case need > limit:
-		cause, note, advice = RouteTooLong, "conversation too long for "+r.Model, "; compact or hand off first"
-	}
-	if client == ClientClaude {
-		note += advice
+		cause, note = RouteTooLong, "conversation too long for "+r.Model
+		if client == ClientClaude {
+			note += "; compact or hand off first"
+		} else if sess := s.sessions[root]; sess != nil && compactNeedOf(sess.Last, need) <= limit {
+			note += "; compact first"
+		}
 	}
 	return cause, note
 }
