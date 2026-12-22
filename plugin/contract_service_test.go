@@ -124,9 +124,11 @@ func brokenStream(start string, text time.Duration, more string, drop time.Durat
 	}
 }
 
-// heldUntilGone answers nothing (or opens the stream first) until the client goes away.
-func heldUntilGone(start string) upstreamReply {
+// heldUntilGone answers nothing (or opens the stream first) until the client goes away. It closes
+// `reached` when the attempt gets here.
+func heldUntilGone(start string, reached chan<- struct{}) upstreamReply {
 	return func(w http.ResponseWriter, r *http.Request) {
+		close(reached)
 		if start != "" {
 			streamHeaders(w)
 			sse(w, start)
@@ -202,9 +204,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// OnAfterStart means HTTP is listening. The host publishes its configured
-// accounts afterwards. Wait for those registrations before installing test
-// accounts or the startup sweep can replace their model lists.
+// OnAfterStart means HTTP is listening. The host then sweeps its accounts under
+// its runtime lock. A seed's registration says that sweep holds the lock.
 type seedRegistrations map[string]chan struct{}
 
 func (ready seedRegistrations) OnModelsRegistered(_ context.Context, provider, _ string, _ []*cliproxy.ModelInfo) {
@@ -216,7 +217,7 @@ func (ready seedRegistrations) OnModelsRegistered(_ context.Context, provider, _
 
 func (seedRegistrations) OnModelsUnregistered(context.Context, string, string) {}
 
-func startSharedProxy(firstUpstream string) error {
+func startSharedProxy() error {
 	dir, err := os.MkdirTemp("", "quota-pilot-contract-")
 	if err != nil {
 		return err
@@ -232,6 +233,9 @@ func startSharedProxy(firstUpstream string) error {
 	seed := func(name string) []map[string]any {
 		return []map[string]any{{"api-key": "sk-seed", "base-url": "http://127.0.0.1:9/" + name}}
 	}
+	// The proxy registers a Codex API key only with the models its config names.
+	codexSeed := seed("seed-codex")
+	codexSeed[0]["models"] = []map[string]string{{"name": contractCodexModel}}
 	config := map[string]any{
 		"host":               "127.0.0.1",
 		"port":               port,
@@ -244,13 +248,7 @@ func startSharedProxy(firstUpstream string) error {
 		"models": map[string]string{"catalog": filepath.Join(dir, "none.json"), "codex-catalog": filepath.Join(dir, "none.json"),
 			"devin-catalog": filepath.Join(dir, "none.json")},
 		"claude-api-key": seed("seed-claude"),
-		// Startup reconciles accounts added during the initial publication.
-		// Codex API keys need an explicit configured model or that second
-		// pass can correctly withdraw X's synthetic registration.
-		"codex-api-key": []map[string]any{{
-			"api-key": "sk-X", "base-url": firstUpstream + "/X",
-			"models": []map[string]string{{"name": contractCodexModel}},
-		}},
+		"codex-api-key":  codexSeed,
 	}
 	if harnessStreaming != nil {
 		config["streaming"] = harnessStreaming
@@ -270,13 +268,15 @@ func startSharedProxy(firstUpstream string) error {
 	manager := coreauth.NewManager(nil, nil, nil)
 	ready := seedRegistrations{"claude": make(chan struct{}, 1), "codex": make(chan struct{}, 1)}
 	defer cliproxy.SetGlobalModelRegistryHook(nil)
+	var reload func(*sdkconfig.Config)
 	svc, err := cliproxy.NewBuilder().WithConfig(&cfg).WithConfigPath(path).WithCoreAuthManager(manager).
 		WithServerOptions(api.WithRouterConfigurator(func(_ *gin.Engine, base *handlers.BaseAPIHandler, _ *sdkconfig.Config) {
 			sharedProxy.handlers = base
 		})).
 		WithHooks(cliproxy.Hooks{OnAfterStart: func(*cliproxy.Service) { cliproxy.SetGlobalModelRegistryHook(ready) }}).
 		// No file watcher: its reloads would put the proxy's own plugin host back as the scheduler.
-		WithWatcherFactory(func(string, string, func(*sdkconfig.Config)) (*cliproxy.WatcherWrapper, error) {
+		WithWatcherFactory(func(_, _ string, apply func(*sdkconfig.Config)) (*cliproxy.WatcherWrapper, error) {
+			reload = apply
 			return &cliproxy.WatcherWrapper{}, nil
 		}).Build()
 	if err != nil {
@@ -307,6 +307,10 @@ func startSharedProxy(firstUpstream string) error {
 			return err
 		}
 	}
+	// The startup sweep passes over the accounts twice, and withdraws the models of any it finds the
+	// second time that the config does not name: a test's own, were one added by then. A reload takes
+	// the same lock, so it returns with that sweep over, and its own leaves the seeds no models.
+	reload(&cfg)
 	sharedProxy.url, sharedProxy.manager, sharedProxy.usage = fmt.Sprintf("http://127.0.0.1:%d", port), manager, &recorder{}
 	cliusage.RegisterPlugin(sharedProxy.usage)
 	return nil
@@ -336,7 +340,7 @@ func startContractService(t *testing.T, retry int, script map[string][]upstreamR
 	t.Cleanup(func() { server.Close() })
 	base := "http://" + listener.Addr().String()
 
-	sharedProxy.once.Do(func() { sharedProxy.err = startSharedProxy(base) })
+	sharedProxy.once.Do(func() { sharedProxy.err = startSharedProxy() })
 	if sharedProxy.err != nil {
 		t.Fatal(sharedProxy.err)
 	}
@@ -431,25 +435,23 @@ func (s *contractService) declineWithoutA(req pluginapi.SchedulerPickRequest) pl
 	return pluginapi.SchedulerPickResponse{Handled: true, Reject: true, RejectReason: declineReason}
 }
 
-// post sends a streaming request as Claude Code (or Codex, for the Codex model) does and reads the
-// whole response; cancelAfter, when set, cancels it as a client does.
-func (s *contractService) post(t *testing.T, model string, cancelAfter time.Duration) {
-	t.Helper()
+// request is a streaming request as Claude Code (or Codex, for the Codex model) sends it.
+func (s *contractService) request(ctx context.Context, model string) *http.Request {
 	path, body := "/v1/messages", fmt.Sprintf(`{"model":%q,"max_tokens":16,"stream":true,"messages":[{"role":"user","content":"hi"}]}`, model)
 	if model == contractCodexModel {
 		path, body = "/v1/responses", fmt.Sprintf(`{"model":%q,"stream":true,"input":"hi"}`, model)
-	}
-	ctx := context.Background()
-	if cancelAfter > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, cancelAfter)
-		defer cancel()
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.url+path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+contractKey)
 	req.Header.Set("X-Claude-Code-Session-Id", "s1")
-	resp, err := http.DefaultClient.Do(req)
+	return req
+}
+
+// post sends a request and reads the whole response.
+func (s *contractService) post(t *testing.T, model string) {
+	t.Helper()
+	resp, err := http.DefaultClient.Do(s.request(context.Background(), model))
 	if err != nil {
 		return
 	}
@@ -459,7 +461,7 @@ func (s *contractService) post(t *testing.T, model string, cancelAfter time.Dura
 
 func TestTheProxyServesAContractRequestThroughItsRealExecutor(t *testing.T) {
 	s := startContractService(t, 3, nil)
-	s.post(t, contractModel, 0)
+	s.post(t, contractModel)
 	r := s.records(t, 1)[0]
 	if r.Failed || s.names[r.AuthID] != "A" || r.Detail.InputTokens != 1200 || r.TraceID == "" {
 		t.Fatalf("record %+v", r)
@@ -471,7 +473,7 @@ func TestTheProxyServesAContractRequestThroughItsRealExecutor(t *testing.T) {
 func TestUsageRecordsReachThePluginInOrderOneAtATime(t *testing.T) {
 	s := startContractService(t, 3, map[string][]upstreamReply{"A": {dropped(0)}})
 	s.scheduler.answer = s.declineWithoutA
-	s.post(t, contractModel, 0)
+	s.post(t, contractModel)
 	got := s.records(t, 2)
 	if !got[0].Failed || got[1].Failed || s.names[got[0].AuthID] != "A" || s.names[got[1].AuthID] != "A" {
 		t.Fatalf("records %+v", got)
@@ -500,9 +502,9 @@ func TestUsageRecordsReachThePluginInOrderOneAtATime(t *testing.T) {
 // on one model limits the whole credential, so A is absent from every model's picks.
 func TestAUnifiedRateLimitRejectionLeavesTheAccountOutForEveryModel(t *testing.T) {
 	s := startContractService(t, 0, map[string][]upstreamReply{"A": {unifiedRejection}})
-	s.post(t, contractModel, 0)
+	s.post(t, contractModel)
 	before := len(s.scheduler.requests())
-	s.post(t, contractOtherModel, 0)
+	s.post(t, contractOtherModel)
 	if got := s.offered(s.scheduler.requests()[before]); got != "BC" {
 		t.Fatalf("the next pick for %s offered %s", contractOtherModel, got)
 	}
@@ -512,12 +514,12 @@ func TestAUnifiedRateLimitRejectionLeavesTheAccountOutForEveryModel(t *testing.T
 // rejection left out for every model back at once: quota-pilot relies on it after a reset in place.
 func TestResettingTheCooldownPutsARejectedAccountBack(t *testing.T) {
 	s := startContractService(t, 0, map[string][]upstreamReply{"A": {unifiedRejection}})
-	s.post(t, contractModel, 0)
+	s.post(t, contractModel)
 	if _, _, err := s.manager.ResetQuota(coreauth.WithSkipPersist(context.Background()), s.id("A")); err != nil {
 		t.Fatal(err)
 	}
 	before := len(s.scheduler.requests())
-	s.post(t, contractOtherModel, 0)
+	s.post(t, contractOtherModel)
 	if got := s.offered(s.scheduler.requests()[before]); got != "ABC" {
 		t.Fatalf("the next pick for %s after the reset offered %s", contractOtherModel, got)
 	}
@@ -555,7 +557,7 @@ func TestABrokenStreamsRecordTellsABrokenAnswerFromAHang(t *testing.T) {
 			if account == "A" {
 				s.scheduler.answer = s.declineWithoutA
 			}
-			s.post(t, c.model, 0)
+			s.post(t, c.model)
 			r := s.records(t, 1)[0]
 			if !r.Failed || s.names[r.AuthID] != account || r.Fail.StatusCode != c.status || r.Detail.InputTokens != c.tokens {
 				t.Fatalf("record %+v", r)
@@ -571,25 +573,45 @@ func TestABrokenStreamsRecordTellsABrokenAnswerFromAHang(t *testing.T) {
 }
 
 // Point 10: a client cancel during an attempt publishes a failure record with status 499 and its
-// wait, with no ttft when nothing came and one when the stream had started.
+// wait, with no ttft when nothing came and one when the stream had started. The client cancels
+// `wait` after the attempt reached the upstream, or after it read the start of the stream, so the
+// time the request took to get there is never part of that wait.
 func TestAClientCancelRecords499WithItsWait(t *testing.T) {
 	const wait = 700 * time.Millisecond
-	cases := []struct {
-		name  string
-		reply upstreamReply
-		ttft  bool
-	}{
-		{"a cancel before any byte has no ttft", heldUntilGone(""), false},
-		{"a cancel after the stream started has a ttft", heldUntilGone(claudeStart), true},
+	cases := []struct{ name, start string }{
+		{"a cancel before any byte has no ttft", ""},
+		{"a cancel after the stream started has a ttft", claudeStart},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			s := startContractService(t, 3, map[string][]upstreamReply{"A": {c.reply}})
+			attempt, streaming := make(chan struct{}), make(chan struct{})
+			s := startContractService(t, 3, map[string][]upstreamReply{"A": {heldUntilGone(c.start, attempt)}})
 			s.scheduler.answer = s.declineWithoutA
-			s.post(t, contractModel, wait)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			begun := time.Now()
+			go func() {
+				<-attempt
+				if c.start != "" {
+					<-streaming
+				}
+				time.Sleep(wait)
+				cancel()
+			}()
+			if resp, err := http.DefaultClient.Do(s.request(ctx, contractModel)); err == nil {
+				if n, _ := resp.Body.Read(make([]byte, 1)); n > 0 {
+					close(streaming)
+				}
+				_, _ = io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+			}
 			r := s.records(t, 1)[0]
-			if !r.Failed || r.Fail.StatusCode != 499 || r.Latency < wait-50*time.Millisecond || r.Latency > 3*wait || (r.TTFT > 0) != c.ttft {
-				t.Fatalf("record failed %v, status %d, latency %v, ttft %v", r.Failed, r.Fail.StatusCode, r.Latency, r.TTFT)
+			took := time.Since(begun)
+			if !r.Failed || r.Fail.StatusCode != 499 || r.Latency < wait || r.Latency > took {
+				t.Fatalf("record failed %v, status %d, latency %v of %v", r.Failed, r.Fail.StatusCode, r.Latency, took)
+			}
+			if c.start == "" && r.TTFT != 0 || c.start != "" && (r.TTFT <= 0 || r.TTFT > r.Latency-wait) {
+				t.Fatalf("ttft %v, latency %v", r.TTFT, r.Latency)
 			}
 		})
 	}
