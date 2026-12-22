@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { ReadFailure } from '@/services/api';
+import { unbroken } from '@/utils/time/relativeTime';
 import type {
   QuotaPilotTokens,
   QuotaPilotUsage,
@@ -39,12 +40,6 @@ export function formatTokens(n: number, locale?: string): string {
 
 /** To the nearest minute: a reset reported as 07:59:59.8 is the 08:00 reset. */
 const nearestMinute = (ms: number) => Math.round(ms / 60_000) * 60_000;
-
-/** `text` on one line: a Chinese character or bracket lets a line break beside it without a space. */
-const unbroken = (text: string) =>
-  text
-    .replace(/\s/g, '\u00a0')
-    .replace(/[\p{Script=Han}（）](?=\S)|\S(?=[\p{Script=Han}（）])/gu, '$&\u2060');
 
 /** Day, weekday and time in the reader's language, e.g. "10/10（週六）08:00" in zh-TW. */
 export function formatDayTime(ms: number, locale?: string): string {

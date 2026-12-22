@@ -1302,7 +1302,7 @@ describe('the Ledger keeps the panel’s link and gives the editor its own', () 
     const page = await mount(createElement(App));
     await settle();
     const age = document.querySelector('.metaMuted')?.textContent ?? '';
-    expect(age).toMatch(/^Updated .+ ago$/);
+    expect(age).toMatch(/^Updated .+\sago$/);
     expect(age).not.toContain('min ago');
     page.unmount();
   });
@@ -1446,8 +1446,8 @@ describe('Settings follows the running status the Ledger shows', () => {
     // The bounds are the schema's for every context limit: 1 to 2,147,483,647 tokens.
     {
       problem: { path: 'policy.context_lengths[0]', code: 'out_of_range' },
-      en: 'Context limit › entry 1 · Out of range. Enter 1 to 2,147,483,647 tokens.',
-      zh: '上下文上限 › 第 1 項 · 超出範圍。有效範圍：1 到 2,147,483,647 個 token。',
+      en: 'Context limit › entry 1 · Out of range. Enter 1 to 2,147,483,647\u00a0tokens.',
+      zh: '上下文上限 › 第 1 項 · 超出範圍。有效範圍：1 到 2,147,483,647\u00a0個 token。',
     },
     {
       problem: { path: 'policy.claude_extra_usage[0].account_reference', code: 'invalid_name' },
@@ -1538,7 +1538,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
   test('bad numbers are named where they are, the first is focused across sections, a fix previews again', async () => {
     const page = await openLimits();
     const text = () => document.body.textContent ?? '';
-    expect(text()).toContain('Readings expire after 25 minutes');
+    expect(text()).toContain('Readings expire after 25\u00a0minutes');
     // The running policy started the replacement Fable runs on, so the return timing reaches it.
     expect(text()).toContain('1 automatic route');
     expect(text()).toContain('2 active sessions on resting accounts');
@@ -1569,12 +1569,15 @@ describe('Quota and waiting names each problem at its field and writes nothing (
       invalid: true,
       error: 'Out of range. Enter more than 0% and less than 100%, with 2 decimal places at most.',
     });
-    expect(errorOf(POLL)).toEqual({ invalid: true, error: 'Out of range. Enter 1 to 1,440 minutes.' });
-    expect(errorOf(REFILL)).toEqual({ invalid: true, error: 'Empty. Enter 0 to 60 minutes.' });
+    expect(errorOf(POLL)).toEqual({
+      invalid: true,
+      error: 'Out of range. Enter 1 to 1,440\u00a0minutes.',
+    });
+    expect(errorOf(REFILL)).toEqual({ invalid: true, error: 'Empty. Enter 0 to 60\u00a0minutes.' });
     expect(errorOf(FIRST)).toEqual({
       invalid: true,
       error:
-        'First rest exceeds Longest rest (20 minutes).',
+        'First rest exceeds Longest rest (20\u00a0minutes).',
     });
     expect(errorOf(LONGEST).invalid).toBe(false);
     expect(text()).not.toContain('Readings expire after');
@@ -1596,7 +1599,7 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     expect(errorOf(FLOOR).invalid).toBe(false);
     expect(byText(document, 'Go to the first of 4 problems')).toBeUndefined();
     // The corrected draft previews again, with what its interval sets.
-    expect(text()).toContain('Readings expire after 39 minutes');
+    expect(text()).toContain('Readings expire after 39\u00a0minutes');
     expect(text()).toContain('Next account');
     expect(text()).not.toContain('DraftNew sessions');
     expect(writes()).toEqual([]);

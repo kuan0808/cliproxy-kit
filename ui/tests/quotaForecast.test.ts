@@ -830,10 +830,10 @@ describe('Forecast view', () => {
   test('with Details on, resets in place, limit changes and each account', () => {
     const plain = text(render());
     expect(plain).not.toContain('Different plans');
-    expect(plain).not.toContain('Seen in these 7 days');
+    expect(plain).not.toContain('Seen in these 7\u00a0days');
     expect(plain).not.toContain('70% left');
     const words = text(render({ details: ['claude'] }));
-    expect(words).toContain('Seen in these 7 days: 1 reset in place, 1 limit change.');
+    expect(words).toContain('Seen in these 7\u00a0days: 1 reset in place, 1 limit change.');
     expect(words).toContain(`Not on the proxy since ${formatDayTime(NOW - 2 * DAY_MS, 'en')}`);
     expect(words).toContain('70% left');
   });
@@ -1017,12 +1017,10 @@ describe('a pace the readings cannot carry on', () => {
 });
 
 describe('Ledger', () => {
-  /** What the markup reads as: the span that keeps a date on one line adds no space. */
-  const plain = (markup: string) => text(markup.replace(/<\/?span[^>]*>/g, ''));
   test("a provider's overview says when its week runs out at the opening pace", () => {
     const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
     const ledger = (lasting: ReturnType<typeof lastingOf>) =>
-      plain(
+      text(
         renderToStaticMarkup(
           createElement(QuotaLedgerView, {
             tab: 'all',

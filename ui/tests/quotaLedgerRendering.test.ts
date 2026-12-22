@@ -140,8 +140,8 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('30-day Astra </span>90%');
     // The column names the window; a line under the bar only says what is not an ordinary reading.
     expect(ages(markup)).toEqual([
-      'Updated 3 min ago',
-      'Stale Updated 3 min ago',
+      'Updated 3\u00a0min ago',
+      'Stale Updated 3\u00a0min ago',
       'Stale',
       'Confirming',
     ]);
@@ -149,17 +149,24 @@ describe('QuotaLedger rendering', () => {
     expect(markup).not.toContain('0001');
     try {
       for (const [locale, visible, spoken, age, hour, days] of [
-        ['en', 'Stale', 'stale', 'Updated 3 min ago', 'Updated 1 hour ago', 'Updated 3 days ago'],
+        [
+          'en',
+          'Stale',
+          'stale',
+          'Updated 3\u00a0min ago',
+          'Updated 1\u00a0hour\u00a0ago',
+          'Updated 3\u00a0days\u00a0ago',
+        ],
         [
           'ru',
           'Устарело',
           'устарело',
-          'Обновлено 3 мин назад',
-          'Обновлено 1 час назад',
-          'Обновлено 3 дня назад',
+          'Обновлено 3\u00a0мин назад',
+          'Обновлено 1\u00a0час\u00a0назад',
+          'Обновлено 3\u00a0дня\u00a0назад',
         ],
-        ['zh-CN', '数据过时', '数据过时', '3 分钟前更新', '1小时前更新', '3天前更新'],
-        ['zh-TW', '資料過時', '資料過時', '3 分鐘前更新', '1小時前更新', '3天前更新'],
+        ['zh-CN', '数据过时', '数据过时', '3\u00a0分钟前更新', '1小时前更新', '3天前更新'],
+        ['zh-TW', '資料過時', '資料過時', '3\u00a0分鐘前更新', '1小時前更新', '3天前更新'],
       ]) {
         await i18n.changeLanguage(locale);
         const renderAt = (now: number) =>
@@ -173,7 +180,7 @@ describe('QuotaLedger rendering', () => {
           [3 * 86_400_000, days],
         ] as const) {
           const later = renderAt(Date.parse(at) + elapsed);
-          const text = locale.startsWith('zh') ? later.replace(/ /g, '') : later;
+          const text = locale.startsWith('zh') ? later.replace(/[\s\u2060]/g, '') : later;
           expect(text.match(new RegExp(expected, 'g'))).toHaveLength(2);
         }
       }
@@ -453,7 +460,7 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('First for new sessions');
     expect(markup).toContain('Weekly Fable');
     expect(markup).toContain('>Weekly Fable </span>0%<span aria-hidden="true">~</span>');
-    expect(markup).toContain('Stale <span class="ageValue">Updated 4 hours ago</span>');
+    expect(markup).toContain('Stale <span class="ageValue">Updated 4\u00a0hours\u00a0ago</span>');
     expect(markup).toContain('>Weekly </span>100%<');
     expect(markup).toContain('weekly quota used up');
     expect(markup).toContain('When any Claude model is used up:');
@@ -690,8 +697,8 @@ describe('QuotaLedger rendering', () => {
   test('a reset says how long from now within a day and the day beyond, the other form on hover', () => {
     const markup = render();
     // a's week resets in 11 hours, b's in 6 days: both forms carry the weekday.
-    expect(markup).toContain(`title="${day('Sun, 10/4, 12:00')}">Resets in 11 hours<`);
-    expect(markup).toContain(`title="in 6 days">Resets ${day('Sat, 10/10, 00:00')}<`);
+    expect(markup).toContain(`title="${day('Sun, 10/4, 12:00')}">Resets ${day('in 11 hours')}<`);
+    expect(markup).toContain(`title="${day('in 6 days')}">Resets ${day('Sat, 10/10, 00:00')}<`);
   });
 });
 
@@ -850,14 +857,14 @@ describe('what the plugin is still confirming or could not read', () => {
           stale,
         };
       });
-      expect(ages(markup)).toContain('Updated 2 min ago');
+      expect(ages(markup)).toContain('Updated 2\u00a0min ago');
       const start = markup.indexOf('class="extraReading"');
       return markup.slice(start, markup.indexOf('</div>', start));
     };
     expect(line(2)).toContain('Off');
     expect(line(2)).not.toContain('Updated');
-    expect(line(9)).toContain('Updated 9 min ago');
-    expect(line(2, true)).toContain('Updated 2 min ago');
+    expect(line(9)).toContain('Updated 9\u00a0min ago');
+    expect(line(2, true)).toContain('Updated 2\u00a0min ago');
   });
 
   test("an account's credits say their age only when it is not the row's", () => {
@@ -878,9 +885,9 @@ describe('what the plugin is still confirming or could not read', () => {
     };
     expect(line(2)).toContain('42 left');
     expect(line(2)).not.toContain('Updated');
-    expect(line(9)).toContain('Updated 9 min ago');
+    expect(line(9)).toContain('Updated 9\u00a0min ago');
     expect(line(2, true)).toContain('Stale');
-    expect(line(2, true)).toContain('Updated 2 min ago');
+    expect(line(2, true)).toContain('Updated 2\u00a0min ago');
   });
 
   test('after idle refresh the old week stays marked stale while the new reading confirms', () => {
@@ -893,15 +900,19 @@ describe('what the plugin is still confirming or could not read', () => {
     });
     expect(markup).toContain(`>Weekly </span>37%${staleMark}`);
     expect(markup).toContain('<strong>69%</strong><span>2 of 2 read · Stale');
-    expect(ages(markup)).toContain('Stale Updated 30 min ago');
-    expect(markup).toContain('>Reset estimated · ≤ 4 min<');
+    expect(ages(markup)).toContain('Stale Updated 30\u00a0min ago');
+    expect(markup).toContain('>Reset estimated · ≤ 4\u00a0min<');
     expect(markup).toContain('Reported use fell to 0%.');
     expect(markup).toContain('Awaiting confirmation.');
   });
 
   test('a reading switches from hours to days at 24 hours', () => {
-    expect(weeklyWith({ observed_at: '2026-10-03T00:00:01Z' })).toContain('Updated 23 hours ago');
-    expect(weeklyWith({ observed_at: '2026-10-03T00:00:00Z' })).toContain('Updated 1 day ago');
+    expect(weeklyWith({ observed_at: '2026-10-03T00:00:01Z' })).toContain(
+      'Updated 23\u00a0hours\u00a0ago'
+    );
+    expect(weeklyWith({ observed_at: '2026-10-03T00:00:00Z' })).toContain(
+      'Updated 1\u00a0day\u00a0ago'
+    );
   });
 
   test('a fresh week awaiting confirmation keeps its figure without a stale marker', () => {
@@ -910,7 +921,7 @@ describe('what the plugin is still confirming or could not read', () => {
     expect(ages(markup)).not.toContain('Confirming');
     expect(ages(markup)).not.toContain('Stale');
     expect(markup).toContain('>Weekly </span>37%</span>');
-    expect(markup).toContain('>Reset estimated · ≤ 4 min<');
+    expect(markup).toContain('>Reset estimated · ≤ 4\u00a0min<');
   });
 
   test('stale coverage and the older stale flag both mark the visible and spoken figure', () => {
@@ -935,7 +946,7 @@ describe('what the plugin is still confirming or could not read', () => {
   test('a weekly reading without scope or coverage still shows when a fall counts', () => {
     const markup = weeklyWith({ confirming });
     expect(markup).toContain('>Weekly </span>37%<');
-    expect(markup).toContain('>Reset estimated · ≤ 4 min<');
+    expect(markup).toContain('>Reset estimated · ≤ 4\u00a0min<');
     expect(markup).toContain('Reported use fell to 0%.');
     expect(markup).toContain('Awaiting confirmation.');
   });

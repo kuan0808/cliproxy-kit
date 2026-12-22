@@ -514,7 +514,7 @@ describe('the pick in words', () => {
       rankText(i18n.t, { ...row, reasonCode, params, backAtMs: null }, NOW_MS, 'en');
     expect(
       words('five_hour_low', { window: '5h', floor_percent: '30', back_at: '2026-10-04T02:00:00Z' })
-    ).toBe('5-hour quota below the 30% floor · back in 2 hours');
+    ).toBe('5-hour quota below the 30% floor · back in\u00a02\u00a0hours');
     expect(words('resting', { until: '2026-10-04T00:20:00Z' })).toBe(
       'Resting until 00:20'
     );
@@ -522,7 +522,7 @@ describe('the pick in words', () => {
       rankParts(i18n.t, { ...row, reasonCode, params, backAtMs: null }, NOW_MS, 'en');
     expect(parts('used_up', { window: '7d', back_at: '2026-10-04T02:00:00Z' })).toEqual([
       'Weekly quota used up',
-      'back in 2 hours',
+      'back in\u00a02\u00a0hours',
     ]);
     expect(parts('used_up', { window: '7d' })).toEqual(['Weekly quota used up']);
     expect(words('not_offered', {})).toBe('Not offered now');

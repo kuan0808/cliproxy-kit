@@ -66,10 +66,16 @@ function getRelativeFormatter(locale?: string): Intl.RelativeTimeFormat {
   return formatter;
 }
 
-/** Localized relative phrase, e.g. `in 11 days` / `11 天后` / `11 days ago`. */
+/** `text` on one line. Chinese characters and brackets let a line break without a space. */
+export const unbroken = (text: string) =>
+  text
+    .replace(/\s/g, '\u00a0')
+    .replace(/[\p{Script=Han}（）](?=\S)|\S(?=[\p{Script=Han}（）])/gu, '$&\u2060');
+
+/** Localized relative phrase on one line, e.g. `in 11 days` / `11 天后` / `11 days ago`. */
 export function formatRelativeInstant(targetMs: number, nowMs: number, locale?: string): string {
   const { value, unit } = relativeTimeParts(targetMs, nowMs);
-  return getRelativeFormatter(locale).format(value, unit);
+  return unbroken(getRelativeFormatter(locale).format(value, unit));
 }
 
 /**

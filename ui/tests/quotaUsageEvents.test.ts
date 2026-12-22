@@ -77,9 +77,9 @@ const EXPECTED: Record<
   'zh-TW': {
     title: '失敗與切換',
     s7: [
-      'eventFailure: Opus 5.5 · d••• · 2 分 15 秒沒有回應',
+      'eventFailure: Opus 5.5 · d••• · 2\u00a0分 15\u00a0秒沒有回應',
       'eventFailure: Opus 5.5 · d••• · 連線中斷',
-      'eventFailure: Opus 5.5 · d••• · 61 秒後重試，服務忙碌中',
+      'eventFailure: Opus 5.5 · d••• · 61\u00a0秒後重試，服務忙碌中',
     ],
     s8: [
       'eventFailure: Sonnet 5.5 · d••• · 服務忙碌中',
@@ -87,22 +87,22 @@ const EXPECTED: Record<
       'plain: Opus 5.5 · 切換到 k•••：d••• 無法使用 Opus 5.5',
     ],
     s9: [
-      'eventFailure: Opus 5.5 · d••• · 重試 45 秒沒有回應，已取消',
-      'eventFailure: Opus 5.5 · d••• · 重試已開始回應，45 秒時取消',
+      'eventFailure: Opus 5.5 · d••• · 重試 45\u00a0秒沒有回應，已取消',
+      'eventFailure: Opus 5.5 · d••• · 重試已開始回應，45\u00a0秒時取消',
       'plain: Opus 5.5 · 切換到 k•••：你切換的',
-      'eventKept: Opus 5.5 · k••• · 61 秒後重試成功',
+      'eventKept: Opus 5.5 · k••• · 61\u00a0秒後重試成功',
     ],
     s10: [
-      'plain: Opus 5.5 · 切換到 k•••：d••• 2 分 15 秒沒有回應，proxy 因此沒有提供它',
+      'plain: Opus 5.5 · 切換到 k•••：d••• 2\u00a0分 15\u00a0秒沒有回應，proxy 因此沒有提供它',
       'plain: Opus 5.5 · 切換到 d•••：k••• 無法使用 Sonnet 5.5，proxy 因此沒有提供它',
     ],
   },
   'zh-CN': {
     title: '失败与切换',
     s7: [
-      'eventFailure: Opus 5.5 · d••• · 2 分 15 秒没有响应',
+      'eventFailure: Opus 5.5 · d••• · 2\u00a0分 15\u00a0秒没有响应',
       'eventFailure: Opus 5.5 · d••• · 连接中断',
-      'eventFailure: Opus 5.5 · d••• · 61 秒后重试，服务繁忙',
+      'eventFailure: Opus 5.5 · d••• · 61\u00a0秒后重试，服务繁忙',
     ],
     s8: [
       'eventFailure: Sonnet 5.5 · d••• · 服务繁忙',
@@ -110,22 +110,22 @@ const EXPECTED: Record<
       'plain: Opus 5.5 · 切换到 k•••：d••• 无法使用 Opus 5.5',
     ],
     s9: [
-      'eventFailure: Opus 5.5 · d••• · 重试 45 秒没有响应，已取消',
-      'eventFailure: Opus 5.5 · d••• · 重试已开始响应，45 秒时取消',
+      'eventFailure: Opus 5.5 · d••• · 重试 45\u00a0秒没有响应，已取消',
+      'eventFailure: Opus 5.5 · d••• · 重试已开始响应，45\u00a0秒时取消',
       'plain: Opus 5.5 · 切换到 k•••：你切换的',
-      'eventKept: Opus 5.5 · k••• · 61 秒后重试成功',
+      'eventKept: Opus 5.5 · k••• · 61\u00a0秒后重试成功',
     ],
     s10: [
-      'plain: Opus 5.5 · 切换到 k•••：d••• 2 分 15 秒没有响应，代理因此没有提供它',
+      'plain: Opus 5.5 · 切换到 k•••：d••• 2\u00a0分 15\u00a0秒没有响应，代理因此没有提供它',
       'plain: Opus 5.5 · 切换到 d•••：k••• 无法使用 Sonnet 5.5，代理因此没有提供它',
     ],
   },
   ru: {
     title: 'Сбои и переключения',
     s7: [
-      'eventFailure: Opus 5.5 · d••• · 2 мин 15 с без ответа',
+      'eventFailure: Opus 5.5 · d••• · 2\u00a0мин 15\u00a0с без ответа',
       'eventFailure: Opus 5.5 · d••• · соединение потеряно',
-      'eventFailure: Opus 5.5 · d••• · повтор через 61 с: сервис занят',
+      'eventFailure: Opus 5.5 · d••• · повтор через 61\u00a0с: сервис занят',
     ],
     s8: [
       'eventFailure: Sonnet 5.5 · d••• · сервис занят',
@@ -133,13 +133,13 @@ const EXPECTED: Record<
       'plain: Opus 5.5 · переключено на k•••: d••• не обслуживает Opus 5.5',
     ],
     s9: [
-      'eventFailure: Opus 5.5 · d••• · повтор отменён через 45 с без ответа',
-      'eventFailure: Opus 5.5 · d••• · повтор ответил, затем отменён через 45 с',
+      'eventFailure: Opus 5.5 · d••• · повтор отменён через 45\u00a0с без ответа',
+      'eventFailure: Opus 5.5 · d••• · повтор ответил, затем отменён через 45\u00a0с',
       'plain: Opus 5.5 · переключено на k•••: вами',
-      'eventKept: Opus 5.5 · k••• · повтор через 61 с: успешно',
+      'eventKept: Opus 5.5 · k••• · повтор через 61\u00a0с: успешно',
     ],
     s10: [
-      'plain: Opus 5.5 · переключено на k•••: d••• 2 мин 15 с без ответа; прокси его пропустил',
+      'plain: Opus 5.5 · переключено на k•••: d••• 2\u00a0мин 15\u00a0с без ответа; прокси его пропустил',
       'plain: Opus 5.5 · переключено на d•••: k••• не обслуживает Sonnet 5.5; прокси его пропустил',
     ],
   },
@@ -222,9 +222,9 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     [event({ cause: 'hang', waitMs: 135_000 })],
     {
       en: 'hung for 2m 15s',
-      'zh-TW': '2 分 15 秒沒有回應',
-      'zh-CN': '2 分 15 秒没有响应',
-      ru: '2 мин 15 с без ответа',
+      'zh-TW': '2\u00a0分 15\u00a0秒沒有回應',
+      'zh-CN': '2\u00a0分 15\u00a0秒没有响应',
+      ru: '2\u00a0мин 15\u00a0с без ответа',
     },
   ],
   [
@@ -287,9 +287,9 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     [event({ event: 'retry', sinceFirstMs: 61_000, ok: true })],
     {
       en: 'retry 61s later worked',
-      'zh-TW': '61 秒後重試成功',
-      'zh-CN': '61 秒后重试成功',
-      ru: 'повтор через 61 с: успешно',
+      'zh-TW': '61\u00a0秒後重試成功',
+      'zh-CN': '61\u00a0秒后重试成功',
+      ru: 'повтор через 61\u00a0с: успешно',
     },
   ],
   [
@@ -300,9 +300,9 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     ],
     {
       en: 'retry 61s later failed',
-      'zh-TW': '61 秒後重試，失敗',
-      'zh-CN': '61 秒后重试，失败',
-      ru: 'повтор через 61 с: сбой',
+      'zh-TW': '61\u00a0秒後重試，失敗',
+      'zh-CN': '61\u00a0秒后重试，失败',
+      ru: 'повтор через 61\u00a0с: сбой',
     },
   ],
   [
@@ -315,9 +315,9 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     [event({ event: 'retry', cause: 'hang', waitMs: 118_000 })],
     {
       en: 'retry hung for 1m 58s',
-      'zh-TW': '重試 1 分 58 秒沒有回應',
-      'zh-CN': '重试 1 分 58 秒没有响应',
-      ru: 'повтор: 1 мин 58 с без ответа',
+      'zh-TW': '重試 1\u00a0分 58\u00a0秒沒有回應',
+      'zh-CN': '重试 1\u00a0分 58\u00a0秒没有响应',
+      ru: 'повтор: 1\u00a0мин 58\u00a0с без ответа',
     },
   ],
   [
@@ -325,9 +325,9 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     [event({ event: 'retry', cause: 'request', status: 499, waitMs: 45_000 })],
     {
       en: 'retry cancelled after 45s with no answer',
-      'zh-TW': '重試 45 秒沒有回應，已取消',
-      'zh-CN': '重试 45 秒没有响应，已取消',
-      ru: 'повтор отменён через 45 с без ответа',
+      'zh-TW': '重試 45\u00a0秒沒有回應，已取消',
+      'zh-CN': '重试 45\u00a0秒没有响应，已取消',
+      ru: 'повтор отменён через 45\u00a0с без ответа',
     },
   ],
   [
@@ -335,9 +335,9 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     [event({ event: 'retry', cause: 'request', status: 499, waitMs: 45_000, answered: true })],
     {
       en: 'retry answered, then cancelled after 45s',
-      'zh-TW': '重試已開始回應，45 秒時取消',
-      'zh-CN': '重试已开始响应，45 秒时取消',
-      ru: 'повтор ответил, затем отменён через 45 с',
+      'zh-TW': '重試已開始回應，45\u00a0秒時取消',
+      'zh-CN': '重试已开始响应，45\u00a0秒时取消',
+      ru: 'повтор ответил, затем отменён через 45\u00a0с',
     },
   ],
   [
@@ -345,9 +345,9 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     [moved('failed', { kind: 'hang', waitMs: 135_000 })],
     {
       en: 'switched to k•••: d••• hung for 2m 15s',
-      'zh-TW': '切換到 k•••：d••• 2 分 15 秒沒有回應',
-      'zh-CN': '切换到 k•••：d••• 2 分 15 秒没有响应',
-      ru: 'переключено на k•••: d••• 2 мин 15 с без ответа',
+      'zh-TW': '切換到 k•••：d••• 2\u00a0分 15\u00a0秒沒有回應',
+      'zh-CN': '切换到 k•••：d••• 2\u00a0分 15\u00a0秒没有响应',
+      ru: 'переключено на k•••: d••• 2\u00a0мин 15\u00a0с без ответа',
     },
   ],
   [
@@ -362,9 +362,9 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     ],
     {
       en: 'switched to k•••: d••• hung for 2m 15s; the retry got no answer',
-      'zh-TW': '切換到 k•••：d••• 2 分 15 秒沒有回應，重試也沒有回應',
-      'zh-CN': '切换到 k•••：d••• 2 分 15 秒没有响应，重试也没有响应',
-      ru: 'переключено на k•••: d••• 2 мин 15 с без ответа; повтор тоже без ответа',
+      'zh-TW': '切換到 k•••：d••• 2\u00a0分 15\u00a0秒沒有回應，重試也沒有回應',
+      'zh-CN': '切换到 k•••：d••• 2\u00a0分 15\u00a0秒没有响应，重试也没有响应',
+      ru: 'переключено на k•••: d••• 2\u00a0мин 15\u00a0с без ответа; повтор тоже без ответа',
     },
   ],
   [

@@ -470,12 +470,12 @@ test('an unread response offers Retry before a model, with no defaults or raw er
   try {
     expect(document.querySelectorAll('select').length).toBe(0);
     expect(text()).not.toContain('private-reason');
-    expect(text()).not.toContain('15 min');
+    expect(text()).not.toContain('15\u00a0min');
     readStatus = 200;
     await page.run(() => button('Retry')!.click());
     await settle();
     expect(text()).toContain('No models yet');
-    expect(text()).toContain('10 min');
+    expect(text()).toContain('10\u00a0min');
     expect(document.querySelector('#settings-model')).toBeNull();
     expect(writes).toBe(0);
   } finally {
@@ -491,12 +491,12 @@ test('after losing a reply a reopened tab reads the pending file and follows a n
   try {
     expect(text()).toContain('Waiting for the proxy');
     expect(text()).not.toContain('Unsaved changes');
-    expect(text()).toContain('10 min');
+    expect(text()).toContain('10\u00a0min');
     running = policy;
     boot = 'next';
     await settle(850);
     expect(text()).toContain('Applied');
-    expect(text()).toContain('90 min');
+    expect(text()).toContain('90\u00a0min');
     expect(writes).toBe(1);
   } finally {
     again.unmount();

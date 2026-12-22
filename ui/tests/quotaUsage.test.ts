@@ -33,6 +33,8 @@ import {
   quotaPilotApi,
 } from '@/services/api/quotaPilot';
 import type { QuotaPilotUsageRange } from '@/types';
+import { amount } from '@/features/quota/settingsFields';
+import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import { NOW_MS as SNAPSHOT_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
 import { mount, withDom } from './setup/dom';
 
@@ -295,6 +297,59 @@ describe('usage report', () => {
     ]) {
       expect(marks(formatDate(friday, locale))).toBe(date);
       expect(marks(formatDayTime(friday, locale))).toBe(dayTime);
+    }
+  });
+
+  test('a relative time leaves a line nowhere to break, in every language', () => {
+    const now = Date.UTC(2026, 11, 25);
+    for (const [locale, ahead, ago] of [
+      ['en', 'in 11 hours', '3 days ago'],
+      ['zh-TW', '11小時後', '3天前'],
+      ['zh-CN', '11小时后', '3天前'],
+      ['ru', 'через 11 часов', '3 дня назад'],
+    ]) {
+      const chinese = locale.startsWith('zh');
+      for (const [at, words] of [
+        [now + 11 * H, ahead],
+        [now - 72 * H, ago],
+      ] as const) {
+        const said = formatRelativeInstant(at, now, locale);
+        expect(said).not.toContain(' ');
+        // Chinese breaks between characters too; some runtimes put a space after the figure.
+        if (chinese) expect(said).toMatch(/^\d+(?:[\u00a0\u2060][^\u2060])(?:\u2060[^\u2060])*$/);
+        expect(said.replace(/\u2060/g, '').replace(/\u00a0/g, chinese ? '' : ' ')).toBe(words);
+      }
+    }
+  });
+
+  test('a duration keeps its number and unit together, in every language', () => {
+    const wait = { h: 2, m: 3, s: 4 };
+    const texts: [string, Record<string, unknown>?][] = [
+      ['quota_ledger.updated_seconds', { seconds: 8 }],
+      ['quota_ledger.updated_minutes', { minutes: 8 }],
+      ['quota_ledger.reset_counted', { minutes: 8 }],
+      ['quota_ledger.observed_period'],
+      ['quota_usage.unit_10m'],
+      ['quota_usage.event_wait_s', wait],
+      ['quota_usage.event_wait_ms', wait],
+      ['quota_usage.event_wait_m', wait],
+      ['quota_usage.event_wait_hm', wait],
+      ['quota_usage.event_wait_h', wait],
+      ['quota_forecast.seen', { days: 7, list: '' }],
+      ['quota_settings.field_idle_poll_minutes_help'],
+      ['quota_settings.field_rest_window_minutes_help'],
+      ['quota_settings.running_summary', { floor: 30, minutes: 10 }],
+      ['quota_settings.rest_example', { first: 5, next: 10, max: 60 }],
+    ];
+    for (const locale of ['en', 'zh-TW', 'zh-CN', 'ru']) {
+      const t = i18n.getFixedT(locale);
+      for (const said of [
+        ...texts.map(([key, values]) => t(key, values ?? {})),
+        amount(t, 25, 'minutes', locale),
+      ]) {
+        expect(said, locale).toMatch(/\d[\u00a0a-z]/);
+        expect(said, locale).not.toMatch(/\d /);
+      }
     }
   });
 
@@ -1018,7 +1073,7 @@ describe('usage view', () => {
       projects: [{ ...projects[0], last: NOW_MS + 40_000 }],
     });
     const markup = render({ state: { status: 'ready', usage: fresh, failure: null, latest: fresh } });
-    expect(markup).not.toContain('in 1 minute');
+    expect(markup).not.toContain('in\u00a01\u00a0minute');
     expect(markup).not.toContain(' from now');
   });
 
