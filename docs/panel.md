@@ -24,8 +24,9 @@ filter, the search and the window you look at, and it opens as you left it.
   that account out for switches and fallback offers. If every account
   the proxy offers is used up, a new session still gets the highest-ranked one.
   Only a real week counts for `quota-pool`'s weekly verdict; its schema 2 judges any window by name.
-  Each meter shows the account or model family, duration, reading status and age. A `~` marks
-  stale figures and totals that include them. After an idle spell, **Confirming** can appear
+  Each meter shows when its limit resets and the reading's age, with a status only when the
+  reading is stale, confirming or unconfirmed. A `~` marks stale figures and totals that
+  include them. After an idle spell, **Confirming** can appear
   beside a `~` while the Ledger checks a drop in usage. The countdown shows the longest
   the old figure can stay in force. An invalid or incomplete usage answer marks prior readings
   stale immediately. A network or HTTP error leaves them to age.

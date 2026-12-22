@@ -2094,9 +2094,10 @@ whose font is proportional and whose widths are CSS lengths. Both paint with the
 Code's theme colours (`C` in `logic.ts`), so text and its background follow a light or dark theme
 together. The shared `copy.ts` catalog follows the process locale. `compact.tsx` renders the
 limiting reading, the selected account, any different last account and actions while busy or
-narrow. An empty or rejected view omits empty gauges. Both prefer cards while Claude waits
-and a strip while it works (also when another mod draws
-above the prompt).
+narrow. An account, caption or compact reading too long for its line breaks only between its
+parts (`linesOf` in `copy.ts`), as Chinese would wrap inside a word. An empty or rejected view omits
+empty gauges. Both prefer cards while Claude waits and a strip while it works (also when another mod
+draws above the prompt).
 
 A warning keeps the first row while it is true: a read error, else a running retry or the hang
 watch, else the plugin's warnings, a low-quota reminder and a cold next turn. What the reader has

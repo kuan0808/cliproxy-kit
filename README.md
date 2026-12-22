@@ -46,7 +46,7 @@ Use several subscription accounts through [CLIProxyAPI](https://github.com/route
   </tr>
   <tr>
     <td valign="top"><img src="docs/images/usage.png" alt="The Usage view: Claude's 5-hour, weekly and weekly Fable windows as cards, then the week split by project and session, by day"></td>
-    <td valign="top"><img src="docs/images/ledger.png" alt="The Ledger with Fable 5.2 chosen: the likely pick and why, each account's rank, extra usage apart from quota, and weekly, 30-day and model limits"></td>
+    <td valign="top"><img src="docs/images/ledger.png" alt="The Ledger with Fable 5.2 chosen: the likely next account and why, each account's rank, extra usage apart from quota, and weekly, 30-day and model limits"></td>
   </tr>
   <tr>
     <td colspan="2"><b>Forecast</b>: each provider's quota left, how fast it goes and when it runs out</td>

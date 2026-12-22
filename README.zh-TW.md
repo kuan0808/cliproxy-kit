@@ -42,7 +42,7 @@
   </tr>
   <tr>
     <td valign="top"><img src="docs/images/zh-TW/usage.png" alt="用量頁：Claude 的 5 小時、每週和每週 Fable 時段各是一張卡片，下面把這一週依專案、對話和日期拆開"></td>
-    <td valign="top"><img src="docs/images/zh-TW/ledger.png" alt="選了 Fable 5.2 的帳本：預估挑選和原因、各帳號的排序原因、與額度分開的額外用量，以及每週、30 天和模型專屬額度"></td>
+    <td valign="top"><img src="docs/images/zh-TW/ledger.png" alt="選了 Fable 5.2 的帳本：預估的下一個帳號和原因、各帳號的排序原因、與額度分開的額外用量，以及每週、30 天和模型專屬額度"></td>
   </tr>
   <tr>
     <td colspan="2"><b>預測</b>：每個供應商的額度剩餘、消耗得多快、什麼時候用完</td>
