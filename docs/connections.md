@@ -31,9 +31,10 @@ api_key_model_discovery = true   # needed from Codex 0.156
 Without the two lines Codex 0.156 and later cannot read the models' details, and send far larger
 requests.
 
-With `supports_websockets = true`, turns that go over WebSocket cannot be linked to their thread, so
-[Codex's footer](clients.md#in-codexs-footer) and `quota-session` show `No linked reply yet` for them.
-Set it to `false` to use HTTP. Over HTTP some models still cannot be linked.
+[Codex's footer](clients.md#in-codexs-footer), `quota-session` and your replacement models work the
+same with `supports_websockets` set to `true` or `false`. One thing differs: when quota-pilot stops
+a turn, such as one too long for its replacement, Codex shows the reason over HTTP and only
+`Bad Request` over WebSocket. The footer and `quota-session show` then say `Route paused`.
 
 </details>
 

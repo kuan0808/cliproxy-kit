@@ -122,7 +122,7 @@ curl -fsSLo "$file" "$release/download/$file" &&
 
 ### 在 Codex 的狀態列
 
-Codex CLI 0.177.3 可以在輸入框下方顯示同一段對話，只供查看：
+Codex CLI 0.177.3 起可以在輸入框下方顯示同一段對話，只供查看：
 
 ```text
 Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
@@ -131,7 +131,9 @@ Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
 狀態列優先顯示警告。對話還沒有已連結的回覆時，只會顯示 `尚無已連結的回覆`，和 `quota-session show` 相同。請在終端機用 `quota-session switch` 切換帳號。
 
 > [!NOTE]
-> 對話能不能連結取決於模型，和 Codex 版本無關。使用 `gpt-6-astra` 和 `gpt-5.6-sol` 時，Codex 0.177.3 和 0.179.0 送出的主要請求最上層都不帶工具（`tools`），所以狀態列和 `quota-session` 無法連結。`gpt-5.2-codex` 在兩個版本都能連結。其他模型兩種情況都有可能。經由 [WebSocket](connections.zh-TW.md#讓-codex-經過-proxy) 的請求也無法連結。要確認你的模型，先完成一輪對話：如果兩處仍顯示 `尚無已連結的回覆`，就是無法連結。這些請求照常得到回覆，也照常計入用量。
+> 你在對話裡送出的第一則訊息得到回覆後，對話就會連結。任何模型、走 HTTP 或 [WebSocket](connections.zh-TW.md#讓-codex-經過-proxy) 都一樣（以 Codex 0.177.3 和 0.179.0 確認）。分支對話、`/side` 對話、review 和 sub-agent 會一直顯示 `尚無已連結的回覆`；其他程式開啟對話時若沒有告訴 Codex 這是你的對話，也可能如此。這些請求照常得到回覆，也照常計入用量。
+
+由[替代模型](configuration.zh-TW.md#替代模型)回覆時，Codex 壓縮對話仍會用你選的模型，那個模型的額度用完時壓縮就會失敗。先用 `/model` 選替代模型，再壓縮。
 
 <details>
 <summary>開啟方式</summary>
@@ -153,9 +155,9 @@ Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
 
    已經有名為 `quota-pilot` 的服務時，它會保留不動：先用 `codex mcp remove quota-pilot` 拿掉，再執行一次 `setup install --codex`。Codex 只把列出的環境變數交給這個服務，沒設定的會略過：啟動 Codex 前先 export proxy 網址和金鑰，或自己加一行 `env = { … }` 直接寫值，之後 `setup` 就把這段設定當成你的。共用背景 app server 的 Codex 會沿用啟動它的 shell 的變數，直到 `codex app-server daemon restart`；寫在 `env` 裡則不受影響。`ALLOW_HTTP` 讓狀態列沿用 `show` 和 `watch` 的[純 http](connections.zh-TW.md#proxy-跑在哪裡) 設定。
 
-2. 在 Codex 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。
+2. 在 Codex 0.177.3 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。0.179.0 已經預設開啟，只要重新開啟一次 Codex，讓它啟動新加入的服務。
 3. 輸入 `/statusline`，選 **Choose a status line provider**，再選 **Quota Pilot**。
 
-Codex 大約每秒讀一次狀態列。每段對話平時每 10 秒查一次，切換帳號、更換模型或一輪結束後會立即重查。連線失敗時，狀態列只保留同一台 proxy 和同一段對話的讀數，並標示過時。金鑰遭拒、失去對話權限或回應格式錯誤時，會清除帳號。金鑰遭拒後仍每 10 秒重試一次。Codex 的 `notify` 和 hook 都不會改動。沒有開啟實驗設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再執行 `setup remove --codex`。
+Codex 大約每秒讀一次狀態列。每段對話平時每 10 秒查一次，切換帳號、更換模型或一輪結束後會立即重查。連線失敗時，狀態列只保留同一台 proxy 和同一段對話的讀數，並標示過時。金鑰遭拒、失去對話權限或回應格式錯誤時，會清除帳號。金鑰遭拒後仍每 10 秒重試一次。Codex 的 `notify` 和 hook 都不會改動。沒有開啟這項設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再執行 `setup remove --codex`。
 
 </details>

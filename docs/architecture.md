@@ -1745,7 +1745,7 @@ owns, and shows them only where neither its band nor a folder on the proxy's mac
 #### The Codex status line
 
 `quota-session statusline` is a stdio MCP server for Codex CLI 0.177.3's experimental custom status
-line (`tui_extensions_statusline`, Custom status line in `/experimental`; the contract is the
+line (`tui_extensions_statusline`, Custom status line in `/experimental`, on by default in 0.179.0; the contract is the
 [`create-statusline` skill](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/skills/src/assets/samples/create-statusline/SKILL.md)
 Codex ships). Its one tool, `statusline`, titled Quota Pilot, carries the footer's entrypoint
 `ui://quota-pilot/statusline` in `_meta["openai/ui"]`, is marked read-only, and calling it reads
@@ -1761,10 +1761,9 @@ a refused key's included, and at once after the switch file changes, the thread'
 from `working` or `thinking` (a turn ended). A footer read waits at most 250 ms for the background request.
 The compact row prioritizes a live warning over the limiting reading and its age. Without an owned
 thread it shows `No linked reply yet`, as `show` does: `not_owned` and `not_verified` do not tell a
-thread without a reply from one whose replies [cannot be linked](route-identity.md#route-principal),
-such as a main turn without tools or over WebSocket. A thread Codex does not name, or one with any
-other reason, shows `Thread not linked`. Only a transient failure or late
-read can keep a stale answer for that key, proxy and thread. A rejected key invalidates all cached and pending
+thread without a reply from one whose replies [cannot be linked](route-identity.md#what-codex-says-of-a-request),
+such as a fork or a side chat. A thread Codex does not name, or one with any other reason, shows
+`Thread not linked`. Only a transient failure or late read can keep a stale answer for that key, proxy and thread. A rejected key invalidates all cached and pending
 reads for that proxy and key, and every thread shows `Send a message, or check sign-in` until a
 later read is accepted: as an error on a thread that had an answer before, else in the neutral
 color. An unowned thread or malformed answer clears that thread alone.
@@ -2438,6 +2437,13 @@ the continuation and those fixtures use the ordinary retry settings.
   `trace_id`, the one the request's records carry), and the client's own headers on both. quota-pilot
   reads neither id, only the session ids, so a retry is scoped to the session's binding on every
   proxy it supports (`TestAPickCarriesTheRequestsIDsOnlyFrom8_1`).
+- Over a Codex WebSocket the proxy routes, intercepts and picks for each frame, all under the
+  connection's trace and headers. The hooks of one frame share its request id, and the id of its pick
+  (`selection_id`) reaches the after-auth hook and the usage record: quota-pilot joins them by it
+  (`TestOnlyAMainTurnGivesACodexThreadItsOwner`; [route identity](route-identity.md#over-websocket)).
+  A socket to an account the proxy itself reaches over WebSocket offers that account alone until the
+  router names a provider (`TestASwitchTakesTheNextTurnOfAnOpenSocket`), and a stopped frame reaches
+  Codex without the plugin's body (`TestAStoppedCodexTurnSaysWhyOverHTTPAlone`).
 - What the proxy reads as the request's own fault, a model the account does not serve and a refused
   sign-in, ported in `plugin/core/faults.go`, agrees with the proxy on one corpus
   (`TestTheRequestFaultAndSignInPortsAgreeWithTheProxy`, `TestTheModelPortAgreesWithTheProxy`). The

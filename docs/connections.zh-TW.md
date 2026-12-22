@@ -29,7 +29,7 @@ api_key_model_discovery = true   # Codex 0.156 起需要
 
 少了這兩行，Codex 0.156 以上讀不到模型的資料，請求會大很多。
 
-設定 `supports_websockets = true` 時，經由 WebSocket 的請求無法連結到對話，所以 [Codex 狀態列](clients.zh-TW.md#在-codex-的狀態列)和 `quota-session` 會顯示 `尚無已連結的回覆`。改成 `false` 就會走 HTTP。有些模型即使走 HTTP 也無法連結。
+`supports_websockets` 設成 `true` 或 `false`，[Codex 狀態列](clients.zh-TW.md#在-codex-的狀態列)、`quota-session` 和你設定的替代模型都一樣能用。只有一點不同：quota-pilot 擋下一輪對話時（例如對話太長，替代的模型放不下），Codex 走 HTTP 會顯示原因，走 WebSocket 只會顯示 `Bad Request`。這時狀態列和 `quota-session show` 會顯示 `已暫停改用其他模型`。
 
 </details>
 

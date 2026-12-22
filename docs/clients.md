@@ -187,7 +187,7 @@ From a clone, `python3 scripts/quota-session.py` runs the same command.
 
 ### In Codex's footer
 
-Codex CLI 0.177.3 can show the same session under its prompt, read only:
+Codex CLI 0.177.3 and later can show the same session under its prompt, read only:
 
 ```text
 Quota Pilot  x•••  gpt-6.3-astra  30-day · 80% used · 13 min ago
@@ -197,12 +197,15 @@ The footer gives a warning priority over a meter. A thread without a linked repl
 `No linked reply yet`, as `quota-session show` does. Use `quota-session switch` in a terminal.
 
 > [!NOTE]
-> Whether a thread can be linked depends on the model, not on the Codex version. With
-> `gpt-6-astra` and `gpt-5.6-sol`, Codex 0.177.3 and 0.179.0 send main turns without top-level
-> tools, so the footer and `quota-session` cannot link them. `gpt-5.2-codex` links on both. Other
-> models may behave either way. Turns over [WebSocket](connections.md#send-codex-through-the-proxy)
-> cannot be linked either. To check yours, finish a turn: if both still say `No linked reply yet`,
-> its turns cannot be linked. They are answered and counted in Usage as usual.
+> A thread is linked by the first answer to your own turn, with any model and over HTTP or
+> [WebSocket](connections.md#send-codex-through-the-proxy) (checked with Codex 0.177.3 and 0.179.0).
+> A fork, a `/side` chat, a review and a sub-agent stay at `No linked reply yet`, and so can a thread
+> another program opened without telling Codex it is yours. They are answered and counted in Usage
+> as usual.
+
+While a [replacement model](configuration.md#replacement-models) answers, Codex still compacts the
+conversation on the model you chose, which fails while that one is out of quota. Pick the
+replacement under `/model`, then compact.
 
 <details>
 <summary>Turn it on</summary>
@@ -232,14 +235,15 @@ The footer gives a warning priority over a meter. A thread without a linked repl
    `codex app-server daemon restart`; an `env` line does not depend on that. `ALLOW_HTTP` passes on
    the [plain http](connections.md#where-the-proxy-runs) choice `show` and `watch` take.
 
-2. In Codex, open `/experimental`, turn on **Custom status line**, and restart Codex.
+2. In Codex 0.177.3, open `/experimental`, turn on **Custom status line**, and restart Codex. In
+   0.179.0 it is on already; restart Codex once so it starts the new server.
 3. Open `/statusline`, choose **Choose a status line provider**, then **Quota Pilot**.
 
 Codex asks for the footer about once a second; the server asks the proxy at most every 10 s for each
 thread, and at once after a switch, a model change or the end of a turn. A connection failure marks the last reading stale for that
 thread and proxy. A rejected key, lost ownership or invalid reply clears the account; a rejected key is
 tried again at the same pace.
-Codex's `notify` and hooks stay as they are. Without the experimental setting, in an older Codex or
+Codex's `notify` and hooks stay as they are. Without that setting, in an older Codex or
 in `codex exec`, nothing shows and `show` and `watch` work as before. To remove it, pick the default
 under `/statusline`, then run `setup remove --codex`.
 

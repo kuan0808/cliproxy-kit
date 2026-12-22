@@ -57,7 +57,8 @@
 | 切換提示附上「切回原帳號」 | 對話離開的帳號現在又能接手。按「切回原帳號」就能換回去，快取仍有效時會先問；quota-pilot 不會自己把對話換回去，因為有效的快取在新帳號上。 |
 | 額度列顯示 `請求頻率受限 · 最早可於 14:20 重試` 或 `Proxy 冷卻中 · 最早可於 14:20 重試` | proxy 暫時不使用任何帳號。等到顯示的時間，或改用其他模型。 |
 | `quota-session switch` 顯示 `未套用`、`請選擇其他帳號` 或 `對話已變更，請重新確認` | 用 `show` 重新讀取對話再選一次。對話會留在原帳號。 |
-| 收到回覆後，Codex 狀態列或 `quota-session` 仍顯示 `尚無已連結的回覆` | 這個模型的請求，或經由 WebSocket 的請求，[無法連結](clients.zh-TW.md#在-codex-的狀態列)。這些請求照常得到回覆，也照常計入用量。 |
+| 收到回覆後，Codex 狀態列或 `quota-session` 仍顯示 `尚無已連結的回覆` | proxy 在那之後重新啟動過：再送一則訊息。分支對話、`/side` 對話、review 和 sub-agent [無法連結](clients.zh-TW.md#在-codex-的狀態列)，它們的請求照常得到回覆，也照常計入用量。 |
+| Codex 只顯示 `Bad Request` | 走 WebSocket 時，proxy 不會轉達 quota-pilot [擋下這一輪的原因](connections.zh-TW.md#讓-codex-經過-proxy)。執行 `quota-session show`，或設定 `supports_websockets = false`，就能在 Codex 裡看到原因。 |
 | Codex 狀態列顯示 `Status line failed · /statusline` 或 `Status line unavailable · /statusline` | Codex 無法啟動或讀取這個服務：執行 `setup doctor`，它會說要修什麼，再到 `/statusline` 重新選 Quota Pilot。 |
 | `setup` 說某個名稱 `is not setup's` | `~/.local/bin` 裡的 `quota-session`，或 Codex 設定裡的 `quota-pilot` 服務是別人的，會保留不動：改名或移除後，再執行 `setup install --link` 或 `--codex`。 |
 | Codex 狀態列顯示 `Quota Pilot  錯誤  請檢查 proxy 網址並啟用 Quota Pilot` | 服務拿不到 proxy 和金鑰，或那個網址沒有 Quota Pilot 回應：把正確的值寫在設定的 `env` 裡，或 export `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY` 後執行 `codex app-server daemon restart`（沒有背景 app server 時重新啟動 Codex 即可）。 |

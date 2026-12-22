@@ -19,6 +19,7 @@ Require an authenticated host caller scope, an unambiguous native session root a
 fresh proof the source is used up, usable target quota, context fit and protocol compatibility.
 Reconcile identity at interception. Without that evidence, withhold the replacement and explain
 why. Never use ordinary dispatch to bypass a suspended choice.
+[ADR-0020](0020-codex-says-which-request-is-a-main-turn.md) says what proves main purpose in Codex.
 
 Keep provisional choices separate by caller scope, protocol, root, requested provider and model,
 and generation. Commit a binding or alias only on a correlated main success. Discard provisional

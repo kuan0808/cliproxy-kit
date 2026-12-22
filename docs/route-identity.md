@@ -1,10 +1,12 @@
 # Native request identity at model routing
 
-An authenticated HTTP request can identify a caller and a candidate session before the pick.
-A header alone cannot prove who received a reply. On a reused Codex WebSocket, even two separate
-successful executions can have the same trace. Keep personal controls unavailable on that evidence.
+An authenticated request can identify a caller and a candidate session before the pick.
+A header alone cannot prove who received a reply. Every execution on a reused Codex WebSocket has
+the same trace, so there a reply is joined by the [pick it ran on](#over-websocket) instead. Keep
+personal controls unavailable without such a join.
 
 This is an assessment for [ADR-0017](adr/0017-client-companions-and-session-ownership.md).
+[ADR-0020](adr/0020-codex-says-which-request-is-a-main-turn.md) decides what proves a Codex main turn.
 The plugin now acts on it as [the route principal](#route-principal) describes. In 0.5.0, [session reads and switches](architecture.md#the-owned-session) require a verified owner.
 
 ## Reproduce the observations
@@ -40,7 +42,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch|TestCodexSays|TestAnUnprovenCodex|TestAWebSocketFrame|TestOnlyAMainTurnGives|TestASwitchTakes|TestAReplacementTakes|TestAStoppedCodex' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
@@ -55,6 +57,9 @@ model response from the router. They exercise attribution without
 testing exhaustion, fit or the choice of replacement.
 [The owned-session tests](../plugin/owned_session_test.go) read and command a session
 through the plugin's resource on the same service.
+[The Codex request tests](../plugin/codex_requests_test.go) and
+[the socket tests](../plugin/codex_socket_test.go) replay
+[requests captured from Codex](#what-codex-says-of-a-request) on it.
 
 ### Observed host fields
 
@@ -76,6 +81,8 @@ through the plugin's resource on the same service.
    The band's client hash has a different meaning. Compare the usage scope and root,
    requested alias and served model against the same execution. Neither time nor arrival order
    proves a match.
+4. On all three the after-auth hook also gets `selection_id`, the id of the pick it follows, and the
+   usage record names the same one. Only the socket join below reads it.
 
 ### Qualification matrix
 
@@ -90,10 +97,12 @@ still reach the fake upstream so their resulting identities can be compared.
 | Claude Messages HTTP, session header `same`, tools, no child or conflict | `claude:same`. Fable requested, Opus served in the scripted replacement. | Candidate, including the first turn. |
 | Claude title without tools, agent, or conflicting `metadata.user_id` session | The title and conflict still yield `claude:same`. The agent gets `claude:same:agent:child` with parent `claude:same`. | Withhold. Root equality misses the title and conflict. |
 | Codex Responses HTTP, agreeing `Session-Id`, `Thread-Id` and `prompt_cache_key`, tools | `codex:same`. Astra requested, Sol served in the scripted replacement. | Candidate, including the first turn. |
-| Codex review, compact or unknown purpose | Same ID as main. Review sets the extractor's subagent flag. Compact uses `/v1/responses/compact`. | Withhold even on success. |
+| Codex Responses without `tools` whose turn metadata proves a main turn | `codex:same`, as the row above. | Candidate, including the first turn. |
+| Codex review, compact or unknown purpose | Same ID as main. Review sets the extractor's subagent flag. Compact uses `/v1/responses/compact`, or `/v1/responses` with the kind `compaction`. | Withhold even on success. |
 | Two Codex children and a fork | Children have distinct IDs with parent `codex:same`. The fork names `codex:old` as parent. | Withhold. Grouping usage under a parent cannot authorize a child or the parent. |
 | Cache only, cache override, conflicting turn metadata or mixed protocols | Cache alone gives `pck:same`. A differing session can become the thread's parent. A conflicting cache or turn thread can be ignored. A Claude header can win on Responses. | Withhold. Never guess an alias from a cache key or a reported thread. |
-| Two Codex creates on one downstream WebSocket | Both reach the hooks with the upgrade header, same session, scope and trace. Each gets distinct intercept and usage IDs without a proven per-frame join. | Withhold. A connection trace cannot attribute a turn. |
+| Two Codex creates on one downstream WebSocket, without turn metadata of their own | Both reach the hooks with the upgrade header, same session, scope and trace. Each gets distinct intercept and usage IDs. | Withhold. A connection's trace and headers cannot say what a frame is. |
+| A Codex create whose own turn metadata proves a main turn, on a WebSocket | The same, and the metadata arrives in the frame. Its pick's `selection_id` is in the usage record. | Candidate, including the first turn. |
 | No accepted principal, raw authorization and session headers still present | Both native HTTP handlers extract the session. Scope is empty at routing, before auth and at the pick. No usage record is checked. | Withhold. |
 | Two callers with the same thread, first answer held until the second succeeds | Same canonical ID, different scopes. Reusing the first key gives its original scope and a new HTTP trace. | Keep the callers separate. A shared key identifies one principal, never a particular human or their intent. |
 
@@ -115,6 +124,61 @@ a turn that actually failed. Versions 8.0.67 and 8.0.68 bracket the change in re
 An upstream account binding does not establish the caller's identity. Continuations remain
 unqualified for new personal controls.
 
+## What Codex says of a request
+
+Codex sends almost everything on `/v1/responses` under the thread's own id: turns, compaction, title
+requests, memory extraction. Tools do not tell them apart. For the models its catalog marks
+`use_responses_lite`, every gpt-6 and gpt-5.6 model today, no request carries a top-level `tools`
+field; for the others a compact and a title request carry all of them.
+
+What tells them apart is Codex's turn metadata, one JSON object it sends with every request, as the
+`X-Codex-Turn-Metadata` header and again as `client_metadata["x-codex-turn-metadata"]` in the body:
+
+| Request | `request_kind` | `thread_source` | Also |
+| --- | --- | --- | --- |
+| Main turn: first, after a tool result, later, after a model change, in `exec` and `exec resume` | `turn` | `user` | |
+| Prewarm of a WebSocket | `prewarm` | `user` | `generate: false` |
+| Compact, by hand or automatic | `compaction` | `user` | |
+| Review, sub-agent | `turn` | `subagent` | `subagent_kind`, `parent_thread_id` |
+| Fork | `turn` | `user` | `forked_from_thread_id` |
+| Side chat (`/side`) | `turn` | `tui_side_chat` | `forked_from_thread_id` |
+| Title | `turn` | `thread_title` | |
+| Memory extraction, under the main thread's own ids | `memory` | `memory_consolidation` | |
+| Memory consolidation | `turn` | `memory_consolidation` | |
+| A thread its client opened without naming a source | `turn` | absent | |
+
+Captured on 2026-12-23 from Codex 0.177.3 and 0.179.0, its terminal, `exec` and app server, against
+a loopback stand-in, over HTTP and WebSocket. The two versions agree in every row. The
+[captured requests](../plugin/testdata/codex-requests.jsonl), without their text, are the tests'
+fixtures. Codex writes these keys itself: it drops them from the metadata a client of its app server
+adds to a turn (`RESERVED_METADATA_KEYS` in its `core/src/responses_metadata.rs`).
+
+A Codex request is a main turn when that metadata says `turn` and `user` and names the same thread
+and session as the request's own headers, with no parent, sub-agent or fork. Every copy present must
+be readable and agree, and the cache key must name the thread too. Any other kind or source names the
+request's purpose. A request that leaves out its kind, source, thread or session is not proven. Over
+HTTP it is then a main turn only if it offers tools and nothing it says speaks against it, the rule
+for a Codex that sends no metadata; otherwise it is withheld.
+
+### Over WebSocket
+
+The host hands every frame to the router and the interceptors by itself, with the connection's
+headers. Those were written when the socket opened, on a prewarm, and never change, so only the copy
+in the frame says what the frame is. Without one a frame is withheld as `socket`.
+
+All frames of a connection share one trace. A frame's reply is joined by its pick: the before-auth
+and after-auth hooks share the frame's request id, the after-auth hook names the pick's
+`selection_id`, and the usage record names it again. With `upstream.codex.response-steering` on (off
+by default) the host runs the later turns of a stream under the first one's request id and pick, so a
+request id seen on a second frame proves nothing and both are withheld.
+
+An account the host reaches over WebSocket (`websockets: true` on it, off by default) keeps the
+client's socket: later picks offer that account alone. So after its owner switches the thread's
+account, the router names the provider, with the model unchanged, until the new account has answered,
+and the host offers every account again. The host closes the socket with code 1012 when the turn
+continues one it holds, and Codex sends the turn whole on a new socket without telling the reader. A
+turn on a replacement does the same each time, because its route always names the provider.
+
 ## Route principal
 
 [`identityOf`](../plugin/identity.go) reads each request at routing and again before auth:
@@ -123,15 +187,18 @@ the caller scope, protocol, canonical root and purpose. The purpose is `main`, `
 bounded reason. For a child, fork, review, side or compact request it is the purpose's name.
 Otherwise it is `no_scope`, `no_session`, `unknown_format`, `socket`, `conflict` or `no_tools`.
 A request from another caller than the session's principal gets `caller_mismatch`.
+Of these, `socket` is a WebSocket frame that does not prove what it is and `no_tools` an HTTP request
+that neither proves it nor offers tools.
 Only the **Candidate** rows of the matrix give a qualified main turn. On Claude Messages,
 Claude Code's session header names the session and must agree with the other session signals.
 It proves nothing by itself: ownership comes from the caller scope. Codex Responses needs no
 Claude header. No client ownership claim or pick ID is needed.
 
 * **Principal.** A session's principal is the caller scope of a correlated main success. The
-  successful usage record must join a qualified main intercept by trace, with the same scope,
-  root and generation, under the key that owns the session. The plugin derives that scope from
-  the accepted native key and keeps it in memory only. It never writes or shows it.
+  successful usage record must join a qualified main intercept by trace, or by pick
+  [over WebSocket](#over-websocket), with the same scope, root and generation, under the key that
+  owns the session. The plugin derives that scope from the accepted native key and keeps it in
+  memory only. It never writes or shows it.
 * **Standing routes.** A route belongs to the session's principal. Before one is verified, a
   route belongs to the caller whose request started it. Another accepted caller sending the same
   session id gets the model it asked for. Its decision carries the reason `caller_mismatch`, and
@@ -142,11 +209,13 @@ Claude header. No client ownership claim or pick ID is needed.
   without the thread. The choice becomes the session's route only once a turn it served succeeds
   under the same caller, root, purpose and generation. Otherwise it expires after 15 minutes.
   Any other request gets the model it asked for. On a Codex session the committed route serves
-  only its main turns: a compact, review, child thread or request without tools goes on the
-  ordinary host path, and interception does not stop it. A Codex main turn the route cannot send
+  only its main turns: a compact, side, review or child request, or one that proves nothing, goes on
+  the ordinary host path, and interception does not stop it. So a compact still runs on the model the
+  person chose, and fails while that one is out of quota. A Codex main turn the route cannot send
   is stopped with the routed model and the reason. Codex has no band, so the explanation points
-  to a new session, which the route does not follow. The policy's
-  [replacement orders](architecture.md#replacement-orders) decide what it runs.
+  to a new session, which the route does not follow. Over WebSocket the host passes on the status
+  alone (`Bad Request`); the thread's owner reads `Route paused` in the footer and `quota-session`.
+  The policy's [replacement orders](architecture.md#replacement-orders) decide what it runs.
 
 A [low-quota reminder](architecture.md#low-quota-reminders) requires the same verified owner. A personal action needs a verified successful owner: the
 [owned session](architecture.md#the-owned-session) reads one session and switches its account
@@ -182,13 +251,14 @@ tools alone or uniquely match identical concurrent requests to their route callb
 ambiguous matches.
 
 The continuation tests check retry and replay only. They do not qualify caller identity.
-The matrix also excludes live clients, Claude WebSockets, upstream WebSockets, reconnects,
-third-party authentication, translated requests and other host builds.
+The matrix also excludes live accounts, Claude WebSockets, response steering,
+third-party authentication, translated requests and other host builds. The metadata is what Codex
+says, not what the host proves: a program that holds a client key can send anything, and gains by it
+only the sessions of its own key.
 
 The plugin reads the Codex session and thread headers in the spellings the host's extractor
 accepts: `Session-Id`, else `Session_id`, and `Thread-Id`, else `Thread_id`. Two spellings of one
-header that name different ids are a conflict. The fixture sends both spellings, but no live trace
-has yet shown which one a Codex client sends.
+header that name different ids are a conflict. Codex 0.177.3 and 0.179.0 send the hyphenated ones.
 
 [The replacement host tests](../plugin/replacement_test.go) cover a first Fable turn on
 Opus, a Codex Astra turn on Sol and a header-only turn left on its requested model.
