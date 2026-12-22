@@ -2122,19 +2122,27 @@ repository's root:
    and live snapshot requests. Use `LAB_CONFIG=<synthetic YAML file>` to exercise a scoped
    save, strong ETag and reload after `LAB_RELOAD_MS` (1500 by default). Set `LAB_REJECT=1`
    to test the rejection display with an out-of-range interval.
-4. Open it in a browser 1100 CSS px wide at device scale 2, with `localStorage`
+4. Open it in a browser 540 CSS px wide and 1700 high at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
    `all`, `forecast` and `settings` with `claude`), `cli-proxy-language` to
    `{"state":{"language":"en"}}` (or `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}`
-   with the browser's colour scheme dark too, and any key in `sessionStorage`
+   (or `light`) with the browser's colour scheme the same, and any key in `sessionStorage`
    `quota-pilot.managementKey`; reload. For the Ledger, choose `claude-fable-5-2` in the page's
    model select for the likely pick. For Settings, use the live stand-in with a `LAB_CONFIG` file
-   whose policy is the one it runs, or the page waits for the proxy to load the file.
-   Fit the viewport's height to the page's content, and shoot it into `docs/images/usage.png`,
-   `ledger.png`, `forecast.png` or `settings.png` (or `docs/images/zh-TW/`). For `projects.png`,
-   open Usage on Claude, pick the Weekly Fable card and shoot only the Projects and sessions card
-   below it. `band.png`, `desktop.png` and `fable.png` show the band, drawn as in
-   [Desktop preview](#desktop-preview).
+   whose policy is the one it runs, or the page waits for the proxy to load the file; that policy
+   lists a `claude:claude-fable*` replacement.
+5. The READMEs show one card of each view, in both themes: Claude in the Ledger and in the Forecast,
+   Projects and sessions in Usage, and When Fable 5.2 runs out in Settings. Put the card on a
+   540 × 452 CSS px tile of the page's colour, 20 px from the top and the sides, or in the middle
+   when it is shorter. Round the tile by 12 px, give it a 1 px edge, and leave 20 clear px under it.
+   Save `ledger`, `usage`, `forecast` and `settings` as `docs/images/readme/<name>-dark.png` and
+   `-light.png` (or under `docs/images/zh-TW/readme/`).
+6. For `projects.png`, open Usage on Claude at 1100 CSS px, pick the Weekly Fable card and shoot only
+   the Projects and sessions card below it.
+
+`readme/band-dark.png` and `-light.png`, `desktop.png` and `fable.png` show the band, drawn as in
+[Desktop preview](#desktop-preview). `readme/hero-*.svg` and `readme/connect-*.svg` are drawn by
+hand: the words in `connect` are live text, and the hero's are outlines of Inter.
 
 ## quota-band
 
@@ -2348,10 +2356,11 @@ To see the band there without the app: a scratch test in `mod/tests` (fixtures f
 `band.test.ts`) prints `JSON.stringify(await ui.drawn())` for a `surface: 'desktop'` mount, a small
 script maps that tree to HTML with the rules above, and a browser screenshots it; remove the scratch
 files after. A `surface: 'terminal'` mount gives the terminal's tree: widths in `ch`, a wide
-character in two, and Claude Code's own theme colours. `LANG` in the stubbed environment picks the
-language. The app's dark theme, sampled: page `#151515`, band frame and card `#212121`, card border
-`#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#459625`, warning text `#c78b28`,
-muted text about `#9c9a92`.
+character in two, and Claude Code's own theme colours. The READMEs' band is that tree at 110 columns
+before a cold turn, in 14 px Menlo on 20 px lines, in a rounded window. `LANG` in the stubbed
+environment picks the language. The app's dark theme, sampled: page `#151515`, band frame and card
+`#212121`, card border `#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#459625`,
+warning text `#c78b28`, muted text about `#9c9a92`.
 
 ## What this release runs where
 

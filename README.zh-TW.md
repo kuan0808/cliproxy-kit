@@ -1,11 +1,16 @@
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/hero-dark.svg">
+    <img src="docs/images/readme/hero-light.svg" width="838" alt="Quota Pilot">
+  </picture>
+</h1>
+
 <p align="center">
-  <img src="plugin/logo.svg" width="88" alt="cliproxy-kit">
+  <b>讓 Claude Code 和 Codex 的每段對話留在同一個帳號。<br>看清楚額度用到哪裡、什麼時候用完。</b>
 </p>
 
-<h1 align="center">cliproxy-kit</h1>
-
 <p align="center">
-  <b>讓 Claude Code 和 Codex 的每段對話盡量留在同一個帳號，<br>看清楚額度用到哪裡。</b>
+  適合透過 <a href="https://github.com/router-for-me/CLIProxyAPI">CLIProxyAPI</a> 使用多個訂閱帳號的人。
 </p>
 
 <p align="center">
@@ -16,62 +21,101 @@
 </p>
 
 <p align="center">
-  <a href="#快速開始">快速開始</a> ·
-  <a href="#使用">使用</a> ·
-  <a href="#設定">設定</a> ·
-  <a href="#疑難排解">疑難排解</a> ·
-  <a href="docs/architecture.md">運作原理</a>
+  <a href="#快速開始"><b>三步驟開始</b></a> ·
+  <a href="#支援的供應商">支援的供應商</a> ·
+  <a href="#使用指南">使用指南</a> ·
+  <a href="#疑難排解">疑難排解</a>
   <br>
   <a href="README.md">English</a> · 繁體中文
 </p>
 
 <p align="center">
-  <img src="docs/images/zh-TW/band.png" alt="Claude Code 輸入框上方的額度列：下一輪要重建快取的提醒和費用，以及帳號、5 小時與每週用量、上下文、快取與所有帳號">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/band-dark.png">
+    <img src="docs/images/zh-TW/readme/band-light.png" alt="Claude Code 輸入框上方的額度列：重建快取的提醒和費用，以及帳號、5 小時與每週用量、上下文和快取">
+  </picture>
 </p>
 
-給透過 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 使用多個訂閱帳號跑 Claude Code 和 Codex 的人：一個 proxy 外掛（**quota-pilot**），附帶管理面板裡的用量頁，以及 Claude Code 裡的額度列（**quota-band**）。
+**額度列**就在 Claude Code 的輸入框上方，顯示帳號、額度、上下文和快取。下一輪要重建快取時，會先依 API 價格估算費用。
 
-- **保留 prompt 快取。** 新對話和程式碼審查預設優先選用每週額度最快重設的可用帳號，盡量留在同一個帳號。
-- **看懂變化。** 依專案和對話查看用量。變更規則前，先比較目前設定和草稿各自預估會選哪個帳號。
-- **在終端機操作。** 用 [`quota-session`](docs/clients.zh-TW.md#在終端機裡) 查看對話、切換帳號，或指定下一輪優先使用的 Claude 帳號。用 [`quota-pool`](docs/clients.zh-TW.md#給-agent-用) 讓 agent 判斷模型的額度是否足夠。
+## 支援的供應商
 
 <table>
-  <tr>
-    <td width="50%"><b>用量</b>：依專案、對話和日期查看 5 小時與每週用量</td>
-    <td width="50%"><b>帳本</b>：依帳號、模型和時段列出額度</td>
-  </tr>
-  <tr>
-    <td valign="top"><img src="docs/images/zh-TW/usage.png" alt="用量頁：Claude 的 5 小時、每週和每週 Fable 時段各是一張卡片，下面把這一週依專案、對話和日期拆開"></td>
-    <td valign="top"><img src="docs/images/zh-TW/ledger.png" alt="選了 Fable 5.2 的帳本：預估的下一個帳號和原因、各帳號的排序原因、與額度分開的額外用量，以及每週、30 天和模型專屬額度"></td>
-  </tr>
-  <tr>
-    <td colspan="2"><b>預測</b>：每個供應商的額度剩餘、消耗得多快、什麼時候用完</td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/images/zh-TW/forecast.png" alt="預測頁：Claude 近 7 天的每週額度剩餘合成一條線，接著依過去 24 小時的速度用虛線往後推一週，標出什麼時候用完"></td>
-  </tr>
-  <tr>
-    <td colspan="2"><b>設定</b>可以預覽挑選結果、儲存變更，並確認設定是否生效。</td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/images/zh-TW/settings.png" alt="設定頁的 Claude 帳號順序與 Fable 5.2 預估挑選結果"></td>
-  </tr>
+  <thead><tr><th></th><th nowrap>對話留在<br>同一個帳號</th><th nowrap>選擇帳號</th><th nowrap>讀取額度</th><th nowrap>用量</th><th nowrap>預測</th><th nowrap>模型用完<br>時替換</th><th nowrap>額外用量、<br>點數</th></tr></thead>
+  <tbody>
+  <tr align="center"><th align="left">Claude</th><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
+  <tr align="center"><th align="left">Codex</th><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>顯示點數</td></tr>
+  <tr align="center"><th align="left">Google 產品</th><td>由 CLIProxyAPI 決定</td><td>由 CLIProxyAPI 決定</td><td>Antigravity Business</td><td>請求、token</td><td>無</td><td>無</td><td>無</td></tr>
+  <tr align="center"><th align="left">其他</th><td>由 CLIProxyAPI 決定</td><td>由 CLIProxyAPI 決定</td><td>無</td><td>請求、token</td><td>無</td><td>無</td><td>無</td></tr>
+  </tbody>
 </table>
 
-> [!NOTE]
-> **預覽版。** 1.0 之前，設定和資料檔都可能變動。支援 Claude 和 Codex 帳號；其他供應商照常由 CLIProxyAPI 自己分配。
+- **Google 產品**只顯示用量。例外是已授權的 Antigravity Business 專案：按「重新整理」就能讀取額度。
+- **沒有列出的供應商**照常能用。帳號由 CLIProxyAPI 選擇，Quota Pilot 只計算請求和 token。
+- **額外用量**是 Claude 方案外的付費用量。[寫了規則](docs/configuration.zh-TW.md#claude-額外用量)，Quota Pilot 才會優先用它。沒寫規則，Claude 仍可能收費。
+
+## 主要功能
+
+### 知道下一個會用哪個帳號
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/ledger-dark.png">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/ledger-light.png" alt="帳本：Claude 的 5 小時、每週和每週 Fable 用量，以及預估的下一個帳號和原因">
+</picture>
+
+**帳本**會列出每個模型預估的下一個帳號和原因。
+
+新對話和程式碼審查預設用每週額度最快重設的可用帳號，之後就留在那裡，保住 prompt 快取。只有手動切換、帳號用完或出問題，或對話閒置超過一小時，才可能換帳號。
+
+<br clear="all">
+
+### 看清楚額度用到哪裡
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/usage-dark.png">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/usage-light.png" alt="用量：每天用掉的額度依專案堆疊，下面是各專案和對話占一份每週額度的比例">
+</picture>
+
+**用量**把額度依專案、對話和日期拆開。
+
+可以看目前時段、近 7 天或近 30 天的額度或 token。**跨供應商**會依時間列出換過供應商的對話。
+
+<br clear="all">
+
+### 知道什麼時候用完
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/forecast-dark.png">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/forecast-light.png" alt="預測：Claude 近 7 天剩下的每週額度，接著用虛線畫到預估用完的時間">
+</picture>
+
+**預測**畫出剩餘額度和消耗速度，標出用完和恢復的時間。
+
+可以選擇依最近多久的速度推算，從一小時到一週。
+
+<br clear="all">
+
+### 模型用完也能繼續工作
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/settings-dark.png">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/settings-light.png" alt="設定：Fable 5.2 用完時自動換成 Opus 5.5，再來由 Claude Code 詢問是否改用 gpt-6.3-astra">
+</picture>
+
+在**設定**列出[替代模型](docs/configuration.zh-TW.md#替代模型)，這份清單預設是空的。
+
+在同一家供應商內，它會自動換成清單上的下一個模型。要把 Claude 對話送到 Codex 之前，會先問你。
+
+<br clear="all">
 
 ## 快速開始
 
-需要 macOS 或 Linux 上的 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 以上，並已登入你的帳號；以及 [Claude Code](https://code.claude.com) 2.1.287 以上。quota-pilot 在 CLIProxyAPI 8.0.66、8.0.69 和 8.1.23 上都驗證過。
-
-> [!IMPORTANT]
-> 若版本低於 8.0.66，請先更新 CLIProxyAPI。CLIProxyAPI 8.0.48 以前的版本不會載入 quota-pilot；8.0.49 到 8.0.65 會載入，但重試沒辦法留在同一個請求裡（[原因](docs/adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)）。
+需要在 macOS 或 Linux 上執行 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 以上，並登入你的帳號；還需要 [Claude Code](https://code.claude.com) 2.1.287 以上。目前是預覽版，1.0 之前設定和資料檔都可能變動。
 
 > [!WARNING]
-> 到面板確認正在執行的 CLIProxyAPI 版本。`brew list --versions cliproxyapi` 列出的是所有已安裝版本。千萬不要為了查版本啟動 `cliproxyapi` 執行檔：它沒有版本參數，多開的那個行程會載入外掛，並從正在執行的 proxy 的外掛資料夾刪掉舊版外掛程式庫。
+> 到面板確認正在執行的 CLIProxyAPI 版本。千萬不要為了查版本啟動 `cliproxyapi` 執行檔：第二個行程會刪掉執行中 proxy 外掛資料夾裡的舊版外掛程式庫。
 
-**1. 安裝 quota-pilot。** 在 CLIProxyAPI 的 `config.yaml` 開啟外掛，並加入這個商店：
+**1. 安裝外掛。** 在 CLIProxyAPI 的 `config.yaml` 加入：
 
 ```yaml
 plugins:
@@ -80,15 +124,7 @@ plugins:
     - "https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/registry.json"
 ```
 
-接著在管理面板的**插件商店**安裝 **Quota Pilot**，重新整理面板：它的頁面在**插件**底下。
-
-<details>
-<summary>手動安裝，或從原始碼安裝</summary>
-
-- **手動：** 從 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 下載你的系統的 zip（Apple 晶片選 `darwin_arm64`，大多數伺服器選 `linux_amd64`），把裡面的程式庫放進 CLIProxyAPI 的外掛資料夾（`plugins.dir`），設定 `plugins.configs.quota-pilot.enabled: true`，再重新啟動 CLIProxyAPI。重新啟動會中斷所有正在處理的請求。
-- **從原始碼：** 需要 [`plugin/go.mod`](plugin/go.mod) 指定的 Go 版本、Bun 和 C 編譯器。`scripts/install-plugin.sh` 會建置、測試並安裝；proxy 由 launchd（Homebrew）或 systemd 執行時，重新啟動前會先問（加上 `--yes` 就不問），最後確認 proxy 跑的就是這個版本。其他執行方式請指定位置和重啟方式：`CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" scripts/install-plugin.sh`。
-
-</details>
+接著在管理面板的**插件商店**安裝 **Quota Pilot**，重新整理面板。它的頁面在**插件**底下。
 
 **2. 安裝額度列。** 在 Claude Code 裡：
 
@@ -98,99 +134,47 @@ plugins:
 /reload-plugins
 ```
 
-<details>
-<summary>也可以請 Claude 裝、用終端機，或從 clone 下來的資料夾執行</summary>
-
-- **請 Claude 裝：**「從 kuan0808/cliproxy-kit marketplace 安裝 quota-band 外掛，然後重新載入外掛。」
-- **終端機：** `claude plugin marketplace add kuan0808/cliproxy-kit && claude plugin install quota-band@cliproxy-kit`
-- **從 clone：** `claude --plugin-dir ./cliproxy-kit/mod`，或把這個資料夾寫進 `~/.claude/settings.json` 的 `env` 底下的 `CLAUDE_CODE_PLUGIN_DIRS`。
-
-</details>
-
-額度列不經過 proxy 也能用，例如桌面版或直接登入 claude.ai：見[各部分單獨能做什麼](docs/connections.zh-TW.md#有沒有裝額度列)。
-
-**3. 讓 Claude Code 改走 proxy。** 在你執行 Claude Code 的機器上：
+**3. 連接 Claude Code。** 在你執行 Claude Code 的機器上：
 
 ```sh
 bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/scripts/connect-claude-code.sh)
 ```
 
-它會詢問一把 proxy 的用戶端金鑰，確認 proxy 接受它，讓 Claude Code 改走 proxy；還沒裝額度列的話也會一起裝。開始新對話後，額度列就會顯示 proxy 分給它的帳號。
-
-[換供應商](docs/band.zh-TW.md#換供應商)前，請先確認哪一家會收到對話內容和工具資料。這個選擇適用於整個對話，包含其他請求。
+它會請你輸入一把 proxy 的用戶端金鑰，再讓 Claude Code 改走 proxy。開始新對話，額度列就會顯示你的帳號。
 
 <details>
-<summary>它改了什麼（要手動設定時）</summary>
+<summary>其他安裝和連接方式</summary>
 
-在 `~/.claude/settings.json`（舊檔會保留在旁邊，名為 `settings.json.bak-<時間>`）的 `env` 底下：
-
-```json
-"ANTHROPIC_BASE_URL": "http://127.0.0.1:8317",
-"ANTHROPIC_AUTH_TOKEN": "<proxy 的一把用戶端金鑰>",
-"CLAUDE_CODE_PROMPT_CACHE_TTL": "1h",
-"ENABLE_TOOL_SEARCH": "true",
-"ENABLE_CLAUDEAI_MCP_SERVERS": "false"
-```
-
-1 小時的快取讓長對話比較省；tool search 讓經過 proxy 的 prompt 保持精簡；claude.ai 的連接器無法經過 proxy 使用。
+- [手動安裝，或從原始碼安裝](docs/install.zh-TW.md)
+- [連接 Codex](docs/connections.zh-TW.md)
+- [使用 Docker 或另一台機器](docs/connections.zh-TW.md#proxy-跑在哪裡)
+- [加裝終端機和 agent 指令](docs/clients.zh-TW.md)
 
 </details>
 
-也可以[連接 Codex](docs/connections.zh-TW.md)，或[使用 Docker 或另一台機器](docs/connections.zh-TW.md#proxy-跑在哪裡)。
+## 各部分怎麼連在一起
 
-## 使用
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/connect-dark.svg">
+    <img src="docs/images/zh-TW/readme/connect-light.svg" width="660" alt="Claude Code 和 Codex 把請求送到 CLIProxyAPI，裡面的 quota-pilot 讓每段對話留在同一個帳號。Google 和其他供應商由 CLIProxyAPI 選帳號。額度列和指令從 quota-pilot 讀取額度。">
+  </picture>
+</p>
 
-### 在 Claude Code 裡
+- **quota-pilot** 是外掛：選帳號、讀額度、記錄用量，並在面板加上一頁。
+- **quota-band** 是 Claude Code 裡的額度列，可以直接換帳號或模型。
+- **quota-session** 在終端機顯示額度，也能換帳號，還能當作 Codex 的狀態列。
+- **quota-pool** 用 JSON 告訴 agent 某個模型還有沒有額度。
 
-額度列顯示帳號、額度時段、上下文和 prompt 快取。下一輪要重建快取時，會先依 API 價格估算費用。用「交接」從摘要開始新對話，用「額度」查看限制，用「切換帳號」或「變更模型」選擇其他帳號或模型，用「換回原模型」結束路線。
+## 使用指南
 
-模型額度用完時，Quota Pilot 會依序檢查[替代模型](docs/configuration.zh-TW.md#policy)，略過已知無法使用的模型。無法確認額度或對話長度是否符合上限時就會停止。額度列詢問是否改用 Codex 時，按「使用」會將之後每一輪的完整對話紀錄送到指定模型，包含其他請求。按「沿用目前模型」，這次額度用完期間就不會再問。按「換回原模型」就會結束這條路線。額度列不會重送失敗的請求。
-
-開始新對話前，可在帳本選模型，或執行 `quota-pool --model claude-opus-5-5` 查看最早重試時間。兩者都不會送出模型請求。所有帳號都暫停時，現在開始仍可能用到暫停中的帳號。詳見[額度列操作](docs/band.zh-TW.md#在-claude-code-裡)與[重試和暫停](docs/band.zh-TW.md#帳號失敗時)。
-
-### 在管理面板裡
-
-| 想查什麼 | 開啟哪個檢視 |
-| --- | --- |
-| 模型或對話預估會用哪個帳號，以及原因 | **帳本** |
-| 哪些專案與對話用了額度，包含跨供應商請求 | **用量** |
-| 何時可能停止服務、用完額度、恢復額度 | **預測** |
-| 規則如何影響帳號選擇，或如何設定用戶端 | **設定** |
-
-[管理面板使用指南](docs/panel.zh-TW.md#在管理面板裡) · [服務指定模型的帳號](docs/panel.zh-TW.md#服務指定模型的帳號)。在 Google 產品旁按「查看用量」，可查看該產品經過 proxy 的請求和失敗次數。按「重新整理」也能讀取已驗證的 Antigravity Business 專案額度。其他 Google 登入僅顯示用量。帳號仍由 CLIProxyAPI 選擇。
-
-### 給 agent 用
-
-[`quota-pool`](docs/clients.zh-TW.md#給-agent-用) 回傳 JSON。可以查每週額度是否達到門檻，或用 schema 2 和 Python 3 查指定時段。缺少讀數或不支援時段時，無法據此判斷額度。
-
-```sh
-quota-pool --model claude-opus-5-5 --floor 15
-quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
-```
-
-### 在終端機裡
-
-在「設定」的「本機工具」選擇用戶端。範例只留在這部裝置上。額度列、終端機和 Codex 狀態列會顯示限制模型的額度時段、讀取時間，並標出過時或不完整的讀數。上次回覆和下一輪選用的帳號不同時，會分開列出。額度列也會標明預估帳號。在 Codex 切換模型後，狀態列會顯示新選擇，等收到對應的額度資料再顯示讀數。使用 Codex 時，請先離線檢查安裝結果，再用 `show` 確認對話的即時讀數。
-
-[安裝 `quota-session`](docs/clients.zh-TW.md#在終端機裡) 後，用 `show`、`watch` 查看自己的對話，或在兩輪之間用 `switch` 切換帳號。切換時要先確認，且只能選同一供應商的帳號。用 `prefer` 指定下一輪優先使用的 Claude 帳號，帳號 ID 請從 `show` 的可指定清單選取。用 `cancel-preference` 取消單次指定。兩個指令都需要在終端機確認，直接按 Enter 就會放棄操作。`quota-pool --session` 會以 JSON 回傳對話資料。[Codex 選用的狀態列](docs/clients.zh-TW.md#在-codex-的狀態列)只供查看。
-
-## 設定
-
-在**設定**查看使用中的設定，修改規則後按**儲存**，等頁面顯示**已生效**。如果其他分頁也改了同一個欄位，請先選擇**使用已儲存的值**或**保留修改**，再儲存。按**復原已生效的變更**會重新檢查並儲存原設定。同一份規則存放在 `config.yaml` 的 `plugins.configs.quota-pilot.policy`。用戶端通過驗證後，第一輪主要請求就能在同一供應商內自動換模型。跨供應商時，請在額度列選擇是否切換。
-
-在「設定」把[剩餘額度低於此值時提醒](docs/configuration.zh-TW.md#額度偏低提醒)設為 1 至 50%。當模型的所有可用帳號都低於門檻，且方案內還有額度時，額度列或 `quota-session` 會在下次讀取時提醒一次。預設為 0，表示關閉。
-
-**帳本**在方案額度旁列出 Claude 回報的額外用量每月上限、已用與剩餘金額。點選百分比，就能查看該帳號或群組的**用量**。點選**預測**可查看同一項限制，返回時會保留篩選條件。額度可比較時，頁面會顯示平均值和讀到的筆數。若這項限制沒有歷史讀數，仍可查看經過 proxy 的活動。
-
-在「設定」選擇模型，用新對話或使用中的對話預覽下一輪。可以查看預計選用的帳號、套用的規則，以及對話還能不能容納回覆。預覽會比較草稿和使用中的設定，不會切換帳號或模型。
-
-[設定帳號順序、替代模型清單、重試、暫停與額度列](docs/configuration.zh-TW.md#設定)。用 Claude 成功完成一輪對話後，執行 `quota-session identify --session claude:ID`，或在額度列的「切換帳號」或「變更模型」選擇「辨識這個用戶端」。在「設定」的「Claude 額外用量」新增規則，選擇模型、帳號和相符的用戶端。開啟「允許單次指定」後，就能[在額度列或終端機指定下一輪的帳號](docs/architecture.md#manual-extra-usage)。「允許自動優先使用」可獨立開啟。兩項權限預設都關閉。啟用前請先[確認計費與主機限制](docs/architecture.md#payer-rules)。
+[安裝](docs/install.zh-TW.md) · [設定](docs/configuration.zh-TW.md) · [額度列](docs/band.zh-TW.md) · [管理面板](docs/panel.zh-TW.md) · [終端機、agent、Codex 狀態列](docs/clients.zh-TW.md) · [Codex、Docker、遠端 proxy](docs/connections.zh-TW.md)<br>參與開發：[運作原理](docs/architecture.md) · [建置與測試](docs/develop.zh-TW.md)
 
 ## 更新與移除
 
-1. 在面板確認正在執行的 CLIProxyAPI 版本。8.0.66 以上可直接在**插件商店**更新 Quota Pilot，不必重新啟動。
+1. 在**插件商店**更新 Quota Pilot，proxy 不必重新啟動。
 2. 執行 `claude plugin update quota-band@cliproxy-kit`，再執行 `/reload-plugins`。
-3. 選用工具請重跑 [agent](docs/clients.zh-TW.md#給-agent-用) 和[終端機指令](docs/clients.zh-TW.md#在終端機裡)的安裝步驟。
+3. 有裝 [agent](docs/clients.zh-TW.md#給-agent-用) 或[終端機](docs/clients.zh-TW.md#在終端機裡)指令的話，再裝一次。
 
 **移除時**，在**插件**頁面刪除 Quota Pilot，再執行 `claude plugin uninstall quota-band@cliproxy-kit`。刪除歷史紀錄前，請先[移除選用工具並還原本機設定](docs/maintenance.zh-TW.md#它改了什麼)。
 
@@ -200,42 +184,20 @@ quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 15
 | --- | --- |
 | 插件下沒有頁面 | 啟用 `plugins.enabled` 後重新整理面板。 |
 | 額度列還沒顯示額度 | 用同一把用戶端金鑰經過 proxy 傳送一個請求。 |
-| 設定遭拒 | 修正頁面標出的欄位後再儲存。額外用量規則會留在草稿中，下次成功載入後恢復生效。 |
-| 尚未確認設定是否生效 | 按**重新檢查**即可查看結果，不會再次寫入。 |
+| 設定遭拒 | 修正頁面標出的欄位後再儲存。 |
+| 尚未確認設定是否生效 | 按**重新檢查**，不會再次寫入。 |
 
 [所有狀況與排解方式](docs/maintenance.zh-TW.md#疑難排解)
 
 ## 隱私與安全
 
-請使用可信任的 proxy。用戶端金鑰移除後，最多一週內仍能讀到遮罩帳號名稱的用量和 Codex 點數。共用金鑰也會共用控制權。外掛不讀取用戶端的檔案。詳見[傳送與儲存的資料](docs/maintenance.zh-TW.md#隱私與安全)。
+> [!CAUTION]
+> 透過 proxy 使用訂閱帳號可能違反供應商的條款。使用前請先確認，並自行承擔風險。
 
-## 開發
-
-<details>
-<summary>建置、測試與發布</summary>
-
-前三個指令依序測試外掛、頁面和額度列。路由與用戶端測試會使用模擬資料、本機 Claude Code 介面與快取的 CLIProxyAPI 模組。其餘指令在暫存資料夾測試用戶端和安裝工具。
-
-```sh
-(cd plugin && go test ./...)
-(cd ui && bun install && bun run verify)
-(cd mod && claude plugin test . && claude plugin validate .)
-python3 scripts/test_manual_routes.py
-python3 scripts/test_client_gate.py
-python3 scripts/test_quota_pool.py
-python3 scripts/test_quota_session.py
-python3 scripts/test_quota_statusline.py
-python3 scripts/test_quota_session_setup.py
-python3 scripts/test_install_plugin.py
-python3 scripts/test_connect_claude_code.py
-```
-
-`scripts/install-plugin.sh` 會安裝本機建置的版本，`python3 scripts/build-client.py <版本>` 會把終端機指令的封存檔建置到 `dist/`。`git config core.hooksPath scripts/git-hooks` 會開啟 commit 前的憑證檢查（需要 PyYAML；讀 Codex 的設定需要 Python 3.11 以上）。打上 `v<版本>` tag 會發布商店安裝用的 release，版本必須和 `mod/.claude-plugin/plugin.json` 一致；release 說明是 tag 的訊息（`git tag -a`），一般 tag 則用那個 commit 的訊息。各部分怎麼決定、存了什麼：[docs/architecture.md](docs/architecture.md)。
-
-</details>
+- **請使用可信任的 proxy。** 共用用戶端金鑰，就是共用控制權。移除的金鑰最多還有一週能讀到用量和 Codex 點數，帳號名稱會遮罩。
+- **換供應商之前**，先確認哪一家會收到對話內容和工具資料。這個選擇適用於整個對話，包含標題和 subagent。
+- 外掛不讀取用戶端的檔案。詳見[傳送與儲存的資料](docs/maintenance.zh-TW.md#隱私與安全)。
 
 ## 授權
 
-[MIT](LICENSE)。頁面沿用了 CLIProxyAPI 管理面板的樣式和元件，依其 MIT 授權使用（[ui/LICENSE.panel](ui/LICENSE.panel)）。
-
-與 Anthropic、OpenAI 或 CLIProxyAPI 專案無關。透過 proxy 使用訂閱帳號可能違反供應商的條款；使用前請先確認，並自行承擔風險。
+[MIT](LICENSE)。頁面沿用了 CLIProxyAPI 管理面板的樣式和元件，依其 MIT 授權使用（[ui/LICENSE.panel](ui/LICENSE.panel)）。與 Anthropic、OpenAI 或 CLIProxyAPI 專案無關。

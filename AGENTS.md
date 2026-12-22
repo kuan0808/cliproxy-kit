@@ -1,6 +1,6 @@
 # Working on cliproxy-kit
 
-Rules for anyone, human or agent, changing this repo. Build and test commands: README "Develop". How the parts work: [docs/architecture.md](docs/architecture.md).
+Rules for anyone, human or agent, changing this repo. Build and test commands: [docs/develop.md](docs/develop.md). How the parts work: [docs/architecture.md](docs/architecture.md).
 
 ## Shipping a change
 - A finished user-facing change ships as a release: bump `version` in `mod/.claude-plugin/plugin.json`, then tag `v<version>` on that commit. The tag must match the file; it triggers `.github/workflows/release.yml`.

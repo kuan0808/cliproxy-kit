@@ -46,7 +46,7 @@
 | --- | --- |
 | Settings reports a rejection | Correct the named field. The last valid rules stay in effect except for suspended extra usage rules. Save again to apply the correction. |
 | The save is unconfirmed | Use **Check again**. The page reads the result without resending the write. |
-| The store install fails | The panel waits 30 seconds for the download from GitHub: install by hand ([step 1](../README.md#quick-start)). |
+| The store install fails | The panel waits 30 seconds for the download from GitHub: [install by hand](install.md#the-plugin). |
 | The band in the desktop app shows no quota yet | The app's session reports its limits with its first reply. |
 | No Quota Pilot page under Plugins | Refresh the panel, and check `plugins.enabled: true`. |
 | After a reset you asked for, the proxy still refuses the account (`All credentials for model … are cooling down`) | After an idle spell, press **Refresh** to read the current quota. Refresh again after a minute to confirm a drop seen by polling, or wait five minutes for a drop seen in response headers. Check the [reset conditions](architecture.md#the-proxys-cooldown-after-a-reset-in-place), failed reads and plan or window changes. An older valid reading of the same window can still establish the previous high. |

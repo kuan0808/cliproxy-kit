@@ -1,0 +1,69 @@
+# 安裝與連接
+
+[README](../README.zh-TW.md) · [English](install.md)
+
+[需要什麼](#需要什麼) · [外掛](#外掛) · [額度列](#額度列) · [手動連接 Claude Code](#手動連接-claude-code)
+
+[快速開始](../README.zh-TW.md#快速開始)是最短的做法。這一頁是其他做法，以及每一步會改動什麼。
+
+## 需要什麼
+
+- macOS 或 Linux 上的 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 以上，並已登入你的帳號。quota-pilot 在 8.0.66、8.0.69 和 8.1.23 上都驗證過。
+- 額度列需要 [Claude Code](https://code.claude.com) 2.1.287 以上。
+
+> [!IMPORTANT]
+> 若版本低於 8.0.66，請先更新 CLIProxyAPI。CLIProxyAPI 8.0.48 以前的版本不會載入 quota-pilot；8.0.49 到 8.0.65 會載入，但重試沒辦法留在同一個請求裡（[原因](adr/0010-cliproxyapi-8-0-66-is-the-oldest-proxy-supported.md)）。
+
+> [!WARNING]
+> 到面板確認正在執行的版本。`brew list --versions cliproxyapi` 列出的是所有已安裝版本。千萬不要為了查版本啟動 `cliproxyapi` 執行檔：它沒有版本參數，多開的那個行程會載入外掛，並從正在執行的 proxy 的外掛資料夾刪掉舊版外掛程式庫。
+
+## 外掛
+
+**從插件商店安裝：**[步驟 1](../README.zh-TW.md#快速開始)。
+
+**手動安裝：**
+
+1. 從 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 下載你的系統的 zip：Apple 晶片選 `darwin_arm64`，大多數伺服器選 `linux_amd64`。
+2. 把裡面的程式庫放進 CLIProxyAPI 的外掛資料夾（`plugins.dir`）。
+3. 設定 `plugins.configs.quota-pilot.enabled: true`。
+4. 重新啟動 CLIProxyAPI。重新啟動會中斷所有正在處理的請求。
+
+**從原始碼安裝：**需要 [`plugin/go.mod`](../plugin/go.mod) 指定的 Go 版本、Bun 和 C 編譯器。
+
+```sh
+scripts/install-plugin.sh
+```
+
+它會建置、測試並安裝外掛，最後確認 proxy 跑的就是這個版本。proxy 由 launchd（Homebrew）或 systemd 執行時，重新啟動前會先問；加上 `--yes` 就不問。其他執行方式請指定位置和重啟方式：
+
+```sh
+CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" scripts/install-plugin.sh
+```
+
+## 額度列
+
+**在 Claude Code 裡安裝：**[步驟 2](../README.zh-TW.md#快速開始)。同一個外掛也能這樣裝：
+
+- **請 Claude 裝：**「從 kuan0808/cliproxy-kit marketplace 安裝 quota-band 外掛，然後重新載入外掛。」
+- **終端機：**`claude plugin marketplace add kuan0808/cliproxy-kit && claude plugin install quota-band@cliproxy-kit`
+- **從 clone 下來的資料夾：**`claude --plugin-dir ./cliproxy-kit/mod`，或把這個資料夾寫進 `~/.claude/settings.json` 的 `env` 底下的 `CLAUDE_CODE_PLUGIN_DIRS`。
+
+額度列不經過 proxy 也能用，例如桌面版或直接登入 claude.ai：見[各部分單獨能做什麼](connections.zh-TW.md#有沒有裝額度列)。
+
+## 手動連接 Claude Code
+
+[步驟 3](../README.zh-TW.md#快速開始) 的指令會詢問一把 proxy 的用戶端金鑰，確認 proxy 接受它，讓 Claude Code 改走 proxy；還沒裝額度列的話也會一起裝。
+
+它會修改 `~/.claude/settings.json`，舊檔保留在旁邊，名為 `settings.json.bak-<時間>`。要自己動手，就在 `env` 底下加入：
+
+```json
+"ANTHROPIC_BASE_URL": "http://127.0.0.1:8317",
+"ANTHROPIC_AUTH_TOKEN": "<proxy 的一把用戶端金鑰>",
+"CLAUDE_CODE_PROMPT_CACHE_TTL": "1h",
+"ENABLE_TOOL_SEARCH": "true",
+"ENABLE_CLAUDEAI_MCP_SERVERS": "false"
+```
+
+1 小時的快取讓長對話比較省；tool search 讓經過 proxy 的 prompt 保持精簡；claude.ai 的連接器無法經過 proxy 使用。
+
+接著開始新對話，額度列就會顯示 proxy 分給它的帳號。Codex、Docker 和另一台機器上的 proxy 請看[連接指南](connections.zh-TW.md)。

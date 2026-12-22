@@ -91,7 +91,7 @@ or return. Polling, grouping and rest durations must stay positive. Saving keeps
 | `transfer.remind_below_percent` | In `suggest` mode, set a whole percentage from 1 to 50 for a [low-quota reminder](#low-quota-reminders). Default 0 turns it off. |
 | `idle_poll_minutes` | Whole minutes between background checks while the proxy sees traffic. Default 10, range 1 to 1,440 (one day). |
 | `context_lengths` | Override the context window for up to 256 models, each from 1 to 2,147,483,647 tokens. Set this for a custom target whose size is unknown. |
-| `account_order` | Rank equally ready accounts per provider by `reset_first`, `most_left` or `listed`. Use the Ledger's account references for a list. |
+| `account_order` | Rank equally ready accounts per provider by `reset_first` (the default), `most_left` or `listed`. Use the Ledger's account references for a list. |
 | `switching` | Set `refill_soon_minutes` from 0 to 60 and `move_after_idle_hours` and `return_after_idle_hours` from 0 to 23. |
 | `recovery` | Set `retry_window_seconds`, `rest_window_minutes`, `first_rest_minutes` and `max_rest_minutes`. The first rest cannot exceed the maximum. |
 

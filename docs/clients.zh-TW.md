@@ -112,7 +112,7 @@ curl -fsSLo "$file" "$release/download/$file" &&
 | --- | --- |
 | 更新 | 再跑一次上面幾行。連結和狀態列的設定會跟著使用中的版本。 |
 | 退回 | `setup rollback` 改回上一個版本。要更舊的版本，從 `releases/download/v<版本>/` 下載它的封存檔，執行裡面的 `setup install`。 |
-| 檢查 | `setup doctor`：離線檢查檔案和 manifest、連結、`PATH` 和狀態列的設定。 |
+| 檢查 | `setup doctor`：離線檢查檔案和 manifest、連結、`PATH` 和狀態列的設定。使用 Codex 時，接著用 `show` 確認對話的即時讀數。 |
 | 移除 | `setup remove`：連結和狀態列的設定只要還是它加的就拿掉，再刪掉它的資料夾。加 `--link` 或 `--codex` 只移除那一項。你改過、但仍執行這份程式的設定會讓資料夾留著：先用 `codex mcp remove quota-pilot` 拿掉它。 |
 | 修正 `command not found` | 在 `~/.zshrc` 或 `~/.bashrc` 加上 `export PATH="$HOME/.local/bin:$PATH"`，再開一個新的終端機。 |
 
@@ -128,7 +128,7 @@ Codex CLI 0.177.3 起可以在輸入框下方顯示同一段對話，只供查�
 Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
 ```
 
-狀態列優先顯示警告。對話還沒有已連結的回覆時，只會顯示 `尚無已連結的回覆`，和 `quota-session show` 相同。請在終端機用 `quota-session switch` 切換帳號。
+狀態列優先顯示警告。對話還沒有已連結的回覆時，只會顯示 `尚無已連結的回覆`，和 `quota-session show` 相同。切換模型後，狀態列會先顯示新選擇，等收到對應的額度資料再顯示讀數。請在終端機用 `quota-session switch` 切換帳號。
 
 > [!NOTE]
 > 你在對話裡送出的第一則訊息得到回覆後，對話就會連結。任何模型、走 HTTP 或 [WebSocket](connections.zh-TW.md#讓-codex-經過-proxy) 都一樣（以 Codex 0.177.3 和 0.179.0 確認）。分支對話、`/side` 對話、review 和 sub-agent 會一直顯示 `尚無已連結的回覆`；其他程式開啟對話時若沒有告訴 Codex 這是你的對話，也可能如此。這些請求照常得到回覆，也照常計入用量。

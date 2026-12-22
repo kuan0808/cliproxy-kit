@@ -177,7 +177,7 @@ Afterwards `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`:
 | --- | --- |
 | Update | The lines above again. The link and the footer's entry follow the version in use. |
 | Go back | `setup rollback` uses the version before again. For an older one, run `setup install` from its archive, under `releases/download/v<version>/`. |
-| Check it | `setup doctor`: the files against their manifest, the link, `PATH` and the footer's entry, offline. |
+| Check it | `setup doctor`: the files against their manifest, the link, `PATH` and the footer's entry, offline. For Codex, then run `show` to check the live thread. |
 | Remove it | `setup remove`: the link and the footer's entry while they are still the ones it added, then its folder. `--link` or `--codex` removes only that. An entry you changed that still runs this copy keeps the folder: take it out first with `codex mcp remove quota-pilot`. |
 | Fix `command not found` | Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc` and open a new terminal. |
 
@@ -194,7 +194,8 @@ Quota Pilot  x•••  gpt-6.3-astra  30-day · 80% used · 13 min ago
 ```
 
 The footer gives a warning priority over a meter. A thread without a linked reply shows only
-`No linked reply yet`, as `quota-session show` does. Use `quota-session switch` in a terminal.
+`No linked reply yet`, as `quota-session show` does. After you change models, it shows the new
+selection and waits for matching quota data. Use `quota-session switch` in a terminal.
 
 > [!NOTE]
 > A thread is linked by the first answer to your own turn, with any model and over HTTP or

@@ -60,7 +60,7 @@ plugins:
 | `transfer.remind_below_percent` | 在 `suggest` 模式下填入 1 到 50 的整數百分比，即可開啟[額度偏低提醒](#額度偏低提醒)。預設為 0，表示關閉。 |
 | `idle_poll_minutes` | proxy 有流量時，背景讀取額度的間隔。預設 10 分鐘，可填 1 到 1,440（一天）的整數。 |
 | `context_lengths` | 自訂模型的上下文大小。最多 256 個模型，每個模型 1 到 2,147,483,647 個 token。 |
-| `account_order` | 同樣可用的帳號依 `reset_first`、`most_left` 或 `listed` 排序。自訂清單使用帳本的帳號識別碼。 |
+| `account_order` | 同樣可用的帳號依 `reset_first`（預設）、`most_left` 或 `listed` 排序。自訂清單使用帳本的帳號識別碼。 |
 | `switching` | `refill_soon_minutes` 可填 0 到 60，`move_after_idle_hours` 和 `return_after_idle_hours` 可填 0 到 23。 |
 | `recovery` | 設定 `retry_window_seconds`、`rest_window_minutes`、`first_rest_minutes` 和 `max_rest_minutes`。首次暫停時間不得超過上限。 |
 

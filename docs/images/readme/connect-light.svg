@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 446" width="660" height="446" lang="en" role="img" aria-labelledby="t d">
+<title id="t">How the parts connect</title>
+<desc id="d">Claude Code and Codex send requests to CLIProxyAPI. Inside it, quota-pilot keeps each session on one Claude or Codex account. CLIProxyAPI chooses the account for Google products and other providers. quota-band, quota-session and quota-pool read quota back from quota-pilot.</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans','PingFang TC','Microsoft JhengHei','Noto Sans CJK TC',Helvetica,Arial,sans-serif}.m{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace}</style>
+<rect x="2" y="6" width="206" height="98" rx="10" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<text x="20" y="36" font-size="18" fill="#1f2328" font-weight="600">Claude Code</text>
+<text x="20" y="63" font-size="15.5" fill="#8a5a00" class="m">quota-band</text>
+<text x="20" y="87" font-size="15" fill="#59636e">above the prompt</text>
+<rect x="227" y="6" width="206" height="98" rx="10" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<text x="245" y="36" font-size="18" fill="#1f2328" font-weight="600">Codex</text>
+<text x="245" y="63" font-size="15.5" fill="#8a5a00" class="m">quota-session</text>
+<text x="245" y="87" font-size="15" fill="#59636e">in the footer</text>
+<rect x="452" y="6" width="206" height="98" rx="10" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<text x="470" y="36" font-size="18" fill="#1f2328" font-weight="600">Terminal, agents</text>
+<text x="470" y="63" font-size="15.5" fill="#8a5a00" class="m">quota-session</text>
+<text x="470" y="87" font-size="15.5" fill="#8a5a00" class="m">quota-pool</text>
+<rect x="2" y="168" width="656" height="138" rx="10" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="432" y="193" font-size="16" fill="#59636e" font-weight="600">CLIProxyAPI</text>
+<path d="M32 104V202" fill="none" stroke="#d79921" stroke-width="2.5"/>
+<path d="M72 104V202" fill="none" stroke="#458588" stroke-width="2.5"/>
+<path d="M257 104V202" fill="none" stroke="#689d6a" stroke-width="2.5"/>
+<text x="86" y="142" font-size="15" fill="#59636e">requests</text>
+<path d="M190 202V110" fill="none" stroke="#59636e" stroke-width="1.5" stroke-dasharray="4 4"/><path d="M185 117L190 109L195 117" fill="none" stroke="#59636e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M392 202V110" fill="none" stroke="#59636e" stroke-width="1.5" stroke-dasharray="4 4"/><path d="M387 117L392 109L397 117" fill="none" stroke="#59636e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M410 202V150Q410 140 420 140H545Q555 140 555 130V110" fill="none" stroke="#59636e" stroke-width="1.5" stroke-dasharray="4 4"/><path d="M550 117L555 109L560 117" fill="none" stroke="#59636e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="482" y="131" font-size="15" fill="#59636e" text-anchor="middle">quota readings</text>
+<rect x="18" y="202" width="398" height="88" rx="10" fill="#fff7e0" stroke="#d79921" stroke-width="1.5"/>
+<text x="36" y="231" font-size="18" fill="#1f2328" font-weight="600" class="m">quota-pilot</text>
+<text x="36" y="255" font-size="16" fill="#1f2328">keeps each session on one account</text>
+<text x="36" y="277" font-size="16" fill="#59636e">reads quota and logs usage</text>
+<rect x="432" y="202" width="210" height="88" rx="10" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<text x="450" y="231" font-size="16" fill="#1f2328" font-weight="600">Its page in the panel</text>
+<text x="450" y="255" font-size="15" fill="#59636e">Ledger · Usage</text>
+<text x="450" y="277" font-size="15" fill="#59636e">Forecast · Settings</text>
+<rect x="2" y="362" width="206" height="78" rx="10" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<rect x="227" y="362" width="206" height="78" rx="10" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<rect x="452" y="362" width="206" height="78" rx="10" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<path d="M32 290V378" fill="none" stroke="#d79921" stroke-width="2.5"/>
+<path d="M72 290C72 334.0 112 334.0 112 378" fill="none" stroke="#458588" stroke-width="2.5"/>
+<path d="M257 290V378" fill="none" stroke="#689d6a" stroke-width="2.5"/>
+<path d="M555 306V362" stroke="#a0a9b2" stroke-width="2.5"/>
+<circle cx="32" cy="388" r="9" fill="none" stroke="#d1d9e0" stroke-width="4.5"/><path d="M32 379A9 9 0 0 1 39.79 392.50" fill="none" stroke="#d79921" stroke-width="4.5" stroke-linecap="round"/>
+<circle cx="72" cy="388" r="9" fill="none" stroke="#d1d9e0" stroke-width="4.5"/><path d="M72 379A9 9 0 1 1 64.21 383.50" fill="none" stroke="#a0a9b2" stroke-width="4.5" stroke-linecap="round"/>
+<circle cx="112" cy="388" r="9" fill="none" stroke="#d1d9e0" stroke-width="4.5"/><path d="M112 379A9 9 0 1 1 108.92 396.46" fill="none" stroke="#458588" stroke-width="4.5" stroke-linecap="round"/>
+<circle cx="257" cy="388" r="9" fill="none" stroke="#d1d9e0" stroke-width="4.5"/><path d="M257 379A9 9 0 0 1 260.08 396.46" fill="none" stroke="#689d6a" stroke-width="4.5" stroke-linecap="round"/>
+<circle cx="297" cy="388" r="9" fill="none" stroke="#d1d9e0" stroke-width="4.5"/><path d="M297 379A9 9 0 0 1 304.79 383.50" fill="none" stroke="#a0a9b2" stroke-width="4.5" stroke-linecap="round"/>
+<text x="20" y="426" font-size="16" fill="#1f2328" font-weight="600">Claude accounts</text>
+<text x="245" y="426" font-size="16" fill="#1f2328" font-weight="600">Codex accounts</text>
+<text x="470" y="396" font-size="16" fill="#1f2328" font-weight="600">Google and others</text>
+<text x="470" y="420" font-size="15" fill="#59636e">CLIProxyAPI chooses</text>
+</svg>
