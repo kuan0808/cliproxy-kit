@@ -473,7 +473,10 @@ describe('event words', () => {
   test('a move names the spent secondary window in the session language', () => {
     const events = [moved('quota', { reason: '90m#secondary quota used up' })];
     expect(eventText(i18n.getFixedT('ru'), events, 0, 'ru').text).toBe(
-      'переключено на k•••: d••• Квота за период «90 минут · Второй лимит» исчерпана'
+      'переключено на k•••: d••• квота за период «90 минут · Второй лимит» исчерпана'
+    );
+    expect(eventText(i18n.getFixedT('en'), events, 0, 'en').text).toBe(
+      'switched to k•••: d••• 90-minute · Secondary quota used up'
     );
   });
 

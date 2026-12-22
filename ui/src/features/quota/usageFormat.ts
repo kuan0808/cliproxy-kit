@@ -161,9 +161,13 @@ export function kindLabel(t: TFunction, kind: string, locale?: string): string {
 
 export function spentWindowReason(t: TFunction, reason: string, locale?: string): string | null {
   const spent = /^(\d+[dhms](?:#secondary)?) quota used up$/.exec(reason);
-  return spent
-    ? t('quota_ledger.reason_window_used', { window: kindLabel(t, spent[1], locale) })
-    : null;
+  if (!spent) return null;
+  // English joins a length to the noun after it: "8 hours" on its own, "8-hour quota".
+  const window = kindLabel(t, spent[1], locale).replace(
+    /^(\d+) (day|hour|minute|second)s?\b/,
+    '$1-$2'
+  );
+  return t('quota_ledger.reason_window_used', { window });
 }
 
 function windowDuration(seconds: number, locale?: string) {

@@ -63,7 +63,7 @@
     "kind_7d": "Неделя",
     "kind_30d": "30 дней",
     "confirming": "Подтверждается",
-    "reason_window_used": "Квота за период «{{window}}» исчерпана",
+    "reason_window_used": "квота за период «{{window}}» исчерпана",
     "reason_nonweekly": "измерена квота за другой период",
     "secondary": "Второй лимит",
     "credits": "Кредиты",

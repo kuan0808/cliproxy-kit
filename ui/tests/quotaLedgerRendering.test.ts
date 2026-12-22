@@ -65,8 +65,8 @@ describe('QuotaLedger rendering', () => {
     })!;
     try {
       for (const [locale, hours, reason] of [
-        ['en', '8 hours', '{hours} quota used up'],
-        ['ru', '8 часов', 'Квота за период «{hours}» исчерпана'],
+        ['en', '8 hours', '8-hour quota used up'],
+        ['ru', '8 часов', 'квота за период «{hours}» исчерпана'],
         ['zh-CN', '8小时', '{hours}额度已用完'],
         ['zh-TW', '8小時', '{hours}額度已用完'],
       ]) {
