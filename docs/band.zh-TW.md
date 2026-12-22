@@ -74,7 +74,7 @@ Claude Code 遇到連線中斷、逾時或沒有回應，且沒收到 HTTP 狀�
 >
 > 遇到 HTTP 錯誤、登入失敗、額度、模型或請求本身的錯誤時，Quota Pilot 不會要求用原帳號重試。已暫停的帳號和 Codex 的 session 也一樣。proxy 或用戶端仍可能自行重試。若失敗時沒有狀態碼，且請求在一秒內結束，例如這台機器斷網，就不計入暫停次數。詳見 [proxy 和 Claude Code 的重試方式](architecture.md#upstream-behaviour-it-relies-on)。
 
-在桌面版裡，額度列畫成卡片，跟著 app 的淺色或深色主題，顯示那個帳號自己的額度（見[不經過 proxy 時](connections.zh-TW.md#有沒有裝額度列)）：
+額度列會跟著 Claude Code 的淺色或深色主題。在桌面版裡，額度列畫成卡片，顯示那個帳號自己的額度（見[不經過 proxy 時](connections.zh-TW.md#有沒有裝額度列)）：
 
 <p align="center">
   <img src="images/desktop.png" width="720" alt="桌面版的額度列：登入的帳號和模型、5 小時與每週用量、context 和快取，以圓環卡片呈現">

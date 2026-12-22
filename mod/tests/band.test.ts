@@ -290,6 +290,38 @@ test('band draws its cards from the snapshot, in cells or as cards in the deskto
   }
 })
 
+test('the terminal cards share one left edge, their controls stand apart, and every color follows the theme', async ($, on) => {
+  stubSession(on, { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, switch_imminent: true, switch_reason: 'resting after 2 failures', next_auth_id: 'claude-k' } } })
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  // A color of its own, rather than a theme key, is right in light or dark, never in both.
+  const own = (node: Node | null | undefined): string[] => typeof node === 'object' && node
+    ? [node.props?.color, node.props?.backgroundColor].filter((c): c is string => typeof c === 'string' && !/^[a-z_]+$/i.test(c)).concat(...(node.children ?? []).map(own))
+    : []
+  for (const cols of [100, 120, 150, 200]) {
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(cols, false) })
+    await ui.press({ key: 'switch' })
+    const keys = ['account', 'five', 'week', 'ctx', 'cache']
+    const cards = await Promise.all(keys.map(key => ui.find({ key })))
+    for (const [n, card] of cards.entries()) {
+      expect(card, `${keys[n]} at ${cols}`).toBeDefined()
+      expect(card!.props.paddingX, `${keys[n]} at ${cols}`).toBe(cards[1]!.props.paddingX)
+    }
+    const controls = (cards[0] as unknown as { children: Node[] }).children.at(-1) as Exclude<Node, string>
+    expect(controls.children!.filter(Boolean)).toHaveLength(3)
+    expect(Number(controls.props!.columnGap)).toBeGreaterThanOrEqual(2)
+    expect(controls.props!.gap).toBeUndefined() // wrapped, they leave no blank line
+    const above = await Promise.all(['alert', 'ask'].map(key => ui.find({ key })))
+    for (const drawn of [...above, ...cards]) {
+      expect(drawn).toBeDefined()
+      expect(own(drawn as never)).toEqual([])
+    }
+    // The rows above are set apart from the cards they touch.
+    for (const row of above) expect(row!.props.backgroundColor).not.toBe(cards[0]!.props.backgroundColor)
+    await ui.press({ key: 'no' })
+    await ui.unmount()
+  }
+})
+
 test('band is one row while Claude works, or when narrow or short, and tiles again when idle', async ($, on) => {
   stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
@@ -2116,6 +2148,16 @@ test('a session on a resting account is warned of its move, which counts as cold
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, false) })
   expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! d••• · resting · Likely next k•••/)
   await narrow.unmount()
+  // Offered to a session on another account, it says the same.
+  snapshot = { ...resting(false), sessions: { s1: { ...SNAP.sessions.s1!, auth_id: 'claude-k' } } }
+  await clock.advance(10_000)
+  const menu = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  await menu.press({ key: 'switch' })
+  expect(String((await menu.find({ key: 'to-claude-d' }))?.props.label)).toMatch(/^d••• · resting · back in 4m · /)
+  await menu.press({ key: 'no' })
+  await menu.unmount()
+  snapshot = resting(true)
+  await clock.advance(10_000)
   // The pane says why it rests and when it is tried again, as for a limited account.
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
   expect(await pane.find({ text: /^Max 20x · back in 4m$/ })).toBeDefined()

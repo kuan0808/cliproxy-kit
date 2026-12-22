@@ -118,7 +118,7 @@ answer. Claude Code can resend the turn without the thread. See the
 > A failure with no status that ends within a second, as when this machine loses its network,
 > does not count toward a rest. See [how the proxy and Claude Code retry](architecture.md#upstream-behaviour-it-relies-on).
 
-In the desktop app the band draws cards in the app's own light or dark theme, with that account's
+The band follows Claude Code's light or dark theme. In the desktop app it draws cards, with that account's
 own quota (see [without the proxy](connections.md#with-and-without-the-band)):
 
 <p align="center">

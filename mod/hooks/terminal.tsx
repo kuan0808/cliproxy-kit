@@ -190,7 +190,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   // A routed session's route goes with `back` beside it: the controls row has no room for both
   // `back` and `switch`, and `switch` stays, for another account or model.
   tiles.push(
-    <Box key="account" width={tws[0]} paddingX={1} flexDirection="column" backgroundColor={C.tile}>
+    <Box key="account" width={tws[0]} paddingX={2} flexDirection="column" backgroundColor={C.tile}>
       <Box justifyContent="space-between">
         {cells(f.account) + cells(t('Account')) < tws[0]! - 4 ? dim(t('Account')) : null}
         <Text bold color={C.fg}>{f.account}</Text>
@@ -203,7 +203,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
           </Box>
         )
         : <Text color={C.dim}>{f.note}</Text>}
-      <Box gap={1} flexWrap="wrap">
+      <Box columnGap={2} flexWrap="wrap">
         {f.controls.switch ? link(f.controls.switch, false) : null}
         {f.controls.quota ? link(f.controls.quota, false) : null}
         {link({ key: 'view-line', label: t('less'), run: () => setView('line') }, false)}
@@ -267,7 +267,6 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
 /** A row above the band, as wide as what is under it: its mark, its words, its controls. */
 function rowOf(els: Els, row: Row, width: number, working: string): RenderElement {
   const { Box, Text, Button } = els
-  const bg = row.tone === 'ask' ? C.askBg : row.tone === 'warn' ? C.warnBg : C.infoBg
   const mark = row.tone === 'ask' ? '? ' : row.tone === 'warn' ? '! ' : row.key === 'notice' ? '· ' : '↪ '
   const markColor = row.tone === 'ask' ? C.accent : row.tone === 'warn' ? C.orange : C.aqua
   const link = (a: Act) => a.run
@@ -276,8 +275,8 @@ function rowOf(els: Els, row: Row, width: number, working: string): RenderElemen
   const acts = [...row.acts, ...(row.close ? [row.close] : [])]
   if (row.wrap || row.key === 'extra' || row.key === 'ask') {
     return (
-      <Box key={row.key} backgroundColor={bg} paddingX={2} width={width} flexDirection="column">
-        <Text><Text bold color={markColor}>{mark}</Text>{row.title}{row.detail ? ' ' : ''}</Text>
+      <Box key={row.key} backgroundColor={C.row} paddingX={2} width={width} flexDirection="column">
+        <Text color={C.fg}><Text bold color={markColor}>{mark}</Text>{row.title}{row.detail ? ' ' : ''}</Text>
         {row.detail || acts.length ? <Box columnGap={2} flexWrap="wrap" justifyContent="space-between">
           {row.detail ? <Text color={C.dim}>{row.detail}</Text> : null}
           {acts.map(a => {
@@ -303,8 +302,8 @@ function rowOf(els: Els, row: Row, width: number, working: string): RenderElemen
     : row.short ? row.short
     : row.brief ? words(row.brief) : words(row.detail)
   return (
-    <Box key={row.key} backgroundColor={bg} paddingX={2} columnGap={1} justifyContent="space-between" width={width}>
-      <Text><Text bold color={markColor}>{mark}</Text>{text}</Text>
+    <Box key={row.key} backgroundColor={C.row} paddingX={2} columnGap={1} justifyContent="space-between" width={width}>
+      <Text color={C.fg}><Text bold color={markColor}>{mark}</Text>{text}</Text>
       {row.busy
         ? <Box flexShrink={0}><Text color={C.dim}>{working}</Text></Box>
         : acts.length ? <Box gap={2}>{acts.map(link)}</Box> : <Text> </Text>}

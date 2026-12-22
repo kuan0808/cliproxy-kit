@@ -280,7 +280,7 @@ def valid_reading(doc, session):
             if (not isinstance(c, dict) or not isinstance(c.get('id'), str) or c['id'] in seen
                     or not isinstance(c.get('label'), str) or not isinstance(c.get('windows'), list)
                     or not all(type(c.get(k, False)) is bool for k in ('disabled', 'unavailable', 'incomplete', 'stale_coverage'))
-                    or not isinstance(c.get('same_as', ''), str)
+                    or not isinstance(c.get('same_as', ''), str) or not isinstance(c.get('rest') or {}, dict)
                     or not all(type(c.get(k, 0)) is int for k in ('order', 'tier'))):
                 return False
             seen.add(c['id'])
@@ -335,6 +335,7 @@ COPY = {
     'all_resting': ('All resting · may still start', '全部暫停，仍可能啟動', '全部暂停，仍可能启动', 'Все отдыхают · запуск возможен'),
     'mixed_rest': ('None ready · may still start', '暫無可用帳號，仍可能啟動', '暂无可用账号，仍可能启动', 'Нет готовых · запуск возможен'),
     'rest_count': ('resting', '暫停中', '暂停中', 'на паузе'),
+    'back_in': ('back in {0}', '{0}後重試', '{0}后重试', 'повтор через {0}'),
     'before_start': ('Check again before starting', '開始前請重新確認', '开始前请重新确认', 'Проверьте перед запуском'),
     'retry_at': ('Earliest retry {0}', '最早可於 {0} 重試', '最早可于 {0} 重试', 'Повтор не раньше {0}'),
     'resting': ('Resting · may still start', '暫停中，仍可能啟動', '暂停中，仍可能启动', 'Пауза · запуск возможен'),
@@ -610,6 +611,32 @@ def summary(doc, now, asked=None):
     return heading, model, reading(current, now)
 
 
+def resting(c, now):
+    """An account's rest and when it is tried again, as the band says it; '' when it does not rest."""
+    left = (instant((c.get('rest') or {}).get('until')) or 0) - now
+    if left <= 0:
+        return ''
+    # The band's rounding (fmtDuration in mod/hooks/wording.ts).
+    hours, minutes = divmod(math.floor(left / 60 + .5), 60)
+    span = [words('span_h').format(n=hours)] if hours else []
+    if left <= 30 or minutes and hours < 10:
+        span.append(words('span_m').format(n=minutes or '<1'))
+    return f"{words('rest_count')} · {words('back_in').format(' '.join(span))}"
+
+
+def next_line(doc, now):
+    """Why the selected account may not serve the next request, and the one likely to: the band's
+    warning of a move, in its words."""
+    session = doc['session']
+    listed = {c['id']: c for c in accounts(doc, session['provider'])}
+    current, likely = listed.get(session.get('auth_id'), {}), listed.get(session.get('next_auth_id'))
+    rest = resting(current, now)
+    parts = [current['label'], rest] if rest else []
+    if likely and likely is not current:
+        parts.append(f"{words('likely')} {likely['label']}")
+    return ' · '.join(parts)
+
+
 def route_warning(doc, now, compact=False):
     session = doc['session']
     route = session.get('route')
@@ -643,10 +670,12 @@ def render(doc, now, reminder=None):
     route = session.get('route')
     if isinstance(route, dict) and route.get('model') and not session.get('route_note'):
         lines.append(words('auto' if route.get('auto') else 'manual'))
-    for field, key in [('next_auth_id', 'likely'), ('takeover', 'other')]:
-        if session.get(field) in label and session[field] != session.get('auth_id'):
-            lines.append(f"{words(key)} {label[session[field]]}")
-            break
+    coming = next_line(doc, now)
+    if coming:
+        lines.append(coming)
+    on, other = session.get('auth_id'), session.get('takeover')
+    if session.get('next_auth_id') in (None, '', on) and other in label and other != on:
+        lines.append(f"{words('other')} {label[other]}")
     if provider == 'claude' and isinstance(session.get('extra_offer'), dict):
         offer = session['extra_offer']
         result = preference_result(doc)
@@ -663,7 +692,8 @@ def render(doc, now, reminder=None):
         elif not result and offer.get('reason_code'):
             lines.append(words(offer['reason_code']))
     for c in switch_targets(listed, session):
-        lines.append(f"  {c['label']} · quota-session switch {c['id']} --session '{session['id']}'")
+        name = ' · '.join(filter(None, [c['label'], resting(c, now)]))
+        lines.append(f"  {name} · quota-session switch {c['id']} --session '{session['id']}'")
     return '\n'.join(lines)
 
 
@@ -934,11 +964,10 @@ def draw(doc, error, at, asked, now, since, had=False):
     if limit is None:
         return footer(*parts, ui_text(heading, 'status-thread'), ui_text(model, 'status-model'))
     session = doc['session']
-    warning = route_warning(doc, now, compact=True) or reminder_line(doc, now)
-    if not warning and session.get('next_auth_id'):
-        for c in accounts(doc, session['provider']):
-            if c['id'] == session['next_auth_id']:
-                warning = f"{words('likely')} {c['label']}"
+    coming = next_line(doc, now)
+    # The band's order: a certain move outranks low quota, which outranks a likely one.
+    warning = (route_warning(doc, now, compact=True) or (coming if session.get('switch_imminent') is True else None)
+               or reminder_line(doc, now) or coming)
     if warning:
         parts.append(ui_text(warning, 'status-limit'))
     parts += [ui_text(heading, 'status-thread'), ui_text(model, 'status-model')]

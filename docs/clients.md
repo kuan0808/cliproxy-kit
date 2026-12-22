@@ -102,7 +102,8 @@ the answer before the command prints it. Schema 2 and `--session` need quota-pil
 
 `show` and `watch` use the account selected for the next turn. When a different account served
 the last turn, **Last** and **Next** distinguish them. Check the limiting window and the age
-of that reading. A recent reading for another window cannot make it fresh. Copy a switch
+of that reading. A recent reading for another window cannot make it fresh. A resting account
+says when it is tried again, such as `b••• · resting · back in 4m · Likely next a•••`. Copy a switch
 command from an eligible row. It includes the session even when supplied by flag.
 
 ```sh

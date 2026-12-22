@@ -1659,7 +1659,9 @@ no redirect, and a loopback address reached without `http_proxy`.
 - `show` uses the same `summary` as the Codex footer. It shows Last and Next when service and
   selection differ, the limiting reading's own age and stale state, the [preflight](#stop-reasons)
   and any [low-quota reminder](#low-quota-reminders). A running Claude retry appears first, even
-  past the deadline to start it. Only eligible targets have quoted commands.
+  past the deadline to start it. A resting account, selected or offered, says when it is tried
+  again in the band's words. In the footer, as in the band, a certain move outranks low quota. Only
+  eligible targets have quoted commands.
 - `watch` polls every 10 s until Ctrl-C. It suppresses unchanged output and clears the terminal
   before showing a change, including loss of ownership. Pipes get no terminal escapes.
 - `identify` prints the verified client reference. `prefer <account id>` and `cancel-preference`
@@ -2067,8 +2069,9 @@ repository's root:
 The band draws above the Claude Code prompt, in a terminal and in the desktop app. What it shows is
 decided once (`view.ts`: the facts, and up to two rows above the band) and drawn per surface: in
 character cells in a terminal (`terminal.tsx`), and as cards in the desktop app (`desktop.tsx`),
-whose font is proportional, whose widths are CSS lengths and whose colours follow its light or dark
-theme. The shared `copy.ts` catalog follows the process locale. `compact.tsx` renders the
+whose font is proportional and whose widths are CSS lengths. Both paint with the names of Claude
+Code's theme colours (`C` in `logic.ts`), so text and its background follow a light or dark theme
+together. The shared `copy.ts` catalog follows the process locale. `compact.tsx` renders the
 limiting reading, the selected account, any different last account and actions while busy or
 narrow. An empty or rejected view omits empty gauges. Both prefer cards while Claude waits
 and a strip while it works (also when another mod draws

@@ -243,6 +243,13 @@ warning['session'].update(next_auth_id=Y, reminder=dict(episode='low', window='3
 answers[BASE + 'session'] = (200, warning)
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
 check(words.startswith('Quota Pilot Low quota · 30-day · 12% left · 13 min ago'), f'low before prediction: {words}')
+# A certain move off a resting account outranks low quota, as in the band, and says why and until when.
+warning['session'].update(switch_imminent=True, switch_reason='resting after 2 failures')
+warning['pool'] = json.loads(json.dumps(POOL))
+warning['pool']['codex']['credentials'][0]['rest'] = dict(until=iso(245), moments=2)
+words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+check(words == 'Quota Pilot x••• · resting · back in 4m · Likely next y••• x••• gpt-6.3-astra', f'resting: {words}')
+warning['session']['switch_imminent'] = False
 warning['session'].update(served_auth_id=Y, served_model='gpt-6.3-astra', route_note='private reason')
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
 check(words.startswith('Quota Pilot No replacement available'), f'no paused route: {words}')

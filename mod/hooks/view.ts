@@ -201,6 +201,12 @@ export function usedFigure(left: number, t: Translate) {
   return t('used') === '已用' ? `已用 ${pct}` : `${pct} ${t('used')}`
 }
 
+/** An account's rest and when it is tried again; '' when it does not rest. */
+const restText = (c: SnapCred, now: number, locale: SessionInfo['clientLocale']): string => {
+  const t = translate(locale)
+  return restingNow(c, now) ? `${t('resting')} · ${t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale))}` : ''
+}
+
 export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: SessionInfo['clientLocale'], failed: boolean): Meter {
   const t = translate(locale)
   const elapsed = now - Date.parse(w.observed_at)
@@ -242,7 +248,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     account = acct.cred.label
     // The plan only: a move is told once, by a row above the band. While the account rests, when
     // it is tried again.
-    note = restingNow(acct.cred, now) ? [t('resting'), t('back in {0}', duration(fmtDuration(Date.parse(acct.cred.rest!.until) - now), sess.clientLocale))].join(' · ') : planLabel(acct.provider, acct.cred.plan)
+    note = restText(acct.cred, now, sess.clientLocale) || planLabel(acct.provider, acct.cred.plan)
   } else if (likely) {
     account = `${t('expected')} ${likely.cred.label}`
     note = planLabel(likely.provider, likely.cred.plan)
@@ -451,7 +457,9 @@ function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
     const route = savedRouteFor(acct.session, i.sess.model)
     const target = (x: NonNullable<SessionAccount['cred']>): Pick<Act, 'label' | 'parts'> => {
       const w = windowOf(x, x.limiting_window ?? '')
-      const reading = w ? [windowName(w.kind, f.locale), usedFigure(100 * w.remaining, t), meterCaption(meterOf(w, x, now, f.locale, false), f.locale)].join(' · ') : t('No reading yet')
+      const reading = [restText(x, now, f.locale), ...(w
+        ? [windowName(w.kind, f.locale), usedFigure(100 * w.remaining, t), meterCaption(meterOf(w, x, now, f.locale, false), f.locale)]
+        : [t('No reading yet')])].filter(Boolean).join(' · ')
       return { label: `${x.label} · ${reading}`, parts: [x.label, reading] }
     }
     const ready = new Set(switchTargets(acct.view, acct.session.auth_id, acct.session.blocked).map(x => x.id))

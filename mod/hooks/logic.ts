@@ -47,44 +47,29 @@ export function answeredSince(step: StepInfo, failureAt: string, skew: number): 
 /** Whether an account rests now: it serves only when nothing else can. */
 export const restingNow = (c: SnapCred | undefined, now: number): boolean => Boolean(c?.rest && Date.parse(c.rest.until) > now)
 
-export const C = {
-  fg: '#ebdbb2',
-  dim: '#928374',
-  track: '#504945',
-  tile: '#32302f',
-  red: '#fb4934',
-  orange: '#fe8019',
-  yellow: '#fabd2f',
-  green: '#b8bb26',
-  aqua: '#8ec07c',
-  accent: '#d97757',
-  warnBg: '#4a2a12',
-  infoBg: '#1f3a3d',
-  askBg: '#3c3836',
-}
-
-/** The colors a drawing uses, by role: the terminal's own, or the desktop app's theme names (DESK). */
-export type Palette = { [K in keyof typeof C]: string }
-
 /**
- * The desktop app's theme colors, which follow its light or dark theme: text, its secondary and
- * muted shades, and the fills and tracks of its own usage meters.
+ * The colors a drawing uses, by role, as names of Claude Code's own theme: whatever theme the
+ * reader picked, light or dark, text and what it is painted on then change together.
  */
-export const DESK: Palette = {
+export const C = {
   fg: 'text',
   dim: 'inactive',
-  track: 'rate_limit_empty',
+  track: 'subtle',
   tile: 'userMessageBackground',
+  /** A row above the band, set apart from the tiles under it. */
+  row: 'userMessageBackgroundHover',
   red: 'error',
   orange: 'warning',
   yellow: 'warning',
   green: 'success',
   aqua: 'permission',
   accent: 'claude',
-  warnBg: 'userMessageBackground',
-  infoBg: 'userMessageBackground',
-  askBg: 'userMessageBackground',
 }
+
+export type Palette = { [K in keyof typeof C]: string }
+
+/** The desktop app's: its own usage meters have a track of their own. */
+export const DESK: Palette = { ...C, track: 'rate_limit_empty' }
 
 /** Color for a remaining percentage: green when plenty, red when nearly gone. */
 export const sevIn = (p: Palette, remainingPct: number): string =>

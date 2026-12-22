@@ -242,6 +242,39 @@ low['session']['reminder']['valid_until'] = iso(-1)
 code, out, _ = run('show', '--session', SESSION)
 check(code == 0 and 'Weekly Opus' not in out, 'stale reminder')
 
+# A resting account says so and when it is tried again, in the words of the band's card and warning,
+# where the session is on it and where it is offered; one whose rest ended does not.
+def rested(on, until, imminent):
+    d = json.loads(json.dumps(doc(on=on)))
+    d['pool']['claude']['credentials'][1]['rest'] = dict(until=iso(until), moments=2, last_kind='overloaded')
+    if imminent:
+        d['session'].update(switch_imminent=True, switch_reason='resting after 2 failures', next_auth_id=A)
+    d['session']['takeover'] = A
+    return d
+
+
+for lang, line in [('en', 'b••• · resting · back in 4m · Likely next a•••'),
+                   ('zh-TW', 'b••• · 暫停中 · 4 分鐘後重試 · 下一輪可能使用 a•••'),
+                   ('zh-CN', 'b••• · 暂停中 · 4 分钟后重试 · 下一轮可能使用 a•••'),
+                   ('ru', 'b••• · на паузе · повтор через 4 мин · Вероятно далее a•••')]:
+    answers[BASE + 'session'] = (200, rested(B, 245, True))
+    code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
+    check(code == 0 and line in out.splitlines(), f'resting in {lang}: {out!r}')
+for until, said in [(20, '<1m'), (59 * 60 + 5, '59m'), (3600 + 5, '1h'), (3900 + 5, '1h 5m'), (11 * 3600 + 305, '11h')]:
+    answers[BASE + 'session'] = (200, rested(B, until, False))
+    code, out, _ = run('show', '--session', SESSION)
+    check(f'b••• · resting · back in {said}' in out.splitlines() and 'If unavailable a•••' in out, f'rest of {until}s: {out!r}')
+for until, said in [(245, '  b••• · resting · back in 4m · quota-session'), (-5, '  b••• · quota-session')]:
+    answers[BASE + 'session'] = (200, rested(A, until, False))
+    code, out, _ = run('show', '--session', SESSION)
+    check(f"{said} switch {B} --session '{SESSION}'" in out.splitlines() and out.count('resting') == (until > 0), f'resting target: {out!r}')
+malformed = rested(B, 245, True)
+malformed['pool']['claude']['credentials'][1]['rest'] = 'soon'
+answers[BASE + 'session'] = (200, malformed)
+code, out, err = run('show', '--session', SESSION)
+check(code == 3 and not out and 'Traceback' not in err, f'malformed rest: {out!r} {err!r}')
+answers[BASE + 'session'] = (200, low)
+
 # Exercise the command over loopback, advancing only its sleep boundary.
 # The second reading changes the number but belongs to the first episode.
 watcher = """
