@@ -483,8 +483,8 @@ func includedReason(ranked []Ranked, now time.Time) string {
 }
 
 func (s *State) payerSeatsLocked(model string, now time.Time) ([]Ranked, string) {
-	rows, seen, complete := s.servingRowsLocked("claude", modelKey(model))
-	if !seen || !complete {
+	rows, complete := s.servingRowsLocked("claude", modelKey(model))
+	if len(rows) == 0 || !complete {
 		return nil, "included_unknown"
 	}
 	var seats []Ranked

@@ -60,6 +60,44 @@ func TestTheManagementSnapshotListsTheModelsItsAccountsServe(t *testing.T) {
 	}
 }
 
+// A provider the proxy holds no account of serves nothing, once both of the host's lists were read:
+// until then, or with a credential of the config that only the registry names, nobody can tell.
+func TestAProviderWithoutAccountsIsUnserved(t *testing.T) {
+	claude := func(s *State) { s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}}) }
+	registered := Registered{ID: "a", Provider: "claude", Models: []string{"claude-opus-5-5"}}
+	for name, tc := range map[string]struct {
+		read       func(s *State)
+		want, stop string
+	}{
+		"both lists read":     {func(s *State) { claude(s); s.UpdateRegistry([]Registered{registered}) }, StopUnserved, StopNoAccount},
+		"no account at all":   {func(s *State) { s.UpdateInventory(nil); s.UpdateRegistry(nil) }, StopUnserved, StopNoAccount},
+		"accounts not read":   {func(s *State) { s.UpdateRegistry([]Registered{registered}) }, StopUnchecked, StopNoOffer},
+		"registry not read":   {claude, StopUnchecked, StopNoOffer},
+		"registry unanswered": {func(s *State) { claude(s); s.UpdateRegistry([]Registered{registered}); s.RegistryUnanswered() }, StopUnchecked, StopNoOffer},
+		// The proxy can still run the model, so no surface may call it unavailable.
+		"served by another provider": {func(s *State) {
+			claude(s)
+			s.UpdateRegistry([]Registered{registered, {ID: "other", Provider: "openrouter", Models: []string{"gpt-6-sol"}}})
+		}, StopUnserved, StopNoOffer},
+		"a key from the config": {func(s *State) {
+			claude(s)
+			s.UpdateRegistry([]Registered{registered, {ID: "key", Provider: "codex", Models: []string{"gpt-6-sol"}}})
+		}, StopUnchecked, StopNoOffer},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := newTestState()
+			tc.read(s)
+			snap := s.BuildForModel("codex", "gpt-6-sol", "")
+			if v := snap.Serving; v.Status != tc.want || v.Health != "unknown" || v.Accounts != 0 {
+				t.Fatalf("want %s: %+v", tc.want, v)
+			}
+			if stop := snap.Preview.Stop; stop == nil || stop.Code != tc.stop {
+				t.Fatalf("want stop %s: %+v", tc.stop, stop)
+			}
+		})
+	}
+}
+
 func TestServingSnapshotSeparatesMembersFromOffers(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory([]CredInfo{

@@ -501,7 +501,8 @@ func TestReplacementWarningsFollowTheDraftOrder(t *testing.T) {
 	state = core.New("replacement-check", nil)
 	state.UpdateInventory([]core.CredInfo{{ID: "one", Provider: "claude"}})
 	manualWeek(t, time.Now(), "one", "claude", 0.5)
-	state.UpdateRegistry([]core.Registered{{ID: "one", Provider: "claude", Models: []string{contractModel, "studio"}}})
+	// Only the registry names the second: a key of the proxy's config, which leaves its provider unchecked.
+	state.UpdateRegistry([]core.Registered{{ID: "one", Provider: "claude", Models: []string{contractModel, "studio"}}, {ID: "key", Provider: "codex", Models: []string{"gpt-6.1-sol"}}})
 	status, doc := validate(t, `{"context_lengths":{"studio":100000},"fallback_map":{"claude:claude-opus-5-5":[{"provider":"claude","model":"studio","mode":"auto"},{"provider":"claude","model":"missing-1","mode":"auto"}],"claude:claude-opus*":[{"provider":"codex","model":"gpt-6.1-sol","mode":"ask"}]}}`)
 	if status != 200 || doc.Get("warnings.0.path").Str != "policy.fallback_map[0][1].model" || doc.Get("warnings.0.code").Str != "target_unserved" ||
 		doc.Get("warnings.1.path").Str != "policy.fallback_map[1]" || doc.Get("warnings.1.code").Str != "source_shadowed" ||

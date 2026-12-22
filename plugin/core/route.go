@@ -231,8 +231,7 @@ func (s *State) Route(in RouteInput) RouteDecision {
 }
 
 // The two stops a fallback rule can carry: no enabled account of its provider serves the target,
-// or the host's registry does not say (the provider has no account, or an enabled one the registry
-// lists with no models or not at all).
+// or the host's registry does not say (it lists an enabled account with no models or not at all).
 const (
 	StopUnserved  = "unserved"
 	StopUnchecked = "unchecked"

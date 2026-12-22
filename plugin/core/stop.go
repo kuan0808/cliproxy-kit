@@ -179,12 +179,24 @@ func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReas
 		return stop(RankUsedUp, "Quota used up. "+retry)
 	case disabled:
 		return stop(DecisionDisabled, "Accounts disabled. Check account settings.")
-	case serving == StopUnserved:
+	case serving == StopUnserved && !s.servedAnywhereLocked(d.Model):
 		return stop(StopNoAccount, "Model unavailable. Choose another model.")
 	case d.Params["why"] == "no_candidates":
 		return stop(StopNoOffer, "No account offer available. Check again later.")
 	}
 	return nil
+}
+
+// servedAnywhereLocked says the registry names model for a credential of any provider, one of the
+// proxy's config included, that is not a disabled account.
+func (s *State) servedAnywhereLocked(model string) bool {
+	key := modelKey(model)
+	for id, r := range s.registry {
+		if !s.inventory[id].Disabled && registers(r.Models, key) {
+			return true
+		}
+	}
+	return false
 }
 
 // retryMinute is at rounded up to the next whole minute unless it is already on one, the minute a

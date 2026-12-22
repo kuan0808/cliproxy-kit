@@ -122,7 +122,7 @@ func (s *State) servingLocked(provider, model string, now time.Time) ServingView
 func (s *State) servingLimitsLocked(provider, model string, now time.Time, limits map[string]*Cred) ServingView {
 	key := modelKey(model)
 	v := ServingView{Provider: provider, Model: key, Status: StopUnchecked, Health: "unknown"}
-	rows, seen, complete := s.servingRowsLocked(provider, key)
+	rows, complete := s.servingRowsLocked(provider, key)
 	v.Rows = rows
 	groups := map[string][]*Cred{}
 	representatives := map[servingIdentity]string{}
@@ -180,7 +180,7 @@ func (s *State) servingLimitsLocked(provider, model string, now time.Time, limit
 			healthy = true
 		}
 	}
-	if seen && complete {
+	if complete {
 		v.Status = "checked"
 		switch {
 		case v.Accounts == 0:
@@ -195,11 +195,13 @@ func (s *State) servingLimitsLocked(provider, model string, now time.Time, limit
 }
 
 // servingRowsLocked is each account the proxy holds for provider with whether it serves the model
-// key, sorted by id, and whether any account was seen and every registration was checked. It only
-// reads, unlike the health servingLocked adds.
-func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, seen, complete bool) {
+// key, sorted by id, and whether every account of the provider is known and its registration
+// checked. Without any, both of the host's lists must have been read. It only reads, unlike the
+// health servingLocked adds.
+func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, complete bool) {
 	rows = []ServingRow{}
 	complete = key != "" && provider != ""
+	seen := s.inventoryLoaded && s.registry != nil && !s.registryUnread
 	for id, info := range s.inventory {
 		if info.Provider != provider {
 			continue
@@ -227,7 +229,7 @@ func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, seen
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
-	return rows, seen, complete
+	return rows, seen && complete
 }
 
 // Read a duplicate sign-in's windows once, in observation order. Reuse the
