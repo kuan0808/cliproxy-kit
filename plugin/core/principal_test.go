@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
@@ -248,7 +249,7 @@ func TestACodexTurnIsAttributedByItsIdentityAlone(t *testing.T) {
 	}
 }
 
-// A committed local replacement on a Codex session serves its main turns alone. A compact, a review,
+// A committed local replacement on a Codex session serves its main turns and its compacts. A review,
 // a child thread or a request without tools, which the router never considers, keeps the model it
 // asked for instead of being stopped with a Back that Codex has no band to press.
 func TestACodexSessionsOtherRequestsKeepTheirModelBesideItsRoute(t *testing.T) {
@@ -264,7 +265,6 @@ func TestACodexSessionsOtherRequestsKeepTheirModelBesideItsRoute(t *testing.T) {
 		kind, purpose, reason, path string
 		tools                       int
 	}{
-		{"compact", PurposeCompact, PurposeCompact, "/v1/responses/compact", 1},
 		{"review", PurposeReview, PurposeReview, "/v1/responses", 1},
 		{"child thread", PurposeChild, PurposeChild, "/v1/responses", 1},
 		{"no tools", PurposeUnknown, ReasonNoTools, "/v1/responses", 0},
@@ -292,5 +292,113 @@ func TestACodexSessionsOtherRequestsKeepTheirModelBesideItsRoute(t *testing.T) {
 	if d := s.Intercept(InterceptInput{Session: "codex:t1", TraceID: "m2", Format: "openai-response", RequestedModel: asked,
 		Model: target, Tools: 1, Path: "/v1/responses", Identity: main}); d.Terminate {
 		t.Fatalf("a main turn sent to the route was stopped: %+v", d)
+	}
+}
+
+// A Codex compact runs on its thread's replacement only for the thread's verified owner and only while
+// a main turn would run there now. Whatever keeps it off, it goes on to the model it asked for, and
+// it never touches the route, the session or a provisional choice.
+func TestACompactReadsItsThreadsRouteAndChangesNothing(t *testing.T) {
+	const asked, target, root = "gpt-6.1-sol", "gpt-6-sol", "codex:t1"
+	used := func(s *State, c *clock, account string, percent int) {
+		s.ReadUsage(account, "codex", []byte(fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_after_seconds":86400},"secondary_window":null}}`, percent)), c.t)
+	}
+	for _, tc := range []struct {
+		name    string
+		change  func(s *State, c *clock, in *RouteInput)
+		follows bool
+	}{
+		{"its owner", func(*State, *clock, *RouteInput) {}, true},
+		{"another caller", func(_ *State, _ *clock, in *RouteInput) { in.Identity.Scope = "scope-b" }, false},
+		{"no caller scope", func(_ *State, _ *clock, in *RouteInput) { in.Identity.Scope = "" }, false},
+		{"no verified owner", func(s *State, _ *clock, _ *RouteInput) { s.sessions[root].Principal = "" }, false},
+		{"another model", func(_ *State, _ *clock, in *RouteInput) { in.RequestedModel = "gpt-5.5" }, false},
+		{"a policy without the replacement", func(s *State, _ *clock, _ *RouteInput) { s.SetConfig(Config{}) }, false},
+		{"no account", func(_ *State, _ *clock, in *RouteInput) { in.Available = []string{"claude"} }, false},
+		{"too long", func(_ *State, _ *clock, in *RouteInput) { in.BodyBytes = 3 * 300000 }, false},
+		{"a replacement used up", func(s *State, c *clock, _ *RouteInput) { used(s, c, "codex-b", 100) }, false},
+		{"a choice not committed", func(s *State, c *clock, in *RouteInput) {
+			delete(s.routes, root)
+			turn := *in
+			turn.Identity.Purpose, turn.Identity.Reason = PurposeMain, ""
+			if d := s.Route(turn); d.Model != target || len(s.provisional) != 1 {
+				t.Fatalf("no provisional choice: %+v", d)
+			}
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			s.UpdateInventory(append([]CredInfo{{ID: "codex-b", Provider: "codex"}}, inventory...))
+			s.UpdateRegistry([]Registered{{ID: "codex-a", Provider: "codex", Models: []string{asked}}, {ID: "codex-b", Provider: "codex", Models: []string{target}}})
+			used(s, c, "codex-a", 100)
+			used(s, c, "codex-b", 20)
+			s.SetConfig(Config{ReplacementOrder: map[string][]policy.Target{"codex:" + asked: {auto(target)}}})
+			sess := s.sessionLocked(root, c.t)
+			sess.Principal, sess.RequestedModel, sess.RouteNote = "scope-a", asked, "kept"
+			s.startRouteLocked(root, Route{Provider: "codex", Model: target, Auto: true, From: modelKey(asked), At: c.t,
+				order: policy.AutomaticOrder(s.cfg.ReplacementOrder, "codex", asked, "codex", target), scope: "scope-a"}, "auto", modelKey(asked), c.t)
+			in := RouteInput{RequestedModel: asked, Available: []string{"codex"},
+				Identity: RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: root, Purpose: PurposeCompact, Reason: PurposeCompact}}
+			tc.change(s, c, &in)
+			c.add(time.Minute)
+			route, provisional := s.routes[root], len(s.provisional)
+			kept := *sess
+			d := s.Route(in)
+			if d.Handled != tc.follows || d.Recheck || d.Refresh || tc.follows && d.Model != target {
+				t.Fatalf("routed as %+v, want followed %t", d, tc.follows)
+			}
+			model := in.RequestedModel
+			if d.Handled {
+				model = d.Model
+			}
+			crossing := InterceptInput{Session: root, TraceID: "c1", Format: "openai-response", RequestedModel: in.RequestedModel, Model: model,
+				BodyBytes: in.BodyBytes, Path: "/v1/responses", Identity: in.Identity}
+			if out := s.Intercept(crossing); out.Terminate {
+				t.Fatalf("stopped: %+v", out)
+			}
+			if got := s.traces["c1"].Route == RouteAuto; got != tc.follows {
+				t.Fatalf("its usage is told as routed: %t", got)
+			}
+			if s.routes[root] != route || len(s.provisional) != provisional || sess.RouteNote != kept.RouteNote ||
+				sess.RequestedModel != kept.RequestedModel || sess.Generation != kept.Generation || sess.Principal != kept.Principal {
+				t.Fatalf("the compact changed its thread: %+v, %+v", s.routes[root], sess)
+			}
+			if tc.follows {
+				s.SetConfig(Config{})
+				if out := s.Intercept(crossing); !out.Terminate {
+					t.Fatal("a compact ran on a replacement the policy no longer allows")
+				}
+			}
+		})
+	}
+}
+
+// Why a held route cannot run is told in words the session can act on: Claude Code has the band to
+// hand off from and to go back with, a Codex thread has neither.
+func TestAHeldRoutesNoteFitsItsClient(t *testing.T) {
+	s, c := newTestState()
+	s.SetConfig(Config{Transfer: TransferOff})
+	for root, requested := range map[string]string{"claude:s1": opus, "codex:t1": "gpt-6.1-sol"} {
+		s.sessionLocked(root, c.t).RequestedModel = requested
+	}
+	for _, tc := range []struct {
+		root  string
+		route Route
+		note  string
+	}{
+		{"claude:s1", Route{Provider: "claude", Model: opus}, "conversation too long for " + opus + "; compact or hand off first"},
+		{"codex:t1", Route{Provider: "codex", Model: "gpt-6-sol"}, "conversation too long for gpt-6-sol"},
+		{"claude:s1", Route{Provider: "claude", Model: "unsized"}, "context size of unsized unknown; hand off first"},
+		{"codex:t1", Route{Provider: "codex", Model: "unsized"}, "context size of unsized unknown"},
+		{"claude:s1", Route{Provider: "codex", Model: "gpt-6-sol"}, "Routes to another provider are off in the policy. Press “Back to requested model” in the band to leave the route."},
+		{"codex:t1", Route{Provider: "claude", Model: opus}, "Routes to another provider are off in the policy. Start a new session to leave the route."},
+	} {
+		if _, note := s.heldRouteLocked(tc.root, tc.route, true, 2000000); note != tc.note {
+			t.Errorf("%s on %s reads %q, want %q", tc.root, tc.route.Model, note, tc.note)
+		}
+	}
+	s.routes["codex:t1"] = Route{Provider: "claude", Model: opus}
+	if note := s.sessionViewLocked("codex:t1", s.sessions["codex:t1"]).RouteNote; !strings.HasSuffix(note, leaveNewSessionNote) {
+		t.Errorf("the suspended thread's owner reads %q", note)
 	}
 }

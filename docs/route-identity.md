@@ -42,7 +42,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch|TestCodexSays|TestAnUnprovenCodex|TestAWebSocketFrame|TestOnlyAMainTurnGives|TestASwitchTakes|TestAReplacementTakes|TestAStoppedCodex' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch|TestCodexSays|TestAnUnprovenCodex|TestAWebSocketFrame|TestOnlyAMainTurnGives|TestASwitchTakes|TestAReplacementTakes|TestACompactFollows|TestAStoppedCodex' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
@@ -98,7 +98,8 @@ still reach the fake upstream so their resulting identities can be compared.
 | Claude title without tools, agent, or conflicting `metadata.user_id` session | The title and conflict still yield `claude:same`. The agent gets `claude:same:agent:child` with parent `claude:same`. | Withhold. Root equality misses the title and conflict. |
 | Codex Responses HTTP, agreeing `Session-Id`, `Thread-Id` and `prompt_cache_key`, tools | `codex:same`. Astra requested, Sol served in the scripted replacement. | Candidate, including the first turn. |
 | Codex Responses without `tools` whose turn metadata proves a main turn | `codex:same`, as the row above. | Candidate, including the first turn. |
-| Codex review, compact or unknown purpose | Same ID as main. Review sets the extractor's subagent flag. Compact uses `/v1/responses/compact`, or `/v1/responses` with the kind `compaction`. | Withhold even on success. |
+| Codex review or unknown purpose | Same ID as main. Review sets the extractor's subagent flag. | Withhold even on success. |
+| Codex compact | Same ID as main. It uses `/v1/responses/compact`, or `/v1/responses` with the kind `compaction`. | Withhold even on success. It follows only [the route its thread already has](#route-principal). |
 | Two Codex children and a fork | Children have distinct IDs with parent `codex:same`. The fork names `codex:old` as parent. | Withhold. Grouping usage under a parent cannot authorize a child or the parent. |
 | Cache only, cache override, conflicting turn metadata or mixed protocols | Cache alone gives `pck:same`. A differing session can become the thread's parent. A conflicting cache or turn thread can be ignored. A Claude header can win on Responses. | Withhold. Never guess an alias from a cache key or a reported thread. |
 | Two Codex creates on one downstream WebSocket, without turn metadata of their own | Both reach the hooks with the upgrade header, same session, scope and trace. Each gets distinct intercept and usage IDs. | Withhold. A connection's trace and headers cannot say what a frame is. |
@@ -156,7 +157,9 @@ adds to a turn (`RESERVED_METADATA_KEYS` in its `core/src/responses_metadata.rs`
 A Codex request is a main turn when that metadata says `turn` and `user` and names the same thread
 and session as the request's own headers, with no parent, sub-agent or fork. Every copy present must
 be readable and agree, and the cache key must name the thread too. Any other kind or source names the
-request's purpose. A request that leaves out its kind, source, thread or session is not proven. Over
+request's purpose. A compact is held to the same ids, so one of a sub-agent, a fork or a side chat is
+never read as its parent's; on `/v1/responses/compact` the path says what it is, and the cache key may
+be absent. A request that leaves out its kind, source, thread or session is not proven. Over
 HTTP it is then a main turn only if it offers tools and nothing it says speaks against it, the rule
 for a Codex that sends no metadata; otherwise it is withheld.
 
@@ -209,18 +212,30 @@ Claude header. No client ownership claim or pick ID is needed.
   without the thread. The choice becomes the session's route only once a turn it served succeeds
   under the same caller, root, purpose and generation. Otherwise it expires after 15 minutes.
   Any other request gets the model it asked for. On a Codex session the committed route serves
-  only its main turns: a compact, side, review or child request, or one that proves nothing, goes on
-  the ordinary host path, and interception does not stop it. So a compact still runs on the model the
-  person chose, and fails while that one is out of quota. A Codex main turn the route cannot send
-  is stopped with the routed model and the reason. Codex has no band, so the explanation points
-  to a new session, which the route does not follow. Over WebSocket the host passes on the status
-  alone (`Bad Request`); the thread's owner reads `Route paused` in the footer and `quota-session`.
+  its main turns and its [compacts](#compacts): a side, review or child request, or one that proves
+  nothing, goes on the ordinary host path, and interception does not stop it. A Codex main turn the
+  route cannot send is stopped with the routed model and the reason. Codex has no band, so the
+  explanation points to a new session, which the route does not follow. Over WebSocket the host
+  passes on the status alone (`Bad Request`); the thread's owner reads `Route paused` in the footer
+  and `quota-session`.
   The policy's [replacement orders](architecture.md#replacement-orders) decide what it runs.
 
 A [low-quota reminder](architecture.md#low-quota-reminders) requires the same verified owner. A personal action needs a verified successful owner: the
 [owned session](architecture.md#the-owned-session) reads one session and switches its account
 only for its principal, and only while no other caller was served under it. Use and Back keep
 their owner and session checks.
+
+### Compacts
+
+A Codex compact follows the route its thread already has, over HTTP and WebSocket alike. The thread
+must have a verified principal, the compact must come from that same caller, and a main turn asking
+for the same model would have to run on the route now. A provisional choice is not a route yet.
+
+A compact only reads the route. It never starts, reviews, renews or ends one, writes no route note,
+and its success verifies nobody. Where the route cannot run it (suspended, no account, too long for
+the replacement, context size unknown) or does not apply to it, it goes on the ordinary host path to
+the model it asked for, and is not stopped. As for a main turn, one already sent to the replacement
+is stopped if the route changes before dispatch.
 
 ### Proof gate for extra usage
 

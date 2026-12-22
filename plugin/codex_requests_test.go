@@ -167,7 +167,8 @@ func (r codexRequest) saying(t *testing.T, header, body map[string]string) (http
 // say different things never make a proof.
 func TestAnUnprovenCodexTurnIsWithheld(t *testing.T) {
 	type change = map[string]string
-	same := change{}
+	same, compaction := change{}, change{"request_kind": "compaction"}
+	compacting := func(key, value string) change { return change{"request_kind": "compaction", key: value} }
 	for _, c := range []struct {
 		name            string
 		header, body    change
@@ -191,7 +192,12 @@ func TestAnUnprovenCodexTurnIsWithheld(t *testing.T) {
 		{"one copy names a parent", same, change{"parent_thread_id": "other"}, core.PurposeChild, core.PurposeChild},
 		{"one copy names a subagent", same, change{"subagent_kind": "later"}, core.PurposeChild, core.PurposeChild},
 		{"one copy names a fork", same, change{"forked_from_thread_id": "other"}, core.PurposeFork, core.PurposeFork},
-		{"one copy says compaction", same, change{"request_kind": "compaction"}, core.PurposeCompact, core.PurposeCompact},
+		{"one copy says compaction", same, change{"request_kind": "compaction"}, core.PurposeUnknown, core.ReasonConflict},
+		{"a compact", compaction, compaction, core.PurposeCompact, core.PurposeCompact},
+		{"another thread's compact", compacting("thread_id", "other"), compacting("thread_id", "other"), core.PurposeUnknown, core.ReasonConflict},
+		{"a subagent's compact", compacting("subagent_kind", "thread_spawn"), compacting("subagent_kind", "thread_spawn"), core.PurposeChild, core.PurposeChild},
+		{"a fork's compact", compacting("forked_from_thread_id", "other"), compacting("forked_from_thread_id", "other"), core.PurposeFork, core.PurposeFork},
+		{"a title's compact", compacting("thread_source", "thread_title"), compacting("thread_source", "thread_title"), core.PurposeSide, core.PurposeSide},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := capturedRequest(t, "0.179.0", "http", "gpt-6-astra", "first turn")

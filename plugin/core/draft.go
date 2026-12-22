@@ -115,11 +115,7 @@ func (s *State) simulateLocked(req DraftRequest, now time.Time) Simulation {
 	if r := plan.held; r.Model != "" && !(r.Provider == provider && strings.EqualFold(r.Model, model)) {
 		provider, model = r.Provider, r.Model
 		if cause, note := s.heldRouteLocked(root, r, s.providerAvailableLocked(r.Provider), need); cause != "" {
-			leave := leaveOf(clientOfRoot(root))
-			if cause == RouteSuspended {
-				note = transferOffNoteFor(leave)
-			}
-			d := routeStop(req.Session, leave, r, cause, note)
+			d := routeStop(req.Session, leaveOf(clientOfRoot(root)), r, cause, note)
 			return Simulation{Decision: d, Replacement: w, Context: s.cfg.ContextLimit(req.Model), Need: need}
 		}
 	}

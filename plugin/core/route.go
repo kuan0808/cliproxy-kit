@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,6 +118,13 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	now := s.now()
 	s.lastActivity = now
 	from := ProviderOfModel(in.RequestedModel)
+	if in.Identity.compact() {
+		r, ok := s.compactRouteLocked(in, now)
+		if !ok || !slices.ContainsFunc(in.Available, func(p string) bool { return strings.EqualFold(p, r.Provider) }) {
+			return RouteDecision{}
+		}
+		return RouteDecision{Handled: true, Provider: r.Provider, Model: r.Model, Reason: "session routed to " + r.Model}
+	}
 	root := ""
 	switch {
 	case in.Session != "":
@@ -235,6 +243,30 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: to.From + " used up; automatic fallback"}
 }
 
+// compactRouteLocked is the route a Codex compact follows: the one its thread already has, for the
+// thread's verified owner alone, while a main turn asking for the same model would run on it. It only
+// reads: a compact starts, reviews, renews and ends no route. Without one the compact goes on the
+// ordinary host path.
+func (s *State) compactRouteLocked(in RouteInput, now time.Time) (Route, bool) {
+	root := in.Identity.Root
+	sess := s.sessions[root]
+	if sess == nil || sess.Principal == "" || sess.Principal != in.Identity.Scope {
+		return Route{}, false
+	}
+	from := ProviderOfModel(in.RequestedModel)
+	r, ok := s.routeOfLocked(root, in.RequestedModel)
+	if !ok || from == "" || !r.current(s.cfg) || r.Provider == from && strings.EqualFold(r.Model, in.RequestedModel) {
+		return Route{}, false
+	}
+	if r.Auto {
+		if end, _ := s.autoReviewLocked(r, from, in.RequestedModel, now); end {
+			return Route{}, false
+		}
+	}
+	cause, _ := s.heldRouteLocked(root, r, true, needOf(sess, in))
+	return r, cause == ""
+}
+
 // switchUnservedLocked tells whether the thread's owner switched its account and no reply has come
 // from the new one yet. Where the host reaches an account over a WebSocket of its own, it keeps a
 // client's socket on the account of its last reply and offers no other: the pick would undo the
@@ -346,14 +378,6 @@ const (
 	leaveNewSessionNote = "Start a new session to leave the route."
 )
 
-// What a Claude Code session can do when its conversation does not fit the route's model, after the
-// cause in the route's note. A Codex thread can do neither: the band writes the handoff, and Codex
-// compacts on the model the person chose, not on the route's.
-const (
-	handOffAdvice        = "; hand off first"
-	compactHandOffAdvice = "; compact or hand off first"
-)
-
 // leaveOf is how a session of client leaves its route.
 func leaveOf(client string) string {
 	if client == ClientCodex {
@@ -383,21 +407,28 @@ func clientOfRoot(root string) string {
 // heldRouteLocked is why the session's held route r cannot run a turn needing need tokens, with
 // available saying whether r's provider has an account on the proxy: "" when it runs, else the
 // cause and its note. The router and the read-only simulation decide a held route by it, and
-// Intercept stops a turn the router did not send there with that note.
+// Intercept stops a turn the router did not send there with that note. The note tells a Claude Code
+// session what it can do. A Codex thread can do neither: it has no band to write a handoff, and its
+// compact does not run on a route it does not fit.
 func (s *State) heldRouteLocked(root string, r Route, available bool, need int) (cause, note string) {
+	client := clientOfRoot(root)
 	if s.transferOffLocked(root, r) {
-		return RouteSuspended, transferOffNote
+		return RouteSuspended, transferOffNoteFor(leaveOf(client))
 	}
 	if !available {
 		return RouteNoAccount, r.Provider + " has no account on the proxy"
 	}
+	advice := ""
 	switch limit := s.contextLengthLocked(r.Model); {
 	case limit == 0:
-		return RouteContextUnknown, "context size of " + r.Model + " unknown" + handOffAdvice
+		cause, note, advice = RouteContextUnknown, "context size of "+r.Model+" unknown", "; hand off first"
 	case need > limit:
-		return RouteTooLong, "conversation too long for " + r.Model + compactHandOffAdvice
+		cause, note, advice = RouteTooLong, "conversation too long for "+r.Model, "; compact or hand off first"
 	}
-	return "", ""
+	if client == ClientClaude {
+		note += advice
+	}
+	return cause, note
 }
 
 // contextLengthLocked is a model's context window: as configured, else its family's. A context or
@@ -497,6 +528,19 @@ func (s *State) traceKeyLocked(u Usage) string {
 		return key
 	}
 	return u.TraceID
+}
+
+// noteOnRouteLocked marks the request of in as one the session's route r sent to its model.
+func (s *State) noteOnRouteLocked(in InterceptInput, r Route) {
+	key := in.traceKey()
+	if tr, ok := s.traces[key]; ok {
+		tr.Route = RouteUser
+		if r.Auto {
+			tr.Route = RouteAuto
+		}
+		s.traces[key] = tr
+	}
+	s.noteRoutedLocked(in)
 }
 
 // trace is what Intercept saw of an inbound request, kept for its usage records.
@@ -612,18 +656,32 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	if in.Identity.Protocol == "claude" {
 		s.sessions[in.Identity.Root].noteBandScope(in.Identity.Scope)
 	}
-	// Route roots a Codex request only for a scoped main turn, so any other Codex request was never
-	// the route's to send and is not its to stop.
+	size := RouteInput{BodyBytes: in.BodyBytes, Attachments: in.Attachments, MaxOutput: in.MaxOutput}
+	changed := InterceptDecision{Terminate: true, Message: "quota-pilot: the replacement changed before dispatch. Check the model and try again."}
+	// A compact the router left alone is not the route's to stop. One it sent to the route's model runs
+	// there only while the route still takes it.
+	if in.Identity.compact() {
+		r, routed := s.routeOfLocked(in.Identity.Root, in.RequestedModel)
+		if !routed || !strings.EqualFold(in.Model, r.Model) || strings.EqualFold(in.Model, in.RequestedModel) {
+			return InterceptDecision{}
+		}
+		size.Identity, size.RequestedModel = in.Identity, in.RequestedModel
+		if _, runs := s.compactRouteLocked(size, now); !runs {
+			return changed
+		}
+		s.noteOnRouteLocked(in, r)
+		return InterceptDecision{}
+	}
+	// Route roots any other Codex request only for a scoped main turn, so one that is not was never the
+	// route's to send and is not its to stop.
 	if root == "" || in.Format == "openai-response" && !in.Identity.Main() {
 		return InterceptDecision{}
 	}
-	size := RouteInput{BodyBytes: in.BodyBytes, Attachments: in.Attachments, MaxOutput: in.MaxOutput}
 	var last Tokens
 	if sess := s.sessions[root]; sess != nil {
 		last = sess.Last
 	}
 	need := estimate(last, 0, size)
-	changed := InterceptDecision{Terminate: true, Message: "quota-pilot: the replacement changed before dispatch. Check the model and try again."}
 	// A turn a local automatic replacement chosen for this caller sent to its target: a route in all
 	// but name until it succeeds, so a thread it carries cannot run there either.
 	if in.Identity.Main() {
@@ -737,19 +795,11 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 			out := leaveBackNote
 			if leaveOf(ClientOf(in.Format)) == LeaveNewSession {
 				out = leaveNewSessionNote
-				note = strings.TrimSuffix(strings.TrimSuffix(note, compactHandOffAdvice), handOffAdvice)
 			}
 			return InterceptDecision{Terminate: true, Message: fmt.Sprintf(
 				"quota-pilot: this session is routed to %s (%s), but %s. %s", r.Provider, r.Model, note, out)}
 		}
-		if tr, ok := s.traces[key]; ok {
-			tr.Route = RouteUser
-			if r.Auto {
-				tr.Route = RouteAuto
-			}
-			s.traces[key] = tr
-		}
-		s.noteRoutedLocked(in)
+		s.noteOnRouteLocked(in, r)
 	}
 	// A thread continuation the proxy would hold on the thread's account, where the session should
 	// no longer run: Claude Code sends it again without the thread, and the pick decides.

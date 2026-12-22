@@ -177,6 +177,11 @@ func (u *codexUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !websocket.IsWebSocketUpgrade(r) {
 		body, _ := io.ReadAll(r.Body)
 		note(body)
+		if strings.HasSuffix(r.URL.Path, "/responses/compact") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"id":"resp_1","object":"response.compaction","output":[],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}`)
+			return
+		}
 		answer(w, r)
 		return
 	}
@@ -276,20 +281,27 @@ func (c *codexThread) turn(t *testing.T) string {
 	if err != nil || end.Get("type").Str != "response.completed" {
 		t.Fatalf("turn %d: %v %s", c.turns, err, end.Raw)
 	}
+	return c.s.answeredBy(t, c.turns)
+}
+
+// answeredBy is the account that answered the n-th request with something to answer, once the plugin
+// has its usage.
+func (s *contractService) answeredBy(t *testing.T, n int) string {
+	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		var by []string
 		sharedProxy.usage.mu.Lock()
 		for _, r := range sharedProxy.usage.records {
-			if name := c.s.names[r.AuthID]; name != "" && r.Detail.InputTokens > 0 {
+			if name := s.names[r.AuthID]; name != "" && r.Detail.InputTokens > 0 {
 				by = append(by, name)
 			}
 		}
 		sharedProxy.usage.mu.Unlock()
-		if len(by) == c.turns {
-			return by[c.turns-1]
+		if len(by) == n {
+			return by[n-1]
 		}
 	}
-	t.Fatalf("no usage of turn %d", c.turns)
+	t.Fatalf("no usage of request %d", n)
 	return ""
 }
 
@@ -406,16 +418,165 @@ func TestAStoppedCodexTurnSaysWhyOverHTTPAlone(t *testing.T) {
 				}
 				said = gjson.GetBytes(body, "error.message").Str
 			}
-			// Neither the band's handoff nor a compact, which runs on the model the person chose, is a way
-			// out here.
+			// Neither the band's handoff nor a compact, which does not run there either, is a way out here.
 			if told := strings.HasSuffix(said, "but "+why+". Start a new session to leave the route."); told != (transport == "http") {
 				t.Errorf("Codex reads %q", said)
 			}
 			if got := upstream.asked(); got != "Z "+contractCodexModel {
 				t.Errorf("upstream saw %q: the stopped turn went on", got)
 			}
-			if got := c.session(t); !strings.Contains(got.Get("route_note").Str, why) {
-				t.Errorf("the owner does not read the pause: %s", got)
+			if got := c.session(t).Get("route_note").Str; got != why {
+				t.Errorf("the owner reads %q, want %q", got, why)
+			}
+		})
+	}
+}
+
+// codexSender sends captured requests of one thread as Codex does over their transport: over HTTP
+// each by itself, over WebSocket on one socket, and whole on a new one when the proxy closes it.
+type codexSender struct {
+	s      *contractService
+	key    string
+	path   string // where a compact goes over HTTP
+	socket *codexSocket
+}
+
+func (c *codexSender) send(t *testing.T, r codexRequest) {
+	t.Helper()
+	h, body := r.header(), r.Body
+	if r.Transport == "http" {
+		path := responses
+		if r.Name == "compact" && c.path != responses {
+			// A request to the compact path says by it alone what it is.
+			path = c.path
+			h.Del(codexMetadata)
+			body = without(t, body, "stream", "client_metadata", "prompt_cache_key")
+		}
+		h.Set("Authorization", "Bearer "+c.key)
+		sendIdentity(t, c.s, path, string(body), h, false)
+		return
+	}
+	if c.socket == nil {
+		c.socket = dialCodex(t, c.s, h, c.key)
+		c.socket.send(t, prewarmOf(t, r))
+	}
+	end, err := c.socket.try(body)
+	if websocket.IsCloseError(err, websocket.CloseServiceRestart) {
+		c.socket = dialCodex(t, c.s, h, c.key)
+		end, err = c.socket.try(without(t, body, "previous_response_id"))
+	}
+	if err != nil || end.Get("type").Str != "response.completed" {
+		t.Fatalf("%s: %v %s", r.title(), err, end.Raw)
+	}
+}
+
+func without(t *testing.T, body []byte, keys ...string) []byte {
+	t.Helper()
+	var b map[string]any
+	if err := json.Unmarshal(body, &b); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range keys {
+		delete(b, key)
+	}
+	out, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// A compact goes where its thread's turns go: to the replacement the thread runs on, and to its own
+// model and account while it runs on none. It leaves the route and the session as they were. One that
+// does not fit the replacement, one from another caller and one of a thread nobody is known to own go
+// to the model they ask for, and none of them is stopped or gives a thread its owner.
+func TestACompactFollowsTheRouteItsThreadHas(t *testing.T) {
+	const target = "gpt-6-astra"
+	for _, c := range []struct {
+		name, transport, model, turn, path string
+		sockets                            bool
+	}{
+		{"HTTP", "http", "gpt-6.1-sol", "turn after a model change", responses, false},
+		{"HTTP, a model with tools", "http", "gpt-5.5", "first turn", responses, false},
+		{"HTTP, the compact path", "http", "gpt-6.1-sol", "turn after a model change", responses + "/compact", false},
+		{"WebSocket", "ws", "gpt-6.1-sol", "turn after a model change", "", false},
+		{"WebSocket on both sides", "ws", "gpt-6.1-sol", "turn after a model change", "", true},
+	} {
+		turn, compact := capturedRequest(t, "0.179.0", c.transport, c.model, c.turn), capturedRequest(t, "0.179.0", c.transport, c.model, "compact")
+		thread := "codex:" + turn.header().Get("Thread-Id")
+		settings := "policy:\n  fallback_map:\n    'codex:" + c.model + "': [{provider: codex, model: " + target + ", mode: auto}]\n"
+		setup := func(t *testing.T, used int) (*contractService, *codexUpstream, *codexSender) {
+			s := pluginService(t, 0, nil)
+			upstream := newCodexUpstream(t)
+			codexAccounts(t, s, upstream, c.sockets, map[string][]string{"Y": {c.model}, "Z": {target}})
+			codexWeek(s, "Y", used)
+			codexWeek(s, "Z", 30)
+			load(t, settings)
+			acceptKey(contractKey)
+			return s, upstream, &codexSender{s: s, key: contractKey, path: c.path}
+		}
+		held := func(t *testing.T, s *contractService) string {
+			_, doc := ownedGet(t, s, contractKey, thread, nil)
+			if doc.Get("session.id").Str != thread {
+				t.Fatalf("the thread has no owner: %s", doc.Raw)
+			}
+			return doc.Get("session.{generation,requested_model,route,route_note}").Raw
+		}
+		asked, routed := "Y "+c.model, "Z "+target
+
+		t.Run(c.name+", on a replacement", func(t *testing.T) {
+			s, upstream, codex := setup(t, 100)
+			codex.send(t, turn)
+			s.answeredBy(t, 1)
+			before := held(t, s)
+			if gjson.Get(before, "route.model").Str != target {
+				t.Fatalf("the thread took no replacement: %s", before)
+			}
+			codex.send(t, compact)
+			s.answeredBy(t, 2)
+			if got, want := upstream.asked(), routed+", "+routed; got != want {
+				t.Fatalf("upstream saw %q, want %q", got, want)
+			}
+			if after := held(t, s); after != before {
+				t.Errorf("the compact changed the thread from %s to %s", before, after)
+			}
+			load(t, settings+"  context_lengths: {"+target+": 1000}\n")
+			codex.send(t, compact)
+			s.answeredBy(t, 3)
+			// It ran on another account, which moves the thread's account and leaves its route.
+			if after := held(t, s); gjson.Get(after, "route").Raw != gjson.Get(before, "route").Raw || gjson.Get(after, "route_note").Exists() {
+				t.Errorf("a compact too long for the replacement changed the route from %s to %s", before, after)
+			}
+			load(t, settings)
+			(&codexSender{s: s, key: secondContractKey, path: c.path}).send(t, compact)
+			s.answeredBy(t, 4)
+			if got, want := upstream.asked(), strings.Join([]string{routed, routed, asked, asked}, ", "); got != want {
+				t.Errorf("upstream saw %q, want %q", got, want)
+			}
+		})
+		t.Run(c.name+", on its own model", func(t *testing.T) {
+			s, upstream, codex := setup(t, 20)
+			codex.send(t, turn)
+			s.answeredBy(t, 1)
+			before := held(t, s)
+			codex.send(t, compact)
+			s.answeredBy(t, 2)
+			if got, want := upstream.asked(), asked+", "+asked; got != want {
+				t.Fatalf("upstream saw %q, want %q", got, want)
+			}
+			if after := held(t, s); after != before {
+				t.Errorf("the compact changed the thread from %s to %s", before, after)
+			}
+		})
+		t.Run(c.name+", of an unknown thread", func(t *testing.T) {
+			s, upstream, codex := setup(t, 100)
+			codex.send(t, compact)
+			s.answeredBy(t, 1)
+			if got := upstream.asked(); got != asked {
+				t.Fatalf("upstream saw %q, want %q", got, asked)
+			}
+			if _, doc := ownedGet(t, s, contractKey, thread, nil); doc.Get("session").Type != gjson.Null || doc.Get("reason").Str != core.OwnedUnverified {
+				t.Errorf("a compact alone gave the thread an owner: %s", doc.Raw)
 			}
 		})
 	}

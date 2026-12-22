@@ -203,10 +203,10 @@ The footer gives a warning priority over a meter. A thread without a linked repl
 > another program opened without telling Codex it is yours. They are answered and counted in Usage
 > as usual.
 
-While a [replacement model](configuration.md#replacement-models) answers, Codex still compacts the
-conversation, by hand or by itself when it grows long, on the model you chose. That fails while the
-model is out of quota, so in a long conversation pick the replacement under `/model` yourself. A
-`gpt-5.5` conversation cannot: Codex compacts it on `gpt-5.5` before it moves to a newer model.
+Once a [replacement model](configuration.md#replacement-models) answers a linked thread, compacting
+the conversation, by hand or by itself when it grows long, runs on that model too. A conversation too
+long for the replacement is compacted on the model you chose, which fails while that model is out of
+quota: start a new session.
 
 <details>
 <summary>Turn it on</summary>

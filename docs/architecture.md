@@ -381,7 +381,8 @@ The route, Ledger and [preview](#policy-operations) use the same walk in
    the next matching request. Later steps and unrelated edits leave it intact. A spent
    or unserved target starts a new walk from the original model. A healthy source resumes
    after the return idle interval. Only main turns renew the interval. Zero disables idle
-   return. A restart requires a fresh decision.
+   return. A restart requires a fresh decision. A Codex compact runs on the route its thread
+   already has and changes nothing about it ([Compacts](route-identity.md#compacts)).
 
 #### Existing manual routes
 

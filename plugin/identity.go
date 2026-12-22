@@ -87,23 +87,27 @@ func codexPurpose(path string, h http.Header, body []byte, info cliproxysession.
 	turn, agrees := codexTurnOf(h, body, socket)
 	session, sessionAgrees := codexID(h, "Session-Id", "Session_id")
 	thread, threadAgrees := codexID(h, "Thread-Id", "Thread_id")
+	cacheKey, compactPath := gjson.GetBytes(body, "prompt_cache_key").String(), path == "/v1/responses/compact"
 	switch {
 	case info.IsFork || turn.Fork != "":
 		return core.PurposeFork, ""
 	case strings.EqualFold(strings.TrimSpace(h.Get("X-Openai-Subagent")), "review") || turn.Subagent == "review":
 		return core.PurposeReview, ""
-	case path == "/v1/responses/compact" || turn.Kind == "compaction":
-		return core.PurposeCompact, ""
 	case info.IsSubagent || info.ParentSessionID != "" || turn.Subagent != "" || turn.Parent != "":
 		return core.PurposeChild, ""
 	// Codex names its thread in the session and thread headers, the cache key and its metadata. A
-	// session named by one alone, or by two that differ, could be another caller's.
+	// session named by one alone, or by two that differ, could be another caller's. A request to the
+	// compact path may leave out the cache key.
 	case strings.TrimSpace(h.Get("X-Claude-Code-Session-Id")) != "" || !agrees || !sessionAgrees || !threadAgrees ||
 		session == "" || thread != session || info.SessionID != "codex:"+thread ||
-		gjson.GetBytes(body, "prompt_cache_key").String() != thread ||
+		cacheKey != thread && !(cacheKey == "" && compactPath) ||
 		turn.Thread != "" && turn.Thread != thread || turn.Session != "" && turn.Session != session:
 		return core.PurposeUnknown, core.ReasonConflict
-	case turn.Kind != "" && turn.Kind != "turn" || turn.Source != "" && turn.Source != "user":
+	case turn.Source != "" && turn.Source != "user":
+		return core.PurposeSide, ""
+	case compactPath || turn.Kind == "compaction":
+		return core.PurposeCompact, ""
+	case turn.Kind != "" && turn.Kind != "turn":
 		return core.PurposeSide, ""
 	case turn.Kind == "turn" && turn.Source == "user" && turn.Thread == thread && turn.Session == session:
 		return core.PurposeMain, ""

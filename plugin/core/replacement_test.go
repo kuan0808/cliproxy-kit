@@ -883,6 +883,9 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 		if got, want := says(draft.Decision), `stop route_unfit route_too_long back "" ""`; got != want {
 			t.Fatalf("draft previews %s, want %s", got, want)
 		}
+		if got, want := draft.Decision.Reason, "conversation too long for "+sol+"; compact or hand off first"; got != want || draft.Decision.Stop.Reason != want {
+			t.Fatalf("draft says %q, want %q", got, want)
+		}
 		for name, d := range map[string]Decision{"running": running.Decision, "ledger": *s.LiveLedger("claude", fable, "s1").Preview} {
 			if got := says(d); got != runs {
 				t.Fatalf("%s previews %s, want %s", name, got, runs)
@@ -926,6 +929,9 @@ func TestAHeldRoutePreviewsWhatTheRealTurnDoes(t *testing.T) {
 		want := `stop route_unfit route_too_long new_session "" ""`
 		if got := says(draft.Decision); got != want {
 			t.Fatalf("draft previews %s, want %s", got, want)
+		}
+		if got, want := draft.Decision.Reason, "conversation too long for "+astra; got != want || draft.Decision.Stop.Reason != want {
+			t.Fatalf("draft says %q, want %q", got, want)
 		}
 		s.SetConfig(cfg)
 		if got := says(*s.LiveLedger("codex", sol, "codex:t1").Preview); got != want {

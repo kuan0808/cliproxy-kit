@@ -686,7 +686,7 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 	if r, ok := s.routeOfLocked(root, sess.RequestedModel); ok {
 		v.Route = &r
 		if s.transferOffLocked(root, r) {
-			v.RouteNote = transferOffNote
+			v.RouteNote = transferOffNoteFor(leaveOf(clientOfRoot(root)))
 		}
 	}
 	now := s.now()

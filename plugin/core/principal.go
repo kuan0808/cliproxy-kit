@@ -13,7 +13,7 @@ const (
 	PurposeFork    = "fork"    // a conversation forked from another thread
 	PurposeReview  = "review"  // a Codex review run in the session's thread
 	PurposeSide    = "side"    // a title, a check, a summary or a memory beside the conversation
-	PurposeCompact = "compact" // a Codex compact request
+	PurposeCompact = "compact" // a Codex compact of the thread it names
 	PurposeUnknown = "unknown" // anything the plugin cannot tell; Reason says why
 )
 
@@ -43,6 +43,12 @@ type RouteIdentity struct {
 // local automatic replacement may act on before the session has a principal.
 func (id RouteIdentity) Main() bool {
 	return id.Scope != "" && id.Root != "" && id.Purpose == PurposeMain && id.Reason == ""
+}
+
+// compact is a Codex compact of the thread it names. It proves no owner, and follows only a route its
+// thread already has (compactRouteLocked).
+func (id RouteIdentity) compact() bool {
+	return id.Protocol == "codex" && id.Purpose == PurposeCompact
 }
 
 // mismatchLocked tells whether a request comes from a caller other than the session's principal:

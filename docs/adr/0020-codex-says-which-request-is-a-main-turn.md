@@ -30,4 +30,9 @@ still reads a request without one, for a Codex that sends none. Over WebSocket o
 copy counts, because the connection's headers describe the request that opened it.
 
 A Codex that renames a kind or a source leaves its threads unlinked, with their turns still answered,
-until the plugin learns the new word. A compact stays on the model it asked for.
+until the plugin learns the new word.
+
+A compact is no main turn: it proves no owner and starts no route. It follows the route its thread
+already has, for the thread's verified owner alone, because a long conversation on a replacement would
+otherwise break when Codex compacts it on the model that ran out. A compact of any other thread stays
+on the model it asked for. See [Compacts](../route-identity.md#compacts).
