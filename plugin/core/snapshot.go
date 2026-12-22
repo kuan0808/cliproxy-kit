@@ -100,7 +100,7 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		if c == nil {
 			return "unknown account"
 		}
-		provider, model := s.nextLocked(root, sess.forSelection(cmd.Model))
+		provider, model := s.nextLocked(root, sess.forSelection(selectedModel(cmd.Model)))
 		if provider != "" && c.Provider != provider {
 			return "account belongs to another provider"
 		}
@@ -973,7 +973,8 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	if !s.mayNameLocked(session, client) || scope != "" && held != nil && held.Principal != "" && held.Principal != scope {
 		session = ""
 	}
-	snap := s.buildLocked(rootFromRaw(session), model)
+	next := selectedModel(model)
+	snap := s.buildLocked(rootFromRaw(session), next)
 	own := snap.roots[rootFromRaw(session)]
 	if own != nil {
 		own.OwnerUnverified = reason != "" && own.Fallback != nil
@@ -990,10 +991,10 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 			}
 			s.preferenceViewLocked(root, own, now)
 		}
-		model = own.Model
+		next = own.Model
 	}
-	snap.Expected = s.expectedLocked(model, now)
-	snap.Stop = s.nextStopLocked(session, model, own, now)
+	snap.Expected = s.expectedLocked(next, now)
+	snap.Stop = s.nextStopLocked(session, next, own, now)
 	s.mu.Unlock()
 	for p, id := range snap.Expected {
 		snap.Expected[p] = opaqueID(id)
@@ -1013,7 +1014,7 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	if own != nil {
 		snap.Sessions[session] = own
 	}
-	maskProviders(snap.Providers, model)
+	maskProviders(snap.Providers, next)
 	for _, v := range snap.Sessions {
 		maskSession(v)
 	}

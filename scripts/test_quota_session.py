@@ -160,6 +160,15 @@ for lang in ('en', 'zh-TW', 'zh-CN', 'ru'):
         line = out.splitlines()[1]
         check(code == 0 and line.startswith(name + ' · ') and f" · {ledger['stale']} · " in line, f'{lang} {kind}: {line!r}')
 
+# A reading that waits for a second one is worded as the band words it (mod/hooks/copy.ts).
+for lang, word in (('en', 'confirming'), ('zh-TW', '確認中'), ('zh-CN', '确认中'), ('ru', 'подтверждается')):
+    waiting = json.loads(json.dumps(doc()))
+    waiting['pool']['claude']['credentials'][0].update(limiting_window='7d', windows=[
+        dict(kind='7d', remaining=.04, observed_at=iso(-10), coverage='confirming')])
+    answers[BASE+'session'] = (200, waiting)
+    code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
+    check(code == 0 and f' · {word} · ' in out.splitlines()[1], f'{lang} confirming: {out!r}')
+
 grouped = json.loads(json.dumps(doc(on=B)))
 grouped['pool']['claude']['credentials'][1].update(same_as=A, incomplete=True, stale_coverage=True,
     limiting_window='5h', windows=[dict(kind='5h', remaining=.625, observed_at=iso(-2))])
@@ -345,13 +354,42 @@ for answer, code_want, said in [
     check(f'Switch account to b••• ({B})? ' in out, f'the question names the label and the id: {out!r}')
     check(len(sent) == 1, f'the command: {sent}')
 
-for wrong in ['boot', 'command', 'generation', 'session', 'account', 'action', 'model', 'target_model', 'changed']:
+# A refusal is definite even when the conversation moved on or is no longer this client's.
+def refused(command, reason, wrong=None):
+    d = doc(4, ack=switch_ack(command, B, 3, dict(generation=4, status='rejected', reason=reason)))
+    if reason == 'stale_generation':
+        d['session'].update(model='claude-sonnet-5-5', provider='claude')
+    else:
+        d['session'], d['reason'] = None, reason
+    if wrong == 'boot':
+        d['boot_id'] = 'other'
+    elif wrong == 'missing':
+        del d['ack']
+    elif wrong:
+        d['ack'][wrong] = 'other'
+    return d
+
+
+for reason, said in (('stale_generation', 'Conversation changed. Check again.'),
+                     ('not_owned', 'this client does not own the conversation'),
+                     ('not_verified', 'Not applied')):
+    answers[BASE + 'session'] = (200, lambda c, r=reason: refused(c, r) if c else doc(3))
+    code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
+    check(code == 1 and said in out and 'Unconfirmed' not in out and not os.path.exists(STAMP), f'refused {reason}: {code} {out!r}')
+    for wrong in ('boot', 'missing', 'command_id', 'action', 'account', 'model'):
+        answers[BASE + 'session'] = (200, lambda c, r=reason, w=wrong: refused(c, r, w) if c else doc(3))
+        code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
+        check(code == 3 and 'Unconfirmed' in out and said not in out, f'{wrong} receipt of {reason}: {code} {out!r}')
+
+for wrong in ['no_session', 'boot', 'command', 'generation', 'session', 'account', 'action', 'model', 'target_model', 'changed']:
     def stale_receipt(command):
         if not command:
             return doc(3)
         d = doc(4, on=B, ack=switch_ack(command, B, 3, dict(generation=4, status='applied')))
         if wrong == 'boot':
             d['boot_id'] = 'other'
+        elif wrong == 'no_session':
+            d['session'] = None
         elif wrong == 'session':
             d['session']['id'] = 'claude:another'
         elif wrong == 'target_model':

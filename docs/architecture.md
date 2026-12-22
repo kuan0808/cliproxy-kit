@@ -1559,7 +1559,8 @@ stay out of the response. `pool` holds every provider's accounts, masked as `ban
 IDs, no email, no credits). Both keep extended windows. `maskProviders` sets
 `limiting_window` to the applicable reported window with the least remaining share. It uses
 `appliesTo` and breaks ties by stale first, then oldest observation. The band uses the current client
-selection for model-scoped routes, limits and eligibility. Unscoped routes still apply. The band,
+selection for model-scoped routes, limits and eligibility. Unscoped routes still apply. A
+selection that names no model (`default`, `best`, `opusplan`) counts as none. The band,
 `quota-session` and the footer name a window and a stale reading in the Ledger's words, whose
 catalogs the CLI test reads.
 `incomplete` marks a missing required reading or pending confirmation, and `stale_coverage`
@@ -1574,7 +1575,8 @@ and `model` with a switch, checked against the owned session before selection. F
 goes to `account`, an opaque id of the same provider that can serve its model now. The command
 stays on the session's provider, stops no request in flight and sends nothing again. The answer's
 `ack` carries `command_id`, `status`, optional `reason`, `generation` and `at`.
-Switch receipts echo `action`, `account` and `model`. The command is refused unless
+Switch receipts echo `action`, `account` and `model`, even when the owner check refuses the
+command. The command is refused unless
 `generation` is the session's generation now, which advances on a first selection, a move to another
 account or a route change. The
 session keeps up to 32 commands, retaining the latest choice: the same `command_id` answers the same `ack` again, and a

@@ -116,6 +116,7 @@ let duringFetch: ((url: string) => Promise<void>) | undefined
 /** What else happens while a handoff's /clear runs, and whether Claude Code takes what it is given to send or fill. */
 let duringClear: (() => Promise<unknown>) | undefined
 let takesPrompt = true
+let duringSubmit: (() => Promise<unknown>) | undefined
 let refused: string[] = []
 /** The files the band wrote, the prompts it sent or put in the box. */
 let files: Record<string, string> = {}
@@ -170,6 +171,7 @@ function stubSession(
   duringFetch = undefined
   duringClear = undefined
   takesPrompt = true
+  duringSubmit = undefined
   refused = []
   files = {}
   submitted = []
@@ -204,7 +206,8 @@ function stubSession(
     }
     return {} as never
   })
-  on('prompt.submit', (_$, e) => {
+  on('prompt.submit', async (_$, e) => {
+    await duringSubmit?.()
     if (!takesPrompt) return { text: e.text, drop: 'refused' } as never
     submitted.push(e.text)
     return { text: e.text }
@@ -1519,6 +1522,34 @@ for (const [name, lose] of LOST) {
     expect(said).toMatch(NOTE_PATH)
     expect(said).toMatch(/ · Switch to k••• · Not applied/)
     expect(submitted).toHaveLength(1)
+    failure = undefined
+    snapshot = { ...SNAP, boot_id: 'b2', sequence: 9, sessions: { ...SNAP.sessions, s2: SNAP.sessions.s1! } }
+    await clock.advance(20_000)
+    expect(commands).toHaveLength(0)
+  })
+}
+
+for (const [name, lose] of LOST) for (const sends of [true, false]) {
+  test(`${name} while the note is ${sends ? 'sent' : 'put in the prompt'} says the switch was not applied`, async ($, on) => {
+    const clock = stubSession(on, SNAP)
+    stepReplies(on)
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    await reply($)
+    forkReply = NOTE
+    takesPrompt = sends
+    duringSubmit = async () => {
+      lose()
+      await clock.advance(10_000)
+    }
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+    await ui.press({ key: 'switch' })
+    await ui.press({ key: 'to-claude-k' })
+    await ui.press({ key: 'handoff-move' })
+    await ui.unmount()
+    const said = await settled($, clock)
+    expect(said).toMatch(NOTE_PATH)
+    expect(said).toMatch(/ · Switch to k••• · Not applied/)
+    expect(submitted).toHaveLength(sends ? 1 : 0)
     failure = undefined
     snapshot = { ...SNAP, boot_id: 'b2', sequence: 9, sessions: { ...SNAP.sessions, s2: SNAP.sessions.s1! } }
     await clock.advance(20_000)
@@ -3631,6 +3662,28 @@ for (const [lang, last, next, caption, stop] of [
       expect((await ui.find({ key: 'alert' }))?.text).toContain(stop)
       await ui.unmount()
     }
+  })
+}
+
+for (const [lang, context, quota, cache, cold] of [
+  ['en', 'Context used', '5-hour quota used', 'Cache', 'cold'],
+  ['zh-TW', '上下文 已用', '5 小時 額度 已用', '快取', '需重建'],
+  ['zh-CN', '上下文 已用', '5 小时 额度 已用', '缓存', '需重建'],
+  ['ru', 'Контекст исп.', '5 часов квота исп.', 'Кэш', 'холодный'],
+] as const) {
+  test(`the desktop strip speaks ${lang}, its accessible names included`, async ($, on) => {
+    const clock = stubSession(on, SNAP, { ...LOCAL_ENV, LANG: lang })
+    stepReplies(on)
+    await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
+    await reply($)
+    await minutes(clock, 70)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(160, true) })
+    expect((await ui.find({ key: 'meter-cache' }))?.text).toBe(`cache${cold}`)
+    const names = (await ui.findAll({ type: 'Svg' })).map(x => String(x.props.alt))
+    expect(names).toContain(`${context}: 42%`)
+    expect(names).toContain(`${quota}: 88%`)
+    expect(names).toContain(`${cache}: ${cold}`)
+    await ui.unmount()
   })
 }
 

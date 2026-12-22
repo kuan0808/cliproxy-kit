@@ -734,9 +734,8 @@ async function runHandoff($: $T, then: Handoff): Promise<void> {
     // From here on the note is the only copy of the context: every message names where it is.
     // Its move is the proxy's to make: queued only while that is still the one it was chosen on.
     const move = then.move && { ...then.move, to: fresh, at: await $.clock.now() }
-    const queued = move && owner === ownership
-    if (queued) await setUi($, { afterHandoff: move })
-    const ended = (notice: string, isError: boolean) => move && !queued
+    if (move && owner === ownership) await setUi($, { afterHandoff: move })
+    const ended = (notice: string, isError: boolean) => move && owner !== ownership
       ? setNotice($, notApplied(notice, move, t), true)
       : setNotice($, notice, isError)
     const text = `Continue from this handoff note (saved at ${path}):\n\n${r.text.trim()}${then.held ? `\n\n---\n\n${then.held}` : ''}`

@@ -249,6 +249,72 @@ func TestSwitchRespectsKnownModelExclusions(t *testing.T) {
 	}
 }
 
+// Claude Code's own settings name no model: the band answers as when it sends none.
+func TestASelectionThatNamesNoModelIsNone(t *testing.T) {
+	for _, selected := range []string{"default", "opusplan", "best", "opusplan[1m]"} {
+		s, c := newTestState()
+		s.UpdateInventory(inventory)
+		s.UpdateRegistry(registered(opus))
+		setQuota(s, c, "claude-a", 0.9, 0.5, 24*time.Hour)
+		setQuota(s, c, "claude-b", 0.9, 0.5, 4*24*time.Hour)
+		served(s, c, "claude:s1", "claude-a", true)
+
+		snap := s.BuildForBand("s1", selected, "")
+		if v := snap.Sessions["s1"]; v.Provider != "claude" || v.Model != opus || v.AuthID != opaqueID("claude-a") ||
+			len(v.Blocked) != 0 || v.SwitchImminent || snap.Stop != nil {
+			t.Fatalf("%s in a working session: %+v, stop %+v", selected, v, snap.Stop)
+		}
+		if fresh := s.BuildForBand("new", selected, ""); fresh.Expected["claude"] != opaqueID("claude-a") || fresh.Stop != nil {
+			t.Fatalf("%s in a new session: expected %v, stop %+v", selected, fresh.Expected, fresh.Stop)
+		}
+
+		move := Command{Action: "switch", CommandID: "move", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Model: selected, AuthID: "claude-b"}
+		if ack := s.Apply(move); ack.Status != "applied" {
+			t.Fatalf("%s switch: %+v", selected, ack)
+		}
+		for _, id := range claudes {
+			setQuota(s, c, id, 0, 0.5, 24*time.Hour)
+		}
+		if stop := s.BuildForBand("s1", selected, "").Stop; stop == nil || stop.Model != opus || stop.Code == StopUnserved {
+			t.Fatalf("%s with every account used up: %+v", selected, stop)
+		}
+	}
+}
+
+// A model the accounts' registries do not list stays excluded, whoever makes it.
+func TestAConcreteUnlistedSelectionStaysExcluded(t *testing.T) {
+	for _, selected := range []string{sonnet, "gemini-3-pro"} {
+		s, c := newTestState()
+		s.UpdateInventory(inventory)
+		s.UpdateRegistry(registered(opus))
+		served(s, c, "claude:s1", "claude-a", true)
+		if got := s.BuildForBand("new", selected, "").Expected; len(got) != 0 {
+			t.Fatalf("%s in a new session: %v", selected, got)
+		}
+		if v := s.BuildForBand("s1", selected, "").Sessions["s1"]; len(v.Blocked) != 2 || !v.SwitchImminent {
+			t.Fatalf("%s in a session: %+v", selected, v)
+		}
+		move := Command{Action: "switch", CommandID: "move", Session: "s1", BootID: "boot-1", CreatedAt: c.t, Model: selected, AuthID: "claude-b"}
+		if ack := s.Apply(move); ack.Status != "rejected" {
+			t.Fatalf("%s switch: %+v", selected, ack)
+		}
+	}
+}
+
+// A switch the owner check refuses is still answered as that switch.
+func TestARefusedSwitchNamesItself(t *testing.T) {
+	s, _, in := policyFable(t)
+	ownerSucceeds(s, in, "first")
+	servedAs(s, "other", "key-b", "scope-b", opus, false)
+	g := uint64(0)
+	cmd := OwnedCommand{Action: "switch", CommandID: "c", Session: "claude:s1", BootID: "boot-1", Generation: &g, Model: opus, Account: opaqueID("claude-b")}
+	doc := s.Owned("claude:s1", clientID("key-a"), "scope-a", &cmd)
+	if a := doc.Ack; doc.Session != nil || a.Status != "rejected" || a.Reason != OwnedAmbiguous ||
+		a.CommandID != "c" || a.Action != "switch" || a.Account != cmd.Account || a.Model != opus {
+		t.Fatalf("refused switch: %+v", a)
+	}
+}
+
 func TestBandScopedCoverage(t *testing.T) {
 	p := newPool("alpha", "beta")
 	common := []Window{win("5h", 90, poolNow.Add(time.Hour)), win("7d", 60, poolNow.Add(24*time.Hour))}

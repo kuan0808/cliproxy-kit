@@ -130,12 +130,12 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     // Reset times only where the line has room for them.
     const roomy = site.bodyColumns >= 140
     const meters: RenderChildren[] = []
-    if (f.ctx) meters.push(mini('ctx', 'ctx', ring(15, [{ fill: 1 - f.ctx.left / 100, color: ringTone(f.ctx.left) }]), `${Math.round(100 - f.ctx.left)}%`, DESK.fg, '', 'Context used'))
+    if (f.ctx) meters.push(mini('ctx', 'ctx', ring(15, [{ fill: 1 - f.ctx.left / 100, color: ringTone(f.ctx.left) }]), `${Math.round(100 - f.ctx.left)}%`, DESK.fg, '', `${t('Context')} ${t('used')}`))
     for (const { short, meter: m } of f.quota) {
-      if (m) meters.push(mini(short, short, ring(15, [{ fill: 1 - m.remaining / 100, color: m.stale ? RING.ink : ringTone(m.remaining) }]), usedPct(m), DESK.fg, roomy ? m.reset : '', `${m.label} quota used`))
+      if (m) meters.push(mini(short, short, ring(15, [{ fill: 1 - m.remaining / 100, color: m.stale ? RING.ink : ringTone(m.remaining) }]), usedPct(m), DESK.fg, roomy ? m.reset : '', `${m.label} ${t('quota')} ${t('used')}`))
     }
     meters.push(mini('cache', 'cache', ring(15, [cacheRing]),
-      f.isCodex ? cacheWord : c.state === 'unknown' ? '—' : cold ? 'cold' : duration(fmtDuration(c.leftMs), f.locale), cacheText, '', 'Prompt cache'))
+      f.isCodex ? cacheWord : c.state === 'unknown' ? '—' : cold ? t('cold') : duration(fmtDuration(c.leftMs), f.locale), cacheText, '', t('Cache')))
     return frame('band', [
         ...top,
         <Box key="strip" alignItems="center" justifyContent="space-between" columnGap={2} paddingX={1}>
@@ -231,7 +231,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     pool?.left != null
       ? <Text bold>{usedFigure(pool.left, t)}</Text>
       : <Text bold color={MUTED}>—</Text>,
-    pool?.caption ?? 'no quota data'))
+    pool?.caption ?? t('No reading yet')))
 
   // Every card sits in a slot of one width, so the columns of every row line up: all in one row
   // where they fit, else rows of three or two. With a card too many for full rows (a direct login

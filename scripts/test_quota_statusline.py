@@ -245,6 +245,10 @@ warning['pool'] = {'codex': {'credentials': [dict(cred(X, 'x•••', -180), i
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
 check('80% used · Incomplete · stale · 13 min ago' in words and 'Low quota' not in words, f'partial quota: {words}')
 
+warning['pool']['codex']['credentials'][0]['windows'][1]['coverage'] = 'confirming'
+words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+check(' · confirming · 13 min ago' in words, f'reading waiting for a second one: {words}')
+
 # Different keys: each reads with its own and sees only what the proxy gives that key.
 seen.clear()
 answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session) if key == KEY else unowned('not_owned')))

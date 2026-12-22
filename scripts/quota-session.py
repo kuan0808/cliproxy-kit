@@ -354,7 +354,7 @@ COPY = {
     'used': ('{n}% used', '已用 {n}%', '已用 {n}%', 'Использовано {n}%'),
     'stale': ('stale', '資料過時', '数据过期', 'устарело'),
     'incomplete': ('Incomplete', '讀數不完整', '读数不完整', 'Неполные данные'),
-    'confirming': ('Reset estimated', '預估重設', '预计重置', 'Сброс уточняется'),
+    'confirming': ('confirming', '確認中', '确认中', 'подтверждается'),
     'unread': ('No reading yet', '尚無讀數', '暂无读数', 'Нет данных'),
     'now': ('just now', '剛剛', '刚刚', 'только что'),
     'age': ('{n} min ago', '{n} 分鐘前', '{n} 分钟前', '{n} мин назад'),
@@ -729,13 +729,13 @@ def switch(proxy, session, want):
     ack, state = after.get('ack'), after.get('session')
     if (after.get('boot_id') != doc['boot_id'] or not isinstance(ack, dict) or
             any(ack.get(k) != command[k] for k in ('command_id', 'action', 'account', 'model')) or
-            type(ack.get('generation')) is not int or not instant(ack.get('at')) or
-            not state or state['model'] != current['model'] or state['provider'] != provider):
+            type(ack.get('generation')) is not int or not instant(ack.get('at'))):
         raise Fail(words('unconfirmed'))
     if ack.get('status') == 'rejected':
         reason = ack.get('reason')
         raise Fail(words(reason if reason in REJECTED or reason == 'other_provider' else 'not_applied'), 1)
-    if (ack.get('status') != 'applied' or state.get('auth_id') != want or
+    if (ack.get('status') != 'applied' or not state or state['model'] != current['model'] or
+            state['provider'] != provider or state.get('auth_id') != want or
             ack['generation'] != state['generation'] or ack['generation'] != generation + 1):
         raise Fail(words('unconfirmed'))
     note_switch()

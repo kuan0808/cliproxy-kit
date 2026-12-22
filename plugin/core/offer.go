@@ -112,6 +112,14 @@ func familySelector(key string) bool {
 	return false
 }
 
+func selectedModel(selection string) string {
+	switch modelKey(selection) {
+	case "default", "best", "opusplan":
+		return ""
+	}
+	return selection
+}
+
 func (s *State) bandOfferLocked(root, model string, now time.Time) *FallbackOffer {
 	sess := s.sessions[root]
 	q := sess.offer
