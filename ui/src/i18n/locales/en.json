@@ -222,7 +222,7 @@
     "pick_references": "Account references",
     "pick_copy": "Copy",
     "pick_copied": "Copied",
-    "pick_reference_none": "Identity not verified: no ID",
+    "pick_reference_none": "Identity not verified: no reference",
     "pick_likely": "Likely next",
     "pick_bound": "Current",
     "pick_takes_over": "If unavailable",

@@ -32,9 +32,10 @@ from the floor verdict and never enforces a stop.
      "Unmeasured: this shell has no connection to the proxy. Ask the same question in a Claude Code
      session that uses it." Stop there. Do not look for an address or a key, and do not answer from
      one account's own usage.
-   - `PROXY_UNREACHABLE`: run `printenv CODEX_SANDBOX` before you say why. If it prints a value,
-     Codex's sandbox blocks the network, so this does not show that the proxy is down. Say that, and
-     ask to run the same command outside the sandbox.
+   - `PROXY_UNREACHABLE`: run `printenv CODEX_SANDBOX_NETWORK_DISABLED` before you say why. If it
+     prints a value and the command has not already run outside Codex's sandbox, the sandbox blocked
+     the network, so this does not show that the proxy is down. Say that, and ask to run the same
+     command outside the sandbox.
 3. Each model's `verdict`, given `--floor`:
    - `enough`: at least one counting account is read and at or above the floor.
    - `short`: there is a counting account, and every one is read and below the floor.

@@ -568,7 +568,7 @@ describe('the pick in words', () => {
     const html = panel(buildLedgerPick(view));
     expect(html).toContain('<details');
     expect(text(html)).toContain('claude:alice-ref');
-    expect(text(html)).toContain('Identity not verified: no ID');
+    expect(text(html)).toContain('Identity not verified: no reference');
   });
 });
 
