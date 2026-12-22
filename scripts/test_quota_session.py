@@ -181,6 +181,26 @@ for lang, word in (('en', 'confirming'), ('zh-TW', '確認中'), ('zh-CN', '确�
     code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
     check(code == 0 and f' · {word} · ' in out.splitlines()[1], f'{lang} confirming: {out!r}')
 
+# A saved reading whose time the proxy no longer trusts comes without observed_at (WindowView.ObservedAt
+# is omitzero). On another account it changes nothing; on this one the age is unknown, as on the band.
+dated = json.loads(json.dumps(doc()))
+a, b, c = dated['pool']['claude']['credentials'][:3]
+a.update(limiting_window='5h', windows=[dict(kind='5h', remaining=.6, observed_at=iso(-2))])
+b.update(limiting_window='7d', windows=[dict(kind='7d', remaining=.5, stale=True)])
+answers[BASE + 'session'] = (200, dated)
+code, out, err = run('show', '--session', SESSION)
+check(code == 0 and '40% used · just now' in out.splitlines()[1], f'another account undated: {code} {out!r} {err!r}')
+code, out, _ = run('switch', C, '--session', SESSION, tty_answer=b'n\n')
+check(code == 1 and '[y/N]' in out and 'Check proxy address' not in out, f'switch beside an undated reading: {out!r}')
+a['windows'] = [dict(kind='5h', remaining=.6, stale=True)]
+for lang, said in (('en_US.UTF-8', '40% used · stale · unknown'), ('zh_TW.UTF-8', '已用 40% · 資料過時 · 未知')):
+    code, out, err = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
+    check(code == 0 and out.splitlines()[1].endswith(said), f'{lang} undated: {code} {out!r} {err!r}')
+for bad in ('yesterday', None, 5):
+    b['windows'][0]['observed_at'] = bad
+    code, out, err = run('show', '--session', SESSION)
+    check(code == 3 and not out and 'Traceback' not in err, f'malformed observed_at {bad!r}: {code} {out!r} {err!r}')
+
 grouped = json.loads(json.dumps(doc(on=B)))
 grouped['pool']['claude']['credentials'][1].update(same_as=A, incomplete=True, stale_coverage=True,
     limiting_window='5h', windows=[dict(kind='5h', remaining=.625, observed_at=iso(-2))])
@@ -362,6 +382,14 @@ code, out, _ = run('show', '--session', SESSION)
 check(code == 0 and 'No linked reply yet' in out and 'x•••' not in out and 'switch' not in out, f'not owned: {out!r}')
 code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
 check(code == 1 and 'No linked reply yet' in out and all(c is None for *_, c in seen), f'not owned switch: {code} {out!r}')
+
+# A conversation several clients share is named by switch as show names it, and nothing is sent.
+answers[BASE + 'session'] = (200, {'schema_version': 1, 'reason': 'ambiguous', 'session': None, 'pool': POOL})
+for lang, said in (('en_US.UTF-8', 'Shared conversation. Use a new one.'), ('zh_TW.UTF-8', '多個用戶端共用這段對話，請另開對話')):
+    code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
+    check(code == 0 and out.strip() == said, f'{lang} shared show: {out!r}')
+    code, out, _ = run('switch', B, '--session', SESSION, env={**ENV, 'LANG': lang}, tty_answer=b'y\n')
+    check(code == 1 and out.strip() == 'quota-session: ' + said and all(c is None for *_, c in seen), f'{lang} shared switch: {code} {out!r}')
 
 # A switch is asked at a terminal only: from a pipe nothing is sent, not even a read.
 answers[BASE + 'session'] = (200, doc())

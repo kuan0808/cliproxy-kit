@@ -288,7 +288,9 @@ def valid_reading(doc, session):
             for w in c['windows']:
                 if (not isinstance(w, dict) or not isinstance(w.get('kind'), str) or w['kind'] in windows
                         or type(w.get('remaining')) not in (int, float) or not 0 <= w['remaining'] <= 1
-                        or type(w.get('stale', False)) is not bool or not instant(w.get('observed_at'))):
+                        or type(w.get('stale', False)) is not bool
+                        # Left out for a saved reading whose time the proxy no longer trusts.
+                        or 'observed_at' in w and not instant(w['observed_at'])):
                     return False
                 windows.add(w['kind'])
     return True
@@ -362,6 +364,7 @@ COPY = {
     'stale': ('stale', '資料過時', '数据过期', 'устарело'),
     'incomplete': ('Incomplete', '讀數不完整', '读数不完整', 'Неполные данные'),
     'confirming': ('confirming', '確認中', '确认中', 'подтверждается'),
+    'age_unknown': ('unknown', '未知', '未知', 'нет данных'),
     'unread': ('No reading yet', '尚無讀數', '暂无读数', 'Нет данных'),
     'now': ('just now', '剛剛', '刚刚', 'только что'),
     'age': ('{n} min ago', '{n} 分鐘前', '{n} 分钟前', '{n} мин назад'),
@@ -579,7 +582,7 @@ def reading(c, now):
     w = next((w for w in c.get('windows') or [] if w.get('kind') == kind), {})
     left = w.get('remaining')
     observed = instant(w.get('observed_at'))
-    if not kind or type(left) not in (int, float) or not 0 <= left <= 1 or not observed:
+    if not kind or type(left) not in (int, float) or not 0 <= left <= 1:
         return words('unread')
     parts = [window_name(kind), words('used').format(n=math.floor((1-left)*100+.5000001))]
     if c.get('incomplete'):
@@ -588,7 +591,7 @@ def reading(c, now):
         parts.append(words('stale'))
     if w.get('confirming') or w.get('coverage') == 'confirming':
         parts.append(words('confirming'))
-    return ' · '.join([*parts, ago(now-observed)])
+    return ' · '.join([*parts, ago(now-observed) if observed else words('age_unknown')])
 
 
 def summary(doc, now, asked=None):
@@ -737,7 +740,7 @@ def switch(proxy, session, want):
     doc = proxy.session(session)
     current = doc.get('session')
     if not current:
-        raise Fail(words('no_reply'), 1)
+        raise Fail(words('ambiguous' if doc.get('reason') == 'ambiguous' else 'no_reply'), 1)
     provider = current['provider']
     listed = accounts(doc, provider)
     target = next((c for c in listed if c['id'] == want), None)

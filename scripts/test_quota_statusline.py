@@ -270,6 +270,16 @@ warning['pool']['codex']['credentials'][0]['windows'][1]['coverage'] = 'confirmi
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
 check(' · confirming · 13 min ago' in words, f'reading waiting for a second one: {words}')
 
+# A reading without a time (the proxy no longer trusts it) keeps the footer, on another account or this one.
+undated = json.loads(json.dumps(owned(f'codex:{T1}')))
+undated['pool']['codex']['credentials'][1]['windows'] = [{'kind': '7d', 'remaining': .5, 'stale': True}]
+answers[BASE + 'session'] = (200, undated)
+words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+check(words == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'another account undated: {words}')
+undated['pool']['codex']['credentials'][0]['windows'] = [{'kind': '30d', 'remaining': .2, 'stale': True}]
+words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+check(words.endswith('30-day · 80% used · stale · unknown'), f'undated reading: {words}')
+
 # Different keys: each reads with its own and sees only what the proxy gives that key.
 seen.clear()
 answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session) if key == KEY else unowned('not_owned')))
