@@ -77,7 +77,8 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
     return { provider, view, accounts }
   })
   // Label, percent, bar, caption. Every bar is as wide as the longest caption that fits beside one
-  // leaves it; a longer caption goes under its meter.
+  // leaves it. A longer caption goes under its meter, and all of those start in one column: the
+  // bar's where every one fits there, else the left edge.
   const PCT = 5
   const MIN_BAR = 6
   const all = providers.flatMap(p => p.accounts.flatMap(a => a.meters))
@@ -85,6 +86,9 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   const room = cols - LABEL - PCT - 2
   const beside = all.map(m => cells(m.caption)).filter(width => width <= room - MIN_BAR)
   const barCells = Math.min(24, room - Math.max(0, ...beside))
+  const below = all.map(m => cells(m.caption)).filter(width => width > room - barCells)
+  const barColumn = LABEL + PCT + 1
+  const indent = Math.max(0, ...below) <= cols - barColumn ? barColumn : 0
   const title = (provider: string) => provider.charAt(0).toUpperCase() + provider.slice(1)
   // A replacement order's key in words: any model of a provider, the models a prefix starts, or one model.
   const sourceName = (from: string) => {
@@ -129,8 +133,6 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
           rows.push(<Box key={`w-${c.id}-${kind}`} width={cols} alignItems="center">{meter}<Text color={P.dim}>{caption}</Text></Box>)
           continue
         }
-        const under = LABEL + PCT + 1
-        const indent = cells(caption) <= cols - under ? under : 0
         rows.push(
           <Box key={`w-${c.id}-${kind}`} width={cols} flexDirection="column">
             <Box key="meter" alignItems="center">{meter}</Box>

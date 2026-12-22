@@ -933,6 +933,7 @@ for (const [lang, ...captions] of [
       const at = `${surface} at ${bodyColumns} columns`
       const cols = bodyColumns - 1
       const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT, props: { ...PANE_MOUNT.props, bodyColumns } } as never)
+      const below: { caption: string; bar: number; indents: number[] }[] = []
       for (const [k, kind] of ['5h', '7d', '30d#secondary'].entries()) {
         const [label, caption] = captions[k]!
         const row = (await pane.find({ key: `w-claude-d-${kind}` })) as unknown as Exclude<Node, string>
@@ -947,8 +948,11 @@ for (const [lang, ...captions] of [
         const lines = texts(row).slice(texts(under ? row.children![0]! : row).length - (under ? 0 : 1))
         expect(lines.join(' · '), at).toBe(caption)
         if (columnsOf(caption) <= cols) expect(lines, at).toEqual([caption])
-        if (under && nameWidth + 6 + columnsOf(caption) <= cols) expect((row.children![1] as typeof row).props?.paddingLeft).toBe(nameWidth + 6)
+        if (under) below.push({ caption, bar: nameWidth + 6, indents: row.children!.slice(1).map(line => Number((line as typeof row).props?.paddingLeft)) })
       }
+      // The captions under their meters share one column: the bar's where all of them fit there.
+      const fits = below.every(({ caption, bar }) => bar + columnsOf(caption) <= cols)
+      for (const { caption, bar, indents } of below) expect([...new Set(indents)], `${caption}, ${at}`).toEqual([fits ? bar : 0])
       for (const key of ['h-claude', 'c-claude-d', 's-claude-d']) expect(drawnWidth((await pane.find({ key })) as never), `${key}, ${at}`).toBeLessThanOrEqual(cols)
       for (let k = 0; k < 4; k++) {
         const row = (await pane.find({ key: `set-${k}` })) as unknown as Exclude<Node, string>

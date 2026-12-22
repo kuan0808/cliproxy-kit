@@ -2133,7 +2133,8 @@ any account of the provider reports or says it lacks. Each row keeps its meter s
 says `no such limit` for a limit its plan lacks, or `not reported yet` for a window it has
 not reported. The labels share one width, and the bars another (6 to 24 columns) that leaves the
 words beside them whole. A caption too long for its row goes under the meter on a line of its own,
-broken between its parts only when it is wider than the pane. On a direct login the
+broken between its parts only when it is wider than the pane. Those lines all start in one column:
+the bar's when every one of them fits there, else the left edge. On a direct login the
 pane's first line says when the plan has no 5-hour limit.
 
 Everything it shows of accounts comes from `/band`, read every 10 seconds at `ANTHROPIC_BASE_URL`
