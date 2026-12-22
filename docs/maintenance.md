@@ -44,11 +44,11 @@
 
 | You see | Do this |
 | --- | --- |
-| Settings reports a rejection | Correct the named field. The last valid rules stay in effect except for suspended payer preferences. Save again to apply the correction. |
+| Settings reports a rejection | Correct the named field. The last valid rules stay in effect except for suspended extra usage rules. Save again to apply the correction. |
 | The save is unconfirmed | Use **Check again**. The page reads the result without resending the write. |
 | The store install fails | The panel waits 30 seconds for the download from GitHub: install by hand ([step 1](../README.md#quick-start)). |
 | The band in the desktop app shows no quota yet | The app's session reports its limits with its first reply. |
-| No quota-pilot page under Plugins | Refresh the panel, and check `plugins.enabled: true`. |
+| No Quota Pilot page under Plugins | Refresh the panel, and check `plugins.enabled: true`. |
 | After a reset you asked for, the proxy still refuses the account (`All credentials for model … are cooling down`) | After an idle spell, press **Refresh** to read the current quota. Refresh again after a minute to confirm a drop seen by polling, or wait five minutes for a drop seen in response headers. Check the [reset conditions](architecture.md#the-proxys-cooldown-after-a-reset-in-place), failed reads and plan or window changes. An older valid reading of the same window can still establish the previous high. |
 | The proxy's log says `plugin schema version 10 is not supported` | CLIProxyAPI 8.0.48 or older does not load this quota-pilot: update CLIProxyAPI to 8.0.66 or newer and restart it. |
 | The band, Codex's footer or `quota-session` says `Send a message, or check sign-in` | Quota appears after this key's first accepted request. If it still does not appear after a message, check the client sign-in. The proxy forgets a key after a week without a request. |
@@ -58,7 +58,7 @@
 | An account has no 5-hour window | Press **Refresh** and check for a failed read. A no-limit note means the plan has no such limit. Without that note, the window may still be unread. See [band quota tiles](band.md#in-claude-code) and [quota readings](architecture.md#reading-quota). |
 | Fable stops when the weekly limit runs out | [Add a replacement](configuration.md#replacement-models) and enable `upstream.claude.model-level-cooling`. Automatic replacement requires an authenticated main turn. |
 | Usage's `Weekly Fable` is mostly `Used before the first reading` | What Fable had used by an account's first reading cannot be split by project or session; it stays one row, and its days hatched, until that account's Fable week resets. Nothing to do. |
-| The ledger has no `Weekly Fable` meter | Press **Refresh** and check any read failures. A no-limit note naming Fable means the displayed accounts report no separate Fable quota, so Fable uses their week. Without that note, its limit may still be unread. See [quota readings](architecture.md#reading-quota). |
+| The Ledger has no `Weekly Fable` meter | Press **Refresh** and check any read failures. A no-limit note naming Fable means the displayed accounts report no separate Fable quota, so Fable uses their week. Without that note, its limit may still be unread. See [quota readings](architecture.md#reading-quota). |
 | A fallback rule says `no account serves it` | No enabled account has registered the target model: sign in an account whose plan serves it, or change the rule. `not checked` means the proxy has not listed the accounts' models yet, or an account lists none. |
 | Claude Code shows `API error · Retrying` with `quota-pilot: … retrying it now` | quota-pilot keeps the request on the session's own account for one retry, so the prompt cache stays. The turn goes on there once the retry answers, or on the account named if it fails. |
 | The band says `retrying it, 2m so far` | The retry hangs too. Esc and send again, and the session moves. |
@@ -75,9 +75,9 @@
 | Codex's footer says `Quota Pilot  error  Check proxy address and enable Quota Pilot` | The server has no proxy and key, or that address does not answer as Quota Pilot: set them in the table's `env`, or export `QUOTA_POOL_URL` and `QUOTA_POOL_KEY` and run `codex app-server daemon restart` (or start Codex again if it runs no background app server). |
 | `quota-pool` says `POOL_NOT_SUPPORTED` | The proxy has no pool to read: check that Quota Pilot is installed and enabled. A proxy that serves no plugin resources, or another service at that address, answers the same. |
 | `quota-pool` says `KEY_NOT_ACCEPTED` | Quota appears after this key's first accepted request. If it still does not appear after a message, check the client sign-in. The proxy forgets a key after a week without a request. |
-| `quota-pool` says `NO_PROXY_URL` | The proxy address is missing or does not start with `http://` or `https://`: set `QUOTA_POOL_URL` with `QUOTA_POOL_KEY`, or `ANTHROPIC_BASE_URL` with its token, to the proxy's HTTP(S) address. |
+| `quota-pool` says `NO_PROXY_URL` | The proxy address is missing or does not start with `http://` or `https://`: set `QUOTA_POOL_URL` with `QUOTA_POOL_KEY`, or `ANTHROPIC_BASE_URL` with its token, to the proxy's HTTP(S) address, or ask in a Claude Code session connected to the proxy. |
 | `quota-pool` says `KEY_OVER_HTTP` | The address would send the key unencrypted across the network: use HTTPS, or a local proxy at `127.0.0.1` or `localhost`. Set `ALLOW_HTTP=1` only if the network already encrypts the connection, such as a VPN. |
-| `quota-pool` says `PROXY_UNREACHABLE` | The proxy did not answer: start CLIProxyAPI and check that the chosen address and port reach it. |
+| `quota-pool` says `PROXY_UNREACHABLE` | The proxy did not answer: start CLIProxyAPI and check that the chosen address and port reach it. In Codex's sandbox, which blocks the network, this does not show that the proxy is down: run the same command outside the sandbox. |
 | `quota-pool` says `POOL_SCHEMA_UNSUPPORTED` | The proxy's quota-pilot has no schema 2 pool, or answered with the weekly document: update quota-pilot from the Plugin Store. Until then the window you asked about is unmeasured; the weekly verdict does not answer it. |
 | `quota-pool` says `POOL_RESPONSE_INVALID` | The answer to a schema 2 call did not match the call, such as another model or window: point the address directly at CLIProxyAPI. |
 | `quota-pool --session` says `SESSION_NOT_SUPPORTED` | The proxy's quota-pilot has no session resource: update quota-pilot from the Plugin Store. Until then nothing is known of the session. |

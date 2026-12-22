@@ -28,6 +28,13 @@ from the floor verdict and never enforces a stop.
    that the proxy answered HTTP 200.
 2. Exit 3 prints one JSON object with `error`, `code` and `help`: the pool is unmeasured; say so
    with the code. Exit 2 is a usage error in the call.
+   - `NO_PROXY_URL`: this shell has no connection to the proxy, so nothing was asked. Say
+     "Unmeasured: this shell has no connection to the proxy. Ask the same question in a Claude Code
+     session that uses it." Stop there. Do not look for an address or a key, and do not answer from
+     one account's own usage.
+   - `PROXY_UNREACHABLE`: run `printenv CODEX_SANDBOX` before you say why. If it prints a value,
+     Codex's sandbox blocks the network, so this does not show that the proxy is down. Say that, and
+     ask to run the same command outside the sandbox.
 3. Each model's `verdict`, given `--floor`:
    - `enough`: at least one counting account is read and at or above the floor.
    - `short`: there is a counting account, and every one is read and below the floor.
