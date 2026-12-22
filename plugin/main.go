@@ -1386,7 +1386,7 @@ func readPollLogin(info core.CredInfo) pollLogin {
 	if json.Unmarshal(raw, &got) != nil || json.Unmarshal(got.JSON, &file) != nil {
 		return pollLogin{}
 	}
-	// The host may have replaced a file since it listed the account.
+	// The host echoes the index asked for, so a match does not tell whether the file was replaced.
 	if got.AuthIndex != info.Index {
 		return pollLogin{}
 	}
