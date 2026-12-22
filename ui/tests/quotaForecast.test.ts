@@ -1017,10 +1017,12 @@ describe('a pace the readings cannot carry on', () => {
 });
 
 describe('Ledger', () => {
+  /** What the markup reads as: the span that keeps a date on one line adds no space. */
+  const plain = (markup: string) => text(markup.replace(/<\/?span[^>]*>/g, ''));
   test("a provider's overview says when its week runs out at the opening pace", () => {
     const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
     const ledger = (lasting: ReturnType<typeof lastingOf>) =>
-      text(
+      plain(
         renderToStaticMarkup(
           createElement(QuotaLedgerView, {
             tab: 'all',
@@ -1035,7 +1037,9 @@ describe('Ledger', () => {
           })
         )
       );
-    expect(ledger(lastingOf(timeline))).toContain(`Runs out around ${formatDayTime(NOW + 132 * H, 'en')}`);
+    expect(ledger(lastingOf(timeline))).toContain(
+      `Runs out around ${formatDayTime(NOW + 132 * H, 'en')}`
+    );
     // A 5-hour window that stops every account leaves the week lasting.
     expect(ledger(lastingOf(stall))).toContain(
       `Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`

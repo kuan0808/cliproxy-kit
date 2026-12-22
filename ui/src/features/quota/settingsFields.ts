@@ -236,6 +236,25 @@ export const payerRules = (policy: Effective): PayerRule[] => {
     : [];
 };
 
+/** The ids of the rule fields that hold nothing yet. */
+export const emptyPayerFields = (policy: Effective) =>
+  payerRules(policy).flatMap((rule, i) =>
+    payerFields.filter((key) => payerText(rule[key]) === '').map((key) => payerId(i, key))
+  );
+
+/**
+ * The problems to show now: an empty field of a new rule is no mistake while the owner has yet to
+ * leave it (`waiting`), so what the compiler says of it waits as well.
+ */
+export function shownProblems(
+  byField: Map<string, QuotaPilotPolicyProblem[]>,
+  policy: Effective,
+  waiting: string[]
+) {
+  const empty = emptyPayerFields(policy);
+  return new Map([...byField].filter(([id]) => !waiting.includes(id) || !empty.includes(id)));
+}
+
 /** The draft's problems by the field they are about; '' gathers the ones no field holds. */
 export function problemsByField(problems: QuotaPilotPolicyProblem[], policy: Effective) {
   const byField = new Map<string, QuotaPilotPolicyProblem[]>();

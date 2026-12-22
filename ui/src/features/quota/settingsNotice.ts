@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { PolicyEditor } from './hooks/usePolicyEditor';
-import { problemLine } from './settingsFields';
+import { problemLine, problemsByField, shownProblems } from './settingsFields';
 import { failureText } from './usageFormat';
 
 /** The same result follows the editor to any view. */
@@ -19,6 +19,10 @@ export function settingsNotice(t: TFunction, editor: PolicyEditor) {
         max: history?.draft.recovery.max_rest_minutes,
       }),
     });
-  if (verdict?.errors.length) return t('quota_settings.state_invalid');
+  if (verdict?.errors.length && history) {
+    const problems = problemsByField(verdict.errors, history.draft);
+    if (shownProblems(problems, history.draft, editor.waiting).size)
+      return t('quota_settings.state_invalid');
+  }
   return editor.dirty ? t('quota_settings.state_dirty') : '';
 }

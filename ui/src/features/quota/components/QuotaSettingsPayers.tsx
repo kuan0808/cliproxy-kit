@@ -8,6 +8,7 @@ import type { PolicyEditor } from '../hooks/usePolicyEditor';
 import { useQuotaPilotPick } from '../hooks/useQuotaPilotPick';
 import { modelChoice } from '../pickModel';
 import {
+  payerFields,
   payerId,
   payerLabelled,
   payerRules,
@@ -28,11 +29,19 @@ type Props = {
 
 const off = { manual: false, automatic: false };
 
+/** What an empty field asks for. */
+const EMPTY: Record<string, string> = {
+  model: 'quota_settings.payer_empty_model',
+  account_reference: 'quota_settings.payer_empty_account_reference',
+  payer_scope: 'quota_settings.payer_inactive',
+};
+
 /** A compiler problem about a rule, in words that name the field it is about. */
-function problemWords(t: TFunction, problem: QuotaPilotPolicyProblem) {
+function problemWords(t: TFunction, problem: QuotaPilotPolicyProblem, value: string) {
   if (problem.code === 'duplicate_rule' || problem.code === 'duplicate_item')
     return t('quota_settings.payer_duplicate');
   const key = /\]\.(\w+)$/.exec(problem.path)?.[1] ?? '';
+  if (!value && EMPTY[key]) return t(EMPTY[key]);
   if (key === 'mode') return t('quota_settings.payer_mode_invalid');
   const named = payerLabelled.includes(key);
   return t('quota_settings.payer_invalid', {
@@ -83,7 +92,20 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
       ...rules,
       { model: '', account_reference: '', mode: 'standard', payer_scope: '', ...off },
     ]);
+    editor.setWaiting((ids) => [...ids, ...payerFields.map((key) => payerId(rules.length, key))]);
     focus(payerId(rules.length, 'model'));
+  };
+  /** The rules after a removed one move up a place, and so do their fields nobody left. */
+  const remove = (index: number) => {
+    replace(rules.filter((_, i) => i !== index));
+    editor.setWaiting((ids) =>
+      rules.flatMap((_, i) =>
+        payerFields
+          .filter((key) => i !== index && ids.includes(payerId(i, key)))
+          .map((key) => payerId(i > index ? i - 1 : i, key))
+      )
+    );
+    focus(index + 1 < rules.length ? payerId(index, 'model') : addId);
   };
 
   return (
@@ -122,15 +144,14 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
               key={index}
               index={index}
               problems={problems}
+              waiting={editor.waiting}
+              leave={(id) => editor.setWaiting((ids) => ids.filter((other) => other !== id))}
               running={running}
               rule={rule}
               snapshot={snapshot}
               listing={listing}
               change={(next) => replace(rules.map((item, i) => (index === i ? next : item)))}
-              remove={() => {
-                replace(rules.filter((_, i) => i !== index));
-                focus(index + 1 < rules.length ? payerId(index, 'model') : addId);
-              }}
+              remove={() => remove(index)}
             />
           ))}
         </>
@@ -142,6 +163,8 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
 function Rule({
   index,
   problems,
+  waiting,
+  leave,
   running,
   rule,
   listing,
@@ -151,6 +174,9 @@ function Rule({
 }: {
   index: number;
   problems: Props['problems'];
+  /** The fields nobody left yet, and what to do when one is left. */
+  waiting: string[];
+  leave: (id: string) => void;
   running: PayerRule[] | null;
   rule: PayerRule;
   listing: Selectors | null;
@@ -208,6 +234,11 @@ function Rule({
           aria-describedby={errors.length > 0 ? `${control}-error` : undefined}
           className={styles.select}
           value={value}
+          onBlur={(event) => {
+            // The window losing focus is not leaving the field: it still has the page's focus.
+            if (document.activeElement !== event.currentTarget && waiting.includes(control))
+              leave(control);
+          }}
           onChange={(event) => {
             const next = event.target.value;
             if (next && !values.has(next)) return;
@@ -236,7 +267,7 @@ function Rule({
           <span className={styles.fieldError} id={`${control}-error`}>
             {sentences(
               i18n.resolvedLanguage,
-              errors.map((error) => problemWords(t, error))
+              errors.map((error) => problemWords(t, error, value))
             )}
           </span>
         )}
@@ -268,7 +299,7 @@ function Rule({
             : t('quota_settings.payer_both_off')}
         </p>
       )}
-      {listing && (!listing.length || (rule.payer_scope && !selectors.has(rule.payer_scope))) && (
+      {listing && rule.payer_scope && !selectors.has(rule.payer_scope) && (
         <p className={styles.warn}>{t('quota_settings.payer_inactive')}</p>
       )}
       {accountsUnread && <p className={styles.warn}>{t('quota_settings.payer_accounts_unread')}</p>}

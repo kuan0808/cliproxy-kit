@@ -2013,6 +2013,85 @@ describe('Claude extra usage in Settings', () => {
     page.unmount();
   });
 
+  /** The rule fields marked wrong now, by id, with their words. */
+  const marked = () =>
+    [...document.querySelectorAll('[aria-invalid="true"]')].map(({ id }) => [
+      id.replace('settings-payer-', ''),
+      errorOf(id).error,
+    ]);
+
+  test('a new rule marks a field only once it was left', async () => {
+    payerSupport = true;
+    const page = await openSettings();
+    await findPayers(page);
+    await page.run(() => byText(document, 'Add rule')!.click());
+    await settle(400);
+    expect(document.activeElement).toBe(payer('model'));
+    expect(marked()).toEqual([]);
+    expect(document.body.textContent).not.toContain('Check the marked fields');
+    expect(document.body.textContent).not.toContain('Go to the');
+    expect(document.body.textContent).not.toContain('Choose a verified client.');
+    // The window losing focus leaves the field where it was.
+    await page.run(() =>
+      payer('model').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    );
+    expect(marked()).toEqual([]);
+    await page.run(() => payer('account_reference').focus());
+    expect(marked()).toEqual([['0-model', 'Choose a model.']]);
+    expect(document.body.textContent).toContain('Check the marked fields');
+    expect(Boolean(byText(document, 'Go to the problem'))).toBe(true);
+    await page.run(() => payer('payer_scope').focus());
+    await page.run(() => payer('payer_scope').blur());
+    expect(marked()).toEqual([
+      ['0-model', 'Choose a model.'],
+      ['0-account_reference', 'Choose an account.'],
+      ['0-payer_scope', 'Choose a verified client.'],
+    ]);
+    expect(document.body.textContent?.match(/Choose a verified client\./g)).toHaveLength(1);
+    page.unmount();
+  });
+
+  test('Save on an unfinished rule marks its empty fields and goes to the first', async () => {
+    payerSupport = true;
+    const page = await openSettings();
+    await findPayers(page);
+    await page.run(() => byText(document, 'Add rule')!.click());
+    await page.run(() => choose(payer('model'), FABLE));
+    await settle(400);
+    expect(marked()).toEqual([]);
+    await page.run(() => byText(document, 'Quota and waiting')!.click());
+    const save = () => byText(document, 'Save') as HTMLButtonElement;
+    expect(save().disabled).toBe(false);
+    await page.run(() => save().click());
+    expect(marked()).toEqual([
+      ['0-account_reference', 'Choose an account.'],
+      ['0-payer_scope', 'Choose a verified client.'],
+    ]);
+    expect(document.activeElement).toBe(payer('account_reference'));
+    // Pressed again, it goes there again: it never waits for a field without saying which.
+    await page.run(() => payer('payer_scope').focus());
+    await page.run(() => save().click());
+    expect(document.activeElement).toBe(payer('account_reference'));
+    expect(writes()).toEqual([]);
+    page.unmount();
+  });
+
+  test('removing a rule keeps the ones after it unmarked, and leaving Settings marks nothing', async () => {
+    payerSupport = true;
+    payerRows = [runningRule()];
+    const page = await openSettings();
+    await page.run(() => byText(document, 'Add rule')!.click());
+    await settle(400);
+    await page.run(() => byText(document, 'Remove rule 1')!.click());
+    await settle(400);
+    expect(payer('model', 1)).toBeNull();
+    // Focus went to the rule that took the removed one's place, not off it.
+    expect(document.activeElement).toBe(payer('model'));
+    expect(errorOf(payer('account_reference').id).invalid).toBe(false);
+    expect(errorOf(payer('payer_scope').id).invalid).toBe(false);
+    page.unmount();
+  });
+
   test('a lost association stays inactive and replacement needs new permission', async () => {
     payerSupport = true;
     payerRows = [
@@ -2050,8 +2129,8 @@ describe('Claude extra usage in Settings', () => {
     const add = byText(document, 'Add rule')!;
     await page.run(() => add.click());
     await settle(400);
+    await page.run(() => byText(document, 'Save')!.click());
     expect(errorOf(payer('account_reference').id).invalid).toBe(true);
-    expect(errorOf(payer('payer_scope').id).error).toContain('Verified client');
     await page.run(() => byText(document, 'Quota and waiting')!.click());
     await page.run(() => byText(document, 'Go to the first of 3 problems')!.click());
     expect(document.activeElement).toBe(payer('model'));
@@ -2099,9 +2178,7 @@ describe('Claude extra usage in Settings', () => {
     await settle(400);
     // Rows 1 and 2 are blank and alike, but a row with its own problem is never compared.
     expect(errorOf(payer('model', 3).id).error).toContain('already have a rule');
-    expect(errorOf(payer('model', 2).id).error).toBe(
-      'Choose model · Not a valid name. Use the full model or provider name, without spaces.'
-    );
+    expect(errorOf(payer('model', 2).id).error).toBe('Choose a model.');
     for (const n of [3, 2]) await page.run(() => byText(document, `Remove rule ${n}`)!.click());
     await settle(400);
     expect(errorOf(payer('model', 1).id).error).toContain('already have a rule');

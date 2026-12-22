@@ -17,6 +17,7 @@ import { failureText, modelName } from '../usageFormat';
 import { References } from './QuotaPick';
 import {
   amount,
+  emptyPayerFields,
   fieldId,
   fieldKey,
   LIMIT_FIELDS,
@@ -30,6 +31,7 @@ import {
   permissionText,
   problemsByField,
   problemText,
+  shownProblems,
 } from '../settingsFields';
 import { PayerRules } from './QuotaSettingsPayers';
 import { PickAnswer } from './QuotaSettingsPick';
@@ -133,24 +135,27 @@ export function QuotaSettings({
   const errors = editor.verdict?.errors ?? [];
   const shownErrors =
     !errors.length && editor.save.phase === 'rejected' ? [editor.save.problem] : errors;
-  const byField = draft
+  const allProblems = draft
     ? problemsByField(shownErrors, draft)
     : new Map<string, QuotaPilotPolicyProblem[]>();
+  const byField = draft ? shownProblems(allProblems, draft, editor.waiting) : allProblems;
   const payers = editor.schema?.options.claude_extra_usage === true;
   const reminders = editor.schema?.options[REMIND] === true;
   const payerRows = draft ? payerRules(draft) : [];
   const ruleWarnings = (editor.verdict?.warnings ?? []).filter(
     (warning) => warning.path.startsWith('policy.fallback_map[')
   );
-  const payerProblems = payerRows
-    .flatMap((_, i) => payerFields.map((field) => payerId(i, field)))
-    .filter((id) => payers && byField.has(id));
+  const payerIds = payers
+    ? payerRows.flatMap((_, i) => payerFields.map((field) => payerId(i, field)))
+    : [];
+  // An empty field of a rule stands in the way of a save. Save then says which ones.
+  const unfinished = !!draft && emptyPayerFields(draft).some((id) => allProblems.has(id));
   // A problem no field in this view holds is listed by itself.
   const inLimits = (field: string) =>
     LIMIT_FIELDS.includes(field) || field.startsWith('context_lengths:');
   const inTransfer = (field: string) => field.startsWith('transfer.');
   const loose = [...byField.entries()]
-    .filter(([field]) => !inLimits(field) && !inTransfer(field) && !payerProblems.includes(field))
+    .filter(([field]) => !inLimits(field) && !inTransfer(field) && !payerIds.includes(field))
     .flatMap(([, problems]) => problems);
   const limitProblems = [...byField.entries()]
     .filter(([field]) => inLimits(field))
@@ -280,8 +285,10 @@ export function QuotaSettings({
     : [];
 
   /** Focuses the first control the plugin turned away, in the order the sections show them. */
-  const firstProblem = () => {
-    const order = loose.find((problem) => problem.path.startsWith('policy.account_order'));
+  const firstProblem = (problems: typeof byField) => {
+    const order = [...problems.values()]
+      .flat()
+      .find((problem) => problem.path.startsWith('policy.account_order'));
     if (order && chosen) {
       const index = Number(/\[(\d+)\]/.exec(order.path)?.[1]);
       const provider = Object.keys(draft!.account_order)[index];
@@ -291,15 +298,16 @@ export function QuotaSettings({
         return goTo('routing', 'settings-order-method', '');
       }
     }
-    if (byField.has('transfer.mode')) return goTo('routing', TRANSFER_ID, '');
-    if (byField.has(REMIND)) return goTo('routing', fieldId(REMIND), '');
-    if (payerProblems.length) return goTo('routing', payerProblems[0], '');
+    if (problems.has('transfer.mode')) return goTo('routing', TRANSFER_ID, '');
+    if (problems.has(REMIND)) return goTo('routing', fieldId(REMIND), '');
+    const payer = payerIds.find((id) => problems.has(id));
+    if (payer) return goTo('routing', payer, '');
     const own = chosen ? `context_lengths:${chosen.model}` : '';
     const field = LIMIT_FIELDS.map((path) => (path === 'context_lengths' ? own : path)).find(
-      (path) => path && byField.has(path)
+      (path) => path && problems.has(path)
     );
     if (field) return goTo('limits', fieldId(field === own ? 'context_lengths' : field), '');
-    const other = [...byField.keys()].find((key) => key.startsWith('context_lengths:'));
+    const other = [...problems.keys()].find((key) => key.startsWith('context_lengths:'));
     if (other) {
       const model = other.slice('context_lengths:'.length);
       const option = options.find((o) => parseModelChoice(o)?.model === model);
@@ -537,8 +545,16 @@ export function QuotaSettings({
       {ready && (
         <ActionBar
           editor={editor}
-          problems={shownErrors.length}
-          onFirstProblem={firstProblem}
+          problems={[...byField.values()].flat().length}
+          onFirstProblem={() => firstProblem(byField)}
+          onUnfinished={
+            unfinished
+              ? () => {
+                  editor.setWaiting(() => []);
+                  firstProblem(allProblems);
+                }
+              : undefined
+          }
         />
       )}
       {/* Always in the page, so a reader hears every move as it happens. */}
@@ -1530,10 +1546,13 @@ function ActionBar({
   editor,
   problems,
   onFirstProblem,
+  onUnfinished,
 }: {
   editor: PolicyEditor;
   problems: number;
   onFirstProblem: () => void;
+  /** What Save does while a rule has an empty field: marks them all and goes to the first. */
+  onUnfinished?: () => void;
 }) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
@@ -1669,8 +1688,9 @@ function ActionBar({
                 ref={replace ? restore : undefined}
                 type="button"
                 className="btn btn-primary btn-sm"
-                disabled={!editor.verdict?.valid}
+                disabled={!onUnfinished && !editor.verdict?.valid}
                 onClick={() => {
+                  if (onUnfinished) return onUnfinished();
                   if (!replace) return editor.submit();
                   setRepairing(true);
                   setConfirming(true);

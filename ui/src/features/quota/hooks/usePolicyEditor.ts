@@ -30,6 +30,9 @@ export interface PolicyEditor {
   conflict?: drafts.Difference;
   resolve: (useSaved: boolean) => void;
   dirty: boolean;
+  /** Ids of a new rule's fields nobody left yet: one still empty is not called a mistake. */
+  waiting: string[];
+  setWaiting: (next: (ids: string[]) => string[]) => void;
   /** The plugin's check of the whole draft, null until it answers for this draft. */
   verdict: QuotaPilotPolicyVerdict | null;
   /** Why the plugin's check of this draft failed; null while it runs or once it answered. */
@@ -51,6 +54,7 @@ interface EditorState {
   revision: Revision | null;
   history: drafts.DraftHistory | null;
   save: SaveState;
+  waiting: string[];
   failure: ReadFailure | null;
 }
 
@@ -59,6 +63,7 @@ const initial: EditorState = {
   revision: null,
   history: null,
   save: { phase: 'idle' },
+  waiting: [],
   failure: null,
 };
 
@@ -87,7 +92,8 @@ function received(state: EditorState, revision: Revision): EditorState {
   }
   if (editing && state.history && !drafts.samePolicy(state.history.base, base)) {
     const merged = drafts.reconcile(state.history, base, state.conflicts);
-    return { ...initial, revision, ...merged, save: { phase: 'conflict' } };
+    const { waiting } = state;
+    return { ...initial, revision, ...merged, waiting, save: { phase: 'conflict' } };
   }
   const unchanged = state.history && drafts.samePolicy(state.history.base, base);
   return {
@@ -100,6 +106,7 @@ function received(state: EditorState, revision: Revision): EditorState {
       (state.save.phase !== 'applied' || !schema.active.rejection)
         ? state.save
         : { phase: 'idle' },
+    waiting: unchanged ? state.waiting : [],
     failure: null,
   };
 }
@@ -195,6 +202,11 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
     (editDraft: (policy: Effective) => Effective) =>
       mutate((prev) => drafts.edit(prev, editDraft(prev.draft))),
     [mutate]
+  );
+  const setWaiting = useCallback(
+    (next: (ids: string[]) => string[]) =>
+      setState((prev) => ({ ...prev, waiting: next(prev.waiting) })),
+    []
   );
   const dirty = history ? drafts.isDirty(history) : false;
   const check = checked?.text === text && checked.key === key ? checked : null;
@@ -313,6 +325,8 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         };
       }),
     dirty,
+    waiting: state.waiting,
+    setWaiting,
     verdict: check?.verdict ?? null,
     checkFailure: check?.failure ?? null,
     save,
