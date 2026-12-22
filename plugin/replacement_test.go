@@ -102,8 +102,8 @@ func fableUsedUp(t *testing.T, s *contractService) {
 		state.ReadUsage(s.id(name), "claude", []byte(fmt.Sprintf(`{"five_hour":null,"seven_day":{"utilization":50,"resets_at":%q},
 			"limits":[{"kind":"weekly_scoped","scope":{"model":{"display_name":"Fable"}},"percent":100,"resets_at":%q}]}`, reset, reset)), now)
 	}
-	state.ReadUsage(s.id("X"), "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":20,"reset_after_seconds":86400}}}`), now)
-	state.ReadUsage("codex-astra", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":100,"reset_after_seconds":86400}}}`), now)
+	state.ReadUsage(s.id("X"), "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":20,"reset_after_seconds":86400},"secondary_window":null}}`), now)
+	state.ReadUsage("codex-astra", "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":100,"reset_after_seconds":86400},"secondary_window":null}}`), now)
 }
 
 func fableTurn() string { return strings.Replace(mainClaude, contractModel, fableModel, 1) }

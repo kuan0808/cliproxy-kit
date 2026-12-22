@@ -213,6 +213,33 @@ func (c *Cred) placeSlot(w *Window, alone bool) bool {
 	return true
 }
 
+// slotRead is the latest word on a shared Codex slot: when an answer told of it, or should have,
+// and whether that left the limit in it unread. A reading that only ages is not lost.
+type slotRead struct {
+	At   time.Time `json:"at"`
+	Lost bool      `json:"lost,omitempty"`
+}
+
+// noteSlot takes an answer's word on a shared Codex slot, unless a newer one was taken.
+func (c *Cred) noteSlot(slot string, at time.Time, lost bool) {
+	if at.Before(c.slots[slot].At) {
+		return
+	}
+	if c.slots == nil {
+		c.slots = map[string]slotRead{}
+	}
+	c.slots[slot] = slotRead{At: at, Lost: lost}
+}
+
+func (c *Cred) lostSlot() bool {
+	for _, r := range c.slots {
+		if r.Lost {
+			return true
+		}
+	}
+	return false
+}
+
 // among tells whether readings hold one of the same limit: the same slot of a Codex family,
 // whatever its length, or the same Claude kind.
 func (w Window) among(readings []Window) bool {

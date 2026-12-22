@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -1327,6 +1328,11 @@ func TestOneBadLimitInAUsageAnswerCostsOnlyThatLimit(t *testing.T) {
 			if got := limitsOf(s, tc.provider); got != tc.want {
 				t.Errorf("limits\n got %s\nwant %s", got, tc.want)
 			}
+			if tc.provider == "codex" {
+				if unread := unranked.MatchString(tc.want); codexVerdict(s) != map[bool]string{true: "unknown, 2 quota unknown", false: "healthy, 1 weekly quota resets soonest"}[unread] {
+					t.Errorf("verdict %s for %s", codexVerdict(s), tc.want)
+				}
+			}
 			a := s.Build().Providers[tc.provider].Credentials[0]
 			if a.ReadFailure != "" || tc.provider == "codex" && (*a.Credits.Stale || !a.Credits.ReadAt.Equal(c.t)) {
 				t.Errorf("the rest of the answer: failure %q, credits %+v", a.ReadFailure, a.Credits)
@@ -1380,7 +1386,159 @@ func TestOneBadLimitInHeadersCostsOnlyThatLimit(t *testing.T) {
 			if got := limitsOf(s, tc.provider); got != tc.want {
 				t.Errorf("limits\n got %s\nwant %s", got, tc.want)
 			}
+			if tc.provider == "codex" {
+				if unread := unranked.MatchString(tc.want); codexVerdict(s) != map[bool]string{true: "unknown, 2 quota unknown", false: "healthy, 1 weekly quota resets soonest"}[unread] {
+					t.Errorf("verdict %s for %s", codexVerdict(s), tc.want)
+				}
+			}
 		})
+	}
+}
+
+// unranked finds a shared limit no longer current, or no week at all, in what limitsOf writes.
+var unranked = regexp.MustCompile(`(^|, )((5h|7d) \d+ stale|no 7d(,|$))`)
+
+// codexVerdict is the health of a model that sign-in a serves, then its tier and reason.
+func codexVerdict(s *State) string {
+	const model = "gpt-6-sol"
+	s.UpdateInventory([]CredInfo{{ID: "a", Provider: "codex"}})
+	s.UpdateRegistry([]Registered{{ID: "a", Provider: "codex", Models: []string{model}}})
+	a := s.Build().Providers["codex"].Credentials[0]
+	return fmt.Sprintf("%s, %d %s", s.Health("codex", model), a.Tier, a.Reason)
+}
+
+// codexSlots is a usage answer's shared limits, each slot as "used/seconds", "" for one left out.
+func codexSlots(primary, secondary string) string {
+	var slots []string
+	for name, slot := range map[string]string{"primary": primary, "secondary": secondary} {
+		if used, seconds, ok := strings.Cut(slot, "/"); ok {
+			slot = fmt.Sprintf(`{"used_percent":%s,"limit_window_seconds":%s}`, used, seconds)
+		}
+		if slot != "" {
+			slots = append(slots, fmt.Sprintf(`"%s_window":%s`, name, slot))
+		}
+	}
+	return `"rate_limit":{` + strings.Join(slots, ",") + `}`
+}
+
+// A shared Codex limit an answer told of illegibly, or should have named, can be the one used up:
+// the account is unknown until that slot is read or ruled out, unless another limit blocks it.
+func TestAnUnreadSharedCodexLimitLeavesTheAccountUnknown(t *testing.T) {
+	const (
+		unknown   = "unknown, 2 quota unknown"
+		healthy   = "healthy, 1 weekly quota resets soonest"
+		exhausted = "exhausted, 3 weekly quota used up"
+		week      = "20/604800"
+		bad       = `"100"/18000`
+	)
+	type step func(s *State, c *clock) *State
+	poll := func(primary, secondary string) step {
+		return func(s *State, c *clock) *State {
+			s.ReadUsage("a", "codex", []byte("{"+codexSlots(primary, secondary)+"}"), c.t)
+			return s
+		}
+	}
+	raw := func(body string) step {
+		return func(s *State, c *clock) *State { s.ReadUsage("a", "codex", []byte(body), c.t); return s }
+	}
+	header := func(primary, secondary string) step {
+		return func(s *State, c *clock) *State {
+			h := http.Header{}
+			for name, slot := range map[string]string{"Primary": primary, "Secondary": secondary} {
+				if used, minutes, ok := strings.Cut(slot, "/"); ok {
+					h.Set("X-Codex-"+name+"-Used-Percent", used)
+					h.Set("X-Codex-"+name+"-Window-Minutes", minutes)
+				}
+			}
+			s.Observe(Usage{AuthID: "a", Provider: "codex", RequestedAt: c.t, ResponseHeader: h})
+			return s
+		}
+	}
+	restart := func(s *State, c *clock) *State { return reloadReadings(t, s, c) }
+	wait := func(s *State, c *clock) *State { c.add(26 * time.Minute); return s }
+	for _, tc := range []struct {
+		name  string
+		steps []step
+		want  string
+	}{
+		{"first answer, a bad slot", []step{poll(bad, week)}, unknown},
+		{"first answer, a slot left out", []step{poll("", week)}, unknown},
+		{"first answer, a bad slot beside a month", []step{poll(bad, "20/2592000")}, unknown},
+		{"first headers, a bad slot", []step{header("NaN/300", "20/10080")}, unknown},
+		{"another length used up, then bad", []step{poll("100/28800", week), poll(`"100"/28800`, week)}, unknown},
+		{"another length used up, then left out", []step{poll("100/28800", week), poll("", week)}, unknown},
+		{"another length used up, then bad in headers", []step{poll("100/28800", week), header("NaN/480", "20/10080")}, unknown},
+		{"an unreadable answer, then headers of the week alone", []step{poll("100/28800", week), raw(`{}`), header("", "20/10080")}, unknown},
+		{"a bad slot beside a used-up week", []step{poll(bad, "100/604800")}, exhausted},
+		{"kept over a restart", []step{poll(bad, week), restart}, unknown},
+		{"kept over headers that do not name it", []step{poll(bad, week), header("", "21/10080")}, unknown},
+
+		{"read by the next answer", []step{poll(bad, week), poll("10/18000", week)}, healthy},
+		{"read by headers", []step{poll(bad, week), header("10/300", "")}, healthy},
+		{"bad in headers, read by the next answer", []step{header("NaN/300", "20/10080"), poll("10/18000", week)}, healthy},
+		{"ruled out", []step{poll(bad, week), poll("null", week)}, healthy},
+		{"read after a restart", []step{poll(bad, week), restart, poll("10/18000", week)}, healthy},
+
+		{"a bad family", []step{raw("{" + codexSlots("null", week) + `,"additional_rate_limits":[{"limit_name":"Astra","rate_limit":{}}]}`)}, healthy},
+		{"a bad code-review limit", []step{raw("{" + codexSlots("null", week) + `,"additional_rate_limits":[{"limit_name":"code-review","rate_limit":{}}]}`)}, healthy},
+		{"a month that only aged", []step{poll("50/2592000", week), wait, header("", "20/10080")}, healthy},
+		{"another account signed in", []step{func(s *State, c *clock) *State { s.SetIdentity("a", "codex:one"); return s }, poll(bad, week),
+			func(s *State, c *clock) *State { s.SetIdentity("a", "codex:two"); return s }, header("", "20/10080")}, healthy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			for _, step := range tc.steps {
+				s = step(s, c)
+				c.add(time.Minute)
+			}
+			if got := codexVerdict(s); got != tc.want {
+				t.Errorf("got %s, want %s with %s", got, tc.want, limitsOf(s, "codex"))
+			}
+		})
+	}
+}
+
+// An answer that comes late says nothing of a slot told of since it was asked for.
+func TestALateAnswerCannotSettleASharedCodexLimit(t *testing.T) {
+	for name, tc := range map[string]struct{ header, late, want string }{
+		"read before it was lost": {"NaN", "10/18000", "unknown, 2 quota unknown"},
+		"lost before it was read": {"10", `"10"/18000`, "healthy, 1 weekly quota resets soonest"},
+	} {
+		s, c := newTestState()
+		asked := c.t
+		c.add(time.Second)
+		h := http.Header{}
+		h.Set("X-Codex-Primary-Used-Percent", tc.header)
+		h.Set("X-Codex-Primary-Window-Minutes", "300")
+		s.Observe(Usage{AuthID: "a", Provider: "codex", RequestedAt: c.t, ResponseHeader: h})
+		s.ReadUsage("a", "codex", []byte("{"+codexSlots(tc.late, "20/604800")+"}"), asked)
+		if got := codexVerdict(s); got != tc.want {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+// Sign-ins of one account share its limits: the latest word on a slot, from any of them, counts.
+func TestDuplicateSignInsShareAnUnreadCodexLimit(t *testing.T) {
+	const model, week, bad = "gpt-6-sol", "20/604800", `"100"/18000`
+	s, c := newTestState()
+	s.UpdateInventory([]CredInfo{{ID: "a", Provider: "codex"}, {ID: "b", Provider: "codex"}})
+	s.UpdateRegistry([]Registered{{ID: "a", Provider: "codex", Models: []string{model}}, {ID: "b", Provider: "codex", Models: []string{model}}})
+	s.SetIdentity("a", "codex:one")
+	s.SetIdentity("b", "codex:one")
+	for _, step := range []struct{ id, primary, want string }{
+		{"a", "10/18000", "healthy"},
+		{"b", bad, "unknown"},
+		{"a", "10/18000", "healthy"},
+		{"a", bad, "unknown"},
+		{"b", "null", "healthy"},
+	} {
+		s.ReadUsage(step.id, "codex", []byte("{"+codexSlots(step.primary, week)+"}"), c.t)
+		v := s.BuildForModel("codex", model, "").Serving
+		if v.Accounts != 1 || v.Health != step.want {
+			t.Errorf("%s reads %s: %+v, want %s", step.id, step.primary, v, step.want)
+		}
+		c.add(time.Minute)
 	}
 }
 

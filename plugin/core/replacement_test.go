@@ -309,7 +309,7 @@ func TestACodexMainTurnTakesSolWhenAstraIsUsedUp(t *testing.T) {
 		Registered{ID: "codex-b", Provider: "codex", Models: []string{sol}}))
 	poll := func(id, used string) {
 		s.ReadUsage(id, "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":`+used+
-			`,"reset_after_seconds":86400}}}`), c.t)
+			`,"reset_after_seconds":86400},"secondary_window":null}}`), c.t)
 	}
 	poll("codex-a", "100")
 	poll("codex-b", "20")
@@ -439,7 +439,7 @@ func codexRoute(t *testing.T, order map[string][]policy.Target) (s *State, c *cl
 		Registered{ID: "codex-b", Provider: "codex", Models: []string{sol}}, Registered{ID: "codex-c", Provider: "codex", Models: []string{nova}}))
 	poll = func(id, used string) {
 		s.ReadUsage(id, "codex", []byte(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":`+used+
-			`,"reset_after_seconds":86400}}}`), c.t)
+			`,"reset_after_seconds":86400},"secondary_window":null}}`), c.t)
 	}
 	poll("codex-a", "100")
 	poll("codex-b", "20")
@@ -630,7 +630,7 @@ func TestAnEditBeforeInterceptStopsAnObsoleteRoute(t *testing.T) {
 }
 
 func codexWeek(s *State, c *clock, id string, used int) {
-	s.ReadUsage(id, "codex", []byte(fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_after_seconds":86400}}}`, used)), c.t)
+	s.ReadUsage(id, "codex", []byte(fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_after_seconds":86400},"secondary_window":null}}`, used)), c.t)
 }
 
 func TestAnExhaustedManualTargetLeavesTheNextChoice(t *testing.T) {

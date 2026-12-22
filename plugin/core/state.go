@@ -4,6 +4,7 @@ package core
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
@@ -159,7 +160,8 @@ type Cred struct {
 	creditsAt    time.Time
 	creditsStale bool
 	coverage     *pollCoverage
-	pollAt       time.Time // request time of the most recent complete poll
+	slots        map[string]slotRead // the shared Codex slots, by name
+	pollAt       time.Time           // request time of the most recent complete poll
 	readFailure  string
 	readStatus   int // the HTTP status of that failure, 0 for none
 	// Keep the qualifying fall so TakeCooldownClears can recheck its age and window at dispatch.
@@ -695,7 +697,7 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 	if changed {
 		if c := s.creds[authID]; c != nil {
 			c.Windows = map[string]Window{}
-			c.Absent, c.coverage, c.tracks, c.resetInPlace = nil, nil, nil, nil
+			c.Absent, c.coverage, c.slots, c.tracks, c.resetInPlace = nil, nil, nil, nil, nil
 			c.Plan, c.credits, c.creditsAt, c.creditsStale = "", Credits{}, time.Time{}, false
 			c.extra, c.extraAt, c.failedReadAt, c.outdatedAt = extraReading{}, time.Time{}, time.Time{}, time.Time{}
 			c.pollAt, c.planAt = time.Time{}, time.Time{}
@@ -749,11 +751,12 @@ func (s *State) canonicalLocked() map[string]string {
 // SavedAccount is the part of an account kept across restarts. The host's inventory, read again
 // at the first poll, drops one the proxy no longer holds.
 type SavedAccount struct {
-	Provider string            `json:"provider"`
-	Email    string            `json:"email,omitempty"`
-	Plan     string            `json:"plan,omitempty"`
-	Windows  map[string]Window `json:"windows,omitempty"`
-	Absent   []string          `json:"absent,omitempty"`
+	Provider string              `json:"provider"`
+	Email    string              `json:"email,omitempty"`
+	Plan     string              `json:"plan,omitempty"`
+	Windows  map[string]Window   `json:"windows,omitempty"`
+	Absent   []string            `json:"absent,omitempty"`
+	Slots    map[string]slotRead `json:"slots,omitempty"`
 }
 
 // SavedSession is the part of a session kept across restarts.
@@ -810,7 +813,7 @@ func (s *State) Export() Persisted {
 		p.Sessions[root] = saved
 	}
 	for id, c := range s.creds {
-		if len(c.Windows) == 0 && len(c.Absent) == 0 && c.Plan == "" {
+		if len(c.Windows) == 0 && len(c.Absent) == 0 && len(c.slots) == 0 && c.Plan == "" {
 			continue
 		}
 		windows := make(map[string]Window, len(c.Windows))
@@ -822,7 +825,7 @@ func (s *State) Export() Persisted {
 			absent = append(absent, kind)
 		}
 		sort.Strings(absent)
-		p.Accounts[id] = SavedAccount{Provider: c.Provider, Email: c.Email, Plan: c.Plan, Windows: windows, Absent: absent}
+		p.Accounts[id] = SavedAccount{Provider: c.Provider, Email: c.Email, Plan: c.Plan, Windows: windows, Absent: absent, Slots: maps.Clone(c.slots)}
 	}
 	p.Identities = map[string]Identity{}
 	for id, ident := range s.identities {
@@ -920,6 +923,12 @@ func (s *State) Import(p Persisted) {
 				}
 				c.Absent[kind] = true
 			}
+		}
+		for slot, r := range saved.Slots {
+			if r.At.After(now.Add(time.Minute)) {
+				r.At = time.Time{}
+			}
+			c.noteSlot(slot, r.At, r.Lost)
 		}
 	}
 	s.dirty = true
@@ -1240,6 +1249,11 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	if at.Before(c.pollAt) || at.Before(c.planAt) {
 		return coverage != nil
 	}
+	if provider == "codex" {
+		for _, slot := range []string{"primary", "secondary"} {
+			c.noteSlot(slot, at, coverage == nil || !coverage.slots[""][slot])
+		}
+	}
 	if coverage == nil {
 		c.readFailure, c.readStatus = "unreadable", 0
 		c.creditsStale = true
@@ -1282,6 +1296,9 @@ func (s *State) mergeWindowsLocked(authID, provider string, windows []Window, co
 	for _, w := range windows {
 		if w.Source == "header" && (w.ObservedAt.Before(c.pollAt) || w.ObservedAt.Before(c.planAt)) {
 			continue
+		}
+		if w.Slot != "" && w.Family == "" && !w.Stale {
+			c.noteSlot(w.Slot, w.ObservedAt, false)
 		}
 		if w.Slot != "" && !c.placeSlot(&w, coverage == nil || !coverage.covers(w)) {
 			continue
@@ -1384,6 +1401,11 @@ func (s *State) Observe(u Usage) {
 		windows, bad = readHeaders(provider, u.ResponseHeader, at)
 		if c != nil && len(bad) > 0 && !at.Before(c.pollAt) && !at.Before(c.planAt) {
 			c.invalidate(at, func(w Window) bool { return w.among(bad) })
+			for _, w := range bad {
+				if w.Slot != "" && w.Family == "" {
+					c.noteSlot(w.Slot, at, true)
+				}
+			}
 			s.dirty = true
 		}
 		windows = s.mergeWindowsLocked(u.AuthID, provider, windows, nil)
@@ -2315,6 +2337,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	if r.Blocked {
 		return r
 	}
+	lost := c.lostSlot()
 	// A Claude account's 5-hour window is waited for until it is read, or the provider says the plan
 	// has none; a Codex account's counts only when it has one.
 	needFive := fivePresent || c.Provider == "claude" && !c.Absent[KindFiveHour]
@@ -2322,7 +2345,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	case !offered && c.Unavailable && now.Before(c.NextRetryAfter):
 		r.Tier, r.Reason, r.Code = 2, "cooling down on some model", RankCooling
 		return r
-	case !weeklyPresent && nonweekly && (!needFive || fiveFresh):
+	case !lost && !weeklyPresent && nonweekly && (!needFive || fiveFresh):
 		r.Tier, r.Reason, r.Code = 2, nonweeklyMeasured, RankMeasured
 		return r
 	case !weeklyPresent || !weeklyFresh:
@@ -2330,6 +2353,9 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 		return r
 	case needFive && (!fivePresent || !fiveFresh):
 		r.Tier, r.Reason, r.Code, r.Window = 2, "quota unknown", RankUnknown, KindFiveHour
+		return r
+	case lost:
+		r.Tier, r.Reason, r.Code = 2, "quota unknown", RankUnknown
 		return r
 	case fiveLow:
 		r.Tier, r.Reason, r.Code, r.Window, r.BackAt = 3, "5-hour quota low", RankLow, KindFiveHour, fiveReset

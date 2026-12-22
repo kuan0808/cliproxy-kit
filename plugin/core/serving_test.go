@@ -89,10 +89,26 @@ func TestAProviderWithoutAccountsIsUnserved(t *testing.T) {
 		read       func(s *State)
 		want, stop string
 	}{
-		"both lists read":     {func(s *State) { claude(s); s.UpdateRegistry([]Registered{registered}) }, StopUnserved, StopNoAccount},
-		"no account at all":   {func(s *State) { s.UpdateInventory(nil); s.UpdateRegistry(nil) }, StopUnserved, StopNoAccount},
-		"accounts not read":   {func(s *State) { s.UpdateRegistry([]Registered{registered}) }, StopUnchecked, StopNoOffer},
-		"registry not read":   {claude, StopUnchecked, StopNoOffer},
+		"both lists read":   {func(s *State) { claude(s); s.UpdateRegistry([]Registered{registered}) }, StopUnserved, StopNoAccount},
+		"no account at all": {func(s *State) { s.UpdateInventory(nil); s.UpdateRegistry(nil) }, StopUnserved, StopNoAccount},
+		"accounts not read": {func(s *State) { s.UpdateRegistry([]Registered{registered}) }, StopUnchecked, StopNoOffer},
+		"registry not read": {claude, StopUnchecked, StopNoOffer},
+		"accounts withheld": {func(s *State) {
+			claude(s)
+			s.UpdateRegistry([]Registered{registered})
+			s.InvalidateInventory()
+		}, StopUnchecked, StopNoOffer},
+		"an account listed twice": {func(s *State) {
+			claude(s)
+			s.UpdateRegistry([]Registered{registered})
+			s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "a", Provider: "claude"}})
+		}, StopUnchecked, StopNoOffer},
+		"withheld, then taken as empty": {func(s *State) {
+			claude(s)
+			s.UpdateRegistry(nil)
+			s.InvalidateInventory()
+			s.UpdateInventory(nil)
+		}, StopUnserved, StopNoAccount},
 		"registry unanswered": {func(s *State) { claude(s); s.UpdateRegistry([]Registered{registered}); s.RegistryUnanswered() }, StopUnchecked, StopNoOffer},
 		// The proxy can still run the model, so no surface may call it unavailable.
 		"served by another provider": {func(s *State) {

@@ -201,7 +201,7 @@ func (s *State) servingLimitsLocked(provider, model string, now time.Time, limit
 func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, complete bool) {
 	rows = []ServingRow{}
 	complete = key != "" && provider != ""
-	seen := s.inventoryLoaded && s.registry != nil && !s.registryUnread
+	seen := s.inventory != nil && s.registry != nil && !s.registryUnread
 	for id, info := range s.inventory {
 		if info.Provider != provider {
 			continue
@@ -249,6 +249,11 @@ func combinedLimits(group []*Cred, provider, model string, now time.Time) *Cred 
 		}
 		if c.planAt.After(combined.planAt) {
 			combined.planAt = c.planAt
+		}
+		for slot, r := range c.slots {
+			if r.Lost || !r.At.Equal(combined.slots[slot].At) {
+				combined.noteSlot(slot, r.At, r.Lost)
+			}
 		}
 		for kind := range c.Absent {
 			if provider != "codex" || latest == nil || !c.pollAt.Before(latest.pollAt) {

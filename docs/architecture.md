@@ -510,6 +510,10 @@ family cannot carry is a limit of its own that is not shown. Two entries of one 
 usage answer make that family illegible. In headers, where a WebSocket turn can spell a family two
 ways, the later reset stands, then the higher use, and two different lengths make it illegible.
 
+A shared Codex limit lost this way leaves its account's quota unknown, whatever the limits beside it
+say, unless one of those is used up. That outlasts a restart and ends when an answer reads that
+slot or rules it out.
+
 An answer that gives no figure and withdraws no window it always names is `unreadable`: every last
 reading and the Codex credits stay, marked stale. Transport errors and HTTP failures leave those
 readings to age from their original timestamps. A late response cannot replace or withdraw a newer
