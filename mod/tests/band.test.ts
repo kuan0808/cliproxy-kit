@@ -4161,7 +4161,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 for (const [lang, last, next, caption, stop] of [
   ['en', 'Last', 'Next', '30-day · 97% used · stale · 40m ago · resets in 3h 20m', 'All resting'],
   ['zh-TW', '上一輪', '下一輪', '30 天 · 已用 97% · 資料過時 · 40 分鐘前 · 3 小時 20 分後重設', '全部暫停'],
-  ['zh-CN', '上一轮', '下一轮', '30 天 · 已用 97% · 数据过期 · 40 分钟前 · 3 小时 20 分后重置', '全部暂停'],
+  ['zh-CN', '上一轮', '下一轮', '30 天 · 已用 97% · 数据过时 · 40 分钟前 · 3 小时 20 分后重置', '全部暂停'],
   ['ru', 'Последний', 'Следующий', '30 дней · 97% исп. · устарело · 40 мин назад · сброс через 3 ч 20 мин', 'Все на паузе'],
 ] as const) for (const surface of ['desktop', 'terminal'] as const) {
   test(`${surface} ${lang} keeps the actual account and limiting reading while busy`, async ($, on) => {

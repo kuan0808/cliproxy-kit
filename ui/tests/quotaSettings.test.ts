@@ -364,6 +364,10 @@ const plugin = (async (input: string | URL | Request, init?: RequestInit) => {
 
 /** Lets timers (the 250 ms checks) and the answers they wait on run. */
 const settle = (ms = 400) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const settleUntil = async (text: string, limit = 20000) => {
+  const end = Date.now() + limit;
+  while (!document.body.textContent?.includes(text) && Date.now() < end) await settle(100);
+};
 
 const byText = (root: ParentNode, text: string, selector = 'button') =>
   [...root.querySelectorAll<HTMLElement>(selector)].find((el) => el.textContent?.trim() === text);
@@ -2266,7 +2270,7 @@ describe('Leaving the page while a save is unresolved', () => {
       expect(document.body.textContent).toContain('Checking…');
       expect(byText(document, 'Settings●Unsaved changes')).toBeFalsy();
       expect(leaving()).toBe(true);
-      await settle(9600);
+      await settleUntil('Couldn’t confirm the change.');
       expect(document.body.textContent).toContain('Couldn’t confirm the change.');
       expect(leaving()).toBe(true);
     } finally {
@@ -2281,7 +2285,7 @@ describe('Leaving the page while a save is unresolved', () => {
       expect(document.body.textContent).toContain('Saved. Waiting for the proxy.');
       expect(leaving()).toBe(false);
       // The plugin takes longer than every automatic check to load the file it holds.
-      await settle(9600);
+      await settleUntil('Couldn’t confirm the change.');
       expect(document.body.textContent).toContain('Couldn’t confirm the change.');
       expect(leaving()).toBe(false);
       readsDown = true;

@@ -158,7 +158,7 @@ the draft, so saving writes them back.
 > `anthropic-beta-strip`, `payload`, `oauth-model-alias` and `server-side-fallback` change a
 > request after its account is picked, where quota-pilot cannot see it, and can make a covered
 > request draw on a model or context size no rule names. See
-> [Payer rules](architecture.md#payer-rules).
+> [Extra usage rules](architecture.md#payer-rules).
 
 ### Band settings
 

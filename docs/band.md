@@ -24,7 +24,7 @@ Cards while Claude waits, one line while it works:
 | Control | What it does |
 | --- | --- |
 | **Switch account** or **Change model** | Choose another account, or choose a provider and model. |
-| `Prefer` | With a [manual payer rule](architecture.md#manual-extra-usage), prefer the named account for the next standard main turn only. Claude may charge for extra usage. Pressing sends no turn and moves no session. The choice expires in 10 minutes. |
+| `Prefer` | With a [manual extra usage rule](architecture.md#manual-extra-usage), prefer the named account for the next standard main turn only. Claude may charge for extra usage. Pressing sends no turn and moves no session. The choice expires in 10 minutes. |
 | `Use <model>` / `Keep current model` | In the [question](#choosing-another-provider) when the requested model is used up: send future turns to that Codex model, or keep the current model for this episode. |
 | **Back to requested model** | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](configuration.md#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. It finishes even if the proxy stops answering. |

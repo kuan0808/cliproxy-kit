@@ -156,6 +156,6 @@ Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
 2. 在 Codex 輸入 `/experimental`，開啟 **Custom status line**，然後重新開啟 Codex。
 3. 輸入 `/statusline`，選 **Choose a status line provider**，再選 **Quota Pilot**。
 
-Codex 大約每秒讀一次狀態列。每段對話平時每 10 秒查一次，切換帳號、更換模型或一輪結束後會立即重查。連線失敗時，狀態列只保留同一台 proxy 和同一段對話的讀數，並標示過期。金鑰遭拒、失去對話權限或回應格式錯誤時，會清除帳號。金鑰遭拒後仍每 10 秒重試一次。Codex 的 `notify` 和 hook 都不會改動。沒有開啟實驗設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再執行 `setup remove --codex`。
+Codex 大約每秒讀一次狀態列。每段對話平時每 10 秒查一次，切換帳號、更換模型或一輪結束後會立即重查。連線失敗時，狀態列只保留同一台 proxy 和同一段對話的讀數，並標示過時。金鑰遭拒、失去對話權限或回應格式錯誤時，會清除帳號。金鑰遭拒後仍每 10 秒重試一次。Codex 的 `notify` 和 hook 都不會改動。沒有開啟實驗設定、Codex 版本較舊或用 `codex exec` 時，什麼都不顯示，`show` 和 `watch` 照常可用。要移除時，在 `/statusline` 選回預設，再執行 `setup remove --codex`。
 
 </details>

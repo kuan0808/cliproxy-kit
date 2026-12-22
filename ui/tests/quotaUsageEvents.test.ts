@@ -423,7 +423,7 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     {
       en: 'switched to k•••: d••• 5-hour quota low; moved while idle',
       'zh-TW': '切換到 k•••：d••• 5 小時額度偏低，閒置時切換',
-      'zh-CN': '切换到 k•••：d••• 5 小时额度偏低，闲置时切换',
+      'zh-CN': '切换到 k•••：d••• 5 小时额度偏低，空闲时切换',
       ru: 'переключено на k•••: 5-часовая квота d••• на исходе; во время простоя',
     },
   ],

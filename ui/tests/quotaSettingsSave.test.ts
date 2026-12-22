@@ -44,6 +44,10 @@ const requests: { path: string; tag: string | null; redirect?: RequestRedirect }
 let readStatus = 200;
 let editor: PolicyEditor;
 const settle = (ms = 350) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const settleUntil = async (text: string, limit = 20000) => {
+  const end = Date.now() + limit;
+  while (!document.body.textContent?.includes(text) && Date.now() < end) await settle(100);
+};
 const text = () => document.body.textContent ?? '';
 
 beforeAll(async () => {
@@ -586,7 +590,7 @@ test('a lost reply stops after twelve checks, then Check again only reads', asyn
   const page = await save();
   try {
     const before = schemaReads;
-    await settle(9600);
+    await settleUntil('Couldn’t confirm the change.');
     expect(schemaReads - before).toBe(12);
     expect(text()).toContain('Couldn’t confirm the change');
     expect(!!button('Save')).toBe(false);
