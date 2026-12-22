@@ -903,8 +903,10 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   carry a quota verdict. A duplicate's `counted_under` names the representative row's `id`.
 - `accounts` counts rows marked `serving`. Sign-ins with no usable identity count separately
   even when they add nothing to `known_scopes`. A gap or contradiction in membership leaves
-  `status` at `unchecked` and `health` at `unknown`. A complete list with no match is `unserved`,
-  also when the proxy holds no account of the provider.
+  `status` at `unchecked` and `health` at `unknown`. An API key written in the proxy's config is
+  such a gap for good: the registry names its models and the account list never holds it, so those
+  models stay `unchecked` for its provider. A complete list with no match is `unserved`, also when
+  the proxy holds no account of the provider.
   `health` covers account-wide limits and the requested Claude model's weekly limit.
   It excludes named Codex family limits. For a nonempty `checked` set, `exhausted` requires
   a fresh zero on an applicable limit for every serving account. Low quota, rest, cooldown
