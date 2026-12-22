@@ -18,7 +18,7 @@ filter, the search and the window you look at, and it opens as you left it.
   Claude's extra usage line shows its state and age before you pick a model. The monthly limit,
   used amount and balance appear only when reported, in the reported currency. A last known
   reading may be stale. Claude may still charge after included quota runs out even with both
-  permissions off. **Edit permissions** opens Settings.
+  permissions off. **Edit extra usage permissions** opens Settings.
   A weekly estimate can still show headroom after
   the 30-day limit runs out. A fresh zero on a shared limit rules
   that account out for switches and fallback offers. If every account

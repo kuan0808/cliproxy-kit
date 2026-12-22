@@ -33,7 +33,7 @@ Cards while Claude waits, one line while it works:
 
 **Identify this client.** After a successful Claude turn, open **Switch account** or **Change model** and choose
 **Identify this client**. Match the reference in [Settings](configuration.md#claude-extra-usage).
-This works before the first rule. Shared conversations cannot identify a single owner.
+This works before the first rule. Shared sessions cannot identify a single owner.
 
 **Prefer** appears between turns for a verified client with permission for every named model
 on one account. The accounts serving the model must have used up their included quota.

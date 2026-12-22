@@ -167,7 +167,7 @@ The band's settings are in Claude Code's `/config`, and asked for when it is ins
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Suggest a handoff at (% of context) (`handoffAt`) | `60` | Context used, in percent, at which the row suggests a handoff. `0` never suggests it. |
-| Ask before a switch above (tokens) (`confirmColdAbove`) | `100000` | Conversation size, in tokens, from which a switch or route picked while the cache is warm says first what it costs. `0`: any size. |
+| Ask before a switch above (tokens) (`confirmColdAbove`) | `100000` | Session size, in tokens, from which a switch or route picked while the cache is warm says first what it costs. `0`: any size. |
 
 Costs are Anthropic's and OpenAI's API list prices, for comparison: a subscription is not billed per
 token. A model without a known price shows tokens only.

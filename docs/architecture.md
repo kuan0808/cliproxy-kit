@@ -1392,8 +1392,11 @@ was minted for: a rotated key mints a new one and leaves rules naming the old on
 lives only in the saved state, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
 pool or listing shows the scope or its hash.
 
-In Settings, **Claude extra usage** offers **Add rule** even with no rows. Match the verified
-client reference from **Identify this client** or `quota-session identify` explicitly.
+In Settings, **Claude extra usage** offers **Add rule** even with no rows. A new rule's empty field
+says what to choose once it was left. **Save** then marks every empty field and goes to the first.
+Models, accounts and clients show by name, with the end of the code only where two names are equal.
+Match the verified client reference from **Identify this client** or `quota-session identify`
+explicitly.
 Select the exact registered Claude model and verified account. If a lookup fails, retry or
 disable or remove a rule. Enabling a permission requires both lookups. Changing the model, account or
 selector clears both permissions. Enabling either attests authority for possible charges from
@@ -1733,7 +1736,7 @@ no redirect, and a loopback address reached without `http_proxy`.
   answer is unconfirmed. Check again with `show`. No automatic resend follows a lost reply.
 
 It cannot approve a provider change, route or transfer. The status line below is read-only. A session it cannot read shows
-only `No linked reply yet`, or that several clients share the conversation. An applied switch touches
+only `No linked reply yet`, or that several clients share the session. An applied switch touches
 `~/.cache/cliproxy-kit/session-switched`, an empty file, for the status line.
 
 With `QUOTA_SESSION_PROJECT=1`, and only then, `show`, `watch` and `switch` also name the session's
@@ -1826,10 +1829,12 @@ One HTML file, built from `ui/` with the panel's own styles and components (MIT,
 frame; only the panel's origin may frame it (`frame-ancestors 'self'`). It uses the management
 key the panel saved when "remember password" was ticked, else one typed into the page and kept for
 the tab; a refused key is not retried, since five wrong keys ban the address for 30 minutes. It
-follows the panel's theme, language and width.
+follows the panel's theme, language and width. On a phone every control is at least 44 px either
+way, and fields use 16 px text, so that Safari does not zoom into one.
 
 The page is titled Quota Pilot. One line under the title says how many sessions are in use, how many
-accounts need attention or rest, and how old the snapshot is; beside it, **Refresh**. Below are the
+accounts need attention or rest, and how old the snapshot is; beside it, **Refresh**. A refresh that
+failed says so until a later read of the page succeeds or the key changes. Below are the
 four views as tabs (Ledger, Usage, Forecast, Settings), the provider filter and the search. The
 selected limit follows links between Ledger, Usage and Forecast. The page keeps ordinary view,
 provider, window, Usage period and Forecast detail choices in `quota-pilot.uiState`.
@@ -1846,13 +1851,16 @@ a [forecast](#quota-left-over-time) show when they run out at the 24-hour pace (
 or that they last the week, and a week whose 24-hour pace has `unknown` (other than `no_reading`)
 says its run-out is unknown. Selecting that line opens the Forecast for the window. A search
 that hides accounts also hides the line. Each account row shows future resets as a countdown
-under a day or a date beyond it, with the other form on hover. With fewer than two accounts
+under a day or a date beyond it, with the other form on hover. A stale reading without a reset time
+says that its reset is unknown, as after a 5-hour reset that passed unread; a fresh one without a
+reset time says that no reset is pending. With fewer than two accounts
 shown there is no total row. A provider with one account has its run-out line in that
 account's row. The footer lists the active replacement rules. Beside a rule from one Claude
 model to another, one caveat says when `upstream.claude.model-level-cooling` is off or could not
 be read.
 
-A model chosen above the cards (every model the provider's accounts registered, from the
+Until a model is chosen above the cards, **Next account** stands beside the list it names. A model
+chosen there (every model the provider's accounts registered, from the
 management snapshot) heads the Ledger with its likely pick, read from the model snapshot's
 [preview](#serving-accounts) each time the snapshot is: the account a new session likely gets
 and why, against the account ranked after it (the deciding reading or reset), or why the plugin
@@ -1878,9 +1886,10 @@ snapshot adds the latest Claude `extra_usage` once per seat on its representativ
 using the same reading as the serving row. This needs no model selection. The plain snapshot,
 logs, exports and clients receive no monthly amounts. State, age and freshness are separate.
 When the answer supplies the figures, the row shows the monthly limit, used and remaining
-amounts in the reported currency alongside that state and age. The figures live only in memory
-and the page. Claude can charge for a request once included quota runs out, even with no
-payer preference.
+amounts in the reported currency alongside that state. The line, like the one for a Codex account's
+credits, gives its age only when it differs from the account's or the reading is stale. The figures
+live only in memory and the page. Claude can charge for a request once included quota runs out, even
+with no payer preference.
 
 Usage offers the provider, individual accounts and all providers. A longer list uses one
 selector. The live cards and the dated activity report are independent. Without a logged
@@ -1894,7 +1903,9 @@ cards link to each provider's windows. The combined split covers weeks. A bar's
 figures show while it is pointed at or has the keyboard's focus, and stay in the page while it is
 picked; picking it again, or Escape, lets it go. The cards read the accounts the proxy holds now:
 one it no longer holds still counts in the chart and the table, and a note under the chart names
-it. Details explains exclusions. Token composition is folded below.
+it. Details explains exclusions. Token composition is folded below. With more than seven bars, a
+chart prints the first, the last and every fifth time or date, so that none covers the next. The
+table's Tokens layout keeps two figure columns, as on a phone, until the table is 900 px wide.
 
 Where more than one provider is known, a switch before the chips turns Usage to the sessions that
 crossed providers. It reads the report of every provider over the current week or the last 7 or 30
@@ -1971,12 +1982,14 @@ manual switch menu is independent of this list. Both lists reorder by
 dragging an item's handle or by its arrow buttons, named for the item and direction; focus stays
 on the moved item's same arrow, or its other one at an end,
 and a live region always in the page announces the new place. **Undo**, **Discard** and **Reset draft to defaults** affect only the draft.
+Local tools, which shows nothing of the draft, does not offer the reset.
 The Settings tab marks unsaved edits. Leaving asks first until the file is known to hold the
 draft, even while a save waits for its reply. During a save the result replaces the unsaved label. Other views carry the same status and a way back.
 The other views continue to show what runs. Search highlights matching settings.
 The Ledger's footer and its likely pick open Settings, the latter on the
 chosen model; **Plugin settings** still opens the panel's own page and, since leaving through it
-fires no `beforeunload`, asks first in the same cases.
+fires no `beforeunload`, asks first in the same cases. A control that a link opens stays in view
+while the cards above it load, until the reader scrolls, presses or types.
 
 **Quota and waiting** groups freshness and the five-hour floor, independent idle settings,
 retry and rest, and the model's context limit. Each number shows its unit, its effect or the
@@ -1989,7 +2002,7 @@ link focuses the first problem in field order, switching section or model as nee
 card uses the selected model and gives the draft's and the running limit with their source from
 `preview.context` and `preview.running.context`; emptying the field or **Use the built-in size** takes the
 model's key out of `context_lengths` (inherit), other models' own limits are listed with the same
-action, and a conversation size to check is sent as `input_tokens` with optional `max_output` to show how far it fits or runs
+action, and a session length to check is sent as `input_tokens` with optional `max_output` to show how far it fits or runs
 over (`need_tokens`). The page's search box on Settings searches every setting by its words or
 key: a result button opens its section, focuses the field and announces it, and a setting this
 page cannot change says why instead: a model's setting while no model is registered or the
@@ -2018,9 +2031,8 @@ clients preserves unfinished local input. A copy confirmation is temporary and l
   one `env` key `CLAUDE_CODE_PROMPT_CACHE_TTL` as a JSON fragment to merge into
   `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`), with how to take it out. The handoff note's prompt says where a file of
   the reader's goes (`quota-band/handoff-prompt.md`) and how to undo it. A last
-  part says how to connect with `scripts/connect-claude-code.sh` and check it, and how to go back
-  to a direct sign-in, with the settings of the script's to restore (the cache,
-  `ENABLE_TOOL_SEARCH`, `ENABLE_CLAUDEAI_MCP_SERVERS` and marketplace `autoUpdate`).
+  line points to the README: its step 3 to connect, then `/quota` to check, and its
+  **Update and uninstall** to go back to a direct sign-in.
 - **Agents' quota query.** Models from those the providers registered, none for the accounts
   alone; a floor, empty for no verdict and 0 a floor of its own; and a window, the week (schema 1)
   or a schema 2 window. `poolWindows` adds observed canonical durations, families and calendar
@@ -2063,7 +2075,8 @@ settings and the server port.
 
 A changed file or precondition failure never triggers another write. Compare the base, draft
 and latest values. Keep edits to separate fields, including individual model keys, and ask
-about each field changed differently on both sides. Each provider order, replacement list or
+about each field changed differently on both sides, naming accounts, models and clients as the
+cards do. Each provider order, replacement list or
 payer list is a unit. Combining rows by position could grant permission to a different caller.
 Drop obsolete undo history on rebase. Saving the reviewed draft requires a fresh press.
 
@@ -2155,7 +2168,9 @@ and recent results and clears on a fresh decision. A narrow band can say
 and stayed-note dismissals, including while `/model` suspends the route, while the eight most
 recent other keys are kept.
 
-The quota cards are the account's windows, each with its reset (`view.ts`, `quota`):
+The quota cards are the account's windows, each with its reset (`view.ts`, `quota`). A stale reading
+without a reset time, and a direct login's reset time that has passed, say `reset unknown`; a fresh
+reading without one says `no reset pending`:
 
 - **5-hour**, unless its reading is missing and the snapshot's `absent` names `5h`, or, on a
   direct login, Claude Code has reported limits without one. Without a known absence, an unread
