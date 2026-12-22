@@ -1392,8 +1392,9 @@ was minted for: a rotated key mints a new one and leaves rules naming the old on
 lives only in the saved state, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
 pool or listing shows the scope or its hash.
 
-In Settings, **Claude extra usage** offers **Add rule** even with no rows. A new rule's empty field
-says what to choose once it was left. **Save** then marks every empty field and goes to the first.
+In Settings, **Claude extra usage** offers **Add rule** even with no rows. An empty field of a
+new rule, or the account a changed model emptied, says what to choose once it was left. **Save**
+then marks every empty field and goes to the first.
 Models, accounts and clients show by name, with the end of the code only where two names are equal.
 Match the verified client reference from **Identify this client** or `quota-session identify`
 explicitly.

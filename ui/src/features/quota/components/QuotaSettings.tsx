@@ -21,6 +21,7 @@ import { inPickOrder, modelChoice, parseModelChoice, previewedSession } from '..
 import { fallbackSource, rankParts, sessionOption, type NameOfRow } from '../pickText';
 import { usePayerSelectors } from '../hooks/usePayerSelectors';
 import { keepInPlace } from '../keepInPlace';
+import { searchText } from '../searchText';
 import { settingsNotice } from '../settingsNotice';
 import * as drafts from '../settingsDraft';
 import { failureText, modelName } from '../usageFormat';
@@ -297,12 +298,10 @@ export function QuotaSettings({
       why: '',
     })),
   ];
-  const query = search.trim().toLowerCase();
+  const query = searchText(search);
   const hits = query
     ? findings.filter((finding) =>
-        [finding.label, finding.help, finding.key].some((text) =>
-          text.toLowerCase().includes(query)
-        )
+        [finding.label, finding.help, finding.key].some((text) => searchText(text).includes(query))
       )
     : [];
 
@@ -685,8 +684,8 @@ function Editor({
 type OnMove = (list: string, name: string, from: number, to: number, length: number) => void;
 
 const matches = (search: string, ...texts: string[]) => {
-  const q = search.trim().toLowerCase();
-  return q !== '' && texts.some((text) => text.toLowerCase().includes(q));
+  const q = searchText(search);
+  return q !== '' && texts.some((text) => searchText(text).includes(q));
 };
 
 /** How a provider's equally ready accounts rank, and the pick the draft gives. */

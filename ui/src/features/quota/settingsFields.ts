@@ -267,8 +267,9 @@ export const emptyPayerFields = (policy: Effective) =>
   );
 
 /**
- * The problems to show now: an empty field of a new rule is no mistake while the owner has yet to
- * leave it (`waiting`), so what the compiler says of it waits as well.
+ * The problems to show now: an empty field of a new rule, or one the page itself emptied, is no
+ * mistake while the owner has yet to leave it (`waiting`), so what the compiler says of it waits as
+ * well.
  */
 export function shownProblems(
   byField: Map<string, QuotaPilotPolicyProblem[]>,

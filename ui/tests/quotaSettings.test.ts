@@ -1739,6 +1739,35 @@ describe('the finder reaches any setting from the search', () => {
     page.unmount();
   });
 
+  test('help text is found by a number and its unit as they are typed', async () => {
+    const page = await openSettings();
+    const typed = (text: string) =>
+      page.run(() => {
+        const search = document.querySelector<HTMLInputElement>('input[name="search"]')!;
+        search.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          search,
+          text
+        );
+        search.dispatchEvent(new Event('keyup', { bubbles: true }));
+      });
+    await typed('10 seconds');
+    expect(Boolean(byText(document, 'Quota and waiting · Rest after two failures within'))).toBe(
+      true
+    );
+    expect(document.body.textContent).not.toContain('No setting matches');
+    await typed('10 parsecs');
+    expect(document.body.textContent).toContain('No setting matches');
+    try {
+      await act(() => i18n.changeLanguage('zh-TW'));
+      await typed('25 分鐘');
+      expect(Boolean(byText(document, '額度和等待 · 多久讀一次額度'))).toBe(true);
+    } finally {
+      await act(() => i18n.changeLanguage('en'));
+    }
+    page.unmount();
+  });
+
   test('the transfer mode is found and takes focus', async () => {
     const page = await mount(createElement(searched('providers', () => {})));
     await settle(700);
@@ -2089,6 +2118,55 @@ describe('Claude extra usage in Settings', () => {
     expect(writes()).toEqual([]);
     page.unmount();
   });
+
+  test.each(['saved', 'new'])(
+    'a model change that empties the account of a %s rule marks it only once left or saved',
+    async (kind) => {
+      payerSupport = true;
+      if (kind === 'saved') payerRows = [runningRule()];
+      const page = await openSettings();
+      await findPayers(page);
+      if (kind === 'new') {
+        await page.run(() => byText(document, 'Add rule')!.click());
+        await page.run(() => choose(payer('model'), FABLE));
+        await settle();
+        await page.run(() => payer('account_reference').focus());
+        await page.run(() => choose(payer('account_reference'), 'acc_lab'));
+        await page.run(() => payer('payer_scope').focus());
+        await page.run(() => choose(payer('payer_scope'), selector));
+      }
+      const account = () => payer('account_reference') as HTMLSelectElement;
+      const changeModel = async (model: string) => {
+        await page.run(() => payer('model').focus());
+        await page.run(() => choose(payer('model'), model));
+        await settle(400);
+        expect(account().value).toBe('');
+      };
+      const missing = [['0-account_reference', 'Choose an account.']];
+      await settle(400);
+      expect(account().value).toBe('acc_lab');
+      expect(marked()).toEqual([]);
+
+      await changeModel('claude-opus-5-5');
+      expect(marked()).toEqual([]);
+      await page.run(() => account().focus());
+      expect(marked()).toEqual([]);
+      await page.run(() => account().blur());
+      expect(marked()).toEqual(missing);
+      // The account was empty and marked already: another model does not take that back.
+      await changeModel(FABLE);
+      expect(marked()).toEqual(missing);
+
+      await page.run(() => choose(account(), 'acc_lab'));
+      await changeModel('claude-opus-5-5');
+      expect(marked()).toEqual([]);
+      await page.run(() => byText(document, 'Save')!.click());
+      expect(marked()).toEqual(missing);
+      expect(document.activeElement?.id).toBe(account().id);
+      expect(writes()).toEqual([]);
+      page.unmount();
+    }
+  );
 
   test('removing a rule keeps the ones after it unmarked, and leaving Settings marks nothing', async () => {
     payerSupport = true;

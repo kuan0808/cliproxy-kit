@@ -1489,6 +1489,19 @@ describe('days, totals and texts that follow what is known', () => {
     expect(projectRow).not.toContain('>3.0%<');
   });
 
+  test('a project and a session whose names hold no-break spaces are found as typed', () => {
+    const named = report({
+      projects: projects.map((p) => ({
+        ...p,
+        name: p.name === 'cliproxy-kit' ? 'Kit\u00a0lab' : p.name,
+        sessions: p.sessions.map((x, i) => (i ? x : { ...x, title: 'Rest\u00a010 s' })),
+      })),
+    });
+    for (const search of ['kit lab', 'rest 10 s'])
+      expect(render({ search, state: ready(named) })).toContain('projectName">Kit\u00a0lab');
+    expect(render({ search: 'kit bench', state: ready(named) })).not.toContain('projectName">');
+  });
+
 
 });
 

@@ -10,6 +10,7 @@ import type {
   QuotaPilotUsageLeg,
   QuotaPilotUsageSession,
 } from '@/types';
+import { searchText } from './searchText';
 import { isWindowRange } from './usageFormat';
 
 /** One provider that answered a crossing session at least once. */
@@ -66,7 +67,7 @@ function unread(usage: QuotaPilotUsage, session: QuotaPilotUsageSession, provide
  * for or served on; with `search`, those whose title, id or project holds it.
  */
 export function crossings(usage: QuotaPilotUsage, provider: string, search = ''): Crossing[] {
-  const query = search.trim().toLowerCase();
+  const query = searchText(search);
   const out: Crossing[] = [];
   for (const project of usage.projects) {
     for (const session of project.sessions) {
@@ -75,7 +76,7 @@ export function crossings(usage: QuotaPilotUsage, provider: string, search = '')
         continue;
       if (
         query &&
-        ![session.title, session.id, project.name].some((s) => s.toLowerCase().includes(query))
+        ![session.title, session.id, project.name].some((s) => searchText(s).includes(query))
       )
         continue;
       const served: CrossingProvider[] = [];

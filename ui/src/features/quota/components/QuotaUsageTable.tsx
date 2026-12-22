@@ -30,6 +30,7 @@ import { getTypeLabel } from '@/utils/providers';
 import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import { useQuotaPilotUsageSession } from '../hooks/useQuotaPilotUsage';
 import { Navigation, useVisitState } from '../visit';
+import { searchText } from '../searchText';
 import { useUsageFocus } from '../usageFocus';
 import {
   averageContext,
@@ -122,7 +123,7 @@ export function UsageTable({
   const [more, setMore] = useVisitState<Record<string, boolean>>('more', {});
   const [detail, setDetail] = useVisitState<string | null>('detail', null);
 
-  const query = search.trim().toLowerCase();
+  const query = searchText(search);
   const [openFor, setOpenFor] = useState(query);
   if (openFor !== query) {
     setOpenFor(query);
@@ -134,9 +135,9 @@ export function UsageTable({
     if (!query) return usage.projects;
     return usage.projects
       .map((project) => {
-        if (projectLabel(t, project.name).toLowerCase().includes(query)) return project;
+        if (searchText(projectLabel(t, project.name)).includes(query)) return project;
         const sessions = project.sessions.filter(
-          (s) => s.title.toLowerCase().includes(query) || s.id.includes(query)
+          (s) => searchText(s.title).includes(query) || s.id.includes(query)
         );
         return { ...project, ...sumRows(sessions), sessions };
       })

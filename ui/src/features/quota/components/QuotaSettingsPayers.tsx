@@ -89,6 +89,14 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
     editor.setWaiting((ids) => [...ids, ...payerFields.map((key) => payerId(rules.length, key))]);
     focus(payerId(rules.length, 'model'));
   };
+  const change = (index: number, next: PayerRule) => {
+    const { model, account_reference } = rules[index];
+    replace(rules.map((item, i) => (index === i ? next : item)));
+    if (next.model !== model && payerText(account_reference) !== '') {
+      const account = payerId(index, 'account_reference');
+      editor.setWaiting((ids) => (ids.includes(account) ? ids : [...ids, account]));
+    }
+  };
   /** The rules after a removed one move up a place, and so do their fields nobody left. */
   const remove = (index: number) => {
     replace(rules.filter((_, i) => i !== index));
@@ -144,7 +152,7 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
               rule={rule}
               snapshot={snapshot}
               listing={listing}
-              change={(next) => replace(rules.map((item, i) => (index === i ? next : item)))}
+              change={(next) => change(index, next)}
               remove={() => remove(index)}
             />
           ))}
@@ -168,7 +176,7 @@ function Rule({
 }: {
   index: number;
   problems: Props['problems'];
-  /** The fields nobody left yet, and what to do when one is left. */
+  /** The fields nobody left since they became empty, and what to do when one is left. */
   waiting: string[];
   leave: (id: string) => void;
   running: PayerRule[] | null;

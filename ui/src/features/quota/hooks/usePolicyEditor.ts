@@ -30,7 +30,10 @@ export interface PolicyEditor {
   conflict?: drafts.Difference;
   resolve: (useSaved: boolean) => void;
   dirty: boolean;
-  /** Ids of a new rule's fields nobody left yet: one still empty is not called a mistake. */
+  /**
+   * Ids of the fields of a new rule, and of those the page itself emptied, that nobody left yet:
+   * one still empty is not called a mistake.
+   */
   waiting: string[];
   setWaiting: (next: (ids: string[]) => string[]) => void;
   /** The plugin's check of the whole draft, null until it answers for this draft. */

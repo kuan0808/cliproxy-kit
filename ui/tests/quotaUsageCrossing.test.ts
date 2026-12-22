@@ -245,6 +245,15 @@ describe('sessions across providers', () => {
     expect(crossings(usage, 'all', 'matcher')).toHaveLength(0);
   });
 
+  test('a title holding no-break spaces and word joiners is found by the words as typed', () => {
+    const named = structuredClone(usage);
+    for (const project of named.projects)
+      for (const session of project.sessions)
+        if (session.id === 's-cross') session.title = 'Rest\u00a010\u00a0\u2060分鐘';
+    expect(crossings(named, 'all', 'rest 10 分鐘')).toHaveLength(1);
+    expect(crossings(named, 'all', 'rest 11')).toHaveLength(0);
+  });
+
   test('by provider stays the default view, the switch offered where more than one provider is known', async () => {
     const host = render({ view: undefined });
     expect(host.querySelector('[data-session="s-cross"] ol')).toBeNull();

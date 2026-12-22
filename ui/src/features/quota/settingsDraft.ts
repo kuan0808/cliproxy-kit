@@ -330,7 +330,10 @@ export interface DraftHistory {
   /** What the draft started from: the running policy or the editable rejected file. */
   base: Effective;
   draft: Effective;
-  /** Ids of the draft's new rule fields nobody left yet: one still empty is not called a mistake. */
+  /**
+   * Ids of the fields of a new rule, and of those the page itself emptied, that nobody left yet:
+   * one still empty is not called a mistake.
+   */
   waiting: string[];
   /** Earlier drafts, the latest last: undo takes them back one at a time. */
   past: { draft: Effective; waiting: string[] }[];
