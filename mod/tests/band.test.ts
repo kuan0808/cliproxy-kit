@@ -1158,7 +1158,7 @@ for (const [lang, floor, said] of [
   ['en', 12.5, 'accounts that have used over 87.5% of their 5-hour quota'],
   ['en', 99.99, 'accounts that have used over 0.01% of their 5-hour quota'],
   ['zh-TW', 12.5, '5 小時額度已用超過 87.5% 的帳號'],
-  ['ru', 12.5, 'аккаунты с расходом более 87,5% за 5 ч'],
+  ['ru', 12.5, `аккаунты с расходом более 87,5% за 5${NB}ч`],
 ] as const) {
   test(`the quota pane says in ${lang} what a floor of ${floor}% avoids, with the reader's decimal mark`, async ($, on) => {
     stubSession(on, { ...SNAP, config: { ...SNAP.config, min_five_hour_left_percent: floor } }, { ...LOCAL_ENV, LANG: lang })
