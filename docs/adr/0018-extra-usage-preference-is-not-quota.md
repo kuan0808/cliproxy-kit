@@ -66,7 +66,7 @@ for a peer account.
   model, betas and speed of Claude requests as the client sent them.
 - An extra-derived binding is kept in memory only and never saved: after a restart the session
   chooses afresh. The one saved addition is the selector association, a hash of the caller scope
-  in `state.json`.
+  in the [saved state](../architecture.md#files).
 - Five new reason codes say why the preference did not act
   ([ADR-0007](0007-surfaces-read-codes-not-sentences.md#pick-reason-codes)).
 

@@ -13,7 +13,7 @@ import (
 // Selectors bind each caller scope verified by a Claude main success to a random local name, a
 // selector, one to one: a payer rule then names a principal without holding anything derived from
 // its key. A selector grants nothing by itself, never follows a key that changes, and is never
-// bound again. Only the state file keeps the association, by a hash of the host's caller scope, in
+// bound again. Only the saved state keeps the association, by a hash of the host's caller scope, in
 // SavedSelectors. Management lists the selectors
 // alone, and nothing else shows or writes the scope or its hash.
 type Selectors struct {
@@ -47,7 +47,7 @@ func NewSelectors() *Selectors {
 	return &Selectors{byScope: map[string]*selectorEntry{}, names: map[string]string{}}
 }
 
-// scopeHash is what the state file keeps of a caller scope: never the scope or anything of a key.
+// scopeHash is what the saved state keeps of a caller scope: never the scope or anything of a key.
 func scopeHash(scope string) string {
 	sum := sha256.Sum256([]byte("quota-pilot/selector/v1\x00" + scope))
 	return hex.EncodeToString(sum[:])
@@ -110,7 +110,7 @@ func (x *Selectors) List() []SelectorListing {
 	return out
 }
 
-// SavedSelectors is the association in the state file: each selector with the hash of the caller
+// SavedSelectors is the association in the saved state: each selector with the hash of the caller
 // scope it was minted for and its last request.
 type SavedSelectors struct {
 	Entries []SavedSelector `json:"entries"`

@@ -89,9 +89,10 @@ waiting to be refused itself. It also moves when its session has been idle for
 prompt cache is gone anyway, while its account is no longer one a new session would get: the next
 request goes to the best account at no cost. A session the user switched stays. Except for [extra-derived bindings](#payer-rules) and
 [automatic policy routes](#replacement-orders), which live only in memory, a binding or route
-the proxy chose lives in `state.json` for 24 hours after its last use, and one the user chose for 30
-days, as long as Claude Code keeps a session to resume, so a resumed session keeps its account,
-route and prompt cache. Expiry also clears that binding's retry marks and failure history.
+the proxy chose lives in the [saved state](#files) for 24 hours after its last use, and one the
+user chose for 30 days, as long as Claude Code keeps a session to resume, so a resumed session keeps
+its account, route and prompt cache. Expiry also clears that binding's retry marks and failure
+history.
 
 One decision serves the pick and its explanation (`plugin/core/decision.go`): it reads the state
 as the pick finds it and changes nothing, and the pick then acts on it. The
@@ -538,7 +539,7 @@ Usage scope tooltips, Forecast account lists and mixed-plan notices, and the ban
 text and quota pane. State, plan history and all JSON outputs, including the management and band
 snapshots, Usage, Forecast timelines and the `/pool` and `/pool-v2` documents read by `quota-pool`,
 use underscores in the plan name. The last
-readings survive a restart in `state.json`, marked stale as they age.
+readings survive a restart in the [saved state](#files), marked stale as they age.
 
 The management snapshot keeps the actual Codex duration in seconds, the primary or secondary
 slot and any named family in a usage answer or forwarded headers. Each reading has an opaque
@@ -752,8 +753,8 @@ Over 5 hours the same split runs on the 5-hour readings: each account's running 
 windows of the last day, told apart by the reset each reading names. For an idle account Claude still names a reset, a later one with
 each reading: a window that used nothing and served no request shows as not running.
 
-Each session has one record (`usage/sessions.json`, kept as long as the log and apart from it),
-filled by whichever source knows it. The plugin reads no file of a client's
+Each session has one record ([Files](#files); kept as long as the log and apart from it), filled by
+whichever source knows it. The plugin reads no file of a client's
 ([ADR-0009](adr/0009-quota-pilot-reads-no-claude-code-file.md)): what it knows of a session is
 what its requests, its band and its [companion](#the-terminal-command) say. Its title is the
 current one from the band on any device (the user's rename, else Claude Code's title); until it has
@@ -912,7 +913,7 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   whatever model each serves, not only the answer that gives the row its windows; a sign-in with
   no verified seat has its own. It is evidence beside the included allowance, never part of
   included health or a Switch. The live management response can carry amounts. The pool,
-  band, disk snapshots, log and state file never contain them. A restart, a new login to another
+  band, disk snapshots, log and saved state never contain them. A restart, a new login to another
   organization or a different account clears the reading to `extra_usage_unread`.
 - For display, `extra_usage.amounts` contains `monthly_limit`, `used_credits` and
   `remaining` (limit minus use, floored at zero), in hundredths of the reported `currency`.
@@ -1161,7 +1162,7 @@ A Codex account's `credits` come only from its usage answer: `unlimited` when it
 says so; `some` with the balance when the balance is above 0 and `has_credits` is not false; `none`
 when the balance is 0, `unlimited` is false and `has_credits` is not true; else `unknown`. A
 reading without the object makes it `unknown`; a failed read keeps the last one. They live in
-memory only, never in `state.json`, so after a restart they are `unknown` until the next reading.
+memory only, never in the saved state, so after a restart they are `unknown` until the next reading.
 
 #### Schema 2
 
