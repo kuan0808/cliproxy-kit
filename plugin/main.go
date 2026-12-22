@@ -343,7 +343,7 @@ func usage(raw []byte) ([]byte, error) {
 	state.Observe(core.Usage{
 		RequestID: r.RequestID, Provider: strings.ToLower(r.Provider), Executor: r.ExecutorType, Model: r.Model, ResponseModel: r.ResponseModel,
 		SessionID: r.SessionID, ParentID: r.ParentSessionID,
-		TraceID: r.TraceID, AuthID: r.AuthID, AuthIndex: r.AuthIndex, Failed: r.Failed, StatusCode: r.Failure.StatusCode,
+		TraceID: r.TraceID, SelectionID: r.SelectionID, AuthID: r.AuthID, AuthIndex: r.AuthIndex, Failed: r.Failed, StatusCode: r.Failure.StatusCode,
 		RequestedAt: r.RequestedAt, Input: r.Detail.InputTokens, Output: r.Detail.OutputTokens, Reasoning: r.Detail.ReasoningTokens,
 		CacheRead: r.Detail.CacheReadTokens, CacheCreation: r.Detail.CacheCreationTokens,
 		ResponseHeader: r.ResponseHeaders, TierAsked: tierOf(r.ServiceTier), TierServed: servedTier(r), ClientKey: r.APIKey, Scope: usageScope(r),
@@ -516,6 +516,7 @@ func route(raw []byte) ([]byte, error) {
 		MaxOutput:      requestedOutput(req.SourceFormat, req.Body),
 		Available:      req.AvailableProviders,
 		Identity:       identityOf(req.SourceFormat, callerScope(req.Metadata), req.Headers, req.Body, req.Metadata),
+		Socket:         overSocket(req.Headers),
 		Facts:          requestMode(req.SourceFormat, req.Headers, req.Body),
 	}
 	d := state.Route(in)
@@ -633,6 +634,7 @@ func intercept(raw []byte) ([]byte, error) {
 		Session:        sessionID,
 		Canonical:      canonical,
 		TraceID:        req.TraceID,
+		Socket:         overSocket(req.Headers),
 		Format:         req.SourceFormat,
 		Model:          req.Model,
 		RequestedModel: req.RequestedModel,
@@ -688,6 +690,8 @@ func interceptAfter(raw []byte) ([]byte, error) {
 	if errUnmarshal := json.Unmarshal(raw, &req); errUnmarshal != nil {
 		return nil, errUnmarshal
 	}
+	selection, _ := req.Metadata[pluginapi.SelectionIDMetadataKey].(string)
+	state.NoteSelection(req.RequestID, selection)
 	// What the session itself asked: not a Claude Code subagent's task, nor a side request (a title,
 	// a check), which carries no tools.
 	canonical, _ := req.Metadata["canonical_session_id"].(string)

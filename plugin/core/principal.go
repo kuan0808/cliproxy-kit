@@ -12,7 +12,7 @@ const (
 	PurposeChild   = "child"   // a subagent or a child thread: it names a parent
 	PurposeFork    = "fork"    // a conversation forked from another thread
 	PurposeReview  = "review"  // a Codex review run in the session's thread
-	PurposeSide    = "side"    // a title, a check or a summary beside the conversation: no tools
+	PurposeSide    = "side"    // a title, a check, a summary or a memory beside the conversation
 	PurposeCompact = "compact" // a Codex compact request
 	PurposeUnknown = "unknown" // anything the plugin cannot tell; Reason says why
 )
@@ -23,9 +23,9 @@ const (
 	ReasonNoScope       = "no_scope"       // no caller scope: the host accepted no principal
 	ReasonNoSession     = "no_session"     // no native session the plugin can name
 	ReasonUnknownFormat = "unknown_format" // a client protocol other than Claude Messages or Codex Responses
-	ReasonSocket        = "socket"         // a WebSocket: its frames share one trace
+	ReasonSocket        = "socket"         // a WebSocket frame that does not say what it is, or whose reply cannot be told from another's
 	ReasonConflict      = "conflict"       // the native session signals disagree, or only a cache key names it
-	ReasonNoTools       = "no_tools"       // a Codex request offering no tools: its purpose is unknown
+	ReasonNoTools       = "no_tools"       // a Codex request that neither says what it is nor offers tools
 	ReasonMismatch      = "caller_mismatch"
 )
 

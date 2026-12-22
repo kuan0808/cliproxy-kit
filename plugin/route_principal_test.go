@@ -98,7 +98,7 @@ func (h *pluginHooks) InterceptRequestAfterAuth(_ context.Context, r pluginapi.R
 // usageOf is a host usage record as the plugin ABI hands it over (pluginhost's usage adapter).
 func usageOf(r cliusage.Record) pluginapi.UsageRecord {
 	return pluginapi.UsageRecord{
-		RequestID: r.RequestID, TraceID: r.TraceID, Provider: r.Provider, ExecutorType: r.ExecutorType,
+		RequestID: r.RequestID, TraceID: r.TraceID, SelectionID: r.SelectionID, Provider: r.Provider, ExecutorType: r.ExecutorType,
 		Model: r.Model, Alias: r.Alias, APIKey: r.APIKey, IsNativeKey: r.IsNativeKey, AccessProvider: r.AccessProvider,
 		SessionID: r.SessionID, ParentSessionID: r.ParentSessionID, AuthID: r.AuthID, AuthIndex: r.AuthIndex,
 		ServiceTier: r.ServiceTier, ResponseModel: r.ResponseModel, RequestedAt: r.RequestedAt, Latency: r.Latency,

@@ -51,14 +51,16 @@ type RouteInput struct {
 	InventoryRead  string
 	QuotaRead      string
 	Identity       RouteIdentity
+	Socket         bool // the request is a frame of a WebSocket
 	// Facts is what the request asks of the models it names, read as its interception reads them:
 	// an automatic payer rule may serve the requested model before any replacement.
 	Facts RequestFacts
 }
 
-// RouteDecision sends a request to another model when Handled. Recheck asks for a fresh host
-// account list before establishing, ending or replacing an automatic route. Refresh asks for
-// quota to be read before deciding whether an idle automatic route can end.
+// RouteDecision sends a request to another model when Handled, or to its own model's provider with
+// every account on offer. Recheck asks for a fresh host account list before establishing, ending or
+// replacing an automatic route. Refresh asks for quota to be read before deciding whether an idle
+// automatic route can end.
 type RouteDecision struct {
 	Handled  bool
 	Provider string
@@ -213,6 +215,9 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	w := plan.walk
 	if w.chosen == nil {
 		s.noteLocked(sess, w.note())
+		if in.Socket && s.switchUnservedLocked(sess, from, root) {
+			return RouteDecision{Handled: true, Provider: from, Model: in.RequestedModel, Reason: "account " + switchedReason}
+		}
 		return RouteDecision{}
 	}
 	if !in.Identity.Main() || in.Identity.Root != root || in.Identity.Protocol != from {
@@ -228,6 +233,16 @@ func (s *State) Route(in RouteInput) RouteDecision {
 	// Only this caller's correlated main success commits the route.
 	s.provisional[provisionalOf(in.Identity, in.RequestedModel, sess.Generation)] = provisional{route: to, at: now}
 	return RouteDecision{Handled: true, Provider: to.Provider, Model: to.Model, Reason: to.From + " used up; automatic fallback"}
+}
+
+// switchUnservedLocked tells whether the thread's owner switched its account and no reply has come
+// from the new one yet. Where the host reaches an account over a WebSocket of its own, it keeps a
+// client's socket on the account of its last reply and offers no other: the pick would undo the
+// switch. Naming the provider, with the model unchanged, frees it to offer them all, on a new socket
+// when the turn continues one it holds.
+func (s *State) switchUnservedLocked(sess *session, provider, root string) bool {
+	b := s.bindings[provider+"|"+root]
+	return b != nil && b.Reason == switchedReason && b.AuthID != sess.ServedAuth
 }
 
 // The two stops a fallback rule can carry: no enabled account of its provider serves the target,
@@ -422,6 +437,7 @@ type InterceptInput struct {
 	Session                           string       // Claude Code's own session id
 	Canonical                         string       // the proxy's id of the request's thread of the session, "" when not known
 	TraceID                           string       // id of the inbound HTTP request, shared with its usage records
+	Socket                            bool         // a WebSocket's frame, whose TraceID is its whole connection's
 	Format                            string       // the client's protocol: "claude" for Claude Code, "openai-response" for Codex
 	Model                             string       // the model about to run, after any route
 	RequestedModel                    string       // the model the client asked for
@@ -438,6 +454,43 @@ type InterceptInput struct {
 	Facts     RequestFacts
 }
 
+// traceKey names the request to its usage records: by the trace they share, and for a WebSocket's
+// frame by its own request id, which NoteSelection joins to the pick its records name.
+func (in InterceptInput) traceKey() string {
+	switch {
+	case !in.Socket:
+		return in.TraceID
+	case in.RequestID == "":
+		return ""
+	}
+	return frameKey(in.RequestID)
+}
+
+func frameKey(requestID string) string { return "frame|" + requestID }
+
+// NoteSelection takes the pick a request runs on, as the host names both once the pick is made. Only
+// a WebSocket's frame needs it: its usage record carries the pick's id and its connection's trace.
+func (s *State) NoteSelection(requestID, selectionID string) {
+	if requestID == "" || selectionID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := frameKey(requestID)
+	if _, ok := s.traces[key]; ok {
+		s.selections[selectionID] = key
+	}
+}
+
+// traceKeyLocked is the key of the request a usage record tells of: the frame its pick served, else
+// its trace.
+func (s *State) traceKeyLocked(u Usage) string {
+	if key, ok := s.selections[u.SelectionID]; ok {
+		return key
+	}
+	return u.TraceID
+}
+
 // trace is what Intercept saw of an inbound request, kept for its usage records.
 type trace struct {
 	// At is when the request reached the proxy, from which the client's wait is measured.
@@ -448,11 +501,12 @@ type trace struct {
 	// Compact marks a Codex compact request, after whose failure the proxy leaves the account alone.
 	Compact bool
 	// Thread marks a request whose conversation lives on the account that answers: an Anthropic
-	// message thread, and every Codex request, which continues its conversation where it ran.
+	// message thread, and every Codex request but a side one, which continues its conversation
+	// where it ran.
 	Thread bool
-	// Side marks a Claude Code request without tools beside the conversation: a permission check,
-	// a title or a summary, often on a smaller model. Its turns offer tools, except a thread
-	// continuation, which inherits them.
+	// Side marks a request beside the conversation: a permission check, a title or a summary, often
+	// on a smaller model. Claude Code's carry no tools, where its turns offer them, except a thread
+	// continuation, which inherits them. Codex says it of the request (RouteIdentity.Purpose).
 	Side   bool
 	Tier   string
 	Remote bool
@@ -528,12 +582,18 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 		root = rootFromRaw(in.Session)
 	}
 	generation := s.generationLocked(root)
-	if in.TraceID != "" {
+	key := in.traceKey()
+	if key != "" {
 		claude := in.Format == "claude"
-		s.traces[in.TraceID] = trace{At: now, Model: in.Model, Compact: strings.HasSuffix(in.Path, "/responses/compact"),
-			Thread: in.Thread != "" || !claude, Side: claude && in.Tools == 0 && in.Thread == "", Tier: in.Tier, Remote: in.Remote,
+		side := claude && in.Tools == 0 && in.Thread == "" || !claude && in.Identity.Purpose == PurposeSide
+		tr := trace{At: now, Model: in.Model, Compact: strings.HasSuffix(in.Path, "/responses/compact"),
+			Thread: in.Thread != "" || !claude && !side, Side: side, Tier: in.Tier, Remote: in.Remote,
 			Requested: in.RequestedModel, Client: ClientOf(in.Format), Route: RouteNone, Identity: in.Identity, Generation: generation,
 			Request: in.RequestID}
+		if _, carried := s.traces[key]; carried && in.Socket {
+			tr.Identity.Reason = ReasonSocket // two frames under one id: a reply to it is neither's for sure
+		}
+		s.traces[key] = tr
 	}
 	s.noteExecutionLocked(in, generation, now)
 	defer func() {
@@ -576,9 +636,9 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 				return InterceptDecision{Terminate: true, ErrorCode: threadUnsupported,
 					Message: "message threads are off while this session runs on " + p.route.Model}
 			}
-			if tr, ok := s.traces[in.TraceID]; ok {
+			if tr, ok := s.traces[key]; ok {
 				tr.Route, tr.Provisional = RouteAuto, true
-				s.traces[in.TraceID] = tr
+				s.traces[key] = tr
 			}
 			s.noteRoutedLocked(in)
 			return InterceptDecision{}
@@ -673,12 +733,12 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 			return InterceptDecision{Terminate: true, Message: fmt.Sprintf(
 				"quota-pilot: this session is routed to %s (%s), but %s. %s", r.Provider, r.Model, note, out)}
 		}
-		if tr, ok := s.traces[in.TraceID]; ok {
+		if tr, ok := s.traces[key]; ok {
 			tr.Route = RouteUser
 			if r.Auto {
 				tr.Route = RouteAuto
 			}
-			s.traces[in.TraceID] = tr
+			s.traces[key] = tr
 		}
 		s.noteRoutedLocked(in)
 	}

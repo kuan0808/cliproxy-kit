@@ -255,6 +255,7 @@ type Usage struct {
 	SessionID      string
 	ParentID       string
 	TraceID        string
+	SelectionID    string // the host's id of the pick that chose the account
 	AuthID         string
 	AuthIndex      string
 	Failed         bool
@@ -399,6 +400,8 @@ type State struct {
 	// tell a conversation turn from a side request of the same session; and, once an attempt
 	// answered one, what answered it, so a tool's own record is told from another attempt.
 	traces map[string]trace
+	// selections are the picks WebSocket frames ran on, each to its frame's key in traces.
+	selections map[string]string
 	// provisional holds the local automatic replacements chosen for qualified main turns, until a
 	// turn one served succeeds. In memory only.
 	provisional map[provisionalKey]provisional
@@ -490,6 +493,7 @@ func New(bootID string, now func() time.Time) *State {
 		sessions:    map[string]*session{},
 		routes:      map[string]Route{},
 		traces:      map[string]trace{},
+		selections:  map[string]string{},
 		provisional: map[provisionalKey]provisional{},
 		executions:  map[string]*execution{},
 		selectors:   NewSelectors(),
@@ -1352,7 +1356,8 @@ func (s *State) Observe(u Usage) {
 	supported := Supported(provider)
 	// What the client asked, as Intercept saw it; kept until the request succeeds, as each
 	// upstream attempt reports apart.
-	tr, known := s.traces[u.TraceID]
+	request := s.traceKeyLocked(u)
+	tr, known := s.traces[request]
 	root := RootSession(u.SessionID, u.ParentID)
 	if known && tr.Served.Account != "" {
 		// An attempt already answered the request. The host reports a tool's own tokens (the image
@@ -1364,7 +1369,7 @@ func (s *State) Observe(u Usage) {
 		}
 		// Any other record under an answered request's id is not known to be that request's: the id
 		// was used again, so nothing more is told by it.
-		delete(s.traces, u.TraceID)
+		delete(s.traces, request)
 		tr, known = trace{}, false
 	}
 	if known && !u.Failed {
@@ -1372,11 +1377,11 @@ func (s *State) Observe(u Usage) {
 			x.finished = true
 		}
 		if u.AuthID == "" {
-			delete(s.traces, u.TraceID)
+			delete(s.traces, request)
 		} else {
 			done := tr
 			done.Served = servedBy{Account: u.AuthID, Model: u.Model, Root: root}
-			s.traces[u.TraceID] = done
+			s.traces[request] = done
 		}
 	}
 	// The model the pick named, by which every per-model state is kept: the one Intercept saw after
@@ -2389,6 +2394,11 @@ func (s *State) sweepLocked(now time.Time) {
 	for id, tr := range s.traces {
 		if now.Sub(tr.At) > traceTTL {
 			delete(s.traces, id)
+		}
+	}
+	for id, key := range s.selections {
+		if _, ok := s.traces[key]; !ok {
+			delete(s.selections, id)
 		}
 	}
 	for key, p := range s.provisional {

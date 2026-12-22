@@ -319,9 +319,10 @@ func quotaSession(t *testing.T, url, locale string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// codexFooter is what Codex's footer shows for the thread "same": it asks about once a second, and
-// the first answers can say only that the reading is on its way, so it asks until done accepts one.
-func codexFooter(t *testing.T, url, locale string, done func(string) bool) string {
+// codexFooter is what Codex's footer shows for a thread and the model Codex shows it on: it asks
+// about once a second, and the first answers can say only that the reading is on its way, so it asks
+// until done accepts one.
+func codexFooter(t *testing.T, url, locale, thread, model string, done func(string) bool) string {
 	t.Helper()
 	cmd := quotaSession(t, url, locale, "statusline")
 	in, err := cmd.StdinPipe()
@@ -342,7 +343,7 @@ func codexFooter(t *testing.T, url, locale string, done func(string) bool) strin
 	lines, shown := bufio.NewScanner(out), ""
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if _, err := in.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"ui://quota-pilot/statusline",` +
-			`"_meta":{"com.openai/codex-statusline-state":{"thread":{"id":"same","model":{"id":"` + contractCodexModel + `"}}}}}}` + "\n")); err != nil {
+			`"_meta":{"com.openai/codex-statusline-state":{"thread":{"id":"` + thread + `","model":{"id":"` + model + `"}}}}}}` + "\n")); err != nil {
 			t.Fatal(err)
 		}
 		if !lines.Scan() {
@@ -366,35 +367,49 @@ func codexFooter(t *testing.T, url, locale string, done func(string) bool) strin
 	return shown
 }
 
-// The Codex footer and quota-session never tell a reader to wait for a reply that came. A main turn
-// that offers no tools, as Codex sends for some models, and one over WebSocket are answered and yet
-// link no thread, and a read cannot tell that from no reply: both say the same true words, before
-// any reply and after one that cannot be linked. A linked reply shows its account.
+// The Codex footer and quota-session show the account that answered a thread's main turn, whether
+// the model takes tools or not and over HTTP and WebSocket alike. They never tell a reader to wait
+// for a reply that came: a read cannot tell a thread without a reply from one whose reply links
+// nothing, so both say the same true words.
 func TestAReplyThatCannotBeLinkedIsNotAwaited(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 is not installed")
 	}
-	toolless := `{"model":"` + contractCodexModel + `","input":[{"role":"user","content":"hi"}],"prompt_cache_key":"same","stream":true}`
+	captured := func(transport, model, name string) *codexRequest {
+		r := capturedRequest(t, "0.179.0", transport, model, name)
+		return &r
+	}
 	for _, c := range []struct {
-		name, body string
-		ws, linked bool
+		name    string
+		request *codexRequest
+		linked  bool
 	}{
 		{name: "no reply"},
-		{name: "no tools", body: toolless},
-		{name: "WebSocket", body: mainCodex, ws: true},
-		{name: "linked", body: mainCodex, linked: true},
+		{name: "no source", request: captured("http", "gpt-6-astra", "no thread source")},
+		{name: "no source over WebSocket", request: captured("ws", "gpt-6-astra", "no thread source")},
+		{name: "a model with tools", request: captured("http", "gpt-5.5", "first turn"), linked: true},
+		{name: "a model without", request: captured("http", "gpt-6-astra", "first turn"), linked: true},
+		{name: "WebSocket", request: captured("ws", "gpt-6-astra", "first turn"), linked: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := pluginService(t, 0, nil)
 			acceptKey(contractKey)
-			if c.body != "" {
-				sendIdentity(t, s, responses, c.body, nativeHeaders(responses, contractKey), c.ws)
+			thread, model := "same", contractCodexModel
+			if r := c.request; r != nil {
+				thread, model = r.header().Get("Thread-Id"), gjson.GetBytes(r.Body, "model").Str
+				serveCodexModels(s, "X", model)
+				if h := r.header(); r.Transport == "ws" {
+					dialCodex(t, s, h, contractKey).send(t, r.Body)
+				} else {
+					h.Set("Authorization", "Bearer "+contractKey)
+					sendIdentity(t, s, responses, string(r.Body), h, false)
+				}
 				s.servedBy(t, 1)
 			}
 			server := httptest.NewServer(&cliProxy{})
 			defer server.Close()
 			for locale, said := range map[string]string{"en_US.UTF-8": "No linked reply yet", "zh_TW.UTF-8": "尚無已連結的回覆"} {
-				raw, err := quotaSession(t, server.URL, locale, "show", "--session", "codex:same").Output()
+				raw, err := quotaSession(t, server.URL, locale, "show", "--session", "codex:"+thread).Output()
 				show := strings.TrimSpace(string(raw))
 				if err != nil {
 					t.Fatalf("%s show: %v", locale, err)
@@ -403,17 +418,17 @@ func TestAReplyThatCannotBeLinkedIsNotAwaited(t *testing.T) {
 					if show != said {
 						t.Errorf("%s show = %q, want %q", locale, show, said)
 					}
-					if got := codexFooter(t, server.URL, locale, func(got string) bool { return strings.Contains(got, said) }); got != "Quota Pilot  "+said {
+					if got := codexFooter(t, server.URL, locale, thread, model, func(got string) bool { return strings.Contains(got, said) }); got != "Quota Pilot  "+said {
 						t.Errorf("%s footer = %q, want %q", locale, got, said)
 					}
 					continue
 				}
 				account, rest, _ := strings.Cut(show, " · ")
-				if account == "" || !strings.HasPrefix(rest, contractCodexModel) || strings.Contains(show, said) {
+				if account == "" || !strings.HasPrefix(rest, model) || strings.Contains(show, said) {
 					t.Fatalf("%s show of a linked thread = %q", locale, show)
 				}
-				want := "Quota Pilot  " + account + "  " + contractCodexModel
-				if got := codexFooter(t, server.URL, locale, func(got string) bool { return strings.HasPrefix(got, want) }); !strings.HasPrefix(got, want) {
+				want := "Quota Pilot  " + account + "  " + model
+				if got := codexFooter(t, server.URL, locale, thread, model, func(got string) bool { return strings.HasPrefix(got, want) }); !strings.HasPrefix(got, want) {
 					t.Errorf("%s footer of a linked thread = %q, want %q", locale, got, want)
 				}
 			}
