@@ -4,7 +4,7 @@
 
 [設定](#設定) · [Policy](#policy) · [額度列設定](#額度列設定)
 
-「本機工具」的「在這部裝置上」一次顯示一個用戶端。切換用戶端會保留頁面內尚未填完的內容。儲存或重設只會影響代理伺服器設定。請在解壓縮後的資料夾安裝 Codex 狀態列，用 `./setup doctor` 檢查，用 `./setup remove --codex` 移除。
+「本機工具」的「在這部裝置上」一次顯示一個用戶端。切換用戶端會保留頁面內尚未填完的內容。儲存或重設只會影響 proxy 設定。請在解壓縮後的資料夾安裝 Codex 狀態列，用 `./setup doctor` 檢查，用 `./setup remove --codex` 移除。
 
 ## 設定
 
@@ -32,14 +32,14 @@ plugins:
 <details>
 <summary>面板的路由編排與 quota-pilot</summary>
 
-每個 Claude Code 和 Codex session 用哪個帳號由 quota-pilot 決定。路由編排仍然決定沒有 session 的請求（例如直接呼叫 API 的腳本），以及 quota-pilot 不讀取的供應商。它的預覽不知道有 quota-pilot。
+每個 Claude Code 和 Codex 對話用哪個帳號由 quota-pilot 決定。路由編排仍然決定不屬於任何對話的請求（例如直接呼叫 API 的腳本），以及 quota-pilot 不讀取的供應商。它的預覽不知道有 quota-pilot。
 
-| 路由編排上的設定 | 對 quota-pilot 安排的 session | 建議設成 |
+| 路由編排上的設定 | 對 quota-pilot 安排的對話 | 建議設成 |
 | --- | --- | --- |
-| 分層（首選、備用） | 忽略：首選正常時，新 session 也可能分到備用帳號 | 所有帳號放在同一層；不想讓 session 用某個帳號，就停用它 |
+| 分層（首選、備用） | 忽略：首選正常時，新對話也可能分到備用帳號 | 所有帳號放在同一層；不想讓對話用某個帳號，就停用它 |
 | 同層分配 | 沒有作用 | 輪詢，也就是預設 |
 | 加權輪詢的權重設為 0 | 那個帳號被藏起來，等於停用 | 只在想藏起那個帳號時使用 |
-| 啟用會話親和性 | 沒有作用：quota-pilot 自己綁定 session | 關閉 |
+| 啟用會話親和性 | 沒有作用：quota-pilot 自己綁定對話 | 關閉 |
 | 故障轉移：重試輪數、每輪最多憑證 | 需要：請求內的重試就跑在這些輪次裡 | 3 和不限，也就是預設；不要設成 0 輪 |
 
 在 Claude 內用 Opus 替代 Fable 時，也要打開 proxy 對 Claude 的依模型冷卻（`upstream.claude.model-level-cooling: true`），否則 Fable 被拒絕一次，整個帳號都會停用。若這項設定沒開或無法確認，帳本會在這類規則旁註明。
@@ -56,17 +56,17 @@ plugins:
 
 | 欄位 | 用法 |
 | --- | --- |
-| `min_five_hour_left_percent` | 預設 25，可填 0.01 到 99.99，最多兩位小數。新 session 優先使用達到門檻的帳號，即將重置時例外。沒有 5 小時限制的方案不套用。 |
+| `min_five_hour_left_percent` | 預設 25，可填 0.01 到 99.99，最多兩位小數。新對話優先使用達到門檻的帳號，即將重設時例外。沒有 5 小時限制的方案不套用。 |
 | `transfer.remind_below_percent` | 在 `suggest` 模式下填入 1 到 50 的整數百分比，即可開啟[額度偏低提醒](#額度偏低提醒)。預設為 0，表示關閉。 |
 | `idle_poll_minutes` | proxy 有流量時，背景讀取額度的間隔。預設 10 分鐘，可填 1 到 1,440（一天）的整數。 |
-| `context_lengths` | 自訂模型的 context 大小。最多 256 個模型，每個模型 1 到 2,147,483,647 個 tokens。 |
+| `context_lengths` | 自訂模型的上下文大小。最多 256 個模型，每個模型 1 到 2,147,483,647 個 token。 |
 | `account_order` | 同樣可用的帳號依 `reset_first`、`most_left` 或 `listed` 排序。自訂清單使用帳本的帳號識別碼。 |
 | `switching` | `refill_soon_minutes` 可填 0 到 60，`move_after_idle_hours` 和 `return_after_idle_hours` 可填 0 到 23。 |
 | `recovery` | 設定 `retry_window_seconds`、`rest_window_minutes`、`first_rest_minutes` 和 `max_rest_minutes`。首次暫停時間不得超過上限。 |
 
 #### 替代模型
 
-`fallback_map` 先比對 `provider:model`，再取最長的 `provider:prefix*`，最後才用 `provider:*`。空清單會排除較廣的規則。每個清單最多 8 步。所有提供原模型的帳號都用完後，通過驗證的主要請求從第一輪就能用 `auto` 在同一供應商內換模型。單靠 session 標頭無法授權。Claude 內換模型時，請開啟 `upstream.claude.model-level-cooling`。
+`fallback_map` 先比對 `provider:model`，再取最長的 `provider:prefix*`，最後才用 `provider:*`。空清單會排除較廣的規則。每個清單最多 8 步。所有提供原模型的帳號都用完後，通過驗證的主要請求從第一輪就能用 `auto` 在同一供應商內換模型。單靠對話標頭無法授權。Claude 內換模型時，請開啟 `upstream.claude.model-level-cooling`。
 
 同一供應商內請用 `auto`。只有從 Claude 換到 Codex 才能用 `ask`。儲存設定不會傳送對話，也不會同意切換。`transfer.mode` 為 `suggest` 時，遇到第一個符合條件的詢問步驟就會停止。在 [Claude Code 額度列](band.zh-TW.md#換供應商)按「使用」會從下一輪切換，按「沿用目前模型」則會略過這次詢問。兩者都不會重送上一輪。
 
@@ -89,7 +89,7 @@ plugins:
 [單次指定](clients.zh-TW.md#在終端機裡)只限下一輪，10 分鐘後失效。兩項權限都需要最新讀數確認所有候選帳號的方案額度都已用完，且指定帳號還有額外用量。即使兩項權限都關閉，Claude 仍可能收費。重新載入遭拒時，偏好會暫停到下次成功套用為止。設定頁會把規則留在草稿中，儲存時一併寫回。
 
 > [!IMPORTANT]
-> 額外用量偏好只在 CLIProxyAPI 8.1.23 上驗證過。8.0.66 到 8.0.69 的挑選不帶 request id，偏好在那裡不會生效，session 會說明原因（`extra_pick_unjoined`）。只有在 proxy 的設定不改動 Claude 請求的模型、beta 和速度時才支援：`anthropic-beta-append`、`anthropic-beta-strip`、`payload`、`oauth-model-alias` 和 `server-side-fallback` 會在選定帳號後改寫請求，quota-pilot 看不到這些改動，已涵蓋的請求可能因此用到規則沒列出的模型或 context 大小。詳見[付費規則](architecture.md#payer-rules)。
+> 額外用量偏好只在 CLIProxyAPI 8.1.23 上驗證過。8.0.66 到 8.0.69 的挑選不帶 request id，偏好在那裡不會生效，對話會說明原因（`extra_pick_unjoined`）。只有在 proxy 的設定不改動 Claude 請求的模型、beta 和速度時才支援：`anthropic-beta-append`、`anthropic-beta-strip`、`payload`、`oauth-model-alias` 和 `server-side-fallback` 會在選定帳號後改寫請求，quota-pilot 看不到這些改動，已涵蓋的請求可能因此用到規則沒列出的模型或上下文大小。詳見[付費規則](architecture.md#payer-rules)。
 
 ### 額度列設定
 
@@ -97,8 +97,8 @@ plugins:
 
 | 設定 | 預設 | 作用 |
 | --- | --- | --- |
-| 建議交接的 context 用量 (`handoffAt`) | `60` | context 用到這個百分比時，上方那一列建議交接。`0` 表示不建議。 |
-| 切換前先問的對話大小 (`confirmColdAbove`) | `100000` | 快取還熱著時選了切換或改用其他模型，對話從這麼多 token 起會先說要花多少。`0` 表示任何大小。 |
+| 建議交接的上下文用量 (`handoffAt`) | `60` | 上下文用到這個百分比時，上方那一列建議交接。`0` 表示不建議。 |
+| 切換前先問的對話大小 (`confirmColdAbove`) | `100000` | 快取仍有效時選了切換或改用其他模型，對話從這麼多 token 起會先說要花多少。`0` 表示任何大小。 |
 
 費用是 Anthropic 和 OpenAI 的 API 定價，僅供比較：訂閱方案不是按 token 計費。沒有已知價格的模型只顯示 token 數。
 

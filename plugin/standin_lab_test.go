@@ -68,6 +68,10 @@ func TestStandInLab(t *testing.T) {
 		{"codex-eve@example.com.json", "eve@example.com", "codex", "pro", 0.007, 70 * time.Hour, -38 * day, 0, 0},
 		{"codex-fay@example.com.json", "fay@example.com", "codex", "pro", 0.0095, 140 * time.Hour, -38 * day, 0, 0},
 	}
+	// One plan a provider, named as a read names it, so its accounts' quotas add up.
+	for i, a := range accounts {
+		accounts[i].plan = map[string]string{"max": "Max 20x", "pro": "Pro 200"}[a.plan]
+	}
 	const (
 		ada, bo, cy, dee = "claude-ada@example.com.json", "claude-bo@example.com.json", "claude-cy@example.com.json", "claude-dee@example.com.json"
 		eve, fay         = "codex-eve@example.com.json", "codex-fay@example.com.json"
@@ -284,6 +288,16 @@ func TestStandInLab(t *testing.T) {
 				last[a.id][2]*100, reset.UTC().Format(time.RFC3339), extra)
 			state.ReadUsage(a.id, a.provider, []byte(body), now.Add(-time.Minute))
 		}
+		// A Codex answer also names a 30-day limit, one model's own week and the credits.
+		if month, ok := map[string]float64{eve: 34, fay: 12}[a.id]; ok {
+			body := fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":2592000,"used_percent":%g,"reset_at":%d},`+
+				`"secondary_window":{"limit_window_seconds":604800,"used_percent":%g,"reset_at":%d}},`+
+				`"additional_rate_limits":[{"limit_name":"Astra","rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%g,"reset_at":%d},"secondary_window":null}}],`+
+				`"credits":{"balance":"%g","unlimited":false}}`,
+				month, reset.Add(12*day).Unix(), last[a.id][0]*100, reset.Unix(), month/2, reset.Unix(), month*5)
+			state.ReadUsage(a.id, a.provider, []byte(body), now.Add(-time.Minute))
+		}
+		state.SetPlan(a.id, a.provider, a.plan)
 	}
 
 	// LAB_REST names a provider whose held accounts each failed twice a minute ago, so all of them

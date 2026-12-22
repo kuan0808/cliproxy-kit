@@ -21,10 +21,10 @@ If two people edit the same field, choose **Use saved value** or **Keep edit** f
 conflict. An ordered list is one choice. Other changes carry over. Review the result and
 save again. A different proxy blocks the save. Reconnect to the original one and retry.
 
-A rejected load keeps the previous settings active and suspends payer preferences. Follow
+A rejected load keeps the previous settings active and suspends extra usage rules. Follow
 the problem link, fix the marked value and save. If the draft cannot show the whole file,
 **Repair settings** asks you to confirm replacing the policy with the displayed draft.
-Check for omitted rules first. Correct unsupported payer options in the file.
+Check for omitted rules first. Correct unsupported extra usage options in the file.
 **Undo applied change** checks the previous policy and saves it through the same path.
 
 For file edits, keep the other host and plugin settings in place. This example checks quota
@@ -145,9 +145,9 @@ Match **Verified client** to that reference (`payer_scope`), select the exact mo
 identity clears both grants. You can disable or remove a rule even while lookup fails.
 
 [Prefer](clients.md#in-a-terminal) reserves one turn for up to ten minutes. Both permissions
-require fresh evidence of extra usage left and exhausted included quota on all offered accounts.
+require fresh readings that show extra usage left and the included quota used up on every offered account.
 Claude can charge even with both permissions off.
-A rejected reload suspends payer preferences until a valid reload. Settings keeps the rules in
+A rejected reload suspends extra usage rules until a valid reload. Settings keeps the rules in
 the draft, so saving writes them back.
 
 > [!IMPORTANT]

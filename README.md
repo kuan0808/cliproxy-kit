@@ -259,7 +259,6 @@ or terminal. **Allow automatic preference** works independently. Both start off.
 2. Run `claude plugin update quota-band@cliproxy-kit`, then `/reload-plugins`.
 3. Optionally repeat the [agent](docs/clients.md#for-agents) and [terminal](docs/clients.md#in-a-terminal) installs.
 
-
 **Uninstall** Quota Pilot from **Plugins** and run `claude plugin uninstall quota-band@cliproxy-kit`.
 [Remove optional tools and undo local settings](docs/maintenance.md#what-it-changes) before deleting any history.
 

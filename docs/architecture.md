@@ -1963,7 +1963,7 @@ accounts are not touched.
 
 The Across providers card under the orders sets [`transfer.mode`](#transfer-mode) for every model.
 The [reminder](#low-quota-reminders) field requires the matching schema capability and
-Ask when exhausted. Changing modes keeps the draft threshold. Before saving another mode,
+Ask when used up. Changing modes keeps the draft threshold. Before saving another mode,
 the card warns that saving clears the value. Validation, preview and save omit it there.
 
 #### Local examples
@@ -2052,9 +2052,8 @@ repository's root:
    the plugin's own code reads an invented log, every time in it set from now, and writes the
    snapshot, the timelines, every usage report and session detail the page can ask for, and
    `models.json`, the model snapshot of every model for a new session and each session in use.
-   The stand-in supplies only weekly Codex readings. For the Ledger image, generate the
-   Codex entries in `snapshot.json` from [synthetic usage responses](../plugin/readings_test.go)
-   with 30-day and model limits, credits and an unreadable follow-up poll for one account.
+   Accounts of one provider share a plan, so their quota adds up and the forecast is drawn. The
+   Codex accounts also read a 30-day limit, one model's own week and credits.
    Grep the folder for any identity outside `@example.com` before going on.
    Each stand-in account has a verified identity, so the model snapshots carry account references.
    `LAB_POLICY=<file>` loads a plugin stanza. `LAB_REST=claude` (or `codex`) rests every held account of that
@@ -2078,11 +2077,13 @@ repository's root:
    `{"state":{"language":"en"}}` (or `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}`
    with the browser's colour scheme dark too, and any key in `sessionStorage`
    `quota-pilot.managementKey`; reload. For the Ledger, choose `claude-fable-5-2` in the page's
-   model select for the likely pick. For Settings, use the live stand-in.
+   model select for the likely pick. For Settings, use the live stand-in with a `LAB_CONFIG` file
+   whose policy is the one it runs, or the page waits for the proxy to load the file.
    Fit the viewport's height to the page's content, and shoot it into `docs/images/usage.png`,
    `ledger.png`, `forecast.png` or `settings.png` (or `docs/images/zh-TW/`). For `projects.png`,
    open Usage on Claude, pick the Weekly Fable card and shoot only the Projects and sessions card
-   below it.
+   below it. `band.png`, `desktop.png` and `fable.png` show the band, drawn as in
+   [Desktop preview](#desktop-preview).
 
 ## quota-band
 
@@ -2292,9 +2293,11 @@ radius and padding, colour names as theme variables, plain Buttons as ghost butt
 To see the band there without the app: a scratch test in `mod/tests` (fixtures from
 `band.test.ts`) prints `JSON.stringify(await ui.drawn())` for a `surface: 'desktop'` mount, a small
 script maps that tree to HTML with the rules above, and a browser screenshots it; remove the scratch
-files after. The app's dark theme, sampled: page `#151515`, band frame and card `#212121`, card
-border `#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#459625`, warning text
-`#c78b28`, muted text about `#9c9a92`.
+files after. A `surface: 'terminal'` mount gives the terminal's tree: widths in `ch`, a wide
+character in two, and Claude Code's own theme colours. `LANG` in the stubbed environment picks the
+language. The app's dark theme, sampled: page `#151515`, band frame and card `#212121`, card border
+`#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#459625`, warning text `#c78b28`,
+muted text about `#9c9a92`.
 
 ## What this release runs where
 

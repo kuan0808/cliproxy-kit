@@ -6,7 +6,7 @@
 
 ## In the management panel
 
-Open **quota-pilot** under **Plugins**. The page uses the panel's login when "remember password" is
+Open **Quota Pilot** under **Plugins**. The page uses the panel's login when "remember password" is
 ticked, else it asks for the management key once per tab. Its four views share the provider
 filter, the search and the window you look at, and it opens as you left it.
 
@@ -18,7 +18,7 @@ filter, the search and the window you look at, and it opens as you left it.
   Claude's extra usage line shows its state and age before you pick a model. The monthly limit,
   used amount and balance appear only when reported, in the reported currency. A last known
   reading may be stale. Claude may still charge after included quota runs out even with both
-  payer permissions off. **Edit permissions** opens Settings.
+  permissions off. **Edit permissions** opens Settings.
   A weekly estimate can still show headroom after
   the 30-day limit runs out. A fresh zero on a shared limit rules
   that account out for switches and fallback offers. If every account
@@ -32,7 +32,7 @@ filter, the search and the window you look at, and it opens as you left it.
   Codex credits appear beside the plan with their own update time. Both meters and credits
   show whole hours after an hour and whole days after 24 hours. See
   [quota readings](architecture.md#reading-quota) for missing limits and reset times.
-- **Likely pick:** choose a model above the Ledger to see which account a new session would likely
+- **Likely next:** choose a model above the Ledger to see which account a new session would likely
   get and why, against the account ranked after it. Choose a session in use as well to see what its
   next request would meet, with its bound account and the one that would take over. A turn its
   route cannot run is shown as stopped, with what clears it. The accounts
@@ -88,7 +88,7 @@ filter, the search and the window you look at, and it opens as you left it.
   rank appears only where it differs from the account's place in the list. Select an active
   session to check whether its binding wins. Replace or remove a missing reference. A new
   sign-in needs a verified identity before it can inherit a place. The proxy can offer fewer
-  accounts and a caller can have a payer rule. Only changed results get a second explanation.
+  accounts and a caller can have an extra usage rule. Only changed results get a second explanation.
 - **Replacement models** shows the winning rule and each step's result. **Customize** copies the
   inherited order. **Never replace** blocks inheritance until you choose **Use inherited order**.
   Preview an example before applying it to your draft. Check which routes will end, pause or
@@ -96,7 +96,7 @@ filter, the search and the window you look at, and it opens as you left it.
 - **Quota and waiting** shows the next checks, affected active sessions and a rest example.
   Enter a conversation size and optionally reserve tokens for the reply. An exact fit counts.
   Clear an override to inherit the model limit. A missing limit leaves fit unknown.
-- **Remind below** appears under **Ask when exhausted** on proxies that support
+- **Remind below** appears under **Ask when used up** on proxies that support
   [low-quota reminders](configuration.md#low-quota-reminders). Switch back before saving
   to keep your threshold. Saving another mode clears it.
 - **Claude extra usage** in Settings. After a successful Claude turn, use **Identify this client**
@@ -141,7 +141,7 @@ filter, the search and the window you look at, and it opens as you left it.
   each with its time and model; a session whose every request failed still gets a row,
   `No successful replies`.
 
-![Projects and sessions behind Claude's Fable week, tagged by device and by what ran them, with what Fable had used before its first reading](images/projects.png)
+![Projects and sessions behind Claude's Fable week, one tagged with the device that ran it, with what Fable had used before its first reading](images/projects.png)
 
 ## Serving accounts
 
@@ -166,7 +166,7 @@ limit used up), `extra_usage_left_unknown` (on, what is left not known), `extra_
 `extra_usage_absent` (it does not mention it) or `extra_usage_unread` (no reading yet). The row
 shows the state and age (`read_at`, `stale`). Its optional `amounts` gives `currency`,
 `monthly_limit`, `used_credits` and `remaining`, in hundredths of the currency: divide by 100
-for display. A [payer rule](configuration.md#claude-extra-usage) governs
+for display. An [extra usage rule](configuration.md#claude-extra-usage) governs
 preference separately. Amounts stay in memory and in the live page.
 
 The same snapshot has a `preview`: which account a request for the model would get now, and why,
@@ -178,7 +178,7 @@ order with a `reason_code` such as `used_up` or `ready`, the window it is about,
 was taken (`read_at`) and the English `reason`. `offer` is `assumed`. The proxy
 can still leave out an account that cools down, which only the real pick sees. A preview reads
 nothing new and changes nothing, and never chooses an account for its Claude extra usage
-(`extra_usage_permission: unavailable`): a payer rule can do so only at the real pick. With
+(`extra_usage_permission: unavailable`): an extra usage rule can do so only at the real pick. With
 or without one, a request placed on an account whose included quota is used up can still be served
 there, and Claude may then charge its extra usage.
 

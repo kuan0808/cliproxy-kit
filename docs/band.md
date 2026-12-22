@@ -136,7 +136,7 @@ change. None of them says a request was held back: it still goes where the origi
 | Rate limit | `Rate limited` |
 | Proxy cooldown | `Proxy cooldown` |
 | No registration | `Model unavailable · choose another` |
-| Quota exhausted without a reset time | `Quota used up · Reset time unknown` |
+| Quota used up without a reset time | `Quota used up · Reset time unknown` |
 
 A rate limit alone says nothing about remaining quota. Choose a model in the Ledger
 before starting a conversation to check availability without sending a model request.

@@ -414,7 +414,7 @@ word per thing:
 | English | zh-TW | Not |
 | --- | --- | --- |
 | plugin | 外掛 | 插件 |
-| session | session | 工作階段 |
+| session | 對話 | session、工作階段 |
 | band | 額度列 | 狀態列 (Codex's status line) |
 | quota | 額度 | 配額 |
 | account | 帳號 | 憑證 |
@@ -422,10 +422,17 @@ word per thing:
 | left (of quota) | 剩餘 | 剩下、可用 |
 | pace | 速度 | 步調 |
 | runs out | 用完 | 耗盡 |
+| context | 上下文 | context |
+| reset (of quota) | 重設 | 重置 |
+| reading | 讀數 | 讀值 |
 | Settings | 設定 | 配置 |
 | provider | 供應商 | 服務商 |
 | account order | 帳號順序 | 帳號優先級 |
 | replacement model | 替代模型 | 備援模型 |
+| proxy | proxy | 代理伺服器 |
+| client | 用戶端 | client |
+| key | 金鑰 | key |
+| route | 路線 | 路由 (the panel's own routing page) |
 | rest | 暫停 | 冷卻 |
 | cooldown | 冷卻 | 暫停 |
 
