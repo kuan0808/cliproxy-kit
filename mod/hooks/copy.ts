@@ -43,9 +43,9 @@ const labels = {
   'hit': ['命中率', '命中率', 'попадания'],
   'used': ['已用', '已用', 'исп.'],
   'resets in {0}': ['{0}後重設', '{0}后重置', 'сброс через {0}'],
-  'resetting now': ['重設中', '重置中', 'идёт сброс'],
+  'reset unknown': ['重設時間未知', '重置时间未知', 'срок сброса неизвестен'],
   'no reset pending': ['沒有預定重設時間', '暂无重置时间', 'нет срока сброса'],
-  'counted in {0} min': ['{0} 分鐘內確認', '{0} 分钟内确认', 'проверка через {0} мин'],
+  'counted in {0} min': ['{0} 分鐘內確認', '{0} 分钟内确认', 'проверка через {0}\u00a0мин'],
   'last request': ['上次請求', '上次请求', 'последний запрос'],
   'after the first reply': ['首次回覆後顯示', '首次回复后显示', 'после ответа'],
   'expires in {0}': ['{0}後失效', '{0}后失效', 'истекает через {0}'],
@@ -80,7 +80,7 @@ const labels = {
   'Earliest retry {0}': ['最早可於 {0} 重試', '最早可于 {0} 重试', 'Повтор не раньше {0}'],
   'Check again before starting': ['開始前請重新確認', '开始前请重新确认', 'Проверьте перед запуском'],
   'Rate limited': ['請求頻率受限', '请求频率受限', 'Ограничена частота'],
-  'Proxy cooldown': ['Proxy 冷卻中', '代理冷却中', 'Пауза прокси'],
+  'Proxy cooldown': ['Proxy 冷卻中', '代理冷却中', 'Ограничение прокси'],
   'Quota used up': ['額度已用完', '额度已用完', 'Квота исчерпана'],
   'Reset time unknown': ['重設時間未知', '重置时间未知', 'Срок сброса неизвестен'],
   'No account ready': ['暫無可用帳號', '暂无可用账号', 'Нет готовых аккаунтов'],
@@ -134,18 +134,20 @@ const labels = {
   'Done': ['已完成', '已完成', 'Готово'],
   'Not applied': ['未套用', '未应用', 'Не применено'],
   'Cache kept': ['已保留快取', '已保留缓存', 'Кэш сохранён'],
-  'Any {0} model': ['所有 {0} 模型', '所有 {0} 模型', 'Любая модель {0}'],
-  '{0} models': ['{0} 系列模型', '{0} 系列模型', 'Модели {0}'],
+  // Whole phrases: joined from parts, Chinese gets a space inside it and Russian the wrong gender.
+  'Any {0} model used up': ['任何 {0} 模型已用完', '任何 {0} 模型已用完', 'Любая модель {0}: квота исчерпана'],
+  '{0} models used up': ['{0} 系列模型已用完', '{0} 系列模型已用完', 'Модели {0}: квота исчерпана'],
+  '{0} used up': ['{0} 已用完', '{0} 已用完', '{0}: квота исчерпана'],
   'no account serves it': ['無可用帳號', '无可用账号', 'нет аккаунтов'],
   'not checked': ['尚未檢查', '尚未检查', 'нет проверки'],
   'unknown context limit': ['上下文上限未知', '上下文上限未知', 'лимит контекста неизвестен'],
   'quota unknown': ['額度未知', '额度未知', 'неизвестная квота'],
   'manual switch only': ['僅限手動切換', '仅限手动切换', 'только вручную'],
   'provider switching off': ['已關閉跨供應商切換', '已关闭跨供应商切换', 'смена провайдера отключена'],
-  'your choice in the band': ['在額度列選擇', '在额度栏选择', 'выберите на панели'],
+  'your choice in the band': ['在額度列選擇', '在额度栏选择', 'выберите в строке квоты'],
   'stops after step {0}': ['步驟 {0} 後停止', '步骤 {0} 后停止', 'остановка после шага {0}'],
   'No 5-hour limit': ['無 5 小時限制', '无 5 小时限制', 'Нет лимита на 5 ч'],
-  'Conversations': ['對話數', '对话数', 'Диалоги'],
+  'Sessions': ['對話數', '对话数', 'Диалоги'],
   'used up': ['已用完', '已用完', 'исчерпано'],
   'Writing summary…': ['正在撰寫摘要…', '正在撰写摘要…', 'Создаётся резюме…'],
   'Conversation kept': ['已保留對話', '已保留对话', 'Диалог сохранён'],
@@ -186,15 +188,16 @@ export function linesOf(parts: string[], room: number): string[] {
   return lines
 }
 
-export function duration(value: string, locale: Locale = 'en') {
+/** A time as a language writes it. Each number keeps its unit on its line, except in a name, which every surface writes alike. */
+export function duration(value: string, locale: Locale = 'en', gap = '\u00a0') {
   if (locale === 'en') return value
   if (value === 'now') return translate(locale)('now')
   // A figure of minutes alone reads "40 分鐘", as the Ledger says it; within a longer one, "分".
-  if (locale !== 'ru' && /^<?\d+m$/.test(value)) return value.replace('m', locale === 'zh-TW' ? ' 分鐘' : ' 分钟')
+  if (locale !== 'ru' && /^<?\d+m$/.test(value)) return value.replace('m', `${gap}${locale === 'zh-TW' ? '分鐘' : '分钟'}`)
   const units: Record<string, string> = locale === 'ru'
     ? { d: 'дн.', h: 'ч', m: 'мин', s: 'с' }
     : { d: '天', h: locale === 'zh-TW' ? '小時' : '小时', m: '分', s: '秒' }
-  return value.replace(/(\d+)([dhms])/g, (_, n, u) => `${n} ${units[u]}`)
+  return value.replace(/(\d+)([dhms])/g, (_, n, u) => `${n}${gap}${units[u]}`)
 }
 
 /** A quota window as the Ledger names it: `7d_fable` is "Weekly Fable", `30d#secondary` "30-day · Secondary". */
@@ -202,7 +205,7 @@ export function windowName(kind: string, locale: Locale = 'en') {
   const t = translate(locale)
   const [window = kind, slot] = kind.split('#')
   const [span = window, ...family] = window.split(/[_@]/)
-  const base = span === '5h' ? t('5-hour') : span === '7d' ? t('Weekly') : span === '30d' ? t('30-day') : duration(span, locale)
+  const base = span === '5h' ? t('5-hour') : span === '7d' ? t('Weekly') : span === '30d' ? t('30-day') : duration(span, locale, ' ')
   const name = [base, ...family.map(w => w.charAt(0).toUpperCase() + w.slice(1))].join(' ')
   return slot === 'secondary' ? `${name} · ${t('Secondary')}` : name
 }

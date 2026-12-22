@@ -27,7 +27,7 @@
     "confirmColdAbove": {
       "type": "number",
       "title": "Ask before a switch above (tokens)",
-      "description": "Conversation size from which a switch or route picked while the cache is warm says first what it costs. 0: any size.",
+      "description": "Session size from which a switch or route picked while the cache is warm says first what it costs. 0: any size.",
       "default": 100000
     }
   }

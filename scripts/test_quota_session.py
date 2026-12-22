@@ -385,7 +385,7 @@ check(code == 1 and 'No linked reply yet' in out and all(c is None for *_, c in 
 
 # A conversation several clients share is named by switch as show names it, and nothing is sent.
 answers[BASE + 'session'] = (200, {'schema_version': 1, 'reason': 'ambiguous', 'session': None, 'pool': POOL})
-for lang, said in (('en_US.UTF-8', 'Shared conversation. Use a new one.'), ('zh_TW.UTF-8', '多個用戶端共用這段對話，請另開對話')):
+for lang, said in (('en_US.UTF-8', 'Shared session. Use a new one.'), ('zh_TW.UTF-8', '多個用戶端共用這段對話，請另開對話')):
     code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
     check(code == 0 and out.strip() == said, f'{lang} shared show: {out!r}')
     code, out, _ = run('switch', B, '--session', SESSION, env={**ENV, 'LANG': lang}, tty_answer=b'y\n')
@@ -413,7 +413,7 @@ def switch_ack(command, target, generation, result):
 # Yes sends the account and the generation read, and says what the proxy answered.
 for answer, code_want, said in [
     ({'status': 'applied', 'generation': 4}, 0, 'Switched to b•••'),
-    ({'status': 'rejected', 'reason': 'stale_generation', 'generation': 3}, 1, 'Conversation changed. Check again.'),
+    ({'status': 'rejected', 'reason': 'stale_generation', 'generation': 3}, 1, 'Session changed. Check again.'),
     ({'status': 'rejected', 'reason': 'account_unavailable', 'generation': 3}, 1, 'Choose another account'),
     ({'status': 'rejected', 'reason': 'unknown_account', 'generation': 3}, 1, 'account not found'),
 ]:
@@ -443,8 +443,8 @@ def refused(command, reason, wrong=None):
     return d
 
 
-for reason, said in (('stale_generation', 'Conversation changed. Check again.'),
-                     ('not_owned', 'this client does not own the conversation'),
+for reason, said in (('stale_generation', 'Session changed. Check again.'),
+                     ('not_owned', 'this client does not own the session. Send one successful turn with it first.'),
                      ('not_verified', 'Not applied')):
     answers[BASE + 'session'] = (200, lambda c, r=reason: refused(c, r) if c else doc(3))
     code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
@@ -591,9 +591,9 @@ for cancelling in (False, True):
     # A receipt the proxy rejected says it was not applied and why, never that it is unconfirmed,
     # and never the proxy's own code for a reason it has no words for.
     for reason, message in [('invalid_command', 'Not applied: the model changed. Check again.'),
-                            ('not_owned', 'Not applied: this client does not own the conversation'),
+                            ('not_owned', 'Not applied: this client does not own the session. Send one successful turn with it first.'),
                             ('unknown_account', 'Not applied: account not found'),
-                            ('stale_generation', 'Conversation changed. Check again.'),
+                            ('stale_generation', 'Session changed. Check again.'),
                             ('secret-canary', 'Not applied')]:
         mismatch = 'rejected:' + reason
         code, out, err = run(*args, tty_answer=b'yes\n')
@@ -602,9 +602,9 @@ for cancelling in (False, True):
     # What changed between the read and the yes, as the proxy names it.
     for reason, en, zh in [('extra_main_uncovered', 'Allow this model in Settings', '請先在設定中允許這個模型'),
                            ('extra_pick_unjoined', "Couldn't verify the last request", '無法確認上一輪請求'),
-                           ('ambiguous', 'Shared conversation. Use a new one.', '多個用戶端共用這段對話，請另開對話'),
+                           ('ambiguous', 'Shared session. Use a new one.', '多個用戶端共用這段對話，請另開對話'),
                            ('included_service', 'Included quota available', '尚有方案額度'),
-                           ('extra_other_provider', 'This conversation is now routed to another provider', '這段對話目前改走其他供應商'),
+                           ('extra_other_provider', 'This session is now routed to another provider', '這段對話目前改走其他供應商'),
                            ('invalid_command', 'Not applied: the model changed. Check again.', '未套用：模型已變更，請重新確認')]:
         mismatch = 'rejected:' + reason
         for lang, message in (('en_US.UTF-8', en), ('zh_TW.UTF-8', zh)):
@@ -618,7 +618,7 @@ for cancelling in (False, True):
     check(modes == ['view'] and 'sel-' not in out and ('Pending' in out if cancelling else f'prefer {B}' in out), 'passive result')
 
 # A conversation on another provider's route, or on an unsupported Claude variant, says which.
-for provider, reason, en, zh in [('codex', 'extra_other_provider', 'This conversation is now routed to another provider', '這段對話目前改走其他供應商'),
+for provider, reason, en, zh in [('codex', 'extra_other_provider', 'This session is now routed to another provider', '這段對話目前改走其他供應商'),
                                  ('claude', 'extra_model_variant', 'This variant is unsupported', '此模型版本不支援單次指定'),
                                  # No Allow once rule: the same reason a submit would be refused with.
                                  ('claude', None, 'Allow this model in Settings', '請先在設定中允許這個模型')]:
@@ -636,7 +636,7 @@ contested = preference_reply(None)
 contested['session']['extra_offer'] = {'reason_code': 'ambiguous'}
 answers[BASE + 'session'] = (200, contested)
 code, out, err = run('identify', '--session', SESSION)
-check(code == 1 and 'Shared conversation. Use a new one.' in err and 'No linked reply yet' not in err and
+check(code == 1 and 'Shared session. Use a new one.' in err and 'No linked reply yet' not in err and
       'sel-' not in out + err, f'contested identify: {err!r}')
 
 # A linked conversation whose answer names no client reference is not called one without a reply.

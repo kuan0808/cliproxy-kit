@@ -10,17 +10,19 @@ const test = (name: string, a: TestOptions | TestBody, b?: TestBody) =>
   typeof a === 'function' ? kitTest(name, { timeoutMs: 120_000 }, a) : kitTest(name, { timeoutMs: 120_000, ...a }, b!)
 
 import type { BandError, Move, SessionInfo, Snap, SnapCred, SnapSwitch, SnapWindow, UiState } from '../types'
-import { cells } from '../hooks/copy'
+import { cells, duration } from '../hooks/copy'
 import { parseSnap, settingsOf, stepAfter, stepClock } from '../hooks/logic'
 import { terminalBand } from '../hooks/terminal'
 import { desktopBand } from '../hooks/desktop'
-import { bandFacts, nextTurn } from '../hooks/view'
+import { bandFacts, meterCaption, meterOf, nextTurn } from '../hooks/view'
 import { W } from '../hooks/wording'
 import { moves, rows } from './wording-cases'
 
 const NOW = Date.parse('2026-10-04T12:00:00Z')
 const iso = (ms: number) => new Date(NOW + ms).toISOString()
 const H = 3_600_000
+/** Between a number and its unit, so a line never breaks there. */
+const NB = '\u00a0'
 
 const SNAP: Snap = {
   schema_version: 1,
@@ -736,8 +738,8 @@ const linesIn = (node: Node | null | undefined): string[] => {
 }
 
 for (const [lang, labels, cold, warm, reset] of [
-  ['zh-TW', ['上下文', '5 小時', '每週', '快取'], '需重建', /^\d+ 分鐘$/, '2 小時 9 分'],
-  ['ru', ['конт.', '5 часов', 'Неделя', 'кэш'], 'холодный', /^\d+ мин$/, '2 ч 9 мин'],
+  ['zh-TW', ['上下文', '5 小時', '每週', '快取'], '需重建', /^\d+\s分鐘$/, `2${NB}小時 9${NB}分`],
+  ['ru', ['конт.', '5 часов', 'Неделя', 'кэш'], 'холодный', /^\d+\sмин$/, `2${NB}ч 9${NB}мин`],
 ] as const) for (const direct of [true, false]) {
   test(`${direct ? 'a direct sign-in' : 'a proxied session'} in ${lang} draws no one-line row wider than the band`, async ($, on) => {
     const env = direct ? { HOME: SESSION.home, ANTHROPIC_BASE_URL: 'https://api.anthropic.com' } : LOCAL_ENV
@@ -1044,8 +1046,8 @@ test('quota pane lists every window kind for every account and says what the set
 
 for (const [lang, ...captions] of [
   ['en', ['5-hour', 'stale · 1m ago · resets in 3h 20m'], ['Weekly', 'incomplete · 1m ago · resets in 1d 3h'], ['30-day · Secondary', '1m ago · resets in 4d 2h']],
-  ['zh-TW', ['5 小時', '資料過時 · 1 分鐘前 · 3 小時 20 分後重設'], ['每週', '讀數不完整 · 1 分鐘前 · 1 天 3 小時後重設'], ['30 天 · 次要時段', '1 分鐘前 · 4 天 2 小時後重設']],
-  ['ru', ['5 часов', 'устарело · 1 мин назад · сброс через 3 ч 20 мин'], ['Неделя', 'неполные данные · 1 мин назад · сброс через 1 дн. 3 ч'], ['30 дней · Второй лимит', '1 мин назад · сброс через 4 дн. 2 ч']],
+  ['zh-TW', ['5 小時', `資料過時 · 1${NB}分鐘前 · 3${NB}小時 20${NB}分後重設`], ['每週', `讀數不完整 · 1${NB}分鐘前 · 1${NB}天 3${NB}小時後重設`], ['30 天 · 次要時段', `1${NB}分鐘前 · 4${NB}天 2${NB}小時後重設`]],
+  ['ru', ['5 часов', `устарело · 1${NB}мин назад · сброс через 3${NB}ч 20${NB}мин`], ['Неделя', `неполные данные · 1${NB}мин назад · сброс через 1${NB}дн. 3${NB}ч`], ['30 дней · Второй лимит', `1${NB}мин назад · сброс через 4${NB}дн. 2${NB}ч`]],
 ] as const) {
   test(`the quota pane in ${lang} keeps each caption whole, beside its meter or under it, at any width`, async ($, on) => {
     const window = (kind: string, remaining: number, reset: number, stale = false): SnapWindow =>
@@ -1092,6 +1094,25 @@ for (const [lang, ...captions] of [
       }
       await pane.unmount()
     }
+  })
+}
+
+for (const [lang, any, family, one, ask] of [
+  ['en', 'Any Claude model used up', 'claude-fable models used up', 'claude-haiku-5-5 used up', 'your choice in the band'],
+  ['zh-TW', '任何 Claude 模型已用完', 'claude-fable 系列模型已用完', 'claude-haiku-5-5 已用完', '在額度列選擇'],
+  ['zh-CN', '任何 Claude 模型已用完', 'claude-fable 系列模型已用完', 'claude-haiku-5-5 已用完', '在额度栏选择'],
+  ['ru', 'Любая модель Claude: квота исчерпана', 'Модели claude-fable: квота исчерпана', 'claude-haiku-5-5: квота исчерпана', 'выберите в строке квоты'],
+] as const) {
+  test(`the quota pane says in ${lang} whose quota starts each replacement order`, async ($, on) => {
+    const step = { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer: 'offered' } as const
+    stubSession(on, {
+      ...SNAP,
+      config: { ...SNAP.config, fallback_map: { 'claude:*': [step], 'claude:claude-fable*': [step], 'claude:claude-haiku-5-5': [step] } },
+    }, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
+    for (const text of [any, family, one, `1. gpt-6-sol (Codex) · ${ask}`]) expect(await pane.findAll({ text }), text).not.toHaveLength(0)
+    await pane.unmount()
   })
 }
 
@@ -2026,6 +2047,12 @@ test('with confirmColdAbove 0 a switch while the cache is warm asks first', { op
   }
 })
 
+test('a number stays on the line of its unit', () => {
+  for (const [lang, said] of [['zh-TW', [`1${NB}天`, `3${NB}小時`]], ['zh-CN', [`1${NB}天`, `3${NB}小时`]], ['ru', [`1${NB}дн.`, `3${NB}ч`]]] as const)
+    expect(duration('1d 3h', lang).split(' ')).toEqual([...said])
+  expect(duration('40m', 'zh-TW').split(' ')).toHaveLength(1)
+})
+
 const PANE_MOUNT = { component: 'Pane', requestId: 'quota', props: { title: 'Accounts and quota', isFocused: true, bodyColumns: 72, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } }
 
 test('the pane says which fallback no account serves, and which the plugin could not check', async ($, on) => {
@@ -2448,6 +2475,35 @@ describe('the live rows', () => {
     expect(next.top?.acts.some(a => a.key === 'route') ?? false).toBe(false)
   })
 
+  for (const [lang, unknown, none] of [
+    ['en', 'reset unknown', 'no reset pending'],
+    ['zh-TW', '重設時間未知', '沒有預定重設時間'],
+    ['zh-CN', '重置时间未知', '暂无重置时间'],
+    ['ru', 'срок сброса неизвестен', 'нет срока сброса'],
+  ] as const) {
+    test(`a limit whose reset has passed is unknown in ${lang}; one never started has none pending`, () => {
+      const said = (over: Partial<SnapWindow>) => meterCaption(meterOf(
+        { kind: '5h', label: '5-hour', remaining: 1, observed_at: iso(-17 * 60_000), stale: false, ...over },
+        SNAP.providers.claude!.credentials[0]!, NOW, lang, false), lang)
+      // The plugin sends a 5-hour limit past its reset stale and without a time (core/state.go,
+      // effective); another limit keeps the time that has passed.
+      for (const passed of [{ stale: true }, { stale: true, reset_at: iso(-60_000) }, { reset_at: iso(-60_000) }]) {
+        expect(said(passed)).toContain(unknown)
+        expect(said(passed)).not.toContain(none)
+      }
+      expect(said({})).toContain(none)
+      expect(said({})).not.toContain(unknown)
+      // A direct login's limits come from Claude Code, with the time each resets.
+      const { quota } = bandFacts({
+        snap: null, bandError: null, now: NOW, cache, ui, models: [], working: false, settings: settingsOf({}), live: { step: null, skew: 0 },
+        sess: { ...SESSION, proxied: false, clientLocale: lang, rateLimits: [
+          { kind: 'five_hour', percentUsed: 40, resetsAt: iso(-60_000) }, { kind: 'seven_day', percentUsed: 40, resetsAt: iso(27 * H) },
+        ] },
+      }, act)
+      expect(quota.map(q => meterCaption(q.meter!, lang).includes(unknown))).toEqual([true, false])
+    })
+  }
+
   test('a selection that names no model keeps the model, the stop and the route last seen', () => {
     const session = { ...SNAP.sessions.s1!, requested_model: 'claude-opus-5-5', served_auth_id: 'claude-d', served_model: 'claude-opus-5-5' }
     const route = { provider: 'codex', model: 'gpt-6-sol', from: 'claude-opus-5-5', auto: true, at: iso(-60_000) }
@@ -2643,7 +2699,7 @@ test('a localized move names the account it left beside the reason, wide and nar
     { switch: { kind: 'gone', cause: { reason: 'removed' } }, removed: true, said: { 'zh-TW': '原帳號已移除', 'zh-CN': '原账号已移除', ru: 'прежний аккаунт удалён' } },
     {
       switch: { kind: 'rest', cause: { kind: 'overloaded', status: 529, count: 2 } }, until_in: 300_000,
-      said: { 'zh-TW': 'd••• 服務忙碌中 × 2 · 5 分鐘後重試', 'zh-CN': 'd••• 服务繁忙 × 2 · 5 分钟后重试', ru: 'd••• сервис занят × 2 · повтор через 5 мин' },
+      said: { 'zh-TW': `d••• 服務忙碌中 × 2 · 5${NB}分鐘後重試`, 'zh-CN': `d••• 服务繁忙 × 2 · 5${NB}分钟后重试`, ru: `d••• сервис занят × 2 · повтор через 5${NB}мин` },
       short: { 'zh-TW': 'd••• 暫停中', 'zh-CN': 'd••• 暂停中', ru: 'd••• на паузе' },
     },
     { switch: { kind: 'left-out', cause: { kind: 'sign-in', status: 401 } }, said: { 'zh-TW': 'd••• 登入遭拒', 'zh-CN': 'd••• 登录被拒', ru: 'd••• вход отклонён' } },
@@ -2660,7 +2716,7 @@ test('a localized move names the account it left beside the reason, wide and nar
     { switch: { kind: 'failed', cause: { kind: 'server', status: 503, count: 1 } }, said: { 'zh-TW': 'd••• 服務錯誤', 'zh-CN': 'd••• 服务错误', ru: 'd••• ошибка сервиса' } },
     {
       switch: { kind: 'failed', cause: { kind: 'hang', wait_ms: 135_000, count: 1 } },
-      said: { 'zh-TW': 'd••• 尚未回應 · 2 分 15 秒', 'zh-CN': 'd••• 尚未响应 · 2 分 15 秒', ru: 'd••• нет ответа · 2 мин 15 с' }, short: SILENT,
+      said: { 'zh-TW': `d••• 尚未回應 · 2${NB}分 15${NB}秒`, 'zh-CN': `d••• 尚未响应 · 2${NB}分 15${NB}秒`, ru: `d••• нет ответа · 2${NB}мин 15${NB}с` }, short: SILENT,
     },
     { switch: { kind: 'failed', cause: { kind: 'hang', count: 1 } }, said: SILENT },
     {
@@ -2669,7 +2725,7 @@ test('a localized move names the account it left beside the reason, wide and nar
     },
     {
       switch: { kind: 'rest', cause: { count: 2 } }, until_in: 300_000,
-      said: { 'zh-TW': 'd••• 請求失敗 × 2 · 5 分鐘後重試', 'zh-CN': 'd••• 请求失败 × 2 · 5 分钟后重试', ru: 'd••• сбой запроса × 2 · повтор через 5 мин' },
+      said: { 'zh-TW': `d••• 請求失敗 × 2 · 5${NB}分鐘後重試`, 'zh-CN': `d••• 请求失败 × 2 · 5${NB}分钟后重试`, ru: `d••• сбой запроса × 2 · повтор через 5${NB}мин` },
       short: { 'zh-TW': 'd••• 暫停中', 'zh-CN': 'd••• 暂停中', ru: 'd••• на паузе' },
     },
     { switch: { kind: 'rest' }, said: FAILED },
@@ -3549,7 +3605,7 @@ describe('stop reasons', () => {
     const retry = new Date(NOW + 180_000).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     const unverified: Snap = { ...SNAP, stop: cooling, sessions: { s1: { ...SNAP.sessions.s1!, owner_unverified: true } } }
     for (const [sess, detail] of [
-      [SESSION, 'Can’t verify this conversation, so no switch to Codex is offered.'],
+      [SESSION, 'Can’t verify this session, so no switch to Codex is offered.'],
       [{ ...SESSION, zhTW: true }, '無法驗證這段對話，因此不提供改用 Codex。'],
     ] as const) {
       const row = top(unverified, sess)
@@ -3735,7 +3791,7 @@ for (const [lang, variant, uncovered] of [
     await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
     for (const [code, words] of [
       ['extra_model_variant', variant], ['extra_model_uncovered', uncovered],
-      ['ambiguous', /Shared conversation|多個用戶端/], ['included_unknown', /Refresh|更新/],
+      ['ambiguous', /Shared session|多個用戶端/], ['included_unknown', /Refresh|更新/],
       ['included_service', /Included quota|方案額度/], ['extra_scope_inactive', /lacks permission|尚未獲得授權/],
       ['extra_pick_unjoined', /verify|確認/], ['extra_unavailable', /eligible|指定/],
       ['Prefer k•••', /Unconfirmed|尚未確認/],
@@ -3847,8 +3903,8 @@ for (const [lang, words] of [
     rejected: 'Not applied: the model changed. Check again.',
     changed: [
       ['extra_main_uncovered', 'Allow this model in Settings'], ['extra_pick_unjoined', "Couldn't verify the last request"],
-      ['ambiguous', 'Shared conversation. Use a new one.'], ['included_service', 'Included quota available'],
-      ['extra_other_provider', 'This conversation is now routed to another provider'],
+      ['ambiguous', 'Shared session. Use a new one.'], ['included_service', 'Included quota available'],
+      ['extra_other_provider', 'This session is now routed to another provider'],
     ],
   }],
   ['zh_TW.UTF-8', {
@@ -4010,9 +4066,9 @@ for (const [lang, words] of [
 // A narrow band keeps what the warning is about in the row's short form.
 const EN_REMINDER = [/Low quota.*5-hour · 12% left · 1m ago/, /Low · 5-hour 12% · 1m ago/, /left/] as const
 for (const [lang, [full, short, longOnly]] of [
-  ['en', EN_REMINDER], ['zh-CN', [/额度偏低.*5 小时 · 剩余 12% · 1 分钟前/, /额度偏低 · 5 小时 12% · 1 分钟前/, /剩余/]],
-  ['ru', [/Мало квоты.*5 часов · Осталось 12% · 1 мин назад/, /Мало квоты · 5 часов 12% · 1 мин назад/, /Осталось/]],
-  ['zh-TW', [/額度偏低.*5 小時 · 剩餘 12% · 1 分鐘前/, /額度偏低 · 5 小時 12% · 1 分鐘前/, /剩餘/]],
+  ['en', EN_REMINDER], ['zh-CN', [/额度偏低.*5 小时 · 剩余 12% · 1\s分钟前/, /额度偏低 · 5 小时 12% · 1\s分钟前/, /剩余/]],
+  ['ru', [/Мало квоты.*5 часов · Осталось 12% · 1\sмин назад/, /Мало квоты · 5 часов 12% · 1\sмин назад/, /Осталось/]],
+  ['zh-TW', [/額度偏低.*5 小時 · 剩餘 12% · 1\s分鐘前/, /額度偏低 · 5 小時 12% · 1\s分鐘前/, /剩餘/]],
 ] as const) {
   for (const surface of ['desktop', 'terminal'] as const) {
     test(`A reminder stays dismissed across polls on ${surface} in ${lang}`, async ($, on) => {
@@ -4055,9 +4111,9 @@ for (const [lang, [full, short, longOnly]] of [
 
 for (const [lang, short, ok] of [
   ['en', ['Low', '5-hour 12%', '1m ago'], 'ok'],
-  ['zh-TW', ['額度偏低', '5 小時 12%', '1 分鐘前'], '知道了'],
-  ['zh-CN', ['额度偏低', '5 小时 12%', '1 分钟前'], '知道了'],
-  ['ru', ['Мало квоты', '5 часов 12%', '1 мин назад'], 'ОК'],
+  ['zh-TW', ['額度偏低', '5 小時 12%', `1${NB}分鐘前`], '知道了'],
+  ['zh-CN', ['额度偏低', '5 小时 12%', `1${NB}分钟前`], '知道了'],
+  ['ru', ['Мало квоты', '5 часов 12%', `1${NB}мин назад`], 'ОК'],
 ] as const) {
   test(`a narrow terminal keeps the ${lang} reminder's parts and its button whole`, async ($, on) => {
     const reading = {
@@ -4081,8 +4137,8 @@ for (const [lang, short, ok] of [
 }
 
 for (const [lang, five, week] of [
-  ['zh-TW', ['1 分鐘前', '3 小時 20 分後重設'], ['1 分鐘前', '1 天 3 小時後重設']],
-  ['zh-CN', ['1 分钟前', '3 小时 20 分后重置'], ['1 分钟前', '1 天 3 小时后重置']],
+  ['zh-TW', [`1${NB}分鐘前`, `3${NB}小時 20${NB}分後重設`], [`1${NB}分鐘前`, `1${NB}天 3${NB}小時後重設`]],
+  ['zh-CN', [`1${NB}分钟前`, `3${NB}小时 20${NB}分后重置`], [`1${NB}分钟前`, `1${NB}天 3${NB}小时后重置`]],
 ] as const) {
   test(`the desktop cards in ${lang} break a caption only between its parts`, async ($, on) => {
     stubSession(on, SNAP, { ...LOCAL_ENV, LANG: lang })
@@ -4213,9 +4269,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
 for (const [lang, last, next, caption, stop] of [
   ['en', 'Last', 'Next', '30-day · 97% used · stale · 40m ago · resets in 3h 20m', 'All resting'],
-  ['zh-TW', '上一輪', '下一輪', '30 天 · 已用 97% · 資料過時 · 40 分鐘前 · 3 小時 20 分後重設', '全部暫停'],
-  ['zh-CN', '上一轮', '下一轮', '30 天 · 已用 97% · 数据过时 · 40 分钟前 · 3 小时 20 分后重置', '全部暂停'],
-  ['ru', 'Последний', 'Следующий', '30 дней · 97% исп. · устарело · 40 мин назад · сброс через 3 ч 20 мин', 'Все на паузе'],
+  ['zh-TW', '上一輪', '下一輪', `30 天 · 已用 97% · 資料過時 · 40${NB}分鐘前 · 3${NB}小時 20${NB}分後重設`, '全部暫停'],
+  ['zh-CN', '上一轮', '下一轮', `30 天 · 已用 97% · 数据过时 · 40${NB}分钟前 · 3${NB}小时 20${NB}分后重置`, '全部暂停'],
+  ['ru', 'Последний', 'Следующий', `30 дней · 97% исп. · устарело · 40${NB}мин назад · сброс через 3${NB}ч 20${NB}мин`, 'Все на паузе'],
 ] as const) for (const surface of ['desktop', 'terminal'] as const) {
   test(`${surface} ${lang} keeps the actual account and limiting reading while busy`, async ($, on) => {
     const snap: Snap = JSON.parse(JSON.stringify(SNAP))

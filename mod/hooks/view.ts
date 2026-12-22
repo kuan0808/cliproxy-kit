@@ -51,7 +51,8 @@ import {
 } from './logic'
 
 /** `countedIn`: minutes until a reset in place counts, while `remaining` is the figure before it. */
-export type Meter = { age?: string; incomplete?: boolean; confirming?: boolean; remaining: number; reset: string; stale: boolean; label: string; countedIn?: number }
+/** `reset` is the time until the limit resets, '' for none known; `resetUnknown` then says one may have passed. */
+export type Meter = { age?: string; incomplete?: boolean; confirming?: boolean; remaining: number; reset: string; resetUnknown?: boolean; stale: boolean; label: string; countedIn?: number }
 
 /**
  * A quota window the band shows: its reading, or in `missing` why it has none. `label` names its
@@ -207,14 +208,23 @@ const restText = (c: SnapCred, now: number, locale: SessionInfo['clientLocale'])
   return restingNow(c, now) ? `${t('resting')} · ${t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale))}` : ''
 }
 
+/**
+ * When a limit resets. A time that has passed, or a stale reading without one, leaves the next reset
+ * unknown; a fresh reading without one has none pending, which is a window nothing has started.
+ */
+const resetOf = (iso: string | undefined, stale: boolean, now: number) => {
+  const reset = untilIso(iso, now)
+  return { reset, resetUnknown: !reset && (stale || Boolean(iso)) }
+}
+
 export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: SessionInfo['clientLocale'], failed: boolean): Meter {
   const t = translate(locale)
   const elapsed = now - Date.parse(w.observed_at)
   const limiting = w.kind === cred.limiting_window
+  const stale = failed || w.stale || w.coverage === 'stale' || limiting && !!cred.stale_coverage
   return {
     age: !Number.isFinite(elapsed) ? t('unknown') : elapsed < 60_000 ? t('just now') : t('{0} ago', duration(fmtDuration(elapsed), locale)),
-    remaining: w.remaining * 100, reset: untilIso(w.reset_at, now),
-    stale: failed || w.stale || w.coverage === 'stale' || limiting && !!cred.stale_coverage,
+    remaining: w.remaining * 100, ...resetOf(w.reset_at, stale, now), stale,
     incomplete: limiting && cred.incomplete,
     label: windowName(w.kind, locale), countedIn: countedIn(w, now), confirming: w.coverage === 'confirming',
   }
@@ -222,7 +232,7 @@ export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: Sess
 
 export function meterCaption(m: Meter, locale: SessionInfo['clientLocale']) {
   const t = translate(locale)
-  const reset = !m.reset ? t('no reset pending') : m.reset === 'now' ? t('resetting now') : t('resets in {0}', duration(m.reset, locale))
+  const reset = m.reset ? t('resets in {0}', duration(m.reset, locale)) : t(m.resetUnknown ? 'reset unknown' : 'no reset pending')
   const pending = m.countedIn ? t('counted in {0} min', m.countedIn) : m.confirming ? t('confirming') : ''
   return [m.stale ? t('stale') : '', m.incomplete ? t('incomplete') : '', m.age, pending, reset].filter(Boolean).join(' · ')
 }
@@ -257,8 +267,8 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     note = t('direct login')
     const r5 = sess.rateLimits.find(r => r.kind === 'five_hour')
     const r7 = sess.rateLimits.find(r => r.kind === 'seven_day')
-    five = r5 && { remaining: 100 - r5.percentUsed, reset: untilIso(r5.resetsAt, now), stale: false, label: '5-hour' }
-    week = r7 && { remaining: 100 - r7.percentUsed, reset: untilIso(r7.resetsAt, now), stale: false, label: 'Weekly' }
+    five = r5 && { remaining: 100 - r5.percentUsed, ...resetOf(r5.resetsAt, false, now), stale: false, label: '5-hour' }
+    week = r7 && { remaining: 100 - r7.percentUsed, ...resetOf(r7.resetsAt, false, now), stale: false, label: 'Weekly' }
   } else {
     account = t(!acct ? 'No linked reply yet' : acct.session.auth_id ? 'Removed account' : 'No account yet')
   }

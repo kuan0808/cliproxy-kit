@@ -79,12 +79,13 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   const barColumn = LABEL + PCT + 1
   const indent = Math.max(0, ...below) <= cols - barColumn ? barColumn : 0
   const title = (provider: string) => provider.charAt(0).toUpperCase() + provider.slice(1)
-  // A replacement order's key in words: any model of a provider, the models a prefix starts, or one model.
-  const sourceName = (from: string) => {
+  // What starts a replacement order, in words: any model of a provider used up, any the prefix
+  // starts, or one model.
+  const usedUp = (from: string) => {
     const at = from.indexOf(':')
     const pattern = from.slice(at + 1)
-    if (pattern === '*') return t('Any {0} model', title(from.slice(0, at)))
-    return pattern.endsWith('*') ? t('{0} models', pattern.slice(0, -1)) : pattern
+    if (pattern === '*') return t('Any {0} model used up', title(from.slice(0, at)))
+    return pattern.endsWith('*') ? t('{0} models used up', pattern.slice(0, -1)) : t('{0} used up', pattern)
   }
   const rows: RenderChildren[] = []
   for (const { provider, view, accounts } of providers) {
@@ -101,7 +102,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       // A resting account, in the form of a limited one: why, and when it is tried again.
       const rest = restingNow(c, now) ? t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale)) : ''
       const same = c.same_as ? view.credentials.find(x => x.id === c.same_as)?.label : undefined
-      const status = [planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '', blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Conversations')} · ${c.sessions}` : ''].filter(Boolean)
+      const status = [planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '', blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Sessions')} · ${c.sessions}` : ''].filter(Boolean)
       rows.push(
         <Box key={`c-${c.id}`} marginTop={1} width={cols} justifyContent="space-between">
           <Text bold color={mine ? P.accent : P.fg}>{c.label}</Text>
@@ -144,7 +145,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
         transfer_off: t('provider switching off'),
       }
       const how = after ? ` · ${t('stops after step {0}', after)}` : offer === 'offered' ? ` · ${t('your choice in the band')}` : offer === 'used_up' ? ` · ${t('used up')}` : stop ? ` · ${reason[stop] ?? t('unavailable')}` : ''
-      return [i === 0 ? `${sourceName(from)} ${t('used up')}` : '', `${i + 1}. ${model} (${title(provider)})${how}`]
+      return [i === 0 ? usedUp(from) : '', `${i + 1}. ${model} (${title(provider)})${how}`]
     })),
     [t('New sessions avoid'), t('accounts that have used over {0}% of their 5-hour quota', 100 - snap.config.min_five_hour_left_percent)],
   ]
