@@ -186,7 +186,9 @@ export function QuotaForecastView({
           return (
             <p key={account.id} className={styles.note}>
               {account.label || '•••'} · {reading
-                ? t('quota_forecast.account_left', { value: formatShare(reading.remaining) })
+                ? t('quota_forecast.account_left', {
+                    value: formatShare(reading.remaining, i18n.resolvedLanguage),
+                  })
                 : t('quota_ledger.not_reported')}
               {reading?.stale && ` · ${t('quota_ledger.stale_status')}`}
               {reading?.resetAtMs && ' · ' + t('quota_usage.resets_at', {
@@ -389,7 +391,9 @@ function ProviderForecast({
           </span>
           <div className={styles.big}>
             {!separate && (
-              <span className={styles.bigValue}>{held ? formatShare(view.left / held) : '—'}</span>
+              <span className={styles.bigValue}>
+                {held ? formatShare(view.left / held, locale) : '—'}
+              </span>
             )}
             <span className={styles.bigOf}>
               {!separate && held > 1 && t('quota_forecast.mean_left') + ' · '}
@@ -409,7 +413,7 @@ function ProviderForecast({
               [
                 run.burn > 0
                   ? t('quota_forecast.pace_burn', {
-                      pace: paceName, value: formatShare(run.burn / Math.max(1, held)),
+                      pace: paceName, value: formatShare(run.burn / Math.max(1, held), locale),
                     })
                   : t('quota_forecast.pace_idle', { pace: paceName }),
                 run.weekEmptyAtMs
@@ -502,7 +506,7 @@ function ProviderForecast({
                 </span>
                 <span className={styles.accountLeft} data-quiet={!a.counted || undefined}>
                   {a.counted
-                    ? t('quota_forecast.account_left', { value: formatShare(a.left) })
+                    ? t('quota_forecast.account_left', { value: formatShare(a.left, locale) })
                     : t('quota_forecast.account_unread')}
                 </span>
                 <span className={styles.accountNote}>
@@ -705,15 +709,15 @@ function ForecastChart({
           ? t('quota_forecast.pace_head', { pace: t(`quota_forecast.pace_${pace}`) })
           : t(`quota_forecast.source_${source.kind}`);
     const accounts = accountsAt(view, run, s)
-      .map((a) => `${a.label} ${formatShare(a.left)}`)
+      .map((a) => `${a.label} ${formatShare(a.left, locale)}`)
       .join(t('quota_usage.list_separator'));
     const events = s.forecast
       ? refillsAt(view, run, s).map((label) => t('quota_forecast.event_refill', { account: label }))
       : marksAt(view, stops, stops.indexOf(s)).map((m) =>
           t(`quota_forecast.event_${m.mark}`, {
             account: m.label,
-            before: formatShare(m.before),
-            after: formatShare(m.after),
+            before: formatShare(m.before, locale),
+            after: formatShare(m.after, locale),
           })
         );
     const when =
@@ -721,7 +725,7 @@ function ForecastChart({
         ? `${t('quota_forecast.now')} · ${formatDayTime(s.t, locale)}`
         : formatDayTime(s.t, locale);
     const figure = s.capacity > 0
-      ? t('quota_forecast.account_left', { value: formatShare(s.left / s.capacity) }) +
+      ? t('quota_forecast.account_left', { value: formatShare(s.left / s.capacity, locale) }) +
         ' · ' + t('quota_forecast.accounts', { count: s.capacity })
       : t('quota_ledger.not_reported');
     const back = servesAgainAt(run, s);

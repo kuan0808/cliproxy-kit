@@ -65,7 +65,7 @@ export function UsageCrossing({
   };
   const quota = (p: CrossingProvider) =>
     p.used !== null
-      ? t('quota_usage.day_used', { value: formatShare(p.used) })
+      ? t('quota_usage.day_used', { value: formatShare(p.used, locale) })
       : t(`quota_usage.crossing_${p.unknown}`);
 
   return (
@@ -123,7 +123,7 @@ export function UsageCrossing({
                   </span>
                   <span className={styles.legTokens}>
                     {t('quota_usage.crossing_tokens', {
-                      value: formatTokens(allTokens(leg.tokens)),
+                      value: formatTokens(allTokens(leg.tokens), locale),
                     })}
                   </span>
                 </li>

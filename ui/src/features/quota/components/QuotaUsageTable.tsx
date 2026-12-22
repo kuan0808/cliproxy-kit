@@ -64,6 +64,7 @@ import {
 import { eventText } from '../usageEvents';
 import { BarCard, PickableBars } from './QuotaUsageBars';
 import { Composition } from './QuotaUsageSummary';
+import { Unbroken } from './Unbroken';
 import styles from './QuotaUsage.module.scss';
 
 /** Sessions listed under an open project before "show N more". */
@@ -224,7 +225,7 @@ export function UsageTable({
   const providerCell = (row: Row, provider: string, used: boolean) => (
     <span key={provider} role="cell" className={styles.num}>
       {row.usedBy[provider] !== undefined ? (
-        <span className={styles.value}>{formatShare(row.usedBy[provider])}</span>
+        <span className={styles.value}>{formatShare(row.usedBy[provider], locale)}</span>
       ) : used ? (
         unread
       ) : null}
@@ -253,7 +254,7 @@ export function UsageTable({
                 style={{ width: `${peak > 0 ? (row.used / peak) * 100 : 0}%`, background: colour }}
               />
             </span>
-            <span className={styles.value}>{formatShare(row.used)}</span>
+            <span className={styles.value}>{formatShare(row.used, locale)}</span>
           </span>
         ) : (
           <span role="cell" className={styles.share}>
@@ -271,17 +272,17 @@ export function UsageTable({
           {row.requests.toLocaleString(locale)}
         </span>
         <span role="cell" className={styles.num}>
-          {formatTokens(row.tokens.output)}
+          {formatTokens(row.tokens.output, locale)}
         </span>
         {cacheWriteCell(row, usedProviders)}
         <span role="cell" className={styles.num}>
-          {formatTokens(row.tokens.cacheRead)}
+          {formatTokens(row.tokens.cacheRead, locale)}
         </span>
         <span role="cell" className={`${styles.num} ${styles.optional}`}>
-          {rate(cacheHitRate(row.tokens))}
+          {rate(cacheHitRate(row.tokens), locale)}
         </span>
         <span role="cell" className={`${styles.num} ${styles.optional}`}>
-          {tokensOrDash(averageContext(row.tokens, row.requests))}
+          {tokensOrDash(averageContext(row.tokens, row.requests), locale)}
         </span>
       </>
     );
@@ -296,7 +297,7 @@ export function UsageTable({
         className={`${styles.num} ${styles.optional}`}
         title={known === 'some' ? t('quota_usage.kind_cacheWrite_partial') : undefined}
       >
-        {known === 'none' ? '—' : formatTokens(row.tokens.cacheWrite)}
+        {known === 'none' ? '—' : formatTokens(row.tokens.cacheWrite, locale)}
       </span>
     );
   };
@@ -328,7 +329,7 @@ export function UsageTable({
             }}
           />
         </span>
-        <span className={styles.value}>{formatShare(used)}</span>
+        <span className={styles.value}>{formatShare(used, locale)}</span>
       </span>
       <span role="cell" className={`${styles.num} ${styles.muted} ${styles.optional}`}>
         {note}
@@ -578,8 +579,9 @@ export function UsageTable({
   );
 }
 
-const rate = (r: number | null) => (r === null ? '—' : formatRate(r));
-const tokensOrDash = (n: number | null) => (n === null ? '—' : formatTokens(n));
+const rate = (r: number | null, locale?: string) => (r === null ? '—' : formatRate(r, locale));
+const tokensOrDash = (n: number | null, locale?: string) =>
+  n === null ? '—' : formatTokens(n, locale);
 
 /**
  * The tag of a session's source: a program, another device, or another app by name. What exactly
@@ -845,17 +847,17 @@ export function SessionDetailView({
     if (parts.length === 1 && oneProvider)
       return {
         text: t(kind ? 'quota_usage.day_used_model' : windowKey('day_used', range), {
-          value: formatShare(parts[0][1]),
+          value: formatShare(parts[0][1], locale),
           model: modelOf(kind),
         }),
         quiet: false,
       };
     return {
-      text: parts.map(([p, x]) => `${getTypeLabel(t, p)} ${formatShare(x)}`).join(' · '),
+      text: parts.map(([p, x]) => `${getTypeLabel(t, p)} ${formatShare(x, locale)}`).join(' · '),
       quiet: false,
     };
   };
-  const share = (x: number, of: number) => formatShare(of > 0 ? x / of : 0);
+  const share = (x: number, of: number) => formatShare(of > 0 ? x / of : 0, locale);
   // The service tier its requests asked for and the one the provider reported, by its share of the
   // requests when they differ. Shown only once some request asked for a tier, or was served one
   // other than the usual: requests that named none and got the usual one have nothing to say.
@@ -904,11 +906,11 @@ export function SessionDetailView({
     b.accounts
       .map((a) => `${accountName(a.name)} ${share(a.weight, b.weight)}`)
       .join(t('quota_usage.list_separator'));
+  const dates =
+    d.firstMs && d.lastMs ? [d.firstMs, d.lastMs].map((ms) => formatDayTime(ms, locale)) : [];
   const meta = [
     projectLabel(t, project || d.project),
-    d.firstMs && d.lastMs
-      ? `${formatDayTime(d.firstMs, locale)} → ${formatDayTime(d.lastMs, locale)}`
-      : '',
+    dates.join(' → '),
     d.attempts ? t('quota_usage.observed_attempts', { count: d.attempts.total }) :
     t('quota_usage.requests', {
       count: d.composition.requests,
@@ -921,7 +923,7 @@ export function SessionDetailView({
           list: d.accounts
             .map((a) =>
               d.accounts.length > 1 && accountTotal > 0
-                ? `${accountName(a.id)} ${formatShare(a.weight / accountTotal)}`
+                ? `${accountName(a.id)} ${formatShare(a.weight / accountTotal, locale)}`
                 : accountName(a.id)
             )
             .join(t('quota_usage.list_separator')),
@@ -933,7 +935,9 @@ export function SessionDetailView({
     <div className={styles.detail}>
       <div className={styles.detailHead}>
         <strong>{d.title || title}</strong>
-        <span>{meta.join(' · ')}</span>
+        <span>
+          <Unbroken text={meta.join(' · ')} parts={dates} />
+        </span>
       </div>
       <div className={styles.detailGrid}>
         <Composition
@@ -1009,7 +1013,7 @@ export function SessionDetailView({
                   <span className={styles.kindBar} aria-hidden="true">
                     <span style={{ width: `${total > 0 ? (m.weight / total) * 100 : 0}%` }} />
                   </span>
-                  <strong>{formatShare(total > 0 ? m.weight / total : 0)}</strong>
+                  <strong>{formatShare(total > 0 ? m.weight / total : 0, locale)}</strong>
                 </div>
               ))}
 
@@ -1040,11 +1044,13 @@ export function SessionDetailView({
               <div className={styles.duoLegend}>
                 <span>
                   {t('quota_usage.main', {
-                    value: formatShare(total > 0 ? 1 - d.agent / total : 1),
+                    value: formatShare(total > 0 ? 1 - d.agent / total : 1, locale),
                   })}
                 </span>
                 <span>
-                  {t('quota_usage.agent', { value: formatShare(total > 0 ? d.agent / total : 0) })}
+                  {t('quota_usage.agent', {
+                    value: formatShare(total > 0 ? d.agent / total : 0, locale),
+                  })}
                 </span>
               </div>
             </>

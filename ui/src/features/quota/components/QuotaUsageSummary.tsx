@@ -119,6 +119,13 @@ function blocksOf(usage: QuotaPilotUsage): Block[] {
   ];
 }
 
+/**
+ * Whether a bar gets its label: every one of a short chart, else the first, the last and every
+ * fifth that leaves the last its room. On a phone a bar is narrower than its label.
+ */
+const hasLabel = (i: number, bars: number) =>
+  bars <= 7 || i === 0 || i === bars - 1 || (i % 5 === 4 && bars - 1 - i >= 3);
+
 /** Under a model's own week a note's start is that model's first reading, not the log's. */
 const noteKey = (key: string, kind: string) => `quota_usage.${key}${kind ? '_model' : ''}`;
 
@@ -221,7 +228,7 @@ function WindowBlock({
       t(noteKey('before_note', usage.kind), {
         model: modelOf(usage.kind),
         when: formatDayTime(covered, locale),
-        value: formatShare(before.reduce((sum, a) => sum + a.beforeLog, 0)),
+        value: formatShare(before.reduce((sum, a) => sum + a.beforeLog, 0), locale),
       })
     );
   }
@@ -248,7 +255,7 @@ function WindowBlock({
     notes.push(
       t('quota_usage.off_proxy_note', {
         list: gone
-          .map((a) => `${a.label} ${formatShare(a.used)}`)
+          .map((a) => `${a.label} ${formatShare(a.used, locale)}`)
           .join(t('quota_usage.list_separator')),
       })
     );
@@ -336,7 +343,7 @@ function RangeBlock({
         ? t(noteKey('range_unread_before_note', usage.kind), {
             when,
             model,
-            value: formatShare(block.beforeLog),
+            value: formatShare(block.beforeLog, locale),
           })
         : t(noteKey('range_unread_note', usage.kind), { when, model })
     );
@@ -350,9 +357,11 @@ function RangeBlock({
     );
   }
   if (block.unplaced > 0)
-    notes.push(t('quota_usage.range_unplaced_note', { value: formatShare(block.unplaced) }));
+    notes.push(
+      t('quota_usage.range_unplaced_note', { value: formatShare(block.unplaced, locale) })
+    );
   if (block.undated > 0)
-    notes.push(t('quota_usage.range_undated_note', { value: formatShare(block.undated) }));
+    notes.push(t('quota_usage.range_undated_note', { value: formatShare(block.undated, locale) }));
   // Nothing used is said only when every account was read and nothing lies outside the figure.
   if (
     block.known &&
@@ -368,8 +377,8 @@ function RangeBlock({
   const figure = [
     t(noteKey('range_used', usage.kind), { model: modelOf(usage.kind) }),
     !block.known ? '—' : anyUnread || block.unread.length || block.unplaced > 0
-      ? t('quota_usage.partial_used', { value: formatShare(block.used) })
-      : formatShare(block.used),
+      ? t('quota_usage.partial_used', { value: formatShare(block.used, locale) })
+      : formatShare(block.used, locale),
     since,
   ]
     .filter(Boolean)
@@ -454,7 +463,7 @@ function DailyChart({
   const unknown = (i: number) => days[i].undated && totals[i] === 0;
   const used = (key: string, i: number) =>
     t(noteKey(key, usage.kind), {
-      value: formatShare(totals[i]),
+      value: formatShare(totals[i], locale),
       model: modelOf(usage.kind),
     });
   const figureOf = (i: number) =>
@@ -474,11 +483,11 @@ function DailyChart({
       ...segments.filter((s) => s.project).sort((a, b) => b.x - a.x),
       ...segments.filter((s) => !s.project),
     ]
-      .map((s) => `${s.name} ${formatShare(s.x)}`)
+      .map((s) => `${s.name} ${formatShare(s.x, locale)}`)
       .join(t('quota_usage.list_separator'));
   };
   const sessionName = (s: QuotaPilotUsageDay['sessions'][number]) =>
-    sessionLabel(t, s.id, s.title) + (s.used !== null ? ` ${formatShare(s.used)}` : '');
+    sessionLabel(t, s.id, s.title) + (s.used !== null ? ` ${formatShare(s.used, locale)}` : '');
   const dateOf = (i: number) => formatDate(dayStartMs(days[i].day), locale);
 
   return (
@@ -502,9 +511,7 @@ function DailyChart({
         <div className={styles.chartAxis} aria-hidden="true">
           {days.map((d, i) => (
             <span key={d.day}>
-              {days.length <= 7 || i === 0 || i % 5 === 4 || i === days.length - 1
-                ? formatDay(dayStartMs(d.day), locale)
-                : ''}
+              {hasLabel(i, days.length) ? formatDay(dayStartMs(d.day), locale) : ''}
             </span>
           ))}
         </div>
@@ -531,7 +538,7 @@ function DailyChart({
                     >
                       {sessionLabel(t, x.id, x.title)}
                     </button>
-                    {x.used !== null && ` ${formatShare(x.used)}`}
+                    {x.used !== null && ` ${formatShare(x.used, locale)}`}
                   </Fragment>
                 )),
               },
@@ -615,18 +622,18 @@ function WindowsChart({
       .filter(Boolean)
       .join(' · ');
   const figureOf = (w: QuotaPilotUsageWindow) =>
-    t('quota_usage.window_used', { value: formatShare(w.used) });
+    t('quota_usage.window_used', { value: formatShare(w.used, locale) });
   const projectsOf = (w: QuotaPilotUsageWindow) => {
     const segments = segmentsOf(w);
     return [
       ...segments.filter((s) => s.project).sort((a, b) => b.x - a.x),
       ...segments.filter((s) => !s.project),
     ]
-      .map((s) => `${s.name} ${formatShare(s.x)}`)
+      .map((s) => `${s.name} ${formatShare(s.x, locale)}`)
       .join(t('quota_usage.list_separator'));
   };
   const sessionName = (s: QuotaPilotUsageWindow['sessions'][number]) =>
-    sessionLabel(t, s.id, s.title) + (s.used !== null ? ` ${formatShare(s.used)}` : '');
+    sessionLabel(t, s.id, s.title) + (s.used !== null ? ` ${formatShare(s.used, locale)}` : '');
 
   return (
     <>
@@ -647,8 +654,10 @@ function WindowsChart({
         peak={Math.max(1, ...windows.map((w) => w.used))}
         axis={
           <div className={styles.chartAxis} aria-hidden="true">
-            {windows.map((w) => (
-              <span key={`${w.account}-${w.fromMs}`}>{formatTime(w.fromMs, locale)}</span>
+            {windows.map((w, i) => (
+              <span key={`${w.account}-${w.fromMs}`}>
+                {hasLabel(i, windows.length) ? formatTime(w.fromMs, locale) : ''}
+              </span>
             ))}
           </div>
         }
@@ -677,7 +686,7 @@ function WindowsChart({
                       ) : (
                         sessionLabel(t, x.id, x.title)
                       )}
-                      {x.used !== null && ` ${formatShare(x.used)}`}
+                      {x.used !== null && ` ${formatShare(x.used, locale)}`}
                     </Fragment>
                   )),
                 },
@@ -708,7 +717,8 @@ export function Composition({
   /** Codex reports no cache writes: none known when only it served, the others' in a mix. */
   cacheWrites?: CacheWrites;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const w = composition.weights;
   const total = w.input + w.output + w.cacheRead + w.cacheWrite;
   return (
@@ -735,12 +745,14 @@ export function Composition({
               </small>
             </span>
             <span className={styles.kindCount}>
-              {missing ? t('quota_usage.not_reported') : formatTokens(composition.tokens[kind])}
+              {missing
+                ? t('quota_usage.not_reported')
+                : formatTokens(composition.tokens[kind], locale)}
             </span>
             <span className={styles.kindBar} aria-hidden="true">
               {!missing && <span style={{ width: `${share * 100}%` }} />}
             </span>
-            <span className={styles.kindShare}>{missing ? '—' : formatShare(share)}</span>
+            <span className={styles.kindShare}>{missing ? '—' : formatShare(share, locale)}</span>
           </div>
         );
       })}
@@ -750,6 +762,7 @@ export function Composition({
 
 export function Efficiency({ composition }: { composition: QuotaPilotComposition }) {
   const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const hit = cacheHitRate(composition.tokens);
   const context = averageContext(composition.tokens, composition.requests);
   return (
@@ -757,7 +770,7 @@ export function Efficiency({ composition }: { composition: QuotaPilotComposition
       <div className={styles.subhead}>{t('quota_usage.efficiency')}</div>
       <div className={styles.kpis}>
         <div>
-          <strong>{hit === null ? '—' : formatRate(hit)}</strong>
+          <strong>{hit === null ? '—' : formatRate(hit, locale)}</strong>
           <span>{t('quota_usage.hit_rate')}</span>
         </div>
         <div>
@@ -765,7 +778,7 @@ export function Efficiency({ composition }: { composition: QuotaPilotComposition
           <span>{t('quota_usage.requests_unit', { count: composition.requests })}</span>
         </div>
         <div>
-          <strong>{context === null ? '—' : formatTokens(context)}</strong>
+          <strong>{context === null ? '—' : formatTokens(context, locale)}</strong>
           <span>{t('quota_usage.avg_context')}</span>
         </div>
       </div>

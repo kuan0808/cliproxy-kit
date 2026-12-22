@@ -7,25 +7,33 @@ import type {
   QuotaPilotUsageProject,
 } from '@/types';
 
+/** A figure with that many decimals, with the reader's decimal mark. */
+const decimals = (n: number, digits: number, locale?: string) =>
+  n.toLocaleString(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  });
+
 /** "<0.1%", "4.2%", "52%": a share with one decimal while it is small. */
-export function formatShare(fraction: number): string {
+export function formatShare(fraction: number, locale?: string): string {
   const pct = fraction * 100;
   if (pct <= 0) return '0%';
-  if (pct < 0.1) return '<0.1%';
-  return pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
+  if (pct < 0.1) return `<${decimals(0.1, 1, locale)}%`;
+  return `${decimals(pct, pct < 10 ? 1 : 0, locale)}%`;
 }
 
 /** "99.4%": a rate that sits near 100%, where whole percents would hide the difference. */
-export function formatRate(fraction: number): string {
-  return `${(Math.min(1, Math.max(0, fraction)) * 100).toFixed(1)}%`;
+export function formatRate(fraction: number, locale?: string): string {
+  return `${decimals(Math.min(1, Math.max(0, fraction)) * 100, 1, locale)}%`;
 }
 
 /** "387", "4.2k", "38k", "1.9M", "35.1B". */
-export function formatTokens(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+export function formatTokens(n: number, locale?: string): string {
+  if (n >= 1e9) return `${decimals(n / 1e9, 1, locale)}B`;
+  if (n >= 1e6) return `${decimals(n / 1e6, 1, locale)}M`;
   if (n >= 1e4) return `${Math.round(n / 1e3)}k`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  if (n >= 1e3) return `${decimals(n / 1e3, 1, locale)}k`;
   return String(Math.round(n));
 }
 
@@ -90,13 +98,15 @@ export function ranLine(
   const hit = cacheHitRate(tokens);
   return [
     t('quota_usage.requests', { count: requests, n: requests.toLocaleString(locale) }),
-    tokens.output > 0 && t('quota_usage.tokens_output', { value: formatTokens(tokens.output) }),
+    tokens.output > 0 &&
+      t('quota_usage.tokens_output', { value: formatTokens(tokens.output, locale) }),
     tokens.cacheWrite > 0 &&
-      t('quota_usage.tokens_cache_write', { value: formatTokens(tokens.cacheWrite) }),
+      t('quota_usage.tokens_cache_write', { value: formatTokens(tokens.cacheWrite, locale) }),
     tokens.cacheRead > 0 &&
-      t('quota_usage.tokens_cache_read', { value: formatTokens(tokens.cacheRead) }),
-    tokens.input > 0 && t('quota_usage.tokens_input', { value: formatTokens(tokens.input) }),
-    hit !== null && t('quota_usage.tokens_hit', { value: formatRate(hit) }),
+      t('quota_usage.tokens_cache_read', { value: formatTokens(tokens.cacheRead, locale) }),
+    tokens.input > 0 &&
+      t('quota_usage.tokens_input', { value: formatTokens(tokens.input, locale) }),
+    hit !== null && t('quota_usage.tokens_hit', { value: formatRate(hit, locale) }),
   ]
     .filter(Boolean)
     .join(' · ');

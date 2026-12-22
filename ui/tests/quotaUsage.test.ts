@@ -284,13 +284,30 @@ describe('usage report', () => {
     expect(formatDayTime(saturday, 'en')).toBe('Sat, 10/10, 08:00');
   });
 
+  test("a figure's decimals follow the reader's language, and only Russian's change", () => {
+    const said = (locale: string) => [
+      ...[0.0004, 0.042, 0.52, 12.34].map((x) => formatShare(x, locale)),
+      formatRate(0.9942, locale),
+      ...[4_200, 16_400_000, 35_100_000_000].map((n) => formatTokens(n, locale)),
+    ];
+    const dots = ['<0.1%', '4.2%', '52%', '1234%', '99.4%', '4.2k', '16.4M', '35.1B'];
+    for (const locale of ['en', 'zh-TW', 'zh-CN']) expect(said(locale)).toEqual(dots);
+    expect(said('ru')).toEqual(dots.map((text) => text.replace('.', ',')));
+  });
+
   test('formats shares, rates, tokens and model names', () => {
-    expect([0, 0.0004, 0.042, 0.52].map(formatShare)).toEqual(['0%', '<0.1%', '4.2%', '52%']);
-    expect(formatRate(0.9942)).toBe('99.4%');
+    expect([0, 0.0004, 0.042, 0.52].map((x) => formatShare(x, 'en'))).toEqual([
+      '0%',
+      '<0.1%',
+      '4.2%',
+      '52%',
+    ]);
+    expect(formatRate(0.9942, 'en')).toBe('99.4%');
     expect(formatDayTime(Date.UTC(2026, 9, 9, 23, 59, 59, 800), 'en')).toBe(
       formatDayTime(Date.UTC(2026, 9, 10), 'en')
     );
-    expect([387, 4_200, 38_000, 1_900_000, 35_100_000_000].map(formatTokens)).toEqual([
+    const counts = [387, 4_200, 38_000, 1_900_000, 35_100_000_000];
+    expect(counts.map((n) => formatTokens(n, 'en'))).toEqual([
       '387',
       '4.2k',
       '38k',
@@ -346,7 +363,7 @@ describe('usage view', () => {
     expect(markup).toContain('Used before the first reading');
     expect(markup).toContain('Not attributed');
     expect(markup).not.toContain('role="columnheader">Accounts<');
-    expect(markup).toContain('Untitled conversation');
+    expect(markup).toContain('Untitled session');
     expect(markup).toContain('Home folder (~)');
     expect(markup).toContain('Project unknown<');
     expect(markup).toContain('Requests not in any session');
@@ -695,6 +712,31 @@ describe('usage view', () => {
     // The table counts in parts of a 5-hour window, and the method says how they add up.
     expect(markup).toContain('role="columnheader">Share of one 5-hour quota<');
     expect(markup).not.toContain('Usage per day');
+    // Fifteen labels do not fit a phone: the first, the last and every fifth that leaves it room.
+    const labelled = (count: number) => {
+      const windows = {
+        claude: Array.from({ length: count }, (_, i) => ({
+          ...five.windows.claude[0],
+          fromMs: NOW_MS - (count - i) * H,
+        })),
+      };
+      const chart = render({
+        lens: '5h',
+        state: {
+          status: 'ready',
+          usage: { ...five, windows },
+          failure: null,
+          latest: { ...five, windows },
+        },
+      });
+      const axis = chart.slice(chart.indexOf('class="chartAxis"'));
+      return [...axis.slice(0, axis.indexOf('</div>')).matchAll(/<span>([^<]*)<\/span>/g)].flatMap(
+        ([, text], i) => (text ? [i] : [])
+      );
+    };
+    expect(labelled(7)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(labelled(15)).toEqual([0, 4, 9, 14]);
+    expect(labelled(16)).toEqual([0, 4, 9, 15]);
     // The window before is not a bar when its readings did not name their reset.
     const alone = { ...five, windows: { claude: five.windows.claude.filter((w) => w.running) } };
     const aloneMarkup = render({
@@ -879,10 +921,10 @@ describe('usage view', () => {
     });
     // Each provider's head says what its range used, in its own unit.
     expect(markup).toContain(
-      '<strong>Claude</strong></div><span class="period">Weekly quota used per seat (sum) · At least 145%'
+      '<strong>Claude</strong></div><span class="period">Weekly quota used per account (sum) · At least 145%'
     );
     expect(markup).toContain(
-      '<strong>Codex</strong></div><span class="period">Weekly quota used per seat (sum) · At least 40%'
+      '<strong>Codex</strong></div><span class="period">Weekly quota used per account (sum) · At least 40%'
     );
     expect(markup).toContain('Claude quota');
     // Claude's first days come before its readings began; Codex's own records cover them all.
@@ -979,7 +1021,7 @@ describe('usage view', () => {
       period: '30d',
       state: { status: 'ready', usage: blank, failure: null, latest: blank },
     });
-    expect(markup).toContain('<p class="rangeFigure">Weekly quota used per seat (sum) · — · ');
+    expect(markup).toContain('<p class="rangeFigure">Weekly quota used per account (sum) · — · ');
     expect(markup).toContain('No reading for this window');
     expect(markup).not.toContain('Nothing used in this range');
   });
@@ -1030,8 +1072,8 @@ describe('usage view', () => {
     expect(markup).toContain('Share of one weekly Fable quota');
     expect(markup).toMatch(/aria-label="[^"]+: 16% of a weekly Fable quota · /);
     expect(markup).not.toMatch(/aria-label="[^"]+: 16% of a weekly quota · /);
-    expect(markup).toContain('Fable weekly quota used per seat (sum) · ');
-    expect(markup).not.toContain('>Weekly quota used per seat (sum)');
+    expect(markup).toContain('Fable weekly quota used per account (sum) · ');
+    expect(markup).not.toContain('>Weekly quota used per account (sum)');
     // The folded tokens name the period as its control does.
     expect(markup).toContain('Tokens<span>7 days</span>');
   });
@@ -1169,7 +1211,7 @@ describe('usage view', () => {
     expect(picker).not.toContain('Gemini');
     // Its block and its column say what is known: its tokens, not its quota.
     expect(markup).toContain(
-      '<strong>Gemini API</strong></div><span class="period">Weekly quota used per seat (sum) · —'
+      '<strong>Gemini API</strong></div><span class="period">Weekly quota used per account (sum) · —'
     );
     expect(markup).toContain('Gemini API quota');
   });
