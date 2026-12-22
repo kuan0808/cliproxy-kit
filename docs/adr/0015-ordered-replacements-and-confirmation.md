@@ -23,14 +23,14 @@ defines return conditions.
 A step on another provider requires `ask` and never runs on its own. With
 `transfer.mode: suggest`, reaching an eligible Claude to Codex step gives the band's
 question to the verified session owner. Name the provider and model, full history and
-tool data, side requests, cache risk and `back`. **Use** commits the route for future turns.
+tool data, side requests, cache risk and **Back to requested model**. **Use** commits the route for future turns.
 **Keep current model** declines for this exhaustion episode. Neither action replays a
 request. Recheck the same decision on press and before dispatch. The separate switch menu follows
 the proxy's model list independently. Both apply to the whole session. Neither can
 guarantee that tools and context will work on another provider.
 
 `manual` leaves provider changes to the menu. `off` blocks them and suspends standing
-routes across providers. `back` is available in every mode. Google products are observed
+routes across providers. **Back to requested model** is available in every mode. Google products are observed
 only. No step opens a new approval channel.
 
 Evaluate [low-quota reminders](../architecture.md#low-quota-reminders) independently of

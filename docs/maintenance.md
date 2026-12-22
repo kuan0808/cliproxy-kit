@@ -95,7 +95,8 @@
   the session and switching accounts. Another key sending the same session id gets the model
   it asked for, not the owner's route. The plugin keeps that link in memory, so after a restart
   it [holds again from the owner's next successful turn](route-identity.md#route-ownership).
-  Avoid reusing Claude session ids across keys.
+  Once another key is served under the same id, the band shows that session to neither key:
+  avoid reusing Claude session ids across keys.
   Give keys only to people you would show your usage and your Codex credit balance to.
   A key removed from the proxy keeps reading both for up to a week. A proxy that asks for
   no key gives the same access to anyone who can reach it once it has served a request

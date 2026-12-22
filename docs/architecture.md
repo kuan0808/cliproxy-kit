@@ -335,7 +335,7 @@ The two route codes are the exception. Intercept stops
 that turn, so the preview's decision for it has `outcome: stop`, no model, no account and no rows;
 its `reason_code` is `route_suspended`, `route_no_account`, `route_too_long` or
 `route_context_unknown`, `provider` and `model` name the route's target, and `leave` says how the
-session leaves the route, as the stopped turn tells it: `back` in the band for a Claude Code
+session leaves the route, as the stopped turn tells it: `back`, **Back to requested model** in the band, for a Claude Code
 session, `new_session` for a Codex session, which has no band. The named model and draft previews carry
 these route stops in the decision. The separate `/band` and `/session` stop fields report
 account availability and do not predict interception of a held route.
@@ -1514,11 +1514,11 @@ it asks for keys; one without a key sent before that, answered late, does not op
 band's snapshot carries opaque account ids and no emails or paths.
 
 Before the first success, an accepted key can name an unowned session and read its band
-snapshot, but the plugin rejects switch, route and `back` commands.
+snapshot, but the plugin rejects switch, route and back commands.
 [`Observe`](../plugin/core/state.go) sets the band's owner for the session root on the first
 successful usage record with an account. Even a side request or child session can establish
 that owner. From then on, only the owner's key can read, name or control that session through
-the band. The session expires after 24 hours of inactivity unless a user-chosen binding or
+the band, and no key can once the session is [ambiguous or unattributed](#the-owned-session). The session expires after 24 hours of inactivity unless a user-chosen binding or
 route keeps it alive. Routing keeps other callers off a session's route by its
 [principal](route-identity.md#route-principal). The plugin holds that in memory, so after a
 restart it applies again from the owner's next successful main turn.
@@ -1679,8 +1679,8 @@ no redirect, and a loopback address reached without `http_proxy`.
   must advance once. An already selected account needs no command. A missing or inconsistent
   answer is unconfirmed. Check again with `show`. No automatic resend follows a lost reply.
 
-It cannot approve a provider change, route or transfer. The status line below is read-only. A session it cannot read shows the reason and the pool, with no
-switch. An applied switch touches
+It cannot approve a provider change, route or transfer. The status line below is read-only. A session it cannot read shows
+only `No linked reply yet`, or that several clients share the conversation. An applied switch touches
 `~/.cache/cliproxy-kit/session-switched`, an empty file, for the status line.
 
 With `QUOTA_SESSION_PROJECT=1`, and only then, `show`, `watch` and `switch` also name the session's
