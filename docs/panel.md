@@ -96,7 +96,7 @@ filter, the search and the window you look at, and it opens as you left it.
   Preview an example before applying it to your draft. Check which routes will end, pause or
   resume. **Review replacement rules** lists warnings by source and step.
 - **Quota and waiting** shows the next checks, affected active sessions and a rest example.
-  Enter a conversation size and optionally reserve tokens for the reply. An exact fit counts.
+  Enter a session length and optionally reserve tokens for the reply. An exact fit counts.
   Clear an override to inherit the model limit. A missing limit leaves fit unknown.
 - **Remind below** appears under **Ask when used up** on proxies that support
   [low-quota reminders](configuration.md#low-quota-reminders). Switch back before saving

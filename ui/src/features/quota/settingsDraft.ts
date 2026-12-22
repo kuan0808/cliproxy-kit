@@ -330,29 +330,45 @@ export interface DraftHistory {
   /** What the draft started from: the running policy or the editable rejected file. */
   base: Effective;
   draft: Effective;
+  /** Ids of the draft's new rule fields nobody left yet: one still empty is not called a mistake. */
+  waiting: string[];
   /** Earlier drafts, the latest last: undo takes them back one at a time. */
-  past: Effective[];
+  past: { draft: Effective; waiting: string[] }[];
 }
 
-export const startDraft = (base: Effective): DraftHistory => ({ base, draft: base, past: [] });
+export const startDraft = (base: Effective): DraftHistory => ({
+  base,
+  draft: base,
+  waiting: [],
+  past: [],
+});
 
 /** A new draft; an edit that changes nothing keeps no history. */
-export const edit = (history: DraftHistory, next: Effective): DraftHistory =>
+export const edit = (
+  history: DraftHistory,
+  next: Effective,
+  waiting = history.waiting
+): DraftHistory =>
   samePolicy(next, history.draft)
     ? history
-    : { ...history, draft: next, past: [...history.past, history.draft] };
+    : {
+        ...history,
+        draft: next,
+        waiting,
+        past: [...history.past, { draft: history.draft, waiting: history.waiting }],
+      };
 
 export const undo = (history: DraftHistory): DraftHistory =>
   history.past.length === 0
     ? history
-    : { ...history, draft: history.past[history.past.length - 1], past: history.past.slice(0, -1) };
+    : { ...history, ...history.past[history.past.length - 1], past: history.past.slice(0, -1) };
 
 /** Back to the policy the draft started from, which undo can take back too. */
-export const discard = (history: DraftHistory) => edit(history, history.base);
+export const discard = (history: DraftHistory) => edit(history, history.base, []);
 
 /** The shipped defaults, in the draft only. */
 export const restoreDefaults = (history: DraftHistory, defaults: Effective) =>
-  edit(history, structuredClone(defaults));
+  edit(history, structuredClone(defaults), []);
 
 export const isDirty = (history: DraftHistory) =>
   !samePolicy(submission(history.draft), submission(history.base));
@@ -393,7 +409,7 @@ export function applySavedValue(draft: Effective, { field, key, saved }: Differe
 
 /** Preserve only local edits over the latest revision. Never replay a stale Undo stack. */
 export function reconcile(history: DraftHistory, saved: Effective, pending: Difference[]) {
-  const { base, draft } = history;
+  const { base, draft, waiting } = history;
   let merged = draft;
   const conflicts: Difference[] = [];
   const compare = (difference: Difference, original: unknown) => {
@@ -442,5 +458,5 @@ export function reconcile(history: DraftHistory, saved: Effective, pending: Diff
       compare({ field, saved: after, edit: local }, before);
     }
   }
-  return { history: { ...startDraft(saved), draft: merged }, conflicts };
+  return { history: { ...startDraft(saved), draft: merged, waiting }, conflicts };
 }

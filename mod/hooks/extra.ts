@@ -78,11 +78,11 @@ export const sendingText = (p: Pending) => (p.extra ? extraNotices(p).sending : 
 
 function pending(locale: Locale, label: string, minutes: number) {
   switch (locale) {
-    case 'zh-TW': return `等待下一輪 · ${label} · ${minutes} 分鐘後到期`
-    case 'zh-CN': return `等待下一轮 · ${label} · ${minutes} 分钟后到期`
+    case 'zh-TW': return `等待下一輪 · ${label} · ${minutes}\u00a0分鐘後到期`
+    case 'zh-CN': return `等待下一轮 · ${label} · ${minutes}\u00a0分钟后到期`
     case 'ru': {
       const unit = minutes === 1 ? 'минуту' : minutes < 5 ? 'минуты' : 'минут'
-      return `Ожидает запроса · ${label} · истекает через ${minutes} ${unit}`
+      return `Ожидает запроса · ${label} · истекает через ${minutes}\u00a0${unit}`
     }
     default: return `Pending · ${label} · expires in ${minutes} minute${minutes === 1 ? '' : 's'}`
   }

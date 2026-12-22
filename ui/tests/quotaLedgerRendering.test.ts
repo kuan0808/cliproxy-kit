@@ -25,6 +25,9 @@ const baseProps: QuotaLedgerViewProps = {
 const render = (props: Partial<QuotaLedgerViewProps> = {}) =>
   renderToStaticMarkup(createElement(QuotaLedgerView, { ...baseProps, ...props }));
 
+/** A date as the page prints it: its spaces never break a line. */
+const day = (text: string) => text.replace(/ /g, '\u00a0');
+
 beforeAll(async () => {
   await i18n.changeLanguage('en');
 });
@@ -687,8 +690,8 @@ describe('QuotaLedger rendering', () => {
   test('a reset says how long from now within a day and the day beyond, the other form on hover', () => {
     const markup = render();
     // a's week resets in 11 hours, b's in 6 days: both forms carry the weekday.
-    expect(markup).toContain('title="Sun, 10/4, 12:00">Resets in 11 hours<');
-    expect(markup).toContain('title="in 6 days">Resets Sat, 10/10, 00:00<');
+    expect(markup).toContain(`title="${day('Sun, 10/4, 12:00')}">Resets in 11 hours<`);
+    expect(markup).toContain(`title="in 6 days">Resets ${day('Sat, 10/10, 00:00')}<`);
   });
 });
 
@@ -706,14 +709,14 @@ describe('when a pool runs out', () => {
   test('the total says it per window; a provider of one account says it on that account', () => {
     const markup = render({ lasting });
     // The date is one piece, so no width parts it from its weekday or its time.
-    expect(markup).toContain('>Runs out around <span class="unbroken">Tue, 10/6, 12:00</span><');
-    expect(markup).toContain('>Lasts past <span class="unbroken">Sun, 10/11, 00:00</span><');
+    expect(markup).toContain(`>Runs out around ${day('Tue, 10/6, 12:00')}<`);
+    expect(markup).toContain(`>Lasts past ${day('Sun, 10/11, 00:00')}<`);
     // Codex holds one account, so it has no total row: the account's own row says it.
     const codex = markup.slice(markup.indexOf('aria-label="Codex"'));
-    expect(codex).toContain('>Runs out around <span class="unbroken">Thu, 10/8, 06:00</span><');
+    expect(codex).toContain(`>Runs out around ${day('Thu, 10/8, 06:00')}<`);
     expect(codex).not.toContain('poolRow');
     // A search that shows one of two accounts does not make it the provider's only one.
-    expect(render({ lasting, search: 'bob@' })).not.toContain('Tue, 10/6');
+    expect(render({ lasting, search: 'bob@' })).not.toContain(day('Tue, 10/6'));
   });
 
   test("a total of some of the provider's accounts does not say when all of them run out", () => {
@@ -736,12 +739,12 @@ describe('when a pool runs out', () => {
     };
     const all = render({ lasting, snapshot: three });
     expect(all).toContain('>3 accounts<');
-    expect(all).toContain('>Tue, 10/6, 12:00<');
+    expect(all).toContain(day('Tue, 10/6, 12:00'));
     // A search that keeps two of the three: their total, without the provider's run-out.
     const two = render({ lasting, snapshot: three, search: 'example.com' });
     expect(two).toContain('>2 accounts<');
-    expect(two).not.toContain('Tue, 10/6');
-    expect(two).not.toContain('Sun, 10/11');
+    expect(two).not.toContain(day('Tue, 10/6'));
+    expect(two).not.toContain(day('Sun, 10/11'));
   });
 
   describe('pressed', () => {

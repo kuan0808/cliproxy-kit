@@ -417,9 +417,9 @@ function rowsAbove(i: BandInput, f: Facts, act: Do, notice: Row | null, menu: Me
 const handoffAct = (t: Translate, act: Do): Act => ({ key: 'alert-handoff', label: t('hand off'), main: true, run: () => act.ui({ confirm: 'handoff' }) })
 
 /** What a cold turn rewrites and what that costs, in the languages W has no words for. */
-const rewriteEstimate = (t: Translate, tokens: number, cost: Facts['cache']['cost']) => [
-  t('rewrites {0}', t('{0} tokens', fmtTokens(tokens))),
-  cost ? `${t('API prices')} ≈${fmtUsd(cost.cold)} (${t('{0} warm', fmtUsd(cost.warm))})` : '',
+const rewriteEstimate = ({ t, locale }: Facts, tokens: number, cost: Facts['cache']['cost']) => [
+  t('rewrites {0}', t('{0} tokens', fmtTokens(tokens, locale))),
+  cost ? `${t('API prices')} ≈${fmtUsd(cost.cold, locale)} (${t('{0} warm', fmtUsd(cost.warm, locale))})` : '',
 ].filter(Boolean).join(' · ')
 
 /** The question the reader opened. Without data from the proxy, only the handoff's: it needs none. */
@@ -440,7 +440,7 @@ function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
     const target = move.action === 'route' ? move.fields.model ?? f.model : f.model
     const cost = turnCost(target, cache.prompt, cache.ttlMs)
     const q = local
-      ? { title: move.text + (f.locale === 'ru' ? '?' : '？'), detail: `${t('Cache may be rebuilt')} · ${rewriteEstimate(t, cache.prompt, cost)}`, brief: undefined }
+      ? { title: move.text + (f.locale === 'ru' ? '?' : '？'), detail: `${t('Cache may be rebuilt')} · ${rewriteEstimate(f, cache.prompt, cost)}`, brief: undefined }
       : W.moveAsk(move.text, rewriteText(cache.prompt, cost), rewriteBrief(cache.prompt, cost))
     return ask(q.title, q.detail,
       [
@@ -517,7 +517,7 @@ function warningRow(i: BandInput, f: Facts, act: Do, offer: Row | null): Row | n
   if (cold && (!working || moveWaits(cold, acct, i.live)) && cold.tokens >= COLD_NOTICE_FLOOR && !coldConfirmed(cold, ui.coldDismissed)) {
     return {
       key: 'alert', tone: 'warn', ...(local
-        ? { title: t('Next turn starts cold'), detail: rewriteEstimate(t, cold.tokens, c.cost) }
+        ? { title: t('Next turn starts cold'), detail: rewriteEstimate(f, cold.tokens, c.cost) }
         : W.coldTurn(cold.why, rewriteText(cold.tokens, c.cost), rewriteBrief(cold.tokens, c.cost))),
       acts: handoff, close: { key: 'cold-ok', label: t('ok'), run: () => act.ui({ coldDismissed: cold.key }) },
     }
@@ -599,7 +599,7 @@ export function cacheCaption(f: Facts): string {
   const c = f.cache
   if (f.isCodex) return f.t('last request')
   if (c.state === 'unknown') return f.t('after the first reply')
-  if (c.state === 'cold') return `${f.t('rewrites {0}', fmtTokens(c.tokens))}${c.cost ? ` ≈${fmtUsd(c.cost.cold)}` : ''}`
+  if (c.state === 'cold') return `${f.t('rewrites {0}', fmtTokens(c.tokens, f.locale))}${c.cost ? ` ≈${fmtUsd(c.cost.cold, f.locale)}` : ''}`
   return f.t('expires in {0}', duration(fmtDuration(c.leftMs), f.locale))
 }
 
@@ -607,9 +607,10 @@ export function cacheCaption(f: Facts): string {
 export type SettingRow = { label: string; value: string; act?: Act }
 
 /** The band's settings as the pane lists them: the handoff suggestion, and when a switch asks first. */
-export function settingsRows(settings: Settings, t = translate()): SettingRow[] {
+export function settingsRows(settings: Settings, locale: SessionInfo['clientLocale']): SettingRow[] {
+  const t = translate(locale)
   return [
     { label: t('Handoff suggested'), value: settings.handoffAt > 0 ? t('from {0}% of the context', settings.handoffAt) : t('off') },
-    { label: t('A switch asks first'), value: settings.confirmAbove > 0 ? t('from {0} tokens, while the cache is warm', fmtTokens(settings.confirmAbove)) : t('at any size, while the cache is warm') },
+    { label: t('A switch asks first'), value: settings.confirmAbove > 0 ? t('from {0} tokens, while the cache is warm', fmtTokens(settings.confirmAbove, locale)) : t('at any size, while the cache is warm') },
   ]
 }

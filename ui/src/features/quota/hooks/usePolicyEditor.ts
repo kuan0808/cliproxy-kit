@@ -54,7 +54,6 @@ interface EditorState {
   revision: Revision | null;
   history: drafts.DraftHistory | null;
   save: SaveState;
-  waiting: string[];
   failure: ReadFailure | null;
 }
 
@@ -63,7 +62,6 @@ const initial: EditorState = {
   revision: null,
   history: null,
   save: { phase: 'idle' },
-  waiting: [],
   failure: null,
 };
 
@@ -92,8 +90,7 @@ function received(state: EditorState, revision: Revision): EditorState {
   }
   if (editing && state.history && !drafts.samePolicy(state.history.base, base)) {
     const merged = drafts.reconcile(state.history, base, state.conflicts);
-    const { waiting } = state;
-    return { ...initial, revision, ...merged, waiting, save: { phase: 'conflict' } };
+    return { ...initial, revision, ...merged, save: { phase: 'conflict' } };
   }
   const unchanged = state.history && drafts.samePolicy(state.history.base, base);
   return {
@@ -106,7 +103,6 @@ function received(state: EditorState, revision: Revision): EditorState {
       (state.save.phase !== 'applied' || !schema.active.rejection)
         ? state.save
         : { phase: 'idle' },
-    waiting: unchanged ? state.waiting : [],
     failure: null,
   };
 }
@@ -205,7 +201,11 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
   );
   const setWaiting = useCallback(
     (next: (ids: string[]) => string[]) =>
-      setState((prev) => ({ ...prev, waiting: next(prev.waiting) })),
+      setState((prev) =>
+        !prev.history
+          ? prev
+          : { ...prev, history: { ...prev.history, waiting: next(prev.history.waiting) } }
+      ),
     []
   );
   const dirty = history ? drafts.isDirty(history) : false;
@@ -317,15 +317,17 @@ export function usePolicyEditor(wanted: boolean, running: string): PolicyEditor 
         const draft = useSaved
           ? drafts.applySavedValue(prev.history.draft, field)
           : prev.history.draft;
+        const waiting =
+          useSaved && field.field === 'claude_extra_usage' ? [] : prev.history.waiting;
         return {
           ...prev,
-          history: { ...prev.history, draft },
+          history: { ...prev.history, draft, waiting },
           conflicts: rest,
           save: { phase: rest.length ? 'conflict' : 'idle' },
         };
       }),
     dirty,
-    waiting: state.waiting,
+    waiting: history?.waiting ?? [],
     setWaiting,
     verdict: check?.verdict ?? null,
     checkFailure: check?.failure ?? null,

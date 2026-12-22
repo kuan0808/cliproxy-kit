@@ -139,6 +139,20 @@ describe('the draft’s history', () => {
     expect(drafts.isDirty(drafts.undo(history))).toBe(true);
   });
 
+  test('the fields nobody left yet belong to their draft: discard and defaults drop them, undo returns them', () => {
+    const base = withMap({ 'claude:*': [] });
+    const edited = drafts.edit(
+      drafts.startDraft(base),
+      drafts.setOrderMethod(base, 'claude', 'most_left', []),
+      ['settings-payer-0-model']
+    );
+    for (const next of [drafts.discard(edited), drafts.restoreDefaults(edited, DEFAULTS)]) {
+      expect(next.waiting).toEqual([]);
+      expect(drafts.undo(next).waiting).toEqual(['settings-payer-0-model']);
+    }
+    expect(drafts.undo(edited).waiting).toEqual([]);
+  });
+
   test('key order and an empty payer list do not count as a change', () => {
     const reordered = Object.fromEntries(Object.entries(DEFAULTS).reverse()) as Effective;
     expect(drafts.samePolicy(reordered, { ...DEFAULTS, claude_extra_usage: [] })).toBe(true);

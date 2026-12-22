@@ -58,7 +58,6 @@ import {
 import type { QuotaPilotExtraUsage, QuotaPilotObserved, QuotaPilotSnapshot } from '@/types';
 import { fallbackSource, rankParts, rankTone, retryWhen, updatedText } from '../pickText';
 import { PickPanel } from './QuotaPick';
-import { Unbroken } from './Unbroken';
 import { lastingOf, type Lasting } from '../timelineModel';
 import {
   failureText,
@@ -829,16 +828,9 @@ function RunsOut({
       onClick={() => onOpenForecast?.(kind)}
       disabled={!onOpenForecast}
     >
-      {when ? (
-        <Unbroken
-          text={t(lasting.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.lasts', {
-            when,
-          })}
-          parts={[when]}
-        />
-      ) : (
-        t('quota_forecast.runs_out_unknown')
-      )}
+      {when
+        ? t(lasting.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.lasts', { when })
+        : t('quota_forecast.runs_out_unknown')}
       <Chevron />
     </button>
   );

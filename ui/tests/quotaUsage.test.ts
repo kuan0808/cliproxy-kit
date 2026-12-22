@@ -278,10 +278,24 @@ describe('usage report', () => {
     expect(normalizeQuotaPilotUsageSession({})).toBeNull();
   });
 
-  test('a Chinese date sets the time right after its bracket', () => {
-    const saturday = new Date(2026, 9, 10, 8).getTime();
-    expect(formatDayTime(saturday, 'zh-TW')).toBe('10/10（週六）08:00');
-    expect(formatDayTime(saturday, 'en')).toBe('Sat, 10/10, 08:00');
+  test('a date, its weekday and its time leave a line nowhere to break, in every language', () => {
+    const friday = new Date(2026, 11, 25, 10, 54).getTime();
+    // `~` is a no-break space, `|` a word joiner: Chinese breaks between characters without a space.
+    // Runtimes differ on a Russian weekday's capital, which is not what is asked here.
+    const marks = (text: string) =>
+      text
+        .replace(/\u00a0/g, '~')
+        .replace(/\u2060/g, '|')
+        .toLowerCase();
+    for (const [locale, date, dayTime] of [
+      ['en', 'fri,~12/25', 'fri,~12/25,~10:54'],
+      ['zh-TW', '12/25|（|週|五|）', '12/25|（|週|五|）|10:54'],
+      ['zh-CN', '12/25|周|五', '12/25|周|五~10:54'],
+      ['ru', 'пт,~25.12', 'пт,~25.12,~10:54'],
+    ]) {
+      expect(marks(formatDate(friday, locale))).toBe(date);
+      expect(marks(formatDayTime(friday, locale))).toBe(dayTime);
+    }
   });
 
   test("a figure's decimals follow the reader's language, and only Russian's change", () => {
@@ -1789,7 +1803,7 @@ describe("a bar's card and the view's controls", () => {
     expect(pop(view.host)).toBeNull();
     // Pointed at, a day floats its card; the pointer gone, the card goes.
     await view.run(() => point(days[3], 'pointerover'));
-    expect(pop(view.host)?.textContent).toContain('Fri, 10/2');
+    expect(pop(view.host)?.textContent).toContain('Fri,\u00a010/2');
     await view.run(() => point(days[3], 'pointerout'));
     expect(pop(view.host)).toBeNull();
     // Picked, the card takes its place in the page; Escape, or the same pick again, lets it go.

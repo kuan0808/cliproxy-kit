@@ -166,6 +166,11 @@ describe('prices', () => {
     expect(fmtUsd(3.296)).toBe('$3.30')
     expect(fmtUsd(12.6)).toBe('$13')
     expect(fmtUsd(0.004)).toBe('<$0.01')
+    for (const [locale, figures] of [
+      ['ru', ['$3,30', '$13', '<$0,01', '1,2M', '1M', '412k']],
+      ['zh-TW', ['$3.30', '$13', '<$0.01', '1.2M', '1M', '412k']],
+    ] as const)
+      expect([...[3.296, 12.6, 0.004].map(n => fmtUsd(n, locale)), ...[1_234_567, 1_000_000, 412_345].map(n => fmtTokens(n, locale))]).toEqual([...figures])
     expect(rewriteText(412_000, turnCost('claude-opus-5-5', 412_000, H))).toBe('rewrites 412k tokens, ≈$3.30 at API prices ($0.08 warm)')
     expect(rewriteText(412_000, null)).toBe('rewrites 412k tokens')
   })
@@ -412,6 +417,9 @@ describe('accounts', () => {
       expect(pickAlert(configured, sessionAccount(configured, 's1'), NOW)?.text)
         .toContain(hours ? 'Return when ready after 3 h idle' : 'Automatic return off')
     }
+    const waits = { ...fell, config: { ...fell.config, return_after_idle_hours: 3 } }
+    for (const [locale, said] of [['zh-TW', '3\u00a0小時'], ['zh-CN', '3\u00a0小时'], ['ru', '3\u00a0ч']] as const)
+      expect(pickAlert(waits, sessionAccount(waits, 's1'), NOW, [], undefined, locale)?.text).toContain(said)
     expect(pickAlert(fell, sessionAccount(fell, 's1'), NOW, [key])).toBe(null)
     // A route the reader set, or one to another provider, is theirs: nothing to tell.
     const chosen = { ...fell, sessions: { s1: { ...fell.sessions.s1!, route: { ...route, auto: false, from: undefined } } } }

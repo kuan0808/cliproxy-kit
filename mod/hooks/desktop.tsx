@@ -227,7 +227,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     ctx
       ? <Text bold>{usedFigure(ctx.left, t)}</Text>
       : <Text bold color={MUTED}>—</Text>,
-    ctx ? `${fmtTokens(ctx.used)}${f.locale && f.locale !== 'en' ? ' / ' : ' of '}${fmtTokens(ctx.window)}` : t('after the first reply')))
+    ctx ? `${fmtTokens(ctx.used, f.locale)}${f.locale && f.locale !== 'en' ? ' / ' : ' of '}${fmtTokens(ctx.window, f.locale)}` : t('after the first reply')))
   gauges.push(gauge('cache', t('Cache'), ring(40, [cacheRing]), `${t('Cache')} · ${cacheWord}`,
     <Text bold color={cacheText}>{cacheWord}</Text>,
     cacheCaption(f)))

@@ -40,27 +40,33 @@ export function formatTokens(n: number, locale?: string): string {
 /** To the nearest minute: a reset reported as 07:59:59.8 is the 08:00 reset. */
 const nearestMinute = (ms: number) => Math.round(ms / 60_000) * 60_000;
 
+/** `text` on one line: a Chinese character or bracket lets a line break beside it without a space. */
+const unbroken = (text: string) =>
+  text
+    .replace(/\s/g, '\u00a0')
+    .replace(/[\p{Script=Han}（）](?=\S)|\S(?=[\p{Script=Han}（）])/gu, '$&\u2060');
+
 /** Day, weekday and time in the reader's language, e.g. "10/10（週六）08:00" in zh-TW. */
 export function formatDayTime(ms: number, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, {
+  const text = new Intl.DateTimeFormat(locale, {
     month: 'numeric',
     day: 'numeric',
     weekday: 'short',
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-  })
-    .format(nearestMinute(ms))
-    .replace('） ', '）'); // a full-width bracket carries its own space
+  }).format(nearestMinute(ms));
+  return unbroken(text.replace('） ', '）')); // a full-width bracket carries its own space
 }
 
 /** Day and weekday, e.g. "10/10 週六". */
 export function formatDate(ms: number, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, {
+  const text = new Intl.DateTimeFormat(locale, {
     month: 'numeric',
     day: 'numeric',
     weekday: 'short',
   }).format(ms);
+  return unbroken(text);
 }
 
 /** "10/5" or "Oct 5", for chart axes. */

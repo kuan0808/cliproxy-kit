@@ -80,9 +80,12 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
+/** A figure with the reader's decimal mark: only Russian writes a comma. */
+const decimal = (figure: string, locale?: Locale) => (locale === 'ru' ? figure.replace('.', ',') : figure)
+
 /** "412k", "1.2M", "1M", "830". */
-export function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(1))}M`
+export function fmtTokens(n: number, locale?: Locale): string {
+  if (n >= 1_000_000) return decimal(`${Number((n / 1_000_000).toFixed(1))}M`, locale)
   if (n >= 1000) return `${Math.round(n / 1000)}k`
   return String(n)
 }
@@ -607,9 +610,9 @@ export function turnCost(model: string, tokens: number, ttlMs: number): { cold: 
 }
 
 /** "$3.30", "$12", "<$0.01". */
-export function fmtUsd(n: number): string {
-  if (n < 0.01) return '<$0.01'
-  return n < 10 ? `$${n.toFixed(2)}` : `$${Math.round(n)}`
+export function fmtUsd(n: number, locale?: Locale): string {
+  if (n < 0.01) return decimal('<$0.01', locale)
+  return n < 10 ? decimal(`$${n.toFixed(2)}`, locale) : `$${Math.round(n)}`
 }
 
 /** "rewrites 412k tokens, ≈$3.30 at API prices ($0.08 warm)", or the tokens alone without a price. */

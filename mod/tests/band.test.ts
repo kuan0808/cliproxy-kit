@@ -1097,6 +1097,44 @@ for (const [lang, ...captions] of [
   })
 }
 
+for (const [lang, counted] of [['zh-TW', `3${NB}分鐘內確認`], ['zh-CN', `3${NB}分钟内确认`], ['ru', `проверка через 3${NB}мин`]] as const) {
+  test(`a reading waiting for its second keeps the minutes and their unit together in ${lang}`, async ($, on) => {
+    const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+    for (const w of snap.providers.claude!.credentials[0]!.windows) if (w.kind === '7d') w.confirming = { remaining: 1, by: iso(3 * 60_000) }
+    stubSession(on, snap, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    for (const surface of ['terminal', 'desktop'] as const) {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
+      expect((await ui.find({ key: 'week' }))?.text, surface).toContain(counted)
+      await ui.unmount()
+    }
+  })
+}
+
+for (const [lang, cold, warm, size] of [
+  ['ru', '≈$3,30', '$0,08', '1,2M / 1M'],
+  ['en', '≈$3.30', '$0.08', '1.2M of 1M'],
+  ['zh-TW', '≈$3.30', '$0.08', '1.2M / 1M'],
+  ['zh-CN', '≈$3.30', '$0.08', '1.2M / 1M'],
+] as const) {
+  test(`both bands write a cold turn's price and the context's size with the decimal mark of ${lang}`, async ($, on) => {
+    const clock = stubSession(on, SNAP, { ...LOCAL_ENV, LANG: lang }, 1_234_567)
+    stepReplies(on)
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    await reply($)
+    await minutes(clock, 70)
+    for (const surface of ['terminal', 'desktop'] as const) {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(200, false) })
+      const alert = (await ui.find({ key: 'alert' }))?.text ?? ''
+      expect(alert, surface).toContain(cold)
+      expect(alert, surface).toContain(warm)
+      expect((await ui.find({ key: 'cache' }))?.text, surface).toContain(`412k ${cold}`)
+      if (surface === 'desktop') expect((await ui.find({ key: 'ctx' }))?.text).toContain(size)
+      await ui.unmount()
+    }
+  })
+}
+
 for (const [lang, any, family, one, ask] of [
   ['en', 'Any Claude model used up', 'claude-fable models used up', 'claude-haiku-5-5 used up', 'your choice in the band'],
   ['zh-TW', '任何 Claude 模型已用完', 'claude-fable 系列模型已用完', 'claude-haiku-5-5 已用完', '在額度列選擇'],
@@ -4256,9 +4294,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
             ...row, extra_choice: { ...snapshot.sessions.s1!.extra_choice!, expires_at: iso(minutes * 60_000) },
           } } }
           await clock.advance(10_000)
-          expect((await ui.find({ key: 'extra' }))?.text).toContain(`${minutes} ${unit}`)
+          expect((await ui.find({ key: 'extra' }))?.text).toContain(`${minutes}${NB}${unit}`)
         }
       }
+      if (lang.startsWith('zh')) expect((await ui.find({ key: 'extra' }))?.text).toContain(`5${NB}${lang === 'zh_TW' ? '分鐘' : '分钟'}`)
       expect((await ui.find({ key: 'cancel-preference' }))?.text).toContain(cancel)
       await ui.press({ key: 'cancel-preference' })
       expect(commands).toMatchObject([{ action: 'cancel_preference', choice_id: 'first', auth_id: payer.id, model: row.model }])

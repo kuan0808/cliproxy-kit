@@ -64,7 +64,6 @@ import {
 import { eventText } from '../usageEvents';
 import { BarCard, PickableBars } from './QuotaUsageBars';
 import { Composition } from './QuotaUsageSummary';
-import { Unbroken } from './Unbroken';
 import styles from './QuotaUsage.module.scss';
 
 /** Sessions listed under an open project before "show N more". */
@@ -906,11 +905,11 @@ export function SessionDetailView({
     b.accounts
       .map((a) => `${accountName(a.name)} ${share(a.weight, b.weight)}`)
       .join(t('quota_usage.list_separator'));
-  const dates =
-    d.firstMs && d.lastMs ? [d.firstMs, d.lastMs].map((ms) => formatDayTime(ms, locale)) : [];
   const meta = [
     projectLabel(t, project || d.project),
-    dates.join(' → '),
+    d.firstMs && d.lastMs
+      ? [d.firstMs, d.lastMs].map((ms) => formatDayTime(ms, locale)).join(' → ')
+      : '',
     d.attempts ? t('quota_usage.observed_attempts', { count: d.attempts.total }) :
     t('quota_usage.requests', {
       count: d.composition.requests,
@@ -935,9 +934,7 @@ export function SessionDetailView({
     <div className={styles.detail}>
       <div className={styles.detailHead}>
         <strong>{d.title || title}</strong>
-        <span>
-          <Unbroken text={meta.join(' · ')} parts={dates} />
-        </span>
+        <span>{meta.join(' · ')}</span>
       </div>
       <div className={styles.detailGrid}>
         <Composition

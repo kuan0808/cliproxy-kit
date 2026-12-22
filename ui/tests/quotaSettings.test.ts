@@ -2103,6 +2103,40 @@ describe('Claude extra usage in Settings', () => {
     page.unmount();
   });
 
+  /** Removes the first rule as a pointer does, leaving the field that has focus, then takes it back. */
+  const removeFirstAndUndo = async (page: Awaited<ReturnType<typeof openSettings>>) => {
+    const button = byText(document, 'Remove rule 1')!;
+    await page.run(() => button.focus());
+    await page.run(() => button.click());
+    await settle(400);
+    await page.run(() => byText(document, 'Undo')!.click());
+    await settle(400);
+  };
+
+  test('Undo of a removed new rule marks only the field that was left', async () => {
+    payerSupport = true;
+    const page = await openSettings();
+    await findPayers(page);
+    await page.run(() => byText(document, 'Add rule')!.click());
+    await settle(400);
+    await removeFirstAndUndo(page);
+    expect(marked()).toEqual([['0-model', 'Choose a model.']]);
+    expect(Boolean(byText(document, 'Go to the problem'))).toBe(true);
+    page.unmount();
+  });
+
+  test('Undo of a removed rule returns a new rule after it with its untouched fields unmarked', async () => {
+    payerSupport = true;
+    payerRows = [runningRule()];
+    const page = await openSettings();
+    await page.run(() => byText(document, 'Add rule')!.click());
+    await settle(400);
+    await removeFirstAndUndo(page);
+    expect((payer('model', 0) as HTMLSelectElement).value).toBe(FABLE);
+    expect(marked()).toEqual([['1-model', 'Choose a model.']]);
+    page.unmount();
+  });
+
   test('a lost association stays inactive and replacement needs new permission', async () => {
     payerSupport = true;
     payerRows = [

@@ -1035,7 +1035,7 @@ export const register: Register = (on, options) => {
     const now = now0 || Date.now()
     const bar = e.surface === 'desktop' && 'Svg' in els ? lengthBar(els) : cellBar(els)
     const t = translate(sess.clientLocale)
-    const band = settingsRows(settings, t)
+    const band = settingsRows(settings, sess.clientLocale)
     if (!sess.proxied || !snap) {
       const why = !sess.proxied
         ? <Text key="why" color={P.dim}>{[t('direct login'), lacksFiveHour(sess.rateLimits) ? t('No 5-hour limit') : ''].filter(Boolean).join(' · ')}</Text>
