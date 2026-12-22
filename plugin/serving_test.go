@@ -381,7 +381,7 @@ func TestClaudeAmountsStayInMemoryAndTheLedger(t *testing.T) {
 		_, band := resourceGet(t, "/v0/resource/plugins/quota-pilot/band", http.Header{"Authorization": {"Bearer sk-made-up"}}, url.Values{"model": {"claude-opus-5-5"}})
 		_, pool := poolGet(t, "sk-made-up", url.Values{"model": {"claude-opus-5-5"}})
 		outputs = append(outputs, string(page), string(band), string(pool), string(mustJSON(t, state.Export())))
-		saveState()
+		saveState(false)
 		appendLog(state.TakeLog())
 		files := 0
 		if err := filepath.WalkDir(kitDir(), func(path string, d fs.DirEntry, err error) error {

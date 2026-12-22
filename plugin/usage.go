@@ -70,7 +70,7 @@ func appendLines(entries []core.LogEntry) (failed []core.LogEntry) {
 				body = append(append(body, line...), '\n')
 			}
 		}
-		errWrite := appendFile(filepath.Join(usageDir(), month+".jsonl"), body)
+		errWrite := appendFile(filepath.Join(usageDir(), month+".jsonl"), body, true)
 		switch {
 		case errWrite == nil && logIndex.loaded:
 			for _, e := range lines {
@@ -106,9 +106,9 @@ const (
 var errUndone = errors.New("a write failed part way and could not be undone; its lines are lost")
 
 // appendFile adds body to the file whole or not at all: a write that stops part way is cut back,
-// so a retry leaves neither a broken line nor a line twice. Once the body is on disk the write
-// stands, whatever closing the file says.
-func appendFile(path string, body []byte) error {
+// so a retry leaves neither a broken line nor a line twice. Once the body is written, and with sync
+// on the disk, the write stands, whatever closing the file says.
+func appendFile(path string, body []byte, sync bool) error {
 	f, errOpen := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if errOpen != nil {
 		return errOpen
@@ -119,7 +119,7 @@ func appendFile(path string, body []byte) error {
 		return errStat
 	}
 	_, errWrite := f.Write(body)
-	if errWrite == nil {
+	if errWrite == nil && sync {
 		errWrite = f.Sync()
 	}
 	if errWrite != nil && f.Truncate(info.Size()) != nil {

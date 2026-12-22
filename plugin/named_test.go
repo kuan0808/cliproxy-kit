@@ -75,7 +75,7 @@ func TestTheBandOnAnotherDeviceNamesItsSession(t *testing.T) {
 		t.Fatalf("a read without a title = %+v", info)
 	}
 	// Kept across restarts.
-	saveNamed()
+	saveNamed(false)
 	resetNamed()
 	if info := sessionMeta(id); info.Title != "Fix the login page" {
 		t.Fatalf("after a restart = %+v", info)
@@ -364,7 +364,7 @@ func TestTheNamedStoreIsBounded(t *testing.T) {
 	for i, id := range []string{"codex:a", "codex:b", "codex:c"} {
 		noteSession(id, namedSession{Asked: id}, now.Add(time.Duration(i)*time.Minute))
 	}
-	saveNamed()
+	saveNamed(false)
 	if _, ok := namedMeta("codex:a"); ok {
 		t.Fatal("the oldest session was kept past the limit")
 	}
@@ -402,8 +402,15 @@ func TestNamesKeepTheirFirstRequestAndTheStoreStaysBounded(t *testing.T) {
 	if _, ok := namedMeta("codex:1"); ok {
 		t.Fatal("the oldest of a store past its bound was loaded")
 	}
-	saveNamed()
-	if body, _ := os.ReadFile(namedPath()); strings.Contains(string(body), "codex:1") {
+	// No later start reads it, and it is off the disk once the changes are folded back, within a day.
+	saveNamed(false)
+	resetNamed()
+	namedLimit = saved
+	if _, ok := namedMeta("codex:1"); ok {
+		t.Fatal("the next start read it again")
+	}
+	saveNamed(true)
+	if body, _ := os.ReadFile(namedPath()); strings.Contains(string(body), "codex:1") || namedFile.hasChanges() {
 		t.Fatalf("the file kept it: %s", body)
 	}
 }
@@ -424,7 +431,7 @@ func TestAnotherDevicesSessionsLastAsLongAsTheLog(t *testing.T) {
 	now := time.Now()
 	noteBandSession(bandValues("0b1c2d3e-0000-4000-8000-0000000000a1", "Old", "/x/old"), now.AddDate(0, -usageMonths, -1))
 	noteBandSession(bandValues("0b1c2d3e-0000-4000-8000-0000000000a2", "Recent", "/x/recent"), now.AddDate(0, 0, -40))
-	saveNamed()
+	saveNamed(false)
 	resetNamed()
 	if _, ok := namedMeta("0b1c2d3e-0000-4000-8000-0000000000a1"); ok {
 		t.Fatalf("a session older than the log was kept")
@@ -433,7 +440,7 @@ func TestAnotherDevicesSessionsLastAsLongAsTheLog(t *testing.T) {
 		t.Fatalf("a 40-day-old session = %+v %v", info, ok)
 	}
 	// Gone from the file too at the store loop's next pass, though no band has written since.
-	saveNamed()
+	saveNamed(false)
 	body, _ := os.ReadFile(namedPath())
 	if strings.Contains(string(body), "0b1c2d3e-0000-4000-8000-0000000000a1") || !strings.Contains(string(body), "Recent") {
 		t.Fatalf("file after loading = %s", body)

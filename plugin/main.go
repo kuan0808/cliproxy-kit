@@ -65,7 +65,9 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
@@ -1097,9 +1099,9 @@ func stopLoops() {
 	}
 	loops.done.Wait()
 	loops = nil
-	saveState()
+	saveState(true)
 	appendLog(state.TakeLog())
-	saveNamed()
+	saveNamed(true)
 }
 
 // The host never tells a plugin when it is disabled, so pollLoop pauses usage polls
@@ -1456,9 +1458,9 @@ func httpGet(ctx context.Context, url string, headers map[string][]string) ([]by
 	return resp.Body, resp.StatusCode, nil
 }
 
-// storeLoop writes what the proxy learned: the usage log as it comes, the state on a change (at
-// most once a second), and the log's trim once a day. The band reads everything over the network
-// (see /band), so nothing else is written for it.
+// storeLoop writes what the proxy learned: the usage log as it comes, what changed in the state and
+// the session records (at most once a second), and the log's trim once a day. The band reads
+// everything over the network (see /band), so nothing else is written for it.
 func storeLoop(ctx context.Context) {
 	var lastPrune time.Time
 	tick := time.NewTicker(time.Second)
@@ -1488,14 +1490,28 @@ func storePass(lastPrune *time.Time) {
 	}
 	state.Sweep()
 	if state.TakeDirty() {
-		saveState()
+		saveState(false)
 	}
-	saveNamed()
+	saveNamed(false)
 }
 
+// writeAtomic replaces a file whole. The new one is on the disk before it takes the old one's place,
+// as what it takes over (see keptFile) goes right after.
 func writeAtomic(path string, body []byte) error {
 	tmp := path + ".tmp"
-	if errWrite := os.WriteFile(tmp, body, 0o600); errWrite != nil {
+	f, errOpen := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if errOpen != nil {
+		return errOpen
+	}
+	_, errWrite := f.Write(body)
+	if errWrite == nil {
+		errWrite = f.Sync()
+	}
+	if errClose := f.Close(); errWrite == nil {
+		errWrite = errClose
+	}
+	if errWrite != nil {
+		_ = os.Remove(tmp) // on a full disk, its space is given back
 		return errWrite
 	}
 	return os.Rename(tmp, path)
@@ -1504,25 +1520,27 @@ func writeAtomic(path string, body []byte) error {
 // Bindings and routes are kept across restarts: a restart must not move a session's thread.
 func statePath() string { return filepath.Join(kitDir(), "state.json") }
 
+var stateFile = keptFile{path: statePath}
+
 func loadState() {
-	raw, errRead := os.ReadFile(statePath())
-	if errRead != nil {
-		return
-	}
 	var p core.Persisted
-	if errDecode := json.Unmarshal(raw, &p); errDecode != nil {
-		state.NoteError("state file unreadable: " + errDecode.Error())
-		return
+	_, errLoad := stateFile.load(&p)
+	switch {
+	case errors.Is(errLoad, fs.ErrNotExist):
+	case errLoad != nil:
+		state.NoteError("state file unreadable: " + errLoad.Error())
+	default:
+		state.Import(p)
 	}
-	state.Import(p)
 }
 
-func saveState() {
+// saveState writes what changed in the state, or all of it when fold asks (see keptFile).
+func saveState(fold bool) {
 	body, errMarshal := json.Marshal(state.Export())
 	if errMarshal != nil {
 		return
 	}
-	if errWrite := writeAtomic(statePath(), body); errWrite != nil {
+	if errWrite := stateFile.save(body, fold); errWrite != nil {
 		state.NoteError("state file: " + errWrite.Error())
 		return
 	}

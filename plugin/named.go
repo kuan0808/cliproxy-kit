@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -58,6 +57,8 @@ var (
 
 func namedPath() string { return filepath.Join(usageDir(), "sessions.json") }
 
+var namedFile = keptFile{path: namedPath}
+
 // A session id as Claude Code and Codex name one; anything else is not taken.
 var sessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 
@@ -71,11 +72,9 @@ func loadNamedLocked() {
 		return
 	}
 	named = map[string]namedSession{}
-	if raw, errRead := os.ReadFile(namedPath()); errRead == nil {
-		_ = json.Unmarshal(raw, &named)
-	}
-	// What has run out leaves the file too, though nothing may be said again.
-	namedDirty = trimNamedLocked(time.Now()) || namedDirty
+	found, _ := namedFile.load(&named)
+	// What has run out leaves the files too (see keptFile), though nothing may be said again.
+	namedDirty = trimNamedLocked(time.Now()) || found || namedDirty
 }
 
 // trimNamedLocked drops what has run out and, past the bound on what clients can make the store
@@ -103,22 +102,26 @@ func trimNamedLocked(now time.Time) (dropped bool) {
 
 var namedLimit = 20000
 
-// saveNamedLocked writes what is known of sessions, whole and at once.
-func saveNamedLocked() bool {
-	body, errMarshal := json.Marshal(named)
-	return errMarshal == nil && writeAtomic(namedPath(), body) == nil
-}
-
-// saveNamed writes what is known of sessions when it changed; a write that fails is tried again
-// with the next pass of the store loop.
-func saveNamed() {
+// saveNamed writes what changed in what is known of sessions, or all of it when fold asks (see
+// keptFile). A write that fails is tried again with the next pass of the store loop. No request
+// waits for the disk.
+func saveNamed(fold bool) {
 	namedMu.Lock()
-	defer namedMu.Unlock()
-	if !namedDirty {
+	if !namedDirty && !(fold && namedFile.hasChanges()) {
+		namedMu.Unlock()
 		return
 	}
+	loadNamedLocked()
 	trimNamedLocked(time.Now())
-	namedDirty = !saveNamedLocked()
+	body, errMarshal := json.Marshal(named)
+	namedDirty = false
+	namedMu.Unlock()
+	if errMarshal == nil && namedFile.save(body, fold) == nil {
+		return
+	}
+	namedMu.Lock()
+	namedDirty = true
+	namedMu.Unlock()
 }
 
 // noteSession keeps what a source says of a session: what it says replaces what is known, its

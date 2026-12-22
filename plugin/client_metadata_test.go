@@ -178,7 +178,7 @@ func TestTheBandPlacesItsSessionBeforeACompanion(t *testing.T) {
 					writes++
 				}
 				namedMu.Unlock()
-				saveNamed()
+				saveNamed(false)
 			}
 			pass()
 			writes = 0
@@ -292,8 +292,8 @@ func TestNoTitleOrProjectReachesTheLog(t *testing.T) {
 	s.servedBy(t, 1)
 	companionRead(t, contractKey, "claude:same", projectHeaders("private-project-9c1d", "github.com/me/private-repo-5e2b"))
 	sessionDetail(t, "same")
-	saveNamed()
-	saveState()
+	saveNamed(false)
+	saveState(false)
 	var record string
 	err := filepath.WalkDir(kitDir(), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -303,8 +303,8 @@ func TestNoTitleOrProjectReachesTheLog(t *testing.T) {
 		if errRead != nil {
 			return errRead
 		}
-		if path == namedPath() {
-			record = string(body)
+		if path == namedPath() || path == namedPath()+changesSuffix {
+			record += string(body)
 			return nil
 		}
 		for _, private := range []string{"Private first line", "private-project", "private-repo"} {

@@ -9,7 +9,7 @@
 | Where | What | To undo |
 | --- | --- | --- |
 | CLIProxyAPI's `config.yaml` | `plugins:` turned on, the store, and quota-pilot's settings | Remove them. |
-| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json` (mode 0600; client keys as hashes only) | Delete the folder. |
+| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json`, with a `.changes` file beside the first and the last (mode 0600; client keys as hashes only) | Delete the folder. |
 | `~/.claude/settings.json`, on each machine with Claude Code | The `env` keys of [step 3](../README.md#quick-start), and `cliproxy-kit` under `extraKnownMarketplaces` | Take `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_TOOL_SEARCH` and `ENABLE_CLAUDEAI_MCP_SERVERS` out of `env`, and `cliproxy-kit` out of `extraKnownMarketplaces`. A `settings.json.bak-<time>` copy is the file before one run of the script: putting it back also undoes every later change. |
 | Claude Code's plugins | The `cliproxy-kit` marketplace and `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`, then `claude plugin marketplace remove cliproxy-kit` |
 | `~/.cache/cliproxy-kit/handoff/`, beside the band | The notes handoffs wrote | Delete the folder. |
@@ -31,6 +31,8 @@
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   `quota-pool` and its skill update when you run their two install lines again, and
   `quota-session` when you run [its install lines](clients.md#in-a-terminal) again.
+- **Going back to a version before 0.6.0:** after a normal stop it reads everything, but after a
+  crash of the proxy it can miss up to a day of changes to sessions, routes and quota readings.
 - To change routing, open [Settings](configuration.md#policy), preview the pick and press **Save**. Verify the applied result there. No restart is needed.
 - **Uninstall:** delete Quota Pilot on the panel's **Plugins** page,
   `claude plugin uninstall quota-band@cliproxy-kit` removes the band, `rm ~/.local/bin/quota-pool`
@@ -115,8 +117,8 @@
   client keys only as hashes. Besides the requests it routes, the plugin calls only the providers'
   own usage and profile endpoints, with the accounts' existing tokens, and DNS for device names.
 - **Client files.** It reads no file of Claude Code's or Codex's. Titles and projects come from the
-  requests, the band and, when you ask, `quota-session`, and stay in `usage/sessions.json`, apart
-  from the token log.
+  requests, the band and, when you ask, `quota-session`, and stay in `usage/sessions.json` and its
+  `.changes` file, apart from the token log.
 - **What the band sends.** Every 10 seconds the band asks `ANTHROPIC_BASE_URL` for its snapshot,
   with the client key Claude Code uses, the session's id and its model. Only after that address has
   answered with a quota-pilot snapshot does it add the session's title, the folder it started in and
