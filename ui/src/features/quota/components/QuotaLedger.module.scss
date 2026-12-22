@@ -242,7 +242,8 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
     minmax(130px, 1fr)
     repeat(var(--ledger-kinds, 1), minmax(0, 1.3fr))
     // Not sized by its content, because every row is its own grid: the columns must match row to row.
-    minmax(120px, 0.95fr);
+    // Room for a whole Chinese date and the word after it as soon as the row is one line.
+    minmax(120px, 1.05fr);
   column-gap: $gutter;
   align-items: center;
 }
