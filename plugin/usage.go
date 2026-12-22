@@ -981,7 +981,7 @@ func kindLines(lines map[string][]core.LogEntry, kind string) map[string][]core.
 		for i, e := range ls {
 			e.Used7d, e.Reset7 = core.KindReading(e, kind)
 			if core.ModelBucket(e.Model) != kind {
-				e.Poll, e.F = true, ""
+				e = e.ReadingAlone()
 			}
 			own[i] = e
 		}

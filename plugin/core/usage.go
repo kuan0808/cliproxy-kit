@@ -20,6 +20,7 @@ type LogEntry struct {
 	Seq        uint64   `json:"-"`           // the order it was written in, among lines of one time: set by the log's index
 	Session    string   `json:"s,omitempty"` // Claude Code's session id of the main conversation
 	Agent      bool     `json:"a,omitempty"` // sent by a subagent or a fork of that session
+	InHeaders  bool     `json:"-"`           // its reading came in a response's headers, though it counts as a reading alone (ReadingAlone)
 	Account    string   `json:"acct"`
 	Provider   string   `json:"p"`
 	Model      string   `json:"m,omitempty"`
@@ -774,7 +775,19 @@ func startsOver(ordered []LogEntry, account string, s Span) (over, stale map[int
 }
 
 func (e LogEntry) sample(window int64, used float64, reset int64) sample {
-	return sample{t: e.T, w: window, u: used, poll: e.Poll && e.F == "", hasReset: reset > 0}
+	return sample{t: e.T, w: window, u: used, poll: e.polled(), hasReset: reset > 0}
+}
+
+// polled tells whether the line's reading is a usage poll's: a refused request read its headers.
+func (e LogEntry) polled() bool {
+	return e.Poll && e.F == "" && !e.InHeaders
+}
+
+// ReadingAlone is the line without its request, counted as the reading it carried, read as it was.
+func (e LogEntry) ReadingAlone() LogEntry {
+	e.InHeaders = !e.polled()
+	e.Poll, e.F = true, ""
+	return e
 }
 
 // before tells whether a window began before the one a single-window span walks.

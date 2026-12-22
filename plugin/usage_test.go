@@ -1352,6 +1352,29 @@ func TestAnAccountWithoutTheModelsReadingsHasNoStartInIt(t *testing.T) {
 	}
 }
 
+// Another model's request reads Fable's week in its headers. The report keeps that method, so a poll
+// a minute on cannot confirm the fall those headers read, which the next ones take back.
+func TestAModelsOwnWeekKeepsHowEachReadingWasRead(t *testing.T) {
+	now := time.Now()
+	line := func(d time.Duration, used float64, model string) core.LogEntry {
+		e := core.LogEntry{T: now.Add(d).UnixMilli(), Account: "claude-b", Provider: "claude", Poll: model == "", Model: model,
+			Used7d: &used, Reset7: now.Add(60 * time.Hour).UnixMilli()}
+		e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: used, Reset: e.Reset7}}
+		if model != "" {
+			e.Session, e.Output = "s7", 100
+		}
+		return e
+	}
+	const opus = "claude-opus-5-5"
+	readings := []core.LogEntry{line(-3*time.Hour, 0.8, ""), line(-2*time.Hour, 0.1, opus), line(-2*time.Hour+70*time.Second, 0.1, ""), line(-2*time.Hour+2*time.Minute, 0.8, opus)}
+	for _, kind := range []string{"", "7d_fable"} {
+		doc := fableWeekRoute(t, usageResponse, url.Values{"account": {"claude-b"}, "kind": {kind}}, readings...)
+		if !near(doc["used"].(float64), 0.8) {
+			t.Errorf("kind %q: used %v, want 0.8", kind, doc["used"])
+		}
+	}
+}
+
 // Over a range of days the report of Fable's week counts the same way.
 func TestAModelsOwnWeekOverARangeOfDays(t *testing.T) {
 	doc := fableWeekRoute(t, usageResponse, url.Values{"range": {"7d"}, "account": {"provider:claude"}, "kind": {"7d_fable"}})
