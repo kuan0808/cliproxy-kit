@@ -98,8 +98,10 @@ func usageResetting(provider, credits string, weekly time.Duration) func() (int,
 }
 
 // withPoolHost runs f in a bubble of its own time, with a fresh state, the given accounts on a
-// fake host, and the poll's memory cleared; it puts all back after.
+// fake host, a home folder of its own for the files the poll loop saves, and the poll's memory
+// cleared; it puts all back after.
 func withPoolHost(t *testing.T, f func(t *testing.T, h *poolHost)) {
+	t.Setenv("HOME", t.TempDir())
 	savedState, savedHost, savedReads := state, callHost, quotaPolls
 	defer func() {
 		state, callHost, quotaPolls = savedState, savedHost, savedReads
