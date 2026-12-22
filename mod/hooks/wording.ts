@@ -1,7 +1,6 @@
-// Every row the band shows above its cards, in words: the one wording table (spec, "Band and
-// page states"). The rows' text, short form and kind come from here and nowhere else, apart from
-// the localized extra usage and low-quota rows (extra.ts, reminder.ts); tests/wording-cases.ts
-// holds what each says.
+// The band's rows above its cards, in words (spec, "Band and page states"): the English text and
+// short form of the live, move, retry and fallback rows, which tests/wording-cases.ts checks. The
+// other languages come from the shared catalog in copy.ts.
 import { translate, duration, type Locale, type Translate } from './copy'
 import type { BandError, SnapCause, SnapStop, SnapSwitch } from '../types'
 
@@ -23,22 +22,27 @@ export function localizedCause(cause: SnapCause, locale: Locale) {
   }
 }
 
-function localizedMove(sw: SnapSwitch, now: number, locale: Locale) {
+function localizedMove(sw: SnapSwitch, from: string, now: number, locale: Locale): { why: string; short: string } {
   const t = translate(locale)
   const c = sw.cause
   const kind = sw.kind === 'left-out' ? c?.kind : sw.kind
+  const said = (why: string, short = why) => ({ why, short })
+  const accountLeft = (why: string) => `${from} ${why.charAt(0).toLowerCase()}${why.slice(1)}`.replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/u, '')
   switch (kind) {
-    case 'user': return t('Switched by you')
-    case 'idle': return t('Moved while idle')
-    case 'quota': return t('Quota used up')
-    case 'model': return t('Model unavailable · choose another')
-    case 'sign-in': return t('Sign-in refused')
-    case 'gone': return t(c?.reason === 'disabled' ? 'disabled' : 'Removed account')
+    case 'user': return said(t('Switched by you'))
+    case 'idle': return said(t('Moved while idle'))
+    case 'quota': return said(accountLeft(t('Quota used up')))
+    case 'model': return said(accountLeft([c?.model?.replace(/^claude-/, ''), t('unavailable')].filter(Boolean).join(' ')))
+    case 'sign-in': return said(accountLeft(t('Sign-in refused')))
+    case 'gone': return said(accountLeft(t(c?.reason === 'disabled' ? 'disabled' : 'removed')))
   }
   const left = Date.parse(c?.until ?? '') - now
   const count = c?.count && c.count > 1 ? ` × ${c.count}` : ''
   const why = c?.kind ? localizedCause({ ...c, kind: c.kind }, locale) : t('unavailable')
-  return why + count + (left > 0 ? ' · ' + t('back in {0}', duration(fmtDuration(left), locale)) : '')
+  const failed = accountLeft(why + count)
+  return left > 0
+    ? said(`${failed} · ${t('back in {0}', duration(fmtDuration(left), locale))}`, accountLeft(t('resting')))
+    : said(failed, c?.kind === 'hang' ? accountLeft(t('No answer')) : failed)
 }
 
 /** "3h 20m", "1d 3h", "52m", "now". */
@@ -71,10 +75,7 @@ const times = (n: number | undefined) => (n && n > 1 ? (n === 2 ? ' twice' : ` $
  * now: `why` for the row, `short` for a narrow one.
  */
 export function moveWhy(sw: SnapSwitch, from: string, now: number, locale: Locale = 'en'): { why: string; short: string } {
-  if (locale !== 'en') {
-    const why = localizedMove(sw, now, locale)
-    return { why, short: why }
-  }
+  if (locale !== 'en') return localizedMove(sw, from, now, locale)
   const c = sw.cause ?? {}
   const said = (why: string, short = why.split('; ')[0]!) => ({ why, short })
   if (sw.kind === 'rest') {

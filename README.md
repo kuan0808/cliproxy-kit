@@ -171,13 +171,14 @@ claude.ai connectors do not work through one.
 
 The band shows your account, quota windows, context and prompt cache. Before a cold turn it
 estimates the rewrite cost at API prices. Use `hand off` to start fresh from a summary, `quota`
-to inspect limits, `switch` to choose another account or model, and `back` to end a route.
+to inspect limits, **Switch account** or **Change model** to choose another, and
+**Back to requested model** to end a route.
 
 When a model runs out, Quota Pilot tries your [replacement list](docs/configuration.md#policy)
 in order. It skips unavailable models and stops if quota or fit is uncertain.
 If the band asks about Codex, **Use** sends future turns with the full history to the
 named model, including side requests. **Keep current model** declines for this episode.
-`back` ends the route. The failed turn is never replayed.
+**Back to requested model** ends the route. The failed turn is never replayed.
 
 Before starting a session, choose a model
 in the Ledger or run `quota-pool --model claude-opus-5-5` to check when to retry. Neither sends

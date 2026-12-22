@@ -391,7 +391,7 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
   const kept = session.retry_outcome
   const sw = session.last_switch
   if (kept && !hidden.includes(kept.at) && now - Date.parse(kept.at) < 15 * MIN && (!sw || Date.parse(sw.at) < Date.parse(kept.at))) {
-    const from = view.credentials.find(c => c.id === kept.account)?.label ?? 'its account'
+    const from = view.credentials.find(c => c.id === kept.account)?.label ?? (locale === 'en' ? 'its account' : t('Account'))
     if (locale !== 'en') {
       const text = [from, localizedCause(kept.cause, locale), t('Retry succeeded'), kept.cache_read ? t('Cache kept') : ''].filter(Boolean).join(' · ')
       return { level: 'info', text, action: 'dismiss', key: kept.at }
@@ -402,13 +402,13 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
   // record; `switch back` while quota-pilot says the account it left can take the session again.
   if (sw && !hidden.includes(sw.at) && now - Date.parse(sw.at) < 15 * MIN) {
     const previous = view.credentials.find(c => c.id === sw.from)
-    const from = previous?.label ?? 'previous account'
+    const from = previous?.label ?? t('previous account')
     // Keep the original cause. Only a current rest can supply a live deadline.
     const move = sw.kind === 'rest' ? { ...sw, cause: { ...sw.cause, until: previous?.rest?.until } } : sw
-    const to = view.credentials.find(c => c.id === sw.to)?.label ?? 'another account'
+    const to = view.credentials.find(c => c.id === sw.to)?.label ?? t('another account')
     const back = session.switch_back && session.switch_back === sw.from && sw.kind !== 'user' ? sw.from : undefined
     const why = moveWhy(move, from, now, locale)
-    const moved = locale === 'en' ? W.moved(from, to, why) : { text: `${t('Switched to {0}', to)} · ${why.why}` }
+    const moved = locale === 'en' ? W.moved(from, to, why) : { text: `${t('Switched to {0}', to)} · ${why.why}`, short: `${t('Switched to {0}', to)} · ${why.short}` }
     return { level: 'info', ...moved, action: 'dismiss', key: sw.at, back }
   }
   return null

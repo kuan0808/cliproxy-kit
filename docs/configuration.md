@@ -110,7 +110,7 @@ for future turns or **Keep current model** for this episode. Neither replays the
 
 `manual` keeps the independent menu. Both `manual` and `off` retain and skip questions.
 `off` also pauses active crossings. **Enable questions** takes you to the mode selector.
-A paused route can resume when enabled unless you choose `back` first.
+A paused route can resume when enabled unless you choose **Back to requested model** first.
 
 A known unregistered or spent model is skipped, including one on a spent shared limit.
 Unknown membership, quota or context size, or a turn over the limit, stops the list.
@@ -121,7 +121,7 @@ that would route its target back to itself.
 An automatic route starts on success. Removing or reordering steps through its target ends
 it on the next matching request. A spent or removed target also starts a fresh check of
 the original list. A healthy original model takes over after the return idle interval.
-`back` ends the current route between turns. See [routing](architecture.md#replacement-orders).
+**Back to requested model** ends the current route between turns. See [routing](architecture.md#replacement-orders).
 
 #### Low-quota reminders
 

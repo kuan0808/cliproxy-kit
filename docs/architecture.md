@@ -278,7 +278,7 @@ back in 5m`.
 A move the proxy made by leaving the bound account out of a pick, with no failure of it in the
 binding, says why from the account's last refusal in any session within 30 minutes (the proxy's
 cooldown after a refused sign-in, longer than most of its others), kept in memory: `d••• refused
-sign-in; the proxy left it out`. With none, it says `the proxy did not offer d•••`.
+sign-in`. With none, it says `the proxy did not offer d•••`.
 
 | Constant | Value | Why |
 | --- | --- | --- |
@@ -388,7 +388,7 @@ In `suggest`, the verified Claude Code owner sees a question when the pre-route 
 stops at an eligible Claude to Codex step. A verified read opens the episode using the
 same session sequence and reset tolerance as reminders. No request waits for the answer.
 The band discloses the exact receiver, future full history and tool data including side
-requests, cache risk and `back`. A session whose owner cannot be verified gets no
+requests, cache risk and **Back to requested model**. A session whose owner cannot be verified gets no
 question; its stop row keeps the retry time and adds that no switch is offered.
 
 **Use** and **Keep current model** are conditional commands on the band resource.
@@ -404,7 +404,7 @@ pending question and an accepted choice wait for the next answer instead: the qu
 expires when its own window passes, a running route's next request reads the registry live, and
 a route paused by Off stays paused.
 A changed choice expires and stays on the band until **OK** or a new episode. A refusal
-or `back` suppresses the same question across polls and restart. A confirmed refill or
+or **Back to requested model** suppresses the same question across polls and restart. A confirmed refill or
 new quota cycle ends the episode; the answer then no longer suppresses a later question,
 but its row stays until **OK**. An accepted route that stops qualifying (the model changed,
 quota came back, the order changed) shows as ended with that cause at once, before any new
@@ -414,7 +414,7 @@ to the model its client asked for, and the next request removes the route.
 Only **Use** starts a user route, for future turns. It skips the menu's cold-cache
 confirmation. The router and interceptor check the choice again using the actual request
 size. Side requests follow the main model's rule. A stale rewrite stops before dispatch.
-`back` ends the route. A move to another Codex account inside the route, by hand or after a
+**Back to requested model** ends the route. A move to another Codex account inside the route, by hand or after a
 limit, keeps the accepted choice, which cannot be pressed again. Only actual starts and ends
 enter route history. Neither pending nor accepted authority survives restart. A declined or
 ended episode can be restored without any authority to send a turn.
@@ -432,7 +432,7 @@ affect the whole session and neither guarantees tool support after translation.
 | `manual` | Hidden | Available | Runs |
 | `off` | Hidden | Hidden for another provider | Suspended |
 
-`back` stays available. Only `suggest` accepts a positive reminder threshold.
+**Back to requested model** stays available. Only `suggest` accepts a positive reminder threshold.
 See [ADR-0015](adr/0015-ordered-replacements-and-confirmation.md) and the
 [manual route tests](../scripts/test_manual_routes.py).
 
@@ -2189,9 +2189,9 @@ moves it, and when a switch of the user's is applied. Its `kind` and `cause` say
 evidence: a failure of the account it left (`d••• hung for 2m 15s`, `d••• was busy twice`,
 `d••• refused sign-in`, `d••• cannot serve opus-5-5`), a refusal while used up, an idle
 move, an account removed or disabled, the user's own switch, a pick that left the account out after
-its last refusal (`d••• refused sign-in; the proxy left it out`); with none seen, `the proxy did not offer
-d•••`. The move row offers
-`switch back` while the snapshot's `switch_back` names the account it left: quota-pilot says so per
+its last refusal (`d••• refused sign-in`); with none seen, `the proxy did not offer d•••`. The other
+languages name the account left beside the reason too. The move row offers `switch back` while
+the snapshot's `switch_back` names the account it left: quota-pilot says so per
 model, each snapshot, only when that account is held, enabled, outside rest and known cooldown, eligible for the model, and listed
 by a pick for that model since its last failure (any failure, any model, as quota-pilot cannot
 always tell which ones the proxy cools an account for). It never moves a session back by itself. A
@@ -2218,9 +2218,10 @@ connection · Retry succeeded; cache kept` (`cache kept` only when the retry rea
 that ended in a move shows the move. An imminent move off a resting account or a binding whose retry
 got no answer reads `! d••• · No answer · Likely next k•••`. Of the
 proxy's alerts, a running retry goes first, then the plugin's warnings, then the hang watch.
-Apart from the localized extra usage and low-quota rows (`extra.ts`, `reminder.ts`), every row's
-text and short form come from one table, `wording.ts`; `mod/tests/wording-cases.ts` holds what each
-says, and every move's wording.
+`wording.ts` holds the English text and short form of the live, move, retry and fallback rows, and
+`mod/tests/wording-cases.ts` what each says. The other languages build these rows from the shared
+`copy.ts` catalog. The extra usage, low-quota and replacement question rows keep all their languages
+in `extra.ts`, `reminder.ts` and `offer.ts`.
 
 A session signed in to Claude directly reads no proxy. The desktop app's are: it points them at
 Anthropic's own API with the app's sign-in. The band then shows that account's own limits, as Claude
@@ -2240,7 +2241,7 @@ Context, cache and model come from Claude Code itself, so the rest works either 
   that turn pays for the spell it started in, so the row shows only for a switch or route the reader
   made after the running request left: that one makes the following turn cold.
 - **Moves.** With a warm cache at or above `confirmColdAbove` tokens (0 for any size), the band
-  shows the cost and asks before an account switch, a route or `back`. With `hand off first`, the
+  shows the cost and asks before an account switch, a route or going back from one. With `hand off first`, the
   band waits up to ten minutes for the new session to appear in the snapshot before sending
   the command for that session.
 - **Handoff.** Claude writes a note over the conversation from its cache (`$.model.fork`), in fixed
@@ -2273,7 +2274,7 @@ border `#373737`, composer `#1d1d1d` with border `#4a4a4a`, success text `#45962
 The [client checks](../scripts/test_client_gate.py) exercise CLIProxyAPI 8.0.66, 8.0.69 and
 8.1.23 with synthetic accounts. The plugin tests build against the pinned SDK and run the
 same library with the newest tested host. [Manual routes](../scripts/test_manual_routes.py)
-exercise the band alert, dynamic menu and `back`.
+exercise the band alert, dynamic menu and **Back to requested model**.
 
 Automatic replacement needs an authenticated caller scope on the native main turn.
 An automatic payer additionally needs the request and account pick to be joined.

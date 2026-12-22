@@ -9,7 +9,7 @@ import type { Engine, FoundElement, MockClock, TestBody, TestOptions } from 'cla
 const test = (name: string, a: TestOptions | TestBody, b?: TestBody) =>
   typeof a === 'function' ? kitTest(name, { timeoutMs: 120_000 }, a) : kitTest(name, { timeoutMs: 120_000, ...a }, b!)
 
-import type { BandError, Move, SessionInfo, Snap, SnapCred, SnapWindow, UiState } from '../types'
+import type { BandError, Move, SessionInfo, Snap, SnapCred, SnapSwitch, SnapWindow, UiState } from '../types'
 import { parseSnap, settingsOf, stepAfter, stepClock } from '../hooks/logic'
 import { bandFacts, nextTurn } from '../hooks/view'
 import { W } from '../hooks/wording'
@@ -2288,6 +2288,57 @@ describe('the live rows', () => {
     // A retry of this session's account replaces it.
     expect(row(retrying(NOW, 10_000), { startedAt: NOW - 46_000, contentAt: 0 })?.title).toMatch(/^d••• lost its connection/)
   })
+})
+
+test('a localized move names the account it left beside the reason, wide and narrow, on both surfaces', async ($, on) => {
+  const env: Record<string, string> = { ...LOCAL_ENV }
+  const clock = stubSession(on, SNAP, env)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  type Case = { switch: Omit<SnapSwitch, 'from' | 'to' | 'at'>; until_in?: number; removed?: boolean; said: Record<string, string>; short?: Record<string, string> }
+  const cases: Case[] = [
+    { switch: { kind: 'quota', cause: { reason: 'weekly quota used up' } }, said: { 'zh-TW': 'd••• 額度已用完', 'zh-CN': 'd••• 额度已用完', ru: 'd••• квота исчерпана' } },
+    { switch: { kind: 'sign-in', cause: { kind: 'sign-in', status: 401, count: 1 } }, said: { 'zh-TW': 'd••• 登入遭拒', 'zh-CN': 'd••• 登录被拒', ru: 'd••• вход отклонён' } },
+    { switch: { kind: 'model', cause: { kind: 'model', status: 404, model: 'claude-opus-5-5' } }, said: { 'zh-TW': 'd••• opus-5-5 無法使用', 'zh-CN': 'd••• opus-5-5 不可用', ru: 'd••• opus-5-5 недоступен' } },
+    { switch: { kind: 'gone', cause: { reason: 'disabled' } }, said: { 'zh-TW': 'd••• 已停用', 'zh-CN': 'd••• 已停用', ru: 'd••• отключён' } },
+    { switch: { kind: 'gone', cause: { reason: 'removed' } }, removed: true, said: { 'zh-TW': '原帳號已移除', 'zh-CN': '原账号已移除', ru: 'прежний аккаунт удалён' } },
+    {
+      switch: { kind: 'rest', cause: { kind: 'overloaded', status: 529, count: 2 } }, until_in: 300_000,
+      said: { 'zh-TW': 'd••• 服務忙碌中 × 2 · 5 分鐘後重試', 'zh-CN': 'd••• 服务繁忙 × 2 · 5 分钟后重试', ru: 'd••• сервис занят × 2 · повтор через 5 мин' },
+      short: { 'zh-TW': 'd••• 暫停中', 'zh-CN': 'd••• 暂停中', ru: 'd••• на паузе' },
+    },
+    { switch: { kind: 'left-out', cause: { kind: 'sign-in', status: 401 } }, said: { 'zh-TW': 'd••• 登入遭拒', 'zh-CN': 'd••• 登录被拒', ru: 'd••• вход отклонён' } },
+    { switch: { kind: 'user' }, said: { 'zh-TW': '你已手動切換', 'zh-CN': '你已手动切换', ru: 'Ваш выбор' } },
+    { switch: { kind: 'idle' }, said: { 'zh-TW': '閒置時切換', 'zh-CN': '空闲时切换', ru: 'Смена при простое' } },
+  ]
+  const to: Record<string, string> = { 'zh-TW': '已切換至 k•••', 'zh-CN': '已切换到 k•••', ru: 'Переход на k•••' }
+  const width = (text: string) => [...text].reduce((n, c) => n + (/[\u3000-\u9fff\uff01-\uff60]/.test(c) ? 2 : 1), 0)
+  for (const locale of Object.keys(to)) {
+    env.LC_ALL = `${locale.replace('-', '_')}.UTF-8`
+    for (const c of cases) {
+      const until = new Date(clock.now() + 10_000 + (c.until_in ?? 0)).toISOString()
+      const view = SNAP.providers.claude!
+      const credentials = view.credentials.filter(x => !c.removed || x.id !== 'claude-d')
+        .map(x => (c.until_in && x.id === 'claude-d' ? { ...x, rest: { until, moments: 2 } } : x))
+      snapshot = {
+        ...SNAP,
+        generated_at: new Date(clock.now()).toISOString(),
+        providers: { ...SNAP.providers, claude: { ...view, credentials } },
+        sessions: { s1: { ...SNAP.sessions.s1!, auth_id: 'claude-k', served_auth_id: 'claude-k', last_switch: { from: 'claude-d', to: 'claude-k', at: new Date(clock.now() - 60_000).toISOString(), ...c.switch } } },
+      }
+      await clock.advance(10_000)
+      const full = `${to[locale]} · ${c.said[locale]}`
+      const short = `${to[locale]} · ${c.short?.[locale] ?? c.said[locale]}`
+      expect(await rowText($), `${locale} ${c.switch.kind}`).toContain(full)
+      for (const surface of ['terminal', 'desktop'] as const) {
+        const narrow = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(60, false) })
+        const text = (await narrow.find({ key: 'alert' }))?.text ?? ''
+        await narrow.unmount()
+        const drawn = text.includes(full) ? full : short
+        expect(text, `${locale} ${c.switch.kind} on the ${surface}`).toContain(drawn)
+        expect(width(drawn), `${locale} ${drawn}`).toBeLessThanOrEqual(60 - 6 - width('知道了') - 5)
+      }
+    }
+  }
 })
 
 // Every live row and note in the wording table reads as its cases say, and fits one line at 80
