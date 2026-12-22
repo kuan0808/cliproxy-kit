@@ -349,7 +349,7 @@ func TestClientReadingsShareALostLimit(t *testing.T) {
 			WindowMeasured, "enough/null", "known enough/null", []string{"b"}},
 		{"used up, then lost by the other", "claude", "7d@fable",
 			[]answer{{id: "a", body: claudeFable("100")}, {id: "b", body: claudeFable(`"100"`)}},
-			WindowMeasured, "short/null", "known short/null", []string{"b"}},
+			WindowStale, "unmeasured/unread", "known unmeasured/unread", []string{"a", "b"}},
 		{"a Fable week no account holds, ruled out and then lost", "claude", "7d",
 			[]answer{{id: "a", body: noList}, {id: "a", headers: map[string]string{"Anthropic-Ratelimit-Unified-7d_oi-Utilization": "NaN"}}},
 			WindowMeasured, "unmeasured/unread", "known enough/null", []string{"a"}},
@@ -452,5 +452,91 @@ func TestPoolV2DoesNotCallALostLimitAbsent(t *testing.T) {
 	p.s.Observe(Usage{AuthID: "a", Provider: "claude", RequestedAt: p.c.t, ResponseHeader: h})
 	if got, listed := status(); got != WindowUnknown || listed {
 		t.Fatalf("lost: %s, listed %v", got, listed)
+	}
+}
+
+// sharedPool is a pool of sign-ins a and b to one account that serve model.
+func sharedPool(provider, model string) *pool {
+	account := "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345"
+	if provider == "codex" {
+		account = "codex:one"
+	}
+	p := newPool()
+	for _, id := range []string{"a", "b"} {
+		p.list = append(p.list, CredInfo{ID: id, Index: id, Provider: provider, Email: id + "@example.com"})
+		p.reg[id] = []string{model}
+	}
+	p.s.UpdateInventory(p.list)
+	p.s.UpdateRegistry(p.input(nil).Registry)
+	for id := range p.reg {
+		p.s.SetIdentity(id, account)
+	}
+	return p
+}
+
+// verdicts is an account's serving health, then what each schema says of floor 50.
+func (p *pool) verdicts(t *testing.T, provider, model, window string) string {
+	t.Helper()
+	return strings.Join([]string{p.s.BuildForModel(provider, model, "").Serving.Health,
+		verdictText(p.read(floor(50), model).Models[0]), verdictV2Text(modelV2(t, p.v2(window, floor(50), model), 0))}, ", ")
+}
+
+// A limit read at zero and then lost reads the same whichever sign-in the newer answer went to.
+func TestALostZeroReadsTheSameFromEitherSignIn(t *testing.T) {
+	const week = "20/604800"
+	codex := func(primary string) string { return "{" + codexSlots(primary, week) + "}" }
+	claude := func(five, week string) string {
+		return `{"five_hour":{"utilization":` + five + `},"seven_day":{"utilization":` + week + `}}`
+	}
+	for _, tc := range []struct{ name, provider, model, window, zero, lost, before, after string }{
+		{"a Codex 8-hour slot", "codex", astra, "8h", codex("100/28800"), codex(`"100"/28800`),
+			"exhausted, enough/null, known short/null", "unknown, enough/null, known unmeasured/unread"},
+		{"a Claude 5-hour window", "claude", opus, "5h", claude("100", "20"), claude(`"100"`, "20"),
+			"exhausted, enough/null, known short/null", "unknown, enough/null, known unmeasured/unread"},
+		{"a Claude week", "claude", opus, "7d", claude("10", "100"), claude("10", `"100"`),
+			"exhausted, short/null, known short/null", "unknown, unmeasured/unread, known unmeasured/unread"},
+		{"a Claude week beside a used-up 5-hour window", "claude", opus, "7d", claude("100", "100"), claude("100", `"100"`),
+			"exhausted, short/null, known short/null", "exhausted, unmeasured/unread, known unmeasured/unread"},
+	} {
+		for _, order := range [][2]string{{"a", "a"}, {"a", "b"}, {"b", "a"}, {"b", "b"}} {
+			t.Run(tc.name+", read by "+order[0]+", lost by "+order[1], func(t *testing.T) {
+				p := sharedPool(tc.provider, tc.model)
+				p.s.ReadUsage(order[0], tc.provider, []byte(tc.zero), p.c.t)
+				if got := p.verdicts(t, tc.provider, tc.model, tc.window); got != tc.before {
+					t.Errorf("read: %s, want %s", got, tc.before)
+				}
+				p.c.add(time.Minute)
+				p.s.ReadUsage(order[1], tc.provider, []byte(tc.lost), p.c.t)
+				if got := p.verdicts(t, tc.provider, tc.model, tc.window); got != tc.after {
+					t.Errorf("lost: %s, want %s", got, tc.after)
+				}
+			})
+		}
+	}
+}
+
+// A Codex limit one sign-in read after another's answer ruled it out is read; one read before is not.
+func TestANewerCodexReadingStandsOverAnOlderAbsence(t *testing.T) {
+	const five, week = "10/18000", "20/604800"
+	for _, tc := range []struct{ window, ruledOut string }{
+		{"5h", "{" + codexSlots(week, "null") + "}"},
+		{"7d", "{" + codexSlots(five, "null") + "}"},
+	} {
+		p := sharedPool("codex", astra)
+		p.s.ReadUsage("a", "codex", []byte(tc.ruledOut), p.c.t)
+		p.c.add(time.Minute)
+		h := http.Header{}
+		for name, value := range map[string]string{"Primary-Used-Percent": "10", "Primary-Window-Minutes": "300", "Secondary-Used-Percent": "20", "Secondary-Window-Minutes": "10080"} {
+			h.Set("X-Codex-"+name, value)
+		}
+		p.s.Observe(Usage{AuthID: "b", Provider: "codex", RequestedAt: p.c.t, ResponseHeader: h})
+		if got := p.verdicts(t, "codex", astra, tc.window); got != "healthy, enough/null, known enough/null" {
+			t.Errorf("%s read since: %s", tc.window, got)
+		}
+		p.c.add(time.Minute)
+		p.s.ReadUsage("a", "codex", []byte(tc.ruledOut), p.c.t)
+		if got := modelV2(t, p.v2(tc.window, floor(50), astra), 0); verdictV2Text(got) != "known unmeasured/unread" {
+			t.Errorf("%s ruled out since: %s", tc.window, verdictV2Text(got))
+		}
 	}
 }

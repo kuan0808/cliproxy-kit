@@ -519,8 +519,10 @@ one is lost no shared limit is absent. A late answer cannot settle a loss newer 
 
 The sign-ins to one provider account share these limits, so the newest word on one stands, whichever
 sign-in it came from: a limit read by one and lost since by another is lost. A limit read at zero
-stays used up until its reset. An older figure beside a newer answer that rules its limit out leaves
-the account unknown.
+stays used up until its reset, unless a newer answer gives that same limit illegibly: then it is
+unknown. A free reset can refill an account before its reset time, so an old zero proves nothing
+once the newest answer cannot be read. An older figure beside a newer answer that rules its limit
+out leaves the account unknown.
 
 An answer that gives no figure and withdraws no window it always names is `unreadable`: every last
 reading and the Codex credits stay, marked stale. It loses only those limits and the ones it gives

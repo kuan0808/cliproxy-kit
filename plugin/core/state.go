@@ -2219,9 +2219,8 @@ func (s *State) candidateLocked(cand Candidate) *Cred {
 
 // effective returns a window's remaining fraction and next reset as of now, and whether it is
 // fresh enough to rank on. It only reads: a fall due to be decided reads as decided (Cred.at). A
-// limit lost since is not fresh, except at zero, which stands until its reset. Only the original
-// windows have refill rules. Other durations and scopes need a new reading before we can show a
-// refill.
+// limit lost since is not fresh. Only the original windows have refill rules. Other durations and
+// scopes need a new reading before we can show a refill.
 func (s *State) effective(c *Cred, kind string, now time.Time) (rem float64, reset time.Time, present, fresh bool) {
 	w, ok := c.at(kind, now)
 	if !ok {
@@ -2238,7 +2237,7 @@ func (s *State) effective(c *Cred, kind string, now time.Time) (rem float64, res
 		}
 		return 1, NextWeeklyReset(w.ResetAt, now), true, false
 	}
-	fresh = !w.Stale && now.Sub(w.ObservedAt) <= s.cfg.staleAfter() && (w.Remaining <= 0 || !c.lost(w.wordKey()))
+	fresh = !w.Stale && now.Sub(w.ObservedAt) <= s.cfg.staleAfter() && !c.lost(w.wordKey())
 	return w.Remaining, w.ResetAt, true, fresh
 }
 

@@ -818,7 +818,7 @@ func (s *State) takeoverAt(fromID, model string, now time.Time, offer []Candidat
 }
 
 // unreadLocked lists the limits the newest answer to any sign-in of c's account lost, except those
-// c holds a stale figure of, or one used up.
+// c holds a stale figure of.
 func (s *State) unreadLocked(c *Cred, now time.Time) []string {
 	account := joined(s.sameAccountLocked(c))
 	return slices.DeleteFunc(slices.Clone(wordKeys[c.Provider]), func(key string) bool {
@@ -826,7 +826,7 @@ func (s *State) unreadLocked(c *Cred, now time.Time) []string {
 			return true
 		}
 		for kind, w := range c.Windows {
-			if rem, _, _, fresh := s.effective(c, kind, now); w.wordKey() == key && (!fresh || rem <= 0) {
+			if _, _, _, fresh := s.effective(c, kind, now); w.wordKey() == key && !fresh {
 				return true
 			}
 		}

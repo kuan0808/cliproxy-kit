@@ -245,7 +245,7 @@ func latestPolled(group []*Cred) *Cred {
 
 // joined is what the sign-ins of one provider account say together, before any reading: the newest
 // word on each limit, the limits ruled out and the last plan change. Of a Codex account only the
-// newest answer rules limits out, as its slots take any length.
+// newest answer rules limits out, as its slots take any length, and none that a sign-in read since.
 func joined(group []*Cred) *Cred {
 	account := &Cred{Provider: group[0].Provider, Windows: map[string]Window{}, ruledOut: map[string]bool{}}
 	latest := latestPolled(group)
@@ -257,6 +257,14 @@ func joined(group []*Cred) *Cred {
 		if c.Provider != "codex" || latest == nil || !c.pollAt.Before(latest.pollAt) {
 			maps.Copy(account.ruledOut, c.ruledOut)
 		}
+	}
+	if account.Provider == "codex" && latest != nil {
+		maps.DeleteFunc(account.ruledOut, func(kind string, _ bool) bool {
+			return slices.ContainsFunc(group, func(c *Cred) bool {
+				w, held := c.Windows[kind]
+				return held && !w.Stale && w.ObservedAt.After(latest.pollAt)
+			})
+		})
 	}
 	return account
 }
