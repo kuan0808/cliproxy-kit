@@ -1317,6 +1317,28 @@ button.lensCard {
 
 /* ---------- narrow ---------- */
 
+// Six token columns need 576px between them, which would leave a tablet's names a few letters. Up
+// to here the table keeps the two a phone shows; an opened session has the rest.
+@container usage (max-width: 900px) {
+  .row[data-layout='tokens'] {
+    grid-template-columns: minmax(0, 1fr) 76px 76px;
+
+    .optional {
+      display: none;
+    }
+
+    // The title takes the row; where the session came from goes beneath it where both do not fit.
+    &.sessionRow .rowButton {
+      flex-wrap: wrap;
+      row-gap: 3px;
+    }
+
+    .sessionTitle {
+      max-width: 100%;
+    }
+  }
+}
+
 // Side by side, the token table leaves a kind's name and its explanation a few letters a line.
 @container usage (max-width: 820px) {
   .split,
