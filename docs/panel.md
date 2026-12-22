@@ -28,8 +28,9 @@ filter, the search and the window you look at, and it opens as you left it.
   reading is stale, confirming or unconfirmed. A `~` marks stale figures and totals that
   include them. After an idle spell, **Confirming** can appear
   beside a `~` while the Ledger checks a drop in usage. The countdown shows the longest
-  the old figure can stay in force. An invalid or incomplete usage answer marks prior readings
-  stale immediately. A network or HTTP error leaves them to age.
+  the old figure can stay in force. A limit missing or invalid in a usage answer turns stale
+  immediately, and the valid ones beside it stay current. A network or HTTP error leaves all
+  to age.
   Codex credits appear beside the plan with their own update time. Both meters and credits
   show whole hours after an hour and whole days after 24 hours. See
   [quota readings](architecture.md#reading-quota) for missing limits and reset times.

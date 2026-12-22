@@ -280,7 +280,7 @@ func combinedLimits(group []*Cred, provider, model string, now time.Time) *Cred 
 		if prior, ok := combined.Windows[w.Kind]; ok && w.ObservedAt.Equal(prior.ObservedAt) && w.Remaining != prior.Remaining {
 			return nil
 		}
-		if w.Slot != "" && !combined.placeSlot(&w) {
+		if w.Slot != "" && !combined.placeSlot(&w, w.Source == "header") {
 			return nil
 		}
 		combined.observe(w)

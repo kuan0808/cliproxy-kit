@@ -120,8 +120,8 @@ func TestCooldownRequiresComparableEvidence(t *testing.T) {
 					t.Fatal("null did not withdraw the limit")
 				}
 			case "incomplete":
-				if s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"secondary_window":{"limit_window_seconds":18000,"used_percent":10}}}`), c.t) {
-					t.Fatal("accepted a poll missing the primary slot")
+				if !s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"secondary_window":{"limit_window_seconds":18000,"used_percent":10}}}`), c.t) {
+					t.Fatal("the slot left out cost the other one")
 				}
 			case "contradiction":
 				read(100)
@@ -337,8 +337,8 @@ func TestCodexForwardedFamiliesAreNotSharedQuota(t *testing.T) {
 	h.Set("X-Codex-Sol-Primary-Used-Percent", "99")
 	s.Observe(Usage{AuthID: "a", Provider: "codex", ResponseHeader: h})
 	a = s.Build().Providers["codex"].Credentials[0]
-	if *a.Credits.Stale || !a.Windows[0].Stale || a.Windows[0].Remaining != .69 || !a.Windows[2].Stale || a.Windows[2].Remaining != .69 {
-		t.Fatalf("bad header destroyed shared week %+v", a.Windows)
+	if got := limitsOf(s, "codex"); *a.Credits.Stale || got != "7d 31 stale, 7d@astra 31, 7d@sol 99" {
+		t.Fatalf("a bad shared week: %s", got)
 	}
 }
 
@@ -356,18 +356,17 @@ func TestASecondaryHeaderAloneCannotReplaceThePrimaryAtTheSameDuration(t *testin
 	}
 }
 
-func TestAPartialFamilyCannotDropAnExistingSlot(t *testing.T) {
+func TestAPartialFamilyLeavesTheSlotItOmitsStale(t *testing.T) {
 	s, c := newTestState()
 	first := `{"rate_limit":{"primary_window":{"used_percent":25,"limit_window_seconds":604800}},"additional_rate_limits":[{"limit_name":"Astra","rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":18000},"secondary_window":{"used_percent":80,"limit_window_seconds":604800}}}]}`
 	s.ReadUsage("a", "codex", []byte(first), c.t)
 	c.add(time.Minute)
 	partial := strings.Replace(first, `,"secondary_window":{"used_percent":80,"limit_window_seconds":604800}`, "", 1)
-	if s.ReadUsage("a", "codex", []byte(partial), c.t) {
-		t.Error("incomplete family counted as a full poll")
+	if !s.ReadUsage("a", "codex", []byte(partial), c.t) {
+		t.Error("the slot left out cost the others")
 	}
-	a := s.Build().Providers["codex"].Credentials[0]
-	if len(a.Windows) != 3 || !a.Windows[2].Stale {
-		t.Fatalf("lost last figure %+v", a.Windows)
+	if got := limitsOf(s, "codex"); got != "7d 25, 5h@astra 20, 7d@astra 80 stale" {
+		t.Fatal(got)
 	}
 }
 
@@ -865,8 +864,9 @@ func TestInvalidQuotaIsNotAnOverage(t *testing.T) {
 			t.Fatal("accepted", field)
 		}
 	}
-	if s.ReadUsage("b", "claude", []byte(`{"seven_day":null,"limits":[{"kind":"weekly_scoped","percent":110}]}`), c.t) {
-		t.Fatal("accepted a missing model")
+	s.ReadUsage("b", "claude", []byte(`{"seven_day":null,"limits":[{"kind":"weekly_scoped","percent":110}]}`), c.t)
+	if got := limitsOf(s, "claude"); got != "no 7d" {
+		t.Fatalf("accepted a missing model: %s", got)
 	}
 	for _, value := range []string{"+Inf", "NaN", "-0.1"} {
 		h := http.Header{}
@@ -1098,7 +1098,7 @@ func TestExplicitNullLimitsWithdrawOnlyTheirScope(t *testing.T) {
 }
 
 func TestMissingLimitKeysCannotProveAbsence(t *testing.T) {
-	for _, body := range []string{`{}`, `{"rate_limit":{}}`, `{"rate_limit":{"primary_window":null}}`, `{"rate_limit":null,"additional_rate_limits":[{"limit_name":"astra"}]}`, `{"rate_limit":null,"additional_rate_limits":[{"limit_name":"astra","rate_limit":false}]}`} {
+	for _, body := range []string{`{}`, `{"rate_limit":{}}`, `{"rate_limit":{"primary_window":null}}`, `{"rate_limit":{"primary_window":null},"additional_rate_limits":[]}`, `{"additional_rate_limits":[{"limit_name":"astra","rate_limit":false}]}`} {
 		s, c := newTestState()
 		s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"primary_window":{"used_percent":25,"limit_window_seconds":604800}}}`), c.t)
 		c.add(time.Minute)
@@ -1245,5 +1245,213 @@ func TestSupersededHeadersKeepTokensButNotQuotaInTheReport(t *testing.T) {
 	points = AccountSeries(lines, "a", "7d", c.t.UnixMilli()).Points
 	if len(points) != 3 || points[2].Mark != MarkReset || points[2].Used != 0 || len(s.TakeCooldownClears()) != 1 {
 		t.Fatalf("superseded header interfered with a real reset: %+v", points)
+	}
+}
+
+// limitsOf writes an account's limits as "7d 20", the share used, with "stale" after a figure that
+// is no longer current, then the ones it is known to lack.
+func limitsOf(s *State, provider string) string {
+	a := s.Build().Providers[provider].Credentials[0]
+	var out []string
+	for _, w := range a.Windows {
+		text := fmt.Sprintf("%s %.0f", w.Kind, 100*(1-w.Remaining))
+		if w.Stale {
+			text += " stale"
+		}
+		out = append(out, text)
+	}
+	for _, kind := range a.Absent {
+		out = append(out, "no "+kind)
+	}
+	return strings.Join(out, ", ")
+}
+
+const codexLimits = `{"plan_type":"plus","credits":{"balance":"5"},
+	"rate_limit":{"primary_window":{"used_percent":10,"limit_window_seconds":18000},"secondary_window":{"used_percent":20,"limit_window_seconds":604800}},
+	"additional_rate_limits":[
+		{"limit_name":"Astra","rate_limit":{"primary_window":{"used_percent":30,"limit_window_seconds":604800},"secondary_window":null}},
+		{"limit_name":"Sol","rate_limit":{"primary_window":{"used_percent":40,"limit_window_seconds":604800},"secondary_window":null}}]}`
+
+const claudeLimits = `{"five_hour":{"utilization":10},"seven_day":{"utilization":20},"seven_day_opus":{"utilization":30},"seven_day_sonnet":null,
+	"limits":[{"kind":"weekly_scoped","percent":40,"scope":{"model":{"display_name":"Fable"}}}]}`
+
+func TestOneBadLimitInAUsageAnswerCostsOnlyThatLimit(t *testing.T) {
+	later := strings.NewReplacer("\n", "", "\t", "", `:10,`, `:11,`, `:20,`, `:21,`, `:30,`, `:31,`, `:40,`, `:41,`, `:10}`, `:11}`, `:20}`, `:21}`, `:30}`, `:31}`)
+	const (
+		shared = `"rate_limit":{"primary_window":{"used_percent":11,"limit_window_seconds":18000},"secondary_window":{"used_percent":21,"limit_window_seconds":604800}}`
+		astra  = `{"limit_name":"Astra","rate_limit":{"primary_window":{"used_percent":31,"limit_window_seconds":604800},"secondary_window":null}}`
+		scope  = `"scope":{"model":{"display_name":"Fable"}}`
+	)
+	for _, tc := range []struct{ name, provider, old, new, want string }{
+		{"nothing bad", "codex", "", "", "5h 11, 7d 21, 7d@astra 31, 7d@sol 41"},
+		{"a figure in quotes", "codex", `"used_percent":11`, `"used_percent":"11"`, "5h 10 stale, 7d 21, 7d@astra 31, 7d@sol 41"},
+		{"a figure too large to hold", "codex", `"used_percent":11`, `"used_percent":1e999`, "5h 10 stale, 7d 21, 7d@astra 31, 7d@sol 41"},
+		{"a window of no length", "codex", `:18000`, `:0`, "5h 10 stale, 7d 21, 7d@astra 31, 7d@sol 41"},
+		{"a slot with nothing in it", "codex", `"used_percent":11,"limit_window_seconds":18000`, `"used_percent":0,"limit_window_seconds":0,"reset_at":0`, "7d 21, 7d@astra 31, 7d@sol 41, no 5h"},
+		{"a slot left out", "codex", `"primary_window":{"used_percent":11,"limit_window_seconds":18000},`, ``, "5h 10 stale, 7d 21, 7d@astra 31, 7d@sol 41"},
+		{"the shared limits left out", "codex", shared + ",", ``, "5h 10 stale, 7d 20 stale, 7d@astra 31, 7d@sol 41"},
+		{"the shared limits of another type", "codex", shared, `"rate_limit":false`, "5h 10 stale, 7d 20 stale, 7d@astra 31, 7d@sol 41"},
+		{"a family's figure", "codex", `:31,`, `:-1,`, "5h 11, 7d 21, 7d@astra 30 stale, 7d@sol 41"},
+		{"a family without its limits", "codex", astra, `{"limit_name":"Astra"}`, "5h 11, 7d 21, 7d@astra 30 stale, 7d@sol 41"},
+		{"a family twice", "codex", astra, astra + "," + astra, "5h 11, 7d 21, 7d@astra 30 stale, 7d@sol 41"},
+		{"a family without a name", "codex", `"limit_name":"Astra",`, ``, "5h 11, 7d 21, 7d@astra 30 stale, 7d@sol 41"},
+		{"a family of a name no window can carry", "codex", `"Astra"`, `"Nova (beta)"`, "5h 11, 7d 21, 7d@sol 41, no 7d@astra"},
+		{"no list of families", "codex", `"additional_rate_limits":[`, `"additional_rate_limits":0,"x":[`, "5h 11, 7d 21, 7d@astra 30 stale, 7d@sol 40 stale"},
+		{"a bad family beside limits withdrawn", "codex", shared + `,"additional_rate_limits":[` + astra, `"rate_limit":null,"additional_rate_limits":[{"limit_name":"Astra"}`, "7d@astra 30 stale, 7d@sol 41, no 5h, no 7d"},
+
+		{"nothing bad", "claude", "", "", "5h 11, 7d 21, 7d_fable 41, 7d_opus 31, no 7d_sonnet"},
+		{"a figure in quotes", "claude", `"five_hour":{"utilization":11}`, `"five_hour":{"utilization":"11"}`, "5h 10 stale, 7d 21, 7d_fable 41, 7d_opus 31, no 7d_sonnet"},
+		{"a figure too large to hold", "claude", `"five_hour":{"utilization":11}`, `"five_hour":{"utilization":1e999}`, "5h 10 stale, 7d 21, 7d_fable 41, 7d_opus 31, no 7d_sonnet"},
+		{"a reset that is no time", "claude", `"seven_day":{"utilization":21}`, `"seven_day":{"utilization":21,"resets_at":"soon"}`, "5h 11, 7d 20 stale, 7d_fable 41, 7d_opus 31, no 7d_sonnet"},
+		{"the week left out", "claude", `"seven_day":{"utilization":21},`, ``, "5h 11, 7d 20 stale, 7d_fable 41, 7d_opus 31, no 7d_sonnet"},
+		{"a model's week", "claude", `"seven_day_opus":{"utilization":31}`, `"seven_day_opus":[]`, "5h 11, 7d 21, 7d_fable 41, 7d_opus 30 stale, no 7d_sonnet"},
+		{"a row's figure", "claude", `"percent":41,`, `"percent":1e999,`, "5h 11, 7d 21, 7d_fable 40 stale, 7d_opus 31, no 7d_sonnet"},
+		{"a row without its model", "claude", scope, `"scope":{}`, "5h 11, 7d 21, 7d_fable 40 stale, 7d_opus 31, no 7d_sonnet"},
+		{"no list of rows", "claude", `"limits":[`, `"limits":0,"x":[`, "5h 11, 7d 21, 7d_fable 40 stale, 7d_opus 31, no 7d_sonnet"},
+	} {
+		t.Run(tc.provider+"/"+tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			first := map[string]string{"codex": codexLimits, "claude": claudeLimits}[tc.provider]
+			if !s.ReadUsage("a", tc.provider, []byte(first), c.t) {
+				t.Fatal("rejected", first)
+			}
+			c.add(time.Minute)
+			body := later.Replace(first)
+			if tc.old != "" && !strings.Contains(body, tc.old) {
+				t.Fatalf("%s is not in %s", tc.old, body)
+			}
+			body = strings.Replace(body, tc.old, tc.new, 1)
+			if !s.ReadUsage("a", tc.provider, []byte(body), c.t) {
+				t.Errorf("rejected %s", body)
+			}
+			if got := limitsOf(s, tc.provider); got != tc.want {
+				t.Errorf("limits\n got %s\nwant %s", got, tc.want)
+			}
+			a := s.Build().Providers[tc.provider].Credentials[0]
+			if a.ReadFailure != "" || tc.provider == "codex" && (*a.Credits.Stale || !a.Credits.ReadAt.Equal(c.t)) {
+				t.Errorf("the rest of the answer: failure %q, credits %+v", a.ReadFailure, a.Credits)
+			}
+		})
+	}
+}
+
+func TestOneBadLimitInHeadersCostsOnlyThatLimit(t *testing.T) {
+	codex := map[string]string{
+		"X-Codex-Primary-Window-Minutes": "300", "X-Codex-Primary-Used-Percent": "11",
+		"X-Codex-Secondary-Window-Minutes": "10080", "X-Codex-Secondary-Used-Percent": "21",
+		"X-Codex-Bengalfox-Limit-Name": "Astra", "X-Codex-Bengalfox-Primary-Window-Minutes": "10080", "X-Codex-Bengalfox-Primary-Used-Percent": "31",
+		"X-Codex-Sol-Primary-Window-Minutes": "10080", "X-Codex-Sol-Primary-Used-Percent": "41",
+	}
+	claude := map[string]string{
+		"Anthropic-Ratelimit-Unified-5h-Utilization": ".11", "Anthropic-Ratelimit-Unified-7d-Utilization": ".21",
+		"Anthropic-Ratelimit-Unified-7d_oi-Utilization": ".41", "Anthropic-Ratelimit-Unified-7d_opus-Utilization": ".31",
+	}
+	for _, tc := range []struct {
+		name, provider string
+		set            map[string]string
+		want           string
+	}{
+		{"nothing bad", "codex", nil, "5h 11, 7d 21, 7d@astra 31, 7d@sol 41"},
+		{"a figure that is no number", "codex", map[string]string{"X-Codex-Primary-Used-Percent": "NaN"}, "5h 10 stale, 7d 21, 7d@astra 31, 7d@sol 41"},
+		{"a figure without its window", "codex", map[string]string{"X-Codex-Primary-Window-Minutes": ""}, "5h 10 stale, 7d 21, 7d@astra 31, 7d@sol 41"},
+		{"a reset that is no time", "codex", map[string]string{"X-Codex-Secondary-Reset-At": "soon"}, "5h 11, 7d 20 stale, 7d@astra 31, 7d@sol 41"},
+		{"a family's figure", "codex", map[string]string{"X-Codex-Sol-Primary-Used-Percent": "-1"}, "5h 11, 7d 21, 7d@astra 31, 7d@sol 40 stale"},
+		{"a family of a name no window can carry", "codex", map[string]string{"X-Codex-Bengalfox-Limit-Name": "Nova (beta)"}, "5h 11, 7d 21, 7d@astra 30, 7d@sol 41"},
+		{"a slot with nothing in it", "codex", map[string]string{"X-Codex-Primary-Window-Minutes": "0", "X-Codex-Primary-Used-Percent": "0"}, "5h 10, 7d 21, 7d@astra 31, 7d@sol 41"},
+		{"a family spelled twice", "codex", map[string]string{"X-Codex-Additional-Astra-Primary-Window-Minutes": "10080", "X-Codex-Additional-Astra-Primary-Used-Percent": "33"}, "5h 11, 7d 21, 7d@astra 33, 7d@sol 41"},
+		{"a family spelled twice, apart", "codex", map[string]string{"X-Codex-Additional-Astra-Primary-Window-Minutes": "300", "X-Codex-Additional-Astra-Primary-Used-Percent": "33"}, "5h 11, 7d 21, 7d@astra 30 stale, 7d@sol 41"},
+
+		{"nothing bad", "claude", nil, "5h 11, 7d 21, 7d_fable 41, 7d_opus 31, no 7d_sonnet"},
+		{"a figure that is no number", "claude", map[string]string{"Anthropic-Ratelimit-Unified-5h-Utilization": "NaN"}, "5h 10 stale, 7d 21, 7d_fable 41, 7d_opus 31, no 7d_sonnet"},
+		{"a reset that is no time", "claude", map[string]string{"Anthropic-Ratelimit-Unified-7d_oi-Reset": "soon"}, "5h 11, 7d 21, 7d_fable 40 stale, 7d_opus 31, no 7d_sonnet"},
+	} {
+		t.Run(tc.provider+"/"+tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			s.ReadUsage("a", tc.provider, []byte(map[string]string{"codex": codexLimits, "claude": claudeLimits}[tc.provider]), c.t)
+			c.add(time.Minute)
+			h := http.Header{}
+			for name, value := range map[string]map[string]string{"codex": codex, "claude": claude}[tc.provider] {
+				h.Set(name, value)
+			}
+			for name, value := range tc.set {
+				h.Set(name, value)
+			}
+			s.Observe(Usage{AuthID: "a", Provider: tc.provider, RequestedAt: c.t, ResponseHeader: h})
+			if got := limitsOf(s, tc.provider); got != tc.want {
+				t.Errorf("limits\n got %s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// A bad slot cannot hand its figure's place to the other one, which can last as long.
+func TestABadSlotKeepsItsOwnFigureBesideAnotherOfTheSameLength(t *testing.T) {
+	for source, want := range map[string]string{"poll": "7d 20 stale, 7d#secondary 60", "header": "7d 20 stale, 7d#secondary 60, no 5h"} {
+		s, c := newTestState()
+		s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":604800},"secondary_window":null}}`), c.t)
+		c.add(time.Minute)
+		if source == "poll" {
+			s.ReadUsage("a", "codex", []byte(`{"rate_limit":{"primary_window":{"used_percent":"21","limit_window_seconds":604800},"secondary_window":{"used_percent":60,"limit_window_seconds":604800}}}`), c.t)
+		} else {
+			h := http.Header{}
+			h.Set("X-Codex-Primary-Window-Minutes", "10080")
+			h.Set("X-Codex-Primary-Used-Percent", "NaN")
+			h.Set("X-Codex-Secondary-Window-Minutes", "10080")
+			h.Set("X-Codex-Secondary-Used-Percent", "60")
+			s.Observe(Usage{AuthID: "a", Provider: "codex", RequestedAt: c.t, ResponseHeader: h})
+		}
+		if got := limitsOf(s, "codex"); got != want {
+			t.Errorf("%s: %s", source, got)
+		}
+	}
+}
+
+// A usage answer asked for before a response's headers were read still tells what headers never do.
+func TestALateUsageAnswerKeepsWhatNoNewerHeaderRead(t *testing.T) {
+	s, c := newTestState()
+	s.ReadUsage("a", "codex", []byte(codexLimits), c.t)
+	s.ReadUsage("b", "claude", []byte(claudeLimits), c.t)
+	c.add(time.Minute)
+	asked := c.t
+	c.add(time.Second)
+	h := http.Header{}
+	h.Set("X-Codex-Primary-Window-Minutes", "300")
+	h.Set("X-Codex-Primary-Used-Percent", "15")
+	h.Set("Anthropic-Ratelimit-Unified-5h-Utilization", ".15")
+	s.Observe(Usage{AuthID: "a", Provider: "codex", RequestedAt: c.t, ResponseHeader: h})
+	s.Observe(Usage{AuthID: "b", Provider: "claude", RequestedAt: c.t, ResponseHeader: h})
+	c.add(time.Second)
+	if !s.ReadUsage("a", "codex", []byte(`{"plan_type":"plus","credits":{"balance":"4"},"rate_limit":{"primary_window":null,"secondary_window":{"used_percent":21,"limit_window_seconds":604800}},"additional_rate_limits":[{"limit_name":"Sol","rate_limit":{"primary_window":{"used_percent":41,"limit_window_seconds":604800},"secondary_window":null}}]}`), asked) ||
+		!s.ReadUsage("b", "claude", []byte(`{"five_hour":null,"seven_day":{"utilization":21},"seven_day_opus":null,"limits":[{"kind":"weekly_scoped","percent":41,"scope":{"model":{"display_name":"Fable"}}}]}`), asked) {
+		t.Fatal("rejected a late answer")
+	}
+	if got := limitsOf(s, "codex"); got != "5h 15, 7d 21, 7d@sol 41, no 7d@astra" {
+		t.Errorf("codex: %s", got)
+	}
+	if got := limitsOf(s, "claude"); got != "5h 15, 7d 21, 7d_fable 41, no 7d_opus" {
+		t.Errorf("claude: %s", got)
+	}
+	if a := s.Build().Providers["codex"].Credentials[0]; *a.Credits.Balance != 4 || !a.Credits.ReadAt.Equal(asked) {
+		t.Errorf("credits %+v", a.Credits)
+	}
+}
+
+// A plan told by a late answer leaves current what was read after it was asked for.
+func TestALatePlanChangeKeepsNewerReadings(t *testing.T) {
+	s, c := newTestState()
+	s.ReadUsage("a", "codex", []byte(codexLimits), c.t)
+	c.add(time.Minute)
+	asked := c.t
+	c.add(time.Second)
+	h := http.Header{}
+	h.Set("X-Codex-Primary-Window-Minutes", "300")
+	h.Set("X-Codex-Primary-Used-Percent", "15")
+	s.Observe(Usage{AuthID: "a", Provider: "codex", RequestedAt: c.t, ResponseHeader: h})
+	s.ReadUsage("a", "codex", []byte(`{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":12,"limit_window_seconds":18000},"secondary_window":{"used_percent":5,"limit_window_seconds":604800}}}`), asked)
+	if got := limitsOf(s, "codex"); got != "5h 15, 7d 5, 7d@astra 30 stale, 7d@sol 40 stale" {
+		t.Error(got)
+	}
+	if a := s.Build().Providers["codex"].Credentials[0]; a.Plan != "Pro 200" {
+		t.Error(a.Plan)
 	}
 }

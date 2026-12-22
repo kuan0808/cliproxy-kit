@@ -141,14 +141,16 @@ func Supported(provider string) bool {
 	return slices.Contains(policy.OrderProviders, provider)
 }
 
-func readHeaders(provider string, headers http.Header, now time.Time) ([]Window, bool) {
+// readHeaders reads the limits a response's headers tell of, and names those it tells of illegibly:
+// a Claude one by its kind, a Codex one by its family and slot.
+func readHeaders(provider string, headers http.Header, now time.Time) (windows, bad []Window) {
 	switch provider {
 	case "claude":
 		return claudeHeaderWindows(headers, now.UTC())
 	case "codex":
 		return readCodexHeaders(headers, now.UTC())
 	}
-	return nil, true
+	return nil, nil
 }
 
 func headerUsage(value string) (float64, bool) {
@@ -156,22 +158,21 @@ func headerUsage(value string) (float64, bool) {
 	return used, err == nil && used >= 0 && !math.IsInf(used, 1)
 }
 
-func claudeHeaderWindows(headers http.Header, now time.Time) ([]Window, bool) {
-	valid := true
+func claudeHeaderWindows(headers http.Header, now time.Time) (windows, bad []Window) {
 	type partial struct {
 		util     float64
 		reset    time.Time
 		hasUtil  bool
 		rejected bool
+		bad      bool
 	}
-	resetTime := func(value string) time.Time {
+	readReset := func(p *partial, value string) {
 		f, err := strconv.ParseFloat(value, 64)
 		if err != nil || !(f >= 0 && f <= 253402300799) {
-			valid = false
+			p.bad = true
 		} else if f > 0 {
-			return time.Unix(int64(f), 0).UTC()
+			p.reset = time.Unix(int64(f), 0).UTC()
 		}
-		return time.Time{}
 	}
 	parts := map[string]*partial{}
 	for name, values := range headers {
@@ -200,11 +201,9 @@ func claudeHeaderWindows(headers http.Header, now time.Time) ([]Window, bool) {
 			switch suffix {
 			case "-utilization":
 				p.util, p.hasUtil = headerUsage(value)
-				if !p.hasUtil {
-					valid = false
-				}
+				p.bad = p.bad || !p.hasUtil
 			case "-reset":
-				p.reset = resetTime(value)
+				readReset(p, value)
 			case "-status":
 				p.rejected = value == "rejected"
 			}
@@ -222,12 +221,15 @@ func claudeHeaderWindows(headers http.Header, now time.Time) ([]Window, bool) {
 			}
 			p.rejected = true
 			if value := strings.TrimSpace(headers.Get("anthropic-ratelimit-unified-reset")); p.reset.IsZero() && value != "" {
-				p.reset = resetTime(value)
+				readReset(p, value)
 			}
 		}
 	}
-	var out []Window
 	for kind, p := range parts {
+		if p.bad {
+			bad = append(bad, Window{Kind: kind})
+			continue
+		}
 		if !p.hasUtil && !p.rejected {
 			continue
 		}
@@ -236,9 +238,9 @@ func claudeHeaderWindows(headers http.Header, now time.Time) ([]Window, bool) {
 			remaining = 0
 		}
 		w := Window{Kind: kind, Remaining: remaining, ResetAt: p.reset, ObservedAt: now, Source: "header"}
-		out = append(out, w)
+		windows = append(windows, w)
 	}
-	return out, valid
+	return windows, bad
 }
 
 func codexReset(now time.Time, at, after float64) (time.Time, bool) {
@@ -266,9 +268,9 @@ func headerSeconds(value string) (int64, error) {
 // With no explicit name use the namespace, never the account-wide slots.
 var codexHeader = regexp.MustCompile(`^x-codex-(?:([a-z0-9_.-]+)-)?(primary|secondary)-used-percent$`)
 
-func readCodexHeaders(headers http.Header, now time.Time) ([]Window, bool) {
-	var out []Window
-	valid := true
+func readCodexHeaders(headers http.Header, now time.Time) (windows, bad []Window) {
+	type limit struct{ family, slot string }
+	read := map[limit]Window{} // of no length: illegible
 	for name := range headers {
 		m := codexHeader.FindStringSubmatch(strings.ToLower(name))
 		if m == nil {
@@ -285,38 +287,63 @@ func readCodexHeaders(headers http.Header, now time.Time) ([]Window, bool) {
 			}
 			family = familyKey(family)
 			if family == "" {
-				valid = false
-				continue
+				continue // a limit no window can name
 			}
 		}
 		prefix += slot + "-"
-		minutes, err := strconv.Atoi(strings.TrimSpace(headers.Get(prefix + "window-minutes")))
+		w := Window{Slot: slot, Family: family, ObservedAt: now, Source: "header"}
+		length := strings.TrimSpace(headers.Get(prefix + "window-minutes"))
+		minutes, err := strconv.Atoi(length)
 		used, ok := headerUsage(headers.Get(prefix + "used-percent"))
 		at, atErr := headerSeconds(headers.Get(prefix + "reset-at"))
 		after, afterErr := headerSeconds(headers.Get(prefix + "reset-after-seconds"))
 		reset, validReset := codexReset(now, float64(at), float64(after))
-		if err != nil || !ok || minutes <= 0 || minutes > 999999999/60 || atErr != nil || afterErr != nil || !validReset {
-			valid = false
+		validReset = validReset && atErr == nil && afterErr == nil
+		if ok && used == 0 && validReset && reset.IsZero() && (length == "" || err == nil && minutes == 0) {
+			continue // an empty slot, which the Codex client takes for no window
+		}
+		if err == nil && ok && validReset && minutes > 0 && minutes <= 999999999/60 {
+			w.DurationSeconds, w.Remaining, w.ResetAt = minutes*60, clamp01(1-used/100), reset
+		}
+		key := limit{family, slot}
+		if other, again := read[key]; again {
+			w = newerReading(other, w)
+		}
+		read[key] = w
+	}
+	for _, w := range read {
+		if w.DurationSeconds == 0 {
+			bad = append(bad, w)
 			continue
 		}
-		w := Window{Kind: durationKind(minutes * 60), Slot: slot, Family: family, DurationSeconds: minutes * 60, Remaining: clamp01(1 - used/100), ResetAt: reset, ObservedAt: now, Source: "header"}
-		if family != "" {
-			w.Kind += "@" + family
+		w.Kind = durationKind(w.DurationSeconds)
+		if w.Family != "" {
+			w.Kind += "@" + w.Family
 		}
-		out = append(out, w)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Slot < out[j].Slot })
-	seen := map[string]bool{}
-	for i, w := range out {
-		if seen[w.Kind] {
-			if w.Slot != "secondary" || seen[w.Kind+"#secondary"] {
-				return nil, false
-			}
-			out[i].Kind += "#secondary"
+		if w.Slot == "secondary" && read[limit{w.Family, "primary"}].DurationSeconds == w.DurationSeconds {
+			w.Kind += "#secondary"
 		}
-		seen[out[i].Kind] = true
+		windows = append(windows, w)
 	}
-	return out, valid
+	sort.Slice(windows, func(i, j int) bool { return windows[i].Slot < windows[j].Slot })
+	return windows, bad
+}
+
+// newerReading joins two readings of one limit. A WebSocket turn carries those of its handshake and
+// of its last quota event, which can spell a family two ways: the window that resets later is the
+// newer one, and within a window use only grows. Of two lengths neither can be told right.
+func newerReading(a, b Window) Window {
+	if a.DurationSeconds != b.DurationSeconds {
+		a.DurationSeconds = 0
+		return a
+	}
+	if a.ResetAt.After(b.ResetAt) {
+		a, b = b, a
+	}
+	if a.ResetAt.IsZero() || b.ResetAt.Sub(a.ResetAt) <= WindowJitter*time.Millisecond {
+		b.Remaining = min(a.Remaining, b.Remaining)
+	}
+	return b
 }
 
 func durationKind(seconds int) string {
@@ -336,29 +363,44 @@ func weeklyViewKind(kind string) bool {
 	return kind == KindFiveHour || kind == KindWeekly || strings.HasPrefix(kind, "7d_")
 }
 
+// pollCoverage is what a usage answer says of the limits it gives no figure for: that the account
+// has none (covers), or nothing where it should have told (lost).
 type pollCoverage struct {
-	keyed  map[string]bool
-	slots  map[string]map[string]bool
-	listed bool
+	keyed  map[string]bool            // Claude: the kinds it names; false for one it names illegibly
+	slots  map[string]map[string]bool // Codex: by family, "" for the shared limits, the slots it tells of legibly
+	listed bool                       // it lists every other limit the account has
+	broken bool                       // it lists some, but not all can be told
 }
 
-func (p *pollCoverage) incomplete(w Window) bool {
-	if p.keyed != nil {
-		return (w.Kind == KindFiveHour || w.Kind == KindWeekly) && !p.keyed[w.Kind]
-	}
-	slots := p.slots[w.Family]
-	return slots != nil && w.Slot != "" && !slots[w.Slot]
-}
-
+// covers tells whether the answer rules a limit out, where it gives no figure for it.
 func (p *pollCoverage) covers(w Window) bool {
 	if p.keyed != nil {
-		return p.keyed[w.Kind] || p.listed && !slices.Contains(claudeKeyedKinds, w.Kind)
+		if legible, named := p.keyed[w.Kind]; named {
+			return legible
+		}
+		return p.listed && !slices.Contains(claudeKeyedKinds, w.Kind)
 	}
 	slots := p.slots[w.Family]
 	if slots == nil {
 		return p.listed && w.Family != "code-review"
 	}
 	return slots["primary"] && slots["secondary"]
+}
+
+// lost tells whether the answer should have told of a limit it gives no figure for: a figure held
+// from before is then no longer current. Where it leaves out a list or key it need not carry, the
+// figure ages instead.
+func (p *pollCoverage) lost(w Window) bool {
+	if p.keyed != nil {
+		if legible, named := p.keyed[w.Kind]; named {
+			return !legible
+		}
+		return w.Kind == KindFiveHour || w.Kind == KindWeekly || p.broken && !slices.Contains(claudeKeyedKinds, w.Kind)
+	}
+	if p.slots[w.Family] == nil {
+		return w.Family == "" || p.broken && w.Family != "code-review"
+	}
+	return !p.covers(w)
 }
 
 func claudeReset(raw any) (time.Time, bool) {
@@ -376,160 +418,164 @@ func claudeReset(raw any) (time.Time, bool) {
 	return t.UTC(), true
 }
 
+// number is a JSON number that a float64 can hold.
+func number(raw any) (float64, bool) {
+	n, ok := raw.(json.Number)
+	if !ok {
+		return 0, false
+	}
+	f, err := n.Float64()
+	return f, err == nil
+}
+
+// usageWindows reads the limits a usage answer gives a figure for. One that gives none and rules
+// out none of the limits it always names says nothing, and has no coverage.
 func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollCoverage) {
-	var members map[string]json.RawMessage
-	if json.Unmarshal(body, &members) != nil {
+	// Numbers stay as written, so that one too large to hold costs only its own limit.
+	var doc map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if !json.Valid(body) || decoder.Decode(&doc) != nil {
 		return nil, nil
 	}
-	doc := make(map[string]any, len(members))
-	for key, raw := range members {
-		var value any
-		if json.Unmarshal(raw, &value) != nil {
-			// A Claude member the windows do not come from, such as extra usage with a number
-			// too large to hold, cannot cost the reading.
-			if provider == "claude" && claudePollKind(key) == "" && key != "limits" {
-				continue
-			}
-			return nil, nil
-		}
-		doc[key] = value
-	}
-	now = now.UTC()
-	var out []Window
 	switch provider {
 	case "claude":
-		// A usage reading names its windows, null for one the account lacks; an answer naming none
-		// ({"error": …}, null) says nothing of them.
-		coverage := &pollCoverage{keyed: make(map[string]bool)}
-		for key, raw := range doc {
-			kind := claudePollKind(key)
-			if kind == "" {
-				continue
-			}
-			coverage.keyed[kind] = true
-			if raw == nil {
-				continue
-			}
-			window, ok := raw.(map[string]any)
-			util, okUtil := window["utilization"].(float64)
-			reset, valid := claudeReset(window["resets_at"])
-			if !ok || !okUtil || util < 0 || !valid {
-				return nil, nil
-			}
-			w := Window{Kind: kind, Remaining: clamp01(1 - util/100), ResetAt: reset, ObservedAt: now, Source: "poll"}
-			out = append(out, w)
-		}
-		// A model's own weekly limit is a `weekly_scoped` row of `limits`, named by the model it is
-		// for, as Claude Code's usage screen reads it (checked against 2.1.321).
-		rows, listed := doc["limits"].([]any)
-		if len(coverage.keyed) == 0 || !listed && doc["limits"] != nil {
-			return nil, nil
-		}
-		coverage.listed = listed
-		for _, raw := range rows {
-			row, _ := raw.(map[string]any)
-			scope, _ := row["scope"].(map[string]any)
-			model, _ := scope["model"].(map[string]any)
-			name, _ := model["display_name"].(string)
-			percent, okPercent := row["percent"].(float64)
-			kind := ScopedKind(name)
-			rowKind, _ := row["kind"].(string)
-			if rowKind == "" {
-				return nil, nil
-			}
-			if rowKind != "weekly_scoped" || scope["surface"] != nil {
-				continue
-			}
-			reset, valid := claudeReset(row["resets_at"])
-			if kind == "" || !okPercent || percent < 0 || !valid {
-				return nil, nil
-			}
-			w := Window{Kind: kind, Remaining: clamp01(1 - percent/100), ResetAt: reset, ObservedAt: now, Source: "poll"}
-			out = append(out, w)
-		}
-		return out, coverage
+		return claudeUsageWindows(doc, now.UTC())
 	case "codex":
-		return codexUsage(doc, now)
-	default:
+		return codexUsage(doc, now.UTC())
+	}
+	return nil, nil
+}
+
+func claudeUsageWindows(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
+	coverage := &pollCoverage{keyed: make(map[string]bool)}
+	var out []Window
+	says := false
+	read := func(kind string, window map[string]any, figure string) {
+		used, ok := number(window[figure])
+		reset, valid := claudeReset(window["resets_at"])
+		if !ok || used < 0 || !valid {
+			coverage.keyed[kind] = false
+			return
+		}
+		out = append(out, Window{Kind: kind, Remaining: clamp01(1 - used/100), ResetAt: reset, ObservedAt: now, Source: "poll"})
+	}
+	// A usage reading names its windows, null for one the account lacks; an answer naming none
+	// ({"error": …}, null) says nothing of them.
+	for key, raw := range doc {
+		kind := claudePollKind(key)
+		if kind == "" {
+			continue
+		}
+		coverage.keyed[kind] = true
+		if raw == nil {
+			says = true
+			continue
+		}
+		window, _ := raw.(map[string]any)
+		read(kind, window, "utilization")
+	}
+	// A model's own weekly limit is a `weekly_scoped` row of `limits`, named by the model it is
+	// for, as Claude Code's usage screen reads it (checked against 2.1.321).
+	rows, listed := doc["limits"].([]any)
+	coverage.broken = !listed && doc["limits"] != nil
+	for _, raw := range rows {
+		row, _ := raw.(map[string]any)
+		rowKind, _ := row["kind"].(string)
+		scope, _ := row["scope"].(map[string]any)
+		if rowKind != "" && (rowKind != "weekly_scoped" || scope["surface"] != nil) {
+			continue
+		}
+		model, _ := scope["model"].(map[string]any)
+		name, _ := model["display_name"].(string)
+		kind := ScopedKind(name)
+		if rowKind == "" || kind == "" {
+			coverage.broken = true // the row can be any model's
+			continue
+		}
+		read(kind, row, "percent")
+	}
+	coverage.listed = listed && !coverage.broken
+	if !says && len(out) == 0 {
 		return nil, nil
 	}
+	return out, coverage
 }
 
 // Additional limits are independent of the shared slots, even at the same duration.
 func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
 	coverage := &pollCoverage{slots: make(map[string]map[string]bool)}
 	var out []Window
-	read := func(entry map[string]any, family string) bool {
+	readSlot := func(raw any, slot, family string) bool {
+		data, _ := raw.(map[string]any)
+		seconds, sized := number(data["limit_window_seconds"])
+		used, ok := number(data["used_percent"])
+		at, hasAt := number(data["reset_at"])
+		after, hasAfter := number(data["reset_after_seconds"])
+		reset, valid := codexReset(now, at, after)
+		valid = valid && (hasAt || data["reset_at"] == nil) && (hasAfter || data["reset_after_seconds"] == nil)
+		if ok && used == 0 && sized && seconds == 0 && valid && reset.IsZero() {
+			return true // a slot with nothing in it holds no window, as null does
+		}
+		if !ok || used < 0 || seconds <= 0 || seconds > 999999999 || seconds != math.Trunc(seconds) || !valid {
+			return false
+		}
+		w := Window{Kind: durationKind(int(seconds)), DurationSeconds: int(seconds), Slot: slot, Family: family, Remaining: clamp01(1 - used/100), ResetAt: reset, Source: "poll", ObservedAt: now}
+		if family != "" {
+			w.Kind += "@" + family
+		}
+		if slices.ContainsFunc(out, func(other Window) bool { return other.Kind == w.Kind }) {
+			w.Kind += "#secondary"
+		}
+		out = append(out, w)
+		return true
+	}
+	read := func(entry map[string]any, family string) {
 		raw, named := entry["rate_limit"]
-		if !named {
-			return false
-		}
-		if raw == nil {
+		if named && raw == nil {
 			coverage.slots[family] = map[string]bool{"primary": true, "secondary": true}
-			return true
+			return
 		}
-		limits, ok := raw.(map[string]any)
-		if !ok {
-			return false
-		}
-		coverage.slots[family] = make(map[string]bool)
-		start := len(out)
+		limits, _ := raw.(map[string]any)
+		legible := make(map[string]bool)
 		for _, slot := range []string{"primary", "secondary"} {
 			raw, named := limits[slot+"_window"]
-			coverage.slots[family][slot] = named
-			if raw == nil {
-				continue
-			}
-			data, ok := raw.(map[string]any)
-			if !ok {
-				return false
-			}
-			seconds, _ := data["limit_window_seconds"].(float64)
-			used, ok := data["used_percent"].(float64)
-			if !ok || used < 0 || seconds <= 0 || seconds > 999999999 || seconds != math.Trunc(seconds) {
-				return false
-			}
-			at, hasAt := data["reset_at"].(float64)
-			after, hasAfter := data["reset_after_seconds"].(float64)
-			reset, valid := codexReset(now, at, after)
-			if !valid || !hasAt && data["reset_at"] != nil || !hasAfter && data["reset_after_seconds"] != nil {
-				return false
-			}
-			w := Window{Kind: durationKind(int(seconds)), DurationSeconds: int(seconds), Slot: slot, Family: family, Remaining: clamp01(1 - used/100), ResetAt: reset, Source: "poll", ObservedAt: now}
-			if family != "" {
-				w.Kind += "@" + family
-			}
-			if len(out) > start && w.Kind == out[start].Kind {
-				w.Kind += "#secondary"
-			}
-			out = append(out, w)
+			legible[slot] = named && (raw == nil || readSlot(raw, slot, family))
 		}
-		return len(out) > start || coverage.covers(Window{Family: family})
+		coverage.slots[family] = legible
 	}
-	if !read(doc, "") {
-		return nil, nil
-	}
+	read(doc, "")
 	rows, listed := doc["additional_rate_limits"].([]any)
-	if !listed && doc["additional_rate_limits"] != nil {
-		return nil, nil
-	}
-	coverage.listed = listed
+	coverage.broken = !listed && doc["additional_rate_limits"] != nil
 	for _, item := range rows {
 		row, _ := item.(map[string]any)
-		family := codexFamily(row)
-		if family == "" || coverage.slots[family] != nil || !read(row, family) {
-			return nil, nil
+		name, _ := row["limit_name"].(string)
+		if name == "" {
+			name, _ = row["metered_feature"].(string)
+		}
+		family := familyKey(name)
+		switch {
+		case name == "":
+			coverage.broken = true // the row can be any family's
+		case family == "":
+			// A limit no window can name.
+		case coverage.slots[family] != nil:
+			// Two rows of one family: neither can be told right.
+			coverage.slots[family] = map[string]bool{}
+			out = slices.DeleteFunc(out, func(w Window) bool { return w.Family == family })
+		default:
+			read(row, family)
 		}
 	}
-	return out, coverage
-}
-
-func codexFamily(row map[string]any) string {
-	name, _ := row["limit_name"].(string)
-	if name == "" {
-		name, _ = row["metered_feature"].(string)
+	coverage.listed = listed && !coverage.broken
+	says := len(out) > 0
+	for family := range coverage.slots {
+		says = says || coverage.covers(Window{Family: family})
 	}
-	return familyKey(name)
+	if !says {
+		return nil, nil
+	}
+	return out, coverage
 }
 
 var familyName = regexp.MustCompile(`^[a-z0-9][a-z0-9_. -]{0,63}$`)

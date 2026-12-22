@@ -912,7 +912,7 @@ func (s *State) Import(p Persisted) {
 			}
 			windows = append(windows, w)
 		}
-		s.mergeWindowsLocked(id, saved.Provider, windows)
+		s.mergeWindowsLocked(id, saved.Provider, windows, nil)
 		for _, kind := range saved.Absent {
 			if _, read := c.Windows[kind]; !read {
 				if c.Absent == nil {
@@ -1068,15 +1068,19 @@ func later(t *time.Time, at time.Time) {
 	}
 }
 
-func (c *Cred) invalidateReadings(at time.Time) {
+// invalidate marks stale the limits an answer asked for at at should have told of and did not:
+// their last figures stay, and prove nothing more. A newer reading stands.
+func (c *Cred) invalidate(at time.Time, lost func(Window) bool) {
 	for kind, w := range c.Windows {
-		if c.latest(kind).After(at) {
+		if c.latest(kind).After(at) || !lost(w) {
 			continue
 		}
 		w.Stale = true
 		c.Windows[kind] = w
 		delete(c.tracks, kind)
-		c.resetInPlace = nil
+		if fall := c.resetInPlace; fall != nil && fall.Kind == kind {
+			c.resetInPlace = nil
+		}
 	}
 }
 
@@ -1201,13 +1205,14 @@ func (s *State) Plan(authID string) string {
 func (s *State) MergeWindows(authID, provider string, windows []Window) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	windows = s.mergeWindowsLocked(authID, provider, windows)
+	windows = s.mergeWindowsLocked(authID, provider, windows, nil)
 	s.logReadingLocked(authID, provider, windows, s.now())
 	s.recoverRemindersLocked(provider, windows)
 }
 
-// ReadUsage accepts one complete provider response as a unit. A missing slot
-// cannot withdraw a measurement, while an explicit null or a replacement can.
+// ReadUsage takes a usage answer limit by limit. One it tells of illegibly or leaves out keeps its
+// last figure, no longer current, and costs the others nothing; an explicit null or a replacement
+// withdraws one. It tells whether the answer said anything of the limits.
 func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	if id == "" || !Supported(provider) {
 		return false
@@ -1223,22 +1228,11 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	if at.Before(c.pollAt) || at.Before(c.planAt) {
 		return coverage != nil
 	}
-	for kind := range c.Windows {
-		if c.latest(kind).After(at) {
-			return coverage != nil
-		}
-	}
-	for _, old := range c.Windows {
-		if coverage != nil && coverage.incomplete(old) {
-			coverage = nil
-			break
-		}
-	}
 	if coverage == nil {
 		c.readFailure, c.readStatus = "unreadable", 0
 		c.creditsStale = true
 		later(&c.failedReadAt, at)
-		c.invalidateReadings(at)
+		c.invalidate(at, func(Window) bool { return true })
 		s.dirty = true
 		return false
 	}
@@ -1250,8 +1244,8 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 		c.extra, c.extraAt = claudeExtraUsage(body), at
 	}
 	c.pollAt, c.coverage = at, coverage
-	accepted := s.mergeWindowsLocked(id, provider, windows)
-	c.absentAfter(windows)
+	accepted := s.mergeWindowsLocked(id, provider, windows, coverage)
+	c.absentAfter(windows, at)
 	s.dirty = true
 	s.logReadingLocked(id, provider, accepted, at)
 	s.recoverRemindersLocked(provider, accepted)
@@ -1265,7 +1259,9 @@ func (s *State) logReadingLocked(authID, provider string, windows []Window, at t
 	}
 }
 
-func (s *State) mergeWindowsLocked(authID, provider string, windows []Window) []Window {
+// mergeWindowsLocked stores what a usage answer read, with its coverage, or what headers or the
+// saved state did.
+func (s *State) mergeWindowsLocked(authID, provider string, windows []Window, coverage *pollCoverage) []Window {
 	c := s.memberLocked(authID, provider)
 	if c == nil || len(windows) == 0 {
 		return nil
@@ -1275,7 +1271,7 @@ func (s *State) mergeWindowsLocked(authID, provider string, windows []Window) []
 		if w.Source == "header" && (w.ObservedAt.Before(c.pollAt) || w.ObservedAt.Before(c.planAt)) {
 			continue
 		}
-		if w.Slot != "" && !c.placeSlot(&w) {
+		if w.Slot != "" && !c.placeSlot(&w, coverage == nil || !coverage.covers(w)) {
 			continue
 		}
 		if c.observe(w) {
@@ -1372,16 +1368,13 @@ func (s *State) Observe(u Usage) {
 		if c != nil && u.AuthIndex != "" {
 			c.Index = u.AuthIndex
 		}
-		var valid bool
-		windows, valid = readHeaders(provider, u.ResponseHeader, at)
-		if !valid {
-			windows = nil
-			if c != nil && !at.Before(c.pollAt) && !at.Before(c.planAt) {
-				c.invalidateReadings(at)
-				s.dirty = true
-			}
+		var bad []Window
+		windows, bad = readHeaders(provider, u.ResponseHeader, at)
+		if c != nil && len(bad) > 0 && !at.Before(c.pollAt) && !at.Before(c.planAt) {
+			c.invalidate(at, func(w Window) bool { return w.among(bad) })
+			s.dirty = true
 		}
-		windows = s.mergeWindowsLocked(u.AuthID, provider, windows)
+		windows = s.mergeWindowsLocked(u.AuthID, provider, windows, nil)
 		s.recoverRemindersLocked(provider, windows)
 	}
 	kind := ""

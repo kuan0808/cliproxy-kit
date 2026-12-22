@@ -494,14 +494,26 @@ requested index, so matching it cannot detect a file replacement. Polling stops 
 differs, the login repeats a top-level field or a returned `type` or `provider` disagrees
 with the adapter. Observing another provider's traffic gives no permission to poll it.
 
-A complete usage answer can withdraw a limit with an explicit null, a replacement in the same
+A usage answer can withdraw a limit with an explicit null, a replacement in the same
 slot or a scoped list that no longer includes it. Claude may name all its windows as null.
-A null Codex `rate_limit` or two explicitly null slots rule out windows in that scope alone,
-whether shared or named. A missing header proves no absence. An empty,
-malformed or incomplete usage answer keeps the last readings and marks them stale, including
-Codex credits. Invalid quota headers also mark prior windows stale. Transport errors
-and HTTP failures leave those readings to age from their original timestamps. A late response
-cannot replace a newer observation.
+A null Codex `rate_limit` or two empty slots rule out windows in that scope alone,
+whether shared or named. A slot is empty when it is null or gives zero use, a zero length and no
+reset. A missing header or an empty slot in headers proves no absence.
+
+Each limit is read on its own. One that a usage answer or a response's headers give illegibly
+keeps its last figure, marked stale at once, or stays unknown without one. So does a limit a usage
+answer should name and leaves out: Claude's 5-hour and weekly windows, the shared Codex
+`rate_limit`, and a slot of a Codex scope it names. The valid limits beside it are taken as usual,
+with the plan and credits. When a list has an entry whose limit cannot be told, it rules out
+nothing, and the limits it could have meant and does not give go stale. An entry named in letters a
+family cannot carry is a limit of its own that is not shown. Two entries of one Codex family in a
+usage answer make that family illegible. In headers, where a WebSocket turn can spell a family two
+ways, the later reset stands, then the higher use, and two different lengths make it illegible.
+
+An answer that gives no figure and withdraws no window it always names is `unreadable`: every last
+reading and the Codex credits stay, marked stale. Transport errors and HTTP failures leave those
+readings to age from their original timestamps. A late response cannot replace or withdraw a newer
+observation. Everything else it tells still counts.
 
 A missing or null Codex `additional_rate_limits` list says nothing about family limits.
 An array rules out omitted families except `code-review`. The WebSocket bridge reports that
@@ -1498,7 +1510,7 @@ usage read after all callers' deadlines have passed, it skips the provider reque
 `read_failure: "late"` in the snapshot for each sign-in still in scope. A usage request that
 exceeds its own deadline records the same failure. Other failures are `login` (unreadable sign-in),
 `refused` (401 or 403), `limited` (429), `http` (any other non-200 status), `network` and
-`unreadable` (invalid usage response).
+`unreadable` (a usage response that tells [nothing of the limits](#reading-quota)).
 
 The snapshot and Ledger show the latest read failure (`read_failure`, `read_status`).
 The plugin remembers a usage 401 or 403 in memory for the sign-in that supplied the token.

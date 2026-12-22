@@ -180,15 +180,16 @@ func (c *Cred) latest(kind string) time.Time {
 	return c.Windows[kind].ObservedAt
 }
 
-// A header can update just one slot. Preserve a sibling at the same
-// duration and reject delayed readings before retiring an obsolete duration.
-func (c *Cred) placeSlot(w *Window) bool {
+// placeSlot makes room for a reading of one slot. Preserve a sibling at the same
+// duration and reject delayed readings before retiring an obsolete duration. alone is whether
+// the answer did not tell of both slots, as headers need not.
+func (c *Cred) placeSlot(w *Window, alone bool) bool {
 	for kind, old := range c.Windows {
 		if old.Slot == w.Slot && old.Family == w.Family && c.latest(kind).After(w.ObservedAt) {
 			return false
 		}
 	}
-	if w.Source == "header" {
+	if alone {
 		if other, ok := c.Windows[w.Kind]; ok && other.Slot != "" && other.Slot != w.Slot {
 			if c.latest(other.Kind).After(w.ObservedAt) {
 				return false
@@ -210,6 +211,14 @@ func (c *Cred) placeSlot(w *Window) bool {
 		}
 	}
 	return true
+}
+
+// among tells whether readings hold one of the same limit: the same slot of a Codex family,
+// whatever its length, or the same Claude kind.
+func (w Window) among(readings []Window) bool {
+	return slices.ContainsFunc(readings, func(r Window) bool {
+		return r.Slot == w.Slot && r.Family == w.Family && (r.Slot != "" || r.Kind == w.Kind)
+	})
 }
 
 func (w Window) hasReportedReset() bool {
@@ -388,7 +397,8 @@ func startsOverInPlace(t, reset time.Time) bool {
 }
 
 // A plan change invalidates outstanding confirmation and starts a new
-// measurement history. Retain the last figures as stale until replaced.
+// measurement history. Retain the last figures as stale until replaced, except one
+// read after the change, which a late answer can tell of.
 func (c *Cred) planChanged(at time.Time) {
 	c.planAt = at
 	c.tracks = nil
@@ -397,12 +407,15 @@ func (c *Cred) planChanged(at time.Time) {
 	c.creditsStale = true
 	later(&c.outdatedAt, at)
 	for kind, w := range c.Windows {
-		w.Stale = true
+		w.Stale = w.Stale || !w.ObservedAt.After(at)
 		c.Windows[kind] = w
 	}
 }
 
-func (c *Cred) absentAfter(windows []Window) {
+// absentAfter takes from a usage answer asked for at at what it says of the limits it gave no
+// figure for: that the account has none, or nothing where it should have told. It cannot take
+// back a newer reading.
+func (c *Cred) absentAfter(windows []Window, at time.Time) {
 	named := map[string]bool{}
 	for _, w := range windows {
 		named[w.Kind] = true
@@ -413,14 +426,15 @@ func (c *Cred) absentAfter(windows []Window) {
 	}
 	c.Absent = make(map[string]bool)
 	for kind, w := range c.Windows {
-		if !named[kind] && c.coverage.covers(w) {
+		if !w.among(windows) && !c.latest(kind).After(at) && c.coverage.covers(w) {
 			delete(c.Windows, kind)
 			delete(c.tracks, kind)
 			c.Absent[kind] = true
 		}
 	}
+	c.invalidate(at, func(w Window) bool { return !w.among(windows) && c.coverage.lost(w) })
 	for _, kind := range kinds {
-		if !named[kind] && c.coverage.covers(Window{Kind: kind}) {
+		if _, held := c.Windows[kind]; !held && !named[kind] && c.coverage.covers(Window{Kind: kind}) {
 			c.Absent[kind] = true
 		}
 	}

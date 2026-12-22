@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,27 +103,36 @@ func TestNamedFamiliesSurviveTheSnapshot(t *testing.T) {
 }
 
 func TestBadPollRetainsTheLastMeasurementAsStale(t *testing.T) {
-	withPoolHost(t, func(t *testing.T, h *poolHost) {
-		pollOnce(t.Context(), 0, false)
-		for _, tc := range []struct{ id, body string }{
-			{"codex-x.json", `{"rate_limit":{}}`},
-			{"codex-x.json", `{"rate_limit":{"primary_window":{"used_percent":5,"limit_window_seconds":18000},"secondary_window":null},"additional_rate_limits":{}}`},
-			{"codex-x.json", `{"rate_limit":{"primary_window":{"used_percent":99,"limit_window_seconds":18000}}}`},
-			{"codex-x.json", `{"rate_limit":{"primary_window":null,"secondary_window":{"used_percent":"?","limit_window_seconds":604800}}}`},
-			{"claude-a.json", `{"seven_day":{"utilization":5}}`},
-			{"claude-a.json", `{"five_hour":null,"seven_day":{"utilization":5},"limits":[{"kind":42}]}`},
-			{"claude-a.json", `{"five_hour":null,"seven_day":{"utilization":3,"resets_at":"invalid"}}`},
-			{"claude-a.json", `{"five_hour":{},"seven_day":null}`},
-		} {
-			time.Sleep(time.Second)
-			h.usage[tc.id] = func() (int, string) { return 200, tc.body }
+	for _, tc := range []struct{ provider, body, failure, want string }{
+		{"codex", `{"rate_limit":{}}`, "unreadable", "5h 10 stale, 7d 30 stale"},
+		{"codex", `{"rate_limit":{"primary_window":null,"secondary_window":{"used_percent":"?","limit_window_seconds":604800}}}`, "unreadable", "5h 10 stale, 7d 30 stale"},
+		{"codex", `{"rate_limit":{"primary_window":{"used_percent":12,"limit_window_seconds":18000},"secondary_window":{"used_percent":32,"limit_window_seconds":604800}},"additional_rate_limits":{}}`, "", "5h 12, 7d 32"},
+		{"codex", `{"rate_limit":{"primary_window":{"used_percent":12,"limit_window_seconds":18000}}}`, "", "5h 12, 7d 30 stale"},
+		{"claude", `{"five_hour":{},"seven_day":{"utilization":"32"}}`, "unreadable", "5h 10 stale, 7d 30 stale"},
+		{"claude", `{"seven_day":{"utilization":32}}`, "", "5h 10 stale, 7d 32"},
+		{"claude", `{"five_hour":null,"seven_day":{"utilization":32},"limits":[{"kind":42}]}`, "", "7d 32"},
+		{"claude", `{"five_hour":{"utilization":12},"seven_day":{"utilization":32,"resets_at":"invalid"}}`, "", "5h 12, 7d 30 stale"},
+	} {
+		withPoolHost(t, func(t *testing.T, h *poolHost) {
+			id := h.files[slices.IndexFunc(h.files, func(f pluginapi.HostAuthFileEntry) bool { return f.Provider == tc.provider })].ID
 			pollOnce(t.Context(), 0, false)
-			a := credOf(t, state.Build(), tc.id)
-			if a.ReadFailure != "unreadable" || len(a.Windows) != 2 || !a.Windows[0].Stale || !a.Windows[1].Stale || a.Windows[0].Remaining != .9 || a.Windows[1].Remaining != .7 {
-				t.Errorf("%s: %+v", tc.body, a)
+			time.Sleep(time.Second)
+			h.usage[id] = func() (int, string) { return 200, tc.body }
+			pollOnce(t.Context(), 0, false)
+			a := credOf(t, state.Build(), id)
+			var got []string
+			for _, w := range a.Windows {
+				text := fmt.Sprintf("%s %.0f", w.Kind, 100*(1-w.Remaining))
+				if w.Stale {
+					text += " stale"
+				}
+				got = append(got, text)
 			}
-		}
-	})
+			if limits := strings.Join(got, ", "); a.ReadFailure != tc.failure || limits != tc.want {
+				t.Errorf("%s: failure %q, limits %s, want %q, %s", tc.body, a.ReadFailure, limits, tc.failure, tc.want)
+			}
+		})
+	}
 }
 
 func TestMonthlyQuotaNeverAnswersAWeeklyFloor(t *testing.T) {
