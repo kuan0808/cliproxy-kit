@@ -346,6 +346,14 @@ const (
 	leaveNewSessionNote = "Start a new session to leave the route."
 )
 
+// What a Claude Code session can do when its conversation does not fit the route's model, after the
+// cause in the route's note. A Codex thread can do neither: the band writes the handoff, and Codex
+// compacts on the model the person chose, not on the route's.
+const (
+	handOffAdvice        = "; hand off first"
+	compactHandOffAdvice = "; compact or hand off first"
+)
+
 // leaveOf is how a session of client leaves its route.
 func leaveOf(client string) string {
 	if client == ClientCodex {
@@ -385,9 +393,9 @@ func (s *State) heldRouteLocked(root string, r Route, available bool, need int) 
 	}
 	switch limit := s.contextLengthLocked(r.Model); {
 	case limit == 0:
-		return RouteContextUnknown, "context size of " + r.Model + " unknown; hand off first"
+		return RouteContextUnknown, "context size of " + r.Model + " unknown" + handOffAdvice
 	case need > limit:
-		return RouteTooLong, "conversation too long for " + r.Model + "; compact or hand off first"
+		return RouteTooLong, "conversation too long for " + r.Model + compactHandOffAdvice
 	}
 	return "", ""
 }
@@ -729,6 +737,7 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 			out := leaveBackNote
 			if leaveOf(ClientOf(in.Format)) == LeaveNewSession {
 				out = leaveNewSessionNote
+				note = strings.TrimSuffix(strings.TrimSuffix(note, compactHandOffAdvice), handOffAdvice)
 			}
 			return InterceptDecision{Terminate: true, Message: fmt.Sprintf(
 				"quota-pilot: this session is routed to %s (%s), but %s. %s", r.Provider, r.Model, note, out)}

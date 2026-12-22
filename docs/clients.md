@@ -204,8 +204,9 @@ The footer gives a warning priority over a meter. A thread without a linked repl
 > as usual.
 
 While a [replacement model](configuration.md#replacement-models) answers, Codex still compacts the
-conversation on the model you chose, which fails while that one is out of quota. Pick the
-replacement under `/model`, then compact.
+conversation, by hand or by itself when it grows long, on the model you chose. That fails while the
+model is out of quota, so in a long conversation pick the replacement under `/model` yourself. A
+`gpt-5.5` conversation cannot: Codex compacts it on `gpt-5.5` before it moves to a newer model.
 
 <details>
 <summary>Turn it on</summary>

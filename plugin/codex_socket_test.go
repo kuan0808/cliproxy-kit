@@ -406,7 +406,9 @@ func TestAStoppedCodexTurnSaysWhyOverHTTPAlone(t *testing.T) {
 				}
 				said = gjson.GetBytes(body, "error.message").Str
 			}
-			if told := strings.Contains(said, why) && strings.Contains(said, "Start a new session"); told != (transport == "http") {
+			// Neither the band's handoff nor a compact, which runs on the model the person chose, is a way
+			// out here.
+			if told := strings.HasSuffix(said, "but "+why+". Start a new session to leave the route."); told != (transport == "http") {
 				t.Errorf("Codex reads %q", said)
 			}
 			if got := upstream.asked(); got != "Z "+contractCodexModel {

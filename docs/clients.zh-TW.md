@@ -133,7 +133,7 @@ Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
 > [!NOTE]
 > 你在對話裡送出的第一則訊息得到回覆後，對話就會連結。任何模型、走 HTTP 或 [WebSocket](connections.zh-TW.md#讓-codex-經過-proxy) 都一樣（以 Codex 0.177.3 和 0.179.0 確認）。分支對話、`/side` 對話、review 和 sub-agent 會一直顯示 `尚無已連結的回覆`；其他程式開啟對話時若沒有告訴 Codex 這是你的對話，也可能如此。這些請求照常得到回覆，也照常計入用量。
 
-由[替代模型](configuration.zh-TW.md#替代模型)回覆時，Codex 壓縮對話仍會用你選的模型，那個模型的額度用完時壓縮就會失敗。先用 `/model` 選替代模型，再壓縮。
+由[替代模型](configuration.zh-TW.md#替代模型)回覆時，不論你自己壓縮，還是對話變長後自動壓縮，Codex 都仍用你選的模型，那個模型的額度用完時就會失敗。對話很長時，請自己用 `/model` 選替代模型。`gpt-5.5` 的對話無法這樣做：Codex 換到較新的模型之前，會先用 `gpt-5.5` 壓縮一次。
 
 <details>
 <summary>開啟方式</summary>
