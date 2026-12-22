@@ -42,8 +42,9 @@ A pick without a session id goes to the native selector.
 Quota-pilot looks up the binding by provider and canonical id,
 falling back to the parent session's binding. A Codex child with a distinct thread id can
 acquire its own binding. A [review with the main thread's id](route-identity.md#qualification-matrix)
-shares its binding. A Claude side request without tools or a thread, such as a title or summary,
-uses the session's account and never moves it. Quota-pilot chooses a new binding in this order.
+shares its binding. A side request, such as a title or summary, uses the session's account and never
+moves it: in Claude Code one without tools or a thread, in Codex one that
+[says it is](route-identity.md#what-codex-says-of-a-request). Quota-pilot chooses a new binding in this order.
 
 1. the account the user switched the session to, when it is offered;
 2. accounts with weekly quota left for the model and enough of their 5-hour window: at least
@@ -753,7 +754,7 @@ against the proxy below) are `request`; a model the account does not serve is `m
 the account reads as used up, by that response's own quota headers too, is `quota`; 401, 402, 403 and a refused grant are `sign-in`; no
 response within the hang time (see the constants under
 [When an account fails](#when-an-account-fails)) is `hang`; then a lost connection, a timeout, a
-529, any other 5xx, a 429, anything else. A compact request's failure is `request` unless it is a
+529, any other 5xx, a 429, anything else. A failure on `/v1/responses/compact` is `request` unless it is a
 sign-in, a 429 or a Cloudflare challenge, as the proxy leaves the account alone after it.
 
 The report applies the [window rules](#reading-quota) to logged readings. A plan change has
@@ -1590,7 +1591,7 @@ a key the proxy never accepted.
 The key reads the session only when the session's [principal](route-identity.md#route-principal)
 is that scope, verified by a correlated main success under that same key, and no success under the
 session came from another scope or from none. A first turn that failed, a provisional replacement
-not yet confirmed, a side request, a child, a fork, a cache key and conflicting thread signals
+not yet confirmed, a side request, a compact, a child, a fork, a cache key and conflicting thread signals
 verify nothing. A key shared by several people is one principal. The principal lives in memory: after
 a restart the session waits for the owner's next main success. Only whether the session is
 ambiguous is saved with it, so a restart never makes an ambiguous session readable; a session saved

@@ -42,7 +42,7 @@ plugin through `QUOTA_PILOT_LIBRARY`.
         go mod tidy
       fi
       test "$(go list -m -f '{{.Version}}' "$sdk")" = "$version"
-      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch|TestCodexSays|TestAnUnprovenCodex|TestAWebSocketFrame|TestOnlyAMainTurnGives|TestASwitchTakes|TestAReplacementTakes|TestACompactFollows|TestALongThreadCompacts|TestATurnLeaves|TestATurnWithNowhere|TestAStoppedCodex' .
+      go test -count=1 -v -run 'TestNativeRouteIdentity|TestOnlyAnAuthenticatedFirstTurn|TestAFirstMainTurn|TestACodexFirstMainTurn|TestAPickCarries|TestASecondCaller|TestP2|TestP3|TestASelector|TestRequestFacts|TestAnAutomaticPayerRule|TestWhereNoRule|TestAnUnauthenticatedTurn|TestOnlyTheVerifiedOwner|TestNoRightBefore|TestASessionServedUnderTwoKeys|TestTheOwnersSwitch|TestCodexSays|TestAnUnprovenCodex|TestAWebSocketFrame|TestOnlyAMainTurnGives|TestASwitchTakes|TestAReplacementTakes|TestACompactFollows|TestALongThreadCompacts|TestATurnLeaves|TestATurnWithNowhere|TestATurnThatFinds|TestAStoppedCodex' .
       go test -count=1 -v -run 'Continuation|Thread' ./hostcontract
     )
   done
@@ -87,7 +87,7 @@ through the plugin's resource on the same service.
 ### Qualification matrix
 
 The three SDK versions in the table above gave the following results. **Candidate** means
-the scripted HTTP main turn has enough identity evidence for a provisional local choice. It grants
+the scripted main turn has enough identity evidence for a provisional local choice. It grants
 no private access. **Withhold** means the fixture permits no new route, inherited choice, owner
 or alias. These are test expectations for later work. The ordinary requests in the harness
 still reach the fake upstream so their resulting identities can be compared.
@@ -192,8 +192,9 @@ the last compact of each connection. It answers a main turn of the thread's veri
 any account is picked, when the turn should run on another account:
 
 - the thread is bound to another account that can take the turn, as after its owner's switch; or
-- its own account is disabled, resting, used up for the model, or turned a request for it away since
-  it was last offered, and another account is known to be ready.
+- its own account is disabled, resting, used up for the model, failed the thread since it last
+  answered it, or turned a request for the model away since it was last offered, and another account
+  is known to be ready.
 
 An idle move or a better rank is no reason, and a turn that is stopped anyway keeps its own reason. The
 host passes on no status: it closes the socket, and Codex sends the turn whole on a new one, which is
@@ -219,7 +220,7 @@ that neither proves it nor offers tools.
 Only the **Candidate** rows of the matrix give a qualified main turn. On Claude Messages,
 Claude Code's session header names the session and must agree with the other session signals.
 It proves nothing by itself: ownership comes from the caller scope. Codex Responses needs no
-Claude header. No client ownership claim or pick ID is needed.
+Claude header. No client ownership claim is needed, and a pick's id only [over WebSocket](#over-websocket).
 
 * **Principal.** A session's principal is the caller scope of a correlated main success. The
   successful usage record must join a qualified main intercept by trace, or by pick

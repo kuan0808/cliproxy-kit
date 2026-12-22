@@ -582,7 +582,8 @@ type trace struct {
 	// Model is the model it runs, after routing: the one its picks name, by which every per-model
 	// state is kept, where its usage records name the model the executor ran.
 	Model string
-	// Compact marks a Codex compact request, after whose failure the proxy leaves the account alone.
+	// Compact marks a request to Codex's compact path, after whose failure the proxy leaves the account
+	// alone. A compact sent as an ordinary request is told by Identity, and fails as a turn does.
 	Compact bool
 	// Thread marks a request whose conversation lives on the account that answers: an Anthropic
 	// message thread, and every Codex request but a side one, which continues its conversation
