@@ -1018,6 +1018,7 @@ ul.localSteps {
 
 .permission {
   display: flex;
+  align-self: stretch;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -1032,6 +1033,7 @@ ul.localSteps {
   cursor: pointer;
 
   span {
+    flex: none;
     padding: 3px 10px;
     border-radius: 16px;
     background: var(--bg-quinary);
