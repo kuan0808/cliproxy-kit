@@ -196,7 +196,7 @@ def check_stage(host, name, got):
           f"{at}: quota-session refuses a Gemini session before asking anything")
     r = got[f"{name} client quota-session statusline"]
     words = footer_words(r["stdout"])
-    check(r["exit"] == 0 and words.startswith("Quota Pilot") and "Thread not linked" in words and "x\u2022\u2022\u2022" not in words
+    check(r["exit"] == 0 and words.startswith("Quota Pilot") and "No linked reply yet" in words and "x\u2022\u2022\u2022" not in words
           and SENT not in words and all(p == "/v0/resource/plugins/quota-pilot/session" for p in r["paths"] or []),
           f"{at}: Codex's footer: {words!r}")
     for doc in (band, session):
