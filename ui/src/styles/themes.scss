@@ -28,9 +28,10 @@
   --border-hover: #cecac4;
 
   --primary-color: #8b8680; // 行动色（主色）
-  --primary-hover: #7f7a74;
   --primary-active: #726d67;
   --primary-contrast: #ffffff;
+  --primary-fill: #726d67; // a filled button, in every theme: white reads 3.6:1 on the primary, this 5.1:1
+  --primary-fill-hover: #645f5a;
 
   --success-color: #10b981;
   --quota-medium-color: #e0aa14;
@@ -119,7 +120,6 @@
   --border-hover: #cccccc;
 
   --primary-color: #8b8680;
-  --primary-hover: #7f7a74;
   --primary-active: #726d67;
   --primary-contrast: #ffffff;
 
@@ -192,7 +192,6 @@
   --border-hover: #5a544d;
 
   --primary-color: #8b8680;
-  --primary-hover: #9a948e;
   --primary-active: #a6a099;
   --primary-contrast: #ffffff;
 
