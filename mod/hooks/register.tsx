@@ -192,9 +192,11 @@ function invalidateCommands() {
 /**
  * Drop what the proxy said of this session, once: with no snapshot, command or queued move held there
  * is nothing to drop, and a proxy that keeps refusing changes nothing here. A handoff works on this
- * conversation alone, so one running goes on, without its queued move.
+ * conversation alone, so one running goes on, without its queued move. A proxy that only restarted
+ * (`restarted`) still knows the session: what the reader dismissed, the view they chose, the handoff's
+ * question and the cache reading are not the old run's, and stay.
  */
-async function forgetOwner($: $T) {
+async function forgetOwner($: $T, restarted = false) {
   answeredBy = ''
   const [held, before] = await Promise.all([read($, snapA), read($, uiA)])
   if (!held && !commandInFlight && !outbox.length && !before.pending.length && !before.afterHandoff) return
@@ -202,13 +204,16 @@ async function forgetOwner($: $T) {
   invalidateCommands()
   const t = translate((await read($, sessA)).clientLocale)
   await update($, snapA, () => null)
-  await update($, cacheA, c => ({ ...EMPTY_CACHE, ttlMs: c.ttlMs, route: null }))
-  await update($, uiA, u => {
-    const kept = { ...EMPTY_UI, turns: u.turns, busy: u.busy, held: u.held }
+  if (!restarted) await update($, cacheA, c => ({ ...EMPTY_CACHE, ttlMs: c.ttlMs, route: null }))
+  await update($, uiA, (u: UiState): UiState => {
+    const kept: UiState = restarted
+      ? { ...u, pending: [], afterHandoff: null, switchStep: '', move: null, confirm: u.confirm === 'handoff' ? u.confirm : '' }
+      : { ...EMPTY_UI, turns: u.turns, busy: u.busy, held: u.held }
     if (u.notice && u.notice === u.handoffNotice) {
       const notice = u.afterHandoff ? notApplied(u.notice, u.afterHandoff, t) : u.notice
       return { ...kept, notice, handoffNotice: notice, noticeIsError: u.noticeIsError || !!u.afterHandoff }
     }
+    if (restarted && !u.pending.length && !u.afterHandoff) return kept
     const unconfirmed = u.pending.length > 0 || !!u.afterHandoff || u.notice.endsWith(t('Unconfirmed. Check again.'))
     return {
       ...kept,
@@ -345,9 +350,10 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     const [previous, failedBefore] = await Promise.all([read($, snapA), read($, bandErrorA)])
     if (!current()) return null
     if (error && (previous || failedBefore?.hadData)) error.hadData = true
-    const lost = lostAccess(error) || snap && previous &&
-      (previous.boot_id !== snap.boot_id || previous.sessions[id] && !snap.sessions[id])
-    if (lost) await forgetOwner($)
+    const restarted = Boolean(snap && previous && previous.boot_id !== snap.boot_id)
+    const disowned = lostAccess(error) || snap && previous?.sessions[id] && !snap.sessions[id]
+    const lost = disowned || restarted
+    if (lost) await forgetOwner($, !disowned)
     if (gen !== generation) return null
     if (command && !snap && !lost && !commandInFlight) putBack(command)
     if (snap) {

@@ -5,15 +5,19 @@ package main
 // Only the upstream is a stand-in.
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	cliproxysession "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/session"
@@ -303,5 +307,116 @@ func TestQuotaPoolReadsOnlyItsOwnSession(t *testing.T) {
 	exit, out, errOut = quotaPool(t, server.URL, contractKey, "--session", "claude:same")
 	if exit != 3 || !strings.Contains(out, `"SESSION_NOT_SUPPORTED"`) || strings.Join(proxy.paths, ",") != ownedPath {
 		t.Fatalf("missing endpoint = %d %s %s, asked %v", exit, out, errOut, proxy.paths)
+	}
+}
+
+// quotaSession is the quota-session command as the owner runs it, in the locale named.
+func quotaSession(t *testing.T, url, locale string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "python3", append([]string{filepath.Join("..", "scripts", "quota-session.py")}, args...)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "LC_ALL=" + locale, "PYTHONIOENCODING=utf-8",
+		"QUOTA_POOL_URL=" + url, "QUOTA_POOL_KEY=" + contractKey}
+	return cmd
+}
+
+// codexFooter is what Codex's footer shows for the thread "same": it asks about once a second, and
+// the first answers can say only that the reading is on its way, so it asks until done accepts one.
+func codexFooter(t *testing.T, url, locale string, done func(string) bool) string {
+	t.Helper()
+	cmd := quotaSession(t, url, locale, "statusline")
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		in.Close()
+		_ = cmd.Wait()
+	}()
+	lines, shown := bufio.NewScanner(out), ""
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if _, err := in.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"ui://quota-pilot/statusline",` +
+			`"_meta":{"com.openai/codex-statusline-state":{"thread":{"id":"same","model":{"id":"` + contractCodexModel + `"}}}}}}` + "\n")); err != nil {
+			t.Fatal(err)
+		}
+		if !lines.Scan() {
+			t.Fatalf("the status line ended: %v", lines.Err())
+		}
+		var text strings.Builder
+		var leaves func(gjson.Result)
+		leaves = func(node gjson.Result) {
+			if node.Type == gjson.String {
+				text.WriteString(node.Str)
+			}
+			for _, child := range node.Get("children").Array() {
+				leaves(child)
+			}
+		}
+		leaves(gjson.Parse(gjson.Get(lines.Text(), "result.contents.0.text").Str))
+		if shown = text.String(); done(shown) {
+			break
+		}
+	}
+	return shown
+}
+
+// The Codex footer and quota-session never tell a reader to wait for a reply that came. A main turn
+// that offers no tools, as Codex sends for some models, and one over WebSocket are answered and yet
+// link no thread, and a read cannot tell that from no reply: both say the same true words, before
+// any reply and after one that cannot be linked. A linked reply shows its account.
+func TestAReplyThatCannotBeLinkedIsNotAwaited(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	toolless := `{"model":"` + contractCodexModel + `","input":[{"role":"user","content":"hi"}],"prompt_cache_key":"same","stream":true}`
+	for _, c := range []struct {
+		name, body string
+		ws, linked bool
+	}{
+		{name: "no reply"},
+		{name: "no tools", body: toolless},
+		{name: "WebSocket", body: mainCodex, ws: true},
+		{name: "linked", body: mainCodex, linked: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := pluginService(t, 0, nil)
+			acceptKey(contractKey)
+			if c.body != "" {
+				sendIdentity(t, s, responses, c.body, nativeHeaders(responses, contractKey), c.ws)
+				s.servedBy(t, 1)
+			}
+			server := httptest.NewServer(&cliProxy{})
+			defer server.Close()
+			for locale, said := range map[string]string{"en_US.UTF-8": "No linked reply yet", "zh_TW.UTF-8": "尚無已連結的回覆"} {
+				raw, err := quotaSession(t, server.URL, locale, "show", "--session", "codex:same").Output()
+				show := strings.TrimSpace(string(raw))
+				if err != nil {
+					t.Fatalf("%s show: %v", locale, err)
+				}
+				if !c.linked {
+					if show != said {
+						t.Errorf("%s show = %q, want %q", locale, show, said)
+					}
+					if got := codexFooter(t, server.URL, locale, func(got string) bool { return strings.Contains(got, said) }); got != "Quota Pilot  "+said {
+						t.Errorf("%s footer = %q, want %q", locale, got, said)
+					}
+					continue
+				}
+				account, rest, _ := strings.Cut(show, " · ")
+				if account == "" || !strings.HasPrefix(rest, contractCodexModel) || strings.Contains(show, said) {
+					t.Fatalf("%s show of a linked thread = %q", locale, show)
+				}
+				want := "Quota Pilot  " + account + "  " + contractCodexModel
+				if got := codexFooter(t, server.URL, locale, func(got string) bool { return strings.HasPrefix(got, want) }); !strings.HasPrefix(got, want) {
+					t.Errorf("%s footer of a linked thread = %q, want %q", locale, got, want)
+				}
+			}
+		})
 	}
 }

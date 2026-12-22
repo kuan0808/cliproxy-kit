@@ -29,6 +29,8 @@ api_key_model_discovery = true   # Codex 0.156 起需要
 
 少了這兩行，Codex 0.156 以上讀不到模型的資料，請求會大很多。
 
+設定 `supports_websockets = true` 時，經由 WebSocket 的請求無法連結到對話，所以 [Codex 狀態列](clients.zh-TW.md#在-codex-的狀態列)和 `quota-session` 會顯示 `尚無已連結的回覆`。改成 `false` 就會走 HTTP。有些模型即使走 HTTP 也無法連結。
+
 </details>
 
 ## proxy 跑在哪裡

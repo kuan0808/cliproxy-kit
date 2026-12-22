@@ -346,7 +346,9 @@ COPY = {
     'likely': ('Likely next', '下一輪可能使用', '下一轮可能使用', 'Вероятно далее'),
     'other': ('If unavailable', '無法使用時', '不可用时', 'Если недоступен'),
     'removed': ('Removed account', '帳號已移除', '账号已移除', 'Аккаунт удалён'),
-    'waiting': ('Waiting for first reply', '等待首次回覆', '等待首次回复', 'Ожидание ответа'),
+    # Before a reply, and after one the proxy cannot tie to its conversation: a read tells neither apart.
+    'no_reply': ('No linked reply yet', '尚無已連結的回覆', '尚无已关联的回复', 'Связанных ответов пока нет'),
+    'no_account': ('No account yet', '尚無帳號', '尚无账号', 'Аккаунта пока нет'),
     'unlinked': ('Thread not linked', '尚未連結對話', '尚未关联对话', 'Диалог не связан'),
     '5h': ('5-hour', '5 小時', '5 小时', '5 часов'),
     '7d': ('Weekly', '每週', '每周', 'Неделя'),
@@ -416,7 +418,6 @@ COPY = {
     'expires': ('expires', '到期時間', '到期时间', 'до'),
     'tty': ('Confirmation requires a terminal.', '請在終端機確認。', '请在终端确认。', 'Подтвердите в терминале.'),
     'claude': ('Choose a Claude conversation.', '請選擇 Claude 對話。', '请选择 Claude 对话。', 'Выберите диалог Claude.'),
-    'owner': ('No owned conversation. Send one successful turn with this client.', '請先用這個用戶端完成一輪對話。', '请先用这个客户端完成一轮对话。', 'Сначала получите ответ в этом клиенте.'),
     'none': ('No pending preference.', '沒有待用的單次指定。', '没有待用的单次指定。', 'Нет ожидающего выбора.'),
     'choose': ('Use an eligible ID from show.', '請使用 show 列出的可指定帳號 ID。', '请使用 show 列出的可指定账号 ID。', 'Выберите доступный ID из show.'),
     'confirm': ('Confirm?', '確認嗎？', '确认吗？', 'Подтвердить?'),
@@ -470,7 +471,7 @@ def preference(proxy, session, verb, want):
     doc = proxy.session(session, preference='identify' if verb == 'identify' else 'view')
     v = doc.get('session')
     if not isinstance(v, dict) or v.get('id') != session:
-        raise Fail(words('ambiguous' if doc.get('reason') == 'ambiguous' else 'owner'), 1)
+        raise Fail(words('ambiguous' if doc.get('reason') == 'ambiguous' else 'no_reply'), 1)
     offer = v.get('extra_offer') or {}
     if not isinstance(offer, dict):
         raise Fail(words('unconfirmed'))
@@ -479,7 +480,7 @@ def preference(proxy, session, verb, want):
             raise Fail(words('ambiguous'), 1)
         ref = offer.get('selector')
         if not isinstance(ref, str) or not re.fullmatch('sel-[a-f0-9]{24}', ref):
-            raise Fail(words('owner'), 1)
+            raise Fail(words('unconfirmed'), 1)
         print(ref)
         return 0
     generation, boot = v.get('generation'), doc.get('boot_id')
@@ -595,7 +596,7 @@ def summary(doc, now, asked=None):
     s = doc['session']
     labels = {c['id']: c['label'] for p in doc['pool'] for c in accounts(doc, p)}
     def seat(key):
-        return labels.get(key, words('removed') if key else words('waiting'))
+        return labels.get(key, words('removed' if key else 'no_account'))
     on, last = s.get('auth_id'), s.get('served_auth_id')
     model, served = short_model(s.get('model')), short_model(s.get('served_model'))
     if asked and asked != (short_model(s.get('requested_model')) or model):
@@ -650,7 +651,7 @@ def route_warning(doc, now, compact=False):
 def render(doc, now, reminder=None):
     session = doc.get('session')
     if not isinstance(session, dict):
-        return words('ambiguous' if doc.get('reason') == 'ambiguous' else 'owner')
+        return words('ambiguous' if doc.get('reason') == 'ambiguous' else 'no_reply')
     provider = session['provider']
     listed = accounts(doc, provider)
     label = {c['id']: c.get('label', '') for c in listed}
@@ -736,7 +737,7 @@ def switch(proxy, session, want):
     doc = proxy.session(session)
     current = doc.get('session')
     if not current:
-        raise Fail(words('owner'), 1)
+        raise Fail(words('no_reply'), 1)
     provider = current['provider']
     listed = accounts(doc, provider)
     target = next((c for c in listed if c['id'] == want), None)
@@ -955,7 +956,7 @@ def draw(doc, error, at, asked, now, since, had=False):
             return footer(ui_text(words('error'), 'red', bold=True), ui_text(error or words('late')))
         return footer(ui_text(asked, 'status-model'), ui_text(words('loading'), 'status-metadata'))
     if not doc.get('session'):
-        return footer(ui_text(words('waiting' if doc.get('reason') == 'not_verified' else 'unlinked')))
+        return footer(ui_text(words('no_reply' if doc.get('reason') in ('not_owned', 'not_verified') else 'unlinked')))
     heading, model, limit = summary(doc, now, asked)
     stale = error or late or (since is not None and now - at > 3 * WATCH_SECONDS)
     parts = []

@@ -520,6 +520,126 @@ test('a switch the proxy restarts under, or never answers, does not stay pending
   expect(await notice()).toMatch(/Switch to k••• · Unconfirmed. Check again./)
 })
 
+/** The session as the proxy moved it, and the same move as a restarted proxy reports it. */
+const movedFrom = (from: string, to: string, ago: number): Snap => ({
+  ...SNAP,
+  sessions: { s1: { ...SNAP.sessions.s1!, auth_id: to, served_auth_id: to, last_switch: { from, to, at: iso(-ago), kind: 'quota' } } },
+})
+/** Another run of the proxy, which knows the session and stamps its reads as of now. */
+const restarted = (clock: MockClock, snap: Snap, boot = 'b2'): Snap => ({ ...snap, boot_id: boot, sequence: 1, generated_at: new Date(clock.now()).toISOString() })
+const pressed = async ($: Engine, ...keys: string[]) => {
+  for (const key of keys) {
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+    await ui.press({ key })
+    await ui.unmount()
+  }
+}
+const drawn = async ($: Engine, key: string) => {
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  const found = await ui.find({ key })
+  await ui.unmount()
+  return found !== undefined
+}
+
+test('a proxy restart keeps the dismissed note, the collapsed band and the cache reading, and tells a later move', async ($, on) => {
+  const moved = movedFrom('claude-d', 'claude-k', 60_000)
+  const clock = stubSession(on, moved)
+  stepReplies(on)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  expect(await rowText($)).toMatch(/^↪ Switched d••• → k•••/)
+  await pressed($, 'alert-ok', 'view-line')
+  snapshot = restarted(clock, moved)
+  await clock.advance(10_000)
+  expect(await rowText($)).toBe('')
+  expect(await drawn($, 'view-cards')).toBe(true) // still one line
+  await pressed($, 'view-cards')
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  expect(await ui.find({ text: /^expires in 1h$/ })).toBeDefined() // the cache reading
+  expect(await ui.find({ text: /^after the first reply$/ })).toBeUndefined()
+  await ui.unmount()
+  snapshot = { ...restarted(clock, movedFrom('claude-k', 'claude-d', 0)), sequence: 2 }
+  await clock.advance(10_000)
+  expect(await rowText($)).toMatch(/^↪ Switched k••• → d•••/)
+  expect(commands).toHaveLength(0)
+})
+
+test('a proxy restart keeps the dismissed reminder, cold turn and handoff suggestion', async ($, on) => {
+  const low: Snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, reminder: {
+    episode: 'one', provider: 'claude', model: 'claude-opus-5-5', window: '5h',
+    remaining: .12, below_percent: 20, observed_at: iso(-65_000), reset_at: iso(3 * H), valid_until: iso(3 * H),
+  } } } }
+  const clock = stubSession(on, low, LOCAL_ENV, 700_000)
+  stepReplies(on)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  await minutes(clock, 70)
+  // Each gives way to the next as it is dismissed.
+  for (const [said, key] of [[/Low quota/, 'reminder-ok'], [/Next turn starts cold/, 'cold-ok'], [/70%/, 'handoff-ok']] as const) {
+    expect(await rowText($)).toMatch(said)
+    await pressed($, key)
+  }
+  expect(await rowText($)).toBe('')
+  snapshot = restarted(clock, low)
+  await clock.advance(10_000)
+  expect(await rowText($)).toBe('')
+})
+
+test('a proxy restart closes the question about its accounts, not the one about the handoff', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  stepReplies(on)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  await pressed($, 'switch', 'to-claude-k') // the cache is warm: it asks first
+  expect(await rowText($, 'ask')).toMatch(/Switch to k•••\?/)
+  const old = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  snapshot = restarted(clock, SNAP)
+  await clock.advance(10_000)
+  expect(await rowText($, 'ask')).toBe('')
+  expect(await old.find({ key: 'yes-move' })).toBeUndefined()
+  await old.unmount()
+  await minutes(clock, 70)
+  await pressed($, 'alert-handoff')
+  snapshot = restarted(clock, SNAP, 'b3')
+  await clock.advance(10_000)
+  expect(await rowText($, 'ask')).toMatch(/Create a summary for a new conversation\?/)
+  expect(commands).toHaveLength(0)
+})
+
+test('a session the restarted proxy no longer knows starts over', async ($, on) => {
+  const moved = movedFrom('claude-d', 'claude-k', 60_000)
+  const clock = stubSession(on, moved)
+  stepReplies(on)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  await pressed($, 'alert-ok', 'view-line')
+  snapshot = restarted(clock, { ...moved, sessions: {} })
+  await clock.advance(10_000)
+  expect(await drawn($, 'view-cards')).toBe(false)
+  snapshot = { ...restarted(clock, moved), sequence: 2 }
+  await clock.advance(10_000)
+  expect(await rowText($)).toMatch(/^↪ Switched d••• → k•••/)
+})
+
+for (const [lang, unlinked, unplaced] of [['en_US.UTF-8', 'No linked reply yet', 'No account yet'], ['zh_TW.UTF-8', '尚無已連結的回覆', '尚無帳號']] as const) {
+  test(`${lang} says a session has no linked reply, or no account, never that a reply is awaited`, async ($, on) => {
+    const none = { claude: { health: 'healthy', credentials: [] } }
+    const clock = stubSession(on, { ...SNAP, expected: {}, providers: none, sessions: {} }, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    const says = async (text: string) => {
+      for (const surface of ['terminal', 'desktop'] as const) {
+        const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(200, false) })
+        expect(await ui.find({ text: new RegExp(text) })).toBeDefined()
+        await ui.unmount()
+      }
+    }
+    await says(unlinked)
+    snapshot = { ...snapshot, sequence: 8, sessions: { s1: { ...SNAP.sessions.s1!, auth_id: '' } } }
+    await clock.advance(10_000)
+    await says(unplaced)
+  })
+}
+
 test('a routed session keeps back beside switch, for another account or model of the route', async ($, on) => {
   const codexCred = (id: string, label: string) =>
     ({ id, auth_index: id, label, order: 1, tier: 1, reason: 'weekly quota resets soonest', sessions: 0, windows: [] })

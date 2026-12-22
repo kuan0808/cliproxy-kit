@@ -128,7 +128,10 @@ Codex CLI 0.177.3 可以在輸入框下方顯示同一段對話，只供查看�
 Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
 ```
 
-狀態列優先顯示警告。尚未連結對話或正在等待首次成功回覆時，只會顯示目前狀態。請在終端機用 `quota-session switch` 切換帳號。
+狀態列優先顯示警告。對話還沒有已連結的回覆時，只會顯示 `尚無已連結的回覆`，和 `quota-session show` 相同。請在終端機用 `quota-session switch` 切換帳號。
+
+> [!NOTE]
+> 對話能不能連結取決於模型，和 Codex 版本無關。使用 `gpt-6-astra` 和 `gpt-5.6-sol` 時，Codex 0.177.3 和 0.179.0 送出的主要請求最上層都不帶工具（`tools`），所以狀態列和 `quota-session` 無法連結。`gpt-5.2-codex` 在兩個版本都能連結。其他模型兩種情況都有可能。經由 [WebSocket](connections.zh-TW.md#讓-codex-經過-proxy) 的請求也無法連結。要確認你的模型，先完成一輪對話：如果兩處仍顯示 `尚無已連結的回覆`，就是無法連結。這些請求照常得到回覆，也照常計入用量。
 
 <details>
 <summary>開啟方式</summary>

@@ -143,7 +143,7 @@ place a session first. It sends no path, title or prompt.
 `--help` says the rest; [the details](architecture.md#the-terminal-command).
 
 The default is `show`. Use `--session` to override `QUOTA_SESSION`. After a proxy restart,
-wait for another successful main turn. `watch` polls every ten seconds until Ctrl-C. Project reporting is off by default
+`No linked reply yet` shows until another successful main turn. `watch` polls every ten seconds until Ctrl-C. Project reporting is off by default
 and never runs in `statusline`. Exit 1 means a cancelled or refused command, 2 a usage error or missing terminal,
 3 a proxy error or unsupported switch. Both `quota-session` and `setup` accept `--version`
 and `--help` offline.
@@ -193,8 +193,16 @@ Codex CLI 0.177.3 can show the same session under its prompt, read only:
 Quota Pilot  x•••  gpt-6.3-astra  30-day · 80% used · 13 min ago
 ```
 
-The footer gives a warning priority over a meter. An unlinked thread or one awaiting its
-first successful reply shows only that state. Use `quota-session switch` in a terminal.
+The footer gives a warning priority over a meter. A thread without a linked reply shows only
+`No linked reply yet`, as `quota-session show` does. Use `quota-session switch` in a terminal.
+
+> [!NOTE]
+> Whether a thread can be linked depends on the model, not on the Codex version. With
+> `gpt-6-astra` and `gpt-5.6-sol`, Codex 0.177.3 and 0.179.0 send main turns without top-level
+> tools, so the footer and `quota-session` cannot link them. `gpt-5.2-codex` links on both. Other
+> models may behave either way. Turns over [WebSocket](connections.md#send-codex-through-the-proxy)
+> cannot be linked either. To check yours, finish a turn: if both still say `No linked reply yet`,
+> its turns cannot be linked. They are answered and counted in Usage as usual.
 
 <details>
 <summary>Turn it on</summary>

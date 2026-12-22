@@ -1709,7 +1709,10 @@ and thread, for the last 32 threads. A read of the proxy runs in the background 
 a refused key's included, and at once after the switch file changes, the thread's model changes or its run state turns `ready`
 from `working` or `thinking` (a turn ended). A footer read waits at most 250 ms for the background request.
 The compact row prioritizes a live warning over the limiting reading and its age. Without an owned
-thread it shows `Thread not linked` or `Waiting for first reply`. Only a transient failure or late
+thread it shows `No linked reply yet`, as `show` does: `not_owned` and `not_verified` do not tell a
+thread without a reply from one whose replies [cannot be linked](route-identity.md#route-principal),
+such as a main turn without tools or over WebSocket. A thread Codex does not name, or one with any
+other reason, shows `Thread not linked`. Only a transient failure or late
 read can keep a stale answer for that key, proxy and thread. A rejected key invalidates all cached and pending
 reads for that proxy and key, and every thread shows `Send a message, or check sign-in` until a
 later read is accepted: as an error on a thread that had an answer before, else in the neutral
@@ -2158,7 +2161,9 @@ the snapshot, personal notices and queued commands. The proxy answers an unused 
 one alike, so a 401 or 403 reads `Send a message, or check sign-in`: a warning only when the
 session had data from that proxy and key before. A change of proxy, key or boot, or a
 previously visible session disappearing from a successful read, also invalidates pending
-actions and their callbacks. Outstanding commands are unconfirmed. A transient connection
+actions and their callbacks. Outstanding commands are unconfirmed. A restarted proxy that still
+knows the session takes only its own with it: the snapshot, those actions and an open question
+about them. Dismissals, the chosen view, the handoff question and the cache reading stay. A transient connection
 failure keeps the last readings marked stale and hides switch choices. If the [model list](#existing-manual-routes) read fails, the band
 still reads `/band`. A command-bearing request holds
 the outbox until its HTTP call actually answers or fails, even after the deadline; reads without

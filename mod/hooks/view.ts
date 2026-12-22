@@ -260,7 +260,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     five = r5 && { remaining: 100 - r5.percentUsed, reset: untilIso(r5.resetsAt, now), stale: false, label: '5-hour' }
     week = r7 && { remaining: 100 - r7.percentUsed, reset: untilIso(r7.resetsAt, now), stale: false, label: 'Weekly' }
   } else {
-    account = t(acct?.session.auth_id ? 'Removed account' : 'Waiting for first reply')
+    account = t(!acct ? 'No linked reply yet' : acct.session.auth_id ? 'Removed account' : 'No account yet')
   }
   const shownCred = acct?.cred ?? likely?.cred
   const served = acct?.session.served_auth_id

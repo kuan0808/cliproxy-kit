@@ -350,7 +350,7 @@ code, out, _ = run('show', '--session', SESSION)
 check(out.startswith('Removed account · opus-5-5'), f'account gone: {out!r}')
 gone['session']['auth_id'] = ''
 code, out, _ = run('show', '--session', SESSION)
-check(out.startswith('Waiting for first reply · opus-5-5'), f'no account yet: {out!r}')
+check(out.startswith('No account yet · opus-5-5'), f'no account yet: {out!r}')
 
 # The session from QUOTA_SESSION, and show by default.
 code, out, _ = run(env={**ENV, 'QUOTA_SESSION': SESSION})
@@ -359,9 +359,9 @@ check(code == 0 and seen and seen[0][2] == SESSION, 'QUOTA_SESSION and the defau
 # Another key's session shows no account or switch.
 answers[BASE + 'session'] = (200, {'schema_version': 1, 'reason': 'not_owned', 'session': None, 'pool': POOL})
 code, out, _ = run('show', '--session', SESSION)
-check(code == 0 and 'No owned conversation' in out and 'x•••' not in out and 'switch' not in out, f'not owned: {out!r}')
+check(code == 0 and 'No linked reply yet' in out and 'x•••' not in out and 'switch' not in out, f'not owned: {out!r}')
 code, out, _ = run('switch', B, '--session', SESSION, tty_answer=b'y\n')
-check(code == 1 and 'No owned conversation' in out and all(c is None for *_, c in seen), f'not owned switch: {code} {out!r}')
+check(code == 1 and 'No linked reply yet' in out and all(c is None for *_, c in seen), f'not owned switch: {code} {out!r}')
 
 # A switch is asked at a terminal only: from a pipe nothing is sent, not even a read.
 answers[BASE + 'session'] = (200, doc())
@@ -608,8 +608,13 @@ contested = preference_reply(None)
 contested['session']['extra_offer'] = {'reason_code': 'ambiguous'}
 answers[BASE + 'session'] = (200, contested)
 code, out, err = run('identify', '--session', SESSION)
-check(code == 1 and 'Shared conversation. Use a new one.' in err and 'No owned conversation' not in err and
+check(code == 1 and 'Shared conversation. Use a new one.' in err and 'No linked reply yet' not in err and
       'sel-' not in out + err, f'contested identify: {err!r}')
+
+# A linked conversation whose answer names no client reference is not called one without a reply.
+contested['session']['extra_offer'] = {}
+code, out, err = run('identify', '--session', SESSION)
+check(code == 1 and err.strip() == 'quota-session: Unconfirmed. Check status.' and out == '', f'no reference: {err!r}')
 
 closed = preference_reply(None)
 closed['session']['extra_choice'].update(status='closed', reason_code='included_service')
@@ -689,7 +694,7 @@ os.close(slave)
 output = b''
 deadline = time.monotonic() + 35
 try:
-    while b'No owned conversation' not in output and p.poll() is None:
+    while b'No linked reply yet' not in output and p.poll() is None:
         if not select.select([master], [], [], max(0, deadline - time.monotonic()))[0]:
             break
         output += os.read(master, 4096)
@@ -699,7 +704,7 @@ finally:
     os.close(master)
 before, clear, after = output.decode().partition('\033[2J\033[H')
 check(p.returncode == 0 and len(seen) == 3 and all(row[-1] is None for row in seen)
-      and before.count('a•••') == 1 and clear and 'No owned conversation' in after
+      and before.count('a•••') == 1 and clear and 'No linked reply yet' in after
       and 'a•••' not in after and 'switch' not in after, f'watch lost ownership: {output!r}')
 server.shutdown()
 if failures:

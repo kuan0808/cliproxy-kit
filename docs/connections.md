@@ -31,6 +31,10 @@ api_key_model_discovery = true   # needed from Codex 0.156
 Without the two lines Codex 0.156 and later cannot read the models' details, and send far larger
 requests.
 
+With `supports_websockets = true`, turns that go over WebSocket cannot be linked to their thread, so
+[Codex's footer](clients.md#in-codexs-footer) and `quota-session` show `No linked reply yet` for them.
+Set it to `false` to use HTTP. Over HTTP some models still cannot be linked.
+
 </details>
 
 ## Where the proxy runs

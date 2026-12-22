@@ -276,10 +276,10 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session) if k
 mine, theirs = qs.Statusline(ENV, Clock()), qs.Statusline({'QUOTA_POOL_URL': URL, 'QUOTA_POOL_KEY': OTHER}, Clock())
 check(flat(mine.tree(snapshot())).startswith('Quota Pilot x•••'), 'my key')
 tree = theirs.tree(snapshot())
-check(flat(tree) == "Quota Pilot Thread not linked", f'another key: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot No linked reply yet', f'another key: {flat(tree)!r}')
 check(sorted(s[1] for s in reads()) == sorted([KEY, OTHER]), f'each with its key: {seen}')
 check(KEY not in json.dumps(tree) and OTHER not in json.dumps(tree), 'no key in a tree')
-for reason, said in [('not_verified', 'Waiting for first reply'),
+for reason, said in [('not_verified', 'No linked reply yet'),
                      ('ambiguous', 'Thread not linked'),
                      ('later_code', 'Thread not linked')]:
     answers[BASE + 'session'] = (200, unowned(reason))
