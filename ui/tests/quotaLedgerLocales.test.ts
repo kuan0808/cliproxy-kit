@@ -81,3 +81,67 @@ describe('Settings name the band control that ends a route', () => {
     });
   }
 });
+
+describe('one word per idea in every language', () => {
+  const texts = (document: object) =>
+    SECTIONS.flatMap((section) =>
+      Object.entries((document as Record<string, Record<string, string>>)[section]).map(
+        ([key, text]) => [`${section}.${key}`, text] as const
+      )
+    );
+  const naming = (document: object, words: RegExp) =>
+    texts(document)
+      .filter(([, text]) => words.test(text))
+      .map(([key]) => key);
+
+  test('a share of the quota is not called a share of usage', () => {
+    expect(naming(zhTW, /用量占比/)).toEqual([]);
+    expect(naming(zhCN, /用量占比/)).toEqual([]);
+  });
+
+  test('an attempt is not called a request', () => {
+    for (const document of [zhTW, zhCN]) {
+      expect(document.quota_usage.observed_attempts).toMatch(/嘗試|尝试/);
+      expect(document.quota_ledger.observed_empty).toMatch(/嘗試|尝试/);
+    }
+  });
+
+  test('automatic replacement and an unknown reset have one name each', () => {
+    expect(naming(zhTW, /自動替換|重設時間不明/)).toEqual([]);
+    expect(naming(zhCN, /自动替换|重置时间不明/)).toEqual([]);
+    expect(naming(ru, /Время сброса неизвестно/i)).toEqual([]);
+  });
+
+  test("Russian names the band, which is not the panel the reader is in", () => {
+    // What is left with «панель» is the management panel, never where a band's control is.
+    for (const [key, text] of texts(ru))
+      if (/Claude Code|quota-band|handoff|quota-session/.test(text))
+        expect([key, text]).toEqual([key, expect.not.stringMatching(/панел/i)]);
+  });
+
+  test('Russian quotes the mode a reminder needs as its choice names it', () => {
+    const words = ru.quota_settings;
+    for (const key of ['error_incompatible_mode', 'reminder_clear'] as const)
+      expect(words[key]).toContain(`«${words.transfer_suggest}»`);
+  });
+
+  test('dropping the edits and going back to the defaults do not read alike in Russian', () => {
+    const { discard, restore, restore_apply, restore_body } = ru.quota_settings;
+    for (const text of [restore, restore_apply, restore_body])
+      expect(text.split(' ')[0]).not.toBe(discard.split(' ')[0]);
+  });
+
+  test("the proxy's unit is a session; a conversation is what Claude Code's window holds", () => {
+    // These are about the text itself: what a turn reads again, who wrote it, what is handed over.
+    expect(naming(en, /conversation/i)).toEqual([
+      'quota_usage.kind_cacheRead_hint',
+      'quota_usage.main_vs_agent',
+      'quota_settings.local_handoff_help',
+      'quota_settings.new_conversation',
+    ]);
+  });
+
+  test('no line names a seat', () => {
+    expect(naming(en, /\bseats?\b/i)).toEqual([]);
+  });
+});

@@ -505,7 +505,7 @@ describe('Settings stages, previews and writes nothing', () => {
       await settle(700);
       const text = document.body.textContent ?? '';
       expect(text).toContain(
-        'Stopped: this session is routed to gpt-6.1-sol, but the conversation is too long for it. Raise or clear its context limit, or choose “Back to requested model” in the band.'
+        'Stopped: this session is routed to gpt-6.1-sol but is too long for it. Raise or clear its context limit, or choose “Back to requested model” in the band.'
       );
       expect(text).not.toContain('This session likely gets');
       const order = document.querySelector('[data-list="accounts"]')!;

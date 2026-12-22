@@ -58,6 +58,7 @@ import {
 import type { QuotaPilotExtraUsage, QuotaPilotObserved, QuotaPilotSnapshot } from '@/types';
 import { fallbackSource, rankParts, rankTone, retryWhen, updatedText } from '../pickText';
 import { PickPanel } from './QuotaPick';
+import { Unbroken } from './Unbroken';
 import { lastingOf, type Lasting } from '../timelineModel';
 import {
   failureText,
@@ -817,6 +818,8 @@ function RunsOut({
   onOpenForecast?: (kind: string, provider?: string) => void;
 }) {
   const { t } = useTranslation();
+  const at = lasting.unknown ? null : (lasting.weekEmptyAtMs ?? lasting.untilMs);
+  const when = at === null ? '' : formatDayTime(at, locale);
   return (
     <button
       type="button"
@@ -826,11 +829,16 @@ function RunsOut({
       onClick={() => onOpenForecast?.(kind)}
       disabled={!onOpenForecast}
     >
-      {lasting.unknown
-        ? t('quota_forecast.runs_out_unknown')
-        : lasting.weekEmptyAtMs
-          ? t('quota_forecast.runs_out', { when: formatDayTime(lasting.weekEmptyAtMs, locale) })
-          : t('quota_forecast.lasts', { when: formatDayTime(lasting.untilMs, locale) })}
+      {when ? (
+        <Unbroken
+          text={t(lasting.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.lasts', {
+            when,
+          })}
+          parts={[when]}
+        />
+      ) : (
+        t('quota_forecast.runs_out_unknown')
+      )}
       <Chevron />
     </button>
   );
@@ -889,9 +897,11 @@ function LedgerRowItem({
   // Only what needs attention: an account that cannot serve, the one new sessions get, the
   // sessions on it. Its routing order is the order of the rows.
   const target = useContext(Navigation)?.visit.target;
-  const commonTime = row.windows.length > 1 &&
-    row.windows.every((w) => w.observedAtMs === row.windows[0].observedAtMs)
-    ? row.windows[0].observedAtMs : null;
+  // When every limit was read, if at one time; said once, under the account when it has several.
+  const readAt = row.windows.every((w) => w.observedAtMs === row.windows[0].observedAtMs)
+    ? (row.windows[0]?.observedAtMs ?? null)
+    : null;
+  const commonTime = row.windows.length > 1 ? readAt : null;
   const blocked = row.unavailable;
   return (
     <li className={styles.row} aria-current={target?.account === row.key || undefined}>
@@ -1032,12 +1042,21 @@ function LedgerRowItem({
           </span>
         )}
       </div>
-      {extraUsage && <ExtraUsageLine reading={extraUsage} now={now} />}
+      {extraUsage && <ExtraUsageLine reading={extraUsage} rowReadAt={readAt} now={now} />}
     </li>
   );
 }
 
-function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: number }) {
+function ExtraUsageLine({
+  reading,
+  rowReadAt,
+  now,
+}: {
+  reading: QuotaPilotExtraUsage;
+  /** When the account's limits were read, null when at more than one time. */
+  rowReadAt: number | null;
+  now: number;
+}) {
   const { t, i18n } = useTranslation();
   const a = reading.amounts;
   const money = new Intl.NumberFormat(i18n.resolvedLanguage, {
@@ -1047,11 +1066,14 @@ function ExtraUsageLine({ reading, now }: { reading: QuotaPilotExtraUsage; now: 
   const kind = extraUsageKind(reading);
   const stale = reading.stale && reading.reasonCode !== 'extra_usage_unread';
   const text = kind.known ? t(`quota_ledger.extra_${kind.key}`) : t('quota_ledger.extra_other');
+  const age = (at: number | null) =>
+    at === null ? '' : updatedText(t, at, now, i18n.resolvedLanguage);
+  const said = !stale && age(reading.readAtMs) === age(rowReadAt);
   return (
     <div className={styles.extra} data-stale={stale ? 'true' : undefined}>
       <span className={styles.extraReading}>
         {t('quota_ledger.extra_heading')} · {stale && t('quota_ledger.extra_last') + ' · '}{text}
-        <ReadingAge at={reading.readAtMs} now={now} />
+        {!said && <ReadingAge at={reading.readAtMs} now={now} />}
       </span>
       {a && (
         <dl className={styles.amounts}>
@@ -1175,7 +1197,8 @@ function LedgerMeter({
           <span className={styles.meterReset} title={reset?.title}>
             {reset?.text ??
               t(
-                quotaWindow.resetAtMs === null
+                // A stale reading without a reset is one whose reset has passed.
+                quotaWindow.resetAtMs === null && !stale
                   ? 'quota_ledger.no_reset'
                   : 'quota_ledger.reset_unknown'
               )}

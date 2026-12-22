@@ -263,11 +263,11 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain(
       '<span>When a Claude model starting with claude-fable is used up:</span>' +
         '<span>1. Opus 5.5 (Claude)</span>' +
-        '<span>2. gpt-6-sol (Codex), your choice in the band</span>'
+        '<span>2. gpt-6-sol (Codex), your choice in Claude Code&#x27;s quota band</span>'
     );
     expect(markup).toContain(
       '<span>When any Claude model is used up:</span>' +
-        '<span>1. gpt-6-sol (Codex), your choice in the band</span>'
+        '<span>1. gpt-6-sol (Codex), your choice in Claude Code&#x27;s quota band</span>'
     );
     expect(markup).toContain('<span>When Opus 5.5 (Claude) is used up:</span>');
     expect(markup).not.toMatch(/claude:\*|claude-fable\*/);
@@ -277,7 +277,7 @@ describe('QuotaLedger rendering', () => {
       expect(zh).toContain(
         '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
           '<span>1. Opus 5.5（Claude）</span>' +
-          '<span>2. gpt-6-sol（Codex），在額度列由你選擇</span>'
+          '<span>2. gpt-6-sol（Codex），在 Claude Code 的額度列由你選擇</span>'
       );
       expect(zh).toContain('<span>任何 Claude 模型用完時：</span>');
     } finally {
@@ -375,9 +375,9 @@ describe('QuotaLedger rendering', () => {
     expect(markup('used_up')).toContain(
       '<span>1. gpt-6-sol (Codex), used up for now</span>'
     );
-    expect(markup('used_up')).not.toContain('your choice in the band');
+    expect(markup('used_up')).not.toContain('your choice in');
     expect(markup('offered')).toContain(
-      '<span>1. gpt-6-sol (Codex), your choice in the band</span>'
+      '<span>1. gpt-6-sol (Codex), your choice in Claude Code&#x27;s quota band</span>'
     );
     try {
       await i18n.changeLanguage('zh-TW');
@@ -385,7 +385,7 @@ describe('QuotaLedger rendering', () => {
         '<span>1. gpt-6-sol（Codex），目前已用完</span>'
       );
       expect(markup('offered')).toContain(
-        '<span>1. gpt-6-sol（Codex），在額度列由你選擇</span>'
+        '<span>1. gpt-6-sol（Codex），在 Claude Code 的額度列由你選擇</span>'
       );
     } finally {
       await i18n.changeLanguage('en');
@@ -414,7 +414,7 @@ describe('QuotaLedger rendering', () => {
         '<span>2. gpt-6-sol (Codex) · Skipped · provider switching off</span>' +
         '<span>3. Sonnet 5.5 (Claude)</span>'
     );
-    expect(markup).not.toContain('your choice in the band');
+    expect(markup).not.toContain('your choice in');
     try {
       await i18n.changeLanguage('zh-TW');
       const zh = render({ snapshot: { status: 'live', snapshot: unoffered, failure: null } });
@@ -705,14 +705,15 @@ describe('when a pool runs out', () => {
 
   test('the total says it per window; a provider of one account says it on that account', () => {
     const markup = render({ lasting });
-    expect(markup).toContain('>Runs out around Tue, 10/6, 12:00<');
-    expect(markup).toContain('>Lasts past Sun, 10/11, 00:00<');
+    // The date is one piece, so no width parts it from its weekday or its time.
+    expect(markup).toContain('>Runs out around <span class="unbroken">Tue, 10/6, 12:00</span><');
+    expect(markup).toContain('>Lasts past <span class="unbroken">Sun, 10/11, 00:00</span><');
     // Codex holds one account, so it has no total row: the account's own row says it.
     const codex = markup.slice(markup.indexOf('aria-label="Codex"'));
-    expect(codex).toContain('>Runs out around Thu, 10/8, 06:00<');
+    expect(codex).toContain('>Runs out around <span class="unbroken">Thu, 10/8, 06:00</span><');
     expect(codex).not.toContain('poolRow');
     // A search that shows one of two accounts does not make it the provider's only one.
-    expect(render({ lasting, search: 'bob@' })).not.toContain('Runs out around Tue, 10/6');
+    expect(render({ lasting, search: 'bob@' })).not.toContain('Tue, 10/6');
   });
 
   test("a total of some of the provider's accounts does not say when all of them run out", () => {
@@ -735,12 +736,12 @@ describe('when a pool runs out', () => {
     };
     const all = render({ lasting, snapshot: three });
     expect(all).toContain('>3 accounts<');
-    expect(all).toContain('>Runs out around Tue, 10/6, 12:00<');
+    expect(all).toContain('>Tue, 10/6, 12:00<');
     // A search that keeps two of the three: their total, without the provider's run-out.
     const two = render({ lasting, snapshot: three, search: 'example.com' });
     expect(two).toContain('>2 accounts<');
-    expect(two).not.toContain('Runs out around Tue, 10/6');
-    expect(two).not.toContain('Lasts past Sun, 10/11');
+    expect(two).not.toContain('Tue, 10/6');
+    expect(two).not.toContain('Sun, 10/11');
   });
 
   describe('pressed', () => {
@@ -806,26 +807,54 @@ describe('what the plugin is still confirming or could not read', () => {
   const scoped = { scope: 'shared', duration_seconds: 604800 };
   const staleMark = '<span aria-hidden="true">~</span><span class="srOnly"> stale</span>';
 
-  test('an idle 5-hour window has no reset pending; a reset passed and not read again is unknown', () => {
-    const meter = (markup: string, label: string) => {
-      const start = markup.indexOf(`data-label="${label}"`);
+  test('an idle 5-hour window has no reset pending; one whose reset passed is unknown', () => {
+    const meter = (fields: Record<string, unknown>) => {
+      const markup = variant((raw) => {
+        const bob = bobOf(raw);
+        raw.providers.claude.credentials = [bob as (typeof raw.providers.claude.credentials)[0]];
+        const five = (bob.windows as Record<string, unknown>[]).find((w) => w.kind === '5h')!;
+        delete five.reset_at;
+        Object.assign(five, { remaining: 1 }, fields);
+      });
+      const start = markup.indexOf('data-label="5-hour"');
       return markup.slice(start, markup.indexOf('class="track"', start));
     };
-    const markup = variant((raw) => {
-      const bob = bobOf(raw);
-      raw.providers.claude.credentials = [bob as (typeof raw.providers.claude.credentials)[0]];
-      for (const w of bob.windows as Record<string, unknown>[]) {
-        // Claude sends no reset for a 5-hour window that is not running.
-        if (w.kind === '5h') Object.assign(w, { remaining: 1, reset_at: '0001-01-01T00:00:00Z' });
-        if (w.kind === '7d') w.reset_at = new Date(NOW_MS - 60 * 60_000).toISOString();
-      }
-    });
-    const idle = meter(markup, '5-hour');
+    // Claude sends no reset for a 5-hour window that is not running.
+    const idle = meter({ stale: false });
     expect(idle).toContain('0%');
     expect(idle).toContain('>No reset pending<');
-    const passed = meter(markup, 'Weekly');
+    // Past its reset the plugin sends the limit unused and stale, without the time that passed
+    // (plugin/core/state.go, effective).
+    const passed = meter({ stale: true });
     expect(passed).toContain('>Reset unknown<');
     expect(passed).not.toContain('No reset pending');
+    // Another limit keeps the time that passed.
+    const kept = meter({ stale: true, reset_at: new Date(NOW_MS - 60 * 60_000).toISOString() });
+    expect(kept).toContain('>Reset unknown<');
+  });
+
+  test("an account's extra usage says its age only when it is not the row's", () => {
+    const line = (minutes: number, stale = false) => {
+      const markup = variant((raw) => {
+        const bob = bobOf(raw);
+        for (const w of bob.windows as Record<string, unknown>[])
+          w.observed_at = new Date(NOW_MS - 2 * 60_000).toISOString();
+        bob.extra_usage = {
+          enabled: 'no',
+          left: 'unknown',
+          reason_code: 'extra_usage_off',
+          read_at: new Date(NOW_MS - minutes * 60_000).toISOString(),
+          stale,
+        };
+      });
+      expect(ages(markup)).toContain('Updated 2 min ago');
+      const start = markup.indexOf('class="extraReading"');
+      return markup.slice(start, markup.indexOf('</div>', start));
+    };
+    expect(line(2)).toContain('Off');
+    expect(line(2)).not.toContain('Updated');
+    expect(line(9)).toContain('Updated 9 min ago');
+    expect(line(2, true)).toContain('Updated 2 min ago');
   });
 
   test('after idle refresh the old week stays marked stale while the new reading confirms', () => {

@@ -473,14 +473,14 @@ describe('the session previewed', () => {
         'route_unfit',
         'route_too_long',
         'back',
-        'Stopped: this session is routed to gpt-6.1-sol, but the conversation is too long for it. Raise or clear its context limit, or choose “Back to requested model” in the band.',
+        'Stopped: this session is routed to gpt-6.1-sol but is too long for it. Raise or clear its context limit, or choose “Back to requested model” in the band.',
       ],
       // A Codex session has no band: like Intercept, the line says to start a new session.
       [
         'route_unfit',
         'route_too_long',
         'new_session',
-        'Stopped: this session is routed to gpt-6.1-sol, but the conversation is too long for it. Raise or clear its context limit, or start a new session to leave the route.',
+        'Stopped: this session is routed to gpt-6.1-sol but is too long for it. Raise or clear its context limit, or start a new session to leave the route.',
       ],
       [
         'route_unfit',
@@ -835,8 +835,9 @@ describe('the Ledger around the pick', () => {
           cooling,
         })
       );
-    const off = 'One refusal rests the whole account · model-level-cooling off';
-    const unchecked = 'One refusal may rest the whole account · model-level-cooling unchecked';
+    const off = 'One refusal puts the whole account on proxy cooldown · model-level-cooling off';
+    const unchecked =
+      'One refusal may put the whole account on proxy cooldown · model-level-cooling unchecked';
     expect(words(false)).toContain(off);
     expect(words('unknown')).toContain(unchecked);
     expect(words(false)).not.toContain(unchecked);
