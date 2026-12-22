@@ -1213,8 +1213,10 @@ or above the floor), `short` (every one measured) or `unmeasured` with `unread`.
 confirming or missing reading is never `short`.
 
 The command checks the answer with `python3 -I` before it prints it unchanged: strict JSON with
-duplicate keys refused and at most 4 MiB, `schema_version` the integer 2, and the models, window
-and floor of the call. An answer of another schema or a 404 exits 3 with `POOL_SCHEMA_UNSUPPORTED`,
+duplicate keys refused and at most 4 MiB, `schema_version` the integer 2, the models, window and
+floor of the call, rows that point at listed accounts, and counts and a verdict that follow from the
+rows' own readings. It does not work a row's reading out again from the account's windows: a group
+of sign-ins combines several. An answer of another schema or a 404 exits 3 with `POOL_SCHEMA_UNSUPPORTED`,
 one that does not match the call with `POOL_RESPONSE_INVALID`, and no `python3` with
 `POOL_V2_UNAVAILABLE`, before anything is sent. A typed error is a usage error, exit 2. None of
 them prints a verdict or asks `/pool`. The weekly call needs only `bash` and `curl`, as before.
@@ -1698,12 +1700,13 @@ always answers with a tree, an error drawn in it.
 The session is `codex:` and the snapshot's `thread.id`, read from `/session` with the server's key
 as `show` reads it, and never with a command. One answer is kept for each proxy, key (by its hash)
 and thread, for the last 32 threads. A read of the proxy runs in the background at most every 10 s,
-and at once after the switch file changes, the thread's model changes or its run state turns `ready`
+a refused key's included, and at once after the switch file changes, the thread's model changes or its run state turns `ready`
 from `working` or `thinking` (a turn ended). A footer read waits at most 250 ms for the background request.
 The compact row prioritizes a live warning over the limiting reading and its age. Without an owned
 thread it shows `Thread not linked` or `Waiting for first reply`. Only a transient failure or late
 read can keep a stale answer for that key, proxy and thread. A rejected key invalidates all cached and pending
-reads for that proxy and key. An unowned thread or malformed answer clears that thread alone.
+reads for that proxy and key, and every thread shows the sign-in error until a later read is
+accepted. An unowned thread or malformed answer clears that thread alone.
 When Codex selects a different model, the footer separates the last service from the selection
 and withholds the previous quota, predictions and warnings. It reads no hook, transcript or
 `notify` payload and sends no project data.
@@ -1962,9 +1965,9 @@ clients preserves unfinished local input. A copy confirmation is temporary and l
   or a schema 2 window. `poolWindows` adds observed canonical durations, families and calendar
   names such as `day@pacific`. The install and query commands copy separately.
   Check the requested scope in the JSON and remove the installed script to undo. The examples
-  run through the public parser in an isolated environment. Schema 2 verifies nested rows,
-  account references, scoped readings, timestamps, counts and percentages before emitting the
-  original body. Unknown and ambiguous windows never substitute a weekly verdict.
+  run through the public parser in an isolated environment. Schema 2 verifies the
+  scope, the row references and that each verdict follows from its rows' readings before emitting
+  the original body. Unknown and ambiguous windows never substitute a weekly verdict.
 - **Codex.** Export `QUOTA_POOL_URL` and `QUOTA_POOL_KEY` before starting Codex. In the unpacked
   folder, `./setup install --link` adds the command. For the [footer](#the-codex-status-line)
   use `./setup install --codex --link`, enable Custom status line under `/experimental`, restart
@@ -2058,19 +2061,27 @@ repository's root:
 ## quota-band
 
 The band draws above the Claude Code prompt, in a terminal and in the desktop app. What it shows is
-decided once (`view.ts`: the facts, and the one row above the band) and drawn per surface: in
+decided once (`view.ts`: the facts, and up to two rows above the band) and drawn per surface: in
 character cells in a terminal (`terminal.tsx`), and as cards in the desktop app (`desktop.tsx`),
 whose font is proportional, whose widths are CSS lengths and whose colours follow its light or dark
 theme. The shared `copy.ts` catalog follows the process locale. `compact.tsx` renders the
 limiting reading, the selected account, any different last account and actions while busy or
 narrow. An empty or rejected view omits empty gauges. Both prefer cards while Claude waits
 and a strip while it works (also when another mod draws
-above the prompt), and the row says one thing at a time. Questions and actions still running or
-on their way come first. Completed notices yield immediately to read errors, running
-retries, the plugin's warnings, the hang watch and a cold next turn. A switch, route or back that
-worked says so for 5 s after its acknowledgement is processed and goes by itself; other completed
-notices wait for `ok` below warnings. Reloading the band restores a stored matching notice's
-expiry redraw, keeping its original deadline.
+above the prompt).
+
+A warning keeps the first row while it is true: a read error, else a running retry or the hang
+watch, else the plugin's warnings, a low-quota reminder and a cold next turn. What the reader has
+under way draws in the second row, under it: the question they opened, else the action running or
+on its way, else one that failed, else a handoff that ended, whose words name the saved note. So
+pressing a control always shows what it did. With a read error only the handoff's question shows,
+because the others need the proxy's data. Without a warning an open question takes the first row,
+with an action still running under it; otherwise there is one row.
+
+A switch, route or back that worked says so for 5 s after its acknowledgement is processed and goes
+by itself. Under a warning it is not drawn. Other completed notices wait for `ok`. Reloading the
+band restores a stored matching notice's expiry redraw, keeping its original deadline.
+
 The [preflight](#stop-reasons) is a warning for the requested model, including a new session.
 A held route note or replacement question takes priority. The warning precedes account moves
 and recent results and clears on a fresh decision. A narrow band can say
@@ -2218,7 +2229,9 @@ Context, cache and model come from Claude Code itself, so the rest works either 
   `CLAUDE_CODE_PROMPT_CACHE_TTL`, else an hour on a subscription and five minutes on a key). The row
   says why and what the next turn rewrites, with an estimate at API list prices: the cache-write
   price of that TTL, against the cache-read price warm. A model without a known price shows tokens
-  only. The cache meter starts only after a reply that read or wrote the cache.
+  only. The cache meter starts only after a reply that read or wrote the cache. While a turn runs,
+  that turn pays for the spell it started in, so the row shows only for a switch or route the reader
+  made after the running request left: that one makes the following turn cold.
 - **Moves.** With a warm cache at or above `confirmColdAbove` tokens (0 for any size), the band
   shows the cost and asks before an account switch, a route or `back`. With `hand off first`, the
   band waits up to ten minutes for the new session to appear in the snapshot before sending
@@ -2228,7 +2241,10 @@ Context, cache and model come from Claude Code itself, so the rest works either 
   `<Claude Code's folder>/quota-band/handoff-prompt.md` says, read at each handoff, with the same
   context after it (the latest reply, and the message given to `/handoff`). The note is saved under
   `~/.cache/cliproxy-kit/handoff/` and read back, the conversation clears, and the new one starts
-  from the note, sent at once with that message after it (put in the prompt if that fails).
+  from the note, sent at once with that message after it (put in the prompt if that fails). None of
+  this needs the proxy: when it stops answering, restarts or refuses the key meanwhile, the handoff
+  finishes and only a move queued with it is dropped, which its row says. Once the note is saved,
+  every outcome names its path, and a message that reached no new session goes back in the prompt.
   Suggested at `handoffAt` percent of the context; `/handoff [message]` at any time.
 
 ### Desktop preview

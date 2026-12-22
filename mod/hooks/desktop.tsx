@@ -110,8 +110,8 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     ? { fill: c.rate ?? 0, color: ringTone((c.rate ?? 0) * 100) }
     : { fill: c.frac, color: c.state === 'expiring' ? RING.yellow : RING.green }
 
-  // -- the row above the band --
-  const top = [f.top, f.notice, f.extra].flatMap(row => row ? [rowCard(els, row, site.bodyColumns, t('working…'))] : [])
+  // -- the rows above the band --
+  const top = [f.top, f.under, f.extra].flatMap(row => row ? [rowCard(els, row, site.bodyColumns, t('working…'))] : [])
 
   if (f.empty || strip && f.compact) {
     return frame('band', [...top, compactBand(els, f, true, f.empty ? undefined : expand)])
@@ -263,7 +263,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
 }
 
 /**
- * The row above the band as a card: its sign, its words, its controls, a close control for alerts.
+ * A row above the band as a card: its sign, its words, its controls, a close control for alerts.
  * A row with a short form draws it when the whole row would not fit `columns` on one line.
  */
 function rowCard(els: Els, row: Row, columns: number, working: string): RenderElement {

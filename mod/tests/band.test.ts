@@ -113,6 +113,10 @@ let duringStep: (() => unknown) | undefined
 let duringId: ((now: number) => unknown) | undefined
 let duringSurfaces: (() => unknown) | undefined
 let duringFetch: ((url: string) => Promise<void>) | undefined
+/** What else happens while a handoff's /clear runs, and whether Claude Code takes what it is given to send or fill. */
+let duringClear: (() => Promise<unknown>) | undefined
+let takesPrompt = true
+let refused: string[] = []
 /** The files the band wrote, the prompts it sent or put in the box. */
 let files: Record<string, string> = {}
 let submitted: string[] = []
@@ -164,6 +168,9 @@ function stubSession(
   duringId = undefined
   duringSurfaces = undefined
   duringFetch = undefined
+  duringClear = undefined
+  takesPrompt = true
+  refused = []
   files = {}
   submitted = []
   filled = []
@@ -190,17 +197,21 @@ function stubSession(
     return { value: undefined }
   })
   on('fs.read', (_$, e) => ({ value: files[e.path] ?? '' }))
-  on('command.run', (_$, e) => {
-    if (e.command === 'clear') currentId = 's2'
+  on('command.run', async (_$, e) => {
+    if (e.command === 'clear') {
+      currentId = 's2'
+      await duringClear?.()
+    }
     return {} as never
   })
   on('prompt.submit', (_$, e) => {
+    if (!takesPrompt) return { text: e.text, drop: 'refused' } as never
     submitted.push(e.text)
     return { text: e.text }
   })
   on('prompt.fill', (_$, e) => {
-    filled.push(e.text)
-    return { isFilled: true } as never
+    ;(takesPrompt ? filled : refused).push(e.text)
+    return { isFilled: takesPrompt } as never
   })
   on('prompt.read', () => ({ value: { text: filled[filled.length - 1] ?? '', cursor: 0 } }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
@@ -1180,6 +1191,32 @@ test('a cold turn is told before it is sent: why, how much it rewrites, and what
   await ui.unmount()
 })
 
+test('the turn that pays for a cold cache is not told the next one starts cold', async ($, on) => {
+  const steps = { first: NO_CONTENT as unknown }
+  on('turn.step', async function* (_$, e) {
+    yield steps.first as never
+    return { turnId: e.turnId, index: e.index, answer: 'Done.', toolUses: [], stopReason: 'end_turn', usage: WARM_STEP } as never
+  })
+  const clock = stubSession(on, SNAP)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  await minutes(clock, 70)
+  expect(await rowText($)).toMatch(/^! Next turn starts cold: cache expired 10m ago/)
+  // The reader sends a message without pressing ok: its first step waits, then answers.
+  const step = await holdStep($, 'cold', NO_CONTENT, steps)
+  snapshot = { ...snapshot, generated_at: new Date(clock.now()).toISOString() }
+  await clock.advance(10_000)
+  for (const surface of ['terminal', 'desktop'] as const) expect(await liveText($, 200, surface)).toBe('')
+  // Another terminal switches the session meanwhile: that is the following turn's cost.
+  snapshot = { ...snapshot, sequence: 8, generated_at: new Date(clock.now()).toISOString(), sessions: { s1: {
+    ...SNAP.sessions.s1!, auth_id: 'claude-k', served_auth_id: 'claude-d',
+    last_switch: { from: 'claude-d', to: 'claude-k', at: new Date(clock.now()).toISOString(), kind: 'user' },
+  } } }
+  await clock.advance(10_000)
+  for (const surface of ['terminal', 'desktop'] as const) expect(await liveText($, 200, surface)).toMatch(/Next turn starts cold:? moved to k•••/)
+  await step.next()
+})
+
 test('a switch while the cache is warm says what it costs, and can hand off first', async ($, on) => {
   const clock = stubSession(on, SNAP)
   stepReplies(on)
@@ -1337,6 +1374,7 @@ test('a handoff whose message names a file puts it all in the prompt, for Enter 
   expect(currentId).toBe('s2')
   expect(submitted).toEqual([])
   expect(filled.at(-1)).toMatch(/## Goal\nShip it\.\n\n---\n\nfix @src\/auth\.ts$/)
+  expect(await rowText($, 'notice')).toMatch(/^· New session ready: press Enter to start from the note saved at ~\/.*\.md/)
 })
 
 test('handoff writes the note, saves it, clears, and starts the new session from it with the message given', async ($, on) => {
@@ -1380,6 +1418,145 @@ test('hand off first: the switch waits for the new session, then moves it', asyn
   expect(commands).toMatchObject([{ action: 'switch', auth_id: 'claude-k', session: 's2' }])
   await clock.advance(10_000)
   expect(commands).toHaveLength(1) // once
+})
+
+/** What the proxy answers once it no longer knows the session's owner, each way it can happen. */
+const LOST: [string, () => void][] = [
+  ['a changed boot_id', () => { snapshot = { ...SNAP, boot_id: 'b2', sequence: 1 } }],
+  ['a rejected key', () => { failure = { value: { status: 401, ok: false, headers: {}, text: '{}' } } }],
+]
+const NOTE = { value: { isAnswered: true, text: '## Goal\nShip it.', usage: { input_tokens: 5, output_tokens: 9, cache_read_input_tokens: 412_000, cache_creation_input_tokens: 0 } } } as never
+const NOTE_PATH = /~\/\.cache\/cliproxy-kit\/handoff\/s1-\d{8}-\d{6}\.md/
+const handoff = ($: Engine, args = '') => $.command.run({ command: 'handoff', args, origin: { kind: 'composer' }, presentation: 'inline' } as never)
+const settled = async ($: Engine, clock: MockClock) => {
+  for (let k = 0; k < 40 && !/\.md/.test(await rowText($, 'notice')); k++) await clock.settle()
+  return rowText($, 'notice')
+}
+
+test('a proxy without Quota Pilot neither stops a handoff nor hides that it runs', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  stepReplies(on)
+  failure = { value: { status: 404, ok: false, headers: {}, text: '' } }
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  forkReply = NOTE
+  // The note takes longer than several reads of /band, each a 404.
+  const seen: string[] = []
+  duringFork = async () => {
+    for (let k = 0; k < 4; k++) {
+      await clock.advance(10_000)
+      seen.push(`${await rowText($)}|${await rowText($, 'notice')}`)
+    }
+  }
+  await handoff($, 'then the signup page')
+  expect(await settled($, clock)).toMatch(NOTE_PATH)
+  expect(seen).toEqual(Array(4).fill('! Enable Quota Pilot |· Writing the handoff note…working…'))
+  expect(currentId).toBe('s2')
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0]).toMatch(/## Goal\nShip it\.\n\n---\n\nthen the signup page$/)
+})
+
+test('a proxy that keeps refusing leaves an open question and the cache reading', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  stepReplies(on)
+  failure = { value: { status: 404, ok: false, headers: {}, text: '' } }
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  // Past the hour the cache keeps: still known, read after read.
+  await minutes(clock, 70)
+  failure = undefined
+  await clock.advance(10_000)
+  expect(await rowText($)).toMatch(/^! Next turn starts cold: cache expired 10m ago/)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  await ui.press({ key: 'alert-handoff' })
+  failure = { value: { status: 404, ok: false, headers: {}, text: '' } }
+  await clock.advance(10_000) // the snapshot goes, once, with what was open on it
+  await ui.unmount()
+  await clock.advance(30_000)
+  expect(await rowText($)).toBe('! Enable Quota Pilot ')
+})
+
+for (const [name, lose] of LOST) {
+  for (const surface of ['before', 'after'] as const) {
+    test(`${name} ${surface} the conversation ends, while /clear runs, loses neither the note nor the message`, async ($, on) => {
+      const clock = stubSession(on, SNAP)
+      stepReplies(on)
+      on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+      await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+      await reply($)
+      forkReply = NOTE
+      const end = () => $.session.end({ reason: 'clear', sessionId: SESSION.id } as never)
+      duringClear = async () => {
+        if (surface === 'after') await end()
+        lose()
+        await clock.advance(20_000)
+        expect(await rowText($, 'notice')).toMatch(/^· Writing the handoff note…/)
+        if (surface === 'before') await end()
+      }
+      await handoff($, 'then the signup page')
+      expect(await settled($, clock)).toMatch(/^· Handed off: the new session starts from ~\/\.cache\/cliproxy-kit\/handoff\/s1-/)
+      expect(submitted).toHaveLength(1)
+      expect(submitted[0]).toMatch(/## Goal\nShip it\.\n\n---\n\nthen the signup page$/)
+    })
+  }
+
+  test(`${name} during a handoff discards its queued switch alone, and says so`, async ($, on) => {
+    const clock = stubSession(on, SNAP)
+    stepReplies(on)
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    await reply($)
+    forkReply = NOTE
+    duringFork = async () => {
+      lose()
+      await clock.advance(10_000)
+    }
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+    await ui.press({ key: 'switch' })
+    await ui.press({ key: 'to-claude-k' })
+    await ui.press({ key: 'handoff-move' })
+    await ui.unmount()
+    const said = await settled($, clock)
+    expect(said).toMatch(NOTE_PATH)
+    expect(said).toMatch(/ · Switch to k••• · Not applied/)
+    expect(submitted).toHaveLength(1)
+    failure = undefined
+    snapshot = { ...SNAP, boot_id: 'b2', sequence: 9, sessions: { ...SNAP.sessions, s2: SNAP.sessions.s1! } }
+    await clock.advance(20_000)
+    expect(commands).toHaveLength(0)
+  })
+}
+
+test('a proxy lost after the handoff keeps the words that name its note, and drops the switch it left', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  stepReplies(on)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  forkReply = NOTE
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
+  await ui.press({ key: 'switch' })
+  await ui.press({ key: 'to-claude-k' })
+  await ui.press({ key: 'handoff-move' })
+  await ui.unmount()
+  expect(await settled($, clock)).not.toContain('Not applied')
+  snapshot = { ...SNAP, boot_id: 'b2', sequence: 9, sessions: { ...SNAP.sessions, s2: SNAP.sessions.s1! } }
+  await clock.advance(20_000)
+  const said = await rowText($, 'notice')
+  expect(said).toMatch(NOTE_PATH)
+  expect(said).toMatch(/ · Switch to k••• · Not applied/)
+  expect(commands).toHaveLength(0)
+})
+
+test('a handoff whose note could be neither sent nor put in the prompt names the note and offers the message again', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  stepReplies(on)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  forkReply = NOTE
+  takesPrompt = false
+  await handoff($, 'then the signup page')
+  expect(await settled($, clock)).toMatch(/New session started\. Note saved at ~/)
+  expect(filled).toHaveLength(0)
+  expect(refused.at(-1)).toBe('then the signup page')
 })
 
 test('a reply of the conversation a resume left is not taken for the new one', async ($, on) => {
@@ -1898,8 +2075,10 @@ describe('the live rows', () => {
       expect(facts.model).toBe(model.replace('[1m]', ''))
       expect(facts.ctx?.window).toBe(700_000)
       expect(facts.controls.unroute).toBeUndefined()
+      // A turn runs: a model picked before it is that turn's cost, not the next one's.
+      expect(facts.top).toBeNull()
       const cachedOpus = model === 'claude-opus-5-5' || model === 'opus'
-      expect(facts.top?.title).toBe(cachedOpus ? undefined : 'Next turn starts cold')
+      expect(bandFacts({ ...i, working: false }, act).top?.title).toBe(cachedOpus ? 'Context 60% used' : 'Next turn starts cold')
       expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.some(a => a.key === 'unroute')).toBe(false)
       if (model === 'claude-sonnet-5-5') {
         expect(facts.cache.cost).toEqual({ cold: 0.64, warm: 0.016 })
@@ -1934,9 +2113,11 @@ describe('the live rows', () => {
       expect(facts.model).toBe(route.from)
       expect(facts.ctx?.window).toBe(700_000)
       expect(facts.cache.cold?.reason).toBe('moved')
-      expect(facts.top?.title).toBe(route_note ? 'Route paused' : 'Next turn starts cold')
+      expect(facts.top?.title).toBe(route_note ? 'Route paused' : undefined)
       expect(facts.controls.unroute).toBeDefined()
-      expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('Back to fable-5-2')
+      const asked = bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act)
+      expect(asked.top?.title).toBe(route_note ? 'Route paused' : 'switch account')
+      expect((route_note ? asked.under : asked.top)?.acts.find(a => a.key === 'unroute')?.label).toBe('Back to fable-5-2')
     }
   })
 
@@ -2199,6 +2380,35 @@ test('a done notice nobody dismissed does not cover a running retry', async ($, 
   await step.return(undefined as never)
 })
 
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`${surface}: a control pressed while a retry runs opens under it, and its switch shows on its way`, async ($, on) => {
+    const steps = { first: TEXT as unknown }
+    on('turn.step', async function* (_$, e) {
+      yield steps.first as never
+      return { turnId: e.turnId, index: e.index, answer: 'Done.', toolUses: [], stopReason: 'end_turn', usage: WARM_STEP } as never
+    })
+    const clock = stubSession(on, SNAP)
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    const step = await holdStep($, 'w1', NO_CONTENT, steps)
+    snapshot = { ...retrying(clock.now() + 10_000, 3_000), sequence: 8 }
+    await clock.advance(10_000)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, true) })
+    const rows = async () => [(await ui.find({ key: 'alert' }))?.text ?? '', (await ui.find({ key: 'ask' }))?.text ?? '', (await ui.find({ key: 'notice' }))?.text ?? '']
+    await ui.press({ key: 'switch' })
+    let [alert, ask, notice] = await rows()
+    expect(alert).toContain('d••• lost its connection')
+    expect(ask).toMatch(/switch account/i)
+    expect(notice).toBe('')
+    await ui.press({ key: 'to-claude-k' })
+    ;[alert, ask, notice] = await rows()
+    expect(alert).toContain('d••• lost its connection')
+    expect(ask).toBe('')
+    expect(notice).toContain('Switch to k•••…')
+    await ui.unmount()
+    await step.return(undefined as never)
+  })
+}
+
 test('a notice whose time ended is not drawn again after a /clear or a reload of the band', async ($, on) => {
   const clock = stubSession(on, SNAP)
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
@@ -2308,11 +2518,12 @@ describe('a notice and the warnings', () => {
     noticeLife: null,
   }
   const cache = { lastAt: 0, prompt: 0, read: 0, creation: 0, input: 0, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }
-  const top = (patch: Partial<UiState>, world: { snap?: Snap; bandError?: BandError; step?: { startedAt: number; contentAt: number }; cold?: true } = {}) =>
+  const above = (patch: Partial<UiState>, world: { snap?: Snap; bandError?: BandError; step?: { startedAt: number; contentAt: number }; cold?: true } = {}) =>
     bandFacts({
       snap: world.snap ?? SNAP, bandError: world.bandError ?? null, now: NOW, sess: SESSION, cache: world.cold ? { ...cache, prompt: 100_000, lastAt: NOW - 2 * H } : cache, ui: { ...ui, ...patch }, models: [], working: Boolean(world.step),
       settings: settingsOf({}), live: { step: world.step ? { turnId: 't1', index: 0, ...world.step } : null, skew: 0 },
-    }, act).top
+    }, act)
+  const top = (...given: Parameters<typeof above>) => above(...given).top
   const takeover: Snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, takeover: 'claude-k' } } }
   /** Each warning a notice must not cover, with how its row begins. */
   const warnings: [string, Parameters<typeof top>[1], RegExp][] = [
@@ -2351,14 +2562,59 @@ describe('a notice and the warnings', () => {
     expect(top({ noticeLife: { text: HANDED, short: '', until: NOW } })).toBeNull()
   })
 
-  test('a live warning stays above a pending command', () => {
+  test('what the reader has under way shows under every warning', () => {
     const sending = { id: 'c1', text: 'Switch to k•••', boot: 'b1', at: NOW - 30_000 }
     for (const [name, world, pattern] of warnings) {
-      expect(top({ busy: true }, world)?.title, name).toMatch(pattern)
-      expect(top({ notice: 'Switch to k•••…', pending: [sending] }, world)?.title, name).toMatch(pattern)
+      const busy = above({ busy: true }, world)
+      expect(busy.top?.title, name).toMatch(pattern)
+      expect(busy.under, name).toMatchObject({ key: 'notice', title: HANDED, busy: true, close: undefined })
+      // The warning offers no second handoff while one runs.
+      expect(busy.top?.acts, name).toEqual([])
+      const sent = above({ notice: 'Switch to k•••…', pending: [sending] }, world)
+      expect(sent.top?.title, name).toMatch(pattern)
+      expect(sent.under, name).toMatchObject({ key: 'notice', title: 'Switch to k•••…', close: undefined })
+      const failed = above({ notice: 'Switch to k••• · Not applied', noticeIsError: true }, world)
+      expect(failed.top?.title, name).toMatch(pattern)
+      expect(failed.under, name).toMatchObject({ title: 'Switch to k••• · Not applied', close: { label: 'ok' } })
+      expect(above({}, world).under, name).toBeNull() // one that worked yields
+      // but a handoff's words name the note, which a proxy that went away must not hide
+      expect(above({ handoffNotice: HANDED }, world).under, name).toMatchObject({ title: HANDED, close: { label: 'ok' } })
     }
   })
 
+  test('a question opened under a warning shows, and one the proxy must answer waits for its data', () => {
+    for (const [name, world, pattern] of warnings) {
+      const handoff = above({ confirm: 'handoff' }, world)
+      expect(handoff.top?.title, name).toMatch(pattern)
+      expect(handoff.top?.acts, name).toEqual([])
+      expect(handoff.under, name).toMatchObject({ key: 'ask', acts: [{ key: 'yes-handoff' }], close: { key: 'no' } })
+      const menu = above({ confirm: 'switch' }, world)
+      expect(menu.top?.title, name).toMatch(pattern)
+      if (world?.bandError) expect(menu.under, name).toBeNull()
+      else expect(menu.under?.acts.map(a => a.key), name).toContain('to-claude-k')
+    }
+    // With no warning the question leads, over what still runs.
+    expect(above({ confirm: 'switch', busy: true })).toMatchObject({ top: { key: 'ask' }, under: { key: 'notice', busy: true } })
+  })
+
+  test('a cold spell while Claude works is told only for a move that waits for the next turn', () => {
+    const step = { startedAt: NOW - 10_000, contentAt: 0 }
+    const spell = (session: Partial<Snap['sessions'][string]>, on = step) => above({ notice: '' }, {
+      cold: true, step: on, snap: { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, ...session } } },
+    }).top?.title
+    expect(spell({})).toBeUndefined() // the expired cache: this turn rewrites it
+    const moved = (kind: string, ago: number) => ({
+      auth_id: 'claude-k', served_auth_id: 'claude-d', last_switch: { from: 'claude-d', to: 'claude-k', at: iso(-ago), kind },
+    })
+    expect(spell(moved('user', 60_000))).not.toContain('cold') // switched before this request
+    expect(spell(moved('quota', 5_000))).not.toContain('cold') // the proxy moved it to serve this request
+    expect(spell(moved('user', 5_000))).toBe('Next turn starts cold') // switched since
+    const route = (ago: number, auto: boolean) => ({
+      auth_id: 'claude-k', served_auth_id: 'claude-d', route: { provider: 'claude', model: 'claude-sonnet-5-5', auto, at: iso(-ago) },
+    })
+    expect(spell(route(5_000, false))).toBe('Next turn starts cold')
+    expect(spell(route(60_000, false))).toBeUndefined()
+  })
 })
 
 // ---- a read of the proxy has a deadline ----

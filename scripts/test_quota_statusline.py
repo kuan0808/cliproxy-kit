@@ -280,6 +280,25 @@ for status in (200, 401, 403):
     client.tree(snapshot(T2))
     check(('x•••' in flat(client.tree(snapshot()))) == (status == 200), f'thread vs principal loss: {status}')
 
+# A refused key is asked again no more often than an accepted one, and the footer keeps saying why;
+# once the key is accepted, the next read shows the account again.
+for status in (401, 403):
+    answers[BASE+'session'] = (200, owned('codex:' + T1))
+    timer = Clock()
+    client = qs.Statusline(ENV, timer)
+    client.tree(snapshot())
+    answers[BASE+'session'] = (status, {})
+    seen.clear()
+    said = []
+    for _ in range(30):
+        timer.now += 1
+        said.append(flat(client.tree(snapshot())))
+    check(len(reads()) == 3, f'one read per 10 s after a {status}: {len(reads())} in 30 s')
+    check(set(said[9:]) == {'Quota Pilot error Check client sign-in'}, f'said from the {status} on: {said}')
+    answers[BASE+'session'] = (200, owned('codex:' + T1))
+    timer.now += 10
+    check('x•••' in flat(client.tree(snapshot())), f'the account once the key is accepted after a {status}')
+
 started_read, release_read = threading.Event(), threading.Event()
 
 

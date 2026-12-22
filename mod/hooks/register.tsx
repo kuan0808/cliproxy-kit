@@ -8,7 +8,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { BandError, CacheInfo, Live, ModelInfo, Move, Pending, SessionAbout, SessionInfo, Snap, UiState } from '../types'
 import { desktopBand, lengthBar } from './desktop'
-import { translate } from './copy'
+import { translate, type Translate } from './copy'
 import { clientLocale, sendingText } from './extra'
 import {
   C,
@@ -189,17 +189,29 @@ function invalidateCommands() {
   commandInFlight = undefined
 }
 
+/**
+ * Drop what the proxy said of this session, once: with no snapshot, command or queued move held there
+ * is nothing to drop, and a proxy that keeps refusing changes nothing here. A handoff works on this
+ * conversation alone, so one running goes on, without its queued move.
+ */
 async function forgetOwner($: $T) {
-  ownership++
   answeredBy = ''
+  const [held, before] = await Promise.all([read($, snapA), read($, uiA)])
+  if (!held && !commandInFlight && !outbox.length && !before.pending.length && !before.afterHandoff) return
+  ownership++
   invalidateCommands()
   const t = translate((await read($, sessA)).clientLocale)
   await update($, snapA, () => null)
   await update($, cacheA, c => ({ ...EMPTY_CACHE, ttlMs: c.ttlMs, route: null }))
   await update($, uiA, u => {
+    const kept = { ...EMPTY_UI, turns: u.turns, busy: u.busy, held: u.held }
+    if (u.notice && u.notice === u.handoffNotice) {
+      const notice = u.afterHandoff ? notApplied(u.notice, u.afterHandoff, t) : u.notice
+      return { ...kept, notice, handoffNotice: notice, noticeIsError: u.noticeIsError || !!u.afterHandoff }
+    }
     const unconfirmed = u.pending.length > 0 || !!u.afterHandoff || u.notice.endsWith(t('Unconfirmed. Check again.'))
     return {
-      ...EMPTY_UI, turns: u.turns,
+      ...kept,
       notice: unconfirmed ? t('Unconfirmed. Check again.') : '', noticeIsError: unconfirmed,
     }
   })
@@ -605,7 +617,11 @@ async function say($: $T, notice: string, isError: boolean, more: Partial<UiStat
   await setUi($, { ...more, notice, noticeIsError: isError })
 }
 
-const setNotice = ($: $T, notice: string, isError: boolean) => say($, notice, isError, { busy: false, confirm: '' })
+/** How a handoff ended. */
+const setNotice = ($: $T, notice: string, isError: boolean) => say($, notice, isError, { busy: false, confirm: '', handoffNotice: notice })
+
+/** A handoff's words, and that the move it was to make did not go with it. */
+const notApplied = (notice: string, move: Move, t: Translate) => `${notice} · ${move.text} · ${t('Not applied')}`
 
 // One handoff at a time, its model call included: taken before anything is awaited, so a second
 // press meanwhile does nothing.
@@ -663,11 +679,11 @@ async function handoffNow($: $T, given: Handoff = {}): Promise<void> {
   if (!ran && !(await read($, uiA)).busy) await say($, translate((await read($, sessA)).clientLocale)('Busy. Retry the handoff.'), true)
 }
 
-async function runHandoff($: $T, given: Handoff): Promise<void> {
+async function runHandoff($: $T, then: Handoff): Promise<void> {
   const owner = ownership
   const gen = generation
-  const then = { ...given }
-  let handedOff = false
+  // Whether the new session has the message given, or the prompt box holds it with the note.
+  let delivered = false
   const locale = (await read($, sessA)).clientLocale
   const local = locale && locale !== 'en'
   const t = translate(locale)
@@ -675,14 +691,13 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
   try {
     const [sess, cache, before] = await Promise.all([read($, sessA), read($, cacheA), read($, uiA)])
     const prompt = await handoffPrompt($, sess.home)
-    if (gen !== generation || owner !== ownership) return
+    const writing = local ? t('Writing summary…') : W.writingNote(prompt.own)
     // The message for the new session is kept in the band's state, so a reload can give it back.
-    await setUi($, { busy: true, confirm: '', move: null, held: then.held ?? '', notice: local ? t('Writing summary…') : W.writingNote(prompt.own), noticeIsError: false })
+    await setUi($, { busy: true, confirm: '', move: null, held: then.held ?? '', notice: writing, handoffNotice: writing, noticeIsError: false })
     const tail = cache.lastAnswer ? `\n\nYour latest reply, which may be missing from this request, was:\n${cache.lastAnswer.slice(0, 6000)}` : ''
     const next = then.held ? `\n\nThe new session gets this message from the user right after the note:\n${then.held}` : ''
     forking = true
     const r = await $.model.fork({ prompt: prompt.text + tail + next }).finally(() => { forking = false })
-    if (gen !== generation || owner !== ownership) return
     if (!r.isAnswered || !r.text.trim()) {
       await setNotice($, t('No summary. Conversation kept.'), true)
       return
@@ -702,8 +717,7 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
     // The conversation must be the one the note is about, as it was: not another (a /clear or a
     // resume meanwhile), and not one that went on while the note was written.
     const [id, after] = await Promise.all([$.session.id(), read($, uiA)])
-    if (gen !== generation || owner !== ownership) return
-    if (id !== sess.id || after.turns !== before.turns || mainTurn) {
+    if (gen !== generation || id !== sess.id || after.turns !== before.turns || mainTurn) {
       await setNotice($, local ? `${t('Summary saved')} · ${shown} · ${t('Conversation kept')}` : W.noteKept(shown, 'changed'), true)
       return
     }
@@ -713,33 +727,32 @@ async function runHandoff($: $T, given: Handoff): Promise<void> {
     // come right before it.
     await $.command.run({ command: 'clear' })
     const fresh = await $.session.id()
-    if (owner !== ownership) return
     if (fresh === sess.id || generation > gen + 1) {
       await setNotice($, local ? `${t('Summary saved')} · ${shown} · ${t('Conversation kept')}` : W.noteKept(shown, fresh === sess.id ? 'not cleared' : 'another first'), true)
       return
     }
     // From here on the note is the only copy of the context: every message names where it is.
-    handedOff = true
-    const current = currentConversation()
-    if (then.move) {
-      const at = await $.clock.now()
-      if (!current()) return
-      await setUi($, { afterHandoff: { ...then.move, to: fresh, at } })
-    }
-    if (!current()) return
+    // Its move is the proxy's to make: queued only while that is still the one it was chosen on.
+    const move = then.move && { ...then.move, to: fresh, at: await $.clock.now() }
+    const queued = move && owner === ownership
+    if (queued) await setUi($, { afterHandoff: move })
+    const ended = (notice: string, isError: boolean) => move && !queued
+      ? setNotice($, notApplied(notice, move, t), true)
+      : setNotice($, notice, isError)
     const text = `Continue from this handoff note (saved at ${path}):\n\n${r.text.trim()}${then.held ? `\n\n---\n\n${then.held}` : ''}`
     const sent = !mentionsFile(then.held ?? '') && await $.prompt.submit({ text, asUser: true }).then(s => !s.drop, () => false)
-    if (!current()) return
     if (sent) {
-      await setNotice($, local ? `${t('New conversation')} · ${shown}` : W.handedOff(shown), false)
+      delivered = true
+      await ended(local ? `${t('New conversation')} · ${shown}` : W.handedOff(shown), false)
       return
     }
     const fill = await $.prompt.fill({ text }).catch(() => ({ isFilled: false }))
-    await setNotice($, local ? fill.isFilled ? t('Press Enter to start') : `${t('Summary saved')} · ${shown}` : W.newSession(shown, fill.isFilled), !fill.isFilled)
+    delivered = fill.isFilled
+    await ended(local ? `${t(fill.isFilled ? 'Press Enter to start' : 'Summary saved')} · ${shown}` : W.newSession(shown, fill.isFilled), !fill.isFilled)
   } catch (err) {
     await setNotice($, saved ? `${t('Summary saved')} · ${saved}` : t('Conversation kept'), true)
   } finally {
-    await giveBack($, handedOff ? undefined : then.held)
+    await giveBack($, delivered ? undefined : then.held)
   }
 }
 
@@ -955,7 +968,10 @@ export const register: Register = (on, options) => {
       await update($, snapA, () => null)
       await update($, bandErrorA, () => null)
       await update($, cacheA, c => ({ ...EMPTY_CACHE, ttlMs: c.ttlMs }))
-      await update($, uiA, () => EMPTY_UI)
+      // A handoff running goes on, through its own /clear or to say why it stopped.
+      await update($, uiA, (u: UiState): UiState => u.busy
+        ? { ...EMPTY_UI, busy: true, held: u.held, notice: u.handoffNotice ?? '', handoffNotice: u.handoffNotice }
+        : EMPTY_UI)
     }
     const result = await next(e)
     void refresh($, true)

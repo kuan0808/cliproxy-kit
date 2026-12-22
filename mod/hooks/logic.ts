@@ -1,7 +1,7 @@
 // Pure helpers for the band: no `$`, so the tests call them directly.
 import { duration, translate, type Locale } from './copy'
 import { offerFailure } from './offer'
-import type { BandError, CacheInfo, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
+import type { BandError, CacheInfo, Live, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
 import { extraNotices } from './extra'
 import { localizedCause, fmtDuration, moveWhy, stopWords, W } from './wording'
 
@@ -702,6 +702,19 @@ export function coldTurn(cache: CacheInfo, acct: SessionAccount | null, asked: s
     return { reason: 'expired', why: `cache expired${ago > MIN ? ` ${fmtDuration(ago)} ago` : ''}`, key: `expired:${cache.lastAt}`, tokens }
   }
   return null
+}
+
+/**
+ * Whether a cold spell seen while Claude works is the following turn's: the reader switched or
+ * routed after the running step's request left. Any other was there when the request left, or the
+ * proxy moved the session to serve it, so the running turn pays for it.
+ */
+export function moveWaits(cold: ColdTurn, acct: SessionAccount | null, live: Live): boolean {
+  const s = acct?.session
+  if (cold.reason !== 'moved' || !s) return false
+  const waits = (at: string) => !live.step || Date.parse(at) + live.skew > live.step.startedAt
+  const sw = s.last_switch
+  return Boolean(sw?.kind === 'user' && sw.to === s.auth_id && waits(sw.at) || s.route && !s.route.auto && waits(s.route.at))
 }
 
 /**

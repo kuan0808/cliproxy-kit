@@ -44,11 +44,11 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     ? <Button key={a.key} label={a.label} plain dimColor={!main} onPress={a.run} />
     : <Text key={a.key} color={C.dim}>{a.label}</Text>
 
-  // -- the row above the band: a question, a notice or an alert --
+  // -- the rows above the band: a question, a notice or an alert --
   const width = tiled ? spanOf(tiled.rows[0]!) : rowWidth
   const top: RenderChildren[] = []
   if (f.top) top.push(rowOf(els, f.top, width, t('working…')))
-  if (f.notice) top.push(rowOf(els, f.notice, width, t('working…')))
+  if (f.under) top.push(rowOf(els, f.under, width, t('working…')))
   if (f.extra) top.push(rowOf(els, f.extra, width, t('working…')))
 
   const c = f.cache
@@ -264,7 +264,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   )
 }
 
-/** The row above the band, as wide as what is under it: its mark, its words, its controls. */
+/** A row above the band, as wide as what is under it: its mark, its words, its controls. */
 function rowOf(els: Els, row: Row, width: number, working: string): RenderElement {
   const { Box, Text, Button } = els
   const bg = row.tone === 'ask' ? C.askBg : row.tone === 'warn' ? C.warnBg : C.infoBg
@@ -303,10 +303,10 @@ function rowOf(els: Els, row: Row, width: number, working: string): RenderElemen
     : row.short ? row.short
     : row.brief ? words(row.brief) : words(row.detail)
   return (
-    <Box key={row.key} backgroundColor={bg} paddingX={2} justifyContent="space-between" width={width}>
+    <Box key={row.key} backgroundColor={bg} paddingX={2} columnGap={1} justifyContent="space-between" width={width}>
       <Text><Text bold color={markColor}>{mark}</Text>{text}</Text>
       {row.busy
-        ? <Text color={C.dim}>{working}</Text>
+        ? <Box flexShrink={0}><Text color={C.dim}>{working}</Text></Box>
         : acts.length ? <Box gap={2}>{acts.map(link)}</Box> : <Text> </Text>}
     </Box>
   )

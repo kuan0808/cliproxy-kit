@@ -266,7 +266,7 @@ export const W = {
   noteKept: (at: string, why: 'changed' | 'not cleared' | 'another first') =>
     `Note saved at ${at}; ${why === 'changed' ? 'the conversation changed or went on while it was written, so it was not cleared' : why === 'not cleared' ? 'the conversation was not cleared' : 'another conversation came first, so the note was not sent'}`,
   handedOff: (at: string) => `Handed off: the new session starts from ${at}`,
-  newSession: (at: string, filled: boolean) => (filled ? 'New session ready: the note is in the prompt; press Enter to start' : `New session started. Note saved at ${at}`),
+  newSession: (at: string, filled: boolean) => (filled ? `New session ready: press Enter to start from the note saved at ${at}` : `New session started. Note saved at ${at}`),
   /** A retry that worked: the session stayed, with its cache when the request read it. */
   kept: (from: string, cause: SnapCause, afterMs: number, cacheRead: number): Words => {
     const later = cause.status && afterMs >= 1000 ? ` ${Math.round(afterMs / 1000)}s later` : ''

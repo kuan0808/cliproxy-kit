@@ -15,8 +15,8 @@ Codex thread. Replace `ACCOUNT_ID` with the opaque id printed by `show`.
 ## For agents
 
 `quota-pool` prints one JSON document. Check each model's coverage before using a weekly
-verdict. A named window uses schema 2. The client checks nested readings, timestamps, row
-references and counts. A malformed reply exits 3. An ambiguous window has choices and no
+verdict. A named window uses schema 2. The client checks the scope, the row
+references, and that counts and verdict follow from the rows. A malformed reply exits 3. An ambiguous window has choices and no
 window verdict. Neither case falls back to a week.
 
 **Keep the output private.** Both pool formats may include Codex balances. The band and
@@ -228,7 +228,8 @@ first successful reply shows only that state. Use `quota-session switch` in a te
 
 Codex asks for the footer about once a second; the server asks the proxy at most every 10 s for each
 thread, and at once after a switch, a model change or the end of a turn. A connection failure marks the last reading stale for that
-thread and proxy. A rejected key, lost ownership or invalid reply clears the account.
+thread and proxy. A rejected key, lost ownership or invalid reply clears the account; a rejected key is
+tried again at the same pace.
 Codex's `notify` and hooks stay as they are. Without the experimental setting, in an older Codex or
 in `codex exec`, nothing shows and `show` and `watch` work as before. To remove it, pick the default
 under `/statusline`, then run `setup remove --codex`.

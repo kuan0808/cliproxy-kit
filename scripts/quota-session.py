@@ -809,6 +809,7 @@ class Statusline:
         self.clock = clock
         self.lock = threading.Lock()
         self.readings = {}
+        self.refusals = 0  # keys refused so far: an answer to a read begun before one is dropped
         try:
             self.proxy, self.problem = Proxy(env), None
         except Fail as e:
@@ -843,16 +844,14 @@ class Statusline:
             r.stamp = stamp
             if r.busy is None and (r.changed or now - r.tried >= WATCH_SECONDS):
                 r.busy, r.tried, r.changed = threading.Event(), now, False
-                threading.Thread(target=self.read, args=(key, r, r.busy), daemon=True).start()
+                threading.Thread(target=self.read, args=(key, r, r.busy, self.refusals), daemon=True).start()
             busy, since = r.busy, r.tried
         if busy is not None:
             busy.wait(max(0, min(READ_WAIT, since + LATE_SECONDS - self.clock())))
         with self.lock:
-            if self.readings.get(key) is not r:
-                return draw(None, words('signin'), 0, asked, self.clock(), None)
             return draw(r.doc, r.error, r.at, asked, self.clock(), r.tried if r.busy is not None else None)
 
-    def read(self, key, r, done):
+    def read(self, key, r, done, refusals):
         try:
             doc = self.proxy.session('codex:' + key[2])
             error = None
@@ -861,10 +860,14 @@ class Statusline:
         except Exception:
             error = InvalidSession(words('invalid'))
         with self.lock:
-            if self.readings.get(key) is r:
-                if isinstance(error, RejectedKey):
-                    self.readings.clear()
-                elif error is None:
+            if isinstance(error, RejectedKey):
+                # The key is every thread's: none keeps its account. Each keeps when it last asked,
+                # so a refused key is tried again no more often than an accepted one.
+                self.refusals += 1
+                for held in (r, *self.readings.values()):
+                    held.doc, held.error = None, str(error)
+            elif refusals == self.refusals:
+                if error is None:
                     r.doc, r.at, r.error = doc, self.clock(), None
                 elif isinstance(error, InvalidSession):
                     r.doc, r.error = None, str(error)

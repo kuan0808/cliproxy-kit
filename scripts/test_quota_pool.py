@@ -291,7 +291,6 @@ contradictions = [
     good.replace(b'"counts": true', b'"counts": 1'),
     good.replace(b'"read": 1', b'"read": 0'),
     good.replace(b'"status": "measured"', b'"status": "stale"'),
-    good.replace(b'"duration_seconds": 2592000', b'"duration_seconds": -1'),
     good.replace(b'"reading": {', b'"reading": {"bad": 1}, "irrelevant": {'),
     good.replace(b'"schema_version": 2,', b'"schema_version": 2, "schema_version": 2,'),
     json.dumps(v2doc(['gpt-6-sol'], '30d', 25, 'short')).encode(),
@@ -310,34 +309,19 @@ contradictions = [
     good[:-5], b'<!doctype html><title>Sign in</title>', b'[]',
     good[:-1] + b',"pad":"' + b'x' * (4 << 20) + b'"}',
 ]
-for changes in (dict(slot='secondary'), dict(scope='other'), dict(read_at='2026-01-10T11:59:59Z'),
-                dict(reset_at='2026-01-12T12:00:00Z'), dict(left=90)):
-    doc = json.loads(good)
-    model = doc['models'][0]
-    model['rows'][0]['reading'].update(changes)
-    if 'left' in changes:
-        model.update(verdict='enough', best_left=90, at_or_above_floor=1)
-    contradictions.append(json.dumps(doc).encode())
 for bad in ('unknown_window', 'ambiguous_window', 'known'):
     for verdict in ('unmeasured', 'not_pooled'):
         doc = v2doc(['gpt-6.3-astra'], '30d', 25, verdict, bad)
         doc['models'][0].update(unmeasured_because='inventory' if verdict == 'unmeasured' else None,
                                 at_or_above_floor=None)
         contradictions.append(json.dumps(doc).encode())
-for key, value in [('disabled', True), ('same_as', 'x'), ('same_as', 'missing'), ('absent', ['30d'])]:
-    doc = json.loads(good)
-    doc['accounts'][0][key] = value
-    contradictions.append(json.dumps(doc).encode())
-for changes in (dict(why_not='disabled'), dict(counted_under='x'), dict(provider='claude')):
+for changes in (dict(why_not='disabled'), dict(counted_under='x'), dict(provider='claude'), dict(account='missing'),
+                dict(why_not='same_account', counts=False, counted_under='missing', reading=None)):
     doc = json.loads(good)
     doc['models'][0]['rows'][0].update(changes)
     contradictions.append(json.dumps(doc).encode())
-for changes in (dict(read_at='2026-01-10T11:34:59.999999999Z'), dict(reset_at='2026-01-10T12:00:00Z')):
-    doc = v2doc(['gpt-6.3-astra'], '30d', 25, 'short')
-    doc['accounts'][0]['windows'][0].update(changes)
-    contradictions.append(json.dumps(doc).encode())
 doc = v2doc(['gpt-6.3-astra'], '30d', 25, None, 'ambiguous_window')
-doc['models'][0]['choices'][1]['scope'] = 'different'
+doc['models'][0]['choices'][1]['account'] = 'missing'
 contradictions.append(json.dumps(doc).encode())
 for body in contradictions:
     serve(body)
@@ -345,21 +329,35 @@ for body in contradictions:
     failed('POOL_RESPONSE_INVALID', got)
     assert b'short' not in got[1] and len(seen) == 1, (body[:120], got)
 
+# Two sign-ins of one provider account are read as the plugin combines them, which no window of either
+# has to repeat: x holds 58% left from a response at 12:00, and y's usage check a minute later, which
+# can trail, says 59%. The account keeps the lower figure under the later time. Likewise a later
+# response that names no reset time keeps the one known. The command takes the row as it is.
+def group(row, *windows):
+    doc = v2doc(['gpt-6.3-astra'], '30d', 25, 'enough')
+    model = doc['models'][0]
+    held = model['rows'][0]['reading']
+    doc['accounts'] = [dict(doc['accounts'][0], id=id_, same_as=under, windows=[dict(held, **w)])
+                       for id_, under, w in zip('xy', (None, 'x'), windows)]
+    model['rows'] = [dict(model['rows'][0], reading=dict(held, **row)),
+                     dict(model['rows'][0], account='y', counts=False, counted_under='x', why_not='same_account', reading=None)]
+    model.update(best_left=row['left'], at_or_above_floor=1)
+    return doc
+
+
+FIRST, LATER, RESET = '2026-01-10T12:00:00.123456789Z', '2026-01-10T12:01:00Z', '2026-01-12T12:00:00Z'
+trailing = group(dict(left=58, read_at=LATER, reset_at=RESET),
+                 dict(left=58, read_at=FIRST, reset_at=RESET), dict(left=59, read_at=LATER, reset_at=RESET))
+unreset = group(dict(left=40, read_at=LATER, reset_at=RESET),
+                dict(left=58, read_at=FIRST, reset_at=RESET), dict(left=40, read_at=LATER, reset_at=None))
+# The verdict must still follow from the rows: the group's own figure counts, once.
+for changes in (dict(verdict='short', at_or_above_floor=0), dict(best_left=59), dict(read=2), dict(accounts=2)):
+    doc = json.loads(json.dumps(trailing))
+    doc['models'][0].update(changes)
+    serve(doc)
+    failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
+
 # A known window without a floor, an unknown one, or none at all, answer with no verdict.
-grouped = json.loads(good)
-grouped['generated_at'] = '2026-01-10T12:00:00.123456789Z'
-model = grouped['models'][0]
-row = model['rows'][0]
-row['back_at'] = '2026-01-11T12:00:00.12Z'
-row['reading'].update(read_at='2026-01-10T12:00:00.12345678Z', reset_at='2026-01-11T12:00:00.1234Z')
-grouped['accounts'].append(dict(grouped['accounts'][0], id='y', same_as='x', windows=[row['reading']]))
-grouped['accounts'][0]['windows'] = [dict(row['reading'], left=12, read_at='2026-01-10T12:00:00Z')]
-model['rows'].append(dict(row, account='y', counts=False, counted_under='x', why_not='same_account', reading=None))
-invented = json.loads(json.dumps(grouped))
-invented['models'][0]['rows'][0]['reading']['left'] = 12
-invented['models'][0]['best_left'] = 12
-serve(invented)
-failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
 confirming = json.loads(good)
 model = confirming['models'][0]
 model['rows'][0]['reading'].update(status='confirming', left=None)
@@ -368,16 +366,11 @@ for bad in (dict(verdict='short', read=1, best_left=10, unmeasured_because=None)
             dict(verdict='enough', read=1, best_left=90, at_or_above_floor=1, unmeasured_because=None)):
     serve(dict(confirming, models=[dict(model, **bad)]))
     failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
-fall = json.loads(json.dumps(grouped))
-fall['accounts'][0]['windows'][0]['left'] = 10
-fall['accounts'][1]['windows'][0]['left'] = 90
-serve(fall)
-failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
 membership = json.loads(good)
 membership.update(errors=['registry'])
 membership['models'][0].update(rows=[], windows=[], providers=[], window_status=None, accounts=0,
     read=0, best_left=None, at_or_above_floor=None, unmeasured_because='registry', verdict='unmeasured')
-for args, doc in ((asked, grouped), (asked, confirming), (asked, membership), (asked[:-2], v2doc(['gpt-6.3-astra'], '30d')),
+for args, doc in ((asked, trailing), (asked, unreset), (asked, confirming), (asked, membership), (asked[:-2], v2doc(['gpt-6.3-astra'], '30d')),
                   (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'unknown_window')),
                   (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'ambiguous_window')),
                   (('--schema-version', '2'), v2doc([])),

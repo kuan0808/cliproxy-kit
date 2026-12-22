@@ -17,7 +17,7 @@ Cards while Claude waits, one line while it works:
 | **Context** | How full the conversation is. |
 | **Cache** | Time left before the prompt cache goes cold; once cold, what the next turn rewrites and costs. |
 | **Accounts** or **Weekly mean** | Ordinary week coverage, such as 2/3 independent accounts read. A mean appears only for complete readings on comparable plans. Open **Quota** for individual windows. |
-| **The row above** | One thing at a time: a question for you, what came of an action, or a warning (the proxy `retrying` your account or an account `resting`, no answer yet, why the next request cannot be served now, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](architecture.md#quota-band). |
+| **The rows above** | A warning stays in the first row while it holds. A question you opened, or an action still running or refused, shows under it. Without a warning, one row has the question, the result or a note (warnings and notes: the proxy `retrying` your account or an account `resting`, no answer yet, why the next request cannot be served now, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](architecture.md#quota-band). |
 
 ![Weekly Fable on a Claude account with no five-hour limit](images/fable.png)
 
@@ -27,7 +27,7 @@ Cards while Claude waits, one line while it works:
 | `Prefer` | With a [manual payer rule](architecture.md#manual-extra-usage), prefer the named account for the next standard main turn only. Claude may charge for extra usage. Pressing sends no turn and moves no session. The choice expires in 10 minutes. |
 | `Use <model>` / `Keep current model` | In the [question](#choosing-another-provider) when the requested model is used up: send future turns to that Codex model, or keep the current model for this episode. |
 | **Back to requested model** | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
-| `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](configuration.md#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. |
+| `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](configuration.md#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. It finishes even if the proxy stops answering. |
 | `quota` | Each account’s windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
 
@@ -44,7 +44,8 @@ Use **Cancel preference** while pending. A refused press says **Not applied** wi
 The band follows the process locale in English, Traditional Chinese, Simplified Chinese and Russian.
 
 **Before a cold turn.** The row says when the next turn would start cold, what it rewrites and what
-that costs, with `hand off` and `ok`. After each reply the band confirms the route before recording
+that costs, with `hand off` and `ok`. While a turn runs it stays away, unless you switch during it:
+then the following turn starts cold. After each reply the band confirms the route before recording
 the cache, so an automatic fallback or return is not told as a cold turn because of an older quota
 read.
 

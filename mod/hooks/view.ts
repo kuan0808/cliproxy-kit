@@ -1,5 +1,5 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
-// cards read the same facts and the same row above them, with the same actions behind them.
+// cards read the same facts and the same rows above them, with the same actions behind them.
 import { cells, translate, duration, windowName, type Translate } from './copy'
 import { offerRow, offerWords } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapCred, SnapWindow, UiState } from '../types'
@@ -21,6 +21,7 @@ import {
   latestModels,
   likelyAccount,
   missingText,
+  moveWaits,
   otherAccounts,
   pickAlert,
   pooled,
@@ -77,7 +78,7 @@ export type Act = {
 export const foldedAct = (a: Act, room: number) => (a.run && a.parts && cells(a.label) > room ? a.parts : null)
 
 /**
- * The row above the band: a question (`ask`), what came of an action (`notice`) or an alert. The
+ * A row above the band: a question (`ask`), what came of an action (`notice`) or an alert. The
  * terminal draws `title: detail` on one line; the desktop app sets the title apart.
  */
 export type Row = {
@@ -163,8 +164,9 @@ export type Facts = {
   /** `quota` lists the proxy's accounts; a direct login, with none to list, opens the band's settings in its place. */
   controls: { switch?: Act; unroute?: Act; quota?: Act }
   extra?: Row | null
+  /** The rows above the band: the one thing to know first, and under it what the reader has under way. */
   top: Row | null
-  notice: Row | null
+  under: Row | null
 }
 
 /** Bound ordinary note history; the current fallback's dismissal is kept separately. */
@@ -238,7 +240,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const likely = sess.proxied && !acct?.session.auth_id ? likelyAccount(snap, acct?.provider ?? providerOfModel(sess.model)) : null
   if (acct?.cred) {
     account = acct.cred.label
-    // The plan only: a move is told once, by the row above the band. While the account rests, when
+    // The plan only: a move is told once, by a row above the band. While the account rests, when
     // it is tried again.
     note = restingNow(acct.cred, now) ? [t('resting'), t('back in {0}', duration(fmtDuration(Date.parse(acct.cred.rest!.until) - now), sess.clientLocale))].join(' · ') : planLabel(acct.provider, acct.cred.plan)
   } else if (likely) {
@@ -356,41 +358,72 @@ export function bandFacts(i: BandInput, act: Do): Facts {
       quota: sess.proxied && (shownCred || poolView?.credentials.length) ? { key: 'quota', label: t('quota'), run: act.quota } : { key: 'settings', label: t('settings'), run: act.settings },
     },
     extra: extraRow(i, act, acct, model),
-    notice,
     top: null,
+    under: null,
   }
-  facts.top = topRow(i, facts, act, { pick, unroute, switchProviders, original })
-  if (facts.top?.key === 'notice' || !ui.noticeIsError) facts.notice = null
-  return facts
+  const [top = null, under = null] = rowsAbove(i, facts, act, notice, { pick, unroute, switchProviders, original })
+  return { ...facts, top, under }
 }
 
 type Menu = { pick: (move: Move) => void; unroute: Move; switchProviders: string[]; original: string }
 
-/** The one row above the band: a question first, then what came of an action, then an alert. */
-function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
-  const { ui, snap, now, settings, working, cache, bandError } = i
-  const { acct, cache: c, t } = f
+/**
+ * The rows above the band, at most two, the more important first. A warning keeps the first while it
+ * is true. What the reader has under way goes under it, so a control always shows what it did: the
+ * question they opened, else the action running or on its way, else one that failed, else a handoff
+ * that ended: its words name the saved note. Another action that worked is told only where no
+ * warning is.
+ */
+function rowsAbove(i: BandInput, f: Facts, act: Do, notice: Row | null, menu: Menu): (Row | null)[] {
+  const { ui, bandError } = i
+  const { acct, t } = f
+  const question = questionRow(i, f, act, menu)
+  const offer = !bandError && acct ? offerRow(i, act, acct.session, f.model) : null
+  const asks = offer?.tone === 'ask'
+  // Without a way to close it, a notice is of an action that has not ended.
+  const failed = notice?.close && ui.noticeIsError ? notice : null
+  const progress = notice && !notice.close ? notice
+    // A choice of provider that failed is told in the question's place and words.
+    : failed && asks ? { ...failed, close: { ...failed.close!, label: offerWords(i.sess).ok }, wrap: true } : failed
+  const live = liveRows(i, acct)
+  const answering = ui.pending.some(p => p.offer && sendingText(p) === ui.notice)
+  const first = bandError ? { key: 'alert', tone: 'warn', title: bandErrorText(bandError, t), detail: '', acts: [] } satisfies Row
+    : live ? liveRow(live)
+    : asks && !question && !failed && !answering ? offer
+    : warningRow(i, f, act, offer)
+  const handedOff = notice && ui.notice === ui.handoffNotice ? notice : null
+  if (first) return [first, question ?? progress ?? handedOff]
+  if (question) return [question, progress]
+  return [progress ?? (asks ? null : offer) ?? notice ?? noteRow(i, f, act, menu)]
+}
+
+const handoffAct = (t: Translate, act: Do): Act => ({ key: 'alert-handoff', label: t('hand off'), main: true, run: () => act.ui({ confirm: 'handoff' }) })
+
+/** What a cold turn rewrites and what that costs, in the languages W has no words for. */
+const rewriteEstimate = (t: Translate, tokens: number, cost: Facts['cache']['cost']) => [
+  t('rewrites {0}', t('{0} tokens', fmtTokens(tokens))),
+  cost ? `${t('API prices')} ≈${fmtUsd(cost.cold)} (${t('{0} warm', fmtUsd(cost.warm))})` : '',
+].filter(Boolean).join(' · ')
+
+/** The question the reader opened. Without data from the proxy, only the handoff's: it needs none. */
+function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
+  const { ui, now, cache, bandError } = i
+  const { acct, t } = f
   const local = f.locale && f.locale !== 'en'
-  const estimate = (tokens: number, cost: Facts['cache']['cost']) => [
-    t('rewrites {0}', t('{0} tokens', fmtTokens(tokens))),
-    cost ? `${t('API prices')} ≈${fmtUsd(cost.cold)} (${t('{0} warm', fmtUsd(cost.warm))})` : '',
-  ].filter(Boolean).join(' · ')
   const cancel = (patch: Partial<UiState> = {}): Act => ({ key: 'no', label: t('cancel'), run: () => act.ui({ confirm: '', switchStep: '', move: null, ...patch }) })
   const ask = (title: string, detail: string, acts: Act[], close = cancel(), brief?: string): Row => ({ key: 'ask', tone: 'ask', title, detail, brief, acts, close })
 
-  if (bandError) return { key: 'alert', tone: 'warn', title: bandErrorText(bandError, t), detail: '', acts: [] }
-  const live = liveRows(i, acct)
-  if (live) return liveRow(live)
   if (ui.confirm === 'handoff') {
     const q = { title: t('Create a summary for a new conversation?'), detail: t('After saving the summary, Claude clears this conversation and starts a new one.') }
     return ask(q.title, q.detail, [{ key: 'yes-handoff', label: t('hand off'), main: true, run: () => act.handoff({}) }])
   }
+  if (bandError) return null
   if (ui.confirm === 'move' && ui.move && acct) {
     const move = ui.move
     const target = move.action === 'route' ? move.fields.model ?? f.model : f.model
     const cost = turnCost(target, cache.prompt, cache.ttlMs)
     const q = local
-      ? { title: move.text + (f.locale === 'ru' ? '?' : '？'), detail: `${t('Cache may be rebuilt')} · ${estimate(cache.prompt, cost)}`, brief: undefined }
+      ? { title: move.text + (f.locale === 'ru' ? '?' : '？'), detail: `${t('Cache may be rebuilt')} · ${rewriteEstimate(t, cache.prompt, cost)}`, brief: undefined }
       : W.moveAsk(move.text, rewriteText(cache.prompt, cost), rewriteBrief(cache.prompt, cost))
     return ask(q.title, q.detail,
       [
@@ -430,15 +463,20 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       ...menu.switchProviders.map((p): Act => ({ key: `prov-${p}`, label: `${providerTitle(p)} ›`, main: true, run: () => act.ui({ switchStep: p }) })),
     ])
   }
-  const notice = f.notice
-  const handoff: Act = { key: 'alert-handoff', label: t('hand off'), main: true, run: () => act.ui({ confirm: 'handoff' }) }
+  return null
+}
+
+/** The warning that holds now, the most urgent first. */
+function warningRow(i: BandInput, f: Facts, act: Do, offer: Row | null): Row | null {
+  const { ui, snap, now, working } = i
+  const { acct, cache: c, t } = f
+  const local = f.locale && f.locale !== 'en'
+  // Its button goes while its question is open or a handoff runs: the row below says so.
+  const handoff = working || ui.busy || ui.confirm === 'handoff' ? [] : [handoffAct(t, act)]
+  if (offer?.tone === 'warn') return offer
   const alert = pickAlert(snap, acct, now, ui.dismissedSwitch, i.sess.model, i.sess.clientLocale)
-  const offer = acct && offerRow(i, act, acct.session, f.model)
-  if (notice && ui.pending.some(p => p.offer && sendingText(p) === ui.notice)) return notice
-  const offerError = notice && ui.noticeIsError && offer?.tone === 'ask'
-  if (offer && offer.tone !== 'info' && !offerError) return offer
   if (alert && alert.action !== 'dismiss') {
-    const acts: Act[] = alert.action === 'handoff' && !working ? [handoff] : []
+    const acts = alert.action === 'handoff' ? handoff : []
     const unverified = alert.stop && acct?.session.owner_unverified
     const detail = unverified ? offerWords(i.sess).unverified : ''
     return { key: 'alert', tone: alert.level, title: alert.text, detail, short: alert.short, acts, wrap: unverified || undefined }
@@ -456,21 +494,23 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
     }
   }
   const cold = c.cold
-  if (cold && cold.tokens >= COLD_NOTICE_FLOOR && !coldConfirmed(cold, ui.coldDismissed)) {
+  // The running turn pays for the spell it started in: meanwhile only a move that waits for the next.
+  if (cold && (!working || moveWaits(cold, acct, i.live)) && cold.tokens >= COLD_NOTICE_FLOOR && !coldConfirmed(cold, ui.coldDismissed)) {
     return {
       key: 'alert', tone: 'warn', ...(local
-        ? { title: t('Next turn starts cold'), detail: estimate(cold.tokens, c.cost) }
+        ? { title: t('Next turn starts cold'), detail: rewriteEstimate(t, cold.tokens, c.cost) }
         : W.coldTurn(cold.why, rewriteText(cold.tokens, c.cost), rewriteBrief(cold.tokens, c.cost))),
-      acts: working ? [] : [handoff], close: { key: 'cold-ok', label: t('ok'), run: () => act.ui({ coldDismissed: cold.key }) },
+      acts: handoff, close: { key: 'cold-ok', label: t('ok'), run: () => act.ui({ coldDismissed: cold.key }) },
     }
   }
-  if (offerError && notice) {
-    const close = notice.close && { ...notice.close, label: offerWords(i.sess).ok }
-    return { ...notice, close, wrap: true }
-  }
-  if (notice?.tone === 'warn') return notice
-  if (offer) return offer
-  if (notice) return notice
+  return null
+}
+
+/** What the reader may want to know: a move or a fallback that was made, or a context filling up. */
+function noteRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
+  const { ui, snap, now, settings, working } = i
+  const { acct, t } = f
+  const alert = pickAlert(snap, acct, now, ui.dismissedSwitch, i.sess.model, i.sess.clientLocale)
   if (alert) {
     // Back to the account a move left, by today's switch and its question about a cold turn.
     const back = alert.back && acct
@@ -492,7 +532,7 @@ function topRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   if (settings.handoffAt > 0 && used >= settings.handoffAt && !working && (!ui.handoffDismissedAt || used >= ui.handoffDismissedAt + 10)) {
     return {
       key: 'alert', tone: 'info', ...(f.locale && f.locale !== 'en' ? { title: `${t('Context')} · ${usedFigure(100 - used, t)}`, detail: t('Create a summary for a new conversation?') } : W.context(used)),
-      acts: working ? [] : [handoff], close: { key: 'handoff-ok', label: t('ok'), run: () => act.ui({ handoffDismissedAt: used }) },
+      acts: [handoffAct(t, act)], close: { key: 'handoff-ok', label: t('ok'), run: () => act.ui({ handoffDismissedAt: used }) },
     }
   }
   return null
