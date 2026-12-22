@@ -75,7 +75,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     // A quota meter fills with what is used; the cache's with what its tile's bar shows.
     const mini = (drop: number, label: string, fill: number, color: string, value: RenderChildren, valueWidth: number, bars: boolean, tail = ''): Slot => ({
       drop,
-      width: label.length + 1 + (bars ? 6 : 0) + valueWidth + (tail ? tail.length + 1 : 0),
+      width: cells(label) + 1 + (bars ? 6 : 0) + valueWidth + (tail ? cells(tail) + 1 : 0),
       node: <Box key={`meter-${label}`} gap={1}>{dim(label)}{bars ? bar(fill, 5, color) : null}{value}{tail ? dim(tail) : null}</Box>,
     })
     // Who and what: the account, then the model with its effort (or the route).
@@ -83,12 +83,12 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
       const model = f.route ? `→ ${f.route}` : f.modelName
       const tail = f.route || !withEffort ? '' : effort
       return [
-        { drop: 0, width: f.account.length, node: <Text bold>{f.account}</Text> },
+        { drop: 0, width: cells(f.account), node: <Text bold>{f.account}</Text> },
         {
           drop: 4,
           model: true,
           // A divider after the model is counted here and drawn only when something follows it.
-          width: model.length + tail.length + (divider ? 4 : 0),
+          width: cells(model) + cells(tail) + (divider ? 4 : 0),
           node: <Text><Text color={f.route ? C.aqua : C.fg}>{model}</Text><Text color={C.dim}>{tail}</Text></Text>,
         },
       ]
@@ -106,9 +106,9 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
         const m = q.meter
         if (!m) continue
         row.push(mini(q.key === 'five' ? 2 : q.key === looser ? 3.5 : 3, q.short, usedFrac(m.remaining), m.stale ? C.dim : sev(m.remaining), pctText(m.remaining, m.stale),
-          pctWidth(m.remaining) + (m.stale ? 1 : 0), bars, level < 2 ? m.reset : ''))
+          pctWidth(m.remaining) + (m.stale ? 1 : 0), bars, level < 2 ? duration(m.reset, f.locale) : ''))
       }
-      row.push(mini(5, 'cache', cacheFrac, cacheTone, <Text bold color={cacheTone}>{cacheValue}</Text>, cacheValue.length, bars,
+      row.push(mini(5, 'cache', cacheFrac, cacheTone, <Text bold color={cacheTone}>{cacheValue}</Text>, cells(cacheValue), bars,
         level < 1 && !f.isCodex && hit ? `· ${hit}` : ''))
       const pool = f.pool
       if (level < 1 && pool && pool.left !== null && pool.parts.length > 1) {
@@ -297,8 +297,8 @@ function rowOf(els: Els, row: Row, width: number, working: string): RenderElemen
   // included, would not fit on one line.
   // A question's title ends in `?`, which needs no colon after it.
   const words = (detail: string) => (detail ? `${row.title}${row.title.endsWith('?') ? ' ' : ': '}${detail}` : row.title)
-  const controls = row.busy ? 'working…'.length : acts.reduce((n, a) => n + cells(a.label) + 2, 0)
-  const fits = (text: string) => 4 + mark.length + cells(text) + 2 + controls <= width
+  const controls = row.busy ? cells(working) : acts.reduce((n, a) => n + cells(a.label) + 2, 0)
+  const fits = (text: string) => 4 + cells(mark) + cells(text) + 2 + controls <= width
   const text = fits(words(row.detail)) ? words(row.detail)
     : row.short ? row.short
     : row.brief ? words(row.brief) : words(row.detail)

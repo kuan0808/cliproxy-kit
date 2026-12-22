@@ -142,7 +142,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 
 ### 在 Claude Code 裡
 
-額度列顯示帳號、額度時段、context 和 prompt 快取。冷啟動前會依 API 價格估算重寫費用。用 `hand off` 從摘要開始新的 session，用 `quota` 查看限制，用「切換帳號」或「變更模型」選擇其他帳號或模型，用「換回原模型」結束路由。
+額度列顯示帳號、額度時段、context 和 prompt 快取。冷啟動前會依 API 價格估算重寫費用。用「交接」從摘要開始新的 session，用「額度」查看限制，用「切換帳號」或「變更模型」選擇其他帳號或模型，用「換回原模型」結束路由。
 
 模型額度用完時，Quota Pilot 會依序檢查[替代模型](docs/configuration.zh-TW.md#policy)，略過已知無法使用的模型。無法確認額度或對話長度是否符合上限時就會停止。額度列詢問是否改用 Codex 時，按「使用」會將之後每一輪的完整對話紀錄送到指定模型，包含其他請求。按「沿用目前模型」，這次額度用完期間就不會再問。按「換回原模型」會結束路線。額度列不會重送失敗的請求。
 

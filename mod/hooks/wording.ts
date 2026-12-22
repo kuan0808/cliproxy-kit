@@ -17,32 +17,36 @@ export function localizedCause(cause: SnapCause, locale: Locale) {
     case 'timeout': return t('Timed out')
     case 'rate': return t('Rate limited')
     case 'overloaded': return t('Service busy')
-    case 'hang': return [t('No answer'), duration(fmtWait(cause.wait_ms ?? 0), locale)].join(' · ')
-    default: return t('Service error')
+    case 'hang': return [t('No answer'), cause.wait_ms ? duration(fmtWait(cause.wait_ms), locale) : ''].filter(Boolean).join(' · ')
+    case 'server': return t('Service error')
+    default: return t('Request failed')
   }
 }
 
 function localizedMove(sw: SnapSwitch, from: string, now: number, locale: Locale): { why: string; short: string } {
   const t = translate(locale)
-  const c = sw.cause
-  const kind = sw.kind === 'left-out' ? c?.kind : sw.kind
+  const c = sw.cause ?? {}
   const said = (why: string, short = why) => ({ why, short })
-  const accountLeft = (why: string) => `${from} ${why.charAt(0).toLowerCase()}${why.slice(1)}`.replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/u, '')
-  switch (kind) {
+  const joined = (text: string) => text.replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, '')
+  const accountLeft = (why: string) => joined(`${from} ${why.charAt(0).toLowerCase()}${why.slice(1)}`)
+  const refusal = c.kind === 'sign-in' || c.kind === 'model' ? c.kind : 'failed'
+  switch (sw.kind === 'left-out' && c.kind ? refusal : sw.kind) {
+    case undefined:
+    case '': return said(t('reason not recorded'))
+    case 'left-out': return said(joined(t('the proxy did not offer {0}', from)))
     case 'user': return said(t('Switched by you'))
     case 'idle': return said(t('Moved while idle'))
     case 'quota': return said(accountLeft(t('Quota used up')))
-    case 'model': return said(accountLeft([c?.model?.replace(/^claude-/, ''), t('unavailable')].filter(Boolean).join(' ')))
+    case 'model': return said(accountLeft(c.model ? `${c.model.replace(/^claude-/, '')} ${t('unavailable')}` : t('this model unavailable')))
     case 'sign-in': return said(accountLeft(t('Sign-in refused')))
-    case 'gone': return said(accountLeft(t(c?.reason === 'disabled' ? 'disabled' : 'removed')))
+    case 'gone': return said(accountLeft(t(c.reason === 'disabled' ? 'disabled' : 'removed')))
   }
-  const left = Date.parse(c?.until ?? '') - now
-  const count = c?.count && c.count > 1 ? ` × ${c.count}` : ''
-  const why = c?.kind ? localizedCause({ ...c, kind: c.kind }, locale) : t('unavailable')
-  const failed = accountLeft(why + count)
+  const left = sw.kind === 'rest' ? Date.parse(c.until ?? '') - now : 0
+  const repeated = c.count && c.count > 1
+  const failed = accountLeft(localizedCause(repeated ? { ...c, wait_ms: 0 } : c, locale) + (repeated ? ` × ${c.count}` : ''))
   return left > 0
     ? said(`${failed} · ${t('back in {0}', duration(fmtDuration(left), locale))}`, accountLeft(t('resting')))
-    : said(failed, c?.kind === 'hang' ? accountLeft(t('No answer')) : failed)
+    : said(failed, c.kind === 'hang' ? accountLeft(t('No answer')) : failed)
 }
 
 /** "3h 20m", "1d 3h", "52m", "now". */

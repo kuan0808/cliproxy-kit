@@ -762,7 +762,7 @@ dropped. The folder it started in, how it was run and its first request come fro
 requests: Claude Code's system prompt (from 2.1.328, a system message) and User-Agent, Codex's
 environment context and originator. A session without a reported project or folder (the
 SDK, `claude -p` started by a program, an older client, a request that names no session) has no
-project, and the page says so: "No project", never a guess.
+project, and the page says so: "Project unknown", never a guess.
 
 A companion may name the project of one session: the one its key owns, as `/session` decides it
 (see [The owned session](#the-owned-session)). With `X-Quota-Project`, a project name alone,

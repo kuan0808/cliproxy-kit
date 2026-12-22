@@ -46,7 +46,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 ```
 
 - **裝置。** Tailscale Serve 這類反向代理轉送 client 位址時，用量頁會標出裝置的短名稱，查不到名稱時顯示「其他裝置」。位址在 `100.64.0.0/10` 範圍內時，quota-pilot 會先問 Tailscale 的 MagicDNS，查不到再問系統的 DNS。其他位址只問系統的 DNS。直接連到 port 的 client 無法區分。
-- **名稱。** proxy 不讀 Claude Code 的任何檔案。額度列會在任何裝置上替 session 命名；沒裝額度列時，session 用第一個請求的第一行當標題，請求沒說資料夾且[終端機指令](clients.zh-TW.md#在終端機裡)也沒提供專案的 session 會列在「沒有回報專案」。
+- **名稱。** proxy 不讀 Claude Code 的任何檔案。額度列會在任何裝置上替 session 命名；沒裝額度列時，session 用第一個請求的第一行當標題，請求沒說資料夾且[終端機指令](clients.zh-TW.md#在終端機裡)也沒提供專案的 session 會列在「專案不明」。
 - **純 http。** 其他機器上的 `http://` 位址會被腳本拒絕；網路本身已經加密時（例如 VPN），可以設定 `ALLOW_HTTP=1`。
 
 ## 有沒有裝額度列
@@ -68,6 +68,6 @@ quota-pilot 單獨就能運作；額度列補上只有 Claude Code 裡才能顯�
 
 ² 桌面版，或不經過 proxy、直接登入 claude.ai 的 Claude Code。
 
-桌面版的 session 由 app 自己登入 Claude，完全不經過 proxy：proxy 不會替它們分配帳號，用量頁上看不到，也不能切換。桌面版登入的帳號如果也在 proxy 裡，它的用量仍會讓那個帳號的額度下降，用量頁會把這部分算成「未對應到請求」。
+桌面版的 session 由 app 自己登入 Claude，完全不經過 proxy：proxy 不會替它們分配帳號，用量頁上看不到，也不能切換。桌面版登入的帳號如果也在 proxy 裡，它的用量仍會讓那個帳號的額度下降，用量頁會把這部分算成「未歸屬」。
 
 額度列用 Claude Code 本來就送的 key 讀額度，但 proxy 最近一週內要處理過這把 key 的請求才會給。所以剛安裝好，或隔了一週以上沒用，額度列會在第一則回覆之後才顯示額度。

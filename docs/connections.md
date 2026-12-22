@@ -54,7 +54,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
   use only the system resolver. A client that reaches the port directly is not told apart.
 - **Names.** The proxy reads no file of Claude Code's. The band names each session on any device;
   without it a session keeps the first line of its first request as its title, and one whose
-  requests name no folder shows under "No project" unless the [terminal command](clients.md#in-a-terminal) supplies a project.
+  requests name no folder shows under "Project unknown" unless the [terminal command](clients.md#in-a-terminal) supplies a project.
 - **Plain http.** The script refuses an `http://` address on another machine; set `ALLOW_HTTP=1`
   when the network already encrypts it (a VPN).
 
@@ -82,7 +82,7 @@ band.
 The desktop app signs its sessions in to Claude itself, so they never go through the proxy: they get
 no account from it, are not on the usage page, and cannot be switched. When the app is signed in to
 an account the proxy also holds, its use still lowers that account's quota, and the usage page
-counts it as "Not matched to a request".
+counts it as "Not attributed".
 
 The band reads the quota with the key Claude Code already sends, once the proxy has served a request
 with that key in the last week. So right after installing, and after a week away, it shows the quota

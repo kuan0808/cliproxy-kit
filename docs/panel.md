@@ -135,8 +135,8 @@ filter, the search and the window you look at, and it opens as you left it.
   The plugin [checks sign-ins separately](architecture.md#management-routes-and-the-page)
   until every refused sign-in still enabled has read usage successfully with its own token.
 - **Failures and moves:** a session's detail lists its failed requests, retries and account moves,
-  each with its time and model; a session whose every request failed still gets a row, `no
-  successful request`.
+  each with its time and model; a session whose every request failed still gets a row,
+  `No successful replies`.
 
 ![Projects and sessions behind Claude's Fable week, tagged by device and by what ran them, with what Fable had used before its first reading](images/projects.png)
 

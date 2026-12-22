@@ -11,6 +11,8 @@ const test = (name: string, a: TestOptions | TestBody, b?: TestBody) =>
 
 import type { BandError, Move, SessionInfo, Snap, SnapCred, SnapSwitch, SnapWindow, UiState } from '../types'
 import { parseSnap, settingsOf, stepAfter, stepClock } from '../hooks/logic'
+import { terminalBand } from '../hooks/terminal'
+import { desktopBand } from '../hooks/desktop'
 import { bandFacts, nextTurn } from '../hooks/view'
 import { W } from '../hooks/wording'
 import { moves, rows } from './wording-cases'
@@ -550,6 +552,50 @@ test('the one-line cache meter shows what is left of the cache, as its card does
   }
   expect(await cells()).toBe(4) // 52 of 60 minutes
 })
+
+type Node = string | { type?: string; props?: Record<string, unknown>; children?: Node[] }
+/** How many columns text takes in a terminal, where a Chinese character takes two. */
+const columnsOf = (text: string) => [...text].reduce((n, c) => n + (/[\u3000-\u9fff\uff01-\uff60]/.test(c) ? 2 : 1), 0)
+/** How many columns a row of the band takes with nothing in it wrapped or cut. */
+const drawnWidth = (node: Node | null | undefined): number => {
+  if (typeof node === 'string') return columnsOf(node)
+  if (!node) return 0
+  const { type, props = {}, children = [] } = node
+  if (type === 'Button') return columnsOf(String(props.label))
+  const parts = children.filter(Boolean).map(drawnWidth)
+  const gaps = type === 'Text' ? 0 : Number(props.gap ?? props.columnGap ?? 0) * Math.max(0, parts.length - 1)
+  return parts.reduce((a, b) => a + b, 0) + gaps + 2 * Number(props.paddingX ?? 0)
+}
+
+for (const [lang, cold, warm, reset] of [
+  ['zh-TW', '需重建', /^\d+ 分鐘$/, '2 小時 9 分'],
+  ['ru', 'холодный', /^\d+ мин$/, '2 ч 9 мин'],
+] as const) for (const direct of [true, false]) {
+  test(`${direct ? 'a direct sign-in' : 'a proxied session'} in ${lang} draws no one-line row wider than the band`, async ($, on) => {
+    const env = direct ? { HOME: SESSION.home, ANTHROPIC_BASE_URL: 'https://api.anthropic.com' } : LOCAL_ENV
+    const clock = stubSession(on, SNAP, { ...env, CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', LANG: lang })
+    limits = [{ kind: 'five_hour', percentUsed: 88, resetsAt: iso(3 * H + 20 * 60_000) }, { kind: 'seven_day', percentUsed: 42, resetsAt: iso(27 * H) }]
+    stepReplies(on)
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    await reply($)
+    for (const [wait, cache] of [[6, warm], [65, cold]] as const) {
+      await minutes(clock, wait)
+      for (let cols = 42; cols <= 150; cols += cols < 60 ? 3 : 1) {
+        for (const maxRows of [1, 20]) {
+          const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(cols, true, maxRows) })
+          const lines = await Promise.all(['line-0', 'line-1'].map(key => ui.find({ key })))
+          await ui.unmount()
+          expect(lines[0], `${cols} columns`).toBeDefined()
+          for (const line of lines) if (line) expect(drawnWidth(line as never), `"${line.text}" at ${cols} columns`).toBeLessThanOrEqual(cols - 1)
+        }
+      }
+      const wide = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, true) })
+      expect((await wide.find({ key: 'meter-cache' }))?.text.replace(/^cache━*/, '').replace(/·.*$/, '')).toMatch(typeof cache === 'string' ? new RegExp(`^${cache}$`) : cache)
+      if (cache === cold) expect((await wide.find({ key: 'meter-5h' }))?.text).toMatch(new RegExp(`${reset}$`))
+      await wide.unmount()
+    }
+  })
+}
 
 test('band names the account a session on a Claude Code alias will get, before the proxy has seen it', async ($, on) => {
   // Claude Code reports the model as /model shows it: `opus[1m]`.
@@ -2247,6 +2293,26 @@ describe('the live rows', () => {
     }
   })
 
+  for (const [locale, failed, silent, busy] of [
+    ['zh-TW', '請求失敗', '尚未回應', '服務忙碌中'],
+    ['zh-CN', '请求失败', '尚未响应', '服务繁忙'],
+    ['ru', 'Сбой запроса', 'Нет ответа', 'Сервис занят'],
+  ] as const) {
+    test(`a retry in ${locale} names only a cause its record holds, while it runs and once it worked`, () => {
+      for (const [cause, said] of [
+        [{ kind: 'other', status: 418 }, failed], [{}, failed], [{ kind: 'hang' }, silent], [{ kind: 'overloaded', status: 529 }, busy],
+      ] as const) {
+        const title = (snap: Snap, step: { startedAt: number; contentAt: number } | null) => bandFacts({
+          snap, bandError: null, now: NOW, sess: { ...SESSION, clientLocale: locale }, cache, ui, models: [], working: true, settings: settingsOf({}),
+          live: { step: step && { turnId: 't1', index: 0, ...step }, skew: 0 },
+        }, act).top?.title.split(' · ').slice(0, 2)
+        expect(title(retrying(NOW, 10_000, { cause }), { startedAt: NOW - 20_000, contentAt: 0 }), JSON.stringify(cause)).toEqual(['d•••', said])
+        const kept = { account: 'claude-d', cause, tries: 1, after_ms: 300, cache_read: 0, at: iso(-60_000) }
+        expect(title({ ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, retry_outcome: kept } } }, null), JSON.stringify(cause)).toEqual(['d•••', said])
+      }
+    })
+  }
+
   test('only while the main step has had no content since the failure, whatever the clocks', () => {
     for (const skew of [0, 60_000, -60_000]) {
       const snap = retrying(proxy(skew), 10_000) // the failure 10 s ago, on the band's clock
@@ -2295,6 +2361,9 @@ test('a localized move names the account it left beside the reason, wide and nar
   const clock = stubSession(on, SNAP, env)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   type Case = { switch: Omit<SnapSwitch, 'from' | 'to' | 'at'>; until_in?: number; removed?: boolean; said: Record<string, string>; short?: Record<string, string> }
+  const FAILED = { 'zh-TW': 'd••• 請求失敗', 'zh-CN': 'd••• 请求失败', ru: 'd••• сбой запроса' }
+  const UNRECORDED = { 'zh-TW': '未記錄原因', 'zh-CN': '未记录原因', ru: 'Причина не записана' }
+  const SILENT = { 'zh-TW': 'd••• 尚未回應', 'zh-CN': 'd••• 尚未响应', ru: 'd••• нет ответа' }
   const cases: Case[] = [
     { switch: { kind: 'quota', cause: { reason: 'weekly quota used up' } }, said: { 'zh-TW': 'd••• 額度已用完', 'zh-CN': 'd••• 额度已用完', ru: 'd••• квота исчерпана' } },
     { switch: { kind: 'sign-in', cause: { kind: 'sign-in', status: 401, count: 1 } }, said: { 'zh-TW': 'd••• 登入遭拒', 'zh-CN': 'd••• 登录被拒', ru: 'd••• вход отклонён' } },
@@ -2307,6 +2376,32 @@ test('a localized move names the account it left beside the reason, wide and nar
       short: { 'zh-TW': 'd••• 暫停中', 'zh-CN': 'd••• 暂停中', ru: 'd••• на паузе' },
     },
     { switch: { kind: 'left-out', cause: { kind: 'sign-in', status: 401 } }, said: { 'zh-TW': 'd••• 登入遭拒', 'zh-CN': 'd••• 登录被拒', ru: 'd••• вход отклонён' } },
+    { switch: { kind: 'left-out', cause: { kind: 'other', status: 418 } }, said: FAILED },
+    { switch: { kind: 'left-out' }, said: { 'zh-TW': '代理伺服器未提供 d•••', 'zh-CN': '代理服务器未提供 d•••', ru: 'Прокси не предложил d•••' } },
+    { switch: {}, said: UNRECORDED },
+    { switch: { kind: '' }, said: UNRECORDED },
+    { switch: { kind: 'quota' }, said: { 'zh-TW': 'd••• 額度已用完', 'zh-CN': 'd••• 额度已用完', ru: 'd••• квота исчерпана' } },
+    { switch: { kind: 'sign-in' }, said: { 'zh-TW': 'd••• 登入遭拒', 'zh-CN': 'd••• 登录被拒', ru: 'd••• вход отклонён' } },
+    { switch: { kind: 'model' }, said: { 'zh-TW': 'd••• 此模型無法使用', 'zh-CN': 'd••• 此模型不可用', ru: 'd••• модель недоступна' } },
+    { switch: { kind: 'gone' }, said: { 'zh-TW': 'd••• 已移除', 'zh-CN': 'd••• 已移除', ru: 'd••• удалён' } },
+    { switch: { kind: 'failed' }, said: FAILED },
+    { switch: { kind: 'failed', cause: { kind: 'other', status: 418, count: 1 } }, said: FAILED },
+    { switch: { kind: 'failed', cause: { kind: 'server', status: 503, count: 1 } }, said: { 'zh-TW': 'd••• 服務錯誤', 'zh-CN': 'd••• 服务错误', ru: 'd••• ошибка сервиса' } },
+    {
+      switch: { kind: 'failed', cause: { kind: 'hang', wait_ms: 135_000, count: 1 } },
+      said: { 'zh-TW': 'd••• 尚未回應 · 2 分 15 秒', 'zh-CN': 'd••• 尚未响应 · 2 分 15 秒', ru: 'd••• нет ответа · 2 мин 15 с' }, short: SILENT,
+    },
+    { switch: { kind: 'failed', cause: { kind: 'hang', count: 1 } }, said: SILENT },
+    {
+      switch: { kind: 'failed', cause: { kind: 'hang', wait_ms: 135_000, count: 2 } },
+      said: { 'zh-TW': 'd••• 尚未回應 × 2', 'zh-CN': 'd••• 尚未响应 × 2', ru: 'd••• нет ответа × 2' }, short: SILENT,
+    },
+    {
+      switch: { kind: 'rest', cause: { count: 2 } }, until_in: 300_000,
+      said: { 'zh-TW': 'd••• 請求失敗 × 2 · 5 分鐘後重試', 'zh-CN': 'd••• 请求失败 × 2 · 5 分钟后重试', ru: 'd••• сбой запроса × 2 · повтор через 5 мин' },
+      short: { 'zh-TW': 'd••• 暫停中', 'zh-CN': 'd••• 暂停中', ru: 'd••• на паузе' },
+    },
+    { switch: { kind: 'rest' }, said: FAILED },
     { switch: { kind: 'user' }, said: { 'zh-TW': '你已手動切換', 'zh-CN': '你已手动切换', ru: 'Ваш выбор' } },
     { switch: { kind: 'idle' }, said: { 'zh-TW': '閒置時切換', 'zh-CN': '空闲时切换', ru: 'Смена при простое' } },
   ]
@@ -2328,14 +2423,14 @@ test('a localized move names the account it left beside the reason, wide and nar
       await clock.advance(10_000)
       const full = `${to[locale]} · ${c.said[locale]}`
       const short = `${to[locale]} · ${c.short?.[locale] ?? c.said[locale]}`
-      expect(await rowText($), `${locale} ${c.switch.kind}`).toContain(full)
+      expect((await rowText($)).replace(/(知道了|ОК)$/, '').trim(), `${locale} ${JSON.stringify(c.switch)}`).toBe(`↪ ${full}`)
       for (const surface of ['terminal', 'desktop'] as const) {
         const narrow = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(60, false) })
         const text = (await narrow.find({ key: 'alert' }))?.text ?? ''
         await narrow.unmount()
         const drawn = text.includes(full) ? full : short
         expect(text, `${locale} ${c.switch.kind} on the ${surface}`).toContain(drawn)
-        expect(width(drawn), `${locale} ${drawn}`).toBeLessThanOrEqual(60 - 6 - width('知道了') - 5)
+        expect(width(drawn), `${locale} ${drawn}`).toBeLessThanOrEqual(60 - 6 - width(locale === 'ru' ? 'ОК' : '知道了') - 5)
       }
     }
   }
@@ -2703,6 +2798,31 @@ describe('a notice and the warnings', () => {
     ['the hang watch', { snap: takeover, step: { startedAt: NOW - 45_000, contentAt: 0 } }, /^no answer for 45s/],
     ['a cold next turn', { cold: true }, /^Next turn starts cold/],
   ]
+
+  test('a row with an action under way counts the working text of its language, on both surfaces', () => {
+    const els = { Box: 'Box', Text: 'Text', Button: 'Button', Svg: 'Svg' } as never
+    for (const [locale, working] of [['zh-TW', '處理中…'], ['ru', 'обработка…']] as const) {
+      const i = {
+        snap: SNAP, bandError: null, now: NOW, sess: { ...SESSION, clientLocale: locale }, cache, ui, models: [], working: false,
+        settings: settingsOf({}), live: { step: null, skew: 0 },
+      }
+      const busy = { key: 'notice', tone: 'info', title: 'x'.repeat(40), detail: '', short: 'brief', acts: [], busy: true } as const
+      const facts = { ...bandFacts(i, act), top: busy, under: null, extra: null }
+      const texts = { terminal: [] as string[], desktop: [] as string[] }
+      const room = { terminal: 4 + 2 + 40 + 2, desktop: 6 + 40 + 2 }
+      for (const spare of [-1, 0]) {
+        const site = { maxRows: 1, working: true, beneath: false }
+        const cols = (surface: 'terminal' | 'desktop') => room[surface] + columnsOf(working) + spare
+        texts.terminal.push(JSON.stringify(terminalBand(els, i, facts, act, { ...site, bodyColumns: cols('terminal') + 1 }, null as never)))
+        texts.desktop.push(JSON.stringify(desktopBand(els, i, facts, act, { ...site, bodyColumns: cols('desktop') }, null as never)))
+      }
+      for (const [short, full] of Object.values(texts)) {
+        expect(short, locale).toContain('brief')
+        expect(full, locale).toContain(busy.title)
+        expect(short!.toLowerCase(), locale).toContain(working)
+      }
+    }
+  })
 
   test('live retry, hang and low quota outrank menus and history', () => {
     const step = { startedAt: NOW - 45_000, contentAt: 0 }

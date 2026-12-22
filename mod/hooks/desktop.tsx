@@ -132,7 +132,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
     const meters: RenderChildren[] = []
     if (f.ctx) meters.push(mini('ctx', 'ctx', ring(15, [{ fill: 1 - f.ctx.left / 100, color: ringTone(f.ctx.left) }]), `${Math.round(100 - f.ctx.left)}%`, DESK.fg, '', `${t('Context')} ${t('used')}`))
     for (const { short, meter: m } of f.quota) {
-      if (m) meters.push(mini(short, short, ring(15, [{ fill: 1 - m.remaining / 100, color: m.stale ? RING.ink : ringTone(m.remaining) }]), usedPct(m), DESK.fg, roomy ? m.reset : '', `${m.label} ${t('quota')} ${t('used')}`))
+      if (m) meters.push(mini(short, short, ring(15, [{ fill: 1 - m.remaining / 100, color: m.stale ? RING.ink : ringTone(m.remaining) }]), usedPct(m), DESK.fg, roomy ? duration(m.reset, f.locale) : '', `${m.label} ${t('quota')} ${t('used')}`))
     }
     meters.push(mini('cache', 'cache', ring(15, [cacheRing]),
       f.isCodex ? cacheWord : c.state === 'unknown' ? '—' : cold ? t('cold') : duration(fmtDuration(c.leftMs), f.locale), cacheText, '', t('Cache')))
@@ -270,7 +270,8 @@ function rowCard(els: Els, row: Row, columns: number, working: string): RenderEl
   const { Box, Text, Button, Svg } = els
   const border = row.tone === 'warn' ? DESK.orange : row.tone === 'ask' ? DESK.aqua : undefined
   // The sign, the border and the padding take about 6 columns; a button its label and 5.
-  const controls = [...row.acts, ...(row.close ? [row.close] : [])].reduce((n, a) => n + cells(a.label) + 5, 0)
+  const controls = row.busy ? cells(working) + 2
+    : [...row.acts, ...(row.close ? [row.close] : [])].reduce((n, a) => n + cells(a.label) + 5, 0)
   const full = row.detail ? `${row.title} ${row.detail}` : row.title
   if (row.wrap || row.key === 'extra' || row.key === 'ask') {
     const stack = columns < 80 || controls > columns / 2

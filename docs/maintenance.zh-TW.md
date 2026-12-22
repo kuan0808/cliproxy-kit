@@ -46,14 +46,14 @@
 | Fable 的每週額度用完時，session 就停住 | [加入替代模型](configuration.zh-TW.md#替代模型)，並開啟 `upstream.claude.model-level-cooling`。只有通過驗證的主要請求才會自動換模型。 |
 | 用量的 `每週 Fable` 大多是 `首次讀數前已用` | 帳號第一次讀到 Fable 額度時已經用掉的部分，沒辦法依專案或 session 拆開；它會一直是一列，那幾天也一直畫斜線，直到那個帳號的 Fable 週額度重置。不用處理。 |
 | 帳本裡沒有 `每週 Fable` 的量表 | 按 **重新整理**，確認是否有讀取失敗。供應商下方若列出 Fable 沒有獨立額度，表示畫面中的帳號回報沒有另設 Fable 額度，Fable 用的是整週額度。沒有這段說明時，也可能是還沒讀到額度。詳見[額度讀取規則](architecture.md#reading-quota)。 |
-| fallback 規則寫著 `no account serves it` | 沒有任何啟用中的帳號登記了目標模型：登入方案有提供它的帳號，或改掉這條規則。`not checked` 表示 proxy 還沒列出帳號的模型，或有帳號一個模型也沒列。 |
+| fallback 規則寫著 `無可用帳號` | 沒有任何啟用中的帳號登記了目標模型：登入方案有提供它的帳號，或改掉這條規則。`尚未檢查` 表示 proxy 還沒列出帳號的模型，或有帳號一個模型也沒列。 |
 | Claude Code 顯示 `API error · Retrying`，附上 `quota-pilot: … retrying it now` | quota-pilot 讓請求留在 session 原本的帳號重試一次，保住 prompt 快取。重試有回應後這一輪就在原帳號繼續，失敗就由它寫的那個帳號接手。 |
-| 額度列顯示 `retrying it, 2m so far` | 重試也卡住了。按 Esc 再送一次，session 就會換帳號。 |
+| 額度列顯示 `正在重試 · 2 分鐘` | 重試也卡住了。按 Esc 再送一次，session 就會換帳號。 |
 | 額度列顯示 `尚未回應 · 下一輪可能使用 k•••` | 沒有回應之後的重試也沒有回應；你的下一則訊息很可能送到 k•••。不用做什麼。 |
 | 請求卡住好幾分鐘 | 經過 proxy 時，Claude Code 沒有等待第一個位元組的上限，只有請求逾時 `API_TIMEOUT_MS`（預設 600 秒）。設短一點能更早結束卡住的請求，但也會切掉大型冷啟動 prompt 比較慢的第一個回覆。按 Esc 再送一次會換帳號。 |
 | 連線中斷後，Claude Code 顯示 `API error · Retrying` 與 `503 auth_unavailable: quota-pilot: …`，而不是一個比較久的請求 | CLIProxyAPI 8.0.49 到 8.0.65 會直接結束 quota-pilot 留著要重試的請求，所以每次重試都由 Claude Code 自己送：把 CLIProxyAPI 更新到 8.0.66 以上。設成 `request-retry: 0` 時，proxy 完全不會跑重試輪次。 |
-| Account 卡片顯示 `暫停中 · 4 分鐘後重試` | 不用處理。帳號會在顯示的時間恢復，若先成功處理請求就會提早恢復。詳見 [session 何時換帳號](band.zh-TW.md#帳號失敗時)。 |
-| 切換提示附上 `switch back` | session 離開的帳號現在又能接手。按 `switch back` 換回去，快取還熱著時會先問；quota-pilot 不會自己把 session 換回去，因為新帳號的快取才是熱的。 |
+| 「帳號」卡片顯示 `暫停中 · 4 分鐘後重試` | 不用處理。帳號會在顯示的時間恢復，若先成功處理請求就會提早恢復。詳見 [session 何時換帳號](band.zh-TW.md#帳號失敗時)。 |
+| 切換提示附上「切回原帳號」 | session 離開的帳號現在又能接手。按「切回原帳號」就能換回去，快取還熱著時會先問；quota-pilot 不會自己把 session 換回去，因為新帳號的快取才是熱的。 |
 | 額度列顯示 `請求頻率受限 · 最早可於 14:20 重試` 或 `代理伺服器冷卻中 · 最早可於 14:20 重試` | proxy 暫時讓所有帳號休息。等到顯示的時間，或改用其他模型。 |
 | `quota-session switch` 顯示 `未套用`、`請選擇其他帳號` 或 `對話已變更，請重新確認` | 用 `show` 重新讀取 session 再選一次。session 會留在原帳號。 |
 | Codex 狀態列顯示 `Status line failed · /statusline` 或 `Status line unavailable · /statusline` | Codex 無法啟動或讀取這個服務：執行 `setup doctor`，它會說要修什麼，再到 `/statusline` 重新選 Quota Pilot。 |
