@@ -1393,8 +1393,9 @@ lives only in the saved state, as a hash of the scope ([Files](#files)); no snap
 pool or listing shows the scope or its hash.
 
 In Settings, **Claude extra usage** offers **Add rule** even with no rows. An empty field of a
-new rule, or the account a changed model emptied, says what to choose once it was left. **Save**
-then marks every empty field and goes to the first.
+new rule, or the account a changed model emptied, says what to choose once it was left. A press
+elsewhere leaves it only when the press ends, so nothing moves under the pointer. **Save** then
+marks every empty field and goes to the first.
 Models, accounts and clients show by name, with the end of the code only where two names are equal.
 Match the verified client reference from **Identify this client** or `quota-session identify`
 explicitly.

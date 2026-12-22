@@ -2134,6 +2134,65 @@ describe('Claude extra usage in Settings', () => {
     page.unmount();
   });
 
+  /** Presses the mouse on an element, which takes the focus, and lets go of it over another one. */
+  const pressDown = (page: Awaited<ReturnType<typeof openSettings>>, on: HTMLElement) =>
+    page.run(() => {
+      on.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      on.focus();
+    });
+  const release = (page: Awaited<ReturnType<typeof openSettings>>, over: HTMLElement) =>
+    page.run(() => over.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+
+  test('a press that leaves an empty field moves nothing before it ends, and then takes effect', async () => {
+    payerSupport = true;
+    const page = await openSettings();
+    await findPayers(page);
+    await page.run(() => byText(document, 'Add rule')!.click());
+    await settle(400);
+    const save = byText(document, 'Save')!;
+    const before = document.body.innerHTML;
+    await pressDown(page, save);
+    // An error or a button drawn now would move Save from under the pointer.
+    expect(document.body.innerHTML).toBe(before);
+    await release(page, save);
+    await page.run(() => save.click());
+    expect(marked()).toEqual([
+      ['0-model', 'Choose a model.'],
+      ['0-account_reference', 'Choose an account.'],
+      ['0-payer_scope', 'Choose a verified client.'],
+    ]);
+    expect(document.activeElement?.id).toBe(payer('model').id);
+
+    await page.run(() => byText(document, 'Discard')!.click());
+    await page.run(() => byText(document, 'Add rule')!.click());
+    await settle(400);
+    // Let go of elsewhere, the press clicks nothing: the field was left all the same.
+    await pressDown(page, byText(document, 'Save')!);
+    expect(marked()).toEqual([]);
+    await release(page, document.body);
+    await settle();
+    expect(marked()).toEqual([['0-model', 'Choose a model.']]);
+    page.unmount();
+  });
+
+  test('pressing Remove on the rule being filled in leaves the next rule unmarked', async () => {
+    payerSupport = true;
+    const page = await openSettings();
+    await findPayers(page);
+    await page.run(() => byText(document, 'Add rule')!.click());
+    await page.run(() => byText(document, 'Add rule')!.click());
+    await settle(400);
+    await page.run(() => payer('account_reference', 0).focus());
+    const remove = byText(document, 'Remove rule 1')!;
+    await pressDown(page, remove);
+    await release(page, remove);
+    await page.run(() => remove.click());
+    await settle(400);
+    expect(Boolean(payer('model', 1))).toBe(false);
+    expect(errorOf(payer('account_reference').id).invalid).toBe(false);
+    page.unmount();
+  });
+
   test.each(['saved', 'new'])(
     'a model change that empties the account of a %s rule marks it only once left or saved',
     async (kind) => {

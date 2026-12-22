@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { QuotaPilotPolicyProblem, QuotaPilotSnapshot } from '@/types';
@@ -56,10 +56,50 @@ function problemWords(t: TFunction, problem: QuotaPilotPolicyProblem, value: str
 }
 const addId = 'settings-payer-add';
 
+/** What ends a mouse press or a tap, besides letting go: its click, or what took it over. */
+const PRESS_ENDS = ['click', 'contextmenu', 'pointercancel', 'keydown'] as const;
+
+/**
+ * Marks a field as left: at once from the keyboard, but only once the press ended when a press took
+ * the focus. An error drawn during it would move the pressed button from under the pointer, and the
+ * press would do nothing. The click's own action finds the field already left.
+ */
+function useLeave(setWaiting: PolicyEditor['setWaiting']) {
+  const press = useRef({ down: false, left: [] as string[] });
+  useEffect(() => {
+    const start = () => {
+      press.current.down = true;
+    };
+    const end = () => {
+      const { left } = press.current;
+      press.current = { down: false, left: [] };
+      if (left.length) setWaiting((ids) => ids.filter((id) => !left.includes(id)));
+    };
+    // The click follows in the same task, unless the press was let go of elsewhere.
+    const release = () => window.setTimeout(end);
+    window.addEventListener('mousedown', start, true);
+    window.addEventListener('mouseup', release, true);
+    PRESS_ENDS.forEach((event) => window.addEventListener(event, end, true));
+    return () => {
+      window.removeEventListener('mousedown', start, true);
+      window.removeEventListener('mouseup', release, true);
+      PRESS_ENDS.forEach((event) => window.removeEventListener(event, end, true));
+    };
+  }, [setWaiting]);
+  return useCallback(
+    (id: string) => {
+      if (press.current.down) press.current.left.push(id);
+      else setWaiting((ids) => ids.filter((other) => other !== id));
+    },
+    [setWaiting]
+  );
+}
+
 export function PayerRules({ editor, snapshot, focus, problems }: Props) {
   const { t } = useTranslation();
   const rules = payerRules(editor.history!.draft);
   const [retry, setRetry] = useState(0);
+  const leave = useLeave(editor.setWaiting);
   const wanted = rules.length > 0;
   // A locked submission has its own readback status. Never infer activation from its draft.
   const running =
@@ -147,7 +187,7 @@ export function PayerRules({ editor, snapshot, focus, problems }: Props) {
               index={index}
               problems={problems}
               waiting={editor.waiting}
-              leave={(id) => editor.setWaiting((ids) => ids.filter((other) => other !== id))}
+              leave={leave}
               running={running}
               rule={rule}
               snapshot={snapshot}
