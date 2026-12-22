@@ -15,7 +15,7 @@ import type {
 import { snapshotAgeParts } from './ledgerModel';
 import type { LedgerPick } from './pickModel';
 import { DAY_MS } from './timelineModel';
-import { formatDayTime, formatTime, kindLabel, modelName } from './usageFormat';
+import { formatDayTime, formatPercent, formatTime, kindLabel, modelName } from './usageFormat';
 import { moveWhy } from './usageEvents';
 
 /** An instant as the Ledger gives a reset: how long from now within a day, the day beyond. */
@@ -133,7 +133,12 @@ export function rankParts(
       if (params.listed_position)
         return [t('quota_ledger.pick_rank_listed', { position: params.listed_position })];
       if (params.left_percent && params.window)
-        return [t('quota_ledger.pick_rank_left', { quota, left: params.left_percent })];
+        return [
+          t('quota_ledger.pick_rank_left', {
+            quota,
+            left: formatPercent(params.left_percent, locale),
+          }),
+        ];
       const reset = instant(params.reset_at);
       if (!params.window) break;
       const ready =
@@ -159,7 +164,10 @@ export function rankParts(
     case 'five_hour_low':
       if (!params.window) break;
       return withBack(
-        t('quota_ledger.pick_rank_low', { quota, floor: params.floor_percent ?? '' })
+        t('quota_ledger.pick_rank_low', {
+          quota,
+          floor: formatPercent(params.floor_percent, locale),
+        })
       );
     case 'used_up':
       if (!params.window) break;
@@ -357,7 +365,7 @@ function orderWhy(
     return t('quota_ledger.pick_why_tie_reset', {
       account: name(chosen),
       runner: name(runnerUp),
-      left: mine.left_percent,
+      left: formatPercent(mine.left_percent, locale),
       when: whenText(reset, now, locale),
     });
   if (mine.listed_position && mine.listed_position !== theirs.listed_position)
@@ -375,16 +383,16 @@ function orderWhy(
     return theirs.window === mine.window
       ? t('quota_ledger.pick_why_more_left', {
           quota,
-          left: mine.left_percent,
+          left: formatPercent(mine.left_percent, locale),
           runner: name(runnerUp),
-          runnerLeft: theirs.left_percent,
+          runnerLeft: formatPercent(theirs.left_percent, locale),
         })
       : t('quota_ledger.pick_why_more_left_other', {
           quota,
-          left: mine.left_percent,
+          left: formatPercent(mine.left_percent, locale),
           runner: name(runnerUp),
           runnerQuota: quotaOf(t, theirs.window ?? '', locale),
-          runnerLeft: theirs.left_percent,
+          runnerLeft: formatPercent(theirs.left_percent, locale),
         });
   }
   return null;

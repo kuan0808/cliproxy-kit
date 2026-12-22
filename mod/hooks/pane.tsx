@@ -4,7 +4,7 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
 import { translate, duration, cells, linesOf, windowName, type Locale } from './copy'
-import { fmtDuration, missingText, planLabel, restingNow, sevIn, type Palette, type SessionAccount } from './logic'
+import { fmtDuration, fmtPercent, missingText, planLabel, restingNow, sevIn, type Palette, type SessionAccount } from './logic'
 import { meterCaption, meterOf, usedPercent, type SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
@@ -147,7 +147,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       const how = after ? ` · ${t('stops after step {0}', after)}` : offer === 'offered' ? ` · ${t('your choice in the band')}` : offer === 'used_up' ? ` · ${t('used up')}` : stop ? ` · ${reason[stop] ?? t('unavailable')}` : ''
       return [i === 0 ? usedUp(from) : '', `${i + 1}. ${model} (${title(provider)})${how}`]
     })),
-    [t('New sessions avoid'), t('accounts that have used over {0}% of their 5-hour quota', 100 - snap.config.min_five_hour_left_percent)],
+    [t('New sessions avoid'), t('accounts that have used over {0}% of their 5-hour quota', fmtPercent(100 - snap.config.min_five_hour_left_percent, locale))],
   ]
   return { rows, items: items.map(([label, value]) => ({ label, value })) }
 }

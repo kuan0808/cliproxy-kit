@@ -9,7 +9,7 @@ On 2026-12-21 all 12 top-level `TestStop` controls passed against the pinned 8.0
 on macOS with synthetic loopback traffic only and external sockets denied. These cover
 interception, first pick, retries, streaming, concurrent requests, guard loss, cancellation,
 expiry and manual recovery. A separate model [preflight](architecture.md#stop-reasons)
-warns before a conversation without submitting it. These controls add no client qualification.
+warns before a session without submitting it. These controls add no client qualification.
 The real-client observations below retain their original dates.
 
 ## What the clients did

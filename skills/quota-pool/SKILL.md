@@ -11,7 +11,7 @@ description: Check available quota readings for a model, with the quota-pool CLI
 For example, `quota-pool --model 'claude-opus-5-5' --floor 25` checks the week.
 Repeat `--model` for each requested model. Name the model and window with every result.
 
-## Before starting a conversation
+## Before starting a session
 
 Read each model's optional `stop` in either schema. For `all_resting`, or
 `mixed` with `counts.resting`, report that starting now may still use a resting account. For

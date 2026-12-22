@@ -85,7 +85,7 @@ turn.
 
 Mint a client reference on correlated Claude main success, independently of any payer rule.
 Reveal it on demand so the owner can match the first rule without guessing from timestamps.
-A preference binds the accepted owner, canonical conversation, boot, generation, literal model,
+A preference binds the accepted owner, canonical session, boot, generation, literal model,
 target and nonce. Cancellation must name that exact pending choice. Both use the same command
 history on the band and terminal. Switching accounts grants no authority.
 

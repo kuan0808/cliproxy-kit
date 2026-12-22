@@ -16,6 +16,12 @@ const decimals = (n: number, digits: number, locale?: string) =>
     useGrouping: false,
   });
 
+/** "30", "12.5", "12,5" in Russian: a percentage as the plugin gives it; '' without one. */
+export const formatPercent = (percent: string | number | undefined, locale?: string) =>
+  percent === undefined || percent === ''
+    ? ''
+    : Number(percent).toLocaleString(locale, { maximumFractionDigits: 2 });
+
 /** "<0.1%", "4.2%", "52%": a share with one decimal while it is small. */
 export function formatShare(fraction: number, locale?: string): string {
   const pct = fraction * 100;

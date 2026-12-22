@@ -807,6 +807,48 @@ describe('the account order in words', () => {
       await i18n.changeLanguage('en');
     }
   });
+
+  test('a percentage with hundredths has the reader’s decimal mark', async () => {
+    const most = (window: string, left_percent: string) => ({
+      order_by: 'most_left',
+      window,
+      left_percent,
+    });
+    const same = ordered(most('5h', '63.37'), most('5h', '26.5'));
+    const other = ordered(most('5h', '63.37'), most('7d', '26.5'));
+    const tied = ordered(
+      { ...most('7d', '50.25'), order_reset_at: '2026-10-05T00:00:00Z' },
+      { ...most('7d', '50.25'), tie: 'reset' }
+    );
+    const low = (floor: Record<string, string>) => ({
+      ...same.preview.rows[1],
+      reasonCode: 'five_hour_low',
+      params: { window: '5h', ...floor },
+      backAtMs: null,
+    });
+    expect(text(ledger(buildLedgerPick(same)))).toContain('5-hour quota: 26.5% left');
+    expect(why(same)).toContain('5-hour quota has 63.37% left, more than a•••’s 26.5%.');
+    expect(rankText(i18n.t, low({ floor_percent: '12.5' }), NOW_MS, 'en')).toBe(
+      '5-hour quota below the 12.5% floor'
+    );
+    await i18n.changeLanguage('ru');
+    try {
+      expect(text(ledger(buildLedgerPick(same)))).toContain('Квота «5 часов»: осталось 26,5%');
+      expect(why(same)).toContain(
+        'Квота «5 часов»: осталось 63,37%, больше, чем у a••• (26,5%).'
+      );
+      expect(why(other)).toContain(
+        'Квота «5 часов»: осталось 63,37%, больше, чем у a••• (Квота «Неделя»: 26,5%).'
+      );
+      expect(why(tied)).toContain('У b••• и a••• осталось по 50,25%;');
+      expect(rankText(i18n.t, low({ floor_percent: '12.5' }), NOW_MS, 'ru')).toBe(
+        'Квота «5 часов»: ниже порога 12,5%'
+      );
+      expect(rankText(i18n.t, low({}), NOW_MS, 'ru')).toBe('Квота «5 часов»: ниже порога %');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
 });
 
 describe('the Ledger around the pick', () => {

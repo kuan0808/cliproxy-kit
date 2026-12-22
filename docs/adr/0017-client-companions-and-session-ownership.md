@@ -59,7 +59,7 @@ commit a stale success. A choice in the band affects future requests only.
 ## Client readings
 
 Show actual service separately from the next selection when they differ. A terminal switch
-binds its confirmation to the boot, conversation, generation, account and model. Correlate
+binds its confirmation to the boot, session, generation, account and model. Correlate
 the receipt and resulting selection before reporting success. An uncertain delivery requires
 a new read. A footer can retain stale data only for a transient failure in the same thread,
 proxy and principal. Invalid replies, rejected keys and lost ownership clear the account.

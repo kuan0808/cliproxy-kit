@@ -24,7 +24,7 @@ import { keepInPlace } from '../keepInPlace';
 import { searchText } from '../searchText';
 import { settingsNotice } from '../settingsNotice';
 import * as drafts from '../settingsDraft';
-import { failureText, modelName } from '../usageFormat';
+import { failureText, formatPercent, modelName } from '../usageFormat';
 import { References } from './QuotaPick';
 import {
   amount,
@@ -349,7 +349,10 @@ export function QuotaSettings({
         editor.schema?.active.effective && (
           <p className={styles.summary}>
             {t('quota_settings.running_summary', {
-              floor: editor.schema.active.effective.min_five_hour_left_percent,
+              floor: formatPercent(
+                editor.schema.active.effective.min_five_hour_left_percent,
+                i18n.resolvedLanguage
+              ),
               minutes: editor.schema.active.effective.idle_poll_minutes,
             })}
           </p>

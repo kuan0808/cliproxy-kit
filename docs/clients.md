@@ -27,7 +27,7 @@ a week. Management access is separate.
 quota-pool --model claude-opus-5-5 --floor 15
 ```
 
-Before starting a conversation, check `models[].stop`. For `all_resting`, or `mixed` with `counts.resting`, consider waiting
+Before starting a session, check `models[].stop`. For `all_resting`, or `mixed` with `counts.resting`, consider waiting
 until `retry_at`, or check again later if absent. This read may refresh quota. It sends no
 model request and cannot prevent another client from using a resting account.
 

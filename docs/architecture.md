@@ -1112,7 +1112,7 @@ anything else answers 400. The command is transport only; `quota-pool --help` de
 environment and exit codes. Why a client key, and why a read may poll:
 [ADR-0011](adr/0011-an-agent-reads-the-pool-with-a-client-key.md).
 
-Both schemas include `models[].stop` for the named model before a new conversation.
+Both schemas include `models[].stop` for the named model before a new session.
 It is the [preflight](#stop-reasons) for that model's serving set, independent of a floor or
 replacement. Null gives no warning or guarantee, including across multiple providers or
 incomplete registration. A pool read may refresh quota but never submits a model request.
@@ -1657,7 +1657,7 @@ if a manual rule covers every named model on the same verified account for that 
 The plugin checks the last joined main request, the serving registry for that model and fresh
 readings. Unrelated seats do not veto the offer. A prior automatic replacement, or a turn it
 yielded, can establish the observed original literal for a new native turn. Its rewritten pick
-cannot use the choice. A conversation whose next turn goes to another provider gets
+cannot use the choice. A session whose next turn goes to another provider gets
 `extra_other_provider`.
 
 Both owned surfaces carry `extra_usage` and `cancel_preference`. Send the canonical Claude
@@ -1668,7 +1668,7 @@ Only the owner with the accepted scope and correlated main success can act. A ne
 supersedes the previous one. Cancellation and reservation use the same lock. A late cancellation
 cannot affect another choice. Switch has no payer authority.
 
-Match the receipt to the command, boot and conversation. A rejected receipt echoes the command's
+Match the receipt to the command, boot and session. A rejected receipt echoes the command's
 `action`, `account`, `model` and `choice_id`, even when the owner check refuses it, so both
 surfaces say **Not applied** with the reason. A preference whose offer changed after the read
 is rejected with the offer's own reason; `invalid_command` means the model changed. Only a

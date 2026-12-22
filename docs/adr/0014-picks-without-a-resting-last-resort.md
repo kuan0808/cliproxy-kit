@@ -32,7 +32,7 @@ host's and client's own retry budgets intact.
 
 ## Read-only preflight
 
-Before a new conversation, check the chosen model in the Ledger or the pool. Use
+Before a new session, check the chosen model in the Ledger or the pool. Use
 the same [advisory](../architecture.md#stop-reasons) in the draft preview, band and
 owned session. The check submits no inference request and cannot stop other clients.
 

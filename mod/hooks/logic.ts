@@ -83,6 +83,9 @@ const DAY = 24 * HOUR
 /** A figure with the reader's decimal mark: only Russian writes a comma. */
 const decimal = (figure: string, locale?: Locale) => (locale === 'ru' ? figure.replace('.', ',') : figure)
 
+/** "90", "12.5", "12,5" in Russian: a percentage with two decimals at most. */
+export const fmtPercent = (percent: number, locale?: Locale) => decimal(String(Number(percent.toFixed(2))), locale)
+
 /** "412k", "1.2M", "1M", "830". */
 export function fmtTokens(n: number, locale?: Locale): string {
   if (n >= 1_000_000) return decimal(`${Number((n / 1_000_000).toFixed(1))}M`, locale)

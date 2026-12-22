@@ -1693,6 +1693,21 @@ describe('Quota and waiting names each problem at its field and writes nothing (
     page.unmount();
   });
 
+  test('the running floor has the reader’s decimal mark', async () => {
+    const floor = running.min_five_hour_left_percent;
+    running.min_five_hour_left_percent = 12.5;
+    const page = await openSettings();
+    try {
+      expect(document.body.textContent).toContain('Running · 12.5% floor');
+      await act(() => i18n.changeLanguage('ru'));
+      expect(document.body.textContent).toContain('В работе · порог 12,5%');
+    } finally {
+      page.unmount();
+      running.min_five_hour_left_percent = floor;
+      await i18n.changeLanguage('en');
+    }
+  });
+
   test('restoring defaults stages the whole policy and keeps the page’s own preferences', async () => {
     const page = await openLimits();
     await page.run(() => type(POLL, '17'));

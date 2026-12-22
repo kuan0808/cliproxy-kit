@@ -4,7 +4,7 @@ status: accepted
 
 # Run a replacement as a session route
 
-A replacement changes the model for a conversation. Keep it separate from switching
+A replacement changes the model for a session. Keep it separate from switching
 accounts on the same model. Record what the session requested and what actually served
 the turn. That lets the band explain the route and lets Usage count the attempt once
 on its serving provider.

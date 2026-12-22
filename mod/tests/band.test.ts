@@ -1154,6 +1154,23 @@ for (const [lang, any, family, one, ask] of [
   })
 }
 
+for (const [lang, floor, said] of [
+  ['en', 12.5, 'accounts that have used over 87.5% of their 5-hour quota'],
+  ['en', 99.99, 'accounts that have used over 0.01% of their 5-hour quota'],
+  ['zh-TW', 12.5, '5 小時額度已用超過 87.5% 的帳號'],
+  ['ru', 12.5, 'аккаунты с расходом более 87,5% за 5 ч'],
+] as const) {
+  test(`the quota pane says in ${lang} what a floor of ${floor}% avoids, with the reader's decimal mark`, async ($, on) => {
+    stubSession(on, { ...SNAP, config: { ...SNAP.config, min_five_hour_left_percent: floor } }, { ...LOCAL_ENV, LANG: lang })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    for (const surface of ['terminal', 'desktop'] as const) {
+      const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT } as never)
+      expect(await pane.findAll({ text: said }), surface).not.toHaveLength(0)
+      await pane.unmount()
+    }
+  })
+}
+
 for (const [lang, title, settings, opened, writing, quota, handoff, from] of [
   ['en', 'Accounts and quota', 'quota-band settings', 'Quota pane opened.', 'Writing the handoff note…', /^Show proxy accounts, 5-hour and weekly quota windows, and fallback routes$/, /^Hand off to a new session: a note on this one is saved/, 'Continue from this handoff note (saved at PATH):'],
   ['zh-TW', '帳號與額度', 'quota-band 設定', '已開啟額度面板。', '正在撰寫摘要…', /^顯示 proxy 帳號、5 小時與每週額度，以及替代模型順序$/, /^交接到新對話：/, '請從這份交接摘要繼續（儲存於 PATH）：'],
