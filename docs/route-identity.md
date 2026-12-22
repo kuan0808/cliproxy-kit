@@ -163,10 +163,11 @@ their owner and session checks.
 The plugin now ships both for the automatic extra usage preference
 ([Payer rules](architecture.md#payer-rules)). A pick joins the request it serves by the P2 rule,
 with the same caller scope and generation too, and carries the request facts interception read;
-the selector is minted at interception and its association saved as a hash in `state.json`. The
+the selector is minted at interception and its association saved as a hash in the
+[saved state](architecture.md#files). The
 P3 test checks that no caller scope or key appears in any snapshot, usage view, timeline, band,
 pool, export, listing, error or file, and
-[the core tests](../plugin/core/extra_test.go) that the hash appears in the state file alone.
+[the core tests](../plugin/core/extra_test.go) that the hash appears in the saved state alone.
 [The preference's acceptance tests](../plugin/extra_preference_test.go) run through the same
 service: on 8.1.23 an automatic rule serves the turn on its account alone, and on 8.0.66 to 8.0.69
 every pick is unjoined and the turn runs as before.

@@ -1351,7 +1351,7 @@ A selector is minted after a correlated, authenticated Claude main success and l
 first, with no label, since the host's client keys carry none. A selector matches only the scope it
 was minted for: a rotated key mints a new one and leaves rules naming the old one inactive
 (`scope_mismatch`), and a selector this store never minted is `unknown_selector`. The association
-lives only in `state.json`, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
+lives only in the saved state, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
 pool or listing shows the scope or its hash.
 
 In Settings, **Claude extra usage** offers **Add rule** even with no rows. Match the verified
