@@ -367,7 +367,7 @@ func weeklyViewKind(kind string) bool {
 // has none (covers), or nothing where it should have told (lost).
 type pollCoverage struct {
 	keyed  map[string]bool            // Claude: the kinds it names; false for one it names illegibly
-	slots  map[string]map[string]bool // Codex: by family, "" for the shared limits, the slots it tells of legibly
+	slots  map[string]map[string]bool // Codex: by family, "" for the shared limits, the slots it names; false for one it names illegibly
 	listed bool                       // it lists every other limit the account has
 	broken bool                       // it lists some, but not all can be told
 }
@@ -403,6 +403,25 @@ func (p *pollCoverage) lost(w Window) bool {
 	return !p.covers(w)
 }
 
+// word is what the answer says of a limit of wordKeys, before any figure it gives: that the account
+// has none, limitLost for one told of illegibly, "" for one it leaves out.
+func (p *pollCoverage) word(key string) string {
+	legible, named := p.slots[""][key]
+	if p.keyed != nil {
+		legible, named = p.keyed[key]
+		if !named && !slices.Contains(claudeKeyedKinds, key) {
+			legible, named = p.listed, p.listed || p.broken
+		}
+	}
+	switch {
+	case !named:
+		return ""
+	case legible:
+		return limitNone
+	}
+	return limitLost
+}
+
 func claudeReset(raw any) (time.Time, bool) {
 	if raw == nil {
 		return time.Time{}, true
@@ -429,14 +448,14 @@ func number(raw any) (float64, bool) {
 }
 
 // usageWindows reads the limits a usage answer gives a figure for. One that gives none and rules
-// out none of the limits it always names says nothing, and has no coverage.
-func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollCoverage) {
+// out none of the limits it always names is not readable.
+func usageWindows(provider string, body []byte, now time.Time) (windows []Window, coverage *pollCoverage, readable bool) {
 	// Numbers stay as written, so that one too large to hold costs only its own limit.
 	var doc map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	if !json.Valid(body) || decoder.Decode(&doc) != nil {
-		return nil, nil
+		return nil, &pollCoverage{}, false
 	}
 	switch provider {
 	case "claude":
@@ -444,10 +463,10 @@ func usageWindows(provider string, body []byte, now time.Time) ([]Window, *pollC
 	case "codex":
 		return codexUsage(doc, now.UTC())
 	}
-	return nil, nil
+	return nil, &pollCoverage{}, false
 }
 
-func claudeUsageWindows(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
+func claudeUsageWindows(doc map[string]any, now time.Time) ([]Window, *pollCoverage, bool) {
 	coverage := &pollCoverage{keyed: make(map[string]bool)}
 	var out []Window
 	says := false
@@ -496,14 +515,11 @@ func claudeUsageWindows(doc map[string]any, now time.Time) ([]Window, *pollCover
 		read(kind, row, "percent")
 	}
 	coverage.listed = listed && !coverage.broken
-	if !says && len(out) == 0 {
-		return nil, nil
-	}
-	return out, coverage
+	return out, coverage, says || len(out) > 0
 }
 
 // Additional limits are independent of the shared slots, even at the same duration.
-func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
+func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage, bool) {
 	coverage := &pollCoverage{slots: make(map[string]map[string]bool)}
 	var out []Window
 	readSlot := func(raw any, slot, family string) bool {
@@ -539,8 +555,9 @@ func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
 		limits, _ := raw.(map[string]any)
 		legible := make(map[string]bool)
 		for _, slot := range []string{"primary", "secondary"} {
-			raw, named := limits[slot+"_window"]
-			legible[slot] = named && (raw == nil || readSlot(raw, slot, family))
+			if raw, named := limits[slot+"_window"]; named {
+				legible[slot] = raw == nil || readSlot(raw, slot, family)
+			}
 		}
 		coverage.slots[family] = legible
 	}
@@ -572,10 +589,7 @@ func codexUsage(doc map[string]any, now time.Time) ([]Window, *pollCoverage) {
 	for family := range coverage.slots {
 		says = says || coverage.covers(Window{Family: family})
 	}
-	if !says {
-		return nil, nil
-	}
-	return out, coverage
+	return out, coverage, says
 }
 
 var familyName = regexp.MustCompile(`^[a-z0-9][a-z0-9_. -]{0,63}$`)

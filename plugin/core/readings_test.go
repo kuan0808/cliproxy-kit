@@ -1469,6 +1469,9 @@ func TestAnUnreadSharedCodexLimitLeavesTheAccountUnknown(t *testing.T) {
 		{"another length used up, then left out", []step{poll("100/28800", week), poll("", week)}, unknown},
 		{"another length used up, then bad in headers", []step{poll("100/28800", week), header("NaN/480", "20/10080")}, unknown},
 		{"an unreadable answer, then headers of the week alone", []step{poll("100/28800", week), raw(`{}`), header("", "20/10080")}, unknown},
+		{"an unreadable answer with a bad slot, then headers of the week alone", []step{raw("{" + codexSlots(bad, `"20"/604800`) + "}"), header("", "20/10080")}, unknown},
+		{"a slot ruled out, then bad", []step{poll("null", week), poll(bad, week)}, unknown},
+		{"a week alone, then an unreadable answer", []step{poll(week, "null"), raw(`{}`)}, unknown},
 		{"a bad slot beside a used-up week", []step{poll(bad, "100/604800")}, exhausted},
 		{"kept over a restart", []step{poll(bad, week), restart}, unknown},
 		{"kept over headers that do not name it", []step{poll(bad, week), header("", "21/10080")}, unknown},
@@ -1477,6 +1480,10 @@ func TestAnUnreadSharedCodexLimitLeavesTheAccountUnknown(t *testing.T) {
 		{"read by headers", []step{poll(bad, week), header("10/300", "")}, healthy},
 		{"bad in headers, read by the next answer", []step{header("NaN/300", "20/10080"), poll("10/18000", week)}, healthy},
 		{"ruled out", []step{poll(bad, week), poll("null", week)}, healthy},
+		{"a slot ruled out, then left out", []step{poll(week, "null"), poll(week, "")}, healthy},
+		{"a slot ruled out, an unreadable answer, then headers without it", []step{poll(week, "null"), raw(`{}`), header("20/10080", "")}, healthy},
+		{"a slot ruled out, an unreadable answer, then headers with it empty", []step{poll(week, "null"), raw(`{}`), header("20/10080", "0/0")}, healthy},
+		{"a slot never told of, an unreadable answer, then headers without it", []step{raw(`{}`), header("20/10080", "")}, healthy},
 		{"read after a restart", []step{poll(bad, week), restart, poll("10/18000", week)}, healthy},
 
 		{"a bad family", []step{raw("{" + codexSlots("null", week) + `,"additional_rate_limits":[{"limit_name":"Astra","rate_limit":{}}]}`)}, healthy},
@@ -1495,6 +1502,128 @@ func TestAnUnreadSharedCodexLimitLeavesTheAccountUnknown(t *testing.T) {
 				t.Errorf("got %s, want %s with %s", got, tc.want, limitsOf(s, "codex"))
 			}
 		})
+	}
+}
+
+// claudeVerdict is the health of model over the sign-ins that serve it, then how sign-in a ranks.
+func claudeVerdict(s *State, model string) string {
+	snap := s.BuildForModel("claude", model, "")
+	for _, row := range snap.Preview.Rows {
+		if row.AuthID == "a" {
+			return strings.TrimSpace(fmt.Sprintf("%s, %s %s", snap.Serving.Health, row.ReasonCode, row.Params["window"]))
+		}
+	}
+	return snap.Serving.Health + ", not ranked"
+}
+
+func serveClaude(s *State, ids ...string) {
+	var accounts []CredInfo
+	var registered []Registered
+	for _, id := range ids {
+		accounts = append(accounts, CredInfo{ID: id, Provider: "claude"})
+		registered = append(registered, Registered{ID: id, Provider: "claude", Models: []string{fable, opus, "claude-sonnet-5-5"}})
+	}
+	s.UpdateInventory(accounts)
+	s.UpdateRegistry(registered)
+}
+
+const claudeShared = `{"five_hour":{"utilization":10},"seven_day":{"utilization":20}`
+
+// claudeFable is a usage answer whose list holds Fable's own week with this use, as JSON.
+func claudeFable(used string) string {
+	return claudeShared + `,"limits":[{"kind":"weekly_scoped","percent":` + used + `,"scope":{"model":{"display_name":"Fable"}}}]}`
+}
+
+// A model's own Claude week an answer told of illegibly can be the one used up: the account is
+// unknown for that model alone, until that week is read or ruled out.
+func TestAnUnreadClaudeModelWeekLeavesTheAccountUnknownForThatModel(t *testing.T) {
+	const (
+		sonnet = "claude-sonnet-5-5"
+		oi     = "Anthropic-Ratelimit-Unified-7d_oi-Utilization"
+		week   = "healthy, ready 7d"
+		own    = "healthy, ready 7d_fable"
+		unread = "unknown, quota_unknown 7d_fable"
+	)
+	type answer struct {
+		body    string
+		headers map[string]string
+	}
+	poll := func(body string) answer { return answer{body: body} }
+	header := func(extra ...string) answer {
+		h := map[string]string{"Anthropic-Ratelimit-Unified-5h-Utilization": ".1", "Anthropic-Ratelimit-Unified-7d-Utilization": ".2"}
+		for i := 0; i < len(extra); i += 2 {
+			h[extra[i]] = extra[i+1]
+		}
+		return answer{headers: h}
+	}
+	restart := answer{}
+	bad := poll(claudeFable(`"100"`))
+	for _, tc := range []struct {
+		name, model string
+		answers     []answer
+		want        string
+	}{
+		{"a bad figure", fable, []answer{bad}, unread},
+		{"a row without its model", fable, []answer{poll(claudeShared + `,"limits":[{"kind":"weekly_scoped","percent":100,"scope":{}}]}`)}, unread},
+		{"no list of rows", fable, []answer{poll(claudeShared + `,"limits":0}`)}, unread},
+		{"a bad header", fable, []answer{header(oi, "NaN")}, unread},
+		{"a bad Opus week", opus, []answer{poll(claudeShared + `,"seven_day_opus":{"utilization":"100"}}`)}, "unknown, quota_unknown 7d_opus"},
+		{"a bad Sonnet week", sonnet, []answer{poll(claudeShared + `,"seven_day_sonnet":[]}`)}, "unknown, quota_unknown 7d_sonnet"},
+		{"a bad Opus header", opus, []answer{header("Anthropic-Ratelimit-Unified-7d_opus-Utilization", "-1")}, "unknown, quota_unknown 7d_opus"},
+		{"ruled out, then bad", fable, []answer{poll(claudeShared + `,"limits":[]}`), bad}, unread},
+		{"an unreadable answer with a bad figure, then headers without it", fable, []answer{poll(`{"limits":[{"kind":"weekly_scoped","percent":"100","scope":{"model":{"display_name":"Fable"}}}]}`), header()}, unread},
+		{"kept over an answer that does not name it", fable, []answer{bad, poll(claudeShared + `}`)}, unread},
+		{"kept over a restart", fable, []answer{bad, restart}, unread},
+		{"a bad figure beside a used-up week", fable, []answer{poll(strings.Replace(claudeFable(`"100"`), ":20}", ":100}", 1))}, "exhausted, used_up 7d"},
+
+		{"another model", opus, []answer{bad}, week},
+		{"never told of", fable, []answer{poll(claudeShared + `}`)}, week},
+		{"never told of, an unreadable answer, then headers", fable, []answer{poll(claudeShared + `}`), poll(`{}`), header()}, week},
+		{"read by the next answer", fable, []answer{bad, poll(claudeFable("40"))}, own},
+		{"read by headers", fable, []answer{bad, header(oi, ".4")}, own},
+		{"bad in headers, read by the next answer", fable, []answer{header(oi, "NaN"), poll(claudeFable("40"))}, own},
+		{"ruled out", fable, []answer{bad, poll(claudeShared + `,"limits":[]}`)}, week},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			serveClaude(s, "a")
+			for _, a := range tc.answers {
+				switch {
+				case a.headers != nil:
+					h := http.Header{}
+					for name, value := range a.headers {
+						h.Set(name, value)
+					}
+					s.Observe(Usage{AuthID: "a", Provider: "claude", RequestedAt: c.t, ResponseHeader: h})
+				case a.body != "":
+					s.ReadUsage("a", "claude", []byte(a.body), c.t)
+				default:
+					s = reloadReadings(t, s, c)
+					serveClaude(s, "a")
+				}
+				c.add(time.Minute)
+			}
+			if got := claudeVerdict(s, tc.model); got != tc.want {
+				t.Errorf("got %s, want %s with %s", got, tc.want, limitsOf(s, "claude"))
+			}
+		})
+	}
+}
+
+func TestDuplicateSignInsShareAnUnreadClaudeModelWeek(t *testing.T) {
+	s, c := newTestState()
+	serveClaude(s, "a", "b")
+	for _, id := range []string{"a", "b"} {
+		s.SetIdentity(id, "claude:23456789-2345-4234-8234-bcdef0123456/12345678-1234-4123-8123-abcdef012345")
+	}
+	for _, step := range []struct{ id, used, want string }{
+		{"a", `"100"`, "unknown"}, {"b", "40", "healthy"}, {"a", `"100"`, "unknown"}, {"a", "41", "healthy"},
+	} {
+		s.ReadUsage(step.id, "claude", []byte(claudeFable(step.used)), c.t)
+		if v := s.BuildForModel("claude", fable, "").Serving; v.Accounts != 1 || v.Health != step.want {
+			t.Errorf("%s reads %s: %+v, want %s", step.id, step.used, v, step.want)
+		}
+		c.add(time.Minute)
 	}
 }
 

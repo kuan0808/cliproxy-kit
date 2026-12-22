@@ -75,17 +75,17 @@ func TestTheFableWindowIsReadFromTheUsageEndpoint(t *testing.T) {
 			{"kind":"weekly_scoped","group":"weekly","percent":12,"resets_at":"2026-11-14T00:00:00+00:00","scope":{"model":{"display_name":"Fable"}},"severity":"normal","is_active":false},
 			{"kind":"weekly_scoped","group":"weekly","percent":3,"resets_at":null,"scope":{"surface":{"display_name":"Cowork"}},"severity":"normal","is_active":false}
 		]}`)
-	ws, coverage := usageWindows("claude", body, now)
+	ws, coverage, readable := usageWindows("claude", body, now)
 	got := map[string]Window{}
 	for _, w := range ws {
 		got[w.Kind] = w
 	}
 	fable := got["7d_fable"]
-	if coverage == nil || !coverage.listed || len(got) != 2 || fable.Remaining != 0.88 || !fable.ResetAt.Equal(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)) {
+	if !readable || !coverage.listed || len(got) != 2 || fable.Remaining != 0.88 || !fable.ResetAt.Equal(time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("windows = %+v coverage %+v", got, coverage)
 	}
 	// An answer without `limits` says nothing of a model's own window.
-	if _, coverage = usageWindows("claude", []byte(`{"seven_day":{"utilization":40}}`), now); coverage == nil || coverage.listed {
+	if _, coverage, readable = usageWindows("claude", []byte(`{"seven_day":{"utilization":40}}`), now); !readable || coverage.listed {
 		t.Fatalf("a reading without limits: coverage %+v", coverage)
 	}
 	for name, kind := range map[string]string{"Fable": "7d_fable", "Claude Fable 5.2": "7d_fable", "Sonnet": "7d_sonnet", "Mythos Preview": "7d_mythos_preview"} {

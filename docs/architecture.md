@@ -510,12 +510,14 @@ family cannot carry is a limit of its own that is not shown. Two entries of one 
 usage answer make that family illegible. In headers, where a WebSocket turn can spell a family two
 ways, the later reset stands, then the higher use, and two different lengths make it illegible.
 
-A shared Codex limit lost this way leaves its account's quota unknown, whatever the limits beside it
-say, unless one of those is used up. That outlasts a restart and ends when an answer reads that
-slot or rules it out.
+A limit lost this way leaves its account's quota unknown, whatever the limits beside it say, unless
+one of those is used up: a shared Codex limit for every model, a Claude model's own week for that
+model alone. That outlasts a restart and ends when an answer reads the limit or rules it out. A
+Codex slot an answer ruled out is not lost when a later one leaves it out.
 
 An answer that gives no figure and withdraws no window it always names is `unreadable`: every last
-reading and the Codex credits stay, marked stale. Transport errors and HTTP failures leave those
+reading and the Codex credits stay, marked stale. It loses only those limits and the ones it gives
+illegibly. Transport errors and HTTP failures leave those
 readings to age from their original timestamps. A late response cannot replace or withdraw a newer
 observation. Everything else it tells still counts.
 
@@ -1282,7 +1284,8 @@ duplicate keys and compiles the policy with the [schema](../plugin/policy/schema
 The loader, `go run ./cmd/check-policy` in `plugin/`, validation and preview use the same
 compiler. The checker reads a plugin stanza on standard input. A field outside the schema
 inside `policy` is an error. A sibling of `policy` belongs to the host and stays outside the
-revision. The floor takes hundredths of a percent, such as 31.25, and the polling interval
+revision. A YAML merge key beside `policy` is rejected, because a merge could bring in a policy the
+stanza does not show. The floor takes hundredths of a percent, such as 31.25, and the polling interval
 takes whole minutes from 1 to 1,440, such as 90.
 
 The compiler supplies defaults and hashes canonical JSON with SHA-256. Array order matters,

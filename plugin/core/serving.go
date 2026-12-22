@@ -250,11 +250,7 @@ func combinedLimits(group []*Cred, provider, model string, now time.Time) *Cred 
 		if c.planAt.After(combined.planAt) {
 			combined.planAt = c.planAt
 		}
-		for slot, r := range c.slots {
-			if r.Lost || !r.At.Equal(combined.slots[slot].At) {
-				combined.noteSlot(slot, r.At, r.Lost)
-			}
-		}
+		combined.joinWords(c)
 		for kind := range c.Absent {
 			if provider != "codex" || latest == nil || !c.pollAt.Before(latest.pollAt) {
 				combined.Absent[kind] = true

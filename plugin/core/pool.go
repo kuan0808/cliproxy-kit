@@ -408,7 +408,9 @@ func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, n
 // account of the provider holds k.
 func (s *State) weeklyLocked(group []*Cred, k string, inPool bool, now time.Time) (float64, string, time.Time, bool) {
 	holds, absent := false, false
+	account := &Cred{}
 	for _, c := range group {
+		account.joinWords(c)
 		_, held := c.Windows[k]
 		holds, absent = holds || k != "" && held, absent || k != "" && !held && c.Absent[k]
 	}
@@ -466,8 +468,8 @@ func (s *State) weeklyLocked(group []*Cred, k string, inPool bool, now time.Time
 	case len(zeros) > 0:
 		z := least(zeros)
 		return 0, z.kind, z.reset, true
-	case !holds && !absent && inPool:
-		return 0, "", time.Time{}, false // the week exists in the pool; this account has not said
+	case account.lost(k), !holds && !absent && inPool:
+		return 0, "", time.Time{}, false // the week exists; this account has not said what is left
 	}
 	for _, b := range bounds {
 		if !b.present || !b.fresh {

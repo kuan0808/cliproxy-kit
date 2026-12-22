@@ -87,6 +87,20 @@ func ts(s string) time.Time {
 	return t
 }
 
+// The model's own week counts as unread also where no account of the pool has a figure for it.
+func TestAnUnreadModelWeekLeavesThePoolUnmeasured(t *testing.T) {
+	p := newPool("a")
+	for _, step := range []struct{ body, want string }{
+		{claudeFable(`"100"`), "unmeasured/unread"}, {claudeFable("40"), "enough/null"}, {claudeShared + `,"limits":[]}`, "enough/null"},
+	} {
+		p.s.ReadUsage("a", "claude", []byte(step.body), p.c.t)
+		if got := verdictText(p.read(floor(50), fable).Models[0]); got != step.want {
+			t.Errorf("%s: %s, want %s", step.body, got, step.want)
+		}
+		p.c.add(time.Minute)
+	}
+}
+
 func rowOf(t *testing.T, doc Pool, model, id string) PoolRow {
 	t.Helper()
 	for _, m := range doc.Models {

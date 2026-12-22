@@ -693,25 +693,25 @@ func TestCodexHeadersAndBodies(t *testing.T) {
 		t.Fatalf("codex header windows = %+v", ws)
 	}
 	body := []byte(`{"rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":18000,"reset_at":1791010000},"secondary_window":null}}`)
-	ws, coverage := usageWindows("codex", body, now)
-	if coverage == nil || len(ws) != 1 || ws[0].Kind != "5h" || ws[0].Remaining != 0.8 {
+	ws, _, readable := usageWindows("codex", body, now)
+	if !readable || len(ws) != 1 || ws[0].Kind != "5h" || ws[0].Remaining != 0.8 {
 		t.Fatalf("codex body windows = %+v", ws)
 	}
 	claude := []byte(`{"five_hour":{"utilization":14,"resets_at":"2026-10-04T01:10:00.49+00:00"},"seven_day":{"utilization":33,"resets_at":"2026-10-10T00:00:00+00:00"},"extra_usage":{"utilization":null}}`)
-	if ws, coverage = usageWindows("claude", claude, now); coverage == nil || len(ws) != 2 {
+	if ws, _, readable = usageWindows("claude", claude, now); !readable || len(ws) != 2 {
 		t.Fatalf("claude body windows = %+v", ws)
 	}
-	if _, coverage = usageWindows("codex", []byte(`{"error":"x"}`), now); coverage != nil {
+	if _, _, readable = usageWindows("codex", []byte(`{"error":"x"}`), now); readable {
 		t.Fatal("an answer without rate limits read as a full reading")
 	}
 	// A Claude answer that names no window says nothing of them; one naming a window as null does.
 	for _, body := range []string{`null`, `{}`, `{"error":"temporarily unavailable"}`} {
-		if _, coverage = usageWindows("claude", []byte(body), now); coverage != nil {
+		if _, _, readable = usageWindows("claude", []byte(body), now); readable {
 			t.Fatalf("%s read as a full reading", body)
 		}
 	}
-	if ws, coverage = usageWindows("claude", []byte(`{"five_hour":null,"seven_day":{"utilization":10}}`), now); coverage == nil || len(ws) != 1 {
-		t.Fatalf("a reading without a 5-hour window = %+v %v", ws, coverage)
+	if ws, _, readable = usageWindows("claude", []byte(`{"five_hour":null,"seven_day":{"utilization":10}}`), now); !readable || len(ws) != 1 {
+		t.Fatalf("a reading without a 5-hour window = %+v", ws)
 	}
 	// A WebSocket quota event says only how long is left.
 	h = http.Header{}

@@ -3,6 +3,7 @@ package core
 import (
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -213,31 +214,83 @@ func (c *Cred) placeSlot(w *Window, alone bool) bool {
 	return true
 }
 
-// slotRead is the latest word on a shared Codex slot: when an answer told of it, or should have,
-// and whether that left the limit in it unread. A reading that only ages is not lost.
-type slotRead struct {
+// limitWord is the latest word on a limit whose loss no window shows: when an answer told of it, or
+// should have, and what. A reading that only ages is not lost.
+type limitWord struct {
 	At   time.Time `json:"at"`
-	Lost bool      `json:"lost,omitempty"`
+	Word string    `json:"word"`
 }
 
-// noteSlot takes an answer's word on a shared Codex slot, unless a newer one was taken.
-func (c *Cred) noteSlot(slot string, at time.Time, lost bool) {
-	if at.Before(c.slots[slot].At) {
+const (
+	limitRead = "read"
+	limitNone = "none" // the account has no such limit
+	limitLost = "lost" // told of illegibly, or left out where it should be named
+)
+
+// wordKeys are the limits words are kept of: the shared Codex slots, and a Claude model's own week.
+var wordKeys = map[string][]string{
+	"codex":  {"primary", "secondary"},
+	"claude": {"7d_opus", "7d_sonnet", "7d_fable"},
+}
+
+// wordKey is the limit a window reads, as wordKeys names it; "" for one no word is kept of.
+func (w Window) wordKey() string {
+	switch {
+	case w.Family != "":
+		return ""
+	case w.Slot == "" && strings.HasPrefix(w.Kind, "7d_"):
+		return w.Kind
+	}
+	return w.Slot
+}
+
+// noteWord takes an answer's word on a limit, unless a newer one was taken.
+func (c *Cred) noteWord(key string, at time.Time, word string) {
+	if key == "" || at.Before(c.words[key].At) {
 		return
 	}
-	if c.slots == nil {
-		c.slots = map[string]slotRead{}
+	if c.words == nil {
+		c.words = map[string]limitWord{}
 	}
-	c.slots[slot] = slotRead{At: at, Lost: lost}
+	c.words[key] = limitWord{At: at, Word: word}
 }
 
-func (c *Cred) lostSlot() bool {
-	for _, r := range c.slots {
-		if r.Lost {
-			return true
+// noteAnswer takes a usage answer's word on each limit words are kept of. A Codex slot left out is
+// lost unless an answer ruled it out before; an answer unreadable as a whole rules nothing out, and
+// loses what it told of illegibly or the account holds a figure of.
+func (c *Cred) noteAnswer(coverage *pollCoverage, readable bool, at time.Time) {
+	for _, key := range wordKeys[c.Provider] {
+		word := coverage.word(key)
+		switch {
+		case word == limitLost:
+		case !readable:
+			for _, w := range c.Windows {
+				if w.wordKey() == key {
+					c.noteWord(key, at, limitLost)
+				}
+			}
+			continue
+		case word == "":
+			if c.Provider != "codex" || c.words[key].Word == limitNone {
+				continue
+			}
+			word = limitLost
+		}
+		c.noteWord(key, at, word)
+	}
+}
+
+// joinWords takes the words on another sign-in of the account; of two at once, the loss.
+func (c *Cred) joinWords(other *Cred) {
+	for key, l := range other.words {
+		if l.Word == limitLost || !l.At.Equal(c.words[key].At) {
+			c.noteWord(key, l.At, l.Word)
 		}
 	}
-	return false
+}
+
+func (c *Cred) lost(key string) bool {
+	return c.words[key].Word == limitLost
 }
 
 // among tells whether readings hold one of the same limit: the same slot of a Codex family,

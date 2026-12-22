@@ -27,8 +27,8 @@ func geminiRouteState(t *testing.T, now time.Time, settings string) {
 	t.Cleanup(func() { state = saved })
 	state = core.New("boot", func() time.Time { return now })
 	raw, _ := json.Marshal(map[string][]byte{"config_yaml": []byte(settings)})
-	if err := configure(raw); err != nil {
-		t.Fatal(err)
+	if err := configure(raw); err != nil || state.Config().Policy.Rejection != nil {
+		t.Fatalf("the settings were not adopted: %v %+v", err, state.Config().Policy.Rejection)
 	}
 	state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "codex"},
 		{ID: "gemini-key-1", Index: "g1", Provider: "gemini", ProjectID: "made-up-project"}})
@@ -56,18 +56,29 @@ func geminiRequest(t *testing.T) string {
 // The band's route command, the action both manual entry points send, takes no Google
 // product as a destination, under any policy: it is refused in words and the
 // session's next turn stays where it was. The same command to Codex still runs, when allowed.
+// The compiler takes a Gemini model's name on a Codex step: the band passes over it, as no Codex
+// account serves it, and offers the step after it.
 func TestAManualRouteCannotOpenAGeminiCrossing(t *testing.T) {
 	for name, settings := range map[string]string{
 		"policy": `policy:
   transfer: {mode: suggest}
+  context_lengths: {gemini-pro: 1000000}
   fallback_map:
     claude:claude-opus-5-5:
-      - {provider: gemini, model: gemini-pro, mode: ask}
+      - {provider: codex, model: gemini-pro, mode: ask}
+      - {provider: codex, model: gpt-6.1-sol, mode: ask}
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
-			now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-			geminiRouteState(t, now, settings)
+			now := newTransferFixture(t, settings).now
+			state.UpdateInventory([]core.CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "codex"},
+				{ID: "gemini-key-1", Index: "g1", Provider: "gemini", ProjectID: "made-up-project"}})
+			manualRegistry(t, []core.Registered{{ID: "a", Provider: "claude", Models: []string{transferSource}},
+				{ID: "b", Provider: "codex", Models: []string{transferMenu}},
+				{ID: "gemini-key-1", Provider: "gemini", Models: []string{"gemini-pro"}}})
+			if cfg := state.Config(); cfg.Transfer != core.TransferSuggest || len(cfg.ReplacementOrder["claude:claude-opus-5-5"]) != 2 {
+				t.Fatalf("the policy is not in force: %+v", cfg)
+			}
 			if got := geminiRequest(t); got != "claude:claude-opus-5-5" {
 				t.Fatalf("the settings alone routed the session to %s", got)
 			}
@@ -75,8 +86,8 @@ func TestAManualRouteCannotOpenAGeminiCrossing(t *testing.T) {
 			if err := json.Unmarshal(manualRead(t, "owner", nil, 200), &snap); err != nil || snap.Sessions["s1"] == nil {
 				t.Fatalf("no session: %v", err)
 			}
-			if f := snap.Sessions["s1"].Fallback; f != nil {
-				t.Fatalf("the band offers a Gemini alert: %+v", f)
+			if f := snap.Sessions["s1"].Fallback; f == nil || f.Provider != "codex" || f.Model != "gpt-6.1-sol" {
+				t.Fatalf("the band does not offer the Codex step alone: %+v", f)
 			}
 			cmd := map[string]string{"command_id": "to-gemini", "session": "s1", "boot_id": "boot",
 				"created_at": now.Format("2006-01-02T15:04:05.000Z"), "action": "route", "provider": "gemini", "model": "gemini-pro"}

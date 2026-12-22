@@ -160,8 +160,8 @@ type Cred struct {
 	creditsAt    time.Time
 	creditsStale bool
 	coverage     *pollCoverage
-	slots        map[string]slotRead // the shared Codex slots, by name
-	pollAt       time.Time           // request time of the most recent complete poll
+	words        map[string]limitWord // by wordKeys
+	pollAt       time.Time            // request time of the most recent complete poll
 	readFailure  string
 	readStatus   int // the HTTP status of that failure, 0 for none
 	// Keep the qualifying fall so TakeCooldownClears can recheck its age and window at dispatch.
@@ -697,7 +697,7 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 	if changed {
 		if c := s.creds[authID]; c != nil {
 			c.Windows = map[string]Window{}
-			c.Absent, c.coverage, c.slots, c.tracks, c.resetInPlace = nil, nil, nil, nil, nil
+			c.Absent, c.coverage, c.words, c.tracks, c.resetInPlace = nil, nil, nil, nil, nil
 			c.Plan, c.credits, c.creditsAt, c.creditsStale = "", Credits{}, time.Time{}, false
 			c.extra, c.extraAt, c.failedReadAt, c.outdatedAt = extraReading{}, time.Time{}, time.Time{}, time.Time{}
 			c.pollAt, c.planAt = time.Time{}, time.Time{}
@@ -751,12 +751,12 @@ func (s *State) canonicalLocked() map[string]string {
 // SavedAccount is the part of an account kept across restarts. The host's inventory, read again
 // at the first poll, drops one the proxy no longer holds.
 type SavedAccount struct {
-	Provider string              `json:"provider"`
-	Email    string              `json:"email,omitempty"`
-	Plan     string              `json:"plan,omitempty"`
-	Windows  map[string]Window   `json:"windows,omitempty"`
-	Absent   []string            `json:"absent,omitempty"`
-	Slots    map[string]slotRead `json:"slots,omitempty"`
+	Provider string               `json:"provider"`
+	Email    string               `json:"email,omitempty"`
+	Plan     string               `json:"plan,omitempty"`
+	Windows  map[string]Window    `json:"windows,omitempty"`
+	Absent   []string             `json:"absent,omitempty"`
+	Words    map[string]limitWord `json:"words,omitempty"`
 }
 
 // SavedSession is the part of a session kept across restarts.
@@ -813,7 +813,7 @@ func (s *State) Export() Persisted {
 		p.Sessions[root] = saved
 	}
 	for id, c := range s.creds {
-		if len(c.Windows) == 0 && len(c.Absent) == 0 && len(c.slots) == 0 && c.Plan == "" {
+		if len(c.Windows) == 0 && len(c.Absent) == 0 && len(c.words) == 0 && c.Plan == "" {
 			continue
 		}
 		windows := make(map[string]Window, len(c.Windows))
@@ -825,7 +825,7 @@ func (s *State) Export() Persisted {
 			absent = append(absent, kind)
 		}
 		sort.Strings(absent)
-		p.Accounts[id] = SavedAccount{Provider: c.Provider, Email: c.Email, Plan: c.Plan, Windows: windows, Absent: absent, Slots: maps.Clone(c.slots)}
+		p.Accounts[id] = SavedAccount{Provider: c.Provider, Email: c.Email, Plan: c.Plan, Windows: windows, Absent: absent, Words: maps.Clone(c.words)}
 	}
 	p.Identities = map[string]Identity{}
 	for id, ident := range s.identities {
@@ -924,11 +924,11 @@ func (s *State) Import(p Persisted) {
 				c.Absent[kind] = true
 			}
 		}
-		for slot, r := range saved.Slots {
-			if r.At.After(now.Add(time.Minute)) {
-				r.At = time.Time{}
+		for key, l := range saved.Words {
+			if l.At.After(now.Add(time.Minute)) {
+				l.At = time.Time{}
 			}
-			c.noteSlot(slot, r.At, r.Lost)
+			c.noteWord(key, l.At, l.Word)
 		}
 	}
 	s.dirty = true
@@ -1238,7 +1238,7 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	if id == "" || !Supported(provider) {
 		return false
 	}
-	windows, coverage := usageWindows(provider, body, at)
+	windows, coverage, readable := usageWindows(provider, body, at)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.memberLocked(id, provider)
@@ -1247,14 +1247,10 @@ func (s *State) ReadUsage(id, provider string, body []byte, at time.Time) bool {
 	}
 	// A superseded but readable response is not a provider error.
 	if at.Before(c.pollAt) || at.Before(c.planAt) {
-		return coverage != nil
+		return readable
 	}
-	if provider == "codex" {
-		for _, slot := range []string{"primary", "secondary"} {
-			c.noteSlot(slot, at, coverage == nil || !coverage.slots[""][slot])
-		}
-	}
-	if coverage == nil {
+	c.noteAnswer(coverage, readable, at)
+	if !readable {
 		c.readFailure, c.readStatus = "unreadable", 0
 		c.creditsStale = true
 		later(&c.failedReadAt, at)
@@ -1297,8 +1293,8 @@ func (s *State) mergeWindowsLocked(authID, provider string, windows []Window, co
 		if w.Source == "header" && (w.ObservedAt.Before(c.pollAt) || w.ObservedAt.Before(c.planAt)) {
 			continue
 		}
-		if w.Slot != "" && w.Family == "" && !w.Stale {
-			c.noteSlot(w.Slot, w.ObservedAt, false)
+		if !w.Stale {
+			c.noteWord(w.wordKey(), w.ObservedAt, limitRead)
 		}
 		if w.Slot != "" && !c.placeSlot(&w, coverage == nil || !coverage.covers(w)) {
 			continue
@@ -1402,9 +1398,7 @@ func (s *State) Observe(u Usage) {
 		if c != nil && len(bad) > 0 && !at.Before(c.pollAt) && !at.Before(c.planAt) {
 			c.invalidate(at, func(w Window) bool { return w.among(bad) })
 			for _, w := range bad {
-				if w.Slot != "" && w.Family == "" {
-					c.noteSlot(w.Slot, at, true)
-				}
+				c.noteWord(w.wordKey(), at, limitLost)
 			}
 			s.dirty = true
 		}
@@ -2323,21 +2317,22 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	// reset, not the account's, says which quota would expire unused first.
 	ready, readyKind, readyReset := "weekly quota resets soonest", KindWeekly, weeklyReset
 	if bucket := ModelBucket(model); bucket != "" && c.Provider == "claude" {
-		if rem, reset, present, fresh := s.effective(c, bucket, now); present && !fresh && !r.Blocked {
-			r.Tier, r.Reason, r.Code, r.Window, r.spent = 2, "quota unknown", RankUnknown, bucket, r.spent || rem <= 0
+		rem, reset, present, fresh := s.effective(c, bucket, now)
+		switch {
+		case present && fresh && rem <= 0:
+			block(bucket, windowLabel(bucket)+" quota used up", reset)
 			return r
-		} else if present && fresh {
-			if rem <= 0 {
-				block(bucket, windowLabel(bucket)+" quota used up", reset)
-				return r
-			}
+		case !r.Blocked && (present && !fresh || c.lost(bucket)):
+			r.Tier, r.Reason, r.Code, r.Window, r.spent = 2, "quota unknown", RankUnknown, bucket, r.spent || present && rem <= 0
+			return r
+		case present:
 			ready, readyKind, readyReset = windowLabel(bucket)+" quota resets soonest", bucket, reset
 		}
 	}
 	if r.Blocked {
 		return r
 	}
-	lost := c.lostSlot()
+	lost := c.lost("primary") || c.lost("secondary")
 	// A Claude account's 5-hour window is waited for until it is read, or the provider says the plan
 	// has none; a Codex account's counts only when it has one.
 	needFive := fivePresent || c.Provider == "claude" && !c.Absent[KindFiveHour]
