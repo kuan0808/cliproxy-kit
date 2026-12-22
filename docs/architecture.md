@@ -1565,6 +1565,9 @@ selection for model-scoped routes, limits and eligibility. Unscoped routes still
 selection that names no model (`default`, `best`, `opusplan`) counts as none. The band,
 `quota-session` and the footer name a window and a stale reading in the Ledger's words, whose
 catalogs the CLI test reads.
+A saved reading dated over a minute ahead of the clock at a restart loses its `observed_at` and
+reads as stale. All three keep its figure and show its age as `unknown`. The command and the footer
+refuse an answer whose `observed_at` is present but not a time.
 `incomplete` marks a missing required reading or pending confirmation, and `stale_coverage`
 flags stale applicable windows even when a different one limits the model. `served_model` and
 `served_auth_id` record actual service separately from `model` and `auth_id`. This projection
