@@ -1813,6 +1813,14 @@ describe('Local tools: examples to copy on your own machine, sent nowhere (ticke
     const command = () => document.getElementById('local-pool-command')?.textContent ?? null;
     expect(command()).toBe('quota-pool');
     expect(document.getElementById('local-pool-install')).not.toBeNull();
+    // One name for each window the accounts hold, as the Ledger names it, and the week only once.
+    const windows = document.getElementById('local-pool-window') as HTMLSelectElement;
+    expect([...windows.options].map((option) => option.text)).toEqual([
+      'Weekly',
+      '5-hour',
+      '30-day',
+      'Weekly Fable',
+    ]);
     expect(text()).toContain('remove ~/.local/bin/quota-pool');
     await page.run(() => type('local-pool-floor', '25'));
     expect(command()).toBeNull();

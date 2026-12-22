@@ -25,7 +25,7 @@ import {
   type LocalChoices,
   type PoolWindow,
 } from '../localExamples';
-import { modelName } from '../usageFormat';
+import { kindLabel, modelName } from '../usageFormat';
 import styles from './QuotaSettings.module.scss';
 
 interface LocalProps {
@@ -39,7 +39,7 @@ interface LocalProps {
 }
 
 export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: LocalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const set = (patch: Partial<LocalChoices>) => onChange({ ...choices, ...patch });
   const setPool = (patch: Partial<LocalChoices['pool']>) =>
     set({ pool: { ...choices.pool, ...patch } });
@@ -63,14 +63,13 @@ export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: 
   return (
     <div className={styles.editor}>
       <h2 className={styles.cardTitle}>{t('quota_settings.local_intro')}</h2>
-      <div className={styles.buttons} role="group" aria-label={t('quota_settings.local_intro')}>
+      <div className={styles.sections} role="group" aria-label={t('quota_settings.local_intro')}>
         {(Object.keys(clients) as LocalChoices['client'][]).map((client) => (
           <button
             key={client}
             id={`client-${client}`}
             type="button"
             aria-pressed={choices.client === client}
-            className={choices.client === client ? 'btn btn-primary' : 'btn btn-secondary'}
             onClick={() => set({ client })}
           >
             {clients[client]}
@@ -209,9 +208,7 @@ export function LocalSection({ models, kinds, choices, onChange, onOpenUsage }: 
             value={choices.pool.window}
             options={poolWindows([...kinds, choices.pool.window]).map((window) => [
               window,
-              ['', '5h', '30d'].includes(window)
-                ? t(`quota_settings.local_pool_window_${window || 'week'}`)
-                : window,
+              kindLabel(t, window || '7d', i18n.resolvedLanguage),
             ])}
             error={
               !pool.ok && choices.pool.window && pool.problem === 'window_needs_model'

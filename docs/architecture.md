@@ -1969,7 +1969,8 @@ clients preserves unfinished local input. A copy confirmation is temporary and l
 - **Agents' quota query.** Models from those the providers registered, none for the accounts
   alone; a floor, empty for no verdict and 0 a floor of its own; and a window, the week (schema 1)
   or a schema 2 window. `poolWindows` adds observed canonical durations, families and calendar
-  names such as `day@pacific`. The install and query commands copy separately.
+  names such as `day@pacific`, but not a plain `7d`, which the week already covers. The chooser
+  names each window as the Ledger does. The install and query commands copy separately.
   Check the requested scope in the JSON and remove the installed script to undo. The examples
   run through the public parser in an isolated environment. Schema 2 verifies the
   scope, the row references and that each verdict follows from its rows' readings before emitting

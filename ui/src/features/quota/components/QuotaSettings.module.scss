@@ -540,6 +540,7 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 
 .sections {
   display: inline-flex;
+  flex-wrap: wrap;
   align-self: flex-start;
   gap: 2px;
   max-width: 100%;

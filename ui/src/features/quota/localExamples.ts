@@ -50,6 +50,7 @@ export const POOL_INSTALL = [
  */
 export type PoolWindow = string;
 
+/** What the chooser offers. '' already asks for the week, so an account's `7d` adds no second one. */
 export function poolWindows(kinds: string[]): string[] {
   const names = new Set(['', '5h', '30d']);
   for (const kind of kinds) {
@@ -59,7 +60,7 @@ export function poolWindows(kinds: string[]): string[] {
       const [, amount, unit] = duration;
       if (unit !== 'd' && Number(amount) % (unit === 'h' ? 24 : 60) === 0) continue;
     }
-    if (duration || name === 'day@pacific') {
+    if (name !== '7d' && (duration || name === 'day@pacific')) {
       names.add(name);
     }
   }

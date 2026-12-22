@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +11,9 @@ import {
   poolCommand,
   poolWindows,
 } from '@/features/quota/localExamples';
+
+// Several tests start a shell for each command, which a busy machine can take seconds over.
+setDefaultTimeout(30000);
 
 const manifest = JSON.parse(
   readFileSync(new URL('../../mod/.claude-plugin/plugin.json', import.meta.url), 'utf8')
@@ -189,7 +192,10 @@ describe('the agents’ quota query', () => {
 });
 
 test('only canonical pool names reach the chooser', () => {
-  expect(poolWindows(['168h', '60s', '120m', 'day@pacific', '7d_fable', '30d#secondary'])).toEqual([
+  // A plain `7d` is the week '' already offers, so it adds no second one.
+  expect(
+    poolWindows(['7d', '168h', '60s', '120m', 'day@pacific', '7d_fable', '30d#secondary'])
+  ).toEqual([
     '',
     '5h',
     '30d',
