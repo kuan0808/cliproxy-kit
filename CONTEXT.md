@@ -428,7 +428,7 @@ word per thing:
 | Settings | 設定 | 配置 |
 | provider | 供應商 | 服務商 |
 | account order | 帳號順序 | 帳號優先級 |
-| replacement model | 替代模型 | 備援模型 |
+| replacement model | 替代模型 | 備援模型、替換 |
 | proxy | proxy | 代理伺服器 |
 | client | 用戶端 | client |
 | key | 金鑰 | key |
