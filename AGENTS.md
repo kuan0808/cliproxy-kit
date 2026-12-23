@@ -19,7 +19,7 @@ Rules for anyone, human or agent, changing this repo. Build and test commands: [
 - Keep the shape: centred hero (logo, pitch, badges, nav, language switch), screenshots early, a 3-step quick start, details in `<details>`, GitHub alerts, Update/uninstall, and a symptom-to-fix Troubleshooting table.
 - In README.zh-TW.md put each paragraph or list item on one line (a hard wrap between Chinese characters renders as a stray space on GitHub), and keep a space between Chinese and Latin text.
 - Screenshots show the current UI and no personal data: serve the real page through a mock that renames projects, titles, credential files and emails, and grep its output before shooting. One set per language (`docs/images/`, `docs/images/zh-TW/`).
-- Preview the rendering with `gh api /markdown` and github-markdown-css before committing.
+- Preview the rendering on this machine with `bun scripts/dev/readme-preview.ts` before committing: both READMEs in github-markdown-css, light and dark. Never send unpublished text to GitHub's rendering service or any other outside tool.
 - No em dash in prose. The UI's "—" glyph for "no reading" is intended; leave it.
 
 ## UI claims

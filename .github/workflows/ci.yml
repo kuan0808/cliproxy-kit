@@ -61,6 +61,8 @@ jobs:
       - run: bun install --frozen-lockfile
       # Lint, type check, tests and the build the plugin embeds.
       - run: bun run verify
+      - run: bun test scripts/dev
+        working-directory: .
 
   band:
     runs-on: ubuntu-latest

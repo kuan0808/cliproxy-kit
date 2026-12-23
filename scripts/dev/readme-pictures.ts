@@ -1,0 +1,313 @@
+// Takes every PNG the READMEs show again, in both languages and both themes, from this checkout and
+// made-up data: the page's four cards from the offline stand-in, the band's two pictures from the band's
+// own tree, and the footer from the installed Codex. Nothing is written unless all 28 are right and the
+// words on them name nobody. The hero and connect SVGs are drawn by hand and are not touched.
+//
+//   bun scripts/dev/readme-pictures.ts [folder]     (docs/images by default)
+//
+// macOS with Chrome, Go, Claude Code, Codex, tmux and `bun install` done in ui/. See docs/develop.md.
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { openChrome, until, type Page, type Theme } from './chrome.ts';
+import { machineNames, privateWords } from './private-words.ts';
+import { codexModels, codexScreen, stopCodex } from './readme-codex.ts';
+import { bandPage, codexPage, frame, type Lang } from './readme-terminal.ts';
+
+const ROOT = resolve(import.meta.dir, '../..');
+const TO = resolve(process.argv[2] ?? `${ROOT}/docs/images`);
+const LANGS: Lang[] = ['en', 'zh-TW'];
+const THEMES: Theme[] = ['dark', 'light'];
+/** Each view's card: its tab, the model to choose, and what its heading starts with. */
+const CARDS = [
+  { view: 'ledger', tab: 'all', model: 'claude-fable-5-2', heading: '^Claude$' },
+  { view: 'usage', tab: 'claude', model: '', heading: '^(Projects and sessions|專案與對話)' },
+  { view: 'forecast', tab: 'claude', model: '', heading: '^Claude$' },
+  {
+    view: 'settings',
+    tab: 'claude',
+    model: '',
+    heading: '^(When Fable 5.2 runs out|Fable 5.2 額度用完時)',
+  },
+];
+const POLICY = `plugins:
+  configs:
+    quota-pilot:
+      policy:
+        idle_poll_minutes: 10
+        fallback_map:
+          "claude:claude-fable*":
+            - {provider: claude, model: claude-opus-5-5, mode: auto}
+            - {provider: codex, model: gpt-6.3-astra, mode: ask}
+`;
+
+if (process.platform !== 'darwin')
+  throw new Error('the pictures need macOS: its fonts and sandbox-exec');
+const missing = ['go', 'claude', 'codex', 'tmux', 'python3'].filter((name) => !Bun.which(name));
+if (missing.length) throw new Error(`not installed: ${missing.join(', ')}`);
+
+const tmp = realpathSync(mkdtempSync(`${tmpdir()}/readme-`));
+/** This shell without what points a client at a proxy or changes the stand-in. */
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^(ANTHROPIC|CLAUDE|CODEX|LAB|QUOTA)_/.test(name))
+);
+const names = machineNames();
+const running: Bun.Subprocess[] = [];
+const chromes: Page[] = [];
+/** Where each of the four Codex screens keeps its files and its tmux server. */
+const codexFolder = (lang: Lang, theme: Theme) => `${tmp}/codex/${lang}-${theme}`;
+
+async function run(cmd: string[], cwd: string, more: Record<string, string> = {}) {
+  const child = Bun.spawn(cmd, { cwd, env: { ...env, ...more }, stderr: 'pipe' });
+  const [out, err] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  if (await child.exited) throw new Error(`${cmd.join(' ')} failed:\n${out}${err}`);
+  return out + err; // `claude plugin test` prints a test's own lines to stderr
+}
+
+function clean(what: string, words: string) {
+  const found = privateWords(words, names);
+  if (found.length) throw new Error(`${what} shows ${found.join(', ')}`);
+}
+
+/** Keeps a finished picture until all are taken. */
+async function keep(name: string, lang: Lang, theme: Theme, png: Buffer) {
+  await Bun.write(`${tmp}/done/${lang === 'en' ? '' : 'zh-TW/'}readme/${name}-${theme}.png`, png);
+  console.log(`${lang} ${name} ${theme}`);
+}
+
+/** Opens a page made here and shoots its `#shot`, whose edge is clear outside. */
+async function shoot(
+  chrome: Page,
+  html: string,
+  height?: number
+): Promise<{ png: Buffer; words: string }> {
+  const file = `${tmp}/${Bun.hash(html)}.html`;
+  await Bun.write(file, html);
+  await chrome.open(`file://${file}`);
+  const { words, ...box } = await chrome.run(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].map((image) => image.decode()));
+    const shot = document.querySelector<HTMLElement>('#shot')!;
+    const { x, y, width, height } = shot.getBoundingClientRect();
+    return { x, y, width, height: Math.ceil(height), words: shot.innerText };
+  });
+  return { png: await chrome.picture({ ...box, height: height ?? box.height }), words };
+}
+
+async function terminals(chrome: Page) {
+  const mod = `${tmp}/mod`;
+  cpSync(`${ROOT}/mod`, mod, { recursive: true });
+  rmSync(`${mod}/tests`, { recursive: true });
+  cpSync(`${ROOT}/scripts/dev/readme-band.ts`, `${mod}/tests/readme-band.test.ts`);
+  const out = await run(['claude', 'plugin', 'test', '.'], mod, {
+    HOME: `${tmp}/claude`,
+    CLAUDE_CONFIG_DIR: `${tmp}/claude/.claude`,
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    DISABLE_AUTOUPDATER: '1',
+  });
+  const models = await codexModels(`${tmp}/codex/models`);
+  const screens = await Promise.all(
+    LANGS.flatMap((lang) =>
+      THEMES.map((theme) => codexScreen(codexFolder(lang, theme), models, lang, theme))
+    )
+  );
+  await chrome.window(838, 800, 2, 'dark');
+  for (const lang of LANGS)
+    for (const theme of THEMES) {
+      for (const picture of ['band', 'buttons'] as const) {
+        const start = `drawn ${lang} ${picture} `;
+        const line = out.split('\n').find((text) => text.includes(start));
+        if (!line) throw new Error(`the band did not print "${start}":\n${out}`);
+        const tree = JSON.parse(line.slice(line.indexOf(start) + start.length));
+        const { png, words } = await shoot(chrome, bandPage(tree, picture, lang, theme));
+        clean(`${lang} ${picture}`, words);
+        await keep(picture, lang, theme, png);
+      }
+      const { png, words } = await shoot(chrome, codexPage(screens.shift()!, lang, theme));
+      clean(`${lang} codex`, words);
+      await keep('codex', lang, theme, png);
+    }
+}
+
+/** The offline stand-in behind the built page; returns the page's address. */
+async function standIn(): Promise<string> {
+  await run(['bun', 'run', 'build'], `${ROOT}/ui`);
+  await run(['go', 'test', '-c', '-o', `${tmp}/stand-in`, '.'], `${ROOT}/plugin`);
+  const free = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+  const api = `127.0.0.1:${free.port}`;
+  await free.stop(true);
+  const out = `${tmp}/lab`;
+  mkdirSync(out);
+  const plugin = Bun.spawn([`${tmp}/stand-in`, '-test.run=^TestStandInLab$', '-test.timeout=0'], {
+    cwd: `${ROOT}/plugin`,
+    env: { ...env, LAB_OUT: out, LAB_SERVE: api },
+    stdout: 'ignore',
+  });
+  running.push(plugin);
+  await until('the stand-in', 300_000, async () => {
+    if (plugin.exitCode !== null)
+      throw new Error('the stand-in stopped: run TestStandInLab to see why');
+    return fetch(`http://${api}/`).catch(() => false);
+  });
+  for (const name of readdirSync(out))
+    clean(`the stand-in's ${name}`, readFileSync(`${out}/${name}`, 'utf8'));
+
+  await Bun.write(`${tmp}/config.yaml`, POLICY);
+  const page = Bun.spawn(['bun', `${ROOT}/scripts/dev/serve-lab.ts`], {
+    env: {
+      ...env,
+      LAB_OUT: out,
+      LAB_API: `http://${api}`,
+      LAB_CONFIG: `${tmp}/config.yaml`,
+      PORT: '0',
+    },
+    stdout: 'pipe',
+  });
+  running.push(page);
+  let said = '';
+  for await (const chunk of page.stdout) {
+    said += new TextDecoder().decode(chunk);
+    const url = said.match(/http:\S+/)?.[0];
+    if (url) return url;
+  }
+  throw new Error('serve-lab.ts stopped');
+}
+
+async function cards(chrome: Page) {
+  const url = await standIn();
+  for (const lang of LANGS)
+    for (const theme of THEMES)
+      for (const card of CARDS) {
+        await chrome.window(540, 1700, 2, theme);
+        await chrome.open(url);
+        await chrome.run(
+          (view, tab, language, theme) => {
+            localStorage.clear();
+            localStorage.setItem('quota-pilot.uiState', JSON.stringify({ view, tab }));
+            localStorage.setItem('cli-proxy-language', JSON.stringify({ state: { language } }));
+            localStorage.setItem('cli-proxy-theme', JSON.stringify({ state: { theme } }));
+            sessionStorage.setItem('quota-pilot.managementKey', 'lab');
+          },
+          card.view,
+          card.tab,
+          lang,
+          theme
+        );
+        await chrome.open(url);
+        const what = `${lang} ${card.view} ${theme}`;
+        if (card.model)
+          await until(`${what}: its model list`, 60_000, () => chrome.run(choose, card.model));
+        const { box, under } = await settled(chrome, what, card.heading);
+        for (const side of ['x', 'y', 'width', 'height'] as const)
+          box[side] = Math.round(box[side] * 2) / 2;
+        clean(what, await chrome.run(() => document.body.innerText));
+        const image = await chrome.picture(box);
+        // One CSS px is one pixel of the picture here: Chrome sets an image on whole CSS px, and would
+        // stretch a card that ends on half of one.
+        await chrome.window(1080, 944, 1, theme);
+        await keep(
+          card.view,
+          lang,
+          theme,
+          (await shoot(chrome, tile(image, under, theme), 944)).png
+        );
+      }
+}
+
+/** Chooses a model in the page's select, as a reader does; false while the list is not there. */
+function choose(model: string) {
+  const select = [...document.querySelectorAll('select')].find((s) =>
+    [...s.options].some((o) => o.value.includes(model))
+  );
+  if (!select) return false;
+  const { value } = [...select.options].find((o) => o.value.includes(model))!;
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, value);
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}
+
+/** The card under a heading, with the page's colour under it and its words without their numbers. */
+function find(heading: string) {
+  const seen = (element: HTMLElement) => element.offsetParent && element.children.length < 3;
+  const texts = [...document.querySelectorAll<HTMLElement>('h1,h2,h3,h4,legend,strong,span,div')];
+  for (const text of texts.filter((t) => seen(t) && new RegExp(heading).test(t.innerText.trim())))
+    for (let card: HTMLElement | null = text; card; card = card.parentElement) {
+      const { borderTopWidth, borderTopLeftRadius } = getComputedStyle(card);
+      const { x, y, width, height } = card.getBoundingClientRect();
+      if (!parseFloat(borderTopWidth) || parseFloat(borderTopLeftRadius) < 8) continue;
+      if (width < 440 || height < 200) continue;
+      let under = card.parentElement;
+      while (under && /^rgba\(.*, 0\)$/.test(getComputedStyle(under).backgroundColor))
+        under = under.parentElement;
+      return {
+        box: { x, y, width, height },
+        under: under ? getComputedStyle(under).backgroundColor : '',
+        words: card.innerText.replace(/\d+/g, '#'),
+        loading: /Loading|Reading quotas|Reading settings|正在讀取|正在載入|讀取中/.test(
+          card.innerText
+        ),
+      };
+    }
+  return null;
+}
+
+/** The card once its place and words are the same three times in a row and nothing in it still loads. */
+async function settled(chrome: Page, what: string, heading: string) {
+  for (let last = '', same = 0, tries = 0; tries < 80; tries++, await Bun.sleep(600)) {
+    const card = await chrome.run(find, heading);
+    const now = JSON.stringify(card);
+    same = card && !card.loading && now === last ? same + 1 : 0;
+    last = now;
+    if (card && same === 3) return card;
+  }
+  throw new Error(`${what}: no card under ${heading} settled`);
+}
+
+/** A card, taken at scale 2, on a tile of 540 × 452 CSS px in the page's colour: 20 px from the top and the
+ *  sides, or in the middle when it is shorter. The clear 20 px under it are a phone's gap above the text. */
+function tile(card: Buffer, under: string, theme: Theme) {
+  const [width, height] = [card.readUInt32BE(16), card.readUInt32BE(20)]; // as its PNG header says
+  const top = Math.max(40, Math.floor((904 - height) / 2));
+  return `<!doctype html><style>*{margin:0;box-sizing:border-box}${frame(theme, 2)}
+#shot{width:1080px;height:904px;background:${under}}
+img{position:absolute;left:${(1080 - width) / 2}px;top:${top}px}</style>
+<div id=shot><img src="data:image/png;base64,${card.toString('base64')}"></div>`;
+}
+
+async function stop() {
+  for (const child of running) child.kill();
+  for (const lang of LANGS) for (const theme of THEMES) stopCodex(codexFolder(lang, theme));
+  await Promise.all(chromes.map((chrome) => chrome.close()));
+  rmSync(tmp, { recursive: true, force: true });
+}
+
+let failed = false;
+for (const signal of ['SIGINT', 'SIGTERM'] as const)
+  process.on(signal, () => stop().then(() => process.exit(1)));
+try {
+  for (const name of ['terminals', 'cards'])
+    chromes.push(await openChrome(`${tmp}/chrome-${name}`));
+  await Promise.all([terminals(chromes[0]), cards(chromes[1])]);
+  for (const file of readdirSync(`${tmp}/done`, { recursive: true, encoding: 'utf8' }))
+    if (file.endsWith('.png')) {
+      mkdirSync(dirname(`${TO}/${file}`), { recursive: true });
+      cpSync(`${tmp}/done/${file}`, `${TO}/${file}`);
+    }
+  console.log(`28 pictures in ${TO}. Look at each one before you commit it.`);
+} catch (error) {
+  console.error(`No picture was written. ${error instanceof Error ? error.message : error}`);
+  failed = true;
+}
+await stop();
+process.exit(failed ? 1 : 0); // the half that did not fail may still be waiting for something

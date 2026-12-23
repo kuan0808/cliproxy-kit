@@ -2095,8 +2095,9 @@ to the same validation and conditional write in this page.
 ### Stand-in screenshots
 
 The pictures of the page in the README and docs/ come from fictional stand-in data, never a real
-log. The same data checks the page by hand without a proxy. To shoot them again, from the
-repository's root:
+log. The same data checks the page by hand without a proxy. `bun scripts/dev/readme-pictures.ts`
+does all of this for the READMEs' pictures ([develop.md](develop.md)). By hand, from the repository's
+root:
 
 1. `bun run build` in `ui/`, which writes `plugin/page/index.html`.
 2. `LAB_OUT=$(mktemp -d) go test -run TestStandInLab .` in `plugin/` (skipped without `LAB_OUT`):
