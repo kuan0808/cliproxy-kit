@@ -3,7 +3,7 @@
 // own tree, and the footer from the installed Codex. Nothing is written unless all 28 are right and the
 // words on them name nobody. The hero and connect SVGs are drawn by hand and are not touched.
 //
-//   bun scripts/dev/readme-pictures.ts [folder]     (docs/images by default)
+//   bun scripts/dev/readme-pictures.ts     (writes into docs/images)
 //
 // macOS with Chrome, Go, Claude Code, Codex, tmux and `bun install` done in ui/. See docs/develop.md.
 import {
@@ -23,7 +23,7 @@ import { codexModels, codexScreen, stopCodex } from './readme-codex.ts';
 import { bandPage, codexPage, frame, type Lang } from './readme-terminal.ts';
 
 const ROOT = resolve(import.meta.dir, '../..');
-const TO = resolve(process.argv[2] ?? `${ROOT}/docs/images`);
+const TO = `${ROOT}/docs/images`;
 const LANGS: Lang[] = ['en', 'zh-TW'];
 const THEMES: Theme[] = ['dark', 'light'];
 /** Each view's card: its tab, the model to choose, and what its heading starts with. */

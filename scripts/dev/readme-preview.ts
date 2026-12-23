@@ -3,18 +3,18 @@
 // phone, light and dark. Nothing is sent anywhere: Chrome can reach this machine only, and a picture from
 // another site, such as a badge, is a grey label. Code has no syntax colours and an alert no icon.
 //
-//   bun scripts/dev/readme-preview.ts [folder]     (a new temporary folder by default)
+//   bun scripts/dev/readme-preview.ts     (writes into a new temporary folder)
 //
 // It fails when a picture is missing, GitHub would drop some markup, or a page is wider than its window.
 // Needs Chrome and `bun install` done in ui/.
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { marked } from '../../ui/node_modules/marked';
 import { openChrome, type Theme } from './chrome.ts';
 
 const ROOT = resolve(import.meta.dir, '../..');
-const TO = process.argv[2] ? resolve(process.argv[2]) : mkdtempSync(`${tmpdir()}/readme-preview-`);
+const TO = mkdtempSync(`${tmpdir()}/readme-preview-`);
 const CSS = readFileSync(`${ROOT}/ui/node_modules/github-markdown-css/github-markdown.css`, 'utf8');
 /** The tags and attributes GitHub keeps in a README (html-pipeline's allowlist). */
 const TAGS =
@@ -99,7 +99,6 @@ async function measure() {
   };
 }
 
-mkdirSync(TO, { recursive: true });
 const problems = new Set<string>();
 const chrome = await openChrome(mkdtempSync(`${tmpdir()}/readme-chrome-`));
 try {

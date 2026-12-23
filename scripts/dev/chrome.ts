@@ -1,5 +1,5 @@
 // A headless Chrome of its own for the README scripts, driven over its DevTools socket. It starts with an
-// empty profile and can reach this machine only. CHROME=<binary> picks another browser than the ones below.
+// empty profile and can reach this machine only.
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 
 const BINARIES = [
@@ -16,8 +16,8 @@ export type Page = Awaited<ReturnType<typeof openChrome>>;
 
 /** Starts Chrome with `profile`, a folder it makes and `close` removes, and returns its one page. */
 export async function openChrome(profile: string) {
-  const binary = process.env.CHROME ?? BINARIES.find((path) => path && existsSync(path));
-  if (!binary) throw new Error('no Chrome found: name one with CHROME=<binary>');
+  const binary = BINARIES.find((path) => path && existsSync(path));
+  if (!binary) throw new Error('no Chrome or Chromium found');
   const chrome = Bun.spawn(
     [
       binary,
@@ -25,6 +25,7 @@ export async function openChrome(profile: string) {
       '--remote-debugging-port=0',
       `--user-data-dir=${profile}`,
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+      '--no-proxy-server',
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-background-networking',
