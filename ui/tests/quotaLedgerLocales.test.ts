@@ -106,9 +106,10 @@ describe('one word per idea in every language', () => {
     }
   });
 
-  test('automatic replacement and an unknown reset have one name each', () => {
-    expect(naming(zhTW, /自動替換|重設時間不明/)).toEqual([]);
-    expect(naming(zhCN, /自动替换|重置时间不明/)).toEqual([]);
+  test('replacing a model and an unknown reset have one name each', () => {
+    // 替换 stays in zh-CN for an account or a list the reader swaps.
+    expect(naming(zhTW, /替換|重設時間不明/)).toEqual([]);
+    expect(naming(zhCN, /自动替换|不替换|重置时间不明/)).toEqual([]);
     expect(naming(ru, /Время сброса неизвестно/i)).toEqual([]);
   });
 
