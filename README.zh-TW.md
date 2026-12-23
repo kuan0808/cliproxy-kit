@@ -133,6 +133,8 @@ Claude Code 的**額度列**主要有三個按鈕：
 
 Claude 對話會自動換成下一個 Claude 模型。要送到 Codex 之前，額度列會先問你。
 
+要在 Claude 模型之間替代，還要在 CLIProxyAPI 的 `config.yaml` 設定 `upstream.claude.model-level-cooling: true`。
+
 <br clear="all">
 
 ## 快速開始

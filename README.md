@@ -138,6 +138,9 @@ List [replacement models](docs/configuration.md#replacement-models) in **Setting
 A Claude session moves to the next Claude model by itself. Before it goes to Codex, the band asks
 you.
 
+Between Claude models, also set `upstream.claude.model-level-cooling: true` in CLIProxyAPI's
+`config.yaml`.
+
 <br clear="all">
 
 ## Quick start
