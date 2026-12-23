@@ -79,8 +79,8 @@
           "x-help-id": "target.mode",
           "x-help": {
             "en": "Only same-provider steps can be automatic.",
-            "zh-TW": "只有同供應商的模型能自動替換。",
-            "zh-CN": "只有同供应商的模型能自动替换。",
+            "zh-TW": "只有同供應商的模型能自動替代。",
+            "zh-CN": "只有同供应商的模型能自动替代。",
             "ru": "Автозамена возможна только у того же провайдера."
           },
           "x-control": "select",
@@ -375,7 +375,7 @@
                 "en": "Remind once below this percentage of included quota in the band or quota-session. 0 turns it off.",
                 "zh-TW": "方案剩餘額度低於此百分比時，額度列或 quota-session 會提醒一次。填 0 關閉。",
                 "zh-CN": "套餐剩余额度低于此百分比时，额度栏或 quota-session 会提醒一次。填 0 关闭。",
-                "ru": "Одно напоминание в панели или quota-session, когда остаток включённой квоты ниже этого процента. 0 отключает его."
+                "ru": "Одно напоминание в строке квоты или quota-session, когда остаток включённой квоты ниже этого процента. 0 отключает его."
               },
               "x-control": "number",
               "x-unit": "percent"
