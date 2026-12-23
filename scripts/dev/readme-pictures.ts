@@ -145,7 +145,8 @@ async function standIn(): Promise<string> {
   await run(['bun', 'run', 'build'], `${ROOT}/ui`);
   await run(['go', 'test', '-c', '-o', `${tmp}/stand-in`, '.'], `${ROOT}/plugin`);
   const free = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
-  const api = `127.0.0.1:${free.port}`;
+  const at = { hostname: '127.0.0.1', port: free.port! };
+  const api = `${at.hostname}:${at.port}`;
   await free.stop(true);
   const out = `${tmp}/lab`;
   mkdirSync(out);
@@ -158,7 +159,9 @@ async function standIn(): Promise<string> {
   await until('the stand-in', 300_000, async () => {
     if (plugin.exitCode !== null)
       throw new Error('the stand-in stopped: run TestStandInLab to see why');
-    return fetch(`http://${api}/`).catch(() => false);
+    return Bun.connect({ ...at, socket: { open: (socket) => void socket.end(), data() {} } }).catch(
+      () => false
+    );
   });
   for (const name of readdirSync(out))
     clean(`the stand-in's ${name}`, readFileSync(`${out}/${name}`, 'utf8'));
@@ -167,6 +170,7 @@ async function standIn(): Promise<string> {
   const page = Bun.spawn(['bun', `${ROOT}/scripts/dev/serve-lab.ts`], {
     env: {
       ...env,
+      no_proxy: [env.no_proxy || env.NO_PROXY, at.hostname].filter(Boolean).join(','),
       LAB_OUT: out,
       LAB_API: `http://${api}`,
       LAB_CONFIG: `${tmp}/config.yaml`,
