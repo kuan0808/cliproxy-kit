@@ -32,9 +32,9 @@ bun scripts/dev/readme-pictures.ts   # takes all 28 PNGs of both READMEs again, 
 bun scripts/dev/readme-preview.ts    # draws both READMEs as GitHub shows them, into a temporary folder
 ```
 
-- The pictures come from made-up data and need macOS, Go, Claude Code, Codex and tmux. The command writes
-  nothing if a picture fails, or shows a real e-mail, a credential file or a name of this machine. Look at
-  every picture before you commit it.
+- The pictures come from made-up data and need macOS, Go, Claude Code, Codex, tmux and Python 3. The command
+  writes nothing if a picture fails, or shows a real e-mail, a credential file or a name of this machine
+  (`bun test scripts/dev` tests that check). Look at every picture before you commit it.
 - The preview is light and dark, 1280 and 390 px wide, and sends nothing anywhere. It fails on a missing
   picture, markup GitHub drops, or a page wider than its window.
 

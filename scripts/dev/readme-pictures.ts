@@ -5,7 +5,7 @@
 //
 //   bun scripts/dev/readme-pictures.ts     (writes into docs/images)
 //
-// macOS with Chrome, Go, Claude Code, Codex, tmux and `bun install` done in ui/. See docs/develop.md.
+// What it needs is in docs/develop.md.
 import {
   cpSync,
   mkdirSync,
