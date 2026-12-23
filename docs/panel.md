@@ -115,8 +115,9 @@ filter, the search and the window you look at, and it opens as you left it.
   for no key or address. Each client says how to check the result and how to undo it.
   - **Claude Code:** the `/config` steps for the band's [two settings](configuration.md#band-settings),
     the prompt cache lifetime as an `env` fragment to merge into `settings.json` (in
-    `CLAUDE_CONFIG_DIR`, or `~/.claude` by default), where your own handoff prompt goes, and how to
-    connect to the proxy or go back to a direct sign-in.
+    `CLAUDE_CONFIG_DIR`, or `~/.claude` by default), where your own handoff prompt goes, and which
+    README sections say how to [connect](../README.md#quick-start) to the proxy or
+    [go back](../README.md#update-and-uninstall) to a direct sign-in.
   - **quota-pool:** the install commands and the [query](clients.md#for-agents) for the models,
     floor and window you pick. An empty floor asks for no verdict and 0 is a floor. A missing or
     ambiguous limit gives no verdict. A window other than the week also requires Python 3.
