@@ -116,7 +116,7 @@ func (s *State) verifyPrincipalLocked(sess *session, tr trace, u Usage, root str
 	if sess.Principal != u.Scope {
 		return
 	}
-	if tr.Identity.Protocol == "claude" && !sess.ambiguous && !sess.unattributed && s.selectors.Seen(u.Scope, now) {
+	if tr.Identity.Protocol == "claude" && !sess.ambiguous && s.selectors.Seen(u.Scope, now) {
 		s.dirty = true
 	}
 	key := provisionalOf(tr.Identity, tr.Requested, tr.Generation)

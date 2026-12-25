@@ -1219,7 +1219,7 @@ func (s *State) MayName(session, client string) bool {
 
 func (s *State) mayNameLocked(session, client string) bool {
 	sess := s.sessions[rootFromRaw(session)]
-	return sess == nil || !sess.ambiguous && !sess.unattributed && (!sess.Owned || sess.Client == client)
+	return sess == nil || !sess.ambiguous && (!sess.Owned || sess.Client == client)
 }
 
 // clientID is a client key as the state keeps it: its hash, never the key; "" for none.

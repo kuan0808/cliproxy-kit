@@ -67,12 +67,12 @@ func storedHistory(t *testing.T, daySessions, records, keys int) {
 	p := core.Persisted{SchemaVersion: core.SchemaVersion, Bindings: map[string]core.Binding{}, Sessions: map[string]core.SavedSession{},
 		Accounts: map[string]core.SavedAccount{}, Clients: map[string]time.Time{strings.Repeat("a", 64): now}, KeyedAt: now}
 	for i := range daySessions {
-		id, at, owned := fmt.Sprintf("claude:10000000-0000-4000-8000-%012d", i), now.Add(-time.Duration(i)*30*time.Second), false
+		id, at := fmt.Sprintf("claude:10000000-0000-4000-8000-%012d", i), now.Add(-time.Duration(i)*30*time.Second)
 		p.Bindings["claude|"+id] = core.Binding{AuthID: fmt.Sprintf("claude-%d@example.com.json", i%4), Reason: "weekly quota resets soonest",
 			LastUsed: at, At: at, ThreadAuth: fmt.Sprintf("claude-%d@example.com.json", i%4)}
 		p.Sessions[id] = core.SavedSession{Provider: "claude", Model: "claude-opus-5-5", RoutedModel: "claude-opus-5-5", RequestedModel: "claude-opus-5-5",
 			ServedAuth: fmt.Sprintf("claude-%d@example.com.json", i%4), LastMainAt: at, LastSeen: at, Client: strings.Repeat("a", 64), Owned: true,
-			Ambiguous: &owned, Last: core.Tokens{Input: 1200, Output: 900, CacheRead: 88000, CacheCreation: 2100, At: at}}
+			Last: core.Tokens{Input: 1200, Output: 900, CacheRead: 88000, CacheCreation: 2100, At: at}}
 	}
 	if keys > 0 {
 		p.Selectors = &core.SavedSelectors{}

@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "bindings": {
+    "claude|claude:no-key": {
+      "auth_id": "claude-a",
+      "reason": "quota unknown",
+      "last_used": "2026-12-25T12:00:00Z",
+      "at": "2026-12-25T12:00:00Z"
+    },
+    "claude|claude:one-key": {
+      "auth_id": "claude-a",
+      "reason": "quota unknown",
+      "last_used": "2026-12-25T12:00:00Z",
+      "at": "2026-12-25T12:00:00Z"
+    },
+    "claude|claude:two-keys": {
+      "auth_id": "claude-a",
+      "reason": "quota unknown",
+      "last_used": "2026-12-25T12:00:00Z",
+      "at": "2026-12-25T12:00:00Z"
+    }
+  },
+  "routes": {},
+  "sessions": {
+    "claude:first-turn-failed": {
+      "last_main_at": "0001-01-01T00:00:00Z",
+      "last_seen": "2026-12-25T12:00:00Z"
+    },
+    "claude:first-turn-running": {
+      "last_main_at": "0001-01-01T00:00:00Z",
+      "last_seen": "2026-12-25T12:00:00Z"
+    },
+    "claude:no-key": {
+      "provider": "claude",
+      "model": "claude-opus-5",
+      "served_auth": "claude-a",
+      "last_main_at": "2026-12-25T12:00:00Z",
+      "last_seen": "2026-12-25T12:00:00Z",
+      "owned": true,
+      "last": {
+        "input": 10,
+        "output": 5,
+        "cache_read": 0,
+        "cache_creation": 0,
+        "at": "2026-12-25T12:00:00Z"
+      },
+      "routed_model": "claude-opus-5"
+    },
+    "claude:one-key": {
+      "provider": "claude",
+      "model": "claude-opus-5",
+      "served_auth": "claude-a",
+      "last_main_at": "2026-12-25T12:00:00Z",
+      "last_seen": "2026-12-25T12:00:00Z",
+      "client": "f10f781241e2246678b6b45c857069208152a53863e47fac33f607ab405006f4",
+      "owned": true,
+      "last": {
+        "input": 10,
+        "output": 5,
+        "cache_read": 0,
+        "cache_creation": 0,
+        "at": "2026-12-25T12:00:00Z"
+      },
+      "routed_model": "claude-opus-5"
+    },
+    "claude:two-keys": {
+      "provider": "claude",
+      "model": "claude-opus-5",
+      "served_auth": "claude-a",
+      "last_main_at": "2026-12-25T12:00:00Z",
+      "last_seen": "2026-12-25T12:00:00Z",
+      "client": "f10f781241e2246678b6b45c857069208152a53863e47fac33f607ab405006f4",
+      "owned": true,
+      "last": {
+        "input": 10,
+        "output": 5,
+        "cache_read": 0,
+        "cache_creation": 0,
+        "at": "2026-12-25T12:00:00Z"
+      },
+      "routed_model": "claude-opus-5"
+    }
+  },
+  "clients": {
+    "a30534a53b23547377ddccbd1ac85a8a84c13db43493c16e55a6abc7b0eba634": "2026-12-25T12:00:00Z",
+    "f10f781241e2246678b6b45c857069208152a53863e47fac33f607ab405006f4": "2026-12-25T12:00:00Z"
+  },
+  "keyed_at": "2026-12-25T12:00:00Z"
+}

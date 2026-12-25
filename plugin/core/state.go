@@ -319,13 +319,12 @@ type session struct {
 	selectorScope     string
 	selectorContested bool
 	// servedScope is the caller scope its first success was served under, once scopeSeen; ambiguous
-	// marks one also served under another scope or under none, which no principal reads or
-	// commands (owned.go), for its life: it alone is saved. unattributed marks one restored from a
-	// record that does not say whether it was ambiguous, which no principal reads either. The rest,
-	// and commands, the owned-session commands it took to answer each again, live in memory only.
-	servedScope                        string
-	scopeSeen, ambiguous, unattributed bool
-	commands                           []ownedCommand
+	// marks one also served under another key or scope, or under none, which no principal reads or
+	// commands (owned.go), for its life: it alone is saved. The rest, and commands, the
+	// owned-session commands it took to answer each again, live in memory only.
+	servedScope          string
+	scopeSeen, ambiguous bool
+	commands             []ownedCommand
 }
 
 // Tokens are summed or single-request token counts of a session's main thread.
@@ -789,9 +788,8 @@ type SavedSession struct {
 	Last        Tokens `json:"last,omitzero"`
 	RoutedModel string `json:"routed_model,omitempty"`
 	Generation  uint64 `json:"generation,omitempty"`
-	// Ambiguous is whether another caller, or none, was also served under it; a record without it
-	// cannot say whose its history is.
-	Ambiguous        *bool           `json:"ambiguous,omitempty"`
+	// Ambiguous is whether another caller, or none, was also served under it.
+	Ambiguous        bool            `json:"ambiguous,omitempty"`
 	Reminders        []SavedReminder `json:"reminders,omitempty"`
 	ReminderSequence uint64          `json:"reminder_sequence,omitempty"`
 }
@@ -815,15 +813,10 @@ func (s *State) Export() Persisted {
 		p.Routes[k] = r
 	}
 	for root, sess := range s.sessions {
-		saved := SavedSession{Provider: sess.Provider, Model: sess.Model, ServedAuth: sess.ServedAuth,
+		p.Sessions[root] = SavedSession{Provider: sess.Provider, Model: sess.Model, ServedAuth: sess.ServedAuth,
 			RequestedModel: sess.RequestedModel, LastMainAt: sess.LastMainAt, LastSeen: sess.LastSeen, LastSwitch: sess.LastSwitch, Client: sess.Client,
-			Owned: sess.Owned, Last: sess.Last, RoutedModel: sess.RoutedModel, Generation: sess.Generation,
+			Owned: sess.Owned, Last: sess.Last, RoutedModel: sess.RoutedModel, Generation: sess.Generation, Ambiguous: sess.ambiguous,
 			Dismissal: sess.dismissal(), Reminders: s.savedRemindersLocked(sess), ReminderSequence: sess.reminderSequence}
-		if !sess.unattributed {
-			ambiguous := sess.ambiguous
-			saved.Ambiguous = &ambiguous
-		}
-		p.Sessions[root] = saved
 	}
 	for id, c := range s.creds {
 		if len(c.Windows) == 0 && len(c.ruledOut) == 0 && len(c.words) == 0 && c.Plan == "" {
@@ -882,8 +875,7 @@ func (s *State) Import(p Persisted) {
 			s.sessions[root] = &session{Provider: saved.Provider, Model: saved.Model, ServedAuth: saved.ServedAuth,
 				RequestedModel: saved.RequestedModel, LastMainAt: saved.LastMainAt, LastSeen: saved.LastSeen, LastSwitch: saved.LastSwitch,
 				Client: saved.Client, Owned: saved.Owned, Last: saved.Last, RoutedModel: saved.RoutedModel, Generation: saved.Generation,
-				ambiguous: saved.Ambiguous != nil && *saved.Ambiguous, unattributed: saved.Ambiguous == nil,
-				reminderSequence: saved.ReminderSequence}
+				ambiguous: saved.Ambiguous, reminderSequence: saved.ReminderSequence}
 			s.restoreRemindersLocked(s.sessions[root], saved.Reminders)
 			s.sessions[root].restoreDismissal(saved.Dismissal)
 		}
@@ -1514,7 +1506,10 @@ func (s *State) Observe(u Usage) {
 	}
 	if !sess.scopeSeen {
 		sess.servedScope, sess.scopeSeen = u.Scope, true
-	} else if u.Scope != sess.servedScope {
+	}
+	// The scope lives in memory and the owner's key is saved, so a key that is not the owner's
+	// also shows after a restart, before the owner's next turn.
+	if u.Scope != sess.servedScope || clientID(u.ClientKey) != sess.Client {
 		sess.ambiguous = true
 		sess.closeChoice(OwnedAmbiguous)
 	}

@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 )
@@ -145,7 +146,7 @@ func TestAnAmbiguousSessionStaysUnreadableAfterARestart(t *testing.T) {
 func TestAnOwnedSessionIsReadAgainAfterTheOwnersNextSuccess(t *testing.T) {
 	s, c, in := policyFable(t)
 	ownerSucceeds(s, in, "t1")
-	if saved := s.Export().Sessions["claude:s1"]; saved.Ambiguous == nil || *saved.Ambiguous {
+	if saved := s.Export().Sessions["claude:s1"]; !saved.Owned || saved.Ambiguous {
 		t.Fatalf("the session's record: %+v", saved)
 	}
 	r := restarted(t, s, c)
@@ -155,6 +156,105 @@ func TestAnOwnedSessionIsReadAgainAfterTheOwnersNextSuccess(t *testing.T) {
 	ownerSucceeds(r, in, "t2")
 	if doc := r.Owned("claude:s1", clientID("key-a"), "scope-a", nil); doc.Session == nil || doc.Reason != "" {
 		t.Fatalf("the owner's success after the restart: %+v", doc)
+	}
+}
+
+// opened041 is a proxy that opens testdata/state-0.4.1.json, which 0.4.1's own code wrote (tag
+// v0.4.1: Observe and Pick, then Export): key-a's answered session, one key-b was answered in too,
+// one without a key, and two without an answer yet.
+func opened041(t *testing.T) *State {
+	t.Helper()
+	saved, err := os.ReadFile("testdata/state-0.4.1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Persisted
+	if err := json.Unmarshal(saved, &p); err != nil {
+		t.Fatal(err)
+	}
+	s := New("boot-1", func() time.Time { return time.Date(2026, 12, 25, 12, 5, 0, 0, time.UTC) })
+	s.UpdateInventory(inventory)
+	s.Import(p)
+	return s
+}
+
+func answeredBy(s *State, root, k string) {
+	s.Observe(Usage{RequestID: root + k, Provider: "claude", Model: opus, SessionID: root, AuthID: "claude-a",
+		ClientKey: "key-" + k, Scope: "scope-" + k, RequestedAt: s.now()})
+}
+
+// A session open during the update from 0.4.1 is shown to the keys 0.4.1 showed it to, then to its
+// owner alone, with its account and the switch.
+func TestASessionOf041IsShownAsItWas(t *testing.T) {
+	s := opened041(t)
+	keys := func(root string) string {
+		seen := ""
+		for _, k := range []string{"a", "b"} {
+			if s.MayName(root, clientID("key-"+k)) {
+				seen += k
+			}
+		}
+		return seen
+	}
+	for _, c := range []struct{ root, opened, answered string }{
+		{"claude:one-key", "a", "a"}, {"claude:two-keys", "a", "a"}, {"claude:no-key", "", ""},
+		{"claude:first-turn-running", "ab", "a"}, {"claude:first-turn-failed", "ab", "a"},
+	} {
+		if s.sessions[c.root] == nil {
+			t.Fatalf("%s is not in the file", c.root)
+		}
+		if got := keys(c.root); got != c.opened {
+			t.Errorf("%s opened: keys %q read it, want %q", c.root, got, c.opened)
+		}
+		answeredBy(s, c.root, "a")
+		if got := keys(c.root); got != c.answered {
+			t.Errorf("%s after key-a's answer: keys %q read it, want %q", c.root, got, c.answered)
+		}
+	}
+
+	s = opened041(t)
+	client := clientID("key-a")
+	if v := s.BuildForBand("one-key", opus, client).Sessions["one-key"]; v.ServedAuthID != opaqueID("claude-a") {
+		t.Fatalf("the band's account: %+v", v)
+	}
+	ack := s.Apply(Command{CommandID: "c", BootID: "boot-1", Session: "claude:one-key", Client: client, Action: "switch",
+		AuthID: "claude-b", CreatedAt: s.now()})
+	if ack.Status != "applied" || s.bindings["claude|claude:one-key"].AuthID != "claude-b" {
+		t.Fatalf("the band's switch: %+v", ack)
+	}
+}
+
+// Another key answered in a session of 0.4.1 after the update makes it ambiguous, whether the
+// owner has had a turn since or not, and it stays hidden: from both keys and across restarts.
+func TestASessionOf041BecomesAmbiguous(t *testing.T) {
+	for _, order := range []string{"ab", "b"} {
+		for _, root := range []string{"claude:one-key", "claude:two-keys", "claude:first-turn-running", "claude:first-turn-failed"} {
+			if order == "b" && root[7] == 'f' {
+				continue // without an answer it has no owner: its first answer's key becomes it
+			}
+			s := opened041(t)
+			for _, k := range order {
+				answeredBy(s, root, string(k))
+			}
+			for range 2 {
+				answeredBy(s, root, "a")
+				for _, k := range []string{"a", "b"} {
+					doc := s.Owned(root, clientID("key-"+k), "scope-"+k, nil)
+					if s.MayName(root, clientID("key-"+k)) || doc.Session != nil || !s.sessions[root].ambiguous {
+						t.Fatalf("%s after %s: key-%s reads it: %+v", root, order, k, doc)
+					}
+				}
+				now := s.now
+				saved, _ := json.Marshal(s.Export())
+				var p Persisted
+				if err := json.Unmarshal(saved, &p); err != nil {
+					t.Fatal(err)
+				}
+				s = New("boot-2", now)
+				s.UpdateInventory(inventory)
+				s.Import(p)
+			}
+		}
 	}
 }
 

@@ -70,7 +70,7 @@ export function offerFailure(locale: Locale, reason?: string): string {
   switch (reason) {
     case 'restarted': return w.restarted
     case 'transfer_off': case 'transfer_manual': return w.mode
-    case 'ambiguous': case 'unattributed': case 'not_verified': case 'not_owned': case 'no_caller_scope': case 'no_session': return w.owner
+    case 'ambiguous': case 'not_verified': case 'not_owned': case 'no_caller_scope': case 'no_session': return w.owner
     case 'model_changed': return w.model
     case 'rule_changed': return w.rule
     case 'target_unfit': case 'context_unknown': return w.fit
@@ -90,7 +90,7 @@ function outcomeText(locale: Locale, reason: string): string {
     case 'source_unserved': case 'source_unread': case 'source_unchecked': return w.quotaNote
     case 'target_unserved': case 'target_unchecked': case 'target_unread': case 'target_used_up': return w.targetNote
     case 'transfer_off': case 'transfer_manual': case 'model_changed': case 'rule_changed': case 'target_unfit': case 'context_unknown':
-    case 'ambiguous': case 'unattributed': case 'not_verified': case 'not_owned': case 'no_caller_scope': case 'no_session':
+    case 'ambiguous': case 'not_verified': case 'not_owned': case 'no_caller_scope': case 'no_session':
       return offerFailure(locale, reason)
     default: return w.changedNote
   }

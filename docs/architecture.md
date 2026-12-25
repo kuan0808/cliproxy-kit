@@ -1574,7 +1574,7 @@ snapshot, but the plugin rejects switch, route and back commands.
 [`Observe`](../plugin/core/state.go) sets the band's owner for the session root on the first
 successful usage record with an account. Even a side request or child session can establish
 that owner. From then on, only the owner's key can read, name or control that session through
-the band, and no key can once the session is [ambiguous or unattributed](#the-owned-session). The session expires after 24 hours of inactivity unless a user-chosen binding or
+the band, and no key can once the session is [ambiguous](#the-owned-session). The session expires after 24 hours of inactivity unless a user-chosen binding or
 route keeps it alive. Routing keeps other callers off a session's route by its
 [principal](route-identity.md#route-principal). The plugin holds that in memory, so after a
 restart it applies again from the owner's next successful main turn.
@@ -1597,19 +1597,19 @@ a key the proxy never accepted.
 
 The key reads the session only when the session's [principal](route-identity.md#route-principal)
 is that scope, verified by a correlated main success under that same key, and no success under the
-session came from another scope or from none. A first turn that failed, a provisional replacement
+session came from another key or scope, or from none. A first turn that failed, a provisional replacement
 not yet confirmed, a side request, a compact, a child, a fork, a cache key and conflicting thread signals
 verify nothing. A key shared by several people is one principal. The principal lives in memory: after
 a restart the session waits for the owner's next main success. Only whether the session is
-ambiguous is saved with it, so a restart never makes an ambiguous session readable; a session saved
-without that mark is `unattributed` and nobody
-reads it either. Every read and command checks all of this again.
+ambiguous is saved with it, so a restart never makes an ambiguous session readable. A session saved
+without that mark, as 0.4.1 saved every one, belongs to the key saved with it until another key
+succeeds under it. Every read and command checks all of this again.
 
 The answer, `{schema_version: 1, boot_id, generated_at, reason?, session, ack?, stop?, pool}`, is
 bounded. `session` is that one session, or `null` with a `reason`: `no_session`,
 `no_caller_scope` (a proxy without `api-keys`), `not_owned` (another principal's session, or none
 by that id: the two read alike), `not_verified` (this key's session, without a main success since
-the proxy started), `ambiguous` or `unattributed`. It holds `id`, `generation`, `context_length`
+the proxy started) or `ambiguous`. It holds `id`, `generation`, `context_length`
 and the band's [session view](#quota-band), with opaque account IDs and no fallback offer.
 An owned Claude read with `X-Quota-Preference: view` includes the conditional offer and last
 choice. Only `identify` requests the verified client reference. Without the header these fields

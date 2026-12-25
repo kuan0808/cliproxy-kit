@@ -11,19 +11,18 @@ const OwnedSchemaVersion = 1
 // Why an owned-session read shows no session, or a command was not applied: bounded codes, never
 // the request.
 const (
-	OwnedNoSession    = "no_session"      // no canonical session named
-	OwnedNoScope      = "no_caller_scope" // the key gives no caller scope: a proxy without api-keys
-	OwnedNotOwned     = "not_owned"       // no session by that name is this principal's
-	OwnedUnverified   = "not_verified"    // the key's session has no correlated main success since the proxy started
-	OwnedAmbiguous    = "ambiguous"       // another caller, or an unscoped one, was also served under it
-	OwnedUnattributed = "unattributed"    // restored from a record that cannot say whose its history is
-	OwnedInvalid      = "invalid_command" // a command without an id, an account or a generation
-	OwnedAction       = "unsupported_action"
-	OwnedReused       = "command_id_reused" // the id was taken by a different command
-	OwnedStale        = "stale_generation"  // the session moved since the command was written
-	OwnedNoAccount    = "unknown_account"
-	OwnedOtherSide    = "other_provider"      // the account serves another provider: no crossing here
-	OwnedUnavailable  = "account_unavailable" // the account cannot serve the session's model now
+	OwnedNoSession   = "no_session"      // no canonical session named
+	OwnedNoScope     = "no_caller_scope" // the key gives no caller scope: a proxy without api-keys
+	OwnedNotOwned    = "not_owned"       // no session by that name is this principal's
+	OwnedUnverified  = "not_verified"    // the key's session has no correlated main success since the proxy started
+	OwnedAmbiguous   = "ambiguous"       // another caller, or an unscoped one, was also served under it
+	OwnedInvalid     = "invalid_command" // a command without an id, an account or a generation
+	OwnedAction      = "unsupported_action"
+	OwnedReused      = "command_id_reused" // the id was taken by a different command
+	OwnedStale       = "stale_generation"  // the session moved since the command was written
+	OwnedNoAccount   = "unknown_account"
+	OwnedOtherSide   = "other_provider"      // the account serves another provider: no crossing here
+	OwnedUnavailable = "account_unavailable" // the account cannot serve the session's model now
 )
 
 // OwnedCommand is a between-turn command a client sends for the session it owns, with a read of it.
@@ -165,8 +164,6 @@ func (s *State) ownedLocked(id, client, scope string) (string, string) {
 		return "", OwnedNotOwned
 	case sess.ambiguous:
 		return "", OwnedAmbiguous
-	case sess.unattributed:
-		return "", OwnedUnattributed
 	}
 	return id, ""
 }
