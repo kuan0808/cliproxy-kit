@@ -615,7 +615,8 @@ describe('QuotaLedger rendering', () => {
       })!,
       failure: null,
     });
-    const reset = /Reset Oct 4 at 12:02\sAM UTC · Refresh to read it again/;
+    // The same Bun joins date and time with " at" on macOS and with "," on Linux.
+    const reset = /Reset Oct 4(?: at|,) 12:02\sAM UTC · Refresh to read it again/;
     // Before the next snapshot: the Ledger's own clock passes A's reset.
     const clientSide = render({ snapshot: live(read('fresh')), now: NOW_MS + 3 * 60_000 });
     // From the plugin, which marks A itself.
