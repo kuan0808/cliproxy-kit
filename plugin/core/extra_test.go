@@ -179,6 +179,13 @@ func TestThePreferenceComesAfterIncludedQuota(t *testing.T) {
 		{name: "an account not yet read", cands: []Candidate{xa, xb, xc, xd}, setup: func(f *extraFix) {
 			f.s.UpdateInventory([]CredInfo{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "c", Provider: "claude"}, {ID: "d", Provider: "claude"}})
 		}},
+		{name: "a read lower, not yet confirmed", setup: func(f *extraFix) { f.set("a", 10, "") }},
+		{name: "a read lower twice, the first drop dismissed", setup: func(f *extraFix) {
+			f.set("a", 10, "")
+			f.c.add(4 * time.Minute)
+			f.set("a", 60, "")
+			f.c.add(time.Minute)
+		}},
 		{name: "c not offered", cands: []Candidate{xa, xb}},
 		{name: "c extra usage off", setup: func(f *extraFix) { f.set("c", 100, proven("is_enabled=false")) }},
 		{name: "c extra usage spent", setup: func(f *extraFix) { f.set("c", 100, proven("used_credits=5000.0", "utilization=100.0")) }},

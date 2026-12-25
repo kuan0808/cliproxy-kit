@@ -464,7 +464,8 @@ func (s *State) sweepExecutionsLocked(now time.Time) {
 	}
 }
 
-// A long idle interval can extend ranking evidence, never spending authority.
+// A long idle interval can extend ranking evidence, never spending authority. Nor can a used-up
+// figure that a newer, lower reading contradicts, though it ranks until that reading is confirmed.
 // At pick the actual offer replaces the tentative serving set.
 func includedReason(ranked []Ranked, now time.Time) string {
 	for _, r := range ranked {
@@ -474,8 +475,8 @@ func includedReason(ranked []Ranked, now time.Time) string {
 		if r.Code != RankUsedUp || r.cred == nil {
 			return "included_unknown"
 		}
-		w, ok := r.cred.at(r.Window, now)
-		if !ok || now.Before(w.ObservedAt) || now.Sub(w.ObservedAt) > 25*time.Minute || r.cred.failedReadAt.After(w.ObservedAt) {
+		w, ok, waits := r.cred.settledAt(r.Window, now)
+		if !ok || waits || now.Before(w.ObservedAt) || now.Sub(w.ObservedAt) > 25*time.Minute || r.cred.failedReadAt.After(w.ObservedAt) {
 			return "included_unknown"
 		}
 	}

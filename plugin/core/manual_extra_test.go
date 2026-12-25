@@ -313,7 +313,7 @@ func TestManualOriginWhenIncludedReturns(t *testing.T) {
 // All the permission and reading checks are repeated at the claiming pick.
 // Rejections cannot leave the command pending for another request.
 func TestManualChoiceChecksEvidenceAgain(t *testing.T) {
-	for _, what := range []string{"lost login", "rejected reload", "failed read", "disabled", "unmeasurable", "uncovered fallback", "variant", "other caller", "other model", "expired at pick"} {
+	for _, what := range []string{"lost login", "rejected reload", "failed read", "disabled", "unmeasurable", "unconfirmed drop", "uncovered fallback", "variant", "other caller", "other model", "expired at pick"} {
 		t.Run(what, func(t *testing.T) {
 			f, cmd := manualFixture(t)
 			f.press(cmd)
@@ -340,6 +340,8 @@ func TestManualChoiceChecksEvidenceAgain(t *testing.T) {
 				f.set(xc.ID, 100, proven("is_enabled=false"))
 			case "unmeasurable":
 				f.set(xc.ID, 100, proven("monthly_limit=null"))
+			case "unconfirmed drop":
+				f.set(xa.ID, 10, "")
 			case "expired at pick":
 				f.c.add(10 * time.Minute)
 			}

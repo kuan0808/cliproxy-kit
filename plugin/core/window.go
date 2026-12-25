@@ -464,10 +464,17 @@ func (c *Cred) settle(kind string, now time.Time) {
 // at is a window kind as settle would leave it by now, without deciding anything: a fall that has
 // waited long enough is decided on a copy, so a read changes nothing (a preview, docs/adr/0007).
 func (c *Cred) at(kind string, now time.Time) (Window, bool) {
+	w, ok, _ := c.settledAt(kind, now)
+	return w, ok
+}
+
+// settledAt is at, and whether a fall still waits then: the figure in force stands, but the window
+// may be gone. The readings held behind a fall that is decided can start another.
+func (c *Cred) settledAt(kind string, now time.Time) (w Window, ok, waits bool) {
 	k := c.tracks[kind]
 	if k == nil || k.fall == nil || now.UnixMilli()-k.fall.s.t <= lateReading {
-		w, ok := c.Windows[kind]
-		return w, ok
+		w, ok = c.Windows[kind]
+		return w, ok, k != nil && k.fall != nil
 	}
 	copied := &Cred{Windows: maps.Clone(c.Windows), ruledOut: maps.Clone(c.ruledOut)}
 	if copied.Windows == nil {
@@ -478,8 +485,8 @@ func (c *Cred) at(kind string, now time.Time) (Window, bool) {
 	t.fall, t.emit = &f, copied.apply
 	copied.tracks = map[string]*track[Window]{kind: &t}
 	t.settle(now.UnixMilli())
-	w, ok := copied.Windows[kind]
-	return w, ok
+	w, ok = copied.Windows[kind]
+	return w, ok, t.fall != nil
 }
 
 // waiting is the fall in place of a window kind that waits for the readings after it, if one does.

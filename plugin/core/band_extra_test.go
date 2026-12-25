@@ -33,7 +33,7 @@ func TestBandManualOffer(t *testing.T) {
 
 func TestBandRechecksManualOffer(t *testing.T) {
 	for _, tc := range []struct{ name, reason string }{
-		{"own quota", "included_service"}, {"peer quota", "included_service"}, {"stale peer", "included_unknown"}, {"stale target", "included_unknown"}, {"no extra", "extra_unavailable"},
+		{"own quota", "included_service"}, {"peer quota", "included_service"}, {"stale peer", "included_unknown"}, {"stale target", "included_unknown"}, {"peer drop unconfirmed", "included_unknown"}, {"no extra", "extra_unavailable"},
 		{"unjoined", ExtraUnjoined}, {"suffix", ExtraVariant}, {"beta", ExtraVariant}, {"alias", ExtraVariant}, {"advisor", ExtraUncovered}, {"fallback", ExtraUncovered},
 		{"revoked", ExtraInactive}, {"two callers", OwnedAmbiguous}, {"manual off", ""}, {"no rules", ""},
 	} {
@@ -52,6 +52,8 @@ func TestBandRechecksManualOffer(t *testing.T) {
 				} else {
 					f.read(xa.ID)
 				}
+			case "peer drop unconfirmed":
+				f.set(xa.ID, 10, "")
 			case "no extra":
 				f.set(xc.ID, 100, "")
 			case "two callers":

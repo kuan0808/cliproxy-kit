@@ -1703,12 +1703,14 @@ uncovered advisor or fallback gives no manual permission. The plugin rechecks th
 verified account, registration, reading, caller and manual permission for every named model at
 dispatch.
 
-A usable included offer, even the session's own, closes the choice with `included_service`.
-A low reading counts. Unknown or stale evidence closes it with `included_unknown`. A session on an extra-derived binding still follows
-the [ordinary recheck](#payer-rules) without that choice. Otherwise a valid choice marked
-`claimed` puts the target first. Only correlated success records a move. A refusal grants no
-retry permission. Later qualified picks need independent authority or the baseline order.
-That order can still reach a paying account, or hit the host's attempt limit first.
+A usable included offer, even the session's own, closes the choice with `included_service`. A low
+reading counts. Unknown or stale evidence closes it with `included_unknown`. So does a used-up
+window whose newer, lower reading still [waits to be confirmed](#reading-quota): the old figure
+ranks the account until then, and lets neither a manual nor an automatic rule pay. A session on an
+extra-derived binding still follows the [ordinary recheck](#payer-rules) without that choice.
+Otherwise a valid choice marked `claimed` puts the target first. Only correlated success records a
+move. A refusal grants no retry permission. Later qualified picks need independent authority or the
+baseline order. That order can still reach a paying account, or hit the host's attempt limit first.
 
 #### The terminal command
 
