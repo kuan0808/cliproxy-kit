@@ -10,6 +10,23 @@ A control acting on a guessed match could change another session. Require an una
 between the requesting principal and the actual session, checked again at dispatch. Without it,
 allow only the existing pool or observation capabilities.
 
+## Sessions saved without the mark
+
+One exception to the unambiguous link: an owned session restored from a record without the
+`ambiguous` mark counts as its saved key's alone. 0.4.1 saved every session that way, so its
+record cannot say whether another key was served too. The exception opens the band to that key
+and, after its next verified main success, also `quota-session`, replacement offers and the
+extra usage preference.
+
+0.4.1 already showed that key the band and let it switch. A second key in one session is rare,
+and hiding every session open during an update is the greater harm.
+
+The exception ends at the first success of another key, which makes the session ambiguous for
+good. Otherwise it goes with the session, after 24 hours without use unless a user-chosen binding
+or route [keeps the session](../architecture.md#management-routes-and-the-page). Going back to
+0.4.1 and updating again brings the same exception, also for a session 0.6.0 had marked
+ambiguous, since 0.4.1 rewrites the state without the mark.
+
 ## Before the first success
 
 A session header alone cannot authorize automatic same-provider replacement.

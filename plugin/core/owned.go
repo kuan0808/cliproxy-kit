@@ -96,8 +96,10 @@ const ownedKept = 32
 // Owned reads the session named for the client key the proxy accepted (client) and the caller
 // scope the host derives from that key (scope), running cmd first when one is sent. Only the
 // session's principal, the scope of a correlated main success under that same key, reads or commands
-// it, and only while no other caller was served under it. A failed, provisional, child, fork or
-// cache-named request never made one. Nothing is guessed: no session named reads none.
+// it, and only while no other caller is known to have been served under it: a session restored
+// without the ambiguous mark counts as its saved key's alone (ADR-0017). A failed, provisional,
+// child, fork or cache-named request never made one. Nothing is guessed: no session named reads
+// none.
 func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 	s.mu.Lock()
 	now := s.now()

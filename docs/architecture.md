@@ -1596,14 +1596,16 @@ for the read and keeps nothing of it. A header cannot name a caller, and a scope
 a key the proxy never accepted.
 
 The key reads the session only when the session's [principal](route-identity.md#route-principal)
-is that scope, verified by a correlated main success under that same key, and no success under the
-session came from another key or scope, or from none. A first turn that failed, a provisional replacement
+is that scope, verified by a correlated main success under that same key, and the session is not
+ambiguous: no success under it is known to come from another key or scope, or from none. A first turn that failed, a provisional replacement
 not yet confirmed, a side request, a compact, a child, a fork, a cache key and conflicting thread signals
 verify nothing. A key shared by several people is one principal. The principal lives in memory: after
 a restart the session waits for the owner's next main success. Only whether the session is
-ambiguous is saved with it, so a restart never makes an ambiguous session readable. A session saved
-without that mark, as 0.4.1 saved every one, belongs to the key saved with it until another key
-succeeds under it. Every read and command checks all of this again.
+ambiguous is saved with it, so a restart never makes an ambiguous session readable. The exception is
+a session saved without that mark, as 0.4.1 saved every one: it counts as its saved key's alone until
+another key succeeds under it
+([ADR-0017](adr/0017-client-companions-and-session-ownership.md#sessions-saved-without-the-mark)).
+Every read and command checks all of this again.
 
 The answer, `{schema_version: 1, boot_id, generated_at, reason?, session, ack?, stop?, pool}`, is
 bounded. `session` is that one session, or `null` with a `reason`: `no_session`,
