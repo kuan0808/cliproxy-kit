@@ -1282,9 +1282,10 @@ found some. A normal stop, which a store update makes first, does so too. A cras
 at most the last second, except that a client key's last request, saved at most hourly because the
 list of [selectors](#payer-rules) is written whole, can be shown up to an hour early. An older
 quota-pilot reads the whole files alone: it finds everything after a normal stop, and misses the
-changes after a crash. The proxy keeps each library it loaded in memory until it stops, so an older
-one the store puts back with no restart in between goes on with what it knew when it was replaced,
-and writes that over both files. Why: [ADR-0019](adr/0019-the-data-files-keep-their-changes-beside-them.md).
+changes after a crash. The proxy keeps each library it loaded in memory until it stops. Since
+CLIProxyAPI 8.1.6 it loads one the store puts back from a fresh copy, which reads the files again.
+On 8.1.5 or older, one put back with no restart in between goes on with what it knew when it was
+replaced, and writes that over both files. Why: [ADR-0019](adr/0019-the-data-files-keep-their-changes-beside-them.md).
 
 ### Policy files
 
