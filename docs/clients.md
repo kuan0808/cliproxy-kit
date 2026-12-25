@@ -94,7 +94,7 @@ It needs quota-pilot 0.2.1 or newer, `bash` and `curl`, with `~/.local/bin` on y
 takes the proxy and its client key from `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, which a
 Claude Code session has after [step 3](../README.md#quick-start); anywhere else, such as Codex, set `QUOTA_POOL_URL` and
 `QUOTA_POOL_KEY`. `quota-pool --help` says the rest. Schema 2 also needs `python3`, which checks
-the answer before the command prints it. Schema 2 and `--session` need quota-pilot 0.5.0 or later.
+the answer before the command prints it. Schema 2 and `--session` need quota-pilot 0.6.0 or later.
 
 </details>
 
@@ -151,7 +151,7 @@ and `--help` offline.
 <details>
 <summary>Install the command</summary>
 
-Use an empty folder and a [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.5.0 on. If the archive is missing, use the source command below. Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
+Use an empty folder. The archive is in every [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.6.0 on. Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```sh
 p=darwin_arm64

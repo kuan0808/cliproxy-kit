@@ -32,6 +32,6 @@ bun scripts/dev/readme-preview.ts    # 照 GitHub 的樣子畫出兩份 README�
 - 圖片用虛構資料拍攝，需要 macOS、Go、Claude Code、Codex、tmux 和 Python 3。只要有一張失敗，或出現真實 email、憑證檔名、這台電腦的名稱，就一張都不寫入（`bun test scripts/dev` 會測試這項檢查）。commit 前請逐張看過。
 - 預覽有淺色和深色，寬度 1280 和 390 px，不會把內容送到任何地方。少了圖片、有 GitHub 會移除的標記，或頁面比視窗寬，指令就會失敗。
 
-**發布。**打上 `v<版本>` tag 會發布商店安裝用的 release，版本必須和 `mod/.claude-plugin/plugin.json` 一致。release 說明是 tag 的訊息（`git tag -a`），一般 tag 則用那個 commit 的訊息。
+**發布。**打上 `v<版本>` tag 會發布商店安裝用的 release，版本必須和 `mod/.claude-plugin/plugin.json` 一致。release 說明是 tag 的訊息（`git tag -a v<版本> --cleanup=whitespace -F <說明檔>`，少了這個選項，git 會刪掉 `#` 開頭的行），一般 tag 則用那個 commit 的訊息。
 
 各部分怎麼決定、存了什麼：[architecture.md](architecture.md)。

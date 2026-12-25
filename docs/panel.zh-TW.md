@@ -39,7 +39,7 @@
 
 在 `serving.rows` 中，已啟用但只能用 Sol 的帳號會列為 `not_registered`，不影響 Astra 的帳號總數和額度判斷。若這個帳號還有額度，即使 `serving.health` 顯示 `exhausted`，`providers.codex.health` 仍可能顯示 `healthy`。重複登入的紀錄會標為 `same_account`，`counted_under` 會指出計入的是哪一列。清單不完整時會顯示 `unchecked`。`serving.health` 只看帳號共用額度和指定 Claude 模型的專屬週額度，不計入 Codex 特定模型系列的額度。
 
-Claude 的 `extra_usage` 顯示讀數狀態、讀取時間 `read_at` 和是否過時 `stale`。若有 `amounts`，`monthly_limit`、`used_credits` 和 `remaining` 以 `currency` 幣別的百分之一為單位，頁面除以 100 後顯示。金額只留在記憶體與當下的管理頁面。
+能提供這個模型的 Claude 帳號，每列另有 `extra_usage`：最近一次用量讀數裡的 Claude 額外用量，和方案內額度、`health` 分開。`enabled` 是 `on`、`off` 或 `unknown`，`left` 是 `some`、`none` 或 `unknown`。`reason_code` 說明是哪一種：`extra_usage_some_left`（已開啟，還有剩）、`extra_usage_used_up`（已開啟，用完了）、`extra_usage_left_unknown`（已開啟，剩多少不明）、`extra_usage_off`（已關閉）、`extra_usage_unverified`（讀數提到額外用量，但格式未經驗證）、`extra_usage_absent`（讀數沒有提到）或 `extra_usage_unread`（還沒有讀數）。每列也附上讀取時間 `read_at` 和是否過時 `stale`。若有 `amounts`，`monthly_limit`、`used_credits` 和 `remaining` 以 `currency` 幣別的百分之一為單位，頁面除以 100 後顯示。是否優先使用，由[額外用量規則](configuration.zh-TW.md#claude-額外用量)另外決定。金額只留在記憶體與當下的管理頁面。
 
 同一份快照另有 `preview`：這個模型的請求現在會分到哪個帳號、原因是什麼，讀的是排程本身做的同一個決定。加上 `session=<Claude Code session id>`，看的就是那段對話的下一個請求，而不是新對話。`outcome` 說明這次挑選會留在綁定的帳號、改挑帳號，還是先為重試保留請求；對話的路線無法執行這一輪時，`outcome` 是 `stop`（見[停止原因](architecture.md#stop-reasons)）；`rows` 依挑選順序列出每個帳號，附上 `reason_code`（例如 `used_up`、`ready`）、相關的時段、讀數時間（`read_at`），以及英文說明 `reason`。`offer` 是 `assumed`：proxy 仍可能略過冷卻中的帳號，只有實際挑選時才看得到。預覽不會讀取新資料，也不會改變任何狀態，也從不因為 Claude 額外用量選擇帳號（`extra_usage_permission: unavailable`）：只有實際挑選時的 Claude 額外用量規則會這麼做。不論有沒有規則，請求若分到方案內額度已用完的帳號，仍可能由那個帳號服務，Claude 也可能從它的額外用量計費。
 

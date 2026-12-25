@@ -59,7 +59,7 @@ mkdir -p ~/.local/bin && curl -fsSL https://github.com/kuan0808/cliproxy-kit/rel
 npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 ```
 
-需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和用戶端金鑰，完成[步驟 3](../README.zh-TW.md#快速開始) 的 Claude Code 對話已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`，指令會先用它檢查回應再印出。Schema 2 和 `--session` 都需要 quota-pilot 0.5.0 以上。
+需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和用戶端金鑰，完成[步驟 3](../README.zh-TW.md#快速開始) 的 Claude Code 對話已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`，指令會先用它檢查回應再印出。Schema 2 和 `--session` 都需要 quota-pilot 0.6.0 以上。
 
 </details>
 
@@ -91,7 +91,7 @@ quota-session cancel-preference --session claude:SESSION_ID
 <details>
 <summary>安裝指令</summary>
 
-請在空資料夾內操作，選用 0.5.0 以上的 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest)。若尚未提供封存檔，請用下方從原始碼執行的指令。把 `p` 設成你的平台：`darwin_arm64`、`darwin_amd64`、`linux_amd64` 或 `linux_arm64`。Linux 上把 `shasum -a 256 -c` 換成 `sha256sum -c`。
+請在空資料夾內操作。0.6.0 以上的每個 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 都附上封存檔。把 `p` 設成你的平台：`darwin_arm64`、`darwin_amd64`、`linux_amd64` 或 `linux_arm64`。Linux 上把 `shasum -a 256 -c` 換成 `sha256sum -c`。
 
 ```sh
 p=darwin_arm64

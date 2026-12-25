@@ -3,8 +3,8 @@ name: release
 # A tag v<version> publishes the release the CLIProxyAPI plugin store installs from: one
 # quota-pilot_<version>_<goos>_<goarch>.zip per platform, with the library at its root,
 # quota-pool, quota-session_<goos>_<goarch>.tar.gz per platform (the terminal command,
-# its Codex status line and setup) and checksums.txt. Run by hand, it builds the same files as
-# version 0.0.0 without publishing them.
+# its Codex status line and setup) and checksums.txt, which lists all of them. Run by hand, it
+# builds the same files as version 0.0.0 without publishing them.
 on:
   push:
     tags: ["v*"]
@@ -110,7 +110,7 @@ jobs:
           # The terminal command's archives; the plugin store takes only the zip of its own name.
           python3 scripts/build-client.py "$version" dist
           cd dist
-          sha256sum -- *.zip *.tar.gz > checksums.txt
+          sha256sum -- *.zip *.tar.gz quota-pool > checksums.txt
           cat checksums.txt
       - uses: actions/upload-artifact@v7
         if: github.ref_type != 'tag'

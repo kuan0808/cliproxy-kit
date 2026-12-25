@@ -4,6 +4,7 @@ refs/
 plugin/page/*
 !plugin/page/.gitkeep
 dist/
+*.tsbuildinfo
 *.dylib
 *.so
 *.dll

@@ -24,7 +24,7 @@
 ## 更新與移除
 
 - **更新**。在插件商店更新 Quota Pilot，不需重新啟動 proxy。執行 `claude plugin update quota-band@cliproxy-kit` 和 `/reload-plugins` 更新額度列。選用工具可再跑一次[安裝指令](clients.zh-TW.md#在終端機裡)。
-- **退回 0.6.0 之前的版本：** proxy 正常停止後，舊版讀得到全部資料；如果 proxy 是當掉的，舊版最多會少讀一天內對話、路線和額度讀數的變更。
+- **退回 0.6.0 之前的版本：** 更新後如果還沒重新啟動過 proxy，請先重新啟動，進行中的請求都會中斷。接著在插件商店重新安裝 Quota Pilot，版本選舊的 release，舊版就讀得到全部資料。沒有先重新啟動的話，舊版會從你更新的那一刻接著執行，忘掉之後各對話換過的帳號和標題。如果 proxy 是當掉的，舊版最多會少讀一天內對話、路線和額度讀數的變更。不論哪一種，用量紀錄都完整。
 - 修改規則時，在[設定](configuration.zh-TW.md#policy)預覽挑選結果，按**儲存**並確認生效。
 - **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，用 `"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" remove` 移除終端機指令和它的狀態列，其餘照[它改了什麼](#它改了什麼)還原。
 

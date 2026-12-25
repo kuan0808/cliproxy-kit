@@ -7,7 +7,7 @@ personal controls unavailable without such a join.
 
 This is an assessment for [ADR-0017](adr/0017-client-companions-and-session-ownership.md).
 [ADR-0020](adr/0020-codex-says-which-request-is-a-main-turn.md) decides what proves a Codex main turn.
-The plugin now acts on it as [the route principal](#route-principal) describes. In 0.5.0, [session reads and switches](architecture.md#the-owned-session) require a verified owner.
+The plugin now acts on it as [the route principal](#route-principal) describes. [Session reads and switches](architecture.md#the-owned-session) require a verified owner.
 
 ## Reproduce the observations
 

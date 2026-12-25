@@ -31,8 +31,12 @@
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   `quota-pool` and its skill update when you run their two install lines again, and
   `quota-session` when you run [its install lines](clients.md#in-a-terminal) again.
-- **Going back to a version before 0.6.0:** after a normal stop it reads everything, but after a
-  crash of the proxy it can miss up to a day of changes to sessions, routes and quota readings.
+- **Going back to a version before 0.6.0:** if the proxy has not restarted since the update, restart
+  it first, which interrupts every request in flight. Then install Quota Pilot again from the
+  Plugin Store and choose the older release as its version: it reads everything. Without that
+  restart it goes on from the moment you updated and forgets the accounts and titles sessions got
+  since. After a crash of the proxy it can miss up to a day of changes to sessions, routes and quota
+  readings. The usage log stays whole either way.
 - To change routing, open [Settings](configuration.md#policy), preview the pick and press **Save**. Verify the applied result there. No restart is needed.
 - **Uninstall:** delete Quota Pilot on the panel's **Plugins** page,
   `claude plugin uninstall quota-band@cliproxy-kit` removes the band, `rm ~/.local/bin/quota-pool`

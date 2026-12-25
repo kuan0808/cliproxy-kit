@@ -4,7 +4,7 @@ Rules for anyone, human or agent, changing this repo. Build and test commands: [
 
 ## Shipping a change
 - A finished user-facing change ships as a release: bump `version` in `mod/.claude-plugin/plugin.json`, then tag `v<version>` on that commit. The tag must match the file; it triggers `.github/workflows/release.yml`.
-- The release page shows the tag's message, which the release workflow reads with `git tag -l --format='%(contents)'`: tag with `git tag -a v<version> -F <notes>` carrying what users now get, what changed by default and how to undo it. A plain tag publishes the tagged commit's message instead.
+- The release page shows the tag's message, which the release workflow reads with `git tag -l --format='%(contents)'`: tag with `git tag -a v<version> --cleanup=whitespace -F <notes>` (without that option git drops every line starting with `#`) carrying what users now get, what changed by default and how to undo it. A plain tag publishes the tagged commit's message instead.
 - The version's last number moves for a release after which everything a user had still works as it did; the middle number for one that removes or renames something a user can be using (a setting, a command, a language, a control's words) or raises the oldest CLIProxyAPI or Quota Pilot it needs.
 - Update README.md, README.zh-TW.md and docs/architecture.md in the same change whenever user-facing behaviour changes.
 - Commits are in English. A release subject is `<version>: <what users now get>`; a docs-only one starts with `README:` or `Docs:` (see `git log`).

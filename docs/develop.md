@@ -39,7 +39,8 @@ bun scripts/dev/readme-preview.ts    # draws both READMEs as GitHub shows them, 
   picture, markup GitHub drops, or a page wider than its window.
 
 **Release.** A `v<version>` tag publishes the release the store installs, and must match
-`mod/.claude-plugin/plugin.json`. The release's notes are the tag's message (`git tag -a`), or the
-tagged commit's for a plain tag.
+`mod/.claude-plugin/plugin.json`. The release's notes are the tag's message
+(`git tag -a v<version> --cleanup=whitespace -F <notes>`, or git drops the lines that start with
+`#`), or the tagged commit's for a plain tag.
 
 How the parts decide and what they store: [architecture.md](architecture.md).

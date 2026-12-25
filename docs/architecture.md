@@ -1282,7 +1282,9 @@ found some. A normal stop, which a store update makes first, does so too. A cras
 at most the last second, except that a client key's last request, saved at most hourly because the
 list of [selectors](#payer-rules) is written whole, can be shown up to an hour early. An older
 quota-pilot reads the whole files alone: it finds everything after a normal stop, and misses the
-changes after a crash. Why: [ADR-0019](adr/0019-the-data-files-keep-their-changes-beside-them.md).
+changes after a crash. The proxy keeps each library it loaded in memory until it stops, so an older
+one the store puts back with no restart in between goes on with what it knew when it was replaced,
+and writes that over both files. Why: [ADR-0019](adr/0019-the-data-files-keep-their-changes-beside-them.md).
 
 ### Policy files
 
@@ -2380,6 +2382,7 @@ An automatic payer additionally needs the request and account pick to be joined.
 The host exposes no verified stop for every path when all accounts rest. The
 [stop reasons](#stop-reasons) describe what a caller can observe. Google activity is
 observed only. The weekly pool and the full window pool each have their own callers.
+
 ## Upstream behaviour it relies on
 
 Checked against CLIProxyAPI 8.0.69 and 8.1.23, the oldest supported being 8.0.66
