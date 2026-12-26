@@ -229,12 +229,12 @@ func isTime(n *yaml.Node) bool {
 
 // timeText is a time's text as the proxy's JSON config route gives it, which is how Settings reads
 // the file: a quoted one as written, a plain YAML timestamp as RFC 3339 of the time it parses to.
-func timeText(n *yaml.Node) timestamp {
+func timeText(n *yaml.Node) string {
 	var t time.Time
 	if n.ShortTag() != "!!timestamp" || n.Decode(&t) != nil {
-		return timestamp(n.Value)
+		return n.Value
 	}
-	return timestamp(t.Format(time.RFC3339Nano))
+	return t.Format(time.RFC3339Nano)
 }
 
 // draft is a rejected policy as an editor can hold it: every value as written (a time as timeText

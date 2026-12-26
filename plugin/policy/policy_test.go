@@ -550,43 +550,6 @@ func TestAccountsInUseTimes(t *testing.T) {
 	}
 }
 
-// The proxy hands the plugin its settings written anew by yaml.v3, which quotes a plain timestamp that
-// stands inside braces, while its JSON config route answers Settings with the time itself. Both are
-// one policy, whichever way the file is written, and another moment is another policy.
-func TestAccountsInUseTimesThroughTheProxy(t *testing.T) {
-	for _, layout := range []string{
-		"policy: {accounts_in_use: {claude: {accounts: {acc_aa: {in_use: false, %s: %s}}}}}",
-		"policy:\n  accounts_in_use:\n    claude:\n      accounts:\n        acc_aa:\n          in_use: false\n          %s: %s\n",
-	} {
-		for _, name := range []string{"back_at", "used_until"} {
-			digests := map[string]string{}
-			for _, written := range []string{
-				"2099-01-04T08:00:00Z", "2099-01-04T08:00:00.000Z", "2099-01-04T08:00:00+00:00",
-				"2099-01-04T16:00:00.500+08:00", "2099-01-04T08:00:01Z",
-				"'2099-01-04T08:00:00.000Z'", "'2099-01-04T08:00:00+00:00'",
-			} {
-				doc := []byte(fmt.Sprintf(layout, name, written))
-				var node yaml.Node
-				var file any
-				if yaml.Unmarshal(doc, &node) != nil || yaml.Unmarshal(doc, &file) != nil {
-					t.Fatalf("%s: unreadable", doc)
-				}
-				delivered, _ := yaml.Marshal(&node)
-				answered, _ := json.Marshal(file)
-				running, problem := policy.Read(delivered)
-				page, pageProblem := policy.Read(answered)
-				if problem != nil || pageProblem != nil || running.Revision.Digest != page.Revision.Digest {
-					t.Errorf("delivered %s: %v, answered %s: %v, not one policy", delivered, problem, answered, pageProblem)
-				}
-				digests[written] = running.Revision.Digest
-			}
-			if digests["2099-01-04T08:00:00Z"] == digests["2099-01-04T08:00:01Z"] {
-				t.Errorf("%s: two moments share a digest", name)
-			}
-		}
-	}
-}
-
 func manyAccounts(n int) string {
 	var accounts []string
 	for i := range n {

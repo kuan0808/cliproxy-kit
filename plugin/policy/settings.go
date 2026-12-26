@@ -104,10 +104,7 @@ func accountsInUse(policy *yaml.Node) map[string]AccountsInUse {
 		return choice
 	}
 	value, problems := decode(written, contract["policy"].Properties[name], "policy."+name)
-	if problems != nil {
-		return nil
-	}
-	if data, _ := json.Marshal(value); json.Unmarshal(data, &choice) != nil {
+	if problems != nil || json.Unmarshal(canonical(value), &choice) != nil {
 		return nil
 	}
 	return choice

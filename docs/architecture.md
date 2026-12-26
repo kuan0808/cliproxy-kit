@@ -1338,11 +1338,9 @@ beside `in_use: false`. A time is RFC 3339 with a zone, quoted or as a plain YAM
 (`invalid_time` otherwise). A quoted time is kept as written. A plain one is stored as RFC 3339 of
 the time it parses to (`2099-01-04T08:00:00.000Z` and `2099-01-04T08:00:00+00:00` become
 `2099-01-04T08:00:00Z`), because the proxy's JSON config route, through which Settings reads the
-file, answers it that way and the digests must match. Inside braces the proxy quotes a plain one
-before the plugin reads it, so its text is kept there. The digest therefore takes every time, quoted
-or not, in that RFC 3339 form. A time in the past is valid. An entry of another shape is
-`invalid_value`, another provider `unsupported_provider`. An empty `accounts_in_use` is the same
-policy as none, with the same digest.
+file, answers it that way and the digests must match. A time in the past is valid. An entry of
+another shape is `invalid_value`, another provider `unsupported_provider`. An empty `accounts_in_use`
+is the same policy as none, with the same digest.
 
 1. An account is in use at a moment when `in_use` is true, `used_until` lies ahead, or `back_at` has
    come. The clock decides each time it is asked, and nothing is written when a time passes.
