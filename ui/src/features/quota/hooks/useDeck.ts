@@ -456,7 +456,7 @@ export function useDeck<T extends HTMLElement = HTMLUListElement>(options: DeckO
       y: rows ? at.y + project(speed.y) : at.y,
     };
     let aims = cancel ? null : target(h, at.y);
-    if (aims === 'off' && target(h, thrown.y) !== 'off') aims = null;
+    if (target(h, thrown.y) !== aims) aims = null;
     const next = cancel || !box.current ? was : layOut(h, thrown, aims);
     const from = shown(h.el);
     hold.current = null;

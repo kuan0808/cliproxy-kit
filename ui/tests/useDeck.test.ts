@@ -419,6 +419,25 @@ test('a throw carries a row on, but leaves none out and lets none stand alone', 
   expect(drops[2]).toEqual({ on: ['b', 'a', 'c'], off: ['d', 'e'] });
 });
 
+test('a throw out of the place above the first keeps the others in use', async () => {
+  // Down with 1500 px/s while it still lies there, or further up.
+  for (const [by, drop] of [
+    [15, { on: ['b', 'a', 'c'], off: ['d', 'e'] }],
+    [-15, { on: ['b'], off: ['a', 'c', 'd', 'e'], only: 'b' }],
+  ] as const) {
+    drops = [];
+    await open({ sortOff: (ids) => [...ids].sort() });
+    await press('b');
+    await move(-ROW - 200);
+    await wait(200);
+    for (let i = 0; i < 5; i += 1) await move(by, 0, 10);
+    expect(seen.over).toBe('only');
+    await release();
+    expect(drops).toEqual([drop] as never);
+    page!.unmount();
+  }
+});
+
 test('a throw brings a row back into use, also one that was only just pulled out', async () => {
   await open();
   await press('d');
