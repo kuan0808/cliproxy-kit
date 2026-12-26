@@ -474,6 +474,25 @@ describe('two pages', () => {
     });
   });
 
+  test('one this page did not know at the press stays as the other page has it', () => {
+    const w = worldWith([...abc.accounts, account('d')]);
+    // He left out b before d signed in; the other page has left out c, and knows d.
+    const there = without('c', 'stop', 'abcd');
+    expect(uses(choice.merge(w, PLAIN, without('b'), there, NOW))).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: false },
+      acc_c: { in_use: false },
+      acc_d: { in_use: true },
+    });
+    const until = choice.leave(w, PLAIN, 'acc_d', FRIDAY, NOW);
+    expect(uses(choice.merge(w, PLAIN, without('b'), until, NOW))).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: false },
+      acc_c: { in_use: true },
+      acc_d: { in_use: false, back_at: '2026-12-25T16:00:00Z' },
+    });
+  });
+
   test('a press on the one that waits itself wins over the other page', () => {
     const w = worldWith([account('a'), account('b'), account('d')]);
     const base = without('b', 'stop', 'ab');

@@ -898,6 +898,84 @@ describe('undo', () => {
       expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
     });
 
+    for (const [press, change] of [
+      ['turning on the last one', () => turnOn(world(), is(), 'acc_b', NOW)],
+      ['"use all"', () => everyOne(is(), 'claude')],
+    ] as const)
+      test(`does not start with ${press} when no snapshot here has shown it`, async () => {
+        file = running = without('b', 'stop', 'ab');
+        await open();
+        names = ['a', 'b', 'd'];
+        store.change(change());
+        await told('done');
+        expect(writes).toHaveLength(1);
+        expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+        expect(words()).toEqual([
+          'Claude uses a•••, b•••. New sessions start on a•••.',
+          'd••• is not used until you turn it on.',
+        ]);
+      });
+
+    test('does not start with an undo when no snapshot here has shown it', async () => {
+      await open();
+      store.change(off('b'));
+      await told('done');
+      names = ['a', 'b', 'd'];
+      store.undo();
+      await told('undone');
+      expect(writes).toHaveLength(2);
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      expect(words()).toEqual([
+        'Undone.',
+        'Claude uses a•••, b•••. New sessions start on a•••.',
+        'd••• is not used until you turn it on.',
+      ]);
+    });
+
+    test('without an answer to the look for it, the change is written all the same', async () => {
+      file = running = without('b', 'stop', 'ab');
+      await open();
+      let looks = 0;
+      globalThis.fetch = (async (path: string, init: RequestInit) => {
+        if (!writes.length && path.includes('/snapshot')) {
+          looks++;
+          throw new TypeError('Failed to fetch');
+        }
+        return answer(path, init);
+      }) as typeof fetch;
+      store.change(turnOn(world(), is(), 'acc_b', NOW));
+      await told('done');
+      expect([looks, writes.length, accounts()]).toEqual([1, 1, undefined]);
+    });
+
+    test('a change that starts nobody is written without a look for one', async () => {
+      file = running = without('b', 'stop', 'ab');
+      await open();
+      let looks = 0;
+      globalThis.fetch = (async (path: string, init: RequestInit) => {
+        if (!writes.length && path.includes('/snapshot')) looks++;
+        return answer(path, init);
+      }) as typeof fetch;
+      store.change(poll(20));
+      await told('done');
+      expect([looks, writes.length]).toEqual([0, 1]);
+    });
+
+    test('stays in use with "Try again" when another page has turned it on', async () => {
+      names = ['a', 'b', 'c'];
+      await open();
+      fates = ['failing'];
+      store.change(off('b'));
+      await told('not_saved');
+      names = ['a', 'b', 'c', 'd'];
+      elsewhere(without('c', 'stop', 'abcd'));
+      await look();
+      await until(() => uses(is()) === 'c');
+      store.retry();
+      await told('done');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: not, acc_c: not, acc_d: on });
+    });
+
     test('does not start with a press that waited behind a slow write', async () => {
       file = running = without('b', 'stop', 'ab');
       lag = null;

@@ -198,6 +198,10 @@ const usedAt = (use: AccountUse, now: number) =>
 const limited = (p: Policy, provider: Provider, now: number) =>
   Object.values(entryOf(p, provider)?.accounts ?? {}).some((use) => !usedAt(use, now));
 
+/** Somebody is off under `from`, and under `to` nobody of that provider is: a new one would start. */
+export const opens = (from: Policy, to: Policy, now: number) =>
+  PROVIDERS.some((provider) => limited(from, provider, now) && !limited(to, provider, now));
+
 /** `lent`: off, but in use until a time all the same. */
 export type Use = 'on' | 'lent' | 'off' | 'new';
 export function standing(p: Policy, a: AccountFacts, now: number): Use {
@@ -734,8 +738,12 @@ export function merge(w: World, base: Policy, mine: Policy, theirs: Policy, now:
           (ref) => !b.accounts[ref] && sameValue(m.accounts[ref], { in_use: false })
         )
       : [];
+    const [held, holds] = [base, theirs].map((p) => entryOf(p, provider)?.accounts ?? {});
+    // Named by the other page alone: this page did not know it, so it takes nothing away.
+    const unknown = (ref: string) => !held[ref] && !m.accounts[ref] && !!holds[ref];
     for (const ref of new Set([...Object.keys(b.accounts), ...Object.keys(m.accounts)]))
-      if (!aside.includes(ref)) replace(both.accounts, ref, b.accounts[ref], m.accounts[ref]);
+      if (!aside.includes(ref) && !unknown(ref))
+        replace(both.accounts, ref, b.accounts[ref], m.accounts[ref]);
     if (b.when_used_up !== m.when_used_up) both.when_used_up = m.when_used_up;
     if (!sameValue(b, m)) next = putUses(w, next, provider, both, now);
   }

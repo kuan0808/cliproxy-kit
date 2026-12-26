@@ -14,6 +14,7 @@ import {
   backAt,
   bringBack,
   merge,
+  opens,
   payerRules,
   payMode,
   PROVIDERS,
@@ -298,6 +299,12 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     let conflicts = 0;
     while (flight || !same(state.policy!, filed)) {
       set({ writing: true });
+      if (!flight && opens(filed, state.policy!, now())) {
+        const snapshot = await quotaPilotApi.getSnapshot(true).catch(() => null);
+        if (closed) return;
+        if (snapshot) see(snapshot);
+        if (same(state.policy!, filed)) continue;
+      }
       flight ??= { policy: state.policy!, past, sent: null };
       const result = flight.sent ? await follow(flight.sent) : await send(flight.policy);
       if (closed) return;
@@ -471,7 +478,8 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   /**
    * An account there for the first time that waits as new: no policy made before could name it, so
    * none may start it. What is being written stays as it is, and `run` writes once more after it.
-   * A press from now on is his own word about it.
+   * A press from now on is his own word about it. `run` looks for one before a write that leaves
+   * nobody off; one that signs in between that look and the write can still start.
    */
   function meet() {
     const w = world();
