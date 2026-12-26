@@ -554,6 +554,7 @@ export function useDeck<T extends HTMLElement = HTMLUListElement>(options: DeckO
     const el = event.currentTarget.closest<HTMLElement>('[data-flip]');
     if (!el || !box.current?.contains(el)) return;
     const frame = el.getBoundingClientRect();
+    const seen = shown(el);
     const at = { x: event.clientX, y: event.clientY };
     const touch = event.pointerType !== 'mouse';
     const grip = touch && !!(event.target as Element).closest('[data-grip]');
@@ -564,7 +565,7 @@ export function useDeck<T extends HTMLElement = HTMLUListElement>(options: DeckO
       touch,
       grip,
       down: at,
-      grab: { x: at.x - frame.left, y: at.y - frame.top },
+      grab: { x: at.x - frame.left + seen.x, y: at.y - frame.top + seen.y },
       at,
       track: [{ t: event.timeStamp, ...at }],
       timer: touch && !grip ? window.setTimeout(() => act.current.lift(), HOLD_MS) : undefined,

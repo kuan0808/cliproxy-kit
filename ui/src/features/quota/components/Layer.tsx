@@ -283,7 +283,9 @@ export function Layer(props: LayerProps) {
       }}
       // The second half of a double press belongs to what opened this, not to what lies under it now.
       onClickCapture={(event) => {
-        if (isSecondHalf(event)) event.stopPropagation();
+        if (!isSecondHalf(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
       }}
       // Nor does it take the focus from where the keyboard starts.
       onMouseDownCapture={(event) => {

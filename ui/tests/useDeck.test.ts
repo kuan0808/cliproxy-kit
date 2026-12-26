@@ -154,7 +154,7 @@ const offset = (id: string) => {
 
 /** The pointer, and the time its events carry: a test is as fast as it says, not as its computer. */
 let hand = { type: 'mouse', x: 0, y: 0, t: 0 };
-function point(name: string, target: EventTarget, buttons = 1) {
+function point(name: string, target: EventTarget, buttons = 1, button = 0) {
   const event = new PointerEvent(name, {
     bubbles: true,
     cancelable: true,
@@ -163,16 +163,17 @@ function point(name: string, target: EventTarget, buttons = 1) {
     clientX: hand.x,
     clientY: hand.y,
     buttons,
+    button,
   });
   Object.defineProperty(event, 'timeStamp', { value: hand.t });
   return page!.run(() => void target.dispatchEvent(event));
 }
 /** Presses in the middle of a row as it lies now, or on its grip. */
-async function press(id: string, type = 'mouse', on = 'button') {
+async function press(id: string, type = 'mouse', on = 'button', button = 0) {
   const frame = row(id).getBoundingClientRect();
   const [x, y] = [frame.left + frame.width / 2, frame.top + frame.height / 2];
   hand = { type, x, y, t: hand.t + 1000 };
-  await point('pointerdown', row(id).querySelector(on)!);
+  await point('pointerdown', row(id).querySelector(on)!, button === 2 ? 2 : 1, button);
 }
 async function move(y: number, x = 0, ms = 1000) {
   hand = { ...hand, x: hand.x + x, y: hand.y + y, t: hand.t + ms };
@@ -222,6 +223,10 @@ test('a press that does not move is a press, and a second button lifts nothing',
   await release();
   await click('b');
   expect(presses).toEqual(['b']);
+
+  await press('b', 'mouse', 'button', 2);
+  await move(50);
+  expect([seen.lifted, layout()]).toEqual([false, 'abc|de']);
 });
 
 test('a finger lifts at once on the grip, where a tap is still a press', async () => {
@@ -545,9 +550,44 @@ test('a row that is still settling is taken up where it is seen', async () => {
   expect(seen.lifted).toBe(true);
   const { top } = row('b').getBoundingClientRect();
   expect(Math.abs(top - (TOP + ROW + before))).toBeLessThan(before);
-  const at = offset('b').y;
   await move(10);
-  expect(offset('b').y - at).toBeCloseTo(10, 5);
+  expect(row('b').getBoundingClientRect().top - top).toBeCloseTo(10, 5);
+});
+
+test('a row that comes to rest under a finger before it lifts stays in its place', async () => {
+  less = false;
+  // Half of the next row is 3 px, so a small error would change their places.
+  heights = { c: 6 };
+  await open();
+  await press('b');
+  await move(60);
+  await key('b', 'Escape');
+  await release();
+  while (offset('b').y > 8) await wait(4);
+  await press('b', 'touch');
+  await wait(300);
+  expect(seen.lifted).toBe(true);
+  expect(Math.abs(offset('b').y)).toBeLessThan(1);
+  await release();
+  expect([layout(), drops]).toEqual(['abc|de', []]);
+});
+
+test('a row that comes to rest under a mouse before it lifts moves as far as the mouse', async () => {
+  less = false;
+  await open();
+  await press('b');
+  await move(200);
+  await key('b', 'Escape');
+  await release();
+  await press('b');
+  expect(offset('b').y).toBeGreaterThan(5);
+  await wait(700);
+  expect(offset('b').y).toBe(0);
+  await move(4);
+  expect(seen.lifted).toBe(true);
+  expect(offset('b').y).toBeCloseTo(4, 5);
+  await release();
+  expect([layout(), drops]).toEqual(['abc|de', []]);
 });
 
 test('taking up another row lets the last one glide home', async () => {

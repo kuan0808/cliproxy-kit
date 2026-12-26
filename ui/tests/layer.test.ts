@@ -138,7 +138,7 @@ const escape = () =>
 const click = (el: Element, detail = 1) =>
   page.run(() => {
     el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
   });
 /** The time the pointer's events carry: a test is as fast as it says, not as its computer. */
 let time = 1000;
@@ -250,6 +250,18 @@ test('the second half of a double press does nothing in the layer', async () => 
   await wait(620);
   await click(two, 2);
   expect(log).toEqual(['two']);
+});
+
+test('the second half of a double press does not switch a box in the layer either', async () => {
+  const onChange = () => log.push('switched');
+  extra = { children: h('input', { type: 'checkbox', onChange }) };
+  await open('menu');
+  const box = layer().querySelector('input')!;
+  await click(box, 2);
+  expect([box.checked, log]).toEqual([false, []]);
+  await wait(620);
+  await click(box, 2);
+  expect([box.checked, log]).toEqual([true, ['switched']]);
 });
 
 test('a press beside it closes a menu and a sheet, and not a question', async () => {
