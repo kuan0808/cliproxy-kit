@@ -206,6 +206,9 @@ export function standing(p: Policy, a: AccountFacts, now: number): Use {
   if (use.in_use || past(use.back_at, now)) return 'on';
   return usedAt(use, now) ? 'lent' : 'off';
 }
+/** The references of those that wait as new. */
+export const waitingIn = (w: World, p: Policy, now: number): string[] =>
+  w.accounts.filter((a) => a.reference && standing(p, a, now) === 'new').map((a) => a.reference);
 const timeOf = (p: Policy, a: AccountFacts, key: 'back_at' | 'used_until', now: number) => {
   const use = a.reference ? entryOf(p, a.provider)?.accounts[a.reference] : undefined;
   const time = use && !use.in_use && !past(use.back_at, now) ? use[key] : undefined;
@@ -478,17 +481,11 @@ function putUses(
 }
 
 /**
- * The policy `to` of an earlier moment, as it comes back while `is` holds. An account that waits by
- * now does not start with it, unless it was `known` when he chose `to`. While no account waits it
- * comes back as it was, so undo to the start gives the policy of the start.
+ * A policy of an earlier moment, as it may be used while the accounts `waiting` wait as new: they do
+ * not start with it. While no account waits it stays as it was, so undo to the start gives the
+ * policy of the start.
  */
-export const bringBack = (
-  w: World,
-  is: Policy,
-  to: Policy,
-  now: number,
-  known?: ReadonlyMap<string, unknown>
-): Policy =>
+export const bringBack = (w: World, to: Policy, waiting: string[], now: number): Policy =>
   PROVIDERS.reduce(
     (next, provider) =>
       putUses(
@@ -497,7 +494,7 @@ export const bringBack = (
         provider,
         entryOf(to, provider) ?? { accounts: {}, when_used_up: 'stop' },
         now,
-        (a) => !known?.has(a.id) && standing(is, a, now) === 'new'
+        (a) => waiting.includes(a.reference)
       ),
     to
   );

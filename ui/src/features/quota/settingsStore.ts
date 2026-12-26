@@ -20,6 +20,7 @@ import {
   sameChoice,
   sameRule,
   stops,
+  waitingIn,
   worldOf,
   type Policy,
   type Provider,
@@ -99,15 +100,9 @@ export interface SettingsState {
   before: Policy | null;
   /**
    * A change that would stop a provider, waiting for a yes. `elsewhere`: only because another page
-   * changed something too. `sessions`: per account there was at the press.
+   * changed something too.
    */
-  asking: {
-    next: Policy;
-    provider: Provider;
-    sessions: Map<string, number>;
-    elsewhere?: boolean;
-    left?: string;
-  } | null;
+  asking: { next: Policy; provider: Provider; elsewhere?: boolean; left?: string } | null;
   /** Paying that an undo would bring back. It costs money, so it asks again. */
   consent: PayerRule[] | null;
 }
@@ -157,6 +152,8 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   /** The change a failure took off the page, for one more try. */
   let redo: { base: Policy; to: Policy; past: Policy[]; news: Step | null } | null = null;
   let last: QuotaPilotSnapshot | null = null;
+  /** The references of all accounts there have been in this visit. */
+  const seen = new Set<string>();
 
   const set = (patch: Partial<SettingsState>) => {
     if (closed) return;
@@ -181,9 +178,6 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     while (end > 0 && same(steps[end - 1], policy)) end--;
     return steps.slice(Math.max(0, end - STEPS), end);
   };
-  /** Steps as they may come back now. */
-  const held = (steps: Policy[]) =>
-    steps.map((step) => bringBack(world(), state.policy!, step, now()));
   const sessions = () => new Map(world().accounts.map((a) => [a.id, a.sessions]));
   const say = (kind: NoteKind, more: Partial<Note> = {}): Note => ({
     id: ++count,
@@ -286,7 +280,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     past = filedPast = [];
     if (provider) {
       news = null;
-      const asking = { next: both, provider, sessions: sessions(), elsewhere: true };
+      const asking = { next: both, provider, elsewhere: true };
       set({ policy: theirs, before: null, note: null, consent: null, asking });
       return false;
     }
@@ -461,6 +455,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     const { policy } = snapshot;
     const ran = policy?.digest === active.digest ? (active.effective as Policy) : null;
     set({ world: worldOf(snapshot, ran) });
+    meet();
     if (busy || flight) return;
     if (
       policy &&
@@ -471,6 +466,31 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     )
       void load();
     else if (ran && since && !news && !state.note) comesBack(ran, since, snapshot.generatedAtMs);
+  }
+
+  /**
+   * An account there for the first time that waits as new: no policy made before could name it, so
+   * none may start it. What is being written stays as it is, and `run` writes once more after it.
+   * A press from now on is his own word about it.
+   */
+  function meet() {
+    const w = world();
+    const waiting = [filed, state.policy!]
+      .flatMap((p) => waitingIn(w, p, now()))
+      .filter((reference) => !seen.has(reference));
+    for (const { reference } of w.accounts) if (reference) seen.add(reference);
+    if (!waiting.length) return;
+    const back = (p: Policy) => bringBack(w, p, waiting, now());
+    past = past.map(back);
+    filedPast = filedPast.map(back);
+    if (flight) flight.past = flight.past.map(back);
+    if (redo) redo = { ...redo, to: back(redo.to), past: redo.past.map(back) };
+    const { asking, policy } = state;
+    set({
+      policy: back(policy!),
+      before: top(),
+      asking: asking && { ...asking, next: back(asking.next) },
+    });
   }
 
   /** Who is in use again since the snapshot before, by the plugin's own clock. */
@@ -519,7 +539,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     if (same(is, next)) return 'same';
     const provider = stopped(is, next);
     if (provider) {
-      set({ asking: { next, provider, sessions: sessions(), left }, consent: null, note: null });
+      set({ asking: { next, provider, left }, consent: null, note: null });
       return 'asks';
     }
     take(next, [...past, is], { kind: 'done', left });
@@ -544,23 +564,25 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       if (!open() || !note || note.kind !== 'done' || !same(note.to, policy!) || !top())
         return change(next);
       if (stopped(policy!, next)) return change(next);
-      take(next, held(past), { kind: 'done', from: note.from });
+      take(next, past, { kind: 'done', from: note.from });
       return 'counts' as const;
     },
 
     answer: (yes: boolean) => {
       const { asking, policy } = state;
       if (!asking || !open()) return;
-      const next = bringBack(world(), policy!, asking.next, now(), asking.sessions);
-      if (!yes || same(policy!, next)) set({ asking: null });
-      else take(next, [...past, policy!], { kind: 'done', left: asking.left });
+      if (!yes || same(policy!, asking.next)) set({ asking: null });
+      else take(asking.next, [...past, policy!], { kind: 'done', left: asking.left });
     },
 
     /** Takes the last change back. A step that would allow more paying than now asks first. */
     undo: () => {
       if (!open()) return;
       const is = state.policy!;
-      past = trimmed(held(past), is);
+      // The undo before may have left one waiting that was in use, and seen, until then.
+      const waiting = waitingIn(world(), is, now());
+      const steps = past.map((step) => bringBack(world(), step, waiting, now()));
+      past = trimmed(steps, is);
       const to = top();
       if (!to) {
         set({ before: null });
@@ -586,7 +608,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
           const kept = rules.flatMap((rule) => (refused(rule) ? now(rule) : rule));
           return { ...p, claude_extra_usage: kept };
         });
-      past = held(answered(past));
+      past = answered(past);
       filedPast = answered(filedPast);
       if (flight) flight.past = answered(flight.past);
       if (redo) redo.past = answered(redo.past);
@@ -603,14 +625,13 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     /** The change that did not get through, once more, on top of what the file holds by now. */
     retry: () => {
       if (!redo || !open()) return;
-      const { base, past: steps, news: step } = redo;
-      const to = bringBack(world(), filed, redo.to, now(), step?.sessions);
+      const { base, to, past: steps, news: step } = redo;
       const moved = !same(base, filed);
       const next = moved ? merge(world(), base, to, filed, now()) : to;
       const provider = moved && stoppedTogether(base, to, filed, next);
       if (provider) {
         redo = null;
-        const asking = { next, provider, sessions: sessions(), elsewhere: true, left: step?.left };
+        const asking = { next, provider, elsewhere: true, left: step?.left };
         set({ asking, consent: null, note: null });
         return;
       }

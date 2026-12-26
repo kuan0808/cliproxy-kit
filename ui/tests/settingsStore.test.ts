@@ -881,16 +881,149 @@ describe('undo', () => {
       expect(accounts()).toBeUndefined();
     });
 
-    test('does not start with a yes to a question that was open before', async () => {
-      spent = ['a'];
+    test('does not start with the undo after an undo that needed "Try again"', async () => {
+      await open();
+      store.change(poll(20));
+      store.change(off('b'));
+      await told('done');
+      fates = ['failing'];
+      store.undo();
+      await told('not_saved');
+      await signsIn();
+      store.retry();
+      await told('undone');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      store.undo();
+      await until(() => running.idle_poll_minutes === 10);
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+    });
+
+    test('does not start with a press that waited behind a slow write', async () => {
+      file = running = without('b', 'stop', 'ab');
+      lag = null;
+      await open();
+      store.change(poll(20));
+      await until(() => writes.length === 1);
+      store.change(turnOn(world(), is(), 'acc_b', NOW));
+      names = ['a', 'b', 'd'];
+      await look();
+      lag = 5;
+      deliver();
+      await told('done');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      expect(writes).toHaveLength(2);
+    });
+
+    test('is off again when it appears while the last one is being turned on', async () => {
+      file = running = without('b', 'stop', 'ab');
+      lag = null;
+      await open();
+      store.change(turnOn(world(), is(), 'acc_b', NOW));
+      await until(() => writes.length === 1);
+      names = ['a', 'b', 'd'];
+      await look();
+      lag = 5;
+      deliver();
+      await told('done');
+      expect(writes).toHaveLength(2);
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      expect(words()).toContain('d••• is not used until you turn it on.');
+    });
+
+    test('does not start with a conflict after it appeared', async () => {
+      file = running = without('b', 'stop', 'ab');
+      lag = null;
+      await open([10, 10, 10]);
+      store.change(turnOn(world(), is(), 'acc_b', NOW));
+      await told('unconfirmed');
+      names = ['a', 'b', 'd'];
+      await look();
+      elsewhere({ ...without('b', 'stop', 'ab'), min_five_hour_left_percent: 5 });
+      lag = 5;
+      store.recheck();
+      await told('elsewhere');
+      expect(running.min_five_hour_left_percent).toBe(5);
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+    });
+
+    test('starts with "use all" pressed after it appeared, whatever the snapshots say', async () => {
+      file = running = without('b', 'stop', 'ab');
+      await open();
+      await signsIn();
+      fates = ['failing'];
+      store.change(everyOne(is(), 'claude'));
+      await look();
+      await told('not_saved');
+      names = ['a', 'b'];
+      await look();
+      // Another one appears with it, and that one he has not seen at the press.
+      names = ['a', 'b', 'd', 'e'];
+      await look();
+      store.retry();
+      await told('done');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: on, acc_e: not });
+
+      lag = null;
+      store.change(everyOne(is(), 'claude'));
+      await until(() => writes.length === 3);
+      names = ['a', 'b', 'e'];
+      await look();
+      names = ['a', 'b', 'd', 'e'];
+      await look();
+      deliver();
+      await until(() => get().note?.kind === 'done' && !get().writing && !accounts());
+      expect(writes).toHaveLength(3);
+    });
+
+    test('in use at first, then waiting after an undo: the next undo does not start it', async () => {
+      await open();
+      store.change(off('b'));
+      await told('done');
+      store.change(everyOne(is(), 'claude'));
+      await until(() => !get().writing && !accounts());
+      names = ['a', 'b', 'd'];
+      await look();
+      expect(standing(is(), world().accounts[2], NOW)).toBe('on');
+      store.undo();
+      await until(() => !get().writing && uses(running) === 'b');
+      expect(standing(is(), world().accounts[2], NOW)).toBe('new');
+      store.undo();
+      await until(() => !get().writing && uses(running) === 'd');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+    });
+
+    /** a••• pays; with one in use that cannot be read, nobody pays any more. */
+    const aPays = () => {
       const extra = { enabled: 'on', left: 'some', reason_code: 'extra_usage_some_left' };
       more = {
         a: { extra_usage: { ...extra, reason: '', stale: false } },
         b: { read_failure: 'refused', read_status: 401 },
       };
+    };
+
+    test('does not start with a yes to a question put on top of another page', async () => {
+      names = ['a', 'b', 'c'];
+      spent = ['a', 'c'];
+      aPays();
+      file = running = { ...without('b'), claude_extra_usage: [rule('a')] };
+      await open();
+      expect(store.change(turnOn(world(), is(), 'acc_b', NOW))).toBe('asks');
+      names = ['a', 'b', 'c', 'd'];
+      await look();
+      elsewhere({ ...without('bc'), claude_extra_usage: [rule('a')] });
+      await look();
+      await until(() => uses(is()) === 'bc');
+      store.answer(true);
+      await told('done');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_c: not });
+      expect(standing(running, world().accounts[3], NOW)).toBe('new');
+    });
+
+    test('does not start with a yes to a question that was open before', async () => {
+      spent = ['a'];
+      aPays();
       file = running = { ...without('b', 'stop', 'ab'), claude_extra_usage: [rule('a')] };
       await open();
-      // With one in use that cannot be read, nobody pays any more.
       expect(store.change(turnOn(world(), is(), 'acc_b', NOW))).toBe('asks');
       await signsIn();
       store.answer(true);
