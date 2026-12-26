@@ -37,6 +37,9 @@ export function shown(el: HTMLElement): Point {
   return { x: matrix.m41, y: matrix.m42 };
 }
 
+/** A throw faster than this, in px/s, springs a little past its place before it settles. */
+export const THROW = 400;
+
 export interface Settling {
   /** The offset it has now. Add to it when its place moves, and it goes on from where it is seen. */
   at: Point;
@@ -53,7 +56,7 @@ export function settle(el: HTMLElement, from: Point, speed: Point, done: () => v
     return { at, stop: () => {} };
   }
   const response = 0.3;
-  const damping = Math.hypot(speed.x, speed.y) > 400 ? 0.82 : 1;
+  const damping = Math.hypot(speed.x, speed.y) > THROW ? 0.82 : 1;
   const w = (2 * Math.PI) / response;
   let last = performance.now();
   let frame = 0;

@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 import { IconX } from '@/components/ui/icons';
-import { settle, shown, speedOf, still, type Sample, type Settling } from '../motion';
+import { settle, shown, speedOf, still, THROW, type Sample, type Settling } from '../motion';
 import styles from './layer.module.scss';
 
 export type LayerKind = 'menu' | 'sheet' | 'ask';
@@ -31,7 +31,6 @@ interface LayerBase {
   /** Called once it is gone, whatever closed it. For a question that means no, unless answered. */
   onClose: () => void;
   children: ReactNode | ((close: () => void) => ReactNode);
-  foot?: ReactNode;
 }
 
 export type LayerProps = LayerBase &
@@ -105,7 +104,7 @@ function place(el: HTMLElement, anchor: HTMLElement, x?: number, side?: 'below' 
 }
 
 export function Layer(props: LayerProps) {
-  const { kind, label, title, anchor, closeLabel, onClose, children, foot } = props;
+  const { kind, label, title, anchor, closeLabel, onClose, children } = props;
   const menu = props.kind === 'menu' ? props : undefined;
   const box = useRef<HTMLDialogElement>(null);
   const [closing, setClosing] = useState(false);
@@ -191,14 +190,20 @@ export function Layer(props: LayerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const isSecondHalf = (event: MouseEvent) =>
-    event.detail > 1 && performance.now() - openedAt.current < 600;
+  /**
+   * The second half of a double press belongs to what opened this, not to what lies under it now.
+   * One that is closing takes no press at all.
+   */
+  const isNotForThis = (event: MouseEvent) =>
+    closing || (event.detail > 1 && performance.now() - openedAt.current < 600);
 
   const walk = (event: KeyboardEvent) => {
-    const { key, target } = event;
+    const { key } = event;
+    const target = event.target as Element;
     if (kind !== 'menu' || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return;
+    if (target.closest('dialog') !== box.current) return;
     // In a field these keys belong to the field.
-    if ((target as Element).closest('input, select, textarea')) return;
+    if (target.closest('input, select, textarea')) return;
     const all = [...box.current!.querySelectorAll<HTMLElement>(PRESSABLE)].filter(
       (item) => !item.closest(`.${styles.top}`)
     );
@@ -219,7 +224,7 @@ export function Layer(props: LayerProps) {
   const pull = (event: ReactPointerEvent<HTMLElement>) => {
     const el = box.current!;
     if (!phone() || kind === 'ask' || event.button !== 0 || pulling.current) return;
-    if (closing || (event.target as Element).closest('button')) return;
+    if ((event.target as Element).closest('button')) return;
     const { pointerId } = event;
     const start = event.clientY - shown(el).y;
     const track: Sample[] = [{ t: event.timeStamp, x: 0, y: event.clientY }];
@@ -253,7 +258,8 @@ export function Layer(props: LayerProps) {
         close();
         return;
       }
-      resting.current = settle(el, { x: 0, y: by }, speed, () => {
+      const down = Math.max(0, Math.min(speed.y, THROW));
+      resting.current = settle(el, { x: 0, y: by }, { x: 0, y: down }, () => {
         el.style.transition = '';
         resting.current = null;
       });
@@ -274,22 +280,25 @@ export function Layer(props: LayerProps) {
       aria-label={label}
       onKeyDown={walk}
       onCancel={(event) => {
+        if (event.target !== box.current) return;
         event.preventDefault();
         close();
       }}
       // A browser may close it without asking, on a second Escape or Back without a press between.
-      onClose={() => {
-        if (!closing) onClose();
+      onClose={(event) => {
+        if (event.target === box.current && !closing) onClose();
       }}
-      // The second half of a double press belongs to what opened this, not to what lies under it now.
+      onPointerDownCapture={(event) => {
+        if (closing) event.stopPropagation();
+      }}
       onClickCapture={(event) => {
-        if (!isSecondHalf(event)) return;
+        if (!isNotForThis(event)) return;
         event.preventDefault();
         event.stopPropagation();
       }}
-      // Nor does it take the focus from where the keyboard starts.
+      // Nor does such a press take the focus from where it is.
       onMouseDownCapture={(event) => {
-        if (isSecondHalf(event)) event.preventDefault();
+        if (isNotForThis(event)) event.preventDefault();
       }}
       // Only a press that began outside closes, not the end of a selection that was pulled out.
       onPointerDown={(event) => {
@@ -312,7 +321,6 @@ export function Layer(props: LayerProps) {
         <div className={styles.body}>
           {typeof children === 'function' ? children(close) : children}
         </div>
-        {foot}
       </div>
     </dialog>
   );

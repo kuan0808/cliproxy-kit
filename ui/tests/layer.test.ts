@@ -9,7 +9,7 @@ const undo: (() => void)[] = [];
 afterAll(() => undo.forEach((restore) => restore()));
 withDom();
 
-type Name = 'menu' | 'sheet' | 'ask';
+type Name = 'menu' | 'sheet' | 'ask' | 'inner';
 const WIDTH = 292;
 let less = true;
 let height = 200;
@@ -99,7 +99,18 @@ function Page() {
         label: 'A sheet',
         closeLabel: 'Close it',
         onClose: onClose('sheet'),
-        children: h('p', null, 'words'),
+        children: [
+          h('p', { key: 'words' }, 'words'),
+          open.includes('inner') &&
+            h(Layer, {
+              key: 'inner',
+              kind: 'menu',
+              label: 'A menu in the sheet',
+              closeLabel: 'Close it',
+              onClose: onClose('inner'),
+              children: item('in'),
+            }),
+        ],
       }),
     open.includes('ask') &&
       h(Layer, {
@@ -107,7 +118,10 @@ function Page() {
         kind: 'ask',
         label: 'A question',
         onClose: onClose('ask'),
-        children: h('button', { id: 'no', 'data-first': '' }, 'No'),
+        children: [
+          h('button', { key: 'yes', id: 'yes', onClick: () => log.push('yes') }, 'Yes'),
+          h('button', { key: 'no', id: 'no', 'data-first': '' }, 'No'),
+        ],
       })
   );
 }
@@ -133,8 +147,8 @@ const key = async (name: string) => {
   return event.defaultPrevented;
 };
 /** What the browser sends to an open dialog on Escape. */
-const escape = () =>
-  page.run(() => void layer().dispatchEvent(new Event('cancel', { cancelable: true })));
+const escape = (el: Element = layer()) =>
+  page.run(() => void el.dispatchEvent(new Event('cancel', { cancelable: true })));
 const click = (el: Element, detail = 1) =>
   page.run(() => {
     el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -220,6 +234,69 @@ test('Escape closes once, after its movement, also when the browser does not ask
   await open('sheet');
   await page.run(() => layer().close());
   expect([document.querySelector('dialog'), log.length]).toEqual([null, 2]);
+});
+
+test('a layer that is closing takes no press', async () => {
+  less = false;
+  await open('ask');
+  await escape();
+  await click($('#yes'));
+  await wait(230);
+  expect(log).toEqual(['closed ask']);
+  await open('ask');
+  await click($('#yes'));
+  expect(log).toEqual(['closed ask', 'yes']);
+  await page.run(() => show([]));
+
+  const use = (close: () => void) =>
+    h(Item, {
+      children: 'use',
+      onPress: () => {
+        log.push('use');
+        close();
+      },
+    });
+  [log, extra] = [[], { children: use }];
+  await open('menu');
+  await wait(620);
+  const item = layer().querySelectorAll('button')[1];
+  await click(item, 1);
+  await click(item, 2);
+  await wait(130);
+  expect(log).toEqual(['use', 'closed menu']);
+});
+
+test('what closes a menu inside a sheet leaves the sheet open', async () => {
+  less = false;
+  const inner = () => $('dialog dialog') as HTMLDialogElement;
+  await page.run(() => show(['sheet', 'inner']));
+  await escape(inner());
+  await wait(230);
+  expect([log, layer().open, layer().dataset.closing]).toEqual([['closed inner'], true, undefined]);
+
+  await page.run(() => show(['sheet', 'inner']));
+  await page.run(() => inner().close());
+  expect([log, layer().open]).toEqual([['closed inner', 'closed inner'], true]);
+  await escape();
+  await wait(230);
+  expect(log[2]).toBe('closed sheet');
+});
+
+test('arrow keys in a menu inside another walk through that one only', async () => {
+  const item = (name: string) => h(Item, { key: name, onPress: () => {}, children: name });
+  const inner = h(Layer, {
+    key: 'inner',
+    kind: 'menu',
+    label: 'Inside',
+    closeLabel: 'Close it',
+    onClose: () => {},
+    children: ['a', 'b', 'c'].map(item),
+  });
+  extra = { children: [item('one'), inner] };
+  await open('menu');
+  await page.run(() => $('dialog dialog button[class*="item"]').focus());
+  await key('ArrowDown');
+  expect(focused()).toBe('b');
 });
 
 test('arrow keys, Home and End walk through what can be pressed', async () => {
@@ -381,4 +458,42 @@ test('on a phone the layer goes down with the finger that pulls its head', async
   await pull(150);
   await pointer('pointerup', 450);
   expect([layer().open, layer().style.transform]).toEqual([true, '']);
+});
+
+test('on a phone a layer that is let go comes back and never rises above its place', async () => {
+  document.documentElement.setAttribute('data-mobile', '');
+  [less, height] = [false, 800];
+  await open('sheet');
+  const highest = async () => {
+    const seen: number[] = [];
+    while (layer().style.transform) {
+      seen.push(new DOMMatrixReadOnly(layer().style.transform).m42);
+      await wait(5);
+    }
+    expect(seen.length).toBeGreaterThan(3);
+    return Math.min(...seen);
+  };
+  // Pulled down slowly, then on with 440 px/s, or back up with 1500.
+  for (const by of [22, -75]) {
+    await pointer('pointerdown', 300, $('dialog h2'));
+    time += 1000;
+    await pointer('pointermove', 500);
+    time += 50;
+    await pointer('pointermove', 500 + by);
+    await pointer('pointerup', 500 + by);
+    expect(await highest()).toBeGreaterThanOrEqual(0);
+  }
+  // Not pulled down at all, only flicked up.
+  await pointer('pointerdown', 300, $('dialog h2'));
+  time += 50;
+  await pointer('pointermove', 225);
+  await pointer('pointerup', 225);
+  await wait(60);
+  expect(new DOMMatrixReadOnly(layer().style.transform || 'none').m42).toBeGreaterThanOrEqual(0);
+
+  await wait(400);
+  await escape();
+  await pointer('pointerdown', 300, $('dialog h2'));
+  await pointer('pointermove', 400);
+  expect(layer().style.transform).toBe('');
 });
