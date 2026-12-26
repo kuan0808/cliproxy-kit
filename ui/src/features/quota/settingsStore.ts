@@ -471,6 +471,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     }
     const since = last?.bootId === bootId ? last.generatedAtMs : null;
     last = snapshot;
+    if (aside?.bootId === bootId) aside = null;
     const { active } = revision.schema;
     const ran = ranBy(snapshot);
     set({ world: worldOf(snapshot, ran) });

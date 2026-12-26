@@ -498,6 +498,46 @@ describe('another proxy at the same address', () => {
     await undoesAt(back!);
   });
 
+  test('the accounts read at the way back never replace newer ones', async () => {
+    names = ['a', 'b'];
+    file = running = without('b', 'stop', 'ab');
+    await open([10, 10, 10]);
+    fates = [
+      () => {
+        dead = true;
+        throw new TypeError('Failed to fetch');
+      },
+    ];
+    store.change(turnOn(world(), is(), 'acc_b', NOW));
+    await told('unconfirmed');
+    dead = false;
+    const back = away();
+    await look();
+    await told('other_server');
+    back();
+    // The connection is lost once more right after the way back, so the write stays open.
+    const stop = store.subscribe(() => {
+      if (!get().locked) dead = true;
+    });
+    await look();
+    await told('unconfirmed');
+    stop();
+    dead = false;
+    names = ['a', 'b', 'd'];
+    await look();
+    expect(shown()).toEqual(['a1', 'b1', 'd1']);
+
+    elsewhere({ ...without('b', 'stop', 'ab'), min_five_hour_left_percent: 5 });
+    store.recheck();
+    await told('elsewhere');
+    expect(running.min_five_hour_left_percent).toBe(5);
+    expect(running.accounts_in_use!.claude!.accounts).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: true },
+      acc_d: { in_use: false },
+    });
+  });
+
   test('its accounts go when the settings turn out to be from the first one', async () => {
     const back = away();
     store = createSettingsStore({ now: () => NOW, checks: [20, 20, 20] });
