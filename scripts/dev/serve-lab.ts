@@ -131,7 +131,8 @@ async function deliver(written = false) {
     typeof settings.policy === 'object'
   )
     (settings.policy as Record<string, unknown>).idle_poll_minutes = 0;
-  await fetch(`${api}/lab/reconfigure`, { method: 'POST', body: Bun.YAML.stringify(settings) });
+  // As JSON, which is YAML too: Bun's YAML drops the quotes around a time, and the proxy keeps them.
+  await fetch(`${api}/lab/reconfigure`, { method: 'POST', body: JSON.stringify(settings) });
 }
 if (configFile) await deliver();
 
