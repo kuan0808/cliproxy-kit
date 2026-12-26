@@ -47,5 +47,6 @@ write, one collision check and one undo for both.
 An older plugin refuses a key it does not know and starts with the defaults. After a downgrade every
 account is used, and nothing can warn of it.
 
-A credential file signed in to another account under the same name counts as the old account until the
-first identity read of a start, about five seconds.
+A credential file signed in to another account under the same name counts as the old account until its
+sign-in is read again, with its next quota reading: about five seconds after a start, and while the
+proxy runs up to `idle_poll_minutes`, or longer while background readings are paused.

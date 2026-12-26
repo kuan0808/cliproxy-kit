@@ -1353,9 +1353,11 @@ is the same policy as none, with the same digest.
 Sign-ins to one account share its reference, so one entry answers for all of them. The state file
 keeps the reference and masked label last verified for each credential. They survive a restart, a
 failed read and a disabled or removed account, and a read that shows another account replaces or
-clears them. A file of the same name signed in to another account counts as the old one until the
-first identity read of a start, about five seconds. Neither the remembered reference nor the
-remembered label reaches an answer for a client key.
+clears them. A file of the same name signed in to another account counts as the old one until its
+sign-in is read again, with its next quota reading. That is about five seconds after a start. While
+the proxy runs it is up to `idle_poll_minutes`, or longer while background readings are paused for
+lack of requests. Neither the remembered reference nor the remembered label reaches an answer for a
+client key.
 
 What a load does to the choice:
 

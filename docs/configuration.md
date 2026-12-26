@@ -119,8 +119,8 @@ policy:
 - `when_used_up` says what happens when the accounts in use have run out: `stop`, the default, or
   `others` to use the ones that are off until one is back.
 - Write a time with its zone, such as `2099-01-04T08:00:00Z` or `2099-01-04T16:00:00+08:00`.
-  A time in quotes is kept as written. Without quotes it is stored in its standard form, so
-  `2099-01-04T08:00:00.000Z` becomes `2099-01-04T08:00:00Z`.
+  A time in quotes is kept as written. Without quotes it may be stored in its standard form, such as
+  `2099-01-04T08:00:00Z` for `2099-01-04T08:00:00.000Z`. It means the same moment.
 
 A mistake elsewhere in the file does not undo the choice. If this part itself is wrong, the last
 choice stays while the proxy runs. At a start there is none to keep, so every account is used. An
