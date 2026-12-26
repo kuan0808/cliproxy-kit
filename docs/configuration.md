@@ -21,10 +21,10 @@ If two people edit the same field, choose **Use saved value** or **Keep edit** f
 conflict. An ordered list is one choice. Other changes carry over. Review the result and
 save again. A different proxy blocks the save. Reconnect to the original one and retry.
 
-A rejected load keeps the previous settings active and suspends extra usage rules. Follow
-the problem link, fix the marked value and save. If the draft cannot show the whole file,
-**Repair settings** asks you to confirm replacing the policy with the displayed draft.
-Check for omitted rules first. Correct unsupported extra usage options in the file.
+A rejected load keeps the previous settings active, except [which accounts are used](#accounts-in-use),
+and suspends extra usage rules. Follow the problem link, fix the marked value and save. If the draft
+cannot show the whole file, **Repair settings** asks you to confirm replacing the policy with the
+displayed draft. Check for omitted rules first. Correct unsupported extra usage options in the file.
 **Undo applied change** checks the previous policy and saves it through the same path.
 
 For file edits, keep the other host and plugin settings in place. This example checks quota

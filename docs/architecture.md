@@ -1370,7 +1370,8 @@ What a load does to the choice:
 One wrong provider, account or time makes the whole part unreadable. So does a part written twice, a
 `policy` that is no mapping, or a YAML merge inside it. A problem with the path `settings` makes the
 document unreadable. After a refused file whose choice counts, `active.effective` of `GET schema`
-states that choice beside the other last accepted values, so a save from it keeps the choice.
+states that choice beside the other last accepted values, so a save from it keeps the choice. Until a
+start has accepted a file, `effective` is left out.
 
 #### Payer rules
 
@@ -2155,8 +2156,8 @@ the submitted policy and the applied digest to the checked revision. An earlier 
 ignored until a new load or boot. A file that still carries its tag from before the write, on
 any boot, was never written: the page says it was not saved, keeps the draft, and only a fresh
 Save sends another conditional write. **Check again** starts another read-only round. A different
-server blocks the draft. A rejection keeps the last accepted settings, suspends payer rules
-and shows the problem. **Repair settings** asks for confirmation when the page cannot
+server blocks the draft. A rejection acts as under [Policy files](#policy-files), and the page
+shows the problem. **Repair settings** asks for confirmation when the page cannot
 represent the rejected policy. **Undo applied change** submits the previous effective policy
 to the same validation and conditional write in this page.
 

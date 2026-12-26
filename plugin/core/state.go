@@ -31,11 +31,13 @@ const (
 )
 
 // Config pairs the effective settings with the status of the latest delivery.
-// A rejected reload changes the status but keeps the last good settings.
+// A rejected reload changes the status but keeps the last good settings, the
+// choice of accounts and the payer rules apart (RejectConfig).
 type Config struct {
 	Policy policy.Status
 	// Effective holds the last good settings for the editor, payer rules included while a rejected
-	// reload suspends them, so a save from the editor never drops a rule the owner kept.
+	// reload suspends them and the choice of accounts that counts, so a save from the editor never
+	// drops a rule or a choice the owner kept.
 	Effective *policy.Effective
 	// Rejected is the policy a rejected reload delivered, as the editor can hold it (policy.draft);
 	// nil when the editor cannot hold all of it, or when the latest load was accepted.

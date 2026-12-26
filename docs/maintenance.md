@@ -49,7 +49,7 @@
 
 | You see | Do this |
 | --- | --- |
-| Settings reports a rejection | Correct the named field. The last valid rules stay in effect except for suspended extra usage rules. Save again to apply the correction. |
+| Settings reports a rejection | Correct the named field. The last valid rules stay in effect except for suspended extra usage rules and [which accounts are used](configuration.md#accounts-in-use). Save again to apply the correction. |
 | The save is unconfirmed | Use **Check again**. The page reads the result without resending the write. |
 | The store install fails | The panel waits 30 seconds for the download from GitHub: [install by hand](install.md#the-plugin). |
 | The band in the desktop app shows no quota yet | The app's session reports its limits with its first reply. |

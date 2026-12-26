@@ -30,7 +30,8 @@ write, one collision check and one undo for both.
   the accounts in use cannot serve, its requests stop, or the others take over when the owner chose
   so. Both still hold for resting accounts and for a provider with no account off.
 - [ADR-0013](0013-policy-in-the-plugin-settings.md): its draft and Save give way to a settings page
-  that saves each change at once, through the same check and conditional write.
+  that saves each change at once, through the same check and conditional write. "A rejected reload
+  leaves the last accepted settings in effect" no longer holds for the choice of accounts.
 
 ## Considered options
 
