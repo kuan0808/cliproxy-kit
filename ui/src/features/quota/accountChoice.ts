@@ -32,13 +32,12 @@ export interface AccountFacts {
   provider: Provider;
   /**
    * Why it cannot serve, and until when that is known to last. One that rests after failures is
-   * tried when nothing else is there, so `rest` never stops anything. `window` names a used-up
-   * limit that is neither the 5 hours nor the week.
+   * tried when nothing else is there, so `rest` never stops anything. Any other used-up limit of
+   * the whole account counts as `7d`.
    */
   cannot: null | {
     why: '5h' | '7d' | 'login' | 'rest' | 'cooling' | 'disabled' | 'removed';
     until: number | null;
-    window?: string;
   };
   sessions: number;
   /** Percent, not rounded. */
@@ -90,10 +89,7 @@ function cannotOf(cred: QuotaPilotCredential, provider: Provider): AccountFacts[
     const last = spent.reduce((a, b) =>
       (b.resetAtMs ?? Infinity) > (a.resetAtMs ?? Infinity) ? b : a
     );
-    const until = last.resetAtMs;
-    return last.kind === '5h' || last.kind === '7d'
-      ? { why: last.kind, until }
-      : { why: '7d', until, window: last.kind };
+    return { why: last.kind === '5h' ? '5h' : '7d', until: last.resetAtMs };
   }
   if (cred.reason === COOLING) return { why: 'cooling', until: null };
   return cred.rest ? { why: 'rest', until: cred.rest.untilMs } : null;
@@ -459,6 +455,25 @@ function put(p: Policy, provider: Provider, next: AccountsInUse | null): Policy 
   return Object.keys(all).length ? { ...rest, accounts_in_use: all } : rest;
 }
 
+/**
+ * As `put`, but no press starts an account that waits as new: when it would leave nobody off, the
+ * waiting ones are named, and are plainly off.
+ */
+function putUses(
+  w: World,
+  p: Policy,
+  provider: Provider,
+  next: AccountsInUse,
+  now: number
+): Policy {
+  const after = put(p, provider, next);
+  if (!limited(p, provider, now) || limited(after, provider, now)) return after;
+  const accounts = { ...next.accounts };
+  for (const a of accountsOf(w, p, provider))
+    if (a.reference && a.cannot?.why !== 'removed') accounts[a.reference] ??= { in_use: false };
+  return put(p, provider, { ...next, accounts });
+}
+
 function setUses(
   w: World,
   p: Policy,
@@ -470,7 +485,7 @@ function setUses(
   const next = entry(w, p, provider, now);
   for (const ref of references)
     if (ref) next.accounts[ref] = tidyUse(change(next.accounts[ref]), now);
-  return put(p, provider, next);
+  return putUses(w, p, provider, next, now);
 }
 
 /** In use from now on. */
@@ -584,7 +599,7 @@ export function forget(w: World, p: Policy, reference: string, now: number): Pol
   const provider = providerOf(w, p, reference);
   const { accounts, when_used_up } = entry(w, p, provider, now);
   delete accounts[reference];
-  const next = entryOf(p, provider) ? put(p, provider, { accounts, when_used_up }) : p;
+  const next = entryOf(p, provider) ? putUses(w, p, provider, { accounts, when_used_up }, now) : p;
   const list = listOf(p, provider);
   return list.includes(reference)
     ? orderBy(
@@ -690,7 +705,7 @@ export function merge(w: World, base: Policy, mine: Policy, theirs: Policy, now:
     for (const ref of new Set([...Object.keys(b.accounts), ...Object.keys(m.accounts)]))
       replace(both.accounts, ref, b.accounts[ref], m.accounts[ref]);
     if (b.when_used_up !== m.when_used_up) both.when_used_up = m.when_used_up;
-    if (!sameValue(b, m)) next = put(next, provider, both);
+    if (!sameValue(b, m)) next = putUses(w, next, provider, both, now);
   }
   return next;
 }

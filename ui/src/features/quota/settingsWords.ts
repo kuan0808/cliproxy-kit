@@ -282,15 +282,17 @@ function accountLines(
       set('eff_keep', { account: label(a) });
   for (const a of gone) set('eff_forget', { account: label(a) });
   untils();
-  for (const a of is)
-    if (standing(next, a, now) === 'off' && !backAt(next, a, now) && backAt(base, a, now))
+  const left = is.filter((a) => standing(next, a, now) === 'off');
+  const waited = left.every((a) => standing(base, a, now) === 'new');
+  for (const a of left)
+    if (!backAt(next, a, now) && (waited || backAt(base, a, now)))
       set('eff_open', { account: label(a) });
   if (by !== orderOf(base, provider).by)
     set(by === 'listed' ? 'eff_own' : 'eff_by', { order: t(`quota_settings.order_${by}`) });
   if (offs && takersOf(after).length) {
-    const left = before.using.filter((a) => !after.using.includes(a) && a.sessions > 0);
-    const count = left.reduce((sum, a) => sum + a.sessions, 0);
-    if (count) set('eff_move', { account: names(left), count });
+    const moves = before.using.filter((a) => !after.using.includes(a) && a.sessions > 0);
+    const count = moves.reduce((sum, a) => sum + a.sessions, 0);
+    if (count) set('eff_move', { account: names(moves), count });
   }
   const lends = after.using.some((a) => standing(next, a, now) === 'lent');
   if (out && after.state !== 'filling' && (!offs || lends))
@@ -437,7 +439,7 @@ export function effects(v: Voice, w: World, base: Policy, next: Policy, now: num
 
 const REPLIES = {
   not_saved: 'quota_settings.write_not_saved',
-  conflict: 'quota_settings.write_conflict',
+  conflict: 'quota_choice.conflict',
   refused: 'quota_settings.write_refused',
   unconfirmed: 'quota_settings.write_unconfirmed',
   other_server: 'quota_settings.write_other_server',

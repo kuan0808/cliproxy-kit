@@ -633,6 +633,7 @@
     "eff_same": "Same as before.",
     "undone": "Undone.",
     "failed": "The proxy did not answer. Nothing was changed.",
+    "conflict": "The settings were changed somewhere else at the same moment, so this change was not saved. Try again.",
     "again": "Try again",
     "elsewhere": "Another page changed something too. Together:",
     "came_back": "{{account}} is in use again since {{when}}.",

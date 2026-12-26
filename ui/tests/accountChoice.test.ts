@@ -243,6 +243,37 @@ describe('who is in use', () => {
     expect(uses(later)!.acc_d).toEqual({ in_use: true });
   });
 
+  test('no press on another account starts one that waits: with nobody left off, it is off', () => {
+    const w = worldWith([account('a', SPENT), account('b'), account('d'), account('e')]);
+    const p = without('b', 'stop', 'ab');
+    const waits = { acc_d: { in_use: false }, acc_e: { in_use: false } } as const;
+    const on = { in_use: true } as const;
+
+    expect(uses(choice.turnOn(w, p, 'acc_b', NOW))).toEqual({ acc_a: on, acc_b: on, ...waits });
+    expect(uses(choice.lend(w, p, ['acc_b'], null, NOW))).toEqual({
+      acc_a: on,
+      acc_b: on,
+      ...waits,
+    });
+    const lent = choice.lend(w, p, ['acc_b'], TONIGHT, NOW);
+    expect(uses(lent)).toMatchObject(waits);
+    expect(takers(w, lent)).toBe('b');
+    const gone = without('x', 'stop', 'ax');
+    expect(uses(choice.forget(w, gone, 'acc_x', NOW))).toEqual({
+      acc_a: on,
+      acc_b: { in_use: false },
+      ...waits,
+    });
+
+    // His word on one of them is about that one, and "use all" is about all of them.
+    expect(uses(choice.turnOn(w, p, 'acc_d', NOW))).toEqual({
+      acc_a: on,
+      acc_b: { in_use: false },
+      acc_d: on,
+    });
+    expect(choice.everyOne(p, 'claude')).toEqual(PLAIN);
+  });
+
   test('one that rests is still tried; one switched off on the proxy or gone never', () => {
     const rests = account('a', { cannot: { why: 'rest', until: TONIGHT } });
     const disabled = account('b', { cannot: { why: 'disabled', until: null } });
@@ -410,6 +441,17 @@ describe('two pages', () => {
     });
     expect([both.idle_poll_minutes, both.min_five_hour_left_percent]).toEqual([30, 5]);
     expect(both.switching.move_after_idle_hours).toBe(3);
+  });
+
+  test('turning on the last ones that are off on two pages starts none that waits', () => {
+    const w = worldWith([...abc.accounts, account('d')]);
+    const both = choice.merge(w, without('bc'), without('c'), without('b'), NOW);
+    expect(uses(both)).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: true },
+      acc_c: { in_use: true },
+      acc_d: { in_use: false },
+    });
   });
 
   test('"use all" turns on what was off here, not what the other page has just switched off', () => {

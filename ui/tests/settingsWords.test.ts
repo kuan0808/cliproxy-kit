@@ -88,6 +88,8 @@ type Case = [
 const lentB = lend(worldWith(outs), without('bc'), ['acc_b'], TONIGHT, NOW);
 const bFriday = comeBack(w3, PLAIN, 'acc_b', FRIDAY, NOW);
 const withGone = own('xabc', without('x', 'stop', 'abcx'));
+/** c••• signed in after b••• was left out. */
+const waiting = without('b', 'stop', 'ab');
 const reminded: Policy = { ...PLAIN, transfer: { mode: 'suggest', remind_below_percent: 20 } };
 const both = [rule('a'), rule('a', { model: OPUS })];
 const opus = chain(['claude', OPUS]);
@@ -173,6 +175,16 @@ const cases: Case[] = [
     withGone,
     forget(w3, withGone, 'acc_x', NOW),
     ['Missing account is off the list.'],
+  ],
+  [
+    'the last one that was off is in use, and one that waited is off',
+    three,
+    waiting,
+    turnOn(w3, waiting, 'acc_b', NOW),
+    [
+      'Claude uses a•••, b•••. New sessions start on a•••.',
+      'c••• is not used until you turn it on.',
+    ],
   ],
   // Nobody, or others for them.
   [
@@ -607,6 +619,9 @@ describe('the message', () => {
     expect(words[0]).toBe('The proxy did not answer. Nothing was changed.');
     for (const text of words.slice(3)) expect(text).not.toMatch(/nothing was changed/i);
     expect(new Set(words).size).toBe(kinds.length);
+    expect(words[3]).toBe(
+      'The settings were changed somewhere else at the same moment, so this change was not saved. Try again.'
+    );
     // Every message is there in every language.
     for (const language of ['en', 'zh-TW', 'zh-CN', 'ru'])
       for (const kind of kinds)

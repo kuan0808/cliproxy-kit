@@ -161,6 +161,9 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   /** Without the accounts nobody can tell, so nothing is claimed. */
   const stopped = (from: Policy, to: Policy) =>
     state.world ? stops(state.world, from, to, now()) : null;
+  /** The same for a change that goes on top of another page's: not when his alone stops it too. */
+  const stoppedTogether = (base: Policy, mine: Policy, theirs: Policy, both: Policy) =>
+    stopped(base, mine) ? null : stopped(theirs, both);
   const top = () => past[past.length - 1] ?? null;
   /** A step that would change nothing any more is no step. */
   const trimmed = (steps: Policy[], policy: Policy) => {
@@ -178,6 +181,15 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     offers: null,
     ...more,
   });
+
+  /** What the proxy says it runs. An order read before counts when it was made under just that. */
+  function adopt(read: Revision) {
+    revision = read;
+    const { schema } = read;
+    const { digest, effective } = schema.active;
+    const ordered = last?.policy?.digest === digest && worldOf(last, effective as Policy);
+    set({ schema, ...(ordered && { world: ordered }) });
+  }
 
   // ---------- writing ----------
 
@@ -231,7 +243,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     redo = more.offers === 'again' ? { base: filed, to: state.policy!, past, news } : null;
     const note = say(kind, { to: state.policy!, left: news?.left, ...more });
     news = flight = null;
-    past = filedPast;
+    past = trimmed(filedPast, filed);
     set({ ...asked(filed), policy: filed, before: top(), writing: false, note });
   }
 
@@ -251,14 +263,13 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
    */
   function rebase(read: Revision): boolean {
     const [base, mine, theirs] = [filed, state.policy!, baseOf(read)];
-    revision = read;
+    adopt(read);
     filed = theirs;
     flight = null;
-    set({ schema: read.schema });
     // Only the proxy started again, or the same settings were loaded once more.
     if (same(base, theirs)) return true;
     const both = merge(world(), base, mine, theirs, now());
-    const provider = stopped(base, mine) ? null : stopped(theirs, both);
+    const provider = stoppedTogether(base, mine, theirs, both);
     past = filedPast = [];
     if (provider) {
       news = null;
@@ -293,12 +304,12 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
         continue;
       }
       if (phase === 'applied' || phase === 'idle') {
-        if (phase === 'applied') revision = result.revision;
+        if (phase === 'applied') adopt(result.revision);
         filed = phase === 'applied' ? baseOf(result.revision) : flight.policy;
         filedPast = flight.past;
         flight = null;
         conflicts = 0;
-        set({ schema: revision.schema, ...(same(state.policy!, filed) && { policy: filed }) });
+        if (same(state.policy!, filed)) set({ policy: filed });
         continue;
       }
       if (phase === 'conflict') {
@@ -306,7 +317,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
         if (closed) return;
         if ('kind' in read) {
           if (flight.sent) doubt();
-          else giveBack('failed', { offers: 'again' });
+          else giveBack('unconfirmed', { offers: 'again' });
           break;
         }
         if (read.schema.server !== revision.schema.server) {
@@ -318,11 +329,12 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
           break;
         }
         const changed = !same(filed, baseOf(read));
-        giveBack('conflict', { offers: 'again' });
-        revision = read;
+        const others = changed || news?.kind === 'elsewhere';
+        giveBack(others ? 'conflict' : 'not_saved', { offers: 'again' });
+        adopt(read);
         filed = baseOf(read);
         if (changed) past = filedPast = [];
-        set({ ...asked(filed), schema: read.schema, policy: filed, before: top() });
+        set({ ...asked(filed), policy: filed, before: top() });
         break;
       }
       // Once something was sent, a refused look says nothing about the file.
@@ -330,9 +342,8 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       else if (phase === 'other_server') lock();
       else if (phase === 'rejected') {
         // His change is in the file and does not run. The page shows what runs.
-        revision = result.revision;
-        filed = revision.schema.active.effective! as Policy;
-        set({ schema: revision.schema });
+        adopt(result.revision);
+        filed = result.revision.schema.active.effective! as Policy;
         giveBack('rejected', { problem: result.problem });
       } else if (phase === 'refused') giveBack('refused');
       else giveBack(phase === 'not_saved' ? phase : 'failed', { offers: 'again' });
@@ -399,8 +410,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       if (last) see(last);
     } else if (rejection && known?.rejection && revision.tag === read.tag) {
       // The change of his that was refused is still in the file. What runs stays on the page.
-      revision = read;
-      set({ schema: read.schema });
+      adopt(read);
       return;
     } else if (!same(state.policy!, filed)) {
       rebase(read);
@@ -411,9 +421,9 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
         past = filedPast = [];
         set({ ...asked(theirs), before: null, ...(note?.offers === 'undo' && { note: null }) });
       }
-      revision = read;
+      adopt(read);
       filed = theirs;
-      set({ schema: read.schema, policy: filed });
+      set({ policy: filed });
     }
     if (rejection) set({ note: say('rejected', { problem: rejection }) });
   }
@@ -554,13 +564,18 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       const is = state.policy!;
       const refused = (rule: PayerRule) =>
         !yes && consent.some((r) => sameRule(r, rule)) && allowsMore(rule, is);
-      past = past.map((p) => {
-        const rules = payerRules(p);
-        if (!rules.some(refused)) return p;
-        const now = (rule: PayerRule) => payerRules(is).filter((r) => sameRule(r, rule));
-        const kept = rules.flatMap((rule) => (refused(rule) ? now(rule) : rule));
-        return { ...p, claude_extra_usage: kept };
-      });
+      const answered = (steps: Policy[]) =>
+        steps.map((p) => {
+          const rules = payerRules(p);
+          if (!rules.some(refused)) return p;
+          const now = (rule: PayerRule) => payerRules(is).filter((r) => sameRule(r, rule));
+          const kept = rules.flatMap((rule) => (refused(rule) ? now(rule) : rule));
+          return { ...p, claude_extra_usage: kept };
+        });
+      past = answered(past);
+      filedPast = answered(filedPast);
+      if (flight) flight.past = answered(flight.past);
+      if (redo) redo.past = answered(redo.past);
       const stay = yes ? undefined : payerRules(is).some(payMode) ? 'paid' : 'free';
       const to = top();
       if (to && !same(to, is)) {
@@ -577,6 +592,13 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       const { base, to, past: steps, news: step } = redo;
       const moved = !same(base, filed);
       const next = moved ? merge(world(), base, to, filed, now()) : to;
+      const provider = moved && stoppedTogether(base, to, filed, next);
+      if (provider) {
+        redo = null;
+        const asking = { next, provider, elsewhere: true, left: step?.left };
+        set({ asking, consent: null, note: null });
+        return;
+      }
       const from = moved || !step ? filed : step.from;
       // The page has shown the other page's change by now, so the message is about his alone.
       const kind = !step || (moved && step.kind === 'elsewhere') ? 'done' : step.kind;

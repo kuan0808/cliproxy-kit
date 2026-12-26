@@ -5,6 +5,9 @@ import {
   onlyThis,
   comeBack,
   orderBy,
+  ranked,
+  standing,
+  turnOn,
   type Policy,
 } from '@/features/quota/accountChoice';
 import { createSettingsStore, type SettingsStore } from '@/features/quota/settingsStore';
@@ -38,7 +41,8 @@ let invalid: boolean;
 let spent: string[];
 let generated: number;
 let store: SettingsStore;
-const names = ['a', 'b', 'c'];
+/** The accounts in the plugin's order. */
+let names: string[];
 
 const deliver = () => {
   load++;
@@ -122,7 +126,7 @@ const answer = async (path: string, init: RequestInit): Promise<Response> => {
               {
                 kind: '7d',
                 remaining: spent.includes(name) ? 0 : 0.5,
-                reset_at: `2026-12-${26 + i}T09:00:00Z`,
+                reset_at: `2026-12-${26 + 'abc'.indexOf(name)}T09:00:00Z`,
               },
             ],
           })),
@@ -138,6 +142,7 @@ beforeEach(async () => {
   [tag, load, boot, server] = ['"a"', 1, 'boot', 'test'];
   rejection = null;
   writes = [];
+  names = ['a', 'b', 'c'];
   [lag, fates, dead, invalid, spent, generated] = [5, [], false, false, [], 0];
   globalThis.fetch = answer as typeof fetch;
   // The parser learns references with ticket 03. Until then the test puts them in.
@@ -227,12 +232,33 @@ describe('saving', () => {
     expect(writes).toEqual([]);
   });
 
-  test('the first checks come soon after the write', async () => {
-    await open([150, 150, 750]);
-    const start = Date.now();
-    store.change(poll(20));
-    await told('done');
-    expect(Date.now() - start).toBeLessThan(700);
+  test('it looks after about 150 and 300 ms, then every 750 ms, twelve times in all', async () => {
+    lag = null;
+    store = createSettingsStore({ now: () => NOW });
+    await look();
+    await store.load();
+    // Time passes at once, and only as much as somebody waits for.
+    let clock = 0;
+    const looks: number[] = [];
+    const realTimeout = globalThis.setTimeout;
+    const waits = spyOn(globalThis, 'setTimeout').mockImplementation(((
+      done: () => void,
+      ms = 0
+    ) => {
+      clock += ms;
+      return realTimeout(done, 0);
+    }) as typeof setTimeout);
+    globalThis.fetch = (async (path: string, init: RequestInit) => {
+      if (writes.length && path.endsWith('/schema')) looks.push(clock);
+      return answer(path, init);
+    }) as typeof fetch;
+    try {
+      store.change(poll(20));
+      await told('unconfirmed');
+    } finally {
+      waits.mockRestore();
+    }
+    expect(looks).toEqual([150, 300, 1050, 1800, 2550, 3300, 4050, 4800, 5550, 6300, 7050, 7800]);
   });
 
   test('without the accounts a change still counts, and nothing is claimed about them', async () => {
@@ -499,6 +525,83 @@ describe('another page changed something too', () => {
     expect([running.idle_poll_minutes, running.min_five_hour_left_percent]).toEqual([20, 6]);
   });
 
+  test('"Try again" asks when the other page has switched off the rest meanwhile', async () => {
+    await open();
+    fates = ['failing'];
+    store.change(off('a'), 'acc_a');
+    await told('not_saved');
+    elsewhere(without('bc'));
+    await look();
+    await until(() => uses(is()) === 'bc');
+    store.retry();
+    expect(get().asking).toMatchObject({ provider: 'claude', elsewhere: true, left: 'acc_a' });
+    expect([uses(is()), get().writing, writes.length]).toEqual(['bc', false, 1]);
+    store.answer(false);
+    store.retry();
+    await Bun.sleep(30);
+    expect([uses(file), get().asking, writes.length]).toEqual(['bc', null, 1]);
+  });
+
+  test('after a second conflict it asks too, and a yes saves both', async () => {
+    await open();
+    fates = [() => elsewhere(without('b')), () => elsewhere(without('bc'))];
+    store.change(off('a'), 'acc_a');
+    await told('conflict');
+    store.retry();
+    expect(get().asking).toMatchObject({ provider: 'claude', elsewhere: true });
+    store.answer(true);
+    await told('done');
+    expect(uses(running)).toBe('abc');
+    store.undo();
+    await told('undone');
+    expect(uses(running)).toBe('bc');
+  });
+
+  test('a conflict and then no answer: nobody says what the file holds', async () => {
+    await open();
+    fates = [
+      () => {
+        elsewhere({ ...PLAIN, min_five_hour_left_percent: 5 });
+        // The write is still answered; what comes after it is not.
+        globalThis.fetch = (async () => {
+          throw new TypeError('Failed to fetch');
+        }) as unknown as typeof fetch;
+      },
+    ];
+    store.change(poll(20));
+    await told('unconfirmed');
+    expect([is().idle_poll_minutes, get().note!.offers]).toEqual([10, 'again']);
+    globalThis.fetch = answer as typeof fetch;
+    store.retry();
+    await told('elsewhere');
+    expect([running.idle_poll_minutes, running.min_five_hour_left_percent]).toEqual([20, 5]);
+  });
+
+  test('a proxy that only starts again and again is no other page: the file is unchanged', async () => {
+    await open();
+    globalThis.fetch = (async (path: string, init: RequestInit) => {
+      if (path.endsWith('/schema')) boot += '+';
+      return answer(path, init);
+    }) as typeof fetch;
+    store.change(poll(20));
+    await told('not_saved');
+    expect([is().idle_poll_minutes, get().note!.offers, file]).toEqual([10, 'again', PLAIN]);
+    globalThis.fetch = answer as typeof fetch;
+    store.retry();
+    await told('done');
+    expect(running.idle_poll_minutes).toBe(20);
+  });
+
+  test("the plugin's order counts at once with the other page's settings", async () => {
+    names = ['c', 'b', 'a'];
+    await open();
+    elsewhere({ ...PLAIN, account_order: { claude: { by: 'most_left' } } });
+    await look();
+    await until(() => is().account_order.claude?.by === 'most_left');
+    const shown = ranked(world(), is(), 'claude', NOW).map((a) => a.label[0]);
+    expect(shown).toEqual(['c', 'b', 'a']);
+  });
+
   test('seen in a snapshot: the page follows, and an open question goes on top of it', async () => {
     await open();
     store.change(poll(20));
@@ -625,6 +728,63 @@ describe('undo', () => {
     store.paid(false);
     expect([get().note!.kind, get().note!.stay, get().before]).toEqual(['unpaid', 'paid', null]);
     expect(writes).toHaveLength(1);
+  });
+
+  test('a no still holds after a later write has failed', async () => {
+    file = running = allowed;
+    await open();
+    store.change({ ...is(), claude_extra_usage: [] });
+    await told('done');
+    store.undo();
+    store.paid(false);
+    expect([get().note!.kind, get().before]).toEqual(['unpaid', null]);
+    fates = ['failing'];
+    store.change(poll(20));
+    await told('not_saved');
+    expect(get().before).toBeNull();
+    store.undo();
+    expect(get().consent).toBeNull();
+  });
+
+  test('a no holds when the undo itself, or a write under way at the no, fails', async () => {
+    file = running = allowed;
+    await open();
+    store.change(poll(20));
+    store.change({ ...poll(30), claude_extra_usage: [] });
+    await told('done');
+    fates = ['ok', 'failing'];
+    store.change({ ...is(), min_five_hour_left_percent: 5 });
+    store.undo();
+    store.undo();
+    expect(get().consent).toEqual([rule('a')]);
+    store.paid(false);
+    await told('not_saved');
+    while (get().before) {
+      expect(get().before!.claude_extra_usage ?? []).toEqual([]);
+      store.undo();
+      expect(get().consent).toBeNull();
+    }
+    await until(() => !get().writing);
+    expect(running.claude_extra_usage ?? []).toEqual([]);
+  });
+
+  test('one that signed in later waits again after the undo', async () => {
+    const waits = without('b', 'stop', 'ab');
+    file = running = waits;
+    await open();
+    const c = world().accounts[2];
+    expect(standing(is(), c, NOW)).toBe('new');
+    store.change(turnOn(world(), is(), 'acc_b', NOW));
+    await told('done');
+    expect(running.accounts_in_use!.claude!.accounts).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: true },
+      acc_c: { in_use: false },
+    });
+    store.undo();
+    await told('undone');
+    expect(running.accounts_in_use).toEqual(waits.accounts_in_use);
+    expect(standing(is(), c, NOW)).toBe('new');
   });
 
   test('a question about paying goes when another page changes the settings', async () => {
