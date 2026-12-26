@@ -479,12 +479,15 @@ const (
 	fourDigest = "6c7042dc5aaa62030ff869836c17e3f2a22ab11e7642c3b809b445fa226d869c"
 )
 
-// A choice of accounts is kept as written, whichever way its times and defaults are spelled: a time
-// may be quoted or a plain YAML timestamp, and a time not given stays out of the effective policy.
+// A choice of accounts is one policy, whichever way its plain times and defaults are spelled: a plain
+// YAML timestamp is held as the proxy's JSON gives it, and a time not given stays out of the
+// effective policy.
 func TestAccountsInUseRevision(t *testing.T) {
 	for _, choice := range []string{
 		fourSpellings,
 		strings.ReplaceAll(fourSpellings, `"`, ""),
+		strings.NewReplacer(`"`, "", "00Z", "00.000Z").Replace(fourSpellings),
+		strings.NewReplacer(`"`, "", "00Z", "00+00:00").Replace(fourSpellings),
 		strings.Replace(fourSpellings, ", when_used_up: stop", "", 1),
 		`{claude: {when_used_up: stop, accounts: {acc_dd: {used_until: 2026-12-23T14:30:00Z, in_use: false}, acc_cc: {back_at: '2026-12-25T08:00:00Z', in_use: false}, acc_bb: {in_use: false}, acc_aa: {in_use: true}}}}`,
 	} {
@@ -507,6 +510,42 @@ func TestAccountsInUseRevision(t *testing.T) {
 		got, problem := policy.Read([]byte("policy: {accounts_in_use: " + choice + "}"))
 		if problem != nil || got.Revision.Digest == defaultDigest {
 			t.Errorf("%.120s: %v", choice, problem)
+		}
+	}
+}
+
+// A quoted time is kept as written. A plain one is held as encoding/json writes the time it parses
+// to, which is what the proxy answers Settings with, in a policy that runs and in a refused one's
+// draft alike.
+func TestAccountsInUseTimes(t *testing.T) {
+	for _, tc := range []struct{ written, want string }{
+		{"'2026-12-25T08:00:00.000Z'", "2026-12-25T08:00:00.000Z"},
+		{"'2026-12-25T08:00:00+00:00'", "2026-12-25T08:00:00+00:00"},
+		{"2026-12-25T08:00:00Z", "2026-12-25T08:00:00Z"},
+		{"2026-12-25T08:00:00.000Z", "2026-12-25T08:00:00Z"},
+		{"2026-12-25T08:00:00+00:00", "2026-12-25T08:00:00Z"},
+		{"2026-12-25T08:00:00.500+08:00", "2026-12-25T08:00:00.5+08:00"},
+	} {
+		for _, name := range []string{"back_at", "used_until"} {
+			choice := "accounts_in_use: {claude: {accounts: {acc_aa: {in_use: false, " + name + ": " + tc.written + "}}}}"
+			want := `"` + name + `":"` + tc.want + `"`
+			doc := []byte("policy: {" + choice + "}")
+			got, problem := policy.Read(doc)
+			if effective, _ := json.Marshal(got.Revision.AccountsInUse); problem != nil || !strings.Contains(string(effective), want) {
+				t.Errorf("%s %s: %v, effective %s", name, tc.written, problem, effective)
+			}
+			var file any
+			if err := yaml.Unmarshal(doc, &file); err != nil {
+				t.Fatal(err)
+			}
+			answered, _ := json.Marshal(file)
+			if page, problem := policy.Read(answered); problem != nil || page.Revision.Digest != got.Revision.Digest {
+				t.Errorf("%s %s: the proxy's %s is another policy: %v", name, tc.written, answered, problem)
+			}
+			got, problem = policy.Read([]byte("policy: {idle_poll_minutes: 0, " + choice + "}"))
+			if problem == nil || !strings.Contains(string(got.Draft), want) {
+				t.Errorf("%s %s: %v, draft %s", name, tc.written, problem, got.Draft)
+			}
 		}
 	}
 }
@@ -588,9 +627,12 @@ func TestARefusedPolicyStillGivesItsAccounts(t *testing.T) {
 			t.Errorf("%.120s: %v, accounts %+v", tc.doc, problem, got.Accounts)
 		}
 	}
-	// The editor's draft of a refused policy holds the times as written, the wrong one included.
-	got, _ := policy.Read([]byte("policy: {accounts_in_use: {claude: {accounts: {acc_aa: {in_use: false, back_at: tomorrow, used_until: 2026-12-23T14:30:00Z}, acc_bb: {in_use: false}}}}}"))
-	if draft := string(got.Draft); !strings.Contains(draft, `"acc_aa":{"in_use":false,"back_at":"tomorrow","used_until":"2026-12-23T14:30:00Z"},"acc_bb":{"in_use":false}`) {
-		t.Fatalf("draft %s", draft)
+	// The editor's draft of a refused policy holds a wrong time too, a plain date as the proxy's JSON
+	// gives it.
+	for written, want := range map[string]string{"tomorrow": "tomorrow", "'2026-12-25'": "2026-12-25", "2026-12-25": "2026-12-25T00:00:00Z"} {
+		got, _ := policy.Read([]byte("policy: {accounts_in_use: {claude: {accounts: {acc_aa: {in_use: false, back_at: " + written + ", used_until: 2026-12-23T14:30:00.000Z}, acc_bb: {in_use: false}}}}}"))
+		if draft := string(got.Draft); !strings.Contains(draft, `"acc_aa":{"in_use":false,"back_at":"`+want+`","used_until":"2026-12-23T14:30:00Z"},"acc_bb":{"in_use":false}`) {
+			t.Errorf("%s: draft %s", written, draft)
+		}
 	}
 }

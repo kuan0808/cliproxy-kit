@@ -831,7 +831,7 @@
             "back_at": {
               "type": "string",
               "format": "date-time",
-              "description": "RFC 3339 with a zone, quoted or as a plain YAML timestamp, kept as written.",
+              "description": "RFC 3339 with a zone, quoted and kept as written, or a plain YAML timestamp, stored as RFC 3339 of its time.",
               "x-help-id": "account_use.back_at",
               "x-help": {
                 "en": "When it is used again. Without it, it stays off until you turn it on.",
@@ -845,7 +845,7 @@
             "used_until": {
               "type": "string",
               "format": "date-time",
-              "description": "RFC 3339 with a zone, quoted or as a plain YAML timestamp, kept as written.",
+              "description": "RFC 3339 with a zone, quoted and kept as written, or a plain YAML timestamp, stored as RFC 3339 of its time.",
               "x-help-id": "account_use.used_until",
               "x-help": {
                 "en": "It is used until this time, then it is off again.",

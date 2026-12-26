@@ -106,14 +106,13 @@ func decode(n *yaml.Node, f *field, path string) (any, []*Problem) {
 		}
 		return n.Value == "true", nil
 	case f.Format == "date-time":
-		// Kept as written.
 		if !isTime(n) || !rfc3339.MatchString(n.Value) {
 			return one("invalid_time")
 		}
 		if _, err := time.Parse(time.RFC3339, n.Value); err != nil {
 			return one("invalid_time")
 		}
-		return n.Value, nil
+		return timeText(n), nil
 	default:
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
 			return one("expected_string")
@@ -228,13 +227,23 @@ func isTime(n *yaml.Node) bool {
 	return n.Kind == yaml.ScalarNode && (n.ShortTag() == "!!str" || n.ShortTag() == "!!timestamp")
 }
 
-// draft is a rejected policy as an editor can hold it: every value as written, a value the compiler
-// turns away included, so the editor shows it where it is wrong, and the default for a field left
-// out. Each mapping keeps the file's order, so a problem the editor's check of it finds has the
-// path the file's rejection named. Nil when the editor cannot hold all of it: a policy that is not
-// a mapping, or any name the schema does not know, name written twice, required field left out, or
-// value not of the kind its field takes, so a save from the editor never drops part of the file
-// unannounced.
+// timeText is a time's text as the proxy's JSON config route gives it, which is how Settings reads
+// the file: a quoted one as written, a plain YAML timestamp as RFC 3339 of the time it parses to.
+func timeText(n *yaml.Node) string {
+	var t time.Time
+	if n.ShortTag() != "!!timestamp" || n.Decode(&t) != nil {
+		return n.Value
+	}
+	return t.Format(time.RFC3339Nano)
+}
+
+// draft is a rejected policy as an editor can hold it: every value as written (a time as timeText
+// has it), a value the compiler turns away included, so the editor shows it where it is wrong, and
+// the default for a field left out. Each mapping keeps the file's order, so a problem the editor's
+// check of it finds has the path the file's rejection named. Nil when the editor cannot hold all of
+// it: a policy that is not a mapping, or any name the schema does not know, name written twice,
+// required field left out, or value not of the kind its field takes, so a save from the editor
+// never drops part of the file unannounced.
 func draft(n *yaml.Node) json.RawMessage {
 	value, ok := lenient(n, contract["policy"]).(*ordered)
 	if !ok {
@@ -247,8 +256,8 @@ func draft(n *yaml.Node) json.RawMessage {
 	return data
 }
 
-// lenient is a value as written, with defaults for the fields it leaves out, if it and everything
-// in it is of the kind its field takes; else nil.
+// lenient is a value as draft holds it, with defaults for the fields it leaves out, if it and
+// everything in it is of the kind its field takes; else nil.
 func lenient(n *yaml.Node, f *field) any {
 	if f.Ref != "" {
 		f = contract[strings.TrimPrefix(f.Ref, "#/$defs/")]
@@ -338,7 +347,7 @@ func lenient(n *yaml.Node, f *field) any {
 		if !isTime(n) {
 			return nil
 		}
-		return n.Value
+		return timeText(n)
 	default:
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
 			return nil

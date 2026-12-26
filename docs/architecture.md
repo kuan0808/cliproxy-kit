@@ -1334,10 +1334,13 @@ policy:
 ```
 
 At most 512 accounts for each provider. `back_at` and `used_until` may stand together, and only
-beside `in_use: false`. A time is RFC 3339 with a zone, quoted or as a plain YAML timestamp, and is
-kept as written (`invalid_time` otherwise). A time in the past is valid. An entry of another shape is
-`invalid_value`, another provider `unsupported_provider`. An empty `accounts_in_use` is the same
-policy as none, with the same digest.
+beside `in_use: false`. A time is RFC 3339 with a zone, quoted or as a plain YAML timestamp
+(`invalid_time` otherwise). A quoted time is kept as written. A plain one is stored as RFC 3339 of
+the time it parses to (`2099-01-04T08:00:00.000Z` and `2099-01-04T08:00:00+00:00` become
+`2099-01-04T08:00:00Z`), because the proxy's JSON config route, through which Settings reads the
+file, answers it that way and the digests must match. A time in the past is valid. An entry of
+another shape is `invalid_value`, another provider `unsupported_provider`. An empty `accounts_in_use`
+is the same policy as none, with the same digest.
 
 1. An account is in use at a moment when `in_use` is true, `used_until` lies ahead, or `back_at` has
    come. The clock decides each time it is asked, and nothing is written when a time passes.
@@ -1358,7 +1361,7 @@ What a load does to the choice:
 
 | The file | Which accounts are used |
 | --- | --- |
-| Accepted | As written |
+| Accepted | The file's choice |
 | Refused, `accounts_in_use` itself readable | The file's choice, at once, running or starting |
 | Refused, no `accounts_in_use` in it | All: nothing is off |
 | Refused with `accounts_in_use` wrong, or a document that cannot be read, while running | The last choice stays |
@@ -1478,7 +1481,7 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 
 | Route | Request | Answer |
 | --- | --- | --- |
-| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files), the last accepted values in `effective` (payer rules included while a rejection suspends them, the rejected file's own [choice of accounts](#accounts-in-use) when it reads) and, after a rejected reload, the file's policy in `file`: every value as written in the file's order, the rejected one included, defaults for optional fields left out, and no `file` when the editor cannot hold all of it (an unknown name, a repeated name, a required field left out or a value of another kind). |
+| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files), the last accepted values in `effective` (payer rules included while a rejection suspends them, the rejected file's own [choice of accounts](#accounts-in-use) when it reads) and, after a rejected reload, the file's policy in `file`: every value as written (a plain timestamp [as stored](#accounts-in-use)) in the file's order, the rejected one included, defaults for optional fields left out, and no `file` when the editor cannot hold all of it (an unknown name, a repeated name, a required field left out or a value of another kind). |
 | `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `timing` for a valid draft (`stale_after_minutes`, twice its `idle_poll_minutes` plus 5, and `idle_pause_minutes`, 15), `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
 
