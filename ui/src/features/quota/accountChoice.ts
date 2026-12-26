@@ -6,20 +6,23 @@
  */
 
 import type { QuotaPilotCredential, QuotaPilotSnapshot, QuotaPilotWindow } from '@/types';
-import type { Effective, Order, PayerRule, Target } from '@/types/policy.gen';
+import type {
+  AccountsInUse,
+  AccountUse,
+  Effective,
+  Order,
+  PayerRule,
+  Target,
+} from '@/types/policy.gen';
 import type { PolicyInput } from '@/types/quotaPilot';
 import { orderOf, sameValue, samePolicy, submission, type OrderMethod } from './settingsDraft';
 
 export type Provider = 'claude' | 'codex';
 export const PROVIDERS: Provider[] = ['claude', 'codex'];
 
-/** One account in the settings file. Times are RFC 3339, in UTC. */
-export type AccountUse =
-  { in_use: true } | { in_use: false; back_at?: string; used_until?: string };
-export type WhenUsedUp = 'stop' | 'others';
-export type AccountsInUse = { accounts: Record<string, AccountUse>; when_used_up: WhenUsedUp };
-/** The policy with its part `accounts_in_use`. A provider left out uses every account. */
-export type Policy = Effective & { accounts_in_use?: Partial<Record<Provider, AccountsInUse>> };
+export type WhenUsedUp = AccountsInUse['when_used_up'];
+/** The whole policy. A provider its `accounts_in_use` leaves out uses every account. */
+export type Policy = Effective;
 
 /** What the page knows about one account, once per account however often it is signed in. */
 export interface AccountFacts {

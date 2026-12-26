@@ -1,0 +1,17 @@
+[
+  {"name": "on", "entry": {"in_use": true}, "at": "2026-12-20T00:00:00Z", "use": "on", "limited": false},
+  {"name": "off", "entry": {"in_use": false}, "at": "2026-12-20T00:00:00Z", "use": "off", "limited": true},
+  {"name": "off until a time", "entry": {"in_use": false, "back_at": "2026-12-25T08:00:00Z"}, "at": "2026-12-20T00:00:00Z", "use": "off", "until": "2026-12-25T08:00:00Z", "limited": true},
+  {"name": "the last moment before it is back", "entry": {"in_use": false, "back_at": "2026-12-25T08:00:00Z"}, "at": "2026-12-25T07:59:59.999Z", "use": "off", "until": "2026-12-25T08:00:00Z", "limited": true},
+  {"name": "back at that very second", "entry": {"in_use": false, "back_at": "2026-12-25T08:00:00Z"}, "at": "2026-12-25T08:00:00Z", "use": "on", "limited": false},
+  {"name": "back for long", "entry": {"in_use": false, "back_at": "2026-12-25T08:00:00Z"}, "at": "2027-12-25T08:00:00Z", "use": "on", "limited": false},
+  {"name": "back in another zone's words", "entry": {"in_use": false, "back_at": "2026-12-25T16:00:00+08:00"}, "at": "2026-12-25T08:00:00Z", "use": "on", "limited": false},
+  {"name": "lent", "entry": {"in_use": false, "used_until": "2026-12-23T14:30:00Z"}, "at": "2026-12-20T00:00:00Z", "use": "lent", "until": "2026-12-23T14:30:00Z", "limited": false},
+  {"name": "the last moment it is lent", "entry": {"in_use": false, "used_until": "2026-12-23T14:30:00Z"}, "at": "2026-12-23T14:29:59.999Z", "use": "lent", "until": "2026-12-23T14:30:00Z", "limited": false},
+  {"name": "off at that very second", "entry": {"in_use": false, "used_until": "2026-12-23T14:30:00Z"}, "at": "2026-12-23T14:30:00Z", "use": "off", "limited": true},
+  {"name": "lent, then off, then back: lent", "entry": {"in_use": false, "used_until": "2026-12-23T14:30:00Z", "back_at": "2026-12-25T08:00:00Z"}, "at": "2026-12-20T00:00:00Z", "use": "lent", "until": "2026-12-23T14:30:00Z", "limited": false},
+  {"name": "lent, then off, then back: off", "entry": {"in_use": false, "used_until": "2026-12-23T14:30:00Z", "back_at": "2026-12-25T08:00:00Z"}, "at": "2026-12-23T14:30:00Z", "use": "off", "until": "2026-12-25T08:00:00Z", "limited": true},
+  {"name": "lent, then off, then back: on", "entry": {"in_use": false, "used_until": "2026-12-23T14:30:00Z", "back_at": "2026-12-25T08:00:00Z"}, "at": "2026-12-25T08:00:00Z", "use": "on", "limited": false},
+  {"name": "back before the loan ends: lent", "entry": {"in_use": false, "used_until": "2026-12-25T08:00:00Z", "back_at": "2026-12-23T14:30:00Z"}, "at": "2026-12-20T00:00:00Z", "use": "lent", "until": "2026-12-25T08:00:00Z", "limited": false},
+  {"name": "back before the loan ends: on", "entry": {"in_use": false, "used_until": "2026-12-25T08:00:00Z", "back_at": "2026-12-23T14:30:00Z"}, "at": "2026-12-23T14:30:00Z", "use": "on", "limited": false}
+]

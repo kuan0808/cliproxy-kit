@@ -18,7 +18,8 @@ const (
 	UseNew  = "new"  // the choice does not name it while another account is off, so it waits
 )
 
-// Standing is one of the uses above, and when it ends by itself; no time when it does not.
+// Standing is one of the uses above, and the time the entry sets for it: the back_at of one that is
+// off, the used_until of one that is lent.
 type Standing struct {
 	Use   string
 	Until time.Time
@@ -36,9 +37,6 @@ func entryAt(entry policy.AccountUse, t time.Time) Standing {
 	case entry.InUse || hasBack && !t.Before(back):
 		return Standing{Use: UseOn}
 	case lent && t.Before(until):
-		if hasBack && back.Before(until) {
-			until = back // it is on from there, without a gap
-		}
 		return Standing{Use: UseLent, Until: until}
 	}
 	return Standing{Use: UseOff, Until: back}

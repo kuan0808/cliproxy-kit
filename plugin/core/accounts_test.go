@@ -1,6 +1,8 @@
 package core
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 	"time"
 
@@ -14,71 +16,50 @@ func usedAccounts(entries map[string]policy.AccountUse) policy.AccountsInUse {
 	return policy.AccountsInUse{Accounts: entries, WhenUsedUp: "stop"}
 }
 
-// Each row is one moment: what the choice says of a named account, one it does not name and one
-// without a reference, and whether the provider is limited then.
+// Each row of the shared table is one moment: what the choice says of a named account, one it does not
+// name and one without a reference, and whether the provider is limited then. Settings holds its own
+// answer, for the moment between a press and the plugin's, to the same table
+// (ui/tests/accountChoice.test.ts).
 func TestWhichAccountsAreInUse(t *testing.T) {
-	const back, until = "2026-12-25T08:00:00Z", "2026-12-23T14:30:00Z"
-	at := func(text string) time.Time {
-		t.Helper()
-		v, err := time.Parse(time.RFC3339Nano, text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
+	data, err := os.ReadFile("testdata/accounts-in-use.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	now := at("2026-12-20T00:00:00Z")
-	beforeBack, beforeUntil := at(back).Add(-time.Nanosecond), at(until).Add(-time.Nanosecond)
+	var rows []struct {
+		Name    string
+		Entry   policy.AccountUse
+		At      time.Time
+		Use     string
+		Until   time.Time // the zero time for none
+		Limited bool
+	}
+	if err := json.Unmarshal(data, &rows); err != nil || len(rows) == 0 {
+		t.Fatalf("%d rows: %v", len(rows), err)
+	}
 	on := policy.AccountUse{InUse: true}
-	for _, tc := range []struct {
-		name    string
-		entry   policy.AccountUse
-		t       time.Time
-		use     string
-		ends    string // when the use ends by itself, "" for never
-		limited bool
-	}{
-		{"on", on, now, UseOn, "", false},
-		{"off", policy.AccountUse{}, now, UseOff, "", true},
-		{"off until a time", policy.AccountUse{BackAt: back}, now, UseOff, back, true},
-		{"the last moment before it is back", policy.AccountUse{BackAt: back}, beforeBack, UseOff, back, true},
-		{"back at that very second", policy.AccountUse{BackAt: back}, at(back), UseOn, "", false},
-		{"back for long", policy.AccountUse{BackAt: back}, at(back).AddDate(1, 0, 0), UseOn, "", false},
-		{"back in another zone's words", policy.AccountUse{BackAt: "2026-12-25T16:00:00+08:00"}, at(back), UseOn, "", false},
-		{"lent", policy.AccountUse{UsedUntil: until}, now, UseLent, until, false},
-		{"the last moment it is lent", policy.AccountUse{UsedUntil: until}, beforeUntil, UseLent, until, false},
-		{"off at that very second", policy.AccountUse{UsedUntil: until}, at(until), UseOff, "", true},
-		{"lent, then off, then back: lent", policy.AccountUse{UsedUntil: until, BackAt: back}, now, UseLent, until, false},
-		{"lent, then off, then back: off", policy.AccountUse{UsedUntil: until, BackAt: back}, at(until), UseOff, back, true},
-		{"lent, then off, then back: on", policy.AccountUse{UsedUntil: until, BackAt: back}, at(back), UseOn, "", false},
-		{"back before it was given up", policy.AccountUse{UsedUntil: back, BackAt: until}, now, UseLent, until, false},
-		{"back while it was lent", policy.AccountUse{UsedUntil: back, BackAt: until}, at(until), UseOn, "", false},
-	} {
-		choice := usedAccounts(map[string]policy.AccountUse{"acc_on": on, "acc_x": tc.entry})
-		want := Standing{Use: tc.use}
-		if tc.ends != "" {
-			want.Until = at(tc.ends)
+	for _, tc := range rows {
+		choice := usedAccounts(map[string]policy.AccountUse{"acc_on": on, "acc_x": tc.Entry})
+		got := standingAt(choice, "acc_x", tc.At)
+		if got.Use != tc.Use || !got.Until.Equal(tc.Until) || got.InUse() == tc.Limited {
+			t.Errorf("%s: %+v, want %s until %v", tc.Name, got, tc.Use, tc.Until)
 		}
-		got := standingAt(choice, "acc_x", tc.t)
-		if got.Use != want.Use || !got.Until.Equal(want.Until) || got.InUse() == tc.limited {
-			t.Errorf("%s: %+v, want %+v", tc.name, got, want)
+		if limitedAt(choice, tc.At) != tc.Limited {
+			t.Errorf("%s: limited %v", tc.Name, !tc.Limited)
 		}
-		if limitedAt(choice, tc.t) != tc.limited {
-			t.Errorf("%s: limited %v", tc.name, !tc.limited)
-		}
-		if got := standingAt(choice, "acc_on", tc.t); got != (Standing{Use: UseOn}) {
-			t.Errorf("%s: the account that is on is %+v", tc.name, got)
+		if got := standingAt(choice, "acc_on", tc.At); got != (Standing{Use: UseOn}) {
+			t.Errorf("%s: the account that is on is %+v", tc.Name, got)
 		}
 		newcomer := Standing{Use: UseOn}
-		if tc.limited {
+		if tc.Limited {
 			newcomer.Use = UseNew
 		}
 		for _, reference := range []string{"acc_unnamed", ""} {
-			if got := standingAt(choice, reference, tc.t); got != newcomer || got.InUse() == tc.limited {
-				t.Errorf("%s: an account the choice does not name (%q) is %+v, want %+v", tc.name, reference, got, newcomer)
+			if got := standingAt(choice, reference, tc.At); got != newcomer || got.InUse() == tc.Limited {
+				t.Errorf("%s: an account the choice does not name (%q) is %+v, want %+v", tc.Name, reference, got, newcomer)
 			}
 			choice.WhenUsedUp = "others" // which never brings a new account in
-			if got := standingAt(choice, reference, tc.t); got != newcomer {
-				t.Errorf("%s: with others, %q is %+v", tc.name, reference, got)
+			if got := standingAt(choice, reference, tc.At); got != newcomer {
+				t.Errorf("%s: with others, %q is %+v", tc.Name, reference, got)
 			}
 		}
 	}

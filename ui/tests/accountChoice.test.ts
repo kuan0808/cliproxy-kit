@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as choice from '@/features/quota/accountChoice';
 import type { AccountFacts, Policy, World } from '@/features/quota/accountChoice';
 import type { QuotaPilotSnapshot } from '@/types';
+import type { AccountUse } from '@/types/policy.gen';
 import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
 import {
   account,
@@ -19,6 +20,7 @@ import {
   worldWith,
 } from './fixtures/accountChoice';
 import { rawSnapshot } from './fixtures/quotaPilotSnapshot';
+import moments from '../../plugin/core/testdata/accounts-in-use.json';
 
 const abc = worldWith([account('a'), account('b'), account('c')]);
 /** a••• has used up its 5 hours. */
@@ -27,6 +29,24 @@ const uses = (p: Policy) => p.accounts_in_use?.claude?.accounts;
 const letters = (accounts: AccountFacts[]) => accounts.map((a) => a.label[0]).join('');
 const serve = (w: World, p: Policy, now = NOW) => choice.serving(w, p, 'claude', now);
 const takers = (w: World, p: Policy, now = NOW) => letters(choice.takersOf(serve(w, p, now)));
+
+// The plugin's own table of moments (plugin/core/accounts_test.go), so the page never says anything
+// else than the plugin of who is in use, or until when.
+test.each(moments)('as the plugin has it: $name', ({ entry, at: time, use, until, limited }) => {
+  const now = Date.parse(time);
+  const accounts = { acc_a: { in_use: true }, acc_b: entry } as Record<string, AccountUse>;
+  const p: Policy = {
+    ...PLAIN,
+    accounts_in_use: { claude: { accounts, when_used_up: 'others' } },
+  };
+  const [a, b, c] = abc.accounts;
+  const standing = (one: AccountFacts) => choice.standing(p, one, now);
+  expect([a, b, c].map(standing)).toEqual(['on', use as choice.Use, limited ? 'new' : 'on']);
+  expect(standing({ ...c, reference: '' })).toBe(limited ? 'new' : 'on');
+  const ends = until ? Date.parse(until) : null;
+  if (use !== 'lent') expect(choice.backAt(p, b, now)).toBe(ends);
+  expect(choice.lentUntil(p, b, now)).toBe(use === 'lent' ? ends : null);
+});
 
 describe('what a press makes of the settings', () => {
   test('only this one: the others go off, a set time stays and a loan ends', () => {
