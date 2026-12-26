@@ -762,6 +762,72 @@ describe('another page changed something too', () => {
   });
 });
 
+describe('a press while the file is being read', () => {
+  /** Another page has saved, and the plugin has not taken it yet. */
+  const reads = (policy: Policy) => {
+    lag = null;
+    file = policy;
+    tag = '"other page"';
+    return store.load();
+  };
+
+  test('is marked as not saved until it is, and only then', async () => {
+    const calls: string[] = [];
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: (name: string) => calls.push(`+${name}`),
+      removeEventListener: (name: string) => calls.push(`-${name}`),
+    };
+    try {
+      await open();
+      const read = reads({ ...PLAIN, min_five_hour_left_percent: 5 });
+      expect(get().writing).toBe(false);
+      store.change(off('b'));
+      expect([uses(is()), get().writing, writes.length]).toEqual(['b', true, 0]);
+      store.undo();
+      expect([uses(is()), get().writing]).toEqual(['', false]);
+      store.change(off('b'));
+      expect(calls).toEqual(['+beforeunload', '-beforeunload', '+beforeunload']);
+      lag = 5;
+      deliver();
+      await read;
+      await told('elsewhere');
+      expect([uses(running), running.min_five_hour_left_percent]).toEqual(['b', 5]);
+      expect(calls).toHaveLength(4);
+    } finally {
+      delete (globalThis as { window?: unknown }).window;
+    }
+  });
+
+  test('is not marked any more when it needs his answer first', async () => {
+    await open();
+    const read = reads(without('ac'));
+    store.change(off('b'));
+    expect(get().writing).toBe(true);
+    deliver();
+    await read;
+    expect(get().asking).toMatchObject({ provider: 'claude', elsewhere: true });
+    expect([uses(is()), get().writing, writes.length]).toEqual(['ac', false, 0]);
+  });
+
+  test('is answered as any other when the read fails', async () => {
+    await open();
+    dead = true;
+    const read = store.load();
+    store.change(off('b'));
+    expect([uses(is()), get().writing]).toEqual(['b', true]);
+    await read;
+    expect([uses(is()), get().writing, get().note]).toMatchObject([
+      '',
+      false,
+      { kind: 'failed', offers: 'again' },
+    ]);
+    dead = false;
+    store.retry();
+    await told('done');
+    expect(uses(running)).toBe('b');
+  });
+});
+
 describe('a change that would stop a provider', () => {
   test('asks before anything is written', async () => {
     spent = ['b', 'c'];
@@ -1209,6 +1275,56 @@ describe('undo', () => {
       expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
     });
 
+    const signsOut = async () => {
+      names = ['a', 'b'];
+      await look();
+    };
+
+    test('does not start with a press made while it was gone', async () => {
+      file = running = without('b', 'stop', 'ab');
+      await open();
+      await signsIn();
+      await signsOut();
+      names = ['a', 'b', 'd'];
+      store.change(turnOn(world(), is(), 'acc_b', NOW));
+      await told('done');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+    });
+
+    test('does not start with "Try again" for a press made while it was gone', async () => {
+      file = running = without('b', 'stop', 'ab');
+      await open();
+      await signsIn();
+      await signsOut();
+      fates = ['failing'];
+      store.change(turnOn(world(), is(), 'acc_b', NOW));
+      await told('not_saved');
+      await signsIn();
+      store.retry();
+      await told('done');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+    });
+
+    test('does not start with a yes to paying when it was gone at the undo', async () => {
+      file = running = allowed;
+      await open();
+      store.change({ ...off('b'), claude_extra_usage: [] });
+      await told('done');
+      store.change(everyOne(is(), 'claude'));
+      await until(() => !get().writing && !accounts());
+      names = ['a', 'b', 'd'];
+      await look();
+      store.undo();
+      await told('undone');
+      await signsOut();
+      store.undo();
+      expect(get().consent).toEqual([rule('a')]);
+      await signsIn();
+      store.paid(true);
+      await until(() => !get().writing && uses(running) !== 'b');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+    });
+
     /** a••• pays; with one in use that cannot be read, nobody pays any more. */
     const aPays = () => {
       const extra = { enabled: 'on', left: 'some', reason_code: 'extra_usage_some_left' };
@@ -1321,6 +1437,33 @@ describe('opening', () => {
     store.hush(get().note!.id);
     await look();
     expect(get().note).toBeNull();
+  });
+
+  /** b••• and c••• are both off until the same moment, which the third snapshot is past. */
+  const bothComeBack = async () => {
+    const back_at = new Date(NOW + 2500).toISOString();
+    const waits = { in_use: false, back_at };
+    const accounts = { acc_a: { in_use: true }, acc_b: waits, acc_c: waits };
+    file = running = {
+      ...PLAIN,
+      accounts_in_use: { claude: { accounts, when_used_up: 'stop' } },
+    };
+    await open();
+    await look();
+    await look();
+  };
+
+  test('an account gone from the proxy is not said to be in use again', async () => {
+    names = ['a'];
+    await bothComeBack();
+    expect(get().note).toBeNull();
+  });
+
+  test('a disabled one is not either, and does not hide the one that is', async () => {
+    more = { b: { reason: 'disabled' } };
+    await bothComeBack();
+    expect(world().accounts[1].cannot?.why).toBe('disabled');
+    expect(get().note).toMatchObject({ kind: 'back', back: { reference: 'acc_c' } });
   });
 
   test('a closed store writes no more', async () => {

@@ -21,6 +21,7 @@ import {
   sameChoice,
   sameRule,
   stops,
+  there,
   waitingIn,
   worldOf,
   type Policy,
@@ -89,7 +90,7 @@ export interface SettingsState {
   policy: Policy | null;
   /** The accounts as last read; null before. */
   world: World | null;
-  /** A write is under way, or the plugin has not taken it yet. The browser asks before it leaves. */
+  /** A change waits, is being written or is not taken yet. The browser asks before it leaves. */
   writing: boolean;
   /** Another proxy answers: no press counts until the first one is back. */
   locked: boolean;
@@ -156,8 +157,8 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   let last: QuotaPilotSnapshot | null = null;
   /** A newer one that may be another proxy's: it counts once the settings are from the same start. */
   let aside: QuotaPilotSnapshot | null = null;
-  /** The references of all accounts there have been in this visit. */
-  const seen = new Set<string>();
+  /** The references of the accounts there at his last press, and of those `meet` has dealt with. */
+  let seen = new Set<string>();
 
   const set = (patch: Partial<SettingsState>) => {
     if (closed) return;
@@ -295,7 +296,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     if (provider) {
       news = null;
       const asking = { next: both, provider, elsewhere: true };
-      set({ policy: theirs, before: null, note: null, consent: null, asking });
+      set({ policy: theirs, before: null, writing: false, note: null, consent: null, asking });
       return false;
     }
     // Undo takes back this page's part. The other page's part is not his to undo here.
@@ -511,7 +512,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   /** Who is in use again since the snapshot before, by the plugin's own clock. */
   function comesBack(ran: Policy, since: number, until: number | null) {
     for (const provider of PROVIDERS)
-      for (const a of accountsOf(world(), ran, provider)) {
+      for (const a of accountsOf(world(), ran, provider).filter(there)) {
         const at = backAt(ran, a, since);
         if (at === null || until === null || at > until) continue;
         set({ note: say('back', { back: { reference: a.reference, at } }) });
@@ -523,11 +524,17 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
 
   const open = () => state.status === 'ready' && !state.locked && !closed;
 
+  /** What he presses is about the accounts there now, also when it needs his answer first. */
+  const pressed = () => {
+    seen = new Set(world().accounts.flatMap((a) => a.reference || []));
+  };
+
   function take(
     wanted: Policy,
     steps: Policy[],
     step: Pick<Step, 'kind' | 'left' | 'stay'> & { from?: Policy }
   ) {
+    pressed();
     const { mode } = wanted.transfer;
     // The file cannot keep a reminder that this mode does not run, so it goes with it.
     const next =
@@ -540,7 +547,8 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     past = trimmed(steps, next);
     // The last message stays until the next one is true, so nothing flickers in between.
     const note = state.note?.offers === 'undo' ? state.note : null;
-    set({ policy: next, before: top(), asking: null, consent: null, note });
+    const writing = !!flight || !same(next, filed);
+    set({ policy: next, before: top(), writing, asking: null, consent: null, note });
     void run();
   }
 
@@ -554,6 +562,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     if (same(is, next)) return 'same';
     const provider = stopped(is, next);
     if (provider) {
+      pressed();
       set({ asking: { next, provider, left }, consent: null, note: null });
       return 'asks';
     }
@@ -604,8 +613,10 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
         return;
       }
       const more = payerRules(to).filter((rule) => allowsMore(rule, is));
-      if (more.length) set({ consent: more, note: null });
-      else take(to, past, { kind: 'undone' });
+      if (more.length) {
+        pressed();
+        set({ consent: more, note: null });
+      } else take(to, past, { kind: 'undone' });
     },
 
     /** His answer. A no holds for every earlier step too, and the rest of the step is taken back. */
@@ -645,6 +656,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       const next = moved ? merge(world(), base, to, filed, now()) : to;
       const provider = moved && stoppedTogether(base, to, filed, next);
       if (provider) {
+        pressed();
         redo = null;
         const asking = { next, provider, elsewhere: true, left: step?.left };
         set({ asking, consent: null, note: null });

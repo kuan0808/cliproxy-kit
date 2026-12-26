@@ -299,10 +299,13 @@ export interface Serving {
   spent: { account: AccountFacts; until: number | null } | null;
 }
 
+/** Neither gone from the proxy nor disabled on it: only such a one can be in use. */
+export const there = ({ cannot }: AccountFacts) =>
+  cannot?.why !== 'disabled' && cannot?.why !== 'removed';
+
 /** Who serves a provider now. */
 export function serving(w: World, p: Policy, provider: Provider, now: number): Serving {
   const all = ranked(w, p, provider, now);
-  const there = (a: AccountFacts) => a.cannot?.why !== 'disabled' && a.cannot?.why !== 'removed';
   const on = all.filter((a) => there(a) && ['on', 'lent'].includes(standing(p, a, now)));
   const off = all.filter((a) => !on.includes(a));
   const order = tried(w, p, provider, now).filter((a) => !unable(a, now));
