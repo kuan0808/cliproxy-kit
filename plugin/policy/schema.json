@@ -258,6 +258,26 @@
           "x-control": "map",
           "x-unit": null
         },
+        "accounts_in_use": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/provider"
+          },
+          "maxProperties": 64,
+          "additionalProperties": {
+            "$ref": "#/$defs/accounts_in_use"
+          },
+          "default": {},
+          "x-help-id": "policy.accounts_in_use",
+          "x-help": {
+            "en": "Choose which accounts each provider uses. A provider left out uses all of them.",
+            "zh-TW": "選擇各供應商使用哪些帳號。沒寫到的供應商會使用全部帳號。",
+            "zh-CN": "选择各供应商使用哪些账号。没写到的供应商会使用全部账号。",
+            "ru": "Какие аккаунты использует каждый провайдер. Если провайдер не указан, используются все его аккаунты."
+          },
+          "x-control": "map",
+          "x-unit": null
+        },
         "fallback_map": {
           "type": "object",
           "maxProperties": 256,
@@ -512,7 +532,7 @@
           "x-unit": null
         }
       },
-      "x-digest": "SHA-256 of RFC 8785 JSON of the effective policy object, which leaves out an empty claude_extra_usage"
+      "x-digest": "SHA-256 of RFC 8785 JSON of the effective policy object, which leaves out an empty accounts_in_use or claude_extra_usage"
     },
     "band": {
       "type": "object",
@@ -763,6 +783,128 @@
           }
         }
       ]
+    },
+    "account_use": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "in_use"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "in_use": {
+              "const": true,
+              "type": "boolean",
+              "x-help-id": "account_use.in_use",
+              "x-help": {
+                "en": "Whether this account is used.",
+                "zh-TW": "是否使用這個帳號。",
+                "zh-CN": "是否使用这个账号。",
+                "ru": "Используется ли этот аккаунт."
+              },
+              "x-control": "toggle",
+              "x-unit": null
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "in_use"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "in_use": {
+              "const": false,
+              "type": "boolean",
+              "x-help-id": "account_use.in_use",
+              "x-help": {
+                "en": "Whether this account is used.",
+                "zh-TW": "是否使用這個帳號。",
+                "zh-CN": "是否使用这个账号。",
+                "ru": "Используется ли этот аккаунт."
+              },
+              "x-control": "toggle",
+              "x-unit": null
+            },
+            "back_at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "RFC 3339 with a zone, quoted or as a plain YAML timestamp, kept as written.",
+              "x-help-id": "account_use.back_at",
+              "x-help": {
+                "en": "When it is used again. Without it, it stays off until you turn it on.",
+                "zh-TW": "什麼時候恢復使用。沒填就先不用，直到你恢復使用。",
+                "zh-CN": "什么时候恢复使用。没填就先不用，直到你恢复使用。",
+                "ru": "Когда аккаунт снова используется. Если не указано, он выключен, пока вы его не включите."
+              },
+              "x-control": "text",
+              "x-unit": null
+            },
+            "used_until": {
+              "type": "string",
+              "format": "date-time",
+              "description": "RFC 3339 with a zone, quoted or as a plain YAML timestamp, kept as written.",
+              "x-help-id": "account_use.used_until",
+              "x-help": {
+                "en": "It is used until this time, then it is off again.",
+                "zh-TW": "到這個時間前還是會用，之後又先不用。",
+                "zh-CN": "到这个时间前还是会用，之后又先不用。",
+                "ru": "Используется до этого времени, потом снова выключен."
+              },
+              "x-control": "text",
+              "x-unit": null
+            }
+          }
+        }
+      ]
+    },
+    "accounts_in_use": {
+      "type": "object",
+      "required": [
+        "accounts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "accounts": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^acc_[a-zA-Z0-9_-]{2,64}$"
+          },
+          "maxProperties": 512,
+          "additionalProperties": {
+            "$ref": "#/$defs/account_use"
+          },
+          "description": "Keyed by the management-only opaque reference copied from the Ledger or Settings. Short fixtures are illustrative.",
+          "x-help-id": "accounts_in_use.accounts",
+          "x-help": {
+            "en": "List every account by its reference. While one is off, an account that is not listed waits.",
+            "zh-TW": "用帳號識別碼列出每個帳號。有帳號先不用時，沒列出的帳號會先等著。",
+            "zh-CN": "用账号标识符列出每个账号。有账号先不用时，没列出的账号会先等着。",
+            "ru": "Перечислите все аккаунты по идентификаторам. Пока один из них выключен, не указанный аккаунт ждёт."
+          },
+          "x-control": "map",
+          "x-unit": null
+        },
+        "when_used_up": {
+          "enum": [
+            "stop",
+            "others"
+          ],
+          "default": "stop",
+          "x-help-id": "accounts_in_use.when_used_up",
+          "x-help": {
+            "en": "When all accounts in use have run out: stop, or others to use the ones that are off until one is back.",
+            "zh-TW": "開著的帳號都用完時：stop 會停下來，others 會拿先不用的帳號來用，直到有帳號恢復。",
+            "zh-CN": "开着的账号都用完时：stop 会停下来，others 会拿先不用的账号来用，直到有账号恢复。",
+            "ru": "Когда все включённые аккаунты исчерпаны: stop останавливает работу, others использует выключенные, пока один из включённых не вернётся."
+          },
+          "x-control": "select",
+          "x-unit": null
+        }
+      }
     }
   }
 }

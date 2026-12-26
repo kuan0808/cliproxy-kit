@@ -507,12 +507,12 @@ func TestARevokedRuleLeavesAPlacedBindingNoAuthority(t *testing.T) {
 	}{
 		{"rule removed", func(f *extraFix) { f.rules() }},
 		{"rules suspended by a rejected reload", func(f *extraFix) {
-			f.s.RejectConfig(policy.Status{}, &policy.Problem{Path: "policy", Code: "expected_object"}, nil)
+			f.s.RejectConfig(policy.Status{}, &policy.Problem{Path: "policy", Code: "expected_object"}, nil, nil)
 		}},
 		{"rule removed, another caller's rule present", func(f *extraFix) { f.rules(other(f)) }},
 		{"rules suspended, another caller's rule present before", func(f *extraFix) {
 			f.rules(f.rule("c", xOpus), other(f))
-			f.s.RejectConfig(policy.Status{}, &policy.Problem{Path: "policy", Code: "expected_object"}, nil)
+			f.s.RejectConfig(policy.Status{}, &policy.Problem{Path: "policy", Code: "expected_object"}, nil, nil)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -704,7 +704,7 @@ func TestTheSessionShowsItsLastMainPick(t *testing.T) {
 	for name, revoke := range map[string]func(f *extraFix){
 		"rule removed": func(f *extraFix) { f.rules() },
 		"rejected reload": func(f *extraFix) {
-			f.s.RejectConfig(policy.Status{}, &policy.Problem{Path: "policy", Code: "expected_object"}, nil)
+			f.s.RejectConfig(policy.Status{}, &policy.Problem{Path: "policy", Code: "expected_object"}, nil, nil)
 		},
 	} {
 		g := newExtraFix(t, 50, 100, 100)

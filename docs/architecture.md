@@ -1022,7 +1022,8 @@ names no request, so no [payer rule](#payer-rules) can decide it, and it carries
   lowercase standard UUIDs and opaque case-sensitive IDs otherwise. Prefix the full unpadded base64url SHA-256
   digest with `acc_`. A new login to the same account reproduces it without local files.
   A reference is correlatable and grants no access. Historical identities alone cannot
-  mint one. The band, pool, usage log and saved state carry no account references.
+  mint one. The band, pool and usage log carry no account references. The saved state keeps the
+  one last verified for each credential, for the [choice of accounts](#accounts-in-use) alone.
 
 ### Google products
 
@@ -1265,7 +1266,7 @@ All under `~/.cache/cliproxy-kit/` of the user the proxy runs as, mode 0600, so 
 
 | File | What |
 | --- | --- |
-| `state.json` | Bindings, manual routes, sessions, included quota windows, hashes of accepted client keys and selector associations with hashed caller scopes |
+| `state.json` | Bindings, manual routes, sessions, included quota windows, each credential's provider account with its last verified reference and masked label (kept 100 days), hashes of accepted client keys and selector associations with hashed caller scopes |
 | `usage/` | the request log (`YYYY-MM.jsonl`) and what is known of each session (`sessions.json`) |
 | `state.json.changes`, `usage/sessions.json.changes` | What changed in the file of that name since it was last written whole |
 
@@ -1310,7 +1311,64 @@ the running configuration together. The management status names the applied `dig
 counts deliveries in `load` within a boot, including rejections. A rejection identifies
 the field and reason without echoing the input. It leaves the last accepted revision
 in place, or the defaults on startup, and suspends payer preferences until a valid load.
+[Which accounts are used](#accounts-in-use) is read on its own from a rejected file.
 [Saving settings](#saving-settings) uses that status to confirm a write.
+
+#### Accounts in use
+
+`accounts_in_use` says which accounts of Claude and Codex may be used
+([ADR-0021](adr/0021-accounts-in-use.md)). The rules live in
+[accounts.go](../plugin/core/accounts.go). It is stored, checked and answered there. Picks do not
+follow it yet.
+
+```yaml
+policy:
+  accounts_in_use:
+    claude:                        # claude or codex; a provider left out uses all accounts
+      accounts:                    # keyed by account reference
+        acc_A1: {in_use: true}
+        acc_B2: {in_use: false}                                       # off until switched on
+        acc_C3: {in_use: false, back_at: "2099-01-04T08:00:00Z"}      # off until then, then on
+        acc_D4: {in_use: false, used_until: "2099-01-02T14:30:00Z"}   # on until then, then off
+      when_used_up: stop           # or others
+```
+
+At most 512 accounts for each provider. `back_at` and `used_until` may stand together, and only
+beside `in_use: false`. A time is RFC 3339 with a zone, quoted or as a plain YAML timestamp, and is
+kept as written (`invalid_time` otherwise). A time in the past is valid. An entry of another shape is
+`invalid_value`, another provider `unsupported_provider`. An empty `accounts_in_use` is the same
+policy as none, with the same digest.
+
+1. An account is in use at a moment when `in_use` is true, `used_until` lies ahead, or `back_at` has
+   come. The clock decides each time it is asked, and nothing is written when a time passes.
+2. A provider is limited while an account its entry names is not in use, an account the proxy no
+   longer holds included. With no entry, or with every named account in use, it is not limited.
+3. While it is limited, an account the entry does not name, or whose identity was never verified, is
+   new. It waits, and `when_used_up: others` does not bring it in either.
+4. While it is not limited, a new account is used at once.
+
+Sign-ins to one account share its reference, so one entry answers for all of them. The state file
+keeps the reference and masked label last verified for each credential. They survive a restart, a
+failed read and a disabled or removed account, and a read that shows another account replaces or
+clears them. A file of the same name signed in to another account counts as the old one until the
+first identity read of a start, about five seconds. Neither the remembered reference nor the
+remembered label reaches an answer for a client key.
+
+What a load does to the choice:
+
+| The file | Which accounts are used |
+| --- | --- |
+| Accepted | As written |
+| Refused, `accounts_in_use` itself readable | The file's choice, at once, running or starting |
+| Refused, no `accounts_in_use` in it | All: nothing is off |
+| Refused with `accounts_in_use` wrong, or a document that cannot be read, while running | The last choice stays |
+| The same at a start | All, and `AccountsUnread` is set until a file tells the choice |
+
+One wrong provider, account or time makes the whole part unreadable. So does a part written twice, a
+`policy` that is no mapping, or a YAML merge inside it. A problem with the path `settings` makes the
+document unreadable. After a refused file whose choice counts, `active.effective` of `GET schema`
+states that choice beside the other last accepted values, so a save from it keeps the choice.
+
 #### Payer rules
 
 `claude_extra_usage` lists payer rules, none by default: which account may pay with Claude extra
@@ -1420,7 +1478,7 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 
 | Route | Request | Answer |
 | --- | --- | --- |
-| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files), the last accepted values in `effective` (payer rules included while a rejection suspends them) and, after a rejected reload, the file's policy in `file`: every value as written in the file's order, the rejected one included, defaults for optional fields left out, and no `file` when the editor cannot hold all of it (an unknown name, a repeated name, a required field left out or a value of another kind). |
+| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files), the last accepted values in `effective` (payer rules included while a rejection suspends them, the rejected file's own [choice of accounts](#accounts-in-use) when it reads) and, after a rejected reload, the file's policy in `file`: every value as written in the file's order, the rejected one included, defaults for optional fields left out, and no `file` when the editor cannot hold all of it (an unknown name, a repeated name, a required field left out or a value of another kind). |
 | `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `timing` for a valid draft (`stale_after_minutes`, twice its `idle_poll_minutes` plus 5, and `idle_pause_minutes`, 15), `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
 

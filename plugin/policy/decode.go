@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -47,7 +48,10 @@ func decode(n *yaml.Node, f *field, path string) (any, []*Problem) {
 		if variant := fitting(n, f.OneOf); variant != nil {
 			return decode(n, variant, path)
 		}
-		return one("invalid_order")
+		if f == contract["order"] {
+			return one("invalid_order")
+		}
+		return one("invalid_value")
 	}
 	if n.Kind == yaml.AliasNode || n.Style&yaml.TaggedStyle != 0 {
 		return one("invalid_type")
@@ -97,7 +101,19 @@ func decode(n *yaml.Node, f *field, path string) (any, []*Problem) {
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!bool" || n.Value != "true" && n.Value != "false" {
 			return one("expected_boolean")
 		}
+		if f.Const != nil && f.Const != (n.Value == "true") {
+			return one("invalid_choice")
+		}
 		return n.Value == "true", nil
+	case f.Format == "date-time":
+		// Kept as written.
+		if !isTime(n) || !rfc3339.MatchString(n.Value) {
+			return one("invalid_time")
+		}
+		if _, err := time.Parse(time.RFC3339, n.Value); err != nil {
+			return one("invalid_time")
+		}
+		return n.Value, nil
 	default:
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
 			return one("expected_string")
@@ -146,7 +162,7 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, []*Problem) {
 				continue
 			}
 			switch path {
-			case "policy.account_order":
+			case "policy.account_order", "policy.accounts_in_use":
 				if !slices.Contains(OrderProviders, name) {
 					fail(childPath, "unsupported_provider")
 					continue
@@ -191,11 +207,25 @@ func object(n *yaml.Node, f *field, path string) (map[string]any, []*Problem) {
 		}
 	}
 	for k, sub := range f.Properties {
-		if _, ok := obj[k]; !ok {
+		if _, ok := obj[k]; !ok && !f.optional(k) {
 			obj[k] = defaultValue(sub)
 		}
 	}
 	return obj, problems
+}
+
+// optional says whether a mapping may go without the field: it is not required and has no default to
+// stand in for it, so the effective policy leaves it out as well.
+func (f *field) optional(name string) bool {
+	return f.Properties[name].Default == nil && !slices.Contains(f.Required, name)
+}
+
+// time.Parse also takes a one-digit hour, a comma before the fraction and an offset past a day.
+var rfc3339 = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
+
+// isTime says whether a value is written the way a time can be: quoted, or as YAML's own timestamp.
+func isTime(n *yaml.Node) bool {
+	return n.Kind == yaml.ScalarNode && (n.ShortTag() == "!!str" || n.ShortTag() == "!!timestamp")
 }
 
 // draft is a rejected policy as an editor can hold it: every value as written, a value the compiler
@@ -271,6 +301,9 @@ func lenient(n *yaml.Node, f *field) any {
 			if slices.Contains(f.Required, k) {
 				return nil
 			}
+			if f.optional(k) {
+				continue
+			}
 			obj.set(k, defaultValue(f.Properties[k]))
 		}
 		return obj
@@ -301,6 +334,11 @@ func lenient(n *yaml.Node, f *field) any {
 			return value
 		}
 		return nil
+	case f.Format == "date-time":
+		if !isTime(n) {
+			return nil
+		}
+		return n.Value
 	default:
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
 			return nil
@@ -359,8 +397,8 @@ variants:
 		}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			sub := variant.Properties[n.Content[i].Value]
-			value := any(n.Content[i+1].Value)
-			if sub == nil || sub.Const != nil && sub.Const != value || sub.Enum != nil && !slices.Contains(sub.Enum, value) {
+			value := n.Content[i+1].Value
+			if sub == nil || sub.Const != nil && fmt.Sprint(sub.Const) != value || sub.Enum != nil && !slices.Contains(sub.Enum, any(value)) {
 				continue variants
 			}
 		}

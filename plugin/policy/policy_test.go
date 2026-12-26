@@ -280,18 +280,19 @@ func TestPolicyBoundariesAndExplicitOverrides(t *testing.T) {
 	}
 }
 
-// The default digest is pinned: adding the payer rule list leaves it, and every policy that does
-// not use the list, unchanged. Independent fixture: SHA-256 of the default effective object.
+// The default digest is pinned: adding the payer rule list or the choice of accounts leaves it, and
+// every policy that does not use them, unchanged. Independent fixture: SHA-256 of the default effective object.
 const defaultDigest = "7521a448333072559cdeac0f25b43df9140c4809eb5d8ab9d75f93f4490435dc"
 
-func TestOmittedAndEmptyPayerRulesAreOnePolicy(t *testing.T) {
+func TestOmittedAndEmptyPartsAreOnePolicy(t *testing.T) {
 	var revisions []policy.Revision
 	for _, doc := range []string{
 		"policy: {}",
 		"policy: {claude_extra_usage: []}",
+		"policy: {accounts_in_use: {}}",
 	} {
 		got, problem := policy.Read([]byte(doc))
-		if problem != nil || got.Revision.Digest != defaultDigest || len(got.Revision.ClaudeExtraUsage) != 0 {
+		if problem != nil || got.Revision.Digest != defaultDigest || len(got.Revision.ClaudeExtraUsage) != 0 || len(got.Revision.AccountsInUse) != 0 {
 			t.Fatalf("%s: %+v %v", doc, got.Revision, problem)
 		}
 		revisions = append(revisions, got.Revision)
@@ -467,5 +468,129 @@ func TestReplacementOrderMatchesOneSource(t *testing.T) {
 	// The destination literal survives normalization.
 	if got.Revision.FallbackMap["claude:claude-fable-5-2"][0].Model != "claude-opus-5-5[1m]" {
 		t.Fatal(got.Revision.FallbackMap)
+	}
+}
+
+// fourSpellings is a provider's choice with each way to write an account, and its digest in an
+// otherwise default policy. Independent fixture: SHA-256 of the effective object.
+const (
+	fourSpellings = `{claude: {accounts: {acc_aa: {in_use: true}, acc_bb: {in_use: false}, ` +
+		`acc_cc: {in_use: false, back_at: "2026-12-25T08:00:00Z"}, acc_dd: {in_use: false, used_until: "2026-12-23T14:30:00Z"}}, when_used_up: stop}}`
+	fourDigest = "6c7042dc5aaa62030ff869836c17e3f2a22ab11e7642c3b809b445fa226d869c"
+)
+
+// A choice of accounts is kept as written, whichever way its times and defaults are spelled: a time
+// may be quoted or a plain YAML timestamp, and a time not given stays out of the effective policy.
+func TestAccountsInUseRevision(t *testing.T) {
+	for _, choice := range []string{
+		fourSpellings,
+		strings.ReplaceAll(fourSpellings, `"`, ""),
+		strings.Replace(fourSpellings, ", when_used_up: stop", "", 1),
+		`{claude: {when_used_up: stop, accounts: {acc_dd: {used_until: 2026-12-23T14:30:00Z, in_use: false}, acc_cc: {back_at: '2026-12-25T08:00:00Z', in_use: false}, acc_bb: {in_use: false}, acc_aa: {in_use: true}}}}`,
+	} {
+		got, problem := policy.Read([]byte("policy: {accounts_in_use: " + choice + "}"))
+		if problem != nil || got.Revision.Digest != fourDigest {
+			t.Fatalf("%s: %+v %v", choice, got.Revision, problem)
+		}
+		effective, _ := json.Marshal(got.Revision.AccountsInUse)
+		if want := `{"claude":{"accounts":{"acc_aa":{"in_use":true},"acc_bb":{"in_use":false},"acc_cc":{"in_use":false,"back_at":"2026-12-25T08:00:00Z"},` +
+			`"acc_dd":{"in_use":false,"used_until":"2026-12-23T14:30:00Z"}},"when_used_up":"stop"}}`; string(effective) != want {
+			t.Fatalf("effective %s", effective)
+		}
+	}
+	for _, choice := range []string{
+		"{codex: {accounts: {acc_aa: {in_use: true}}, when_used_up: others}}", // kept for later
+		"{claude: {accounts: {}}}",
+		"{claude: {accounts: {acc_aa: {in_use: false, back_at: 2020-01-01T00:00:00Z, used_until: '2020-01-01T09:30:00.5+08:00'}}}}",
+		"{claude: {accounts: {" + manyAccounts(512) + "}}}",
+	} {
+		got, problem := policy.Read([]byte("policy: {accounts_in_use: " + choice + "}"))
+		if problem != nil || got.Revision.Digest == defaultDigest {
+			t.Errorf("%.120s: %v", choice, problem)
+		}
+	}
+}
+
+func manyAccounts(n int) string {
+	var accounts []string
+	for i := range n {
+		accounts = append(accounts, fmt.Sprintf("acc_%03d: {in_use: true}", i))
+	}
+	return strings.Join(accounts, ", ")
+}
+
+// Every way a choice of accounts is turned away names the place, never what was written. Half a
+// choice is no choice: the part is then not handed out on its own either.
+func TestAccountsInUseChecks(t *testing.T) {
+	const at = "policy.accounts_in_use"
+	entry := func(fields string) string {
+		return "{claude: {accounts: {acc_aa: {in_use: false}, acc_bb: " + fields + "}}}"
+	}
+	for _, tc := range []struct{ choice, path, code string }{
+		{"null", at, "expected_object"},
+		{"[claude]", at, "expected_object"},
+		{"{gemini: {accounts: {acc_aa: {in_use: true}}}}", at + "[0]", "unsupported_provider"},
+		{"{claude: {accounts: {}}, claude: {accounts: {}}}", at + "[1]", "duplicate_key"},
+		{"{claude: {when_used_up: others}}", at + "[0].accounts", "required"},
+		{"{claude: {accounts: {}, when_used_up: wait}}", at + "[0].when_used_up", "invalid_choice"},
+		{"{claude: {accounts: {}, until: secret-canary}}", at + "[0]", "unknown_field"},
+		{"{claude: {accounts: {canary: {in_use: true}}}}", at + "[0].accounts[0]", "invalid_name"},
+		{"{claude: {accounts: {acc_aa: {in_use: true}, acc_aa: {in_use: false}}}}", at + "[0].accounts[1]", "duplicate_key"},
+		{"{claude: {accounts: {" + manyAccounts(513) + "}}}", at + "[0].accounts", "too_many_keys"},
+		{entry("true"), at + "[0].accounts[1]", "invalid_value"},
+		{entry("{in_use: true, back_at: 2026-12-25T08:00:00Z}"), at + "[0].accounts[1]", "invalid_value"},
+		{entry("{in_use: false, note: canary}"), at + "[0].accounts[1]", "invalid_value"},
+		{entry("{in_use: maybe}"), at + "[0].accounts[1]", "invalid_value"},
+		{entry("{in_use: 'false'}"), at + "[0].accounts[1].in_use", "expected_boolean"},
+		{entry("{back_at: 2026-12-25T08:00:00Z}"), at + "[0].accounts[1].in_use", "required"},
+		{entry("{in_use: false, back_at: '2026-12-25T08:00:00'}"), at + "[0].accounts[1].back_at", "invalid_time"},
+		{entry("{in_use: false, back_at: 2026-12-25}"), at + "[0].accounts[1].back_at", "invalid_time"},
+		{entry("{in_use: false, back_at: '2026-12-25 08:00:00Z'}"), at + "[0].accounts[1].back_at", "invalid_time"},
+		{entry("{in_use: false, back_at: '2026-12-25T8:00:00Z'}"), at + "[0].accounts[1].back_at", "invalid_time"},
+		{entry("{in_use: false, back_at: '2026-12-25T08:00:00,5Z'}"), at + "[0].accounts[1].back_at", "invalid_time"},
+		{entry("{in_use: false, back_at: '2026-12-25T08:00:00+24:00'}"), at + "[0].accounts[1].back_at", "invalid_time"},
+		{entry("{in_use: false, back_at: '2026-02-30T08:00:00Z'}"), at + "[0].accounts[1].back_at", "invalid_time"},
+		{entry("{in_use: false, back_at: null}"), at + "[0].accounts[1].back_at", "invalid_time"},
+		{entry("{in_use: false, used_until: 1798273055}"), at + "[0].accounts[1].used_until", "invalid_time"},
+		{entry("{in_use: false, used_until: tomorrow}"), at + "[0].accounts[1].used_until", "invalid_time"},
+	} {
+		got, problem := policy.Read([]byte("policy: {accounts_in_use: " + tc.choice + "}"))
+		if problem == nil || problem.Path != tc.path || problem.Code != tc.code || got.Revision.Digest != "" || strings.Contains(problem.Error(), "canary") {
+			t.Errorf("%.160s: %v, want %s: %s", tc.choice, problem, tc.path, tc.code)
+		}
+		if got.Accounts != nil {
+			t.Errorf("%.160s: half a choice %v", tc.choice, got.Accounts)
+		}
+	}
+}
+
+// A refused file still gives its choice of accounts when that part can be told by itself: empty when
+// it names none, nil when anything about it is in doubt.
+func TestARefusedPolicyStillGivesItsAccounts(t *testing.T) {
+	good, _ := policy.Read([]byte("policy: {accounts_in_use: " + fourSpellings + "}"))
+	for _, tc := range []struct {
+		doc  string
+		want map[string]policy.AccountsInUse
+	}{
+		{"policy: {idle_poll_minutes: 0, accounts_in_use: " + fourSpellings + "}", good.Revision.AccountsInUse},
+		{"policy: {bogus: 1, accounts_in_use: " + fourSpellings + ", bogus: 2}", good.Revision.AccountsInUse},
+		{"policy: {idle_poll_minutes: 0}", map[string]policy.AccountsInUse{}},
+		{"policy: {idle_poll_minutes: 0, accounts_in_use: {}}", map[string]policy.AccountsInUse{}},
+		{"policy: {idle_poll_minutes: 0, accounts_in_use: {claude: {accounts: {acc_aa: {in_use: 1}}}}}", nil},
+		{"policy: {accounts_in_use: {}, accounts_in_use: " + fourSpellings + "}", nil},
+		{"policy: {accounts_in_use: " + fourSpellings + "}\npolicy: {}", nil},
+		{"policy: {idle_poll_minutes: 0, <<: {accounts_in_use: " + fourSpellings + "}}", nil},
+		{"policy: null", nil},
+		{"policy: [", nil},
+	} {
+		got, problem := policy.Read([]byte(tc.doc))
+		if problem == nil || !reflect.DeepEqual(got.Accounts, tc.want) {
+			t.Errorf("%.120s: %v, accounts %+v", tc.doc, problem, got.Accounts)
+		}
+	}
+	// The editor's draft of a refused policy holds the times as written, the wrong one included.
+	got, _ := policy.Read([]byte("policy: {accounts_in_use: {claude: {accounts: {acc_aa: {in_use: false, back_at: tomorrow, used_until: 2026-12-23T14:30:00Z}, acc_bb: {in_use: false}}}}}"))
+	if draft := string(got.Draft); !strings.Contains(draft, `"acc_aa":{"in_use":false,"back_at":"tomorrow","used_until":"2026-12-23T14:30:00Z"},"acc_bb":{"in_use":false}`) {
+		t.Fatalf("draft %s", draft)
 	}
 }

@@ -3,6 +3,7 @@ policy:
   idle_poll_minutes: 10
   context_lengths: {}
   account_order: {}
+  accounts_in_use: {}
   fallback_map: {}
   switching:
     refill_soon_minutes: 30

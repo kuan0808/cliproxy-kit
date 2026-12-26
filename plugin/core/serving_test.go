@@ -204,11 +204,15 @@ func TestAccountReferencesSurviveReloginButNeedFreshProof(t *testing.T) {
 			if got := ref(s); got != tc.want {
 				t.Fatalf("%s: reference %q", tc.provider, got)
 			}
-			for _, client := range []any{s.BuildForBand("", "m", ""), s.Pool(PoolInput{}), s.Export(), s.TakeLog()} {
+			for _, client := range []any{s.BuildForBand("", "m", ""), s.Pool(PoolInput{}), s.TakeLog()} {
 				body, err := json.Marshal(client)
 				if err != nil || strings.Contains(string(body), "acc_") || strings.Contains(string(body), "user-synthetic") {
 					t.Fatalf("reference left management: %s, %v", body, err)
 				}
+			}
+			// The state file keeps the reference for the choice of accounts (accounts.go), never the user.
+			if body, err := json.Marshal(s.Export()); err != nil || !strings.Contains(string(body), tc.want) || strings.Contains(string(body), "user-synthetic") {
+				t.Fatalf("saved state: %s, %v", body, err)
 			}
 			restarted, _ := newTestState()
 			restarted.Import(s.Export())

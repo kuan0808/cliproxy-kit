@@ -18,8 +18,19 @@ type PayerRule struct {
 }
 
 type Order struct {
-	By       string   `json:"by,omitempty"`
+	By       string   `json:"by"`
 	Accounts []string `json:"accounts,omitempty"`
+}
+
+type AccountUse struct {
+	InUse     bool   `json:"in_use"`
+	BackAt    string `json:"back_at,omitempty"`
+	UsedUntil string `json:"used_until,omitempty"`
+}
+
+type AccountsInUse struct {
+	Accounts   map[string]AccountUse `json:"accounts"`
+	WhenUsedUp string                `json:"when_used_up"`
 }
 
 type Switching struct {
@@ -41,13 +52,14 @@ type Recovery struct {
 }
 
 type Effective struct {
-	MinFiveHourLeftPercent float64             `json:"min_five_hour_left_percent"`
-	IdlePollMinutes        int                 `json:"idle_poll_minutes"`
-	ContextLengths         map[string]int      `json:"context_lengths"`
-	AccountOrder           map[string]Order    `json:"account_order"`
-	FallbackMap            map[string][]Target `json:"fallback_map"`
-	Switching              Switching           `json:"switching"`
-	Transfer               Transfer            `json:"transfer"`
-	Recovery               Recovery            `json:"recovery"`
-	ClaudeExtraUsage       []PayerRule         `json:"claude_extra_usage,omitempty"`
+	MinFiveHourLeftPercent float64                  `json:"min_five_hour_left_percent"`
+	IdlePollMinutes        int                      `json:"idle_poll_minutes"`
+	ContextLengths         map[string]int           `json:"context_lengths"`
+	AccountOrder           map[string]Order         `json:"account_order"`
+	AccountsInUse          map[string]AccountsInUse `json:"accounts_in_use,omitempty"`
+	FallbackMap            map[string][]Target      `json:"fallback_map"`
+	Switching              Switching                `json:"switching"`
+	Transfer               Transfer                 `json:"transfer"`
+	Recovery               Recovery                 `json:"recovery"`
+	ClaudeExtraUsage       []PayerRule              `json:"claude_extra_usage,omitempty"`
 }

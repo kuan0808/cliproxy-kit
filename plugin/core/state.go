@@ -52,6 +52,11 @@ type Config struct {
 	// AccountOrder orders a provider's equally ready accounts (order.go); a provider it leaves out
 	// keeps the default order, the earliest reset first, with no word of it on the rows.
 	AccountOrder map[string]policy.Order
+	// AccountsInUse is each provider's choice of accounts (accounts.go); a provider it leaves out uses
+	// all of them. A rejected reload replaces it when that part of the file reads by itself.
+	AccountsInUse map[string]policy.AccountsInUse
+	// AccountsUnread says that every account is used only because no choice could be read since start.
+	AccountsUnread bool
 	// Switching times the voluntary moves and the 5-hour exception; nil runs the shipped values.
 	Switching *policy.Switching
 	// ReplacementOrder is the active policy's fallback_map: each source's own order (replacement.go).
@@ -558,9 +563,23 @@ func (s *State) SetConfig(cfg Config) {
 
 // RejectConfig records what the host delivered without changing the last good
 // settings. Before the first good load, only the basic safe defaults apply.
-func (s *State) RejectConfig(status policy.Status, problem *policy.Problem, rejected json.RawMessage) {
+// Which accounts are used is the exception: accounts, the rejected file's own
+// choice, counts at once. Nil when the file does not tell it: the last choice
+// read stays, and without one every account is used and AccountsUnread says so.
+func (s *State) RejectConfig(status policy.Status, problem *policy.Problem, rejected json.RawMessage, accounts map[string]policy.AccountsInUse) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if accounts != nil {
+		s.cfg.AccountsInUse, s.cfg.AccountsUnread = accounts, false
+		// The editor falls back to Effective, and a save from it must not undo the choice.
+		if s.cfg.Effective != nil {
+			effective := *s.cfg.Effective
+			effective.AccountsInUse = accounts
+			s.cfg.Effective = &effective
+		}
+	} else if s.loads == 0 {
+		s.cfg.AccountsUnread = true
+	}
 	status.Digest = s.cfg.Policy.Digest
 	status.Rejection = problem
 	s.loads++
@@ -665,6 +684,12 @@ type Persisted struct {
 type Identity struct {
 	Account string    `json:"account"`
 	Seen    time.Time `json:"seen"`
+	// Reference is the account reference last verified for this credential, and Label the masked name
+	// it had then. They outlive a failed read, a disabled or removed account and a restart, so the
+	// choice of accounts (accounts.go) knows an account before it is verified again. Only that choice
+	// goes by them: everything else asks for a current identity (referenceLocked).
+	Reference string `json:"reference,omitempty"`
+	Label     string `json:"label,omitempty"`
 }
 
 // identityTTL is how long the identity of a credential no longer read is kept: as long as the log.
@@ -704,9 +729,10 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 	if authID == "" || account == "" {
 		return false
 	}
-	previous := s.identities[authID].Account
-	changed := previous != "" && previous != account
+	known := s.identities[authID]
+	changed := known.Account != "" && known.Account != account
 	if changed {
+		known.Reference, known.Label = "", ""
 		if c := s.creds[authID]; c != nil {
 			c.Windows = map[string]Window{}
 			c.ruledOut, c.coverage, c.words, c.tracks, c.resetInPlace = nil, nil, nil, nil, nil
@@ -716,7 +742,11 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 			c.readFailure, c.readStatus = "", 0
 		}
 	}
-	s.identities[authID] = Identity{Account: account, Seen: s.now()}
+	known.Account, known.Seen = account, s.now()
+	if reference := s.servingIDs[authID].reference; reference != "" {
+		known.Reference, known.Label = reference, s.labelsLocked()[authID]
+	}
+	s.identities[authID] = known
 	s.dirty = true
 	return changed
 }

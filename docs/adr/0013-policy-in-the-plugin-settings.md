@@ -14,6 +14,7 @@ replace the complete rule set in one write. A merge could keep a rule the owner 
 Writing the whole plugin stanza could damage unrelated options. The mapping needs no
 version selector. Omitted values use the schema's defaults. One compiler supplies the
 effective values, canonical digest and field errors for the loader, checker and page.
+[ADR-0021](0021-accounts-in-use.md) replaces the draft and Save on the settings page.
 
 ## Saving
 

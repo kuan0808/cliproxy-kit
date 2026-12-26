@@ -92,8 +92,37 @@ or return. Polling, grouping and rest durations must stay positive. Saving keeps
 | `idle_poll_minutes` | Whole minutes between background checks while the proxy sees traffic. Default 10, range 1 to 1,440 (one day). |
 | `context_lengths` | Override the context window for up to 256 models, each from 1 to 2,147,483,647 tokens. Set this for a custom target whose size is unknown. |
 | `account_order` | Rank equally ready accounts per provider by `reset_first` (the default), `most_left` or `listed`. Use the Ledger's account references for a list. |
+| `accounts_in_use` | Choose [which accounts are used](#accounts-in-use) per provider, from when and until when. A provider left out uses all of them. |
 | `switching` | Set `refill_soon_minutes` from 0 to 60 and `move_after_idle_hours` and `return_after_idle_hours` from 0 to 23. |
 | `recovery` | Set `retry_window_seconds`, `rest_window_minutes`, `first_rest_minutes` and `max_rest_minutes`. The first rest cannot exceed the maximum. |
+
+#### Accounts in use
+
+`accounts_in_use` keeps your choice of accounts for `claude` and `codex`. This version stores and
+checks it. Picks do not follow it yet. List each account by its reference from the Ledger:
+
+```yaml
+policy:
+  accounts_in_use:
+    claude:
+      accounts:
+        acc_A1: {in_use: true}
+        acc_B2: {in_use: false}
+        acc_C3: {in_use: false, back_at: "2099-01-04T08:00:00Z"}
+        acc_D4: {in_use: false, used_until: "2099-01-02T14:30:00Z"}
+      when_used_up: stop
+```
+
+- `in_use: false` keeps an account off until you turn it on. With `back_at` it comes back by itself.
+  With `used_until` it is used until then, and is off afterwards.
+- While one listed account is off, an account that is not listed waits.
+- `when_used_up` says what happens when the accounts in use have run out: `stop`, the default, or
+  `others` to use the ones that are off until one is back.
+- Write a time with its zone, such as `2099-01-04T08:00:00Z` or `2099-01-04T16:00:00+08:00`.
+
+A mistake elsewhere in the file does not undo the choice. If this part itself is wrong, the last
+choice stays while the proxy runs. At a start there is none to keep, so every account is used. An
+older Quota Pilot does not know this setting and uses every account.
 
 #### Replacement models
 

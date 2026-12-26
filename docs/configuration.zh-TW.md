@@ -61,8 +61,32 @@ plugins:
 | `idle_poll_minutes` | proxy 有流量時，背景讀取額度的間隔。預設 10 分鐘，可填 1 到 1,440（一天）的整數。 |
 | `context_lengths` | 自訂模型的上下文大小。最多 256 個模型，每個模型 1 到 2,147,483,647 個 token。 |
 | `account_order` | 同樣可用的帳號依 `reset_first`（預設）、`most_left` 或 `listed` 排序。自訂清單使用帳本的帳號識別碼。 |
+| `accounts_in_use` | 依供應商選擇[使用哪些帳號](#使用哪些帳號)，也能設定從什麼時候開始、到什麼時候為止。沒寫到的供應商會使用全部帳號。 |
 | `switching` | `refill_soon_minutes` 可填 0 到 60，`move_after_idle_hours` 和 `return_after_idle_hours` 可填 0 到 23。 |
 | `recovery` | 設定 `retry_window_seconds`、`rest_window_minutes`、`first_rest_minutes` 和 `max_rest_minutes`。首次暫停時間不得超過上限。 |
+
+#### 使用哪些帳號
+
+`accounts_in_use` 記錄 `claude` 和 `codex` 要使用哪些帳號。這個版本只會儲存和檢查，選帳號時還不會參考。請用帳本的帳號識別碼列出每個帳號：
+
+```yaml
+policy:
+  accounts_in_use:
+    claude:
+      accounts:
+        acc_A1: {in_use: true}
+        acc_B2: {in_use: false}
+        acc_C3: {in_use: false, back_at: "2099-01-04T08:00:00Z"}
+        acc_D4: {in_use: false, used_until: "2099-01-02T14:30:00Z"}
+      when_used_up: stop
+```
+
+- `in_use: false` 表示先不用這個帳號，直到你恢復使用。加上 `back_at`，時間到了會自動恢復。加上 `used_until`，到那個時間前還是會用，之後才先不用。
+- 有列出的帳號先不用時，沒列出的帳號會先等著。
+- `when_used_up` 決定開著的帳號都用完時怎麼辦：`stop`（預設）會停下來，`others` 會拿先不用的帳號來用，直到有帳號恢復。
+- 時間要寫出時區，例如 `2099-01-04T08:00:00Z` 或 `2099-01-04T16:00:00+08:00`。
+
+檔案其他地方寫錯，不會影響這裡的選擇。這個部分本身寫錯時，執行中的 proxy 會沿用上次的選擇。剛啟動時沒有上次的選擇可用，所以會使用全部帳號。舊版 Quota Pilot 不認得這項設定，也會使用全部帳號。
 
 #### 替代模型
 

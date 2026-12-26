@@ -238,7 +238,7 @@ func configure(raw []byte) error {
 	}
 	settings, problem := policy.Read(req.ConfigYAML)
 	if problem != nil {
-		state.RejectConfig(settings.Status, problem, settings.Draft)
+		state.RejectConfig(settings.Status, problem, settings.Draft, settings.Accounts)
 		return nil
 	}
 	state.SetConfig(revisionConfig(settings.Status, settings.Revision))
@@ -256,6 +256,7 @@ func revisionConfig(status policy.Status, rev policy.Revision) core.Config {
 		Recovery:               &rev.Recovery,
 		ClaudeExtraUsage:       rev.ClaudeExtraUsage,
 		AccountOrder:           rev.AccountOrder,
+		AccountsInUse:          rev.AccountsInUse,
 		Switching:              &rev.Switching,
 		ReplacementOrder:       rev.FallbackMap,
 		Transfer:               rev.Transfer.Mode,

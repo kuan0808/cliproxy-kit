@@ -8,6 +8,20 @@ policy:
       accounts:
       - acc_B2
       - acc_A1
+  accounts_in_use:
+    claude:
+      accounts:
+        acc_A1:
+          in_use: true
+        acc_B2:
+          in_use: false
+        acc_C3:
+          in_use: false
+          back_at: '2099-01-04T08:00:00Z'
+        acc_D4:
+          in_use: false
+          used_until: '2099-01-02T14:30:00Z'
+      when_used_up: stop
   fallback_map:
     claude:claude-fable-5-2:
     - provider: claude

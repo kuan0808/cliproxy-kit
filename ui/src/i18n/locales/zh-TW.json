@@ -706,6 +706,7 @@
     "reason_invalid_selector": "請在設定中選擇已驗證的用戶端。",
     "reason_invalid_choice": "不是允許的值。請選設定頁提供的選項。",
     "reason_invalid_order": "不是已知的排序。請選設定頁提供的選項。",
+    "reason_invalid_time": "不是有效的日期和時間。請寫成 2026-12-25T08:00:00Z 的形式。",
     "reason_too_many_keys": "項目太多。請刪掉一些。",
     "reason_unsupported_provider": "這裡只支援 Claude 和 Codex。請改選其中之一。",
     "reason_invalid_value": "Quota Pilot 無法使用這個值。請修正。",

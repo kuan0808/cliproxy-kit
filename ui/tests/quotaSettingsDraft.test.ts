@@ -158,5 +158,13 @@ describe('the draft’s history', () => {
     expect(drafts.samePolicy(reordered, { ...DEFAULTS, claude_extra_usage: [] })).toBe(true);
   });
 
+  test('an empty choice of accounts is the part left out; one that names a provider counts', () => {
+    const others = { accounts: {}, when_used_up: 'others' } as const;
+    expect(drafts.samePolicy(DEFAULTS, { ...DEFAULTS, accounts_in_use: {} })).toBe(true);
+    expect(drafts.samePolicy(DEFAULTS, { ...DEFAULTS, accounts_in_use: { claude: others } })).toBe(
+      false
+    );
+  });
+
 
 });

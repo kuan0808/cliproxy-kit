@@ -41,7 +41,7 @@ type field struct {
 	Minimum, Maximum, ExclusiveMinimum, ExclusiveMaximum    *int
 	MultipleOf                                              float64
 	MaxProperties, MinItems, MaxItems, MinLength, MaxLength int
-	Pattern                                                 string
+	Pattern, Format                                         string
 	PropertyNames, Items                                    *field
 	AdditionalProperties                                    json.RawMessage
 	OneOf                                                   []*field
@@ -82,7 +82,7 @@ func Locales() []string {
 }
 
 // OrderProviders are the providers whose picks quota-pilot makes, so the only ones an account order
-// can name: the proxy selects for every other one itself.
+// or a choice of accounts can name: the proxy selects for every other one itself.
 var OrderProviders = []string{"claude", "codex"}
 
 // Capabilities says, for each policy option, whether this build accepts a
@@ -118,9 +118,13 @@ func Compile(node *yaml.Node) (Revision, []*Problem) {
 		}
 		return true
 	}
-	// An empty payer list and an omitted list have the same canonical form.
+	// An empty payer list and an omitted list have the same canonical form, and so has a choice of
+	// accounts that names no provider.
 	if rules, _ := root["claude_extra_usage"].([]any); len(rules) == 0 {
 		delete(root, "claude_extra_usage")
+	}
+	if providers, _ := root["accounts_in_use"].(map[string]any); len(providers) == 0 {
+		delete(root, "accounts_in_use")
 	}
 	// A policy with problems gets no digest, and may hold an empty stand-in the canonical form has
 	// no spelling for.

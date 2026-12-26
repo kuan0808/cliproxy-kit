@@ -22,6 +22,19 @@ export type Order = {
   accounts: Array<string>;
 };
 
+export type AccountUse = {
+  in_use: true;
+} | {
+  in_use: false;
+  back_at?: string;
+  used_until?: string;
+};
+
+export type AccountsInUse = {
+  accounts: Record<string, AccountUse>;
+  when_used_up: 'stop' | 'others';
+};
+
 export type Switching = {
   refill_soon_minutes: number;
   move_after_idle_hours: number;
@@ -45,6 +58,7 @@ export type Effective = {
   idle_poll_minutes: number;
   context_lengths: Record<string, number>;
   account_order: Record<string, Order>;
+  accounts_in_use?: Record<string, AccountsInUse>;
   fallback_map: Record<string, Array<Target>>;
   switching: Switching;
   transfer: Transfer;

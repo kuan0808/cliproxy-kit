@@ -333,7 +333,7 @@ func TestManualChoiceChecksEvidenceAgain(t *testing.T) {
 			case "lost login":
 				f.s.SetLoginIdentity(CredInfo{ID: xc.ID, Provider: "claude"}, "", "", false)
 			case "rejected reload":
-				f.s.RejectConfig(policy.Status{}, &policy.Problem{Code: "invalid_document"}, nil)
+				f.s.RejectConfig(policy.Status{}, &policy.Problem{Code: "invalid_document"}, nil, nil)
 			case "failed read":
 				f.s.NoteReadAt(xc.ID, "timeout", 0, f.c.t)
 			case "disabled":
@@ -436,7 +436,7 @@ func TestManualOriginNeverAuthorizesAnotherTurn(t *testing.T) {
 				case "revoked":
 					f.rules()
 				case "failed reload":
-					f.s.RejectConfig(policy.Status{}, &policy.Problem{Code: "invalid_document"}, nil)
+					f.s.RejectConfig(policy.Status{}, &policy.Problem{Code: "invalid_document"}, nil, nil)
 				case "lost identity":
 					f.s.SetLoginIdentity(CredInfo{ID: xc.ID, Provider: "claude"}, "", "", false)
 				case "lost association":

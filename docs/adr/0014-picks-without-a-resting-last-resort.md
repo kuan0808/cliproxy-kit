@@ -9,6 +9,7 @@ qualifies for a terminal stop. Keep the [current ranking](../architecture.md#whe
 on every unqualified path. A new session may still get a resting account when nothing else can
 serve. Verify that outcome and say so in Ledger, preview and help. The stop can stay disabled
 everywhere without blocking other features or raising the CLIProxyAPI minimum of 8.0.66.
+[ADR-0021](0021-accounts-in-use.md) changes this for a provider with an account that is off.
 
 ## Account order and recovery
 

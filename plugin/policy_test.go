@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
@@ -138,6 +139,68 @@ func TestPolicyLoadCounts(t *testing.T) {
 	if restarted := p.load("enabled: true\n", true); restarted.Get("policy.load").Int() != 1 || restarted.Get("boot_id").Str == first.Get("boot_id").Str {
 		t.Fatal(restarted.Get("policy"))
 	}
+}
+
+// Which accounts are used survives a file something else is wrong with. Each row loads a file over
+// one that keeps b off, and again as the first file of a start: what the file itself says of the
+// accounts counts at once, and one that does not tell leaves the last choice, or none and says so.
+// An account is known by the state file alone here, as in the first seconds after a start.
+func TestAccountsInUseSurviveARefusedFile(t *testing.T) {
+	p := newPanel(t)
+	bOff := "accounts_in_use: {claude: {accounts: {acc_aa: {in_use: true}, acc_bb: {in_use: false}}}}"
+	aOff := "accounts_in_use: {claude: {accounts: {acc_aa: {in_use: false}, acc_bb: {in_use: true}}}}"
+	p.load("policy: {"+bOff+"}", true)
+	state.Import(core.Persisted{SchemaVersion: core.SchemaVersion, Identities: map[string]core.Identity{
+		"a.json": {Account: "claude:made-up-a", Seen: time.Now(), Reference: "acc_aa"},
+		"b.json": {Account: "claude:made-up-b", Seen: time.Now(), Reference: "acc_bb"},
+	}})
+	check := func(step, off string, unread bool) {
+		t.Helper()
+		for id, name := range map[string]string{"a.json": "a", "b.json": "b"} {
+			if got := state.AccountInUse("claude", id); got != (off != name) {
+				t.Errorf("%s: %s in use %v", step, name, got)
+			}
+		}
+		if got := state.Config().AccountsUnread; got != unread {
+			t.Errorf("%s: unread %v", step, got)
+		}
+	}
+	check("accepted", "b", false)
+	for _, tc := range []struct {
+		name, file     string
+		running, start string // the account that is off after it
+		unread         bool   // at a start
+	}{
+		{"refused, its choice readable", "policy: {idle_poll_minutes: 0, " + aOff + "}", "a", "a", false},
+		{"refused by a name the editor cannot hold", "policy: {bogus: 1, " + aOff + "}", "a", "a", false},
+		{"refused, without a choice", "policy: {idle_poll_minutes: 0}", "", "", false},
+		{"its choice wrong", "policy: {" + strings.Replace(aOff, "acc_bb", "b@example.com", 1) + "}", "b", "", true},
+		{"no YAML", "policy: {" + aOff, "b", "", true},
+		{"accepted", "policy: {" + aOff + "}", "a", "a", false},
+	} {
+		p.load("policy: {"+bOff+"}", true)
+		check(tc.name+", before", "b", false)
+		p.load(tc.file, false)
+		check(tc.name+", running", tc.running, false)
+		// The policy an editor falls back to states the same choice, so saving it changes nothing.
+		_, doc := operation(t, http.MethodGet, schemaPath, "", nil)
+		for _, name := range []string{"a", "b"} {
+			entry := doc.Get("active.effective.accounts_in_use.claude.accounts.acc_" + name + name + ".in_use")
+			if entry.Exists() != (tc.running != "") || entry.Bool() != (entry.Exists() && tc.running != name) {
+				t.Errorf("%s: the editor's policy has %s", tc.name, doc.Get("active.effective.accounts_in_use").Raw)
+			}
+		}
+		p.load(tc.file, true)
+		check(tc.name+", at a start", tc.start, tc.unread)
+	}
+	// Once every account is used for want of a choice, only one that reads ends that.
+	p.load("policy: [", true)
+	p.load("policy: null", false)
+	check("still nothing read", "", true)
+	p.load("policy: {idle_poll_minutes: 0, "+aOff+"}", false)
+	check("a refused file tells it", "a", false)
+	p.load("policy: [", false)
+	check("and is kept", "a", false)
 }
 
 func TestPolicyRevisionIsManagementOnly(t *testing.T) {

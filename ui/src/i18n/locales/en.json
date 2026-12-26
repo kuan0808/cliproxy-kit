@@ -729,6 +729,7 @@
     "reason_invalid_selector": "Choose a verified client in Settings.",
     "reason_invalid_choice": "Not one of the allowed values. Choose one that Settings offers.",
     "reason_invalid_order": "Not a known order. Choose one that Settings offers.",
+    "reason_invalid_time": "Not a date and time. Write it as 2026-12-25T08:00:00Z.",
     "reason_too_many_keys": "Too many entries. Remove some.",
     "reason_unsupported_provider": "Only Claude and Codex work here. Choose one of them.",
     "reason_invalid_value": "Quota Pilot cannot use this value. Correct it.",
