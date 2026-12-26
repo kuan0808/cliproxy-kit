@@ -120,8 +120,15 @@ export function Layer(props: LayerProps) {
   const close = () => setClosing(true);
   useLayoutEffect(() => {
     if (!closing) return;
+    const el = box.current!;
+    pulling.current?.abort();
+    pulling.current = null;
+    resting.current?.stop();
+    resting.current = null;
+    el.style.transition = '';
+    el.style.transform = '';
     const finish = () => {
-      box.current?.close();
+      el.close();
       told.current();
     };
     if (still()) {
@@ -253,8 +260,6 @@ export function Layer(props: LayerProps) {
       const speed = last.type === 'pointercancel' ? { x: 0, y: 0 } : speedOf(track, last.timeStamp);
       const far = last.type !== 'pointercancel' && by > el.offsetHeight * 0.35;
       if (far || speed.y > 500) {
-        el.style.transition = '';
-        el.style.transform = '';
         close();
         return;
       }

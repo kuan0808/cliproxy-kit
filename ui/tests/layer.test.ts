@@ -497,3 +497,29 @@ test('on a phone a layer that is let go comes back and never rises above its pla
   await pointer('pointermove', 400);
   expect(layer().style.transform).toBe('');
 });
+
+for (const [name, held] of [
+  ['springs back', false],
+  ['is still in the hand', true],
+] as const) {
+  test(`on a phone a layer that is closed while it ${name} is left to its way out`, async () => {
+    document.documentElement.setAttribute('data-mobile', '');
+    less = false;
+    await open('sheet');
+    await pointer('pointerdown', 300, $('dialog h2'));
+    time += 1000;
+    await pointer('pointermove', 360);
+    if (!held) await pointer('pointerup', 360);
+    const inline = () => [layer().style.transform, layer().style.transition];
+    expect(new DOMMatrixReadOnly(layer().style.transform).m42).toBeGreaterThan(5);
+    if (held) await escape();
+    else await click(layer());
+    expect(inline()).toEqual(['', '']);
+    await pointer('pointermove', 380);
+    await wait(60);
+    await pointer('pointerup', 380);
+    expect([layer().dataset.closing, ...inline()]).toEqual(['', '', '']);
+    await wait(180);
+    expect(log).toEqual(['closed sheet']);
+  });
+}
