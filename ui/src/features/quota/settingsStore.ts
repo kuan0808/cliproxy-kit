@@ -12,6 +12,7 @@ import type { PayerRule } from '@/types/policy.gen';
 import {
   accountsOf,
   backAt,
+  bringBack,
   merge,
   payerRules,
   payMode,
@@ -91,13 +92,22 @@ export interface SettingsState {
   /** Another proxy answers: no press counts until the first one is back. */
   locked: boolean;
   note: Note | null;
-  /** The policy that one undo brings back, kept after the message has gone. */
+  /**
+   * The policy that one undo brings back, kept after the message has gone. An account that waits
+   * as new by then does not start with it.
+   */
   before: Policy | null;
   /**
    * A change that would stop a provider, waiting for a yes. `elsewhere`: only because another page
-   * changed something too.
+   * changed something too. `sessions`: per account there was at the press.
    */
-  asking: { next: Policy; provider: Provider; elsewhere?: boolean; left?: string } | null;
+  asking: {
+    next: Policy;
+    provider: Provider;
+    sessions: Map<string, number>;
+    elsewhere?: boolean;
+    left?: string;
+  } | null;
   /** Paying that an undo would bring back. It costs money, so it asks again. */
   consent: PayerRule[] | null;
 }
@@ -171,6 +181,9 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     while (end > 0 && same(steps[end - 1], policy)) end--;
     return steps.slice(Math.max(0, end - STEPS), end);
   };
+  /** Steps as they may come back now. */
+  const held = (steps: Policy[]) =>
+    steps.map((step) => bringBack(world(), state.policy!, step, now()));
   const sessions = () => new Map(world().accounts.map((a) => [a.id, a.sessions]));
   const say = (kind: NoteKind, more: Partial<Note> = {}): Note => ({
     id: ++count,
@@ -273,7 +286,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     past = filedPast = [];
     if (provider) {
       news = null;
-      const asking = { next: both, provider, elsewhere: true };
+      const asking = { next: both, provider, sessions: sessions(), elsewhere: true };
       set({ policy: theirs, before: null, note: null, consent: null, asking });
       return false;
     }
@@ -506,7 +519,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     if (same(is, next)) return 'same';
     const provider = stopped(is, next);
     if (provider) {
-      set({ asking: { next, provider, left }, consent: null, note: null });
+      set({ asking: { next, provider, sessions: sessions(), left }, consent: null, note: null });
       return 'asks';
     }
     take(next, [...past, is], { kind: 'done', left });
@@ -531,22 +544,23 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       if (!open() || !note || note.kind !== 'done' || !same(note.to, policy!) || !top())
         return change(next);
       if (stopped(policy!, next)) return change(next);
-      take(next, past, { kind: 'done', from: note.from });
+      take(next, held(past), { kind: 'done', from: note.from });
       return 'counts' as const;
     },
 
     answer: (yes: boolean) => {
       const { asking, policy } = state;
       if (!asking || !open()) return;
-      if (!yes || same(policy!, asking.next)) set({ asking: null });
-      else take(asking.next, [...past, policy!], { kind: 'done', left: asking.left });
+      const next = bringBack(world(), policy!, asking.next, now(), asking.sessions);
+      if (!yes || same(policy!, next)) set({ asking: null });
+      else take(next, [...past, policy!], { kind: 'done', left: asking.left });
     },
 
     /** Takes the last change back. A step that would allow more paying than now asks first. */
     undo: () => {
       if (!open()) return;
       const is = state.policy!;
-      past = trimmed(past, is);
+      past = trimmed(held(past), is);
       const to = top();
       if (!to) {
         set({ before: null });
@@ -572,7 +586,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
           const kept = rules.flatMap((rule) => (refused(rule) ? now(rule) : rule));
           return { ...p, claude_extra_usage: kept };
         });
-      past = answered(past);
+      past = held(answered(past));
       filedPast = answered(filedPast);
       if (flight) flight.past = answered(flight.past);
       if (redo) redo.past = answered(redo.past);
@@ -589,13 +603,14 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     /** The change that did not get through, once more, on top of what the file holds by now. */
     retry: () => {
       if (!redo || !open()) return;
-      const { base, to, past: steps, news: step } = redo;
+      const { base, past: steps, news: step } = redo;
+      const to = bringBack(world(), filed, redo.to, now(), step?.sessions);
       const moved = !same(base, filed);
       const next = moved ? merge(world(), base, to, filed, now()) : to;
       const provider = moved && stoppedTogether(base, to, filed, next);
       if (provider) {
         redo = null;
-        const asking = { next, provider, elsewhere: true, left: step?.left };
+        const asking = { next, provider, sessions: sessions(), elsewhere: true, left: step?.left };
         set({ asking, consent: null, note: null });
         return;
       }

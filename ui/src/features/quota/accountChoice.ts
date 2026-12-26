@@ -456,23 +456,51 @@ function put(p: Policy, provider: Provider, next: AccountsInUse | null): Policy 
 }
 
 /**
- * As `put`, but no press starts an account that waits as new: when it would leave nobody off, the
- * waiting ones are named, and are plainly off.
+ * As `put`, for every write but "use all": it never starts an account that waits as new and that
+ * `next` does not name. When it would leave nobody off, those are named, and are plainly off.
  */
 function putUses(
   w: World,
   p: Policy,
   provider: Provider,
   next: AccountsInUse,
-  now: number
+  now: number,
+  waits = (a: AccountFacts) => standing(p, a, now) === 'new'
 ): Policy {
   const after = put(p, provider, next);
-  if (!limited(p, provider, now) || limited(after, provider, now)) return after;
+  if (limited(after, provider, now)) return after;
+  const all = accountsOf(w, p, provider).filter((a) => a.reference && a.cannot?.why !== 'removed');
+  const waiting = all.filter((a) => !next.accounts[a.reference] && waits(a));
+  if (!waiting.length) return after;
   const accounts = { ...next.accounts };
-  for (const a of accountsOf(w, p, provider))
-    if (a.reference && a.cannot?.why !== 'removed') accounts[a.reference] ??= { in_use: false };
+  for (const a of all) accounts[a.reference] ??= waiting.includes(a) ? { in_use: false } : ON;
   return put(p, provider, { ...next, accounts });
 }
+
+/**
+ * The policy `to` of an earlier moment, as it comes back while `is` holds. An account that waits by
+ * now does not start with it, unless it was `known` when he chose `to`. While no account waits it
+ * comes back as it was, so undo to the start gives the policy of the start.
+ */
+export const bringBack = (
+  w: World,
+  is: Policy,
+  to: Policy,
+  now: number,
+  known?: ReadonlyMap<string, unknown>
+): Policy =>
+  PROVIDERS.reduce(
+    (next, provider) =>
+      putUses(
+        w,
+        next,
+        provider,
+        entryOf(to, provider) ?? { accounts: {}, when_used_up: 'stop' },
+        now,
+        (a) => !known?.has(a.id) && standing(is, a, now) === 'new'
+      ),
+    to
+  );
 
 function setUses(
   w: World,
@@ -702,8 +730,15 @@ export function merge(w: World, base: Policy, mine: Policy, theirs: Policy, now:
   for (const provider of PROVIDERS) {
     const [b, m, t] = [base, mine, theirs].map((p) => entry(w, p, provider, now));
     const both = { accounts: { ...t.accounts }, when_used_up: t.when_used_up };
+    // Accounts that wait under `base` and are off in `mine` only because it left nobody else off:
+    // he pressed nothing about them, so `theirs` decides.
+    const aside = Object.entries(m.accounts).every(([ref, u]) => !b.accounts[ref] || usedAt(u, now))
+      ? Object.keys(m.accounts).filter(
+          (ref) => !b.accounts[ref] && sameValue(m.accounts[ref], { in_use: false })
+        )
+      : [];
     for (const ref of new Set([...Object.keys(b.accounts), ...Object.keys(m.accounts)]))
-      replace(both.accounts, ref, b.accounts[ref], m.accounts[ref]);
+      if (!aside.includes(ref)) replace(both.accounts, ref, b.accounts[ref], m.accounts[ref]);
     if (b.when_used_up !== m.when_used_up) both.when_used_up = m.when_used_up;
     if (!sameValue(b, m)) next = putUses(w, next, provider, both, now);
   }

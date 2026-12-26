@@ -11,6 +11,8 @@ import {
   type Policy,
 } from '@/features/quota/accountChoice';
 import { createSettingsStore, type SettingsStore } from '@/features/quota/settingsStore';
+import { noteLines, voiceOf } from '@/features/quota/settingsWords';
+import i18n from '@/i18n';
 import { quotaPilotApi } from '@/services/api';
 import { submitKey } from '@/services/api/client';
 import { FRIDAY, NOW, PLAIN, rule, without } from './fixtures/accountChoice';
@@ -43,6 +45,8 @@ let generated: number;
 let store: SettingsStore;
 /** The accounts in the plugin's order. */
 let names: string[];
+/** What the snapshot says besides about one of them. */
+let more: Record<string, object>;
 
 const deliver = () => {
   load++;
@@ -126,9 +130,10 @@ const answer = async (path: string, init: RequestInit): Promise<Response> => {
               {
                 kind: '7d',
                 remaining: spent.includes(name) ? 0 : 0.5,
-                reset_at: `2026-12-${26 + 'abc'.indexOf(name)}T09:00:00Z`,
+                reset_at: `2026-12-${26 + 'abcd'.indexOf(name)}T09:00:00Z`,
               },
             ],
+            ...more[name],
           })),
         },
       },
@@ -143,6 +148,7 @@ beforeEach(async () => {
   rejection = null;
   writes = [];
   names = ['a', 'b', 'c'];
+  more = {};
   [lag, fates, dead, invalid, spent, generated] = [5, [], false, false, [], 0];
   globalThis.fetch = answer as typeof fetch;
   // The parser learns references with ticket 03. Until then the test puts them in.
@@ -785,6 +791,112 @@ describe('undo', () => {
     await told('undone');
     expect(running.accounts_in_use).toEqual(waits.accounts_in_use);
     expect(standing(is(), c, NOW)).toBe('new');
+  });
+
+  describe('an account that has signed in since', () => {
+    const [on, not] = [{ in_use: true }, { in_use: false }] as const;
+    const signsIn = async () => {
+      names = ['a', 'b', 'd'];
+      await look();
+      expect(standing(is(), world().accounts[2], NOW)).toBe('new');
+    };
+    const accounts = () => running.accounts_in_use?.claude?.accounts;
+    const plain = (text: string) => text.replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
+    const words = () =>
+      noteLines(voiceOf(i18n.getFixedT('en'), 'en', NOW), get().note!, null, NOW).map((line) =>
+        plain(line.text)
+      );
+    beforeEach(() => {
+      names = ['a', 'b'];
+    });
+
+    test('does not start with an undo, nor with the next one', async () => {
+      await open();
+      store.change(poll(20));
+      store.change(poll(30));
+      store.change(off('b'));
+      await told('done');
+      await signsIn();
+      store.undo();
+      await told('undone');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      expect(words()).toEqual([
+        'Undone.',
+        'Claude uses a•••, b•••. New sessions start on a•••.',
+        'd••• is not used until you turn it on.',
+      ]);
+      // Each press takes one step back, and none is spent on the step that is gone.
+      store.undo();
+      await until(() => running.idle_poll_minutes === 20);
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      store.undo();
+      await until(() => running.idle_poll_minutes === 10);
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      expect(get().before).toBeNull();
+    });
+
+    test('does not start with the rest of an undo after a no to paying', async () => {
+      file = running = allowed;
+      await open();
+      store.change({ ...off('b'), claude_extra_usage: [] });
+      await told('done');
+      store.undo();
+      expect(get().consent).toEqual([rule('a')]);
+      await signsIn();
+      store.paid(false);
+      await told('undone');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      expect([running.claude_extra_usage ?? [], get().before]).toEqual([[], null]);
+    });
+
+    test('does not start with an undo after the change was completed', async () => {
+      await open();
+      store.change(off('b'), 'acc_b');
+      await told('done');
+      await signsIn();
+      store.amend(turnOn(world(), is(), 'acc_b', NOW));
+      await until(() => !get().writing && accounts()?.acc_d !== undefined);
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      store.undo();
+      expect(uses(is())).toBe('d');
+    });
+
+    test('does not start with "Try again", but "use all" was about it when it was there', async () => {
+      file = running = without('b', 'stop', 'ab');
+      await open();
+      fates = ['failing'];
+      store.change(turnOn(world(), is(), 'acc_b', NOW));
+      await told('not_saved');
+      await signsIn();
+      store.retry();
+      await told('done');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+      store.undo();
+      await told('undone');
+      fates = ['failing'];
+      store.change(everyOne(is(), 'claude'));
+      await told('not_saved');
+      store.retry();
+      await told('done');
+      expect(accounts()).toBeUndefined();
+    });
+
+    test('does not start with a yes to a question that was open before', async () => {
+      spent = ['a'];
+      const extra = { enabled: 'on', left: 'some', reason_code: 'extra_usage_some_left' };
+      more = {
+        a: { extra_usage: { ...extra, reason: '', stale: false } },
+        b: { read_failure: 'refused', read_status: 401 },
+      };
+      file = running = { ...without('b', 'stop', 'ab'), claude_extra_usage: [rule('a')] };
+      await open();
+      // With one in use that cannot be read, nobody pays any more.
+      expect(store.change(turnOn(world(), is(), 'acc_b', NOW))).toBe('asks');
+      await signsIn();
+      store.answer(true);
+      await told('done');
+      expect(accounts()).toEqual({ acc_a: on, acc_b: on, acc_d: not });
+    });
   });
 
   test('a question about paying goes when another page changes the settings', async () => {

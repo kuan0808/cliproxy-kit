@@ -454,6 +454,41 @@ describe('two pages', () => {
     });
   });
 
+  test('what this page says of one that waits only by the way gives way to the other page', () => {
+    const w = worldWith([account('a'), account('b'), account('d')]);
+    const base = without('b', 'stop', 'ab');
+    const here = choice.turnOn(w, base, 'acc_b', NOW);
+    expect(uses(here)!.acc_d).toEqual({ in_use: false });
+    // The other page has turned on the one that waits, or all.
+    const there = choice.turnOn(w, base, 'acc_d', NOW);
+    expect(takers(w, choice.merge(w, base, here, there, NOW))).toBe('abd');
+    expect(takers(w, choice.merge(w, base, here, PLAIN, NOW))).toBe('abd');
+    // The same when what was off is taken off the list here.
+    const gone = without('x', 'stop', 'ax');
+    const forgot = choice.forget(w, gone, 'acc_x', NOW);
+    const turned = choice.turnOn(w, gone, 'acc_b', NOW);
+    expect(uses(choice.merge(w, gone, forgot, turned, NOW))).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: true },
+      acc_d: { in_use: false },
+    });
+  });
+
+  test('a press on the one that waits itself wins over the other page', () => {
+    const w = worldWith([account('a'), account('b'), account('d')]);
+    const base = without('b', 'stop', 'ab');
+    const there = choice.turnOn(w, base, 'acc_d', NOW);
+    const only = choice.onlyThis(w, base, 'acc_a', NOW);
+    const left = choice.leave(w, base, 'acc_d', null, NOW);
+    const here = choice.turnOn(w, base, 'acc_b', NOW);
+    const until = choice.leave(w, here, 'acc_d', FRIDAY, NOW);
+    expect(takers(w, choice.merge(w, base, only, there, NOW))).toBe('a');
+    expect(takers(w, choice.merge(w, base, left, there, NOW))).toBe('a');
+    expect(takers(w, choice.merge(w, base, until, there, NOW))).toBe('ab');
+    // And the other way round: turned on here, only named off there.
+    expect(takers(w, choice.merge(w, base, there, here, NOW))).toBe('abd');
+  });
+
   test('"use all" turns on what was off here, not what the other page has just switched off', () => {
     const both = merge(without('b'), PLAIN, without('bc'));
     expect(uses(both)).toEqual(uses(without('c')));
