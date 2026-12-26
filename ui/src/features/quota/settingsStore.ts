@@ -215,13 +215,24 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     throw new DOMException('The proxy has not taken its settings file', 'TimeoutError');
   }
 
+  /**
+   * What the page shows becomes something else under an open question. The change it asks about
+   * goes on top of that, and paying is asked about anew: a yes must never bring back what was not
+   * in the question.
+   */
+  const asked = (to: Policy): Pick<SettingsState, 'asking' | 'consent'> => {
+    const { asking, policy } = state;
+    const next = asking && merge(world(), policy!, asking.next, to, now());
+    return { asking: asking && next && { ...asking, next }, consent: null };
+  };
+
   /** Back to what the file holds. Nothing is lost: with `again` one press does it once more. */
   function giveBack(kind: NoteKind, more: Partial<Note> = {}) {
     redo = more.offers === 'again' ? { base: filed, to: state.policy!, past, news } : null;
     const note = say(kind, { to: state.policy!, left: news?.left, ...more });
     news = flight = null;
     past = filedPast;
-    set({ policy: filed, before: top(), writing: false, note });
+    set({ ...asked(filed), policy: filed, before: top(), writing: false, note });
   }
 
   function doubt() {
@@ -258,7 +269,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     // Undo takes back this page's part. The other page's part is not his to undo here.
     past = trimmed([theirs], both);
     news = { kind: 'elsewhere', from: base, sessions: sessions() };
-    set({ policy: both, before: top(), consent: null });
+    set({ ...asked(both), policy: both, before: top() });
     return true;
   }
 
@@ -311,7 +322,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
         revision = read;
         filed = baseOf(read);
         if (changed) past = filedPast = [];
-        set({ schema: read.schema, policy: filed, before: top() });
+        set({ ...asked(filed), schema: read.schema, policy: filed, before: top() });
         break;
       }
       // Once something was sent, a refused look says nothing about the file.
@@ -396,16 +407,9 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       return;
     } else {
       const theirs = baseOf(read);
-      const { asking } = state;
       if (!same(filed, theirs)) {
         past = filedPast = [];
-        const next = asking && merge(world(), filed, asking.next, theirs, now());
-        set({
-          before: null,
-          consent: null,
-          asking: next && { ...asking, next },
-          ...(note?.offers === 'undo' && { note: null }),
-        });
+        set({ ...asked(theirs), before: null, ...(note?.offers === 'undo' && { note: null }) });
       }
       revision = read;
       filed = theirs;
@@ -574,7 +578,9 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       const moved = !same(base, filed);
       const next = moved ? merge(world(), base, to, filed, now()) : to;
       const from = moved || !step ? filed : step.from;
-      take(next, moved ? [filed] : steps, { ...step, kind: step?.kind ?? 'done', from });
+      // The page has shown the other page's change by now, so the message is about his alone.
+      const kind = !step || (moved && step.kind === 'elsewhere') ? 'done' : step.kind;
+      take(next, moved ? [filed] : steps, { ...step, kind, from });
     },
 
     /** Looks once more whether a change that was not confirmed is there. It writes nothing. */

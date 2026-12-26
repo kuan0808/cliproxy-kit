@@ -17,16 +17,15 @@ import {
   payersOf,
   payingNow,
   payMode,
-  pays,
   PROVIDERS,
   ranked,
   sameChoice,
   serving,
   settled,
+  standing,
   stepsTaken,
   takersOf,
   unpaidOf,
-  useOf,
   whenUsedUp,
   type AccountFacts,
   type Policy,
@@ -196,7 +195,7 @@ function accountLines(
   const [before, after] = [base, next].map((p) => serving(w, p, provider, now));
   const [was, is] = [base, next].map((p) => accountsOf(w, p, provider));
   const state = (p: Policy, a: AccountFacts) => [
-    useOf(p, a, now),
+    standing(p, a, now),
     backAt(p, a, now),
     lentUntil(p, a, now),
   ];
@@ -212,8 +211,8 @@ function accountLines(
     (orderOf(base, provider).by !== by ||
       !sameValue(
         ranked(w, base, provider, now)
-          .filter((a) => !gone.includes(a))
-          .map((a) => a.id),
+          .map((a) => a.id)
+          .filter((id) => !gone.some((a) => a.id === id)),
         ranked(w, next, provider, now).map((a) => a.id)
       ));
   const rule = whenUsedUp(next, provider);
@@ -230,7 +229,7 @@ function accountLines(
   const untils = () => {
     for (const a of is) {
       const at = backAt(next, a, now);
-      if (at !== null && useOf(next, a, now) === 'off' && at !== backAt(base, a, now))
+      if (at !== null && standing(next, a, now) === 'off' && at !== backAt(base, a, now))
         set('eff_until', { account: label(a), when: when(at) });
     }
   };
@@ -244,7 +243,7 @@ function accountLines(
   const sure = settled(w, next, provider) || after.able.length === 1;
   const [first] = after.able;
   const lent = after.using.filter(
-    (a) => useOf(next, a, now) === 'lent' && useOf(base, a, now) !== 'lent'
+    (a) => standing(next, a, now) === 'lent' && standing(base, a, now) !== 'lent'
   );
   const paid = provider === 'claude' ? paidText(v, w, next, now) : [];
   const fills = !sameValue(ids(before.filling), ids(after.filling));
@@ -271,7 +270,7 @@ function accountLines(
   else if (used)
     for (const a of all) {
       if (!before.on.includes(a) && after.on.includes(a)) set('eff_keep', { account: label(a) });
-      if (before.on.includes(a) && useOf(next, a, now) === 'off' && !backAt(next, a, now))
+      if (before.on.includes(a) && standing(next, a, now) === 'off' && !backAt(next, a, now))
         set('eff_open', { account: label(a) });
     }
   else if (moved && sure && after.able.length > 1)
@@ -279,12 +278,12 @@ function accountLines(
   else if (moved && after.on.length === 1) set('eff_only', { account: label(after.on[0]) });
 
   for (const a of all)
-    if (useOf(base, a, now) === 'lent' && useOf(next, a, now) === 'on' && !gone.includes(a))
+    if (standing(base, a, now) === 'lent' && standing(next, a, now) === 'on' && !gone.includes(a))
       set('eff_keep', { account: label(a) });
   for (const a of gone) set('eff_forget', { account: label(a) });
   untils();
   for (const a of is)
-    if (useOf(next, a, now) === 'off' && !backAt(next, a, now) && backAt(base, a, now))
+    if (standing(next, a, now) === 'off' && !backAt(next, a, now) && backAt(base, a, now))
       set('eff_open', { account: label(a) });
   if (by !== orderOf(base, provider).by)
     set(by === 'listed' ? 'eff_own' : 'eff_by', { order: t(`quota_settings.order_${by}`) });
@@ -293,7 +292,7 @@ function accountLines(
     const count = left.reduce((sum, a) => sum + a.sessions, 0);
     if (count) set('eff_move', { account: names(left), count });
   }
-  const lends = after.using.some((a) => useOf(next, a, now) === 'lent');
+  const lends = after.using.some((a) => standing(next, a, now) === 'lent');
   if (out && after.state !== 'filling' && (!offs || lends))
     set(rule === 'stop' ? 'eff_stop' : 'eff_others');
   return lines;

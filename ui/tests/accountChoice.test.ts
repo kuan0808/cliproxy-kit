@@ -1,0 +1,570 @@
+import { describe, expect, test } from 'bun:test';
+import * as choice from '@/features/quota/accountChoice';
+import type { AccountFacts, Policy, World } from '@/features/quota/accountChoice';
+import type { QuotaPilotSnapshot } from '@/types';
+import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
+import {
+  account,
+  at,
+  EXTRA,
+  FABLE,
+  FRIDAY,
+  NOW,
+  PLAIN,
+  rule,
+  SIGNED_OUT,
+  SPENT,
+  TONIGHT,
+  without,
+  worldWith,
+} from './fixtures/accountChoice';
+import { rawSnapshot } from './fixtures/quotaPilotSnapshot';
+
+const abc = worldWith([account('a'), account('b'), account('c')]);
+/** a••• has used up its 5 hours. */
+const out = worldWith([account('a', SPENT), account('b'), account('c')]);
+const uses = (p: Policy) => p.accounts_in_use?.claude?.accounts;
+const letters = (accounts: AccountFacts[]) => accounts.map((a) => a.label[0]).join('');
+const serve = (w: World, p: Policy, now = NOW) => choice.serving(w, p, 'claude', now);
+const takers = (w: World, p: Policy, now = NOW) => letters(choice.takersOf(serve(w, p, now)));
+
+describe('what a press makes of the settings', () => {
+  test('only this one: the others go off, a set time stays and a loan ends', () => {
+    expect(uses(choice.onlyThis(abc, PLAIN, 'acc_a', NOW))).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: false },
+      acc_c: { in_use: false },
+    });
+    const until = choice.leave(abc, PLAIN, 'acc_c', FRIDAY, NOW);
+    const lent = choice.lend(abc, without('b'), ['acc_b'], TONIGHT, NOW);
+    expect(uses(choice.onlyThis(abc, until, 'acc_a', NOW))!.acc_c).toEqual({
+      in_use: false,
+      back_at: '2026-12-25T16:00:00Z',
+    });
+    expect(uses(choice.onlyThis(abc, lent, 'acc_a', NOW))!.acc_b).toEqual({ in_use: false });
+  });
+
+  test('not for now: until a time that is fixed, or until he turns it on', () => {
+    const until = choice.leave(abc, PLAIN, 'acc_c', FRIDAY, NOW);
+    expect(uses(until)).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: true },
+      acc_c: { in_use: false, back_at: '2026-12-25T16:00:00Z' },
+    });
+    expect(takers(abc, until)).toBe('ab');
+    expect(takers(abc, until, FRIDAY)).toBe('abc');
+    expect(uses(choice.leave(abc, PLAIN, 'acc_c', null, NOW))!.acc_c).toEqual({ in_use: false });
+    // Never a second too early.
+    const late = choice.leave(abc, PLAIN, 'acc_c', FRIDAY + 1, NOW);
+    expect(uses(late)!.acc_c).toEqual({ in_use: false, back_at: '2026-12-25T16:00:01Z' });
+  });
+
+  test('turn on, and use all', () => {
+    expect(uses(choice.turnOn(abc, without('bc'), 'acc_b', NOW))!.acc_b).toEqual({ in_use: true });
+    expect(choice.everyOne(without('bc', 'others'), 'claude')).toEqual(PLAIN);
+    // Codex keeps its own choice.
+    const both = { ...without('b'), accounts_in_use: { ...without('b').accounts_in_use } };
+    both.accounts_in_use.codex = { accounts: { acc_x: { in_use: false } }, when_used_up: 'stop' };
+    expect(choice.everyOne(both, 'claude').accounts_in_use).toEqual({
+      codex: both.accounts_in_use.codex,
+    });
+  });
+
+  test('use others until a reset: off again after it; without a time from now on', () => {
+    const lent = choice.lend(out, without('bc'), ['acc_b', 'acc_c'], TONIGHT, NOW);
+    const until = { in_use: false, used_until: '2026-12-23T22:30:00Z' } as const;
+    expect(uses(lent)).toEqual({ acc_a: { in_use: true }, acc_b: until, acc_c: until });
+    expect(takers(out, lent)).toBe('bc');
+    expect(takers(out, lent, TONIGHT)).toBe('a');
+    const signedOut = worldWith([account('a', SIGNED_OUT), account('b'), account('c')]);
+    const open = choice.lend(signedOut, without('bc'), ['acc_b'], null, NOW);
+    expect(uses(open)!.acc_b).toEqual({ in_use: true });
+    // "Keep using it": the loan becomes a choice.
+    expect(uses(choice.turnOn(out, lent, 'acc_b', NOW))!.acc_b).toEqual({ in_use: true });
+  });
+
+  test('others take over when all in use run out', () => {
+    const p = choice.setWhenUsedUp(abc, without('bc'), 'claude', 'others', NOW);
+    expect(p.accounts_in_use!.claude!.when_used_up).toBe('others');
+    expect(serve(out, p).state).toBe('filling');
+    expect(takers(out, p)).toBe('bc');
+    expect(takers(abc, p)).toBe('a');
+    expect(serve(out, without('bc')).state).toBe('out');
+  });
+
+  test('dragged: his own order with every account in it, the ones left out last', () => {
+    const p = choice.laidOut(abc, PLAIN, 'claude', ['acc_c', 'acc_a'], ['acc_b'], NOW);
+    expect(p.account_order.claude).toEqual({
+      by: 'listed',
+      accounts: ['acc_c', 'acc_a', 'acc_b'],
+    });
+    expect(uses(p)!.acc_b).toEqual({ in_use: false });
+    expect(takers(abc, p)).toBe('ca');
+    // Laid down where it would stand anyway, the order stays an automatic one.
+    const same = choice.laidOut(abc, PLAIN, 'claude', ['acc_a', 'acc_b'], ['acc_c'], NOW);
+    expect(same.account_order).toEqual({});
+    // Dragged up from below, it is in use.
+    const up = choice.laidOut(abc, without('bc'), 'claude', ['acc_b', 'acc_a'], ['acc_c'], NOW);
+    expect(takers(abc, up)).toBe('ba');
+  });
+
+  test('removed from the list: out of the choice and out of his own order', () => {
+    const p = choice.orderBy(without('bz', 'stop', 'abcz'), 'claude', 'listed', [
+      'acc_z',
+      'acc_b',
+      'acc_a',
+    ]);
+    expect(choice.accountOf(abc, p, 'acc_z').cannot?.why).toBe('removed');
+    const next = choice.forget(abc, p, 'acc_z', NOW);
+    expect(Object.keys(uses(next)!)).toEqual(['acc_a', 'acc_b', 'acc_c']);
+    expect(next.account_order.claude).toEqual({ by: 'listed', accounts: ['acc_b', 'acc_a'] });
+    expect(letters(choice.accountsOf(abc, next, 'claude'))).toBe('abc');
+  });
+
+  test('no press changes the policy it was given', () => {
+    const p = without('b', 'others');
+    const text = JSON.stringify(p);
+    choice.leave(out, p, 'acc_c', FRIDAY, NOW);
+    choice.laidOut(out, p, 'claude', ['acc_c'], ['acc_a', 'acc_b'], NOW);
+    choice.merge(out, PLAIN, p, without('c'), NOW);
+    expect(JSON.stringify(p)).toBe(text);
+  });
+});
+
+describe('special cases', () => {
+  test('1: leaving out one that takes over ends the rule, and the others go on until the reset', () => {
+    const p = choice.leave(out, without('bc', 'others'), 'acc_b', null, NOW);
+    expect(p.accounts_in_use!.claude).toEqual({
+      accounts: {
+        acc_a: { in_use: true },
+        acc_b: { in_use: false },
+        acc_c: { in_use: false, used_until: '2026-12-23T22:30:00Z' },
+      },
+      when_used_up: 'stop',
+    });
+    expect(takers(out, p)).toBe('c');
+    // The same when the rule would only now bring it back.
+    const both = worldWith([account('a', SPENT), account('b'), account('c')]);
+    expect(takers(both, choice.leave(both, without('c', 'others'), 'acc_b', null, NOW))).toBe('c');
+    // Without a time there is no reset to wait for, so the other one is in use.
+    const signedOut = worldWith([account('a', SIGNED_OUT), account('b'), account('c')]);
+    const open = choice.leave(signedOut, without('bc', 'others'), 'acc_b', null, NOW);
+    expect(uses(open)!.acc_c).toEqual({ in_use: true });
+  });
+
+  test('2: the last chosen one goes, and those that take over are the chosen ones', () => {
+    const p = without('bc', 'others');
+    const until = uses(choice.leave(out, p, 'acc_a', FRIDAY, NOW))!;
+    expect(until.acc_a).toEqual({ in_use: false, back_at: '2026-12-25T16:00:00Z' });
+    expect(until.acc_b).toEqual({ in_use: false, used_until: '2026-12-25T16:00:00Z' });
+    const open = uses(choice.leave(out, p, 'acc_a', null, NOW))!;
+    expect(open).toEqual({
+      acc_a: { in_use: false },
+      acc_b: { in_use: true },
+      acc_c: { in_use: true },
+    });
+  });
+
+  test('3: every account in use is no entry, except with a choice for later', () => {
+    expect(choice.turnOn(abc, without('b'), 'acc_b', NOW)).toEqual(PLAIN);
+    const later = choice.turnOn(abc, without('b', 'others'), 'acc_b', NOW);
+    expect(later.accounts_in_use!.claude!.when_used_up).toBe('others');
+    expect(serve(out, later).state).toBe('ok');
+  });
+
+  test('4: a time that has passed is tidied with the next press, never by itself', () => {
+    const p = without('bc');
+    p.accounts_in_use!.claude!.accounts = {
+      acc_a: { in_use: true },
+      acc_b: { in_use: false, back_at: '2026-12-23T20:00:00Z' },
+      acc_c: { in_use: false, used_until: '2026-12-23T20:05:00Z' },
+    };
+    expect(takers(abc, p)).toBe('ab');
+    expect(choice.sameChoice(abc, p, without('c'), NOW)).toBe(true);
+    expect(uses(choice.comeBack(abc, p, 'acc_a', null, NOW))).toEqual({
+      acc_a: { in_use: false },
+      acc_b: { in_use: true },
+      acc_c: { in_use: false },
+    });
+    // A change to something else leaves the entry as it was written.
+    expect(choice.orderBy(p, 'claude', 'most_left', []).accounts_in_use).toBe(p.accounts_in_use);
+  });
+
+  test('5: an account the proxy cannot name is never named, and waits while another is off', () => {
+    const w = worldWith([account('a'), account('b'), account('x', { reference: '' })]);
+    const p = choice.leave(w, PLAIN, 'acc_b', null, NOW);
+    expect(Object.keys(uses(p)!)).toEqual(['acc_a', 'acc_b']);
+    expect(takers(w, PLAIN)).toBe('abx');
+    expect(takers(w, p)).toBe('a');
+    expect(choice.standing(p, w.accounts[2], NOW)).toBe('new');
+    expect(choice.laidOut(w, PLAIN, 'claude', ['acc_a', 'acc_b'], [], NOW)).toEqual(PLAIN);
+  });
+
+  test('6: two policies that mean the same are one', () => {
+    const same = (a: Policy, b: Policy) => choice.sameChoice(abc, a, b, NOW);
+    expect(same(PLAIN, { ...PLAIN, accounts_in_use: {} })).toBe(true);
+    expect(same(PLAIN, { ...PLAIN, account_order: { claude: { by: 'reset_first' } } })).toBe(true);
+    expect(same(PLAIN, without(''))).toBe(true);
+    expect(same(PLAIN, without('', 'others'))).toBe(false);
+    const rules = [rule('a'), rule('b')];
+    expect(
+      same(
+        { ...PLAIN, claude_extra_usage: rules },
+        { ...PLAIN, claude_extra_usage: [...rules].reverse() }
+      )
+    ).toBe(true);
+    const off = (remind_below_percent: number): Policy => ({
+      ...PLAIN,
+      transfer: { mode: 'off', remind_below_percent },
+    });
+    expect(same(off(20), off(0))).toBe(true);
+    expect(same(PLAIN, without('b'))).toBe(false);
+  });
+});
+
+describe('who is in use', () => {
+  const d = worldWith([...abc.accounts, account('d')]);
+
+  test('an account that signs in later waits while another is off, whatever else is pressed', () => {
+    expect(choice.standing(without('b'), d.accounts[3], NOW)).toBe('new');
+    expect(takers(d, without('b'))).toBe('ac');
+    // Nothing off: it is used at once.
+    expect(takers(d, without('', 'others'))).toBe('abcd');
+    // Another press does not settle it, and it does not take over either.
+    const next = choice.leave(d, without('b', 'others'), 'acc_c', null, NOW);
+    expect(uses(next)!.acc_d).toBeUndefined();
+    const spent = worldWith([account('a', SPENT), account('b'), account('c'), account('d')]);
+    expect(takers(spent, next)).toBe('bc');
+    // His own word does.
+    expect(uses(choice.turnOn(d, without('b'), 'acc_d', NOW))!.acc_d).toEqual({ in_use: true });
+    expect(uses(choice.onlyThis(d, without('b'), 'acc_a', NOW))!.acc_d).toEqual({ in_use: false });
+    // In use with nothing off, it is named with the first press.
+    const later = choice.leave(d, without('', 'others'), 'acc_b', null, NOW);
+    expect(uses(later)!.acc_d).toEqual({ in_use: true });
+  });
+
+  test('one that rests is still tried; one switched off on the proxy or gone never', () => {
+    const rests = account('a', { cannot: { why: 'rest', until: TONIGHT } });
+    const disabled = account('b', { cannot: { why: 'disabled', until: null } });
+    const w = worldWith([rests, disabled, account('c')]);
+    expect(serve(w, without('c')).state).toBe('ok');
+    expect(takers(w, without('c'))).toBe('a');
+    expect(takers(w, PLAIN)).toBe('ca');
+    expect(serve(w, without('ac', 'others')).state).toBe('filling');
+    expect(takers(w, without('ac', 'others'))).toBe('ca');
+    expect(serve(w, without('ac')).state).toBe('none');
+  });
+
+  test('a reset that has passed ends it, and the one that is back first is named', () => {
+    const w = worldWith([
+      account('a', { cannot: { why: '7d', until: FRIDAY } }),
+      account('b', SPENT),
+      account('c'),
+    ]);
+    const s = serve(w, without('c'));
+    expect([s.state, s.spent?.account.label, s.spent?.until]).toEqual(['out', 'b•••', TONIGHT]);
+    expect(takers(w, without('c'), TONIGHT)).toBe('b');
+  });
+});
+
+describe('the order', () => {
+  const w = worldWith([
+    account('a', { week: { left: 20, resetAt: at('28T09:00') } }),
+    account('b', { week: { left: 90, resetAt: at('26T09:00') } }),
+    account('c', { week: { left: 60, resetAt: at('27T09:00') }, fiveLeft: 10 }),
+    account('d', { week: null }),
+  ]);
+
+  test("is the plugin's until he changes what decides it", () => {
+    expect(takers({ ...w, ran: PLAIN }, PLAIN)).toBe('abcd');
+    // A change to something else is no reason to sort.
+    const poll = { ...PLAIN, idle_poll_minutes: 30 };
+    expect(takers({ ...w, ran: PLAIN }, poll)).toBe('abcd');
+  });
+
+  test('right after a press the page sorts: ready ones by the rule, then not read, then low', () => {
+    expect(takers(w, PLAIN)).toBe('badc');
+    expect(takers(w, choice.orderBy(PLAIN, 'claude', 'most_left', []))).toBe('badc');
+    const listed = choice.orderBy(PLAIN, 'claude', 'listed', ['acc_a', 'acc_c', 'acc_b']);
+    expect(takers(w, listed)).toBe('abdc');
+    // His own list is shown as he made it.
+    expect(letters(choice.ranked(w, listed, 'claude', NOW))).toBe('acbd');
+  });
+});
+
+describe('who pays', () => {
+  const paying = (...rules: ReturnType<typeof rule>[]) => ({
+    ...without('c'),
+    claude_extra_usage: rules,
+  });
+  const w = worldWith([
+    account('a', { ...SPENT, extra: EXTRA }),
+    account('b', { ...SPENT, extra: EXTRA }),
+    account('c', { extra: EXTRA }),
+  ]);
+  const payers = (p: Policy, world = w) =>
+    choice.payersOf(world, p, FABLE, NOW).map((r) => r.account_reference.slice(-1));
+
+  // docs: the first in the account order that is allowed to pay; not listed, by credential.
+  test('the first in the account order that may pay', () => {
+    const p = paying(rule('b'), rule('a'));
+    expect(payers(p)).toEqual(['a', 'b']);
+    expect(payers(choice.orderBy(p, 'claude', 'listed', ['acc_b', 'acc_a']))).toEqual(['b', 'a']);
+    expect(payers(choice.orderBy(p, 'claude', 'listed', ['acc_c', 'acc_b']))).toEqual(['b', 'a']);
+    expect(payers(choice.orderBy(p, 'claude', 'listed', ['acc_c']))).toEqual(['a', 'b']);
+  });
+
+  test('never one that is off, only takes over, or cannot; and each says why', () => {
+    const why = (name: string, p: Policy, more: Partial<AccountFacts> = {}) =>
+      choice.unpaidOf(
+        worldWith(w.accounts.map((a) => (a.label[0] === name ? { ...a, ...more } : a))),
+        p,
+        `acc_${name}`,
+        NOW
+      );
+    const p = paying(rule('a'), rule('c'));
+    expect(payers(p)).toEqual(['a']);
+    expect(why('a', p)).toBeNull();
+    expect(why('c', p)).toBe('off');
+    expect(why('c', choice.lend(w, p, ['acc_c'], TONIGHT, NOW))).toBe('lent');
+    expect(why('c', choice.setWhenUsedUp(w, p, 'claude', 'others', NOW))).toBe('lent');
+    expect(why('a', p, SIGNED_OUT)).toBe('login');
+    expect(why('a', p, { cannot: { why: 'disabled', until: null } })).toBe('disabled');
+    expect(why('a', p, { extra: { ...EXTRA, on: false } })).toBe('gone');
+    expect(why('a', p, { extra: { ...EXTRA, spent: true } })).toBe('spent');
+    // Nothing known yet is no reason to say it does not.
+    expect(why('a', p, { extra: null })).toBeNull();
+  });
+
+  test('now: only while every account in use is read as used up, from a current reading', () => {
+    const now = (p: Policy, world = w) => choice.payingNow(world, p, NOW).length;
+    expect(now(paying(rule('a')))).toBe(1);
+    expect(now(paying(rule('a', { automatic: false, manual: true })))).toBe(0);
+    expect(now(choice.everyOne(paying(rule('a')), 'claude'))).toBe(0);
+    const [a, b, c] = w.accounts;
+    const signedOut = worldWith([a, { ...b, ...SIGNED_OUT }, c]);
+    expect(now(paying(rule('a')), signedOut)).toBe(0);
+    const old = worldWith([{ ...a, extra: { ...EXTRA, ready: false } }, b, c]);
+    expect(now(paying(rule('a')), old)).toBe(0);
+  });
+});
+
+test('a replacement step is passed over with its reason', () => {
+  const step = (provider: string, mode: 'auto' | 'ask') => ({ provider, model: 'm', mode });
+  const codex = worldWith([...abc.accounts, account('x', {}, 'codex')]);
+  const from = `claude:${FABLE}`;
+  const skip = (w: World, p: Policy, provider: string) =>
+    choice.skipOf(w, p, from, step(provider, 'ask'), NOW);
+  expect(skip(codex, PLAIN, 'codex')).toBeNull();
+  expect(
+    skip(codex, { ...PLAIN, transfer: { mode: 'off', remind_below_percent: 0 } }, 'codex')
+  ).toBe('mode');
+  expect(skip(abc, PLAIN, 'codex')).toBe('none');
+  expect(skip(out, without('bc'), 'claude')).toBe('spent');
+  expect(skip(out, without('abc'), 'claude')).toBe('off');
+  const p = { ...PLAIN, fallback_map: { [from]: [step('claude', 'auto'), step('codex', 'ask')] } };
+  expect(choice.stepsTaken(abc, p, from, NOW).map((s) => s.provider)).toEqual(['claude']);
+});
+
+describe('a change that asks first', () => {
+  const stops = (w: World, from: Policy, to: Policy) => choice.stops(w, from, to, NOW);
+
+  test('when afterwards nobody can serve and before somebody could', () => {
+    expect(stops(abc, without('bc'), without('abc'))).toBe('claude');
+    expect(stops(out, PLAIN, without('bc'))).toBe('claude');
+    expect(stops(abc, PLAIN, without('bc'))).toBeNull();
+    // Stopped already, or others take over at that moment.
+    expect(stops(out, without('bc'), without('abc'))).toBeNull();
+    expect(stops(out, PLAIN, without('bc', 'others'))).toBeNull();
+  });
+
+  test('when who pays right now would stop, unless he ended the paying itself', () => {
+    const w = worldWith([account('a', { ...SPENT, extra: EXTRA }), account('b', SPENT)]);
+    const p = (off: string): Policy => ({
+      ...without(off, 'stop', 'ab'),
+      claude_extra_usage: [rule('a')],
+    });
+    expect(choice.payingNow(w, p(''), NOW)).toHaveLength(1);
+    expect(stops(w, p(''), p('a'))).toBe('claude');
+    expect(stops(w, p(''), p('b'))).toBeNull();
+    expect(stops(w, p(''), { ...p(''), claude_extra_usage: [] })).toBeNull();
+  });
+});
+
+describe('two pages', () => {
+  const merge = (base: Policy, mine: Policy, theirs: Policy) =>
+    choice.merge(abc, base, mine, theirs, NOW);
+
+  test('both changes stay, per account and per single setting', () => {
+    const mine = { ...without('b'), idle_poll_minutes: 30 };
+    const theirs = {
+      ...choice.leave(abc, PLAIN, 'acc_c', FRIDAY, NOW),
+      min_five_hour_left_percent: 5,
+      switching: { ...PLAIN.switching, move_after_idle_hours: 3 },
+    };
+    const both = merge(PLAIN, mine, theirs);
+    expect(uses(both)).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: false },
+      acc_c: { in_use: false, back_at: '2026-12-25T16:00:00Z' },
+    });
+    expect([both.idle_poll_minutes, both.min_five_hour_left_percent]).toEqual([30, 5]);
+    expect(both.switching.move_after_idle_hours).toBe(3);
+  });
+
+  test('"use all" turns on what was off here, not what the other page has just switched off', () => {
+    const both = merge(without('b'), PLAIN, without('bc'));
+    expect(uses(both)).toEqual(uses(without('c')));
+  });
+
+  test('a permission to pay the other page has taken back stays gone', () => {
+    const base = { ...PLAIN, claude_extra_usage: [rule('a'), rule('b')] };
+    const mine = { ...base, claude_extra_usage: [rule('a'), rule('b'), rule('c')] };
+    const theirs = { ...PLAIN, claude_extra_usage: [rule('b')] };
+    const payers = merge(base, mine, theirs).claude_extra_usage!;
+    expect(payers.map((r) => r.account_reference)).toEqual(['acc_b', 'acc_c']);
+    expect(merge(base, PLAIN, base).claude_extra_usage).toEqual([]);
+  });
+
+  test('a key taken away here is taken away there', () => {
+    const map = { 'claude:m': [{ provider: 'claude', model: 'n', mode: 'auto' as const }] };
+    const base = { ...PLAIN, fallback_map: map, context_lengths: { m: 5 } };
+    const theirs = { ...base, context_lengths: { m: 5, n: 6 } };
+    const both = merge(base, PLAIN, theirs);
+    expect([both.fallback_map, both.context_lengths]).toEqual([{}, { n: 6 }]);
+  });
+});
+
+/** Numbers that look random and are the same on every run. */
+function* numbers(seed: number) {
+  for (let x = seed; ;) {
+    x = (x * 48271) % 2147483647;
+    yield x / 2147483647;
+  }
+}
+
+test('600 random presses: nobody who is off serves, and the way back is the way there', () => {
+  const random = numbers(20261223);
+  const next = () => random.next().value as number;
+  const pick = <T,>(from: T[]) => from[Math.floor(next() * from.length)];
+  const names = [...'abcdefgh'];
+  const troubles: Partial<AccountFacts>[] = [
+    {},
+    {},
+    {},
+    SPENT,
+    SIGNED_OUT,
+    { cannot: { why: 'rest', until: TONIGHT } },
+    { cannot: { why: 'cooling', until: null } },
+  ];
+  let p: Policy = PLAIN;
+  let now = NOW;
+  let left = 0;
+  for (let i = 0; i < 600; i++) {
+    const w = worldWith(names.map((name) => account(name, pick(troubles))));
+    const ref = `acc_${pick(names)}`;
+    const before = p;
+    const press = pick(['only', 'leave', 'leave', 'on', 'all', 'lend', 'others', 'stop', 'drag']);
+    const back = pick([null, now + 3_600_000, now + 90_000_000]);
+    if (press === 'only') p = choice.onlyThis(w, p, ref, now);
+    if (press === 'on') p = choice.turnOn(w, p, ref, now);
+    if (press === 'all') p = choice.everyOne(p, 'claude');
+    if (press === 'lend') p = choice.lend(w, p, [ref], back, now);
+    if (press === 'others' || press === 'stop')
+      p = choice.setWhenUsedUp(w, p, 'claude', press, now);
+    if (press === 'drag') {
+      const order = names.map((name) => `acc_${name}`).sort(() => next() - 0.5);
+      p = choice.laidOut(w, p, 'claude', order.slice(0, 4), order.slice(4), now);
+      expect(order.slice(4)).not.toContain(choice.takersOf(serve(w, p, now))[0]?.reference);
+    }
+    const s = serve(w, p, now);
+    if (press === 'leave') {
+      const a = w.accounts.find((one) => one.reference === ref)!;
+      p = choice.leave(w, p, ref, back, now);
+      expect([i, serve(w, p, now).using.includes(a)]).toEqual([i, false]);
+      left++;
+    }
+    for (const a of choice.takersOf(s)) {
+      expect(choice.unable(a, now)).toBe(false);
+      const use = choice.standing(press === 'leave' ? before : p, a, now);
+      if (use === 'off') expect(s.state).toBe('filling');
+      expect(use).not.toBe('new');
+    }
+    // Written and read again it is the same policy.
+    expect(choice.sameChoice(w, p, JSON.parse(JSON.stringify(p)) as Policy, now)).toBe(true);
+    // Taken back on top of what another page holds, nothing of the press stays.
+    expect(choice.sameChoice(w, choice.merge(w, p, before, p, now), before, now)).toBe(true);
+    now += Math.floor(next() * 1_800_000);
+  }
+  expect(left).toBeGreaterThan(50);
+});
+
+describe('what the snapshot says about an account', () => {
+  const claude = rawSnapshot.providers.claude;
+  const read = (more: object[]): World => {
+    const [first] = claude.credentials;
+    const credentials = more.map((one, i) => ({
+      ...first,
+      id: `${i}.json`,
+      reason: '',
+      unavailable: false,
+      windows: [],
+      ...one,
+    }));
+    const raw = { ...rawSnapshot, providers: { claude: { ...claude, credentials } } };
+    const snapshot = normalizeQuotaPilotSnapshot(raw) as QuotaPilotSnapshot;
+    return choice.worldOf(snapshot, null);
+  };
+  const window = (kind: string, remaining: number, reset_at = '2026-10-05T00:00:00Z') => ({
+    kind,
+    remaining,
+    reset_at,
+    observed_at: '2026-10-03T23:59:00Z',
+  });
+  const cannot = (one: object) => {
+    const [a] = read([one]).accounts;
+    return a.cannot && [a.cannot.why, a.cannot.until && new Date(a.cannot.until).toISOString()];
+  };
+
+  test('why it cannot serve, and until when', () => {
+    expect(cannot({})).toBeNull();
+    expect(cannot({ reason: 'disabled' })).toEqual(['disabled', null]);
+    expect(cannot({ read_failure: 'refused', read_status: 401 })).toEqual(['login', null]);
+    expect(cannot({ read_failure: 'network' })).toBeNull();
+    expect(cannot({ reason: 'cooling down on some model' })).toEqual(['cooling', null]);
+    expect(cannot({ rest: { until: '2026-10-04T00:05:00Z', moments: 2 } })).toEqual([
+      'rest',
+      '2026-10-04T00:05:00.000Z',
+    ]);
+    const five = window('5h', 0, '2026-10-04T02:00:00Z');
+    expect(cannot({ windows: [five] })).toEqual(['5h', '2026-10-04T02:00:00.000Z']);
+    // Both have to reset, so the later one counts; one model's own week stops nobody.
+    expect(cannot({ windows: [five, window('7d', 0)] })).toEqual([
+      '7d',
+      '2026-10-05T00:00:00.000Z',
+    ]);
+    expect(cannot({ windows: [window('7d_fable', 0)] })).toBeNull();
+    expect(cannot({ windows: [{ ...five, stale: true }] })).toBeNull();
+  });
+
+  test('two sign-ins of one account are one, and one that works is enough', () => {
+    const { accounts } = read([
+      { reason: 'disabled', sessions: 1, reference: 'acc_a' },
+      { same_as: '0.json', sessions: 2 },
+    ]);
+    expect(accounts).toHaveLength(1);
+    expect([accounts[0].sessions, accounts[0].cannot]).toEqual([3, null]);
+  });
+
+  test('extra usage: on, off, reached, and not known', () => {
+    const extra = (reason_code: string, enabled: string, stale = false) =>
+      read([{ extra_usage: { enabled, left: 'some', reason_code, reason: '', stale } }]).accounts[0]
+        .extra;
+    expect(extra('extra_usage_some_left', 'on')).toMatchObject({ on: true, ready: true });
+    expect(extra('extra_usage_some_left', 'on', true)).toMatchObject({ on: true, ready: false });
+    expect(extra('extra_usage_used_up', 'on')).toMatchObject({ spent: true, ready: false });
+    expect(extra('extra_usage_off', 'off')).toMatchObject({ on: false });
+    expect(extra('extra_usage_absent', 'unknown')).toMatchObject({ on: false });
+    expect(extra('extra_usage_unread', 'unknown')).toBeNull();
+  });
+});

@@ -1,0 +1,712 @@
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test';
+import {
+  everyOne,
+  leave,
+  onlyThis,
+  comeBack,
+  orderBy,
+  type Policy,
+} from '@/features/quota/accountChoice';
+import { createSettingsStore, type SettingsStore } from '@/features/quota/settingsStore';
+import { quotaPilotApi } from '@/services/api';
+import { submitKey } from '@/services/api/client';
+import { FRIDAY, NOW, PLAIN, rule, without } from './fixtures/accountChoice';
+
+// These wait on real timers, which a loaded machine runs late.
+setDefaultTimeout(30_000);
+
+const root = '/v8/management/config/plugins/configs/quota-pilot';
+const realFetch = globalThis.fetch;
+const digest = (value: unknown) => Bun.hash(JSON.stringify(value)).toString(16).padStart(64, '0');
+const problem = { path: 'policy.idle_poll_minutes', code: 'out_of_range' };
+
+/** The proxy with its file, and the plugin that takes the file `lag` after a write. */
+let file: Policy;
+let running: Policy;
+let tag: string;
+let load: number;
+let boot: string;
+let server: string;
+let rejection: typeof problem | null;
+let writes: Policy[];
+let lag: number | null;
+/** What happens to the next writes, one entry each; 'ok' after the last. */
+let fates: ('ok' | 'failing' | 'dropped' | 'lost' | 'blocked' | 'refused' | (() => void))[];
+/** No answer to anything. */
+let dead: boolean;
+let invalid: boolean;
+let spent: string[];
+let generated: number;
+let store: SettingsStore;
+const names = ['a', 'b', 'c'];
+
+const deliver = () => {
+  load++;
+  running = file;
+  rejection = null;
+};
+/** Another page, or a hand in the file. */
+const elsewhere = (policy: Policy) => {
+  file = policy;
+  tag = `"elsewhere-${Math.random()}"`;
+  deliver();
+};
+
+const answer = async (path: string, init: RequestInit): Promise<Response> => {
+  if (dead) throw new TypeError('Failed to fetch');
+  const headers = { ETag: tag, 'X-CPA-SERVER-ID': server };
+  if (path === root && init.method === 'GET')
+    return Response.json({ enabled: true, policy: file }, { headers });
+  if (init.method === 'PUT') {
+    const wanted = JSON.parse(String(init.body)) as Policy;
+    writes.push(wanted);
+    const fate = fates.shift() ?? 'ok';
+    if (typeof fate === 'function') fate();
+    if (fate === 'blocked') return new Response(null, { status: 403 });
+    if (fate === 'failing') return Response.json({ error: 'write failed' }, { status: 500 });
+    if (fate === 'dropped') throw new TypeError('Failed to fetch');
+    if (new Headers(init.headers).get('If-Match') !== tag)
+      return Response.json({ error: 'precondition_failed' }, { status: 412 });
+    file = wanted;
+    tag = `"revision-${writes.length}"`;
+    const taken = tag;
+    if (fate === 'refused')
+      setTimeout(() => {
+        load++;
+        rejection = problem;
+      }, 5);
+    else if (lag !== null) setTimeout(() => taken === tag && deliver(), lag);
+    if (fate === 'lost') throw new TypeError('Failed to fetch');
+    return Response.json({ status: 'ok' }, { headers: { ...headers, ETag: tag } });
+  }
+  if (path.endsWith('/schema'))
+    return Response.json(
+      {
+        active: {
+          digest: digest(running),
+          load,
+          effective: running,
+          rejection,
+          file: rejection ? file : null,
+        },
+        defaults: { policy: PLAIN },
+        server: { boot_id: boot },
+        capabilities: { options: { claude_extra_usage: true } },
+      },
+      { headers }
+    );
+  if (path.endsWith('/validate')) {
+    const { policy } = JSON.parse(String(init.body));
+    if (invalid || policy.idle_poll_minutes < 1)
+      return Response.json({ valid: false, warnings: [], errors: [problem] }, { status: 422 });
+    return Response.json({ valid: true, digest: digest(policy), effective: policy, errors: [] });
+  }
+  if (path.includes('/quota-pilot/snapshot'))
+    return Response.json({
+      schema_version: 1,
+      boot_id: boot,
+      sequence: ++generated,
+      generated_at: new Date(NOW + generated * 1000).toISOString(),
+      policy: { digest: digest(running), load, ...(rejection && { rejection }) },
+      providers: {
+        claude: {
+          health: 'healthy',
+          models: ['claude-fable-5-2'],
+          credentials: names.map((name, i) => ({
+            id: `${name}.json`,
+            label: `${name}•••`,
+            order: i + 1,
+            tier: 1,
+            sessions: 1,
+            windows: [
+              {
+                kind: '7d',
+                remaining: spent.includes(name) ? 0 : 0.5,
+                reset_at: `2026-12-${26 + i}T09:00:00Z`,
+              },
+            ],
+          })),
+        },
+      },
+    });
+  throw new Error(`unexpected request ${path}`);
+};
+
+beforeEach(async () => {
+  submitKey('test-key');
+  file = running = PLAIN;
+  [tag, load, boot, server] = ['"a"', 1, 'boot', 'test'];
+  rejection = null;
+  writes = [];
+  [lag, fates, dead, invalid, spent, generated] = [5, [], false, false, [], 0];
+  globalThis.fetch = answer as typeof fetch;
+  // The parser learns references with ticket 03. Until then the test puts them in.
+  const real = quotaPilotApi.getSnapshot;
+  spyOn(quotaPilotApi, 'getSnapshot').mockImplementation(async (ledger) => {
+    const snapshot = await real.call(quotaPilotApi, ledger);
+    for (const cred of snapshot.providers.claude.credentials)
+      Object.assign(cred, { reference: `acc_${cred.id[0]}` });
+    return snapshot;
+  });
+});
+afterEach(() => {
+  store?.close();
+  (quotaPilotApi.getSnapshot as unknown as { mockRestore: () => void }).mockRestore();
+  globalThis.fetch = realFetch;
+});
+
+const get = () => store.get();
+const look = async () => store.see(await quotaPilotApi.getSnapshot(true));
+/** Waits for what the page shows, and says what it shows if that never comes. */
+const until = async (what: () => boolean, limit = 12_000) => {
+  const end = Date.now() + limit;
+  while (!what() && Date.now() < end) await Bun.sleep(5);
+  if (!what()) throw new Error(`waited for ${what}: ${JSON.stringify(get())}`);
+};
+const told = (kind: string) => until(() => get().note?.kind === kind && !get().writing);
+async function open(checks = Array<number>(12).fill(20)) {
+  store = createSettingsStore({ now: () => NOW, checks });
+  await look();
+  await store.load();
+  expect(get().status).toBe('ready');
+}
+const world = () => get().world!;
+const is = () => get().policy!;
+const off = (...refs: string[]) => {
+  let next = is();
+  for (const ref of refs) next = leave(world(), next, `acc_${ref}`, null, NOW);
+  return next;
+};
+const poll = (idle_poll_minutes: number): Policy => ({ ...is(), idle_poll_minutes });
+const uses = (p: Policy | null) =>
+  Object.entries(p?.accounts_in_use?.claude?.accounts ?? {})
+    .filter(([, use]) => !use.in_use)
+    .map(([ref]) => ref.slice(-1))
+    .join('');
+
+describe('saving', () => {
+  test('a change shows at once, and the message waits until the plugin runs it', async () => {
+    lag = null;
+    await open();
+    expect(store.change(off('b'), 'acc_b')).toBe('counts');
+    expect([uses(is()), get().writing, get().note]).toEqual(['b', true, null]);
+    await until(() => writes.length === 1);
+    await Bun.sleep(80);
+    expect([get().writing, get().note]).toEqual([true, null]);
+    deliver();
+    await told('done');
+    const note = get().note!;
+    expect([uses(note.from), uses(note.to), note.offers, note.left]).toEqual([
+      '',
+      'b',
+      'undo',
+      'acc_b',
+    ]);
+    // Where new sessions start is the plugin's own answer to this policy.
+    expect(note.world!.ran).toEqual(running);
+    expect(uses(file)).toBe('b');
+  });
+
+  test('three quick presses are two writes, the second with the newest state', async () => {
+    await open();
+    store.change(poll(20));
+    store.change(poll(30));
+    store.change(poll(40));
+    await told('done');
+    expect(writes.map((p) => p.idle_poll_minutes)).toEqual([20, 40]);
+    expect(running.idle_poll_minutes).toBe(40);
+    // Each press is its own step.
+    store.undo();
+    await until(() => running.idle_poll_minutes === 30);
+  });
+
+  test('a press that changes nothing writes nothing', async () => {
+    await open();
+    expect(store.change(everyOne(is(), 'claude'))).toBe('same');
+    expect(store.change({ ...is(), accounts_in_use: {} })).toBe('same');
+    expect(writes).toEqual([]);
+  });
+
+  test('the first checks come soon after the write', async () => {
+    await open([150, 150, 750]);
+    const start = Date.now();
+    store.change(poll(20));
+    await told('done');
+    expect(Date.now() - start).toBeLessThan(700);
+  });
+
+  test('without the accounts a change still counts, and nothing is claimed about them', async () => {
+    store = createSettingsStore({ now: () => NOW, checks: [20, 20, 20] });
+    await store.load();
+    const read = quotaPilotApi.getSnapshot as unknown as {
+      mockImplementation: (f: () => Promise<never>) => void;
+    };
+    read.mockImplementation(async () => {
+      throw new Error('unavailable');
+    });
+    store.change(poll(20));
+    await told('done');
+    expect(get().note!.world).toBeNull();
+  });
+
+  test('the browser asks before it leaves only while a write is under way', async () => {
+    const calls: string[] = [];
+    const page = {
+      addEventListener: (name: string) => calls.push(`+${name}`),
+      removeEventListener: (name: string) => calls.push(`-${name}`),
+    };
+    (globalThis as { window?: unknown }).window = page;
+    try {
+      await open();
+      expect(calls).toEqual([]);
+      store.change(poll(20));
+      expect(calls).toEqual(['+beforeunload']);
+      await told('done');
+      expect(calls).toEqual(['+beforeunload', '-beforeunload']);
+    } finally {
+      delete (globalThis as { window?: unknown }).window;
+    }
+  });
+});
+
+describe('when it could not be saved', () => {
+  test('failed: no answer, the page goes back, and "Try again" does it once more', async () => {
+    await open();
+    dead = true;
+    store.change(off('b'), 'acc_b');
+    await told('failed');
+    expect([uses(is()), get().before, get().note!.offers]).toEqual(['', null, 'again']);
+    expect([writes.length, file]).toEqual([0, PLAIN]);
+    dead = false;
+    store.retry();
+    await told('done');
+    expect([uses(running), get().note!.left]).toEqual(['b', 'acc_b']);
+    store.undo();
+    await told('undone');
+    expect(uses(running)).toBe('');
+  });
+
+  test('what waited behind a failed write comes back with "Try again", as its own step', async () => {
+    await open();
+    fates = ['failing'];
+    store.change(poll(20));
+    store.change(poll(30));
+    await told('not_saved');
+    expect([is().idle_poll_minutes, get().before]).toEqual([10, null]);
+    store.retry();
+    await told('done');
+    expect(running.idle_poll_minutes).toBe(30);
+    store.undo();
+    await until(() => running.idle_poll_minutes === 20);
+  });
+
+  for (const fate of ['failing', 'dropped'] as const)
+    test(`not_saved: ${fate}, the file is unchanged`, async () => {
+      await open();
+      fates = [fate];
+      store.change(poll(20));
+      await told('not_saved');
+      expect([is().idle_poll_minutes, get().note!.offers]).toEqual([10, 'again']);
+      expect(file).toEqual(PLAIN);
+      store.retry();
+      await told('done');
+      expect(running.idle_poll_minutes).toBe(20);
+    });
+
+  test('refused: the page goes back and offers no second try', async () => {
+    await open();
+    fates = ['blocked'];
+    store.change(poll(20));
+    await told('refused');
+    expect([is().idle_poll_minutes, get().note!.offers]).toEqual([10, null]);
+    store.retry();
+    expect(writes).toHaveLength(1);
+  });
+
+  test('a lost answer is no failure when the file holds the change', async () => {
+    await open();
+    fates = ['lost'];
+    store.change(poll(20));
+    await told('done');
+    expect(writes).toHaveLength(1);
+  });
+
+  test('unconfirmed: the change stays, and "Check again" only looks', async () => {
+    lag = null;
+    await open([10, 10, 10]);
+    store.change(poll(20));
+    await told('unconfirmed');
+    expect([is().idle_poll_minutes, get().note!.offers]).toEqual([20, 'check']);
+    store.recheck();
+    await until(() => !get().writing);
+    expect(get().note!.kind).toBe('unconfirmed');
+    deliver();
+    store.recheck();
+    await told('done');
+    expect(writes).toHaveLength(1);
+  });
+
+  test('unconfirmed, then the next press: his own change is not called another page', async () => {
+    lag = null;
+    await open([10, 10, 10]);
+    store.change(poll(20));
+    await told('unconfirmed');
+    deliver();
+    lag = 5;
+    store.change(off('b'));
+    await told('done');
+    expect([running.idle_poll_minutes, uses(running), writes.length]).toEqual([20, 'b', 2]);
+  });
+
+  test('sent and then no answer at all: nobody says that nothing was changed', async () => {
+    await open([10, 10, 10]);
+    fates = [() => (dead = true)];
+    lag = null;
+    store.change(poll(20));
+    await told('unconfirmed');
+    expect(is().idle_poll_minutes).toBe(20);
+  });
+
+  test('rejected by the check before the write: nothing is written', async () => {
+    await open();
+    store.change(poll(0));
+    await told('rejected');
+    expect([is().idle_poll_minutes, get().note!.problem]).toEqual([10, problem]);
+    expect(writes).toEqual([]);
+  });
+
+  test('rejected by the plugin: back to what runs, and the next change repairs the file', async () => {
+    await open();
+    fates = ['refused'];
+    store.change(poll(20));
+    await told('rejected');
+    expect([is().idle_poll_minutes, get().note!.problem]).toEqual([10, problem]);
+    expect(get().schema!.active.rejection).toEqual(problem);
+    await look();
+    expect(is().idle_poll_minutes).toBe(10);
+    store.change(poll(30));
+    await told('done');
+    expect([running.idle_poll_minutes, get().schema!.active.rejection]).toEqual([30, null]);
+  });
+
+  test('another proxy: no press counts until he is back on the first one', async () => {
+    await open();
+    server = 'other';
+    store.change(poll(20));
+    await told('other_server');
+    expect([get().locked, is().idle_poll_minutes, writes.length]).toEqual([true, 10, 0]);
+    expect(store.change(poll(30))).toBe('locked');
+    await look();
+    await Bun.sleep(30);
+    expect(get().locked).toBe(true);
+    server = 'test';
+    await look();
+    await until(() => !get().locked);
+    expect(get().note).toBeNull();
+    expect(store.change(poll(30))).toBe('counts');
+    await told('done');
+  });
+});
+
+describe('another page changed something too', () => {
+  test('both changes count, and undo takes back this one only', async () => {
+    await open();
+    elsewhere({ ...PLAIN, min_five_hour_left_percent: 5 });
+    store.change(off('b'));
+    await told('elsewhere');
+    expect([uses(running), running.min_five_hour_left_percent]).toEqual(['b', 5]);
+    expect(get().note!.offers).toBe('undo');
+    store.undo();
+    await told('undone');
+    expect([uses(running), running.min_five_hour_left_percent]).toEqual(['', 5]);
+    // Older steps are gone.
+    expect(get().before).toBeNull();
+  });
+
+  test('older undo steps are gone after it', async () => {
+    await open();
+    store.change(poll(20));
+    await told('done');
+    elsewhere({ ...running, min_five_hour_left_percent: 5 });
+    store.change(off('b'));
+    await told('elsewhere');
+    store.undo();
+    await told('undone');
+    store.undo();
+    expect([is().idle_poll_minutes, get().before]).toEqual([20, null]);
+  });
+
+  test('the write itself can meet the other change', async () => {
+    await open();
+    fates = [() => elsewhere({ ...PLAIN, min_five_hour_left_percent: 5 })];
+    store.change(poll(20));
+    await told('elsewhere');
+    expect([running.idle_poll_minutes, running.min_five_hour_left_percent]).toEqual([20, 5]);
+  });
+
+  test('the same change on both: no undo, for nothing of it was done here', async () => {
+    await open();
+    elsewhere(without('b'));
+    store.change(off('b'));
+    await told('elsewhere');
+    expect([get().note!.offers, get().before, writes.length]).toEqual([null, null, 0]);
+  });
+
+  test('together they would stop Claude: it asks first', async () => {
+    await open();
+    elsewhere(without('bc'));
+    store.change(off('a'));
+    await until(() => !!get().asking);
+    expect(get().asking).toMatchObject({ provider: 'claude', elsewhere: true });
+    expect([uses(is()), get().writing, writes.length]).toEqual(['bc', false, 0]);
+    store.answer(false);
+    expect([uses(is()), get().asking]).toEqual(['bc', null]);
+
+    store.change(off('a'));
+    // Now it is his own press alone that would stop it.
+    expect(get().asking).toMatchObject({ provider: 'claude' });
+    expect(get().asking!.elsewhere).toBeUndefined();
+    store.answer(true);
+    await told('done');
+    expect(uses(running)).toBe('abc');
+  });
+
+  test('only a restart of the proxy is no other page', async () => {
+    await open();
+    store.change(poll(20));
+    await told('done');
+    boot = 'next';
+    load = 1;
+    store.change(poll(30));
+    await told('done');
+    store.undo();
+    await until(() => running.idle_poll_minutes === 20);
+    store.undo();
+    await until(() => running.idle_poll_minutes === 10);
+  });
+
+  test('a second conflict in a row gives up, shows the file and keeps the change', async () => {
+    await open();
+    const theirs = (percent: number) => () =>
+      elsewhere({ ...PLAIN, min_five_hour_left_percent: percent });
+    fates = [theirs(5), theirs(6)];
+    store.change(poll(20));
+    await told('conflict');
+    expect([is().idle_poll_minutes, is().min_five_hour_left_percent]).toEqual([10, 6]);
+    expect(get().note!.offers).toBe('again');
+    store.retry();
+    await told('done');
+    expect([running.idle_poll_minutes, running.min_five_hour_left_percent]).toEqual([20, 6]);
+  });
+
+  test('seen in a snapshot: the page follows, and an open question goes on top of it', async () => {
+    await open();
+    store.change(poll(20));
+    await told('done');
+    expect(store.change(off('a', 'b', 'c'))).toBe('asks');
+    elsewhere({ ...running, min_five_hour_left_percent: 5 });
+    await look();
+    await until(() => is().min_five_hour_left_percent === 5);
+    expect([get().before, get().note]).toEqual([null, null]);
+    store.answer(true);
+    await told('done');
+    expect([uses(running), running.min_five_hour_left_percent]).toEqual(['abc', 5]);
+  });
+});
+
+describe('a change that would stop a provider', () => {
+  test('asks before anything is written', async () => {
+    spent = ['b', 'c'];
+    await open();
+    expect(store.change(off('a'))).toBe('asks');
+    expect([uses(is()), writes.length, get().writing]).toEqual(['', 0, false]);
+    store.answer(false);
+    expect([get().asking, writes.length]).toEqual([null, 0]);
+    store.change(off('a'), 'acc_a');
+    store.answer(true);
+    await told('done');
+    expect([uses(running), get().note!.left]).toEqual(['a', 'acc_a']);
+  });
+
+  test('a yes after a failed write does not bring back what was not saved', async () => {
+    await open();
+    fates = ['failing'];
+    store.change(poll(20));
+    store.change(off('a', 'b', 'c'));
+    expect(get().asking).not.toBeNull();
+    await told('not_saved');
+    store.answer(true);
+    await told('done');
+    expect([uses(running), running.idle_poll_minutes]).toEqual(['abc', 10]);
+  });
+});
+
+describe('undo', () => {
+  test('20 steps, the newest first, and no more', async () => {
+    await open([5, 5, 5, 5, 5, 5]);
+    for (let i = 11; i <= 33; i++) store.change(poll(i));
+    await told('done');
+    const seen: number[] = [];
+    while (get().before) {
+      store.undo();
+      seen.push(is().idle_poll_minutes);
+    }
+    expect(seen).toEqual(Array.from({ length: 20 }, (_, i) => 32 - i));
+    await until(() => running.idle_poll_minutes === 13);
+  });
+
+  test('a change completed with a day to come back is one step', async () => {
+    await open();
+    store.change(poll(20));
+    await told('done');
+    store.change(off('c'), 'acc_c');
+    await until(() => get().note?.left === 'acc_c');
+    store.amend(comeBack(world(), is(), 'acc_c', FRIDAY, NOW));
+    await until(() => get().note?.kind === 'done' && !get().note?.left);
+    expect(running.accounts_in_use!.claude!.accounts.acc_c).toEqual({
+      in_use: false,
+      back_at: '2026-12-25T16:00:00Z',
+    });
+    expect(uses(get().note!.from)).toBe('');
+    store.undo();
+    await told('undone');
+    expect([uses(running), running.idle_poll_minutes]).toEqual(['', 20]);
+  });
+
+  test('a reminder goes with the way to another provider, and comes back with it', async () => {
+    file = running = { ...PLAIN, transfer: { mode: 'suggest', remind_below_percent: 20 } };
+    await open();
+    store.change({ ...is(), transfer: { ...is().transfer, mode: 'off' } });
+    expect(is().transfer).toEqual({ mode: 'off', remind_below_percent: 0 });
+    await told('done');
+    store.undo();
+    await told('undone');
+    expect(running.transfer).toEqual({ mode: 'suggest', remind_below_percent: 20 });
+  });
+
+  const allowed = { ...PLAIN, claude_extra_usage: [rule('a')] };
+  test('paying never comes back by itself: yes', async () => {
+    file = running = allowed;
+    await open();
+    store.change({ ...is(), claude_extra_usage: [] });
+    await told('done');
+    store.undo();
+    expect(get().consent).toEqual([rule('a')]);
+    expect(writes).toHaveLength(1);
+    store.paid(true);
+    await told('undone');
+    expect(running.claude_extra_usage).toEqual([rule('a')]);
+  });
+
+  test('a no holds for every earlier step, and the rest of the step is taken back', async () => {
+    file = running = allowed;
+    await open();
+    store.change(poll(20));
+    store.change({ ...poll(30), claude_extra_usage: [] });
+    await told('done');
+    store.undo();
+    store.paid(false);
+    await told('undone');
+    expect(get().note!.stay).toBe('free');
+    expect([running.idle_poll_minutes, running.claude_extra_usage ?? []]).toEqual([20, []]);
+    store.undo();
+    expect(get().consent).toBeNull();
+    await until(() => running.idle_poll_minutes === 10);
+    expect(running.claude_extra_usage ?? []).toEqual([]);
+  });
+
+  test('a no to a step that was only paying writes nothing', async () => {
+    file = running = allowed;
+    await open();
+    const manual = rule('a', { manual: true, automatic: false });
+    store.change({ ...is(), claude_extra_usage: [manual] });
+    await told('done');
+    store.undo();
+    store.paid(false);
+    expect([get().note!.kind, get().note!.stay, get().before]).toEqual(['unpaid', 'paid', null]);
+    expect(writes).toHaveLength(1);
+  });
+
+  test('a question about paying goes when another page changes the settings', async () => {
+    file = running = allowed;
+    await open();
+    store.change({ ...is(), claude_extra_usage: [] });
+    await told('done');
+    store.undo();
+    expect(get().consent).not.toBeNull();
+    elsewhere({ ...running, min_five_hour_left_percent: 5 });
+    await look();
+    await until(() => is().min_five_hour_left_percent === 5);
+    expect(get().consent).toBeNull();
+    store.paid(true);
+    store.undo();
+    expect(is().claude_extra_usage ?? []).toEqual([]);
+  });
+});
+
+describe('opening', () => {
+  test('a refused file is shown with its reason, and only a change that repairs it is saved', async () => {
+    file = { ...PLAIN, idle_poll_minutes: 0, min_five_hour_left_percent: 7 };
+    rejection = problem;
+    await open();
+    expect([is().min_five_hour_left_percent, get().note!.kind]).toEqual([7, 'rejected']);
+    store.change(off('b'));
+    await told('rejected');
+    expect([uses(is()), writes.length]).toEqual(['', 0]);
+    store.change(poll(15));
+    await told('done');
+    expect([running.idle_poll_minutes, running.min_five_hour_left_percent]).toEqual([15, 7]);
+  });
+
+  test('a file the plugin has not taken yet is waited for', async () => {
+    file = { ...PLAIN, idle_poll_minutes: 20 };
+    store = createSettingsStore({ now: () => NOW, checks: Array<number>(12).fill(20) });
+    setTimeout(deliver, 50);
+    await store.load();
+    expect([get().status, is().idle_poll_minutes]).toEqual(['ready', 20]);
+  });
+
+  test('no answer: unavailable, and a second look helps', async () => {
+    dead = true;
+    store = createSettingsStore({ now: () => NOW });
+    await store.load();
+    expect([get().status, get().failure?.kind]).toEqual(['unavailable', 'unreachable']);
+    expect(store.change(PLAIN)).toBe('locked');
+    dead = false;
+    await store.load();
+    expect(get().status).toBe('ready');
+  });
+
+  test('an account whose time has come says so once', async () => {
+    const back = new Date(NOW + 2500).toISOString();
+    file = running = {
+      ...without('b'),
+      accounts_in_use: {
+        claude: {
+          accounts: { acc_a: { in_use: true }, acc_b: { in_use: false, back_at: back } },
+          when_used_up: 'stop',
+        },
+      },
+    };
+    await open();
+    await look();
+    expect(get().note).toBeNull();
+    await look();
+    expect(get().note).toMatchObject({
+      kind: 'back',
+      back: { reference: 'acc_b', at: NOW + 2500 },
+    });
+    store.hush(get().note!.id);
+    await look();
+    expect(get().note).toBeNull();
+  });
+
+  test('a closed store writes no more', async () => {
+    await open();
+    store.change(onlyThis(world(), is(), 'acc_a', NOW));
+    store.close();
+    await Bun.sleep(60);
+    expect(writes).toEqual([]);
+    expect(store.change(orderBy(PLAIN, 'claude', 'most_left', []))).toBe('locked');
+  });
+});

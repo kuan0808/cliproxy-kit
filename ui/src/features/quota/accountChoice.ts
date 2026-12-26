@@ -204,7 +204,7 @@ const limited = (p: Policy, provider: Provider, now: number) =>
 
 /** `lent`: off, but in use until a time all the same. */
 export type Use = 'on' | 'lent' | 'off' | 'new';
-export function useOf(p: Policy, a: AccountFacts, now: number): Use {
+export function standing(p: Policy, a: AccountFacts, now: number): Use {
   const use = a.reference ? entryOf(p, a.provider)?.accounts[a.reference] : undefined;
   if (!use) return limited(p, a.provider, now) ? 'new' : 'on';
   if (use.in_use || past(use.back_at, now)) return 'on';
@@ -300,11 +300,11 @@ export interface Serving {
 export function serving(w: World, p: Policy, provider: Provider, now: number): Serving {
   const all = ranked(w, p, provider, now);
   const there = (a: AccountFacts) => a.cannot?.why !== 'disabled' && a.cannot?.why !== 'removed';
-  const on = all.filter((a) => there(a) && ['on', 'lent'].includes(useOf(p, a, now)));
+  const on = all.filter((a) => there(a) && ['on', 'lent'].includes(standing(p, a, now)));
   const off = all.filter((a) => !on.includes(a));
   const order = tried(w, p, provider, now).filter((a) => !unable(a, now));
   const able = order.filter((a) => on.includes(a));
-  const others = order.filter((a) => useOf(p, a, now) === 'off');
+  const others = order.filter((a) => standing(p, a, now) === 'off');
   const filling = !able.length && whenUsedUp(p, provider) === 'others' ? others : [];
   const using = all.filter((a) => on.includes(a) || filling.includes(a));
   const [spent] = on
@@ -350,14 +350,17 @@ export function unpaidOf(w: World, p: Policy, reference: string, now: number): U
   if (why === 'disabled' || why === 'login') return why;
   if (why === 'removed') return 'off';
   const s = serving(w, p, a.provider, now);
-  if (useOf(p, a, now) === 'lent' || s.filling.includes(a)) return 'lent';
+  if (standing(p, a, now) === 'lent' || s.filling.includes(a)) return 'lent';
   if (!s.on.includes(a)) return 'off';
   return a.extra && !a.extra.on ? 'gone' : a.extra?.spent ? 'spent' : null;
 }
 export const pays = (w: World, p: Policy, rule: PayerRule, now: number) =>
   payMode(rule) !== null && !unpaidOf(w, p, rule.account_reference, now);
 
-/** The order accounts pay in: the account order itself, whoever can serve. Not listed, by credential. */
+/**
+ * The order accounts pay in: the account order itself, whoever can serve. In his own list the ones
+ * not listed follow by credential.
+ */
 function payOrder(w: World, p: Policy): AccountFacts[] {
   const { by } = orderOf(p, 'claude');
   const list = listOf(p, 'claude');
@@ -461,11 +464,12 @@ function setUses(
   p: Policy,
   provider: Provider,
   references: string[],
-  use: (was: AccountUse | undefined) => AccountUse,
+  change: (was: AccountUse | undefined) => AccountUse,
   now: number
 ): Policy {
   const next = entry(w, p, provider, now);
-  for (const ref of references) if (ref) next.accounts[ref] = tidyUse(use(next.accounts[ref]), now);
+  for (const ref of references)
+    if (ref) next.accounts[ref] = tidyUse(change(next.accounts[ref]), now);
   return put(p, provider, next);
 }
 
@@ -560,7 +564,7 @@ export function leave(
     return at.spent ? lend(w, stops, refs(at.filling), at.spent.until, now) : stops;
   }
   const stay = before.using.filter((a) => !is(a));
-  const over = stay.filter((a) => useOf(p, a, now) === 'lent' || before.filling.includes(a));
+  const over = stay.filter((a) => standing(p, a, now) === 'lent' || before.filling.includes(a));
   return over.length && over.length === stay.length ? lend(w, next, refs(over), back, now) : next;
 }
 
@@ -618,7 +622,7 @@ export function laidOut(
 function meaning(w: World, p: Policy, now: number): PolicyInput {
   let next = p;
   for (const provider of PROVIDERS) {
-    if (entryOf(p, provider)) next = put(next, provider, entry(w, next, provider, now));
+    next = put(next, provider, entryOf(p, provider) ? entry(w, next, provider, now) : null);
     if (orderOf(p, provider).by === 'reset_first')
       next = orderBy(next, provider, 'reset_first', []);
   }
@@ -657,9 +661,11 @@ export function merge(w: World, base: Policy, mine: Policy, theirs: Policy, now:
     if (m === undefined) delete into[key];
     else into[key] = m;
   };
-  const { accounts_in_use: _, claude_extra_usage: __, ...settings } = mine;
+  type Setting = Exclude<keyof Policy, 'accounts_in_use' | 'claude_extra_usage'>;
   let next = structuredClone(theirs);
-  for (const key of Object.keys(settings) as (keyof typeof settings)[]) {
+  for (const key of Object.keys(mine) as Setting[]) {
+    // These two have their own way below.
+    if (['accounts_in_use', 'claude_extra_usage'].includes(key)) continue;
     const [b, m] = [base[key], mine[key]];
     if (typeof m !== 'object') replace(next, key, b, m);
     else
