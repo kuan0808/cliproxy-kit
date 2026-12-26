@@ -1,0 +1,605 @@
+/**
+ * The settings of one visit. A change counts at once: the page shows it, the write follows, and
+ * once the plugin runs it a message says what it did. One press takes it back.
+ *
+ * One store per sign-in; `close` ends it. Rules: accountChoice.ts. Words: settingsWords.ts.
+ */
+
+import { useSyncExternalStore } from 'react';
+import { ApiError, failureOf, quotaPilotApi, type ReadFailure } from '@/services/api';
+import type { QuotaPilotPolicyProblem, QuotaPilotPolicySchema, QuotaPilotSnapshot } from '@/types';
+import type { PayerRule } from '@/types/policy.gen';
+import {
+  accountsOf,
+  backAt,
+  merge,
+  payerRules,
+  payMode,
+  PROVIDERS,
+  sameChoice,
+  sameRule,
+  stops,
+  worldOf,
+  type Policy,
+  type Provider,
+  type World,
+} from './accountChoice';
+import { submission } from './settingsDraft';
+import {
+  checkSave,
+  readRevision,
+  savePolicy,
+  type Revision,
+  type SaveState,
+  type Submission,
+} from './settingsSave';
+
+/** After a write: twice soon, for the plugin takes a file within a moment, then less often. */
+const CHECKS_MS = [150, 150, ...Array<number>(10).fill(750)];
+const STEPS = 20;
+const NOBODY: World = { accounts: [], models: { claude: [], codex: [] }, ran: null };
+
+export type NoteKind =
+  /** What a change did, once the plugin runs it. `elsewhere`: together with another page's. */
+  | 'done'
+  | 'undone'
+  | 'elsewhere'
+  /** An undo that would only have brought paying back, and he said no. */
+  | 'unpaid'
+  /** An account is in use again because its time has come. */
+  | 'back'
+  /** Why a change does not count. */
+  | 'failed'
+  | 'not_saved'
+  | 'conflict'
+  | 'refused'
+  | 'rejected'
+  | 'unconfirmed'
+  | 'other_server';
+
+/** The message under the page. */
+export interface Note {
+  id: number;
+  kind: NoteKind;
+  /** The change the words are made from. */
+  from: Policy;
+  to: Policy;
+  /** The plugin's own answer to it, with the sessions where they were at the press. */
+  world: World | null;
+  /** The button of the message. */
+  offers: 'undo' | 'again' | 'check' | null;
+  /** An account just left out by hand, which can be given a day to come back. */
+  left?: string;
+  /** Paying that an undo did not bring back: none is allowed, or what is allowed stays. */
+  stay?: 'free' | 'paid';
+  back?: { reference: string; at: number };
+  problem?: QuotaPilotPolicyProblem;
+}
+
+export interface SettingsState {
+  status: 'loading' | 'ready' | 'unavailable';
+  /** Why the last read failed. */
+  failure: ReadFailure | null;
+  /** What runs and whether the file is refused (`active.rejection`): then nobody pays. */
+  schema: QuotaPilotPolicySchema | null;
+  /** What the page shows: his newest change, saved or not. */
+  policy: Policy | null;
+  /** The accounts as last read; null before. */
+  world: World | null;
+  /** A write is under way, or the plugin has not taken it yet. The browser asks before it leaves. */
+  writing: boolean;
+  /** Another proxy answers: no press counts until the first one is back. */
+  locked: boolean;
+  note: Note | null;
+  /** The policy that one undo brings back, kept after the message has gone. */
+  before: Policy | null;
+  /**
+   * A change that would stop a provider, waiting for a yes. `elsewhere`: only because another page
+   * changed something too.
+   */
+  asking: { next: Policy; provider: Provider; elsewhere?: boolean; left?: string } | null;
+  /** Paying that an undo would bring back. It costs money, so it asks again. */
+  consent: PayerRule[] | null;
+}
+
+/** A change whose message waits for the plugin. */
+interface Step {
+  kind: 'done' | 'undone' | 'elsewhere';
+  from: Policy;
+  sessions: Map<string, number>;
+  left?: string;
+  stay?: Note['stay'];
+}
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const baseOf = ({ schema }: Revision) => (schema.active.file ?? schema.active.effective!) as Policy;
+const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+
+export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {}) {
+  let state: SettingsState = {
+    status: 'loading',
+    failure: null,
+    schema: null,
+    policy: null,
+    world: null,
+    writing: false,
+    locked: false,
+    note: null,
+    before: null,
+    asking: null,
+    consent: null,
+  };
+  const listeners = new Set<() => void>();
+  let closed = false;
+  /** Reading or writing the file. One at a time. */
+  let busy = false;
+  let count = 0;
+
+  let revision: Revision | null = null;
+  /** What the file holds, or what runs when his own change was refused, and its undo steps. */
+  let filed: Policy;
+  let filedPast: Policy[] = [];
+  /** Every state of this visit that can come back, the last one on top. */
+  let past: Policy[] = [];
+  let news: Step | null = null;
+  /** What is being written. With `sent` it may be in the file, and only the file can tell. */
+  let flight: { policy: Policy; past: Policy[]; sent: Submission | null } | null = null;
+  /** The change a failure took off the page, for one more try. */
+  let redo: { base: Policy; to: Policy; past: Policy[]; news: Step | null } | null = null;
+  let last: QuotaPilotSnapshot | null = null;
+
+  const set = (patch: Partial<SettingsState>) => {
+    if (closed) return;
+    const { writing } = state;
+    state = { ...state, ...patch };
+    if (state.writing !== writing && typeof window !== 'undefined')
+      window[state.writing ? 'addEventListener' : 'removeEventListener']('beforeunload', warn);
+    listeners.forEach((listener) => listener());
+  };
+  const world = () => state.world ?? NOBODY;
+  const same = (a: Policy, b: Policy) => sameChoice(world(), a, b, now());
+  /** Without the accounts nobody can tell, so nothing is claimed. */
+  const stopped = (from: Policy, to: Policy) =>
+    state.world ? stops(state.world, from, to, now()) : null;
+  const top = () => past[past.length - 1] ?? null;
+  /** A step that would change nothing any more is no step. */
+  const trimmed = (steps: Policy[], policy: Policy) => {
+    let end = steps.length;
+    while (end > 0 && same(steps[end - 1], policy)) end--;
+    return steps.slice(Math.max(0, end - STEPS), end);
+  };
+  const sessions = () => new Map(world().accounts.map((a) => [a.id, a.sessions]));
+  const say = (kind: NoteKind, more: Partial<Note> = {}): Note => ({
+    id: ++count,
+    kind,
+    from: filed,
+    to: filed,
+    world: state.world,
+    offers: null,
+    ...more,
+  });
+
+  // ---------- writing ----------
+
+  /** Looks until the plugin runs it, refuses it, or nobody can tell. */
+  async function follow(sent: Submission): Promise<SaveState> {
+    let result: SaveState = { phase: 'unconfirmed', sent };
+    for (const ms of checks) {
+      await wait(ms);
+      if (closed) break;
+      result = await checkSave('sent' in result ? result.sent : sent);
+      if (!('sent' in result)) return result;
+    }
+    return { phase: 'unconfirmed', sent: 'sent' in result ? result.sent : sent };
+  }
+
+  async function send(policy: Policy): Promise<SaveState | { invalid: QuotaPilotPolicyProblem }> {
+    const input = submission(policy);
+    try {
+      const verdict = await quotaPilotApi.validatePolicy(input);
+      if (!verdict.valid) return { invalid: verdict.errors[0] ?? { path: 'policy', code: '' } };
+      return await savePolicy(revision!, input, verdict.digest, () => !closed);
+    } catch (error) {
+      if (error instanceof ApiError && [401, 403].includes(error.status))
+        return { phase: 'refused' };
+      return { phase: 'failed', failure: failureOf(error) };
+    }
+  }
+
+  /** The file as it is now, once the plugin has taken it. */
+  async function reread(): Promise<Revision> {
+    const read = await readRevision();
+    if (!read.pending) return read;
+    const result = await follow(read.pending);
+    if ('revision' in result) return result.revision;
+    throw new DOMException('The proxy has not taken its settings file', 'TimeoutError');
+  }
+
+  /** Back to what the file holds. Nothing is lost: with `again` one press does it once more. */
+  function giveBack(kind: NoteKind, more: Partial<Note> = {}) {
+    redo = more.offers === 'again' ? { base: filed, to: state.policy!, past, news } : null;
+    const note = say(kind, { to: state.policy!, left: news?.left, ...more });
+    news = flight = null;
+    past = filedPast;
+    set({ policy: filed, before: top(), writing: false, note });
+  }
+
+  function doubt() {
+    set({ writing: false, note: say('unconfirmed', { to: state.policy!, offers: 'check' }) });
+  }
+
+  function lock() {
+    if (!flight?.sent) giveBack('other_server');
+    else set({ writing: false, note: say('other_server', { to: state.policy! }) });
+    set({ locked: true, asking: null, consent: null });
+  }
+
+  /**
+   * The file holds something else than this page knew. What he changed here goes on top of it.
+   * False when that needs his answer first.
+   */
+  function rebase(read: Revision): boolean {
+    const [base, mine, theirs] = [filed, state.policy!, baseOf(read)];
+    revision = read;
+    filed = theirs;
+    flight = null;
+    set({ schema: read.schema });
+    // Only the proxy started again, or the same settings were loaded once more.
+    if (same(base, theirs)) return true;
+    const both = merge(world(), base, mine, theirs, now());
+    const provider = stopped(base, mine) ? null : stopped(theirs, both);
+    past = filedPast = [];
+    if (provider) {
+      news = null;
+      const asking = { next: both, provider, elsewhere: true };
+      set({ policy: theirs, before: null, note: null, consent: null, asking });
+      return false;
+    }
+    // Undo takes back this page's part. The other page's part is not his to undo here.
+    past = trimmed([theirs], both);
+    news = { kind: 'elsewhere', from: base, sessions: sessions() };
+    set({ policy: both, before: top(), consent: null });
+    return true;
+  }
+
+  /** Writes until the file holds what the page shows: one write at a time, the newest state only. */
+  async function run() {
+    if (busy || closed || state.locked || !revision) return;
+    busy = true;
+    let conflicts = 0;
+    while (flight || !same(state.policy!, filed)) {
+      set({ writing: true });
+      flight ??= { policy: state.policy!, past, sent: null };
+      const result = flight.sent ? await follow(flight.sent) : await send(flight.policy);
+      if (closed) return;
+      if ('invalid' in result) {
+        giveBack('rejected', { problem: result.invalid });
+        break;
+      }
+      const { phase } = result;
+      if (phase === 'pending' || phase === 'checking') {
+        flight.sent = result.sent;
+        continue;
+      }
+      if (phase === 'applied' || phase === 'idle') {
+        if (phase === 'applied') revision = result.revision;
+        filed = phase === 'applied' ? baseOf(result.revision) : flight.policy;
+        filedPast = flight.past;
+        flight = null;
+        conflicts = 0;
+        set({ schema: revision.schema, ...(same(state.policy!, filed) && { policy: filed }) });
+        continue;
+      }
+      if (phase === 'conflict') {
+        const read = await reread().catch(failureOf);
+        if (closed) return;
+        if ('kind' in read) {
+          if (flight.sent) doubt();
+          else giveBack('failed', { offers: 'again' });
+          break;
+        }
+        if (read.schema.server !== revision.schema.server) {
+          lock();
+          break;
+        }
+        if (++conflicts < 2) {
+          if (rebase(read)) continue;
+          break;
+        }
+        const changed = !same(filed, baseOf(read));
+        giveBack('conflict', { offers: 'again' });
+        revision = read;
+        filed = baseOf(read);
+        if (changed) past = filedPast = [];
+        set({ schema: read.schema, policy: filed, before: top() });
+        break;
+      }
+      // Once something was sent, a refused look says nothing about the file.
+      if (phase === 'unconfirmed' || (phase === 'refused' && flight.sent)) doubt();
+      else if (phase === 'other_server') lock();
+      else if (phase === 'rejected') {
+        // His change is in the file and does not run. The page shows what runs.
+        revision = result.revision;
+        filed = revision.schema.active.effective! as Policy;
+        set({ schema: revision.schema });
+        giveBack('rejected', { problem: result.problem });
+      } else if (phase === 'refused') giveBack('refused');
+      else giveBack(phase === 'not_saved' ? phase : 'failed', { offers: 'again' });
+      break;
+    }
+    busy = false;
+    if (flight || state.locked) return;
+    set({ writing: false });
+    if (news) await tell(news);
+  }
+
+  /** The message, once the plugin has said how it picks now. A newer press has its own. */
+  async function tell(step: Step) {
+    const { rejection } = revision!.schema.active;
+    if (rejection) {
+      news = null;
+      set({ note: say('rejected', { problem: rejection }) });
+      return;
+    }
+    const snapshot = await quotaPilotApi.getSnapshot(true).catch(() => null);
+    if (closed || news !== step) return;
+    if (snapshot) see(snapshot);
+    news = null;
+    const { kind, from, left, stay } = step;
+    const accounts = world().accounts.map((a) => ({
+      ...a,
+      sessions: step.sessions.get(a.id) ?? a.sessions,
+    }));
+    const offers = kind !== 'undone' && top() ? 'undo' : null;
+    const told = state.world && { ...state.world, accounts };
+    set({ note: say(kind, { from, to: state.policy!, left, stay, offers, world: told }) });
+  }
+
+  // ---------- reading ----------
+
+  /** Reads the file: at the start, and when something else than this page has changed it. */
+  async function load() {
+    if (busy || closed) return;
+    busy = true;
+    const read = await reread().catch(failureOf);
+    busy = false;
+    if (closed) return;
+    if ('kind' in read) set({ failure: read, ...(!revision && { status: 'unavailable' }) });
+    else received(read);
+    // What he pressed meanwhile has waited.
+    if (revision && !state.asking?.elsewhere) await run();
+  }
+
+  function received(read: Revision) {
+    if (revision && read.schema.server !== revision.schema.server) {
+      if (!state.locked) lock();
+      return;
+    }
+    const { rejection } = read.schema.active;
+    const known = revision?.schema.active;
+    const { note } = state;
+    const over = state.locked || (note?.kind === 'rejected' && !rejection);
+    set({ failure: null, locked: false, ...(over && { note: null }) });
+    if (flight?.sent) return;
+    if (!revision) {
+      revision = read;
+      filed = baseOf(read);
+      set({ status: 'ready', schema: read.schema, policy: filed });
+      if (last) see(last);
+    } else if (rejection && known?.rejection && revision.tag === read.tag) {
+      // The change of his that was refused is still in the file. What runs stays on the page.
+      revision = read;
+      set({ schema: read.schema });
+      return;
+    } else if (!same(state.policy!, filed)) {
+      rebase(read);
+      return;
+    } else {
+      const theirs = baseOf(read);
+      const { asking } = state;
+      if (!same(filed, theirs)) {
+        past = filedPast = [];
+        const next = asking && merge(world(), filed, asking.next, theirs, now());
+        set({
+          before: null,
+          consent: null,
+          asking: next && { ...asking, next },
+          ...(note?.offers === 'undo' && { note: null }),
+        });
+      }
+      revision = read;
+      filed = theirs;
+      set({ schema: read.schema, policy: filed });
+    }
+    if (rejection) set({ note: say('rejected', { problem: rejection }) });
+  }
+
+  /** Each snapshot the page reads, with `?ledger=1`: only that one tells about extra usage. */
+  function see(snapshot: QuotaPilotSnapshot) {
+    if (closed) return;
+    const restarted = last?.bootId !== snapshot.bootId;
+    if (last && !restarted && snapshot.sequence < last.sequence) return;
+    // A snapshot does not name its proxy, but a look at the file does.
+    if (state.locked) {
+      void load();
+      return;
+    }
+    const since = restarted ? null : last?.generatedAtMs;
+    last = snapshot;
+    if (!revision) {
+      set({ world: worldOf(snapshot, null) });
+      return;
+    }
+    const { active, bootId } = revision.schema;
+    const { policy } = snapshot;
+    const ran = policy?.digest === active.digest ? (active.effective as Policy) : null;
+    set({ world: worldOf(snapshot, ran) });
+    if (busy || flight) return;
+    if (
+      policy &&
+      (!ran ||
+        snapshot.bootId !== bootId ||
+        policy.load !== active.load ||
+        !policy.rejection !== !active.rejection)
+    )
+      void load();
+    else if (ran && since && !news && !state.note) comesBack(ran, since, snapshot.generatedAtMs);
+  }
+
+  /** Who is in use again since the snapshot before, by the plugin's own clock. */
+  function comesBack(ran: Policy, since: number, until: number | null) {
+    for (const provider of PROVIDERS)
+      for (const a of accountsOf(world(), ran, provider)) {
+        const at = backAt(ran, a, since);
+        if (at === null || until === null || at > until) continue;
+        set({ note: say('back', { back: { reference: a.reference, at } }) });
+        return;
+      }
+  }
+
+  // ---------- his presses ----------
+
+  const open = () => state.status === 'ready' && !state.locked && !closed;
+
+  function take(
+    wanted: Policy,
+    steps: Policy[],
+    step: Pick<Step, 'kind' | 'left' | 'stay'> & { from?: Policy }
+  ) {
+    const { mode } = wanted.transfer;
+    // The file cannot keep a reminder that this mode does not run, so it goes with it.
+    const next =
+      mode === 'suggest'
+        ? wanted
+        : { ...wanted, transfer: { ...wanted.transfer, remind_below_percent: 0 } };
+    const { kind, left, stay, from = state.policy! } = step;
+    news = { kind, left, stay, from, sessions: sessions() };
+    redo = null;
+    past = trimmed(steps, next);
+    // The last message stays until the next one is true, so nothing flickers in between.
+    const note = state.note?.offers === 'undo' ? state.note : null;
+    set({ policy: next, before: top(), asking: null, consent: null, note });
+    void run();
+  }
+
+  /**
+   * One change. `left` names an account it leaves out by hand. It counts at once, asks first when
+   * it would stop a provider, or changes nothing. `locked`: nothing can be changed now.
+   */
+  function change(next: Policy, left?: string): 'counts' | 'asks' | 'same' | 'locked' {
+    if (!open()) return 'locked';
+    const is = state.policy!;
+    if (same(is, next)) return 'same';
+    const provider = stopped(is, next);
+    if (provider) {
+      set({ asking: { next, provider, left }, consent: null, note: null });
+      return 'asks';
+    }
+    take(next, [...past, is], { kind: 'done', left });
+    return 'counts';
+  }
+
+  return {
+    get: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    load,
+    see,
+    change,
+
+    /** Completes the change the message is about: one message, and one undo for both. */
+    amend: (next: Policy) => {
+      const { note, policy } = state;
+      if (!open() || !note || note.kind !== 'done' || !same(note.to, policy!) || !top())
+        return change(next);
+      if (stopped(policy!, next)) return change(next);
+      take(next, past, { kind: 'done', from: note.from });
+      return 'counts' as const;
+    },
+
+    answer: (yes: boolean) => {
+      const { asking, policy } = state;
+      if (!asking || !open()) return;
+      if (!yes || same(policy!, asking.next)) set({ asking: null });
+      else take(asking.next, [...past, policy!], { kind: 'done', left: asking.left });
+    },
+
+    /** Takes the last change back. A step that would allow more paying than now asks first. */
+    undo: () => {
+      if (!open()) return;
+      const is = state.policy!;
+      past = trimmed(past, is);
+      const to = top();
+      if (!to) {
+        set({ before: null });
+        return;
+      }
+      const more = payerRules(to).filter((rule) => allowsMore(rule, is));
+      if (more.length) set({ consent: more, note: null });
+      else take(to, past, { kind: 'undone' });
+    },
+
+    /** His answer. A no holds for every earlier step too, and the rest of the step is taken back. */
+    paid: (yes: boolean) => {
+      const { consent } = state;
+      if (!consent || !open()) return;
+      const is = state.policy!;
+      const refused = (rule: PayerRule) =>
+        !yes && consent.some((r) => sameRule(r, rule)) && allowsMore(rule, is);
+      past = past.map((p) => {
+        const rules = payerRules(p);
+        if (!rules.some(refused)) return p;
+        const now = (rule: PayerRule) => payerRules(is).filter((r) => sameRule(r, rule));
+        const kept = rules.flatMap((rule) => (refused(rule) ? now(rule) : rule));
+        return { ...p, claude_extra_usage: kept };
+      });
+      const stay = yes ? undefined : payerRules(is).some(payMode) ? 'paid' : 'free';
+      const to = top();
+      if (to && !same(to, is)) {
+        take(to, past, { kind: 'undone', stay });
+        return;
+      }
+      past = trimmed(past, is);
+      set({ consent: null, before: top(), note: say('unpaid', { stay }) });
+    },
+
+    /** The change that did not get through, once more, on top of what the file holds by now. */
+    retry: () => {
+      if (!redo || !open()) return;
+      const { base, to, past: steps, news: step } = redo;
+      const moved = !same(base, filed);
+      const next = moved ? merge(world(), base, to, filed, now()) : to;
+      const from = moved || !step ? filed : step.from;
+      take(next, moved ? [filed] : steps, { ...step, kind: step?.kind ?? 'done', from });
+    },
+
+    /** Looks once more whether a change that was not confirmed is there. It writes nothing. */
+    recheck: () => {
+      if (flight?.sent && open()) void run();
+    },
+
+    hush: (id: number) => {
+      if (state.note?.id === id) set({ note: null });
+    },
+
+    close: () => {
+      set({ writing: false });
+      closed = true;
+      listeners.clear();
+    },
+  };
+}
+
+/** The rule permits something that is not permitted under `p`. */
+function allowsMore(rule: PayerRule, p: Policy) {
+  const is = payerRules(p).find((r) => sameRule(r, rule));
+  return (rule.manual && !is?.manual) || (rule.automatic && !is?.automatic);
+}
+
+export type SettingsStore = ReturnType<typeof createSettingsStore>;
+export const useSettingsState = (store: SettingsStore) =>
+  useSyncExternalStore(store.subscribe, store.get, store.get);

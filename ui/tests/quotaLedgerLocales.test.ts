@@ -14,6 +14,7 @@ const SECTIONS = [
   'quota_ledger',
   'quota_usage',
   'quota_forecast',
+  'quota_choice',
   'quota_settings',
   'quota_management',
 ] as const;
