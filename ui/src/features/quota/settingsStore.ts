@@ -152,7 +152,10 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   let flight: { policy: Policy; past: Policy[]; sent: Submission | null } | null = null;
   /** The change a failure took off the page, for one more try. */
   let redo: { base: Policy; to: Policy; past: Policy[]; news: Step | null } | null = null;
+  /** The newest snapshot of the proxy whose settings these are. */
   let last: QuotaPilotSnapshot | null = null;
+  /** A newer one that may be another proxy's: it counts once the settings are from the same start. */
+  let aside: QuotaPilotSnapshot | null = null;
   /** The references of all accounts there have been in this visit. */
   const seen = new Set<string>();
 
@@ -190,14 +193,24 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     ...more,
   });
 
-  /** What the proxy says it runs. An order read before counts when it was made under just that. */
-  function adopt(read: Revision) {
+  /**
+   * What the proxy says it runs, with the snapshot that waited for it. An order read before counts
+   * when it was made under just that.
+   */
+  function adopt(read: Revision, more: Partial<SettingsState> = {}) {
     revision = read;
     const { schema } = read;
-    const { digest, effective } = schema.active;
-    const ordered = last?.policy?.digest === digest && worldOf(last, effective as Policy);
-    set({ schema, ...(ordered && { world: ordered }) });
+    const fits = aside?.bootId === schema.bootId;
+    if (fits) [last, aside] = [aside, null];
+    const ran = ranBy(last);
+    set({ schema, world: last && (fits || ran ? worldOf(last, ran) : state.world), ...more });
+    if (fits) meet();
   }
+  /** The policy a snapshot was made under, when that is the one that runs. */
+  const ranBy = (snapshot: QuotaPilotSnapshot | null) => {
+    const { digest, effective } = revision!.schema.active;
+    return snapshot?.policy?.digest === digest ? (effective as Policy) : null;
+  };
 
   // ---------- writing ----------
 
@@ -270,8 +283,8 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
    * False when that needs his answer first.
    */
   function rebase(read: Revision): boolean {
-    const [base, mine, theirs] = [filed, state.policy!, baseOf(read)];
     adopt(read);
+    const [base, mine, theirs] = [filed, state.policy!, baseOf(read)];
     filed = theirs;
     flight = null;
     // Only the proxy started again, or the same settings were loaded once more.
@@ -418,10 +431,8 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     set({ failure: null, locked: false, ...(over && { note: null }) });
     if (flight?.sent) return;
     if (!revision) {
-      revision = read;
       filed = baseOf(read);
-      set({ status: 'ready', schema: read.schema, policy: filed });
-      if (last) see(last);
+      adopt(read, { status: 'ready', policy: filed });
     } else if (rejection && known?.rejection && revision.tag === read.tag) {
       // The change of his that was refused is still in the file. What runs stays on the page.
       adopt(read);
@@ -430,12 +441,12 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       rebase(read);
       return;
     } else {
+      adopt(read);
       const theirs = baseOf(read);
       if (!same(filed, theirs)) {
         past = filedPast = [];
         set({ ...asked(theirs), before: null, ...(note?.offers === 'undo' && { note: null }) });
       }
-      adopt(read);
       filed = theirs;
       set({ policy: filed });
     }
@@ -445,32 +456,27 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   /** Each snapshot the page reads, with `?ledger=1`: only that one tells about extra usage. */
   function see(snapshot: QuotaPilotSnapshot) {
     if (closed) return;
-    const restarted = last?.bootId !== snapshot.bootId;
-    if (last && !restarted && snapshot.sequence < last.sequence) return;
-    // A snapshot does not name its proxy, but a look at the file does.
-    if (state.locked) {
-      void load();
-      return;
-    }
-    const since = restarted ? null : last?.generatedAtMs;
-    last = snapshot;
+    const { bootId, sequence, policy } = snapshot;
+    if ([last, aside].some((one) => one?.bootId === bootId && sequence < one.sequence)) return;
     if (!revision) {
+      aside = snapshot;
       set({ world: worldOf(snapshot, null) });
       return;
     }
-    const { active, bootId } = revision.schema;
-    const { policy } = snapshot;
-    const ran = policy?.digest === active.digest ? (active.effective as Policy) : null;
+    // A snapshot does not name its proxy, but a look at the file does.
+    if (state.locked || bootId !== revision.schema.bootId) {
+      aside = snapshot;
+      void load();
+      return;
+    }
+    const since = last?.bootId === bootId ? last.generatedAtMs : null;
+    last = snapshot;
+    const { active } = revision.schema;
+    const ran = ranBy(snapshot);
     set({ world: worldOf(snapshot, ran) });
     meet();
     if (busy || flight) return;
-    if (
-      policy &&
-      (!ran ||
-        snapshot.bootId !== bootId ||
-        policy.load !== active.load ||
-        !policy.rejection !== !active.rejection)
-    )
+    if (policy && (!ran || policy.load !== active.load || !policy.rejection !== !active.rejection))
       void load();
     else if (ran && since && !news && !state.note) comesBack(ran, since, snapshot.generatedAtMs);
   }

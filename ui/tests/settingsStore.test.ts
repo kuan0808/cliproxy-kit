@@ -440,6 +440,105 @@ describe('when it could not be saved', () => {
   });
 });
 
+describe('another proxy at the same address', () => {
+  /** The other one, with accounts of its own. Gives the way back to the first. */
+  const away = () => {
+    const first = { file, running, tag, load, boot, server, names };
+    file = running = PLAIN;
+    [tag, load, boot, server, names] = ['"other"', 1, 'other boot', 'other', ['x', 'y']];
+    return () => ({ file, running, tag, load, boot, server, names } = first);
+  };
+  const shown = () => world().accounts.map((a) => `${a.label[0]}${a.sessions}`);
+  const withoutB = async () => {
+    names = ['a', 'b'];
+    await open();
+    store.change(off('b'));
+    await told('done');
+  };
+  /** Back on the first one: its accounts are there at once, and undo leads to the start. */
+  const undoesAt = async (back: () => void) => {
+    expect([get().locked, shown()]).toEqual([true, ['a1', 'b1']]);
+    back();
+    more = { a: { sessions: 5 } };
+    await look();
+    await until(() => !get().locked);
+    expect(shown()).toEqual(['a5', 'b1']);
+    store.undo();
+    await until(() => !get().writing);
+    expect([get().asking, running.accounts_in_use]).toEqual([null, undefined]);
+  };
+
+  test('seen by a poll: the undo steps stay as they were', async () => {
+    await withoutB();
+    const back = away();
+    await look();
+    await told('other_server');
+    await undoesAt(back);
+  });
+
+  test('met by an undo: the undo steps stay as they were', async () => {
+    await withoutB();
+    const back = away();
+    store.undo();
+    await told('other_server');
+    expect(writes).toHaveLength(1);
+    await undoesAt(back);
+  });
+
+  test('met right after a write: the undo steps stay as they were', async () => {
+    names = ['a', 'b'];
+    await open();
+    let back: (() => void) | null = null;
+    globalThis.fetch = (async (path: string, init: RequestInit) => {
+      if (writes.length && path.includes('/snapshot')) back ??= away();
+      return answer(path, init);
+    }) as typeof fetch;
+    store.change(off('b'));
+    await told('other_server');
+    await undoesAt(back!);
+  });
+
+  test('its accounts go when the settings turn out to be from the first one', async () => {
+    const back = away();
+    store = createSettingsStore({ now: () => NOW, checks: [20, 20, 20] });
+    await look();
+    expect(shown()).toEqual(['x1', 'y1']);
+    back();
+    await store.load();
+    expect([get().status, get().world]).toEqual(['ready', null]);
+    await look();
+    expect(shown()).toEqual(['a1', 'b1', 'c1']);
+  });
+
+  test('a restart is no other proxy: its accounts count, and the undo steps stay', async () => {
+    await withoutB();
+    [boot, load, names] = ['next', 1, ['a', 'b', 'd']];
+    await look();
+    await until(() => shown().length === 3);
+    expect(get().locked).toBe(false);
+    store.undo();
+    await told('undone');
+    expect(running.accounts_in_use!.claude!.accounts).toEqual({
+      acc_a: { in_use: true },
+      acc_b: { in_use: true },
+      acc_d: { in_use: false },
+    });
+  });
+
+  test('a restart after a write nobody confirmed: its accounts and its answer count', async () => {
+    names = ['a', 'b'];
+    lag = null;
+    await open([10, 10, 10]);
+    store.change(poll(20));
+    await told('unconfirmed');
+    deliver();
+    [boot, load, names] = ['next', 1, ['a', 'b', 'c']];
+    await look();
+    await told('done');
+    expect([shown(), writes.length]).toEqual([['a1', 'b1', 'c1'], 1]);
+  });
+});
+
 describe('another page changed something too', () => {
   test('both changes count, and undo takes back this one only', async () => {
     await open();
