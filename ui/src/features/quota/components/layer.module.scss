@@ -1,0 +1,421 @@
+/* ============================================================
+ * One layer for everything that opens: a menu, a sheet at the
+ * side, a question; on a phone each comes from the bottom.
+ * ============================================================ */
+
+@use '../../../styles/mixins' as *;
+
+.layer {
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --press: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  // The panel's own buttons float over the top of the page's frame, 80 px deep at most.
+  --head: calc(var(--page-pad-top, 70px) + 10px);
+
+  position: fixed;
+  inset: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 1px solid var(--border-color);
+  background: var(--floating-surface);
+  color: var(--text-primary);
+  box-shadow: var(--floating-shadow);
+
+  &::backdrop {
+    background: transparent;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.005em;
+  }
+}
+
+.inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bar {
+  display: none;
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+
+  &:active {
+    transform: scale(0.94);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -2px;
+  }
+}
+
+.body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------- a menu beside what was pressed ---------- */
+
+.layer[data-kind='menu'] {
+  width: 292px;
+  max-width: calc(100vw - 16px);
+  max-height: min(560px, calc(100vh - 8px - var(--head)));
+  border-radius: 16px;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 140ms ease-out,
+    transform 160ms var(--ease);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  &[data-closing] {
+    opacity: 0;
+    transform: scale(0.98);
+    transition-duration: 100ms;
+  }
+
+  .top {
+    padding: 10px 8px 4px 16px;
+  }
+
+  .body {
+    padding: 0 6px 6px;
+  }
+
+  &[data-wide] {
+    width: 412px;
+  }
+
+  &[data-plain] {
+    .top {
+      display: none;
+    }
+
+    .body {
+      padding-top: 6px;
+    }
+  }
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+
+  & + & {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-color);
+  }
+
+  > p {
+    margin: 4px 10px 2px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+}
+
+.item {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 1px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+
+  small {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
+
+  &[aria-pressed] {
+    padding-right: 34px;
+  }
+
+  &[data-tone='stop'] {
+    color: var(--warning-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -2px;
+  }
+
+  &:active {
+    background: var(--press);
+  }
+
+  &:disabled {
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: default;
+  }
+}
+
+.tick {
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  transform: translateY(-50%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .layer:not([data-fresh]) :is(.item:not(:disabled), .close):hover {
+    background: var(--press);
+  }
+}
+
+/* ---------- a sheet at the side ---------- */
+
+.layer[data-kind='sheet'] {
+  inset: 0 0 0 auto;
+  width: min(500px, 100vw);
+  height: 100vh;
+  height: 100dvh;
+  border-width: 0 0 0 1px;
+  transition: transform 280ms var(--drawer);
+
+  @starting-style {
+    transform: translateX(100%);
+  }
+
+  &[data-closing] {
+    transform: translateX(100%);
+    transition-duration: 200ms;
+  }
+
+  &::backdrop {
+    background: rgba(20, 18, 15, 0.28);
+    transition: opacity 220ms ease-out;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  &[data-closing]::backdrop {
+    opacity: 0;
+  }
+
+  // Only its own: a menu opened inside a sheet keeps the measures of a menu.
+  > .inner {
+    height: 100%;
+  }
+
+  > .inner > .top {
+    padding: var(--head) 14px 8px 26px;
+
+    h2 {
+      font-size: 20px;
+    }
+  }
+
+  > .inner > .body {
+    flex: 1 1 auto;
+    padding: 6px 26px 96px;
+  }
+}
+
+/* ---------- a question ---------- */
+
+.layer[data-kind='ask'] {
+  inset: 0;
+  width: min(400px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100vh - 2 * var(--head));
+  margin: auto;
+  border-radius: 20px;
+  transition:
+    opacity 160ms ease-out,
+    transform 200ms var(--ease);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  &[data-closing] {
+    opacity: 0;
+  }
+
+  &::backdrop {
+    background: rgba(20, 18, 15, 0.36);
+    transition: opacity 160ms ease-out;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  &[data-closing]::backdrop {
+    opacity: 0;
+  }
+
+  .top {
+    padding: 22px 24px 0;
+  }
+
+  .body {
+    padding: 8px 24px 22px;
+
+    p {
+      margin: 0 0 18px;
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }
+  }
+}
+
+/* ---------- a phone: everything from the bottom ---------- */
+
+@include mobile {
+  .layer[data-kind] {
+    // Over the place a menu was given before the window became a phone's.
+    inset: auto 0 0 !important;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    max-height: calc(100vh - var(--head) - env(safe-area-inset-top));
+    max-height: calc(100dvh - var(--head) - env(safe-area-inset-top));
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: 20px 20px 0 0;
+    opacity: 1;
+    transform: none;
+    transition: transform 300ms var(--drawer);
+
+    @starting-style {
+      opacity: 1;
+      transform: translateY(100%);
+    }
+
+    &[data-closing] {
+      opacity: 1;
+      transform: translateY(100%);
+      transition-duration: 200ms;
+    }
+
+    &::backdrop {
+      background: rgba(20, 18, 15, 0.36);
+      transition: opacity 220ms ease-out;
+
+      @starting-style {
+        opacity: 0;
+      }
+    }
+
+    &[data-closing]::backdrop {
+      opacity: 0;
+    }
+
+    > .inner > .top {
+      position: relative;
+      display: flex;
+      padding: 22px 8px 6px 20px;
+      touch-action: none;
+    }
+
+    > .inner > .body {
+      padding: 0 20px calc(20px + env(safe-area-inset-bottom));
+    }
+  }
+
+  .layer[data-kind='menu'] > .inner > .body {
+    padding-inline: 10px;
+  }
+
+  .layer[data-kind='sheet'] > .inner > .body {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+
+  .bar {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    display: block;
+    width: 36px;
+    height: 5px;
+    margin-left: -18px;
+    border-radius: 3px;
+    background: var(--border-hover);
+  }
+
+  .item {
+    min-height: 48px;
+    font-size: 16px;
+  }
+
+  .close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer[data-kind] {
+    // A finger still pulls it down, so only what moves by itself is gone.
+    transition: opacity 120ms linear !important;
+
+    @starting-style {
+      opacity: 0 !important;
+      transform: none !important;
+    }
+
+    &::backdrop {
+      transition: none !important;
+    }
+  }
+}
