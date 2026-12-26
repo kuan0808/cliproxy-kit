@@ -126,14 +126,7 @@ func Compile(node *yaml.Node) (Revision, []*Problem) {
 	if providers, _ := root["accounts_in_use"].(map[string]any); len(providers) == 0 {
 		delete(root, "accounts_in_use")
 	}
-	// A policy with problems gets no digest, and may hold an empty stand-in the canonical form has
-	// no spelling for.
-	var data []byte
-	if problems == nil {
-		data = canonical(root)
-	} else {
-		data, _ = json.Marshal(root)
-	}
+	data, _ := json.Marshal(root)
 	var e Effective
 	if json.Unmarshal(data, &e) != nil {
 		if problems == nil {
@@ -210,5 +203,5 @@ func Compile(node *yaml.Node) (Revision, []*Problem) {
 	if problems != nil {
 		return Revision{}, problems
 	}
-	return Revision{e, fmt.Sprintf("%x", sha256.Sum256(data))}, nil
+	return Revision{e, fmt.Sprintf("%x", sha256.Sum256(canonical(root)))}, nil
 }
