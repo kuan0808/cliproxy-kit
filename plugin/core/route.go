@@ -19,6 +19,7 @@ var contextFamilies = []struct {
 	{"claude-opus-5", 1000000},
 	{"claude-sonnet-5", 1000000},
 	{"claude-fable-5", 1000000},
+	{"claude-haiku-5", 1000000},
 	{"claude-haiku-4-5", 200000},
 	{"gpt-", 272000},
 }

@@ -100,6 +100,13 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 			order:  map[string][]policy.Target{"claude:claude-fable*": {auto("claude-haiku-4-5"), auto(opus)}},
 			source: "claude:claude-fable*", code: ReplaceChosen,
 			steps: "claude-haiku-4-5 skipped target_unserved, " + opus + " chosen replacement_chosen", model: opus},
+		{name: "Haiku 5.5 is a step like any other",
+			order: map[string][]policy.Target{"claude:claude-fable*": {auto("claude-haiku-5-5")}},
+			adjust: func(s *State, _ *clock, _ *RouteInput) {
+				s.UpdateRegistry(registered(fable, "claude-haiku-5-5"))
+			},
+			source: "claude:claude-fable*", code: ReplaceChosen,
+			steps: "claude-haiku-5-5 chosen replacement_chosen", model: "claude-haiku-5-5"},
 		{name: "a used-up destination is passed over, its own order never read",
 			order: map[string][]policy.Target{"claude:claude-fable*": {auto(opus)}, "claude:claude-opus*": {auto(sonnet)}},
 			adjust: func(s *State, c *clock, _ *RouteInput) {
@@ -186,6 +193,28 @@ func TestEachRequestedModelWalksItsOwnOrderOnce(t *testing.T) {
 				t.Fatalf("route note %q, want %q", note, tc.note)
 			}
 		})
+	}
+}
+
+// A model's context size is the owner's own, exactly named or normalized, before its family's
+// built-in one: Haiku 5.5 has a million tokens, Haiku 4.5 keeps 200,000, an unknown model has none.
+func TestContextLimitOfHaiku(t *testing.T) {
+	own := map[string]int{"claude-haiku-5-5": 300000}
+	for _, tc := range []struct {
+		model string
+		own   map[string]int
+		want  ContextLimit
+	}{
+		{"claude-haiku-5-5", nil, ContextLimit{1000000, "family", "claude-haiku-5"}},
+		{"claude-haiku-5-5[1m]", nil, ContextLimit{1000000, "family", "claude-haiku-5"}},
+		{"claude-haiku-4-5", nil, ContextLimit{200000, "family", "claude-haiku-4-5"}},
+		{"claude-haiku-5-5", own, ContextLimit{300000, "exact", "claude-haiku-5-5"}},
+		{"claude-haiku-5-5[1m]", own, ContextLimit{300000, "normalized", "claude-haiku-5-5"}},
+		{"claude-team-9", nil, ContextLimit{Source: "unknown"}},
+	} {
+		if got := (Config{ContextLengths: tc.own}).ContextLimit(tc.model); got != tc.want {
+			t.Errorf("%s with own sizes %v: %+v, want %+v", tc.model, tc.own, got, tc.want)
+		}
 	}
 }
 
