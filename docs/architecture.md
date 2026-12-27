@@ -2389,8 +2389,8 @@ root:
    `LAB_SCENE=<name>` holds the accounts and the policy of one scene of the settings page, from
    `plugin/testdata/scenes/`: `normal`, `eight` accounts, one off `until` its reset, those in use used
    up (`out`, and `filling` when others take over), `none` in use, the `odd` states, `one` account,
-   `empty`, and one changed `elsewhere`. It writes the scene's `config.yaml`, and for `elsewhere` a
-   `meanwhile.yaml`, into the folder.
+   `empty`, and one changed `elsewhere`; `readme` is the one of the READMEs' pictures. It writes the
+   scene's `config.yaml`, and for `elsewhere` a `meanwhile.yaml`, into the folder.
    `LAB_POLICY=<file>` loads a plugin stanza instead. `LAB_REST=claude` (or `codex`) rests every held account of that
    provider after two failures a minute ago, to see the page when all of them rest.
    `LAB_GOOGLE=1` adds made-up sign-ins of the six Google products (two API keys sharing one
@@ -2414,15 +2414,16 @@ root:
    `{"state":{"language":"en"}}` (or `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}`
    (or `light`) with the browser's colour scheme the same, and any key in `sessionStorage`
    `quota-pilot.managementKey`; reload. For the Ledger, choose `claude-fable-5-2` in the page's
-   model select for the likely pick. For Settings, use the live stand-in with a `LAB_CONFIG` file
-   whose policy is the one it runs, or the page waits for the proxy to load the file; that policy
-   lists a `claude:claude-fable*` replacement.
-5. The READMEs show one card of each view, in both themes: Claude in the Ledger and in the Forecast,
-   Projects and sessions in Usage, and When Fable 5.2 runs out in Settings. Put the card on a
-   540 × 452 CSS px tile of the page's colour, 20 px from the top and the sides, or in the middle
-   when it is shorter. Round the tile by 12 px, give it a 1 px edge, and leave 20 clear px under it.
-   Save `ledger`, `usage`, `forecast` and `settings` as `docs/images/readme/<name>-dark.png` and
-   `-light.png` (or under `docs/images/zh-TW/readme/`).
+   model select for the likely pick. For Settings, use the live stand-in with the `config.yaml` of
+   its scene as `LAB_CONFIG`, or the page waits for the proxy to load the file.
+5. The READMEs show one card of each view, in both themes, with one Claude account left out until
+   its reset (`LAB_SCENE=readme`): Claude in the Ledger and in the Forecast, Projects and sessions
+   in Usage, and the accounts in Settings. Put the card on a 540 × 452 CSS px tile of the page's
+   colour, 20 px from the top and the sides, or in the middle when it is shorter. The tile of
+   Settings is 532 px high, so that it ends between Claude's accounts and Codex's. Round the tile by
+   12 px, give it a 1 px edge, and leave 20 clear px under it. Save `ledger`, `usage`, `forecast`
+   and `settings` as `docs/images/readme/<name>-dark.png` and `-light.png` (or under
+   `docs/images/zh-TW/readme/`).
 6. For `projects.png`, open Usage on Claude at 1100 CSS px, pick the Weekly Fable card and shoot only
    the Projects and sessions card below it.
 

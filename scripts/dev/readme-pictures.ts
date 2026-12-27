@@ -26,28 +26,22 @@ const ROOT = resolve(import.meta.dir, '../..');
 const TO = `${ROOT}/docs/images`;
 const LANGS: Lang[] = ['en', 'zh-TW'];
 const THEMES: Theme[] = ['dark', 'light'];
-/** Each view's card: its tab, the model to choose, and what its heading starts with. */
+/** Each view's card: its tab, the model to choose, what its heading starts with and the height of its
+ *  tile. The one of Settings is higher, so that it ends under Claude's accounts and before Codex. */
 const CARDS = [
-  { view: 'ledger', tab: 'all', model: 'claude-fable-5-2', heading: '^Claude$' },
-  { view: 'usage', tab: 'claude', model: '', heading: '^(Projects and sessions|專案與對話)' },
-  { view: 'forecast', tab: 'claude', model: '', heading: '^Claude$' },
+  { view: 'ledger', tab: 'all', model: 'claude-fable-5-2', heading: '^Claude$', high: 452 },
   {
-    view: 'settings',
+    view: 'usage',
     tab: 'claude',
     model: '',
-    heading: '^(When Fable 5.2 runs out|Fable 5.2 額度用完時)',
+    heading: '^(Projects and sessions|專案與對話)',
+    high: 452,
   },
+  { view: 'forecast', tab: 'claude', model: '', heading: '^Claude$', high: 452 },
+  { view: 'settings', tab: 'claude', model: '', heading: '^Claude$', high: 532 },
 ];
-const POLICY = `plugins:
-  configs:
-    quota-pilot:
-      policy:
-        idle_poll_minutes: 10
-        fallback_map:
-          "claude:claude-fable*":
-            - {provider: claude, model: claude-opus-5-5, mode: auto}
-            - {provider: codex, model: gpt-6.3-astra, mode: ask}
-`;
+/** The stand-in's accounts and policy: a file of plugin/testdata/scenes. */
+const SCENE = 'readme';
 
 if (process.platform !== 'darwin')
   throw new Error('the pictures need macOS: its fonts and sandbox-exec');
@@ -152,7 +146,7 @@ async function standIn(): Promise<string> {
   mkdirSync(out);
   const plugin = Bun.spawn([`${tmp}/stand-in`, '-test.run=^TestStandInLab$', '-test.timeout=0'], {
     cwd: `${ROOT}/plugin`,
-    env: { ...env, LAB_OUT: out, LAB_SERVE: api },
+    env: { ...env, LAB_OUT: out, LAB_SERVE: api, LAB_SCENE: SCENE },
     stdout: 'ignore',
   });
   running.push(plugin);
@@ -166,14 +160,13 @@ async function standIn(): Promise<string> {
   for (const name of readdirSync(out))
     clean(`the stand-in's ${name}`, readFileSync(`${out}/${name}`, 'utf8'));
 
-  await Bun.write(`${tmp}/config.yaml`, POLICY);
   const page = Bun.spawn(['bun', `${ROOT}/scripts/dev/serve-lab.ts`], {
     env: {
       ...env,
       no_proxy: [env.no_proxy || env.NO_PROXY, at.hostname].filter(Boolean).join(','),
       LAB_OUT: out,
       LAB_API: `http://${api}`,
-      LAB_CONFIG: `${tmp}/config.yaml`,
+      LAB_CONFIG: `${out}/config.yaml`,
       PORT: '0',
     },
     stdout: 'pipe',
@@ -219,13 +212,10 @@ async function cards(chrome: Page) {
         const image = await chrome.picture(box);
         // One CSS px is one pixel of the picture here: Chrome sets an image on whole CSS px, and would
         // stretch a card that ends on half of one.
-        await chrome.window(1080, 944, 1, theme);
-        await keep(
-          card.view,
-          lang,
-          theme,
-          (await shoot(chrome, tile(image, under, theme), 944)).png
-        );
+        const height = card.high * 2 + 40;
+        await chrome.window(1080, height, 1, theme);
+        const { png } = await shoot(chrome, tile(image, under, theme, card.high), height);
+        await keep(card.view, lang, theme, png);
       }
 }
 
@@ -241,15 +231,17 @@ function choose(model: string) {
   return true;
 }
 
-/** The card under a heading, with the page's colour under it and its words without their numbers. */
+/** The card under a heading, framed or a plain tray, with the page's colour under it and its words
+ *  without their numbers. */
 function find(heading: string) {
   const seen = (element: HTMLElement) => element.offsetParent && element.children.length < 3;
   const texts = [...document.querySelectorAll<HTMLElement>('h1,h2,h3,h4,legend,strong,span,div')];
   for (const text of texts.filter((t) => seen(t) && new RegExp(heading).test(t.innerText.trim())))
     for (let card: HTMLElement | null = text; card; card = card.parentElement) {
-      const { borderTopWidth, borderTopLeftRadius } = getComputedStyle(card);
+      const { backgroundColor, borderTopWidth, borderTopLeftRadius } = getComputedStyle(card);
       const { x, y, width, height } = card.getBoundingClientRect();
-      if (!parseFloat(borderTopWidth) || parseFloat(borderTopLeftRadius) < 8) continue;
+      const plain = !parseFloat(borderTopWidth) && /^rgba\(.*, 0\)$/.test(backgroundColor);
+      if (plain || parseFloat(borderTopLeftRadius) < 8) continue;
       if (width < 440 || height < 200) continue;
       let under = card.parentElement;
       while (under && /^rgba\(.*, 0\)$/.test(getComputedStyle(under).backgroundColor))
@@ -278,13 +270,14 @@ async function settled(chrome: Page, what: string, heading: string) {
   throw new Error(`${what}: no card under ${heading} settled`);
 }
 
-/** A card, taken at scale 2, on a tile of 540 × 452 CSS px in the page's colour: 20 px from the top and the
- *  sides, or in the middle when it is shorter. The clear 20 px under it are a phone's gap above the text. */
-function tile(card: Buffer, under: string, theme: Theme) {
+/** A card, taken at scale 2, on a tile in the page's colour, 540 CSS px wide and as high as given: 20 px from
+ *  the top and the sides, or in the middle when it is shorter. The clear 20 px under the tile are a phone's
+ *  gap above the text. */
+function tile(card: Buffer, under: string, theme: Theme, high: number) {
   const [width, height] = [card.readUInt32BE(16), card.readUInt32BE(20)]; // as its PNG header says
-  const top = Math.max(40, Math.floor((904 - height) / 2));
+  const top = Math.max(40, Math.floor((high * 2 - height) / 2));
   return `<!doctype html><style>*{margin:0;box-sizing:border-box}${frame(theme, 2)}
-#shot{width:1080px;height:904px;background:${under}}
+#shot{width:1080px;height:${high * 2}px;background:${under}}
 img{position:absolute;left:${(1080 - width) / 2}px;top:${top}px}</style>
 <div id=shot><img src="data:image/png;base64,${card.toString('base64')}"></div>`;
 }

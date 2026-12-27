@@ -96,6 +96,19 @@ Claude Code 的**額度列**主要有三個按鈕：
 
 <br clear="all">
 
+### 決定要用哪些帳號
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/settings-dark.png">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/settings-light.png" alt="設定：Claude 各帳號的剩餘額度和重設時間。兩個正在使用，第三個先不用，等每週額度重設再恢復">
+</picture>
+
+在**設定**關掉一個帳號，就不會再用它。其他帳號用完時也一樣，除非你[讓它接手](docs/panel.zh-TW.md#在管理面板裡)。
+
+它可以在額度重設時自動恢復。拖曳帳號就能排順序。每次修改都會馬上存好，按**復原**就能改回來。
+
+<br clear="all">
+
 ### 看清楚額度用到哪裡
 
 <picture>
@@ -124,18 +137,7 @@ Claude Code 的**額度列**主要有三個按鈕：
 
 ### 模型用完也能繼續工作
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/settings-dark.png">
-  <img align="right" width="400" src="docs/images/zh-TW/readme/settings-light.png" alt="設定：Fable 5.2 用完時自動換成 Opus 5.5，再來由 Claude Code 詢問是否改用 gpt-6.3-astra">
-</picture>
-
-在**設定**列出[替代模型](docs/configuration.zh-TW.md#替代模型)，這份清單預設是空的。
-
-Claude 對話會自動換成下一個 Claude 模型。要送到 Codex 之前，額度列會先問你。
-
-要在 Claude 模型之間替代，還要在 CLIProxyAPI 的 `config.yaml` 設定 `upstream.claude.model-level-cooling: true`。
-
-<br clear="all">
+在**設定**列出[替代模型](docs/configuration.zh-TW.md#替代模型)，這份清單預設是空的。在 CLIProxyAPI 的 `config.yaml` 也設定 `upstream.claude.model-level-cooling: true`，Claude 對話就會自動換成下一個 Claude 模型。要送到 Codex 之前，額度列會先問你。
 
 ## 快速開始
 
@@ -213,7 +215,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 | --- | --- |
 | 插件下沒有頁面 | 啟用 `plugins.enabled` 後重新整理面板。 |
 | 額度列還沒顯示額度 | 用同一把用戶端金鑰經過 proxy 傳送一個請求。 |
-| 設定遭拒 | 修正頁面標出的欄位後再儲存。 |
+| 其他帳號還有額度，卻停了下來 | 那些帳號是關著的。到**設定**打開一個。 |
+| 設定裡的修改又變回原樣 | 沒有存成功，訊息會說明原因。 |
 | 尚未確認設定是否生效 | 按**重新檢查**，不會再次寫入。 |
 
 [所有狀況與排解方式](docs/maintenance.zh-TW.md#疑難排解)

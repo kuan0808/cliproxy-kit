@@ -99,6 +99,21 @@ fails, or after an hour idle.
 
 <br clear="all">
 
+### Choose which accounts are used
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/settings-dark.png">
+  <img align="right" width="400" src="docs/images/readme/settings-light.png" alt="Settings: Claude's accounts with the quota left and when it resets. Two are in use, and the third is switched off until its weekly reset">
+</picture>
+
+An account you switch off in **Settings** is not used, even when the others run out, unless you
+[let it take over](docs/panel.md#in-the-management-panel).
+
+It can come back by itself at its reset. Drag the accounts to set their order. Every change is saved
+at once, and **Undo** takes it back.
+
+<br clear="all">
+
 ### See where your quota went
 
 <picture>
@@ -128,20 +143,10 @@ You pick the pace: from the last hour to the last week.
 
 ### Keep working when a model is used up
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/settings-dark.png">
-  <img align="right" width="400" src="docs/images/readme/settings-light.png" alt="Settings: when Fable 5.2 runs out, Opus 5.5 takes over automatically, then Claude Code asks about gpt-6.3-astra">
-</picture>
-
 List [replacement models](docs/configuration.md#replacement-models) in **Settings**. None are preset.
-
-A Claude session moves to the next Claude model by itself. Before it goes to Codex, the band asks
-you.
-
-Between Claude models, also set `upstream.claude.model-level-cooling: true` in CLIProxyAPI's
-`config.yaml`.
-
-<br clear="all">
+A Claude session moves to the next Claude model by itself, once you also set
+`upstream.claude.model-level-cooling: true` in CLIProxyAPI's `config.yaml`. Before it goes to Codex,
+the band asks you.
 
 ## Quick start
 
@@ -234,7 +239,8 @@ delete any history.
 | --- | --- |
 | No page under Plugins | Enable `plugins.enabled` and refresh the panel. |
 | The band has no quota yet | Send a request through the proxy with the same client key. |
-| Settings shows a rejection | Correct the marked field and save again. |
+| It stopped although other accounts have quota | Those accounts are switched off. Turn one on in **Settings**. |
+| Settings takes a change back | It was not saved. The message says why. |
 | The proxy has not confirmed a save | Press **Check again**. It does not write again. |
 
 [All symptoms and fixes](docs/maintenance.md#troubleshooting)
