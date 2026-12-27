@@ -347,6 +347,8 @@ type CredView struct {
 	UseUntil time.Time `json:"use_until,omitzero"`
 	// Reference names it in the settings, as last verified; management only, left out when it never was.
 	Reference string `json:"reference,omitempty"`
+	// HeldUntil is when the proxy's own hold on it ends, while that is what limits it; management only.
+	HeldUntil time.Time `json:"held_until,omitzero"`
 }
 
 // WindowView is one window as displayed.
@@ -642,6 +644,9 @@ func (s *State) buildLocked(bandRoot, selection string) Snapshot {
 				Unavailable: c.Disabled || r.Blocked, Disabled: c.Disabled, BackAt: r.BackAt, Rest: c.health.view(now),
 				ReadFailure: c.readFailure, ReadStatus: c.readStatus,
 				Reference: s.identities[c.ID].Reference, Use: uses[c.ID].Use, UseUntil: uses[c.ID].Until.UTC()}
+			if r.Code == RankCooling {
+				v.HeldUntil = c.NextRetryAfter.UTC()
+			}
 			v.Windows = s.windowViewsLocked(c, now)
 			v.Credits = s.creditView(c, now)
 			v.Absent = c.absences()
@@ -1080,7 +1085,8 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 }
 
 // maskProviders makes the accounts what a client key may read: opaque ids, no email, no reference, no
-// account the proxy no longer holds, no credits and no other sessions' fallbacks. Who is in use stays.
+// account the proxy no longer holds, no end of the proxy's hold on one, no credits and no other
+// sessions' fallbacks. Who is in use stays.
 func maskProviders(providers map[string]*ProviderView, model string) {
 	scoped := ModelBucket(model)
 	for provider, pv := range providers {
@@ -1094,7 +1100,7 @@ func maskProviders(providers map[string]*ProviderView, model string) {
 			return slices.ContainsFunc(c.Windows, func(w WindowView) bool { return w.Kind == scoped })
 		})
 		for _, c := range pv.Credentials {
-			c.Credits = nil
+			c.Credits, c.HeldUntil = nil, time.Time{}
 			// Keep the actual kind (including the slot), age and coverage together.
 			var limit *WindowView
 			covered := !required || slices.Contains(c.Absent, scoped)

@@ -38,7 +38,7 @@
   updated and forgets the accounts and titles sessions got since. After a crash of the proxy it can
   miss up to a day of changes to sessions, routes and quota readings. The usage log stays whole
   either way.
-- To change routing, open [Settings](configuration.md#policy), preview the pick and press **Save**. Verify the applied result there. No restart is needed.
+- To change routing, open [Settings](configuration.md#configuration). Each change counts at once, and a message says what it did. No restart is needed.
 - **Uninstall:** delete Quota Pilot on the panel's **Plugins** page,
   `claude plugin uninstall quota-band@cliproxy-kit` removes the band, `rm ~/.local/bin/quota-pool`
   and `npx skills remove quota-pool -g` remove the agents' command,
@@ -49,8 +49,8 @@
 
 | You see | Do this |
 | --- | --- |
-| Settings reports a rejection | Correct the named field. The last valid rules stay in effect except for suspended extra usage rules and [which accounts are used](configuration.md#accounts-in-use). Save again to apply the correction. |
-| The save is unconfirmed | Use **Check again**. The page reads the result without resending the write. |
+| Settings reports a rejection | Correct the named field in the file. The last valid rules stay in effect except for suspended extra usage rules and [which accounts are used](configuration.md#accounts-in-use). The proxy loads the correction by itself. |
+| A change is unconfirmed | Use **Check again**. The page reads the result without resending the write. |
 | The store install fails | The panel waits 30 seconds for the download from GitHub: [install by hand](install.md#the-plugin). |
 | The band in the desktop app shows no quota yet | The app's session reports its limits with its first reply. |
 | No Quota Pilot page under Plugins | Refresh the panel, and check `plugins.enabled: true`. |

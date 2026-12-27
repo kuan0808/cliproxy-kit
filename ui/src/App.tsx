@@ -1,7 +1,7 @@
 /**
  * quota-pilot's page in the management panel: the ledger (each account's quota in routing order),
  * the usage report (what each session used) and the forecast (quota left over time, continued at
- * a pace) and Settings (a draft of the account and model orders, previewed and saved), under
+ * a pace) and Settings (which accounts are used and in what order), under
  * one header with provider tabs, a search and a refresh. Without a management key it asks for one.
  */
 
@@ -26,19 +26,22 @@ import { getTypeLabel } from '@/utils/providers';
 import { submitKey, useKeyRefused, useManagementKey } from '@/services/api';
 import { QuotaForecast } from '@/features/quota/components/QuotaForecast';
 import { QuotaLedger } from '@/features/quota/components/QuotaLedger';
-import { QuotaSettings } from '@/features/quota/components/QuotaSettings';
 import { QuotaUsage } from '@/features/quota/components/QuotaUsage';
+import { Desk } from '@/features/quota/components/settings/Desk';
+import { Trouble, UndoButton } from '@/features/quota/components/settings/Pill';
+import { Settings } from '@/features/quota/components/settings/Settings';
 import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/constants';
-import { settingsNotice } from '@/features/quota/settingsNotice';
-import { usePolicyEditor } from '@/features/quota/hooks/usePolicyEditor';
 import { useQuotaPilotSnapshot } from '@/features/quota/hooks/useQuotaPilotSnapshot';
+import { useSettingsStore } from '@/features/quota/hooks/useSettingsStore';
 import { observedQuota, usageOnlyNote } from '@/features/quota/ledgerModel';
 import { updatedText } from '@/features/quota/pickText';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
 import { keepInPlace } from '@/features/quota/keepInPlace';
+import { unsaved, useSettingsState } from '@/features/quota/settingsStore';
 import { refreshMessage, refreshUsage } from '@/features/quota/usageRefresh';
 import pageStyles from '@/features/quota/QuotaPage.module.scss';
 import headerStyles from '@/features/quota/components/QuotaHeader.module.scss';
+import settingsStyles from '@/features/quota/components/settings/settings.module.scss';
 import type { QuotaPilotRefreshResult } from '@/types';
 import styles from './App.module.scss';
 
@@ -60,7 +63,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [refreshed, setRefreshed] = useState<QuotaPilotRefreshResult | 'failed' | null>(null);
   const recovered = useCallback(() => setRefreshed((r) => (r === 'failed' ? null : r)), []);
   useEffect(() => setRefreshed(null), [key]);
-  const snapshot = useQuotaPilotSnapshot(view === 'ledger', recovered);
+  const snapshot = useQuotaPilotSnapshot(view === 'ledger' || view === 'settings', recovered);
   const live = snapshot.status === 'live' ? snapshot.snapshot : null;
   const [pickedTab, setPickedTab] = useState(() => readQuotaUiState()?.tab ?? 'all');
   const [search, setSearch] = useState('');
@@ -69,23 +72,12 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [kind, setKind] = useState(() => readQuotaUiState()?.window ?? '7d');
   const searchRef = useRef<HTMLInputElement>(null);
   const [refreshing, setRefreshing] = useState(false);
-  // The model Settings edits, `provider|model`; the Ledger's link opens Settings on its model.
-  const [settingsChoice, setSettingsChoice] = useState('');
-  // Keep the draft across tabs and refresh it when the running revision changes.
-  const editor = usePolicyEditor(
+  const store = useSettingsStore(
+    key,
     view === 'settings',
-    live ? `${live.bootId}|${JSON.stringify(live.policy)}` : ''
+    snapshot.status === 'live' && snapshot.full ? snapshot.snapshot : null
   );
-  const unwritten = editor.dirty && !('sent' in editor.save && editor.save.sent.stored);
-  const dirty = unwritten && !('sent' in editor.save) && editor.save.phase !== 'saving';
-  const notice = settingsNotice(t, editor);
-  useEffect(() => {
-    if (!unwritten) return;
-    // Protect unsaved edits when leaving the page.
-    const guard = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', guard);
-    return () => window.removeEventListener('beforeunload', guard);
-  }, [unwritten]);
+  const state = useSettingsState(store);
 
   const { types, counts, sessions, attention, resting } = useMemo(() => {
     const providers = Object.entries(live?.providers ?? {}).filter(
@@ -190,7 +182,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     restoring.current = null;
     const root = document.getElementById('root');
     if (!origin) {
-      if (visit.target && document.activeElement?.id !== 'settings-payer-add') {
+      if (visit.target && !document.activeElement?.closest('[data-part]')) {
         root?.scrollTo?.(0, 0);
         const meter = root?.querySelector<HTMLButtonElement>('[data-selected] button');
         const heading = document.getElementById('view-' + visit.target.view);
@@ -264,9 +256,12 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       ? t('quota_pilot.refresh_failed')
       : refreshed && refreshMessage(t, refreshed);
 
-  // Keep the page's local draft through reauthentication, hidden until the key works.
   if (!key) return <KeyPrompt />;
+  const searches = view === 'settings' ? state.status === 'ready' : types.length > 1 || search;
+  const searchStyle =
+    view === 'settings' ? `${pageStyles.search} ${settingsStyles.find}` : pageStyles.search;
   return (
+    <Desk store={store}>
     <div className={pageStyles.page}>
       <header className={headerStyles.header}>
         <div className={headerStyles.copy}>
@@ -325,17 +320,11 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                 onClick={() => pickView(value)}
               >
                 {t(`quota_ledger.view_${value}`)}
-                {value === 'settings' && dirty && (
-                  <span className={pageStyles.dirtyMark} title={t('quota_settings.state_dirty')}>
-                    <span aria-hidden="true">●</span>
-                    <span className={pageStyles.srOnly}>{t('quota_settings.state_dirty')}</span>
-                  </span>
-                )}
               </button>
             ))}
           </div>
           <div className={pageStyles.navEnd}>
-            {types.length > 1 && (
+            {types.length > 1 && view !== 'settings' && (
               <ProviderTabs
                 types={types}
                 counts={counts}
@@ -344,7 +333,8 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                 onChange={pickTab}
               />
             )}
-            {(types.length > 1 || search || (view === 'settings' && editor.status === 'ready')) && <div className={pageStyles.search}>
+            {view === 'settings' && <UndoButton />}
+            {searches && <div className={searchStyle}>
               <IconSearch size={16} className={pageStyles.searchIcon} aria-hidden="true" />
               <input
                 ref={searchRef}
@@ -388,13 +378,8 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           </div>
         )}
 
-        {notice && view !== 'settings' && (
-          <p className={pageStyles.draftBanner} role="status">
-            {notice}
-            <button type="button" onClick={() => pickView('settings')}>
-              {t('quota_settings.draft_return')}
-            </button>
-          </p>
+        {view !== 'settings' && (
+          <Trouble className={pageStyles.troubleBanner} onSettings={() => pickView('settings')} />
         )}
 
         <Navigation.Provider value={{ visit, open }} key={trail.length}>
@@ -416,17 +401,10 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             }
           />
         ) : view === 'settings' ? (
-          <QuotaSettings
-            snapshot={live}
-            snapshotStatus={snapshot.status}
-            editor={editor}
-            focusPermissions={visit.target?.permissions}
-            tab={tab}
+          <Settings
+            failure={snapshot.status === 'loading' ? null : snapshot.failure}
             search={search}
             onSearch={setSearch}
-            choice={settingsChoice}
-            onChoice={setSettingsChoice}
-            onOpenUsage={openProductUsage}
           />
         ) : view === 'usage' ? (
           <QuotaUsage
@@ -457,17 +435,17 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
               open({ view: 'forecast', provider: provider ?? tab, kind: next })
             }
             onClearSearch={() => setSearch('')}
-            onOpenSettings={(choice, permissions) => {
-              if (choice) setSettingsChoice(choice);
-              open({ view: 'settings', provider: tab, kind, permissions });
-            }}
+            onOpenSettings={(choice, permissions) =>
+              open({ view: 'settings', provider: tab, kind, choice, permissions })
+            }
             onOpenUsage={openProductUsage}
-            draftDirty={unwritten}
+            saving={unsaved(state)}
           />
         )}
         </Navigation.Provider>
       </section>
     </div>
+    </Desk>
   );
 }
 

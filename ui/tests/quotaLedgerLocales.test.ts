@@ -11,6 +11,7 @@ const baseKeys = (doc: Record<string, string>) => [...new Set(Object.keys(doc).m
 
 const SECTIONS = [
   'quota_pilot',
+  'quota_accounts',
   'quota_ledger',
   'quota_usage',
   'quota_rules',
@@ -57,18 +58,13 @@ describe('zh-TW words', () => {
         if (text.includes('狀態列')) expect(key).toStartWith('local_codex');
       }
     }
-    expect(zhTW.quota_settings.manual_body).toContain('額度列');
+    expect(zhTW.quota_ledger.pick_route_leave_back).toContain('額度列');
   });
 });
 
 // The band labels the control that ends a route in each language (mod/hooks/offer.ts, `back`).
-// Settings must name it with the same words.
-describe('Settings name the band control that ends a route', () => {
-  const named = [
-    ['quota_ledger', 'pick_route_leave_back'],
-    ['quota_settings', 'manual_body'],
-    ['quota_settings', 'transfer_resume'],
-  ] as const;
+// The Ledger must name it with the same words.
+describe('the Ledger names the band control that ends a route', () => {
   for (const [locale, document, word] of [
     ['en', en, '“Back to requested model”'],
     ['ru', ru, '«Вернуть модель»'],
@@ -76,11 +72,9 @@ describe('Settings name the band control that ends a route', () => {
     ['zh-TW', zhTW, '「換回原模型」'],
   ] as const) {
     test(`${locale} uses ${word}`, () => {
-      for (const [section, key] of named) {
-        const text = (document[section] as Record<string, string>)[key]!;
-        expect(text).toContain(word);
-        expect(text).not.toMatch(/\bback\b/);
-      }
+      const text = document.quota_ledger.pick_route_leave_back;
+      expect(text).toContain(word);
+      expect(text).not.toMatch(/\bback\b/);
     });
   }
 });
@@ -123,16 +117,11 @@ describe('one word per idea in every language', () => {
         expect([key, text]).toEqual([key, expect.not.stringMatching(/панел/i)]);
   });
 
-  test('Russian quotes the mode a reminder needs as its choice names it', () => {
-    const words = ru.quota_settings;
-    for (const key of ['error_incompatible_mode', 'reminder_clear'] as const)
-      expect(words[key]).toContain(`«${words.transfer_suggest}»`);
-  });
-
-  test('dropping the edits and going back to the defaults do not read alike in Russian', () => {
-    const { discard, restore, restore_apply, restore_body } = ru.quota_settings;
-    for (const text of [restore, restore_apply, restore_body])
-      expect(text.split(' ')[0]).not.toBe(discard.split(' ')[0]);
+  test('the mode a reminder needs is quoted as its choice names it', () => {
+    for (const document of [en, zhTW, zhCN, ru])
+      expect(document.quota_settings.error_incompatible_mode).toContain(
+        document.quota_choice.transfer_suggest
+      );
   });
 
   test("the proxy's unit is a session; a conversation is what Claude Code's window holds", () => {
@@ -140,8 +129,6 @@ describe('one word per idea in every language', () => {
     expect(naming(en, /conversation/i)).toEqual([
       'quota_usage.kind_cacheRead_hint',
       'quota_usage.main_vs_agent',
-      'quota_settings.local_handoff_help',
-      'quota_settings.new_conversation',
     ]);
   });
 

@@ -14,7 +14,6 @@ import {
   type QuotaLedgerViewProps,
 } from '@/features/quota/components/QuotaLedger';
 import { PickPanel } from '@/features/quota/components/QuotaPick';
-import { PickAnswer } from '@/features/quota/components/QuotaSettingsPick';
 import {
   buildLedgerPick,
   extraUsageKind,
@@ -347,29 +346,6 @@ describe('the chosen model preflight', () => {
     } finally {
       await i18n.changeLanguage('en');
     }
-  });
-
-  test('a draft warning for a replacement model names that model', () => {
-    const replaced = viewWith((raw) => {
-      Object.assign(raw.preview, {
-        model: 'claude-opus-5-5',
-        stop: { ...restingStop('2026-10-04T00:02:00Z'), code: 'used_up', model: 'claude-opus-5-5' },
-      });
-    });
-    const html = renderToStaticMarkup(
-      createElement(PickAnswer, {
-        draftPick: {
-          status: 'live',
-          pick: buildLedgerPick(replaced),
-          running: null,
-          comparison: null,
-          context: null,
-        } as never,
-        name: (row) => row?.label ?? '',
-        now: NOW_MS,
-      })
-    );
-    expect(text(html)).toContain('Opus 5.5 · Quota used up. Earliest retry 00:02.');
   });
 
   test('missing reset, registration, offer and disabled accounts stay distinct', () => {

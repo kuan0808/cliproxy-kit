@@ -90,6 +90,31 @@ func TestRejectedPolicyDraft(t *testing.T) {
 	}
 }
 
+// A choice of accounts that cannot be read does not take the other settings with it: the draft holds
+// them and an empty choice, so choosing again never resets them. Anything else the editor cannot hold still
+// leaves no draft.
+func TestRejectedPolicyDraftWithoutAnUnreadableChoice(t *testing.T) {
+	const rest = "idle_poll_minutes: 25, account_order: {claude: {by: most_left}}"
+	for _, choice := range []string{
+		"accounts_in_use: {claude: {accounts: {acc_aa: {in_use: maybe}}, when_used_up: stop}}",
+		"accounts_in_use: [acc_aa]",
+		"accounts_in_use: {}, accounts_in_use: {}",
+	} {
+		got, problem := policy.Read([]byte("policy: {" + choice + ", " + rest + "}"))
+		var draft map[string]any
+		if problem == nil || got.Accounts != nil || json.Unmarshal(got.Draft, &draft) != nil {
+			t.Fatalf("%s: %v, draft %s", choice, problem, got.Draft)
+		}
+		kept, _ := json.Marshal([]any{draft["accounts_in_use"], draft["idle_poll_minutes"], draft["account_order"]})
+		if string(kept) != `[{},25,{"claude":{"by":"most_left"}}]` {
+			t.Errorf("%s: draft %s", choice, got.Draft)
+		}
+		if got, _ := policy.Read([]byte("policy: {" + choice + ", bogus: 1}")); got.Draft != nil {
+			t.Errorf("%s beside an unknown name: draft %s", choice, got.Draft)
+		}
+	}
+}
+
 // The draft keeps each mapping in the file's order, so the compiler's check of the draft names the
 // rejected entry at the same place the file's rejection does, out-of-order names included.
 func TestRejectedPolicyDraftKeepsTheFileOrder(t *testing.T) {

@@ -24,6 +24,15 @@ export type WhenUsedUp = AccountsInUse['when_used_up'];
 /** The whole policy. A provider its `accounts_in_use` leaves out uses every account. */
 export type Policy = Effective;
 
+/** One limit as it was last read. */
+export interface Limit {
+  kind: string;
+  /** Percent, not rounded. */
+  left: number;
+  resetAt: number | null;
+  stale: boolean;
+}
+
 /** What the page knows about one account, once per account however often it is signed in. */
 export interface AccountFacts {
   /** The credential it is counted under. Never shown: it can hold an email. */
@@ -41,6 +50,8 @@ export interface AccountFacts {
   cannot: null | {
     why: '5h' | '7d' | 'login' | 'rest' | 'cooling' | 'disabled' | 'removed';
     until: number | null;
+    /** How many failures in a row made it rest. */
+    failures?: number;
   };
   sessions: number;
   /** Percent, not rounded. */
@@ -48,6 +59,12 @@ export interface AccountFacts {
   fiveResetAt: number | null;
   /** The week as a current reading gives it, in percent; null without one. */
   week: null | { left: number; resetAt: number | null };
+  /** Every limit of the whole account as last read, a stale one too: for the eye, not for a rule. */
+  limits: Limit[];
+  /** The limits its provider says it does not have, as Codex without a 5-hour one. */
+  absent: string[];
+  /** Subscription plan, '' when not read yet. */
+  plan: string;
   /** Extra usage as Claude reports it, amounts in hundredths; null while nothing is known. */
   extra: null | {
     on: boolean;
@@ -68,6 +85,8 @@ export interface World {
   models: Record<Provider, string[]>;
   /** The policy that order was made under. Null when that is not known. */
   ran: Policy | null;
+  /** The choice in the file could not be read, so the proxy uses every account. */
+  unread: boolean;
 }
 
 // ---------- what the snapshot says ----------
@@ -94,8 +113,9 @@ function cannotOf(cred: QuotaPilotCredential, provider: Provider): AccountFacts[
     );
     return { why: last.kind === '5h' ? '5h' : '7d', until: last.resetAtMs };
   }
-  if (cred.reason === COOLING) return { why: 'cooling', until: null };
-  return cred.rest ? { why: 'rest', until: cred.rest.untilMs } : null;
+  if (cred.reason === COOLING) return { why: 'cooling', until: cred.heldUntilMs };
+  if (!cred.rest) return null;
+  return { why: 'rest', until: cred.rest.untilMs, failures: cred.rest.moments };
 }
 
 function extraOf(cred: QuotaPilotCredential): AccountFacts['extra'] {
@@ -112,10 +132,6 @@ function extraOf(cred: QuotaPilotCredential): AccountFacts['extra'] {
   };
 }
 
-/** Until the parser knows it, a credential has no reference and is offered no press. */
-const referenceOf = (cred: QuotaPilotCredential) =>
-  (cred as QuotaPilotCredential & { reference?: string }).reference ?? '';
-
 /** The one place that reads accounts out of a snapshot. */
 export function worldOf(snapshot: QuotaPilotSnapshot, ran: Policy | null): World {
   const accounts = PROVIDERS.flatMap((provider) => {
@@ -124,14 +140,14 @@ export function worldOf(snapshot: QuotaPilotSnapshot, ran: Policy | null): World
       const id = cred.sameAs || cred.id;
       groups.set(id, [...(groups.get(id) ?? []), cred]);
     }
-    return [...groups].map(([id, group]): AccountFacts => {
+    const here = [...groups].map(([id, group]): AccountFacts => {
       const cred = group.find((one) => one.id === id) ?? group[0];
       const reasons = group.map((one) => cannotOf(one, provider));
       const five = cred.windows.find((window) => window.kind === '5h');
       const week = cred.windows.find((window) => window.kind === '7d' && !window.stale);
       return {
         id: cred.id,
-        reference: group.map(referenceOf).find(Boolean) ?? '',
+        reference: group.map((one) => one.reference).find(Boolean) ?? '',
         label: cred.label,
         provider,
         // One of its sign-ins is enough to serve.
@@ -140,18 +156,37 @@ export function worldOf(snapshot: QuotaPilotSnapshot, ran: Policy | null): World
         fiveLeft: five ? five.remaining * 100 : null,
         fiveResetAt: five?.resetAtMs ?? null,
         week: week ? { left: week.remaining * 100, resetAt: week.resetAtMs } : null,
+        limits: cred.windows
+          .filter(({ kind }) => !kind.startsWith('7d_') && !kind.includes('@'))
+          .map(({ kind, remaining, resetAtMs, stale }) => ({
+            kind,
+            left: remaining * 100,
+            resetAt: resetAtMs,
+            stale,
+          })),
+        absent: cred.absent,
+        plan: cred.plan,
         extra: extraOf(cred),
       };
     });
+    const gone = snapshot.providers[provider]?.choice?.removed ?? [];
+    return [...here, ...gone.map((one) => removed(one.reference, provider, one.label))];
   });
   const models = (provider: Provider) => snapshot.providers[provider]?.models ?? [];
-  return { accounts, models: { claude: models('claude'), codex: models('codex') }, ran };
+  return {
+    accounts,
+    models: { claude: models('claude'), codex: models('codex') },
+    ran,
+    unread: snapshot.accountsUnread,
+  };
 }
 
 // ---------- the accounts the settings name ----------
 
 const entryOf = (p: Policy, provider: Provider): AccountsInUse | undefined =>
   p.accounts_in_use?.[provider];
+const namedIn = (p: Policy, provider: Provider) =>
+  Object.keys(entryOf(p, provider)?.accounts ?? {});
 export const whenUsedUp = (p: Policy, provider: Provider): WhenUsedUp =>
   entryOf(p, provider)?.when_used_up ?? 'stop';
 const listOf = (p: Policy, provider: Provider) => {
@@ -161,26 +196,28 @@ const listOf = (p: Policy, provider: Provider) => {
 
 /**
  * Every account of a provider, in the plugin's order, then those the settings still name although
- * they are gone from the proxy.
+ * they are gone from the proxy. That is the plugin's to say: a name it cannot match may belong to a
+ * sign-in it has not identified, so it is no account here, and every write keeps it.
  */
 export function accountsOf(w: World, p: Policy, provider: Provider): AccountFacts[] {
   const known = w.accounts.filter((a) => a.provider === provider);
-  const named = [...Object.keys(entryOf(p, provider)?.accounts ?? {}), ...listOf(p, provider)];
-  const held = known.filter((a) => a.cannot?.why !== 'removed' || named.includes(a.reference));
-  const gone = [...new Set(named)].filter((ref) => !held.some((a) => a.reference === ref));
-  return [...held, ...gone.map((reference) => removed(reference, provider))];
+  const named = [...namedIn(p, provider), ...listOf(p, provider)];
+  return known.filter((a) => a.cannot?.why !== 'removed' || named.includes(a.reference));
 }
 
-const removed = (reference: string, provider: Provider): AccountFacts => ({
+const removed = (reference: string, provider: Provider, label = ''): AccountFacts => ({
   id: reference,
   reference,
-  label: '',
+  label,
   provider,
   cannot: { why: 'removed', until: null },
   sessions: 0,
   fiveLeft: null,
   fiveResetAt: null,
   week: null,
+  limits: [],
+  absent: [],
+  plan: '',
   extra: null,
 });
 
@@ -218,7 +255,9 @@ export function standing(p: Policy, a: AccountFacts, now: number): Use {
 }
 /** The references of those that wait as new. */
 export const waitingIn = (w: World, p: Policy, now: number): string[] =>
-  w.accounts.filter((a) => a.reference && standing(p, a, now) === 'new').map((a) => a.reference);
+  w.accounts
+    .filter((a) => a.reference && a.cannot?.why !== 'removed' && standing(p, a, now) === 'new')
+    .map((a) => a.reference);
 const timeOf = (p: Policy, a: AccountFacts, key: 'back_at' | 'used_until', now: number) => {
   const use = a.reference ? entryOf(p, a.provider)?.accounts[a.reference] : undefined;
   const time = use && !use.in_use && !past(use.back_at, now) ? use[key] : undefined;
@@ -556,7 +595,7 @@ export const comeBack = (
 /** One already left out until a time keeps that time. One that is lent is not any more. */
 export function onlyThis(w: World, p: Policy, reference: string, now: number): Policy {
   const provider = providerOf(w, p, reference);
-  const others = accountsOf(w, p, provider).map((a) => a.reference);
+  const others = [...accountsOf(w, p, provider).map((a) => a.reference), ...namedIn(p, provider)];
   const next = setUses(
     w,
     p,
@@ -680,7 +719,7 @@ export function laidOut(
   const queue = queueOf(serving(w, next, provider, now), by).map((a) => a.reference);
   return sameValue(queue.filter(Boolean), on)
     ? next
-    : orderBy(next, provider, 'listed', [...on, ...rest]);
+    : orderBy(next, provider, 'listed', [...on, ...rest, ...listOf(p, provider)]);
 }
 
 // ---------- two policies ----------

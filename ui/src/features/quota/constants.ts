@@ -20,7 +20,7 @@ export type QuotaTabId = string;
 /**
  * ledger = one dense row per credential in routing order; usage = what each session used;
  * forecast = each provider's quota left over time, and that line continued at a pace;
- * settings = a draft of the account and model orders, previewed and never written.
+ * settings = which accounts are used and in what order; every change counts at once.
  */
 export const QUOTA_VIEWS = ['ledger', 'usage', 'forecast', 'settings'] as const;
 

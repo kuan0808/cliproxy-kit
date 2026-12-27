@@ -33,6 +33,7 @@ import {
   NOW,
   OPUS,
   PLAIN,
+  REMOVED,
   rule,
   SIGNED_OUT,
   SPENT,
@@ -72,6 +73,7 @@ const chain = (...steps: [string, string, ('auto' | 'ask')?][]): Policy => ({
   },
 });
 const w3 = worldWith(three);
+const gone = account('x', { ...REMOVED, label: '' });
 const extra = (name: string, more: Partial<AccountFacts> = {}) =>
   account(name, { extra: EXTRA, ...more });
 const manual = { manual: true, automatic: false };
@@ -172,9 +174,9 @@ const cases: Case[] = [
   ],
   [
     'one is gone from the proxy',
-    three,
+    [...three, gone],
     withGone,
-    forget(w3, withGone, 'acc_x', NOW),
+    forget(worldWith([...three, gone]), withGone, 'acc_x', NOW),
     ['Missing account is off the list.'],
   ],
   [

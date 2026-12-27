@@ -18,7 +18,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { useNow } from '@/hooks/useNow';
-import { openPanelRoute, openPluginsPage } from '@/host';
+import { leaveFor } from '@/host';
 import type { ResolvedTheme } from '@/types';
 import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
@@ -87,8 +87,8 @@ export interface QuotaLedgerProps {
   onOpenForecast?: (kind: string, provider?: string) => void;
   /** Opens Settings, on a model (`provider|model`) when one is chosen, else ''. */
   onOpenSettings?: (choice: string, permissions?: boolean) => void;
-  /** Settings holds an unsaved draft, so leaving for Plugin settings asks first. */
-  draftDirty?: boolean;
+  /** A change on Settings is not saved yet, so leaving for a page of the panel asks first. */
+  saving?: boolean;
   /** Opens the Usage view on a provider whose quota is not read. */
   onOpenUsage?: (provider: string) => void;
 }
@@ -196,7 +196,7 @@ export function QuotaLedgerView({
   lasting,
   onOpenForecast,
   onOpenSettings,
-  draftDirty = false,
+  saving = false,
   now: nowProp,
   choice = '',
   onChoice = () => {},
@@ -289,10 +289,9 @@ export function QuotaLedgerView({
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={search ? onClearSearch : () => {
-                if (!draftDirty || window.confirm(t('quota_settings.leave_confirm')))
-                  openPanelRoute('/oauth');
-              }}
+              onClick={
+                search ? onClearSearch : () => leaveFor('/oauth', saving, t('quota_choice.leaving'))
+              }
             >
               {t(search ? 'quota_management.search_clear' : 'quota_ledger.connect')}
             </button>
@@ -421,7 +420,7 @@ export function QuotaLedgerView({
             <button
               type="button"
               className={styles.pluginLink}
-              onClick={() => openPluginsPage(draftDirty, t('quota_settings.leave_confirm'))}
+              onClick={() => leaveFor('/plugins', saving, t('quota_choice.leaving'))}
             >
               {t('quota_ledger.plugin_settings')}
               <Chevron />

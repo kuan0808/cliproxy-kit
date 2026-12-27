@@ -33,6 +33,8 @@ let load: number;
 let boot: string;
 let server: string;
 let rejection: typeof problem | null;
+/** The refused file holds a name the plugin does not know, so the page is not told what it holds. */
+let hidden: boolean;
 let writes: Policy[];
 let lag: number | null;
 /** What happens to the next writes, one entry each; 'ok' after the last. */
@@ -95,7 +97,7 @@ const answer = async (path: string, init: RequestInit): Promise<Response> => {
           load,
           effective: running,
           rejection,
-          file: rejection ? file : null,
+          file: rejection && !hidden ? file : null,
         },
         defaults: { policy: PLAIN },
         server: { boot_id: boot },
@@ -105,7 +107,7 @@ const answer = async (path: string, init: RequestInit): Promise<Response> => {
     );
   if (path.endsWith('/validate')) {
     const { policy } = JSON.parse(String(init.body));
-    if (invalid || policy.idle_poll_minutes < 1)
+    if (invalid || policy.idle_poll_minutes < 1 || 'reminder_percent' in policy)
       return Response.json({ valid: false, warnings: [], errors: [problem] }, { status: 422 });
     return Response.json({ valid: true, digest: digest(policy), effective: policy, errors: [] });
   }
@@ -146,6 +148,7 @@ beforeEach(async () => {
   file = running = PLAIN;
   [tag, load, boot, server] = ['"a"', 1, 'boot', 'test'];
   rejection = null;
+  hidden = false;
   writes = [];
   names = ['a', 'b', 'c'];
   more = {};
@@ -437,6 +440,134 @@ describe('when it could not be saved', () => {
     expect(get().note).toBeNull();
     expect(store.change(poll(30))).toBe('counts');
     await told('done');
+  });
+});
+
+describe('a file that holds something the page cannot show', () => {
+  const name = { path: 'policy', code: 'unknown_field' };
+  /** A hand in the file. The plugin turns it away, and what it took before still runs. */
+  const breaks = (minutes = 45) => {
+    file = { ...file, idle_poll_minutes: minutes, reminder_percent: 5 } as Policy;
+    [tag, rejection, hidden] = [`"by hand ${minutes}"`, name, true];
+    load++;
+  };
+  const broken = async () => {
+    file = running = { ...PLAIN, idle_poll_minutes: 20 };
+    breaks();
+    await open();
+    expect([is().idle_poll_minutes, get().note]).toEqual([20, null]);
+  };
+  const repaired = () => until(() => !get().writing && !get().schema!.active.rejection);
+
+  test('no change is written over it, also when it broke during the visit', async () => {
+    await open();
+    store.change(poll(20));
+    await told('done');
+    breaks();
+    await look();
+    await until(() => !!get().schema!.active.rejection);
+    expect(get().note).toBeNull();
+    const mine = file;
+    store.change(poll(30));
+    await told('rejected');
+    expect([is().idle_poll_minutes, get().note!.problem]).toEqual([20, name]);
+    store.undo();
+    await until(() => !get().writing);
+    expect([writes.length, file]).toEqual([1, mine]);
+  });
+
+  test('a repair writes what the page shows, once and without a message', async () => {
+    await broken();
+    store.repair();
+    expect(get().writing).toBe(true);
+    await repaired();
+    expect(writes).toEqual([{ ...PLAIN, idle_poll_minutes: 20 }]);
+    expect([running, get().note]).toEqual([writes[0], null]);
+    // There is nothing to repair any more.
+    store.repair();
+    await Bun.sleep(30);
+    expect([writes.length, get().writing]).toEqual([1, false]);
+  });
+
+  test('a file that changed since it was read is not written over', async () => {
+    await broken();
+    breaks(50);
+    const theirs = file;
+    store.repair();
+    await told('conflict');
+    expect([writes.length, file, is().idle_poll_minutes]).toEqual([0, theirs, 20]);
+    // The next yes is about the file as it is now.
+    store.repair();
+    await repaired();
+    expect(running.idle_poll_minutes).toBe(20);
+  });
+
+  test('one that changed just before the write is not written over either', async () => {
+    await broken();
+    fates = [() => breaks(50)];
+    store.repair();
+    await told('conflict');
+    expect(file.idle_poll_minutes).toBe(50);
+  });
+
+  test('one corrected meanwhile counts, and nothing is written', async () => {
+    await broken();
+    elsewhere({ ...PLAIN, idle_poll_minutes: 45 });
+    store.repair();
+    await repaired();
+    expect([writes.length, is().idle_poll_minutes, get().note]).toEqual([0, 45, null]);
+  });
+
+  test('the same file, loaded once more meanwhile, is repaired', async () => {
+    await broken();
+    load++;
+    store.repair();
+    await repaired();
+    expect(writes).toEqual([{ ...PLAIN, idle_poll_minutes: 20 }]);
+  });
+
+  test('no answer: it says so, and "Try again" repairs it', async () => {
+    await broken();
+    dead = true;
+    store.repair();
+    await told('failed');
+    expect(get().note).toMatchObject({ offers: 'again', repair: true });
+    dead = false;
+    store.retry();
+    await repaired();
+    expect([writes.length, running.idle_poll_minutes, get().note]).toEqual([1, 20, null]);
+  });
+
+  test('"Try again" does not repair a file that came since', async () => {
+    await broken();
+    fates = ['failing'];
+    store.repair();
+    await told('not_saved');
+    breaks(50);
+    await look();
+    await until(() => get().note === null);
+    store.retry();
+    await until(() => !get().writing);
+    expect([writes.length, file.idle_poll_minutes]).toEqual([1, 50]);
+  });
+
+  test('not confirmed: "Check again" only reads', async () => {
+    await broken();
+    lag = null;
+    store.repair();
+    await told('unconfirmed');
+    deliver();
+    store.recheck();
+    await repaired();
+    expect([writes.length, get().schema!.active.rejection]).toEqual([1, null]);
+  });
+
+  test('a press while the repair is written counts after it', async () => {
+    await broken();
+    store.repair();
+    store.change(poll(30));
+    await told('done');
+    expect([running.idle_poll_minutes, get().schema!.active.rejection]).toEqual([30, null]);
   });
 });
 

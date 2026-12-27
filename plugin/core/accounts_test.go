@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -471,6 +472,59 @@ func (f *chosen) shown(pv *ProviderView) string {
 		out = append(out, said)
 	}
 	return strings.Join(out, " ")
+}
+
+// heldBackFixture is the page's test fixture: the Claude credentials of the management snapshot while
+// the proxy holds back the only account in use.
+const heldBackFixture = "../../ui/tests/fixtures/heldBack.json"
+
+// An account the proxy holds back says until when, in a field of its own and to the page alone, as
+// long as the hold is what limits it. QUOTA_UPDATE_FIXTURES=1 writes the page's fixture anew.
+func TestTheSnapshotSaysUntilWhenTheProxyHoldsAnAccount(t *testing.T) {
+	f := newChosen(t)
+	f.remove("d")
+	// The moment the page's tests stand at, with readings of that moment.
+	f.c.t = time.Date(2026, 12, 23, 20, 5, 0, 0, time.UTC)
+	f.start = f.c.t
+	for _, id := range []string{"a", "b", "c"} {
+		f.left(id, .5)
+	}
+	f.only("stop", "a")
+	until := f.c.t.Add(30 * time.Minute)
+	f.change("a", func(c *CredInfo) { c.Unavailable, c.NextRetryAfter = true, until })
+	check := func(step string, held, back time.Time) {
+		t.Helper()
+		for _, v := range f.Build().Providers["claude"].Credentials {
+			wantHeld, wantBack := held, back
+			if v.ID != "a" {
+				wantHeld, wantBack = time.Time{}, time.Time{}
+			}
+			if !v.HeldUntil.Equal(wantHeld) || !v.BackAt.Equal(wantBack) {
+				t.Errorf("%s: %s is held until %v, back at %v (%s)", step, v.ID, v.HeldUntil, v.BackAt, v.Reason)
+			}
+		}
+	}
+	check("held back", until, time.Time{})
+	fixture, _ := json.MarshalIndent(f.Build().Providers["claude"].Credentials, "", "  ")
+	fixture = append(fixture, '\n')
+	if os.Getenv("QUOTA_UPDATE_FIXTURES") == "1" {
+		if err := os.WriteFile(heldBackFixture, fixture, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if have, _ := os.ReadFile(heldBackFixture); !bytes.Equal(have, fixture) {
+		t.Errorf("%s is not what the snapshot says now; write it anew with QUOTA_UPDATE_FIXTURES=1:\n%s", heldBackFixture, fixture)
+	}
+	band, _ := json.Marshal(f.BuildForBand("s", opus, "").Providers)
+	if !bytes.Contains(band, []byte(`"credentials":[{`)) || bytes.Contains(band, []byte("held_until")) {
+		t.Errorf("the band is told of the hold: %s", band)
+	}
+
+	f.c.add(30 * time.Minute)
+	check("the hold ended", time.Time{}, time.Time{})
+	f.change("a", func(c *CredInfo) { c.NextRetryAfter = f.c.t.Add(time.Minute) })
+	f.left("a", 0)
+	check("used up as well", time.Time{}, f.fiveReset)
 }
 
 // What a reader is told of each account: its use, when that ends, its place, and how many are in use.
