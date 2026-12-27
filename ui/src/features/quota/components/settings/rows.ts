@@ -27,6 +27,7 @@ import {
 import { levelOf } from '../../constants';
 import type { Clients } from '../../hooks/usePayerSelectors';
 import { orderOf } from '../../settingsDraft';
+import { usable } from '../../settingsExtra';
 import type { SettingsState } from '../../settingsStore';
 import { allPaid, paidText, ruleKey, type Voice } from '../../settingsWords';
 import { kindLabel, modelName, providerTitle } from '../../usageFormat';
@@ -289,22 +290,23 @@ export const someOut = (p: Policy, { state, using, rest }: Serving, now: number)
 export function askWords(v: Voice, w: World, asking: Asking, clients: Clients, now: number) {
   const say = accountWords(v);
   const { next, provider, elsewhere } = asking;
+  const live = usable(next, null, clients);
   const s = serving(w, next, provider, now);
   /** All off: who comes back by itself first. */
   const soon = s.state === 'none' ? soonBack(next, s.rest, now) : null;
   /** Paying that starts with this change is the news, and what the yes says. */
   const paid =
-    provider === 'claude' ? paidText(v, w, next, now, 'quota_accounts.ask_title_paid') : [];
+    provider === 'claude' ? paidText(v, w, live, now, 'quota_accounts.ask_title_paid') : [];
   const what = paid.length
-    ? say('ask_spent') + (allPaid(w, next, now) ? '' : say('ask_paid'))
+    ? say('ask_spent') + (allPaid(w, live, now) ? '' : say('ask_paid'))
     : say(s.state === 'none' ? 'ask_none' : 'ask_out');
   const back = soon && say('ask_soon', { account: v.label(soon.account), when: v.when(soon.at) });
   const keys =
     clients.status === 'read'
       ? clients.rows.map((row) => row.selector)
-      : payerRules(next).map((rule) => rule.payer_scope);
+      : payerRules(live).map((rule) => rule.payer_scope);
   const bought = [...new Set(keys)].map((key) =>
-    payingNow(w, forClient(next, key), now).map((rule) => rule.model)
+    payingNow(w, forClient(live, key), now).map((rule) => rule.model)
   );
   const ready =
     provider === 'claude' &&
@@ -323,13 +325,21 @@ export function askWords(v: Voice, w: World, asking: Asking, clients: Clients, n
       )
     );
   });
-  const models = v.list([...new Set(asks.map(modelName))]);
+  const others = asks.filter((model) => bought.some((models) => models.includes(model)));
+  const asked = (key: string, models: string[]) =>
+    models.length
+      ? [v.words('quota_rules')(key, { models: v.list([...new Set(models.map(modelName))]) })]
+      : [];
   return {
     title: paid.length ? v.list(paid) : say('ask_title', { provider: providerTitle(provider) }),
     lines: [
       ...(elsewhere ? [v.say('ask_elsewhere')] : []),
       what + (back ?? ''),
-      ...(asks.length ? [v.words('quota_rules')('ask_codex', { models })] : []),
+      ...asked(
+        'ask_codex',
+        asks.filter((model) => !others.includes(model))
+      ),
+      ...asked('ask_codex_other', others),
     ],
     pays: paid.length > 0,
   };

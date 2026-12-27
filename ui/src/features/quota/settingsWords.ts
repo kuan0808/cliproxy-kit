@@ -15,7 +15,6 @@ import {
   eachClient,
   forClient,
   lentUntil,
-  payerRules,
   payersOf,
   payingNow,
   payMode,
@@ -33,8 +32,10 @@ import {
   type Policy,
   type World,
 } from './accountChoice';
+import type { Clients } from './hooks/usePayerSelectors';
 import { fallbackSource } from './pickText';
 import { orderOf, sameValue, valueAt } from './settingsDraft';
+import { allowed, usable } from './settingsExtra';
 import { amount, fieldKey, NUMBERS, problemLine, REMIND } from './settingsFields';
 import type { Note } from './settingsStore';
 import { formatDayTime, formatTime, modelName, providerTitle } from './usageFormat';
@@ -308,7 +309,7 @@ const samePayer = (a: PayerRule, b: PayerRule) =>
   a.account_reference === b.account_reference && a.model === b.model;
 
 /** Paying: what was allowed or ended, and who stops or starts again because of the accounts. */
-function payerLines(v: Voice, w: World, base: Policy, next: Policy, now: number) {
+function payerLines(v: Voice, w: World, base: Policy, next: Policy, clients: Clients, now: number) {
   const { say } = v;
   const text = (p: Policy, rule: PayerRule, key: string, otherwise = '') =>
     say(key, {
@@ -316,7 +317,8 @@ function payerLines(v: Voice, w: World, base: Policy, next: Policy, now: number)
       model: modelName(rule.model),
       else: otherwise,
     });
-  const [had, has] = [base, next].map((p) => payerRules(p).filter(payMode));
+  const live = [base, next].map((p) => usable(p, null, clients));
+  const [had, has] = live.map(allowed);
   /** What the rules let one account pay for one model, whichever client asks. */
   const mode = (rules: PayerRule[], rule: PayerRule) => {
     const modes = rules.filter((r) => samePayer(r, rule)).map(payMode);
@@ -344,7 +346,7 @@ function payerLines(v: Voice, w: World, base: Policy, next: Policy, now: number)
       lines.push({ key, text: `${why}${say('stop')}` });
       continue;
     }
-    const own = forClient(next, rule.payer_scope);
+    const own = forClient(live[1], rule.payer_scope);
     const turn = how === 'automatic' ? turnText(v, w, own, rule.model, now) : '';
     const paysNow = payingNow(w, own, now).some((r) => samePayer(r, rule));
     const [payer] = how === 'automatic' ? payersOf(w, own, rule.model, now) : [rule];
@@ -353,15 +355,15 @@ function payerLines(v: Voice, w: World, base: Policy, next: Policy, now: number)
       : text(next, payer, `eff_extra_${how}`, elseText(v, w, own, rule.model, now));
     lines.push({ key, text: `${says}${turn}` });
   }
-  for (const rule of each(had))
-    if (!mode(has, rule))
+  for (const rule of each(allowed(base)))
+    if (!mode(allowed(next), rule))
       lines.push({
         key: `n-${rule.account_reference}-${rule.model}`,
         text: text(base, rule, 'eff_extra_off'),
       });
   // The order of the accounts is also the order in which they pay.
   for (const { model, payer_scope } of has) {
-    const [was, is] = [base, next].map((p) =>
+    const [was, is] = live.map((p) =>
       payersOf(w, forClient(p, payer_scope), model, now).map((rule) => rule.account_reference)
     );
     const key = `t-${is[0]}-${model}`;
@@ -376,10 +378,18 @@ function payerLines(v: Voice, w: World, base: Policy, next: Policy, now: number)
 }
 
 /** What a change did, the most important first. `w` is the plugin's answer to it. */
-export function effects(v: Voice, w: World, base: Policy, next: Policy, now: number): Line[] {
+export function effects(
+  v: Voice,
+  w: World,
+  base: Policy,
+  next: Policy,
+  clients: Clients,
+  now: number
+): Line[] {
   const { t, say, locale } = v;
-  const lines = PROVIDERS.flatMap((provider) => accountLines(v, w, provider, base, next, now));
-  const payers = payerLines(v, w, base, next, now);
+  const live = usable(next, null, clients);
+  const lines = PROVIDERS.flatMap((provider) => accountLines(v, w, provider, base, live, now));
+  const payers = payerLines(v, w, base, next, clients, now);
 
   const chains = new Set([...Object.keys(base.fallback_map), ...Object.keys(next.fallback_map)]);
   for (const from of chains) {
@@ -388,7 +398,7 @@ export function effects(v: Voice, w: World, base: Policy, next: Policy, now: num
     const model = name.endsWith('*') ? fallbackSource(t, from) : modelName(name);
     // Without its own way a model follows a pattern again.
     const steps = stepsTaken(w, next, ruleKey(next, from), now);
-    const firsts = eachClient(next).flatMap((own) => payersOf(w, own, name, now).slice(0, 1));
+    const firsts = eachClient(live).flatMap((own) => payersOf(w, own, name, now).slice(0, 1));
     const paid = provider === 'claude' ? firsts.map((rule) => rule.account_reference) : [];
     // Who pays by itself does so before any replacement, and then nothing stops.
     for (const ref of new Set(paid)) {
@@ -479,6 +489,7 @@ export function noteLines(
   v: Voice,
   note: Note,
   schema: QuotaPilotPolicySchema | null,
+  clients: Clients,
   now: number
 ): Line[] {
   const { t, say } = v;
@@ -503,7 +514,7 @@ export function noteLines(
   if (kind !== 'done' && kind !== 'undone' && kind !== 'elsewhere')
     return [{ key: kind, text: t(REPLIES[kind]) }];
   const what = world
-    ? effects(v, world, from, to, now)
+    ? effects(v, world, from, to, clients, now)
     : [{ key: 'applied', text: t('quota_settings.write_applied') }];
   const head = [
     ...(kind === 'undone' ? [{ key: kind, text: say('undone') }] : []),

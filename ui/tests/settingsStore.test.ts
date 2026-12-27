@@ -16,6 +16,7 @@ import i18n from '@/i18n';
 import { quotaPilotApi } from '@/services/api';
 import { submitKey } from '@/services/api/client';
 import { FRIDAY, NOW, PLAIN, rule, without } from './fixtures/accountChoice';
+import { clientsOf } from './fixtures/settingsDesk';
 
 // These wait on real timers, which a loaded machine runs late.
 setDefaultTimeout(30_000);
@@ -1139,8 +1140,8 @@ describe('undo', () => {
     const accounts = () => running.accounts_in_use?.claude?.accounts;
     const plain = (text: string) => text.replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
     const words = () =>
-      noteLines(voiceOf(i18n.getFixedT('en'), 'en', NOW), get().note!, null, NOW).map((line) =>
-        plain(line.text)
+      noteLines(voiceOf(i18n.getFixedT('en'), 'en', NOW), get().note!, null, clientsOf(), NOW).map(
+        (line) => plain(line.text)
       );
     beforeEach(() => {
       names = ['a', 'b'];

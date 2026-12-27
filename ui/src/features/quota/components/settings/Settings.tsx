@@ -119,7 +119,7 @@ export function Settings({ snapshot, failure, search, onSearch }: SettingsProps)
       ) : (
         <p className={styles.muted}>{t('quota_settings.loading')}</p>
       );
-    if (listed) return <Accounts world={world} policy={policy} />;
+    if (listed) return <Accounts world={world} policy={policy} clients={clients} />;
     return (
       <Block>
         <h2>{v.words('quota_accounts')('empty_title')}</h2>
@@ -142,7 +142,7 @@ export function Settings({ snapshot, failure, search, onSearch }: SettingsProps)
           </>
         )}
       </section>
-      <Pill />
+      <Pill clients={clients} />
       {help && <Help anchor={help} onClose={() => setHelp(null)} />}
       {asking && <Ask key={`ask-${asking.provider}`} asking={asking} clients={clients} />}
       {consent && policy && <PayAgain key="pay" rules={consent} policy={policy} />}

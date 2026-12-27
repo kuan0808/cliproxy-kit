@@ -42,7 +42,9 @@ import {
   type World,
 } from '../../accountChoice';
 import { useDeck } from '../../hooks/useDeck';
+import type { Clients } from '../../hooks/usePayerSelectors';
 import { orderOf, type OrderMethod } from '../../settingsDraft';
+import { usable } from '../../settingsExtra';
 import { unshown, useSettingsState } from '../../settingsStore';
 import { allPaid, paidText, useSay } from '../../settingsWords';
 import { planLabel, providerTitle } from '../../usageFormat';
@@ -95,7 +97,13 @@ export function ToAccounts({ quiet, route = '/auth-files' }: { quiet?: boolean; 
   );
 }
 
-export function Accounts({ world, policy }: { world: World; policy: Policy }) {
+interface AccountsProps {
+  world: World;
+  policy: Policy;
+  clients: Clients;
+}
+
+export function Accounts({ world, policy, clients }: AccountsProps) {
   const { store, now } = useDesk();
   const { schema } = useSettingsState(store);
   const { say, words } = useSay(now);
@@ -139,6 +147,7 @@ export function Accounts({ world, policy }: { world: World; policy: Policy }) {
           provider={provider}
           world={world}
           policy={policy}
+          live={usable(policy, schema, clients)}
           axis={i === 0 ? week : null}
         />
       ))}
@@ -155,11 +164,13 @@ interface QueueProps {
   provider: Provider;
   world: World;
   policy: Policy;
+  /** The same with only the permissions to pay that count. */
+  live: Policy;
   /** How wide its seven days are, for the queue that shows the scale. */
   axis: number | null;
 }
 
-function Queue({ provider, world, policy, axis }: QueueProps) {
+function Queue({ provider, world, policy, live, axis }: QueueProps) {
   const { store, now } = useDesk();
   const v = useSay(now);
   const { t, when, short, list } = v;
@@ -208,7 +219,7 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
   const free = s.rest.filter(there);
   const foot = !solo && s.state !== 'none' && someOut(policy, s, now);
   /** While somebody pays, that is the news, not the standstill of the rest. */
-  const paid = s.state === 'out' && provider === 'claude' ? paidText(v, world, policy, now) : [];
+  const paid = s.state === 'out' && provider === 'claude' ? paidText(v, world, live, now) : [];
   const soon = soonBack(policy, s.rest, now);
   const who = whoText(v, s.others);
   const until = s.spent?.until ?? null;
@@ -316,7 +327,7 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
         >
           <p>
             <strong>{paid.length > 0 ? list(paid) : say('stopped', { provider: name })}</strong>
-            {paid.length > 0 && !allPaid(world, policy, now) && say('others_stopped')}
+            {paid.length > 0 && !allPaid(world, live, now) && say('others_stopped')}
             {stopText(v, s, now)}
           </p>
           {s.others.length > 0 && (

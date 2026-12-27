@@ -24,6 +24,7 @@ import {
   unpaidText,
   voiceOf,
 } from '@/features/quota/settingsWords';
+import type { Clients } from '@/features/quota/hooks/usePayerSelectors';
 import type { Note, NoteKind } from '@/features/quota/settingsStore';
 import {
   account,
@@ -41,6 +42,7 @@ import {
   without,
   worldWith,
 } from './fixtures/accountChoice';
+import { clientsOf, OTHER } from './fixtures/settingsDesk';
 
 const voice = (language = 'en') => voiceOf(i18n.getFixedT(language), language, NOW);
 const en = voice();
@@ -59,7 +61,7 @@ const paying = (...rules: ReturnType<typeof rule>[]): Policy => ({
 });
 /** What the message says once the plugin runs `next`. */
 const said = (accounts: AccountFacts[], base: Policy, next: Policy, w?: World) =>
-  effects(en, w ?? worldWith(accounts, next), base, next, NOW).map(({ text }) => plain(text));
+  effects(en, w ?? worldWith(accounts, next), base, next, KEYS, NOW).map(({ text }) => plain(text));
 const off = (accounts: AccountFacts[], p: Policy, letter: string, back: number | null = null) =>
   leave(worldWith(accounts), p, `acc_${letter}`, back, NOW);
 const chain = (...steps: [string, string, ('auto' | 'ask')?][]): Policy => ({
@@ -77,7 +79,8 @@ const gone = account('x', { ...REMOVED, label: '' });
 const extra = (name: string, more: Partial<AccountFacts> = {}) =>
   account(name, { extra: EXTRA, ...more });
 const manual = { manual: true, automatic: false };
-const other = rule('a', { payer_scope: 'sel-ffffffffffffffffffffffff' });
+const other = rule('a', { payer_scope: OTHER });
+const KEYS = clientsOf({ last: NOW }, { selector: OTHER, last: NOW });
 
 const whenOut = 'When Fable 5.2 runs out';
 type Case = [
@@ -546,7 +549,7 @@ describe('what a change did', () => {
 
   test('a stop is red, and nothing else is', () => {
     const tones = (base: Policy, next: Policy) =>
-      effects(en, worldWith(three, next), base, next, NOW).map(({ tone }) => tone);
+      effects(en, worldWith(three, next), base, next, KEYS, NOW).map(({ tone }) => tone);
     expect(tones(PLAIN, without('abc'))).toEqual(['stop']);
     expect(tones(PLAIN, without('b'))).toEqual([undefined]);
   });
@@ -633,7 +636,8 @@ describe('the message', () => {
     offers: null,
     ...more,
   });
-  const lines = (n: Note, v = en) => noteLines(v, n, null, NOW).map(({ text }) => plain(text));
+  const lines = (n: Note, v = en) =>
+    noteLines(v, n, null, KEYS, NOW).map(({ text }) => plain(text));
   const what = [
     'Claude uses b•••, c•••. New sessions start on b•••.',
     'a••• comes back by itself Fri, 12/25, 16:00.',
@@ -705,5 +709,36 @@ describe('the message', () => {
     const problem = { path: 'policy.idle_poll_minutes', code: 'out_of_range' };
     const [text] = lines(note('rejected', { problem }));
     expect(text).toContain('Read quota every');
+  });
+});
+
+describe('a permission whose client key is gone', () => {
+  const says = (accounts: AccountFacts[], base: Policy, next: Policy, clients: Clients) =>
+    effects(en, worldWith(accounts, next), base, next, clients, NOW).map((l) => plain(l.text));
+  const [ONLY_OTHER, UNREAD] = [
+    clientsOf({ selector: OTHER, last: NOW }),
+    { status: 'unread', retry: () => {} } as Clients,
+  ];
+
+  test('is not said to pay when the last account that serves goes', () => {
+    const accounts = [extra('a', SPENT), extra('b', SPENT), c];
+    const [base, next] = [paying(rule('a')), { ...without('c'), claude_extra_usage: [rule('a')] }];
+    expect(says(accounts, base, next, ONLY_OTHER).join(' ')).not.toContain('pays');
+    // An unread list says nothing about any client key.
+    expect(says(accounts, base, next, UNREAD).join(' ')).toContain('a••• pays for Fable 5.2 now');
+  });
+
+  test('is not said to pay before the replacements, nor when its account is back', () => {
+    const base = { ...without('a'), claude_extra_usage: [rule('a')] };
+    const next = { ...chain(['claude', OPUS]), claude_extra_usage: [rule('a')] };
+    const accounts = [extra('a'), b, c];
+    expect(says(accounts, base, next, ONLY_OTHER).join(' ')).not.toContain('pays');
+    expect(says(accounts, base, next, KEYS).join(' ')).toContain('a••• pays by itself');
+  });
+
+  test('is still said to have ended', () => {
+    expect(says([extra('a'), b, c], paying(rule('a')), PLAIN, ONLY_OTHER)).toEqual([
+      'a••• no longer pays for Fable 5.2.',
+    ]);
   });
 });

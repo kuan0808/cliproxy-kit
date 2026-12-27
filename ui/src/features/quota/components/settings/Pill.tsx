@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { accountOf, comeBack } from '../../accountChoice';
-import { useClients } from '../../hooks/usePayerSelectors';
+import { useClients, type Clients } from '../../hooks/usePayerSelectors';
 import { still } from '../../motion';
 import { useSettingsState, type Note } from '../../settingsStore';
 import { noteLines, OFFERS, useSay } from '../../settingsWords';
@@ -20,7 +20,7 @@ const SPACE_PX = 14;
 const failed = ({ kind }: Note) =>
   !['done', 'undone', 'elsewhere', 'unpaid', 'back'].includes(kind);
 
-export function Pill() {
+export function Pill({ clients }: { clients: Clients }) {
   const { store, now } = useDesk();
   const { note, schema, world, policy } = useSettingsState(store);
   const v = useSay(now);
@@ -139,7 +139,7 @@ export function Pill() {
           }}
         >
           <p>
-            {noteLines(v, note, schema, now).map((line) => (
+            {noteLines(v, note, schema, clients, now).map((line) => (
               <span key={line.key}>{line.text}</span>
             ))}
           </p>
@@ -247,7 +247,7 @@ export function Trouble({ className, onSettings }: TroubleProps) {
   const { offers } = note;
   return (
     <p className={className} role="status">
-      {noteLines(v, note, schema, now)
+      {noteLines(v, note, schema, clients, now)
         .map((line) => line.text)
         .join(' ')}
       {(offers === 'again' || offers === 'check') && (

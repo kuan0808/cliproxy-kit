@@ -591,6 +591,7 @@
     "skip_spent": "All {{provider}} accounts in use have run out. This step is skipped until one resets.",
     "skip_paid": " Paying only counts for sessions that ask for {{model}} themselves.",
     "ask_codex": "Except {{models}}: you are asked first whether to go on with a Codex model.",
+    "ask_codex_other": "For sessions with another client key, {{models}}: you are asked first whether to go on with a Codex model.",
     "codex_first": "Switching to Codex",
     "codex_suggest": "You are asked first. It switches only if you agree.",
     "codex_manual": "You are not asked, and Codex models above are skipped. To switch, use the quota line in Claude Code.",

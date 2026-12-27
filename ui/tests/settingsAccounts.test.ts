@@ -56,6 +56,7 @@ import {
   without,
   worldWith,
 } from './fixtures/accountChoice';
+import { clientsOf } from './fixtures/settingsDesk';
 import heldBack from './fixtures/heldBack.json';
 
 withSettingsPage();
@@ -69,7 +70,11 @@ async function draw(accounts: AccountFacts[], policy: Policy = PLAIN, more: Part
   const world = { ...worldWith(accounts), ...more };
   const value = { store: createSettingsStore(), now: NOW, leaveFor: () => {} };
   await show(
-    createElement(DeskContext.Provider, { value }, createElement(Accounts, { world, policy }))
+    createElement(
+      DeskContext.Provider,
+      { value },
+      createElement(Accounts, { world, policy, clients: clientsOf({ last: NOW }) })
+    )
   );
 }
 

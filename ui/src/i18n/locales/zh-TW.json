@@ -571,6 +571,7 @@
     "skip_spent": "開著的 {{provider}} 帳號都用完了，重設前這一步會跳過。",
     "skip_paid": "付費只用在直接選 {{model}} 的對話。",
     "ask_codex": "例外：{{models}} 會先問你，要不要換成 Codex 的模型。",
+    "ask_codex_other": "用其他用戶端金鑰的對話，{{models}} 會先問你，要不要換成 Codex 的模型。",
     "codex_first": "改用 Codex",
     "codex_suggest": "會先問你，你同意才換。",
     "codex_manual": "不會問你，上面排的 Codex 模型會跳過。想換時，自己在 Claude Code 的額度列切換。",

@@ -8,6 +8,7 @@ import {
   note,
   openPage,
   openSettings,
+  part,
   plain,
   press,
   proxy,
@@ -181,22 +182,66 @@ describe('the question before Claude stops', () => {
     expect(await ask({ ...TO_CODEX, transfer })).not.toContain('Codex');
   });
 
+  const extra_usage = {
+    state: 'fresh',
+    enabled: 'on',
+    reason_code: 'extra_usage_some_left',
+    amounts: { monthly_limit: 5000, used: 1240, left: 3760, currency: 'USD' },
+  };
+  const PAID = { ...TO_CODEX, claude_extra_usage: [rule('a')] };
+  const KEY = { selector: rule('a').payer_scope, last_request: '2026-12-23T19:00:00Z' };
+  const OTHER_KEY = { selector: OTHER, last_request: '2026-12-23T18:00:00Z' };
+  const OTHERS =
+    'For sessions with another client key, Fable 5.2: ' +
+    'you are asked first whether to go on with a Codex model.';
+  const card = () => plain(part().querySelector('.trouble'));
+
   test('a model paid for under one client key still asks the sessions of another', async () => {
-    const extra_usage = {
-      state: 'fresh',
-      enabled: 'on',
-      reason_code: 'extra_usage_some_left',
-      amounts: { monthly_limit: 5000, used: 1240, left: 3760, currency: 'USD' },
-    };
     proxy.more.a = { ...SPENT, extra_usage };
-    const policy = { ...TO_CODEX, claude_extra_usage: [rule('a')] };
-    const paid = { selector: rule('a').payer_scope, last_request: '2026-12-23T19:00:00Z' };
-    proxy.selectors = [paid];
-    expect(await ask(policy)).not.toContain('Codex');
-    proxy.selectors = [paid, { selector: OTHER, last_request: '2026-12-23T18:00:00Z' }];
+    proxy.selectors = [KEY];
+    expect(await ask(PAID)).not.toContain('Codex');
+    proxy.selectors = [KEY, OTHER_KEY];
     await openSettings();
     await press(toggle('c'));
-    await until(() => plain(dialog()?.querySelector('p')).endsWith(ASKED));
+    await until(() => plain(dialog()?.querySelector('p')).endsWith(OTHERS));
     expect(plain(dialog()!)).toStartWith('a••• will pay for Fable 5.2');
+    expect(plain(dialog()!)).not.toContain('Except');
+  });
+
+  test('a model nobody pays for has its own sentence beside that one', async () => {
+    proxy.more.a = { ...SPENT, extra_usage };
+    proxy.selectors = [KEY, OTHER_KEY];
+    const fallback_map = { ...PAID.fallback_map, [`claude:${OPUS}`]: [ASTRA] };
+    await ask({ ...PAID, fallback_map });
+    const opus = ASKED.replace('Fable 5.2', 'Opus 5.5');
+    await until(() => plain(dialog()?.querySelector('p')).endsWith(`${opus}${OTHERS}`));
+  });
+
+  test('a rule whose client key is gone pays for nothing, before and after the yes', async () => {
+    proxy.more.a = { ...SPENT, extra_usage };
+    proxy.selectors = [OTHER_KEY];
+    await ask(PAID);
+    await until(() => plain(dialog()).startsWith('Claude will stop'));
+    expect(plain(dialog()!.querySelector('p')!)).toEndWith(ASKED);
+    expect(button('Go on and pay')).toBeUndefined();
+    await press(button('Stop Claude'));
+    await until(note);
+    expect(note()).not.toContain('pays');
+    await until(() => part().querySelector('.trouble'));
+    expect(card()).toStartWith('Claude has stopped');
+  });
+
+  test('a refused file has nobody pay on the card', async () => {
+    proxy.more.a = { ...SPENT, extra_usage };
+    proxy.selectors = [KEY];
+    const running = { ...without('bc'), claude_extra_usage: [rule('a')] };
+    elsewhere(running);
+    await openSettings();
+    await until(() => card().startsWith('a••• pays for Fable 5.2 now'));
+    elsewhere(running);
+    proxy.rejection = { path: 'policy.idle_poll_minutes', code: 'out_of_range' };
+    await openSettings();
+    await until(() => part().querySelector('.trouble'));
+    expect(card()).toStartWith('Claude has stopped');
   });
 });
