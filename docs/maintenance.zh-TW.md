@@ -25,6 +25,7 @@
 
 - **更新**。在插件商店更新 Quota Pilot，不需重新啟動 proxy。執行 `claude plugin update quota-band@cliproxy-kit` 和 `/reload-plugins` 更新額度列。選用工具可再跑一次[安裝指令](clients.zh-TW.md#在終端機裡)。
 - **退回 0.6.0 之前的版本：** 在插件商店重新安裝 Quota Pilot，版本選舊的 release，舊版就讀得到全部資料，不需重新啟動 proxy。只有 CLIProxyAPI 8.1.5 以下的版本例外：更新後如果還沒重新啟動過 proxy，請先重新啟動，進行中的請求都會中斷。沒有先重新啟動的話，舊版會從你更新的那一刻接著執行，忘掉之後各對話換過的帳號和標題。如果 proxy 是當掉的，舊版最多會少讀一天內對話、路線和額度讀數的變更。不論哪一種，用量紀錄都完整。
+- **有帳號先不用時，退回 0.6.0 以前（含）的版本：** 請先在設定按「全部都用」。舊版會拒絕含有[帳號選擇](configuration.zh-TW.md#使用哪些帳號)的設定，改用預設值，因此會使用全部帳號。
 - 要修改規則，請打開[設定](configuration.zh-TW.md#設定)。每次修改都會立刻生效，頁面會說明結果，不需重新啟動 proxy。
 - **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，用 `"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" remove` 移除終端機指令和它的狀態列，其餘照[它改了什麼](#它改了什麼)還原。
 
@@ -33,6 +34,8 @@
 | 你看到 | 這樣處理 |
 | --- | --- |
 | 設定遭拒 | 在檔案裡修正畫面指出的欄位，proxy 會自動重新載入。除了 Claude 額外用量規則暫停，以及[使用哪些帳號](configuration.zh-TW.md#使用哪些帳號)另有規則，其他規則會維持上次生效的設定。 |
+| 其他帳號還有額度，Claude 或 Codex 卻停下來 | 那些帳號設成先不用。先不用的帳號不會被使用，沒有別的帳號可用時也一樣。請到設定打開一個帳號，或按下改用其他帳號的按鈕，或把「開著的都用完，先不用的」改成「拿來用」。詳見[使用哪些帳號](configuration.zh-TW.md#使用哪些帳號)。 |
+| 新帳號一直沒有對話 | 有其他帳號先不用時，新帳號會先等你決定。請到設定打開它。 |
 | 尚未確認修改是否生效 | 按**重新檢查**讀取結果，不會再次寫入。 |
 | 從商店安裝失敗 | 面板只等 30 秒，從 GitHub 下載太慢就會失敗：改用[手動安裝](install.zh-TW.md#外掛)。 |
 | 桌面版的額度列還沒有額度 | 桌面版的對話在第一則回覆時才回報額度。 |

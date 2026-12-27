@@ -23,7 +23,7 @@ quota-pool --model claude-opus-5-5 --floor 15
 | `verdict` | 意思 |
 | --- | --- |
 | `enough` | 至少有一個服務這個模型的帳號讀到了額度，而且這週的剩餘額度不低於門檻。 |
-| `short` | 開著且服務它的帳號都讀到了，而且每個帳號的剩餘額度都低於門檻。服務它的帳號[全都沒開](configuration.zh-TW.md#使用哪些帳號)時也是 `short`。 |
+| `short` | 開著且服務它的帳號都讀到了，而且每個帳號的剩餘額度都低於門檻。服務它的帳號[全部先不用](configuration.zh-TW.md#使用哪些帳號)時也是 `short`。 |
 | `unmeasured` | 無法判斷，`unmeasured_because` 會說明原因：有帳號沒讀到、沒有帳號註冊這個名稱，或 proxy 對自己帳號的掌握還不完整。 |
 | `not_pooled` | 只有 quota-pilot 不讀取的供應商服務它。 |
 

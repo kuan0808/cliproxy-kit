@@ -137,8 +137,11 @@ policy:
   `2099-01-04T08:00:00Z` for `2099-01-04T08:00:00.000Z`. It means the same moment.
 
 A mistake elsewhere in the file does not undo the choice. If this part itself is wrong, the last
-choice stays while the proxy runs. At a start there is none to keep, so every account is used. An
-older Quota Pilot does not know this setting and uses every account.
+choice stays while the proxy runs. At a start there is none to keep, so every account is used.
+
+Quota Pilot 0.6.0 and older refuse the whole `policy` when it holds a choice: they run on the
+defaults and use every account. Press **Use all** for Claude and for Codex before you go back to
+one, and your other settings stay.
 
 #### Replacement models
 

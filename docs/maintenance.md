@@ -38,6 +38,9 @@
   updated and forgets the accounts and titles sessions got since. After a crash of the proxy it can
   miss up to a day of changes to sessions, routes and quota readings. The usage log stays whole
   either way.
+- **Going back to 0.6.0 or older while an account is off:** press **Use all** in Settings first. An
+  older version refuses settings that hold a [choice of accounts](configuration.md#accounts-in-use)
+  and runs on the defaults, so it uses every account.
 - To change routing, open [Settings](configuration.md#configuration). Each change counts at once, and a message says what it did. No restart is needed.
 - **Uninstall:** delete Quota Pilot on the panel's **Plugins** page,
   `claude plugin uninstall quota-band@cliproxy-kit` removes the band, `rm ~/.local/bin/quota-pool`
@@ -50,6 +53,8 @@
 | You see | Do this |
 | --- | --- |
 | Settings reports a rejection | Correct the named field in the file. The last valid rules stay in effect except for suspended extra usage rules and [which accounts are used](configuration.md#accounts-in-use). The proxy loads the correction by itself. |
+| Claude or Codex stopped although other accounts have quota | Those accounts are switched off, and an account that is off is not used even as a last resort. Open Settings: turn one on, press the button that uses the others, or choose **take over** under **If all in use run out, others**. See [accounts in use](configuration.md#accounts-in-use). |
+| A new account gets no session | It waits while another account is off. Turn it on in Settings. |
 | A change is unconfirmed | Use **Check again**. The page reads the result without resending the write. |
 | The store install fails | The panel waits 30 seconds for the download from GitHub: [install by hand](install.md#the-plugin). |
 | The band in the desktop app shows no quota yet | The app's session reports its limits with its first reply. |
