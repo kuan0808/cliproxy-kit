@@ -25,7 +25,8 @@ const TOOLS = ['local_sub', 't_claude', 't_pool', 'local_codex', 't_gemini', 'fi
 export function findsBelow(v: Voice, state: SettingsState): Find[] {
   const { t, locale } = v;
   const { policy, schema, world } = state;
-  const say = (key: string, params?: object) => t(`quota_rules.${key}`, params ?? {});
+  const say = (key: string, params: Record<string, unknown> = {}) =>
+    t(`quota_rules.${key}`, params);
   const help = (keys: string[]) => keys.map((key) => t(`quota_help.${key}`)).join(' ');
   const place = v.say('help');
   const always: Find[] = [

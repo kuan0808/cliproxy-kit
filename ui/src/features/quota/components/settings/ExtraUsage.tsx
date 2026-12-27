@@ -57,7 +57,8 @@ export function ExtraUsage(props: Props) {
   const { schema, policy, world } = state;
   const v = useSay(now);
   const { t } = v;
-  const say = (key: string, params?: object) => t(`quota_rules.${key}`, params ?? {});
+  const say = (key: string, params: Record<string, unknown> = {}) =>
+    t(`quota_rules.${key}`, params);
   const box = useRef<HTMLElement>(null);
   const [asking, setAsking] = useState<HTMLElement | null>(null);
   /** What he stopped a moment ago stands ready, so allowing it again is one yes. */
@@ -219,7 +220,8 @@ function Panel({
   const { policy, world } = state;
   const v = useSay(now);
   const { t } = v;
-  const say = (key: string, params?: object) => t(`quota_rules.${key}`, params ?? {});
+  const say = (key: string, params: Record<string, unknown> = {}) =>
+    t(`quota_rules.${key}`, params);
   const accounts = payable(world, policy, now);
   const [picked, setPicked] = useState<Partial<Wish>>({
     ...(accounts.some((a) => a.reference === last?.account_reference) && {
@@ -391,7 +393,8 @@ function verdictText(
   now: number
 ): string {
   const { t } = v;
-  const say = (key: string, params?: object) => t(`quota_rules.${key}`, params ?? {});
+  const say = (key: string, params: Record<string, unknown> = {}) =>
+    t(`quota_rules.${key}`, params);
   const name = v.label(accountOf(w, p, account));
   switch (verdict.kind) {
     case 'clients_loading':

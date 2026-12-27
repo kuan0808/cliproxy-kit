@@ -113,7 +113,7 @@ describe('a permission', () => {
     ['is signed out', { w: all(SIGNED_OUT) }, 'login'],
     ['is off on the proxy', { w: all({ cannot: { why: 'disabled', until: null } }) }, 'disabled'],
     ['has reached its limit', { w: all({ extra: { ...EXTRA, spent: true } }) }, 'spent'],
-  ])('is not given to an account that %s', (_, given, why) => {
+  ])('is not given to an account that %s', (_, given: { w?: World; p?: Policy }, why) => {
     // It takes over only once the ones in use cannot go on.
     const w = why === 'lent' ? worldWith([has('a'), has('b', SPENT), has('c', SPENT)]) : given.w;
     expect(say({}, { ...given, ...(w && { w }) })).toEqual({ kind: 'unpaid', why } as never);

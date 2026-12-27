@@ -56,7 +56,8 @@ export function Flow(props: PartProps & { clients: Clients }) {
   const { schema, policy, world } = useSettingsState(store);
   const { t } = useTranslation();
   const v = useSay(now);
-  const say = (key: string, params?: object) => t(`quota_rules.${key}`, params ?? {});
+  const say = (key: string, params: Record<string, unknown> = {}) =>
+    t(`quota_rules.${key}`, params);
   const [open, setOpen] = useState<Open>(null);
   /** A model being added: it counts with its first step, and goes again without one. */
   const [fresh, setFresh] = useState('');
@@ -283,7 +284,8 @@ function Path({
 }) {
   const v = useSay(now);
   const { t, list } = v;
-  const say = (key: string, params?: object) => t(`quota_rules.${key}`, params ?? {});
+  const say = (key: string, params: Record<string, unknown> = {}) =>
+    t(`quota_rules.${key}`, params);
   const { key, model, steps } = path;
   const name = pathName(t, path);
   const [open, setOpen] = useState<{ step: string; el: HTMLElement } | null>(null);

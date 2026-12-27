@@ -169,7 +169,8 @@ function NumberRow({
   name?: string;
 }) {
   const { t, locale } = useSay(0);
-  const say = (key: string, params?: object) => t(`quota_rules.${key}`, params ?? {});
+  const say = (key: string, params: Record<string, unknown> = {}) =>
+    t(`quota_rules.${key}`, params);
   const id = useId();
   const [text, setText] = useState<string | null>(null);
   const [said, setSaid] = useState<Said>(null);
