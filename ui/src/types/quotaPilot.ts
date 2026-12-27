@@ -71,6 +71,8 @@ export interface QuotaPilotCredential {
   /** Sessions bound to this account now. */
   sessions: number;
   unavailable: boolean;
+  /** When what limits it ends, as the proxy's cooldown; null when nothing does, or it is not known. */
+  backAtMs: number | null;
   windows: QuotaPilotWindow[];
   extraUsage?: QuotaPilotExtraUsage | null;
   credits?: {

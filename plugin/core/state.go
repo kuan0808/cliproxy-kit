@@ -2264,10 +2264,12 @@ type Ranked struct {
 	Reason  string
 	Code    string
 	Window  string
-	Blocked bool      // known to be unable to serve right now
-	Resting bool      // it rests: it serves only when nothing else can
-	BackAt  time.Time // when the window that limits it resets; zero when none or unknown
-	reset   time.Time
+	Blocked bool // known to be unable to serve right now
+	Resting bool // it rests: it serves only when nothing else can
+	// BackAt is when the window that limits it resets, or the proxy's cooldown or its rest ends;
+	// zero when none or unknown.
+	BackAt time.Time
+	reset  time.Time
 	// spent, on an account whose quota is unknown, says a stale reading still proves it cannot serve
 	// a new session: within a window use only grows, so one read used up or low before its reset
 	// still is.
@@ -2466,7 +2468,7 @@ func (s *State) quotaRank(c *Cred, model string, now time.Time, offered bool) Ra
 	needFive := fivePresent || c.Provider == "claude" && !c.absent(KindFiveHour)
 	switch {
 	case !offered && c.Unavailable && now.Before(c.NextRetryAfter):
-		r.Tier, r.Reason, r.Code = 2, "cooling down on some model", RankCooling
+		r.Tier, r.Reason, r.Code, r.BackAt = 2, "cooling down on some model", RankCooling, c.NextRetryAfter.UTC()
 		return r
 	case !lost && !weeklyPresent && nonweekly && (!needFive || fiveFresh):
 		r.Tier, r.Reason, r.Code = 2, nonweeklyMeasured, RankMeasured

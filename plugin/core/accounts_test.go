@@ -473,6 +473,28 @@ func (f *chosen) shown(pv *ProviderView) string {
 	return strings.Join(out, " ")
 }
 
+// An account the proxy holds back says until when, as long as that lies ahead: a reader can then say
+// when it is tried again. A used-up window that ends later is what counts instead.
+func TestTheSnapshotSaysWhenACooldownEnds(t *testing.T) {
+	f := newChosen(t)
+	until := f.start.Add(30 * time.Minute)
+	f.change("a", func(c *CredInfo) { c.Unavailable, c.NextRetryAfter = true, until })
+	check := func(step string, want time.Time) {
+		t.Helper()
+		for _, v := range f.Build().Providers["claude"].Credentials {
+			if v.ID == "a" && !v.BackAt.Equal(want) || v.ID != "a" && !v.BackAt.IsZero() {
+				t.Errorf("%s: %s is back at %v (%s)", step, v.ID, v.BackAt, v.Reason)
+			}
+		}
+	}
+	check("held back", until)
+	f.c.add(30 * time.Minute)
+	check("the cooldown ended", time.Time{})
+	f.change("a", func(c *CredInfo) { c.NextRetryAfter = f.c.t.Add(time.Minute) })
+	f.left("a", 0)
+	check("used up as well", f.start.Add(3*time.Hour))
+}
+
 // What a reader is told of each account: its use, when that ends, its place, and how many are in use.
 // The fixture ranks b, c, d and a; its 5-hour windows reset after three hours.
 func TestTheSnapshotSaysWhichAccountsAreInUse(t *testing.T) {

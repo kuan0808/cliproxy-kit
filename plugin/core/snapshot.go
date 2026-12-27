@@ -325,7 +325,7 @@ type CredView struct {
 	Disabled       bool         `json:"disabled,omitempty"`
 	ExtraUsage     *ExtraUsage  `json:"extra_usage,omitempty"` // Live management Ledger only.
 	Credits        *PoolCredits `json:"credits,omitempty"`
-	BackAt         time.Time    `json:"back_at,omitzero"` // when the window that limits it resets
+	BackAt         time.Time    `json:"back_at,omitzero"` // when what limits it ends (Ranked.BackAt)
 	Windows        []WindowView `json:"windows"`
 	// Absent names the window kinds the provider said the account does not have, apart from
 	// those not read yet.

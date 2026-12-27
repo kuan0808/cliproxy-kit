@@ -1041,6 +1041,10 @@ Every snapshot says which accounts are [in use](#accounts-in-use), for the page,
   | `off` | Not in use | Its `back_at`, when it has one |
   | `new` | Not named by the choice, or never verified. It waits to be turned on | None |
 
+- `back_at` stands on a credential when the end of what limits it is known: the reset of a used-up
+  or low window, the end of a rest, or the end of the cooldown the proxy holds it on
+  (`next_retry_after`). The settings page says by it when a held account is tried again, and lends
+  the others until then.
 - `filling` is decided without a model, so only a limit of the whole account counts there. When
   just one model's own week is used up, `use` stays as it is and the decision for that model shows
   who takes over. One the proxy has disabled never reads as `filling`.

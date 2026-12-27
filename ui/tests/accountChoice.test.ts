@@ -686,6 +686,9 @@ describe('what the snapshot says about an account', () => {
     expect(cannot({ read_failure: 'refused', read_status: 401 })).toEqual(['login', null]);
     expect(cannot({ read_failure: 'network' })).toBeNull();
     expect(cannot({ reason: 'cooling down on some model' })).toEqual(['cooling', null]);
+    expect(
+      cannot({ reason: 'cooling down on some model', back_at: '2026-10-04T00:30:00Z' })
+    ).toEqual(['cooling', '2026-10-04T00:30:00.000Z']);
     expect(cannot({ rest: { until: '2026-10-04T00:05:00Z', moments: 2 } })).toEqual([
       'rest',
       '2026-10-04T00:05:00.000Z',

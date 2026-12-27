@@ -172,6 +172,7 @@ const normalizeCredential = (value: unknown): QuotaPilotCredential | null => {
     reason: asString(value.reason),
     sessions: Math.max(0, asNumber(value.sessions)),
     unavailable: value.unavailable === true,
+    backAtMs: asInstantMs(value.back_at),
     windows: Array.isArray(value.windows)
       ? value.windows
           .map(normalizeWindow)

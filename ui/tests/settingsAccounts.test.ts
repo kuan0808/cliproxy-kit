@@ -561,6 +561,22 @@ describe('the choices of an account', () => {
     expect(proxy.writes[1].accounts_in_use!.claude.accounts.acc_c).toEqual({ in_use: true });
   });
 
+  test('held back by the proxy: the others are lent until it is tried again', async () => {
+    const held = { reason: 'cooling down on some model', back_at: '2026-12-23T20:35:00Z' };
+    await setup(without('bc'), { a: held });
+    expect(plain(strip()!.querySelector('p')!)).toBe(
+      'Claude has stoppedThe proxy holds a••• back. It is tried again 20:35.'
+    );
+    await press(button('Use c•••, b••• until 20:35'));
+    await until(() => proxy.writes.length);
+    const until2035 = { in_use: false, used_until: '2026-12-23T20:35:00Z' };
+    expect(proxy.writes[0].accounts_in_use!.claude.accounts).toEqual({
+      acc_a: { in_use: true },
+      acc_b: until2035,
+      acc_c: until2035,
+    });
+  });
+
   test('filling in by the rule: keep using it as well', async () => {
     await setup(without('bc', 'others'), { a: spentA });
     await menuOf('b');
@@ -945,7 +961,8 @@ describe('what cannot be shown', () => {
     await until(refused);
     await press(toggle('b'));
     await until(() => layout() === 'ca|b' && refused());
-    expect([proxy.writes, proxy.file, button('Undo')]).toEqual([[], file, undefined]);
+    expect([proxy.writes, proxy.file]).toEqual([[], file]);
+    expect(button('Undo')).toBeUndefined();
     // Once the name is corrected, the same press counts and keeps the rest.
     elsewhere(mine);
     await openSettings();
