@@ -218,9 +218,9 @@ quota. If the replacement has a larger window, raise its [`context_lengths`](con
 Otherwise wait for the quota, or start a new session.
 
 Over WebSocket the proxy keeps a compacted conversation on the account that compacted it. After you
-switch, or once that account is known to be used up and another is ready, Quota Pilot has Codex open a
-new connection, and your next turn runs on the other account. If the account runs out during a turn,
-that turn fails. Send it again and the other account answers.
+switch, once that account is [switched off](configuration.md#accounts-in-use), or once it is known to
+be used up and another is ready, Quota Pilot has Codex open a new connection, and your next turn runs
+on the other account. If the account runs out during a turn, that turn fails. Send it again and the other account answers.
 
 <details>
 <summary>Turn it on</summary>

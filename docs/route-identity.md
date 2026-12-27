@@ -179,7 +179,9 @@ An account the host reaches over WebSocket (`websockets: true` on it, off by def
 client's socket: later picks offer that account alone. So after its owner switches the thread's
 account, the router names the provider, with the model unchanged, for the thread's main turns and for
 its verified owner's [compacts](#compacts) that follow no route, until the new account has answered
-either, and the host offers every account again. Any other request leaves the socket where it is. The
+either, and the host offers every account again. It does the same while the account that last served
+the thread is [not in use](architecture.md#the-accounts-a-pick-may-use), or is used up while the ones that
+are off take over. Any other request leaves the socket where it is. The
 host closes the socket with code 1012 when the request continues one it holds, and Codex sends it whole
 on a new socket without telling the reader. A request on a replacement does the same each time, because
 its route always names the provider.
@@ -191,10 +193,12 @@ replacement, because its route named the same one for the compact. So the plugin
 the last compact of each connection. It answers a main turn of the thread's verified owner 503, before
 any account is picked, when the turn should run on another account:
 
-- the thread is bound to another account that can take the turn, as after its owner's switch; or
+- the thread is bound to another account that can take the turn, as after its owner's switch;
 - its own account is disabled, resting, used up for the model, failed the thread since it last
   answered it, or turned a request for the model away since it was last offered, and another account
-  is known to be ready.
+  is known to be ready; or
+- its own account is [not in use](architecture.md#the-accounts-a-pick-may-use), or is used up while the
+  accounts that are off take over, whether another is known to be ready or not.
 
 An idle move or a better rank is no reason, and a turn that is stopped anyway keeps its own reason. The
 host passes on no status: it closes the socket, and Codex sends the turn whole on a new one, which is

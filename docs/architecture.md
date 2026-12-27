@@ -313,9 +313,10 @@ alone, so a move would be undone at the session's next continuation, and the req
 while that account cannot serve. So quota-pilot answers a continuation `400
 thread_unsupported_request`, which makes Claude Code send the turn again without the thread, once
 the thread no longer lives on the bound account (after a switch or a move), its owner is unknown
-because a move has no recorded thread owner, or the bound
+because a move has no recorded thread owner, or because it has no binding while an account is
+[not in use](#the-accounts-a-pick-may-use), or the bound
 account should not take it (a failure there since its last success, a retry waiting, a `hung` mark,
-an account resting, used up, disabled or removed). A failure on that account in any session or model
+an account resting, used up, disabled, removed or not in use). A failure on that account in any session or model
 also requires replay until a later pick lists it for the continuation's model again. With neither
 a failure nor a listing recorded after restart, the continuation keeps its thread. An idle session
 on a low account also sends again without its thread when the existing idle-move rule has a known
@@ -589,7 +590,8 @@ one-minute minimum between shared request starts for that seat, even across sign
 During separate reads each sign-in has its own wait. Sharing resumes with the most recent
 of those waits still in effect. Response headers do not start that wait.
 
-A blind pick or an idle route waits up to two seconds for readings, `/pool` and `/pool-v2` ten
+A blind pick, a request that would [stop](#stops-of-the-choice) on an old reading or an idle route
+waits up to two seconds for readings, `/pool` and `/pool-v2` ten
 seconds and Refresh twenty seconds. Each caller waits from when it asks. Leaving that wait does not cancel
 another caller's read. The plugin limits each provider operation to twenty seconds and rejects
 answers after that deadline. A queued request can start while a caller still needs it. Quiesce
@@ -835,8 +837,8 @@ bytes, an error body included; for Codex the first token event, else the first p
 of a session's account is logged as an event line (`ev: move`, its kind and cause, from and to).
 Counters are event lines no report reads, kept so a later audit can tell how often each mechanism
 acts: `decline` (a pick declined to keep a retry on its account), `replay` (a thread continuation
-answered `thread_unsupported_request`), `pick-read` (the pick that started a quota check,
-excluding other picks that joined it),
+answered `thread_unsupported_request`), `pick-read` (the blind pick, or the request about to
+stop, that started a quota check, excluding others that joined it),
 `cooldown-clear` (the proxy asked to clear an account's cooldown, and whether it did), `route` and
 `route-end` (who started or ended a route, and why it ended: `policy` when an edit dropped its
 step) and `refused` (a band command the
@@ -1098,15 +1100,15 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
 - `preview` is the decision a request for the model would meet now, from the same code as the pick
   ([Choosing an account](#choosing-an-account)): for a new session, or for the Claude Code session
   given as `session` (one, not blank, else HTTP 400). `outcome` is `pick`, `keep` (the bound
-  account), `decline` (a retry holds the request for its account), `wait` or `host` (left to the
-  proxy), with `auth_id`, `label`, `reason_code`, `reason_params` and the English `reason` the pick
+  account), `decline` (a retry holds the request for its account), `wait`, `host` (left to the
+  proxy) or `stop` (nothing is picked), with `auth_id`, `label`, `reason_code`, `reason_params` and the English `reason` the pick
   gives. `rows` are the accounts in pick order, each with its rank's code and parameters (window,
   reset or `back_at`, the 5-hour floor, the rest's end), `read_at`, the oldest reading the rank
   rests on, and a Claude row's `extra_usage`: a sign-in of a verified seat carries the latest
   reading among that seat's enabled sign-ins, any other sign-in, a disabled one included, its own
   last one. A reader shows it once per seat, from the serving row. After the rows come the bound
-  account when it is not offered (`not_offered`), and disabled or `not_registered` accounts, with
-  `order` 0. `bound`, `takeover` and `retry_at` (when a held retry ends, or the
+  account when it is not offered (`not_offered`), and disabled, `not_registered` or `not_in_use`
+  accounts, with `order` 0. `bound`, `takeover` and `retry_at` (when a held retry ends, or the
   [stop](#stop-reasons)'s earliest reliable retry when one applies) complete it. `offer` is `assumed`: the
   preview excludes known account-wide cooldowns (`cooling`), disabled accounts and nonmembers.
   While an account is not in use it also leaves out one that has just been refused, so the preview
@@ -1347,7 +1349,8 @@ from the [decision a pick takes](#choosing-an-account) for a new session of the 
 provider: `order` (1 first), `reason_code`, `reason`, `reason_params` (its `window` by its name,
 left out when it has none) and `back_at`. That decision
 takes every enabled account that registered the model as offered, so `uncertain` holds
-`offer_assumed`; the proxy can still leave an account out. For a known window a counting row has
+`offer_assumed`; the proxy can still leave an account out. One that is
+[not in use](#the-accounts-a-pick-may-use) has `null` in these five. For a known window a counting row has
 `reading`: `status` (`measured`, `stale`, `confirming`, `absent` when the provider said the
 account has no such limit, or `unknown` for no reading), and `left` and `reset_at` for a measured
 or stale one. A group of sign-ins to one provider account is read by schema 1's group rules: a
@@ -1636,7 +1639,9 @@ positive value; `input_tokens` can be zero.
   is previewed as that stop. Neither preview supplies a
   payer identity. `running` holds the comparison decision, replacement, context and events.
 - `events` reports counts and earliest deadlines for active low bindings, automatic returns,
-  pending retries and current rests. `rest_sessions` counts active sessions bound to resting accounts. The preview includes `poll_at` while active or `paused`. Move and return
+  pending retries and current rests. `rest_sessions` counts active sessions bound to resting accounts.
+  An account outside [the pool](#the-accounts-a-pick-may-use) adds no rest, and a session that leaves
+  its account with the next request adds no move, rest session or retry. The preview includes `poll_at` while active or `paused`. Move and return
   are opportunities on a later turn. They run on independent clocks. Identified titles and
   children do not renew main-turn idle time. A root pick without joined execution metadata
   still counts as activity on older hosts. Saves preserve the last poll, binding and route
@@ -2465,7 +2470,7 @@ the main conversation's binding changes account and nowhere else: at the success
 moves it, and when a switch of the user's is applied. Its `kind` and `cause` say why, only with
 evidence: a failure of the account it left (`d••• hung for 2m 15s`, `d••• was busy twice`,
 `d••• refused sign-in`, `d••• cannot serve opus-5-5`), a refusal while used up, an idle
-move, an account removed or disabled, the user's own switch, a pick that left the account out after
+move, an account removed, disabled or not in use (`d••• not used for now`), the user's own switch, a pick that left the account out after
 its last refusal (`d••• refused sign-in`); with none seen, `the proxy did not offer d•••`. The other
 languages name the account left beside the reason too. The move row offers `switch back` while
 the snapshot's `switch_back` names the account it left: quota-pilot says so per

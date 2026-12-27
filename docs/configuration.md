@@ -120,8 +120,10 @@ policy:
   until you turn it on. It also waits after the time of that entry has come: `back_at` brings back
   only the account it stands beside. With no such entry, a new account is used at once.
 - `when_used_up` says what happens when the accounts in use have run out: `stop`, the default, or
-  `others` to use the ones that are off until one is back. This is so for each model by itself. An
-  account below its 5-hour minimum, with unknown quota or resting after failures has not run out.
+  `others` to use the ones that are off until one is back. Before a stop, [extra
+  usage](#claude-extra-usage) you allowed and an automatic [replacement model](#replacement-models)
+  still apply. This is so for each model by itself. An account below its 5-hour minimum, with unknown
+  quota or resting after failures has not run out.
 - A session on an account that is off moves with its next message. With `others`, so does one on an
   account that has run out, once no account in use can serve. A request already running finishes.
 - When requests stop, Claude Code and Codex over HTTP show which account ran out and when it is back.
@@ -142,8 +144,8 @@ older Quota Pilot does not know this setting and uses every account.
 `fallback_map` matches `provider:model` first, then the longest `provider:prefix*`, then
 `provider:*`. An empty list stops a broader rule. A list has up to eight steps. An authenticated
 main request, including the first, can use an `auto` step on its provider once all accounts
-serving the requested model are used up. A session header alone gives no permission, and a Codex
-turn that [cannot be linked](clients.md#in-codexs-footer) keeps its model. Turn on
+it [may use](#accounts-in-use) for the requested model are used up. A session header alone gives no
+permission, and a Codex turn that [cannot be linked](clients.md#in-codexs-footer) keeps its model. Turn on
 `upstream.claude.model-level-cooling` for replacements within Claude.
 
 Use `auto` within a provider. Only Claude to Codex accepts `ask`. Saving never sends
@@ -188,8 +190,8 @@ Match **Verified client** to that reference (`payer_scope`), select the exact mo
 identity clears both grants. You can disable or remove a rule even while lookup fails.
 
 [Prefer](clients.md#in-a-terminal) reserves one turn for up to ten minutes. Both permissions
-require fresh readings that show extra usage left and the included quota used up on every offered account.
-Claude can charge even with both permissions off.
+require fresh readings that show extra usage left and the included quota used up on every offered account
+the request [may use](#accounts-in-use). Claude can charge even with both permissions off.
 A rejected reload suspends extra usage rules until a valid reload. Settings keeps the rules in
 the draft, so saving writes them back.
 

@@ -128,6 +128,8 @@ own quota (see [without the proxy](connections.md#with-and-without-the-band)):
 When the next request cannot be served as asked, the band, the Ledger and
 [`quota-session`](clients.md#in-a-terminal) give the same reason, with when to try again or what has to
 change. None of them says a request was held back: it still goes where the original order sends it.
+Only when you [switched an account off](configuration.md#accounts-in-use) and no other may take the
+request does it stop.
 
 | Reason | The band and `quota-session` |
 | --- | --- |

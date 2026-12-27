@@ -83,7 +83,7 @@ policy:
 
 - `in_use: false` 表示先不用這個帳號，直到你恢復使用。加上 `back_at`，時間到了會自動恢復。加上 `used_until`，到那個時間前還是會用，之後才先不用。
 - 清單裡只要有 `in_use: false`，沒列出的帳號就算新帳號，會等到你打開才使用。那個時間到了也一樣：`back_at` 只會恢復它旁邊的那個帳號。清單裡沒有 `in_use: false` 時，新帳號會直接使用。
-- `when_used_up` 決定開著的帳號都用完時怎麼辦：`stop`（預設）會停下來，`others` 會拿先不用的帳號來用，直到有帳號恢復。每個模型分開計算。5 小時額度低於下限、額度不明或失敗後休息中的帳號，都不算用完。
+- `when_used_up` 決定開著的帳號都用完時怎麼辦：`stop`（預設）會停下來，`others` 會拿先不用的帳號來用，直到有帳號恢復。停下來之前，仍會先用你允許的[額外用量](#claude-額外用量)和自動的[替代模型](#替代模型)。每個模型分開計算。5 小時額度低於下限、額度不明或失敗後休息中的帳號，都不算用完。
 - 對話原本用的帳號改成先不用時，下一則訊息就會換帳號。選 `others` 時，開著的帳號都用完後，還在用完帳號上的對話也會在下一則訊息換帳號。正在執行的請求會做完。
 - 請求停下來時，Claude Code 和走 HTTP 的 Codex 會顯示哪個帳號用完、何時恢復。Codex 預設走 WebSocket，只會顯示 `Bad Request`。
 - 先不用的帳號、新帳號、只用到某個時間的帳號，以及暫時頂替的帳號，都不會用[額外用量](#claude-額外用量)付費。
@@ -94,7 +94,7 @@ policy:
 
 #### 替代模型
 
-`fallback_map` 先比對 `provider:model`，再取最長的 `provider:prefix*`，最後才用 `provider:*`。空清單會排除較廣的規則。每個清單最多 8 步。所有提供原模型的帳號都用完後，通過驗證的主要請求從第一輪就能用 `auto` 在同一供應商內換模型。單靠對話標頭無法授權，[無法連結](clients.zh-TW.md#在-codex-的狀態列)的 Codex 請求也不會換模型。Claude 內換模型時，請開啟 `upstream.claude.model-level-cooling`。
+`fallback_map` 先比對 `provider:model`，再取最長的 `provider:prefix*`，最後才用 `provider:*`。空清單會排除較廣的規則。每個清單最多 8 步。[可以使用](#使用哪些帳號)且提供原模型的帳號都用完後，通過驗證的主要請求從第一輪就能用 `auto` 在同一供應商內換模型。單靠對話標頭無法授權，[無法連結](clients.zh-TW.md#在-codex-的狀態列)的 Codex 請求也不會換模型。Claude 內換模型時，請開啟 `upstream.claude.model-level-cooling`。
 
 同一供應商內請用 `auto`。只有從 Claude 換到 Codex 才能用 `ask`。儲存設定不會傳送對話，也不會同意切換。`transfer.mode` 為 `suggest` 時，遇到第一個符合條件的詢問步驟就會停止。在 [Claude Code 額度列](band.zh-TW.md#換供應商)按「使用」會從下一輪切換，按「沿用目前模型」則會略過這次詢問。兩者都不會重送上一輪。
 
@@ -114,7 +114,7 @@ policy:
 
 成功完成一輪主要對話後，在額度列的「切換帳號」或「變更模型」選擇「辨識這個用戶端」，或執行 `quota-session identify --session claude:ID`。到 Claude 設定新增規則，在「已驗證的用戶端」比對代號（`payer_scope`），選取完整的模型名稱和帳號（`account_reference`），保留 `mode: standard`。`claude_extra_usage` 的「允許單次指定」（`manual`）和「允許自動優先使用」（`automatic`）預設都關閉。變更模型、帳號或用戶端會清除兩項授權。查詢失敗時仍可停用或移除規則。
 
-[單次指定](clients.zh-TW.md#在終端機裡)只限下一輪，10 分鐘後失效。兩項權限都需要最新讀數確認所有候選帳號的方案額度都已用完，且指定帳號還有額外用量。即使兩項權限都關閉，Claude 仍可能收費。重新載入遭拒時，Claude 額外用量規則會暫停到下次成功套用為止。設定頁會把規則留在草稿中，儲存時一併寫回。
+[單次指定](clients.zh-TW.md#在終端機裡)只限下一輪，10 分鐘後失效。兩項權限都需要最新讀數確認所有[可以使用](#使用哪些帳號)的候選帳號方案額度都已用完，且指定帳號還有額外用量。即使兩項權限都關閉，Claude 仍可能收費。重新載入遭拒時，Claude 額外用量規則會暫停到下次成功套用為止。設定頁會把規則留在草稿中，儲存時一併寫回。
 
 > [!IMPORTANT]
 > 額外用量偏好只在 CLIProxyAPI 8.1.23 上驗證過。8.0.66 到 8.0.69 的挑選不帶 request id，偏好在那裡不會生效，對話會說明原因（`extra_pick_unjoined`）。只有在 proxy 的設定不改動 Claude 請求的模型、beta 和速度時才支援：`anthropic-beta-append`、`anthropic-beta-strip`、`payload`、`oauth-model-alias` 和 `server-side-fallback` 會在選定帳號後改寫請求，quota-pilot 看不到這些改動，已涵蓋的請求可能因此用到規則沒列出的模型或上下文大小。詳見 [Claude 額外用量規則](architecture.md#payer-rules)。
