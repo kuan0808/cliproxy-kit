@@ -17,9 +17,9 @@ export interface LensCard {
   comparable?: boolean;
   known?: number;
   stale?: boolean;
-  /** Percent used, added over the scope's accounts. */
+  /** Percent used, added over a provider's accounts in use, or of the one account picked. */
   used: number;
-  /** 100% for each account with the window. */
+  /** 100% for each account counted in `used`, and for each in use not read yet. */
   capacity: number;
   /** One per account: the percent it used, null when not read or not in use. */
   segments: LedgerPool['segments'];

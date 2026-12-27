@@ -2455,7 +2455,7 @@ detail, the first thing to go without room. It is text, as the band knows the pr
 the way to its panel.
 
 The band says which accounts the [choice](#accounts-in-use) uses and changes none of it.
-`inUse` in `logic.ts` alone reads `use`: `on`, `lent`, `filling` or none (an older plugin) is in use,
+`inUse` in `logic.ts` alone decides it from `use`: `on`, `lent`, `filling` or none (an older plugin) is in use,
 and any other value is not. Whether an account can take the session stays the plugin's answer, in
 `blocked`: one that is off and serves a single model for the others is on offer in the switch list, and
 counts as off everywhere else. Left out comes before rest, block and plan, as quota coming back does not
