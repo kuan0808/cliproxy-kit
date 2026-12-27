@@ -53,7 +53,6 @@ import {
   extraUsageKind,
   inPickOrder,
   previewedSession,
-  standingOf,
   withinClaude,
   type LedgerPick,
   type PickRow,
@@ -926,13 +925,12 @@ function LedgerRowItem({
     : null;
   const commonTime = row.windows.length > 1 ? readAt : null;
   const blocked = row.unavailable;
-  const use = standingOf(row, pickRow?.row ?? null);
-  const state = choiceText(t, use, now, locale);
+  const state = choiceText(t, { use: row.use, untilMs: row.useUntilMs }, now, locale);
   return (
     <li
       className={styles.row}
       aria-current={target?.account === row.key || undefined}
-      data-unused={!inUse(use) || undefined}
+      data-unused={!inUse(row) || undefined}
     >
       <div className={styles.account} title={identity.file || undefined}>
         <span className={styles.identity}>{identity.name}</span>
@@ -1023,7 +1021,7 @@ function LedgerRowItem({
 
       <div className={styles.routing}>
         {state && (
-          <span className={styles.limit} data-tone={inUse(use) ? undefined : 'off'}>
+          <span className={styles.limit} data-tone={inUse(row) ? undefined : 'off'}>
             {state}
           </span>
         )}

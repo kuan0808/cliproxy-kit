@@ -281,34 +281,26 @@ leaving = dict(on=C, switch_imminent=True, switch_reason='not in use', next_auth
 check(f'c••• · not used for now, back {BACK} · Likely next a•••' in shown(chosen(until=LATER, **leaving)), 'on the one left out until then')
 check('c••• · not used for now · Likely next a•••' in shown(chosen(**leaving)), 'on the one left out')
 check('c••• · new, not used yet · Likely next a•••' in shown(chosen(('on', 'on', 'new'), **leaving)), 'on a new one')
-# One that is off and rests says that it is off; the plugin lets it serve one model for the others, and then it rests.
+# One that is off and rests says that it is off, also while the plugin lets it serve one model for the others.
 resting = chosen(**leaving)
 resting['pool']['claude']['credentials'][2]['rest'] = {'until': iso(245), 'moments': 2}
 check('c••• · not used for now · Likely next a•••' in shown(resting), 'off before resting')
 resting['session']['blocked'] = []
-check('c••• · resting · back in 4m · Likely next a•••' in shown(resting), 'resting while it serves')
+check('c••• · not used for now · Likely next a•••' in shown(resting), 'off before resting while it serves')
 # Who can be switched to is the plugin's answer; one that fills in says so.
 targets = [l.strip().split(' · quota-session switch ')[0] for l in shown(chosen(('on', 'lent', 'filling'), 3, ())) if 'quota-session switch' in l]
 check(targets == ['b••• · taking over for now', 'c••• · taking over for now'], f'taking over: {targets}')
-targets = [l for l in shown(chosen(('on', 'on', 'off'), 2, ())) if 'quota-session switch' in l]
-check(len(targets) == 2 and targets[1].startswith('  c••• · taking over for now · '), f'off, and serving this model: {targets}')
-# While it serves this session it is in use, and the count says so too.
-for lang, count, covers in (('en', '2 of 3 accounts in use', 'taking over for now'), ('zh-TW', '用 2 個，共 3 個帳號', '暫時接手'),
-                            ('zh-CN', '用 2 个，共 3 个账号', '暂时接手'), ('ru', 'Используется 2 из 3', 'временно заменяет')):
+# One that is off and serves this model alone is on offer, and the count stays the plugin's: a••• is on with this
+# model used up, b••• is off, c••• is off and serves. The band and the Ledger say the same of them.
+for lang, only in (('en', 'Only a••• is used'), ('zh-TW', '只用 a•••'), ('zh-CN', '只用 a•••'), ('ru', 'Используется только a•••')):
     lines = shown(chosen(('on', 'off', 'off'), 1, (B,)), LANG=lang)
-    check(lines[2] == count and [l for l in lines if 'quota-session switch' in l] ==
-          [f"  c••• · {covers} · quota-session switch {C} --session '{SESSION}'"], f'taking over in {lang}: {lines}')
-    lines = shown(chosen(('on', 'off', 'off'), 1, (B,), on=C), LANG=lang)
-    check(lines[2] == count and len(lines) == 4 and A in lines[3], f'on the one that takes over in {lang}: {lines}')
-check(shown(chosen(('on', 'off', 'off'), 3, ()))[2] == '3 of 3 accounts in use', 'never more than there are')
-check(shown(chosen(('off', 'off', 'new'), 0, (A, C)))[2] == 'Only b••• is used', 'the only one takes over')
-twice = chosen(('on', 'off', 'off'), 1, ())
-twice['pool']['claude']['credentials'][2]['same_as'] = B
-check(shown(twice)[2] == '2 of 3 accounts in use', 'two sign-ins of one account count once')
+    check(lines[2] == only and [l for l in lines if 'quota-session switch' in l] ==
+          [f"  c••• · quota-session switch {C} --session '{SESSION}'"], f'off, and serving this model, in {lang}: {lines}')
+check(shown(chosen(('off', 'off', 'new'), 0, (A, C)))[2] == '0 of 3 accounts in use', 'nobody, though one serves this model')
 off = chosen(('on', 'on', 'off'), 2, (), **leaving)
 off['pool']['claude']['credentials'][2]['disabled'] = True
 lines = shown(off)
-check(lines[2] == '2 of 3 accounts in use' and 'c••• · disabled · Likely next a•••' in lines, f'a disabled one never takes over: {lines}')
+check(lines[2] == '2 of 3 accounts in use' and 'c••• · disabled · Likely next a•••' in lines, f'disabled comes first: {lines}')
 code, out, _ = (answers.update({BASE + 'session': (200, chosen())}), run('switch', C, '--session', SESSION, tty_answer=b'y\n'))[1]
 check(code == 1 and len(seen) == 1 and '[y/N]' not in out, f'no switch to one left out: {out!r}')
 

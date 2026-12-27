@@ -6,7 +6,7 @@ import type { Engine, FoundElement, TestBody } from 'claude-code/testing'
 
 import { cells, clausesOf, type Locale } from '../hooks/copy'
 import { parseSnap, settingsOf } from '../hooks/logic'
-import { bandFacts, cacheCaption, type BandInput } from '../hooks/view'
+import { bandFacts, type BandInput } from '../hooks/view'
 import { localDeadline } from '../hooks/wording'
 import type { SessionInfo, Snap, SnapCred, SnapStop, UiState } from '../types'
 
@@ -51,7 +51,7 @@ const OFF = { use: 'off', use_until: FRIDAY }
 const until: State = { creds: { a: { use: 'on' }, b: { use: 'on' }, c: OFF }, choice: [2, 3], session: { blocked: ['claude-c'] } }
 const only: State = { creds: { a: { use: 'on' }, b: { use: 'off' }, c: OFF }, choice: [1, 3], session: { blocked: ['claude-b', 'claude-c'] } }
 const leaving: State = { ...until, on: 'c', session: { blocked: ['claude-c'], switch_imminent: true, switch_reason: 'not in use', next_auth_id: 'claude-a' } }
-/** a••• has used up this model alone, and c••• serves it meanwhile. */
+/** a••• has used up this model alone, and c••• serves it meanwhile: the plugin still counts it as off. */
 const covering: State = { ...only, on: 'c', session: { blocked: ['claude-b'] } }
 const usedUp: State = { ...only, stop: stop('used_up', { account: 'claude-a', retry_at: TODAY }) }
 const allOff: State = {
@@ -158,11 +158,11 @@ describe('each state, on both surfaces', () => {
       expect(lines(await ui.find({ key: 'account' })).join(' ')).toContain(`not used for now, back ${BACK}`)
       expect(lines(await ui.find({ key: 'account' })).join(' ')).not.toContain('Max 20x')
       await ui.unmount()
-      // One that serves this conversation's model for the ones in use is not left out of it.
+      // It is as off while it serves this conversation's model for the ones in use.
       live.snap = snapOf({ ...leaving, session: { blocked: [] } })
       await clock.advance(10_000)
       const serving = await mount(200)
-      expect(lines(await serving.find({ key: 'account' })).join(' ')).toContain('Max 20x')
+      expect(lines(await serving.find({ key: 'account' })).join(' ')).toContain(`not used for now, back ${BACK}`)
       await serving.unmount()
     })
 
@@ -245,30 +245,36 @@ describe('each state, on both surfaces', () => {
   }
 })
 
-describe('an account that is off and serves this conversation counts as in use', () => {
-  for (const [lang, count, covers, off] of [
-    ['en', '2 of 3 accounts in use', 'taking over for now', 'not used for now'],
-    ['zh-TW', '用 2 個，共 3 個帳號', '暫時接手', '先不用'],
-    ['zh-CN', '用 2 个，共 3 个账号', '暂时接手', '先不用'],
-    ['ru', 'Используется 2 из 3', 'временно заменяет', 'пока не используется'],
+// The Ledger says the same count and mean of these accounts (ui/tests/quotaLedgerModel.test.ts), and
+// quota-session the same count (scripts/test_quota_session.py).
+describe('an account that is off and serves one model is in neither the count nor the mean', () => {
+  for (const [lang, count, off] of [
+    ['en', 'Only a••• is used', 'not used for now'],
+    ['zh-TW', '只用 a•••', '先不用'],
+    ['zh-CN', '只用 a•••', '先不用'],
+    ['ru', 'Используется только a•••', 'пока не используется'],
   ] as const) {
     test(`in ${lang}`, async ($, on) => {
       const { mount, pane } = await start($, on, snapOf(covering), 'terminal', lang)
       const cards = await mount(220)
       const all = lines(await cards.find({ key: 'all' })).join(' | ')
-      expect(all).toContain('55%') // 20% and 90% used
+      expect(all).toContain('20%') // a••• alone
       expect(all).toContain(count)
-      const account = lines(await cards.find({ key: 'account' })).join(' ')
-      expect(account).toContain('Max 20x')
-      expect(account).not.toContain(off)
+      expect(lines(await cards.find({ key: 'account' })).join(' ')).toContain(off)
       await cards.unmount()
       const list = await pane(72)
       expect((await list.find({ key: 'h-claude' }))?.text).toContain(count)
-      expect((await list.find({ key: 's-claude-c' }))?.text).toBe(`${covers} · Max 20x`)
+      expect((await list.find({ key: 's-claude-c' }))?.text).toStartWith(off)
       expect((await list.find({ key: 's-claude-b' }))?.text).toBe(`${off} · Max 20x`)
       await list.unmount()
     })
   }
+
+  test('the switch menu still offers it, as the plugin accepts it', () => {
+    const acts = facts({ ...covering, on: 'a' }, { ui: { ...UI, confirm: 'switch' } }).top?.acts ?? []
+    expect(acts.find(a => a.key === 'to-claude-c')?.run).toBeDefined()
+    expect(acts.find(a => a.key === 'not-claude-b')?.label).toBe('b••• not used for now')
+  })
 })
 
 const UI: UiState = {
@@ -276,10 +282,10 @@ const UI: UiState = {
   busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [], noticeLife: null,
 }
 const SESSION: SessionInfo = { id: 's1', model: 'claude-opus-5-5', effort: 'high', cwd: '/fixture', contextTokens: 90_000, contextWindow: 1_000_000, rateLimits: [], proxied: true, home: '/fixture' }
-const facts = (state: State, over: Partial<BandInput> = {}, clientLocale: Locale = 'en') => bandFacts({
+const facts = (state: State, over: Partial<BandInput> = {}, clientLocale: Locale = 'en', asked: Partial<UiState>[] = []) => bandFacts({
   snap: parseSnap(JSON.stringify(snapOf(state))), bandError: null, now: NOW, sess: { ...SESSION, clientLocale }, ui: UI, models: [], working: false, settings: settingsOf({}),
   cache: { lastAt: 0, prompt: 0, read: 0, creation: 0, input: 0, ttlMs: H, lastAnswer: '', model: '', route: '' }, live: { step: null, skew: 0 }, ...over,
-}, { ui: () => undefined, send: () => undefined, handoff: () => undefined, quota: () => undefined, settings: () => undefined })
+}, { ui: patch => { asked.push(patch) }, send: () => undefined, handoff: () => undefined, quota: () => undefined, settings: () => undefined })
 
 describe('the rows above', () => {
   test('a running retry covers a choice that could not be read', () => {
@@ -297,14 +303,17 @@ describe('the rows above', () => {
     expect(row?.detail).toMatch(/^Change it in Quota Pilot, Settings · Can’t verify this session/)
   })
 
-  test('a certain move makes the cache cold, whether the account rests, is left out or is disabled', () => {
+  test('a move off an account that is left out or disabled leaves the cache card warm and asks first', () => {
     const cache = { lastAt: NOW - MIN, prompt: 412_000, read: 400_000, creation: 12_000, input: 0, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }
-    for (const [reason, why] of [['resting after 2 failures', 'resting'], ['not in use', 'not used for now'], ['disabled', 'disabled']] as const) {
-      const moving = facts({ ...leaving, session: { ...leaving.session, switch_reason: reason } }, { cache })
-      expect([moving.top?.title, moving.cache.state, cacheCaption(moving)]).toEqual([`c••• · ${why} · Likely next a•••`, 'cold', 'rewrites 412k ≈$3.30'])
+    for (const [reason, why, state, confirm] of [
+      ['resting after 2 failures', 'resting', 'cold', undefined], ['not in use', 'not used for now', 'warm', 'move'], ['disabled', 'disabled', 'warm', 'move'],
+    ] as const) {
+      const asked: Partial<UiState>[] = []
+      const moving = facts({ ...leaving, session: { ...leaving.session, switch_reason: reason } }, { cache, ui: { ...UI, confirm: 'switch' } }, 'en', asked)
+      expect([moving.top?.title, moving.cache.state], reason).toEqual([`c••• · ${why} · Likely next a•••`, state])
+      moving.under?.acts.find(a => a.key === 'to-claude-a')?.run?.()
+      expect(asked[0]?.confirm, reason).toBe(confirm)
     }
-    // With nobody to move to, nothing says that the next turn is cold.
-    expect(facts({ ...leaving, session: { ...leaving.session, next_auth_id: undefined } }, { cache }).cache.state).toBe('warm')
   })
 
   test('a move off an account that is left out says so, with no way back while it is off', () => {

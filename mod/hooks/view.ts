@@ -18,6 +18,7 @@ import {
   fmtDuration,
   fmtTokens,
   fmtUsd,
+  inUse,
   currentModel,
   latestModels,
   likelyAccount,
@@ -37,7 +38,6 @@ import {
   savedRouteFor,
   sessionAccount,
   shortModel,
-  standing,
   standingText,
   switchTargets,
   turnCost,
@@ -264,8 +264,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     account = acct.cred.label
     // The plan only: a move is told once, by a row above the band. While the account is left out,
     // that and until when; while it rests, when it is tried again.
-    const out = standing(acct.view, acct.cred, acct.session) === 'not used'
-    note = (out && standingText(acct.view, acct.cred, now, sess.clientLocale, acct.session)) || restText(acct.cred, now, sess.clientLocale) || planLabel(acct.provider, acct.cred.plan)
+    note = (!inUse(acct.cred) && standingText(acct.view, acct.cred, now, sess.clientLocale)) || restText(acct.cred, now, sess.clientLocale) || planLabel(acct.provider, acct.cred.plan)
   } else if (likely) {
     account = `${t('expected')} ${likely.cred.label}`
     note = planLabel(likely.provider, likely.cred.plan)
@@ -319,10 +318,10 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     ? [primary.label, usedFigure(primary.remaining, t), meterCaption(primary, sess.clientLocale)].filter(Boolean).join(' · ')
     : shownCred && !shownCred.windows.length ? t('No reading yet') : ''
   const poolView = sess.proxied ? acct?.view ?? snap?.providers[providerOfModel(sess.model)] : undefined
-  const all = poolView && poolView.credentials.length ? pooled(poolView, acct?.session) : null
+  const all = poolView && poolView.credentials.length ? pooled(poolView) : null
   if (all && bandError) all.stale = true
   // How many are in use, while one is left out. A reading that is missing says why there is no mean.
-  const chosen = all && poolView && all.parts.every(p => p !== null) ? choiceText(poolView, sess.clientLocale, acct?.session) : ''
+  const chosen = all && poolView && all.parts.every(p => p !== null) ? choiceText(poolView, sess.clientLocale) : ''
 
   const cs = cold ? { state: 'cold' as const, leftMs: 0, frac: 0 } : cacheState(cache, now)
 
@@ -489,7 +488,7 @@ function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       ...(client ? [{ key: 'identify', label: client.label, run: () => act.ui({ confirm: 'identify' }) }] : []),
       ...otherAccounts(acct.view, acct.session.auth_id).map((x): Act => ready.has(x.id)
         ? { key: `to-${x.id}`, ...target(x), name: true, main: true, run: () => menu.pick({ action: 'switch', fields: { auth_id: x.id }, text: t('Switch to {0}', x.label) }) }
-        : { key: `not-${x.id}`, label: cannotTake(x, f.model, now, i.sess.clientLocale, acct.session), name: true }),
+        : { key: `not-${x.id}`, label: cannotTake(x, f.model, now, i.sess.clientLocale), name: true }),
       ...(route ? [{ key: 'unroute', label: t('Back to {0}', route.from ? shortModel(route.from) : providerTitle(menu.original)), main: true, run: () => menu.pick(menu.unroute) }] : []),
       ...menu.switchProviders.map((p): Act => ({ key: `prov-${p}`, label: `${providerTitle(p)} ›`, main: true, run: () => act.ui({ switchStep: p }) })),
     ])

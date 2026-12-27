@@ -187,19 +187,18 @@ export const accountRows = (rows: LedgerRow[]) => {
   return representatives(rows).map((row) => used.get(accountOf(row)) ?? row);
 };
 
+const enabled = (row: LedgerRow) => row.reason !== 'disabled';
+
 /**
- * How many of the accounts shown are in use, null while all are. The plugin counts them, without
- * those disabled on the proxy; a search that hides some leaves only the shown ones to count.
+ * How many of the accounts shown are in use, null while the choice leaves none out. The plugin counts
+ * them, without those disabled on the proxy; a search that hides some leaves only the shown ones to
+ * count.
  */
 export function usedOfShown({ choice, rows, accounts }: LedgerGroup) {
   if (!choice?.limited) return null;
-  const shown = accountRows(rows);
-  const enabled = shown.filter((row) => row.reason !== 'disabled');
-  const { inUse: used, total } =
-    shown.length === accounts
-      ? choice
-      : { inUse: enabled.filter(inUse).length, total: enabled.length };
-  return used < total ? { used, total } : null;
+  if (accountRows(rows).length === accounts) return { used: choice.inUse, total: choice.total };
+  const shown = accountRows(rows.filter(enabled));
+  return { used: shown.filter(inUse).length, total: shown.length };
 }
 
 const segment = (row: LedgerRow, used: number | null): LedgerPool['segments'][number] =>
@@ -266,6 +265,8 @@ function buildGroup(
   choice: QuotaPilotChoice | null,
   fallbacks: QuotaPilotFallback[]
 ): LedgerGroup {
+  // While an account is left out, one disabled on the proxy is in no figure, as in the plugin's count.
+  const counted = choice?.limited ? rows.filter(enabled) : rows;
   return {
     provider,
     health,
@@ -275,7 +276,7 @@ function buildGroup(
     pools: Object.fromEntries(
       [...new Set(rows.flatMap((row) => row.windows.map((window) => window.kind)))].map((kind) => [
         kind,
-        poolOf(rows, kind),
+        poolOf(counted, kind),
       ])
     ),
     noLimit: noLimitOf(rows),

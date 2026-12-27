@@ -347,6 +347,41 @@ describe('the accounts in use', () => {
     expect(next(a, account('b', 20, { use: 'filling' }))).toEqual(['b•••']);
   });
 
+  // The band says the same count and mean of these accounts (mod/tests/choice.test.ts), and
+  // quota-session the same count (scripts/test_quota_session.py).
+  test('one that is off and serves one model alone is in neither the count nor the mean', () => {
+    const one = group(
+      [account('a', 20), account('b', 40, off), account('c', 90, off)],
+      choice(1, 3)
+    );
+    expect(usedOfShown(one)).toEqual({ used: 1, total: 3 });
+    expect(one.pools['7d']).toMatchObject({ used: 20, capacity: 100, known: 1, unread: [] });
+  });
+
+  test('one disabled on the proxy leaves the mean, the count and the unread while one is left out', () => {
+    const gone = { use: 'on', reason: 'disabled', unavailable: true };
+    const pool = (used: number | null, picked?: object) =>
+      group([account('a', 60), account('b', used, gone), account('c', 90, off)], picked);
+    for (const used of [20, null]) {
+      const left = pool(used, choice(1, 2));
+      expect(usedOfShown(left)).toEqual({ used: 1, total: 2 });
+      expect(left.pools['7d']).toMatchObject({ used: 60, capacity: 100, known: 1, unread: [] });
+      expect(left.pools['7d']?.segments.map(({ label }) => label)).toEqual(['a•••', 'c•••']);
+      expect(left.rows).toHaveLength(3);
+    }
+    // The only one left out is disabled itself: the plugin counts neither.
+    const rest = group([account('a', 60), account('b', 20, { ...gone, ...off })], choice(1, 1));
+    expect(usedOfShown(rest)).toEqual({ used: 1, total: 1 });
+    expect(rest.pools['7d']).toMatchObject({ used: 60, capacity: 100, known: 1 });
+    // With nobody left out it counts as it did.
+    const all = group([account('a', 60), account('b', 20, gone)]);
+    expect(all.pools['7d']).toMatchObject({ used: 80, capacity: 200, known: 2 });
+    // A disabled sign-in does not stand for its account.
+    const twins = [account('a', 90, off), account('a2', 60, { ...gone, same_as: 'claude-a.json' })];
+    const twice = group([...twins, account('b', 20)], choice(1, 2));
+    expect(twice.pools['7d']).toMatchObject({ used: 20, capacity: 100, known: 1 });
+  });
+
   test("the count is the plugin's, and with a search that of the rows shown", () => {
     const disabled = account('d', 5, { reason: 'disabled', unavailable: true });
     const all = [account('a1', 60), account('a2', 90, off), disabled, account('b', 20)];
@@ -355,7 +390,7 @@ describe('the accounts in use', () => {
     // One that is disabled on the proxy is in neither figure.
     expect(part('')).toEqual({ used: 2, total: 3 });
     expect(part('-a')).toEqual({ used: 1, total: 2 });
-    expect(part('claude-b')).toBeNull();
+    expect(part('claude-b')).toEqual({ used: 1, total: 1 });
     // Only a chosen account that is gone, or no choice at all: every account is in use.
     expect(part('', choice(3, 3, false))).toBeNull();
     expect(usedOfShown(group(all))).toBeNull();

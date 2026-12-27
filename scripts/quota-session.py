@@ -693,17 +693,6 @@ def in_use(c):
     return not c.get('use') or c['use'] in ('on', 'lent', 'filling')
 
 
-def standing(doc, c):
-    """How the choice sees an account now: 'in use', 'not used', or 'taking over' for the ones in use, as
-    the band has it (standing in mod/hooks/logic.ts). One that is off, never a new one, can serve a single
-    model for them, so it takes over unless the session's `blocked` has it."""
-    session = doc['session']
-    if not in_use(c) and (c['use'] != 'off' or c.get('disabled') or c['id'] in (session.get('blocked') or [])):
-        return 'not used'
-    limited = (doc['pool'][session['provider']].get('choice') or {}).get('limited')
-    return 'taking over' if limited and not c.get('disabled') and c.get('use', 'on') not in ('', 'on') else 'in use'
-
-
 def not_used(c, now, compact=False):
     """What an account that is not used says, with when it comes back by itself."""
     if c.get('disabled'):
@@ -715,24 +704,14 @@ def not_used(c, now, compact=False):
 
 
 def choice_line(doc, provider):
-    """How many of the provider's accounts are in use, or the only one; '' while none is left out. The
-    plugin's count is of `use` alone: one that is off and takes over comes on top, once however often it
-    is signed in."""
+    """How many of the provider's accounts are in use, or the only one; '' while none is left out."""
     choice = doc['pool'].get(provider, {}).get('choice') or {}
     if not choice.get('limited'):
         return ''
-    listed = accounts(doc, provider)
-    ids = {c['id'] for c in listed}
-    serving = [c for c in listed if not c.get('disabled') and standing(doc, c) != 'not used']
-
-    def seats(some):
-        return {c['same_as'] if c.get('same_as') in ids else c['id'] for c in some}
-
-    more = seats(serving) - seats(filter(in_use, serving))
-    used = min(choice['in_use'] + len(more), choice['total'])
-    if used == 1 and serving:
-        return words('only_one').format(serving[0]['label'])
-    return words('in_use').format(used, choice['total'])
+    only = next((c for c in accounts(doc, provider) if in_use(c) and not c.get('disabled')), None)
+    if choice['in_use'] == 1 and only:
+        return words('only_one').format(only['label'])
+    return words('in_use').format(choice['in_use'], choice['total'])
 
 
 def next_line(doc, now, compact=False):
@@ -741,7 +720,7 @@ def next_line(doc, now, compact=False):
     session = doc['session']
     listed = {c['id']: c for c in accounts(doc, session['provider'])}
     current, likely = listed.get(session.get('auth_id'), {}), listed.get(session.get('next_auth_id'))
-    if current and standing(doc, current) == 'not used':
+    if current and not in_use(current):
         why = not_used(current, now, compact)
     else:
         why = resting(current, now)
@@ -811,7 +790,7 @@ def render(doc, now, reminder=None):
         elif not result and offer.get('reason_code'):
             lines.append(words(offer['reason_code']))
     for c in switch_targets(listed, session):
-        covers = standing(doc, c) == 'taking over'
+        covers = limited and in_use(c) and c.get('use') not in (None, '', 'on')
         name = ' · '.join(filter(None, [c['label'], words('taking_over') if covers else '', resting(c, now)]))
         lines.append(f"  {name} · quota-session switch {c['id']} --session '{session['id']}'")
     return '\n'.join(lines)

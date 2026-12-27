@@ -584,17 +584,14 @@ describe('an account the choice leaves out, with a model chosen', () => {
     expect(fresh).not.toContain('Not used for now');
   });
 
-  test('the model chosen decides who takes over', () => {
-    // Off, but this model's own week is used up on the others, so it serves this one.
+  test('one that serves the model chosen alone still reads as off, as in the count', () => {
     const serves = rowOf('off', 'used_up', FRIDAY);
-    expect(serves.words).toContain('Taking over for now');
-    expect(serves.words).not.toContain('Not used');
-    expect(serves.row).not.toContain('data-unused');
-    // Taking over otherwise, but an account in use still serves this model.
-    const spared = rowOf('filling', 'not_in_use');
-    expect(spared.words).toContain('Not used for now');
-    expect(spared.words).not.toContain('Taking over');
-    expect(spared.row).toContain('data-unused="true"');
+    expect(serves.words).toContain('Not used until');
+    expect(serves.words).not.toContain('Taking over');
+    expect(serves.row).toContain('data-unused="true"');
+    const fills = rowOf('filling', 'used_up');
+    expect(fills.words).toContain('Taking over for now');
+    expect(fills.row).not.toContain('data-unused');
   });
 });
 

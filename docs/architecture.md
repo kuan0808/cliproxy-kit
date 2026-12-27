@@ -2102,15 +2102,16 @@ keep their individual figures. A percentage opens Usage at that account or provi
 
 While a provider's [choice](#accounts-in-use) leaves an account out, these figures cover only the
 accounts whose `use` is `on`, `lent` or `filling`. One that is `off` or `new` keeps an empty segment
-and counts neither as read nor as unread. With nobody in use, or no such account read, the figure is
-a dash. The Ledger's total row then says how many accounts are in use, by the snapshot's `choice`,
-which leaves out those disabled on the proxy; a search that hides accounts counts the shown ones.
+and counts neither as read nor as unread. One disabled on the proxy has no segment and no part. With
+nobody in use, or no such account read, the figure is a dash. The Ledger's total row then says how
+many accounts are in use, by the snapshot's `choice`, which leaves out the disabled ones too; a search
+that hides accounts counts the shown ones.
 The row of an account that is left out stays in its place with its figures, set back, and says that
 it is not used, until when if a time ends it, or that it is new and waits. One that is lent or fills
 in says that it takes over for now. This stands before the reason the row gives. **First for new
-sessions** marks the first account in use that is ready. With a model chosen, the decision for it
-says who is left out, because an account can take over for one model alone. **Choose accounts**
-beside the provider's name opens Settings; the Ledger itself changes nothing.
+sessions** marks the first account in use that is ready. A model chosen changes none of this: an
+account that is off and serves that model alone still reads as off. **Choose accounts** beside the
+provider's name opens Settings; the Ledger itself changes nothing.
 
 Only weeks with
 a [forecast](#quota-left-over-time) show when they run out at the 24-hour pace (`week_empty_at`)
@@ -2455,16 +2456,11 @@ the way to its panel.
 The band says which accounts the [choice](#accounts-in-use) uses and changes none of it.
 `inUse` in `logic.ts` alone reads `use`: `on`, `lent`, `filling` or none (an older plugin) is in use,
 and any other value is not. Whether an account can take the session stays the plugin's answer, in
-`blocked`. An account that is off can serve one model for the others, and it is in use while it does.
-`standing` in `logic.ts` (and in `quota-session.py`) alone decides that: with a session on its provider,
-an account that is off is left out only while `blocked` names it, and otherwise takes over. A new or a
-disabled one never does. Without such a session `use` alone decides. The cards, the pane, the switch
-list, the mean and the count all ask `standing`. Left out comes before rest, block and plan, as quota
-coming back does not turn an account on; disabled comes before all. The weekly mean is over the accounts
-in use, one seat each. The count is the plugin's `choice.in_use` and the accounts that are off and take
-over for this session, never above `choice.total`. The caption gives it once each of those in use has a
-reading, else it says how many readings there are. A certain move off an account that rests, is left
-out, is disabled or gave no answer makes the next turn cold, so the cache card says what it rewrites.
+`blocked`: one that is off and serves a single model for the others is on offer in the switch list, and
+counts as off everywhere else. Left out comes before rest, block and plan, as quota coming back does not
+turn an account on; disabled comes before all. The weekly mean is over the accounts in use, one seat
+each. The count is the plugin's `choice.in_use` of `choice.total`. The caption gives it once each of
+those in use has a reading, else it says how many readings there are.
 `accounts_unread` is the last of the warnings. A field of the choice in the wrong type is dropped, and
 the rest still shows.
 `ok` on a note dismisses that note alone; the current fallback's dismissal survives later move
