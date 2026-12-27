@@ -82,14 +82,19 @@ export function stepNumber(
   return by > 0 ? Math.max(value, inside) : Math.min(value, inside);
 }
 
-/** A typed number as the plugin would read it, without the marks people write into long ones. */
-const typedNumber = (text: string, whole: boolean) => {
-  const plain = text.replace(/[\s\u00a0\u202f]/g, '');
-  return drafts.fromText(
-    whole && /^\d{1,3}([.,]\d{3})+$/.test(plain)
-      ? plain.replace(/[.,]/g, '')
-      : plain.replace(',', '.')
-  );
+/** Complete groups of three with one mark throughout: a comma, a point, a space or an apostrophe. */
+const GROUPED =
+  /^\d{1,3}(?:(?:,\d{3})+|(?:\.\d{3})+|(?:[ \u00a0\u2009\u202f]\d{3})+|(?:['\u2019]\d{3})+)$/;
+
+/**
+ * A typed number as the plugin would read it, without the marks people write into long ones. In a
+ * whole number a mark only ever groups digits, so what is left of a group is no number.
+ */
+const typedNumber = (text: string, whole: boolean): drafts.FieldValue => {
+  if (!whole) return drafts.fromText(text.replace(/\s/g, '').replace(',', '.'));
+  const plain = text.trim();
+  if (GROUPED.test(plain)) return drafts.fromText(plain.replace(/\D/g, ''));
+  return plain.includes('.') ? plain : drafts.fromText(plain);
 };
 
 /**

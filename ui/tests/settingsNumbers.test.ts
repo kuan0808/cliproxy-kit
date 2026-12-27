@@ -89,6 +89,49 @@ describe('the bounds are the plugin’s own', () => {
     expect(typed('12.345', FIVE, fields[FIVE], PLAIN)).toMatchObject({ code: 'precision' });
     expect(typed('7.5', POLL, fields[POLL], PLAIN)).toMatchObject({ code: 'expected_integer' });
   });
+
+  test.each([
+    ['comma', ','],
+    ['point', '.'],
+    ['space', ' '],
+    ['no-break space', '\u00a0'],
+    ['thin space', '\u2009'],
+    ['narrow no-break space', '\u202f'],
+    ['apostrophe', "'"],
+    ['curly apostrophe', '\u2019'],
+  ])('a whole number is grouped by a %s only in complete groups', (_, mark) => {
+    const size = (groups: string[]) =>
+      typed(groups.join(mark), 'context_lengths', fields.context_lengths, PLAIN);
+    expect(size(['200', '000'])).toEqual({ value: 200000 });
+    expect(size(['1', '000', '000'])).toEqual({ value: 1000000 });
+    expect(size([' 200', '000 '])).toEqual({ value: 200000 });
+    for (const groups of [
+      ['200', '00'],
+      ['200', '0000'],
+      ['1', '000', '00'],
+      ['1', '00', '000'],
+      ['2000', '000'],
+      ['200', '', '000'],
+    ])
+      expect(size(groups)).toMatchObject({ code: 'expected_integer' });
+    expect(typed(['7', '5'].join(mark), POLL, fields[POLL], PLAIN)).toMatchObject({
+      code: 'expected_integer',
+    });
+  });
+
+  test('a whole number has one mark throughout, and none at its end', () => {
+    const size = (text: string) => typed(text, 'context_lengths', fields.context_lengths, PLAIN);
+    for (const text of ['1,000.000', '1.000,000', '1 000,000', ',200', '200,', '200.', '200.0'])
+      expect(size(text)).toMatchObject({ code: 'expected_integer' });
+    // The two spaces look the same, as when one is typed into a number that shows the other.
+    expect(size('1 200\u00a0000')).toEqual({ value: 1200000 });
+    expect(size(' 200000\u00a0')).toEqual({ value: 200000 });
+  });
+
+  test('a number with decimals keeps its comma or point', () => {
+    for (const text of ['12,5', '12.5', ' 12.50 '])
+      expect(typed(text, FIVE, fields[FIVE], PLAIN)).toEqual({ value: 12.5 });
+  });
 });
 
 test('plus and minus go in round steps and stop at the last whole number', () => {
@@ -288,6 +331,27 @@ describe('on the page', () => {
     expect(input(FABLE).getAttribute('aria-invalid')).toBe('true');
     await type(FABLE, '');
     expect(policy().context_lengths).toEqual({ 'claude-old-1': 100000 });
+  });
+
+  test.each([
+    ['en', '200,000'],
+    ['ru', '200\u00a0000'],
+  ])('a size with one digit taken away is not written (%s)', async (language, shown) => {
+    await i18n.changeLanguage(language);
+    try {
+      const p = { ...PLAIN, context_lengths: { [FABLE]: 200000 } };
+      const { policy, changes } = await open(p, { at: 'size' });
+      expect(input(FABLE).value).toBe(shown);
+      await type(FABLE, shown.slice(0, -1));
+      expect(changes).toHaveLength(0);
+      expect(policy().context_lengths).toEqual({ [FABLE]: 200000 });
+      expect(input(FABLE).getAttribute('aria-invalid')).toBe('true');
+      expect(input(FABLE).value).toBe(shown);
+    } finally {
+      page?.unmount();
+      page = undefined;
+      await i18n.changeLanguage('en');
+    }
   });
 
   test('without the built-in sizes nothing is said about them', async () => {
