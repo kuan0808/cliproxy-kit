@@ -1628,20 +1628,24 @@ was minted for: a rotated key mints a new one and leaves rules naming the old on
 lives only in the saved state, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
 pool or listing shows the scope or its hash.
 
-In Settings, **Extra usage** lists every rule that allows something, in the order the accounts
-would pay, each with its own **Stop paying**; the switch in its head stops them all. A rule whose
-two permissions are off allows nothing: it stays in the file and is not shown. Only the panel behind
+In Settings, **Extra usage** lists every rule that allows something, in the order the accounts would
+pay, each with its own **Stop paying**; the switch in its head stops them all. A rule whose two
+permissions are off allows nothing: it stays in the file and is not shown. Only the panel behind
 that switch writes a new permission, or the question after an undo or **Repair settings** that would
 bring one back. It asks for one account, one exact model, when to pay (**Only when I press** is
 `manual`, **Automatically when used up** is `automatic`) and, when the plugin knows more than one
 client key, which one, told apart by when it was last used. A selector is never shown. The panel
 says in one sentence who pays, for what and before which replacement, whether it starts at once, and
 what Claude last said about the limit. **Allow paying** waits until the account is known to be in
-use, to serve the model and to have extra usage on at Claude; an account that is off or lent is
-turned on there first. Without a verified client, a client list or the model's accounts there is no
-yes to press. That yes attests authority for possible charges from the account owner and all holders
-of that key. The plugin cannot verify that consent. A session already on the account can incur
-charges without any rule.
+use and to serve the model; an account that is off or lent is turned on there first. It stays grey
+while Claude says that extra usage is not on. An unread or old reading is marked as such and does
+not hold the yes back, since the plugin pays on a fresh one only. Without a verified client, a
+client list or the model's accounts there is no yes to press. That yes attests authority for
+possible charges from the account owner and all holders of that key. The plugin cannot verify that
+consent. A session already on the account can incur charges without any rule.
+
+Once the client list is read, a rule whose client key is not on it offers **Stop paying** alone, and
+the page names nobody as paying through it.
 
 A field the page does not know in a rule stays in it when the page changes that rule. A file the
 plugin refuses for such a field has no `active.file`, so [Saving settings](#saving-settings) says
@@ -2320,8 +2324,9 @@ digest: two after 150 ms each, the rest 750 ms apart.
   since. The last 20 steps live in this page only. An account that has come since waits as new, and
   one that would let an account pay again asks first.
 - **A question** comes before a change after which nobody of a provider can serve, or somebody would
-  pay. It names the provider, what follows and who comes back first. When it comes up while another
-  view is open, that view says it and leads to Settings, where it is answered.
+  pay. It names the provider, what follows, who comes back first and the models for which the plugin
+  then asks about Codex. When it comes up while another view is open, that view says it and leads to
+  Settings, where it is answered.
 - **A change of another page or of the file** is never overwritten blindly. A refused write reads the
   file again and puts on top only what this page changed: each account, order, model or rule by
   itself, never by its place in a list, which could let another caller pay. One message says what
