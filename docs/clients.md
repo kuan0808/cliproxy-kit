@@ -34,7 +34,7 @@ model request and cannot prevent another client from using a resting account.
 | `verdict` | Means |
 | --- | --- |
 | `enough` | At least one account that serves the model is read and has the floor or more left this week. |
-| `short` | Every account that serves it is read, and each has less than the floor left. |
+| `short` | Every account in use that serves it is read, and each has less than the floor left. Also when none that serves it is [in use](configuration.md#accounts-in-use). |
 | `unmeasured` | The pool cannot tell, and `unmeasured_because` says why: an account not read, a name no account has registered, or the proxy's picture of its accounts not complete yet. |
 | `not_pooled` | Only providers quota-pilot does not read serve it. |
 
@@ -44,8 +44,8 @@ whose name hides the model family is judged on the all-models week alone.
 
 The pool counts each [Claude seat or Codex workspace](architecture.md#where-quota-went)
 once, even when it reads users separately. Its figure combines held windows from every sign-in,
-including disabled ones and those not registered for the asked model. Only enabled sign-ins
-registered for the model can supply the counting row.
+including disabled ones and those not registered for the asked model, but none from one that is not
+in use. Only enabled sign-ins in use and registered for the model can supply the counting row.
 
 To decide on another window than the week, ask for schema 2 and name the window:
 

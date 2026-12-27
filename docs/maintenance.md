@@ -85,28 +85,28 @@
 | `quota-pool` says `KEY_OVER_HTTP` | The address would send the key unencrypted across the network: use HTTPS, or a local proxy at `127.0.0.1` or `localhost`. Set `ALLOW_HTTP=1` only if the network already encrypts the connection, such as a VPN. |
 | `quota-pool` says `PROXY_UNREACHABLE` | The proxy did not answer: start CLIProxyAPI and check that the chosen address and port reach it. In Codex's sandbox, which blocks the network, this does not show that the proxy is down: run the same command outside the sandbox. |
 | `quota-pool` says `POOL_SCHEMA_UNSUPPORTED` | The proxy's quota-pilot has no schema 2 pool, or answered with the weekly document: update quota-pilot from the Plugin Store. Until then the window you asked about is unmeasured; the weekly verdict does not answer it. |
-| `quota-pool` says `POOL_RESPONSE_INVALID` | The answer to a schema 2 call did not match the call, such as another model or window: point the address directly at CLIProxyAPI. |
+| `quota-pool` says `POOL_RESPONSE_INVALID` | The answer to a schema 2 call did not match the call, such as another model or window: point the address directly at CLIProxyAPI. A command from 0.6.0 or older also says this while an account is not in use: [install it again](clients.md#for-agents). |
 | `quota-pool --session` says `SESSION_NOT_SUPPORTED` | The proxy's quota-pilot has no session resource: update quota-pilot from the Plugin Store. Until then nothing is known of the session. |
 | `quota-pool --session` returns `session: null` | Read `reason`. Complete a main turn with your key after startup. If the session has multiple owners, start a new one. |
 | `quota-pool` says `POOL_V2_UNAVAILABLE` | Schema 2 needs `python3` on the `PATH` to check the answer: install Python 3. |
 | `quota-pool` says `PROXY_ERROR` | The proxy answered another HTTP status, including a redirect: check the status in the error and point the address directly at CLIProxyAPI; the command does not follow redirects. |
 | Every verdict is `unmeasured` with `inventory` or `registry` | Retry in a minute. If an enabled account shows `registered_models: 0`, register a model for it or disable it. Otherwise check the host's account list and registry against the [pool membership rules](architecture.md#the-pool). |
 | A verdict is `unmeasured` with `name_not_registered` | No account has registered that name: ask with the name the proxy lists for clients, without an account's prefix. |
-| A verdict is `unmeasured` with `unread` | No read account meets the floor, and some counting account is unread or none counts. Check `rows` for `counts` and `why_not`, and each account's `read_failure` and `windows` for `read_at` and `stale`. See the [weekly figure rules](architecture.md#the-pool) for unsettled readings; **Refresh** retries due Claude and Codex readings. |
+| A verdict is `unmeasured` with `unread` | No read account meets the floor, and some counting account is unread, or none counts for another reason than `not_in_use`. Check `rows` for `counts` and `why_not`, and each account's `read_failure` and `windows` for `read_at` and `stale`. See the [weekly figure rules](architecture.md#the-pool) for unsettled readings; **Refresh** retries due Claude and Codex readings. |
 
 ## Privacy and security
 
 - **One owner.** Every client key of the proxy is trusted. Once the proxy has accepted a key for a
-  request, it reads Claude and Codex account quota (masked labels, no emails or paths) and each Codex
-  account's credit balance. The key on a session's first successful request owns its
-  [band controls](architecture.md#management-routes-and-the-page), including naming
+  request, it reads Claude and Codex account quota (masked labels, no emails or paths), which accounts
+  are in use and each Codex account's credit balance. The key on a session's first successful
+  request owns its [band controls](architecture.md#management-routes-and-the-page), including naming
   the session and switching accounts. Another key sending the same session id gets the model
   it asked for, not the owner's route. The plugin keeps that link in memory, so after a restart
   it [holds again from the owner's next successful turn](route-identity.md#route-ownership).
   Once another key is served under the same id, the band shows that session to neither key:
   avoid reusing Claude session ids across keys.
   Give keys only to people you would show your usage and your Codex credit balance to.
-  A key removed from the proxy keeps reading both for up to a week. A proxy that asks for
+  A key removed from the proxy keeps reading all of it for up to a week. A proxy that asks for
   no key gives the same access to anyone who can reach it once it has served a request
   without a key in the last week. After keys are turned on, it keeps doing so until its
   first request with a key. Through

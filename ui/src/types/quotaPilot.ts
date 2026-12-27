@@ -32,8 +32,8 @@ export interface QuotaPilotWindow {
 }
 
 /**
- * How the choice of accounts sees one: `on`, `lent` (in use until a time) and `filling` (off, taking
- * over for now) are in use; `off` and `new` (waits to be turned on) are not.
+ * How the choice of accounts sees one: `on`, `lent` (in use until a time) and `filling` (off,
+ * taking over for now) are in use; `off` and `new` (waits to be turned on) are not.
  */
 export type QuotaPilotUse = 'on' | 'off' | 'new' | 'lent' | 'filling';
 
@@ -42,10 +42,16 @@ export interface QuotaPilotChoice {
   /** An account is not in use. */
   limited: boolean;
   whenUsedUp: AccountsInUse['when_used_up'];
-  /** Accounts in use and all the proxy holds and has not disabled, each once however often signed in. */
+  /**
+   * Accounts in use and all the proxy holds and has not disabled, each once however often signed
+   * in.
+   */
   inUse: number;
   total: number;
-  /** Accounts the choice names and the proxy no longer holds; `label` is '' when none is remembered. */
+  /**
+   * Accounts the choice names and the proxy no longer holds; `label` is '' when none is
+   * remembered.
+   */
   removed: { reference: string; label: string }[];
 }
 

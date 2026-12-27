@@ -68,18 +68,18 @@
 | `quota-pool` 說 `KEY_OVER_HTTP` | 這個網址會讓金鑰以明文跨網路傳送：改用 HTTPS，或位於 `127.0.0.1` 或 `localhost` 的本機 proxy。只有網路已經加密連線，例如 VPN，才設定 `ALLOW_HTTP=1`。 |
 | `quota-pool` 說 `PROXY_UNREACHABLE` | proxy 沒有回應：啟動 CLIProxyAPI，確認選用的網址和連接埠能連到它。Codex 的沙箱會擋下網路，在沙箱裡看到這個訊息不代表 proxy 停了：請在沙箱外執行同一個指令。 |
 | `quota-pool` 說 `POOL_SCHEMA_UNSUPPORTED` | proxy 上的 quota-pilot 沒有 schema 2 額度池，或用每週文件回應：到插件商店更新 quota-pilot。在那之前，你問的時段視為無法判斷，每週的結論不能拿來回答它。 |
-| `quota-pool` 說 `POOL_RESPONSE_INVALID` | Schema 2 呼叫收到的回應和呼叫不符，例如模型或時段不同：把網址直接指向 CLIProxyAPI。 |
+| `quota-pool` 說 `POOL_RESPONSE_INVALID` | Schema 2 呼叫收到的回應和呼叫不符，例如模型或時段不同：把網址直接指向 CLIProxyAPI。0.6.0 以前（含）的指令在有帳號先不用時也會這樣回報：請[重新安裝指令](clients.zh-TW.md#給-agent-用)。 |
 | `quota-pool --session` 說 `SESSION_NOT_SUPPORTED` | proxy 上的 quota-pilot 沒有對話資源：到插件商店更新 quota-pilot。在那之前，這段對話的狀態無從得知。 |
 | `quota-pool --session` 回應 `session: null` | 查看 `reason`。proxy 啟動後，請用自己的金鑰完成一輪主要請求。若有多位擁有者，請另開對話。 |
 | `quota-pool` 說 `POOL_V2_UNAVAILABLE` | Schema 2 需要 `PATH` 裡有 `python3` 來檢查回應：安裝 Python 3。 |
 | `quota-pool` 說 `PROXY_ERROR` | proxy 回應其他 HTTP 狀態，包含重新導向：查看錯誤裡的狀態碼，把網址直接指向 CLIProxyAPI；指令不會跟隨重新導向。 |
 | 每個 verdict 都是 `unmeasured`，原因是 `inventory` 或 `registry` | 一分鐘後再查。若啟用中的帳號顯示 `registered_models: 0`，請替它註冊模型或停用該帳號。否則請依[額度池的判斷規則](architecture.md#the-pool)核對 proxy 的帳號清單和模型註冊資料。 |
 | verdict 是 `unmeasured`，原因是 `name_not_registered` | 沒有帳號註冊這個名稱：改用 proxy 列給用戶端的名稱，不加帳號的前綴。 |
-| verdict 是 `unmeasured`，原因是 `unread` | 讀到的帳號都低於門檻，而且有計入的帳號未讀到，或沒有帳號計入。查看 `rows` 裡的 `counts`、`why_not`，以及每個帳號的 `read_failure` 和 `windows` 裡的 `read_at`、`stale`。尚未確認的讀數見[每週額度規則](architecture.md#the-pool)；頁面上的**重新整理**會重試到期的 Claude 和 Codex 額度讀取。 |
+| verdict 是 `unmeasured`，原因是 `unread` | 讀到的帳號都低於門檻，而且有計入的帳號未讀到，或因 `not_in_use` 以外的原因沒有帳號計入。查看 `rows` 裡的 `counts`、`why_not`，以及每個帳號的 `read_failure` 和 `windows` 裡的 `read_at`、`stale`。尚未確認的讀數見[每週額度規則](architecture.md#the-pool)；頁面上的**重新整理**會重試到期的 Claude 和 Codex 額度讀取。 |
 
 ## 隱私與安全
 
-- **單一擁有者。** proxy 的每一把用戶端金鑰都視為可信。proxy 接受過某把金鑰的請求後，這把金鑰就能讀到 Claude 和 Codex 帳號的額度（遮罩過的名稱，不含 email 或路徑）和每個 Codex 帳號的點數餘額。對話的第一筆成功請求決定哪把金鑰能用[額度列](architecture.md#management-routes-and-the-page)替它命名、切換帳號。其他金鑰送出同一個對話 ID 時，會用它自己指定的模型，不會套用擁有者的路線。外掛只在記憶體裡記住這個對應，所以重新啟動後，要等擁有者下一輪成功，[才會再次生效](route-identity.md#route-ownership)。同一個對話 ID 一旦服務過另一把金鑰，兩把金鑰的額度列都不會再顯示這段對話，所以請勿讓不同的金鑰共用同一個 Claude 對話 ID。只把金鑰給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的金鑰最多還能讀這兩樣一週。不要求金鑰的 proxy，只要最近一週服務過不帶金鑰的請求，任何連得到它的人都能讀到同樣的內容；開啟金鑰之後，直到它第一次收到帶金鑰的請求為止也是如此。透過 [`quota-pool`](clients.zh-TW.md#給-agent-用)，金鑰還能讀到每個帳號註冊了幾個模型、[額度讀取失敗或逾時的資訊](architecture.md#the-pool)、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本；schema 2 還會讀到每個帳號的所有時段，以及新對話最可能分到哪個帳號和原因。金鑰也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。加上 `--session` 時，金鑰只能讀一段對話，而且必須是它自己有一輪主要對話成功、沒有其他金鑰被服務過的對話。
+- **單一擁有者。** proxy 的每一把用戶端金鑰都視為可信。proxy 接受過某把金鑰的請求後，這把金鑰就能讀到 Claude 和 Codex 帳號的額度（遮罩過的名稱，不含 email 或路徑）、哪些帳號開著，以及每個 Codex 帳號的點數餘額。對話的第一筆成功請求決定哪把金鑰能用[額度列](architecture.md#management-routes-and-the-page)替它命名、切換帳號。其他金鑰送出同一個對話 ID 時，會用它自己指定的模型，不會套用擁有者的路線。外掛只在記憶體裡記住這個對應，所以重新啟動後，要等擁有者下一輪成功，[才會再次生效](route-identity.md#route-ownership)。同一個對話 ID 一旦服務過另一把金鑰，兩把金鑰的額度列都不會再顯示這段對話，所以請勿讓不同的金鑰共用同一個 Claude 對話 ID。只把金鑰給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的金鑰最多還能讀這些內容一週。不要求金鑰的 proxy，只要最近一週服務過不帶金鑰的請求，任何連得到它的人都能讀到同樣的內容；開啟金鑰之後，直到它第一次收到帶金鑰的請求為止也是如此。透過 [`quota-pool`](clients.zh-TW.md#給-agent-用)，金鑰還能讀到每個帳號註冊了幾個模型、[額度讀取失敗或逾時的資訊](architecture.md#the-pool)、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本；schema 2 還會讀到每個帳號的所有時段，以及新對話最可能分到哪個帳號和原因。金鑰也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。加上 `--session` 時，金鑰只能讀一段對話，而且必須是它自己有一輪主要對話成功、沒有其他金鑰被服務過的對話。
 - **Antigravity Business。** 在管理面板按「重新整理」時，外掛可將已驗證的專案 ID 和該登入的 token 送到供應商的額度端點。讀數只保留在記憶體中。用戶端金鑰無法要求查詢或讀取結果。詳見 [Google 產品](architecture.md#google-products)。
 - **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`（權限 0600），用戶端金鑰只存雜湊。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
 - **用戶端的檔案。** 它不讀 Claude Code 或 Codex 的檔案。標題和專案來自請求、額度列，以及你要求時的 `quota-session`，存在 `usage/sessions.json` 和它的 `.changes` 檔，和 token 記錄分開。
