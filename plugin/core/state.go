@@ -2141,7 +2141,7 @@ func (s *State) needsQuotaReadLocked(in PickInput, now time.Time) bool {
 	offer := s.splitOfferLocked(in, now)
 	if offer.limited {
 		if d := s.decideLocked(in, now, false); d.Outcome == OutcomeStop {
-			return !d.asOf.IsZero() && now.Sub(d.asOf) >= stopEvidenceAge
+			return len(d.stale) > 0
 		}
 	} else if in.Canonical == "" || len(offer.unmanaged) > 0 {
 		return false
@@ -2161,6 +2161,14 @@ func (s *State) needsQuotaReadLocked(in PickInput, now time.Time) bool {
 		s.ableFirstLocked(ranked, in.Model, now)
 	}
 	return ranked[0].Tier == 2 && ranked[0].Reason == "quota unknown"
+}
+
+// StaleStop names the accounts whose old readings would stop a pick of in, the ones worth reading
+// first; none when it would not stop on a reading.
+func (s *State) StaleStop(in PickInput) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.decideLocked(in, s.now(), false).stale
 }
 
 // stopEvidenceAge is how old what stops a request may be: a reset that came early ends the stop with

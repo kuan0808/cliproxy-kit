@@ -106,10 +106,10 @@ type Decision struct {
 	choiceReason string
 	suppressed   bool // the session's extra-derived binding is withheld from this execution
 
-	status  int       // the HTTP status that answers a stopped pick
-	asOf    time.Time // when what stops it was read
-	unbound bool      // chosen without a session: nothing is kept of the pick
-	away    bool      // the bound account is not in use, so its retry ends
+	status  int      // the HTTP status that answers a stopped pick
+	stale   []string // the accounts whose old readings stop it (chosenStop.stale)
+	unbound bool     // chosen without a session: nothing is kept of the pick
+	away    bool     // the bound account is not in use, so its retry ends
 }
 
 // DecisionRow is one account as the decision ranked it, in pick order; a row not offered comes
@@ -191,9 +191,14 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	key, b := s.boundLocked(pickProviders(in), in.Canonical, root)
 	ek := episodeKey{key, modelKey(in.Model)}
 	e, ended := s.episodeFateLocked(ek, b, sess, now)
+	if b != nil {
+		d.Bound = b.AuthID
+	}
+	var pool usable
 	if b != nil && offer.limited {
 		provider, _, _ := strings.Cut(key, "|")
-		if d.away = !offer.poolOf(provider).has(b.AuthID); d.away {
+		pool = offer.poolOf(provider)
+		if d.away = !pool.has(b.AuthID); d.away {
 			// Nothing waits for an account that is not in use.
 			e, ended = nil, nil
 			if !slices.ContainsFunc(d.Rows, func(r DecisionRow) bool { return r.AuthID == b.AuthID }) {
@@ -221,7 +226,6 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	bound := b != nil && offered[b.AuthID]
 	var boundCred *Cred
 	if b != nil {
-		d.Bound = b.AuthID
 		boundCred = s.creds[b.AuthID]
 		for _, c := range in.Candidates {
 			if c.ID == b.AuthID {
@@ -251,7 +255,7 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	if b != nil && b.extra && d.extra.exec != nil && d.extra.exec.suppressed {
 		return s.unboundLocked(d, in, ranked, b, boundCred, bound, now)
 	}
-	refused := bound && s.refusedLocked(b, boundCred, best, in.Model, now)
+	refused := bound && (s.refusedLocked(b, boundCred, best, in.Model, now) || pool.sheds(boundCred, in.Model))
 	// A resting account gives its sessions to one that can serve and is not resting, when offered;
 	// so does a binding marked `hung` (retry.go): another hang beats no answer only when alone.
 	var other *Ranked
@@ -470,11 +474,11 @@ func (s *State) stoppedLocked(d Decision, in PickInput, offer splitOffer, now ti
 			d.Params = map[string]string{"why": "no_candidates"}
 			return d
 		}
-		stop = &chosenStop{passing: true, asOf: now, StopReason: StopReason{Code: StopNoOffer, Reason: offeredOthers,
+		stop = &chosenStop{passing: true, StopReason: StopReason{Code: StopNoOffer, Reason: offeredOthers,
 			Provider: offer.provider, Model: modelKey(in.Model), Qualified: true}}
 	}
 	d.Outcome, d.ReasonCode, d.Reason = OutcomeStop, stop.Code, stop.Reason
-	d.Stop, d.RetryAt, d.status, d.asOf = &stop.StopReason, stop.RetryAt, stop.status(), stop.asOf
+	d.Stop, d.RetryAt, d.status, d.stale = &stop.StopReason, stop.RetryAt, stop.status(), stop.stale(now)
 	return d
 }
 

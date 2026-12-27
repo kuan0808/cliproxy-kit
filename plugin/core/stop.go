@@ -41,7 +41,6 @@ const (
 	// While an account of the provider is not in use (accounts.go), a request that no account in use
 	// can take is stopped before it is sent.
 	StopSignedOut   = "signed_out"   // every account in use that could serve is signed out
-	StopRemoved     = "removed"      // the accounts the choice uses are no longer on the proxy
 	StopAccountsOff = "accounts_off" // no account of the provider is in use
 )
 
@@ -240,7 +239,19 @@ type chosenStop struct {
 	// passing says the proxy holds the account back for a while, which the client's own waiting
 	// outlasts: 503, where a cause that stays answers 400 and is shown at once.
 	passing bool
-	asOf    time.Time // when the oldest of what proves it was read; zero for the setting alone
+	proof   map[string]time.Time // when what proves it was read, by account; none for the setting alone
+}
+
+// stale names the accounts whose readings are too old to stop a request on.
+func (c *chosenStop) stale(now time.Time) []string {
+	var ids []string
+	for id, at := range c.proof {
+		if !at.IsZero() && now.Sub(at) >= stopEvidenceAge {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func (c *chosenStop) status() int {
@@ -263,8 +274,9 @@ type chosenAccount struct {
 func (s *State) chosenStopLocked(provider, model string, offered map[string]bool, now time.Time) *chosenStop {
 	choice := s.cfg.AccountsInUse[provider]
 	labels := s.labelsLocked()
-	var used []chosenAccount
+	var used, off []chosenAccount
 	var back chosenAccount // the first that comes back by itself
+	gone := hold{code: DecisionDisabled, asOf: s.inventoryAt, gone: true}
 	for reference, entry := range choice.Accounts {
 		standing := entryAt(entry, now)
 		counts := standing.InUse() || choice.WhenUsedUp == fillIn
@@ -273,7 +285,7 @@ func (s *State) chosenStopLocked(provider, model string, offered map[string]bool
 			if identity.Reference != reference {
 				continue
 			}
-			a := chosenAccount{id: id, label: identity.Label, hold: hold{code: StopRemoved, asOf: s.inventoryAt}}
+			a := chosenAccount{id: id, label: identity.Label, hold: gone}
 			if c := s.creds[id]; c != nil && c.Provider == provider {
 				a.label, a.hold = cmp.Or(labels[id], a.label), s.heldLocked(c, model, now, offered[id])
 				a.otherwise = (a.code == RankUsedUp || a.code == StopNoAccount) && !s.quotaRank(c.withFalls(), "", now, true).Blocked
@@ -283,9 +295,9 @@ func (s *State) chosenStopLocked(provider, model string, offered map[string]bool
 			}
 		}
 		if best == nil {
-			best = &chosenAccount{hold: hold{code: StopRemoved, asOf: s.inventoryAt}}
+			best = &chosenAccount{hold: gone}
 		}
-		if best.code == StopRemoved && !s.inventoryLoaded {
+		if best.gone && !s.inventoryLoaded {
 			return nil
 		}
 		if counts {
@@ -293,10 +305,16 @@ func (s *State) chosenStopLocked(provider, model string, offered map[string]bool
 				return nil
 			}
 			used = append(used, *best)
-		} else if !standing.Until.IsZero() && (back.until.IsZero() || standing.Until.Before(back.until)) {
+			continue
+		}
+		off = append(off, *best)
+		if !best.gone && !standing.Until.IsZero() && (back.until.IsZero() || standing.Until.Before(back.until)) {
 			back = *best
 			back.until = standing.Until
 		}
+	}
+	if len(used) == 0 && !slices.ContainsFunc(off, func(a chosenAccount) bool { return !a.gone }) {
+		used = off // that they were switched off says nothing: the proxy holds none of them
 	}
 	subject := strings.ToUpper(provider[:1]) + provider[1:]
 	stop := &chosenStop{StopReason: StopReason{Provider: provider, Model: modelKey(model), Qualified: true}}
@@ -323,15 +341,13 @@ func (s *State) chosenStopLocked(provider, model string, offered map[string]bool
 	})
 	first := used[0]
 	allUsedUp := true
-	stop.asOf = first.asOf
+	stop.proof = map[string]time.Time{}
 	for _, a := range used {
 		allUsedUp = allUsedUp && a.code == RankUsedUp
 		if a.otherwise {
 			subject = modelTitle(model)
 		}
-		if a.asOf.Before(stop.asOf) {
-			stop.asOf = a.asOf
-		}
+		stop.proof[a.id] = a.asOf
 	}
 	switch first.code {
 	case RankUsedUp:
@@ -363,19 +379,20 @@ func (s *State) chosenStopLocked(provider, model string, offered map[string]bool
 		return say(first.code, first, first.name()+" is signed out. Sign it in again on the proxy.")
 	case StopNoAccount:
 		return say(first.code, first, first.name()+" does not serve this model.")
-	case DecisionDisabled:
-		return say(first.code, first, first.name()+" is off on the proxy.")
 	}
-	return say(StopRemoved, first, first.name()+" is no longer on the proxy.")
+	if first.gone {
+		return say(first.code, first, first.name()+" is no longer on the proxy.")
+	}
+	return say(first.code, first, first.name()+" is off on the proxy.")
 }
 
-func (a chosenAccount) name() string { return cmp.Or(a.label, "An account in use") }
+func (a chosenAccount) name() string { return cmp.Or(a.label, "An account") }
 
 // before orders accounts by which can serve first: one that can, then the earliest time, then the
-// causes without one. The proxy's own hold with no time given ends within minutes, so it counts as
-// ending now.
+// causes without one, an account the proxy no longer holds last. The proxy's own hold with no time
+// given ends within minutes, so it counts as ending now.
 func (a chosenAccount) before(b chosenAccount, now time.Time) bool {
-	order := []string{"", RankUsedUp, StopSignedOut, DecisionDisabled, StopRemoved, StopNoAccount}
+	order := []string{"", RankUsedUp, StopSignedOut, DecisionDisabled, StopNoAccount}
 	key := func(x chosenAccount) (int, time.Time) {
 		switch {
 		case !x.until.IsZero():
@@ -384,6 +401,8 @@ func (a chosenAccount) before(b chosenAccount, now time.Time) bool {
 			return 1, now
 		case x.code == "":
 			return 0, now
+		case x.gone:
+			return 1 + len(order), now
 		}
 		return 1 + slices.Index(order, x.code), now
 	}

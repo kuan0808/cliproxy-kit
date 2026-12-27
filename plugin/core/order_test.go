@@ -507,6 +507,16 @@ func TestPreviewIdleImpact(t *testing.T) {
 	if draft.Events.Move.Count != 1 || !draft.Events.Move.At.Equal(start.Add(2*time.Hour)) || !live.Events.Move.At.Equal(start.Add(time.Hour)) {
 		t.Fatalf("deadlines %+v / %+v", draft.Events, live.Events)
 	}
+	// While b takes over, the session on a used-up a does not wait for its idle time.
+	for _, id := range []string{"a", "b"} {
+		s.identities[id] = Identity{Reference: "acc_" + id}
+	}
+	setQuota(s, c, "a", 0, .5, 24*time.Hour)
+	cfg.AccountsInUse = map[string]policy.AccountsInUse{"claude": {WhenUsedUp: "others", Accounts: map[string]policy.AccountUse{"acc_a": {InUse: true}, "acc_b": {}}}}
+	draft, live, _ = s.CompareDraft(cfg, DraftRequest{Provider: "claude", Model: opus, Main: true})
+	if draft.Events.Move.Count != 0 || live.Events.Move.Count != 1 {
+		t.Fatalf("moves %+v / %+v", draft.Events.Move, live.Events.Move)
+	}
 }
 
 func TestPollClockSurvivesSaveAndPauses(t *testing.T) {

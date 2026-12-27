@@ -320,7 +320,7 @@ func pick(raw []byte) (out []byte, err error) {
 	}
 	// After a quiet spell every reading is stale: a pick that would choose blind reads them first.
 	if state.NeedsQuotaRead(in) {
-		readForPick(in)
+		readForPick(in, state.StaleStop(in))
 	}
 	return pickAnswer(state.Pick(in), in)
 }
@@ -701,8 +701,8 @@ func intercept(raw []byte) ([]byte, error) {
 		}
 	}
 	// What would stop the request is read again when it is old, so a reset that came early ends it.
-	if state.NeedsStopRead(in) {
-		readForPick(core.PickInput{Provider: core.ProviderOfModel(in.Model), Model: in.Model, Canonical: canonical})
+	if stale := state.NeedsStopRead(in); len(stale) > 0 {
+		readForPick(core.PickInput{Provider: core.ProviderOfModel(in.Model), Model: in.Model, Canonical: canonical}, stale)
 	}
 	d := state.Intercept(in)
 	if !d.Terminate {
@@ -1067,11 +1067,17 @@ func readDueForPool() map[string]bool {
 const pickReadWait = 2 * time.Second
 
 // readForPick gives each blind pick its own wait. Only the pick that starts
-// the shared check logs it, even when other picks wait longer.
-func readForPick(in core.PickInput) {
+// the shared check logs it, even when other picks wait longer. stale are the accounts whose old
+// readings would stop the request; such a read does not share the blind picks' check, which may have
+// left them out as too recent.
+func readForPick(in core.PickInput, stale []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), pickReadWait)
 	defer cancel()
-	complete, _, started := quotaPolls.poll(ctx, minRepoll, false, &quotaPolls.pick)
+	demand := &quotaPolls.pick
+	if len(stale) > 0 {
+		demand = &quotaPolls.stopped
+	}
+	complete, _, started := quotaPolls.poll(ctx, minRepoll, false, demand, stale...)
 	if started == nil {
 		return
 	}

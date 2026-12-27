@@ -190,7 +190,7 @@ func (s *State) eventsLocked(now time.Time) Events {
 		}
 		provider, model := s.nextLocked(root, sess)
 		b := s.bindings[provider+"|"+root]
-		if b != nil && !s.usableLocked(provider, model, now, nil).has(b.AuthID) {
+		if b != nil && s.usableLocked(provider, model, now, nil).leaves(b.AuthID, model) {
 			b = nil // it leaves with its next request, whatever its rest or its idle time
 		}
 		if b != nil {

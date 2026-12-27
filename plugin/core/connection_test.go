@@ -163,6 +163,30 @@ func TestATurnLeavesAConnectionWhoseAccountIsNotInUse(t *testing.T) {
 	}
 }
 
+// A connection that compacted on an account that is read as used up is asked for anew while others take
+// over, also when no pick has listed the one that does.
+func TestATurnLeavesAConnectionWhoseAccountIsUsedUpWhileOthersTakeOver(t *testing.T) {
+	for _, limited := range []bool{false, true} {
+		s, c := tiedState(t)
+		for _, id := range []string{"codex-a", "codex-b"} {
+			s.SetLoginIdentity(CredInfo{ID: id, Provider: "codex"}, "codex:Workspace-"+id, "member", true)
+			codexWeek(s, c, id, map[string]int{"codex-a": 100, "codex-b": 50}[id])
+		}
+		if limited {
+			s.SetConfig(Config{AccountsInUse: map[string]policy.AccountsInUse{"codex": {WhenUsedUp: "others", Accounts: map[string]policy.AccountUse{
+				s.identities["codex-a"].Reference: {InUse: true}, s.identities["codex-b"].Reference: {}}}}})
+		}
+		delete(s.listed, "codex-b")
+		in := RouteInput{Session: "codex:t1", RequestedModel: sol, Socket: true, Identity: RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t1", Purpose: PurposeMain}}
+		if d := s.Route(in); d.Handled != limited || limited && (d.Provider != "codex" || d.Model != sol) {
+			t.Errorf("limited %v: %+v", limited, d)
+		}
+		if d := codexFrame(s, "next", sol, PurposeMain); d.Reconnect != limited || d.Terminate != limited {
+			t.Errorf("limited %v: the next turn %+v", limited, d)
+		}
+	}
+}
+
 // A Claude message thread lives on one account. Once that is not in use the turn is sent back once, to
 // be sent whole, also after a restart that forgot whose thread it is.
 func TestAThreadLeavesAnAccountThatIsNotInUse(t *testing.T) {

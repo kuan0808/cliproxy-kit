@@ -567,11 +567,6 @@ func TestAPickObeysTheChoice(t *testing.T) {
 		picks(t, f.decide("claude:s1", opus, fourOffered...), "a")
 		served(f.State, f.c, "claude:s1", "a", false)
 		f.left("a", 0)
-		// As ever, a session stays on an account read as used up until that turns a request away.
-		if d := f.decide("claude:s1", opus, fourOffered...); d.Outcome != OutcomeKeep || d.AuthID != "a" {
-			t.Fatalf("%+v", d)
-		}
-		f.refusedIn("claude:s1", "a", 429)
 		d := f.decide("claude:s1", opus, fourOffered...)
 		picks(t, d, "b")
 		if d.why.kind != MoveQuota {
@@ -583,6 +578,59 @@ func TestAPickObeysTheChoice(t *testing.T) {
 		}
 		f.c.add(3 * time.Hour)
 		picks(t, f.decide("claude:s1", opus, fourOffered...), "a")
+	})
+	t.Run("while others take over, a session leaves a used-up account before it turns a request away", func(t *testing.T) {
+		for _, limited := range []bool{false, true} {
+			f := newExtraFix(t, 10, 10, 10)
+			f.set("a", 10, proven()) // extra usage on: it would serve on, and cost money
+			d, id := f.turn(abc, nil)
+			f.want(d, "a", ExtraUsageUnavailable, "")
+			f.serve(id, "a")
+			if limited {
+				f.chooses("others", map[string]policy.AccountUse{"a": {InUse: true}, "b": {}, "c": {}})
+			}
+			f.set("a", 100, proven())
+			d, id = f.turn(abc, nil)
+			if !limited {
+				if d.Outcome != OutcomeKeep || d.AuthID != "a" {
+					t.Fatalf("without a choice: %+v", d)
+				}
+				continue
+			}
+			picks(t, d, "b")
+			if d.why.kind != MoveQuota || d.Params["from"] != "a" || d.ExtraUsagePermission != ExtraUsageUnavailable {
+				t.Fatalf("%s %+v", d.why.kind, d)
+			}
+			f.serve(id, "b")
+			for range 3 {
+				if d, id = f.turn(abc, nil); d.Outcome != OutcomeKeep || d.AuthID != "b" {
+					t.Fatalf("it does not stay: %+v", d)
+				}
+				f.serve(id, "b")
+			}
+		}
+	})
+	t.Run("also for one that takes over and is used up, and for a low account", func(t *testing.T) {
+		f := newChosen(t)
+		f.only("others", "a")
+		f.left("a", 0)
+		picks(t, f.decide("claude:s1", opus, fourOffered...), "b")
+		served(f.State, f.c, "claude:s1", "b", false)
+		f.left("b", 0)
+		f.left("c", .01)
+		if v := f.Build().Sessions["s1"]; !v.SwitchImminent || v.SwitchReason != "5-hour quota used up" || v.NextAuthID != "c" {
+			t.Fatalf("imminent %v %q next %q", v.SwitchImminent, v.SwitchReason, v.NextAuthID)
+		}
+		picks(t, f.decide("claude:s1", opus, fourOffered...), "c")
+	})
+	t.Run("while another account in use can serve, the ordinary rule holds", func(t *testing.T) {
+		f := newChosen(t)
+		f.only("others", "a", "b")
+		served(f.State, f.c, "claude:s1", "a", false)
+		f.left("a", 0)
+		if d := f.decide("claude:s1", opus, fourOffered...); d.Outcome != OutcomeKeep || d.AuthID != "a" {
+			t.Fatalf("%+v", d)
+		}
 	})
 	t.Run("a new account is never used", func(t *testing.T) {
 		f := newChosen(t)
@@ -675,6 +723,38 @@ func TestAPickObeysTheChoice(t *testing.T) {
 		}
 		picks(t, f.decide("claude:s1", opus, fourOffered...), "b")
 	})
+}
+
+// A session's preview names its account and gives each account one row, also where the request stops.
+func TestAStoppedPreviewNamesTheBoundAccountOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, bound, code string
+		adjust            func(*chosen)
+	}{
+		{"on an account that is off", "b", DecisionNotInUse, func(f *chosen) { f.left("a", 0) }},
+		{"on the one the proxy holds back", "a", StopCooling, func(f *chosen) {
+			f.change("a", func(c *CredInfo) { c.Unavailable, c.NextRetryAfter = true, f.c.t.Add(3*time.Minute) })
+		}},
+		{"on the one that is used up", "a", RankUsedUp, func(f *chosen) { f.left("a", 0) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChosen(t)
+			served(f.State, f.c, "claude:s1", tc.bound, false)
+			f.only("stop", "a")
+			tc.adjust(f)
+			d := f.BuildForModel("claude", opus, "s1").Preview
+			if d.Outcome != OutcomeStop || d.Bound != tc.bound {
+				t.Fatalf("%s, bound %q", d.Outcome, d.Bound)
+			}
+			rows := map[string][]string{}
+			for _, r := range d.Rows {
+				rows[r.AuthID] = append(rows[r.AuthID], r.ReasonCode)
+			}
+			if len(rows) != 4 || len(d.Rows) != 4 || rows[tc.bound][0] != tc.code {
+				t.Fatalf("rows %v", rows)
+			}
+		})
+	}
 }
 
 // A pick whose decision panicked answers by the setting alone.

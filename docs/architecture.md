@@ -88,7 +88,8 @@ either and arriving late changes neither the binding nor its recorded message-th
 (`TestAnOlderThreadedSuccessDoesNotMoveAFresherBinding` in `plugin/core/core_test.go`).
 An account read as used up often answers a while longer, so its sessions stay until it turns a
 request away; from then on each of them leaves at its next request for a ready account, without
-waiting to be refused itself. It also moves when its session has been idle for
+waiting to be refused itself. While switched-off accounts take over, they leave
+[at the reading](#the-accounts-a-pick-may-use). It also moves when its session has been idle for
 `switching.move_after_idle_hours` (1 by default; 0 never moves it), so its
 prompt cache is gone anyway, while its account is no longer one a new session would get: the next
 request goes to the best account at no cost. A session the user switched stays. Except for [extra-derived bindings](#payer-rules) and
@@ -157,6 +158,13 @@ whose quota is unknown or stale, or that rests: nothing proves that it is empty,
 account used up for one model only, such as Fable, still takes the others. A used-up window that was
 read empty again counts as free before the [second reading](#reading-quota) that confirms it, so an
 early reset ends a stop at once.
+
+While the accounts that are off take over, a session on an account read as used up leaves it with its
+next request, at the same reading at which `stop` would stop it. It does not wait for that account to
+turn a request away, because one with extra usage switched on at Claude would not refuse and would
+start to cost money. The session then stays where it went until an account in use can serve again, or
+until that account is used up too. Without a choice, and while another account in use can serve, the
+[ordinary rule](#choosing-an-account) holds.
 
 When a model runs out, four things are tried in this order: the accounts that take over, on included
 quota; an account that is on and that a [payer rule](#payer-rules) authorizes; the
@@ -401,15 +409,17 @@ A later success clears live rest without rewriting prior failures or moves.
 While a provider is [limited](#the-accounts-a-pick-may-use) and nothing in its pool can take a
 request, the request stops before anything is sent, `qualified` is `true`, and `account` names the
 account the time belongs to, or the only one in use. The code is that of the account that is back
-first; a hold of the proxy with no known end counts as ending now. Without any time it is the first of `used_up`, `signed_out`, `disabled`, `removed` and
-`unserved` that applies. Quota used up without a known reset stays `used_up` here.
+first; a hold of the proxy with no known end counts as ending now. Without any time it is the first of
+`used_up`, `signed_out`, `disabled` and `unserved` that applies. An account that is no longer on the
+proxy has the code `disabled` with a sentence of its own, and comes after every account that is there.
+It counts as removed only when none of its sign-ins is left. Quota used up without a known reset stays
+`used_up` here.
 
 | Code | The sentence, after `quota-pilot: Claude has stopped.` | Status |
 | --- | --- | --- |
 | `used_up` | `Only a••• is used, and its 5-hour quota is used up until Dec 23, 14:30 UTC.` For several: `The 2 accounts in use are used up. a••• is back first, Dec 23, 14:30 UTC.` | 400 |
 | `signed_out` | `a••• is signed out. Sign it in again on the proxy.` | 400 |
-| `disabled` | `a••• is off on the proxy.` | 400 |
-| `removed` | `a••• is no longer on the proxy.` | 400 |
+| `disabled` | `a••• is off on the proxy.` For one that was removed: `a••• is no longer on the proxy.` Also when every account the choice names is gone, switched off or not | 400 |
 | `unserved` | `a••• does not serve this model.` | 400 |
 | `accounts_off` | `All its accounts are off.` With a `back_at`: `a••• is back Dec 25, 08:00 UTC.` | 400 |
 | `cooling`, `rate_limited` | `The proxy holds a••• back until Dec 23, 14:30 UTC.` | 503 |
@@ -435,7 +445,9 @@ both; 8.0 knows neither field and answers 503 with the reason.
 
 The evidence is at most a minute old. When what stops a request was read longer ago, the request
 first reads the quota, waits up to 2 seconds and shares that read with every other one waiting, so
-an early reset ends a stop within a minute, at the cost of one read a minute while requests arrive.
+an early reset ends a stop within a minute, at the cost of one read a minute for each account while
+requests arrive. A read that a [blind pick](#choosing-an-account) made a moment ago does not put this
+one off, and the two together ask for an account at most once a minute, also when the read fails.
 A stop by the setting alone reads nothing. If the read fails, the last reading counts until it is
 stale, and after that the account is tried. Nothing waits for the provider's own refusal, because an
 account with extra usage switched on at Claude would not refuse and would start to cost money.

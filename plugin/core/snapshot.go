@@ -734,8 +734,8 @@ func (s *State) lookupModelLocked(root string, sess *session, route *Route, next
 
 // fillImminentLocked flags a session whose account is read as unable to serve it, and names the
 // account it will most likely land on. An account read as used up often answers a while longer:
-// the session stays until it turns a request away, then moves. An account that is only running
-// low keeps serving the session it holds.
+// the session stays until it turns a request away, then moves; while others take over it moves
+// at once (usable.sheds). An account that is only running low keeps serving the session it holds.
 func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, now time.Time) {
 	c := s.creds[v.AuthID]
 	if c == nil {
@@ -748,6 +748,7 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 	r := s.classifyLocked(c, model, now)
 	pool := s.usableLocked(c.Provider, model, now, nil)
 	away := !pool.has(c.ID)
+	leaves := pool.leaves(c.ID, model)
 	switch {
 	case away:
 		// It leaves with its next request, resting or not.
@@ -755,7 +756,7 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 	case s.excludesLocked(c.ID, model):
 		r.Blocked, r.Reason = true, "model unavailable"
 	}
-	hung := !away && s.hung[episodeKey{v.Provider + "|" + root, modelKey(s.lookupModelLocked(root, sess, v.Route, model))}]
+	hung := !leaves && s.hung[episodeKey{v.Provider + "|" + root, modelKey(s.lookupModelLocked(root, sess, v.Route, model))}]
 	if r.Resting || hung {
 		// Its next turn goes to the account a failover would take now, when one is known to be
 		// offered: no warning without it.
@@ -779,7 +780,7 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 	}
 	if len(cands) > 0 {
 		// A low account serves such a session too: nothing keeps it where it is.
-		if next := s.rankLocked(cands, model, now, false)[0]; next.Tier < 3 || away && !next.Blocked {
+		if next := s.rankLocked(cands, model, now, false)[0]; next.Tier < 3 || leaves && !next.Blocked {
 			v.NextAuthID = next.ID
 		}
 	}

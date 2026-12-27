@@ -30,6 +30,8 @@ type choiceRun struct {
 	mu      sync.Mutex
 	asked   string // the accounts the upstream was asked with, in order
 	spent   map[string]bool
+	reads   int           // of A's usage
+	fails   bool          // they fail
 	ahead   time.Duration // how far the plugin's clock is ahead
 	refusal map[string]upstreamReply
 }
@@ -61,6 +63,12 @@ func startChoiceRun(t *testing.T) *choiceRun {
 		readings[name] = func() (int, string) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
+			if name == "A" {
+				c.reads++
+				if c.fails {
+					return http.StatusInternalServerError, "{}"
+				}
+			}
 			used := 40
 			if c.spent[name] {
 				used = 100
@@ -288,6 +296,82 @@ func TestAnEarlyResetEndsAStopOfTheChoice(t *testing.T) {
 	}
 }
 
+// passes moves the plugin's clock on by d, and what the quota reads remember back by as much.
+func (c *choiceRun) passes(d time.Duration) {
+	c.mu.Lock()
+	c.ahead += d
+	c.mu.Unlock()
+	p := quotaPolls
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for key, at := range p.polledAt {
+		p.polledAt[key] = at.Add(-d)
+	}
+	for id, at := range p.tried {
+		p.tried[id] = at.Add(-d)
+	}
+	for _, batch := range []*pollBatch{p.pick, p.stopped} {
+		if batch != nil {
+			batch.at = batch.at.Add(-d)
+		}
+	}
+}
+
+// A blind pick's read half a minute ago, for which A was too recent, does not put off the read that ends
+// a stop. An account whose read fails is still asked for only once a minute by picks and stops together.
+func TestAStopIsReadAgainBesideTheReadOfABlindPick(t *testing.T) {
+	blind := core.PickInput{Provider: "claude", Model: contractModel, Canonical: "claude:blind"}
+	for _, fails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the read fails %t", fails), func(t *testing.T) {
+			c := startChoiceRun(t)
+			c.uses(t, "stop")
+			c.usesUp(t, true)
+			ask := func(want int, step string) {
+				t.Helper()
+				if status, body := c.ask(t, messages, mainClaude, nativeHeaders(messages, contractKey)); status != want {
+					t.Fatalf("%s: %d %s", step, status, body)
+				}
+			}
+			read := func(want int, step string) {
+				t.Helper()
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				if c.reads != want {
+					t.Fatalf("%s: A was read %d times, want %d", step, c.reads, want)
+				}
+				c.reads = 0
+			}
+			c.mu.Lock()
+			c.reads, c.spent["A"], c.fails = 0, false, fails
+			c.mu.Unlock()
+			c.passes(30 * time.Second)
+			readForPick(blind, nil)
+			ask(http.StatusBadRequest, "half a minute after the reading")
+			read(0, "half a minute after the reading")
+			c.passes(30 * time.Second)
+			if !fails {
+				ask(http.StatusOK, "a minute after the reading")
+				read(1, "a minute after the reading")
+				return
+			}
+			ask(http.StatusBadRequest, "a minute after the reading")
+			ask(http.StatusBadRequest, "at once again")
+			read(1, "a minute after the reading")
+			c.passes(40 * time.Second)
+			readForPick(blind, nil)
+			ask(http.StatusBadRequest, "40 seconds later")
+			read(0, "40 seconds later")
+			c.passes(20 * time.Second)
+			ask(http.StatusBadRequest, "a minute later")
+			read(1, "a minute later")
+			c.passes(time.Minute)
+			readForPick(blind, nil)
+			ask(http.StatusBadRequest, "right after a blind pick's read")
+			read(1, "right after a blind pick's read")
+		})
+	}
+}
+
 // The proxy holding A back for a moment is decided at the pick, with 503: the client's own waiting
 // outlasts it.
 func TestAPassingHoldOfTheChoiceAnswers503(t *testing.T) {
@@ -314,7 +398,7 @@ func TestAPassingHoldOfTheChoiceAnswers503(t *testing.T) {
 
 // codexChoice reads the Codex accounts Y and Z with quota left, and switches one of them on alone at
 // each call of what it returns.
-func codexChoice(t *testing.T, s *contractService) func(on string) {
+func codexChoice(t *testing.T, s *contractService, whenUsedUp string) func(on string) {
 	t.Helper()
 	references := map[string]string{}
 	for _, name := range []string{"Y", "Z"} {
@@ -327,8 +411,8 @@ func codexChoice(t *testing.T, s *contractService) func(on string) {
 	}
 	return func(on string) {
 		t.Helper()
-		load(t, fmt.Sprintf("policy: {accounts_in_use: {codex: {when_used_up: stop, accounts: {%s: {in_use: %t}, %s: {in_use: %t}}}}}\n",
-			references["Y"], on == "Y", references["Z"], on == "Z"))
+		load(t, fmt.Sprintf("policy: {accounts_in_use: {codex: {when_used_up: %s, accounts: {%s: {in_use: %t}, %s: {in_use: %t}}}}}\n",
+			whenUsedUp, references["Y"], on == "Y", references["Z"], on == "Z"))
 	}
 }
 
@@ -341,7 +425,7 @@ func TestAnOpenCodexSocketLeavesAnAccountSwitchedOff(t *testing.T) {
 			s := pluginService(t, 0, nil)
 			codexAccounts(t, s, newCodexUpstream(t), sockets, map[string][]string{"Y": {model}, "Z": {model}})
 			acceptKey(contractKey)
-			use := codexChoice(t, s)
+			use := codexChoice(t, s, "stop")
 			c := openCodexThread(t, s, model)
 			from := c.turn(t)
 			to := map[string]string{"Y": "Z", "Z": "Y"}[from]
@@ -353,6 +437,32 @@ func TestAnOpenCodexSocketLeavesAnAccountSwitchedOff(t *testing.T) {
 			}
 			if got := c.session(t); got.Get("last_switch.kind").Str != core.MoveChoice {
 				t.Errorf("the owner reads the move as %s", got.Get("last_switch"))
+			}
+		})
+	}
+}
+
+// While others take over, a thread leaves a used-up account on its open socket too, before that account
+// turns a request away.
+func TestAnOpenCodexSocketLeavesAUsedUpAccountWhileOthersTakeOver(t *testing.T) {
+	const model = "gpt-6-astra"
+	for _, sockets := range []bool{false, true} {
+		t.Run(fmt.Sprintf("upstream sockets %t", sockets), func(t *testing.T) {
+			s := pluginService(t, 0, nil)
+			codexAccounts(t, s, newCodexUpstream(t), sockets, map[string][]string{"Y": {model}, "Z": {model}})
+			acceptKey(contractKey)
+			use := codexChoice(t, s, "others")
+			c := openCodexThread(t, s, model)
+			from := c.turn(t)
+			use(from)
+			if got := c.turn(t); got != from {
+				t.Fatalf("a turn left %s, which can serve, for %s", from, got)
+			}
+			codexWeek(s, from, 100)
+			for range 2 {
+				if got := c.turn(t); got == from {
+					t.Fatalf("a turn stayed on %s, which is used up", from)
+				}
 			}
 		})
 	}
@@ -376,7 +486,7 @@ func TestNoKindOfCodexRequestReachesAnAccountThatIsNotInUse(t *testing.T) {
 				upstream := newCodexUpstream(t)
 				codexAccounts(t, s, upstream, false, map[string][]string{"Y": {model}, "Z": {model}})
 				acceptKey(contractKey)
-				codexChoice(t, s)(on)
+				codexChoice(t, s, "stop")(on)
 				codex := &codexSender{s: s, key: contractKey, path: responses}
 				codex.send(t, r)
 				if got := upstream.asked(); got != on+" "+model {

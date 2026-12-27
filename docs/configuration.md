@@ -122,7 +122,8 @@ policy:
 - `when_used_up` says what happens when the accounts in use have run out: `stop`, the default, or
   `others` to use the ones that are off until one is back. This is so for each model by itself. An
   account below its 5-hour minimum, with unknown quota or resting after failures has not run out.
-- A session on an account that is off moves with its next message. A request already running finishes.
+- A session on an account that is off moves with its next message. With `others`, so does one on an
+  account that has run out, once no account in use can serve. A request already running finishes.
 - When requests stop, Claude Code and Codex over HTTP show which account ran out and when it is back.
   Codex over WebSocket, its default, shows only `Bad Request`.
 - An account that is off, new, used only until a set time or standing in for others never pays with

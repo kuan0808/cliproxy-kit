@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,7 +31,10 @@ type quotaReads struct {
 	active               map[pollScope]*quotaRead
 	current              map[string]pollScope
 	refused              map[string]pollScope
-	pool, pick           *pollBatch
+	pool, pick, stopped  *pollBatch
+	// tried is when a pick or a stop last asked for an account's usage, whatever came of it. The two
+	// keep separate batches, and together read an account at most once a minute.
+	tried map[string]time.Time
 }
 
 func newQuotaReads() *quotaReads {
@@ -38,6 +42,7 @@ func newQuotaReads() *quotaReads {
 		pollTurn: make(chan struct{}, 1), workers: make(chan struct{}, pollWorkers),
 		active: map[pollScope]*quotaRead{}, current: map[string]pollScope{}, refused: map[string]pollScope{},
 		polledAt: map[pollScope]time.Time{}, planReadAt: map[pollScope]time.Time{},
+		tried: map[string]time.Time{},
 	}
 	p.start()
 	return p
@@ -48,7 +53,7 @@ func (p *quotaReads) start() {
 	defer p.mu.Unlock()
 	if p.ctx == nil || p.ctx.Err() != nil {
 		p.ctx, p.cancel = context.WithCancel(context.Background())
-		p.pool, p.pick = nil, nil
+		p.pool, p.pick, p.stopped = nil, nil, nil
 	}
 }
 
@@ -85,6 +90,7 @@ type pollBatch struct {
 	ready    chan struct{}
 	complete bool
 	jobs     []*quotaRead
+	paced    bool // for a pick or a stop: quotaReads.tried limits it
 
 	// A Refresh can time out before ready closes. Only this flag is read
 	// before then. Keep its own membership even if the next poll regroups.
@@ -97,7 +103,9 @@ func pollOnce(ctx context.Context, fresh time.Duration, asked bool) (bool, []pol
 	return complete, outcomes
 }
 
-func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, demand **pollBatch) (complete bool, outcomes []pollOutcome, started *pollBatch) {
+// poll reads what is due. Callers with the same demand share a batch for a minute, unless one of the
+// stale accounts has become due since and the batch was not asked for it.
+func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, demand **pollBatch, stale ...string) (complete bool, outcomes []pollOutcome, started *pollBatch) {
 	p.mu.Lock()
 	if p.ctx.Err() != nil {
 		p.mu.Unlock()
@@ -110,9 +118,15 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 	if demand != nil {
 		batch = *demand
 	}
-	if batch == nil || time.Since(batch.at) >= minRepoll {
-		batch = &pollBatch{at: time.Now(), until: deadline, ready: make(chan struct{})}
+	if batch == nil || time.Since(batch.at) >= minRepoll || p.missed(stale, time.Now()) {
+		batch = &pollBatch{at: time.Now(), until: deadline, ready: make(chan struct{}),
+			paced: demand != nil && (demand == &p.pick || demand == &p.stopped)}
 		started = batch
+		for _, id := range stale {
+			if due(p.tried[id], batch.at, minRepoll) {
+				p.tried[id] = batch.at
+			}
+		}
 		scheduleCtx := ctx
 		if demand != nil {
 			// The first caller can leave during a host inventory callback.
@@ -248,7 +262,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		id := info.ID
 		key, known := p.current[id]
 		held[id] = key
-		usage, plan := p.due(id, key, now, fresh, asked)
+		usage, plan := p.due(id, key, now, fresh, asked, batchInfo)
 		if known && !usage && !plan {
 			continue
 		}
@@ -346,7 +360,10 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		}
 		// Recheck after the host lookup. A worker may have finished while
 		// we were identifying a second sign-in to the same account.
-		usage, plan := p.due(id, key, now, fresh, asked)
+		usage, plan := p.due(id, key, now, fresh, asked, batchInfo)
+		if usage && batchInfo.paced {
+			p.tried[id] = batchInfo.at
+		}
 		r := pending[key]
 		if r == nil {
 			r = &quotaRead{scope: key, id: id, headers: login.headers, until: batchInfo.until}
@@ -402,7 +419,21 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 			delete(p.planReadAt, key)
 		}
 	}
+	for id, last := range p.tried {
+		if due(last, now, minRepoll) {
+			delete(p.tried, id)
+		}
+	}
 	return true, batch
+}
+
+// With mu held. missed tells whether an account can be read again that neither a pick nor a stop has
+// asked for within a minute.
+func (p *quotaReads) missed(ids []string, now time.Time) bool {
+	return slices.ContainsFunc(ids, func(id string) bool {
+		key, known := p.current[id]
+		return known && due(p.polledAt[key], now, minRepoll) && due(p.tried[id], now, minRepoll)
+	})
 }
 
 func (key pollScope) shared() pollScope {
@@ -420,10 +451,14 @@ func recordPoll(times map[pollScope]time.Time, key pollScope, at time.Time) {
 }
 
 // With mu held. A passed weekly reset shortens the pool's freshness
-// interval, but never bypasses a recent success or rate limit.
-func (p *quotaReads) due(id string, key pollScope, now time.Time, fresh time.Duration, asked bool) (bool, bool) {
+// interval, but never bypasses a recent success or rate limit. A paced batch joins a read of the
+// account under way, but starts none within a minute of another paced one.
+func (p *quotaReads) due(id string, key pollScope, now time.Time, fresh time.Duration, asked bool, batch *pollBatch) (bool, bool) {
 	last, profile := p.polledAt[key], p.planReadAt[key]
 	usage := due(last, now, fresh) || state.ResetPassed(id) && due(last, now, minRepoll)
+	if tried, ok := p.tried[id]; ok && batch.paced && p.active[key] == nil && !tried.Equal(batch.at) && batch.at.Sub(tried) < minRepoll {
+		usage = false
+	}
 	plan := key.provider == "claude" && planDue(profile, state.StartedOver(id), now, asked && due(profile, now, fresh))
 	return usage, plan
 }

@@ -288,15 +288,21 @@ func (s *State) compactRouteLocked(in RouteInput, now time.Time) (Route, bool) {
 // before a reply has come from the new one. Where the host reaches an account over a WebSocket of its
 // own, it keeps a client's socket on the account of its last reply and offers no other: the pick would
 // undo the switch. Naming the provider, with the model unchanged, frees it to offer them all, on a new
-// socket when the request continues one it holds. The same frees a socket whose account is not in use.
+// socket when the request continues one it holds. The same frees a socket whose account is not in use, or
+// is used up while others take over.
 func (s *State) switchDecisionLocked(sess *session, in RouteInput, provider, root string) RouteDecision {
 	b := s.bindings[provider+"|"+root]
 	if !in.Socket {
 		return RouteDecision{}
 	}
-	if c := s.creds[sess.ServedAuth]; c != nil && c.Provider == provider &&
-		!s.usableLocked(provider, in.RequestedModel, s.now(), nil).has(c.ID) {
-		return RouteDecision{Handled: true, Provider: provider, Model: in.RequestedModel, Reason: "account " + notInUse}
+	if c := s.creds[sess.ServedAuth]; c != nil && c.Provider == provider {
+		if pool := s.usableLocked(provider, in.RequestedModel, s.now(), nil); pool.leaves(c.ID, in.RequestedModel) {
+			reason := "account used up"
+			if !pool.has(c.ID) {
+				reason = "account " + notInUse
+			}
+			return RouteDecision{Handled: true, Provider: provider, Model: in.RequestedModel, Reason: reason}
+		}
 	}
 	if b == nil || b.Reason != switchedReason || b.AuthID == sess.ServedAuth {
 		return RouteDecision{}
@@ -667,14 +673,16 @@ func (s *State) NeedsOfferRegistry(in InterceptInput) bool {
 	return r.episode != "" && r.scope == in.Identity.Scope && !s.transferOffLocked(root, r)
 }
 
-// NeedsStopRead tells whether Intercept would stop the request on what was read a while ago, so the
-// quota is worth reading first: a reset that came early ends the stop.
-func (s *State) NeedsStopRead(in InterceptInput) bool {
+// NeedsStopRead names the accounts whose old readings would stop the request at Intercept, so they are
+// worth reading first: a reset that came early ends the stop. None when it would not stop on one.
+func (s *State) NeedsStopRead(in InterceptInput) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	stop := s.frontStopLocked(in.Model, now)
-	return stop != nil && !stop.asOf.IsZero() && now.Sub(stop.asOf) >= stopEvidenceAge
+	if stop := s.frontStopLocked(in.Model, now); stop != nil {
+		return stop.stale(now)
+	}
+	return nil
 }
 
 // frontStopLocked is the stop of a request for model before an account is picked: no account in use

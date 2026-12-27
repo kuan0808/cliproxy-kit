@@ -167,12 +167,26 @@ func (p usable) has(id string) bool {
 	return standing.InUse() || p.filling && standing.Use == UseOff
 }
 
+// sheds says whether a session leaves an account of the pool because it is read as used up. While the
+// ones that are off take over, nothing waits for a refusal: the reading that would stop the request
+// moves it, as an account with extra usage switched on would not refuse and would cost money.
+func (p usable) sheds(c *Cred, model string) bool {
+	return p.filling && c != nil && p.s.heldLocked(c, model, p.now, true).code == RankUsedUp
+}
+
+// leaves says whether a session on the account goes elsewhere with its next request, whatever else holds
+// there: the account is outside the pool, or it sheds its sessions.
+func (p usable) leaves(id, model string) bool {
+	return !p.has(id) || p.sheds(p.s.creds[id], model)
+}
+
 // hold is why an account cannot take a request for a model now; the zero value is one that can.
 type hold struct {
 	code   string    // a stop reason code, "" for none
 	until  time.Time // when that ends; zero when not known
 	window string    // the window that is used up
 	asOf   time.Time // when what proves it was read
+	gone   bool      // the proxy no longer holds the account, under the code of one that is disabled
 }
 
 func (h hold) able() bool { return h.code == "" }
