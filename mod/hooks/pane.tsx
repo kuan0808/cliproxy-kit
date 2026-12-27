@@ -4,7 +4,7 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
 import { translate, duration, cells, linesOf, windowName, type Locale } from './copy'
-import { fmtDuration, fmtPercent, missingText, planLabel, restingNow, sevIn, type Palette, type SessionAccount } from './logic'
+import { choiceText, fmtDuration, fmtPercent, inUse, missingText, planLabel, restingNow, sevIn, standingText, type Palette, type SessionAccount } from './logic'
 import { meterCaption, meterOf, usedPercent, type SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
@@ -90,26 +90,37 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   const rows: RenderChildren[] = []
   for (const { provider, view, accounts } of providers) {
     const health = failed ? [t('stale'), P.orange] : view.health === 'healthy' ? [t('ready'), P.green] : view.health === 'exhausted' ? [t('used up'), P.red] : [t('unknown'), P.dim]
+    // How many are in use, while one is left out: beside the health, or under the name without the room.
+    const chosen = choiceText(view, locale)
+    const beside = cells(title(provider)) + cells(chosen) + cells(health[0]!) + 4 <= cols
     rows.push(
       <Box key={`h-${provider}`} marginTop={rows.length ? 1 : 0} width={cols} justifyContent="space-between">
         <Text bold color={P.fg}>{title(provider)}</Text>
-        <Text color={health[1]}>{health[0]}</Text>
+        {chosen && beside
+          ? <Box gap={2}><Text color={P.dim}>{chosen}</Text><Text color={health[1]}>{health[0]}</Text></Box>
+          : <Text color={health[1]}>{health[0]}</Text>}
       </Box>,
     )
+    if (chosen && !beside) rows.push(<Box key={`n-${provider}`} width={cols}><Text color={P.dim}>{chosen}</Text></Box>)
     for (const { c, meters } of accounts) {
       const mine = acct?.session.auth_id === c.id
       const blocked = c.tier === 3 || acct?.session.blocked?.includes(c.id)
       // A resting account, in the form of a limited one: why, and when it is tried again.
       const rest = restingNow(c, now) ? t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale)) : ''
       const same = c.same_as ? view.credentials.find(x => x.id === c.same_as)?.label : undefined
-      const status = [planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '', blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Sessions')} · ${c.sessions}` : ''].filter(Boolean)
+      // Left out by the reader's own choice, which is no fault: no quota or rest changes it, so neither is said.
+      const out = !c.disabled && !inUse(c)
+      const status = [
+        c.disabled ? '' : standingText(view, c, now, locale), planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '',
+        ...(out ? [] : [blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Sessions')} · ${c.sessions}` : '']),
+      ].filter(Boolean)
       rows.push(
         <Box key={`c-${c.id}`} marginTop={1} width={cols} justifyContent="space-between">
           <Text bold color={mine ? P.accent : P.fg}>{c.label}</Text>
           {mine ? <Text color={P.accent}>{t('this session')}</Text> : null}
         </Box>,
         <Box key={`s-${c.id}`} flexDirection="column">
-          {linesOf(status.length ? status : [' '], cols).map((line, n) => <Text key={`status-${n}`} color={blocked || rest ? P.orange : P.dim}>{line}</Text>)}
+          {linesOf(status.length ? status : [' '], cols).map((line, n) => <Text key={`status-${n}`} color={!out && (blocked || rest) ? P.orange : P.dim}>{line}</Text>)}
         </Box>,
       )
       for (const { kind, w, m, label, caption } of meters) {

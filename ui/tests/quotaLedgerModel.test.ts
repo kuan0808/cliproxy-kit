@@ -5,6 +5,7 @@ import {
   snapshotAgeParts,
   reasonKey,
   maskFileName,
+  usedOfShown,
 } from '@/features/quota/ledgerModel';
 import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
@@ -206,6 +207,218 @@ describe('ledger', () => {
     // "Next" is decided on the full routing order, not on the filtered rows.
     const byFile = buildLedger(snapshot, 'all', 'claude-alice', NOW_MS);
     expect(byFile.groups[0].rows.map((row) => [row.label, row.next])).toEqual([['a•••', false]]);
+  });
+});
+
+describe('the accounts in use', () => {
+  const RESET = '2026-10-10T00:00:00Z';
+  /** An account that used `used` percent of its week, null when that is not read. */
+  const account = (name: string, used: number | null, more: object = {}) => ({
+    id: `claude-${name}.json`,
+    label: `${name}•••`,
+    plan: 'Max 20x',
+    tier: 1,
+    windows: used === null ? [] : [{ kind: '7d', remaining: 1 - used / 100, reset_at: RESET }],
+    ...more,
+  });
+  const choice = (inUse: number, total: number, limited = true) => ({
+    limited,
+    when_used_up: 'stop',
+    in_use: inUse,
+    total,
+  });
+  const group = (credentials: object[], picked?: object, search = '') =>
+    buildLedger(
+      normalizeQuotaPilotSnapshot({ providers: { claude: { credentials, choice: picked } } })!,
+      'all',
+      search,
+      NOW_MS
+    ).groups[0];
+  const off = { use: 'off' };
+
+  test('the mean covers those alone, and one that is left out keeps an empty segment', () => {
+    const all = [account('a', 60), account('b', 20), account('c', 90, off)];
+    const left = group(all, choice(2, 3));
+    expect(left.pools['7d']).toMatchObject({ used: 80, capacity: 200, known: 2, unread: [] });
+    expect(left.pools['7d']?.segments).toEqual([
+      { label: 'a•••', used: 60 },
+      { label: 'b•••', used: 20 },
+      { label: 'c•••', used: null, off: true },
+    ]);
+    expect(usedOfShown(left)).toEqual({ used: 2, total: 3 });
+    // The row keeps its own figure.
+    expect(left.rows[2]).toMatchObject({ use: 'off', useUntilMs: null });
+    expect(left.rows[2].windows[0].remaining).toBe(10);
+    // Its piece stays where the account stands.
+    const first = group([all[2], all[0], all[1]], choice(2, 3)).pools['7d'];
+    expect(first?.segments.map((segment) => !!segment.off)).toEqual([true, false, false]);
+  });
+
+  test('a new account counts in nothing; one that is lent or fills in counts like any other', () => {
+    for (const [use, used, known] of [
+      ['new', 60, 1],
+      ['lent', 80, 2],
+      ['filling', 80, 2],
+    ] as const) {
+      const until = { use, use_until: '2026-10-04T03:00:00Z' };
+      const one = group([account('a', 60), account('b', 20, until)], choice(known, 2));
+      expect(one.pools['7d']).toMatchObject({ used, capacity: known * 100, known });
+      expect(one.rows[1]).toMatchObject({ use, useUntilMs: Date.parse(until.use_until) });
+    }
+  });
+
+  test('nobody in use leaves nothing to divide by', () => {
+    const none = group([account('a', 60, off), account('b', null, off)], choice(0, 2));
+    expect(none.pools['7d']).toMatchObject({ used: 0, capacity: 0, known: 0, unread: [] });
+    expect(none.pools['7d']?.segments.map((segment) => segment.off)).toEqual([true, true]);
+    expect(usedOfShown(none)).toEqual({ used: 0, total: 2 });
+    expect(none.rows.some((row) => row.next)).toBe(false);
+  });
+
+  test('not read and not in use stay two things', () => {
+    const unread = group(
+      [account('a', 60), account('b', null), account('c', null, off)],
+      choice(2, 3)
+    ).pools['7d'];
+    expect(unread).toMatchObject({ used: 60, capacity: 200, known: 1 });
+    expect(unread?.unread.map((row) => row.label)).toEqual(['b•••']);
+    expect(unread?.segments).toEqual([
+      { label: 'a•••', used: 60 },
+      { label: 'b•••', used: null },
+      { label: 'c•••', used: null, off: true },
+    ]);
+    // The provider said that c has no such week, so it has no piece of it.
+    const none = account('c', null, { ...off, absent: ['7d'] });
+    expect(group([account('a', 60), none], choice(1, 2)).pools['7d']?.segments).toHaveLength(1);
+  });
+
+  test('plans are compared among those in use', () => {
+    const other = account('c', 90, { ...off, plan: 'Pro' });
+    expect(group([account('a', 60), account('b', 20), other]).pools['7d']?.comparable).toBe(true);
+    expect(group([account('a', 60), { ...other, use: 'on' }]).pools['7d']?.comparable).toBe(false);
+  });
+
+  test('an account signed in twice counts once, in use or not', () => {
+    const twin = (more: object = {}) => account('a2', 60, { same_as: 'claude-a.json', ...more });
+    const used = group([account('a', 60), twin(), account('b', 20, off)], choice(1, 2));
+    expect(used.pools['7d']).toMatchObject({ used: 60, capacity: 100, known: 1 });
+    expect(used.pools['7d']?.segments).toHaveLength(2);
+    const left = group([account('a', 60, off), twin(off), account('b', 20)], choice(1, 2));
+    expect(left.pools['7d']).toMatchObject({ used: 20, capacity: 100, known: 1 });
+    expect(left.pools['7d']?.segments).toHaveLength(2);
+    // Two users of one Codex workspace are chosen apart: the one in use stands for the account.
+    const users = group([account('a', 90, off), twin(), account('b', 20)], choice(2, 2));
+    expect(users.pools['7d']).toMatchObject({ used: 80, capacity: 200, known: 2 });
+    expect(users.pools['7d']?.segments.some((segment) => segment.off)).toBe(false);
+  });
+
+  test("a limit shared with an account in use is that one's, however old its reading", () => {
+    const shared = (name: string, used: number, minute: string, more: object = {}) => {
+      const one = account(name, used, more);
+      return {
+        ...one,
+        windows: one.windows.map((window) => ({
+          ...window,
+          scope: 'shared',
+          observed_at: `2026-10-03T23:${minute}:00Z`,
+        })),
+      };
+    };
+    const [a, b] = [shared('a', 60, '10'), shared('b', 70, '50', off)];
+    for (const list of [
+      [a, b],
+      [b, a],
+    ]) {
+      expect(group(list, choice(1, 2)).pools['7d']).toMatchObject({
+        used: 60,
+        known: 1,
+        segments: [{ label: 'a•••', used: 60 }],
+      });
+    }
+  });
+
+  test('new sessions first get the first account that is in use, ready and available', () => {
+    const next = (...list: object[]) =>
+      group(list).rows.flatMap((row) => (row.next ? [row.label] : []));
+    const a = account('a', 60, off);
+    expect(next(a, account('b', 20), account('c', 10))).toEqual(['b•••']);
+    expect(next(a, account('b', 20, { unavailable: true }), account('c', 10))).toEqual(['c•••']);
+    expect(next(a, account('b', 20, { use: 'new' }), account('c', 10, { tier: 3 }))).toEqual([]);
+    expect(next(a, account('b', 20, { use: 'filling' }))).toEqual(['b•••']);
+  });
+
+  // The band says the same count and mean of these accounts (mod/tests/choice.test.ts), and
+  // quota-session the same count (scripts/test_quota_session.py).
+  test('one that is off and serves one model alone is in neither the count nor the mean', () => {
+    const one = group(
+      [account('a', 20), account('b', 40, off), account('c', 90, off)],
+      choice(1, 3)
+    );
+    expect(usedOfShown(one)).toEqual({ used: 1, total: 3 });
+    expect(one.pools['7d']).toMatchObject({ used: 20, capacity: 100, known: 1, unread: [] });
+  });
+
+  test('one disabled on the proxy leaves the mean, the count and the unread while one is left out', () => {
+    const gone = { use: 'on', reason: 'disabled', unavailable: true };
+    const pool = (used: number | null, picked?: object) =>
+      group([account('a', 60), account('b', used, gone), account('c', 90, off)], picked);
+    for (const used of [20, null]) {
+      const left = pool(used, choice(1, 2));
+      expect(usedOfShown(left)).toEqual({ used: 1, total: 2 });
+      expect(left.pools['7d']).toMatchObject({ used: 60, capacity: 100, known: 1, unread: [] });
+      expect(left.pools['7d']?.segments.map(({ label }) => label)).toEqual(['a•••', 'c•••']);
+      expect(left.rows).toHaveLength(3);
+    }
+    // The only one left out is disabled itself: the plugin counts neither.
+    const rest = group([account('a', 60), account('b', 20, { ...gone, ...off })], choice(1, 1));
+    expect(usedOfShown(rest)).toEqual({ used: 1, total: 1 });
+    expect(rest.pools['7d']).toMatchObject({ used: 60, capacity: 100, known: 1 });
+    // With nobody left out it counts as it did.
+    const all = group([account('a', 60), account('b', 20, gone)]);
+    expect(all.pools['7d']).toMatchObject({ used: 80, capacity: 200, known: 2 });
+    // A disabled sign-in does not stand for its account.
+    const twins = [account('a', 90, off), account('a2', 60, { ...gone, same_as: 'claude-a.json' })];
+    const twice = group([...twins, account('b', 20)], choice(1, 2));
+    expect(twice.pools['7d']).toMatchObject({ used: 20, capacity: 100, known: 1 });
+  });
+
+  test('a window that only a disabled account reports still has a pool, without a figure', () => {
+    const gone = { use: 'on', reason: 'disabled', unavailable: true };
+    const pool = (first: object, picked?: object) =>
+      group([account('a', null, first), account('b', 20, gone), account('c', null, off)], picked)
+        .pools['7d'];
+    const unread = pool({}, choice(1, 2));
+    expect(unread).toMatchObject({ used: 0, capacity: 100, known: 0, stale: false });
+    expect(unread?.unread.map((row) => row.label)).toEqual(['a•••']);
+    expect(unread?.segments).toEqual([
+      { label: 'a•••', used: null },
+      { label: 'c•••', used: null, off: true },
+    ]);
+    // The provider said that a has no such week: nobody is waited for.
+    expect(pool({ absent: ['7d'] }, choice(1, 2))).toMatchObject({ known: 0, unread: [] });
+  });
+
+  test('no count is given of disabled accounts alone, by a search or in all', () => {
+    const gone = { reason: 'disabled', unavailable: true };
+    const two = [account('d1', 5, gone), account('d2', 10, { ...gone, ...off })];
+    const searched = group([account('a', 60), ...two], choice(1, 1), 'claude-d');
+    expect(searched.rows).toHaveLength(2);
+    expect(usedOfShown(searched)).toBeNull();
+    expect(usedOfShown(group(two, choice(0, 0)))).toBeNull();
+  });
+
+  test("the count is the plugin's, and with a search that of the rows shown", () => {
+    const disabled = account('d', 5, { reason: 'disabled', unavailable: true });
+    const all = [account('a1', 60), account('a2', 90, off), disabled, account('b', 20)];
+    const part = (search: string, picked: object | undefined = choice(2, 3)) =>
+      usedOfShown(group(all, picked, search));
+    // One that is disabled on the proxy is in neither figure.
+    expect(part('')).toEqual({ used: 2, total: 3 });
+    expect(part('-a')).toEqual({ used: 1, total: 2 });
+    expect(part('claude-b')).toEqual({ used: 1, total: 1 });
+    // Only a chosen account that is gone, or no choice at all: every account is in use.
+    expect(part('', choice(3, 3, false))).toBeNull();
+    expect(usedOfShown(group(all))).toBeNull();
   });
 });
 

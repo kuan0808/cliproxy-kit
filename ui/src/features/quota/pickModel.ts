@@ -11,6 +11,7 @@ import type {
   QuotaPilotExtraUsage,
   QuotaPilotModelView,
   QuotaPilotSessionInUse,
+  QuotaPilotUse,
 } from '@/types';
 
 /** A model the Ledger can preview a pick for: `provider|model`. */
@@ -131,6 +132,12 @@ export function buildLedgerPick(
       .map((row) => ({ id: row.id, label: row.label, reference: row.reference })),
     orderUnknown: decision.warnings.filter((w) => w.code === 'unknown_reference').length,
   };
+}
+
+/** How the choice of accounts sees an account, and when that ends by itself. */
+export interface AccountUse {
+  use: QuotaPilotUse;
+  untilMs: number | null;
 }
 
 /** `items` in the pick's order, by their sign-in id; any it does not rank keep their place after. */

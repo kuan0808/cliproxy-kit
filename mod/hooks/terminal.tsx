@@ -2,7 +2,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import { C, barFill, fmtDuration, sev, spanOf, tiling } from './logic'
-import { cells, duration, linesOf } from './copy'
+import { cells, clausesOf, duration, linesOf } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
 import { cacheCaption, foldedAct, meterCaption, usedPercent, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
@@ -187,7 +187,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   const used = (m: Meter | undefined) => m ? figure(m.remaining, m.stale) : dim('—')
   const meterBar = (m: Meter | undefined) => (cells: number) => m ? usedBar(m.remaining, cells, m.stale ? C.dim : sev(m.remaining)) : bar(0, cells, C.track)
   // What the next tile says, broken only between its parts where it is too narrow for one line.
-  const folded = (text: string) => linesOf(text.split(' · '), tws[tiles.length]! - 4)
+  const folded = (text: string) => linesOf(text.split(' · '), tws[tiles.length]! - 4).flatMap(line => clausesOf(line, tws[tiles.length]! - 4))
   const caption = (text: string) => folded(text).map((line, n) => <Text key={`caption-${n}`} color={text.includes(t('stale')) ? C.fg : C.dim}>{line}</Text>)
   // A routed session's route goes with `back` beside it: the controls row has no room for both
   // `back` and `switch`, and `switch` stays, for another account or model.
@@ -204,7 +204,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
             {f.controls.unroute ? link(f.controls.unroute, false) : null}
           </Box>
         )
-        : <Text color={C.dim}>{f.note}</Text>}
+        : clausesOf(f.note, tws[0]! - 4).map((line, n) => <Text key={`note-${n}`} color={C.dim}>{line}</Text>)}
       <Box columnGap={2} flexWrap="wrap">
         {f.controls.switch ? link(f.controls.switch, false) : null}
         {f.controls.quota ? link(f.controls.quota, false) : null}
@@ -247,7 +247,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
         },
         caption(pool.caption)))
     } else {
-      tiles.push(tile('all', pool?.left != null ? t('Weekly mean') : t('Accounts'), dim('—'), cells => bar(0, cells, C.track), caption(t('No reading yet'))))
+      tiles.push(tile('all', pool?.left != null ? t('Weekly mean') : t('Accounts'), dim('—'), cells => bar(0, cells, C.track), caption(pool?.limited ? pool.caption : t('No reading yet'))))
     }
   }
 
@@ -297,7 +297,7 @@ function rowOf(els: Els, row: Row, width: number, working: string): RenderElemen
   // The detail in fewer words, else the whole row's short form, when the row, its controls
   // included, would not fit on one line.
   // A question's title ends in `?`, which needs no colon after it.
-  const words = (detail: string) => (detail ? `${row.title}${row.title.endsWith('?') ? ' ' : ': '}${detail}` : row.title)
+  const words = (detail: string) => (detail ? `${row.title}${row.aside ? '  ' : row.title.endsWith('?') ? ' ' : ': '}${detail}` : row.title)
   const controls = row.busy ? cells(working) : acts.reduce((n, a) => n + cells(a.label) + 2, 0)
   const room = width - 4 - cells(mark) - 2 - controls
   const fits = (text: string) => cells(text) <= room
@@ -307,11 +307,12 @@ function rowOf(els: Els, row: Row, width: number, working: string): RenderElemen
   // Too long for one line, it breaks between its parts. Its controls keep their width beside it, or
   // go under it where they leave no room for its longest word: Chinese would break inside one.
   const beside = Math.max(...text.split(' ').map(cells)) <= room
-  const lines = linesOf(text.split(' · '), beside ? room : width - 4 - cells(mark))
+  const aside = row.aside && row.detail && text === words(row.detail) ? `  ${row.detail}` : ''
+  const lines = linesOf((aside ? row.title : text).split(' · '), beside ? room : width - 4 - cells(mark))
   return (
     <Box key={row.key} backgroundColor={C.row} paddingX={2} columnGap={1} flexDirection={beside ? 'row' : 'column'} justifyContent="space-between" width={width}>
       <Box flexDirection="column">
-        {lines.map((line, n) => <Text key={`words-${n}`} color={C.fg}>{n ? null : <Text bold color={markColor}>{mark}</Text>}{line}</Text>)}
+        {lines.map((line, n) => <Text key={`words-${n}`} color={C.fg}>{n ? null : <Text bold color={markColor}>{mark}</Text>}{line}{aside ? <Text color={C.dim}>{aside}</Text> : null}</Text>)}
       </Box>
       {row.busy
         ? <Box flexShrink={0}><Text color={C.dim}>{working}</Text></Box>

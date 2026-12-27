@@ -96,6 +96,33 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   gap: 10px;
 }
 
+// The way to the one place that changes which accounts are used.
+.choose {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: right;
+  text-decoration: underline;
+  text-decoration-color: var(--border-hover);
+  text-underline-offset: 4px;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration-color: currentcolor;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
 .provider {
   display: inline-flex;
   align-items: center;
@@ -468,6 +495,31 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 .blocked {
   font-weight: 600;
   color: var(--warning-text);
+}
+
+/* What the choice of accounts says of one; it stands before the reason. */
+.limit {
+  font-weight: 650;
+  color: var(--text-primary);
+  // A time stays whole: Chinese wraps at its punctuation, not inside a word.
+  word-break: keep-all;
+
+  &[data-tone='off'] {
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+}
+
+/* An account not in use: its readings stay readable, set back from the ones that count. */
+.row[data-unused] {
+  .fill {
+    opacity: 0.4;
+  }
+
+  .identity,
+  .meterValue {
+    color: var(--text-secondary);
+  }
 }
 
 /* The pick's facts about a session, apart from why the row ranks where it does. */

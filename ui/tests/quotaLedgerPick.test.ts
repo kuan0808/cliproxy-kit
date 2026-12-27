@@ -21,7 +21,8 @@ import {
   previewedSession,
   type LedgerPick,
 } from '@/features/quota/pickModel';
-import { rankParts, rankText } from '@/features/quota/pickText';
+import { rankParts, rankText, rankTone } from '@/features/quota/pickText';
+import { formatDayTime } from '@/features/quota/usageFormat';
 import type { QuotaPilotModelView, QuotaPilotObserved } from '@/types';
 import { rawModelView } from './fixtures/quotaPilotModelView';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
@@ -359,6 +360,62 @@ describe('the chosen model preflight', () => {
     }
   });
 
+  test('a stop of the choice of accounts says so, in place of a pick', async () => {
+    const stopped = (code: string, retryAt?: string) =>
+      viewWith((raw) => {
+        Object.assign(raw.preview, {
+          outcome: 'stop',
+          auth_id: undefined,
+          label: undefined,
+          reason_code: code,
+          rows: [],
+          uncertain: [],
+          stop: {
+            code,
+            reason: 'raw plugin text',
+            provider: 'claude',
+            model: '',
+            retry_at: retryAt,
+            qualified: true,
+          },
+        });
+      });
+    const words = {
+      en: [
+        'Signed out. Sign in again on the proxy.',
+        'All accounts are off. Turn one on in Settings.',
+      ],
+      'zh-TW': ['帳號登入失效，請在 proxy 重新登入。', '帳號全部先不用了，請在設定裡打開一個。'],
+      'zh-CN': ['账号登录失效，请在代理重新登录。', '账号全部先不用了，请在设置里打开一个。'],
+      ru: [
+        'Вход недействителен. Войдите снова на прокси.',
+        'Все аккаунты выключены. Включите один в настройках.',
+      ],
+    };
+    try {
+      for (const [locale, [signedOut, allOff]] of Object.entries(words)) {
+        await i18n.changeLanguage(locale);
+        expect(text(panel(buildLedgerPick(stopped('signed_out'))))).toContain(signedOut);
+        expect(text(panel(buildLedgerPick(stopped('accounts_off'))))).toContain(allOff);
+      }
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+    const used = text(panel(buildLedgerPick(stopped('used_up', '2026-10-04T00:08:00Z'))));
+    expect(used).toContain('Quota used up. Earliest retry 00:08.');
+    expect(used).not.toMatch(/Likely next|No explanation/);
+    // A session that stops for the same reason does not say it a second time.
+    const both = text(panel(buildLedgerPick(stopped('accounts_off'), stopped('accounts_off'))));
+    expect(both.split('All accounts are off.')).toHaveLength(2);
+    // One that stops while a new session would not says it on its own line.
+    const one = text(panel(buildLedgerPick(view, stopped('accounts_off'))));
+    expect(one).toContain('Likely next · b•••');
+    expect(one.split('All accounts are off.')).toHaveLength(2);
+    // A code this page does not know says nothing of its own and shows no plugin text.
+    const later = text(panel(buildLedgerPick(stopped('a_later_code'))));
+    expect(later).not.toMatch(/raw plugin text|a_later_code|Signed out|are off/);
+  });
+
   test('the warning advises waiting in every supported language', async () => {
     try {
       for (const [locale, warning] of Object.entries({
@@ -472,6 +529,69 @@ describe('the session previewed', () => {
       expect(said).not.toContain('takes over');
       if (leave === 'new_session') expect(said).not.toContain('in the band');
     }
+  });
+});
+
+describe('an account the choice leaves out, with a model chosen', () => {
+  const FRIDAY = '2026-10-09T08:00:00Z';
+  const leftOut = (backAt?: string) => ({
+    ...view.preview.rows[1],
+    offered: false,
+    reasonCode: 'not_in_use',
+    reason: 'not in use',
+    params: {},
+    backAtMs: backAt ? Date.parse(backAt) : null,
+  });
+  /** a•••'s row with that use, under a pick whose row for it has that code. */
+  const rowOf = (use: string, code: string, backAt?: string) => {
+    const live = structuredClone(snapshot);
+    const [alice] = live.providers.claude.credentials;
+    Object.assign(alice, { use, useUntilMs: backAt ? Date.parse(backAt) : null });
+    const picked = viewWith((raw) => {
+      if (code === 'not_in_use')
+        Object.assign(raw.preview.rows[1], {
+          offered: false,
+          reason_code: code,
+          reason: 'not in use',
+          reason_params: undefined,
+          back_at: backAt,
+        });
+    });
+    const html = ledger(buildLedgerPick(picked), {
+      snapshot: { status: 'live', snapshot: live, failure: null },
+    });
+    const row = html.split('<li ').find((part) => part.includes('"identity">a•••<'))!;
+    return { row, words: text(row.split('class="routing"')[1].slice(1)) };
+  };
+
+  test('has a rank in the words of its row, with the time when it has one', () => {
+    const when = formatDayTime(Date.parse(FRIDAY), 'en');
+    expect(rankParts(i18n.t, leftOut(), NOW_MS, 'en')).toEqual(['Not used for now']);
+    expect(rankParts(i18n.t, leftOut(FRIDAY), NOW_MS, 'en')).toEqual([`Not used until ${when}`]);
+    expect(rankParts(i18n.t, leftOut('2026-10-03T00:00:00Z'), NOW_MS, 'en')).toEqual([
+      'Not used for now',
+    ]);
+    expect(rankTone('not_in_use')).toBe('plain');
+  });
+
+  test('says it once on the row', () => {
+    const { row, words } = rowOf('off', 'not_in_use', FRIDAY);
+    expect(words.split('Not used until')).toHaveLength(2);
+    expect(row).toContain('data-unused="true"');
+    // The decision does not know that an account is new; the row does.
+    const fresh = rowOf('new', 'not_in_use').words;
+    expect(fresh).toContain('New, not used yet');
+    expect(fresh).not.toContain('Not used for now');
+  });
+
+  test('one that serves the model chosen alone still reads as off, as in the count', () => {
+    const serves = rowOf('off', 'used_up', FRIDAY);
+    expect(serves.words).toContain('Not used until');
+    expect(serves.words).not.toContain('Taking over');
+    expect(serves.row).toContain('data-unused="true"');
+    const fills = rowOf('filling', 'used_up');
+    expect(fills.words).toContain('Taking over for now');
+    expect(fills.row).not.toContain('data-unused');
   });
 });
 

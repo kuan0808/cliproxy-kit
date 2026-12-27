@@ -34,7 +34,7 @@ import { Settings } from '@/features/quota/components/settings/Settings';
 import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/constants';
 import { useQuotaPilotSnapshot } from '@/features/quota/hooks/useQuotaPilotSnapshot';
 import { useSettingsStore } from '@/features/quota/hooks/useSettingsStore';
-import { observedQuota, usageOnlyNote } from '@/features/quota/ledgerModel';
+import { inUse, observedQuota, usageOnlyNote } from '@/features/quota/ledgerModel';
 import { updatedText } from '@/features/quota/pickText';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
 import { keepInPlace } from '@/features/quota/keepInPlace';
@@ -85,6 +85,8 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       ([, provider]) => provider.credentials.length > 0
     );
     const credentials = providers.flatMap(([, provider]) => provider.credentials);
+    // An account that is not in use needs no attention; its sessions still count until they leave.
+    const used = credentials.filter(inUse);
     // Observed products have separate tabs counted by enabled sign-ins.
     const observed = Object.entries(live?.observed ?? {}).filter(([, o]) => o.accounts > 0);
     const tabCounts: Record<string, number> = {
@@ -104,10 +106,10 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       ],
       counts: tabCounts,
       sessions: credentials.reduce((sum, credential) => sum + credential.sessions, 0),
-      attention: credentials.filter((credential) => credential.unavailable).length,
+      attention: used.filter((credential) => credential.unavailable).length,
       // Resting is told apart from unavailable: the account still serves when nothing else can. As
       // of the snapshot, which the page reads again every 15 seconds.
-      resting: credentials.filter(
+      resting: used.filter(
         (credential) =>
           !credential.unavailable &&
           credential.rest !== null &&

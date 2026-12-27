@@ -13,7 +13,7 @@ import type {
   QuotaPilotStopCause,
 } from '@/types';
 import { snapshotAgeParts } from './ledgerModel';
-import type { LedgerPick } from './pickModel';
+import type { AccountUse, LedgerPick } from './pickModel';
 import { DAY_MS } from './timelineModel';
 import { formatDayTime, formatPercent, formatTime, kindLabel, modelName } from './usageFormat';
 import { moveWhy } from './usageEvents';
@@ -43,6 +43,29 @@ export function retryWhen(at: number, now: number, locale?: string) {
     : formatDayTime(minute, locale);
 }
 
+/** What the choice of accounts says of one, '' while it is simply in use. */
+export function choiceText(
+  t: TFunction,
+  { use, untilMs }: AccountUse,
+  now: number,
+  locale?: string
+): string {
+  switch (use) {
+    case 'new':
+      return t('quota_choice.fresh');
+    case 'lent':
+    case 'filling':
+      return t('quota_choice.filling');
+    case 'off':
+      // A time that has passed is ended by the next snapshot; until then no time is promised.
+      return untilMs !== null && untilMs > now
+        ? t('quota_ledger.row_off_until', { when: retryWhen(untilMs, now, locale) })
+        : t('quota_ledger.row_off');
+    default:
+      return '';
+  }
+}
+
 /** A stop after which the original order still gives a resting account, so the pick is said. */
 export const keepsLastResort = (stop: QuotaPilotDecision['stop']) =>
   !!stop &&
@@ -66,7 +89,8 @@ export function preflightText(
   locale?: string
 ) {
   const { stop } = decision;
-  if (!stop || decision.outcome === 'stop') return '';
+  // A session's route that cannot run has words of its own (ROUTE_STOPS).
+  if (!stop || ROUTE_STOPS[decision.reasonCode]) return '';
   const at = stop.retryAtMs;
   const retry = at !== null && at > now
     ? t('quota_ledger.retry_clock', { time: retryWhen(at, now, locale) })
@@ -88,6 +112,8 @@ export function preflightText(
     case 'no_offer':
     case 'disabled':
     case 'unserved':
+    case 'signed_out':
+    case 'accounts_off':
       return t(`quota_ledger.preflight_${stop.code}`, { retry });
     default:
       return '';
@@ -188,6 +214,8 @@ export function rankParts(
       return [t('quota_ledger.reason_cooling')];
     case 'not_offered':
       return [t('quota_ledger.pick_rank_not_offered')];
+    case 'not_in_use':
+      return [choiceText(t, { use: 'off', untilMs: back }, now, locale)];
     case 'not_registered':
       return [t('quota_ledger.pick_rank_not_registered')];
   }
@@ -303,6 +331,8 @@ function outcomeText(
               : 'quota_ledger.pick_route_leave_back'
           ),
         });
+      const why = preflightText(t, decision, now, locale);
+      if (why) return why;
     }
   }
   return t('quota_ledger.pick_no_explanation');

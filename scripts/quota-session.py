@@ -105,30 +105,64 @@ def short_model(model):
     return re.sub(r'^claude-', '', model or '')
 
 
-# Match the band. Round up to avoid suggesting a retry before the deadline.
-def stop_line(stop, now, compact=False):
+def clock(value, now):
+    """A time to come on the local clock, with the day when it is another; '' for none or one that has
+    passed. Rounded up to the minute, as in the band, so it never says a time too early."""
+    at = instant(value)
+    if not at or at <= now:
+        return ''
+    local = datetime.datetime.fromtimestamp(math.ceil(at / 60) * 60)
+    same_day = local.date() == datetime.datetime.fromtimestamp(now).date()
+    return local.strftime('%H:%M' if same_day else '%Y-%m-%d %H:%M')
+
+
+def counted_causes(stop):
+    counts = stop.get('counts') or {}
+    return [f"{words('rest_count' if key == 'resting' else key)} × {counts[key]}"
+            for key in ('resting', 'cooling', 'rate_limited', 'used_up', 'reset_unknown') if counts.get(key)]
+
+
+def stopped_line(stop, now, listed, compact=False):
+    """A stop before anything is sent, as the band says it (stoppedWords in mod/hooks/wording.ts): the
+    account, the cause and the time, each while it is known. Nothing here says that it may still start."""
+    code, at = stop.get('code'), clock(stop.get('retry_at'), now)
+    label = next((c['label'] for c in listed if c['id'] == stop.get('account')), '')
+    retry = at and (at if compact else words('retry_at').format(at))
+    causes = {'used_up': ['used_up'], 'cooling': ['cooling'], 'rate_limited': ['rate_limited'],
+              'retry_unknown': ['used_up', 'reset_unknown'], 'disabled': ['disabled'], 'unserved': ['unserved'],
+              'signed_out': ['signed_out', 'sign_in_again'], 'no_offer': ['no_offer'],
+              'all_resting': ['no_offer', 'rest_count'], 'mixed': ['no_offer']}
+    if code == 'accounts_off':
+        parts = [words('accounts_off'), words('back_at').format(label, at) if label and at else retry]
+    elif isinstance(code, str) and code in causes:
+        parts = [label, *map(words, causes[code]), *(counted_causes(stop) if code == 'mixed' and not compact else []), retry]
+    else:
+        parts = []
+    said = ' · '.join(filter(None, parts))
+    line = words('stopped_by').format(said) if said else words('stopped')
+    return line if compact else f"{line} · {words('change_it')}"
+
+
+# Match the band.
+def stop_line(stop, now, compact=False, listed=()):
+    if stop.get('qualified') is True:
+        return stopped_line(stop, now, listed, compact)
     code = stop.get('code')
     if code in ('unserved', 'disabled'):
         return words(code)
     if code == 'mixed':
-        counts = stop.get('counts') or {}
-        parts = [words('mixed_rest' if counts.get('resting') else 'no_offer')]
+        parts = [words('mixed_rest' if (stop.get('counts') or {}).get('resting') else 'no_offer')]
         if not compact:
-            for key in ('resting', 'cooling', 'rate_limited', 'used_up', 'reset_unknown'):
-                if counts.get(key):
-                    parts.append(f"{words('rest_count' if key == 'resting' else key)} × {counts[key]}")
+            parts += counted_causes(stop)
     elif code == 'retry_unknown':
         parts = [words('used_up'), words('reset_unknown')]
     elif code in ('rate_limited', 'cooling', 'used_up', 'all_resting', 'no_offer'):
         parts = [words(code)]
     else:
         return None
-    at = instant(stop.get('retry_at'))
-    if at and at > now:
-        local = datetime.datetime.fromtimestamp(math.ceil(at / 60) * 60)
-        same_day = local.date() == datetime.datetime.fromtimestamp(now).date()
-        clock = local.strftime('%H:%M' if same_day else '%Y-%m-%d %H:%M')
-        parts.append(clock if compact else words('retry_at').format(clock))
+    at = clock(stop.get('retry_at'), now)
+    if at:
+        parts.append(at if compact else words('retry_at').format(at))
     elif not compact:
         parts.append(words('before_start'))
     return ' · '.join(parts)
@@ -268,6 +302,9 @@ def valid_reading(doc, session):
     stop = doc.get('stop') or {}
     if not isinstance(stop, dict) or not isinstance(stop.get('counts') or {}, dict):
         return False
+    if (not all(isinstance(stop.get(k, ''), str) for k in ('account', 'provider'))
+            or type(stop.get('qualified', False)) is not bool or type(doc.get('accounts_unread', False)) is not bool):
+        return False
     for key in ('resting', 'cooling', 'rate_limited', 'used_up', 'reset_unknown'):
         n = (stop.get('counts') or {}).get(key, 0)
         if type(n) is not int or n < 0:
@@ -275,12 +312,15 @@ def valid_reading(doc, session):
     for provider in doc['pool'].values():
         if not isinstance(provider, dict) or not isinstance(provider.get('credentials'), list):
             return False
+        if 'choice' in provider and not valid_choice(provider['choice']):
+            return False
         seen = set()
         for c in provider['credentials']:
             if (not isinstance(c, dict) or not isinstance(c.get('id'), str) or c['id'] in seen
                     or not isinstance(c.get('label'), str) or not isinstance(c.get('windows'), list)
                     or not all(type(c.get(k, False)) is bool for k in ('disabled', 'unavailable', 'incomplete', 'stale_coverage'))
                     or not isinstance(c.get('same_as', ''), str) or not isinstance(c.get('rest') or {}, dict)
+                    or not isinstance(c.get('use', ''), str) or 'use_until' in c and not instant(c['use_until'])
                     or not all(type(c.get(k, 0)) is int for k in ('order', 'tier'))):
                 return False
             seen.add(c['id'])
@@ -294,6 +334,11 @@ def valid_reading(doc, session):
                     return False
                 windows.add(w['kind'])
     return True
+
+
+def valid_choice(choice):
+    return (isinstance(choice, dict) and type(choice.get('limited')) is bool
+            and all(type(choice.get(k)) is int for k in ('in_use', 'total')) and 0 <= choice['in_use'] <= choice['total'])
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -336,11 +381,26 @@ COPY = {
     'no_offer': ('No account ready', '暫無可用帳號', '暂无可用账号', 'Нет готовых аккаунтов'),
     'all_resting': ('All resting · may still start', '全部暫停，仍可能啟動', '全部暂停，仍可能启动', 'Все на паузе · запуск возможен'),
     'mixed_rest': ('None ready · may still start', '暫無可用帳號，仍可能啟動', '暂无可用账号，仍可能启动', 'Нет готовых · запуск возможен'),
+    'disabled_account': ('disabled', '已停用', '已停用', 'отключён'),
     'rest_count': ('resting', '暫停中', '暂停中', 'на паузе'),
     'back_in': ('back in {0}', '{0}後重試', '{0}后重试', 'повтор через {0}'),
     'before_start': ('Check again before starting', '開始前請重新確認', '开始前请重新确认', 'Проверьте перед запуском'),
     'retry_at': ('Earliest retry {0}', '最早可於 {0} 重試', '最早可于 {0} 重试', 'Повтор не раньше {0}'),
     'resting': ('Resting · may still start', '暫停中，仍可能啟動', '暂停中，仍可能启动', 'Пауза · запуск возможен'),
+    'not_used': ('not used for now', '先不用', '先不用', 'пока не используется'),
+    'not_used_until': ('not used for now, back {0}', '先不用，{0} 恢復', '先不用，{0} 恢复', 'пока не используется, вернётся {0}'),
+    'new_account': ('new, not used yet', '新帳號，還沒使用', '新账号，还没使用', 'новый, не включён'),
+    'taking_over': ('taking over for now', '暫時接手', '暂时接手', 'временно заменяет'),
+    'in_use': ('{0} of {1} accounts in use', '用 {0} 個，共 {1} 個帳號', '用 {0} 个，共 {1} 个账号', 'Используется {0} из {1}'),
+    'only_one': ('Only {0} is used', '只用 {0}', '只用 {0}', 'Используется только {0}'),
+    'stopped': ('Stopped', '停下來了', '停下来了', 'Остановлено'),
+    'stopped_by': ('Stopped: {0}', '停下來了：{0}', '停下来了：{0}', 'Остановлено: {0}'),
+    'signed_out': ('Signed out', '登入失效', '登录失效', 'Вход недействителен'),
+    'sign_in_again': ('Sign in again on the proxy', '請在 proxy 重新登入', '请在代理重新登录', 'Войдите снова на прокси'),
+    'accounts_off': ('All accounts are off', '帳號全部先不用了', '账号全部先不用了', 'Все аккаунты выключены'),
+    'back_at': ('{0} back {1}', '{0} 在 {1} 恢復', '{0} 在 {1} 恢复', '{0} вернётся {1}'),
+    'change_it': ('Change it in Quota Pilot, Settings', '到 Quota Pilot 的「設定」更改', '到 Quota Pilot 的“设置”更改', 'Изменить: Quota Pilot, «Настройки»'),
+    'accounts_unread': ('Your choice of accounts could not be read. Every account is used.', '讀不到你選的帳號，現在每個帳號都會用。', '读不到你选的账号，现在每个账号都会用。', 'Не удалось прочитать ваш выбор аккаунтов. Сейчас используются все.'),
     'signin': ('Send a message, or check sign-in', '先傳一則訊息，或檢查登入', '先发一条消息，或检查登录', 'Отправьте сообщение или проверьте вход'),
     'invalid': ('Check proxy address and enable Quota Pilot', '請檢查 proxy 網址並啟用 Quota Pilot', '请检查代理地址并启用 Quota Pilot', 'Проверьте адрес прокси и включите Quota Pilot'),
     'last': ('Last', '上一輪', '上一轮', 'Последний'),
@@ -557,11 +617,20 @@ def preference(proxy, session, verb, want):
     return 0
 
 
+def seats(listed):
+    """Each account once, as the band has it (seats in mod/hooks/logic.ts): the sign-in it counts under, or its
+    first in use where that one is off."""
+    used = [c for c in listed if in_use(c) and not c.get('disabled')]
+    chosen = [c if in_use(c) else next((u for u in used if u.get('same_as') == c['id']), c)
+              for c in listed if not c.get('same_as')]
+    return [c for c in listed if c in chosen]
+
+
 def switch_targets(listed, session):
     current = session.get('auth_id')
     group = next((c.get('same_as') for c in listed if c['id'] == current), None) or current
-    return [c for c in listed if ACCOUNT_ID.fullmatch(c['id']) and c['id'] != group
-            and c.get('tier', 0) < 3 and not (c.get('same_as') or c.get('disabled') or c.get('unavailable'))
+    return [c for c in seats(listed) if ACCOUNT_ID.fullmatch(c['id']) and (c.get('same_as') or c['id']) != group
+            and c.get('tier', 0) < 3 and not (c.get('disabled') or c.get('unavailable'))
             and c['id'] not in (session.get('blocked') or [])]
 
 
@@ -628,14 +697,44 @@ def resting(c, now):
     return f"{words('rest_count')} · {words('back_in').format(' '.join(span))}"
 
 
-def next_line(doc, now):
+def in_use(c):
+    """Whether the choice of accounts has it in use; a plugin older than the choice does not say, and uses all."""
+    return not c.get('use') or c['use'] in ('on', 'lent', 'filling')
+
+
+def not_used(c, now, compact=False):
+    """What an account that is not used says, with when it comes back by itself."""
+    if c.get('disabled'):
+        return words('disabled_account')
+    if c['use'] == 'new':
+        return words('new_account')
+    back = '' if compact else clock(c.get('use_until'), now)
+    return words('not_used_until').format(back) if back else words('not_used')
+
+
+def choice_line(doc, provider):
+    """How many of the provider's accounts are in use, or the only one; '' while none is left out or
+    all are disabled."""
+    choice = doc['pool'].get(provider, {}).get('choice') or {}
+    if not choice.get('limited') or not choice['total']:
+        return ''
+    only = next((c for c in accounts(doc, provider) if in_use(c) and not c.get('disabled')), None)
+    if choice['in_use'] == 1 and only:
+        return words('only_one').format(only['label'])
+    return words('in_use').format(choice['in_use'], choice['total'])
+
+
+def next_line(doc, now, compact=False):
     """Why the selected account may not serve the next request, and the one likely to: the band's
     warning of a move, in its words."""
     session = doc['session']
     listed = {c['id']: c for c in accounts(doc, session['provider'])}
     current, likely = listed.get(session.get('auth_id'), {}), listed.get(session.get('next_auth_id'))
-    rest = resting(current, now)
-    parts = [current['label'], rest] if rest else []
+    if current and not in_use(current):
+        why = not_used(current, now, compact)
+    else:
+        why = resting(current, now)
+    parts = [current['label'], why] if why else []
     if likely and likely is not current:
         parts.append(f"{words('likely')} {likely['label']}")
     return ' · '.join(parts)
@@ -647,7 +746,7 @@ def route_warning(doc, now, compact=False):
     if session.get('route_note') and isinstance(route, dict) and route.get('model'):
         return words('held') + ' · ' + short_model(route['model'])
     stop = doc.get('stop')
-    said = stop_line(stop, now, compact) if isinstance(stop, dict) else None
+    said = stop_line(stop, now, compact, accounts(doc, stop.get('provider'))) if isinstance(stop, dict) else None
     return said or (words('no_replacement') if session.get('route_note') else None)
 
 
@@ -660,6 +759,9 @@ def render(doc, now, reminder=None):
     label = {c['id']: c.get('label', '') for c in listed}
     heading, model, limit = summary(doc, now)
     lines = [f'{heading} · {model}', limit]
+    limited = choice_line(doc, provider)
+    if limited:
+        lines.append(limited)
     retry = session.get('retry')
     if session['id'].startswith('claude:') and isinstance(retry, dict) and instant(retry.get('try_started_at')):
         lines.insert(0, words('retry_held'))
@@ -677,6 +779,8 @@ def render(doc, now, reminder=None):
     coming = next_line(doc, now)
     if coming:
         lines.append(coming)
+    if doc.get('accounts_unread'):
+        lines.append(words('accounts_unread'))
     on, other = session.get('auth_id'), session.get('takeover')
     if session.get('next_auth_id') in (None, '', on) and other in label and other != on:
         lines.append(f"{words('other')} {label[other]}")
@@ -696,7 +800,8 @@ def render(doc, now, reminder=None):
         elif not result and offer.get('reason_code'):
             lines.append(words(offer['reason_code']))
     for c in switch_targets(listed, session):
-        name = ' · '.join(filter(None, [c['label'], resting(c, now)]))
+        covers = limited and in_use(c) and c.get('use') not in (None, '', 'on')
+        name = ' · '.join(filter(None, [c['label'], words('taking_over') if covers else '', resting(c, now)]))
         lines.append(f"  {name} · quota-session switch {c['id']} --session '{session['id']}'")
     return '\n'.join(lines)
 
@@ -968,12 +1073,13 @@ def draw(doc, error, at, asked, now, since, had=False):
     if limit is None:
         return footer(*parts, ui_text(heading, 'status-thread'), ui_text(model, 'status-model'))
     session = doc['session']
-    coming = next_line(doc, now)
+    coming = next_line(doc, now, compact=True)
     # The band's order: a certain move outranks low quota, which outranks a likely one.
     warning = (route_warning(doc, now, compact=True) or (coming if session.get('switch_imminent') is True else None)
                or reminder_line(doc, now) or coming)
-    if warning:
-        parts.append(ui_text(warning, 'status-limit'))
+    # A choice that could not be read holds until it is put right, so the limit stays behind it.
+    if warning or doc.get('accounts_unread'):
+        parts.append(ui_text(warning or words('accounts_unread'), 'status-limit'))
     parts += [ui_text(heading, 'status-thread'), ui_text(model, 'status-model')]
     if not warning:
         parts.append(ui_text(limit, 'status-metadata'))

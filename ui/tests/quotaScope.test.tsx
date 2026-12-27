@@ -247,6 +247,38 @@ test('Refresh keeps the keyboard focus while it reads, and reads once', async ()
   }
 });
 
+test('the figures at the top leave out accounts that are not in use, and count every session', async () => {
+  const original = globalThis.fetch;
+  localStorage.clear();
+  submitKey('fixture');
+  const [first, second] = rawSnapshot.providers.claude.credentials;
+  const rest = { until: '2099-01-01T00:00:00Z', moments: 2 };
+  const top = async (a: string, b: string) => {
+    const credentials = [
+      { ...first, use: a },
+      { ...second, use: b, sessions: 1, rest },
+    ];
+    globalThis.fetch = (async () =>
+      Response.json({
+        ...rawSnapshot,
+        providers: { claude: { credentials } },
+      })) as unknown as typeof fetch;
+    const page = await mount(<App />);
+    const said = page.host.querySelector('header')!.textContent!;
+    page.unmount();
+    return ['3 active', '1 unavailable', '1 resting'].filter((words) => said.includes(words));
+  };
+  try {
+    expect(await top('on', 'on')).toEqual(['3 active', '1 unavailable', '1 resting']);
+    expect(await top('lent', 'filling')).toEqual(['3 active', '1 unavailable', '1 resting']);
+    expect(await top('off', 'on')).toEqual(['3 active', '1 resting']);
+    expect(await top('on', 'new')).toEqual(['3 active', '1 unavailable']);
+    expect(await top('off', 'off')).toEqual(['3 active']);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('a failed refresh is said until a later read succeeds or the key changes', async () => {
   const original = globalThis.fetch;
   localStorage.clear();

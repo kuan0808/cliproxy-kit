@@ -387,7 +387,8 @@ mix with a resting account adds that starting now may still use it. Every surfac
 time rounded up to the whole minute, so it never names a minute before an account can serve;
 `retry_at` itself stays exact. `reason` is the page's English
 sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
-code it does not know. `qualified` says the request would stop before anything is sent. For the
+code it does not know, but the band and the terminal command say `Stopped` when it is qualified.
+`qualified` says the request would stop before anything is sent. For the
 codes above it is `false`: no client path qualifies for a stop while every account is in use
 ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the request still goes where the
 original order sends it, and no surface says that nothing was sent. This advisory leaves binding and
@@ -1875,7 +1876,9 @@ stale window here shows, or pending confirmation, and `stale_coverage` flags sta
 windows even when a different one limits the model. `served_model` and
 `served_auth_id` record actual service separately from `model` and `auth_id`. This projection
 does not create a forecast or treat a missing reading as zero. `stop` is the
-[stop reason](#stop-reasons) the session's next request meets, only with a session read.
+[stop reason](#stop-reasons) the session's next request meets, only with a session read. Of the
+choice of accounts it carries what `/band` does: `use`, `use_until`, `choice` while one is left out,
+`accounts_unread`, and the account of a stop.
 
 A command travels with a read in `X-Quota-Session-Command`, URL-escaped JSON
 `{command_id, action, account, generation}`. The companion also sends `session`, `boot_id`
@@ -1969,7 +1972,13 @@ no redirect, and a loopback address reached without `http_proxy`.
   and any [low-quota reminder](#low-quota-reminders). A running Claude retry appears first, even
   past the deadline to start it. A resting account, selected or offered, says when it is tried
   again in the band's words. In the footer, as in the band, a certain move outranks low quota. Only
-  eligible targets have quoted commands.
+  eligible targets have quoted commands. What it says of the accounts in use has the rules and the
+  words of [the band](#quota-band): `mod/tests/shared-words.ts` lists the words both say, and the tests
+  of each hold it to that list. The count of them stands in `show`
+  and `watch` alone. The footer leaves out where to change a stop, and shows a choice that could not
+  be read only without another warning, with the limiting reading still behind it. An answer with a
+  field of the choice in the wrong type is refused, as with any other field. A time on another day
+  reads `2026-12-25 16:00`.
 - `watch` polls every 10 s until Ctrl-C. It suppresses unchanged output and clears the terminal
   before showing a change, including loss of ownership. Pipes get no terminal escapes.
 - `identify` prints the verified client reference. `prefer <account id>` and `cancel-preference`
@@ -2085,7 +2094,7 @@ follows the panel's theme, language and width. On a phone every control is at le
 way, and fields use 16 px text, so that Safari does not zoom into one.
 
 The page is titled Quota Pilot. One line under the title says how many sessions are in use, how many
-accounts need attention or rest, and how old the snapshot is; beside it, **Refresh**. A refresh that
+accounts in use need attention or rest, and how old the snapshot is; beside it, **Refresh**. A refresh that
 failed says so until a later read of the page succeeds or the key changes. Below are the
 four views as tabs (Ledger, Usage, Forecast, Settings), the provider filter and the search. The
 selected limit follows links between Ledger, Usage and Forecast. The page keeps ordinary view,
@@ -2098,6 +2107,21 @@ sign-in counts once. A shared scope within that limit contributes its latest obs
 Absent limits leave the denominator. Unread accounts count toward coverage only.
 Comparable plans show mean used with a segment per reading. Different or unknown plans
 keep their individual figures. A percentage opens Usage at that account or provider.
+
+While a provider's [choice](#accounts-in-use) leaves an account out, these figures cover only the
+accounts whose `use` is `on`, `lent` or `filling`. One that is `off` or `new` keeps an empty segment
+and counts neither as read nor as unread. One disabled on the proxy has no segment and no part. With
+nobody in use, or no such account read, the figure is a dash, also for a window that only a disabled
+account reports. The Ledger's total row then says how many accounts are in use, by the snapshot's
+`choice`, which leaves out the disabled ones too; a search that hides accounts counts the shown ones.
+With disabled accounts alone there is no such count, here, in the band or in `quota-session`.
+The row of an account that is left out stays in its place with its figures, set back, and says that
+it is not used, until when if a time ends it, or that it is new and waits. One that is lent or fills
+in says that it takes over for now. This stands before the reason the row gives. **First for new
+sessions** marks the first account in use that is ready. A model chosen changes none of this: an
+account that is off and serves that model alone still reads as off. **Choose accounts** beside the
+provider's name opens Settings; the Ledger itself changes nothing.
+
 Only weeks with
 a [forecast](#quota-left-over-time) show when they run out at the 24-hour pace (`week_empty_at`)
 or that they last the week, and a week whose 24-hour pace has `unknown` (other than `no_reading`)
@@ -2124,11 +2148,12 @@ it names the first thing the preview cannot know (`uncertain`). The deciding com
 any other such notes fold under **Why this account?**, or **Details** when no account is
 named. The model's card then lists its
 accounts in pick order, each with its rank in words (ready and its reset, low or used up and
-when it is back, resting, disabled, cooling, not offered, not registered); unknown codes get a
-local explanation without raw plugin text. The [preflight](#stop-reasons)
+when it is back, resting, disabled, cooling, not in use, not offered, not registered); unknown
+codes get a local explanation without raw plugin text. The [preflight](#stop-reasons)
 appears above the pick, including before any replacement exists. For example, `All accounts
 resting. Earliest retry 14:20. Starting now may still use a resting account.` A retry on
-another day includes the date. Unknown times give an action instead. This read sends no
+another day includes the date. Unknown times give an action instead. A [stop of the
+choice](#stops-of-the-choice) is said there in place of a pick. This read sends no
 model request and imposes no stop. A folded
 list gives each sign-in's full account reference to copy. Choosing a model asks for nothing
 else and changes nothing.
@@ -2430,7 +2455,22 @@ band restores a stored matching notice's expiry redraw, keeping its original dea
 The [preflight](#stop-reasons) is a warning for the requested model, including a new session.
 A held route note or replacement question takes priority. The warning precedes account moves
 and recent results and clears on a fresh decision. A narrow band can say
-`All resting · may still start`. It has no dismissal or stop control.
+`All resting · may still start`. It has no dismissal or stop control. With `qualified` true nothing is
+sent, so the row reads `Stopped: ` and the account, the cause and the time, each while it is known
+(`stoppedWords` in `wording.ts`), without the advice of the other form. Where to change it is the row's
+detail, the first thing to go without room. It is text, as the band knows the proxy's address but not
+the way to its panel.
+
+The band says which accounts the [choice](#accounts-in-use) uses and changes none of it.
+`inUse` in `logic.ts` alone decides it from `use`: `on`, `lent`, `filling` or none (an older plugin) is in use,
+and any other value is not. Whether an account can take the session stays the plugin's answer, in
+`blocked`: one that is off and serves a single model for the others is on offer in the switch list, and
+counts as off everywhere else. Left out comes before rest, block and plan, as quota coming back does not
+turn an account on; disabled comes before all. The weekly mean is over the accounts in use, one seat
+each. The count is the plugin's `choice.in_use` of `choice.total`. The caption gives it once each of
+those in use has a reading, else it says how many readings there are.
+`accounts_unread` is the last of the warnings. A field of the choice in the wrong type is dropped, and
+the rest still shows.
 `ok` on a note dismisses that note alone; the current fallback's dismissal survives later move
 and stayed-note dismissals, including while `/model` suspends the route, while the eight most
 recent other keys are kept.
@@ -2464,6 +2504,10 @@ else, given seven rows, every tile in two rows of one width, Account and the quo
 else compact meters on one or two lines. A quota meter appears only for a window with a reading
 (`5h`, `7d`, `fable`, or the window's name in the other languages); when both do not fit, the week or Fable's with more left drops first. A figure
 reads `64% used` where every quota tile has room for it beside its label, else `64%` on every tile.
+Of the texts on the [accounts in use](#accounts-in-use), measured in cells with made-up accounts, the
+widest line in the 22-column card (room for 18) is 18 in English, 17 in Russian and 11 in both Chinese,
+in the 24-column account card (room for 20) 20, 20 and 19, and in the row above a 40-column band (room
+for 35 with its mark) 35, 32 and 29. No word is cut in any of the four languages.
 The desktop app's cards share one width per column: all in a row, else rows of three or two, the
 account card tall beside rows of gauges when there is a card too many.
 
@@ -2512,8 +2556,10 @@ At most three HTTP calls per URL remain open, including command-bearing calls. W
 report the same deadline error without another fetch; a completed or failed call frees its slot
 for the next refresh. One or two unanswered calls do not hold up a newer read.
 The switch menu hides duplicate sign-ins and shows why an unavailable account cannot be selected.
+Where the sign-in an account counts under is off and another of its sign-ins is in use, that one has
+the line, as in the mean (`seats` in `logic.ts` and in `quota-session.py`).
 An account listed as `blocked` for the session's model cannot be selected. The Accounts
-tile gives ordinary weekly coverage across independent accounts. Only a complete set on
+tile gives ordinary weekly coverage across independent accounts in use. Only a complete set on
 comparable plans gets a mean. No predicted switch target is promised. The menu shows a
 known recovery time beside a blocked account.
 For a blocked account the band counts down to the latest of `back_at` and the resets of spent
@@ -2563,7 +2609,8 @@ the band redraws every 2 s, and counts every live number on its own clock shifte
 time. A retry that kept the session leaves a note for 15 minutes, `↪ Stayed on d••• after a lost
 connection · Retry succeeded; cache kept` (`cache kept` only when the retry read the cache); one
 that ended in a move shows the move. An imminent move off a resting account or a binding whose retry
-got no answer reads `! d••• · No answer · Likely next k•••`. Of the
+got no answer reads `! d••• · No answer · Likely next k•••`, and one off an account that is not in use
+`! d••• · not used for now · Likely next k•••`. Of the
 proxy's alerts, a running retry goes first, then the plugin's warnings, then the hang watch.
 `wording.ts` holds the English text and short form of the live, move, retry and fallback rows, and
 `mod/tests/wording-cases.ts` what each says. The other languages build these rows from the shared

@@ -32,6 +32,7 @@ import { levelOf, type QuotaTabId } from '../constants';
 import {
   accountRows,
   buildLedger,
+  inUse,
   maskFileName,
   reasonKey,
   type LedgerGroup,
@@ -39,6 +40,7 @@ import {
   type LedgerRow,
   type LedgerWindow,
   observedQuota,
+  usedOfShown,
 } from '../ledgerModel';
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotTimeline, useQuotaPilotUsage } from '../hooks/useQuotaPilotUsage';
@@ -56,7 +58,14 @@ import {
   type PickRow,
 } from '../pickModel';
 import type { QuotaPilotExtraUsage, QuotaPilotObserved, QuotaPilotSnapshot } from '@/types';
-import { fallbackSource, rankParts, rankTone, retryWhen, updatedText } from '../pickText';
+import {
+  choiceText,
+  fallbackSource,
+  rankParts,
+  rankTone,
+  retryWhen,
+  updatedText,
+} from '../pickText';
 import { PickPanel } from './QuotaPick';
 import { lastingOf, type Lasting } from '../timelineModel';
 import {
@@ -315,6 +324,7 @@ export function QuotaLedgerView({
             resolvedTheme={resolvedTheme}
             identityOf={identityOf}
             lasting={lasting?.[group.provider]}
+            onChooseAccounts={onOpenSettings && (() => onOpenSettings(''))}
             onOpenForecast={onOpenForecast && ((kind) => onOpenForecast(kind, group.provider))}
           />
         ))
@@ -596,6 +606,8 @@ interface ProviderCardProps {
   resolvedTheme: ResolvedTheme;
   identityOf: IdentityOf;
   lasting?: Record<string, Lasting>;
+  /** Opens Settings, the one place that changes which accounts are used. */
+  onChooseAccounts?: () => void;
   onOpenForecast?: (kind: string, provider?: string) => void;
 }
 
@@ -612,6 +624,7 @@ function ProviderCard({
   resolvedTheme,
   identityOf,
   lasting,
+  onChooseAccounts,
   onOpenForecast,
 }: ProviderCardProps) {
   const { t } = useTranslation();
@@ -620,6 +633,7 @@ function ProviderCard({
   // Kinds some account of this provider reports: another account missing one says so.
   const groupKinds = new Set(group.rows.flatMap((row) => row.windows.map((window) => window.kind)));
   const accounts = accountRows(group.rows);
+  const part = usedOfShown(group);
 
   return (
     <section
@@ -634,6 +648,16 @@ function ProviderCard({
           <span className={styles.pill} data-tone="exhausted">
             {t('quota_ledger.health_exhausted')}
           </span>
+        )}
+        {onChooseAccounts && (
+          <button
+            type="button"
+            className={styles.choose}
+            aria-label={`${t('quota_choice.open_accounts')} · ${providerName}`}
+            onClick={onChooseAccounts}
+          >
+            {t('quota_choice.open_accounts')}
+          </button>
         )}
       </header>
       {group.fallbacks.map((fallback) => (
@@ -670,7 +694,9 @@ function ProviderCard({
           <div className={styles.account}>
             <span className={styles.identity}>{t('quota_ledger.mean')}</span>
             <span className={styles.plan}>
-              {t('quota_forecast.accounts', { count: accounts.length })}
+              {part
+                ? t('quota_ledger.mean_part', part)
+                : t('quota_forecast.accounts', { count: accounts.length })}
             </span>
           </div>
           {kinds.map((kind) => {
@@ -750,10 +776,13 @@ function PoolCell({
   onOpenForecast?: (kind: string, provider?: string) => void;
 }) {
   const { t } = useTranslation();
+  const counted = pool.known + pool.unread.length;
   return (
     <div className={styles.poolCell} data-label={label}>
       <div className={styles.poolFigure}>
-        {pool.comparable ? (
+        {pool.known === 0 ? (
+          <strong>—</strong>
+        ) : pool.comparable ? (
           <ScopeLink
             view="usage"
             provider={provider}
@@ -765,10 +794,12 @@ function PoolCell({
         ) : (
           <span>{t('quota_ledger.mixed_plans')}</span>
         )}
-        <span>
-          {t('quota_ledger.read_count', { known: pool.known, total: pool.segments.length })}
-          {pool.stale && ` · ${t('quota_ledger.stale_status')}`}
-        </span>
+        {counted > 0 && (
+          <span>
+            {t('quota_ledger.read_count', { known: pool.known, total: counted })}
+            {pool.stale && ` · ${t('quota_ledger.stale_status')}`}
+          </span>
+        )}
       </div>
       <div className={styles.segments} aria-hidden="true">
         {pool.segments.map(({ label, used }, index) => (
@@ -894,8 +925,13 @@ function LedgerRowItem({
     : null;
   const commonTime = row.windows.length > 1 ? readAt : null;
   const blocked = row.unavailable;
+  const state = choiceText(t, { use: row.use, untilMs: row.useUntilMs }, now, locale);
   return (
-    <li className={styles.row} aria-current={target?.account === row.key || undefined}>
+    <li
+      className={styles.row}
+      aria-current={target?.account === row.key || undefined}
+      data-unused={!inUse(row) || undefined}
+    >
       <div className={styles.account} title={identity.file || undefined}>
         <span className={styles.identity}>{identity.name}</span>
         {row.plan && <span className={styles.plan}>{row.plan}</span>}
@@ -984,6 +1020,11 @@ function LedgerRowItem({
       })}
 
       <div className={styles.routing}>
+        {state && (
+          <span className={styles.limit} data-tone={inUse(row) ? undefined : 'off'}>
+            {state}
+          </span>
+        )}
         {pickRow ? (
           // The pick for the model chosen: why it ranks here, and the session's facts apart.
           <>
@@ -994,11 +1035,16 @@ function LedgerRowItem({
             {pickRow.takeover && (
               <span className={styles.tag}>{t('quota_ledger.pick_takes_over')}</span>
             )}
-            {rankParts(t, pickRow.row, now, locale).map((part) => (
-              <span key={part} className={styles.rank} data-tone={rankTone(pickRow.row.reasonCode)}>
-                {part}
-              </span>
-            ))}
+            {pickRow.row.reasonCode !== 'not_in_use' &&
+              rankParts(t, pickRow.row, now, locale).map((part) => (
+                <span
+                  key={part}
+                  className={styles.rank}
+                  data-tone={rankTone(pickRow.row.reasonCode)}
+                >
+                  {part}
+                </span>
+              ))}
           </>
         ) : blocked ? (
           <span className={styles.blocked}>{reason}</span>

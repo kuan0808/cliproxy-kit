@@ -6,6 +6,7 @@ import {
   QuotaLedgerView,
   type QuotaLedgerViewProps,
 } from '@/features/quota/components/QuotaLedger';
+import { formatDayTime } from '@/features/quota/usageFormat';
 import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
 import { mount, withDom } from './setup/dom';
@@ -791,6 +792,170 @@ describe('a resting account', () => {
       now: NOW_MS + 5 * 60_000,
     });
     expect(later).not.toContain('Resting until');
+  });
+});
+
+describe('the choice of accounts', () => {
+  type Use = { use: string; use_until?: string };
+  /** The fixture's Claude accounts, a••• used up and b••• first, each with a use. */
+  const chosen = (a: Use, b: Use, counts?: [number, number], more: object = {}) => {
+    const raw = structuredClone(rawSnapshot) as unknown as {
+      providers: Record<string, { choice?: object; credentials: object[] }>;
+    };
+    const { claude } = raw.providers;
+    [a, b].forEach((use, index) => Object.assign(claude.credentials[index], use));
+    Object.assign(claude.credentials[1], more);
+    if (counts)
+      claude.choice = { limited: true, when_used_up: 'stop', in_use: counts[0], total: counts[1] };
+    return normalizeQuotaPilotSnapshot(raw)!;
+  };
+  const page = (snapshot: ReturnType<typeof chosen>, props: Partial<QuotaLedgerViewProps> = {}) =>
+    render({ snapshot: { status: 'live', snapshot, failure: null }, tab: 'claude', ...props });
+  const plain = (html: string) =>
+    html
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/ ([.,])/g, '$1');
+  /** The last column of each account's row. */
+  const routing = (html: string) =>
+    html
+      .split('class="routing"')
+      .slice(1)
+      .map((part) => plain(part.slice(1).split('</li>')[0]).trim());
+  const poolRow = (html: string) => plain(html.split('poolRow')[1].split('<ol')[0]);
+  const on = { use: 'on' };
+  const FRIDAY = '2026-10-09T08:00:00Z';
+
+  test('says it before the reason, with the time when it has one', () => {
+    const says = (use: Use) => routing(page(chosen(use, on, [1, 2])))[0];
+    expect(says({ use: 'off' })).toBe('Not used for now weekly quota used up In use by 2 sessions');
+    expect(says({ use: 'off', use_until: FRIDAY })).toStartWith(
+      `Not used until ${formatDayTime(Date.parse(FRIDAY), 'en').replace(/\u00a0/g, ' ')} weekly`
+    );
+    expect(says({ use: 'new' })).toStartWith('New, not used yet weekly quota used up');
+    // One that takes over reads in normal strength and is not set back.
+    for (const use of ['lent', 'filling']) {
+      const html = page(chosen({ use, use_until: FRIDAY }, on, [2, 2]));
+      expect(routing(html)[0]).toStartWith('Taking over for now weekly quota used up');
+      expect(html).toContain('<span class="limit">Taking over for now</span>');
+      expect(html).not.toContain('data-unused');
+    }
+    // A time that has passed promises nothing.
+    expect(says({ use: 'off', use_until: '2026-10-03T23:00:00Z' })).toStartWith(
+      'Not used for now w'
+    );
+  });
+
+  test('sets the row back, keeps its figures and moves "first" to one in use', () => {
+    const html = page(chosen(on, { use: 'off' }, [1, 2]));
+    const [a, b] = html.split('<li ').slice(1);
+    expect(a).not.toContain('data-unused');
+    expect(b).toContain('data-unused="true"');
+    expect(b).toContain('>Weekly </span>37%');
+    expect(html).toContain('<span class="limit" data-tone="off">Not used for now</span>');
+    expect(html).not.toContain('First for new sessions');
+    expect(routing(page(chosen({ use: 'off' }, on, [1, 2])))[1]).toBe('First for new sessions');
+  });
+
+  test('the mean counts the accounts in use alone and says how many', () => {
+    const html = page(chosen(on, { use: 'off' }, [1, 2]));
+    expect(poolRow(html)).toContain('Mean used 1 of 2 accounts in use');
+    // a••• alone: 2% of its 5-hour quota and all of its week.
+    expect(poolRow(html)).toContain('2% 1 of 1 read');
+    expect(poolRow(html)).toContain('100% 1 of 1 read');
+    // An account that is not in use is not waited for: its Fable week is not read.
+    expect(html).not.toContain('Not read yet');
+  });
+
+  test('nobody in use gives a dash and no figure', () => {
+    const html = page(chosen({ use: 'off' }, { use: 'off' }, [0, 2]));
+    expect(poolRow(html)).toContain('0 of 2 accounts in use');
+    expect(poolRow(html)).not.toMatch(/%|read|Different plans/);
+    expect(html.split('<strong>—</strong>')).toHaveLength(4);
+    expect(html).not.toMatch(/NaN|Infinity/);
+  });
+
+  test('the ones in use not read leave a dash too, and are named', () => {
+    const html = page(chosen({ use: 'off' }, on, [1, 2], { windows: [] }));
+    expect(poolRow(html)).toContain('— 0 of 1 read Not read yet: b•••');
+    expect(html).not.toMatch(/NaN|Infinity/);
+  });
+
+  test('a window that only a disabled account reports has a dash, and names who is not read', () => {
+    const unread = { ...on, windows: [] };
+    const gone = { reason: 'disabled', unavailable: true };
+    const html = page(chosen(unread, { use: 'off' }, [1, 1], gone));
+    expect(poolRow(html)).toContain('1 of 1 accounts in use');
+    expect(poolRow(html)).toContain('— 0 of 1 read Not read yet: a•••');
+    expect(html).not.toMatch(/NaN|Infinity|0 of 0/);
+  });
+
+  test('disabled accounts alone give dashes and no count of those in use', () => {
+    const gone = { use: 'on', reason: 'disabled', unavailable: true };
+    const html = page(chosen(gone, { use: 'off' }, [0, 0], gone));
+    expect(poolRow(html)).toContain('Mean used 2 accounts —');
+    expect(poolRow(html)).not.toMatch(/%|read|in use/);
+    expect(html).not.toMatch(/NaN|Infinity|0 of 0/);
+  });
+
+  test('with nobody off, only the way to Settings is there', () => {
+    const plainPage = render({ onOpenSettings: () => {} });
+    const without = (label: string) => new RegExp(`<button[^>]*>${label}.*?</button>`, 'g');
+    expect(plainPage).not.toMatch(/accounts in use|data-unused|class="limit"/);
+    expect(plainPage).toContain('2 accounts');
+    expect(
+      plainPage
+        .replace(without('Choose accounts'), '')
+        .replace(without('Edit extra usage permissions'), '')
+    ).toBe(render());
+  });
+
+  test('says it in every language', async () => {
+    try {
+      for (const [locale, words] of Object.entries({
+        'zh-TW': ['用 1 個，共 2 個帳號', '先不用', '先不用，到 ', '新帳號，還沒使用', '暫時接手'],
+        'zh-CN': ['用 1 个，共 2 个账号', '先不用', '先不用，到 ', '新账号，还没使用', '暂时接手'],
+        ru: [
+          'Используется 1 из 2',
+          'Пока не используется',
+          'Не используется до ',
+          'Новый, не включён',
+          'Временно заменяет',
+        ],
+      })) {
+        await i18n.changeLanguage(locale);
+        const [part, off, until, fresh, over] = words;
+        expect(poolRow(page(chosen(on, { use: 'off' }, [1, 2])))).toContain(part);
+        const says = (use: Use) => routing(page(chosen(use, on, [1, 2])))[0];
+        expect(says({ use: 'off' })).toStartWith(`${off} `);
+        expect(says({ use: 'off', use_until: FRIDAY })).toStartWith(until);
+        expect(says({ use: 'new' })).toStartWith(fresh);
+        expect(says({ use: 'filling' })).toStartWith(over);
+      }
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  describe('from a pointer', () => {
+    withDom();
+
+    test("each provider's link opens Settings and changes nothing itself", async () => {
+      const opened: unknown[][] = [];
+      const { host, run, unmount } = await mount(
+        createElement(QuotaLedgerView, { ...baseProps, onOpenSettings: (...to) => opened.push(to) })
+      );
+      const links = [...host.querySelectorAll('button')].filter(
+        (button) => button.textContent === 'Choose accounts'
+      );
+      expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+        'Choose accounts · Claude',
+        'Choose accounts · Codex',
+      ]);
+      await run(() => links[0].click());
+      expect(opened).toEqual([['']]);
+      unmount();
+    });
   });
 });
 
